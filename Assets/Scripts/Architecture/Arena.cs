@@ -19,6 +19,7 @@ namespace Haven
         }
 
         void Arena(){
+            var darkEntry=C(0x24435a);
             B(0,.15f,0,56,.18f,38,C(0x286141));
             for(int i=0;i<16;i++)Top((i-7.5f)*3,.26f,0,3,31.1f,i%2==0?C(0x3e8c4c):C(0x509c54));
             Top(0,.29f,0,.14f,31,White);
@@ -50,6 +51,12 @@ namespace Haven
             for(int i=0;i<48;i++)StandBay(i);
             for(int s=-1;s<=1;s+=2){
                 B(0,3.7f,s*30,19,.55f,3.8f,Lead);
+                for(int j=-3;j<=3;j++){
+                    B(j*2.7f,1.8f,s*28.57f,2.6f,3.3f,.92f,darkEntry);
+                    B(j*2.7f,3.22f,s*29.05f,2.45f,.15f,.08f,Light);
+                    if(Fine)for(int k=-1;k<=1;k++)
+                        B(j*2.7f+k*1.15f,1.65f,s*29.08f,.085f,3,.08f,Steel);
+                }
                 B(0,3.75f,s*31.82f,19,.19f,.1f,Light);
                 for(int j=-3;j<=3;j++)B(j*2.8f,1.82f,s*31.4f,.24f,3.6f,.24f,Steel);
                 B(0,5.4f,s*29.1f,17,2.6f,.6f,C(0x122d46));
@@ -86,10 +93,10 @@ namespace Haven
             Band(18.1f,4,18.1f,3.5f,Ivory);
             Band(18.55f,8.6f,18,4,C(0x284760));
             Band(18.65f,8.7f,18.6f,8.3f,Steel);
-            g.Beam(Bowl(i,16.9f,.1f),Bowl(i,18.8f,10.2f),.45f,Stone);
+            g.Beam(Bowl(i,17.25f,.1f),Bowl(i,19,9.2f),.45f,Stone);
             if(Fine)for(int j=1;j<4;j++){
                 float t=j*.25f;
-                g.Beam(Vector3.Lerp(Bowl(i,18,4),Bowl(n,18,4),t),
+                g.Beam(Vector3.Lerp(Bowl(i,18.17f,4),Bowl(n,18.17f,4),t),
                        Vector3.Lerp(Bowl(i,18.7f,8.4f),Bowl(n,18.7f,8.4f),t),.16f,Steel);
             }
             Band(7.6f,.08f,7.6f,1.16f,i%4==0?Coral:i%4==1?Ivory:Teal);
@@ -113,7 +120,9 @@ namespace Haven
                             var lift=Vector3.up*.025f;
                             g.Quad(a+lift,Vector3.Lerp(a,b,.125f)+lift,h+lift,l+lift,Stone);
                         }else if(!seat.Equals(dark)){
-                            var lift=Vector3.up*.29f;
+                            var lift=Vector3.up*.42f;
+                            l=Vector3.Lerp(l,Vector3.Lerp(a,b,u+.008f),.24f);
+                            h=Vector3.Lerp(h,Vector3.Lerp(a,b,u+.115f),.24f);
                             g.Quad(l,h,h+lift,l+lift,Shade(seat,.82f+.06f*((i+j*7+row)%5)));
                         }
                     }
@@ -123,7 +132,7 @@ namespace Haven
             Band(13.32f,4.5f,13.32f,5.75f,dark);
             Band(13.27f,5.5f,13.27f,5.72f,Light);
             Band(17.64f,9.05f,18.55f,9.05f,Steel);
-            Band(18.55f,9.05f,18.55f,10.4f,Glass);
+            Band(18.55f,9.05f,18.55f,10.25f,Glass);
             // Folded roof panels rise along the touchlines. The soffit,
             // perimeter fascia and exposed trusses also read from street level.
             float rise=1.7f*Pow(Abs(Bowl(i,12,0).z)/23,3);
@@ -136,7 +145,10 @@ namespace Haven
             g.Quad(a1,b1,b0,a0,Steel);
             g.Quad(a1,b1,b1-Vector3.up*.94f,a1-Vector3.up*.94f,steel);
             g.Beam(a0,b0,.23f,White);g.Beam(a1,b1,.29f,Ivory);
-            g.Beam(Bowl(i,18.55f,8.9f),a1,.25f,Steel);
+            var sill=Bowl(i,18.54f,8.58f);var end=Bowl(n,18.54f,8.58f);
+            g.Quad(sill,a1-Vector3.up*.45f,b1-Vector3.up*.45f,end,dark);
+            g.Quad(end,b1-Vector3.up*.45f,a1-Vector3.up*.45f,sill,Glass);
+            g.Beam(Bowl(i,18.64f,8.6f),a1,.25f,Steel);
             if(Fine){
                 g.Beam(a0,a1,.16f,steel);
                 g.Beam(Bowl(i,18.55f,9),a0,.13f,Steel);

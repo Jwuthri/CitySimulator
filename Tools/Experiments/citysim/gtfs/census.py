@@ -57,7 +57,7 @@ def fetch_sources(folder=DATA):
             part.replace(path)
 
 
-def read_flows(archive, zones):
+def read_flows(archive, zones, motorists=None):
     """Only retain aggregates. IPONDI expands the survey to estimates of workers."""
     totals, homes, jobs = Counter(), Counter(), Counter()
     flows = defaultdict(lambda: [0.0, 0.0])
@@ -90,6 +90,8 @@ def read_flows(archive, zones):
                     totals["unresolved_internal"] += weight
                 continue
             totals["internal_workers"] += weight
+            if motorists is not None and row[mode] == "5":
+                motorists[j] += weight
             pair = flows[h, j]
             pair[0] += weight
             if row[mode] == "6":
@@ -150,7 +152,8 @@ def compile_demand(n, folder=DATA):
     for i, j in zip(*shapely.STRtree(polygons).query(xy, predicate="within")):
         zones[codes[j]]["stations"].append(stations[i]["id"])
     hourly = profiles(paths[PROFILES], n)
-    flows, homes, jobs, totals = read_flows(paths[MOBILITY], zones)
+    motorists = Counter()
+    flows, homes, jobs, totals = read_flows(paths[MOBILITY], zones, motorists)
     for code, z in zones.items():
         z.update(resident_workers=homes[code], jobs=jobs[code])
     if not hourly or totals["internal_transit"] <= 0:
@@ -173,9 +176,14 @@ def compile_demand(n, folder=DATA):
             writer.writerow(["home", "work", "workers", "transit"])
             for (h, w), pair in sorted(flows.items()):
                 writer.writerow([h, w, *pair])
-        for name, data in [("zones.json", zones), ("hourly.json", hourly), ("manifest.json", meta)]:
+        for name, data in [
+            ("zones.json", zones),
+            ("hourly.json", hourly),
+            ("motorists.json", motorists),
+            ("manifest.json", meta),
+        ]:
             (tmp / name).write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
-        for name in ("flows.csv", "hourly.json", "zones.json", "manifest.json"):
+        for name in ("flows.csv", "hourly.json", "zones.json", "motorists.json", "manifest.json"):
             (tmp / name).replace(folder / name)
     return meta
 

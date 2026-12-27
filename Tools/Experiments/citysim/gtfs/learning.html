@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Commuter trends · Tidehaven transit</title
+  ><link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f1f5f5;
+      color: #142e40;
+      font:
+        14px/1.48 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      --mint: #00786e;
+      --sub: #526b78;
+      --line: #dde7e7;
+    }
+    header {
+      background: #132e40;
+      color: white;
+      padding: 18px 5%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header a {
+      color: #7fe1d2;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    header div {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      font-size: 17px;
+      font-weight: 650;
+    }
+    main {
+      max-width: 1330px;
+      width: 91%;
+      margin: 28px auto 52px;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 31px;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    h3 {
+      font-size: 14px;
+    }
+    p,
+    .sub {
+      color: var(--sub);
+      font-size: 13px;
+    }
+    button,
+    select,
+    input {
+      border: 1px solid #cddcde;
+      border-radius: 8px;
+      background: white;
+      color: #17374a;
+      padding: 9px 12px;
+      font: inherit;
+      font-weight: 550;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--mint);
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid #128780;
+      outline-offset: 2px;
+    }
+    button.active,
+    .primary {
+      background: var(--mint);
+      color: white;
+      border-color: var(--mint);
+    }
+    .flex {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .group button {
+      font-size: 13px;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin: 21px 0 16px;
+    }
+    .panel,
+    .card {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 21px;
+      min-width: 0;
+      box-shadow: 0 2px 4px #15334003;
+    }
+    .card {
+      text-align: left;
+      font-weight: 500;
+      padding: 16px 20px;
+    }
+    .card.on {
+      border-color: var(--mint);
+      box-shadow: inset 0 0 0 1px var(--mint);
+    }
+    .card b {
+      display: block;
+      font-size: 28px;
+      letter-spacing: -0.035em;
+      margin: 4px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .card strong {
+      font-size: 13px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--mint);
+      font-weight: 750;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.7fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+      align-items: start;
+    }
+    .key {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+      background: var(--mint);
+      margin-right: 6px;
+    }
+    .key.base {
+      height: 0;
+      border-top: 2px dashed #b26937;
+      width: 18px;
+      vertical-align: middle;
+    }
+    #graph {
+      display: block;
+      width: 100%;
+      height: 242px;
+      margin: 14px auto 0;
+      overflow: visible;
+      touch-action: pan-y;
+    }
+    #scrub {
+      width: 100%;
+      padding: 0;
+      margin: 10px 0;
+      accent-color: var(--mint);
+    }
+    .pill {
+      background: #e4f6f3;
+      color: #00655b;
+      border-radius: 7px;
+      padding: 6px 10px;
+      display: inline-block;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .item {
+      padding: 9px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid #edf1f2;
+    }
+    .item:last-child {
+      border: none;
+    }
+    .item b {
+      font-variant-numeric: tabular-nums;
+    }
+    .bar {
+      margin: 5px 0 11px;
+      height: 8px;
+      border-radius: 4px;
+      background: #eaf0f0;
+      overflow: hidden;
+    }
+    .bar i {
+      display: block;
+      height: 100%;
+      background: #168577;
+      border-radius: 4px;
+    }
+    .good {
+      color: #00776c;
+    }
+    .bad {
+      color: #aa481a;
+    }
+    .metrics {
+      margin: 14px 0 0;
+    }
+    details {
+      margin: 16px 0;
+      color: var(--sub);
+      font-size: 13px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+      color: #225264;
+    }
+    details p {
+      margin: 9px 0;
+    }
+    #lookup {
+      margin: 18px 0;
+    }
+    #rid {
+      width: 130px;
+    }
+    #examples button {
+      font-size: 12px;
+      padding: 7px 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      padding: 11px 10px;
+      border-bottom: 1px solid #e1e9ea;
+    }
+    th {
+      color: #52707a;
+      background: #f0f6f6;
+      position: sticky;
+      top: 0;
+    }
+    tr.switch {
+      background: #e8f8f4;
+    }
+    td:not(.route) {
+      white-space: nowrap;
+    }
+    #log {
+      overflow: auto;
+      max-height: 485px;
+      margin-top: 15px;
+    }
+    #notice {
+      margin: 20px 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 930px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .cards {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      main {
+        width: 94%;
+      }
+    }
+    @media (max-width: 540px) {
+      header {
+        padding: 12px 4%;
+      }
+      header div {
+        font-size: 14px;
+      }
+      h1 {
+        font-size: 25px;
+      }
+      .card,
+      .panel {
+        padding: 13px;
+      }
+      .card b {
+        font-size: 23px;
+      }
+      .cards {
+        gap: 8px;
+      }
+      .card strong {
+        font-size: 12px;
+      }
+      .sub {
+        font-size: 12px;
+      }
+      #graph {
+        height: 205px;
+      }
+      select {
+        max-width: 100%;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <svg width="32" height="32" viewBox="0 0 32 32">
+        <rect width="32" height="32" rx="9" fill="#77dfcd" />
+        <path d="M6 24L15 15H25M15 15V6" stroke="#163749" stroke-width="2.5" fill="none" />
+        <g stroke="#163749" stroke-width="2" fill="white">
+          <circle cx="6" cy="24" r="3" />
+          <circle cx="15" cy="6" r="3" />
+          <circle cx="25" cy="15" r="3" />
+        </g></svg
+      >Tidehaven / Transit lab
+    </div>
+    <a href="/#crowding">← Regional map</a>
+  </header>
+  <main>
+    <div class="flex">
+      <div>
+        <div class="eyebrow">Paris &amp; Île-de-France</div>
+        <h1>Commuter trends</h1>
+        <p id="subtitle"></p>
+      </div>
+      <div class="group">
+        <button id="overview" class="active">Network</button><button id="passenger">Passenger diary</button>
+      </div>
+    </div>
+    <p id="notice">Reading workday records…</p>
+    <section id="study" hidden>
+      <div class="cards" id="cards"></div>
+      <div class="grid">
+        <div class="panel">
+          <div class="flex">
+            <select id="metric" aria-label="Chart metric"></select>
+            <div class="group" id="bucket">
+              <button data-size="1" class="active">Day</button><button data-size="5">Week</button
+              ><button data-size="20">Month</button>
+            </div>
+          </div>
+          <svg id="graph" aria-label="Trend of selected metric compared to unchanged routines"></svg>
+          <div class="flex">
+            <div class="sub"><i class="key"></i>Adaptive &nbsp; <i class="key base"></i>Fixed routines</div>
+            <span class="pill" id="point"></span>
+          </div>
+          <input type="range" id="scrub" min="0" aria-label="Choose time period" />
+          <p id="context"></p>
+        </div>
+        <div class="panel">
+          <div class="flex">
+            <h2>Changes from day one</h2>
+            <span class="eyebrow" id="period"></span>
+          </div>
+          <div id="moves" class="metrics"></div>
+          <p>People can change more than one thing. Main transit mode is the longest scheduled leg.</p>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="panel">
+          <div class="flex">
+            <h2>Where queues moved</h2>
+            <select id="sort" aria-label="Rank lines">
+              <option value="less">Most relief</option>
+              <option value="more">More pressure</option>
+              <option value="still">Most denials</option>
+            </select>
+          </div>
+          <p>Denied boardings by line, including repeated attempts</p>
+          <div id="lines" class="metrics"></div>
+        </div>
+        <div class="panel">
+          <h2>Trade-offs</h2>
+          <div id="balance" class="metrics"></div>
+          <p>
+            Arrival comparisons cover riders who finished both trips. Road pressure is an estimate by work area.
+          </p>
+        </div>
+      </div>
+      <details>
+        <summary>How to read this experiment</summary>
+        <p id="assume"></p>
+        <p>
+          The simulation repeats one weekday timetable to isolate learning. Five workdays make a week and twenty
+          make a model month. Longer periods show daily averages. A denial means a full vehicle left a rider
+          behind. A missed connection means the rider could no longer reach the scheduled departure.
+        </p>
+        <p>
+          Walking and cycling times use modeled distances. Car travel uses estimated area demand from INSEE,
+          time-of-day assumptions and a congestion penalty. This does not model street queues or bus delays from
+          road traffic. Results are scenario comparisons, not forecasts.
+        </p>
+      </details>
+    </section>
+    <section id="diary" hidden>
+      <div class="panel" style="margin-top: 20px">
+        <div class="flex">
+          <form class="group" id="lookup">
+            <label for="rid">Rider ID</label><input id="rid" type="number" min="0" required /><button
+              class="primary"
+            >
+              View
+            </button>
+          </form>
+          <div class="group" id="examples"></div>
+        </div>
+        <div id="entry"></div>
+      </div>
+    </section>
+    <p class="sub" style="margin-top: 23px">
+      INSEE RP 2022 · 2024 administrative boundaries · Île-de-France Mobilités scheduled GTFS and Q1 2025
+      weekday validations · Simulated morning commutes
+    </p>
+  </main>
+  <script src="/trends.js"></script>
+</html>

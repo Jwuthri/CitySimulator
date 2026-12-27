@@ -591,10 +591,14 @@ namespace Haven
             Begin(false);Close();rate=0;
             int venueLot=-1;
             for(int z=40;z<120&&venueLot<0;z++)for(int x=40;x<120;x++){
-                if(CheckSite(new Footprint(x-2,z-1,5,4))==null){venueLot=Grid.Index(x,z);break;}
+                if(CheckSite(new Footprint(x-2,z-1,5,4))==null && CheckSite(new Footprint(x-2,z-4,5,4))==null){venueLot=Grid.Index(x,z);break;}
             }
             if(venueLot<0)Debug.LogError("Venue site search failed");
             else for(int d=4;d<=Catalog.LastParkDesign;d++){
+                // Place the entry on a street with a surface car park opposite.
+                int street=venueLot-Grid.N*(d==4?2:1);
+                PickTool(1);anchor=street-2;hover=street+2;Commit();anchor=-1;
+                PickTool(12);parkFloors=1;anchor=street-2*Grid.N-2;hover=street-Grid.N+2;Commit();anchor=-1;
                 PickTool(5);design[5]=d;preferredSize[5]=default;
                 anchor=hover=venueLot;
                 int money=wallet.Money;
@@ -614,15 +618,17 @@ namespace Haven
                 focus=center+Vector3.up*(d==4?4:d==7?13:8);
                 distance=d==4?120:d==6?58:77;angle=-24;tilt=d==4?52:33;PlaceCamera();
                 yield return photo(venueName);
-                distance=d==4?99:d==6?46:64;angle=14;tilt=d==4?5:-2;
+                distance=d==4?74:d==6?44:54;angle=11;
+                float oldFov=cam.fieldOfView;cam.fieldOfView=d==4?58:49;
                 // Aim the camera above the entry while keeping the eye low.
-                cam.transform.position=focus-Quaternion.Euler(0,angle,0)*Vector3.forward*distance;
-                cam.transform.position=new Vector3(cam.transform.position.x,3,cam.transform.position.z);
+                cam.transform.position=center+Vector3.up*4-Quaternion.Euler(0,angle,0)*Vector3.forward*distance;
                 cam.transform.LookAt(focus);
                 yield return photo(venueName+"Facade");
+                cam.fieldOfView=oldFov;
                 hideUI=false;
                 UndoEdit();
                 if(tiles[venueLot].kind!=Kind.Empty)Debug.LogError("Venue undo failed "+d);
+                UndoEdit();UndoEdit();
             }
         }
     }

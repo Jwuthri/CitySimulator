@@ -131,6 +131,12 @@ def serve(network, port=8765, launch=False):
 
         return Plans.load(network, root / "morning.npz")
 
+    @lru_cache(1)
+    def diary(revision):
+        from .learning_view import Diary
+
+        return Diary(network, plans(), root / "learning")
+
     @lru_cache(2)
     def simulation(name):
         from .capacity import Boarding
@@ -170,6 +176,24 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path == "/learning":
+                    body = Path(__file__).with_name("learning.html").read_bytes()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/trends.js":
+                    body = Path(__file__).with_name("trends.js").read_bytes()
+                    mimetype = "application/javascript; charset=utf-8"
+                elif url.path == "/workdays":
+                    from .learning_view import overview as workdays
+
+                    body = gzip.compress(
+                        json.dumps(workdays(network, root / "learning"), separators=(",", ":")).encode(),
+                        compresslevel=2,
+                    )
+                    zipped = True
+                elif url.path == "/diary":
+                    revision = (root / "learning/report.json").stat().st_mtime_ns
+                    who = int(parse_qs(url.query)["id"][0])
+                    body = json.dumps(diary(revision).person(who), ensure_ascii=False).encode()
                 elif url.path == "/passengers.js":
                     body = Path(__file__).with_name("passengers.js").read_bytes()
                     mimetype = "application/javascript; charset=utf-8"

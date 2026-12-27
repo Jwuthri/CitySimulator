@@ -12,7 +12,7 @@ from .census import DATA, generate, walking
 
 
 @njit(cache=True, nogil=True)
-def _scan(rows, run, requests, walk_index, walk, link_index, links, horizon, paths, arrivals):
+def _scan(rows, run, requests, walk_index, walk, link_index, links, horizon, paths, arrivals, avoid):
     """Independent connection scans. One scratchpad per thread.
 
     A reached run retains its original boarding row and incoming leg. A later
@@ -47,6 +47,8 @@ def _scan(rows, run, requests, walk_index, walk, link_index, links, horizon, pat
             dep = rows[j, 0]
             if dep >= best:
                 break
+            if rows[j, 5] == avoid[i]:
+                continue
             trip = run[j]
             src = rows[j, 2]
             if seen[trip] != i:
@@ -184,6 +186,11 @@ def route(
     }
     graph = connections(n, meta)
     meta["graph_hash"] = hashlib.sha256(graph).hexdigest()
+    offsets, legs, arrivals = scan(graph, requests, access_links(n, points, radius), horizon, workers)
+    return Plans(meta, points, requests, offsets, legs, arrivals, graph)
+
+
+def access_links(n, points, radius):
     wi, w = walking(n, points, radius)
     links = []
     ptr = [0]
@@ -193,13 +200,22 @@ def route(
         ptr.append(len(links))
     ptr = np.asarray(ptr, dtype="i4")
     links = np.asarray(links, dtype="i4")
+    return wi, w, ptr, links
+
+
+def scan(graph, requests, access, horizon, workers, avoid=None):
+    wi, w, ptr, links = access
+    if avoid is None:
+        avoid = np.full(len(requests), -1, dtype="i4")
     arrivals = np.full(len(requests), -1, dtype="i4")
     paths = np.full((len(requests), 24, 3), -1, dtype="i4")
     if len(graph):
         run = np.unique(graph[:, 4], return_inverse=True)[1].astype("i4")
 
         def solve(s):
-            _scan(graph, run, requests[s], wi, w, ptr, links, horizon * 60, paths[s], arrivals[s])
+            _scan(
+                graph, run, requests[s], wi, w, ptr, links, horizon * 60, paths[s], arrivals[s], avoid[s]
+            )
 
         # Compile once before releasing all the worker threads.
         solve(slice(0, 1))
@@ -208,7 +224,7 @@ def route(
             list(pool.map(solve, [slice(k, k + chunk) for k in range(1, len(requests), chunk)]))
     valid = paths[:, :, 0] >= 0
     offsets = np.r_[0, np.cumsum(valid.sum(axis=1))].astype("i4")
-    return Plans(meta, points, requests, offsets, paths[valid], arrivals, graph)
+    return offsets, paths[valid], arrivals
 
 
 def plan(n, day, folder=DATA, *, seed=42, weight=5, participation=0.75, **kwargs):
