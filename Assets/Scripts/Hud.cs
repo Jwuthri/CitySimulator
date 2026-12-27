@@ -10,7 +10,7 @@ namespace Haven
         static readonly int[] Colors={0x74efde,0xdde9ef,0x78d69a,0x6bbaff,0xffc468,0x8ad78a,0xffd366,0x62d7fe,0xbbafff,0xff858a,0xff9374,0x8de2f2};
         static Color32 Palette(int index,byte alpha=255)=>Solid(Colors[index],alpha);
         static string Signed(int val)=>(val>0?"+":"")+val.ToString("N0");
-        static readonly Color32 Ink=Solid(0x161b20,247),Soft=Solid(0x30373e),Muted=Solid(0xb5bec6),White=Solid(0xf6fbff),Mint=Solid(0x90d5be),Line=Solid(0xffffff,32),Rose=Solid(0xff9187),Gold=Solid(0xffcf69);
+        static readonly Color32 Ink=Solid(0x102838,233),Soft=Solid(0x284455),Muted=Solid(0xb3cbd4),White=Solid(0xf6fbff),Mint=Solid(0x75efd2),Line=Solid(0xffffff,32),Rose=Solid(0xff9187),Gold=Solid(0xffcf69);
         static readonly string[] Layers={"Natural","Land use","Traffic","Power","Water","Land value","Pollution","Health care","Education","Park access"};
         static readonly string[] speeds={"Pause  /  Space","Normal speed","3× speed","8× speed"};
         static readonly string[] Hints={
@@ -48,13 +48,16 @@ namespace Haven
             if(Event.current.type!=EventType.Repaint)return;
             GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,c,0,radius);
         }
-        void Card(Rect r,float round=6){
-            round=Min(round,6);
+        void Card(Rect r,float round=16){
             if(hitCount<hits.Length)hits[hitCount++]=r;
             Fill(R(r.x-3,r.y+2,r.width+6,r.height+6),Solid(0x06151f,24),round+3);
             Fill(R(r.x-1,r.y+1,r.width+2,r.height+3),Solid(0x06151f,56),round+1);
-            Fill(r,Solid(0xe0e7ed,68),round);
-            Fill(R(r.x+1,r.y+1,r.width-2,r.height-2),Ink,round-1);
+            Fill(r,Ink,round);
+            Outline(r,Solid(0xd3eef6,146),round);
+        }
+        void Outline(Rect r,Color c,float radius){
+            if(Event.current.type==EventType.Repaint)
+                GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,c,1,radius);
         }
         void Txt(Rect r,string s,float size,Color c,bool heavy=false,int align=0){
             if(Event.current.type!=EventType.Repaint)return;
@@ -72,12 +75,12 @@ namespace Haven
             Event.current.Use();Click();return true;
         }
         bool Button(Rect r,string s,bool active=false){
-            Fill(r,active?Amber:r.Contains(mouseUI)?Solid(0x444e57):Soft,4);
+            Fill(r,active?Mint:r.Contains(mouseUI)?Solid(0x365a6d):Soft,9);
             Txt(r,s,14,active?Ink:White,true,1);
             return Action(r);
         }
         bool Sym(Rect r,int icon,string hint,bool active=false){
-            if(active||r.Contains(mouseUI))Fill(r,active?Amber:Soft,4);
+            if(active||r.Contains(mouseUI))Fill(r,active?Mint:Soft,9);
             Icon(icon,r.center.x,r.center.y,20,active?Ink:White);
             return Action(r,hint);
         }
@@ -98,7 +101,7 @@ namespace Haven
                     int service=c.ServiceAt(t.back?c.LegCount-1-i:i);
                     float x=38+i*(width+gap);
                     bool active=t.leg==i;
-                    Fill(R(x,y+14,width,34),active?Amber:Soft,4);
+                    Fill(R(x,y+14,width,34),active?Mint:Soft,9);
                     Txt(R(x,y+14,width,34),LineCode(service),15,active?Ink:White,true,1);
                     if(i+1<c.LegCount)Txt(R(x+width,y+14,gap,34),"→",17,Gold,true,1);
                 }
@@ -158,8 +161,8 @@ namespace Haven
                 }
                 if(tip!=null){
                     float w=Clamp(tip.Length*7.65f+32,88,575);
-                    Rect r=R(Clamp(mouseUI.x-w*.5f,12,W-w-12),mouseUI.y<100?93:Min(H-153,mouseUI.y-53),w,36);
-                    Fill(r,Ink,4);Txt(r,tip,13,White,true,1);
+                    Rect r=R(Clamp(mouseUI.x-w*.5f,12,W-w-12),mouseUI.y<100?93:Min(dockMenu>=0?H-250:H-153,mouseUI.y-53),w,36);
+                    Fill(r,Ink,10);Txt(r,tip,13,White,true,1);
                 }
                 if(Time.unscaledTime<noticeEnd){
                     float w=Max(180,notice.Length*8+36);
@@ -242,34 +245,41 @@ namespace Haven
         static readonly int[][] DockGroups={
             new[]{0},new[]{1,11,12},new[]{2,3,4,5},new[]{6,7,8,9},new[]{10}
         };
-        static readonly string[] DockTitles={"Inspect","Roads","Zoning","Services","Bulldoze"};
-        static readonly int[] DockIcons={0,1,21,41,10};
-        static readonly Color32 Amber=Solid(0xffbb54),Selected=Solid(0x39332a);
+        static readonly string[] DockTitles={"Inspect","Roads","Zoning","Services","Demolish"};
+        static readonly int[] DockIcons={0,1,21,7,10};
+        static readonly Color32 Selected=Solid(0x1d4144,240);
+        static readonly Color32[] ZoneTints={Mint,Solid(0x65bffa),Solid(0xffc75f),Solid(0x89da86)};
         int dockMenu=-1;
 
         static int ToolIcon(int i)=>i==11?32:i==12?42:i;
-        bool DockKey(Rect r,int icon,string title,bool active,bool expands,string hint){
-            if(active||r.Contains(mouseUI))Fill(r,active?Selected:Soft,3);
+        bool DockKey(Rect r,int icon,string title,bool active,string hint,bool sub=false,int zone=-1){
+            float radius=sub?12:17;
+            if(active){
+                Fill(r,Selected,radius);
+                Outline(r,Mint,radius);
+            }else if(r.Contains(mouseUI))Fill(r,Soft,radius);
             float cx=r.center.x;
-            Icon(icon,cx,r.y+19,24,active?Amber:White);
-            Txt(R(r.x,r.y+34,r.width,20),title,13,active?Amber:White,true,1);
-            if(expands)Icon(43,r.xMax-12,r.y+12,12,active?Amber:Muted);
-            if(active)Fill(R(cx-21,r.yMax-2,42,2),Amber);
+            Icon(icon,cx,r.y+(sub?20:26),sub?24:31,active?Solid(0xd9fff7):White);
+            Txt(R(r.x,r.y+(sub?34:45),r.width,21),title,sub?13:14,active?Mint:White,true,1);
+            if(zone>=0){
+                float w=zone==0?35:28;
+                Fill(R(cx-w/2,r.yMax-13,w,3),ZoneTints[zone],2);
+            }
             return Action(r,hint);
         }
         void Dock(){
-            float x=W/2-290,y=H-96;
-            Card(R(x-6,y,592,74));
+            float x=W/2-290,y=H-108;
+            Card(R(x-6,y,592,80),19);
             for(int g=0;g<DockGroups.Length;g++){
                 int[] items=DockGroups[g];
                 bool expands=items.Length>1;
                 bool current=Array.IndexOf(items,tool)>=0;
                 bool active=dockMenu>=0?dockMenu==g:current;
                 float left=x+116*g;
-                if(g>0)Fill(R(left,y+19,1,36),Line);
-                string title=current&&expands?Names[tool]:DockTitles[g];
-                int icon=current&&expands?ToolIcon(tool):DockIcons[g];
-                if(DockKey(R(left+4,y+6,108,62),icon,title,active,expands,
+                if(g>0)Fill(R(left,y+17,1,46),Solid(0xbad4e4,85));
+                string title=current&&expands&&dockMenu<0?Names[tool]:DockTitles[g];
+                int icon=current&&expands&&dockMenu<0?ToolIcon(tool):DockIcons[g];
+                if(DockKey(R(left+1,y+1,114,78),icon,title,active,
                     expands?null:g==0?"Inspect  [0]":"Bulldoze  [B]")){
                     if(expands)dockMenu=dockMenu==g?-1:g;
                     else PickTool(current?0:items[0]);
@@ -277,15 +287,17 @@ namespace Haven
             }
             if(dockMenu>=0){
                 var items=DockGroups[dockMenu];
-                float width=100*items.Length;
+                float width=84*items.Length;
                 float center=W/2+(dockMenu-2)*116;
                 float left=Clamp(center-width/2,W/2-290,W/2+290-width);
-                Card(R(left-6,y-82,width+12,74));
-                Fill(R(center-12,y-9,24,2),Amber);
+                Card(R(left-6,y-95,width+12,74),17);
+                Icon(37,center,y-15,25,Ink);
+                Icon(43,center,y-15,25,Solid(0xd3eef6,146));
                 for(int j=0;j<items.Length;j++){
                     int i=items[j];
                     string hint=i==12?"Public parking lots and garages":Names[i]+"  ["+(i==11?"R":i.ToString())+"]"+(i==1||i==11?"    $30 per lot":"");
-                    if(DockKey(R(left+100*j+3,y-76,94,62),ToolIcon(i),i==1?"Straight":Names[i],tool==i,false,hint))
+                    if(j>0)Fill(R(left+84*j,y-77,1,37),Line);
+                    if(DockKey(R(left+84*j+1,y-93,82,70),ToolIcon(i),i==1?"Straight":Names[i],tool==i,hint,true,dockMenu==2?j:-1))
                         PickTool(tool==i?0:i);
                 }
                 return;
@@ -293,50 +305,56 @@ namespace Haven
             if(tool!=0||layer!=Layer.Natural){
                 string msg=layer==Layer.Traffic?$"Traffic   ·   {slowRoads*100f/Max(1,trafficRoads.Count):0.#}% of roads congested   ·   Green flows, red queues   /   Shift T to exit":tool==11?CurveHint+"     /     Right-click to restart":layer==Layer.Natural?(tool==12?"Place a public parking lot or garage":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool]):Layers[(int)layer]+"   ·   "+(layer==Layer.Zones?"Colors show land use":"Green is good, red needs attention")+"   /   Esc to exit";
                 float w=Min(680,msg.Length*7.5f+44);
-                var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,4);Txt(r,msg,13,White,true,1);
+                var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,10);Txt(r,msg,13,White,true,1);
             }
         }
         void Demand(){
-            float x=W-211,y=H-114;Card(R(x,y,189,92));
+            float x=W-258,y=H-134;Card(R(x,y,236,110),17);
             Txt(R(x+17,y+10,120,20),"Demand",14,White,true);
             var s=sim.Stats;
             for(int i=0;i<3;i++){
-                Color c=i==0?Mint:i==1?Solid(0x8cb6d7):Amber;
+                Color c=ZoneTints[i];
                 int v=i==0?s.ResidentialDemand:i==1?s.CommercialDemand:s.IndustrialDemand;
-                Icon(i+2,x+24,y+41+i*17,16,White);
-                float yy=y+38+i*17;
-                Fill(R(x+40,yy,98,4),Soft);
-                if(v>0)Fill(R(x+40,yy,v*.98f,4),c);
-                Txt(R(x+139,yy-7,35,19),v+"%",12,White,true,2);
+                Icon(i+2,x+27,y+41+i*24,17,i==0?Mint:White);
+                float yy=y+37+i*24;
+                Fill(R(x+47,yy,135,8),Solid(0x415d6d),4);
+                if(v>0)Fill(R(x+47,yy,v*1.35f,8),c,4);
+                Txt(R(x+185,yy-6,38,20),v+"%",12,White,true,2);
             }
-            if(Action(R(x,y,189,92),"Higher demand encourages construction"))Open(Panel.Census);
+            if(Action(R(x,y,236,110),"Higher demand encourages construction"))Open(Panel.Census);
         }
         void Navigation(){
-            float x=22,y=H-181;
+            float x=24,y=H-136;
             if(RealRegion.Active){
                 var info=R(22,H-322,418,25);
                 Card(info,7);
                 Txt(info,"OpenFreeMap    © OpenMapTiles    © OpenStreetMap contributors    ·    ODbL",11,White,true,1);
                 if(Action(info,"View map sources and open data license"))Open(Panel.Sources);
             }
-            Card(R(x,y,159,159),16);
-            Rect map=R(x+8,y+8,143,143);
-            GUI.DrawTexture(map,minimap,ScaleMode.StretchToFill,true,0,Color.white,0,3);
-            var p=map.min+new Vector2(focus.x/(16*Grid.N),1-focus.z/(16*Grid.N))*map.width;
+            Card(R(x,y,176,112),17);
+            Rect map=R(x+6,y+6,164,100);
+            GUI.DrawTexture(map,minimap,ScaleMode.StretchToFill,true,0,Color.white,0,12);
+            var p=map.min+new Vector2(focus.x/(16*Grid.N)*map.width,(1-focus.z/(16*Grid.N))*map.height);
             p.x=Clamp(p.x,map.x+5,map.xMax-5);p.y=Clamp(p.y,map.y+5,map.yMax-5);
-            Fill(R(p.x-6,p.y-6,12,12),White,6);Fill(R(p.x-3.7f,p.y-3.7f,7.4f,7.4f),Ink,4);
+            var matrix=GUI.matrix;
+            GUIUtility.RotateAroundPivot(angle,p);
+            Icon(27,p.x,p.y,18,White);
+            GUI.matrix=matrix;
+            Fill(R(x+9,y+70,25,33),Ink,7);
+            Txt(R(x+9,y+71,25,14),"N",10,White,true,1);
+            Icon(27,x+21.5f,y+93,14,White);
             if(Action(map,"Click to move the camera")){
-                goal=new Vector3((mouseUI.x-map.x)/143*Grid.N*16,7,(map.yMax-mouseUI.y)/143*Grid.N*16);
+                goal=new Vector3((mouseUI.x-map.x)/map.width*Grid.N*16,7,(map.yMax-mouseUI.y)/map.height*Grid.N*16);
                 if(goalDistance>1750){goalDistance=480;goalTilt=42;}
             }
-            x+=168;
+            x+=185;
             Card(R(x,H-169,45,46),13);
             if(Sym(R(x+4,H-166,37,40),34,"See the entire region  /  M"))Region();
             Card(R(x,H-114,45,92),13);
             if(Sym(R(x+4,H-110,37,40),21,"Map layers  /  Tab",panel==Panel.Layers||layer!=Layer.Natural))Open(Panel.Layers);
             if(Sym(R(x+4,H-68,37,40),26,"Undo construction  /  Ctrl or Cmd + Z"))UndoEdit();
             if(panel!=Panel.None && panel!=Panel.Layers)return;
-            x=W-69;y=H-322;
+            x=W-69;y=H-340;
             Card(R(x,y,47,191),17);
             var pivot=new Vector3(x+23.5f,y+28,0);
             GUI.matrix=GUI.matrix * Matrix4x4.Translate(pivot)*Matrix4x4.Rotate(Quaternion.Euler(0,0,-angle))*Matrix4x4.Translate(-pivot);
@@ -351,7 +369,25 @@ namespace Haven
             if(Action(R(x,y+142,47,47),"Change lighting  /  N"))LightMode();
         }
 
+        bool railExpanded;
+        void RailStrip(){
+            bool atlasRail=panel==Panel.Rail;
+            float x=W-442,y=100;
+            Card(R(x,y,420,46),14);
+            Icon(40,x+23,y+23,23,White);
+            foreach(int offset in RailDividers)Fill(R(x+offset,y+13,1,20),Line);
+            Txt(R(x+50,y,103,46),atlasRail?"Atlas Rail":"Streets Metro",14,White,true,1);
+            Icon(12,x+162,y+23,19,White);
+            if(Action(R(x,y,179,46),"Expand line controls"))railExpanded=true;
+            Txt(R(x+179,y,77,46),atlasRail?(networkIndex<4?"$1,400":"$2,400"):"$3,500",14,White,true,1);
+            if(R(x+179,y,77,46).Contains(mouseUI))tip="Station cost before track or tunnel";
+            if(Button(R(x+265,y+8,116,30),"Watch boarding",true))
+                WatchLine(atlasRail?Passengers.S+networkIndex:Passengers.M+railIndex);
+            if(Sym(R(x+384,y+7,31,32),24,"Close"))Close();
+        }
+        static readonly int[] RailDividers={46,179,256};
         void Sidebar(){
+            if(!railExpanded&&(panel==Panel.Metro||panel==Panel.Rail)){RailStrip();return;}
             float x=panel==Panel.Layers?22:W-373,y=100;
             if(explainMood&&(panel==Panel.Street||panel==Panel.Person)){Wellbeing(x,y);return;}
             if(panel==Panel.Street){StreetPanel(x,y);return;}

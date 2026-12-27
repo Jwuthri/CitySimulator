@@ -54,6 +54,7 @@ namespace Haven
         void RailSheet(float x,float y)
         {
             Card(R(x,y,351,582));
+            if(Sym(R(x+253,y+15,32,32),12,"Collapse line controls")){railExpanded=false;return;}
             Icon(38,x+33,y+32,27,Mint);
             Txt(R(x+56,y+14,225,36),"Streets Metro",19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}

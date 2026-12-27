@@ -85,6 +85,7 @@ namespace Haven
         {
             float x=W-377,y=96;
             Card(R(x,y,355,591));
+            if(Sym(R(x+126,y+15,32,32),12,"Collapse line controls")){railExpanded=false;return;}
             RailBadge(x+22,y+18);
             Txt(R(x+56,y+12,101,36),"Atlas Rail",20,White,true);
             if(Button(R(x+162,y+14,134,33),"Streets Metro  U")){Open(Panel.Metro);return;}

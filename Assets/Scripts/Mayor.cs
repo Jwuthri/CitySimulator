@@ -488,7 +488,7 @@ namespace Haven
         void SetSpeed(int s){rate=s;if(s>0)resume=s;}
         void LightMode(){cycle=false;clock=clock>=8&&clock<16?17.5f:clock>=16&&clock<19?22:10.5f;}
         void Open(Panel p){
-            dockMenu=-1;
+            dockMenu=-1;railExpanded=false;
             lifeProfile=0;
             ExitDetail();
             explainMood=false;

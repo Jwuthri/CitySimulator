@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import os
@@ -197,7 +198,21 @@ class Lab:
             jobs = {name: pool.submit(self.run, run, days) for name, run in scenarios.items()}
             return {name: job.result() for name, job in jobs.items()}
 
-    def _execute(self, plan, parent=None):
+    def commuters(self, snapshot: Snapshot):
+        """Reconstruct and verify the exact Paris snapshot before exposing its demand."""
+        state = snapshot.data
+        if state["plan"]["region"] != CITIES["paris"]:
+            raise ValueError("Expected a Paris snapshot")
+        records = []
+        replay = self._execute(state["plan"], commuters=records)[0].data
+        replay["parent"] = state["parent"]
+        if Snapshot(_json(replay)).id != snapshot.id:
+            raise SimulationError("Commuter export does not match the snapshot")
+        if len(records) != snapshot.metrics["commuters"]:
+            raise SimulationError("Incomplete commuter export")
+        return records
+
+    def _execute(self, plan, parent=None, commuters=None):
         if plan["version"] != 1 or plan["region"] not in CITIES.values():
             raise ValueError("Unknown experiment format or region")
         _integer(plan["blocks"], 0, 1000)
@@ -213,6 +228,8 @@ class Lab:
             request.write_text(_json(plan))
             cmd = [str(self.exe), "-batchmode", "-nographics", "-job-worker-count", str(self.threads),
                    "-logFile", str(log), "-experiment", str(request), str(response)]
+            if commuters is not None:
+                cmd.extend(["-commuters", str(work / "commuters.csv")])
             # Launch directly so timeouts kill the actual worker, never just its shell.
             started = time.monotonic()
             with tempfile.TemporaryFile() as output, subprocess.Popen(
@@ -241,6 +258,12 @@ class Lab:
                     msg = re.search(r"Experiment failed: (.*)", text)
                     raise SimulationError(msg[1] if msg else (text or output.read().decode(errors="replace"))[-2000:])
             result = json.loads(response.read_text())
+            if commuters is not None:
+                export = work / "commuters.csv"
+                if not export.exists():
+                    raise SimulationError("Rebuild the worker with Tools/Experiments/build.sh for commuter export")
+                with export.open(encoding="utf-8-sig") as f:
+                    commuters.extend({k:int(v) for k,v in row.items()} for row in csv.DictReader(f))
         perf = dict(elapsed_s=time.monotonic()-started, peak_rss_mib=peak/1024,
                     setup_ms=result.pop("setupMs"), step_ms=result.pop("stepMs"))
         if result["version"] != 1 or result["checkpoints"][-1]["day"] != day:

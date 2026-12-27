@@ -56,7 +56,8 @@ namespace Haven
                 Require(Application.isBatchMode && slot>=0 && slot+2<args.Length,
                     "Use -batchmode -nographics -experiment request.json result.json");
                 var request=JsonUtility.FromJson<Request>(File.ReadAllText(args[slot+1]));
-                var result=Execute(request);
+                int probe=Array.IndexOf(args,"-commuters");
+                var result=Execute(request,probe<0?null:args[probe+1]);
                 File.WriteAllText(args[slot+2],JsonUtility.ToJson(result));
                 exit=0;
             } catch(Exception error){
@@ -66,7 +67,7 @@ namespace Haven
             }
         }
 
-        static Report Execute(Request input){
+        static Report Execute(Request input,string commuters){
             Require(input.version==1 && input.stages!=null,"Expected v1 scenario");
             Require(input.region==0 || input.region>=5 && input.region<=11,"Unknown map");
             Require(input.blocks>=0 && input.blocks<=1000 && (input.region==0 || input.blocks==0),"Invalid scale fixture");
@@ -144,6 +145,17 @@ namespace Haven
                 result.rail[i]=new Line{id=i,active=line.Active,minutes=line.minutes,stops=line.stops,
                     seats=bookings.RailSeats[i]>0?bookings.RailSeats[i]:bookings.lines[Passengers.S+i]?.seats??0,
                     riders=sim.RailRiders[i],trips=rail.Trips(i),cost=line.Active?line.Cost:0,fleet=line.Fleet};
+            }
+            // Optional demand export for the full regional timetable. This is an observation
+            // after the last step and never mutates the replay or the player's save.
+            if(commuters!=null){
+                Require(input.region==5,"Regional trip export expects the Paris map");
+                using var writer=new StreamWriter(commuters);
+                writer.WriteLine("id,home,destination,start,end,estimate");
+                for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                    if(c.Work<0 && c.School<0 || c.ClinicLot>=0 || c.Absent)continue;
+                    writer.WriteLine($"{c.Id},{c.Home},{c.Daytime},{c.StartMinute},{c.EndMinute},{c.Commute}");
+                }
             }
             return result;
         }

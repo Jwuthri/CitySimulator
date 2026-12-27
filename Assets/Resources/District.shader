@@ -52,6 +52,7 @@ SubShader {
             half2 uv=st.xy;
             half2 pixel=max(fwidth(uv),.001h);
             half fine=1-smoothstep(.036h,.105h,max(pixel.x,pixel.y));
+            if(fine<.001h)return base;
             half2 edge=min(uv,1-uv);
             if(st.z>8.5h){
                 half groove=abs(frac(uv.x*5)-.5h);
@@ -96,9 +97,6 @@ SubShader {
         float _Floodlight;
         #include "Follow.cginc"
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID
-            #ifdef EASTBANK_SURFACES
-            float3 surface:TEXCOORD0;
-            #endif
         };
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; SHADOW_COORDS(2)
             #ifdef EASTBANK_SURFACES
@@ -125,7 +123,18 @@ SubShader {
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
             #ifdef EASTBANK_SURFACES
-            o.surface=v.surface;
+            // Unpack the block's color stream once per vertex. No extra mesh channel.
+            half tag=round(v.color.a*255);
+            o.surface=0;
+            if(tag>=2 && tag<8){
+                o.surface.z=tag-1;
+                o.tint.a=0;
+            }else if(tag>=8 && tag<12){
+                half style=round(v.color.r*255);
+                o.surface=half3(step(10,tag),step(abs(tag-9.5h),.6h),7+style/32);
+                o.tint=half4(v.color.b*half3(.59,.82,1),v.color.g);
+                if(style==64)o.tint.rgb=half3(.71,.47,.28);
+            }
             #endif
             TRANSFER_SHADOW(o)
             return o;

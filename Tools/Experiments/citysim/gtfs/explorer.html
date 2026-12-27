@@ -1,0 +1,995 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Île-de-France · Tidehaven transit</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      font:
+        14px/1.48 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      color: #132f40;
+      --ink: #122d40;
+      --teal: #006e65;
+      --sea: #67dfca;
+      --line: #dae5e8;
+    }
+    body {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      background: #f7fafb;
+    }
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 15px 24px;
+      background: var(--ink);
+      color: white;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo svg {
+      background: var(--sea);
+      border-radius: 13px;
+      padding: 7px;
+      width: 42px;
+      height: 42px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 21px;
+      letter-spacing: -0.035em;
+    }
+    small {
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--teal);
+    }
+    header small {
+      color: var(--sea);
+    }
+    .dates {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #bed1df;
+      font-size: 13px;
+    }
+    .dates input {
+      width: auto;
+      color: white;
+      color-scheme: dark;
+      background: #203e52;
+      border-color: #456379;
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      border-radius: 9px;
+      padding: 10px 12px;
+      border: 1px solid #ccdbdf;
+      background: white;
+      color: var(--ink);
+      width: 100%;
+      min-width: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      font-weight: 600;
+    }
+    button:hover {
+      filter: brightness(0.95);
+    }
+    button:focus-visible,
+    input:focus,
+    select:focus {
+      outline: 2px solid #138578;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 365px 1fr;
+      min-height: 0;
+    }
+    aside {
+      background: white;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 2px 0 12px #10304012;
+      z-index: 2;
+    }
+    nav {
+      display: flex;
+      background: #edf2f5;
+      padding: 4px;
+      margin: 20px 20px 0;
+      border-radius: 11px;
+    }
+    nav button {
+      padding: 8px 4px;
+      background: none;
+      border: 0;
+      color: #5c7283;
+    }
+    nav button.active {
+      background: white;
+      color: #005f57;
+      box-shadow: 0 2px 5px #04213b11;
+    }
+    .panel {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    .panel label {
+      display: block;
+      color: #5d7483;
+      font-size: 12px;
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .panel select,
+    .panel input {
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+    .primary {
+      background: var(--teal);
+      color: white;
+      border: 0;
+    }
+    #results {
+      overflow: auto;
+      padding: 19px 20px 28px;
+      flex: 1;
+    }
+    h2 {
+      font-size: 19px;
+      line-height: 1.3;
+      margin: 5px 0 9px;
+      letter-spacing: -0.03em;
+    }
+    .muted,
+    p {
+      font-size: 13px;
+      color: #587182;
+    }
+    .meta {
+      border-radius: 12px;
+      background: #e8f6f2;
+      padding: 14px 16px;
+      margin-bottom: 15px;
+    }
+    .stats {
+      display: flex;
+      gap: 21px;
+    }
+    .stats b {
+      display: block;
+      font-size: 20px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats span {
+      font-size: 12px;
+      color: #50736d;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      padding: 11px 1px;
+      border: 0;
+      border-bottom: 1px solid #edf1f3;
+      border-radius: 0;
+      font-weight: 550;
+    }
+    .row:hover {
+      color: #007267;
+    }
+    .row .grow {
+      flex: 1;
+      overflow-wrap: anywhere;
+    }
+    .row i {
+      font-style: normal;
+      font-weight: 500;
+      color: #66808e;
+      font-size: 12px;
+    }
+    .dot {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      border: 3px solid #10776f;
+      background: #fff;
+      border-radius: 50%;
+    }
+    .badge {
+      min-width: 34px;
+      font-weight: 700;
+      text-align: center;
+      font-size: 12px;
+      background: var(--ink);
+      color: #fff;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+    .tag {
+      padding: 13px 0 3px;
+      font-size: 12px;
+      color: var(--teal);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    section {
+      position: relative;
+      overflow: hidden;
+      min-height: 0;
+      background: #e9efee;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    .float {
+      background: #fffffff5;
+      box-shadow: 0 4px 14px #162e4016;
+      border: 1px solid #b8c9ce;
+      border-radius: 12px;
+      position: absolute;
+    }
+    #key {
+      top: 16px;
+      left: 16px;
+      padding: 12px 16px;
+      max-width: calc(100% - 95px);
+      pointer-events: none;
+    }
+    #key strong {
+      font-size: 16px;
+      display: block;
+    }
+    #key p {
+      font-size: 12px;
+    }
+    #controls {
+      right: 16px;
+      top: 16px;
+      overflow: hidden;
+      display: grid;
+    }
+    #controls button {
+      border-radius: 0;
+      border: 0;
+      border-bottom: 1px solid #e1e8ea;
+      min-width: 42px;
+      font-size: 17px;
+    }
+    #info {
+      left: 16px;
+      bottom: 16px;
+      padding: 9px 14px;
+      font-size: 12px;
+      color: #416172;
+      pointer-events: none;
+    }
+    footer {
+      font-size: 12px;
+      background: white;
+      color: #59707f;
+      padding: 9px 20px;
+      border-top: 1px solid var(--line);
+    }
+    a {
+      color: inherit;
+    }
+    #busy {
+      position: absolute;
+      bottom: 16px;
+      right: 16px;
+      background: var(--ink);
+      color: white;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      max-width: 80%;
+    }
+    details {
+      margin-top: 14px;
+    }
+    summary {
+      cursor: pointer;
+      color: var(--teal);
+      font-weight: 600;
+    }
+    .hint {
+      margin: 12px 0;
+    }
+    @media (max-width: 760px) {
+      main {
+        grid-template-columns: auto;
+        grid-template-rows: 43vh minmax(430px, 1fr);
+      }
+      body {
+        height: auto;
+      }
+      section {
+        grid-row: 1;
+      }
+      header {
+        padding: 12px 16px;
+      }
+      .dates {
+        gap: 4px;
+      }
+      .dates input {
+        padding: 6px;
+      }
+      #info {
+        display: none;
+      }
+      #results {
+        max-height: 55vh;
+      }
+      footer {
+        gap: 4px;
+      }
+    }
+  </style>
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 28 28">
+        <path d="M3 22L12 13H24M12 13V4" fill="none" stroke="#102e42" stroke-width="3" />
+        <g fill="white" stroke="#102e42" stroke-width="2.2">
+          <circle cx="4" cy="21" r="3" />
+          <circle cx="12" cy="13" r="3" />
+          <circle cx="12" cy="4" r="3" />
+          <circle cx="24" cy="13" r="3" />
+        </g>
+      </svg>
+      <div>
+        <small>Tidehaven &nbsp;/&nbsp; Transit lab</small>
+        <h1>Paris &amp; Île-de-France</h1>
+      </div>
+    </div>
+    <div class="dates">
+      Paris time <input id="day" type="date" aria-label="Service day" /><input
+        id="time"
+        type="time"
+        aria-label="Departure time"
+        value="08:20"
+      />
+    </div>
+  </header>
+  <main>
+    <aside>
+      <nav>
+        <button id="lines" class="active">Lines</button><button id="board">Departures</button
+        ><button id="plan">Journey</button>
+      </nav>
+      <div id="form" class="panel"></div>
+      <div id="results" aria-live="polite"></div>
+    </aside>
+    <section>
+      <canvas id="map" aria-label="Transit network. Select a line or a stop in the panel."></canvas>
+      <div id="key" class="float">
+        <strong id="mapTitle">Regional network</strong>
+        <p id="subtitle">Scheduled services</p>
+      </div>
+      <div class="float" id="controls">
+        <button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button
+        ><button id="fit" title="Fit selection">⛶</button><button id="region" title="View region">◎</button>
+      </div>
+      <div id="info" class="float">Drag to pan · Scroll to zoom · Select a stop for departures</div>
+      <div id="busy">Loading the timetable…</div>
+    </section>
+  </main>
+  <footer>
+    <span id="coverage"></span
+    ><span
+      >Scheduled GTFS · <a href="https://transport.data.gouv.fr/resources/80921">Île-de-France Mobilités</a> ·
+      Mobility Licence</span
+    >
+  </footer>
+  <datalist id="stations"></datalist>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      fmt = (n) => n.toLocaleString("en-US"),
+      html = (s) =>
+        String(s ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+    const modes = {
+      metro: "Metro",
+      rer: "RER",
+      train: "Train",
+      bus: "Bus",
+      tram: "Tram",
+      shuttle: "Shuttle",
+      cable: "Cable",
+      funicular: "Funicular",
+    };
+    let net,
+      stationNames = {},
+      state = "lines",
+      mode = "metro",
+      route = "IDFM:C01371",
+      dir = 0,
+      stop = "IDFM:71264",
+      from = "IDFM:73721",
+      to = "IDFM:463564",
+      active = 0;
+    const map = $("map"),
+      ctx = map.getContext("2d");
+    let w,
+      h,
+      z = 10,
+      cx = 0,
+      cy = 0,
+      base = [],
+      tracks = [],
+      marks = [],
+      hit = [],
+      selectedColor = "#087d7c";
+    const project = ([lat, lon]) => [(lon - 2.35) * 73, (48.86 - lat) * 111.32],
+      pixel = ([x, y]) => [(x - cx) * z + w / 2, (y - cy) * z + h / 2];
+    const ink = (r) =>
+      /^([a-f0-9]{6})$/i.test(r.color) && !["FFFFFF", "000000"].includes(r.color) ? "#" + r.color : "#227c85";
+    function draw() {
+      if (!net) return;
+      ctx.fillStyle = "#eaf0ee";
+      ctx.fillRect(0, 0, w, h);
+      const step = 2 ** Math.ceil(Math.log2(60 / z));
+      ctx.fillStyle = "#cedbd9";
+      for (let x = Math.floor((cx - w / z / 2) / step) * step; x < cx + w / z / 2; x += step)
+        for (let y = Math.floor((cy - h / z / 2) / step) * step; y < cy + h / z / 2; y += step) {
+          let [a, b] = pixel([x, y]);
+          ctx.fillRect(a, b, 1.4, 1.4);
+        }
+      ctx.save();
+      ctx.translate(w / 2 - cx * z, h / 2 - cy * z);
+      ctx.scale(z, z);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      for (let [r, path, bounds] of base) {
+        if (
+          bounds[0] > cx + w / z / 2 ||
+          bounds[1] < cx - w / z / 2 ||
+          bounds[2] > cy + h / z / 2 ||
+          bounds[3] < cy - h / z / 2
+        )
+          continue;
+        if (r.mode === "bus" && z < 10 && mode !== "bus") continue;
+        ctx.lineWidth = (r.mode === "bus" ? 0.65 : 1.4) / z;
+        ctx.globalAlpha = r.mode === "bus" ? 0.19 : 0.36;
+        ctx.strokeStyle = r.mode === "bus" ? "#779896" : ink(r);
+        ctx.stroke(path);
+      }
+      ctx.restore();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      for (let [coords, color] of tracks) {
+        ctx.beginPath();
+        coords.forEach((p, i) => {
+          let [x, y] = pixel(p);
+          if (i) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        });
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 9;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      }
+      ctx.font = "600 12px -apple-system, system-ui";
+      ctx.textBaseline = "middle";
+      hit = [];
+      let rects = [];
+      for (let [i, s] of marks.entries()) {
+        let [x, y] = pixel(project([s.lat, s.lon]));
+        if (x < 0 || x > w || y < 0 || y > h) continue;
+        hit.push({ s, x, y });
+        ctx.beginPath();
+        ctx.arc(x, y, i === 0 || i === marks.length - 1 ? 6 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = "white";
+        ctx.fill();
+        ctx.strokeStyle = "#153951";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        let tw = ctx.measureText(s.name).width,
+          tx = x + 10 + tw > w ? x - 10 - tw : x + 10,
+          ty = y + (i % 2 ? 13 : -13);
+        if (rects.some(([a, b, c]) => Math.abs(b - ty) < 17 && a < tx + tw + 6 && tx < a + c + 6)) continue;
+        rects.push([tx, ty, tw]);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#edf3f1";
+        ctx.strokeText(s.name, tx, ty);
+        ctx.fillStyle = "#142f40";
+        ctx.fillText(s.name, tx, ty);
+      }
+      $("fit").title = "Fit selection";
+    }
+    function fit() {
+      if (!marks.length) return;
+      let pts = marks.map((s) => project([s.lat, s.lon])),
+        xs = pts.map((p) => p[0]),
+        ys = pts.map((p) => p[1]);
+      cx = (Math.max(...xs) + Math.min(...xs)) * 0.5;
+      cy = (Math.max(...ys) + Math.min(...ys)) * 0.5;
+      z = Math.max(
+        1,
+        Math.min(
+          100,
+          (w * 0.72) / Math.max(1, Math.max(...xs) - Math.min(...xs)),
+          (h * 0.62) / Math.max(1, Math.max(...ys) - Math.min(...ys)),
+        ),
+      );
+      draw();
+    }
+    function size() {
+      let d = devicePixelRatio || 1;
+      w = map.clientWidth;
+      h = map.clientHeight;
+      map.width = w * d;
+      map.height = h * d;
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      draw();
+    }
+    new ResizeObserver(size).observe(map);
+    function zoom(k, x = w / 2, y = h / 2) {
+      let prior = z;
+      z = Math.min(700, Math.max(1, z * k));
+      cx += (x - w / 2) * (1 / prior - 1 / z);
+      cy += (y - h / 2) * (1 / prior - 1 / z);
+      draw();
+    }
+    $("plus").onclick = () => zoom(1.6);
+    $("minus").onclick = () => zoom(0.625);
+    $("fit").onclick = fit;
+    $("region").onclick = () => {
+      z = Math.min(w / 95, h / 74);
+      cx = cy = 0;
+      draw();
+    };
+    map.onwheel = (e) => {
+      e.preventDefault();
+      zoom(Math.exp(-e.deltaY * 0.003), e.offsetX, e.offsetY);
+    };
+    let drag;
+    map.onpointerdown = (e) => {
+      drag = [cx, cy, e.clientX, e.clientY];
+      map.setPointerCapture(e.pointerId);
+    };
+    map.onpointermove = (e) => {
+      if (drag) {
+        cx = drag[0] - (e.clientX - drag[2]) / z;
+        cy = drag[1] - (e.clientY - drag[3]) / z;
+        draw();
+      }
+    };
+    map.onpointerup = (e) => {
+      if (drag && Math.hypot(e.clientX - drag[2], e.clientY - drag[3]) < 5) {
+        let p = hit.find(({ x, y }) => Math.hypot(x - e.offsetX, y - e.offsetY) < 12);
+        if (p) showBoard(p.s.parent || p.s.id);
+      }
+      drag = null;
+    };
+    map.onpointercancel = () => (drag = null);
+    async function get(path, params = {}) {
+      let r = await fetch("/" + path + "?" + new URLSearchParams(params)),
+        d = await r.json();
+      if (!r.ok) throw Error(d.error);
+      return d;
+    }
+    function busy(msg) {
+      $("busy").hidden = !msg;
+      $("busy").textContent = msg || "";
+    }
+    function title(a, b) {
+      $("mapTitle").textContent = a;
+      $("subtitle").textContent = b;
+    }
+    function options(items, value) {
+      return items
+        .map(
+          ([k, t]) =>
+            '<option value="' + html(k) + '" ' + (k === value ? "selected" : "") + ">" + html(t) + "</option>",
+        )
+        .join("");
+    }
+    function lineOptions() {
+      return options(
+        net.routes
+          .filter((r) => r.mode === mode)
+          .sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true }))
+          .map((r) => [r.id, r.name + " · " + (r.description !== r.name ? r.description : r.agency)]),
+        route,
+      );
+    }
+    function field(id, label, value) {
+      return (
+        '<label for="' +
+        id +
+        '">' +
+        label +
+        '</label><input autocomplete="off" id="' +
+        id +
+        '" list="stations" value="' +
+        html(stationNames[value] || value) +
+        '">'
+      );
+    }
+    function pick(id) {
+      const v = $(id).value;
+      return v.split(" · ").at(-1).trim();
+    }
+    function showBoard(s) {
+      stop = s;
+      tab("board");
+    }
+    function tab(next) {
+      state = next;
+      document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.id === state));
+      if (state === "lines") {
+        $("form").innerHTML =
+          '<div class="pair"><div><label>Service</label><select id="mode">' +
+          options(Object.entries(modes), mode) +
+          '</select></div><div><label>Direction</label><select id="dir">' +
+          options(
+            [
+              ["0", "Outbound · 0"],
+              ["1", "Return · 1"],
+            ],
+            String(dir),
+          ) +
+          '</select></div></div><label>Line</label><select id="route">' +
+          lineOptions() +
+          "</select>";
+        $("mode").onchange = () => {
+          mode = $("mode").value;
+          $("route").innerHTML = lineOptions();
+          route = $("route").value;
+          dir = 0;
+          $("dir").value = 0;
+          load();
+        };
+        $("route").onchange = () => {
+          route = $("route").value;
+          load();
+        };
+        $("dir").onchange = () => {
+          dir = Number($("dir").value);
+          load();
+        };
+      } else {
+        $("form").innerHTML =
+          (state === "board"
+            ? field("stop", "Station", stop)
+            : field("from", "From", from) + field("to", "To", to)) +
+          '<button id="submit" class="primary">' +
+          (state === "board" ? "Show next hour" : "Find journey") +
+          "</button>";
+        document.querySelectorAll("#form input").forEach((el) => {
+          el.onfocus = () => el.select();
+          el.oninput = () => {
+            let q = el.value.toLowerCase();
+            $("stations").innerHTML = Object.values(stationNames)
+              .filter((s) => s.toLowerCase().includes(q))
+              .slice(0, 45)
+              .map((s) => '<option value="' + html(s) + '">')
+              .join("");
+          };
+          el.onkeydown = (e) => {
+            if (e.key === "Enter") load();
+          };
+        });
+        $("submit").onclick = load;
+      }
+      load();
+    }
+    const badge = (x) => '<span class="badge">' + html(x) + "</span>",
+      mins = (x) => Math.round(x / 6) / 10 + " min";
+    function stats(arr) {
+      return (
+        '<div class="stats">' +
+        arr.map(([a, b]) => "<div><b>" + html(a) + "</b><span>" + html(b) + "</span></div>").join("") +
+        "</div>"
+      );
+    }
+    async function load(event, closure, baseline) {
+      let serial = ++active;
+      busy("Reading service calendar…");
+      let day = $("day").value,
+        time = $("time").value,
+        content = "";
+      try {
+        if (state === "lines") {
+          let line = await get("line", { day, route, direction: dir });
+          if (serial !== active) return;
+          marks = line.stops;
+          selectedColor = ink(line);
+          tracks = line.shapes.map((points) => [points.map(project), selectedColor]);
+          title(modes[line.mode] + " " + line.name, line.description + " · " + line.agency);
+          if (!line.trips)
+            content = "<p>No fixed departures in this direction today. Try the other direction or date.</p>";
+          else {
+            content =
+              '<div class="meta"><small>Departures from first stops</small><h2>' +
+              html(line.first.slice(0, 5)) +
+              " – " +
+              html(line.last.slice(0, 5)) +
+              "</h2>" +
+              stats([
+                [fmt(line.trips), "scheduled trips"],
+                [fmt(marks.length), "stops across variants"],
+              ]) +
+              "</div><p>Longest pattern first, then branch stops. Select a stop for its board.</p>";
+            content += marks
+              .map(
+                (s) =>
+                  '<button class="row" data-stop="' +
+                  html(s.parent || s.id) +
+                  '"><span class="dot"></span><span class="grow">' +
+                  html(s.name) +
+                  "</span>›</button>",
+              )
+              .join("");
+          }
+        } else if (state === "board") {
+          stop = pick("stop");
+          let d = await get("board", { stop, day, time });
+          if (serial !== active) return;
+          let s = net.stations.find((r) => r[0] === d.station);
+          if (s) {
+            marks = [{ id: stop, name: s[1], lat: s[2], lon: s[3] }];
+            tracks = [];
+          }
+          title(s ? s[1] : stop, "Departures · " + time + " + 60 min");
+          content =
+            '<div class="meta">' +
+            stats([
+              [fmt(d.frequencies.reduce((n, r) => n + r.count, 0)), "departures"],
+              [fmt(d.transfers.length), "transfer links"],
+            ]) +
+            "</div>";
+          content +=
+            "<details><summary>Headways by platform</summary>" +
+            d.frequencies
+              .map(
+                (f) =>
+                  '<p class="hint">' +
+                  html(modes[f.mode] + " " + f.line + " · " + f.stop + " · " + f.direction) +
+                  "<br>" +
+                  f.count +
+                  " departures · " +
+                  (f.median_seconds == null ? "single call" : f.median_seconds + " s median") +
+                  "</p>",
+              )
+              .join("") +
+            "</details>";
+          content +=
+            "<details><summary>Platform connections</summary>" +
+            d.transfers
+              .map(
+                (t) =>
+                  '<p class="hint">' +
+                  html(t.origin + " → " + t.destination.id) +
+                  "<br>" +
+                  html(t.destination.name) +
+                  " · " +
+                  mins(t.min_seconds) +
+                  "</p>",
+              )
+              .join("") +
+            "</details>";
+          if (d.windows.length)
+            content += "<p>Also served by booking-only windows. See the API for details.</p>";
+          content +=
+            '<div class="tag">NEXT DEPARTURES · UP TO 80</div>' +
+            d.departures
+              .map(
+                (t) =>
+                  '<button class="row" data-trip="' +
+                  html(t.trip) +
+                  '">' +
+                  badge(t.line) +
+                  '<span class="grow">' +
+                  html(t.headsign || modes[t.mode]) +
+                  "<br><i>" +
+                  html(modes[t.mode] + " · " + t.stop) +
+                  "</i></span>" +
+                  t.time +
+                  "</button>",
+              )
+              .join("");
+        } else {
+          from = pick("from");
+          to = pick("to");
+          let r = await get("journey", { day, time, origin: from, destination: to, close: closure || "" });
+          if (serial !== active) return;
+          if (!r || !r.legs.length)
+            throw Error(
+              r
+                ? "Choose two different stations"
+                : "No scheduled journey within three hours." +
+                    (closure ? " Select Find journey to restore all lines." : ""),
+            );
+          tracks = [];
+          marks = [];
+          title(
+            r.legs[0].origin.name + " → " + r.legs.at(-1).destination.name,
+            day + " · Scheduled arrival " + r.arrival,
+          );
+          content =
+            '<div class="meta"><small>Earliest scheduled arrival</small><h2>' +
+            r.arrival +
+            "</h2>" +
+            stats([
+              [mins(r.seconds), "including waits"],
+              [r.transfers, "changes"],
+            ]) +
+            "</div>";
+          if (closure) {
+            const closed = net.routes.find((x) => x.id === closure),
+              delta = r.seconds - baseline;
+            content +=
+              '<button id="restore">Without ' +
+              html(modes[closed.mode] + " " + closed.name) +
+              " · " +
+              (delta ? "+" + mins(delta) : "same time") +
+              " &nbsp; ↶</button>";
+          }
+          for (let l of r.legs) {
+            let color = ink(net.routes.find((x) => x.id === l.route));
+            marks.push(l.origin, l.destination);
+            tracks.push([
+              l.points.length
+                ? l.points.map(project)
+                : [l.origin, l.destination].map((s) => project([s.lat, s.lon])),
+              color,
+            ]);
+            content +=
+              '<p class="hint">' +
+              (l.transfer_seconds ? "Change " + mins(l.transfer_seconds) + " · " : "") +
+              "Wait " +
+              mins(l.wait_seconds) +
+              "</p>" +
+              badge(modes[l.mode] + " " + l.line) +
+              '<div class="row">' +
+              l.departure +
+              " &nbsp; " +
+              html(l.origin.name) +
+              '</div><div class="row">' +
+              l.arrival +
+              " &nbsp; " +
+              html(l.destination.name) +
+              "</div>";
+          }
+          if (!closure) {
+            content += "<details><summary>Test a line closure</summary>";
+            for (const [rid, l] of new Map(r.legs.map((l) => [l.route, l])))
+              content +=
+                '<button class="row" data-close="' +
+                html(rid) +
+                '" data-base="' +
+                r.seconds +
+                '">Remove ' +
+                html(modes[l.mode] + " " + l.line) +
+                " ›</button>";
+            content += "</details>";
+          }
+          content +=
+            '<p class="hint">' +
+            (r.legs.some((l) => !l.points.length)
+              ? "Some legs use straight lines where paths are unavailable. "
+              : "") +
+            "Changes at the same stop ID allow two minutes by default.</p>";
+        }
+        $("results").innerHTML = content;
+        $("results").scrollTop = 0;
+        if ($("restore")) $("restore").onclick = load;
+        document.querySelectorAll("[data-close]").forEach(
+          (b) =>
+            (b.onclick = () => {
+              if (pick("from") === from && pick("to") === to)
+                load(null, b.dataset.close, Number(b.dataset.base));
+              else load();
+            }),
+        );
+        document.querySelectorAll("[data-stop]").forEach((b) => (b.onclick = () => showBoard(b.dataset.stop)));
+        document.querySelectorAll("[data-trip]").forEach(
+          (b) =>
+            (b.onclick = async () => {
+              let t = await get("trip", { trip: b.dataset.trip });
+              if (serial !== active) return;
+              tracks = [[t.points.map(project), ink(net.routes.find((x) => x.id === t.route))]];
+              marks = t.calls.map((c) => ({ ...c, name: c.name + " " + c.departure.slice(0, 5) }));
+              title(modes[t.mode] + " " + t.line, t.headsign || "Trip");
+              fit();
+            }),
+        );
+        if (marks.length) fit();
+        else draw();
+        busy("");
+      } catch (e) {
+        if (serial === active) {
+          busy("");
+          $("results").textContent = e.message;
+          tracks = [];
+          marks = [];
+          title("No selection", "Check stop and calendar");
+          draw();
+        }
+      }
+    }
+    async function init() {
+      net = await get("network");
+      let m = net.meta;
+      $("coverage").textContent =
+        fmt(m.routes) + " routes · " + fmt(m.platforms) + " boarding points · " + m.start + " to " + m.end;
+      $("day").min = m.start;
+      $("day").max = m.end;
+      $("day").value = m.start <= "2027-01-05" && m.end >= "2027-01-05" ? "2027-01-05" : m.start;
+      for (let s of net.stations) stationNames[s[0]] = s[1] + " · " + s[0];
+      for (let [id, ps] of net.tracks) {
+        let p = new Path2D(),
+          bounds = [Infinity, -Infinity, Infinity, -Infinity];
+        ps.forEach((a, i) => {
+          let [x, y] = project(a);
+          if (i) p.lineTo(x, y);
+          else p.moveTo(x, y);
+          bounds[0] = Math.min(x, bounds[0]);
+          bounds[1] = Math.max(x, bounds[1]);
+          bounds[2] = Math.min(y, bounds[2]);
+          bounds[3] = Math.max(y, bounds[3]);
+        });
+        base.push([net.routes[id], p, bounds]);
+      }
+      net.tracks = null;
+      size();
+      for (let id of ["lines", "board", "plan"]) $(id).onclick = () => tab(id);
+      $("day").onchange = $("time").onchange = load;
+      tab("lines");
+    }
+    init().catch((e) => busy(e.message));
+  </script>
+</html>

@@ -64,7 +64,7 @@ namespace Haven
                 case 41: Line(2,21,22,21);Line(4,18,20,18);for(int x=6;x<=18;x+=4)Line(x,10,x,18);
                     Line(2,8,12,3,22,8,2,8);break;
                 case 42: Line(3,3,21,3,21,21,3,21,3,3);Line(9,17,9,7,14,7,16,9,16,11,14,13,9,13);break;
-                case 43: Line(5,15,12,8,19,15);break;
+                case 43: Line(3,6,12,19,21,6);break;
                 case 12: Line(6,9,12,15,18,9);break;
                 case 13: L(8,5,8,19,3.6f);L(16,5,16,19,3.6f);break;
                 case 14: Area(6,4,20,12,6,20);break;
