@@ -48,7 +48,7 @@ namespace Haven
             }
             double fps=n/(Time.realtimeSinceStartupAsDouble-start);
             Array.Sort(frames);
-            Debug.Log($"Street load {Screen.width}x{Screen.height}, {fps:F1} FPS, p95 {frames[227]:F1} ms, max {frames[n-1]:F1} ms, average walkers {(float)walkers/n:F1}, resident drivers {(float)cars/n:F1}, through drivers {(float)through/n:F1}, peak visible {peak}, peak active {active}, peak budget {highBudget}, picked walker {pickedWalker}, driver {pickedCar}");
+            Debug.Log($"Street load {cam.pixelWidth}x{cam.pixelHeight}, {fps:F1} FPS, p95 {frames[227]:F1} ms, max {frames[n-1]:F1} ms, average walkers {(float)walkers/n:F1}, resident drivers {(float)cars/n:F1}, through drivers {(float)through/n:F1}, peak visible {peak}, peak active {active}, peak budget {highBudget}, picked walker {pickedWalker}, driver {pickedCar}");
             if(!pickedWalker||!pickedCar||cars==0||through==0){
                 Debug.LogError("Street load failed to show and pick mixed street traffic");
                 Application.Quit(1);yield break;

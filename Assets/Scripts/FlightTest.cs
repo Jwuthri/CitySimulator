@@ -57,7 +57,7 @@ namespace Haven
                         throw new InvalidOperationException("Inactive mesh budget exceeded");
                     Debug.Log($"Stream {city} hits {view.BlockCacheHits} blocks, {view.DistrictCacheHits} districts, predictions used {view.DistrictPrefetchHits}/{view.DistrictPrefetches}, retained blocks {view.BlockCacheMB:F1}/{view.BlockCacheLimitMB:F0} MiB, districts {view.DistrictCacheMB:F1}/{view.DistrictCacheLimitMB:F0} MiB");
                     Debug.Log($"GPU {city} supported {view.StreetGpuSupported}, active {gpuFrames}/{n}, peak placements {maxInputs}, peak districts occluded {occluded}");
-                    Debug.Log($"Camera {city} pass {pass+1} {Screen.width}x{Screen.height} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
+                    Debug.Log($"Camera {city} pass {pass+1} {cam.pixelWidth}x{cam.pixelHeight} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
                 }
             }
             // Let the final district uploads and presentation finish before
@@ -194,6 +194,7 @@ namespace Haven
             var close=new float[days];var open=new float[days];
             int initial=wallet.Day,overlap=streamedDays;
             ulong digest=0;
+            var delay=new float[days];var worst=new float[days];
             int firstReplay=replayedFrames;
             for(int i=-warm;i<days;i++){
                 for(int j=0;j<8;j++){
@@ -203,6 +204,7 @@ namespace Haven
                     localTime=2+3*j;
                     PlaceCamera();yield return null;
                 }
+                double tickStart=Time.realtimeSinceStartupAsDouble;
                 rate=3;
                 TickClock(1f/64,true);
                 rate=0;
@@ -215,15 +217,19 @@ namespace Haven
                 }
                 if(wallet.Day!=initial+i+warm+1||cityHours!=2||midnightPending||midnightRequested)
                     throw new InvalidOperationException("Stress midnight drift "+i);
+                double ready=Time.realtimeSinceStartupAsDouble;
                 yield return null;
                 if(i>=0){
                     close[i]=closing;open[i]=Time.unscaledDeltaTime*1000;
+                    worst[i]=Mathf.Max(close[i],open[i]);
+                    delay[i]=(float)((ready-tickStart)*1000);
                 }
                 // Include every day in the comparison, outside measured intervals.
                 digest=unchecked(digest*31+CalendarDigest());
             }
             if(streamedDays-overlap!=days+warm)throw new InvalidOperationException("Stress missed an overlap");
-            Array.Sort(close);Array.Sort(open);
+            Array.Sort(close);Array.Sort(open);Array.Sort(worst);Array.Sort(delay);
+            Debug.Log($"Stress worst frame per transition median {worst[31]:F2} p95 {worst[60]:F2} max {worst[63]:F2} ms, elapsed to publish median {delay[31]:F2} p95 {delay[60]:F2} ms");
             Debug.Log($"Stress displayed {replayedFrames-firstReplay} intermediate frames including warmup");
             Debug.Log($"Stress midnight {days} days, close median {close[31]:F2} p95 {close[60]:F2} max {close[63]:F2} ms, open median {open[31]:F2} p95 {open[60]:F2} max {open[63]:F2} ms");
             // Exercise every 12-minute boundary, jumps and a clock reversal.
@@ -315,7 +321,7 @@ namespace Haven
                 }
                 float fps=n/(Time.realtimeSinceStartup-start);
                 Array.Sort(ms);
-                Debug.Log($"Dense flight {(quick?"Fast":"High")} {Pace}x {Screen.width}x{Screen.height}, {sim.Stats.Population:N0} people, {wallet.Day-day} days, {fps:F1} FPS, p95 {ms[341]:F1} ms, p99 {ms[356]:F1} ms, worst {ms[359]:F1} ms");
+                Debug.Log($"Dense flight {(quick?"Fast":"High")} {Pace}x {cam.pixelWidth}x{cam.pixelHeight}, {sim.Stats.Population:N0} people, {wallet.Day-day} days, {fps:F1} FPS, p95 {ms[341]:F1} ms, p99 {ms[356]:F1} ms, worst {ms[359]:F1} ms");
             }
             FinishMidnight();
             if(!CheckRideSeats())Debug.LogError("Dense reservation check failed");

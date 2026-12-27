@@ -93,7 +93,7 @@ namespace Haven
                     }
                     bool video=movie&&scenario==0;
                     if(frame==45||video){
-                        image.ReadPixels(new Rect(0,0,image.width,image.height),0,0,false);
+                        CaptureFrame(image);
                         if(frame==45)File.WriteAllBytes(dir+(scenario==0?"StreetPace":scenario==1?"StreetParis":"ParisDrive")+".png",image.EncodeToPNG());
                         if(video)File.WriteAllBytes(dir+"Frames/"+frame.ToString("D4")+".jpg",image.EncodeToJPG(93));
                     }

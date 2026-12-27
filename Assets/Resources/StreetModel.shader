@@ -140,6 +140,10 @@ SubShader {
                     half3 plaster=lerp(half3(.84,.89,.97),half3(1,.916,.79),i.lot);
                     half neutral=saturate(1-3*(max(base.r,max(base.g,base.b))-min(base.r,min(base.g,base.b))));
                     color*=lerp(half3(1,1,1),plaster,neutral*textureWeight);
+                    // Cool glass on towers picks up the sky between floors.
+                    half tower=smoothstep(20,33,_Height)*saturate(1-abs(i.n.y)*4);
+                    half blue=smoothstep(.015h,.105h,base.b-base.r);
+                    color*=lerp(half3(1,1,1),lerp(half3(.75,.92,1.07),half3(1.03,1,.9),i.lot),tower*blue);
                     // Warm living rooms and occasional cooler work lights.
                     // Skip the occupancy hash completely in daylight.
                     UNITY_BRANCH if(night>0){
@@ -148,6 +152,12 @@ SubShader {
                         rnd+=dot(rnd,rnd.yzx+33.33);
                         half room=frac((rnd.x+rnd.y)*rnd.z);
                         half3 lamp=lerp(half3(.91,.55,.255),half3(.53,.68,.81),smoothstep(.80,.97,room));
+                        float2 panes=meters/float2(2.8,3.2);
+                        float2 cell=abs(frac(panes)-.5);
+                        float2 filterWidth=clamp(fwidth(panes)*.5,.012,.26);
+                        float2 mask=1-smoothstep(float2(.36,.32)-filterWidth,float2(.36,.32)+filterWidth,cell);
+                        half office=tower*blue*mask.x*mask.y*smoothstep(2,5,i.height);
+                        window=max(window,office*.74h);
                         color+=lamp*window*night*smoothstep(.44,.54,room)*(.71+.3*i.lot);
                     }
                 }

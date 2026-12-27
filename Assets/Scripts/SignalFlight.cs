@@ -101,7 +101,7 @@ namespace Haven
                 int score=r*3+q*6+w*4+cars;
                 bool photo=(score>best && frame%10==0)||frame==100;
                 if(movie||photo){
-                    image.ReadPixels(new Rect(0,0,image.width,image.height),0,0,false);
+                    CaptureFrame(image);
                     if(movie)File.WriteAllBytes(dir+"Junction/"+frame.ToString("D4")+".jpg",image.EncodeToJPG(91));
                     if(photo&&score>=best){best=score;File.WriteAllBytes(dir+"Signals.png",image.EncodeToPNG());}
                 }
@@ -115,7 +115,7 @@ namespace Haven
                 Meet(inspect);
                 for(int f=0;f<6;f++)yield return end;
                 if(subjectVisible){
-                    image.ReadPixels(new Rect(0,0,image.width,image.height),0,0,false);
+                    CaptureFrame(image);
                     File.WriteAllBytes(dir+"Through.png",image.EncodeToPNG());
                 }
             }
@@ -130,7 +130,7 @@ namespace Haven
             if(mapped<1)Debug.LogError("Traffic failed imported junctions");
             for(int f=0;f<150;f++)yield return end;
             Debug.Log($"Traffic Paris {mapped} mapped approaches at {focus}");
-            image.ReadPixels(new Rect(0,0,image.width,image.height),0,0,false);
+            CaptureFrame(image);
             File.WriteAllBytes(dir+"ParisSignals.png",image.EncodeToPNG());
             Destroy(image);
             Debug.Log("Traffic finished");

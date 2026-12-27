@@ -93,7 +93,7 @@ namespace Haven
                 for(int i=0;i<6;i++)yield return null;
                 yield return new WaitForEndOfFrame();
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
-                img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
+                CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+key+".png",img.EncodeToPNG());Destroy(img);
             }
             const int subway=0,train=RailNetwork.Modes;

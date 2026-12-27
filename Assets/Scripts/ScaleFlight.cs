@@ -76,7 +76,7 @@ namespace Haven
             }
             double fps=n/(Time.realtimeSinceStartupAsDouble-start);
             Array.Sort(frames);
-            Debug.Log($"Scale camera {target} Fast {Screen.width}x{Screen.height} {fps:F1} FPS, p95 {frames[227]:F1} ms, p99 {frames[237]:F1} ms, max {frames[n-1]:F1} ms");
+            Debug.Log($"Scale camera {target} Fast {cam.pixelWidth}x{cam.pixelHeight} {fps:F1} FPS, p95 {frames[227]:F1} ms, p99 {frames[237]:F1} ms, max {frames[n-1]:F1} ms");
 
             rate=0;fastDays=true;
             FinishMidnight();

@@ -191,6 +191,8 @@ namespace Haven
             diagnostic=greenTest||paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
             streamDays=(!diagnostic || denseTest) && Array.IndexOf(Environment.GetCommandLineArgs(),"-syncDays")<0;
             deferUntilReady=streamDays&&Array.IndexOf(Environment.GetCommandLineArgs(),"-singleFrameDay")<0;
+            if(denseTest&&Application.isBatchMode&&Array.IndexOf(Environment.GetCommandLineArgs(),"-havenRender")>=0)
+                BeginReplayCamera();
             if(!diagnostic){
                 int saved=PlayerPrefs.GetInt(DayLengthKey,DefaultDayMinutes);
                 if(Array.IndexOf(DayLengths,saved)>=0)dayMinutes=saved;
@@ -291,6 +293,7 @@ namespace Haven
             goalDistance=395;goalAngle=-31;goalTilt=33;
         }
         void OnDestroy(){
+            EndReplayCamera();
             eventView?.Dispose();
             StopTour();DisposeFloor();DisposeCabin();DisposeRoom();
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
@@ -443,7 +446,11 @@ namespace Haven
         }
 
         void LateUpdate(){
-            if(!midnightRequested)return;
+            if(midnightRequested)StartMidnight();
+            if(replayTarget)cam.Render();
+        }
+
+        void StartMidnight(){
             midnightRequested=false;
             if(!PassiveCity){
                 cityHours=nextMorning;

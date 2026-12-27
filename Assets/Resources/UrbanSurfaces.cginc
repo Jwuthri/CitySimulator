@@ -6,7 +6,7 @@ half3 urbanFinish(half3 c,float3 p,half3 n,half id){
     // Align each course with the ridge, including rotated lots. Filter
     // the joints away before individual tiles drop below a few pixels.
     UNITY_BRANCH if(id<-.5h){
-        float2 along=normalize(float2(-n.z,n.x));
+        float2 along=float2(-n.z,n.x)*rsqrt(max(.0001,dot(n.xz,n.xz)));
         float2 tile=float2(dot(p.xz,along)/.234,p.y/(.347*max(.05,length(n.xz))));
         float2 pixel=fwidth(tile);
         half detail=1-smoothstep(.12,.55,max(pixel.x,pixel.y));
@@ -17,9 +17,9 @@ half3 urbanFinish(half3 c,float3 p,half3 n,half id){
         half lap=smoothstep(.0h,.095h,q.y);
         half roll=cos(q.x*6.2832h);
         half relief=.91h+.16h*variation-.105h*roll-.31h*(1-lap);
-        return lerp(c,dot(c,half3(.3,.59,.11)).xxx,.23h)*(.62h+.46h*grain)*lerp(.96h,relief,detail);
+        result=lerp(c,dot(c,half3(.3,.59,.11)).xxx,.23h)*(.62h+.46h*grain)*lerp(.96h,relief,detail);
     }
-    UNITY_BRANCH if(id>=.5h && id<=6.5h){
+    else if(id>=.5h && id<=6.5h){
         UNITY_BRANCH if(id<1.5h){
             float2 grainUV=float2(.8*p.x+.6*p.z,.8*p.z-.6*p.x);
             half3 grit=tex2D(_Aggregate,grainUV/3.7).rgb;

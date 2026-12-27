@@ -64,7 +64,7 @@ namespace Haven
             var end=new WaitForEndOfFrame();
             var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
             void SaveFrame(string name,bool frame=false){
-                image.ReadPixels(new Rect(0,0,image.width,image.height),0,0,false);
+                CaptureFrame(image);
                 File.WriteAllBytes(dir+name+(frame?".jpg":".png"),frame?image.EncodeToJPG(93):image.EncodeToPNG());
             }
             void Check(bool ok,string what){if(!ok)Debug.LogError("Flow failed "+what);}
