@@ -1,6 +1,14 @@
-# Tidehaven • Fusion 0.18.0
+# Tidehaven • Fusion 0.18.1
 
 The combined Mac build opens from **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+
+## Smoother panning and zooming
+
+The tested Mac player for this update is in **Build → Fusion-Performance → Tidehaven.app**. It shares the usual Fusion saves. The standard Unity build command still writes to **Build → Fusion-Master**.
+
+Try moving across Eastbank or Tokyo with **WASD** and zooming with the scroll wheel. The camera prioritizes visible blocks. Shadow resolution drops temporarily during movement above street level and returns when the camera settles. For slower machines, open **Esc** and change **Detail** to **Fast**. Leave **Days fast** off while navigating a large city.
+
+See the [camera measurements](CAMERA-PERFORMANCE.md) for the tested routes, frame times and remaining hitches.
 
 ## Headless experiments
 
@@ -409,6 +417,7 @@ With the Unity Editor closed, run these from the project root.
 ```sh
 ./Tools/mac.sh test
 ./Tools/mac.sh build
+./Tools/mac.sh camera
 ./Tools/mac.sh wings
 ./Tools/mac.sh lots
 ./Tools/mac.sh flow
