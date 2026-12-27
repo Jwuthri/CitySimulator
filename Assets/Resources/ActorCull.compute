@@ -36,7 +36,7 @@ void SelectActors(uint3 id : SV_DispatchThreadID){
         if(dot(plane.xyz,center)+plane.w < -dot(abs(plane.xyz),extent))return;
     }
     float3 delta=p-_ActorEye.xyz;
-    float d2=dot(delta,delta);
+    float d2=dot(delta,delta)*pose.info.z;
     float detail=car?164:110;
     float close=car?70:40;
     uint slot=d2>=detail*detail ? 32+(uint)pose.info.y : model*2+(d2>=close*close?1:0);

@@ -720,7 +720,7 @@ namespace Haven
                     int style=walk?8+a.Style:a.Model;
                     int proxy=walk?TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1):a.Model;
                     int pose=!walk||a.Phase==RidePhase.Waiting||a.AtEntrance?-1:(int)(gait*2)%TransitModels.WalkFrames;
-                    actorDispatch.Add(m,style,proxy,pose);
+                    actorDispatch.Add(m,style,proxy,pose,a.Id);
                 }
             }
             Street.Add(a);
