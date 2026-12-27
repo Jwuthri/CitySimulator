@@ -53,6 +53,9 @@ namespace Haven
                     }
                     double fps=n/(Time.realtimeSinceStartupAsDouble-start);
                     Array.Sort(frames);
+                    if(view.DistrictCacheMB>view.DistrictCacheLimitMB || view.BlockCacheMB>view.BlockCacheLimitMB)
+                        throw new InvalidOperationException("Inactive mesh budget exceeded");
+                    Debug.Log($"Stream {city} hits {view.BlockCacheHits} blocks, {view.DistrictCacheHits} districts, predictions used {view.DistrictPrefetchHits}/{view.DistrictPrefetches}, retained blocks {view.BlockCacheMB:F1}/{view.BlockCacheLimitMB:F0} MiB, districts {view.DistrictCacheMB:F1}/{view.DistrictCacheLimitMB:F0} MiB");
                     Debug.Log($"GPU {city} supported {view.StreetGpuSupported}, active {gpuFrames}/{n}, peak placements {maxInputs}, peak districts occluded {occluded}");
                     Debug.Log($"Camera {city} pass {pass+1} {Screen.width}x{Screen.height} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
                 }

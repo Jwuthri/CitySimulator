@@ -83,7 +83,6 @@ namespace Haven
         readonly Material foliage;
         readonly MeshFilter[] greenery=new MeshFilter[Chunks];
         readonly Mesh[] leaves=new Mesh[Chunks],previousLeaves=new Mesh[Chunks];
-        static int PlantBytes(Mesh m)=>m?m.vertexCount*40+(int)m.GetIndexCount(0)*4:0;
         static void Release(ref Mesh mesh){
             if(mesh)Object.Destroy(mesh);
             mesh=null;
@@ -107,9 +106,7 @@ namespace Haven
         // Fixed links allow a zoom reversal to remove a district from the
         // middle of the eviction queue without scanning the city or allocating.
         readonly int[] older=new int[Chunks],newer=new int[Chunks],bytes=new int[Chunks];
-        int oldest=-1,newest=-1,retained;
-        const int RetainBytes=64*1024*1024;
-        static int MeshBytes(Mesh mesh)=>mesh.vertexCount*32+(int)mesh.GetIndexCount(0)*4;
+        int oldest=-1,newest=-1;
         void Unlink(int i){
             int a=older[i],b=newer[i];
             if(a<0)oldest=b;else newer[a]=b;
@@ -126,9 +123,9 @@ namespace Haven
         void Remember(int i){
             Forget(i);
             if(!meshes[i])return;
-            int cost=MeshBytes(meshes[i])+PlantBytes(leaves[i]);
-            if(cost>RetainBytes){Release(ref meshes[i]);Release(ref leaves[i]);return;}
-            while(retained+cost>RetainBytes)Forget(oldest);
+            int cost=MeshBytes(meshes[i])+MeshBytes(leaves[i])+64*(walls[i]?.Length??0);
+            if(cost>retainLimit){Release(ref meshes[i]);Release(ref leaves[i]);return;}
+            while(retained+cost>retainLimit)Forget(oldest);
             cachedWalls[i]=walls[i];
             previousLeaves[i]=leaves[i];previous[i]=meshes[i];previousDetail[i]=detail[i];
             older[i]=newest;newer[i]=-1;bytes[i]=cost;
@@ -152,7 +149,8 @@ namespace Haven
             var aim=cam.transform.forward;
             var focus=p+aim*distance;
             double budget=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0017;
-            float far=Min(12500,Max(2050,distance*1.16f+1800));
+            float far=ViewRange(distance);
+            PredictCamera(p,focus,high,initial);
             int count=0;
             requestCount=0;
             bool planesReady=false;
@@ -179,41 +177,27 @@ namespace Haven
                 // small pans don't toggle entire renderer hierarchies.
                 float range=shown[i]?far+span*.5f:far;
                 if(d2>range*range){
-                    CancelDistrict(i);
-                    if(shown[i]){
-                        shown[i]=false;
-                        filters[i].gameObject.SetActive(false);
-                        // A jump across the map must not retain an expensive
-                        // close mesh at every previously visited address.
-                        if(detail[i]==1){
-                            filters[i].sharedMesh=null;
-                            Release(ref leaves[i]);ShowPlants(i,null);
-                            Object.Destroy(meshes[i]);meshes[i]=null;detail[i]=0;
-                        }
-                    }
+                    if(shown[i])ParkDistrict(i);
+                    ConsiderPrediction(i,x,z,high,0);
                     continue;
                 }
                 float b2=(x-p.x)*(x-p.x)+(z-p.z)*(z-p.z)+p.y*p.y;
-                int lod=high&&b2<Square(detail[i]==1?470:410)?1:b2<Square((detail[i]==2?1600:1460)*(high?1:.78f))?2:3;
+                int lod=TargetLevel(b2,high,detail[i]);
+                if(detail[i]==lod&&!dirty[i]){
+                    ConsiderPrediction(i,x,z,high,lod);
+                    continue;
+                }
                 var job=pending[i];
                 if(job!=null&&(job.lod!=lod||initial||dirty[i]||syncOnly)){
                     CancelDistrict(i);job=null;
                 }
-                if(!shown[i]&&detail[i]!=0){
-                    filters[i].gameObject.SetActive(true);shown[i]=true;
+                if(!dirty[i]&&previous[i]&&(previousDetail[i]==lod||detail[i]==0)){
+                    RestoreDistrict(i);
+                    if(detail[i]==lod){CancelDistrict(i);continue;}
                 }
-                if(detail[i]==lod&&!dirty[i])continue;
-                if(!dirty[i]&&previousDetail[i]==lod&&previous[i]){
-                    var restoredWalls=cachedWalls[i];cachedWalls[i]=null;
-                    var restore=previous[i];previous[i]=null;var plants=previousLeaves[i];previousLeaves[i]=null;
-                    Unlink(i);
-                    Remember(i);
-                    if(!shown[i]){filters[i].gameObject.SetActive(true);shown[i]=true;}
-                    filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
-                    ShowPlants(i,plants);
-                    walls[i]=restoredWalls;
-                    meshes[i]=restore;detail[i]=(byte)lod;filters[i].sharedMesh=restore;
-                    continue;
+                if(job!=null&&job.speculative){
+                    job.speculative=false;
+                    job.promoted=true;
                 }
                 // Keep the displayed mesh (and picking LOD) until its replacement
                 // is ready. Initial loading and edits still finish immediately.
@@ -244,6 +228,7 @@ namespace Haven
                 Geo ready;
                 if(job!=null){
                     ready=job.buffer;
+                    if(job.promoted)prefetchHits++;
                     pending[i]=null;job.index=-1;
                 }else{
                     BeginDistrict(geometry,lod,mainPlants);
@@ -280,7 +265,7 @@ namespace Haven
                 filters[i].sharedMesh=meshes[i]=m;
                 count++;
             }
-            DispatchDistricts();
+            DispatchDistricts(budget);
         }
         static float Square(float v)=>v*v;
         public void Dispose(){

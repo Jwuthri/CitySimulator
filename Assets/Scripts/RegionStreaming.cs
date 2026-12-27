@@ -110,6 +110,7 @@ namespace Haven
             readonly RealRegion map;
             public int index=-1,lod;
             public volatile bool done,cancelled;
+            public bool speculative,promoted;
             public Exception error;
 
             readonly PlantBatch plants;
@@ -118,7 +119,8 @@ namespace Haven
                 if(textured)plants=new PlantBatch();
             }
 
-            public void Prepare(int district,int level,Tile[] tiles,int hidden){
+            public void Prepare(int district,int level,Tile[] tiles,int hidden,bool prediction){
+                speculative=prediction;promoted=false;
                 index=district;lod=level;
                 int first=district%Across*Span+district/Across*Span*N;
                 for(int z=0;z<Span;z++)
@@ -183,20 +185,51 @@ namespace Haven
             requests[at]=(index,lod,distance);
         }
 
-        void DispatchDistricts(){
-            if(syncOnly)return;
-            int next=0;
-            for(int i=0;i<workers.Length&&next<requestCount;i++){
-                var job=workers[i]??=new DistrictJob(source,mainPlants!=null);
-                if(job.index>=0&&(!job.cancelled||!job.done))continue;
-                var request=requests[next++];
-                job.Prepare(request.index,request.lod,tiles,hiddenLot);
-                if(!ThreadPool.QueueUserWorkItem(DistrictJob.Build,job)){
-                    syncOnly=true;
-                    return;
-                }
-                pending[request.index]=job;
+        bool QueueDistrict(DistrictJob job,int index,int level,bool prediction){
+            job.Prepare(index,level,tiles,hiddenLot,prediction);
+            if(!ThreadPool.QueueUserWorkItem(DistrictJob.Build,job)){
+                job.index=-1;
+                syncOnly=true;
+                return false;
             }
+            pending[index]=job;
+            return true;
+        }
+
+        void DispatchDistricts(double budget){
+            if(syncOnly)return;
+            int next=0,forecast=0;
+            DistrictJob spare=null;
+            for(int i=0;i<workers.Length;i++){
+                var job=workers[i];
+                if(job!=null&&job.index>=0&&(!job.cancelled||!job.done)){
+                    if(job.speculative&&!job.cancelled)forecast++;
+                    continue;
+                }
+                if(next<requestCount){
+                    job??=workers[i]=new DistrictJob(source,mainPlants!=null);
+                    var request=requests[next++];
+                    if(!QueueDistrict(job,request.index,request.lod,false))return;
+                }else if(candidate>=0&&spare==null){
+                    spare=job??=workers[i]=new DistrictJob(source,mainPlants!=null);
+                }
+            }
+            // Reclaim speculative staging buffers first on a jump. The volatile
+            // completion flag must be seen before a worker can be reused.
+            if(next<requestCount){
+                foreach(var job in workers){
+                    if(job==null||!job.speculative||job.cancelled||job.index<0)continue;
+                    CancelDistrict(job.index);
+                    if(!job.done)continue;
+                    var request=requests[next++];
+                    if(!QueueDistrict(job,request.index,request.lod,false)||next==requestCount)return;
+                }
+                return;
+            }
+            // At most one new prediction per frame. Keep at least half the
+            // workers available for visible uploads and newly requested LODs.
+            if(spare!=null&&forecast<workers.Length/2&&Time.realtimeSinceStartupAsDouble<budget&&
+               QueueDistrict(spare,candidate,candidateLevel,true))prefetches++;
         }
     }
 }

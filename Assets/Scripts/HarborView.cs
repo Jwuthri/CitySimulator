@@ -394,12 +394,29 @@ namespace Haven
         // Limit extra meshes for repeatedly visited blocks. Each slot owns
         // at most one alternate and the vegetation belonging to that mesh.
         readonly int[] cacheRing=new int[96],cacheSlot=new int[Chunks];
-        int nextCacheSlot;
+        int nextCacheSlot,alternateTotal;
+        readonly int alternateLimit=RegionView.CacheLimit();
+        readonly int[] alternateBytes=new int[Chunks];
+        public int BlockCacheHits{get;private set;}
+        public float BlockCacheMB=>alternateTotal/1048576f;
+        public float BlockCacheLimitMB=>alternateLimit/1048576f;
+        void WeighAlternate(int i){
+            int size=RegionView.MeshBytes(alternate[i])+RegionView.MeshBytes(sparePlants[i]);
+            alternateTotal+=size-alternateBytes[i];alternateBytes[i]=size;
+            // A camera reversal can exchange a small proxy for a detailed
+            // mesh. Re-account on swaps as well as on initial insertion.
+            for(int k=0;k<cacheRing.Length && alternateTotal>alternateLimit;k++){
+                int evict=cacheRing[(nextCacheSlot+k)%cacheRing.Length]-1;
+                if(evict>=0 && evict!=i)DropAlternate(evict);
+            }
+            if(alternateTotal>alternateLimit)DropAlternate(i);
+        }
         void DropAlternate(int i){
             if(!alternate[i])return;
+            alternateTotal-=alternateBytes[i];alternateBytes[i]=0;
             Object.Destroy(alternate[i]);alternate[i]=null;
             if(sparePlants[i]){Object.Destroy(sparePlants[i]);sparePlants[i]=null;}
-            if(coarse[i])plantingPlans[i]=null;
+            if(coarse[i]){plantingPlans[i]=null;streetsByChunk[i]=null;}
             cacheRing[cacheSlot[i]]=0;
         }
         readonly Plane[] motionPlanes=new Plane[6];
@@ -511,6 +528,8 @@ namespace Haven
                 g.plants=null;plants.capture=null;
                 UploadPlanting(i,lod);
             }
+            if(alternate[i])WeighAlternate(i);
+            else if(low)streetsByChunk[i]=null;
             if(g.Count==0&&!blocks[i])return true;
             if(!blocks[i]){
                 blocks[i]=new Mesh { name="Block "+i };
@@ -587,6 +606,7 @@ namespace Haven
                     var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
                     if(streetsByChunk[i]?.Count>0)streetDirty=true;
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
+                    BlockCacheHits++;WeighAlternate(i);
                     if(plants!=null&&levels[i]!=lod){
                         plants.Replay(scratch,plantingPlans[i],lod);
                         UploadPlanting(i,lod);
