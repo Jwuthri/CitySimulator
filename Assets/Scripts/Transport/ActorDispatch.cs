@@ -11,12 +11,17 @@ namespace Haven
         public bool ActorGpuSupported=>actorDispatch!=null;
         public bool ActorGpuActive{get;private set;}
         public int ActorGpuInputs=>actorDispatch?.count??0;
+        internal int ActorGpuDraws=>ActorGpuActive?actorDispatch.draws:0;
+        internal int ActorGpuProxyDraws=>ActorGpuActive?actorDispatch.proxyDraws:0;
 
         // Keep the small CPU batches until submission succeeds. Selection,
         // space reservations and all simulation identities stay CPU-side.
         void SubmitActors(Camera camera){
+            // Hysteresis avoids changing LOD policy repeatedly at the
+            // crossover when the camera grazes a busy street.
+            int threshold=ActorGpuActive?72:96;
             ActorGpuActive=false;
-            if(actorDispatch==null||actorDispatch.count<actorDispatch.minimum)return;
+            if(actorDispatch==null||actorDispatch.count<(actorDispatch.forced?1:threshold))return;
             try{
                 actorDispatch.Render(this,camera,true);
                 Array.Clear(counts,0,TransitModels.Ambulance);
@@ -30,16 +35,20 @@ namespace Haven
 
         sealed class ActorDispatch:IDisposable
         {
-            const int Capacity=DrawCapacity+1, Proxies=32, Slots=Proxies+TransitModels.CarDetail;
+            const int Capacity=DrawCapacity+1, Proxies=32, Slots=Proxies+TransitModels.ProxyShapes;
             [StructLayout(LayoutKind.Sequential)]
             struct Pose {
                 public Matrix4x4 world;
                 public Vector4 stride,info;
             }
             readonly Pose[] poses=new Pose[Capacity];
+            readonly int[] shapes=new int[TransitModels.CarDetail];
             readonly Vector4[] planes=new Vector4[6];
             readonly ComputeShader shader;
-            readonly int clear,select;
+            readonly int select;
+            readonly Bounds[] ranges=new Bounds[Slots];
+            ulong mask;
+            Matrix4x4 view,projection;
             readonly Mesh[] meshes=new Mesh[Slots];
             readonly Material[] materials=new Material[Slots];
             readonly MaterialPropertyBlock[] blocks=new MaterialPropertyBlock[Slots];
@@ -47,8 +56,8 @@ namespace Haven
             readonly Material proxy;
             GraphicsBuffer inputs,transforms,visible,args;
             bool dirty;
-            public int count;
-            public readonly int minimum;
+            public int count,draws,proxyDraws;
+            public readonly bool forced;
 
             public static ActorDispatch Create(){
                 var flags=Environment.GetCommandLineArgs();
@@ -61,16 +70,21 @@ namespace Haven
                     default:return null;
                 }
                 var source=Resources.Load<ComputeShader>("ActorCull");
-                if(!source||!source.HasKernel("ClearActors")||!source.HasKernel("SelectActors"))return null;
-                int a=source.FindKernel("ClearActors"),b=source.FindKernel("SelectActors");
-                if(!source.IsSupported(a)||!source.IsSupported(b))return null;
-                return new ActorDispatch(source,a,b,Array.IndexOf(flags,"-gpuActors")>=0?1:36);
+                if(!source||!source.HasKernel("SelectActors"))return null;
+                int kernel=source.FindKernel("SelectActors");
+                if(!source.IsSupported(kernel))return null;
+                return new ActorDispatch(source,kernel,Array.IndexOf(flags,"-gpuActors")>=0);
             }
-            ActorDispatch(ComputeShader source,int a,int b,int threshold){
+            ActorDispatch(ComputeShader source,int kernel,bool forceGpu){
                 shader=UnityEngine.Object.Instantiate(source);
                 proxy=new Material(Resources.Load<Shader>("StreetModel")){enableInstancing=true};
-                proxy.SetFloat("_Kind",-1);
-                clear=a;select=b;minimum=threshold;
+                proxy.EnableKeyword("HAVEN_PROXY");
+                proxy.SetVectorArray("_ProxyPalette",TransitModels.ProxyPalette());
+                TransitModels.BuildProxies(meshes,Proxies);
+                // Resolve regional taxi variants once, with the same city
+                // and palette that produced this dispatcher's meshes.
+                for(int i=0;i<shapes.Length;i++)shapes[i]=TransitModels.ProxyShape(i);
+                select=kernel;forced=forceGpu;
             }
             void Allocate(){
                 inputs=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity,Marshal.SizeOf<Pose>());
@@ -79,7 +93,6 @@ namespace Haven
                 // travellers share the same model and cross an LOD together.
                 visible=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity*Slots,4);
                 args=new GraphicsBuffer(GraphicsBuffer.Target.Raw|GraphicsBuffer.Target.IndirectArguments,Slots,20);
-                shader.SetBuffer(clear,"_ActorArgs",args);
                 shader.SetBuffer(select,"_ActorArgs",args);
                 shader.SetBuffer(select,"_ActorPoses",inputs);
                 shader.SetBuffer(select,"_ActorTransforms",transforms);
@@ -94,7 +107,7 @@ namespace Haven
                 // Spread detail switches across the zoom range. Keep each
                 // actor's threshold stable even when the visible pool reorders.
                 float factor=.92f+(Geo.Hash((uint)id)&255)*(.16f/255);
-                p.info=new Vector4(model,distant,factor,0);
+                p.info=new Vector4(model,shapes[distant],factor,0);
                 p.stride=motion;
             }
             void Bind(Transit source,int slot){
@@ -103,7 +116,6 @@ namespace Haven
                     meshes[slot]=(slot&1)==0?model.near:model.far;
                     materials[slot]=model.material;
                 }else{
-                    meshes[slot]=source.models[slot-Proxies];
                     materials[slot]=proxy;
                 }
                 var mesh=meshes[slot];
@@ -116,7 +128,14 @@ namespace Haven
                 block.SetInteger("_StreetOffset",slot*Capacity);
                 dirty=true;
             }
-            public void Render(Transit source,Camera camera,bool upload){
+            void Include(int slot,Vector3 position){
+                ulong bit=1UL<<slot;
+                if((mask&bit)==0){
+                    ranges[slot]=new Bounds(position,Vector3.zero);
+                    mask|=bit;
+                }else ranges[slot].Encapsulate(position);
+            }
+            void Cull(Transit source,Camera camera,bool upload){
                 if(inputs==null)Allocate();
                 var eye=camera.transform.position;
                 if(!upload)GeometryUtility.CalculateFrustumPlanes(camera,source.planes);
@@ -124,38 +143,57 @@ namespace Haven
                     var p=source.planes[i];
                     planes[i]=new Vector4(p.normal.x,p.normal.y,p.normal.z,p.distance);
                 }
-                // Avoid issuing all 56 possible calls. Conservative bands
+                // Avoid issuing empty model batches. Conservative bands
                 // overlap the exact GPU cutoffs to cover rounding on Metal.
-                ulong mask=0;
+                mask=0;draws=proxyDraws=0;
                 for(int i=0;i<count;i++){
                     ref var pose=ref poses[i];
                     int model=(int)pose.info.x;
                     bool car=model<8;
                     ref var m=ref pose.world;
-                    float d=(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude*pose.info.z;
-                    if(d<(car?49*49:33*33))mask|=1UL<<(model*2);
-                    if(d>(car?47*47:31*31)&&d<(car?137*137:95*95))mask|=1UL<<(model*2+1);
-                    if(d>(car?135*135:93*93))mask|=1UL<<(Proxies+(int)pose.info.y);
+                    var pos=new Vector3(m.m03,m.m13,m.m23);
+                    float d=(pos-eye).sqrMagnitude*pose.info.z;
+                    if(d<(car?49*49:33*33))Include(model*2,pos);
+                    if(d>(car?47*47:31*31)&&d<(car?137*137:95*95))Include(model*2+1,pos);
+                    if(d>(car?135*135:93*93))Include(Proxies+(int)pose.info.y,pos);
                 }
-                for(int i=0;i<Slots;i++)if((mask&(1UL<<i))!=0&&blocks[i]==null)Bind(source,i);
+                for(int i=0;i<Slots;i++){
+                    if((mask&(1UL<<i))==0)continue;
+                    draws++;
+                    if(i>=Proxies)proxyDraws++;
+                    if(blocks[i]==null)Bind(source,i);
+                    // Include the full vehicle on sloped ramps and at map
+                    // scale while keeping unrelated shadow cascades out.
+                    ranges[i].Expand(12);
+                }
                 if(dirty){args.SetData(commands);dirty=false;}
                 if(upload)inputs.SetData(poses,0,0,count);
                 shader.SetInt("_ActorCount",count);
                 shader.SetVectorArray("_ActorPlanes",planes);
                 shader.SetVector("_ActorEye",eye);
-                shader.Dispatch(clear,(Slots+63)/64,1,1);
-                shader.Dispatch(select,(count+63)/64,1,1);
-                var draw=new RenderParams(proxy){camera=camera,worldBounds=new Bounds(eye,Vector3.one*4096),
+                shader.Dispatch(select,1,1,1);
+            }
+            public void Render(Transit source,Camera camera,bool upload){
+                // Midnight replays reuse both transforms and indirect
+                // arguments until the camera or projection actually moves.
+                var nextView=camera.worldToCameraMatrix;
+                var nextProjection=camera.projectionMatrix;
+                if(upload||!view.Equals(nextView)||!projection.Equals(nextProjection)){
+                    Cull(source,camera,upload);
+                    view=nextView;projection=nextProjection;
+                }
+                var draw=new RenderParams(proxy){camera=camera,
                     shadowCastingMode=ShadowCastingMode.On,receiveShadows=true,lightProbeUsage=LightProbeUsage.Off,
                     motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};
                 for(int i=0;i<Slots;i++){
                     if((mask&(1UL<<i))==0)continue;
-                    draw.material=materials[i];draw.matProps=blocks[i];
+                    draw.worldBounds=ranges[i];draw.material=materials[i];draw.matProps=blocks[i];
                     Graphics.RenderMeshIndirect(draw,meshes[i],args,1,i);
                 }
             }
             public void Dispose(){
                 inputs?.Dispose();transforms?.Dispose();visible?.Dispose();args?.Dispose();
+                for(int i=Proxies;i<Slots;i++)if(meshes[i])UnityEngine.Object.Destroy(meshes[i]);
                 UnityEngine.Object.Destroy(shader);
                 UnityEngine.Object.Destroy(proxy);
             }

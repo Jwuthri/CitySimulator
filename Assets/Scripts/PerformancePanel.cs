@@ -17,7 +17,7 @@ namespace Haven
         int historyCount,historyHead,framesInWindow;
         float nextReadout,windowSeconds;
         double simulationStart,simulationBusy;
-        string fpsText,frameText,cpuText,gpuText,memoryText,simulationText;
+        string fpsText,frameText,cpuText,gpuText,memoryText,simulationText,trafficText;
         static string Millis(double ms)=>ms>0?ms.ToString("F1")+" ms":"—";
 
         void StartCounting(){
@@ -56,6 +56,7 @@ namespace Haven
             bool ok=timed&&FrameTimingManager.GetLatestTimings(1,frameTiming)>0;
             cpuText=ok?Millis(frameTiming[0].cpuMainThreadFrameTime):"—";
             gpuText=ok?Millis(frameTiming[0].gpuFrameTime):"—";
+            trafficText=InsideView||traffic==null?"—":traffic.ActorGpuActive?"GPU · "+traffic.ActorGpuInputs+" inputs":"CPU batches";
             memoryText=(Profiler.GetTotalAllocatedMemoryLong()/1048576L).ToString("N0")+" MB";
             Array.Clear(bars,0,bars.Length);
             for(int x=HistorySize-historyCount;x<HistorySize;x++){
@@ -82,7 +83,7 @@ namespace Haven
 
         void DrawPerformance(){
             const float x=22,y=201,w=302;
-            Card(R(x,y,w,222),14);
+            Card(R(x,y,w,247),14);
             Txt(R(x+16,y+10,164,22),"Performance    F3",15,White,true);
             Txt(R(x+166,y+8,120,26),fpsText,18,Mint,true,2);
             Fill(R(x+16,y+42,270,40),Solid(0x081b28),4);
@@ -94,6 +95,7 @@ namespace Haven
             }
             Row(0,"CPU main",cpuText);Row(1,"GPU",gpuText);
             Row(2,"Unity memory",memoryText);Row(3,"Day on main",simulationText);
+            Row(4,"Street traffic",trafficText);
         }
     }
 }

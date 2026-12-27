@@ -17,6 +17,7 @@ namespace Haven
             const int n=240;
             var frames=new float[n];
             int gpuFrames=0,actorPeak=0;
+            int actorDraws=0,proxyDraws=0,peakDraws=0,peakProxies=0;
             int cars=0,walkers=0,through=0,peak=0,highBudget=0,active=0;
             var street=traffic.Street;
             bool pickedCar=false,pickedWalker=false;
@@ -27,7 +28,13 @@ namespace Haven
                 distance=175+55*Mathf.Sin(2*u);
                 PlaceCamera();
                 yield return null;
-                if(traffic.ActorGpuActive)gpuFrames++;
+                if(traffic.ActorGpuActive){
+                    gpuFrames++;
+                    actorDraws+=traffic.ActorGpuDraws;
+                    proxyDraws+=traffic.ActorGpuProxyDraws;
+                    peakDraws=Mathf.Max(peakDraws,traffic.ActorGpuDraws);
+                    peakProxies=Mathf.Max(peakProxies,traffic.ActorGpuProxyDraws);
+                }
                 actorPeak=Mathf.Max(actorPeak,traffic.ActorGpuInputs);
                 frames[i]=1000*Time.unscaledDeltaTime;
                 int visible=0;
@@ -52,6 +59,9 @@ namespace Haven
             double fps=n/(Time.realtimeSinceStartupAsDouble-start);
             Array.Sort(frames);
             Debug.Log($"Street load GPU supported {traffic.ActorGpuSupported}, active {gpuFrames}/{n} frames, peak inputs {actorPeak}");
+            // Count RenderMeshIndirect calls, including conservative LOD
+            // overlap, without stalling for GPU visibility readback.
+            if(gpuFrames>0)Debug.Log($"Street load indirect draws per active frame {(float)actorDraws/gpuFrames:F1}, peak {peakDraws}, distant {(float)proxyDraws/gpuFrames:F1}, peak {peakProxies}");
             Debug.Log($"Street load {cam.pixelWidth}x{cam.pixelHeight}, {fps:F1} FPS, p95 {frames[227]:F1} ms, max {frames[n-1]:F1} ms, average walkers {(float)walkers/n:F1}, resident drivers {(float)cars/n:F1}, through drivers {(float)through/n:F1}, peak visible {peak}, peak active {active}, peak budget {highBudget}, picked walker {pickedWalker}, driver {pickedCar}");
             if(!pickedWalker||!pickedCar||cars==0||through==0){
                 Debug.LogError("Street load failed to show and pick mixed street traffic");

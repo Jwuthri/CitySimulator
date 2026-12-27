@@ -24,9 +24,11 @@ SubShader {
     StructuredBuffer<uint> _StreetVisible;
     int _StreetOffset;
     static float4 actorStride;
+    static float actorModel;
     void SetupStreetInstance(){
         StreetInstance item=_StreetInputs[_StreetVisible[_StreetOffset+unity_InstanceID]];
         actorStride=item.extent;
+        actorModel=item.center.w;
         unity_ObjectToWorld=item.world;
         unity_WorldToObject=item.inverseWorld;
     }
@@ -91,7 +93,7 @@ SubShader {
         #pragma fragment frag
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #pragma multi_compile_instancing
-        #pragma multi_compile_local _ HAVEN_RIG HAVEN_CAR
+        #pragma multi_compile_local _ HAVEN_RIG HAVEN_CAR HAVEN_PROXY
         #pragma target 4.5 PROCEDURAL_INSTANCING_ON
         #pragma instancing_options procedural:SetupStreetInstance
         #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
@@ -100,6 +102,9 @@ SubShader {
         #include "Follow.cginc"
         #include "StreetReflection.cginc"
         sampler2D _BaseMap, _SurfaceMap, _Masonry, _Render;
+        #ifdef HAVEN_PROXY
+        half4 _ProxyPalette[48];
+        #endif
         struct v2f {
             float4 pos:SV_POSITION;
             float3 wp:TEXCOORD0;
@@ -119,7 +124,17 @@ SubShader {
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
             o.height=v.vertex.y;
-            #ifdef HAVEN_CAR
+            #ifdef HAVEN_PROXY
+            o.proxy=v.color;
+            #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
+            // Tags 32/64/96 select per-instance colours. Keep the glass
+            // (3) and actual lamp intensities (170/235) untouched.
+            if(v.color.a>.1 && v.color.a<.4){
+                int tag=(int)round(v.color.a*(255.0/32.0));
+                o.proxy=_ProxyPalette[clamp((int)actorModel*3+tag-1,0,47)];
+            }
+            #endif
+            #elif defined(HAVEN_CAR)
             o.proxy=half4(v.texcoord1.zw,min(0,v.texcoord1.x),motion.x+motion.y);
             #else
             o.proxy=v.color;
@@ -134,8 +149,8 @@ SubShader {
         }
         half4 frag(v2f i):SV_Target {
             if(_Studio<.5)FollowCutout(i.wp,i.pos.xy);
-            #if !defined(HAVEN_RIG) && !defined(HAVEN_CAR)
-            UNITY_BRANCH if(_Kind<-.5){
+            #ifdef HAVEN_PROXY
+            {
                 half3 face=normalize(i.n);
                 half sky=saturate(.51+face.y*.48+face.x*.055-face.z*.05);
                 half3 ambient=lerp(half3(.43,.48,.55),half3(.716,.807,.88),sky)*lerp(.86,1,saturate(i.wp.y*.32+.4*face.y));
@@ -145,7 +160,7 @@ SubShader {
                 color+=i.proxy.a*half3(1,.72,.36)*(_Night+_Dusk*.19);
                 return half4(haze(planning(color,i.wp),i.wp),1);
             }
-            #endif
+            #else
             half3 base=tex2D(_BaseMap,i.uv).rgb;
             half4 packed=tex2D(_SurfaceMap,i.uv);
             half2 xy=(packed.rg*2-1)*.82h;
@@ -243,6 +258,7 @@ SubShader {
             color*=lerp(.69h,1,saturate(i.height/(wall?1.45:.28)));
             if(_Studio>.5)return half4(color,alpha);
             return half4(haze(planning(color,i.wp),i.wp),alpha);
+            #endif
         }
         ENDCG
     }

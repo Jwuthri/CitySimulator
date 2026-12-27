@@ -85,10 +85,13 @@ namespace Haven
             g.Cylinder(new Vector3(0,.061f,0),.036f,.028f,C(0xe65b37),8);
         }
 
-        static void Vehicle(Geo g,int variant)
+        static bool Taxi(int variant)=>Bay.World==7 && (variant==3 || variant==4);
+        static Color32 Body(int variant)=>Taxi(variant)?C(0xe69b19):C(Paint[variant]);
+        static Color32 Stripe(int variant)=>variant==6?C(0x925437):C(0x477e84);
+        static void Vehicle(Geo g,int variant,bool tagged=false)
         {
-            bool cab=Bay.World==7 && (variant==3 || variant==4);
-            Color32 paint=cab?C(0xe69b19):C(Paint[variant]);
+            bool cab=Taxi(variant);
+            Color32 paint=tagged?C(0,32):Body(variant);
             bool commercial=variant>=6;
             bool compact=variant==0 || variant==2 || variant==4;
             float w=commercial?2.03f:1.79f;
@@ -101,7 +104,7 @@ namespace Haven
             g.Box(0,.39f,0,w+.015f,.135f,l+.054f,commercial?Alloy:paint);
             if(commercial)
             {
-                Color32 stripe=variant==6?C(0x925437):C(0x477e84);
+                Color32 stripe=tagged?C(0,64):Stripe(variant);
                 g.Box(0,1.51f,-.86f,w+.04f,1.68f,3.48f,paint);
                 g.Box(0,1.65f,-.86f,w+.055f,.38f,3.5f,stripe);
                 g.Box(0,1.49f,1.54f,w*.937f,1.08f,1.35f,Glass);
@@ -151,14 +154,48 @@ namespace Haven
 
         static readonly int[] Shirts={0x987246,0x934742,0x43675f,0x27364a,0xb5b5aa,0x694756,0x528177,0x865744};
         static readonly int[] Skin={0xda8e62,0x99593e,0xffc59a,0xd89467,0x8b4f38,0xeda27c,0xbf754d,0xf2bb8a};
-        static void Walker(Geo g,int k)
+        // Distant meshes differ only in shape and palette. Keep both cab
+        // shapes in New York, including the roof sign and trim. The walker
+        // variants each share two stride meshes across all eight outfits.
+        internal const int ProxyShapes=7;
+        internal static int ProxyShape(int distant){
+            if(distant>=Pedestrian)return 5+(distant&1);
+            if(distant>=6)return 2;
+            return Taxi(distant)?distant:distant&1;
+        }
+        internal static Vector4[] ProxyPalette(){
+            var colors=new Vector4[48];
+            for(int i=0;i<8;i++){
+                colors[3*i]=(Color)Body(i);
+                colors[3*i+1]=(Color)Stripe(i);
+                colors[24+3*i]=(Color)C(Shirts[i]);
+                colors[24+3*i+1]=(Color)C(Skin[i]);
+                colors[24+3*i+2]=(Color)(i==7?Alloy:Tyre);
+            }
+            return colors;
+        }
+        internal static void BuildProxies(Mesh[] meshes,int start){
+            var g=new Geo();
+            for(int shape=0;shape<ProxyShapes;shape++){
+                if((shape==3||shape==4)&&!Taxi(shape))continue;
+                g.Clear();
+                if(shape<5)Vehicle(g,shape==2?6:shape,true);
+                else Walker(g,shape-5,true);
+                var mesh=meshes[start+shape]=g.Bake();
+                mesh.name="Traffic proxy "+shape;
+                mesh.UploadMeshData(true);
+            }
+        }
+        static void Walker(Geo g,int k,bool tagged=false)
         {
             int style=k>>1;
-            Color32 shirt=C(Shirts[style]);
+            Color32 shirt=tagged?C(0,32):C(Shirts[style]);
+            Color32 skin=tagged?C(0,64):C(Skin[style]);
+            Color32 hair=tagged?C(0,96):(style==7?Alloy:Tyre);
             int stride=(k&1)==0?-1:1;
             g.Box(0,1.045f,0,.42f,.62f,.277f,shirt);
-            g.Box(0,1.528f,.015f,.221f,.268f,.224f,C(Skin[style]));
-            g.Box(0,1.644f,0,.233f,.096f,.247f,style==7?Alloy:Tyre);
+            g.Box(0,1.528f,.015f,.221f,.268f,.224f,skin);
+            g.Box(0,1.644f,0,.233f,.096f,.247f,hair);
             for(int side=-1;side<=1;side+=2)
             {
                 float t=.142f*side*stride;
