@@ -303,7 +303,8 @@ Shader "Haven/AtlasGeometry"
                 }
                 else if(code==22){
                     #ifdef URBAN_SURFACES
-                    paint=urbanFinish(paint,i.wp,n,3);
+                    half3 paving=urbanFinish(paint,i.wp,n,3);
+                    paint=lerp(paving,half3(.68,.647,.58),smoothstep(230,395,distance(i.wp,_WorldSpaceCameraPos.xyz)));
                     #endif
                 }
                 else if(code==24 || code==25){

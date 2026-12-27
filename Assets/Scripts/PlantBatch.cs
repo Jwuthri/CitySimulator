@@ -140,7 +140,7 @@ namespace Haven
                     var radial=Dir(a);var tangent=Dir(a+PI*.5f);
                     var basePoint=Vector3.Lerp(fork,leader,t*.94f);
                     float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.86f+((s>>5)%23)*.01f);
-                    var joint=basePoint+radial*span*.372f+up*h*(fir?.007f:.073f);
+                    var joint=basePoint+radial*span*.32f+up*h*(fir?.007f:.073f);
                     var end=basePoint+radial*span*.805f+up*h*(fir?-.033f:.134f);
                     if(near){
                         Wood(basePoint,joint,h*.012f,h*.007f,4);
@@ -148,7 +148,7 @@ namespace Haven
                         Wood(joint,end+tangent*span*.33f+up*h*.052f,h*.005f,h*.001f,3);
                     }else Wood(basePoint,end,h*.011f,h*.002f,3);
                     var tone=Color32.Lerp(tint,C(0xd3ec98),t*.27f);
-                    float size=near?.482f:.631f;
+                    float size=near?.52f:.74f;
                     for(int i=0;i<(near?7:4);i++){
                         float fan=i*2.39996f+(s%31)*.17f;
                         var outward=radial*.62f+tangent*Cos(fan)*.85f+up*(Sin(fan)*.69f+(fir?-.05f:.223f));

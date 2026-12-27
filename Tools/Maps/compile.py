@@ -70,6 +70,7 @@ def convert(key):
     fx=4088+(focusx-x0)*size;fz=4088+(y0-focusz)*size
     bodies=[];outlines=[];seams=collections.defaultdict(list)
     def ix(x,z):return max(0,min(int((x+8)//16),511))+512*max(0,min(int((z+8)//16),511))
+    bores=[]
     def putroad(k,u,v,w):
         if k not in streets or widths[k]<w:streets[k]=(u,v);widths[k]=w
     def route(points,width,label=''):
@@ -96,7 +97,17 @@ def convert(key):
                 p=item['properties'];g=item['geometry'];c=p.get('class')
                 coords=g['coordinates'];shape=g['type']
                 if layer.startswith('transportation'):
-                    if shape not in ('LineString','MultiLineString') or p.get('brunnel')=='tunnel' or p.get('indoor'):continue
+                    if shape not in ('LineString','MultiLineString') or p.get('indoor'):continue
+                    if p.get('brunnel')=='tunnel':
+                        # Keep short, two-ended Central Park transverse road tunnels.
+                        # Append after normal features to preserve existing building seeds.
+                        if key==7 and layer=='transportation' and c=='secondary':
+                            for seq in ([coords] if shape=='LineString' else coords):
+                                pts=local(seq)
+                                if len(pts)==2 and all(4090<x<6730 and 6050<z<8184 for x,z in pts) and 12<math.dist(*pts)<60:
+                                    bores.append([2,ix(*pts[-1]),-1,0,roads[c],pts,[],[]])
+                                    count[2]+=1
+                        continue
                     label=''
                     if layer=='transportation_name':
                         label=p.get('name:en') or p.get('name:latin') or p.get('name_int') or p.get('name') or p.get('ref')
@@ -214,12 +225,14 @@ def convert(key):
         w('i',len(subset))
         for k,v in subset:
             value=v.encode('utf8')[:180];w('iB',k,len(value));f.write(value)
-        w('i',len(features)+len(buildings))
+        w('i',len(features)+len(buildings)+len(bores))
         for typ,k,h,base,width,points,rings,faces in features+buildings:
             w('Bii3fHHi',typ,k,rng.randrange(1,2**30),h,base,width,len(points),len(rings),len(faces))
             f.write(np.asarray(points,dtype='<f4').tobytes())
             if rings:f.write(np.asarray(rings,dtype='<u2').tobytes())
             if len(faces):f.write(faces.astype('<u2').tobytes())
+        for j,(typ,k,h,base,width,pts,_,_) in enumerate(bores):
+            w('Bii3fHHi4f',typ,k,911000+j,h,base,width,2,0,0,*pts[0],*pts[1])
         groups=selection_groups(bodies,outlines,seams)
         w('4sI',b'BLD1',len(groups))
         for group in groups:

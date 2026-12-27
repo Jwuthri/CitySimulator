@@ -16,7 +16,7 @@ namespace Haven
             internal float half,length,y;
             internal int link;
             internal sbyte oneWay;
-            internal bool path,sidewalk;
+            internal bool path,sidewalk,underpass;
             internal int tile;
         }
 
@@ -76,7 +76,7 @@ namespace Haven
                         Vector3 a=start+step*q;
                         int tile=TileAt(a+step*.5f);
                         spans[k]=new Span{
-                            origin=a,dir=dir,length=length/pieces,half=f.width*.5f,tile=tile,
+                            origin=a,dir=dir,length=length/pieces,half=f.width*.5f,tile=tile,underpass=f.height<0,
                             oneWay=(sbyte)SignOf(f.minHeight),link=streets[tile],path=path,
                             sidewalk=!path && f.width>5 && f.width<9.4f && f.height<=.001f,
                             y=Max(0,f.height)+(path?.067f:.085f+f.width*.001f)
@@ -122,7 +122,7 @@ namespace Haven
                 for(int j=streets[Grid.Index(u,v)];j>i;j=spans[j].link)
                 {
                     ref var r=ref spans[j];
-                    if(r.path || Abs(s.y-r.y)>.1f)continue;
+                    if(r.path || r.underpass!=s.underpass || Abs(s.y-r.y)>.1f)continue;
                     float det=s.dir.x*r.dir.z-s.dir.z*r.dir.x;
                     if(Abs(det)<.12f)continue;
                     float dx=r.origin.x-s.origin.x,dz=r.origin.z-s.origin.z;
@@ -193,6 +193,14 @@ namespace Haven
             float offset=Offset(edge,walk,lane);
             p=Origin(edge)+direction*metres+Right(direction)*offset;
             p.y=s.y+(walk&&!s.path?-.023f:.006f);
+            // Keep the logical approach height for routing. Lower the pose only
+            // behind the portal and keep interior subdivision points underground.
+            if(s.underpass){
+                float depth=Min(previous>=0&&spans[previous>>1].underpass?6:metres,
+                    following>=0&&spans[following>>1].underpass?6:s.length-metres);
+                p.y-=5.4f*SmoothStep(0,1,InverseLerp(.45f,5.8f,depth));
+                return;
+            }
             float inset=Min(s.length*.45f,walk?1.7f:4.75f);
             bool enter=metres<inset;
             int other=enter?previous:following;

@@ -209,7 +209,7 @@ namespace Haven
             }
         }
 
-        static readonly int[] Grasses={0x84ba55,0x67b661,0x93c651,0x5dab67,0x87ba46,0x75ae56};
+        static readonly int[] Grasses={0x719953,0x68964f,0x769d56,0x619354,0x73984b,0x6b9451};
         [System.ThreadStatic] static float[] crossings;
 
         static void Garden(Geo g,MapFeature f,int lod,uint seed)
@@ -357,10 +357,41 @@ namespace Haven
         internal static void RoadSurface(Geo g,MapFeature f,int detail,float start=0,float end=float.PositiveInfinity)
             => Line(g,f,0,detail==1?Close:Mid,0,start,end);
 
+        // The park stays continuous over the depressed transverse roads.
+        // Each short mapped bore has two visible stone portals at grade.
+        static void Portal(Geo g,Vector3 mouth,Vector3 inward,float half,int lod){
+            var side=Right(inward);
+            float yaw=Atan2(inward.x,inward.z)*Rad2Deg;
+            void Box(float x,float y,float z,float w,float h,float d,Color32 c)
+                =>g.Box(mouth+side*x+Vector3.up*y+inward*z,new Vector3(w,h,d),c,yaw);
+            var stone=C(0x887c6b);
+            Box(0,.085f,1.9f,half*2,.023f,3.84f,C(0x30343a));
+            Box(0,1.99f,3.88f,half*2,4,.13f,C(0x151b20));
+            Box(0,4.16f,1.95f,half*2+1.9f,.62f,4.08f,stone);
+            Box(0,4.53f,1.95f,half*2+2.12f,.15f,4.29f,C(0xc2b59e));
+            for(int s=-1;s<=1;s+=2){
+                Box(s*(half+.46f),1.92f,1.94f,.92f,3.9f,4.04f,stone);
+                if(lod==Far)continue;
+                Box(s*(half+.46f),1.52f,-.32f,1.18f,3.04f,.62f,stone);
+                Box(s*(half+.46f),3.08f,-.32f,1.31f,.22f,.74f,Trim);
+                Box(s*(half-.24f),3.72f,.71f,.22f,.066f,.88f,C(0xffdca2,210));
+                for(int k=0;k<4;k++)
+                    Box(s*(half+.46f),.44f+k*.69f,-.641f,1.18f,.039f,.025f,C(0x514a40));
+            }
+        }
+
         static void Line(Geo g,MapFeature f,int city,int lod,uint seed,float start=-1,float end=0)
         {
             bool path=f.type==5,rail=f.type==4,bridge=f.height>.001f;
             bool asphaltOnly=start>=0;
+            if(f.height<0){
+                if(asphaltOnly)return;
+                var ends=f.points;
+                int last=ends.Length-1;
+                Portal(g,ends[0],(ends[1]-ends[0]).normalized,f.width*.5f,lod);
+                Portal(g,ends[last],(ends[last-1]-ends[last]).normalized,f.width*.5f,lod);
+                return;
+            }
             if(bridge && !asphaltOnly){
                 var first=f.points[0];
                 var last=f.points[f.points.Length-1];
@@ -376,7 +407,7 @@ namespace Haven
             float half=width*.5f;
             int code=rail ? Rail : path ? Path : width<5.2f ? Street :
                       width<8.5f ? Main : width<11.5f ? Avenue : Highway;
-            int shade=rail ? 0x7a7771 : path ? 0xd7ccad : width>9 ? 0x56606b : 0x69717b;
+            int shade=rail ? 0x7a7771 : path ? 0xada594 : width>9 ? 0x56606b : 0x69717b;
             var p=f.points;
             float y=(path ? .067f : rail ? .107f : .085f+width*.001f)+Max(0,f.height);
             Vector3 previous=Vector3.zero;
@@ -416,7 +447,7 @@ namespace Haven
                     continue;
                 }
                 if(lod==Far || path)
-                    g.Quad(al,bl,br,ar,path && lod==Close ? Surface(shade,Path):C(shade));
+                    g.Quad(al,bl,br,ar,path ? Surface(shade,Path):C(shade));
                 else
                 {
                     // Red encodes segment length in half metres. Long lines
