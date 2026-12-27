@@ -47,14 +47,39 @@ namespace Haven
             int before=wallet.Money-wallet.parkingIncome;
             if(e.Football){
                 Debug.Log($"QA fans {e.walkers} walk {e.drivers} drive {e.riders} metro");
+                foreach(var lot in traffic.Parking.facilities){
+                    var dest=new ParkingLot(e.lot,tiles[e.lot],e.front,view.LotFacing(e.lot,tiles[e.lot]),false);
+                    Debug.Log($"QA lot {lot.id} front {lot.front} bays {lot.usable} path {ParkingWalk(lot,dest)!=null} stays {lot.stays.Count}");
+                }
+                int[] routes=new int[6];
                 foreach(int i in e.fans){
                     sim.TryScheduled(i,out var fan,out _);
                     var t=fan.match;
+                    if(routes[(int)t.mode]<3&&traffic.AtTime(fan,(t.Depart+.5f)/60,FastRouteRevision,out var a)&&
+                        traffic.AtTime(fan,(t.leave+.5f)/60,FastRouteRevision,out var b)){
+                        if(t.mode==TravelMode.Metro){
+                            var rider=fan.ForMatch();
+                            if(!passengers.Find(rider,false,out var first)||!passengers.Find(rider,true,out var last)||
+                                !traffic.AtTime(fan,(first.aboard+first.exit)/120,FastRouteRevision,out a)||a.Kind!=StreetKind.Passenger||
+                                !traffic.AtTime(fan,(last.aboard+last.exit)/120,FastRouteRevision,out b)||b.Kind!=StreetKind.Passenger)
+                                Debug.LogError("Fan seat failed");
+                        }
+                        if(t.mode==TravelMode.Car){
+                            var stay=traffic.Parking.Stay(fan.Id,false);
+                            if(stay==null||stay.Missed||!stay.Here(e.start)||stay.Here(t.Return)||
+                                !traffic.AtTime(fan,((stay.arrival+stay.Inside)*.5f)/60,FastRouteRevision,out a)||a.Kind!=StreetKind.Walker||
+                                !traffic.AtTime(fan,((stay.Leave+stay.departure)*.5f)/60,FastRouteRevision,out b)||b.Kind!=StreetKind.Walker)
+                                Debug.LogError("Fan parking handoff failed");
+                        }
+                        routes[(int)t.mode]++;
+                    }
                     if(fan.Destination(e.start/60f)!=id||fan.Destination((t.Return+.5f)/60)!=fan.Home||
                         !fan.Trip((t.Depart+.5f)/60,out int from,out int to,out _)||from!=fan.Home||to!=id||
                         !fan.Trip((t.leave+.5f)/60,out from,out to,out _)||from!=id||to!=fan.Home)
                         Debug.LogError("Fan itinerary failed");
                 }
+                Debug.Log($"QA fan poses {string.Join(",",routes)}");
+                if(routes[1]==0||routes[2]==0||routes[4]==0)Debug.LogError("Fan travel modes failed");
             }
             int quiet=sim.Congestion(e.front,e.start);
             SkipEvent(0,e.Gates+19);rate=0;

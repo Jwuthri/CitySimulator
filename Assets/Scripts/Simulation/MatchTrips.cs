@@ -110,6 +110,7 @@ namespace Haven
         }
 
         internal void RequestFanParking(ParkingBook parking){
+
             foreach(int i in matchIndices){
                 var c=residents[i];
                 if(c.match.mode==TravelMode.Car)parking.Request(c.ForMatch(),i-sites[c.Home].Start,true);

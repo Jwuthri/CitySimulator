@@ -186,7 +186,7 @@ namespace Haven
             }
             return rays;
         }
-        Vector3 Nearest(Vector3 p)
+        internal Vector3 Nearest(Vector3 p)
         {
             if(Dry(p)&&Free(p,p))return p;
             for(float d=.72f;d<=53;d*=1.55f)

@@ -410,6 +410,13 @@ namespace Haven
             if(bay==null || target.fromStreet==null)return null;
             var a=bay.toStreet.Last;
             var b=target.fromStreet.First;
+            // The end of a deck's authored walkway may be inside a pavement
+            // prop. Find the first open spot beside the gate before routing.
+            if(host.Public){
+                var gate=Walking().Nearest(a);
+                if((gate-a).sqrMagnitude>9)return null;
+                a=gate;
+            }
             var points=new List<Vector3>();
             // Keep the walk on the sidewalk beside this car. Reverse the
             // street path when necessary so nobody walks through the bay.
@@ -437,7 +444,10 @@ namespace Haven
             Crossing(host.front);
             points.Reverse();Crossing(target.front);points.Reverse();
             if(points.Count==1 && (a-b).sqrMagnitude<.01f)points.Add(b);
-            if(!Walking().DryWalk(points)||!WalkingPathClear(points))return null;
+            if(!Walking().DryWalk(points)||!WalkingPathClear(points)){
+                // A curb crossing inserted above may hit a bench or a bollard.
+                if(!Walking().Interchange(points,a,b,true)||!WalkingPathClear(points))return null;
+            }
             var walk=new ParkingPath();
             foreach(var point in points)walk.Add(point);
             return walk;
