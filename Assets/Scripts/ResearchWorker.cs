@@ -157,6 +157,9 @@ namespace Haven
                     writer.WriteLine($"{c.Id},{c.Home},{c.Daytime},{c.StartMinute},{c.EndMinute},{c.Commute}");
                 }
             }
+            var args=Environment.GetCommandLineArgs();
+            int search=Array.IndexOf(args,"-city-search");
+            if(search>=0)ResearchSearch.Export(sim,args[search+1]);
             return result;
         }
 

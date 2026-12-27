@@ -107,6 +107,7 @@ namespace Haven
             RefreshSearch();
             PollTranslation();
             if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))&&Input.GetKeyDown(KeyCode.F)){
+                if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))OpenAssistant();
                 typing=focusSearch=true;return true;
             }
             if(Input.GetKeyDown(KeyCode.Escape)&&(typing||query!=null)){ResetSearch();return true;}
@@ -133,6 +134,11 @@ namespace Haven
                 }else if(assistantOpen||!expanded||!list.Contains(mouseUI)){CloseAssistant();typing=false;GUI.FocusControl(null);expanded=false;}
             }
             if(typing&&e.type==EventType.KeyDown){
+                if(assistantOpen&&translation==null&&(e.keyCode==KeyCode.UpArrow||e.keyCode==KeyCode.DownArrow)){
+                    int count=SearchProvider.Labels.Length;
+                    SelectProvider((provider+count+(e.keyCode==KeyCode.UpArrow?-1:1))%count);
+                    focusSearch=true;e.Use();return;
+                }
                 if(e.keyCode==KeyCode.Return||e.keyCode==KeyCode.KeypadEnter){
                     if(assistantOpen)AskProvider();else ChooseSearchHit(highlight);
                     e.Use();return;

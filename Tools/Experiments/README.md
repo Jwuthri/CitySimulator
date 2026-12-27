@@ -50,6 +50,28 @@ next_week = lab.run(runs["more_trains"].fork().tax(11), days=7)
 next_week.save("Build/Research/next_week.json")
 ```
 
+## Search a simulated city
+
+From the repository root, run `python3 Tools/Experiments/search_city.py` for a local search or add `--provider ollama` to use the local model. The script uses the search preview worker if present. Set `CITYSIM_APP` to override it. A fresh checkout can build the regular worker with `Tools/Experiments/build.sh`.
+
+With `PYTHONPATH=Tools/Experiments`, use the same filters in Python.
+
+```python
+from citysim import Lab
+
+lab = Lab("Build/Fusion-AI-Preview/CityWorker.app")  # Lab() after rebuilding the regular worker
+city = lab.snapshot("azure")
+report = lab.search(city, "find me all the ingénieurs eating at macdo now",
+                    at="18:00", provider="ollama")
+print(report["query"], report["total"])
+for hit in report["results"]:
+    print(hit["name"], hit["lot"], hit["activity"])
+```
+
+Each call replays the snapshot with its original worker. Use a new snapshot for a new build. The time is local to the last simulated day. This API never reads the running game's clock, controls the camera or changes a save. Results include the total and up to `limit` rows (100 by default, maximum 10000). For travelers, the lot is the destination. Building searches use simulated lot names and types.
+
+The default `local` parser needs no key. The `ollama` provider uses localhost and accepts `model=`. The `codex` and `claude-code` providers inherit CLI authentication. The `openai`, `claude` and `openrouter` providers read `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY` respectively. Alternatively pass `api_key=getpass.getpass("API key: ")` after importing `getpass`. For `custom`, specify `model`, `base_url` ending in e.g. `/v1`, and an optional `api_key`. The example script reads `CITYSIM_CUSTOM_KEY` for custom servers. Keys entered in the game are separate. The selected model receives the question and fixed instructions. The worker applies its translation locally. Provider charges may apply.
+
 ## Model and reproducibility
 
 - Supported city names are azure, paris, san_francisco, new_york, london, tokyo, barcelona and dubai. Each worker process owns an isolated ECS world. The process limit applies per Lab.parallel call. Coordinate the combined budget if multiple clients share a host.

@@ -81,7 +81,7 @@ McDonald's locations are simulated concessions assigned by address to a subset o
 
 #### Optional AI translation
 
-Type a question such as `Which teachers are younger than 35?`, click **AI** beside the search bar, choose a provider and select **Translate**. The editable search becomes `resident teacher age:0-34`. Check the filter, then click a result. **Local search** closes the provider panel. Typing in ordinary search never calls a model.
+Type a question such as `Which teachers are younger than 35?`, click **AI** beside the search bar or press **Ctrl+Shift+F**, choose a provider with **↑** or **↓** and select **Translate**. The editable search becomes `resident teacher age:0-34`. Check the filter, then click a result. **Local search** closes the provider panel. Typing in ordinary search never calls a model.
 
 | Provider | Setup |
 | --- | --- |

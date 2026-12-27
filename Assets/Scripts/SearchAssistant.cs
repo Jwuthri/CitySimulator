@@ -81,6 +81,10 @@ namespace Haven
             return secret?GUI.PasswordField(r,value??"","•"[0],512,assistantField):GUI.TextField(r,value,256,assistantField);
         }
 
+        void SelectProvider(int index){
+            provider=index;assistantStatus=null;GUI.FocusControl(null);
+        }
+
         void DrawAssistant(){
             Card(AssistantBox,13);
             Txt(R(38,203,345,25),"Translate with "+SearchProvider.Labels[provider],16,White,true);
@@ -92,13 +96,13 @@ namespace Haven
                 int col=i<4?i:i-4;
                 float width=i<4?98:131;
                 if(Button(R(36+col*width,i<4?236:272,width-5,31),SearchProvider.Labels[i],provider==i)&&!busy){
-                    provider=i;assistantStatus=null;GUI.FocusControl(null);
+                    SelectProvider(i);
                 }
             }
             var backend=(SearchBackend)provider;
             if(backend>=SearchBackend.Codex){
                 Txt(R(38,315,378,29),"Uses the CLI’s current login and default model.",14,White);
-                Txt(R(38,345,378,29),"Sign in from Terminal before using it here.",14,Muted);
+                Txt(R(38,345,378,29),"Sign in from Terminal. No key needed here.",14,Muted);
             }else{
                 models[provider]=AssistantInput(311,"Model",models[provider]);
                 if(backend==SearchBackend.Compatible){
@@ -109,8 +113,13 @@ namespace Haven
                     Txt(R(38,350,378,26),"Use a model from ollama list on localhost:11434.",14,Muted);
                 }else{
                     sessionKeys[provider]=AssistantInput(backend==SearchBackend.Compatible?383:347,"API key",sessionKeys[provider],true);
-                    if(backend!=SearchBackend.Compatible)
-                        Txt(R(38,381,390,29),"Session only or "+SearchProvider.Keys[provider],13,Muted);
+                    if(backend!=SearchBackend.Compatible){
+                        string env=SearchProvider.Keys[provider];
+                        bool entered=!string.IsNullOrWhiteSpace(sessionKeys[provider]);
+                        bool found=!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(env));
+                        string hint=entered?"Key entered for this session only":found?"Using "+env:"Paste a session key or set "+env;
+                        Txt(R(38,381,390,29),hint,13,entered||found?Mint:Muted);
+                    }
                 }
             }
             GUI.enabled=previous;

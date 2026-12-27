@@ -212,7 +212,36 @@ class Lab:
             raise SimulationError("Incomplete commuter export")
         return records
 
-    def _execute(self, plan, parent=None, commuters=None):
+    def search(self, snapshot: Snapshot, question: str, *, at: str, provider="local",
+               model="", base_url="", api_key=None, limit=100):
+        """Search the final snapshot day at HH:MM. Only explicit AI providers receive the question."""
+        providers = {"local": "local", "ollama": "Ollama", "codex": "Codex",
+                     "claude-code": "ClaudeCode", "openai": "OpenAI", "claude": "Claude",
+                     "openrouter": "OpenRouter", "custom": "Compatible"}
+        if provider not in providers:
+            raise ValueError("Choose a provider from " + ", ".join(providers))
+        if not isinstance(at, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", at):
+            raise ValueError("Use 24-hour time HH:MM")
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 256:
+            raise ValueError("Enter a question of 1 to 256 characters")
+        if provider == "custom" and not (model and base_url):
+            raise ValueError("Custom search requires model and base_url")
+        if base_url and provider != "custom":
+            raise ValueError("base_url is only available for custom search")
+        if api_key is not None and provider not in ("openai", "claude", "openrouter", "custom"):
+            raise ValueError("This provider does not take an API key here")
+        state = snapshot.data
+        options = dict(question=question.strip(), backend=providers[provider], model=model,
+                       minute=int(at[:2])*60 + int(at[3:]), limit=_integer(limit, 1, 10000),
+                       baseUrl=base_url, build=state["build"])
+        replay, stats = self._execute(state["plan"], search=options, api_key=api_key)
+        data = replay.data
+        data["parent"] = state["parent"]
+        if Snapshot(_json(data)).id != snapshot.id:
+            raise SimulationError("Search replay does not match the snapshot")
+        return dict(stats["search"], at=at, provider=provider)
+
+    def _execute(self, plan, parent=None, commuters=None, *, search=None, api_key=None):
         if plan["version"] != 1 or plan["region"] not in CITIES.values():
             raise ValueError("Unknown experiment format or region")
         _integer(plan["blocks"], 0, 1000)
@@ -230,10 +259,16 @@ class Lab:
                    "-logFile", str(log), "-experiment", str(request), str(response)]
             if commuters is not None:
                 cmd.extend(["-commuters", str(work / "commuters.csv")])
+            env = None
+            if search is not None:
+                path = work / "search.json"
+                path.write_text(_json(search))
+                cmd.extend(["-city-search", str(path)])
+                env = dict(os.environ, CITYSIM_SESSION_KEY=api_key or "")
             # Launch directly so timeouts kill the actual worker, never just its shell.
             started = time.monotonic()
             with tempfile.TemporaryFile() as output, subprocess.Popen(
-                    cmd, cwd=work, stdout=output, stderr=subprocess.STDOUT) as p:
+                    cmd, cwd=work, env=env, stdout=output, stderr=subprocess.STDOUT) as p:
                 peak = 0
                 try:
                     while p.poll() is None:
@@ -264,8 +299,15 @@ class Lab:
                     raise SimulationError("Rebuild the worker with Tools/Experiments/build.sh for commuter export")
                 with export.open(encoding="utf-8-sig") as f:
                     commuters.extend({k:int(v) for k,v in row.items()} for row in csv.DictReader(f))
+            if search is not None:
+                output_path = work / "search.json.out"
+                if not output_path.exists():
+                    raise SimulationError("Use a search-enabled CityWorker and create a new snapshot")
+                matches = json.loads(output_path.read_text())
         perf = dict(elapsed_s=time.monotonic()-started, peak_rss_mib=peak/1024,
                     setup_ms=result.pop("setupMs"), step_ms=result.pop("stepMs"))
+        if search is not None:
+            perf["search"] = matches
         if result["version"] != 1 or result["checkpoints"][-1]["day"] != day:
             raise SimulationError("Incomplete worker response")
         if parent:
