@@ -13,9 +13,9 @@ namespace Haven
             void Tab(int number,int icon,string title,string hint,Panel tab){
                 Rect r=R(x+6+94*number,32,93,42);
                 bool active=tab!=Panel.None&&panel==tab || tab==Panel.People&&panel==Panel.Person || tab==Panel.Housing&&(panel==Panel.Property||panel==Panel.Family);
-                if(active||r.Contains(mouseUI))Fill(r,active?Solid(0x27555c):Soft,10);
-                Icon(icon,r.x+17,53,20,active?Mint:Muted);
-                Txt(R(r.x+32,32,61,42),title,13,active?Mint:White,true);
+                if(active||r.Contains(mouseUI))Fill(r,active?Selected:Soft,3);
+                Icon(icon,r.x+17,53,20,active?Amber:Muted);
+                Txt(R(r.x+32,32,61,42),title,13,active?Amber:White,true);
                 if(Action(r,hint)){if(tab==Panel.None)Region();else if(tab==Panel.Rail)OpenRail();else Open(tab);}
             }
             Tab(0,33,"Buses","Edit bus lines  /  V",Panel.Buses);
@@ -43,13 +43,13 @@ namespace Haven
                 int d=zoned?i:i+1;
                 var r=R(x+i*col+2,y,col-4,111);
                 bool active=design[tool]==d;
-                Fill(r,active?Mint:r.Contains(mouseUI)?Muted:Line,11);
-                Fill(R(r.x+1.5f,y+1.5f,r.width-3,108),active?Solid(0x285358):Soft,10);
+                Fill(r,active?Amber:r.Contains(mouseUI)?Muted:Line,5);
+                Fill(R(r.x+1.5f,y+1.5f,r.width-3,108),active?Selected:Soft,4);
                 if(Event.current.type==EventType.Repaint && d>0){
                     Texture picture=cards.Preview(k,d,tier[tool]);
                     if(picture)GUI.DrawTexture(R(r.center.x-40,y+6,80,76),picture,ScaleMode.ScaleToFit,true);
-                }else if(d==0)Icon(tool,r.center.x,y+45,35,active?Mint:Muted);
-                Txt(R(r.x,y+80,r.width,26),Catalog.Choice(k,d),12,active?Mint:White,true,1);
+                }else if(d==0)Icon(tool,r.center.x,y+45,35,active?Amber:Muted);
+                Txt(R(r.x,y+80,r.width,26),Catalog.Choice(k,d),12,active?Amber:White,true,1);
                 if(Action(r)){design[tool]=d;preferredSize[tool]=default;Preview();}
             }
             y+=124;

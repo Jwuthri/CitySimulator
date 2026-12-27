@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paris · Corridor experiments</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f0;color:#122f3d;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:auto;padding:36px 20px}header{background:#112f40;color:white;padding:30px 34px 18px;border-radius:20px}
+small{font-weight:650;letter-spacing:.13em;color:#78e3cf}h1{font-size:clamp(26px,4vw,42px);line-height:1.1;margin:16px 0 10px;letter-spacing:-.04em}
+header p{color:#c0d6df;max-width:730px;margin:0}svg{display:block;width:100%}section{border:1px solid #dbe5e2;background:#fff;padding:24px 28px;border-radius:18px;margin-top:18px}
+h2{margin:0;font-size:19px;letter-spacing:-.02em}section p,footer{color:#536e78;margin:5px 0 12px}
+footer{font-size:13px;margin:22px 5px}a{color:inherit}.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+label{font-size:14px;font-weight:650;display:flex;gap:12px;align-items:center}input{accent-color:#007c71}select{font:inherit;color:inherit;padding:9px 14px;border:1px solid #caD8db;background:#f6faf8;border-radius:9px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right}td,th{padding:13px 9px;border-bottom:1px solid #e6eded}th:first-child{text-align:left}thead th{font-size:13px;color:#58717c;font-weight:500}tbody tr:first-child{background:#f2f8f6}tbody tr:last-child>*{border:0}td{font-weight:550}
+#bars{display:grid;gap:11px;margin-top:18px}.line{display:grid;grid-template-columns:162px 1fr 96px;align-items:center;gap:12px}
+.track{background:linear-gradient(90deg,#f4f7f6 49.9%,#93a7af 50%,#f4f7f6 50.1%);height:24px;border-radius:4px;position:relative}
+.fill{position:absolute;height:14px;top:5px;border-radius:2px}.line b{text-align:right}
+@media(max-width:650px){main{padding:14px 10px}header,section{padding:18px 14px}header svg{min-width:610px}.line{grid-template-columns:106px 1fr 72px;gap:6px;font-size:13px}td,th{padding:11px 6px}}
+</style>
+<main>
+<header><small>TIDEHAVEN &nbsp; / &nbsp; PARIS &nbsp; / &nbsp; MOBILITY</small>
+<h1>One more stop or more frequent trains?</h1>
+<p>A seven-day experiment on a simplified corridor. The control skips Louvre-Rivoli, an existing station. All variants use the same starting city and simulated demand.</p>
+<div class="scroll"><svg viewBox="0 0 950 106" role="img" aria-label="Schematic of eight stops on the test corridor">
+<path d="M48 50H902" stroke="#f6c74e" stroke-width="5"/>
+<g id="stops"></g></svg></div></header>
+<section>
+<div class="bar"><h2>Change from the control</h2><label><span id="day"></span><input aria-label="Experiment day" type="range" min="1" max="7" value="7" id="slider"></label></div>
+<p>The first row shows control totals. All other rows show differences for the selected day.</p>
+<div class="scroll"><table><thead><tr><th>Scenario</th><th>Transit riders</th><th>Drivers</th><th>Commuters</th><th>Commute min</th><th>Build spend*</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p style="font-size:13px">* Cumulative spending since branching, in game currency. Commute minutes sum estimated one-way trips to work and school. Check the number of commuters alongside travel time.</p>
+</section>
+<section>
+<div class="bar"><h2>Compare effects</h2><select aria-label="Metric" id="metric"><option value="commuteMinutes">Commute minutes</option><option value="TransitRiders">Transit riders</option><option value="Drivers">Drivers</option><option value="over60">Commutes above 60 minutes</option><option value="Employed">Employed residents</option><option value="waitingSeconds">Total wait, seconds</option><option value="unassignedLegs">Unassigned ride legs</option><option value="Net">Monthly budget balance</option></select></div>
+<p>Left of zero means lower than the control. Right means higher.</p><div id="bars"></div>
+</section>
+<footer>Station coordinates from <a href="https://prim.iledefrance-mobilites.fr/jeux-de-donnees/emplacement-des-gares-idf">Île-de-France Mobilités</a> under Licence Ouverte 2.0. Street grid © OpenStreetMap contributors via OpenFreeMap, ODbL. The diagram is schematic. Population, jobs, routing, service schedules, costs and outcomes are simulated. This experiment cannot establish a real station recommendation.</footer>
+</main>
+<script>
+const runs=__RUNS__;
+const by=id=>document.getElementById(id);
+const labels={control:"8 min · control",infill:"Restore stop",frequent:"4 min service",both:"Stop + 4 min",pass_only:"Free transit"};
+const fmt=(x,d=true)=>(x>0&&d?"+":"")+x.toLocaleString("en-US");
+by("stops").innerHTML=["Bastille","Saint-Paul","Hôtel de Ville","Châtelet","Louvre-Rivoli","Palais Royal","Tuileries","Concorde"].map((title,i)=>`<g transform="translate(${48+i*122} 50)"><circle r="${i===4?10:7}" fill="${i===4?'#112f40':'white'}" stroke="${i===4?'#76e2ce':'#112f40'}" stroke-width="4"/><text y="${i%2?-20:31}" font-size="14" fill="${i===4?'#76e2ce':'white'}" text-anchor="middle">${title}</text></g>`).join("");
+function update(){
+ const day=Number(by('slider').value), key=by('metric').value, base=runs.control[day-1], names=Object.keys(labels);
+ by('day').textContent='Day '+day+' of 7';
+ const diff=(n,k)=>runs[n][day-1][k]-base[k];
+ by('rows').innerHTML=names.map(n=>'<tr><th>'+labels[n]+'</th>'+['TransitRiders','Drivers','commuters','commuteMinutes','construction'].map(k=>'<td>'+(n==='control'?fmt(base[k],false):fmt(diff(n,k)))+'</td>').join('')+'</tr>').join('');
+ const max=Math.max(1,...names.map(n=>Math.abs(diff(n,key))));
+ by('bars').innerHTML=names.slice(1).map(n=>{const x=diff(n,key),width=49*Math.abs(x)/max;
+ return `<div class="line"><span>${labels[n]}</span><div class="track"><div class="fill" style="left:${x<0?50-width:50}%;width:${width}%;background:${x<0?'#595594':'#008576'}"></div></div><b>${fmt(x)}</b></div>`;}).join('');
+}
+by('slider').oninput=by('metric').onchange=update;update();
+</script>

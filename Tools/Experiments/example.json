@@ -1,0 +1,6 @@
+{
+  "control": [],
+  "frequent": [{"op": "headway", "line": 0, "value": 4}],
+  "pass_only": [{"op": "transit_pass", "value": 1}],
+  "both": [{"op": "headway", "line": 0, "value": 4}, {"op": "transit_pass", "value": 1}]
+}

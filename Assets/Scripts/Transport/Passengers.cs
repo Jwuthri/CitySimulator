@@ -171,6 +171,10 @@ namespace Haven
             }
         }
 
+        // Research-only load experiments. Defaults retain the interactive seat model.
+        internal int RiderWeight=1;
+        internal int[] RailSeats;
+
         internal void Plan(int routes)
         {
             if(sim.Revision==revision&&topology==routes)return;
@@ -180,8 +184,9 @@ namespace Haven
             for(int i=0;i<Services;i++){
                 var l=lines[i]=i<M?buses.Timetable(i):i<S?metro.Timetable(i-M):rail.Timetable(i-S);
                 if(l==null){services[i]=default;continue;}
-                var line=new RunInfo{fleet=l.fleet,seats=l.seats,loop=l.loop,period=l.period,interval=l.Interval,
-                    stops=l.stops.Length,visits=l.arrival.Length,first=calls.Length,words=(l.seats+63)/64,offset=size,
+                int capacity=i>=S && RailSeats!=null && RailSeats[i-S]>0?RailSeats[i-S]:l.seats;
+                var line=new RunInfo{fleet=l.fleet,seats=capacity,riderWeight=RiderWeight,loop=l.loop,period=l.period,interval=l.Interval,
+                    stops=l.stops.Length,visits=l.arrival.Length,first=calls.Length,words=(capacity+63)/64,offset=size,
                     runCount=l.ScheduledRuns,firstRun=l.firstRun,times=runArrivals.Length};
                 if(line.runCount>0){
                     // One contiguous copy per line. Irregular runs can extend

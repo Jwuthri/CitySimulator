@@ -37,8 +37,9 @@ for(const [name,[a,b]] of Object.entries(data)){
  el('timing').textContent='95th percentile   '+a[1].toFixed(2)+' → '+b[1].toFixed(2)+' ms';
  };
 }
-const sums=[0,1].map(i=>Object.values(data).slice(0,5).reduce((sum,pair)=>sum+pair[i][2],0));
-const fps=sums.map(t=>(5000*FRAMES/t).toFixed(1));
-el('total').textContent='Five views at 1× · '+fps[0]+' → '+fps[1]+' FPS · '+(100*(sums[0]/sums[1]-1)).toFixed(1)+'%';
+const normal=Object.keys(data).filter(k=>k!=="FastDays").map(k=>data[k]);
+const sums=[0,1].map(i=>normal.reduce((sum,pair)=>sum+pair[i][2],0));
+const fps=sums.map(t=>(normal.length*1000*FRAMES/t).toFixed(1));
+el('total').textContent=normal.length+' views at 1× · '+fps[0]+' → '+fps[1]+' FPS · '+(100*(sums[0]/sums[1]-1)).toFixed(1)+'%';
 el('views').children[1].click();
 </script></html>

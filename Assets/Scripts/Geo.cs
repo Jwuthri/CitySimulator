@@ -76,7 +76,7 @@ namespace Haven
             return y;
         }
         public static Color32 C(int hex,byte glow=0) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,glow);
-        public void Clear() { verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
+        public void Clear() { riverside=false; surfaces?.Clear(); verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
         Vector3 P(Vector3 p) {
             p=Vector3.Scale(p,scale);
             return new Vector3(origin.x+p.x*cosine+p.z*sine, origin.y+p.y, origin.z+p.z*cosine-p.x*sine);
@@ -236,12 +236,52 @@ namespace Haven
             }
             return hit;
         }
+        // Only the four detailed riverside chunks carry a material channel.
+        // Resolve the flat street and facade palette when rebuilding the block.
+        internal bool riverside;
+        List<Vector3> surfaces;
+        static int Finish(Color32 c, float up){
+            if(c.a!=0)return 0;
+            int rgb=c.r<<16 | c.g<<8 | c.b;
+            if(up>.95f){
+                switch(rgb){
+                    case 0x56606a:return 1;
+                    case 0xf5f3de:case 0xf7d18b:return 2;
+                    case 0xcac5b5:case 0xd9ceba:return 3;
+                    case 0xeee2c9:return 4;
+                    default:return 0;
+                }
+            }
+            if(Mathf.Abs(up)>.15f || c.r<166 || c.b>c.r+20 || c.g<148 || c.b<110)return 0;
+            switch(rgb){
+                case 0xf0b48a:case 0xf3d293:case 0xe89b7d:case 0xe2c9ae:return 5;
+                default:return c.r-c.b>43 || c.r-c.g>28 ? 0:6;
+            }
+        }
+        void FillSurfaces(int end){
+            surfaces??=new List<Vector3>(verts.Count);
+            for(int i=surfaces.Count;i<end;i++)
+                surfaces.Add(new Vector3(0,0,Finish(colors[i],normals[i].y)));
+        }
+
+        // Architecture emits these quads bottom left, top left, top right, bottom right.
+        internal void Glazing(float finish){
+            FillSurfaces(verts.Count-4);
+            surfaces.Add(new Vector3(0,0,finish));surfaces.Add(new Vector3(0,1,finish));
+            surfaces.Add(new Vector3(1,1,finish));surfaces.Add(new Vector3(1,0,finish));
+        }
+
         public Mesh Bake(){ Mesh mesh=new Mesh(); Write(mesh); return mesh; }
         public void Write(Mesh mesh)
         {
-            mesh.Clear();
+            // A block can switch from detailed to distant in the same mesh.
+            mesh.Clear(keepVertexLayout: riverside || !mesh.HasVertexAttribute(VertexAttribute.TexCoord0));
             if(verts.Count>65534)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(verts); mesh.SetNormals(normals); mesh.SetColors(colors);
+            if(riverside){
+                FillSurfaces(verts.Count);
+                mesh.SetUVs(0,surfaces);
+            }
             mesh.SetTriangles(indices,0,true);
         }
     }

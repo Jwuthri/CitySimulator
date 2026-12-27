@@ -26,9 +26,11 @@ namespace Haven
         [Serializable] class Frame {
             public int day, money, hospitalDeaths, construction;
             public CityStats stats;
+            public int riderWeight, transitLegs, unassignedLegs, boardedLegs, commuters, over60;
+            public long waitingSeconds, commuteMinutes;
         }
         [Serializable] class Line {
-            public int id, minutes, riders, cost, fleet;
+            public int id, minutes, riders, cost, fleet, seats;
             public int[] stops, trips;
             public bool active;
         }
@@ -88,26 +90,59 @@ namespace Haven
             using var metro=new MetroNetwork(sim,null,!fixture && !RealRegion.Active);
             using var rail=new RailNetwork(sim,null,RealRegion.Active);
             sim.Refresh();
-            int construction=0;
-            Frame Observe()=>new Frame{day=sim.State.Day,stats=sim.Stats,money=sim.State.Money,
-                hospitalDeaths=sim.State.HospitalDeaths,construction=construction};
+            using var bookings=new Passengers(sim,buses,metro,rail){RailSeats=new int[RailNetwork.LineCount]};
+            int construction=0, bookingRevision=0;
+            Frame Observe(){
+                var frame=new Frame{day=sim.State.Day,stats=sim.Stats,money=sim.State.Money,
+                    hospitalDeaths=sim.State.HospitalDeaths,construction=construction,
+                    riderWeight=bookings.RiderWeight,transitLegs=bookings.Count,
+                    boardedLegs=bookings.Count-bookings.Unassigned,unassignedLegs=bookings.Unassigned};
+                for(int i=0;i<bookings.Count;i++){
+                    var t=bookings.Get(i);
+                    if(t.seat>=0)frame.waitingSeconds+=Mathf.Max(0,Mathf.RoundToInt(60*(t.enter-t.queue)));
+                }
+                for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                    if(c.Work<0 && c.School<0 || c.ClinicLot>=0 || c.Absent)continue;
+                    frame.commuters++;
+                    frame.commuteMinutes+=c.Commute;
+                    if(c.Commute>60)frame.over60++;
+                }
+                return frame;
+            }
+            bookings.Plan(bookingRevision);
             result.setupMs=timer.Elapsed.TotalMilliseconds;
             result.checkpoints.Add(Observe());
             foreach(var stage in input.stages){
                 Require(stage.days>=0 && stage.days<=36500-sim.State.Day && stage.changes!=null,"Invalid stage");
-                foreach(var change in stage.changes)construction+=Apply(change,sim,rail);
-                if(stage.changes.Length>0)sim.Refresh();
+                bool refresh=false;
+                foreach(var change in stage.changes){
+                    if(change.op=="rider_weight"){
+                        Require(change.value>=1 && change.value<=50,"Expected a rider weight in 1..50");
+                        bookings.RiderWeight=change.value;
+                    }else if(change.op=="rail_seats"){
+                        Require((uint)change.line<RailNetwork.LineCount && change.value>=1 && change.value<=3000,
+                            "Expected a valid line and 1..3000 places per train");
+                        bookings.RailSeats[change.line]=change.value;
+                    }else{
+                        construction+=Apply(change,sim,rail);
+                        refresh=true;
+                    }
+                }
+                if(refresh)sim.Refresh();
+                if(stage.changes.Length>0)bookings.Plan(++bookingRevision);
                 for(int day=0;day<stage.days;day++){
                     timer.Restart();
                     sim.Step();
+                    bookings.Plan(bookingRevision);
                     result.stepMs.Add(timer.Elapsed.TotalMilliseconds);
                     result.history.Add(Observe());
                 }
-                result.checkpoints.Add(Observe());
+                result.checkpoints.Add(stage.days==0?Observe():result.history[result.history.Count-1]);
             }
             for(int i=0;i<result.rail.Length;i++){
                 var line=rail.Lines[i];
                 result.rail[i]=new Line{id=i,active=line.Active,minutes=line.minutes,stops=line.stops,
+                    seats=bookings.RailSeats[i]>0?bookings.RailSeats[i]:bookings.lines[Passengers.S+i]?.seats??0,
                     riders=sim.RailRiders[i],trips=rail.Trips(i),cost=line.Active?line.Cost:0,fleet=line.Fleet};
             }
             return result;

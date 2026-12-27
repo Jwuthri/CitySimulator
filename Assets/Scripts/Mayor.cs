@@ -45,7 +45,7 @@ namespace Haven
         }
         static readonly int[] Rates={0,1,3,8};
         static readonly string[] Months={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
-        static readonly string[] Names={"Inspect","Roads","Homes","Shops","Industry","Parks","Power","Water","School","Clinic","Bulldoze","Curve"};
+        static readonly string[] Names={"Inspect","Roads","Homes","Shops","Industry","Parks","Power","Water","School","Clinic","Bulldoze","Curve","Parking"};
         readonly List<Edit> history=new List<Edit>();
         readonly List<int> brush=new List<int>();
         readonly Color32[] surface=new Color32[Count];
@@ -197,7 +197,9 @@ namespace Haven
             vessel=-1;rosterRevision=-1;subject=pressed=pointed=default;following=subjectVisible=false;pressedLot=-1;streetCycle=0;
             view=null;
             PlaceCamera();
-            view=new HarborView(tiles,cam,!originalPlants){quality=!quick};
+            bool riverside=city==DenseName && Bay.Delta && !RealRegion.Active &&
+                Array.IndexOf(Environment.GetCommandLineArgs(),"-originalSurfaces")<0;
+            view=new HarborView(tiles,cam,!originalPlants,riverside){quality=!quick};
             var routes=data?.lines;
             if(starter&&RealRegion.Active)routes=source.Buses();
             else if(starter&&Bay.World!=0){
@@ -431,6 +433,7 @@ namespace Haven
                 else hideUI=false;
             }
             if(Input.GetKeyDown(KeyCode.Escape)){
+                if(dockMenu>=0){dockMenu=-1;return;}
                 if(Designing && dragPart!=Grip.None){EndGrip(true);return;}
                 if(hideUI)hideUI=false;
                 else if(tourPlan!=null)EndPreview();
@@ -485,6 +488,7 @@ namespace Haven
         void SetSpeed(int s){rate=s;if(s>0)resume=s;}
         void LightMode(){cycle=false;clock=clock>=8&&clock<16?17.5f:clock>=16&&clock<19?22:10.5f;}
         void Open(Panel p){
+            dockMenu=-1;
             lifeProfile=0;
             ExitDetail();
             explainMood=false;
@@ -497,7 +501,7 @@ namespace Haven
         void Region(){
             goal=Pos(N/2,N/2);goalDistance=13100;goalAngle=0;goalTilt=83;
         }
-        void Close(){lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
+        void Close(){dockMenu=-1;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
         void PickTool(int kind){hideUI=false;tool=kind;Close();Preview();}
         void Cancel(){anchor=firstPoint=bend=-1;moving=false;orbit=false;hover=-1;lastHover=-2;brush.Clear();Preview();}
         void Notify(string s){notice=s;noticeEnd=Time.unscaledTime+3.1f;}
@@ -590,6 +594,7 @@ namespace Haven
             }
             bool ui=!hideUI&&OverHud(mouse);
             if(frozen){orbit=moving=false;return;}
+            if(dockMenu>=0&&!ui&&(Input.GetMouseButtonDown(0)||Input.GetMouseButtonDown(1))){dockMenu=-1;ui=true;}
             if(Designing && ControlDesigner(mouse,ui))return;
             if(Input.GetMouseButtonDown(1)&&!ui){
                 if(anchor>=0)Cancel();else {orbit=true;clickPosition=mouse;dragged=false;}
@@ -818,8 +823,8 @@ namespace Haven
             for(int i=0;i<Count;i++){
                 int owner=Footprint.Owner(tiles,i);
                 Tile t=tiles[owner];
-                overview[i]=t.kind==Kind.Road?Solid(0xd9e3d7):t.kind!=Kind.Empty?Palette((int)t.kind,255):
-                    t.land==Land.Sea?Solid(0x25576e):t.land==Land.Ridge?Solid(0x466950):Solid(0x78a66b);
+                overview[i]=t.kind==Kind.Road?Solid(0xc0c9ce):t.kind!=Kind.Empty?Color32.Lerp(Solid(0x374048),Palette((int)t.kind),.32f):
+                    t.land==Land.Sea?Solid(0x1d3746):t.land==Land.Ridge?Solid(0x293935):Solid(0x46564e);
                 bool empty=t.kind==Kind.Empty;
                 if(housingLayer!=0){
                     surface[i]=HousingColor(owner,t);

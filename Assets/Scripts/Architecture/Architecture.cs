@@ -188,6 +188,11 @@ namespace Haven
             var sky=Color32.Lerp(tint,new Color32(167,205,218,tint.a),.37f);
             var low=Shade(tint,.66f);
             g.Quad(p,p+up,p+up+x,p+x,low,sky,sky,low);
+            // Skip full tower curtain walls. Their bays have their own mullions.
+            if(g.riverside && h<3.5f && w<5){
+                int bay=face*913+Mathf.RoundToInt(u*17)+Mathf.RoundToInt(y*73);
+                g.Glazing(7+Pick(bay,16)/32f);
+            }
         }
 
         // Thin window bands are retained on distant buildings to keep the

@@ -2,6 +2,10 @@
 
 The combined Mac build opens from **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
 
+## Headless experiments
+
+Use the [Python API and JSON commands](Tools/Experiments/README.md) to fork city snapshots, compare parallel policy and rail experiments, import Paris observations and benchmark synthetic populations. The standalone research worker runs without the game window or player saves.
+
 ## Meet friends and follow a day out
 
 1. In Port Azure, press **P → Find an outing** in the morning. The game looks for a resident with both walks still ahead of them. You can also select any resident and open **Friends & plans**.

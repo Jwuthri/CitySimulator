@@ -15,6 +15,17 @@ namespace Haven
 
         public static void Run()
         {
+            var scaled=new RunInfo{fleet=3,seats=162,riderWeight=5};
+            int total=0;
+            for(int i=0;i<5;i++){
+                int places=scaled.Slots(i+scaled.First);
+                Check(places==32 || places==33,"nonuniform representative capacity");
+                total+=places;
+            }
+            Check(total==162,"rounding changed the five-departure service");
+            scaled.riderWeight=1;
+            Check(scaled.Slots(-1)==162,"unscaled capacity");
+
             const int n=120, a=12*n+5, b=a+34, c=b+34, d=c+34;
             var tiles=new Tile[n*n];
             for(int i=a;i<=d;i++)tiles[i].kind=Kind.Road;

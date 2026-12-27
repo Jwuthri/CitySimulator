@@ -46,9 +46,25 @@ namespace Haven
         float lastMirror=-1,mirrorNight=-1,mirrorDusk=-1;
         public readonly Fair fair=new Fair();
         public bool quality=true;
-        public HarborView(Tile[] tiles, Camera camera,bool textured=true)
+        // Eastbank riverside pilot. Share one material across the four 128 m chunks.
+        readonly Material riverside;
+        Material BlockMaterial(int i){
+            int x=i%Across,z=i/Across;
+            return riverside && x>=12 && x<=13 && z>=9 && z<=10 ? riverside : material;
+        }
+
+        public HarborView(Tile[] tiles, Camera camera,bool textured=true,bool eastbank=false)
         {
             map=tiles; cam=camera;
+            if(eastbank){
+                riverside=new Material(material);
+                riverside.EnableKeyword("EASTBANK_SURFACES");
+                riverside.SetTexture("_Asphalt",Resources.Load<Texture2D>("Eastbank/asphalt_02"));
+                riverside.SetTexture("_Aggregate",Resources.Load<Texture2D>("Eastbank/asphalt_04"));
+                riverside.SetTexture("_Pavers",Resources.Load<Texture2D>("Eastbank/concrete_pavement_02"));
+                riverside.SetTexture("_Concrete",Resources.Load<Texture2D>("Eastbank/concrete_wall_004"));
+                riverside.SetTexture("_Brick",Resources.Load<Texture2D>("Eastbank/red_brick_03"));
+            }
             sun=Node("Sun").AddComponent<Light>();
             sun.type=LightType.Directional;
             sun.shadowStrength=.91f;
@@ -445,6 +461,7 @@ namespace Haven
                 if(dirty[i])lastMirror=-1;
                 dirty[i]=false;coarse[i]=low;budget--;
                 Geo g=scratch;g.Clear();g.low=low;
+                g.riverside=!low && riverside && BlockMaterial(i)==riverside;
                 if(plants!=null){
                     plants.Reset();plants.Lod=lod;g.plants=plants;
                     if(low){if(!alternate[i])plantingPlans[i]=null;}
@@ -494,7 +511,7 @@ namespace Haven
                 if(g.Count==0&&!blocks[i])continue;
                 if(!blocks[i]){
                     blocks[i]=new Mesh { name="Block "+i };
-                    filters[i]=Materialize(blocks[i],material,"Block "+i).GetComponent<MeshFilter>();
+                    filters[i]=Materialize(blocks[i],BlockMaterial(i),"Block "+i).GetComponent<MeshFilter>();
                 }
                 g.Write(blocks[i]);
                 if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
@@ -651,6 +668,7 @@ namespace Haven
             foreach(var m in blocks)if(m)Object.Destroy(m);
             foreach(var m in alternate)if(m)Object.Destroy(m);
             foreach(var m in statics)Object.Destroy(m);
+            if(riverside)Object.Destroy(riverside);
             Object.Destroy(material);Object.Destroy(water);
             Object.Destroy(streets);Object.Destroy(coast);Object.Destroy(overlay);
             reflections.Release();Object.Destroy(reflections);

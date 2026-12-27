@@ -16,13 +16,17 @@ namespace Haven
             Application.targetFrameRate=-1;
             string dir=Path.Combine(Application.temporaryCachePath,"PlantQA");
             Directory.CreateDirectory(dir);
-            string version=originalPlants?"Before":"After";
+            bool surfaces=dense && Array.IndexOf(Environment.GetCommandLineArgs(),"-surfaceQA")>=0;
+            bool baseline=surfaces ? Array.IndexOf(Environment.GetCommandLineArgs(),"-originalSurfaces")>=0 : originalPlants;
+            string version=baseline?"Before":"After";
             Debug.Log($"PlantQA {version} {Screen.width}x{Screen.height} vSync={QualitySettings.vSyncCount} {dir}");
             Debug.Log($"PlantQA {city} population={sim.Stats.Population} employed={sim.Stats.Employed} bus={sim.Stats.BusRiders} metro={sim.Stats.MetroRiders} households={sim.Market.Households}");
             if(dense && (city!=DenseName||sim.Stats.Population!=100000||sim.Stats.BusRiders<=0||sim.Stats.MetroRiders<=0)){
                 Debug.LogError("Unexpected Eastbank scenario");Application.Quit(1);yield break;
             }
-            var plots=new[]{"Street","Garden","Block","District","City","FastDays"};
+            var plots=surfaces
+                ? new[]{"Street","Garden","Block","District","City","Facade","Avenue","FastDays"}
+                : new[]{"Street","Garden","Block","District","City","FastDays"};
             void Shot(int k,float u){
                 Vector3 target=dense?Grid.Pos(101,79):Grid.Pos(60,51);
                 float orbit=Mathf.Sin(u*Mathf.PI*2);
@@ -33,6 +37,8 @@ namespace Haven
                         case 2:focus=Grid.Pos(102,78)+Vector3.up*6;angle=-29+orbit*17;tilt=46;distance=112;break;
                         case 3:focus=Grid.Pos(101,80)+Vector3.up*14;angle=-25+orbit*18;tilt=39;distance=475;break;
                         case 4:focus=Grid.Pos(115,91);angle=16+orbit*16;tilt=56;distance=2350;break;
+                        case 5 when surfaces:focus=Grid.Pos(100,81)+new Vector3(3,4,-4);angle=-38+orbit*11;tilt=3;distance=18;break;
+                        case 6:focus=Grid.Pos(99,80)+new Vector3(0,1.3f,2);angle=-76+orbit*9;tilt=9;distance=18;break;
                         default:focus=Grid.Pos(101,80)+Vector3.up*14;angle=-25+orbit*18;tilt=39;distance=475;break;
                     }
                 }else switch(k){
@@ -58,7 +64,7 @@ namespace Haven
                 File.WriteAllBytes(Path.Combine(dir,plots[k]+version+".png"),image.EncodeToPNG());
                 Destroy(image);
                 for(int i=0;i<45;i++)yield return null;
-                fastDays=k==5;
+                fastDays=plots[k]=="FastDays";
                 int day=wallet.Day;
                 double start=cityHours;
                 int actors=0;

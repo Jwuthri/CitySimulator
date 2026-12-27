@@ -34,6 +34,15 @@ namespace Haven
     {
         internal int fleet,seats,stops,visits,first,words,offset;
         internal int times,firstRun,runCount;
+        internal int riderWeight;
+
+        // Allocate the fractional last representative across successive departures.
+        // For weight 5 and 162 seats the first five runs carry 32,32,33,32,33.
+        internal int Slots(int run){
+            if(riderWeight<=1)return seats;
+            int i=run-First;
+            return (i+1)*seats/riderWeight-i*seats/riderWeight;
+        }
         internal float period,interval;
         internal bool loop;
         internal int First=>runCount>0?firstRun:-fleet;
@@ -60,13 +69,15 @@ namespace Haven
         {
             int start=(run-line.First)*line.visits;
             int wrap=(line.fleet-1)*line.visits;
+            int slots=line.Slots(run);
+            if(to>line.visits)slots=math.min(slots,line.Slots(run+line.fleet));
             for(int w=0;w<line.words;w++){
                 ulong mask=0;
                 for(int s=from;s<to;s++)mask|=occupied[line.offset+(start+s+(s>=line.visits?wrap:0))*line.words+w];
                 if(mask==ulong.MaxValue)continue;
                 ulong free=~mask;
                 int seat=w*64+math.tzcnt(free);
-                if(seat>=line.seats)return -1;
+                if(seat>=slots)return -1;
                 if(!commit)return seat;
                 ulong bit=free&unchecked(0UL-free);
                 for(int s=from;s<to;s++)

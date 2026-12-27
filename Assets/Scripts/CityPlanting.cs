@@ -59,13 +59,18 @@ namespace Haven
         }
 
         internal void FollowPlanting(bool on){
-            if(!foliage)return;
+            SyncFollow(foliage,on);
+            SyncFollow(riverside,on);
+        }
+
+        void SyncFollow(Material target,bool on){
+            if(!target)return;
             const string key="HAVEN_FOLLOW";
             if(on){
-                if(!foliage.IsKeywordEnabled(key))foliage.EnableKeyword(key);
-                foliage.SetVector("_FollowRay",material.GetVector("_FollowRay"));
-                foliage.SetVector("_FollowPoint",material.GetVector("_FollowPoint"));
-            }else if(foliage.IsKeywordEnabled(key))foliage.DisableKeyword(key);
+                if(!target.IsKeywordEnabled(key))target.EnableKeyword(key);
+                target.SetVector("_FollowRay",material.GetVector("_FollowRay"));
+                target.SetVector("_FollowPoint",material.GetVector("_FollowPoint"));
+            }else if(target.IsKeywordEnabled(key))target.DisableKeyword(key);
         }
 
         internal string PlantStats(){

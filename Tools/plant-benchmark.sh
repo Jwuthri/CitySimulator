@@ -5,7 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scenario=PortAzure
 defaultOut="$PWD/Build/PlantComparison"
-if [[ ${1:-} == --eastbank ]];then
+if [[ ${1:-} == --surfaces ]];then
+    scenario=Surfaces
+    defaultOut="$PWD/Build/Surfaces/Eastbank"
+    shift
+elif [[ ${1:-} == --eastbank ]];then
     scenario=Eastbank
     defaultOut="$PWD/Build/EastbankComparison"
     shift
@@ -21,8 +25,13 @@ for pass in 1 2;do
         tmp="$(mktemp -d "$out/capture.XXXXXX")"
         log="$tmp/flight.log"
         args=(-plantQA)
-        if [[ $scenario == Eastbank ]];then args+=(-havenDense);fi
-        if [[ $version == Before ]];then args+=(-originalPlants);fi
+        if [[ $scenario != PortAzure ]];then args+=(-havenDense);fi
+        if [[ $scenario == Surfaces ]];then
+            args+=(-surfaceQA)
+            if [[ $version == Before ]];then args+=(-originalSurfaces);fi
+        elif [[ $version == Before ]];then
+            args+=(-originalPlants)
+        fi
         TMPDIR="$tmp/" "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" "${args[@]}" >"$tmp/launch.log" 2>&1
         grep '^PlantQA' "$log"
         grep -q "^PlantQA finished $version" "$log"
