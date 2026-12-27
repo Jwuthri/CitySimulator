@@ -19,9 +19,9 @@ namespace Haven
         void SubmitActors(Camera camera){
             // Hysteresis avoids changing LOD policy repeatedly at the
             // crossover when the camera grazes a busy street.
-            int threshold=ActorGpuActive?72:96;
+            bool active=ActorGpuActive;
             ActorGpuActive=false;
-            if(actorDispatch==null||actorDispatch.count<(actorDispatch.forced?1:threshold))return;
+            if(actorDispatch==null||actorDispatch.count<actorDispatch.Threshold(active))return;
             try{
                 actorDispatch.Render(this,camera,true);
                 Array.Clear(counts,0,TransitModels.Ambulance);
@@ -51,13 +51,29 @@ namespace Haven
             Matrix4x4 view,projection;
             readonly Mesh[] meshes=new Mesh[Slots];
             readonly Material[] materials=new Material[Slots];
-            readonly MaterialPropertyBlock[] blocks=new MaterialPropertyBlock[Slots];
             readonly GraphicsBuffer.IndirectDrawIndexedArgs[] commands=new GraphicsBuffer.IndirectDrawIndexedArgs[Slots];
             readonly Material proxy;
-            GraphicsBuffer inputs,transforms,visible,args;
+            // Metal can still be drawing last frame's shadow and colour
+            // passes when we start compacting the next crowd. Rotate the
+            // pose, output and argument buffers together to avoid a
+            // write-after-read dependency. Allocate only for active frames.
+            sealed class Frame:IDisposable {
+                public GraphicsBuffer inputs,transforms,visible,args;
+                public readonly MaterialPropertyBlock[] blocks=new MaterialPropertyBlock[Slots];
+                public void Dispose(){
+                    inputs?.Dispose();transforms?.Dispose();visible?.Dispose();args?.Dispose();
+                }
+            }
+            readonly Frame[] frames=new Frame[3];
+            int nextFrame;
+            Frame frame;
             bool dirty;
             public int count,draws,proxyDraws;
-            public readonly bool forced;
+            readonly bool forced;
+            readonly bool metal=SystemInfo.graphicsDeviceType==GraphicsDeviceType.Metal;
+            // The Metal rush-hour replay of approximately 150 visible
+            // actors runs faster on the regular instanced path.
+            internal int Threshold(bool active)=>forced?1:metal?(active?144:176):(active?72:96);
 
             public static ActorDispatch Create(){
                 var flags=Environment.GetCommandLineArgs();
@@ -86,17 +102,21 @@ namespace Haven
                 for(int i=0;i<shapes.Length;i++)shapes[i]=TransitModels.ProxyShape(i);
                 select=kernel;forced=forceGpu;
             }
-            void Allocate(){
-                inputs=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity,Marshal.SizeOf<Pose>());
-                transforms=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity,160);
-                // Each command has room for the entire crowd, even if all
-                // travellers share the same model and cross an LOD together.
-                visible=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity*Slots,4);
-                args=new GraphicsBuffer(GraphicsBuffer.Target.Raw|GraphicsBuffer.Target.IndirectArguments,Slots,20);
-                shader.SetBuffer(select,"_ActorArgs",args);
-                shader.SetBuffer(select,"_ActorPoses",inputs);
-                shader.SetBuffer(select,"_ActorTransforms",transforms);
-                shader.SetBuffer(select,"_ActorVisible",visible);
+            void Advance(){
+                frame=frames[nextFrame]??=new Frame();
+                nextFrame=(nextFrame+1)%frames.Length;
+                if(frame.inputs==null){
+                    frame.inputs=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity,Marshal.SizeOf<Pose>());
+                    frame.transforms=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity,160);
+                    // A single model can account for the entire pool.
+                    frame.visible=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Capacity*Slots,4);
+                    frame.args=new GraphicsBuffer(GraphicsBuffer.Target.Raw|GraphicsBuffer.Target.IndirectArguments,Slots,20);
+                    dirty=true;
+                }
+                shader.SetBuffer(select,"_ActorArgs",frame.args);
+                shader.SetBuffer(select,"_ActorPoses",frame.inputs);
+                shader.SetBuffer(select,"_ActorTransforms",frame.transforms);
+                shader.SetBuffer(select,"_ActorVisible",frame.visible);
                 shader.SetInt("_ActorCapacity",Capacity);
                 shader.SetInt("_ActorSlots",Slots);
             }
@@ -122,9 +142,9 @@ namespace Haven
                 commands[slot]=new GraphicsBuffer.IndirectDrawIndexedArgs{
                     indexCountPerInstance=mesh.GetIndexCount(0),startIndex=mesh.GetIndexStart(0),
                     baseVertexIndex=mesh.GetBaseVertex(0)};
-                var block=blocks[slot]=new MaterialPropertyBlock();
-                block.SetBuffer("_StreetInputs",transforms);
-                block.SetBuffer("_StreetVisible",visible);
+                var block=frame.blocks[slot]=new MaterialPropertyBlock();
+                block.SetBuffer("_StreetInputs",frame.transforms);
+                block.SetBuffer("_StreetVisible",frame.visible);
                 block.SetInteger("_StreetOffset",slot*Capacity);
                 dirty=true;
             }
@@ -136,7 +156,8 @@ namespace Haven
                 }else ranges[slot].Encapsulate(position);
             }
             void Cull(Transit source,Camera camera,bool upload){
-                if(inputs==null)Allocate();
+                // Reprojecting a held day must keep using the last uploaded poses.
+                if(upload)Advance();
                 var eye=camera.transform.position;
                 if(!upload)GeometryUtility.CalculateFrustumPlanes(camera,source.planes);
                 for(int i=0;i<6;i++){
@@ -161,13 +182,13 @@ namespace Haven
                     if((mask&(1UL<<i))==0)continue;
                     draws++;
                     if(i>=Proxies)proxyDraws++;
-                    if(blocks[i]==null)Bind(source,i);
+                    if(frame.blocks[i]==null)Bind(source,i);
                     // Include the full vehicle on sloped ramps and at map
                     // scale while keeping unrelated shadow cascades out.
                     ranges[i].Expand(12);
                 }
-                if(dirty){args.SetData(commands);dirty=false;}
-                if(upload)inputs.SetData(poses,0,0,count);
+                if(dirty){frame.args.SetData(commands);dirty=false;}
+                if(upload)frame.inputs.SetData(poses,0,0,count);
                 shader.SetInt("_ActorCount",count);
                 shader.SetVectorArray("_ActorPlanes",planes);
                 shader.SetVector("_ActorEye",eye);
@@ -187,12 +208,12 @@ namespace Haven
                     motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};
                 for(int i=0;i<Slots;i++){
                     if((mask&(1UL<<i))==0)continue;
-                    draw.worldBounds=ranges[i];draw.material=materials[i];draw.matProps=blocks[i];
-                    Graphics.RenderMeshIndirect(draw,meshes[i],args,1,i);
+                    draw.worldBounds=ranges[i];draw.material=materials[i];draw.matProps=frame.blocks[i];
+                    Graphics.RenderMeshIndirect(draw,meshes[i],frame.args,1,i);
                 }
             }
             public void Dispose(){
-                inputs?.Dispose();transforms?.Dispose();visible?.Dispose();args?.Dispose();
+                foreach(var item in frames)item?.Dispose();
                 for(int i=Proxies;i<Slots;i++)if(meshes[i])UnityEngine.Object.Destroy(meshes[i]);
                 UnityEngine.Object.Destroy(shader);
                 UnityEngine.Object.Destroy(proxy);
