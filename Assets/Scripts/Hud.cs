@@ -340,12 +340,6 @@ namespace Haven
         }
         void Navigation(){
             float x=24,y=H-136;
-            if(RealRegion.Active){
-                var info=R(22,H-322,418,25);
-                Card(info,7);
-                Txt(info,"OpenFreeMap    © OpenMapTiles    © OpenStreetMap contributors    ·    ODbL",11,White,true,1);
-                if(Action(info,"View map sources and open data license"))Open(Panel.Sources);
-            }
             Card(R(x,y,176,112),17);
             Rect map=R(x+6,y+6,164,100);
             GUI.DrawTexture(map,minimap,ScaleMode.StretchToFill,true,0,Color.white,0,12);
@@ -359,7 +353,13 @@ namespace Haven
             Fill(R(x+9,y+70,25,33),Ink,7);
             Txt(R(x+9,y+71,25,14),"N",10,White,true,1);
             Icon(27,x+21.5f,y+93,14,White);
-            if(Action(map,"Click to move the camera")){
+            var info=R(x+144,y+80,23,23);
+            if(RealRegion.Active){
+                Fill(info,info.Contains(mouseUI)?Soft:Ink,12);
+                Txt(info,"i",15,White,true,1);
+                if(Action(info,"Map sources and credits"))Open(Panel.Sources);
+            }
+            if((!RealRegion.Active||!info.Contains(mouseUI))&&Action(map,"Click to move the camera")){
                 goal=new Vector3((mouseUI.x-map.x)/map.width*Grid.N*16,7,(map.yMax-mouseUI.y)/map.height*Grid.N*16);
                 if(goalDistance>1750){goalDistance=480;goalTilt=42;}
             }

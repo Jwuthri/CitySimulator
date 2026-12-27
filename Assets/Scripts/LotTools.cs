@@ -35,7 +35,8 @@ namespace Haven
                     int owner=RealRegion.Current.owners[i];
                     if(owner>=0 && owner!=existing && tiles[owner].mapped)return "Clear mapped buildings first";
                 }
-                if(tiles[i].land!=Land.Plain)return "Choose flat, dry land";
+                if(tiles[i].land==Land.Sea)return "Move the lot away from water";
+                if(tiles[i].land==Land.Ridge)return "Move the lot off the slope";
                 if(tiles[i].kind!=Kind.Empty)return "Clear the entire site first";
                 if(Curves.Reserved(tiles,i))return "Leave space for the curved street";
             }
@@ -65,8 +66,30 @@ namespace Haven
                 else ShadeSite(Footprint.At(i,tiles[i]),tint);
             }
         }
+        Footprint previewLot;
+        Footprint FitTerrain(Footprint box){
+            // Keep explicit drags exact. For a click, try the nearest same-size
+            // rectangle still containing the pointer if an edge hits a bank or hill.
+            if((anchor>=0 && anchor!=hover) || !box.Fits || box.Area==1 ||
+                tiles[hover].land!=Land.Plain || tiles[hover].kind!=Kind.Empty)return box;
+            bool blocked=false;
+            for(int n=0;n<box.Area;n++)if(tiles[box.Cell(n)].land!=Land.Plain){blocked=true;break;}
+            if(!blocked)return box;
+            var best=box;
+            int distance=int.MaxValue;
+            for(int z=hover/N-box.Depth+1;z<=hover/N;z++)
+            for(int x=hover%N-box.Width+1;x<=hover%N;x++){
+                int d=(x-box.X)*(x-box.X)+(z-box.Z)*(z-box.Z);
+                if(d==0 || d>=distance)continue;
+                var candidate=new Footprint(x,z,box.Width,box.Depth);
+                if(CheckSite(candidate)!=null || tool==12&&!ParkingRoad(candidate))continue;
+                best=candidate;distance=d;
+                if(d==1)return best;
+            }
+            return best;
+        }
         void PreviewSite(){
-            var box=Placement();
+            var box=previewLot=FitTerrain(Placement());
             problem=CheckSite(box);
             if(tool==12 && problem==null && !ParkingRoad(box))problem="Place beside a road";
             var t=Choice();
@@ -77,7 +100,13 @@ namespace Haven
                 for(int n=0;n<box.Area;n++)brush.Add(box.Cell(n));
             }
             Outline(box);
-            ShadeSite(box,problem==null?Solid(0x2ceac4,194):Solid(0xff5749,172));
+            ShadeSite(box,problem==null?Solid(0x2ceac4,194):Solid(0xff5749,110));
+            if(problem!=null && box.Fits){
+                for(int n=0;n<box.Area;n++){
+                    int i=box.Cell(n);
+                    if(tiles[i].land!=Land.Plain)preview[i]=Solid(0xff3329,230);
+                }
+            }
         }
         void ClearSite(int cell){
             int id=Footprint.Owner(tiles,cell);
@@ -100,7 +129,7 @@ namespace Haven
             Record(edit);ApplyEdit(edit);PlayBuild();
         }
         void BuildSite(){
-            var box=Placement();
+            var box=previewLot;
             var plan=Choice();
             if(Zoned(plan.kind))plan.level=0;
             else plan.build=Catalog.Duration(plan);

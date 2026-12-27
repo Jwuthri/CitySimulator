@@ -30,6 +30,14 @@ namespace Haven
             PickTool(9);
             hover=Index(50,59);Preview();
             Test(brush.Count==4 && price==10500,"hospital default");
+            int edge=Index(51,60);
+            tiles[edge].land=Land.Sea;Preview();
+            Test(problem==null && brush.Count==4 && brush.Contains(hover) && !brush.Contains(edge),"fit dry 2 by 2");
+            anchor=hover;hover=edge;Preview();
+            Test(problem=="Move the lot away from water" && brush.Count==0 && preview[edge].a>preview[anchor].a,"drag across bank");
+            tiles[edge].land=Land.Ridge;Preview();
+            Test(problem=="Move the lot off the slope" && brush.Count==0,"drag across slope");
+            tiles[edge].land=Land.Plain;hover=anchor;anchor=-1;Preview();
             yield return Press(194,336);
             Test(Placement().Width==3 && Placement().Depth==2,"width stepper");
             yield return Press(348,296);

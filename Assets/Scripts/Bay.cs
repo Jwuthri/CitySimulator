@@ -107,13 +107,25 @@ namespace Haven
             return (m*m*.53f+m*.47f)*210*(.45f+.67f*PerlinNoise(x*.135f,z*.135f)+.21f*PerlinNoise(x*.55f,z*.55f))*Clamp01(shore*.3f);
         }
 
+        // The old shoreline setback can extend onto a completely level tile.
+        // Test all nine vertices used by ScenarioTerrain before releasing it.
+        static bool LevelBank(int x,int z){
+            for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+                float u=x+i*.5f,v=z+j*.5f,s=Shore(u,v);
+                if(s<.6f || Height(u,v,s)!=0)return false;
+            }
+            return true;
+        }
+
         public static Tile[] Generate(bool starter)
         {
             if(RealRegion.Active)return (Tile[])RealRegion.Current.template.Clone();
             Tile[] map=new Tile[Count];
             for(int i=0;i<Count;i++){
                 int x=i%N,z=i/N;
-                map[i].land=Shore(x,z)<1.29f?Land.Sea:Mountains(x,z)>.001f?Land.Ridge:Land.Plain;
+                float shore=Shore(x,z);
+                map[i].land=shore<.6f || (shore<1.29f && !LevelBank(x,z))?Land.Sea:
+                    Mountains(x,z)>.001f?Land.Ridge:Land.Plain;
             }
             if(!starter)return map;
             if(World!=0){WorldCities.Populate(map,World);return map;}
