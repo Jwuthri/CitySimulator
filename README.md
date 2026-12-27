@@ -4,9 +4,9 @@
 
 # Tidehaven
 
-**A city builder where every resident has a name, a home, a job and somewhere to be.**
+**A city builder where every resident has a name, a home and somewhere to be.**
 
-![Version](https://img.shields.io/badge/version-Fusion_0.18.5-2dd4bf?style=flat-square)
+![Version](https://img.shields.io/badge/version-Fusion_0.19.0-2dd4bf?style=flat-square)
 ![Unity](https://img.shields.io/badge/Unity-6000.3.24f1-1f2937?style=flat-square&logo=unity)
 ![Platform](https://img.shields.io/badge/macOS-Apple_silicon-1f2937?style=flat-square&logo=apple)
 
@@ -82,7 +82,7 @@ There are also nine original maps:
 | --- | --- |
 | **Port Azure** | Your first city. The game opens here. |
 | **Crossbay** | Commutes that combine bus, train and metro |
-| **Eastbank** | A large city with 100,000 residents |
+| **Eastbank** | Choose 100,000, 250,000 or 500,000 residents |
 | **New Haven**, **Delta Reach** | Building from empty land |
 | **Paris**, **London**, **New York**, **San Francisco** | Compact, stylized versions of each city |
 
@@ -124,6 +124,8 @@ Close the Unity Editor before building. To run the game in the editor instead, o
 | Hide the interface | <kbd>F2</kbd> | Save or load | <kbd>⌘</kbd> <kbd>S</kbd> or <kbd>F9</kbd> |
 | In-game guide | <kbd>F1</kbd> | Pause | <kbd>Space</kbd> |
 
+Press **F3** to see frame times, memory and the last day’s main-thread cost. See the [0.19 release notes](FUSION-019.md) for the camera and midnight replays.
+
 The [player guide](docs/GUIDE.md) covers every tool, panel and simulation rule. It also explains [saves and imports](docs/GUIDE.md#saves-and-imports) from earlier editions.
 
 ## Development
@@ -151,6 +153,11 @@ Run these from the project root. `check-fusion.sh` makes its own build. The play
 | `./Tools/mac.sh maps` | The seven real cities |
 | `./Tools/mac.sh lots` | Building design, parking and construction |
 | `./Tools/mac.sh flow` | Rush hour and bus timing |
+| `./Tools/mac.sh crowd` | Dense traffic, visible actors and selection |
+| `./Tools/mac.sh camera` | Two camera passes each over Eastbank and Tokyo |
+| `./Tools/mac.sh stress` | 64 midnight transitions and 1,920 transit samples |
+| `./Tools/mac.sh 250k` or `500k` | Larger cities, census, service access and bookings |
+| `./Tools/mac.sh skyline` | Daylight, sunset and night captures |
 | `./Tools/check-fusion.sh` | The full release sequence |
 
 Run `./Tools/mac.sh help` to list every target. Set `UNITY_EDITOR` if Unity is installed somewhere else.
@@ -168,6 +175,6 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 Building heights can be estimates, and the passenger networks are simulated. They do not provide real schedules or directions. In the game, open **Cities → Real maps → Map sources** for the same credits.
 
-- Vehicles and people adapted from [Mint models](STREET-MODELS.md), CC0
+- Vehicles, people and some buildings adapted from [Mint models](STREET-MODELS.md), CC0
 - Resident head adapted from the [MakeHuman base mesh](ResidentHead.md), CC0
 - Inter typeface under the [SIL Open Font License](Assets/Resources/Inter-License.txt)

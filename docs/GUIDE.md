@@ -2,7 +2,7 @@
 
 Everything you can do in the game, in detail. For an overview, setup and credits, see the [README](../README.md).
 
-The packaged release is **Build → Fusion-0.18.5 → Tidehaven.app** on the machine that built it. A local build writes to **Build → Fusion-Master → Tidehaven.app**. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
+The packaged release is **Build → Fusion-0.19.0 → Tidehaven.app** on the machine that built it. A local build writes to **Build → Fusion-Master → Tidehaven.app**. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
 
 ## Contents
 
@@ -65,6 +65,7 @@ Every map uses a 512 × 512 grid of 16 m lots. On real maps, the renderer draws 
 | Overlays | Tab, then choose a map layer. Right-click to leave |
 | Budget, statistics, goals | T, C, G |
 | Lighting / hide interface | N / F2 |
+| Performance panel | F3 |
 | Save / load | Command + S or F5 / F9 |
 | City menu | Esc or click the city name. Includes Fast graphics, day cycle and sound controls |
 
@@ -112,7 +113,7 @@ The **Esc** menu shows import buttons when matching files exist. Import tries th
 
 **Check a delay.** Open **Waiting** for undeveloped zones. Select a lot to see what to change. Road access, spare electricity, water and demand are specific to the street network. New zones need at least two days of review. Eligible lots have a daily chance to attract a developer. A start date is never guaranteed.
 
-**Try a large city.** Save your city first. Click **Cities → Original cities → Eastbank → Start Eastbank** for a fictional river metropolis with 100,000 residents, four Streets Metro lines and eight active bus routes. Press **V** to inspect the routes and **P** to meet commuters. Eastbank uses the same simulation as a small town, so occupancy changes as soon as the city runs.
+**Try a large city.** Save your city first. Choose **Cities → Original cities → Eastbank**, pick **100k**, **250k** or **500k**, and click **Start Eastbank**. The starting city has four Streets Metro lines and eight active bus routes. Press **V** to inspect the routes and **P** to meet commuters. Eastbank uses the same simulation as a small town, so occupancy changes as soon as the city runs.
 
 ### Watch a neighborhood grow
 
@@ -438,21 +439,21 @@ Build a stadium with **5**, connect it to a street and wait for construction to 
 
 Use **Entrance** to watch the crowd, **Pitch camera** to follow play and **Traffic map** to see the load on nearby streets. The advance buttons, **Next attack** and **Skip to full-time** move the whole city clock forward. Normal play, pause and speed controls work during matches.
 
-Theater performances run every other day. Cinemas, casinos and museums have daily events. Each venue needs road access. Non-stadium venues use grouped visitor traffic. Admissions credit the treasury as guests enter. The budget shows this month's ticket receipts separately from projected recurring income. The event panel shows its own ticket price, attendance, gate receipts and traffic.
+The theater opens every other day at 19:00. The cinema screens a film daily at 18:30, the casino holds a gala at 20:00 and the museum runs a gallery tour at 14:00. Inspect any completed, road-connected venue and choose **Events & tickets**, or select **Events** in the city overview. The panel shows admission prices, attendance, gate receipts and traffic.
 
-#### Follow a local fan
+#### Follow a resident
 
-On match day, choose **Walk**, **Car** or **Metro** below the local attendance count. Each button follows a resident on that trip, advancing the whole city to the next departure if necessary. During play, this can take you to a return trip after the final whistle. Choose the same mode again during the game to follow the same fan home if their trip is still available. The local counts are daily plans. The stands mix local fans and regional visitors.
+Select **Walk**, **Car** or **Metro** to follow someone from home. Choose the same mode again during the event to follow that person back if their trip is still available. These controls advance the whole city to the next trip when necessary.
 
-Adults need a free round trip between their existing obligations. A direct local metro line needs a stop near home, a stop near the stadium and seats in both directions. For drivers, connect a public parking lot within ten connected road cells of the stadium entrance. Parking competes with other trips and uses the posted fee. Without a space a fan can walk if close enough and free, or give up the trip. Streets and stands show representative crowds at distance.
+Adults need time for a round trip around work, errands and other commitments. Each resident can attend one ticketed event per day. A direct metro line needs stops near both ends and seats in both directions. Drivers look for parking within ten connected road cells of the entrance. Residents who miss out can walk if distance and time allow.
 
-#### Follow a visiting supporter
+#### Follow a regional visitor
 
-The stadium panel separates local trips from **Visiting cars** and **Rail visitors**. Choose a visitor before kickoff to see their name, origin, stadium seat and transport reservation. Select that mode again during play to follow the same visitor out of town. These controls can advance the entire city clock. You can also inspect a visitor’s parked car during the game.
+Choose **Visiting cars** or **Rail visitors** to see a visitor’s name, origin, ticket or seat, and travel reservation. Choose the same mode again during the event to follow that visitor out of town. The trip starts and ends at an outer road or a regional rail terminal. Travel beyond the map is simulated.
 
-The simulation starts at the edge of the connected road network or at a regional train terminus. Origin cities represent off-map journeys. Visiting drivers compete with local drivers for public bays, pay the posted parking rate, walk to the stadium and collect their car after play. A regional R line needs an outer terminal, a stop within ten blocks of the stadium, and seats available in both directions. The rider walks from the station to the game and returns to the terminal. Metro services remain available for local fans.
+Visiting drivers compete with locals for public bays, pay the posted rate, walk to the venue and collect their car afterward. An R line needs an outer terminal, a stop within ten blocks of the venue and seats available in both directions. Visitors leave in time to finish their return trip before midnight.
 
-Attendance depends on available transport. Visitors without a round trip do not buy tickets. Each admitted supporter has a seat and individual arrival and departure times. Visitors are temporary and do not count toward housing, employment or resident population.
+The city receives the admission price when each attendee enters. The budget lists ticket receipts separately from projected recurring income. Regional visitors do not count toward housing, employment or resident population.
 
 #### Import a real fixture on Mac
 
@@ -496,6 +497,8 @@ The macOS player now uses Metal display link and follows the screen refresh rate
 In Fusion 0.18.4, cities with 12,000 or more residents can run population jobs while the previous view renders. This applies while navigating with the Inspect tool and no open panel, active search or highlighted resident. Direct interactions still wait for the city to finish its update. See [midnight and camera tests](../MIDNIGHT.md) for the measured results.
 
 Run `./Tools/mac.sh calendar` after building to check 44 midnight transitions against synchronous playback. It compares daily totals and a digest of every booked trip, including seats and boarding times.
+
+Press **F3** to toggle a graph of the last 120 frame times. A lower P95 means fewer slow frames. **Day on main** measures the time the main thread spent scheduling and publishing the last day, including any time waiting for workers. A dash means Unity did not supply a timing. The memory figure covers Unity allocations. See [Fusion 0.19](../FUSION-019.md) for the test conditions.
 
 For a large-city test, select **Cities → Original cities → Eastbank**. Turn on **Fast days** and choose **8×**. Watch the date, construction progress and population as the city grows. Switch **Fast days** off to follow individual journeys at street level.
 
