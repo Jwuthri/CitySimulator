@@ -26,6 +26,18 @@ namespace Haven
         const int Capacity=576,DrawCapacity=Capacity+ThroughTraffic.Limit;
         readonly CitySim sim;
         readonly Route route;
+        internal Func<int,int,List<Vector3>,bool> OutingRoute;
+
+        // Transit bookings and parking stay attached to the commute. An
+        // additional excursion is a separate journey, always on foot.
+        static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing)
+        {
+            outing=default;
+            if(c.RoadTrip(hour,out from,out to,out progress))return c.Daytime!=c.Home;
+            if(!c.OutingTrip(hour,out from,out to,out progress))return false;
+            outing=c.CurrentOuting(hour);
+            return outing.Valid&&from!=to;
+        }
         internal readonly ParkingBook Parking;
         internal int Draft=-1,CutGarage=-1,TopDeck;
         readonly Material material,platformMaterial;
@@ -62,15 +74,25 @@ namespace Haven
             bool booked;
             readonly RideSpan[] rides=new RideSpan[RideSpan.Limit];
             public Journey(Passengers riders,ParkingBook parking){this.riders=riders;this.parking=parking;}
-            public void Plan(Route route,Citizen c,int slot,bool back)
+            Outing outing;
+            public bool Matches(bool back,Outing next)=>returning==back&&outing.Valid==next.Valid&&
+                (!next.Valid||outing.Lot==next.Lot&&outing.Start==next.Start&&outing.Shopping==next.Shopping);
+            public void Plan(Transit owner,Citizen c,int slot,bool back,Outing next)
             {
                 id=c.Id;member=slot;home=c.Home;returning=back;
                 meters.Clear();length=0;drive.live=false;driveCost.Clear();
-                origin=parking.Stay(id,!back);
-                if(origin?.Missed==true)origin=null;
-                destination=parking.Stay(id,back);
-                if(!route(c,back,path,rides))return;
-                booked=rides[0].board>=0;
+                outing=next;
+                if(outing.Valid){
+                    origin=destination=null;booked=false;
+                    int from=back?outing.Lot:home,to=back?home:outing.Lot;
+                    if(owner.OutingRoute==null||!owner.OutingRoute(from,to,path))return;
+                }else{
+                    origin=parking.Stay(id,!back);
+                    if(origin?.Missed==true)origin=null;
+                    destination=parking.Stay(id,back);
+                    if(!owner.route(c,back,path,rides))return;
+                    booked=rides[0].board>=0;
+                }
                 if(booked)for(int i=0;i<c.LegCount;i++){
                     ref var leg=ref rides[i];
                     leg.door=riders.Pose(leg.ride,leg.ride.aboard).door;
@@ -82,7 +104,7 @@ namespace Haven
                     length+=Vector3.Distance(path[j-1],path[j]);
                     meters.Add(length);
                 }
-                if(c.Travel==TravelMode.Car && !booked && length>1){
+                if(!outing.Valid && c.Travel==TravelMode.Car && !booked && length>1){
                     driveCost.Add(0);
                     float previous=.6f;
                     for(int j=1;j<path.Count;j++){
@@ -120,7 +142,7 @@ namespace Haven
             {
                 actor=default;gait=0;
                 if(length<.05f||!sim.TryResident(home,member,out var c)||c.Id!=id||
-                    !c.RoadTrip(hour,out _,out var to,out float progress)||returning!=(to==home))return false;
+                    !StreetTrip(ref c,hour,out _,out var to,out float progress,out var trip)||!Matches(to==home,trip))return false;
                 float minute=hour*60;
                 int index=0;
                 if(booked)while(index+1<c.LegCount&&minute>=rides[index].ride.clear)index++;
@@ -129,7 +151,7 @@ namespace Haven
                 Vector3 door=leg.door,platform=leg.platform,landing=leg.landing;
                 int board=leg.board,alight=leg.alight;
                 RidePhase phase=booked?ticket.Phase(minute):RidePhase.None;
-                float speed=length/(60*(returning?c.ReturnTime:c.Outbound));
+                float speed=length/(60*(outing.Valid?outing.Walk:returning?c.ReturnTime:c.Outbound));
                 float d=length*progress;
                 if(origin!=null||destination!=null){
                     float start=origin?.Clear??(returning?c.RoadDeparture:c.RoadArrival-c.Outbound);
@@ -170,7 +192,7 @@ namespace Haven
                     if(t<0 || t>1){
                         // Use the same timetable as parking and daily routines.
                         // Skip only to the next boundary, never past a booking.
-                        float finish=destination?.Enter??(returning?c.RoadDeparture+c.ReturnTime:c.RoadArrival);
+                        float finish=outing.Valid?(returning?outing.Return:outing.Start):destination?.Enter??(returning?c.RoadDeparture+c.ReturnTime:c.RoadArrival);
                         resumeMinute=t<0?finish-(1-start)*length/(speed*60):finish;
                     }
                     t=Clamp01(t);
@@ -210,8 +232,9 @@ namespace Haven
                 if(dir.sqrMagnitude<.0001f)dir=Vector3.forward;
                 gait=d*6.4f;
                 actor=new StreetActor{
-                    Kind=riding?StreetKind.Passenger:c.Travel==TravelMode.Car?StreetKind.Driver:StreetKind.Walker,
-                    Id=id,Home=home,Slot=member,Key=id,Style=StreetActor.Look(c),Line=booked?ServiceId.Line(ticket.network)-1:c.Line-1,
+                    Outing=outing.Valid,Shopping=outing.Valid&&outing.Shopping,Returning=returning,
+                    Kind=riding?StreetKind.Passenger:!outing.Valid&&c.Travel==TravelMode.Car?StreetKind.Driver:StreetKind.Walker,
+                    Id=id,Home=home,Slot=member,Key=id,Style=StreetActor.Look(c),Line=booked?ServiceId.Line(ticket.network)-1:outing.Valid?-1:c.Line-1,
                     Ambulance=c.Visit.Emergency && minute<c.StartMinute,
                     Model=origin!=null||destination!=null?ParkingBook.Model(id):(int)(Geo.Hash((uint)id+839u)%TransitModels.Pedestrian),
                     Tile=Index(Clamp(RoundToInt(p.x/Size),0,N-1),Clamp(RoundToInt(p.z/Size),0,N-1)),
@@ -260,6 +283,21 @@ namespace Haven
         internal void EnsureDay(int routes){
             if(revision!=sim.Revision||network!=routes)IndexDay(routes);
         }
+        // One entry per active half hour, even when two different legs
+        // share a bucket. The daily index contains no per-agent path arrays.
+        void ReserveWalk(int index,int start,int end)
+        {
+            for(int k=Max(0,start/30);k<=Min(47,(end-1)/30);k++){
+                var bucket=periods[k];
+                if(bucket.Count==0||bucket[bucket.Count-1]!=index)bucket.Add(index);
+            }
+        }
+        void ReserveVisit(int index,Outing o)
+        {
+            if(!o.Valid||o.Walk<=0)return;
+            ReserveWalk(index,o.Depart,o.Start);
+            ReserveWalk(index,o.End,o.Return);
+        }
         void IndexDay(int routes)
         {
             revision=sim.Revision;network=routes;
@@ -268,15 +306,12 @@ namespace Haven
             foreach(var bucket in periods)bucket.Clear();
             Parking.Begin();
             for(int i=0;sim.TryScheduled(i,out var c,out var member);i++){
+                ReserveVisit(i,c.Shopping);
+                ReserveVisit(i,c.LeisureTrip);
                 if(c.Commute==0||c.Daytime==c.Home)continue;
                 Parking.Request(c,member);
-                for(int k=Max(0,(c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound)/30);k<=Min(47,(c.RoadArrival-1)/30);k++)periods[k].Add(i);
-                for(int k=Max(0,c.RoadDeparture/30);k<=Min(47,(c.RoadDeparture+c.ReturnTime-1)/30);k++){
-                    // Short appointments can start and finish in the same
-                    // half hour. Reserve a single pooled journey per person.
-                    var bucket=periods[k];
-                    if(bucket.Count==0||bucket[bucket.Count-1]!=i)bucket.Add(i);
-                }
+                ReserveWalk(i,c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound,c.RoadArrival);
+                ReserveWalk(i,c.RoadDeparture,c.RoadDeparture+c.ReturnTime);
             }
             Parking.Finish();
         }
@@ -288,10 +323,10 @@ namespace Haven
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;
             foreach(var group in bands)group.Clear();
             foreach(int index in periods[Clamp((int)(hour*2),0,47)]){
-                if(!sim.TryScheduled(index,out var c,out _)||!c.RoadTrip(hour,out var a,out var b,out var t))continue;
+                if(!sim.TryScheduled(index,out var c,out _)||!StreetTrip(ref c,hour,out var a,out var b,out var t,out var outing))continue;
                 float dx=(a%N+(b%N-a%N)*t)*Size-target.x;
                 float dz=(a/N+(b/N-a/N)*t)*Size-target.z;
-                if(c.Travel==TravelMode.Car){
+                if(!outing.Valid&&c.Travel==TravelMode.Car){
                     bool back=b==c.Home;
                     var dest=Parking.Stay(c.Id,back);
                     var origin=Parking.Stay(c.Id,!back);
@@ -303,7 +338,7 @@ namespace Haven
                         dx=probe.Position.x-target.x;dz=probe.Position.z-target.z;
                     }
                 }
-                if(c.Booking!=0&&passengers.FindAt(c,b==c.Home,hour*60,out var ride)){
+                if(!outing.Valid&&c.Booking!=0&&passengers.FindAt(c,b==c.Home,hour*60,out var ride)){
                     var phase=ride.Phase(hour*60);
                     if(phase==RidePhase.Riding)continue;
                     if(phase==RidePhase.Waiting||phase==RidePhase.Boarding||phase==RidePhase.Alighting||phase==RidePhase.Transfer){
@@ -319,7 +354,7 @@ namespace Haven
                 foreach(int index in group){
                     if(requested>=Capacity)break;
                     sim.TryScheduled(index,out var c,out _);
-                    if(active.TryGetValue(c.Id,out Journey j)&&j.returning==(hour*60>=c.RoadDeparture && hour*60<c.RoadDeparture+c.ReturnTime || c.Visit.Emergency && hour*60<c.StartMinute-c.Outbound)){
+                    if(active.TryGetValue(c.Id,out Journey j)&&StreetTrip(ref c,hour,out _,out var to,out _,out var trip)&&j.Matches(to==c.Home,trip)){
                         j.stamp=generation;
                     }else want[cursor++]=index;
                     requested++;
@@ -336,11 +371,11 @@ namespace Haven
         {
             double due=Time.realtimeSinceStartupAsDouble+.0016;
             for(int k=0;k<18&&cursor<requested;k++){
-                if(!sim.TryScheduled(want[cursor++],out var c,out var slot)||!c.RoadTrip(hour,out _,out var to,out _))continue;
+                if(!sim.TryScheduled(want[cursor++],out var c,out var slot)||!StreetTrip(ref c,hour,out _,out var to,out _,out var visit))continue;
                 while(free<Capacity&&pool[free].id!=0)free++;
                 if(free==Capacity)break;
                 Journey j=pool[free++];
-                j.Plan(route,c,slot,to==c.Home);j.stamp=generation;
+                j.Plan(this,c,slot,to==c.Home,visit);j.stamp=generation;
                 active[c.Id]=j;
                 if(Time.realtimeSinceStartupAsDouble>due)break;
             }
@@ -354,12 +389,12 @@ namespace Haven
         bool SampleAt(Citizen c,float time,int routes,out StreetActor actor,out float gait)
         {
             actor=default;gait=0;
-            if(!c.RoadTrip(time,out _,out int to,out _)||c.Daytime==c.Home)return false;
+            if(!StreetTrip(ref c,time,out _,out int to,out _,out var visit))return false;
             if(network!=routes||revision!=sim.Revision)IndexDay(routes);
-            if(pin.id!=c.Id||pin.returning!=(to==c.Home)){
+            if(pin.id!=c.Id||!pin.Matches(to==c.Home,visit)){
                 int slot=Parking.Member(c);
                 if(slot<0)return false;
-                pin.Plan(route,c,slot,to==c.Home);
+                pin.Plan(this,c,slot,to==c.Home,visit);
             }
             return pin.Sample(sim,time,out actor,out gait);
         }
@@ -393,7 +428,8 @@ namespace Haven
             foreach(var group in bands)
                 foreach(var index in group){
                     if(!sim.TryScheduled(index,out var c,out _)||c.Id==skip)continue;
-                    if(kind==StreetKind.Walker?c.Travel!=TravelMode.Walk:c.Travel!=TravelMode.Car||c.Age<18)continue;
+                    bool excursion=c.OutingTrip(hour,out _,out _,out _);
+                    if(kind==StreetKind.Walker?!excursion&&c.Travel!=TravelMode.Walk:excursion||c.Travel!=TravelMode.Car||c.Age<18)continue;
                     if(AtTime(c,hour,network,out var a)&&a.Kind==kind&&!a.AtEntrance){chosen=a;return true;}
                     if(++tries>=96)return false;
                 }
@@ -403,7 +439,7 @@ namespace Haven
         // Avoid drawing overlapping bodies when a crowd shares one entrance.
         bool Blocked(Vector3 p,bool car)
         {
-            float spacing=car?5.35f:.64f;
+            float spacing=car?5.35f:.78f;
             int cell=FloorToInt(p.x/spacing)+FloorToInt(p.z/spacing)*16384+(car?1<<29:0);
             // Two valid diagonal occupants can share a square. Preserve
             // both, otherwise the second hides the first from later queries.
@@ -464,6 +500,17 @@ namespace Haven
                 m.m00*=size;m.m02*=size;m.m11=size;m.m20*=size;m.m22*=size;
             }
             m.m03=pos.x;m.m13=pos.y;m.m23=pos.z;
+            if(a.Outing&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
+                int frame=a.AtEntrance?StreetPeople.Standing:(int)(gait*2)%TransitModels.WalkFrames;
+                Vector3 grip=m.MultiplyPoint3x4(StreetPeople.Grip(a.Style,frame));
+                // Keep the bag inside the silhouette of a normal stride.
+                float scale=StreetPeople.BodyScale(a.Style)*(a.Shopping?.86f:1);
+                var prop=m;
+                prop.m00*=scale;prop.m02*=scale;prop.m11*=scale;prop.m20*=scale;prop.m22*=scale;
+                prop.m03=grip.x;prop.m13=grip.y;prop.m23=grip.z;
+                int mesh=a.Shopping?TransitModels.Groceries:TransitModels.Flask;
+                instances[mesh][counts[mesh]++]=prop;
+            }
             if(a.Network>=Passengers.M&&a.Network<Passengers.R&&a.Phase>=RidePhase.Waiting&&a.Phase<=RidePhase.Alighting){
                 if(a.Network!=Cutaway)return;
                 platformCrowd[model]??=new Matrix4x4[Capacity+1];

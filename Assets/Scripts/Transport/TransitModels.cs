@@ -8,7 +8,7 @@ namespace Haven
     internal static class TransitModels
     {
         public const int Pedestrian = 8;
-        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Count=Ambulance+1;
+        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Groceries=Ambulance+1, Flask=Groceries+1, Count=Flask+1;
 
         static readonly int[] Paint = {
             0xf8f2e2, 0xe55d42, 0x4b839a, 0xd8ddda, 0xe9a733, 0x334958,
@@ -28,7 +28,9 @@ namespace Haven
             for(int i=0;i<Count;i++)
             {
                 g.Clear();
-                if(i==Ambulance){
+                if(i==Groceries)MarketBag(g);
+                else if(i==Flask)TrailBottle(g);
+                else if(i==Ambulance){
                     Vehicle(g,6);
                     g.Box(0,1.55f,-.86f,2.1f,1.65f,3.54f,White);
                     g.Box(0,1.1f,-.86f,2.13f,.22f,3.57f,C(0xe44443));
@@ -50,6 +52,37 @@ namespace Haven
                 result[i].UploadMeshData(true);
             }
             return result;
+        }
+
+        // Small instanced attachments. The origin is the right-hand grip,
+        // and the equipment stays inside the pedestrian clearance envelope.
+        static void MarketBag(Geo g)
+        {
+            var kraft=C(0xda9b53);var edge=C(0xffdb8f);
+            g.Box(.045f,-.275f,0,.166f,.298f,.302f,kraft);
+            g.Box(.045f,-.143f,0,.176f,.04f,.312f,edge);
+            g.Box(.045f,-.121f,0,.151f,.012f,.279f,C(0x804b2d));
+            for(int i=-1;i<=1;i+=2){
+                var end=new Vector3(.045f,-.126f,.097f*i);
+                g.Beam(end,new Vector3(0,.005f,i*.037f),.017f,edge);
+                g.Cylinder(new Vector3(.135f,-.271f,i*.028f),.027f,.043f,C(0x449466),6,.013f);
+            }
+            g.Beam(new Vector3(.086f,-.137f,-.072f),new Vector3(.102f,.059f,-.132f),.064f,C(0xefaf45));
+            for(int i=0;i<3;i++){
+                float y=-.036f+.031f*i;
+                g.Box(.128f,y,-.106f-.009f*i,.016f,.012f,.048f,edge);
+            }
+            for(int i=-1;i<=1;i+=2)
+                g.Beam(new Vector3(.046f,-.13f,.064f),new Vector3(.061f+.042f*i,-.045f,.094f+.039f*i),.055f,C(i<0?0x69a443:0x91c54c));
+        }
+        static void TrailBottle(Geo g)
+        {
+            var neck=C(0xf2e6ce);
+            g.Cylinder(new Vector3(0,-.205f,0),.053f,.176f,C(0x007d87),8);
+            g.Cylinder(new Vector3(0,-.191f,0),.054f,.026f,C(0x78dcd4),8);
+            g.Cylinder(new Vector3(0,-.029f,0),.053f,.028f,neck,8,.031f);
+            g.Cylinder(new Vector3(0,-.002f,0),.031f,.065f,neck,8);
+            g.Cylinder(new Vector3(0,.061f,0),.036f,.028f,C(0xe65b37),8);
         }
 
         static void Vehicle(Geo g,int variant)

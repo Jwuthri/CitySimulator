@@ -10,7 +10,7 @@ namespace Haven
         bool SwitchNeighbor(Citizen c,int member,bool follow)
         {
             if(!sim.TryResident(c.Home,member,out var live)||c.Id!=live.Id||
-               live.Trip(localTime,out _,out _,out _)||live.Destination(localTime)!=tourPlan.Lot){
+               BetweenStops(live)||live.Destination(localTime)!=tourPlan.Lot){
                 Notify("This visitor has left");return false;
             }
             int lot=tourPlan.Lot;
@@ -88,8 +88,14 @@ namespace Haven
                 Txt(R(x+18,y+85,280,24),tourPlan.Label(neighborFloor,room)+"   ·   "+activity,14,Mint,true);
                 Txt(R(x+18,y+113,184,22),"Happiness",14,Muted);
                 Txt(R(x+188,y+113,110,22),resident.Happiness+"%",15,MoodColor(resident.Happiness),true,2);
-                Txt(R(x+18,y+140,110,22),"Current need",14,Muted);
-                Txt(R(x+114,y+140,184,22),resident.Need,14,White,true,2);
+                if(other>=0){
+                    var tie=sim.Relation(resident.Id,neighbors[other].Person.Id);
+                    Txt(R(x+18,y+140,110,22),"Relationship",14,Muted);
+                    Txt(R(x+125,y+140,173,22),tie.Other>0?tie.Label+"  ·  "+tie.Score:"First meeting",14,tie.Partner?Gold:Mint,true,2);
+                }else{
+                    Txt(R(x+18,y+140,110,22),"Current need",14,Muted);
+                    Txt(R(x+114,y+140,184,22),resident.Need,14,White,true,2);
+                }
                 if(other>=0){
                     var partner=neighbors[other].Person;
                     if(Button(R(x+17,y+171,282,34),"Chatting with "+partner.Name+"   ›")){

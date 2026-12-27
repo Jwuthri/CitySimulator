@@ -80,7 +80,7 @@ namespace Haven
             }
             for(int i=0;sim.TryScheduled(i,out var c,out int slot);i++){
                 if(housing&&c.Home==lot)Add(i,c,true,familyKeys[slot]!=0?familyKeys[slot]:c.Id);
-                if(day!=null&&c.Daytime==lot)Add(i,c,false,c.Id);
+                if(day!=null&&(c.Daytime==lot||c.Shopping.Valid&&c.Shopping.Lot==lot))Add(i,c,false,c.Id);
             }
             directory.Sort();
         }
@@ -88,14 +88,39 @@ namespace Haven
         bool AtAddress(in AddressEntry e,out Citizen c,out int member)
         {
             if(!sim.TryScheduled(e.Index,out c,out member)||c.Id!=e.Id||
-               c.Destination(localTime)!=addressLot||c.Trip(localTime,out _,out _,out _))return false;
+               c.Destination(localTime)!=addressLot||BetweenStops(c)||LeisureVisit(c))return false;
             return e.Home==(c.Home==addressLot&&!(c.Work==c.Home&&c.Working((int)(localTime*60))));
+        }
+
+        struct Encounter
+        {
+            public int Person,Partner,Day;
+            public float Since;
+            public bool Credited;
+        }
+        readonly Encounter[] encounters=new Encounter[NeighborLimit];
+
+        void RecordConversations(int count)
+        {
+            // One listener can change position in the roster after a shift.
+            // Require the same two IDs in uninterrupted, unpaused contact.
+            for(int i=0;i<count;i++){
+                ref var actor=ref neighbors[i];
+                ref var e=ref encounters[i];
+                if(actor.Partner<=actor.Person.Id){e=default;continue;}
+                if(actor.Person.Id!=e.Person||actor.Partner!=e.Partner||e.Day!=wallet.Day)
+                    e=new Encounter{Person=actor.Person.Id,Partner=actor.Partner,Day=wallet.Day,Since=neighborSeconds};
+                if(!neighborMotion||e.Credited||neighborSeconds-e.Since<1.25f)continue;
+                e.Credited=true;
+                sim.Conversation(e.Person,e.Partner);
+            }
+            if(neighborCount>count)Array.Clear(encounters,count,neighborCount-count);
         }
 
         void RefreshNeighbors(int floor)
         {
             if(floor<0||tourPlan==null){
-                if(neighborFloor>=0)neighborRevision++;
+                if(neighborFloor>=0){neighborRevision++;Array.Clear(encounters,0,encounters.Length);}
                 floorGuests.Clear();conversationCount=neighborCount=0;neighborFloor=-1;neighborMotion=false;
                 neighborHighlight=neighborPick=0;guestMinute=-1;
                 return;
@@ -106,7 +131,7 @@ namespace Haven
             bool rebuild=guestMinute!=minute||guestWing!=tourPlan.WingIndex||floor!=neighborFloor||owner!=guestOwner;
             if(rebuild){
                 if(guestWing!=tourPlan.WingIndex||floor!=neighborFloor||owner!=guestOwner||guestMinute<0){
-                    neighborPick=neighborHighlight=0;neighborPage=0;
+                    neighborPick=neighborHighlight=0;neighborPage=0;Array.Clear(encounters,0,encounters.Length);
                 }
                 guestMinute=minute;guestWing=tourPlan.WingIndex;neighborFloor=floor;guestOwner=owner;
                 floorGuests.Clear();
@@ -132,6 +157,7 @@ namespace Haven
                 prior=actor;count++;
             }
             int pairs=IndoorSocial.Update(tourPlan,floor,neighbors,count,neighborSeconds);
+            RecordConversations(count);
             if(changed||count!=neighborCount||rebuild||pairs>0||conversationCount>0)neighborRevision++;
             conversationCount=pairs;
             neighborCount=count;
@@ -144,7 +170,7 @@ namespace Haven
             var totals=new Dictionary<int,int>();
             int best=-1,busiest=0;
             for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
-                if(c.Trip(localTime,out _,out _,out _))continue;
+                if(BetweenStops(c)||LeisureVisit(c))continue;
                 int lot=c.Destination(localTime);
                 if((uint)lot>=Grid.Count||tiles[lot].kind<Kind.Homes)continue;
                 totals.TryGetValue(lot,out int n);

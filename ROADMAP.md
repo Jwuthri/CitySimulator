@@ -2,11 +2,13 @@
 
 The goal is to make the effects of a city decision visible in a resident’s daily life and in the public budget. A useful test is to pick a worker, follow their commute, change a service, then check the same person’s travel time, household costs and workplace.
 
-## Fusion 0.17.1 • playable scope
+## Fusion 0.18.0 • playable scope
 
 | Area | What to try | What the game models |
 | --- | --- | --- |
 | Maps | Open Cities and switch between Real maps and Original cities | Seven offline city centers and nine original starts. Each uses 512 × 512 lots. |
+| Relationships | Open Friends & plans on a profile | Mutual acquaintances, friends, close friends and adult partnerships, with saved scores and happiness effects |
+| Day trips | P → Find an outing | Optional shopping and leisure visits, walking legs, schedule conflicts and venue access |
 | Conversations | P → Busy floor, then click a speaker | Up to 32 visible neighbors, paired gestures, turn-taking, clickable partners and a schedule-based roster |
 | Junctions | Shift + L | Local traffic lights, pedestrian priority, queues and crosswalks |
 | Rush hour | Shift + T, then select a bus | Route congestion, bus queues, signal waits and arrival estimates |
@@ -66,9 +68,9 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Proposed milestones
 
-The following work is planned beyond Fusion 0.17.1. Each milestone includes a way to judge progress.
+The following work is planned beyond Fusion 0.18.0. Each milestone includes a way to judge progress.
 
-1. **Follow a complete day.** Extend the two commute journeys with errands, shopping, appointments and leisure visits. Track recurring friendships and model queues for the shared platform lifts. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
+1. **Follow a complete day.** Add group outings, invitations and appointments. Model queues for the shared platform lifts. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
 2. **Handle service disruptions.** Model missed connections, rerouting while travelling and journeys with more than two changes. Test whether a delay shifts passengers to later departures without duplicating fares.
 3. **Improve roads and street scenes.** Add movable curve handles, lots facing curved streets, avenues, crossings, cycle paths, parking permits and editable intersection priorities. Give entrances and platform access points clearer geometry. Check sight lines and movement through a busy junction at walking height.
 4. **Deepen the housing market.** Add leases, listings, offers, moving costs, townhouses and social housing. Give relocating households a choice of homes. Compare vacancies, displacement, total travel costs and rent burdens after a year of assistance or new construction.

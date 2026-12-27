@@ -1,6 +1,21 @@
-# Tidehaven • Fusion 0.17.1
+# Tidehaven • Fusion 0.18.0
 
 The combined Mac build opens from **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+
+## Meet friends and follow a day out
+
+1. In Port Azure, press **P → Find an outing** in the morning. The game looks for a resident with both walks still ahead of them. You can also select any resident and open **Friends & plans**.
+2. Each scheduled outing shows the full window from leaving home to returning. Click the time to locate the shop or park. **Follow** moves city time to departure. **Join walk** joins a trip in progress. At the destination, **Walk back** skips to the return walk. Starting a later trip can skip an earlier one.
+3. Look for a water bottle on a park walk or a grocery bag on the way back from a shop. Shoppers can enter accessible store interiors. Park visits use the outdoor park location. The street camera follows walking legs with a clear path. If the path is blocked, the schedule can still advance.
+4. Revisit **Friends & plans** after several simulated days. Each contact shows a relationship score and where they last met. Click a contact for their profile. **Happiness** shows the contribution of relationships.
+
+### How relationships change
+
+People meet through shared homes, overlapping shifts, school, shopping and leisure. The daily simulation continues without the camera. An observed conversation of at least 1.25 animation seconds can also improve a connection once per day. Pausing does not count toward that time.
+
+Each person can remember four contacts, with one place reserved for a live conversation. Friends start at 30 points and close friends at 60. Compatible, unpartnered adults from different home addresses, no more than 15 years apart, can become partners after at least nine days of contact and 78 points. Scores start to fade after a week apart. A person moving away removes their connections. Relationships add up to eight points of happiness. Partners keep their own homes and budgets.
+
+The game saves shared connections once per pair. Earlier saves can start with acquaintances based on the current city. The simulation plans optional visits from age 14 around the main trip, allowing for return walks, service schedules and health needs. Shopping and park visits support leisure. Shopping uses the existing household spending model without a separate checkout charge.
 
 ## Visit an occupied floor
 
@@ -15,7 +30,7 @@ The floor plan shows up to 32 other people on the current floor, subject to spac
 
 Click a person under a speech bubble to frame the pair. Their card shows who is speaking and listening. Click **Chatting with** to switch to their partner. Use **Space** to pause and **Q / E** to orbit. Close the card to return to the original view.
 
-People talk when their schedules put them in the same room and they can see each other nearby. These conversations play out on the visible floor. The selected tour leader follows the route you choose. Conversations leave friendships, finances and happiness scores unchanged.
+People talk when their schedules put them in the same room and they can see each other nearby. These conversations play out on the visible floor. The selected tour leader follows the route you choose. The card shows the relationship and strength between the two speakers.
 
 ## Watch rush hour
 
@@ -257,7 +272,7 @@ Click **Road**, **Power**, **Water**, **Park**, **School** or **Clinic** to chec
 - Press **L** or click **Street life** above the minimap. The camera moves in close and follows someone on foot. Press again to find a vehicle. Pan to stop following, right-drag to orbit, or press **H** for the city view.
 - Press **0** for Inspect, then click a moving person or vehicle. **Space** pauses the scene, which helps on a busy road. You can also scroll in from downtown and pick someone without pausing.
 - A pedestrian or driver shows their name, age, occupation, home, current activity, current need, happiness, health and leisure. **Daily routine** opens their schedule. **Household** opens that resident’s budget. **Follow** moves with the selected person or vehicle while it remains in the street simulation.
-- Click **What affects happiness?** to see the weighted score. The home neighborhood supplies 60%, health 20% and leisure 20%. A long commute, unemployment or a missing school can reduce it. A small personal adjustment gives each resident an individual outlook. The final score stays between 0 and 100.
+- Click **What affects happiness?** to see the weighted score. The home neighborhood supplies 60%, health 20% and leisure 20%. A long commute, unemployment or a missing school can reduce it. A small personal adjustment gives each resident an individual outlook. Friends and partners add up to eight points. The final score stays between 0 and 100.
 - Click a home, shop or workplace. Choose **Residents** or **Meet workers** to open the roster. On mixed-use lots the **Residents** and **Shop staff** tabs switch between the two groups. Click a name to see their profile.
 - Click a bus to see onboard passengers, line demand and stops. **Meet a rider** on an occupied bus opens a profile for someone aboard that vehicle. An empty bus offers **Watch boarding** for the line. Parked cars show the driveway or street where they are parked. Click a boat to begin a harbor tour.
 
@@ -401,7 +416,7 @@ With the Unity Editor closed, run these from the project root.
 ./Tools/mac.sh play
 ```
 
-Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Master/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
+Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances, mixed-use employment, relationships and outings. **build** creates the Mac player. **wings** checks wing travel, parking arrivals and conversations in Crossbay. It also runs twelve days in Port Azure, opens a partner profile, reloads a saved relationship and follows a shopper and park visitor on both round trips. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Master/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
 
 Run `./Tools/check-fusion.sh` for the entire sequence, including the load tests and screenshot capture. Python 3 generates the performance report from the logs. The player checks use a dedicated save directory. On macOS, some earlier garage test runs crashed in native code while exiting after completing the route. Check the exit status as well as the route log.
 

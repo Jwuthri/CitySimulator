@@ -448,7 +448,11 @@ namespace Haven
                 "   ·   Arrive "+ClockText((int)ticket.finish):"   ·   Exit "+ClockText((int)ticket.exit)):
                 !subjectVisible?c.Activity(localTime):
                 "Arrives "+ClockText(c.Trip(localTime,out _,out var boundFor,out _)&&boundFor==c.Home?c.RoadDeparture+c.ReturnTime:c.RoadArrival)+(Pace==0?"   ·   Paused":"");
-            if(subjectVisible && a.Hold!=TrafficHold.None){
+            if(subjectVisible&&a.Outing){
+                var plan=c.CurrentOuting(localTime);
+                status=a.Returning?"Walking home":a.Shopping?"Walk to the shops":"Walk to the park";
+                motion="Arrives "+ClockText(a.Returning?plan.Return:plan.Start)+(Pace==0?"   ·   Paused":"");
+            }else if(subjectVisible && a.Hold!=TrafficHold.None){
                 motion=a.TrafficStatus;
             }else if(subjectVisible && a.AtEntrance){
                 status=a.Person?"At the entrance":"At the curb";
@@ -473,7 +477,7 @@ namespace Haven
             }
             Txt(R(left,y+9,trip?282:187,24),status,15,White,true);
             Txt(R(left,y+35,trip?282:188,22),motion,13,Mint,true);
-            if(subjectVisible&&c.Trip(localTime,out _,out _,out float progress)){
+            if(subjectVisible&&(c.Trip(localTime,out _,out _,out float progress)||c.OutingTrip(localTime,out _,out _,out progress))){
                 Fill(R(x+12,y+61,282,3),Line,2);
                 Fill(R(x+12,y+61,Max(2,282*progress),3),Mint,2);
             }
@@ -490,7 +494,10 @@ namespace Haven
             y+=44;
             if(Button(R(x,y,148,36),"Daily routine")){Open(Panel.Person);GoToLot(c.Home,230);}
             if(Button(R(x+158,y,148,36),"Household"))Open(Panel.Family);
-            if(a.Parking!=ParkingPhase.None){
+            if(a.Outing){
+                if(Button(R(x,y+43,148,33),"Friends & plans")){Open(Panel.Person);lifeProfile=c.Id;}
+                if(Button(R(x+158,y+43,148,33),"Destination"))GoToLot(c.Destination(localTime));
+            }else if(a.Parking!=ParkingPhase.None){
                 if(Button(R(x,y+43,148,33),a.VisitLot==a.ParkingLot?"Parking lot":"Destination")){ShowParking(a.VisitLot);return;}
                 if(a.VisitLot!=a.ParkingLot && traffic.Parking.Lot(a.ParkingLot)?.curb==false){
                     if(Button(R(x+158,y+43,148,33),"Nearby lot"))ShowParking(a.ParkingLot);

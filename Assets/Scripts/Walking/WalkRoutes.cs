@@ -49,6 +49,62 @@ namespace Haven
             path.Clear();board=alight=-1;return false;
         }
 
+        // Shopping and leisure share many of the same pairs of doorways.
+        // Reuse bounded geometry across families and camera sweeps, but never
+        // across a city, a changed frontage or a new street layout.
+        struct ErrandPath
+        {
+            internal int from,to,network,day;
+            internal List<Vector3> points;
+        }
+        readonly ErrandPath[] errandPaths=new ErrandPath[256];
+        WalkField errandField;
+        bool BuildOutingRoute(int from,int to,List<Vector3> path)
+        {
+            path.Clear();
+            if((uint)from>=Count||(uint)to>=Count||from==to)return false;
+            var field=Walking();
+            if(errandField!=field){
+                errandField=field;
+                System.Array.Clear(errandPaths,0,errandPaths.Length);
+            }
+            int bucket=(int)(Geo.Hash(unchecked((uint)(from*2399+to)))&255);
+            ref var entry=ref errandPaths[bucket];
+            if(entry.points!=null&&entry.from==from&&entry.to==to&&
+                entry.network==FastRouteRevision&&entry.day==sim.Revision){
+                path.AddRange(entry.points);
+                return path.Count>1;
+            }
+            int first=AccessStreet(from),last=AccessStreet(to);
+            if(!AppendWalk(path,from,to,first,last,default,default)||!HasStride(path)){
+                path.Clear();
+                if(AppendWalk(path,to,from,last,first,default,default)&&HasStride(path))path.Reverse();
+                else{
+                    // Dense survey blocks can share a frontage or have a
+                    // pedestrian passage between separate road components.
+                    var a=field.Doorstep(from,first);
+                    var b=field.Doorstep(to,last);
+                    if((a-b).sqrMagnitude<.04f||!field.Interchange(path,a,b,true)||!HasStride(path)){
+                        path.Clear();
+                        if((uint)first<Count&&(uint)last<Count&&RealRegion.Active)
+                            field.FrontageWalk(path,from,to,first,last);
+                    }
+                }
+            }
+            entry.from=from;entry.to=to;
+            entry.network=FastRouteRevision;entry.day=sim.Revision;
+            entry.points??=new List<Vector3>(32);
+            entry.points.Clear();
+            entry.points.AddRange(path);
+            return path.Count>1;
+        }
+
+        static bool HasStride(List<Vector3> path){
+            for(int i=1;i<path.Count;i++)
+                if((path[i]-path[0]).sqrMagnitude>=.04f)return true;
+            return false;
+        }
+
         // QA bypasses the result cache, including at the instant of an edit.
         bool WalkingSegmentClear(Vector3 a,Vector3 b)=>Walking().Check(a,b);
         bool WalkingPathClear(List<Vector3> path,int board=-1,int alight=-1)
@@ -73,6 +129,38 @@ namespace Haven
 
         readonly Entrance[] entrances=new Entrance[4096];
         readonly List<Vector3> result=new List<Vector3>(256);
+
+        // Co-located survey entrances and enclosed yards can use the public
+        // pavement at the address. Keep each endpoint on its own frontage.
+        internal void FrontageWalk(List<Vector3> path,int from,int to,int first,int last)
+        {
+            var start=Nearest(Curves.Center(map,first)+Vector3.up*Streets.Surface);
+            var end=Nearest(Curves.Center(map,last)+Vector3.up*Streets.Surface);
+            for(int side=0;side<2;side++){
+                var a=Gate(first,from<to?side:1-side);
+                var b=Gate(last,from<to?1-side:side);
+                if((a-b).sqrMagnitude>.25f&&Interchange(path,a,b,true))return;
+            }
+            if((start-end).sqrMagnitude>.25f&&Interchange(path,start,end,true))return;
+            path.Clear();
+            if(first!=last)return;
+            // Resolve a shared curb by projecting the two addresses onto
+            // the same short strip of clear pavement in building order.
+            var order=Footprint.At(to,map[to]).Center-Footprint.At(from,map[from]).Center;
+            for(float d=6;d>=1.5f;d*=.5f){
+                for(int i=0;i<directions.Length;i++){
+                    // A doorway hard against a wall can still have a clear
+                    // path along one side of the street. Use the longest
+                    // visible run within the frontage, in either direction.
+                    var edge=start+directions[i]*d;
+                    if(!Dry(start)||!Dry(edge)||!ClearLink(start,edge,true))continue;
+                    var dot=Vector3.Dot(order,directions[i]);
+                    bool forward=Abs(dot)<.001f?from<to:dot>0;
+                    path.Add(forward?start:edge);path.Add(forward?edge:start);
+                    return;
+                }
+            }
+        }
 
         // Return the last visible point before the first wall. Monotonic
         // segment queries work even when the ray crosses multiple buildings.

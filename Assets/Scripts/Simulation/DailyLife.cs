@@ -312,6 +312,15 @@ namespace Haven
                 resident.Person.Age = incoming.Age;
                 if (unchanged && Sites[incoming.Home].ClinicAddress == 0) UpdateNeeds(ref resident.Person);
                 else PlanDay(ref resident.Person);
+                // The prior plan lives in the population ledger, which
+                // includes final transit reservations and both outings.
+                // Credit a completed day exactly once, including after load.
+                if(Advance){
+                    int recreation=(incoming.Shopping.Valid?1:0)+(incoming.LeisureTrip.Valid?3:0);
+                    resident.Person.Leisure=math.clamp(incoming.Leisure+
+                        math.clamp(resident.Person.LeisureGoal+recreation-incoming.Leisure,-3,3),0,100);
+                    resident.Person.Happiness=resident.Person.MoodScore;
+                }
                 residents[i] = resident;
                 Output[slot] = resident.Person;
             }
@@ -385,7 +394,6 @@ namespace Haven
             if (Advance)
             {
                 c.Health += math.clamp(c.HealthGoal - c.Health, -2, 1);
-                c.Leisure += math.clamp(c.LeisureGoal - c.Leisure, -3, 3);
             }
             c.Happiness = c.MoodScore;
         }

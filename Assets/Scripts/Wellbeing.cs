@@ -31,6 +31,7 @@ namespace Haven
             LineItem("Commute   ·   "+c.Commute+" min",Signed(-c.TravelPenalty),c.TravelPenalty>0?Rose:Muted);
             LineItem(c.Age<18?"School access":"Employment",Signed(-c.OpportunityPenalty),c.OpportunityPenalty>0?Rose:Muted);
             LineItem("Personal outlook",Signed(c.Outlook));
+            LineItem("Relationships",Signed(c.SocialMood),Mint);
             y+=8;
             var t=tiles[c.Home];
             string advice=!t.connected?"Restore street access to this home.":!t.water?"Restore the water supply.":!t.power?"Restore the electricity supply.":

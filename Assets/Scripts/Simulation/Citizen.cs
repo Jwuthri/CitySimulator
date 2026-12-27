@@ -18,7 +18,7 @@ namespace Haven
         public int BaseMood => (LocalMood*6+Health*2+Leisure*2)/10;
         public int TravelPenalty => Commute>20?(Commute-20)/3:0;
         public int OpportunityPenalty => Age>=18&&Age<65&&Work<0?16:Age>=6&&Age<18&&School<0?11:0;
-        public int MoodScore => Unity.Mathematics.math.clamp(BaseMood-OpportunityPenalty-TravelPenalty+Outlook,0,100);
+        public int MoodScore => Unity.Mathematics.math.clamp(BaseMood-OpportunityPenalty-TravelPenalty+Outlook+SocialMood,0,100);
         internal int Booking, OutMinutes, HomeMinutes;
         public int Outbound => OutMinutes>0 ? OutMinutes : Commute;
         public int ReturnTime => HomeMinutes>0 ? HomeMinutes : Commute;
@@ -148,6 +148,8 @@ namespace Haven
         public int Destination(float hour)
         {
             int minute = Minute(hour);
+            var outing=OutingAt(minute);
+            if(outing.Valid)return minute<outing.End?outing.Lot:Home;
             return Daytime >= 0 && minute >= StartMinute - Outbound && minute < EndMinute ? Daytime : Home;
         }
 
@@ -157,6 +159,12 @@ namespace Haven
             if (ClinicAddress>0 && minute>=Visit.Call && minute<EndMinute)
                 return Visit.Status(minute);
             if (RecoveryDay && ClinicLot<0) return "Recovery day";
+            var outing=OutingAt(minute);
+            if(outing.Valid){
+                if(minute<outing.Start)return outing.Shopping?"Walking to shops":"Walking to park";
+                if(minute<outing.End)return outing.Shopping?"Shopping":"Relaxing at park";
+                return outing.Shopping?"Taking shopping home":"Walking home";
+            }
             if (Work == Home && minute >= StartMinute - Outbound && minute < EndMinute + ReturnTime)
                 return minute < StartMinute ? "Walking downstairs" : minute < EndMinute ? "Working downstairs" : "Walking upstairs";
             if (Trip(hour, out _, out int to, out _))

@@ -9,7 +9,7 @@ namespace Haven
         {
             if(panel==Panel.Inspect)return detail<0&&ValidBuilding(selected);
             return panel==Panel.Person&&!explainMood&&sim.TryCitizen(personId,out var c)&&
-                !c.Trip(localTime,out _,out _,out _)&&ValidBuilding(c.Destination(localTime));
+                !BetweenStops(c)&&!LeisureVisit(c)&&ValidBuilding(c.Destination(localTime));
         }
         bool FloorShortcut(float x,float y)
         {

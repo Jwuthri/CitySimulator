@@ -29,6 +29,7 @@ case "${1:-build}" in
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/wings.log; then exit 1; fi
         grep -q 'QA indoor conversations' Build/Fusion-Master/wings.log
         grep -q 'QA crowd finished' Build/Fusion-Master/wings.log
+        grep -q "QA life finished" Build/Fusion-Master/wings.log
         grep -q 'QA wing flight finished' Build/Fusion-Master/wings.log ;;
     plants)
         tmp="$(mktemp -d "$PWD/Build/plant.XXXXXX")"

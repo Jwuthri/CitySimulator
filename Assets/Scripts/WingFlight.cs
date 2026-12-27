@@ -19,6 +19,7 @@ namespace Haven
             yield return null;yield return null;
             yield return CheckWings(Photo);
             yield return CheckCommons(Photo);
+            yield return CheckLife(Photo);
             Application.Quit();
         }
 

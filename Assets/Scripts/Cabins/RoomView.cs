@@ -11,7 +11,7 @@ namespace Haven
         CabinView roomStudio;
         static bool CanViewRoom(Citizen c,float hour)
         {
-            if(c.Trip(hour,out _,out _,out _))return false;
+            if(c.CurrentOuting(hour).Valid||c.Trip(hour,out _,out _,out _))return false;
             int place=c.Destination(hour);
             if(place!=c.Home&&place!=c.Work&&place!=c.School)return false;
             string action=c.Activity(hour);

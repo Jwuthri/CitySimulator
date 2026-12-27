@@ -82,7 +82,7 @@ namespace Haven
             bool worker=asWorker||tiles[lot].kind!=Kind.Homes;
             bool exists=!worker?sim.TryResident(lot,slot,out c):sim.TryWorker(lot,slot,out c);
             if(!exists){Notify("This person has moved");return;}
-            roomRequested=false;explainMood=false;personLot=lot;personSlot=slot;personId=c.Id;workerProfile=worker;
+            lifeProfile=0;roomRequested=false;explainMood=false;personLot=lot;personSlot=slot;personId=c.Id;workerProfile=worker;
             if(panel!=Panel.Person)Open(Panel.Person);
             GoToLot(c.Home,268);
         }
@@ -99,7 +99,10 @@ namespace Haven
             var active=panel;
             bool transit=active==Panel.Buses,person=active==Panel.Person;
             var s=sim.Stats;
-            Card(R(x,y,351,transit?564:person?577:610));
+            if(person&&lifeProfile==personId&&sim.TryCitizen(personId,out var current)){
+                LifeSheet(x,y,current);return;
+            }
+            Card(R(x,y,351,transit?564:610));
             Icon(transit?33:19,x+32,y+32,24,Mint);
             bool floor=person&&CanOpenFloor();
             Txt(R(x+54,y+14,240,36),transit?"Bus network":person?"Resident profile":"Population",floor?16:19,White,true);
@@ -124,7 +127,8 @@ namespace Haven
             }
             if(transit){BusRoutePanel(x,y);return;}
             if(!person){
-                Row("Residents",s.Population.ToString("N0"),Mint);
+                if(Button(R(x,y,148,27),"Find an outing",true)){FindDayOut();return;}
+                Txt(R(x+152,y,154,26),s.Population.ToString("N0")+" residents",14,White,true,2);y+=28;
                 Row("Children",s.Children.ToString("N0"));
                 Row("Students",s.Students.ToString("N0"));
                 Row("Adults",s.Adults.ToString("N0"));
@@ -171,7 +175,7 @@ namespace Haven
             Bar("Happiness",c.Happiness);Bar("Health",c.Health);Bar("Leisure",c.Leisure);
             Rule();
             int dest=c.Daytime;
-            Row("Daily trip",c.Commute==0?"Stays home":(c.Travel>=TravelMode.Bus&&c.OutMinutes==0?"Walk":CommuteService(c))+"   ·   "+c.Outbound+" min");
+            Row("Commute",c.Commute==0?"None":(c.Travel>=TravelMode.Bus&&c.OutMinutes==0?"Walk":CommuteService(c))+"   ·   "+c.Outbound+" min");
             if(c.ClinicLot>=0)Row("Care status",c.Visit.Status((int)(localTime*60)),Gold);
             else Row("Out  /  Return",dest<0?"At home":ClockText(c.RoadArrival-c.Outbound)+"  /  "+ClockText(c.RoadDeparture));
             y+=7;
@@ -188,7 +192,7 @@ namespace Haven
                 if(Button(R(x,y,148,36),dest==c.Home?"Downstairs":"Follow out",true)){FollowRoutine(c,false);return;}
                 if(Button(R(x+158,y,148,36),dest==c.Home?"Upstairs":"Follow home",true)){FollowRoutine(c,true);return;}
                 if(R(x,y,306,36).Contains(mouseUI))tip="Join this trip now or advance to its next departure";
-            }else Txt(R(x,y,306,36),dest==c.Home?"Works in this building":"No trips scheduled",14,Muted,false,1);
+            }else Txt(R(x,y,306,36),dest==c.Home?"Works in this building":"No commute scheduled",14,Muted,false,1);
             y+=46;
             if(Button(R(x,y,148,35),"Next person")){
                 if(personSlot+1<(workerProfile?Catalog.FilledJobs(tiles[personLot]):tiles[personLot].people))ShowPerson(personLot,personSlot+1,workerProfile);else Browse();
@@ -198,6 +202,9 @@ namespace Haven
                 if(Button(R(x,y+43,148,33),"Watch boarding"))WatchBoarding(c);
                 if(Button(R(x+158,y+43,148,33),"Happiness"))explainMood=true;
             }else if(Button(R(x,y+43,306,33),"What affects happiness?"))explainMood=true;
+            if(Button(R(x,y+84,306,36),"Friends & plans",true)){
+                roomRequested=false;lifeProfile=c.Id;
+            }
         }
     }
 }

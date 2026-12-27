@@ -258,12 +258,53 @@ namespace Haven
             else Debug.Log($"QA {city} verified {tested} mapped building interiors against rendered triangles");
         }
 
+        // Sample both directions independently. A commuter can be a driver
+        // at rush hour, a shopper now and a park visitor this evening.
+        void CheckOutingWalks()
+        {
+            var path=new List<Vector3>(64);
+            int shops=0,parks=0,blocked=0,segments=0,violations=0;
+            void Check(in Citizen c,Outing visit){
+                if(!visit.Valid||visit.Walk<=0)return;
+                for(int k=0;k<2;k++){
+                    int from=k==0?c.Home:visit.Lot,to=k==0?visit.Lot:c.Home;
+                    float t=((k==0?visit.Depart:visit.End)+visit.Walk*.5f)/60;
+                    if(!BuildOutingRoute(from,to,path)){
+                        blocked++;
+                        Debug.Log($"QA outing unavailable {city} resident {c.Id} lots {from}-{to}, streets {AccessStreet(from)}-{AccessStreet(to)}");
+                        continue;
+                    }
+                    bool clear=WalkingPathClear(path);
+                    segments+=path.Count-1;
+                    if(!traffic.AtTime(c,t,FastRouteRevision,out var actor)){
+                        blocked++;
+                        Debug.Log($"QA outing missing walker {city} resident {c.Id} lots {from}-{to}, {path.Count} points");
+                        continue;
+                    }
+                    if(!clear||!actor.Outing||actor.Kind!=StreetKind.Walker||actor.Id!=c.Id||
+                        actor.Shopping!=visit.Shopping||actor.Returning!=(k==1)||
+                        actor.Parking!=ParkingPhase.None||!WalkingSegmentClear(actor.Position,actor.Position)){
+                        if(++violations<=3)Debug.LogError($"Outing walk failed {city} resident {c.Id} to {to}");
+                    }
+                    if(visit.Shopping)shops++;else parks++;
+                }
+            }
+            int shopSamples=0,parkSamples=0;
+            for(int i=0;(shopSamples<24||parkSamples<24)&&sim.TryScheduled(i,out var c,out _);i++){
+                if(shopSamples<24&&c.Shopping.Valid){Check(c,c.Shopping);shopSamples++;}
+                if(parkSamples<24&&c.LeisureTrip.Valid){Check(c,c.LeisureTrip);parkSamples++;}
+            }
+            if(shopSamples>0&&shops==0||parkSamples>0&&parks==0)Debug.LogError($"Outing coverage failed {city}");
+            Debug.Log($"QA outings {city} shopping {shops}, leisure {parks}, segments {segments}, blocked {blocked}, violations {violations}");
+        }
+
         // Diagnostic-only, stratified by mode. Reservoir sampling avoids
         // testing only the first few households in the city's address order.
         void CheckWalks(bool mapped)
         {
             if(mapped)CheckSurveyWalkWalls();else CheckWalkWall();
             passengers.Dispatch(localTime*60,FastRouteRevision);
+            CheckOutingWalks();
             const int limit=20,groups=6;
             var samples=new Citizen[groups,limit];
             var counts=new int[groups];

@@ -540,15 +540,21 @@ namespace Haven
             return false;
         }
 
+        bool ribbonOuting;
         void FindCommute(Citizen person,bool returning)
         {
-            int daytime=person.Daytime;
+            var excursion=person.CurrentOuting(localTime);
+            int daytime=excursion.Valid?excursion.Lot:person.Daytime;
             int source=returning?daytime:person.Home,destination=returning?person.Home:daytime;
-            if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeRevision==sim.Revision)return;
+            if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeRevision==sim.Revision&&ribbonOuting==excursion.Valid)return;
+            ribbonOuting=excursion.Valid;
             guideMode=0;
             routeId=person.Id;routeFrom=source;routeTo=destination;routeRevision=sim.Revision;
             routeDistances.Clear();
-            if(!BuildDailyRoute(person,returning,routePoints,routeLegs))return;
+            if(ribbonOuting){
+                for(int i=0;i<routeLegs.Length;i++)routeLegs[i].board=routeLegs[i].alight=-1;
+                if(!BuildOutingRoute(source,destination,routePoints))return;
+            }else if(!BuildDailyRoute(person,returning,routePoints,routeLegs))return;
             for(int i=0;i<routeLegs.Length&&routeLegs[i].board>=0;i++){
                 routeLegs[i].color=NetworkTint(routeLegs[i].ride.network);
                 routeLegs[i].color.a=255;
@@ -581,7 +587,7 @@ namespace Haven
 
         Vector3 PersonPosition(Citizen person,out bool traveling)
         {
-            traveling=person.Trip(localTime,out int from,out int to,out _);
+            traveling=person.Trip(localTime,out int from,out int to,out _)||person.OutingTrip(localTime,out from,out to,out _);
             int at=person.Destination(localTime);
             bool returning=traveling?to==person.Home:at!=person.Home;
             FindCommute(person,returning);

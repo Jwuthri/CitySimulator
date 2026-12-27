@@ -212,7 +212,7 @@ namespace Haven
             railIndex=0;workerProfile=false;housingLayer=0;
             sim.Refresh();view.Changed();view.Rebuild(true);PlaceCamera();
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
-            traffic=new Transit(sim,view.material,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic};
+            traffic=new Transit(sim,view.material,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,OutingRoute=BuildOutingRoute};
             buses.Street=traffic.Street;
             cards=new ModelCards(view.material);
             firstPoint=bend=-1;busIndex=0;personId=personLot=-1;noticeEnd=0;
@@ -310,8 +310,9 @@ namespace Haven
             }
             if(roomActive)UpdateRoom(false);
             roomActive=false;
-            if(roomRequested&&sim.TryCitizen(personId,out var departing)&&departing.Work!=departing.Home
-                &&departing.Trip(localTime,out _,out var stop,out _)){
+            if(roomRequested&&sim.TryCitizen(personId,out var departing)&&
+               (departing.OutingTrip(localTime,out _,out int stop,out _)||
+                departing.Work!=departing.Home&&departing.Trip(localTime,out _,out stop,out _))){
                 roomRequested=false;
                 StartFollowing(departing,stop==departing.Home);
             }
@@ -356,11 +357,13 @@ namespace Haven
                     Open(Panel.Person);GoToLot(person.Destination(localTime),149);
                     roomOwner=person.Id;
                     int lot=person.Destination(localTime);
-                    if(!person.Trip(localTime,out _,out _,out _)&&
+                    if(!person.OutingTrip(localTime,out _,out _,out _)&&!person.Trip(localTime,out _,out _,out _)&&
+                       !LeisureVisit(person)&&
                        BeginTour(person,lot,lot==person.Home,IndoorVisit.Arrival)){
                         if(TickIndoor(0))return;
                     }
                     roomRequested=CanViewRoom(person,localTime);
+                    if(person.CurrentOuting(localTime).Valid)lifeProfile=person.Id;
                     Notify(person.Name+"   ·   "+person.Activity(localTime));
                 }
             }
@@ -425,6 +428,7 @@ namespace Haven
                 if(Designing && dragPart!=Grip.None){EndGrip(true);return;}
                 if(hideUI)hideUI=false;
                 else if(tourPlan!=null)EndPreview();
+                else if(lifeProfile!=0)lifeProfile=0;
                 else if(cabinActive)preferCabin=false;
                 else if(roomActive)roomRequested=false;
                 else if(anchor>=0||firstPoint>=0)Cancel();
@@ -475,6 +479,7 @@ namespace Haven
         void SetSpeed(int s){rate=s;if(s>0)resume=s;}
         void LightMode(){cycle=false;clock=clock>=8&&clock<16?17.5f:clock>=16&&clock<19?22:10.5f;}
         void Open(Panel p){
+            lifeProfile=0;
             ExitDetail();
             explainMood=false;
             if(p==Panel.Family)householdDetails=false;
@@ -486,7 +491,7 @@ namespace Haven
         void Region(){
             goal=Pos(N/2,N/2);goalDistance=13100;goalAngle=0;goalTilt=83;
         }
-        void Close(){ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
+        void Close(){lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
         void PickTool(int kind){hideUI=false;tool=kind;Close();Preview();}
         void Cancel(){anchor=firstPoint=bend=-1;moving=false;orbit=false;hover=-1;lastHover=-2;brush.Clear();Preview();}
         void Notify(string s){notice=s;noticeEnd=Time.unscaledTime+3.1f;}

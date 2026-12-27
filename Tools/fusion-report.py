@@ -35,6 +35,10 @@ for log in (wing,lot,play,atlas,dense,pace,junction,plants,flow):
     if re.search('Native Crash Reporting|double fault|Assertion at mono|SIGSEGV|Exception:|failed|ERROR:',log):
         raise RuntimeError("Player log contains an error. Review the console output before packaging.")
 crowd,moving=find(r'indoor crowd playback ([0-9.]+) FPS over 180 frames, (\d+) changed position',wing)
+assert 'QA life finished' in wing and 'Social checks passed' in checks and 'Outing checks passed' in checks
+day,friends,couples,shopping,leisure,both=find(r'QA life day (\d+), (\d+) friendships, (\d+) couples, (\d+) shopping, (\d+) leisure, (\d+) both',wing)
+visits_by_city=re.findall(r'QA outings (.+?) shopping (\d+), leisure (\d+), segments (\d+), blocked (\d+), violations (\d+)',play+'\n'+atlas)
+assert len(visits_by_city)>=3 and all(row[-1]=='0' for row in visits_by_city)
 people,placed,visible=find(r'floor \d+, (\d+) present, (\d+) placed, (\d+) visible',wing)
 w,=find(r'wing crossing ([0-9.]+) FPS',wing)
 stair,=find(r'indoor stair route ([0-9.]+) FPS',play)
@@ -47,7 +51,7 @@ assert len(stress)==3 and len(ticks)==3 and len(maps)==7
 def table(data):return '\n'.join('| '+' | '.join(row)+' |' for row in data)
 test,=find(r'QA (wing flight finished, .*)',wing)
 device,=find(r'Initializing Metal device caps: ([^\n]+)',wing)
-info=f'''# Tidehaven Fusion 0.17.1 playtest
+info=f'''# Tidehaven Fusion 0.18.0 playtest
 
 This release ran on {device} with Metal at 1600 × 960 in a window. Unity 6000.3.24f1 targeted 90 FPS. Other work on the machine can affect these measurements. These short samples describe these specific views. Results vary with hardware, view, time speed and population.
 
@@ -80,6 +84,14 @@ These camera samples ran with textured planting at 1600 × 960, VSync off and th
 | Camera | Mean FPS | City seconds elapsed | Days crossed |
 | --- | ---: | ---: | ---: |
 {table(greens)}
+
+## Friends and outings
+
+In Port Azure on day {day}, the simulation recorded {friends} friendships and {couples} partnerships. There were {shopping} shopping plans and {leisure} leisure plans, with {both} residents scheduled for both. The player opened a partner profile, saved and restored the relationship, then followed another resident out and back for each activity.
+
+| City | Shopping legs | Leisure legs | Segments | Blocked legs | Violations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+{table(visits_by_city)}
 
 ## Street pace
 

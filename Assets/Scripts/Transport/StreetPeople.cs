@@ -9,6 +9,11 @@ namespace Haven
     internal static class StreetPeople
     {
         public const int WalkFrames=16, Standing=WalkFrames;
+        // Populate attachment points while baking the actual limbs. The
+        // street renderer never has to solve a second animation or rig.
+        static readonly Vector3[] grip=new Vector3[8*(WalkFrames+1)];
+        internal static Vector3 Grip(int style,int frame)=>grip[style*(WalkFrames+1)+frame];
+        internal static float BodyScale(int style)=>Widths[style&7];
         public static void Build(Geo g, int style, int frame)
         {
             new Figure(g, style & 7, frame).Draw();
@@ -244,6 +249,10 @@ namespace Haven
                 var elbow=Torso(side*.238f,.135f+.026f*swing*swing,-.051f-.113f*swing);
                 var wrist=Torso(side*.242f,-.123f+.067f*Max(0,-swing),.031f-.202f*swing);
                 var fingers=wrist+new Vector3(-side*.012f,-.119f,.027f-.034f*swing);
+                if(side==1){
+                    int frame=rest?Standing:f*2+(halfStep?1:0);
+                    grip[k*(WalkFrames+1)+frame]=P(Vector3.Lerp(fingers,wrist,.39f));
+                }
                 var r=Hex(fingers,.034f,.03f); Lid(r,skinShade,true);
                 r=Join(r,Hex(Vector3.Lerp(fingers,wrist,.42f),.05f,.049f),skin);
                 r=Join(r,Hex(wrist,.044f,.039f),skin);

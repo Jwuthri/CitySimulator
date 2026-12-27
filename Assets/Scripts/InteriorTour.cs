@@ -133,7 +133,7 @@ namespace Haven
             if(tourPlan!=null){EndPreview();return;}
             if(panel==Panel.Inspect&&ValidBuilding(selected)){
                 BeginTour(default,selected,tiles[selected].kind==Kind.Homes,IndoorVisit.Browse);
-            }else if(panel==Panel.Person&&sim.TryCitizen(personId,out var c)&&!c.Trip(localTime,out _,out _,out _)){
+            }else if(panel==Panel.Person&&sim.TryCitizen(personId,out var c)&&!BetweenStops(c)&&!LeisureVisit(c)){
                 int lot=c.Destination(localTime);
                 bool home=lot==c.Home&&!(c.Work==c.Home&&c.Working((int)(localTime*60)));
                 BeginTour(c,lot,home,IndoorVisit.Browse);
@@ -151,7 +151,7 @@ namespace Haven
                 if((uint)lot>=Count||lot==single||address>=0&&lot!=address)continue;
                 ref var t=ref tiles[lot];
                 if(address<0&&!t.mapped&&t.layout==0&&t.wings.Count<2&&t.wings.site.Units==0)continue;
-                if(!ValidBuilding(lot)||c.Trip(localTime,out _,out _,out _))continue;
+                if(!ValidBuilding(lot)||BetweenStops(c)||LeisureVisit(c))continue;
                 bool atHome=lot==c.Home&&!(c.Work==c.Home&&c.Working((int)(localTime*60)));
                 var p=PlanAt(c,lot,atHome);
                 if(address<0&&p.WingCount<2){
@@ -250,7 +250,8 @@ namespace Haven
             }
             if(tourPlan==null)return false;
             if(tourHasPerson&&tourVisit==IndoorVisit.Browse&&sim.TryCitizen(tourOwner,out var c)&&
-                c.Trip(localTime,out _,out int to,out _)&&c.Home!=c.Daytime){
+                (c.OutingTrip(localTime,out _,out int to,out _)||
+                 c.Trip(localTime,out _,out to,out _)&&c.Home!=c.Daytime)){
                 StopTour();StartFollowing(c,to==c.Home);return false;
             }
             floorActive=UpdateFloor(true,insideOrbit,floorZoom);

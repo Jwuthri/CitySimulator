@@ -12,6 +12,8 @@ public static class Ship
         Bay.World=0;Bay.Delta=false;
         LotChecks.Run();
         SimulationChecks.Run();
+        SocialChecks.Run();
+        OutingChecks.Run();
         ProjectChecks.Run();
         BusChecks.Run();
         FinanceChecks.Run();
@@ -35,7 +37,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.17.1";
+        PlayerSettings.bundleVersion="0.18.0";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;

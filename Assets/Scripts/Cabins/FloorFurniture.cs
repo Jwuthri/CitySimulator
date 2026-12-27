@@ -94,7 +94,7 @@ namespace Haven
                         bool library=use==IndoorUse.Library;
                         Shelves(x,rear-.211f,library,detail);
                         if(use==IndoorUse.Storage)Crates(x,front+.36f,side);
-                        else Counter(x,front+.319f,use==IndoorUse.Retail,fabric);
+                        else Counter(x,front+.319f,use==IndoorUse.Retail,fabric,detail);
                         break;
                     case IndoorUse.Kitchen:
                         Counter(x,rear-.318f,false,Sea);
@@ -256,14 +256,34 @@ namespace Haven
                 }
             }
         }
-        void Counter(float x,float z,bool register,Color32 trim)
+        void Counter(float x,float z,bool register,Color32 trim,bool detailed=false)
         {
             Slab(x,.049f,z,2.017f,.802f,.538f,.051f,trim);
             Slab(x,.836f,z,2.097f,.069f,.59f,.042f,Maple);
             if(register){
                 g.Box(x+.387f,.985f,z,.408f,.145f,.322f,Ink);
                 g.Box(x+.387f,1.111f,z,.355f,.16f,.044f,Steel);
-                for(int j=0;j<3;j++)g.Box(x-.667f+j*.185f,.963f,z,.143f,.106f,.18f,Prints[j+1]);
+                g.Box(x+.387f,1.115f,z+.025f,.305f,.102f,.012f,C(0x55e8ce));
+                if(!detailed)return;
+                // The narrow basket sits inside the counter footprint and
+                // uses the same static storey batch as the till.
+                float cx=x-.48f;
+                g.Box(cx,.926f,z,.66f,.04f,.4f,Oak);
+                for(int edge=-1;edge<=1;edge+=2){
+                    g.Box(cx+edge*.319f,.993f,z,.032f,.128f,.4f,Walnut);
+                    g.Box(cx,.993f,z+edge*.184f,.62f,.119f,.028f,Maple);
+                }
+                for(int j=0;j<4;j++)for(int k=-1;k<=1;k+=2){
+                    float u=cx+(j-1.5f)*.145f, v=z+.077f*k;
+                    var fruit=(j+k)%3==0?C(0xe34d36):j%2==0?C(0xffbe3c):C(0x88bd46);
+                    g.Cylinder(new Vector3(u,1.023f,v),.068f,.133f,fruit,7);
+                    g.Box(u+.02f,1.099f,v,.065f,.016f,.035f,C(0x416b39));
+                }
+                g.Box(x+.794f,1.024f,z,.214f,.239f,.243f,C(0xe3ac65));
+                for(int j=-1;j<=1;j+=2){
+                    g.Box(x+.794f+j*.056f,1.184f,z,.014f,.093f,.014f,Walnut);
+                }
+                g.Box(x+.794f,1.231f,z,.125f,.014f,.014f,Walnut);
             }
         }
         void Crates(float x,float z,int side)

@@ -130,7 +130,7 @@ namespace Haven
                     yield return Press(W-118,648);
                     if(!explainMood||!sim.TryCitizen(personId,out var profile)||profile.MoodScore!=profile.Happiness)Debug.LogError("Mood detail failed");
                     yield return Photo("Happiness");
-                    yield return Press(W-280,572);
+                    yield return Press(W-280,600);
                     if(explainMood)Debug.LogError("Return to profile failed");
                     yield return Press(W-119,605);
                     if(panel!=Panel.Family||!sim.TryCitizen(personId,out var walker)||!sim.TryHousehold(walker,out _))

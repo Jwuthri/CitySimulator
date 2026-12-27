@@ -60,14 +60,9 @@ namespace Haven
         public bool TryCitizen(int id, out Citizen citizen)
         {
             citizen = default;
-            if (id <= 0) return false;
-            if (lastLookup >= living || residents[lastLookup].Id != id)
-            {
-                for (lastLookup = 0; lastLookup < living; lastLookup++)
-                    if (residents[lastLookup].Id == id) break;
-                if (lastLookup >= living) return false;
-            }
-            citizen = residents[lastLookup];
+            if (id <= 0 || !socialIndex.IsCreated || !socialIndex.TryGetValue(id, out int index)) return false;
+            lastLookup=index;
+            citizen = residents[index];
             return true;
         }
 
@@ -97,6 +92,7 @@ namespace Haven
                     cases.Add(new Handover{Slot=i,Id=c.Id,Address=c.ClinicAddress,Visit=c.Visit});
             }
             snapshot.HospitalCases=cases.ToArray();
+            CaptureSocial(snapshot);
             SaveReports(snapshot);
             CaptureFinances(snapshot);
             return snapshot;
@@ -198,6 +194,8 @@ namespace Haven
                 Access = walkLinks.AsArray(), Ranges = walkRanges
             }.ScheduleParallel(people, matching);
             var care = new CareJob { Map = map, People = residents, Count = population }.Schedule(routines);
+            var outings = ScheduleOutings(day,advance,population,stable,care);
+            var social = MatchNeighbors(day,advance,population,outings);
             var ledger = new LedgerJob
             {
                 Map = map, People = residents, Sites = sites, Stress = stress, Results = stats, Counters = counts,
@@ -205,7 +203,7 @@ namespace Haven
                 Tax = State.Tax, BusCost = State.BusCost, TransitPass = State.TransitPass, Size = size,
                 MetroCounts = metroCounts, MetroCost = State.MetroCost,
                 Stations = stations, RailFlows = railFlows, Fares = fares, RailCost = State.RailCost
-            }.Schedule(care);
+            }.Schedule(social);
             new OperationsJob{Reports=reports,People=residents,Map=map,Networks=networks,Buildings=buildings,
                 Counters=counts,Sites=sites,Advance=advance,Count=population,Day=day}.Schedule(ledger).Complete();
             State.HospitalDeaths+=counts[9];
@@ -221,6 +219,8 @@ namespace Haven
         void DisposeCitizens()
         {
             if(reports.IsCreated)reports.Dispose();
+            DisposeSocial();
+            DisposeOutings();
             DisposeInterchanges();
             if (metroHeadways.IsCreated) metroHeadways.Dispose();
             if (metroAccess.IsCreated) metroAccess.Dispose();
