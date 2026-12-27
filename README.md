@@ -1,16 +1,34 @@
-# Tidehaven • Fusion 0.18.2
+# Tidehaven • Fusion 0.18.3
 
-The combined Mac build opens from **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+Open **Build → Fusion-0.18.3 → Tidehaven.app** for the packaged release. A local Unity build writes to **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+
+## Accelerated days
+
+For a large-city test, select **Cities → Original cities → Eastbank**. Turn on **Days fast** and choose 8×. Watch the date, construction progress and population as the city grows. Switch **Days fast** off to follow individual journeys at street level.
+
+The daily update plans independent bus lines in parallel, reuses unchanged timetables and transfer searches, and indexes street trips in groups of 64 residents. Hospital queues now keep separate waiting lists for patients who need a bed. Daily overlays update occupied lots and roads while edits still redraw the full map.
+
+Use `./Tools/mac.sh days` after building to measure 40 simulation days after four warmup days. The test logs city checkpoints, checks passenger seats and compares daily overlays with full redraws. Use `./Tools/mac.sh dense` for the separate rotating camera test.
+
+## Search the city
+
+In Inspect mode, click the field below the clock or press **Ctrl+F**. Type part of a first or last name, a full name, a job, a resident ID like `#1`, a building type like `clinic`, or a lot number like `lot 12345`. The names come from the current city's simulated population. Select a row or use **↑** and **↓** followed by **Enter** to open the profile or building and move the camera. **Esc** clears search.
+
+Mint dots show matches in view. Gold marks the highlighted result and the minimap shows matches across the city. Nearby dots merge at a distance. For large groups, traveling residents' dots estimate progress between addresses. Selecting a resident uses their live route when available.
+
+Try `engineers at work`, `teachers sleeping`, `macdonald`, or `find me all the ingénieurs eating at MacDo now`. The local parser combines recognized activities, occupations and places. It also understands `walking`, `shopping`, `at home` and `chez`. Results update with city time and can be empty.
+
+McDonald's locations are simulated concessions assigned by address to a subset of developed shops, including on imported maps. A shopping visit there counts as dining from arrival until departure. Staff and people walking there are excluded. This uses existing visits and leaves schedules and spending unchanged.
 
 ## Smoother panning and zooming
 
-The tested Mac player for this update is in **Build → Fusion-0.18.2 → Tidehaven.app**. It shares the usual Fusion saves. The standard Unity build command writes to **Build → Fusion-Master**.
+The player shares the usual Fusion saves.
 
 Real maps build district geometry on background workers. Generated cities update dense blocks in smaller steps. During a pan the game simplifies shadows and lighting, then restores full detail when you stop. Daily road counts, household budgets, business operations and social matching can run in parallel.
 
 Try moving across Eastbank or Tokyo with **WASD** and zooming with the scroll wheel. For slower machines, open **Esc** and change **Detail** to **Fast**. Leave **Days fast** off while navigating a large city.
 
-See the [camera measurements](CAMERA-PERFORMANCE.md) for the tested routes, frame times and remaining hitches.
+See the [0.18.2 camera measurements](CAMERA-PERFORMANCE.md) for the tested routes, frame times and remaining hitches.
 
 ## Headless experiments
 

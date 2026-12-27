@@ -104,7 +104,7 @@ namespace Haven
         bool SearchKeys(){
             if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
             RefreshSearch();
-            if((Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.LeftControl))&&Input.GetKeyDown(KeyCode.F)){
+            if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))&&Input.GetKeyDown(KeyCode.F)){
                 typing=focusSearch=true;return true;
             }
             if(Input.GetKeyDown(KeyCode.Escape)&&(typing||query!=null)){ResetSearch();return true;}
@@ -114,7 +114,8 @@ namespace Haven
         void DrawSearch(){
             var e=Event.current;
             var bar=SearchBar;
-            var list=R(22,196,354,results.Count==0?65:288);
+            int start=highlight/ResultsPerPage*ResultsPerPage;
+            var list=R(22,196,354,results.Count==0?65:43+49*Min(ResultsPerPage,results.Count-start));
             bool expanded=typing&&searchText.Length>0;
             if(e.type==EventType.MouseDown){
                 if(bar.Contains(mouseUI)){
@@ -136,7 +137,7 @@ namespace Haven
                 if(typing)Outline(bar,Mint,13);
                 Outline(R(37,159,14,14),Mint,7);
                 Fill(R(49,172,5,3),Mint,1);
-                if(searchText.Length==0&&!typing)Txt(R(64,147,302,42),"Name, job, ID or building     Cmd F",15,Muted);
+                if(searchText.Length==0&&!typing)Txt(R(64,147,302,42),"Name, job, ID or building     Ctrl F",15,Muted);
                 if(searchText.Length>0)Icon(24,354,168,17,Muted);
             }
             if(!typing){
@@ -157,9 +158,8 @@ namespace Haven
             }
             if(!expanded||!draw)return;
             Card(list,13);
-            Txt(R(38,202,200,26),results.Count.ToString("N0")+" matches",14,Mint,true);
+            Txt(R(38,202,200,26),results.Count==1?"1 match":results.Count.ToString("N0")+" matches",14,Mint,true);
             if(results.Count==0){Txt(R(38,227,325,24),"Try a surname, #1, clinic or engineers at work",13,Muted);return;}
-            int start=highlight/ResultsPerPage*ResultsPerPage;
             if(start>0&&Button(R(247,201,53,27),"Prev"))highlight=start-ResultsPerPage;
             if(start+ResultsPerPage<results.Count&&Button(R(305,201,59,27),"Next"))highlight=start+ResultsPerPage;
             for(int j=start;j<Min(start+ResultsPerPage,results.Count);j++){
