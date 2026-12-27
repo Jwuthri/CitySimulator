@@ -45,7 +45,7 @@ namespace Haven
         float lastMirror=-1,mirrorNight=-1,mirrorDusk=-1;
         public readonly Fair fair=new Fair();
         public bool quality=true;
-        public HarborView(Tile[] tiles, Camera camera)
+        public HarborView(Tile[] tiles, Camera camera,bool textured=true)
         {
             map=tiles; cam=camera;
             sun=Node("Sun").AddComponent<Light>();
@@ -70,6 +70,7 @@ namespace Haven
             reflections=new RenderTexture(800,450,16,RenderTextureFormat.ARGB32);
             water.SetTexture("_Mirror",reflections);
             Shader.SetGlobalFloat("_Lots",N);Shader.SetGlobalTexture("_Overlay",overlay);
+            if(textured)InitPlanting();
             Terrain();
             scratch.Clear();
             Architecture.Rotor(scratch);
@@ -154,7 +155,7 @@ namespace Haven
                     ground.vertices=verts;ground.colors32=colors;
                     ground.SetTriangles(tris,0,count,0);
                     ground.RecalculateNormals();
-                    var mr=Materialize(ground,material,"Meadow").GetComponent<MeshRenderer>();
+                    var mr=Materialize(ground,turf?turf:material,"Meadow").GetComponent<MeshRenderer>();
                     mr.shadowCastingMode=ShadowCastingMode.Off;
                     ground.UploadMeshData(true);
                 }
@@ -192,7 +193,7 @@ namespace Haven
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
-                    sig^=t.wings.Key;
+                    sig^=t.wings.Key ^ t.decks*37651;
                 }
                 if(t.curveTo>0)unchecked{sig^=t.curveA*73856093^t.curveC*19349663^t.curveB*83492791^int.MinValue;}
                 if(code==cached[i]&&sig==signatures[i])continue;
@@ -297,7 +298,7 @@ namespace Haven
                             int seed=StyleSeed(id%N,id/N);
                             probe.origin=Footprint.At(id,tile).Center;
                             probe.yaw=LotFacing(id,tile);
-                            Architecture.Draw(probe,tile,seed);
+                            Architecture.Draw(probe,VisibleDecks(id,tile),seed);
                             if(!low&&Architecture.HasDrivewayCar(tile,seed)){
                                 var q=Quaternion.Euler(0,probe.yaw,0);
                                 probe.parked=new StreetActor{Kind=StreetKind.Parked,Forward=q*Vector3.forward,
@@ -342,6 +343,18 @@ namespace Haven
             }
             return 0;
         }
+        int cutGarage=-1,cutDeck;
+        internal void SliceParking(int lot,int floor){
+            if(cutGarage==lot && cutDeck==floor)return;
+            if(cutGarage>=0)dirty[BlockId(cutGarage)]=true;
+            cutGarage=lot;cutDeck=floor;
+            if(lot>=0)dirty[BlockId(lot)]=true;
+        }
+        Tile VisibleDecks(int id,Tile t){
+            if(id==cutGarage && t.kind==Kind.Parking)t.decks=(byte)Min(t.decks,cutDeck+1);
+            return t;
+        }
+
         public void Rebuild(bool initial=false)
         {
             int budget=initial?Chunks:3;
@@ -354,20 +367,30 @@ namespace Haven
                 float distance=(eye-Pos(x0+4,z0+4)).sqrMagnitude;
                 float cutoff=(coarse[i]?495:560)*(quality?1:.74f);
                 bool low=distance>cutoff*cutoff;
-                if(!dirty[i] && low==coarse[i])continue;
+                byte lod=PlantLevel(i,distance,low);
+                bool change=plants!=null && lod!=levels[i];
+                if(!dirty[i] && low==coarse[i] && !change)continue;
                 // Reuse the other detail level for urban blocks when the camera swings back.
-                if(!dirty[i] && alternate[i]){
+                if(!dirty[i] && low!=coarse[i] && alternate[i] && (plants==null || savedLevels[i]==lod)){
+                    if(plants!=null)SwapPlanting(i);
                     var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
                     continue;
                 }
-                if(dirty[i] && alternate[i]){Object.Destroy(alternate[i]);alternate[i]=null;}
-                if(!dirty[i] && blocks[i] && blocks[i].vertexCount>18000){
+                if(alternate[i] && (dirty[i] || low!=coarse[i])){
+                    Object.Destroy(alternate[i]);alternate[i]=null;
+                    if(sparePlants[i]){Object.Destroy(sparePlants[i]);sparePlants[i]=null;}
+                }
+                if(!dirty[i] && low!=coarse[i] && blocks[i] && blocks[i].vertexCount>18000){
+                    if(plants!=null)CachePlanting(i);
                     alternate[i]=blocks[i];blocks[i]=new Mesh{name="Block "+i};
                     filters[i].sharedMesh=blocks[i];
                 }
                 dirty[i]=false;coarse[i]=low;budget--;
                 Geo g=scratch;g.Clear();g.low=low;
+                if(plants!=null){
+                    plants.Reset();plants.Lod=lod;g.plants=plants;
+                }
                 for(int z=z0;z<z0+Block;z++)for(int x=x0;x<x0+Block;x++){
                     int index=Index(x,z);
                     ref var t=ref map[index];
@@ -394,12 +417,16 @@ namespace Haven
                     } else {
                         g.origin=Footprint.At(index,t).Center;
                         g.yaw=LotFacing(index,t);
-                        int start=g.Count; Architecture.Draw(g,t,StyleSeed(x,z)); heights[index]=g.TopSince(start);
+                        int start=g.Count; Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z)); heights[index]=g.TopSince(start);
                     }
                     if(t.Area>1){
                         var box=Footprint.At(index,t);
                         for(int cell=0;cell<box.Area;cell++)heights[box.Cell(cell)]=heights[index];
                     }
+                }
+                if(plants!=null){
+                    g.plants=null;
+                    UploadPlanting(i,lod);
                 }
                 if(g.Count==0&&!blocks[i])continue;
                 if(!blocks[i]){
@@ -531,6 +558,7 @@ namespace Haven
         }
         public void Dispose()
         {
+            DisposePlanting();
             DisposeSelection();region?.Dispose();fair.Dispose();
             if(root){root.SetActive(false);Object.Destroy(root);}
             foreach(var m in blocks)if(m)Object.Destroy(m);

@@ -6,7 +6,7 @@ namespace Haven
 {
     public static partial class Architecture
     {
-        public static bool Outdoor(Tile t)=>t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
+        public static bool Outdoor(Tile t)=>t.kind==Kind.Parking || t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
         public static bool CustomModel(Tile t)=>(t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
         public static Vector3 CoreOffset(Tile t,int yaw){
             int w=yaw%180==0?t.Width:t.Depth;
@@ -24,6 +24,7 @@ namespace Haven
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
+            if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
             if(!CustomModel(t)){
                 if(t.lotWidth!=0 && Grid.Zoned(t.kind) && t.design!=0 && !Catalog.Mixed(t))
                     g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);

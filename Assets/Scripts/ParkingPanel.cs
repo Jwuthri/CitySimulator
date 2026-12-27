@@ -6,7 +6,8 @@ namespace Haven
     public sealed partial class Mayor
     {
         void ShowParking(int id){
-            InspectLot(id);panel=Panel.Parking;Preview();
+            InspectLot(id);if(traffic.Parking.Lot(id)==null)return;
+            panel=Panel.Parking;Preview();
             var lot=traffic.Parking.Lot(selected);
             if(lot==null)return;
             goalTilt=55;goalAngle=angle+DeltaAngle(angle,lot.yaw-16);
@@ -111,15 +112,16 @@ namespace Haven
             float unit=Min((r.width-20)/lot.width,(r.height-16)/lot.depth);
             Vector2 origin=r.center;
             Rect Shape(Vector2 p,float w,float h)=>R(origin.x+(p.x-w/2)*unit,origin.y-(p.y+h/2)*unit,w*unit,h*unit);
-            Fill(Shape(Vector2.zero,lot.width,lot.depth),Solid(0xc8c5b2));
+            Fill(Shape(Vector2.zero,lot.width,lot.depth),Solid(lot.Public?0x3c5364:0xc8c5b2));
             float dx=(lot.width-2)/16,dz=(lot.depth-2)/16;
-            for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+            if(!lot.Public)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 var use=lot.plan.site[x,z];
                 var color=lot.plan.Owner(x,z)>=0||use==SiteUse.Building?Solid(0x547388):
                     use==SiteUse.Grass?Solid(0x6a9461):use==SiteUse.Parking?Solid(0x263d4e):Solid(0xc8c5b2);
                 Fill(Shape(new Vector2((x-7.5f)*dx,(z-7.5f)*dz),dx+.04f,dz+.04f),color);
             }
             foreach(var b in lot.bays){
+                if(lot.Public && b.floor!=parkDeck)continue;
                 bool along=b.nose.x!=0;
                 var rect=Shape(b.local,along?4.18f:2.08f,along?2.08f:4.18f);
                 var v=parkedByBay[b.number-1];

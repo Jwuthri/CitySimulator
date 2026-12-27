@@ -1,4 +1,5 @@
 Shader "Haven/District" {
+Properties { _LawnMap ("Lawn", 2D)="white"{} }
 SubShader {
     Tags { "RenderType"="Opaque" "Queue"="Geometry" }
     Pass {
@@ -13,11 +14,11 @@ SubShader {
         #include "UnityCG.cginc"
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
+        #pragma multi_compile_local_fragment __ GARDEN_TURF
+        sampler2D _LawnMap;
         sampler2D _StreetLight;
         float _Floodlight;
-        #if defined(HAVEN_FOLLOW)
-        float4 _FollowRay, _FollowPoint;
-        #endif
+        #include "Follow.cginc"
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; SHADOW_COORDS(2) };
         v2f vert(app v){
@@ -43,22 +44,7 @@ SubShader {
             return o;
         }
         half4 frag (v2f i):SV_Target{
-            #if defined(HAVEN_FOLLOW)
-            // A soft window through objects in front of the tracked person.
-            // Project the radius towards the lens. Keep the subject, road
-            // and everything beyond the subject completely opaque.
-            float3 delta=_FollowPoint.xyz-i.wp;
-            float along=dot(delta,_FollowRay.xyz);
-            UNITY_BRANCH if(along>_FollowPoint.w && i.wp.y>.26){
-                float radial=dot(delta,delta)-along*along;
-                float radius=max(.03,1-along*_FollowRay.w)*(_FollowPoint.w+.94);
-                UNITY_BRANCH if(radial<radius*radius){
-                    float fade=smoothstep(.27,1.,radial/(radius*radius));
-                    float dither=frac(52.982*frac(dot(floor(i.pos.xy),float2(.06711056,.00583715))));
-                    clip(fade-dither-.001);
-                }
-            }
-            #endif
+            FollowCutout(i.wp,i.pos.xy);
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             half shadow=SHADOW_ATTENUATION(i);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
@@ -67,6 +53,11 @@ SubShader {
             half sun=saturate(dot(n,_WorldSpaceLightPos0.xyz)) * shadow;
             half3 direct=lerp(half3(.58,.49,.37),half3(.86,.38,.16),_Dusk)*sun;
             half3 lit=indirect * lerp(1,half3(.81,.67,.72),_Dusk) + direct;
+            #ifdef GARDEN_TURF
+            half grass=saturate((i.tint.g-i.tint.r)*12);
+            half3 lawn=tex2D(_LawnMap,i.wp.xz*.246).rgb;
+            i.tint.rgb*=lerp(half3(1,1,1),lawn*half3(1.85,2.05,2.25),grass*.83);
+            #endif
             half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
             // Cool glazing picks up a moving sky band above the neighboring roofline.
             half pane=saturate((i.tint.b-i.tint.r-.07)*7)*saturate((i.tint.g-i.tint.r)*8)

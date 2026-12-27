@@ -513,6 +513,55 @@ namespace Haven
             tiles[id].wings.site=default;sim.Refresh();yield return null;yield return null;
             Test(traffic.Parking.Lot(id)==null && traffic.Parking.Stay(stay.id,false)==null,"clear reserved bays on repaint");
             Debug.Log("QA parking finished, "+taken+" / "+spaces+" occupied, driver "+who.Id+", bay "+stay.bay.number);
+            Close();rate=0;localTime=0;wallet.parkingThrough=0;wallet.Money+=50000;
+            PickTool(12);parkFloors=1;parkPrice=2;
+            var publicSite=new Footprint(51,57,1,1);
+            int garage=publicSite.Address;
+            anchor=hover=garage;preferredSize[12]=Vector2Int.one;Preview();
+            goal=Pos(51,58);goalTilt=49;goalAngle=-21;goalDistance=120;Settle();yield return Photo("ParkingBuild");anchor=hover=garage;Preview();
+            Test(problem==null && price==320,"parking quote "+problem);
+            Commit();anchor=-1;PickTool(0);yield return null;yield return null;
+            var carPark=traffic.Parking.Lot(garage);
+            Test(carPark!=null&&carPark.Public&&carPark.usable==6&&carPark.stays.Count>0,"surface lot bookings");
+            if(carPark!=null){
+                ShowParking(garage);Settle();yield return Photo("SurfaceParking");
+                yield return Press(W-62,528);yield return null;
+                yield return Press(W-62,528);yield return null;
+                carPark=traffic.Parking.Lot(garage);
+                Test(carPark.decks==3 && carPark.usable==18,"two extra decks");
+                var visitor=carPark.stays.Find(v=>v.destination.id==id && !v.HomeStay && v.bay.floor>0);
+                Test(visitor!=null,"upper floor serves building without parking");
+                foreach(var v in carPark.stays){
+                    Test(carPark.Taken(v.arrival)<=carPark.usable,"public parking limit");
+                    foreach(var other in v.bay.calendar)
+                        if(v!=other)Test(!other.Here(v.arrival),"public bay already occupied");
+                }
+                int visits=carPark.stays.Count;
+                Debug.Log("QA public parking "+visits+" visits, "+carPark.usable+" bays, upper level "+carPark.stays.FindAll(v=>v.bay.floor>0).Count);
+                if(visitor!=null){
+                    Test(sim.TryCitizen(visitor.id,out var client) &&
+                        traffic.AtTime(client,(visitor.arrival-.001f)/60,FastRouteRevision,out var upstairs) &&
+                        Vector3.Distance(upstairs.Position,visitor.bay.position)<.6f && upstairs.Position.y>3 &&
+                        traffic.AtTime(client,(visitor.arrival+visitor.walkIn*.5f)/60,FastRouteRevision,out var personOnFoot) &&
+                        personOnFoot.Person && personOnFoot.VisitLot==id,"garage visitor walks to hospital");
+                    int before=wallet.Money;
+                    localTime=(visitor.arrival+.01f)/60;yield return null;yield return null;
+                    Test(wallet.Money>=before+2,"fee received");
+                    localTime=12;yield return null;yield return null;
+                    goalDistance=43;goalTilt=31;Settle();yield return Photo("PublicGarage");
+                    yield return Press(W-164,229);
+                    Test(parkDeck==1,"select middle level");
+                    goalTilt=63;Settle();yield return Photo("GarageLevel");
+                    int prior=wallet.Money;
+                    Save();LoadCity(false);rate=0;yield return null;yield return null;
+                    Test(tiles[garage].decks==3 && tiles[garage].parkingFee==2 && wallet.Money==prior,"garage save and no repeat charges");
+                }
+                ShowParking(garage);yield return Press(W-62,484);yield return null;
+                Test(tiles[garage].parkingFee==3,"parking fee control");
+                tiles[garage].parkingFee=30;sim.Refresh();yield return null;yield return null;
+                Test(traffic.Parking.Lot(garage).stays.Count<visits,"price affects demand");
+                Close();
+            }
             // Check the earlier 256-wide save stride and single-tile defaults
             // without reading any real city or another test's backup.
             int address=51+59*256;

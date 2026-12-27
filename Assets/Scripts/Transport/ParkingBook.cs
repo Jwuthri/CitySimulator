@@ -82,8 +82,10 @@ namespace Haven
             actor.Speed=length/(minutes*60);
             if(!walking){
                 // Brake into the space and ease back out of it.
-                actor.Speed*=1.45f-.9f*u;
-                u*=1.45f-.45f*u;
+                // Cubic displacement has zero velocity at the parked end.
+                // Keep the same scheduled approach and departure instants.
+                actor.Speed*=1.5f*(1-u*u);
+                u*=1.5f-.5f*u*u;
             }
             float d=length*u-link;
             // The return path runs in reverse, but footfall time still
@@ -211,16 +213,55 @@ namespace Haven
             visits.Add(stay.HomeStay?-stay.id:stay.id,stay);
             if(!stay.Missed)stay.bay.calendar.Add(stay);
         }
+        readonly Dictionary<int,ParkingLot> destinations=new Dictionary<int,ParkingLot>();
+        readonly HashSet<int> served=new HashSet<int>();
+        internal readonly List<ParkingLot> facilities=new List<ParkingLot>();
+        void Catchment(int first){
+            var seen=new HashSet<int>{first};
+            var roads=new Queue<(int cell,int distance)>();
+            roads.Enqueue((first,0));
+            while(roads.Count>0){
+                var p=roads.Dequeue();served.Add(p.cell);
+                if(p.distance==Radius)continue;
+                for(int k=0;k<4;k++){
+                    int next=p.cell+Step[k];
+                    if(Curves.Connected(sim.Tiles,p.cell,k)&&seen.Add(next))roads.Enqueue((next,p.distance+1));
+                }
+            }
+        }
+        ParkingLot Destination(int id){
+            var onSite=Lot(id);
+            if(onSite!=null || served.Count==0 || id<0)return onSite;
+            int front=sim.Frontage(id);
+            if(!served.Contains(front))return null;
+            if(!destinations.TryGetValue(id,out var target)){
+                var tile=sim.Tiles[id];
+                target=new ParkingLot(id,tile,front,facing(id,tile),false);
+                destinations.Add(id,target);
+            }
+            return target;
+        }
         internal void Begin(){
+            served.Clear();destinations.Clear();facilities.Clear();
             visits.Clear();removed.Clear();requests.Clear();members.Clear();connections.Clear();
-            foreach(var pair in lots)if(pair.Value.curb||!sim.Tiles[pair.Key].wings.site.HasParking)removed.Add(pair.Key);
+            foreach(var pair in lots)if(pair.Value.curb||!sim.Tiles[pair.Key].wings.site.HasParking && sim.Tiles[pair.Key].kind!=Kind.Parking)removed.Add(pair.Key);
             foreach(int key in removed)lots.Remove(key);
             for(int k=0;k<sim.OccupiedCount;k++){
                 int i=sim.OccupiedId(k);
                 ref Tile t=ref sim.Tiles[i];
+                if(t.kind==Kind.Parking){
+                    int yaw=facing(i,t);
+                    int gate=Deck.Front(sim.Tiles,Footprint.At(i,t),yaw);
+                    if(!lots.TryGetValue(i,out var site)||site.decks!=t.decks||!site.Matches(gate,yaw,t))
+                        lots[i]=site=new ParkingLot(i,t,gate,yaw,true);
+                    site.fee=t.parkingFee;site.stays.Clear();
+                    foreach(var bay in site.bays)bay.calendar.Clear();
+                    if(site.open){Catchment(gate);facilities.Add(site);}
+                    continue;
+                }
                 if(!t.wings.site.HasParking)continue;
                 int front=sim.Frontage(i),angle=facing(i,t);
-                if(!lots.TryGetValue(i,out var lot) || !lot.Matches(front,angle,t))
+                if(!lots.TryGetValue(i,out var lot) || lot.Public || !lot.Matches(front,angle,t))
                     lots[i]=lot=new ParkingLot(i,t,front,angle);
                 lot.stays.Clear();lot.demand.Clear();lot.searches.Clear();lot.overflow=0;
                 foreach(var bay in lot.bays)bay.calendar.Clear();
@@ -229,7 +270,7 @@ namespace Haven
         }
         internal void Request(Citizen c,int slot=-1){
             if(lots.Count==0 || c.Travel!=TravelMode.Car || c.Visit.Emergency || c.EndMinute>1440 || c.StartMinute<0)return;
-            var day=Lot(c.Daytime);var home=Lot(c.Home);
+            var day=Destination(c.Daytime);var home=Destination(c.Home);
             if(day?.open!=true && home?.open!=true)return;
             // The routing delegate checks both directions between addresses.
             // Avoid retracing every lane for neighbours with identical trips.
@@ -238,8 +279,8 @@ namespace Haven
             if(!connections.TryGetValue(key,out bool connected))connections[key]=connected=reachable(c);
             if(!connected)return;
             if(slot>=0)members[c.Id]=slot;
-            if(day?.open==true)day.demand.Add(c);
-            if(home?.open==true)home.demand.Add(c);
+            if(day?.addressOnly==true)Queue(day,c);else if(day?.open==true)day.demand.Add(c);
+            if(home?.addressOnly==true)Queue(home,c);else if(home?.open==true)home.demand.Add(c);
         }
         internal void Finish(){
             foreach(var lot in lots.Values)if(lot.demand.Count>0)lot.Assign(this,sim);

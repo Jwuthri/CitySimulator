@@ -1,0 +1,147 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using System.Collections.Generic;
+
+namespace Haven
+{
+    public sealed partial class Transit
+    {
+        struct Body
+        {
+            internal RoadMotion driver;
+            internal List<Vector3> path;
+            internal List<float> meters;
+            internal float goal,cruise;
+            internal bool selected;
+        }
+        struct Other
+        {
+            internal StreetActor actor;
+            internal float gait;
+            internal bool selected;
+        }
+
+        readonly Body[] moving=new Body[Capacity+ThroughTraffic.Limit+1];
+        readonly Other[] others=new Other[Capacity+1];
+        readonly TrafficProximity nearby=new TrafficProximity();
+        internal JunctionNetwork junctions;
+        ThroughTraffic through;
+        SignalArt lights;
+        int frame,bodyCount,otherCount;
+        double lastSecond=-1;
+        internal bool LocalTraffic;
+        internal double CitySecond;
+        int signalRevision=-1;
+
+        void Stage(Journey j,StreetActor a,float gait,bool priority)
+        {
+            var m=j.drive;
+            // Timetable sampling remains authoritative for transit, parking
+            // and indoor handoffs. Unused time at the arrival end of a drive
+            // can absorb queues before the reserved parking maneuver begins.
+            if(a.Kind!=StreetKind.Driver || a.Parking!=ParkingPhase.None ||
+               j.length<2 || a.AtEntrance && (a.RouteMeter<.01f || !m.live ||
+               m.stamp!=frame-1 || m.progress>=j.length-.02f)){
+                m.live=false;
+                others[otherCount++]=new Other{actor=a,gait=gait,selected=priority};
+                return;
+            }
+            if(!m.live||m.stamp!=frame-1){
+                m.Start(junctions,j.path,j.meters,a,a.RouteMeter);
+            }
+            m.stamp=frame;
+            float lag=Max(0,a.RouteMeter-m.progress);
+            if(lag>.015f){
+                a.ResumeMinute=0;
+                // Avoid changing a selected driver's identity or position
+                // when switching between the trip card and the normal view.
+                a.Position=m.pose.Position;a.Forward=m.pose.Forward;
+                a.Speed=m.speed;a.Tile=m.pose.Tile;a.Hold=m.pose.Hold;
+                a.Braking=m.pose.Braking;
+            }
+            m.pose=a;
+            float cruise=RealRegion.Active?2.7f:4.1f;
+            if(a.Ambulance)cruise*=1.45f;
+            float target=Min(cruise*1.25f,Max(.2f,j.scheduledSpeed)+Min(cruise,.52f*lag));
+            moving[bodyCount++]=new Body{driver=m,path=j.path,meters=j.meters,
+                cruise=target,goal=a.RouteMeter,selected=priority};
+        }
+
+        void TrafficFrame(Camera camera,Vector3 target,int selected,int routes)
+        {
+            bool reset=signalRevision!=routes || junctions==null;
+            if(reset){
+                junctions=new JunctionNetwork(sim.Tiles);signalRevision=routes;
+                through??=new ThroughTraffic(sim.Tiles);
+                lights??=new SignalArt(material);
+            }
+            lights.Begin();
+            double elapsed=CitySecond-lastSecond;
+            if(reset||lastSecond<0||elapsed<0||elapsed>2){
+                frame++;through.Reset();elapsed=0;
+            }
+            lastSecond=CitySecond;
+            frame++;bodyCount=otherCount=0;
+            if(selected>0 && sim.TryCitizen(selected,out var person)){
+                if(active.TryGetValue(selected,out var cached)&&cached.Sample(sim,hour,out var current,out float walk))
+                    Stage(cached,current,walk,true);
+                else if(SampleAt(person,hour,routes,out var pinned,out float gait))
+                    Stage(pin,pinned,gait,true);
+            }
+            foreach(var j in pool)
+                if(j.id!=0 && j.id!=selected && j.Sample(sim,hour,out var a,out float gait))
+                    Stage(j,a,gait,false);
+            through.Populate(junctions,target,hour,sim.Stats.Population,selected,elapsed>0);
+            foreach(var t in through.trips){
+                if(!t.motion.live)continue;
+                moving[bodyCount++]=new Body{driver=t.motion,path=t.points,meters=t.meters,cruise=t.cruise,
+                    goal=t.length,selected=t.motion.pose.Id==selected};
+            }
+            // Subdivide compressed time. Decisions always use a snapshot of
+            // ALL approaches, including actors just beyond the view frustum.
+            int steps=Min(12,CeilToInt((float)elapsed/.13f));
+            float dt=steps==0?0:(float)elapsed/steps;
+            for(int tick=0;tick<steps;tick++){
+                nearby.Clear();
+                for(int i=0;i<Street.Count;i++){
+                    ref var bus=ref Street.Items[i];
+                    if(bus.Kind==StreetKind.Bus)nearby.Add(bus,bus.Speed);
+                }
+                for(int i=0;i<otherCount;i++)nearby.Add(others[i].actor,others[i].actor.Speed);
+                for(int i=0;i<bodyCount;i++){
+                    var m=moving[i].driver;nearby.Add(m.pose,m.speed);
+                }
+                float now=(float)(CitySecond-(steps-1-tick)*dt);
+                for(int i=0;i<bodyCount;i++){
+                    ref var b=ref moving[i];
+                    b.driver.Advance(junctions,nearby,b.path,b.meters,dt,now,b.cruise,b.goal);
+                }
+            }
+            // Selected actor first so foreground occlusion and picking
+            // continue to use the exact physical pose, including at rest.
+            for(int pass=0;pass<2;pass++){
+                for(int i=0;i<otherCount;i++){
+                    ref var b=ref others[i];
+                    if(b.selected==(pass==0))Draw(b.actor,b.gait,b.selected);
+                }
+                for(int i=0;i<bodyCount;i++){
+                    ref var b=ref moving[i];
+                    if(b.selected==(pass==0))Draw(b.driver.pose,0,b.selected);
+                }
+            }
+            lights.Draw(camera,junctions,(float)CitySecond);
+        }
+
+        bool PhysicalPose(int id,out StreetActor a){
+            if(LocalTraffic && lastSecond==CitySecond){
+                if(id>0 && active.TryGetValue(id,out var j)&&j.drive.live&&j.drive.stamp==frame){
+                    a=j.drive.pose;return true;
+                }
+                for(int i=0;i<bodyCount;i++)if(moving[i].driver.pose.Id==id){
+                    a=moving[i].driver.pose;return true;
+                }
+            }
+            a=default;return false;
+        }
+    }
+}

@@ -1,0 +1,44 @@
+<!DOCTYPE html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Port Azure • Vegetation study</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:3vh 3vw;background:#101e1b;color:#f3f3df;font:15px system-ui;max-width:1350px}
+header,nav,section{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font:normal clamp(29px,4vw,48px) Georgia;margin:6px 0 13px}small,a,strong{color:#bef498}small{letter-spacing:.17em;font-weight:bold}
+button{cursor:pointer;color:inherit;background:#233631;font:inherit;padding:9px 14px;border:none;border-radius:24px}
+button[aria-pressed=true],button:hover{background:#c1f69e;color:#10221c}
+figure{margin:12px auto;position:relative;overflow:hidden;aspect-ratio:5/3;border-radius:12px;--x:50%}
+img,input,.line{position:absolute;inset:0;width:100%;height:100%}#b{clip-path:inset(0 0 0 var(--x))}
+.line{left:var(--x);width:2px;background:white}.line:after{content:'↔';position:absolute;top:50%;background:white;color:black;font-size:23px;transform:translate(-50%,-50%);border-radius:50%;padding:5px 9px}
+input{opacity:0;cursor:ew-resize;margin:0;touch-action:pan-y}figure:focus-within{outline:2px solid #bef498}
+#metrics{display:grid;grid-template-columns:auto 1fr auto 1fr auto}#metrics strong{text-align:center}#metrics strong+*{text-align:right}@media(max-width:540px){#metrics{display:flex}#metrics b{font-size:16px}}section{font-variant-numeric:tabular-nums}b{font-size:22px}p{color:#b7c9c0;line-height:1.55;font-size:14px}main{max-width:min(100%,118vh);margin:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 5px;border-bottom:1px solid #38504a}th:first-child{text-align:left}thead th{font-size:13px;color:#b7c9c0}#total{color:#bef498;font-size:18px}h2{font:normal 26px Georgia;margin:24px 0 4px}
+@media(max-width:500px){nav{gap:4px}button{padding:8px 9px;font-size:14px}table{font-size:13px}}
+</style><main><header><div><small>TIDEHAVEN &nbsp; / &nbsp; PORT AZURE</small><h1>Citywide vegetation</h1></div><nav id=views></nav></header>
+<section aria-live="polite" id=metrics></section>
+<figure id=photo><img id=a alt="Original planting"><img id=b alt="Textured planting"><div class=line></div><input id=split type=range aria-label="Original view percentage" value=50></figure>
+<section><nav><button onclick="slide(100)">Original</button><button onclick="slide(50)">Split</button><button onclick="slide(0)">Textured</button></nav><span id=timing></span></section>
+<p>Drag across the image to compare. Both runs start in Port Azure at morning rush hour. Trees, hedges, grass and bushes change across the city. Moving traffic may differ slightly between captures.</p>
+<h2>Frame rate by view</h2><table><thead><tr><th>Camera</th><th>Original FPS</th><th>Textured FPS</th><th>Change</th></tr></thead><tbody id=rows></tbody></table>
+<p id=total></p><p>Two sweeps per version in reverse order · 1600 × 960 · uncapped · simulation running. Each result covers FRAMES measured frames per version. The first five views use 1× with normal street pacing. FastDays tests daily simulation updates separately, switching to fast days after capture. FPS uses total elapsed time. <a href="Measurements/">Frame times and simulation logs</a></p>
+<h2>Geometry</h2><p>Each tree uses 460, 114 or 12 triangles, and each bush uses 10, 6 or 4. Grass follows the original terrain.</p>
+<p>CC0 textures from Poly Haven · <a href="https://polyhaven.com/a/island_tree_01">Island Tree 01</a>, <a href="https://polyhaven.com/a/jolcham_oak_bark_01">Jolcham Oak Bark 01</a>, <a href="https://polyhaven.com/a/shrub_04">Shrub 04</a> and <a href="https://polyhaven.com/a/grass_ground">Grass Ground</a></p></main>
+<script>
+const data=RESULTS,el=id=>document.getElementById(id);
+function slide(v){el('split').value=v;el('photo').style.setProperty('--x',v+'%')}
+el('split').oninput=e=>slide(e.target.value);
+for(const [name,[a,b]] of Object.entries(data)){
+ const change=100*(a[2]/b[2]-1);
+ el('rows').innerHTML+='<tr><th>'+name+'</th><td>'+a[0].toFixed(1)+'</td><td>'+b[0].toFixed(1)+'</td><td>'+(change>0?'+':'')+change.toFixed(1)+'%</td></tr>';
+ const btn=document.createElement('button');btn.textContent=name;el('views').append(btn);
+ btn.onclick=()=>{
+ for(const child of el('views').children)child.setAttribute('aria-pressed',child===btn);
+ el('a').src=name+'Before.png';el('b').src=name+'After.png';
+ let d=100*(a[2]/b[2]-1);
+ el('metrics').innerHTML='Original <b>'+a[0].toFixed(1)+' FPS</b><strong>'+(d>0?'+':'')+d.toFixed(1)+'%</strong> <span style="text-align:right">Textured</span><b>'+b[0].toFixed(1)+' FPS</b>';
+ el('timing').textContent='95th percentile   '+a[1].toFixed(2)+' → '+b[1].toFixed(2)+' ms';
+ };
+}
+const sums=[0,1].map(i=>Object.values(data).slice(0,5).reduce((sum,pair)=>sum+pair[i][2],0));
+const fps=sums.map(t=>(5000*FRAMES/t).toFixed(1));
+el('total').textContent='Five views at 1× · '+fps[0]+' → '+fps[1]+' FPS · '+(100*(sums[0]/sums[1]-1)).toFixed(1)+'%';
+el('views').children[1].click();
+</script></html>

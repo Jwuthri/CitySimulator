@@ -1,0 +1,76 @@
+Shader "Haven/Planting" {
+Properties { _BarkTex ("Bark", 2D)="white"{}  _LeafTex ("Leaf", 2D)="white"{} _Grass ("Lawn", 2D)="white"{} _Hedge ("Hedge", 2D)="white"{} }
+SubShader {
+ Tags {"RenderType"="TransparentCutout" "Queue"="AlphaTest"}
+ Cull Off
+ CGINCLUDE
+ #include "UnityCG.cginc"
+ sampler2D _BarkTex,_LeafTex,_Grass,_Hedge;
+ struct app {float4 vertex:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; half4 tint:COLOR;};
+ float4 wind(app v) {
+     float4 p=v.vertex;
+     if((v.uv.z>.5 && v.uv.z<1.5) || v.uv.z>3.5) p.xz+=float2(.015,.008)*sin(dot(p.xz,float2(.36,.58))+_Time.y*1.65)*v.uv.y;
+     return p;
+ }
+ ENDCG
+ Pass {
+  Tags {"LightMode"="ForwardBase"}
+  CGPROGRAM
+  #pragma target 3.5
+  #pragma vertex vert
+  #pragma fragment frag
+  #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
+  #include "AutoLight.cginc"
+  #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
+  #include "Harbor.cginc"
+  #include "Follow.cginc"
+  struct vary {float4 pos:SV_POSITION;float3 wp:TEXCOORD0;float3 uv:TEXCOORD1;half3 n:TEXCOORD2;half4 tint:COLOR; SHADOW_COORDS(3)};
+  vary vert(app v){
+      vary o;v.vertex=wind(v);o.pos=UnityObjectToClipPos(v.vertex);
+      o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;o.uv=v.uv;o.n=UnityObjectToWorldNormal(v.normal);o.tint=v.tint;
+      TRANSFER_SHADOW(o)
+      return o;
+  }
+  half4 frag(vary i):SV_Target{
+      FollowCutout(i.wp,i.pos.xy);
+      half3 base;
+      if(i.uv.z<.5)base=tex2D(_BarkTex,i.uv.xy).rgb*i.tint.rgb*1.33;
+      else if(i.uv.z<1.5){
+          half4 leaf=tex2D(_LeafTex,i.uv.xy);
+          clip(leaf.a-.38);
+          base=leaf.rgb*i.tint.rgb*half3(.91,1.01,1.09);
+          base=lerp(base,dot(base,half3(.28,.59,.13)).xxx,.23);
+      }else if(i.uv.z<2.5){
+          base=tex2D(_Hedge,i.uv.xy).rgb*i.tint.rgb*half3(.9,1.22,1.03);
+      }else if(i.uv.z<3.5){
+          half3 lawn=tex2D(_Grass,i.wp.xz*.246).rgb;
+          half patch=tex2D(_Grass,i.wp.zx*.073).g;
+          base=lawn*i.tint.rgb*half3(1.49,1.82,2.16)*(.84+patch*.43);
+      }else base=i.tint.rgb;
+      half sun=saturate(dot(i.n,_WorldSpaceLightPos0.xyz)*.85+.15)*SHADOW_ATTENUATION(i);
+      half3 light=half3(.56,.63,.66)+i.n.y*.11+sun*lerp(half3(.67,.56,.41),half3(.88,.38,.21),_Dusk);
+      base*=lerp(light,half3(.121,.187,.269),_Night);
+      return half4(haze(planning(base,i.wp),i.wp),1);
+  }
+  ENDCG
+ }
+ Pass {
+  Tags {"LightMode"="ShadowCaster"}
+  CGPROGRAM
+  #pragma vertex vert
+  #pragma fragment frag
+  #pragma multi_compile_shadowcaster
+  struct vary {V2F_SHADOW_CASTER; float3 uv:TEXCOORD1;};
+  vary vert(app v){
+      vary o; v.vertex=wind(v); o.uv=v.uv;
+      TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+      return o;
+  }
+  half4 frag(vary i):SV_Target{
+      if(i.uv.z>.5 && i.uv.z<1.5)clip(tex2D(_LeafTex,i.uv.xy).a-.42);
+      SHADOW_CASTER_FRAGMENT(i)
+  }
+  ENDCG
+ }
+}
+}

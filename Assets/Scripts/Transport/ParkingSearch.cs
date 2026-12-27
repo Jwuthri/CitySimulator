@@ -56,6 +56,7 @@ namespace Haven
             public ParkingLot host;
             public ParkingPath drive,sidewalk;
             public bool checkedAccess;
+            public int cost;
         }
         static readonly int[] Step={N,1,-N,-1};
         static int Direction(int delta)=>delta==N?0:delta==1?1:delta==-N?2:3;
@@ -142,11 +143,11 @@ namespace Haven
                         parent.Add(next,at);cells.Add(next);
                     }
                     void Offer(ParkingLot candidate){
-                        if(candidate==target || !candidate.open || candidate.usable==0 || target.fromStreet==null)return;
-                        area.options.Add(new Option{host=candidate});
+                        if(candidate==target || !candidate.open || candidate.usable==0 || (target.addressOnly?!candidate.Public:target.fromStreet==null))return;
+                        area.options.Add(new Option{host=candidate,cost=depth*2+candidate.fee});
                     }
                     if(fronts.TryGetValue(at,out var neighbours))foreach(var other in neighbours)Offer(other);
-                    if(at==root||railway!=null&&railway.BlocksCurb(at))continue;
+                    if(target.addressOnly||at==root||railway!=null&&railway.BlocksCurb(at))continue;
                     int direction=Streets.CurbDirection(sim.Tiles,at);
                     if(direction<0)continue;
                     if(!lots.TryGetValue(at,out var curb))lots[at]=curb=new ParkingLot(at,direction);
@@ -163,6 +164,7 @@ namespace Haven
                 for(int j=road.Count-2;j>=0;j--)road.Add(road[j]);
                 area.circuit=Trace(road,null);
             }
+            if(facilities.Count>0)area.options.Sort((a,b)=>a.cost==b.cost?a.host.id.CompareTo(b.host.id):a.cost.CompareTo(b.cost));
             return area;
         }
 
@@ -189,6 +191,8 @@ namespace Haven
                 member=Member(c),style=StreetActor.Look(c),model=Model(c.Id)};
             foreach(var option in area.options){
                 var host=option.host;
+                // Higher fees deter some drivers even with no closer option.
+                if(host.Public && host.fee>3+Geo.Hash((uint)c.Id+719u)%28)continue;
                 foreach(var bay in host.bays){
                     if(!bay.Accessible || bay.toStreet==null || !Available(bay,start,end))continue;
                     if(!Prepare(area,option,target))break;
@@ -213,7 +217,7 @@ namespace Haven
                     return;
                 }
             }
-            if(area.circuit==null)return;
+            if(target.addressOnly||area.circuit==null)return;
             visit.lot=target;visit.search=area.circuit;
             visit.arrival=start;visit.departure=end;
             visit.cruising=Min(incoming*.425f,visit.search.Length/219+.1f);

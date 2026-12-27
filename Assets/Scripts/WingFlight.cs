@@ -18,6 +18,7 @@ namespace Haven
             SetSpeed(0);
             yield return null;yield return null;
             yield return CheckWings(Photo);
+            yield return CheckCommons(Photo);
             Application.Quit();
         }
 

@@ -192,6 +192,7 @@ namespace Haven
                 if(!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
                     Box(a,b,x*Size,z*Size,Size*.5f+Radius,Size*.5f+Radius))return false;
                 if(!tile.mapped&&tile.kind==Kind.Road&&StreetObstacle(id,x,z,a,b))return false;
+                if(streetHeads.Count!=0&&TransitObstacle(id,a,b))return false;
                 if(starts==null)continue;
                 for(int k=starts[id];k<starts[id+1];k++){
                     int index=entries[k];

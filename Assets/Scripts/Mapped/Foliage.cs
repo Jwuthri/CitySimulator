@@ -130,6 +130,10 @@ namespace Haven
 
         static void Bough(Geo g,Vector3 center,float width,float height,Color32 leaf,uint seed,int sides)
         {
+            if(g.plants!=null){
+                g.plants.Shrub(g,center,new Vector3(width,height,width),seed);
+                return;
+            }
             int start=g.Count;
             int angle=(int)(seed%60);
             int step=60/sides;

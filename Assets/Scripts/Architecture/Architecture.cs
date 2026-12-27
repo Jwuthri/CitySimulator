@@ -131,6 +131,10 @@ namespace Haven
         // A single upward facing quad for paving and painted details.
         void Top(float x, float y, float z, float w, float d, Color32 c)
         {
+            if(g.plants!=null && (c.Equals(Lawn)||c.Equals(C(0xa0bd68))||c.Equals(C(0x99bf66)))){
+                g.plants.Lawn(g,V(x,y,z),w,d,c);
+                return;
+            }
             w *= 0.5f;
             d *= 0.5f;
             g.Quad(V(x-w,y,z-d), V(x-w,y,z+d), V(x+w,y,z+d), V(x+w,y,z-d), c);

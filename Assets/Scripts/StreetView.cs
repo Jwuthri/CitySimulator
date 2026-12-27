@@ -30,7 +30,9 @@ namespace Haven
         {
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
             id=Footprint.Owner(tiles,id);
-            panel=Panel.Inspect;selected=id;rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;
+            panel=Panel.Inspect;selected=id;
+            if(tiles[id].kind==Kind.Parking){parkDeck=tiles[id].decks-1;panel=Panel.Parking;}
+            rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;
             hover=anchor=-1;Preview();
         }
 
@@ -77,6 +79,8 @@ namespace Haven
         float FollowSeconds()
         {
             if(subject.Kind==StreetKind.Bus)return 3.2f;
+            if(subject.Kind==StreetKind.Driver && subject.Parking==ParkingPhase.None && !subject.AtEntrance)
+                return RealRegion.Active?2.3f:1.56f;
             if(subject.SeatNumber>0&&sim.TryResident(subject.Home,subject.Slot,out var c)&&LiveRide(c,out var t)){
                 float minute=localTime*60;
                 if(minute>=t.enter-.11f&&minute<t.aboard+.04f||minute>=t.arrive-.13f&&minute<t.clear+.04f)
@@ -204,7 +208,7 @@ namespace Haven
         void FollowStreet()
         {
             following=true;
-            if(subject.Id>0)fastDays=false;
+            if(subject.Id>0||subject.Through)fastDays=false;
             goal=streetGoal=subject.Center;
             if(subject.Parking!=ParkingPhase.None){ParkingCamera();return;}
             if(TransitCamera())return;
@@ -242,7 +246,7 @@ namespace Haven
             float best=float.MaxValue;int at=-1;
             for(int i=0;i<index.Count;i++){
                 ref var a=ref index.Items[i];
-                if(a.Kind!=kind||a.Id==0&&a.Kind!=StreetKind.Bus)continue;
+                if(a.Through||a.Kind!=kind||a.Id==0&&a.Kind!=StreetKind.Bus)continue;
                 if(a.Key==subject.Key&&a.Kind==subject.Kind&&panel==Panel.Street)continue;
                 int x=a.Tile%N,z=a.Tile/N;
                 int mask=Streets.Links(tiles,x,z);
@@ -330,9 +334,9 @@ namespace Haven
         {
             StreetActor a=subject;
             bool bus=a.Kind==StreetKind.Bus,parked=a.Kind==StreetKind.Parked;
-            Card(R(x,y,351,bus?394:parked?284:575));
+            Card(R(x,y,351,a.Through?315:bus?394:parked?284:575));
             Icon(bus?33:parked?1:19,x+33,y+31,24,Mint);
-            string title=bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
+            string title=a.Through?a.Caption:bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
             Txt(R(x+54,y+13,237,36),title,19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=76;
@@ -345,6 +349,18 @@ namespace Haven
                 Fill(R(x+96,y+9,157,6),Soft,4);
                 if(val>0)Fill(R(x+96,y+9,val*1.57f,6),color,4);
                 Txt(R(x+255,y,51,24),val+"%",13,color,true,2);y+=26;
+            }
+            if(a.Through){
+                Row("Journey", "Through traffic");
+                Row("Road",subjectVisible?a.TrafficStatus:"Out of view",a.Hold==TrafficHold.None?Mint:Gold);
+                Row("Movement",!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
+                Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
+                y+=9;
+                if(Button(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow vehicle":"Find a driver",true)){
+                    if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Driver);
+                }
+                if(Button(R(x,y+44,306,36),"Meet a local driver"))StreetTour(StreetKind.Driver);
+                return;
             }
             if(bus){
                 var route=buses.Lines[a.Line];
@@ -411,17 +427,19 @@ namespace Haven
                 "   ·   Arrive "+ClockText((int)ticket.finish):"   ·   Exit "+ClockText((int)ticket.exit)):
                 !subjectVisible?c.Activity(localTime):
                 "Arrives "+ClockText(c.Trip(localTime,out _,out var boundFor,out _)&&boundFor==c.Home?c.RoadDeparture+c.ReturnTime:c.RoadArrival)+(Pace==0?"   ·   Paused":"");
-            if(subjectVisible && a.AtEntrance){
+            if(subjectVisible && a.Hold!=TrafficHold.None){
+                motion=a.TrafficStatus;
+            }else if(subjectVisible && a.AtEntrance){
                 status=a.Person?"At the entrance":"At the curb";
                 motion="Waiting until "+ClockText((int)a.ResumeMinute);
             }else if(subjectVisible && a.Parking==ParkingPhase.Searching){
                 status="Searching nearby";
-                motion="No space on site";
+                motion=traffic.Parking.Lot(a.VisitLot)==null?"Finding public parking":"No space on site";
             }else if(subjectVisible && a.Bay>0 && traffic.Parking.Lot(a.ParkingLot) is ParkingLot lotInfo){
                 status="Bay "+a.Bay+"   ·   "+(a.Person?"On foot":a.Caption);
                 motion=lotInfo.Taken(localTime*60)+" / "+lotInfo.bays.Count+" occupied";
                 if(a.VisitLot!=a.ParkingLot){
-                    status=lotInfo.curb?"Street parking":"Nearby lot   ·   Bay "+a.Bay;
+                    status=lotInfo.Public?"Level "+(lotInfo.bays[a.Bay-1].floor+1)+"   ·   Bay "+a.Bay:lotInfo.curb?"Street parking":"Nearby lot   ·   Bay "+a.Bay;
                     var visit=traffic.Parking.Stay(a.Id,a.VisitLot==a.Home);
                     if(visit!=null&&!visit.Missed)motion=RoundToInt(visit.Walk.Length)+" m walk   ·   "+(lotInfo.curb?"Curbside":lotInfo.Taken(localTime*60)+" / "+lotInfo.bays.Count+" full");
                 }

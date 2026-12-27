@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tidehaven · Fusion Concourse 0.13.0 | Playtest guide</title>
+<title>Tidehaven · Fusion Decks 0.14.0 | Playtest guide</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;background:#0c1c2b}body{margin:auto;padding:26px 4vw 40px;max-width:1470px;font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#f4faff}
 header,nav,.bar,.details{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -16,15 +16,20 @@ small{display:block;color:#77e7d1;letter-spacing:2px;font-weight:650;font-size:1
 @media(min-width:961px){figure{position:sticky;top:18px}#steps.long{display:grid;grid-template-columns:1fr 1fr;gap:6px}#steps.long button{font-size:13px;line-height:1.25;padding:9px 10px;min-height:42px}}
 @media(max-width:960px){main{display:flex;flex-direction:column;align-items:stretch;gap:20px}#steps{flex-direction:row;flex-wrap:wrap}body{padding-top:18px}button{font-size:14px;padding:9px 12px}header{gap:18px}footer{margin-top:18px}}
 </style>
-<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Fusion Concourse 0.13.0</b></strong><nav id="groups" aria-label="Sections"></nav></header>
+<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Fusion Decks 0.14.0</b></strong><nav id="groups" aria-label="Sections"></nav></header>
 <main>
 <figure><img alt="Game screenshot" id="scene"><div class="bar"><button id="back">← Previous</button><span id="count"></span><button id="next">Next →</button></div></figure>
 <section><div aria-live="polite"><small id="label"></small><h1 id="title"></h1><p id="caption"></p></div><nav id="steps" aria-label="Screenshots in this section"></nav></section>
 </main>
-<footer>Use <kbd>←</kbd> and <kbd>→</kbd> to browse the 1600 × 960 screenshots. To play, open <b>Tidehaven.app</b> in the Fusion-Concourse folder. Press <kbd>F1</kbd> for controls and <kbd>⌘ S</kbd> to save.<br>
+<footer>Use <kbd>←</kbd> and <kbd>→</kbd> to browse the 1600 × 960 screenshots. To play, open <b>Tidehaven.app</b> in the Fusion-Decks folder. Press <kbd>F1</kbd> for controls and <kbd>⌘ S</kbd> to save.<br>
 Real maps use <a href="https://openfreemap.org/">OpenFreeMap</a> data · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. Residents, jobs and transit services are simulated.</footer>
 <script>
 const groups=[
+ ['Public parking',[
+ ['ParkingBuild','Place a lot or a garage','Choose Parking at the end of the construction bar. Set the fee and number of floors. Drag along a street to choose the footprint.'],
+ ['SurfaceParking','Start with a surface lot','A single tile holds six spaces. Visitors park here and walk to nearby buildings, including addresses without their own parking.'],
+ ['PublicGarage','Add floors','Use Floors to build upward. Switch levels to inspect each deck. Gold spaces are occupied. Click one to meet its driver.'],
+ ['GarageLevel','Look inside','The upper decks lift away when you inspect a lower floor. Watch arrival follows a driver from the street into a space and on foot to the destination.']]],
  ['Wing tours',[
  ['PeopleWings','Start in Crossbay','Save your current game. Choose Cities → Original cities → Crossbay, then press P. Visit wings starts a round trip with an occupant. Watch parking follows a driver from the street to a room.'],
  ['WingLift','Ride down to B1','The lift starts at the lobby. Watch the yellow dot on the right to track the change in height. Use the gold timeline to pause anywhere on the route.'],
@@ -190,7 +195,7 @@ const groups=[
  ['Moonlight','After dark','Press N to cycle daylight, sunset and night. F2 hides the controls for screenshots.']]]
 ];
 const el=id=>document.getElementById(id);
-const sections=['concourse','search','floors','crossbay','transfers','inside','parking','site','rides','wings','lots','street','housing','maps','rail','metro','projects','cities','construction','transit'];
+const sections=['decks','concourse','search','floors','crossbay','transfers','inside','parking','site','rides','wings','lots','street','housing','maps','rail','metro','projects','cities','construction','transit'];
 let group=Math.max(0,sections.indexOf(location.hash.slice(1))),step=0;
 function select(container,items,active,handler){
  const root=el(container);

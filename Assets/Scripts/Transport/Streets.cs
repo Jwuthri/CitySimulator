@@ -33,7 +33,7 @@ namespace Haven
             bool Access(int u,int v){
                 if(!Grid.Inside(u,v))return false;
                 int i=Footprint.Owner(map,Grid.Index(u,v));
-                return map[i].wings.site.HasParking;
+                return map[i].kind==Kind.Parking || map[i].wings.site.HasParking;
             }
             return (Access(x,z+1)?N:0)|(Access(x+1,z)?E:0)|(Access(x,z-1)?S:0)|(Access(x-1,z)?W:0);
         }
@@ -156,12 +156,6 @@ namespace Haven
                         {
                             if(!right) g.Box(Edge+.12f,.111f,forward?4:Edge*.5f,.24f,.142f,forward?8:Edge,Curb);
                             if(!forward) g.Box(right?4:Edge*.5f,.111f,Edge+.12f,right?8:Edge,.142f,.24f,Curb);
-                        }
-                        if(forward && crossing)
-                        {
-                            // Pedestrian crossing beacon on the approach.
-                            g.Box(-4.08f,1.32f,5.55f,.108f,2.6f,.108f,Metal);
-                            g.Box(-4.08f,2.71f,5.55f,.32f,.32f,.32f,C(0xffba39,165));
                         }
                     }
                     if(bridge || (drives&((1<<q)|(1<<((q+1)&3))))!=0) continue;

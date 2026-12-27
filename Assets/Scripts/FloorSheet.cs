@@ -74,6 +74,13 @@ namespace Haven
                 if(Action(rect,p.Label(tourFloor,i))&&!TourJourney)
                     VisitRoom(p,tourFloor,i,tourLift);
             }
+            if(neighborFloor==tourFloor)for(int i=0;i<neighborCount;i++){
+                Vector2 dot=Pixel(neighbors[i].Position);
+                bool selected=neighborHighlight==neighbors[i].Person.Id;
+                float r=selected?4.5f:3;
+                Fill(R(dot.x-r-1,dot.y-r-1,2*r+2,2*r+2),Ink,r+1);
+                Fill(R(dot.x-r,dot.y-r,2*r,2*r),selected?Gold:White,r);
+            }
             if(tourHasPerson){
                 Vector2 pos=Pixel(tourPose.Position);
                 Fill(R(pos.x-7,pos.y-7,14,14),Ink,7);
@@ -83,6 +90,7 @@ namespace Haven
 
         void FloorSheet()
         {
+            if(NeighborSheet())return;
             var plan=tourPlan;
             float x=W-373,y=100,u=x+21;
             bool browse=!TourJourney;

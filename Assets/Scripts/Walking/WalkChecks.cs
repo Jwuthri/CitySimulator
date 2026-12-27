@@ -109,6 +109,46 @@ namespace Haven
             lots[Index(12,12)].kind=Kind.Road;
             field.Revision(6);
             if(!field.Check(a,b))Debug.LogError("Walk rejected a bridge");
+            CheckTransitWalk(field);
+        }
+
+        static void CheckTransitWalk(WalkField field)
+        {
+            // An angled portal with its right foot across a cell edge.
+            field.Revision(7);
+            var dir=new Vector3(.6f,0,.8f);
+            var side=new Vector3(.8f,0,-.6f);
+            var center=Pos(12,8)+Vector3.right*4.6f;
+            var pier=center+side*4.59f;
+            field.Portal(center,dir);
+            var a=pier-dir*5;
+            var b=pier+dir*5;
+            var path=new List<Vector3>{a,b};
+            int board=-1,alight=-1;
+            if(field.Check(a,b)||field.Check(pier,pier)||!field.Check(a-side*4.59f,b-side*4.59f)||
+                !field.Route(path,a,b,false,false,ref board,ref alight)||path.Count<3){
+                Debug.LogError("Portal pier or open lane misidentified");return;
+            }
+            for(int j=1;j<path.Count;j++)if(!field.Check(path[j-1],path[j])){
+                Debug.LogError("Walking detour crossed a portal pier");return;
+            }
+            field.Revision(8);
+            if(!field.Check(a,b))Debug.LogError("Deleted portal retained a walking barrier");
+            for(int j=0;j<2;j++){
+                field.Revision(9+j);
+                var facing=j==0?Vector3.forward:Vector3.back;
+                var right=Vector3.Cross(Vector3.up,facing);
+                field.Shelter(center,facing,j==1);
+                var glass=center+facing*(j==0?2.165f:1.435f)-right*.75f;
+                var sign=center-right*1.11f+facing*(.31f*(j==0?4.63f:3.17f));
+                var door=center-right*3.14f;
+                var queue=field.Platform(sign,door);
+                if(field.Check(door,center)||field.Check(glass,glass)||field.Check(sign,sign)||
+                    !field.Check(door,center-right*.75f)||!field.Check(queue,door)||queue==door){
+                    Debug.LogError("Bus shelter glass, bench, sign or boarding path failed");return;
+                }
+            }
+            Debug.Log("QA checked angled rail pier, demolition, both shelters and boarding clearance");
         }
 
         static void CheckSpilloverWalk(WalkField field)
@@ -133,6 +173,14 @@ namespace Haven
             var visit=new ParkingVisit{lot=host,bay=bay,destination=target,arrival=10,departure=20,
                 driveIn=.2f,driveOut=.2f,walkIn=1,walkOut=1,remoteWalk=walk,search=bay.drive};
             StreetActor a=default,b=default;
+            visit.Sample(visit.departure,false,bay.drive.First,ref b,out _);
+            if(b.Speed>.001f||Vector3.Distance(b.Position,bay.position)>.01f){
+                Debug.LogError("Curb car did not start from rest in its own bay");return;
+            }
+            visit.Sample(visit.arrival-.0001f,true,bay.drive.First,ref a,out _);
+            if(a.Speed>.01f||Vector3.Distance(a.Position,bay.position)>.01f){
+                Debug.LogError("Curb car did not brake to a stop");return;
+            }
             Vector3 last=walk.First;
             for(int j=1;j<64;j++){
                 float t=j/64f;

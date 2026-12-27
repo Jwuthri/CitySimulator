@@ -1,6 +1,10 @@
-# Tidehaven • Fusion Concourse 0.13.0
+# Tidehaven • Fusion Decks 0.14.0
 
-Open **Build → Fusion-Concourse → Tidehaven.app** on your Mac. This build was tested on Apple silicon. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+Open **Build → Fusion-Decks → Tidehaven.app** on your Mac. This build was tested on Apple silicon. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+
+## Citywide planting
+
+Port Azure now has textured trees, bushes, hedges and grass across the city. See [vegetation settings and the live simulation benchmark](VEGETATION.md) to compare versions.
 
 ## Try a wing tour in Crossbay
 
@@ -9,7 +13,7 @@ Save before switching cities. Open **Cities → Original cities → Crossbay →
 * **P → Visit wings** starts a round trip with an occupant. Watch them leave their room, take the lift to B1, cross the passage and come up in another wing. The tour returns to the starting room. Press **Space** to pause the city if you want to keep the next scheduled departure from interrupting your tour.
 * **P → Watch parking** advances city time to an upcoming arrival. Use it in the morning. It favors a driver going to another wing and a space away from the destination when one exists. Stay with the driver through the parking maneuver, the walk and the indoor trip. A building without painted parking has no such arrival.
 * **P → Follow transfer** follows a commute with changes between bus, regional train and metro.
-* Open [the screenshot guide](Build/Fusion-Concourse/Tour.html) or **Tour.html** beside the app to see each view.
+* Open [the screenshot guide](Build/Fusion-Decks/Tour.html) or **Tour.html** beside the app to see each view.
 
 ## Watch the street
 
@@ -48,6 +52,14 @@ The new city uses regular streets and schedules. You can extend a line or add a 
 - Press **P → Meet a resident**. While they are home, at work or at school, choose **Inside**. A followed resident can enter automatically at the end of their trip and return to the street at their next departure. Use **Q / E** or right-drag to look around. **F2** hides the interface.
 - The furnished **Inside** close-ups use shared layouts for each activity. **Floor plan** opens the building-specific view. Bus and train seats use the actual departure manifest.
 - Walkers start and finish at a reachable frontage. The route checks building outlines, reserved lots and corners with shoulder clearance. On a blocked path the game tries nearby detours. A trip with no safe route can be unavailable for street following. The schedule still advances. Crowds use spacing and visibility limits, without full pedestrian physics.
+
+## Build public parking
+
+Choose **Parking** at the right end of the construction bar. Choose a surface lot or a garage, set the floors and price, then drag a rectangle against a road. A surface lot has one level. Garages have two to eight levels and use lifts. Each tile adds six spaces on each level.
+
+Select the facility to see a live count and switch levels. Gold spaces hold a car. Mint spaces are free. Click a gold space to see the driver or choose **Watch arrival**. Change the price from free to $30 per visit. Adding floors costs the difference in construction costs. Removing an empty top floor gives no refund.
+
+Car commuters can park within ten connected road tiles of their destination, including buildings without painted parking. The daily plan considers available spaces, each driver’s price limit, road distance and a clear walk to the entrance. The city collects fees on arrival. Projected receipts reflect today's current bookings, while city parking receipts track money collected across all sites. Changing a price or the street layout replans the schedule.
 
 ## Watch a driver park
 
@@ -124,7 +136,7 @@ Press **0**, select a building and choose **Design wings → Paint site**. Paint
 - **Rectangle** fills between opposite corners. **Brush** draws a continuous line. **Fill open** applies the selected material across the free land while keeping buildings in place. Each stroke takes one undo step. Right-click during a drag to cancel it.
 - Check floor area, parking count and price before **Apply**. **Esc** discards the draft. **Lot options** returns to the wider improvement controls. Choosing a new layout preset replaces the entire custom design.
 
-Open **Build → Fusion-Concourse → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
+Open **Build → Fusion-Decks → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
 
 ## Watch someone take a trip
 
@@ -153,7 +165,7 @@ Save first, then choose **Cities → Real maps → Paris → Start**. Follow the
 
 ## Size a building
 
-Open **Build → Fusion-Concourse → Tour.html** for a walkthrough of building and expanding a hospital.
+Open **Build → Fusion-Decks → Tour.html** for a walkthrough of building and expanding a hospital.
 
 Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. Set **Width** and **Depth** with the buttons, or drag between opposite corners anywhere on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. Click to repeat the size. Choose **Paint lots** to zone separate 1 × 1 buildings.
 
@@ -338,7 +350,7 @@ With the Unity Editor closed, run these from the project root.
 ./Tools/mac.sh play
 ```
 
-Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Concourse/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
+Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Decks/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
 
 For optional load tests, use `./Tools/mac.sh scale` for the editor simulation benchmark or `./Tools/mac.sh dense` after building for the Eastbank flyover. See [performance notes](PERFORMANCE.md).
 

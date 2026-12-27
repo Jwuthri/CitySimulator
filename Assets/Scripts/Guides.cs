@@ -402,6 +402,10 @@ namespace Haven
         }
 
         ParkingPath ParkingWalk(ParkingLot host,ParkingLot target){
+            if(target.addressOnly && target.fromStreet==null){
+                target.fromStreet=new ParkingPath();
+                target.fromStreet.Add(SafeDoorstep(target.id,target.front));
+            }
             var bay=host.bays.Find(b=>b.Accessible && b.toStreet!=null);
             if(bay==null || target.fromStreet==null)return null;
             var a=bay.toStreet.Last;
@@ -432,6 +436,7 @@ namespace Haven
             }
             Crossing(host.front);
             points.Reverse();Crossing(target.front);points.Reverse();
+            if(points.Count==1 && (a-b).sqrMagnitude<.01f)points.Add(b);
             if(!Walking().DryWalk(points)||!WalkingPathClear(points))return null;
             var walk=new ParkingPath();
             foreach(var point in points)walk.Add(point);

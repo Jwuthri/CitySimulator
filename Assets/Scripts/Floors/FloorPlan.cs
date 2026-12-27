@@ -129,15 +129,20 @@ namespace Haven
         void Allocate(Citizen person,int identity)
         {
             allocationKey=identity;
+            AddressFor(person,identity,out TargetFloor,out TargetRoom);
+        }
+
+        internal void AddressFor(in Citizen person,int identity,out int floor,out int room)
+        {
             uint pick=Geo.Hash(unchecked((uint)identity*0x9e3779b9u+(uint)Lot));
             int first=Mixed&&Home?1:0;
-            TargetFloor=Mixed&&!Home?0:first+(int)(pick%(uint)(Floors-first));
-            TargetRoom=(int)(Geo.Hash(pick+73u)%(uint)Rooms.Length);
-            if(identity==0){TargetFloor=first;TargetRoom=0;}
-            if(Kind==K.School&&person.School==Lot&&Use(TargetFloor,TargetRoom)==IndoorUse.Library)
-                TargetRoom=0;
-            if(Kind==K.Clinic&&person.ClinicLot==Lot&&person.Work!=Lot)TargetRoom=0;
-            if(Kind==K.Industry&&Use(TargetFloor,TargetRoom)==IndoorUse.Storage)TargetRoom=0;
+            floor=Mixed&&!Home?0:first+(int)(pick%(uint)(Floors-first));
+            room=(int)(Geo.Hash(pick+73u)%(uint)Rooms.Length);
+            if(identity==0){floor=first;room=0;}
+            if(Kind==K.School&&person.School==Lot&&Use(floor,room)==IndoorUse.Library)
+                room=0;
+            if(Kind==K.Clinic&&person.ClinicLot==Lot&&person.Work!=Lot)room=0;
+            if(Kind==K.Industry&&Use(floor,room)==IndoorUse.Storage)room=0;
         }
 
         public IndoorUse Use(int floor,int room)

@@ -1,0 +1,199 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Geo;
+
+namespace Haven
+{
+    // Reuse one staging buffer across blocks. Only the selected detail level is uploaded.
+    internal sealed class PlantBatch
+    {
+        readonly List<Vector3> pos=new(), normal=new(), uv=new();
+        readonly List<Color32> color=new();
+        readonly List<int> indices=new();
+
+        public int Triangles=>indices.Count/3;
+        public void Reset(){
+            pos.Clear();normal.Clear();uv.Clear();color.Clear();indices.Clear();
+        }
+        public void Upload(Mesh mesh){
+            mesh.Clear();
+            if(pos.Count>65534)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(pos);mesh.SetNormals(normal);mesh.SetUVs(0,uv);
+            mesh.SetColors(color);mesh.SetTriangles(indices,0,true);
+        }
+        static Vector3 Dir(float a)=>new Vector3(Cos(a),0,Sin(a));
+        void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color32 foot,Color32 top,
+            float x0=0,float x1=1,float y=1,float leaf=1)
+        {
+            int k=pos.Count;
+            pos.Add(a);pos.Add(b);pos.Add(c);pos.Add(d);
+            for(int i=0;i<4;i++)normal.Add(n);
+            uv.Add(new Vector3(x0,0,leaf));uv.Add(new Vector3(x1,0,leaf));
+            uv.Add(new Vector3(x1,y,leaf));uv.Add(new Vector3(x0,y,leaf));
+            color.Add(foot);color.Add(foot);color.Add(top);color.Add(top);
+            indices.Add(k);indices.Add(k+1);indices.Add(k+2);
+            indices.Add(k);indices.Add(k+2);indices.Add(k+3);
+        }
+        void Wood(Vector3 a,Vector3 b,float r,float end,int sides){
+            var axis=(b-a).normalized;
+            var x=Vector3.Cross(axis,Vector3.forward);
+            if(x.sqrMagnitude<.01f)x=Vector3.Cross(axis,Vector3.right);
+            x.Normalize();var z=Vector3.Cross(axis,x);
+            var last=x;
+            for(int i=1;i<=sides;i++){
+                float t=i*2*PI/sides;
+                var next=x*Cos(t)+z*Sin(t);
+                Quad(a+r*last,a+r*next,b+end*next,b+end*last,(last+next).normalized,
+                     C(0xa89077),C(0xf2debc),(i-1f)/sides,i/(float)sides,Clamp((b-a).magnitude/(12*r),.4f,3),0);
+                last=next;
+            }
+        }
+        void Spray(Vector3 root,Vector3 tip,Vector3 side,Vector3 normal,Color32 tint){
+            Quad(root-side,root+side,tip+side,tip-side,normal,Color32.Lerp(tint,C(0x314c32),.48f),tint);
+        }
+        public void Tree(Vector3 p,float h,uint seed,PlantingSite site){
+            int roll=(int)((seed>>8)%100);
+            bool street=site==PlantingSite.Avenue;
+            bool fir=!street&&roll<9;
+            bool narrow=roll>=79 && roll<(street?96:90);
+            float w=h*(fir?.258f:narrow?.181f:street?.302f:.348f);
+            float baseY=street?Max(.39f,2.21f/h):fir?.107f:.266f;
+            var up=Vector3.up;
+            float phase=(seed%359)*Deg2Rad;
+            var bend=Dir(phase)*w*.119f;
+            var fork=p+up*h*baseY+bend*.37f;
+            var leader=p+up*h*.82f+bend;
+            var tint=Color32.Lerp(C(0x78cf75),C(0xcede78),((seed>>19)%17)/16f);
+            if(fir)tint=C(0x589d85);
+            if(roll>=96)tint=C(0xe38a56);
+            if(Lod==2){
+                Wood(p,leader,h*.032f,h*.009f,3);
+                for(int i=0;i<3;i++){
+                    var side=Dir(phase+i*PI/3)*w*1.21f;
+                    Spray(fork-up*h*.069f,p+up*h*1.055f+bend,side,up,tint);
+                }
+            }else{
+                bool near=Lod==0;
+                var knee=Vector3.Lerp(p,fork,.41f)-bend*.11f;
+                Wood(p,knee,h*.037f,h*.025f,near?7:4);
+                Wood(knee,fork,h*.025f,h*.019f,near?7:4);
+                Wood(fork,leader,h*.02f,h*.005f,near?5:3);
+                int limbs=near?12:6;
+                for(int j=0;j<limbs;j++){
+                    uint s=Hash(seed+73u*(uint)(j+1));
+                    float t=(j+.22f)/limbs;
+                    float a=phase+j*2.39996f+(s%23)*.014f;
+                    var radial=Dir(a);var tangent=Dir(a+PI*.5f);
+                    var basePoint=Vector3.Lerp(fork,leader,t*.94f);
+                    float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.86f+((s>>5)%23)*.01f);
+                    var joint=basePoint+radial*span*.372f+up*h*(fir?.007f:.073f);
+                    var end=basePoint+radial*span*.805f+up*h*(fir?-.033f:.134f);
+                    if(near){
+                        Wood(basePoint,joint,h*.012f,h*.007f,4);
+                        Wood(joint,end,h*.007f,h*.002f,3);
+                        Wood(joint,end+tangent*span*.33f+up*h*.052f,h*.005f,h*.001f,3);
+                    }else Wood(basePoint,end,h*.011f,h*.002f,3);
+                    var tone=Color32.Lerp(tint,C(0xd3ec98),t*.27f);
+                    float size=near?.482f:.631f;
+                    for(int i=0;i<(near?7:4);i++){
+                        float fan=i*2.39996f+(s%31)*.17f;
+                        var outward=radial*.62f+tangent*Cos(fan)*.85f+up*(Sin(fan)*.69f+(fir?-.05f:.223f));
+                        var axis=outward.normalized;
+                        var side=Vector3.Cross(axis,up).normalized;
+                        var face=Vector3.Cross(side,axis);
+                        float twist=i%3==0?1.07f:i%3==1?-.93f:.18f;
+                        side=side*Cos(twist)+face*Sin(twist);
+                        var root=Vector3.Lerp(joint,end,i%2==0?.19f:.54f);
+                        var target=root+axis*span*(size*1.45f)+up*(fir?0:h*.041f);
+                        Spray(root,target,side*span*size*.879f,(outward+up*.57f).normalized,tone);
+                    }
+                }
+                for(int j=0;j<(near?7:4);j++){
+                    var d=Dir(phase+j*2.39996f);
+                    Spray(leader-up*h*.09f,p+bend+up*h*1.026f+d*w*.43f,
+                        Vector3.Cross(d,up)*w*.454f,(d+up*1.4f).normalized,tint);
+                }
+            }
+        }
+
+        public int Lod;
+        public void Lawn(Geo g,Vector3 center,float width,float depth,Color32 tint){
+            Vector3 x=Vector3.right*(width*.5f),z=Vector3.forward*(depth*.5f);
+            Vector3 a=g.WorldPoint(center-x-z),b=g.WorldPoint(center+x-z);
+            Vector3 c=g.WorldPoint(center+x+z),d=g.WorldPoint(center-x+z);
+            Quad(a,b,c,d,Vector3.up,tint,tint,0,1,1,3);
+        }
+
+        public void Shrub(Geo g,Vector3 p,Vector3 size,uint seed){
+            var root=g.WorldPoint(p-Vector3.up*size.y*.91f);
+            var up=Vector3.up*(size.y*2.18f*g.scale.y);
+            var tint=Color32.Lerp(C(0x7aa885),C(0xe5d97a),(seed%13)/12f);
+            int count=Lod==0?5:Lod==1?3:2;
+            for(int j=0;j<count;j++){
+                var dir=Dir((seed%300)*.021f+j*2.39996f);
+                var side=Vector3.Cross(dir,Vector3.up);
+                var spread=Vector3.Scale(dir,size);
+                var mid=root+spread*.08f;
+                var end=root+up*(j==0?1.1f:.81f+j%3*.075f)+spread*(j==0?.04f:.84f);
+                Spray(mid,end,Vector3.Scale(side,size)*.98f,(dir+Vector3.up).normalized,tint);
+            }
+        }
+
+        public void Row(Geo g,Vector3 p,float w,float h,float d,uint seed){
+            var mid=g.WorldPoint(p);
+            var along=g.WorldPoint(p+(w>d?Vector3.right*w:Vector3.forward*d))-mid;
+            var side=Vector3.Cross(along.normalized,Vector3.up)*Min(w,d)*.5f;
+            var up=Vector3.up*h;
+            int n=Lod==0?CeilToInt(along.magnitude/1.62f):1;
+            var light=Color32.Lerp(C(0xb2d798),C(0xeef7ac),seed%9*.125f);
+            var dark=C(0x526c55);
+            Vector3 a=default,b=default,c=default,e=default;
+            for(int j=0;j<=n;j++){
+                uint r=Hash(seed+(uint)j);
+                var pt=mid+along*(j/(float)n-.5f);
+                var high=pt+up*(.94f+r%13*.008f);
+                var l=pt-side*.9f;
+                var t=high-side*.85f;
+                var u=high+side*.85f;
+                var v=pt+side*.9f;
+                if(j==0||j==n)
+                    Quad(l,v,u,t,along.normalized*(j==0?-1:1),dark,light,0,side.magnitude*2,h,2);
+                if(j>0){
+                    float dx=along.magnitude/n;
+                    Quad(a,l,t,b,-side.normalized,dark,light,(j-1)*dx,j*dx,h,2);
+                    Quad(e,v,u,c,side.normalized,dark,light,(j-1)*dx,j*dx,h,2);
+                    Quad(b,t,u,c,Vector3.up,light,light,(j-1)*dx,j*dx,side.magnitude*1.7f,2);
+                    if(Lod==0){
+                        // Short sprays soften the clipped upper edges without adding solid layers.
+                        int tips=CeilToInt(dx/.49f);
+                        for(int k=0;k<tips;k++){
+                            float f=(k+.5f)/tips,sign=(k+j)%2==0?1:-1;
+                            var top=Vector3.Lerp((b+c)*.5f,high,f);
+                            Spray(top+side*sign*.54f-up*.32f,top+side*sign*1.02f+up*(.12f+(Hash(r+(uint)k)%9)*.013f),
+                                along.normalized*.24f,(side.normalized*sign+Vector3.up).normalized,light);
+                        }
+                    }
+                }
+                a=l;b=t;c=u;e=v;
+            }
+        }
+        public void Grass(Geo g,Vector3 p,float h,uint seed){
+            if(Lod==2)return;
+            var root=g.WorldPoint(p);
+            int n=Lod==0?10:4;
+            for(int i=0;i<n;i++){
+                var d=Dir(i*2.39996f+seed%29);
+                var x=Vector3.Cross(d,Vector3.up)*(.055f*h);
+                var a=root+d*h*.16f;
+                var tip=root+(Vector3.up*(.63f+.046f*i)+d*(.31f+.13f*(i%4)))*h;
+                var k=pos.Count;
+                pos.Add(a-x);pos.Add(a+x);pos.Add(tip);
+                color.Add(C(0x344e27));color.Add(C(0x506132));color.Add(i%2==0?C(0xb9c97a):C(0x8da650));
+                for(int j=0;j<3;j++){
+                    uv.Add(new Vector3(0,j==2?1:0,4));normal.Add((d+Vector3.up).normalized);indices.Add(k+j);
+                }
+            }
+        }
+    }
+}

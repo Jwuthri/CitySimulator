@@ -20,20 +20,21 @@ namespace Haven
 
     // All residents have a schedule. Only nearby, active journeys need a polyline
     // and an instance. Moving the camera never changes a resident's clock or ID.
-    public sealed class Transit : IDisposable
+    public sealed partial class Transit : IDisposable
     {
         internal delegate bool Route(Citizen person,bool returning,List<Vector3> path,RideSpan[] rides);
-        const int Capacity=576;
+        const int Capacity=576,DrawCapacity=Capacity+ThroughTraffic.Limit;
         readonly CitySim sim;
         readonly Route route;
         internal readonly ParkingBook Parking;
-        internal int Draft=-1;
+        internal int Draft=-1,CutGarage=-1,TopDeck;
         readonly Material material,platformMaterial;
         internal int Cutaway=-1;
         readonly int[] platformCounts=new int[TransitModels.Count];
         readonly Matrix4x4[][] platformCrowd=new Matrix4x4[TransitModels.Count][];
         readonly Passengers passengers;
         readonly Mesh[] models;
+        internal Mesh[] IndoorModels=>models;
         readonly int[] counts = new int[TransitModels.Count];
         readonly Matrix4x4[][] instances = new Matrix4x4[TransitModels.Count][];
         readonly Plane[] planes = new Plane[6];
@@ -50,7 +51,8 @@ namespace Haven
             public readonly List<float> meters=new List<float>(48);
             public int id,home,member,stamp;
             public bool returning;
-            public float length;
+            public float length,scheduledSpeed;
+            internal readonly RoadMotion drive=new RoadMotion();
             // Prefix cost represents travel time. Tight bends cost more per
             // metre than a straight. Reuse it across frames and route queries.
             readonly List<float> driveCost=new List<float>(48);
@@ -63,7 +65,7 @@ namespace Haven
             public void Plan(Route route,Citizen c,int slot,bool back)
             {
                 id=c.Id;member=slot;home=c.Home;returning=back;
-                meters.Clear();length=0;
+                meters.Clear();length=0;drive.live=false;driveCost.Clear();
                 origin=parking.Stay(id,!back);
                 if(origin?.Missed==true)origin=null;
                 destination=parking.Stay(id,back);
@@ -80,7 +82,6 @@ namespace Haven
                     length+=Vector3.Distance(path[j-1],path[j]);
                     meters.Add(length);
                 }
-                driveCost.Clear();
                 if(c.Travel==TravelMode.Car && !booked && length>1){
                     driveCost.Add(0);
                     float previous=.6f;
@@ -216,11 +217,12 @@ namespace Haven
                     Tile=Index(Clamp(RoundToInt(p.x/Size),0,N-1),Clamp(RoundToInt(p.z/Size),0,N-1)),
                     Phase=phase,Network=booked?ticket.network:-1,SeatNumber=booked?ticket.seat+1:0,
                     VehicleIndex=booked?ticket.vehicle:-1,Load=riding?riders.lines[ticket.network].load[ticket.vehicle]:0,
-                    Position=p,Forward=dir.normalized,Speed=speed,ResumeMinute=resumeMinute
+                    Position=p,Forward=dir.normalized,Speed=speed,ResumeMinute=resumeMinute,RouteMeter=d
                 };
                 if(origin!=null && minute<origin.Clear)origin.Sample(minute,false,path[0],ref actor,out gait);
                 else if(destination!=null && minute>=destination.Enter)destination.Sample(minute,true,path[path.Count-1],ref actor,out gait);
                 if(actor.Parking!=ParkingPhase.None)actor.ResumeMinute=0;
+                scheduledSpeed=speed;
                 return true;
             }
         }
@@ -231,8 +233,8 @@ namespace Haven
         readonly Dictionary<int,Journey> active=new Dictionary<int,Journey>(Capacity);
         readonly int[] want=new int[Capacity];
         readonly Dictionary<int,int> occupied=new Dictionary<int,int>(Capacity);
-        readonly Vector3[] occupants=new Vector3[Capacity+1];
-        readonly int[] previousOccupant=new int[Capacity+1];
+        readonly Vector3[] occupants=new Vector3[DrawCapacity+1];
+        readonly int[] previousOccupant=new int[DrawCapacity+1];
         int occupancy;
         int generation,revision=-1,network=-1,cursor,requested,free;
         float hour,nextScan,scannedHour=-1;
@@ -247,14 +249,14 @@ namespace Haven
             pin=new Journey(passengers,parking);
             platformMaterial=new Material(Resources.Load<Shader>("MetroRail")){renderQueue=3041,enableInstancing=true};
             models=TransitModels.Build();
-            for(int i=0;i<instances.Length;i++)instances[i]=new Matrix4x4[Capacity+1];
+            for(int i=0;i<instances.Length;i++)instances[i]=new Matrix4x4[DrawCapacity+1];
             for(int i=0;i<pool.Length;i++)pool[i]=new Journey(passengers,parking);
             for(int i=0;i<periods.Length;i++){periods[i]=new List<int>();bands[i]=new List<int>();}
             boats=new Watercraft(sim.Tiles,material){Street=Street};
             Refresh();
         }
 
-        public void Refresh(){revision=-1;boats.Refresh();}
+        public void Refresh(){revision=signalRevision=-1;boats.Refresh();}
         internal void EnsureDay(int routes){
             if(revision!=sim.Revision||network!=routes)IndexDay(routes);
         }
@@ -344,8 +346,10 @@ namespace Haven
             }
         }
 
-        internal bool AtTime(Citizen c,float time,int routes,out StreetActor actor)=>
-            SampleAt(c,time,routes,out actor,out _);
+        internal bool AtTime(Citizen c,float time,int routes,out StreetActor actor){
+            if(time==hour && routes==network && revision==sim.Revision && PhysicalPose(c.Id,out actor))return true;
+            return SampleAt(c,time,routes,out actor,out _);
+        }
 
         bool SampleAt(Citizen c,float time,int routes,out StreetActor actor,out float gait)
         {
@@ -362,6 +366,10 @@ namespace Haven
 
         internal bool Track(ref StreetActor actor)
         {
+            if(actor.Through){
+                if(!PhysicalPose(actor.Id,out var car))return false;
+                actor=car;return true;
+            }
             if(actor.Id<=0||!sim.TryResident(actor.Home,actor.Slot,out var c)||c.Id!=actor.Id||
                 !AtTime(c,hour,network,out var updated))return false;
             actor=updated;
@@ -418,7 +426,7 @@ namespace Haven
             float sq=(eye-pos).sqrMagnitude;
             float reach=RealRegion.Active ? (walk?780:1900) : (walk?360:1100);
             if(sq>reach*reach||!GeometryUtility.TestPlanesAABB(planes,new Bounds(pos,Vector3.one*(walk?4:10))))return;
-            if(!priority&&!walk&&a.Bay==0&&BusLanes!=null){
+            if(!LocalTraffic&&!priority&&!walk&&a.Bay==0&&BusLanes!=null){
                 int k=a.Tile*4;
                 if(BusLanes[k]||BusLanes[k+1]||BusLanes[k+2]||BusLanes[k+3])return;
             }
@@ -432,6 +440,7 @@ namespace Haven
                 float depth=Vector3.Dot(sight.direction,a.Center-eye);
                 if(depth<trackedDepth&&a.Hit(sight,.17f,out _))return;
             }
+            if(a.Bay>0 && a.ParkingLot==CutGarage && pos.y>(TopDeck+.5f)*Deck.Pitch)return;
             if(a.Bay>0&&(a.ParkingLot==Draft||a.VisitLot==Draft))return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.
@@ -457,6 +466,7 @@ namespace Haven
                 platformCrowd[model][platformCounts[model]++]=m;
             }else instances[model][counts[model]++]=m;
             Street.Add(a);
+            if(LocalTraffic&&a.Braking&&a.Kind==StreetKind.Driver)lights.Brake(a);
         }
 
         internal void Tick(float simSeconds,Camera camera,float time,int routes,int selected)
@@ -472,10 +482,14 @@ namespace Haven
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
-            if(selected>0&&sim.TryCitizen(selected,out var c)&&SampleAt(c,hour,routes,out var actor,out float gait))
-                Draw(actor,gait,true);
-            foreach(var j in pool)
-                if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
+            if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
+            else{
+                lastSecond=-1;
+                if(selected>0&&sim.TryCitizen(selected,out var c)&&SampleAt(c,hour,routes,out var actor,out float gait))
+                    Draw(actor,gait,true);
+                foreach(var j in pool)
+                    if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
+            }
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){
                 camera=camera, layer=0, shadowCastingMode=ShadowCastingMode.On,
@@ -516,6 +530,7 @@ namespace Haven
 
         public void Dispose()
         {
+            lights?.Dispose();
             boats.Dispose();
             UnityEngine.Object.Destroy(platformMaterial);
             foreach(Mesh model in models) UnityEngine.Object.Destroy(model);

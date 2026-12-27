@@ -96,8 +96,13 @@ namespace Haven
                 AdvanceCityDay();
             }
         }
-        bool ChooseType=>tool>=2&&tool<=9;
+        bool ChooseType=>tool>=2&&tool<=9||tool==12;
         Tile Choice(){
+            if(tool==12){
+                var site=Placement();
+                return new Tile{kind=Kind.Parking,level=1,design=parkFloors==1?1:2,decks=(byte)parkFloors,
+                    parkingFee=(byte)parkPrice,lotWidth=(byte)site.Width,lotDepth=(byte)site.Depth};
+            }
             Kind k=tool==10?Kind.Empty:tool==11?Kind.Road:(Kind)tool;
             var t=new Tile{kind=k,design=design[(int)k],income=tier[(int)k],level=1};
             if(SingleLot){
@@ -116,7 +121,7 @@ namespace Haven
         int rate=1,resume=1;
         float clock=10.5f;
         bool fastDays;
-        bool StreetTime=>panel==Panel.Street&&subject.Kind!=StreetKind.Parked&&(subject.Id>0||subject.Kind==StreetKind.Bus)&&subjectVisible;
+        bool StreetTime=>panel==Panel.Street&&subject.Kind!=StreetKind.Parked&&(subject.Id>0||subject.Through||subject.Kind==StreetKind.Bus)&&subjectVisible;
         bool cycle,hideUI,dragged,orbit,moving,quick,quiet;
         int anchor=-1,hover=-1,selected=-1,tool,price,lastHover=-2;
         Layer layer;
@@ -127,7 +132,7 @@ namespace Haven
         int Pace=>frozen?0:Rates[rate];
         bool diagnostic;
         string FileName(bool automatic=false)=>Path.Combine(diagnostic?
-            Path.Combine(Application.temporaryCachePath,"FusionConcourseQA"):Application.persistentDataPath,automatic?"Fusion-auto.tide":"Fusion.tide");
+            Path.Combine(Application.temporaryCachePath,"FusionDecksQA"):Application.persistentDataPath,automatic?"Fusion-auto.tide":"Fusion.tide");
         void Start()
         {
             cam=GetComponent<Camera>();
@@ -147,14 +152,17 @@ namespace Haven
             bool lotTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-havenLots")>=0;
             bool wingTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-havenWings")>=0;
             paceTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-streetQA")>=0;
-            diagnostic=paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
+            bool greenTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-plantQA")>=0;
+            originalPlants=Array.IndexOf(Environment.GetCommandLineArgs(),"-originalPlants")>=0;
+            diagnostic=greenTest||paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
             if(!diagnostic){
                 int saved=PlayerPrefs.GetInt(DayLengthKey,DefaultDayMinutes);
                 if(Array.IndexOf(DayLengths,saved)>=0)dayMinutes=saved;
             }
             InitHud();
             InitSound();
-            if(wingTest){Begin(false,Crossbay());StartCoroutine(WingFlight());}
+            if(greenTest){Begin(true);StartCoroutine(PlantFlight());}
+            else if(wingTest){Begin(false,Crossbay());StartCoroutine(WingFlight());}
             else if(lotTest)StartCoroutine(LotFlight());
             else if(denseTest){Begin(false,Eastbank());StartCoroutine(DenseFlight());}
             else{Begin(true);if(paceTest)StartCoroutine(StreetPaceFlight());else if(realTest)StartCoroutine(AtlasFlight());else if(diagnostic)StartCoroutine(Capture());}
@@ -186,7 +194,7 @@ namespace Haven
             vessel=-1;rosterRevision=-1;subject=pressed=pointed=default;following=subjectVisible=false;pressedLot=-1;streetCycle=0;
             view=null;
             PlaceCamera();
-            view=new HarborView(tiles,cam){quality=!quick};
+            view=new HarborView(tiles,cam,!originalPlants){quality=!quick};
             var routes=data?.lines;
             if(starter&&RealRegion.Active)routes=source.Buses();
             else if(starter&&Bay.World!=0){
@@ -265,6 +273,14 @@ namespace Haven
                 Save(true);autoTime=Time.unscaledTime+180;
             }
             if(!Editing)view.ClearDraft();
+            int cut=-1,floor=0;
+            if(panel==Panel.Parking && selected>=0 && tiles[selected].kind==Kind.Parking){
+                cut=selected;floor=parkDeck;
+            }else if(panel==Panel.Street && subject.Bay>0 && traffic.Parking.Lot(subject.ParkingLot)?.Public==true){
+                cut=subject.ParkingLot;floor=Max(0,CeilToInt((subject.Position.y-.15f)/Deck.Pitch));
+            }
+            traffic.CutGarage=cut;traffic.TopDeck=floor;
+            view.SliceParking(cut,floor);
             view.Rebuild();
             float sun=Cos((clock-12.5f)*PI/12);
             float night=SmoothStep(0,1,Clamp01(.38f-sun*2.5f));
@@ -317,13 +333,17 @@ namespace Haven
             traffic.Cutaway=live>=Passengers.M&&live<Passengers.R?live:-1;
             int pinned=panel==Panel.Street?subject.Id:panel==Panel.Person?personId:0;
             traffic.Draft=Editing?selected:-1;
+            traffic.LocalTraffic=(distance<455&&!fastDays)||StreetTime;
+            traffic.CitySecond=cityHours*3600;
             traffic.Tick(dt*Pace,cam,localTime,FastRouteRevision,pinned);
+            CollectParking(localTime*60);
             if(panel==Panel.Street&&subject.Kind==StreetKind.Parked&&subject.Bay>0)
                 subjectVisible=ParkedVisit(subject)!=null;
             if(panel==Panel.Street&&subject.Kind!=StreetKind.Parked){
                 var previous=subject.Kind;var oldPhase=subject.Phase;var parking=subject.Parking;
                 subjectVisible=traffic.Street.Locate(ref subject)||traffic.Track(ref subject);
                 if(subjectVisible&&following&&(subject.Kind!=previous||oldPhase!=subject.Phase||parking!=subject.Parking))FollowStreet();
+                if(!subjectVisible&&subject.Through)following=false;
                 if(!subjectVisible&&following&&subject.Id>0&&sim.TryCitizen(subject.Id,out var person)){
                     following=false;
                     Open(Panel.Person);GoToLot(person.Destination(localTime),149);
@@ -349,6 +369,7 @@ namespace Haven
             UpdateSound();
         }
         void AdvanceCityDay(){
+            CollectParking(1440);wallet.parkingThrough=0;
             sim.Step();
             passengers.Plan(FastRouteRevision);
             view.Changed(false,sim);RefreshMap(false);
@@ -364,6 +385,7 @@ namespace Haven
             bool on=StreetTime&&following&&(subject.Kind==StreetKind.Walker||subject.Kind==StreetKind.Driver);
             if(!on){
                 if(m.IsKeywordEnabled(keyword))m.DisableKeyword(keyword);
+                view.FollowPlanting(false);
                 return;
             }
             if(!m.IsKeywordEnabled(keyword))m.EnableKeyword(keyword);
@@ -371,6 +393,7 @@ namespace Haven
             float inv=1/Max(.1f,d.magnitude);
             m.SetVector(followRay,new Vector4(d.x*inv,d.y*inv,d.z*inv,inv));
             m.SetVector(followPoint,new Vector4(p.x,p.y,p.z,subject.Person?1.16f:subject.Model>=6?4.4f:3.18f));
+            view.FollowPlanting(true);
         }
 
         bool InsideView=>cabinActive||roomActive||floorActive;
@@ -400,7 +423,7 @@ namespace Haven
                 else if(anchor>=0||firstPoint>=0)Cancel();
                 else if(Editing)InspectLot(selected);
                 else if(panel==Panel.Projects&&watchLot>=0)BackToProjects();
-                else if(panel==Panel.Parking)InspectLot(selected);
+                else if(panel==Panel.Parking){if(tiles[selected].kind==Kind.Parking)Close();else InspectLot(selected);}
                 else if(detail>=0)BackToLot();
                 else if(panel!=Panel.None)Close();
                 else if(tool!=0||layer!=Layer.Natural){PickTool(0);layer=Layer.Natural;RefreshMap();}
@@ -734,7 +757,7 @@ namespace Haven
             for(int j=0;j<edit.ids.Count;j++)tiles[edit.ids[j]]=edit.before[j];
             if(edit.rail>=0){metro.Lines[edit.rail].stops=edit.stops;metro.Refresh();}
             if(edit.bus>=0){buses.Lines[edit.bus].stops=edit.stops;buses.Refresh();}
-            if(Editing || panel==Panel.Inspect)Close();
+            if(Editing || panel==Panel.Inspect || panel==Panel.Parking)Close();
             wallet.Money+=edit.price;ApplyEdit(edit);Notify("Construction undone");
         }
         void ApplyEdit(Edit edit){

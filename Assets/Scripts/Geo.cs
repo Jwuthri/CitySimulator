@@ -10,6 +10,36 @@ namespace Haven
         public Vector3 origin;
         public Vector3 scale=Vector3.one;
         public bool low;
+        internal PlantBatch plants;
+        internal Vector3 WorldPoint(Vector3 p)=>P(p);
+#if UNITY_EDITOR
+        public void CheckPlantBatch(Mesh mesh){
+            var batch=new PlantBatch();
+            int[] trees={460,114,12}, bushes={10,6,4}, tufts={10,4,0};
+            var point=new Vector3(1,.2f,2);
+            plants=batch;
+            try{
+                for(int level=0;level<3;level++){
+                    batch.Lod=level;batch.Reset();
+                    for(int i=0;i<128;i++)Tree(point,6,i);
+                    if(batch.Triangles!=128*trees[level])throw new System.Exception("Tree detail budget");
+                    batch.Upload(mesh);
+                    if(level==0 && mesh.indexFormat!=IndexFormat.UInt32)
+                        throw new System.Exception("Dense woodland index width");
+                    batch.Reset();
+                    batch.Shrub(this,point,Vector3.one,23);
+                    batch.Grass(this,point,.4f,17);
+                    batch.Lawn(this,point,4,3,C(0x98b676));
+                    if(batch.Triangles!=bushes[level]+tufts[level]+2)
+                        throw new System.Exception("Garden detail budget");
+                    MappedArt.HedgeRow(this,point,5,.85f,.7f,23);
+                    batch.Upload(mesh);
+                    if(mesh.GetIndexCount(0)!=batch.Triangles*3 || mesh.bounds.size.x<4.9f)
+                        throw new System.Exception("Plant mesh reuse");
+                }
+            }finally{plants=null;}
+        }
+#endif
         float degrees, cosine=1, sine;
         public float yaw {
             get => degrees;
@@ -133,6 +163,10 @@ namespace Haven
         public static uint Hash(uint x) { unchecked { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x^(x>>16); } }
         public void Blob(Vector3 o,Vector3 r, Color32 col,uint seed)
         {
+            if(plants!=null && col.g>col.r && col.g>col.b){
+                plants.Shrub(this,o,r,seed);
+                return;
+            }
             int sides=low ? 4:6;
             Vector3 top=o+new Vector3(.19f*r.x,r.y,.08f*r.z),bottom=o-new Vector3(.08f*r.x,r.y,.15f*r.z);
             Color32 shade=Color32.Lerp(col,C(0x104341),.43f), hi=Color32.Lerp(col,C(0xf2ef8a),.18f);

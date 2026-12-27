@@ -7,14 +7,14 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        readonly Vector2Int[] preferredSize=new Vector2Int[10];
+        readonly Vector2Int[] preferredSize=new Vector2Int[13];
         readonly HashSet<int> clearing=new HashSet<int>();
         bool paintLots;
         bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
         bool SingleLot=>ChooseType && !Painting;
         Vector2Int Preferred(int kind){
             var size=preferredSize[kind];
-            return size.x>0?size:Footprint.DefaultSize((Kind)kind,design[kind]);
+            return size.x>0?size:kind==12?new Vector2Int(2,2):Footprint.DefaultSize((Kind)kind,design[kind]);
         }
         Footprint Placement(){
             if(anchor>=0 && hover>=0 && anchor!=hover)
@@ -68,6 +68,7 @@ namespace Haven
         void PreviewSite(){
             var box=Placement();
             problem=CheckSite(box);
+            if(tool==12 && problem==null && !ParkingRoad(box))problem="Place beside a road";
             var t=Choice();
             price=Catalog.Price(t);
             if(problem==null && wallet.Money<price)problem="Insufficient funds";

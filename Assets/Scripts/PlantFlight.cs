@@ -1,0 +1,72 @@
+using UnityEngine;
+using System.Collections;
+using System.IO;
+using System;
+using System.Globalization;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        bool originalPlants;
+
+        // Each invocation starts a fresh Port Azure game. Only the renderer changes.
+        IEnumerator PlantFlight(){
+            rate=1;hideUI=true;clock=11.6f;cycle=false;
+            Application.targetFrameRate=-1;
+            string dir=Path.Combine(Application.temporaryCachePath,"PlantQA");
+            Directory.CreateDirectory(dir);
+            string version=originalPlants?"Before":"After";
+            Debug.Log($"PlantQA {version} {Screen.width}x{Screen.height} vSync={QualitySettings.vSyncCount} {dir}");
+            var plots=new[]{"Street","Garden","Block","District","City","FastDays"};
+            void Shot(int k,float u){
+                Vector3 target=Grid.Pos(60,51);
+                float orbit=Mathf.Sin(u*Mathf.PI*2);
+                switch(k){
+                    case 0:focus=target+new Vector3(-3.8f,2.64f,-6.9f);angle=-28+orbit*16;tilt=8;distance=13;break;
+                    case 1:focus=target+Vector3.up*3;angle=-16+orbit*26;tilt=32;distance=37;break;
+                    case 2:focus=Grid.Pos(59,52)+Vector3.up*4;angle=22+orbit*23;tilt=42;distance=102;break;
+                    case 3:focus=Grid.Pos(60,52)+Vector3.up*5;angle=12+orbit*18;tilt=44;distance=202;break;
+                    case 4:focus=Grid.Pos(63,60);angle=16+orbit*16;tilt=52;distance=1260;break;
+                    default:focus=Grid.Pos(60,52);angle=12+orbit*18;tilt=44;distance=310;break;
+                }
+                var r=Quaternion.Euler(tilt,angle,0);
+                cam.transform.SetPositionAndRotation(focus-r*Vector3.forward*distance,r);
+                cam.nearClipPlane=Mathf.Clamp(distance*.0055f,.17f,4);
+            }
+            const int frames=360;
+            var ms=new double[frames];
+            for(int k=0;k<plots.Length;k++){
+                Shot(k,0);view.Rebuild(true);
+                for(int i=0;i<90;i++)yield return null;
+                yield return new WaitForEndOfFrame();
+                var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+                image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);image.Apply();
+                File.WriteAllBytes(Path.Combine(dir,plots[k]+version+".png"),image.EncodeToPNG());
+                Destroy(image);
+                for(int i=0;i<45;i++)yield return null;
+                fastDays=k==5;
+                int day=wallet.Day;
+                double start=cityHours;
+                int actors=0;
+                double t=Time.realtimeSinceStartupAsDouble;
+                for(int i=0;i<frames;i++){
+                    Shot(k,i/(float)frames);yield return null;
+                    actors=Math.Max(actors,traffic.Street.Count);
+                    double now=Time.realtimeSinceStartupAsDouble;
+                    ms[i]=(now-t)*1000;t=now;
+                }
+                double elapsed=(wallet.Day-day)*24+cityHours-start;
+                File.WriteAllLines(Path.Combine(dir,plots[k]+version+".txt"),
+                    Array.ConvertAll(ms,x=>x.ToString("F5",CultureInfo.InvariantCulture)));
+                double total=0;foreach(double f in ms)total+=f;
+                Debug.Log($"PlantQA {plots[k]} {version} fps={frames*1000/total:F2} simSeconds={elapsed*3600:F2} days={wallet.Day-day} peakActors={actors} {view.PlantStats()}");
+                if(Pace!=1||elapsed<=0||fastDays&&wallet.Day==day){
+                    Debug.LogError("PlantQA simulation did not advance");Application.Quit(1);yield break;
+                }
+            }
+            Debug.Log("PlantQA finished "+version);
+            Application.Quit();
+        }
+    }
+}

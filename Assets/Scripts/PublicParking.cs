@@ -1,0 +1,116 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Grid;
+using static Haven.Geo;
+
+namespace Haven
+{
+    // Each 16 m module has two rows flanking a central aisle.
+    internal static class Deck
+    {
+        internal const float Pitch=3.6f;
+        internal static float Aisle(int col,float width)=>8+16*col-width/2;
+        internal static float Row(int row,float depth)=>7+16*(row/3)+3*(row%3)-depth/2;
+        internal static int Front(Tile[] map,Footprint b,int yaw){
+            int axis=(yaw/90+4)%4;
+            int n=axis%2==0?b.Width:b.Depth;
+            for(int i=0;i<n;i++){
+                int k=(n-1)/2+((i+1)/2)*(i%2==0?-1:1);
+                int x=axis==1?b.X-1:axis==3?b.Right+1:b.X+k;
+                int z=axis==0?b.Z-1:axis==2?b.North+1:b.Z+k;
+                if(At(map,x,z)==Kind.Road)return Index(x,z);
+            }
+            return -1;
+        }
+    }
+
+    internal readonly partial struct Lot
+    {
+        internal void CarPark(Tile t,float w,float d){
+            var asphalt=C(0x536675);var edge=C(0xf3eadd);var accent=C(0x13aaa4);
+            for(int f=0;f<t.decks;f++){
+                float y=f*Haven.Deck.Pitch;
+                B(0,y-.16f,0,w-.1f,.44f,d-.1f,Concrete);
+                B(0,y+.064f,0,w-.44f,.05f,d-.44f,asphalt);
+                B(0,y+.36f,d/2-.28f,w-.32f,.62f,.28f,edge);
+                for(int s=-1;s<=1;s+=2){
+                    B(s*(w/2-.24f),y+.36f,0,.26f,.62f,d-.5f,edge);
+                    if(f>0)B(s*(w/2-.22f),y+.82f,0,.18f,.31f,d-.48f,accent);
+                }
+                if(f>0){
+                    B(0,y+.42f,-d/2+.24f,w-.35f,.8f,.36f,edge);
+                    B(0,y+.76f,-d/2+.17f,w-.35f,.24f,.32f,accent);
+                }
+                for(int col=0;col<w/16;col++){
+                    float a=Haven.Deck.Aisle(col,w);
+                    if(t.decks>1){
+                        B(a,y+.11f,d/2-2.5f,4.4f,.035f,4.3f,Steel);
+                        for(int side=-1;side<=1;side+=2)B(a+side*2.24f,y+1.56f,d/2-1.1f,.36f,3,.45f,Gold);
+                    }
+                    for(int row=0;row<3*d/16;row++){
+                        float z=Haven.Deck.Row(row,d);
+                        for(int side=-1;side<=1;side+=2){
+                            float x=a+side*5;
+                            Top(x,y+.105f,z-1.5f,5,.13f,edge);
+                            if(row%3==2)Top(x,y+.105f,z+1.5f,5,.13f,edge);
+                            if(!g.low)B(x+side*1.98f,y+.18f,z,.22f,.17f,1.62f,Gold);
+                        }
+                    }
+                }
+                if(f+1<t.decks)for(float z=1-d/2;z<d/2;z+=8)
+                    for(float x=.55f-w/2;x<w/2;x+=16)B(x,y+1.8f,z,.58f,3.6f,.58f,edge);
+            }
+            float px=1.7f-w/2,pz=1.1f-d/2;
+            B(px,1.6f,pz,.28f,3.1f,.28f,Steel);
+            B(px,3.1f,pz,2.35f,2.5f,.4f,Blue);
+            B(px-.42f,3.08f,pz-.23f,.26f,1.7f,.1f,White);
+            B(px+.42f,3.46f,pz-.23f,.26f,.94f,.1f,White);
+            for(int k=0;k<2;k++)B(px,3.1f+k*.76f,pz-.23f,1.05f,.23f,.1f,White);
+        }
+    }
+
+    internal sealed partial class ParkingLot
+    {
+        internal int decks,fee;
+        internal bool Public=>decks>0;
+        internal bool addressOnly;
+        internal ParkingLot(int owner,Tile t,int street,int angle,bool facility){
+            id=owner;front=street;yaw=angle;center=Footprint.At(id,t).Center;
+            width=(yaw%180==0?t.Width:t.Depth)*16;
+            depth=(yaw%180==0?t.Depth:t.Width)*16;
+            addressOnly=!facility;open=street>=0;
+            if(!facility)return;
+            decks=t.decks;fee=t.parkingFee;
+            var q=Quaternion.Euler(0,yaw,0);
+            float gate=open?(Quaternion.Inverse(q)*(Pos(front%N,front/N)-center)).x:0;
+            Vector3 World(float x,float z,int level=0)=>center+q*new Vector3(x,.11f+level*Haven.Deck.Pitch,z);
+            float entry=-depth/2;
+            for(int f=0;f<decks;f++)
+            for(int col=0;col<width/16;col++)
+            for(int row=0;row<3*depth/16;row++)
+            for(int side=-1;side<=1;side+=2){
+                float a=Haven.Deck.Aisle(col,width),z=Haven.Deck.Row(row,depth),x=a+side*5;
+                var bay=new ParkingBay{number=bays.Count+1,floor=f,local=new Vector2(x,z),nose=Vector2.right*side,
+                    position=World(x,z,f),forward=q*(Vector3.right*side)};
+                bays.Add(bay);
+                if(!open)continue;
+                var drive=bay.drive=new ParkingPath();
+                drive.Add(World(gate,entry-5.7f));drive.Add(World(gate,entry+3));
+                drive.Add(World(a,entry+3));
+                if(f>0){
+                    drive.Add(World(a,depth/2-2.5f));
+                    drive.Add(World(a,depth/2-2.5f,f));
+                }
+                drive.Add(World(a,z+(f>0?1:-1),f));drive.Add(World(a+side,z,f));drive.Add(bay.position);
+                var walk=bay.toStreet=bay.walk=new ParkingPath();
+                walk.Add(World(x,z-1.24f,f));walk.Add(World(a+side*1.66f,z-1.24f,f));
+                if(f>0){
+                    walk.Add(World(a+side*1.66f,depth/2-2.5f,f));
+                    walk.Add(World(a+side*1.66f,depth/2-2.5f));
+                }
+                walk.Add(World(a+side*1.66f,entry+3));walk.Add(World(gate,entry+3));
+                walk.Add(World(gate,entry-1.35f));usable++;
+            }
+        }
+    }
+}

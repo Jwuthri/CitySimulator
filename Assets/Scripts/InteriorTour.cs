@@ -26,7 +26,7 @@ namespace Haven
         {
             if((uint)lot>=Count)return false;
             ref var site=ref tiles[lot];
-            return site.build<=0&&site.kind>=Kind.Homes&&!IsLandmark(lot)&&!view.fair.Has(lot)&&
+            return site.kind!=Kind.Parking&&site.build<=0&&site.kind>=Kind.Homes&&!IsLandmark(lot)&&!view.fair.Has(lot)&&
                 (site.kind!=Kind.Park||Catalog.JobCapacity(site)>0)&&(!Zoned(site.kind)||site.level>0||site.mapped);
         }
 
@@ -41,7 +41,7 @@ namespace Haven
         {
             tourPlan=queuedWing=null;wingJourney=null;wingPose=default;wingsLeft=0;tourRunning=false;
             if(floorActive)UpdateFloor(false);
-            floorActive=false;floorZoom=0;
+            floorActive=false;floorZoom=0;neighborList=false;
         }
 
         void SampleTour(float progress)

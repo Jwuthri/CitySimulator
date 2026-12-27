@@ -18,6 +18,10 @@ namespace Haven
         // A parcel has the same species, crown dimensions and lean at either distance.
         internal static void Plant(Geo g,Vector3 p,float h,uint seed,PlantingSite site)
         {
+            if(g.plants!=null){
+                g.plants.Tree(g.WorldPoint(p),h*g.scale.y,seed,site);
+                return;
+            }
             bool street=site==PlantingSite.Avenue, ridge=site==PlantingSite.Ridge;
             bool wild=ridge||site==PlantingSite.Woodland||site==PlantingSite.Waterfront;
             int roll=(int)((seed>>8)%100);
@@ -165,6 +169,10 @@ namespace Haven
         // independently, with a dark base and paler new growth on top.
         internal static void HedgeRow(Geo g,Vector3 p,float w,float h,float d,uint seed)
         {
+            if(g.plants!=null){
+                g.plants.Row(g,p,w,h,d,seed);
+                return;
+            }
             bool across=w>d;
             float length=Max(w,d),radius=Min(w,d)*.5f;
             var axis=across?Vector3.right:Vector3.forward;
@@ -212,7 +220,8 @@ namespace Haven
             var body=C((seed&1)==0?0x458348:0x59894b);
             var lime=C((seed&2)==0?0xb5c95a:0x91bf63);
             var up=Vector3.up*h;
-            for(int i=0;i<7;i++){
+            if(g.plants!=null)g.plants.Grass(g,p,h,seed);
+            else for(int i=0;i<7;i++){
                 var k=(int)((seed+(uint)i*23)%60);
                 var d=Compass[k];
                 var side=Compass[(k+15)%60]*h*.114f;

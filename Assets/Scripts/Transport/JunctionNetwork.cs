@@ -1,0 +1,271 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    internal enum Lamp { Red, Amber, Green }
+
+    internal struct SignalArm
+    {
+        public Vector3 center, approach;
+        public float halfWidth, stop;
+        public int id, axis;
+        public bool mapped, oneWay;
+        public int side;
+
+        // Every approach at a node shares the same offset. Use the city clock
+        // directly so time compression, pause and reload preserve the phase.
+        public Lamp Light(float seconds)
+        {
+            float offset=(Geo.Hash((uint)id^0xe3b98e17u)&65535u)*(32f/65536f);
+            float t=Repeat(Repeat(seconds,32)+offset+axis*16f,32);
+            if(t<12f)return Lamp.Green;
+            return t<14.2f?Lamp.Amber:Lamp.Red;
+        }
+    }
+
+    internal struct StopMark
+    {
+        public float distance;
+        public int arm;
+    }
+
+    // Built once per road edit. Two local indices let a camera query the poles
+    // and a route query its stop bars without scanning a whole city's signals.
+    internal sealed class JunctionNetwork
+    {
+        internal readonly List<SignalArm> Arms=new List<SignalArm>(512);
+        const int Across=Grid.N/2;
+        const float Cell=Grid.Size*2;
+        const float BarRadius=6.7f;
+        readonly int[] centers=new int[Across*Across],bars=new int[Across*Across];
+        readonly List<int> nextCenter=new List<int>(512),nextBar=new List<int>(512);
+        static int CellOf(float v)=>Clamp(FloorToInt(v/Cell),0,Across-1);
+        static int Bucket(Vector3 p)=>CellOf(p.x)+CellOf(p.z)*Across;
+        static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.z*b.z;
+
+        internal JunctionNetwork(Tile[] tiles)
+        {
+            for(int i=0;i<tiles.Length;i++)
+            {
+                if(tiles[i].kind!=Kind.Road || tiles[i].mapped)continue;
+                int x=i%Grid.N,z=i/Grid.N;
+                int mask=Streets.Links(tiles,x,z);
+                if(!Streets.Intersection(mask))continue;
+                bool bend=Curves.Curved(tiles[i]);
+                Vector3 center=bend?Curves.Center(tiles,i):Grid.Pos(x,z);
+                center.y=Streets.Surface;
+                for(int q=0;q<4;q++)
+                {
+                    if((mask&(1<<q))==0)continue;
+                    Vector3 inbound=q==0?Vector3.back:q==1?Vector3.left:q==2?Vector3.forward:Vector3.right;
+                    float stop=7.64f; // centre of Streets.Crosswalk's 7.53–7.75 stripe
+                    if(bend)
+                    {
+                        Curves.Sample(tiles,i,q^2,q^2,0,0,out var port,out var heading);
+                        float reach=Dot(center-port,heading);
+                        if(reach>3.5f)
+                        {
+                            inbound=heading;
+                            stop=Clamp(reach-.36f,4.4f,12);
+                        }
+                    }
+                    Add(new SignalArm{center=center,approach=inbound,halfWidth=3.6f,
+                        stop=stop,id=i,axis=q&1,side=1});
+                }
+            }
+            if(RealRegion.Active)Mapped(MappedStreets.For(RealRegion.Current));
+        }
+
+        void Add(SignalArm arm)
+        {
+            int origin=Bucket(arm.center),line=Bucket(arm.center-arm.stop*arm.approach);
+            nextCenter.Add(centers[origin]);
+            nextBar.Add(bars[line]);
+            Arms.Add(arm);
+            centers[origin]=bars[line]=Arms.Count;
+        }
+
+        // A dual carriageway, slip lane or clipped map seam may produce
+        // several nodes inside one intersection. Leave space for the stop
+        // stripe, crosswalk and a full vehicle between independent signals.
+        bool Overlap(Vector3 p)
+        {
+            const float gap=13.5f;
+            for(int z=CellOf(p.z-gap);z<=CellOf(p.z+gap);z++)
+            for(int x=CellOf(p.x-gap);x<=CellOf(p.x+gap);x++)
+                for(int k=centers[x+z*Across]-1;k>=0;k=nextCenter[k]-1)
+                {
+                    var delta=Arms[k].center-p;
+                    if(Dot(delta,delta)<gap*gap)return true;
+                }
+            return false;
+        }
+
+        struct Branch
+        {
+            internal int edge;
+            internal Vector3 inbound;
+            internal float half;
+            internal bool accepts;
+        }
+
+        void Mapped(MappedStreets graph)
+        {
+            var branches=new Branch[12];
+            for(int head=0;head<graph.first.Length;head++)
+            {
+                // first[e] lists outward edges at the destination of e.
+                // Visit each shared endpoint once, ignoring pedestrian paths.
+                if(graph.first[head^1]!=head || graph.next[head]<0)continue;
+                int n=0;
+                for(int e=head;e>=0 && n<branches.Length;e=graph.next[e])
+                {
+                    ref var span=ref graph.spans[e>>1];
+                    if(span.path)continue;
+                    Vector3 direction=-graph.Dir(e);
+                    bool incoming=graph.CanDrive(e^1);
+                    int i=0;
+                    while(i<n && Dot(branches[i].inbound,direction)<.951f)i++;
+                    if(i<n)
+                    {
+                        if(branches[i].accepts && !incoming)continue;
+                        if(branches[i].accepts==incoming && branches[i].half>=span.half)continue;
+                    }
+                    else n++;
+                    branches[i]=new Branch{edge=e,inbound=direction,half=span.half,accepts=incoming};
+                }
+                if(n<3)continue;
+                Vector3 p=graph.Origin(branches[0].edge);
+                if(Overlap(p))continue;
+
+                // The most nearly opposing pair defines the through street,
+                // including T junctions, skew streets and one-way outlets.
+                float best=1;
+                int main=0;
+                for(int a=0;a<n;a++)
+                for(int b=a+1;b<n;b++)
+                {
+                    float d=Dot(branches[a].inbound,branches[b].inbound);
+                    if(d<best){best=d;main=a;}
+                }
+                Vector3 axis=branches[main].inbound;
+                int active=0;
+                for(int a=0;a<n;a++)if(branches[a].accepts)
+                    active|=Abs(Dot(axis,branches[a].inbound))>=.735f?1:2;
+                if(active!=3)continue; // no conflicting cross traffic
+
+                for(int a=0;a<n;a++)
+                {
+                    ref Branch arm=ref branches[a];
+                    if(!arm.accepts)continue;
+                    float clearance=2.6f;
+                    for(int b=0;b<n;b++)
+                    {
+                        float d=Dot(arm.inbound,branches[b].inbound);
+                        if(Abs(d)>.86f)continue;
+                        clearance=Max(clearance,branches[b].half/Sqrt(1-d*d));
+                    }
+                    ref var road=ref graph.spans[arm.edge>>1];
+                    p.y=road.y;
+                    Add(new SignalArm{
+                        center=p,approach=arm.inbound,halfWidth=arm.half,
+                        stop=Clamp(clearance+3.5f,6.1f,10.4f),
+                        axis=Abs(Dot(axis,arm.inbound))>=.735f?0:1,
+                        id=Grid.Count+head,mapped=true,
+                        oneWay=road.oneWay!=0,side=graph.side
+                    });
+                }
+            }
+        }
+
+        internal void Nearby(Vector3 center,float radius,List<int> arms)
+        {
+            arms.Clear();
+            float r2=radius*radius;
+            int hiX=CellOf(center.x+radius),hiZ=CellOf(center.z+radius);
+            for(int z=CellOf(center.z-radius);z<=hiZ;z++)
+            for(int x=CellOf(center.x-radius);x<=hiX;x++)
+                for(int j=centers[x+z*Across]-1;j>=0;j=nextCenter[j]-1)
+                {
+                    Vector3 delta=Arms[j].center-center;
+                    if(Dot(delta,delta)<=r2)arms.Add(j);
+                }
+        }
+
+        // Return an arm of the closest grid junction, preferring a complete
+        // four-way crossing if it is within a few blocks of the nearest T.
+        internal int Representative(Vector3 near)
+        {
+            int best=-1;
+            float score=float.PositiveInfinity;
+            for(int i=0;i<Arms.Count;)
+            {
+                var arm=Arms[i];
+                if(arm.mapped)break;
+                int end=i+1;
+                while(end<Arms.Count && Arms[end].id==arm.id)end++;
+                Vector3 offset=near-arm.center;
+                float rank=Dot(offset,offset)+(end-i<4?80*80:0);
+                if(rank<score){score=rank;best=i;}
+                i=end;
+            }
+            return best;
+        }
+
+        // Called once when caching a journey. A straight route can omit many
+        // intermediate grid vertices. Intersect whole segments with transverse
+        // stop bars and translate the exact hit back to the route's distance.
+        internal void Collect(List<Vector3> path,List<float> meters,List<StopMark> results)
+        {
+            results.Clear();
+            if(Arms.Count==0)return;
+            for(int j=1;j<path.Count;j++)
+            {
+                Vector3 p=path[j-1],q=path[j],d=q-p;
+                float length2=Dot(d,d);
+                if(length2<.000001f)continue;
+                int lowX=CellOf(Min(p.x,q.x)-BarRadius),lowZ=CellOf(Min(p.z,q.z)-BarRadius);
+                int highX=CellOf(Max(p.x,q.x)+BarRadius),highZ=CellOf(Max(p.z,q.z)+BarRadius);
+                for(int z=lowZ;z<=highZ;z++)
+                for(int x=lowX;x<=highX;x++)
+                    for(int i=bars[x+z*Across]-1;i>=0;i=nextBar[i]-1)
+                    {
+                        SignalArm arm=Arms[i];
+                        float advance=Dot(d,arm.approach);
+                        if(advance<=0 || advance*advance<.44f*length2)continue;
+                        Vector3 fromCenter=p-arm.center;
+                        float toLine=-arm.stop-Dot(fromCenter,arm.approach);
+                        if(toLine<0 || toLine>advance)continue;
+                        float t=toLine/advance;
+                        Vector3 at=fromCenter+d*t;
+                        float lateral=(at.x*arm.approach.z-at.z*arm.approach.x)*arm.side;
+                        if(Abs(lateral)>arm.halfWidth+.12f || !arm.oneWay && lateral<-.10f)continue;
+                        // Distinguish the elevated decks of the imported map
+                        // from a surface road which crosses at the same XZ.
+                        if(Abs(at.y)>.12f && arm.center.y+at.y>.01f)continue;
+                        float distance=meters[j-1]+t*(meters[j]-meters[j-1]);
+                        Insert(results,new StopMark{arm=i,distance=distance});
+                    }
+            }
+        }
+
+        // Usually an append. A long straight may meet several bars in the
+        // opposite order to their spatial buckets. Keep repeated visits on
+        // looping routes while coalescing hits exactly on a shared vertex.
+        void Insert(List<StopMark> results,StopMark mark)
+        {
+            int index=results.Count;
+            int id=Arms[mark.arm].id;
+            for(int k=results.Count-1;k>=0;k--)
+            {
+                StopMark other=results[k];
+                if(other.distance<mark.distance-3)break;
+                if(Abs(other.distance-mark.distance)<3 && Arms[other.arm].id==id)return;
+                if(other.distance>mark.distance)index=k;
+            }
+            results.Insert(index,mark);
+        }
+    }
+}

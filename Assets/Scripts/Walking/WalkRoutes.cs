@@ -12,7 +12,7 @@ namespace Haven
         {
             var source=RealRegion.Active?RealRegion.Current:null;
             if(walking==null||!walking.Matches(tiles,source))walking=new WalkField(tiles,source);
-            walking.Revision(FastRouteRevision);
+            walking.Revision(FastRouteRevision,rail,buses);
             return walking;
         }
 
@@ -73,7 +73,6 @@ namespace Haven
 
         readonly Entrance[] entrances=new Entrance[4096];
         readonly List<Vector3> result=new List<Vector3>(256);
-        internal void Revision(int value)=>revision=value;
 
         // Return the last visible point before the first wall. Monotonic
         // segment queries work even when the ray crosses multiple buildings.

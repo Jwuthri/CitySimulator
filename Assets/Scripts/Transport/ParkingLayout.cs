@@ -34,7 +34,7 @@ namespace Haven
 
     internal sealed class ParkingBay
     {
-        internal int number;
+        internal int number,floor;
         internal Vector2 local,nose;
         internal float sideGap;
         internal Vector3 position,forward;

@@ -30,6 +30,7 @@ namespace Haven
                     g.Clear();g.low=true;g.Tree(p,height,seed);
                     Check(g.Count<=60 && Mathf.Abs(g.TopSince(0)-bounds.max.y)<.001f,"distant tree form");
                 }
+                g.CheckPlantBatch(mesh);
             }finally{UnityEngine.Object.DestroyImmediate(mesh);}
             Debug.Log($"Haven planting checks passed. 128 tree seeds at both detail levels, {peak} vertices at most close up.");
         }

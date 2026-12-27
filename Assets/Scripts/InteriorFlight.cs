@@ -28,7 +28,7 @@ namespace Haven
             if(roundTrips==0||!bus.Lines[0].Active||!tube.Lines[0].Active||!regional.Lines[RailNetwork.Modes].Active)
                 throw new System.InvalidOperationException("Crossbay connection failed");
             if(!Footprint.ValidMap(data.tiles))throw new System.InvalidOperationException("Invalid Crossbay lots");
-            int plans=0,units=0,links=0;
+            int plans=0,units=0,links=0,crowds=0;
             for(int i=0;i<data.tiles.Length;i++){
                 var t=data.tiles[i];
                 if(t.kind<Kind.Homes||t.kind==Kind.Park||t.lotParent!=0)continue;
@@ -39,6 +39,11 @@ namespace Haven
                 for(int n=0;n<plan.WingCount;n++){
                     var from=plan.ForWing(n);
                     units+=from.Floors*from.Rooms.Length;
+                    if(i%11==0||plan.WingCount>1){
+                        string err=CrowdLayout.Exercise(from,0)??CrowdLayout.Exercise(from,from.Floors-1);
+                        if(err!=null)throw new System.InvalidOperationException($"Crowd check failed at {i}, wing {n}. {err}");
+                        crowds+=2;
+                    }
                     if(plan.WingCount==1)continue;
                     for(int k=0;k<plan.WingCount;k++){
                         var to=plan.ForWing(k);
@@ -51,7 +56,7 @@ namespace Haven
                     }
                 }
             }
-            Debug.Log($"Crossbay checks passed. {plans} plans, {units} room assignments, {links} wing routes, stairs and elevators.");
+            Debug.Log($"Crossbay checks passed. {plans} plans, {units} room assignments, {links} wing routes, {crowds} crowd floor checks, stairs and elevators.");
         }
 
         static void VerifySixWings()

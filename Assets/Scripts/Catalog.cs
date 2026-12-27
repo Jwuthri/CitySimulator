@@ -28,7 +28,7 @@ namespace Haven
         // a floor plate. Keep one construction bill and one operating budget.
         static int Scale(Tile t,int units)=>units+(units*(t.Area-1)+1)/2;
         static int ServiceScale(Tile t,int units)=>units+units*(t.Area-1+2*t.quality)/8;
-        public static int Price(Tile t)=>Scale(t,BasePrice(t));
+        public static int Price(Tile t)=>t.kind==Kind.Parking?t.Area*(t.decks==1?320:850*t.decks):Scale(t,BasePrice(t));
         static int BasePrice(Tile t)
         {
             int basePrice=CitySim.Price(t.kind);
@@ -64,13 +64,14 @@ namespace Haven
         }
         public static int Duration(Tile t)
         {
-            if(t.kind==Kind.Empty||t.kind==Kind.Road)return 0;
+            if(t.kind==Kind.Empty||t.kind==Kind.Road||t.kind==Kind.Parking)return 0;
             if(t.kind==Kind.Park)return t.design==1?4:6;
             if(Grid.Zoned(t.kind))return (t.design>=3?14:t.design==2?12:7)+(t.income==3?2:0);
             return t.design==1?6:t.design==3?14:9;
         }
         public static int Upkeep(Tile t)
         {
+            if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             int cost=CitySim.Upkeep(t.kind);
             return ServiceScale(t,t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
         }
@@ -122,6 +123,7 @@ namespace Haven
         }
         public static string Choice(Kind k,int d)
         {
+            if(k==Kind.Parking)return d==1?"Parking lot":"Parking garage";
             if(d==0)return "Auto";
             switch(k){
                 case Kind.Homes:return d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";

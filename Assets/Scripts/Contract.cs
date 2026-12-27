@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Haven
 {
-    public enum Kind : byte { Empty, Road, Homes, Shops, Industry, Park, Power, Water, School, Clinic }
+    public enum Kind : byte { Empty, Road, Homes, Shops, Industry, Park, Power, Water, School, Clinic, Parking }
     public enum Land : byte { Plain, Sea, Ridge }
 
     [System.Serializable]
@@ -24,6 +24,7 @@ namespace Haven
         public int lotParent; // zero for a primary address, otherwise address + 1
         public byte lotWidth, lotDepth, west, south, layout, turns, quality;
         public WingPlan wings;
+        public byte decks,parkingFee;
         // Raw zeroes on imported addresses denote the original single tile.
         public int Width=>Unity.Mathematics.math.max(1,(int)lotWidth);
         public int Depth=>Unity.Mathematics.math.max(1,(int)lotDepth);

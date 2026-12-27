@@ -11,6 +11,8 @@ namespace Haven
         bool UpdateFloor(bool requested,float orbitDelta=0,float zoomDelta=0)
         {
             if(!requested||tourPlan==null){
+                RefreshNeighbors(-1);
+                floorStudio?.ClearNeighbors();
                 floorStudio?.Hide();
                 return false;
             }
@@ -18,7 +20,11 @@ namespace Haven
             bool occupied=tourHasPerson&&sim.TryCitizen(personId,out c);
             floorStudio??=new CabinView();
             bool linked=wingJourney!=null&&wingJourney.Passage!=null&&wingJourney.Passage.Length>=2;
-            if(linked&&wingPose.Concourse)
+            bool crossing=linked&&wingPose.Concourse;
+            RefreshNeighbors(crossing?-1:CabinView.ShownLevel(tourPlan,tourPose));
+            floorStudio.SetNeighbors(traffic.IndoorModels,neighbors,crossing?0:neighborCount,
+                neighborHighlight,neighborRevision,!crossing&&neighborMotion);
+            if(crossing)
                 floorStudio.ShowPassage(wingJourney,wingPose,c,occupied,localTime,orbitDelta,zoomDelta,quick);
             else
                 floorStudio.ShowFloor(tourPlan,tourPose,tourFloor,tourRoom,tourLift,c,occupied,localTime,orbitDelta,zoomDelta,quick,linked);
@@ -31,12 +37,11 @@ namespace Haven
     internal sealed partial class CabinView
     {
         FloorPlan plan;
-        int level,chosenRoom,walkLook=-1;
+        int level,chosenRoom;
         bool usingLift,hasWalker,platform;
         float magnification=1,gait,displayFloor;
         Vector3 previousFeet;
         MeshFilter walker;
-        Mesh[] strides;
         Mesh doorLeaves,beacon;
         Transform indicator;
         float entry=-1,open=-1,liftOpen=-1;
@@ -48,7 +53,6 @@ namespace Haven
         {
             doorLeaves=new Mesh{name="Sliding partitions"};doorLeaves.MarkDynamic();
             Part("Doors",doorLeaves);
-            strides=new Mesh[StreetPeople.Standing+1];
             walker=Part("Walking resident",null).GetComponent<MeshFilter>();
             g.Clear();
             for(int j=0;j<32;j++){
@@ -68,24 +72,10 @@ namespace Haven
             indicator.gameObject.SetActive(show);
             if(!show)return;
             int style=StreetActor.Look(c);
-            if(style!=walkLook){
-                walkLook=style;
-                for(int i=0;i<strides.Length;i++){
-                    if(strides[i]!=null)Object.Destroy(strides[i]);
-                    strides[i]=null;
-                }
-            }
             bool walking=pose.Moving&&pose.Phase!=IndoorPhase.LiftRide;
             float distance=reset?0:Vector3.Distance(pose.Position,previousFeet);
-            if(walking)gait=Repeat(gait+distance/(style==6?1.01f:1.29f),1);
-            int frame=walking?(int)(gait*StreetPeople.WalkFrames)%StreetPeople.WalkFrames:StreetPeople.Standing;
-            if(strides[frame]==null){
-                g.Clear();
-                StreetPeople.Build(g,style,frame);
-                strides[frame]=g.Bake();
-                strides[frame].UploadMeshData(true);
-            }
-            walker.sharedMesh=strides[frame];
+            if(walking)gait=Repeat(gait+distance/(StreetPeople.StrideScale(style)*1.29f),1);
+            walker.sharedMesh=IndoorModel(style,gait,walking);
             var dir=pose.Forward;
             dir.y=0;
             if(dir.sqrMagnitude<.001f)dir=Vector3.back;
@@ -98,8 +88,7 @@ namespace Haven
         {
             if(doorLeaves==null)NewFloorStudio();
             if(passage!=null)LeavePassage();
-            bool stairs=pose.Phase==IndoorPhase.Stairs;
-            int floor=Clamp(stairs?pose.BaseFloor:pose.Floor,0,model.Floors-1);
+            int floor=ShownLevel(model,pose);
             // Only the entrance and roof have distinct cores. Passing
             // intermediate floors in a lift must not rebuild identical slabs.
             bool reset=!visible||plan!=model||selectedId!=c.Id;
@@ -121,7 +110,7 @@ namespace Haven
             magnification=Clamp(magnification*Exp(zoom*.145f),.8f,Max(3.25f,Min(9,model.Width*.36f)));
             bool resize=FloorSize(quick,out int w,out int h);
             float rideHeight=pose.LiftY-level*plan.Pitch;
-            bool animate=changing||reset||nextLevel||walkingLast!=pose.Moving||occupied!=hasWalker||previousFeet!=pose.Position||
+            bool animate=neighborsChanged||changing||reset||nextLevel||walkingLast!=pose.Moving||occupied!=hasWalker||previousFeet!=pose.Position||
                 pose.Forward!=lastHeading||Abs(entry-pose.EntryOpen)>.001f||Abs(open-pose.RoomOpen)>.001f||
                 Abs(liftOpen-pose.DoorOpen)>.001f||Abs(displayFloor-rideHeight)>.002f;
             if(!animate&&orbit==0&&zoom==0&&!resize&&Abs(hour-lastHour)<.045f&&film.IsCreated())return;
@@ -184,6 +173,7 @@ namespace Haven
             lens.orthographicSize=half;
             Vector3 eye=target+rotation*new Vector3(.222f*half*lens.aspect,.021f*half,-150);
             lens.transform.SetLocalPositionAndRotation(eye,rotation);
+            DrawNeighbors(eye,rotation,half);
             lens.nearClipPlane=.1f;lens.farClipPlane=368;
             lens.cullingMask=1<<StudioLayer;
             lens.clearFlags=CameraClearFlags.SolidColor;lens.backgroundColor=C(0x132736);
@@ -199,7 +189,7 @@ namespace Haven
         {
             if(doorLeaves==null)return;
             Object.Destroy(doorLeaves);Object.Destroy(beacon);Object.Destroy(heights);
-            foreach(var m in strides)if(m!=null)Object.Destroy(m);
+            DisposeNeighbors();
         }
     }
 }

@@ -26,6 +26,7 @@ namespace Haven
             Tab(4,11,"Cities","Choose a city or a new landscape",Panel.New);
         }
         void Picker(){
+            if(tool==12){ParkPicker();return;}
             float x=22,y=100;
             Kind k=(Kind)tool;
             bool zoned=Zoned(k);
@@ -102,6 +103,9 @@ namespace Haven
             Icon(transit?33:19,x+32,y+32,24,Mint);
             bool floor=person&&CanOpenFloor();
             Txt(R(x+54,y+14,240,36),transit?"Bus network":person?"Resident profile":"Population",floor?16:19,White,true);
+            if(!person&&!transit&&Button(R(x+169,y+14,124,36),"Busy floor",true)){
+                VisitBusyFloor();return;
+            }
             if(floor&&FloorShortcut(x,y))return;
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);

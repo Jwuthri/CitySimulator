@@ -235,7 +235,8 @@ namespace Haven
         static readonly int[] ToolsInDock={0,1,11,2,3,4,5,6,7,8,9,10};
         void Dock(){
             float x=(W-886)*.5f,y=H-114;
-            Card(R(x,y,886,92),21);
+            x-=17;
+            Card(R(x,y,955,92),21);
             float u=x+11;
             foreach(int i in ToolsInDock){
                 if(i==2||i==5||i==10){Fill(R(u+5,y+21,1,50),Line);u+=12;}
@@ -251,6 +252,11 @@ namespace Haven
                 if(Action(r,Names[i]+"  ["+shortcut+"]"+(cost>0?"    $"+cost.ToString("N0")+" per lot":"")))PickTool(tool==i?0:i);
                 u+=69;
             }
+            var parking=R(u+2,y+9,65,74);
+            if(tool==12||parking.Contains(mouseUI))Fill(parking,Soft,12);
+            Fill(R(u+21,y+22,27,28),Mint,6);Txt(R(u+21,y+21,27,29),"P",20,Ink,true,1);
+            Txt(R(u,y+53,69,22),"Parking",12,tool==12?Mint:White,true,1);
+            if(Action(parking,"Public parking lots and garages"))PickTool(tool==12?0:12);
             if(tool!=0||layer!=Layer.Natural){
                 string msg=tool==11?CurveHint+"     /     Right-click to restart":layer==Layer.Natural?(SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool]):Layers[(int)layer]+"   ·   "+(layer==Layer.Zones?"Colors show land use":"Green is good, red needs attention")+"   /   Esc to exit";
                 float w=Min(680,msg.Length*7.5f+44);
@@ -316,6 +322,7 @@ namespace Haven
             float x=panel==Panel.Layers?22:W-373,y=100;
             if(explainMood&&(panel==Panel.Street||panel==Panel.Person)){Wellbeing(x,y);return;}
             if(panel==Panel.Street){StreetPanel(x,y);return;}
+            if((panel==Panel.Inspect||panel==Panel.Parking)&&selected>=0&&tiles[selected].kind==Kind.Parking){ParkManager(x,y);return;}
             if(panel==Panel.Parking){ParkingSheet(x,y);return;}
             if(panel==Panel.Operations){OperationsPanel(x,y);return;}
             if(panel==Panel.Care){CarePanel(x,y);return;}

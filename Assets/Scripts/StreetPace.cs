@@ -10,7 +10,7 @@ namespace Haven
         const float StreetDistance=140f,CityDistance=310f;
         float streetSeconds;
         bool NearStreet=>!fastDays && StreetZoom;
-        bool StreetZoom=>!StreetTime && !roomActive && !TourJourney && vessel<0 && distance<CityDistance;
+        bool StreetZoom=>!StreetTime && !roomActive && tourPlan==null && vessel<0 && distance<CityDistance;
 
         static float TargetSpeed(StreetActor a)
         {
