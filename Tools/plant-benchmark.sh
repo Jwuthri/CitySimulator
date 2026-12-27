@@ -1,9 +1,9 @@
 #!/bin/bash
-# Each player starts with a fresh, running Port Azure game. Reverse the order
+# Each player starts with a fresh, running game. Reverse the order
 # for the second pair to balance the effect of other work on the machine.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-player="${1:-Build/Fusion-Decks/Tidehaven.app}/Contents/MacOS/Tidehaven"
+player="${1:-Build/Fusion-Master/Tidehaven.app}/Contents/MacOS/Tidehaven"
 out="${2:-$PWD/Build/PlantComparison}"
 mkdir -p "$out/Measurements"
 out="$(cd "$out" && pwd)"
@@ -14,6 +14,7 @@ for pass in 1 2;do
         tmp="$(mktemp -d "$out/capture.XXXXXX")"
         log="$tmp/flight.log"
         args=(-plantQA)
+        if [[ $scenario == Eastbank ]];then args+=(-havenDense);fi
         if [[ $version == Before ]];then args+=(-originalPlants);fi
         TMPDIR="$tmp/" "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" "${args[@]}" >"$tmp/launch.log" 2>&1
         grep '^PlantQA' "$log"
@@ -22,7 +23,7 @@ for pass in 1 2;do
         dir="$tmp/studio.harborworks.tidehaven/PlantQA"
         if [[ $pass == 1 ]];then cp "$dir"/*.png "$out/";fi
         for f in "$dir"/*.txt;do cp "$f" "$out/Measurements/$pass-$(basename "$f")";done
-        grep '^PlantQA .* fps=' "$log" > "$out/Measurements/$pass-$version.log"
+        grep -E '^PlantQA (Eastbank |Port Azure |.* fps=)' "$log" > "$out/Measurements/$pass-$version.log"
     done
 done
-python3 Tools/plant-report.py "$out"
+python3 Tools/plant-report.py "$out" "$scenario"

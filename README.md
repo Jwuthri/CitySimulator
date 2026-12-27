@@ -1,6 +1,18 @@
-# Tidehaven • Fusion Decks 0.14.0
+# Tidehaven • Fusion Ramps 0.15.0
 
-Open **Build → Fusion-Decks → Tidehaven.app** on your Mac. This build was tested on Apple silicon. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+**Fusion Plaza 0.17.0** combines indoor conversations, garages, signalized junctions and textured planting. Open [the Mac app](Build/Fusion-Plaza/Tidehaven.app) or [the playtest guide](Build/Fusion-Plaza/Tour.html). The [matching Unity source](Build/Fusion-Plaza/Tidehaven-Unity.zip) is a separate snapshot because work continues in this directory.
+
+Press **P → Busy floor**. Click a speaker to frame the conversation and **Chatting with** to switch people. Press **Space** to pause. The floor shows up to 32 other people. Conversations follow current occupancy and have no lasting effect on relationships. See [measurements and the intermittent shutdown issue](Build/Fusion-Plaza/PERFORMANCE.md).
+
+Open **Build → Fusion-Ramps → Tidehaven.app** on your Mac. This build was tested on Apple silicon. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+
+## Watch rush hour
+
+Press **Shift + T** in Port Azure or choose **Tab → Traffic**. At 08:30, follow the red approaches back from a busy junction. Green roads have spare capacity. Amber roads are slowing down. The percentage counts road tiles at 60% congestion or higher. The layer refreshes every five game minutes. Click a road for the current reading. Compare the same street at midday, 17:30 and overnight.
+
+Press **Shift + T** again, zoom in and click a bus. The card shows signal waits, queues and the extra travel time on this circuit. In the line panel, point to a stop for the next arrival. An occupied bus keeps its passengers aboard during a hold. **Shift + L** takes you to a junction.
+
+The street network estimates queues from workplace routes, road capacity and car use. The model updates with the city and applies a daily demand profile. Nearby cars also react to other vehicles and pedestrians. Buses use forecast road delays and the signal cycle across the whole map. A brief obstruction caused by one locally drawn car does not reschedule the entire line.
 
 ## Citywide planting
 
@@ -13,7 +25,19 @@ Save before switching cities. Open **Cities → Original cities → Crossbay →
 * **P → Visit wings** starts a round trip with an occupant. Watch them leave their room, take the lift to B1, cross the passage and come up in another wing. The tour returns to the starting room. Press **Space** to pause the city if you want to keep the next scheduled departure from interrupting your tour.
 * **P → Watch parking** advances city time to an upcoming arrival. Use it in the morning. It favors a driver going to another wing and a space away from the destination when one exists. Stay with the driver through the parking maneuver, the walk and the indoor trip. A building without painted parking has no such arrival.
 * **P → Follow transfer** follows a commute with changes between bus, regional train and metro.
-* Open [the screenshot guide](Build/Fusion-Decks/Tour.html) or **Tour.html** beside the app to see each view.
+* Open [the screenshot guide](Build/Fusion-Ramps/Tour.html) or **Tour.html** beside the app to see each view.
+
+## Watch a junction
+
+**Shift + L** takes you to a nearby signalized intersection. Press it again to try another one. You can also hold Shift while clicking **Street life**. The shortcut keeps a paused game paused. Otherwise it selects **1×** and turns **Days fast** off. Try the morning commute in Port Azure. Press **0** and click a car to see what it is waiting for or follow it through a turn.
+
+Close to the street, cars brake for red lights, stop for people in their path and queue behind other vehicles. Signal phases use the city clock. Green lasts 12 city seconds, amber lasts 2.2 seconds, and both approaches stay red for 1.8 seconds before the other direction gets green. Drivers too close to stop safely on amber can clear the intersection. A driver checks for a crossing or a blocked exit before proceeding.
+
+Citywide queues and bus timetables stay active at every zoom. Individual nearby cars can regroup after a camera jump or a reload. Through traffic adds non-resident trips at commute hours without adding households or jobs. Traffic lights on imported maps use the road geometry with simulated timings.
+
+Run `bash Tools/mac.sh flow` to check rush hour against the overnight baseline, verify stop times and green departures across a day, and compare a bus at two zoom levels. Add `-recordStreet` to capture its approach, stop and restart at 30 fps.
+
+For a repeatable driving test after building, run `bash Tools/mac.sh junction`. It checks queue spacing, crosswalk priority, the stop line, release on green and live traffic. It uses a separate diagnostic save folder. Add `-recordStreet` to write a 30-second sequence of frames at 30 fps.
 
 ## Watch the street
 
@@ -55,7 +79,9 @@ The new city uses regular streets and schedules. You can extend a line or add a 
 
 ## Build public parking
 
-Choose **Parking** at the right end of the construction bar. Choose a surface lot or a garage, set the floors and price, then drag a rectangle against a road. A surface lot has one level. Garages have two to eight levels and use lifts. Each tile adds six spaces on each level.
+Choose **Parking** at the right end of the construction bar. Choose a surface lot or a garage, set the floors and price, then drag a rectangle against a road. A surface lot has one level. Surface lots hold six cars per tile. Garages have two to eight levels with three spaces per tile on each level, including in existing saves. The other row makes room for the ramp. Drivers use the lowest available level for their stay, then take the stairs to street level and walk to their destination. They walk back and drive down to leave.
+
+Select an upper level and choose **Watch arrival** or **Watch departure** to follow a visitor. If that level has no upcoming trip, the camera follows the next one elsewhere in the garage.
 
 Select the facility to see a live count and switch levels. Gold spaces hold a car. Mint spaces are free. Click a gold space to see the driver or choose **Watch arrival**. Change the price from free to $30 per visit. Adding floors costs the difference in construction costs. Removing an empty top floor gives no refund.
 
@@ -86,6 +112,16 @@ Press **0** and select a workplace. Click **Staff hired**, **Filled jobs** or **
 - **Record** shows occupation, qualification grade, shifts of practice, monthly salary, scheduled hours and fatigue. Trainees become trained after 30 completed shifts in their field and senior after 180. New workers start with a simulated amount of prior experience based on age and resident ID. A change of field starts training over. Each grade adds 3% of base pay to monthly income.
 - **Attendance** covers today and the previous 29 days, including any previous employers. Hover over a cell for its age and status. A medical visit replaces that day's shift. Strain builds by one point per worked day, plus one for night work and one per 45 commute minutes. At 55 points the next shift becomes a recovery day. Time off removes up to 42 points of strain. Medical and recovery leave are paid.
 - **Impact** shows the worker's effective minutes and contribution to the whole building. Eight hours at full efficiency equals 480 effective minutes. Actual shift length stays at eight hours.
+
+### Managing a workplace
+
+Open **Build → Fusion-Management → Tidehaven.app**. Select **Team → employee → Manage** to preview satisfaction, daily resignation risk, shift output and the building estimate. **Apply** recalculates the current simulated day, including schedules and hospital queues. **Cancel** discards the draft.
+
+- Pay changes range from −30% to +50% of standard salary in 5% steps. Standard pay includes grade and applicable shift premiums.
+- **Auto** uses the normal rota. Fixed eight-hour shifts start at midnight, 08:00 or 16:00 in hospitals and 06:00, 08:00 or noon elsewhere. Concentrating clinicians on one shift can leave another uncovered. Rooms still limit simultaneous treatments.
+- Training takes 20 percentage points of output for up to five worked shifts. Each earns five extra practice credits. Leave pauses training and reaching senior grade ends it.
+- **Fire** requires confirmation and switches hiring to manual. **Hiring → Find candidates** lets you review a local job seeker or transfer someone from a connected employer. The old workplace can refill the vacancy according to its own hiring mode. Transfers retain practice in the same field and reset contract terms. Automatic hiring resumes when selected.
+- **Hiring** shows average satisfaction, staff at risk and cumulative resignations, dismissals and outgoing transfers. Satisfaction reflects salary versus base pay, contract adjustments, fatigue, night work and training. Below 60, each three missing points cost one point of productivity. Below 48, a daily resignation chance rises to a maximum of 15%. Dismissed employees and those who quit wait three days before taking another job.
 
 ### Reading efficiency
 
@@ -136,7 +172,7 @@ Press **0**, select a building and choose **Design wings → Paint site**. Paint
 - **Rectangle** fills between opposite corners. **Brush** draws a continuous line. **Fill open** applies the selected material across the free land while keeping buildings in place. Each stroke takes one undo step. Right-click during a drag to cancel it.
 - Check floor area, parking count and price before **Apply**. **Esc** discards the draft. **Lot options** returns to the wider improvement controls. Choosing a new layout preset replaces the entire custom design.
 
-Open **Build → Fusion-Decks → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
+Open **Build → Fusion-Ramps → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
 
 ## Watch someone take a trip
 
@@ -165,7 +201,7 @@ Save first, then choose **Cities → Real maps → Paris → Start**. Follow the
 
 ## Size a building
 
-Open **Build → Fusion-Decks → Tour.html** for a walkthrough of building and expanding a hospital.
+Open **Build → Fusion-Ramps → Tour.html** for a walkthrough of building and expanding a hospital.
 
 Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. Set **Width** and **Depth** with the buttons, or drag between opposite corners anywhere on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. Click to repeat the size. Choose **Paint lots** to zone separate 1 × 1 buildings.
 
@@ -350,7 +386,7 @@ With the Unity Editor closed, run these from the project root.
 ./Tools/mac.sh play
 ```
 
-Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Decks/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
+Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Ramps/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
 
 For optional load tests, use `./Tools/mac.sh scale` for the editor simulation benchmark or `./Tools/mac.sh dense` after building for the Eastbank flyover. See [performance notes](PERFORMANCE.md).
 

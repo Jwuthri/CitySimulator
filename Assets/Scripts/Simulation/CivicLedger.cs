@@ -86,9 +86,12 @@ namespace Haven
                 Site s = Sites[i];
                 // Actual car itineraries plus local freight, deliveries and other trips.
                 int trips = s.Cars + s.Trips / 4;
-                if (s.Cars != 0) { s.Cars = 0; Sites[i] = s; }
                 if (TransitPass) trips = trips * 3 / 5;
-                road.traffic = 100 * trips / (110 + trips);
+                int peak = s.Queues.Publish(trips);
+                s.Cars = 0;
+                Sites[i] = s;
+                // Retain a daily figure for statistics and persistent overlays.
+                road.traffic = (2 * (100 * trips / (110 + trips)) + peak + 1) / 3;
                 stats.Traffic += road.traffic;
                 Map[i] = road;
             }

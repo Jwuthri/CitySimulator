@@ -23,24 +23,36 @@ namespace Haven
 
         // Cell lists share one backing store. No allocations on a query,
         // including for a rotated support extending into a neighbouring tile.
-        readonly Dictionary<int,int> streetHeads=new Dictionary<int,int>();
+        readonly int[] streetHeads;
+        readonly bool[] prepared;
         readonly List<StreetBox> streetBoxes=new List<StreetBox>();
         readonly HashSet<int> shelters=new HashSet<int>();
-        internal void Revision(int value,RailNetwork rail=null,BusNetwork buses=null)
+        internal void Revision(int value,RailNetwork rail=null,BusNetwork buses=null,Transit traffic=null)
         {
             if(revision==value)return;
             revision=value;
-            streetHeads.Clear();streetBoxes.Clear();shelters.Clear();
+            System.Array.Clear(streetHeads,0,streetHeads.Length);
+            System.Array.Clear(prepared,0,prepared.Length);
+            streetBoxes.Clear();shelters.Clear();
+            if(traffic!=null)IndexSignals(traffic.Signals(value));
             rail?.IndexStreetProps(this);
             buses?.IndexStreetProps(this,shelters);
         }
 
-        bool TransitObstacle(int id,Vector3 a,Vector3 b)
+        internal void IndexSignals(JunctionNetwork junctions)
         {
-            if(!streetHeads.TryGetValue(id,out int cursor))return false;
+            for(int i=0;i<junctions.Arms.Count;i++){
+                var foot=SignalArt.Post(junctions,i,out _);
+                Obstacle(foot,Vector3.forward,0,0,.23f,.23f);
+            }
+        }
+
+        bool TransitObstacle(int cursor,Vector3 a,Vector3 b)
+        {
             while(cursor!=0){
                 var box=streetBoxes[cursor-1];
-                if(Box(box.Local(a),box.Local(b),0,0,box.width,box.depth))return true;
+                if(box.center.y<=Max(a.y,b.y)+2.05f&&
+                    Box(box.Local(a),box.Local(b),0,0,box.width,box.depth))return true;
                 cursor=box.next;
             }
             return false;
@@ -58,11 +70,15 @@ namespace Haven
             int z0=Cell(center.z-dz),z1=Cell(center.z+dz);
             for(int j=z0;j<=z1;j++)for(int i=x0;i<=x1;i++){
                 int id=Index(i,j);
-                streetHeads.TryGetValue(id,out int old);
-                streetBoxes.Add(new StreetBox{center=center,forward=forward,
-                    width=width,depth=depth,next=old});
-                streetHeads[id]=streetBoxes.Count;
+                if((uint)id<streetHeads.Length)AddBox(id,center,forward,width,depth);
             }
+        }
+
+        void AddBox(int id,Vector3 center,Vector3 forward,float width,float depth)
+        {
+            streetBoxes.Add(new StreetBox{center=center,forward=forward,
+                width=width,depth=depth,next=streetHeads[id]});
+            streetHeads[id]=streetBoxes.Count;
         }
 
         internal void Portal(Vector3 p,Vector3 dir)

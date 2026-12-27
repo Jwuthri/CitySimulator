@@ -23,6 +23,7 @@ namespace Haven
         internal WalkField(Tile[] tiles,RealRegion survey)
         {
             map=tiles;region=survey;
+            streetHeads=new int[tiles.Length];prepared=new bool[tiles.Length];
             if(region==null)return;
             starts=new int[Count+1];
             buildings=new MapFeature[region.buildingCount];
@@ -125,51 +126,77 @@ namespace Haven
             return false;
         }
 
-        bool StreetObstacle(int id,int x,int z,Vector3 a,Vector3 b)
+        // Only materialize props on streets traversed by actual routes.
+        // All of these footprints lie within their cell before expansion.
+        // FreePiece includes the shoulder margin when looking up cells.
+        void PrepareStreet(int id,int x,int z)
         {
             ref var t=ref map[id];
-            if(Curves.Curved(t))return false;
+            if(Curves.Curved(t)||t.land==Land.Sea)return;
             int links=Streets.Links(map,x,z);
             bool horizontal=links==10;
-            a.x-=x*Size;a.z-=z*Size;b.x-=x*Size;b.z-=z*Size;
+            var p=Pos(x,z);
+            var forward=horizontal?Vector3.right:Vector3.forward;
+            void Put(float u,float v,float w,float d){
+                var center=p+new Vector3(forward.z,0,-forward.x)*u+forward*v;
+                AddBox(id,center,forward,w+Radius,d+Radius);
+            }
             if(links!=5&&!horizontal){
-                // Junctions and corners use the four rotations in Streets.Draw.
-                // Beacons remain on a dropped curb, unlike lamps and planters.
-                if(Max(Abs(a.x),Abs(b.x))<3.56f||Max(Abs(a.z),Abs(b.z))<3.56f)return false;
                 bool crossing=Streets.Intersection(links);
                 int driveways=Streets.Driveways(map,x,z);
                 for(int i=0;i<4;i++){
-                    int forward=1<<i,right=1<<((i+1)&3);
-                    if(crossing&&(links&forward)!=0&&Box(a,b,-4.08f,5.55f,.055f+Radius,.055f+Radius))return true;
-                    if(t.land!=Land.Sea&&(driveways&(forward|right))==0){
-                        if((links&(forward|right))==0&&Box(a,b,6.115f,6.115f,1.565f+Radius,1.565f+Radius))return true;
-                        if((i==0||i==2&&crossing)&&Box(a,b,5.85f,5.8f,.13f+Radius,.13f+Radius))return true;
+                    int sides=(1<<i)|(1<<((i+1)&3));
+                    if((driveways&sides)==0){
+                        if((links&sides)==0)Put(6.115f,6.115f,1.565f,1.565f);
+                        if(i==0||i==2&&crossing)Put(5.85f,5.8f,.13f,.13f);
                     }
-                    a=new Vector3(-a.z,0,a.x);b=new Vector3(-b.z,0,b.x);
+                    forward=new Vector3(forward.z,0,-forward.x);
                 }
-                return false;
+                return;
             }
-            if(t.land==Land.Sea||t.busMask!=0||t.metroStop)return false;
-            // Inverse of the street renderer's right-angle rotation.
-            if(horizontal){a=new Vector3(-a.z,0,a.x);b=new Vector3(-b.z,0,b.x);}
-            if(Max(Abs(a.x),Abs(b.x))<3.56f)return false;
+            if(t.busMask!=0||t.metroStop)return;
             int drives=Streets.Driveways(map,x,z);
             int curb=Streets.CurbDirection(map,id);
             if(curb>=0){
-                // Keep the same clear strip as the street mesh and route
-                // around a car even if it has not arrived yet.
                 drives|=1<<((curb+1)&3);
-                if(Box(a,b,curb<2?4.8f:-4.8f,0,1.05f+Radius,2.38f+Radius))return true;
+                Put(curb<2?4.8f:-4.8f,0,1.05f,2.38f);
             }
             uint seed=Geo.Hash((uint)(id+845));
             for(int s=0;s<2;s++){
                 var props=new Streets.PavementProps(seed,s,horizontal,drives);
                 float sign=s==0?1:-1,zPos=props.offset*sign;
-                if(props.bed&&Box(a,b,6.85f*sign,zPos,.9f+Radius,2.36f+Radius)||
-                   props.bench&&Box(a,b,6.64f*sign,-zPos,.33f+Radius,.94f+Radius)||
-                   props.lamp&&Box(a,b,4.14f,-zPos,.13f+Radius,.13f+Radius))return true;
+                if(props.bed)Put(6.85f*sign,zPos,.9f,2.36f);
+                if(props.bench)Put(6.64f*sign,-zPos,.33f,.94f);
+                if(props.lamp)Put(4.14f,-zPos,.13f,.13f);
             }
-            return false;
+        }
+
+        // Match HarborView.Wild's full-detail ring even when the camera
+        // is far away. Only trunks and solid shrubs block a pedestrian.
+        // Terrain noise and the shoreline are sampled once per visited cell.
+        void PrepareGrove(int id,int x,int z,Land land)
+        {
+            if(Bay.Protected(id))return;
+            uint seed=Geo.Hash((uint)(StyleSeed(x,z)+823));
+            float n=PerlinNoise(x*.109f+13,z*.109f+36);
+            int trees=land==Land.Ridge?3:n>.61f?5:n>.48f?2:(seed&3)==0?1:0;
+            if(trees==0||Curves.Reserved(map,id))return;
+            for(int j=0;j<trees;j++){
+                uint s=Geo.Hash(seed+(uint)j*17);
+                float angle=(seed%360)*Deg2Rad+(j%2)*PI+(j/2)*1.32f;
+                float r=trees==1?.266f:j==4?.046f:.245f+(s%105)*.001f;
+                float u=r*Cos(angle),v=r*Sin(angle);
+                float shore=Bay.Shore(x+u,z+v);
+                if(shore<.47f)continue;
+                float h=Bay.Height(x+u,z+v,shore);
+                if(h>94||h>40&&s%3==0)continue;
+                float height=(land!=Land.Ridge&&shore<2.4f?4.25f:5.4f)+(s%310)*.02f;
+                float trunk=Radius+.06f+height*.037f;
+                var p=Pos(x,z)+new Vector3(Size*u,h-.072f-Min(h,.9f),Size*v);
+                AddBox(id,p,Vector3.forward,trunk,trunk);
+                if(h==0&&s%3==0)AddBox(id,p+new Vector3(1.17f,0,-.27f),
+                    Vector3.forward,Radius+1.18f,Radius+1.03f);
+            }
         }
 
         bool FreePiece(Vector3 a,Vector3 b)
@@ -191,8 +218,13 @@ namespace Haven
                 // of a multi-lot footprint, even when the owner is elsewhere.
                 if(!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
                     Box(a,b,x*Size,z*Size,Size*.5f+Radius,Size*.5f+Radius))return false;
-                if(!tile.mapped&&tile.kind==Kind.Road&&StreetObstacle(id,x,z,a,b))return false;
-                if(streetHeads.Count!=0&&TransitObstacle(id,a,b))return false;
+                if(!tile.mapped&&!prepared[id]){
+                    prepared[id]=true;
+                    if(tile.kind==Kind.Road)PrepareStreet(id,x,z);
+                    else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&
+                        tile.lotParent==0&&tile.land!=Land.Sea)PrepareGrove(id,x,z,tile.land);
+                }
+                if(streetHeads[id]!=0&&TransitObstacle(streetHeads[id],a,b))return false;
                 if(starts==null)continue;
                 for(int k=starts[id];k<starts[id+1];k++){
                     int index=entries[k];

@@ -79,8 +79,17 @@ namespace Haven
             if(grid.rows==0)return false;
             uint key=Geo.Hash(unchecked((uint)id*0xdfb8b41du+(uint)(plan.Lot+room*41+floor*269)));
             int start=(int)(key%(uint)grid.rows);
+            // Prefer a free place next to an existing resident before
+            // spreading another group around a large room. The lane index,
+            // unlike the foot position, never changes over a pacing cycle.
+            int guests=0,near=-1;
+            for(int i=0;i<count;i++)if(actors[i].Room==room){near=i;guests++;}
+            if((guests&1)==0)near=-1;
+            if(near>=0&&grid.rows>1)
+                start=RoundToInt(InverseLerp(grid.low,grid.high,actors[near].Position.z)*(grid.rows-1));
             for(int k=0;k<grid.rows;k++){
-                int row=(start+k)%grid.rows;
+                int offset=near<0?k:(k%2==0?-k/2:(k+1)/2);
+                int row=(start+offset+grid.rows)%grid.rows;
                 float z=grid.Row(row),first=grid.Left(z);
                 if(first>grid.right)continue;
                 grid.Lanes(row,grid.right-first,out int n,out float pitch,out bool pace);
@@ -96,8 +105,15 @@ namespace Haven
                     reserved|=1UL<<col;
                 }
                 int slot=(int)((key>>8)%(uint)n);
+                if(near>=0&&k==0){
+                    float x=grid.Across(actors[near].Position);
+                    slot=Clamp(FloorToInt((x-first+EndGap*.5f)/pitch),0,n-1);
+                }
+                int shared=2*Min(slot,n-1-slot);
                 for(int j=0;j<n;j++){
                     int col=(slot+j)%n;
+                    if(near>=0&&k==0)col=j<=shared?slot+(j%2==0?-j/2:(j+1)/2):
+                        slot<n/2?j:n-1-j;
                     if((reserved&(1UL<<col))!=0)continue;
                     float a=first+col*pitch,b=a+pitch-EndGap;
                     if(hasHero&&hero.Floor==floor){
@@ -107,9 +123,16 @@ namespace Haven
                     }
                     result.Room=room;
                     float u;
-                    if(pace)u=Pace(key,seconds,a+.068f,b-.068f,grid.side,ref result);
+                    if(pace){
+                        float walking=IndoorSocial.Clock(plan,floor,room,seconds,out float attention);
+                        u=Pace(key,walking,a+.068f,b-.068f,grid.side,ref result);
+                        if(attention>0)result.Moving=false;
+                    }
                     else{
-                        u=Lerp(a,b,.23f+.54f*((key>>15)&255)/255f);
+                        // Small transfers of weight stay inside the same
+                        // reserved standing space, even while facing someone.
+                        float phase=((key>>15)&255)*.02454f;
+                        u=(a+b)*.5f+Min(.089f,(b-a)*.42f)*Sin(phase+seconds*.95f);
                         // Paired neighbours face one another. A person
                         // alone looks toward the nearest work surface.
                         float x=n>1?(col%2==0?1:-1)*grid.side:-grid.side*.38f;

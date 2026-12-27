@@ -132,7 +132,7 @@ namespace Haven
         int Pace=>frozen?0:Rates[rate];
         bool diagnostic;
         string FileName(bool automatic=false)=>Path.Combine(diagnostic?
-            Path.Combine(Application.temporaryCachePath,"FusionDecksQA"):Application.persistentDataPath,automatic?"Fusion-auto.tide":"Fusion.tide");
+            Path.Combine(Application.temporaryCachePath,"FusionMasterQA"):Application.persistentDataPath,automatic?"Fusion-auto.tide":"Fusion.tide");
         void Start()
         {
             cam=GetComponent<Camera>();
@@ -161,7 +161,10 @@ namespace Haven
             }
             InitHud();
             InitSound();
-            if(greenTest){Begin(true);StartCoroutine(PlantFlight());}
+            if(greenTest){
+                if(denseTest)Begin(false,Eastbank());else Begin(true);
+                StartCoroutine(PlantFlight(denseTest));
+            }
             else if(wingTest){Begin(false,Crossbay());StartCoroutine(WingFlight());}
             else if(lotTest)StartCoroutine(LotFlight());
             else if(denseTest){Begin(false,Eastbank());StartCoroutine(DenseFlight());}
@@ -268,6 +271,10 @@ namespace Haven
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
             if(!TourJourney)TickClock(dt);
+            if(layer==Layer.Traffic && housingLayer==0 && trafficMinute!=(int)(cityHours*12) && Time.unscaledTime>=nextTrafficPaint){
+                PaintTraffic();
+                minimap.SetPixels32(overview);minimap.Apply(false);Preview();
+            }
             if(cycle)clock=localTime;
             if(!diagnostic && Time.unscaledTime>=autoTime && !frozen && rate!=0){
                 Save(true);autoTime=Time.unscaledTime+180;
@@ -439,7 +446,12 @@ namespace Haven
             if(Input.GetKeyDown(KeyCode.Space))SetSpeed(rate>0?0:resume);
             if(Input.GetKeyDown(KeyCode.Tab))Open(Panel.Layers);
             if(Input.GetKeyDown(KeyCode.G))Open(Panel.Goals);
-            if(!mod&&Input.GetKeyDown(KeyCode.T))Open(Panel.Budget);
+            if(!mod&&Input.GetKeyDown(KeyCode.T)){
+                if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift)){
+                    bool show=layer!=Layer.Traffic;
+                    PickTool(0);layer=show?Layer.Traffic:Layer.Natural;RefreshMap();
+                }else Open(Panel.Budget);
+            }
             if(!mod&&Input.GetKeyDown(KeyCode.C))Open(Panel.Census);
             if(Input.GetKeyDown(KeyCode.H)||Input.GetKeyDown(KeyCode.Home))Home();
             if(Input.GetKeyDown(KeyCode.N))LightMode();
@@ -452,7 +464,10 @@ namespace Haven
             if(!mod&&Input.GetKeyDown(KeyCode.P))Open(Panel.People);
             if(!mod&&Input.GetKeyDown(KeyCode.J))OpenProjects();
             if(!mod&&Input.GetKeyDown(KeyCode.M))Region();
-            if(!mod&&Input.GetKeyDown(KeyCode.L))StreetTour();
+            if(!mod&&Input.GetKeyDown(KeyCode.L)){
+                if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))WatchJunction();
+                else StreetTour();
+            }
             if(!mod&&Input.GetKeyDown(KeyCode.K))FollowVessel();
             if(Input.GetKeyDown(KeyCode.F1))Open(Panel.Help);
             for(int i=0;i<=9;i++)if(Input.GetKeyDown(KeyCode.Alpha0+i))PickTool(i);
@@ -765,8 +780,30 @@ namespace Haven
             routeId=-1;InvalidateDailyRoutes();
             sim.Refresh();view.Changed();if(edit.street||edit.bus>=0)traffic.Refresh();RefreshMap();
         }
+        readonly List<int> trafficRoads=new List<int>();
+        int trafficMinute,slowRoads;
+        float nextTrafficPaint;
+
+        // Repaint only road pixels on a five-city-minute cadence. The
+        // simulation and dispatchers have no dependency on this overlay.
+        void PaintTraffic(){
+            trafficMinute=(int)(cityHours*12);
+            nextTrafficPaint=Time.unscaledTime+.35f;
+            slowRoads=0;
+            var clear=new Color32(49,226,155,215);
+            var mid=new Color32(255,185,47,237);
+            var jam=new Color32(251,55,61,249);
+            foreach(int i in trafficRoads){
+                int pressure=sim.Congestion(i,localTime*60);
+                if(pressure>=60)slowRoads++;
+                var c=pressure<40?Color32.Lerp(clear,mid,pressure/40f):Color32.Lerp(mid,jam,(pressure-40)/35f);
+                surface[i]=c;c.a=255;overview[i]=c;
+            }
+        }
+
         void RefreshMap(bool force=true){
             if(!force&&layer==Layer.Natural&&tool==0&&selected<0&&housingLayer==0)return;
+            trafficRoads.Clear();
             for(int i=0;i<Count;i++){
                 int owner=Footprint.Owner(tiles,i);
                 Tile t=tiles[owner];
@@ -779,14 +816,19 @@ namespace Haven
                 }
                 if(layer==Layer.Natural||empty){surface[i]=default;continue;}
                 if(layer==Layer.Zones){surface[i]=Palette((int)t.kind,163);continue;}
-                if(layer==Layer.Traffic && t.kind!=Kind.Road){surface[i]=new Color32(37,49,64,114);continue;}
+                if(layer==Layer.Traffic){
+                    if(t.kind==Kind.Road)trafficRoads.Add(i);
+                    else surface[i]=new Color32(37,49,64,114);
+                    continue;
+                }
                 float health=layer switch{
-                    Layer.Traffic=>1-t.traffic*.01f,Layer.Power=>t.power?1:0,Layer.Water=>t.water?1:0,
+                    Layer.Power=>t.power?1:0,Layer.Water=>t.water?1:0,
                     Layer.Value=>t.value*.01f,Layer.Pollution=>1-t.pollution*.01f,
                     Layer.Health=>t.health?1:0,Layer.Education=>t.education?1:0,Layer.Parks=>t.park?1:0,_=>0
                 };
                 surface[i]=Color32.Lerp(new Color32(248,72,59,189),new Color32(56,217,144,170),health);
             }
+            if(layer==Layer.Traffic && housingLayer==0)PaintTraffic();
             minimap.SetPixels32(overview);minimap.Apply(false);Preview();
         }
 

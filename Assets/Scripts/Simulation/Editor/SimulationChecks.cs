@@ -53,7 +53,7 @@ namespace Haven
             Check(c.Absent && c.Commute==0 && c.Productivity==0 && !c.Working(c.ShiftStart),"Rest shift");
             Check(a.Productivity<b.Productivity && b.Working(b.ShiftStart) && !b.Working(b.ShiftStart+480),"Training and shift boundaries");
             Check(crew.Output==a.Productivity+b.Productivity && crew.Absent==1 && crew.Hired==3 &&
-                crew.Output+crew.TrainingLoss+crew.PayLoss+crew.FatigueLoss+100*(crew.Vacancies+crew.Absent)==crew.Positions*100,"Efficiency balance");
+                crew.Output+crew.TrainingLoss+crew.PayLoss+crew.MoraleLoss+crew.CourseLoss+crew.FatigueLoss+100*(crew.Vacancies+crew.Absent)==crew.Positions*100,"Efficiency balance");
             Check(report.Payroll==a.Salary+b.Salary+c.Salary && report.ServiceLimit==crew.Output*18/100,"Payroll and service limit");
             city.Refresh();Check(Get(1).Career.Practice==29 && Get(3).MissedDays==1,"Duplicate shift");
             city.Step();
@@ -63,6 +63,38 @@ namespace Haven
             Check(copy.Report(work).Crew.Equals(city.Report(work).Crew),"Reloaded team");
             for(int i=0;i<30;i++){city.Step();copy.Step();}
             Check(Get(3).MissedDays==0 && copy.TryCitizen(3,out var replay) && replay.Career.Equals(Get(3).Career),"Absence rollover and replay");
+            int practice=Get(1).Career.Practice;
+            Check(city.SetContract(work,1,-30,3,true),"Edit contract");
+            var cut=Get(1);
+            Check(cut.ShiftStart==720 && cut.Career.Lessons==5 && cut.QuitRisk>0,"Shift and resignation risk");
+            Check(city.SetContract(work,1,20,1,false),"Raise salary");
+            var raised=Get(1);
+            Check(raised.Satisfaction>cut.Satisfaction && raised.Productivity>cut.Productivity &&
+                raised.Salary>cut.Salary && raised.ShiftStart==360,"Pay and morale");
+            city.Step();
+            Check(Get(1).Career.Practice==practice+6 && Get(1).Career.Lessons==4,"Paid training");
+            Check(city.Dismiss(work,1) && Get(1).Work<0 && city.Report(work).ManualHiring,"Dismissal");
+            city.Refresh();
+            Check(city.Report(work).Dismissals==1 && !city.Recruit(work,1,-1),"Search delay");
+            city.Step();city.Step();city.Step();
+            Check(city.Recruit(work,1,Get(1).Work) && Get(1).Work==work,"Recruit into vacancy");
+            Check(city.SetContract(work,1,10,2,true),"New contract");
+            var saved=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
+            using var loaded=new CitySim((Tile[])map.Clone(),n,saved);
+            Check(loaded.TryCitizen(1,out var hire) && hire.Career.Equals(Get(1).Career) &&
+                loaded.Report(work).ManualHiring && loaded.Report(work).Recruits==1,"Management save");
+            Check(loaded.SetHiring(work,false) && !loaded.Report(work).ManualHiring,"Automatic recruitment");
+
+            // Select a deterministic day with a resignation draw of zero.
+            while(Unity.Mathematics.math.hash(new Unity.Mathematics.uint3(1u,(uint)saved.Day+1u,947u))%100!=0)saved.Day++;
+            using var quitting=new CitySim((Tile[])map.Clone(),n,saved);
+            Check(quitting.SetContract(work,1,-30,2,false) && quitting.TryCitizen(1,out var unhappy) &&
+                unhappy.QuitRisk>0,"Resignation fixture");
+            int exits=quitting.Report(work).Resignations;
+            quitting.Step();
+            quitting.Refresh();
+            Check(quitting.TryCitizen(1,out var leaver) && leaver.Work<0 &&
+                quitting.Report(work).Resignations==exits+1 && quitting.Report(work).Crew.Vacancies>0,"Resignation once");
         }
 
         static void EmergencyDepartment()

@@ -94,12 +94,46 @@ namespace Haven
             yield return Press(W-91,248);
             Test(workTab==2,"individual contribution");
             yield return Photo("EmployeeImpact");
-            yield return Press(W-270,623);
+            // Keep the later site and parking fixtures independent of staffing edits.
+            Save();
+            yield return Press(W-103,623);
+            Test(workTab==3,"employee management");
+            int managed=employeeId;
+            yield return Press(W-92,283);
+            yield return Press(W-237,357);
+            yield return Press(W-204,403);
+            yield return Photo("Contract");
+            yield return Press(W-106,625);
+            Test(sim.TryCitizen(managed,out var staffMember) && staffMember.Career.PayChange==5 && staffMember.ShiftStart==0,"apply terms");
+            yield return Press(W-103,623);
+            yield return Press(W-221,625);
+            Test(confirmDismiss,"dismissal confirmation");
+            yield return Press(W-111,625);
+            Test(hiring && sim.Report(id).ManualHiring && sim.Report(id).Dismissals==1,"hold vacancy");
+            yield return Photo("Hiring");
+            yield return Press(W-183,352);
+            Test(choosing,"candidate list");
+            if(applicants.Count==0)yield return Press(W-112,181);
+            yield return Photo("Candidates");
+            if(applicants.Count>0){
+                yield return Press(W-185,277);
+                Test(candidateId>0,"review candidate");
+                yield return Photo("Offer");
+                yield return Press(W-115,625);
+                Test(employeeId>0 && sim.Report(id).Recruits==1,"fill vacancy");
+                yield return Press(W-294,623);
+                yield return Press(W-215,181);
+            }else yield return Press(W-203,623);
+            yield return Press(W-271,270);
+            Test(!sim.Report(id).ManualHiring,"resume automatic hiring");
             yield return Press(W-111,183);
             Test(showEfficiency && employeeId==0,"efficiency view");
             yield return Photo("Efficiency");
             yield return Press(W-272,618);
             Test(panel==Panel.Inspect,"return to clinic");
+            LoadCity(false);rate=0;localTime=9.6f;noticeEnd=0;
+            yield return null;yield return null;
+            InspectLot(id);yield return null;
             yield return Press(W-203,636);
             Test(Editing,"edit button");if(!Editing)BeginRenovation();
             anchor=Index(50,60);hover=Index(52,61);draft=Expansion();
@@ -528,7 +562,7 @@ namespace Haven
                 yield return Press(W-62,528);yield return null;
                 yield return Press(W-62,528);yield return null;
                 carPark=traffic.Parking.Lot(garage);
-                Test(carPark.decks==3 && carPark.usable==18,"two extra decks");
+                Test(carPark.decks==3 && carPark.usable==9,"two extra decks");
                 var visitor=carPark.stays.Find(v=>v.destination.id==id && !v.HomeStay && v.bay.floor>0);
                 Test(visitor!=null,"upper floor serves building without parking");
                 foreach(var v in carPark.stays){
@@ -555,6 +589,36 @@ namespace Haven
                     int prior=wallet.Money;
                     Save();LoadCity(false);rate=0;yield return null;yield return null;
                     Test(tiles[garage].decks==3 && tiles[garage].parkingFee==2 && wallet.Money==prior,"garage save and no repeat charges");
+                    carPark=traffic.Parking.Lot(garage);
+                    var ride=carPark.stays.Find(v=>v.bay.floor==2 && !v.HomeStay && v.Clear<1440 && v.Leave>v.Inside);
+                    Test(ride!=null,"third floor visit");
+                    if(ride!=null && sim.TryCitizen(ride.id,out var motorist)){
+                        var phases=new[]{ParkingPhase.Entering,ParkingPhase.ToDoor,ParkingPhase.ToCar,ParkingPhase.Leaving};
+                        var shots=new[]{"RampUp","StairsDown","StairsUp","RampDown"};
+                        var starts=new[]{ride.Approach,ride.arrival,ride.Leave,ride.departure};
+                        var durations=new[]{ride.driveIn,ride.walkIn,ride.walkOut,ride.driveOut};
+                        for(int n=0;n<4;n++){
+                            float best=1000,at=0;
+                            bool lower=false,upper=false;
+                            for(int k=1;k<400;k++){
+                                float t=(starts[n]+durations[n]*k/400)/60;
+                                if(!traffic.AtTime(motorist,t,FastRouteRevision,out var sample) ||
+                                    sample.Parking!=phases[n] || sample.Grade*(n%2==0?1:-1)<.12f)continue;
+                                float rampHeight=(sample.Position.y-.11f)/Haven.Deck.Pitch;
+                                if(rampHeight>.25f && rampHeight<.75f)lower=true;
+                                if(rampHeight>1.25f && rampHeight<1.75f)upper=true;
+                                float delta=Mathf.Abs(rampHeight-1.62f);
+                                if(delta<best){best=delta;at=t;}
+                            }
+                            Test(lower&&upper,shots[n]+" crosses both levels");
+                            localTime=at;
+                            Test(StartFollowing(motorist,n>=2),"watch "+shots[n]);
+                            rate=0;yield return null;yield return null;FollowStreet();Settle();
+                            Test(subject.Id==ride.id && subject.Parking==phases[n],shots[n]+" tracking");
+                            yield return Photo(shots[n]);
+                        }
+                        Close();Debug.Log("QA garage ramps finished");
+                    }
                 }
                 ShowParking(garage);yield return Press(W-62,484);yield return null;
                 Test(tiles[garage].parkingFee==3,"parking fee control");

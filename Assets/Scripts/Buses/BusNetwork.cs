@@ -45,7 +45,8 @@ namespace Haven
         internal struct CoachPose
         {
             public Vector3 position,forward;
-            public float t,speed,dwell,remaining;
+            public float t,speed,dwell,remaining,delay;
+            internal TrafficHold hold;
             public int leg,stop;
         }
 
@@ -339,7 +340,7 @@ namespace Haven
         public void Refresh()
         {
             for(int i=0;i<tiles.Length;i++) tiles[i].busMask=0;
-            streetVersion++;
+            streetVersion++;junctions=null;
             sim.State.BusCost=0;
             for(int i=0;i<LineCount;i++){Build(i);sim.SetBusTimings(i,Lines[i].Fleet,Lines[i].Metres);}
             if(street!=null) RebuildMeshes();

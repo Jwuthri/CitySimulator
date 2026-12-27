@@ -12,6 +12,7 @@ namespace Haven
         public int Group, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
         public int Parent, Trips, Flow, WorkDistance, Traffic;
         public int Rank, RouteBase, Cars, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
+        public RoadQueues Queues;
         public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level;
     }
 
@@ -94,6 +95,7 @@ namespace Haven
                 {
                     Group = old.Group, Front = old.Front, Coast = old.Coast,
                     Rank = old.Rank, RouteBase = old.RouteBase, WorkDistance = 50,
+                    Queues = new RoadQueues { Capacity = old.Queues.Capacity },
                     SchoolId = -1, ParkId = -1, Basis = Site.Fingerprint(Map[i])
                 };
             }
@@ -130,6 +132,7 @@ namespace Haven
                 var s = Sites[i];
                 s.Rank = tail;
                 s.RouteBase = -1;
+                s.Queues.Capacity = Capacity(i);
                 Sites[i] = s;
                 Queue[tail++] = i;
             }
@@ -202,6 +205,26 @@ namespace Haven
                 CachePaths(front, offset);
                 offset += Counters[1];
             }
+        }
+
+        // The trip counts represent a sample of each city's population. Real
+        // regions distribute that sample over many more streets per resident.
+        byte Capacity(int i)
+        {
+            int mask = 0, branches = 0;
+            for (int d = 0; d < 4; d++)
+            {
+                int n = Adjacent(i,d);
+                if (n < 0 || Map[n].kind != Kind.Road) continue;
+                mask |= 1 << d;
+                branches++;
+            }
+            Tile road = Map[i];
+            int flow = branches >= 4 ? 55 : branches == 3 ? 68 :
+                branches == 2 && mask != 3 && mask != 12 ? 84 : 108;
+            if (road.land == Land.Sea) flow = math.min(flow, 52);
+            if (road.curveTo > 0) flow = math.min(flow, 86);
+            return (byte)(road.mapped ? flow / 4 : flow);
         }
 
         void LinkStops(int stop, int mask)
@@ -297,6 +320,13 @@ namespace Haven
 
             RouteTrips(Kind.Shops, 2);
             RouteTrips(Kind.Industry, 4);
+            for (int j = 0; j < Counters[1]; j++)
+            {
+                int i = Roads[j];
+                Site road = Sites[i];
+                road.Queues.Forecast(EstimatedDrivers(road.Trips));
+                Sites[i] = road;
+            }
             for (int j = 0; j < Counters[0]; j++)
             {
                 int i = Active[j];
@@ -304,7 +334,9 @@ namespace Haven
                 if (s.Front < 0) continue;
                 Site road = Sites[s.Front];
                 int trips = TransitPass ? road.Trips * 3 / 5 : road.Trips;
-                s.Traffic = 100 * trips / (115 + trips);
+                // Chronic queues reduce frontage value and neighborhood mood.
+                int peak = (road.Queues.ExpectedAM + road.Queues.ExpectedPM) / 2;
+                s.Traffic = math.min(100, 100 * trips / (115 + trips) + math.max(0,peak - 45) / 5);
                 s.WorkDistance = road.WorkDistance;
                 Sites[i] = s;
             }
@@ -412,23 +444,25 @@ namespace Haven
 
         // One breadth-first shortest path forest per workplace category. Walking
         // the queue backwards accumulates all commute flows in linear time.
+        int EstimatedDrivers(int trips) => TransitPass ? (trips * 2 + 2) / 5 : (trips * 2 + 1) / 3;
+
         void RouteTrips(Kind destination, int workersPerTen)
         {
             int tail = 0;
-            for (int j = 0; j < Counters[0]; j++)
+            for (int j = 0; j < Counters[1]; j++)
             {
-                int i = Active[j];
-                if (Map[i].kind != Kind.Road) continue;
+                int i = Roads[j];
                 Site r = Sites[i];
                 r.Parent = -1;
                 r.Flow = 0;
                 r.Depth = 0;
+                r.Queues.Wave = 0;
                 Sites[i] = r;
             }
 
-            for (int j = 0; j < Counters[0]; j++)
+            for (int j = 0; j < Counters[4]; j++)
             {
-                int i = Active[j];
+                int i = Buildings[j];
                 var t = Map[i];
                 if (t.build > 0 || t.level == 0 || (t.kind != Kind.Homes && t.kind != destination)) continue;
                 int front = Sites[i].Front;
@@ -436,7 +470,7 @@ namespace Haven
                 Site road = Sites[front];
                 if (t.kind == Kind.Homes)
                 {
-                    int trips = t.people * workersPerTen / 10;
+                    int trips = (t.people * workersPerTen + (t.mapped ? 5 : 0)) / 10;
                     road.Flow += trips;
                     road.Trips += trips / 3;
                 }
@@ -475,11 +509,31 @@ namespace Haven
                 int p = Queue[head];
                 Site a = Sites[p];
                 a.Trips += a.Flow;
+                // In the evening, journeys run away from workplaces. An
+                // obstruction on the way home backs up toward the parent.
+                int local = a.Queues.Pressure(EstimatedDrivers(a.Trips));
+                a.Queues.Wave = (byte)math.max(local, (int)a.Queues.Wave);
+                a.Queues.TowardHomes = (byte)math.max((int)a.Queues.TowardHomes, a.Queues.Wave);
                 Sites[p] = a;
                 if (a.Parent == p) continue;
                 Site parent = Sites[a.Parent];
                 parent.Flow += a.Flow;
+                if (a.Flow > 0)
+                    parent.Queues.Wave = (byte)math.max((int)parent.Queues.Wave, RoadQueues.Upstream(a.Queues.Wave));
                 Sites[a.Parent] = parent;
+            }
+            // Morning queues propagate in the opposite direction. A parent
+            // always precedes its feeders, so no iterative relaxation is needed.
+            for (int head = 0; head < tail; head++)
+            {
+                int p = Queue[head];
+                Site a = Sites[p];
+                int pressure = a.Queues.Pressure(EstimatedDrivers(a.Trips));
+                if (a.Parent != p && a.Flow > 0)
+                    pressure = math.max(pressure, RoadQueues.Upstream(Sites[a.Parent].Queues.Wave));
+                a.Queues.Wave = (byte)pressure;
+                a.Queues.TowardJobs = (byte)math.max((int)a.Queues.TowardJobs, pressure);
+                Sites[p] = a;
             }
         }
     }

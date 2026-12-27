@@ -8,9 +8,24 @@ namespace Haven
         IEnumerator CheckCommons(System.Func<string,IEnumerator> photo)
         {
             void Test(bool ok,string what){if(!ok)Debug.LogError("Crowd test failed - "+what);}
+            void VerifyChats(){
+                int speakers=0;
+                for(int i=0;i<neighborCount;i++){
+                    ref var actor=ref neighbors[i];
+                    if(actor.Partner==0)continue;
+                    int j=NeighborIndex(actor.Partner);
+                    Test(j>=0&&i!=j,"partner present");
+                    if(j<0)continue;
+                    ref var partner=ref neighbors[j];
+                    Test(actor.Room==partner.Room&&partner.Partner==actor.Person.Id,"reciprocal chat");
+                    Test(actor.Speaking!=partner.Speaking,"speaking order");
+                    if(actor.Speaking)speakers++;
+                }
+                Test(speakers==conversationCount,"conversation count");
+            }
             bool VerifyPeople(){
                 if(tourPlan==null||neighborFloor<0||floorStudio==null){Test(false,"no floor");return false;}
-                string error=CrowdLayout.Check(tourPlan,neighborFloor,neighbors,neighborCount);
+                string error=IndoorSocial.Check(tourPlan,neighborFloor,neighbors,neighborCount);
                 Test(error==null,error);
                 for(int i=0;i<neighborCount;i++){
                     var actor=neighbors[i];
@@ -22,7 +37,7 @@ namespace Haven
                     var p=PlanAt(c,tourPlan.Lot,atHome);
                     Test(p.WingIndex==tourPlan.WingIndex&&p.TargetFloor==neighborFloor&&p.TargetRoom==actor.Room,"assigned room "+c.Id);
                 }
-                return true;
+                VerifyChats();return true;
             }
             SetSpeed(0);Close();localTime=7.78f;clock=11;noticeEnd=0;
             yield return null;Open(Panel.People);yield return photo("BusyShortcut");
@@ -30,7 +45,33 @@ namespace Haven
             if(!VerifyPeople())yield break;
             Test(!NearStreet&&floorStudio.VisibleNeighbors>=2,"need several visible people");
             Debug.Log($"QA indoor crowd {city} address {tourPlan.Lot} wing {tourPlan.WingIndex+1} floor {neighborFloor+1}, {floorGuests.Count} present, {neighborCount} placed, {floorStudio.VisibleNeighbors} visible");
-            yield return photo("Neighbors");
+            yield return photo("BusyRoom");
+            Test(conversationCount>0,"no interaction in busy building");
+            for(int i=0;i<neighborCount;i++){
+                var actor=neighbors[i];
+                if(!actor.Speaking)continue;
+                if(!floorStudio.NeighborScreen(i,out var pos))continue;
+                var ui=new Vector2(pos.x*W,(1-pos.y)*H);
+                if(ui.x<348||ui.x>W-390||ui.y<96||ui.y>H-106||PickNeighbor(ui)!=i)continue;
+                yield return Press(ui.x,ui.y);
+                if(neighborPick==actor.Person.Id)break;
+            }
+            int speaker=NeighborIndex(neighborPick);
+            Test(speaker>=0,"click speaker");
+            if(speaker>=0){
+                var first=neighbors[speaker];
+                for(int i=0;i<30;i++)yield return null;
+                Test(floorStudio.VisibleBubbles>0,"no visible speaker bubble");
+                yield return photo("Conversation");
+                yield return Press(180,H-106);
+                Test(neighborPick==first.Partner,"inspect conversation partner");
+                Test(neighbors[speaker].Gesture==first.Gesture&&neighbors[speaker].Speaking,"paused speech");
+                yield return photo("Listener");
+                Debug.Log($"QA indoor conversations {conversationCount} pairs, inspected speaker {first.Person.Id} and listener {neighborPick}");
+                yield return Press(308,H-266);
+                Test(neighborPick==0,"close listener");
+                for(int i=0;i<30;i++)yield return null;
+            }
             if(neighborCount==0)yield break;
             Vector3[] start=new Vector3[neighborCount];
             for(int i=0;i<start.Length;i++)start[i]=neighbors[i].Position;
@@ -42,7 +83,8 @@ namespace Haven
             for(int frame=0;frame<180;frame++){
                 yield return null;
                 if(frame%15==0){
-                    var error=CrowdLayout.Check(tourPlan,neighborFloor,neighbors,neighborCount);
+                    VerifyChats();
+                    var error=IndoorSocial.Check(tourPlan,neighborFloor,neighbors,neighborCount);
                     Test(error==null,error);
                 }
             }

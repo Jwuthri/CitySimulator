@@ -98,11 +98,14 @@ namespace Haven
             lots[Index(12,15)].kind=lots[Index(12,17)].kind=Kind.Road;
             field.Revision(4);
             var crossing=Pos(12,16);
-            var beacon=crossing+new Vector3(-4.08f,0,5.55f);
+            var junctions=new JunctionNetwork(lots);
+            field.IndexSignals(junctions);
+            var post=crossing+new Vector3(-4.16f,0,7.25f);
+            var oldBeacon=crossing+new Vector3(-4.08f,0,5.55f);
             var lamp=crossing+new Vector3(5.85f,0,5.8f);
-            if(field.Check(beacon,beacon)||field.Check(lamp,lamp)||
+            if(field.Check(post,post)||!field.Check(oldBeacon,oldBeacon)||field.Check(lamp,lamp)||
                 !field.Check(crossing-Vector3.right*3,crossing+Vector3.right*3))
-                Debug.LogError("Junction pedestrian beacons, lamps or clear aisle failed");
+                Debug.LogError("Junction signal posts, lamps or clear aisle failed");
             lots[Index(12,12)].land=Land.Sea;
             field.Revision(5);
             if(field.Check(a,b))Debug.LogError("Walk cut across open water");

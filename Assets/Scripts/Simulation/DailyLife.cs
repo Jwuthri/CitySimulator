@@ -23,13 +23,43 @@ namespace Haven
             if (steps == 0) steps = Blocks(start, end, size);
             return steps + Blocks(home, start, size) + Blocks(destination, end, size);
         }
+
+        // Forecast both legs at the resident's own shift times. Sample up to
+        // 24 cached turns on local streets. Large regional graphs use the
+        // two endpoint districts instead of routing every commuter again.
+        public static int QueueMinutes(int home, int destination, int size, int blocks, int start, int end,
+            NativeArray<Site> sites, NativeArray<ushort> route)
+        {
+            int at = sites[home].Front, target = sites[destination].Front;
+            if (at < 0 || target < 0 || at == target) return 0;
+            var finish = sites[target];
+            int row = finish.RouteBase;
+            int am = finish.Queues.ExpectedAM, pm = finish.Queues.ExpectedPM, count = 1;
+            while (at != target && count <= 24)
+            {
+                Site road = sites[at];
+                am += road.Queues.ExpectedAM;
+                pm += road.Queues.ExpectedPM;
+                count++;
+                if (row < 0) break;
+                int next = route[row + road.Rank];
+                if (next == 0) break;
+                int turn = next & 3;
+                at += turn == 0 ? -1 : turn == 1 ? 1 : turn == 2 ? -size : size;
+            }
+            am /= count;
+            pm /= count;
+            float outbound = RoadQueues.Seconds(RoadQueues.At(start,am,pm));
+            float inbound = RoadQueues.Seconds(RoadQueues.At(end,am,pm));
+            return math.min(12, (int)(.5f + blocks * (outbound + inbound) / 120f));
+        }
     }
 
     [BurstCompile(CompileSynchronously = true)]
     internal struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
-        [ReadOnly] public NativeHashMap<int,Operations> Reports;
+        public NativeHashMap<int,Operations> Reports;
         bool Closed(int lot){
             if(!Reports.TryGetValue(lot,out var r))return false;
             if(r.Kind!=Kind.Shops && r.Kind!=Kind.Industry)return false;
@@ -88,7 +118,23 @@ namespace Haven
                     if (previous < OldCount && Old[previous].Home == home)
                     {
                         c = Old[previous++];
-                        if(Advance)c.Career.Complete(c);
+                        if(Advance){
+                            int risk=c.QuitRisk;
+                            c.Career.Complete(c);
+                            if(risk>0 && c.Age<65 && !Closed(c.Work) &&
+                                math.hash(new uint3((uint)c.Id,(uint)Day,947u))%100<risk &&
+                                Reports.TryGetValue(c.Work,out var employer)){
+                                employer.Resignations++;
+                                Reports[c.Work]=employer;
+                                if(Stable){
+                                    Tile job=Map[c.Work];
+                                    if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
+                                    Map[c.Work]=job;
+                                }
+                                c.Work=-1;
+                                c.Career.SearchDay=Day+3;
+                            }
+                        }
                         if(Advance && c.ClinicAddress>0){
                             var v=c.Visit;
                             int loss=v.Loss(1440)-v.Loss(0);
@@ -123,6 +169,7 @@ namespace Haven
                         }
                     }
                     else if (c.Work < 0 || c.Age < 18 || c.Age >= 65 || !Hire(c.Work, building.group)) c.Work = -1;
+                    if(c.Work<0)c.Career.EndContract();
                     Plans[count++] = c;
                 }
             }
@@ -132,7 +179,8 @@ namespace Haven
             {
                 int i = Buildings[j];
                 Tile t = Map[i];
-                if (!Available(t) || Closed(i)) continue;
+                if (!Available(t) || Closed(i) || Reports.TryGetValue(i,out var employer) &&
+                    employer.Kind==(Catalog.Mixed(t)?Kind.Shops:t.kind) && employer.ManualHiring) continue;
                 var net = Networks[t.group];
                 Employers[net.EmployerStart + net.EmployerCount++] = i;
                 Networks[t.group] = net;
@@ -143,7 +191,7 @@ namespace Haven
             for (int i = 0; i < count; i++)
             {
                 var c = Plans[i];
-                if (c.Work >= 0 || c.Age < 18 || c.Age >= 65 || c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)) continue;
+                if (c.Work >= 0 || Day<c.Career.SearchDay || c.Age < 18 || c.Age >= 65 || c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)) continue;
                 int group = Map[c.Home].group;
                 var net = Networks[group];
                 if (net.EmployerCount == 0) continue;
@@ -181,7 +229,7 @@ namespace Haven
                 }
                 if(c.Work>=0 && Map[c.Work].kind==Kind.Clinic){
                     int seat=Employers[c.Work]++;
-                    c.Shift=(seat+1)%3;c.ClinicalRoom=seat/3;
+                    c.Shift=c.Career.Schedule==0?(seat+1)%3:c.Career.Schedule-1;c.ClinicalRoom=seat/3;
                 }
                 Plans[i]=c;
             }
@@ -281,6 +329,8 @@ namespace Haven
             c.StartMinute = c.Work >= 0 ? (c.Employer == Kind.Industry ? 390 : 480) + (int)(seed % 8) * 15 :
                             c.School >= 0 ? 485 + (int)(seed % 3) * 10 : 570 + (int)(seed % 26) * 15;
             if (c.Employer == Kind.Clinic) c.StartMinute = c.Shift*480;
+            else if(c.Work>=0 && c.Career.Schedule>0)
+                c.StartMinute=c.Career.Schedule==1?360:c.Career.Schedule==2?480:720;
             c.ShiftStart = c.StartMinute;
             c.EndMinute = c.StartMinute + (c.Work >= 0 ? 480 : c.School >= 0 ? 380 : 45 + (int)(seed % 75));
             c.Line = c.Board = c.Alight = -1;
@@ -352,7 +402,8 @@ namespace Haven
             }
             int chance = (TransitPass ? 88 : 64) + (2 - c.IncomeTier) * 10;
             c.Travel = TravelMode.Car;
-            c.Commute = math.min(150, 4 + blocks * (45 + traffic) / 100);
+            int delay = Journey.QueueMinutes(c.Home, destination, Size, blocks, c.StartMinute, c.EndMinute, Sites, Route);
+            c.Commute = math.min(150, 4 + blocks * (45 + traffic) / 100 + delay);
             // Transit tickets are confined to one city day.
             if(c.Employer==Kind.Clinic && (c.StartMinute==0 || c.EndMinute==1440))return;
             if ((seed >> 10) % 100 < chance)

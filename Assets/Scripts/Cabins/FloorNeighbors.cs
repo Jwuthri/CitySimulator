@@ -11,6 +11,8 @@ namespace Haven
         struct IndoorModelSlot
         {
             public MeshFilter person,detail;
+            public MeshRenderer actor;
+            public bool talking;
             public Vector2 screen;
             public bool drawn;
         }
@@ -48,6 +50,7 @@ namespace Haven
                 for(int i=0;i<rosterSize;i++)HidePerson(i);
                 hoverMarker.gameObject.SetActive(false);
                 if(contacts!=null)contacts.enabled=false;
+                if(balloons!=null)balloons.enabled=false;
             }
             VisibleNeighbors=rosterSize=0;
             roster=null;
@@ -75,6 +78,7 @@ namespace Haven
             if(count==0){
                 VisibleNeighbors=0;
                 if(contacts!=null)contacts.enabled=false;
+                if(balloons!=null)balloons.enabled=false;
             }
             streetModels=models;roster=occupants;rosterSize=count;
             revision=version;highlightId=highlight;
@@ -124,10 +128,13 @@ namespace Haven
             if(rosterSize==0||passage!=null)return;
             if(people==null)PrepareNeighbors();
             bool hover=false;
+            bubbleCount=0;
+            float speechWidth=Clamp(half*.073f,.425f,2.16f);
             if(contactPoints!=null)System.Array.Clear(contactPoints,0,contactPoints.Length);
             // Project against exactly the ortho frame rendered into the film,
             // even after the temporary camera is disabled and detached.
             var inverse=Quaternion.Inverse(rotation);
+            float vertical=(inverse*Vector3.up).y;
             float invY=.5f/half,invX=invY/lens.aspect;
             for(int i=0;i<rosterSize;i++){
                 ref var n=ref roster[i];
@@ -147,14 +154,19 @@ namespace Haven
                     continue;
                 }
                 if(slot.person==null){
-                    slot.person=Part("Indoor resident",null).GetComponent<MeshFilter>();
+                    slot.actor=Part("Indoor resident",null);
+                    slot.person=slot.actor.GetComponent<MeshFilter>();
                     slot.detail=Part("Personal items",null).GetComponent<MeshFilter>();
                     slot.detail.transform.SetParent(slot.person.transform,false);
                 }
                 uint seed=Hash((uint)id);
                 float swayPhase=(seed%883)*.139f;
                 float cycle=n.Stride/(1.29f*StreetPeople.StrideScale(style))+swayPhase;
-                var mesh=IndoorModel(style,cycle,n.Moving);
+                bool talkingNow=n.Partner>0&&!n.Moving;
+                var mesh=talkingNow?ConversationModel(style):IndoorModel(style,cycle,n.Moving);
+                float nod=AnimateTalk(ref slot,n,style,seed,swayPhase);
+                if(talkingNow&&n.Speaking)
+                    AddBubble(view,(id==highlightId?1.18f:.91f)*height*vertical+.058f,half,speechWidth,indoorClock*6.5f+swayPhase);
                 if(slot.person.sharedMesh!=mesh)slot.person.sharedMesh=mesh;
                 int variant=(int)((seed>>8)%8);
                 if(style==6)variant=(seed&128)==0?1:6;
@@ -165,12 +177,22 @@ namespace Haven
                 if(direction.sqrMagnitude<.001f)direction=Vector3.back;
                 float idle=n.Moving?0:Sin(indoorClock*1.32f+swayPhase);
                 Quaternion look=Quaternion.LookRotation(direction);
-                if(!n.Moving)look*=Quaternion.Euler(0,idle*6.25f,0);
+                if(!n.Moving)look*=Quaternion.Euler(0,idle*(talkingNow?2.15f:6.25f),0);
                 body.SetLocalPositionAndRotation(feet,look);
                 body.localScale=new Vector3(1,1+.004f*idle,1);
                 slot.detail.transform.localScale=new Vector3(style==6?.785f:1,height,style==6?.785f:1);
                 float step=n.Moving?Sin(cycle*2*PI):0;
-                slot.detail.transform.localPosition=new Vector3(.021f*step,n.Moving?-.015f:0,n.Moving?.018f:0);
+                var detail=new Vector3(.018f*step,n.Moving?-.015f:0,n.Moving?.018f:0);
+                var tilt=Quaternion.identity;
+                if(variant==1||variant==5){
+                    if(style==7)detail.z+=.079f;
+                    if(nod!=0){
+                        tilt=Quaternion.Euler(nod*Rad2Deg,0,0);
+                        var neck=new Vector3(0,1.38f*height,.017f*height);
+                        detail=neck+tilt*(detail-neck);
+                    }
+                }
+                slot.detail.transform.SetLocalPositionAndRotation(detail,tilt);
                 if(!body.gameObject.activeSelf)body.gameObject.SetActive(true);
                 slot.drawn=true;slot.screen=screen;VisibleNeighbors++;
                 if(contactPoints!=null)
@@ -180,6 +202,7 @@ namespace Haven
                     hoverMarker.localScale=new Vector3(1,height,1);
                 }
             }
+            PaintBalloons(eye,rotation,speechWidth);
             if(contacts!=null){
                 contacts.enabled=VisibleNeighbors!=0;
                 if(contacts.enabled)contactMaterial.SetVectorArray(FeetUniform,contactPoints);
@@ -226,6 +249,7 @@ namespace Haven
 
         void DisposeNeighbors()
         {
+            DisposeTalk();
             if(accessories==null)return;
             foreach(var m in accessories)if(m!=null)Object.Destroy(m);
             Object.Destroy(hoverMesh);

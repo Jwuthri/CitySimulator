@@ -284,7 +284,10 @@ namespace Haven
             Icon(19,45,r.y+22,22,Mint);
             Txt(R(63,r.y,81,45),"Street life",14,White,true);
             Fill(R(145,r.y+10,25,25),Soft,7);Txt(R(145,r.y+10,25,25),"L",13,Mint,true,1);
-            if(Action(r,"Meet a pedestrian or driver    /    L"))StreetTour();
+            if(Action(r,"L   Meet a traveler     ·     Shift + L   Watch traffic")){
+                if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))WatchJunction();
+                else StreetTour();
+            }
         }
 
         void StreetLabel()
@@ -364,18 +367,36 @@ namespace Haven
             }
             if(bus){
                 var route=buses.Lines[a.Line];
-                Row("This bus",subjectVisible?(a.Speed>0?"In service":"At the stop"):"Out of view",Mint);
-                Row("Passengers",a.Load+" / "+BusNetwork.Seats);
+                int vehicle=a.Key%BusNetwork.MaxFleet;
+                bool live=(uint)vehicle<route.Fleet;
+                var hold=live ? buses.Hold(a.Line,vehicle) : TrafficHold.None;
+                float delay=live ? buses.DelaySeconds(a.Line,vehicle) : -1;
+                int stop=live && route.scheduled ? route.poses[vehicle].stop : -1;
+                bool dwell=(uint)stop<route.stops.Length;
+                bool stopped=live && !dwell && a.Speed<.01f;
+                string reason=hold switch {
+                    TrafficHold.Signal=>"Waiting at a red light",
+                    TrafficHold.Queue=>"Queued in traffic",
+                    TrafficHold.Crossing=>"Yielding to pedestrians",
+                    TrafficHold.Junction=>"Junction blocked",
+                    _=>dwell?"At stop "+(stop+1):stopped?"Waiting for traffic":"In service"
+                };
+                bool waiting=hold!=TrafficHold.None || stopped;
+                int load=live ? route.vehicles[vehicle].load : 0;
+                Row("Bus "+(vehicle+1),!live?"Out of service":subjectVisible?reason:"Out of view",
+                    !live||!subjectVisible?Muted:waiting?Gold:Mint);
+                Row("Traffic delay",BusDelay(delay),DelayTint(delay));
+                Row("Passengers",live?load+" / "+BusNetwork.Seats:"—");
                 Row("Regular riders",(route.Riders/2).ToString("N0"));Row("Waiting",route.Waiting.ToString("N0"));
-                Row("Fleet",route.Fleet+" buses");Row("Stops",route.stops.Length.ToString());
+                Row("Fleet",route.Fleet+(route.Fleet==1?" bus":" buses"));Row("Stops",route.stops.Length.ToString());
                 y+=11;
                 if(Button(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow bus":"Find another bus",true)){
                     if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Bus);
                 }
                 if(Button(R(x,y+45,148,36),"View line")){busIndex=a.Line;Open(Panel.Buses);}
-                if(Button(R(x+158,y+45,148,36),a.Load>0?"Meet a rider":"Watch boarding")){
-                    if(a.Load<=0)WatchLine(a.Line);
-                    else if(passengers.RiderOn(a.Line,a.Key%BusNetwork.MaxFleet,out var rider))ShowPerson(rider.home,rider.member);
+                if(Button(R(x+158,y+45,148,36),load>0?"Meet a rider":"Watch boarding")){
+                    if(load<=0)WatchLine(a.Line);
+                    else if(passengers.RiderOn(a.Line,vehicle,out var rider))ShowPerson(rider.home,rider.member);
                     else Notify("This bus is empty");
                 }
                 return;
@@ -443,6 +464,12 @@ namespace Haven
                     var visit=traffic.Parking.Stay(a.Id,a.VisitLot==a.Home);
                     if(visit!=null&&!visit.Missed)motion=RoundToInt(visit.Walk.Length)+" m walk   ·   "+(lotInfo.curb?"Curbside":lotInfo.Taken(localTime*60)+" / "+lotInfo.bays.Count+" full");
                 }
+            }
+            if(subjectVisible && a.Bay>0 && traffic.Parking.Lot(a.ParkingLot)?.decks>1 &&
+               a.Parking!=ParkingPhase.Searching && Abs(a.Grade)>.025f){
+                status=a.Person?(a.Grade<0?"Down the stairs":"Up the stairs"):(a.Grade>0?"Driving up ramp":"Driving down ramp");
+                int floor=1+Max(0,FloorToInt((a.Position.y-.11f)/Deck.Pitch));
+                motion="Level "+(a.Grade>0?floor:floor+1)+" → "+(a.Grade>0?floor+1:floor);
             }
             Txt(R(left,y+9,trip?282:187,24),status,15,White,true);
             Txt(R(left,y+35,trip?282:188,22),motion,13,Mint,true);

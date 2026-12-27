@@ -52,7 +52,7 @@ namespace Haven
             y+=200;FootprintPicker(x,ref y,354);
             var t=Choice();
             Txt(R(x,y,190,30),"$"+Catalog.Price(t).ToString("N0")+" to build",17,Gold,true);
-            Txt(R(x+188,y,166,30),t.Area*6*t.decks+" spaces",16,Mint,true,2);
+            Txt(R(x+188,y,166,30),t.Area*(t.decks==1?6:3)*t.decks+" spaces",16,Mint,true,2);
             Txt(R(x,y+31,354,20),"$"+Catalog.Upkeep(t)+" monthly upkeep   ·   10 road tiles of reach",13,Muted);
             Txt(R(x,y+54,354,20),"Drag beside a road to size the site.",13,White);
         }
@@ -73,7 +73,7 @@ namespace Haven
             if(used>0)Fill(R(x,y+94,306f*used/site.bays.Count,6),Gold,3);
             int onFloor=0;
             foreach(var v in site.stays)if(v.bay.floor==parkDeck&&v.Here(now))onFloor++;
-            parkDeck=ParkStep(x,y+112,306,"Level  ·  "+onFloor+" / "+(6*t.Area),parkDeck,0,floors-1,(parkDeck+1)+" / "+floors);
+            parkDeck=ParkStep(x,y+112,306,"Level  ·  "+onFloor+" / "+(site.bays.Count/floors),parkDeck,0,floors-1,(parkDeck+1)+" / "+floors);
             ParkingDiagram(site,R(x,y+156,306,172),now);
             Txt(R(x,y+334,306,24),site.open?"Gold   Occupied          Mint   Free":"Connect a road along the site",13,site.open?Muted:Rose,true,1);
             int fee=ParkStep(x,y+368,306,"Price per visit",t.parkingFee,0,30,Fee(t.parkingFee));
@@ -91,8 +91,10 @@ namespace Haven
             Txt(R(x,y+454,306,24),site.stays.Count+" visits today   ·   $"+(site.stays.Count*fee)+" projected",14,Gold,true);
             Txt(R(x,y+480,306,24),"$"+Catalog.Upkeep(t)+" / month   ·   "+(floors==8?"Max floors":"Next floor $"+(t.Area*(floors==1?1380:850)).ToString("N0")),13,Muted);
             if(site.stays.Count>0){
-                if(Button(R(x,y+516,148,36),"Watch arrival",true)){WatchParking(site.Next(now,true),true);return;}
-                if(Button(R(x+158,y+516,148,36),"Watch departure")){WatchParking(site.Next(now,false),false);return;}
+                var arrival=site.Next(now,true,parkDeck);
+                var departure=site.Next(now,false,parkDeck);
+                if(Button(R(x,y+516,148,36),"Watch arrival",true)){WatchParking(arrival??site.Next(now,true),true);return;}
+                if(Button(R(x+158,y+516,148,36),"Watch departure")){WatchParking(departure??site.Next(now,false),false);return;}
             }else Txt(R(x,y+516,306,36),"No visits booked at this price",14,Muted,true,1);
             Txt(R(x,y+563,306,30),"City parking receipts   $"+wallet.parkingIncome.ToString("N0"),14,Mint,true);
             static bool OccupiedDeck(ParkingLot lot,int floor,float time)=>lot.stays.Exists(v=>v.bay.floor==floor&&v.Here(time));

@@ -5,7 +5,7 @@ using static Haven.Geo;
 
 namespace Haven
 {
-    // Each 16 m module has two rows flanking a central aisle.
+    // Surface lots have two rows. Garages reserve one row for circulation.
     internal static class Deck
     {
         internal const float Pitch=3.6f;
@@ -30,8 +30,10 @@ namespace Haven
             var asphalt=C(0x536675);var edge=C(0xf3eadd);var accent=C(0x13aaa4);
             for(int f=0;f<t.decks;f++){
                 float y=f*Haven.Deck.Pitch;
+                if(t.design!=2 || f==0){
                 B(0,y-.16f,0,w-.1f,.44f,d-.1f,Concrete);
                 B(0,y+.064f,0,w-.44f,.05f,d-.44f,asphalt);
+                }
                 B(0,y+.36f,d/2-.28f,w-.32f,.62f,.28f,edge);
                 for(int s=-1;s<=1;s+=2){
                     B(s*(w/2-.24f),y+.36f,0,.26f,.62f,d-.5f,edge);
@@ -43,10 +45,7 @@ namespace Haven
                 }
                 for(int col=0;col<w/16;col++){
                     float a=Haven.Deck.Aisle(col,w);
-                    if(t.decks>1){
-                        B(a,y+.11f,d/2-2.5f,4.4f,.035f,4.3f,Steel);
-                        for(int side=-1;side<=1;side+=2)B(a+side*2.24f,y+1.56f,d/2-1.1f,.36f,3,.45f,Gold);
-                    }
+                    if(t.design==2){GarageFloor(a,d,f);continue;}
                     for(int row=0;row<3*d/16;row++){
                         float z=Haven.Deck.Row(row,d);
                         for(int side=-1;side<=1;side+=2){
@@ -89,7 +88,10 @@ namespace Haven
             for(int col=0;col<width/16;col++)
             for(int row=0;row<3*depth/16;row++)
             for(int side=-1;side<=1;side+=2){
-                float a=Haven.Deck.Aisle(col,width),z=Haven.Deck.Row(row,depth),x=a+side*5;
+                if(decks>1 && side<0)continue;
+                float a=Haven.Deck.Aisle(col,width);
+                float z=decks>1?GarageRamp.Row(row,depth):Haven.Deck.Row(row,depth);
+                float x=a+side*5;
                 var bay=new ParkingBay{number=bays.Count+1,floor=f,local=new Vector2(x,z),nose=Vector2.right*side,
                     position=World(x,z,f),forward=q*(Vector3.right*side)};
                 bays.Add(bay);
@@ -97,18 +99,28 @@ namespace Haven
                 var drive=bay.drive=new ParkingPath();
                 drive.Add(World(gate,entry-5.7f));drive.Add(World(gate,entry+3));
                 drive.Add(World(a,entry+3));
-                if(f>0){
-                    drive.Add(World(a,depth/2-2.5f));
-                    drive.Add(World(a,depth/2-2.5f,f));
+                // Pass each lower row before turning onto the next ramp.
+                // Departures retrace the same connected lane downhill.
+                for(int level=0;level<f;level++){
+                    var ramp=new GarageRamp(a,depth,level);
+                    for(int i=0;i<=GarageRamp.Samples;i++)drive.Add(center+q*ramp.Point(i));
                 }
-                drive.Add(World(a,z+(f>0?1:-1),f));drive.Add(World(a+side,z,f));drive.Add(bay.position);
+                float turn=decks>1?Min(2.25f,z-entry-(f==0?3:4.45f)):1f;
+                for(int k=0;k<=8;k++){
+                    float theta=k*PI/16;
+                    drive.Add(World(a+side*turn*(1-Cos(theta)),z-turn+turn*Sin(theta),f));
+                }
+                drive.Add(bay.position);
                 var walk=bay.toStreet=bay.walk=new ParkingPath();
-                walk.Add(World(x,z-1.24f,f));walk.Add(World(a+side*1.66f,z-1.24f,f));
-                if(f>0){
-                    walk.Add(World(a+side*1.66f,depth/2-2.5f,f));
-                    walk.Add(World(a+side*1.66f,depth/2-2.5f));
+                float strip=decks>1?1.95f:side*1.66f;
+                walk.Add(World(x,z-1.24f,f));walk.Add(World(a+strip,z-1.24f,f));
+                for(int level=f;level>0;level--){
+                    walk.Add(World(a+strip,depth/2-.9f,level));
+                    for(int flight=0;flight<2;flight++)for(int k=0;k<=10;k++)
+                        walk.Add(center+q*GarageRamp.Stair(a,depth,level,flight,k));
+                    walk.Add(World(a+strip,depth/2-2.23f,level-1));
                 }
-                walk.Add(World(a+side*1.66f,entry+3));walk.Add(World(gate,entry+3));
+                walk.Add(World(a+strip,entry+3));walk.Add(World(gate,entry+3));
                 walk.Add(World(gate,entry-1.35f));usable++;
             }
         }

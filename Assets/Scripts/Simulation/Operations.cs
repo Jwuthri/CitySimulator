@@ -26,6 +26,8 @@ namespace Haven
         public Kind Kind;
         public OperatingTotals Today,Yesterday,Month,Year,LastMonth,LastYear;
         public Workforce Crew;
+        public bool ManualHiring;
+        public int Resignations, Dismissals, TransfersOut, Recruits;
         public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, Demand, OpeningStock, Delivered, ClosingStock;
         public int Capital, ClosedUntil, Failures;
         public bool Bankrupt=>ClosedUntil!=0;

@@ -10,9 +10,44 @@ namespace Haven
         internal readonly bool loop;
         internal readonly float period;
         internal readonly float[] arrival,dwell;
+        // Optional absolute bus times in run-major order. A run can start
+        // before midnight and still serve later stops during the current day.
+        internal float[] runArrivals;
+        internal int firstRun,runCount;
         internal int boarded;
         internal readonly ulong[] occupied;
         internal float Interval=>period/fleet;
+        internal int ScheduledRuns=>loop && runArrivals!=null && stops.Length!=0
+            ?Mathf.Clamp(runCount,0,runArrivals.Length/stops.Length):0;
+
+        internal float Arrival(int run,int stop)
+        {
+            int n=ScheduledRuns;
+            if(n==0)return run*Interval+arrival[stop];
+            int row=Mathf.Clamp(run-firstRun,0,n-1);
+            return runArrivals[row*stops.Length+stop];
+        }
+
+        internal int RunAt(int stop,float minute)
+        {
+            int n=ScheduledRuns;
+            if(n==0){
+                float spacing=Interval;
+                int run=Mathf.FloorToInt((minute-arrival[stop])/spacing);
+                // Roundoff in the quotient can put an exact call on the
+                // adjacent run. Compare against the same clock as Arrival.
+                if(run*spacing+arrival[stop]>minute)return run-1;
+                return (run+1)*spacing+arrival[stop]<=minute?run+1:run;
+            }
+            int lo=0,hi=n;
+            while(lo<hi){
+                int mid=(lo+hi)>>1;
+                if(runArrivals[mid*stops.Length+stop]<=minute)lo=mid+1;
+                else hi=mid;
+            }
+            return firstRun+Mathf.Max(0,lo-1);
+        }
+
         internal ServicePattern(int[] stops,int fleet,int seats,bool loop,float period)
         {
             this.stops=stops;this.fleet=fleet;this.seats=seats;this.loop=loop;this.period=period;

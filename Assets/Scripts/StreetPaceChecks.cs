@@ -14,6 +14,12 @@ namespace Haven
         // step also allows optional frames to play back at exactly 30 fps.
         IEnumerator StreetPaceFlight()
         {
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-flowQA")>=0){
+                yield return FlowFlight();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-junctionQA")>=0){
+                yield return SignalFlight();yield break;
+            }
             string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
             bool movie=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-recordStreet")>=0;
             if(movie)Directory.CreateDirectory(dir+"Frames");

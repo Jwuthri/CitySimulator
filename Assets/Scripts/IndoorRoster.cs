@@ -38,6 +38,12 @@ namespace Haven
             return result;
         }
 
+        int NeighborIndex(int id)
+        {
+            if(id>0)for(int i=0;i<neighborCount;i++)if(neighbors[i].Person.Id==id)return i;
+            return -1;
+        }
+
         bool NeighborSheet()
         {
             if(wingPose.Concourse||neighborFloor<0||floorStudio==null)return false;
@@ -55,7 +61,7 @@ namespace Haven
             }
             bool profile=active>=0;
             float x=22,wide=316;
-            float height=profile?228:neighborList&&people>0?105+rows*55+(pages>1?42:0):87;
+            float height=profile?271:neighborList&&people>0?105+rows*55+(pages>1?42:0):87;
             float y=H-23-height;
             var card=R(x,y,wide,height);
             Card(card);
@@ -76,11 +82,24 @@ namespace Haven
                 Txt(R(x+77,y+40,205,23),resident.Age+"   ·   "+resident.Occupation,13,Muted);
                 if(Sym(R(x+270,y+12,32,32),24,"Close visitor")){neighborPick=0;return true;}
                 Fill(R(x+18,y+76,280,1),Line);
-                Txt(R(x+18,y+85,280,24),tourPlan.Label(neighborFloor,room)+"   ·   "+ActivityAt(resident),14,Mint,true);
+                int viewer=NeighborIndex(resident.Id);
+                int other=viewer<0?-1:NeighborIndex(neighbors[viewer].Partner);
+                string activity=other<0?ActivityAt(resident):neighbors[viewer].Speaking?"Speaking":"Listening";
+                Txt(R(x+18,y+85,280,24),tourPlan.Label(neighborFloor,room)+"   ·   "+activity,14,Mint,true);
                 Txt(R(x+18,y+113,184,22),"Happiness",14,Muted);
                 Txt(R(x+188,y+113,110,22),resident.Happiness+"%",15,MoodColor(resident.Happiness),true,2);
                 Txt(R(x+18,y+140,110,22),"Current need",14,Muted);
                 Txt(R(x+114,y+140,184,22),resident.Need,14,White,true,2);
+                if(other>=0){
+                    var partner=neighbors[other].Person;
+                    if(Button(R(x+17,y+171,282,34),"Chatting with "+partner.Name+"   ›")){
+                        neighborPick=neighborHighlight=partner.Id;
+                        return true;
+                    }
+                }else{
+                    Txt(R(x+18,y+177,280,23),viewer<0?"On the floor roster":"No conversation right now",13,Muted);
+                }
+                y+=43;
                 if(Button(R(x+17,y+174,136,38),"Profile"))return SwitchNeighbor(resident,slot,false);
                 if(Button(R(x+163,y+174,136,38),"Follow",true))return SwitchNeighbor(resident,slot,true);
                 return false;
@@ -88,6 +107,7 @@ namespace Haven
             string heading=tourHasPerson?"Others here":"On this floor";
             Txt(R(x+18,y+13,181,28),heading+"   "+people,17,White,true);
             Txt(R(x+18,y+44,288,26),people==0?"No other occupants here right now":
+                conversationCount>0?$"{neighborCount} in 3D   ·   {conversationCount} live chat"+(conversationCount==1?"":"s")+"   ·   Click to meet":
                 $"{neighborCount} in 3D   ·   Click a person to inspect",13,Muted);
             if(people>0&&Button(R(x+206,y+13,94,31),neighborList?"Hide list":"People",neighborList)){
                 neighborList=!neighborList;return true;
@@ -103,7 +123,9 @@ namespace Haven
                 Fill(row,over?Solid(0x355467):Soft,9);
                 Portrait(x+20,y+5,40,StreetActor.Look(guest));
                 Txt(R(x+71,y+4,168,22),guest.Name,14,White,true);
-                Txt(R(x+71,y+26,190,18),tourPlan.Label(neighborFloor,e.Room),12,Muted);
+                int visitor=NeighborIndex(e.Id);
+                bool chatting=visitor>=0&&neighbors[visitor].Partner>0;
+                Txt(R(x+71,y+26,208,18),tourPlan.Label(neighborFloor,e.Room)+(chatting?"  ·  Chatting":""),12,chatting?Mint:Muted);
                 Txt(R(x+237,y+12,54,26),guest.Happiness+"%",14,MoodColor(guest.Happiness),true,2);
                 if(Action(row)){neighborPick=guest.Id;return true;}
             }

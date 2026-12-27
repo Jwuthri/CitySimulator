@@ -40,11 +40,13 @@ namespace Haven
                 Fill(R(x,y+dy+37,306,7),Soft,4);
                 if(value>0)Fill(R(x,y+dy+37,306*Clamp01(value/100f),7),color,4);
             }
+            if(choosing){CandidatesPanel(x,y,report);return;}
             if(employeeId!=0){
                 var c=occupants[slot];
                 Portrait(x,y,50,StreetActor.Look(c));
                 Txt(R(x+62,y,240,26),c.Name,18,White,true);
                 Txt(R(x+62,y+26,240,23),c.Occupation+"   ·   "+WorkStatus(c,minute),14,c.Absent?Gold:Mint);
+                if(workTab==3){EditEmployee(x,y,c,report);return;}
                 if(Button(R(x,y+66,90,33),"Record",workTab==0))workTab=0;
                 if(Button(R(x+96,y+66,114,33),"Attendance",workTab==1))workTab=1;
                 if(Button(R(x+216,y+66,90,33),"Impact",workTab==2))workTab=2;
@@ -56,9 +58,10 @@ namespace Haven
                     Row(237,"Salary / month","$"+c.Salary.ToString("N0"));
                     Row(269,"Scheduled shift",Hours(c));
                     Row(301,"Fatigue",c.Fatigue+"%",c.Fatigue>=50?Gold:Mint);
-                    Rule(341);
-                    Row(354,"Missed · 30 days",c.MissedDays+" / "+c.ScheduledDays+" shifts");
-                    Txt(R(x,y+385,306,23),c.MedicalDays+" medical   ·   "+(c.MissedDays-c.MedicalDays)+" recovery",13,Muted);
+                    Row(333,"Satisfaction",c.Satisfaction+"%",c.QuitRisk>0?Gold:Mint);
+                    Rule(370);
+                    Row(379,"Missed · 30 days",c.MissedDays+" / "+c.ScheduledDays+" shifts");
+
                 }else if(workTab==1){
                     Row(117,"Last 30 days",c.MissedDays+" missed");
                     int days=(c.Career.Days<<1)|1;
@@ -92,31 +95,62 @@ namespace Haven
                         Row(269,"Training gap",Loss(c.TrainingLoss));
                         Row(300,"Fatigue",Loss(c.FatigueLoss));
                         Row(331,"Pay gap",Loss(c.PayLoss));
-                        Txt(R(x,y+372,306,24),"Base pay   $"+c.BasePay.ToString("N0")+" / month",13,Muted);
+                        Row(362,"Low satisfaction",Loss(c.MoraleLoss));
+                        Row(393,"Training time",Loss(c.CourseLoss));
                     }
                 }
-                if(Button(R(x,y+444,148,38),"‹  Employees"))employeeId=0;
-                if(Button(R(x+156,y+444,150,38),"Profile",true))ShowPerson(selected,slot,true);
+                if(Button(R(x,y+444,91,38),"‹  Team"))employeeId=0;
+                if(Button(R(x+98,y+444,90,38),"Profile"))ShowPerson(selected,slot,true);
+                if(Button(R(x+195,y+444,111,38),"Manage",true)){
+                    workTab=3;confirmDismiss=course=false;
+                    payDraft=c.Career.PayChange;shiftDraft=c.Career.Schedule;
+                }
                 return;
             }
-            if(Button(R(x,y,148,33),"Team",!showEfficiency))showEfficiency=false;
-            if(Button(R(x+156,y,150,33),"Efficiency",showEfficiency))showEfficiency=true;
-            if(showEfficiency){
+            if(Button(R(x,y,84,33),"Team",!hiring&&!showEfficiency))hiring=showEfficiency=false;
+            if(Button(R(x+91,y,90,33),"Hiring",hiring)){hiring=true;showEfficiency=false;}
+            if(Button(R(x+188,y,118,33),"Efficiency",showEfficiency)){showEfficiency=true;hiring=false;}
+            if(hiring){
+                Row(54,"Open positions",crew.Vacancies+" / "+crew.Positions);
+                if(Button(R(x,y+90,149,33),"Automatic",!report.ManualHiring) && report.ManualHiring){
+                    if(sim.SetHiring(selected,false))StaffChanged();
+                    return;
+                }
+                if(Button(R(x+157,y+90,149,33),"Manual",report.ManualHiring) && !report.ManualHiring){
+                    if(sim.SetHiring(selected,true))StaffChanged();
+                    return;
+                }
+                Txt(R(x,y+134,306,24),report.ManualHiring?"Vacancies stay open until you hire.":"The city fills open positions.",13,Muted);
+                if(crew.Vacancies>0 && !report.Bankrupt){
+                    if(Button(R(x,y+170,306,37),"Find candidates",true)){
+                        choosing=true;transfers=false;candidateId=candidatePage=0;candidateRevision=-1;
+                    }
+                }else Txt(R(x,y+173,306,30),report.Bankrupt?"Workplace closed":"All positions filled",15,Mint,true,1);
+                Rule(222);
+                Row(237,"Satisfaction",crew.Hired==0?"—":crew.Satisfaction+"%",Mint);
+                Row(268,"At risk of quitting",crew.AtRisk+" / "+crew.Hired,crew.AtRisk>0?Gold:White);
+                Txt(R(x,y+310,306,22),"Turnover   ·   since opening",13,Muted,true);
+                Row(338,"Resignations",report.Resignations.ToString());
+                Row(369,"Dismissals",report.Dismissals.ToString());
+                Row(400,"Transfers out",report.TransfersOut.ToString());
+            }else if(showEfficiency){
                 Metric(53,"Daily efficiency",crew.Efficiency,Mint);
                 Row(108,"Effective shifts",(crew.Output/100f).ToString("0.##")+" / "+crew.Positions);
                 Txt(R(x,y+145,306,21),"Efficiency lost · percentage points",12,Muted,true);
-                Row(173,"Vacancies  ·  "+crew.Vacancies,Points(crew.Vacancies*100,crew.Positions));
-                Row(203,"Absences  ·  "+crew.Absent,Points(crew.Absent*100,crew.Positions));
-                Row(233,"Training gap",Points(crew.TrainingLoss,crew.Positions));
-                Row(263,"Fatigue",Points(crew.FatigueLoss,crew.Positions));
-                Row(293,"Pay gap",Points(crew.PayLoss,crew.Positions));
-                Rule(329);
-                Row(340,"Monthly payroll","$"+report.Payroll.ToString("N0"));
-                string impact=report.Kind==Kind.Clinic?"At 80% or less, treatment takes longer.":
+                Row(169,"Vacancies  ·  "+crew.Vacancies,Points(crew.Vacancies*100,crew.Positions));
+                Row(196,"Absences  ·  "+crew.Absent,Points(crew.Absent*100,crew.Positions));
+                Row(223,"Training gap",Points(crew.TrainingLoss,crew.Positions));
+                Row(250,"Fatigue",Points(crew.FatigueLoss,crew.Positions));
+                Row(277,"Pay gap",Points(crew.PayLoss,crew.Positions));
+                Row(304,"Low satisfaction",Points(crew.MoraleLoss,crew.Positions));
+                Row(331,"Training time",Points(crew.CourseLoss,crew.Positions));
+                Rule(366);
+                Row(374,"Monthly payroll","$"+report.Payroll.ToString("N0"));
+                string impact=report.Kind==Kind.Clinic?"Clinicians at ≤80% take longer per visit.":
                     report.Kind==Kind.School?report.Instruction+" pupils can receive a full lesson.":
                     report.Kind==Kind.Shops||report.Kind==Kind.Industry?"Service limit   "+report.ServiceLimit.ToString("N0")+" orders / day":
                     report.PendingWork+" hours of maintenance left.";
-                Txt(R(x,y+381,306,25),impact,13,Gold);
+                Txt(R(x,y+405,306,25),impact,13,Gold);
             }else{
                 Row(47,ClockText(minute)+"   ·   "+crew.Hired+" hired",crew.Efficiency+"% efficient",Mint);
                 void Filter(int offset,int width,string caption,int id){

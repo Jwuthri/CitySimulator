@@ -15,6 +15,11 @@ namespace Haven
             job.sites=sites;
             job.count=living;
             job.size=size;
+            if(job.runArrivals.IsCreated){job.Run();return;}
+            // Standalone nominal schedules have no bus rows. The job safety
+            // checks still require an initialized native container.
+            using var empty=new NativeArray<float>(1,Allocator.TempJob);
+            job.runArrivals=empty;
             job.Run();
         }
     }
@@ -28,8 +33,10 @@ namespace Haven
     internal struct RunInfo
     {
         internal int fleet,seats,stops,visits,first,words,offset;
+        internal int times,firstRun,runCount;
         internal float period,interval;
         internal bool loop;
+        internal int First=>runCount>0?firstRun:-fleet;
     }
 
     // A single ordered Burst pass makes every seat assignment deterministic
@@ -43,6 +50,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> sites;
         [ReadOnly] public NativeArray<RunInfo> services;
         [ReadOnly] public NativeArray<TimetableEntry> calls;
+        [ReadOnly] public NativeArray<float> runArrivals;
         public NativeArray<ulong> occupied;
         public NativeList<Ticket> tickets;
 
@@ -50,7 +58,7 @@ namespace Haven
         // continues on the next circuit of the same bus, a fleet of runs away.
         int Reserve(RunInfo line,int run,int from,int to,bool commit)
         {
-            int start=(run+line.fleet)*line.visits;
+            int start=(run-line.First)*line.visits;
             int wrap=(line.fleet-1)*line.visits;
             for(int w=0;w<line.words;w++){
                 ulong mask=0;
@@ -74,10 +82,27 @@ namespace Haven
             return .52f+blocks*(regional?.245f:.56f);
         }
 
+        // Search a stop column in the rows for which both ends of the trip
+        // exist. For an outbound trip this is the destination column on the
+        // same coach, possibly a fleet of runs after the boarding row.
+        int FirstOffer(RunInfo line,int from,int to,int rows,bool back,float target)
+        {
+            int lo=0,hi=rows;
+            int column=back?from:to<line.visits?to:to+(line.fleet-1)*line.visits;
+            int index=line.times+column;
+            while(lo<hi){
+                int mid=(lo+hi)>>1;
+                float visit=runArrivals[index+mid*line.visits];
+                if(back?visit<target:visit<=target)lo=mid+1;
+                else hi=mid;
+            }
+            return line.firstRun+lo-(back?0:1);
+        }
+
         Ticket Book(Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false)
         {
             var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,from=from,to=to};
-            if(from<0||to<0||from==to)return t;
+            if((uint)from>=line.stops||(uint)to>=line.stops||from==to||line.fleet<=0||line.visits<=0)return t;
             if(from>to){
                 if(line.loop)to+=line.visits;
                 else {from=line.visits-from;to=line.visits-to;}
@@ -88,16 +113,37 @@ namespace Haven
             float ready=first+.25f;
             // Outbound journeys work back from shift start, return journeys
             // use the first available seat after work or school.
-            int run=back?(int)math.ceil((anchor+ready-a.arrival)/line.interval):
-                (int)math.floor((anchor-last-b.dwell*.45f-bTime)/line.interval);
-            for(;run>=-line.fleet&&run*line.interval<1440;run+=back?1:-1){
-                float start=run*line.interval;
-                float door=start+a.arrival,arrival=start+bTime;
-                if(door-ready<0||arrival+b.dwell+last>1440)break;
+            bool scheduled=line.runCount>0;
+            int wrap=to>=line.visits?line.fleet:0;
+            int run,end;
+            if(scheduled){
+                int rows=line.runCount-wrap;
+                if(rows<=0)return t;
+                end=line.firstRun+rows;
+                run=FirstOffer(line,from,to,rows,back,back?anchor+ready:anchor-last-b.dwell*.45f);
+            }else{
+                if(line.interval<=0)return t;
+                end=(int)math.ceil(1440f/line.interval);
+                run=back?(int)math.ceil((anchor+ready-a.arrival)/line.interval):
+                    (int)math.floor((anchor-last-b.dwell*.45f-bTime)/line.interval);
+            }
+            for(;run>=line.First&&run<end;run+=back?1:-1){
+                float door,arrival;
+                if(scheduled){
+                    int row=line.times+(run-line.firstRun)*line.visits;
+                    door=runArrivals[row+from];
+                    arrival=runArrivals[row+to+(wrap==0?0:(wrap-1)*line.visits)];
+                }else{
+                    float start=run*line.interval;
+                    door=start+a.arrival;arrival=start+bTime;
+                }
+                if(door-ready<0){if(back)continue;break;}
+                if(arrival+b.dwell+last>1440){if(!back)continue;break;}
+                if(arrival<door+a.dwell)continue;
                 int seat=Reserve(line,run,from,to,!connection);
                 if(seat<0)continue;
                 float spread=(seat%5)*.018f;
-                t.seat=seat;t.vehicle=(line.fleet-run%line.fleet)%line.fleet;
+                t.run=run;t.seat=seat;t.vehicle=(line.fleet-run%line.fleet)%line.fleet;
                 t.doors=door;t.arrive=arrival;
                 t.enter=door+a.dwell*(.46f+spread);
                 t.aboard=door+a.dwell*(.82f+spread);
@@ -131,8 +177,9 @@ namespace Haven
                 if(line.loop)to+=line.visits;
                 else {from=line.visits-from;to=line.visits-to;}
             }
-            int run=(int)math.round((t.doors-calls[line.first+from].arrival)/line.interval);
-            int start=(run+line.fleet)*line.visits,wrap=(line.fleet-1)*line.visits;
+            // The run was selected before testing the other connections.
+            // A delayed door time cannot be divided by a nominal headway.
+            int start=(t.run-line.First)*line.visits,wrap=(line.fleet-1)*line.visits;
             ulong bit=1UL<<(t.seat&63);
             for(int k=from;k<to;k++)
                 occupied[line.offset+(start+k+(k>=line.visits?wrap:0))*line.words+(t.seat>>6)]|=bit;
@@ -151,12 +198,12 @@ namespace Haven
             for(int k=n-1;k>=0;k--){
                 int leg=back?n-1-k:k;
                 int network=c.ServiceAt(k);
-                var line=services[network];
+                var line=(uint)network<services.Length?services[network]:default;
                 // The transfer graph already resolved both platform ordinals.
                 // Do not scan an entire timetable twice per leg per passenger.
                 int from=k==0?c.RailFrom:k==1?c.SecondFrom:c.ThirdFrom;
                 int to=k==0?c.RailTo:k==1?c.SecondTo:c.ThirdTo;
-                if(from>=line.stops||to>=line.stops||calls[line.first+from].stop!=c.BoardAt(k)||
+                if((uint)from>=line.stops||(uint)to>=line.stops||calls[line.first+from].stop!=c.BoardAt(k)||
                    calls[line.first+to].stop!=c.AlightAt(k))valid=false;
                 float before=k==0?first:Access(c.AlightAt(k-1),c.BoardAt(k))+.62f;
                 valid&=(used&(1u<<network))==0;

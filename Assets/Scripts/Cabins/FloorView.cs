@@ -27,7 +27,7 @@ namespace Haven
             if(crossing)
                 floorStudio.ShowPassage(wingJourney,wingPose,c,occupied,localTime,orbitDelta,zoomDelta,quick);
             else
-                floorStudio.ShowFloor(tourPlan,tourPose,tourFloor,tourRoom,tourLift,c,occupied,localTime,orbitDelta,zoomDelta,quick,linked);
+                floorStudio.ShowFloor(tourPlan,tourPose,tourFloor,tourRoom,tourLift,c,occupied,localTime,orbitDelta,zoomDelta,quick,linked,NeighborIndex(neighborPick));
             return true;
         }
         void DrawFloor(){if(Event.current.type==EventType.Repaint)floorStudio?.Draw();}
@@ -83,8 +83,11 @@ namespace Haven
             indicator.localPosition=feet+Vector3.up*.017f;
         }
 
+        float visitBlend,visitZoom;
+        Vector3 visitAnchor;
+
         internal void ShowFloor(FloorPlan model,IndoorPose pose,int destination,int room,bool lift,Citizen c,
-            bool occupied,float hour,float orbit,float zoom,bool quick,bool linked=false)
+            bool occupied,float hour,float orbit,float zoom,bool quick,bool linked=false,int visitor=-1)
         {
             if(doorLeaves==null)NewFloorStudio();
             if(passage!=null)LeavePassage();
@@ -107,10 +110,32 @@ namespace Haven
             }
             if(reset){turn=-20;magnification=1;gait=0;}
             turn=Repeat(turn+orbit+180,360)-180;
-            magnification=Clamp(magnification*Exp(zoom*.145f),.8f,Max(3.25f,Min(9,model.Width*.36f)));
+            // Temporarily frame the selected guest. Hover never moves the
+            // camera. Closing the card restores the previous view and zoom.
+            if(reset||nextLevel)visitBlend=0;
+            bool inspect=visitor>=0&&visitor<rosterSize;
+            float before=visitBlend;
+            if(inspect){
+                if(before==0)visitZoom=1;
+                visitZoom=Clamp(visitZoom*Exp(zoom*.145f),.09f,1.55f);
+            }else magnification=Clamp(magnification*Exp(zoom*.145f),.8f,Max(3.25f,Min(9,model.Width*.36f)));
+            visitBlend=MoveTowards(before,inspect?1:0,Min(.06f,Time.unscaledDeltaTime)*4.6f);
+            bool tracking=false;
+            if(inspect){
+                ref var guest=ref roster[visitor];
+                var anchor=guest.Position+Vector3.up*.95f;
+                if(guest.Partner>0)for(int i=0;i<rosterSize;i++){
+                    if(roster[i].Person.Id!=guest.Partner)continue;
+                    anchor+=(roster[i].Position-guest.Position)*.5f;
+                    break;
+                }
+                if(before==0||(visitAnchor-anchor).sqrMagnitude<.00001f)visitAnchor=anchor;
+                else visitAnchor=Vector3.Lerp(visitAnchor,anchor,1-Exp(-Time.unscaledDeltaTime*13));
+                tracking=visitAnchor!=anchor;
+            }
             bool resize=FloorSize(quick,out int w,out int h);
             float rideHeight=pose.LiftY-level*plan.Pitch;
-            bool animate=neighborsChanged||changing||reset||nextLevel||walkingLast!=pose.Moving||occupied!=hasWalker||previousFeet!=pose.Position||
+            bool animate=tracking||before!=visitBlend||neighborsChanged||changing||reset||nextLevel||walkingLast!=pose.Moving||occupied!=hasWalker||previousFeet!=pose.Position||
                 pose.Forward!=lastHeading||Abs(entry-pose.EntryOpen)>.001f||Abs(open-pose.RoomOpen)>.001f||
                 Abs(liftOpen-pose.DoorOpen)>.001f||Abs(displayFloor-rideHeight)>.002f;
             if(!animate&&orbit==0&&zoom==0&&!resize&&Abs(hour-lastHour)<.045f&&film.IsCreated())return;
@@ -147,6 +172,13 @@ namespace Haven
             Vector3 point=occupied?feet:room>=0&&room<plan.Rooms.Length?plan.Rooms[room].Target:Vector3.zero;
             float track=SmoothStep(0,1,Clamp01((full-half)/Max(1,full*.255f)));
             Vector3 target=Vector3.Lerp(Vector3.up*.91f,point+Vector3.up*.74f,track);
+            if(visitBlend>0){
+                float mix=SmoothStep(0,1,visitBlend);
+                float close=Min(full,2.94f/visitZoom);
+                float focus=Clamp01((full-close)/Max(1,full*.25f));
+                target=Vector3.Lerp(target,Vector3.Lerp(Vector3.up*.91f,visitAnchor,focus),mix);
+                half=Lerp(half,close,mix);
+            }
             RenderSection(target,rotation,half);
         }
 

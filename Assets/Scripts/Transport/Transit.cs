@@ -454,6 +454,10 @@ namespace Haven
             else if(sq<164*164)model=TransitModels.CarDetail+model;
             var m=Matrix4x4.identity;
             m.m00=m.m22=a.Forward.z;m.m02=a.Forward.x;m.m20=-a.Forward.x;
+            if(!walk && Abs(a.Grade)>.001f){
+                Vector3 slope=a.Forward*Sqrt(Max(0,1-a.Grade*a.Grade))+Vector3.up*a.Grade;
+                m=Matrix4x4.Rotate(Quaternion.LookRotation(slope,Vector3.up));
+            }
             // Keep walkers and cars visible when looking across a whole district.
             if(RealRegion.Active&&a.Bay==0){
                 float size=1+SmoothStep(0,walk?.49f:.24f,InverseLerp(85,460,eye.y));

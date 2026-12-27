@@ -51,7 +51,7 @@ namespace Haven
             }
             m.stamp=frame;
             float lag=Max(0,a.RouteMeter-m.progress);
-            if(lag>.015f){
+            if(lag>.015f || m.pose.Hold!=TrafficHold.None){
                 a.ResumeMinute=0;
                 // Avoid changing a selected driver's identity or position
                 // when switching between the trip card and the normal view.
@@ -67,17 +67,21 @@ namespace Haven
                 cruise=target,goal=a.RouteMeter,selected=priority};
         }
 
-        void TrafficFrame(Camera camera,Vector3 target,int selected,int routes)
-        {
-            bool reset=signalRevision!=routes || junctions==null;
-            if(reset){
-                junctions=new JunctionNetwork(sim.Tiles);signalRevision=routes;
+        internal JunctionNetwork Signals(int routes){
+            if(signalRevision!=routes||junctions==null){
+                junctions=passengers.RoadSignals;signalRevision=routes;lastSecond=-1;
                 through??=new ThroughTraffic(sim.Tiles);
                 lights??=new SignalArt(material);
             }
+            return junctions;
+        }
+
+        void TrafficFrame(Camera camera,Vector3 target,int selected,int routes)
+        {
+            Signals(routes);
             lights.Begin();
             double elapsed=CitySecond-lastSecond;
-            if(reset||lastSecond<0||elapsed<0||elapsed>2){
+            if(lastSecond<0||elapsed<0||elapsed>2){
                 frame++;through.Reset();elapsed=0;
             }
             lastSecond=CitySecond;
@@ -91,11 +95,20 @@ namespace Haven
             foreach(var j in pool)
                 if(j.id!=0 && j.id!=selected && j.Sample(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
-            through.Populate(junctions,target,hour,sim.Stats.Population,selected,elapsed>0);
+            through.Populate(junctions,target,hour,sim.Stats.Population,selected,elapsed>0,Street);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;
                 moving[bodyCount++]=new Body{driver=t.motion,path=t.points,meters=t.meters,cruise=t.cruise,
                     goal=t.length,selected=t.motion.pose.Id==selected};
+            }
+            // Cap cruising speed once per frame, including through traffic.
+            // Keep the trip goal unchanged so a short queue can clear.
+            for(int i=0;i<bodyCount;i++){
+                ref var b=ref moving[i];
+                var a=b.driver.pose;
+                int tile=MappedStreets.TileAt(a.Position);
+                float lost=sim.QueueSeconds(tile,hour*60);
+                if(lost>0 && !a.Ambulance)b.cruise=Min(b.cruise,16/(3.9f+lost*1.8f));
             }
             // Subdivide compressed time. Decisions always use a snapshot of
             // ALL approaches, including actors just beyond the view frustum.

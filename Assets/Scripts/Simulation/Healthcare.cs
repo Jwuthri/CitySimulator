@@ -135,7 +135,7 @@ namespace Haven
                     for(int r=rooms.Length-1;r>=0;r--)
                         if(rooms[r].x<=now)rooms.RemoveAtSwapBack(r);
                         else next=math.min(next,rooms[r].x);
-                    while(rooms.Length<teams.CountValuesForKey(3*lot+now/480) && waiting.Length>0){
+                    while(rooms.Length<Catalog.Rooms(Map[lot]) && rooms.Length<teams.CountValuesForKey(3*lot+now/480) && waiting.Length>0){
                         int bed=Earliest(beds),best=-1,rank=-1;
                         if(beds[bed]>now)next=math.min(next,beds[bed]);
                         for(int w=0;w<waiting.Length;w++){

@@ -97,7 +97,7 @@ namespace Haven
             }
         }
 
-        internal void Populate(JunctionNetwork network,Vector3 target,float hour,int population,int selected,bool running)
+        internal void Populate(JunctionNetwork network,Vector3 target,float hour,int population,int selected,bool running,StreetIndex street)
         {
             if(population<30)return;
             int active=0;
@@ -117,6 +117,7 @@ namespace Haven
             float peak=Clamp01(1-Min(Abs(hour-8),Abs(hour-17.4f))*.56f);
             float day=Clamp01(Min(hour-4.5f,23-hour)*.6f);
             int demand=Min(Limit,CeilToInt((23+day*67+peak*65)*Clamp01(population/1350f)));
+            if(active>=demand)seeding=0;
             int tries=initial?75:10;
             int built=0;
             while(active<demand && tries-->0 && built<(initial?7:2)){
@@ -151,6 +152,10 @@ namespace Haven
                 var m=trip.motion;
                 m.progress=start;m.Position(trip.points,trip.meters);
                 bool clear=true;
+                for(int b=0;b<street.Count;b++){
+                    ref var bus=ref street.Items[b];
+                    if(bus.Kind==StreetKind.Bus && (bus.Position-m.pose.Position).sqrMagnitude<15*15){clear=false;break;}
+                }
                 foreach(var other in trips){
                     if(!other.motion.live)continue;
                     var diff=other.motion.pose.Position-m.pose.Position;

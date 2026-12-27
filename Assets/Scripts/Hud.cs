@@ -258,7 +258,7 @@ namespace Haven
             Txt(R(u,y+53,69,22),"Parking",12,tool==12?Mint:White,true,1);
             if(Action(parking,"Public parking lots and garages"))PickTool(tool==12?0:12);
             if(tool!=0||layer!=Layer.Natural){
-                string msg=tool==11?CurveHint+"     /     Right-click to restart":layer==Layer.Natural?(SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool]):Layers[(int)layer]+"   ·   "+(layer==Layer.Zones?"Colors show land use":"Green is good, red needs attention")+"   /   Esc to exit";
+                string msg=layer==Layer.Traffic?$"Traffic   ·   {slowRoads*100f/Max(1,trafficRoads.Count):0.#}% of roads congested   ·   Green flows, red queues   /   Shift T to exit":tool==11?CurveHint+"     /     Right-click to restart":layer==Layer.Natural?(SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool]):Layers[(int)layer]+"   ·   "+(layer==Layer.Zones?"Colors show land use":"Green is good, red needs attention")+"   /   Esc to exit";
                 float w=Min(680,msg.Length*7.5f+44);
                 var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,13);Txt(r,msg,13,White,true,1);
             }
@@ -376,7 +376,7 @@ namespace Haven
                     Rect r=R(x-6,y-3,319,32);
                     bool here=(int)layer==i;
                     if(here||r.Contains(mouseUI))Fill(r,here?Solid(0x245057):Soft,8);
-                    Txt(R(x+9,y,256,26),Layers[i],14,here?Mint:White,here);
+                    Txt(R(x+9,y,256,26),i==(int)Layer.Traffic?"Traffic   /   Shift T":Layers[i],14,here?Mint:White,here);
                     Fill(R(x+286,y+7,11,11),here?Mint:Line,6);
                     if(Action(r)){layer=(Layer)i;RefreshMap();}
                     y+=34;
@@ -478,7 +478,7 @@ namespace Haven
                         Row("Patient care",busy+" in care · "+waiting+" waiting",Gold);
                     }
                 }
-                Row("Traffic",t.traffic+"%");
+                Row("Traffic",(t.kind==Kind.Road?sim.Congestion(selected,localTime*60):t.traffic)+"%");
                 Row("Pollution",t.pollution+"%");
                 if(Grid.Zoned(t.kind)&&t.people>0){
                     rosterJobs=t.kind!=Kind.Homes;

@@ -338,7 +338,7 @@ namespace Haven
                         if(distanceSq<cabinRange*cabinRange)Cabin(cam,line,v,matrix,eye-p);
                     }
                     Street?.Add(new StreetActor{Kind=StreetKind.Bus,Key=i*MaxFleet+v,Line=i,Position=p,Forward=forward,
-                        Tile=leg.tile,Load=bus.load,Speed=speed});
+                        Tile=leg.tile,Load=bus.load,Speed=speed,Hold=Hold(i,v)});
                 }
                 Instances(cam,coaches[i],vehicles,count);
                 Instances(cam,distant[i],farVehicles,farCount);

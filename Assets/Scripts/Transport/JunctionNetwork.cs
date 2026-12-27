@@ -16,10 +16,17 @@ namespace Haven
 
         // Every approach at a node shares the same offset. Use the city clock
         // directly so time compression, pause and reload preserve the phase.
+        internal float Offset=>(Geo.Hash((uint)id^0xe3b98e17u)&65535u)*(32f/65536f);
+        internal static float PhaseAt(float seconds,float offset,int axis)
+        {
+            float t=seconds-32*Unity.Mathematics.math.floor(seconds/32);
+            t=t+offset+axis*16f;
+            return t-32*Unity.Mathematics.math.floor(t/32);
+        }
+        internal float Phase(float seconds)=>PhaseAt(seconds,Offset,axis);
         public Lamp Light(float seconds)
         {
-            float offset=(Geo.Hash((uint)id^0xe3b98e17u)&65535u)*(32f/65536f);
-            float t=Repeat(Repeat(seconds,32)+offset+axis*16f,32);
+            float t=Phase(seconds);
             if(t<12f)return Lamp.Green;
             return t<14.2f?Lamp.Amber:Lamp.Red;
         }

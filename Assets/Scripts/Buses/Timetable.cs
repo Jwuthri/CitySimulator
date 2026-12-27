@@ -40,55 +40,9 @@ namespace Haven
                     (StopCost(l,j)-StopCost(l,j-1))*scale;
                 for(int k=0;k<n;k++)l.Riders+=sim.BusTrips[first+j*MaxStops+k];
             }
+            PlanFlow(line,l,table);
             l.pattern=table;
             return table;
-        }
-
-        // Integrate a trapezoidal speed profile over each pair of stops. The
-        // bus reaches zero speed exactly at the scheduled curb position.
-        CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute)
-        {
-            float phase=Repeat(minute+vehicle*table.Interval,table.period);
-            // Avoid classifying a nominal arrival as a moving vehicle when
-            // float phase arithmetic cancels out a large clock offset.
-            if(phase>=table.period-.0003f)phase=0;
-            int stop=Array.BinarySearch(table.arrival,phase);
-            if(stop<0){
-                int visit=~stop;
-                if(visit<table.arrival.Length&&table.arrival[visit]-phase<.0003f){
-                    stop=visit;
-                    phase=table.arrival[stop];
-                }else stop=Max(0,visit-1);
-            }
-            int leg=l.stopLeg[stop];
-            var pose=new CoachPose{stop=stop,leg=leg,t=l.route[leg].arrival};
-            float departure=table.arrival[stop]+table.dwell[stop];
-            if(phase<departure){
-                pose.dwell=table.dwell[stop];
-                pose.remaining=departure-phase;
-            }else{
-                int next=(stop+1)%table.arrival.Length;
-                float duration=(next==0?table.period:table.arrival[next])-departure;
-                float u=Clamp01((phase-departure)/duration);
-                float a=StopCost(l,stop),b=StopCost(l,next);
-                float length=l.costs[l.route.Length];
-                if(next==0)b+=length;
-                float span=b-a;
-                float ramp=Clamp(11f/span,.065f,.36f);
-                float v=1-u;
-                float fraction=(u<ramp?.5f*u*u/ramp:v<ramp?1-ramp-.5f*v*v/ramp:u-.5f*ramp)/(1-ramp);
-                float distance=a+span*fraction;
-                if(distance>=length)distance-=length;
-                leg=Array.BinarySearch(l.costs,distance);
-                leg=Clamp(leg<0?~leg-1:leg,0,l.route.Length-1);
-                float cost=l.costs[leg+1]-l.costs[leg];
-                pose.stop=-1;pose.leg=leg;
-                pose.t=Clamp01((distance-l.costs[leg])/cost);
-                pose.speed=Min(1,Min(u,v)/ramp)*span*l.route[leg].length/
-                    ((1-ramp)*duration*60*cost);
-            }
-            SampleLeg(l.route[leg],pose.t,Lane,out pose.position,out pose.forward);
-            return pose;
         }
 
         internal void Dispatch(int line,ServicePattern table,float minute)

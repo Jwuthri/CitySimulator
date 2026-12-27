@@ -12,6 +12,9 @@ namespace Haven
         public Vector3 Position,Forward;
         public bool Moving;
         public float Stride;
+        public int Partner;
+        public float Gesture;
+        public bool Speaking;
     }
 
     public sealed partial class CitySim
@@ -45,7 +48,7 @@ namespace Haven
         int[] familyKeys=Array.Empty<int>();
         CitySim addressCity;
         int addressLot=-1,addressRevision=-1,guestMinute=-1,guestWing=-1,guestOwner=-1;
-        int neighborCount,neighborHighlight,neighborRevision,neighborFloor=-1;
+        int conversationCount,neighborCount,neighborHighlight,neighborRevision,neighborFloor=-1;
         bool neighborMotion;
         float neighborSeconds,neighborStep=-1;
 
@@ -93,7 +96,7 @@ namespace Haven
         {
             if(floor<0||tourPlan==null){
                 if(neighborFloor>=0)neighborRevision++;
-                floorGuests.Clear();neighborCount=0;neighborFloor=-1;neighborMotion=false;
+                floorGuests.Clear();conversationCount=neighborCount=0;neighborFloor=-1;neighborMotion=false;
                 neighborHighlight=neighborPick=0;guestMinute=-1;
                 return;
             }
@@ -128,7 +131,9 @@ namespace Haven
                 if(prior.Person.Id!=e.Id||prior.Position!=actor.Position||prior.Forward!=actor.Forward||prior.Moving!=actor.Moving)changed=true;
                 prior=actor;count++;
             }
-            if(changed||count!=neighborCount||rebuild)neighborRevision++;
+            int pairs=IndoorSocial.Update(tourPlan,floor,neighbors,count,neighborSeconds);
+            if(changed||count!=neighborCount||rebuild||pairs>0||conversationCount>0)neighborRevision++;
+            conversationCount=pairs;
             neighborCount=count;
         }
 

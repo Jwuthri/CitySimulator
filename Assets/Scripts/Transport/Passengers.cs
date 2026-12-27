@@ -11,7 +11,7 @@ namespace Haven
 
     internal struct Ticket
     {
-        public int id,member,home,network,vehicle,seat,from,to;
+        public int id,member,home,network,vehicle,seat,from,to,run;
         public byte leg;
         public bool back,more;
         public bool second => leg>0;
@@ -37,11 +37,13 @@ namespace Haven
         readonly CitySim sim;
         internal Func<Vector3,Vector3,Vector3> SafePlatform;
         readonly BusNetwork buses;
+        internal JunctionNetwork RoadSignals=>buses.Signals;
         readonly MetroNetwork metro;
         readonly RailNetwork rail;
         internal readonly ServicePattern[] lines=new ServicePattern[Services];
         NativeArray<RunInfo> services=new NativeArray<RunInfo>(Services,Allocator.Persistent);
         NativeList<TimetableEntry> calls=new NativeList<TimetableEntry>(Services*32,Allocator.Persistent);
+        NativeList<float> runArrivals=new NativeList<float>(512,Allocator.Persistent);
         NativeList<ulong> seats=new NativeList<ulong>(Allocator.Persistent);
         NativeList<Ticket> booked=new NativeList<Ticket>(512,Allocator.Persistent);
         readonly List<int>[] activity=new List<int>[Buckets];
@@ -61,7 +63,7 @@ namespace Haven
 
         public void Dispose()
         {
-            services.Dispose();calls.Dispose();seats.Dispose();booked.Dispose();
+            services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();booked.Dispose();
         }
 
         internal static int Service(Citizen c)=>c.Line-1+(c.Travel==TravelMode.Bus?0:
@@ -139,14 +141,22 @@ namespace Haven
             Array.Clear(prior,0,prior.Length);
             foreach(var list in activity)list.Clear();
             int size=0;
-            calls.Clear();
+            calls.Clear();runArrivals.Clear();
             for(int i=0;i<Services;i++){
                 var l=lines[i]=i<M?buses.Timetable(i):i<S?metro.Timetable(i-M):rail.Timetable(i-S);
                 if(l==null){services[i]=default;continue;}
                 var line=new RunInfo{fleet=l.fleet,seats=l.seats,loop=l.loop,period=l.period,interval=l.Interval,
-                    stops=l.stops.Length,visits=l.arrival.Length,first=calls.Length,words=(l.seats+63)/64,offset=size};
+                    stops=l.stops.Length,visits=l.arrival.Length,first=calls.Length,words=(l.seats+63)/64,offset=size,
+                    runCount=l.ScheduledRuns,firstRun=l.firstRun,times=runArrivals.Length};
+                if(line.runCount>0){
+                    // One contiguous copy per line. Irregular runs can extend
+                    // past both ends of the day, including wrapped journeys.
+                    int entries=line.runCount*line.visits;
+                    runArrivals.Resize(line.times+entries,NativeArrayOptions.UninitializedMemory);
+                    NativeArray<float>.Copy(l.runArrivals,0,runArrivals.AsArray(),line.times,entries);
+                    size+=line.words*entries;
+                }else size+=line.words*line.visits*(2*l.fleet+CeilToInt(1440/l.Interval)+2);
                 services[i]=line;
-                size+=line.words*line.visits*(2*l.fleet+CeilToInt(1440/l.Interval)+2);
                 for(int j=0;j<line.visits;j++)
                     calls.Add(new TimetableEntry{stop=j<line.stops?l.stops[j]:-1,arrival=l.arrival[j],dwell=l.dwell[j]});
             }
@@ -155,7 +165,7 @@ namespace Haven
             int expected=(sim.Stats.BusRiders+sim.Stats.MetroRiders+sim.Stats.TrainRiders)*2;
             if(booked.Capacity<expected)booked.Capacity=Mathf.NextPowerOfTwo(expected);
             sim.ReservePassengers(new ReservationJob{services=services,regional=RealRegion.Active,
-                calls=calls.AsArray(),occupied=seats.AsArray(),tickets=booked});
+                calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),occupied=seats.AsArray(),tickets=booked});
             total=booked.Length;
             if(total>tickets.Length)Array.Resize(ref tickets,booked.Capacity);
             if(total>0)NativeArray<Ticket>.Copy(booked.AsArray(),tickets,total);

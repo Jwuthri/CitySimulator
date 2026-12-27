@@ -67,7 +67,7 @@ namespace Haven
                 uint seed=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)Id,76333u));
                 int experience=Unity.Mathematics.math.clamp(Age-20,0,24);
                 int premium=Employer==Kind.Industry?5:Employer==Kind.Clinic?(Qualified?25:5)+(Shift==0?10:0):0;
-                return Work<0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)/100;
+                return Work<0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange)/10000;
             }
         }
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";

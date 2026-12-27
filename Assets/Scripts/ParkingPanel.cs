@@ -84,6 +84,12 @@ namespace Haven
                 goalAngle=angle+DeltaAngle(angle,Atan2(subject.Forward.x,subject.Forward.z)*Rad2Deg-32);
                 return;
             }
+            if(lot.decks>1 && subject.Position.y>.15f || lot.decks>1 && !subject.Person){
+                goalTilt=subject.Person?52:58;
+                goalDistance=subject.Person?12:22;
+                goalAngle=angle+DeltaAngle(angle,lot.yaw+(subject.Person?22:-24));
+                return;
+            }
             if(lot.curb&&!subject.Person){
                 // A curb bay is always to the right of the travel lane.
                 // Look from the open lane to avoid awnings over the sidewalk.
@@ -119,6 +125,15 @@ namespace Haven
                 var color=lot.plan.Owner(x,z)>=0||use==SiteUse.Building?Solid(0x547388):
                     use==SiteUse.Grass?Solid(0x6a9461):use==SiteUse.Parking?Solid(0x263d4e):Solid(0xc8c5b2);
                 Fill(Shape(new Vector2((x-7.5f)*dx,(z-7.5f)*dz),dx+.04f,dz+.04f),color);
+            }
+            if(lot.decks>1){
+                for(int col=0;col<lot.width/16;col++){
+                    float a=Deck.Aisle(col,lot.width);
+                    var ramp=Shape(new Vector2(a-5,0),3.7f,lot.depth-5);
+                    Fill(ramp,Solid(0x667e8c),4);
+                    Txt(ramp,"↕",Min(17,ramp.width),White,true,1);
+                    Fill(Shape(new Vector2(a+5,lot.depth/2-1.55f),5.2f,2.65f),Solid(0xe9eeef),2);
+                }
             }
             foreach(var b in lot.bays){
                 if(lot.Public && b.floor!=parkDeck)continue;

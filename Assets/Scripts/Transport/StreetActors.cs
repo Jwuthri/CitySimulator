@@ -14,7 +14,7 @@ namespace Haven
         public RidePhase Phase;
         public ParkingPhase Parking;
         public int Bay,ParkingLot,VisitLot;
-        public float Speed,RouteMeter;
+        public float Speed,RouteMeter,Grade;
         public TrafficHold Hold;
         public bool Braking;
         public bool Through=>Kind==StreetKind.Driver && Id< -10000;

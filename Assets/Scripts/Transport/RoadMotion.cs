@@ -83,12 +83,20 @@ namespace Haven
                 blocker=obstacle.id;
             }
             // Allow for reaction time and the braking distance of the leader.
+            // Read the next few metres of lane so through traffic also
+            // eases into a tight turn before changing heading.
             float wanted=cruise;
+            if(pose.Through){
+                int corner=meters.BinarySearch(progress+5.5f);
+                corner=Clamp(corner<0?~corner:corner,1,path.Count-1);
+                float alignment=Vector3.Dot(pose.Forward,(path[corner]-path[corner-1]).normalized);
+                wanted*=Lerp(.57f,1,InverseLerp(.28f,.99f,alignment));
+            }
             if(reason!=TrafficHold.None){
                 float safe=Sqrt(leader*leader+2*brake*Max(0,gap-.38f*speed));
                 wanted=Min(wanted,safe);
                 if(gap<.10f && leader<.1f)wanted=0;
-                if(wanted>=cruise-.01f && gap>2.5f)reason=TrafficHold.None;
+                if(wanted<safe-.01f && gap>2.5f)reason=TrafficHold.None;
             }
             float old=speed;
             if(wanted<=.01f && speed<.09f && reason!=TrafficHold.None)

@@ -24,7 +24,7 @@ namespace Haven
         readonly Batch[] batches;
         // Transit keeps 576 journeys plus a tracked subject. Retain the pose
         // until Draw so brake placement can match the camera-dependent model.
-        readonly StreetActor[] stopped=new StreetActor[640];
+        readonly StreetActor[] stopped=new StreetActor[768];
         int count;
 
         sealed class Batch
@@ -232,6 +232,23 @@ namespace Haven
             return room;
         }
 
+        // A post may be mounted across a skew intersection. Use its actual
+        // foot both for drawing and for the pedestrian obstacle index.
+        internal static Vector3 Post(JunctionNetwork network,int index,out int mount)
+        {
+            var arm=network.Arms[index];
+            var dir=arm.approach;
+            int side=arm.side<0?-1:1;
+            var root=arm.center-dir*arm.stop+dir*.39f;
+            var offset=new Vector3(dir.z,0,-dir.x)*(side*(arm.halfWidth+(arm.mapped?.34f:.56f)));
+            mount=side;
+            if(arm.mapped){
+                float clear=Clearance(network,index,root+offset-arm.center);
+                if(clear<.24f&&Clearance(network,index,root-offset-arm.center)>clear)mount=-side;
+            }
+            return mount==side?root+offset:root-offset;
+        }
+
         internal void Draw(Camera camera,JunctionNetwork network,float seconds)
         {
             var eye=camera.transform.position;
@@ -255,17 +272,8 @@ namespace Haven
                 float half=arm.halfWidth;
                 float lane=arm.oneWay && half<3 ? 0:Min(1.92f,half*.5f);
                 float curb=half+(arm.mapped?.34f:.56f);
-                int mount=side;
-                var root=stop+dir*.39f;
-                var offset=right*(side*curb);
-                if(arm.mapped)
-                {
-                    float clear=Clearance(network,nearby[i],root+offset-arm.center);
-                    if(clear<.24f && Clearance(network,nearby[i],root-offset-arm.center)>clear)
-                        mount=-side;
-                }
+                var foot=Post(network,nearby[i],out int mount);
                 bool dual=arm.oneWay && half>=3;
-                var foot=root+right*(mount*curb);
                 post.Add(camera,Matrix4x4.TRS(foot,rotation,Vector3.one));
                 float reach=dual || mount!=side ? curb+lane:curb-lane;
                 var turn=mount>0 ? Quaternion.LookRotation(-dir):rotation;

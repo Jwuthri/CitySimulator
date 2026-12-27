@@ -1,0 +1,141 @@
+using UnityEngine;
+using System.Collections.Generic;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        bool hiring,choosing,transfers,confirmDismiss,course;
+        int payDraft,shiftDraft,candidatePage,candidateId,candidateRevision=-1;
+        readonly List<Citizen> applicants=new List<Citizen>();
+
+        void StaffChanged(){
+            view.Changed();
+            RefreshMap();
+            ReadRoster();
+        }
+
+        void EditEmployee(float x,float y,Citizen c,Operations report){
+            void Note(int dy,string caption)=>Txt(R(x,y+dy,306,24),caption,13,Muted);
+            void Row(int dy,string label,string value,Color color){
+                Txt(R(x,y+dy,154,26),label,14,Muted);
+                Txt(R(x+144,y+dy,162,26),value,14,color,true,2);
+            }
+            if(confirmDismiss){
+                Txt(R(x,y+88,306,35),"Dismiss "+c.Name+"?",18,White,true);
+                Note(142,"This ends the contract and any training.");
+                Note(169,"Hiring switches to manual so the position");
+                Note(194,"stays open until you choose a replacement.");
+                Note(233,"They can seek work again in three days.");
+                Row(289,"Payroll reduction","$"+c.Salary.ToString("N0")+" / mo",Mint);
+                Row(321,"Output lost",c.ShiftMinutes+" min / day",Gold);
+                if(Button(R(x,y+444,147,38),"Cancel"))confirmDismiss=false;
+                if(Button(R(x+155,y+444,151,38),"Confirm firing")){
+                    if(sim.Dismiss(selected,c.Id)){
+                        employeeId=0;hiring=true;showEfficiency=false;choosing=false;
+                        StaffChanged();
+                    }
+                    confirmDismiss=false;
+                }
+                return;
+            }
+            var draft=sim.PreviewContract(c,payDraft,shiftDraft,course);
+            Row(71,"Salary / month","$"+draft.Salary.ToString("N0")+"  ("+(payDraft>0?"+":"")+payDraft+"%)",Mint);
+            if(Button(R(x,y+102,88,32),"−5%"))payDraft=Max(-30,payDraft-5);
+            if(Button(R(x+95,y+102,116,32),"Standard"))payDraft=0;
+            if(Button(R(x+218,y+102,88,32),"+5%"))payDraft=Min(50,payDraft+5);
+            bool clinic=c.Employer==Kind.Clinic;
+            Note(147,"Shift start   ·   8 hours");
+            for(int i=0;i<4;i++){
+                string label=i==0?"Auto":i==2?"08:00":i==1?(clinic?"00:00":"06:00"):(clinic?"16:00":"12:00");
+                if(Button(R(x+i*78,y+174,72,33),label,shiftDraft==i))shiftDraft=i;
+            }
+            if(c.Career.Lessons>0)Note(222,"In training   ·   "+c.Career.Lessons+" shifts left");
+            else if(c.Grade==2)Note(222,"Senior grade   ·   Training complete");
+            else if(Button(R(x,y+221,306,33),course?"Training selected   ·   Undo":"Train for 5 shifts",course))course=!course;
+            if(c.Grade!=2)Note(258,"+5 practice per shift   ·   −20 output pts");
+            Fill(R(x,y+292,306,1),Line);
+            string Change(int a,int b)=>a==b?a+"%":a+"%  →  "+b+"%";
+            Row(301,"Satisfaction",Change(c.Satisfaction,draft.Satisfaction),Mint);
+            Row(328,"Quit risk / day",Change(c.QuitRisk,draft.QuitRisk),draft.QuitRisk>0?Gold:White);
+            Row(355,"Shift efficiency",Change(c.Productivity,draft.Productivity),White);
+            var crew=report.Crew;
+            int before=crew.Efficiency;
+            crew.Output+=draft.Productivity-c.Productivity;
+            Row(382,"Building estimate",Change(before,crew.Efficiency),Mint);
+            if(Button(R(x,y+444,86,38),"Cancel"))workTab=0;
+            if(Button(R(x+93,y+444,86,38),"Fire…"))confirmDismiss=true;
+            if(Button(R(x+186,y+444,120,38),"Apply",true)){
+                if(sim.SetContract(selected,c.Id,payDraft,shiftDraft,course))StaffChanged();
+                workTab=0;
+            }
+        }
+
+        void CandidatesPanel(float x,float y,Operations report){
+            if(candidateRevision!=sim.Revision){
+                sim.Candidates(selected,transfers,applicants);
+                candidateRevision=sim.Revision;
+            }
+            if(candidateId!=0){
+                int index=applicants.FindIndex(a=>a.Id==candidateId);
+                if(index<0){candidateId=0;return;}
+                var person=applicants[index];
+                var offer=sim.Offer(selected,person);
+                Portrait(x,y,50,StreetActor.Look(person));
+                Txt(R(x+62,y,242,27),person.Name,18,White,true);
+                Txt(R(x+62,y+27,242,23),transfers?"Transfer from "+Location(person.Work):"Available to hire",14,Mint);
+                void Pair(int dy,string label,string value){
+                    Txt(R(x,y+dy,150,28),label,14,Muted);
+                    Txt(R(x+144,y+dy,162,28),value,14,White,true,2);
+                }
+                Pair(94,"Qualification",offer.GradeName);
+                Pair(130,"Practice",offer.Career.Practice+" shifts");
+                Pair(166,"Monthly salary","$"+offer.Salary.ToString("N0"));
+                Pair(202,"Starting shift",report.Kind==Kind.Clinic?ClockText(offer.Shift*480):"Automatic");
+                Pair(238,"Open positions",report.Crew.Vacancies.ToString());
+                Fill(R(x,y+286,306,1),Line);
+                Txt(R(x,y+311,306,25),transfers?"This leaves their current position.":"This fills one open position.",14,transfers?Gold:Mint);
+                Txt(R(x,y+340,306,25),"Adjust pay and hours after hiring.",13,Muted);
+                if(Button(R(x,y+444,146,38),"‹  Candidates"))candidateId=0;
+                if(Button(R(x+154,y+444,152,38),transfers?"Transfer":"Hire",true)){
+                    if(sim.Recruit(selected,person.Id,person.Work)){
+                        choosing=hiring=false;employeeId=person.Id;workTab=staffFilter=0;
+                        StaffChanged();
+                    }
+                    candidateId=0;candidateRevision=-1;
+                }
+                return;
+            }
+            void Filter(int dx,bool employed,string label){
+                if(Button(R(x+dx,y,149,33),label,transfers==employed) && transfers!=employed){
+                    transfers=employed;candidatePage=0;candidateRevision=-1;
+                }
+            }
+            Filter(0,false,"Job seekers");Filter(157,true,"Transfers");
+            Txt(R(x,y+48,306,24),applicants.Count+" eligible   ·   "+report.Crew.Vacancies+" open positions",14,Muted);
+            if(applicants.Count==0){
+                Txt(R(x,y+184,306,27),"No eligible candidates here.",15,White,true,1);
+                Txt(R(x,y+216,306,27),transfers?"Check the road connection and utilities.":"Try transfers from other workplaces.",13,Muted,false,1);
+            }
+            const int size=5;
+            int pages=Max(1,(applicants.Count+size-1)/size);
+            candidatePage=Clamp(candidatePage,0,pages-1);
+            for(int k=0;k<size && candidatePage*size+k<applicants.Count;k++){
+                var c=applicants[candidatePage*size+k];
+                Rect r=R(x,y+84+60*k,306,54);
+                Fill(r,r.Contains(mouseUI)?Solid(0x305265):Soft,9);
+                Portrait(x+7,r.y+7,40,StreetActor.Look(c));
+                Txt(R(x+58,r.y+4,224,23),c.Name,15,White,true);
+                Txt(R(x+58,r.y+26,240,22),sim.Offer(selected,c).GradeName+"   ·   "+(transfers?c.Occupation:"Available"),13,Muted);
+                if(Action(r,"Review offer"))candidateId=c.Id;
+            }
+            if(pages>1){
+                if(Button(R(x,y+393,47,31),"‹"))candidatePage=(candidatePage+pages-1)%pages;
+                Txt(R(x+54,y+393,198,31),(candidatePage+1)+" / "+pages,14,Muted,true,1);
+                if(Button(R(x+259,y+393,47,31),"›"))candidatePage=(candidatePage+1)%pages;
+            }
+            if(Button(R(x,y+444,306,38),"‹  Hiring"))choosing=false;
+        }
+    }
+}

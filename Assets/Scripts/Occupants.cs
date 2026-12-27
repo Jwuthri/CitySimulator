@@ -30,7 +30,7 @@ namespace Haven
         }
 
         void ListOccupants(bool jobs){
-            employeeId=staffFilter=0;showEfficiency=false;rosterJobs=jobs;rosterPage=0;panel=Panel.Occupants;ReadRoster();
+            employeeId=staffFilter=0;hiring=choosing=showEfficiency=false;rosterJobs=jobs;rosterPage=0;panel=Panel.Occupants;ReadRoster();
         }
         void OccupantPanel(float x,float y){
             ReadRoster();

@@ -10,19 +10,32 @@ namespace Haven
     {
         bool originalPlants;
 
-        // Each invocation starts a fresh Port Azure game. Only the renderer changes.
-        IEnumerator PlantFlight(){
+        // Each invocation starts a fresh game. Only the renderer changes.
+        IEnumerator PlantFlight(bool dense){
             rate=1;hideUI=true;clock=11.6f;cycle=false;
             Application.targetFrameRate=-1;
             string dir=Path.Combine(Application.temporaryCachePath,"PlantQA");
             Directory.CreateDirectory(dir);
             string version=originalPlants?"Before":"After";
             Debug.Log($"PlantQA {version} {Screen.width}x{Screen.height} vSync={QualitySettings.vSyncCount} {dir}");
+            Debug.Log($"PlantQA {city} population={sim.Stats.Population} employed={sim.Stats.Employed} bus={sim.Stats.BusRiders} metro={sim.Stats.MetroRiders} households={sim.Market.Households}");
+            if(dense && (city!=DenseName||sim.Stats.Population!=100000||sim.Stats.BusRiders<=0||sim.Stats.MetroRiders<=0)){
+                Debug.LogError("Unexpected Eastbank scenario");Application.Quit(1);yield break;
+            }
             var plots=new[]{"Street","Garden","Block","District","City","FastDays"};
             void Shot(int k,float u){
-                Vector3 target=Grid.Pos(60,51);
+                Vector3 target=dense?Grid.Pos(101,79):Grid.Pos(60,51);
                 float orbit=Mathf.Sin(u*Mathf.PI*2);
-                switch(k){
+                if(dense){
+                    switch(k){
+                        case 0:focus=target+new Vector3(6f,2.8f,1f);angle=33+orbit*13;tilt=6;distance=17;break;
+                        case 1:focus=Grid.Pos(102,79)+Vector3.up*3;angle=40+orbit*14;tilt=34;distance=34;break;
+                        case 2:focus=Grid.Pos(102,78)+Vector3.up*6;angle=-29+orbit*17;tilt=46;distance=112;break;
+                        case 3:focus=Grid.Pos(101,80)+Vector3.up*14;angle=-25+orbit*18;tilt=39;distance=475;break;
+                        case 4:focus=Grid.Pos(115,91);angle=16+orbit*16;tilt=56;distance=2350;break;
+                        default:focus=Grid.Pos(101,80)+Vector3.up*14;angle=-25+orbit*18;tilt=39;distance=475;break;
+                    }
+                }else switch(k){
                     case 0:focus=target+new Vector3(-3.8f,2.64f,-6.9f);angle=-28+orbit*16;tilt=8;distance=13;break;
                     case 1:focus=target+Vector3.up*3;angle=-16+orbit*26;tilt=32;distance=37;break;
                     case 2:focus=Grid.Pos(59,52)+Vector3.up*4;angle=22+orbit*23;tilt=42;distance=102;break;
@@ -60,8 +73,8 @@ namespace Haven
                 File.WriteAllLines(Path.Combine(dir,plots[k]+version+".txt"),
                     Array.ConvertAll(ms,x=>x.ToString("F5",CultureInfo.InvariantCulture)));
                 double total=0;foreach(double f in ms)total+=f;
-                Debug.Log($"PlantQA {plots[k]} {version} fps={frames*1000/total:F2} simSeconds={elapsed*3600:F2} days={wallet.Day-day} peakActors={actors} {view.PlantStats()}");
-                if(Pace!=1||elapsed<=0||fastDays&&wallet.Day==day){
+                Debug.Log($"PlantQA {plots[k]} {version} fps={frames*1000/total:F2} simSeconds={elapsed*3600:F2} days={wallet.Day-day} population={sim.Stats.Population} peakActors={actors} {view.PlantStats()}");
+                if(Pace!=1||(dense&&!fastDays&&sim.Stats.Population!=100000)||elapsed<=0||fastDays&&wallet.Day==day){
                     Debug.LogError("PlantQA simulation did not advance");Application.Quit(1);yield break;
                 }
             }

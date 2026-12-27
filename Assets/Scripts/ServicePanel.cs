@@ -144,7 +144,7 @@ namespace Haven
                     }
                 }else{
                     Pair("Land value",t.value+" / 100",detail==7?Mint:White);
-                    Pair("Traffic",t.traffic+"%",detail==8?Mint:White);
+                    Pair("Traffic",(t.kind==Kind.Road?sim.Congestion(selected,localTime*60):t.traffic)+"%",detail==8?Mint:White);
                     Pair("Pollution",t.pollution+"%",detail==9?Mint:White);
                     Pair("Local mood",t.mood+"%",MoodColor(t.mood));
                 }

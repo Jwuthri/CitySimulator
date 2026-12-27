@@ -113,6 +113,11 @@ namespace Haven
                     actor.Forward=Quaternion.AngleAxis(direction*SmoothStep(0,1,InverseLerp(2.4f,5.6f,reverse)),Vector3.up)*bay.forward;
                 }
             }
+            if(lot.decks>1 && bay.floor>0 && d>=0){
+                float look=walking?.32f:1.25f;
+                var tangent=(path.Point(d+look)-path.Point(d-look)).normalized;
+                actor.Grade=arriving?tangent.y:-tangent.y;
+            }
             // Separate physical position from reservation and destination.
             // A remote walker may cross several blocks in either direction.
             actor.Tile=Cell(actor.Position);
@@ -129,10 +134,11 @@ namespace Haven
             foreach(var v in stays)if(v.Here(minute))n++;
             return n;
         }
-        internal ParkingVisit Next(float now,bool arrival){
+        internal ParkingVisit Next(float now,bool arrival,int level=-1){
             ParkingVisit next=null;
             float best=float.MaxValue;
             foreach(var stay in stays){
+                if(level>=0 && stay.bay.floor!=level)continue;
                 float start=arrival?stay.Enter:stay.Leave;
                 float end=arrival?stay.arrival:stay.departure;
                 float delay=now>=end?start+1440-now:Max(0,start-now);

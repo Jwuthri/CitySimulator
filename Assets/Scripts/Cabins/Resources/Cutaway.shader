@@ -8,13 +8,45 @@ Shader "Haven/Cutaway" {
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
-            struct Inputs { float4 vertex:POSITION; float3 normal:NORMAL; half4 color:COLOR; };
+            struct Inputs { float4 vertex:POSITION; float3 normal:NORMAL; half4 color:COLOR; float3 joints:TEXCOORD0; };
             struct Outputs { float4 screenPos:SV_POSITION; float3 localPos:TEXCOORD0; half3 n:TEXCOORD1; half4 color:COLOR; };
             sampler2D _Heights;
             float4 _Anchor, _RoomBounds, _Visitor, _SunAngle;
             float _Evening, _Passage;
+            // Per-resident gesture. A zero height leaves all ordinary meshes
+            // on the unmodified path, including outdoor shared walking poses.
+            float4 _Conversation;
+            float2 bend(float2 p, float angle) {
+                float sn,cs; sincos(angle,sn,cs);
+                return float2(cs*p.x-sn*p.y,sn*p.x+cs*p.y);
+            }
+            void pose(inout float3 p,inout float3 n,float3 joints) {
+                float h=_Conversation.w;
+                if(abs(joints.x)>.0001) {
+                    float side=sign(joints.x);
+                    float amount=(side>0?_Conversation.x:_Conversation.y)*abs(joints.x);
+                    float2 elbow=float2(1.001*h,-.05*h);
+                    float2 shoulder=float2(1.274*h,.004*h);
+                    // Flex forearm first. Then lift the upper arm and swing it
+                    // slightly out, rotating the normals with both links.
+                    float flex=-1.52*amount*joints.y;
+                    float lift=-.64*amount;
+                    p.yz=elbow+bend(p.yz-elbow,flex);
+                    p.yz=shoulder+bend(p.yz-shoulder,lift);
+                    n.yz=bend(n.yz,lift+flex);
+                    float2 pivot=float2(.203*h*side,shoulder.x);
+                    p.xy=pivot+bend(p.xy-pivot,side*.41*amount);
+                    n.xy=bend(n.xy,side*.41*amount);
+                } else if(joints.z>0) {
+                    float angle=_Conversation.z*joints.z;
+                    float2 neck=float2(1.38*h,.017*h);
+                    p.yz=neck+bend(p.yz-neck,angle);
+                    n.yz=bend(n.yz,angle);
+                }
+            }
             Outputs vert(Inputs i) {
                 Outputs o;
+                if(_Conversation.w>0)pose(i.vertex.xyz,i.normal,i.joints);
                 o.screenPos=UnityObjectToClipPos(i.vertex);
                 o.localPos=mul(unity_ObjectToWorld,i.vertex).xyz-_Anchor.xyz;
                 o.n=UnityObjectToWorldNormal(i.normal);
