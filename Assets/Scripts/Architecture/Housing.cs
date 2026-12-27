@@ -221,12 +221,12 @@ namespace Haven
                     Panel(o,0,i*3.1f,2.28f,d*.5f+.085f,2.8f,.092f,line);
                 }
             }
-            B(0,2.96f,front-.8f,5.31f,.18f,2.06f,g.riverside?C(0x34424a):cladding);
+            B(0,2.96f,front-.8f,5.31f,.18f,2.06f,g.urbanSurfaces?C(0x34424a):cladding);
             B(0,.17f,front-.73f,4.9f,.32f,1.84f,Stucco);
             if (Fine)
             {
                 Lobby(0,front,.33f,2.56f,line);
-                if(g.riverside){
+                if(g.urbanSurfaces){
                     // Thin oak reveals in the gap between lobby doors and side lights.
                     for(int side=-1;side<=1;side+=2){
                         Panel(o,0,side*1.515f,1.58f,d*.5f+.112f,.39f,2.5f,C(0xb57848));

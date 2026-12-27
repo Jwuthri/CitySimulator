@@ -11,6 +11,8 @@ namespace Haven
     {
         readonly Transform root;
         readonly Material finish=new Material(Resources.Load<Shader>("AtlasGeometry"));
+        readonly Material streetFinish;
+        Material FinishFor(int lod)=>lod==1 && streetFinish ? streetFinish : finish;
         readonly Tile[] tiles;
         readonly RealRegion source;
         readonly Geo geometry=new Geo();
@@ -23,7 +25,13 @@ namespace Haven
         readonly Geo monument;
         readonly Transform monumentTransform;
         readonly int landmarkLot;
-        public RegionView(Transform parent,Tile[] lots,Material city,float[] heights){
+        public RegionView(Transform parent,Tile[] lots,Material city,float[] heights,Material surfaces){
+            if(surfaces){
+                streetFinish=new Material(finish);
+                streetFinish.EnableKeyword("URBAN_SURFACES");
+                foreach(string key in new[]{"_Asphalt","_Aggregate","_Pavers","_Concrete","_Brick"})
+                    streetFinish.SetTexture(key,surfaces.GetTexture(key));
+            }
             tiles=lots;root=parent;source=Current;
             if(source.world==9)FindPlatforms();
             if(source.world==5||source.world==8||source.world==10||source.world==11){
@@ -146,6 +154,7 @@ namespace Haven
                     var restore=previous[i];previous[i]=null;retained-=MeshBytes(restore);
                     Remember(i);
                     if(!shown[i]){filters[i].gameObject.SetActive(true);shown[i]=true;}
+                    filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
                     meshes[i]=restore;detail[i]=(byte)lod;filters[i].sharedMesh=restore;
                     continue;
                 }
@@ -188,8 +197,11 @@ namespace Haven
                     ready=geometry;
                 }
                 Mesh m=ready.Bake();m.UploadMeshData(true);
-                if(!filters[i])filters[i]=Create("Map district "+i,finish);
-                else if(!shown[i])filters[i].gameObject.SetActive(true);
+                if(!filters[i])filters[i]=Create("Map district "+i,FinishFor(lod));
+                else{
+                    if(detail[i]!=lod)filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
+                    if(!shown[i])filters[i].gameObject.SetActive(true);
+                }
                 if(dirty[i]){if(meshes[i])Object.Destroy(meshes[i]);}
                 else Remember(i);
                 detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
@@ -205,6 +217,7 @@ namespace Haven
             foreach(Mesh m in meshes)if(m)Object.Destroy(m);
             foreach(var train in platforms)if(train!=null)Object.Destroy(train.carriage);
             if(landmark)Object.Destroy(landmark);
+            if(streetFinish)Object.Destroy(streetFinish);
             Object.Destroy(finish);
         }
     }

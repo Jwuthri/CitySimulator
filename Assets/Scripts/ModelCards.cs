@@ -120,7 +120,12 @@ namespace Haven
                 cache.Add(key,target);
             }
             target.Create();
-            Pose(new Tile {kind=k,level=design==3 ? 3 : 1,design=design,income=income},SampleSeed(k,design),0,0);
+            var sample=new Tile {kind=k,level=design==3 ? 3 : 1,design=design,income=income};
+            if(Catalog.Venue(sample)){
+                var size=Footprint.DefaultSize(k,design);
+                sample.lotWidth=(byte)size.x;sample.lotDepth=(byte)size.y;
+            }
+            Pose(sample,SampleSeed(k,design),0,0);
             Render(target);
             return target;
         }

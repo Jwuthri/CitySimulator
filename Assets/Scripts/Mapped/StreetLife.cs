@@ -21,7 +21,21 @@ namespace Haven
             var b=a+along*w;
             var skyPane=C(0x7399ae,Pane.a);
             var lowPane=C(0x1d384c,Pane.a);
-            g.Quad(a,a+Vector3.up*2.79f,b+Vector3.up*2.79f,b,lowPane,skyPane,skyPane,lowPane);
+            // Atlas tags 24 and 25 carry the door and timber jamb coordinates.
+            var upDoor=Vector3.up*2.79f;
+            Patch(g,a,a+upDoor,b+upDoor,b,Surface(0x416577,24));
+            if(!shop && w>=1.45f){
+                for(int side=-1;side<=1;side+=2){
+                    var edge=(side<0?a:b)+outwards*.023f;
+                    var left=edge-along*.075f;
+                    var right=edge+along*.075f;
+                    Patch(g,left,left+upDoor,right+upDoor,right,Surface(0xb57848,25));
+                    Panel(g,p+outwards*.11f+Vector3.up*1.11f+along*(side*.14f),along,.044f,.82f,C(0xe9c287));
+                }
+                var pad=b+outwards*.036f+Vector3.up*1.43f;
+                Panel(g,pad,along,.135f,.26f,Dark);
+                Panel(g,pad+outwards*.009f,along,.09f,.045f,Light);
+            }
             var vertical=Vector3.up;
             var door=p+outwards*.094f;
             Panel(g,door+vertical*1.395f,along,.1f,2.79f,Dark);
@@ -388,7 +402,7 @@ namespace Haven
                     RiversideMarket(g,f,b,-dir,length,lod,seed);
                 Vector3 al=a-n0*half,ar=a+n0*half,bl=b-n1*half,br=b+n1*half;
                 if(lod==Far || path)
-                    g.Quad(al,bl,br,ar,C(shade));
+                    g.Quad(al,bl,br,ar,path && lod==Close ? Surface(shade,Path):C(shade));
                 else
                 {
                     // Red encodes segment length in half metres. Long lines
@@ -419,8 +433,8 @@ namespace Haven
                         var ql=b-n1*(half+1.34f)+drop;
                         var pr=a+n0*(half+1.34f)+drop;
                         var qr=b+n1*(half+1.34f)+drop;
-                        g.Quad(pl,ql,bl+drop,al+drop,Stone);
-                        g.Quad(ar+drop,br+drop,qr,pr,Stone);
+                        g.Quad(pl,ql,bl+drop,al+drop,Surface(0xc7bca7,Path));
+                        g.Quad(ar+drop,br+drop,qr,pr,Surface(0xc7bca7,Path));
                     }
 
                     while(marker<travelled+length)

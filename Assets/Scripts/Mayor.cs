@@ -31,7 +31,7 @@ namespace Haven
             public Vector3 focus;
             public float angle, tilt, distance, clock;
         }
-        enum Panel { None, City, Budget, Census, Goals, Layers, Inspect, Parking, Renovate, Rail, Buses, People, Person, Projects, Study, Street, Occupants, Operations, Care, Metro, Housing, Family, Property, Help, New, Load, Restore, Legacy, Workshop, ImportStreets, ImportAtlas, Sources, Quit }
+        enum Panel { None, Overview, City, Budget, Census, Goals, Layers, Inspect, Parking, Renovate, Rail, Buses, People, Person, Projects, Study, Street, Occupants, Operations, Care, Metro, Housing, Family, Property, Help, New, Load, Restore, Legacy, Workshop, ImportStreets, ImportAtlas, Sources, Quit }
         enum Layer { Natural, Zones, Traffic, Power, Water, Value, Pollution, Health, Education, Parks }
         class Edit
         {
@@ -197,9 +197,9 @@ namespace Haven
             vessel=-1;rosterRevision=-1;subject=pressed=pointed=default;following=subjectVisible=false;pressedLot=-1;streetCycle=0;
             view=null;
             PlaceCamera();
-            bool riverside=city==DenseName && Bay.Delta && !RealRegion.Active &&
-                Array.IndexOf(Environment.GetCommandLineArgs(),"-originalSurfaces")<0;
-            view=new HarborView(tiles,cam,!originalPlants,riverside){quality=!quick};
+            bool detailedSurfaces=Array.IndexOf(Environment.GetCommandLineArgs(),"-originalSurfaces")<0;
+            bool pilotOnly=city==DenseName && Array.IndexOf(Environment.GetCommandLineArgs(),"-pilotSurfaces")>=0;
+            view=new HarborView(tiles,cam,!originalPlants,detailedSurfaces,pilotOnly){quality=!quick};
             var routes=data?.lines;
             if(starter&&RealRegion.Active)routes=source.Buses();
             else if(starter&&Bay.World!=0){
@@ -495,7 +495,7 @@ namespace Haven
             if(p==Panel.Family)householdDetails=false;
             EndHousingLayer();
             hideUI=false;Cancel();panel=panel==p?Panel.None:p;selected=-1;
-            if(p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
+            if(p==Panel.Overview||p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
             else Preview();
         }
         void Region(){

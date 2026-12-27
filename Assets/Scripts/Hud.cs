@@ -190,7 +190,8 @@ namespace Haven
 
         void Header(){
             Card(R(22,20,379,66));
-            Icon(11,58,53,34,White);
+            Fill(R(36,32,42,42),Selected,12);
+            Icon(11,57,53,27,Mint);
             Txt(R(91,30,136,24),city,city.Length>11?16:20,White,true);
             int d=wallet.Day;
             Txt(R(92,53,121,21),$"{1+d%30:00} {Months[d/30%12]} {2026+d/360}",13,Muted,true);
@@ -217,8 +218,8 @@ namespace Haven
                 }
                 if(close&&fastDays)Txt(R(102,99,98,34),"City time",14,Muted,true,1);
                 var toggle=R(close?205:104,101,126,30);
-                Fill(toggle,fastDays&&!StreetTime?Gold:Solid(0x293c37),4);
-                Txt(toggle,StreetTime?"Street time":fastDays?"Days fast   ON":"Days fast   OFF",13,fastDays&&!StreetTime?Ink:Mint,true,1);
+                Fill(toggle,fastDays&&!StreetTime?Gold:Solid(0x204449),9);
+                Txt(toggle,StreetTime?"Street time":fastDays?"Fast days   ON":"Fast days   OFF",13,fastDays&&!StreetTime?Ink:Mint,true,1);
                 if(Action(toggle,StreetTime?"Close street view for city time":fastDays?"Return to the daily clock":"Fast forward construction and the calendar")){
                     if(StreetTime){following=false;Close();fastDays=false;}
                     else fastDays=!fastDays;
@@ -229,13 +230,15 @@ namespace Haven
             float x=W-530;
             Card(R(x,20,508,66));
             void Metric(float left,int icon,string top,string bottom,Color sub){
-                Icon(icon,x+left+28,53,24,White);
-                Txt(R(x+left+51,30,133,24),top,18,White,true);
-                Txt(R(x+left+51,54,133,19),bottom,12,sub,true);
+                Icon(icon,x+left+28,53,23,icon==18?(s.Happiness<50?Rose:Mint):Muted);
+                Txt(R(x+left+48,30,131,24),top,top.Length>10?15:18,White,true);
+                Txt(R(x+left+48,54,131,19),bottom,12,sub,true);
             }
             Metric(3,20,"$"+wallet.Money.ToString("N0"),(s.Net>=0?"+$":"−$")+Abs(s.Net).ToString("N0")+" / mo",s.Net>=0?Mint:Rose);
-            Metric(184,19,s.Population.ToString("N0"),"Population",Muted);
+            Metric(184,19,s.Population.ToString("N0"),"Residents",Muted);
             Metric(331,18,s.Happiness+"%","Happiness",Muted);
+            Fill(R(x+379,74,68,3),Soft,2);
+            if(s.Happiness>0)Fill(R(x+379,74,s.Happiness*.68f,3),s.Happiness<50?Rose:Mint,2);
             Fill(R(x+183,35,1,36),Line);Fill(R(x+331,35,1,36),Line);
             if(Action(R(x,20,183,66),"Treasury & taxes  /  T"))Open(Panel.Budget);
             if(Action(R(x+184,20,265,66),"Open city statistics  /  C"))Open(Panel.Census);
@@ -387,6 +390,7 @@ namespace Haven
         }
         static readonly int[] RailDividers={46,179,256};
         void Sidebar(){
+            if(panel==Panel.Overview){OverviewSheet();return;}
             if(!railExpanded&&(panel==Panel.Metro||panel==Panel.Rail)){RailStrip();return;}
             float x=panel==Panel.Layers?22:W-373,y=100;
             if(explainMood&&(panel==Panel.Street||panel==Panel.Person)){Wellbeing(x,y);return;}
@@ -411,7 +415,7 @@ namespace Haven
             if(inspect&&tiles[selected].kind==Kind.Clinic&&tiles[selected].build==0)ht+=17;
             Card(R(x,y,351,ht));
             var t=tiles[Max(selected,0)];
-            string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
+            string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
             if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
             int icon=active==Panel.Goals?11:active==Panel.Layers?21:active==Panel.Census?28:active==Panel.Budget?20:(int)t.kind;
             Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);

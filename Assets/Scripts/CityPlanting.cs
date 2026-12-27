@@ -60,7 +60,7 @@ namespace Haven
 
         internal void FollowPlanting(bool on){
             SyncFollow(foliage,on);
-            SyncFollow(riverside,on);
+            SyncFollow(urbanSurfaces,on);
         }
 
         void SyncFollow(Material target,bool on){

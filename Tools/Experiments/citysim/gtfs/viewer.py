@@ -1,5 +1,6 @@
 """Local, read-only network explorer for the pinned timetable."""
 
+import csv
 import gzip
 import json
 import sys
@@ -96,6 +97,55 @@ def api(n, path, q):
 
 
 def serve(network, port=8765, launch=False):
+    root=network.path.parent
+    scenarios=("baseline","larger-buses")
+
+    @lru_cache(1)
+    def reports():
+        runs={}
+        for name in scenarios:
+            path=root/name/"report.json"
+            if path.is_file():
+                data=json.loads(path.read_text())
+                if data["meta"]["timetable"]==network.meta["sha256"]:
+                    if runs and data["meta"]!=next(iter(runs.values()))["meta"]:
+                        continue
+                    runs[name]=data
+        if not runs:
+            raise ValueError("No capacity run for this timetable. See the passenger guide in TRANSIT.md.")
+        zones=json.loads((root/"demand/zones.json").read_text())
+        for z in zones.values():
+            z.pop("stations")
+            z.update(transit_home=0,transit_work=0)
+        with (root/"demand/flows.csv").open() as f:
+            for r in csv.DictReader(f):
+                zones[r["home"]]["transit_home"]+=float(r["transit"])
+                zones[r["work"]]["transit_work"]+=float(r["transit"])
+        return {"zones":zones,"runs":runs}
+
+    @lru_cache(1)
+    def plans():
+        from .assignment import Plans
+        return Plans.load(network,root/"morning.npz")
+
+    @lru_cache(2)
+    def simulation(name):
+        from .capacity import Boarding
+        return Boarding.load(network,plans(),root/name)
+
+    def rider(name,i):
+        run=reports()["runs"][name]
+        match=next((item for item in run["examples"] if item["id"]==i),None)
+        result=match or simulation(name).passenger(i)
+        for leg in result["legs"]:
+            t=leg["actual"] or leg["planned"]
+            leg["points"]=segment(network.trip(t["trip"],True)["points"],leg["origin"],leg["destination"])
+        return result
+
+    @lru_cache(1)
+    def crowd_data():
+        return gzip.compress(json.dumps(reports(),separators=(",",":")).encode(),compresslevel=2)
+
     @lru_cache(1)
     def mapdata():
         return gzip.compress(
@@ -112,15 +162,22 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path=="/passengers.js":
+                    body=Path(__file__).with_name("passengers.js").read_bytes()
+                    mimetype="application/javascript; charset=utf-8"
                 elif url.path == "/network":
                     body = mapdata()
                     zipped = True
+                elif url.path=="/crowding":
+                    body=crowd_data()
+                    zipped=True
                 else:
                     args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                    payload=rider(args["scenario"],int(args["id"])) if url.path=="/rider" else api(network,url.path,args)
                     body = json.dumps(
-                        api(network, url.path, args), ensure_ascii=False, allow_nan=False
+                        payload, ensure_ascii=False, allow_nan=False
                     ).encode()
-            except (KeyError, ValueError) as exc:
+            except (KeyError, ValueError, FileNotFoundError, ImportError) as exc:
                 code = 400
                 body = json.dumps({"error": str(exc)}).encode()
             self.send_response(code)

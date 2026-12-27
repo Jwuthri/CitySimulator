@@ -1,5 +1,12 @@
 Shader "Haven/AtlasGeometry"
 {
+    Properties {
+    _Asphalt ("Weathered asphalt", 2D)="white"{}
+    _Aggregate ("Asphalt grain", 2D)="white"{}
+    _Pavers ("Paving slabs", 2D)="white"{}
+    _Concrete ("Concrete panels", 2D)="white"{}
+    _Brick ("Brickwork", 2D)="white"{}
+}
     SubShader
     {
         Tags { "RenderType"="Opaque" "Queue"="Geometry" }
@@ -14,6 +21,11 @@ Shader "Haven/AtlasGeometry"
             #include "UnityCG.cginc"
             #include "AutoLight.cginc"
             #include "../../../Resources/Harbor.cginc"
+
+            #pragma multi_compile_local_fragment __ URBAN_SURFACES
+            #ifdef URBAN_SURFACES
+            #include "../../../Resources/UrbanSurfaces.cginc"
+            #endif
 
             struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; };
             struct v2f
@@ -34,8 +46,8 @@ Shader "Haven/AtlasGeometry"
                 float payload=floor(v.color.a*255+.5);
                 float code=floor(payload*.25);
                 float uv=payload-code*4;
-                o.tag=float3(frac(uv*.5)*2,floor(uv*.5),payload>=96 ? 0:code);
-                o.tint=half4(v.color.rgb,payload>=96 ? v.color.a:0);
+                o.tag=float3(frac(uv*.5)*2,floor(uv*.5),payload>=104 ? 0:code);
+                o.tint=half4(v.color.rgb,payload>=104 ? v.color.a:0);
                 TRANSFER_SHADOW(o)
                 return o;
             }
@@ -92,10 +104,23 @@ Shader "Haven/AtlasGeometry"
                 half head=rule(st.y-.202,.013,pixel.y);
                 half sill=rule(st.y+aperture.y+.028,.036,pixel.y);
                 half3 glass=lerp(half3(.104,.204,.258),half3(.36,.508,.54),room);
+                if(style==8)glass=paint*lerp(.66,1.065,room);
+                #ifdef URBAN_SURFACES
+                // Keep surveyed bay widths and each city's wall palette.
+                if(style!=8 && style!=2){
+                    bool brickStyle=(style==3 || style==4 || style==11);
+                    half3 finish=urbanFinish(paint,wp,n,brickStyle?5:6);
+                    if(brickStyle)finish*=paint*half3(1.42,1.98,2.19);
+                    paint=lerp(paint,finish,.70h);
+                }
+                if(pane>.01 && fine>.1){
+                    half light=0;
+                    glass=urbanPane(glass,half3(st/(2*aperture)+.5,7+room*.46875),wp,n,light);
+                }
+                #endif
                 if(style==8)
                 {
                     // Aluminum mullions, two-tone spandrels and a cooler crown.
-                    glass=paint*lerp(.66,1.065,room);
                     // Reflect a broad band of sky over a darker street canyon.
                     glass*=lerp(.68,1.12,smoothstep(0,86,wp.y));
                     paint=lerp(paint*.57,half3(.845,.899,.92),rule(abs(st.x)-.48,.061,pixel.x));
@@ -208,7 +233,7 @@ Shader "Haven/AtlasGeometry"
                 return paint*(1+(grain-.5)*.085*close);
             }
 
-            half3 pavement(float2 uv,half3 payload,float code)
+            half3 pavement(float2 uv,half3 payload,float code,float3 wp)
             {
                 float x=uv.x-.5;
                 float w=max(fwidth(x),.0001);
@@ -223,6 +248,9 @@ Shader "Haven/AtlasGeometry"
                     return lerp(half3(.509,.484,.437)*(1-.229*ties*detail),half3(.263,.284,.31),tracks);
                 }
                 half3 tar=code==17 ? half3(.417,.438,.456) : half3(.335,.382,.42);
+                #ifdef URBAN_SURFACES
+                tar=urbanFinish(tar,wp,half3(0,1,0),1)*(code==17?1.12h:1.0h);
+                #endif
                 half curb=rule(abs(x)-.478,.02,w);
                 half paint=rule(abs(x)-.432,.015,w);
                 half stripe=rule(frac(phase)-.5,.228,dy);
@@ -266,7 +294,18 @@ Shader "Haven/AtlasGeometry"
                     paint=lerp(paint,half3(.116,.212,.258),glazing);
                     glow=glazing*step(.48,salt(floor(i.wp.xz*.2)));
                 }
-                else if(code>=17) paint=pavement(i.tag.xy,paint,code);
+                else if(code==22){
+                    #ifdef URBAN_SURFACES
+                    paint=urbanFinish(paint,i.wp,n,3);
+                    #endif
+                }
+                else if(code==24 || code==25){
+                    glow=code==24?.25h:0;
+                    #ifdef URBAN_SURFACES
+                    paint=urbanPane(paint,half3(i.tag.xy,code-16),i.wp,n,glow);
+                    #endif
+                }
+                else if(code>=17) paint=pavement(i.tag.xy,paint,code,i.wp);
 
                 half shadow=SHADOW_ATTENUATION(i);
                 half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);

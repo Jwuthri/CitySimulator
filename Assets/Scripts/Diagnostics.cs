@@ -252,7 +252,7 @@ namespace Haven
             if(eye.y<view.heights[roof])Debug.LogError("Camera clearance failed");
             distance=37;tilt=27;angle=89;focus=Grid.Pos(47,58)+new Vector3(0,1.8f,-3.2f);PlaceCamera();
             yield return Photo("Station");
-            yield return Press((W-129-482)*.5f+147,51);
+            yield return Press((W-129-482)*.5f+202,51);
             if(panel!=Panel.Metro||sim.Stats.MetroRiders<1)Debug.LogError("Metro planner failed");
             angle=-20;tilt=61;distance=560;focus=Grid.Pos(56,58);PlaceCamera();
             yield return Photo("MetroStrip");
@@ -289,7 +289,7 @@ namespace Haven
                 yield return Photo("MetroRider");
             }
             Close();
-            yield return Press((W-129-482)*.5f+338,51);
+            yield return Press((W-129-482)*.5f+358,51);
             if(panel!=Panel.Housing||sim.Market.Households==0)Debug.LogError("Market button failed");
             bool aid=wallet.HousingAid;
             yield return Press(W-208,464);
@@ -434,6 +434,15 @@ namespace Haven
             ok &= wallet.TransitPass && sim.Stats.Policies>0;
             yield return Press(W-437,53);
             ok &= panel==Panel.None;
+            yield return Press((W-129-482)*.5f+46,51);
+            ok &= panel==Panel.Overview;
+            focus=goal;distance=goalDistance;tilt=goalTilt;angle=goalAngle;PlaceCamera();
+            noticeEnd=0;
+            yield return Photo("CityOverview");
+            yield return Press(W-78,464);
+            ok &= tool==5&&design[5]==4&&Preferred(5)==new Vector2Int(5,4);
+            yield return Photo("Venues");
+            PickTool(0);
             yield return Press(W/2,H-59);
             ok &= dockMenu==2;
             yield return Photo("Zoning");
@@ -567,6 +576,34 @@ namespace Haven
                 yield return Photo("Crossbay");
                 CheckRideSeats();CheckWalks(false);
                 yield return TransferFlight(Photo,false);
+            }
+            // Exercise all venue footprints in an empty sandbox, including save validation.
+            Begin(false);Close();rate=0;
+            int venueLot=-1;
+            for(int z=40;z<120&&venueLot<0;z++)for(int x=40;x<120;x++){
+                if(CheckSite(new Footprint(x-2,z-1,5,4))==null){venueLot=Grid.Index(x,z);break;}
+            }
+            if(venueLot<0)Debug.LogError("Venue site search failed");
+            else for(int d=4;d<=Catalog.LastParkDesign;d++){
+                PickTool(5);design[5]=d;preferredSize[5]=default;
+                anchor=hover=venueLot;
+                int money=wallet.Money;
+                Commit();anchor=-1;
+                var site=tiles[venueLot];
+                if(!Catalog.Venue(site)||site.design!=d||wallet.Money!=money-Catalog.Price(site)){
+                    Debug.LogError("Venue placement failed "+d+" "+problem);break;
+                }
+                Save(true);FinishSave();
+                if(ReadSave(FileName(true)).tiles[venueLot].design!=d)Debug.LogError("Venue save failed "+d);
+                for(int dayIndex=0;dayIndex<Catalog.Duration(site);dayIndex++)sim.Step();
+                view.Changed();view.Rebuild(true);PickTool(0);IndexOverview();
+                if(destinationCounts[d-3]!=1||destinations[d-3]!=venueLot)Debug.LogError("Venue highlight failed "+d);
+                if(d==4){
+                    focus=Footprint.At(venueLot,site).Center;distance=174;angle=-24;tilt=47;PlaceCamera();noticeEnd=0;
+                    yield return Photo("Stadium");
+                }
+                UndoEdit();
+                if(tiles[venueLot].kind!=Kind.Empty)Debug.LogError("Venue undo failed "+d);
             }
             Debug.Log("QA finished");
             Application.Quit();

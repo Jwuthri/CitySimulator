@@ -121,18 +121,18 @@ namespace Haven
             var o=V(x,floor,front);
             float w=width*.5f;
             float height=floor>.2f ? 2.43f : 2.74f;
-            if(g.riverside)frame=C(0x413e39);
+            if(g.urbanSurfaces)frame=C(0x413e39);
             Panel(o,0,0,height*.5f,.04f,width,height,Dark);
             for(int side=-1;side<=1;side+=2)
             {
                 float u=side*w*.5f;
-                Panel(o,0,u,1.23f,.065f,w-.15f,1.95f,g.riverside?C(0x416577,65):C(0x416577,118));
-                if(g.riverside)g.Glazing(8);
+                Panel(o,0,u,1.23f,.065f,w-.15f,1.95f,g.urbanSurfaces?C(0x416577,65):C(0x416577,118));
+                if(g.urbanSurfaces)g.Glazing(8);
                 Panel(o,0,u,(height+2.28f)*.5f,.07f,w-.15f,height-2.36f,C(0xffebb9,172));
                 Panel(o,0,u,.96f,.08f,w-.15f,.052f,Stone);
                 Panel(o,0,u,.81f,.08f,w-.15f,.027f,Stone);
                 Trim(o,0,side*(w-.046f),height*.5f,.095f,.112f,height,.22f,frame);
-                Trim(o,0,side*.14f,1.13f,.128f,.04f,g.riverside?.89f:.56f,.095f,g.riverside?C(0xe9c287):Gold);
+                Trim(o,0,side*.14f,1.13f,.128f,.04f,g.urbanSurfaces?.89f:.56f,.095f,g.urbanSurfaces?C(0xe9c287):Gold);
             }
             Trim(o,0,0,height+.045f,.12f,width+.15f,.14f,.28f,frame);
             Panel(o,0,0,height*.5f,.113f,.067f,height,Steel);

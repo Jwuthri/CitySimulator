@@ -76,7 +76,7 @@ namespace Haven
             return y;
         }
         public static Color32 C(int hex,byte glow=0) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,glow);
-        public void Clear() { riverside=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
+        public void Clear() { urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
         Vector3 P(Vector3 p) {
             p=Vector3.Scale(p,scale);
             return new Vector3(origin.x+p.x*cosine+p.z*sine, origin.y+p.y, origin.z+p.z*cosine-p.x*sine);
@@ -236,9 +236,9 @@ namespace Haven
             }
             return hit;
         }
-        // Only detailed riverside chunks encode material IDs in the color stream.
+        // Only detailed city chunks encode material IDs in the color stream.
         // Resolve the flat street and facade palette when rebuilding the block.
-        internal bool riverside;
+        internal bool urbanSurfaces;
 
         static byte Finish(Color32 c, float up){
             if(c.a!=0)return 0;
@@ -274,7 +274,7 @@ namespace Haven
             mesh.Clear();
             if(verts.Count>65534)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(verts); mesh.SetNormals(normals);
-            if(riverside){
+            if(urbanSurfaces){
                 for(int i=0;i<colors.Count;i++){
                     var c=colors[i];
                     byte id=Finish(c,normals[i].y);

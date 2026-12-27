@@ -189,7 +189,7 @@ namespace Haven
             var low=Shade(tint,.66f);
             g.Quad(p,p+up,p+up+x,p+x,low,sky,sky,low);
             // Skip full tower curtain walls. Their bays have their own mullions.
-            if(g.riverside && h<3.5f && w<5){
+            if(g.urbanSurfaces && h<3.5f && w<5){
                 int bay=face*913+Mathf.RoundToInt(u*17)+Mathf.RoundToInt(y*73);
                 g.Glazing(7+Pick(bay,16)/32f);
             }

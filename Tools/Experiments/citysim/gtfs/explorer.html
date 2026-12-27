@@ -135,6 +135,9 @@
       background: none;
       border: 0;
       color: #5c7283;
+      font-size: 13px;
+      width: auto;
+      flex: auto;
     }
     nav button.active {
       background: white;
@@ -341,6 +344,60 @@
     .hint {
       margin: 12px 0;
     }
+    .chip {
+      font-size: 12px;
+      color: #006e65;
+      padding: 6px 10px;
+      background: #e8f6f2;
+      border: 0;
+      width: auto;
+    }
+    .warn {
+      color: #a13b22;
+      font-weight: 600;
+    }
+    .timeline {
+      border-left: 3px solid #c3e6df;
+      padding-left: 12px;
+      margin-bottom: 18px;
+    }
+    .timeline p {
+      margin-top: 5px;
+    }
+    .metric {
+      display: flex;
+      justify-content: space-between;
+      margin: 6px 0;
+      gap: 10px;
+      color: #496578;
+      font-size: 13px;
+    }
+    .metric b {
+      color: #132f40;
+    }
+    .sample .panel {
+      padding-bottom: 8px;
+    }
+    .sample .dates {
+      display: none;
+    }
+    .sample #sample-header {
+      display: block;
+      color: #9fe5d9;
+    }
+    #sample-header {
+      display: none;
+    }
+    #rider-form {
+      display: flex;
+      gap: 6px;
+    }
+    #rider-form button {
+      width: auto;
+    }
+    #rider-form input {
+      margin: 0;
+    }
     @media (max-width: 760px) {
       main {
         grid-template-columns: auto;
@@ -396,12 +453,13 @@
         value="08:20"
       />
     </div>
+    <div id="sample-header"></div>
   </header>
   <main>
     <aside>
       <nav>
         <button id="lines" class="active">Lines</button><button id="board">Departures</button
-        ><button id="plan">Journey</button>
+        ><button id="plan">Journey</button><button id="crowd">Crowding</button>
       </nav>
       <div id="form" class="panel"></div>
       <div id="results" aria-live="polite"></div>
@@ -428,6 +486,7 @@
     >
   </footer>
   <datalist id="stations"></datalist>
+  <script src="/passengers.js"></script>
   <script>
     const $ = (id) => document.getElementById(id),
       fmt = (n) => n.toLocaleString("en-US"),
@@ -523,6 +582,10 @@
       ctx.font = "600 12px -apple-system, system-ui";
       ctx.textBaseline = "middle";
       hit = [];
+      if (state === "crowd" && layer !== "rider") {
+        drawDemand();
+        return;
+      }
       let rects = [];
       for (let [i, s] of marks.entries()) {
         let [x, y] = pixel(project([s.lat, s.lon]));
@@ -609,7 +672,8 @@
     map.onpointerup = (e) => {
       if (drag && Math.hypot(e.clientX - drag[2], e.clientY - drag[3]) < 5) {
         let p = hit.find(({ x, y }) => Math.hypot(x - e.offsetX, y - e.offsetY) < 12);
-        if (p) showBoard(p.s.parent || p.s.id);
+        if (p && state === "crowd" && layer !== "rider") locate(p.s);
+        else if (p) showBoard(p.s.parent || p.s.id);
       }
       drag = null;
     };
@@ -668,7 +732,13 @@
     }
     function tab(next) {
       state = next;
+      document.body.classList.toggle("sample", state === "crowd");
+      $("info").textContent = "Drag to pan · Scroll to zoom · Select a stop for departures";
       document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.id === state));
+      if (state === "crowd") {
+        loadDemand();
+        return;
+      }
       if (state === "lines") {
         $("form").innerHTML =
           '<div class="pair"><div><label>Service</label><select id="mode">' +
@@ -986,9 +1056,9 @@
       }
       net.tracks = null;
       size();
-      for (let id of ["lines", "board", "plan"]) $(id).onclick = () => tab(id);
+      for (let id of ["lines", "board", "plan", "crowd"]) $(id).onclick = () => tab(id);
       $("day").onchange = $("time").onchange = load;
-      tab("lines");
+      tab(location.hash === "#crowding" ? "crowd" : "lines");
     }
     init().catch((e) => busy(e.message));
   </script>

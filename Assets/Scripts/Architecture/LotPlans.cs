@@ -25,6 +25,7 @@ namespace Haven
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
             if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
+            if(Catalog.Venue(t) && Catalog.Stage(t)>=3){site.Venue(w,d);return;}
             if(!CustomModel(t)){
                 if(t.lotWidth!=0 && Grid.Zoned(t.kind) && t.design!=0 && !Catalog.Mixed(t))
                     g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);

@@ -46,24 +46,29 @@ namespace Haven
         float lastMirror=-1,mirrorNight=-1,mirrorDusk=-1;
         public readonly Fair fair=new Fair();
         public bool quality=true;
-        // Eastbank riverside pilot. Share one material across the four 128 m chunks.
-        readonly Material riverside;
-        Material BlockMaterial(int i){
+        // Only the detailed blocks need the surface shader. The pilot switch
+        // preserves the original four-chunk assignment for comparison flights.
+        readonly Material urbanSurfaces;
+        readonly bool pilotOnly;
+        Material BlockMaterial(int i,bool low){
+            if(!urbanSurfaces)return material;
+            if(!pilotOnly)return low ? material : urbanSurfaces;
             int x=i%Across,z=i/Across;
-            return riverside && x>=12 && x<=13 && z>=9 && z<=10 ? riverside : material;
+            return x>=12 && x<=13 && z>=9 && z<=10 ? urbanSurfaces : material;
         }
 
-        public HarborView(Tile[] tiles, Camera camera,bool textured=true,bool eastbank=false)
+        public HarborView(Tile[] tiles, Camera camera,bool textured=true,bool detailedSurfaces=true,bool pilotOnly=false)
         {
             map=tiles; cam=camera;
-            if(eastbank){
-                riverside=new Material(material);
-                riverside.EnableKeyword("EASTBANK_SURFACES");
-                riverside.SetTexture("_Asphalt",Resources.Load<Texture2D>("Eastbank/asphalt_02"));
-                riverside.SetTexture("_Aggregate",Resources.Load<Texture2D>("Eastbank/asphalt_04"));
-                riverside.SetTexture("_Pavers",Resources.Load<Texture2D>("Eastbank/concrete_pavement_02"));
-                riverside.SetTexture("_Concrete",Resources.Load<Texture2D>("Eastbank/concrete_wall_004"));
-                riverside.SetTexture("_Brick",Resources.Load<Texture2D>("Eastbank/red_brick_03"));
+            this.pilotOnly=pilotOnly;
+            if(detailedSurfaces){
+                urbanSurfaces=new Material(material);
+                urbanSurfaces.EnableKeyword("URBAN_SURFACES");
+                urbanSurfaces.SetTexture("_Asphalt",Resources.Load<Texture2D>("Eastbank/asphalt_02"));
+                urbanSurfaces.SetTexture("_Aggregate",Resources.Load<Texture2D>("Eastbank/asphalt_04"));
+                urbanSurfaces.SetTexture("_Pavers",Resources.Load<Texture2D>("Eastbank/concrete_pavement_02"));
+                urbanSurfaces.SetTexture("_Concrete",Resources.Load<Texture2D>("Eastbank/concrete_wall_004"));
+                urbanSurfaces.SetTexture("_Brick",Resources.Load<Texture2D>("Eastbank/red_brick_03"));
             }
             sun=Node("Sun").AddComponent<Light>();
             sun.type=LightType.Directional;
@@ -92,7 +97,7 @@ namespace Haven
             scratch.Clear();
             Architecture.Rotor(scratch);
             blades=scratch.Bake();statics.Add(blades);
-            if(RealRegion.Active)region=new RegionView(root.transform,map,material,heights);
+            if(RealRegion.Active)region=new RegionView(root.transform,map,material,heights,urbanSurfaces);
             Changed(true);
         }
         GameObject Node(string name){
@@ -398,7 +403,7 @@ namespace Haven
         void StartBlock(int i,bool low,byte lod){
             staging=i;nextCell=0;stagedLod=lod;
             Geo g=scratch;g.Clear();g.low=low;
-            g.riverside=!low && riverside && BlockMaterial(i)==riverside;
+            g.urbanSurfaces=!low && urbanSurfaces && BlockMaterial(i,low)==urbanSurfaces;
             if(plants==null)return;
             plants.Reset();plants.Lod=lod;g.plants=plants;
             plants.capture=low?null:(plantingPlans[i]??=new List<PlantBatch.Placement>(32));
@@ -452,6 +457,8 @@ namespace Haven
                 var box=Footprint.At(index,map[index]);
                 for(int cell=0;cell<box.Area;cell++)heights[box.Cell(cell)]=heights[index];
             }
+            if(low!=coarse[i] && urbanSurfaces && !pilotOnly && filters[i])
+                filters[i].GetComponent<MeshRenderer>().sharedMaterial=BlockMaterial(i,low);
             if(dirty[i]||low!=coarse[i])DropAlternate(i);
             if(!dirty[i] && low!=coarse[i] && blocks[i] && blocks[i].vertexCount>10000){
                 int evicted=cacheRing[nextCacheSlot]-1;
@@ -473,7 +480,7 @@ namespace Haven
             if(g.Count==0&&!blocks[i])return true;
             if(!blocks[i]){
                 blocks[i]=new Mesh { name="Block "+i };
-                filters[i]=Materialize(blocks[i],BlockMaterial(i),"Block "+i).GetComponent<MeshFilter>();
+                filters[i]=Materialize(blocks[i],BlockMaterial(i,low),"Block "+i).GetComponent<MeshFilter>();
             }
             g.Write(blocks[i]);
             return true;
@@ -539,6 +546,8 @@ namespace Haven
                 }
                 // Reuse the other detail level for urban blocks when the camera swings back.
                 if(!dirty[i] && low!=coarse[i] && alternate[i] && (plants==null || savedLevels[i]==lod || !low&&plantingPlans[i]!=null)){
+                    if(low!=coarse[i] && urbanSurfaces && !pilotOnly && filters[i])
+                        filters[i].GetComponent<MeshRenderer>().sharedMaterial=BlockMaterial(i,low);
                     if(plants!=null)SwapPlanting(i);
                     var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
@@ -708,7 +717,7 @@ namespace Haven
             foreach(var m in blocks)if(m)Object.Destroy(m);
             foreach(var m in alternate)if(m)Object.Destroy(m);
             foreach(var m in statics)Object.Destroy(m);
-            if(riverside)Object.Destroy(riverside);
+            if(urbanSurfaces)Object.Destroy(urbanSurfaces);
             Object.Destroy(material);Object.Destroy(water);
             Object.Destroy(streets);Object.Destroy(coast);Object.Destroy(overlay);
             reflections.Release();Object.Destroy(reflections);

@@ -17,16 +17,34 @@ namespace Haven
             string dir=Path.Combine(Application.temporaryCachePath,"PlantQA");
             Directory.CreateDirectory(dir);
             bool surfaces=dense && Array.IndexOf(Environment.GetCommandLineArgs(),"-surfaceQA")>=0;
-            bool baseline=surfaces ? Array.IndexOf(Environment.GetCommandLineArgs(),"-originalSurfaces")>=0 : originalPlants;
+            bool rollout=surfaces && Array.IndexOf(Environment.GetCommandLineArgs(),"-citySurfacesQA")>=0;
+            bool baseline=surfaces ? Array.IndexOf(Environment.GetCommandLineArgs(),rollout?"-pilotSurfaces":"-originalSurfaces")>=0 : originalPlants;
             string version=baseline?"Before":"After";
             Debug.Log($"PlantQA {version} {Screen.width}x{Screen.height} vSync={QualitySettings.vSyncCount} {dir}");
             Debug.Log($"PlantQA {city} population={sim.Stats.Population} employed={sim.Stats.Employed} bus={sim.Stats.BusRiders} metro={sim.Stats.MetroRiders} households={sim.Market.Households}");
             if(dense && (city!=DenseName||sim.Stats.Population!=100000||sim.Stats.BusRiders<=0||sim.Stats.MetroRiders<=0)){
                 Debug.LogError("Unexpected Eastbank scenario");Application.Quit(1);yield break;
             }
-            var plots=surfaces
+            var plots=rollout
+                ? new[]{"Street","Garden","Block","District","City","Facade","Avenue","West","East","Lobby","FastDays"}
+                : surfaces
                 ? new[]{"Street","Garden","Block","District","City","Facade","Avenue","FastDays"}
                 : new[]{"Street","Garden","Block","District","City","FastDays"};
+            // Find an apartment front across the street from the camera,
+            // well outside the original 96..111 by 72..87 pilot.
+            Vector3 lobby=default;
+            if(rollout){
+                for(int x=86;x<=94;x++){
+                    int id=Grid.Index(x,106);
+                    var tile=tiles[id];
+                    if(tile.kind!=Kind.Homes || tile.level<3 || tile.design==1 || tile.lotParent!=0 ||
+                       tile.Area!=1 || Catalog.Mixed(tile) || view.LotFacing(id,tile)!=0)continue;
+                    lobby=Grid.Pos(x,106);
+                    break;
+                }
+                if(lobby==default)lobby=Grid.Pos(89,106);
+                Debug.Log($"PlantQA Lobby target {lobby}");
+            }
             void Shot(int k,float u){
                 Vector3 target=dense?Grid.Pos(101,79):Grid.Pos(60,51);
                 float orbit=Mathf.Sin(u*Mathf.PI*2);
@@ -39,6 +57,9 @@ namespace Haven
                         case 4:focus=Grid.Pos(115,91);angle=16+orbit*16;tilt=56;distance=2350;break;
                         case 5 when surfaces:focus=Grid.Pos(100,81)+new Vector3(3,4,-4);angle=-38+orbit*11;tilt=3;distance=18;break;
                         case 6:focus=Grid.Pos(99,80)+new Vector3(0,1.3f,2);angle=-76+orbit*9;tilt=9;distance=18;break;
+                        case 7 when rollout:focus=Grid.Pos(88,110)+new Vector3(0,1.5f,1);angle=-76+orbit*9;tilt=8;distance=18;break;
+                        case 8 when rollout:focus=Grid.Pos(126,90)+new Vector3(0,1.6f,1);angle=76+orbit*9;tilt=8;distance=18;break;
+                        case 9 when rollout:focus=lobby+new Vector3(0,3,-5);angle=21+orbit*13;tilt=2;distance=13;break;
                         default:focus=Grid.Pos(101,80)+Vector3.up*14;angle=-25+orbit*18;tilt=39;distance=475;break;
                     }
                 }else switch(k){

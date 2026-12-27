@@ -288,7 +288,8 @@ class TransitNetwork:
             blocks.append(block)
         return np.concatenate(blocks) if blocks else np.empty((0, 8), dtype="<i4")
 
-    def _connections(self, day, start, end):
+    def interval(self, day, start, end):
+        """Return dated connections sorted by departure seconds relative to day."""
         parts = []
         for d, delta in self._days(day, start, end):
             graph = self._graph(d)
@@ -303,13 +304,16 @@ class TransitNetwork:
                 block[:, 4] += delta // DAY * len(self._trips)
             parts.append(block)
         if not parts:
-            return
+            return np.empty((0,8),dtype="<i4")
         if len(parts) > 1:
             data = np.concatenate(parts)
             data = data[np.argsort(data[:, 0], kind="stable")]
         else:
             data = parts[0]
-        yield from struct.iter_unpack("<8i", data)
+        return data
+
+    def _connections(self, day, start, end):
+        yield from struct.iter_unpack("<8i", self.interval(day, start, end))
 
     def journey(
         self,

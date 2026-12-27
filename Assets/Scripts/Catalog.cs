@@ -7,6 +7,10 @@ namespace Haven
     {
         // Mixed use keeps a separate employee count so filling a storefront never
         // consumes a residential place or shifts the address of another family.
+        public const int LastParkDesign=8;
+        public static bool Venue(Tile t)=>t.kind==Kind.Park && t.design>=4 && t.design<=LastParkDesign;
+        // Base costs scale with the site using the same formula as other civic lots.
+        static int VenueCost(int d)=>d==4?1450:d==5?1250:d==6?900:d==7?1800:1350;
         public static bool Civic(Tile t)=>t.kind>=Kind.Park && t.kind<=Kind.Clinic;
         public static int Rooms(Tile t)=>Space(t,ServiceScale(t,t.design==1?2:t.design==3?10:5));
         public static int Beds(Tile t)=>Rooms(t)*2;
@@ -18,6 +22,7 @@ namespace Haven
         public static int JobCapacity(Tile t)
         {
             if(t.kind==Kind.Clinic)return Rooms(t)*3;
+            if(Venue(t))return ServiceScale(t,t.design==4?10:t.design==7?14:7);
             if(Civic(t))return Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?10:6));
             if(t.level<=0)return 0;
             if(Mixed(t))return Space(t,Scale(t,5+t.level));
@@ -31,6 +36,7 @@ namespace Haven
         public static int Price(Tile t)=>t.kind==Kind.Parking?t.Area*(t.decks==1?320:850*t.decks):Scale(t,BasePrice(t));
         static int BasePrice(Tile t)
         {
+            if(Venue(t))return VenueCost(t.design);
             int basePrice=CitySim.Price(t.kind);
             if(Grid.Zoned(t.kind)){
                 int premium=t.income==1?-6:t.income==3?32:0;
@@ -65,6 +71,7 @@ namespace Haven
         public static int Duration(Tile t)
         {
             if(t.kind==Kind.Empty||t.kind==Kind.Road||t.kind==Kind.Parking)return 0;
+            if(Venue(t))return t.design==4?16:t.design==6?10:13;
             if(t.kind==Kind.Park)return t.design==1?4:6;
             if(Grid.Zoned(t.kind))return (t.design>=3?14:t.design==2?12:7)+(t.income==3?2:0);
             return t.design==1?6:t.design==3?14:9;
@@ -72,6 +79,7 @@ namespace Haven
         public static int Upkeep(Tile t)
         {
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
+            if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
             return ServiceScale(t,t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
         }
@@ -82,6 +90,7 @@ namespace Haven
         }
         public static int Radius(Tile t)
         {
+            if(Venue(t))return (t.design==4?14:t.design==6?7:10)+2*t.quality;
             int range=t.kind==Kind.Clinic?14:t.kind==Kind.School?13:5;
             return (t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
         }
@@ -129,7 +138,7 @@ namespace Haven
                 case Kind.Homes:return d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";
                 case Kind.Shops:return d==1?"Retail":d==2?"Office":"Hotel";
                 case Kind.Industry:return d==1?"Workshop":d==2?"Warehouse":"Factory";
-                case Kind.Park:return d==1?"Garden":d==2?"City park":"Sports court";
+                case Kind.Park:return d==1?"Garden":d==2?"City park":d==3?"Sports court":d==4?"Stadium":d==5?"Theater":d==6?"Cinema":d==7?"Casino":"Museum";
                 case Kind.Power:return d==1?"Solar":d==2?"Wind":"Geothermal";
                 case Kind.Water:return d==1?"Well":d==2?"Tower":"Treatment";
                 case Kind.School:return d==1?"Primary":d==2?"Academy":"College";
@@ -156,6 +165,7 @@ namespace Haven
             if(stage==0)return "Site preparation";
             if(stage==1)return t.kind==Kind.Park?"Groundwork":"Foundations";
             if(stage==2){
+                if(Venue(t))return "Framework";
                 if(t.kind==Kind.Park)return t.design==3?"Court surface":"Landscaping";
                 if(t.kind==Kind.Power||t.kind==Kind.Water)return "Installation";
                 return "Framework";

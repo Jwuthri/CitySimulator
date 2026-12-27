@@ -1,12 +1,14 @@
-# Tidehaven • Fusion 0.18.1
+# Tidehaven • Fusion 0.18.2
 
 The combined Mac build opens from **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
 
 ## Smoother panning and zooming
 
-The tested Mac player for this update is in **Build → Fusion-Performance → Tidehaven.app**. It shares the usual Fusion saves. The standard Unity build command still writes to **Build → Fusion-Master**.
+The tested Mac player for this update is in **Build → Fusion-0.18.2 → Tidehaven.app**. It shares the usual Fusion saves. The standard Unity build command writes to **Build → Fusion-Master**.
 
-Try moving across Eastbank or Tokyo with **WASD** and zooming with the scroll wheel. The camera prioritizes visible blocks. Shadow resolution drops temporarily during movement above street level and returns when the camera settles. For slower machines, open **Esc** and change **Detail** to **Fast**. Leave **Days fast** off while navigating a large city.
+Real maps build district geometry on background workers. Generated cities update dense blocks in smaller steps. During a pan the game simplifies shadows and lighting, then restores full detail when you stop. Daily road counts, household budgets, business operations and social matching can run in parallel.
+
+Try moving across Eastbank or Tokyo with **WASD** and zooming with the scroll wheel. For slower machines, open **Esc** and change **Detail** to **Fast**. Leave **Days fast** off while navigating a large city.
 
 See the [camera measurements](CAMERA-PERFORMANCE.md) for the tested routes, frame times and remaining hitches.
 
@@ -53,6 +55,8 @@ Press **Shift + T** again, zoom in and click a bus. The card shows signal waits,
 The street network estimates queues from workplace routes, road capacity and car use. The model updates with the city and applies a daily demand profile. Nearby cars also react to other vehicles and pedestrians. Buses use forecast road delays and the signal cycle across the whole map. A brief obstruction caused by one locally drawn car does not reschedule the entire line.
 
 ## Citywide planting
+
+All cities use the [street materials and entrance details](EASTBANK-SURFACES.md) introduced in Eastbank. Real maps retain their local architecture, road markings and surveyed building footprints. Use **High** detail to see the closest mapped façades and paving.
 
 Port Azure now has textured trees, bushes, hedges and grass across the city. See [vegetation settings and the live simulation benchmark](VEGETATION.md) to compare versions.
 
@@ -353,7 +357,9 @@ Select **Cities → Original cities → New Haven** for an empty coast or **Delt
 - Select **Homes**. Choose **House**, **Apartment**, **Condo**, **Mixed-use** or **Auto**, then select **Low**, **Middle**, **High** or **Mixed** income. Drag a rectangle near the street for one building, or choose **Paint lots** for a row of homes. Try different combinations on neighboring blocks.
 - Add shops and industry for jobs. Pick retail, offices or hotels for commerce, and workshops, warehouses or factories for industry. Each has budget, standard, premium and mixed options. Keep the heaviest industry away from homes.
 - Press **Space**. A building starts when the lot has access, utilities and demand. Press **0** and click a site. Watch site preparation, foundations, framework and finishing. Residents and workers move in after completion. Service sites also have a construction period.
-- Choose between gardens, city parks and courts. Four City parks in a 2 × 2 square make a fairground. Utility and service choices change cost, capacity or coverage. Open **T** for taxes and policies, **C** for citywide results and **G** for grant goals.
+- Open **Overview** in the top bar for an aerial view, monthly population change, transit ridership and park access. Click a highlight to fly there. Use **Visit** to find a completed destination or **Build** to select a new one.
+- Choose **Zoning → Parks** or press **5** for gardens, city parks, sports courts, stadiums, theaters, cinemas, casinos and museums. Four single-tile city parks in a 2 × 2 square make a fairground. Venues use the civic leisure system. The picker shows construction costs, staffing capacity, coverage and monthly upkeep for the selected footprint.
+- Utility and service choices change cost, capacity or coverage. Open **T** for taxes and policies, **C** for citywide results and **G** for grant goals.
 
 ## Controls
 
@@ -369,7 +375,7 @@ Select **Cities → Original cities → New Haven** for an empty coast or **Delt
 | View projects and track construction | J or Projects above the minimap |
 | Straight / curved roads | 1 and drag / R and three clicks |
 | Homes, shops, industry | 2, 3, 4 |
-| Parks, electricity, water, schools, clinics | 5, 6, 7, 8, 9 |
+| Parks and venues, electricity, water, schools, clinics | 5, 6, 7, 8, 9 |
 | Buses / people | V / P |
 | Explore the selected building or indoor resident | O |
 | Follow up to two transfers | P → Follow transfer |

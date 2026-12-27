@@ -9,39 +9,48 @@ namespace Haven
     {
         void QuickMenu(){
             float x=(W-129-482)*.5f;
-            Card(R(x,25,482,56));
+            Card(R(x,20,482,66));
             void Tab(int number,int icon,string title,string hint,Panel tab){
-                Rect r=R(x+6+94*number,32,93,42);
-                bool active=tab!=Panel.None&&panel==tab || tab==Panel.People&&panel==Panel.Person || tab==Panel.Housing&&(panel==Panel.Property||panel==Panel.Family);
-                if(active||r.Contains(mouseUI))Fill(r,active?Selected:Soft,10);
-                Icon(icon,r.x+17,53,20,active?Mint:Muted);
-                Txt(R(r.x+32,32,61,42),title,13,active?Mint:White,true);
-                if(Action(r,hint)){if(tab==Panel.None)Region();else if(tab==Panel.Rail)OpenRail();else Open(tab);}
+                Rect r=R(x+7+78*number,25,77,56);
+                bool active=panel==tab || tab==Panel.People&&panel==Panel.Person || tab==Panel.Housing&&(panel==Panel.Property||panel==Panel.Family);
+                if(active||r.Contains(mouseUI))Fill(r,active?Selected:Soft,11);
+                if(active)Outline(r,Mint,11);
+                var tint=active||tab==Panel.Overview?Mint:White;
+                Icon(icon,r.center.x,42,21,tint);
+                Txt(R(r.x,54,r.width,21),title,12,tint,true,1);
+                if(Action(r,hint)){
+                    if(tab==Panel.Overview)ShowOverview();
+                    else if(tab==Panel.Rail)OpenRail();
+                    else Open(tab);
+                }
             }
-            Tab(0,33,"Buses","Edit bus lines  /  V",Panel.Buses);
-            if(RealRegion.Active)Tab(1,40,"Rail","Subways and regional trains  /  Y",Panel.Rail);
-            else Tab(1,38,"Metro","Metro lines  /  U",Panel.Metro);
-            Tab(2,19,"People","Meet a resident  /  P",Panel.People);
-            Tab(3,39,"Housing","Prices and household finances  /  F",Panel.Housing);
-            Tab(4,11,"Cities","Choose a city or a new landscape",Panel.New);
+            Tab(0,28,"Overview","City highlights and destinations",Panel.Overview);
+            Tab(1,33,"Buses","Edit bus lines  /  V",Panel.Buses);
+            if(RealRegion.Active)Tab(2,40,"Rail","Subways and regional trains  /  Y",Panel.Rail);
+            else Tab(2,38,"Metro","Metro lines  /  U",Panel.Metro);
+            Tab(3,19,"People","Meet a resident  /  P",Panel.People);
+            Tab(4,39,"Housing","Prices and household finances  /  F",Panel.Housing);
+            Tab(5,11,"Cities","Choose a city or a new landscape",Panel.New);
         }
         void Picker(){
             if(tool==12){ParkPicker();return;}
             float x=22,y=100;
             Kind k=(Kind)tool;
             bool zoned=Zoned(k);
-            int width=k==Kind.Homes?450:360;
-            Card(R(x,y,width+32,zoned?403:337));
+            bool leisure=k==Kind.Park;
+            int width=k==Kind.Homes?450:leisure?400:360;
+            Card(R(x,y,width+32,leisure?460:zoned?403:337));
             Icon(tool,x+32,y+29,23,Palette(tool));
-            Txt(R(x+54,y+11,208,36),k==Kind.Clinic?"Health care":Names[tool],19,White,true);
+            Txt(R(x+54,y+11,208,36),leisure?"Parks & venues":k==Kind.Clinic?"Health care":Names[tool],19,White,true);
             if(Button(R(x+width-153,y+12,133,34),"Build preview",panel==Panel.Study))ToggleStudy();
             if(Sym(R(x+width-18,y+10,38,38),24,"Cancel construction")){PickTool(0);return;}
-            int n=k==Kind.Homes?5:zoned?4:3;
+            int n=leisure?4:k==Kind.Homes?5:zoned?4:3;
             float col=(float)width/n;
             x+=16;y+=58;
-            for(int i=0;i<n;i++){
+            for(int i=0;i<(leisure?Catalog.LastParkDesign:n);i++){
+                if(i==n)y+=119;
                 int d=zoned?i:i+1;
-                var r=R(x+i*col+2,y,col-4,111);
+                var r=R(x+(i%n)*col+2,y,col-4,111);
                 bool active=design[tool]==d;
                 Fill(r,active?Mint:r.Contains(mouseUI)?Muted:Line,5);
                 Fill(R(r.x+1.5f,y+1.5f,r.width-3,108),active?Selected:Soft,4);
@@ -59,7 +68,7 @@ namespace Haven
                 y+=67;
             }
             FootprintPicker(x,ref y,width);
-            if(SingleLot && !Placement().Fits){
+            if(SingleLot && hover>=0 && !Placement().Fits){
                 Txt(R(x+3,y,width-6,44),problem??"Choose a site inside the map",15,Rose,true);
                 return;
             }
