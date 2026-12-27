@@ -192,7 +192,7 @@ def serve(network, port=8765, launch=False):
                     raise ValueError("Invalid command size")
                 data = command(root / "planning", json.loads(self.rfile.read(size)))
                 self.send_response(200)
-            except (OSError, ValueError, TypeError, KeyError) as exc:
+            except (OSError, ValueError, TypeError, KeyError, ImportError) as exc:
                 self.send_response(400)
                 data = {"error": str(exc)}
             content = json.dumps(data).encode()

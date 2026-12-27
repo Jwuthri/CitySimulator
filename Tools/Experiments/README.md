@@ -1,5 +1,7 @@
 # Tidehaven experiment API
 
+For the €500M multi-project commute search, open the [planning control center](http://127.0.0.1:8765/control) or read the [experiment guide](PLANNING.md).
+
 For parallel train stop experiments, geographic proposals and agent learning, open [Rail agents](http://127.0.0.1:8765/rail) or read [the rail search guide](RAIL.md).
 
 For 24-hour population diaries, traffic spillback, infrastructure failures and budget-constrained planning agents, see the [regional day lab](DAY.md).

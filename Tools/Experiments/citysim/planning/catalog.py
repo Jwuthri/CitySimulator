@@ -56,19 +56,19 @@ def catalog(n, plans, proposals):
     for h in proposals:
         s = h["site"]
         projects.append(
-            dict(
-                id="station-" + str(h["id"]),
-                kind="station",
-                line=s["line"],
-                route=s["route"],
-                cost=265,
-                name=s["name"],
-                detail="New stop · 60 s per call",
-                why="Finalist in the Paris rail search",
-                ends=s["ends"],
-                points=[[s["lat"], s["lon"]]],
-                site=s,
-            )
+            {
+                "id": "station-" + str(h["id"]),
+                "kind": "station",
+                "line": s["line"],
+                "route": s["route"],
+                "cost": 265,
+                "name": s["name"],
+                "detail": "New stop · 60 s per call",
+                "why": "Finalist in the Paris rail search",
+                "ends": s["ends"],
+                "points": [[s["lat"], s["lon"]]],
+                "site": s,
+            }
         )
     for mode, limit in LIMITS.items():
         lines = [
@@ -109,21 +109,21 @@ def catalog(n, plans, proposals):
                 if not cost:
                     continue
                 projects.append(
-                    dict(
-                        id=f"{kind}-{r['id']}",
-                        kind=kind,
-                        line=label,
-                        route=r["id"],
-                        cost=cost,
-                        name=label,
-                        detail=text,
-                        why=why,
-                        mode=mode,
-                        ends=ends,
-                        points=xy,
-                        refusals=int(rejects[i]),
-                        boardings=int(use[i]),
-                    )
+                    {
+                        "id": f"{kind}-{r['id']}",
+                        "kind": kind,
+                        "line": label,
+                        "route": r["id"],
+                        "cost": cost,
+                        "name": label,
+                        "detail": text,
+                        "why": why,
+                        "mode": mode,
+                        "ends": ends,
+                        "points": xy,
+                        "refusals": int(rejects[i]),
+                        "boardings": int(use[i]),
+                    }
                 )
     return projects
 

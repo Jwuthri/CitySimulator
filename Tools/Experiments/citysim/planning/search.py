@@ -104,17 +104,17 @@ def propose(projects, history, number, seed, cap):
         parent = pool[ids]
         baseline = set(parent["ids"]) if parent else set()
         trials.append(
-            dict(
-                id=len(history) + len(trials) + 1,
-                agent=agent,
-                round=number,
-                ids=list(ids),
-                cost=budget_of(ids, lib, cap),
-                parent=parent["id"] if parent else None,
-                added=sorted(set(ids) - baseline),
-                removed=sorted(baseline - set(ids)),
-                prediction=None if forecast is None else float(forecast[k]),
-            )
+            {
+                "id": len(history) + len(trials) + 1,
+                "agent": agent,
+                "round": number,
+                "ids": list(ids),
+                "cost": budget_of(ids, lib, cap),
+                "parent": parent["id"] if parent else None,
+                "added": sorted(set(ids) - baseline),
+                "removed": sorted(baseline - set(ids)),
+                "prediction": None if forecast is None else float(forecast[k]),
+            }
         )
         blocked |= np.abs(X - X[k]).sum(1) < 2
     return trials

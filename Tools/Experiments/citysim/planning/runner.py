@@ -13,30 +13,15 @@ import numpy as np
 
 from ..gtfs import TransitNetwork
 from ..rail.search import write
-from . import BUDGET, DATA
+from . import DATA, options
 from .metrics import summary, training, uncertainty
 from .model import Model, scenarios
 from .search import propose
+from .value import economical
 
 
 class Halt(Exception):
     pass
-
-
-def options(rounds=4, seed=411, workers=3, budget=BUDGET, repeats=8):
-    opts = dict(
-        rounds=rounds, seed=seed, workers=workers, budget=budget, repeats=repeats
-    )
-    for k, (low, high) in dict(
-        rounds=(1, 20),
-        seed=(0, 9999999),
-        workers=(1, 6),
-        budget=(50, BUDGET),
-        repeats=(4, 40),
-    ).items():
-        if type(opts[k]) != int or not low <= opts[k] <= high:
-            raise ValueError(f"{k} must be an integer between {low} and {high}")
-    return opts
 
 
 def ranked(items):
@@ -68,25 +53,25 @@ def _run(root, name, opt):
         raise ValueError("Invalid experiment ID")
     folder = root / name
     folder.mkdir()
-    state = dict(
-        id=name,
-        version=1,
-        revision=0,
-        phase="setup",
-        round=0,
-        start=time.time(),
-        options=opt,
-        trials=[],
-        active=[],
-        cases=[],
-        completed=0,
-        events=[],
-        projects=[],
-        shortlist=[],
-        chosen=None,
-        expected=opt["rounds"] * 12 + 3 * (1 + opt["repeats"]),
-        status="running",
-    )
+    state = {
+        "id": name,
+        "version": 1,
+        "revision": 0,
+        "phase": "setup",
+        "round": 0,
+        "start": time.time(),
+        "options": opt,
+        "trials": [],
+        "active": [],
+        "cases": [],
+        "completed": 0,
+        "events": [],
+        "projects": [],
+        "shortlist": [],
+        "chosen": None,
+        "expected": opt["rounds"] * 12 + 3 * (1 + opt["repeats"]),
+        "status": "running",
+    }
 
     def save(message=None):
         state["revision"] += 1
@@ -126,7 +111,7 @@ def _run(root, name, opt):
         save(message)
 
     save("Initializing regional experiment")
-    write(root / "latest.json", dict(id=name, pid=os.getpid()))
+    write(root / "latest.json", {"id": name, "pid": os.getpid()})
     try:
         with (
             TransitNetwork() as n,
@@ -202,7 +187,7 @@ def _run(root, name, opt):
                 for case in cases[:3]:
                     compare(batch, case)
                 for p in batch:
-                    p.update(training(p["results"]))
+                    p.update(training(p["results"], opt["goal"]))
                 best = ranked(trials)[0]
                 save(
                     f"Updated predictions · #{best['id']} leads at {best['score']:+,.0f} h"
@@ -247,6 +232,8 @@ def _run(root, name, opt):
                     note(
                         f"{model.library[item]['line']} · marginal contribution {value:+,.1f} h"
                     )
+                state.update(chosen=choice, phase="value", case=None)
+                economical(model, state, note, control)
             state.update(chosen=choice, phase="complete", status="complete", case=None)
             save(
                 "Finished · "

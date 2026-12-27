@@ -37,19 +37,19 @@ def scenarios(day, seed, repeats=8):
         hold=False,
         shuffle=False,
     ):
-        return dict(
-            id=key,
-            label=label,
-            date=service,
-            seed=draw,
-            growth=growth,
-            rain=rain,
-            buffer=buffer,
-            loss=loss,
-            share=share,
-            hold=hold,
-            shuffle=shuffle,
-        )
+        return {
+            "id": key,
+            "label": label,
+            "date": service,
+            "seed": draw,
+            "growth": growth,
+            "rain": rain,
+            "buffer": buffer,
+            "loss": loss,
+            "share": share,
+            "hold": hold,
+            "shuffle": shuffle,
+        }
 
     tests = [
         case("base", "Weekday", day, seed),
@@ -105,7 +105,7 @@ def itinerary(base, delta=None):
         end[ids] = len(legs) + delta["ptr"][1:]
         walk[ids] = delta["walk"]
         legs = np.vstack([legs, delta["legs"]])
-    return dict(start=start, end=end, legs=legs, walk=walk)
+    return {"start": start, "end": end, "legs": legs, "walk": walk}
 
 
 def raw_results(arrays, depart):
@@ -153,12 +153,12 @@ class Model:
             )
         self.banks = {}
         self.base_book = {}
-        self.identity = dict(
-            source=n.meta["sha256"],
-            plans=[p.meta["plan_hash"] for p in self.plans],
-            day=self.day,
-            weight=self.weight,
-        )
+        self.identity = {
+            "source": n.meta["sha256"],
+            "plans": [p.meta["plan_hash"] for p in self.plans],
+            "day": self.day,
+            "weight": self.weight,
+        }
         self.names = json.loads((HOME / "demand/zones.json").read_text())
 
     def prepare(self, case):

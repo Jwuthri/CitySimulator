@@ -26,7 +26,7 @@ def skeleton(n, g, ptr, legs, arr):
     walk[used] = arr[used] - g[b[ptr[1:][used] - 1], 1]
     if (walk[used] < 0).any():
         raise ValueError("Negative egress time")
-    return dict(ptr=ptr.astype("i4"), legs=table, walk=walk)
+    return {"ptr": ptr.astype("i4"), "legs": table, "walk": walk}
 
 
 def rail_input(lab):

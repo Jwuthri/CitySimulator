@@ -54,7 +54,7 @@ def geography(root):
                 line = LineString(points)
                 if line.length > 0.004:
                     rivers.append(list(line.simplify(0.0005).coords))
-    data = dict(zones=zones, rivers=rivers)
+    data = {"zones": zones, "rivers": rivers}
     path.parent.mkdir(exist_ok=True)
     write(path, data)
     return data
@@ -104,16 +104,16 @@ def status(root, source, q):
         reverse=True,
     )
     if run and q.get("since") == f"{run['id']}/{run['revision']}/{run['status']}":
-        return dict(unchanged=True, latest=latest, busy=busy, runs=runs)
-    return dict(run=run, latest=latest, busy=busy, runs=runs)
+        return {"unchanged": True, "latest": latest, "busy": busy, "runs": runs}
+    return {"run": run, "latest": latest, "busy": busy, "runs": runs}
 
 
 def command(root, body):
     global _child
-    from .runner import options
+    from . import options
 
     if not isinstance(body, dict):
-        raise ValueError("Invalid planning command")
+        raise TypeError("Invalid planning command")
     action = body.get("action")
     if action == "start":
         if root != DATA or locked(root) or (_child and _child.poll() is None):
@@ -204,12 +204,12 @@ def person(root, args):
         i = int(key)
     if not 0 <= i < len(a):
         raise ValueError(f"Choose a journey from 0 to {len(a) - 1}")
-    return dict(
-        id=i,
-        origin=names[str(q[i, 0])]["name"],
-        destination=names[str(q[i, 1])]["name"],
-        depart=int(q[i, 4]),
-        before=a[i].tolist(),
-        after=b[i].tolist(),
-        count=len(a),
-    )
+    return {
+        "id": i,
+        "origin": names[str(q[i, 0])]["name"],
+        "destination": names[str(q[i, 1])]["name"],
+        "depart": int(q[i, 4]),
+        "before": a[i].tolist(),
+        "after": b[i].tolist(),
+        "count": len(a),
+    }
