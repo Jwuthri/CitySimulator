@@ -2,23 +2,30 @@ sampler2D _Asphalt, _Aggregate, _Pavers, _Concrete, _Brick;
 
 // IDs are assigned by Geo.Finish once per mesh, never by a per-pixel palette search.
 half3 urbanFinish(half3 c,float3 p,half3 n,half id){
-    UNITY_BRANCH if(id<.5h || id>6.5h)return c;
-    UNITY_BRANCH if(id<1.5h){
-        float2 grainUV=float2(.8*p.x+.6*p.z,.8*p.z-.6*p.x);
-        half3 grit=tex2D(_Aggregate,grainUV/3.7).rgb;
-        half patch=tex2Dbias(_Aggregate,float4(p.zx/27,0,4)).g;
-        float2 cracks=p.xz+float2(.36,.23)*sin(p.zx*.59)+float2(.6,.37)*sin(p.zx*.19);
-        half3 binder=tex2D(_Asphalt,cracks/5.6).rgb;
-        half3 worn=binder*half3(.93,1,1.10)*(.23h+grit*1.51h);
-        return saturate(lerp(grit*half3(.61,.69,.76),worn,smoothstep(.455h,.57h,patch)));
+    half3 result=c;
+    UNITY_BRANCH if(id>=.5h && id<=6.5h){
+        UNITY_BRANCH if(id<1.5h){
+            float2 grainUV=float2(.8*p.x+.6*p.z,.8*p.z-.6*p.x);
+            half3 grit=tex2D(_Aggregate,grainUV/3.7).rgb;
+            half patch=tex2Dbias(_Aggregate,float4(p.zx/27,0,4)).g;
+            float2 cracks=p.xz+float2(.36,.23)*sin(p.zx*.59)+float2(.6,.37)*sin(p.zx*.19);
+            half3 binder=tex2D(_Asphalt,cracks/5.6).rgb;
+            half3 worn=binder*half3(.93,1,1.10)*(.23h+grit*1.51h);
+            result=saturate(lerp(grit*half3(.61,.69,.76),worn,smoothstep(.455h,.57h,patch)));
+        }
+        else if(id<2.5h)result=c*saturate(.34h+tex2D(_Aggregate,p.xz/3.7).g*1.15h);
+        else if(id<3.5h)result=saturate(tex2D(_Pavers,p.xz/2.4).rgb*half3(1.703,1.795,1.874)-.2048h);
+        else if(id<4.5h)result=c*tex2D(_Concrete,p.xz/2).rgb*half3(1.97,2.02,2.32);
+        else{
+            float2 uv=float2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
+            if(id<5.5h)result=saturate(tex2D(_Brick,uv/1.16).rgb*half3(1.46,1.35,1.28));
+            else{
+                half3 panel=tex2D(_Concrete,uv/3.2).rgb;
+                result=saturate(c*(panel*half3(3.996,4.107,4.736)-.92h)*lerp(.79h,1.0h,saturate(p.y*.74)));
+            }
+        }
     }
-    if(id<2.5h)return c*saturate(.34h+tex2D(_Aggregate,p.xz/3.7).g*1.15h);
-    if(id<3.5h)return saturate(tex2D(_Pavers,p.xz/2.4).rgb*half3(1.703,1.795,1.874)-.2048h);
-    if(id<4.5h)return c*tex2D(_Concrete,p.xz/2).rgb*half3(1.97,2.02,2.32);
-    float2 uv=float2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
-    if(id<5.5h)return saturate(tex2D(_Brick,uv/1.16).rgb*half3(1.46,1.35,1.28));
-    half3 panel=tex2D(_Concrete,uv/3.2).rgb;
-    return saturate(c*(panel*half3(3.996,4.107,4.736)-.92h)*lerp(.79h,1.0h,saturate(p.y*.74)));
+    return result;
 }
 // Small-scale trim fades with the projected pane size. Each glass face
 // keeps its own original lighting and occupancy at night.

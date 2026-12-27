@@ -624,12 +624,45 @@ namespace Haven
                 Vector3 p=ray.GetPoint((SeaLevel-ray.origin.y)/ray.direction.y);
                 xmin=Min(xmin,p.x);xmax=Max(xmax,p.x);zmin=Min(zmin,p.z);zmax=Max(zmax,p.z);
             }
+            return WetRectangle(xmin,zmin,xmax,zmax);
+        }
+
+        bool WetRectangle(float xmin,float zmin,float xmax,float zmax){
             if(region!=null&&(xmin<-6||zmin<-6||xmax>N*Size-10||zmax>N*Size-10))return true;
             int x0=FloorToInt(xmin/16)+31,z0=FloorToInt(zmin/16)+31;
             int x1=FloorToInt(xmax/16)+34,z1=FloorToInt(zmax/16)+34;
             if(x0<0||z0<0||x1>=WaterStride||z1>=WaterStride)return true;
             int a=z0*WaterStride,b=z1*WaterStride;
             return wetCells[b+x1]-wetCells[b+x0]-wetCells[a+x1]+wetCells[a+x0]>0;
+        }
+
+        // Only reflected rays passing through the sea can contribute to the
+        // water. Bound their slope using the largest known dry square around
+        // the camera. The wet-cell index covers both scenarios and real maps.
+        Matrix4x4 ReflectionCull(){
+            float height=mirrorEye.y-SeaLevel;
+            var basis=cam.transform;
+            float up=basis.up.y;
+            if(height<=0 || up<.1f || cam.orthographic)return mirror.projectionMatrix;
+
+            float dry=0;
+            for(int r=16;r<=512;r*=2){
+                if(WetRectangle(mirrorEye.x-r,mirrorEye.z-r,mirrorEye.x+r,mirrorEye.z+r))break;
+                dry=r;
+            }
+            // A ray at unit forward depth has length at most corner. Even
+            // the steepest ray must travel to the water before its reflection.
+            float y=Tan(mirror.fieldOfView*Deg2Rad*.5f),x=y*mirrorAspect;
+            float corner=Sqrt(1+x*x+y*y);
+            float nearest=Sqrt(height*height+dry*dry);
+            float slope=height*corner/nearest;
+            float down=-basis.forward.y;
+            float margin=Abs(basis.right.y)*x+.08f*y; // camera roll and ripple sampling
+            float bottom=Max(-y,(down-slope-margin)/up);
+            float top=Min(y,(down+margin)/up);
+            float near=Max(mirror.nearClipPlane,.8f*nearest/corner);
+            if(top<=bottom || near>=mirror.farClipPlane)return mirror.projectionMatrix;
+            return Matrix4x4.Frustum(-x*near,x*near,bottom*near,top*near,near,mirror.farClipPlane);
         }
 
         bool regionShown;
@@ -702,7 +735,9 @@ namespace Haven
             mirror.aspect=mirrorAspect;
             mirror.fieldOfView=2*Rad2Deg*Atan(1.14f*Tan(mirrorFov*Deg2Rad*.5f));
             mirror.ResetProjectionMatrix();
-            mirror.cullingMatrix=mirror.projectionMatrix*mirror.worldToCameraMatrix;
+            // Only narrow the culling volume. Raster projection and water UVs
+            // still use the full guard band for the next reprojected frame.
+            mirror.cullingMatrix=ReflectionCull()*mirror.worldToCameraMatrix;
             water.SetMatrix("_MirrorVP",mirror.projectionMatrix*cam.worldToCameraMatrix);
             mirror.projectionMatrix=mirror.CalculateObliqueMatrix(new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(point,normal)));
             bool previous=GL.invertCulling;
