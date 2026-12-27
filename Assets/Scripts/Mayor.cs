@@ -155,7 +155,7 @@ namespace Haven
         Panel panel;
         string notice,problem;
         float noticeEnd,autoTime;
-        bool frozen=>panel==Panel.City||panel==Panel.Help||panel>=Panel.New;
+        bool frozen=>sim!=null && wallet.Insolvent || panel==Panel.City||panel==Panel.Help||panel>=Panel.New;
         int Pace=>frozen?0:Rates[rate];
         bool diagnostic;
         string FileName(bool automatic=false)=>Path.Combine(diagnostic?
@@ -222,7 +222,7 @@ namespace Haven
             Bay.World=nextWorld;
             Bay.Delta=data?.delta??delta;
             CitySim next;
-            try{next=new CitySim(data?.tiles??Bay.Generate(starter),N,data?.state);}
+            try{next=new CitySim(data?.tiles??Bay.Generate(starter),N,data?.state??(starter?null:CityState.Founded()));}
             catch{RealRegion.Current=oldSource;Bay.World=oldWorld;Bay.Delta=oldDelta;throw;}
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             sim=next;
@@ -480,7 +480,9 @@ namespace Haven
             view.Changed(false,sim);RefreshMap(false);
             if(wallet.Day%30==0 && sim.Stats.PopulationChange!=0)
                 Notify("Monthly census   "+Signed(sim.Stats.PopulationChange)+" residents");
+            if(wallet.Insolvent){SetSpeed(0);PickTool(0);return;}
             CheckAwards();
+            if(sim.EmergencyLoan>0)Notify("Emergency loan   +"+Money(sim.EmergencyLoan)+"   ·   Open Budget to review");
         }
         bool cabinActive,roomActive,roomRequested,preferCabin=true;
         static readonly int followPoint=Shader.PropertyToID("_FollowPoint"),followRay=Shader.PropertyToID("_FollowRay");
@@ -586,7 +588,7 @@ namespace Haven
             EndHousingLayer();
             if(p==Panel.Layers)tool=0;
             hideUI=false;Cancel();panel=panel==p?Panel.None:p;selected=-1;
-            if(p==Panel.Events||p==Panel.Overview||p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
+            if(p==Panel.Budget||p==Panel.Events||p==Panel.Overview||p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
             else Preview();
         }
         void Region(){

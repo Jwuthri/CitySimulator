@@ -98,7 +98,7 @@ namespace Haven
             return new HousingJob {
                 Map=map, Sites=sites, People=residents, Active=buildings, RailAccess=railAccess, Stops=stops, Previous=old,
                 Next=households, Properties=propertyQuotes, Totals=marketTotals,
-                Count=counts[4], PreviousCount=ledgerCount, Tax=State.Tax, HousingAid=State.HousingAid,
+                Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
                 Pass=State.TransitPass, Settle=settle, Edit=!advance, Restored=restored,
                 Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)

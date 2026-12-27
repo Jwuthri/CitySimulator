@@ -72,6 +72,7 @@ namespace Haven
     {
         public Workforce Crew;
         public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, SeekingWork;
+        public long OperatingProfit;
         public int Attendance, Graduates, Cases, Critical, Starts, Wait, Late;
     }
 
@@ -179,6 +180,8 @@ namespace Haven
                 r.Today.Customers=sold;r.ClosingStock=stock-sold;
                 r.Today.Revenue=sold*(factory?52:36);
                 r.Today.Profit=r.Today.Revenue-r.Delivered*(factory?19:10)-r.Payroll/30-capacity*12;
+                current.OperatingProfit=r.Today.Profit;
+                Staff[j]=current;
                 Reports[lot]=r;
             }
         }

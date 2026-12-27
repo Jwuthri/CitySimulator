@@ -107,22 +107,35 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Buildings, Roads, Counters, Boardings, Happiness;
         [ReadOnly] public NativeArray<int> CarCounts, Fares;
         public NativeArray<CityStats> Results;
-        public int Batches, Tax, BusCost, RailCost, MetroCost;
+        [ReadOnly] public NativeArray<Citizen> People;
+        [ReadOnly] public NativeArray<DailyStaff> Staff;
+        public TaxBands Rates;
+        public int Batches, BusCost, RailCost, MetroCost;
         public bool TransitPass;
 
         public void Execute()
         {
             var stats = Results[0];
-            long taxable = 0;
+            TaxBands basis=default;
+            long monthlyOutput=0;
             for (int j = 0; j < Counters[4]; j++)
             {
                 int address = Buildings[j];
                 Tile t = Map[address];
+                var staff=Staff[j];
+                monthlyOutput+=staff.Payroll+30*staff.OperatingProfit;
                 if (!Grid.Zoned(t.kind)) continue;
-                taxable += (long)t.people * Catalog.TaxYield(t);
-                if (t.kind != Kind.Homes) continue;
-                if (Catalog.Mixed(t)) taxable += (long)t.jobs * Catalog.ShopTaxYield(t);
+                int yieldPerPerson=Catalog.TaxYield(t);
+                if (t.kind != Kind.Homes){
+                    if(t.kind==Kind.Industry)basis.Industry+=t.people*yieldPerPerson;
+                    else if(t.design==2)basis.Offices+=t.people*yieldPerPerson;
+                    else basis.Shops+=t.people*yieldPerPerson;
+                    continue;
+                }
+                if (Catalog.Mixed(t)) basis.Shops+=t.jobs*Catalog.ShopTaxYield(t);
                 if (t.people == 0) continue;
+                int start=Sites[address].Start;
+                for(int k=0;k<t.people;k++)basis[People[start+k].IncomeTier-1]+=yieldPerPerson;
                 stats.Happiness += Happiness[j];
                 t.mood = Happiness[j] / t.people;
                 Map[address] = t;
@@ -161,7 +174,11 @@ namespace Haven
             stats.MetroRiders = stats.LocalMetroRiders + stats.AtlasMetroRiders;
             stats.MetroExpense = math.max(0, MetroCost);
             stats.RailExpense = math.max(0, RailCost);
-            stats.Income = (int)(taxable * Tax / 100) + stats.BusRevenue + stats.MetroRevenue + stats.RailRevenue;
+            // Annual income approach. Profit already excludes payroll. Household and
+            // business accounts use dollars at 100 times the municipal scale.
+            stats.Gdp=math.max(0L,monthlyOutput)*12/100;
+            stats.Taxes=basis.Collect(Rates);
+            stats.Income = stats.Taxes.Total + stats.BusRevenue + stats.MetroRevenue + stats.RailRevenue;
             stats.Expenses += stats.BusExpense + stats.MetroExpense + stats.RailExpense;
             stats.Net = stats.Income - stats.Expenses;
             Results[0] = stats;

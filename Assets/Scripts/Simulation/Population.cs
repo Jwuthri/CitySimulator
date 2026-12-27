@@ -270,7 +270,8 @@ namespace Haven
                 Map = map, Sites = sites, Results = stats, Counters = counts,
                 Happiness = employers, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches,
                 Buildings = buildings, Roads = roads, Fares = fares, TransitPass = State.TransitPass,
-                Tax = State.Tax, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
+                Rates = State.Rates, People = residents, Staff = dailyStaff,
+                BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Settle=finance.Settle, InitializeHistory=initializeHistory };

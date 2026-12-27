@@ -15,6 +15,7 @@ namespace Haven
         [MenuItem("Tidehaven/Verify housing market")]
         public static void Run()
         {
+            TreasuryChecks();
             const int n=32;
             int At(int x,int y)=>x+n*y;
             var map=new Tile[n*n];
@@ -72,6 +73,12 @@ namespace Haven
             }
             var before=Get(city,eligible);
             var oldOwner=Get(city,owner);
+            var taxes=city.Stats.Taxes;
+            Check(city.Stats.Gdp>0 && taxes.High>0 && taxes.Middle>0 && taxes.Shops>0,"Output and tax bases");
+            city.SetTax(2,0);
+            Check(city.Stats.Taxes.High==0 && city.Stats.Taxes.Middle==taxes.Middle &&
+                  Get(city,owner).Tax<oldOwner.Tax && Get(city,eligible).Tax==before.Tax,"Income group rate");
+            city.SetTax(2,20);
             int priorNet=city.Stats.Net;
             city.State.HousingAid=true;
             city.Refresh();
@@ -100,6 +107,35 @@ namespace Haven
             city.Refresh();
             Check(city.Property(apartment).Price==0 && !city.TryCitizen(eligible,out _),"Demolition");
             Debug.Log("Haven finance checks passed. Household budgets, property response, targeted aid, loan balances and replay verified.");
+        }
+
+        static void TreasuryChecks(){
+            var legacy=JsonUtility.FromJson<CityState>("{\"Money\":12345,\"Tax\":13}");
+            Check(legacy.Rates.Total==6*26 && legacy.Debt==0 && legacy.Money==12345,"Pre-loan city");
+            using var sim=new CitySim(new Tile[256],16,CityState.Founded());
+            var state=sim.State;
+            Check(sim.Stats.Gdp==0 && sim.CreditLimit==100000 && sim.Stats.Net==-150,"New city");
+            Check(sim.Borrow()==50000 && sim.Borrow()==40000 && sim.Borrow()==0,"Credit limit");
+            Check(sim.Repay()==50000 && state.Money==50000 && state.Debt==50000,"Manual repayment");
+            state.RepayPercent=4;
+            sim.SetTax(4,17);
+            for(int i=0;i<30;i++)sim.Step();
+            sim.Refresh();
+            Check(state.Debt==48000 && state.Money==47750,"One month of principal and interest");
+            var saved=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState()));
+            Check(saved.Rates.Offices==17 && saved.Rates.Shops==20 && saved.RepayPercent==4 &&
+                  saved.Debt==48000 && saved.Money==47750,"Treasury round trip");
+            sim.Tiles[34]=new Tile{kind=Kind.Shops,design=1};
+            sim.Tiles[35]=new Tile{kind=Kind.Shops,design=2};
+            sim.SetTax(4,40);
+            sim.WaitingOn(34,out int retail);
+            sim.WaitingOn(35,out int office);
+            Check(retail>office && state.Rates.Shops==20,"Separate office and retail permit demand");
+            state.Money=0;sim.Step();
+            Check(state.Debt==58000 && state.Money==10000 && sim.EmergencyLoan==10000,"Automatic financing");
+            state.Debt=sim.CreditLimit;state.Money=0;sim.Step();
+            int last=state.Day;sim.Step();
+            Check(state.Insolvent && state.Day==last,"Insolvency stops time");
         }
     }
 }

@@ -10,6 +10,7 @@ namespace Haven
         // Player regression. Run with -havenLots, never touches player saves.
         IEnumerator LotFlight(){
             Begin(false);Close();rate=0;
+            sim.Borrow(); // Finance the hospital and the later renovation tests.
             string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
             IEnumerator Photo(string name){
                 view.Rebuild(true);

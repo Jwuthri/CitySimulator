@@ -20,7 +20,8 @@ namespace Haven
         [WriteOnly] public NativeArray<Household> Next;
         [WriteOnly] public NativeArray<MarketReport> Totals;
         public NativeArray<PropertyQuote> Properties;
-        public int Count, PreviousCount, Tax, Demand, Vacancy;
+        public int Count, PreviousCount, Demand, Vacancy;
+        public TaxBands Rates;
         public bool Settle, HousingAid, Edit, Restored, Pass;
 
         public void Execute()
@@ -184,7 +185,7 @@ namespace Haven
 
         int Budget(int start,ref Household h)
         {
-            int adults=0, taxable=0;
+            int adults=0, tax=0;
             for(int j=0;j<h.Members;j++)
             {
                 var person=People[start+j];
@@ -195,14 +196,14 @@ namespace Haven
                 {
                     int salary=person.Salary;
                     h.Workers++;
-                    taxable+=salary;
+                    tax+=salary*(Rates[tier-1]+10);
                     h.Income+=salary;
                 }
                 else if(person.Age>=65)
                 {
                     int pension=880+tier*535;
                     h.Income+=pension;
-                    taxable+=pension/2;
+                    tax+=pension/2*(Rates[tier-1]+10);
                 }
                 else h.Income+=child?170:720;
                 h.Essentials+=child?365:570;
@@ -214,7 +215,7 @@ namespace Haven
             // The citizen system generates ages independently. Unaccompanied
             // minors receive a guardian allowance instead of invented wages.
             if(adults==0)h.Income+=1650;
-            h.Tax=taxable*(Tax+5)/100;
+            h.Tax=tax/200; // Includes the existing five-point non-city levy.
             h.Essentials+=390+math.max(0,h.NetIncome-3000)*28/100;
             return adults;
         }

@@ -28,7 +28,7 @@ namespace Haven
 
         // Small external markets let the first shops and factories open before there
         // is a local customer base. Larger neighborhoods must balance workers and jobs.
-        public int Demand(Kind kind, int tax)
+        public int Demand(Kind kind, int halfPoints)
         {
             int pressure;
             if (kind == Kind.Homes)
@@ -37,7 +37,7 @@ namespace Haven
                 pressure = 44 + (int)(100f * (Population * .26f + 20 - Shops) / (35 + Shops + Population * .11f));
             else
                 pressure = 44 + (int)(100f * (Population * .38f + 38 - Industry) / (60 + Industry + Population * .16f));
-            return math.clamp(pressure - math.max(0, tax - 10) * 5 + math.max(0, 10 - tax) * 2, 0, 100);
+            return math.clamp(pressure - math.max(0, halfPoints-20)*5/2 + math.max(0,20-halfPoints), 0, 100);
         }
     }
 

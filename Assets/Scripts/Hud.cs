@@ -423,6 +423,7 @@ namespace Haven
             if(panel==Panel.Metro){RailSheet(x,y);return;}
             if(panel==Panel.Housing||panel==Panel.Property||panel==Panel.Family){FinanceSheet(x,y);return;}
             if(panel==Panel.Projects){ProjectSheet(x,y);return;}
+            if(panel==Panel.Budget){BudgetSheet();return;}
             if(panel==Panel.Study){StudySheet(x,y);return;}
             if(panel==Panel.Rail){RailPanel();return;}
             if(panel==Panel.Buses||panel==Panel.People||panel==Panel.Person){Community(x,y);return;}
@@ -430,21 +431,16 @@ namespace Haven
             bool inspect=panel==Panel.Inspect;
             if(inspect&&detail>=0){LocalSheet(x,y);return;}
             var active=panel;
-            float ht=active==Panel.Budget?538:active==Panel.Census?557:active==Panel.Goals?551:inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
+            float ht=active==Panel.Census?557:active==Panel.Goals?551:inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
             if(inspect&&tiles[selected].wings.site.HasParking)ht+=29;
             if(inspect&&tiles[selected].kind==Kind.Clinic&&tiles[selected].build==0)ht+=17;
             if(inspect&&Catalog.Venue(tiles[selected])&&tiles[selected].build==0)ht+=48;
             Card(R(x,y,351,ht));
-            if(active==Panel.Budget){
-                Card(R(x,y+ht+7,351,48),12);
-                Txt(R(x+17,y+ht+10,206,40),"Event tickets this month",14,Muted);
-                Txt(R(x+216,y+ht+10,118,40),"+$"+wallet.gateReceipts.ToString("N0"),15,Mint,true,2);
-            }
             var t=tiles[Max(selected,0)];
-            string heading=active==Panel.Goals?"City goals":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
+            string heading=active==Panel.Goals?"City goals":active==Panel.Census?"City statistics":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
             if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
             if(inspect&&CityPlaces.DiningLot(selected,t))heading=CityPlaces.Restaurant;
-            int icon=active==Panel.Goals?11:active==Panel.Census?28:active==Panel.Budget?20:(int)t.kind;
+            int icon=active==Panel.Goals?11:active==Panel.Census?28:(int)t.kind;
             Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
             bool floor=inspect&&CanOpenFloor();
             Txt(R(x+54,y+15,floor?136:233,34),heading,floor?Clamp(230f/Max(heading.Length,1),12,19):19,White,true);
@@ -471,40 +467,7 @@ namespace Haven
                 y+=17;
             }
             var s=sim.Stats;
-            if(active==Panel.Budget){
-                Row("Treasury","$"+wallet.Money.ToString("N0"));
-                Row("Taxes & transit fares","+$"+s.Income.ToString("N0"),Mint);
-                Row("Networks & services","−$"+(s.Expenses-s.Policies).ToString("N0"),Rose);
-                Row("Policy spending",s.Policies==0?"$0":"−$"+s.Policies.ToString("N0"),s.Policies==0?White:Rose);
-                Rule();
-                Row("Monthly balance",(s.Net>=0?"+$":"−$")+Abs(s.Net).ToString("N0"),s.Net>=0?Mint:Rose);
-                Rule();
-                Txt(R(x,y,140,34),"Tax rate",16,White,true);
-                Txt(R(x+183,y,84,34),wallet.Tax+"%",18,Gold,true,1);
-                if(Button(R(x+148,y,38,34),"−")){wallet.Tax=Max(0,wallet.Tax-1);sim.Refresh();RefreshMap();}
-                if(Button(R(x+268,y,38,34),"+")){wallet.Tax=Min(20,wallet.Tax+1);sim.Refresh();RefreshMap();}
-                y+=47;
-                Fill(R(x,y,306,6),Soft,3);Fill(R(x,y,306*wallet.Tax/20f,6),Gold,3);
-                y+=20;
-                Txt(R(x,y,313,24),"High taxes reduce demand and happiness.",13,Muted);
-                y+=29;
-                Rule();
-                void Policy(string name,string desc,int cost,ref bool funded){
-                    var r=R(x-4,y,315,47);
-                    if(r.Contains(mouseUI))Fill(r,Soft,9);
-                    Txt(R(x+5,y,170,22),name,14,White,true);
-                    Txt(R(x+160,y,89,22),"$"+cost.ToString("N0")+" / mo",12,Gold,true,2);
-                    Txt(R(x+5,y+21,267,21),desc,12,Muted);
-                    Fill(R(x+264,y+12,40,22),funded?Mint:Solid(0x4c6071),11);
-                    Fill(R(x+(funded?285:267),y+15,16,16),funded?Ink:White,8);
-                    if(Action(r)){funded=!funded;sim.Refresh();RefreshMap();}
-                    y+=51;
-                }
-                var state=wallet;
-                Policy("Transit passes","Free buses and metro. Fewer car trips.",s.TransitCost,ref state.TransitPass);
-                Policy("Factory filters","Cut industrial emissions by about half.",s.FilterCost,ref state.Filters);
-                Policy("Outreach","Extend clinics and schools by five lots.",s.OutreachCost,ref state.Outreach);
-            }else if(active==Panel.Census){
+            if(active==Panel.Census){
                 Row("Residents",s.Population.ToString("N0"));
                 Row("Last month",Signed(s.PopulationChange),s.PopulationChange<0?Rose:Mint);
                 Row("Jobs filled",s.Employed.ToString("N0")+" / "+s.Jobs.ToString("N0"));
@@ -628,6 +591,8 @@ namespace Haven
         }
         float CityMenuHeight=>(HasLegacy||HasWorkshop?613:573)+(HasPrevious("Urban")||HasPrevious("Atlas")?42:0);
         void Modal(){
+            if(wallet.Insolvent && panel!=Panel.New && panel!=Panel.Load && panel!=Panel.Restore &&
+                panel!=Panel.Quit && panel!=Panel.Sources){InsolvencySheet();return;}
             bool menu=panel==Panel.City,help=panel==Panel.Help;
             if(panel==Panel.Sources){Sources();return;}
             if(panel==Panel.New){CityPicker();return;}

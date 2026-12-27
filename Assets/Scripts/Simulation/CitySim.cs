@@ -33,6 +33,8 @@ namespace Haven
         public int Population, PopulationChange, Jobs, Employed, Happiness, Traffic, LandValue, Pollution;
         public int PowerUsed, PowerCapacity, WaterUsed, WaterCapacity;
         public int Income, Expenses, Net, Policies, TransitCost, FilterCost, OutreachCost;
+        public TaxBands Taxes;
+        public long Gdp;
         public int ResidentialDemand, CommercialDemand, IndustrialDemand;
         public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, IndustrialJobs;
         public int EducationCoverage, HealthCoverage, ParkCoverage;
@@ -59,12 +61,20 @@ namespace Haven
     {
         public Tile[] Tiles { get; }
         public CityState State { get; }
-        public CityStats Stats { get; private set; }
+        CityStats operating;
+        public CityStats Stats {
+            get {
+                var result=operating;
+                result.Expenses+=State.DebtService;
+                result.Net-=State.DebtService;
+                return result;
+            }
+        }
         public const int PowerOutput = 1800, WaterOutput = 1800;
 
         readonly int size;
         bool stableParcels;
-        int censusPolicy;
+        long censusPolicy;
         CityStats standingCensus;
         readonly World world;
         readonly EntityQuery parcels;
@@ -82,6 +92,8 @@ namespace Haven
             this.size = size;
             Tiles = tiles;
             State = state?.Copy() ?? new CityState();
+            State.Debt = Math.Clamp(State.Debt,0,500000000);
+            State.RepayPercent = Math.Clamp(State.RepayPercent,0,10);
             world = new World("Haven simulation");
             try
             {
@@ -169,7 +181,7 @@ namespace Haven
         internal int StreamedCensuses { get; private set; }
 
         public void Refresh() => Evaluate(false);
-        public void Step(){EndEventDay();Evaluate(true);}
+        public void Step(){if(State.Insolvent)return;EndEventDay();Evaluate(true);}
 
         // Only the passive city view queues work across a render. Inspection,
         // edits, tests and multi-day jumps still publish synchronously.
@@ -236,7 +248,9 @@ namespace Haven
                 metroHeadways.CopyFrom(MetroHeadways);
             }
 
-            int policy = State.Tax | (State.Filters ? 32 : 0) | (State.Outreach ? 64 : 0) | (State.TransitPass ? 128 : 0);
+            long policy = (State.Filters ? 1 : 0) | (State.Outreach ? 2 : 0) | (State.TransitPass ? 4 : 0);
+            var rates=State.Rates;
+            for(int i=0;i<6;i++)policy=policy*41+rates[i];
             bool stable = advance && stableParcels && policy == censusPolicy;
             if (stable) stats[0] = standingCensus;
             else
@@ -280,12 +294,12 @@ namespace Haven
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
-                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Tax = State.Tax,
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Rates = State.Rates,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);
             return new CensusJob
             {
-                Map = map, Networks = networks, Results = stats, Tax = State.Tax,
+                Map = map, Networks = networks, Results = stats, Rates = State.Rates,
                 Buildings = buildings, Districts = districts, Counters = counts, Sites = sites,
                 Supply = State.InheritedWater, Generation = State.InheritedPower,
                 TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach
@@ -307,21 +321,18 @@ namespace Haven
                 }
             }
             else map.CopyTo(Tiles);
-            var result = stats[0];
+            operating = stats[0];
             if (advance)
             {
                 State.Day = day;
-                int balance = State.BalanceRemainder + result.Net;
-                State.Money += balance / 30;
-                State.BalanceRemainder = balance % 30;
+                SettleTreasury(day,operating);
                 if (day % 30 == 0)
                 {
-                    State.PopulationChange = result.Population - State.MonthStartPopulation;
-                    State.MonthStartPopulation = result.Population;
+                    State.PopulationChange = operating.Population - State.MonthStartPopulation;
+                    State.MonthStartPopulation = operating.Population;
                 }
             }
-            result.PopulationChange = State.PopulationChange;
-            Stats = result;
+            operating.PopulationChange = State.PopulationChange;
             Revision++;
         }
 

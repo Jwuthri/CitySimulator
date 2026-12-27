@@ -19,7 +19,8 @@ namespace Haven
         [ReadOnly] public NativeArray<Network> Networks;
         [ReadOnly] public NativeArray<int> Stress;
         [ReadOnly] public NativeArray<int> Active, ActivePrefix;
-        public int Day, Tax;
+        public int Day;
+        public TaxBands Rates;
         public bool Advance;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
@@ -93,7 +94,8 @@ namespace Haven
             int value = 22 + math.min(15, s.Retail / 8) + (t.connected ? 6 : 0) + park + health + school + work + s.Coast + utilities
                         - s.Pollution / 2 - s.Traffic / 6;
             int jobPenalty = math.clamp(18 - 30 * net.Jobs / math.max(1, net.Population), 0, 18);
-            int taxPenalty = math.max(0, Tax - 10) * 4 - math.max(0, 10 - Tax);
+            int rate=Rates.For(t);
+            int taxPenalty = math.max(0,rate-20)*2 - math.max(0,20-rate)/2;
             int mood = 76 + park / 2 + school / 2 + health / 2 - taxPenalty - s.Traffic / 7;
             if (t.kind == Kind.Industry)
             {
@@ -129,7 +131,7 @@ namespace Haven
         void Develop(ref Parcel p, ref Tile t, Network net)
         {
             p.Age++;
-            int demand = net.Demand(t.kind, Tax);
+            int demand = net.Demand(t.kind, Rates.For(t));
             bool supplied = t.connected && t.power && t.water;
             bool room = net.Generation > net.PowerLoad && net.Supply > net.WaterLoad;
             // Independent by tile and date, invariant to worker count and chunk order.
@@ -183,7 +185,7 @@ namespace Haven
         public NativeArray<int> Counters;
         public int Supply, Generation;
         public NativeArray<Site> Sites;
-        public int Tax;
+        public TaxBands Rates;
         public bool TransitPass, Filters, Outreach;
 
         public void Execute()
@@ -273,9 +275,9 @@ namespace Haven
             {
                 Population = stats.Population, Shops = stats.CommercialJobs, Industry = stats.IndustrialJobs
             };
-            stats.ResidentialDemand = city.Demand(Kind.Homes, Tax);
-            stats.CommercialDemand = city.Demand(Kind.Shops, Tax);
-            stats.IndustrialDemand = city.Demand(Kind.Industry, Tax);
+            stats.ResidentialDemand = city.Demand(Kind.Homes, Rates.Homes);
+            stats.CommercialDemand = city.Demand(Kind.Shops, Rates.Commerce);
+            stats.IndustrialDemand = city.Demand(Kind.Industry, Rates.Industry);
             Results[0] = stats;
         }
     }
