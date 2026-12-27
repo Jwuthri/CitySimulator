@@ -51,6 +51,12 @@ namespace Haven
                 subway.elevated=2;rail.Refresh();
                 var saved=rail.Snapshot();
                 saved[0]=JsonUtility.FromJson<RailLine>(JsonUtility.ToJson(saved[0]));
+                var street=map[Road(41)];
+                map[Road(41)]=new Tile{kind=Kind.Shops,level=4};
+                rail.Refresh();
+                Check(rail.Change(0,Road(33),out int blocked)!=null&&blocked==0&&subway.stops.Length==2&&subway.elevated==2,
+                    "Blocked viaduct extension changed the service");
+                map[Road(41)]=street;rail.Refresh();
                 Check(rail.Change(0,Road(33),out _)==null && subway.elevated==6,"Elevated extension");
                 Check(rail.Change(0,Road(21),out _)==null && subway.elevated==3,"Elevated stop removal");
                 saved[4]=JsonUtility.FromJson<RailLine>(JsonUtility.ToJson(saved[4]));

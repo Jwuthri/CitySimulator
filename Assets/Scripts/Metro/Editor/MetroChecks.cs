@@ -80,6 +80,13 @@ namespace Haven
             line.elevated=2;metro.Refresh();
             var saved=metro.Capture();
             string json=JsonUtility.ToJson(new Data{lines=saved});
+            int obstacle=Index(29,330),funds=sim.State.Money;
+            var street=tiles[obstacle];
+            tiles[obstacle]=new Tile{kind=Kind.Homes,level=4};
+            metro.Refresh();
+            Check(metro.Add(0,Index(22,330))!=null&&sim.State.Money==funds&&line.stops.Length==2&&line.elevated==2,
+                "Blocked extension should leave the original tunnel, station and funds intact");
+            tiles[obstacle]=street;metro.Refresh();
             Check(metro.Add(0,Index(22,330))==null&&line.elevated==6,"Extension lost its level");
             Check(metro.Remove(0,a)==null&&line.elevated==3,"Wrong station level after removal");
             line.stops=new[]{a,b};line.elevated=2;
