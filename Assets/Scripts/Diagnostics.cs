@@ -23,6 +23,11 @@ namespace Haven
                 img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-venuesOnly")>=0){
+                yield return VenueFlight(Photo);
+                Debug.Log("QA venues finished");
+                Application.Quit();yield break;
+            }
             yield return Photo("Arrival");
             // Exercise the live clock and its menu without changing user preferences.
             float startHour=localTime;
@@ -577,6 +582,11 @@ namespace Haven
                 CheckRideSeats();CheckWalks(false);
                 yield return TransferFlight(Photo,false);
             }
+            yield return VenueFlight(Photo);
+            Debug.Log("QA finished");
+            Application.Quit();
+        }
+        IEnumerator VenueFlight(System.Func<string,IEnumerator> photo){
             // Exercise all venue footprints in an empty sandbox, including save validation.
             Begin(false);Close();rate=0;
             int venueLot=-1;
@@ -598,15 +608,22 @@ namespace Haven
                 for(int dayIndex=0;dayIndex<Catalog.Duration(site);dayIndex++)sim.Step();
                 view.Changed();view.Rebuild(true);PickTool(0);IndexOverview();
                 if(destinationCounts[d-3]!=1||destinations[d-3]!=venueLot)Debug.LogError("Venue highlight failed "+d);
-                if(d==4){
-                    focus=Footprint.At(venueLot,site).Center;distance=174;angle=-24;tilt=47;PlaceCamera();noticeEnd=0;
-                    yield return Photo("Stadium");
-                }
+                hideUI=true;noticeEnd=0;
+                var center=Footprint.At(venueLot,site).Center;
+                string venueName=Catalog.Choice(Kind.Park,d);
+                focus=center+Vector3.up*(d==4?4:d==7?13:8);
+                distance=d==4?120:d==6?58:77;angle=-24;tilt=d==4?52:33;PlaceCamera();
+                yield return photo(venueName);
+                distance=d==4?99:d==6?46:64;angle=14;tilt=d==4?5:-2;
+                // Aim the camera above the entry while keeping the eye low.
+                cam.transform.position=focus-Quaternion.Euler(0,angle,0)*Vector3.forward*distance;
+                cam.transform.position=new Vector3(cam.transform.position.x,3,cam.transform.position.z);
+                cam.transform.LookAt(focus);
+                yield return photo(venueName+"Facade");
+                hideUI=false;
                 UndoEdit();
                 if(tiles[venueLot].kind!=Kind.Empty)Debug.LogError("Venue undo failed "+d);
             }
-            Debug.Log("QA finished");
-            Application.Quit();
         }
     }
 }

@@ -35,6 +35,16 @@ namespace Haven
         public int From, To, Walk;
     }
 
+    // Only the best transfer between two addresses is time-independent.
+    // Keep its score separate from the changing cost of a direct commute.
+    // Destination is signed to include the walking preference. Zero means
+    // this resident has not searched the current graph yet.
+    internal struct TransferChoice
+    {
+        public int Home, Destination;
+        public ushort Start, End, Minutes, Score;
+    }
+
     internal struct WalkLink
     {
         public ushort Node, Time;

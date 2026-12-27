@@ -275,7 +275,7 @@ namespace Haven
             if(sim==null)return;
             cam.cullingMask=worldMask;
             float dt=paceTest?TestStep:Min(Time.unscaledDeltaTime,.1f);
-            if(!diagnostic){Keys();Control(dt);}
+            if(!diagnostic){if(!SearchKeys())Keys();Control(dt);}
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
             if(!TourJourney)TickClock(dt);
@@ -623,7 +623,7 @@ namespace Haven
                 Vector3 d=Ground(mouse-delta)-Ground(mouse);goal+=d;focus+=d;
             }
             int Axis(KeyCode p,KeyCode n)=>(Input.GetKey(p)?1:0)-(Input.GetKey(n)?1:0);
-            if(!Input.GetKey(KeyCode.LeftCommand)&&!Input.GetKey(KeyCode.LeftControl)){
+            if(!typing&&!Input.GetKey(KeyCode.LeftCommand)&&!Input.GetKey(KeyCode.LeftControl)){
                 Vector3 move=new Vector3(Axis(KeyCode.D,KeyCode.A)+Axis(KeyCode.RightArrow,KeyCode.LeftArrow),0,Axis(KeyCode.W,KeyCode.S)+Axis(KeyCode.UpArrow,KeyCode.DownArrow));
                 goal+=Quaternion.Euler(0,angle,0)*move.normalized*(distance*dt*(Input.GetKey(KeyCode.LeftShift)?1.23f:.62f));
                 goalAngle+=Axis(KeyCode.E,KeyCode.Q)*dt*70;
@@ -826,8 +826,43 @@ namespace Haven
             }
         }
 
+        Color32 ServiceColor(Tile t){
+            float health=layer switch{
+                Layer.Power=>t.power?1:0,Layer.Water=>t.water?1:0,
+                Layer.Value=>t.value*.01f,Layer.Pollution=>1-t.pollution*.01f,
+                Layer.Health=>t.health?1:0,Layer.Education=>t.education?1:0,Layer.Parks=>t.park?1:0,_=>0
+            };
+            return Color32.Lerp(new Color32(248,72,59,189),new Color32(56,217,144,170),health);
+        }
+
+        // A calendar tick can change service coverage, occupancy and prices.
+        // It cannot change a footprint, road layout or land use. Edits and
+        // layer switches always go through the complete redraw below.
+        void RefreshDailyMap(){
+            if(housingLayer==0 && (layer==Layer.Natural||layer==Layer.Zones)){
+                if(tool!=0||selected>=0)Preview();
+                return;
+            }
+            if(housingLayer==0 && layer==Layer.Traffic){
+                PaintTraffic();
+                minimap.SetPixels32(overview);minimap.Apply(false);
+            }else{
+                for(int k=0;k<sim.OccupiedCount;k++){
+                    int id=sim.OccupiedId(k);
+                    ref var t=ref tiles[id];
+                    if(housingLayer!=0&&t.kind!=Kind.Homes)continue;
+                    var color=housingLayer!=0?HousingColor(id,t):ServiceColor(t);
+                    surface[id]=color;
+                    if(t.Area<=1)continue;
+                    var box=Footprint.At(id,t);
+                    for(int cell=0;cell<box.Area;cell++)surface[box.Cell(cell)]=color;
+                }
+            }
+            Preview();
+        }
+
         void RefreshMap(bool force=true){
-            if(!force&&layer==Layer.Natural&&tool==0&&selected<0&&housingLayer==0)return;
+            if(!force){RefreshDailyMap();return;}
             trafficRoads.Clear();
             for(int i=0;i<Count;i++){
                 int owner=Footprint.Owner(tiles,i);
@@ -846,12 +881,7 @@ namespace Haven
                     else surface[i]=new Color32(37,49,64,114);
                     continue;
                 }
-                float health=layer switch{
-                    Layer.Power=>t.power?1:0,Layer.Water=>t.water?1:0,
-                    Layer.Value=>t.value*.01f,Layer.Pollution=>1-t.pollution*.01f,
-                    Layer.Health=>t.health?1:0,Layer.Education=>t.education?1:0,Layer.Parks=>t.park?1:0,_=>0
-                };
-                surface[i]=Color32.Lerp(new Color32(248,72,59,189),new Color32(56,217,144,170),health);
+                surface[i]=ServiceColor(t);
             }
             if(layer==Layer.Traffic && housingLayer==0)PaintTraffic();
             minimap.SetPixels32(overview);minimap.Apply(false);Preview();

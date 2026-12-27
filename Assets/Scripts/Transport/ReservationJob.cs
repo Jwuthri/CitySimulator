@@ -71,6 +71,31 @@ namespace Haven
             int wrap=(line.fleet-1)*line.visits;
             int slots=line.Slots(run);
             if(to>line.visits)slots=math.min(slots,line.Slots(run+line.fleet));
+            // On a bus the entire seat map fits in one word. A single full
+            // segment (or an empty intersection) rules out this departure.
+            // Split at the loop boundary once instead of testing every stop.
+            if(line.words==1){
+                if(slots==0)return -1;
+                ulong freeSeats=ulong.MaxValue>>(64-slots);
+                int baseIndex=line.offset+start;
+                int firstEnd=baseIndex+math.min(to,line.visits);
+                int secondStart=baseIndex+line.visits+wrap;
+                int secondEnd=baseIndex+to+wrap;
+                for(int i=baseIndex+from;i<firstEnd;i++){
+                    freeSeats&=~occupied[i];
+                    if(freeSeats==0)return -1;
+                }
+                for(int i=secondStart;i<secondEnd;i++){
+                    freeSeats&=~occupied[i];
+                    if(freeSeats==0)return -1;
+                }
+                if(commit){
+                    ulong chosen=freeSeats&unchecked(0UL-freeSeats);
+                    for(int i=baseIndex+from;i<firstEnd;i++)occupied[i]|=chosen;
+                    for(int i=secondStart;i<secondEnd;i++)occupied[i]|=chosen;
+                }
+                return math.tzcnt(freeSeats);
+            }
             for(int w=0;w<line.words;w++){
                 ulong mask=0;
                 for(int s=from;s<to;s++)mask|=occupied[line.offset+(start+s+(s>=line.visits?wrap:0))*line.words+w];

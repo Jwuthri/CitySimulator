@@ -16,7 +16,7 @@ namespace Haven
             return Lerp(line.costs[j],line.costs[j+1],line.route[j].arrival);
         }
 
-        internal ServicePattern Timetable(int line)
+        ServicePattern Timetable(int line,FlowBuffers scratch)
         {
             if((uint)line>=LineCount || !Lines[line].Active)return null;
             var l=Lines[line];
@@ -40,7 +40,7 @@ namespace Haven
                     (StopCost(l,j)-StopCost(l,j-1))*scale;
                 for(int k=0;k<n;k++)l.Riders+=sim.BusTrips[first+j*MaxStops+k];
             }
-            PlanFlow(line,l,table);
+            PlanFlow(line,l,table,scratch);
             l.pattern=table;
             return table;
         }

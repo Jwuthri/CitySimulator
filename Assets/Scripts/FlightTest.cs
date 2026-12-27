@@ -57,8 +57,73 @@ namespace Haven
             Application.Quit();
         }
 
+        // Day counts and calendar boundaries match across revisions even if
+        // rendering speed varies. Time each stage before yielding to the GPU.
+        IEnumerator DayFlight()
+        {
+            rate=0;fastDays=true;quick=true;view.quality=false;QualitySettings.antiAliasing=2;
+            for(int k=0;k<12;k++)yield return null;
+            const int samples=40,warmup=4;
+            double simulation=0,bookings=0,street=0,visuals=0;
+            var totals=new double[samples];
+            int initial=wallet.Day;
+            for(int k=-warmup;k<samples;k++){
+                CollectParking(1440);wallet.parkingThrough=0;
+                double start=Time.realtimeSinceStartupAsDouble;
+                sim.Step();
+                double census=Time.realtimeSinceStartupAsDouble;
+                passengers.Plan(FastRouteRevision);
+                double planned=Time.realtimeSinceStartupAsDouble;
+                traffic.EnsureDay(FastRouteRevision);
+                double indexed=Time.realtimeSinceStartupAsDouble;
+                view.Changed(false,sim);RefreshMap(false);CheckAwards();
+                double done=Time.realtimeSinceStartupAsDouble;
+                if(k>=0){
+                    simulation+=census-start;bookings+=planned-census;street+=indexed-planned;
+                    visuals+=done-indexed;totals[k]=(done-start)*1000;
+                }
+                if(wallet.Day!=initial+k+warmup+1)throw new InvalidOperationException("Day counter skipped");
+                if(k==0||k==samples-1||wallet.Day%10==0){
+                    var stats=sim.Stats;
+                    Debug.Log($"Day checkpoint {wallet.Day} residents {stats.Population} workers {stats.Employed} happiness {stats.Happiness} traffic {stats.Traffic} money {wallet.Money} households {sim.Market.Households} bookings {passengers.Count} unassigned {passengers.Unassigned}");
+                }
+                yield return null;
+            }
+            Array.Sort(totals);
+            double ms=1000.0/samples;
+            Debug.Log($"Day stages {samples} days, simulation {simulation*ms:F2} ms, bookings {bookings*ms:F2} ms, street {street*ms:F2} ms, visuals {visuals*ms:F2} ms, median {(totals[19]+totals[20])*.5:F2} ms, p95 {totals[37]:F2} ms");
+            if(!CheckRideSeats())throw new InvalidOperationException("Day seat check failed");
+            CheckDailyMap();
+            Debug.Log("Day finished");Application.Quit();
+        }
+
+        // Compare incremental layers with a complete redraw after a real
+        // calendar transition. These checks run outside the measured sample.
+        void CheckDailyMap(){
+            var prior=layer;
+            int oldHousing=housingLayer;
+            var shade=new Color32[Count];
+            var mini=new Color32[Count];
+            for(int mode=0;mode<=(int)Layer.Parks+3;mode++){
+                housingLayer=Mathf.Max(0,mode-(int)Layer.Parks);
+                layer=housingLayer==0?(Layer)mode:Layer.Natural;
+                RefreshMap();
+                AdvanceCityDay();
+                Array.Copy(surface,shade,Count);Array.Copy(overview,mini,Count);
+                RefreshMap();
+                for(int i=0;i<Count;i++)
+                    if(!shade[i].Equals(surface[i])||!mini[i].Equals(overview[i]))
+                        throw new InvalidOperationException($"Daily overlay mismatch on layer {mode} lot {i}");
+            }
+            layer=prior;housingLayer=oldHousing;RefreshMap();
+            Debug.Log("Day overlays matched full redraws");
+        }
+
         IEnumerator DenseFlight()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenDays")>=0){
+                yield return DayFlight();yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenPan")>=0){
                 yield return CameraFlight();yield break;
             }

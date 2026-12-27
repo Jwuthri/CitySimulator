@@ -1,0 +1,205 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        struct SearchHit
+        {
+            public int id,lot,slot;
+            public Vector3 position;
+        }
+
+        const int ResultsPerPage=5;
+        readonly List<SearchHit> results=new List<SearchHit>();
+        readonly List<SearchHit> lotResults=new List<SearchHit>();
+        readonly List<int> candidates=new List<int>();
+        readonly HashSet<int> marked=new HashSet<int>();
+        CityQuery query;
+        CitySim searchedCity;
+        int searchRevision,searchMinute,highlight;
+        float nextSearch;
+        string searchText="";
+        bool typing,focusSearch;
+        GUIStyle searchStyle;
+        bool SearchAvailable=>!hideUI&&!frozen&&!InsideView&&!Designing&&tourPlan==null&&tool==0&&
+            (panel==Panel.None||panel==Panel.Person||panel==Panel.Inspect||panel==Panel.People||panel==Panel.Parking);
+        Rect SearchBar=>R(22,146,354,44);
+
+        internal static string SearchTitle(int lot,Tile t){
+            if(CityPlaces.DiningLot(lot,t))return CityPlaces.Restaurant;
+            if(t.kind==Kind.Parking||t.design>0)return Catalog.Choice(t.kind,t.design);
+            return Names[(int)t.kind];
+        }
+        string LotTitle(int lot)=>IsLandmark(lot)?LandmarkName:view.fair.Has(lot)?"Fairground":SearchTitle(lot,tiles[lot]);
+
+        void ResetSearch(){
+            typing=focusSearch=false;searchText="";query=null;results.Clear();lotResults.Clear();candidates.Clear();highlight=0;
+        }
+
+        Vector3 SearchPosition(int lot)=>Footprint.At(lot,tiles[lot]).Center+Vector3.up*(view.heights[lot]+1);
+
+        void RefreshSearch(bool force=false){
+            if(searchedCity!=sim){ResetSearch();searchedCity=sim;}
+            if(query==null)return;
+            int minute=(int)(localTime*60);
+            bool rebuild=force||searchRevision!=sim.Revision;
+            if(!force&&(Time.unscaledTime<nextSearch||!rebuild&&minute==searchMinute))return;
+            nextSearch=Time.unscaledTime+.35f;
+            searchMinute=minute;searchRevision=sim.Revision;
+            if(rebuild){
+                candidates.Clear();
+                if(query.SearchPeople){
+                    for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                        if(!query.Person(c))continue;
+                        if(query.ExactName(c))candidates.Insert(0,i);
+                        else candidates.Add(i);
+                    }
+                }
+                lotResults.Clear();
+                if(query.SearchLots){
+                    for(int lot=0;lot<tiles.Length;lot++){
+                        var t=tiles[lot];
+                        if(t.kind<Kind.Homes||t.lotParent!=0||Grid.Zoned(t.kind)&&t.level==0)continue;
+                        if(query.Lot(lot,LotTitle(lot),Names[t.kind==Kind.Parking?12:(int)t.kind]))
+                            lotResults.Add(new SearchHit{lot=lot,position=SearchPosition(lot)});
+                    }
+                }
+            }
+            results.Clear();
+            foreach(int i in candidates){
+                if(!sim.TryScheduled(i,out var c,out int slot))continue;
+                bool traveling=c.OutingTrip(localTime,out int from,out int to,out float progress)||
+                    c.Trip(localTime,out from,out to,out progress);
+                int lot=c.Destination(localTime);
+                if(!query.Present(c,localTime,tiles,lot,traveling))continue;
+                var position=traveling?Vector3.Lerp(SearchPosition(from),SearchPosition(to),progress):SearchPosition(lot);
+                if(traveling&&candidates.Count<=8&&traffic.AtTime(c,localTime,FastRouteRevision,out var actor))
+                    position=actor.Position;
+                results.Add(new SearchHit{id=c.Id,slot=slot,lot=lot,position=position});
+            }
+            results.AddRange(lotResults);
+            highlight=Clamp(highlight,0,Max(0,results.Count-1));
+        }
+
+        void ChooseSearchHit(int index){
+            if(index<0||index>=results.Count)return;
+            var hit=results[index];
+            if(hit.id==0){
+                InspectLot(hit.lot);GoToLot(hit.lot,125);
+            }else{
+                if(!sim.TryCitizen(hit.id,out var c)||!sim.TryResident(c.Home,hit.slot,out var current)||current.Id!=hit.id){
+                    RefreshSearch(true);return;
+                }
+                ShowPerson(c.Home,hit.slot);
+                GoToLot(hit.lot,135);
+                if(traffic.AtTime(c,localTime,FastRouteRevision,out var actor))goal=actor.Position;
+                else goal=hit.position;
+            }
+            highlight=index;typing=false;GUI.FocusControl(null);
+        }
+
+        bool SearchKeys(){
+            if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
+            RefreshSearch();
+            if((Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.LeftControl))&&Input.GetKeyDown(KeyCode.F)){
+                typing=focusSearch=true;return true;
+            }
+            if(Input.GetKeyDown(KeyCode.Escape)&&(typing||query!=null)){ResetSearch();return true;}
+            return typing;
+        }
+
+        void DrawSearch(){
+            var e=Event.current;
+            var bar=SearchBar;
+            var list=R(22,196,354,results.Count==0?65:288);
+            bool expanded=typing&&searchText.Length>0;
+            if(e.type==EventType.MouseDown){
+                if(bar.Contains(mouseUI)){
+                    if(mouseUI.x>335&&searchText.Length>0){ResetSearch();GUI.FocusControl(null);e.Use();return;}
+                    focusSearch=!typing;typing=true;
+                }else if(!expanded||!list.Contains(mouseUI)){typing=false;GUI.FocusControl(null);expanded=false;}
+            }
+            if(typing&&e.type==EventType.KeyDown){
+                if(e.keyCode==KeyCode.Return||e.keyCode==KeyCode.KeypadEnter){
+                    ChooseSearchHit(highlight);e.Use();return;
+                }
+                if(e.keyCode==KeyCode.UpArrow||e.keyCode==KeyCode.DownArrow){
+                    highlight=Clamp(highlight+(e.keyCode==KeyCode.UpArrow?-1:1),0,Max(0,results.Count-1));e.Use();
+                }
+            }
+            bool draw=e.type==EventType.Repaint||e.type==EventType.MouseDown;
+            if(draw){
+                Card(bar,13);
+                if(typing)Outline(bar,Mint,13);
+                Outline(R(37,159,14,14),Mint,7);
+                Fill(R(49,172,5,3),Mint,1);
+                if(searchText.Length==0&&!typing)Txt(R(64,147,302,42),"Name, job, ID or building     Cmd F",15,Muted);
+                if(searchText.Length>0)Icon(24,354,168,17,Muted);
+            }
+            if(!typing){
+                if(draw&&query!=null)Txt(R(62,147,268,42),searchText+"   ·   "+results.Count,15,White);
+                return;
+            }
+            if(searchStyle==null){
+                searchStyle=new GUIStyle{font=normal,fontSize=15,alignment=TextAnchor.MiddleLeft,clipping=TextClipping.Clip};
+                searchStyle.normal.textColor=searchStyle.focused.textColor=White;
+            }
+            GUI.SetNextControlName("city-search");
+            string value=GUI.TextField(R(62,150,269,36),searchText,96,searchStyle);
+            if(focusSearch){GUI.FocusControl("city-search");focusSearch=false;}
+            if(value!=searchText){
+                searchText=value;highlight=0;results.Clear();
+                query=value.Length==0?null:new CityQuery(value);
+                RefreshSearch(true);return;
+            }
+            if(!expanded||!draw)return;
+            Card(list,13);
+            Txt(R(38,202,200,26),results.Count.ToString("N0")+" matches",14,Mint,true);
+            if(results.Count==0){Txt(R(38,227,325,24),"Try a surname, #1, clinic or engineers at work",13,Muted);return;}
+            int start=highlight/ResultsPerPage*ResultsPerPage;
+            if(start>0&&Button(R(247,201,53,27),"Prev"))highlight=start-ResultsPerPage;
+            if(start+ResultsPerPage<results.Count&&Button(R(305,201,59,27),"Next"))highlight=start+ResultsPerPage;
+            for(int j=start;j<Min(start+ResultsPerPage,results.Count);j++){
+                var hit=results[j];
+                var row=R(30,232+(j-start)*49,338,48);
+                if(row.Contains(mouseUI)||highlight==j)Fill(row,Soft,8);
+                string title=LotTitle(hit.lot),detail="Lot "+hit.lot+"   ·   "+tiles[hit.lot].kind;
+                if(hit.id!=0&&sim.TryCitizen(hit.id,out var person)){
+                    title=person.Name+"   #"+hit.id;
+                    detail=person.Occupation+"   ·   "+ActivityAt(person);
+                }
+                Txt(R(40,row.y+2,316,23),title,15,White,true);
+                Txt(R(40,row.y+24,316,20),detail,13,Muted);
+                if(Action(row)){ChooseSearchHit(j);return;}
+            }
+        }
+
+        void SearchOverview(Rect map){
+            if(Event.current.type!=EventType.Repaint)return;
+            marked.Clear();
+            foreach(var hit in results){
+                float x=map.x+hit.position.x/(Grid.Size*Grid.N)*map.width;
+                float y=map.yMax-hit.position.z/(Grid.Size*Grid.N)*map.height;
+                if(marked.Add((int)(x/3)+256*(int)(y/3)))Fill(R(x-2,y-2,4,4),Gold,2);
+            }
+        }
+
+        void SearchPins(){
+            if(Event.current.type!=EventType.Repaint||results.Count==0)return;
+            marked.Clear();
+            for(int i=-1;i<results.Count;i++){
+                if(i==highlight)continue;
+                var v=cam.WorldToScreenPoint(results[i<0?highlight:i].position);
+                float x=v.x/scale,y=(Screen.height-v.y)/scale;
+                if(v.z<=0||x<0||x>W||y<0||y>H||!marked.Add((int)(x/14)+8192*(int)(y/14)))continue;
+                float radius=i<0?10:6;
+                Fill(R(x-radius,y-radius,2*radius,2*radius),Ink,radius);
+                radius-=2;
+                Fill(R(x-radius,y-radius,2*radius,2*radius),i<0?Gold:Mint,radius);
+            }
+        }
+    }
+}

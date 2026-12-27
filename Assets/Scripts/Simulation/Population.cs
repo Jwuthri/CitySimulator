@@ -21,6 +21,8 @@ namespace Haven
         int living, lastLookup;
 
         internal int OccupiedCount => counts[0];
+        internal int BuildingCount => counts[4];
+        internal int BuildingId(int index) => buildings[index];
         internal int OccupiedId(int index) => active[index];
 
         internal int SiteGroup(Footprint box){
@@ -206,7 +208,7 @@ namespace Haven
             var matching = new EmploymentJob
             {
                 Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites,
-                Employers = employers, Networks = networks, Day = day, Size = size,
+                Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance
             }.Schedule();
             var routines = new RoutineJob

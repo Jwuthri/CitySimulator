@@ -119,7 +119,14 @@ namespace Haven
             // click needs Layout. Keyboard and scroll input run in Update.
             var evt=Event.current;
             if(evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
-                &&!(diagnostic&&hudTestClick.HasValue&&evt.type==EventType.Layout))return;
+                &&!(diagnostic&&hudTestClick.HasValue&&evt.type==EventType.Layout)){
+                if(typing&&SearchAvailable){
+                    GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
+                    DrawSearch();
+                    GUI.matrix=Matrix4x4.identity;
+                }
+                return;
+            }
             DrawCabin();DrawRoom();DrawFloor();
             if(sim==null||hideUI)return;
             if(label==null)label=new GUIStyle{clipping=TextClipping.Clip,richText=false};
@@ -137,6 +144,7 @@ namespace Haven
             hitCount=0;tip=null;
             if(!frozen){
                 if(Designing)DrawHandles();else if(!InsideView){ServicePins();StreetLabel();}
+                if(SearchAvailable){SearchPins();DrawSearch();}
                 Header();
                 if(tourPlan==null)JourneyStrip();
                 if(!Designing&&!InsideView){
@@ -337,6 +345,7 @@ namespace Haven
             Card(R(x,y,176,112),17);
             Rect map=R(x+6,y+6,164,100);
             GUI.DrawTexture(map,minimap,ScaleMode.StretchToFill,true,0,Color.white,0,12);
+            if(SearchAvailable&&results.Count>0)SearchOverview(map);
             var p=map.min+new Vector2(focus.x/(16*Grid.N)*map.width,(1-focus.z/(16*Grid.N))*map.height);
             p.x=Clamp(p.x,map.x+5,map.xMax-5);p.y=Clamp(p.y,map.y+5,map.yMax-5);
             var matrix=GUI.matrix;
@@ -417,6 +426,7 @@ namespace Haven
             var t=tiles[Max(selected,0)];
             string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
             if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
+            if(inspect&&CityPlaces.DiningLot(selected,t))heading=CityPlaces.Restaurant;
             int icon=active==Panel.Goals?11:active==Panel.Layers?21:active==Panel.Census?28:active==Panel.Budget?20:(int)t.kind;
             Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
             bool floor=inspect&&CanOpenFloor();

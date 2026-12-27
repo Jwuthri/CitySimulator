@@ -1,0 +1,44 @@
+#if UNITY_EDITOR
+using System;
+using UnityEngine;
+
+namespace Haven
+{
+    public static class SearchChecks
+    {
+        public static void Run()
+        {
+            void Check(bool ok,string message){
+                if(!ok)throw new InvalidOperationException("City search failed "+message);
+            }
+            var c=new Citizen{Id=1,Age=32,Home=1,Work=2,School=-1,Park=-1,Employer=Kind.Industry,
+                StartMinute=540,EndMinute=1020,ShiftStart=540};
+            Check(new CityQuery("aya weiss").ExactName(c)&&new CityQuery("WEISS aya").Person(c),"full name");
+            Check(new CityQuery("Weiss").Person(c)&&new CityQuery("Aya").Person(c),"first and last names");
+            Check(new CityQuery("#1").Person(c)&&!new CityQuery("id 11").Person(c),"exact ID");
+            Check(new CityQuery("engineers at work").Present(c,10,new Tile[3],2,false),"shift");
+            var tiles=new Tile[32];
+            int lot=3;
+            var store=new Tile{kind=Kind.Shops,design=1,level=1};
+            while(!CityPlaces.DiningLot(lot,store))lot++;
+            tiles[lot]=store;
+            foreach(string alias in new[]{"macdonald","McDo","McDonald’s","macdo"}){
+                var q=new CityQuery(alias);
+                Check(q.SearchLots&&q.Lot(lot,Mayor.SearchTitle(lot,store),"Shops")&&!q.Lot(1,"House","Homes"),alias);
+            }
+            var query=new CityQuery("find me all the ingénieurs eating at macdo now");
+            c.shopVisit=new Outing(lot,1080,20,4,true);
+            Check(query.Person(c)&&!query.SearchLots,"combined filters");
+            Check(!query.Present(c,1079/60f,tiles,lot,true),"approach");
+            Check(query.Present(c,18,tiles,lot,false),"arrival");
+            Check(!query.Present(c,1100/60f,tiles,lot,true),"departure");
+            Check(!query.Present(c,10,tiles,c.Work,false),"at work");
+            tiles[lot].design=2;
+            Check(!query.Present(c,18,tiles,lot,false),"changed business");
+            c.Id=2;
+            Check(!query.Person(c),"wrong occupation");
+            Debug.Log("City search checks passed");
+        }
+    }
+}
+#endif

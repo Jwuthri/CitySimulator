@@ -62,6 +62,7 @@ namespace Haven
                 if(origin!=null && !origin.Missed && now<origin.Clear)return ParkingActivity(origin.Phase(now,false));
                 if(dest!=null && now>=dest.Enter)return ParkingActivity(dest.Phase(now,true));
             }
+            if(CityPlaces.Dining(c,localTime,tiles))return "Eating at McDonald’s";
             if(!LiveRide(c,out var ticket))return c.Activity(localTime);
             if(StreetTime && subject.Id==c.Id && subject.AtEntrance)return "At the entrance";
             return ticket.Phase(localTime*60) switch {

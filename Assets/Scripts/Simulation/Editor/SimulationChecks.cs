@@ -134,6 +134,28 @@ namespace Haven
             Check(Person(6).RoadTrip(.05f,out int from,out int to,out _) && from==clinic && to==home,"Ambulance response route");
             sim.Refresh();
             Check(Person(7).Visit.Equals(second) && Person(7).Health==80,"Refresh changed care");
+            // A bed-bound patient arrived first. Two equally urgent walk-ins
+            // should proceed in ID order until a bed opens at minute 120.
+            var blockedMap=(Tile[])map.Clone();
+            blockedMap[home].people=10;
+            var family=new CitizenRecord[10];
+            people.CopyTo(family,0);
+            for(int i=8;i<10;i++){family[i]=people[7];family[i].Id=i+1;}
+            var blocked=new Handover[7];
+            for(int i=0;i<4;i++){
+                blocked[i]=Case(3+i,Acuity.Urgent,-100,-65);
+                blocked[i].Visit.Bed=i+1;blocked[i].Visit.Ward=true;
+                blocked[i].Visit.Leave=120+i;
+            }
+            blocked[4]=Case(7,Acuity.Urgent,-20);
+            blocked[4].Visit.Ward=true;
+            blocked[5]=Case(8,Acuity.Urgent,-10);
+            blocked[6]=Case(9,Acuity.Urgent,-10);
+            using(var crowded=new CitySim(blockedMap,n,new CityState{Citizens=family,HospitalCases=blocked})){
+                Check(crowded.TryCitizen(8,out var ward)&&crowded.TryCitizen(9,out var a)&&crowded.TryCitizen(10,out var b)
+                    && a.Visit.Start==0 && b.Visit.Start==a.Visit.Finish && ward.Visit.Start==120 && ward.Visit.Bed==1,
+                    "Full ward blocked walk-ins or changed patient tie order");
+            }
             sim.Step();
             Check(sim.Report(clinic).Yesterday.Starts==4,"Admissions history");
             Check(Person(5).Health<80,"Wait harm not applied");

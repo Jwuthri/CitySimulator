@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
@@ -13,30 +14,40 @@ namespace Haven
 {
     public sealed partial class CitySim
     {
-        // Passenger booking can change the length of a commute. Read the
-        // final schedule here, without copying every resident into Mono.
         internal void ScanStreets(StreetCandidatesJob job){
             job.people=residents;
             job.Run();
         }
 
-        internal void IndexStreetTrips(StreetScheduleJob job){
-            job.people=residents;
-            job.count=living;
-            job.Run();
+        // Reservation can change the length of a commute. Index only the
+        // final schedule and join before parking starts reading the drivers.
+        internal int IndexStreetTrips(ref NativeArray<ulong> masks,bool hasParking){
+            int words=(living+63)/64;
+            if(words==0)return 0;
+            int needed=words*(StreetScheduleJob.Periods+1);
+            if(!masks.IsCreated||masks.Length<needed){
+                if(masks.IsCreated)masks.Dispose();
+                masks=new NativeArray<ulong>(math.ceilpow2(needed),Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            }
+            var job=new StreetScheduleJob{
+                people=residents,count=living,masks=masks,words=words,hasParking=hasParking
+            };
+            if(words<128)job.Run(words);
+            else job.Schedule(words,8).Complete();
+            return words;
         }
     }
 
     [BurstCompile(CompileSynchronously=true)]
-    internal struct StreetScheduleJob : IJob
+    internal struct StreetScheduleJob : IJobParallelFor
     {
         internal const int Periods=48;
         [ReadOnly] public NativeArray<Citizen> people;
-        public int count;
+        public int count,words;
         public bool hasParking;
-        public NativeList<ulong> masks;
-        public NativeList<int> drivers,indices;
-        public NativeArray<int> offsets;
+        // One column per group of 64 residents. Each iteration owns the
+        // same word in every half-hour row and in the optional driver row.
+        [NativeDisableParallelForRestriction] public NativeArray<ulong> masks;
 
         // Each bit represents a half-hour in which a person could be on
         // the street. Overlapping legs still create only one candidate.
@@ -48,33 +59,22 @@ namespace Haven
         static ulong Visit(Outing o)=>o.Valid&&o.Walk>0?
             Range(o.Depart,o.Start)|Range(o.End,o.Return):0;
 
-        public void Execute(){
-            drivers.Clear();
-            masks.ResizeUninitialized(count);
-            for(int b=0;b<Periods;b++)offsets[b]=0;
-            for(int i=0;i<count;i++){
+        public void Execute(int word){
+            for(int b=0;b<Periods;b++)masks[b*words+word]=0;
+            int start=word*64,end=math.min(count,start+64);
+            ulong drivers=0;
+            for(int i=start;i<end;i++){
                 var c=people[i];
+                ulong resident=1UL<<(i-start);
                 ulong bits=Visit(c.Shopping)|Visit(c.LeisureTrip);
                 if(c.Commute!=0&&c.Daytime!=c.Home){
-                    if(hasParking&&c.Travel==TravelMode.Car)drivers.Add(i);
+                    if(hasParking&&c.Travel==TravelMode.Car)drivers|=resident;
                     bits|=Range(c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound,c.RoadArrival);
                     bits|=Range(c.RoadDeparture,c.RoadDeparture+c.ReturnTime);
                 }
-                masks[i]=bits;
-                for(;bits!=0;bits&=bits-1)offsets[math.tzcnt(bits)]++;
+                for(;bits!=0;bits&=bits-1)masks[math.tzcnt(bits)*words+word]|=resident;
             }
-            // Prefix totals give the end of each bucket. Filling backwards
-            // leaves their starts in offsets and preserves population order,
-            // including tie breaks in the bounded street actor pool.
-            int end=0;
-            for(int b=0;b<Periods;b++){end+=offsets[b];offsets[b]=end;}
-            offsets[Periods]=end;
-            indices.ResizeUninitialized(end);
-            for(int i=count-1;i>=0;i--)
-                for(ulong bits=masks[i];bits!=0;bits&=bits-1){
-                    int b=math.tzcnt(bits);
-                    indices[--offsets[b]]=i;
-                }
+            if(hasParking)masks[Periods*words+word]=drivers;
         }
     }
 
@@ -88,9 +88,9 @@ namespace Haven
         [ReadOnly] public NativeArray<Ticket> tickets;
         [ReadOnly] public NativeArray<RunInfo> services;
         [ReadOnly] public NativeArray<TimetableEntry> calls;
-        [ReadOnly] public NativeArray<int> indices;
+        [ReadOnly] public NativeArray<ulong> masks;
         public NativeList<int2> candidates;
-        public int first,end;
+        public int first,words;
         public float hour;
         public float2 focus;
         public bool parking;
@@ -100,8 +100,11 @@ namespace Haven
         public void Execute(){
             candidates.Clear();
             float minute=hour*60;
-            for(int p=first;p<end;p++){
-                int index=indices[p];
+            // Ascending words and low bits preserve the original population
+            // order even when workers completed in a different order.
+            for(int word=0;word<words;word++)
+            for(ulong bits=masks[first+word];bits!=0;bits&=bits-1){
+                int index=word*64+math.tzcnt(bits);
                 var c=people[index];
                 if(!Transit.StreetTrip(ref c,hour,out int a,out int b,out float t,out var outing))continue;
                 float dx=(a%N+(b%N-a%N)*t)*Size-focus.x;
@@ -366,11 +369,9 @@ namespace Haven
         }
 
         readonly List<int>[] bands=new List<int>[48];
-        NativeArray<int> periodOffsets=new NativeArray<int>(StreetScheduleJob.Periods+1,Allocator.Persistent);
-        NativeList<ulong> periodMasks=new NativeList<ulong>(Allocator.Persistent);
+        NativeArray<ulong> periodMasks;
+        int periodWords;
         NativeList<int2> candidates=new NativeList<int2>(Allocator.Persistent);
-        NativeList<int> periodIndices=new NativeList<int>(Allocator.Persistent);
-        NativeList<int> parkingDrivers=new NativeList<int>(Allocator.Persistent);
         readonly Journey[] pool=new Journey[Capacity];
         readonly Journey pin;
         readonly Dictionary<int,Journey> active=new Dictionary<int,Journey>(Capacity);
@@ -409,12 +410,15 @@ namespace Haven
             active.Clear();pin.id=0;scannedHour=-1;
             foreach(var j in pool)j.id=0;
             Parking.Begin();
-            sim.IndexStreetTrips(new StreetScheduleJob{
-                masks=periodMasks,indices=periodIndices,offsets=periodOffsets,
-                hasParking=Parking.lots.Count!=0,drivers=parkingDrivers
-            });
-            foreach(int driver in parkingDrivers)
+            bool hasParking=Parking.lots.Count!=0;
+            periodWords=sim.IndexStreetTrips(ref periodMasks,hasParking);
+            if(!hasParking)return;
+            int first=StreetScheduleJob.Periods*periodWords;
+            for(int word=0;word<periodWords;word++)
+            for(ulong drivers=periodMasks[first+word];drivers!=0;drivers&=drivers-1){
+                int driver=word*64+math.tzcnt(drivers);
                 if(sim.TryScheduled(driver,out var c,out var member))Parking.Request(c,member);
+            }
             Parking.Finish();
         }
 
@@ -425,9 +429,10 @@ namespace Haven
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;
             foreach(var group in bands)group.Clear();
             int period=Clamp((int)(hour*2),0,StreetScheduleJob.Periods-1);
-            passengers.ScanStreets(new StreetCandidatesJob{
+            if(periodWords==0)candidates.Clear();
+            else passengers.ScanStreets(new StreetCandidatesJob{
                 hour=hour,focus=new float2(target.x,target.z),parking=Parking.lots.Count!=0,
-                indices=periodIndices.AsArray(),first=periodOffsets[period],end=periodOffsets[period+1],
+                masks=periodMasks,first=period*periodWords,words=periodWords,
                 candidates=candidates
             });
             foreach(var entry in candidates){
@@ -680,8 +685,8 @@ namespace Haven
 
         public void Dispose()
         {
-            periodOffsets.Dispose();periodMasks.Dispose();
-            periodIndices.Dispose();parkingDrivers.Dispose();candidates.Dispose();
+            if(periodMasks.IsCreated)periodMasks.Dispose();
+            candidates.Dispose();
             lights?.Dispose();
             boats.Dispose();
             UnityEngine.Object.Destroy(platformMaterial);

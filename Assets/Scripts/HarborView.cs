@@ -190,9 +190,9 @@ namespace Haven
             bool roads=all,energy=all,gardens=all;
             // Edits scan all parcels to detect demolition. A daily update can
             // only change an existing structure, including construction sites.
-            int n=daily==null?Count:daily.OccupiedCount;
+            int n=daily==null?Count:daily.BuildingCount;
             for(int active=0;active<n;active++){
-                int i=daily==null?active:daily.OccupiedId(active);
+                int i=daily==null?active:daily.BuildingId(active);
                 ref var t=ref map[i];
                 if(region!=null && t.mapped){
                     if(cached[i]<0)continue;

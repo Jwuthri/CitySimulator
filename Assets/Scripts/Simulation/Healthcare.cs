@@ -69,8 +69,45 @@ namespace Haven
         struct Event : IComparable<Event>
         {
             public int Lot, Minute, Id, Index;
+            public int Lane, Next;
             public int CompareTo(Event other) => Lot!=other.Lot?Lot.CompareTo(other.Lot):
                 Minute!=other.Minute?Minute.CompareTo(other.Minute):Id.CompareTo(other.Id);
+        }
+
+        // Arrival order breaks ties, including waits capped at 9999 minutes.
+        // At each acuity keep separate FIFO lists for patients needing a bed
+        // and those who can start without one. Entries point into the sorted
+        // arrival list and use one-based indices so zero is an empty link.
+        const int Lanes=((int)Acuity.Critical+1)*2;
+        static void Enqueue(NativeArray<int2> queues,NativeList<Event> arrivals,int position){
+            int lane=arrivals[position].Lane;
+            int2 ends=queues[lane];
+            if(ends.y==0)ends.x=position+1;
+            else{
+                var tail=arrivals[ends.y-1];
+                tail.Next=position+1;
+                arrivals[ends.y-1]=tail;
+            }
+            ends.y=position+1;
+            queues[lane]=ends;
+        }
+
+        static int Admit(NativeArray<int2> queues,NativeList<Event> arrivals,bool bedFree){
+            for(int lane=Lanes-2;lane>=0;lane-=2){
+                int head=queues[lane].x,ward=queues[lane+1].x;
+                if(bedFree&&ward>0&&(head==0||ward<head))head=ward;
+                if(head==0)continue;
+                var next=arrivals[head-1];
+                queues[next.Lane]=next.Next==0?default:new int2(next.Next,queues[next.Lane].y);
+                return next.Index;
+            }
+            return -1;
+        }
+
+        struct Clinician
+        {
+            public int Id, Pace;
+            public Department Specialty;
         }
 
         public void Execute()
@@ -82,16 +119,19 @@ namespace Haven
                 if(c.Employer==Kind.Clinic && !c.Absent)teams.Add(3*c.Work+c.Shift,i);
                 if(c.ClinicLot>=0)calls.Add(new Event{Lot=c.ClinicLot,Minute=c.Visit.Call,Id=c.Id,Index=i});
             }
+            if(calls.Length==0){teams.Dispose();calls.Dispose();return;}
             calls.Sort();
             var arrivals=new NativeList<Event>(Allocator.Temp);
             var units=new NativeList<int>(Allocator.Temp);
             var beds=new NativeList<int>(Allocator.Temp);
             var rooms=new NativeList<int2>(Allocator.Temp);
-            var waiting=new NativeList<int>(Allocator.Temp);
+            var queues=new NativeArray<int2>(Lanes,Allocator.Temp);
+            var staff=new NativeList<Clinician>(Allocator.Temp);
             for(int first=0;first<calls.Length;){
                 int lot=calls[first].Lot,last=first;
                 var t=Map[lot];
-                arrivals.Clear();waiting.Clear();rooms.Clear();
+                arrivals.Clear();rooms.Clear();
+                for(int lane=0;lane<Lanes;lane++)queues[lane]=default;
                 Reset(ref units,Catalog.Ambulances(t));
                 Reset(ref beds,Catalog.Beds(t));
                 while(last<calls.Length && calls[last].Lot==lot){
@@ -119,49 +159,57 @@ namespace Haven
                     c.EndMinute=v.Leave;
                     c.Commute=v.Arrival==Visit.Pending?0:v.Travel;
                     if(v.Start==Visit.Pending && v.Arrival<1440){
-                        e.Minute=v.Arrival;arrivals.Add(e);
+                        e.Minute=v.Arrival;
+                        e.Lane=2*math.min((int)Acuity.Critical,(int)v.Priority)+(v.Inpatient?1:0);
+                        arrivals.Add(e);
                     }
                     People[e.Index]=c;
                 }
                 arrivals.Sort();
                 // Non-preemptive triage. Skip a bed-blocked case so ambulatory
                 // patients can still use a free consulting room.
-                int cursor=0;
-                for(int now=0;now<1440 && (cursor<arrivals.Length||waiting.Length>0);){
+                int cursor=0,admitted=0,shift=-1,bed=Earliest(beds);
+                int capacity=Catalog.Rooms(t);
+                for(int now=0;now<1440 && admitted<arrivals.Length;){
                     while(cursor<arrivals.Length && arrivals[cursor].Minute<=now)
-                        waiting.Add(arrivals[cursor++].Index);
+                        Enqueue(queues,arrivals,cursor++);
+                    // A clinician's productivity and specialty are fixed for
+                    // the shift. Only room occupancy changes between arrivals.
+                    if(shift!=now/480){
+                        shift=now/480;
+                        staff.Clear();
+                        if(teams.TryGetFirstValue(3*lot+shift,out int who,out var it)){
+                            do{
+                                var person=People[who];
+                                staff.Add(new Clinician{Id=person.Id,Pace=person.Productivity,Specialty=person.Specialty});
+                            }while(teams.TryGetNextValue(out who,ref it));
+                        }
+                    }
                     int next=(now/480+1)*480;
                     if(cursor<arrivals.Length)next=math.min(next,arrivals[cursor].Minute);
                     for(int r=rooms.Length-1;r>=0;r--)
                         if(rooms[r].x<=now)rooms.RemoveAtSwapBack(r);
                         else next=math.min(next,rooms[r].x);
-                    while(rooms.Length<Catalog.Rooms(Map[lot]) && rooms.Length<teams.CountValuesForKey(3*lot+now/480) && waiting.Length>0){
-                        int bed=Earliest(beds),best=-1,rank=-1;
+                    while(rooms.Length<capacity && rooms.Length<staff.Length && admitted<cursor){
                         if(beds[bed]>now)next=math.min(next,beds[bed]);
-                        for(int w=0;w<waiting.Length;w++){
-                            var request=People[waiting[w]].Visit;
-                            if(request.Inpatient && beds[bed]>now)continue;
-                            int score=(int)request.Priority*10000+math.min(9999,now-request.Arrival);
-                            if(score>rank){best=w;rank=score;}
-                        }
-                        if(best<0)break;
-                        int index=waiting[best];waiting.RemoveAt(best);
+                        int index=Admit(queues,arrivals,beds[bed]<=now);
+                        if(index<0)break;
+                        admitted++;
                         var c=People[index];var v=c.Visit;
                         // Assign a free admitting clinician, favoring the matching
                         // specialty. The oncoming team inherits unfinished visits.
                         int top=-1, pace=100;
-                        if(teams.TryGetFirstValue(3*lot+now/480,out int who,out var it)){
-                            do{
-                                var clinician=People[who];
-                                bool free=true;
-                                for(int r=0;r<rooms.Length;r++)if(rooms[r].y==clinician.Id)free=false;
-                                if(!free)continue;
-                                bool match=v.Service!=Department.General && clinician.Specialty==v.Service;
-                                int score=(match?300:0)+clinician.Productivity;
-                                if(score>top || score==top && clinician.Id<v.Provider){
-                                    top=score;pace=clinician.Productivity;v.Provider=clinician.Id;v.Specialist=match;
-                                }
-                            }while(teams.TryGetNextValue(out who,ref it));
+                        for(int k=0;k<staff.Length;k++){
+                            var clinician=staff[k];
+                            bool free=true;
+                            for(int r=0;r<rooms.Length;r++)
+                                if(rooms[r].y==clinician.Id){free=false;break;}
+                            if(!free)continue;
+                            bool match=v.Service!=Department.General && clinician.Specialty==v.Service;
+                            int score=(match?300:0)+clinician.Pace;
+                            if(score>top || score==top && clinician.Id<v.Provider){
+                                top=score;pace=clinician.Pace;v.Provider=clinician.Id;v.Specialist=match;
+                            }
                         }
                         // Each ten points below 90 adds a five-minute handoff buffer.
                         v.Start=now;v.Finish=now+v.Duration+5*(math.max(0,90-pace)/10);v.Leave=v.Finish;
@@ -169,6 +217,7 @@ namespace Haven
                             v.Bed=bed+1;
                             v.Leave+=(v.Emergency?1080:360)+v.Loss(now)*6;
                             beds[bed]=v.Leave;
+                            bed=Earliest(beds);
                         }
                         rooms.Add(new int2(v.Finish,v.Provider));next=math.min(next,v.Finish);
                         c.EndMinute=v.Leave;c.Visit=v;People[index]=c;
@@ -177,7 +226,7 @@ namespace Haven
                 }
                 first=last;
             }
-            teams.Dispose();waiting.Dispose();rooms.Dispose();beds.Dispose();units.Dispose();arrivals.Dispose();calls.Dispose();
+            teams.Dispose();queues.Dispose();staff.Dispose();rooms.Dispose();beds.Dispose();units.Dispose();arrivals.Dispose();calls.Dispose();
         }
 
         static void Reset(ref NativeList<int> list,int count){

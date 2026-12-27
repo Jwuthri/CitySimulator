@@ -185,6 +185,7 @@ namespace Haven
     {
         public int Slot;
         public Citizen Person;
+        internal TransferChoice Transfer;
     }
 
     // Compact persistent state. Daily routes and workplace descriptions are derived.
@@ -218,6 +219,14 @@ namespace Haven
             "Nguyen Laurent Oliver Chen Cruz Lee Reed Alvarez Farah Brown Singh Yoon North Rossi Hayes Cho Meyer " +
             "Jones Davis Santos Gray Thorne Pinto Abe Cole Lowe Cohen Bose Morel Ali Ramos Gupta Ito Bell Andersen " +
             "Castro Khan Suarez Foxley Aliyev Keller Sun Mendez Owen Wood Harris Diaz Laneau Barnes").Split(' ');
+
+        internal static bool Matches(int id,string term)
+        {
+            long key=(id-1L)*65537L%(First.Length*Last.Length);
+            string last=Last[key/First.Length];
+            return First[key%First.Length].IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0 ||
+                (last=="Peña"?"Pena":last).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+        }
 
         public static string FullName(int id)
         {

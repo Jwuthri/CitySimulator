@@ -24,7 +24,7 @@ namespace Haven
             internal float cost,free;
             internal bool approach;
         }
-        struct Passage
+        internal struct Passage
         {
             internal float at,leave,delay;
             internal TrafficHold hold;
@@ -36,6 +36,9 @@ namespace Haven
             internal float[] arrivals=Array.Empty<float>();
             internal float length;
             internal Leg[] route;
+            internal Control[] inputs;
+            internal int cachedRuns,cachedFleet,cachedStops;
+            internal float cachedInterval;
         }
 
         internal TrafficHold Hold(int line,int vehicle)=>
@@ -127,7 +130,7 @@ namespace Haven
         // Compile a run's time at each control point. No frame stepping and
         // no virtual cameras. Later departures inherit the previous circuit's
         // delay and cannot overtake an earlier departure on the same line.
-        void PlanFlow(int line,BusLine l,ServicePattern table)
+        void PlanFlow(int line,BusLine l,ServicePattern table,FlowBuffers scratch)
         {
             var plan=trafficPlans[line];
             if(plan==null||plan.route!=l.route)trafficPlans[line]=plan=Trace(l,table);
@@ -139,43 +142,120 @@ namespace Haven
             table.firstRun=-l.Fleet;table.runCount=count;table.runArrivals=plan.arrivals;
             // Gather peak loads once per gate. The inner loop never looks up
             // a tile, follows a managed reference or crosses into the engine.
-            using var controls=new NativeArray<Control>(stride,Allocator.TempJob,NativeArrayOptions.UninitializedMemory);
-            var buffer=controls;
+            // Reuse an entire schedule only if every input to FlowJob
+            // matches. Any queue, signal, dwell, fleet or route change
+            // rebuilds the whole line because later runs inherit delays.
+            int cached=plan.cachedRuns;
+            plan.cachedRuns=0;
+            bool same=cached>0&&plan.cachedFleet==l.Fleet&&plan.cachedStops==n&&plan.cachedInterval==table.Interval;
+            var buffer=plan.inputs??=new Control[stride];
             for(int i=0;i<stride;i++){
                 var point=points[i];
                 var arm=point.arm>=0?Signals.Arms[point.arm]:default;
-                buffer[i]=new Control{
+                var current=new Control{
                     road=new Profile(sim,point.tile),middle=new Profile(sim,point.midTile),
                     cost=point.cost,free=point.free,stop=point.stop,queue=point.approach?1:0,
                     offset=point.arm>=0?arm.Offset:-1,axis=arm.axis,
                     dwell=point.stop>=0?table.dwell[point.stop]:0
                 };
+                if(same&&!buffer[i].Matches(current))same=false;
+                buffer[i]=current;
             }
-            using var times=new NativeArray<Passage>(count*stride,Allocator.TempJob,NativeArrayOptions.UninitializedMemory);
-            using var arrivals=new NativeArray<float>(count*n,Allocator.TempJob,NativeArrayOptions.UninitializedMemory);
-            using var used=new NativeArray<int>(1,Allocator.TempJob);
-            new FlowJob{points=controls,times=times,arrivals=arrivals,used=used,
-                count=count,n=n,stride=stride,fleet=l.Fleet,interval=table.Interval}.Run();
-            if(used[0]>0)table.runCount=used[0];
-            NativeArray<Passage>.Copy(times,plan.times,table.runCount*stride);
-            NativeArray<float>.Copy(arrivals,plan.arrivals,table.runCount*n);
+            if(same){
+                plan.cachedRuns=table.runCount=cached;
+                return;
+            }
+            scratch.Prepare(stride,count,n);
+            NativeArray<Control>.Copy(buffer,scratch.controls,stride);
+            scratch.job=new FlowJob{points=scratch.controls,times=scratch.times,arrivals=scratch.arrivals,used=scratch.used,
+                count=count,n=n,stride=stride,fleet=l.Fleet,interval=table.Interval}.Schedule();
         }
 
-        struct Profile
+        // No two routes share a scratch array. A vehicle still inherits
+        // the exact arrival and departure of the preceding run on its line.
+        internal sealed class FlowBuffers : IDisposable
+        {
+            internal NativeArray<Control> controls;
+            internal NativeArray<Passage> times;
+            internal NativeArray<float> arrivals;
+            internal NativeArray<int> used;
+            internal JobHandle job;
+
+            static void Ensure<T>(ref NativeArray<T> values,int length) where T:struct {
+                if(values.IsCreated){
+                    if(values.Length>=length)return;
+                    values.Dispose();
+                }
+                values=new NativeArray<T>(length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            }
+
+            internal void Prepare(int stride,int count,int stops){
+                Ensure(ref controls,stride);
+                Ensure(ref times,count*stride);
+                Ensure(ref arrivals,count*stops);
+                Ensure(ref used,1);
+                used[0]=0;
+            }
+
+            public void Dispose(){
+                job.Complete();
+                if(controls.IsCreated)controls.Dispose();
+                if(times.IsCreated)times.Dispose();
+                if(arrivals.IsCreated)arrivals.Dispose();
+                if(used.IsCreated)used.Dispose();
+            }
+        }
+
+        // Compute independent lines in parallel. Only publish the tables
+        // after every job is finished, before the ordered reservation pass.
+        internal void Timetables(ServicePattern[] tables, FlowBuffers[] buffers){
+            JobHandle all=default;
+            try{
+                for(int i=0;i<LineCount;i++){
+                    var scratch=buffers[i]??=new FlowBuffers();
+                    tables[i]=Timetable(i,scratch);
+                    if(tables[i]!=null&&trafficPlans[i].cachedRuns==0)
+                        all=JobHandle.CombineDependencies(all,scratch.job);
+                }
+            }finally{
+                all.Complete();
+            }
+            for(int i=0;i<LineCount;i++){
+                var table=tables[i];
+                if(table==null)continue;
+                var scratch=buffers[i];
+                var plan=trafficPlans[i];
+                if(plan.cachedRuns>0)continue;
+                scratch.job=default;
+                if(scratch.used[0]>0)table.runCount=scratch.used[0];
+                NativeArray<Passage>.Copy(scratch.times,plan.times,table.runCount*plan.gates.Count);
+                NativeArray<float>.Copy(scratch.arrivals,plan.arrivals,table.runCount*table.stops.Length);
+                plan.cachedFleet=table.fleet;
+                plan.cachedStops=table.stops.Length;
+                plan.cachedInterval=table.Interval;
+                plan.cachedRuns=table.runCount;
+            }
+        }
+
+        internal struct Profile
         {
             readonly int morning,evening;
             internal Profile(CitySim city,int tile){
                 morning=city.Congestion(tile,510);evening=city.Congestion(tile,1050);
             }
+            internal bool Matches(Profile other)=>morning==other.morning&&evening==other.evening;
             internal int Level(float minute)=>RoadQueues.At(minute,morning,evening);
             internal float Loss(float minute)=>RoadQueues.Seconds(Level(minute));
         }
 
-        struct Control
+        internal struct Control
         {
             internal Profile road,middle;
             internal float cost,free,dwell,offset;
             internal int stop,axis,queue;
+            internal bool Matches(Control other)=>road.Matches(other.road)&&middle.Matches(other.middle)&&
+                cost==other.cost&&free==other.free&&dwell==other.dwell&&offset==other.offset&&
+                stop==other.stop&&axis==other.axis&&queue==other.queue;
         }
 
         [BurstCompile(CompileSynchronously=true)]

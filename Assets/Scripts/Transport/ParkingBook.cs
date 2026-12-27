@@ -247,13 +247,34 @@ namespace Haven
             }
             return target;
         }
+        // Step advances both counters. A parcel edit or network refresh
+        // advances Revision alone, so even an edit followed by several
+        // skipped days invalidates the cached list and garage catchments.
+        int lastRevision=-1,lastDay;
+        readonly List<int> addresses=new List<int>();
         internal void Begin(){
-            served.Clear();destinations.Clear();facilities.Clear();
-            visits.Clear();removed.Clear();requests.Clear();members.Clear();connections.Clear();
+            int elapsed=sim.State.Day-lastDay;
+            bool calendar=lastRevision>=0 && elapsed>0 && sim.Revision-lastRevision==elapsed;
+            lastRevision=sim.Revision;lastDay=sim.State.Day;
+            destinations.Clear();facilities.Clear();
+            visits.Clear();removed.Clear();requests.Clear();members.Clear();
+            // The reachability delegate tests the road connection in both
+            // directions. Bound its history as residents change workplaces.
+            if(!calendar||connections.Count>32768)connections.Clear();
+            if(!calendar){
+                served.Clear();addresses.Clear();
+                int count=sim.OccupiedCount;
+                for(int k=0;k<count;k++){
+                    int i=sim.OccupiedId(k);
+                    ref Tile t=ref sim.Tiles[i];
+                    if(t.kind==Kind.Parking||t.wings.site.HasParking)addresses.Add(i);
+                }
+            }
             foreach(var pair in lots)if(pair.Value.curb||!sim.Tiles[pair.Key].wings.site.HasParking && sim.Tiles[pair.Key].kind!=Kind.Parking)removed.Add(pair.Key);
             foreach(int key in removed)lots.Remove(key);
-            for(int k=0;k<sim.OccupiedCount;k++){
-                int i=sim.OccupiedId(k);
+            // Re-evaluate openings, demand, reservations, and fees every day.
+            // Construction or abandonment may change a private site's status.
+            foreach(int i in addresses){
                 ref Tile t=ref sim.Tiles[i];
                 if(t.kind==Kind.Parking){
                     int yaw=facing(i,t);
@@ -262,7 +283,7 @@ namespace Haven
                         lots[i]=site=new ParkingLot(i,t,gate,yaw,true);
                     site.fee=t.parkingFee;site.stays.Clear();
                     foreach(var bay in site.bays)bay.calendar.Clear();
-                    if(site.open){Catchment(gate);facilities.Add(site);}
+                    if(site.open){if(!calendar)Catchment(gate);facilities.Add(site);}
                     continue;
                 }
                 if(!t.wings.site.HasParking)continue;

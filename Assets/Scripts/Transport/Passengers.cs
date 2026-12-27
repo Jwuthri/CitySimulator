@@ -40,6 +40,7 @@ namespace Haven
         internal Func<Vector3,Vector3,Vector3> SafePlatform;
         readonly BusNetwork buses;
         internal JunctionNetwork RoadSignals=>buses.Signals;
+        readonly BusNetwork.FlowBuffers[] busFlow=new BusNetwork.FlowBuffers[M];
         readonly MetroNetwork metro;
         readonly RailNetwork rail;
         internal readonly ServicePattern[] lines=new ServicePattern[Services];
@@ -66,6 +67,7 @@ namespace Haven
 
         public void Dispose()
         {
+            foreach(var scratch in busFlow)scratch?.Dispose();
             services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();booked.Dispose();
             activity.Dispose();offsets.Dispose();prior.Dispose();
         }
@@ -194,8 +196,10 @@ namespace Haven
             topology=routes;revision=sim.Revision;now=-1;total=Unassigned=0;
             int size=0;
             calls.Clear();runArrivals.Clear();
+            buses.Timetables(lines,busFlow);
             for(int i=0;i<Services;i++){
-                var l=lines[i]=i<M?buses.Timetable(i):i<S?metro.Timetable(i-M):rail.Timetable(i-S);
+                if(i>=M)lines[i]=i<S?metro.Timetable(i-M):rail.Timetable(i-S);
+                var l=lines[i];
                 if(l==null){services[i]=default;continue;}
                 int capacity=i>=S && RailSeats!=null && RailSeats[i-S]>0?RailSeats[i-S]:l.seats;
                 var line=new RunInfo{fleet=l.fleet,seats=capacity,riderWeight=RiderWeight,loop=l.loop,period=l.period,interval=l.Interval,
