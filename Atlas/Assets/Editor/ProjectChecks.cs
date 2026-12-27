@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using static Haven.Grid;
+
+namespace Haven
+{
+    public static class ProjectChecks
+    {
+        static void Check(bool condition,string test){
+            if(!condition)throw new InvalidOperationException("Project check failed for "+test);
+        }
+        public static void Run()
+        {
+            var mesh=new Geo();
+            for(int k=2;k<=9;k++)
+            for(int design=k<=4?0:1;design<=3;design++)
+            for(int tier=0;tier<=(k<=4?3:0);tier++){
+                var t=new Tile{kind=(Kind)k,design=design,income=tier,level=1};
+                int seen=0;
+                for(t.build=Catalog.Duration(t);t.build>=0;t.build--){
+                    seen|=1<<Catalog.Stage(t);
+                    mesh.Clear();Architecture.Draw(mesh,t,293);
+                    Check(mesh.Count>0&&mesh.TopSince(0)>0,"stage geometry");
+                }
+                Check(seen==31,$"visible phases {k} / {design} / {tier}");
+            }
+            var map=new Tile[Count];
+            int lot=Index(10,13);
+            map[lot]=new Tile{kind=Kind.Homes,design=2,income=3};
+            var building=new List<int>();
+            var waiting=new List<int>();
+            using(var sim=new CitySim(map,N)){
+                sim.ReadProjects(building,waiting);
+                Check(waiting.Count==1&&waiting[0]==lot&&building.Count==0,"isolated project");
+                Check(sim.WaitingOn(lot,out _)==Permit.Road,"missing street");
+                for(int x=6;x<15;x++)map[Index(x,12)]=new Tile{kind=Kind.Road,level=1};
+                map[Index(9,4)]=new Tile{kind=Kind.Road,level=1};
+                map[Index(9,5)]=new Tile{kind=Kind.Power,level=1};
+                map[Index(9,3)]=new Tile{kind=Kind.Water,level=1};
+                sim.Refresh();
+                Check(sim.WaitingOn(lot,out _)==Permit.Both&&sim.Stats.PowerCapacity>0&&sim.Stats.WaterCapacity>0,"isolated district");
+                map[Index(7,13)]=new Tile{kind=Kind.Power,level=1};
+                sim.Refresh();
+                Check(sim.WaitingOn(lot,out _)==Permit.Water,"missing water");
+                map[Index(8,13)]=new Tile{kind=Kind.Water,level=1};
+                sim.Refresh();
+                Check(sim.WaitingOn(lot,out _)==Permit.Review,"new lot");
+                for(int day=0;day<100&&map[lot].level==0;day++)sim.Step();
+                sim.ReadProjects(building,waiting);
+                Check(waiting.Count==0&&building.Count==1&&building[0]==lot,"active project");
+                int duration=Catalog.Duration(map[lot]);
+                for(int n=duration;n>0;n--){
+                    Check(map[lot].build==n&&map[lot].people==0,"no early residents");
+                    sim.Step();
+                }
+                sim.ReadProjects(building,waiting);
+                Check(building.Count==0&&waiting.Count==0&&map[lot].people>0,"completion");
+            }
+            bool previous=Bay.Delta;
+            try{
+                Bay.Delta=true;
+                var district=DenseScenario.Create(out var routes,out int center);
+                using var city=new CitySim(district,N,new CityState{Filters=true});
+                using var buses=new BusNetwork(city,null,false,routes);
+                city.Refresh();
+                Check(city.Stats.Population==100000&&center==DenseScenario.Center,"Eastbank census");
+                for(int i=0;i<routes.Length;i++)Check(routes[i].Active,"Eastbank route "+i);
+                Debug.Log($"Haven Eastbank {city.Stats.Population} residents, {city.Stats.Jobs} jobs, {city.Stats.BusRiders} bus riders, {city.Stats.Disconnected} disconnected");
+            }finally{Bay.Delta=previous;}
+            Debug.Log("Haven project checks passed. Verified all 63 choices, isolated utilities, permit delays and occupancy.");
+        }
+    }
+}

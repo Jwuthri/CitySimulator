@@ -1,0 +1,528 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Geo;
+
+namespace Haven
+{
+    // One reusable near mesh per vehicle. Units are metres, +Z is the front axle.
+    internal static class StreetVehicles
+    {
+        static readonly string[] Labels = {
+            "Compact", "Sport coupe", "Station wagon", "SUV", "City taxi", "Luxury EV", "Box truck", "Cargo van"
+        };
+        public static string Name(int model) => (uint)model<Labels.Length ? Labels[model] : "Vehicle";
+
+        readonly struct Silhouette
+        {
+            public readonly float width,length,belt,roof,radius,axle,rear,front,backTop,frontTop;
+            public readonly Color32 paint;
+            public Silhouette(int hex,float width,float length,float belt,float roof,float radius,float axle,
+                float rear,float backTop,float frontTop,float front)
+            {
+                paint=C(hex);this.width=width;this.length=length;this.belt=belt;this.roof=roof;
+                this.radius=radius;this.axle=axle;
+                this.rear=rear;this.backTop=backTop;this.frontTop=frontTop;this.front=front;
+            }
+        }
+
+        // Rear deck, rear roof, front roof and cowl independently set the glass rake.
+        static readonly Silhouette[] Models = {
+            new Silhouette(0xf9f0da,1.77f,3.86f,.895f,1.51f,.300f,1.223f,-1.758f,-1.370f, .452f,1.130f),
+            new Silhouette(0xee4734,1.87f,4.39f,.808f,1.28f,.315f,1.402f,-1.700f, -.660f, .300f,1.162f),
+            new Silhouette(0x4086a8,1.82f,4.25f,.925f,1.49f,.315f,1.353f,-1.983f,-1.761f, .517f,1.218f),
+            new Silhouette(0xdedfd7,1.93f,4.43f,1.06f,1.73f,.364f,1.411f,-2.067f,-1.723f, .654f,1.245f),
+            new Silhouette(0xffb213,1.81f,4.10f,.934f,1.48f,.306f,1.278f,-1.676f,-1.014f, .468f,1.172f),
+            new Silhouette(0x28445d,1.87f,4.48f,.874f,1.39f,.332f,1.451f,-1.921f, -.915f, .421f,1.447f),
+            new Silhouette(0xf6ead4,2.03f,5.32f,1.10f,2.09f,.384f,1.682f,  .732f,  .784f,1.843f,2.361f),
+            new Silhouette(0xfad4a0,2.03f,5.32f,1.05f,2.14f,.371f,1.667f,-2.543f,-2.462f,1.442f,2.155f)
+        };
+        static readonly Color32 Black=C(0x15242f), Rubber=C(0x202931), Steel=C(0x506170), Alloy=C(0xb6c4c9),
+            Chrome=C(0xe5eeee), Red=C(0xee3323,95), Brake=C(0xfc473b,170), Amber=C(0xff9528,135),
+            LED=C(0xf1feff,241), Blue=C(0x487088), Glass=C(0x19384c), Sky=C(0x8dbece),
+            Asphalt=C(0x29313e), Under=C(0x121e23), Teal=C(0x187783), Orange=C(0xef672b);
+
+        public static void Build(Geo g,int model)
+        {
+            int k=(uint)model<Models.Length ? model : 0;
+            new Body(g,k,Models[k]).Draw();
+        }
+
+        // Static parking is baked into whole blocks. Use the compact silhouette
+        // with single-face lamps and hubs instead of the moving car's full trim.
+        public static void Parked(Geo g,Vector3 center,int direction,Color32 paint)
+        {
+            var origin=g.origin;
+            float yaw=g.yaw;
+            // Site scaling affects the driveway position, never the car itself.
+            var scale=g.scale;
+            g.origin+=Quaternion.Euler(0,yaw,0)*Vector3.Scale(center,scale);
+            g.scale=Vector3.one;
+            if(direction<0)g.yaw+=180;
+            g.CappedBox(.172f,0,1.77f,.72f,3.86f,.158f,.089f,paint);
+            g.CappedBox(1.416f,-.436f,1.414f,.095f,1.87f,.088f,.057f,paint);
+            for(int s=-1;s<=1;s+=2){
+                var a=new Vector3(s*.785f,.89f,-1.698f);
+                var b=new Vector3(s*.785f,.89f,1.135f);
+                var c=new Vector3(s*.674f,1.437f,.452f);
+                var d=new Vector3(s*.674f,1.437f,-1.33f);
+                if(s>0)g.Quad(a,d,c,b,Glass,Blue,Blue,Glass);
+                else g.Quad(a,b,c,d,Glass,Glass,Blue,Blue);
+                var lo=new Vector3(-s*.785f,.89f,s>0?b.z:a.z);
+                var hi=new Vector3(-s*.674f,c.y,s>0?c.z:d.z);
+                g.Quad(lo,new Vector3(-lo.x,lo.y,lo.z),new Vector3(-hi.x,hi.y,hi.z),hi,Glass,Glass,Blue,Blue);
+                g.Beam(b,c,.069f,paint);
+                g.Beam(a,d,.093f,paint);
+                g.Beam(new Vector3(s*.786f,.89f,-.18f),new Vector3(s*.675f,c.y,-.18f),.082f,Black);
+                for(int end=-1;end<=1;end+=2){
+                    var lamp=new Vector3(s*.52f,.637f,end*1.936f);
+                    var dx=Vector3.right*(end*.181f);
+                    var dy=Vector3.up*.072f;
+                    g.Quad(lamp-dx-dy,lamp+dx-dy,lamp+dx+dy,lamp-dx+dy,end>0?LED:Brake);
+                    var hub=new Vector3(s*.918f,.3f,end*1.22f);
+                    var last=Vector3.up*.3f;
+                    for(int j=1;j<=8;j++){
+                        float t=j*PI*.25f;
+                        var next=new Vector3(0,Cos(t),s*Sin(t))*.3f;
+                        g.Quad(hub+last*.55f,hub+last,hub+next,hub+next*.55f,Rubber);
+                        g.Tri(hub,hub+last*.55f,hub+next*.55f,Alloy);
+                        var inset=Vector3.left*(s*.201f);
+                        if(last.y<0 || next.y<0)
+                            g.Quad(hub+last+inset,hub+next+inset,hub+next,hub+last,Under);
+                        last=next;
+                    }
+                }
+            }
+            g.origin=origin;
+            g.scale=scale;
+            g.yaw=yaw;
+        }
+
+        // Front faces on mirrored panels have reversed winding. Keeping identical
+        // cross sections on both sides also makes exact wheel arches inexpensive.
+        sealed class Body
+        {
+            readonly Geo g;
+            readonly int k;
+            readonly Silhouette shape;
+            readonly bool sport,ev,suv,van,truck,commercial,longRoof;
+            readonly float w,l,h,r,arch,axle,ride,roof,xBase,xTop;
+            readonly Color32 paint,shade,shine,trim;
+
+            public Body(Geo geo,int model,Silhouette spec)
+            {
+                g=geo;k=model;shape=spec;
+                sport=k==1;ev=k==5;van=k==7;truck=k==6;suv=k==3;commercial=truck||van;
+                longRoof=k==2||suv;
+                w=spec.width*.5f;l=spec.length*.5f;h=spec.belt;r=spec.radius;
+                arch=r+(suv?.062f:.037f);axle=spec.axle;
+                ride=sport?.138f:suv?.235f:commercial?.261f:.183f;
+                roof=spec.roof;
+                xBase=w*(commercial?.934f:.899f);
+                xTop=w*(commercial?.869f:longRoof?.813f:sport?.723f:.762f);
+                paint=Bay.World==7 && (k==3 || k==4) ? C(0xffbc12):shape.paint;
+                shade=Color32.Lerp(paint,Black,.29f);
+                shine=Color32.Lerp(paint,Chrome,.25f);
+                trim=suv||commercial?Asphalt:shade;
+            }
+
+            public void Draw()
+            {
+                g.Box(0,ride+.105f,0,(w-.18f)*2,.215f,l*1.89f,Under);
+                for(int side=-1;side<=1;side+=2)
+                {
+                    Shell(side);
+                    Wheel(side,-axle);Wheel(side,axle);
+                    SideDetails(side);
+                }
+                Cabin();
+                End(1);End(-1);
+                if(truck)Freight();
+                if(van)Van();
+                if(k==4 || (Bay.World==7 && k==3))Taxi();
+            }
+
+            void Face(int side,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color)
+            {
+                if(side>0)g.Quad(a,b,c,d,color);else g.Quad(a,d,c,b,color);
+            }
+            void Triangle(int side,Vector3 a,Vector3 b,Vector3 c,Color32 ca,Color32 cb,Color32 cc)
+            {
+                if(side>0)g.Tri(a,b,c,ca,cb,cc);else g.Tri(a,c,b,ca,cc,cb);
+            }
+
+            readonly struct Cross
+            {
+                public readonly Vector3 sill,waist,edge,ridge,deck;
+                public Cross(float x,float z,float bottom,float height)
+                {
+                    sill=new Vector3(x,bottom,z);
+                    waist=new Vector3(x,height-.109f,z);
+                    edge=new Vector3(x*.96f,height-.033f,z);
+                    ridge=new Vector3(x*.91f,height,z);
+                    deck=new Vector3(0,height,z);
+                }
+            }
+            Cross Section(int side,float z,float bottom)
+            {
+                float fraction=Clamp01((Abs(z)-l+.46f)/.46f);
+                fraction*=fraction;
+                float taper=(commercial?.055f:.095f)*fraction;
+                float dip=z<0?.054f:commercial?.051f:sport?.164f:.128f;
+                return new Cross(side*w*(1-taper),z,bottom,h-dip*fraction);
+            }
+            void Panel(int side,Cross a,Cross b)
+            {
+                Face(side,a.sill,a.waist,b.waist,b.sill,paint);
+                Face(side,a.waist,a.edge,b.edge,b.waist,shine);
+                Face(side,a.edge,a.ridge,b.ridge,b.edge,paint);
+                Face(side,a.ridge,a.deck,b.deck,b.ridge,paint);
+            }
+            void Shell(int side)
+            {
+                var last=Section(side,-l,ride);
+                void Add(float z,float y)
+                {
+                    var next=Section(side,z,y);
+                    Panel(side,last,next);
+                    last=next;
+                }
+                Add(-l+.135f,ride);
+                float flare=suv?.062f:.028f;
+                Color32 liner=suv||commercial?Rubber:shade;
+                for(int q=-1;q<=1;q+=2)
+                {
+                    float mid=q*axle;
+                    Add(mid-arch,ride);
+                    // The lip curves around an open wheel well. Its inner wall
+                    // continues into the dark recess behind the tyre.
+                    last=Section(side,mid-arch,r);
+                    for(int i=1;i<=8;i++){
+                        float a=i*(PI/8);
+                        var prev=last;
+                        Add(mid-arch*Cos(a),r+arch*Sin(a));
+                        var p=prev.sill;var u=last.sill;
+                        var inward=Vector3.left*(side*.225f);
+                        Face(side,p,u,u+inward,p+inward,Under);
+                        var hub=new Vector3(side*w,r,mid);
+                        var lift=new Vector3(side*.009f,0,0);
+                        Face(side,p+lift,p+lift+(p-hub).normalized*flare,u+lift+(u-hub).normalized*flare,u+lift,liner);
+                    }
+                    last=Section(side,mid+arch,ride);
+                }
+                Add(l-.135f,ride);
+                Add(l,ride);
+                float inset=axle-arch;
+                g.Box(side*(w-.021f),ride+.027f,0,.059f,.109f,2*inset,trim);
+                if(ev||suv)g.Box(side*(w+.013f),ride+.093f,0,.018f,.031f,2*inset,Alloy);
+                g.Box(side*(w-.244f),ride+r*.71f,0,.058f,1.42f*r,2*l-.4f,Under);
+            }
+
+            // Sidewall, bright machined lip, dark brake disc and inset spokes.
+            void Wheel(int s,float z)
+            {
+                float rim=sport||ev?.712f:commercial?.538f:.62f;
+                float outer=w-.009f;
+                Vector3 Point(float angle,float radius,float depth)
+                    => new Vector3(s*(outer+depth),r+Sin(angle)*r*radius,z+Cos(angle)*r*radius);
+                int n=sport||ev?16:12;
+                for(int i=0;i<n;i++)
+                {
+                    float a=i*(2*PI/n),b=(i+1)*(2*PI/n);
+                    var p=Point(a,.952f,0);var q=Point(b,.952f,0);
+                    var u=Point(a,rim,.012f);var v=Point(b,rim,.012f);
+                    var innerA=Point(a,rim-.08f,.016f);var innerB=Point(b,rim-.08f,.016f);
+                    Face(s,Point(a,1,-.221f),p,q,Point(b,1,-.221f),Under);
+                    Face(s,p,u,v,q,Rubber);
+                    Face(s,u,innerA,innerB,v,ev?Alloy:Chrome);
+                    Triangle(s,innerA,Point(0,0,.016f),innerB,Steel,Black,Steel);
+                }
+                int spokes=ev?7:sport?6:5;
+                for(int i=0;i<spokes;i++)
+                {
+                    float a=i*(2*PI/spokes),theta=ev?.32f:.141f;
+                    float f=ev?.21f:.04f;
+                    Face(s,Point(a-theta,rim-.053f,.023f),Point(a-f,.081f,.031f),
+                         Point(a+.66f,.081f,.031f),Point(a+theta,rim-.053f,.023f),ev?SilverWheel:Alloy);
+                }
+                g.Box(s*(outer+.037f),r,z,.019f,.113f,.113f,sport?Red:Chrome);
+            }
+            static readonly Color32 SilverWheel=C(0xe6eee6);
+
+            void FlatSide(int s,float z0,float z1,float y0,float y1,float extra,Color32 tint)
+            {
+                float x=s*(w+extra);
+                Face(s,new Vector3(x,y0,z0),new Vector3(x,y1,z0),new Vector3(x,y1,z1),new Vector3(x,y0,z1),tint);
+            }
+            void SideDetails(int s)
+            {
+                float pillar=truck?.907f:van?.308f:sport?-.475f:-.157f;
+                Color32 seam=Color32.Lerp(Black,paint,.58f);
+                float handleZ=truck?1.01f:van?.42f:pillar+.12f;
+                float end=axle-arch-.034f;
+                float gap=truck?r*2+.062f:ride+.077f;
+                FlatSide(s,pillar-.008f,pillar+.008f,gap,h-.111f,.004f,seam);
+                if(!truck){
+                    FlatSide(s,end-.017f,end,ride+.097f,h-.11f,.004f,seam);
+                    if(!sport)FlatSide(s,-end,-end+.017f,ride+.097f,h-.11f,.004f,seam);
+                }
+                for(int j=0;j<(!truck&&!sport?2:1);j++)
+                {
+                    float center=j==0?handleZ:-end+.172f;
+                    if(van && j==1)center=pillar-.181f;
+                    g.Box(s*(w+.017f),h-.218f,center,.032f,.047f,.186f,commercial?Black:Alloy);
+                }
+                // A short mounting arm, painted shell, indicator and mirror glass.
+                float z=shape.front-(commercial?.275f:.306f);
+                float y=h+(commercial?.277f:.113f);
+                g.Beam(new Vector3(s*xBase,y-.081f,z),new Vector3(s*(w+.072f),y,z-.017f),.045f,Black);
+                float x=s*(w+.115f);
+                g.Box(x,y,z,.188f,commercial?.243f:.113f,.121f,commercial?Black:paint,s*12);
+                g.Box(x,y,z-.062f,.148f,commercial?.191f:.082f,.018f,Sky,s*12);
+                g.Box(x,y-.017f,z+.053f,.128f,.026f,.029f,Amber,s*12);
+                if(k==4){
+                    for(int i=0;i<12;i++){
+                        float a=-.786f+i*.131f;
+                        float b=h-.385f+(i%2)*.093f;
+                        FlatSide(s,a,a+.131f,b,b+.093f,.014f,Black);
+                    }
+                }
+                if(sport){
+                    FlatSide(s,-end+.012f,-end+.145f,.26f,.427f,.014f,Black);
+                    FlatSide(s,-end+.068f,end,.204f,.251f,.014f,Black);
+                }
+            }
+
+            // Sky at the crown fades into the darker street at the belt line.
+            void Pane(int winding,Vector3 a,Vector3 b,Vector3 c,Vector3 d,bool front=false)
+            {
+                var low=front?C(0x213e55):Glass;
+                var high=front?C(0x8fbacc):C(0x557e96);
+                if(winding>0)g.Quad(a,b,c,d,low,low,high,high);
+                else g.Quad(a,d,c,b,low,high,high,low);
+            }
+
+            void Cabin()
+            {
+                float baseZ=(shape.rear+shape.front)*.5f;
+                float length=shape.front-shape.rear;
+                g.Box(0,h-.034f,baseZ,2*xBase,.075f,length,paint);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Vector3 a=new Vector3(s*xBase,h,shape.rear);
+                    Vector3 b=new Vector3(s*xBase,h,shape.front);
+                    Vector3 c=new Vector3(s*xTop,roof,shape.frontTop);
+                    Vector3 d=new Vector3(s*xTop,roof,shape.backTop);
+                    // The surround and pillars sit between panes, independent of rake.
+                    var bottomA=Vector3.Lerp(a,d,.082f);
+                    var bottomB=Vector3.Lerp(b,c,.082f);
+                    var topA=Vector3.Lerp(a,d,.908f);
+                    var topB=Vector3.Lerp(b,c,.908f);
+                    Face(-s,a,b,bottomB,bottomA,ev||sport?Chrome:paint);
+                    Face(-s,topA,topB,c,d,suv||ev?Black:paint);
+                    Vector3 Center(float z,bool upper)
+                    {
+                        var left=upper?topA:bottomA;
+                        var right=upper?topB:bottomB;
+                        return Vector3.Lerp(left,right,InverseLerp(left.z,right.z,z));
+                    }
+                    float column=van?.308f:sport?-.475f:-.157f;
+                    const float lip=.105f;
+                    Vector3 lowStart=truck||sport ? Vector3.Lerp(bottomA,bottomB,.068f) : Center(column+.046f,false);
+                    Vector3 highStart=truck||sport ? Vector3.Lerp(topA,topB,.079f) : Center(column+.046f,true);
+                    var lowEnd=Vector3.Lerp(bottomB,bottomA,.036f);
+                    var highEnd=Vector3.Lerp(topB,topA,commercial?.074f:.058f);
+                    Face(-s,lowEnd,bottomB,topB,highEnd,paint);
+                    Pane(-s,lowStart,lowEnd,highEnd,highStart,true);
+                    if(truck||sport||van)
+                    {
+                        Face(-s,bottomA,lowStart,highStart,topA,paint);
+                    }
+                    else
+                    {
+                        var lowPost=Center(column-.047f,false);
+                        var highPost=Center(column-.047f,true);
+                        Face(-s,lowPost,lowStart,highStart,highPost,Black);
+                        var lowRear=Vector3.Lerp(bottomA,bottomB,lip*.58f);
+                        var highRear=Vector3.Lerp(topA,topB,lip);
+                        Face(-s,bottomA,lowRear,highRear,topA,paint);
+                        if(longRoof)
+                        {
+                            var q1=Center(-1.135f,false);var q2=Center(-1.175f,true);
+                            var q3=Center(-1.036f,false);var q4=Center(-1.076f,true);
+                            Pane(-s,lowRear,q1,q2,highRear);
+                            Face(-s,q1,q3,q4,q2,Black);
+                            Pane(-s,q3,lowPost,highPost,q4);
+                        }
+                        else Pane(-s,lowRear,lowPost,highPost,highRear);
+                    }
+                    // Sloped end glass with a continuous rubber gasket.
+                    float lo=s==1?shape.front:shape.rear;
+                    float hi=s==1?shape.frontTop:shape.backTop;
+                    var loL=new Vector3(-xBase,h,lo);
+                    var loR=new Vector3(xBase,h,lo);
+                    var hiL=new Vector3(-xTop,roof,hi);
+                    var hiR=new Vector3(xTop,roof,hi);
+                    var p=Vector3.Lerp(loL,hiL,.086f);var q=Vector3.Lerp(loR,hiR,.086f);
+                    var j=Vector3.Lerp(loL,hiL,.912f);var m=Vector3.Lerp(loR,hiR,.912f);
+                    if(s==-1&&commercial)
+                    {
+                        Face(s,loL,loR,hiR,hiL,paint);
+                    }
+                    else
+                    {
+                        Face(s,loL,loR,q,p,Black);
+                        Face(s,j,m,hiR,hiL,ev||sport?Black:paint);
+                        var p1=Vector3.Lerp(p,q,.048f);var q1=Vector3.Lerp(q,p,.048f);
+                        var j1=Vector3.Lerp(j,m,.047f);var m1=Vector3.Lerp(m,j,.047f);
+                        Face(s,p,p1,j1,j,paint);
+                        Face(s,q1,q,m,m1,paint);
+                        Pane(s,p1,q1,m1,j1,s==1);
+                        if(s==-1)g.Box(0,j.y-.012f,j.z-.008f,.436f,.041f,.026f,Brake);
+                    }
+                }
+                float roofLength=shape.frontTop-shape.backTop;
+                float roofCenter=(shape.frontTop+shape.backTop)*.5f;
+                g.CappedBox(roof-.031f,roofCenter,xTop*2+.024f,.114f,roofLength+.04f,.087f,.074f,suv?Black:paint);
+                if(sport||ev||suv){
+                    float paneLength=roofLength*(ev?.868f:.69f);
+                    g.CappedBox(roof+.078f,roofCenter,xTop*1.66f,.016f,paneLength,.096f,.009f,Glass);
+                    g.Box(0,roof+.094f,roofCenter,xTop*1.67f,.009f,.049f,Black);
+                }
+                if(longRoof){
+                    for(int s=-1;s<=1;s+=2){
+                        float x=s*xTop*.886f;
+                        g.Box(x,roof+.136f,roofCenter,.055f,.047f,roofLength*.83f,Alloy);
+                        g.Box(x,roof+.106f,roofCenter+roofLength*.36f,.061f,.099f,.136f,Black);
+                        g.Box(x,roof+.106f,roofCenter-roofLength*.36f,.061f,.099f,.136f,Black);
+                    }
+                }
+                if(longRoof||k==0){
+                    g.Box(0,roof+.023f,shape.backTop-.108f,xTop*2+.025f,.073f,.203f,paint);
+                    g.Box(0,roof+.009f,shape.backTop-.217f,.43f,.034f,.024f,Brake);
+                }
+                if(sport){
+                    g.Box(0,h+.049f,-l+.38f,1.58f,.058f,.139f,Black);
+                    g.Box(0,h+.013f,-l+.38f,.746f,.056f,.095f,Black);
+                    for(int s=-1;s<=1;s+=2)
+                        g.Box(s*.396f,h+.015f,1.536f,.131f,.021f,.352f,Asphalt,s*8);
+                }
+                if(van){
+                    for(int s=-2;s<=2;s++)g.Box(s*.302f,roof+.089f,-.712f,.062f,.031f,3.02f,paint);
+                }
+            }
+
+            void End(int sign)
+            {
+                float z=l*sign;
+                var section=Section(1,z,ride);
+                void Cap(Vector3 a,Vector3 b,Color32 col)
+                    => Face(sign,new Vector3(-a.x,a.y,z),a,b,new Vector3(-b.x,b.y,z),col);
+                Cap(section.sill,section.waist,paint);
+                Cap(section.waist,section.edge,shine);
+                Cap(section.edge,section.ridge,paint);
+                float lip=section.waist.x;
+                bool front=sign==1;
+                float lightY=section.waist.y-.015f;
+                float lightH=ev?.069f:suv||commercial?.157f:.104f;
+                // A full-width lower valance, inset vents and painted corners.
+                g.CappedBox(ride-.009f,z-sign*.079f,lip*1.98f,.135f,.267f,.094f,.032f,trim);
+                if(front){
+                    if(!ev){
+                        g.Box(0,lightY-.038f,z+.011f,lip*.95f,commercial||suv?.178f:.117f,.049f,Black);
+                        g.Box(0,lightY+.007f,z+.043f,lip*.923f,.018f,.01f,sport?Red:Alloy);
+                    }
+                    g.Box(0,ride+.164f,z+.04f,lip*(sport?1.57f:1.07f),.139f,.046f,Under);
+                    g.Box(0,lightY,z+.055f,.083f,.078f,.021f,Chrome);
+                    if(ev)g.Box(0,lightY+.028f,z+.039f,lip*1.66f,.023f,.028f,LED);
+                }else{
+                    if(ev||sport||suv)g.Box(0,lightY,z-.037f,lip*1.74f,.048f,.033f,Red);
+                    g.Box(0,lightY-.069f,z-.038f,lip*.89f,.026f,.026f,Alloy);
+                }
+                for(int s=-1;s<=1;s+=2){
+                    float x=lip*.723f*s;
+                    g.Box(x,lightY,z+sign*.026f,lip*.446f,lightH+.034f,.067f,front?Black:C(0x992934));
+                    g.Box(x,lightY+.002f,z+sign*.066f,lip*.363f,lightH*.772f,.034f,front?LED:Brake);
+                    g.Box(s*lip*.911f,lightY,z+sign*.064f,.052f,lightH,.047f,front?Amber:Red);
+                    float lower=ride+.155f;
+                    if(front){
+                        g.Box(s*lip*.769f,lower,z+.044f,.163f,.091f,.041f,Black);
+                        g.Box(s*lip*.772f,lower,z+.068f,.097f,.035f,.026f,LED);
+                    }else if(!ev){
+                        g.Box(s*lip*.716f,ride+.017f,z-.055f,.159f,.079f,.11f,Steel);
+                        g.Box(s*lip*.716f,ride+.017f,z-.117f,.127f,.048f,.018f,Black);
+                    }
+                }
+                float plateY=front?ride+.191f:Min(lightY-.168f,ride+.253f);
+                g.Box(0,plateY,z+sign*.073f,.392f,.129f,.039f,Black);
+                g.Box(0,plateY,z+sign*.097f,.366f,.107f,.018f,front?Chrome:C(0xffdb83));
+                g.Box(0,plateY,z+sign*.109f,.226f,.026f,.013f,Steel);
+            }
+
+            void Taxi()
+            {
+                float y=roof+.082f;
+                g.Box(0,y+.029f,-.184f,.776f,.076f,.303f,Black);
+                g.Box(0,y+.153f,-.184f,.682f,.194f,.229f,C(0xffeeb3,218));
+                // Low-resolution taxi roof checker strip, legible in silhouette.
+                for(int j=-2;j<=2;j++)
+                    g.Box(j*.112f,y+.154f,-.184f,.063f,.081f,.237f,Black);
+            }
+
+            // High cargo body, ribbed shutter and wraparound delivery livery.
+            void Freight()
+            {
+                const float center=-.993f, length=3.286f;
+                g.Box(0,1.782f,center,2.072f,1.516f,length,Chrome);
+                g.Box(0,1.107f,center,2.103f,.16f,length+.018f,Steel);
+                g.Box(0,2.535f,center,2.109f,.086f,length+.061f,Alloy);
+                for(int s=-1;s<=1;s+=2){
+                    Vector3 PanelPoint(float y,float z,float offset=0)
+                        => new Vector3(s*(1.043f+offset),y,z);
+                    void Band(float y0,float y1,float z0,float z1,Color32 color)
+                        => Face(s,PanelPoint(y0,z0),PanelPoint(y1,z0),PanelPoint(y1,z1),PanelPoint(y0,z1),color);
+                    Band(1.184f,1.308f,-2.61f,.636f,Black);
+                    Band(1.308f,1.884f,-2.61f,.636f,Orange);
+                    for(int j=0;j<3;j++){
+                        float z=-.895f+j*.288f;
+                        Face(s,PanelPoint(1.308f,z,.007f),PanelPoint(1.884f,z+.353f,.007f),
+                            PanelPoint(1.884f,z+.527f,.007f),PanelPoint(1.308f,z+.174f,.007f),Chrome);
+                    }
+                    g.Box(s*1.011f,1.845f,-2.616f,.083f,1.395f,.081f,Alloy);
+                    g.Box(s*1.011f,1.845f,.626f,.083f,1.395f,.081f,Alloy);
+                    g.Box(s*.876f,2.451f,-2.651f,.14f,.061f,.036f,Red);
+                    g.Box(s*.876f,2.501f,.681f,.14f,.067f,.051f,Amber);
+                    g.Box(s*.732f,1.085f,-2.649f,.374f,.056f,.042f,Brake);
+                }
+                g.Box(0,1.821f,-2.646f,1.829f,1.278f,.043f,Alloy);
+                for(int i=0;i<7;i++)
+                    g.Box(0,1.256f+i*.185f,-2.673f,1.81f,.021f,.017f,Steel);
+                g.Box(0,1.291f,-2.694f,.327f,.097f,.052f,Black);
+                g.Box(0,1.294f,-2.719f,.262f,.031f,.026f,Chrome);
+            }
+
+            void Van()
+            {
+                Vector3 Rear(float x,float y)
+                    => new Vector3(x,y,Lerp(shape.rear,shape.backTop,InverseLerp(h,roof,y))-.011f);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Vector3 Side(float z,float y)
+                        => new Vector3(s*(Lerp(xBase,xTop,InverseLerp(h,roof,y))+.008f),y,z);
+                    FlatSide(s,-2.266f,1.305f,.885f,.934f,.009f,Teal);
+                    Face(s,Side(-2.349f,1.226f),Side(-2.31f,1.693f),Side(-.177f,1.693f),Side(-.484f,1.226f),Teal);
+                    Face(s,Side(-.391f,1.226f),Side(-.084f,1.693f),Side(.111f,1.693f),Side(-.196f,1.226f),Chrome);
+                    g.Beam(Side(.307f,h),Side(.307f,roof-.084f),.018f,shade);
+                    g.Beam(Side(-1.247f,h),Side(-1.247f,roof-.084f),.018f,shade);
+                    g.Beam(Side(-2.246f,1.141f),Side(-1.237f,1.141f),.038f,Steel);
+                    float x0=s<0?-.821f:.065f;
+                    float x1=s<0?-.065f:.821f;
+                    Pane(-1,Rear(x0,1.307f),Rear(x1,1.307f),Rear(x1,1.941f),Rear(x0,1.941f));
+                    g.Beam(Rear(s*.872f,1.144f),Rear(s*.842f,1.729f),.056f,Brake);
+                }
+                g.Beam(Rear(0,h),Rear(0,roof),.021f,Steel);
+                g.Box(0,2.034f,Rear(0,2.034f).z,.398f,.058f,.024f,Brake);
+                g.Box(.187f,1.183f,Rear(0,1.183f).z,.207f,.057f,.037f,Black);
+            }
+        }
+    }
+}

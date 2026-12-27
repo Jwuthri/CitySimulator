@@ -1,0 +1,518 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using static Haven.Grid;
+using static Haven.Geo;
+using static UnityEngine.Mathf;
+using Object=UnityEngine.Object;
+
+namespace Haven
+{
+    // All permanent street furniture, buildings and landscapes are combined by district.
+    public sealed partial class HarborView : IDisposable
+    {
+        const int Block=8, Across=N/Block, Chunks=Across*Across;
+        readonly GameObject root=new GameObject("Bay");
+        public readonly Material material=new Material(Resources.Load<Shader>("District")) { enableInstancing=true };
+        readonly Material water=new Material(Resources.Load<Shader>("Tidal"));
+        readonly Mesh[] blocks=new Mesh[Chunks], alternate=new Mesh[Chunks];
+        readonly MeshFilter[] filters=new MeshFilter[Chunks];
+        readonly int[] signatures=new int[Count];
+        const int FieldSize=(N+64)*2+1, WaterStride=N+66;
+        readonly int[] wetCells=new int[WaterStride*WaterStride];
+        readonly RegionView region;
+        readonly bool[] dirty=new bool[Chunks], coarse=new bool[Chunks];
+        readonly int[] cached=new int[Count];
+        readonly List<Mesh> statics=new List<Mesh>();
+        readonly Geo scratch=new Geo();
+        readonly Tile[] map;
+        public readonly float[] heights=new float[Count];
+        Texture2D coast;
+        public readonly Texture2D overlay=new Texture2D(N,N,TextureFormat.RGBA32,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+        readonly Texture2D streets=new Texture2D(N,N,TextureFormat.RGBA32,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+        readonly Color32[] lanterns=new Color32[Count];
+        readonly Camera mirror;
+        readonly RenderTexture reflections;
+        readonly Light sun;
+        readonly Camera cam;
+        readonly List<Matrix4x4> turbines=new List<Matrix4x4>();
+        Mesh blades;
+        float phase, fairPhase;
+        Vector3 previousEye,mirrorEye;
+        Quaternion mirrorRotation;
+        bool pending=true,previousQuality;
+        float lastMirror=-1,mirrorNight=-1,mirrorDusk=-1;
+        public readonly Fair fair=new Fair();
+        public bool quality=true;
+        public HarborView(Tile[] tiles, Camera camera)
+        {
+            map=tiles; cam=camera;
+            sun=Node("Sun").AddComponent<Light>();
+            sun.type=LightType.Directional;
+            sun.shadowStrength=.91f;
+            sun.shadowBias=.16f;
+            sun.shadowNormalBias=.32f;
+            sun.shadows=LightShadows.Soft;
+            sun.shadowCustomResolution=4096;
+            sun.renderMode=LightRenderMode.ForcePixel;
+            RenderSettings.sun=sun;
+            QualitySettings.shadows=ShadowQuality.All;
+            QualitySettings.shadowProjection=ShadowProjection.CloseFit;
+            QualitySettings.shadowCascades=4;
+            QualitySettings.shadowCascade4Split=new Vector3(.18f,.36f,.65f);
+            QualitySettings.shadowResolution=ShadowResolution.VeryHigh;
+            QualitySettings.pixelLightCount=1;
+            cam.depthTextureMode=DepthTextureMode.Depth;
+            cam.clearFlags=CameraClearFlags.SolidColor;
+            cam.allowHDR=false;
+            mirror=Node("Reflection").AddComponent<Camera>();mirror.enabled=false;
+            reflections=new RenderTexture(800,450,16,RenderTextureFormat.ARGB32);
+            water.SetTexture("_Mirror",reflections);
+            Shader.SetGlobalFloat("_Lots",N);Shader.SetGlobalTexture("_Overlay",overlay);
+            Terrain();
+            scratch.Clear();
+            Architecture.Rotor(scratch);
+            blades=scratch.Bake();statics.Add(blades);
+            if(RealRegion.Active)region=new RegionView(root.transform,map,material,heights);
+            Changed(true);
+        }
+        GameObject Node(string name){
+            var go=new GameObject(name);
+            go.transform.SetParent(root.transform,false);
+            return go;
+        }
+        GameObject Materialize(Mesh m, Material mat, string name){
+            var go=Node(name);
+            go.AddComponent<MeshFilter>().sharedMesh=m;
+            go.AddComponent<MeshRenderer>().sharedMaterial=mat;
+            return go;
+        }
+        void Terrain()
+        {
+            int resolution=RealRegion.Active?RegionalBanks.Width:FieldSize;
+            coast=new Texture2D(resolution,resolution,TextureFormat.R8,false,true){wrapMode=TextureWrapMode.Clamp};
+            if(RealRegion.Active)MappedTerrain(RealRegion.Current);
+            else ScenarioTerrain();
+            // Summed areas allow an exact, constant-cost "all dry" check over
+            // any rectangle. One wet sample is enough to keep reflections on.
+            for(int z=1;z<WaterStride;z++)for(int x=1;x<WaterStride;x++){
+                int p=x+z*WaterStride;
+                wetCells[p]+=wetCells[p-1]+wetCells[p-WaterStride]-wetCells[p-WaterStride-1];
+            }
+            var geo=new Geo{origin=new Vector3(N*8,SeaLevel,N*8)};
+            geo.Quad(new Vector3(-11500,0,-11500),new Vector3(-11500,0,11500),new Vector3(11500,0,11500),new Vector3(11500,0,-11500),C(0xffffff));
+            Mesh sea=geo.Bake();statics.Add(sea);
+            var go=Materialize(sea,water,"Estuary");go.layer=4;
+            go.GetComponent<MeshRenderer>().shadowCastingMode=ShadowCastingMode.Off;
+        }
+
+        void ScenarioTerrain()
+        {
+            // The sea shader and the indexed ground mesh share one shoreline sample field.
+            // Patches share positions on their borders, including across map quadrants.
+            const int dim=FieldSize;
+            var depths=new byte[dim*dim];
+            var shore=new float[dim*dim];
+            System.Threading.Tasks.Parallel.For(0,dim,j=>{
+                for(int i=0;i<dim;i++){
+                    int p=i+dim*j;
+                    float s=Bay.Shore(i/2f-32,j/2f-32);
+                    shore[p]=s;depths[p]=(byte)(255*Clamp01((2.31f-s)/11));
+                }
+            });
+            coast.SetPixelData(depths,0);coast.Apply(false,true);water.SetTexture("_Coast",coast);
+            const int steps=64,stride=steps+1;
+            Vector3[] verts=new Vector3[stride*stride];
+            Color32[] colors=new Color32[verts.Length];
+            int[] tris=new int[steps*steps*6];
+            for(int z=-32;z<N+32;z+=32)for(int x=-32;x<N+32;x+=32){
+                int count=0;
+                for(int j=0;j<=steps;j++)for(int i=0;i<=steps;i++){
+                    int a=(x+32)*2+i,b=(z+32)*2+j;
+                    float u=a/2f-32,v=b/2f-32;
+                    float s=shore[a+b*dim],y=Bay.Height(u,v,s);
+                    int h=i+stride*j;
+                    verts[h]=new Vector3(u*16,y-.035f,v*16);
+                    if(verts[h].y<=SeaLevel)wetCells[a/2+1+(b/2+1)*WaterStride]=1;
+                    if(s>-.65f){
+                        float noise=PerlinNoise(u*.13f,v*.13f)*.81f+.19f*PerlinNoise(u*1.4f,v*1.4f);
+                        Color32 lawn=Color32.Lerp(C(Bay.Delta?0x539963:0x6eaa58),C(Bay.Delta?0xabcc7c:0xbac963),Clamp01(noise*1.5f-.25f));
+                        Color32 rock=Color32.Lerp(C(0x6a827a),C(0xb6ae93),noise);
+                        var c=Color32.Lerp(lawn,rock,Clamp01((y-35-35*noise)*.025f));
+                        c=Color32.Lerp(c,C(0xf3f3e8),Clamp01((y-130+noise*20)*.024f));
+                        colors[h]=Color32.Lerp(C(0xf3d69a),c,Clamp01((s-.56f)*1.8f));
+                    } else colors[h]=C(0xe3c48a);
+                    if(i==0||j==0)continue;
+                    int p=h-stride-1,q=h-1,d=h-stride;
+                    if(verts[p].y<-2 && verts[q].y<-2 && y<-2 && verts[d].y<-2)continue;
+                    tris[count++]=p;tris[count++]=q;tris[count++]=h;
+                    tris[count++]=p;tris[count++]=h;tris[count++]=d;
+                }
+                if(count>0){
+                    var ground=new Mesh{name="Coastline"};statics.Add(ground);
+                    ground.vertices=verts;ground.colors32=colors;
+                    ground.SetTriangles(tris,0,count,0);
+                    ground.RecalculateNormals();
+                    var mr=Materialize(ground,material,"Meadow").GetComponent<MeshRenderer>();
+                    mr.shadowCastingMode=ShadowCastingMode.Off;
+                    ground.UploadMeshData(true);
+                }
+            }
+        }
+
+        public void Changed(bool all=false,CitySim daily=null)
+        {
+            if(all){Array.Fill(dirty,true);pending=true;}
+            bool roads=all,energy=all,gardens=all;
+            // Edits scan all parcels to detect demolition. A daily update can
+            // only change an existing structure, including construction sites.
+            int n=daily==null?Count:daily.OccupiedCount;
+            for(int active=0;active<n;active++){
+                int i=daily==null?active:daily.OccupiedId(active);
+                ref var t=ref map[i];
+                if(region!=null && t.mapped){
+                    if(cached[i]<0)continue;
+                    if(!all){
+                        // Restoring a mapped building may replace a custom lot.
+                        region.Invalidate(i);
+                        dirty[i%N/Block+i/N/Block*Across]=true;
+                        pending=true;
+                        roads|=cached[i]/16==(int)Kind.Road;
+                        energy|=cached[i]/16==(int)Kind.Power;
+                    }
+                    heights[i]=RealRegion.Current.heights[i];
+                    cached[i]=-1;
+                    continue;
+                }
+                if(cached[i]<0)region.Invalidate(i);
+                int code=(int)t.kind*16+t.level;
+                int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
+                if(t.lotParent!=0)sig=~t.lotParent;
+                else if(t.kind>=Kind.Homes){
+                    sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
+                    sig^=t.wings.Key;
+                }
+                if(t.curveTo>0)unchecked{sig^=t.curveA*73856093^t.curveC*19349663^t.curveB*83492791^int.MinValue;}
+                if(code==cached[i]&&sig==signatures[i])continue;
+                pending=true;signatures[i]=sig;
+                int x=i%N,z=i/N;
+                dirty[x/Block+z/Block*Across]=true;
+                if(t.kind==Kind.Road||cached[i]/16==(int)Kind.Road){
+                    roads=true;
+                    for(int j=Max(0,z-2);j<=Min(N-1,z+2);j+=1)
+                        for(int k=Max(0,x-2);k<=Min(N-1,x+2);k++){
+                            int root=Footprint.Owner(map,Index(k,j));
+                            dirty[k/Block+j/Block*Across]=true;
+                            dirty[BlockId(root)]=true;
+                        }
+                }
+                if(t.kind==Kind.Power||cached[i]/16==(int)Kind.Power)energy=true;
+                if(t.kind==Kind.Park||cached[i]/16==(int)Kind.Park)gardens=true;
+                cached[i]=code;
+            }
+            if(gardens&&region==null){
+                fair.Update(map);
+                for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)dirty[(i%N)/Block+(i/N)/Block*Across]=true;
+            }
+            if(roads){
+                for(int i=0;i<Count;i++){
+                    lanterns[i]=default;
+                    if(map[i].kind!=Kind.Road)continue;
+                    int mask=Streets.Links(map,i%N,i/N);
+                    uint seed=Hash(Hash((uint)i+845));
+                    bool straight=mask==5||mask==10;
+                    // Store the pavement light position and whether both corners have lamps.
+                    Vector2 spot=straight?new Vector2(2.62f,(seed&1)==0?-3.8f:3.8f):new Vector2(4.33f,5.8f);
+                    if(mask==10)spot=new Vector2(spot.y,-spot.x);
+                    byte brightness=(byte)(map[i].land==Land.Sea?105:straight&&(seed>>4)%3==0?48:255);
+                    lanterns[i]=new Color32((byte)(127+spot.x*15.9f),(byte)(127+spot.y*15.9f),brightness,(byte)(Streets.Intersection(mask)?255:0));
+                }
+                streets.SetPixels32(lanterns);streets.Apply(false);
+                Shader.SetGlobalTexture("_StreetLight",streets);
+            }
+            if(roads||energy){
+                turbines.Clear();
+                for(int i=0;i<Count;i++){
+                    int x=i%N,z=i/N;
+                    if(map[i].mapped)continue;
+                    if(map[i].kind==Kind.Road && map[i].land==Land.Sea)
+                        dirty[x/Block+z/Block*Across]=true;
+                    if(map[i].kind==Kind.Power&&map[i].lotParent==0&&map[i].build==0&&(map[i].design==0||map[i].design==2)){
+                        int yaw=LotFacing(i,map[i]);
+                        var rot=Quaternion.Euler(0,yaw,0);
+                        turbines.Add(Matrix4x4.TRS(Footprint.At(i,map[i]).Center+rot*Architecture.RotorHub(map[i],yaw),rot,Vector3.one));
+                    }
+                }
+            }
+        }
+        readonly Geo probe=new Geo();
+
+        internal int PickSurface(Ray ray,int ground,ref StreetActor actor,float limit)
+        {
+            // Walk grid boundaries front-to-back. Only generate triangles for
+            // candidate structures that actually overlap the ray in height.
+            // Imported survey footprints can span many lots or overhang a
+            // street. Compare their actual geometry with the actor depth
+            // before walking the ordinary axis-aligned city parcels.
+            lastSurfaceHit=default;
+            if(region!=null){
+                var hit=new BuildingHit{lot=-1};
+                region.Pick(ray,ref limit,ref hit);
+                if(hit.IsBuilding){
+                    lastSurfaceHit=hit;
+                    ground=hit.lot;
+                    actor=default;
+                }
+            }
+            Vector3 o=ray.origin,d=ray.direction;
+            if(d.y>=-.001f)return ground;
+            float stop=Min(limit,(o.y-SeaLevel+1)/-d.y);
+            float start=Max(0,(o.y-180)/-d.y);
+            var p=ray.GetPoint(start);
+            int x=FloorToInt((p.x+8)/16),z=FloorToInt((p.z+8)/16);
+            int sx=d.x<0?-1:1,sz=d.z<0?-1:1;
+            float dx=16/Max(.000001f,Abs(d.x)),dz=16/Max(.000001f,Abs(d.z));
+            float tx=start+Max(0,(x*16+sx*8-p.x)*sx)*dx/16;
+            float tz=start+Max(0,(z*16+sz*8-p.z)*sz)*dz/16;
+            int lastProbe=-1;
+            for(int j=0;j<180&&start<stop;j++){
+                float leave=Min(tx,tz);
+                if(Inside(x,z)){
+                    int id=Footprint.Owner(map,Index(x,z));var tile=map[id];
+                    bool curve=tile.kind==Kind.Road&&Curves.Curved(tile);
+                    float height=curve?2:heights[id];
+                    if(id!=lastProbe && !tile.mapped && height>0 && o.y+leave*d.y<=height+.4f){
+                        // A probe tests the whole footprint. Skip subsequent
+                        // cells on the same address after missing its geometry.
+                        lastProbe=id;
+                        bool low=coarse[BlockId(id)];
+                        probe.Clear();probe.low=low;probe.origin=Pos(x,z);
+                        if(curve)Streets.Draw(probe,map,x,z);
+                        else if(region==null&&Bay.Protected(id)){
+                            if(id==WorldCities.Landmark(Bay.World))Landmarks.Draw(probe,Bay.World,id);
+                        }else if(fair.Has(id))fair.Draw(probe,id);
+                        else{
+                            int seed=StyleSeed(id%N,id/N);
+                            probe.origin=Footprint.At(id,tile).Center;
+                            probe.yaw=LotFacing(id,tile);
+                            Architecture.Draw(probe,tile,seed);
+                            if(!low&&Architecture.HasDrivewayCar(tile,seed)){
+                                var q=Quaternion.Euler(0,probe.yaw,0);
+                                probe.parked=new StreetActor{Kind=StreetKind.Parked,Forward=q*Vector3.forward,
+                                    Position=Pos(x,z)+q*new Vector3(5.87f,.035f,-5.64f)};
+                            }
+                        }
+                        var parked=probe.parked;
+                        if(parked.Kind!=StreetKind.None&&parked.Hit(ray,.04f,out float car)&&car<limit){
+                            lastSurfaceHit=default;parked.Tile=id;parked.Key=id;actor=parked;return id;
+                        }
+                        if(!curve&&probe.Nearest(ray,ref limit)){
+                            lastSurfaceHit=default;
+                            actor=default;return id;
+                        }
+                    }
+                }
+                start=leave;
+                if(tx<tz){x+=sx;tx+=dx;}else{z+=sz;tz+=dz;}
+            }
+            return ground;
+        }
+
+        internal int LotFacing(int id,Tile t){
+            int turn=t.turns*90;
+            if(t.Area==1)return Facing(id%N,id/N)+turn;
+            var b=Footprint.At(id,t);
+            for(int k=1;k<=2;k++){
+                for(int x=b.X;x<=b.Right;x++)if(At(map,x,b.Z-k)==Kind.Road)return turn;
+                for(int z=b.Z;z<=b.North;z++)if(At(map,b.Right+k,z)==Kind.Road)return turn-90;
+                for(int z=b.Z;z<=b.North;z++)if(At(map,b.X-k,z)==Kind.Road)return turn+90;
+                for(int x=b.X;x<=b.Right;x++)if(At(map,x,b.North+k)==Kind.Road)return turn+180;
+            }
+            return turn;
+        }
+        int Facing(int x,int z)
+        {
+            for(int k=1;k<=2;k++){
+                if(At(map,x,z-k)==Kind.Road)return 0;
+                if(At(map,x+k,z)==Kind.Road)return -90;
+                if(At(map,x-k,z)==Kind.Road)return 90;
+                if(At(map,x,z+k)==Kind.Road)return 180;
+            }
+            return 0;
+        }
+        public void Rebuild(bool initial=false)
+        {
+            int budget=initial?Chunks:3;
+            Vector3 eye=cam.transform.position;
+            if(!initial&&!pending&&eye==previousEye&&quality==previousQuality)return;
+            previousQuality=quality;previousEye=eye;
+            for(int i=0;i<Chunks && budget>0;i++){
+                if(region!=null&&!dirty[i]&&!blocks[i])continue;
+                int x0=i%Across*Block,z0=i/Across*Block;
+                float distance=(eye-Pos(x0+4,z0+4)).sqrMagnitude;
+                float cutoff=(coarse[i]?495:560)*(quality?1:.74f);
+                bool low=distance>cutoff*cutoff;
+                if(!dirty[i] && low==coarse[i])continue;
+                // Reuse the other detail level for urban blocks when the camera swings back.
+                if(!dirty[i] && alternate[i]){
+                    var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
+                    filters[i].sharedMesh=blocks[i];coarse[i]=low;
+                    continue;
+                }
+                if(dirty[i] && alternate[i]){Object.Destroy(alternate[i]);alternate[i]=null;}
+                if(!dirty[i] && blocks[i] && blocks[i].vertexCount>18000){
+                    alternate[i]=blocks[i];blocks[i]=new Mesh{name="Block "+i};
+                    filters[i].sharedMesh=blocks[i];
+                }
+                dirty[i]=false;coarse[i]=low;budget--;
+                Geo g=scratch;g.Clear();g.low=low;
+                for(int z=z0;z<z0+Block;z++)for(int x=x0;x<x0+Block;x++){
+                    int index=Index(x,z);
+                    ref var t=ref map[index];
+                    if(t.mapped || temporaryLot>=0 && temporarySite.Contains(index))continue;
+                    g.origin=Pos(x,z);g.yaw=0;
+                    if(t.lotParent!=0)continue;
+                    heights[index]=0;
+                    if(region==null&&Bay.Protected(index)){
+                        if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
+                        if(index==WorldCities.Landmark(Bay.World)){
+                            g.origin=Pos(x,z);g.yaw=0;
+                            int start=g.Count;Landmarks.Draw(g,Bay.World,index);
+                            heights[index]=g.TopSince(start);
+                        }
+                    }
+                    else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
+                    else if(fair.Has(index)){fair.Draw(g,index);heights[index]=7;}
+                    else if(t.kind==Kind.Empty){if(region==null && t.land!=Land.Sea && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
+                    else if(Zoned(t.kind)&&t.level==0){
+                        int color=t.kind==Kind.Homes?0x6bc888:t.kind==Kind.Shops?0x51a7e2:0xefbe51;
+                        var box=Footprint.At(index,t);g.origin=box.Center;
+                        g.Box(0,.01f,0,16*t.Width-.45f,.06f,16*t.Depth-.45f,C(color));
+                        g.Box(-4,.68f,-5,.14f,1.3f,.14f,C(0x71584c));g.Box(-4,1.18f,-5,1.6f,.68f,.12f,C(0xfff2d5));
+                    } else {
+                        g.origin=Footprint.At(index,t).Center;
+                        g.yaw=LotFacing(index,t);
+                        int start=g.Count; Architecture.Draw(g,t,StyleSeed(x,z)); heights[index]=g.TopSince(start);
+                    }
+                    if(t.Area>1){
+                        var box=Footprint.At(index,t);
+                        for(int cell=0;cell<box.Area;cell++)heights[box.Cell(cell)]=heights[index];
+                    }
+                }
+                if(g.Count==0&&!blocks[i])continue;
+                if(!blocks[i]){
+                    blocks[i]=new Mesh { name="Block "+i };
+                    filters[i]=Materialize(blocks[i],material,"Block "+i).GetComponent<MeshFilter>();
+                }
+                g.Write(blocks[i]);
+                lastMirror=-1;
+            }
+            pending=budget==0;
+        }
+        static void Wild(Geo g,int x,int z,Land land)
+        {
+            uint s=Hash((uint)(StyleSeed(x,z)+823));
+            float n=PerlinNoise(x*.109f+13,z*.109f+36);
+            if(land==Land.Sea && Bay.Shore(x,z)<-1)return;
+            int trees=land==Land.Sea?2:land==Land.Ridge?3:n>.61f?5:n>.48f?2:((s&3)==0?1:0);
+            if(g.low&&trees>2)trees=2;
+            for(int j=0;j<trees;j++){
+                s=Hash(s+1);
+                float u=((s%1000)*.001f-.5f)*.76f,v=(((s>>11)%1000)*.001f-.5f)*.76f;
+                float shore=Bay.Shore(x+u,z+v);
+                float h=Bay.Height(x+u,z+v,shore);
+                Vector3 p=new Vector3(16*u,h-.1f,16*v);
+                if(land==Land.Sea && shore<.83f){
+                    if(shore>-.22f && (s&3)==1)g.Blob(p+Vector3.up*.3f,new Vector3(2.4f,2.1f,2.8f),C(0x9b9781),s);
+                    continue;
+                }
+                if(h>94 || (h>40 && s%3==0))continue;
+                g.Tree(p-Vector3.up*Min(h,.9f),5.4f+(s%310)*.02f,(int)s);
+            }
+        }
+
+        bool WaterInView()
+        {
+            // Project the four viewport corners to sea level. Expand the box
+            // by one parcel for interpolation along the triangular shoreline.
+            float xmin=float.MaxValue,zmin=xmin,xmax=float.MinValue,zmax=xmax;
+            for(int i=0;i<4;i++){
+                var ray=cam.ViewportPointToRay(new Vector3(i&1,i>>1,0));
+                if(ray.direction.y>=-.001f)return true;
+                Vector3 p=ray.GetPoint((SeaLevel-ray.origin.y)/ray.direction.y);
+                xmin=Min(xmin,p.x);xmax=Max(xmax,p.x);zmin=Min(zmin,p.z);zmax=Max(zmax,p.z);
+            }
+            if(region!=null&&(xmin<-6||zmin<-6||xmax>N*Size-10||zmax>N*Size-10))return true;
+            int x0=FloorToInt(xmin/16)+31,z0=FloorToInt(zmin/16)+31;
+            int x1=FloorToInt(xmax/16)+34,z1=FloorToInt(zmax/16)+34;
+            if(x0<0||z0<0||x1>=WaterStride||z1>=WaterStride)return true;
+            int a=z0*WaterStride,b=z1*WaterStride;
+            return wetCells[b+x1]-wetCells[b+x0]-wetCells[a+x1]+wetCells[a+x0]>0;
+        }
+
+        bool regionShown;
+        public void Render(float distance,float night,float dusk,float seconds)
+        {
+            region?.Render(cam,distance,quality,!regionShown);
+            region?.StationTraffic(cam,material,seconds);
+            regionShown=true;
+            sun.transform.rotation=Quaternion.Euler(region!=null ? 43-21*dusk:51-28*dusk,region!=null ? (Bay.World==9 ? -12:78):42,0);
+            Color haze=Color.Lerp(Color.Lerp(new Color(.81f,.914f,.973f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
+            Shader.SetGlobalVector("_Horizon",haze);
+            Shader.SetGlobalFloat("_Night",night);Shader.SetGlobalFloat("_Dusk",dusk);
+            Shader.SetGlobalFloat("_FogBase",distance*(region!=null ? .94f:.79f));
+            Shader.SetGlobalFloat("_FogScale",region!=null ? 1/(650+distance*.76f):1/(500+distance*.54f));
+            Shader.SetGlobalFloat("_AO",quality?1:0);
+            cam.backgroundColor=haze;
+            // At the mapped starting views, even the ground under the landmark
+            // can be farther away than a kilometre. Keep its cast shadow.
+            float limit=region!=null ? (quality?2950:1500) : (quality?1020:480);
+            QualitySettings.shadowDistance=distance>limit*1.28f?1:Clamp(distance*1.92f,125,limit);
+            sun.shadowCustomResolution=quality?4096:2048;
+            fairPhase=(fairPhase+seconds*6.6f)%360;fair.Animate(material,cam,fairPhase);
+            phase=(phase+seconds*44)%360;
+            Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
+            for(int i=0;i<turbines.Count;i++)
+                Graphics.DrawMesh(blades,turbines[i]*spin,material,0,cam);
+            float reflection=quality?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
+            if(reflection>0&&!WaterInView())reflection=0;
+            water.SetFloat("_Reflect",reflection);
+            if(reflection<=0){lastMirror=-1;return;}
+            // Water ripples continue in the shader while the planar reflection is
+            // reused on stationary views. Motion, new geometry or lighting invalidate it.
+            var cameraTransform=cam.transform;
+            if(lastMirror>=0&&mirrorEye==cameraTransform.position&&mirrorRotation==cameraTransform.rotation
+               &&Abs(mirrorNight-night)<.005f&&Abs(mirrorDusk-dusk)<.005f
+               &&Time.unscaledTime-lastMirror<.12f)return;
+            mirrorEye=cameraTransform.position;mirrorRotation=cameraTransform.rotation;
+            lastMirror=Time.unscaledTime;mirrorNight=night;mirrorDusk=dusk;
+            mirror.CopyFrom(cam);
+            mirror.enabled=false; mirror.depthTextureMode=DepthTextureMode.None;
+            mirror.allowMSAA=false;
+            mirror.targetTexture=reflections;
+            mirror.cullingMask=~((1<<4)|(1<<30));
+            mirror.backgroundColor=haze;
+            mirror.transform.position=Vector3.Scale(cam.transform.position,new Vector3(1,-1,1))+Vector3.up*(SeaLevel*2);
+            Matrix4x4 flip=Matrix4x4.Scale(new Vector3(1,-1,1));flip.m13=SeaLevel*2;
+            mirror.worldToCameraMatrix=cam.worldToCameraMatrix*flip;
+            Vector3 point=mirror.worldToCameraMatrix.MultiplyPoint(Vector3.up*(SeaLevel-.03f));
+            Vector3 normal=mirror.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;
+            mirror.projectionMatrix=cam.CalculateObliqueMatrix(new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(point,normal)));
+            bool previous=GL.invertCulling;
+            try{GL.invertCulling=!previous;mirror.Render();}
+            finally{GL.invertCulling=previous;}
+        }
+        public void Dispose()
+        {
+            DisposeSelection();region?.Dispose();fair.Dispose();
+            if(root){root.SetActive(false);Object.Destroy(root);}
+            foreach(var m in blocks)if(m)Object.Destroy(m);
+            foreach(var m in alternate)if(m)Object.Destroy(m);
+            foreach(var m in statics)Object.Destroy(m);
+            Object.Destroy(material);Object.Destroy(water);
+            Object.Destroy(streets);Object.Destroy(coast);Object.Destroy(overlay);
+            reflections.Release();Object.Destroy(reflections);
+        }
+    }
+}

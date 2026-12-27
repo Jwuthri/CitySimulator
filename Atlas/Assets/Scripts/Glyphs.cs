@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+namespace Haven
+{
+    // Small vector symbols rasterized once, at twice the common Retina display density.
+    static class Glyphs
+    {
+        const int S=96;
+        static readonly Dictionary<int,Texture2D> atlas=new Dictionary<int, Texture2D>();
+        public static void Dispose(){ foreach(var t in atlas.Values)Object.Destroy(t);atlas.Clear(); }
+        public static Texture2D Get(int key)
+        {
+            if(atlas.TryGetValue(key,out var tex))return tex;
+            var pixels=new Color32[S*S];byte tone=255;
+            void Set(int x,int y,float a){
+                var idx=(S-1-y)*S+x;var col=pixels[idx];
+                if(tone==0){col.a=(byte)(col.a*(1-a));pixels[idx]=col;}
+                else pixels[idx]=new Color32(tone,tone,tone,(byte)Max(col.a,a*255));
+            }
+            void L(float x,float y,float u,float v,float w=1.8f)
+            {
+                x*=4;y*=4;u*=4;v*=4;float r=w*2;
+                float a=u-x,b=v-y,k=1/Max(.0001f,a*a+b*b);
+                int x1=Min(S,CeilToInt(Max(u,x)+r+1)),y1=Min(S,CeilToInt(Max(v,y)+r+1));
+                for(int j=Max(0,FloorToInt(Min(v,y)-r-1));j<y1;j++)for(int i=Max(0,FloorToInt(Min(u,x)-r-1));i<x1;i++){
+                    float dx=i+.5f-x,dy=j+.5f-y,p=Clamp01((dx*a+dy*b)*k);
+                    float d=r+.5f-Sqrt((dx-a*p)*(dx-a*p)+(dy-b*p)*(dy-b*p));
+                    if(d>0)Set(i,j,Min(d,1));
+                }
+            }
+            void Line(params float[] p){for(int i=2;i<p.Length;i+=2)L(p[i-2],p[i-1],p[i],p[i+1]);}
+            void Area(params float[] p)
+            {
+                for(int j=0;j<S;j++)for(int i=0;i<S;i++){
+                    bool inside=false;float x=(i+.5f)/4,y=(j+.5f)/4;
+                    for(int a=0,b=p.Length-2;a<p.Length;b=a,a+=2)
+                        if((p[a+1]>y)!=(p[b+1]>y) && x<(p[b]-p[a])*(y-p[a+1])/(p[b+1]-p[a+1])+p[a])inside=!inside;
+                    if(inside)Set(i,j,1);
+                }
+            }
+            void Dot(float x,float y,float r)=>L(x,y,x,y,r*2);
+            void Circle(float x,float y,float r,float stroke=1.8f){
+                for(int i=0;i<30;i++){
+                    float a=PI*2*i/30,b=a+PI/15;
+                    L(x+Cos(a)*r,y+Sin(a)*r,x+Cos(b)*r,y+Sin(b)*r,stroke);
+                }
+            }
+            switch(key){
+                case 0: Line(4,3,20,11,13,13,10,21,4,3);break;
+                case 1: Area(7,3,17,3,22,21,2,21);tone=0;L(12,5,12,7,1.5f);L(12,10,12,13,1.7f);L(12,16,12,19,1.9f);break;
+                case 2: Area(2,11,12,2,22,11,20,11,20,21,4,21,4,11);tone=0;L(12,15,12,22,4);break;
+                case 3: Area(4,3,20,3,22,9,2,9);L(5,12,5,20,2.5f);L(19,12,19,20,2.5f);L(5,20,19,20,2.5f);L(14,13,14,20,2);for(int i=0;i<4;i++)Dot(4.5f+i*5,9,2.45f);tone=140;Area(7,3,10,3,9,10,6,10);Area(14,3,17,3,18,10,15,10);break;
+                case 4: Area(2,21,2,9,8,12,8,8,14,11,15,3,19,3,21,21);tone=0;for(int i=0;i<3;i++)L(6+i*5,16,6+i*5,17,2);break;
+                case 5: tone=172;Area(13,17,18,5,23,17);L(18,14,18,20,2);tone=255;Area(2,17,6,11,4,11,10,2,16,11,14,11,18,17);L(10,16,10,21,2.5f);break;
+                case 6: Area(12,2,20,2,14,10,21,10,8,23,10,14,4,14);break;
+                case 7: Area(4,14,5,11,12,1,19,11,20,14);Dot(12,14,8);tone=0;Line(7,14,8,17,10,18);break;
+                case 8: Area(1,8,12,3,23,8,12,13);Area(5,12,12,15,19,12,19,17,12,21,5,17);L(22,9,22,16,1.5f);break;
+                case 9: Area(8.5f,2,15.5f,2,15.5f,8.5f,22,8.5f,22,15.5f,15.5f,15.5f,15.5f,22,8.5f,22,8.5f,15.5f,2,15.5f,2,8.5f,8.5f,8.5f);break;
+                case 10: L(4,18,14,18,5);Area(2,14,3,9,7,9,7,4,14,4,17,14);tone=0;Area(9,6,13,6,14,10,9,10);tone=255;Line(15,16,20,16,19,11,21,20);break;
+                case 11: Area(2,16,2,10,7,10,7,16);Area(9,15,9,4,14,2,14,15);Area(16,15,16,7,21,7,21,17);Line(2,19,6,20,12,18,18,20,22,19);break;
+                case 12: Line(6,9,12,15,18,9);break;
+                case 13: L(8,5,8,19,3.6f);L(16,5,16,19,3.6f);break;
+                case 14: Area(6,4,20,12,6,20);break;
+                case 15: Area(2,5,12,12,2,19);Area(12,5,22,12,12,19);break;
+                case 16: for(int i=0;i<3;i++)Area(1+i*7,5,9+i*7,12,1+i*7,19);break;
+                case 17: Dot(12,12,5.2f);for(int i=0;i<8;i++){float a=PI*i/4;L(12+Cos(a)*8,12+Sin(a)*8,12+Cos(a)*10,12+Sin(a)*10);}break;
+                case 18: Circle(12,12,9);Line(8,15,10,17,14,17,16,15);Dot(9,10,1.1f);Dot(15,10,1.1f);break;
+                case 19: Dot(9,8,4);L(5,18,13,18,6);L(7,16,11,16,6);tone=190;Dot(17,8,3);L(18,16,20,19,4);break;
+                case 20: Circle(12,12,9);L(12,5.8f,12,18.2f,1.4f);Line(15,8,10,8,8.7f,10,10,12,14,12,15.3f,14,14,16,9,16);break;
+                case 21: Line(2,8,12,3,22,8,12,13,2,8);Line(2,12,12,17,22,12);Line(2,16,12,21,22,16);break;
+                case 22: Line(5,12,19,12);Line(12,5,12,19);break;
+                case 23: Line(5,12,19,12);break;
+                case 24: Line(6,6,18,18);Line(18,6,6,18);break;
+                case 25: Circle(12,12,9);Line(9,9,10,7,14,7,15,9,14,11,12,12,12,13);Dot(12,16.5f,1);break;
+                case 26: Line(8,4,3,9,8,14);Line(4,9,15,9,19,11,20,15,18,19,14,20);break;
+                case 27: Area(12,1,20,21,12,17,4,21);tone=130;Area(12,1,20,21,12,17);break;
+                case 28: Line(4,19,4,13);Line(11,19,11,5);Line(18,19,18,9);break;
+                case 29: Dot(11.5f,12,9);tone=0;Dot(16,8,8);break;
+                case 30: Line(2,12,5,12,8,6,12,19,16,10,18,12,22,12);break;
+                case 32: Line(4,21,4,16,5,12,7,9,10,6,14,4,20,4);Line(11,21,11,17,12,14,14,12,17,11,21,11);Dot(7.5f,18,1);Dot(9,13,1);Dot(13,9,1);Dot(18,7.5f,1);break;
+                case 33: Area(4,4,7,2,17,2,20,4,20,19,4,19);L(6,18,6,21,3);L(18,18,18,21,3);tone=0;Area(6,6,18,6,18,13,6,13);Dot(7.5f,16,1.3f);Dot(16.5f,16,1.3f);L(10,4,14,4,1);break;
+                case 37: Area(3,6,21,6,12,19);break;
+                case 36: Line(16,4,21,9,16,14);Line(20,9,9,9,5,11,4,15,6,19,10,20);break;
+                case 35:
+                    Line(6,21,6,7,4,7,10,2,21,7,6,7);L(10,3,10,21);L(3,21,13,21);
+                    L(18,7,18,14,1.5f);Area(15,14,21,14,21,18,15,18);tone=155;
+                    Line(6,8,10,11,6,14,10,17,6,20);break;
+                case 38: Area(4,4,7,2,17,2,20,4,20,15,17,18,7,18,4,15);Line(8,17,4,22);Line(16,17,20,22);Line(6,20,18,20);tone=0;Area(6,5,18,5,18,11,6,11);Dot(8,14,1.4f);Dot(16,14,1.4f);break;
+                case 34: Line(2,6,8,3,16,6,22,3,22,18,16,21,8,18,2,21,2,6);Line(8,3,8,18);Line(16,6,16,21);break;
+                case 31: Line(2,19,6,19,8,17,14,17,16,19,22,19);L(3,13,21,13);Dot(12,12,5);L(12,2,12,4);Line(4,5,5,7);Line(20,5,19,7);break;
+            }
+            tex=new Texture2D(S,S,TextureFormat.RGBA32,true){filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
+            tex.SetPixels32(pixels);tex.Apply(true,true);atlas[key]=tex;return tex;
+        }
+    }
+}

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tidehaven · Fusion Link 0.7.0 | Playtest guide</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#0c1c2b}body{margin:auto;padding:26px 4vw 40px;max-width:1470px;font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#f4faff}
+header,nav,.bar,.details{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:24px;gap:16px}strong{font-size:20px;letter-spacing:-.6px}strong b{color:#71e4cd;font-weight:500}
+svg{vertical-align:-6px;margin-right:9px}button{cursor:pointer;border:1px solid #385363;padding:10px 17px;border-radius:10px;font:inherit;color:#dcedf6;background:#172f41;font-weight:580}button:hover{background:#2a4e61}button[aria-pressed=true]{background:#6dead2;color:#123242;border-color:#6dead2}button:focus-visible{outline:3px solid #ffd286}
+nav{gap:6px}nav button{padding:8px 10px;font-size:14px}main{display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:30px;align-items:start}
+figure{margin:0;min-width:0}img{width:100%;display:block;border-radius:16px;box-shadow:0 10px 34px #0003;aspect-ratio:5/3;object-fit:contain;background:#17344d}
+p{color:#bdcedb;margin:14px 0 24px}h1{font-size:clamp(28px,3vw,43px);line-height:1.1;letter-spacing:-1.3px;margin:14px 0 0}
+small{display:block;color:#77e7d1;letter-spacing:2px;font-weight:650;font-size:12px;text-transform:uppercase}
+.bar{justify-content:space-between;margin:16px 0 0}#steps{display:flex;align-items:stretch;flex-direction:column;gap:8px;margin-top:18px}#steps button{text-align:left;font-size:14px;padding:9px 14px}#count,footer{font-size:13px;color:#a3baca}footer a{color:#9edfd8}footer{margin-top:28px;border-top:1px solid #345161;padding-top:16px}kbd{color:#f4faff}
+@media(min-width:961px){figure{position:sticky;top:18px}#steps.long{display:grid;grid-template-columns:1fr 1fr;gap:6px}#steps.long button{font-size:13px;line-height:1.25;padding:9px 10px;min-height:42px}}
+@media(max-width:960px){main{display:flex;flex-direction:column;align-items:stretch;gap:20px}#steps{flex-direction:row;flex-wrap:wrap}body{padding-top:18px}button{font-size:14px;padding:9px 12px}header{gap:18px}footer{margin-top:18px}}
+</style>
+<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Fusion Link 0.7.0</b></strong><nav id="groups" aria-label="Sections"></nav></header>
+<main>
+<figure><img alt="Game screenshot" id="scene"><div class="bar"><button id="back">← Previous</button><span id="count"></span><button id="next">Next →</button></div></figure>
+<section><div aria-live="polite"><small id="label"></small><h1 id="title"></h1><p id="caption"></p></div><nav id="steps" aria-label="Screenshots in this section"></nav></section>
+</main>
+<footer>Use <kbd>←</kbd> and <kbd>→</kbd> to browse the 1600 × 960 screenshots. To play, open <b>Tidehaven.app</b> in the Fusion-Link folder. Press <kbd>F1</kbd> for controls and <kbd>⌘ S</kbd> to save.<br>
+Real maps use <a href="https://openfreemap.org/">OpenFreeMap</a> data · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. Residents, jobs and transit services are simulated.</footer>
+<script>
+const groups=[
+ ['Passengers',[
+ ['BoardBus','At the curb','In Port Azure, press V and pick line 1. Choose Watch boarding to join a resident as the bus arrives. This advances the city clock. Press Space to pause.'],
+ ['RideBus','A seat on the bus','Look for the name, vehicle and seat number in the profile. The passenger stays with that bus as it rounds corners and visits other stops.'],
+ ['ExitBus','Back on foot','Select Watch exit during the ride. The camera jumps ahead to the destination stop, then follows the passenger walking away.'],
+ ['BoardMetro','On the platform','Press U and choose an active metro line. Watch boarding switches to the underground platform. Other commuters can use the same train.'],
+ ['RideMetro','Below the city','The camera follows the selected passenger’s car. Stations on the local subway use the M prefix.'],
+ ['ExitMetro','At the destination','The doors open before the passenger steps out. After exiting, the seat can be used for the next leg.'],
+ ['BoardSubway','Tokyo subway','Open Cities, choose Tokyo and press Y. Pick a subway line with riders and choose Watch boarding. This network uses the S prefix.'],
+ ['RideSubway','From station to station','Use the street panel to compare the current activity with the scheduled exit time. Drag to pan away or right-drag to orbit.'],
+ ['ExitSubway','Off the subway','Once the passenger steps off, follow the last walk to the destination or choose Daily routine to see their schedule.'],
+ ['BoardTrain','Regional service','In Tokyo, press Y and select Regional trains. Choose a line with commuters and watch a resident board at an elevated platform.'],
+ ['RideTrain','Above the streets','Regional trains use the R prefix. The train follows the viaduct while the profile records the rider’s origin and destination.'],
+ ['ExitTrain','The return trip','Choose Daily routine and Follow home for the return journey. The same resident may take a different vehicle or seat.']]],
+ ['Wing editor',[
+ ['LotComplete','Open the designer','Press 0, select a roof and choose Design wings. You can also choose Improve & expand first to start with a courtyard or L-wing.'],
+ ['Wings','Move a wing','Drag a roof or a colored rectangle in the site plan. Use the letter buttons to select a wing behind another. The white handles resize the selected wing.'],
+ ['WingHeight','Set the floor count','Select wing B and drag the Floors slider up to eight. The roof rises on the map while the other two wings keep their own heights. Use Add wing to build into free space.'],
+ ['WingBuilt','Approve the plan','Apply charges the amount shown. Reopen Design wings to edit the saved shape. Before applying, use Undo to reverse a drag or Esc to discard the draft.'],
+ ['MappedDraft','Redevelop a mapped site','On a real map, the preview shows a new building on the selected parcel. Replace removes all imported building parts assigned to that address. Press Esc to keep the original buildings.']]],
+ ['Lot design',[
+ ['LotSizing','Size a hospital','Press 9 and choose Hospital. Drag across three columns and two rows beside a road. The bright rectangle covers six tiles. The lighter tint shows the 14-tile service radius. Release to build for $14,700.'],
+ ['LotInspector','Inspect the whole site','Press 0 and click any part of the hospital. All six tiles share one address and one upkeep bill. Select Improve & expand to compare changes.'],
+ ['LotPlan','Plan a courtyard','Drag out one more row on the map. Choose Courtyard and select Upgrade. The preview shows the proposed entrance and wings. The new radius is 16 tiles. Check the cost and upkeep before pressing Apply.'],
+ ['LotComplete','Review the change','The hospital now occupies nine tiles. Select another layout or use the rotation arrows to turn the entrance. Command + Z undoes the last edit.'],
+ ['LotGrowth','Grow an apartment','Select a completed apartment, open Improve & expand and drag onto adjacent land. Choose L-wing, turn it and press Grow. This plan increases capacity from 65 to 126 residents. Apply keeps existing residents at their address.']]],
+ ['Street life',[
+ ['Sidewalk','Meet a neighbor','Press L or choose Street life above the minimap to follow a pedestrian or driver. Press 0 to inspect someone you spot on the street. Space pauses the action.'],
+ ['Routine','Follow out','Choose Daily routine on a street profile. Check the departure time, then select Follow out. You join the trip in progress or advance to its next departure.'],
+ ['Return','Follow home','At work, the resident profile reopens. Choose Follow home to join the return trip. If the trip has already ended, the calendar advances to the next departure. Click Street time to leave street view.'],
+ ['Services','Local services','Press 0 and click a building. Select School to see coverage and distance to the school. Switch to Power or Water to check network load, then choose Back to lot.'],
+ ['Happiness','How are they doing?','Select “What affects happiness?” to see how the score is calculated, from neighborhood conditions to the time spent commuting. Use Visit home to inspect local services.'],
+ ['Driver','Behind the wheel','Click a moving car for its driver, vehicle and current speed. Open Household to see the driver’s monthly budget, or use Follow vehicle to travel with the car.'],
+ ['Coach','Take the bus','Click a bus for its onboard count, route and waiting passengers. On an occupied bus, Meet a rider opens the profile of someone aboard.'],
+ ['Storefront','Shops at street level','Scroll in to see signs and window displays. Click the building and choose Meet workers to inspect the people who work there.'],
+ ['Neighbors','Inside the building','Click a mixed-use property, then choose Residents or Shop staff. The roster shows each person’s happiness and the average for the group.'],
+ ['Neighbor','A day in town','Choose a name on the roster. Use the profile to see their usual journey and whether their health and leisure needs are met.'],
+ ['Villa','On the doorstep','Look for flower boxes, fences and pitched roofs. Click a parked car to see its location, or choose a home to inspect the household.']]],
+
+ ['Housing',[
+ ['MixedUse','Above the shops','Press F and choose Find mixed-use. Each estimate is for one dwelling. The same building also has jobs at street level. Choose Shop staff to meet an employee.'],
+ ['Family','A monthly budget','Open Household budget. Follow take-home pay through rent, transport and everyday expenses. At the end of each 30-day month the surplus goes into savings.'],
+ ['Members','Who lives here','Click Members to see everyone sharing this budget. Choose a name to inspect their occupation, daily routine and commute.'],
+ ['Mortgage','Owning a home','Find a homeowner and open Members. Each payment covers interest and principal. A change in the property estimate can change equity while the regular loan payment stays fixed.'],
+ ['PriceHistory','A year of prices','Use Prices to compare home values across town. Hover over each point in the 12-month chart to read the average estimate. Look for homes near stations or parks.'],
+ ['Market','Rent assistance','Compare Rents with Stress. Turn on rent assistance and check the cost in the city budget. Qualifying households can receive up to $450 each month.'],
+ ['MixedPicker','Zone a storefront','Press 2, choose Mixed-use and pick the income tier. The first completed level can accommodate 18 residents and six shop workers. Press J to track the project.']]],
+ ['Real maps',[
+ ['RealCities','Seven real maps','Save your city with Command + S before switching. Open Cities, choose Real maps and pick a city center. Map sources explains which features come from the map and how the simulation uses them.'],
+ ['Map5','Paris','Begin at the Champ de Mars. Press M to see the 67.1 km² region and H to return. Zoom in and click a building to check its street and height. Some heights are estimates.'],
+ ['Map6','San Francisco','Explore the Financial District. Choose a workplace, click Meet workers and open a profile to see how long an employee spends commuting each morning.'],
+ ['Map7','New York','Start in Midtown and press Y for Atlas Rail. Choose a subway line, then select Fit line to see which blocks its stations connect.'],
+ ['Map8','London','Begin in Westminster and follow the river. Press V to see where the bus network crosses the water. Choose View first stop to see a shelter.'],
+ ['Map9','Tokyo','Start in Marunouchi. Zoom down from the skyline to street level and press L to follow a commuter. Click Daily routine to compare their departure and return times.'],
+ ['Map10','Barcelona','Explore the blocks of Eixample. Inspect an occupied building and compare its residents, traffic and local services with a building on the next block.'],
+ ['Map11','Dubai','Start in Downtown Dubai. Right-drag to orbit the towers. Press N for sunset and again for night, then F2 to hide the controls.'],
+ ['AtlasMixed','Tokyo storefronts','Click a mixed-use building to see residents and retail jobs at one address. Choose Residents and switch to Shop staff to compare who lives and works there.']]],
+
+ ['Atlas Rail',[
+ ['Subway','Subway lines','Press Y for Atlas Rail. Choose Subway and a line from S1 to S4. Click two streets to build stations and a direct tunnel. Compare the monthly fares and operating costs for that line.'],
+ ['Train','Regional trains','Choose Regional trains and select R1 to R4. Elevated tracks need a connected street route. Try a shorter time between trains and compare the fleet size and operating cost.'],
+ ['RailStation','At the platform','Use the station arrows, then choose Locate station. Close the panel and zoom in to watch trains on the viaduct. Reopen Atlas Rail to check the next departure.'],
+ ['RailRider','A subway trip','Select a subway line with commuters and choose the button to meet a rider. Look for the line number, such as Atlas S1, in the profile. Follow out takes you along the journey to work or school.'],
+ ['RegionalRider','A regional trip','Meet a rider on a regional line. A label such as Atlas R1 identifies the train. Compare the highlighted route with the streets below, then choose Follow home for the return journey.']]],
+
+ ['Streets Metro',[
+ ['Platforms','Across town','Press U for Streets Metro, with six lines from M1 to M6. Zoom in at a crossing to see separate levels. Click a train to select its line. Hold Shift to edit the station below it.'],
+ ['Metro','Build a line','Choose a spare line and click two or more streets on dry land. Trains run in both directions. Click a station again to remove it. Command + Z undoes the last edit.'],
+ ['Station','At street level','Select a numbered station, then close the metro panel to see the entrance on the sidewalk. A station needs its street to stay in service.'],
+ ['MetroRider','Meet a rider','Choose a line with riders, then select Meet a rider. The route includes a walk to the station, a direct train journey and a walk to the destination.'],
+ ['EastbankMetro','Four lines at scale','Open Cities, choose Original cities and start Eastbank. Press U to compare its four working metro lines. Check riders, trains, fare revenue and operating costs before expanding.']]],
+
+ ['On site',[
+ ['Preview','Try a design','Choose Homes, then Build preview. Pick any of the five stages, turn the model with the side arrows or watch it grow. Change the type or income to try another design.'],
+ ['Waiting','Find a delay','Press J to open Projects. The Waiting tab shows which lots need utilities, street access or more local demand. Select a row for a suggested fix.'],
+ ['Projects','Find a live site','Open the Building tab to see projects around town. Select a row and the camera will move to the site.'],
+ ['Watch','Step through time','Choose Step one day to advance the whole city by one day and pause. The timeline shows how long remains until the site opens.']]],
+ ['Original cities',[
+ ['Eastbank','Eastbank','Zoom in to explore the waterfront, then press V to see the eight routes. Try a new power plant and follow its construction in Projects.'],
+ ['Cities','Pick a city','Choose Original cities for stylized versions of four cities, Port Azure, two empty maps and Eastbank. Eastbank starts with 100,000 residents and eight bus routes.'],
+ ['City1','Paris','Choose Paris under Original cities. Follow the Seine past the Eiffel Tower. Try a new bus route linking the two banks.'],
+ ['City2','San Francisco','Start at the Golden Gate Bridge, then zoom toward the waterfront. Press V to trace a working bus line.'],
+ ['City3','New York','Look across Liberty Island toward Manhattan. Inspect an office to meet its workers and check how they commute.'],
+ ['City4','London','Follow the Thames to Elizabeth Tower. Build new homes near services and compare growth on opposite banks.'],
+ ['Arrival','Port Azure','Start here for the original harbor city. Press M to see the full region, then click the minimap to explore.']]],
+ ['Construction',[
+ ['Housing','Choose a design','Open Homes and choose a building form and household income independently. These next five images follow one high-income condo from site work to opening.'],
+ ['Stage0','Site preparation','The project begins after zoning, road access, power, water and demand line up. Click the active site with Inspect to see how long it will take.'],
+ ['Stage1','Foundations','Crews pour a concrete slab. The project is still closed and has no residents.'],
+ ['Stage2','Framework','The crane lifts more floors into place. Pause with Space to inspect any stage.'],
+ ['Stage3','Finishing','The facade is complete. Scaffolding stays in place until the building opens.'],
+ ['Stage4','Move-in','The condo opens. Check its capacity and choose Residents to inspect an individual.']]],
+ ['Getting around',[
+ ['Curve','Curved roads','Press R. Click a starting point, a bend handle and an endpoint. Right-click to restart.'],
+ ['Buses','Bus lines','Press V, choose an empty line and click two or more connected streets. The line closes automatically. Each stop costs $250.'],
+ ['Resident','A morning trip','Press P, choose Bus rider and check the route on the map. Select Follow out to join the morning trip. The return journey follows the rest of the bus loop.'],
+ ['Region','Room to grow','Press M to see the 512 × 512 grid, with 262,144 lots across land and water. Select an area on the minimap or press H to return downtown.'],
+ ['Waterfront','Along the water','Press K to follow a boat in the harbor. Right-drag to orbit the vessel, press K to move to the next one or pan to return to the city.'],
+ ['Moonlight','After dark','Press N to cycle daylight, sunset and night. F2 hides the controls for screenshots.']]]
+];
+const el=id=>document.getElementById(id);
+const sections=['rides','wings','lots','street','housing','maps','rail','metro','projects','cities','construction','transit'];
+let group=Math.max(0,sections.indexOf(location.hash.slice(1))),step=0;
+function select(container,items,active,handler){
+ const root=el(container);
+ while(root.children.length>items.length)root.lastElementChild.remove();
+ items.forEach((name,i)=>{
+  const b=root.children[i]||root.appendChild(document.createElement('button'));
+  b.textContent=name;
+  b.setAttribute('aria-pressed',String(active===i));
+  b.onclick=()=>handler(i);
+ });
+}
+function show(){
+ const [label,pages]=groups[group];step=(step+pages.length)%pages.length;
+ const [key,title,caption]=pages[step];
+ el('scene').src=key+'.png';el('scene').alt=title+' · '+label+' in Tidehaven Fusion';
+ el('label').textContent=label;el('title').textContent=title;el('caption').textContent=caption;
+ el('count').textContent=(step+1)+' / '+pages.length;
+ el('steps').classList.toggle('long',pages.length>7);
+ select('groups',groups.map(g=>g[0]),group,i=>{group=i;step=0;location.hash=sections[i];show()});
+ select('steps',pages.map(p=>p[1]),step,i=>{step=i;show()});
+}
+window.addEventListener('hashchange',()=>{const i=sections.indexOf(location.hash.slice(1));if(i!==group){group=Math.max(0,i);step=0;show()}});
+el('back').onclick=()=>{step--;show()};el('next').onclick=()=>{step++;show()};
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.defaultPrevented)return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+  e.preventDefault();step+=e.key==='ArrowRight'?1:-1;show();
+ }
+});
+show();
+</script>
+</html>

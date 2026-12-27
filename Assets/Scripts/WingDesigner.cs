@@ -1,0 +1,231 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Grid;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        enum Grip { None, Body, Left, Right, Front, Back, Diagram, Floors }
+        struct DesignState
+        {
+            public WingPlan plan;
+            public int active;
+            public byte turns;
+        }
+        WingPlan draftWings;
+        bool designMode;
+        bool Designing=>Editing && designMode;
+        int activeWing;
+        readonly List<DesignState> designUndo=new List<DesignState>();
+        readonly List<DesignState> designRedo=new List<DesignState>();
+        DesignState originalDesign,dragStart;
+        Grip dragPart;
+        Vector2 dragOrigin;
+        float dragPlane;
+        Rect diagram,slider;
+        string wingHint;
+        float hintUntil;
+        bool planView;
+        DesignState Design=>new DesignState{plan=draftWings,active=activeWing,turns=draftTurns};
+        int DesignYaw=>view.LotFacing(selected,draft.SizeTile(new Tile{turns=draftTurns},selected));
+        Quaternion DesignRotation=>Quaternion.Euler(0,DesignYaw,0);
+        Vector2 DesignSize=>DesignYaw%180==0?new Vector2(draft.Width*16,draft.Depth*16):new Vector2(draft.Depth*16,draft.Width*16);
+        float FloorPitch=>WingPlan.Pitch(tiles[selected].kind);
+        Vector2 UIPosition(Vector3 screen)=>new Vector2(screen.x,Screen.height-screen.y)/scale;
+        static string WingName(int i)=>((char)('A'+i)).ToString();
+
+        void StartDesigner(){
+            if(!Editing || Architecture.Outdoor(tiles[selected]))return;
+            var t=Proposal(draft,out _,out _);
+            draftWings=WingPlan.From(t);
+            designMode=true;activeWing=0;planView=false;
+            anchor=hover=-1;dragPart=Grip.None;wingHint=null;
+            originalDesign=Design;
+            designUndo.Clear();designRedo.Clear();
+            Preview();FrameDesign();
+        }
+        void FrameDesign(){
+            goalAngle=DesignYaw+(planView?0:-28);
+            goalTilt=planView?83:43;
+            FitDesign();
+        }
+        void FitDesign(){
+            var size=DesignSize;
+            float height=draftWings.Tallest*FloorPitch;
+            float span=Max(size.x,size.y);
+            goalDistance=Max(49,planView?span*2.38f+height:span*2.64f+height*1.55f);
+            goal=draft.Center+Vector3.up*(height*(planView?.14f:.43f))+
+                 Quaternion.Euler(0,goalAngle,0)*Vector3.right*(goalDistance*.135f);
+        }
+        void WingNote(string message){
+            wingHint=message;hintUntil=Time.unscaledTime+2;
+        }
+        void DisplayDesign(){
+            // Keep mesh changes independent of the large city overlay and of
+            // billing. The full site validation is repeated when applying.
+            var t=Proposal(draft,out price,out problem);
+            view.ShowDraft(selected,t);
+        }
+        void SetDesign(DesignState state){
+            draftWings=state.plan;activeWing=state.active;draftTurns=state.turns;
+            DisplayDesign();
+        }
+        void RememberDesign(DesignState before){
+            if(before.plan.Same(draftWings) && before.turns==draftTurns)return;
+            if(designUndo.Count==80)designUndo.RemoveAt(0);
+            designUndo.Add(before);designRedo.Clear();
+            if(before.plan.Tallest!=draftWings.Tallest)FitDesign();
+        }
+        void RecallDesign(bool redo=false){
+            if(dragPart!=Grip.None){EndGrip(true);return;}
+            var source=redo?designRedo:designUndo;
+            if(source.Count==0)return;
+            (redo?designUndo:designRedo).Add(Design);
+            var state=source[source.Count-1];source.RemoveAt(source.Count-1);
+            SetDesign(state);FitDesign();
+        }
+        void AddWing(){
+            var before=Design;
+            if(!draftWings.Add(activeWing)){WingNote("Shrink a wing to make more room.");return;}
+            activeWing=draftWings.Count-1;
+            RememberDesign(before);DisplayDesign();
+        }
+        void RemoveWing(){
+            if(draftWings.Count<=1)return;
+            var before=Design;
+            draftWings.Remove(activeWing);activeWing=Min(activeWing,draftWings.Count-1);
+            RememberDesign(before);DisplayDesign();
+        }
+        void SetWing(BuildingWing next){
+            if(next.Code==draftWings[activeWing].Code)return;
+            if(!draftWings.Allows(activeWing,next)){
+                if(dragPart==Grip.None)WingNote("Move the wing or clear space first.");
+                return;
+            }
+            var before=Design;
+            draftWings[activeWing]=next;
+            if(dragPart==Grip.None)RememberDesign(before);
+            DisplayDesign();
+        }
+        void StepWing(int axis,int change){
+            var r=draftWings[activeWing];
+            if(axis==0)r.floors=Clamp(r.floors+change,1,BuildingWing.MaxFloors);
+            else if(axis==1){
+                r.w=Clamp(r.w+change,3,16);r.x=Min(r.x,16-r.w);
+                if(!draftWings.Allows(activeWing,r) && change>0)r.x--;
+            }else{
+                r.d=Clamp(r.d+change,3,16);r.z=Min(r.z,16-r.d);
+                if(!draftWings.Allows(activeWing,r) && change>0)r.z--;
+            }
+            SetWing(r);
+        }
+        void BeginGrip(Grip part,int index,Vector2 start,float height=0){
+            activeWing=index;dragPart=part;dragStart=Design;dragOrigin=start;dragPlane=height;
+        }
+        void EndGrip(bool cancel){
+            if(dragPart==Grip.None)return;
+            dragPart=Grip.None;
+            if(cancel)SetDesign(dragStart);else RememberDesign(dragStart);
+        }
+        Vector2 PlanPoint(Vector2 ui)=>new Vector2((ui.x-diagram.x)/diagram.width*16,(diagram.yMax-ui.y)/diagram.height*16);
+        Vector2 LocalPoint(Ray ray,float height){
+            var p=ray.GetPoint((height-ray.origin.y)/Min(-.001f,ray.direction.y));
+            var local=Quaternion.Inverse(DesignRotation)*(p-draft.Center);
+            var size=DesignSize;
+            return new Vector2(local.x*16/(size.x-2),local.z*16/(size.y-2));
+        }
+        Vector3 RoofPoint(int index,Grip point){
+            var size=DesignSize;
+            var w=draftWings[index];var r=w.Rect(size.x,size.y);
+            return draft.Center+DesignRotation*new Vector3(point==Grip.Left?r.xMin:point==Grip.Right?r.xMax:r.center.x,
+                w.floors*FloorPitch+.32f,point==Grip.Front?r.yMin:point==Grip.Back?r.yMax:r.center.y);
+        }
+        Vector2 Project(Vector3 p)=>UIPosition(cam.WorldToScreenPoint(p));
+        bool GrabBuilding(Ray ray,Vector2 ui){
+            // Test the handles first, then each volume at its own height.
+            for(Grip g=Grip.Left;g<=Grip.Back;g++){
+                var p=RoofPoint(activeWing,g);
+                if((Project(p)-ui).sqrMagnitude>12*12)continue;
+                BeginGrip(g,activeWing,LocalPoint(ray,p.y),p.y);return true;
+            }
+            float best=float.PositiveInfinity;
+            var size=DesignSize;
+            var inv=Quaternion.Inverse(DesignRotation);
+            var local=new Ray(inv*(ray.origin-draft.Center),inv*ray.direction);
+            int picked=-1;
+            for(int i=0;i<draftWings.Count;i++){
+                var w=draftWings[i];var r=w.Rect(size.x,size.y);
+                float h=w.floors*FloorPitch;
+                var bounds=new Bounds(new Vector3(r.center.x,h*.5f,r.center.y),new Vector3(r.width,h+.8f,r.height));
+                if(bounds.IntersectRay(local,out float hit) && hit<best){best=hit;picked=i;}
+            }
+            if(picked<0)return false;
+            float y=ray.GetPoint(best).y;
+            BeginGrip(Grip.Body,picked,LocalPoint(ray,y),y);
+            return true;
+        }
+        void DragTo(Vector2 point){
+            var r=dragStart.plan[activeWing];
+            int dx=RoundToInt(point.x-dragOrigin.x),dz=RoundToInt(point.y-dragOrigin.y);
+            switch(dragPart){
+                case Grip.Left:dx=Clamp(dx,-r.x,r.w-3);r.x+=dx;r.w-=dx;break;
+                case Grip.Right:r.w=Clamp(r.w+dx,3,16-r.x);break;
+                case Grip.Front:dz=Clamp(dz,-r.z,r.d-3);r.z+=dz;r.d-=dz;break;
+                case Grip.Back:r.d=Clamp(r.d+dz,3,16-r.z);break;
+                default:
+                    r.x=Clamp(r.x+dx,0,16-r.w);r.z=Clamp(r.z+dz,0,16-r.d);
+                    break;
+            }
+            if(!draftWings.Allows(activeWing,r)){
+                // Keep the nearest legal edge under the cursor, including
+                // fast drags that skipped across several grid lines in a frame.
+                var best=draftWings[activeWing];
+                float dist=float.PositiveInfinity;
+                bool moving=dragPart==Grip.Body || dragPart==Grip.Diagram;
+                for(int i=0;i<=16;i++)for(int j=0;j<=(moving?16:0);j++){
+                    var test=r;
+                    if(moving){test.x=i;test.z=j;}
+                    else if(dragPart==Grip.Left){test.w=r.Right-i;test.x=i;}
+                    else if(dragPart==Grip.Right)test.w=i;
+                    else if(dragPart==Grip.Front){test.d=r.Back-i;test.z=i;}
+                    else test.d=i;
+                    if(!draftWings.Allows(activeWing,test))continue;
+                    float score=(test.x-r.x)*(test.x-r.x)+(test.z-r.z)*(test.z-r.z)+Abs(test.d-r.d)+Abs(test.w-r.w);
+                    if(score<dist){best=test;dist=score;}
+                }
+                r=best;
+            }
+            SetWing(r);
+        }
+        void SlideFloors(float x){
+            var r=draftWings[activeWing];
+            r.floors=RoundToInt(Lerp(1,BuildingWing.MaxFloors,InverseLerp(slider.x,slider.xMax,x)));
+            int was=draftWings.Tallest;
+            SetWing(r);
+            // Keep a tall proposal in view during a slider sweep. A map drag
+            // keeps its camera fixed so the roof cannot slide under the cursor.
+            if(was!=draftWings.Tallest)FitDesign();
+        }
+        bool ControlDesigner(Vector3 mouse,bool over){
+            if(dragPart!=Grip.None){
+                if(Input.GetMouseButtonDown(1)){EndGrip(true);return true;}
+                if(dragPart==Grip.Floors)SlideFloors(UIPosition(mouse).x);
+                else DragTo(dragPart==Grip.Diagram?PlanPoint(UIPosition(mouse)):LocalPoint(cam.ScreenPointToRay(mouse),dragPlane));
+                bool allowCamera=dragPart==Grip.Floors;
+                if(Input.GetMouseButtonUp(0) || !Input.GetMouseButton(0))EndGrip(false);
+                return !allowCamera;
+            }
+            if(!over && !orbit && !moving && Input.GetMouseButtonDown(0)){
+                // Freeze camera interpolation for a stable drag plane.
+                goal=focus;goalAngle=angle;goalTilt=tilt;goalDistance=distance;
+                if(GrabBuilding(cam.ScreenPointToRay(mouse),UIPosition(mouse)))return true;
+                moving=true; // pan from bare ground while the left button is held
+                return true;
+            }
+            if(moving && !Input.GetMouseButton(0) && !Input.GetMouseButton(2))moving=false;
+            return false;
+        }
+    }
+}

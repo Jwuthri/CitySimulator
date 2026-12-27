@@ -1,0 +1,25 @@
+TIDEHAVEN ATLAS   /   MAP DATABASES
+
+Map data © OpenStreetMap contributors.
+https://www.openstreetmap.org/copyright
+
+Vector tiles from OpenFreeMap, © OpenMapTiles.
+https://openfreemap.org/
+https://openmaptiles.org/
+
+These adapted databases are distributed under the Open Data Commons Open
+Database License (ODbL) v1.0, the same license as the OpenStreetMap data.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+The full machine-readable region databases are the .city files next to
+this notice. They are separate from the game. No key or network access
+is required to use them. Source release, centers, and record counts are
+in regions.json. Import and transformation code is in Tools/Maps/ in the
+Unity project.
+
+The importer selects a central 8,192 m square for each region, clips and
+simplifies geometry, projects it into local meters, triangulates polygons
+and assigns buildings to 16 m simulation lots. Road widths and untagged
+heights may be estimates. Uses, occupants, rail services, bus services,
+finances, architecture materials and lighting are game interpretations.
+The game does not provide directions or real passenger schedules.

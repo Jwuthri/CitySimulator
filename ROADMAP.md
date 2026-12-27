@@ -1,0 +1,74 @@
+# Tidehaven development plan
+
+The goal is to make the effects of a city decision visible in a resident’s daily life and in the public budget. A useful test is to pick a worker, follow their commute, change a service, then check the same person’s travel time, household costs and workplace.
+
+## Fusion Link 0.7.0 • playable scope
+
+| Area | What to try | What the game models |
+| --- | --- | --- |
+| Maps | Open Cities and switch between Real maps and Original cities | Seven offline city centers and eight original starts. Each uses 512 × 512 lots. |
+| Streets | Drag a straight road or click three points with R | Curves, junctions, bridges, traffic and access to utilities |
+| Buses | Press V and select a route | Eight loops with up to 24 stops each, fleets, fares, loads, route breaks and operating costs |
+| Atlas Rail | Press Y and choose Subway or Regional trains | Four subway lines S1–S4 and four regional lines R1–R4, up to 16 stations per line, service intervals, queues, fares and suspension |
+| Streets Metro | Press U and choose M1–M6 | Six independent underground routes with up to 16 stations each, two-way trains, walking access and service disruptions |
+| Passengers | Select Watch boarding, then Watch exit | Riders wait, board a particular departure, stay with a seat on the moving vehicle, leave at a stop and continue on foot. The route panels report the current load. |
+| Building sites | Drag a rectangle, then inspect the building and choose Design wings | A site can occupy up to 6 × 6 lots. Edit up to six wings with independent heights. Rotate, preview, grow and undo changes. |
+| Travel choices | Compare two direct lines that serve the same homes and jobs | Residents consider the access walk, wait and train journey. Each regular rider contributes to one line’s ridership and fares. |
+| Daily routines | Select a commuter, open Daily routine and use Follow out or Follow home | A trip in progress can be joined. Otherwise the clock advances to the next departure. The calendar advances at midnight. Days fast accelerates construction and growth. |
+| Building services | Inspect a lot and choose Road, Power, Water, Park, School or Clinic | Coverage maps, nearby providers, network loads and construction shortcuts |
+| Street life | Press L or inspect a pedestrian, driver or bus | A follow camera, portraits and an explanation of each resident’s happiness |
+| People | Press P or inspect a building and open its roster | Persistent residents with ages, jobs, school, income, health, leisure and travel choices |
+| Housing | Press F, then choose Prices, Rents or Stress | Per-unit estimates, monthly price changes, a year of market history and rent assistance |
+| Households | Choose Household budget and Members | Pooled wages, tax, living costs, travel, savings, unpaid bills, mortgages and equity |
+| Mixed-use | Choose Homes and Mixed-use | Apartments over shops, independent employee counts and separate resident and staff rosters |
+| Development | Open Homes, Shops or Industry | Choose a building type and economic tier, then watch demand and services affect growth |
+| Construction | Choose Build preview or open J | Rotatable models, day controls, active projects, site constraints and a timeline for each building |
+| Services | Open tools 5 through 9 | Three choices per service with different prices, maintenance, supply or coverage |
+| City management | Open T, C or G | Taxes, policy effects, coverage, demand, finances and grant milestones |
+| Saves | Open Esc and import an earlier city | Fusion keeps its own manual and automatic saves. Import reads copies from Atlas, Streets, Urban, Workshop, Metro and 0.1. |
+
+## City catalog
+
+### Real maps
+
+Each Atlas extract covers an 8,192 m square. Streets, waterways and building outlines are based on map data. The simulation assigns people, jobs, services, finances and passenger lines. A lot can include several buildings. These are experiments to try in the simulation.
+
+| City | Opening area | First experiment |
+| --- | --- | --- |
+| Tokyo | Marunouchi | Compare an S subway line and a regional train serving jobs near the center. |
+| Barcelona | Eixample | Add M stations on opposite sides of the grid and see where workers switch lines. |
+| Dubai | Downtown | Compare travel times for a short subway ride and a longer regional trip. |
+| New York | Midtown | Inspect a workplace and follow one of its commuters home. |
+| Paris | Champ de Mars | Add a direct line between banks of the Seine and compare travel choices. |
+| London | Westminster | Change a train interval and compare the waiting count with the operating cost. |
+| San Francisco | Financial District | Compare the rent and transport costs of two households at different distances from work. |
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Vector tiles from [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://openmaptiles.org/). The complete adapted databases are distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) in [Regions](Assets/StreamingAssets/Regions/). See the [data notice](Assets/StreamingAssets/Regions/NOTICE.txt), [source manifest](Assets/StreamingAssets/Regions/regions.json) and [importer](Tools/Maps/README.md).
+
+### Original cities
+
+- **Port Azure** opens with a working city, a harbor and transit routes. Start here for the street tour, construction tools and household budgets.
+- **Paris, San Francisco, New York and London** have separate stylized layouts and protected landmarks. Compare a route across the Seine, a Golden Gate crossing, Manhattan office access or a journey across the Thames with the corresponding real map.
+- **New Haven and Delta Reach** start empty. Build from a short street and utility supplies, then add housing and jobs.
+- **Eastbank** starts with 100,000 residents. Use the same city to compare street-level and regional views and to test service changes at scale.
+
+## Proposed milestones
+
+The following work is planned beyond Fusion Link 0.7.0. Each milestone includes a way to judge progress.
+
+1. **Follow a complete day.** Extend the two commute journeys with errands, shopping, appointments and leisure visits. Add visible arrivals at building entrances and platform changes. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
+2. **Connect transit services.** Add transfers between buses, both subway networks and regional trains. Model missed connections, walking between platforms and fallback routes after a closure. Test whether one suspended line shifts passengers without duplicating fares. Consider trams and ferries after transfer behavior is reliable.
+3. **Improve roads and street scenes.** Add movable curve handles, lots facing curved streets, avenues, crossings, cycle paths, parking and intersection priorities. Give entrances and platform access points clearer geometry. Check sight lines and movement through a busy junction at walking height.
+4. **Deepen the housing market.** Add leases, listings, offers, moving costs, townhouses and social housing. Give relocating households a choice of homes. Compare vacancies, displacement, total travel costs and rent burdens after a year of assistance or new construction.
+5. **Explain growth and public services.** Add project histories, filters, district totals and spending comparisons. Introduce fire response, waste collection, emergency care, freight and trade. Test response times during a utility outage, then verify recovery after restoring service.
+6. **Expand the catalog.** Improve landmarks, parks and regional architecture. Candidates for additional extracts include Amsterdam, Rio de Janeiro, Singapore and Sydney. Keep source releases and attributions with each map. Validate coastlines, building links, routes and old saves before changing an existing extract.
+7. **Support longer campaigns.** Add named save slots, thumbnails, district budgets, ordinances, scenario objectives, optional disasters and a guided first city. Resume several cities mid-build and verify that each preserves its projects, resident IDs, route settings and housing accounts.
+8. **Prepare for wider release.** Add remappable controls, accessible colors, adjustable text, controller support and localization. Validate signed Mac builds on more hardware. Other platforms need their own builds and tests.
+
+## Quality and performance checks
+
+- Run the editor checks after changes to construction, hiring, utility coverage, travel choices, passenger accounting, households and taxes. Include retirement at mixed-use addresses and a competing-service test that reconciles individual schedules with line totals.
+- Check a trip in progress, a departure after midnight, a suspended line and a household with no commute. Compare an ordinary date change, **Days fast** and **Step one day**. Verify that only one monthly settlement occurs on each billing date.
+- Use the original-city and Atlas player tours, the Eastbank flyover and the editor scale tests in the [project guide](README.md#project-and-tests). Track slow frames, memory, startup, saves, edits and simulation time at street and region scale.
+- Keep simulation work independent of drawing. Reuse vehicle and pedestrian models, cache routes and geometry, skip empty lots and profile expensive changes before extending map size.
+- Test imports from each earlier release with the source files preserved. Keep a matching copy of the region databases for real-map save tests.

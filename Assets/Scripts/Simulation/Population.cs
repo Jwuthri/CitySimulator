@@ -1,0 +1,219 @@
+using System;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Jobs;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    public sealed partial class CitySim
+    {
+        const int LineCount = 8, LineLength = 24;
+        public int[] StopOrder { get; private set; }
+        public int[] BusTrips { get; private set; }
+        internal int[] MetroHeadways { get; } = new int[MetroNetwork.LineCount];
+
+        EntityQuery people;
+        NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, metroAccess, metroCounts, metroHeadways;
+        NativeArray<int> buildings, roads, districts;
+        NativeArray<ushort> route;
+        NativeArray<Citizen> residents, plans;
+        int living, lastLookup;
+
+        internal int OccupiedCount => counts[0];
+        internal int OccupiedId(int index) => active[index];
+
+        internal int SiteGroup(Footprint box){
+            var best=sites[box.Address];
+            for(int n=0;n<box.Area;n++){
+                var s=sites[box.Cell(n)];
+                if(s.Group!=0 && (best.Group==0 || s.Depth<best.Depth))best=s;
+            }
+            return best.Group;
+        }
+
+        public int Frontage(int tile) => (uint)tile < (uint)sites.Length ? sites[tile].Front : -1;
+
+        /// <summary>Current day's schedule by population index. Member is the zero-based slot at home.</summary>
+        public bool TryScheduled(int index, out Citizen c, out int member)
+        {
+            if ((uint)index >= (uint)living)
+            {
+                c = default;
+                member = -1;
+                return false;
+            }
+            c = residents[index];
+            member = index - sites[c.Home].Start;
+            return true;
+        }
+
+        public bool TryResident(int homeTile, int slot, out Citizen citizen)
+        {
+            citizen = default;
+            if ((uint)homeTile >= (uint)map.Length || map[homeTile].kind != Kind.Homes ||
+                slot < 0 || slot >= map[homeTile].people) return false;
+            citizen = residents[sites[homeTile].Start + slot];
+            return true;
+        }
+
+        public bool TryCitizen(int id, out Citizen citizen)
+        {
+            citizen = default;
+            if (id <= 0) return false;
+            if (lastLookup >= living || residents[lastLookup].Id != id)
+            {
+                for (lastLookup = 0; lastLookup < living; lastLookup++)
+                    if (residents[lastLookup].Id == id) break;
+                if (lastLookup >= living) return false;
+            }
+            citizen = residents[lastLookup];
+            return true;
+        }
+
+        public bool TryWorker(int workTile, int slot, out Citizen citizen)
+        {
+            citizen = default;
+            if (workTile < 0 || slot < 0) return false;
+            for (int i = 0; i < living; i++)
+            {
+                if (residents[i].Work != workTile || slot-- != 0) continue;
+                citizen = residents[i];
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Independent compact snapshot. Safe for serialization after the next simulation tick.</summary>
+        public CityState CaptureState()
+        {
+            var snapshot = State.Copy();
+            snapshot.Citizens = new CitizenRecord[living];
+            for (int i = 0; i < living; i++) snapshot.Citizens[i] = new CitizenRecord(residents[i]);
+            CaptureFinances(snapshot);
+            return snapshot;
+        }
+
+        void InitCitizens()
+        {
+            people = world.EntityManager.CreateEntityQuery(ComponentType.ReadWrite<Resident>());
+            int n = map.Length;
+            metroAccess = new NativeArray<int>(n * MetroNetwork.LineCount, Allocator.Persistent);
+            metroHeadways = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
+            metroCounts = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
+            active = new NativeArray<int>(n, Allocator.Persistent);
+            prefix = new NativeArray<int>(n + 1, Allocator.Persistent);
+            counts = new NativeArray<int>(9, Allocator.Persistent);
+            buildings = new NativeArray<int>(n, Allocator.Persistent);
+            roads = new NativeArray<int>(n, Allocator.Persistent);
+            districts = new NativeArray<int>(n + 1, Allocator.Persistent);
+            stress = new NativeArray<int>(n, Allocator.Persistent);
+            employers = new NativeArray<int>(n, Allocator.Persistent);
+            stops = new NativeArray<int>(n * LineCount, Allocator.Persistent);
+            StopOrder = new int[n * LineCount];
+            BusTrips = new int[LineCount * LineLength * LineLength];
+            stopOrder = new NativeArray<int>(StopOrder.Length, Allocator.Persistent);
+            busTrips = new NativeArray<int>(BusTrips.Length, Allocator.Persistent);
+            route = new NativeArray<ushort>((int)math.min(1L << 20, (long)n * n), Allocator.Persistent);
+            living = State.Citizens?.Length ?? 0;
+            EnsureRoom(living);
+            int next = math.max(1, State.NextCitizen);
+            for (int i = 0; i < living; i++)
+            {
+                var saved = State.Citizens[i];
+                residents[i] = new Citizen
+                {
+                    Id = saved.Id, BirthDay = saved.BirthDay, Home = saved.Home,
+                    Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure
+                };
+                next = math.max(next, saved.Id + 1);
+            }
+            State.Citizens = null;
+            counts[2] = next;
+        }
+
+        // Double the pool in batches. Occupancy changes within its current capacity
+        // do not touch archetypes, allocate new buffers, or invalidate job handles.
+        void EnsureRoom(int needed)
+        {
+            int current = residents.IsCreated ? residents.Length : 0;
+            if (current != 0 && current >= needed) return;
+            int capacity = math.ceilpow2(math.max(512, needed));
+            var em = world.EntityManager;
+            em.CreateEntity(em.CreateArchetype(ComponentType.ReadWrite<Resident>()), capacity - current);
+            var slots = new NativeArray<Resident>(capacity, Allocator.TempJob);
+            try
+            {
+                for (int i = 0; i < capacity; i++) slots[i] = new Resident { Slot = i };
+                people.CopyFromComponentDataArray(slots);
+            }
+            finally { slots.Dispose(); }
+            var expanded = new NativeArray<Citizen>(capacity, Allocator.Persistent);
+            if (residents.IsCreated)
+            {
+                NativeArray<Citizen>.Copy(residents, expanded, living);
+                residents.Dispose();
+                plans.Dispose();
+            }
+            residents = expanded;
+            plans = new NativeArray<Citizen>(capacity, Allocator.Persistent);
+        }
+
+        void LiveDay(int day, bool advance, bool stable)
+        {
+            int population = stats[0].Population;
+            EnsureRoom(population);
+            var matching = new EmploymentJob
+            {
+                Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites,
+                Employers = employers, Networks = networks, Day = day, Size = size,
+                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads
+            }.Schedule();
+            var routines = new RoutineJob
+            {
+                Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
+                Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
+                Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
+                Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
+                RailAccess = railAccess, Stations = stations, RailEnabled = railEnabled, Stable = stable
+            }.ScheduleParallel(people, matching);
+            var ledger = new LedgerJob
+            {
+                Map = map, People = residents, Sites = sites, Stress = stress, Results = stats, Counters = counts,
+                Buildings = buildings, Roads = roads, StopOrder = stopOrder, BusTrips = busTrips, Route = route,
+                Tax = State.Tax, BusCost = State.BusCost, TransitPass = State.TransitPass, Size = size,
+                MetroCounts = metroCounts, MetroCost = State.MetroCost,
+                Stations = stations, RailFlows = railFlows, RailCost = State.RailCost
+            }.Schedule(routines);
+            ledger.Complete();
+            living = population;
+            State.NextCitizen = counts[2];
+            State.BusFares = stats[0].BusRevenue;
+            busTrips.CopyTo(BusTrips);
+            State.MetroFares = stats[0].MetroRevenue;
+            metroCounts.CopyTo(MetroRiders);
+            PublishRail();
+        }
+
+        void DisposeCitizens()
+        {
+            if (metroHeadways.IsCreated) metroHeadways.Dispose();
+            if (metroAccess.IsCreated) metroAccess.Dispose();
+            if (metroCounts.IsCreated) metroCounts.Dispose();
+            if (plans.IsCreated) plans.Dispose();
+            if (residents.IsCreated) residents.Dispose();
+            if (active.IsCreated) active.Dispose();
+            if (prefix.IsCreated) prefix.Dispose();
+            if (counts.IsCreated) counts.Dispose();
+            if (buildings.IsCreated) buildings.Dispose();
+            if (roads.IsCreated) roads.Dispose();
+            if (districts.IsCreated) districts.Dispose();
+            if (stress.IsCreated) stress.Dispose();
+            if (stops.IsCreated) stops.Dispose();
+            if (stopOrder.IsCreated) stopOrder.Dispose();
+            if (busTrips.IsCreated) busTrips.Dispose();
+            if (route.IsCreated) route.Dispose();
+            if (employers.IsCreated) employers.Dispose();
+        }
+    }
+}

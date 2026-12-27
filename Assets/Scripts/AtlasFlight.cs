@@ -1,0 +1,217 @@
+using System;
+using System.IO;
+using System.Collections;
+using UnityEngine;
+using static Haven.Grid;
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        MapFeature CheckMappedHomes(RealRegion map)
+        {
+            int mixed=0,residents=0,jobs=0,workerLot=-1;
+            for(int i=0;i<Count;i++){
+                var t=tiles[i];
+                if(!t.mapped||!Catalog.Mixed(t))continue;
+                mixed++;residents+=t.people;jobs+=t.jobs;
+                if(t.jobs>0)workerLot=i;
+            }
+            if(!map.mixedUse||mixed==0||residents==0||jobs==0||
+                !sim.TryResident(workerLot,0,out var family)||family.Home!=workerLot||
+                !sim.TryWorker(workerLot,0,out var clerk)||clerk.Work!=workerLot||clerk.Employer!=Kind.Shops)
+                Debug.LogError("Atlas mixed-use occupancy failed in "+city);
+            Debug.Log($"Atlas mixed use in {city}, {mixed} addresses, {residents} residents and {jobs} retail workers");
+
+            MapFeature chosen=null;
+            int groups=0;
+            float best=float.PositiveInfinity;
+            foreach(var district in map.regions){
+                if(district==null)continue;
+                foreach(var f in district){
+                    if(f.parts!=null&&f.parts.Length>1&&f.parts[0]==f)groups++;
+                    if(!f.apartments||f.triangles.Length<3||!Catalog.Mixed(tiles[f.tile]))continue;
+                    var offset=f.pickBounds.center-map.focal;
+                    float rank=offset.x*offset.x+offset.z*offset.z;
+                    if(tiles[f.tile].jobs==0)rank+=160000;
+                    if(f.height>55||map.heights[f.tile]>55||f.parts!=null)rank+=1900000;
+                    if(rank>=best)continue;
+                    best=rank;chosen=f;
+                }
+            }
+            if(groups==0)Debug.LogError("Atlas building groups missing in "+city);
+            else Debug.Log($"Atlas {city} loaded {groups} multi-part building groups");
+            return chosen;
+        }
+
+        bool CheckMappedPick(MapFeature f)
+        {
+            if(f==null)return false;
+            // A triangle centroid stays inside the roof even for concave lots.
+            // Overlapping survey footprints can obscure an individual facet.
+            for(int i=0;i+2<f.triangles.Length&&i<90;i+=3){
+                var a=f.points[f.triangles[i]];
+                var b=f.points[f.triangles[i+1]];
+                var c=f.points[f.triangles[i+2]];
+                if(Vector3.Cross(b-a,c-a).sqrMagnitude<.1f)continue;
+                var ray=new Ray((a+b+c)/3+Vector3.up*1000,Vector3.down);
+                var actor=new StreetActor{Kind=StreetKind.Walker};
+                if(view.PickSurface(ray,-1,ref actor,1)!=-1||actor.Kind!=StreetKind.Walker||view.lastSurfaceHit.IsBuilding)return false;
+                if(view.PickSurface(ray,-1,ref actor,1100)!=f.tile||actor.Kind!=StreetKind.None)continue;
+                if(!view.lastSurfaceHit.IsBuilding||view.lastSurfaceHit.lot!=f.tile)return false;
+                Debug.Log($"Atlas exact pick and actor depth passed on {city} owner {f.tile}");
+                return true;
+            }
+            return false;
+        }
+
+        void FrameMappedFront(MapFeature f)
+        {
+            int n=f.rings.Length>1?f.rings[1]:f.points.Length;
+            var a=f.points[f.frontage];
+            var b=f.points[(f.frontage+1)%n];
+            Vector3 center=(a+b)*.5f;
+            var side=(b-a).normalized;
+            var outward=new Vector3(side.z,0,-side.x);
+            float signed=0;
+            for(int i=0;i<n;i++){
+                var p=f.points[i]-a;
+                var q=f.points[(i+1)%n]-a;
+                signed+=p.x*q.z-p.z*q.x;
+            }
+            if(signed<0)outward=-outward;
+            InspectLot(f.tile);
+            focus=goal=center+Vector3.up*3.75f;
+            distance=goalDistance=21.8f;
+            tilt=goalTilt=11;
+            angle=goalAngle=Mathf.Atan2(-outward.x,-outward.z)*Mathf.Rad2Deg+9;
+            PlaceCamera();
+        }
+
+        IEnumerator AtlasFlight(){
+            string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
+            IEnumerator Shot(string key){
+                for(int i=0;i<6;i++)yield return null;
+                yield return new WaitForEndOfFrame();
+                var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+                img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
+                File.WriteAllBytes(dir+key+".png",img.EncodeToPNG());Destroy(img);
+            }
+            const int subway=0,train=RailNetwork.Modes;
+            Debug.Log("Atlas QA starts");
+            rate=0;yield return null;yield return null;
+            yield return Press((W-129-484)*.5f+434,52);
+            if(panel!=Panel.New)Open(Panel.New);
+            mappedPicker=true;citySelection=12;
+            yield return Shot("RealCities");
+            int[] sequence={9,10,11,5,6,7,8};
+            foreach(int id in sequence){
+                float start=Time.realtimeSinceStartup;
+                if(id==9){
+                    yield return Press(W/2+250,H/2+245);
+                    for(int t=0;t<12&&Bay.World!=id;t++)yield return null;
+                    if(Bay.World!=id){Debug.LogError("Atlas failed to choose Tokyo");Begin(true,null,false,id);}
+                }else Begin(true,null,false,id);
+                noticeEnd=0;
+                yield return null;
+                float load=Time.realtimeSinceStartup-start;
+                rate=1;
+                var r=RealRegion.Current;
+                Debug.Log($"Atlas loaded {city} in {load:F2}s, {r.buildingCount} polygons, {sim.Stats.Population} residents, {sim.Stats.Employed} workers, {sim.Stats.BusRiders} bus, {sim.Stats.MetroRiders} metro, {sim.Stats.TrainRiders} train, routes {rail.Lines[subway].stops.Length}/{rail.Lines[train].stops.Length}, active {rail.Lines[subway].Active}/{rail.Lines[train].Active}");
+                if(r.buildingCount<20000||sim.Stats.Population<20000||!buses.Lines[0].Active||!rail.Lines[subway].Active||!rail.Lines[train].Active)Debug.LogError("Atlas failed region validation "+city);
+                Debug.Log($"Atlas water routes in {city}: {traffic.VesselCount}");
+                if((id==5 || id==8) && traffic.VesselCount==0)Debug.LogError("Atlas failed to route river traffic in "+city);
+                yield return Shot("Map"+id);
+                var mixed=CheckMappedHomes(r);
+                if(id==9&&!CheckMappedPick(mixed))Debug.LogError("Atlas mapped owner pick failed in "+city);
+                int frames=id==9?240:75;
+                float[] times=new float[frames];
+                if(id==9)rate=3;
+                yield return null;yield return null;
+                start=Time.realtimeSinceStartup;
+                for(int i=0;i<frames;i++){
+                    angle+=.28f;PlaceCamera();yield return null;times[i]=Time.unscaledDeltaTime*1000;
+                }
+                Array.Sort(times);
+                Debug.Log($"Atlas flight {city} {Pace}x {frames/(Time.realtimeSinceStartup-start):F1} fps p95 {times[(int)(frames*.95f)]:F1} ms, max {times[frames-1]:F1} ms.");
+                rate=0;
+                if(id==9){
+                    CheckRoutes();
+                    yield return RideFlight(Shot,true);
+                    if(mixed!=null){
+                        FrameMappedFront(mixed);
+                        for(int frame=0;frame<12;frame++)yield return null;
+                        yield return Shot("AtlasMixed");
+                        int address=mixed.tile,money=wallet.Money;
+                        BeginRenovation();StartDesigner();
+                        if(!Designing)Debug.LogError("Atlas designer failed to open");
+                        else{
+                            StepWing(0,1);
+                            focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
+                            yield return Shot("MappedDraft");
+                            if(!view.ShowingDesign(draftWings) || !tiles[address].mapped || wallet.Money!=money)
+                                Debug.LogError("Atlas designer preview failed");
+                        }
+                        Close();
+                        if(view.ShowingDraft || !tiles[address].mapped || money!=wallet.Money)Debug.LogError("Atlas draft cancel failed");
+                        else Debug.Log("Atlas design preview and cancel passed");
+                    }
+                    noticeEnd=0;networkIndex=subway;OpenRail();focus=goal;distance=goalDistance;angle=goalAngle;tilt=goalTilt;PlaceCamera();
+                    yield return Shot("Subway");
+                    if(panel!=Panel.Rail||RailNetwork.Name(networkIndex)!="S1")Debug.LogError("Atlas S1 focus failed");
+                    networkIndex=train;FocusRail();focus=goal;distance=goalDistance;angle=goalAngle;tilt=goalTilt;PlaceCamera();
+                    yield return Shot("Train");
+                    Close();
+                    if(RailNetwork.Name(networkIndex)!="R1")Debug.LogError("Atlas R1 focus failed");
+                    focus=goal=rail.Station(train,0)+Vector3.up*3;distance=goalDistance=202;angle=goalAngle=42;tilt=goalTilt=49;PlaceCamera();
+                    yield return Shot("RailStation");
+                    foreach(int first in new[]{subway,train}){
+                        int line=first;
+                        while(line<first+RailNetwork.Modes&&sim.RailRiders[line]==0)line++;
+                        if(line==first+RailNetwork.Modes)continue;
+                        networkIndex=line;
+                        FindRider(networkIndex,true);
+                        if(panel==Panel.Person&&sim.TryCitizen(personId,out var commuter)&&commuter.AtlasRail&&
+                           commuter.Line==line%RailNetwork.Modes+1&&commuter.Travel==(first==subway?TravelMode.Metro:TravelMode.Train)){
+                            localTime=(commuter.StartMinute-.62f*commuter.Outbound)/60;
+                            focus=goal=PersonPosition();distance=goalDistance=810;tilt=goalTilt=53;angle=goalAngle=28;PlaceCamera();
+                            yield return Shot(first==subway?"RailRider":"RegionalRider");
+                        }else Debug.LogError("Atlas rider selection failed on "+RailNetwork.Name(line));
+                        Close();
+                    }
+                    int count=rail.Lines[subway].stops.Length;
+                    networkIndex=subway;
+                    if(count>2){
+                        ChangeStation(rail.Lines[subway].stops[count-1]);
+                        if(rail.Lines[subway].stops.Length!=count-1)Debug.LogError("Atlas station removal failed");
+                        UndoEdit();
+                        if(rail.Lines[subway].stops.Length!=count)Debug.LogError("Atlas rail undo failed");
+                    }
+                    int mapped=-1;
+                    for(int k=0;k<Count;k++)if(tiles[k].kind==Kind.Homes&&tiles[k].mapped&&!Catalog.Mixed(tiles[k])&&!Bay.Protected(k)){mapped=k;break;}
+                    PickTool(10);anchor=hover=mapped;Preview();Commit();PickTool(0);
+                    if(tiles[mapped].kind!=Kind.Empty)Debug.LogError("Atlas demolition failed");
+                    int population=sim.Stats.Population;
+                    int mixedId=mixed?.tile??-1;
+                    int familyCount=mixedId>=0?tiles[mixedId].people:0;
+                    int railCount=rail.Lines[train].stops.Length;
+                    Save(true);FinishSave();LoadCity(true);
+                    if(Bay.World!=id||RealRegion.Current==r||!RealRegion.Current.mixedUse||mixedId<0||
+                        !Catalog.Mixed(tiles[mixedId])||tiles[mixedId].people!=familyCount||
+                        tiles[mapped].kind!=Kind.Empty||sim.Stats.Population!=population||
+                        rail.Lines[subway].stops.Length!=count||rail.Lines[train].stops.Length!=railCount)
+                        Debug.LogError("Atlas region save failed");
+                    else Debug.Log("Atlas demolition, passenger rail undo and save round trip passed");
+                    rate=0;noticeEnd=0;
+                    Region();focus=goal;distance=goalDistance;angle=goalAngle;tilt=goalTilt;PlaceCamera();
+                    for(int i=0;i<185;i++)yield return null;
+                    yield return Shot("Overview");
+                }
+                noticeEnd=0;
+                if(id==11||id==10||id==7){clock=17.45f;yield return Shot("Golden"+id);}
+                if(id==11){clock=22;yield return Shot("NightDubai");}
+                yield return null;
+            }
+            Debug.Log("Atlas finished");Application.Quit();
+        }
+    }
+}

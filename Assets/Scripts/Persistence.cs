@@ -1,0 +1,199 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Threading.Tasks;
+using UnityEngine;
+using static Haven.Grid;
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        Task saveTask;
+        string PreviousPath(string key,bool auto)=>Path.Combine(Path.GetDirectoryName(FileName()),key+(auto?"-auto":"")+".tide");
+        string WorkshopPath(bool automatic)=>PreviousPath("Metro",automatic);
+        static bool HasSlot(string path)=>File.Exists(path)||File.Exists(path+".bak");
+        bool HasPrevious(string key)=>HasSlot(PreviousPath(key,false))||HasSlot(PreviousPath(key,true));
+        bool HasLegacy=>HasPrevious("Harbor");
+        bool HasWorkshop=>HasPrevious("Metro");
+        Snapshot SnapshotNow(){
+            int n=0;
+            bool Changed(int i)=>RealRegion.Active?!tiles[i].mapped&&(tiles[i].kind!=Kind.Empty||RealRegion.Current.template[i].mapped):tiles[i].kind!=Kind.Empty;
+            for(int i=0;i<Count;i++)if(Changed(i))n++;
+            var data=new Snapshot{tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,subway=metro.Capture(),lines=buses.Capture(),city=city,
+                focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,localTime=localTime,world=Bay.World,delta=Bay.Delta};
+            for(int i=0,k=0;i<Count;i++)if(Changed(i)){
+                data.ids[k]=i;data.tiles[k++]=tiles[i];
+            }
+            return data;
+        }
+        static void WriteSave(string path,Snapshot data){
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            using(var file=File.Create(path+".tmp"))
+            using(var zip=new GZipStream(file,System.IO.Compression.CompressionLevel.Fastest))
+            using(var writer=new StreamWriter(zip))writer.Write(JsonUtility.ToJson(data));
+            if(File.Exists(path))File.Replace(path+".tmp",path,path+".bak");
+            else File.Move(path+".tmp",path);
+        }
+        void Save(bool automatic=false){
+            if(!automatic&&panel==Panel.City)Close();
+            try{
+                string path=FileName(automatic);
+                if(saveTask!=null){if(automatic&&!saveTask.IsCompleted)return;FinishSave();}
+                var data=SnapshotNow();
+                if(automatic)saveTask=Task.Run(()=>WriteSave(path,data));
+                else{WriteSave(path,data);Notify(city+" saved");}
+            } catch(Exception e){Debug.LogWarning(e.Message);Notify("Could not save the city. Check free space.");}
+        }
+        void FinishSave(){
+            if(saveTask==null)return;
+            try{saveTask.GetAwaiter().GetResult();}
+            catch(Exception e){Debug.LogWarning(e.Message);Notify("Autosave failed. Check free space.");}
+            finally{saveTask=null;}
+        }
+        // Streets and Atlas both wrote version 3. A missing JSON array may
+        // deserialize as null or an empty array, even when no lines were built.
+        static int SavedSide(Snapshot data,string path)
+        {
+            switch(data.version){
+                case 1:return 128;
+                case 2:return 256;
+                case 3:
+                    if(data.world>=5 || data.railLines?.Length>0)return N;
+                    if(data.subway?.Length>0)return 256;
+                    // Older exports may omit all network data. A map outside
+                    // the small grid or the Atlas filename identifies its stride.
+                    if(Path.GetFileName(path).StartsWith("Atlas",StringComparison.OrdinalIgnoreCase))return N;
+                    if(data.ids!=null)foreach(int id in data.ids)if(id>=256*256)return N;
+                    return 256;
+                case 4:case 5:case 6:return N;
+                default:throw new InvalidDataException("Unsupported city version");
+            }
+        }
+
+        static float SavedHour(float hour)
+        {
+            if(!(hour>=0 && hour<=24))throw new InvalidDataException("Invalid city time");
+            return hour==24?0:hour;
+        }
+
+        static Snapshot ReadSave(string path)
+        {
+            Snapshot data;
+            string json;
+            using(var file=File.OpenRead(path))
+            using(var zip=new GZipStream(file,CompressionMode.Decompress))
+            using(var reader=new StreamReader(zip))json=reader.ReadToEnd();
+            data=JsonUtility.FromJson<Snapshot>(json);
+            if(data?.state==null||data.tiles==null||data.tiles.Length>Count)throw new InvalidDataException();
+            int side=SavedSide(data,path);
+            bool legacy=data.version==1;
+            if(legacy){
+                if(data.tiles.Length!=side*side)throw new InvalidDataException();
+                data.delta=false;data.localTime=7.25f;
+            }else if(data.ids?.Length!=data.tiles.Length || data.tiles.Length>side*side)throw new InvalidDataException();
+            if(data.world<0||data.world>=5+Regions.Length||(data.world>=5&&side!=N))
+                throw new InvalidDataException("Unknown region");
+            data.clock=SavedHour(data.clock);
+            data.localTime=SavedHour(data.localTime);
+
+            // An older city without a particular service has no lines on it.
+            // Do not accidentally generate a starter network with new upkeep.
+            data.lines??=Array.Empty<BusLine>();
+            data.subway??=Array.Empty<MetroLine>();
+            data.railLines??=Array.Empty<RailLine>();
+
+            int Lot(int id){
+                if((uint)id>=side*side)throw new InvalidDataException("Invalid lot address");
+                return side==N?id:Index(id%side,id/side);
+            }
+            void Stops(int[] stops){
+                if(stops==null)return;
+                for(int k=0;k<stops.Length;k++)stops[k]=Lot(stops[k]);
+            }
+            foreach(var line in data.lines)Stops(line?.stops);
+            foreach(var line in data.subway)Stops(line?.stops);
+            foreach(var line in data.railLines)Stops(line?.stops);
+            var homes=data.state.Properties;
+            if(homes!=null)for(int k=0;k<homes.Length;k++)homes[k].Home=Lot(homes[k].Home);
+            var accounts=data.state.Accounts;
+            if(accounts!=null)for(int k=0;k<accounts.Length;k++)accounts[k].Home=Lot(accounts[k].Home);
+            var records=data.state.Citizens;
+            if(records!=null)for(int j=0;j<records.Length;j++){
+                records[j].Home=Lot(records[j].Home);
+                if(records[j].Work>=0)records[j].Work=Lot(records[j].Work);
+            }
+
+            // Validate all overrides before allocating a new region or changing
+            // any global map context. Version 1 stored all cells in row order.
+            if(legacy)data.ids=new int[data.tiles.Length];
+            var seen=new bool[Count];
+            for(int j=0;j<data.tiles.Length;j++){
+                int i=Lot(legacy?j:data.ids[j]);
+                ref var t=ref data.tiles[j];
+                // Secondary cells store the address plus one. Migrate their
+                // row stride just like a home, workplace or transit stop.
+                if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
+                if(seen[i] || (uint)t.kind>9 || (uint)t.land>2 || (uint)t.design>(t.kind==Kind.Homes?4:3) ||
+                    (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>16)throw new InvalidDataException("Invalid parcel");
+                if(t.curveTo>0){
+                    t.curveA=Lot(t.curveA);t.curveB=Lot(t.curveB);t.curveC=Lot(t.curveC);
+                }
+                seen[i]=true;
+                data.ids[j]=i;
+            }
+            int oldWorld=Bay.World;
+            bool previous=Bay.Delta;
+            var oldRegion=RealRegion.Current;
+            Tile[] all;
+            try{
+                Bay.World=data.world;Bay.Delta=data.delta;
+                RealRegion.Current=null;
+                if(data.world>=5){
+                    data.source=new RealRegion(data.world,data.version>=4&&data.mixedMap);
+                    all=(Tile[])data.source.template.Clone();
+                }else all=Bay.Generate(false);
+            }finally{
+                RealRegion.Current=oldRegion;
+                Bay.World=oldWorld;Bay.Delta=previous;
+            }
+            for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
+            if(!Footprint.ValidMap(all))throw new InvalidDataException("Invalid building footprint");
+            data.tiles=all;
+            return data;
+        }
+
+        Snapshot ReadSlot(bool automatic,string prior,out bool backup,out bool autosave)
+        {
+            // An import button covers both old slots. Fusion's Load and Restore
+            // actions each refer to one explicit slot plus its previous backup.
+            Exception last=null;
+            for(int slot=0;slot<(prior==null?1:2);slot++){
+                autosave=prior==null?automatic:slot==1;
+                string path=prior==null?FileName(autosave):PreviousPath(prior,autosave);
+                for(int copy=0;copy<2;copy++){
+                    backup=copy!=0;
+                    string candidate=backup?path+".bak":path;
+                    if(!File.Exists(candidate))continue;
+                    try{return ReadSave(candidate);}
+                    catch(Exception e)when(e is IOException || e is InvalidDataException ||
+                        e is UnauthorizedAccessException || e is ArgumentException || e is FormatException){
+                        last=e;
+                    }
+                }
+            }
+            throw last??new FileNotFoundException("No saved city found");
+        }
+
+        void LoadCity(bool automatic,bool legacy=false,bool workshop=false,string prior=null)
+        {
+            FinishSave();
+            prior??=workshop?"Metro":legacy?"Harbor":null;
+            try{
+                var data=ReadSlot(automatic,prior,out bool backup,out bool autosave);
+                Begin(false,data);
+                if(prior!=null)Notify("Imported "+city+(backup?" from backup":autosave?" from autosave":""));
+                else Notify(backup?"Restored the previous backup":city+" loaded");
+            }catch(Exception e){Debug.LogWarning(e.Message);Close();Notify("No compatible city found. Your saves are unchanged.");}
+        }
+    }
+}

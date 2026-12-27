@@ -1,0 +1,80 @@
+using UnityEngine;
+using static Haven.Grid;
+
+namespace Haven
+{
+    // Coordinates are inclusive. The simulation address stays fixed even if a
+    // building expands to the west or south, preserving residents and accounts.
+    public readonly struct Footprint
+    {
+        public const int MaxSide=6;
+        public readonly int X,Z,Width,Depth;
+        public int Right=>X+Width-1;
+        public int North=>Z+Depth-1;
+        public int Area=>Width*Depth;
+        public bool Fits=>X>=0 && Z>=0 && Right<N && North<N && Width>0 && Depth>0 && Width<=MaxSide && Depth<=MaxSide;
+        public Vector3 Center=>new Vector3((X+Right)*(Size*.5f),0,(Z+North)*(Size*.5f));
+        public int Address=>Index(X+(Width-1)/2,Z+(Depth-1)/2);
+        public string Dimensions=>Width+" × "+Depth;
+        public Footprint(int x,int z,int width,int depth){X=x;Z=z;Width=width;Depth=depth;}
+
+        public static Footprint At(int id,Tile t)=>new Footprint(id%N-t.west,id/N-t.south,t.Width,t.Depth);
+        public static int Owner(Tile[] map,int id)=>id>=0 && map[id].lotParent!=0?map[id].lotParent-1:id;
+        public Footprint Include(int id){
+            int x=Mathf.Min(X,id%N),z=Mathf.Min(Z,id/N);
+            return new Footprint(x,z,Mathf.Max(Right,id%N)-x+1,Mathf.Max(North,id/N)-z+1);
+        }
+        public bool Contains(int id)=>id%N>=X && id%N<=Right && id/N>=Z && id/N<=North;
+        public int Cell(int n)=>Index(X+n%Width,Z+n/Width);
+        public Tile SizeTile(Tile t,int id){
+            t.lotWidth=(byte)Width;t.lotDepth=(byte)Depth;
+            t.west=(byte)(id%N-X);t.south=(byte)(id/N-Z);
+            return t;
+        }
+
+        // Secondary cells reserve terrain. Only the address enters the active
+        // simulation list, starts construction and pays upkeep.
+        public void Place(Tile[] map,int id,Tile plan){
+            plan=SizeTile(plan,id);
+            for(int n=0;n<Area;n++){
+                int i=Cell(n);
+                var t=i==id?plan:new Tile{kind=plan.kind,lotParent=id+1};
+                t.land=map[i].land;t.metroMask=map[i].metroMask;
+                map[i]=t;
+            }
+        }
+        public static bool ValidMap(Tile[] map){
+            for(int i=0;i<map.Length;i++){
+                ref var t=ref map[i];
+                if(t.wings.Count!=0 && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
+                    t.mapped || !t.wings.Valid()))return false;
+                if(t.layout>2 || t.turns>3 || t.quality>3)return false;
+                if(t.lotParent!=0){
+                    int id=t.lotParent-1;
+                    if((uint)id>=map.Length || map[id].lotParent!=0 || map[id].kind!=t.kind ||
+                       t.kind<Kind.Homes || !At(id,map[id]).Contains(i))return false;
+                    continue;
+                }
+                if(t.west>=t.Width || t.south>=t.Depth || t.Width>MaxSide || t.Depth>MaxSide)return false;
+                if(t.Area==1)continue;
+                var box=At(i,t);
+                if(!box.Fits || t.kind<Kind.Homes)return false;
+                for(int n=0;n<box.Area;n++){
+                    int j=box.Cell(n);
+                    if(i!=j && map[j].lotParent!=i+1)return false;
+                }
+            }
+            return true;
+        }
+
+        public static Vector2Int DefaultSize(Kind k,int design){
+            if(k==Kind.Clinic || k==Kind.School)
+                return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;
+            if(k==Kind.Homes)return design>=3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;
+            if(k==Kind.Industry)return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;
+            if(k==Kind.Shops)return design==3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;
+            if(k==Kind.Power && design==1)return new Vector2Int(2,1);
+            return design==3?new Vector2Int(2,2):Vector2Int.one;
+        }
+    }
+}

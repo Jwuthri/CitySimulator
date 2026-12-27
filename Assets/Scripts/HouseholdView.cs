@@ -1,0 +1,273 @@
+using System;
+using UnityEngine;
+using static Haven.Grid;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        int housingLayer,propertyId=-1;
+        bool householdDetails;
+        static string Money(int v)=>(v<0?"−$":"$")+Math.Abs((long)v).ToString("N0");
+        static string DeltaPrice(int v)=>(v>0?"+":"")+v+"%";
+        static string Share(int count,int total) => total==0?"—":RoundToInt(count*100f/total)+"%";
+        void EndHousingLayer()
+        {
+            if(housingLayer==0)return;
+            housingLayer=0;
+            RefreshMap();
+        }
+        Color32 HousingColor(int id,Tile t)
+        {
+            if(t.kind==Kind.Empty)return default;
+            if(t.kind!=Kind.Homes||t.level==0||t.build>0)return Solid(0x193043,131);
+            var report=sim.Market;
+            var unit=sim.Property(id);
+            float ratio=housingLayer==1?unit.Price/(float)Max(1,report.AveragePrice):
+                housingLayer==2?unit.Rent/(float)Max(1,report.AverageRent):unit.Stress*.04f;
+            Color32 low=Solid(0x31edc5,193),mid=Solid(0xffca51,184),high=Solid(0xf35581,209);
+            return ratio<1?Color32.Lerp(low,mid,InverseLerp(.55f,1,ratio)):Color32.Lerp(mid,high,InverseLerp(1,1.65f,ratio));
+        }
+        void ShowProperty(int id)
+        {
+            if((uint)id>=Count||tiles[id].kind!=Kind.Homes){Notify("Select a home");return;}
+            if(tiles[id].level==0||tiles[id].build>0){Watch(id);return;}
+            propertyId=id;
+            if(panel!=Panel.Property)Open(Panel.Property);
+            GoToLot(id,Max(94,view.heights[id]*2.15f+47));
+            goal.y=Max(4,view.heights[id]*.31f);
+        }
+        void OpenAccount(int lot,int slot)
+        {
+            if(!sim.TryResident(lot,slot,out var c)){Notify("No resident at this address");return;}
+            personLot=lot;personSlot=slot;personId=c.Id;workerProfile=false;
+            if(panel!=Panel.Family)Open(Panel.Family);
+        }
+        void VisitNextHome(bool mixed)
+        {
+            int start=Max(0,propertyId+1);
+            for(int j=0;j<Count;j++){
+                int id=(start+j)%Count;
+                var t=tiles[id];
+                if(t.kind!=Kind.Homes||t.build>0||t.level<1||t.people<1||mixed&&!Catalog.Mixed(t))continue;
+                ShowProperty(id);
+                return;
+            }
+            Notify(mixed?"Zone mixed-use homes to open shops":"Your city has no occupied homes yet");
+        }
+        void PriceHistory(float x,float y)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            int low=int.MaxValue,high=0,first=0,months=0;
+            for(int j=11;j>=0;j--){
+                var report=sim.HousingTrend(j);
+                if(report.Units==0)continue;
+                if(first==0)first=report.AveragePrice;
+                low=Min(low,report.AveragePrice);
+                high=Max(high,report.AveragePrice);
+                months++;
+            }
+            Txt(R(x,y,226,22),"Average price   /   12 months",13,Muted,true);
+            bool ready=months>1&&sim.Market.Units>0;
+            float delta=ready?100f*(sim.Market.AveragePrice-first)/first:0;
+            string change=ready?(delta>=.05f?"+":"")+delta.ToString("0.0")+"%":"—";
+            Txt(R(x+225,y,81,22),change,14,White,true,2);
+            if(R(x+225,y,81,22).Contains(mouseUI)&&ready)tip="Change since the first visible month";
+            y+=26;
+            Fill(R(x,y,306,44),Soft,7);
+            if(months==0){Txt(R(x,y,306,44),"Waiting for housing data",13,Muted,false,1);return;}
+            // Label both scale limits so small changes are legible without
+            // implying that a small dip erased most of a property's value.
+            int pad=Max(1000,Max((high-low)/10,high/250));
+            high=(high+pad+999)/1000*1000;
+            low=(low-pad)/1000*1000;
+            Txt(R(x+6,y+1,65,17),"$"+(high/1000)+"k",11,Muted);
+            Txt(R(x+6,y+26,65,17),"$"+(low/1000)+"k",11,Muted);
+            Fill(R(x+56,y+21.5f,244,1),Line);
+            Vector2 prev=default;
+            for(int j=0;j<12;j++){
+                var report=sim.HousingTrend(11-j);
+                if(report.Units==0){prev=default;continue;}
+                float px=x+64+j*20.8f,py=y+38-32*InverseLerp(low,high,report.AveragePrice);
+                if(prev!=default){
+                    Vector2 d=new Vector2(px,py)-prev;
+                    var old=GUI.matrix;
+                    // Rotate in logical points before applying the HUD scale.
+                    var rotation=Quaternion.AngleAxis(Atan2(d.y,d.x)*Rad2Deg,Vector3.forward);
+                    GUI.matrix=old*Matrix4x4.TRS(new Vector3(prev.x,prev.y,0),rotation,Vector3.one);
+                    Fill(R(0,-1,d.magnitude,2),Mint);
+                    GUI.matrix=old;
+                }
+                bool hoverPoint=R(px-10,y,20.8f,44).Contains(mouseUI);
+                float r=hoverPoint?4:j==11?3.5f:2.2f;
+                Fill(R(px-r,py-r,2*r,2*r),hoverPoint?White:Mint,r);
+                int period=wallet.Day/30-11+j;
+                if(hoverPoint&&period>=0)tip=$"{Months[period%12]} {2026+period/12}    /    {Money(report.AveragePrice)}";
+                prev=new Vector2(px,py);
+            }
+        }
+
+        void FinanceSheet(float x,float y)
+        {
+            var active=panel;
+            bool property=active==Panel.Property, account=active==Panel.Family;
+            Card(R(x,y,351,583));
+            Icon(account?19:39,x+33,y+31,25,Mint);
+            Txt(R(x+55,y+14,231,35),account?"Household budget":property?"Property details":"Housing market",19,White,true);
+            if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
+            Fill(R(x+21,y+61,309,1),Line);
+            x+=22;y+=74;
+            void Row(string label,string value,Color? color=null)
+            {
+                Txt(R(x,y,187,23),label,14,Muted);
+                Txt(R(x+151,y,155,23),value,14,color??White,true,2);
+                y+=25;
+            }
+            void Rule(){Fill(R(x,y+6,306,1),Line);y+=14;}
+            void Pair(string a,string b,string valueA,string valueB,Color? c=null)
+            {
+                Fill(R(x,y,148,62),Soft,10);Fill(R(x+158,y,148,62),Soft,10);
+                Txt(R(x+11,y+6,136,20),a,12,Muted,true);
+                Txt(R(x+169,y+6,136,20),b,12,Muted,true);
+                Txt(R(x+11,y+26,136,29),valueA,18,White,true);
+                Txt(R(x+169,y+26,136,29),valueB,18,c??Mint,true);
+                y+=70;
+            }
+            if(account)
+            {
+                if(!sim.TryCitizen(personId,out var c)||!sim.TryHousehold(c,out var h)){
+                    Row("Household","Moved away");
+                    if(Button(R(x,y+10,306,38),"Browse homes"))VisitNextHome(false);
+                    return;
+                }
+                if(householdDetails){
+                    Txt(R(x,y,306,26),$"Household at {Location(h.Home)}",17,White,true);
+                    y+=32;
+                    for(int i=0;i<h.Members;i++){
+                        int slot=h.FirstSlot+i;
+                        if(!sim.TryResident(h.Home,slot,out var member))continue;
+                        Rect r=R(x,y,306,31);
+                        bool highlighted=member.Id==personId;
+                        if(r.Contains(mouseUI)||highlighted)Fill(r,highlighted?Solid(0x235451):Soft,8);
+                        Txt(R(x+7,y,177,31),member.Name,13,highlighted?Mint:White,true);
+                        Txt(R(x+163,y,135,31),member.Age+"  ·  "+member.Occupation,12,Muted,false,2);
+                        if(Action(r,"Open resident profile")){ShowPerson(h.Home,slot);return;}
+                        y+=33;
+                    }
+                    Rule();
+                    if(h.Owner){
+                        Row("Monthly payment",Money(h.Mortgage),Gold);
+                        Row("Principal",Money(h.Principal));
+                        Row("Interest",Money(h.Interest));
+                        Row("Property upkeep",Money(h.Fees));
+                    }else{
+                        Row("Contract rent",Money(h.Rent));
+                        Row("After assistance",Money(h.Rent-h.Aid),Mint);
+                    }
+                    Row("Unpaid bills",Money(h.Arrears),h.Arrears==0?White:Rose);
+                    y+=10;
+                    if(Button(R(x,y,306,36),"Back to budget",true))householdDetails=false;
+                    return;
+                }
+                Txt(R(x,y,231,25),c.Name,17,White,true);
+                Txt(R(x+211,y,95,25),h.Owner?"Owner":"Renter",13,Gold,true,2);
+                Txt(R(x,y+25,307,22),$"{h.Members} in household   ·   {h.Workers} working   ·   Monthly",13,Muted);
+                y+=55;
+                Pair("Take-home pay","Balance",Money(h.NetIncome),Money(h.Balance),h.Balance<0?Rose:Mint);
+                Row("Gross income",Money(h.Income));Row("Income tax",Money(-h.Tax));
+                Row(h.Owner?"Mortgage + upkeep":"Rent",Money(-h.Housing));
+                Row("Living expenses",Money(-h.Essentials));
+                Row("Transport",Money(-h.Transport));Row("Rent assistance",Money(h.Aid),h.Aid>0?Mint:Muted);
+                Rule();
+                Row("Housing share",h.Burden+"% of net pay",h.Burden>30?Rose:Mint);
+                Row("Savings",Money(h.Savings));
+                if(h.Owner){
+                    Row("Loan remaining",Money(h.Debt));Row("Home equity",Money(h.Equity));
+                }else{
+                    Row("Unpaid bills",Money(h.Arrears),h.Arrears>0?Rose:White);
+                    Row("Local sale estimate",Money(h.Price));
+                }
+                y+=9;
+                int adjacent=h.FirstSlot+h.Members;
+                if(adjacent>=tiles[h.Home].people)adjacent=0;
+                if(Button(R(x,y,148,36),"Profile"))ShowPerson(h.Home,ResolveSlot(c,h));
+                if(Button(R(x+158,y,148,36),"Property"))ShowProperty(h.Home);
+                if(Button(R(x,y+44,148,36),"Members",true))householdDetails=true;
+                if(Button(R(x+158,y+44,148,36),adjacent==h.FirstSlot?"Market":"Next household")){
+                    if(adjacent==h.FirstSlot)Open(Panel.Housing);else OpenAccount(h.Home,adjacent);
+                }
+                return;
+            }
+            if(property)
+            {
+                var t=tiles[propertyId];
+                if(t.kind!=Kind.Homes||t.build>0||t.level<1){Row("Property","Unavailable");return;}
+                var q=sim.Property(propertyId);
+                Txt(R(x,y,306,29),ProjectName(t),17,White,true);
+                Txt(R(x,y+28,306,23),"Lot "+Location(propertyId)+"   ·   "+q.Area+" m² per home",13,Muted);
+                y+=60;
+                Pair("Estimated price","Monthly rent",Money(q.Price),Money(q.Rent));
+                Row("Price change",DeltaPrice(q.Change));
+                Row("Occupied homes",$"{q.Households} / {q.Units}");
+                Row("Residents",$"{t.people} / {Catalog.Capacity(t)}");
+                Row("Ground-floor jobs",Catalog.Mixed(t)?$"{t.jobs} / {Catalog.JobCapacity(t)}":"Residential only",Catalog.Mixed(t)?Mint:Muted);
+                Rule();
+                Row("Land value",t.value+" / 100");
+                Row("Metro access",t.metroMask!=0?"Walkable":"Out of reach",t.metroMask!=0?Mint:Muted);
+                Row("Pollution",t.pollution+"%");
+                Row("Budget stress",q.Stress+" / 100",q.Stress>35?Rose:Mint);
+                y+=12;
+                if(t.people>0&&Button(R(x,y,148,35),"Residents"))ShowPerson(propertyId,0);
+                if(Catalog.Mixed(t)&&t.jobs>0){
+                    if(Button(R(x+158,y,148,35),"Shop staff"))ShowPerson(propertyId,0,true);
+                }else if(Button(R(x+158,y,148,35),"Inspect")){Open(Panel.Inspect);selected=propertyId;Preview();}
+                if(t.people>0&&Button(R(x,y+43,306,36),"Household budget",true))OpenAccount(propertyId,0);
+                if(Button(R(x,y+86,148,35),"Next home"))VisitNextHome(false);
+                if(Button(R(x+158,y+86,148,35),"Market"))Open(Panel.Housing);
+                return;
+            }
+            var m=sim.Market;
+            Pair("Avg. sale estimate","Avg. monthly rent",Money(m.AveragePrice),Money(m.AverageRent));
+            PriceHistory(x,y);
+            y+=26;
+            y+=54;
+            Row("Households",m.Households.ToString("N0"));
+            Row("Renters / owners",$"{m.Renters:N0} / {m.Owners:N0}");
+            Row("Avg. monthly income",Money(m.AverageIncome));
+            Row("Over 30% on housing",Share(m.Burdened,m.Households),m.Burdened*3>m.Households?Rose:White);
+            Rule();
+            Rect subsidy=R(x,y,306,52);
+            Fill(subsidy,wallet.HousingAid?Solid(0x235451):Soft,9);
+            Txt(R(x+10,y+4,190,22),"Rent assistance",14,White,true);
+            Txt(R(x+10,y+26,255,20),$"{m.Assisted:N0} eligible   ·   {Money(m.AidCost)} / mo",12,Muted);
+            Txt(R(x+245,y+9,52,32),wallet.HousingAid?"ON":"OFF",14,wallet.HousingAid?Mint:Muted,true,1);
+            if(Action(subsidy,"Up to $450 for renters earning under $5,000 after tax")){wallet.HousingAid=!wallet.HousingAid;sim.Refresh();RefreshMap();}
+            y+=64;
+            for(int j=1;j<=3;j++){
+                if(Button(R(x+(j-1)*105,y,96,32),j==1?"Prices":j==2?"Rents":"Stress",housingLayer==j)){
+                    housingLayer=housingLayer==j?0:j;RefreshMap();
+                }
+            }
+            y+=40;
+            if(housingLayer==0)Txt(R(x,y,307,23),"Select an overlay or click a home.",13,Muted,false,1);
+            else{
+                Txt(R(x,y,54,23),"Low",12,Mint,true);Txt(R(x+250,y,56,23),"High",12,Rose,true,2);
+                for(int z=0;z<18;z++)Fill(R(x+48+11.7f*z,y+8,12,7),z<9?Color32.Lerp(Mint,Gold,z/9f):Color32.Lerp(Gold,Rose,(z-9)/8f));
+            }
+            y+=31;
+            if(Button(R(x,y,148,36),"Browse homes",true))VisitNextHome(false);
+            if(Button(R(x+158,y,148,36),"Find mixed-use"))VisitNextHome(true);
+            y+=47;
+            Txt(R(x,y,307,22),"Eligible renters earn under $5,000 net.",12,Muted,false,1);
+            Txt(R(x,y+18,307,22),"Aid covers up to $450 above 30% of pay.",12,Muted,false,1);
+        }
+
+        int ResolveSlot(Citizen c,Household h)
+        {
+            for(int j=0;j<h.Members;j++)
+                if(sim.TryResident(c.Home,h.FirstSlot+j,out var other)&&other.Id==c.Id)return h.FirstSlot+j;
+            return h.FirstSlot;
+        }
+    }
+}

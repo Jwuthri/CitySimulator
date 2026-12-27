@@ -1,0 +1,275 @@
+using Unity.Burst;
+using Unity.Burst.Intrinsics;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Entities;
+using Unity.Jobs;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    [BurstCompile(CompileSynchronously = true)]
+    internal struct DevelopmentJob : IJobChunk
+    {
+        public ComponentTypeHandle<Parcel> Parcels;
+        // Id is a unique, immutable map index. A worker only reads and writes its
+        // own parcel's cell. Neighbor effects come from the completed network pass.
+        [NativeDisableParallelForRestriction] public NativeArray<Tile> Map;
+        [ReadOnly] public NativeArray<Site> Sites;
+        [ReadOnly] public NativeArray<Network> Networks;
+        [ReadOnly] public NativeArray<int> Stress;
+        [ReadOnly] public NativeArray<int> Active, ActivePrefix;
+        public int Day, Tax;
+        public bool Advance;
+
+        public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+        {
+            var parcels = chunk.GetNativeArray(ref Parcels);
+            // Parcel entities are created in map order and never migrate archetypes.
+            // Skip vacant chunks and jump directly to the occupied cells on daily ticks.
+            int first = parcels[0].Id;
+            bool sparse = Advance && parcels[chunk.Count - 1].Id == first + chunk.Count - 1;
+            int begin = sparse ? ActivePrefix[first] : 0;
+            int end = sparse ? ActivePrefix[first + chunk.Count] : chunk.Count;
+            for (int ordinal = begin; ordinal < end; ordinal++)
+            {
+                int i = sparse ? Active[ordinal] - first : ordinal;
+                Parcel p = parcels[i];
+                Tile t = Map[p.Id];
+                if (t.lotParent != 0 || Advance && t.kind == Kind.Empty) continue;
+                if (t.kind == Kind.Road) t.riders = 0;
+                Site site = Sites[p.Id];
+                Network net = Networks[site.Group];
+                Assess(ref t, site, net, p.Id);
+                t.jobs = 0; // The employment pass rebooks all retained workers.
+
+                if (Grid.Zoned(t.kind))
+                {
+                    if (!Advance)
+                    {
+                        p.Level = math.clamp(t.level, 0, 5);
+                        p.Age = math.max(0, t.age);
+                        p.Distress = math.max(0, t.distress);
+                        p.Residents = t.kind == Kind.Homes && t.build == 0 ?
+                            math.clamp(t.people, 0, t.mapped ? math.max(Catalog.Capacity(t), t.people) : Catalog.Capacity(t)) : 0;
+                    }
+                    else if (t.mapped && p.Level > 0) p.Age = t.age + 1;
+                    else if (t.build == 0) Develop(ref p, ref t, net);
+
+                    t.level = p.Level;
+                    t.age = p.Age;
+                    t.distress = p.Distress;
+                    t.people = p.Residents;
+                    parcels[i] = p;
+                }
+                else
+                {
+                    t.age = t.distress = t.people = 0;
+                }
+                Map[p.Id] = t;
+            }
+        }
+
+        void Assess(ref Tile t, Site s, Network net, int id)
+        {
+            t.group = s.Group;
+            t.connected = s.Group != 0;
+            t.park = s.Park > 0;
+            t.health = s.Clinic > 0;
+            t.education = s.School > 0;
+            t.pollution = s.Pollution;
+            t.traffic = s.Traffic;
+
+            // Under a shortage each neighborhood experiences deterministic rotating outages.
+            uint outage = math.hash(new uint2((uint)id, (uint)(Day / 4)));
+            t.power = outage % 100 < net.PowerCoverage;
+            t.water = (outage >> 16) % 100 < net.WaterCoverage;
+
+            int park = t.park ? 6 + s.Park / 8 : 0;
+            int health = t.health ? 4 + s.Clinic / 15 : 0;
+            int school = t.education ? 4 + s.School / 15 : 0;
+            int work = math.max(0, 10 - s.WorkDistance / 2);
+            int utilities = (t.power ? 5 : 0) + (t.water ? 4 : 0);
+            int value = 22 + math.min(15, s.Retail / 8) + (t.connected ? 6 : 0) + park + health + school + work + s.Coast + utilities
+                        - s.Pollution / 2 - s.Traffic / 6;
+            int jobPenalty = math.clamp(18 - 30 * net.Jobs / math.max(1, net.Population), 0, 18);
+            int taxPenalty = math.max(0, Tax - 10) * 4 - math.max(0, 10 - Tax);
+            int mood = 76 + park / 2 + school / 2 + health / 2 - taxPenalty - s.Traffic / 7;
+            if (t.kind == Kind.Industry)
+            {
+                // Industry values workforce training and freight access over scenic amenities.
+                value = 54 + school + work + utilities + (t.connected ? 6 : 0) - s.Traffic / 7;
+                mood -= s.Pollution / 10;
+            }
+            else mood -= jobPenalty + s.Pollution / 3;
+            if (!t.power) mood -= 24;
+            if (!t.water) mood -= 26;
+            if (!t.connected) mood -= 18;
+            value += 5 * t.quality;
+            mood += 4 * t.quality;
+            t.value = math.clamp(value, 0, 100);
+            t.mood = math.clamp(mood, 0, 100);
+            t.potential = Grid.Zoned(t.kind) ? (t.mapped ? t.level : DensityLimit(t, s.Retail, id)) : 0;
+        }
+
+        static int DensityLimit(Tile t, int retail, int id)
+        {
+            // Retail clusters seed centers while purely residential neighborhoods
+            // retain their houses. Variation in each lot's suitability breaks up
+            // rings of identical heights and leaves gaps between towers.
+            uint lot = math.hash(new uint2((uint)id, 109u));
+            int activity = retail + (int)(lot % 45) - 22;
+            int limit = activity < 31 ? 1 : activity < 70 ? 2 : activity < 113 ? 3 : 4;
+            if (activity >= 136 && (lot >> 16) % 100 < 32) limit = 5;
+            if (t.kind == Kind.Industry) limit = t.education ? 5 : 3;
+            int valueLimit = math.clamp(1 + (t.value - 31) / 12, 1, 5);
+            return math.max(t.level, math.min(limit, valueLimit));
+        }
+
+        void Develop(ref Parcel p, ref Tile t, Network net)
+        {
+            p.Age++;
+            int demand = net.Demand(t.kind, Tax);
+            bool supplied = t.connected && t.power && t.water;
+            bool room = net.Generation > net.PowerLoad && net.Supply > net.WaterLoad;
+            // Independent by tile and date, invariant to worker count and chunk order.
+            uint roll = math.hash(new uint2((uint)p.Id, (uint)Day)) % 10000;
+            if (p.Level == 0)
+            {
+                p.Distress = 0;
+                if (CitySim.CheckPermit(t, p.Age, net, demand) != Permit.Ready || roll >= demand * 34) return;
+                t.level = p.Level = 1;
+                t.build = Catalog.Duration(t);
+                p.Age = 0;
+                return;
+            }
+            else
+            {
+                bool distressed = !supplied || t.mood < 22;
+                p.Distress = distressed ? p.Distress + 1 : math.max(0, p.Distress - 2);
+                if (p.Distress >= 75 && roll < 320)
+                {
+                    p.Level--;
+                    p.Distress = p.Age = 0;
+                }
+                else if (p.Level < t.potential && p.Age >= 40 + 25 * p.Level && supplied && room &&
+                         t.mood >= 60 && demand >= 30 &&
+                         t.people * 10 >= 7 * Catalog.Capacity(t) && roll < (demand - 20) * 2)
+                {
+                    p.Level++;
+                    p.Age = 0;
+                }
+            }
+
+            if (t.kind != Kind.Homes) return;
+            t.level = p.Level;
+            int capacity = Catalog.Capacity(t);
+            int fulfillment = math.clamp(t.mood + 25 - Stress[p.Id], 0, 100);
+            if (!t.connected || (!t.power && !t.water)) fulfillment = 0;
+            else if (!supplied) fulfillment /= 2;
+            int target = (capacity * fulfillment + 50) / 100;
+            int pace = math.max(1, capacity / 16);
+            p.Residents = math.clamp(p.Residents + math.clamp(target - p.Residents, -pace, pace), 0, capacity);
+        }
+    }
+
+    [BurstCompile(CompileSynchronously = true)]
+    internal struct CensusJob : IJob
+    {
+        public NativeArray<Tile> Map;
+        public NativeArray<Network> Networks;
+        [WriteOnly] public NativeArray<CityStats> Results;
+        [ReadOnly] public NativeArray<int> Buildings, Districts;
+        public NativeArray<int> Counters;
+        public int Supply, Generation;
+        public NativeArray<Site> Sites;
+        public int Tax;
+        public bool TransitPass, Filters, Outreach;
+
+        public void Execute()
+        {
+            CityStats stats = default;
+            int lots = 0;
+            // Inherited lots do not change occupancy or level. Reuse a census
+            // only while every zoned lot is fixed and every project is complete.
+            Counters[8] = 1;
+            stats.PowerCapacity = Generation;
+            stats.WaterCapacity = Supply;
+            stats.Expenses = Counters[7] * CitySim.Upkeep(Kind.Road);
+            for (int j = 0; j < Counters[4]; j++)
+            {
+                int i = Buildings[j];
+                var t = Map[i];
+                if (Sites[i].Basis != Site.Fingerprint(t)) Counters[3] = 1;
+                if (t.build > 0 || (Grid.Zoned(t.kind) && (!t.mapped || t.level == 0))) Counters[8] = 0;
+                if (!t.mapped) stats.Expenses += Catalog.Upkeep(t);
+                if (t.build > 0) continue;
+                if (t.kind == Kind.Industry) stats.FilterCost += 4 * t.level;
+                if (t.kind == Kind.Clinic || t.kind == Kind.School) stats.OutreachCost += 85;
+                if (!t.connected) stats.Disconnected++;
+                if (t.connected && t.kind == Kind.Power) stats.PowerCapacity += Catalog.Supply(t);
+                if (t.connected && t.kind == Kind.Water) stats.WaterCapacity += Catalog.Supply(t);
+                if (Grid.Zoned(t.kind) && (!t.power || !t.water)) stats.Unserved++;
+                if (Grid.Zoned(t.kind) && t.level == 0) continue;
+                stats.PowerUsed += Catalog.PowerLoad(t);
+                stats.WaterUsed += Catalog.WaterLoad(t);
+
+                if (!Grid.Zoned(t.kind)) continue;
+                stats.LandValue += t.value;
+                stats.Pollution += t.pollution;
+                lots++;
+
+                Network net = Networks[t.group];
+                int capacity = Catalog.Capacity(t);
+                if (t.kind == Kind.Homes)
+                {
+                    Site site = Sites[i];
+                    site.Start = stats.Population;
+                    site.BaseMood = t.mood;
+                    Sites[i] = site;
+                    stats.Population += t.people;
+                    stats.Homes += math.max(capacity, t.people);
+                    if (t.health) stats.HealthCoverage += t.people;
+                    if (t.park) stats.ParkCoverage += t.people;
+                    if (t.education) stats.EducationCoverage += t.people;
+                }
+                if (t.power && t.water && (t.kind != Kind.Homes || Catalog.Mixed(t)))
+                {
+                    net.EmployerCount++;
+                    if (t.kind == Kind.Industry) stats.IndustrialJobs += capacity;
+                    else stats.CommercialJobs += Catalog.JobCapacity(t);
+                }
+                Networks[t.group] = net;
+            }
+
+            // Allocate a contiguous pool of vacancies to each connected street district.
+            int offset = 0;
+            for (int j = 0; j < Counters[5]; j++)
+            {
+                int id = Districts[j];
+                Network net = Networks[id];
+                net.EmployerStart = offset;
+                offset += net.EmployerCount;
+                net.EmployerCount = 0;
+                Networks[id] = net;
+            }
+            stats.Jobs = stats.CommercialJobs + stats.IndustrialJobs;
+            stats.LandValue /= math.max(1, lots);
+            stats.Pollution /= math.max(1, lots);
+            stats.ParkCoverage = 100 * stats.ParkCoverage / math.max(1, stats.Population);
+            stats.EducationCoverage = 100 * stats.EducationCoverage / math.max(1, stats.Population);
+            stats.HealthCoverage = 100 * stats.HealthCoverage / math.max(1, stats.Population);
+            stats.TransitCost = 135 + stats.Population / 6;
+            stats.Policies = (TransitPass ? stats.TransitCost : 0) + (Filters ? stats.FilterCost : 0) + (Outreach ? stats.OutreachCost : 0);
+            stats.Expenses += stats.Policies;
+            Network city = new Network
+            {
+                Population = stats.Population, Shops = stats.CommercialJobs, Industry = stats.IndustrialJobs
+            };
+            stats.ResidentialDemand = city.Demand(Kind.Homes, Tax);
+            stats.CommercialDemand = city.Demand(Kind.Shops, Tax);
+            stats.IndustrialDemand = city.Demand(Kind.Industry, Tax);
+            Results[0] = stats;
+        }
+    }
+}

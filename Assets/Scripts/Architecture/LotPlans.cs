@@ -1,0 +1,197 @@
+using UnityEngine;
+using static Haven.Geo;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public static partial class Architecture
+    {
+        public static bool Outdoor(Tile t)=>t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
+        public static bool CustomModel(Tile t)=>(t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
+        public static Vector3 CoreOffset(Tile t,int yaw){
+            int w=yaw%180==0?t.Width:t.Depth;
+            int d=yaw%180==0?t.Depth:t.Width;
+            float shift=t.layout==0?0:t.layout==1?-1:1;
+            return new Vector3(shift*(w==1?1.5f:5),0,Abs(shift)*(d==1?1.5f:4));
+        }
+        static float CoreSize(Tile t)=>t.layout==0?1:.8f;
+        public static Vector3 RotorHub(Tile t,int yaw)=>CoreOffset(t,yaw)+Hub;
+
+        // Every caller supplies the center of the site and its actual street
+        // orientation. District, pick mesh and catalog share the same plan.
+        public static void Draw(Geo g,Tile t,int seed){
+            int yaw=RoundToInt(g.yaw);
+            bool sideways=yaw%180!=0;
+            float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
+            var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
+            if(!CustomModel(t)){
+                if(t.lotWidth!=0 && Grid.Zoned(t.kind) && t.design!=0 && !Catalog.Mixed(t))
+                    g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);
+                DrawModel(g,t,seed);g.scale=Vector3.one;
+                return;
+            }
+            if(t.build>0 && Catalog.Stage(t)<3){
+                site.Workyard(t,w,d);
+                DrawModel(g,t,seed);
+                return;
+            }
+            if(Outdoor(t)){
+                var offset=CoreOffset(t,yaw);
+                float s=CoreSize(t);
+                site.Grounds(t,w,d,offset,s);
+                var origin=g.origin;
+                g.origin+=Quaternion.Euler(0,yaw,0)*offset+Vector3.up*.04f;
+                g.scale=new Vector3(s,1,s);
+                DrawModel(g,t,seed);
+                g.scale=Vector3.one;g.origin=origin;
+            }else if(t.wings.Custom)site.Designed(t,w,d);
+            else site.Wings(t,w,d);
+        }
+    }
+
+    internal readonly partial struct Lot
+    {
+        public void Workyard(Tile t,float width,float depth){
+            B(0,-.21f,0,width-.05f,.45f,depth-.05f,C(0xbf9066));
+            if(t.Area==1)return;
+            int stage=Catalog.Stage(t);
+            for(float z=8-depth/2;z<depth/2;z+=16)
+            for(float x=8-width/2;x<width/2;x+=16){
+                if(Abs(x)<15 && Abs(z)<15){
+                    if(Abs(x)+Abs(z)>0)B(x*1.48f,.22f,z*1.48f,2,.43f,3.6f,Stone);
+                    continue;
+                }
+                if(stage>0)B(x,.15f,z,14,.3f,14,Concrete);
+                if(stage==2){
+                    for(int k=0;k<4;k++)B(x+(k%2==0?-6:6),2.3f,z+(k<2?-6:6),.5f,4.6f,.5f,Stone);
+                    B(x,4.68f,z,14,.24f,14,Stone);
+                }else for(int i=0;i<3;i++)B(x+i-.9f,.44f,z,.8f,.78f,5,Steel);
+            }
+        }
+
+        public void Grounds(Tile t,float width,float depth,Vector3 core,float scale){
+            B(0,-.22f,0,width-.04f,.48f,depth-.04f,Lawn);
+            Path(core.x,0,2.4f,depth);
+            Path(0,core.z,width,2.4f);
+            int n=0;
+            for(float x=4-width/2;x<width/2;x+=8)
+            for(float z=4-depth/2;z<depth/2;z+=8){
+                n++;
+                if(Abs(x-core.x)<8*scale+2.9f && Abs(z-core.z)<8*scale+2.9f)continue;
+                if(Abs(x-core.x)<2.1f || Abs(z-core.z)<2.1f)continue;
+                if(t.kind==Kind.Power && t.layout!=2){
+                    B(x,.12f,z,6,.16f,5,Concrete);Solar(x,.45f,z,2);
+                }else if(t.kind==Kind.Water && t.layout!=2){
+                    g.Cylinder(V(x,.05f,z),2.84f,1.2f,Concrete,12);
+                    g.Cylinder(V(x,1.26f,z),2.45f,.08f,Pool,12);
+                }else{
+                    Tree(x,z,4.8f+Pick(n,3),n);
+                    if(Fine)Bench(V(x,.03f,z-2.6f),0);
+                }
+            }
+            if(t.layout!=0){
+                float x=(t.layout==1?1:-1)*(width*.5f-1.43f);
+                for(float z=2-depth/2;z<depth/2;z+=5)Tree(x,z,3.6f,++n);
+            }
+            for(int i=0;i<t.quality;i++)GardenLamp(i*2.5f-3.5f,1.1f-depth/2);
+        }
+
+        // Continuous floor plates and a single entrance replace repeated houses
+        // on large sites. The back bar joins one or two lower garden wings.
+        public void Wings(Tile t,float width,float depth){
+            bool medical=t.kind==Kind.Clinic, school=t.kind==Kind.School;
+            bool industrial=t.kind==Kind.Industry;
+            bool commercial=t.kind==Kind.Shops || Catalog.Mixed(t);
+            int storeys=Architecture.Storeys(t);
+            float pitch=industrial?5.2f+Max(0,t.level-1)*.64f:3.22f;
+            Color32 band=medical?C(0x157f80):school?C(0xb65237):industrial?C(0xd48d48):
+                commercial?CurtainWalls[Pick(565,CurtainWalls.Length)]:income==3?Pine:accent;
+            Color32 wall=medical?White:school?C(0xffe5ba):industrial?Steel:commercial?Ivory:plaster;
+            B(0,-.24f,0,width-.04f,.55f,depth-.04f,Paving);
+            float span=width-3,run=depth-4,back=depth*.5f-1.45f;
+            float bar=t.layout==0?run*.88f:run*(t.layout==1?.51f:.44f);
+            float front=back-bar,mid=back-bar*.5f;
+            float side=span*(t.layout==1?.38f:.27f);
+            float entry=t.layout==1?side*.5f:0;
+            int wings=t.layout==0?0:t.layout==1?1:2;
+            float opening=span-side*wings;
+            // Court and entrance share one axis, including a mirrored,
+            // rotated or one-tile-wide plan. Keep every canopy in the site.
+            float door=Min(5.7f,Min(span*.32f,opening-.95f));
+            for(int i=0;i<wings;i++){
+                float x=(i==0?-1:1)*(span-side)*.5f;
+                Wing(t,x,front-(run-bar)*.5f,side,run-bar,Max(1,storeys-1),pitch,
+                    wall,band,false,0,side,0);
+            }
+            Wing(t,0,mid,span,bar,storeys,pitch,wall,band,true,entry,opening,door);
+            float height=storeys*pitch;
+            Portal(t,entry,front,door,height,band);
+            Forecourt(t,entry,front,door,opening,width,depth,band);
+            if(t.build>0){
+                for(float x=-span/2;x<=span/2;x+=3)B(x,height*.5f,front-.87f,.12f,height,.12f,Steel);
+                for(int j=1;j<=storeys;j++)B(0,pitch*j-.4f,front-.85f,span,.17f,.68f,Gold);
+            }
+        }
+
+        void Wing(Tile t,float x,float z,float width,float depth,int floors,float pitch,
+                  Color32 wall,Color32 band,bool main,float entry,float opening,float door,bool topWing=false)
+        {
+            float height=floors*pitch;
+            var o=V(x,0,z);
+            bool industrial=t.kind==Kind.Industry;
+            bool home=t.kind==Kind.Homes;
+            bool retail=Catalog.Mixed(t)||t.kind==Kind.Shops&&t.design==1;
+            bool office=t.kind==Kind.Shops&&t.design==2;
+            B(x,height*.5f,z,width,height,depth,wall);
+            for(int f=0;f<4;f++){
+                // The rear of an extension is entirely inside the main bar.
+                if(!main && f==2)continue;
+                float span=f%2==0?width:depth;
+                float radius=(f%2==0?depth:width)*.5f;
+                bool portal=f==0&&main&&door>0;
+                bool inner=!main && (x<0?f==1:f==3);
+                for(int j=0;j<floors;j++){
+                    float y=j*pitch;
+                    float sill=y+(industrial?pitch*.61f:office?.34f:.81f);
+                    bool joined=portal&&j<Max(1,floors-1);
+                    float center=joined?entry:0;
+                    float visible=joined?opening:span;
+                    int tag=70+j*43+f*111;
+                    bool market=j==0&&(f==0||inner)&&(retail||industrial);
+                    if(portal){
+                        float left=entry-door*.5f-.17f,right=entry+door*.5f+.17f;
+                        Elevation(t,o,f,radius,center-visible*.5f,left,sill,j,office,market,tag,band);
+                        Elevation(t,o,f,radius,right,center+visible*.5f,sill,j,office,market,tag+21,band);
+                    }else{
+                        Elevation(t,o,f,radius,-visible*.5f,visible*.5f,sill,j,office,market,tag,band);
+                    }
+                    if(industrial || market || portal&&j==0)continue;
+                    // One front and a return replace six faces per floor band.
+                    float line=y+.18f;
+                    Panel(o,f,center,line,radius+.166f,visible,.22f,band);
+                    if(Fine){
+                        var a=o+Local(f,center-visible*.5f,line+.109f,radius+.166f);
+                        var b=a+Local(f,0,0,-.171f);
+                        var step=Local(f,visible,0,0);
+                        g.Quad(a,b,b+step,a+step,Ivory);
+                    }
+                }
+                if(!Fine)continue;
+                // Glazed stair at the public end of each wing.
+                if(!main && f==0 && !industrial && !home && width>=7){
+                    var c=o+Local(f,0,0,radius);
+                    float bay=Min(3.87f,width*.32f);
+                    float start=retail?pitch:0;
+                    if(height>start)StairGlass(c,bay,start,height,pitch,band);
+                }
+                if(f==2||portal||home||industrial||span<7)continue;
+                int columns=Min(9,CeilToInt(span/7.5f));
+                for(int k=0;k<=columns;k++){
+                    float u=(span-.43f)*(k/(float)columns-.5f);
+                    Trim(o,f,u,height*.5f,radius+.13f,.27f,height,.35f,office?Steel:Ivory);
+                }
+            }
+            WingRoof(t,x,z,width,depth,height,t.wings.Custom?topWing:main,band);
+        }
+    }
+}

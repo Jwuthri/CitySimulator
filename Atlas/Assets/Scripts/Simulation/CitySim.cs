@@ -1,0 +1,317 @@
+using System;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Jobs;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    [Serializable]
+    public sealed class CityState
+    {
+        public int Money = 65000;
+        public int Tax = 10;
+        public int Day;
+        public bool TransitPass, Filters, Outreach;
+        public int Awards;
+        public int BusCost, BusFares;
+        public int RailCost, RailIncome;
+        public int InheritedPower, InheritedWater;
+        public bool ImportedGrid;
+        public int NextCitizen = 1;
+        public CitizenRecord[] Citizens;
+
+        internal CityState Copy() => (CityState)MemberwiseClone();
+        public int MonthStartPopulation, PopulationChange;
+        // Revenue is quoted per 30-day month but paid daily, including fractional dollars.
+        public int BalanceRemainder;
+    }
+
+    [Serializable]
+    public struct CityStats
+    {
+        public int Population, PopulationChange, Jobs, Employed, Happiness, Traffic, LandValue, Pollution;
+        public int PowerUsed, PowerCapacity, WaterUsed, WaterCapacity;
+        public int Income, Expenses, Net, Policies, TransitCost, FilterCost, OutreachCost;
+        public int ResidentialDemand, CommercialDemand, IndustrialDemand;
+        public int Disconnected, Unserved, Homes, CommercialJobs, IndustrialJobs;
+        public int EducationCoverage, HealthCoverage, ParkCoverage;
+        public int Adults, Children, Students, Seniors, Walkers, Drivers, BusRiders;
+        public int AverageCommute, BusExpense, BusRevenue;
+        public int MetroRiders, TrainRiders, RailExpense, RailRevenue;
+    }
+
+    // One entity per tile. Its rolled-forward state is imported from a save or map edit on Refresh.
+    // The managed array is the public snapshot for rendering, inspecting and serializing.
+    internal struct Parcel : IComponentData
+    {
+        public int Id, Level, Residents, Age, Distress;
+    }
+
+    /// <summary>
+    /// Owns an isolated, explicitly clocked ECS world. A paused city runs no systems. Refresh
+    /// after a group of map edits. Parcel keys stay fixed. Resident pools grow in batches.
+    /// </summary>
+    public sealed partial class CitySim : IDisposable
+    {
+        public Tile[] Tiles { get; }
+        public CityState State { get; }
+        public CityStats Stats { get; private set; }
+        public const int PowerOutput = 1800, WaterOutput = 1800;
+
+        readonly int size;
+        bool stableParcels;
+        int censusPolicy;
+        CityStats standingCensus;
+        readonly World world;
+        readonly EntityQuery parcels;
+        NativeArray<Tile> map;
+        NativeArray<Site> sites;
+        NativeArray<Network> networks;
+        NativeArray<int> queue;
+        NativeArray<CityStats> stats;
+
+        public CitySim(Tile[] tiles, int size, CityState state = null)
+        {
+            if (tiles == null || size < 1 || (long)size * size != tiles.Length)
+                throw new ArgumentException("Expected a square array of city tiles.", nameof(tiles));
+
+            this.size = size;
+            Tiles = tiles;
+            State = state?.Copy() ?? new CityState();
+            world = new World("Haven simulation");
+            try
+            {
+                var em = world.EntityManager;
+                em.CreateEntity(em.CreateArchetype(ComponentType.ReadWrite<Parcel>()), tiles.Length);
+                parcels = em.CreateEntityQuery(ComponentType.ReadWrite<Parcel>());
+                var ids = new NativeArray<Parcel>(tiles.Length, Allocator.TempJob);
+                try
+                {
+                    for (int i = 0; i < tiles.Length; i++) ids[i] = new Parcel { Id = i };
+                    parcels.CopyFromComponentDataArray(ids);
+                }
+                finally { ids.Dispose(); }
+                map = new NativeArray<Tile>(tiles.Length, Allocator.Persistent);
+                sites = new NativeArray<Site>(tiles.Length, Allocator.Persistent);
+                networks = new NativeArray<Network>(tiles.Length + 2, Allocator.Persistent);
+                queue = new NativeArray<int>(tiles.Length, Allocator.Persistent);
+                stats = new NativeArray<CityStats>(1, Allocator.Persistent);
+                InitRail();
+                InitCitizens();
+                ImportUtilities();
+                if (state == null)
+                {
+                    for (int i = 0; i < tiles.Length; i++)
+                    {
+                        ref Tile t = ref tiles[i];
+                        if (!Grid.Zoned(t.kind) || t.level == 0 || t.build > 0) continue;
+                        if (!t.mapped && t.people == 0 && t.kind == Kind.Homes)
+                            t.people = Catalog.Capacity(t) * (80 + (int)(math.hash(new uint2((uint)i, 23u)) % 21)) / 100;
+                        if (t.age == 0) t.age = (int)(math.hash(new uint2((uint)i, 47u)) % 180);
+                    }
+                }
+                Refresh();
+                if (state == null) State.MonthStartPopulation = Stats.Population;
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        // Imported utility mains are a fixed asset inherited at the start, not
+        // an automatic subsidy for every new building. Persist capacity on save.
+        void ImportUtilities()
+        {
+            if (State.ImportedGrid) return;
+            int power = 0, water = 0, generation = 0, supply = 0;
+            for (int i = 0; i < Tiles.Length; i++)
+            {
+                Tile t = Tiles[i];
+                if (!t.mapped || t.kind == Kind.Empty) continue;
+                State.ImportedGrid = true;
+                if (t.kind == Kind.Road || t.build > 0) continue;
+                power += Catalog.PowerLoad(t);
+                water += Catalog.WaterLoad(t);
+                if (t.kind == Kind.Power) generation += Catalog.Supply(t);
+                if (t.kind == Kind.Water) supply += Catalog.Supply(t);
+            }
+            if (!State.ImportedGrid) return;
+            State.InheritedPower = math.max(0, power + power * 15 / 100 + 64 - generation);
+            State.InheritedWater = math.max(0, water + water * 15 / 100 + 64 - supply);
+        }
+
+        public void Dispose()
+        {
+            DisposeRail();
+            DisposeCitizens();
+            if (map.IsCreated) map.Dispose();
+            if (sites.IsCreated) sites.Dispose();
+            if (networks.IsCreated) networks.Dispose();
+            if (queue.IsCreated) queue.Dispose();
+            if (stats.IsCreated) stats.Dispose();
+            if (world.IsCreated) world.Dispose();
+        }
+
+        public void Refresh() => Evaluate(false);
+        public void Step() => Evaluate(true);
+
+        void Evaluate(bool advance)
+        {
+            if (!map.IsCreated) throw new ObjectDisposedException(nameof(CitySim));
+            State.Tax = math.clamp(State.Tax, 0, 20);
+            int day = State.Day + (advance ? 1 : 0);
+            if (!advance)
+            {
+                map.CopyFrom(Tiles);
+                stopOrder.CopyFrom(StopOrder);
+            }
+
+            int policy = State.Tax | (State.Filters ? 32 : 0) | (State.Outreach ? 64 : 0) | (State.TransitPass ? 128 : 0);
+            bool stable = advance && stableParcels && policy == censusPolicy;
+            if (stable) stats[0] = standingCensus;
+            else
+            {
+                EvaluateParcels(day, advance);
+                standingCensus = stats[0];
+                censusPolicy = policy;
+                stableParcels = State.ImportedGrid && counts[8] == 1 && counts[3] == 0 && standingCensus.Unserved == 0;
+            }
+            LiveDay(day, advance, stable);
+            PublishDay(day, advance);
+        }
+
+        void EvaluateParcels(int day, bool advance)
+        {
+            var network = new NetworkJob
+            {
+                Map = map, Sites = sites, Networks = networks, Queue = queue, Size = size, Advance = advance,
+                Active = active, ActivePrefix = prefix, Counters = counts, Stops = stops, Route = route,
+                Roads = roads, Buildings = buildings, Districts = districts,
+                Supply = State.InheritedWater, Generation = State.InheritedPower,
+                TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach
+            }.Schedule();
+            var growth = new DevelopmentJob
+            {
+                Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Tax = State.Tax,
+                Stress = stress, Active = active, ActivePrefix = prefix
+            }.ScheduleParallel(parcels, network);
+            var census = new CensusJob
+            {
+                Map = map, Networks = networks, Results = stats, Tax = State.Tax,
+                Buildings = buildings, Districts = districts, Counters = counts, Sites = sites,
+                Supply = State.InheritedWater, Generation = State.InheritedPower,
+                TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach
+            }.Schedule(growth);
+            census.Complete();
+        }
+
+        void PublishDay(int day, bool advance)
+        {
+
+            // Sparse towns generally change only hundreds of tiles. Only a
+            // refresh or a dense city justifies copying the entire managed snapshot.
+            int used = counts[0];
+            if (advance && used < map.Length / 16)
+            {
+                for (int k = 0; k < used; k++)
+                {
+                    int i = active[k];
+                    Tiles[i] = map[i];
+                }
+            }
+            else map.CopyTo(Tiles);
+            var result = stats[0];
+            if (advance)
+            {
+                State.Day = day;
+                int balance = State.BalanceRemainder + result.Net;
+                State.Money += balance / 30;
+                State.BalanceRemainder = balance % 30;
+                if (day % 30 == 0)
+                {
+                    State.PopulationChange = result.Population - State.MonthStartPopulation;
+                    State.MonthStartPopulation = result.Population;
+                }
+            }
+            result.PopulationChange = State.PopulationChange;
+            Stats = result;
+            Revision++;
+        }
+
+        public static int Price(Kind kind)
+        {
+            switch (kind)
+            {
+                case Kind.Road: return 30;
+                case Kind.Homes: return 25;
+                case Kind.Shops: return 40;
+                case Kind.Industry: return 55;
+                case Kind.Park: return 450;
+                case Kind.Power: return 3200;
+                case Kind.Water: return 2400;
+                case Kind.School: return 3800;
+                case Kind.Clinic: return 4200;
+                default: return 0;
+            }
+        }
+
+        public static int Upkeep(Kind kind)
+        {
+            switch (kind)
+            {
+                case Kind.Road: return 1;
+                case Kind.Park: return 15;
+                case Kind.Power: return 135;
+                case Kind.Water: return 95;
+                case Kind.School: return 220;
+                case Kind.Clinic: return 250;
+                default: return 0;
+            }
+        }
+
+        public static int Capacity(Kind kind, int level)
+        {
+            if (level < 1) return 0;
+            switch (kind)
+            {
+                case Kind.Homes: return level == 1 ? 10 : level == 2 ? 24 : level == 3 ? 54 : level == 4 ? 108 : 192;
+                case Kind.Shops: return level == 1 ? 8 : level == 2 ? 20 : level == 3 ? 44 : level == 4 ? 90 : 168;
+                case Kind.Industry: return level == 1 ? 18 : level == 2 ? 32 : level == 3 ? 52 : level == 4 ? 76 : 116;
+                default: return 0;
+            }
+        }
+
+        public static int PowerLoad(Kind kind, int level)
+        {
+            if (level == 0 && Grid.Zoned(kind)) return 0;
+            switch (kind)
+            {
+                case Kind.Homes: return 1 + Capacity(kind, level) / 8;
+                case Kind.Shops: return 2 + Capacity(kind, level) / 5;
+                case Kind.Industry: return 5 + Capacity(kind, level) / 3;
+                case Kind.Clinic: return 12;
+                case Kind.School: return 8;
+                default: return 0;
+            }
+        }
+
+        public static int WaterLoad(Kind kind, int level)
+        {
+            if (level == 0 && Grid.Zoned(kind)) return 0;
+            switch (kind)
+            {
+                case Kind.Homes: return 2 + Capacity(kind, level) / 6;
+                case Kind.Shops: return 2 + Capacity(kind, level) / 8;
+                case Kind.Industry: return 3 + Capacity(kind, level) / 5;
+                case Kind.Clinic: return 8;
+                case Kind.School: return 6;
+                case Kind.Park: return 2;
+                default: return 0;
+            }
+        }
+    }
+}

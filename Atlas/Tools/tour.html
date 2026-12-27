@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tidehaven · Atlas | Playtest guide</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;background:#0c1c2b}body{margin:auto;padding:26px 4vw 40px;max-width:1470px;font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#f4faff}
+header,nav,.bar,.details{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:24px}strong{font-size:20px;letter-spacing:-.6px}strong b{color:#71e4cd;font-weight:500}
+svg{vertical-align:-6px;margin-right:9px}button{cursor:pointer;border:1px solid #385363;padding:10px 17px;border-radius:10px;font:inherit;color:#dcedf6;background:#172f41;font-weight:580}button:hover{background:#2a4e61}button[aria-pressed=true]{background:#6dead2;color:#123242;border-color:#6dead2}button:focus-visible{outline:3px solid #ffd286}
+main{display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:30px;align-items:center}
+figure{margin:0;min-width:0}img{width:100%;display:block;border-radius:16px;box-shadow:0 10px 34px #0003;height:auto;object-fit:contain;background:#17344d}
+p{color:#bdcedb;margin:14px 0 24px}h1{font-size:clamp(28px,3vw,43px);line-height:1.1;letter-spacing:-1.3px;margin:14px 0 0}
+small{display:block;color:#77e7d1;letter-spacing:2px;font-weight:650;font-size:12px;text-transform:uppercase}
+.bar{justify-content:space-between;margin:16px 0 0}#steps{display:flex;flex-direction:column;gap:8px;margin-top:18px}#steps button{text-align:left;font-size:14px;padding:9px 14px}#count,footer{font-size:13px;color:#a3baca}footer{margin-top:28px;border-top:1px solid #345161;padding-top:16px}kbd{color:#f4faff}
+@media(max-width:960px){main{display:flex;flex-direction:column;align-items:stretch;gap:20px}#steps{flex-direction:row;flex-wrap:wrap}body{padding-top:18px}button{font-size:14px;padding:9px 12px}header{gap:18px}footer{margin-top:18px}}
+</style>
+<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Atlas 0.3.3</b></strong><nav id="groups" aria-label="Sections"></nav></header>
+<main>
+<figure><img alt="Game screenshot" id="scene"><div class="bar"><button id="back">← Previous</button><span id="count"></span><button id="next">Next →</button></div></figure>
+<section><div aria-live="polite"><small id="label"></small><h1 id="title"></h1><p id="caption"></p></div><div id="steps"></div></section>
+</main>
+<footer>OpenFreeMap · © OpenMapTiles · © <a style="color:#71e4cd" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · ODbL 1.0<br>Captured in the Mac game. Use <kbd>←</kbd> and <kbd>→</kbd> to browse. To play, open Tidehaven.app in the Atlas-0.3.3 folder. Press <kbd>F1</kbd> for the controls.</footer>
+<script>
+const groups=[
+ ['Spring in Paris',[
+ ['ParisDay','Paris in bloom','Open Cities → Real maps → Paris. The Eiffel Tower overlooks the Seine, with flowering trees along the avenues and the gardens of the Champ de Mars.'],
+ ['ParisRiver','The river landing','Follow the ferries toward the lamps on the Pont d’Iéna. Zoom in on the striped canopies by the landing.'],
+ ['ParisMarket','Market day','A short walk from the bridge, stalls and café tables line the quay. Watch pedestrians stroll past the counters.'],
+ ['ParisAvenue','Along the boulevard','Look above the shop awnings for iron balconies, dormers and little chimney pots on the zinc roofs.'],
+ ['ParisSunset','Golden hour','Press N to catch the late light on the façades across the river.'],
+ ['ParisNight','The tower lights up','Press N again for the evening view. F2 hides the interface and H returns to the opening camera.']]],
+ ['Rebuild a site',[
+ ['ParisWings','Select a whole building','Press 0 and click a wall, roof or rooftop unit. The outline follows the visible structure across lot boundaries. Right-drag to orbit, or press Esc to clear the selection.'],
+ ['ConfirmBuilding','Check the red outline','Choose Demolish in Inspect and confirm. All four wings of this building are linked. The separate building in the courtyard stays. Press B for one-click demolition.'],
+ ['ClearedSite','Choose a replacement','Pick a use on the right and a design on the left. Click Build here to begin. You can also close the panel and click the paving later.'],
+ ['Rebuilding','Watch construction','The new apartment goes up on the old site. Open Projects to follow the work, or press Space to resume time.'],
+ ['Replacement','See the new address','The apartment sits inside the original boundary. Command + Z undoes construction. Undo a second time to restore the previous building.'],
+ ['ParisBuilding','Pick the visible surface','Click the nearer roof to inspect that address. Orbit around the block to reach a building hidden behind it.'],
+ ['ParisTower','Eiffel Tower','Try selecting the tower through the surrounding rooftops. The highlight follows the model as the camera moves.'],
+ ['ParisBasin','Trocadéro gardens','The park now leaves a stone edge around the basin. Follow the paths through the trees toward the Seine.'],
+ ['ParisTraffic','Street traffic','Cars follow the mapped street geometry. Watch traffic turn and follow pedestrians along sidewalks and paths.']]],
+
+ ['Real maps',[
+ ['Map9','Tokyo','The 8.2 km square around central Tokyo includes 129,819 imported building polygons. Press M in game for the entire region.'],
+ ['Marunouchi','Tokyo Station','Watch the trains glide past the brick station and its two domes. These trains are scenery. Open Rail to plan passenger services.'],
+ ['Map10','Barcelona','Look down the diagonal streets of the Eixample and compare the street geometry with the city map.'],
+ ['Map11','Dubai','The region includes the stepped skyline of Downtown Dubai. Press N to see the city after sunset.'],
+ ['Map5','Paris','Start at the Champ de Mars. Inspect the street network across the Seine and try a new metro tunnel.'],
+ ['Map6','San Francisco','Travel from the waterfront into the Financial District. This extract reproduces street geometry on flat terrain.'],
+ ['Map7','New York','The Midtown opening looks out across Manhattan. Click a lot to see its simulated occupants.'],
+ ['Map8','London','Visit Westminster and travel east to the City of London. The game samples the Thames from mapped water polygons.'],
+ ['Overview','Whole region','Each of the seven playable central districts spans 67.1 square kilometres and 262,144 lots.']]],
+ ['Rail',[
+ ['Metro','Metro network','Press L and choose Metro. Open an unused line and click two or more street tiles. The tunnel joins your stations.'],
+ ['Train','Regional trains','Switch to Regional trains. The elevated rail network follows roads. Choose departure intervals between 4 and 20 minutes.'],
+ ['Station','At the station','Locate a station and unpause to see train movements. The network and passenger demand are simulated.'],
+ ['RailRider','Meet a commuter','Press P and choose a metro or train rider. Jump to their morning trip and press Space to continue.']]],
+
+ ['On site',[
+ ['Preview','Try a design','Choose Homes, then Build preview. Pick any of the five stages, turn the model with the side arrows or watch it grow. Change the type or income to try another design.'],
+ ['Waiting','Find a delay','Press J to open Projects. The Waiting tab shows which lots need utilities, street access or more local demand. Select a row for a suggested fix.'],
+ ['Projects','Find a live site','Open the Building tab to see projects around town. Select a row and the camera will move to the site.'],
+ ['Watch','Step through time','Step one day advances the whole city by one date, then pauses. The timeline shows how long remains until the site opens.']]],
+ ['Scenarios',[
+ ['Eastbank','Eastbank','Zoom in to explore the waterfront, then press V to see the eight routes. Try a new electricity plant and follow its construction in Projects.'],
+ ['Cities','Pick a city','Try Eastbank to manage a network of eight bus routes in a city that starts with 100,000 residents. Save your current city before switching maps.'],
+ ['City1','Paris','Open Cities → Original cities and start Paris. Follow the Seine past the Eiffel Tower. Try a new bus route linking the two banks.'],
+ ['City2','San Francisco','Start at the Golden Gate Bridge, then zoom toward the waterfront. Press V to trace a working bus line.'],
+ ['City3','New York','Look across Liberty Island toward Manhattan. Inspect an office to meet its workers and check how they commute.'],
+ ['City4','London','Follow the Thames to Elizabeth Tower. Build new homes near services and compare growth on opposite banks.'],
+ ['Arrival','Port Azure','Start here for the original harbor city. Press M to see the full region, then click the minimap to explore.']]],
+ ['Construction',[
+ ['Housing','Choose a design','Open Homes and choose a building form and household income independently. These next five images follow one high-income condo from site work to opening.'],
+ ['Stage0','Site preparation','The project begins after zoning, road access, power, water and demand line up. Click the active site with Inspect to see how long it will take.'],
+ ['Stage1','Foundations','Crews pour a concrete slab. The project is still closed and has no residents.'],
+ ['Stage2','Framework','The crane lifts more floors into place. Pause with Space to inspect any stage.'],
+ ['Stage3','Finishing','The facade is complete. Scaffolding stays in place until the building opens.'],
+ ['Stage4','Move-in','The condo opens. Check its capacity and click Meet residents to inspect an individual.']]],
+ ['Getting around',[
+ ['Curve','Curved roads','Press R. Click a starting point, a bend handle and an endpoint. Right-click to restart.'],
+ ['Buses','Bus lines','Press V, choose an empty line and click two or more connected streets. The line closes automatically. Each stop costs $250.'],
+ ['Resident','A morning trip','Press P and meet a bus rider. Preview their morning trip, then press Space to continue along the highlighted route.'],
+ ['Region','Room to grow','Press M to reveal all 262,144 lots. Select an area on the minimap or press H to return downtown.'],
+ ['Moonlight','After dark','Press N to cycle daylight, sunset and night. F2 hides the controls for screenshots.']]]
+];
+const el=id=>document.getElementById(id);
+let group=location.hash==='#construction'?6:location.hash==='#transit'?3:0,step=0;
+function select(container,items,active,handler){
+ const root=el(container);root.replaceChildren();
+ items.forEach((name,i)=>{const b=document.createElement('button');b.textContent=name;b.setAttribute('aria-pressed',String(active===i));b.onclick=()=>handler(i);root.appendChild(b)});
+}
+function show(){
+ const [label,pages]=groups[group];step=(step+pages.length)%pages.length;
+ const [key,title,caption]=pages[step];
+ el('scene').src=key+'.png';el('scene').alt=title+' in Tidehaven';
+ el('label').textContent=label;el('title').textContent=title;el('caption').textContent=caption;
+ el('count').textContent=(step+1)+' / '+pages.length;
+ select('groups',groups.map(g=>g[0]),group,i=>{group=i;step=0;show()});
+ select('steps',pages.map(p=>p[1]),step,i=>{step=i;show()});
+}
+el('back').onclick=()=>{step--;show()};el('next').onclick=()=>{step++;show()};
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){step+=e.key==='ArrowRight'?1:-1;show()}});
+show();
+</script>
+</html>

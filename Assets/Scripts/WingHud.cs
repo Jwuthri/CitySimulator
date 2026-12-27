@@ -1,0 +1,176 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        static readonly Color32[] wingColors={Solid(0x8cc3f6),Solid(0xffc27c),Solid(0xd0b2fc),
+            Solid(0xf7a8ba),Solid(0xd6df8b),Solid(0x94d6ee)};
+        void DesignLine(Vector2 start,Vector2 end,float width,Color color){
+            Vector2 delta=end-start;
+            Matrix4x4 old=GUI.matrix;
+            GUI.matrix=old*Matrix4x4.TRS(start,Quaternion.Euler(0,0,Atan2(delta.y,delta.x)*Rad2Deg),Vector3.one);
+            Fill(R(0,-width*.5f,delta.magnitude,width),color);
+            GUI.matrix=old;
+        }
+        void DrawHandles(){
+            if(Event.current.type!=EventType.Repaint)return;
+            if(cam.WorldToScreenPoint(draft.Center).z<=0)return;
+            var size=DesignSize;
+            var q=DesignRotation;var center=draft.Center;
+            var w=draftWings[activeWing];
+            var r=w.Rect(size.x,size.y);
+            Vector2 Roof(float u,float v)=>Project(center+q*new Vector3(u,w.floors*FloorPitch+.32f,v));
+            var a=Roof(r.xMin,r.yMin);var b=Roof(r.xMin,r.yMax);
+            var c=Roof(r.xMax,r.yMax);var d=Roof(r.xMax,r.yMin);
+            void LineAt(Vector2 p,Vector2 end){
+                DesignLine(p,end,5,Solid(0x0a333f,190));DesignLine(p,end,2.4f,Mint);
+            }
+            LineAt(a,b);LineAt(b,c);LineAt(c,d);LineAt(d,a);
+            for(int i=0;i<draftWings.Count;i++){
+                var point=Project(RoofPoint(i,Grip.Body));
+                bool picked=i==activeWing;
+                float width=picked?61:25;
+                var rect=R(point.x-width/2,point.y-13,width,26);
+                Fill(R(rect.x-1.5f,rect.y-1.5f,width+3,29),Solid(0x0e2333,230),10);
+                Fill(rect,picked?Mint:wingColors[i],8);
+                Txt(rect,WingName(i)+(picked?" · "+w.floors+"F":""),13,Ink,true,1);
+            }
+            for(Grip g=Grip.Left;g<=Grip.Back;g++){
+                var p=Project(RoofPoint(activeWing,g));
+                float s=(mouseUI-p).sqrMagnitude<144 || dragPart==g?10:8;
+                Fill(R(p.x-s-1,p.y-s-1,s*2+2,s*2+2),Ink,5);
+                Fill(R(p.x-s+1,p.y-s+1,s*2-2,s*2-2),White,4);
+                Fill(R(p.x-3,p.y-3,6,6),Solid(0x158c81),2);
+            }
+        }
+        void PlanDiagram(float x,float y){
+            Fill(R(x,y,311,199),Solid(0x0b1c2c),11);
+            var size=DesignSize;
+            float factor=Min(283/size.x,171/size.y);
+            float width=Max(75,size.x*factor),depth=Max(66,size.y*factor);
+            diagram=R(x+155.5f-width*.5f,y+99.5f-depth*.5f,width,depth);
+            Fill(diagram,Solid(0x1c3748),3);
+            for(int k=0;k<=16;k++){
+                var ink=k%4==0?Solid(0x557385):Solid(0x2e495a);
+                Fill(R(diagram.x+width*k/16,diagram.y,1,depth),ink);
+                Fill(R(diagram.x,diagram.y+depth*k/16,width,1),ink);
+            }
+            for(int i=0;i<draftWings.Count;i++){
+                var w=draftWings[i];
+                var r=R(diagram.x+w.x*width/16,diagram.yMax-w.Back*depth/16,w.w*width/16,w.d*depth/16);
+                var active=i==activeWing;
+                var tint=active?Mint:wingColors[i];
+                Fill(R(r.x+1,r.y+1,r.width-2,r.height-2),tint,4);
+                if(!active)Fill(R(r.x+3,r.y+3,r.width-6,r.height-6),Color.Lerp(Ink,tint,.20f),3);
+                string label=WingName(i)+(r.width>57?" · "+w.floors+"F":"");
+                Txt(r,label,13,active?Ink:tint,true,1);
+                if(Action(r))BeginGrip(Grip.Diagram,i,PlanPoint(mouseUI));
+            }
+        }
+        void DesignerToolbar(){
+            float cx=(W-369)*.5f;
+            float y=H-83;
+            var note="Drag a wing to move it. Pull the white handles to resize.";
+            if(dragPart==Grip.Floors)note="Release to set the floor count.";
+            else if(dragPart!=Grip.None)note="Release to keep the change. Right-click to cancel.";
+            var msg=R(cx-214,y-42,428,32);
+            Fill(msg,Ink,10);Txt(msg,note,13,White,true,1);
+            Card(R(cx-238,y,476,59),14);
+            float x=cx-228;
+            void History(float left,bool redo,bool enabled){
+                var box=R(left,y+10,73,39);
+                if(enabled){
+                    if(Button(box,redo?"Redo":"Undo"))RecallDesign(redo);
+                }else Txt(box,redo?"Redo":"Undo",14,Muted,true,1);
+            }
+            History(x,false,designUndo.Count>0);History(x+79,true,designRedo.Count>0);
+            if(Button(R(x+161,y+10,90,39),"Center"))FrameDesign();
+            if(Button(R(x+258,y+10,109,39),"Top view",planView)){planView=!planView;FrameDesign();}
+            if(Button(R(x+374,y+10,82,39),"Reset")){
+                var before=Design;SetDesign(originalDesign);RememberDesign(before);FrameDesign();
+            }
+        }
+        void WingSheet(float x,float y){
+            if(!CanEdit(selected)){Close();return;}
+            DesignerToolbar();
+            Card(R(x,y,351,687));
+            Icon((int)tiles[selected].kind,x+32,y+30,23,Palette((int)tiles[selected].kind));
+            Txt(R(x+54,y+11,241,36),"Design wings",20,White,true);
+            if(Sym(R(x+299,y+10,38,38),24,"Discard changes")){InspectLot(selected);return;}
+            x+=20;y+=58;
+            Txt(R(x,y,110,30),"Site plan",15,White,true);
+            Txt(R(x+91,y,125,30),draft.Dimensions+" tiles",14,Muted);
+            void Turn(int direction){
+                var before=Design;
+                draftTurns=(byte)((draftTurns+direction+4)%4);
+                RememberDesign(before);DisplayDesign();FitDesign();
+            }
+            if(Sym(R(x+230,y-3,36,34),26,"Rotate building left"))Turn(-1);
+            if(Sym(R(x+275,y-3,36,34),36,"Rotate building right"))Turn(1);
+            PlanDiagram(x,y+36);
+            y+=245;
+            for(int i=0;i<draftWings.Count;i++){
+                var tab=R(x+i*37,y,32,32);
+                Fill(tab,i==activeWing?Mint:Soft,8);
+                Txt(tab,WingName(i),14,i==activeWing?Ink:wingColors[i],true,1);
+                if(Action(tab))activeWing=i;
+            }
+            if(draftWings.Count<WingPlan.Limit){
+                if(Button(R(x+204,y,107,32),"+ Add wing"))AddWing();
+            }else Txt(R(x+219,y,92,32),"6 of 6",13,Muted,true,2);
+            y+=46;
+            Fill(R(x,y,311,1),Line);
+            y+=10;
+            Txt(R(x,y,126,30),"Wing "+WingName(activeWing),17,White,true);
+            if(draftWings.Count>1){
+                var del=R(x+216,y,95,30);
+                Txt(del,"Remove",14,Rose,true,2);
+                if(Action(del))RemoveWing();
+            }
+            var r=draftWings[activeWing];
+            y+=38;
+            void Stepper(float left,float top,int axis,string name,string value){
+                Txt(R(left,top,157,22),name,13,Muted,true);
+                if(Button(R(left,top+25,34,33),"−"))StepWing(axis,-1);
+                Txt(R(left+34,top+25,80,33),value,15,White,true,1);
+                if(Button(R(left+114,top+25,34,33),"+"))StepWing(axis,1);
+            }
+            Txt(R(x,y,100,34),"Floors",15,White,true);
+            if(Button(R(x+164,y,34,34),"−"))StepWing(0,-1);
+            Txt(R(x+198,y,79,34),r.floors.ToString(),19,Mint,true,1);
+            if(Button(R(x+277,y,34,34),"+"))StepWing(0,1);
+            slider=R(x+9,y+42,293,24);
+            float travel=(r.floors-1)*slider.width/(BuildingWing.MaxFloors-1);
+            Fill(R(slider.x,slider.y+9,slider.width,6),Soft,3);
+            Fill(R(slider.x,slider.y+9,travel,6),Mint,3);
+            Fill(R(slider.x+travel-8,slider.y+4,16,16),Mint,8);
+            if(Action(R(x,slider.y,311,24))){BeginGrip(Grip.Floors,activeWing,mouseUI);SlideFloors(mouseUI.x);}
+            var size=DesignSize;
+            var rect=r.Rect(size.x,size.y);
+            Stepper(x,y+72,1,"Width",rect.width.ToString("0.#")+" m");
+            Stepper(x+163,y+72,2,"Depth",rect.height.ToString("0.#")+" m");
+            y+=144;
+            Fill(R(x,y,311,1),Line);
+            var model=Proposal(draft,out int cost,out string error);
+            Txt(R(x,y+7,126,24),"Floor area",14,Muted);
+            Txt(R(x+100,y+7,211,24),draftWings.Area(model).ToString("N0")+" m²",15,White,true,2);
+            Txt(R(x,y+31,95,24),"Planned",14,Muted);
+            Txt(R(x+73,y+31,238,24),Output(model),14,Mint,true,2);
+            bool mapped=tiles[selected].mapped;
+            bool waiting=model.build>0 || Grid.Zoned(model.kind) && model.level==0;
+            var message=error??(Time.unscaledTime<hintUntil && wingHint!=null?wingHint:
+                mapped?"Replaces all mapped parts at this address.":
+                waiting?"Preview of the finished building.":
+                cost>0?"Changes take effect when you apply.":"Select a wing to make a change.");
+            Txt(R(x,y+56,311,24),message,13,error!=null?Rose:mapped?Gold:Muted);
+            if(Button(R(x,y+88,100,39),"Lot options")){designMode=false;dragPart=Grip.None;Preview();return;}
+            var apply=R(x+110,y+88,201,39);
+            string title=(mapped?"Replace":"Apply")+(cost>0?"   ·   $"+cost.ToString("N0"):" changes");
+            if(cost>0 && error==null){
+                if(Button(apply,title,true))ApplyRenovation();
+            }else{Fill(apply,Soft,9);Txt(apply,title,14,Muted,true,1);}
+        }
+    }
+}

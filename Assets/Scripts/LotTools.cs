@@ -1,0 +1,153 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static Haven.Grid;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        readonly Vector2Int[] preferredSize=new Vector2Int[10];
+        readonly HashSet<int> clearing=new HashSet<int>();
+        bool paintLots;
+        bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
+        bool SingleLot=>ChooseType && !Painting;
+        Vector2Int Preferred(int kind){
+            var size=preferredSize[kind];
+            return size.x>0?size:Footprint.DefaultSize((Kind)kind,design[kind]);
+        }
+        Footprint Placement(){
+            if(anchor>=0 && hover>=0 && anchor!=hover)
+                return new Footprint(anchor%N,anchor/N,1,1).Include(hover);
+            var size=Preferred(tool);
+            int i=Max(hover,0);
+            return new Footprint(i%N-(size.x-1)/2,i/N-(size.y-1)/2,size.x,size.y);
+        }
+
+        string CheckSite(Footprint box,int existing=-1){
+            if(box.Width>Footprint.MaxSide || box.Depth>Footprint.MaxSide)return "Maximum footprint is 6 × 6";
+            if(!box.Fits)return "Keep the entire site on the map";
+            for(int n=0;n<box.Area;n++){
+                int i=box.Cell(n);
+                if(existing>=0 && Footprint.Owner(tiles,i)==existing)continue;
+                if(Bay.Protected(i))return "Protected landmark";
+                if(RealRegion.Active){
+                    int owner=RealRegion.Current.owners[i];
+                    if(owner>=0 && owner!=existing && tiles[owner].mapped)return "Clear mapped buildings first";
+                }
+                if(tiles[i].land!=Land.Plain)return "Choose flat, dry land";
+                if(tiles[i].kind!=Kind.Empty)return "Clear the entire site first";
+                if(Curves.Reserved(tiles,i))return "Leave space for the curved street";
+            }
+            return null;
+        }
+        void Outline(Footprint box){
+            Shader.SetGlobalVector("_SiteBounds",new Vector4(box.X,box.Z,box.Right+1,box.North+1));
+            Shader.SetGlobalColor("_SiteLine",problem==null?Mint:Rose);
+        }
+        void ShadeSite(Footprint box,Color32 color){
+            for(int z=Max(0,box.Z);z<=Min(N-1,box.North);z++)
+            for(int x=Max(0,box.X);x<=Min(N-1,box.Right);x++)preview[Index(x,z)]=color;
+        }
+        void ShowReach(Footprint box,Tile t){
+            int radius=Catalog.Reach(t,wallet.Outreach);
+            if(radius==0)return;
+            int cx=box.X+box.Right,cz=box.Z+box.North;
+            int group=sim.SiteGroup(box);
+            for(int z=Max(0,cz/2-radius);z<=Min(N-1,cz/2+radius);z++)
+            for(int x=Max(0,cx/2-radius);x<=Min(N-1,cx/2+radius);x++){
+                int i=Index(x,z);
+                if(tiles[i].land!=Land.Plain || !Catalog.InRange(2*x-cx,2*z-cz,radius))continue;
+                if(tiles[i].lotParent!=0)continue;
+                bool linked=group!=0 && (t.kind==Kind.Park || tiles[i].group==group);
+                var tint=Palette((int)t.kind,(byte)(linked?76:29));
+                if(tiles[i].Area==1)preview[i]=tint;
+                else ShadeSite(Footprint.At(i,tiles[i]),tint);
+            }
+        }
+        void PreviewSite(){
+            var box=Placement();
+            problem=CheckSite(box);
+            var t=Choice();
+            price=Catalog.Price(t);
+            if(problem==null && wallet.Money<price)problem="Insufficient funds";
+            if(problem==null){
+                ShowReach(box,t);
+                for(int n=0;n<box.Area;n++)brush.Add(box.Cell(n));
+            }
+            Outline(box);
+            ShadeSite(box,problem==null?Solid(0x2ceac4,194):Solid(0xff5749,172));
+        }
+        void ClearSite(int cell){
+            int id=Footprint.Owner(tiles,cell);
+            if(!clearing.Add(id))return;
+            var box=Footprint.At(id,tiles[id]);
+            for(int n=0;n<box.Area;n++){
+                int i=box.Cell(n);
+                brush.Add(i);
+                preview[i]=Palette(10,188);
+            }
+        }
+        void ChargeSite(Footprint box,int id,Tile plan,int amount){
+            var edit=new Edit{price=amount};
+            for(int n=0;n<box.Area;n++){
+                int i=box.Cell(n);
+                edit.ids.Add(i);edit.before.Add(tiles[i]);
+            }
+            box.Place(tiles,id,plan);
+            wallet.Money-=amount;
+            Record(edit);ApplyEdit(edit);PlayBuild();
+        }
+        void BuildSite(){
+            var box=Placement();
+            var plan=Choice();
+            if(Zoned(plan.kind))plan.level=0;
+            else plan.build=Catalog.Duration(plan);
+            int id=box.Address;
+            preferredSize[tool]=new Vector2Int(box.Width,box.Depth);
+            ChargeSite(box,id,plan,price);
+            noticeEnd=0;
+            if(!tiles[id].connected)Notify("Build a street within two tiles of the site");
+        }
+        string SizeHint(){
+            var box=Placement();
+            return box.Dimensions+"   ·   "+(problem??("$"+price.ToString("N0")));
+        }
+        void FootprintPicker(float x,ref float y,float width){
+            float top=y;
+            bool zoned=Zoned((Kind)tool);
+            Txt(R(x+3,y,130,29),"Footprint",15,White,true);
+            if(zoned){
+                if(Button(R(x+width-230,y,110,29),"One building",!Painting)){paintLots=false;Preview();}
+                if(Button(R(x+width-114,y,112,29),"Paint lots",Painting)){paintLots=true;Preview();}
+            }else if(Button(R(x+width-100,y,98,29),"Default")){preferredSize[tool]=default;Preview();}
+            y+=37;
+            if(Painting){
+                Txt(R(x+3,y,352,36),"Drag to zone separate 1 × 1 lots.",14,Mint,true);
+            }else{
+                var box=Placement();
+                var size=Preferred(tool);
+                int Adjust(float left,string title,int value,int shown){
+                    float span=(width-12)/2;
+                    Txt(R(left+2,top+37,58,34),title,13,Muted,true);
+                    float a=left+span-110;
+                    if(Button(R(a,top+37,33,34),"−"))value=Max(1,value-1);
+                    Txt(R(a+33,top+37,44,34),shown.ToString(),17,Mint,true,1);
+                    if(Button(R(a+77,top+37,33,34),"+"))value=Min(Footprint.MaxSide,value+1);
+                    return value;
+                }
+                var next=new Vector2Int(Adjust(x,"Width",size.x,box.Width),Adjust(x+(width+12)/2,"Depth",size.y,box.Depth));
+                if(next!=size){preferredSize[tool]=next;Preview();}
+            }
+            y+=46;
+            Fill(R(x+2,y,width-4,1),Line);y+=10;
+        }
+        string Output(Tile t){
+            if(t.level==0 && Zoned(t.kind))t.level=1;
+            if(Catalog.Mixed(t))return Catalog.Capacity(t)+" people  ·  "+Catalog.JobCapacity(t)+" jobs";
+            if(Zoned(t.kind))return Catalog.Capacity(t).ToString("N0")+(t.kind==Kind.Homes?" residents":" jobs");
+            if(Catalog.Supply(t)>0)return Catalog.Supply(t).ToString("N0")+" units";
+            return "Service radius   "+Catalog.Reach(t,wallet.Outreach)+" tiles";
+        }
+    }
+}

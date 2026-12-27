@@ -1,0 +1,102 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+namespace Haven
+{
+    // Coordinates are local to the street-facing lot. The same plan can be
+    // turned or carried to a larger parcel without rounding its shared edges.
+    public struct BuildingWing
+    {
+        public const int GridSize=16, MinSide=3, MaxFloors=24;
+        public int x,z,w,d,floors;
+        public int Right=>x+w;
+        public int Back=>z+d;
+        public BuildingWing(int x,int z,int width,int depth,int floors){
+            this.x=x;this.z=z;w=width;d=depth;this.floors=floors;
+        }
+        public int Code=>x|(z<<4)|(w<<8)|(d<<13)|(floors<<18);
+        public static BuildingWing Decode(int code)=>new BuildingWing(code&15,(code>>4)&15,(code>>8)&31,(code>>13)&31,code>>18);
+        public bool Fits=>x>=0 && z>=0 && Right<=GridSize && Back<=GridSize && w>=MinSide && d>=MinSide &&
+            floors>=1 && floors<=MaxFloors;
+        public bool Overlaps(BuildingWing b)=>x<b.Right && Right>b.x && z<b.Back && Back>b.z;
+        public Rect Rect(float width,float depth){
+            float sx=(width-2)/GridSize,sz=(depth-2)/GridSize;
+            return new Rect((x-8)*sx,(z-8)*sz,w*sx,d*sz);
+        }
+    }
+
+    // Blittable, value-owned data. Drafts, undo snapshots, saves and ECS jobs
+    // must never alias a mutable list of wings.
+    [System.Serializable]
+    public struct WingPlan
+    {
+        public const int Limit=6;
+        public int a,b,c,d,e,f;
+        public bool Custom=>a!=0;
+        public int Count=>f!=0?6:e!=0?5:d!=0?4:c!=0?3:b!=0?2:a!=0?1:0;
+        public int Key=>unchecked(a*486187739^b*1031^c*65537^d*16777619^e*257^f);
+        public bool Same(WingPlan other)=>a==other.a && b==other.b && c==other.c && d==other.d && e==other.e && f==other.f;
+        public BuildingWing this[int i]{
+            get=>BuildingWing.Decode(i==0?a:i==1?b:i==2?c:i==3?d:i==4?e:f);
+            set{
+                int code=value.Code;
+                switch(i){case 0:a=code;break;case 1:b=code;break;case 2:c=code;break;
+                    case 3:d=code;break;case 4:e=code;break;case 5:f=code;break;}
+            }
+        }
+        public bool Allows(int index,BuildingWing wing){
+            if(!wing.Fits)return false;
+            for(int i=0;i<Count;i++)if(i!=index && this[i].Overlaps(wing))return false;
+            return true;
+        }
+        public bool Valid(){
+            for(int i=0;i<Count;i++)if(!Allows(i,this[i]))return false;
+            return true;
+        }
+        public int Tallest{
+            get{int n=0;for(int i=0;i<Count;i++)n=Max(n,this[i].floors);return n;}
+        }
+        public int Units{
+            get{int n=0;for(int i=0;i<Count;i++){var r=this[i];n+=r.w*r.d*r.floors;}return n;}
+        }
+        public int Area(Tile t)=>RoundToInt(Units*((16*t.Width-2)*(16*t.Depth-2)/256f));
+        public static float Pitch(Kind k)=>k==Kind.Industry?4.5f:3.22f;
+
+        public static WingPlan From(Tile t){
+            if(t.wings.Custom)return t.wings;
+            int n=Architecture.Storeys(t);
+            var plan=new WingPlan();
+            if(t.layout==0){
+                plan[0]=new BuildingWing(3,4,10,11,n);
+            }else{
+                plan[0]=new BuildingWing(1,9,14,6,n);
+                plan[1]=new BuildingWing(1,1,t.layout==1?5:4,8,Max(1,n-1));
+                if(t.layout==2)plan[2]=new BuildingWing(11,1,4,8,Max(1,n-1));
+            }
+            return plan;
+        }
+        public bool Add(int current){
+            int count=Count;
+            if(count>=Limit)return false;
+            var source=this[current];
+            // Prefer a free site along the active wing, then the closest open space.
+            int best=int.MaxValue;
+            BuildingWing next=default;
+            for(int size=5;size>=3;size--){
+                for(int z=0;z<=16-size;z++)for(int x=0;x<=16-size;x++){
+                    var wing=new BuildingWing(x,z,size,size,Max(1,source.floors-1));
+                    if(!Allows(-1,wing))continue;
+                    int score=Abs(x-source.x)+Abs(z-source.z);
+                    if(score<best){next=wing;best=score;}
+                }
+                if(best<int.MaxValue){this[count]=next;return true;}
+            }
+            return false;
+        }
+        public void Remove(int index){
+            int n=Count;
+            if(n<=1)return;
+            for(int i=index;i<n-1;i++)this[i]=this[i+1];
+            this[n-1]=default;
+        }
+    }
+}

@@ -1,0 +1,156 @@
+using System.Runtime.CompilerServices;
+
+namespace Haven
+{
+    // Stable numeric choices are stored on each lot. The numeric helpers below also run in Burst.
+    public static class Catalog
+    {
+        // Mixed use keeps a separate employee count so filling a storefront never
+        // consumes a residential place or shifts the address of another family.
+        public static bool Mixed(Tile t)=>t.kind==Kind.Homes&&t.design==4;
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int JobCapacity(Tile t)
+        {
+            if(t.level<=0)return 0;
+            if(Mixed(t))return Space(t,Scale(t,5+t.level));
+            return t.kind==Kind.Shops||t.kind==Kind.Industry?Capacity(t):0;
+        }
+        public static int FilledJobs(Tile t)=>Mixed(t)?t.jobs:t.kind==Kind.Shops||t.kind==Kind.Industry?t.people:0;
+        // Shared halls and open space make each additional tile worth half
+        // a floor plate. Keep one construction bill and one operating budget.
+        static int Scale(Tile t,int units)=>units+(units*(t.Area-1)+1)/2;
+        static int ServiceScale(Tile t,int units)=>units+units*(t.Area-1+2*t.quality)/8;
+        public static int Price(Tile t)=>Scale(t,BasePrice(t));
+        static int BasePrice(Tile t)
+        {
+            int basePrice=CitySim.Price(t.kind);
+            if(Grid.Zoned(t.kind)){
+                int premium=t.income==1?-6:t.income==3?32:0;
+                return basePrice+(t.design==1?5:t.design==2?32:t.design==3?59:Mixed(t)?76:0)+premium;
+            }
+            return t.design==1?basePrice*55/100:t.design==3?basePrice*185/100:basePrice;
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int Capacity(Tile t)=>Space(t,Scale(t,BaseCapacity(t)));
+        // Extra floor area adds space on top of the normal development level.
+        // A modest redesign keeps the base allocation of the existing lot.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int Space(Tile t,int capacity){
+            if(!t.wings.Custom)return capacity;
+            int extra=Unity.Mathematics.math.clamp(t.wings.Units-256,0,2048);
+            return capacity+capacity*extra/1024;
+        }
+        static int BaseCapacity(Tile t)
+        {
+            int l=t.level;
+            if(l<=0)return 0;
+            if(t.design==0)return CitySim.Capacity(t.kind,l);
+            if(t.kind==Kind.Homes){
+                if(t.design==1)return 3+l;
+                if(Mixed(t))return 6+l*12;
+                return t.design==2?16+l*10:10+l*14;
+            }
+            if(t.kind==Kind.Shops)return t.design==1?5+l*3:t.design==2?14+18*l:13+8*l;
+            if(t.kind==Kind.Industry)return t.design==1?6+5*l:t.design==2?12+6*l:20+17*l;
+            return 0;
+        }
+        public static int Duration(Tile t)
+        {
+            if(t.kind==Kind.Empty||t.kind==Kind.Road)return 0;
+            if(t.kind==Kind.Park)return t.design==1?4:6;
+            if(Grid.Zoned(t.kind))return (t.design>=3?14:t.design==2?12:7)+(t.income==3?2:0);
+            return t.design==1?6:t.design==3?14:9;
+        }
+        public static int Upkeep(Tile t)
+        {
+            int cost=CitySim.Upkeep(t.kind);
+            return ServiceScale(t,t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
+        }
+        public static int Supply(Tile t)
+        {
+            if(t.kind!=Kind.Water&&t.kind!=Kind.Power)return 0;
+            return ServiceScale(t,t.design==1?780:t.design==3?3600:1800);
+        }
+        public static int Radius(Tile t)
+        {
+            int range=t.kind==Kind.Clinic?14:t.kind==Kind.School?13:5;
+            return (t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
+        }
+        public static int Reach(Tile t,bool outreach){
+            if(t.kind!=Kind.Clinic && t.kind!=Kind.School && t.kind!=Kind.Park)return 0;
+            return Radius(t)+(outreach && t.kind!=Kind.Park?5:0);
+        }
+        // Use doubled coordinates for half-tile centers on even-sized sites.
+        public static bool InRange(int dx2,int dz2,int radius){
+            return dx2*dx2+dz2*dz2<=4*radius*radius;
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int PowerLoad(Tile t)
+        {
+            if(t.design==0)return Grid.Zoned(t.kind)?Scale(t,CitySim.PowerLoad(t.kind,t.level)):ServiceScale(t,CitySim.PowerLoad(t.kind,t.level));
+            int c=Capacity(t);
+            if(t.kind==Kind.Homes)return 1+c/8+(Mixed(t)?2+JobCapacity(t)/5:0);
+            if(t.kind==Kind.Shops)return 2+c/5;
+            if(t.kind==Kind.Industry)return 4+c/(t.design==3?2:4);
+            return ServiceScale(t,CitySim.PowerLoad(t.kind,t.level)*(t.design+1)/3);
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static int WaterLoad(Tile t)
+        {
+            if(t.design==0)return Grid.Zoned(t.kind)?Scale(t,CitySim.WaterLoad(t.kind,t.level)):ServiceScale(t,CitySim.WaterLoad(t.kind,t.level));
+            int c=Capacity(t);
+            if(t.kind==Kind.Homes)return 2+c/6+(Mixed(t)?2+JobCapacity(t)/8:0);
+            if(t.kind==Kind.Shops)return 2+c/(t.design==3?4:8);
+            if(t.kind==Kind.Industry)return 3+c/5;
+            return ServiceScale(t,CitySim.WaterLoad(t.kind,t.level)*(t.design+1)/3);
+        }
+        static int TierRate(int income,int baseRate)=>income==1?baseRate*3/4:income==3?baseRate*3/2:baseRate;
+        public static int TaxYield(Tile t)=>TierRate(t.income,t.kind==Kind.Homes?7:14);
+        public static int ShopTaxYield(Tile t)=>TierRate(t.income,14);
+        public static int Emissions(Tile t)
+        {
+            int n=6+5*t.level;
+            return t.design==1?n/2:t.design==2?n*2/3:t.design==3?n*3/2:n;
+        }
+        public static string Choice(Kind k,int d)
+        {
+            if(d==0)return "Auto";
+            switch(k){
+                case Kind.Homes:return d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";
+                case Kind.Shops:return d==1?"Retail":d==2?"Office":"Hotel";
+                case Kind.Industry:return d==1?"Workshop":d==2?"Warehouse":"Factory";
+                case Kind.Park:return d==1?"Garden":d==2?"City park":"Sports court";
+                case Kind.Power:return d==1?"Solar":d==2?"Wind":"Geothermal";
+                case Kind.Water:return d==1?"Well":d==2?"Tower":"Treatment";
+                case Kind.School:return d==1?"Primary":d==2?"Academy":"College";
+                case Kind.Clinic:return d==1?"Clinic":d==2?"Hospital":"Medical center";
+                default:return k.ToString();
+            }
+        }
+        public static string Tier(Kind k,int i)
+        {
+            if(i==0)return "Mixed";
+            if(k==Kind.Homes)return i==1?"Low":i==2?"Middle":"High";
+            return i==1?"Budget":i==2?"Standard":"Premium";
+        }
+        public static int Progress(Tile t)=>t.build==0?100:100-100*t.build/Duration(t);
+        // The last construction day always shows finishing, including four-day gardens.
+        public static int Stage(Tile t)
+        {
+            int p=Progress(t);
+            return t.build==0?4:t.build==1||p>=77?3:p>=40?2:p>=20?1:0;
+        }
+        public static string Phase(Tile t)=>Phase(t,Stage(t));
+        public static string Phase(Tile t,int stage)
+        {
+            if(stage==0)return "Site preparation";
+            if(stage==1)return t.kind==Kind.Park?"Groundwork":"Foundations";
+            if(stage==2){
+                if(t.kind==Kind.Park)return t.design==3?"Court surface":"Landscaping";
+                if(t.kind==Kind.Power||t.kind==Kind.Water)return "Installation";
+                return "Framework";
+            }
+            return stage==3?"Finishing":"Complete";
+        }
+    }
+}

@@ -1,0 +1,499 @@
+using System.Collections;
+using System.IO;
+using UnityEngine;
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        Vector2? hudTestClick;
+        IEnumerator Press(float x,float y){
+            hudTestClick=new Vector2(x,y);
+            for(int j=0;j<4&&hudTestClick.HasValue;j++)yield return null;
+            yield return null;
+        }
+        IEnumerator Capture()
+        {
+            rate=1;
+            string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
+            Debug.Log("QA writing to "+dir);
+            IEnumerator Photo(string name){
+                for(int j=0;j<5;j++)yield return null;
+                yield return new WaitForEndOfFrame();
+                var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+                img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
+                File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
+            }
+            yield return Photo("Arrival");
+            quick=true;yield return Photo("Fast"); quick=false;rate=1;
+            float before=Time.realtimeSinceStartup;
+            for(int i=0;i<90;i++)yield return null;
+            Debug.Log("QA average fps "+90/(Time.realtimeSinceStartup-before)+" at "+Screen.width+" by "+Screen.height);
+            float[] times=new float[450];
+            rate=3;
+            before=Time.realtimeSinceStartup;
+            for(int j=0;j<times.Length;j++){
+                angle+=.8f;distance=357+167*Mathf.Sin(j*.022f);PlaceCamera();
+                yield return null;times[j]=Time.unscaledDeltaTime;
+            }
+            System.Array.Sort(times);
+            Debug.Log("QA flyover (8x sim) fps "+times.Length/(Time.realtimeSinceStartup-before)+", p99 frame ms "+times[445]*1000);
+            rate=0;
+            localTime=7.92f;noticeEnd=0;angle=-24;tilt=27;distance=142;focus=Grid.Pos(55,53)+Vector3.up*7;PlaceCamera();
+            yield return Photo("Center");
+            // Use the same world-space picking and popup actions as Inspect.
+            void SyncStreet(){
+                angle=goalAngle;tilt=goalTilt;distance=goalDistance;focus=goal;PlaceCamera();
+            }
+            var models=new Geo();
+            int humanVerts=0,carVerts=0;
+            for(int style=0;style<8;style++){
+                models.Clear();StreetVehicles.Build(models,style);
+                if(models.Count<300||models.Count>6000)Debug.LogError("Vehicle geometry failed "+style+" "+models.Count);
+                carVerts=Mathf.Max(carVerts,models.Count);
+                for(int g=0;g<=StreetPeople.Standing;g++){
+                    models.Clear();StreetPeople.Build(models,style,g);
+                    if(models.Count<200||models.Count>3600)Debug.LogError("Walker geometry failed "+style+" "+models.Count);
+                    humanVerts=Mathf.Max(humanVerts,models.Count);
+                }
+            }
+            Debug.Log($"QA mesh peaks {humanVerts} human and {carVerts} car vertices");
+            foreach(var kind in new[]{StreetKind.Walker,StreetKind.Driver,StreetKind.Bus}){
+                Close();
+                angle=-24;tilt=38;distance=252;focus=Grid.Pos(55,55);PlaceCamera();
+                for(int wait=0;wait<4;wait++)yield return null;
+                if(!StreetTour(kind)){Debug.LogError("Street tour failed "+kind);continue;}
+                SyncStreet();yield return null;yield return null;
+                var chosen=subject;
+                var pixel=cam.WorldToScreenPoint(chosen.Center);
+                PickStreet(pixel);
+                if(pressed.Kind!=kind||pressed.Key!=chosen.Key)Debug.LogError($"Street pick failed {kind} {chosen.Key} vs {pressed.Kind} {pressed.Key}, lot {pressedLot}, position {chosen.Position}");
+                else{
+                    ReleaseStreet();
+                    if(panel!=Panel.Street||personId!=chosen.Id)Debug.LogError("Street selection failed");
+                    if(kind!=StreetKind.Bus&&(!sim.TryCitizen(personId,out var who)||!sim.TryResident(subject.Home,subject.Slot,out var living)||who.Id!=living.Id||living.Happiness!=who.Happiness))Debug.LogError("Street identity failed");
+                    Debug.Log($"QA clicked {kind} {chosen.Key} on lot {chosen.Tile}, person {chosen.Id} style {chosen.Style}, model {chosen.Model}");
+                }
+                if(kind!=StreetKind.Bus){
+                    yield return Press(W-204,562);
+                    if(!following)Debug.LogError("Follow button failed");
+                }else FollowStreet();
+                yield return Photo(kind==StreetKind.Bus?"Coach":kind==StreetKind.Walker?"Sidewalk":"Driver");
+                if(kind==StreetKind.Walker){
+                    yield return Press(W-200,648);
+                    if(!explainMood||!sim.TryCitizen(personId,out var profile)||profile.MoodScore!=profile.Happiness)Debug.LogError("Mood detail failed");
+                    yield return Photo("Happiness");
+                    yield return Press(W-280,572);
+                    if(explainMood)Debug.LogError("Return to profile failed");
+                    yield return Press(W-119,605);
+                    if(panel!=Panel.Family||!sim.TryCitizen(personId,out var walker)||!sim.TryHousehold(walker,out _))
+                        Debug.LogError("Street to household failed");
+                }
+                Close();following=false;
+            }
+            int villa=-1,shop=-1,apart=-1;
+            for(int lot=0;lot<tiles.Length;lot++){
+                if(tiles[lot].people<1||lot<Grid.N||tiles[lot-Grid.N].kind!=Kind.Road)continue;
+                if(villa<0 && Architecture.HasDrivewayCar(tiles[lot],Grid.StyleSeed(lot%Grid.N,lot/Grid.N)))villa=lot;
+                if(shop<0&&tiles[lot].kind==Kind.Shops&&tiles[lot].level<=2)shop=lot;
+                if(tiles[lot].kind==Kind.Homes&&Catalog.Mixed(tiles[lot])&&tiles[lot].people>=7)apart=lot;
+            }
+            if(villa<0||shop<0||apart<0)Debug.LogError("Building sample failed");
+            else{
+                foreach(int lot in new[]{villa,shop,apart}){
+                    angle=-16;tilt=lot==shop?27:35;distance=lot==apart?69:lot==villa?38:32;
+                    focus=Grid.Pos(lot%Grid.N,lot/Grid.N)+Vector3.up*(lot==apart?9:3);
+                    PlaceCamera();view.Rebuild(true);yield return null;
+                    PickStreet(cam.WorldToScreenPoint(focus));
+                    if(pressed.Kind!=StreetKind.None||pressedLot!=lot)Debug.LogError($"Building pick failed {lot} vs {pressedLot}");
+                    else ReleaseStreet();
+                    if(lot==apart){
+                        yield return Press(W-127,561);
+                        if(panel!=Panel.Occupants||occupants.Count!=tiles[lot].people)Debug.LogError($"Building roster failed {panel}");
+                        yield return Photo("Neighbors");
+                        yield return Press(W-110,182);
+                        if(!rosterJobs||occupants.Count!=tiles[lot].jobs)Debug.LogError("Shop staff roster failed");
+                        yield return Press(W-280,182);
+                        if(panel==Panel.Occupants){
+                            int chosenMember=occupants[0].Id;
+                            yield return Press(W-237,270);
+                            if(panel!=Panel.Person||personId!=chosenMember)Debug.LogError("Roster profile failed");
+                            yield return Photo("Neighbor");
+                        }
+                    }
+                    if(lot==shop)yield return Photo("Storefront");
+                    Close();
+                    if(lot==villa){
+                        yield return Photo("Villa");
+                        var at=Grid.Pos(lot%Grid.N,lot/Grid.N)+new Vector3(5.87f,.76f,-5.64f);
+                        PickStreet(cam.WorldToScreenPoint(at));
+                        if(pressed.Kind!=StreetKind.Parked)Debug.LogError("Driveway picking failed");
+                        else {ReleaseStreet();yield return Photo("Parked");Close();}
+                    }
+                }
+                Debug.Log("QA building and roster sequence finished");
+            }
+
+            yield return ExerciseInspector(Photo);
+            yield return ExerciseRoutine(Photo);
+            yield return RideFlight(Photo,false);
+            yield return CheckRideButtons();
+            FollowVessel();
+            if(vessel<0)Debug.LogError("Harbor tour failed");
+            angle=goalAngle;tilt=goalTilt;distance=goalDistance;focus=goal;noticeEnd=0;PlaceCamera();
+            yield return Photo("Waterfront");
+            vessel=-1;Home();
+            clock=17.25f;angle=-24;tilt=26;distance=188;focus=Grid.Pos(57,49)+Vector3.up*12;PlaceCamera();
+            yield return Photo("Fair");
+            clock=22;angle=34;tilt=37;distance=296;focus=Grid.Pos(54,55)+Vector3.up*8;PlaceCamera();
+            yield return Photo("Moonlight");
+            clock=10.5f;angle=-12;tilt=55;distance=658;focus=Grid.Pos(61,58);PlaceCamera();
+            noticeEnd=0;
+            Open(Panel.Budget);
+            yield return Photo("Ledger");
+            Close();
+            Open(Panel.Goals);
+            yield return Photo("Goals");Close();
+            Open(Panel.Census);
+            yield return Photo("Stats");Close();
+            Open(Panel.New);mappedPicker=false;citySelection=7;yield return Photo("Cities");mappedPicker=true;citySelection=12;Close();
+            PickTool(2);
+            yield return Press(22+16+90*2+45,189);
+            yield return Press(22+16+112.5f*3+51,100+58+124+37);
+            if(design[2]!=2||tier[2]!=3)Debug.LogError("Design picker failed");
+            yield return Photo("Housing");
+            int moneyBefore=wallet.Money;
+            yield return Press(385,126);
+            yield return Press(W-198,514);
+            Tile sample=Choice();sample.build=Catalog.Duration(sample)-modelDay;
+            if(panel!=Panel.Study || Catalog.Stage(sample)!=2 || modelPlaying)
+                Debug.LogError("Build preview stage failed");
+            yield return Photo("Preview");
+            yield return Press(W-198,514);
+            yield return Press(W-67,426);
+            if(modelTurns!=1||wallet.Money!=moneyBefore)Debug.LogError("Build preview rotation or cost failed");
+            yield return Press(W-72,514);
+            if(modelDay!=Catalog.Duration(sample))Debug.LogError("Build preview completion failed");
+            yield return Photo("PreviewComplete");
+            yield return Press(441,190);
+            yield return Press(W-72,514);
+            if(design[2]!=4||modelDay!=Catalog.Duration(Choice()))Debug.LogError("Mixed picker failed");
+            yield return Photo("MixedPicker");
+            for(int k=3;k<=9;k++){PickTool(k);yield return null;yield return null;}
+            PickTool(0);
+            Open(Panel.Buses);
+            angle=-12;tilt=57;distance=142;focus=Grid.Pos(54,54)+Vector3.up*4;PlaceCamera();
+            yield return Photo("Buses");
+            busIndex=2;
+            ChangeStop(Grid.Index(54,54));ChangeStop(Grid.Index(56,54));
+            if(!buses.Lines[2].Active)Debug.LogError("New bus line failed");
+            ChangeStop(-1);UndoEdit();
+            if(!buses.Lines[2].Active)Debug.LogError("Bus undo failed");
+            UndoEdit();UndoEdit();busIndex=0;
+            noticeEnd=0;Open(Panel.People);yield return Photo("People");Browse(true);
+            if(!sim.TryCitizen(personId,out var rider))Debug.LogError("Bus rider lookup failed");
+            else {
+                localTime=(rider.StartMinute-rider.Outbound*.72f)/60;
+                focus=PersonPosition();angle=14;distance=260;tilt=50;PlaceCamera();
+                yield return Photo("Resident");
+            }
+            int identity=personId;
+            Close();
+            distance=49;tilt=28;angle=-22;focus=Grid.Pos(54,58)+new Vector3(0,1.9f,-5.88f);PlaceCamera();
+            var eye=cam.transform.position;
+            int roof=Grid.Index(Mathf.RoundToInt(eye.x/16),Mathf.RoundToInt(eye.z/16));
+            if(eye.y<view.heights[roof])Debug.LogError("Camera clearance failed");
+            distance=37;tilt=27;angle=89;focus=Grid.Pos(47,58)+new Vector3(0,1.8f,-3.2f);PlaceCamera();
+            yield return Photo("Station");
+            yield return Press((W-129-482)*.5f+147,51);
+            if(panel!=Panel.Metro||sim.Stats.MetroRiders<1)Debug.LogError("Metro planner failed");
+            angle=-20;tilt=61;distance=560;focus=Grid.Pos(56,58);PlaceCamera();
+            yield return Photo("Metro");
+            tilt=38;distance=121;focus=Grid.Pos(54,58)+Vector3.up*3;PlaceCamera();
+            yield return Photo("Platforms");
+            bool trainHit=false;
+            int metroFunds=wallet.Money;
+            for(int car=0;car<metro.RollingStock.Count;car++){
+                var carPos=cam.WorldToScreenPoint(metro.RollingStock.Items[car].Center);
+                if(carPos.z<0||carPos.x<0||carPos.x>Screen.width||carPos.y<0||carPos.y>Screen.height)continue;
+                if(!metro.RollingStock.Pick(cam.ScreenPointToRay(carPos),out var picked,out _))continue;
+                SelectTrain(picked.Line);trainHit=railIndex==picked.Line&&wallet.Money==metroFunds;break;
+            }
+            if(!trainHit)Debug.LogError("Train selection failed");
+            railIndex=0;noticeEnd=0;
+            int funds=wallet.Money;
+            railIndex=4;
+            ChangeRail(Grid.Index(54,54));ChangeRail(Grid.Index(54,66));
+            if(!metro.Lines[4].Active||wallet.Money>=funds)Debug.LogError("New metro line failed");
+            ChangeRail(-1);UndoEdit();
+            if(!metro.Lines[4].Active)Debug.LogError("Metro line undo failed");
+            UndoEdit();UndoEdit();railIndex=0;
+            if(wallet.Money!=funds)Debug.LogError("Metro refund failed");
+            FindRider(-1);
+            if(panel!=Panel.Person||!sim.TryCitizen(personId,out var metroRider)||metroRider.Travel!=TravelMode.Metro)
+                Debug.LogError("Metro rider lookup failed");
+            else{
+                localTime=(metroRider.StartMinute-metroRider.Outbound*.44f)/60;
+                focus=PersonPosition();angle=7;distance=453;tilt=60;PlaceCamera();
+                noticeEnd=0;
+                yield return Photo("MetroRider");
+            }
+            Close();
+            yield return Press((W-129-482)*.5f+338,51);
+            if(panel!=Panel.Housing||sim.Market.Households==0)Debug.LogError("Market button failed");
+            bool aid=wallet.HousingAid;
+            yield return Press(W-208,464);
+            if(aid==wallet.HousingAid)Debug.LogError("Housing assistance button failed");
+            yield return Press(W-209,517);
+            if(housingLayer!=2)Debug.LogError("Rental overlay failed");
+            yield return Photo("Market");
+            yield return Press(W-208,464);
+            int mixed=-1;
+            for(int i=0;i<tiles.Length;i++)
+                if(Catalog.Mixed(tiles[i])&&tiles[i].people>0&&tiles[i].jobs>0&&tiles[i-Grid.N].kind==Kind.Road){
+                    mixed=i;if(i/Grid.N==55)break;
+                }
+            if(mixed<0)Debug.LogError("No occupied mixed building found");
+            else{
+                ShowProperty(mixed);
+                focus=Grid.Pos(mixed%Grid.N,mixed/Grid.N)+Vector3.up*7;angle=-21;tilt=26;distance=73;PlaceCamera();
+                yield return Photo("MixedUse");
+                ShowPerson(mixed,0,true);
+                if(!sim.TryCitizen(personId,out var employee)||employee.Work!=mixed)Debug.LogError("Mixed employee failed");
+                yield return Photo("Shopkeeper");
+                OpenAccount(mixed,0);
+                yield return Photo("Family");
+                yield return Press(W-277,634);
+                if(!householdDetails)Debug.LogError("Members button failed");
+                yield return Photo("Members");
+                if(!sim.TryCitizen(personId,out var lead)||!sim.TryHousehold(lead,out var group)||group.Home!=mixed)
+                    Debug.LogError("Household lookup failed");
+                Close();
+                clock=18.2f;distance=57;tilt=19;focus.y=5;PlaceCamera();
+                yield return Photo("Promenade");
+                clock=10.5f;
+                bool ownerFound=false;
+                for(int home=0;home<tiles.Length;home++){
+                    if(tiles[home].kind!=Kind.Homes||tiles[home].people==0||!sim.TryResident(home,0,out var owner)
+                        ||!sim.TryHousehold(owner,out var budget)||!budget.Owner||budget.Debt<=0)continue;
+                    OpenAccount(home,0);
+                    focus=Grid.Pos(home%Grid.N,home/Grid.N)+Vector3.up*7;tilt=47;distance=132;angle=-26;PlaceCamera();
+                    yield return Press(W-277,634);
+                    if(!householdDetails||budget.Principal+budget.Interest!=budget.Mortgage)
+                        Debug.LogError("Mortgage payment breakdown failed");
+                    yield return Photo("Mortgage");
+                    ownerFound=true;Close();break;
+                }
+                if(!ownerFound)Debug.LogError("Owner lookup failed");
+            }
+            Debug.Log($"QA metro {sim.Stats.MetroRiders} riders, {sim.Market.Households} households, avg rent {sim.Market.AverageRent}, avg sale {sim.Market.AveragePrice}, {sim.Market.Burdened} over 30%");
+            Close();Region();angle=goalAngle;tilt=goalTilt;distance=goalDistance;focus=goal;PlaceCamera();
+            yield return Photo("Region");
+            focus=Grid.Pos(41,49);distance=214;tilt=49;angle=15;PlaceCamera();
+            yield return Photo("Boulevard");
+            angle=-12;tilt=55;distance=658;focus=Grid.Pos(61,58);PlaceCamera();
+            tool=1;anchor=Grid.Index(40,73);hover=Grid.Index(51,77);Preview();
+            yield return Photo("Road");
+            Commit();
+            if(tiles[Grid.Index(40,73)].kind!=Kind.Road)Debug.LogError("Construction failed");
+            UndoEdit();
+            if(tiles[Grid.Index(40,73)].kind!=Kind.Empty)Debug.LogError("Undo failed");
+            PickTool(0);Open(Panel.Help);yield return Photo("Guide");Close();
+            Open(Panel.Inspect);selected=Grid.Index(55,57);yield return Photo("Info");Close();
+            int priorAccounts=sim.Market.Households, priorValue=sim.Market.AveragePrice;
+            Save();Save();Save();
+            int saved=sim.Stats.Population,day=wallet.Day;
+            Begin(false);yield return null;
+            if(sim.Stats.Population!=0)Debug.LogError("Empty city failed");
+            Close();PickTool(11);
+            int a=Grid.Index(43,63),b=Grid.Index(41,50),end=Grid.Index(56,55);
+            hover=a;ClickCurve();hover=b;ClickCurve();hover=end;Preview();
+            angle=-8;tilt=58;distance=412;focus=Grid.Pos(48,56);PlaceCamera();
+            yield return Photo("Curve");
+            ClickCurve();
+            if(tiles[a].kind!=Kind.Road||tiles[end].kind!=Kind.Road)Debug.LogError("Curve construction failed");
+            UndoEdit();
+            if(tiles[a].kind!=Kind.Empty)Debug.LogError("Curve undo failed");
+            void Place(int kind,int x,int z,int length=1){
+                PickTool(kind);anchor=Grid.Index(x,z);hover=Grid.Index(x+length-1,z);
+                Preview();Commit();anchor=-1;
+            }
+            Place(1,46,58,14);Place(6,46,59);Place(7,47,59);
+            paintLots=true;design[2]=3;tier[2]=3;Place(2,50,59,4);
+            design[3]=2;Place(3,55,59,3);paintLots=false;
+            PickTool(0);
+            noticeEnd=0;
+            yield return Press(94,H-211);
+            if(panel!=Panel.Projects||building.Count!=2||waiting.Count!=7)Debug.LogError("Project index failed");
+            yield return Press(W-125,190);
+            yield return Photo("Waiting");
+            yield return Press(W-230,252);
+            if(watchLot<0||sim.WaitingOn(watchLot,out _)!=Permit.Both)Debug.LogError("Waiting site status failed");
+            yield return Photo("Utilities");
+            int priorDay=wallet.Day;
+            yield return Press(W-270,626);
+            if(wallet.Day!=priorDay+1||rate!=0)Debug.LogError("Construction single day failed");
+            Close();
+            Open(Panel.Inspect);selected=Grid.Index(51,59);Preview();
+            int levels=0;
+            angle=-24;tilt=28;distance=84;focus=Grid.Pos(51,59)+Vector3.up*6;PlaceCamera();
+            noticeEnd=0;
+            for(int t=0;t<72;t++){
+                sim.Step();view.Changed();view.Rebuild(true);
+                var project=tiles[selected];
+                if(project.level==0)continue;
+                int stage=Catalog.Progress(project);
+                int m=stage<20?0:stage<40?1:stage<77?2:stage<100?3:4;
+                if(m==levels && (m!=2||stage>=62)){
+                    yield return Photo("Stage"+m);
+                    if(m==2){
+                        int inspected=selected;
+                        OpenProjects();
+                        yield return Photo("Projects");
+                        Watch(inspected);
+                        yield return Photo("Watch");
+                        int remaining=tiles[inspected].build;
+                        Save(true);FinishSave();
+                        Snapshot progress=ReadSave(FileName(true));
+                        if(progress.tiles[inspected].build!=remaining || progress.tiles[inspected].income!=3)
+                            Debug.LogError("Mid-build persistence failed");
+                        yield return Press(W-270,626);
+                        if(tiles[inspected].build!=remaining-1||rate!=0)Debug.LogError("Watching project failed");
+                        Close();
+                        Open(Panel.Inspect);selected=inspected;Preview();
+                    }
+                    levels++;
+                    if(levels==5)break;
+                }
+            }
+            if(levels!=5||tiles[selected].design!=3||tiles[selected].income!=3)Debug.LogError("Building stages failed at "+levels);
+            else Debug.Log("QA three-click road, undo, bus editor, income and all construction stages passed");
+            Debug.Log("QA construction list, permit, day control, staged preview and mid-build save checks finished");
+            Save(true);FinishSave();
+            LoadCity(false);
+            if(sim.Stats.Population!=saved||wallet.Day!=day||!sim.TryCitizen(identity,out _)||!buses.Lines[0].Active)Debug.LogError("Save and load failed");
+            else Debug.Log("QA save round trip passed");
+            if(sim.Market.Households!=priorAccounts||sim.Market.AveragePrice!=priorValue||!metro.Lines[0].Active)
+                Debug.LogError($"Financial or metro reload failed {priorAccounts} / {sim.Market.Households} households, {priorValue} / {sim.Market.AveragePrice} price");
+            yield return null;
+            yield return Press(264,53);
+            bool ok=rate==0;
+            yield return Press(W-437,53);
+            ok &= panel==Panel.Budget;
+            yield return Press(W-65,100+394);
+            ok &= wallet.TransitPass && sim.Stats.Policies>0;
+            yield return Press(W-437,53);
+            ok &= panel==Panel.None;
+            yield return Press(W/2-320,H-77);
+            ok &= tool==1;
+            yield return Press(120,49);
+            ok &= panel==Panel.City;
+            float height=(HasLegacy||HasWorkshop?567:527)+(HasPrevious("Urban")||HasPrevious("Atlas")?42:0);
+            yield return Press(W/2,(H-height)*.5f+283);
+            ok &= panel==Panel.New;
+            if(!ok)Debug.LogError("QA failed HUD controls, rate "+rate+", panel "+panel+", tool "+tool+", transit "+wallet.TransitPass);
+            else Debug.Log("QA toolbar, budget, transit and menu clicks passed");
+            Close();
+            rate=0;
+            for(int j=0;j<360;j++)sim.Step();
+            view.Changed();view.Rebuild(true);
+            if(sim.HousingTrend(11).Households<=0)Debug.LogError("Housing history failed");
+            else Debug.Log($"QA housing year passed, 11 months ago {sim.HousingTrend(11).AveragePrice}, now {sim.Market.AveragePrice}, {sim.Market.Households} households");
+            angle=-16;tilt=43;distance=455;focus=Grid.Pos(54,57);PlaceCamera();
+            Open(Panel.Housing);housingLayer=1;RefreshMap();noticeEnd=0;
+            yield return Photo("PriceHistory");Close();
+            TestImports();
+            var args=System.Environment.GetCommandLineArgs();
+            if(File.Exists(WorkshopPath(false))){
+                var oldCity=ReadSave(WorkshopPath(false));
+                Begin(false,oldCity);rate=0;
+                if(sim.Stats.Population>0&&sim.Market.Households==0)Debug.LogError("Workshop migration failed");
+                Debug.Log("QA Workshop imported "+city+" with "+sim.Market.Households+" households");
+            }
+            int file=System.Array.IndexOf(args,"-havenLegacyTest");
+            if(file>=0&&file+1<args.Length){
+                var old=ReadSave(args[file+1]);
+                Begin(false,old);rate=0;
+                Debug.Log("QA imported v1 copy, population "+sim.Stats.Population+" at day "+wallet.Day);
+                yield return null;
+            }
+            for(int id=1;id<=4;id++){
+                float start=Time.realtimeSinceStartup;
+                Begin(true,null,false,id);rate=1;
+                float init=Time.realtimeSinceStartup-start;
+                yield return Photo("City"+id);
+                start=Time.realtimeSinceStartup;
+                for(int f=0;f<75;f++)yield return null;
+                float fps=75/(Time.realtimeSinceStartup-start);
+                Debug.Log("QA "+city+" "+sim.Stats.Population+" residents, "+sim.Stats.BusRiders+" bus commuters, init "+init.ToString("F2")+"s, fps "+fps.ToString("F1")+", unserved "+sim.Stats.Unserved+" / isolated "+sim.Stats.Disconnected);
+                if(!buses.Lines[0].Active||!buses.Lines[1].Active||sim.Stats.Population<=0||view.heights[WorldCities.Landmark(id)]<22)Debug.LogError("City check failed for "+city);
+                int at=WorldCities.Landmark(id);
+                focus=Grid.Pos(at%Grid.N,at/Grid.N)+Vector3.up*(id==2?15:43);distance=id==2?294:228;tilt=23;PlaceCamera();
+                noticeEnd=0;yield return Photo("Landmark"+id);
+                if(id==4){
+                    rate=0;Save();LoadCity(false);
+                    if(Bay.World!=id||!buses.Lines[0].Active)Debug.LogError("World reload failed");
+                }
+            }
+            Begin(false,null,true);Close();rate=0;yield return Photo("Delta");
+            if(!Bay.Delta||Bay.World!=0||sim.Stats.Population!=0)Debug.LogError("Delta start failed");
+            Open(Panel.New);
+            yield return Press(W/2+234,H/2-251);
+            yield return Press(W/2+270,H/2+105);
+            if(citySelection!=7)Debug.LogError("Eastbank selection failed");
+            yield return Press(W/2+252,H/2+245);
+            rate=0;
+            if(city!=DenseName||sim.Stats.Population!=100000)Debug.LogError("Eastbank startup failed");
+            yield return Photo("Eastbank");
+            int resident=-1;
+            for(int i=0;i<tiles.Length;i++)if(sim.TryResident(i,0,out var occupant)){resident=occupant.Id;break;}
+            int savedPopulation=sim.Stats.Population;
+            int familyCount=sim.Market.Households;
+            var beforeSave=sim.CaptureState();
+            int trains=sim.Stats.MetroRiders;
+            if(trains==0)Debug.LogError("Eastbank has no train commuters");
+            Open(Panel.Housing);yield return Photo("EastbankHousing");Close();
+            Open(Panel.Metro);yield return Photo("EastbankMetro");Close();
+            float saveStart=Time.realtimeSinceStartup;
+            Save(true);FinishSave();
+            float seconds=Time.realtimeSinceStartup-saveStart;
+            LoadCity(true);
+            bool restored=city==DenseName&&sim.Stats.Population==savedPopulation&&sim.TryCitizen(resident,out _);
+            foreach(var line in buses.Lines)restored&=line.Active;
+            for(int j=0;j<4;j++)restored&=metro.Lines[j].Active;
+            var afterSave=sim.CaptureState();
+            restored&=sim.Stats.MetroRiders>0&&sim.Market.Households==familyCount&&beforeSave.Accounts.Length==afterSave.Accounts.Length;
+            for(int k=0;restored&&k<beforeSave.Accounts.Length;k++){
+                var a0=beforeSave.Accounts[k];var b0=afterSave.Accounts[k];
+                restored&=a0.Id==b0.Id&&a0.Savings==b0.Savings&&a0.Debt==b0.Debt;
+            }
+            Debug.Log($"QA Eastbank {familyCount} households, {trains} metro riders, {sim.Stats.BusRiders} bus commuters");
+            if(!restored)Debug.LogError("Eastbank round trip failed");
+            else Debug.Log($"QA Eastbank menu, 100k save, resident lookup, eight buses and four metro lines passed. Save incl IO {seconds:F2}s");
+            // Exercise the public Street life shortcut from regional zoom, then
+            // follow a moving subject for a normal-speed street-level pass.
+            Close();rate=0;Region();SyncStreet();yield return null;yield return null;
+            streetCycle=0;
+            yield return Press(94,H-265);
+            if(panel!=Panel.Street||!following||subject.Kind!=StreetKind.Walker)
+                Debug.LogError("Street life shortcut failed");
+            else{
+                SyncStreet();yield return null;yield return null;
+                int firstId=subject.Id;
+                var original=subject.Position;
+                rate=1;
+                float flightStart=Time.realtimeSinceStartup;
+                for(int k=0;k<135;k++){
+                    UpdateStreetCamera(Time.unscaledDeltaTime);SyncStreet();yield return null;
+                }
+                float fps=135/(Time.realtimeSinceStartup-flightStart);
+                float travel=Vector3.Distance(original,subject.Position);
+                if(personId!=firstId||!following||travel<.1f)Debug.LogError($"Moving identity failed {firstId} {personId} {following}, {travel}");
+                Debug.Log($"QA Eastbank street view {fps:F1} FPS over 135 frames, resident {personId} moved {travel:F2}m");
+                rate=0;
+                yield return Photo("StreetLevel");
+            }
+            Debug.Log("QA finished");
+            Application.Quit();
+        }
+    }
+}

@@ -1,0 +1,183 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Grid;
+
+namespace Haven
+{
+    public static class Bay
+    {
+        public static int World {get;set;}
+        public static bool Protected(int tile){
+            if(World==0 || tile<0)return false;
+            if(RealRegion.Active)return RealRegion.Current.Protected(tile);
+            int anchor=WorldCities.Landmark(World);
+            int x=Abs(tile%N-anchor%N),z=Abs(tile/N-anchor/N);
+            return World==2?x==0&&z<=6:x<=1&&z<=1;
+        }
+        public static bool Delta {get;set;}
+        // Coordinates are in lots. Signed distance is positive on dry land.
+        public static float Shore(float x,float z)
+        {
+            if(RealRegion.Active)return RealRegion.Current.Shore(x,z);
+            if(World!=0)return WorldCities.Shore(World,x,z);
+            if(x>255||z>255){
+                float u=x>255?511-x:x,v=z>255?511-z:z;
+                if(u>255)u=255;
+                if(v>255)v=255;
+                return Min(Shore(u,v),Min(509-x,509-z));
+            }
+            if(Delta)return DeltaShore(x,z);
+            if(x>128||z>128){
+                float east=Min(x-139.5f+5.5f*Sin(z*.113f), 252-x+6*Sin(z*.129f));
+                float latitude=z-(25+14*Sin(x*.081f)+6*Cos(x*.167f));
+                float strait=Abs(z-125-8*Sin(x*.08f))-3.1f-Cos(x*.17f);
+                float bay=Min(Min(latitude,east),Min(strait,246-z+5*Cos(x*.17f)));
+                float north=Min(Min(114+6*Sin(z*.18f)-x,x-8+5*Sin(z*.135f)),Min(z-148-8*Cos(x*.084f),245-z+7*Sin(x*.163f)));
+                north=Min(north,ScaledDistance(x-66,z-198,.8f,1.2f)-13f-2*Cos(x*.31f));
+                bay=Max(north,bay);
+                bay=Min(bay,ScaledDistance(x-182,z-194,1,.68f)-12+2*Sin(z*.32f));
+                bay=Min(bay,Abs(x-192+17*Cos(z*.035f)+3*Sin(z*.108f))-2.7f);
+                bay=Max(bay,9-ScaledDistance(x-231,z-21,.65f,1.1f));
+                // A shallow sound separates the larger new peninsulas from the old bay.
+                float channel=Max(x-128,z-128);
+                if(channel<3)bay=Lerp(Shore(Min(x,128),Min(z,128)),bay,channel/3);
+                return bay+.6f*(PerlinNoise(x*.29f,z*.29f)-.5f);
+            }
+            float river=66.3f+.88f*Sin(z*.18f-3.7f)+1.32f*Sin(z*.073f-4f);
+            float delta=Abs(x-river)-3.25f-.38f*Cos(z*.33f)-Max(0,51-z)*.53f;
+            float south=z-(41.65f+3*Cos(x*.118f)+2.4f*Sin(x*.27f)+1.35f*Cos(x*.39f));
+            float coast=Min(delta,south);
+            coast=Min(coast,Min(68-Abs(x-62)+4*Sin(z*.18f),131-z+3*Cos(x*.34f)));
+            coast=Min(coast,19+Sin(z*.085f)*3+Abs(z-56)*.85f-(x-94));
+            float archipelago=Max(10.3f-ScaledDistance(x-32,z-22,.76f,1.23f),7.5f-ScaledDistance(x-90,z-26,.59f,1.05f));
+            archipelago=Max(archipelago,4.2f-ScaledDistance(x-112,z-17,1.0f,.85f));
+            return Max(archipelago,coast)+.4f*(PerlinNoise(x*.43f,z*.43f)-.5f);
+        }
+        static float DeltaShore(float x,float z)
+        {
+            float river=123+15*Sin(z*.05f)+4*Cos(z*.14f);
+            float main=Abs(x-river)-(4.4f+Sin(z*.18f)+Max(0,77-z)*.21f);
+            float creek=Abs(x-67-9*Cos(z*.09f)-Max(0,z-104)*.68f)-2.4f;
+            float fork=Abs(z-99-21*Cos(x*.048f))-2.35f;
+            float coast=Min(Min(main,creek),fork);
+            coast=Min(coast,Min(121-Abs(x-126)+7*Sin(z*.08f),234-z+6*Sin(x*.12f)));
+            coast=Min(coast,z-29-11*Cos(x*.065f)-6*Sin(x*.15f));
+            coast=Min(coast,ScaledDistance(x-194,z-172,.66f,1.32f)-22+3*Sin(x*.19f));
+            return Max(coast,10-ScaledDistance(x-120,z-23,1,.82f))+.74f*(PerlinNoise(x*.31f,z*.31f)-.5f);
+        }
+        static float ScaledDistance(float x,float z,float xs,float zs) => Sqrt(x*x*xs*xs+z*z*zs*zs);
+        static float Mountains(float x,float z)
+        {
+            if(RealRegion.Active)return 0;
+            if(World==0 && (x>255||z>255))return Mountains(x>255?Min(255,511-x):x,z>255?Min(255,511-z):z);
+            if(World!=0){
+                float h1=1-ScaledDistance(x-51,z-188,.034f,.019f);
+                float h2=1-ScaledDistance(x-212,z-48,.029f,.046f);
+                float h3=1-ScaledDistance(x-176,z-229,.018f,.035f);
+                return Max(0,Max(h1,Max(h2,h3)))*(World==2?1:.48f);
+            }
+            if(Delta){
+                float hill=1-ScaledDistance(x-64,z-161,.024f,.032f);
+                hill=Max(hill,1-ScaledDistance(x-156,z-218,.02f,.035f));
+                hill=Max(hill,1-ScaledDistance(x-18,z-72,.041f,.018f));
+                hill=Max(hill,1-ScaledDistance(x-234,z-94,.032f,.024f));
+                return Max(0,hill);
+            }
+            if(x>128||z>128){
+                float hill=1-ScaledDistance(x-153,z-64,.055f,.027f);
+                hill=Max(hill,1-ScaledDistance(x-225,z-192,.035f,.026f));
+                hill=Max(hill,1-ScaledDistance(x-53,z-232,.024f,.04f));
+                hill=Max(hill,1-ScaledDistance(x-109,z-174,.057f,.033f));
+                if(x<128 && z<=146)hill=Max(hill,(146-z)*.047f);
+                return Max(0,hill);
+            }
+            float h=Max(0,1-Max(0,ScaledDistance(x-33,z-90,.046f,.067f)));
+            h=Max(h,1-ScaledDistance(x-52,z-113,.053f,.053f));
+            h=Max(h,1-ScaledDistance(x-103,z-97,.039f,.029f));
+            h=Max(h,1-ScaledDistance(x-7,z-61,.065f,.047f));
+            h=Max(h,(1-ScaledDistance(x-27,z-22,.113f,.19f))*.42f);
+            h=Max(h,Max(0,(z-114)*.062f));
+            return h;
+        }
+        public static float Height(float x,float z,float shore)
+        {
+            if(shore<.6f)return Max(-12,(shore-.6f)*5f);
+            float m=Mountains(x,z);
+            if(m<.01f)return 0;
+            return (m*m*.53f+m*.47f)*210*(.45f+.67f*PerlinNoise(x*.135f,z*.135f)+.21f*PerlinNoise(x*.55f,z*.55f))*Clamp01(shore*.3f);
+        }
+
+        public static Tile[] Generate(bool starter)
+        {
+            if(RealRegion.Active)return (Tile[])RealRegion.Current.template.Clone();
+            Tile[] map=new Tile[Count];
+            for(int i=0;i<Count;i++){
+                int x=i%N,z=i/N;
+                map[i].land=Shore(x,z)<1.29f?Land.Sea:Mountains(x,z)>.001f?Land.Ridge:Land.Plain;
+            }
+            if(!starter)return map;
+            if(World!=0){WorldCities.Populate(map,World);return map;}
+            void Put(int x,int z,Kind k,int l=1,bool bridge=false){
+                int i=Index(x,z);
+                if(!bridge && map[i].land!=Land.Plain)return;
+                map[i].kind=k;map[i].level=l;
+            }
+            void Street(int x,int z,int endX,int endZ,bool bridge=false){
+                int n=Max(Abs(endX-x),Abs(endZ-z));
+                for(int i=0;i<=n;i++) Put(x+(endX-x)*i/n,z+(endZ-z)*i/n,Kind.Road,1,bridge);
+            }
+            // A central boulevard, smaller residential loops, and a port on the east bank.
+            for(int z=50;z<=70;z+=4){
+                int start=z==50?46:z==70?41:36;
+                Street(start,z,z==70?56:61,z);
+            }
+            for(int x=36;x<=61;x+=5) Street(x,x==36||x==41?54:50,x,x==36||x==61?66:70);
+            Street(56,54,82,54,true);
+            Street(56,66,77,66,true);
+            Street(73,54,73,66);
+            Street(77,54,77,66);
+            Street(82,54,82,62);
+            Street(72,58,82,58);
+            Street(72,62,82,62);
+
+            bool Near(int x,int z,int d) => At(map,x+d,z)==Kind.Road || At(map,x-d,z)==Kind.Road ||
+                At(map,x,z+d)==Kind.Road || At(map,x,z-d)==Kind.Road;
+            for(int z=49;z<=71;z++)for(int x=35;x<=83;x++){
+                int i=Index(x,z);
+                if(map[i].kind!=Kind.Empty || map[i].land!=Land.Plain)continue;
+                if(!Near(x,z,1) && !Near(x,z,2))continue;
+                uint r=Geo.Hash((uint)StyleSeed(x,z));
+                if(x>=71){
+                    if((x==71 && z<55) || z<53 || z>67 || x>=78 && z>=63 || r%11<2)continue;
+                    Put(x,z,z>62?Kind.Homes:Kind.Industry,r%7==1?3:1+(int)(r%2));
+                    continue;
+                }
+                if(x>62 || z<50 && x<46 || z<=53 && x<41)continue;
+                float dist=ScaledDistance(x-54,z-56,1,.99f);
+                if(dist>20 || dist>13 && r%5==0 || r%13==2) continue;
+                if(r%19==0){Put(x,z,Kind.Park);continue;}
+                bool retail=(r>>10)%100<(dist<5.8f?51:21);
+                int level=Clamp(FloorToInt(4.55f-dist*.285f+(r%400)*.004f-1f),1,5);
+                if(level==5 && (r&8)==0)level=4;
+                Put(x,z,retail?Kind.Shops:Kind.Homes,level);
+            }
+            Put(53,55,Kind.Shops,5);Put(55,57,Kind.Shops,5);Put(54,55,Kind.Park);
+            for(int x=56;x<=57;x++)for(int z=48;z<=49;z++)Put(x,z,Kind.Park);
+            Put(52,56,Kind.Park); Put(52,57,Kind.Park);
+            Put(49,55,Kind.School);Put(39,63,Kind.School);Put(74,65,Kind.School);
+            Put(47,61,Kind.Clinic);Put(60,55,Kind.Clinic);Put(76,61,Kind.Clinic);
+            Put(37,65,Kind.Power);Put(81,61,Kind.Power);
+            Put(42,69,Kind.Water);Put(60,65,Kind.Water);
+            // Street-facing shophouses in the historic center, with apartments above.
+            for(int z=51;z<=65;z++)for(int x=43;x<=60;x++){
+                int i=Index(x,z);
+                if(map[i].kind!=Kind.Homes||!Near(x,z,1))continue;
+                if((z==55&&x>=50&&x<=60)||Geo.Hash((uint)i)%11==0){
+                    map[i].design=4;map[i].income=1+(x+z)%3;
+                }
+            }
+            Curves.Seed(map);
+            return map;
+        }
+    }
+}

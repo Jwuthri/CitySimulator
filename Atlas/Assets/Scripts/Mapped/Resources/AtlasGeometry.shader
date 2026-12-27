@@ -1,0 +1,306 @@
+Shader "Haven/AtlasGeometry"
+{
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+        Pass
+        {
+            Tags { "LightMode"="ForwardBase" }
+            CGPROGRAM
+            #pragma target 3.5
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
+            #include "UnityCG.cginc"
+            #include "AutoLight.cginc"
+            #include "../../../Resources/Harbor.cginc"
+
+            struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; };
+            struct v2f
+            {
+                float4 pos:SV_POSITION;
+                float3 wp:TEXCOORD0;
+                half3 norm:TEXCOORD1;
+                SHADOW_COORDS(2)
+                float3 tag:TEXCOORD3;
+                half4 tint:COLOR;
+            };
+            v2f vert(app v)
+            {
+                v2f o;
+                o.pos=UnityObjectToClipPos(v.vertex);
+                o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+                o.norm=UnityObjectToWorldNormal(v.normal);
+                float payload=floor(v.color.a*255+.5);
+                float code=floor(payload*.25);
+                float uv=payload-code*4;
+                o.tag=float3(frac(uv*.5)*2,floor(uv*.5),payload>=96 ? 0:code);
+                o.tint=half4(v.color.rgb,payload>=96 ? v.color.a:0);
+                TRANSFER_SHADOW(o)
+                return o;
+            }
+
+            float salt(float2 p)
+            {
+                float3 t=frac(p.xyx*float3(.1031,.1030,.0973));
+                t+=dot(t,t.yzx+33.33);
+                return frac((t.x+t.y)*t.z);
+            }
+
+            // Analytic profile avoids hard edges as the camera moves across a
+            // facade. Beyond a pixel per pane the pattern fades to its mean.
+            half rule(float distanceFromCenter,float radius,float pixelWidth)
+            {
+                return saturate((radius-abs(distanceFromCenter))/max(.0001,pixelWidth)+.5);
+            }
+
+            void facade(float3 wp,half3 n,float2 uv,float style,
+                        inout half3 paint,out half glazing,out half glow)
+            {
+                float2 meters=float2(dot(wp.xz,float2(-n.z,n.x)),wp.y);
+                float2 raw=fwidth(meters);
+                float2 coverage=fwidth(uv);
+                // Near walls carry exact 0..1 coordinates. Fit a whole number
+                // of bays between their corners without passing extra UV data.
+                float2 pitch=float2(2.78,3.12);
+                float2 aperture=float2(.272,.301);
+                half3 lining=half3(.94,.882,.775);
+                if(style==1) { pitch=float2(2.87,3.26); aperture=float2(.252,.348); }
+                else if(style==2) { pitch=float2(2.31,2.93); aperture=float2(.299,.287); }
+                else if(style==3 || style==4) { pitch=float2(2.56,3.08); aperture=float2(.246,.29); }
+                else if(style==5) { pitch=float2(3.48,3.57); aperture=float2(.37,.303); }
+                else if(style==6) { pitch=float2(2.83,3.24); aperture=float2(.281,.35); }
+                else if(style==7) { pitch=float2(3.18,3.31); aperture=float2(.344,.302); }
+                else if(style==8) { pitch=float2(3.05,3.95); aperture=float2(.429,.347); }
+                else if(style==9) { pitch=float2(3.26,3.96); aperture=float2(.383,.331); }
+                else if(style==10) { pitch=float2(3.21,3.75); aperture=float2(.321,.342); }
+                else { pitch=float2(3.11,5.59); aperture=float2(.401,.157); }
+                float2 cells=clamp(floor(raw/max(coverage,.000001)/pitch+.5),1,1024);
+                float2 hasUV=step(.000001,coverage);
+                float2 coord=lerp(meters/pitch,uv*cells,hasUV);
+                float2 pixel=max(lerp(raw/pitch,coverage*cells,hasUV),.0001);
+                float2 st=frac(coord)-.5;
+                float room=salt(floor(coord)+floor(n.xz*59.38)+floor(paint.rg*153));
+                half fine=1-smoothstep(.38,1.42,min(max(pixel.x,pixel.y),pixel.y*1.4));
+                float variant=frac(floor(paint.r*255+.5)*.317);
+                half cover=4*aperture.x*aperture.y;
+                half wx=rule(st.x,aperture.x,pixel.x);
+                half wy=rule(st.y,aperture.y,pixel.y);
+                half pane=wx*wy;
+                half surround=rule(st.x,aperture.x+.038,pixel.x)*rule(st.y,aperture.y+.039,pixel.y);
+                half mullion=rule(st.x,.014,pixel.x);
+                half head=rule(st.y-.202,.013,pixel.y);
+                half sill=rule(st.y+aperture.y+.028,.036,pixel.y);
+                half3 glass=lerp(half3(.104,.204,.258),half3(.36,.508,.54),room);
+                if(style==8)
+                {
+                    // Aluminum mullions, two-tone spandrels and a cooler crown.
+                    glass=paint*lerp(.66,1.065,room);
+                    // Reflect a broad band of sky over a darker street canyon.
+                    glass*=lerp(.68,1.12,smoothstep(0,86,wp.y));
+                    paint=lerp(paint*.57,half3(.845,.899,.92),rule(abs(st.x)-.48,.061,pixel.x));
+                    paint=lerp(paint,half3(.788,.888,.923),
+                               .54*rule(abs(st.x)-.483,.017,pixel.x)*fine);
+                    paint=lerp(paint,half3(.78,.864,.91),
+                               rule(st.y+.435,.022,pixel.y)*fine);
+                    glazing=lerp(.67,pane,fine);
+                    paint=lerp(paint,glass,glazing);
+                }
+                else
+                {
+                    half3 masonry=paint;
+                    if(style==3 || style==4)
+                    {
+                        float2 brick=meters*float2(2.24,5.8);
+                        brick.x+=.5*frac(floor(brick.y)*.5)*2;
+                        masonry*=1+(salt(floor(brick))-.5)*.156*(1-smoothstep(.055,.37,raw.y));
+                    }
+                    if(style==2)
+                        masonry*=1-.116*rule(frac(meters.y*3.32)-.5,.063,raw.y*3.32)*fine;
+                    if(style==10)
+                    {
+                        float flute=rule(abs(st.x)-.424,.031,pixel.x);
+                        masonry*=1+.19*fine*flute;
+                    }
+                    if(style==9 || style==11)
+                    {
+                        lining=half3(.61,.68,.707);
+                        glass=lerp(glass,lerp(half3(.16,.315,.368),masonry*.69,.31),.64);
+                    }
+                    paint=lerp(masonry,lining,saturate(surround-pane+sill*wx)*fine);
+                    half divided=(style==8 || style==9) ? 0 : saturate(mullion+.78*head);
+                    glazing=lerp(cover,pane*(1-divided),fine);
+                    paint=lerp(paint,glass,glazing);
+                    half ledge=rule(st.y+.469,.032,pixel.y)*fine;
+                    paint=lerp(paint,lining,ledge*.69);
+                    if(style==1 || style==5 || style==6 || style==7)
+                    {
+                        half projecting=style==1 ? step(.5,frac(floor(coord.y)*.5)) : 1;
+                        half rail=rule(st.y+.188,.021,pixel.y);
+                        half picket=rule(frac(st.x*10)-.5,.06,pixel.x*10)*rule(st.y+.28,.094,pixel.y);
+                        half3 enamel=(style==5 || style==7) ? lining : half3(.16,.23,.26);
+                        paint=lerp(paint,enamel,saturate(rail+picket)*projecting*fine);
+                        paint*=1-.118*projecting*fine*rule(st.y-.405,.056,pixel.y);
+                    }
+                }
+                // A room stays assigned to the same light circuit at night.
+                float circuit=salt(floor(coord*float2(.333,.5))+floor(paint.bg*4));
+                half activeBank=smoothstep(.45,.58,circuit);
+                glow=glazing*lerp(.06+.82*activeBank,(.16+.91*activeBank)*smoothstep(.26,.44,room),fine);
+                if(style>=7 || style==5)
+                {
+                    float2 bands=coord/float2(4,5);
+                    float2 px=pixel/float2(4,5);
+                    float2 local=frac(bands+.5)-.5;
+                    half rib=rule(local.x,.061,px.x)*(1-smoothstep(.28,.68,px.x));
+                    half belt=rule(local.y,.061,px.y)*(1-smoothstep(.24,.71,px.y));
+                    half trim=variant<.55 ? rib : belt;
+                    half3 stone=variant<.32 ? half3(.97,.88,.74) : half3(.862,.905,.913);
+                    paint*=1-.31*rule(local.y+.095,.04,px.y)*fine;
+                    paint=lerp(paint,stone,trim*.67);
+                    glow*=1-trim;
+                    glazing*=1-trim;
+                }
+                // Painted shop fascias and the slightly recessed lower floor
+                // continue around street corners beyond the near mesh.
+                float street=1-smoothstep(2.86,3.14,wp.y);
+                half3 sign=variant<.26 ? half3(.084,.35,.323) : variant<.48 ?
+                           half3(.76,.201,.129) : variant<.68 ? half3(.163,.279,.385) : half3(.91,.558,.153);
+                half fascia=rule(wp.y-2.65,.32,raw.y);
+                paint=lerp(paint,sign,street*saturate(.77*(1-glazing)+fascia));
+                glow+=street*glazing*.35;
+                paint*=lerp(.78,1,saturate(wp.y*.14));
+                half aerial=saturate(wp.y*.0028);
+                paint=lerp(paint,half3(.72,.862,.925),aerial*.063);
+            }
+
+            half3 roof(float3 wp,half3 paint,float code)
+            {
+                float2 p=wp.xz;
+                float2 footprint=fwidth(p);
+                float scale=max(footprint.x,footprint.y);
+                half close=1-smoothstep(.17,1.48,scale);
+                if(code==12)
+                {
+                    half seam=rule(frac(p.x*.77)-.5,.036,footprint.x*.77);
+                    paint=lerp(paint,paint*.72,seam*close);
+                }
+                else if(code==13)
+                {
+                    half tile=rule(frac(p.y*2.06)-.5,.092,footprint.y*2.06);
+                    paint*=1-.16*tile*close;
+                }
+                else if(code==14 || code==15)
+                {
+                    float2 grid=frac(p/7)-.5;
+                    half seam=max(rule(grid.x,.012,footprint.x/7),rule(grid.y,.012,footprint.y/7));
+                    paint*=1+(.083*(salt(floor(p/7))-.5)-.16*seam)*(1-smoothstep(1.2,5.1,scale));
+                }
+                else if(code==16)
+                {
+                    float2 q=p*.056;
+                    float2 i=floor(q),f=smoothstep(0,1,frac(q));
+                    float grass=lerp(lerp(salt(i),salt(i+float2(1,0)),f.x),
+                                     lerp(salt(i+float2(0,1)),salt(i+1),f.x),f.y);
+                    paint*=.893+.197*grass;
+                }
+                half grain=salt(floor(p*2.21));
+                return paint*(1+(grain-.5)*.085*close);
+            }
+
+            half3 pavement(float2 uv,half3 payload,float code)
+            {
+                float x=uv.x-.5;
+                float w=max(fwidth(x),.0001);
+                float repeats=payload.r>.998 ? floor(payload.b*255+.5) : payload.r*21.25;
+                float phase=uv.y*repeats+payload.g;
+                float dy=fwidth(phase);
+                half detail=1-smoothstep(.094,.39,w);
+                if(code==21)
+                {
+                    half tracks=rule(abs(x)-.304,.042,w);
+                    half ties=rule(frac(phase*6)-.5,.134,dy*6);
+                    return lerp(half3(.509,.484,.437)*(1-.229*ties*detail),half3(.263,.284,.31),tracks);
+                }
+                half3 tar=code==17 ? half3(.417,.438,.456) : half3(.335,.382,.42);
+                half curb=rule(abs(x)-.478,.02,w);
+                half paint=rule(abs(x)-.432,.015,w);
+                half stripe=rule(frac(phase)-.5,.228,dy);
+                half white=code==17 ? 0 : paint;
+                half yellow=0;
+                if(code==18) white+=rule(x,.012,w)*stripe;
+                if(code==19 || code==20)
+                {
+                    white+=rule(abs(x)-.228,.009,w)*stripe;
+                    yellow=rule(abs(x)-.017,.008,w);
+                }
+                tar=lerp(tar,half3(.832,.819,.744),curb*detail);
+                tar=lerp(tar,half3(.989,.98,.872),saturate(white)*detail);
+                return lerp(tar,half3(.968,.751,.35),yellow*detail);
+            }
+
+            half4 frag(v2f i):SV_Target
+            {
+                half3 n=i.norm;
+                float code=floor(i.tag.z+.5);
+                half3 paint=i.tint.rgb;
+                half glow=i.tint.a;
+                half glazing=0;
+                if(code>=1 && code<=11) facade(i.wp,n,i.tag.xy,code,paint,glazing,glow);
+                else if(code>=12 && code<=16) paint=roof(i.wp,paint,code);
+                else if(code==23)
+                {
+                    // Fit a run of dormers into the sloping zinc roof strip.
+                    float2 uv=i.tag.xy;
+                    float span=fwidth(dot(i.wp.xz,float2(-n.z,n.x)))/max(.000001,fwidth(uv.x));
+                    float bay=uv.x*clamp(floor(span/3.82+.5),1,128);
+                    float x=frac(bay)-.5;
+                    float w=max(fwidth(bay),.0001),h=max(fwidth(uv.y),.0001);
+                    half fine=1-smoothstep(.23,.82,w);
+                    half frame=rule(x,.23,w)*rule(uv.y-.48,.32,h);
+                    half cap=rule(x,.268,w)*rule(uv.y-.815,.05,h);
+                    half pane=rule(x,.159,w)*rule(uv.y-.472,.25,h);
+                    paint*=1-.16*rule(frac(bay*5)-.5,.04,w*5)*fine;
+                    paint=lerp(paint,half3(.85,.81,.72),saturate(frame+cap)*fine);
+                    glazing=pane*fine;
+                    paint=lerp(paint,half3(.116,.212,.258),glazing);
+                    glow=glazing*step(.48,salt(floor(i.wp.xz*.2)));
+                }
+                else if(code>=17) paint=pavement(i.tag.xy,paint,code);
+
+                half shadow=SHADOW_ATTENUATION(i);
+                half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
+                half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
+                half3 indirect=lerp(half3(.368,.384,.477),half3(.681,.728,.821),sky)*ao;
+                half sun=saturate(dot(n,_WorldSpaceLightPos0.xyz))*shadow;
+                half3 direct=lerp(half3(.722,.587,.412),half3(.86,.38,.16),_Dusk)*sun;
+                half3 lit=indirect*lerp(1,half3(.81,.67,.72),_Dusk)+direct;
+                // Roll off the brightest stone and metal before display clipping.
+                lit=min(lit,1.0)+max(lit-1,0)*.42;
+                half3 color=paint*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
+
+                if(glazing>.01)
+                {
+                    half3 v=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+                    half3 reflected=reflect(-v,n);
+                    half rim=1-saturate(dot(v,n));
+                    half band=smoothstep(-.53,.69,reflected.y+saturate(i.wp.y*.006)*.48);
+                    half3 skyTint=lerp(half3(.14,.28,.39),half3(.812,.923,.987),band);
+                    color=lerp(color,skyTint,glazing*(.071+.172*rim*rim+.101*band)*(1-_Night));
+                    half sheen=pow(saturate(dot(reflected,_WorldSpaceLightPos0.xyz)),36);
+                    color+=half3(1,.89,.66)*sheen*glazing*.39*shadow*(1-_Night);
+                }
+                half3 lamp=half3(1,.736,.401);
+                if(code>=1 && code<=11)
+                    lamp=lerp(half3(1,.55,.205),half3(.857,.915,1),saturate((i.tint.b-i.tint.r)*2+.31));
+                color+=glow*(_Night+_Dusk*.16)*lamp;
+                if(code>=17 && code<=20)
+                    color+=half3(.43,.218,.062)*(_Night+_Dusk*.25)*(.47+.44*cos((i.wp.x+i.wp.z)*.23));
+                color=planning(color,i.wp);
+                return half4(haze(color,i.wp),1);
+            }
+            ENDCG
+        }
+        UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
+    }
+}

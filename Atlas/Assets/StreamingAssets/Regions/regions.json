@@ -1,0 +1,146 @@
+{
+  "source": "https://tiles.openfreemap.org/planet/20261220_080001_pt/{z}/{x}/{y}.pbf",
+  "license": "ODbL 1.0",
+  "regions": [
+    {
+      "name": "Tokyo",
+      "buildingGroups": 1023,
+      "city": 9,
+      "buildings": 129819,
+      "roadLines": 16390,
+      "railLines": 695,
+      "parks": 2270,
+      "footpaths": 12372,
+      "occupiedLots": 58245,
+      "roadLots": 88526,
+      "roadLabels": 867,
+      "residents": 108927,
+      "bytes": 23155606,
+      "center": [
+        35.6811,
+        139.7561
+      ],
+      "maxHeight": 326.0
+    },
+    {
+      "name": "Barcelona",
+      "buildingGroups": 9249,
+      "city": 10,
+      "buildings": 116171,
+      "roadLines": 13340,
+      "railLines": 189,
+      "parks": 4365,
+      "footpaths": 19760,
+      "occupiedLots": 50212,
+      "roadLots": 73015,
+      "roadLabels": 2368,
+      "residents": 94095,
+      "bytes": 27651359,
+      "center": [
+        41.3939,
+        2.1648
+      ],
+      "maxHeight": 170.0
+    },
+    {
+      "name": "Dubai",
+      "buildingGroups": 365,
+      "city": 11,
+      "buildings": 28288,
+      "roadLines": 10998,
+      "railLines": 4,
+      "parks": 794,
+      "footpaths": 3299,
+      "occupiedLots": 22191,
+      "roadLots": 61133,
+      "roadLabels": 453,
+      "residents": 41499,
+      "bytes": 13298766,
+      "center": [
+        25.198,
+        55.273
+      ],
+      "maxHeight": 710.0
+    },
+    {
+      "name": "Paris",
+      "buildingGroups": 1700,
+      "city": 5,
+      "buildings": 84381,
+      "roadLines": 15290,
+      "railLines": 1347,
+      "parks": 5307,
+      "footpaths": 26932,
+      "occupiedLots": 59322,
+      "roadLots": 79371,
+      "roadLabels": 3480,
+      "residents": 111019,
+      "bytes": 27162148,
+      "center": [
+        48.859,
+        2.326
+      ],
+      "maxHeight": 300.0
+    },
+    {
+      "name": "San Francisco",
+      "buildingGroups": 824,
+      "city": 6,
+      "buildings": 53705,
+      "roadLines": 9391,
+      "railLines": 246,
+      "parks": 994,
+      "footpaths": 11284,
+      "occupiedLots": 37207,
+      "roadLots": 47769,
+      "roadLabels": 762,
+      "residents": 69672,
+      "bytes": 19093235,
+      "center": [
+        37.7849,
+        -122.4116
+      ],
+      "maxHeight": 326.0
+    },
+    {
+      "name": "New York",
+      "buildingGroups": 1829,
+      "city": 7,
+      "buildings": 62811,
+      "roadLines": 10479,
+      "railLines": 310,
+      "parks": 3501,
+      "footpaths": 13374,
+      "occupiedLots": 39376,
+      "roadLots": 62141,
+      "roadLabels": 863,
+      "residents": 73555,
+      "bytes": 18680706,
+      "center": [
+        40.747,
+        -73.986
+      ],
+      "maxHeight": 541.0
+    },
+    {
+      "name": "London",
+      "buildingGroups": 1408,
+      "city": 8,
+      "buildings": 81375,
+      "roadLines": 24066,
+      "railLines": 1221,
+      "parks": 4019,
+      "footpaths": 19117,
+      "occupiedLots": 47211,
+      "roadLots": 78645,
+      "roadLabels": 5117,
+      "residents": 88489,
+      "bytes": 21935185,
+      "center": [
+        51.5102,
+        -0.1076
+      ],
+      "maxHeight": 310.0
+    }
+  ]
+}

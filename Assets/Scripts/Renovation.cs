@@ -1,0 +1,145 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Grid;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        Footprint draft;
+        byte draftLayout,draftTurns;
+        bool improve,grow;
+        bool Editing=>panel==Panel.Renovate && selected>=0;
+        bool CanEdit(int i)=>i>=0 && tiles[i].kind>=Kind.Homes && !Bay.Protected(i) && !view.fair.Has(i);
+
+        void BeginRenovation(){
+            if(!CanEdit(selected))return;
+            noticeEnd=0;
+            var t=tiles[selected];
+            ExitDetail();panel=Panel.Renovate;
+            draft=Footprint.At(selected,t);
+            draftLayout=t.layout;draftTurns=t.turns;draftWings=t.wings;
+            designMode=false;dragPart=Grip.None;
+            improve=grow=false;
+            Cancel();
+        }
+        Footprint Expansion(){
+            return anchor>=0 && hover>=0?draft.Include(anchor).Include(hover):draft;
+        }
+        // Always start with the live building. The city can keep running while
+        // the player is comparing designs, with no rollback of residents or age.
+        Tile Proposal(Footprint site,out int cost,out string error){
+            var old=tiles[selected];
+            var t=old;
+            cost=0;
+            error=CheckSite(site,selected);
+            if(error!=null)return old;
+            t=site.SizeTile(t,selected);
+            t.layout=draftLayout;t.turns=draftTurns;t.wings=draftWings;
+            t.mapped=false;
+            bool complete=t.build==0 && (!Zoned(t.kind) || t.level>0);
+            if(complete && improve && t.quality<3)t.quality++;
+            if(complete && grow && Zoned(t.kind) && t.level<5){t.level++;t.age=0;}
+            int basis=Catalog.Price(t);
+            cost=basis-Catalog.Price(old);
+            if(t.quality!=old.quality)cost+=Max(150,basis/3)*t.quality;
+            if(t.level!=old.level)cost+=Max(180,basis/2)*t.level;
+            bool redesigned=!t.wings.Same(old.wings);
+            if(t.layout!=old.layout || t.turns!=old.turns || redesigned)cost+=Max(40,basis/10);
+            if(redesigned && t.wings.Custom){
+                int extra=Max(0,t.wings.Area(t)-WingPlan.From(old).Area(old));
+                cost+=Max(20,t.wings.Count*25)+extra*(Zoned(t.kind)?1:2);
+            }
+            if((old.wings.Custom || old.mapped) && t.kind==Kind.Homes && t.people>Catalog.Capacity(t))
+                error="Add space for "+old.people+" residents";
+            if(old.wings.Custom && Catalog.FilledJobs(t)>Catalog.JobCapacity(t))
+                error="Add space for "+Catalog.FilledJobs(t)+" workers";
+            if(old.mapped)cost+=basis;
+            if(cost>wallet.Money)error="Insufficient funds";
+            return t;
+        }
+        void ShowExpansion(){
+            var site=Expansion();
+            var plan=Proposal(site,out price,out problem);
+            if(!Architecture.Outdoor(plan) && site.Fits && CheckSite(site,selected)==null)
+                view.ShowDraft(selected,plan);
+            else view.ClearDraft();
+            if(problem==null && !Designing)ShowReach(site,plan);
+            Outline(site);
+            if(Designing)return;
+            ShadeSite(site,problem==null?Solid(0x62efd3,150):Solid(0xff654c,159));
+            ShadeSite(Footprint.At(selected,tiles[selected]),Solid(0x56e3df,69));
+        }
+        void ApplyRenovation(){
+            var plan=Proposal(draft,out int cost,out string error);
+            if(error!=null || cost==0){Notify(error??"Choose a change first");return;}
+            panel=Panel.Inspect;
+            ChargeSite(draft,selected,plan,cost);
+            Notify("Building updated    ·    "+draft.Dimensions+" tiles");
+        }
+        void RenovationSheet(float x,float y){
+            if(!CanEdit(selected)){Close();return;}
+            var old=tiles[selected];
+            bool zone=Zoned(old.kind);
+            var site=Expansion();
+            var t=Proposal(site,out int cost,out string error);
+            bool complete=t.build==0 && (!Zoned(t.kind) || t.level>0);
+            Card(R(x,y,351,578));
+            Icon((int)t.kind,x+32,y+30,23,Palette((int)t.kind));
+            Txt(R(x+54,y+11,241,36),old.mapped?"Redevelop lot":"Improve building",19,White,true);
+            if(Sym(R(x+299,y+10,38,38),24,"Cancel changes")){InspectLot(selected);return;}
+            x+=20;y+=59;
+            Fill(R(x,y,311,193),Soft,13);
+            if(Event.current.type==EventType.Repaint){
+                var model=t;model.build=0;model.level=Max(1,model.level);
+                var picture=cards.Study(model,0,StyleSeed(selected%N,selected/N),view.LotFacing(selected,t));
+                GUI.DrawTexture(R(x+50,y+1,211,Architecture.Outdoor(t)?191:149),picture,ScaleMode.ScaleToFit,true);
+            }
+            if(Sym(R(x+6,y+148,36,37),26,"Turn building left")){draftTurns=(byte)((draftTurns+3)%4);Preview();}
+            if(Sym(R(x+269,y+148,36,37),36,"Turn building right")){draftTurns=(byte)((draftTurns+1)%4);Preview();}
+            if(!Architecture.Outdoor(t) && Button(R(x+76,y+151,159,34),"Design wings",true)){StartDesigner();return;}
+            y+=200;
+            Txt(R(x,y,102,28),"Footprint",14,Muted,true);
+            Txt(R(x+99,y,136,28),site.Dimensions+" tiles",15,Mint,true);
+            if(Button(R(x+236,y,75,28),"Reset")){BeginRenovation();return;}
+            y+=31;
+            Txt(R(x,y,311,24),draftWings.Custom?"Custom plan   ·   Drag on map to expand.":"Drag on the map to expand in any direction.",13,Muted);
+            y+=31;
+            bool outdoor=Architecture.Outdoor(t);
+            for(int i=0;i<3;i++){
+                string layout=outdoor?(i==0?"Central":i==1?"Side path":"Grove"):(i==0?"Block":i==1?"L-wing":"Courtyard");
+                if(Button(R(x+i*106,y,99,34),layout,!draftWings.Custom && draftLayout==i)){draftWings=default;draftLayout=(byte)i;Preview();}
+            }
+            y+=46;
+            void Option(Rect r,string title,ref bool active,bool enabled){
+                if(!enabled){Fill(r,Soft,9);Txt(r,title,13,Muted,true,1);return;}
+                if(Button(r,title,active)){
+                    active=!active;
+                    Preview();
+                }
+            }
+            Option(R(x,y,zone?151:311,36),old.quality>=3?"Fully upgraded":"Upgrade  "+t.quality+" / 3",ref improve,complete && old.quality<3);
+            if(zone)Option(R(x+160,y,151,36),old.level>=5?"Max level":"Grow  ·  Lv "+t.level,ref grow,complete && old.level<5);
+            y+=41;
+            string benefit=!complete?"Upgrades unlock on completion.":zone?"Each upgrade adds 5 value and 4 mood.":"Monthly upkeep    $"+Catalog.Upkeep(old)+"  →  $"+Catalog.Upkeep(t);
+            Txt(R(x,y,311,22),benefit,13,Muted);
+            y+=31;
+            Fill(R(x,y,311,1),Line);y+=8;
+            Txt(R(x,y,83,22),"Current",13,Muted);
+            Txt(R(x+75,y,236,22),Output(old),14,White,true,2);
+            y+=24;
+            Txt(R(x,y,83,22),"Planned",13,Muted);
+            Txt(R(x+75,y,236,22),Output(t),14,Mint,true,2);
+            y+=24;
+            Txt(R(x,y,311,23),error??(old.mapped?"Replaces all mapped parts at this address.":cost>0?"Changes take effect immediately.":"Choose a layout, upgrade or expansion."),13,error!=null?Rose:old.mapped?Gold:Muted);
+            y+=29;
+            if(Button(R(x,y,89,38),"Back")){InspectLot(selected);return;}
+            var apply=R(x+98,y,213,38);
+            if(error==null && cost>0){
+                if(Button(apply,(old.mapped?"Replace":"Apply")+"   ·   $"+cost.ToString("N0"),true))ApplyRenovation();
+            }else{
+                Fill(apply,Soft,9);Txt(apply,cost>0?"Apply   ·   $"+cost.ToString("N0"):"Apply changes",14,Muted,true,1);
+            }
+        }
+    }
+}

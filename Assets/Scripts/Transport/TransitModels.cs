@@ -1,0 +1,121 @@
+using UnityEngine;
+using static Haven.Geo;
+
+namespace Haven
+{
+    // Small reusable meshes, modelled at real scale with local +Z forward.
+    // Materials and per-instance draws are shared across the entire city.
+    internal static class TransitModels
+    {
+        public const int Pedestrian = 8;
+        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Count=Standing+8;
+
+        static readonly int[] Paint = {
+            0xf8f2e2, 0xe55d42, 0x4b839a, 0xd8ddda, 0xe9a733, 0x334958,
+            0xf3efe0, 0xf4d3a2
+        };
+        static readonly Color32 White=C(0xfff7e3);
+        static readonly Color32 Alloy=C(0xabb3b1);
+        static readonly Color32 Glass=C(0x274354);
+        static readonly Color32 Tyre=C(0x26343c);
+        static readonly Color32 Headlamp=C(0xffefbe,235);
+        static readonly Color32 Tail=C(0xee492f,170);
+
+        public static Mesh[] Build()
+        {
+            var result = new Mesh[Count];
+            var g = new Geo();
+            for(int i=0;i<Count;i++)
+            {
+                g.Clear();
+                if(i>=Standing)StreetPeople.Build(g,i-Standing,StreetPeople.Standing);
+                else if(i>=PersonDetail){
+                    int pose=i-PersonDetail;
+                    StreetPeople.Build(g,pose/WalkFrames,pose%WalkFrames);
+                }
+                else if(i>=CarDetail)StreetVehicles.Build(g,i-CarDetail);
+                else if (i<Pedestrian) Vehicle(g,i);
+                else Walker(g,i-Pedestrian);
+                result[i]=g.Bake();
+                result[i].name="Transit "+i;
+                result[i].UploadMeshData(true);
+            }
+            return result;
+        }
+
+        static void Vehicle(Geo g,int variant)
+        {
+            bool cab=Bay.World==7 && (variant==3 || variant==4);
+            Color32 paint=cab?C(0xffbc12):C(Paint[variant]);
+            bool commercial=variant>=6;
+            bool compact=variant==0 || variant==2 || variant==4;
+            float w=commercial?2.03f:1.79f;
+            float l=commercial?5.32f:compact?3.86f:4.41f;
+            float h=commercial?.98f:.81f;
+            float r=commercial?.39f:.306f;
+            float axle=l*.322f;
+            g.Box(0,.26f,0,w*.86f,.24f,l*.95f,Tyre);
+            g.Box(0,(.23f+h)*.5f,0,w,h-.23f,l,paint);
+            g.Box(0,.39f,0,w+.015f,.135f,l+.054f,commercial?Alloy:paint);
+            if(commercial)
+            {
+                Color32 stripe=variant==6?C(0xe5703a):C(0x477e84);
+                g.Box(0,1.51f,-.86f,w+.04f,1.68f,3.48f,paint);
+                g.Box(0,1.65f,-.86f,w+.055f,.38f,3.5f,stripe);
+                g.Box(0,1.49f,1.54f,w*.937f,1.08f,1.35f,Glass);
+                g.Box(0,2.02f,1.55f,w*.953f,.16f,1.42f,paint);
+                g.Box(0,1.5f,-2.618f,.092f,1.45f,.04f,Alloy);
+            }
+            else
+            {
+                // Raked windscreen and rear glass, with a longer roof on hatchbacks.
+                float baseX=w*.468f, roofX=w*.409f;
+                float aft=compact?-1.64f:-1.57f;
+                float back=compact?-1.38f:-.91f;
+                float top=compact?1.5f:1.34f;
+                Vector3 a=new Vector3(-baseX,h,aft), b=new Vector3(baseX,h,aft);
+                Vector3 c=new Vector3(-baseX,h,1.19f), d=new Vector3(baseX,h,1.19f);
+                Vector3 e=new Vector3(-roofX,top,back), f=new Vector3(roofX,top,back);
+                Vector3 j=new Vector3(-roofX,top,.53f), k=new Vector3(roofX,top,.53f);
+                g.Quad(a,e,f,b,Glass); g.Quad(d,k,j,c,C(0x537584));
+                g.Quad(a,c,j,e,Glass); g.Quad(b,f,k,d,Glass);
+                g.Box(0,top,(back+.53f)/2,roofX*2+.045f,.097f,.55f-back,paint);
+                g.Box(0,(h+top)*.5f,-.34f,baseX*2-.065f,top-h,.12f,paint);
+                if(cab){
+                    g.Box(0,top+.17f,-.28f,.78f,.26f,.42f,Headlamp);
+                    g.Box(0,.66f,0,w+.02f,.105f,1.92f,Tyre);
+                }
+            }
+            for(int s=-1;s<=1;s+=2)
+            {
+                float x=w*.344f*s;
+                g.Box(x,h-.165f,l*.5f,w*.182f,.185f,.065f,Headlamp);
+                g.Box(x,h-.165f,-l*.5f,w*.175f,.18f,.075f,Tail);
+                for(int j=-1;j<=1;j+=2)
+                {
+                    g.Box((w*.5f-.075f)*s,r,axle*j,.23f,2*r,r*1.87f,Tyre);
+                    g.Box((w*.5f+.043f)*s,r,axle*j,.042f,1.09f*r,1.09f*r,Alloy);
+                }
+            }
+        }
+
+        static readonly int[] Shirts={0xe9a12f,0xe35d54,0x299791,0x315178,0xeee9db,0x914878,0x48c2be,0xb26041};
+        static readonly int[] Skin={0xda8e62,0x99593e,0xffc59a,0xd89467,0x8b4f38,0xeda27c,0xbf754d,0xf2bb8a};
+        static void Walker(Geo g,int k)
+        {
+            int style=k>>1;
+            Color32 shirt=C(Shirts[style]);
+            int stride=(k&1)==0?-1:1;
+            g.Box(0,1.045f,0,.42f,.62f,.277f,shirt);
+            g.Box(0,1.528f,.015f,.304f,.355f,.303f,C(Skin[style]));
+            g.Box(0,1.67f,0,.327f,.152f,.336f,style==7?Alloy:Tyre);
+            for(int side=-1;side<=1;side+=2)
+            {
+                float t=.142f*side*stride;
+                g.Beam(new Vector3(side*.11f,.78f,0),new Vector3(side*.125f,.018f,t),.16f,Tyre);
+                g.Beam(new Vector3(side*.24f,1.32f,0),new Vector3(side*.274f,.77f,-t),.124f,shirt);
+            }
+        }
+
+    }
+}

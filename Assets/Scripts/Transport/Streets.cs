@@ -1,0 +1,485 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Geo;
+
+namespace Haven
+{
+    // Direction bits run clockwise, north (positive z) first. The traffic graph
+    // and mesh generator share these links so junctions agree with vehicle paths.
+    public static class Streets
+    {
+        internal const float Surface = .075f;
+        const float Edge = 3.6f;
+        const float Paint = Surface + .018f;
+        const int N = 1, E = 2, S = 4, W = 8;
+        static readonly Color32 Road = C(0x56606a);
+        static readonly Color32 Line = C(0xf5f3de);
+        static readonly Color32 Median = C(0xf7d18b);
+        static readonly Color32 Curb = C(0xeee2c9);
+        static readonly Color32 Pavement = C(0xcac5b5);
+        static readonly Color32 Metal = C(0x3e535b);
+
+        internal static int Links(Tile[] map, int x, int z)
+        {
+            return (Grid.At(map,x,z+1)==Kind.Road ? N : 0)
+                 | (Grid.At(map,x+1,z)==Kind.Road ? E : 0)
+                 | (Grid.At(map,x,z-1)==Kind.Road ? S : 0)
+                 | (Grid.At(map,x-1,z)==Kind.Road ? W : 0);
+        }
+
+        internal static bool Intersection(int mask)
+        {
+            // Three or more arms.
+            int rest = mask & (mask - 1);
+            return (rest & (rest - 1)) != 0;
+        }
+
+        public static void Draw(Geo g, Tile[] map, int x, int z)
+        {
+            int mask = Links(map,x,z);
+            ref Tile tile=ref map[Grid.Index(x,z)];
+            if(Curves.Curved(tile))
+            {
+                Curves.Draw(g,map,Grid.Index(x,z),mask);
+                return;
+            }
+            bool bridge = tile.land == Land.Sea;
+            bool straight = mask == (N|S) || mask == (E|W);
+            bool crossing = Intersection(mask);
+            uint seed = Hash((uint)(Grid.Index(x,z) + 845));
+            float yaw = g.yaw;
+
+            if (bridge)
+            {
+                Bridge(g,map,x,z,mask,straight);
+                g.yaw = 0;
+            }
+            else
+            {
+                // Pale pedestrian apron continues to each building's plot.
+                g.Box(0,-.015f,0,16,.14f,16,Pavement);
+            }
+
+            if (straight)
+            {
+                g.yaw = mask == (N|S) ? 0 : 90;
+                Flat(g,-Edge,-8,Edge,8,Surface,Road);
+                if (!g.low)
+                {
+                    for(int j=-6;j<8;j+=4)
+                        Flat(g,-.078f,j-1,.078f,j+1,Paint,Median);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        g.Box((Edge+.12f)*s,.111f,0,.24f,.142f,16,Curb);
+                        Flat(g,3.26f*s-.066f,-8,3.26f*s+.066f,8,Paint,Line);
+                        if(!bridge)
+                        {
+                            Flat(g,5.85f*s-.055f,-8,5.85f*s+.055f,8,.071f,Curb);
+                            // Expansion joints in the sandstone paving.
+                            for(int j=-6;j<8;j+=4)
+                                Flat(g,5.3f*s-1.44f,j,5.3f*s+1.44f,j+.04f,.063f,C(0xbab6aa));
+                        }
+                    }
+                }
+                if (!bridge && tile.busMask==0 && !tile.metroStop) Boulevard(g,seed);
+            }
+            else
+            {
+                Flat(g,-Edge,-Edge,Edge,Edge,Surface,Road);
+                for(int q=0;q<4;q++)
+                {
+                    g.yaw = q * 90;
+                    bool forward = (mask & (1<<q))!=0;
+                    bool right = (mask & (1<<((q+1)&3)))!=0;
+                    if(forward)
+                    {
+                        Flat(g,-Edge,Edge,Edge,8,Surface,Road);
+                        if(!g.low)
+                        {
+                            if(crossing) Crosswalk(g);
+                            else
+                            {
+                                Flat(g,-.078f,5,.078f,7,Paint,Median);
+                                Flat(g,-.078f,.4f,.078f,2.45f,Paint,Median);
+                            }
+                        }
+                    }
+                    if (!g.low)
+                    {
+                        if(forward && right) Fillet(g);
+                        else
+                        {
+                            if(!right) g.Box(Edge+.12f,.111f,forward?4:Edge*.5f,.24f,.142f,forward?8:Edge,Curb);
+                            if(!forward) g.Box(right?4:Edge*.5f,.111f,Edge+.12f,right?8:Edge,.142f,.24f,Curb);
+                        }
+                        if(forward && crossing)
+                        {
+                            // Pedestrian crossing beacon on the approach.
+                            g.Box(-4.08f,1.32f,5.55f,.108f,2.6f,.108f,Metal);
+                            g.Box(-4.08f,2.71f,5.55f,.32f,.32f,.32f,C(0xffba39,165));
+                        }
+                    }
+                    if(bridge) continue;
+                    if (!right && !forward)
+                    {
+                        Flat(g,4.55f,4.55f,7.68f,7.68f,.07f,C(0x90b865));
+                        g.Tree(new Vector3(6,.06f,6),5.1f,(int)(seed>>3)+q);
+                    }
+                    if(!g.low && (q==0 || (q==2 && crossing))) Light(g,5.85f,5.8f);
+                }
+            }
+            g.yaw = yaw;
+        }
+
+        static void Flat(Geo g,float x1,float z1,float x2,float z2,float y,Color32 color)
+        {
+            g.Quad(new Vector3(x1,y,z1),new Vector3(x1,y,z2),
+                   new Vector3(x2,y,z2),new Vector3(x2,y,z1),color);
+        }
+
+        // A segmented quarter-circle carries the kerb around a corner. The
+        // asphalt fan meets the two rectangular arms without overlapping them.
+        static void Fillet(Geo g)
+        {
+            const float radius=1.75f;
+            const float c=Edge+radius;
+            Vector3 pivot=new Vector3(c,Surface,c);
+            Vector3 mid=new Vector3(Edge,Surface,Edge);
+            Vector3 a=pivot-Vector3.right*radius;
+            Vector3 b=a+Vector3.right*.24f;
+            Vector3 lift=Vector3.up*.107f;
+            for(int i=1;i<=4;i++)
+            {
+                float arc=i*Mathf.PI/8;
+                Vector3 v=new Vector3(Mathf.Cos(arc),0,Mathf.Sin(arc));
+                Vector3 p=pivot-v*radius, t=p+v*.24f;
+                g.Tri(mid,a,p,Road);
+                g.Quad(a,a+lift,p+lift,p,Curb);
+                g.Quad(a+lift,b+lift,t+lift,p+lift,Curb);
+                g.Quad(b,t,t+lift,b+lift,Curb);
+                a=p; b=t;
+            }
+            float length=8-c;
+            g.Box(Edge+.12f,.111f,8-.5f*length,.24f,.142f,length,Curb);
+            g.Box(8-.5f*length,.111f,Edge+.12f,length,.142f,.24f,Curb);
+        }
+
+        static void Crosswalk(Geo g)
+        {
+            for(int i=-5;i<=5;i++)
+                Flat(g,i*.61f-.168f,5.6f,i*.61f+.168f,7.09f,Paint,Line);
+            Flat(g,-3.25f,7.53f,-.10f,7.75f,Paint,Line);
+        }
+
+        static void Boulevard(Geo g,uint seed)
+        {
+            // Alternate shade trees, small planted beds and lanterns. Keep the
+            // inner two metres of pavement free of obstacles for foot traffic.
+            float yaw=g.yaw;
+            for(int s=0;s<2;s++)
+            {
+                g.yaw=yaw+s*180;
+                uint k=Hash(seed+(uint)s);
+                float offset=(k&1)==0 ? 3.8f:-3.8f;
+                if((k>>2)%6!=1)
+                {
+                    Flat(g,5.99f,offset-2.36f,7.78f,offset+2.36f,.073f,C(0x91b764));
+                    g.Tree(new Vector3(6.85f,.068f,offset),4.3f+(k%19)*.119f,(int)(k>>1));
+                }
+                if(g.low) continue;
+                if((k&3)==0)
+                {
+                    // Slatted wood bench facing the street.
+                    for(int i=-1;i<=1;i+=2)
+                        g.Box(6.64f,.25f,-offset+i*.66f,.51f,.38f,.095f,Metal);
+                    g.Box(6.64f,.48f,-offset,.6f,.11f,1.87f,C(0xb7713f));
+                    g.Box(6.89f,.74f,-offset,.095f,.49f,1.87f,C(0xc27f4d));
+                }
+                if(s==0 && (k>>4)%3!=0) Light(g,4.14f,-offset);
+            }
+            g.yaw=yaw;
+        }
+
+        static void Light(Geo g,float x,float z)
+        {
+            g.Box(x,.41f,z,.24f,.8f,.24f,Metal);
+            g.Box(x,2.64f,z,.124f,5.15f,.124f,Metal);
+            g.Beam(new Vector3(x,5.14f,z),new Vector3(x-1.32f,5.52f,z),.125f,Metal);
+            g.Box(x-1.52f,5.49f,z,.82f,.17f,.36f,Metal);
+            g.Box(x-1.52f,5.38f,z,.75f,.085f,.31f,C(0xffdf9b,255));
+        }
+
+        static bool SameSpan(Tile[] map,int x,int z,int mask)
+        {
+            return Grid.At(map,x,z)==Kind.Road && map[Grid.Index(x,z)].land==Land.Sea
+                && !Curves.Curved(map[Grid.Index(x,z)]) && Links(map,x,z)==mask;
+        }
+
+        // Every tile computes its own position in a straight run. This keeps
+        // the same span geometry on either side of a chunk or LOD boundary.
+        static void Bridge(Geo g,Tile[] map,int x,int z,int mask,bool straight)
+        {
+            Color32 steel=C(0x496676);
+            Color32 balustrade=C(0xf1e4c9);
+            if (!straight)
+            {
+                g.Box(0,-.36f,0,16,.83f,16,Pavement);
+                g.Box(0,-2.7f,0,5,4,5,steel);
+                for(int q=0;q<4;q++)
+                {
+                    g.yaw=q*90;
+                    if((mask&(1<<q))==0)
+                        g.Box(0,.52f,7.82f,16,.95f,.26f,balustrade);
+                }
+                return;
+            }
+            bool east=mask==(E|W);
+            g.yaw=east?90:0;
+            int dx=east?1:0, dz=east?0:1;
+            int left=0,right=0;
+            while(SameSpan(map,x-(left+1)*dx,z-(left+1)*dz,mask)) left++;
+            while(SameSpan(map,x+(right+1)*dx,z+(right+1)*dz,mask)) right++;
+            int length=left+1+right;
+            if(Bay.World==1 || Bay.World==4)
+            {
+                RiverBridge(g,left,length,Bay.World==4);
+                return;
+            }
+            if(Bay.World==3)steel=C(0x474b50);
+            g.Box(0,-.34f,0,12.45f,.72f,16,steel);
+            g.Box(0,-.065f,0,12.6f,.24f,16,Pavement);
+            for(int side=-1;side<=1;side+=2)
+            {
+                g.Box(6.04f*side,.23f,0,.32f,.35f,16,balustrade);
+                g.Box(6.04f*side,1.1f,0,.16f,.14f,16,balustrade);
+                if(!g.low)
+                {
+                    for(int j=-7;j<=7;j+=2)
+                        g.Box(6.04f*side,.68f,j,.097f,.78f,.097f,steel);
+                    g.Box(6.04f*side,.75f,0,.09f,.08f,16,steel);
+                }
+            }
+
+            if(Bay.World==2 && !east && x==WorldCities.Landmark(2)%Grid.N && Mathf.Abs(z-WorldCities.Landmark(2)/Grid.N)<14)return;
+            // On long viaducts repeat the span in groups of about 8 tiles.
+            int spans=Mathf.Max(1,Mathf.RoundToInt(length/8f));
+            int section=left*spans/length;
+            int begin=(section*length+spans-1)/spans;
+            int end=((section+1)*length+spans-1)/spans;
+            int sectionSize=end-begin;
+            int slot=left-begin;
+            int first=sectionSize<6 ? sectionSize/2 : sectionSize/4;
+            int last=sectionSize<6 ? first : sectionSize-first-1;
+            bool tower=length>=4 && (slot==first || slot==last);
+            if(tower || (length<4 && slot%2==0))
+            {
+                g.Box(0,-1.86f,0,11.45f,2.42f,2.44f,C(0x9ca7aa));
+                g.Box(0,-.88f,0,12.4f,.58f,3.12f,balustrade);
+            }
+            if(!tower) return;
+            // Tapered vermilion portals, with pale stays radiating down to
+            // either side of the deck. Cap stay ends before the next portal.
+            float negative=slot==first ? slot*16+7f : (last-first)*8-1f;
+            float positive=slot==last ? (sectionSize-slot-1)*16+7f : (last-first)*8-1f;
+            if(Bay.World==3)
+            {
+                StoneSuspension(g,negative+1,positive+1,slot!=first,slot!=last);
+                return;
+            }
+            float h=Mathf.Clamp(Mathf.Max(negative,positive)*.69f,17,30);
+            Color32 red=C(0xd3553d), redCap=C(0xff8654);
+            for(int side=-1;side<=1;side+=2)
+            {
+                Vector3 foot=new Vector3(5.79f*side,-.60f,0);
+                Vector3 head=new Vector3(4.63f*side,h,0);
+                g.Beam(foot,head,1.27f,red);
+                g.Box(foot.x,.78f,0,1.55f,1.74f,1.85f,red);
+                g.Box(head.x,h,0,1.41f,.57f,1.41f,redCap);
+                g.Box(head.x,h+.43f,0,.34f,.37f,.34f,C(0xff4528,255));
+                for(int dir=-1;dir<=1;dir+=2)
+                {
+                    float reach=dir<0 ? negative:positive;
+                    int count=Mathf.Max(2,Mathf.RoundToInt(reach/5.3f));
+                    for(int i=0;i<count;i++)
+                    {
+                        float u=(i+1f)/count;
+                        Vector3 top=Vector3.Lerp(foot,head,.49f+.465f*u);
+                        Vector3 deck=new Vector3(5.79f*side,.32f,reach*u*dir);
+                        g.Beam(deck,top,.155f,balustrade);
+                    }
+                }
+            }
+            g.Box(0,h-.76f,0,9.4f,1.19f,1.19f,red);
+            g.Box(0,h*.452f,0,10.6f,.87f,1.01f,red);
+        }
+
+        // The river crossings sit close to the waterline. Segmental arches
+        // carry the deck, with stone cutwaters and lamps above each pier.
+        static void RiverBridge(Geo g,int slot,int length,bool london)
+        {
+            Color32 stone=C(london?0xb8a383:0xd3bc97);
+            Color32 trim=C(london?0x8bb39a:0xf5e1b9);
+            Color32 rail=C(london?0x427a64:0x524d46);
+            Color32 frame=C(london?0x29614e:0xb4966e);
+            Color32 bronze=C(london?0xd6a746:0xe3b55a);
+            g.Box(0,-.125f,0,12.73f,.36f,16,Pavement);
+            g.Box(0,-.31f,0,12.91f,.16f,16,frame);
+            g.Box(0,-1.47f,-7.99f,13.05f,2.67f,1.43f,stone);
+            for(int side=-1;side<=1;side+=2)
+            {
+                float x=side*6.36f;
+                int steps=g.low?6:12;
+                Vector3 a=new Vector3(x,-1.73f,-8);
+                for(int j=1;j<=steps;j++)
+                {
+                    float z=16f*j/steps-8;
+                    Vector3 b=new Vector3(x,-.44f-1.29f*Pow(z/8,2),z);
+                    g.Beam(a,b,london?.26f:.43f,london?frame:stone);
+                    if(!g.low)
+                    {
+                        if(london)
+                        {
+                            float rise=-.28f-a.y;
+                            g.Box(x,-.28f-rise*.5f,a.z,.19f,rise,.16f,rail);
+                            g.Beam(a+Vector3.right*(side*.13f),b+Vector3.right*(side*.13f),.085f,trim);
+                        }
+                        else
+                        {
+                            float rise=-.18f-(a.y+b.y)*.5f;
+                            g.Box(x,-.18f-rise*.5f,(a.z+b.z)*.5f,.31f,rise,15.7f/steps,stone);
+                        }
+                    }
+                    a=b;
+                }
+
+                float edge=side*6.13f;
+                g.Box(edge,.24f,0,.41f,.37f,16,london?rail:stone);
+                g.Box(edge,1.24f,0,.36f,.19f,16,london?frame:trim);
+                if(!g.low)
+                {
+                    for(int j=0;j<20;j++)
+                    {
+                        float z=-7.6f+j*.8f;
+                        if(london)
+                        {
+                            g.Box(edge,.8f,z,.13f,.88f,.094f,frame);
+                            g.Beam(new Vector3(edge,.51f,z-.36f),new Vector3(edge,1.08f,z),.083f,rail);
+                            g.Beam(new Vector3(edge,.51f,z+.36f),new Vector3(edge,1.08f,z),.083f,rail);
+                        }
+                        else
+                        {
+                            g.Box(edge,.81f,z,.225f,.8f,.235f,stone);
+                            g.Box(edge,.78f,z,.291f,.22f,.31f,trim);
+                        }
+                    }
+                    g.Box(edge,1.36f,0,.13f,.055f,16,london?bronze:stone);
+                }
+                for(int j=0;j<2;j++)
+                {
+                    float z=j==0?-7.96f:0;
+                    g.Box(edge,.79f,z,.72f,1.47f,.79f,london?frame:stone);
+                    g.Box(edge,1.47f,z,.93f,.22f,1.01f,trim);
+                    if(!g.low)g.Box(edge+side*.36f,.86f,z,.095f,.35f,.35f,bronze);
+                    if(j==0)
+                    {
+                        g.Cylinder(new Vector3(edge,-2.75f,z),1.46f,2.76f,stone,8,1.03f);
+                        g.Cylinder(new Vector3(edge,-.18f,z),1.17f,.42f,trim,8,1.2f);
+                    }
+                }
+                if(slot==length-1)g.Box(edge,.76f,7.72f,.79f,1.45f,.56f,london?rail:stone);
+                if((slot&1)==0 || length<3)
+                    Lantern(g,edge,-7.95f,london,rail,bronze);
+            }
+        }
+
+        static void Lantern(Geo g,float x,float z,bool london,Color32 iron,Color32 gilt)
+        {
+            g.Cylinder(new Vector3(x,1.5f,z),.28f,2.85f,iron,6,.118f);
+            g.Cylinder(new Vector3(x,1.73f,z),.32f,.16f,gilt,6);
+            g.Cylinder(new Vector3(x,3.86f,z),.22f,.15f,gilt,6);
+            for(int j=-1;j<=1;j++)
+            {
+                if(g.low && j!=0)continue;
+                float h=j==0?5.12f:4.48f;
+                Vector3 bottom=new Vector3(x,h,z+j*1.04f);
+                g.Beam(new Vector3(x,4.03f,z),bottom,.118f,iron);
+                g.Cylinder(bottom,.31f,.15f,gilt,6);
+                g.Cylinder(bottom+Vector3.up*.15f,.25f,.6f,C(0xffe6aa,255),6,london?.28f:.38f);
+                g.Cylinder(bottom+Vector3.up*.75f,.43f,.35f,iron,6,.035f);
+                if(!g.low)g.Box(x,h+1.13f,bottom.z,.114f,.23f,.114f,gilt);
+            }
+        }
+
+        // Masonry portals over the East River carry paired Gothic openings
+        // above the carriageway. Each cable meets its opposite half at the
+        // sag point with zero slope, independently of road direction or LOD.
+        static void StoneSuspension(Geo g,float back,float front,bool joinBack,bool joinFront)
+        {
+            Color32 block=C(0x9e7858), ashlar=C(0xbd956d), cornice=C(0xdec19a);
+            Color32 cable=C(0x454443), rope=C(0x766c5e);
+            g.Box(0,-1,0,15.65f,2.02f,5.4f,block);
+            g.Box(0,10.75f,0,12.97f,1.55f,3.19f,ashlar);
+            g.Box(0,11.44f,0,14.43f,.43f,3.68f,cornice);
+            g.Box(0,18.8f,0,1.84f,15,3.12f,block);
+            g.Box(0,25.42f,0,14.62f,3.55f,3.31f,ashlar);
+            g.Box(0,27.36f,0,15.51f,.61f,3.92f,cornice);
+            g.Box(0,27.94f,0,14.85f,.63f,3.57f,block);
+            for(int side=-1;side<=1;side+=2)
+            {
+                float x=6.18f*side;
+                g.Box(x,12.5f,0,2.47f,26.28f,3.54f,ashlar);
+                g.Box(x,1.64f,0,2.95f,3.44f,4.24f,block);
+                g.Box(x,3.45f,0,3.04f,.5f,4.46f,cornice);
+                g.Box(x,28.42f,0,2.54f,1.07f,3.78f,ashlar);
+                g.Box(x,29.04f,0,2.8f,.27f,4.04f,cornice);
+                g.Box(x,29.42f,0,.31f,.4f,.31f,C(0xff5f38,255));
+                for(int face=-1;face<=1;face+=2)
+                {
+                    float z=1.65f*face;
+                    g.Beam(new Vector3(side*5.47f,6.5f,z),new Vector3(side*3.6f,10.33f,z),.84f,block);
+                    // Two lancets with keystones and highlighted archivolts.
+                    float m=side*3.03f;
+                    for(int j=-1;j<=1;j+=2)
+                    {
+                        var a=new Vector3(m+j*2.24f,18.54f,z);
+                        var b=new Vector3(m+j*1.54f,21.55f,z);
+                        var c=new Vector3(m,24.1f,z);
+                        g.Beam(a,b,.8f,block);
+                        g.Beam(b,c,.8f,block);
+                        if(!g.low)
+                        {
+                            Vector3 lift=new Vector3(0,.62f,face*.34f);
+                            g.Beam(a+lift,b+lift,.22f,cornice);
+                            g.Beam(b+lift,c+lift,.22f,cornice);
+                        }
+                    }
+                    g.Box(m,24.23f,z,.73f,1.34f,.91f,cornice);
+                    if(!g.low)
+                    {
+                        for(int j=4;j<=24;j+=2)g.Box(x,j,z*1.08f,2.46f,.095f,.075f,block);
+                        for(int j=-2;j<=2;j++)g.Box(m+.94f*j,26.72f,z,.45f,.74f,.58f,block);
+                    }
+                }
+
+                for(int dir=-1;dir<=1;dir+=2)
+                {
+                    float reach=dir<0?back:front;
+                    bool linked=dir<0?joinBack:joinFront;
+                    int count=Max(5,RoundToInt(reach/2.75f));
+                    Vector3 last=new Vector3(x,28.74f,0);
+                    for(int j=1;j<=count;j++)
+                    {
+                        float t=j/(float)count;
+                        float y=linked?3.64f+25.1f*(1-t)*(1-t):Lerp(28.74f,1.28f,t)-8*t*(1-t);
+                        Vector3 point=new Vector3(x,y,dir*reach*t);
+                        g.Beam(last,point,.29f,cable);
+                        if(y>1.32f)g.Beam(new Vector3(x,1.12f,point.z),point,.097f,rope);
+                        if(!g.low && j%3==0 && t<.66f)
+                            g.Beam(new Vector3(x,24.68f,0),new Vector3(x,.93f,point.z),.072f,cable);
+                        last=point;
+                    }
+                }
+            }
+        }
+    }
+}

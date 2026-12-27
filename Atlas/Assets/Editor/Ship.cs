@@ -1,0 +1,58 @@
+using System;
+using System.IO;
+using UnityEngine;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using Haven;
+public static class Ship
+{
+    [MenuItem("Tidehaven/Verify all")]
+    public static void Verify(){
+        Bay.World=0;Bay.Delta=false;
+        SimulationChecks.Run();
+        ProjectChecks.Run();
+        BusChecks.Run();
+        RailChecks.Run();
+        StreetChecks.Run();
+        CityChecks.Run();
+    }
+    [MenuItem("Tidehaven/Build Mac player")]
+    public static void Mac()
+    {
+        const string output="Build/Atlas-0.3.3";
+        Directory.CreateDirectory(output);
+        const string scenePath="Assets/Scenes/Port Azure.unity";
+        if(!File.Exists(scenePath)){
+            var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+            var go=new GameObject("City",typeof(Camera),typeof(AudioListener),typeof(Mayor));
+            go.tag="MainCamera";
+            EditorSceneManager.SaveScene(scene,scenePath);
+        }
+        EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
+        PlayerSettings.companyName="Harbor Works";
+        PlayerSettings.productName="Tidehaven";
+        PlayerSettings.bundleVersion="0.3.3";
+        PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
+        PlayerSettings.defaultScreenWidth=1600;
+        PlayerSettings.defaultScreenHeight=960;
+        PlayerSettings.runInBackground=true;
+        PlayerSettings.resizableWindow=true;
+        PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,"studio.harborworks.tidehaven");
+        PlayerSettings.SetArchitecture(UnityEditor.Build.NamedBuildTarget.Standalone,1);
+        PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone,UnityEditor.ScriptingImplementation.Mono2x);
+        PlayerSettings.SplashScreen.show=false;
+        HarborIcon.Install();
+        AssetDatabase.SaveAssets();
+        using(var sim=new CitySim(Bay.Generate(true),Haven.Grid.N)){
+            Debug.Log("STARTER "+JsonUtility.ToJson(sim.Stats));
+            for(int i=0;i<360;i++)sim.Step();
+            Debug.Log("FIRST YEAR "+JsonUtility.ToJson(sim.Stats));
+        }
+        var build=BuildPipeline.BuildPlayer(new BuildPlayerOptions{
+            scenes=new[]{scenePath},
+            locationPathName=Path.Combine(output,"Tidehaven.app"), target=BuildTarget.StandaloneOSX, options=BuildOptions.None
+        });
+        if(build.summary.result!=BuildResult.Succeeded)throw new Exception(build.summary.result.ToString());
+    }
+}

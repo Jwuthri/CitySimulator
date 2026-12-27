@@ -1,0 +1,449 @@
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    // A transient field per map cell. Network IDs are the first road index plus one,
+    // so zero is always the unconnected network, even if the corner is a road.
+    internal struct Site
+    {
+        public int Group, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
+        public int Parent, Trips, Flow, WorkDistance, Traffic;
+        public int Rank, RouteBase, Cars, SchoolId, ParkId, Start, Basis, BaseMood;
+        public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level;
+    }
+
+    internal struct Network
+    {
+        public int Generation, Supply, PowerLoad, WaterLoad;
+        public int Population, Shops, Industry;
+        public int EmployerStart, EmployerCount;
+        public int Jobs => Shops + Industry;
+
+        public int PowerCoverage => Generation == 0 ? 0 : Generation >= PowerLoad ? 100 : 100 * Generation / PowerLoad;
+        public int WaterCoverage => Supply == 0 ? 0 : Supply >= WaterLoad ? 100 : 100 * Supply / WaterLoad;
+
+        // Small external markets let the first shops and factories open before there
+        // is a local customer base. Larger neighborhoods must balance workers and jobs.
+        public int Demand(Kind kind, int tax)
+        {
+            int pressure;
+            if (kind == Kind.Homes)
+                pressure = 50 + (int)(90f * (Jobs + 48 - Population * .6f) / (115 + Population * .6f));
+            else if (kind == Kind.Shops)
+                pressure = 44 + (int)(100f * (Population * .26f + 20 - Shops) / (35 + Shops + Population * .11f));
+            else
+                pressure = 44 + (int)(100f * (Population * .38f + 38 - Industry) / (60 + Industry + Population * .16f));
+            return math.clamp(pressure - math.max(0, tax - 10) * 5 + math.max(0, 10 - tax) * 2, 0, 100);
+        }
+    }
+
+    [BurstCompile(CompileSynchronously = true)]
+    internal struct NetworkJob : IJob
+    {
+        public NativeArray<Tile> Map;
+        public NativeArray<int> Active, ActivePrefix, Counters, Stops, Roads, Buildings, Districts;
+        public int Supply, Generation;
+        public NativeArray<ushort> Route;
+        public bool Advance;
+        public NativeArray<Site> Sites;
+        public NativeArray<Network> Networks;
+        public NativeArray<int> Queue;
+        public int Size;
+        public bool TransitPass, Filters, Outreach;
+
+        public void Execute()
+        {
+            if (!Advance) RebuildRoads();
+            int policies = (TransitPass ? 1 : 0) | (Filters ? 2 : 0) | (Outreach ? 4 : 0);
+            bool rebuild = !Advance || Counters[3] != 0 || Counters[6] != policies;
+            if (Advance)
+            {
+                for (int j = 0; j < Counters[4]; j++)
+                {
+                    int i = Buildings[j];
+                    Tile t = Map[i];
+                    if (t.build <= 0) continue;
+                    t.build--;
+                    if (t.build == 0) rebuild = true;
+                    Map[i] = t;
+                }
+            }
+
+            // Keep flood fills and influence maps on unchanged days. New buildings,
+            // occupancy changes and service policies invalidate the cached fields.
+            Networks[0] = default;
+            for (int j = 0; j < Counters[5]; j++)
+            {
+                int g = Districts[j];
+                Network net = rebuild ? default : Networks[g];
+                net.EmployerCount = 0;
+                Networks[g] = net;
+            }
+            if (!rebuild) return;
+            Counters[3] = 0;
+            Counters[6] = policies;
+            Networks[Map.Length + 1] = new Network { Generation = Generation, Supply = Supply };
+            for (int j = 0; j < Counters[0]; j++)
+            {
+                int i = Active[j];
+                Site old = Sites[i];
+                Sites[i] = new Site
+                {
+                    Group = old.Group, Front = old.Front, Coast = old.Coast,
+                    Rank = old.Rank, RouteBase = old.RouteBase, WorkDistance = 50,
+                    SchoolId = -1, ParkId = -1, Basis = Site.Fingerprint(Map[i])
+                };
+            }
+            CalculateDistricts();
+        }
+
+        void RebuildRoads()
+        {
+            Counters[4] = 0; // occupied and zoned lots
+            Counters[5] = 1; // utility and employment districts
+            Counters[7] = 0; // player-maintained streets
+            Districts[0] = Map.Length + 1; // inherited municipal grid
+            for (int i = 0; i < Map.Length; i++)
+                Sites[i] = new Site { Front = -1, WorkDistance = 50 };
+
+            for (int i = 0; i < Map.Length; i++)
+                if (Map[i].kind == Kind.Road && Sites[i].Group == 0) LabelRoads(i);
+
+            int tail = 0, active = 0;
+            for (int i = 0; i < Map.Length; i++)
+            {
+                ActivePrefix[i] = active;
+                if (Map[i].kind == Kind.Empty) continue;
+                Active[active++] = i;
+                for (int line = 0; line < 8; line++) Stops[i * 8 + line] = 0;
+                if (Map[i].kind != Kind.Road)
+                {
+                    Buildings[Counters[4]] = i;
+                    Counters[4] = Counters[4] + 1;
+                    continue;
+                }
+                if (!Map[i].mapped) Counters[7] = Counters[7] + 1;
+                Roads[tail] = i;
+                var s = Sites[i];
+                s.Rank = tail;
+                s.RouteBase = -1;
+                Sites[i] = s;
+                Queue[tail++] = i;
+            }
+            ActivePrefix[Map.Length] = active;
+            Counters[0] = active;
+            Counters[1] = tail;
+
+            // Multi-source expansion across dry land. A single road serves two lots
+            // deep on either side. An island cannot borrow service across a channel.
+            for (int head = 0; head < tail; head++)
+            {
+                int p = Queue[head];
+                Site road = Sites[p];
+                if (road.Depth == 2) continue;
+                for (int d = 0; d < 4; d++)
+                {
+                    int n = Adjacent(p, d);
+                    if (n < 0 || Sites[n].Group != 0 || Map[n].land != Land.Plain) continue;
+                    Site site = Sites[n];
+                    site.Group = road.Group;
+                    site.Front = road.Front;
+                    site.Depth = road.Depth + 1;
+                    Sites[n] = site;
+                    Queue[tail++] = n;
+                }
+            }
+
+            for (int i = 0; i < Map.Length; i++)
+                if (Map[i].land == Land.Sea && Map[i].kind != Kind.Road) Coast(i);
+            // Surveyed buildings may be set back farther than two cells. Their
+            // municipal connection survives raster gaps even without a frontage.
+            for (int j = 0; j < Counters[4]; j++)
+            {
+                int i = Buildings[j];
+                if (!Map[i].mapped && !Map[i].infill) continue;
+                Site s = Sites[i];
+                s.Group = Map.Length + 1;
+                Sites[i] = s;
+            }
+            int offset = 0;
+            for (int j = 0; j < active; j++)
+            {
+                int i = Active[j];
+                Tile t = Map[i];
+                if (t.kind == Kind.Road && t.busMask != 0) LinkStops(i, t.busMask);
+                if (t.kind != Kind.School && t.kind != Kind.Shops && t.kind != Kind.Industry && t.kind != Kind.Park) continue;
+                int front = Sites[i].Front;
+                if (front < 0 || Sites[front].RouteBase >= 0 || offset + Counters[1] > Route.Length ||
+                    Counters[1] > 16384) continue;
+                CachePaths(front, offset);
+                offset += Counters[1];
+            }
+        }
+
+        void LinkStops(int stop, int mask)
+        {
+            int cx = stop % Size, cy = stop / Size;
+            int radius = Sites[stop].Group == Map.Length + 1 ? 14 : 5;
+            for (int y = math.max(0, cy - radius); y <= math.min(Size - 1, cy + radius); y++)
+            for (int x = math.max(0, cx - radius); x <= math.min(Size - 1, cx + radius); x++)
+            {
+                int i = x + y * Size;
+                if (Map[i].kind == Kind.Empty || Sites[stop].Group != Sites[i].Group) continue;
+                int d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                if (d > radius * radius) continue;
+                for (int line = 0; line < 8; line++)
+                {
+                    if ((mask & (1 << line)) == 0) continue;
+                    int prev = Stops[i * 8 + line] - 1;
+                    int dx = prev % Size - x, dy = prev / Size - y;
+                    if (prev < 0 || d < dx * dx + dy * dy) Stops[i * 8 + line] = stop + 1;
+                }
+            }
+        }
+
+        // A compact destination tree stores distance plus the next turn for every approach.
+        // Rebuild only on edits. Cache size is bounded independently of total map area.
+        void CachePaths(int front, int offset)
+        {
+            int n = Counters[1];
+            for (int j = 0; j < n; j++) Route[offset + j] = 0;
+            var end = Sites[front];
+            end.RouteBase = offset;
+            Sites[front] = end;
+            Queue[0] = front;
+            int tail = 1;
+            for (int head = 0; head < tail; head++)
+            {
+                int p = Queue[head];
+                int distance = 1 + (Route[offset + Sites[p].Rank] >> 2);
+                if (distance > 16383) continue;
+                for (int d = 0; d < 4; d++)
+                {
+                    int q = Adjacent(p, d);
+                    if (q < 0 || q == front || Map[q].kind != Kind.Road) continue;
+                    int at = offset + Sites[q].Rank;
+                    if (Route[at] != 0) continue;
+                    Route[at] = (ushort)((distance << 2) | (d ^ 1));
+                    Queue[tail++] = q;
+                }
+            }
+        }
+
+        void CalculateDistricts()
+        {
+            for (int j = 0; j < Counters[0]; j++)
+            {
+                int i = Active[j];
+                var t = Map[i];
+                if (t.build > 0 || (Grid.Zoned(t.kind) && t.level == 0)) continue;
+                if (t.kind == Kind.Industry && t.level > 0) Influence(i, t.kind, 5, Filters ? Catalog.Emissions(t) * 2 / 5 : Catalog.Emissions(t));
+                int g = Sites[i].Group;
+                if (g == 0 || t.kind == Kind.Empty || t.kind == Kind.Road) continue;
+                if (t.kind == Kind.Shops && t.level > 0) Influence(i, t.kind, 5, 8 + 2 * math.min(t.level, 3));
+                var net = Networks[g];
+                net.PowerLoad += Catalog.PowerLoad(t);
+                net.WaterLoad += Catalog.WaterLoad(t);
+                switch (t.kind)
+                {
+                    case Kind.Power: net.Generation += Catalog.Supply(t); break;
+                    case Kind.Water: net.Supply += Catalog.Supply(t); break;
+                    case Kind.Homes: net.Population += t.people; break;
+                    case Kind.Shops: net.Shops += Catalog.Capacity(t); break;
+                    case Kind.Industry: net.Industry += Catalog.Capacity(t); break;
+                }
+                Networks[g] = net;
+            }
+
+            for (int j = 0; j < Counters[0]; j++)
+            {
+                int i = Active[j];
+                var kind = Map[i].kind;
+                if (Map[i].build > 0 || (kind != Kind.Park && kind != Kind.Clinic && kind != Kind.School)) continue;
+                int g = Sites[i].Group;
+                if (g == 0) continue;
+                var net = Networks[g];
+                if (kind == Kind.Park) Influence(i, kind, Catalog.Radius(Map[i]), 100);
+                else if (math.min(net.PowerCoverage, net.WaterCoverage) >= 60)
+                    Influence(i, kind, Catalog.Radius(Map[i]) + (Outreach ? 5 : 0), 100);
+            }
+
+            RouteTrips(Kind.Shops, 2);
+            RouteTrips(Kind.Industry, 4);
+            for (int j = 0; j < Counters[0]; j++)
+            {
+                int i = Active[j];
+                Site s = Sites[i];
+                if (s.Front < 0) continue;
+                Site road = Sites[s.Front];
+                int trips = TransitPass ? road.Trips * 3 / 5 : road.Trips;
+                s.Traffic = 100 * trips / (115 + trips);
+                s.WorkDistance = road.WorkDistance;
+                Sites[i] = s;
+            }
+        }
+
+        int Adjacent(int p, int direction)
+        {
+            switch (direction)
+            {
+                case 0: return p % Size == 0 ? -1 : p - 1;
+                case 1: return p % Size == Size - 1 ? -1 : p + 1;
+                case 2: return p < Size ? -1 : p - Size;
+                default: return p >= Map.Length - Size ? -1 : p + Size;
+            }
+        }
+
+        void LabelRoads(int start)
+        {
+            int id = start + 1;
+            Networks[id] = default;
+            bool imported = false;
+            Queue[0] = start;
+            Sites[start] = new Site { Front = start, Group = id, WorkDistance = 50 };
+            int tail = 1;
+            for (int head = 0; head < tail; head++)
+            {
+                int p = Queue[head];
+                imported |= Map[p].mapped;
+                for (int d = 0; d < 4; d++)
+                {
+                    int n = Adjacent(p, d);
+                    if (n < 0 || Map[n].kind != Kind.Road || Sites[n].Group != 0) continue;
+                    Sites[n] = new Site { Front = n, Group = id, WorkDistance = 50 };
+                    Queue[tail++] = n;
+                }
+            }
+            if (!imported)
+            {
+                Districts[Counters[5]] = id;
+                Counters[5] = Counters[5] + 1;
+                return;
+            }
+            for (int j = 0; j < tail; j++)
+            {
+                int i = Queue[j];
+                Site road = Sites[i];
+                road.Group = Map.Length + 1;
+                Sites[i] = road;
+            }
+        }
+
+        void Coast(int p)
+        {
+            for (int d = 0; d < 4; d++)
+            {
+                int n = Adjacent(p, d);
+                if (n < 0 || Map[n].land != Land.Plain) continue;
+                Site s = Sites[n];
+                s.Coast = 9;
+                Sites[n] = s;
+            }
+        }
+
+        void Influence(int source, Kind kind, int radius, int amount)
+        {
+            int cx = source % Size, cy = source / Size, r2 = radius * radius;
+            int group = Sites[source].Group;
+            for (int y = math.max(0, cy - radius); y <= math.min(Size - 1, cy + radius); y++)
+            for (int x = math.max(0, cx - radius); x <= math.min(Size - 1, cx + radius); x++)
+            {
+                int dist = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                if (dist > r2) continue;
+                int n = y * Size + x;
+                Site s = Sites[n];
+                int influence = math.max(1, amount * (r2 - dist) / r2);
+                // Smoke crosses roads and rivers. Schools and clinics serve their road district.
+                if (kind == Kind.Industry) s.Pollution = math.min(100, s.Pollution + influence);
+                else if (kind == Kind.Park)
+                {
+                    if (influence > s.Park)
+                    {
+                        s.Park = influence;
+                        s.ParkId = s.Group == group ? source : -1;
+                    }
+                }
+                else if (s.Group != group) continue;
+                else if (kind == Kind.Shops) s.Retail += influence;
+                else if (kind == Kind.Clinic) s.Clinic = math.max(s.Clinic, influence);
+                else if (influence > s.School) { s.School = influence; s.SchoolId = source; }
+                Sites[n] = s;
+            }
+        }
+
+        // One breadth-first shortest path forest per workplace category. Walking
+        // the queue backwards accumulates all commute flows in linear time.
+        void RouteTrips(Kind destination, int workersPerTen)
+        {
+            int tail = 0;
+            for (int j = 0; j < Counters[0]; j++)
+            {
+                int i = Active[j];
+                if (Map[i].kind != Kind.Road) continue;
+                Site r = Sites[i];
+                r.Parent = -1;
+                r.Flow = 0;
+                r.Depth = 0;
+                Sites[i] = r;
+            }
+
+            for (int j = 0; j < Counters[0]; j++)
+            {
+                int i = Active[j];
+                var t = Map[i];
+                if (t.build > 0 || t.level == 0 || (t.kind != Kind.Homes && t.kind != destination)) continue;
+                int front = Sites[i].Front;
+                if (front < 0) continue;
+                Site road = Sites[front];
+                if (t.kind == Kind.Homes)
+                {
+                    int trips = t.people * workersPerTen / 10;
+                    road.Flow += trips;
+                    road.Trips += trips / 3;
+                }
+                else
+                {
+                    road.Trips += Catalog.Capacity(t) / 4;
+                    if (road.Parent < 0)
+                    {
+                        Queue[tail++] = front;
+                        road.Parent = front;
+                    }
+                }
+                Sites[front] = road;
+            }
+
+            for (int head = 0; head < tail; head++)
+            {
+                int p = Queue[head];
+                Site a = Sites[p];
+                a.WorkDistance = math.min(a.WorkDistance, a.Depth);
+                Sites[p] = a;
+                for (int d = 0; d < 4; d++)
+                {
+                    int n = Adjacent(p, d);
+                    if (n < 0 || Map[n].kind != Kind.Road || Sites[n].Parent >= 0) continue;
+                    Site s = Sites[n];
+                    s.Parent = p;
+                    s.Depth = a.Depth + 1;
+                    Sites[n] = s;
+                    Queue[tail++] = n;
+                }
+            }
+            for (int head = tail - 1; head >= 0; head--)
+            {
+                int p = Queue[head];
+                Site a = Sites[p];
+                a.Trips += a.Flow;
+                Sites[p] = a;
+                if (a.Parent == p) continue;
+                Site parent = Sites[a.Parent];
+                parent.Flow += a.Flow;
+                Sites[a.Parent] = parent;
+            }
+        }
+    }
+}
