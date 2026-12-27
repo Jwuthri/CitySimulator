@@ -19,6 +19,31 @@ namespace Haven
         static readonly Color32 Pavement = C(0xcac5b5);
         static readonly Color32 Metal = C(0x3e535b);
 
+        internal static bool RoadFace(Color32 color) =>
+            color.Equals(Road) || color.Equals(Line) || color.Equals(Median);
+
+#if UNITY_EDITOR
+        public static void CheckRoadSelection(){
+            var g=new Geo();
+            void Check(float x,float z,bool expected,float limit=20){
+                bool hit=g.Nearest(new Ray(new Vector3(x,10,z),Vector3.down),ref limit);
+                if(hit!=expected)throw new System.Exception($"Road selection failed at {x}, {z}");
+            }
+            var road=new MapFeature{type=2,width=6,height=3,
+                points=new[]{Vector3.zero,new Vector3(0,0,20),new Vector3(20,0,20)}};
+            MappedArt.RoadSurface(g,road,1,12,28);
+            Check(0,14,true);Check(6,20,true);Check(0,10,false);Check(10,20,false);
+            Check(3.5f,14,false);Check(0,14,false,6);Check(0,14,true,7);
+            g.Clear();
+            var map=new Tile[Grid.Count];
+            int lot=Grid.Index(4,4);
+            map[lot].kind=map[lot-Grid.N].kind=map[lot+Grid.N].kind=Kind.Road;
+            Draw(g,map,4,4);
+            g.KeepRoadSurface();
+            Check(0,0,true);Check(2,7,true);Check(7,0,false);Check(-7,0,false);
+        }
+#endif
+
         internal static int Links(Tile[] map, int x, int z)
         {
             return (Grid.At(map,x,z+1)==Kind.Road ? N : 0)

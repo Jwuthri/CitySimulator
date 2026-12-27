@@ -173,7 +173,20 @@ namespace Haven
         public int VesselCount=>boats.Count;
         public bool LocateVessel(int index,out Vector3 position)=>boats.Locate(index,out position);
         internal readonly StreetIndex Street=new StreetIndex();
-        internal void BeginFrame()=>Street.Count=0;
+        // Reuse the submitted poses, not every simulated trip. An actor that was
+        // off screen or changed travel mode still needs a clear space to enter.
+        readonly Dictionary<int,(StreetKind kind,Vector3 position)> visibleLastFrame=new(DrawCapacity+1);
+        readonly Other[] arrivals=new Other[DrawCapacity+1];
+        int arrivalCount;
+        internal void BeginFrame(){
+            visibleLastFrame.Clear();
+            for(int i=0;i<Street.Count;i++){
+                ref var a=ref Street.Items[i];
+                if(a.Id!=0 && (a.Kind==StreetKind.Driver || a.Kind==StreetKind.Walker))
+                    visibleLastFrame[a.Id]=(a.Kind,a.Position);
+            }
+            Street.Count=0;
+        }
 
         sealed class Journey
         {
@@ -407,7 +420,7 @@ namespace Haven
         void IndexDay(int routes)
         {
             revision=sim.Revision;network=routes;
-            active.Clear();pin.id=0;scannedHour=-1;
+            active.Clear();visibleLastFrame.Clear();pin.id=0;scannedHour=-1;
             foreach(var j in pool)j.id=0;
             Parking.Begin();
             bool hasParking=Parking.lots.Count!=0;
@@ -454,11 +467,23 @@ namespace Haven
                 bands[band].Add(index);
             }
             generation++;requested=cursor=free=0;
+            // The scan estimates location along a straight line. A real route
+            // may detour far from it. Retain nearby on-screen trips first.
+            foreach(var pair in visibleLastFrame){
+                if((pair.Value.position-target).sqrMagnitude>254*254 ||
+                   !active.TryGetValue(pair.Key,out var trip) ||
+                   !sim.TryResident(trip.home,trip.member,out var resident) || resident.Id!=trip.id ||
+                   !StreetTrip(ref resident,hour,out _,out int destination,out _,out var visit) ||
+                   !trip.Matches(destination==trip.home,visit))continue;
+                trip.stamp=generation;
+                requested++;
+            }
             foreach(var group in bands){
                 foreach(int index in group){
                     if(requested>=Capacity)break;
                     sim.TryScheduled(index,out var c,out _);
                     if(active.TryGetValue(c.Id,out Journey j)&&StreetTrip(ref c,hour,out _,out var to,out _,out var trip)&&j.Matches(to==c.Home,trip)){
+                        if(j.stamp==generation)continue;
                         j.stamp=generation;
                     }else want[cursor++]=index;
                     requested++;
@@ -541,13 +566,13 @@ namespace Haven
         }
 
         // Avoid drawing overlapping bodies when a crowd shares one entrance.
-        bool Blocked(Vector3 p,bool car)
+        bool Blocked(Vector3 p,bool car,bool entering)
         {
             float spacing=car?5.35f:.78f;
             int cell=FloorToInt(p.x/spacing)+FloorToInt(p.z/spacing)*16384+(car?1<<29:0);
             // Two valid diagonal occupants can share a square. Preserve
             // both, otherwise the second hides the first from later queries.
-            for(int z=-16384;z<=16384;z+=16384)for(int x=-1;x<=1;x++){
+            if(entering)for(int z=-16384;z<=16384;z+=16384)for(int x=-1;x<=1;x++){
                 if(!occupied.TryGetValue(cell+z+x,out int index))continue;
                 for(;index>=0;index=previousOccupant[index])
                     if((p-occupants[index]).sqrMagnitude<spacing*spacing)return true;
@@ -558,7 +583,24 @@ namespace Haven
             return false;
         }
 
+        // Reserve space for continuing trips before admitting new ones. Never
+        // cull a passing car or pedestrian just because another came close.
         void Draw(StreetActor a,float gait,bool priority)
+        {
+            if(priority || a.Kind==StreetKind.Parked ||
+               visibleLastFrame.TryGetValue(a.Id,out var prev) && prev.kind==a.Kind &&
+               (prev.position-a.Position).sqrMagnitude<Size*Size){
+                Submit(a,gait,priority,false);
+            }else if(a.Kind!=StreetKind.Passenger && !a.AtEntrance)
+                arrivals[arrivalCount++]=new Other{actor=a,gait=gait};
+        }
+
+        void AdmitArrivals(){
+            for(int i=0;i<arrivalCount;i++)Submit(arrivals[i].actor,arrivals[i].gait,false,true);
+            arrivalCount=0;
+        }
+
+        void Submit(StreetActor a,float gait,bool priority,bool entering)
         {
             if(a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance))return;
             Vector3 pos=a.Position;
@@ -566,7 +608,7 @@ namespace Haven
             float sq=(eye-pos).sqrMagnitude;
             float reach=RealRegion.Active ? (walk?780:1900) : (walk?360:1100);
             if(sq>reach*reach||!GeometryUtility.TestPlanesAABB(planes,new Bounds(pos,Vector3.one*(walk?4:10))))return;
-            if(!LocalTraffic&&!priority&&!walk&&a.Bay==0&&BusLanes!=null){
+            if(!LocalTraffic&&entering&&!walk&&a.Bay==0&&BusLanes!=null){
                 int k=a.Tile*4;
                 if(BusLanes[k]||BusLanes[k+1]||BusLanes[k+2]||BusLanes[k+3])return;
             }
@@ -582,9 +624,11 @@ namespace Haven
             }
             if(a.Bay>0 && a.ParkingLot==CutGarage && pos.y>(TopDeck+.5f)*Deck.Pitch)return;
             if(a.Bay>0&&(a.ParkingLot==Draft||a.VisitLot==Draft))return;
+            bool platform=a.Network>=Passengers.M&&a.Network<Passengers.R&&a.Phase>=RidePhase.Waiting&&a.Phase<=RidePhase.Alighting;
+            if(platform && a.Network!=Cutaway)return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.
-            if(a.Kind!=StreetKind.Parked && Blocked(pos,!walk) && !priority)return;
+            if(a.Kind!=StreetKind.Parked && Blocked(pos,!walk,entering))return;
             int model=a.Model;
             // Match the baked length of two steps to the size of the figure.
             if(walk)gait/=StreetPeople.StrideScale(a.Style);
@@ -615,8 +659,7 @@ namespace Haven
                 int mesh=a.Shopping?TransitModels.Groceries:TransitModels.Flask;
                 instances[mesh][counts[mesh]++]=prop;
             }
-            if(a.Network>=Passengers.M&&a.Network<Passengers.R&&a.Phase>=RidePhase.Waiting&&a.Phase<=RidePhase.Alighting){
-                if(a.Network!=Cutaway)return;
+            if(platform){
                 platformCrowd[model]??=new Matrix4x4[Capacity+1];
                 platformCrowd[model][platformCounts[model]++]=m;
             }else instances[model][counts[model]++]=m;
@@ -637,6 +680,7 @@ namespace Haven
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
+            arrivalCount=0;
             if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
             else{
                 lastSecond=-1;
@@ -644,6 +688,7 @@ namespace Haven
                     Draw(actor,gait,true);
                 foreach(var j in pool)
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
+                AdmitArrivals();
             }
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){

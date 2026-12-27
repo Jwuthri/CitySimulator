@@ -195,7 +195,14 @@ namespace Haven
             };
         }
 
-        void LiveDay(int day, bool advance, bool stable)
+        struct PopulationWork
+        {
+            public JobHandle Ledger;
+            public int Population, Day;
+            public bool Settle, InitializeHistory;
+        }
+
+        PopulationWork LiveDay(int day, bool advance, bool stable)
         {
             if (!advance) BuildInterchanges();
             int population = stats[0].Population;
@@ -203,6 +210,7 @@ namespace Haven
             // Snapshot census values and reserve both finance buffers before
             // EmploymentJob takes write access to the population counters.
             int buildingCount = counts[4];
+            EnsureStaffRoom(buildingCount);
             var finance = PrepareFinances(day, advance, population, out bool initializeHistory);
             var traffic = PrepareRoadFlows(population);
             var matching = new EmploymentJob
@@ -230,10 +238,11 @@ namespace Haven
             var flows = traffic.Batches == 0 ? outings : traffic.Schedule(traffic.Batches, 1, outings);
             var accounts = finance.Schedule(outings);
             var operations = new OperationsJob {
+                LotIndex=employers, Staff=dailyStaff,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(outings);
-            var social = MatchNeighbors(day, advance, population, outings);
+            var social = MatchNeighbors(day, advance, population, matching, outings);
             var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, operations),
                 JobHandle.CombineDependencies(social, flows));
             var moods = ScheduleMood(population, readers);
@@ -246,10 +255,16 @@ namespace Haven
                 MetroCounts = metroCounts, MetroCost = State.MetroCost,
                 Stations = stations, RailFlows = railFlows, Fares = fares, RailCost = State.RailCost
             }.Schedule(moods);
-            ledger.Complete();
-            PublishFinances(day, finance.Settle, initializeHistory);
+            return new PopulationWork { Ledger=ledger, Population=population, Day=day,
+                Settle=finance.Settle, InitializeHistory=initializeHistory };
+        }
+
+        void FinishPopulation(PopulationWork work)
+        {
+            work.Ledger.Complete();
+            PublishFinances(work.Day, work.Settle, work.InitializeHistory);
             State.HospitalDeaths+=counts[9];
-            living = population;
+            living = work.Population;
             State.NextCitizen = counts[2];
             State.BusFares = stats[0].BusRevenue;
             busTrips.CopyTo(BusTrips);
@@ -260,6 +275,7 @@ namespace Haven
 
         void DisposeCitizens()
         {
+            if(dailyStaff.IsCreated)dailyStaff.Dispose();
             if(reports.IsCreated)reports.Dispose();
             DisposeSocial();
             DisposeOutings();

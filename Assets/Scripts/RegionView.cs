@@ -240,7 +240,11 @@ namespace Haven
                     }
                     ready=geometry;
                 }
-                Mesh m=ready.Bake();m.UploadMeshData(true);
+                var solidUpload=job==null?ready.PrepareDistrict():job.solidUpload;
+                var m=new Mesh();
+                if(solidUpload.Ready)solidUpload.Write(m);
+                else ready.Write(m);
+                m.UploadMeshData(true);
                 if(!filters[i])filters[i]=Create("Map district "+i,FinishFor(lod));
                 else{
                     if(detail[i]!=lod)filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
@@ -251,7 +255,9 @@ namespace Haven
                 Mesh plantsMesh=null;
                 if(ready.plants!=null&&ready.plants.Triangles>0){
                     plantsMesh=new Mesh();
-                    ready.plants.Upload(plantsMesh);
+                    var plantUpload=job==null?ready.plants.PrepareDistrict():job.plantUpload;
+                    if(plantUpload.Ready)plantUpload.Write(plantsMesh);
+                    else ready.plants.Upload(plantsMesh);
                     plantsMesh.UploadMeshData(true);
                 }
                 ShowPlants(i,plantsMesh);

@@ -20,6 +20,7 @@ namespace Haven
             {
                 Bay.Delta=false;
                 Bay.World=0;
+                Streets.CheckRoadSelection();
                 Construction();
                 int total=0;
                 for(int city=0;city<=4;city++)

@@ -100,7 +100,7 @@ namespace Haven
         NativeArray<int4> contacts;
         NativeArray<int4> venues;
 
-        JobHandle MatchNeighbors(int day,bool advance,int population,JobHandle dependency)
+        JobHandle MatchNeighbors(int day,bool advance,int population,JobHandle employment,JobHandle outings)
         {
             if(!bonds.IsCreated){
                 bonds=new NativeList<SocialBond>(math.max(128,population),Allocator.Persistent);
@@ -116,13 +116,20 @@ namespace Haven
                 contacts=new NativeArray<int4>(room,Allocator.Persistent);
                 socialIndex=new SocialIndex(room);
             }
+            // Employment has resolved moves, birthdays and deaths. Build the
+            // contact lists from that immutable snapshot while other workers
+            // plan commutes, clinic visits and outings for the same residents.
+            var restored=new RestoreBondsJob {
+                Plans=plans,Index=socialIndex,Bonds=bonds,Contacts=contacts,
+                Day=day,Count=population,Advance=advance
+            }.Schedule(employment);
+            var ready=JobHandle.CombineDependencies(restored,outings);
+            if(State.SocialStarted&&!advance)return ready;
+            State.SocialStarted=true;
             var job=SocialGraph();
             job.Day=day;
             job.Count=population;
-            job.Advance=advance;
-            job.Seed=!State.SocialStarted;
-            State.SocialStarted=true;
-            return job.Schedule(dependency);
+            return job.Schedule(ready);
         }
 
         JobHandle ScheduleMood(int population, JobHandle readers)
@@ -132,7 +139,7 @@ namespace Haven
                 .Schedule(population,128,readers);
         }
 
-        SocialJob SocialGraph()=>new SocialJob{People=socialSchedules,Index=socialIndex,Bonds=bonds,Contacts=contacts,
+        SocialJob SocialGraph()=>new SocialJob{People=socialSchedules,Bonds=bonds,Contacts=contacts,
             Venues=venues,Count=living,Day=State.Day};
 
         void DisposeSocial(){
@@ -183,24 +190,27 @@ namespace Haven
     }
 
     [BurstCompile]
-    internal struct SocialJob : IJob
+    internal struct RestoreBondsJob : IJob
     {
-        [ReadOnly] public NativeArray<SocialSchedule> People;
+        [ReadOnly] public NativeArray<Citizen> Plans;
         public SocialIndex Index;
         public NativeList<SocialBond> Bonds;
-        // 1-based references leave zero as an unused slot.
         public NativeArray<int4> Contacts;
-        public NativeArray<int4> Venues;
-        int lastVenue;
         public int Day,Count;
-        public bool Advance,Seed;
+        public bool Advance;
+
+        bool Eligible(int i,int j){
+            var a=Plans[i];var b=Plans[j];
+            return SocialJob.Eligible(Day,a.Age,b.Age,a.Home,b.Home,a.BirthDay,b.BirthDay);
+        }
 
         public void Execute(){
             Index.Clear();
             for(int i=0;i<Count;i++){
-                Index.Add(People[i].Id,i);
+                Index.Add(Plans[i].Id,i);
                 Contacts[i]=default;
             }
+            var graph=new SocialJob{Contacts=Contacts,Bonds=Bonds};
             int kept=0;
             for(int e=0;e<Bonds.Length;e++){
                 var b=Bonds[e];
@@ -215,13 +225,24 @@ namespace Haven
                         if(b.Score==0)continue;
                     }
                 }
-                if(Find(i,b.A,b.B)>=0||!Link(i,j,kept,4))continue;
-                if(b.Partner && (b.Score<40||!Eligible(i,j)||Taken(i,kept)||Taken(j,kept)))b.Partner=false;
+                if(graph.Find(i,b.A,b.B)>=0||!graph.Link(i,j,kept,4))continue;
+                if(b.Partner && (b.Score<40||!Eligible(i,j)||graph.Taken(i,kept)||graph.Taken(j,kept)))b.Partner=false;
                 Bonds[kept++]=b;
             }
             Bonds.ResizeUninitialized(kept);
-            if(Seed||Advance)CrossPaths();
         }
+    }
+
+    [BurstCompile]
+    internal struct SocialJob : IJob
+    {
+        [ReadOnly] public NativeArray<SocialSchedule> People;
+        public NativeList<SocialBond> Bonds;
+        // 1-based references leave zero as an unused slot.
+        public NativeArray<int4> Contacts;
+        public NativeArray<int4> Venues;
+        int lastVenue;
+        public int Day,Count;
 
         public int Find(int i,int id,int other){
             int4 links=Contacts[i];
@@ -232,7 +253,7 @@ namespace Haven
             return -1;
         }
 
-        bool Link(int i,int j,int e,int limit){
+        internal bool Link(int i,int j,int e,int limit){
             var x=Contacts[i];var y=Contacts[j];
             if(x[limit-1]!=0||y[limit-1]!=0)return false;
             int u=0,v=0;
@@ -243,7 +264,7 @@ namespace Haven
             return true;
         }
 
-        bool Taken(int i,int except){
+        internal bool Taken(int i,int except){
             int4 links=Contacts[i];
             for(int k=0;k<4&&links[k]!=0;k++)
                 if(links[k]-1!=except&&Bonds[links[k]-1].Partner)return true;
@@ -252,8 +273,12 @@ namespace Haven
 
         bool Eligible(int i,int j){
             var a=People[i];var b=People[j];
-            return a.Age>=18&&b.Age>=18&&a.Home!=b.Home&&math.abs(a.Age-b.Age)<=15
-                &&Day-math.max(a.BirthDay,b.BirthDay)>=18*360+8;
+            return Eligible(Day,a.Age,b.Age,a.Home,b.Home,a.BirthDay,b.BirthDay);
+        }
+
+        internal static bool Eligible(int day,int ageA,int ageB,int homeA,int homeB,int birthA,int birthB){
+            return ageA>=18&&ageB>=18&&homeA!=homeB&&math.abs(ageA-ageB)<=15
+                &&day-math.max(birthA,birthB)>=18*360+8;
         }
 
         public bool Meet(int i,int j,MeetingPlace place){
@@ -296,7 +321,7 @@ namespace Haven
             return entry;
         }
 
-        void CrossPaths(){
+        public void Execute(){
             lastVenue=-1;
             // One waiting visitor per venue and activity. Overlapping slots
             // give O(population) matches without enumerating crowded offices.

@@ -8,7 +8,7 @@ namespace Haven
     {
         // Tangent straight bays connect four quarter circles. Concentric paths
         // keep the circulation decks, seating, roof seams and structure aligned.
-        static Vector3 Bowl(int bay,float radius,float y){
+        internal static Vector3 Bowl(int bay,float radius,float y){
             bay%=48;
             int side=bay/12,step=bay%12;
             float x=side==0||side==3?20:-20,z=side<2?11:-11;

@@ -15,12 +15,15 @@ namespace Haven
             job.sites=sites;
             job.count=living;
             job.size=size;
-            if(job.runArrivals.IsCreated){job.Run();return;}
-            // Standalone nominal schedules have no bus rows. The job safety
-            // checks still require an initialized native container.
-            using var empty=new NativeArray<float>(1,Allocator.TempJob);
-            job.runArrivals=empty;
-            job.Run();
+            // Standalone schedule fixtures can omit both scratch containers.
+            bool needRows=!job.runArrivals.IsCreated,needSpans=!job.soldOut.IsCreated;
+            if(needRows)job.runArrivals=new NativeArray<float>(1,Allocator.TempJob);
+            if(needSpans)job.soldOut=new NativeArray<int2>(ReservationJob.SpanCount,Allocator.TempJob);
+            try { job.Run(); }
+            finally {
+                if(needSpans)job.soldOut.Dispose();
+                if(needRows)job.runArrivals.Dispose();
+            }
         }
     }
 
@@ -62,6 +65,9 @@ namespace Haven
         [ReadOnly] public NativeArray<float> runArrivals;
         public NativeArray<ulong> occupied;
         public NativeList<Ticket> tickets;
+        const int Width=BusNetwork.MaxStops;
+        internal const int SpanCount=Passengers.Services*Width*Width*2;
+        public NativeArray<int2> soldOut;
 
         // One bit per seat and route segment. Crossing the end of a loop
         // continues on the next circuit of the same bus, a fleet of runs away.
@@ -135,10 +141,12 @@ namespace Haven
             return line.firstRun+lo-(back?0:1);
         }
 
-        Ticket Book(Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false)
+        Ticket Book(in Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false)
         {
             var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,from=from,to=to};
             if((uint)from>=line.stops||(uint)to>=line.stops||from==to||line.fleet<=0||line.visits<=0)return t;
+            int key=((network*Width+from)*Width+to)*2+(back?1:0);
+            var full=soldOut[key];
             if(from>to){
                 if(line.loop)to+=line.visits;
                 else {from=line.visits-from;to=line.visits-to;}
@@ -164,6 +172,14 @@ namespace Haven
                     (int)math.floor((anchor-last-b.dwell*.45f-bTime)/line.interval);
             }
             for(;run>=line.First&&run<end;run+=back?1:-1){
+                // Runs are ordered at every stop, and seats are only claimed,
+                // never released, within one day's ordered reservation pass.
+                // Jump across [x,y) only after Reserve rejected every run for
+                // this exact stop pair. Never cache a timing or transfer miss.
+                if(run>=full.x&&run<full.y){
+                    run=back?full.y-1:full.x;
+                    continue;
+                }
                 float door,arrival;
                 if(scheduled){
                     int row=line.times+(run-line.firstRun)*line.visits;
@@ -177,7 +193,13 @@ namespace Haven
                 if(arrival+b.dwell+last>1440){if(!back)continue;break;}
                 if(arrival<door+a.dwell)continue;
                 int seat=Reserve(line,run,from,to,!connection);
-                if(seat<0)continue;
+                if(seat<0){
+                    if(run==full.y)full.y++;
+                    else if(run+1==full.x)full.x--;
+                    else full=new int2(run,run+1);
+                    soldOut[key]=full;
+                    continue;
+                }
                 float spread=(seat%5)*.018f;
                 t.run=run;t.seat=seat;t.vehicle=(line.fleet-run%line.fleet)%line.fleet;
                 t.doors=door;t.arrive=arrival;
@@ -221,7 +243,7 @@ namespace Haven
                 occupied[line.offset+(start+k+(k>=line.visits?wrap:0))*line.words+(t.seat>>6)]|=bit;
         }
 
-        int Connect(Citizen c,int member,bool back,float first,float last)
+        int Connect(in Citizen c,int member,bool back,float first,float last)
         {
             int root=tickets.Length,n=c.LegCount;
             tickets.Resize(root+n,NativeArrayOptions.UninitializedMemory);

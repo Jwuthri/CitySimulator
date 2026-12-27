@@ -1,0 +1,95 @@
+using UnityEngine;
+using System.Collections;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        IEnumerator CheckEvent(int id,System.Func<string,IEnumerator> photo){
+            var e=sim.EventAt(id);
+            if(e==null||!e.Connected){Debug.LogError("Venue schedule failed");yield break;}
+            OpenEvent(id);
+            SkipEvent(e.DaysUntil,e.Gates-12);rate=0;
+            e=sim.EventAt(id);
+            int before=wallet.Money;
+            int quiet=sim.Congestion(e.front,e.start);
+            SkipEvent(0,e.Gates+19);rate=0;
+            int sold=e.Entered(localTime*60);
+            int rush=sim.Congestion(e.front,localTime*60);
+            if(sold<=0||wallet.Money!=before+sold*e.price||rush<=quiet)Debug.LogError("Venue admission or traffic failed "+e.design);
+            if(e.Football){
+                EventCamera(e,false);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
+                yield return photo("Gates");
+                Save(true);FinishSave();
+                var data=ReadSave(FileName(true));
+                using(var restored=new CitySim(data.tiles,Grid.N,data.state)){
+                    restored.CollectTickets(data.localTime*60);
+                    if(restored.State.Money!=wallet.Money)Debug.LogError("Duplicate gate after reload failed");
+                    restored.CollectTickets(e.start);
+                    if(restored.State.Money!=before+e.attendance*e.price)Debug.LogError("Reloaded gate revenue failed");
+                }
+            }
+            SkipEvent(0,e.start+31.82f);rate=0;
+            sim.CollectTickets(localTime*60);
+            if(e.Inside(localTime*60)!=e.attendance||wallet.Money!=before+e.attendance*e.price)
+                Debug.LogError("Event ledger failed "+e.design);
+            if(e.Football){
+                EventCamera(e,true);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
+                yield return photo("MatchDay");
+                hideUI=true;focus=Footprint.At(id,tiles[id]).Center;angle=-13;distance=100;tilt=53;PlaceCamera();
+                yield return photo("FullHouse");hideUI=false;
+                var first=new Football(e,e.start+47);
+                var last=new Football(e,e.End);
+                if(!first.half||first.playing||last.playing||first.home>last.home||first.away>last.away||last.elapsed!=90)
+                    Debug.LogError("Match clock failed");
+            }
+            SkipEvent(0,e.End+12);rate=0;
+            if(e.Inside(localTime*60)>=e.attendance||e.Inside(e.End+35)!=0||sim.Congestion(e.front,localTime*60)<=quiet)
+                Debug.LogError("Departure wave failed "+e.design);
+            if(e.Football){
+                EventCamera(e,false);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
+                yield return photo("FullTime");
+                if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-eventFilm")>=0)
+                    yield return FilmMatch(e);
+            }
+            Debug.Log($"QA event {e.design}: {e.attendance} paid, gate {e.attendance*e.price}, traffic {quiet} to {rush}");
+            Close();localTime=8;
+        }
+
+        // Optional deterministic camera pass using the actual game renderer.
+        IEnumerator FilmMatch(VenueEvent e){
+            var path=System.IO.Path.Combine(Application.dataPath,"..","..","MatchFrames");
+            System.IO.Directory.CreateDirectory(path);
+            var frame=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            var center=Footprint.At(e.lot,tiles[e.lot]).Center;
+            int scoring=31;
+            for(int p=0;p<90;p++){
+                var shot=new Football(e,e.start+p+(p>=45?15:0)+.98f);
+                if(shot.goal){scoring=p;break;}
+            }
+            float scoringMinute=e.start+scoring+(scoring>=45?15:0);
+            const int fps=24;
+            float original=localTime;
+            for(int i=0;i<fps*16;i++){
+                float time=i/(float)fps;
+                if(time<3||time>=13){
+                    bool exit=time>=13;
+                    float seconds=exit?time-13:time;
+                    localTime=((exit?e.End+12:e.Gates+19)+seconds/60)/60;
+                    focus=center+Vector3.back*31+Vector3.up*3;
+                    distance=50;angle=(exit?19:-21)+seconds*2;tilt=17;hideUI=true;
+                }else if(time<6){
+                    localTime=(e.start+4+(time-3)/60)/60;
+                    focus=center;distance=105;angle=-17+(time-3)*3;tilt=50;hideUI=true;
+                }else{
+                    localTime=(scoringMinute+(51.7f+time-6)/60)/60;
+                    EventCamera(e,true);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;hideUI=false;
+                }
+                PlaceCamera();yield return null;yield return new WaitForEndOfFrame();
+                frame.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(path,i.ToString("D4")+".jpg"),frame.EncodeToJPG(94));
+            }
+            Destroy(frame);hideUI=false;localTime=original;
+        }
+    }
+}

@@ -100,7 +100,14 @@ namespace Haven
                     if(id==5 && d<68*68 || id==8 && d<13*13 && f.height>44)continue;
                     Site(f,mid);
                 }
-                if(f.type==2)roadCount++;
+                if(f.type==2){
+                    roadCount++;
+                    f.pickBounds=new Bounds(mid,Vector3.zero);
+                    foreach(var point in f.points)f.pickBounds.Encapsulate(point);
+                    // Allow for mitered bends and elevated bridge decks.
+                    float margin=3*Max(1.2f,f.width);
+                    f.pickBounds.Expand(new Vector3(margin,2+2*Max(0,f.height),margin));
+                }
                 int c=Chunk(f.tile);(regions[c]??=new List<MapFeature>()).Add(f);
             }
             // THA1 files originally ended after the geometry. Read the optional

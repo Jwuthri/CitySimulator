@@ -1,6 +1,6 @@
-# Tidehaven • Fusion 0.18.3
+# Tidehaven • Fusion 0.18.4
 
-Open **Build → Fusion-0.18.3 → Tidehaven.app** for the packaged release. A local Unity build writes to **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+Open **Build → Fusion-0.18.4 → Tidehaven.app** for the packaged release. A local Unity build writes to **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
 
 ## Accelerated days
 
@@ -375,9 +375,17 @@ Select **Cities → Original cities → New Haven** for an empty coast or **Delt
 - Select **Homes**. Choose **House**, **Apartment**, **Condo**, **Mixed-use** or **Auto**, then select **Low**, **Middle**, **High** or **Mixed** income. Drag a rectangle near the street for one building, or choose **Paint lots** for a row of homes. Try different combinations on neighboring blocks.
 - Add shops and industry for jobs. Pick retail, offices or hotels for commerce, and workshops, warehouses or factories for industry. Each has budget, standard, premium and mixed options. Keep the heaviest industry away from homes.
 - Press **Space**. A building starts when the lot has access, utilities and demand. Press **0** and click a site. Watch site preparation, foundations, framework and finishing. Residents and workers move in after completion. Service sites also have a construction period.
-- Open **Overview** in the top bar for an aerial view, monthly population change, transit ridership and park access. Click a highlight to fly there. Use **Visit** to find a completed destination or **Build** to select a new one.
+- Open **Overview** in the top bar for an aerial view, monthly population change, transit ridership and park access. Click a highlight to fly there. Use **Visit** to find a park, **Match** or **Events** for a completed venue, or **Build** to select a new one.
 - Choose **Zoning → Parks** or press **5** for gardens, city parks, sports courts, stadiums, theaters, cinemas, casinos and museums. Four single-tile city parks in a 2 × 2 square make a fairground. Venues use the civic leisure system. The picker shows construction costs, staffing capacity, coverage and monthly upkeep for the selected footprint.
 - Utility and service choices change cost, capacity or coverage. Open **T** for taxes and policies, **C** for citywide results and **G** for grant goals.
+
+## Match days and events
+
+Build a stadium with **5**, connect it to a street and wait for construction to finish. Open **Overview → Stadium → Match** or inspect the stadium and select **Match day / Watch game**. Games take place every third city day at 18:00. Gates open at 17:15. After two 45-minute halves and a 15-minute break, fans leave over the next half hour.
+
+Use **Entrance** to watch the crowd, **Pitch camera** to follow play and **Traffic map** to see the load on nearby streets. The advance buttons, **Next attack** and **Skip to full-time** move the whole city clock forward. Normal play, pause and speed controls work during matches.
+
+Theater performances run every other day. Cinemas, casinos and museums have daily events. Each venue needs road access. Visitors are simulated as groups, separate from residents' daily routines. Admissions credit the treasury as guests enter. The budget shows this month's ticket receipts separately from projected recurring income. The event panel shows its own ticket price, attendance, gate receipts and traffic.
 
 ## Controls
 

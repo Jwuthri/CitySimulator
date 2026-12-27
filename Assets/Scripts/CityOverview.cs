@@ -99,9 +99,9 @@ namespace Haven
                 string title=j==0?"Parks & courts":Catalog.Choice(Kind.Park,d);
                 Txt(R(x+4,top,140,32),title,14,White,true);
                 Txt(R(x+143,top,41,32),n.ToString(),14,n>0?Mint:Muted,true,2);
-                if(n>0 && Button(R(x+196,top,71,31),"Visit")){
+                if(n>0 && Button(R(x+196,top,71,31),j==0?"Visit":j==1?"Match":"Events")){
                     int id=destinations[j];
-                    VisitHighlight(id);
+                    if(j==0)VisitHighlight(id);else OpenEvent(id);
                     if(n>1)for(int k=1;k<Count;k++){
                         int i=(id+k)%Count;
                         ref var t=ref tiles[i];

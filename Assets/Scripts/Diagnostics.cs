@@ -587,8 +587,8 @@ namespace Haven
             Application.Quit();
         }
         IEnumerator VenueFlight(System.Func<string,IEnumerator> photo){
-            // Exercise all venue footprints in an empty sandbox, including save validation.
-            Begin(false);Close();rate=0;
+            // Use the populated starter city so match-day demand is representative.
+            Begin(true);Close();rate=0;
             int venueLot=-1;
             for(int z=40;z<120&&venueLot<0;z++)for(int x=40;x<120;x++){
                 if(CheckSite(new Footprint(x-2,z-1,5,4))==null && CheckSite(new Footprint(x-2,z-4,5,4))==null){venueLot=Grid.Index(x,z);break;}
@@ -626,6 +626,7 @@ namespace Haven
                 yield return photo(venueName+"Facade");
                 cam.fieldOfView=oldFov;
                 hideUI=false;
+                yield return CheckEvent(venueLot,photo);
                 UndoEdit();
                 if(tiles[venueLot].kind!=Kind.Empty)Debug.LogError("Venue undo failed "+d);
                 UndoEdit();UndoEdit();

@@ -48,7 +48,7 @@ namespace Haven
             return (int)((hash>>8)%(uint)n);
         }
 
-        void GridRoute(Trip trip,int cell,int heading)
+        void GridRoute(Trip trip,int cell,int heading,int destination)
         {
             int incoming=heading;
             for(int i=0;i<54;i++){
@@ -59,6 +59,17 @@ namespace Haven
                 if((exits&(1<<incoming))==0 || RandomInt(100)<25){
                     turn=RandomInt(4);
                     while((exits&(1<<turn))==0)turn=(turn+1)&3;
+                }
+                if(destination>=0){
+                    if(cell==destination)destination=-1;
+                    else{
+                        int best=int.MaxValue;
+                        for(int k=0;k<4;k++)if((exits&(1<<k))!=0){
+                            int next=cell+Delta[k];
+                            int distance=Abs(next%N-destination%N)+Abs(next/N-destination/N);
+                            if(distance<best){turn=k;best=distance;}
+                        }
+                    }
                 }
                 int steps=turn==incoming&&!Curves.Curved(tiles[cell])?1:8;
                 for(int j=i==0?0:1;j<=steps;j++){
@@ -97,9 +108,17 @@ namespace Haven
             }
         }
 
-        internal void Populate(JunctionNetwork network,Vector3 target,float hour,int population,int selected,bool running,StreetIndex street)
+        internal void Populate(JunctionNetwork network,Vector3 target,float hour,CitySim sim,int selected,bool running,StreetIndex street)
         {
-            if(population<30)return;
+            int population=sim.Stats.Population;
+            VenueEvent busiest=null;
+            float surge=0;
+            foreach(var e in sim.Events){
+                if(!e.Active(hour*60)||(Pos(e.front%N,e.front/N)-target).sqrMagnitude>210*210)continue;
+                float cars=e.Wave(hour*60)*Min(82,e.attendance*.085f)*(sim.State.TransitPass?.65f:1);
+                if(cars>surge){busiest=e;surge=cars;}
+            }
+            if(population<30&&surge<=0&&sequence==0)return;
             int active=0;
             foreach(var t in trips){
                 if(!t.motion.live)continue;
@@ -116,7 +135,7 @@ namespace Haven
             if(!initial&&!running)return;
             float peak=Clamp01(1-Min(Abs(hour-8),Abs(hour-17.4f))*.56f);
             float day=Clamp01(Min(hour-4.5f,23-hour)*.6f);
-            int demand=Min(Limit,CeilToInt((23+day*67+peak*65)*Clamp01(population/1350f)));
+            int demand=Min(Limit,CeilToInt((23+day*67+peak*65)*Clamp01(population/1350f)+surge));
             if(active>=demand)seeding=0;
             int tries=initial?75:10;
             int built=0;
@@ -144,10 +163,11 @@ namespace Haven
                 while(trips[cursor].motion.live)cursor=(cursor+1)%Limit;
                 var trip=trips[cursor];
                 trip.points.Clear();trip.meters.Clear();trip.length=0;
-                if(edge<0)GridRoute(trip,cell,dir);
+                int destination=busiest!=null && hour*60<busiest.start && id%3!=0?busiest.front:-1;
+                if(edge<0)GridRoute(trip,cell,dir,destination);
                 else RegionalRoute(trip,edge);
                 built++;
-                if(trip.length<90)continue;
+                if(trip.length<(surge>0?36:90))continue;
                 float start=Min(trip.length*.4f,2.5f+RandomInt(90)*.1f);
                 var m=trip.motion;
                 m.progress=start;m.Position(trip.points,trip.meters);

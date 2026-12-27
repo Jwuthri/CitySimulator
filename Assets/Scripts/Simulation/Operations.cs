@@ -42,6 +42,13 @@ namespace Haven
     public sealed partial class CitySim
     {
         NativeHashMap<int,Operations> reports;
+        NativeArray<DailyStaff> dailyStaff;
+        void EnsureStaffRoom(int buildingCount){
+            if(dailyStaff.IsCreated && dailyStaff.Length>=buildingCount)return;
+            if(dailyStaff.IsCreated)dailyStaff.Dispose();
+            dailyStaff=new NativeArray<DailyStaff>(math.ceilpow2(math.max(256,buildingCount)),
+                Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+        }
         public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)?r:default;
         void RestoreReports(){
             reports=new NativeHashMap<int,Operations>(256,Allocator.Persistent);
@@ -59,6 +66,15 @@ namespace Haven
         }
     }
 
+    // Keep the hot counters contiguous. Historical accounts, inventory and
+    // balance sheets stay in the report table until each lot is settled once.
+    internal struct DailyStaff
+    {
+        public Workforce Crew;
+        public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway;
+        public int Attendance, Graduates, Cases, Critical, Starts, Wait, Late;
+    }
+
     [BurstCompile]
     internal struct OperationsJob:IJob
     {
@@ -68,10 +84,50 @@ namespace Haven
         [ReadOnly] public NativeArray<Network> Networks;
         [ReadOnly] public NativeArray<int> Buildings,Counters;
         [ReadOnly] public NativeArray<Site> Sites;
+        public NativeArray<int> LotIndex;
+        public NativeArray<DailyStaff> Staff;
         public bool Advance;
         public int Count,Day;
 
         public void Execute(){
+            // Employment has finished. Its scratch array now maps lot IDs to
+            // compact building indices, including all school and clinic roots.
+            for(int j=0;j<Counters[4];j++){
+                LotIndex[Buildings[j]]=j;
+                Staff[j]=default;
+            }
+            for(int i=0;i<Count;i++){
+                var c=People[i];
+                if(c.Work>=0){
+                    int index=LotIndex[c.Work];var r=Staff[index];
+                    int salary=c.Salary,fatigue=c.Fatigue;
+                    r.Payroll+=salary;
+                    r.Crew.Include(c,salary,fatigue);
+                    r.Fatigue+=fatigue;
+                    if(c.Qualified)r.Qualified++;
+                    Staff[index]=r;
+                }
+                if(c.Age>=6 && c.Age<18 && Sites[c.Home].SchoolId>=0){
+                    int school=Sites[c.Home].SchoolId;
+                    int index=LotIndex[school];var r=Staff[index];
+                    if(c.School<0)r.TurnedAway++;
+                    else {
+                        r.Enrollment++;
+                        if(c.ClinicLot<0){
+                            r.Attendance++;
+                            if(Day-c.BirthDay==18*360-1)r.Graduates++;
+                        }
+                    }
+                    Staff[index]=r;
+                }
+                if(c.ClinicLot>=0){
+                    int index=LotIndex[c.ClinicLot];var r=Staff[index];var v=c.Visit;
+                    if(v.Call>=0){r.Cases++;if(v.Emergency)r.Critical++;}
+                    if(v.Start>=0 && v.Start<1440){r.Starts++;r.Wait+=v.Start-v.Arrival;}
+                    if(v.Loss(1440)>v.Loss(0))r.Late++;
+                    Staff[index]=r;
+                }
+            }
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];var t=Map[lot];
                 Kind kind=Catalog.Mixed(t)?Kind.Shops:t.kind;
@@ -92,50 +148,21 @@ namespace Haven
                         }
                     }
                 }
-                r.Crew=new Workforce{Positions=Catalog.JobCapacity(t)};
-                r.Today=new OperatingTotals{Days=1};r.Enrollment=r.TurnedAway=r.Payroll=r.Qualified=r.Fatigue=0;
+                var current=Staff[j];
+                r.Crew=current.Crew;
+                r.Crew.Positions=Catalog.JobCapacity(t);
+                r.Today=new OperatingTotals{
+                    Days=1,Staff=r.Crew.Hired,Absent=r.Crew.Absent,
+                    ShiftCapacity=r.Crew.Positions,ShiftOutput=r.Crew.Output,
+                    Cases=current.Cases,Critical=current.Critical,Starts=current.Starts,
+                    Wait=current.Wait,Late=current.Late,Attendance=current.Attendance,Graduates=current.Graduates
+                };
+                r.Enrollment=current.Enrollment;r.TurnedAway=current.TurnedAway;
+                r.Payroll=current.Payroll;r.Qualified=current.Qualified;r.Fatigue=current.Fatigue;
                 r.Demand=r.Delivered=r.ClosingStock=0;
-                Reports[lot]=r;
-            }
-            for(int i=0;i<Count;i++){
-                var c=People[i];
-                if(c.Work>=0){
-                    var r=Reports[c.Work];r.Today.Staff++;r.Payroll+=c.Salary;
-                    r.Crew.Include(c);
-                    r.Fatigue+=c.Fatigue;
-                    if(c.Qualified)r.Qualified++;
-                    if(c.Absent)r.Today.Absent++;
-                    Reports[c.Work]=r;
-                }
-                if(c.Age>=6 && c.Age<18 && Sites[c.Home].SchoolId>=0){
-                    int school=Sites[c.Home].SchoolId;
-                    var r=Reports[school];
-                    if(c.School<0)r.TurnedAway++;
-                    else {
-                        r.Enrollment++;
-                        if(c.ClinicLot<0){
-                            r.Today.Attendance++;
-                            if(Day-c.BirthDay==18*360-1)r.Today.Graduates++;
-                        }
-                    }
-                    Reports[school]=r;
-                }
-                if(c.ClinicLot>=0){
-                    var r=Reports[c.ClinicLot];var v=c.Visit;
-                    if(v.Call>=0){r.Today.Cases++;if(v.Emergency)r.Today.Critical++;}
-                    if(v.Start>=0 && v.Start<1440){r.Today.Starts++;r.Today.Wait+=v.Start-v.Arrival;}
-                    if(v.Loss(1440)>v.Loss(0))r.Today.Late++;
-                    Reports[c.ClinicLot]=r;
-                }
-            }
-            for(int j=0;j<Counters[4];j++){
-                int lot=Buildings[j];if(!Reports.TryGetValue(lot,out var r))continue;
-                r.Today.ShiftCapacity=r.Crew.Positions;
-                r.Today.ShiftOutput=r.Crew.Output;
-                Reports[lot]=r;
-                if(!IsBusiness(r.Kind) || r.Bankrupt)continue;
-                var t=Map[lot];var net=Networks[t.group];
-                int capacity=Catalog.JobCapacity(t),workers=r.Today.Staff-r.Today.Absent;
+                if(!IsBusiness(r.Kind) || r.Bankrupt){Reports[lot]=r;continue;}
+                var net=Networks[t.group];
+                int capacity=r.Crew.Positions,workers=r.Today.Staff-r.Today.Absent;
                 bool factory=r.Kind==Kind.Industry;
                 int market=math.max(1,factory?net.Industry:net.Shops);
                 int serviceLimit=r.ServiceLimit;

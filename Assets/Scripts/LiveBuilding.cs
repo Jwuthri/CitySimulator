@@ -16,7 +16,7 @@ namespace Haven
         internal bool ShowingDraft=>temporaryLot>=0;
         internal bool ShowingDesign(WingPlan plan)=>ShowingDraft && temporaryModel.wings.Same(plan);
         void DirtySite(Footprint site){
-            for(int n=0;n<site.Area;n++)dirty[BlockId(site.Cell(n))]=true;
+            for(int n=0;n<site.Area;n++)InvalidateBlock(BlockId(site.Cell(n)));
             pending=true;
         }
         internal void ClearDraft(){

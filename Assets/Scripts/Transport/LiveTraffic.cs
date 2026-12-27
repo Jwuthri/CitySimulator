@@ -95,7 +95,7 @@ namespace Haven
             foreach(var j in pool)
                 if(j.id!=0 && j.id!=selected && j.Sample(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
-            through.Populate(junctions,target,hour,sim.Stats.Population,selected,elapsed>0,Street);
+            through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;
                 moving[bodyCount++]=new Body{driver=t.motion,path=t.points,meters=t.meters,cruise=t.cruise,
@@ -142,6 +142,7 @@ namespace Haven
                     if(b.selected==(pass==0))Draw(b.driver.pose,0,b.selected);
                 }
             }
+            AdmitArrivals();
             lights.Draw(camera,junctions,(float)CitySecond);
         }
 

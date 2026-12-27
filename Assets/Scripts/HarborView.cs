@@ -184,9 +184,20 @@ namespace Haven
             }
         }
 
+        readonly bool[] immediate=new bool[Chunks];
+        int dirtyBlocks;
+        bool stagingObsolete;
+        void InvalidateBlock(int i,bool edit=true){
+            if(!dirty[i])dirtyBlocks++;
+            dirty[i]=true;
+            immediate[i]|=edit;
+            if(i==staging)stagingObsolete=true;
+            pending=true;
+        }
+
         public void Changed(bool all=false,CitySim daily=null)
         {
-            if(all){Array.Fill(dirty,true);pending=true;}
+            if(all)for(int i=0;i<Chunks;i++)InvalidateBlock(i);
             bool roads=all,energy=all,gardens=all;
             // Edits scan all parcels to detect demolition. A daily update can
             // only change an existing structure, including construction sites.
@@ -199,7 +210,7 @@ namespace Haven
                     if(!all){
                         // Restoring a mapped building may replace a custom lot.
                         region.Invalidate(i);
-                        dirty[i%N/Block+i/N/Block*Across]=true;
+                        InvalidateBlock(i%N/Block+i/N/Block*Across);
                         pending=true;
                         roads|=cached[i]/16==(int)Kind.Road;
                         energy|=cached[i]/16==(int)Kind.Power;
@@ -221,14 +232,14 @@ namespace Haven
                 if(code==cached[i]&&sig==signatures[i])continue;
                 pending=true;signatures[i]=sig;
                 int x=i%N,z=i/N;
-                dirty[x/Block+z/Block*Across]=true;
+                InvalidateBlock(x/Block+z/Block*Across,daily==null);
                 if(t.kind==Kind.Road||cached[i]/16==(int)Kind.Road){
                     roads=true;
                     for(int j=Max(0,z-2);j<=Min(N-1,z+2);j+=1)
                         for(int k=Max(0,x-2);k<=Min(N-1,x+2);k++){
                             int root=Footprint.Owner(map,Index(k,j));
-                            dirty[k/Block+j/Block*Across]=true;
-                            dirty[BlockId(root)]=true;
+                            InvalidateBlock(k/Block+j/Block*Across);
+                            InvalidateBlock(BlockId(root));
                         }
                 }
                 if(t.kind==Kind.Power||cached[i]/16==(int)Kind.Power)energy=true;
@@ -237,7 +248,7 @@ namespace Haven
             }
             if(gardens&&region==null){
                 fair.Update(map);
-                for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)dirty[(i%N)/Block+(i/N)/Block*Across]=true;
+                for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)InvalidateBlock((i%N)/Block+(i/N)/Block*Across,daily==null);
             }
             if(roads){
                 for(int i=0;i<Count;i++){
@@ -261,7 +272,7 @@ namespace Haven
                     int x=i%N,z=i/N;
                     if(map[i].mapped)continue;
                     if(map[i].kind==Kind.Road && map[i].land==Land.Sea)
-                        dirty[x/Block+z/Block*Across]=true;
+                        InvalidateBlock(x/Block+z/Block*Across,daily==null);
                     if(map[i].kind==Kind.Power&&map[i].lotParent==0&&map[i].build==0&&(map[i].design==0||map[i].design==2)){
                         int yaw=LotFacing(i,map[i]);
                         var rot=Quaternion.Euler(0,yaw,0);
@@ -272,7 +283,7 @@ namespace Haven
         }
         readonly Geo probe=new Geo();
 
-        internal int PickSurface(Ray ray,int ground,ref StreetActor actor,float limit)
+        internal int PickSurface(Ray ray,int ground,ref StreetActor actor,float limit,bool roads=false)
         {
             // Walk grid boundaries front-to-back. Only generate triangles for
             // candidate structures that actually overlap the ray in height.
@@ -281,9 +292,9 @@ namespace Haven
             // before walking the ordinary axis-aligned city parcels.
             lastSurfaceHit=default;
             if(region!=null){
-                var hit=new BuildingHit{lot=-1};
-                region.Pick(ray,ref limit,ref hit);
-                if(hit.IsBuilding){
+                var hit=new SurfaceHit{lot=-1};
+                region.Pick(ray,ref limit,ref hit,roads);
+                if(hit.IsBuilding || hit.IsRoad){
                     lastSurfaceHit=hit;
                     ground=hit.lot;
                     actor=default;
@@ -368,9 +379,9 @@ namespace Haven
         int cutGarage=-1,cutDeck;
         internal void SliceParking(int lot,int floor){
             if(cutGarage==lot && cutDeck==floor)return;
-            if(cutGarage>=0)dirty[BlockId(cutGarage)]=true;
+            if(cutGarage>=0)InvalidateBlock(BlockId(cutGarage));
             cutGarage=lot;cutDeck=floor;pending=true;
-            if(lot>=0)dirty[BlockId(lot)]=true;
+            if(lot>=0)InvalidateBlock(BlockId(lot));
         }
         Tile VisibleDecks(int id,Tile t){
             if(id==cutGarage && t.kind==Kind.Parking)t.decks=(byte)Min(t.decks,cutDeck+1);
@@ -401,7 +412,7 @@ namespace Haven
         readonly float[] stagedHeights=new float[Block*Block];
 
         void StartBlock(int i,bool low,byte lod){
-            staging=i;nextCell=0;stagedLod=lod;
+            staging=i;stagingObsolete=false;nextCell=0;stagedLod=lod;
             Geo g=scratch;g.Clear();g.low=low;
             g.urbanSurfaces=!low && urbanSurfaces && BlockMaterial(i,low)==urbanSurfaces;
             if(plants==null)return;
@@ -469,8 +480,8 @@ namespace Haven
                 alternate[i]=blocks[i];blocks[i]=new Mesh{name="Block "+i};
                 filters[i].sharedMesh=blocks[i];
             }
-            if(dirty[i])lastMirror=-1;
-            dirty[i]=false;coarse[i]=low;
+            if(dirty[i]){lastMirror=-1;dirtyBlocks--;}
+            immediate[i]=dirty[i]=false;coarse[i]=low;
             if(plants!=null){
                 if(low&&!alternate[i])plantingPlans[i]=null;
                 if(!low)plantingPlans[i]=plants.capture;
@@ -496,11 +507,12 @@ namespace Haven
             travelling=!initial&&Time.unscaledTime<movingUntil;
             if(!initial&&!pending&&eye==previousEye&&quality==previousQuality)return;
             if(travelling)GeometryUtility.CalculateFrustumPlanes(cam,motionPlanes);
-            bool deferred=false;
-            // Only blocks near either eye can enter or leave a detail band.
-            // Map edits and unfinished rebuilds still visit the entire grid.
+            // Pending off-screen detail changes used to force a complete grid
+            // scan on every pan. Search the camera band while in motion, then
+            // sweep once on settling. Dirty geometry always gets a full scan.
+            bool deferred=travelling;
             int left=0,right=Across-1,first=0,last=Across-1;
-            if(!initial&&!pending){
+            if(!initial&&dirtyBlocks==0&&(!pending||travelling)){
                 const int span=Block*Size;
                 left=Max(0,FloorToInt((Min(previousEye.x,eye.x)-DetailRadius)/span));
                 right=Min(right,FloorToInt((Max(previousEye.x,eye.x)+DetailRadius)/span));
@@ -509,10 +521,10 @@ namespace Haven
             }
             // A city block can contain dozens of furnished high-rises.
             // Spread costly remeshing across frames while moving the camera.
-            double deadline=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0015;
+            double deadline=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+(travelling?.0010:.0015);
             previousQuality=quality;previousEye=eye;
             if(staging>=0){
-                if(initial||dirty[staging]){
+                if(initial||stagingObsolete){
                     // An edit supersedes the partially generated replacement.
                     scratch.plants=null;
                     if(plants!=null)plants.capture=null;
@@ -560,7 +572,7 @@ namespace Haven
                     continue;
                 }
                 StartBlock(i,low,lod);
-                if(!FinishBlock(dirty[i]?double.PositiveInfinity:deadline)){pending=true;return;}
+                if(!FinishBlock(immediate[i]?double.PositiveInfinity:deadline)){pending=true;return;}
                 budget--;
                 if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
             }

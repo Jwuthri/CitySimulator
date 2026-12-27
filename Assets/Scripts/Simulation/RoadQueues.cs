@@ -62,7 +62,7 @@ namespace Haven
         {
             if ((uint)tile >= Tiles.Length || Tiles[tile].kind != Kind.Road || !sites.IsCreated) return 0;
             var q = sites[tile].Queues;
-            return RoadQueues.At(minute, q.Morning, q.Evening);
+            return math.min(100,RoadQueues.At(minute, q.Morning, q.Evening)+EventPressure(tile,minute));
         }
 
         // Additional city seconds for crossing this tile, excluding signal dwell.

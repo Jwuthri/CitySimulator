@@ -14,6 +14,10 @@ namespace Haven
         internal Vector3 WorldPoint(Vector3 p)=>P(p);
 #if UNITY_EDITOR
         public void CheckPlantBatch(Mesh mesh){
+            var district=new Geo();
+            for(int i=0;i<2800;i++)district.Box(i%50,i%17,i/50,1,2,3,C(0xff3469,92),i%19);
+            district.Write(mesh);
+            district.PrepareDistrict().CheckAgainst(mesh);
             var batch=new PlantBatch();
             int[] trees={460,114,12}, bushes={10,6,4}, tufts={10,4,0};
             var point=new Vector3(1,.2f,2);
@@ -46,6 +50,7 @@ namespace Haven
                     batch.Upload(mesh);
                     if(level==0 && mesh.indexFormat!=IndexFormat.UInt32)
                         throw new System.Exception("Dense woodland index width");
+                    if(level==0)batch.PrepareDistrict().CheckAgainst(mesh);
                     batch.Reset();
                     batch.Shrub(this,point,Vector3.one,23);
                     batch.Grass(this,point,.4f,17);
@@ -209,6 +214,18 @@ namespace Haven
         // Only used on a pointer press for the handful of lots along the ray.
         // Reuse the procedural triangles so gaps between towers stay clickable.
         internal StreetActor parked;
+        // Procedural streets use the same face palette for straights, bends and
+        // junctions. Keep lane paint in the mask because it sits above the asphalt.
+        internal void KeepRoadSurface(){
+            int count=0;
+            for(int i=0;i<indices.Count;i+=3){
+                int first=indices[i];
+                if(!Streets.RoadFace(colors[first]) || normals[first].y<.99f)continue;
+                for(int j=0;j<3;j++)indices[count++]=indices[i+j];
+            }
+            indices.RemoveRange(count,indices.Count-count);
+        }
+
         internal bool Nearest(Ray ray,ref float limit)=>Test(ray,ref limit,false);
         internal bool Intersect(Ray ray,ref float limit)=>Test(ray,ref limit,true);
 
@@ -268,6 +285,8 @@ namespace Haven
                 colors[i]=new Color32((byte)((finish-7)*32),c.a,c.b,(byte)(8+k));
             }
         }
+        internal DistrictUpload PrepareDistrict()=>verts.Count>65534&&!urbanSurfaces
+            ?new DistrictUpload(verts,normals,colors,indices):default;
         public Mesh Bake(){ Mesh mesh=new Mesh(); Write(mesh); return mesh; }
         public void Write(Mesh mesh)
         {

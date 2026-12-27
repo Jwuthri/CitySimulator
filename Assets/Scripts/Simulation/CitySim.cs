@@ -148,6 +148,8 @@ namespace Haven
 
         public void Dispose()
         {
+            if(dayQueued) queuedDay.Ledger.Complete();
+            dayQueued=false;
             DisposeFinances();
             DisposeRail();
             DisposeCitizens();
@@ -159,11 +161,34 @@ namespace Haven
             if (world.IsCreated) world.Dispose();
         }
 
-        public void Refresh() => Evaluate(false);
-        public void Step() => Evaluate(true);
+        PopulationWork queuedDay;
+        bool dayQueued;
 
-        void Evaluate(bool advance)
+        public void Refresh() => Evaluate(false);
+        public void Step(){EndEventDay();Evaluate(true);}
+
+        // Only the passive city view queues work across a render. Inspection,
+        // edits, tests and multi-day jumps still publish synchronously.
+        internal void QueueDay()
         {
+            if(dayQueued) throw new InvalidOperationException("Day already queued");
+            EndEventDay();
+            Evaluate(true, true);
+            JobHandle.ScheduleBatchedJobs();
+        }
+
+        internal void FinishDay()
+        {
+            if(!dayQueued) return;
+            FinishPopulation(queuedDay);
+            dayQueued=false;
+            PublishDay(queuedDay.Day, true);
+            ScheduleEvents(true);
+        }
+
+        void Evaluate(bool advance, bool background=false)
+        {
+            if(dayQueued) throw new InvalidOperationException("Complete the active day before editing the city");
             if (!map.IsCreated) throw new ObjectDisposedException(nameof(CitySim));
             State.Tax = math.clamp(State.Tax, 0, 20);
             int day = State.Day + (advance ? 1 : 0);
@@ -185,8 +210,15 @@ namespace Haven
                 censusPolicy = policy;
                 stableParcels = State.ImportedGrid && counts[8] == 1 && counts[3] == 0 && standingCensus.Unserved == 0;
             }
-            LiveDay(day, advance, stable);
+            var work=LiveDay(day, advance, stable);
+            if(background){
+                queuedDay=work;
+                dayQueued=true;
+                return;
+            }
+            FinishPopulation(work);
             PublishDay(day, advance);
+            ScheduleEvents(advance);
         }
 
         void EvaluateParcels(int day, bool advance)

@@ -15,7 +15,7 @@ namespace Haven
         {
             var ray=cam.ScreenPointToRay(screen);
             traffic.Street.Pick(ray,out pressed,out float depth);
-            pressedLot=view.PickSurface(ray,Under(screen,false),ref pressed,depth);
+            pressedLot=view.PickSurface(ray,Under(screen,false),ref pressed,depth,roads:true);
             if(pressed.Kind!=StreetKind.None&&pressedLot<0)pressedLot=pressed.Tile;
         }
 

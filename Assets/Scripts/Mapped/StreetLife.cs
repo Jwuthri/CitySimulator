@@ -353,10 +353,15 @@ namespace Haven
             return m<.18f ? Right(after) : Right(sum)/Max(m,.42f);
         }
 
-        static void Line(Geo g,MapFeature f,int city,int lod,uint seed)
+        // Replay just the asphalt, using the same joins and bridge elevation as the scene.
+        internal static void RoadSurface(Geo g,MapFeature f,int detail,float start=0,float end=float.PositiveInfinity)
+            => Line(g,f,0,detail==1?Close:Mid,0,start,end);
+
+        static void Line(Geo g,MapFeature f,int city,int lod,uint seed,float start=-1,float end=0)
         {
             bool path=f.type==5,rail=f.type==4,bridge=f.height>.001f;
-            if(bridge){
+            bool asphaltOnly=start>=0;
+            if(bridge && !asphaltOnly){
                 var first=f.points[0];
                 var last=f.points[f.points.Length-1];
                 if(city==5 && path && (first-new Vector3(1548,0,4233)).sqrMagnitude<3 &&
@@ -380,7 +385,7 @@ namespace Haven
             float spacing=city==5 || city==10 || city==9 ? 11.6f : 14.8f;
             if(width<5.6f) spacing+=7;
             float marker=4.2f+(seed%23)*.15f;
-            var site=lod==Far || path || rail || bridge || width<4.4f ? null:Planting.Nearby(f);
+            var site=asphaltOnly || lod==Far || path || rail || bridge || width<4.4f ? null:Planting.Nearby(f);
             for(int j=1;j<p.Length;j++)
             {
                 var delta=p[j]-p[j-1];
@@ -401,6 +406,15 @@ namespace Haven
                     (p[j-1]-new Vector3(1737,0,4218)).sqrMagnitude<3)
                     RiversideMarket(g,f,b,-dir,length,lod,seed);
                 Vector3 al=a-n0*half,ar=a+n0*half,bl=b-n1*half,br=b+n1*half;
+                if(asphaltOnly){
+                    float u=Clamp01((start-travelled)/length),v=Clamp01((end-travelled)/length);
+                    if(v>u)g.Quad(Vector3.Lerp(al,bl,u),Vector3.Lerp(al,bl,v),
+                        Vector3.Lerp(ar,br,v),Vector3.Lerp(ar,br,u),Color.white);
+                    travelled+=length;
+                    if(travelled>=end)return;
+                    previous=dir;
+                    continue;
+                }
                 if(lod==Far || path)
                     g.Quad(al,bl,br,ar,path && lod==Close ? Surface(shade,Path):C(shade));
                 else

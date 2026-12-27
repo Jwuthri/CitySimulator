@@ -119,8 +119,65 @@ namespace Haven
             Debug.Log("Day overlays matched full redraws");
         }
 
+        // Replay both clock paths in a single player, including monthly
+        // settlement. Digest the seat, vehicle and timing of every leg.
+        ulong CalendarDigest(){
+            ulong value=14695981039346656037UL;
+            void Add(int part){value=unchecked((value^(uint)part)*1099511628211UL);}
+            var stats=sim.Stats;
+            Add(wallet.Day);Add(wallet.Money);Add(stats.Population);Add(stats.Employed);
+            Add(stats.Traffic);Add(stats.Happiness);Add(sim.Market.Households);
+            Add(passengers.Count);Add(passengers.Unassigned);
+            for(int i=0;i<passengers.Count;i++){
+                var t=passengers.Get(i);
+                Add(t.id);Add(t.network);Add(t.run);Add(t.vehicle);Add(t.seat);
+                Add(t.from);Add(t.to);Add(t.leg);Add(t.back?1:0);
+                Add(BitConverter.SingleToInt32Bits(t.enter));Add(BitConverter.SingleToInt32Bits(t.exit));
+            }
+            return value;
+        }
+
+        IEnumerator CalendarFlight(){
+            const int n=44;
+            var expected=new ulong[n];
+            int start=streamedDays;
+            long legs=0;
+            for(int pass=0;pass<2;pass++){
+                if(pass==1)Begin(false,Eastbank());
+                rate=0;fastDays=true;
+                yield return null;
+                for(int k=0;k<n;k++){
+                    localTime=23;rate=3;
+                    TickClock(1f/64,pass==1);
+                    rate=0;
+                    yield return null;
+                    if(wallet.Day!=k+1||cityHours!=2||midnightPending||midnightRequested)
+                        throw new InvalidOperationException($"Calendar boundary at day {k+1}, pass {pass}");
+                    ulong actual=CalendarDigest();
+                    if(pass==0)expected[k]=actual;
+                    else{
+                        if(actual!=expected[k])throw new InvalidOperationException($"Calendar mismatch on day {k+1}");
+                        legs+=passengers.Count;
+                    }
+                }
+                if(!CheckRideSeats())throw new InvalidOperationException("Calendar seats failed");
+            }
+            if(streamedDays-start!=n)throw new InvalidOperationException("Calendar did not overlap each night");
+            Debug.Log($"Calendar matched {n} days and {legs} passenger legs");
+            Debug.Log("Calendar finished");Application.Quit();
+        }
+
         IEnumerator DenseFlight()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenCalendar")>=0){
+                var replay=CalendarFlight();
+                while(true){
+                    try{if(!replay.MoveNext())break;}
+                    catch(Exception e){Debug.LogException(e);Application.Quit(1);break;}
+                    yield return replay.Current;
+                }
+                yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenDays")>=0){
                 yield return DayFlight();yield break;
             }
@@ -164,6 +221,8 @@ namespace Haven
                 Debug.Log($"Dense flight {(quick?"Fast":"High")} {Pace}x {Screen.width}x{Screen.height}, {sim.Stats.Population:N0} people, {wallet.Day-day} days, {fps:F1} FPS, p95 {ms[341]:F1} ms, p99 {ms[356]:F1} ms, worst {ms[359]:F1} ms");
             }
             if(!CheckRideSeats())Debug.LogError("Dense reservation check failed");
+            FinishMidnight();
+            Debug.Log($"Calendar overlap {streamedDays} days");
             Debug.Log("Dense flight finished");
             Application.Quit();
         }

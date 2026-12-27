@@ -70,8 +70,9 @@ namespace Haven
             // A,B,C,D correspond to (0,0), (0,1), (1,1), (1,0).
             Color32 u=color,v=color,uv=color;
             u.a+=1; v.a+=2; uv.a+=3;
-            g.Tri(a,b,c,color,v,uv);
-            g.Tri(a,c,d,color,uv,u);
+            // These patches are planar. Share the diagonal and retain each
+            // corner's payload, winding and triangle order for picking.
+            g.Quad(a,b,c,d,color,v,uv,u);
         }
 
         static void Cap(Geo g,MapFeature f,float y,Color32 tint,bool underside=false)

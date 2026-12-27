@@ -47,6 +47,8 @@ namespace Haven
         public void Reset(){
             pos.Clear();normal.Clear();uv.Clear();color.Clear();indices.Clear();
         }
+        internal DistrictUpload PrepareDistrict()=>pos.Count>65534
+            ?new DistrictUpload(pos,normal,color,indices,uv):default;
         public void Upload(Mesh mesh){
             mesh.Clear();
             if(pos.Count>65534)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;

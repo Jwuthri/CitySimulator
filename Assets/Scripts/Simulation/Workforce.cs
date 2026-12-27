@@ -61,12 +61,16 @@ namespace Haven
         public int Fatigue => math.clamp(Career.Strain+Commute/2+(100-Health)/2+(Night?15:0),0,100);
         public int BasePay => IncomeTier==1?2650:IncomeTier==3?7650:4480;
         public int TrainingLoss => Grade==2?0:Grade==1?5:15;
-        public int PayLoss => math.clamp((BasePay-Salary)*50/BasePay,0,10);
+        public int PayLoss => PayLossFor(Salary);
+        internal int PayLossFor(int salary) => math.clamp((BasePay-salary)*50/BasePay,0,10);
         public int FatigueLoss => Fatigue/4;
-        public int Satisfaction => math.clamp(76+math.clamp((Salary-BasePay)*50/BasePay,-25,10)
-            +Career.PayChange-Fatigue/2-(Night?8:0)+(Career.Lessons>0?7:0),0,100);
-        public int QuitRisk => Work<0?0:math.clamp((48-Satisfaction+2)/3,0,15);
-        public int MoraleLoss => math.max(0,60-Satisfaction)/3;
+        public int Satisfaction => SatisfactionFor(Salary,Fatigue);
+        internal int SatisfactionFor(int salary,int fatigue) => math.clamp(76+math.clamp((salary-BasePay)*50/BasePay,-25,10)
+            +Career.PayChange-fatigue/2-(Night?8:0)+(Career.Lessons>0?7:0),0,100);
+        public int QuitRisk => Work<0?0:RiskFor(Satisfaction);
+        internal static int RiskFor(int satisfaction) => math.clamp((48-satisfaction+2)/3,0,15);
+        public int MoraleLoss => MoraleLossFor(Satisfaction);
+        internal static int MoraleLossFor(int satisfaction) => math.max(0,60-satisfaction)/3;
         public int CourseLoss => Career.Lessons>0?20:0;
         public int Productivity => Work<0 || Absent?0:100-TrainingLoss-PayLoss-FatigueLoss-MoraleLoss-CourseLoss;
         public int ShiftMinutes => (Productivity*480+50)/100;
@@ -81,18 +85,25 @@ namespace Haven
         public int Vacancies => math.max(0,Positions-Hired);
         public int Efficiency => Positions==0?0:(Output+Positions/2)/Positions;
         public int OnDuty(int minute)=>minute<480?Night:minute<960?Day:Evening;
-        public void Include(Citizen c)
+        public void Include(Citizen c) => Include(c,c.Salary,c.Fatigue);
+
+        // Reuse payroll inputs and the individual deductions when accumulating
+        // workforce totals. Salary includes a deterministic per-worker hash.
+        internal void Include(Citizen c,int salary,int fatigue)
         {
             Hired++;
-            SatisfactionSum+=c.Satisfaction;
-            if(c.QuitRisk>0)AtRisk++;
+            int satisfaction=c.SatisfactionFor(salary,fatigue);
+            SatisfactionSum+=satisfaction;
+            if(c.Work>=0&&Citizen.RiskFor(satisfaction)>0)AtRisk++;
             if(c.Absent){Absent++;return;}
-            TrainingLoss+=c.TrainingLoss;
-            FatigueLoss+=c.FatigueLoss;
-            PayLoss+=c.PayLoss;
-            MoraleLoss+=c.MoraleLoss;
-            CourseLoss+=c.CourseLoss;
-            Output+=c.Productivity;
+            int training=c.TrainingLoss, pay=c.PayLossFor(salary), tired=fatigue/4;
+            int morale=Citizen.MoraleLossFor(satisfaction), course=c.CourseLoss;
+            TrainingLoss+=training;
+            FatigueLoss+=tired;
+            PayLoss+=pay;
+            MoraleLoss+=morale;
+            CourseLoss+=course;
+            if(c.Work>=0)Output+=100-training-pay-tired-morale-course;
             if(c.Employer==Kind.Clinic){
                 if(c.Shift==0)Night++;else if(c.Shift==1)Day++;else Evening++;
             }

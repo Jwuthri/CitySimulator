@@ -118,6 +118,9 @@ namespace Haven
             // All controls use fixed rectangles. Only the synthetic QA
             // click needs Layout. Keyboard and scroll input run in Update.
             var evt=Event.current;
+            // Passive re-paints use yesterday's managed snapshot. Any click
+            // must see the published day before inspecting or changing it.
+            if(midnightPending && (evt.type==EventType.MouseDown || !PassiveCity))FinishMidnight();
             if(evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
                 &&!(diagnostic&&hudTestClick.HasValue&&evt.type==EventType.Layout)){
                 if(typing&&SearchAvailable){
@@ -146,6 +149,7 @@ namespace Haven
                 if(Designing)DrawHandles();else if(!InsideView){ServicePins();StreetLabel();}
                 if(SearchAvailable){SearchPins();DrawSearch();}
                 Header();
+                EventNotice();
                 if(tourPlan==null)JourneyStrip();
                 if(!Designing&&!InsideView){
                     Dock();Navigation();Demand();
@@ -399,6 +403,7 @@ namespace Haven
         }
         static readonly int[] RailDividers={46,179,256};
         void Sidebar(){
+            if(panel==Panel.Events){EventSheet();return;}
             if(panel==Panel.Overview){OverviewSheet();return;}
             if(!railExpanded&&(panel==Panel.Metro||panel==Panel.Rail)){RailStrip();return;}
             float x=panel==Panel.Layers?22:W-373,y=100;
@@ -422,7 +427,13 @@ namespace Haven
             float ht=active==Panel.Layers?434:active==Panel.Budget?538:active==Panel.Census?557:active==Panel.Goals?551:inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
             if(inspect&&tiles[selected].wings.site.HasParking)ht+=29;
             if(inspect&&tiles[selected].kind==Kind.Clinic&&tiles[selected].build==0)ht+=17;
+            if(inspect&&Catalog.Venue(tiles[selected])&&tiles[selected].build==0)ht+=48;
             Card(R(x,y,351,ht));
+            if(active==Panel.Budget){
+                Card(R(x,y+ht+7,351,48),12);
+                Txt(R(x+17,y+ht+10,206,40),"Event tickets this month",14,Muted);
+                Txt(R(x+216,y+ht+10,118,40),"+$"+wallet.gateReceipts.ToString("N0"),15,Mint,true,2);
+            }
             var t=tiles[Max(selected,0)];
             string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
             if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
@@ -603,10 +614,12 @@ namespace Haven
                     if(t.people>0&&Button(R(x+158,y+114,148,39),"Residents"))ListOccupants(false);
                 }else if(Grid.Zoned(t.kind)&&t.people>0&&Button(R(x,y+114,306,39),"Meet workers",true))ListOccupants(true);
                 if((t.build>0||Grid.Zoned(t.kind)&&t.level==0)&&Button(R(x,y+114,306,39),t.build>0?"Watch construction":"Check development",true))Watch(selected);
+                bool venue=Catalog.Venue(t)&&t.build==0;
+                if(venue&&Button(R(x,y+114,306,39),t.design==4?"Match day  /  Watch game":"Events & tickets",true)){OpenEvent(selected);return;}
                 bool clinic=t.kind==Kind.Clinic&&t.build==0;
                 if(clinic&&Button(R(x,y+114,306,39),"Patient care & wait times",true)){OpenCare();}
                 if(CanEdit(selected)){
-                    float top=y+((clinic||Grid.Zoned(t.kind)||t.build>0)?161:114);
+                    float top=y+((venue||clinic||Grid.Zoned(t.kind)||t.build>0)?161:114);
                     bool hasWings=!Architecture.Outdoor(t);
                     if(Button(R(x,top,hasWings?168:306,39),t.mapped?"Redevelop lot":"Improve & expand",true))BeginRenovation();
                     if(hasWings && Button(R(x+176,top,130,39),"Design wings")){BeginRenovation();StartDesigner();}

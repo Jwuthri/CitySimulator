@@ -5,12 +5,14 @@ using static UnityEngine.Mathf;
 namespace Haven
 {
     // Each mapped part retains its own identity even when two addresses share one simulation lot.
-    internal struct BuildingHit
+    internal struct SurfaceHit
     {
         public int lot;
         public MapFeature feature;
         public bool monument;
-        public bool IsBuilding => feature!=null || monument;
+        public float station;
+        public bool IsRoad => feature?.type==2;
+        public bool IsBuilding => feature?.type==1 || monument;
     }
 
     sealed partial class RegionView
@@ -25,9 +27,38 @@ namespace Haven
         static bool WithinRay(Bounds bounds,Ray ray,float best) =>
             bounds.Contains(ray.origin) || bounds.IntersectRay(ray,out float near) && near<best;
 
-        // Broad phase uses already loaded districts. Replay only candidate buildings
-        // into the existing scratch buffer at the same detail level as the last frame.
-        internal void Pick(Ray ray,ref float best,ref BuildingHit hit)
+        // A surveyed road can cross several simulation cells, or run along a cell edge.
+        // Match the clicked point to a nearby simulated road address.
+        int RoadLot(Vector3 point){
+            int x=RoundToInt(point.x/Size),z=RoundToInt(point.z/Size),lot=-1;
+            float best=Size*Size*2;
+            for(int v=z-1;v<=z+1;v++)for(int u=x-1;u<=x+1;u++){
+                if(!Inside(u,v))continue;
+                int id=Index(u,v);
+                if(!tiles[id].mapped || tiles[id].kind!=Kind.Road)continue;
+                float distance=(source.centers[id]-new Vector2(point.x,point.z)).sqrMagnitude;
+                if(distance<best){lot=id;best=distance;}
+            }
+            return lot;
+        }
+
+        static float Station(MapFeature f,Vector3 point){
+            point.y=0;
+            float best=float.PositiveInfinity,station=0,travelled=0;
+            for(int j=1;j<f.points.Length;j++){
+                var a=f.points[j-1];
+                var delta=f.points[j]-a;
+                float length=delta.magnitude;
+                if(length<.02f)continue;
+                float t=Clamp01(Vector3.Dot(point-a,delta)/(length*length));
+                float distance=(point-a-delta*t).sqrMagnitude;
+                if(distance<best){best=distance;station=travelled+t*length;}
+                travelled+=length;
+            }
+            return travelled<=Size ? travelled*.5f : Clamp(station,Size*.5f,travelled-Size*.5f);
+        }
+
+        internal void Pick(Ray ray,ref float best,ref SurfaceHit hit,bool roads)
         {
             if(monument!=null){
                 Matrix4x4 inverse=monumentTransform.worldToLocalMatrix;
@@ -36,16 +67,28 @@ namespace Haven
                 float limit=best/scale;
                 if(WithinRay(landmark.bounds,local,limit) && monument.Nearest(local,ref limit)){
                     best=limit*scale;
-                    hit=new BuildingHit{lot=landmarkLot,monument=true};
+                    hit=new SurfaceHit{lot=landmarkLot,monument=true};
                 }
             }
             for(int i=0;i<RealRegion.Chunks;i++){
                 if(!shown[i] || detail[i]==0 || !WithinRay(meshes[i].bounds,ray,best))continue;
                 foreach(var f in source.regions[i]){
+                    if(roads && f.type==2 && WithinRay(f.pickBounds,ray,best)){
+                        geometry.Clear();
+                        MappedArt.RoadSurface(geometry,f,detail[i]);
+                        float depth=best;
+                        if(!geometry.Nearest(ray,ref depth))continue;
+                        var point=ray.GetPoint(depth);
+                        int lot=RoadLot(point);
+                        if(lot<0)continue;
+                        best=depth;
+                        hit=new SurfaceHit{lot=lot,feature=f,station=Station(f,point)};
+                        continue;
+                    }
                     if(f.type!=1 || !tiles[f.tile].mapped || !WithinRay(f.pickBounds,ray,best))continue;
                     geometry.Clear();
                     Emit(geometry,f,detail[i]);
-                    if(geometry.Nearest(ray,ref best))hit=new BuildingHit{lot=f.tile,feature=f};
+                    if(geometry.Nearest(ray,ref best))hit=new SurfaceHit{lot=f.tile,feature=f};
                 }
             }
         }
@@ -59,12 +102,12 @@ namespace Haven
         // Service links, resident addresses and the bulldozer can select by lot
         // without a pointer ray. Cache the largest footprint at that address.
         int lookupLot=-1;
-        BuildingHit lookupHit;
-        internal BuildingHit BuildingAt(int lot)
+        SurfaceHit lookupHit;
+        internal SurfaceHit BuildingAt(int lot)
         {
             if(lot==lookupLot)return lookupHit;
             lookupLot=lot;
-            lookupHit=new BuildingHit{lot=lot};
+            lookupHit=new SurfaceHit{lot=lot};
             if(monument!=null && lot==landmarkLot){
                 lookupHit.monument=true;
                 return lookupHit;
@@ -84,8 +127,14 @@ namespace Haven
 
         // Bulldozing still operates on lots. Show *every* structure that would
         // actually disappear. Inspection instead follows the clicked building.
-        internal int Selection(Geo draw,BuildingHit hit,bool clear)
+        internal int Selection(Geo draw,SurfaceHit hit,bool clear)
         {
+            if(hit.IsRoad){
+                int chunk=RealRegion.Chunk(hit.feature.tile);
+                if(!shown[chunk] || detail[chunk]==0)return 0;
+                if(draw!=null)MappedArt.RoadSurface(draw,hit.feature,detail[chunk],Max(0,hit.station-Size*.5f),hit.station+Size*.5f);
+                return detail[chunk];
+            }
             int state=1;
             void Part(MapFeature part){
                 if(!Visible(part))return;
@@ -114,10 +163,10 @@ namespace Haven
     public sealed partial class HarborView
     {
         // PickSurface owns ray tests, including competition with street actors.
-        internal BuildingHit lastSurfaceHit;
+        internal SurfaceHit lastSurfaceHit;
         Mesh selectedMesh;
         Material selectionInk;
-        BuildingHit lastSelection;
+        SurfaceHit lastSelection;
         int lastVersion;
         bool lastClear;
 
@@ -130,39 +179,50 @@ namespace Haven
             scratch.Clear();
             scratch.low=coarse[BlockId(lot)];
             scratch.origin=Pos(x,z);
-            if(monument)Landmarks.Draw(scratch,Bay.World,lot);
+            if(map[lot].kind==Kind.Road){
+                Streets.Draw(scratch,map,x,z);
+                scratch.KeepRoadSurface();
+            }
+            else if(monument)Landmarks.Draw(scratch,Bay.World,lot);
             else{
                 scratch.origin=Footprint.At(lot,map[lot]).Center;
                 scratch.yaw=LotFacing(lot,map[lot]);
                 Architecture.Draw(scratch,map[lot],StyleSeed(x,z));
             }
         }
-        BuildingHit SelectionFor(int lot)
+        SurfaceHit SelectionFor(int lot)
         {
             if((uint)lot>=Count)return default;
             if(region==null){
                 bool landmark=Bay.World!=0 && WorldCities.Landmark(Bay.World)==lot;
-                return new BuildingHit{lot=lot,monument=landmark};
+                return new SurfaceHit{lot=lot,monument=landmark};
             }
-            if(lastSurfaceHit.lot==lot && lastSurfaceHit.IsBuilding &&
-               (lastSurfaceHit.monument || map[lot].mapped))return lastSurfaceHit;
+            if(lastSurfaceHit.lot==lot){
+                if(lastSurfaceHit.monument)return lastSurfaceHit;
+                if(map[lot].mapped && (lastSurfaceHit.IsBuilding ||
+                    lastSurfaceHit.IsRoad && map[lot].kind==Kind.Road))return lastSurfaceHit;
+            }
             if(map[lot].mapped || Bay.Protected(lot))return region.BuildingAt(lot);
-            return new BuildingHit{lot=lot};
+            return new SurfaceHit{lot=lot};
         }
 
         internal bool HasShape(int lot)=> (uint)lot<Count &&
-            (LocalBuilding(lot) || SelectionFor(lot).IsBuilding);
+            (LocalBuilding(lot) || map[lot].kind==Kind.Road || SelectionFor(lot).IsBuilding);
 
-        Mesh Shape(int lot,BuildingHit hit,bool clear,out Matrix4x4 matrix)
+        Mesh Shape(int lot,SurfaceHit hit,bool clear,out Matrix4x4 matrix)
         {
             matrix=Matrix4x4.identity;
-            if(!hit.IsBuilding && !LocalBuilding(lot))return null;
+            bool road=map[lot].kind==Kind.Road;
+            if(road && (clear || map[lot].mapped && !hit.IsRoad))return null;
+            if(!road && !hit.IsBuilding && !LocalBuilding(lot))return null;
             if(hit.monument && region!=null)return region.Monument(out matrix);
             int version=hit.feature!=null?region.Selection(null,hit,clear):
                 unchecked((signatures[lot]*97+cached[lot])*1000+LotFacing(lot,map[lot])*2+(coarse[BlockId(lot)]?1:0));
+            if(road && !map[lot].mapped)
+                version=unchecked(version*97+Streets.Links(map,lot%N,lot/N)*5+Streets.CurbDirection(map,lot));
             if(!selectedMesh || lastSelection.lot!=lot || lastSelection.feature!=hit.feature ||
-                lastSelection.monument!=hit.monument || version!=lastVersion || clear!=lastClear){
-                if(!selectedMesh)selectedMesh=new Mesh{name="Inspected building"};
+                lastSelection.station!=hit.station || lastSelection.monument!=hit.monument || version!=lastVersion || clear!=lastClear){
+                if(!selectedMesh)selectedMesh=new Mesh{name="Inspected surface"};
                 scratch.Clear();
                 if(hit.feature!=null)region.Selection(scratch,hit,clear);
                 else DrawLocal(lot,hit.monument);
@@ -193,6 +253,7 @@ namespace Haven
                 GL.Clear(false,true,Color.clear);
                 selectionInk.SetMatrix("_PickVP",GL.GetGPUProjectionMatrix(cam.projectionMatrix,true)*cam.worldToCameraMatrix*world);
                 selectionInk.SetVector("_Pixel",new Vector4(1f/src.width,1f/src.height,src.width,src.height));
+                selectionInk.SetFloat("_Road",map[lot].kind==Kind.Road?1:0);
                 selectionInk.SetColor("_Accent",clear?new Color(1,.24f,.17f):new Color(.035f,.91f,.84f));
                 if(!selectionInk.SetPass(0))return false;
                 Graphics.DrawMeshNow(mesh,Matrix4x4.identity);

@@ -57,9 +57,28 @@ namespace Haven
                 streetSeconds=0;SetSpeed(1);
                 var last=new Dictionary<int,StreetActor>();
                 var walk=new List<float>();var drive=new List<float>();
+                var seen=new Dictionary<int,(int frame,StreetActor actor)>();
+                int gaps=0,passing=0;
                 var start=cityHours;
                 for(int frame=0;frame<180;frame++){
                     yield return end;
+                    // Look for holes in the actual submitted instances. Ignore
+                    // screen edges, mode changes and legitimate indoor handoffs.
+                    for(int i=0;i<index.Count;i++){
+                        var a=index.Items[i];
+                        if(a.Kind!=StreetKind.Driver && a.Kind!=StreetKind.Walker)continue;
+                        if(a.Id==0 || a.Parking!=ParkingPhase.None || a.AtEntrance)continue;
+                        var uv=cam.WorldToViewportPoint(a.Center);
+                        if(uv.z<=0 || uv.x<.1f || uv.x>.9f || uv.y<.1f || uv.y>.9f){seen.Remove(a.Id);continue;}
+                        if(seen.TryGetValue(a.Id,out var prior) && prior.actor.Kind==a.Kind &&
+                           prior.actor.Phase==a.Phase && prior.frame+1<frame &&
+                           (prior.actor.Position-a.Position).sqrMagnitude<16*16)gaps++;
+                        seen[a.Id]=(frame,a);
+                        for(int k=0;k<i;k++){
+                            var b=index.Items[k];
+                            if(a.Kind==b.Kind && (a.Position-b.Position).sqrMagnitude<(a.Person?.78f*.78f:5.35f*5.35f))passing++;
+                        }
+                    }
                     if(frame%6==0){
                         for(int i=0;i<index.Count;i++){
                             var a=index.Items[i];
@@ -79,6 +98,8 @@ namespace Haven
                         if(video)File.WriteAllBytes(dir+"Frames/"+frame.ToString("D4")+".jpg",image.EncodeToJPG(93));
                     }
                 }
+                Debug.Log($"Pace {city} tracked {seen.Count} actors, {passing} close passes by frame, {gaps} visibility gaps");
+                Check(gaps==0,"street actors disappeared and returned");
                 Check(NearStreet&&System.Math.Abs((cityHours-start)*600-StreetClock)<.001,"street clock at 1x");
                 void Stats(List<float> speeds,string mode,float limit){
                     speeds.Sort();int n=speeds.Count;

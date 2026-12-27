@@ -31,7 +31,7 @@ namespace Haven
             public Vector3 focus;
             public float angle, tilt, distance, clock;
         }
-        enum Panel { None, Overview, City, Budget, Census, Goals, Layers, Inspect, Parking, Renovate, Rail, Buses, People, Person, Projects, Study, Street, Occupants, Operations, Care, Metro, Housing, Family, Property, Help, New, Load, Restore, Legacy, Workshop, ImportStreets, ImportAtlas, Sources, Quit }
+        enum Panel { None, Overview, Events, City, Budget, Census, Goals, Layers, Inspect, Parking, Renovate, Rail, Buses, People, Person, Projects, Study, Street, Occupants, Operations, Care, Metro, Housing, Family, Property, Help, New, Load, Restore, Legacy, Workshop, ImportStreets, ImportAtlas, Sources, Quit }
         enum Layer { Natural, Zones, Traffic, Power, Water, Value, Pollution, Health, Education, Parks }
         class Edit
         {
@@ -84,13 +84,38 @@ namespace Haven
             }
         }
 
-        void TickClock(float seconds){
+        bool streamDays, midnightPending;
+        double nextMorning;
+        int streamedDays;
+        // Only the passive HUD uses the managed snapshot exclusively. The
+        // project badge is cached before native arrays pass to the jobs.
+        bool PassiveCity => !frozen && panel==Panel.None && tool==0 && !InsideView &&
+            tourPlan==null && !Designing && !typing && query==null && pointed.Id<=0;
+
+        void FinishMidnight(){
+            if(!midnightPending)return;
+            sim.FinishDay();
+            midnightPending=false;
+            cityHours=nextMorning;
+            PublishCityDay();
+            streamedDays++;
+        }
+
+        void TickClock(float seconds,bool allowStreaming=false){
             int speed=Pace;
             if(speed==0)return;
             // One real second per city minute at the default 24-minute day.
             // Fast days and close-up travel keep their independent time scales.
             double hoursPerSecond=PlaybackSeconds(seconds)/3600.0;
-            cityHours+=(double)seconds*speed*hoursPerSecond;
+            double next=cityHours+(double)seconds*speed*hoursPerSecond;
+            if(next>=24 && allowStreaming && sim.Stats.Population>=12000 && PassiveCity){
+                // Render the closing snapshot while the jobs run. Preserve the
+                // exact overshoot even when an accelerated frame spans hours.
+                nextMorning=next-24;
+                midnightRequested=true;
+                return;
+            }
+            cityHours=next;
             if(cityHours>=24){
                 cityHours-=24;
                 AdvanceCityDay();
@@ -155,6 +180,7 @@ namespace Haven
             bool greenTest=Array.IndexOf(Environment.GetCommandLineArgs(),"-plantQA")>=0;
             originalPlants=Array.IndexOf(Environment.GetCommandLineArgs(),"-originalPlants")>=0;
             diagnostic=greenTest||paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
+            streamDays=(!diagnostic || denseTest) && Array.IndexOf(Environment.GetCommandLineArgs(),"-syncDays")<0;
             if(!diagnostic){
                 int saved=PlayerPrefs.GetInt(DayLengthKey,DefaultDayMinutes);
                 if(Array.IndexOf(DayLengths,saved)>=0)dayMinutes=saved;
@@ -172,6 +198,7 @@ namespace Haven
         }
         void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0)
         {
+            FinishMidnight();
             int nextWorld=data?.world??world;
             int oldWorld=Bay.World;bool oldDelta=Bay.Delta;
             var oldSource=RealRegion.Current;
@@ -251,6 +278,7 @@ namespace Haven
             goalDistance=395;goalAngle=-31;goalTilt=33;
         }
         void OnDestroy(){
+            eventView?.Dispose();
             StopTour();DisposeFloor();DisposeCabin();DisposeRoom();
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             Destroy(finish);Destroy(minimap);foreach(var thumb in atlas)if(thumb)Destroy(thumb);DisposeHud();DisposeSound();DisposeGuides();
@@ -271,14 +299,17 @@ namespace Haven
             if(quick||!finish)Graphics.Blit(src,dst);
             else Graphics.Blit(src,dst,finish);
         }
+        bool midnightRequested;
         void Update(){
             if(sim==null)return;
+            FinishMidnight();
             cam.cullingMask=worldMask;
             float dt=paceTest?TestStep:Min(Time.unscaledDeltaTime,.1f);
             if(!diagnostic){if(!SearchKeys())Keys();Control(dt);}
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
-            if(!TourJourney)TickClock(dt);
+            if(!TourJourney)TickClock(dt,streamDays);
+            sim.CollectTickets(localTime*60);
             if(layer==Layer.Traffic && housingLayer==0 && trafficMinute!=(int)(cityHours*12) && Time.unscaledTime>=nextTrafficPaint){
                 PaintTraffic();
                 minimap.SetPixels32(overview);minimap.Apply(false);Preview();
@@ -352,6 +383,7 @@ namespace Haven
             traffic.LocalTraffic=(distance<455&&!fastDays)||StreetTime;
             traffic.CitySecond=cityHours*3600;
             traffic.Tick(dt*Pace,cam,localTime,FastRouteRevision,pinned);
+            if(!InsideView)DrawEvents();
             CollectParking(localTime*60);
             if(panel==Panel.Street&&subject.Kind==StreetKind.Parked&&subject.Bay>0)
                 subjectVisible=ParkedVisit(subject)!=null;
@@ -386,9 +418,27 @@ namespace Haven
             insideOrbit=0;
             UpdateSound();
         }
+
+        void LateUpdate(){
+            if(!midnightRequested)return;
+            midnightRequested=false;
+            if(!PassiveCity){
+                cityHours=nextMorning;
+                AdvanceCityDay();
+                return;
+            }
+            IndexProjects();
+            CollectParking(1440);wallet.parkingThrough=0;
+            sim.QueueDay();
+            midnightPending=true;
+        }
+
         void AdvanceCityDay(){
             CollectParking(1440);wallet.parkingThrough=0;
             sim.Step();
+            PublishCityDay();
+        }
+        void PublishCityDay(){
             passengers.Plan(FastRouteRevision);
             view.Changed(false,sim);RefreshMap(false);
             if(wallet.Day%30==0 && sim.Stats.PopulationChange!=0)
@@ -495,7 +545,7 @@ namespace Haven
             if(p==Panel.Family)householdDetails=false;
             EndHousingLayer();
             hideUI=false;Cancel();panel=panel==p?Panel.None:p;selected=-1;
-            if(p==Panel.Overview||p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
+            if(p==Panel.Events||p==Panel.Overview||p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
             else Preview();
         }
         void Region(){

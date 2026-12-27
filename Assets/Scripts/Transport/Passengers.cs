@@ -4,6 +4,7 @@ using UnityEngine;
 using Unity.Collections;
 using Unity.Burst;
 using Unity.Jobs;
+using Unity.Mathematics;
 using static UnityEngine.Mathf;
 using static Haven.Grid;
 
@@ -48,6 +49,7 @@ namespace Haven
         NativeList<TimetableEntry> calls=new NativeList<TimetableEntry>(Services*32,Allocator.Persistent);
         NativeList<float> runArrivals=new NativeList<float>(512,Allocator.Persistent);
         NativeList<ulong> seats=new NativeList<ulong>(Allocator.Persistent);
+        NativeList<int2> soldOut=new NativeList<int2>(Allocator.Persistent);
         NativeList<Ticket> booked=new NativeList<Ticket>(512,Allocator.Persistent);
         const int Stride=Buckets+1;
         NativeList<int> activity=new NativeList<int>(512,Allocator.Persistent);
@@ -68,7 +70,7 @@ namespace Haven
         public void Dispose()
         {
             foreach(var scratch in busFlow)scratch?.Dispose();
-            services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();booked.Dispose();
+            services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();soldOut.Dispose();booked.Dispose();
             activity.Dispose();offsets.Dispose();prior.Dispose();
         }
 
@@ -218,10 +220,12 @@ namespace Haven
                     calls.Add(new TimetableEntry{stop=j<line.stops?l.stops[j]:-1,arrival=l.arrival[j],dwell=l.dwell[j]});
             }
             seats.Clear();seats.Resize(size,NativeArrayOptions.ClearMemory);
+            soldOut.Clear();
+            soldOut.Resize(ReservationJob.SpanCount,NativeArrayOptions.ClearMemory);
             booked.Clear();
             int expected=(sim.Stats.BusRiders+sim.Stats.MetroRiders+sim.Stats.TrainRiders)*2;
             if(booked.Capacity<expected)booked.Capacity=Mathf.NextPowerOfTwo(expected);
-            sim.ReservePassengers(new ReservationJob{services=services,regional=RealRegion.Active,
+            sim.ReservePassengers(new ReservationJob{services=services,regional=RealRegion.Active,soldOut=soldOut.AsArray(),
                 calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),occupied=seats.AsArray(),tickets=booked});
             total=booked.Length;
             tickets=booked.AsArray();
