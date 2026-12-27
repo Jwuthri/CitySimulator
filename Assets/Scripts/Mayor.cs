@@ -324,7 +324,7 @@ namespace Haven
             float dt=paceTest?TestStep:Min(Time.unscaledDeltaTime,.1f);
             if(ReplayMidnight(dt))return;
             FinishMidnight();
-            if(!diagnostic){if(!SearchKeys())Keys();Control(dt);}
+            if(!diagnostic&&preparing==0){if(!SearchKeys())Keys();Control(dt);}
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
             if(!TourJourney)TickClock(Min(.1f,dt+heldSeconds),streamDays);

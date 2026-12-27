@@ -5,11 +5,6 @@ namespace Haven
 {
     // The last display lists and vehicle poses are managed. They can be
     // submitted again while the native people, seats and ledger belong to jobs.
-    public sealed partial class CitySim
-    {
-        internal bool DayReady=>!dayQueued || queuedDay.Ledger.IsCompleted;
-    }
-
     public sealed partial class BusNetwork
     {
         internal void Replay(Camera camera){
@@ -35,9 +30,13 @@ namespace Haven
         bool deferUntilReady;
 
         bool ReplayMidnight(float dt){
-            if(!midnightPending || !deferUntilReady || !PassiveCity || sim.DayReady ||
+            if(!midnightPending || !deferUntilReady || !PassiveCity ||
                !traffic.CanReplay || Editing || vessel>=0 ||
                Time.realtimeSinceStartup-midnightStart>.35f)return false;
+            StartDaySample(false);
+            bool ready=sim.PollDay();
+            EndDaySample(false);
+            if(ready)return false;
             // A press can start editing or inspecting. Always finish before
             // dispatching input that needs resident or seat data.
             if(!diagnostic){

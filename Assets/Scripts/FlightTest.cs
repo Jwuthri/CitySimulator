@@ -197,7 +197,8 @@ namespace Haven
             }
             if(streamedDays-start!=n)throw new InvalidOperationException("Calendar did not overlap each night");
             if(passengers.OverlappedPlans!=n)throw new InvalidOperationException($"Only {passengers.OverlappedPlans}/{n} reservations overlapped");
-            Debug.Log($"Calendar overlapped {passengers.OverlappedPlans} reservation plans");
+            if(sim.StreamedCensuses!=n)throw new InvalidOperationException($"Only {sim.StreamedCensuses}/{n} parcel censuses scheduled");
+            Debug.Log($"Calendar overlapped {passengers.OverlappedPlans} reservation plans and {sim.StreamedCensuses} parcel censuses");
             Debug.Log($"Calendar matched {n} days and {legs} passenger legs");
             Debug.Log("Calendar finished");Application.Quit();
         }

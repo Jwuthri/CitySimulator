@@ -67,7 +67,7 @@ namespace Haven
                 image.ReadPixels(new Rect(0,0,film.width,film.height),0,0);
                 image.Apply();RenderTexture.active=old;
                 File.WriteAllBytes(Path.Combine(dir,name+".png"),image.EncodeToPNG());
-                Debug.Log("Street model capture "+name);
+                Debug.Log($"Street model capture {name}, GPU {traffic.ActorGpuActive}, inputs {traffic.ActorGpuInputs}");
             }
             try{
                 foreach(var kind in new[]{StreetKind.Walker,StreetKind.Driver}){

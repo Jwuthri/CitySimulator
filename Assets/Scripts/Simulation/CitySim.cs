@@ -163,7 +163,10 @@ namespace Haven
         }
 
         PopulationWork queuedDay;
-        bool dayQueued;
+        bool dayQueued,parcelPhase;
+        Passengers queuedPassengers;
+        int queuedRoutes;
+        internal int StreamedCensuses { get; private set; }
 
         public void Refresh() => Evaluate(false);
         public void Step(){EndEventDay();Evaluate(true);}
@@ -175,6 +178,33 @@ namespace Haven
             if(dayQueued) throw new InvalidOperationException("Day already queued");
             EndEventDay();
             Evaluate(true, true);
+            if(parcelPhase){
+                queuedPassengers=passengers;
+                queuedRoutes=routes;
+                JobHandle.ScheduleBatchedJobs();
+            }else QueueBookings(passengers,routes);
+        }
+
+        // Growth determines the number of resident slots. Only resize the
+        // ECS pool after that census completes, between rendered frames.
+        void StartRoutines(){
+            queuedDay.Ledger.Complete();
+            RememberCensus();
+            queuedDay=LiveDay(queuedDay.Day,true,false);
+            parcelPhase=false;
+            StreamedCensuses++;
+            QueueBookings(queuedPassengers,queuedRoutes);
+            queuedPassengers=null;
+        }
+
+        internal bool PollDay(){
+            if(!dayQueued)return true;
+            if(!queuedDay.Ledger.IsCompleted)return false;
+            if(parcelPhase)StartRoutines();
+            return queuedDay.Ledger.IsCompleted;
+        }
+
+        void QueueBookings(Passengers passengers,int routes){
             if(passengers!=null)
                 queuedDay.Ledger=passengers.SchedulePlan(routes,queuedDay.Population,residents,pendingAssignments,
                     map,sites,size,queuedDay.Ledger);
@@ -184,6 +214,7 @@ namespace Haven
         internal void FinishDay()
         {
             if(!dayQueued) return;
+            if(parcelPhase)StartRoutines();
             FinishPopulation(queuedDay);
             dayQueued=false;
             PublishDay(queuedDay.Day, true);
@@ -210,10 +241,15 @@ namespace Haven
             if (stable) stats[0] = standingCensus;
             else
             {
-                EvaluateParcels(day, advance);
-                standingCensus = stats[0];
-                censusPolicy = policy;
-                stableParcels = State.ImportedGrid && counts[8] == 1 && counts[3] == 0 && standingCensus.Unserved == 0;
+                var census=EvaluateParcels(day, advance);
+                censusPolicy=policy;
+                if(background){
+                    queuedDay=new PopulationWork{Ledger=census,Day=day};
+                    parcelPhase=dayQueued=true;
+                    return;
+                }
+                census.Complete();
+                RememberCensus();
             }
             var work=LiveDay(day, advance, stable);
             if(background){
@@ -226,7 +262,12 @@ namespace Haven
             ScheduleEvents(advance);
         }
 
-        void EvaluateParcels(int day, bool advance)
+        void RememberCensus(){
+            standingCensus=stats[0];
+            stableParcels=State.ImportedGrid && counts[8]==1 && counts[3]==0 && standingCensus.Unserved==0;
+        }
+
+        JobHandle EvaluateParcels(int day, bool advance)
         {
             var network = new NetworkJob
             {
@@ -242,14 +283,13 @@ namespace Haven
                 Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Tax = State.Tax,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);
-            var census = new CensusJob
+            return new CensusJob
             {
                 Map = map, Networks = networks, Results = stats, Tax = State.Tax,
                 Buildings = buildings, Districts = districts, Counters = counts, Sites = sites,
                 Supply = State.InheritedWater, Generation = State.InheritedPower,
                 TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach
             }.Schedule(growth);
-            census.Complete();
         }
 
         void PublishDay(int day, bool advance)

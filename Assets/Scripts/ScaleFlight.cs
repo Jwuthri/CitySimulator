@@ -100,6 +100,24 @@ namespace Haven
             CheckScaleCensus();
             if(sim.Stats.Population<target*8/10||passengers.Count<=0||!CheckRideSeats())
                 throw new InvalidOperationException($"Scale {target} final city failed");
+            // Also exercise the live clock. The synchronous samples above
+            // report throughput, while this measures a rendered transition.
+            if(streamDays){
+                int prior=streamedDays,replay=replayedFrames,day=wallet.Day;
+                start=Time.realtimeSinceStartupAsDouble;
+                for(int i=1;i<=3;i++){
+                    localTime=23;rate=3;
+                    TickClock(1f/64,true);
+                    rate=0;
+                    yield return null;
+                    while(midnightPending)yield return null;
+                    if(wallet.Day!=day+i||cityHours!=2||midnightRequested)
+                        throw new InvalidOperationException("Scale overnight clock drift");
+                }
+                if(streamedDays-prior!=3||!CheckRideSeats())throw new InvalidOperationException("Scale overnight reservations");
+                Debug.Log($"Scale overnight {target} three midnights, {replayedFrames-replay} intermediate frames, {Time.realtimeSinceStartupAsDouble-start:F2} s including seat checks");
+                CheckScaleCensus();
+            }
             Application.targetFrameRate=-1;
             yield return new WaitForSecondsRealtime(.25f);
             Debug.Log("Scale finished");
