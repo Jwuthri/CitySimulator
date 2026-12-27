@@ -1,0 +1,111 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+// Fit the original wheel surfaces and greenhouse in metres (+Z forward).
+// Duplicate only vertices shared with stationary bodywork. Keep the windows
+// at the end of the index buffer so they blend over seats in the same draw.
+internal static class CarParts
+{
+    static readonly Vector2[] axles={
+        new(-1.30f,1.13f),new(-1.39f,1.20f),new(-1.26f,1.36f),new(-1.38f,1.32f),
+        new(-1.23f,1.27f),new(-1.30f,1.43f),new(-1.25f,1.75f),new(-1.66f,1.80f)
+    };
+    // Window sill, roof rail, front and rear lamp heights
+    static readonly Vector4[] sections={
+        new(.985f,1.36f,.737f,.924f),new(.885f,1.18f,.635f,.873f),
+        new(1.01f,1.36f,.736f,.89f),new(1.21f,1.58f,.87f,1.05f),
+        new(.98f,1.34f,.708f,.86f),new(1.03f,1.35f,.705f,.866f),
+        new(1.38f,1.803f,.68f,.59f),new(1.22f,1.782f,.86f,.94f)
+    };
+    // Side opening, lower rear and front followed by upper rear and front
+    static readonly Vector4[] openings={
+        new(-1.16f,.735f,-1.1f,.11f),new(-.85f,.55f,-.45f,.016f),
+        new(-1.57f,.79f,-1.33f,.10f),new(-1.41f,.76f,-1.03f,.05f),
+        new(-1.15f,.74f,-.818f,.143f),new(-1.19f,.79f,-.74f,.16f),
+        new(1.14f,2.09f,1.14f,2.02f),new(.86f,1.735f,.774f,1.21f)
+    };
+    public static void Bake(Mesh mesh,int id,bool close){
+        var p=new List<Vector3>(mesh.vertices);
+        var n=new List<Vector3>(mesh.normals);
+        var uv=new List<Vector2>(mesh.uv);
+        var tags=new List<Vector4>(p.Count);
+        var sec=sections[id];var opening=openings[id];
+        float halfWidth=mesh.bounds.extents.x,length=mesh.bounds.extents.z;
+        float cylinder=Haven.CarMotion.Radius(id);
+        foreach(var v in p){
+            float x=Abs(v.x)/halfWidth,y=v.y,z=v.z;
+            float u=InverseLerp(sec.x,sec.y,y);
+            float rear=Lerp(opening.x,opening.z,u),front=Lerp(opening.y,opening.w,u);
+            bool end=x<.72f && (z>front || (id<6 && z<rear));
+            float edge=Min(y-sec.x,sec.y-y);
+            if(end)edge=Min(edge,(.696f-x)*halfWidth);
+            if(!end){
+                edge=Min(edge,Min(z-rear,front-z));
+                if(id!=1)edge=Min(edge,Abs(z-(id==6?1.645f:id==7?1.54f:-.346f))-.048f);
+            }
+            if(id>=6 && z<opening.x)edge=-1;
+            if(id==6 && z<1.12f)edge=-1;
+            float light=0;
+            if(x>.485f && x<.939f && z>length-.39f && Abs(y-sec.z)<.079f)light=1;
+            if(x>.476f && z<.33f-length && Abs(y-sec.w)<(id==7?.21f:.106f))light=-1;
+            tags.Add(new Vector4(0,0,close?Clamp(edge,-.065f,.065f):-1,light));
+        }
+        var opaque=new List<int>();var glass=new List<int>();
+        var wheels=new Dictionary<int,int>();
+        var tri=mesh.triangles;
+        for(int j=0;j<tri.Length;j+=3){
+            int a=tri[j],b=tri[j+1],c=tri[j+2];
+            var center=(p[a]+p[b]+p[c])/3;
+            float z=center.z<0?axles[id].x:axles[id].y;
+            float dy=center.y-cylinder,dz=center.z-z;
+            if(close && Abs(center.x)>halfWidth*.61f && dy*dy+dz*dz<cylinder*cylinder*1.009f){
+                for(int k=0;k<3;k++){
+                    int old=tri[j+k];
+                    if(!wheels.TryGetValue(old,out int next)){
+                        next=p.Count;wheels[old]=next;
+                        p.Add(p[old]);n.Add(n[old]);uv.Add(uv[old]);
+                        tags.Add(new Vector4(cylinder,z,-1,0));
+                    }
+                    opaque.Add(next);
+                }
+            }else{
+                var list=tags[a].z>0||tags[b].z>0||tags[c].z>0?glass:opaque;
+                list.Add(a);list.Add(b);list.Add(c);
+            }
+        }
+        if(close){
+            void Panel(Vector3 center,Vector3 size,float tone){
+                for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2){
+                    Vector3 normal=Vector3.zero,a=Vector3.zero,b=Vector3.zero;
+                    normal[axis]=sign;a[(axis+1)%3]=sign;b[(axis+2)%3]=1;
+                    int start=p.Count;
+                    for(int k=0;k<4;k++){
+                        float x=k==0||k==3?-1:1,y=k<2?-1:1;
+                        p.Add(center+Vector3.Scale(normal+a*x+b*y,size)*.5f);
+                        n.Add(normal);uv.Add(new Vector2(x,y));
+                        tags.Add(new Vector4(-tone,0,-1,0));
+                    }
+                    opaque.AddRange(new[]{start,start+1,start+2,start,start+2,start+3});
+                }
+            }
+            float seat=id==6?1.34f:id==7?1.08f:-.14f;
+            float height=sec.y-sec.x;
+            Panel(new Vector3(0,sec.x-.112f,seat),new Vector3(halfWidth*1.57f,.11f,id>=6?.97f:2.36f),.105f);
+            Panel(new Vector3(0,sec.x-.051f,opening.y-.11f),new Vector3(halfWidth*1.54f,.15f,.28f),.164f);
+            for(int row=0;row<(id==1||id>=6?1:2);row++)for(int side=-1;side<=1;side+=2){
+                float x=side*halfWidth*.428f,z=seat-row*.73f;
+                Panel(new Vector3(x,sec.x,z),new Vector3(.447f,.321f,.144f),.22f);
+                Panel(new Vector3(x,sec.x+height*.562f,z-.025f),new Vector3(.213f,.136f,.12f),.179f);
+            }
+        }
+        opaque.AddRange(glass);
+        if(p.Count>65534)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(p);mesh.SetNormals(n);mesh.SetUVs(0,uv);mesh.SetUVs(1,tags);
+        mesh.SetTriangles(opaque,0);mesh.RecalculateTangents();
+        // Keep near glass ordering intact. The opaque reduced mesh can
+        // use full post-transform cache optimization.
+        if(close)mesh.OptimizeReorderVertexBuffer();
+        else mesh.Optimize();
+    }
+}

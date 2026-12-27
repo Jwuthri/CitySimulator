@@ -7,12 +7,17 @@ Properties {
     _Kind ("Vehicle, resident, building", Float)=0
     _Height ("Height", Float)=1
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
-    _Arms ("Swing by side", Vector)=(1,1,0,0)
+    _Bones ("Joint palette",2D)="black"{}
+    _ActorMotion ("Actor motion",Vector)=(0,0,0,0)
+    [HideInInspector] _Src ("Source",Float)=1
+    [HideInInspector] _Dst ("Destination",Float)=0
     _Studio ("Portrait", Float)=0
 }
 SubShader {
     Tags { "RenderType"="Opaque" "Queue"="Geometry" }
     CGINCLUDE
+// Upgrade NOTE: excluded shader from OpenGL ES 2.0 because it uses non-square matrices
+#pragma exclude_renderers gles
     #include "UnityCG.cginc"
     #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
     #include "StreetBuffers.cginc"
@@ -26,42 +31,67 @@ SubShader {
         unity_WorldToObject=item.inverseWorld;
     }
     #endif
-    float4 _Stride, _Arms;
+    float4 _Stride;
     float _Height, _Kind, _Studio;
 
-    // The source figures stand at rest. Bend the forward knee on the
-    // recovery step, with a planted sole on the opposite side.
-    void pose(inout float4 posLocal, inout float3 normal){
-        float4 stride=_Stride;
-        #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
-        stride=(_Kind>.5 && _Kind<1.5)?actorStride:float4(0,0,0,0);
-        #endif
-        if(stride.z<.5)return;
-        float y=posLocal.y/_Height;
-        float side=clamp(posLocal.x/(_Height*.026),-1,1);
-        float leg=1-smoothstep(.06,.54,y);
-        float swing=side*stride.x;
-        float lift=max(0,-side*stride.y);
-        float knee=saturate(1-abs(y-.27)*4.4);
-        float shoulder=smoothstep(.52,.81,y)*(1-smoothstep(.83,.97,y));
-        float arm=smoothstep(.088,.136,abs(posLocal.x)/_Height)*(1-smoothstep(.39,.81,y));
-        arm*=posLocal.x>0?_Arms.x:_Arms.y;
-        leg*=1-arm;
-        posLocal.z+=stride.w*(leg*swing+.31*knee*lift-.57*arm*swing-.09*shoulder*swing);
-        posLocal.y+=_Height*(.046*lift*leg+.014*arm*swing*swing+.012*stride.y*stride.y*(1-leg));
-        posLocal.x+=_Height*(.011*stride.y*(1-leg)-.023*side*leg);
-        float angle=.35*swing*(leg-arm);
-        normal.yz=normalize(float3(normal.y-angle*normal.z,normal.z+angle*normal.y,.0001)).xy*length(normal.yz);
+    #if defined(HAVEN_RIG) || defined(HAVEN_CAR)
+    sampler2D _Bones;
+    #ifndef UNITY_PROCEDURAL_INSTANCING_ENABLED
+    UNITY_INSTANCING_BUFFER_START(StreetMotion)
+        UNITY_DEFINE_INSTANCED_PROP(float4,_ActorMotion)
+    UNITY_INSTANCING_BUFFER_END(StreetMotion)
+    #endif
+    float3x4 jointRows(float bone,float frame){
+        float u=(3*bone+.5)/64;
+        return float3x4(tex2Dlod(_Bones,float4(u,frame,0,0)),
+                        tex2Dlod(_Bones,float4(u+1./64,frame,0,0)),
+                        tex2Dlod(_Bones,float4(u+2./64,frame,0,0)));
     }
+    // Both the color and shadow passes use the same bone transforms.
+    float2 pose(inout appdata_full v){
+        #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
+        float4 state=actorStride;
+        #else
+        float4 state=UNITY_ACCESS_INSTANCED_PROP(StreetMotion,_ActorMotion);
+        if(_Stride.z>0)state=_Stride;
+        #endif
+        float4 part=v.texcoord1;
+        #ifdef HAVEN_RIG
+        UNITY_BRANCH if(state.z>0){
+            float3x4 skin=jointRows(part.x,state.x);
+            UNITY_BRANCH if(part.z>0)skin=lerp(skin,jointRows(part.y,state.x),part.z);
+            v.vertex.xyz=mul(skin,v.vertex);
+            v.normal=normalize(mul((float3x3)skin,v.normal));
+            v.tangent.xyz=normalize(mul((float3x3)skin,v.tangent.xyz));
+        }
+        #else
+        // Parked placements carry bounding extents in this stream (w=0).
+        if(state.w<0){
+            if(part.x>0){
+                float2x2 spin=float2x2(state.x,-state.y,state.y,state.x);
+                v.vertex.yz=part.xy+mul(spin,v.vertex.yz-part.xy);
+                v.normal.yz=mul(spin,v.normal.yz);
+                v.tangent.yz=mul(spin,v.tangent.yz);
+            }
+            return float2(1,state.z);
+        }
+        #endif
+        return 0;
+    }
+    #else
+    float2 pose(inout appdata_full v){return 0;}
+    #endif
     ENDCG
     Pass {
         Tags { "LightMode"="ForwardBase" }
+        Blend [_Src] [_Dst]
         CGPROGRAM
         #pragma target 3.5
         #pragma vertex vert
         #pragma fragment frag
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #pragma multi_compile_instancing
+        #pragma multi_compile_local _ HAVEN_RIG HAVEN_CAR
         #pragma target 4.5 PROCEDURAL_INSTANCING_ON
         #pragma instancing_options procedural:SetupStreetInstance
         #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
@@ -83,13 +113,17 @@ SubShader {
         };
         v2f vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
-            pose(v.vertex,v.normal);
+            float2 motion=pose(v);
             v2f o;
             o.pos=UnityObjectToClipPos(v.vertex);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
             o.height=v.vertex.y;
+            #ifdef HAVEN_CAR
+            o.proxy=half4(v.texcoord1.zw,min(0,v.texcoord1.x),motion.x+motion.y);
+            #else
             o.proxy=v.color;
+            #endif
             // Stable palette across both LODs, including the indirect path.
             float2 cell=floor(unity_ObjectToWorld._m03_m23/16+.5);
             o.lot=frac(dot(cell,float2(.75487767,.56984029)));
@@ -100,6 +134,7 @@ SubShader {
         }
         half4 frag(v2f i):SV_Target {
             if(_Studio<.5)FollowCutout(i.wp,i.pos.xy);
+            #if !defined(HAVEN_RIG) && !defined(HAVEN_CAR)
             UNITY_BRANCH if(_Kind<-.5){
                 half3 face=normalize(i.n);
                 half sky=saturate(.51+face.y*.48+face.x*.055-face.z*.05);
@@ -110,6 +145,7 @@ SubShader {
                 color+=i.proxy.a*half3(1,.72,.36)*(_Night+_Dusk*.19);
                 return half4(haze(planning(color,i.wp),i.wp),1);
             }
+            #endif
             half3 base=tex2D(_BaseMap,i.uv).rgb;
             half4 packed=tex2D(_SurfaceMap,i.uv);
             half2 xy=(packed.rg*2-1)*.82h;
@@ -129,15 +165,22 @@ SubShader {
             half3 ray=reflect(-view,n);
             half fresnel=pow(1-saturate(dot(view,n)),4);
             half shine=1-rough;
-            bool car=_Kind<.5;
-            bool wall=_Kind>1.5;
+            #if defined(HAVEN_CAR)
+            const bool car=true,wall=false;
+            #elif defined(HAVEN_RIG)
+            const bool car=false,wall=false;
+            #else
+            const bool car=false,wall=true;
+            #endif
             if(car){
                 shine=max(.36h,shine);
                 // Preserve the pigment under the clear coat.
                 color*=.92h;
                 metal*=.58h;
-                half tail=saturate((base.r-max(base.b,base.g)-.36h)*5)*saturate(abs(i.n.z)*4-2.7h);
-                color+=night*tail*half3(.68,.04,.014);
+                if(i.proxy.z<0){
+                    half3 seat=-i.proxy.z*half3(.81,.88,.94)*lit;
+                    return half4(haze(planning(seat,i.wp),i.wp),1);
+                }
             }
             half spec=pow(saturate(dot(sunDir,ray)),lerp(8,184,shine*shine));
             half3 response=lerp(half3(.052,.052,.052),base,metal);
@@ -180,9 +223,26 @@ SubShader {
                     }
                 }
             }
+            half alpha=1;
+            if(car){
+                // Blend tinted panes over the cabin. Coverage grows at
+                // grazing angles, where the reflected skyline dominates.
+                if(i.proxy.x>0){
+                    half3 glass=streetReflection(ray,i.height,.017h)*half3(.57,.71,.82)*(1-.78h*night);
+                    alpha=.42h+.46h*fresnel;
+                    color=glass+spec*light*(1-night)*.65h;
+                }else if(i.proxy.w>.5h){
+                    half front=smoothstep(.4h,.91h,i.proxy.y);
+                    half redLens=smoothstep(.05h,.22h,base.r-max(base.g,base.b));
+                    half rear=smoothstep(.21h,.8h,-i.proxy.y)*(.18h+.82h*redLens);
+                    half beam=max(night,dusk*.75h);
+                    color+=half3(1,.969,.84)*front*(.11h+.96h*beam);
+                    color+=half3(1,.045,.008)*rear*(.51h*beam+.94h*(i.proxy.w-1));
+                }
+            }
             color*=lerp(.69h,1,saturate(i.height/(wall?1.45:.28)));
-            if(_Studio>.5)return half4(color,1);
-            return half4(haze(planning(color,i.wp),i.wp),1);
+            if(_Studio>.5)return half4(color,alpha);
+            return half4(haze(planning(color,i.wp),i.wp),alpha);
         }
         ENDCG
     }
@@ -194,12 +254,13 @@ SubShader {
         #pragma fragment frag
         #pragma multi_compile_shadowcaster
         #pragma multi_compile_instancing
+        #pragma multi_compile_local _ HAVEN_RIG HAVEN_CAR
         #pragma target 4.5 PROCEDURAL_INSTANCING_ON
         #pragma instancing_options procedural:SetupStreetInstance
         struct output { V2F_SHADOW_CASTER; };
         output vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
-            pose(v.vertex,v.normal);
+            pose(v);
             output o;
             TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
             return o;

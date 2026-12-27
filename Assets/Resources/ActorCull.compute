@@ -37,8 +37,8 @@ void SelectActors(uint3 id : SV_DispatchThreadID){
     }
     float3 delta=p-_ActorEye.xyz;
     float d2=dot(delta,delta)*pose.info.z;
-    float detail=car?164:110;
-    float close=car?70:40;
+    float detail=car?136:94;
+    float close=car?48:32;
     uint slot=d2>=detail*detail ? 32+(uint)pose.info.y : model*2+(d2>=close*close?1:0);
 
     // Inverse of the affine pose, also valid on sloped garage ramps.

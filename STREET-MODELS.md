@@ -1,6 +1,6 @@
 # Street models
 
-Mint Modeler generated these assets. Mint distributes these textured glTF models under CC0. Each link points to the corresponding model and license. The models are static source meshes. CitySim supplies walk deformation, lighting and level of detail.
+Mint Modeler generated these assets. Mint distributes these textured glTF models under CC0. Each link points to the corresponding model and license. The models are static source meshes. CitySim builds the rigs, animation, vehicle parts, lighting and levels of detail.
 
 The project includes converted geometry and texture maps. To regenerate them, download the GLBs using their listed names and run `python3 Tools/street-models.py PATH_TO_GLBS`. Dimensions are in metres, in width, height, length order. A single number scales the entire figure to that height.
 
@@ -48,7 +48,15 @@ The project includes converted geometry and texture maps. To regenerate them, do
 
 The high-detail street view uses the imported figures for walking and standing residents, imported vehicles for traffic and parking, and textured exteriors on ordinary single-lot homes and businesses. Custom wings, mixed-use buildings, public facilities, mapped footprints, distant districts and specialized interior scenes retain their existing geometry. The models do not change simulation data.
 
-The source GLBs have no skeleton or separate wheel meshes. Walking poses use the game's stride phase in the vertex shader for both visible and shadow passes. The window reflections approximate a street skyline. Model selection uses the same lot seed and rotation for drawing and picking.
+## Street motion
+
+The source GLBs are static. The citymesh importer fits a 21-joint body rig to each figure and splits welded garment seams. The pelvis, spine, shoulders, arms, hands, neck, head, legs, feet and toes use a custom skeletal animation system. It does not require a Unity Animator on each resident. ResidentRig.cs solves the knees from hip and ankle positions, counter-rotates the torso and articulates the feet. The authored walk is procedural. Hand and foot placements are approximate, particularly for figures originally posed with crossed legs, loose clothing or hands in pockets.
+
+Each rig bakes a 48-sample cycle into a 64 × 48 half-float joint palette shared by both mesh levels. The last texel in each row tracks the hand for carried items. The route advances the cycle once per 1.25 metres scaled by the resident's stride. The motion data is shared between color and shadow passes. Standing and distant street proxies, specialized indoor scenes and the platform cutaway retain their separate poses.
+
+CarParts.cs separates wheel faces from the body at import. Near vehicles use the original wheels rotating about measured axles. Tinted windows blend over simplified seats and dashboard panels. Glass is drawn last within the car mesh, so overlapping vehicles can show sorting artifacts. The skyline reflection is approximate. The detailed traffic models use running, brake and headlight emission. At dusk and night, up to 128 nearby vehicles share an additive batch for road illumination. These beams are flat projections without dynamic shadows. Parked cars keep their lights off. Moving cars use the detailed mesh within approximately 48 metres. Walkers use the detailed mesh within approximately 32 metres. Beyond those distances the lighter car mesh drops the cabin and rotating wheels, and the lighter pedestrian mesh uses the same skeleton. Traffic beyond roughly 136 metres and pedestrians beyond 94 metres switch to the simple proxies. The indirect renderer staggers these switches slightly per actor. Model selection uses the same lot seed and rotation for drawing and picking.
+
+Run Unity in batch mode with `-executeMethod StreetMotionChecks.Verify` to check both mesh levels, joint transforms, ankle travel, wheel groups and light masks. Run the built player with `-batchmode -havenDense -havenRender -havenStreetLoad` for a full-resolution rush-hour check. Add `-cpuActors` to exercise the fallback path.
 
 After building on macOS, run the following from the project root to load both mesh levels and textures, capture in-game views and check residential picking. This uses a GPU render texture and requires graphics support.
 

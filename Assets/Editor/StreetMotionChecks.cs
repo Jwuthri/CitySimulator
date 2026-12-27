@@ -1,0 +1,62 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+// Run with -executeMethod StreetMotionChecks.Verify. Exercises imported
+// player data, including the reduced meshes used at district distances.
+public static class StreetMotionChecks
+{
+    static void Require(bool valid,string message){
+        if(!valid)throw new InvalidOperationException(message);
+    }
+    public static void Verify(){
+        for(int i=0;i<16;i++){
+            string path="StreetModels/"+i.ToString("D2");
+            var meshes=Resources.LoadAll<Mesh>(path);
+            Require(meshes.Length==2,path+" LOD count");
+            foreach(var mesh in meshes){
+                var tags=new List<Vector4>();
+                mesh.GetUVs(1,tags);
+                Require(tags.Count==mesh.vertexCount,path+" missing motion attributes");
+                if(i<8){
+                    if(mesh.vertexCount>Mathf.Min(meshes[0].vertexCount,meshes[1].vertexCount)){
+                        int wheels=0,glass=0,seats=0,front=0,rear=0;
+                        var points=mesh.vertices;
+                        for(int k=0;k<tags.Count;k++){
+                            var v=tags[k];
+                            if(v.x>0)wheels|=1<<((points[k].x>0?1:0)+(v.y>0?2:0));
+                            if(v.x<0)seats++;
+                            if(v.z>0)glass++;
+                            if(v.w>0)front++;
+                            if(v.w<0)rear++;
+                        }
+                        Debug.Log($"{path} wheels {wheels}, glass {glass}, cabin {seats}, headlights {front}, taillights {rear}");
+                        Require(wheels==15&&glass>0&&seats>0&&front>0&&rear>0,path+" vehicle parts");
+                    }
+                }else foreach(var tag in tags)
+                    Require(tag.x>=0&&tag.x<21&&tag.y>=0&&tag.y<21&&tag.z>=0&&tag.z<=1,path+" skin weights");
+            }
+            if(i<8){
+                float radius=Haven.CarMotion.Radius(i);
+                var turn=Haven.CarMotion.State(i,PI*radius,true);
+                Require(Abs(turn.x+1)<.0001f && Abs(turn.y)<.0001f && turn.z==1,path+" wheel travel");
+                continue;
+            }
+            var rig=Resources.LoadAll<Texture2D>(path)[0];
+            Require(rig.width==64&&rig.height==48,path+" joint palette");
+            float min=100,max=-100;
+            for(int f=0;f<48;f++)for(int j=0;j<21;j++){
+                var m=Matrix4x4.identity;
+                for(int r=0;r<3;r++)m.SetRow(r,rig.GetPixel(j*3+r,f));
+                Require(Abs(m.determinant-1)<.006f,path+" joint transform "+j);
+                if(j==11){
+                    float z=m.MultiplyPoint3x4(Vector3.up*.1f).z;
+                    min=Min(min,z);max=Max(max,z);
+                }
+            }
+            Require(max-min>.35f,path+" ankle travel");
+        }
+        Debug.Log("Motion checks passed for eight rigs and eight vehicles");
+    }
+}

@@ -88,14 +88,14 @@ namespace Haven
                 shader.SetInt("_ActorSlots",Slots);
             }
 
-            public void Add(Matrix4x4 matrix,int model,int distant,int pose,int id){
+            public void Add(Matrix4x4 matrix,int model,int distant,Vector4 motion,int id){
                 ref var p=ref poses[count++];
                 p.world=matrix;
                 // Spread detail switches across the zoom range. Keep each
                 // actor's threshold stable even when the visible pool reorders.
                 float factor=.92f+(Geo.Hash((uint)id)&255)*(.16f/255);
                 p.info=new Vector4(model,distant,factor,0);
-                p.stride=pose<0?Vector4.zero:StreetModels.Stride(model-8,pose);
+                p.stride=motion;
             }
             void Bind(Transit source,int slot){
                 if(slot<Proxies){
@@ -133,9 +133,9 @@ namespace Haven
                     bool car=model<8;
                     ref var m=ref pose.world;
                     float d=(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude*pose.info.z;
-                    if(d<(car?71*71:41*41))mask|=1UL<<(model*2);
-                    if(d>(car?69*69:39*39)&&d<(car?165*165:111*111))mask|=1UL<<(model*2+1);
-                    if(d>(car?163*163:109*109))mask|=1UL<<(Proxies+(int)pose.info.y);
+                    if(d<(car?49*49:33*33))mask|=1UL<<(model*2);
+                    if(d>(car?47*47:31*31)&&d<(car?137*137:95*95))mask|=1UL<<(model*2+1);
+                    if(d>(car?135*135:93*93))mask|=1UL<<(Proxies+(int)pose.info.y);
                 }
                 for(int i=0;i<Slots;i++)if((mask&(1UL<<i))!=0&&blocks[i]==null)Bind(source,i);
                 if(dirty){args.SetData(commands);dirty=false;}

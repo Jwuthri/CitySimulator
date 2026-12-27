@@ -58,6 +58,7 @@ namespace Haven
                 float lead=turn?PI*side.magnitude:Vector3.Distance(curb,search.First);
                 float along=(lead+search.Length)*InverseLerp(Enter,Approach,minute)-lead;
                 actor.Speed=(lead+search.Length)/(60*cruising);
+                actor.RouteMeter=along;
                 actor.Position=along<0?Vector3.Lerp(curb,search.First,1+along/lead):search.Point(along);
                 actor.Forward=along<0?(search.First-curb).normalized:search.Direction(along,1.4f);
                 if(turn && along<0){
@@ -88,6 +89,7 @@ namespace Haven
                 u*=1.5f-.5f*u*u;
             }
             float d=length*u-link;
+            if(!walking)actor.RouteMeter=d-path.Length;
             // The return path runs in reverse, but footfall time still
             // increases. Keep the same stride while crossing the lot boundary.
             gait=walking?(arriving?d:length-d)*6.4f:0;
@@ -102,6 +104,7 @@ namespace Haven
                 if(!walking && lot.curb){
                     var exit=bay.pullOut;
                     float progress=(1-u)*exit.Length;
+                    actor.RouteMeter=progress;
                     actor.Position=exit.Point(progress);
                     actor.Forward=exit.Direction(progress,.8f);
                 }else if(walking)actor.Forward=-actor.Forward;

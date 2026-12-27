@@ -652,6 +652,7 @@ namespace Haven
             arrivalCount=0;
         }
 
+        readonly Vector4[][] actorStates=new Vector4[16][];
         void Submit(StreetActor a,float gait,bool priority,bool entering)
         {
             if(a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance))return;
@@ -684,10 +685,10 @@ namespace Haven
             int model=a.Model;
             // Match the baked length of two steps to the size of the figure.
             if(walk)gait/=StreetPeople.StrideScale(a.Style);
-            if(walk)model=(a.Phase==RidePhase.Waiting||a.AtEntrance)&&sq<110*110?TransitModels.Standing+a.Style:sq<110*110?TransitModels.PersonDetail+a.Style*TransitModels.WalkFrames+((int)(gait*2)%TransitModels.WalkFrames)
+            if(walk)model=(a.Phase==RidePhase.Waiting||a.AtEntrance)&&sq<94*94?TransitModels.Standing+a.Style:sq<94*94?TransitModels.PersonDetail+a.Style*TransitModels.WalkFrames+((int)(gait*2)%TransitModels.WalkFrames)
                 :TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1);
             else if(a.Ambulance)model=TransitModels.Ambulance;
-            else if(sq<164*164)model=TransitModels.CarDetail+model;
+            else if(sq<136*136 || a.Kind==StreetKind.Parked && sq<164*164)model=TransitModels.CarDetail+model;
             var m=Matrix4x4.identity;
             m.m00=m.m22=a.Forward.z;m.m02=a.Forward.x;m.m20=-a.Forward.x;
             if(!walk && Abs(a.Grade)>.001f){
@@ -700,8 +701,15 @@ namespace Haven
                 m.m00*=size;m.m02*=size;m.m11=size;m.m20*=size;m.m22*=size;
             }
             m.m03=pos.x;m.m13=pos.y;m.m23=pos.z;
+            int cycle=walk && a.Phase!=RidePhase.Waiting && !a.AtEntrance?(int)(gait*6)%48:-1;
+            Vector4 motion=walk?StreetModels.Stride(cycle):Vector4.zero;
+            if(!walk && !a.Ambulance && a.Kind==StreetKind.Driver && sq<143*143)
+            {
+                motion=CarMotion.State(a.Model,a.RouteMeter,a.Braking);
+                if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,a.Model);
+            }
             if(a.Outing&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
-                int frame=a.AtEntrance?StreetPeople.Standing:(int)(gait*2)%TransitModels.WalkFrames;
+                int frame=cycle;
                 Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame));
                 // Keep the bag inside the silhouette of a normal stride.
                 float scale=StreetPeople.BodyScale(a.Style)*(a.Shopping?.86f:1);
@@ -715,12 +723,19 @@ namespace Haven
                 platformCrowd[model]??=new Matrix4x4[Capacity+1];
                 platformCrowd[model][platformCounts[model]++]=m;
             }else{
+                // Group all walk phases of a style together. Keep the legacy
+                // platform mesh slots intact for the underground cutaway.
+                if(model>=TransitModels.CarDetail && model<TransitModels.Standing){
+                    int key=walk?8+a.Style:a.Model;
+                    if(walk)model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
+                    actorStates[key]??=new Vector4[DrawCapacity+1];
+                    actorStates[key][counts[model]]=motion;
+                }
                 instances[model][counts[model]++]=m;
                 if(actorDispatch!=null && a.Kind!=StreetKind.Parked && !a.Ambulance){
                     int style=walk?8+a.Style:a.Model;
                     int proxy=walk?TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1):a.Model;
-                    int pose=!walk||a.Phase==RidePhase.Waiting||a.AtEntrance?-1:(int)(gait*2)%TransitModels.WalkFrames;
-                    actorDispatch.Add(m,style,proxy,pose,a.Id);
+                    actorDispatch.Add(m,style,proxy,motion,a.Id);
                 }
             }
             Street.Add(a);
@@ -749,6 +764,8 @@ namespace Haven
             }
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
+            poolCount=0;
+            lampsOn=Shader.GetGlobalFloat("_Night")>.01f || Shader.GetGlobalFloat("_Dusk")>.01f;
             if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
             arrivalCount=0;
@@ -762,6 +779,7 @@ namespace Haven
                 AdmitArrivals();
             }
             SubmitActors(camera);
+            DrawBeams(camera);
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){
                 camera=camera, layer=0, shadowCastingMode=ShadowCastingMode.On,
@@ -796,6 +814,7 @@ namespace Haven
         internal bool CanReplay{get;private set;}
         internal void Replay(Camera camera){
             if(ActorGpuActive)actorDispatch.Render(this,camera,false);
+            DrawBeams(camera);
             boats.Tick(0,camera);
             if(LocalTraffic)lights.Draw(camera,junctions,(float)CitySecond);
             var draw=new RenderParams(material){
@@ -808,8 +827,11 @@ namespace Haven
 
         void Flush(RenderParams draw,int i)
         {
-            if(i>=TransitModels.CarDetail && i<TransitModels.Ambulance)
-                streetLibrary.Actors(draw,i,instances[i],counts[i]);
+            if(i>=TransitModels.CarDetail && i<TransitModels.Ambulance){
+                int key=i<TransitModels.PersonDetail?i-TransitModels.CarDetail:
+                    8+(i-TransitModels.PersonDetail)/StreetPeople.WalkFrames;
+                streetLibrary.Actors(draw,i,instances[i],counts[i],i<TransitModels.Standing?actorStates[key]:null);
+            }
             else if(SystemInfo.supportsInstancing && material.enableInstancing)
                 Graphics.RenderMeshInstanced(draw,models[i],0,instances[i],counts[i]);
             else
@@ -820,6 +842,8 @@ namespace Haven
         public void Dispose()
         {
             actorDispatch?.Dispose();
+            if(beams)UnityEngine.Object.Destroy(beams);
+            if(footprint)UnityEngine.Object.Destroy(footprint);
             if(periodMasks.IsCreated)periodMasks.Dispose();
             candidates.Dispose();
             lights?.Dispose();
