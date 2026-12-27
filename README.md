@@ -1,8 +1,10 @@
-# Tidehaven • Fusion 0.18.4
+# Tidehaven • Fusion 0.18.5
 
-Open **Build → Fusion-0.18.4 → Tidehaven.app** for the packaged release. A local Unity build writes to **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+Open **Build → Fusion-0.18.5 → Tidehaven.app** for the packaged release. A local Unity build writes to **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
 
 ## Accelerated days
+
+Fusion 0.18.5 parallelizes timetable searches and daily employment, travel and mood calculations. See [midnight and transit measurements](PULSE.md) for test results. Run `./Tools/mac.sh stress` after building to test midnight transitions and live passenger counts.
 
 The macOS player now uses Metal display link and follows the screen refresh rate. The old limit was 90 FPS. The [benchmark results](MIDNIGHT.md) include a run with the old limit for comparison.
 
