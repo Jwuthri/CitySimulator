@@ -6,7 +6,21 @@ Open [Rail agents](http://127.0.0.1:8765/rail) with [ParisTransit.command](Paris
 
 Where could one additional RER or Transilien stop inside Paris save the most passenger time on a weekday? The benchmark is the published service with no new stop. Preserve departure times at the beginning of runs, the trip count and physical capacities. Optimize total arrival time across the original fixed commute requests in both directions. Include passengers traveling beyond the stop, new transfers and passengers who lose an itinerary. A recommendation requires positive net hours across the two windows.
 
-**Reading the dashboard**
+## First Paris run
+
+Using the 5 January 2027 timetable and seed 204, the agents screened 36 proposals over six parallel batches. Ten proposals moved earlier sites along the tracks. The three finalists each received a paired replay of 714,168 requests representing 3,570,840 journeys. The figures below are net passenger-hours saved over the two commute windows, including the default four-hour cost of an unserved journey.
+
+| Proposed stop and line | Morning | Return | Total | Newly served | Newly unserved |
+|---|---:|---:|---:|---:|---:|
+| [Diane Arbus](https://www.openstreetmap.org/?mlat=48.897405&mlon=2.355040#map=17/48.897405/2.355040) · H | 130.3 | 141.6 | 271.9 | 40 | 75 |
+| [Porte de Vanves](https://www.openstreetmap.org/?mlat=48.826968&mlon=2.303206#map=17/48.826968/2.303206) · N | 155.5 | 104.4 | 259.9 | 40 | 40 |
+| [Chapelle – Caillié](https://www.openstreetmap.org/?mlat=48.885030&mlon=2.363205#map=17/48.885030/2.363205) · P | 72.0 | 90.2 | 162.3 | 60 | 40 |
+
+The Interchange agent selected **Diane Arbus** in round six on H trains running directly between Gare du Nord and Épinay – Villetaneuse. The proposed stop has links within 350 m of Diane Arbus – Porte des Poissonniers and Porte de la Chapelle. The 9,145 journeys planning to use it saved a net 538.6 hours. All other journeys lost 266.7 hours. By home department, the largest gains were in Seine-Saint-Denis and Paris. Val-d’Oise lost 35.3 hours.
+
+**Keep both leading sites under consideration.** At five hours per unserved journey, Porte de Vanves leads by 23.1 hours. Its service change applies to N trains running directly between Gare Montparnasse and Versailles Chantiers. The Refiner agent generated it by moving a previous proposal. Chapelle – Caillié led the limited screening sample but ranked third in the full replay. The gap between those two stages cautions against assuming that the other 33 sites would all perform worse.
+
+## Reading the dashboard
 
 - Select a finalist for the full comparison. Choose **Local** to inspect nearby stations, the 600 m access radius and the proposed point. The coordinate link opens OpenStreetMap. Names identify nearby transit stops. A proposed rail platform may sit across the tracks from that label.
 - **Rider impact** compares the full replays. Positive hours are saved. Morning and evening journeys count separately. The user split follows planned boarding or alighting at the new station, even if capacity disrupts that plan. The other group includes through-riders and people who change routes. Geography uses the home end of each commute.

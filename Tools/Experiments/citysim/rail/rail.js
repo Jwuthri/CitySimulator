@@ -96,6 +96,7 @@ function draw() {
   for (const track of geo.tracks)
     for (const a of track) line(a, "#c9d5db", 1.25);
   const [cx, cy] = xy([current.lat, current.lon]);
+  const labelY = focusSite || cy < 40 ? cy + 30 : cy - 20;
   if (focusSite) {
     dot(cx, cy, 600 * zoom, "#0b9c7815", "#72b7a6");
     label("600 m", cx, cy + 600 * zoom + 15);
@@ -119,20 +120,34 @@ function draw() {
       ["Gare de Lyon", 48.844, 2.375],
     ]) {
       const [x, y] = xy([lat, lon]);
-      if (W > 475 || name === "PARIS") label(name, x, y, 11);
+      if (
+        (W > 475 || name === "PARIS") &&
+        (Math.abs(x - cx) > 95 || Math.abs(y - labelY) > 17)
+      )
+        label(name, x, y, 11);
     }
   } else {
-    const placed = [];
+    const placed = [
+      { x: cx, y: labelY, half: current.name.length * 4 },
+      { x: cx, y: cy + 600 * zoom + 15, half: 20 },
+    ];
     for (const s of labels.sort((a, b) => a.distance - b.distance)) {
+      ctx.font = "600 11px -apple-system,BlinkMacSystemFont,sans-serif";
+      const half = ctx.measureText(s.name).width / 2 + 5;
+      const x = Math.min(W - half, Math.max(s.x, half));
+      const y = s.y - 9;
       if (
-        s.y < 18 ||
+        s.y < 21 ||
+        (Math.abs(y - cy) < 17 && Math.abs(x - cx) < half + 12) ||
         placed.some(
-          (p) => Math.abs(s.x - p.x) < 105 && Math.abs(s.y - p.y) < 22,
+          (p) =>
+            p.name === s.name ||
+            (Math.abs(x - p.x) < half + p.half && Math.abs(y - p.y) < 17),
         )
       )
         continue;
-      label(s.name, s.x, s.y - 9);
-      placed.push(s);
+      label(s.name, x, y);
+      placed.push({ x, y, half, name: s.name });
     }
   }
   const shown = trials.filter((t) => !round || t.round <= round);
@@ -155,7 +170,7 @@ function draw() {
   }
   dot(cx, cy, 13, "#087462", "white", 2);
   dot(cx, cy, 4, "white");
-  label(current.name, cx, cy + (cy < H - 34 ? 30 : -20), 13, "#095c51");
+  label(current.name, cx, labelY, 13, "#095c51");
   const scale = focusSite ? 250 : 2000;
   ctx.fillStyle = "#405d6b";
   ctx.fillRect(14, H - 14, zoom * scale, 2);
@@ -284,6 +299,7 @@ function details() {
       [
         metric("scheduled_hours", "Hours saved · timetable", value),
         metric("hours", "Hours saved · with capacity", value),
+        metric("wait_hours", "Waiting hours saved", value),
         metric("planned_users", "Plan to use stop"),
         metric("saved_5", "Gain ≥5 min"),
         metric("lost_5", "Lose ≥5 min"),
@@ -294,9 +310,43 @@ function details() {
         metric("lost_access", "Newly unserved"),
       ],
     ) +
-    "<p>With failed journeys valued at 3, 4 or 5 hours, net hours saved are " +
-    m.sensitivity.map(value).join(" / ") +
-    ".</p></div></div>";
+    "<p>Waiting time is part of the journey. Adding it to the total would count it twice.</p></div></div>";
+  const alternatives = [0, 1, 2].map((i) =>
+    report.results.reduce(
+      (best, result) =>
+        result.total.sensitivity[i] > best.hours
+          ? {
+              hours: result.total.sensitivity[i],
+              name: result.proposal.site.name,
+              id: result.proposal.id,
+            }
+          : best,
+      { name: "Current timetable", hours: 0, id: null },
+    ),
+  );
+  $("#impact").insertAdjacentHTML(
+    "beforeend",
+    '<div class="panel"><h2>Would the recommendation change?</h2><p>Each column shows net passenger-hours saved across the same journeys. Only the cost of an unserved journey changes. The main ranking uses four hours.</p>' +
+      table(
+        ["Location", "3 h", "4 h · default", "5 h"],
+        [
+          ...report.results.map((t) =>
+            row(
+              [
+                esc(t.proposal.site.line + " · " + t.proposal.site.name),
+                ...t.total.sensitivity.map(value),
+              ],
+              t.proposal.id === selected,
+            ),
+          ),
+          row([
+            "Best option",
+            ...alternatives.map((x) => "<b>" + esc(x.name) + "</b>"),
+          ]),
+        ],
+      ) +
+      "</div>",
+  );
   if (r.breakdown) {
     const b = r.breakdown;
     $("#impact").insertAdjacentHTML(
@@ -491,6 +541,17 @@ function init(d) {
     d.selected === null
       ? "Keep the current timetable"
       : trials[d.selected].site.line + " · " + trials[d.selected].site.name;
+  const top = d.results[0].total.sensitivity;
+  const changes = [0, 2].some((i) =>
+    d.selected === null
+      ? d.results.some((r) => r.total.sensitivity[i] > 0)
+      : top[i] <= 0 || d.results.some((r) => r.total.sensitivity[i] > top[i]),
+  );
+  if (changes)
+    $("#winner").insertAdjacentHTML(
+      "afterend",
+      "<span>Ranking changes with the cost of an unserved trip.</span>",
+    );
   $("#status").textContent =
     study.rounds.length +
     " rounds · " +
@@ -498,7 +559,7 @@ function init(d) {
     " proposals tested · " +
     d.results.length +
     " full replays · " +
-    m.day;
+    m.day.replaceAll("-", "‑");
   $("#rank").innerHTML = d.results
     .map(
       ({ proposal: t, total: x }, i) =>
