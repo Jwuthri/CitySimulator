@@ -17,7 +17,7 @@ namespace Haven
         {
             if (projectRevision == sim.Revision) return;
             sim.ReadProjects(building, waiting);
-            sim.ReadProblems(problems, traffic.Parking.missedByAddress);
+            problemsDirty = true;
             projectRevision = sim.Revision;
         }
         void OpenProjects()

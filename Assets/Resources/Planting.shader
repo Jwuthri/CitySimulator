@@ -34,6 +34,7 @@ SubShader {
   #include "AutoLight.cginc"
   #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
   #include "Harbor.cginc"
+  #include "Ground.cginc"
   #include "Follow.cginc"
   struct vary {float4 pos:SV_POSITION;float3 wp:TEXCOORD0;float3 uv:TEXCOORD1;half3 n:TEXCOORD2;half4 tint:COLOR; SHADOW_COORDS(3)};
   vary vert(app v){
@@ -49,14 +50,17 @@ SubShader {
       else if(i.uv.z<1.5){
           half4 leaf=tex2D(_LeafTex,i.uv.xy);
           clip(leaf.a-.38);
-          base=leaf.rgb*i.tint.rgb*half3(.91,1.01,1.09);
+          base=leaf.rgb*i.tint.rgb*half3(1.06,1.04,1.15);
           base=lerp(base,dot(base,half3(.28,.59,.13)).xxx,.23);
       }else if(i.uv.z<2.5){
-          base=tex2D(_Hedge,i.uv.xy).rgb*i.tint.rgb*half3(.9,1.22,1.03);
+          base=tex2D(_Hedge,i.uv.xy).rgb*i.tint.rgb*half3(1.01,1.14,1.09);
       }else if(i.uv.z<3.5){
-          half3 lawn=tex2D(_Grass,i.wp.xz*.246).rgb;
-          half patch=tex2D(_Grass,i.wp.zx*.073).g;
-          base=lawn*i.tint.rgb*half3(1.49,1.82,2.16)*(.84+patch*.43);
+          base=meadow(_Grass,i.wp,i.tint.rgb);
+          // The lawn's original quad UVs locate dry, trampled edges.
+          half2 edge=min(i.uv.xy,1-i.uv.xy);
+          half border=saturate(1-24*min(edge.x,edge.y));
+          base*=1-half3(.06,.19,.16)*border;
+          i.n=grassNormal(i.wp,i.n);
       }else if(i.uv.z>4.5){
           half shade=palm(i.uv.xy);
           base=i.tint.rgb*shade*(.66+tex2D(_Grass,i.uv.xy*.36).g*.86);
@@ -64,12 +68,12 @@ SubShader {
       half visibility=SHADOW_ATTENUATION(i);
       half alignment=dot(i.n,_WorldSpaceLightPos0.xyz);
       half sun=saturate(alignment*.85+.15)*visibility;
-      half3 light=half3(.56,.63,.66)+i.n.y*.11+sun*lerp(half3(.67,.56,.41),half3(.88,.38,.21),_Dusk);
+      half3 light=half3(.423,.483,.535)+i.n.y*.16+sun*lerp(half3(.886,.767,.561),half3(1.12,.61,.28),_Dusk);
       // Light transmitted from behind thin leaves. Keep wood, paving
       // and grass opaque and respect the existing canopy shadow.
       half leafMask=(i.uv.z>.5 && i.uv.z<1.5) || i.uv.z>3.5 ? 1 : 0;
       half through=saturate(-alignment)*visibility*leafMask;
-      light+=half3(.42,.37,.135)*through;
+      light+=lerp(half3(.665,.61,.18),half3(.86,.45,.105),_Dusk)*through;
       base*=lerp(light,half3(.121,.187,.269),_Night);
       return half4(haze(planningLot(base,i.wp,-1),i.wp),1);
   }

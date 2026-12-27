@@ -31,9 +31,9 @@ SubShader {
         half4 frag(v2f i):SV_Target {
             float3 dir=normalize(i.dir);
             float h=saturate(dir.y);
-            half3 zenith=lerp(half3(.19,.51,.83),half3(.28,.37,.61),_Dusk);
+            half3 zenith=lerp(half3(.185,.422,.705),half3(.28,.37,.61),_Dusk);
             zenith=lerp(zenith,half3(.027,.048,.124),_Night);
-            half3 sky=lerp(_Horizon,zenith,saturate(sqrt(h)*1.24));
+            half3 sky=lerp(_Horizon,zenith,saturate(sqrt(h)*1.12));
             float alignment=saturate(dot(dir,_HarborSun));
             half3 glow=lerp(half3(1,.94,.82),half3(1,.65,.27),_Dusk)*(1-_Night);
             sky+=glow*(.21*pow(alignment,13)+.37*pow(alignment,240)+.72*smoothstep(.99990,.99995,alignment));
@@ -41,10 +41,13 @@ SubShader {
                 float2 p=dir.xz/(h+.045)*float2(.96,1.51)+_Time.y*float2(.004,.002);
                 float a=vapor(p);
                 float b=vapor(p*3.27+float2(2.14,3.61));
-                float cover=smoothstep(.51,.81,a*.7+b*.3)*smoothstep(.025,.17,h);
+                float cover=smoothstep(.46,.73,a*.65+b*.35)*smoothstep(.025,.17,h);
                 half3 cloud=lerp(half3(.98,.99,1),half3(.99,.69,.58),_Dusk);
                 cloud=lerp(cloud,half3(.16,.20,.30),_Night);
-                sky=lerp(sky,cloud,cover*(.34+.34*b));
+                // Backlit rims and a cool, denser base reuse both cloud octaves.
+                half edge=1-abs(cover*2-1);
+                cloud*=lerp(half3(.76,.81,.88),half3(1,1,1),saturate(b+edge*.4));
+                sky=lerp(sky,cloud,cover*.83)+glow*(edge*.11*alignment*alignment);
             }
             return half4(sky,1);
         }

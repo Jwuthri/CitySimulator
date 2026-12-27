@@ -21,6 +21,7 @@ SubShader {
         #include "UnityCG.cginc"
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
+        #include "Ground.cginc"
         #include "StreetReflection.cginc"
         #pragma multi_compile_local_fragment __ GARDEN_TURF
         #pragma multi_compile_local __ URBAN_SURFACES
@@ -99,20 +100,23 @@ SubShader {
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES
             if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
+            n=pavementNormal(i.wp,n,i.surface.z);
             UNITY_BRANCH if(i.surface.z<1.5h && i.surface.y>0 && _DataLayer<.5 && _TransitPlan<.5)
                 i.tint.rgb=laneWear(i.tint.rgb,i.wp,i.surface.xy);
+            #endif
+            #ifdef GARDEN_TURF
+            n=grassNormal(i.wp,n);
             #endif
             half shadow=SHADOW_ATTENUATION(i);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
             half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
-            half3 indirect=lerp(half3(.43,.48,.55),half3(.716,.807,.88),sky)*ao;
+            half3 indirect=lerp(half3(.365,.356,.342),half3(.619,.714,.844),sky)*ao;
             half sun=saturate(dot(n,_WorldSpaceLightPos0.xyz)) * shadow;
-            half3 direct=lerp(half3(.58,.49,.37),half3(.86,.38,.16),_Dusk)*sun;
+            half3 direct=lerp(half3(.824,.692,.506),half3(1.16,.585,.283),_Dusk)*sun;
             half3 lit=indirect * lerp(1,half3(.81,.67,.72),_Dusk) + direct;
             #ifdef GARDEN_TURF
             half grass=saturate((i.tint.g-i.tint.r)*12);
-            half3 lawn=tex2D(_LawnMap,i.wp.xz*.246).rgb;
-            i.tint.rgb*=lerp(half3(1,1,1),lawn*half3(1.85,2.05,2.25),grass*.83);
+            i.tint.rgb=lerp(i.tint.rgb,meadow(_LawnMap,i.wp,i.tint.rgb),grass);
             #endif
             half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
             // Cool glazing picks up a moving sky band above the neighboring roofline.

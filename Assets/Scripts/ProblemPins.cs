@@ -7,11 +7,12 @@ namespace Haven
     public sealed partial class Mayor
     {
         readonly List<(int lot, BuildingIssue issue, int amount)> problems = new();
+        bool problemsDirty;
         static readonly string[] IssueTitles = {
             "No street access", "No power or water", "Power outage", "Water outage",
             "School at capacity", "Treatment delays", "Parking shortage", "Looking for work", "Short of staff"
         };
-        static readonly int[] IssueIcons = { 1, 6, 6, 7, 8, 9, 42, 44, 19 };
+        static readonly int[] IssueIcons = { 1, 45, 6, 7, 8, 9, 42, 44, 19 };
         static Color IssueColor(BuildingIssue issue) => issue <= BuildingIssue.Water ? Rose : Gold;
 
         sealed class ProblemPin
@@ -28,8 +29,17 @@ namespace Haven
 
         void ProblemPins()
         {
-            if (Event.current.type != EventType.Repaint || problems.Count == 0 ||
+            if (Event.current.type != EventType.Repaint ||
                 panel != Panel.None || tool != 0 || dockMenu >= 0 || typing || query != null || tourPlan != null) return;
+            // Wait for today's parking assignments. At midnight the native tables
+            // belong to the next day's jobs, so only replay an existing snapshot.
+            if (problemsDirty)
+            {
+                if (midnightPending) return;
+                sim.ReadProblems(problems, traffic.Parking.missedByAddress);
+                problemsDirty = false;
+            }
+            if (problems.Count == 0) return;
 
             // Bucket by projected roof, so tilting the camera also groups distant rows.
             // Check neighboring cells to avoid overlapping badges across cell boundaries.
@@ -37,7 +47,7 @@ namespace Haven
             int columns = CeilToInt(W / spacing) + 2;
             int cells = columns * (CeilToInt(H / spacing) + 2);
             if (pinCells.Length < cells) pinCells = new int[cells];
-            else System.Array.Clear(pinCells, 0, cells);
+            else System.Array.Clear(pinCells, 0, pinCells.Length);
             int used = 0;
             foreach (var p in problems)
             {
@@ -101,11 +111,13 @@ namespace Haven
         void ProblemTip(ProblemPin pin)
         {
             bool single = pin.count == 1;
-            bool detail = pin.kinds <= 6;
             const float width = 374;
-            float height = 46 + pin.kinds * (detail ? 84 : 61);
-            float x = pin.point.x < W/2 ? pin.point.x + (single ? 27 : 58) : pin.point.x - width - 27;
+            float row = Min(84,(H-290)/pin.kinds);
+            float height = 46 + pin.kinds * row;
+            float x = pin.point.x + (single ? 27 : 58);
+            if (x + width > W-84) x = pin.point.x - width - 27;
             float y = Clamp(pin.point.y - 32, 100, H - height - 142);
+            if (x < SearchBar.xMax + 8) y = Max(y,SearchBar.yMax + 8);
             var box = R(x,y,width,height);
             Fill(box,Solid(0x102838,249),14);
             Outline(box,Solid(0xd3eef6,146),14);
@@ -119,13 +131,14 @@ namespace Haven
                 var kind = (BuildingIssue)i;
                 var color = IssueColor(kind);
                 Fill(R(x+16,y,width-32,1),Line);
-                Icon(IssueIcons[i],x+26,y+20,20,color);
-                Txt(R(x+45,y+4,252,31),IssueTitles[i],16,color,true);
-                if (pin.kinds > 1) Txt(R(x+287,y+4,69,31),count.ToString("N0"),15,White,true,2);
+                float line = row / 3;
+                Icon(IssueIcons[i],x+26,y+line*.6f,20,color);
+                Txt(R(x+45,y+line*.1f,252,line),IssueTitles[i],16,color,true);
+                if (pin.kinds > 1) Txt(R(x+287,y+line*.1f,69,line),count.ToString("N0"),15,White,true,2);
                 var (cause, fix) = ProblemAdvice(kind,single ? pin.lot : -1,pin.amounts[i]);
-                if (detail) { Txt(R(x+17,y+33,340,22),cause,14,White); y += 23; }
-                Txt(R(x+17,y+33,340,22),fix,14,Mint,true);
-                y += 61;
+                Txt(R(x+17,y+line,340,line),cause,14,White);
+                Txt(R(x+17,y+line*1.9f,340,line),fix,14,Mint,true);
+                y += row;
             }
         }
 
@@ -162,8 +175,8 @@ namespace Haven
                     return (amount == 1 ? "One adult here has no job." : $"{amount:N0} adults here have no job.",
                         "Zone shops or industry on these streets.");
                 case BuildingIssue.Staff:
-                    return (lot < 0 ? $"{amount:N0} positions are open across these sites." :
-                        $"{amount:N0} of {Catalog.JobCapacity(tiles[lot]):N0} positions are open.",
+                    return (lot < 0 ? $"Open positions across these sites   {amount:N0}" :
+                        $"Open positions   {amount:N0} of {Catalog.JobCapacity(tiles[lot]):N0}",
                         live && sim.Report(lot).ManualHiring ? "Hire staff or switch to automatic hiring." : "Connect more homes to this network.");
                 default: throw new System.ArgumentOutOfRangeException(nameof(issue));
             }

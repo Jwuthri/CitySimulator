@@ -122,7 +122,7 @@ namespace Haven
             }
         }
         void Spray(Vector3 root,Vector3 tip,Vector3 side,Vector3 normal,Color32 tint){
-            Quad(root-side,root+side,tip+side,tip-side,normal,Color32.Lerp(tint,C(0x314c32),.48f),tint);
+            Quad(root-side,root+side,tip+side,tip-side,normal,Color32.Lerp(tint,C(0x293b31),.59f),tint);
         }
         public void Tree(Vector3 p,float h,uint seed,PlantingSite site){
             capture?.Add(new Placement{p=p,size=Vector3.up*h,seed=seed,site=site});
@@ -134,12 +134,12 @@ namespace Haven
             float baseY=street?Max(.39f,2.21f/h):fir?.107f:.266f;
             var up=Vector3.up;
             float phase=(seed%359)*Deg2Rad;
-            var bend=Dir(phase)*w*.119f;
+            var bend=Dir(phase)*w*(.09f+.013f*((seed>>11)%12));
             var fork=p+up*h*baseY+bend*.37f;
             var leader=p+up*h*.82f+bend;
-            var tint=Color32.Lerp(C(0x78cf75),C(0xcede78),((seed>>19)%17)/16f);
-            if(fir)tint=C(0x589d85);
-            if(roll>=96)tint=C(0xe38a56);
+            var tint=Color32.Lerp(C(0x8bb696),C(0xcddd81),((seed>>19)%17)/16f);
+            if(fir)tint=C(0x629b91);
+            if(roll>=96)tint=C(0xd99058);
             if(Lod==2){
                 Wood(p,leader,h*.032f,h*.009f,3);
                 for(int i=0;i<3;i++){
@@ -159,7 +159,7 @@ namespace Haven
                     float a=phase+j*2.39996f+(s%23)*.014f;
                     var radial=Dir(a);var tangent=Dir(a+PI*.5f);
                     var basePoint=Vector3.Lerp(fork,leader,t*.94f);
-                    float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.86f+((s>>5)%23)*.01f);
+                    float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.79f+((s>>5)%23)*.016f);
                     var joint=basePoint+radial*span*.32f+up*h*(fir?.007f:.073f);
                     var end=basePoint+radial*span*.805f+up*h*(fir?-.033f:.134f);
                     if(near){
@@ -167,7 +167,9 @@ namespace Haven
                         Wood(joint,end,h*.007f,h*.002f,3);
                         Wood(joint,end+tangent*span*.33f+up*h*.052f,h*.005f,h*.001f,3);
                     }else Wood(basePoint,end,h*.011f,h*.002f,3);
-                    var tone=Color32.Lerp(tint,C(0xd3ec98),t*.27f);
+                    // Bake inner-canopy occlusion and sun-exposed tips into the
+                    // existing color stream. Each branch keeps its tint at both LODs.
+                    var tone=Color32.Lerp(C(0x41543a),tint,.61f+.25f*t+((s>>13)%15)*.01f);
                     float size=near?.52f:.74f;
                     int first=(int)(s%31)*7;
                     for(int i=0;i<(near?7:4);i++){

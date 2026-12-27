@@ -55,7 +55,10 @@ namespace Haven
             {
                 case 1: Building(g,f,world,lod,seed); break;
                 case 3: Garden(g,f,lod,seed); break;
-                case 2: case 4: case 5: Line(g,f,world,lod,seed); break;
+                case 2: case 4: case 5:
+                    Line(g,f,world,lod,seed);
+                    if(world==7 && lod==Close && f.type!=4 && f.height>=0)Manhattan(g,f,seed);
+                    break;
             }
         }
 

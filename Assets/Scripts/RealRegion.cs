@@ -17,6 +17,7 @@ namespace Haven
         public static bool Active=>Bay.World>=5 && Current!=null && Current.world==Bay.World;
         public static string PathFor(int id,string ext=".city")=>Path.Combine(Application.streamingAssetsPath,"Regions",id+ext);
         public readonly int world,buildingCount,roadCount;
+        internal readonly MappedArt.Corners corners;
         public readonly bool mixedUse;
         public readonly Vector3 focal;
         public readonly Vector3 pinnacle;
@@ -88,6 +89,7 @@ namespace Haven
         public RealRegion(int id,bool mixedUse=true):this(id,mixedUse,PathFor(id)){}
         RealRegion(int id,bool mixedUse,string path){
             world=id;
+            if(id==7)corners=new MappedArt.Corners();
             this.mixedUse=mixedUse;
             var r=new RegionReader(File.ReadAllBytes(path));
             if(r.ReadUInt32()!=0x31414854||r.ReadInt32()!=id)throw new InvalidDataException("Region format");
@@ -147,6 +149,7 @@ namespace Haven
                 }
                 if(f.type==2){
                     roadCount++;
+                    corners?.Add(f);
                     f.pickBounds=new Bounds(mid,Vector3.zero);
                     foreach(var point in f.points)f.pickBounds.Encapsulate(point);
                     // Allow for mitered bends and elevated bridge decks.

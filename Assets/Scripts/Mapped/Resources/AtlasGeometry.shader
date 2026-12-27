@@ -29,6 +29,7 @@ Shader "Haven/AtlasGeometry"
             #ifdef URBAN_SURFACES
             #include "../../../Resources/StreetReflection.cginc"
             #include "../../../Resources/UrbanSurfaces.cginc"
+            #include "../../../Resources/Ground.cginc"
             #endif
 
             struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float lot:TEXCOORD1; };
@@ -318,6 +319,10 @@ Shader "Haven/AtlasGeometry"
                 }
                 else if(code>=17) paint=pavement(i.tag.xy,paint,code,i.wp);
 
+                #ifdef URBAN_SURFACES
+                if(code==22 || (code>=17 && code<=20))
+                    n=pavementNormal(i.wp,n,code==22?3:1);
+                #endif
                 half shadow=SHADOW_ATTENUATION(i);
                 half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
                 half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));

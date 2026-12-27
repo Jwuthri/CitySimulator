@@ -11,7 +11,7 @@ SubShader {
     sampler2D _MainTex;
     UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     float4 _MainTex_TexelSize;
-    float _Night, _AO, _MovingHigh;
+    float _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan;
     float z(float2 uv) { return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture,uv)); }
     float occ(float d,float a,float b,float rad)
     {
@@ -38,7 +38,7 @@ SubShader {
         float scale=min(clamp(1150/max(1,d),2.5,14.0),lerp(5,14,smoothstep(4,40,d)));
         float rad=max(.1,d*scale*px.y*.66);
         float ao=0;
-        // While moving above street level, sample half as many directions
+        // While moving above street level, use three directions
         // across the same radius. Keep the filter's total weight unchanged.
         UNITY_BRANCH if(_MovingHigh>.5){
             [unroll] for(int k=0;k<3;k++){
@@ -48,13 +48,14 @@ SubShader {
             }
             ao*=2;
         }else{
-            [unroll] for(int k=0;k<6;k++){
-                float a=k*2.4;
-                float2 off=float2(cos(a),sin(a))*px*scale*(.42+.17*k);
+            [unroll] for(int k=0;k<4;k++){
+                float a=k*.78539816;
+                float2 off=float2(cos(a),sin(a))*px*scale*(.48+.238*k);
                 ao+=occ(d,z(duv+off),z(duv-off),rad);
             }
+            ao*=1.5;
         }
-        col*=1-ao*.058*_AO;
+        col*=1-ao*.078*_AO;
         float2 p=uv-.5;
         UNITY_BRANCH if(_Night>0){
             half3 bloom=0;
@@ -68,9 +69,15 @@ SubShader {
             }
             col+=bloom*(_Night*.061);
         }
-        col=lerp(dot(col,half3(.29,.58,.13)),col,1.056);
-        col=(col-.43)*1.04+.43;
-        col*=1-.27*dot(p,p);
+        // Work in display space, as the built-in player uses Gamma.
+        // Preserve planning palette values and keep night lights emissive.
+        half natural=(1-saturate(_DataLayer+_TransitPlan))*(1-_Night);
+        half y=dot(col,half3(.25,.64,.11));
+        col=lerp(y.xxx,col,1.04h-.125h*natural);
+        col=(col-.43h)*1.04h+.43h;
+        half3 curve=col*(1-col)*(col-.49h);
+        col+=natural*(curve*.57h+lerp(half3(.002,.009,.022),half3(.022,.009,-.009),y));
+        col*=1-.206*dot(p,p);
         return half4(col,1);
     }
     ENDCG

@@ -71,11 +71,15 @@ namespace Haven
                 urbanSurfaces.SetTexture("_Concrete",Resources.Load<Texture2D>("Eastbank/concrete_wall_004"));
                 urbanSurfaces.SetTexture("_Brick",Resources.Load<Texture2D>("Eastbank/red_brick_03"));
             }
+            // Shared by mapped streets, generated blocks and garden meshes.
+            Shader.SetGlobalTexture("_AggregateSlope",Resources.Load<Texture2D>("AggregateSlope"));
+            Shader.SetGlobalTexture("_PaverSlope",Resources.Load<Texture2D>("PaverSlope"));
+            Shader.SetGlobalTexture("_MeadowSlope",Resources.Load<Texture2D>("MeadowSlope"));
             sun=Node("Sun").AddComponent<Light>();
             sun.type=LightType.Directional;
             sun.shadowStrength=.91f;
-            sun.shadowBias=.16f;
-            sun.shadowNormalBias=.32f;
+            sun.shadowBias=.135f;
+            sun.shadowNormalBias=.26f;
             sun.shadows=LightShadows.Soft;
             sun.shadowCustomResolution=4096;
             sun.renderMode=LightRenderMode.ForcePixel;
@@ -730,13 +734,13 @@ namespace Haven
             region?.Render(cam,distance,quality,!regionShown);
             region?.StationTraffic(cam,material,seconds);
             regionShown=true;
-            sun.transform.rotation=Quaternion.Euler(region!=null ? 43-21*dusk:51-28*dusk,region!=null ? (Bay.World==9 ? -12:78):42,0);
-            Color haze=Color.Lerp(Color.Lerp(new Color(.81f,.914f,.973f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
+            sun.transform.rotation=Quaternion.Euler(region!=null ? 40-24*dusk:43-27*dusk,region!=null ? (Bay.World==9 ? -12:78):42,0);
+            Color haze=Color.Lerp(Color.Lerp(new Color(.832f,.888f,.942f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
             Shader.SetGlobalVector("_HarborSun",-sun.transform.forward);
             Shader.SetGlobalVector("_Horizon",haze);
             Shader.SetGlobalFloat("_Night",night);Shader.SetGlobalFloat("_Dusk",dusk);
             float fogStart=distance*(region!=null ? .94f:.79f);
-            float fogRange=region!=null ? 650+distance*.76f:500+distance*.54f;
+            float fogRange=region!=null ? 585+distance*.76f:420+distance*.54f;
             Shader.SetGlobalFloat("_FogBase",fogStart);
             Shader.SetGlobalFloat("_FogScale",1/fogRange);
             // Harbor.cginc leaves under 0.12% scene colour at 3.5 fog ranges.
