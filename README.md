@@ -6,7 +6,7 @@
 
 **A city builder where every resident has a name, a home and somewhere to be.**
 
-![Version](https://img.shields.io/badge/version-Fusion_0.19.4-2dd4bf?style=flat-square)
+![Version](https://img.shields.io/badge/version-Fusion_0.19.5-2dd4bf?style=flat-square)
 ![Unity](https://img.shields.io/badge/Unity-6000.3.24f1-1f2937?style=flat-square&logo=unity)
 ![Platform](https://img.shields.io/badge/macOS-Apple_silicon-1f2937?style=flat-square&logo=apple)
 
@@ -124,7 +124,7 @@ Close the Unity Editor before building. To run the game in the editor instead, o
 | Hide the interface | <kbd>F2</kbd> | Save or load | <kbd>⌘</kbd> <kbd>S</kbd> or <kbd>F9</kbd> |
 | In-game guide | <kbd>F1</kbd> | Pause | <kbd>Space</kbd> |
 
-Press **F3** to see frame times, memory, the traffic renderer and the last day’s main-thread cost. See the [0.19.4 camera and traffic tests](FUSION-0194.md) and [0.19.3 midnight replays](FUSION-0193.md).
+Press **F3** to see frame times, memory, the traffic renderer and the last day’s main-thread cost. The bottom row shows the worst frame and counts frames of at least 100 ms since opening the panel. See the [0.19.5 Mac camera results](FUSION-0195.md), [0.19.4 camera and traffic tests](FUSION-0194.md) and [0.19.3 midnight replays](FUSION-0193.md).
 
 The [player guide](docs/GUIDE.md) covers every tool, panel and simulation rule. It also explains [saves and imports](docs/GUIDE.md#saves-and-imports) from earlier editions.
 
