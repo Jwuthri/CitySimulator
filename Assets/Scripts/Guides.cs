@@ -150,10 +150,10 @@ namespace Haven
 
         readonly List<Vector3> routePoints=new List<Vector3>(256);
         readonly List<float> routeDistances=new List<float>(256);
-        int routeId=-1,routeFrom,routeTo,routeFirstStop,routeLastStop,routeLine;
-        int boardIndex,alightIndex;
-        TravelMode routeMode;
-        bool routeAtlas;
+        int routeId=-1,routeFrom,routeTo,routeRevision;
+        readonly RideSpan[] routeLegs=new RideSpan[RideSpan.Limit];
+        readonly RideSpan[] testLegs=new RideSpan[RideSpan.Limit];
+
 
         // Cache the road cells, not the directional lanes. Returning commuters
         // reuse the same search but drive on the other side of the street.
@@ -197,7 +197,7 @@ namespace Haven
             if(front>=0 || !tiles[lot].mapped)return front;
             // Surveyed buildings can sit farther back than a regular parcel.
             int x=lot%N,z=lot/N;
-            for(int radius=3;radius<=12;radius++)
+            for(int radius=3;radius<=24;radius++)
             {
                 int best=-1,score=int.MaxValue;
                 for(int k=-radius;k<=radius;k++)for(int side=0;side<4;side++)
@@ -228,7 +228,10 @@ namespace Haven
         {
             bool mapped=tiles[tile].mapped;
             int steps=(enter^2)==exit?12:enter!=exit||Curves.Curved(tiles[tile])?6:mapped?3:1;
-            if(steps==1&&lane>4&&Streets.Intersection(Streets.Links(tiles,tile%N,tile/N)))steps=4;
+            if(steps==1&&lane>4){
+                if(Streets.CurbDirection(tiles,tile)==enter)steps=6;
+                else if(Streets.Intersection(Streets.Links(tiles,tile%N,tile/N)))steps=4;
+            }
             for(int k=0;k<=steps;k++)
             {
                 Curves.Sample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading);
@@ -265,25 +268,20 @@ namespace Haven
                 // Two adjacent linear cells share a port. Long straight runs
                 // need no intermediate waypoints between the junctions.
                 if(j>0&&j+1<cells.Count&&enter==exit&&!tiles[id].mapped&&!Curves.Curved(tiles[id])
-                    &&(car||!Streets.Intersection(Streets.Links(tiles,id%N,id/N))))continue;
+                    &&(car||!Streets.Intersection(Streets.Links(tiles,id%N,id/N))&&Streets.CurbDirection(tiles,id)!=enter))continue;
                 LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:4.89f);
             }
             return true;
         }
 
-        bool BusLeg(List<Vector3> path,int number,int board,int alight,int first,int last,
-            out int start,out int end)
+        bool BusLeg(List<Vector3> path,int number,int board,int alight)
         {
-            start=end=-1;
             if((uint)number>=BusNetwork.LineCount)return false;
             var line=buses.Lines[number];
             if(!line.Active)return false;
             int from=Array.IndexOf(line.stops,board),to=Array.IndexOf(line.stops,alight);
-            if(from<0||to<0||from==to||!RoadLeg(path,first,board,false))return false;
+            if(from<0||to<0||from==to)return false;
             int begin=line.stopLeg[from],finish=line.stopLeg[to];
-            Vector3 curb=Vector3.up*(tiles[board].mapped?0:Streets.Surface);
-            AddRoutePoint(path,line.platforms[from].center+curb);
-            start=path.Count-1;
             // The return journey follows the remainder of the one-way bus
             // loop. Keep the original stop arrival offsets and U-turn arcs.
             for(int j=begin;;j=(j+1)%line.route.Length)
@@ -297,19 +295,190 @@ namespace Haven
                 }
                 if(j==finish)break;
             }
-            curb.y=tiles[alight].mapped?0:Streets.Surface;
-            AddRoutePoint(path,line.platforms[to].center+curb);
-            end=path.Count-1;
-            return RoadLeg(path,alight,last,false);
+            return true;
         }
 
+        static string LineCode(int net)=>(net<Passengers.M?"Bus ":net<Passengers.S?"M":net<Passengers.R?"S":"R")+ServiceId.Line(net);
+        static Color32 NetworkTint(int net)=>net<0?GuideTeal:net<Passengers.M?BusNetwork.Color(net):
+            net<Passengers.S?MetroNetwork.Color(net-Passengers.M):RailNetwork.Color(net-Passengers.S);
         static string CommuteService(Citizen c)
         {
-            if(c.Line<=0)return c.Mode;
-            if(c.Travel==TravelMode.Metro&&!c.AtlasRail)return "Streets M"+c.Line;
-            if(c.Travel==TravelMode.Train||c.Travel==TravelMode.Metro)
-                return "Atlas "+RailNetwork.Name(c.Line-1+(c.Travel==TravelMode.Train?RailNetwork.Modes:0));
-            return c.Travel==TravelMode.Bus?"Bus "+c.Line:c.Mode;
+            if(c.LegCount==0)return c.Mode;
+            string lines=LineCode(c.ServiceAt(0));
+            for(int i=1;i<c.LegCount;i++)lines+=" → "+LineCode(c.ServiceAt(i));
+            return lines;
+        }
+        static bool UsesMode(Citizen c,TravelMode mode)
+        {
+            for(int i=0;i<c.LegCount;i++)if(ServiceId.Mode(c.ServiceAt(i))==mode)return true;
+            return false;
+        }
+        static bool UsesService(Citizen c,int net)
+        {
+            for(int i=0;i<c.LegCount;i++)if(c.ServiceAt(i)==net)return true;
+            return false;
+        }
+
+        // Validate one pedestrian section at a time. Never send a rail or
+        // bus segment through the sidewalk solver, even on a shared road.
+        readonly List<Vector3> walkLeg=new List<Vector3>(128);
+        bool AppendWalk(List<Vector3> path,int from,int to,int first,int last,Vector3 a,Vector3 b)
+        {
+            walkLeg.Clear();
+            walkLeg.Add(a);
+            if(first==last&&from>=0&&to>=0&&(uint)first<Count)
+                walkLeg.Add(Curves.Center(tiles,first)+Vector3.up*Streets.Surface);
+            // Some station pairs are walkable across a plaza even when a
+            // vehicle cannot drive from one road component to the other.
+            bool localLink=first!=last&&!RoadLeg(walkLeg,first,last,false);
+            if(localLink){
+                walkLeg.Clear();
+                if(from>=0)a=SafeDoorstep(from,first);
+                if(to>=0)b=SafeDoorstep(to,last);
+                if((a-b).sqrMagnitude>144*144&&(from>=0||to>=0)){
+                    // A rail entrance can be across a pedestrian-only link
+                    // between disconnected vehicle networks. Require a dry,
+                    // wall-checked route all the way to the fixed platform.
+                    if(from>=0&&to>=0||!Walking().Interchange(walkLeg,a,b,true))return false;
+                    int firstPoint=path.Count>0&&path[path.Count-1]==walkLeg[0]?1:0;
+                    for(int k=firstPoint;k<walkLeg.Count;k++)path.Add(walkLeg[k]);
+                    return true;
+                }
+                walkLeg.Add(a);
+            }
+            walkLeg.Add(b);
+            int start=-1,end=-1;
+            bool done=SafeWalkingPath(walkLeg,from,to,ref start,ref end)&&(!(localLink||from<0&&to<0)||Walking().DryWalk(walkLeg));
+            // A survey can put the forward pavement in a sealed courtyard.
+            // Try the other side of the road, still checking every segment
+            // and keeping the original platform end points.
+            if(!done&&first!=last&&buses.measured!=null){
+                walkLeg.Clear();walkLeg.Add(b);
+                if(RoadLeg(walkLeg,last,first,false)){
+                    walkLeg.Add(a);
+                    done=SafeWalkingPath(walkLeg,to,from,ref start,ref end)&&
+                        (!(localLink||from<0&&to<0)||Walking().DryWalk(walkLeg));
+                    if(done)walkLeg.Reverse();
+                }
+            }
+            if(!done){
+                if(from>=0&&to>=0)return false;
+                if(from>=0)a=SafeDoorstep(from,first);
+                if(to>=0)b=SafeDoorstep(to,last);
+                if(!Walking().Interchange(walkLeg,a,b,from>=0||to>=0))return false;
+            }
+            int skip=path.Count>0&&path[path.Count-1]==walkLeg[0]?1:0;
+            for(int i=skip;i<walkLeg.Count;i++)path.Add(walkLeg[i]);
+            return true;
+        }
+
+        bool AppendRide(List<Vector3> path,Ticket ride,out int board,out int alight)
+        {
+            board=path.Count-1;alight=-1;
+            // Only the profile ribbon needs a full polyline. A seated
+            // passenger is positioned by the actual vehicle transform.
+            if(path==routePoints){
+                int net=ride.network;
+                var stops=passengers.lines[net].stops;
+                int a=stops[ride.from],b=stops[ride.to];
+                bool ok=net<Passengers.M?BusLeg(path,net,a,b):
+                    net<Passengers.S?metro.Path(net-Passengers.M,a,b,path):rail.Trace(net-Passengers.S,a,b,path);
+                if(!ok)return false;
+            }
+            alight=path.Count;
+            path.Add(StationAccess(ride,true));
+            return true;
+        }
+
+        readonly List<Vector3> parkingCheck=new List<Vector3>();
+        bool ParkingRoute(Citizen c){
+            int a=AccessStreet(c.Home),b=AccessStreet(c.Daytime);
+            if(a<0||b<0)return false;
+            if(a==b)return true;
+            parkingCheck.Clear();
+            if(!RoadLeg(parkingCheck,a,b,true)||parkingCheck.Count<2)return false;
+            parkingCheck.Clear();
+            return RoadLeg(parkingCheck,b,a,true)&&parkingCheck.Count>=2;
+        }
+
+        ParkingPath ParkingWalk(ParkingLot host,ParkingLot target){
+            var bay=host.bays.Find(b=>b.Accessible && b.toStreet!=null);
+            if(bay==null || target.fromStreet==null)return null;
+            var a=bay.toStreet.Last;
+            var b=target.fromStreet.First;
+            var points=new List<Vector3>();
+            // Keep the walk on the sidewalk beside this car. Reverse the
+            // street path when necessary so nobody walks through the bay.
+            if(host.curb && Vector3.Dot(b-a,bay.forward)<0){
+                if(!AppendWalk(points,-1,-1,target.front,host.front,b,a))return null;
+                points.Reverse();
+            }else if(!AppendWalk(points,-1,-1,host.front,target.front,a,b))return null;
+            // When the building faces a bay on the opposite pavement,
+            // cross at the gap between cars, clear of both bumpers.
+            void Crossing(int road){
+                int heading=Streets.CurbDirection(tiles,road);
+                if(heading<0 || points.Count<2)return;
+                Vector3 axis=heading%2==0?Vector3.forward:Vector3.right;
+                Vector3 side=Vector3.Cross(Vector3.up,axis);
+                var gate=points[0];
+                var opposite=points[1];
+                if(Abs(Vector3.Dot(opposite-gate,side))<9)return;
+                float along=Vector3.Dot(points[Min(2,points.Count-1)]-gate,axis);
+                var offset=axis*(along<0?-5f:5f);
+                if(points.Count==2)points.Add(opposite);
+                while(points.Count>3 && Abs(Vector3.Dot(points[2]-gate,axis))<5f)points.RemoveAt(2);
+                points[1]=opposite+offset;
+                points.Insert(1,gate+offset);
+            }
+            Crossing(host.front);
+            points.Reverse();Crossing(target.front);points.Reverse();
+            if(!Walking().DryWalk(points)||!WalkingPathClear(points))return null;
+            var walk=new ParkingPath();
+            foreach(var point in points)walk.Add(point);
+            return walk;
+        }
+
+        static void LeaveCurb(ParkingBay bay,List<Vector3> path){
+            Vector3 start=bay.pullOut.Last;
+            var forward=bay.forward;
+            if(Vector3.Dot(path[1]-path[0],forward)>.01f){
+                path[0]=start;
+                return;
+            }
+            // Pull out forwards and turn across the centre line to return
+            // along the opposite lane. Keep the turn on the road.
+            var side=Vector3.Cross(Vector3.up,forward);
+            for(int i=12;i>=0;i--){
+                float t=PI*i/12;
+                path.Insert(0,start+1.74f*((Cos(t)-1)*side+Sin(t)*forward));
+            }
+        }
+
+        void ParkingRibbon(Citizen c,bool back,List<Vector3> path){
+            var origin=traffic.Parking.Stay(c.Id,!back);
+            var dest=traffic.Parking.Stay(c.Id,back);
+            if(origin!=null&&!origin.Missed){
+                if(origin.lot.curb)path.InsertRange(0,origin.bay.pullOut.points);
+                else{
+                    path.InsertRange(0,origin.bay.drive.points);
+                    path.Reverse(0,origin.bay.drive.points.Count);
+                }
+                path.InsertRange(0,origin.Walk.points);
+                path.Reverse(0,origin.Walk.points.Count);
+            }
+            if(dest?.Away==true){
+                Vector3 curb=path[path.Count-1];
+                if(dest.TurnAtEntrance(curb,out var side,out var forward)){
+                    for(int j=1;j<12;j++){
+                        float theta=PI*j/12;
+                        path.Add(curb+side*(Cos(theta)-1)+forward*Sin(theta));
+                    }
+                }
+                path.AddRange(dest.search.points);
+            }
+            if(dest!=null&&!dest.Missed){
+                path.AddRange(dest.bay.drive.points);path.AddRange(dest.Walk.points);
+            }
         }
 
         // Caller owns path. The trip scheduler and the selected resident's
@@ -317,67 +486,68 @@ namespace Haven
         // Board and alight identify the transit portion. -1 means all street.
         bool BuildDailyRoute(Citizen c,bool returning,List<Vector3> path,out int board,out int alight)
         {
-            path.Clear();board=alight=-1;
-            int daytime=c.Work>=0?c.Work:c.School>=0?c.School:c.Park;
+            bool ok=BuildDailyRoute(c,returning,path,testLegs);
+            board=testLegs[0].board;alight=testLegs[0].alight;
+            return ok;
+        }
+
+        bool BuildDailyRoute(Citizen c,bool returning,List<Vector3> path,RideSpan[] spans)
+        {
+            path.Clear();
+            for(int i=0;i<spans.Length;i++)spans[i].board=spans[i].alight=-1;
+            int daytime=c.Daytime;
             int from=returning?daytime:c.Home,to=returning?c.Home:daytime;
             if((uint)from>=Count||(uint)to>=Count||from==to||c.Travel==TravelMode.Home)return false;
             int first=AccessStreet(from),last=AccessStreet(to);
-            bool car=c.Travel==TravelMode.Car;
-            if(!car)path.Add(Pos(from%N,from/N)+Vector3.up*Streets.Surface);
-            int a=returning?c.Alight:c.Board,b=returning?c.Board:c.Alight;
-            int line=c.Line-1;
-            bool success;
-            bool booked=passengers.Find(c,returning,out var ticket);
-            // Only the profile ribbon needs the full rail or bus polyline.
-            // A moving passenger follows the vehicle itself between platforms.
-            if(booked&&path!=routePoints){
-                success=RoadLeg(path,first,a,false);
-                board=path.Count;path.Add(passengers.Platform(ticket,false));
-                alight=path.Count;path.Add(passengers.Platform(ticket,true));
-                success=success&&RoadLeg(path,b,last,false);
+            bool ok;
+            if(c.Travel==TravelMode.Car){
+                var origin=traffic?.Parking.Stay(c.Id,!returning);
+                if(origin?.Away==true && !origin.Missed)first=origin.lot.front;
+                if(first>=0&&first==last){
+                    var p=Curves.Center(tiles,first)+Vector3.up*Streets.Surface;
+                    var tangent=(Footprint.At(to,tiles[to]).Center-Footprint.At(from,tiles[from]).Center).normalized;
+                    path.Add(p-tangent*1.6f);path.Add(p+tangent*1.6f);
+                    ok=true;
+                }else ok=RoadLeg(path,first,last,true);
+                if(ok && origin?.lot.curb==true && path.Count>=2)LeaveCurb(origin.bay,path);
+                if(ok&&path==routePoints)ParkingRibbon(c,returning,path);
             }
-            else if(!booked&&c.Travel>=TravelMode.Bus)
-                success=RoadLeg(path,first,last,false);
-            else if(c.Travel==TravelMode.Bus)
-                success=BusLeg(path,line,a,b,first,last,out board,out alight);
-            else if(c.Travel==TravelMode.Metro||c.Travel==TravelMode.Train)
-            {
-                success=RoadLeg(path,first,a,false);
-                if(success)
-                {
-                    board=path.Count;
-                    bool train=c.Travel==TravelMode.Train;
-                    success=train||c.AtlasRail
-                        ? (uint)line<RailNetwork.Modes&&rail.Trace(line+(train?RailNetwork.Modes:0),a,b,path)
-                        : metro.Path(line,a,b,path);
-                    alight=path.Count-1;
-                    success=success&&alight>board&&RoadLeg(path,b,last,false);
+            else if(!passengers.Find(c,returning,out var ride))
+                ok=AppendWalk(path,from,to,first,last,default,default);
+            else{
+                int street=first;
+                ok=c.LegCount>0&&c.LegCount<=spans.Length;
+                for(int i=0;ok&&i<c.LegCount;i++){
+                    if(i>0&&!passengers.Find(c,returning,out ride,i)){ok=false;break;}
+                    var stops=passengers.lines[ride.network].stops;
+                    ref var span=ref spans[i];
+                    span.ride=ride;
+                    ok=AppendWalk(path,i==0?from:-1,-1,street,stops[ride.from],
+                        i==0?default:path[path.Count-1],StationAccess(ride,false))
+                        &&AppendRide(path,ride,out span.board,out span.alight);
+                    street=stops[ride.to];
                 }
+                if(ok)ok=AppendWalk(path,-1,to,street,last,path[path.Count-1],default);
             }
-            else success=RoadLeg(path,first,last,car);
-            if(!success){path.Clear();board=alight=-1;return false;}
-            if(board>=0&&booked&&path==routePoints){
-                path[board]=passengers.Platform(ticket,false);
-                path[alight]=passengers.Platform(ticket,true);
-            }
-            if(!car)AddRoutePoint(path,Pos(to%N,to/N)+Vector3.up*Streets.Surface);
-            if(path.Count>1)return true;
-            path.Clear();board=alight=-1;return false;
+            if(ok&&path.Count>1)return true;
+            path.Clear();
+            for(int i=0;i<spans.Length;i++)spans[i].board=spans[i].alight=-1;
+            return false;
         }
 
         void FindCommute(Citizen person,bool returning)
         {
-            int daytime=person.Work>=0?person.Work:person.School>=0?person.School:person.Park;
+            int daytime=person.Daytime;
             int source=returning?daytime:person.Home,destination=returning?person.Home:daytime;
-            int board=returning?person.Alight:person.Board,alight=returning?person.Board:person.Alight;
-            if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeFirstStop==board
-                &&routeLastStop==alight&&routeLine==person.Line&&routeMode==person.Travel&&routeAtlas==person.AtlasRail)return;
+            if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeRevision==sim.Revision)return;
             guideMode=0;
-            routeId=person.Id;routeFrom=source;routeTo=destination;
-            routeFirstStop=board;routeLastStop=alight;routeLine=person.Line;routeMode=person.Travel;
-            routeAtlas=person.AtlasRail;
+            routeId=person.Id;routeFrom=source;routeTo=destination;routeRevision=sim.Revision;
             routeDistances.Clear();
-            if(!BuildDailyRoute(person,returning,routePoints,out boardIndex,out alightIndex))return;
+            if(!BuildDailyRoute(person,returning,routePoints,routeLegs))return;
+            for(int i=0;i<routeLegs.Length&&routeLegs[i].board>=0;i++){
+                routeLegs[i].color=NetworkTint(routeLegs[i].ride.network);
+                routeLegs[i].color.a=255;
+            }
             float distanceAlong=0;
             for(int j=0;j<routePoints.Count;j++)
             {
@@ -410,7 +580,7 @@ namespace Haven
             int at=person.Destination(localTime);
             bool returning=traveling?to==person.Home:at!=person.Home;
             FindCommute(person,returning);
-            if(traveling)return traffic.AtTime(person,localTime,FastRouteRevision,out var actor)?actor.Position:GuidePoint(from);
+            if(traveling)return traffic.AtTime(person,localTime,FastRouteRevision,out var actor)?actor.Position:SafeDoorstep(from,AccessStreet(from));
             Vector3 p=GuidePoint(at);
             p.y=Min(10f,view.heights[at]*.43f);
             return p;
@@ -425,16 +595,17 @@ namespace Haven
             if(routePoints.Count>1)
             {
                 float length=routeDistances[routeDistances.Count-1];
-                var ink=boardIndex<0?GuideTeal:routeMode==TravelMode.Bus?BusNetwork.Color(routeLine-1):
-                    routeMode==TravelMode.Train?RailNetwork.Color(RailNetwork.Modes+routeLine-1):
-                    routeAtlas?RailNetwork.Color(routeLine-1):MetroNetwork.Color(routeLine-1);
-                ink.a=255;
+                int stage=0;
                 for(int j=1;j<routePoints.Count;j++)
                 {
                     Vector3 a=routePoints[j-1]+Vector3.up*.53f,b=routePoints[j]+Vector3.up*.53f;
                     Vector3 n=GuideSide((b-a).normalized);
                     GuideBand(a,b,n,n,-1.04f*scale,1.04f*scale,GuideNavy);
-                    GuideBand(a,b,n,n,-.57f*scale,.57f*scale,boardIndex>=0&&(j<=boardIndex||j>alightIndex)?GuideTeal:ink);
+                    while(stage<routeLegs.Length&&routeLegs[stage].board>=0&&j>routeLegs[stage].alight)stage++;
+                    var tint=GuideTeal;
+                    if(stage<routeLegs.Length&&routeLegs[stage].board>=0)
+                        tint=j>routeLegs[stage].board?routeLegs[stage].color:stage==0?GuideTeal:GuideSun;
+                    GuideBand(a,b,n,n,-.57f*scale,.57f*scale,tint);
                 }
                 int count=Clamp(RoundToInt(length/(6.2f*scale)),1,1300);
                 for(int j=1;j<count;j++)
@@ -443,10 +614,10 @@ namespace Haven
                     GuideDisk(p,1.13f*scale,GuideNavy,false,9);
                     GuideDisk(p,.76f*scale,GuideIce,false,9);
                 }
-                if(boardIndex>=0)
-                {
-                    GuideTarget(routePoints[boardIndex]+Vector3.up*.9f,3.48f*scale,ink);
-                    GuideTarget(routePoints[alightIndex]+Vector3.up*.9f,3.48f*scale,ink);
+                for(int i=0;i<routeLegs.Length&&routeLegs[i].board>=0;i++){
+                    ref var leg=ref routeLegs[i];
+                    GuideTarget(routePoints[leg.board]+Vector3.up*.9f,3.48f*scale,leg.color);
+                    GuideTarget(routePoints[leg.alight]+Vector3.up*.9f,3.48f*scale,leg.color);
                 }
                 int daytime=routeFrom==person.Home?routeTo:routeFrom;
                 var end=GuidePoint(daytime);

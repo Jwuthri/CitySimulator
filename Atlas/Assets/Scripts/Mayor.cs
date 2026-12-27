@@ -15,7 +15,7 @@ namespace Haven
         [Serializable]
         sealed class Snapshot
         {
-            public int version=4;
+            public int version=5;
             public SiteRecord[] sites;
             [NonSerialized] public RealRegion source;
             public RailLine[] railLines;

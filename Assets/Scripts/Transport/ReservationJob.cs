@@ -14,6 +14,7 @@ namespace Haven
             job.people=residents;
             job.sites=sites;
             job.count=living;
+            job.size=size;
             job.Run();
         }
     }
@@ -36,7 +37,7 @@ namespace Haven
     [BurstCompile(CompileSynchronously=true)]
     internal struct ReservationJob : IJob
     {
-        public int count;
+        public int count,size;
         public bool regional;
         public NativeArray<Citizen> people;
         [ReadOnly] public NativeArray<Site> sites;
@@ -47,7 +48,7 @@ namespace Haven
 
         // One bit per seat and route segment. Crossing the end of a loop
         // continues on the next circuit of the same bus, a fleet of runs away.
-        int Reserve(RunInfo line,int run,int from,int to)
+        int Reserve(RunInfo line,int run,int from,int to,bool commit)
         {
             int start=(run+line.fleet)*line.visits;
             int wrap=(line.fleet-1)*line.visits;
@@ -58,6 +59,7 @@ namespace Haven
                 ulong free=~mask;
                 int seat=w*64+math.tzcnt(free);
                 if(seat>=line.seats)return -1;
+                if(!commit)return seat;
                 ulong bit=free&unchecked(0UL-free);
                 for(int s=from;s<to;s++)
                     occupied[line.offset+(start+s+(s>=line.visits?wrap:0))*line.words+w]|=bit;
@@ -68,13 +70,13 @@ namespace Haven
 
         float Access(int lot,int stop)
         {
-            int blocks=math.abs(lot%Grid.N-stop%Grid.N)+math.abs(lot/Grid.N-stop/Grid.N);
+            int blocks=math.abs(lot%size-stop%size)+math.abs(lot/size-stop/size);
             return .52f+blocks*(regional?.245f:.56f);
         }
 
-        Ticket Book(Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last)
+        Ticket Book(Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false)
         {
-            var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,network=network,from=from,to=to};
+            var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,from=from,to=to};
             if(from<0||to<0||from==to)return t;
             if(from>to){
                 if(line.loop)to+=line.visits;
@@ -86,13 +88,13 @@ namespace Haven
             float ready=first+.25f;
             // Outbound journeys work back from shift start, return journeys
             // use the first available seat after work or school.
-            int run=back?(int)math.ceil((c.EndMinute+ready-a.arrival)/line.interval):
-                (int)math.floor((c.StartMinute-last-b.dwell*.45f-bTime)/line.interval);
+            int run=back?(int)math.ceil((anchor+ready-a.arrival)/line.interval):
+                (int)math.floor((anchor-last-b.dwell*.45f-bTime)/line.interval);
             for(;run>=-line.fleet&&run*line.interval<1440;run+=back?1:-1){
                 float start=run*line.interval;
                 float door=start+a.arrival,arrival=start+bTime;
                 if(door-ready<0||arrival+b.dwell+last>1440)break;
-                int seat=Reserve(line,run,from,to);
+                int seat=Reserve(line,run,from,to,!connection);
                 if(seat<0)continue;
                 float spread=(seat%5)*.018f;
                 t.seat=seat;t.vehicle=(line.fleet-run%line.fleet)%line.fleet;
@@ -101,12 +103,95 @@ namespace Haven
                 t.aboard=door+a.dwell*(.82f+spread);
                 t.exit=arrival+b.dwell*(.07f+spread);
                 t.clear=arrival+b.dwell*(.37f+spread);
-                t.start=back?c.EndMinute:math.max(0,math.floor(door-first-.28f-(c.Id%9)*.12f));
+                t.start=back?anchor:math.max(0,math.floor(door-first-.28f-(c.Id%9)*.12f));
                 t.queue=t.start+first;
-                t.finish=back?math.ceil(t.clear+last):c.StartMinute;
+                t.finish=back?math.ceil(t.clear+last):anchor;
                 break;
             }
             return t;
+        }
+
+        void Stops(RunInfo line,int board,int alight,out int from,out int to)
+        {
+            from=to=-1;
+            for(int j=0;j<line.stops;j++){
+                int stop=calls[line.first+j].stop;
+                if(board==stop)from=j;
+                if(alight==stop)to=j;
+            }
+        }
+
+        // Every offer for one journey is on a distinct service. No seats
+        // change hands until all departures and all walking links fit.
+        void Claim(Ticket t)
+        {
+            RunInfo line=services[t.network];
+            int from=t.from,to=t.to;
+            if(from>to){
+                if(line.loop)to+=line.visits;
+                else {from=line.visits-from;to=line.visits-to;}
+            }
+            int run=(int)math.round((t.doors-calls[line.first+from].arrival)/line.interval);
+            int start=(run+line.fleet)*line.visits,wrap=(line.fleet-1)*line.visits;
+            ulong bit=1UL<<(t.seat&63);
+            for(int k=from;k<to;k++)
+                occupied[line.offset+(start+k+(k>=line.visits?wrap:0))*line.words+(t.seat>>6)]|=bit;
+        }
+
+        int Connect(Citizen c,int member,bool back,float first,float last)
+        {
+            int root=tickets.Length,n=c.LegCount;
+            tickets.Resize(root+n,NativeArrayOptions.UninitializedMemory);
+            // In both directions visit the far end first. Work backwards
+            // from the shift for arrivals, forwards from the bell for returns.
+            float anchor=back?c.EndMinute:c.StartMinute;
+            float after=last;
+            bool valid=true;
+            uint used=0;
+            for(int k=n-1;k>=0;k--){
+                int leg=back?n-1-k:k;
+                int network=c.ServiceAt(k);
+                var line=services[network];
+                // The transfer graph already resolved both platform ordinals.
+                // Do not scan an entire timetable twice per leg per passenger.
+                int from=k==0?c.RailFrom:k==1?c.SecondFrom:c.ThirdFrom;
+                int to=k==0?c.RailTo:k==1?c.SecondTo:c.ThirdTo;
+                if(from>=line.stops||to>=line.stops||calls[line.first+from].stop!=c.BoardAt(k)||
+                   calls[line.first+to].stop!=c.AlightAt(k))valid=false;
+                float before=k==0?first:Access(c.AlightAt(k-1),c.BoardAt(k))+.62f;
+                valid&=(used&(1u<<network))==0;
+                used|=1u<<network;
+                var t=valid?Book(c,member,network,line,back?to:from,back?from:to,back,
+                    back?after:before,back?before:after,anchor,true):
+                    new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,
+                        from=back?to:from,to=back?from:to};
+                t.leg=(byte)leg;
+                t.more=leg+1<n;
+                tickets[root+leg]=t;
+                valid&=t.seat>=0;
+                anchor=back?t.clear:t.doors-.33f;
+                after=before;
+            }
+
+            // Tickets partition the trip right at each platform exit. A
+            // connection includes its walk, then its wait for the next run.
+            for(int i=root+1;valid&&i<root+n;i++){
+                var previous=tickets[i-1];
+                var next=tickets[i];
+                float walk=next.queue-next.start;
+                previous.finish=next.start=previous.clear;
+                next.queue=next.start+walk;
+                valid=next.queue<=next.doors-.2f;
+                tickets[i-1]=previous;
+                tickets[i]=next;
+            }
+            for(int i=root;i<root+n;i++){
+                var t=tickets[i];
+                if(valid)Claim(t);
+                else {t.seat=-1;tickets[i]=t;}
+            }
+            if(!valid)return 0;
+            return back?(int)tickets[root+n-1].finish-c.EndMinute:c.StartMinute-(int)tickets[root].start;
         }
 
         public void Execute()
@@ -118,22 +203,22 @@ namespace Haven
                     if(c.Booking!=0){c.Booking=c.OutMinutes=c.HomeMinutes=0;people[index]=c;}
                     continue;
                 }
-                var line=services[network];
-                int from=-1,to=-1;
-                for(int j=0;j<line.stops;j++){
-                    int stop=calls[line.first+j].stop;
-                    if(c.Board==stop)from=j;
-                    if(c.Alight==stop)to=j;
-                }
                 int member=index-sites[c.Home].Start;
-                int dest=c.Work>=0?c.Work:c.School>=0?c.School:c.Park;
-                float first=Access(c.Home,c.Board),last=Access(dest,c.Alight);
-                var outward=Book(c,member,network,line,from,to,false,first,last);
-                var home=Book(c,member,network,line,to,from,true,last,first);
+                int dest=c.Daytime;
+                float first=Access(c.Home,c.Board),last=Access(dest,c.AlightAt(c.LegCount-1));
                 c.Booking=tickets.Length+1;
-                c.OutMinutes=outward.seat>=0?c.StartMinute-(int)outward.start:0;
-                c.HomeMinutes=home.seat>=0?(int)home.finish-c.EndMinute:0;
-                tickets.Add(outward);tickets.Add(home);
+                if(c.Transfer){
+                    c.OutMinutes=Connect(c,member,false,first,last);
+                    c.HomeMinutes=Connect(c,member,true,first,last);
+                }else{
+                    var line=services[network];
+                    Stops(line,c.Board,c.Alight,out int from,out int to);
+                    var outward=Book(c,member,network,line,from,to,false,first,last,c.StartMinute);
+                    var home=Book(c,member,network,line,to,from,true,last,first,c.EndMinute);
+                    c.OutMinutes=outward.seat>=0?c.StartMinute-(int)outward.start:0;
+                    c.HomeMinutes=home.seat>=0?(int)home.finish-c.EndMinute:0;
+                    tickets.Add(outward);tickets.Add(home);
+                }
                 people[index]=c;
             }
         }

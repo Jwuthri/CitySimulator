@@ -2,6 +2,7 @@
 Run from the project root after regions.py. Each database is ODbL 1.0.
 """
 from regions import *
+from uses import classify
 from concurrent.futures import ProcessPoolExecutor
 from PIL import Image,ImageDraw
 import mapbox_vector_tile as vector
@@ -209,21 +210,11 @@ def convert(key):
         height[owner]=max(height[owner],rec[2])
         if rec[2]<=1:rec[2]=float(5+((owner*7)%5))
     occupied=np.unique([v[1] for v in buildings])
-    randomizer=np.random.default_rng(211+key);randomizer.shuffle(occupied)
-    # Preserve each feature, but pool imported households and workplaces by lot.
-    for j,k in enumerate(occupied):
-        kinds[k]=2 if j%20<14 else 3 if j%20<19 else 4
-    levels=np.zeros_like(kinds);levels[kinds!=0]=1
-    design=np.zeros_like(kinds);design[occupied]=1
-    people=np.zeros_like(kinds)
-    homes=(kinds==2);population=min(115000,max(31000,int(homes.sum()*2.7)))
-    per=min(4.,population/homes.sum())
-    people[homes]=np.clip(randomizer.uniform(per-.55,per+1.55,homes.sum()).astype(int),1,4)
-    # A small number of sites house civic services. Addresses & uses are simulated.
-    for i,k in enumerate(occupied[::67]):
-        kinds[k]=[9,8,5,8,5,9][i%6];design[k]=2;people[k]=0
+    groups=selection_groups(bodies,outlines,seams)
+    levels=np.zeros_like(kinds);design=np.zeros_like(kinds);people=np.zeros_like(kinds)
+    labels,evidence=classify(key,buildings,bodies,groups,kinds,levels,design,people)
     kinds[(kinds==0)&(np.asarray(cover).flatten()>0)&(land==0)&(np.arange(len(kinds))%27==0)]=5
-    levels[kinds!=0]=1
+    levels[(kinds!=0)&(levels==0)]=1
     roadxy=np.zeros((512*512,2),dtype='<f4')
     for k in streets:roadxy[k]=streets[k]
     # Reserving each covered cell prevents new construction from clipping existing frontages.
@@ -254,12 +245,13 @@ def convert(key):
             f.write(np.asarray(points,dtype='<f4').tobytes())
             if rings:f.write(np.asarray(rings,dtype='<u2').tobytes())
             if len(faces):f.write(faces.astype('<u2').tobytes())
-        groups=selection_groups(bodies,outlines,seams)
         w('4sI',b'BLD1',len(groups))
         for group in groups:
             w('I',len(group))
             f.write(np.asarray(group,dtype='<u4').tobytes())
-    stats=dict(name=name,buildingGroups=len(groups),city=key,buildings=len(buildings),roadLines=count[2],railLines=count[4],parks=sum(f[0]==3 for f in features),footpaths=count[5],occupiedLots=len(occupied),roadLots=len(streets),roadLabels=len(set(names.values())),residents=int(people.sum()),bytes=file.stat().st_size,center=[lat,lon],maxHeight=float(height.max()))
+        w('4sI',b'USE1',len(buildings))
+        f.write(labels)
+    stats=dict(name=name,uses=evidence,buildingGroups=len(groups),city=key,buildings=len(buildings),roadLines=count[2],railLines=count[4],parks=sum(f[0]==3 for f in features),footpaths=count[5],occupiedLots=len(occupied),roadLots=len(streets),roadLabels=len(set(names.values())),residents=int(people.sum()),bytes=file.stat().st_size,center=[lat,lon],maxHeight=float(height.max()))
     print(stats,round(time.time()-t0,1),flush=True);return stats
 if __name__=='__main__':
     with ProcessPoolExecutor(max_workers=4) as pool:

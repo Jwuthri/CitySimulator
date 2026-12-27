@@ -17,7 +17,7 @@ namespace Haven
         public NativeArray<CityStats> Results;
         public int Size, Tax, BusCost, RailCost, MetroCost;
         [ReadOnly] public NativeArray<RailStop> Stations;
-        public NativeArray<int> RailFlows;
+        public NativeArray<int> RailFlows, Fares;
         public bool TransitPass;
 
         public void Execute()
@@ -26,6 +26,7 @@ namespace Haven
             for (int i = 0; i < BusTrips.Length; i++) BusTrips[i] = 0;
             for (int i = 0; i < MetroCounts.Length; i++) MetroCounts[i] = 0;
             for (int i = 0; i < RailFlows.Length; i++) RailFlows[i] = 0;
+            for (int i = 0; i < Fares.Length; i++) Fares[i] = 0;
             long taxable = 0;
             for (int j = 0; j < Counters[4]; j++)
             {
@@ -49,28 +50,23 @@ namespace Haven
                     if (c.Travel == TravelMode.Car)
                     {
                         stats.Drivers++;
-                        Drive(c.Home, c.Work >= 0 ? c.Work : c.School);
+                        Drive(c.Home, c.Daytime);
                     }
-                    else if (c.Travel == TravelMode.Bus)
+                    else if (c.Travel >= TravelMode.Bus)
                     {
-                        stats.BusRiders++;
-                        Ride(c);
-                    }
-                    else if (c.Travel == TravelMode.Metro && !c.AtlasRail)
-                    {
-                        stats.LocalMetroRiders++;
-                        MetroCounts[c.Line - 1]++;
-                    }
-                    else if (c.Travel == TravelMode.Metro || c.Travel == TravelMode.Train)
-                    {
-                        bool metro = c.Travel == TravelMode.Metro;
-                        if (metro) stats.AtlasMetroRiders++;
-                        else stats.TrainRiders++;
-                        int line = (metro ? 0 : 4) + c.Line - 1;
-                        int n = Stations[line * 16].Count;
-                        RailFlows[line]++;
-                        RailFlows[8 + line * 256 + c.RailFrom * n + c.RailTo]++;
-                        RailFlows[8 + line * 256 + c.RailTo * n + c.RailFrom]++;
+                        stats.TransitRiders++;
+                        CountRide(Passengers.Service(c), c.Board, c.Alight, c.RailFrom, c.RailTo, ref stats);
+                        if (c.Transfer)
+                        {
+                            stats.TransferRiders++;
+                            CountRide(c.SecondService, c.SecondBoard, c.SecondAlight, c.SecondFrom, c.SecondTo, ref stats);
+                            if (c.Onward != 0)
+                            {
+                                stats.MultiTransferRiders++;
+                                CountRide(c.ThirdService, c.ThirdBoard, c.ThirdAlight, c.ThirdFrom, c.ThirdTo, ref stats);
+                            }
+                        }
+                        if (!TransitPass) Fares[c.FareService]++;
                     }
                     else if (c.Travel == TravelMode.Walk) stats.Walkers++;
                     stress += math.max(0, 60 - c.Health) / 2 + math.max(0, 55 - c.Leisure) / 3;
@@ -99,32 +95,60 @@ namespace Haven
             stats.Traffic /= math.max(1, Counters[1]);
             stats.Happiness /= math.max(1, stats.Population);
             stats.AverageCommute /= math.max(1, stats.Students + stats.Employed);
-            stats.BusRevenue = TransitPass ? 0 : stats.BusRiders;
+            // A through ticket pays the highest fare once. The first line
+            // keeps the payment for an equal-price change.
+            for (int line = 0; line < Fares.Length; line++)
+            {
+                if (line < Passengers.M) stats.BusRevenue += Fares[line];
+                else if (line < Passengers.S) stats.MetroRevenue += 2 * Fares[line];
+                else stats.RailRevenue += (line < Passengers.R ? 2 : 4) * Fares[line];
+            }
             stats.BusExpense = math.max(0, BusCost);
             stats.MetroRiders = stats.LocalMetroRiders + stats.AtlasMetroRiders;
             stats.MetroExpense = math.max(0, MetroCost);
-            stats.MetroRevenue = TransitPass ? 0 : stats.LocalMetroRiders * 2;
             stats.RailExpense = math.max(0, RailCost);
-            stats.RailRevenue = TransitPass ? 0 : 2 * stats.AtlasMetroRiders + 4 * stats.TrainRiders;
             stats.Income = (int)(taxable * Tax / 100) + stats.BusRevenue + stats.MetroRevenue + stats.RailRevenue;
             stats.Expenses += stats.BusExpense + stats.MetroExpense + stats.RailExpense;
             stats.Net = stats.Income - stats.Expenses;
             Results[0] = stats;
         }
 
-        void Ride(Citizen c)
+        void CountRide(int service, int board, int alight, int from, int to, ref CityStats stats)
         {
-            int line = c.Line - 1;
-            int from = StopOrder[line * Map.Length + c.Board];
-            int to = StopOrder[line * Map.Length + c.Alight];
+            if (service < Passengers.M)
+            {
+                stats.BusRiders++;
+                Ride(service, board, alight);
+            }
+            else if (service < Passengers.S)
+            {
+                stats.LocalMetroRiders++;
+                MetroCounts[service - Passengers.M]++;
+            }
+            else
+            {
+                if (service < Passengers.R) stats.AtlasMetroRiders++;
+                else stats.TrainRiders++;
+                int line = service - Passengers.S;
+                int n = Stations[line * 16].Count;
+                RailFlows[line]++;
+                RailFlows[8 + line * 256 + from * n + to]++;
+                RailFlows[8 + line * 256 + to * n + from]++;
+            }
+        }
+
+        void Ride(int line, int board, int alight)
+        {
+            int from = StopOrder[line * Map.Length + board];
+            int to = StopOrder[line * Map.Length + alight];
             if ((uint)from >= 24 || (uint)to >= 24) return;
             BusTrips[(line * 24 + from) * 24 + to]++;
             BusTrips[(line * 24 + to) * 24 + from]++;
-            Tile start = Map[c.Board], end = Map[c.Alight];
+            Tile start = Map[board], end = Map[alight];
             start.riders++;
             end.riders++;
-            Map[c.Board] = start;
-            Map[c.Alight] = end;
+            Map[board] = start;
+            Map[alight] = end;
         }
 
         void Drive(int home, int goal)

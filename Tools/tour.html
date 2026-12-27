@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tidehaven · Fusion Link 0.7.0 | Playtest guide</title>
+<title>Tidehaven · Fusion Concourse 0.13.0 | Playtest guide</title>
 <style>
 *{box-sizing:border-box}html{color-scheme:dark;background:#0c1c2b}body{margin:auto;padding:26px 4vw 40px;max-width:1470px;font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:#f4faff}
 header,nav,.bar,.details{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -16,15 +16,80 @@ small{display:block;color:#77e7d1;letter-spacing:2px;font-weight:650;font-size:1
 @media(min-width:961px){figure{position:sticky;top:18px}#steps.long{display:grid;grid-template-columns:1fr 1fr;gap:6px}#steps.long button{font-size:13px;line-height:1.25;padding:9px 10px;min-height:42px}}
 @media(max-width:960px){main{display:flex;flex-direction:column;align-items:stretch;gap:20px}#steps{flex-direction:row;flex-wrap:wrap}body{padding-top:18px}button{font-size:14px;padding:9px 12px}header{gap:18px}footer{margin-top:18px}}
 </style>
-<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Fusion Link 0.7.0</b></strong><nav id="groups" aria-label="Sections"></nav></header>
+<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Fusion Concourse 0.13.0</b></strong><nav id="groups" aria-label="Sections"></nav></header>
 <main>
 <figure><img alt="Game screenshot" id="scene"><div class="bar"><button id="back">← Previous</button><span id="count"></span><button id="next">Next →</button></div></figure>
 <section><div aria-live="polite"><small id="label"></small><h1 id="title"></h1><p id="caption"></p></div><nav id="steps" aria-label="Screenshots in this section"></nav></section>
 </main>
-<footer>Use <kbd>←</kbd> and <kbd>→</kbd> to browse the 1600 × 960 screenshots. To play, open <b>Tidehaven.app</b> in the Fusion-Link folder. Press <kbd>F1</kbd> for controls and <kbd>⌘ S</kbd> to save.<br>
+<footer>Use <kbd>←</kbd> and <kbd>→</kbd> to browse the 1600 × 960 screenshots. To play, open <b>Tidehaven.app</b> in the Fusion-Concourse folder. Press <kbd>F1</kbd> for controls and <kbd>⌘ S</kbd> to save.<br>
 Real maps use <a href="https://openfreemap.org/">OpenFreeMap</a> data · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. Residents, jobs and transit services are simulated.</footer>
 <script>
 const groups=[
+ ['Wing tours',[
+ ['PeopleWings','Start in Crossbay','Save your current game. Choose Cities → Original cities → Crossbay, then press P. Visit wings starts a round trip with an occupant. Watch parking follows a driver from the street to a room.'],
+ ['WingLift','Ride down to B1','The lift starts at the lobby. Watch the yellow dot on the right to track the change in height. Use the gold timeline to pause anywhere on the route.'],
+ ['Concourse','Cross to the next wing','The generated passage connects the two lobbies under the courtyard. Scroll to zoom. Hold Q or E to rotate the view. F2 hides the controls.'],
+ ['WingRoom','Choose another room','Click a room or floor to choose the next stop. Wing selects another section of the building. Walk all wings follows the occupant around the building and back to the original room.'],
+ ['ParkingToWing','Walk from the parking space','Press P and choose Watch parking in the morning. The driver tries the destination site first. A crowded site can send them to a nearby curb or another lot.'],
+ ['WingArrival','Arrive at the assigned room','Stay with the same driver to see their arrival in another wing. The building plan and furnishings are generated. Press Skip to finish the indoor leg.'],
+ ['WingReturn','Follow the return trip','Use Follow home from the resident profile. The route runs through the main lobby and out to the same parking space. The person gets back into their car and pulls away.'],
+ ]],
+ ['Parking search',[
+ ['CurbFull','When the lot fills up','Press 0, select a building with painted parking and open Parking. The top count is live. The line below the map shows how many trips use the street or another lot today and how many miss out.'],
+ ['CurbSearch','Follow a driver looking for parking','Watch street advances city time to the next search with a curb space. The driver passes the destination and follows the road to the open bay. Space pauses the trip.'],
+ ['CurbPark','Pull in along the curb','White marks show a parallel space. The car stays there during the visit. Select it and choose Watch departure to see the resident return and pull out.'],
+ ['CurbWalk','Walk to the original entrance','Follow the same person along the sidewalk. The distance in the panel includes the walk across the site to the front door.'],
+ ['CurbDoor','Arrive at the right door','The driver finishes the walk at the original entrance. Their car stays at the curb while they are inside.'],
+ ['SharedParking','Share a nearby lot','Watch other lot follows a driver using a free space on another property. Open Nearby lot to see its occupied bays or Destination to go back to the original building.']]],
+
+ ['Floor plans',[
+ ['FloorPlan','Open a floor plan','Press 0 and select a finished building. Press O or choose Floor plan. Click a room, move the floor slider or cycle through available wings. The cutaway uses the building type and shell to generate rooms.'],
+ ['Lobby','From the front door','Choose Find someone inside or press O from an indoor resident profile. The gold marker tracks the selected resident. A preview leaves the household and work assignments unchanged.'],
+ ['Stairwell','Take the stairs','Pick an upper floor, choose Stairs and click the gold timeline to stop on a landing. Scroll to zoom. Hold Q or E to rotate.'],
+ ['Elevator','Ride the elevator','Choose Elevator to replay the route through the lift. Follow out and Follow home use the assigned room and continue through the entrance to the street.'],
+ ['HospitalPlan','A multi-wing hospital','A large hospital can have several wings. Choose the wing selector at the top of the plan to see how the floor area and the number of storeys change.'],
+ ['HospitalShifts','Check the on-duty team','Open the hospital inspection panel and select its staff. Choose an employee to see their profile. Press O while they are inside the building.'],
+ ['HospitalWing','View a second wing','Choose a room to inspect it. Visitors enter through the main wing and continue to their assigned floor. Use Find someone inside to turn the plan into a walking tour.'],
+ ['MappedFloorPlan','Inside Tokyo','On real maps, exterior dimensions inform the plan. Rooms and furniture are generated. Adapted fit means dimensions changed to make a safe passage possible.'],
+ ['MappedStairwell','A different angle','Press F2 to hide the controls. Press F2 again to restore them. Esc returns to the map.']]],
+
+ ['Crossbay',[
+ ['Crossbay','A city built around connections','Save your current city, then choose Cities → Original cities → Crossbay → Start Crossbay. Press P and choose Follow transfer to find a passenger with two changes.'],
+ ['CrossbayInterchange','From B1 to the station','Watch transfer brings you to the bus exit. The rider has a reserved place on the next service.'],
+ ['CrossbayTransferWalk','Walk to the train','The line strip highlights the next service. Follow the rider along the pavement or choose Watch boarding.'],
+ ['CrossbayConnection','Across the river','You are now aboard R1. Press I for an exterior view and again to return.'],
+ ['CrossbayChangeAgain','A second change','R1 arrives at the far bank. The rider leaves the regional train and walks to the metro.'],
+ ['CrossbaySecondWalk','The last connection','Follow the gold route to M1. Watch boarding advances to the departure.'],
+ ['CrossbayThirdRide','On to the last stop','The same resident takes a third vehicle. The household pays one through fare. Watch exit takes you to the final stop.']]],
+ ['Transfers',[
+ ['Interchange','Change lines','In Port Azure, press P and choose Follow transfer. The game finds a connecting passenger and advances to their first boarding. Choose Watch transfer during the ride to jump to the first exit.'],
+ ['TransferWalk','Find the next stop','The line strip highlights the service the rider is walking toward. Press Space to pause. Watch boarding advances to their next departure.'],
+ ['Connection','Keep your seat','The same resident boards a second vehicle. Each ride has a reserved seat. The trip has one fare. Press I to switch between cabin and street views.'],
+ ['ChangeAgain','Change again','Some Port Azure commuters make two changes. The strip shows each booked leg.'],
+ ['ThirdRide','Third ride','The name and daily schedule stay with the rider. Their line, vehicle and seat change.'],
+ ['MappedInterchange','Change in Tokyo','Choose Cities, Real maps, then Tokyo. Press P and choose Follow transfer to see a connection in the imported street network.'],
+ ['MappedTransferWalk','Between stations','Sidewalk routes check the edges of mapped buildings. The resident keeps the same name, schedule and destination through the walk.'],
+ ['MappedConnection','Back on board','Follow the rider to their final stop or select Daily routine to see the whole trip. The return journey uses the same services in reverse order.'],
+ ['MappedChangeAgain','A second change in Tokyo','The available services depend on the day, passenger demand and the map.'],
+ ['MappedThirdRide','The final ride in Tokyo','Open Daily routine for the whole journey from home to work and back.']]],
+ ['Interiors',[
+ ['RoomHome','An evening at home','Press P, choose Meet a resident and look for Inside on the profile. When a resident is home you can join them for a meal or see what they are doing between trips.'],
+ ['RoomWork','At work','Open a staff roster during working hours, choose someone on shift and select Inside. Use Q and E or drag with the right mouse button to look around.'],
+ ['RoomSchool','In class','Visit a student while class is in session. These rooms are furnished scenes based on each activity. They do not reproduce the physical layout of the selected address.'],
+ ['CabinBus','A window seat','Choose Watch boarding from the bus panel. The cabin view opens after boarding. Look outside as the bus follows its route.'],
+ ['CabinMetro','Local metro','The M lines run underground. While following a rider, press I for an exterior cutaway and I again to return to the cabin.'],
+ ['CabinSubway','Subway riders','The S lines use a separate train network. The visible passengers come from that train’s current list of occupied seats.'],
+ ['CabinTrain','Across the city','Travel above the streets on an R line. Press F2 to hide the controls. Press F2 again to bring them back.']]],
+ ['Parking',[
+ ['ParkingUsed','Check the live count','Press 0, select a building with painted parking and open the Parking row. Gold bays have a car, mint bays are free and red bays are blocked. Select a gold bay to inspect the car.'],
+ ['ParkingArrival','Follow a car into its space','Watch arrival advances city time to the next driver entering the lot. Watch the bay number and the live count on the right. Space pauses the action.'],
+ ['ParkingWalk','From car to door','The resident steps out and walks to the building. The car stays in its assigned bay for the visit.'],
+ ['ParkingExit','Free the bay','Select a parked car and choose Watch departure. The resident walks back to the car and reverses out. Another driver can now use the space.']]],
+
+ ['Paint site',[
+ ['PaintExtensions','Build inside the lot','Press 0 and click a building. Choose Design wings, then Paint site. Pick Building and drag on the plan or map. The two orange shapes here add 39 cells at three floors each. Wing A has nine floors to keep enough room for staff.'],
+ ['PaintSite','Trade grass for parking','Choose Parking and drag on both sides of the entrance. Across or Along turns the rows. Auto compares both directions. Use Paving to keep a walkway to the door.'],
+ ['PaintBuilt','Check the result','The hospital still occupies the same nine tiles. Apply saves the design to the building and charges the preview price. Open Paint site again to replace spaces with grass or add more floor area.']]],
  ['Passengers',[
  ['BoardBus','At the curb','In Port Azure, press V and pick line 1. Choose Watch boarding to join a resident as the bus arrives. This advances the city clock. Press Space to pause.'],
  ['RideBus','A seat on the bus','Look for the name, vehicle and seat number in the profile. The passenger stays with that bus as it rounds corners and visits other stops.'],
@@ -52,6 +117,7 @@ const groups=[
  ['LotGrowth','Grow an apartment','Select a completed apartment, open Improve & expand and drag onto adjacent land. Choose L-wing, turn it and press Grow. This plan increases capacity from 65 to 126 residents. Apply keeps existing residents at their address.']]],
  ['Street life',[
  ['Sidewalk','Meet a neighbor','Press L or choose Street life above the minimap to follow a pedestrian or driver. Press 0 to inspect someone you spot on the street. Space pauses the action.'],
+ ['DayLength','Set the city clock','Select the clock and choose a day length. A 24-minute day advances one city minute each second at normal speed. Following someone in person uses a slower clock.'],
  ['Routine','Follow out','Choose Daily routine on a street profile. Check the departure time, then select Follow out. You join the trip in progress or advance to its next departure.'],
  ['Return','Follow home','At work, the resident profile reopens. Choose Follow home to join the return trip. If the trip has already ended, the calendar advances to the next departure. Click Street time to leave street view.'],
  ['Services','Local services','Press 0 and click a building. Select School to see coverage and distance to the school. Switch to Power or Water to check network load, then choose Back to lot.'],
@@ -60,7 +126,6 @@ const groups=[
  ['Coach','Take the bus','Click a bus for its onboard count, route and waiting passengers. On an occupied bus, Meet a rider opens the profile of someone aboard.'],
  ['Storefront','Shops at street level','Scroll in to see signs and window displays. Click the building and choose Meet workers to inspect the people who work there.'],
  ['Neighbors','Inside the building','Click a mixed-use property, then choose Residents or Shop staff. The roster shows each person’s happiness and the average for the group.'],
- ['Neighbor','A day in town','Choose a name on the roster. Use the profile to see their usual journey and whether their health and leisure needs are met.'],
  ['Villa','On the doorstep','Look for flower boxes, fences and pitched roofs. Click a parked car to see its location, or choose a home to inspect the household.']]],
 
  ['Housing',[
@@ -93,7 +158,7 @@ const groups=[
  ['Platforms','Across town','Press U for Streets Metro, with six lines from M1 to M6. Zoom in at a crossing to see separate levels. Click a train to select its line. Hold Shift to edit the station below it.'],
  ['Metro','Build a line','Choose a spare line and click two or more streets on dry land. Trains run in both directions. Click a station again to remove it. Command + Z undoes the last edit.'],
  ['Station','At street level','Select a numbered station, then close the metro panel to see the entrance on the sidewalk. A station needs its street to stay in service.'],
- ['MetroRider','Meet a rider','Choose a line with riders, then select Meet a rider. The route includes a walk to the station, a direct train journey and a walk to the destination.'],
+ ['MetroRider','Meet a rider','Choose a line with riders, then select Meet a rider. The route shows walks and rides. A gold segment marks a walk between two services.'],
  ['EastbankMetro','Four lines at scale','Open Cities, choose Original cities and start Eastbank. Press U to compare its four working metro lines. Check riders, trains, fare revenue and operating costs before expanding.']]],
 
  ['On site',[
@@ -125,7 +190,7 @@ const groups=[
  ['Moonlight','After dark','Press N to cycle daylight, sunset and night. F2 hides the controls for screenshots.']]]
 ];
 const el=id=>document.getElementById(id);
-const sections=['rides','wings','lots','street','housing','maps','rail','metro','projects','cities','construction','transit'];
+const sections=['concourse','search','floors','crossbay','transfers','inside','parking','site','rides','wings','lots','street','housing','maps','rail','metro','projects','cities','construction','transit'];
 let group=Math.max(0,sections.indexOf(location.hash.slice(1))),step=0;
 function select(container,items,active,handler){
  const root=el(container);

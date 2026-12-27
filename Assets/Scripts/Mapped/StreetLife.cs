@@ -307,15 +307,13 @@ namespace Haven
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
             var up=Vector3.up;
             g.Box(p+up*.106f,new Vector3(2.47f,.23f,1.14f),C(0x436045),yaw);
-            var petal=(seed%4) switch {0=>C(0xffb345),1=>C(0xc453cb),2=>C(0xff4664),_=>C(0xf2ddc2)};
             for(int j=-1;j<=1;j++)
             {
                 var c=p+along*(j*.78f)+up*.28f;
                 Bough(g,c,.664f,.383f,C(0x55764c),seed+(uint)(j+1),4);
                 if((seed&1)==1)
                 {
-                    g.Box(c+up*.31f+across*.129f,new Vector3(.358f,.142f,.335f),petal,yaw);
-                    g.Box(c+up*.282f-across*.234f+along*.18f,new Vector3(.227f,.138f,.248f),petal,yaw);
+                    Tuft(g,c+across*.205f,.537f,Hash(seed+(uint)(j+1)),true);
                 }
             }
         }

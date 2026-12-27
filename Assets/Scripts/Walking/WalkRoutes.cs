@@ -1,0 +1,283 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Grid;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        WalkField walking;
+        WalkField Walking()
+        {
+            var source=RealRegion.Active?RealRegion.Current:null;
+            if(walking==null||!walking.Matches(tiles,source))walking=new WalkField(tiles,source);
+            walking.Revision(FastRouteRevision);
+            return walking;
+        }
+
+        Vector3 SafeDoorstep(int lot,int access)=>Walking().Doorstep(lot,access);
+        Vector3 SafePlatform(Vector3 point,Vector3 door)=>Walking().Platform(point,door);
+
+        // A rail passenger enters at the street and appears on the
+        // platform in the station view. The projected coach can sit over a
+        // roof or under an entire block, especially on a long train.
+        Vector3 StationAccess(Ticket t,bool end)
+        {
+            if(t.network<Passengers.M)return passengers.Platform(t,end);
+            int tile=passengers.lines[t.network].stops[end?t.to:t.from];
+            return Walking().Gate(tile,t.network);
+        }
+
+        // A -1 endpoint is a fixed stop or interchange. Other endpoints are
+        // placeholders for actual street-facing building entrances.
+        bool SafeWalkingPath(List<Vector3> path,int from,int to,ref int board,ref int alight)
+        {
+            var field=Walking();
+            Vector3 start=from<0&&path.Count>0?path[0]:from<0?default:field.Doorstep(from,AccessStreet(from));
+            Vector3 end=to<0&&path.Count>0?path[path.Count-1]:to<0?default:field.Doorstep(to,AccessStreet(to));
+            if(field.Route(path,start,end,from>=0,to>=0,ref board,ref alight))return true;
+            // A narrow doorway may be reachable from only one search grid.
+            // Reverse once, keeping the same physical entry and exit points.
+            if(board<0&&alight<0){
+                path.Reverse();
+                if(field.Route(path,end,start,to>=0,from>=0,ref board,ref alight)){
+                    path.Reverse();
+                    return true;
+                }
+            }
+            path.Clear();board=alight=-1;return false;
+        }
+
+        // QA bypasses the result cache, including at the instant of an edit.
+        bool WalkingSegmentClear(Vector3 a,Vector3 b)=>Walking().Check(a,b);
+        bool WalkingPathClear(List<Vector3> path,int board=-1,int alight=-1)
+        {
+            if(path.Count<2||(board<0)!=(alight<0)||board>=0&&(board>=alight||alight>=path.Count))return false;
+            var field=Walking();
+            for(int i=1;i<path.Count;i++){
+                if(board>=0&&i>board&&i<=alight)continue;
+                if(!field.Check(path[i-1],path[i]))return false;
+            }
+            return true;
+        }
+    }
+
+    internal sealed partial class WalkField
+    {
+        struct Entrance
+        {
+            public int lot,street,revision;
+            public Vector3 point;
+        }
+
+        readonly Entrance[] entrances=new Entrance[4096];
+        readonly List<Vector3> result=new List<Vector3>(256);
+        internal void Revision(int value)=>revision=value;
+
+        // Return the last visible point before the first wall. Monotonic
+        // segment queries work even when the ray crosses multiple buildings.
+        Vector3 Approach(Vector3 street,Vector3 target)
+        {
+            if(Free(street,target))return target;
+            float low=0,high=1;
+            for(int j=0;j<8;j++){
+                float t=(low+high)*.5f;
+                if(Free(street,Vector3.Lerp(street,target,t)))low=t;else high=t;
+            }
+            float back=.56f/Max(.1f,Vector3.Distance(street,target));
+            return Vector3.Lerp(street,target,Max(0,low-back));
+        }
+
+        static readonly Vector3[] directions=Compass();
+        static Vector3[] Compass()
+        {
+            var rays=new Vector3[16];
+            for(int i=0;i<rays.Length;i++){
+                float angle=i*PI/8;
+                rays[i]=new Vector3(Cos(angle),0,Sin(angle));
+            }
+            return rays;
+        }
+        Vector3 Nearest(Vector3 p)
+        {
+            if(Dry(p)&&Free(p,p))return p;
+            for(float d=.72f;d<=53;d*=1.55f)
+                for(int j=0;j<directions.Length;j++){
+                    Vector3 q=p+directions[j]*d;
+                    if(Dry(q)&&Free(q,q))return q;
+                }
+            return p;
+        }
+
+        // Platforms are shared by thousands of journeys. Cache by the
+        // physical exit, flushing on any map or network revision.
+        readonly Entrance[] gates=new Entrance[512];
+        internal Vector3 Gate(int tile,int line)
+        {
+            int side=line&1;
+            int index=(int)(Geo.Hash(unchecked((uint)tile))&255)*2+side;
+            ref var gate=ref gates[index];
+            if(gate.revision==revision&&gate.lot==tile+1)return gate.point;
+            var point=FindGate(tile,side);
+            gate=new Entrance{revision=revision,lot=tile+1,point=point};
+            return point;
+        }
+
+        Vector3 FindGate(int tile,int line)
+        {
+            Vector3 center=Curves.Center(map,tile)+Vector3.up*Streets.Surface;
+            // Choose a stable pavement on the side of a through street.
+            // Distinct services at one interchange can use different exits.
+            int links=Streets.Links(map,tile%N,tile/N);
+            var side=(links&5)==5?Vector3.right:Vector3.forward;
+            if((line&1)==1)side=-side;
+            var curb=side*(map[tile].mapped?3.6f:4.84f);
+            center=Nearest(center);
+            if(Free(center,center+curb)&&Dry(center+curb))return center+curb;
+            if(Free(center,center-curb)&&Dry(center-curb))return center-curb;
+            return center;
+        }
+
+        internal bool DryWalk(List<Vector3> path)
+        {
+            for(int j=1;j<path.Count;j++){
+                var a=path[j-1];var b=path[j];
+                int steps=Max(1,CeilToInt(Vector3.Distance(a,b)/2));
+                for(int k=0;k<=steps;k++)if(!Dry(Vector3.Lerp(a,b,k/(float)steps)))return false;
+            }
+            return true;
+        }
+
+        internal Vector3 Platform(Vector3 point,Vector3 door)
+        {
+            if(Free(point,door))return point;
+            if(Free(door,door)){
+                Vector3 p=Approach(door,point);
+                p.y=point.y;
+                if(Free(door,p))return p;
+            }
+            // A train can pass deep under a street building. Find a clear
+            // surface connection even when the virtual cutaway door is below it.
+            return Nearest(point);
+        }
+
+        internal Vector3 Doorstep(int lot,int access)
+        {
+            if((uint)lot>=map.Length)return default;
+            lot=Footprint.Owner(map,lot);
+            int slot=(int)(Geo.Hash(unchecked((uint)lot*2654435761u^(uint)access))&4095);
+            ref var entry=ref entrances[slot];
+            if(entry.revision==revision&&entry.lot==lot&&entry.street==access)return entry.point;
+            ref var t=ref map[lot];
+            var box=Footprint.At(lot,t);
+            var center=box.Center+Vector3.up*Streets.Surface;
+            bool street=(uint)access<map.Length&&map[access].kind==Kind.Road;
+            var anchor=street?Curves.Center(map,access)+Vector3.up*Streets.Surface:center;
+            anchor=Nearest(anchor);
+            Vector3 target=center;
+            if(!t.mapped){
+                // A footprint may extend six cells away from its address.
+                // Aim horizontally or vertically at the actual frontage cell.
+                target.x=Clamp(anchor.x,box.X*Size,box.Right*Size);
+                target.z=Clamp(anchor.z,box.Z*Size,box.North*Size);
+            }else if(region!=null){
+                // Several survey fragments can share an owner. Aim towards
+                // the closest exterior facade, preferring a known storefront.
+                var district=region.regions[RealRegion.Chunk(lot)];
+                float best=float.PositiveInfinity;
+                if(district!=null)foreach(var f in district){
+                    if(f.type!=1||f.tile!=lot||f.minHeight>2.05f)continue;
+                    int n=f.rings!=null&&f.rings.Length>1?f.rings[1]:f.points.Length;
+                    for(int j=0;j<n;j++){
+                        Vector3 p=(f.points[j]+f.points[(j+1)%n])*.5f;
+                        float score=(p-anchor).sqrMagnitude*(j==f.frontage?.45f:1);
+                        if(score>=best)continue;
+                        best=score;target=p;target.y=Streets.Surface;
+                    }
+                }
+            }
+            var point=Approach(anchor,target);
+            if(!Free(point,point))point=Nearest(anchor);
+            entry=new Entrance{lot=lot,street=access,revision=revision,point=point};
+            return point;
+        }
+
+        // Move a mapped sidewalk point back toward its own street if the
+        // nominal lane offset lands inside a facade. Otherwise omit the
+        // obstructed control point and safely bridge to the next usable one.
+        bool Retreat(Vector3 before,Vector3 point,Vector3 after,out Vector3 adjusted)
+        {
+            adjusted=point;
+            if(Free(point,point))return true;
+            Vector3 d=after-before;d.y=0;
+            if(d.sqrMagnitude<.001f)return false;
+            d.Normalize();
+            var right=new Vector3(d.z,0,-d.x);
+            for(float offset=.8f;offset<=4;offset+=.8f){
+                Vector3 q=point-right*offset;
+                if(Dry(q)&&Free(q,q)){adjusted=q;return true;}
+                q=point+right*offset;
+                if(Dry(q)&&Free(q,q)){adjusted=q;return true;}
+            }
+            return false;
+        }
+
+        bool Leg(List<Vector3> path,int first,int last,Vector3 start,Vector3 end,bool lotA,bool lotB)
+        {
+            if(!Free(start,start)||!Free(end,end))return false;
+            int begin=result.Count;
+            result.Add(start);
+            budget=380;
+            for(int j=first+1;j<last;j++){
+                var p=path[j];
+                var prev=result[result.Count-1];
+                if((p-prev).sqrMagnitude<.0009f)continue;
+                if(Free(prev,p)){result.Add(p);continue;}
+                if(!Retreat(prev,p,j+1==last?end:path[j+1],out p))continue;
+                if((p-prev).sqrMagnitude<.0009f)continue;
+                if(Connect(prev,p))continue;
+                // A surveyed address can be inside a completely enclosed
+                // courtyard. Use its adjacent public sidewalk in that case.
+                if(lotA&&result.Count==begin+1&&(p-start).sqrMagnitude<30*30){
+                    result[begin]=p;
+                    lotA=false;
+                    budget=160;
+                }
+            }
+            var tail=result[result.Count-1];
+            if(result.Count>begin+1&&(tail-end).sqrMagnitude<.0009f){
+                if(Free(result[result.Count-2],end)){result[result.Count-1]=end;return true;}
+            }
+            if(Connect(tail,end))return true;
+            // Back out of an inaccessible alley before abandoning a leg.
+            int stop=Max(begin,result.Count-12);
+            for(int k=result.Count-2;k>=stop;k--){
+                if(!Free(result[k],end))continue;
+                result.RemoveRange(k+1,result.Count-k-1);
+                result.Add(end);return true;
+            }
+            if(!lotB||(tail-end).sqrMagnitude>30*30)return false;
+            var near=Approach(tail,end);
+            if(!Free(tail,near))return false;
+            result.Add(near);return true;
+        }
+
+        internal bool Route(List<Vector3> path,Vector3 start,Vector3 end,bool lotA,bool lotB,ref int board,ref int alight)
+        {
+            result.Clear();
+            if(path.Count<2||(board<0)!=(alight<0))return false;
+            if(board>=0){
+                if(board>=alight||alight>=path.Count)return false;
+                int a=board,b=alight;
+                if(!Leg(path,0,a,start,path[a],lotA,false))return false;
+                board=result.Count-1;
+                for(int i=a+1;i<b;i++)result.Add(path[i]);
+                alight=result.Count;
+                if(!Leg(path,b,path.Count-1,path[b],end,false,lotB))return false;
+            }else if(!Leg(path,0,path.Count-1,start,end,lotA,lotB))return false;
+            path.Clear();path.AddRange(result);
+            return true;
+        }
+    }
+}

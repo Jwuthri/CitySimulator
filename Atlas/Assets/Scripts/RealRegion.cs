@@ -120,6 +120,7 @@ namespace Haven
                     foreach(var part in parts)part.parts=parts;
                 }
             }
+            ReadUses(r);
         }
         public bool Protected(int i){
             float d=(Pos(i%N,i/N)-new Vector3(focal.x,0,focal.z)).sqrMagnitude;

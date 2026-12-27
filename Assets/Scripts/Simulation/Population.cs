@@ -90,12 +90,22 @@ namespace Haven
             var snapshot = State.Copy();
             snapshot.Citizens = new CitizenRecord[living];
             for (int i = 0; i < living; i++) snapshot.Citizens[i] = new CitizenRecord(residents[i]);
+            var cases=new System.Collections.Generic.List<Handover>();
+            for(int i=0;i<living;i++){
+                var c=residents[i];
+                if(c.ClinicAddress>0 && c.Visit.Call<0)
+                    cases.Add(new Handover{Slot=i,Id=c.Id,Address=c.ClinicAddress,Visit=c.Visit});
+            }
+            snapshot.HospitalCases=cases.ToArray();
+            SaveReports(snapshot);
             CaptureFinances(snapshot);
             return snapshot;
         }
 
         void InitCitizens()
         {
+            RestoreReports();
+            InitInterchanges();
             people = world.EntityManager.CreateEntityQuery(ComponentType.ReadWrite<Resident>());
             int n = map.Length;
             metroAccess = new NativeArray<int>(n * MetroNetwork.LineCount, Allocator.Persistent);
@@ -103,7 +113,7 @@ namespace Haven
             metroCounts = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
             active = new NativeArray<int>(n, Allocator.Persistent);
             prefix = new NativeArray<int>(n + 1, Allocator.Persistent);
-            counts = new NativeArray<int>(9, Allocator.Persistent);
+            counts = new NativeArray<int>(10, Allocator.Persistent);
             buildings = new NativeArray<int>(n, Allocator.Persistent);
             roads = new NativeArray<int>(n, Allocator.Persistent);
             districts = new NativeArray<int>(n + 1, Allocator.Persistent);
@@ -123,11 +133,18 @@ namespace Haven
                 var saved = State.Citizens[i];
                 residents[i] = new Citizen
                 {
-                    Id = saved.Id, BirthDay = saved.BirthDay, Home = saved.Home,
+                    Id = saved.Id, BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
                     Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure
                 };
                 next = math.max(next, saved.Id + 1);
             }
+            if(State.HospitalCases!=null)foreach(var h in State.HospitalCases){
+                if((uint)h.Slot>=living)continue;
+                var c=residents[h.Slot];
+                if(c.Id!=h.Id)continue;
+                c.ClinicAddress=h.Address;c.Visit=h.Visit;residents[h.Slot]=c;
+            }
+            State.HospitalCases=null;
             State.Citizens = null;
             counts[2] = next;
         }
@@ -161,13 +178,14 @@ namespace Haven
 
         void LiveDay(int day, bool advance, bool stable)
         {
+            if (!advance) BuildInterchanges();
             int population = stats[0].Population;
             EnsureRoom(population);
             var matching = new EmploymentJob
             {
-                Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites,
+                Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites,
                 Employers = employers, Networks = networks, Day = day, Size = size,
-                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads
+                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance
             }.Schedule();
             var routines = new RoutineJob
             {
@@ -175,17 +193,22 @@ namespace Haven
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
                 Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
                 Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
-                RailAccess = railAccess, Stations = stations, RailEnabled = railEnabled, Stable = stable
+                RailAccess = railAccess, Stations = stations, RailEnabled = railEnabled, Stable = stable,
+                HasChanges = hasInterchanges, Nodes = transitNodes, Changes = changes,
+                Access = walkLinks.AsArray(), Ranges = walkRanges
             }.ScheduleParallel(people, matching);
+            var care = new CareJob { Map = map, People = residents, Count = population }.Schedule(routines);
             var ledger = new LedgerJob
             {
                 Map = map, People = residents, Sites = sites, Stress = stress, Results = stats, Counters = counts,
                 Buildings = buildings, Roads = roads, StopOrder = stopOrder, BusTrips = busTrips, Route = route,
                 Tax = State.Tax, BusCost = State.BusCost, TransitPass = State.TransitPass, Size = size,
                 MetroCounts = metroCounts, MetroCost = State.MetroCost,
-                Stations = stations, RailFlows = railFlows, RailCost = State.RailCost
-            }.Schedule(routines);
-            ledger.Complete();
+                Stations = stations, RailFlows = railFlows, Fares = fares, RailCost = State.RailCost
+            }.Schedule(care);
+            new OperationsJob{Reports=reports,People=residents,Map=map,Networks=networks,Buildings=buildings,
+                Counters=counts,Sites=sites,Advance=advance,Count=population,Day=day}.Schedule(ledger).Complete();
+            State.HospitalDeaths+=counts[9];
             living = population;
             State.NextCitizen = counts[2];
             State.BusFares = stats[0].BusRevenue;
@@ -197,6 +220,8 @@ namespace Haven
 
         void DisposeCitizens()
         {
+            if(reports.IsCreated)reports.Dispose();
+            DisposeInterchanges();
             if (metroHeadways.IsCreated) metroHeadways.Dispose();
             if (metroAccess.IsCreated) metroAccess.Dispose();
             if (metroCounts.IsCreated) metroCounts.Dispose();

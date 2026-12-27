@@ -10,8 +10,32 @@ namespace Haven
         static void Check(bool condition,string test){
             if(!condition)throw new InvalidOperationException("Project check failed for "+test);
         }
+        static void Planting()
+        {
+            var g=new Geo();
+            var mesh=new Mesh();
+            int peak=0;
+            try{
+                for(int seed=-64;seed<64;seed++){
+                    float height=3+(seed&7);
+                    var p=new Vector3(2,.14f,-1);
+                    g.Clear();g.low=false;g.Tree(p,height,seed);
+                    g.Write(mesh);
+                    var bounds=mesh.bounds;
+                    peak=Math.Max(peak,g.Count);
+                    Check(Mathf.Abs(bounds.min.y-p.y)<.001f,"tree root at ground level");
+                    Check(Mathf.Abs(bounds.max.y-p.y-height)<.001f,"tree crown height");
+                    foreach(var normal in mesh.normals)
+                        Check(normal.sqrMagnitude>.95f && normal.sqrMagnitude<1.01f,"foliage normals");
+                    g.Clear();g.low=true;g.Tree(p,height,seed);
+                    Check(g.Count<=60 && Mathf.Abs(g.TopSince(0)-bounds.max.y)<.001f,"distant tree form");
+                }
+            }finally{UnityEngine.Object.DestroyImmediate(mesh);}
+            Debug.Log($"Haven planting checks passed. 128 tree seeds at both detail levels, {peak} vertices at most close up.");
+        }
         public static void Run()
         {
+            Planting();
             var mesh=new Geo();
             for(int k=2;k<=9;k++)
             for(int design=k<=4?0:1;design<=(k==2?4:3);design++)

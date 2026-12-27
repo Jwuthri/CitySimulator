@@ -116,24 +116,20 @@ namespace Haven
             }
         }
 
-        static readonly int[] Leaves={0x75a742,0x469362,0x38835a,0x639945,0x8bb444,0x9bbe52,0x559752,0x4f9d71,0x6eaa48,0x447e53,0x83af48,0xc1c550};
-        public void Tree(Vector3 bottom,float height,int seed)
+        // Blend facet normals toward the crown surface. Keep branches,
+        // stonework and the rest of the district flat shaded.
+        internal void SoftenFoliage(int start,Vector3 center)
         {
-            uint s=Hash((uint)seed);
-            float h=height, w=h*(.205f+(s%90)*.001f);
-            bool pine=(s>>8)%7==1;
-            Color32 col=C(Leaves[s%Leaves.Length]);
-            if(pine)col=C((s&1)==0?0x347458:0x30695a);
-            if(!low) Cylinder(bottom,.029f*h,h*.52f,C(0x725339),5,h*.018f);
-            else if(h>5) Box(bottom+Vector3.up*h*.21f,new Vector3(.05f,.42f,.05f)*h,C(0x654736));
-            if(pine){
-                Cylinder(bottom+Vector3.up*h*.18f,w*.88f,h*.68f,col,6,0);
-                if(!low)Cylinder(bottom+Vector3.up*h*.49f,w*.65f,h*.53f,Color32.Lerp(col,C(0xb4ce75),.15f),6,0);
-            } else {
-                Blob(bottom+Vector3.up*h*.638f,new Vector3(w,h*.352f,w),col,s);
-                if(!low && (s&4)!=0)Blob(bottom+new Vector3(.61f*w,.521f*h,-.4f*w),new Vector3(.67f*w,h*.196f,.67f*w),col,s>>2);
+            var c=P(center);
+            for(int i=start;i<verts.Count;i++){
+                var radial=(verts[i]-c).normalized;
+                normals[i]=(normals[i]*.42f+radial*.58f).normalized;
             }
         }
+
+        public void Tree(Vector3 bottom,float height,int seed)
+            => MappedArt.Plant(this,bottom,height,Hash((uint)seed),PlantingSite.Garden);
+
         public static uint Hash(uint x) { unchecked { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x^(x>>16); } }
         public void Blob(Vector3 o,Vector3 r, Color32 col,uint seed)
         {

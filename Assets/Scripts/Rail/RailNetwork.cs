@@ -90,8 +90,14 @@ namespace Haven
             Refresh();
         }
 
+        // Elevated line supports straddle the travel lanes at curb height.
+        // Preserve this clearance even while passenger service is paused.
+        readonly HashSet<int> railClearance=new HashSet<int>();
+        internal bool BlocksCurb(int tile)=>railClearance.Contains(tile);
+
         public void Refresh()
         {
+            railClearance.Clear();
             var metros=new int[Modes][];
             var trains=new int[Modes][];
             int[] minutes=new int[LineCount];
@@ -102,6 +108,11 @@ namespace Haven
                 line.Broken=!Build(paths[i],i,line.stops);
                 line.Metres=line.Broken?0:RoundToInt(paths[i].Length);
                 Schedule(i);
+                if(i<Modes){
+                    foreach(int stop in line.stops)railClearance.Add(stop);
+                }else if(!line.Broken&&line.stops.Length>=2){
+                    foreach(int tile in paths[i].cells)railClearance.Add(tile);
+                }
                 if(line.Active)
                 {
                     minutes[i]=line.minutes;

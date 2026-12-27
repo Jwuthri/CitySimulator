@@ -86,7 +86,14 @@ namespace Haven
                     g.Cylinder(V(x,1.26f,z),2.45f,.08f,Pool,12);
                 }else{
                     Tree(x,z,4.8f+Pick(n,3),n);
-                    if(Fine)Bench(V(x,.03f,z-2.6f),0);
+                    if(Fine){
+                        Bench(V(x,.03f,z-2.6f),0);
+                        for(int i=-2;i<=2;i++){
+                            var pos=V(x+i*.55f,.025f,z+.94f-.12f*i*i);
+                            if(Abs(pos.x-core.x)>1.68f && Abs(pos.z-core.z)>1.68f)
+                                MappedArt.Tuft(g,pos,.57f,(uint)Hash(seed,521+n*5+i),i%2==0);
+                        }
+                    }
                 }
             }
             if(t.layout!=0){

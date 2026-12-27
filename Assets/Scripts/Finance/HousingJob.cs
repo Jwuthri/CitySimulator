@@ -195,11 +195,7 @@ namespace Haven
                 if(!child) adults++;
                 if(person.Work>=0)
                 {
-                    int wage=tier==1?2650:tier==3?7650:4480;
-                    uint seed=math.hash(new uint2((uint)person.Id,76333u));
-                    int experience=math.clamp(person.Age-20,0,24);
-                    int premium=person.Employer==Kind.Industry?5:0;
-                    int salary=wage*(83+(int)(seed%25)+experience+premium)/100;
+                    int salary=person.Salary;
                     h.Workers++;
                     taxable+=salary;
                     h.Income+=salary;
@@ -213,9 +209,9 @@ namespace Haven
                 else h.Income+=child?170:720;
                 h.Essentials+=child?365:570;
                 if(person.Travel==TravelMode.Car)h.Transport+=310+4*person.Commute;
-                else if(!Pass && person.Travel==TravelMode.Metro)h.Transport+=child?49:112;
-                else if(!Pass && person.Travel==TravelMode.Train)h.Transport+=child?85:185;
-                else if(!Pass && person.Travel==TravelMode.Bus)h.Transport+=child?33:81;
+                else if(!Pass && person.FareMode==TravelMode.Metro)h.Transport+=child?49:112;
+                else if(!Pass && person.FareMode==TravelMode.Train)h.Transport+=child?85:185;
+                else if(!Pass && person.FareMode==TravelMode.Bus)h.Transport+=child?33:81;
             }
             // The citizen system generates ages independently. Unaccompanied
             // minors receive a guardian allowance instead of invented wages.

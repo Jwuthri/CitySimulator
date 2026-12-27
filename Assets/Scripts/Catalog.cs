@@ -7,15 +7,23 @@ namespace Haven
     {
         // Mixed use keeps a separate employee count so filling a storefront never
         // consumes a residential place or shifts the address of another family.
+        public static bool Civic(Tile t)=>t.kind>=Kind.Park && t.kind<=Kind.Clinic;
+        public static int Rooms(Tile t)=>Space(t,ServiceScale(t,t.design==1?2:t.design==3?10:5));
+        public static int Beds(Tile t)=>Rooms(t)*2;
+        public static int Ambulances(Tile t)=>1+Rooms(t)/5;
+        // Fill day, evening and night in turn so small teams cover peak demand first.
+        public static int OnDuty(Tile t,int minute)=> (t.jobs+(minute<480?0:minute<960?2:1))/3;
         public static bool Mixed(Tile t)=>t.kind==Kind.Homes&&t.design==4;
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int JobCapacity(Tile t)
         {
+            if(t.kind==Kind.Clinic)return Rooms(t)*3;
+            if(Civic(t))return Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?10:6));
             if(t.level<=0)return 0;
             if(Mixed(t))return Space(t,Scale(t,5+t.level));
             return t.kind==Kind.Shops||t.kind==Kind.Industry?Capacity(t):0;
         }
-        public static int FilledJobs(Tile t)=>Mixed(t)?t.jobs:t.kind==Kind.Shops||t.kind==Kind.Industry?t.people:0;
+        public static int FilledJobs(Tile t)=>Mixed(t)||Civic(t)?t.jobs:t.kind==Kind.Shops||t.kind==Kind.Industry?t.people:0;
         // Shared halls and open space make each additional tile worth half
         // a floor plate. Keep one construction bill and one operating budget.
         static int Scale(Tile t,int units)=>units+(units*(t.Area-1)+1)/2;

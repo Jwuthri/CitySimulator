@@ -328,7 +328,11 @@ namespace Haven
                 float h=.32f+.039f*Pick(722+i,5);
                 var pos=V(x+(across?u:0),y+.48f,z+(across?0:u));
                 var size=across?V(step*.58f,h,radius):V(radius,h,step*.58f);
-                g.Blob(pos,size,Color32.Lerp(Hedge,Pine,.13f*Pick(516+i,5)),(uint)Hash(seed,117+i));
+                uint key=(uint)Hash(seed,117+i);
+                if(i%3==1 && radius>.34f)
+                    MappedArt.Tuft(g,pos-Vector3.up*.075f,.504f,key,true);
+                else
+                    g.Blob(pos,size,Color32.Lerp(Hedge,Pine,.13f*Pick(516+i,5)),key);
             }
         }
 

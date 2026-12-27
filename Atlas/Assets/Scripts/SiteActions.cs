@@ -27,9 +27,11 @@ namespace Haven
             region.SetSite(site,true);
             foreach(var part in site.parts){
                 int id=part.tile;
-                if(region.heights[id]>0 || !tiles[id].mapped)continue;
+                if(!tiles[id].mapped || edit.ids.Contains(id))continue;
+                var live=region.RemainingUse(id,tiles[id]);
+                if(live.kind==tiles[id].kind && live.design==tiles[id].design && live.level==tiles[id].level)continue;
                 edit.ids.Add(id);edit.before.Add(tiles[id]);
-                tiles[id]=new Tile{land=tiles[id].land};
+                tiles[id]=live;
             }
             view.InvalidateSite(site);
             Record(edit);ApplyEdit(edit);PlayBuild();

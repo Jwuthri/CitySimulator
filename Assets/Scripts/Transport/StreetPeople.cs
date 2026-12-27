@@ -24,6 +24,7 @@ namespace Haven
         static readonly int[] Shoes = {0x6d412e,0xf3e4c6,0x844232,0x422d31,0x22868c,0x522937,0xdf4d42,0x462f26};
         static readonly float[] Heights = {1,.983f,.965f,1.033f,1.008f,.98f,.735f,.946f};
         static readonly float[] Widths = {1,.94f,.91f,1.04f,1.022f,.945f,.782f,1.008f};
+        internal static float StrideScale(int style)=>Widths[style&7]*(style==7?.83f:1);
         static readonly float[] FootZ = {.315f,.155f,0,-.155f,-.3f,-.31f,-.068f,.192f};
         static readonly float[] Lift = {0,0,0,0,0,.024f,.074f,.052f};
         static readonly float[] Pitch = {11,0,0,0,-15,-34,-16,3};

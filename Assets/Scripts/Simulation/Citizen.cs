@@ -7,7 +7,7 @@ namespace Haven
 
     /// <summary>A resident's current schedule, as used by the household, labor and transit systems.</summary>
     [Serializable]
-    public struct Citizen
+    public partial struct Citizen
     {
         public int Id, Home, Work, School, Park, BirthDay;
         public int Age, Health, Leisure, Happiness;
@@ -25,10 +25,51 @@ namespace Haven
         public int Commute, StartMinute, EndMinute, Board, Alight, Line;
         public TravelMode Travel;
         public bool AtlasRail; // Distinguishes the regional network's subway from the local metro.
-        internal byte RailFrom, RailTo;
+        // The first ride keeps the original API. A zero encoded connection
+        // leaves default and restored records on a direct itinerary.
+        internal byte RailFrom, RailTo, SecondFrom, SecondTo, Connection;
+        internal byte ThirdFrom, ThirdTo, Onward;
+        public int SecondBoard, SecondAlight, ThirdBoard, ThirdAlight;
+        public bool Transfer => Connection != 0;
+        public int SecondService => Connection - 1;
+        public TravelMode SecondTravel => Transfer ? ServiceId.Mode(SecondService) : TravelMode.Home;
+        public int SecondLine => Transfer ? ServiceId.Line(SecondService) : -1;
+        public bool SecondAtlasRail => SecondService >= Passengers.S;
+        public int ThirdService => Onward - 1;
+        public int LegCount => Travel < TravelMode.Bus ? 0 : Onward != 0 ? 3 : Transfer ? 2 : 1;
+
+        // Always in outward order. Homebound tickets traverse this list backwards.
+        public int ServiceAt(int leg) => (uint)leg >= (uint)LegCount ? -1 :
+            leg == 0 ? Passengers.Service(this) : leg == 1 ? SecondService : ThirdService;
+        public int BoardAt(int leg) => (uint)leg >= (uint)LegCount ? -1 :
+            leg == 0 ? Board : leg == 1 ? SecondBoard : ThirdBoard;
+        public int AlightAt(int leg) => (uint)leg >= (uint)LegCount ? -1 :
+            leg == 0 ? Alight : leg == 1 ? SecondAlight : ThirdAlight;
+
+        // One through fare. For equal tariffs keep the earliest operator.
+        internal int FareService
+        {
+            get
+            {
+                int service = Passengers.Service(this);
+                if (Transfer && SecondTravel > Travel) service = SecondService;
+                if (Onward != 0 && ServiceId.Mode(ThirdService) > ServiceId.Mode(service)) service = ThirdService;
+                return service;
+            }
+        }
+        public TravelMode FareMode => Transfer ? ServiceId.Mode(FareService) : Travel;
         internal byte HealthGoal, LeisureGoal;
         public Kind Employer;
         public int IncomeTier;
+        public int Salary {
+            get {
+                int wage=BasePay;
+                uint seed=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)Id,76333u));
+                int experience=Unity.Mathematics.math.clamp(Age-20,0,24);
+                int premium=Employer==Kind.Industry?5:Employer==Kind.Clinic?(Qualified?25:5)+(Shift==0?10:0):0;
+                return Work<0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)/100;
+            }
+        }
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";
         public string Name => Names.FullName(Id);
         public string Stage => Age < 18 ? "Child" : Age < 65 ? "Adult" : "Senior";
@@ -44,6 +85,10 @@ namespace Haven
                 if (Age >= 65) return "Retired";
                 if (Work < 0) return "Seeking work";
                 int type = (int)((uint)Id * 397u % 6);
+                if (Employer == Kind.Clinic) return Specialty==Department.General?"Clinician":Specialty.ToString();
+                if (Employer == Kind.School) return "Teacher";
+                if (Employer == Kind.Park) return "Groundskeeper";
+                if (Employer == Kind.Power || Employer == Kind.Water) return "Plant operator";
                 if (Employer == Kind.Industry)
                     return type == 0 ? "Machinist" : type == 1 ? "Engineer" : type == 2 ? "Technician" :
                         type == 3 ? "Welder" : type == 4 ? "Quality inspector" : "Dispatcher";
@@ -56,8 +101,31 @@ namespace Haven
             Age >= 18 && Age < 65 && Work < 0 ? "A job" : Commute >= 45 ? "Shorter commute" :
             Leisure < 55 ? "Recreation" : Happiness < 55 ? "Better housing" : "Content";
 
-        int Daytime => Work >= 0 ? Work : School >= 0 ? School : Park;
+        internal int ClinicAddress;
+        public int ClinicLot => ClinicAddress - 1;
+        public Visit Visit;
+        public int Shift, ClinicalRoom;
+        public Department Specialty => !Qualified || ClinicalRoom==0 ? Department.General :
+            (Department)(1+(ClinicalRoom-1)%4);
+        public int CareStart => Visit.Start;
+        public bool Working(int minute) => Work>=0 && !Absent && minute>=ShiftStart && minute<ShiftStart+480;
+        internal int Daytime => ClinicAddress>0 ? ClinicLot : RecoveryDay ? -1 : Work >= 0 ? Work : School >= 0 ? School : Park;
         static int Minute(float hour) => (int)(hour * 60f + 1440f) % 1440;
+
+        // A midnight shift commutes at the other end of the same repeating day.
+        public int RoadArrival => Employer==Kind.Clinic && StartMinute==0?1440:StartMinute;
+        public int RoadDeparture => Employer==Kind.Clinic && EndMinute==1440?0:EndMinute;
+
+        public bool RoadTrip(float hour,out int from,out int to,out float progress)
+        {
+            float minute=hour*60;
+            if(Visit.Emergency && minute>=Visit.Dispatch && minute<Visit.Arrival-Visit.Travel){
+                from=ClinicLot;to=Home;
+                progress=Unity.Mathematics.math.saturate((minute-Visit.Dispatch)/Visit.Travel);
+                return true;
+            }
+            return Trip(hour,out from,out to,out progress);
+        }
 
         public bool Trip(float hour, out int from, out int to, out float progress)
         {
@@ -65,15 +133,15 @@ namespace Haven
             progress = 0;
             if (Commute == 0 || Daytime < 0) return false;
             float minute = (hour * 60f + 1440f) % 1440f;
-            if (minute >= StartMinute - Outbound && minute < StartMinute)
+            if (minute >= RoadArrival - Outbound && minute < RoadArrival)
             {
                 to = Daytime;
-                progress = (minute - StartMinute + Outbound) / Outbound;
+                progress = (minute - RoadArrival + Outbound) / Outbound;
                 return true;
             }
-            if (minute < EndMinute || minute >= EndMinute + ReturnTime) return false;
+            if (minute < RoadDeparture || minute >= RoadDeparture + ReturnTime) return false;
             from = Daytime;
-            progress = (minute - EndMinute) / ReturnTime;
+            progress = (minute - RoadDeparture) / ReturnTime;
             return true;
         }
 
@@ -86,10 +154,13 @@ namespace Haven
         public string Activity(float hour)
         {
             int minute = Minute(hour);
+            if (ClinicAddress>0 && minute>=Visit.Call && minute<EndMinute)
+                return Visit.Status(minute);
+            if (RecoveryDay && ClinicLot<0) return "Recovery day";
             if (Work == Home && minute >= StartMinute - Outbound && minute < EndMinute + ReturnTime)
                 return minute < StartMinute ? "Walking downstairs" : minute < EndMinute ? "Working downstairs" : "Walking upstairs";
             if (Trip(hour, out _, out int to, out _))
-                return to == Home ? "Heading home" : Work >= 0 ? "Going to work" : School >= 0 ? "Going to school" : "Going to the park";
+                return to == Home ? "Heading home" : Work >= 0 ? "Going to work" : School >= 0 ? "Going to school" : ClinicAddress > 0 ? "Going to the clinic" : "Going to the park";
             if (Destination(hour) != Home)
                 return Work >= 0 ? "At work" : School >= 0 ? "In class" : "At the park";
             if (minute < 330 + Id % 60 || minute >= 1300 + Id % 75) return "Sleeping";
@@ -113,8 +184,10 @@ namespace Haven
     public struct CitizenRecord
     {
         public int Id, Home, BirthDay, Work, Health, Leisure;
+        public Career Career;
         internal CitizenRecord(Citizen person)
         {
+            Career = person.Career;
             Id = person.Id;
             Home = person.Home;
             BirthDay = person.BirthDay;

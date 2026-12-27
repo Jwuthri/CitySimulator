@@ -190,8 +190,10 @@ namespace Haven
                 if (Fine) for(int i=0;i<10;i++)
                 {
                     float a = i*Mathf.PI/5;
-                    g.Blob(V(1.91f*Mathf.Sin(a),.71f,1.91f*Mathf.Cos(a)),V(.63f,.48f,.67f),
-                           i%2==0?Coral:Gold,(uint)i*29);
+                    var toward=V(Mathf.Sin(a),0,Mathf.Cos(a));
+                    uint key=(uint)Hash(seed,681+i);
+                    g.Blob(toward*1.46f+Vector3.up*.578f,V(.59f,.377f,.57f),i%2==0?Hedge:Pine,key);
+                    MappedArt.Tuft(g,toward*2.086f+Vector3.up*.442f,.495f+.039f*(i%3),key,true);
                 }
             }
 
@@ -204,14 +206,18 @@ namespace Haven
                 if (!Fine) continue;
                 var p = Local(f,-5.58f,.05f,2.22f);
                 Bench(p,f);
-                Trim(Vector3.zero,f,4.66f,.48f,7.39f,5.63f,.91f,.76f,Hedge);
-                Trim(Vector3.zero,f,-4.6f,.42f,7.39f,5.48f,.83f,.79f,Hedge);
+                for(int side=-1;side<=1;side+=2){
+                    var end=Local(f,side*4.64f,.029f,7.39f);
+                    MappedArt.HedgeRow(g,end,f%2==0?5.5f:.76f,.79f,f%2==0?.76f:5.5f,(uint)Hash(seed,443+f*2+side));
+                }
                 var light = Local(f,-2.11f,0,4.72f);
                 GardenLamp(light.x,light.z);
                 for (int k=0;k<4;k++)
                 {
-                    var blossom = Local(f,3.74f+.63f*k,.73f,3.13f);
-                    g.Blob(blossom,V(.47f,.46f,.56f),f%2==0 ? C(0xf4997a) : C(0xf5ce5a),(uint)(f*4+k));
+                    var blossom=Local(f,3.9f+.714f*k,.034f,3.36f-.225f*(k%2));
+                    uint key=(uint)Hash(seed,520+f*4+k);
+                    MappedArt.Tuft(g,blossom,.58f+.046f*(k%3),key,true);
+                    g.Blob(blossom+Local(f,0,.256f,.72f),V(.56f,.423f,.58f),k%2==0?Hedge:Pine,key);
                 }
             }
         }

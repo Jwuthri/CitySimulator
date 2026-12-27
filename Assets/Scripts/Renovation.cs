@@ -49,6 +49,11 @@ namespace Haven
             if(redesigned && t.wings.Custom){
                 int extra=Max(0,t.wings.Area(t)-WingPlan.From(old).Area(old));
                 cost+=Max(20,t.wings.Count*25)+extra*(Zoned(t.kind)?1:2);
+                if(t.wings.site.Active){
+                    bool sideways=view.LotFacing(selected,t)%180!=0;
+                    cost+=t.wings.site.WorkCost(t.wings,WingPlan.From(old),
+                        16*(sideways?t.Depth:t.Width),16*(sideways?t.Width:t.Depth));
+                }
             }
             if((old.wings.Custom || old.mapped) && t.kind==Kind.Homes && t.people>Catalog.Capacity(t))
                 error="Add space for "+old.people+" residents";

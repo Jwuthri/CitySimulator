@@ -75,6 +75,27 @@ namespace Haven
                         $"six wings on a small site {kind} turn {turn} {b}");
                 }
             }
+            var painted=new SiteGrid{floors=4};
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++)painted[x,z]=(SiteUse)((x+z)%4);
+            Check(painted.Units==64*4 && JsonUtility.FromJson<SiteGrid>(JsonUtility.ToJson(painted)).Same(painted),"four ground types and floor count");
+            var rooms=new WingPlan();rooms[0]=new BuildingWing(4,4,9,8,3);
+            rooms.site=painted;Check(!rooms.Valid(),"reject hidden paint");
+            rooms.site.ClearUnder(rooms[0]);
+            Check(rooms.Valid() && rooms.site.Units==(64-18)*4,"clear under a wing");
+            var row=new SiteGrid{floors=1};
+            row[0,0]=SiteUse.Parking;
+            Check(ParkingRows.Count(row,16,16)==0,"one small cell cannot fit a vehicle");
+            for(int z=0;z<16;z++)for(int x=0;x<3;x++)row[x,z]=SiteUse.Parking;
+            Check(ParkingRows.Count(row,16,16)==2,"narrow driveway on a single tile");
+            Check(ParkingRows.Count(row,48,48)>ParkingRows.Count(row,16,16),"larger parking area");
+            study.wings=rooms;
+            for(int turn=0;turn<4;turn++){
+                geo.Clear();geo.yaw=turn*90;
+                Architecture.Draw(geo,study,133);
+                var mesh=geo.Bake();var b=mesh.bounds;UnityEngine.Object.DestroyImmediate(mesh);
+                Check(b.size.x<16.3f && b.size.z<16.3f && b.size.y>=4*WingPlan.Pitch(study.kind),"paint stays inside the site");
+            }
+            Debug.Log("Haven site checks passed. Ground types, extra floors, parking capacity, bounds and persistence.");
             Debug.Log("Haven wing checks passed. Six wings, rejection of invalid plans and 20 tall building orientations.");
             Debug.Log("Haven lot checks passed. Footprint ownership, service reach, budgets, capacity and 96 layout orientations.");
         }

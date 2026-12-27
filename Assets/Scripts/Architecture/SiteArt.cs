@@ -1,0 +1,148 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Geo;
+
+namespace Haven
+{
+    // Partition contiguous paint into non-overlapping rectangles. Use the
+    // identical packing pass for the HUD and for the finished parking stripes.
+    public struct SitePatches
+    {
+        SiteGrid remaining;
+        readonly float dx,dz;
+        int cursor;
+        public SitePatches(SiteGrid grid,float width,float depth){
+            remaining=grid;dx=(width-2)/16;dz=(depth-2)/16;cursor=0;
+        }
+        public bool Next(SiteUse use,out Rect rect){
+            for(;cursor<256;cursor++){
+                int x=cursor%16,z=cursor/16;
+                if(remaining[x,z]!=use)continue;
+                int bestW=0,bestD=0,span=16-x;
+                for(int j=z;j<16 && span>0;j++){
+                    int run=0;
+                    while(run<span && remaining[x+run,j]==use)run++;
+                    span=run;
+                    if(span*(j-z+1)>bestW*bestD){bestW=span;bestD=j-z+1;}
+                }
+                for(int j=z;j<z+bestD;j++)for(int i=x;i<x+bestW;i++)remaining[i,j]=SiteUse.Grass;
+                rect=new Rect((x-8)*dx,(z-8)*dz,bestW*dx,bestD*dz);
+                cursor++;return true;
+            }
+            rect=default;return false;
+        }
+    }
+
+    public readonly struct ParkingRows
+    {
+        public readonly int columns,rows;
+        public readonly bool sideways;
+        public readonly float width,depth;
+        public const float Length=4.6f,MinWidth=2.45f,Aisle=4.2f;
+        static int Rows(float d)=>FloorToInt(d/(Length*2+Aisle))*2+
+            (d%(Length*2+Aisle)>=Length?1:0);
+        public ParkingRows(Rect r,byte angle){
+            int x=FloorToInt(r.width/MinWidth),z=FloorToInt(r.height/MinWidth);
+            int a=Rows(r.width),b=Rows(r.height);
+            sideways=angle==2 || angle==0 && z*a>x*b;
+            width=sideways?r.height:r.width;depth=sideways?r.width:r.height;
+            columns=sideways?z:x;rows=sideways?a:b;
+        }
+        public float Step=>Min(3.12f,width/columns);
+        public float Offset(int i)=>(i-columns*.5f)*Step;
+        public float SignFor(int row)=>rows==1 || (row&1)!=0?1:-1;
+        public float RowZ(int row)=>rows==1?0:(row+.5f)*Length+
+            (depth-rows*Length)/(rows/2)*((row+1)/2)-depth/2;
+        public static int Count(SiteGrid grid,float w,float d){
+            if(!grid.Active)return 0;
+            var areas=new SitePatches(grid,w,d);
+            int spots=0;
+            while(areas.Next(SiteUse.Parking,out var rect)){
+                var p=new ParkingRows(rect,grid.parkingAngle);spots+=p.columns*p.rows;
+            }
+            return spots;
+        }
+    }
+
+    internal readonly partial struct Lot
+    {
+        void MotorCourt(Rect area,byte angle){
+            var parking=new ParkingRows(area,angle);
+            var origin=g.origin;float yaw=g.yaw;
+            g.origin+=Quaternion.Euler(0,yaw,0)*V(area.center.x,0,area.center.y);
+            if(parking.sideways)g.yaw+=90;
+            float w=parking.width,d=parking.depth;
+            Top(0,.078f,0,w,d,C(0x525f6b));
+            if(parking.columns>0 && parking.rows>0){
+                float step=parking.Step;
+                float edge=step*parking.columns*.5f;
+                for(int row=0;row<parking.rows;row++){
+                    float sign=parking.SignFor(row),z=parking.RowZ(row);
+                    Top(0,.089f,z+sign*2.2f,edge*2,.12f,White);
+                    for(int i=0;i<=parking.columns;i++){
+                        float x=parking.Offset(i);
+                        Top(Clamp(x,-edge+.06f,edge-.06f),.09f,z,.12f,4.45f,White);
+                        if(i==parking.columns)break;
+                        float cx=x+step/2;
+                        if(Fine)B(cx,.163f,z+sign*2.06f,1.43f,.15f,.18f,Concrete);
+                    }
+                }
+            }
+            g.origin=origin;g.yaw=yaw;
+        }
+        internal static bool YardTree(int seed,int x,int z,float dx,float dz)=>
+            Min(dx,dz)>2.1f && Hash(seed,x+z*241+29)%10<2;
+        void PaintedYard(WingPlan plan,float width,float depth,float pitch,Color32 wall,Color32 band){
+            var grid=plan.site;
+            float dx=(width-2)/16,dz=(depth-2)/16;
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                if(plan.Owner(x,z)>=0 || grid[x,z]!=SiteUse.Grass)continue;
+                float px=(x-7.5f)*dx,pz=(z-7.5f)*dz;
+                int tag=x+z*241;
+                Top(px,.069f,pz,dx,dz,Pick(tag,4)==0?C(0x99bf66):Lawn);
+                if(YardTree(seed,x,z,dx,dz))Tree(px,pz,Min(5,Min(dx,dz)*1.18f),tag,.07f);
+                else if(Fine && Pick(tag+57,13)==0)
+                    MappedArt.Tuft(g,V(px,.07f,pz),Min(.52f,Min(dx,dz)*.41f),(uint)Hash(seed,tag+93),true);
+            }
+            var fields=new SitePatches(grid,width,depth);
+            while(fields.Next(SiteUse.Parking,out var area))MotorCourt(area,grid.parkingAngle);
+            if(grid.Units==0)return;
+            // Merge roof plates, then glaze only the exposed perimeter. A
+            // painted L or courtyard has continuous walls and no internal trim.
+            float h=grid.floors*pitch;
+            var roofs=new SitePatches(grid,width,depth);
+            while(roofs.Next(SiteUse.Building,out var roof)){
+                Top(roof.center.x,h+.15f,roof.center.y,roof.width,roof.height,Concrete);
+                if(roof.width>5 && roof.height>4)Plant(roof.xMin+1.8f,h+.18f,roof.center.y);
+                if(roof.width>11 && roof.height>5)Solar(roof.xMax-3,h+.20f,roof.center.y,1);
+            }
+            for(int face=0;face<4;face++){
+                bool alongX=face%2==0;
+                int sideX=face==1?1:face==3?-1:0,sideZ=face==2?1:face==0?-1:0;
+                for(int row=0;row<16;row++){
+                    int start=-1;
+                    for(int j=0;j<=16;j++){
+                        int x=alongX?j:row,z=alongX?row:j;
+                        if(grid.Is(x,z,SiteUse.Building) && !grid.Is(x+sideX,z+sideZ,SiteUse.Building)){
+                            if(start<0)start=j;
+                            continue;
+                        }
+                        if(start<0)continue;
+                        float mid=(start+j)*.5f-8;
+                        float span=(j-start)*(alongX?dx:dz);
+                        var origin=V((alongX?mid:row-7.5f+sideX*.5f)*dx,0,(alongX?row-7.5f+sideZ*.5f:mid)*dz);
+                        Panel(origin,face,0,(h+.16f)*.5f,0,span,h+.16f,wall);
+                        Trim(origin,face,0,h+.20f,0,span+.08f,.27f,.18f,White);
+                        for(int k=0;k<grid.floors;k++){
+                            float bottom=k*pitch+.79f;
+                            if(span>1.4f)Glaze(origin,face,0,span-.4f,bottom,1.76f,Max(1,RoundToInt(span/2.43f)),.78f,161+k*11);
+                            else Window(origin,face,0,bottom+.88f,.03f,span*.59f,1.74f,Glass);
+                            Trim(origin,face,0,bottom-.14f,.05f,span,.20f,.14f,band);
+                        }
+                        start=-1;
+                    }
+                }
+            }
+        }
+    }
+}

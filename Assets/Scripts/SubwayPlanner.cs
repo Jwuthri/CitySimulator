@@ -37,8 +37,14 @@ namespace Haven
             for(int i=0;i<population;i++)
             {
                 if(riderCursor>=population)riderCursor=0;
-                if(!sim.TryScheduled(riderCursor++,out var c,out int slot)||c.Travel!=mode||
-                    c.AtlasRail!=atlas||target>=0&&c.Line!=target+1)continue;
+                if(!sim.TryScheduled(riderCursor++,out var c,out int slot))continue;
+                bool matches=false;
+                for(int j=0;j<c.LegCount;j++){
+                    int net=c.ServiceAt(j);
+                    if(ServiceId.Mode(net)==mode&&(net>=Passengers.S)==atlas&&
+                       (target<0||ServiceId.Line(net)==target+1)){matches=true;break;}
+                }
+                if(!matches)continue;
                 ShowPerson(c.Home,slot);
                 return;
             }

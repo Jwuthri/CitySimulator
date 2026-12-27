@@ -47,34 +47,45 @@ namespace Haven
         bool LiveRide(Citizen c,out Ticket ticket)
         {
             ticket=default;
-            return c.Trip(localTime,out _,out var dest,out _)&&passengers.Find(c,dest==c.Home,out ticket);
+            return c.Trip(localTime,out _,out var dest,out _)&&passengers.FindAt(c,dest==c.Home,localTime*60,out ticket);
         }
 
         string ActivityAt(Citizen c)
         {
+            if(c.Travel==TravelMode.Car && c.Trip(localTime,out _,out var to,out _)){
+                bool returning=to==c.Home;
+                var origin=traffic.Parking.Stay(c.Id,!returning);
+                var dest=traffic.Parking.Stay(c.Id,returning);
+                float now=localTime*60;
+                if(origin!=null && !origin.Missed && now<origin.Clear)return ParkingActivity(origin.Phase(now,false));
+                if(dest!=null && now>=dest.Enter)return ParkingActivity(dest.Phase(now,true));
+            }
             if(!LiveRide(c,out var ticket))return c.Activity(localTime);
+            if(StreetTime && subject.Id==c.Id && subject.AtEntrance)return "At the entrance";
             return ticket.Phase(localTime*60) switch {
                 RidePhase.ToStop=>"Walking to stop",
-                RidePhase.Waiting=>"Waiting for "+(c.Travel==TravelMode.Bus?"bus":"train"),
+                RidePhase.Transfer=>"Walk to "+LineCode(ticket.network),
+                RidePhase.Waiting=>"Waiting for "+LineCode(ticket.network),
                 RidePhase.Boarding=>"Boarding",
-                RidePhase.Riding=>"Riding "+CommuteService(c),
+                RidePhase.Riding=>"Riding "+LineCode(ticket.network),
                 RidePhase.Alighting=>"Getting off",
                 RidePhase.LastWalk=>"Walking from stop",
                 _=>c.Activity(localTime)
             };
         }
 
-        float StreetRate()
+        float FollowSeconds()
         {
-            if(subject.Kind==StreetKind.Bus)return .00135f;
+            if(subject.Kind==StreetKind.Bus)return 3.2f;
             if(subject.SeatNumber>0&&sim.TryResident(subject.Home,subject.Slot,out var c)&&LiveRide(c,out var t)){
                 float minute=localTime*60;
                 if(minute>=t.enter-.11f&&minute<t.aboard+.04f||minute>=t.arrive-.13f&&minute<t.clear+.04f)
-                    return .00055f;
-                if(minute>=t.aboard&&minute<t.exit)return .0026f;
-                if(minute>=t.queue&&minute<t.enter)return .005f;
+                    return 1.7f;
+                if(minute>=t.aboard&&minute<t.exit)return 3.5f;
+                if(subject.Phase==RidePhase.Waiting)return 3f;
             }
-            return subject.Person?.0035f:.0015f;
+            if(subject.AtEntrance)return 4f;
+            return subject.Speed>.004f ? Clamp(TargetSpeed(subject)/subject.Speed,.35f,3.2f) : 2.3f;
         }
 
         void MeetBusRider(int network)
@@ -86,7 +97,7 @@ namespace Haven
             Notify("No regular riders on this line");
         }
 
-        bool WatchLine(int network)
+        bool WatchLine(int network,bool transfer=false)
         {
             passengers.Plan(FastRouteRevision);
             // Find the next actual boarding on this line, including riders
@@ -95,9 +106,15 @@ namespace Haven
             float wait=float.MaxValue;
             for(int i=0;i<passengers.Count;i++){
                 var t=passengers.Get(i);
-                if(t.seat<0||t.network!=network)continue;
+                if(t.seat<0||(transfer?(!t.more||t.leg!=0):t.network!=network))continue;
                 float delay=t.enter-localTime*60;
                 if(delay<0)delay+=1440;
+                if(transfer){
+                    // Prefer a complete three-service ride where available.
+                    var next=passengers.Get(i+1);
+                    if(!next.more)delay+=4320;
+                    if(ServiceId.Mode(t.network)==ServiceId.Mode(next.network))delay+=1440;
+                }
                 if(delay>=wait)continue;
                 if(!sim.TryResident(t.home,t.member,out var current)||current.Id!=t.id||
                     !traffic.AtTime(current,t.enter/60,FastRouteRevision,out _))continue;
@@ -106,50 +123,60 @@ namespace Haven
             if(best>=0){
                 var t=passengers.Get(best);
                 if(sim.TryResident(t.home,t.member,out var c)&&c.Id==t.id)
-                    return FollowRoutine(c,t.start>=c.EndMinute,true);
+                    return FollowRoutine(c,t.back,true,t.leg);
             }
-            Notify("No scheduled riders on this line yet");return false;
+            Notify(transfer?"No booked transfers yet. Connect two lines near a busy stop.":"No scheduled riders on this line yet");return false;
         }
 
         void WatchBoarding(Citizen c)
         {
-            bool back=(!passengers.Find(c,false,out var outward)||localTime*60>outward.enter)
-                &&passengers.Find(c,true,out var home)&&(localTime*60<=home.enter||c.OutMinutes==0);
-            FollowRoutine(c,back,true);
+            Ticket next=default;
+            float wait=float.MaxValue;
+            for(int dir=0;dir<2;dir++)
+            for(int i=0;i<c.LegCount;i++){
+                if(!passengers.Find(c,dir==1,out var t,i))continue;
+                float delay=t.enter-localTime*60;
+                if(delay<0)delay+=1440;
+                if(delay<wait){wait=delay;next=t;}
+            }
+            if(wait==float.MaxValue)Notify("No seats booked today");
+            else FollowRoutine(c,next.back,true,next.leg);
         }
 
-        bool FollowRoutine(Citizen c,bool back,bool boarding=false)
+        bool FollowRoutine(Citizen c,bool back,bool boarding=false,int leg=0)
         {
             passengers.Plan(FastRouteRevision);
-            if(!sim.TryCitizen(c.Id,out c)||c.Commute<=0||c.Work==c.Home)return false;
+            if(!sim.TryCitizen(c.Id,out c)||c.Commute<=0)return false;
             bool underway=c.Trip(localTime,out _,out var to,out _)&&(to==c.Home)==back;
-            int departure=back?c.EndMinute:c.StartMinute-c.Outbound;
-            if(boarding?passengers.Find(c,back,out var run)&&localTime*60>run.enter:
+            int departure=back?c.RoadDeparture:c.RoadArrival-c.Outbound;
+            if(boarding?passengers.Find(c,back,out var run,leg)&&localTime*60>run.enter:
                 !underway&&localTime*60>=departure+(back?c.ReturnTime:c.Outbound)){
                 AdvanceCityDay();localTime=0;underway=false;
-                if(!sim.TryCitizen(c.Id,out c)||c.Commute<=0||c.Work==c.Home){
+                if(!sim.TryCitizen(c.Id,out c)||c.Commute<=0){
                     Notify("This schedule changed overnight");return false;
                 }
-                departure=back?c.EndMinute:c.StartMinute-c.Outbound;
+                departure=back?c.RoadDeparture:c.RoadArrival-c.Outbound;
             }
             fastDays=false;
             if(boarding){
-                if(!passengers.Find(c,back,out var t)){Notify("No departure for this trip");return false;}
+                if(!passengers.Find(c,back,out var t,leg)){Notify("No departure for this trip");return false;}
                 localTime=Max(localTime,Max(t.queue,t.enter-.18f)/60);
             }
+            else if((!underway||c.Daytime==c.Home)&&LeaveBuilding(c,back,true))return true;
             else if(!underway)localTime=(departure+Min(.6f,(back?c.ReturnTime:c.Outbound)*.035f))/60f;
             return StartFollowing(c,back);
         }
 
         bool StartFollowing(Citizen c,bool back)
         {
+            StopTour();roomRequested=false;
             passengers.Dispatch(localTime*60,FastRouteRevision);
             if(!traffic.AtTime(c,localTime,FastRouteRevision,out var start)){
                 SetSpeed(0);GoToLot(back?c.Home:c.Destination(localTime),190);
                 Notify("No continuous street route to this address");return false;
             }
             Meet(start);FollowStreet();SetSpeed(1);
-            if(start.Phase>=RidePhase.Waiting&&start.Phase<=RidePhase.Alighting){
+            if(start.Parking!=ParkingPhase.None || start.Phase>=RidePhase.Waiting&&start.Phase<=RidePhase.Alighting){
                 focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
             }
             return true;
@@ -179,6 +206,7 @@ namespace Haven
             following=true;
             if(subject.Id>0)fastDays=false;
             goal=streetGoal=subject.Center;
+            if(subject.Parking!=ParkingPhase.None){ParkingCamera();return;}
             if(TransitCamera())return;
             goalTilt=subject.Person?13:18;
             goalDistance=subject.Person?6.45f:subject.Kind==StreetKind.Bus?23:12;
@@ -189,7 +217,7 @@ namespace Haven
         {
             if(panel!=Panel.Street){following=false;return;}
             if(subject.Kind==StreetKind.Parked){
-                subjectVisible=tiles[subject.Tile].kind==Kind.Homes||tiles[subject.Tile].kind==Kind.Road;
+                subjectVisible=subject.Bay>0?ParkedVisit(subject)!=null:tiles[subject.Tile].kind==Kind.Homes||tiles[subject.Tile].kind==Kind.Road;
                 return;
             }
             // The street index belongs to the previously drawn frame. After a
@@ -198,7 +226,7 @@ namespace Haven
             if(!subjectVisible||goal!=streetGoal)following=false;
             if(!following)return;
             goal=streetGoal=subject.Center;
-            if(subject.Phase>=RidePhase.Waiting&&subject.Phase<=RidePhase.Alighting)return;
+            if(subject.Parking!=ParkingPhase.None || subject.Phase>=RidePhase.Waiting&&subject.Phase<=RidePhase.Alighting)return;
             if(!orbit&&!Input.GetKey(KeyCode.Q)&&!Input.GetKey(KeyCode.E)){
                 float wanted=Approach(subject);
                 if(Abs(DeltaAngle(goalAngle,wanted))>38)
@@ -219,6 +247,9 @@ namespace Haven
                 int x=a.Tile%N,z=a.Tile/N;
                 int mask=Streets.Links(tiles,x,z);
                 float penalty=mask==5||mask==10?0:46;
+                // Street life should find someone already in motion. A
+                // rider waiting on the platform remains manually selectable.
+                if(kind==StreetKind.Walker&&a.Speed<.03f)penalty+=10000;
                 if(kind==StreetKind.Driver&&a.Speed<.1f)penalty+=28;
                 if(kind==StreetKind.Driver&&a.Style==6)penalty+=145;
                 Vector3 look=a.Center+a.Forward*(a.Person?8:14);
@@ -333,6 +364,19 @@ namespace Haven
                 }
                 return;
             }
+            if(parked && a.Bay>0){
+                var stay=ParkedVisit(a);
+                var lot=traffic.Parking.Lot(a.ParkingLot);
+                Row("Parking",(lot?.curb==true?"Curbside":"Bay "+a.Bay)+"   ·   "+StreetVehicles.Name(a.Model),Mint);
+                Row("Resident",sim.TryCitizen(a.Id,out var driver)?driver.Name:"Moved away");
+                Row("Status",stay==null?"Left the lot":"Parked until "+ClockText((int)stay.departure),Gold);
+                if(stay?.Away==true)Row("Walk",RoundToInt(stay.Walk.Length)+" m to "+Location(a.VisitLot));
+                else if(lot!=null)Row("Occupied",lot.Taken(localTime*60)+" / "+lot.bays.Count);
+                bool street=lot?.curb==true;
+                if(Button(R(x,y+14,148,38),street?"Destination":"Parking lot")){ShowParking(street?a.VisitLot:a.ParkingLot);return;}
+                if(stay!=null && Button(R(x+158,y+14,148,38),"Watch departure",true))WatchParking(stay,false);
+                return;
+            }
             if(parked){
                 bool driveway=tiles[a.Tile].kind==Kind.Homes;
                 Row("Location",Location(a.Tile));Row("Parking",driveway?"Driveway":"Curbside",Mint);
@@ -361,12 +405,27 @@ namespace Haven
             bool trip=subjectVisible&&a.SeatNumber>0;
             Ticket ticket=default;
             trip=trip&&LiveRide(c,out ticket);
-            string status=trip?CommuteService(c)+"   ·   #"+(ticket.vehicle+1)+"   ·   Seat "+a.SeatNumber:a.Vehicle?a.Caption:"On foot";
+            string status=trip?LineCode(ticket.network)+"   ·   #"+(ticket.vehicle+1)+"   ·   Seat "+a.SeatNumber:a.Vehicle?a.Caption:"On foot";
             string motion=trip?"Stop "+(ticket.from+1)+" → "+(ticket.to+1)+
-                (a.Phase<=RidePhase.Boarding?"   ·   Board "+ClockText((int)ticket.enter):a.Phase==RidePhase.LastWalk?
+                (a.Phase<=RidePhase.Boarding||a.Phase==RidePhase.Transfer?"   ·   Board "+ClockText((int)ticket.enter):a.Phase==RidePhase.LastWalk?
                 "   ·   Arrive "+ClockText((int)ticket.finish):"   ·   Exit "+ClockText((int)ticket.exit)):
                 !subjectVisible?c.Activity(localTime):
-                "Arrives "+ClockText(localTime*60<c.StartMinute?c.StartMinute:c.EndMinute+c.ReturnTime)+(Pace==0?"   ·   Paused":"");
+                "Arrives "+ClockText(c.Trip(localTime,out _,out var boundFor,out _)&&boundFor==c.Home?c.RoadDeparture+c.ReturnTime:c.RoadArrival)+(Pace==0?"   ·   Paused":"");
+            if(subjectVisible && a.AtEntrance){
+                status=a.Person?"At the entrance":"At the curb";
+                motion="Waiting until "+ClockText((int)a.ResumeMinute);
+            }else if(subjectVisible && a.Parking==ParkingPhase.Searching){
+                status="Searching nearby";
+                motion="No space on site";
+            }else if(subjectVisible && a.Bay>0 && traffic.Parking.Lot(a.ParkingLot) is ParkingLot lotInfo){
+                status="Bay "+a.Bay+"   ·   "+(a.Person?"On foot":a.Caption);
+                motion=lotInfo.Taken(localTime*60)+" / "+lotInfo.bays.Count+" occupied";
+                if(a.VisitLot!=a.ParkingLot){
+                    status=lotInfo.curb?"Street parking":"Nearby lot   ·   Bay "+a.Bay;
+                    var visit=traffic.Parking.Stay(a.Id,a.VisitLot==a.Home);
+                    if(visit!=null&&!visit.Missed)motion=RoundToInt(visit.Walk.Length)+" m walk   ·   "+(lotInfo.curb?"Curbside":lotInfo.Taken(localTime*60)+" / "+lotInfo.bays.Count+" full");
+                }
+            }
             Txt(R(left,y+9,trip?282:187,24),status,15,White,true);
             Txt(R(left,y+35,trip?282:188,22),motion,13,Mint,true);
             if(subjectVisible&&c.Trip(localTime,out _,out _,out float progress)){
@@ -375,17 +434,33 @@ namespace Haven
             }
             y+=84;
             bool canFollow=a.Movable&&subjectVisible;
-            if(Button(R(x,y,306,36),canFollow?(following?"Stop following":"Follow "+(a.Kind==StreetKind.Passenger?"rider":a.Person?"pedestrian":"vehicle")):"Meet someone else",true)){
+            bool showCabin=trip&&a.Phase==RidePhase.Riding;
+            if(showCabin&&Button(R(x+158,y,148,36),cabinActive?"Outside   I":"Inside   I")){
+                if(!following)FollowStreet();
+                preferCabin=!cabinActive;
+            }
+            if(Button(R(x,y,showCabin?148:306,36),canFollow?(following?"Stop following":"Follow "+(a.Kind==StreetKind.Passenger?"rider":a.Person?"pedestrian":"vehicle")):"Meet someone else",true)){
                 if(!canFollow)StreetTour();else if(following)following=false;else FollowStreet();
             }
             y+=44;
             if(Button(R(x,y,148,36),"Daily routine")){Open(Panel.Person);GoToLot(c.Home,230);}
             if(Button(R(x+158,y,148,36),"Household"))Open(Panel.Family);
-            if(trip&&(localTime*60<ticket.enter-.18f||localTime*60>=ticket.aboard&&localTime*60<ticket.arrive-.12f)){
+            if(a.Parking!=ParkingPhase.None){
+                if(Button(R(x,y+43,148,33),a.VisitLot==a.ParkingLot?"Parking lot":"Destination")){ShowParking(a.VisitLot);return;}
+                if(a.VisitLot!=a.ParkingLot && traffic.Parking.Lot(a.ParkingLot)?.curb==false){
+                    if(Button(R(x+158,y+43,148,33),"Nearby lot"))ShowParking(a.ParkingLot);
+                }else if(Button(R(x+158,y+43,148,33),"Happiness"))explainMood=true;
+            }else if(subjectVisible&&a.AtEntrance){
+                if(Button(R(x,y+43,148,33),"Skip wait")){
+                    localTime=Max(localTime,Min(1439.999f,a.ResumeMinute+.002f)/60);
+                    SetSpeed(1);
+                }
+                if(Button(R(x+158,y+43,148,33),"Happiness"))explainMood=true;
+            }else if(trip&&(localTime*60<ticket.enter-.18f||localTime*60>=ticket.aboard&&localTime*60<ticket.arrive-.12f)){
                 bool next=localTime*60<ticket.enter-.18f;
-                if(Button(R(x,y+43,148,33),next?"Watch boarding":"Watch exit")){
+                if(Button(R(x,y+43,148,33),next?"Watch boarding":ticket.more?"Watch transfer":"Watch exit")){
                     localTime=(next?ticket.enter-.18f:ticket.arrive-.12f)/60;
-                    StartFollowing(c,ticket.start>=c.EndMinute);
+                    StartFollowing(c,ticket.back);
                 }
                 if(Button(R(x+158,y+43,148,33),"Happiness"))explainMood=true;
             }else if(Button(R(x,y+43,306,33),"What affects happiness?"))explainMood=true;

@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    internal enum ParkingPhase : byte { None, Searching, Entering, ToDoor, ToCar, Leaving }
+
+    // Arrival is the instant the wheels stop. Departure is when the resident
+    // has walked back and starts reversing. Night staff park at home between shifts.
+    internal sealed class ParkingVisit
+    {
+        internal int id,home,member,style,model;
+        internal ParkingLot lot;
+        internal ParkingBay bay;
+        internal ParkingLot destination;
+        internal ParkingPath search,remoteWalk;
+        internal float cruising;
+        internal ParkingPath Walk=>remoteWalk??bay.walk;
+        internal bool Missed=>bay==null;
+        internal bool Away=>search!=null;
+        internal float Approach=>arrival-driveIn;
+        internal ParkingPhase Phase(float minute,bool arriving)=>arriving?
+            (Missed || minute<Approach?ParkingPhase.Searching:minute<arrival?ParkingPhase.Entering:ParkingPhase.ToDoor):
+            (minute<departure?ParkingPhase.ToCar:ParkingPhase.Leaving);
+        internal bool HomeStay=>destination.id==home;
+        internal float arrival,departure,driveIn,driveOut,walkIn,walkOut;
+        internal bool Here(float minute)=>!Missed && (arrival>departure?minute>=arrival||minute<departure:
+            minute>=arrival&&minute<departure);
+        internal float Enter=>Approach-cruising;
+        internal float Leave=>departure-walkOut;
+        internal float Clear=>departure+driveOut;
+        internal float Inside=>arrival+walkIn;
+        internal StreetActor Parked=>new StreetActor{Kind=StreetKind.Parked,Id=id,Home=home,Slot=member,
+            Key=id,Tile=lot.id,ParkingLot=lot.id,VisitLot=destination.id,Bay=bay.number,Style=style,Model=model,
+            Position=bay.position,Forward=bay.forward,Network=-1};
+
+        // At the original entrance, the chosen street may be behind the
+        // driver. Match the opposing lane with a turn instead of sliding
+        // sideways across the centre line.
+        internal bool TurnAtEntrance(Vector3 curb,out Vector3 side,out Vector3 forward){
+            side=(curb-search.First)*.5f;
+            forward=Vector3.Cross(side,Vector3.up);
+            return Abs(side.sqrMagnitude-1.74f*1.74f)<.04f &&
+                Vector3.Dot(forward,search.Direction(0,1))< -1.65f;
+        }
+
+        static int Cell(Vector3 position)=>Grid.Index(Clamp(RoundToInt(position.x/Grid.Size),0,Grid.N-1),
+            Clamp(RoundToInt(position.z/Grid.Size),0,Grid.N-1));
+
+        internal void Sample(float minute,bool arriving,Vector3 curb,ref StreetActor actor,out float gait){
+            actor.Parking=Phase(minute,arriving);
+            actor.VisitLot=destination.id;actor.ParkingLot=lot.id;actor.Bay=bay?.number??0;
+            if(actor.Parking==ParkingPhase.Searching){
+                gait=0;
+                bool turn=TurnAtEntrance(curb,out var side,out var forward);
+                float lead=turn?PI*side.magnitude:Vector3.Distance(curb,search.First);
+                float along=(lead+search.Length)*InverseLerp(Enter,Approach,minute)-lead;
+                actor.Speed=(lead+search.Length)/(60*cruising);
+                actor.Position=along<0?Vector3.Lerp(curb,search.First,1+along/lead):search.Point(along);
+                actor.Forward=along<0?(search.First-curb).normalized:search.Direction(along,1.4f);
+                if(turn && along<0){
+                    float theta=PI*(1+along/lead);
+                    actor.Position=curb+side*(Cos(theta)-1)+forward*Sin(theta);
+                    actor.Forward=(forward*Cos(theta)-side*Sin(theta)).normalized;
+                }
+                actor.Tile=Cell(actor.Position);
+                return;
+            }
+            bool walking=actor.Parking==ParkingPhase.ToDoor||actor.Parking==ParkingPhase.ToCar;
+            actor.Kind=walking?StreetKind.Walker:StreetKind.Driver;
+            if(arriving && Away)curb=search.Last;
+            var path=walking?Walk:bay.drive;
+            if(!arriving && !walking && lot.curb)curb=path.First;
+            float link=walking?0:Vector3.Distance(curb,path.First);
+            float length=path.Length+link;
+            float minutes=walking?(arriving?walkIn:walkOut):(arriving?driveIn:driveOut);
+            float u=walking?(arriving?(minute-arrival)/minutes:(departure-minute)/minutes):
+                (arriving?(minute-Approach)/minutes:(Clear-minute)/minutes);
+            u=Clamp01(u);
+            actor.Speed=length/(minutes*60);
+            if(!walking){
+                // Brake into the space and ease back out of it.
+                actor.Speed*=1.45f-.9f*u;
+                u*=1.45f-.45f*u;
+            }
+            float d=length*u-link;
+            // The return path runs in reverse, but footfall time still
+            // increases. Keep the same stride while crossing the lot boundary.
+            gait=walking?(arriving?d:length-d)*6.4f:0;
+            if(d<0){
+                actor.Position=Vector3.Lerp(curb,path.First,(d+link)/link);
+                actor.Forward=(path.First-curb).normalized;
+            }else{
+                actor.Position=path.Point(d);
+                actor.Forward=path.Direction(d,walking?.3f:.95f);
+            }
+            if(!arriving){
+                if(!walking && lot.curb){
+                    var exit=bay.pullOut;
+                    float progress=(1-u)*exit.Length;
+                    actor.Position=exit.Point(progress);
+                    actor.Forward=exit.Direction(progress,.8f);
+                }else if(walking)actor.Forward=-actor.Forward;
+                else{
+                    // Reverse straight for the length of the stall, then
+                    // turn the front of the vehicle toward the exit.
+                    float reverse=path.Length-d;
+                    float direction=Vector3.SignedAngle(bay.forward,-actor.Forward,Vector3.up);
+                    actor.Forward=Quaternion.AngleAxis(direction*SmoothStep(0,1,InverseLerp(2.4f,5.6f,reverse)),Vector3.up)*bay.forward;
+                }
+            }
+            // Separate physical position from reservation and destination.
+            // A remote walker may cross several blocks in either direction.
+            actor.Tile=Cell(actor.Position);
+        }
+    }
+
+    internal sealed partial class ParkingLot
+    {
+        internal readonly List<ParkingVisit> stays=new List<ParkingVisit>();
+        internal int overflow;
+        internal bool open;
+        internal int Taken(float minute){
+            int n=0;
+            foreach(var v in stays)if(v.Here(minute))n++;
+            return n;
+        }
+        internal ParkingVisit Next(float now,bool arrival){
+            ParkingVisit next=null;
+            float best=float.MaxValue;
+            foreach(var stay in stays){
+                float start=arrival?stay.Enter:stay.Leave;
+                float end=arrival?stay.arrival:stay.departure;
+                float delay=now>=end?start+1440-now:Max(0,start-now);
+                if(delay>=best)continue;
+                best=delay;next=stay;
+            }
+            return next;
+        }
+        internal readonly List<Citizen> demand=new List<Citizen>();
+        internal void Assign(ParkingBook book,CitySim sim){
+            // Reserve the two ends of the day for residents first. Employees
+            // at a mixed-use address can reuse a vacant bay between them.
+            demand.Sort((a,b)=>{
+                int order=(b.Home==id).CompareTo(a.Home==id);
+                if(order==0)order=a.StartMinute.CompareTo(b.StartMinute);
+                return order!=0?order:a.Id.CompareTo(b.Id);
+            });
+            foreach(var c in demand){
+                bool home=c.Home==id;
+                float inTime=home?c.ReturnTime:c.Outbound,outTime=home?c.Outbound:c.ReturnTime;
+                float start=home?c.RoadDeparture+inTime:c.RoadArrival,end=home?c.RoadArrival-outTime:c.RoadDeparture;
+                int choice=-1;
+                float best=float.MaxValue;
+                float walkIn=0,walkOut=0,driveIn=0,driveOut=0;
+                // Keep staggered arrivals inside each real commute. Reserve
+                // the aisle approach as well, so consecutive stays can't meet
+                // nose to nose in the same bay.
+                float variation=(Geo.Hash((uint)c.Id+31)%100)*.004f;
+                for(int i=0;i<bays.Count;i++){
+                    var bay=bays[i];if(!bay.Accessible)continue;
+                    float walk=.12f+bay.walk.Length/69+variation,drive=.18f+bay.drive.Length/126;
+                    float enter=Min(inTime*.4f,walk+drive),exit=Min(outTime*.4f,walk+drive);
+                    if(!ParkingBook.Available(bay,start-enter,end+exit))continue;
+                    float score=bay.walk.Length+.25f*bay.drive.Length+(Geo.Hash((uint)(c.Id*43+i))%32)*.12f;
+                    if(score>=best)continue;
+                    best=score;choice=i;
+                    walkIn=enter*walk/(walk+drive);walkOut=exit*walk/(walk+drive);
+                    driveIn=enter-walkIn;driveOut=exit-walkOut;
+                }
+                if(choice<0){overflow++;book.Queue(this,c);continue;}
+                var visit=new ParkingVisit{lot=this,destination=this,bay=bays[choice],id=c.Id,home=c.Home,
+                    member=book.Member(c),style=StreetActor.Look(c),model=ParkingBook.Model(c.Id),
+                    arrival=start-walkIn,departure=end+walkOut,walkIn=walkIn,walkOut=walkOut,driveIn=driveIn,driveOut=driveOut};
+                stays.Add(visit);book.Add(visit);
+            }
+        }
+    }
+
+    public sealed partial class CitySim
+    {
+        internal int MemberSlot(Citizen c){
+            int first=sites[c.Home].Start;
+            for(int i=0;i<map[c.Home].people;i++)if(residents[first+i].Id==c.Id)return i;
+            return -1;
+        }
+    }
+
+    internal sealed partial class ParkingBook
+    {
+        readonly CitySim sim;
+        readonly Func<int,Tile,int> facing;
+        readonly Func<Citizen,bool> reachable;
+        readonly RailNetwork railway;
+        internal readonly Dictionary<int,ParkingLot> lots=new Dictionary<int,ParkingLot>();
+        readonly Dictionary<int,ParkingVisit> visits=new Dictionary<int,ParkingVisit>();
+        readonly List<int> removed=new List<int>();
+        readonly Dictionary<int,int> members=new Dictionary<int,int>();
+        readonly Dictionary<long,bool> connections=new Dictionary<long,bool>();
+        internal int Member(Citizen c)=>members.TryGetValue(c.Id,out int slot)?slot:sim.MemberSlot(c);
+        internal ParkingBook(CitySim sim,Func<int,Tile,int> facing,Func<Citizen,bool> reachable,Func<ParkingLot,ParkingLot,ParkingPath> walk,RailNetwork railway=null){
+            this.railway=railway;link=walk;
+            this.sim=sim;this.facing=facing;this.reachable=reachable;
+        }
+        internal static int Model(int id)=>(int)(Geo.Hash((uint)id+839u)%6);
+        internal ParkingLot Lot(int tile)=>lots.TryGetValue(tile,out var lot)?lot:null;
+        internal ParkingVisit Stay(int id,bool home)=>visits.TryGetValue(home?-id:id,out var v)?v:null;
+        internal void Add(ParkingVisit stay){
+            visits.Add(stay.HomeStay?-stay.id:stay.id,stay);
+            if(!stay.Missed)stay.bay.calendar.Add(stay);
+        }
+        internal void Begin(){
+            visits.Clear();removed.Clear();requests.Clear();members.Clear();connections.Clear();
+            foreach(var pair in lots)if(pair.Value.curb||!sim.Tiles[pair.Key].wings.site.HasParking)removed.Add(pair.Key);
+            foreach(int key in removed)lots.Remove(key);
+            for(int k=0;k<sim.OccupiedCount;k++){
+                int i=sim.OccupiedId(k);
+                ref Tile t=ref sim.Tiles[i];
+                if(!t.wings.site.HasParking)continue;
+                int front=sim.Frontage(i),angle=facing(i,t);
+                if(!lots.TryGetValue(i,out var lot) || !lot.Matches(front,angle,t))
+                    lots[i]=lot=new ParkingLot(i,t,front,angle);
+                lot.stays.Clear();lot.demand.Clear();lot.searches.Clear();lot.overflow=0;
+                foreach(var bay in lot.bays)bay.calendar.Clear();
+                lot.open=front>=0 && t.build==0 && (!Grid.Zoned(t.kind)||t.level>0);
+            }
+        }
+        internal void Request(Citizen c,int slot=-1){
+            if(lots.Count==0 || c.Travel!=TravelMode.Car || c.Visit.Emergency || c.EndMinute>1440 || c.StartMinute<0)return;
+            var day=Lot(c.Daytime);var home=Lot(c.Home);
+            if(day?.open!=true && home?.open!=true)return;
+            // The routing delegate checks both directions between addresses.
+            // Avoid retracing every lane for neighbours with identical trips.
+            int from=Min(c.Home,c.Daytime),to=Max(c.Home,c.Daytime);
+            long key=((long)from<<32)|(uint)to;
+            if(!connections.TryGetValue(key,out bool connected))connections[key]=connected=reachable(c);
+            if(!connected)return;
+            if(slot>=0)members[c.Id]=slot;
+            if(day?.open==true)day.demand.Add(c);
+            if(home?.open==true)home.demand.Add(c);
+        }
+        internal void Finish(){
+            foreach(var lot in lots.Values)if(lot.demand.Count>0)lot.Assign(this,sim);
+            FindAlternatives();
+        }
+    }
+}

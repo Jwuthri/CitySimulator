@@ -137,7 +137,7 @@ namespace Haven
                     if(verts[h].y<=SeaLevel)wetCells[a/2+1+(b/2+1)*WaterStride]=1;
                     if(s>-.65f){
                         float noise=PerlinNoise(u*.13f,v*.13f)*.81f+.19f*PerlinNoise(u*1.4f,v*1.4f);
-                        Color32 lawn=Color32.Lerp(C(Bay.Delta?0x539963:0x6eaa58),C(Bay.Delta?0xabcc7c:0xbac963),Clamp01(noise*1.5f-.25f));
+                        Color32 lawn=Color32.Lerp(C(Bay.Delta?0x539963:0x609e57),C(Bay.Delta?0xabcc7c:0xb3c76a),Clamp01(noise*1.5f-.25f));
                         Color32 rock=Color32.Lerp(C(0x6a827a),C(0xb6ae93),noise);
                         var c=Color32.Lerp(lawn,rock,Clamp01((y-35-35*noise)*.025f));
                         c=Color32.Lerp(c,C(0xf3f3e8),Clamp01((y-130+noise*20)*.024f));
@@ -188,6 +188,7 @@ namespace Haven
                 if(cached[i]<0)region.Invalidate(i);
                 int code=(int)t.kind*16+t.level;
                 int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
+                if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
@@ -384,7 +385,7 @@ namespace Haven
                     }
                     else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
                     else if(fair.Has(index)){fair.Draw(g,index);heights[index]=7;}
-                    else if(t.kind==Kind.Empty){if(region==null && t.land!=Land.Sea && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
+                    else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
                     else if(Zoned(t.kind)&&t.level==0){
                         int color=t.kind==Kind.Homes?0x6bc888:t.kind==Kind.Shops?0x51a7e2:0xefbe51;
                         var box=Footprint.At(index,t);g.origin=box.Center;
@@ -412,23 +413,48 @@ namespace Haven
         }
         static void Wild(Geo g,int x,int z,Land land)
         {
-            uint s=Hash((uint)(StyleSeed(x,z)+823));
+            bool coast=land==Land.Sea;
+            if(coast && Bay.Shore(x,z)<.18f)return;
+            uint seed=Hash((uint)(StyleSeed(x,z)+823));
             float n=PerlinNoise(x*.109f+13,z*.109f+36);
-            if(land==Land.Sea && Bay.Shore(x,z)<-1)return;
-            int trees=land==Land.Sea?2:land==Land.Ridge?3:n>.61f?5:n>.48f?2:((s&3)==0?1:0);
-            if(g.low&&trees>2)trees=2;
+            int trees=coast?3:land==Land.Ridge?3:n>.61f?5:n>.48f?2:((seed&3)==0?1:0);
+            if(g.low && trees>2)trees=2;
             for(int j=0;j<trees;j++){
-                s=Hash(s+1);
-                float u=((s%1000)*.001f-.5f)*.76f,v=(((s>>11)%1000)*.001f-.5f)*.76f;
+                uint s=Hash(seed+(uint)j*17);
+                // A jittered ring keeps adjacent crowns separate. The first
+                // pair is opposite so sparse distant groves retain their span.
+                float a=(seed%360)*Deg2Rad+(j%2)*PI+(j/2)*1.32f;
+                float r=trees==1?.266f:j==4?.046f:.245f+(s%105)*.001f;
+                float u=r*Cos(a),v=r*Sin(a);
                 float shore=Bay.Shore(x+u,z+v);
+                if(shore<.47f)continue;
                 float h=Bay.Height(x+u,z+v,shore);
-                Vector3 p=new Vector3(16*u,h-.1f,16*v);
-                if(land==Land.Sea && shore<.83f){
-                    if(shore>-.22f && (s&3)==1)g.Blob(p+Vector3.up*.3f,new Vector3(2.4f,2.1f,2.8f),C(0x9b9781),s);
+                if(h>94 || (h>40 && s%3==0))continue;
+                var p=new Vector3(16*u,h-.072f,16*v);
+                if(coast){
+                    if(shore<.76f || (s&3)==1)continue;
+                    // Leave the sandy strip open below the dune grass.
+                    MappedArt.Tuft(g,p,.54f+(s%9)*.045f,s,false);
+                    if(shore>1 && (s&1)==0)
+                        g.Blob(p+Vector3.up*.35f,new Vector3(1.22f,.61f,.9f),C(0x799552),s);
                     continue;
                 }
-                if(h>94 || (h>40 && s%3==0))continue;
-                g.Tree(p-Vector3.up*Min(h,.9f),5.4f+(s%310)*.02f,(int)s);
+                var site=land==Land.Ridge?PlantingSite.Ridge:shore<2.4f?PlantingSite.Waterfront:PlantingSite.Woodland;
+                float height=(site==PlantingSite.Waterfront?4.25f:5.4f)+(s%310)*.02f;
+                MappedArt.Plant(g,p-Vector3.up*Min(h,.9f),height,s,site);
+                if(!g.low && h==0 && s%3==0){
+                    var shrub=p+new Vector3(1.17f,.42f,-.27f);
+                    g.Blob(shrub,new Vector3(1.18f,.634f,1.03f),C(0x578244),s);
+                    MappedArt.Tuft(g,p+new Vector3(.85f,0,.64f),.65f,s,false);
+                }
+            }
+            if(!g.low && land==Land.Plain && (seed%4)==0){
+                var c=new Vector3((seed%97)*.11f-5,-.045f,((seed>>10)%91)*.11f-5);
+                for(int i=0;i<5;i++){
+                    uint r=Hash(seed+(uint)i);
+                    var p=c+new Vector3(i*.625f-1.25f,0,(r%24)*.057f-.63f);
+                    MappedArt.Tuft(g,p,.33f+(r%7)*.042f,r,(r&3)==1);
+                }
             }
         }
 
@@ -452,7 +478,7 @@ namespace Haven
         }
 
         bool regionShown;
-        public void Render(float distance,float night,float dusk,float seconds)
+        public void Render(float distance,float night,float dusk,float seconds,bool inCabin=false)
         {
             region?.Render(cam,distance,quality,!regionShown);
             region?.StationTraffic(cam,material,seconds);
@@ -475,7 +501,7 @@ namespace Haven
             Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
             for(int i=0;i<turbines.Count;i++)
                 Graphics.DrawMesh(blades,turbines[i]*spin,material,0,cam);
-            float reflection=quality?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
+            float reflection=quality&&!inCabin?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
             if(reflection>0&&!WaterInView())reflection=0;
             water.SetFloat("_Reflect",reflection);
             if(reflection<=0){lastMirror=-1;return;}

@@ -46,6 +46,7 @@ namespace Haven
         public static bool ValidMap(Tile[] map){
             for(int i=0;i<map.Length;i++){
                 ref var t=ref map[i];
+                if(t.wings.Count==0 && !t.wings.site.Same(default))return false;
                 if(t.wings.Count!=0 && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
                     t.mapped || !t.wings.Valid()))return false;
                 if(t.layout>2 || t.turns>3 || t.quality>3)return false;

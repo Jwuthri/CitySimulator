@@ -16,6 +16,7 @@ namespace Haven
         }
         void DrawHandles(){
             if(Event.current.type!=EventType.Repaint)return;
+            if(paintSite){DrawSiteCursor();return;}
             if(cam.WorldToScreenPoint(draft.Center).z<=0)return;
             var size=DesignSize;
             var q=DesignRotation;var center=draft.Center;
@@ -52,6 +53,7 @@ namespace Haven
             float width=Max(75,size.x*factor),depth=Max(66,size.y*factor);
             diagram=R(x+155.5f-width*.5f,y+99.5f-depth*.5f,width,depth);
             Fill(diagram,Solid(0x1c3748),3);
+            if(draftWings.site.Active && Event.current.type==EventType.Repaint)DrawGroundDiagram(diagram,draftWings.site,false);
             for(int k=0;k<=16;k++){
                 var ink=k%4==0?Solid(0x557385):Solid(0x2e495a);
                 Fill(R(diagram.x+width*k/16,diagram.y,1,depth),ink);
@@ -73,7 +75,9 @@ namespace Haven
             float cx=(W-369)*.5f;
             float y=H-83;
             var note="Drag a wing to move it. Pull the white handles to resize.";
-            if(dragPart==Grip.Floors)note="Release to set the floor count.";
+            if(paintSite)note=PaintingSite?"Release to keep this edit. Right-click to cancel.":
+                rectanglePaint?"Drag opposite corners on the map or the plan.":"Drag on the map or plan to paint a line.";
+            else if(dragPart==Grip.Floors)note="Release to set the floor count.";
             else if(dragPart!=Grip.None)note="Release to keep the change. Right-click to cancel.";
             var msg=R(cx-214,y-42,428,32);
             Fill(msg,Ink,10);Txt(msg,note,13,White,true,1);
@@ -97,9 +101,14 @@ namespace Haven
             DesignerToolbar();
             Card(R(x,y,351,687));
             Icon((int)tiles[selected].kind,x+32,y+30,23,Palette((int)tiles[selected].kind));
-            Txt(R(x+54,y+11,241,36),"Design wings",20,White,true);
+            Txt(R(x+53,y+11,133,36),paintSite?"Paint site":"Design wings",18,White,true);
+            if(Button(R(x+185,y+13,109,33),paintSite?"Edit wings":"Paint site",!paintSite)){ToggleSite();return;}
             if(Sym(R(x+299,y+10,38,38),24,"Discard changes")){InspectLot(selected);return;}
             x+=20;y+=58;
+            if(paintSite)PaintSheet(x,y);else WingControls(x,y);
+            DesignFooter(x,y+483);
+        }
+        void WingControls(float x,float y){
             Txt(R(x,y,110,30),"Site plan",15,White,true);
             Txt(R(x+91,y,125,30),draft.Dimensions+" tiles",14,Muted);
             void Turn(int direction){
@@ -151,7 +160,8 @@ namespace Haven
             var rect=r.Rect(size.x,size.y);
             Stepper(x,y+72,1,"Width",rect.width.ToString("0.#")+" m");
             Stepper(x+163,y+72,2,"Depth",rect.height.ToString("0.#")+" m");
-            y+=144;
+        }
+        void DesignFooter(float x,float y){
             Fill(R(x,y,311,1),Line);
             var model=Proposal(draft,out int cost,out string error);
             Txt(R(x,y+7,126,24),"Floor area",14,Muted);
@@ -163,7 +173,10 @@ namespace Haven
             var message=error??(Time.unscaledTime<hintUntil && wingHint!=null?wingHint:
                 mapped?"Replaces all mapped parts at this address.":
                 waiting?"Preview of the finished building.":
-                cost>0?"Changes take effect when you apply.":"Select a wing to make a change.");
+                paintSite && BlockedBays()>0?"Clear the entrance and pave a way to the road.":
+                paintSite && siteTool==SiteUse.Building?"Painted buildings share this floor count.":
+                paintSite && siteTool==SiteUse.Parking?"Keep an aisle clear to the street.":
+                cost>0?"Changes take effect when you apply.":paintSite?"Drag to paint open cells.":"Select a wing to make a change.");
             Txt(R(x,y+56,311,24),message,13,error!=null?Rose:mapped?Gold:Muted);
             if(Button(R(x,y+88,100,39),"Lot options")){designMode=false;dragPart=Grip.None;Preview();return;}
             var apply=R(x+110,y+88,201,39);

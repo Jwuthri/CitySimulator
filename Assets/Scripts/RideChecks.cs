@@ -19,9 +19,22 @@ namespace Haven
                 if(line==null||(uint)t.vehicle>=line.fleet||t.seat>=line.seats||
                    (uint)t.from>=line.stops.Length||(uint)t.to>=line.stops.Length||t.from==t.to||
                    !(0<=t.start&&t.start<t.queue&&t.queue<t.doors&&t.doors<t.enter&&t.enter<t.aboard&&
-                     t.aboard<t.arrive&&t.arrive<t.exit&&t.exit<t.clear&&t.clear<t.finish&&t.finish<=1440)){
+                     t.aboard<t.arrive&&t.arrive<t.exit&&t.exit<t.clear&&(t.more?t.clear==t.finish:t.clear<t.finish)&&t.finish<=1440)){
                     Debug.LogError($"Invalid booking in {city}, ticket {k}, resident {t.id}");
                     return false;
+                }
+                if(t.second!=(t.leg>0)||t.leg>=RideSpan.Limit){
+                    Debug.LogError($"Invalid leg number in {city} ticket {k}");return false;
+                }
+                if(t.more){
+                    Ticket last=k+1<passengers.Count?passengers.Get(k+1):default;
+                    if(last.seat<0||last.id!=t.id||last.back!=t.back||last.network==t.network||
+                       last.leg!=t.leg+1||t.clear!=last.start||last.queue<=t.clear){
+                        Debug.LogError($"Broken connection {city}, ticket {k}, resident {t.id}");return false;
+                    }
+                }
+                if(t.second&&(k==0||!passengers.Get(k-1).more||passengers.Get(k-1).id!=t.id)){
+                    Debug.LogError($"Orphan ticket {k} in {city}");return false;
                 }
                 booked.Add(t);
             }
@@ -186,6 +199,7 @@ namespace Haven
             try{
                 passengers.Dispatch(localTime*60,FastRouteRevision);
                 if(!CheckRideSeats())yield break;
+                CheckWalks(mapped);
                 int[] limits=mapped?new[]{Passengers.S,Passengers.R,Passengers.Services}:new[]{0,Passengers.M,Passengers.S};
                 for(int mode=0;mode<2;mode++){
                     string label=mapped?(mode==0?"Subway":"Train"):(mode==0?"Bus":"Metro");
@@ -199,7 +213,7 @@ namespace Haven
                     for(int pass=0;pass<2&&!found;pass++){
                         for(int k=0;k<passengers.Count;k++){
                             var candidate=passengers.Get(k);
-                            if(candidate.seat<0||candidate.network<limits[mode]||candidate.network>=limits[mode+1])continue;
+                            if(candidate.second||candidate.more||candidate.seat<0||candidate.network<limits[mode]||candidate.network>=limits[mode+1])continue;
                             available=true;
                             if(pass==0&&(candidate.start<420||candidate.finish>750||candidate.seat>20))continue;
                             if(found&&examined>=48)break;
@@ -254,12 +268,23 @@ namespace Haven
                             ok=false;
                         }
                         string shot=phase==RidePhase.Boarding?"Board":phase==RidePhase.Riding?"Ride":phase==RidePhase.Alighting?"Exit":null;
+                        if(phase==RidePhase.Riding){
+                            if(!cabinActive)Debug.LogError("Cabin failed "+label);
+                            yield return photo("Cabin"+label);
+                            preferCabin=false;
+                            yield return null;
+                        }
                         if(shot!=null)yield return photo(shot+label);
+                        preferCabin=true;
                     }
                     if(ok)Debug.Log($"QA {city} {label} six phases, manifest and selected resident {t.id}, vehicle {t.vehicle+1}, seat {t.seat+1}");
                     Close();following=subjectVisible=false;
                 }
+                yield return TransferFlight(photo,mapped);
+                if(!mapped)yield return RoomFlight(photo);
+                yield return InteriorFlight(photo,mapped);
             }finally{
+                preferCabin=true;
                 Close();following=subjectVisible=false;
                 localTime=previous;clock=light;fastDays=fast;rate=pace;
                 passengers.Dispatch(localTime*60,FastRouteRevision);

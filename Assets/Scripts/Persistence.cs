@@ -65,7 +65,7 @@ namespace Haven
                     if(Path.GetFileName(path).StartsWith("Atlas",StringComparison.OrdinalIgnoreCase))return N;
                     if(data.ids!=null)foreach(int id in data.ids)if(id>=256*256)return N;
                     return 256;
-                case 4:case 5:case 6:return N;
+                case 4:case 5:case 6:case 7:return N;
                 default:throw new InvalidDataException("Unsupported city version");
             }
         }

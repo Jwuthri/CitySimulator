@@ -19,12 +19,13 @@ namespace Haven
                 if(c.Commute<=0||c.Work==c.Home)continue;
                 if(c.Travel>=TravelMode.Bus&&(c.OutMinutes<=0||c.HomeMinutes<=0))continue;
                 int mode=1<<(int)c.Travel;
-                if((seen&mode)!=0)continue;
+                for(int j=1;j<c.LegCount;j++)mode|=1<<(int)ServiceId.Mode(c.ServiceAt(j));
+                if((seen&mode)==mode)continue;
                 if(!BuildDailyRoute(c,false,path,out int board,out int alight))continue;
                 bool transit=c.Travel>=TravelMode.Bus;
                 if(!sim.TryResident(c.Home,member,out var resident)||c.Id!=resident.Id||
                     transit!=(board>=0&&alight>board))Debug.LogError("Scheduled origin failed "+c.Id);
-                float departure=c.StartMinute-c.Outbound;
+                float departure=c.RoadArrival-c.Outbound;
                 if(c.Trip((departure-.1f)/60,out _,out _,out _)
                     ||!c.Trip((departure+.35f*c.Outbound)/60,out int from,out int to,out _)
                     ||from!=c.Home||to!=c.Destination((c.StartMinute+1)/60f)
@@ -36,11 +37,32 @@ namespace Haven
                 seenBack|=mode;
                 bool Good(bool back){
                     float duration=back?c.ReturnTime:c.Outbound;
-                    float at=(back?c.EndMinute:departure)+.36f*duration;
+                    float at=(back?c.RoadDeparture:departure)+.36f*duration;
                     float later=at+duration*.2f;
                     if(passengers.Find(c,back,out var t)){
                         at=(t.aboard+t.exit)*.5f;
                         later=(t.exit+t.clear)*.5f;
+                    }
+                    if(!transit){
+                        // The old fixed 36% and 56% samples can both fall
+                        // inside the same entrance wait. Verify identity over
+                        // the entire trip and sample a moving interval too.
+                        float first=back?c.RoadDeparture:departure;
+                        bool movingPair=false;
+                        StreetActor previous=default;
+                        for(int step=0;step<96;step++){
+                            float probe=first+duration*((step+.5f)/96f);
+                            if(!traffic.AtTime(c,probe/60,FastRouteRevision,out var test)||
+                               test.Id!=c.Id||test.Slot!=member)return false;
+                            if(test.AtEntrance && (test.Speed!=0||test.ResumeMinute<probe-.002f||
+                                test.ResumeMinute>first+duration+.002f))return false;
+                            if(!movingPair&&step>0&&previous.Speed>.01f&&test.Speed>.01f&&
+                               (test.Position-previous.Position).sqrMagnitude>=.0025f){
+                                at=probe-duration/96f;later=probe;movingPair=true;
+                            }
+                            previous=test;
+                        }
+                        if(!movingPair)return false;
                     }
                     if(!traffic.AtTime(c,at/60,FastRouteRevision,out var a)||a.Id!=c.Id||a.Slot!=member)return false;
                     if(transit&&(a.Phase!=RidePhase.Riding||a.SeatNumber!=t.seat+1||a.VehicleIndex!=t.vehicle))return false;
@@ -106,7 +128,7 @@ namespace Haven
         {
             CheckRoutes();
             for(int i=0;sim.TryScheduled(i,out var c,out int member);i++){
-                if(c.Travel!=TravelMode.Walk||c.Work<0||c.Work==c.Home||c.Commute<6)continue;
+                if(c.Employer==Kind.Clinic||c.ClinicAddress>0||c.Travel!=TravelMode.Walk||c.Work<0||c.Work==c.Home||c.Commute<6)continue;
                 float depart=c.StartMinute-c.Commute;
                 if(!traffic.AtTime(c,(depart+c.Commute*.45f)/60,FastRouteRevision,out _))continue;
                 localTime=(depart-6)/60;
@@ -114,6 +136,10 @@ namespace Haven
                 focus=goal;angle=-26;tilt=49;distance=183;PlaceCamera();
                 yield return photo("Routine");
                 yield return Press(W-277,532);
+                SetSpeed(0);
+                if(tourPlan==null||!floorActive||tourVisit!=IndoorVisit.Departure||tourOwner!=c.Id)
+                    Debug.LogError("Indoor departure failed for "+c.Id);
+                CompleteIndoor();yield return null;
                 SetSpeed(0);
                 if(panel!=Panel.Street||!following||subject.Id!=c.Id||subject.Kind!=StreetKind.Walker){
                     Debug.LogError("Follow out button failed for "+c.Id);yield break;
@@ -131,8 +157,15 @@ namespace Haven
                 if(!following)Debug.LogError("Follow camera lost after time change");
                 localTime=(c.StartMinute+.2f)/60;
                 yield return null;yield return null;
-                if(panel!=Panel.Person||subjectVisible||personId!=c.Id||c.Activity(localTime)!="At work")Debug.LogError("Routine arrival failed");
+                if(tourPlan==null||!floorActive||tourVisit!=IndoorVisit.Arrival||tourOwner!=c.Id)
+                    Debug.LogError("Indoor arrival failed for "+c.Id);
+                CompleteIndoor();yield return null;yield return null;
+                if(panel!=Panel.Person||subjectVisible||personId!=c.Id||!roomActive||c.Activity(localTime)!="At work")Debug.LogError("Routine arrival failed");
                 yield return Press(W-120,532);
+                SetSpeed(0);
+                if(tourPlan==null||!floorActive||tourVisit!=IndoorVisit.Departure||tourOwner!=c.Id)
+                    Debug.LogError("Indoor departure failed for "+c.Id);
+                CompleteIndoor();yield return null;
                 SetSpeed(0);localTime=(c.EndMinute+c.Commute*.54f)/60;
                 yield return null;yield return null;
                 if(!following||panel!=Panel.Street||subject.Id!=c.Id||c.Activity(localTime)!="Heading home")Debug.LogError("Follow home button failed");
@@ -141,7 +174,10 @@ namespace Haven
                 noticeEnd=0;yield return photo("Return");
                 localTime=(c.EndMinute+c.Commute+.1f)/60;
                 yield return null;yield return null;
-                if(panel!=Panel.Person||subjectVisible||c.Destination(localTime)!=c.Home)Debug.LogError("Routine home arrival failed");
+                if(tourPlan==null||!floorActive||tourVisit!=IndoorVisit.Arrival||tourOwner!=c.Id)
+                    Debug.LogError("Indoor arrival failed for "+c.Id);
+                CompleteIndoor();yield return null;yield return null;
+                if(panel!=Panel.Person||subjectVisible||!roomActive||c.Destination(localTime)!=c.Home)Debug.LogError("Routine home arrival failed");
                 Debug.Log("QA followed resident "+c.Id+" from departure to work and home");
                 Close();noticeEnd=0;localTime=7.92f;
                 yield break;

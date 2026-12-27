@@ -249,11 +249,16 @@ namespace Haven
             if(panel==Panel.Buses||panel==Panel.People||panel==Panel.Person){Community(x,y);return;}
             bool inspect=panel==Panel.Inspect;
             var active=panel;
-            float ht=active==Panel.Layers?434:active==Panel.Budget?538:active==Panel.Census?557:active==Panel.Goals?551:536;
+            float ht=active==Panel.Layers?434:active==Panel.Budget?538:active==Panel.Census?557:active==Panel.Goals?551:inspect&&inspectedBuilding.monument?209:536;
             Card(R(x,y,351,ht));
             var t=tiles[Max(selected,0)];
-            string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
-            int icon=active==Panel.Goals?11:active==Panel.Layers?21:active==Panel.Census?28:active==Panel.Budget?20:(int)t.kind;
+            bool monument=inspect && inspectedBuilding.monument;
+            var principal=inspect && RealRegion.Active && t.mapped && view.heights[selected]>0 && !monument
+                ? RealRegion.Current.Principal(selected):null;
+            var use=inspect && !monument ? inspectedBuilding.feature??principal:null;
+            bool shared=use!=null && principal!=null && use!=principal && (use.parts==null || use.parts!=principal.parts);
+            string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":monument?LandmarkName:use!=null?UseTitle(use):IsLandmark(selected)&&!RealRegion.Active?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
+            int icon=active==Panel.Goals?11:active==Panel.Layers?21:active==Panel.Census?28:active==Panel.Budget?20:(int)(use?.useKind??t.kind);
             Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
             Txt(R(x+54,y+15,233,34),heading,19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
@@ -333,6 +338,13 @@ namespace Haven
             }else if(active==Panel.Goals){
                 Goals(x,y);
             }else if(inspect){
+                if(monument){
+                    Row("Type","Protected landmark",Gold);
+                    Row("City",city,Mint);
+                    Rule();
+                    Txt(R(x,y,309,28),"This landmark cannot be demolished.",14,Muted);
+                    return;
+                }
                 if(RealRegion.Active&&t.mapped){
                     string street=RealRegion.Current.Street(selected);
                     Txt(R(x,y,306,24),street??"Mapped parcel   /   "+city,14,Mint,true);y+=29;
@@ -349,7 +361,12 @@ namespace Haven
                     Row(Catalog.Phase(t),t.build+" days left",Gold);
                     Fill(R(x,y,306,6),Soft,3);Fill(R(x,y,Max(2,3.06f*Catalog.Progress(t)),6),Gold,3);y+=17;
                 }
-                if(Grid.Zoned(t.kind)){
+                if(use!=null){
+                    Row("Use based on",UseSource(use),Mint);
+                    if(shared)Row("Shared lot",UseTitle(principal),Gold);
+                    else if(Grid.Zoned(t.kind))Row(t.kind==Kind.Homes?"Lot residents":"Lot jobs filled",t.people+" / "+Catalog.Capacity(t));
+                    else Row("Service radius",Catalog.Radius(t)+" lots");
+                }else if(Grid.Zoned(t.kind)){
                     Row("Level / potential",t.level+" / "+t.potential,Mint);
                     Row(t.kind==Kind.Homes?"Residents":"Filled jobs",t.people+" / "+Catalog.Capacity(t));
                 }else if(t.kind==Kind.Power||t.kind==Kind.Water)Row("Output",t.connected&&t.build==0?Catalog.Supply(t).ToString("N0"):"Offline");
@@ -371,8 +388,8 @@ namespace Haven
                 bool demolish=MayDemolish;
                 float actionWidth=demolish?170:306;
                 if(demolish && Danger(R(x+178,y+114,128,39),"Demolish")){panel=Panel.ConfirmClear;return;}
-                if(Grid.Zoned(t.kind)&&t.people>0&&Button(R(x,y+114,actionWidth,39),t.kind==Kind.Homes?"Meet residents":"Meet workers",true))ShowPerson(selected,0);
-                if((t.build>0||Grid.Zoned(t.kind)&&t.level==0)&&Button(R(x,y+114,actionWidth,39),t.build>0?"Watch construction":"Check development",true))Watch(selected);
+                if(!shared&&Grid.Zoned(t.kind)&&t.people>0&&Button(R(x,y+114,actionWidth,39),t.kind==Kind.Homes?"Meet residents":"Meet workers",true))ShowPerson(selected,0);
+                if(!shared&&(t.build>0||Grid.Zoned(t.kind)&&t.level==0)&&Button(R(x,y+114,actionWidth,39),t.build>0?"Watch construction":"Check development",true))Watch(selected);
                 if(t.kind==Kind.Road&&Button(R(x,y+114,306,39),"Plan bus lines",true))Open(Panel.Buses);
             }
         }

@@ -205,6 +205,8 @@ namespace Haven
                 SetSite(new RebuildSite(parts,fit,id),true);
                 map[id].infill=map[id].kind!=Kind.Empty;
             }
+            foreach(int owner in affectedOwners.Keys)
+                if(map[owner].mapped)map[owner]=RemainingUse(owner,map[owner]);
         }
     }
 

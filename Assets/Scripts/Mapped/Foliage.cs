@@ -105,7 +105,14 @@ namespace Haven
                 var center=p+up*(y*h)+dir*(width*(.49f+(r>>19)%13*.01f));
                 var color=Color32.Lerp(leaf,j%2==1?LeafBlue:LeafLight,.07f+(r>>5)%12*.008f);
                 Stem(g,fork+up*(j*h*.021f),center,h*.016f,h*.008f,3,bark);
-                Bough(g,center,width*(.481f+(r>>12)%14*.01f),h*(.17f+(r>>4)%59*.001f),color,r,5);
+                float radius=width*(.481f+(r>>12)%14*.01f);
+                float depth=h*(.17f+(r>>4)%59*.001f);
+                Bough(g,center,radius,depth,color,r,5);
+                if(street || (r&3)==0){
+                    var edge=center+dir*radius*.64f+up*depth*.23f;
+                    Bough(g,edge,radius*.543f,depth*.575f,color,r>>5,4);
+                    if(street && j%2==0)Sprays(g,edge,radius*.52f,depth*.55f,color,r,leaf.b>128);
+                }
             }
         }
 
@@ -123,6 +130,7 @@ namespace Haven
 
         static void Bough(Geo g,Vector3 center,float width,float height,Color32 leaf,uint seed,int sides)
         {
+            int start=g.Count;
             int angle=(int)(seed%60);
             int step=60/sides;
             var top=center+Vector3.up*height+Compass[angle]*(width*.16f);
@@ -130,6 +138,9 @@ namespace Haven
             bool blossom=leaf.b>128 || leaf.r>207;
             var shade=Color32.Lerp(leaf,blossom?C(0x922f58):LeafShadow,.56f);
             var sun=Color32.Lerp(leaf,blossom?C(0xffefdd):LeafLight,.36f);
+            // Alpha 1 is plain colour in Atlas and marks flexible foliage
+            // in the district shader. Every vertex on a face uses the same tag.
+            leaf.a=shade.a=sun.a=1;
             Vector3 a=default,b=default;
             Color32 ca=default,cb=default;
             for(int j=0;j<=sides;j++)
@@ -139,7 +150,7 @@ namespace Haven
                 var c=center+Compass[i]*(width*(.88f+(r%21)*.009f))
                      -Vector3.up*(height*(.224f+((r>>5)%19)*.013f));
                 var d=center+Compass[(i+step/2)%60]*(width*(.67f+((r>>10)%25)*.012f))
-                     +Vector3.up*(height*(.357f+((r>>15)%28)*.011f));
+                     +Vector3.up*(height*(.464f+((r>>15)%28)*.009f));
                 var cc=Color32.Lerp(shade,leaf,.42f+((r>>20)%21)*.02f);
                 var cd=Color32.Lerp(leaf,sun,((r>>25)%26)*.023f);
                 if(j>0)
@@ -151,6 +162,7 @@ namespace Haven
                 }
                 a=c;b=d;ca=cc;cb=cd;
             }
+            if(!g.low)g.SoftenFoliage(start,center);
         }
     }
 }

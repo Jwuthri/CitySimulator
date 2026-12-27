@@ -91,10 +91,11 @@ namespace Haven
             }
         }
 
-        static int WallType(int world,float top,float height,float area,uint seed)
+        static int WallType(int world,float top,float height,float area,uint seed,Entry entry)
         {
             uint r=seed%100;
-            if(height<8 && area>530) return Warehouse;
+            if((entry==Entry.Utility && top<24) || (entry==Entry.Unknown && height<8 && area>530))
+                return Warehouse;
             if(world==9 && top>25) return r<40 ? Glass : r<71 ? Office : r<84 ? Deco : Tokyo;
             if(world==7 && top<56 && r<39) return Brownstone;
             if(world==8 && top<37 && r<72) return London;
@@ -103,7 +104,8 @@ namespace Haven
             if(top>46 || (top>22 && (world==6||world==7||world==9||world==11) && r<34))
                 return (seed>>8)%100<52 || top>320 ? Glass : Office;
             if(top>23 && world==8 && r<66) return r<32 ? Glass : Office;
-            if(area>980 && world!=5 && r<45) return Office;
+            if(area>980 && world!=5 && r<45 && entry!=Entry.Home && entry!=Entry.Mixed &&
+               entry!=Entry.Civic && entry!=Entry.School) return Office;
             return Clamp(world-4,Paris,Gulf);
         }
 
@@ -156,9 +158,9 @@ namespace Haven
             center=origin+center/n;
             float size=Abs(area)*.5f;
             if(size<.06f || longest<.01f) return;
-            int style=WallType(world,top,h,size,seed);
             bool station=world==9 && StationFront(center,top);
-            if(station)style=Brownstone;
+            Entry entry=station ? Entry.Civic : EntranceFor(f);
+            int style=station ? Brownstone : WallType(world,top,h,size,seed,entry);
             int roof=RoofType(world,style,h,seed>>7);
             Color32 wall=Surface(Facades[(style-1)*8+(int)((seed>>13)&7)],style);
             if(h<2.46f) wall.a=0;
@@ -168,7 +170,8 @@ namespace Haven
             bool pitched=(roof==Zinc || roof==Clay && world!=10) && convex && size>22 && size<860 && h>5;
             // On complex Haussmann blocks the mansard uses the surveyed
             // perimeter. Only shrink convex roofs (keep all courtyards open).
-            bool garden=!station && !pitched && !mansard && size>240 && h>7 && bottom<1 &&
+            bool garden=entry!=Entry.Civic && entry!=Entry.Utility && entry!=Entry.School && entry!=Entry.Clinic &&
+                        !pitched && !mansard && size>240 && h>7 && bottom<1 &&
                         (seed>>22)%100<(world==9?16:world==10?14:world==5?5:11);
             if(garden)lid=Surface((seed&1)==0?0x6f9b56:0x55915e,Lawn);
             float rise=mansard ? Min(h*.22f,3.36f) : pitched ? Min(Min(h*.22f,3.64f),Sqrt(size)*.177f) : 0;
@@ -231,10 +234,12 @@ namespace Haven
             float length=Sqrt(longest);
             var dir=(a1-a0)/length;
             var outwards=Right(dir);
-            if(lod==Close && length>5.1f && h>4.69f && bottom<.3f)
-                Front(g,At((a0+a1)*.5f,bottom),dir,outwards,length,eave-bottom,style,seed);
-            if(lod==Mid && h>5 && bottom<.3f && length>7 && (style==Paris || style==Barcelona || seed%3==0))
-                Canopy(g,At((a0+a1)*.5f,bottom),dir,outwards,Min(length*.85f,13),seed);
+            bool marked=entry==Entry.Retail || entry==Entry.Mixed || entry==Entry.Bank ||
+                        entry==Entry.Clinic || entry==Entry.School;
+            bool entrance=marked ? length>4.1f && eave-bottom>2.82f :
+                          lod==Close && length>5.1f && (entry==Entry.Utility ? eave-bottom>2.55f : h>4.69f);
+            if(bottom<.3f && lod!=Far && entrance)
+                Front(g,At((a0+a1)*.5f,bottom),dir,outwards,length,eave-bottom,style,seed,entry,f.useDesign,lod);
             if(size<34 || h<5 || (lod==Mid && top<23 && !garden && !mansard && seed%3!=0)) return;
 
             // Place small roof equipment in the footprint's interior, including

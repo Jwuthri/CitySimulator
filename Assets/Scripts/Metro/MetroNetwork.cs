@@ -190,7 +190,7 @@ namespace Haven
                 l.Broken=false;l.Riders=l.Waiting=l.Onboard=l.Boarded=l.Entering=l.Exiting=0;
                 foreach(int id in l.stops) if(!Road(id)){l.Broken=true;break;}
                 if(!l.Broken)foreach(int id in l.stops)tiles[id].metroStop=true;
-                if(l.Broken||l.stops.Length<2){l.track=null;continue;}
+                if(l.Broken||l.stops.Length<2){sim.SetMetroStops(index,null);l.track=null;continue;}
 
                 // A new street or footbridge can alter catchments without
                 // moving any platforms. Keep the baked spline in that case.
@@ -205,6 +205,7 @@ namespace Haven
                 sim.State.MetroCost+=l.Cost;
                 sim.MetroHeadways[index]=l.Headway;
                 Reach(index);
+                sim.SetMetroStops(index,l.stops);
             }
             if(street!=null)RebuildView();
         }

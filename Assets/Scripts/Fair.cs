@@ -81,7 +81,13 @@ namespace Haven
                     for(int k=0;k<7;k++)g.Box(s*10+(k-3)*.63f,3,j*11,.63f,.55f,3.8f,k%2==0?(s==j?Red:Teal):Snow);
                     g.Tree(new Vector3(s*14,.2f,j*13),6.7f,i+j+s);
                     g.Tree(new Vector3(s*14,.2f,j*7),5.1f,i+3*j+s);
-                    g.Box(s*4,.48f,j*13,4,.76f,1.89f,C(0x599456));
+                    var bed=new Vector3(s*4,.143f,j*13);
+                    if(g.low)g.Box(bed+Vector3.up*.33f,new Vector3(4,.66f,1.89f),C(0x599456));
+                    else{
+                        MappedArt.HedgeRow(g,bed,4,.75f,1.39f,(uint)(i+s*5+j));
+                        for(int k=-2;k<=2;k++)
+                            MappedArt.Tuft(g,bed+new Vector3(k*.744f,0,-j*.878f),.56f,(uint)(i+32+k+j*7),true);
+                    }
                     g.Cylinder(new Vector3(s*5,.15f,j*9),.1f,4,C(0x375161));
                     g.Box(s*5,4.28f,j*9,.61f,.78f,.61f,C(0xffdb9a,250));
                 }

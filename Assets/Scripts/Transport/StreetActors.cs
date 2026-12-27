@@ -6,9 +6,14 @@ namespace Haven
     internal struct StreetActor
     {
         public StreetKind Kind;
+        public bool Ambulance;
+        public float ResumeMinute;
+        public bool AtEntrance=>ResumeMinute>0;
         public int Key, Id, Home, Slot, Style, Model, Line, Load, Tile;
         public int Network,VehicleIndex,SeatNumber;
         public RidePhase Phase;
+        public ParkingPhase Parking;
+        public int Bay,ParkingLot,VisitLot;
         public float Speed;
         public Vector3 Position, Forward;
         public bool Person=>Kind==StreetKind.Walker || Kind==StreetKind.Passenger;
@@ -16,7 +21,7 @@ namespace Haven
         public bool Movable=>Kind==StreetKind.Driver||Kind==StreetKind.Walker||Kind==StreetKind.Passenger||Kind==StreetKind.Bus;
         public float Height=>Person?(Style==6?1.35f:1.8f):Kind==StreetKind.Train?3.53f:Kind==StreetKind.Bus?3.1f:Kind==StreetKind.Boat?5f:Model>=6?2.32f:1.54f;
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
-        public string Caption=>Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
+        public string Caption=>Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
             Kind==StreetKind.Parked?"Parked car":StreetVehicles.Name(Model);
         public static int Look(Citizen c)=>c.Age<18?6:c.Age>=65?7:(int)(Geo.Hash((uint)c.Id)%6);
@@ -38,10 +43,10 @@ namespace Haven
     // A press latches the identity even if the subject moves before release.
     internal sealed class StreetIndex
     {
-        public readonly StreetActor[] Items;
+        public StreetActor[] Items;
         internal StreetIndex(int size=2240){Items=new StreetActor[size];}
         public int Count;
-        public void Add(StreetActor item){if(Count<Items.Length)Items[Count++]=item;}
+        public void Add(StreetActor item){if(Count==Items.Length)System.Array.Resize(ref Items,Items.Length*2);Items[Count++]=item;}
         public bool Locate(ref StreetActor target){
             for(int i=0;i<Count;i++){
                 ref StreetActor a=ref Items[i];

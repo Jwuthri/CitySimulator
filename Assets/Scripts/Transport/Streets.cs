@@ -27,6 +27,31 @@ namespace Haven
                  | (Grid.At(map,x-1,z)==Kind.Road ? W : 0);
         }
 
+        // Same direction bits as Links. A painted parking frontage needs a
+        // dropped curb and a clear apron, including on secondary lot cells.
+        internal static int Driveways(Tile[] map,int x,int z){
+            bool Access(int u,int v){
+                if(!Grid.Inside(u,v))return false;
+                int i=Footprint.Owner(map,Grid.Index(u,v));
+                return map[i].wings.site.HasParking;
+            }
+            return (Access(x,z+1)?N:0)|(Access(x+1,z)?E:0)|(Access(x,z-1)?S:0)|(Access(x-1,z)?W:0);
+        }
+
+        // One parallel bay fits beside a straight two-lane street while
+        // leaving a continuous footway. Direction is the car's heading.
+        internal static int CurbDirection(Tile[] map,int tile){
+            ref var t=ref map[tile];
+            if(t.kind!=Kind.Road || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
+               t.metroStop || Curves.Curved(t))return -1;
+            int x=tile%Grid.N,z=tile/Grid.N,mask=Links(map,x,z);
+            if(mask!=(N|S) && mask!=(E|W))return -1;
+            int drives=Driveways(map,x,z);
+            int heading=(mask==(N|S)?0:1)+((x+z)&1)*2;
+            if((drives & (1<<((heading+1)&3)))!=0)heading^=2;
+            return (drives & (1<<((heading+1)&3)))==0?heading:-1;
+        }
+
         internal static bool Intersection(int mask)
         {
             // Three or more arms.
@@ -43,6 +68,7 @@ namespace Haven
                 Curves.Draw(g,map,Grid.Index(x,z),mask);
                 return;
             }
+            int drives=Driveways(map,x,z);
             bool bridge = tile.land == Land.Sea;
             bool straight = mask == (N|S) || mask == (E|W);
             bool crossing = Intersection(mask);
@@ -64,12 +90,31 @@ namespace Haven
             {
                 g.yaw = mask == (N|S) ? 0 : 90;
                 Flat(g,-Edge,-8,Edge,8,Surface,Road);
+                int curb=CurbDirection(map,Grid.Index(x,z));
+                if(curb>=0){
+                    // The lay-by is cut into the pavement. Reserve the
+                    // pedestrian strip outside it and move street furniture.
+                    drives|=1<<((curb+1)&3);
+                    float turn=g.yaw;g.yaw=curb*90;
+                    Flat(g,Edge,-5.8f,6.04f,5.8f,Surface,Road);
+                    if(!g.low){
+                        g.Box(6.12f,.103f,0,.16f,.09f,11.6f,Curb);
+                        for(int end=-1;end<=1;end+=2){
+                            Flat(g,3.75f,end*3.2f-.065f,5.88f,end*3.2f+.065f,Paint,Line);
+                            Flat(g,3.75f,end*2.8f-.43f,3.88f,end*2.8f+.43f,Paint,Line);
+                        }
+                        for(int j=-2;j<=2;j++)Flat(g,5.77f,j*1.18f-.35f,5.88f,j*1.18f+.35f,Paint,Line);
+                    }
+                    g.yaw=turn;
+                }
                 if (!g.low)
                 {
                     for(int j=-6;j<8;j+=4)
                         Flat(g,-.078f,j-1,.078f,j+1,Paint,Median);
                     for(int s=-1;s<=1;s+=2)
                     {
+                        int side=mask==(N|S)?(s>0?E:W):(s>0?S:N);
+                        if((drives&side)!=0)continue;
                         g.Box((Edge+.12f)*s,.111f,0,.24f,.142f,16,Curb);
                         Flat(g,3.26f*s-.066f,-8,3.26f*s+.066f,8,Paint,Line);
                         if(!bridge)
@@ -81,7 +126,7 @@ namespace Haven
                         }
                     }
                 }
-                if (!bridge && tile.busMask==0 && !tile.metroStop) Boulevard(g,seed);
+                if (!bridge && tile.busMask==0 && !tile.metroStop) Boulevard(g,seed,drives);
             }
             else
             {
@@ -119,11 +164,11 @@ namespace Haven
                             g.Box(-4.08f,2.71f,5.55f,.32f,.32f,.32f,C(0xffba39,165));
                         }
                     }
-                    if(bridge) continue;
+                    if(bridge || (drives&((1<<q)|(1<<((q+1)&3))))!=0) continue;
                     if (!right && !forward)
                     {
                         Flat(g,4.55f,4.55f,7.68f,7.68f,.07f,C(0x90b865));
-                        g.Tree(new Vector3(6,.06f,6),5.1f,(int)(seed>>3)+q);
+                        MappedArt.TreeBed(g,new Vector3(6,.07f,6),5.1f,2.93f,(seed>>3)+(uint)q);
                     }
                     if(!g.low && (q==0 || (q==2 && crossing))) Light(g,5.85f,5.8f);
                 }
@@ -171,23 +216,43 @@ namespace Haven
             Flat(g,-3.25f,7.53f,-.10f,7.75f,Paint,Line);
         }
 
-        static void Boulevard(Geo g,uint seed)
+        // One source for boulevard decoration and the pedestrian clearance
+        // test. Selection includes low-detail props before their mesh is visible.
+        internal readonly struct PavementProps
+        {
+            public readonly bool bed,bench,lamp;
+            public readonly float offset;
+            public readonly uint key;
+            internal PavementProps(uint seed,int s,bool horizontal,int drives)
+            {
+                key=Hash(seed+(uint)s);
+                offset=(key&1)==0?3.8f:-3.8f;
+                int bit=horizontal?(s==0?S:N):(s==0?E:W);
+                bool clear=(drives&bit)==0;
+                bed=clear&&(key>>2)%6!=1;
+                bench=clear&&(key&3)==0;
+                lamp=clear&&s==0&&(key>>4)%3!=0;
+            }
+        }
+
+        static void Boulevard(Geo g,uint seed,int drives)
         {
             // Alternate shade trees, small planted beds and lanterns. Keep the
             // inner two metres of pavement free of obstacles for foot traffic.
             float yaw=g.yaw;
             for(int s=0;s<2;s++)
             {
+                var props=new PavementProps(seed,s,yaw!=0,drives);
                 g.yaw=yaw+s*180;
-                uint k=Hash(seed+(uint)s);
-                float offset=(k&1)==0 ? 3.8f:-3.8f;
-                if((k>>2)%6!=1)
+                uint k=props.key;
+                float offset=props.offset;
+                if(props.bed)
                 {
                     Flat(g,5.99f,offset-2.36f,7.78f,offset+2.36f,.073f,C(0x91b764));
-                    g.Tree(new Vector3(6.85f,.068f,offset),4.3f+(k%19)*.119f,(int)(k>>1));
+                    MappedArt.TreeBed(g,new Vector3(6.85f,.073f,offset),4.3f+(k%19)*.119f,4.57f,k>>1);
                 }
                 if(g.low) continue;
-                if((k&3)==0)
+                if(props.bench)
                 {
                     // Slatted wood bench facing the street.
                     for(int i=-1;i<=1;i+=2)
@@ -195,7 +260,7 @@ namespace Haven
                     g.Box(6.64f,.48f,-offset,.6f,.11f,1.87f,C(0xb7713f));
                     g.Box(6.89f,.74f,-offset,.095f,.49f,1.87f,C(0xc27f4d));
                 }
-                if(s==0 && (k>>4)%3!=0) Light(g,4.14f,-offset);
+                if(props.lamp)Light(g,4.14f,-offset);
             }
             g.yaw=yaw;
         }

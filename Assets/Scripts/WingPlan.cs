@@ -27,14 +27,14 @@ namespace Haven
     // Blittable, value-owned data. Drafts, undo snapshots, saves and ECS jobs
     // must never alias a mutable list of wings.
     [System.Serializable]
-    public struct WingPlan
+    public partial struct WingPlan
     {
         public const int Limit=6;
         public int a,b,c,d,e,f;
         public bool Custom=>a!=0;
         public int Count=>f!=0?6:e!=0?5:d!=0?4:c!=0?3:b!=0?2:a!=0?1:0;
-        public int Key=>unchecked(a*486187739^b*1031^c*65537^d*16777619^e*257^f);
-        public bool Same(WingPlan other)=>a==other.a && b==other.b && c==other.c && d==other.d && e==other.e && f==other.f;
+        public int Key=>unchecked(a*486187739^b*1031^c*65537^d*16777619^e*257^f^site.Key);
+        public bool Same(WingPlan other)=>a==other.a && b==other.b && c==other.c && d==other.d && e==other.e && f==other.f && site.Same(other.site);
         public BuildingWing this[int i]{
             get=>BuildingWing.Decode(i==0?a:i==1?b:i==2?c:i==3?d:i==4?e:f);
             set{
@@ -49,14 +49,26 @@ namespace Haven
             return true;
         }
         public bool Valid(){
-            for(int i=0;i<Count;i++)if(!Allows(i,this[i]))return false;
+            if(site.parkingAngle>2 || site.floors>BuildingWing.MaxFloors || !site.Active && !site.Same(default))return false;
+            for(int i=0;i<Count;i++){
+                var w=this[i];
+                if(!Allows(i,w))return false;
+                if(site.Active)for(int z=w.z;z<w.Back;z++)for(int x=w.x;x<w.Right;x++)
+                    if(site[x,z]!=SiteUse.Grass)return false;
+            }
             return true;
         }
+        public Rect Entrance(float width,float depth){
+            int main=0;
+            for(int i=1;i<Count;i++)
+                if(this[i].z<this[main].z || this[i].z==this[main].z && this[i].w>this[main].w)main=i;
+            return this[main].Rect(width,depth);
+        }
         public int Tallest{
-            get{int n=0;for(int i=0;i<Count;i++)n=Max(n,this[i].floors);return n;}
+            get{int n=site.Units>0?site.floors:0;for(int i=0;i<Count;i++)n=Max(n,this[i].floors);return n;}
         }
         public int Units{
-            get{int n=0;for(int i=0;i<Count;i++){var r=this[i];n+=r.w*r.d*r.floors;}return n;}
+            get{int n=site.Units;for(int i=0;i<Count;i++){var r=this[i];n+=r.w*r.d*r.floors;}return n;}
         }
         public int Area(Tile t)=>RoundToInt(Units*((16*t.Width-2)*(16*t.Depth-2)/256f));
         public static float Pitch(Kind k)=>k==Kind.Industry?4.5f:3.22f;

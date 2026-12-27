@@ -20,7 +20,7 @@ public static class Ship
     [MenuItem("Tidehaven/Build Mac player")]
     public static void Mac()
     {
-        const string output="Build/Atlas-0.3.3";
+        const string output="Build/Atlas-0.3.4";
         Directory.CreateDirectory(output);
         const string scenePath="Assets/Scenes/Port Azure.unity";
         if(!File.Exists(scenePath)){
@@ -32,7 +32,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.3.3";
+        PlayerSettings.bundleVersion="0.3.4";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;

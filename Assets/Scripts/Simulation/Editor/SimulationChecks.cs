@@ -10,6 +10,9 @@ namespace Haven
         [MenuItem("Tidehaven/Verify simulation")]
         public static void Run()
         {
+            WorkforceChecks();
+            EmergencyDepartment();
+            ClinicVisits();
             BridgeCoverage();
             FirstNeighborhood();
             ResidentsAndBuses();
@@ -17,6 +20,8 @@ namespace Haven
             MunicipalGrid();
             RailService();
             JointServices();
+            Transfers();
+            TransferChecks.Run();
             MixedRetirement();
             StarterCity();
             if (System.IO.File.Exists(Region(5)) && System.IO.File.Exists(Region(9))) MappedRegions();
@@ -26,6 +31,120 @@ namespace Haven
         static void Check(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException("Haven simulation check failed. " + message);
+        }
+
+        static void WorkforceChecks()
+        {
+            const int n=16,home=7*n+5,work=home+1;
+            var map=new Tile[n*n];
+            for(int x=2;x<12;x++)map[8*n+x].kind=Kind.Road;
+            map[home]=new Tile{kind=Kind.Homes,mapped=true,people=3,level=4};
+            map[work]=new Tile{kind=Kind.Shops,mapped=true,level=1};
+            map[home+2*n].kind=Kind.Power;
+            map[work+2*n].kind=Kind.Water;
+            var people=new CitizenRecord[3];
+            for(int i=0;i<3;i++)people[i]=new CitizenRecord{Id=i+1,Home=home,Work=work,
+                BirthDay=-28*360,Health=92,Leisure=80,Career=new Career{Field=Kind.Shops,
+                Practice=i==0?29:200,Strain=i==2?55:0}};
+            using var city=new CitySim(map,n,new CityState{Citizens=people});
+            Citizen Get(int id){Check(city.TryCitizen(id,out var c),"Worker lookup");return c;}
+            var a=Get(1);var b=Get(2);var c=Get(3);
+            var report=city.Report(work);var crew=report.Crew;
+            Check(c.Absent && c.Commute==0 && c.Productivity==0 && !c.Working(c.ShiftStart),"Rest shift");
+            Check(a.Productivity<b.Productivity && b.Working(b.ShiftStart) && !b.Working(b.ShiftStart+480),"Training and shift boundaries");
+            Check(crew.Output==a.Productivity+b.Productivity && crew.Absent==1 && crew.Hired==3 &&
+                crew.Output+crew.TrainingLoss+crew.PayLoss+crew.FatigueLoss+100*(crew.Vacancies+crew.Absent)==crew.Positions*100,"Efficiency balance");
+            Check(report.Payroll==a.Salary+b.Salary+c.Salary && report.ServiceLimit==crew.Output*18/100,"Payroll and service limit");
+            city.Refresh();Check(Get(1).Career.Practice==29 && Get(3).MissedDays==1,"Duplicate shift");
+            city.Step();
+            Check(Get(1).Qualified && Get(1).Salary>a.Salary && !Get(3).Absent && Get(3).MissedDays==1,"Training and recovery");
+            var checkpoint=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
+            using var copy=new CitySim((Tile[])map.Clone(),n,checkpoint);
+            Check(copy.Report(work).Crew.Equals(city.Report(work).Crew),"Reloaded team");
+            for(int i=0;i<30;i++){city.Step();copy.Step();}
+            Check(Get(3).MissedDays==0 && copy.TryCitizen(3,out var replay) && replay.Career.Equals(Get(3).Career),"Absence rollover and replay");
+        }
+
+        static void EmergencyDepartment()
+        {
+            const int n=16, home=7*n+5, clinic=home+1;
+            var map=new Tile[n*n];
+            for(int x=2;x<12;x++)map[8*n+x].kind=Kind.Road;
+            map[home]=new Tile{kind=Kind.Homes,people=8,level=4};
+            map[clinic]=new Tile{kind=Kind.Clinic,design=1};
+            map[home+2*n].kind=Kind.Power;
+            map[clinic+2*n].kind=Kind.Water;
+            var people=new CitizenRecord[8];
+            for(int i=0;i<8;i++)people[i]=new CitizenRecord{Id=i+1,Home=home,Work=i<3?clinic:-1,
+                BirthDay=i<3?-30*360:-70*360,Health=80,Leisure=80,
+                Career=new Career{Field=Kind.Clinic,Practice=200}};
+            Handover Case(int slot,Acuity level,int call,int start=Visit.Pending){
+                var v=new Visit{Priority=level,Travel=5,Call=call,Dispatch=call,Arrival=call+5,
+                    Start=start,Finish=start==Visit.Pending?Visit.Pending:start+30,Leave=start==Visit.Pending?Visit.Pending:start+30};
+                if(v.Emergency)v.Arrival=v.Dispatch=Visit.Pending;
+                return new Handover{Slot=slot,Id=slot+1,Address=clinic+1,Visit=v};
+            }
+            var cases=new[]{Case(3,Acuity.Routine,-30,-5),Case(4,Acuity.Routine,-20),
+                Case(5,Acuity.Critical,-8),Case(6,Acuity.Critical,-4),Case(7,Acuity.Urgent,-12)};
+            using var sim=new CitySim(map,n,new CityState{Citizens=people,HospitalCases=cases});
+            Citizen Person(int id){Check(sim.TryCitizen(id,out var person),"Missing emergency patient");return person;}
+            Check(Person(1).Working(500)&&Person(2).Working(1439)&&Person(3).Working(0),"Shift continuity");
+            var first=Person(6).Visit;var second=Person(7).Visit;
+            Check(first.Dispatch==0 && first.Arrival==16 && second.Dispatch==26,"Ambulance turnaround");
+            Check(first.Start==25 && second.Start==115 && Person(8).Visit.Start==205 && Person(5).Visit.Start==250,"Triage order");
+            Check(first.Bed>0 && second.Bed>0 && first.Bed!=second.Bed && second.Leave>first.Leave,"Bed allocation");
+            Check(second.Loss(120)>first.Loss(120) && second.Risk(80,120)>first.Risk(80,120),"Delay deterioration");
+            Check(Person(6).RoadTrip(.05f,out int from,out int to,out _) && from==clinic && to==home,"Ambulance response route");
+            sim.Refresh();
+            Check(Person(7).Visit.Equals(second) && Person(7).Health==80,"Refresh changed care");
+            sim.Step();
+            Check(sim.Report(clinic).Yesterday.Starts==4,"Admissions history");
+            Check(Person(5).Health<80,"Wait harm not applied");
+        }
+
+        static void ClinicVisits()
+        {
+            const int n = 16, home = 7*n+5, clinic = home+1;
+            var map = new Tile[n*n];
+            for (int x=2; x<12; x++) map[8*n+x].kind = Kind.Road;
+            map[home] = new Tile { kind=Kind.Homes, people=192, level=5 };
+            map[clinic] = new Tile { kind=Kind.Clinic, design=1 };
+            map[home+n*2].kind = Kind.Power;
+            map[clinic+n*2].kind = Kind.Water;
+            var people = new CitizenRecord[192];
+            for (int i=0; i<people.Length; i++)
+                people[i] = new CitizenRecord { Id=i+1, Home=home, Work=i==0?clinic:-1, BirthDay=(i==0?-30:-70)*360 };
+            using var sim = new CitySim(map,n,new CityState { Citizens=people });
+            Check(map[clinic].jobs==1 && Catalog.Rooms(map[clinic])==2 && sim.TryWorker(clinic,0,out var worker)
+                && worker.StartMinute==480 && worker.EndMinute==960,"Clinic shift");
+            Check(sim.TryWorker(clinic,0,out var simWorker),"Assigned clinician");
+            int treated=0,waiting=0,delayed=0;
+            var busy=new bool[1600];
+            for(int i=1;i<people.Length;i++){
+                if(!sim.TryResident(home,i,out var c)||c.ClinicLot!=clinic)continue;
+                var v=c.Visit;
+                if(v.Start==Visit.Pending){waiting++;continue;}
+                Check(v.Start>=v.Arrival && v.Start>=480 && v.Start<960 && v.Finish==v.Start+v.Duration+5*(Math.Max(0,90-simWorker.Productivity)/10),"Clinic timing");
+                for(int m=v.Start;m<v.Finish;m++){
+                    Check(!busy[m],"Double booking");
+                    busy[m]=true;
+                }
+                if(v.Loss(1440)>0)delayed++;
+                treated++;
+            }
+            Check(treated>0 && waiting>0 && delayed>0,"Clinic saturation");
+            sim.Step();
+            var snapshot=sim.CaptureState();
+            Check(snapshot.HospitalCases.Length>0,"Midnight handover");
+            using(var replay=new CitySim((Tile[])map.Clone(),n,snapshot)){
+                foreach(var h in snapshot.HospitalCases)
+                    Check(sim.TryCitizen(h.Id,out var a)&&replay.TryCitizen(h.Id,out var b)&&a.Visit.Equals(b.Visit),"Visit replay");
+            }
+            map[clinic+n*2]=default;
+            sim.Refresh();
+            Check(map[clinic].jobs==0 && !sim.TryWorker(clinic,0,out _),"Clinic outage");
+            for(int i=0;i<map[home].people;i++)
+                Check(sim.TryResident(home,i,out var c) && (c.ClinicLot!=clinic || c.CareStart<0 || c.CareStart==Visit.Pending),"Unstaffed treatment");
         }
 
         static void BridgeCoverage()
@@ -109,7 +228,7 @@ namespace Haven
             using var sim = new CitySim(map, n, new CityState { Day = 112 });
             var initial = sim.Stats;
             Check(initial.Children + initial.Adults + initial.Seniors == 108, "Legacy save was not populated.");
-            Check(initial.Employed == map[work].people && initial.Employed == initial.Adults, "Individual hiring failed.");
+            Check(initial.Employed == map[work].people + map[11*n+2].jobs + map[11*n+4].jobs && initial.Employed == initial.Adults, "Individual hiring failed.");
             Check(sim.TryResident(home, 0, out Citizen first) && first.Income == "Low", "Income tier was ignored.");
             var names = new System.Collections.Generic.HashSet<string>();
             for (int i = 0; i < 108; i++)
@@ -133,7 +252,7 @@ namespace Haven
                 "Resident identity or birthday changed incorrectly.");
             map[work] = default;
             sim.Refresh();
-            Check(sim.Stats.Employed == 0 && sim.Stats.BusRiders == 0, "A demolished business retained workers.");
+            Check(sim.Stats.Employed == map[11*n+2].jobs + map[11*n+4].jobs && sim.Stats.BusRiders == 0 && !sim.TryWorker(work,0,out _), "A demolished business retained workers.");
         }
 
         static void Construction()

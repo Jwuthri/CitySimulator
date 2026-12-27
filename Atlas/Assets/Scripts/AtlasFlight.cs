@@ -35,6 +35,18 @@ namespace Haven
                 rate=1;
                 var r=RealRegion.Current;
                 Debug.Log($"Atlas loaded {city} in {load:F2}s, {r.buildingCount} polygons, {sim.Stats.Population} residents, {sim.Stats.Employed} workers, {sim.Stats.BusRiders} bus, {sim.Stats.MetroRiders} metro, {sim.Stats.TrainRiders} train, routes {rail.Lines[0].stops.Length}/{rail.Lines[4].stops.Length}, active {rail.Lines[0].Active}/{rail.Lines[4].Active}");
+                int typed=0,estimates=0,schools=0,clinics=0;
+                foreach(var chunk in r.regions)if(chunk!=null)foreach(var f in chunk){
+                    if(f.type!=1)continue;
+                    typed++;
+                    if(f.useSource==1)estimates++;
+                    if(f.useKind==Kind.School)schools++;
+                    if(f.useKind==Kind.Clinic)clinics++;
+                    if(f.useSource==0 || f.parts!=null && (f.useKind!=f.parts[0].useKind || f.useDesign!=f.parts[0].useDesign))
+                        Debug.LogError("Atlas inconsistent use failed at "+f.tile);
+                }
+                Debug.Log($"Atlas {city} typed {typed}, estimated {estimates}, school {schools}, medical {clinics}");
+                if(schools==0 || clinics==0 || sim.Stats.Unserved>0)Debug.LogError("Atlas failed service check "+city);
                 if(r.buildingCount<20000||sim.Stats.Population<20000||!buses.Lines[0].Active||!rail.Lines[0].Active||!rail.Lines[4].Active)Debug.LogError("Atlas failed region validation "+city);
                 if((id==5 || id==8) && traffic.VesselCount==0)Debug.LogError("Atlas failed to route river traffic in "+city);
                 Debug.Log($"Atlas water routes in {city}: {traffic.VesselCount}");

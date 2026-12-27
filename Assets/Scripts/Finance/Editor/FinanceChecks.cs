@@ -22,7 +22,7 @@ namespace Haven
             {
                 map[At(x,y)]=new Tile {kind=kind,design=design,income=tier,people=people,level=level};
             }
-            // The first district initially has no employers. The second has a
+            // The first district has only civic employers. The second has a
             // large commercial center and a workforce with room for mortgages.
             for(int r=10;r<=20;r+=10)
             {
@@ -33,6 +33,7 @@ namespace Haven
                 Put(6,r+1,Kind.Clinic);
             }
             int apartment=At(8,11),condo=At(8,21);
+            Put(7,11,Kind.Homes,2,2,40,3); // Fill civic posts before the aid test household.
             Put(8,11,Kind.Homes,2,2,18);
             Put(8,21,Kind.Homes,3,3,42,3);
             Put(9,21,Kind.Homes,3,3,42,3);

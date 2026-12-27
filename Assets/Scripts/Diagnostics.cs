@@ -24,6 +24,46 @@ namespace Haven
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
             yield return Photo("Arrival");
+            // Exercise the live clock and its menu without changing user preferences.
+            float startHour=localTime;
+            int startDay=wallet.Day;
+            yield return Press(264,53);
+            bool timeOk=rate==0 && dayMinutes==24;
+            localTime=8.5f;TickClock(.1f);
+            timeOk &= localTime==8.5f;
+            yield return Press(65,115);
+            timeOk &= panel==Panel.City;
+            yield return Photo("DayLength");
+            for(int i=0;i<DayLengths.Length;i++){
+                yield return Press(W/2-186.5f+155+63*i,(H-CityMenuHeight)*.5f+483);
+                timeOk &= dayMinutes==DayLengths[i] && !fastDays;
+                SetSpeed(1);TickClock(.1f);
+                timeOk &= localTime==8.5f;
+                SetSpeed(0);
+            }
+            Close();
+            foreach(int minutes in DayLengths){
+                SetDayLength(minutes);
+                for(int speed=1;speed<=3;speed++){
+                    SetSpeed(speed);
+                    localTime=8.5f;
+                    for(int frame=0;frame<900;frame++)TickClock(1f/90);
+                    timeOk &= Mathf.Abs((localTime-8.5f)*60-240f*Rates[speed]/minutes)<.001f;
+                }
+            }
+            SetDayLength(24);SetSpeed(1);localTime=8.5f;
+            for(int frame=0;frame<600;frame++)TickClock(1f/60);
+            timeOk &= ClockText((int)(localTime*60))=="08:40" && wallet.Day==startDay;
+            SetSpeed(0);yield return Press(160,115);
+            timeOk &= fastDays;
+            SetSpeed(1);localTime=0;
+            for(int frame=0;frame<5;frame++)TickClock(.1f);
+            timeOk &= Mathf.Abs(localTime-12)<.0001f;
+            SetSpeed(0);yield return Press(160,115);
+            timeOk &= !fastDays;
+            localTime=startHour;SetSpeed(1);
+            if(!timeOk)Debug.LogError("QA city clock failed");
+            else Debug.Log("QA clock passed: 08:30 to 08:40 in 10s, pause, menu freeze, four day lengths, 1x/3x/8x and fast days");
             quick=true;yield return Photo("Fast"); quick=false;rate=1;
             float before=Time.realtimeSinceStartup;
             for(int i=0;i<90;i++)yield return null;
@@ -40,6 +80,12 @@ namespace Haven
             rate=0;
             localTime=7.92f;noticeEnd=0;angle=-24;tilt=27;distance=142;focus=Grid.Pos(55,53)+Vector3.up*7;PlaceCamera();
             yield return Photo("Center");
+            focus=Grid.Pos(54,55)+Vector3.up*2;
+            angle=-9;tilt=51;distance=27;PlaceCamera();view.Rebuild(true);
+            yield return Photo("Garden");
+            angle=0;tilt=15;distance=12;PlaceCamera();
+            yield return Photo("GardenWalk");
+            focus=Grid.Pos(55,53)+Vector3.up*7;angle=-24;tilt=27;distance=142;PlaceCamera();
             // Use the same world-space picking and popup actions as Inspect.
             void SyncStreet(){
                 angle=goalAngle;tilt=goalTilt;distance=goalDistance;focus=goal;PlaceCamera();
@@ -79,7 +125,9 @@ namespace Haven
                 }else FollowStreet();
                 yield return Photo(kind==StreetKind.Bus?"Coach":kind==StreetKind.Walker?"Sidewalk":"Driver");
                 if(kind==StreetKind.Walker){
-                    yield return Press(W-200,648);
+                    // The right side opens Happiness in both layouts, including
+                    // when Watch boarding or Skip wait occupies the left side.
+                    yield return Press(W-118,648);
                     if(!explainMood||!sim.TryCitizen(personId,out var profile)||profile.MoodScore!=profile.Happiness)Debug.LogError("Mood detail failed");
                     yield return Photo("Happiness");
                     yield return Press(W-280,572);
@@ -112,7 +160,7 @@ namespace Haven
                         yield return Photo("Neighbors");
                         yield return Press(W-110,182);
                         if(!rosterJobs||occupants.Count!=tiles[lot].jobs)Debug.LogError("Shop staff roster failed");
-                        yield return Press(W-280,182);
+                        ListOccupants(false);
                         if(panel==Panel.Occupants){
                             int chosenMember=occupants[0].Id;
                             yield return Press(W-237,270);
@@ -229,7 +277,7 @@ namespace Haven
             UndoEdit();UndoEdit();railIndex=0;
             if(wallet.Money!=funds)Debug.LogError("Metro refund failed");
             FindRider(-1);
-            if(panel!=Panel.Person||!sim.TryCitizen(personId,out var metroRider)||metroRider.Travel!=TravelMode.Metro)
+            if(panel!=Panel.Person||!sim.TryCitizen(personId,out var metroRider)||!UsesMode(metroRider,TravelMode.Metro))
                 Debug.LogError("Metro rider lookup failed");
             else{
                 localTime=(metroRider.StartMinute-metroRider.Outbound*.44f)/60;
@@ -387,7 +435,7 @@ namespace Haven
             ok &= tool==1;
             yield return Press(120,49);
             ok &= panel==Panel.City;
-            float height=(HasLegacy||HasWorkshop?567:527)+(HasPrevious("Urban")||HasPrevious("Atlas")?42:0);
+            float height=CityMenuHeight;
             yield return Press(W/2,(H-height)*.5f+283);
             ok &= panel==Panel.New;
             if(!ok)Debug.LogError("QA failed HUD controls, rate "+rate+", panel "+panel+", tool "+tool+", transit "+wallet.TransitPass);
@@ -491,6 +539,19 @@ namespace Haven
                 Debug.Log($"QA Eastbank street view {fps:F1} FPS over 135 frames, resident {personId} moved {travel:F2}m");
                 rate=0;
                 yield return Photo("StreetLevel");
+            }
+            Close();Open(Panel.New);
+            yield return Press(W/2+234,H/2-251);
+            yield return Press(W/2+214,H/2+184);
+            if(citySelection!=15)Debug.LogError("Crossbay selection failed");
+            yield return Press(W/2+252,H/2+245);
+            SetSpeed(0);noticeEnd=0;
+            if(city!="Crossbay"||sim.Stats.MultiTransferRiders==0)Debug.LogError($"Crossbay startup failed, {sim.Stats.Population} people, {sim.Stats.TransferRiders} transfers, {sim.Stats.MultiTransferRiders} double");
+            else{
+                Debug.Log($"QA Crossbay {sim.Stats.Population} residents, {sim.Stats.MultiTransferRiders} double transfers");
+                yield return Photo("Crossbay");
+                CheckRideSeats();CheckWalks(false);
+                yield return TransferFlight(Photo,false);
             }
             Debug.Log("QA finished");
             Application.Quit();

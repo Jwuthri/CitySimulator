@@ -73,16 +73,18 @@ namespace Haven
             }else{
                 for(int i=0;i<4;i++)Entry(i+1,i,y+32);
                 Entry(0,0,y+223);Entry(5,1,y+223);Entry(6,2,y+223);Entry(7,3,y+223);
-                Txt(R(x,y+386,716,21),"Original interpretations of world cities, plus two blank maps and a 100,000-person scenario.",12,Muted);
+                Txt(R(x,y+383,416,23),"Try two transfers on one ticket in Crossbay.",14,Muted);
+                if(Button(R(x+425,y+379,305,28),"Crossbay    ·    Bus → Train → Metro",citySelection==15))citySelection=15;
             }
             y+=413;
             Fill(R(x,y,729,1),Line);
             Txt(R(x,y+24,401,38),"Starting a city replaces your unsaved progress.",14,Muted);
             if(Button(R(x+399,y+21,92,42),"Cancel"))Close();
-            string label=mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
+            string label=citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
             if(Button(R(x+504,y+21,225,42),"Start "+label,true)){
                 int id=citySelection;
-                if(id>=8)StartCoroutine(LaunchRegion(id-3));
+                if(id==15)Begin(false,Crossbay());
+                else if(id>=8)StartCoroutine(LaunchRegion(id-3));
                 else if(id==7)Begin(false,Eastbank());
                 else Begin(id<=4,null,id==6,id>0&&id<5?id:0);
             }

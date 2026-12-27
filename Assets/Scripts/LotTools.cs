@@ -146,6 +146,7 @@ namespace Haven
             if(t.level==0 && Zoned(t.kind))t.level=1;
             if(Catalog.Mixed(t))return Catalog.Capacity(t)+" people  ·  "+Catalog.JobCapacity(t)+" jobs";
             if(Zoned(t.kind))return Catalog.Capacity(t).ToString("N0")+(t.kind==Kind.Homes?" residents":" jobs");
+            if(t.kind==Kind.Clinic)return Catalog.Rooms(t)+" rooms  ·  "+Catalog.Beds(t)+" beds";
             if(Catalog.Supply(t)>0)return Catalog.Supply(t).ToString("N0")+" units";
             return "Service radius   "+Catalog.Reach(t,wallet.Outreach)+" tiles";
         }

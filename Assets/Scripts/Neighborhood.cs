@@ -81,7 +81,7 @@ namespace Haven
             bool worker=asWorker||tiles[lot].kind!=Kind.Homes;
             bool exists=!worker?sim.TryResident(lot,slot,out c):sim.TryWorker(lot,slot,out c);
             if(!exists){Notify("This person has moved");return;}
-            explainMood=false;personLot=lot;personSlot=slot;personId=c.Id;workerProfile=worker;
+            roomRequested=false;explainMood=false;personLot=lot;personSlot=slot;personId=c.Id;workerProfile=worker;
             if(panel!=Panel.Person)Open(Panel.Person);
             GoToLot(c.Home,268);
         }
@@ -90,7 +90,7 @@ namespace Haven
             for(int n=0;n<Count;n++){
                 int i=(start+n)%Count;
                 if(tiles[i].kind!=Kind.Homes||tiles[i].people<=0)continue;
-                for(int p=0;p<tiles[i].people;p++)if(!byBus||sim.TryResident(i,p,out Citizen c)&&c.Travel==mode){ShowPerson(i,p);return;}
+                for(int p=0;p<tiles[i].people;p++)if(!byBus||sim.TryResident(i,p,out Citizen c)&&UsesMode(c,mode)){ShowPerson(i,p);return;}
             }
             Notify(byBus?"No "+mode.ToString().ToLower()+" commuters yet":"No residents yet");
         }
@@ -98,15 +98,17 @@ namespace Haven
             var active=panel;
             bool transit=active==Panel.Buses,person=active==Panel.Person;
             var s=sim.Stats;
-            Card(R(x,y,351,transit?564:person?577:539));
+            Card(R(x,y,351,transit?564:person?577:610));
             Icon(transit?33:19,x+32,y+32,24,Mint);
-            Txt(R(x+54,y+14,240,36),transit?"Bus network":person?"Resident profile":"Population",19,White,true);
+            bool floor=person&&CanOpenFloor();
+            Txt(R(x+54,y+14,240,36),transit?"Bus network":person?"Resident profile":"Population",floor?16:19,White,true);
+            if(floor&&FloorShortcut(x,y))return;
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);
             x+=22;y+=76;
             void Row(string label,string value,Color? c=null){
                 Txt(R(x,y,152,24),label,14,Muted);
-                Txt(R(x+115,y,191,24),value,14,c??White,true,2);y+=28;
+                Txt(R(x+102,y,204,24),value,value.Length>29?10:value.Length>22?12:14,c??White,true,2);y+=28;
             }
             void Rule(){Fill(R(x,y+6,306,1),Line);y+=18;}
             void Bar(string label,int v){
@@ -129,12 +131,16 @@ namespace Haven
                 Row("Take the bus",s.BusRiders.ToString("N0"));
                 Row("Take the metro",s.MetroRiders.ToString("N0"));
                 Row("Take a train",s.TrainRiders.ToString("N0"));
+                Row("1 / 2 changes",(s.TransferRiders-s.MultiTransferRiders).ToString("N0")+"  /  "+s.MultiTransferRiders.ToString("N0"),Gold);
                 Row("Average trip",s.AverageCommute+" min");
                 y+=16;
-                if(Button(R(x,y,306,40),"Meet a resident",true))Browse();
+                if(Button(R(x,y,148,40),"Meet a resident"))Browse();
+                if(Button(R(x+158,y,148,40),"Follow transfer",true))WatchLine(-1,true);
                 if(Button(R(x,y+49,98,40),"Bus rider"))Browse(true);
                 if(Button(R(x+104,y+49,98,40),"Metro rider"))Browse(true,TravelMode.Metro);
                 if(Button(R(x+208,y+49,98,40),"Train rider"))Browse(true,TravelMode.Train);
+                if(Button(R(x,y+98,148,40),"Visit wings"))VisitOccupant();
+                if(Button(R(x+158,y+98,148,40),"Watch parking"))FindParkingArrival();
                 return;
             }
             if(!sim.TryCitizen(personId,out var c)){
@@ -143,7 +149,16 @@ namespace Haven
                 return;
             }
             Portrait(x,y,55,StreetActor.Look(c));
-            Txt(R(x+67,y,240,31),c.Name,19,White,true);
+            if(c.Work>=0){
+                var employment=R(x+61,y,245,55);
+                if(employment.Contains(mouseUI))Fill(employment,Soft,7);
+                Txt(R(x+278,y,24,31),"›",17,Mint,true,2);
+                if(Action(employment,"Open employment record")){
+                    roomRequested=false;selected=c.Work;ListOccupants(true);
+                    employeeId=c.Id;workTab=0;GoToLot(selected);return;
+                }
+            }
+            Txt(R(x+67,y,220,31),c.Name,19,White,true);
             Txt(R(x+67,y+31,240,23),c.Age+"   ·   "+c.Occupation+"   ·   "+c.Income+" income",12,Muted);
             y+=65;
             Row(ClockText((int)(localTime*60))+"   Local time",ActivityAt(c),Mint);
@@ -151,17 +166,23 @@ namespace Haven
             Rule();
             Bar("Happiness",c.Happiness);Bar("Health",c.Health);Bar("Leisure",c.Leisure);
             Rule();
-            int dest=c.Work>=0?c.Work:c.School>=0?c.School:c.Park;
+            int dest=c.Daytime;
             Row("Daily trip",c.Commute==0?"Stays home":(c.Travel>=TravelMode.Bus&&c.OutMinutes==0?"Walk":CommuteService(c))+"   ·   "+c.Outbound+" min");
-            Row("Out  /  Return",dest<0?"At home":ClockText(c.StartMinute-c.Outbound)+"  /  "+ClockText(c.EndMinute));
+            if(c.ClinicLot>=0)Row("Care status",c.Visit.Status((int)(localTime*60)),Gold);
+            else Row("Out  /  Return",dest<0?"At home":ClockText(c.RoadArrival-c.Outbound)+"  /  "+ClockText(c.RoadDeparture));
             y+=7;
-            if(Button(R(x,y,95,35),"Home"))GoToLot(c.Home);
-            if(Button(R(x+105,y,96,35),"Locate")){goal=PersonPosition();goalTilt=53;goalDistance=182;}
-            if(Button(R(x+211,y,95,35),c.Work>=0?"Work":c.School>=0?"School":"Park")&&dest>=0)GoToLot(dest);
+            bool indoors=CanViewRoom(c,localTime);
+            float w=indoors?72:98;
+            if(Button(R(x,y,w,35),"Home")){roomRequested=false;GoToLot(c.Home);}
+            if(Button(R(x+w+6,y,w,35),"Locate")){roomRequested=false;goal=PersonPosition();goalTilt=53;goalDistance=182;}
+            if(Button(R(x+2*w+12,y,w,35),c.ClinicAddress>0?"Clinic":c.Work>=0?"Work":c.School>=0?"School":"Park")&&(dest>=0||c.Work>=0)){roomRequested=false;GoToLot(dest>=0?dest:c.Work);}
+            if(indoors&&Button(R(x+234,y,72,35),roomActive?"Outside":"Inside",true))roomRequested=!roomActive;
             y+=44;
-            if(c.Commute>0&&dest!=c.Home){
-                if(Button(R(x,y,148,36),"Follow out",true)){FollowRoutine(c,false);return;}
-                if(Button(R(x+158,y,148,36),"Follow home",true)){FollowRoutine(c,true);return;}
+            if(c.ClinicLot>=0){
+                if(Button(R(x,y,306,36),"Patient timeline",true)){roomRequested=false;selected=c.ClinicLot;OpenCare(1,c.Id);return;}
+            }else if(c.Commute>0&&dest>=0){
+                if(Button(R(x,y,148,36),dest==c.Home?"Downstairs":"Follow out",true)){FollowRoutine(c,false);return;}
+                if(Button(R(x+158,y,148,36),dest==c.Home?"Upstairs":"Follow home",true)){FollowRoutine(c,true);return;}
                 if(R(x,y,306,36).Contains(mouseUI))tip="Join this trip now or advance to its next departure";
             }else Txt(R(x,y,306,36),dest==c.Home?"Works in this building":"No trips scheduled",14,Muted,false,1);
             y+=46;

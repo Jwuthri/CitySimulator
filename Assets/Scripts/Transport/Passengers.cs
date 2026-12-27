@@ -7,16 +7,19 @@ using static Haven.Grid;
 
 namespace Haven
 {
-    internal enum RidePhase : byte { None, ToStop, Waiting, Boarding, Riding, Alighting, LastWalk }
+    internal enum RidePhase : byte { None, ToStop, Waiting, Boarding, Riding, Alighting, LastWalk, Transfer }
 
     internal struct Ticket
     {
         public int id,member,home,network,vehicle,seat,from,to;
+        public byte leg;
+        public bool back,more;
+        public bool second => leg>0;
         public float start,queue,doors,enter,aboard,arrive,exit,clear,finish;
         public RidePhase Phase(float minute)
         {
             if(minute<start||minute>=finish)return RidePhase.None;
-            if(minute<queue)return RidePhase.ToStop;
+            if(minute<queue)return second?RidePhase.Transfer:RidePhase.ToStop;
             if(minute<enter)return RidePhase.Waiting;
             if(minute<aboard)return RidePhase.Boarding;
             if(minute<exit)return RidePhase.Riding;
@@ -32,6 +35,7 @@ namespace Haven
         internal const int M=BusNetwork.LineCount,S=M+MetroNetwork.LineCount,R=S+RailNetwork.Modes,Services=S+RailNetwork.LineCount;
         const int Minutes=12,Buckets=1440/Minutes;
         readonly CitySim sim;
+        internal Func<Vector3,Vector3,Vector3> SafePlatform;
         readonly BusNetwork buses;
         readonly MetroNetwork metro;
         readonly RailNetwork rail;
@@ -63,13 +67,37 @@ namespace Haven
         internal static int Service(Citizen c)=>c.Line-1+(c.Travel==TravelMode.Bus?0:
             c.Travel==TravelMode.Train?R:c.AtlasRail?S:M);
 
-        internal bool Find(Citizen c,bool back,out Ticket t)
+        internal bool Find(Citizen c,bool back,out Ticket t,bool second=false) =>
+            Find(c,back,out t,second?1:0);
+
+        internal bool Find(Citizen c,bool back,out Ticket t,int leg)
         {
-            int i=c.Booking-1+(back?1:0);
-            if(c.Booking>0&&(uint)i<total&&tickets[i].id==c.Id){
-                t=tickets[i];return t.seat>=0;
+            int count=c.LegCount;
+            int i=c.Booking-1+(back?count:0)+leg;
+            if(c.Booking>0&&(uint)leg<(uint)count&&(uint)i<total){
+                t=tickets[i];
+                if(t.id==c.Id&&t.back==back&&t.leg==leg)return t.seat>=0;
             }
             t=default;return false;
+        }
+
+        internal bool FindAt(Citizen c,bool back,float minute,out Ticket t)
+        {
+            if(!Find(c,back,out t))return false;
+            while(t.more&&minute>=t.clear){
+                int next=t.leg+1;
+                if(!Find(c,back,out t,next))return false;
+            }
+            return true;
+        }
+
+        internal void VisitOnboard(int network,int vehicle,List<Ticket> result)
+        {
+            result.Clear();
+            foreach(int index in activity[Bucket(now)]){
+                ref Ticket r=ref tickets[index];
+                if(r.network==network&&r.vehicle==vehicle&&now>=r.aboard&&now<r.exit)result.Add(r);
+            }
         }
 
         internal RidePose Pose(Ticket t,float minute)
@@ -85,7 +113,10 @@ namespace Haven
             RidePose p=Pose(t,end?t.exit:t.aboard);
             // A staggered queue along the curb leaves the doorway clear for exits.
             float spacing=t.network<M?(end?2.7f:2.53f-t.seat%8*.68f):end?0:((t.seat%7)-3)*.68f;
-            return p.platform+p.forward*spacing;
+            var point=p.platform+p.forward*spacing;
+            // A rail platform is on a separate level. Only a bus opens
+            // directly onto the surface walk network.
+            return t.network>=M||SafePlatform==null?point:SafePlatform(point,p.door);
         }
 
         static int Bucket(float minute)=>Clamp((int)(minute/Minutes),0,Buckets-1);

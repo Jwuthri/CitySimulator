@@ -341,7 +341,7 @@ namespace Haven
             for(int i=0;i<tiles.Length;i++) tiles[i].busMask=0;
             streetVersion++;
             sim.State.BusCost=0;
-            for(int i=0;i<LineCount;i++) Build(i);
+            for(int i=0;i<LineCount;i++){Build(i);sim.SetBusTimings(i,Lines[i].Fleet,Lines[i].Metres);}
             if(street!=null) RebuildMeshes();
             ClearLanes();
         }

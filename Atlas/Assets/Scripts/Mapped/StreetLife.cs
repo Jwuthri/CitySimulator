@@ -6,57 +6,185 @@ namespace Haven
 {
     public static partial class MappedArt
     {
-        static readonly int[] Awnings={0xd96143,0x235e60,0x367d91,0xe49f3e,0x3d6950,0xc2503b};
+        enum Entry : byte { Unknown, Home, Retail, Mixed, Bank, Office, Hotel, School, Clinic, Utility, Civic }
 
-        static void Front(Geo g,Vector3 p,Vector3 along,Vector3 outwards,float width,float height,int style,uint seed)
+        // A city's architectural style determines the fabric of its buildings.
+        // Only the imported use can supply a shop, a service sign or a marquee.
+        static Entry EntranceFor(MapFeature f)
+        {
+            switch(f.specialUse)
+            {
+                case 0: break;
+                case 8: return Entry.Utility;          // Garages
+                case 10: case 11: return Entry.Retail; // Food and department stores
+                case 12: return Entry.Bank;
+                case 16: return Entry.Mixed;           // Homes above retail
+                default: return Entry.Civic;
+            }
+            switch(f.useKind)
+            {
+                case Kind.Homes: return Entry.Home;
+                case Kind.Shops:
+                    return f.useDesign==1 ? Entry.Retail : f.useDesign==3 ? Entry.Hotel :
+                           f.useDesign==2 ? Entry.Office : Entry.Unknown;
+                case Kind.School: return Entry.School;
+                case Kind.Clinic: return Entry.Clinic;
+                case Kind.Power: case Kind.Water: case Kind.Industry: return Entry.Utility;
+                default: return Entry.Unknown;
+            }
+        }
+
+        static void Panel(Geo g,Vector3 center,Vector3 along,float w,float h,Color32 paint)
+        {
+            var x=along*(w*.5f);
+            var y=Vector3.up*(h*.5f);
+            g.Quad(center-x-y,center-x+y,center+x+y,center+x-y,paint);
+        }
+
+        static void Front(Geo g,Vector3 p,Vector3 along,Vector3 outwards,float width,float height,
+                          int style,uint seed,Entry entry,int design,int lod)
         {
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
-            // Set-back entrance glazing, projecting canopy and shopfront.
-            float w=Min(4.1f,width*.32f);
-            var accent=C(Awnings[(seed>>4)%6]);
-            bool retail=style==Paris || style==Barcelona || (seed&3)==1;
-            bool high=style==Office || style==Glass || style==Deco;
-            Color32 cap=high ? Metal : retail ? accent : Trim;
-            var a=p+outwards*.064f-along*(w*.5f);
-            var b=a+along*w;
-            g.Quad(a,a+Vector3.up*2.79f,b+Vector3.up*2.79f,b,Pane);
-            g.Box(p+Vector3.up*1.43f+outwards*.093f,new Vector3(.11f,2.86f,.1f),Dark,yaw);
-            g.Box(p+Vector3.up*2.83f+outwards*.59f,new Vector3(w+.65f,.22f,1.34f),cap,yaw);
-            if(retail && width>9.1f)
+            var up=Vector3.up;
+            var door=p+outwards*.066f;
+            if(entry==Entry.Utility)
             {
-                float span=Min(4.72f,width*.247f);
-                for(int j=-1;j<=1;j+=2)
-                {
-                    var side=p+along*(j*width*.307f);
-                    var left=side-along*(span*.5f)+outwards*.041f;
-                    var right=left+along*span;
-                    var up=Vector3.up*2.77f;
-                    g.Quad(left,left+up,right+up,right,Pane);
-                    g.Box(side+outwards*.066f+Vector3.up*1.42f,new Vector3(.14f,2.84f,.14f),Trim,yaw);
-                    var off=outwards*.97f-Vector3.up*.61f;
-                    g.Quad(left+up+off,left+up,right+up,right+up+off,accent);
-                    g.Box(side+outwards*1.02f+Vector3.up*2.13f,new Vector3(span,.16f,.067f),Trim,yaw);
-                }
+                float span=Min(design==1 ? 3.24f:5.37f,width*.62f);
+                float lift=Min(3.69f,height-.45f);
+                Panel(g,door+up*(lift*.5f),along,span,lift,Metal);
+                for(int j=1;j<=6;j++)
+                    Panel(g,door+up*(j*lift/7)+outwards*.048f,along,span-.18f,.069f,Vent);
+                g.Box(p+up*lift+outwards*.19f,new Vector3(span+.28f,.23f,.44f),Dark,yaw);
+                return;
             }
-            if((style==Paris || style==Barcelona || style==Painted) && height>8.4f)
+
+            bool shop=entry==Entry.Retail || entry==Entry.Mixed;
+            bool publicDoor=entry==Entry.Clinic || entry==Entry.School;
+            bool home=entry==Entry.Home;
+            float spanWidth=Min(width,15.3f);
+            float w=Min(width*.32f,home ? (design==1 ? 1.23f:1.97f) : shop ? 2.76f:4.1f);
+            float lintel=Min(height-.36f,home ? 2.49f:2.79f);
+            float doorY=lintel*.5f;
+            if(home)
+            {
+                // A recessed timber door, transom and shallow stone step.
+                var wood=(seed%3) switch {0=>C(0x674633),1=>C(0x285651),_=>C(0x394b61)};
+                Panel(g,door+up*doorY,along,w+.23f,lintel,Trim);
+                Panel(g,door+up*doorY+outwards*.038f,along,w,lintel,wood);
+                Panel(g,door+up*(lintel-.24f)+outwards*.069f,along,w-.18f,.32f,Pane);
+                g.Box(p+up*.111f+outwards*.27f,new Vector3(w+.46f,.22f,.66f),Stone,yaw);
+            }
+            else
+            {
+                Panel(g,door+up*doorY,along,w,lintel,Pane);
+                Panel(g,door+up*doorY+outwards*.043f,along,.117f,lintel,Dark);
+            }
+
+            if(shop || entry==Entry.Bank)
+            {
+                // Center both panes underneath the same canopy at either zoom.
+                if(spanWidth>7.1f)
+                {
+                    float span=spanWidth*.258f;
+                    for(int j=-1;j<=1;j+=2)
+                    {
+                        var side=door+along*(j*spanWidth*.308f);
+                        Panel(g,side+up*1.33f,along,span,2.33f,Pane);
+                        if(lod==Close)
+                        {
+                            Panel(g,side+outwards*.042f+up*1.33f,along,.112f,2.33f,Trim);
+                            Panel(g,side+outwards*.052f+up*.31f,along,span,.35f,Dark);
+                        }
+                    }
+                }
+                if(shop) Canopy(g,p,along,outwards,spanWidth*.89f,height,seed);
+                else g.Box(p+up*lintel+outwards*.22f,new Vector3(spanWidth*.9f,.33f,.54f),C(0x96713f),yaw);
+            }
+            else if(publicDoor)
+                ServiceEntry(g,p,along,outwards,width,height,entry,design,yaw);
+            else if(entry==Entry.Hotel)
+            {
+                float canopy=Min(width*.69f,6.4f);
+                var top=p+up*lintel+outwards*.87f;
+                g.Box(top,new Vector3(canopy,.38f,1.83f),C(0x245451),yaw);
+                g.Box(top+outwards*.912f,new Vector3(canopy,.084f,.08f),C(0xe4bb77,139),yaw);
+                for(int j=-1;j<=1;j+=2)
+                    g.Box(top+along*(j*canopy*.455f)+outwards*.62f-up*(lintel*.5f),
+                          new Vector3(.17f,lintel,.17f),C(0xa17d4e),yaw);
+            }
+            else
+            {
+                bool office=entry==Entry.Office;
+                float depth=office?1.14f:.39f;
+                g.Box(p+up*lintel+outwards*(depth*.45f),new Vector3(w+.53f,.21f,depth),office?Metal:Trim,yaw);
+            }
+
+            if(lod!=Close)return;
+            if(!publicDoor && entry!=Entry.Civic && entry!=Entry.Bank &&
+               (style==Paris || style==Barcelona || style==Painted) && height>8.4f)
             {
                 int rows=height>13.4f ? 2:1;
                 for(int j=0;j<rows;j++)
                 {
-                    float y=j==0 ? 3.29f : height-3.17f;
-                    var center=p+outwards*.43f+Vector3.up*y;
+                    float y=j==0 ? 3.42f : height-3.17f;
+                    var center=p+outwards*.43f+up*y;
                     g.Box(center,new Vector3(width*.91f,.17f,.96f),Trim,yaw);
-                    g.Box(center+outwards*.44f+Vector3.up*.73f,new Vector3(width*.91f,.22f,.1f),Dark,yaw);
-                    if((seed&1)==0) g.Box(center+along*(width*.28f)+Vector3.up*.61f,
+                    g.Box(center+outwards*.44f+up*.73f,new Vector3(width*.91f,.22f,.1f),Dark,yaw);
+                    if((seed&1)==0) g.Box(center+along*(width*.28f)+up*.61f,
                                         new Vector3(1.86f,.42f,.54f),C(0x568253),yaw);
                 }
             }
-            if(style==Tokyo && width>8 && height>8)
+            if(shop && style==Tokyo && width>8 && height>8)
             {
-                var sign=p+along*(width*.39f)+outwards*.64f+Vector3.up*5.07f;
-                accent.a=108;
-                g.Box(sign,new Vector3(.54f,4.73f,1.26f),accent,yaw);
-                for(int i=-1;i<=1;i++) g.Box(sign+Vector3.up*(i*1.21f),new Vector3(.58f,.71f,.6f),Light,yaw);
+                var sign=p+along*(width*.39f)+outwards*.64f+up*5.57f;
+                var accent=C(Canvas[(seed>>4)%Canvas.Length],108);
+                g.Box(sign,new Vector3(.54f,4.42f,1.26f),accent,yaw);
+                for(int i=-1;i<=1;i++) g.Box(sign+up*(i*1.21f),new Vector3(.58f,.71f,.6f),Light,yaw);
+            }
+        }
+
+        static void ServiceEntry(Geo g,Vector3 p,Vector3 along,Vector3 front,float width,
+                                 float height,Entry entry,int design,float yaw)
+        {
+            bool medical=entry==Entry.Clinic;
+            var up=Vector3.up;
+            float span=Min(width*.74f,design==1 ? 4.3f:6.42f);
+            float y=Min(2.92f,height-.22f);
+            var color=medical ? C(0x0c827e):design==1 ? C(0xda843e):C(0x31537d);
+            var canopy=p+up*y+front*.86f;
+            g.Box(canopy,new Vector3(span,.32f,1.83f),color,yaw);
+            if(medical)
+            {
+                // A white medical plus is legible from the overhead view too.
+                var top=canopy+up*.187f;
+                var x=along*.61f;var z=front*.61f;
+                g.Quad(top-x-z*.27f,top+x-z*.27f,top+x+z*.27f,top-x+z*.27f,Trim);
+                g.Quad(top-x*.27f-z,top+x*.27f-z,top+x*.27f+z,top-x*.27f+z,Trim);
+            }
+            if(height<4.8f)return;
+            float radius=Min((height-y-.42f)*.45f,design==1?.84f:1.08f);
+            var center=p+up*(y+radius+.31f)+front*.105f;
+            if(medical)
+            {
+                Panel(g,center,along,2*radius,2*radius,color);
+                center+=front*.04f;
+                Panel(g,center,along,1.49f*radius,.47f*radius,Trim);
+                Panel(g,center,along,.47f*radius,1.49f*radius,Trim);
+            }
+            else
+            {
+                // A modest school clock above the main portal.
+                var a=center+up*radius;
+                for(int j=1;j<=12;j++)
+                {
+                    var v=Compass[(j*5)%60];
+                    var b=center+(along*v.x+up*v.z)*radius;
+                    g.Tri(center,a,b,Trim);
+                    a=b;
+                }
+                var dial=center+front*.04f;
+                Panel(g,dial+up*(radius*.32f),along,.13f,.8f*radius,Dark);
+                Panel(g,dial+along*(radius*.23f),along,.56f*radius,.13f,Dark);
             }
         }
 

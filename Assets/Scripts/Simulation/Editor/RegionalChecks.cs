@@ -44,6 +44,64 @@ namespace Haven
             Check(sim.Stats.TrainRiders == 0 && sim.Stats.RailExpense == 0, "Closed line still active.");
         }
 
+        static void Transfers()
+        {
+            const int n = 80;
+            Tile[] tiles = new Tile[n*n];
+            int a = 12*n+4, x = a+28, b = x+28;
+            for (int i = a; i <= b; i++) tiles[i].kind = Kind.Road;
+            tiles[a-n] = new Tile { kind = Kind.Homes, level = 4, people = 100 };
+            tiles[b-n] = new Tile { kind = Kind.Shops, level = 5 };
+            tiles[a+n].kind = Kind.Power;
+            tiles[b+n].kind = Kind.Water;
+            tiles[a].busMask = 1;
+            tiles[x].busMask = 3;
+            tiles[b].busMask = 2;
+            using var sim = new CitySim(tiles,n);
+            sim.StopOrder[x] = sim.StopOrder[tiles.Length+b] = 1;
+            sim.Refresh();
+            int riders = sim.Stats.TransferRiders;
+            Check(riders > 0 && riders == sim.Stats.TransitRiders && sim.Stats.BusRiders == riders * 2 &&
+                sim.Stats.BusRevenue == riders && sim.FareRiders(0) == riders && sim.FareRiders(1) == 0,
+                "A two-bus journey must generate two boardings and one fare.");
+            Check(sim.BusTrips[1] == riders && sim.BusTrips[24] == riders &&
+                sim.BusTrips[24*24+1] == riders && sim.BusTrips[24*24+24] == riders,
+                "Bus connection missing from the outbound or return demand.");
+
+            tiles[x].busMask = 1;
+            tiles[b].busMask = 0;
+            sim.SetRailServices(null, new[] { new[] { b,x+2 } }, 130, new[] { 0,0,0,0,6,0,0,0 });
+            sim.Refresh();
+            riders = sim.Stats.TransferRiders;
+            Check(riders > 0 && sim.Stats.BusRevenue == 0 && sim.Stats.RailRevenue == 4*riders &&
+                sim.TrainTrips[0][1] == riders && sim.TrainTrips[0][2] == riders,
+                "Bus to reverse express with walking change lost its through ticket.");
+            for (int i=0; i<sim.Stats.Population; i++)
+            {
+                if (!sim.TryScheduled(i, out var c, out _) || !c.Transfer) continue;
+                Check(c.Travel == TravelMode.Bus && c.SecondTravel == TravelMode.Train &&
+                    c.Board == a && c.Alight == x && c.SecondBoard == x+2 && c.SecondAlight == b &&
+                    c.SecondLine == 1 && c.SecondAtlasRail && c.FareMode == TravelMode.Train,
+                    "Incorrect endpoints or service on a connecting itinerary.");
+            }
+
+            tiles[a].busMask = tiles[x].busMask = 0;
+            using var local = new MetroNetwork(sim,null,false,new[] { new MetroLine { stops = new[] { x,a } } });
+            sim.SetRailServices(new[] { new[] { x,b } }, null, 70, new[] { 5 });
+            sim.Refresh();
+            riders = sim.Stats.TransferRiders;
+            Check(riders > 0 && sim.Stats.MetroRevenue == 2*riders && sim.Stats.RailRevenue == 0 &&
+                sim.MetroRiders[0] == riders && sim.RailRiders[0] == riders,
+                "Interchanging between metro operators double charged or dropped passengers.");
+            sim.State.TransitPass = true;
+            sim.Step();
+            Check(sim.Stats.TransferRiders > 0 && sim.Stats.MetroRevenue == 0 && sim.Stats.RailRevenue == 0,
+                "A transfer was charged under the free pass.");
+            sim.SetRailServices(null,null,0,null);
+            sim.Refresh();
+            Check(sim.Stats.TransferRiders == 0 && sim.Stats.TransitRiders == 0, "Closed connection survived a network edit.");
+        }
+
         static void JointServices()
         {
             // Distinct job markets. Corridor one has local and infrequent regional

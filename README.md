@@ -1,6 +1,130 @@
-# Tidehaven • Fusion Link 0.7.0
+# Tidehaven • Fusion Concourse 0.13.0
 
-Open **Build → Fusion-Link → Tidehaven.app** on an Apple silicon Mac. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+Open **Build → Fusion-Concourse → Tidehaven.app** on your Mac. This build was tested on Apple silicon. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+
+## Try a wing tour in Crossbay
+
+Save before switching cities. Open **Cities → Original cities → Crossbay → Start Crossbay**. This start includes three furnished courtyard sites, one mixed-use and two commercial. A previous save keeps its own street and site plans.
+
+* **P → Visit wings** starts a round trip with an occupant. Watch them leave their room, take the lift to B1, cross the passage and come up in another wing. The tour returns to the starting room. Press **Space** to pause the city if you want to keep the next scheduled departure from interrupting your tour.
+* **P → Watch parking** advances city time to an upcoming arrival. Use it in the morning. It favors a driver going to another wing and a space away from the destination when one exists. Stay with the driver through the parking maneuver, the walk and the indoor trip. A building without painted parking has no such arrival.
+* **P → Follow transfer** follows a commute with changes between bus, regional train and metro.
+* Open [the screenshot guide](Build/Fusion-Concourse/Tour.html) or **Tour.html** beside the app to see each view.
+
+## Watch the street
+
+Leave **Days fast** off and select **1×**. Zoom toward a busy road until **Street pace** appears beside the clock, then move a little closer for the full effect. You can watch an entire block without selecting anyone. Click a walker or driver with **0** to inspect their trip. Use **Skip wait** to advance city time when a selected traveler is waiting at an entrance. Close the trip and zoom out to resume your chosen day length.
+
+The whole city clock slows together so cars, pedestrians, parking and transit connections stay on schedule. Cars take tight bends more slowly and walkers adjust their steps to their stride. Travel speeds vary with the routes in view. **Space** still pauses, and **3×** and **8×** speed up the action.
+
+## Explore a building
+
+1. Press **0** and click a completed home, workplace, school or clinic. Choose **Floor plan** or press **O**. Use the plus and minus buttons or click the floor slider. Click a room in the diagram to inspect it. **Wing** cycles through the wings. Without a person the view changes immediately.
+2. Select **Find someone inside** or open a resident profile while the person is indoors and press **O**. The gold dot tracks that person. Choose **Walk all wings** for a circuit. Click a room, floor or **Wing** during a walk to queue the next stop. A new selection replaces the queued stop. Choose **Stairs** or **Elevator** for an upper floor. Click the gold timeline to stop at a particular moment. Use **Play** to continue or **Replay** to start again.
+3. Hold **Q / E** or drag with the right button to orbit. Scroll to zoom, press **F2** to hide the controls and **Esc** to return to the map. **I** opens the activity close-up when available.
+4. For a scheduled commute, use **Follow out** or **Follow home** from a profile. The camera stays with the same person through departure, street travel and arrival at an accessible building. Use **Skip** to finish the indoor part. In a mixed-use building, a resident employed downstairs can travel directly between home and the shop.
+
+The cutaway generates a plan from the building type, dimensions, height and wing layout. The real maps provide exterior geometry. Actual private interiors are unknown. **Adapted fit** means the plan uses adjusted dimensions to fit doors, stairs or an elevator. The displayed measurements describe the original shell. Scheduled trips enter at the main lobby and continue to the assigned room. Household members share a home assignment. Work and school assignments are individual. The allocation takes floor area and eligible storeys into account. Exploring another room does not move a household or change a job.
+
+The game connects wings with generated underground passages and short platform lifts. These are visible in cutaway. The stairs and elevator buttons control ordinary floor changes. Every wing drawn with the wing editor has a plan. Small patches of painted building surface can be too small to form a separate room. Mapped buildings can have up to six inferred sections within one footprint.
+
+The game animates one selected person indoors. Preview playback has its own controls. Scheduled entrances and exits synchronize with the city clock at the doorway. The camera switches between the street, cutaway and activity scenes. Parks, monuments, unfinished sites and transit stations do not all have playable interiors.
+
+## Take three rides with the same person
+
+Save your current city before starting another. Pick **Cities → Original cities → Crossbay → Start Crossbay**. Press **P → Follow transfer**. West-side commuters can take Bus 1 to the station, walk to regional train R1, cross the river, then walk to metro M1. The return trip reverses that order. The line strip, rider profile and seat number update at each change.
+
+The new city uses regular streets and schedules. You can extend a line or add a direct train and see who changes their route. When a full itinerary cannot be booked, the game can fall back to walking. The system does not rebook missed departures in real time.
+
+## Follow a connection
+
+1. Start in **Port Azure**, press **P** and select **Follow transfer**. The shortcut looks for a trip with two changes first, then a trip with one. It advances city time to a suitable boarding. Watch the resident step aboard. The highlighted line in the corner changes when they leave for their connection.
+2. Choose **Watch transfer** to jump close to the first exit. Watch the resident walk between platforms, then choose **Watch boarding** to move ahead to the second departure. If there is a third service, use **Watch transfer** and **Watch boarding** again. **Watch exit** takes you to the last stop. The shortcuts advance the simulation, including the date when necessary.
+3. Try the same controls in **Cities → Real maps → Tokyo**. The daily route shows walking in teal, the connecting walk in gold and the rides in line colors. Available trips depend on the current streets, services, schedules and seat capacity.
+
+## Visit a room or ride inside
+
+- Follow a passenger into a bus, metro or train. **I** or **Outside** shows the exterior. Use **Inside** or **I** again to return to the vehicle. The camera follows the rider back onto the platform when they alight. The game switches from a street entrance to the platform level without simulating stairs or lifts.
+- Press **P → Meet a resident**. While they are home, at work or at school, choose **Inside**. A followed resident can enter automatically at the end of their trip and return to the street at their next departure. Use **Q / E** or right-drag to look around. **F2** hides the interface.
+- The furnished **Inside** close-ups use shared layouts for each activity. **Floor plan** opens the building-specific view. Bus and train seats use the actual departure manifest.
+- Walkers start and finish at a reachable frontage. The route checks building outlines, reserved lots and corners with shoulder clearance. On a blocked path the game tries nearby detours. A trip with no safe route can be unavailable for street following. The schedule still advances. Crowds use spacing and visibility limits, without full pedestrian physics.
+
+## Watch a driver park
+
+Curbside spaces are assigned along eligible straight streets. The game leaves subway entrances and regional rail approaches clear. During street follow, scenery immediately between the camera and the selected pedestrian or driver fades around them. Hold the right mouse button and drag to choose another angle.
+
+Press **0** and click a building with painted parking. The **Parking** row shows how many spaces are occupied out of all marked bays. Open it to see a live plan. Gold bays hold a car, mint bays are available and red bays lack access. Pick a gold bay or click a parked car on the map to see who uses it.
+
+- **Watch arrival** advances city time to a driver entering the site. Follow their car into its bay, then follow the same person walking to the entrance. **Space** pauses the trip.
+- **Watch departure** follows a resident walking back, getting into their car and backing out. The bay becomes free as the car starts moving. These controls can advance to the next day.
+- **Edit parking** opens the site designer. Start with a row along the street. Use **Paving** to connect inland rows to the road. Leave room for turns and a clear walk to the door. Red dots on the plan mark blocked spaces after you finish a stroke.
+
+Travel schedules determine demand. An empty lot can mean that people are away, walk, take transit or have no trips scheduled there. Cars can stay at home overnight. Employees and visitors can reuse the same bay at different times of day. When a painted lot fills up, drivers look for a marked curb space or a free bay at another property within ten connected road tiles. They park, walk to their original entrance and return to the same vehicle.
+
+- **Watch street** and **Watch other lot** appear when a matching trip is scheduled. Both advance city time. A selected visitor’s car shows the walk distance and destination. **Watch departure** follows the return walk.
+- The count at the top is live and belongs to the physical lot. The daily totals below the plan cover drivers who could not park on site. **Missed** means no reachable space was available for the visit. The driver can double back along the road and the trip ends at the usual street endpoint.
+- Daily planning gives each property’s own drivers first choice. Visitors can use the remaining intervals. Drivers need a walkable route and enough time in the bay for the whole visit. Street parking uses marked straight sections of local roads. Intersections, bridges, transit stops and driveways stay clear.
+
+## Workforce and efficiency
+
+Press **0** and select a workplace. Click **Staff hired**, **Filled jobs** or **Retail jobs**. From the hospital dashboard choose **Staff roster**. You can also select the name of an employed resident on their profile.
+
+**Team** shows today's scheduled hours and current status. Filter to **On duty** to see who's at work now or **Absent** for the day's missed shifts. A person whose shift has finished still contributes to today's output.
+
+- **Record** shows occupation, qualification grade, shifts of practice, monthly salary, scheduled hours and fatigue. Trainees become trained after 30 completed shifts in their field and senior after 180. New workers start with a simulated amount of prior experience based on age and resident ID. A change of field starts training over. Each grade adds 3% of base pay to monthly income.
+- **Attendance** covers today and the previous 29 days, including any previous employers. Hover over a cell for its age and status. A medical visit replaces that day's shift. Strain builds by one point per worked day, plus one for night work and one per 45 commute minutes. At 55 points the next shift becomes a recovery day. Time off removes up to 42 points of strain. Medical and recovery leave are paid.
+- **Impact** shows the worker's effective minutes and contribution to the whole building. Eight hours at full efficiency equals 480 effective minutes. Actual shift length stays at eight hours.
+
+### Reading efficiency
+
+**Efficiency** compares the whole day's expected work with every position filled at full output. Vacancies and absences each cost one full shift. A trainee loses 15 percentage points, a trained employee loses five and a senior loses none. Fatigue includes accumulated strain, travel, health and night duty. Each four points of fatigue cost one point of output. Each 2% of pay below the employee's income-tier base costs another point, capped at ten. The game totals the remaining output and divides by all positions. Four full shifts out of five positions give 80% efficiency, even after everyone goes home.
+
+Shops and factories can fill up to 18 orders per effective shift, subject to stock and demand. A hospital chooses a clinician by specialty and productivity. Each full ten points below 90% productivity adds five minutes to treatment. School reports show full-lesson capacity at 24 pupils per effective teaching shift. Parks and utilities carry unfinished maintenance hours into the next day. These last two measures do not change school enrollment or utility grid supply. Select **Operations** for historical efficiency, payroll and service figures.
+
+## Inspect staff and patient visits
+
+The tested healthcare build is in **Build → Fusion-Healthcare → Tidehaven.app**. Clinicians commuting across midnight walk or drive because transit bookings are limited to a single day.
+
+Press **0** and select a hospital, medical center or clinic. Choose **Patient care & wait times**.
+
+- **Overview** shows the city clock, duty coverage, queue, occupied treatment rooms and beds, critical cases and ambulance use. Average and longest waits count arrival to treatment for visits started since midnight. Zero waits count. A dash means no one has started yet.
+- **Patients** lists overnight patients and the new day's schedule. Select a name for their timeline, or open **Patient timeline** from the resident profile. Times with a day offset cross midnight. Future times are projections. The delay clock starts when the patient requests help and stops when treatment begins. The queue clock measures only time after arrival. Both clocks stop during treatment.
+- **Shifts** shows the midnight, 08:00 and 16:00 teams. Each room has three eight-hour positions. Recruitment fills day, evening and night in rotation. A facility needs three hires to cover all shifts. A gap stops new admissions until the next staffed shift. A treatment in progress continues through handover.
+- **Staff roster** shows individual schedules. Open **Operations** for payroll, absences, demand, late care and previous periods. Use **Staff hired**, **Filled jobs** or **Retail jobs** to open a roster from another workplace. A school shows seats, attendance, unplaced pupils and graduates. Shops and factories track modeled demand, stock, sales, costs and operating profit.
+
+### How the simulation handles care
+
+The service district determines the destination. Critical calls reserve the first available ambulance. Each dispatch includes the drive out, six minutes at the scene, the return drive and ten minutes to prepare for the next call. Travel times use road distance and local traffic. Patients in the waiting room get priority by severity and then arrival time. A patient who needs a bed keeps waiting when the ward is full. Other patients can use a free treatment room. Each room adds two beds. Critical cases and some urgent cases stay in a bed through recovery.
+
+Each shift starts with a generalist. Experienced clinicians in additional rooms specialize in trauma, pediatrics, geriatrics or acute care. When more than one clinician is free, a specialty match has priority and adds two recovery points at discharge. A generalist can still take the case. Departments share rooms and beds. The patient timeline names the admitting clinician.
+
+The following numbers are game balance settings. Hospital demand uses daily probability draws. Critical and urgent cases can displace a shift or school day. Clinicians are exempt from these draws. Routine appointments are for adults without a shift.
+
+| Priority | Treatment | Delay allowance | Health loss after allowance |
+| --- | ---: | ---: | --- |
+| Critical | 90 min | 20 min | 1 point per 3 min, up to 85 |
+| Urgent | 45 min | 60 min | 1 point per 12 min, up to 40 |
+| Routine | 30 min | 120 min | 1 point per 30 min, up to 15 |
+
+The timeline shows delay effects as the clock advances. The city settles health changes at midnight, including the benefit of completed care. Delay can extend recovery and raise mortality risk for critical cases. The population model replaces a deceased resident with a newborn. Queues, dispatched vehicles, treatment and occupied beds carry over. City edits recompute the day's plan, preserving commitments from earlier days.
+
+### Reading the operations report
+
+**Plan** forecasts the current simulation day. **Day**, **Month** and **Year** show the most recent completed period, using the city's 30-day months and 360-day years. Reporting begins when the facility opens or an older save is imported. School capacity uses 24 seats per employed teacher. Graduation counts attendance on the last school day before age 18. Commute, health and night work contribute to fatigue. Household income and workplace payroll share a salary calculation.
+
+Commercial demand is a district estimate. Each sale uses one stock unit. Payroll, deliveries and overhead reduce profit. A business with negative cash closes for 14 simulated days before reopening with fresh capital. Business cash is separate from the municipal budget.
+
+## Paint inside an existing lot
+
+Press **0**, select a building and choose **Design wings → Paint site**. Paint on the map or drag across the small plan. Both views use the same 16 × 16 grid inside the existing lot boundary. **Top view** helps you reach ground behind the building.
+
+- Choose **Building** to add floor space. Use **Extension floors** to set the height of all painted additions from 1 to 24 floors. The lettered wings keep their own heights. To free space under one of them, select **Edit wings** and shrink or move it.
+- Choose **Parking** and drag across the grass. **Auto** fits as many bays as possible in either direction. Choose **Across** or **Along** to set the row direction. Only complete bays count. Drivers use accessible bays once you apply the design.
+- Use **Paving** for a walkway or **Grass** to restore green space. Painting over an addition replaces it. The editor keeps the existing building’s occupied homes and jobs in mind before allowing a reduction in capacity.
+- **Rectangle** fills between opposite corners. **Brush** draws a continuous line. **Fill open** applies the selected material across the free land while keeping buildings in place. Each stroke takes one undo step. Right-click during a drag to cancel it.
+- Check floor area, parking count and price before **Apply**. **Esc** discards the draft. **Lot options** returns to the wider improvement controls. Choosing a new layout preset replaces the entire custom design.
+
+Open **Build → Fusion-Concourse → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
 
 ## Watch someone take a trip
 
@@ -29,7 +153,7 @@ Save first, then choose **Cities → Real maps → Paris → Start**. Follow the
 
 ## Size a building
 
-Open **Build → Fusion-Link → Tour.html** for a walkthrough of building and expanding a hospital.
+Open **Build → Fusion-Concourse → Tour.html** for a walkthrough of building and expanding a hospital.
 
 Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. Set **Width** and **Depth** with the buttons, or drag between opposite corners anywhere on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. Click to repeat the size. Choose **Paint lots** to zone separate 1 × 1 buildings.
 
@@ -41,7 +165,7 @@ Press **0** and click a roof or any part of the lot. Select **Improve & expand**
 
 **Apply** charges the displayed total immediately. **Reset** discards the draft. Buildings awaiting development or under construction can change shape, with upgrades available after completion. A protected monument or shared fairground keeps its original shape. On imported maps, **Redevelop lot** replaces all mapped parts assigned to that address with one editable building. Check the proposal before choosing **Replace**.
 
-Fusion Link reads earlier Fusion saves and uses the same manual and automatic save slots. New saves include the wing layouts and require version 0.6.0 or newer. Close other running copies before playing.
+Fusion Concourse reads earlier Fusion saves and uses the same manual and automatic save slots. New saves include painted sites and require version 0.8.0 or newer. Close other running copies before playing.
 
 ## Choose a city
 
@@ -50,7 +174,7 @@ Click **Cities** or **Esc → New city**. Pick a tab, select a city and click **
 | Tab | Places to try |
 | --- | --- |
 | **Real maps** | Tokyo, Barcelona, Dubai, New York, Paris, London and San Francisco. These seven offline Atlas regions each cover an 8,192 m square around the city center. |
-| **Original cities** | Port Azure, four stylized versions of Paris, San Francisco, New York and London, the Eastbank scenario, and two empty landscapes called New Haven and Delta Reach. |
+| **Original cities** | Port Azure, four stylized versions of Paris, San Francisco, New York and London, the Eastbank and Crossbay scenarios, and two empty landscapes called New Haven and Delta Reach. |
 
 Every map uses a 512 × 512 grid of 16 m lots. On real maps, the renderer draws street lines and building outlines separately from the grid. One lot can represent several structures. The mapped streets, waterways and building shapes come from geographic data. Heights can be estimates. The game assigns buildings their uses and simulates residents, finances, services and passenger networks. See [map sources](#map-sources-and-credits) for details.
 
@@ -67,7 +191,7 @@ Click **Road**, **Power**, **Water**, **Park**, **School** or **Clinic** to chec
 3. Watch the time at the top of the screen. Compare the resident's destination, travel mode and journey time with the routine. Pan to leave the follow camera. Use **Space** to pause.
 4. Toggle **Days fast** when you want to see construction and growth over several dates. Switch it off to follow individual trips. The city advances at midnight. Households settle bills every 30 game days.
 
-**N** changes the lighting. Under **Esc**, switch **Fixed lighting** to **Sun follows clock** to synchronize daylight with local time. At normal speed a day takes four minutes. **Days fast** advances one day per second at 1×. Inspecting a traveler slows the clock for close-ups.
+**N** changes the lighting. Under **Esc**, switch **Fixed lighting** to **Sun follows clock** to synchronize daylight with local time. At the default day length in city view, one real second advances the clock by one game minute. Click the clock or open **Esc → Day length at 1×** to choose 4, 12, 24 or 48 real minutes per game day. The default is **24 min**. Your choice is remembered on this Mac and turns off **Days fast**. **Days fast** advances one day per second at 1×. Inspecting a traveler slows the clock for close-ups.
 
 ## Meet the people in your city
 
@@ -75,12 +199,12 @@ Click **Road**, **Power**, **Water**, **Park**, **School** or **Clinic** to chec
 - Press **0** for Inspect, then click a moving person or vehicle. **Space** pauses the scene, which helps on a busy road. You can also scroll in from downtown and pick someone without pausing.
 - A pedestrian or driver shows their name, age, occupation, home, current activity, current need, happiness, health and leisure. **Daily routine** opens their schedule. **Household** opens that resident’s budget. **Follow** moves with the selected person or vehicle while it remains in the street simulation.
 - Click **What affects happiness?** to see the weighted score. The home neighborhood supplies 60%, health 20% and leisure 20%. A long commute, unemployment or a missing school can reduce it. A small personal adjustment gives each resident an individual outlook. The final score stays between 0 and 100.
-- Click a home, shop or workplace. Choose **Residents** or **Meet workers** to compare the happiness of the people there. On mixed-use lots the **Residents** and **Shop staff** tabs switch between the two groups. Click a name to see their profile.
+- Click a home, shop or workplace. Choose **Residents** or **Meet workers** to open the roster. On mixed-use lots the **Residents** and **Shop staff** tabs switch between the two groups. Click a name to see their profile.
 - Click a bus to see onboard passengers, line demand and stops. **Meet a rider** on an occupied bus opens a profile for someone aboard that vehicle. An empty bus offers **Watch boarding** for the line. Parked cars show the driveway or street where they are parked. Click a boat to begin a harbor tour.
 
 ### What the street view represents
 
-Each resident has an ID, a home, a daily schedule and a household account. The street renderer reuses a limited set of models. Following a scheduled journey lets you track a specific person, while the wider street scene shows a sample of city activity. Parked cars are scenery. A recycled model cannot replace the person in an open profile. A passenger follows a particular bus or train with a door position, seat and destination stop. The view follows the exterior during the ride. Train interiors are not modeled. At close range, buses show silhouettes for occupied seats. Dense crowds can share a queue position, and the renderer hides overlapping figures. Streets without a complete measured route use the underlying grid where possible. When no continuous path exists, the profile reports the gap. Occupant rosters show who lives or works at an address, how many are there now and what each person is doing.
+Each resident has an ID, a home, a daily schedule and a household account. The street renderer reuses a limited set of models. Following a scheduled journey lets you track a specific person, while the wider street scene shows a sample of city activity. A recycled model cannot replace the person in an open profile. A passenger follows a particular bus or train with a door position, seat and destination stop. The view switches between the street and the interior during the ride. At close range, buses show silhouettes for occupied seats. Dense crowds can share a queue position, and the renderer hides overlapping figures. Streets without a complete measured route use the underlying grid where possible. When no continuous path exists, the profile reports the gap. Occupant rosters show who lives or works at an address, how many are there now and what each person is doing.
 
 ## Run trains and buses
 
@@ -97,7 +221,7 @@ On either rail network, choose an empty line and click streets in station order.
 
 On **U**, select M1 and click a station number to zoom in. Click a train to select its line. Hold Shift to edit a station under a train. Each M station costs $3,500 plus $8 per lot of new tunnel. Click an existing station on the selected line to remove it, or use **Command + Z** to undo an edit.
 
-A resident needs walking access at both ends of a direct line. Riders compare the walk, wait and ride with other available modes. Only the chosen service records that rider and fare. A transit pass waives passenger fares on buses, both subways and regional trains. Network upkeep continues. Removing a station street can interrupt service until you repair the street or change the route. Transfers are a future feature.
+Residents compare access walks, waiting time, riding time and transfers. A trip can use one, two or three services. The scheduler reserves the entire chain together in each direction. The return trip reverses the lines and follows the correct direction around one-way bus loops. Each service counts its own boarding. The household pays one fare at the higher rate and a transit pass waives it. Network upkeep continues. An edited or closed line can change the next travel plan.
 
 ## Explore housing and mixed-use buildings
 
@@ -115,7 +239,7 @@ A resident needs walking access at both ends of a direct line. Riders compare th
 
 **Ownership and aid.** A new owner finances 70–85% of the initial price with a fixed payment based on a 30-year loan at 4.8%. Changing appraisals affect equity and upkeep. Renters earning under $5,000 net per month can receive up to $450 toward rent above 30% of take-home income. The city budget uses a compressed scale of one city dollar per $250 in combined household aid, rounded up.
 
-**Commuting.** Driving costs depend on commute duration. Bus, subway and regional rail have different household fares. Households pay once for their chosen service. The citywide subway total combines S and M riders, while each operator reports its own revenue. Property values reflect subway access once even when both networks serve the same address.
+**Commuting.** Driving costs depend on commute duration. Bus, subway and regional rail have different household fares. A through trip costs the higher of the two fares. The household pays once. The citywide subway total combines S and M riders, while each operator reports its own revenue. Property values reflect subway access once even when both networks serve the same address.
 
 ## Try the construction tools
 
@@ -161,6 +285,10 @@ Select **Cities → Original cities → New Haven** for an empty coast or **Delt
 | Homes, shops, industry | 2, 3, 4 |
 | Parks, electricity, water, schools, clinics | 5, 6, 7, 8, 9 |
 | Buses / people | V / P |
+| Explore the selected building or indoor resident | O |
+| Follow up to two transfers | P → Follow transfer |
+| Inside / outside | I |
+| Look around inside | Q and E or right-drag |
 | Atlas subway and regional trains / Streets metro | Y / U |
 | Housing, property estimates and budgets | F |
 | Bulldoze / undo | B / Command + Z or Control + Z, up to 20 edits |
@@ -203,13 +331,14 @@ With the Unity Editor closed, run these from the project root.
 ```sh
 ./Tools/mac.sh test
 ./Tools/mac.sh build
+./Tools/mac.sh wings
 ./Tools/mac.sh lots
 ./Tools/mac.sh smoke
 ./Tools/mac.sh maps
 ./Tools/mac.sh play
 ```
 
-Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **lots** checks direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. All three player tests use temporary saves and write results in `Build/Fusion-Link/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
+Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Concourse/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
 
 For optional load tests, use `./Tools/mac.sh scale` for the editor simulation benchmark or `./Tools/mac.sh dense` after building for the Eastbank flyover. See [performance notes](PERFORMANCE.md).
 

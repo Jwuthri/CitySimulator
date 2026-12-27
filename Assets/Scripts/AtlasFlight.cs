@@ -170,8 +170,8 @@ namespace Haven
                         if(line==first+RailNetwork.Modes)continue;
                         networkIndex=line;
                         FindRider(networkIndex,true);
-                        if(panel==Panel.Person&&sim.TryCitizen(personId,out var commuter)&&commuter.AtlasRail&&
-                           commuter.Line==line%RailNetwork.Modes+1&&commuter.Travel==(first==subway?TravelMode.Metro:TravelMode.Train)){
+                        if(panel==Panel.Person&&sim.TryCitizen(personId,out var commuter)&&
+                           UsesService(commuter,Passengers.S+line)){
                             localTime=(commuter.StartMinute-.62f*commuter.Outbound)/60;
                             focus=goal=PersonPosition();distance=goalDistance=810;tilt=goalTilt=53;angle=goalAngle=28;PlaceCamera();
                             yield return Shot(first==subway?"RailRider":"RegionalRider");

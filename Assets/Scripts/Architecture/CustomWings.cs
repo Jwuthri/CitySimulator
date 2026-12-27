@@ -24,19 +24,18 @@ namespace Haven
             Color32 trim=medical?Teal:school?C(0xda834d):industrial?C(0xd48d48):shop?Blue:accent;
             Color32 stone=medical?White:school?C(0xffdb98):industrial?Steel:shop?Ivory:plaster;
             B(0,-.22f,0,width-.04f,.51f,depth-.04f,Paving);
-            int main=0,roof=0;
+            int roof=0;
             for(int i=1;i<plan.Count;i++)
                 if(plan[i].floors>plan[roof].floors)roof=i;
             for(int i=0;i<plan.Count;i++){
                 var wing=plan[i];
                 var r=wing.Rect(width,depth);
-                if(wing.z<plan[main].z || wing.z==plan[main].z && wing.w>plan[main].w)main=i;
                 Wing(t,r.center.x,r.center.y,r.width-.08f,r.height-.08f,wing.floors,pitch,
                     i%2==0?stone:Shade(stone,.935f),trim,true,0,r.width-.08f,0,i==roof);
                 if(t.build>0)for(float x=r.xMin+.3f;x<r.xMax;x+=3)
                     B(x,wing.floors*pitch*.5f,r.yMin-.26f,.1f,pitch*wing.floors,.1f,Steel);
             }
-            var entry=plan[main].Rect(width,depth);
+            var entry=plan.Entrance(width,depth);
             float cx=entry.center.x,z=entry.yMin,door=Min(4.3f,entry.width*.7f);
             float length=depth*.5f+z;
             Path(cx,z-length*.5f,door+.36f,length);
@@ -44,6 +43,10 @@ namespace Haven
             B(cx,1.32f,z-.37f,door*.82f,2.62f,.12f,Glass);
             B(cx,1.32f,z-.46f,.14f,2.62f,.1f,White);
             B(cx,2.88f,z-.45f,door+.38f,.28f,.99f,medical?Red:trim);
+            if(plan.site.Active){
+                PaintedYard(plan,width,depth,pitch,stone,trim);
+                return;
+            }
             // Leave the entrance walk and occupied areas clear of landscaping.
             for(float px=3-width*.5f;px<=width*.5f-3;px+=6)
             for(float pz=3-depth*.5f;pz<=depth*.5f-3;pz+=6){

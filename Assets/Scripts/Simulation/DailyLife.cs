@@ -29,6 +29,13 @@ namespace Haven
     internal struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
+        [ReadOnly] public NativeHashMap<int,Operations> Reports;
+        bool Closed(int lot){
+            if(!Reports.TryGetValue(lot,out var r))return false;
+            if(r.Kind!=Kind.Shops && r.Kind!=Kind.Industry)return false;
+            if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
+            return r.Bankrupt?r.ClosedUntil>Day:Advance && r.Capital+r.Today.Profit<0;
+        }
         public NativeArray<Citizen> Plans;
         public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
@@ -38,10 +45,11 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Buildings;
         public int OldCount, Day, Size;
         [ReadOnly] public NativeArray<int> Roads;
-        public bool Stable;
+        public bool Stable, Advance;
 
         public void Execute()
         {
+            Counters[9]=0;
             int previous = 0, count = 0, next = Counters[2];
             if (Stable)
             {
@@ -80,6 +88,24 @@ namespace Haven
                     if (previous < OldCount && Old[previous].Home == home)
                     {
                         c = Old[previous++];
+                        if(Advance)c.Career.Complete(c);
+                        if(Advance && c.ClinicAddress>0){
+                            var v=c.Visit;
+                            int loss=v.Loss(1440)-v.Loss(0);
+                            if((v.Leave<=1440 || v.Start==Visit.Pending && v.Call<0) && v.Fatal(c.Id,c.Health,Day-1)){
+                                if(Stable && c.Work>=0){
+                                    var job=Map[c.Work];
+                                    if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
+                                    Map[c.Work]=job;
+                                }
+                                Counters[9]++;
+                                c=Newcomer(next++,home,true);
+                            }else{
+                                c.Health=math.clamp(c.Health-loss+(v.Leave<=1440?v.Benefit:0),0,100);
+                                if(v.Leave>1440){v.Roll();c.Visit=v;}
+                                else {c.ClinicAddress=0;c.Visit=default;}
+                            }
+                        }
                         c.Age = math.max(0, Day - c.BirthDay) / 360;
                         if (c.Age >= 81 + math.hash(new uint2((uint)c.Id, 71)) % 17)
                             c = Newcomer(next++, home, true);
@@ -87,10 +113,10 @@ namespace Haven
                     else c = Newcomer(next++, home, false);
                     if (Stable)
                     {
-                        if (c.Work >= 0 && c.Age >= 65)
+                        if (c.Work >= 0 && (c.Age >= 65 || Closed(c.Work)))
                         {
                             Tile oldJob = Map[c.Work];
-                            if (Catalog.Mixed(oldJob)) oldJob.jobs--;
+                            if (Catalog.Mixed(oldJob) || Catalog.Civic(oldJob)) oldJob.jobs--;
                             else oldJob.people--;
                             Map[c.Work] = oldJob;
                             c.Work = -1;
@@ -106,7 +132,7 @@ namespace Haven
             {
                 int i = Buildings[j];
                 Tile t = Map[i];
-                if (!Available(t)) continue;
+                if (!Available(t) || Closed(i)) continue;
                 var net = Networks[t.group];
                 Employers[net.EmployerStart + net.EmployerCount++] = i;
                 Networks[t.group] = net;
@@ -117,7 +143,7 @@ namespace Haven
             for (int i = 0; i < count; i++)
             {
                 var c = Plans[i];
-                if (c.Work >= 0 || c.Age < 18 || c.Age >= 65) continue;
+                if (c.Work >= 0 || c.Age < 18 || c.Age >= 65 || c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)) continue;
                 int group = Map[c.Home].group;
                 var net = Networks[group];
                 if (net.EmployerCount == 0) continue;
@@ -141,17 +167,35 @@ namespace Haven
                     Networks[group] = net;
                 }
             }
+            // The vacancy scratch array is free after recruitment.
+            for(int j=0;j<Counters[4];j++)Employers[Buildings[j]]=0;
+            for(int i=0;i<count;i++){
+                var c=Plans[i];
+                c.Career.Assign(c.Work<0?Kind.Empty:Catalog.Mixed(Map[c.Work])?Kind.Shops:Map[c.Work].kind,c.Age,c.Id);
+                c.School=-1;
+                if(c.Age>=6 && c.Age<18){
+                    int school=Sites[c.Home].SchoolId;
+                    if(school>=0 && Employers[school]<Map[school].jobs*24){
+                        c.School=school;Employers[school]++;
+                    }
+                }
+                if(c.Work>=0 && Map[c.Work].kind==Kind.Clinic){
+                    int seat=Employers[c.Work]++;
+                    c.Shift=(seat+1)%3;c.ClinicalRoom=seat/3;
+                }
+                Plans[i]=c;
+            }
         }
 
-        static bool Available(Tile t) => (t.kind == Kind.Shops || t.kind == Kind.Industry || Catalog.Mixed(t))
+        static bool Available(Tile t) => (t.kind == Kind.Shops || t.kind == Kind.Industry || Catalog.Mixed(t) || Catalog.Civic(t))
             && t.power && t.water && t.build == 0 && t.group != 0 && Catalog.FilledJobs(t) < Catalog.JobCapacity(t);
 
         bool Hire(int work, int group)
         {
             if ((uint)work >= (uint)Map.Length) return false;
             var t = Map[work];
-            if (t.group != group || !Available(t)) return false;
-            if (Catalog.Mixed(t)) t.jobs++;
+            if (t.group != group || !Available(t) || Closed(work)) return false;
+            if (Catalog.Mixed(t) || Catalog.Civic(t)) t.jobs++;
             else t.people++;
             Map[work] = t;
             return true;
@@ -180,7 +224,11 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Stops, Metro, MetroHeadways;
         [ReadOnly] public NativeArray<ulong> RailAccess;
         [ReadOnly] public NativeArray<RailStop> Stations;
-        public bool RailEnabled, Stable;
+        public bool RailEnabled, Stable, HasChanges;
+        [ReadOnly] public NativeArray<InterchangeStop> Nodes;
+        [ReadOnly] public NativeArray<ChangePath> Changes;
+        [ReadOnly] public NativeArray<WalkLink> Access;
+        [ReadOnly] public NativeArray<int2> Ranges;
         [ReadOnly] public NativeArray<ushort> Route;
         [NativeDisableParallelForRestriction] public NativeArray<Citizen> Output;
         public int Day, Size, Population;
@@ -204,11 +252,17 @@ namespace Haven
                 // On a fixed municipal grid keep unchanged itineraries. Birthdays,
                 // graduations, vacancies, and retirement still update every day.
                 bool unchanged = Stable && resident.Person.Id == incoming.Id &&
-                    resident.Person.Work == incoming.Work && resident.Person.Age == incoming.Age;
-                if (resident.Person.Id != incoming.Id) resident.Person = incoming;
+                    resident.Person.School == incoming.School && resident.Person.Work == incoming.Work && resident.Person.Age == incoming.Age;
+                if (resident.Person.Id != incoming.Id || incoming.ClinicAddress>0 || resident.Person.ClinicAddress>0 || incoming.Work>=0 && Map[incoming.Work].kind==Kind.Clinic){
+                    resident.Person = incoming;
+                    unchanged=false;
+                }
+                if(resident.Person.RecoveryDay!=incoming.RecoveryDay)unchanged=false;
+                resident.Person.Career=incoming.Career;
+                resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;
                 resident.Person.Age = incoming.Age;
-                if (unchanged) UpdateNeeds(ref resident.Person);
+                if (unchanged && Sites[incoming.Home].ClinicAddress == 0) UpdateNeeds(ref resident.Person);
                 else PlanDay(ref resident.Person);
                 residents[i] = resident;
                 Output[slot] = resident.Person;
@@ -221,19 +275,49 @@ namespace Haven
             var home = Map[c.Home];
             var site = Sites[c.Home];
             c.IncomeTier = home.income > 0 ? home.income : 1 + (int)((seed >> 4) % 3);
-            c.School = c.Age >= 6 && c.Age < 18 ? site.SchoolId : -1;
+
             c.Park = site.ParkId;
             c.Employer = c.Work < 0 ? Kind.Empty : Catalog.Mixed(Map[c.Work]) ? Kind.Shops : Map[c.Work].kind;
             c.StartMinute = c.Work >= 0 ? (c.Employer == Kind.Industry ? 390 : 480) + (int)(seed % 8) * 15 :
                             c.School >= 0 ? 485 + (int)(seed % 3) * 10 : 570 + (int)(seed % 26) * 15;
+            if (c.Employer == Kind.Clinic) c.StartMinute = c.Shift*480;
+            c.ShiftStart = c.StartMinute;
             c.EndMinute = c.StartMinute + (c.Work >= 0 ? 480 : c.School >= 0 ? 380 : 45 + (int)(seed % 75));
             c.Line = c.Board = c.Alight = -1;
             c.AtlasRail = false;
             c.RailFrom = c.RailTo = 0;
+            c.Connection = c.SecondFrom = c.SecondTo = 0;
+            c.SecondBoard = c.SecondAlight = -1;
+            c.Onward = c.ThirdFrom = c.ThirdTo = 0;
+            c.ThirdBoard = c.ThirdAlight = -1;
             c.Travel = TravelMode.Home;
             c.Commute = 0;
-            int destination = c.Work >= 0 ? c.Work : c.School >= 0 ? c.School : c.Park;
-            if (destination >= 0) Commute(ref c, destination, seed, home.traffic);
+            c.Booking=c.OutMinutes=c.HomeMinutes=0;
+            bool carry=c.ClinicAddress>0 && c.Visit.Call<0 && (uint)c.ClinicLot<Map.Length
+                && Map[c.ClinicLot].kind==Kind.Clinic && Map[c.ClinicLot].lotParent==0;
+            if(!carry){
+                c.ClinicAddress=0;c.Visit=default;
+                uint draw=math.hash(new uint2((uint)c.Id,(uint)Day+7001u));
+                int chance=(int)(draw%1000);
+                Acuity priority=chance<(c.Age>=65?14:4)?Acuity.Critical:
+                    chance<(c.Age>=65?55:18)?Acuity.Urgent:
+                    c.Age>=18 && c.Work<0 && chance<190?Acuity.Routine:Acuity.None;
+                if(site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
+                    c.ClinicAddress=site.ClinicAddress;
+                    int blocks=Journey.Distance(c.Home,c.ClinicLot,Size,Sites,Route);
+                    int travel=math.min(90,4+blocks*(45+home.traffic)/100);
+                    int call=priority==Acuity.Routine?420+(int)((draw>>10)%780):(int)((draw>>10)%1440);
+                    Department service=priority==Acuity.Critical?Department.Trauma:c.Age<18?Department.Pediatrics:
+                        c.Age>=65?Department.Geriatrics:priority==Acuity.Urgent?Department.Acute:Department.General;
+                    c.Visit=new Visit{Priority=priority,Service=service,Call=call,Travel=travel,Dispatch=call,
+                        Arrival=call+travel,Start=Visit.Pending,Finish=Visit.Pending,Leave=Visit.Pending,
+                        Ward=((draw>>25)%3)==0};
+                }
+            }
+            if(c.ClinicAddress>0){
+                c.Visit.Rewind();
+                c.Travel=c.Visit.Emergency||c.Visit.Travel>5?TravelMode.Car:TravelMode.Walk;
+            }else if (c.Daytime >= 0) Commute(ref c, c.Daytime, seed, home.traffic);
 
             int healthGoal = math.clamp(70 + (home.health ? 19 : 0) - home.pollution / 3 - (home.water ? 0 : 30)
                 - (c.Age >= 65 ? 10 : 0) + (c.Travel == TravelMode.Walk ? 5 : 0) + (int)(seed % 9), 0, 100);
@@ -269,6 +353,8 @@ namespace Haven
             int chance = (TransitPass ? 88 : 64) + (2 - c.IncomeTier) * 10;
             c.Travel = TravelMode.Car;
             c.Commute = math.min(150, 4 + blocks * (45 + traffic) / 100);
+            // Transit tickets are confined to one city day.
+            if(c.Employer==Kind.Clinic && (c.StartMinute==0 || c.EndMinute==1440))return;
             if ((seed >> 10) % 100 < chance)
             {
                 int best = int.MaxValue;
@@ -320,10 +406,8 @@ namespace Haven
                     c.Alight = end;
                 }
             }
-            if (!RailEnabled) return;
             ulong origins = RailAccess[c.Home], destinations = RailAccess[destination];
-            if (origins == 0 || destinations == 0) return;
-
+            if (RailEnabled && origins != 0 && destinations != 0)
             for (int r = 0; r < 8; r++)
             {
                 int a = (int)((origins >> (r * 8)) & 255) - 1;
@@ -349,6 +433,79 @@ namespace Haven
                 c.RailTo = (byte)b;
                 c.Commute = minutes;
             }
+            if (HasChanges && blocks >= 10) TryChange(ref c, destination, regional, (seed >> 19) % 5 == 0);
+        }
+
+        void TryChange(ref Citizen c, int destination, bool regional, bool preferShortWalks)
+        {
+            var from = Ranges[c.Home];
+            var to = Ranges[destination];
+            if (from.x == from.y || to.x == to.y) return;
+            // Keep a direct service unless changing saves more than a minute.
+            int limit = (c.Travel == TravelMode.Car ? c.Commute + 8 + (TransitPass ? 5 : 0) : c.Commute - 1) * 10;
+            // Some residents prefer a feeder service to a long approach on foot.
+            // Route ranking reflects that preference; reported time stays physical.
+            int penalty = preferShortWalks ? ServiceId.WalkPenalty : 0;
+            if (penalty != 0 && c.Travel >= TravelMode.Bus)
+            {
+                int walk = Journey.Blocks(c.Home, c.Board, Size) + Journey.Blocks(destination, c.Alight, Size);
+                limit += penalty * (10 + (regional ? (walk*5+1)/2 : (walk*28+2)/5));
+            }
+            int start = -1, end = -1, minutes = 0;
+            ChangePath best = default;
+            for (int i = from.x; i < from.y; i++)
+            {
+                var a = Access[i];
+                int row = a.Node * ServiceId.Nodes + (preferShortWalks ? ServiceId.Pairs : 0);
+                for (int j = to.x; j < to.y; j++)
+                {
+                    var b = Access[j];
+                    var path = Changes[row + b.Node];
+                    if (path.Time == 0) continue;
+                    int time = a.Time + b.Time + path.Time;
+                    int score = time + (a.Time + b.Time + path.Walk) * penalty;
+                    if (score >= limit || time > 1500) continue;
+                    start = a.Node;
+                    end = b.Node;
+                    minutes = (time + 5) / 10;
+                    limit = score;
+                    best = path;
+                }
+            }
+            if (start < 0) return;
+            int first = start / ServiceId.Slots, last = end / ServiceId.Slots;
+            c.Travel = ServiceId.Mode(first);
+            c.AtlasRail = first >= Passengers.S;
+            c.Line = ServiceId.Line(first);
+            c.Board = Nodes[start].Tile;
+            c.Alight = Nodes[first * ServiceId.Slots + best.Exit].Tile;
+            c.RailFrom = (byte)(start % ServiceId.Slots);
+            c.RailTo = best.Exit;
+            int finalBoard = Nodes[last * ServiceId.Slots + best.Entry].Tile;
+            byte finalTo = (byte)(end % ServiceId.Slots);
+            if (best.Via != 0)
+            {
+                int middle = (best.Via - 1) * ServiceId.Slots;
+                c.Connection = best.Via;
+                c.SecondBoard = Nodes[middle + best.ViaFrom].Tile;
+                c.SecondAlight = Nodes[middle + best.ViaTo].Tile;
+                c.SecondFrom = best.ViaFrom;
+                c.SecondTo = best.ViaTo;
+                c.Onward = (byte)(last + 1);
+                c.ThirdBoard = finalBoard;
+                c.ThirdAlight = Nodes[end].Tile;
+                c.ThirdFrom = best.Entry;
+                c.ThirdTo = finalTo;
+            }
+            else
+            {
+                c.Connection = (byte)(last + 1);
+                c.SecondBoard = finalBoard;
+                c.SecondAlight = Nodes[end].Tile;
+                c.SecondFrom = best.Entry;
+                c.SecondTo = finalTo;
+            }
+            c.Commute = minutes;
         }
     }
 }

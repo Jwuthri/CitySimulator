@@ -15,12 +15,12 @@ small{display:block;color:#77e7d1;letter-spacing:2px;font-weight:650;font-size:1
 .bar{justify-content:space-between;margin:16px 0 0}#steps{display:flex;flex-direction:column;gap:8px;margin-top:18px}#steps button{text-align:left;font-size:14px;padding:9px 14px}#count,footer{font-size:13px;color:#a3baca}footer{margin-top:28px;border-top:1px solid #345161;padding-top:16px}kbd{color:#f4faff}
 @media(max-width:960px){main{display:flex;flex-direction:column;align-items:stretch;gap:20px}#steps{flex-direction:row;flex-wrap:wrap}body{padding-top:18px}button{font-size:14px;padding:9px 12px}header{gap:18px}footer{margin-top:18px}}
 </style>
-<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Atlas 0.3.3</b></strong><nav id="groups" aria-label="Sections"></nav></header>
+<header><strong><svg width="31" height="30" viewBox="0 0 31 30" fill="#71e4cd" aria-hidden="true"><path d="M1 11h7v11H1zm11-8 7-2v20h-7zm11 6h7v14h-7z"/><path d="M1 26q7 3 15 0t14 0" fill="none" stroke="#71e4cd" stroke-width="2"/></svg>Tidehaven <b>Atlas 0.3.4</b></strong><nav id="groups" aria-label="Sections"></nav></header>
 <main>
 <figure><img alt="Game screenshot" id="scene"><div class="bar"><button id="back">← Previous</button><span id="count"></span><button id="next">Next →</button></div></figure>
 <section><div aria-live="polite"><small id="label"></small><h1 id="title"></h1><p id="caption"></p></div><div id="steps"></div></section>
 </main>
-<footer>OpenFreeMap · © OpenMapTiles · © <a style="color:#71e4cd" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · ODbL 1.0<br>Captured in the Mac game. Use <kbd>←</kbd> and <kbd>→</kbd> to browse. To play, open Tidehaven.app in the Atlas-0.3.3 folder. Press <kbd>F1</kbd> for the controls.</footer>
+<footer>OpenFreeMap · © OpenMapTiles · © <a style="color:#71e4cd" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · ODbL 1.0<br>Captured in the Mac game. Use <kbd>←</kbd> and <kbd>→</kbd> to browse. To play, open Tidehaven.app in the Atlas-0.3.4 folder. Press <kbd>F1</kbd> for the controls.</footer>
 <script>
 const groups=[
  ['Spring in Paris',[
@@ -31,6 +31,9 @@ const groups=[
  ['ParisSunset','Golden hour','Press N to catch the late light on the façades across the river.'],
  ['ParisNight','The tower lights up','Press N again for the evening view. F2 hides the interface and H returns to the opening camera.']]],
  ['Rebuild a site',[
+ ['HotelUse','Check the building type','Click a roof in Inspect. A hotel is a workplace. The panel shows how its use was assigned and how many jobs are filled.'],
+ ['SchoolUse','Follow the school boundary','Schools on mapped campuses provide education. On other sites the panel may show a hospital, office, shop or apartment building.'],
+ ['MixedUse','Homes above a shop','A storefront can share a building with apartments. The game counts this address as housing. Estimated means the importer used building size and local context.'],
  ['ParisWings','Select a whole building','Press 0 and click a wall, roof or rooftop unit. The outline follows the visible structure across lot boundaries. Right-drag to orbit, or press Esc to clear the selection.'],
  ['ConfirmBuilding','Check the red outline','Choose Demolish in Inspect and confirm. All four wings of this building are linked. The separate building in the courtyard stays. Press B for one-click demolition.'],
  ['ClearedSite','Choose a replacement','Pick a use on the right and a design on the left. Click Build here to begin. You can also close the panel and click the paving later.'],

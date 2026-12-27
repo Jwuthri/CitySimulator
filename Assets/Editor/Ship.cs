@@ -19,11 +19,12 @@ public static class Ship
         MetroChecks.Run();RailChecks.Run();
         StreetChecks.Run();
         CityChecks.Run();
+        Mayor.VerifyCrossbay();
     }
     [MenuItem("Tidehaven/Build Mac player")]
     public static void Mac()
     {
-        Directory.CreateDirectory("Build/Fusion-Link");
+        Directory.CreateDirectory("Build/Fusion-Concourse");
         const string scenePath="Assets/Scenes/Port Azure.unity";
         if(!File.Exists(scenePath)){
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
@@ -34,7 +35,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.7.0";
+        PlayerSettings.bundleVersion="0.13.0";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;
@@ -53,7 +54,7 @@ public static class Ship
         }
         var build=BuildPipeline.BuildPlayer(new BuildPlayerOptions{
             scenes=new[]{scenePath},
-            locationPathName="Build/Fusion-Link/Tidehaven.app", target=BuildTarget.StandaloneOSX, options=BuildOptions.None
+            locationPathName="Build/Fusion-Concourse/Tidehaven.app", target=BuildTarget.StandaloneOSX, options=BuildOptions.None
         });
         if(build.summary.result!=BuildResult.Succeeded)throw new Exception(build.summary.result.ToString());
     }

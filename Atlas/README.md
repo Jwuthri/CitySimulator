@@ -1,14 +1,25 @@
-# Tidehaven • Atlas 0.3.3
+# Tidehaven • Atlas 0.3.4
 
-A playable city builder for Apple silicon Macs built with Unity, Entities, Burst and the Job System. In Finder, open **Build → Atlas-0.3.3 → Tidehaven.app**. The game starts in Port Azure. **Space** pauses time and **F1** opens the guide. Press **Cmd + S** to save your city before you quit.
+A playable city builder for Apple silicon Macs built with Unity, Entities, Burst and the Job System. In Finder, open **Build → Atlas-0.3.4 → Tidehaven.app**. The game starts in Port Azure. **Space** pauses time and **F1** opens the guide. Press **Cmd + S** to save your city before you quit.
 
-Open **Build → Atlas-0.3.3 → Tour.html** to explore construction, cities and transit in screenshots from the Mac player.
+Open **Build → Atlas-0.3.4 → Tour.html** to explore construction, cities and transit in screenshots from the Mac player.
 
 ## Spring in the real cities
 
 Choose **Cities → Real maps → Paris**. Zoom toward the river to find the striped market stalls on Quai Jacques Chirac, ferries on the Seine and the lamps on Pont d’Iéna. Press **N** twice to see the Eiffel Tower after dark. **H** restores the opening view and **F2** hides the interface.
 
 Try Tokyo for the brick station, moving trains and cherry blossoms. Look for red double-deckers in London, yellow cabs in New York, jacaranda colors in San Francisco, rooftop gardens in Barcelona and palms in Dubai. These are artistic interpretations of the mapped districts. The spring planting, market, terraces, ferries and station trains are scenery. They leave service capacity, jobs and budgets unchanged.
+
+## Check a building’s use
+
+On any of the seven real maps, press **0** and click a building. The heading identifies the use of the selected structure. Check **Use based on** to see how it was assigned.
+
+- **On-site place** uses a place inside the outline, such as a shop, hotel or clinic. A ground-floor tenant may only occupy part of the building.
+- **Land use** uses the surrounding district or campus boundary. This can distinguish a school campus or hospital from the shops nearby.
+- **Landmark** identifies a structure modeled specifically for that city.
+- **Estimated** uses the building’s size, height and city when stronger evidence is missing. The importer does not know the legal ownership or income of a household.
+
+The game assigns one simulated activity to each 16 m lot. A small building can share the lot with another structure. The heading follows the one you clicked. **Shared lot** identifies the building use that supplies the lot’s jobs, residents or services. **Apartments + retail** has a storefront and counts as housing. Civic workplaces without a dedicated simulation category count as office jobs. Coverage varies by city and some addresses can be misclassified.
 
 ## Demolish and rebuild
 
@@ -19,7 +30,7 @@ Press **0** or click **Inspect**. Click a roof, wall or rooftop unit to see the 
 3. Check the price and click **Build here**. Construction starts with the previous address’s street access. Unpause with **Space** if needed. On a regular grid lot, use the usual building tools and development rules.
 4. To leave the site vacant, close the panel. Inspect the paved area later to reopen it. **Command + Z** reverses one edit at a time. Undo the replacement and then the demolition to restore the original.
 
-This version can read earlier Atlas saves. Save and quit earlier versions before playing, since they share the same manual save and autosave files. Saves written by this release use version 4 and require the updated game. Press **F9** for your manual save or use the city menu to restore the autosave.
+This version can read earlier Atlas saves. Save and quit earlier versions before playing, since they share the same manual save and autosave files. Saves written by this release use version 5 and require the updated game. Press **F9** for your manual save or use the city menu to restore the autosave.
 
 ## Start in a real city
 
@@ -43,7 +54,7 @@ This version can read earlier Atlas saves. Save and quit earlier versions before
 
 These offline extracts cover central districts. The game uses projected street centerlines, building footprints, parks, bodies of water and mapped heights where available. Some heights are estimates. Counts include separate building parts and clipped polygons. The city boundary cuts through features. Terrain is flat, and slopes, tunnels, smaller features and multi-level junctions can be missing or simplified. Special landmark models and procedural facades approximate the architecture.
 
-Building selection uses the rendered geometry. The map importer links sections within a common mapped outline and matching fragments across map edges. Missing outlines can leave sections separate. Demolition removes the linked parts of the selected building. Independent buildings on a shared 16 m simulation lot keep their original lot and its population. A replacement gets an available simulation lot and is drawn within one usable section of the actual footprint. Each cleared site supports one replacement. The player cannot move a replacement around the site. Imported residents, land uses, employers, coverage, budgets, timetables and transit routes are simulated. The player can create four metro and four regional lines with up to sixteen stations per line. Mapped rail tracks outside those lines are scenery. Traffic demand uses the simulation grid. Local cars and pedestrians follow mapped streets and paths. Buses use the directed street network where connected and fall back to projected positions for incomplete or mixed routes. Vehicles at junctions can still overlap. Existing structures start with municipal infrastructure and a fixed spare utility reserve. Player construction consumes that reserve and pays normal upkeep.
+Building selection uses the rendered geometry. The map importer links sections within a common mapped outline and matching fragments across map edges. Missing outlines can leave sections separate. Demolition removes the linked parts of the selected building. After demolition the remaining buildings keep their shared lot. Its activity follows the strongest surviving use. A replacement gets an available simulation lot and is drawn within one usable section of the actual footprint. Each cleared site supports one replacement. The player cannot move a replacement around the site. Residents, employers, coverage, budgets, timetables and transit routes are simulated. The player can create four metro and four regional lines with up to sixteen stations per line. Mapped rail tracks outside those lines are scenery. Traffic demand uses the simulation grid. Local cars and pedestrians follow mapped streets and paths. Buses use the directed street network where connected and fall back to projected positions for incomplete or mixed routes. Vehicles at junctions can still overlap. Existing structures start with municipal infrastructure and a fixed spare utility reserve. Player construction consumes that reserve and pays normal upkeep.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), supplied by [OpenFreeMap](https://openfreemap.org/) and © [OpenMapTiles](https://openmaptiles.org/). The compiled region databases are distributed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). [Source details and data format](Tools/Maps/README.md) and [map credits](Assets/StreamingAssets/Regions/NOTICE.txt) are included.
 
@@ -101,11 +112,11 @@ Select **Cities → Original cities → New Haven** for an empty coast or **Delt
 
 Save before starting another city. There is one manual save shared across maps and a separate autosave every three active minutes. The city menu can restore the autosave. F9 loads the manual save. Each launch starts in Port Azure.
 
-Unity's save folder is normally `~/Library/Application Support/Harbor Works/Tidehaven/`. Atlas uses `Atlas.tide` and `Atlas-auto.tide` with a backup on replacement. Use **Import earlier Tidehaven save** for a manual Metro, Workshop or original save. If no manual file exists the importer checks for an autosave. Earlier saves occupy the southwest of the larger map. Atlas keeps the original files intact. Mapped saves depend on the corresponding bundled region database.
+Unity's save folder is normally `~/Library/Application Support/Harbor Works/Tidehaven/`. Atlas uses `Atlas.tide` and `Atlas-auto.tide` with a backup on replacement. Use **Import earlier Tidehaven save** for a manual Metro, Workshop or original save. If no manual file exists the importer checks for an autosave. Earlier saves occupy the southwest of the larger map. Atlas keeps the original files intact. Mapped saves depend on the corresponding bundled region database. Loading a version 3 or 4 map applies the updated classifications. Residents may move and change jobs. Player-built lots, cleared addresses and replacements are preserved.
 
 ## Project and tests
 
-In Unity Hub, open this project with **6000.3.34f1** and Mac Build Support. Open `Assets/Scenes/Port Azure.unity` and press Play. The camera and game controller generate the scenery, streets and city at runtime. Keep the built-in render pipeline and legacy input enabled.
+In Unity Hub, open this project with **6000.3.24f1** and Mac Build Support. Open `Assets/Scenes/Port Azure.unity` and press Play. The camera and game controller generate the scenery, streets and city at runtime. Keep the built-in render pipeline and legacy input enabled.
 
 With the Unity Editor closed, run these from the project root.
 
@@ -118,9 +129,9 @@ With the Unity Editor closed, run these from the project root.
 ./Tools/mac.sh play
 ```
 
-The **selection** test checks angled camera rays, confirmation, multi-wing demolition, shared lots, rebuilding, undo and saved replacements. It captures Paris buildings, gardens, traffic and water. The **maps** test loads all seven regions and checks river traffic in Paris and London, rail service, editing and a save round trip. Set `UNITY_EDITOR` to override the editor path. The player smoke test opens a window, runs an accelerated flyover, tests editing and saves, visits the cities, writes screenshots under `Build/Atlas-0.3.3/` and exits. It uses temporary saves. The optional `-havenLegacyTest` argument accepts the path to a version 0.1 save for a read-only import test.
+The **selection** test checks angled camera rays, confirmation, multi-wing demolition, shared lots, rebuilding, undo and saved replacements. It captures Paris buildings, gardens, traffic and water. The **maps** test loads all seven regions and checks river traffic in Paris and London, rail service, editing and a save round trip. Set `UNITY_EDITOR` to override the editor path. The player smoke test opens a window, runs an accelerated flyover, tests editing and saves, visits the cities, writes screenshots under `Build/Atlas-0.3.4/` and exits. It uses temporary saves. The optional `-havenLegacyTest` argument accepts the path to a version 0.1 save for a read-only import test.
 
-For optional stress tests use `./Tools/mac.sh scale` for the editor CPU benchmark, or `./Tools/mac.sh dense` after building for three 360-frame camera passes over Eastbank. The second test records a screenshot and frame timings under `Build/Atlas-0.3.3/`. Both run without accessing player saves. See [test results](PERFORMANCE.md) for details.
+For optional stress tests use `./Tools/mac.sh scale` for the editor CPU benchmark, or `./Tools/mac.sh dense` after building for three 360-frame camera passes over Eastbank. The second test records a screenshot and frame timings under `Build/Atlas-0.3.4/`. Both run without accessing player saves. See [test results](PERFORMANCE.md) for details.
 
 ## How it works
 

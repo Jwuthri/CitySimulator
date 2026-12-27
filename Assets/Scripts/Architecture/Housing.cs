@@ -117,11 +117,15 @@ namespace Haven
             Tree(-5.8f,-5.27f,4.5f+Pick(7,3),17);
             if (Pick(8,4)>0) Tree(5.92f,5.61f,5.4f+Pick(79,3),98);
             if (!Fine) return;
-            B(-4.56f,.43f,-7.31f,6.08f,.85f,.83f,Hedge);
-            B(2.34f,.36f,-7.31f,3.58f,.71f,.78f,Hedge);
-            B(-7.34f,.48f,.11f,.64f,.94f,14.22f,Shade(Hedge,.88f));
-            B(-1,.42f,7.34f,13.28f,.8f,.7f,Hedge);
-            B(x+3.08f,.39f,front-.51f,2.62f,.75f,.81f,Hedge);
+            MappedArt.HedgeRow(g,V(-4.56f,.028f,-7.31f),6.08f,.85f,.83f,(uint)Hash(seed,101));
+            MappedArt.HedgeRow(g,V(2.34f,.028f,-7.31f),3.58f,.71f,.78f,(uint)Hash(seed,102));
+            MappedArt.HedgeRow(g,V(-7.34f,.028f,.11f),.64f,.94f,14.22f,(uint)Hash(seed,103));
+            MappedArt.HedgeRow(g,V(-1,.028f,7.34f),13.28f,.8f,.7f,(uint)Hash(seed,104));
+            MappedArt.HedgeRow(g,V(x+3.08f,.028f,front-.51f),2.62f,.75f,.81f,(uint)Hash(seed,105));
+            for(int j=0;j<6;j++){
+                var pos=V(-6.45f+j*.791f,.031f,-6.51f+.11f*(j%2));
+                MappedArt.Tuft(g,pos,.37f+.044f*Pick(643+j,5),(uint)Hash(seed,737+j),j%3!=1);
+            }
             if (HasDrivewayCar(level,seed))
             {
                 StreetVehicles.Parked(g,V(5.87f,.062f,-5.64f),-1,Accents[Pick(92,Accents.Length)]);

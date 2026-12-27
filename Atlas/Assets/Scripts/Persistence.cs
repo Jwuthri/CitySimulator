@@ -60,8 +60,9 @@ namespace Haven
             if(legacy){
                 if(data.tiles.Length!=128*128)throw new InvalidDataException();
                 data.delta=false;data.localTime=7.25f;
-            }else if((data.version!=2&&data.version!=3&&data.version!=4)||data.ids?.Length!=data.tiles.Length)throw new InvalidDataException();
+            }else if(data.version<2||data.version>5||data.ids?.Length!=data.tiles.Length)throw new InvalidDataException();
             if((uint)data.world>11)throw new InvalidDataException();
+            bool updateRegion=data.world>=5&&(data.version==3||data.version==4);
             int oldWorld=Bay.World;bool previous=Bay.Delta;
             Tile[] all;
             try{
@@ -87,11 +88,71 @@ namespace Haven
                     if(t.curveTo>0){t.curveA=Shift(t.curveA);t.curveB=Shift(t.curveB);t.curveC=Shift(t.curveC);}
                 }
                 if((uint)i>=Count || (uint)t.kind>9 || (uint)t.design>3 || (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>16)throw new InvalidDataException();
+                // Original survey parcels come from the corrected template.
+                // A demolition, replacement or player-built road is an explicit edit.
+                if(updateRegion && t.mapped && !t.infill)continue;
                 all[i]=t;
             }
             data.source?.RestoreSites(data.sites,all);
+            if(updateRegion){
+                // As for a newly founded region, size the inherited mains before
+                // player edits. Changes to the network after loading stay permanent.
+                CitySim.EnsureImportedUtilities(data.state,data.source.template);
+                MigrateResidents(data.state,all);
+            }
             data.tiles=all;
             return data;
+        }
+
+        // Older regional saves contain the resident roster but rely on the
+        // installed map for the use and occupancy of every untouched building.
+        static void MigrateResidents(CityState state,Tile[] all){
+            var previous=state.Citizens;
+            int total=0;
+            var next=new int[all.Length];
+            var end=new int[all.Length];
+            for(int i=0;i<all.Length;i++){
+                var lot=all[i];
+                next[i]=total;
+                if(lot.kind==Kind.Homes && lot.level>0 && lot.build==0)
+                    total+=lot.mapped?lot.people:Mathf.Clamp(lot.people,0,Catalog.Capacity(lot));
+                end[i]=total;
+            }
+            // A revised census should not appear as in-game migration this month.
+            if(previous==null){state.MonthStartPopulation=total;return;}
+            state.MonthStartPopulation=Math.Max(0,state.MonthStartPopulation+total-previous.Length);
+
+            var roster=new CitizenRecord[total];
+            int displaced=0;
+            for(int i=0;i<previous.Length;i++){
+                var person=previous[i];
+                state.NextCitizen=Math.Max(state.NextCitizen,person.Id+1);
+                int job=person.Work;
+                if((uint)job>=all.Length || (all[job].kind!=Kind.Shops && all[job].kind!=Kind.Industry)
+                   || all[job].build>0 || all[job].level==0)person.Work=-1;
+                int home=person.Home;
+                if((uint)home<all.Length && next[home]<end[home])roster[next[home]++]=person;
+                else previous[displaced++]=person;
+            }
+            // Retain valid households first. Rehouse displaced residents in
+            // address order, keeping the player's own occupancy and builds intact.
+            int moved=0;
+            for(int i=0;i<all.Length && moved<displaced;i++){
+                if(!all[i].mapped)continue;
+                while(next[i]<end[i] && moved<displaced){
+                    var person=previous[moved++];
+                    person.Home=i;
+                    roster[next[i]++]=person;
+                }
+            }
+            // The ECS roster must be sorted by address and contain only live IDs.
+            // EmploymentJob creates newcomers for vacancies, then rechecks job
+            // eligibility, street connections and capacity on the first Refresh.
+            int kept=0;
+            for(int i=0;i<roster.Length;i++)
+                if(roster[i].Id>0)roster[kept++]=roster[i];
+            if(kept<roster.Length)Array.Resize(ref roster,kept);
+            state.Citizens=roster;
         }
         void LoadCity(bool automatic,bool legacy=false){
             FinishSave();

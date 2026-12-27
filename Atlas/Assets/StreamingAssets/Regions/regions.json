@@ -4,6 +4,13 @@
   "regions": [
     {
       "name": "Tokyo",
+      "uses": {
+        "addresses": 128622,
+        "onsite": 16657,
+        "landUse": 3345,
+        "estimated": 108614,
+        "landmark": 6
+      },
       "buildingGroups": 1023,
       "city": 9,
       "buildings": 129819,
@@ -15,7 +22,7 @@
       "roadLots": 88526,
       "roadLabels": 867,
       "residents": 108927,
-      "bytes": 23155606,
+      "bytes": 23934528,
       "center": [
         35.6811,
         139.7561
@@ -24,6 +31,13 @@
     },
     {
       "name": "Barcelona",
+      "uses": {
+        "addresses": 98456,
+        "onsite": 12691,
+        "landUse": 44578,
+        "estimated": 41165,
+        "landmark": 22
+      },
       "buildingGroups": 9249,
       "city": 10,
       "buildings": 116171,
@@ -35,7 +49,7 @@
       "roadLots": 73015,
       "roadLabels": 2368,
       "residents": 94095,
-      "bytes": 27651359,
+      "bytes": 28348393,
       "center": [
         41.3939,
         2.1648
@@ -44,6 +58,13 @@
     },
     {
       "name": "Dubai",
+      "uses": {
+        "addresses": 27742,
+        "onsite": 847,
+        "landUse": 13366,
+        "estimated": 13528,
+        "landmark": 1
+      },
       "buildingGroups": 365,
       "city": 11,
       "buildings": 28288,
@@ -55,7 +76,7 @@
       "roadLots": 61133,
       "roadLabels": 453,
       "residents": 41499,
-      "bytes": 13298766,
+      "bytes": 13468502,
       "center": [
         25.198,
         55.273
@@ -64,6 +85,13 @@
     },
     {
       "name": "Paris",
+      "uses": {
+        "addresses": 81620,
+        "onsite": 26370,
+        "landUse": 54978,
+        "estimated": 248,
+        "landmark": 24
+      },
       "buildingGroups": 1700,
       "city": 5,
       "buildings": 84381,
@@ -75,7 +103,7 @@
       "roadLots": 79371,
       "roadLabels": 3480,
       "residents": 111019,
-      "bytes": 27162148,
+      "bytes": 27668442,
       "center": [
         48.859,
         2.326
@@ -84,6 +112,13 @@
     },
     {
       "name": "San Francisco",
+      "uses": {
+        "addresses": 52616,
+        "onsite": 2957,
+        "landUse": 11564,
+        "estimated": 38095,
+        "landmark": 0
+      },
       "buildingGroups": 824,
       "city": 6,
       "buildings": 53705,
@@ -95,7 +130,7 @@
       "roadLots": 47769,
       "roadLabels": 762,
       "residents": 69672,
-      "bytes": 19093235,
+      "bytes": 19415473,
       "center": [
         37.7849,
         -122.4116
@@ -104,6 +139,13 @@
     },
     {
       "name": "New York",
+      "uses": {
+        "addresses": 57956,
+        "onsite": 10112,
+        "landUse": 3192,
+        "estimated": 44651,
+        "landmark": 1
+      },
       "buildingGroups": 1829,
       "city": 7,
       "buildings": 62811,
@@ -115,7 +157,7 @@
       "roadLots": 62141,
       "roadLabels": 863,
       "residents": 73555,
-      "bytes": 18680706,
+      "bytes": 19057580,
       "center": [
         40.747,
         -73.986
@@ -124,6 +166,13 @@
     },
     {
       "name": "London",
+      "uses": {
+        "addresses": 77949,
+        "onsite": 8304,
+        "landUse": 56179,
+        "estimated": 13462,
+        "landmark": 4
+      },
       "buildingGroups": 1408,
       "city": 8,
       "buildings": 81375,
@@ -135,7 +184,7 @@
       "roadLots": 78645,
       "roadLabels": 5117,
       "residents": 88489,
-      "bytes": 21935185,
+      "bytes": 22423443,
       "center": [
         51.5102,
         -0.1076

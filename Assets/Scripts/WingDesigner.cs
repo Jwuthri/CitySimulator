@@ -7,7 +7,7 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        enum Grip { None, Body, Left, Right, Front, Back, Diagram, Floors }
+        enum Grip { None, Body, Left, Right, Front, Back, Diagram, Floors, MapPaint, PlanPaint }
         struct DesignState
         {
             public WingPlan plan;
@@ -41,6 +41,8 @@ namespace Haven
             var t=Proposal(draft,out _,out _);
             draftWings=WingPlan.From(t);
             designMode=true;activeWing=0;planView=false;
+            paintSite=false;rectanglePaint=true;siteTool=SiteUse.Building;
+            paintFloors=1;RefreshPaintHeight();
             anchor=hover=-1;dragPart=Grip.None;wingHint=null;
             originalDesign=Design;
             designUndo.Clear();designRedo.Clear();
@@ -70,6 +72,7 @@ namespace Haven
         }
         void SetDesign(DesignState state){
             draftWings=state.plan;activeWing=state.active;draftTurns=state.turns;
+            RefreshPaintHeight();
             DisplayDesign();
         }
         void RememberDesign(DesignState before){
@@ -90,6 +93,7 @@ namespace Haven
             var before=Design;
             if(!draftWings.Add(activeWing)){WingNote("Shrink a wing to make more room.");return;}
             activeWing=draftWings.Count-1;
+            if(draftWings.site.Active)draftWings.site.ClearUnder(draftWings[activeWing]);
             RememberDesign(before);DisplayDesign();
         }
         void RemoveWing(){
@@ -106,6 +110,11 @@ namespace Haven
             }
             var before=Design;
             draftWings[activeWing]=next;
+            if(draftWings.site.Active){
+                // A moving wing displaces only what is beneath the final drop.
+                if(dragPart!=Grip.None)draftWings.site=dragStart.plan.site;
+                draftWings.site.ClearUnder(next);
+            }
             if(dragPart==Grip.None)RememberDesign(before);
             DisplayDesign();
         }
@@ -211,7 +220,11 @@ namespace Haven
         bool ControlDesigner(Vector3 mouse,bool over){
             if(dragPart!=Grip.None){
                 if(Input.GetMouseButtonDown(1)){EndGrip(true);return true;}
-                if(dragPart==Grip.Floors)SlideFloors(UIPosition(mouse).x);
+                if(PaintingSite){
+                    if(dragPart==Grip.PlanPaint)Stroke(DiagramCell(UIPosition(mouse)));
+                    else if(!over)Stroke(MapCell(mouse));
+                }
+                else if(dragPart==Grip.Floors)SlideFloors(UIPosition(mouse).x);
                 else DragTo(dragPart==Grip.Diagram?PlanPoint(UIPosition(mouse)):LocalPoint(cam.ScreenPointToRay(mouse),dragPlane));
                 bool allowCamera=dragPart==Grip.Floors;
                 if(Input.GetMouseButtonUp(0) || !Input.GetMouseButton(0))EndGrip(false);
@@ -220,7 +233,9 @@ namespace Haven
             if(!over && !orbit && !moving && Input.GetMouseButtonDown(0)){
                 // Freeze camera interpolation for a stable drag plane.
                 goal=focus;goalAngle=angle;goalTilt=tilt;goalDistance=distance;
-                if(GrabBuilding(cam.ScreenPointToRay(mouse),UIPosition(mouse)))return true;
+                if(paintSite){
+                    if(StartStroke(MapCell(mouse),false))return true;
+                }else if(GrabBuilding(cam.ScreenPointToRay(mouse),UIPosition(mouse)))return true;
                 moving=true; // pan from bare ground while the left button is held
                 return true;
             }

@@ -184,7 +184,7 @@ namespace Haven
             for (int i = 0; i < Count; i++)
             {
                 var t = sim.Tiles[i];
-                int filled = t.kind == Kind.Shops || t.kind == Kind.Industry ? t.people : 0;
+                int filled = Catalog.FilledJobs(t);
                 if (employed[i] != filled)
                     throw new InvalidOperationException($"Scale check job allocation mismatch at {i}.");
             }

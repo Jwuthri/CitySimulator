@@ -8,7 +8,7 @@ namespace Haven
     internal static class TransitModels
     {
         public const int Pedestrian = 8;
-        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Count=Standing+8;
+        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Count=Ambulance+1;
 
         static readonly int[] Paint = {
             0xf8f2e2, 0xe55d42, 0x4b839a, 0xd8ddda, 0xe9a733, 0x334958,
@@ -28,7 +28,16 @@ namespace Haven
             for(int i=0;i<Count;i++)
             {
                 g.Clear();
-                if(i>=Standing)StreetPeople.Build(g,i-Standing,StreetPeople.Standing);
+                if(i==Ambulance){
+                    Vehicle(g,6);
+                    g.Box(0,1.55f,-.86f,2.1f,1.65f,3.54f,White);
+                    g.Box(0,1.1f,-.86f,2.13f,.22f,3.57f,C(0xe44443));
+                    g.Box(0,2.4f,-.86f,.36f,.05f,1.5f,C(0xe44443));
+                    g.Box(0,2.4f,-.86f,1.5f,.05f,.36f,C(0xe44443));
+                    g.Box(-.46f,2.21f,1.55f,.81f,.22f,.38f,C(0xff3042,245));
+                    g.Box(.46f,2.21f,1.55f,.81f,.22f,.38f,C(0x309aff,245));
+                }
+                else if(i>=Standing)StreetPeople.Build(g,i-Standing,StreetPeople.Standing);
                 else if(i>=PersonDetail){
                     int pose=i-PersonDetail;
                     StreetPeople.Build(g,pose/WalkFrames,pose%WalkFrames);

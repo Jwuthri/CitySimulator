@@ -11,7 +11,7 @@ namespace Haven
     {
         public int Group, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
         public int Parent, Trips, Flow, WorkDistance, Traffic;
-        public int Rank, RouteBase, Cars, SchoolId, ParkId, Start, Basis, BaseMood;
+        public int Rank, RouteBase, Cars, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
         public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level;
     }
 
@@ -195,7 +195,7 @@ namespace Haven
                 int i = Active[j];
                 Tile t = Map[i];
                 if (t.kind == Kind.Road && t.busMask != 0) LinkStops(i, t.busMask);
-                if (t.kind != Kind.School && t.kind != Kind.Shops && t.kind != Kind.Industry && t.kind != Kind.Park && !Catalog.Mixed(t)) continue;
+                if (!Catalog.Civic(t) && t.kind != Kind.School && t.kind != Kind.Shops && t.kind != Kind.Industry && t.kind != Kind.Park && !Catalog.Mixed(t)) continue;
                 int front = Sites[i].Front;
                 if (front < 0 || Sites[front].RouteBase >= 0 || offset + Counters[1] > Route.Length ||
                     Counters[1] > 16384) continue;
@@ -397,7 +397,14 @@ namespace Haven
                 }
                 else if (s.Group != group) continue;
                 else if (kind == Kind.Shops) s.Retail += influence;
-                else if (kind == Kind.Clinic) s.Clinic = math.max(s.Clinic, influence);
+                else if (kind == Kind.Clinic)
+                {
+                    if (influence > s.Clinic)
+                    {
+                        s.Clinic = influence;
+                        s.ClinicAddress = source + 1;
+                    }
+                }
                 else if (influence > s.School) { s.School = influence; s.SchoolId = source; }
                 Sites[n] = s;
             }

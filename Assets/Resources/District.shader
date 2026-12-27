@@ -9,25 +9,57 @@ SubShader {
         #pragma fragment frag
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #pragma multi_compile_instancing
+        #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
         #include "UnityCG.cginc"
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
         sampler2D _StreetLight;
         float _Floodlight;
+        #if defined(HAVEN_FOLLOW)
+        float4 _FollowRay, _FollowPoint;
+        #endif
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; SHADOW_COORDS(2) };
         v2f vert(app v){
             UNITY_SETUP_INSTANCE_ID(v);
             v2f o;
-            o.pos=UnityObjectToClipPos(v.vertex);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+            // Use the same world-space gust for neighbouring crowns. Fade it
+            // out well before switching to the distant district mesh.
+            if(abs(v.color.a*255-1)<.25){
+                float3 delta=o.wp-_WorldSpaceCameraPos;
+                float strength=1-dot(delta,delta)/14400;
+                UNITY_BRANCH if(strength>0){
+                    float phase=dot(o.wp.xz,float2(.56,.35))+_Time.y*1.78;
+                    float gust=sin(phase)+.32*sin(phase*2.31+o.wp.y*1.6);
+                    o.wp.xz+=float2(.046,.019)*gust*strength;
+                }
+                v.color.a=0;
+            }
+            o.pos=mul(UNITY_MATRIX_VP,float4(o.wp,1));
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
             TRANSFER_SHADOW(o)
             return o;
         }
         half4 frag (v2f i):SV_Target{
-            half3 n=i.norm;
+            #if defined(HAVEN_FOLLOW)
+            // A soft window through objects in front of the tracked person.
+            // Project the radius towards the lens. Keep the subject, road
+            // and everything beyond the subject completely opaque.
+            float3 delta=_FollowPoint.xyz-i.wp;
+            float along=dot(delta,_FollowRay.xyz);
+            UNITY_BRANCH if(along>_FollowPoint.w && i.wp.y>.26){
+                float radial=dot(delta,delta)-along*along;
+                float radius=max(.03,1-along*_FollowRay.w)*(_FollowPoint.w+.94);
+                UNITY_BRANCH if(radial<radius*radius){
+                    float fade=smoothstep(.27,1.,radial/(radius*radius));
+                    float dither=frac(52.982*frac(dot(floor(i.pos.xy),float2(.06711056,.00583715))));
+                    clip(fade-dither-.001);
+                }
+            }
+            #endif
+            half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             half shadow=SHADOW_ATTENUATION(i);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
             half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));

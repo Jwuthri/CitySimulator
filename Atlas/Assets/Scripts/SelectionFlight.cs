@@ -51,6 +51,8 @@ namespace Haven
             Hit(1945,33,4155,seed);
             if(hover>=0){InspectAtPointer();Preview();}
             yield return Frame("ParisBuilding");
+            if(inspectedBuilding.feature?.useKind!=Kind.Homes || inspectedBuilding.feature.useDesign!=2 ||
+               tiles[selected].kind!=Kind.Homes)Debug.LogError("Pick failed apartment use");
             if(selected<0||preview[selected].a!=0)Debug.LogError("Pick failed to remove lot overlay");
             CameraAt(1935,20,4146,178,62,128);
             yield return Frame("ParisRoof");
@@ -118,6 +120,21 @@ namespace Haven
             if(site==null || site.parts.Length!=wings.Length || !tiles[slot].infill || tiles[slot].design!=2)
                 Debug.LogError("Pick failed saving replacement");
             yield return Frame("RestoredSite");
+            // Exercise the previous save layout in the diagnostic sandbox.
+            var previous=SnapshotNow();previous.version=4;
+            previous.state.InheritedPower=previous.state.InheritedWater=1;
+            int rosterSize=previous.state.Citizens.Length;
+            int displacedId=previous.state.Citizens[0].Id;
+            previous.state.Citizens[0].Home=125605;
+            WriteSave(FileName(),previous);
+            var migrated=ReadSave(FileName());
+            if(migrated.state.InheritedWater<=1 || migrated.state.InheritedPower<=1 ||
+               migrated.source.Site(slot)==null || !migrated.tiles[slot].infill ||
+               migrated.tiles[125605].kind!=Kind.Shops || migrated.state.Citizens.Length!=rosterSize ||
+               !System.Array.Exists(migrated.state.Citizens,c=>c.Id==displacedId && migrated.tiles[c.Home].kind==Kind.Homes))
+                Debug.LogError("Pick failed v4 map migration");
+            else Debug.Log("Pick v4 migration checked");
+            migrated=null;previous=null;
             PickTool(10);pointerBuilding=FromAbove();hover=pointerBuilding.lot;
             Preview();Commit();
             if(panel!=Panel.Site || tiles[slot].kind!=Kind.Empty)Debug.LogError("Pick failed clearing replacement");
@@ -151,8 +168,46 @@ namespace Haven
             if(first.site!=null || second.site!=null || !tiles[shared].mapped)
                 Debug.LogError("Pick failed undo mapped removal");
             Debug.Log($"Pick checked demolition, construction, save, reload, undo and neighbors {first.seed}/{second.seed}");
+            bool tested=false;
+            foreach(var group in region.regions){
+                if(group==null)continue;
+                foreach(var f in group){
+                    if(f.type!=1 || f.parts!=null || f!=region.Principal(f.tile) || !region.CanClear(f,tiles))continue;
+                    var other=group.Find(b=>b.type==1 && b!=f && b.tile==f.tile && b.parts==null && b.useKind!=f.useKind);
+                    if(other==null || group.FindAll(b=>b.type==1 && b.tile==f.tile).Count!=2)continue;
+                    int id=f.tile;
+                    ClearBuilding(new BuildingHit{lot=id,feature=f});
+                    if(region.Principal(id)!=other || tiles[id].kind!=other.useKind || other.site!=null)
+                        Debug.LogError("Pick failed switching shared use");
+                    UndoEdit();
+                    if(tiles[id].kind!=f.useKind || region.Principal(id)!=f)
+                        Debug.LogError("Pick failed restoring shared use");
+                    tested=true;break;
+                }
+                if(tested)break;
+            }
+            if(!tested)Debug.LogError("Pick failed to find distinct uses");
             Begin(true,null,false,5);rate=0;yield return null;
             Close();
+            IEnumerator InspectUse(int id,int seed,Kind kind,int design,int special,string shot){
+                var f=RealRegion.Current.Principal(id);
+                if(f==null || f.seed!=seed || f.useKind!=kind || f.useDesign!=design || f.specialUse!=special ||
+                   tiles[id].kind!=kind || tiles[id].design!=design){
+                    Debug.LogError("Pick failed use for "+shot);yield break;
+                }
+                var pos=f.pickBounds.center;
+                CameraAt(pos.x,f.height*.5f,pos.z,147,51,Mathf.Max(112,2.8f*f.pickBounds.size.magnitude));
+                hover=id;pointerBuilding=new BuildingHit{lot=id,feature=f};
+                InspectAtPointer();Preview();
+                if(UseTitle(inspectedBuilding.feature)!=UseTitle(f))Debug.LogError("Pick failed grouped title for "+shot);
+                Debug.Log($"Pick {shot} {UseTitle(f)} ({UseSource(f)}) lot {id}, {tiles[id].people} people");
+                yield return Frame(shot);Close();
+            }
+            yield return InspectUse(125605,771614137,Kind.Shops,3,0,"HotelUse");
+            yield return InspectUse(134728,226769351,Kind.Shops,2,0,"OfficeUse");
+            yield return InspectUse(123570,78170115,Kind.School,2,0,"SchoolUse");
+            yield return InspectUse(117922,642052472,Kind.Clinic,2,0,"HospitalUse");
+            yield return InspectUse(130113,598739057,Kind.Homes,2,16,"MixedUse");
             CameraAt(1780,152,4015,21,32,691);
             for(int i=0;i<25;i++)yield return null;
             hover=Under(cam.WorldToScreenPoint(new Vector3(1780,163,4015)),true);

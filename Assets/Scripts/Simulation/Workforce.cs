@@ -1,0 +1,81 @@
+using System;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    // This ledger contains only completed days. A refresh may change today's
+    // assignment, but cannot award experience or count an absence twice.
+    [Serializable]
+    public struct Career
+    {
+        public Kind Field;
+        public int Practice, Strain, Days, Missed, Medical;
+
+        internal void Assign(Kind field,int age,int id)
+        {
+            if(field==Kind.Empty || field==Field)return;
+            int prior=Field==Kind.Empty?math.min(math.max(0,age-18)*30,
+                (int)(math.hash(new uint2((uint)id,4381u))%241)):0;
+            Field=field;
+            Practice=prior;
+        }
+
+        internal void Complete(Citizen worker)
+        {
+            bool hired=worker.Work>=0;
+            Days=((Days<<1)|(hired?1:0))&0x1fffffff;
+            Missed=((Missed<<1)|(worker.Absent?1:0))&0x1fffffff;
+            Medical=((Medical<<1)|(hired && worker.ClinicLot>=0?1:0))&0x1fffffff;
+            if(!hired || worker.Absent){
+                Strain=math.max(0,Strain-42);
+                return;
+            }
+            Practice++;
+            Strain=math.min(65,Strain+1+worker.Commute/45+(worker.Night?1:0));
+        }
+    }
+
+    public partial struct Citizen
+    {
+        public Career Career;
+        public int ShiftStart;
+        public bool Night => Employer==Kind.Clinic && Shift==0;
+        public bool RecoveryDay => Work>=0 && Career.Strain>=55;
+        public bool Absent => Work>=0 && (ClinicLot>=0 || RecoveryDay);
+        public int ScheduledDays => math.countbits((uint)Career.Days)+(Work>=0?1:0);
+        public int MissedDays => math.countbits((uint)Career.Missed)+(Absent?1:0);
+        public int MedicalDays => math.countbits((uint)Career.Medical)+(Work>=0 && ClinicLot>=0?1:0);
+        public bool Qualified => Career.Practice>=30;
+        public int Grade => Career.Practice>=180?2:Qualified?1:0;
+        public string GradeName => Grade==2?"Senior":Grade==1?"Trained":"Trainee";
+        public int Fatigue => math.clamp(Career.Strain+Commute/2+(100-Health)/2+(Night?15:0),0,100);
+        public int BasePay => IncomeTier==1?2650:IncomeTier==3?7650:4480;
+        public int TrainingLoss => Grade==2?0:Grade==1?5:15;
+        public int PayLoss => math.clamp((BasePay-Salary)*50/BasePay,0,10);
+        public int FatigueLoss => Fatigue/4;
+        public int Productivity => Work<0 || Absent?0:100-TrainingLoss-PayLoss-FatigueLoss;
+        public int ShiftMinutes => (Productivity*480+50)/100;
+    }
+
+    [Serializable]
+    public struct Workforce
+    {
+        public int Positions, Hired, Absent, TrainingLoss, FatigueLoss, PayLoss, Output;
+        public int Night, Day, Evening;
+        public int Vacancies => math.max(0,Positions-Hired);
+        public int Efficiency => Positions==0?0:(Output+Positions/2)/Positions;
+        public int OnDuty(int minute)=>minute<480?Night:minute<960?Day:Evening;
+        public void Include(Citizen c)
+        {
+            Hired++;
+            if(c.Absent){Absent++;return;}
+            TrainingLoss+=c.TrainingLoss;
+            FatigueLoss+=c.FatigueLoss;
+            PayLoss+=c.PayLoss;
+            Output+=c.Productivity;
+            if(c.Employer==Kind.Clinic){
+                if(c.Shift==0)Night++;else if(c.Shift==1)Day++;else Evening++;
+            }
+        }
+    }
+}

@@ -214,6 +214,13 @@ namespace Haven
                 stats.PowerUsed += Catalog.PowerLoad(t);
                 stats.WaterUsed += Catalog.WaterLoad(t);
 
+                if (Catalog.Civic(t) && t.group != 0 && t.power && t.water)
+                {
+                    var district = Networks[t.group];
+                    district.EmployerCount++;
+                    Networks[t.group] = district;
+                    stats.CivicJobs += Catalog.JobCapacity(t);
+                }
                 if (!Grid.Zoned(t.kind)) continue;
                 stats.LandValue += t.value;
                 stats.Pollution += t.pollution;
@@ -253,7 +260,7 @@ namespace Haven
                 net.EmployerCount = 0;
                 Networks[id] = net;
             }
-            stats.Jobs = stats.CommercialJobs + stats.IndustrialJobs;
+            stats.Jobs = stats.CivicJobs + stats.CommercialJobs + stats.IndustrialJobs;
             stats.LandValue /= math.max(1, lots);
             stats.Pollution /= math.max(1, lots);
             stats.ParkCoverage = 100 * stats.ParkCoverage / math.max(1, stats.Population);

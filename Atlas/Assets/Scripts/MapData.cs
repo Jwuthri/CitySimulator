@@ -3,6 +3,9 @@ namespace Haven
 {
     public sealed class MapFeature {
         public int type,tile,seed;
+        public Kind useKind;
+        public byte useDesign,useSource,specialUse;
+        internal byte useScore,useLevel;
         public float height,minHeight,width;
         public Vector3[] points;
         public int[] triangles,rings;

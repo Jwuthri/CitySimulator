@@ -34,12 +34,14 @@ namespace Haven
         public int PowerUsed, PowerCapacity, WaterUsed, WaterCapacity;
         public int Income, Expenses, Net, Policies, TransitCost, FilterCost, OutreachCost;
         public int ResidentialDemand, CommercialDemand, IndustrialDemand;
-        public int Disconnected, Unserved, Homes, CommercialJobs, IndustrialJobs;
+        public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, IndustrialJobs;
         public int EducationCoverage, HealthCoverage, ParkCoverage;
         public int Adults, Children, Students, Seniors, Walkers, Drivers, BusRiders;
         public int AverageCommute, BusExpense, BusRevenue;
         public int MetroRiders, TrainRiders, RailExpense, RailRevenue;
         public int LocalMetroRiders, AtlasMetroRiders, MetroExpense, MetroRevenue;
+        // Operator totals count line boardings. TransitRiders counts unique people.
+        public int TransitRiders, TransferRiders, MultiTransferRiders;
     }
 
     // One entity per tile. Its rolled-forward state is imported from a save or map edit on Refresh.

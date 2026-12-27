@@ -33,12 +33,13 @@ namespace Haven
             }
         }
 
-        static void Canopy(Geo g,Vector3 p,Vector3 x,Vector3 z,float width,uint seed)
+        static void Canopy(Geo g,Vector3 p,Vector3 x,Vector3 z,float width,float height,uint seed)
         {
             var cloth=C(Canvas[seed%Canvas.Length]);
-            var a=p+Vector3.up*3.27f+z*.05f-x*(width*.5f);
+            float top=Min(3.27f,height-.08f);
+            var a=p+Vector3.up*top+z*.05f-x*(width*.5f);
             var b=a+x*width;
-            var slope=z*1.61f-Vector3.up*.81f;
+            var slope=z*1.61f-Vector3.up*Min(.81f,top-2.46f);
             if((seed&2)==0)g.Quad(a+slope,a,b,b+slope,cloth);
             else{
                 const int panels=11;

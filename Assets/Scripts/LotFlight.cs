@@ -62,8 +62,45 @@ namespace Haven
             Test(view.PickSurface(ray,-1,ref hit,100)==id,"roof pick");
             InspectLot(Index(52,60));
             Test(selected==id,"select any tile");
+            localTime=9.6f;
             yield return Photo("LotInspector");
-            yield return Press(W-203,531);
+            yield return Press(W-203,590);
+            Test(panel==Panel.Care,"open patient schedule");
+            yield return Photo("PatientCare");
+            yield return Press(W-205,177);
+            Test(careTab==1,"patient list");
+            yield return Photo("HospitalPatients");
+            if(visits.Count>0){
+                yield return Press(W-194,276);
+                Test(chartId==visits[0].Id,"patient timeline");
+                yield return Photo("HospitalTimeline");
+            }
+            yield return Press(W-93,177);
+            Test(careTab==2,"clinical shifts");
+            yield return Photo("HospitalShifts");
+            yield return Press(W-193,598);
+            Test(panel==Panel.Operations,"hospital report");
+            yield return Press(W-123,637);
+            Test(panel==Panel.Care,"report return");
+            yield return Press(W-134,657);
+            Test(panel==Panel.Occupants && rosterJobs && occupants.Count==tiles[id].jobs,"clinic staff");
+            yield return Photo("Workforce");
+            yield return Press(W-232,321);
+            Test(employeeId==occupants[0].Id,"employee record");
+            yield return Photo("EmployeeRecord");
+            yield return Press(W-200,248);
+            Test(workTab==1,"attendance history");
+            yield return Photo("Attendance");
+            yield return Press(W-91,248);
+            Test(workTab==2,"individual contribution");
+            yield return Photo("EmployeeImpact");
+            yield return Press(W-270,623);
+            yield return Press(W-111,183);
+            Test(showEfficiency && employeeId==0,"efficiency view");
+            yield return Photo("Efficiency");
+            yield return Press(W-272,618);
+            Test(panel==Panel.Inspect,"return to clinic");
+            yield return Press(W-203,636);
             Test(Editing,"edit button");if(!Editing)BeginRenovation();
             anchor=Index(50,60);hover=Index(52,61);draft=Expansion();
             anchor=Index(51,60);hover=Index(53,59);
@@ -77,6 +114,7 @@ namespace Haven
             yield return Press(W-161,641);
             Test(panel==Panel.Inspect && tiles[id].quality==1 && tiles[id].layout==2 && tiles[id].Area==9 && wallet.Money==cash-bill,"apply");
             noticeEnd=0;yield return Photo("LotComplete");
+            CheckLotWalk(id);
             Save();var saved=ReadSave(FileName());
             Test(saved.tiles[id].layout==2 && saved.tiles[id].quality==1 && Footprint.Owner(saved.tiles,Index(52,61))==id,"save and load");
             InspectLot(Index(55,60));BeginRenovation();
@@ -105,7 +143,7 @@ namespace Haven
             Test(tiles[id].Area==9 && tiles[id].quality==1 && tiles[id].layout==2 &&
                  sim.TryResident(house,0,out after) && after.Id==resident.Id,"full reload");
             InspectLot(id);noticeEnd=0;
-            yield return Press(W-100,531);
+            yield return Press(W-100,636);
             Test(Designing && draftWings.Count==3 && view.ShowingDraft,"open courtyard in designer");
             if(!Designing){Debug.LogError("Lot test failed - unable to enter designer");Application.Quit();yield break;}
             void Settle(){
@@ -168,6 +206,313 @@ namespace Haven
                 sim.TryResident(house,0,out after) && resident.Id==after.Id,"apartment design capacity");
             UndoEdit();Test(!tiles[house].wings.Custom,"undo design after commit");
             Debug.Log("QA wing designer finished");
+
+            // Reopen a 3 by 3 hospital. The site grid changes its interior
+            // only, including when starting from a different wing preset.
+            InspectLot(id);BeginRenovation();draftLayout=0;draftWings=default;
+            StartDesigner();
+            // Keep the clinicians hired by the previous courtyard design.
+            StepWing(0,4);
+            Settle();noticeEnd=0;
+            yield return Press(W-134,130);
+            Test(paintSite && rectanglePaint,"paint mode button");
+            if(!paintSite){Debug.LogError("Lot test failed - paint controls unavailable");Application.Quit();yield break;}
+            var initial=draftWings;
+            var initialBox=Footprint.At(id,tiles[id]);
+            cash=wallet.Money;
+            int units=initial.Units;
+            Vector2 CellUI(int x,int z)=>new Vector2(paintDiagram.x+(x+.5f)*paintDiagram.width/16,
+                paintDiagram.yMax-(z+.5f)*paintDiagram.height/16);
+            Vector2Int OnMap(int x,int z){
+                var pos=draft.Center+DesignRotation*new Vector3((x-7.5f)*(DesignSize.x-2)/16,.08f,(z-7.5f)*(DesignSize.y-2)/16);
+                return MapCell(cam.WorldToScreenPoint(pos));
+            }
+            void Paint(int x,int z,int toX,int toZ,bool cancel=false){
+                StartStroke(OnMap(x,z),false);Stroke(OnMap(toX,toZ));EndGrip(cancel);
+            }
+            yield return Press(W-275,510);
+            yield return Press(W-100,557);
+            Test(siteTool==SiteUse.Grass && draftWings.site.Active,"fill in grass");
+            yield return Press(W-278,467);
+            yield return Press(W-56,604);
+            yield return Press(W-56,604);
+            Vector2 startPaint=CellUI(0,5);
+            yield return Press(startPaint.x,startPaint.y);
+            Test(dragPart==Grip.PlanPaint,"press site grid");
+            Stroke(DiagramCell(CellUI(4,12)));EndGrip(false);
+            Test(draftWings.site.floors==3 && draftWings.Units==units+3*8*3 && draftWings.Valid(),"extra floor area and protected wing");
+            Paint(13,9,15,13);
+            Settle();yield return Photo("PaintExtensions");
+            Test(draftWings.Units==units+39*3,"world paint");
+            yield return Press(W-108,510);
+            Paint(7,0,8,3);
+            Test(draftWings.site[7,1]==SiteUse.Paving,"walkway");
+            yield return Press(W-108,467);
+            yield return Press(W-182,604);
+            Test(draftWings.site.parkingAngle==1,"across stalls");
+            Paint(0,0,6,2);var oneRow=draftWings;
+            Paint(15,2,9,0);
+            var painted=draftWings;
+            int spaces=ParkingRows.Count(painted.site,48,48);
+            Test(spaces>0 && spaces==2*ParkingRows.Count(oneRow.site,48,48) && painted.Valid(),"marked bays");
+            yield return Press(W-95,604);
+            Test(draftWings.site.parkingAngle==2 && ParkingRows.Count(draftWings.site,48,48)!=spaces,"rotate parking");
+            RecallDesign();
+            Test(cash==wallet.Money && !tiles[id].wings.site.Active && view.ShowingDesign(painted),"isolated live site preview");
+            RecallDesign();Test(draftWings.Same(oneRow),"undo one whole rectangle");
+            RecallDesign(true);Test(draftWings.Same(painted),"redo rectangle");
+            Paint(0,0,15,15,true);Test(draftWings.Same(painted),"cancel rectangle");
+            yield return Press(W-312,556);
+            Paint(1,15,14,15);
+            Test(!rectanglePaint && draftWings.site[7,15]==SiteUse.Parking,"paint continuous brush");
+            RecallDesign();yield return Press(W-200,557);
+            Test(rectanglePaint && draftWings.Same(painted),"restore after brush");
+            Settle();yield return Photo("PaintSite");
+            yield return Press(W-134,130);
+            Test(!paintSite,"back to wings");
+            BeginGrip(Grip.Body,0,Vector2.zero);
+            DragTo(Vector2.left*2);EndGrip(false);
+            Test(draftWings.Valid() && draftWings.site[1,7]==SiteUse.Grass,"moving wing clears new space");
+            RecallDesign();Test(draftWings.Same(painted),"undo restores paint");
+            yield return Press(W-134,130);
+            Proposal(draft,out bill,out why);
+            Test(why==null && bill>0,"site price");
+            yield return Press(W-136,747);
+            Test(tiles[id].wings.Same(painted) && wallet.Money==cash-bill &&
+                Footprint.At(id,tiles[id]).Area==initialBox.Area && Footprint.ValidMap(tiles),"apply without expanding");
+            Close();noticeEnd=0;
+            yield return Photo("PaintBuilt");
+            Save();LoadCity(false);
+            Test(tiles[id].wings.Same(painted) && ParkingRows.Count(tiles[id].wings.site,48,48)==spaces,"paint reload");
+            InspectLot(id);
+            yield return Press(W-130,132);
+            if(tourPlan!=null){
+                var hospitalPlan=tourPlan;
+                string problemWithPlan=hospitalPlan.Check();
+                Test(problemWithPlan==null,"hospital floor plan "+problemWithPlan);
+                yield return Photo("HospitalPlan");
+                if(hospitalPlan.WingCount>1){
+                    yield return Press(W-164,131);
+                    Test(tourPlan!=hospitalPlan&&tourPlan.WingIndex==1,"next wing");
+                    yield return Photo("HospitalWing");
+                }
+                EndPreview();
+            }else Test(false,"hospital cutaway");
+            InspectLot(id);BeginRenovation();StartDesigner();ToggleSite();
+            Test(draftWings.Same(painted) && paintFloors==3,"reopen saved site");
+            siteTool=SiteUse.Grass;Paint(0,0,6,2);
+            Test(ParkingRows.Count(draftWings.site,48,48)*2==spaces,"convert parking to grass");
+            InspectLot(id);Test(tiles[id].wings.Same(painted),"discard site changes");
+            Debug.Log("QA site painter finished, "+spaces+" parking spaces, 39 added building cells at 3 floors");
+            // Add a populated residential block to the test district. Every
+            // driver below comes from the normal employment and care schedules.
+            for(int x=56;x<=61;x++)
+                tiles[Index(x,59)]=new Tile{kind=Kind.Homes,level=3,design=2,people=38};
+            var homePlan=WingPlan.From(tiles[house]);
+            homePlan.site=new SiteGrid{floors=1,parkingAngle=1};
+            for(int x=0;x<16;x++)for(int z=0;z<4;z++)homePlan.site[x,z]=SiteUse.Parking;
+            tiles[house].wings=homePlan;
+            sim.Refresh();view.Changed();view.Rebuild(true);localTime=7.5f;
+            yield return null;yield return null;
+            var lot=traffic.Parking.Lot(id);
+            Test(lot!=null && lot.bays.Count==spaces && lot.usable==spaces,"parking access");
+            Debug.Log("QA parking layout "+lot?.usable+" usable, "+lot?.stays.Count+" stays, "+lot?.overflow+" overflow");
+            if(lot==null||lot.stays.Count==0){Debug.LogError("Lot test failed - no parking assignments");Application.Quit();yield break;}
+            for(int m=0;m<1440;m++){
+                int count=0;var seen=new bool[spaces];
+                foreach(var v in lot.stays)if(v.Here(m)){
+                    Test(!seen[v.bay.number-1],"two residents in one bay");seen[v.bay.number-1]=true;count++;
+                }
+                Test(count<=lot.usable && count==lot.Taken(m),"parking capacity");
+            }
+            // Watch a daytime arrival with several earlier vehicles in view.
+            var stay=lot.stays[0];
+            foreach(var v in lot.stays)if(!v.Away && lot.Taken(v.arrival)>=lot.Taken(stay.arrival) && v.arrival<900)stay=v;
+            localTime=(stay.Enter-.01f)/60;
+            InspectLot(id);noticeEnd=0;
+            yield return Press(W-161,216);
+            Test(panel==Panel.Parking,"open occupancy from inspector");
+            if(panel!=Panel.Parking)ShowParking(id);
+            Settle();yield return Photo("Parking");
+            var watching=lot.Next(localTime*60,true);
+            yield return Press(W-268,578);rate=0;
+            Test(panel==Panel.Street && subject.Id==watching.id && following,"watch real parking arrival");
+            stay=watching;
+            Test(sim.TryResident(stay.home,stay.member,out var who) && who.Id==stay.id,"parking driver identity");
+            bool At(float time,ParkingPhase phase,out StreetActor actor){
+                return traffic.AtTime(who,time/60,FastRouteRevision,out actor) && actor.Parking==phase &&
+                    actor.Bay==stay.bay.number && actor.Id==stay.id && actor.Model==stay.model;
+            }
+            Test(At(stay.arrival-.001f,ParkingPhase.Entering,out var car) && car.Kind==StreetKind.Driver &&
+                Vector3.Distance(car.Position,stay.bay.position)<.35f && !stay.Here(stay.arrival-.001f),"pull in");
+            Test(At(stay.arrival+.001f,ParkingPhase.ToDoor,out var walker) && walker.Person &&
+                Vector3.Distance(car.Position,walker.Position)<1.7f && stay.Here(stay.arrival+.001f),"step out");
+            Test(At(stay.Inside-.001f,ParkingPhase.ToDoor,out walker) &&
+                Vector3.Distance(walker.Position,lot.entrance)<.45f,"walk to entrance");
+            Test(At(stay.Leave+.001f,ParkingPhase.ToCar,out walker) && walker.Person &&
+                Vector3.Distance(walker.Position,lot.entrance)<.45f,"walk back");
+            Test(At(stay.departure+.001f,ParkingPhase.Leaving,out var leaving) &&
+                Vector3.Distance(leaving.Position,stay.bay.position)<.35f && !stay.Here(stay.departure),"release bay");
+            localTime=(stay.arrival-stay.driveIn*.23f)/60;
+            yield return null;yield return null;FollowStreet();Settle();
+            yield return Photo("ParkingArrival");
+            localTime=(stay.arrival+stay.walkIn*.53f)/60;
+            yield return null;yield return null;FollowStreet();Settle();
+            yield return Photo("ParkingWalk");
+            Test(subject.Person && subject.Id==stay.id,"camera identity on foot");
+            localTime=(stay.Inside+.1f)/60;
+            ShowParking(id);Settle();yield return Photo("ParkingUsed");
+            int visible=0;
+            for(int j=0;j<traffic.Street.Count;j++){
+                var a=traffic.Street.Items[j];
+                if(a.Kind==StreetKind.Parked && a.Bay>0 && a.ParkingLot==id)visible++;
+            }
+            int taken=lot.Taken(localTime*60);
+            Test(visible==taken && taken>0,"visible parked cars match count");
+            Test(traffic.Street.Pick(new Ray(stay.bay.position+Vector3.up*20,Vector3.down),out var picked,out _) &&
+                picked.Bay==stay.bay.number && picked.Id==stay.id,"pick parked car");
+            Save();LoadCity(false);rate=0;yield return null;yield return null;
+            lot=traffic.Parking.Lot(id);
+            var restored=traffic.Parking.Stay(stay.id,false);
+            Test(lot.Taken(localTime*60)==taken && restored?.bay.number==stay.bay.number &&
+                restored.Here(localTime*60),"restore occupied parking");
+            if(restored!=null){
+                Meet(restored.Parked);
+                yield return Press(W-120,322);rate=0;
+                Test(subject.Id==stay.id && subject.Parking==ParkingPhase.ToCar,"watch parked car departure");
+                localTime=(restored.departure+restored.driveOut*.24f)/60;
+                yield return null;yield return null;FollowStreet();Settle();
+                yield return Photo("ParkingExit");
+                Test(subject.Kind==StreetKind.Driver && subject.Id==stay.id && !restored.Here(localTime*60),"same driver backs out");
+            }
+            var homes=traffic.Parking.Lot(house);
+            Test(homes!=null && homes.stays.Count>0,"residential parking assignments");
+            if(homes!=null)foreach(var v in homes.stays){
+                if(v.Away)continue;
+                Test(sim.TryCitizen(v.id,out var driver) && v.Here(0)==
+                    (driver.StartMinute>=driver.Outbound && driver.EndMinute+driver.ReturnTime<1440),
+                    "parking follows midnight shift");
+                Test(v.Here((v.arrival+.01f)%1440) && !v.Here((v.departure+.01f)%1440),
+                    "home bay occupied only between shifts");
+            }
+            Close();
+            // Make the same hospital compete for two spaces, then remove them.
+            var small=painted.site;
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+                if(small[x,z]==SiteUse.Parking && x>=2)small[x,z]=SiteUse.Paving;
+            var spare=new Footprint(47,55,3,3);
+            spare.Place(tiles,spare.Address,new Tile{kind=Kind.Homes,level=1,design=2,wings=painted});
+            tiles[id].wings.site=small;sim.Refresh();view.Changed();view.Rebuild(true);yield return null;yield return null;
+            var limited=traffic.Parking.Lot(id);
+            Test(limited.bays.Count==2 && limited.overflow>0 && limited.overflow+limited.stays.FindAll(v=>!v.Away).Count==limited.demand.Count,
+                "full lot accounts for excess drivers");
+            foreach(var stop in limited.stays)Test(limited.Taken(stop.arrival)<=2,"no overflow cars");
+            var sealedLot=tiles[id];
+            for(int x=0;x<16;x++)sealedLot.wings.site[x,0]=SiteUse.Building;
+            var blocked=new ParkingLot(id,sealedLot,sim.Frontage(id),lot.yaw);
+            Test(blocked.bays.Count>0 && blocked.usable==0,"no route through wall");
+            var streetTrip=limited.NextSearch(0,true);
+            var sharedTrip=limited.NextSearch(0,false);
+            int curbCount=limited.searches.FindAll(v=>!v.Missed && v.lot.curb).Count;
+            int otherCount=limited.searches.FindAll(v=>!v.Missed && !v.lot.curb).Count;
+            Debug.Log("QA parking overflow "+limited.overflow+" excess, "+curbCount+" street, "+otherCount+
+                " shared, "+limited.searches.FindAll(v=>v.Missed).Count+" missed searches, spare "+traffic.Parking.Lot(spare.Address)?.usable);
+            Test(streetTrip!=null && sharedTrip!=null,"both street and other lot parking");
+            foreach(var host in traffic.Parking.lots.Values){
+                foreach(var v in host.stays){
+                    Test(v.lot==host && host.Taken(v.arrival)<=host.usable,"count at physical address");
+                    foreach(var other in v.bay.calendar){
+                        if(v==other)continue;
+                        Test(!other.Here(v.arrival) && !other.Here(v.departure-.001f),"no double booking across lots");
+                    }
+                }
+            }
+            // Reserve every alternative for a full day in an isolated
+            // copy of the schedule, even if the live district has spare bays.
+            if(streetTrip!=null && sim.TryResident(streetTrip.home,streetTrip.member,out var extra)){
+                var full=new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk);
+                full.Begin();
+                foreach(var site in traffic.Parking.lots.Values)
+                    if(site.curb)full.lots[site.id]=new ParkingLot(site.id,site.yaw/90);
+                foreach(var site in full.lots.Values)foreach(var bay in site.bays)
+                    bay.calendar.Add(new ParkingVisit{arrival=0,departure=1440});
+                full.Queue(full.Lot(id),extra);
+                full.Finish();
+                var result=full.Stay(extra.Id,false);
+                Test(result!=null && result.Missed && result.search.Length>30 && !result.Here(result.Inside+1),
+                    "no phantom bay when all alternatives are taken");
+                if(result?.search!=null){
+                    StreetActor probe=new StreetActor{Kind=StreetKind.Driver};
+                    result.Sample(result.Enter+result.cruising*.4f,true,result.search.First,ref probe,out _);
+                    Test(probe.Parking==ParkingPhase.Searching && probe.Bay==0 && tiles[probe.Tile].kind==Kind.Road,
+                        "unsuccessful driver stays on the road");
+                    Debug.Log("QA parking circuit with all spaces taken, "+Mathf.RoundToInt(result.search.Length)+" m");
+                }
+            }
+            var missed=limited.searches.Find(v=>v.Missed);
+            if(missed!=null){
+                Test(sim.TryResident(missed.home,missed.member,out var unlucky) &&
+                    traffic.AtTime(unlucky,(missed.Enter+missed.cruising*.5f)/60,FastRouteRevision,out var circling) &&
+                    circling.Parking==ParkingPhase.Searching && circling.Bay==0 && !missed.Here(missed.Inside+1),
+                    "saturated district has no phantom spaces");
+            }
+            foreach(var trip in new[]{streetTrip,sharedTrip}){
+                if(trip==null)continue;
+                bool street=trip.lot.curb;
+                Test(sim.TryResident(trip.home,trip.member,out var person) && person.Id==trip.id,"overflow driver");
+                bool TripAt(float when,ParkingPhase phase,out StreetActor actor)=>
+                    traffic.AtTime(person,when/60,FastRouteRevision,out actor) && actor.Id==trip.id &&
+                    actor.Parking==phase && actor.VisitLot==id && actor.ParkingLot==trip.lot.id && actor.Model==trip.model;
+                Test(TripAt(trip.Enter+trip.cruising*.4f,ParkingPhase.Searching,out var moving) &&
+                    moving.Vehicle && trip.search.Length>6 && tiles[moving.Tile].kind==Kind.Road,"cruise the street");
+                Test(TripAt(trip.arrival-.001f,ParkingPhase.Entering,out moving) &&
+                    Vector3.Distance(moving.Position,trip.bay.position)<.45f,"arrive at alternative bay");
+                Test(TripAt(trip.Inside-.001f,ParkingPhase.ToDoor,out moving) && moving.Person &&
+                    Vector3.Distance(moving.Position,limited.entrance)<.6f,"walk to original building");
+                Test(TripAt(trip.Leave+.001f,ParkingPhase.ToCar,out moving) && moving.Person &&
+                    Vector3.Distance(moving.Position,limited.entrance)<.6f,"return from original door");
+                Test(TripAt(trip.departure+.001f,ParkingPhase.Leaving,out moving) &&
+                    Vector3.Distance(moving.Position,trip.bay.position)<.45f,"departure from same bay");
+                localTime=(trip.Enter-.01f)/60;
+                ShowParking(id);Settle();noticeEnd=0;
+                if(street)yield return Photo("CurbFull");
+                yield return Press(W-(street?268:120),622);rate=0;
+                Test(following && subject.Id==trip.id && subject.Parking==ParkingPhase.Searching,"watch search button");
+                localTime=(trip.Enter+trip.cruising*.54f)/60;
+                yield return null;yield return null;FollowStreet();Settle();
+                if(street)yield return Photo("CurbSearch");
+                localTime=(trip.arrival-trip.driveIn*.09f)/60;
+                yield return null;yield return null;FollowStreet();Settle();
+                yield return Photo(street?"CurbPark":"SharedParking");
+                localTime=(trip.arrival+trip.walkIn*.62f)/60;
+                yield return null;yield return null;FollowStreet();Settle();
+                if(street){
+                    yield return Photo("CurbWalk");
+                    localTime=(trip.arrival+trip.walkIn*.90f)/60;
+                    yield return null;yield return null;FollowStreet();Settle();
+                    yield return Photo("CurbDoor");
+                }
+                Test(subject.Id==trip.id && subject.Person && ParkedVisit(trip.Parked)==trip,"owner walks while vehicle stays");
+                localTime=(trip.Inside+.01f)/60;
+                Meet(trip.Parked);goal=trip.bay.position;goalTilt=60;goalDistance=32;Settle();
+                yield return null;yield return null;
+                Test(traffic.Street.Pick(new Ray(trip.bay.position+Vector3.up*15,Vector3.down),out var actual,out _) &&
+                    actual.Id==trip.id && actual.Kind==StreetKind.Parked,"select overflow car");
+                yield return Press(W-120,322);rate=0;
+                Test(subject.Id==trip.id && subject.Parking==ParkingPhase.ToCar,"watch return to overflow bay");
+                Close();
+            }
+            if(streetTrip!=null && sharedTrip!=null){
+                Save();LoadCity(false);rate=0;yield return null;yield return null;
+                foreach(var trip in new[]{streetTrip,sharedTrip}){
+                    var afterLoad=traffic.Parking.Stay(trip.id,false);
+                    Test(afterLoad?.lot.id==trip.lot.id && afterLoad?.bay?.number==trip.bay.number,"reload same overflow reservation");
+                }
+            }
+            Debug.Log("QA parking search finished");
+            tiles[id].wings.site=default;sim.Refresh();yield return null;yield return null;
+            Test(traffic.Parking.Lot(id)==null && traffic.Parking.Stay(stay.id,false)==null,"clear reserved bays on repaint");
+            Debug.Log("QA parking finished, "+taken+" / "+spaces+" occupied, driver "+who.Id+", bay "+stay.bay.number);
             // Check the earlier 256-wide save stride and single-tile defaults
             // without reading any real city or another test's backup.
             int address=51+59*256;

@@ -110,7 +110,8 @@ namespace Haven
             }
 
             uint seed=Hash((uint)i+2793u);
-            int parking=!branch && !sea && t.busMask==0 && prev && next && length>9 && seed%5<=1
+            bool clearApron=Streets.Driveways(map,i%Grid.N,i/Grid.N)!=0;
+            int parking=!clearApron && !branch && !sea && t.busMask==0 && prev && next && length>9 && seed%5<=1
                 ? ((seed&8)==0?1:-1) : 0;
             Cut a=new Cut(arc,begin);
             for(int k=1;k<=steps;k++)
@@ -156,14 +157,14 @@ namespace Haven
                 g.Box(0,-1.72f,0,3.5f,3.4f,1.8f,C(0x98a9ad));
                 g.Box(0,-.33f,0,13.5f,.65f,1.55f,Iron);
             }
-            else if(!branch && prev && next && t.busMask==0 && length>7)
+            else if(!clearApron && !branch && prev && next && t.busMask==0 && length>7)
             {
                 if(parking!=0 && !g.low) Parking(g,parking,seed);
                 int side=parking!=0?-parking:(seed&16)==0?1:-1;
                 if((seed&3)!=0)
                 {
                     g.Box(4.95f*side,.09f,0,1.68f,.11f,3.84f,C(0x83ae60));
-                    g.Tree(new Vector3(4.95f*side,.09f,0),4.36f+(seed%14)*.13f,(int)(seed>>2));
+                    MappedArt.TreeBed(g,new Vector3(4.95f*side,.145f,0),4.36f+(seed%14)*.13f,3.77f,seed>>2);
                 }
                 else if(!g.low)
                 {

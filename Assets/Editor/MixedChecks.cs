@@ -13,7 +13,7 @@ namespace Haven
 
         public static void Run()
         {
-            // One street with no employers except the shop beneath these apartments.
+            // One street with no commercial employers except the shop beneath these apartments.
             var map = new Tile[Count];
             for (int x = 7; x < 26; x++)
                 map[Index(x, 16)] = new Tile { kind = Kind.Road, level = 1 };
@@ -25,12 +25,12 @@ namespace Haven
             using (var sim = new CitySim(map, N, new CityState()))
             {
                 sim.Step();
-                Check(map[site].build == 1 && map[site].jobs == 0 && map[site].people == 0 && sim.Stats.Jobs == 0,
+                Check(map[site].build == 1 && map[site].jobs == 0 && map[site].people == 0 && sim.Stats.Jobs == sim.Stats.CivicJobs,
                     "no early opening");
                 sim.Step();
                 int slots = Catalog.JobCapacity(map[site]);
-                Check(slots == 6 && sim.Stats.Jobs == slots && sim.Stats.CommercialJobs == slots &&
-                      sim.Stats.Employed == slots && map[site].jobs == slots, "commercial capacity");
+                Check(slots == 6 && sim.Stats.Jobs == slots + sim.Stats.CivicJobs && sim.Stats.CommercialJobs == slots &&
+                      sim.Stats.Employed == slots + sim.Stats.CivicJobs && map[site].jobs == slots, "commercial capacity");
                 Check(sim.Stats.Population == map[site].people + map[Index(21, 17)].people &&
                       sim.Stats.Homes == Catalog.Capacity(map[site]) + Catalog.Capacity(map[Index(21, 17)]),
                     "housing and shop head counts");
@@ -51,7 +51,7 @@ namespace Haven
                 Check(map[site].jobs == slots && sim.TryCitizen(resident.Id, out _), "reactivation");
                 map[site] = default;
                 sim.Refresh();
-                Check(sim.Stats.Jobs == 0 && sim.Stats.Employed == 0 && !sim.TryWorker(site, 0, out _) &&
+                Check(sim.Stats.Jobs == sim.Stats.CivicJobs && sim.Stats.Employed == sim.Stats.CivicJobs && !sim.TryWorker(site, 0, out _) &&
                       !sim.TryCitizen(resident.Id, out _), "demolition");
             }
 

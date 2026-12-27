@@ -38,7 +38,7 @@ namespace Haven
         }
 
         public int[] Trips(int index)=>index<Modes?sim.MetroTrips[index]:sim.TrainTrips[index-Modes];
-        public int Revenue(int index)=>sim.State.TransitPass?0:sim.RailRiders[index]*(index<Modes?2:4);
+        public int Revenue(int index)=>sim.State.TransitPass?0:sim.FareRiders(Passengers.S+index)*(index<Modes?2:4);
 
         // Include both directions at through stations. A train is available
         // for boarding throughout its dwell interval.

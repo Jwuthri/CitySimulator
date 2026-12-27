@@ -99,7 +99,7 @@ namespace Haven
                 stats = new NativeArray<CityStats>(1, Allocator.Persistent);
                 InitRail();
                 InitCitizens();
-                ImportUtilities();
+                if (!State.ImportedGrid) EnsureImportedUtilities(State, Tiles);
                 if (state == null)
                 {
                     for (int i = 0; i < tiles.Length; i++)
@@ -123,24 +123,23 @@ namespace Haven
 
         // Imported utility mains are a fixed asset inherited at the start, not
         // an automatic subsidy for every new building. Persist capacity on save.
-        void ImportUtilities()
+        internal static void EnsureImportedUtilities(CityState state, Tile[] template)
         {
-            if (State.ImportedGrid) return;
             int power = 0, water = 0, generation = 0, supply = 0;
-            for (int i = 0; i < Tiles.Length; i++)
+            for (int i = 0; i < template.Length; i++)
             {
-                Tile t = Tiles[i];
+                Tile t = template[i];
                 if (!t.mapped || t.kind == Kind.Empty) continue;
-                State.ImportedGrid = true;
+                state.ImportedGrid = true;
                 if (t.kind == Kind.Road || t.build > 0) continue;
                 power += Catalog.PowerLoad(t);
                 water += Catalog.WaterLoad(t);
                 if (t.kind == Kind.Power) generation += Catalog.Supply(t);
                 if (t.kind == Kind.Water) supply += Catalog.Supply(t);
             }
-            if (!State.ImportedGrid) return;
-            State.InheritedPower = math.max(0, power + power * 15 / 100 + 64 - generation);
-            State.InheritedWater = math.max(0, water + water * 15 / 100 + 64 - supply);
+            if (!state.ImportedGrid) return;
+            state.InheritedPower = math.max(state.InheritedPower, power + power * 15 / 100 + 64 - generation);
+            state.InheritedWater = math.max(state.InheritedWater, water + water * 15 / 100 + 64 - supply);
         }
 
         public void Dispose()

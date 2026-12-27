@@ -2,18 +2,24 @@
 
 The goal is to make the effects of a city decision visible in a resident’s daily life and in the public budget. A useful test is to pick a worker, follow their commute, change a service, then check the same person’s travel time, household costs and workplace.
 
-## Fusion Link 0.7.0 • playable scope
+## Fusion Concourse 0.13.0 • playable scope
 
 | Area | What to try | What the game models |
 | --- | --- | --- |
-| Maps | Open Cities and switch between Real maps and Original cities | Seven offline city centers and eight original starts. Each uses 512 × 512 lots. |
+| Maps | Open Cities and switch between Real maps and Original cities | Seven offline city centers and nine original starts. Each uses 512 × 512 lots. |
 | Streets | Drag a straight road or click three points with R | Curves, junctions, bridges, traffic and access to utilities |
 | Buses | Press V and select a route | Eight loops with up to 24 stops each, fleets, fares, loads, route breaks and operating costs |
 | Atlas Rail | Press Y and choose Subway or Regional trains | Four subway lines S1–S4 and four regional lines R1–R4, up to 16 stations per line, service intervals, queues, fares and suspension |
 | Streets Metro | Press U and choose M1–M6 | Six independent underground routes with up to 16 stations each, two-way trains, walking access and service disruptions |
+| Crossbay | Open Cities → Original cities → Crossbay | A bus loop, a regional train crossing the river and a local metro link the residential and employment districts. |
+| Transfers | Press P and select Follow transfer | One or two interchanges with walking access, up to three booked rides and one through fare |
+| Floor plans | Press O on a building or indoor profile | Generated rooms, stair landings, elevator travel, assigned rooms, connected wing tours and scheduled entrances for a selected resident |
+| Interiors | Select Inside in a profile or press I while riding | Furnished rooms for home, school and work, and occupied bus and train cabins |
+| Pedestrians | Follow a walk near a building | Street-facing endpoints, multi-lot barriers, surveyed building outlines and local detours |
 | Passengers | Select Watch boarding, then Watch exit | Riders wait, board a particular departure, stay with a seat on the moving vehicle, leave at a stop and continue on foot. The route panels report the current load. |
+| Parking | Paint parking on a site or use P → Watch parking in Crossbay | Assigned spaces, curbside and shared-lot overflow, parking maneuvers, walking access and returns |
 | Building sites | Drag a rectangle, then inspect the building and choose Design wings | A site can occupy up to 6 × 6 lots. Edit up to six wings with independent heights. Rotate, preview, grow and undo changes. |
-| Travel choices | Compare two direct lines that serve the same homes and jobs | Residents consider the access walk, wait and train journey. Each regular rider contributes to one line’s ridership and fares. |
+| Travel choices | Compare a direct line and a connection | Residents consider the access walk, wait and train journey. A connecting rider counts on each service and pays once. |
 | Daily routines | Select a commuter, open Daily routine and use Follow out or Follow home | A trip in progress can be joined. Otherwise the clock advances to the next departure. The calendar advances at midnight. Days fast accelerates construction and growth. |
 | Building services | Inspect a lot and choose Road, Power, Water, Park, School or Clinic | Coverage maps, nearby providers, network loads and construction shortcuts |
 | Street life | Press L or inspect a pedestrian, driver or bus | A follow camera, portraits and an explanation of each resident’s happiness |
@@ -54,11 +60,11 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Proposed milestones
 
-The following work is planned beyond Fusion Link 0.7.0. Each milestone includes a way to judge progress.
+The following work is planned beyond Fusion Concourse 0.13.0. Each milestone includes a way to judge progress.
 
-1. **Follow a complete day.** Extend the two commute journeys with errands, shopping, appointments and leisure visits. Add visible arrivals at building entrances and platform changes. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
-2. **Connect transit services.** Add transfers between buses, both subway networks and regional trains. Model missed connections, walking between platforms and fallback routes after a closure. Test whether one suspended line shifts passengers without duplicating fares. Consider trams and ferries after transfer behavior is reliable.
-3. **Improve roads and street scenes.** Add movable curve handles, lots facing curved streets, avenues, crossings, cycle paths, parking and intersection priorities. Give entrances and platform access points clearer geometry. Check sight lines and movement through a busy junction at walking height.
+1. **Follow a complete day.** Extend the two commute journeys with errands, shopping, appointments and leisure visits. Bring other occupants into the cutaway and model queues for the shared platform lifts. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
+2. **Handle service disruptions.** Model missed connections, rerouting while travelling and journeys with more than two changes. Test whether a delay shifts passengers to later departures without duplicating fares.
+3. **Improve roads and street scenes.** Add movable curve handles, lots facing curved streets, avenues, crossings, cycle paths, parking fees and intersection priorities. Give entrances and platform access points clearer geometry. Check sight lines and movement through a busy junction at walking height.
 4. **Deepen the housing market.** Add leases, listings, offers, moving costs, townhouses and social housing. Give relocating households a choice of homes. Compare vacancies, displacement, total travel costs and rent burdens after a year of assistance or new construction.
 5. **Explain growth and public services.** Add project histories, filters, district totals and spending comparisons. Introduce fire response, waste collection, emergency care, freight and trade. Test response times during a utility outage, then verify recovery after restoring service.
 6. **Expand the catalog.** Improve landmarks, parks and regional architecture. Candidates for additional extracts include Amsterdam, Rio de Janeiro, Singapore and Sydney. Keep source releases and attributions with each map. Validate coastlines, building links, routes and old saves before changing an existing extract.
