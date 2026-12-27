@@ -110,6 +110,18 @@ namespace Haven
             indices.Add(i);indices.Add(i+1);indices.Add(i+2);
             indices.Add(i);indices.Add(i+2);indices.Add(i+3);
         }
+        // Adjacent quads share a ring position but keep separate vertex colors.
+        // Round just the sides so cuffs, hems and neckline keep a crisp edge.
+        internal void ShadeRing(int start,int count){
+            var last=normals[start+4*(count-1)];
+            for(int j=0;j<count;j++){
+                int i=start+4*j,prev=j==0?start+4*(count-1):i-4;
+                var next=normals[i+1];
+                var average=(last+next).normalized;
+                normals[i]=normals[i+3]=normals[prev+1]=normals[prev+2]=average;
+                last=next;
+            }
+        }
         public void Box(float x,float y,float z,float w,float h,float d,Color32 color,float yaw=0) =>
             Box(new Vector3(x,y,z),new Vector3(w,h,d),color,yaw);
         public void Box(Vector3 center,Vector3 size,Color32 color,float yaw=0)

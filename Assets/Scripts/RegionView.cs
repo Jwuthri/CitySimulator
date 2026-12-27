@@ -104,13 +104,21 @@ namespace Haven
         }
         readonly Mesh[] previous=new Mesh[Chunks];
         readonly byte[] previousDetail=new byte[Chunks];
-        readonly int[] age=new int[Chunks];
-        int stamp,retained;
+        // Fixed links allow a zoom reversal to remove a district from the
+        // middle of the eviction queue without scanning the city or allocating.
+        readonly int[] older=new int[Chunks],newer=new int[Chunks],bytes=new int[Chunks];
+        int oldest=-1,newest=-1,retained;
         const int RetainBytes=64*1024*1024;
         static int MeshBytes(Mesh mesh)=>mesh.vertexCount*32+(int)mesh.GetIndexCount(0)*4;
+        void Unlink(int i){
+            int a=older[i],b=newer[i];
+            if(a<0)oldest=b;else newer[a]=b;
+            if(b<0)newest=a;else older[b]=a;
+            retained-=bytes[i];
+        }
         void Forget(int i){
             if(!previous[i])return;
-            retained-=MeshBytes(previous[i])+PlantBytes(previousLeaves[i]);
+            Unlink(i);
             Release(ref previousLeaves[i]);
             Object.Destroy(previous[i]);previous[i]=null;
         }
@@ -119,14 +127,11 @@ namespace Haven
             if(!meshes[i])return;
             int cost=MeshBytes(meshes[i])+PlantBytes(leaves[i]);
             if(cost>RetainBytes){Release(ref meshes[i]);Release(ref leaves[i]);return;}
-            while(retained+cost>RetainBytes){
-                int oldest=-1;
-                for(int j=0;j<Chunks;j++)
-                    if(!ReferenceEquals(previous[j],null)&&(oldest<0||age[j]<age[oldest]))oldest=j;
-                if(oldest<0)break;
-                Forget(oldest);
-            }
-            previousLeaves[i]=leaves[i];previous[i]=meshes[i];previousDetail[i]=detail[i];age[i]=++stamp;
+            while(retained+cost>RetainBytes)Forget(oldest);
+            previousLeaves[i]=leaves[i];previous[i]=meshes[i];previousDetail[i]=detail[i];
+            older[i]=newest;newer[i]=-1;bytes[i]=cost;
+            if(newest<0)oldest=i;else newer[newest]=i;
+            newest=i;
             retained+=cost;
         }
         public void Invalidate(int tile){
@@ -167,7 +172,10 @@ namespace Haven
                 if(source.regions[i]==null)continue;
                 float x=(i%Across+.5f)*span-8,z=(i/Across+.5f)*span-8;
                 float d2=(x-focus.x)*(x-focus.x)+(z-focus.z)*(z-focus.z);
-                if(d2>far*far){
+                // Leave a half-district margin on the way out so repeated
+                // small pans don't toggle entire renderer hierarchies.
+                float range=shown[i]?far+span*.5f:far;
+                if(d2>range*range){
                     CancelDistrict(i);
                     if(shown[i]){
                         shown[i]=false;
@@ -194,7 +202,7 @@ namespace Haven
                 if(detail[i]==lod&&!dirty[i])continue;
                 if(!dirty[i]&&previousDetail[i]==lod&&previous[i]){
                     var restore=previous[i];previous[i]=null;var plants=previousLeaves[i];previousLeaves[i]=null;
-                    retained-=MeshBytes(restore)+PlantBytes(plants);
+                    Unlink(i);
                     Remember(i);
                     if(!shown[i]){filters[i].gameObject.SetActive(true);shown[i]=true;}
                     filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);

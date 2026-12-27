@@ -21,20 +21,20 @@ namespace Haven
 
         // Ochre field jacket, coral blazer, knitwear, suit, track top, plum coat,
         // school backpack and a cardigan. The outfits also read at street scale.
-        static readonly int[] Coat = {0xe9a12f,0xe35d54,0x299791,0x315178,0xeee9db,0x914878,0x48c2be,0xb26041};
-        static readonly int[] Trim = {0x854735,0xffc6a1,0xffb83e,0x192e4b,0x214f77,0xf4a5a1,0xff9a34,0xe3d1a9};
+        static readonly int[] Coat = {0x987246,0x934742,0x43675f,0x27364a,0xb5b5aa,0x694756,0x528177,0x865744};
+        static readonly int[] Trim = {0x614331,0xd6ad92,0xb28d50,0x182334,0x394758,0xb98675,0xc4864a,0xd1b89a};
         static readonly int[] Pants = {0x344e68,0x204d57,0x523d4d,0x25354c,0x21617a,0x383758,0x254979,0x53655c};
         static readonly int[] Hair = {0x452b26,0x2c1d29,0xab492e,0x291f27,0x352335,0x563330,0x422834,0xc4ccd2};
         static readonly int[] Skin = {0xda8e62,0x99593e,0xffc59a,0xd89467,0x8b4f38,0xeda27c,0xbf754d,0xf2bb8a};
-        static readonly int[] Shoes = {0x6d412e,0xf3e4c6,0x844232,0x422d31,0x22868c,0x522937,0xdf4d42,0x462f26};
+        static readonly int[] Shoes = {0x6d412e,0xf3e4c6,0x844232,0x422d31,0x38414a,0x522937,0xdf4d42,0x462f26};
         static readonly float[] Heights = {1,.983f,.965f,1.033f,1.008f,.98f,.735f,.946f};
         static readonly float[] Widths = {1,.94f,.91f,1.04f,1.022f,.945f,.782f,1.008f};
         internal static float StrideScale(int style)=>Widths[style&7]*(style==7?.83f:1);
         static readonly float[] FootZ = {.315f,.155f,0,-.155f,-.3f,-.31f,-.068f,.192f};
         static readonly float[] Lift = {0,0,0,0,0,.024f,.074f,.052f};
         static readonly float[] Pitch = {11,0,0,0,-15,-34,-16,3};
-        static readonly Color32 Cream=C(0xfff2d7), Ink=C(0x202135), Chestnut=C(0x693d30);
-        static readonly Color32 Gold=C(0xf6bd4e), Sea=C(0x1e7582), Red=C(0xe05238);
+        static readonly Color32 Cream=C(0xe4dfd3), Ink=C(0x202135), Chestnut=C(0x693d30);
+        static readonly Color32 Gold=C(0xf6bd4e), Sea=C(0x1e7582), Red=C(0x80342c);
 
         sealed class Figure
         {
@@ -62,7 +62,7 @@ namespace Haven
                 lean=k==7?.086f:rest?.004f:k==6?.04f:.029f;
                 twist=-phase*.025f;
                 head=new Vector3(sway*.7f,1.535f+waist-.861f,lean+.022f);
-                headScale=k==6?1.065f:.857f;
+                headScale=k==6?1.01f:.766f;
             }
 
             public void Draw()
@@ -105,8 +105,10 @@ namespace Haven
             }
             Vector3[] Join(Vector3[] lo,Vector3[] hi,Color32 color)
             {
+                int start=g.Count;
                 for(int i=0,j=lo.Length-1;i<lo.Length;j=i++)
                     Q(lo[j],lo[i],hi[i],hi[j],color);
+                g.ShadeRing(start,lo.Length);
                 return hi;
             }
             void Lid(Vector3[] r,Color32 color,bool bottom=false)
@@ -189,9 +191,10 @@ namespace Haven
                 bool coatTail=k==1||k==5||k==3;
                 r=Slice(coatTail?-.096f:.008f,coatTail?.213f:.199f,.143f);
                 Lid(r,coat,true);
-                r=Join(r,Slice(.118f,.18f,.13f),k==6?trim:coat);
-                r=Join(r,Slice(.332f,.205f,.151f),coat);
-                r=Join(r,Slice(.452f,.205f,.128f),k==4?trim:coat);
+                r=Join(r,Slice(.072f,.187f,.139f),Color32.Lerp(coat,Ink,.17f));
+                r=Join(r,Slice(.118f,.179f,.13f),k==6?trim:coat);
+                r=Join(r,Slice(.332f,.199f,.144f),coat);
+                r=Join(r,Slice(.442f,.194f,.122f),k==4?trim:coat);
                 r=Join(r,Slice(.503f,.085f,.082f),coat);
                 Lid(r,coat);
                 var neck=Hex(Torso(0,.49f,0),.071f,.069f);
@@ -219,7 +222,12 @@ namespace Haven
                     scarf=Join(scarf,Slice(.528f,.129f,.122f),trim); Lid(scarf,trim);
                     if(k!=7)Stripe(Torso(.052f,.466f,.179f),Torso(.098f,.234f,.174f),.036f,trim);
                 }
-                if(k==4||k==6){
+                if(k==4){
+                    Stripe(Torso(0,.327f,.148f),Torso(0,.474f,.124f),.006f,Ink);
+                    var collar=Slice(.47f,.115f,.105f);
+                    collar=Join(collar,Slice(.512f,.088f,.091f),trim);Lid(collar,trim);
+                }
+                if(k==6){
                     Stripe(Torso(-.126f,.318f,.156f),Torso(.126f,.318f,.156f),.017f,k==4?Red:Cream);
                     Rect(Torso(.073f,.392f,.149f),.028f,.021f,k==4?Gold:trim);
                 }
@@ -280,7 +288,7 @@ namespace Haven
                 Join(face,Halo(.146f,-.013f,.121f,.122f),skin);
 
                 for(int s=-1;s<=1;s+=2){
-                    Oval(H(.144f*s,-.029f,.002f),.027f*headScale,.051f*headScale,.036f*headScale,skinShade);
+                    Oval(H(.14f*s,-.029f,.002f),.021f*headScale,.043f*headScale,.036f*headScale,skinShade);
                     if(k==1||k==5)Oval(H(.154f*s,-.076f,.017f),.013f,.021f,.015f,Gold);
                     if(beard){
                         Patch(H(.083f*s,-.107f,.119f),H(.139f*s,-.025f,.072f),H(.107f*s,-.031f,.123f),hair);
@@ -300,16 +308,16 @@ namespace Haven
                 }
                 var lip=H(0,-.087f,.138f);
                 Color32 smile=C(k==1||k==2||k==5?0x973e41:0x662932);
-                Stripe(H(-.036f,-.078f,.139f),lip,.0048f,smile);
-                Stripe(lip,H(.036f,-.078f,.139f),.0048f,smile);
-                if(k==0||k==4||k==7)Glasses();
+                Stripe(H(-.032f,-.084f,.139f),lip,.0048f,smile);
+                Stripe(lip,H(.032f,-.084f,.139f),.0048f,smile);
+                if(k==0||k==7)Glasses();
                 Haircut();
             }
 
             void Eye(int side)
             {
                 float x=side*.055f;
-                float h=k==7?.012f:k==6?.019f:.016f;
+                float h=k==7?.007f:k==6?.012f:.009f;
                 Color32 brow=k==7?C(0x77727a):hair;
                 Stripe(H(x-.023f,.046f+.003f*side,.148f),H(x+.023f,.046f-.003f*side,.148f),
                     k==3?.007f:.005f,brow);
@@ -371,9 +379,9 @@ namespace Haven
                     band=Join(band,Halo(.213f,-.007f,.071f,.078f),cap?Red:trim);
                     Lid(band,cap?Red:trim);
                     if(cap){
-                        var brim=Hex(H(0,.081f,.16f),.144f,.095f);
+                        var brim=Hex(H(0,.081f,.16f),.108f,.077f);
                         Lid(brim,Ink,true);
-                        brim=Join(brim,Hex(H(0,.092f,.16f),.144f,.095f),Ink);Lid(brim,Ink);
+                        brim=Join(brim,Hex(H(0,.092f,.16f),.108f,.077f),Ink);Lid(brim,Ink);
                         Rect(H(0,.127f,.177f),.019f,.014f,Cream);
                     }else Oval(H(0,.24f,-.008f),.059f,.058f,.055f,Cream);
                     return;

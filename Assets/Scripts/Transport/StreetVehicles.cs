@@ -27,19 +27,19 @@ namespace Haven
 
         // Rear deck, rear roof, front roof and cowl independently set the glass rake.
         static readonly Silhouette[] Models = {
-            new Silhouette(0xf9f0da,1.77f,3.86f,.895f,1.51f,.300f,1.223f,-1.758f,-1.370f, .452f,1.130f),
-            new Silhouette(0xee4734,1.87f,4.39f,.808f,1.28f,.315f,1.402f,-1.700f, -.660f, .300f,1.162f),
-            new Silhouette(0x4086a8,1.82f,4.25f,.925f,1.49f,.315f,1.353f,-1.983f,-1.761f, .517f,1.218f),
-            new Silhouette(0xdedfd7,1.93f,4.43f,1.06f,1.73f,.364f,1.411f,-2.067f,-1.723f, .654f,1.245f),
-            new Silhouette(0xffb213,1.81f,4.10f,.934f,1.48f,.306f,1.278f,-1.676f,-1.014f, .468f,1.172f),
+            new Silhouette(0xd4d1c9,1.77f,3.86f,.895f,1.51f,.300f,1.223f,-1.758f,-1.370f, .452f,1.130f),
+            new Silhouette(0x96332d,1.87f,4.39f,.808f,1.28f,.315f,1.402f,-1.700f, -.660f, .300f,1.162f),
+            new Silhouette(0x455e6b,1.82f,4.25f,.925f,1.49f,.315f,1.353f,-1.983f,-1.761f, .517f,1.218f),
+            new Silhouette(0xb9bec0,1.93f,4.43f,1.06f,1.73f,.364f,1.411f,-2.067f,-1.723f, .654f,1.245f),
+            new Silhouette(0xe9a023,1.81f,4.10f,.934f,1.48f,.306f,1.278f,-1.676f,-1.014f, .468f,1.172f),
             new Silhouette(0x28445d,1.87f,4.48f,.874f,1.39f,.332f,1.451f,-1.921f, -.915f, .421f,1.447f),
             new Silhouette(0xf6ead4,2.03f,5.32f,1.10f,2.09f,.384f,1.682f,  .732f,  .784f,1.843f,2.361f),
-            new Silhouette(0xfad4a0,2.03f,5.32f,1.05f,2.14f,.371f,1.667f,-2.543f,-2.462f,1.442f,2.155f)
+            new Silhouette(0x8f989a,2.03f,5.32f,1.05f,2.14f,.371f,1.667f,-2.543f,-2.462f,1.442f,2.155f)
         };
-        static readonly Color32 Black=C(0x15242f), Rubber=C(0x202931), Steel=C(0x506170), Alloy=C(0xb6c4c9),
+        static readonly Color32 Black=C(0x13191e), Rubber=C(0x222427), Steel=C(0x506170), Alloy=C(0xb6c4c9),
             Chrome=C(0xe5eeee), Red=C(0xee3323,95), Brake=C(0xfc473b,170), Amber=C(0xff9528,135),
             LED=C(0xf1feff,241), Blue=C(0x487088), Glass=C(0x19384c), Sky=C(0x8dbece),
-            Asphalt=C(0x29313e), Under=C(0x121e23), Teal=C(0x187783), Orange=C(0xef672b);
+            Asphalt=C(0x29313e), Under=C(0x121e23), Teal=C(0x187783), Orange=C(0x925437);
 
         public static void Build(Geo g,int model)
         {
@@ -119,9 +119,10 @@ namespace Haven
                 roof=spec.roof;
                 xBase=w*(commercial?.934f:.899f);
                 xTop=w*(commercial?.869f:longRoof?.813f:sport?.723f:.762f);
-                paint=Bay.World==7 && (k==3 || k==4) ? C(0xffbc12):shape.paint;
-                shade=Color32.Lerp(paint,Black,.29f);
-                shine=Color32.Lerp(paint,Chrome,.25f);
+                paint=Bay.World==7 && (k==3 || k==4) ? C(0xe69b19):shape.paint;
+                paint.a=2;
+                shade=Color32.Lerp(paint,Black,.24f);shade.a=2;
+                shine=Color32.Lerp(paint,Chrome,.13f);shine.a=2;
                 trim=suv||commercial?Asphalt:shade;
             }
 
@@ -295,8 +296,8 @@ namespace Haven
             // Sky at the crown fades into the darker street at the belt line.
             void Pane(int winding,Vector3 a,Vector3 b,Vector3 c,Vector3 d,bool front=false)
             {
-                var low=front?C(0x213e55):Glass;
-                var high=front?C(0x8fbacc):C(0x557e96);
+                var low=C(0x101a21,3);
+                var high=front?C(0x344552,3):C(0x25333e,3);
                 if(winding>0)g.Quad(a,b,c,d,low,low,high,high);
                 else g.Quad(a,d,c,b,low,high,high,low);
             }
@@ -429,7 +430,11 @@ namespace Haven
                 if(front){
                     if(!ev){
                         g.Box(0,lightY-.038f,z+.011f,lip*.95f,commercial||suv?.178f:.117f,.049f,Black);
-                        g.Box(0,lightY+.007f,z+.043f,lip*.923f,.018f,.01f,sport?Red:Alloy);
+                        for(int row=-1;row<=1;row++){
+                            float y=lightY-.038f+row*.033f;
+                            g.Quad(new Vector3(-lip*.435f,y,z+.039f),new Vector3(lip*.435f,y,z+.039f),
+                                new Vector3(lip*.435f,y+.01f,z+.039f),new Vector3(-lip*.435f,y+.01f,z+.039f),Steel);
+                        }
                     }
                     g.Box(0,ride+.164f,z+.04f,lip*(sport?1.57f:1.07f),.139f,.046f,Under);
                     g.Box(0,lightY,z+.055f,.083f,.078f,.021f,Chrome);
@@ -441,10 +446,13 @@ namespace Haven
                 for(int s=-1;s<=1;s+=2){
                     float x=lip*.723f*s;
                     g.Box(x,lightY,z+sign*.026f,lip*.446f,lightH+.034f,.067f,front?Black:C(0x992934));
-                    g.Box(x,lightY+.002f,z+sign*.066f,lip*.363f,lightH*.772f,.034f,front?LED:Brake);
+                    g.Box(x,lightY+.002f,z+sign*.066f,lip*.363f,lightH*.772f,.034f,front?C(0x849298,65):Brake);
                     g.Box(s*lip*.911f,lightY,z+sign*.064f,.052f,lightH,.047f,front?Amber:Red);
                     float lower=ride+.155f;
                     if(front){
+                        float y=lightY+.026f;
+                        g.Quad(new Vector3(x-.138f,y,z+.085f),new Vector3(x+.138f,y,z+.085f),
+                            new Vector3(x+.138f,y+.017f,z+.085f),new Vector3(x-.138f,y+.017f,z+.085f),LED);
                         g.Box(s*lip*.769f,lower,z+.044f,.163f,.091f,.041f,Black);
                         g.Box(s*lip*.772f,lower,z+.068f,.097f,.035f,.026f,LED);
                     }else if(!ev){
@@ -463,9 +471,16 @@ namespace Haven
                 float y=roof+.082f;
                 g.Box(0,y+.029f,-.184f,.776f,.076f,.303f,Black);
                 g.Box(0,y+.153f,-.184f,.682f,.194f,.229f,C(0xffeeb3,218));
-                // Low-resolution taxi roof checker strip, legible in silhouette.
-                for(int j=-2;j<=2;j++)
-                    g.Box(j*.112f,y+.154f,-.184f,.063f,.081f,.237f,Black);
+                const string word="TAXI";
+                for(int i=0;i<word.Length;i++){
+                    int glyph=Lot.SignGlyph(word[i]);
+                    for(int j=0;j<15;j++){
+                        if((glyph&(1<<(14-j)))==0)continue;
+                        var p=new Vector3(.205f-(4*i+j%3)*.027f,y+.22f-j/3*.027f,-.066f);
+                        var dx=Vector3.left*.026f;var dy=Vector3.down*.026f;
+                        g.Quad(p,p+dx,p+dx+dy,p+dy,Black);
+                    }
+                }
             }
 
             // High cargo body, ribbed shutter and wraparound delivery livery.
