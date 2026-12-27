@@ -436,7 +436,7 @@ namespace Haven
             }
             if(a.Through){
                 Row("Journey", "Through traffic");
-                Row("Road",subjectVisible?a.TrafficStatus:"Out of view",a.Hold==TrafficHold.None?Mint:Gold);
+                Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
                 Row("Movement",!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
                 Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
                 y+=9;

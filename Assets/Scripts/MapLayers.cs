@@ -104,7 +104,7 @@ namespace Haven
                 goalTilt=above?savedLayerTilt:82;
             }
             if(layerTarget>=0){
-                string label=layer==Layer.Value?"Lowest value":layer==Layer.Pollution?"Most polluted":layer==Layer.Traffic?"Busiest road":"Find a gap";
+                string label=layer==Layer.Value?"Lowest value":layer==Layer.Pollution?"Most polluted":layer==Layer.Traffic?(accidents>0?"Find accident":"Busiest road"):"Find a gap";
                 if(Button(R(x+179,y+410,155,38),label+"  ›")){
                     goal=Pos(layerTarget%N,layerTarget/N);
                     if(RealRegion.Active && tiles[layerTarget].mapped){
@@ -128,7 +128,7 @@ namespace Haven
             Card(R(x,y,width,82),14);
             Icon(LayerIcons[(int)layer],x+25,y+22,18,Mint);
             Txt(R(x+42,y+6,135,30),Layers[(int)layer],15,White,true);
-            string summary=layer==Layer.Traffic?$"{slowRoads*100f/Max(1,trafficRoads.Count):0.#}% of roads congested":
+            string summary=layer==Layer.Traffic?$"{slowRoads*100f/Max(1,trafficRoads.Count):0.#}% congested  ·  {accidents} accidents":
                 layerSummary??"Hover over a lot to see its use";
             Txt(R(x+164,y+7,width-213,28),summary,13,Muted,true,2);
             if(Sym(R(x+width-40,y+6,30,29),24,"Clear layer   /   Esc")){
@@ -161,9 +161,11 @@ namespace Haven
             var t=tiles[hover];
             if(t.kind==Kind.Empty || layer==Layer.Traffic && t.kind!=Kind.Road ||
                 layer!=Layer.Traffic && layer!=Layer.Zones && t.kind==Kind.Road)return;
+            int left=layer==Layer.Traffic?sim.CrashMinutes(hover,localTime*60):0;
             string value=layer switch{
                 Layer.Value=>t.value+" / 100",Layer.Pollution=>t.pollution+"%",
-                Layer.Traffic=>sim.Congestion(hover,localTime*60)+"%",
+                Layer.Traffic=>left>0
+                    ? $"Crash · {left} min" : sim.Congestion(hover,localTime*60)+"%",
                 Layer.Zones=>t.kind==Kind.Parking?"Parking":Names[(int)t.kind],
                 _=>Covered(t)?"Covered":"Not covered"
             };

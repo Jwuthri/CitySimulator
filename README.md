@@ -6,7 +6,7 @@
 
 **A city builder where every resident has a name, a home and somewhere to be.**
 
-![Version](https://img.shields.io/badge/version-Fusion_0.19.4-2dd4bf?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.20.0_dev-2dd4bf?style=flat-square)
 ![Unity](https://img.shields.io/badge/Unity-6000.3.24f1-1f2937?style=flat-square&logo=unity)
 ![Platform](https://img.shields.io/badge/macOS-Apple_silicon-1f2937?style=flat-square&logo=apple)
 
@@ -104,7 +104,7 @@ Close the Unity Editor before building. To run the game in the editor instead, o
 1. Press <kbd>L</kbd> to follow someone through Port Azure.
 2. Open **Daily routine** to see their day, or **Household** to see their budget.
 3. Press <kbd>U</kbd>, pick a metro line and choose **Watch boarding**.
-4. Press <kbd>Tab</kbd> and choose **Traffic** to find the busiest roads.
+4. Press <kbd>Tab</kbd> and choose **Traffic** to find the busiest roads and active accidents. See the [Phase 2 roadmap and traffic checks](ROADMAP.md).
 5. Open **Cities** and start somewhere new. Save first with <kbd>⌘</kbd> <kbd>S</kbd>.
 
 ## Controls

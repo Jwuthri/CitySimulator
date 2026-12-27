@@ -27,7 +27,7 @@ namespace Haven
             internal int id,x,z,next;
             internal Vector3 p,f;
             internal float speed,half,width;
-            internal bool walker,bus,urgent;
+            internal bool walker,bus,urgent,passing,freight;
         }
 
         static int Bucket(int x,int z)=>unchecked((x*73856093 ^ z*19349663)&(Buckets-1));
@@ -55,16 +55,41 @@ namespace Haven
             entries[++count]=new Entry{
                 x=x,z=z,next=heads[bucket],id=Identity(a),p=a.Position,f=f.normalized,
                 half=HalfLength(a),width=HalfWidth(a),speed=Max(0,speed),
-                walker=walker,bus=bus,urgent=a.Ambulance
+                walker=walker,bus=bus,urgent=a.Ambulance,passing=a.Passing,freight=a.Through&&a.Model>=6
             };
             heads[bucket]=count;
+        }
+
+        // Only probe on a straight two-way road. Inspect both lanes for
+        // the whole manoeuvre, including the return gap behind the car.
+        internal bool ClearPass(StreetActor car,int target,float sight,out float lead)
+        {
+            lead=float.NegativeInfinity;
+            var f=car.Forward;
+            var right=MappedStreets.Right(f);
+            var a=car.Position-f*10;
+            var b=car.Position+f*sight;
+            bool clear=true;
+            for(int z=FloorToInt((Min(a.z,b.z)-6)/Cell);z<=FloorToInt((Max(a.z,b.z)+6)/Cell);z++)
+            for(int x=FloorToInt((Min(a.x,b.x)-6)/Cell);x<=FloorToInt((Max(a.x,b.x)+6)/Cell);x++)
+            for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
+                ref readonly var e=ref entries[k];
+                if(e.x!=x||e.z!=z||e.id==Identity(car)&&!e.walker)continue;
+                var d=e.p-car.Position;
+                float along=Vector3.Dot(d,f),side=Vector3.Dot(d,right);
+                if(along< -10||along>sight||Abs(d.y)>1.65f||side< -5.2f||side>1.7f)continue;
+                if(e.id==target && e.freight && !e.passing && Abs(side)<=.4f && Vector3.Dot(f,e.f)>=.99f)
+                    lead=along;
+                else clear=false;
+            }
+            return clear;
         }
 
         struct Query
         {
             internal int id;
             internal float speed,horizon,half,width;
-            internal bool urgent,bus;
+            internal bool urgent,bus,passing;
             internal List<Vector3> path;
             internal List<float> meters;
             internal int segment;
@@ -89,7 +114,7 @@ namespace Haven
         {
             var q=new Query{
                 id=Identity(car),speed=Max(0,speed),path=path,meters=meters,horizon=horizon,
-                urgent=car.Ambulance,bus=car.Kind==StreetKind.Bus,
+                urgent=car.Ambulance,passing=car.Passing,bus=car.Kind==StreetKind.Bus,
                 half=HalfLength(car),width=HalfWidth(car),
                 best=new Obstacle{gap=float.PositiveInfinity}
             };
@@ -153,6 +178,11 @@ namespace Haven
                     if(ahead<.025f && e.id>q.id)continue;
                     float spacing=Max(6.15f,q.half+e.half+1.65f);
                     q.Hold(e,LeaderGap(q,e,ahead,spacing),e.speed);
+                    continue;
+                }
+                // An approaching pass can appear after a camera reseed.
+                if(onSegment && forward<-.85f && Abs(side)<2.15f && (e.passing||q.passing)){
+                    q.Hold(e,ahead-q.half-e.half-1,0);
                     continue;
                 }
                 if(Abs(across)<.43f)continue;

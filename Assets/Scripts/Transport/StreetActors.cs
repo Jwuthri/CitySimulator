@@ -16,14 +16,14 @@ namespace Haven
         public int Bay,ParkingLot,VisitLot;
         public float Speed,RouteMeter,Grade;
         public TrafficHold Hold;
-        public bool Braking;
+        public bool Braking,Passing,ReturningToLane;
         public bool Through=>Kind==StreetKind.Driver && Id< -10000;
         public string TrafficStatus=>Hold switch {
             TrafficHold.Signal=>"Traffic light",
             TrafficHold.Crossing=>"Pedestrian crossing",
             TrafficHold.Queue=>"Traffic ahead",
             TrafficHold.Junction=>"Junction blocked",
-            _=>"Road clear"
+            _=>ReturningToLane?"Merging back":Passing?"Overtaking":"Road clear"
         };
         public Vector3 Position, Forward;
         public bool Person=>Kind==StreetKind.Walker || Kind==StreetKind.Passenger;

@@ -268,7 +268,7 @@ namespace Haven
             var ledger = new LedgerJob
             {
                 Map = map, Sites = sites, Results = stats, Counters = counts,
-                Happiness = employers, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches,
+                Happiness = employers, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches, Day = day,
                 Buildings = buildings, Roads = roads, Fares = fares, TransitPass = State.TransitPass,
                 Rates = State.Rates, People = residents, Staff = dailyStaff,
                 BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost

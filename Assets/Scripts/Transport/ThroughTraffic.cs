@@ -151,7 +151,7 @@ namespace Haven
                 if(trip.length<90)continue;
                 float start=Min(trip.length*.4f,2.5f+RandomInt(90)*.1f);
                 var m=trip.motion;
-                m.progress=start;m.Position(trip.points,trip.meters);
+                m.ResetLane();m.progress=start;m.Position(trip.points,trip.meters);
                 bool clear=true;
                 for(int b=0;b<street.Count;b++){
                     ref var bus=ref street.Items[b];
@@ -160,6 +160,7 @@ namespace Haven
                 foreach(var other in trips){
                     if(!other.motion.live)continue;
                     var diff=other.motion.pose.Position-m.pose.Position;
+                    if(other.motion.pose.Passing && diff.sqrMagnitude<90*90){clear=false;break;}
                     if(diff.sqrMagnitude<49 && Abs(Vector3.Dot(diff,MappedStreets.Right(m.pose.Forward)))<2.6f){clear=false;break;}
                 }
                 if(!clear)continue;
@@ -167,6 +168,7 @@ namespace Haven
                 trip.cruise=4.35f*(.85f+RandomInt(33)*.01f);
                 var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=RandomInt(8),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
+                if(a.Model>=6){trip.cruise*=.61f;a.Speed=trip.cruise*.7f;}
                 m.Start(network,trip.points,trip.meters,a,start);
                 // Do not materialize on the wrong side of a stop line.
                 if(m.next>0 && m.stops[m.next-1].distance>start-6){m.live=false;continue;}

@@ -127,7 +127,7 @@ namespace Haven
                 float now=(float)(CitySecond-(steps-1-tick)*dt);
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
-                    b.driver.Advance(junctions,nearby,b.path,b.meters,dt,now,b.cruise,b.goal);
+                    b.driver.Advance(junctions,nearby,b.path,b.meters,dt,now,b.cruise,b.goal,sim.Tiles);
                 }
             }
             // Selected actor first so foreground occlusion and picking
