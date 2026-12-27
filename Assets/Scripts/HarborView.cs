@@ -41,6 +41,7 @@ namespace Haven
         float phase, fairPhase;
         Vector3 previousEye,mirrorEye;
         Quaternion mirrorRotation;
+        float mirrorFov,mirrorAspect;
         bool pending=true,previousQuality;
         float lastMirror=-1,mirrorNight=-1,mirrorDusk=-1;
         public readonly Fair fair=new Fair();
@@ -347,7 +348,7 @@ namespace Haven
         internal void SliceParking(int lot,int floor){
             if(cutGarage==lot && cutDeck==floor)return;
             if(cutGarage>=0)dirty[BlockId(cutGarage)]=true;
-            cutGarage=lot;cutDeck=floor;
+            cutGarage=lot;cutDeck=floor;pending=true;
             if(lot>=0)dirty[BlockId(lot)]=true;
         }
         Tile VisibleDecks(int id,Tile t){
@@ -355,17 +356,29 @@ namespace Haven
             return t;
         }
 
+        const int DetailRadius=560;
         public void Rebuild(bool initial=false)
         {
             int budget=initial?Chunks:3;
             Vector3 eye=cam.transform.position;
             if(!initial&&!pending&&eye==previousEye&&quality==previousQuality)return;
+            // Only blocks near either eye can enter or leave a detail band.
+            // Map edits and unfinished rebuilds still visit the entire grid.
+            int left=0,right=Across-1,first=0,last=Across-1;
+            if(!initial&&!pending){
+                const int span=Block*Size;
+                left=Max(0,FloorToInt((Min(previousEye.x,eye.x)-DetailRadius)/span));
+                right=Min(right,FloorToInt((Max(previousEye.x,eye.x)+DetailRadius)/span));
+                first=Max(0,FloorToInt((Min(previousEye.z,eye.z)-DetailRadius)/span));
+                last=Min(last,FloorToInt((Max(previousEye.z,eye.z)+DetailRadius)/span));
+            }
             previousQuality=quality;previousEye=eye;
-            for(int i=0;i<Chunks && budget>0;i++){
+            for(int row=first;row<=last && budget>0;row++)
+            for(int i=row*Across+left;i<=row*Across+right && budget>0;i++){
                 if(region!=null&&!dirty[i]&&!blocks[i])continue;
                 int x0=i%Across*Block,z0=i/Across*Block;
                 float distance=(eye-Pos(x0+4,z0+4)).sqrMagnitude;
-                float cutoff=(coarse[i]?495:560)*(quality?1:.74f);
+                float cutoff=(coarse[i]?495:DetailRadius)*(quality?1:.74f);
                 bool low=distance>cutoff*cutoff;
                 byte lod=PlantLevel(i,distance,low);
                 bool change=plants!=null && lod!=levels[i];
@@ -514,8 +527,13 @@ namespace Haven
             Color haze=Color.Lerp(Color.Lerp(new Color(.81f,.914f,.973f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
             Shader.SetGlobalVector("_Horizon",haze);
             Shader.SetGlobalFloat("_Night",night);Shader.SetGlobalFloat("_Dusk",dusk);
-            Shader.SetGlobalFloat("_FogBase",distance*(region!=null ? .94f:.79f));
-            Shader.SetGlobalFloat("_FogScale",region!=null ? 1/(650+distance*.76f):1/(500+distance*.54f));
+            float fogStart=distance*(region!=null ? .94f:.79f);
+            float fogRange=region!=null ? 650+distance*.76f:500+distance*.54f;
+            Shader.SetGlobalFloat("_FogBase",fogStart);
+            Shader.SetGlobalFloat("_FogScale",1/fogRange);
+            // Harbor.cginc leaves under 0.12% scene colour at 3.5 fog ranges.
+            // Cull here in both cameras, keeping the original maximum for aerial views.
+            cam.farClipPlane=Min(18200,fogStart+3.5f*fogRange);
             Shader.SetGlobalFloat("_AO",quality?1:0);
             cam.backgroundColor=haze;
             // At the mapped starting views, even the ground under the landmark
@@ -532,12 +550,18 @@ namespace Haven
             if(reflection>0&&!WaterInView())reflection=0;
             water.SetFloat("_Reflect",reflection);
             if(reflection<=0){lastMirror=-1;return;}
-            // Water ripples continue in the shader while the planar reflection is
-            // reused on stationary views. Motion, new geometry or lighting invalidate it.
+            // Reproject the last reflection onto the sea between captures. Rotation
+            // is exact on the plane. Limit translation to bound parallax at the bank.
             var cameraTransform=cam.transform;
-            if(lastMirror>=0&&mirrorEye==cameraTransform.position&&mirrorRotation==cameraTransform.rotation
+            float travel=Max(.12f,(cameraTransform.position.y-SeaLevel)*.05f);
+            float shift=(mirrorEye-cameraTransform.position).sqrMagnitude;
+            float turn=Quaternion.Angle(mirrorRotation,cameraTransform.rotation);
+            bool still=shift<.000001f && turn<.01f;
+            if(lastMirror>=0 && shift<travel*travel && turn<cam.fieldOfView*.035f
+               &&mirrorFov==cam.fieldOfView&&mirrorAspect==cam.aspect
                &&Abs(mirrorNight-night)<.005f&&Abs(mirrorDusk-dusk)<.005f
-               &&Time.unscaledTime-lastMirror<.12f)return;
+               &&Time.unscaledTime-lastMirror<(still?.12f:1f/24))return;
+            mirrorFov=cam.fieldOfView;mirrorAspect=cam.aspect;
             mirrorEye=cameraTransform.position;mirrorRotation=cameraTransform.rotation;
             lastMirror=Time.unscaledTime;mirrorNight=night;mirrorDusk=dusk;
             mirror.CopyFrom(cam);
@@ -551,7 +575,14 @@ namespace Haven
             mirror.worldToCameraMatrix=cam.worldToCameraMatrix*flip;
             Vector3 point=mirror.worldToCameraMatrix.MultiplyPoint(Vector3.up*(SeaLevel-.03f));
             Vector3 normal=mirror.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;
-            mirror.projectionMatrix=cam.CalculateObliqueMatrix(new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(point,normal)));
+            // Guard band for small pans. Keep a finite culling frustum even
+            // though the oblique water clip plane skews the raster far plane.
+            mirror.aspect=mirrorAspect;
+            mirror.fieldOfView=2*Rad2Deg*Atan(1.14f*Tan(mirrorFov*Deg2Rad*.5f));
+            mirror.ResetProjectionMatrix();
+            mirror.cullingMatrix=mirror.projectionMatrix*mirror.worldToCameraMatrix;
+            water.SetMatrix("_MirrorVP",mirror.projectionMatrix*cam.worldToCameraMatrix);
+            mirror.projectionMatrix=mirror.CalculateObliqueMatrix(new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(point,normal)));
             bool previous=GL.invertCulling;
             try{GL.invertCulling=!previous;mirror.Render();}
             finally{GL.invertCulling=previous;}

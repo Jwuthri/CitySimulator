@@ -14,11 +14,13 @@ SubShader {
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; float4 screen:TEXCOORD1; SHADOW_COORDS(2) };
+        float4x4 _MirrorVP;
         v2f vert(appdata_base v){
             v2f o;
             o.pos=UnityObjectToClipPos(v.vertex);
-            o.screen=ComputeScreenPos(o.pos);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+            float4 q=mul(_MirrorVP,float4(o.wp,1));
+            o.screen=float4(.5*(q.xy+q.w),0,q.w);
             TRANSFER_SHADOW(o)
             return o;
         }
@@ -65,7 +67,7 @@ SubShader {
             body+=float3(.63,.85,1)*(.028*swell+.028*a+.018*b+.012*c);
             body*=lerp(float3(1,1,1),float3(.21,.30,.45),_Night);
             body*=.67+.33*shade;
-            float2 screen=i.screen.xy/i.screen.w;
+            float2 screen=i.screen.xy/max(i.screen.w,.001);
             float2 distortion=(slope+float2(c*.19,b*.21))*float2(.0035,.0095)*(.37+.63*bank);
             float3 mirror=tex2D(_Mirror,saturate(screen+distortion)).rgb;
             float3 sky=_Horizon*float3(.66,.79,.88);
@@ -95,7 +97,7 @@ SubShader {
             col+=.036*f + .04*(a+b)+.033*v;
             col*=lerp(float3(1,1,1),float3(.13,.27,.42),_Night);
             col*=.64+.36*shadow;
-            float3 reflectColor=tex2D(_Mirror,i.screen.xy/i.screen.w+ripple*float2(.002,.005)).rgb;
+            float3 reflectColor=tex2D(_Mirror,i.screen.xy/max(i.screen.w,.001)+ripple*float2(.002,.005)).rgb;
             col=lerp(col,lerp(_Horizon,reflectColor,_Reflect),.21+.43*fresnel);
             float foam=1-smoothstep(.05,.18,abs(d-.098-f*.018-a*.026));
             float glint=smoothstep(1.19,1.91,a+b+v)*.54;
