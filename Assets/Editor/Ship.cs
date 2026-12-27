@@ -20,6 +20,7 @@ public static class Ship
         FinanceChecks.Run();
         MixedChecks.Run();
         MetroChecks.Run();RailChecks.Run();
+        StreetMotionChecks.Verify();
         StreetChecks.Run();
         CityChecks.Run();
         Mayor.VerifyCrossbay();
@@ -43,7 +44,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.19.3";
+        PlayerSettings.bundleVersion="0.19.4";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;
