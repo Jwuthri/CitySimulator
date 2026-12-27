@@ -33,7 +33,7 @@ namespace Haven
     // A deterministic timetable means a pause, camera jump or save/load can't
     // move one passenger to another vehicle. Only the current time bucket
     // contributes live queues and manifests; daily demand remains separate.
-    internal sealed class Passengers : IDisposable
+    internal sealed partial class Passengers : IDisposable
     {
         internal const int M=BusNetwork.LineCount,S=M+MetroNetwork.LineCount,R=S+RailNetwork.Modes,Services=S+RailNetwork.LineCount;
         const int Minutes=12,Buckets=1440/Minutes;
@@ -292,8 +292,10 @@ namespace Haven
                     }
                     int a=t.from,b=t.to;
                     if(!l.loop&&a>b){a=l.visits-a;b=(l.visits-b)%l.visits;}
-                    if(minute>=t.doors&&minute<t.doors+calls[l.first+a].dwell)vehicle.entered++;
-                    if(minute>=t.arrive&&minute<t.arrive+calls[l.first+b].dwell)vehicle.exited++;
+                    // Mono compared the unrounded end of the dwell interval.
+                    // A float sum can round down onto the sampled minute.
+                    if(minute>=t.doors&&minute<(double)t.doors+calls[l.first+a].dwell)vehicle.entered++;
+                    if(minute>=t.arrive&&minute<(double)t.arrive+calls[l.first+b].dwell)vehicle.exited++;
                     manifest[index]=vehicle;
                 }
             }

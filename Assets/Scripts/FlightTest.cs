@@ -212,11 +212,13 @@ namespace Haven
             // Exercise every 12-minute boundary, jumps and a clock reversal.
             double dispatch=0;
             int routes=FastRouteRevision;
+            var reference=new ServicePattern[Passengers.Services];
             for(int i=0;i<1920;i++){
                 float m=i<1440?i:600-(i-1440)*.5f;
                 double start=Time.realtimeSinceStartupAsDouble;
                 passengers.Dispatch(m,routes);
                 dispatch+=Time.realtimeSinceStartupAsDouble-start;
+                passengers.CheckManifest(m,reference);
                 foreach(var l in passengers.lines)if(l!=null){
                     digest=unchecked(digest*31+(uint)l.boarded);
                     for(int k=0;k<l.fleet;k++){
@@ -300,6 +302,50 @@ namespace Haven
             Debug.Log($"Calendar overlap {streamedDays} days");
             Debug.Log("Dense flight finished");
             Application.Quit();
+        }
+    }
+
+    internal sealed partial class Passengers
+    {
+        // Independent managed reference for the Burst dispatch pass. Reuse
+        // one set of counters for the full sweep, including backward jumps.
+        internal void CheckManifest(float minute,ServicePattern[] expected)
+        {
+            int bucket=Bucket(minute);
+            for(int i=0;i<Services;i++){
+                var line=lines[i];if(line==null)continue;
+                var l=expected[i]??=new ServicePattern(line.stops,line.fleet,line.seats,line.loop,line.period);
+                Array.Clear(l.load,0,l.fleet);Array.Clear(l.occupied,0,l.fleet);
+                Array.Clear(l.waiting,0,l.waiting.Length);
+                Array.Clear(l.entered,0,l.fleet);Array.Clear(l.exited,0,l.fleet);
+                l.boarded=prior[i*Stride+bucket];
+            }
+            for(int p=offsets[bucket];p<offsets[bucket+1];p++){
+                var t=tickets[activity[p]];
+                if(minute<t.queue)continue;
+                var l=expected[t.network];
+                if(minute<t.aboard)l.waiting[t.from]++;
+                else{
+                    if(Bucket(t.aboard)==bucket)l.boarded++;
+                    if(minute<t.exit){
+                        l.load[t.vehicle]++;
+                        if(t.seat<64)l.occupied[t.vehicle]|=1UL<<t.seat;
+                    }
+                }
+                var dwell=lines[t.network].dwell;
+                int a=t.from,b=t.to;
+                if(!l.loop&&a>b){a=dwell.Length-a;b=(dwell.Length-b)%dwell.Length;}
+                if(minute>=t.doors&&minute<(double)t.doors+dwell[a])l.entered[t.vehicle]++;
+                if(minute>=t.arrive&&minute<(double)t.arrive+dwell[b])l.exited[t.vehicle]++;
+            }
+            for(int i=0;i<Services;i++){
+                var actual=lines[i];if(actual==null)continue;
+                var l=expected[i];
+                if(actual.boarded!=l.boarded||!actual.waiting.AsSpan().SequenceEqual(l.waiting)||
+                   !actual.entered.AsSpan().SequenceEqual(l.entered)||!actual.exited.AsSpan().SequenceEqual(l.exited)||
+                   !actual.load.AsSpan().SequenceEqual(l.load)||!actual.occupied.AsSpan().SequenceEqual(l.occupied))
+                    throw new InvalidOperationException($"Transit totals differ on service {i} at minute {minute}");
+            }
         }
     }
 }
