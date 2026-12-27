@@ -6,6 +6,8 @@ Open [ParisTransit.command](ParisTransit.command) on macOS or visit [the local t
 2. Select a stop for **Departures**. Expand the platform headways or transfer links. Select a departure to see that specific trip. The board shows up to 80 departures in the next hour. The counts and headways include the whole hour.
 3. **Journey** plots the earliest scheduled arrival. Expand **Test a line closure** to reroute without one of the lines and inspect the change. Use the return arrow to restore the original itinerary.
 
+4. **[Crowding](http://127.0.0.1:8765/#crowding)** opens the [regional passenger experiments](PASSENGERS.md). Compare the two bus scenarios, inspect the census distribution of employed residents and jobs, or follow a single simulated traveller through full vehicles and missed connections. The boarding model operates on its own frozen journeys. The original schedule-only Journey tab and the small Unity replay below remain available.
+
 ## Data and setup
 
 The source is the [Île-de-France Mobilités regional GTFS](https://transport.data.gouv.fr/resources/80921) published under the [Mobility Licence](https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites). The raw archive, SQLite tables and memory-mapped schedules live under `Build/Research/idfm` and stay out of version control. Preserve attribution and the manifest when sharing results. The initial archive and compiled timetable together use about 760 MiB of disk. Allow additional space during import.

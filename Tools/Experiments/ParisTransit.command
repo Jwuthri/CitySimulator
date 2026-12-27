@@ -6,7 +6,9 @@ url="http://127.0.0.1:8765/"
 if curl --max-time 5 -fs "$url" | grep 'Tidehaven transit' >/dev/null; then
     exec open "$url"
 fi
-if [[ -x .venv/bin/python3 ]]; then
+if [[ -x ../../Build/Research/idfm/venv/bin/python3 ]]; then
+    export PATH="$PWD/../../Build/Research/idfm/venv/bin:$PATH"
+elif [[ -x .venv/bin/python3 ]]; then
     export PATH="$PWD/.venv/bin:$PATH"
 fi
 if ! python3 -c 'import sys,numpy; assert sys.version_info >= (3, 11)' 2>/dev/null; then

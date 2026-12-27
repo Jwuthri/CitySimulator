@@ -170,7 +170,7 @@ function renderDemand() {
   let content = '<div id="choice"></div>';
   if (layer === "queues") {
     marks = r.platforms.map((t) => ({ ...t, amount: t.denied }));
-    title("Boarding pressure", "Circle area reflects repeat attempts at a full vehicle");
+    title("Boarding pressure", "Larger circles mean more denied boardings, including repeat attempts");
     $("info").textContent = "Select a platform · Simulated departures from 05:00 to 11:00 plus onward travel";
     const delta =
       baseSummary && scenario !== "baseline"
@@ -181,13 +181,14 @@ function renderDemand() {
       fmt(s.passengers) +
       " requested trips</small>" +
       stats([
-        [fmt(s.passengers_denied), "left behind ≥1×"],
-        [fmt(s.passengers_missed), "missed a change"],
+        [fmt(s.passengers_denied), "left behind"],
+        [fmt(s.passengers_missed), "missed a connection"],
       ]) +
       delta +
       "</div>" +
       '<button class="primary" id="follow">Trace a passenger →</button>' +
       "<details><summary>Travel outcomes</summary>" +
+      metric("Boardings denied, incl. retries", fmt(s.denied_boardings)) +
       metric("Arrived", fmt(s.arrived)) +
       metric("Arrived late", fmt(s.delayed)) +
       metric("Stranded after planning", fmt(s.stranded)) +
@@ -286,6 +287,19 @@ async function tracePassenger() {
       "</div>";
     marks = [];
     tracks = [];
+    const vehicles = [];
+    function inspect(t, label) {
+      const index = vehicles.push(t) - 1;
+      return (
+        '<details data-vehicle="' +
+        index +
+        '"><summary>' +
+        html(label) +
+        " · " +
+        t.departure +
+        "</summary><div></div></details>"
+      );
+    }
     for (let l of p.legs) {
       const actual = l.actual,
         s = l.planned;
@@ -323,6 +337,8 @@ async function tracePassenger() {
           : l.ready
             ? "<p>No later eligible service in the retry window.</p>"
             : "") +
+        (l.denied.length ? inspect(l.denied[0], "First full vehicle") : "") +
+        (actual ? inspect(actual, "Vehicle load") : "") +
         "</div>";
     }
     const examples = demand.runs[scenario].examples;
@@ -340,6 +356,45 @@ async function tracePassenger() {
         .join("") +
       sourceNote;
     trace.innerHTML = content;
+    for (let d of trace.querySelectorAll("[data-vehicle]")) {
+      d.ontoggle = async () => {
+        const body = d.querySelector("div");
+        if (!d.open || body.childNodes.length) return;
+        body.textContent = "Reading the vehicle manifest…";
+        try {
+          const t = vehicles[d.dataset.vehicle];
+          const run = await get("vehicle", { scenario, trip: t.trip, service: t.service });
+          const cap = run.capacity;
+          body.innerHTML =
+            run.calls
+              .map(
+                (c) =>
+                  '<div class="call">' +
+                  metric(c.departure.slice(0, 5) + "  " + c.name, fmt(c.load) + " / " + fmt(cap)) +
+                  '<div class="track"><div style="width:' +
+                  (100 * c.load) / cap +
+                  "%;background:" +
+                  (c.load >= 0.9 * cap ? "#cb542d" : "#007e79") +
+                  '"></div></div>' +
+                  "<p>" +
+                  fmt(c.boarded) +
+                  " on · " +
+                  fmt(c.alighted) +
+                  " off" +
+                  (c.denied ? ' · <span class="warn">' + fmt(c.denied) + " left behind</span>" : "") +
+                  "</p></div>",
+              )
+              .join("") +
+            "<p>" +
+            run.arrival +
+            " · " +
+            html(run.end) +
+            "</p>";
+        } catch (e) {
+          body.textContent = e.message;
+        }
+      };
+    }
     trace.querySelectorAll("[data-rider]").forEach(
       (b) =>
         (b.onclick = () => {

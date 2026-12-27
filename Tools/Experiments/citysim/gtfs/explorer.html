@@ -364,6 +364,20 @@
     .timeline p {
       margin-top: 5px;
     }
+    .call {
+      padding: 6px 0;
+    }
+    .call .metric b {
+      white-space: nowrap;
+    }
+    .track {
+      overflow: hidden;
+      border-radius: 3px;
+      background: #dde9ec;
+    }
+    .track > div {
+      height: 5px;
+    }
     .metric {
       display: flex;
       justify-content: space-between;
@@ -671,7 +685,7 @@
     };
     map.onpointerup = (e) => {
       if (drag && Math.hypot(e.clientX - drag[2], e.clientY - drag[3]) < 5) {
-        let p = hit.find(({ x, y }) => Math.hypot(x - e.offsetX, y - e.offsetY) < 12);
+        let p = hit.find(({ x, y, r }) => Math.hypot(x - e.offsetX, y - e.offsetY) < (r ? Math.max(r, 5) : 12));
         if (p && state === "crowd" && layer !== "rider") locate(p.s);
         else if (p) showBoard(p.s.parent || p.s.id);
       }

@@ -4,6 +4,8 @@ Run from the repository root on macOS with Python 3.10+ and the standard library
 
 For scheduled métro, RER, regional rail, tram and bus journeys across Île-de-France, see the [regional transit importer and explorer](TRANSIT.md). This optional Python module uses a separate timetable outside the Unity map and line limits. The synthetic reservation model and Paris corridor example below still use the Unity network.
 
+For census-based morning demand, capacity limits, passenger queues, missed transfers and repeatable capacity branches, see [passenger simulation](PASSENGERS.md).
+
 ## First run
 
 The existing worker is at **Build/Research/CityWorker.app**. From a fresh checkout, run `Tools/Experiments/build.sh` with the editor version in ProjectSettings/ProjectVersion.txt installed and the project closed. Set UNITY_EDITOR to override the editor path. Set CITYSIM_APP to select an existing worker. Rebuilds have their own build IDs.

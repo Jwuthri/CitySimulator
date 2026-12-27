@@ -304,7 +304,7 @@ class TransitNetwork:
                 block[:, 4] += delta // DAY * len(self._trips)
             parts.append(block)
         if not parts:
-            return np.empty((0,8),dtype="<i4")
+            return np.empty((0, 8), dtype="<i4")
         if len(parts) > 1:
             data = np.concatenate(parts)
             data = data[np.argsort(data[:, 0], kind="stable")]
