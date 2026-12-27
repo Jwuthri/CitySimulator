@@ -32,7 +32,7 @@ namespace Haven
         bool ReplayMidnight(float dt){
             if(!midnightPending || !deferUntilReady || !PassiveCity ||
                !traffic.CanReplay || Editing || vessel>=0 ||
-               Time.realtimeSinceStartup-midnightStart>.35f)return false;
+               Time.realtimeSinceStartup-midnightStart>(sim.Stats.Population>=750000?.85f:.35f))return false;
             StartDaySample(false);
             bool ready=sim.PollDay();
             EndDaySample(false);

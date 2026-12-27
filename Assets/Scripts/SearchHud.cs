@@ -36,6 +36,7 @@ namespace Haven
         string LotTitle(int lot)=>IsLandmark(lot)?LandmarkName:view.fair.Has(lot)?"Fairground":SearchTitle(lot,tiles[lot]);
 
         void ResetSearch(){
+            CloseAssistant();
             typing=focusSearch=false;searchText="";query=null;results.Clear();lotResults.Clear();candidates.Clear();highlight=0;
         }
 
@@ -104,6 +105,7 @@ namespace Haven
         bool SearchKeys(){
             if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
             RefreshSearch();
+            PollTranslation();
             if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))&&Input.GetKeyDown(KeyCode.F)){
                 typing=focusSearch=true;return true;
             }
@@ -117,17 +119,25 @@ namespace Haven
             int start=highlight/ResultsPerPage*ResultsPerPage;
             var list=R(22,196,354,results.Count==0?65:43+49*Min(ResultsPerPage,results.Count-start));
             bool expanded=typing&&searchText.Length>0;
-            if(e.type==EventType.MouseDown){
+            if(e.type==EventType.Repaint||e.type==EventType.MouseDown){
+                Card(AssistantTab,13);
+                if(Button(R(388,152,46,32),"AI",assistantOpen)){
+                    if(assistantOpen)CloseAssistant();else OpenAssistant();
+                    return;
+                }
+            }
+            if(e.type==EventType.MouseDown&&!(assistantOpen&&AssistantBox.Contains(mouseUI))){
                 if(bar.Contains(mouseUI)){
                     if(mouseUI.x>335&&searchText.Length>0){ResetSearch();GUI.FocusControl(null);e.Use();return;}
                     focusSearch=!typing;typing=true;
-                }else if(!expanded||!list.Contains(mouseUI)){typing=false;GUI.FocusControl(null);expanded=false;}
+                }else if(assistantOpen||!expanded||!list.Contains(mouseUI)){CloseAssistant();typing=false;GUI.FocusControl(null);expanded=false;}
             }
             if(typing&&e.type==EventType.KeyDown){
                 if(e.keyCode==KeyCode.Return||e.keyCode==KeyCode.KeypadEnter){
-                    ChooseSearchHit(highlight);e.Use();return;
+                    if(assistantOpen)AskProvider();else ChooseSearchHit(highlight);
+                    e.Use();return;
                 }
-                if(e.keyCode==KeyCode.UpArrow||e.keyCode==KeyCode.DownArrow){
+                if(!assistantOpen&&(e.keyCode==KeyCode.UpArrow||e.keyCode==KeyCode.DownArrow)){
                     highlight=Clamp(highlight+(e.keyCode==KeyCode.UpArrow?-1:1),0,Max(0,results.Count-1));e.Use();
                 }
             }
@@ -149,13 +159,15 @@ namespace Haven
                 searchStyle.normal.textColor=searchStyle.focused.textColor=White;
             }
             GUI.SetNextControlName("city-search");
-            string value=GUI.TextField(R(62,150,269,36),searchText,96,searchStyle);
+            string value=GUI.TextField(R(62,150,269,36),searchText,256,searchStyle);
             if(focusSearch){GUI.FocusControl("city-search");focusSearch=false;}
             if(value!=searchText){
+                StopTranslation();
                 searchText=value;highlight=0;results.Clear();
                 query=value.Length==0?null:new CityQuery(value);
                 RefreshSearch(true);return;
             }
+            if(assistantOpen){DrawAssistant();return;}
             if(!expanded||!draw)return;
             Card(list,13);
             Txt(R(38,202,200,26),results.Count==1?"1 match":results.Count.ToString("N0")+" matches",14,Mint,true);

@@ -293,6 +293,7 @@ namespace Haven
             goalDistance=395;goalAngle=-31;goalTilt=33;
         }
         void OnDestroy(){
+            StopTranslation();
             EndReplayCamera();
             eventView?.Dispose();
             StopTour();DisposeFloor();DisposeCabin();DisposeRoom();DisposeVenue();

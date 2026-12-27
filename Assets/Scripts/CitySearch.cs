@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 
 namespace Haven
@@ -45,7 +46,21 @@ namespace Haven
             return b.ToString();
         }
 
+        static readonly Regex AgeFilter=new Regex(@"(?i)(?:^|\s)age:([0-9]{1,3})-([0-9]{1,3})(?=\s|$)");
+        readonly int minimum,maximum=int.MaxValue;
+        internal static bool ValidAge(string input){
+            var age=AgeFilter.Match(input);
+            if(!age.Success)return !input.Contains(":");
+            int max=int.Parse(age.Groups[2].Value);
+            return int.Parse(age.Groups[1].Value)<=max&&max<=125&&!input.Remove(age.Index,age.Length).Contains(":");
+        }
+
         internal CityQuery(string input){
+            var age=AgeFilter.Match(input);
+            if(age.Success&&ValidAge(input)){
+                minimum=int.Parse(age.Groups[1].Value);maximum=int.Parse(age.Groups[2].Value);
+                people=true;input=input.Remove(age.Index,age.Length);
+            }
             var target=terms;
             foreach(string word in Clean(input).Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries)){
                 switch(word){
@@ -70,7 +85,7 @@ namespace Haven
 
         static bool Has(string text,string word)=>text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0;
         internal bool Person(Citizen c){
-            if(id>=0&&id!=c.Id)return false;
+            if(c.Age<minimum||c.Age>maximum||id>=0&&id!=c.Id)return false;
             if(terms.Count==0)return true;
             string job=c.Occupation;
             if(!jobMatches.TryGetValue(job,out bool match)){

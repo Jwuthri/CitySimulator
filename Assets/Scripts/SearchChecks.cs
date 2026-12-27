@@ -37,6 +37,22 @@ namespace Haven
             Check(!query.Present(c,18,tiles,lot,false),"changed business");
             c.Id=2;
             Check(!query.Person(c),"wrong occupation");
+            c.Id=1;
+            var expression=SearchProvider.Decode("{\"choices\":[{\"message\":{\"content\":\"SEARCH: resident engineer age:0-34\"}}]}");
+            var filtered=new CityQuery(expression);
+            Check(filtered.Person(c)&&!filtered.SearchLots,"translated age");
+            c.Age=35;
+            Check(!filtered.Person(c),"age ceiling");
+            Check(SearchProvider.Decode("{\"content\":[{\"text\":\"SEARCH: building macdo\"}]}")=="building macdo","Claude reply");
+            foreach(string invalid in new[]{"NONE","SEARCH: resident age:40-20","SEARCH: one\nSEARCH: two","SEARCH: $(run)"}){
+                try{SearchProvider.Parse(invalid);Check(false,"invalid expression");}catch(System.IO.InvalidDataException){}
+            }
+            foreach(SearchBackend backend in Enum.GetValues(typeof(SearchBackend))){
+                if(backend>=SearchBackend.Codex)continue;
+                using var req=SearchProvider.RequestFor(backend,"test","example","https://example.org/v1","question");
+                Check(req.RequestUri.AbsolutePath.EndsWith(backend==SearchBackend.Claude?"/messages":"/chat/completions"),"endpoint");
+                Check(backend==SearchBackend.Claude?req.Headers.Contains("x-api-key"):req.Headers.Authorization.Parameter=="example","auth");
+            }
             Debug.Log("City search checks passed");
         }
     }

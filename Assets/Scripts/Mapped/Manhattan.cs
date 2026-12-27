@@ -68,6 +68,7 @@ namespace Haven
                         // Open rails above the transverse, clear of the path.
                         for(int s=-1;s<=1;s+=2){
                             var side=normal*(half+.03f)*s;
+                            g.Beam(a+side,b+side,.18f,C(0x756c5d));
                             for(int k=0;k<2;k++){
                                 var lift=side+Vector3.up*(.52f+.5f*k);
                                 g.Beam(a+lift,b+lift,.065f,Iron);
@@ -76,6 +77,18 @@ namespace Haven
                             for(int i=0;i<=n;i++){
                                 var foot=Vector3.Lerp(a,b,(float)i/n)+side;
                                 g.Beam(foot,foot+Vector3.up*1.05f,.078f,Iron);
+                            }
+                        }
+                    }else if(f.type==2 && length>=12){
+                        var site=Planting.Nearby(f);
+                        for(int s=-1;s<=1;s+=2){
+                            var offset=normal*(half+1.46f)*s;
+                            for(float k=5;k<length-3;k+=12){
+                                var root=p[j-1]+dir*k+offset;
+                                if(!site.Free(root)||!site.Free(root+dir*1.7f)||!site.Free(root-dir*1.7f))continue;
+                                r=Hash(r+31);
+                                g.plants?.Row(root,dir*3.6f,.73f,1.22f,r);
+                                if(k==5 && s==1 && site.Free(root+dir*2.5f))ParkLantern(g,root+dir*2.5f);
                             }
                         }
                     }else if(f.type==5 && length>=12){
@@ -95,8 +108,8 @@ namespace Haven
                     float head=corners?.Across(p[j-1],dir)??0,tail=corners?.Across(p[j],dir)??0;
                     if(length<14+(head+tail)*.5f)continue;
                     var site=Planting.Nearby(f);
-                    if(head>0)Crossing(g,a,dir,half,head,site);
-                    if(tail>0)Crossing(g,b,-dir,half,tail,site);
+                    if(head>0)Crossing(g,a,dir,half,head);
+                    if(tail>0)Crossing(g,b,-dir,half,tail);
                     // Widen the pedestrian strip under the street trees.
                     var from=a+dir*(head*.5f+.3f)-Vector3.up*.031f;
                     var to=b-dir*(tail*.5f+.3f)-Vector3.up*.031f;
@@ -115,7 +128,7 @@ namespace Haven
         static void Strip(Geo g,Vector3 a,Vector3 b,Vector3 half,Color32 c)
             =>g.Quad(a-half,b-half,b+half,a+half,c);
 
-        static void Crossing(Geo g,Vector3 p,Vector3 dir,float half,float width,Planting site){
+        static void Crossing(Geo g,Vector3 p,Vector3 dir,float half,float width){
             var side=Right(dir);
             var start=p+dir*(width*.5f+.55f)+Vector3.up*.018f;
             var end=start+dir*2.93f;
@@ -125,21 +138,7 @@ namespace Haven
                 var offset=side*((i-(n-1)*.5f)*.96f);
                 Strip(g,start+offset,end+offset,side*.246f,chalk);
             }
-            var basePoint=start+side*(half+.88f);
-            if(!site.Free(basePoint))return;
-            var mast=basePoint+Vector3.up*3.82f;
-            var enamel=C(0xeaa32b);
-            g.Beam(basePoint-Vector3.up*.04f,mast,.115f,Slate);
-            g.Cylinder(basePoint,.15f,.47f,Slate,6,.09f);
-            float yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-            var box=mast-Vector3.up*.54f-side*.26f;
-            g.Box(box,new Vector3(.42f,1.07f,.32f),enamel,yaw);
-            Panel(g,box+dir*.167f,-side,.344f,.99f,Iron);
-            for(int i=-1;i<=1;i++){
-                var lens=box+dir*.18f+Vector3.up*(i*.31f);
-                Panel(g,lens,-side,.205f,.205f,i==1?C(0x973f32):i==0?C(0x82592b):C(0x29715a));
-                g.Box(lens+Vector3.up*.129f+dir*.049f,new Vector3(.29f,.025f,.164f),Iron,yaw);
-            }
+            // The live junction renderer owns the lights and their timing.
         }
 
         static void Hydrant(Geo g,Vector3 p,Vector3 dir){

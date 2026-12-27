@@ -12,11 +12,11 @@ Press **F3** for the frame chart, **WASD** to pan, and **Q** or **E** to orbit. 
 | 0.19.2 | Moving cars and walkers use compute culling and indirect draws on supported GPUs. The renderer picks from three levels of detail. Dense mapped streets can hide medium and distant districts behind opaque walls and keep their shadows. |
 | 0.19.3 | Eastbank adds a million-resident starting size. Resident slots are initialized directly in ECS chunks. Real-map files decode on a worker, repeated street names share storage, and up to four workers prepare geometry for the initial view. |
 
-This build also brings together venue interiors, parking and rooftop alerts, Manhattan streetscape details, updated skies, ground shading and foliage. The [rail planning experiment](Tools/Experiments/RAIL.md) runs separately from the Unity player.
+This build also brings together venue interiors, parking and rooftop alerts, Manhattan streetscape details, optional assisted search, updated skies, ground shading and foliage. The [rail planning experiment](Tools/Experiments/RAIL.md) runs separately from the Unity player.
 
 ## Where delays can still occur
 
-- In Inspect view, a city with 12,000 residents or a venue can schedule the next day across frames. A panel, editing, or selecting a person can require immediate results. New resident storage, final publication, parking and map updates still need main-thread work. A long-running update can force a wait after 350 ms.
+- In Inspect view, a city with 12,000 residents or a venue can schedule the next day across frames. A panel, editing, or selecting a person can require immediate results. New resident storage, final publication, parking and map updates still need main-thread work. A long-running update can force a wait after 350 ms, or 850 ms in cities with at least 750,000 residents.
 - The CPU still runs the simulation, identifies candidates, handles picking and checks spacing. Small groups use CPU batches. The default threshold for indirect actor draws is 36 candidates. Use `-cpuActors` or `-gpuActors` to compare the two paths on supported hardware.
 - The real-map loading screen covers decoding, simulation setup and the first mesh uploads. The final Unity scene setup and GPU uploads still use the main thread. The 1M scenario is a stress test. Open it with `-haven1000` for direct play.
 - The F3 memory counter measures Unity allocations. System memory usage can be higher. Frame times depend on display settings and other workloads. A 60 FPS frame budget is 16.7 ms.
