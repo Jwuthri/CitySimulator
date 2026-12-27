@@ -8,7 +8,7 @@ For a large-city test, select **Cities → Original cities → Eastbank**. Turn 
 
 The daily update plans independent bus lines in parallel, reuses unchanged timetables and transfer searches, and indexes street trips in groups of 64 residents. Hospital queues now keep separate waiting lists for patients who need a bed. Daily overlays update occupied lots and roads while edits still redraw the full map.
 
-Use `./Tools/mac.sh days` after building to measure 40 simulation days after four warmup days. The test logs city checkpoints, checks passenger seats and compares daily overlays with full redraws. Use `./Tools/mac.sh dense` for the separate rotating camera test.
+Use `./Tools/mac.sh days` after building to measure 40 simulation days after four warmup days. The test logs city checkpoints, checks passenger seats and compares daily overlays with full redraws. Use `./Tools/mac.sh dense` for the separate rotating camera test. See the [measured results and test conditions](ACCELERATED-DAYS.md).
 
 ## Search the city
 
