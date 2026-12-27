@@ -11,12 +11,12 @@ namespace Haven
         public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Groceries=Ambulance+1, Flask=Groceries+1, Count=Flask+1;
 
         static readonly int[] Paint = {
-            0xf8f2e2, 0xe55d42, 0x4b839a, 0xd8ddda, 0xe9a733, 0x334958,
-            0xf3efe0, 0xf4d3a2
+            0xd4d1c9, 0x96332d, 0x455e6b, 0xb9bec0, 0xe9a023, 0x28445d,
+            0xd8d5c9, 0x8f989a
         };
         static readonly Color32 White=C(0xfff7e3);
         static readonly Color32 Alloy=C(0xabb3b1);
-        static readonly Color32 Glass=C(0x274354);
+        static readonly Color32 Glass=C(0x1e2c36,3);
         static readonly Color32 Tyre=C(0x26343c);
         static readonly Color32 Headlamp=C(0xffefbe,235);
         static readonly Color32 Tail=C(0xee492f,170);
@@ -88,7 +88,7 @@ namespace Haven
         static void Vehicle(Geo g,int variant)
         {
             bool cab=Bay.World==7 && (variant==3 || variant==4);
-            Color32 paint=cab?C(0xffbc12):C(Paint[variant]);
+            Color32 paint=cab?C(0xe69b19):C(Paint[variant]);
             bool commercial=variant>=6;
             bool compact=variant==0 || variant==2 || variant==4;
             float w=commercial?2.03f:1.79f;
@@ -101,7 +101,7 @@ namespace Haven
             g.Box(0,.39f,0,w+.015f,.135f,l+.054f,commercial?Alloy:paint);
             if(commercial)
             {
-                Color32 stripe=variant==6?C(0xe5703a):C(0x477e84);
+                Color32 stripe=variant==6?C(0x925437):C(0x477e84);
                 g.Box(0,1.51f,-.86f,w+.04f,1.68f,3.48f,paint);
                 g.Box(0,1.65f,-.86f,w+.055f,.38f,3.5f,stripe);
                 g.Box(0,1.49f,1.54f,w*.937f,1.08f,1.35f,Glass);
@@ -135,13 +135,21 @@ namespace Haven
                 g.Box(x,h-.165f,-l*.5f,w*.175f,.18f,.075f,Tail);
                 for(int j=-1;j<=1;j+=2)
                 {
-                    g.Box((w*.5f-.075f)*s,r,axle*j,.23f,2*r,r*1.87f,Tyre);
-                    g.Box((w*.5f+.043f)*s,r,axle*j,.042f,1.09f*r,1.09f*r,Alloy);
+                    // Octagonal tyre and hub use the same 24 triangles as two boxes.
+                    var hub=new Vector3((w*.5f+.054f)*s,r,axle*j);
+                    var last=Vector3.up*r;
+                    for(int k=1;k<=8;k++){
+                        float a=k*Mathf.PI*.25f;
+                        var next=new Vector3(0,Mathf.Cos(a)*r,Mathf.Sin(a)*r*s);
+                        g.Quad(hub+last*.49f,hub+last,hub+next,hub+next*.49f,Tyre);
+                        g.Tri(hub,hub+last*.49f,hub+next*.49f,Alloy);
+                        last=next;
+                    }
                 }
             }
         }
 
-        static readonly int[] Shirts={0xe9a12f,0xe35d54,0x299791,0x315178,0xeee9db,0x914878,0x48c2be,0xb26041};
+        static readonly int[] Shirts={0x987246,0x934742,0x43675f,0x27364a,0xb5b5aa,0x694756,0x528177,0x865744};
         static readonly int[] Skin={0xda8e62,0x99593e,0xffc59a,0xd89467,0x8b4f38,0xeda27c,0xbf754d,0xf2bb8a};
         static void Walker(Geo g,int k)
         {
@@ -149,8 +157,8 @@ namespace Haven
             Color32 shirt=C(Shirts[style]);
             int stride=(k&1)==0?-1:1;
             g.Box(0,1.045f,0,.42f,.62f,.277f,shirt);
-            g.Box(0,1.528f,.015f,.304f,.355f,.303f,C(Skin[style]));
-            g.Box(0,1.67f,0,.327f,.152f,.336f,style==7?Alloy:Tyre);
+            g.Box(0,1.528f,.015f,.221f,.268f,.224f,C(Skin[style]));
+            g.Box(0,1.644f,0,.233f,.096f,.247f,style==7?Alloy:Tyre);
             for(int side=-1;side<=1;side+=2)
             {
                 float t=.142f*side*stride;

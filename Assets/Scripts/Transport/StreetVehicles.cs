@@ -280,7 +280,19 @@ namespace Haven
                 g.Box(x,y,z,.188f,commercial?.243f:.113f,.121f,commercial?Black:paint,s*12);
                 g.Box(x,y,z-.062f,.148f,commercial?.191f:.082f,.018f,Sky,s*12);
                 g.Box(x,y-.017f,z+.053f,.128f,.026f,.029f,Amber,s*12);
-                if(k==4){
+                if(Bay.World==7&&(k==3||k==4)){
+                    // Circular cab medallion, with an inset crossbar on the door.
+                    float x0=s*(w+.024f),y0=h-.293f,z0=.36f;
+                    Vector3 badge=new Vector3(x0,y0,z0);
+                    var last=badge+Vector3.up*.156f;
+                    for(int i=1;i<=12;i++){
+                        float a=i*PI/6;
+                        var next=badge+new Vector3(0,Cos(a)*.156f,s*Sin(a)*.156f);
+                        g.Tri(badge,last,next,Black);last=next;
+                    }
+                    FlatSide(s,z0-.091f,z0+.091f,y0+.044f,y0+.083f,.026f,paint);
+                    FlatSide(s,z0-.025f,z0+.025f,y0-.094f,y0+.044f,.026f,paint);
+                }else if(k==4){
                     for(int i=0;i<12;i++){
                         float a=-.786f+i*.131f;
                         float b=h-.385f+(i%2)*.093f;
@@ -473,7 +485,7 @@ namespace Haven
                 g.Box(0,y+.153f,-.184f,.682f,.194f,.229f,C(0xffeeb3,218));
                 const string word="TAXI";
                 for(int i=0;i<word.Length;i++){
-                    int glyph=Lot.SignGlyph(word[i]);
+                    int glyph=word[i]=='X'?0b101_101_010_101_101:Lot.SignGlyph(word[i]);
                     for(int j=0;j<15;j++){
                         if((glyph&(1<<(14-j)))==0)continue;
                         var p=new Vector3(.205f-(4*i+j%3)*.027f,y+.22f-j/3*.027f,-.066f);

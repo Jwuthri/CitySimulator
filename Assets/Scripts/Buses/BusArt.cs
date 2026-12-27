@@ -6,9 +6,9 @@ namespace Haven
     internal static class BusArt
     {
         internal const float FrontDoor=3.13f;
-        static readonly Color32 Steel=C(0x3b535c), Glass=C(0x243b4e), Dark=C(0x17212a),
-            White=C(0xfff8e4), Silver=C(0xbecbd2), Board=C(0x102939),
-            Light=C(0xffefbc,237), Amber=C(0xffbf47,221), Ruby=C(0xf84e3c,126);
+        static readonly Color32 Steel=C(0x3b535c), Glass=C(0x172733,3), Dark=C(0x17212a),
+            White=C(0xd4d8d8,2), Silver=C(0xbecbd2), Board=C(0x10171a),
+            Light=C(0xbecacb,237), Amber=C(0xffbf47,221), Ruby=C(0xf84e3c,126);
         static readonly byte[] Segments = { 6,91,79,102,109,125,7,127 };
 
         // Seven-segment line numbers remain legible when looking down a street.
@@ -53,10 +53,13 @@ namespace Haven
         {
             var route=BusNetwork.Color(index);
             bool doubleDeck=Bay.World==8 || Bay.World==4;
-            var paint=doubleDeck ? C(0xe53127):route;
+            bool ny=Bay.World==7;
+            var paint=doubleDeck?C(0xa42321):ny?C(0xd5d8d7):Color32.Lerp(route,Steel,.35f);
+            paint.a=2;
+            var stripe=ny?C(0x183e65):doubleDeck?route:White;
             g.Box(0,.39f,0,2.18f,.37f,8.06f,Dark);
             g.CappedBox(.325f,0,2.42f,.81f,8.41f,.179f,.064f,paint);
-            g.Box(0,1.07f,0,2.44f,.21f,8.44f,doubleDeck?route:White);
+            g.Box(0,1.07f,0,2.44f,.21f,8.44f,stripe);
             g.Box(0,1.81f,0,2.39f,1.28f,8.35f,Glass);
             g.Box(0,2.51f,0,2.43f,.14f,8.43f,White);
             g.CappedBox(2.575f,0,2.45f,.261f,8.44f,.15f,.089f,paint);
@@ -76,12 +79,12 @@ namespace Haven
                     g.Box(0,3.226f,-2.06f+j*.172f,1.28f,.024f,.098f,Steel);
             }
             // Tinted windscreen, twin wipers and a recessed destination board.
-            var sky=C(0x89b4c4);
-            var sill=C(0x203545,29);
-            var lintel=C(0x6c9ab0,68);
+            var sky=C(0x293c48,3);
+            var sill=C(0x101d25,3);
+            var lintel=C(0x293c48,3);
             var baseLeft=new Vector3(-1.062f,1.164f,4.181f);
             var baseRight=new Vector3(1.062f,1.164f,4.181f);
-            g.Quad(baseLeft,baseRight,baseRight+Vector3.up,baseLeft+Vector3.up,Glass,Glass,sky,sky);
+            g.Quad(baseLeft,baseRight,baseRight+Vector3.up,baseLeft+Vector3.up,sill,sill,sky,sky);
             for(int j=-3;j<=3;j++)
                 g.Box(0,1.81f,j*1.105f,2.42f,1.28f,.105f,Dark);
             for(int j=-1;j<=1;j+=2)
@@ -98,6 +101,8 @@ namespace Haven
                 g.Box(j*.85f,.73f,4.209f,.581f,.295f,.059f,Dark);
                 for(int k=-1;k<=1;k+=2) Wheel(g,.99f*j,2.62f*k,j);
                 g.Box(j*.85f,.727f,4.245f,.43f,.112f,.028f,Light);
+                g.Box(j*.85f,.727f,4.261f,.032f,.116f,.012f,Steel);
+                g.Box(j*.75f,.578f,4.223f,.296f,.046f,.032f,Dark);
                 g.Box(j*1.092f,.727f,4.245f,.052f,.175f,.029f,Amber);
                 g.Box(j*1.01f,.72f,-4.217f,.21f,.49f,.066f,Ruby);
                 g.Box(j*1.128f,1.75f,4.07f,.132f,1.44f,.25f,paint);
@@ -126,7 +131,13 @@ namespace Haven
                 var a0=new Vector3(j*1.219f,.658f,-.56f*j);
                 var a1=a0+Vector3.up*.174f;
                 var band=Vector3.forward*(1.998f*j)+Vector3.up*(.186f*j);
-                g.Quad(a0,a1,a1+band,a0+band,White);
+                if(ny){
+                    var belt=new Vector3(j*1.224f,.712f,-4.12f*j);
+                    var edge=Vector3.forward*(8.24f*j);
+                    g.Quad(belt,belt+Vector3.up*.32f,belt+Vector3.up*.32f+edge,belt+edge,stripe);
+                    var line=belt-Vector3.up*.064f;
+                    g.Quad(line,line+Vector3.up*.043f,line+Vector3.up*.043f+edge,line+edge,C(0x497f9a));
+                }else g.Quad(a0,a1,a1+band,a0+band,White);
                 g.Box(j*1.216f,2.393f,0,.025f,.055f,7.72f,Silver);
                 if(doubleDeck){
                     var a2=new Vector3(j*1.196f,2.98f,-3.96f*j);
@@ -140,13 +151,18 @@ namespace Haven
             g.Box(-.435f,.527f,-4.235f,.428f,.131f,.039f,Amber);
             g.Box(side*1.216f,1.89f,1.34f,.047f,.52f,.857f,Board);
             Number(g,index,new Vector3(side*1.249f,1.89f,1.34f),.176f,true);
-            g.Box(0,.46f,4.215f,2.27f,.16f,.09f,Steel);
+            g.Box(0,.46f,4.215f,2.27f,.16f,.09f,Dark);
+            for(int j=0;j<4;j++){
+                var p=new Vector3(-.529f,.89f+j*.045f,4.234f);
+                var dx=Vector3.right*1.058f;var dy=Vector3.up*.023f;
+                g.Quad(p,p+dx,p+dx+dy,p+dy,Dark);
+            }
             g.Box(0,.68f,-4.219f,1.35f,.28f,.069f,Steel);
             g.Box(0,.74f,4.214f,.54f,.18f,.06f,White);
             g.Box(0,2.35f,4.19f,1.92f,.52f,.092f,Board);
             Number(g,index,new Vector3(-.69f,2.35f,4.236f),.176f,false);
             // Local +Z faces the viewer, so lettering advances toward -X.
-            const string word="CITY";
+            string word=ny?"LOCAL":"CITY";
             for(int i=0;i<word.Length;i++){
                 int glyph=Lot.SignGlyph(word[i]);
                 for(int p=0;p<15;p++){
@@ -229,11 +245,11 @@ namespace Haven
         {
             var route=BusNetwork.Color(index);
             bool upper=Bay.World==8||Bay.World==4;
-            var paint=upper?C(0xe53127):route;
+            var paint=upper?C(0xa42321):Bay.World==7?White:Color32.Lerp(route,Steel,.35f);
             g.Box(0,.48f,0,2.29f,.69f,8.21f,Dark);
             g.Box(0,.748f,0,2.43f,.826f,8.42f,paint);
             g.Box(0,1.82f,0,2.39f,1.34f,8.35f,Glass);
-            g.Box(0,1.11f,0,2.445f,.145f,8.44f,upper?route:White);
+            g.Box(0,1.11f,0,2.445f,.145f,8.44f,Bay.World==7?C(0x183e65):upper?route:White);
             g.Box(0,2.65f,0,2.45f,.476f,8.44f,paint);
             for(int j=-1;j<=1;j+=2){
                 g.Box(0,.423f,2.62f*j,2.53f,.806f,.705f,Dark);
