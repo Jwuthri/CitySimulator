@@ -11,7 +11,8 @@ namespace Haven
             get
             {
                 var args=Environment.GetCommandLineArgs();
-                return Array.IndexOf(args,"-haven500")>=0?500000:
+                return Array.IndexOf(args,"-haven1000")>=0?1000000:
+                       Array.IndexOf(args,"-haven500")>=0?500000:
                        Array.IndexOf(args,"-haven250")>=0?250000:0;
             }
         }
@@ -53,6 +54,8 @@ namespace Haven
         {
             rate=0;fastDays=false;quick=true;view.quality=false;QualitySettings.antiAliasing=2;
             var opening=sim.Stats;
+            long openingMiB=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()/(1024*1024);
+            Debug.Log($"Scale ready {target} at {Time.realtimeSinceStartupAsDouble:F2} s since startup, {openingMiB} MiB Unity allocated");
             Debug.Log($"Scale start {opening.Population} residents, {opening.Employed} workers, {opening.BusRiders} bus commuters, {opening.MetroRiders} metro commuters, {sim.Market.Households} households, {opening.Unserved} unserved, {opening.Disconnected} isolated");
             if(opening.Population!=target||opening.Employed<=0||opening.BusRiders<=0||
                opening.MetroRiders<=0||sim.Market.Households<=0||opening.Unserved!=0||opening.Disconnected!=0)

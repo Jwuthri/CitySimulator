@@ -1,3 +1,4 @@
+using Unity.Collections;
 using System.Collections.Generic;
 using static UnityEngine.Mathf;
 
@@ -70,66 +71,74 @@ namespace Haven
 
     public sealed partial class CitySim
     {
-        readonly List<int> matchIndices=new List<int>();
-        // Each resident takes one slot in the same gate curve used by the
-        // ledger. Unused slots remain available to visitors, even on reload.
-        readonly List<MatchTrip> gateSlots=new List<MatchTrip>();
-        void AllocateSlots(VenueEvent e){
-            gateSlots.Clear();
-            int arrive=e.Gates,leave=e.End;
-            for(int i=0;i<e.demand;i++){
-                while(arrive<e.start&&e.Forecast(arrive-e.Gates,45)<=i)arrive++;
-                while(leave<e.End+30&&e.Forecast(leave-e.End,30)<=i)leave++;
-                int j=(int)(Geo.Hash((uint)(e.Seed+i))%(uint)(i+1));
-                gateSlots.Add(new MatchTrip{lot=e.lot,design=(byte)e.design,arrive=(ushort)arrive,leave=(ushort)leave});
-                var swap=gateSlots[j];gateSlots[j]=gateSlots[i];gateSlots[i]=swap;
-            }
-        }
-        int MatchDistance(int home,int lot)=>Abs(home%size-lot%size)+Abs(home/size-lot/size);
-        void BookFans(ReservationJob job){
-            foreach(int i in matchIndices)if(i<living){var c=residents[i];c.match=default;residents[i]=c;}
-            matchIndices.Clear();guests.Clear();guestIds.Clear();visitingDrivers.Clear();
-            foreach(var e in Events){
-                e.fans.Clear();e.drivers=e.walkers=e.riders=0;
-                if(!e.Today)continue;
-                AllocateSlots(e);
-                int chosen=0,start=(int)(Geo.Hash((uint)e.Seed)%(uint)Max(1,living));
-                for(int k=0;k<Min(living,50000)&&chosen<e.demand*3/4;k++){
-                    int index=(start+k)%living;
-                    var c=residents[index];
-                    if(c.match.mode!=0||c.Age<18||sites[c.Home].Group<=0)continue;
-                    int d=MatchDistance(c.Home,e.lot);
-                    var t=gateSlots[chosen];
-                    if(!c.FreeForMatch(t.arrive-3,t.leave+3))continue;
-                    if(d<7||!job.MatchMetro(c,index-sites[c.Home].Start,MetroAccess,ref t)){
-                        if(sites[c.Home].Group!=sites[e.lot].Group)continue;
-                        bool drive=d>7&&d<180&&c.Travel!=TravelMode.Car;
-                        if(!drive&&d>36)continue;
-                        t.mode=drive?TravelMode.Car:TravelMode.Walk;
-                        t.outbound=t.inbound=(byte)(drive?7+d/3:3+d);
-                        if(!c.FreeForMatch(t.Depart,t.Return))continue;
-                    }
-                    c.match=t;residents[index]=c;matchIndices.Add(index);chosen++;
+        static int MatchDistance(int home,int lot,int size)=>Abs(home%size-lot%size)+Abs(home/size-lot/size);
+        void BookFans(ReservationJob job)=>activeVenues.BookFans(job,map,activeVenues.matchIndices,MetroAccess);
+
+        sealed partial class VenuePlan
+        {
+            internal readonly List<int> matchIndices=new List<int>();
+            // Each resident takes one slot in the same gate curve used by the
+            // ledger. Unused slots remain available to visitors, even on reload.
+            readonly List<MatchTrip> gateSlots=new List<MatchTrip>();
+            void AllocateSlots(VenueEvent e){
+                gateSlots.Clear();
+                int arrive=e.Gates,leave=e.End;
+                for(int i=0;i<e.demand;i++){
+                    while(arrive<e.start&&e.Forecast(arrive-e.Gates,45)<=i)arrive++;
+                    while(leave<e.End+30&&e.Forecast(leave-e.End,30)<=i)leave++;
+                    int j=(int)(Geo.Hash((uint)(e.Seed+i))%(uint)(i+1));
+                    gateSlots.Add(new MatchTrip{lot=e.lot,design=(byte)e.design,arrive=(ushort)arrive,leave=(ushort)leave});
+                    var swap=gateSlots[j];gateSlots[j]=gateSlots[i];gateSlots[i]=swap;
                 }
-                InviteGuests(e,chosen,job);
+            }
+            internal void BookFans(ReservationJob job,NativeArray<Tile> map,List<int> previous,int[] metroAccess){
+                int size=job.size,living=job.count;
+                var residents=job.people;
+                var sites=job.sites;
+                foreach(int i in previous)if(i<living){var c=residents[i];c.match=default;residents[i]=c;}
+                matchIndices.Clear();guests.Clear();guestIds.Clear();visitingDrivers.Clear();
+                foreach(var e in Events){
+                    e.fans.Clear();e.drivers=e.walkers=e.riders=0;
+                    if(!e.Today)continue;
+                    AllocateSlots(e);
+                    int chosen=0,start=(int)(Geo.Hash((uint)e.Seed)%(uint)Max(1,living));
+                    for(int k=0;k<Min(living,50000)&&chosen<e.demand*3/4;k++){
+                        int index=(start+k)%living;
+                        var c=residents[index];
+                        if(c.match.mode!=0||c.Age<18||sites[c.Home].Group<=0)continue;
+                        int d=MatchDistance(c.Home,e.lot,size);
+                        var t=gateSlots[chosen];
+                        if(!c.FreeForMatch(t.arrive-3,t.leave+3))continue;
+                        if(d<7||!job.MatchMetro(c,index-sites[c.Home].Start,metroAccess,ref t)){
+                            if(sites[c.Home].Group!=sites[e.lot].Group)continue;
+                            bool drive=d>7&&d<180&&c.Travel!=TravelMode.Car;
+                            if(!drive&&d>36)continue;
+                            t.mode=drive?TravelMode.Car:TravelMode.Walk;
+                            t.outbound=t.inbound=(byte)(drive?7+d/3:3+d);
+                            if(!c.FreeForMatch(t.Depart,t.Return))continue;
+                        }
+                        c.match=t;residents[index]=c;matchIndices.Add(index);chosen++;
+                    }
+                    InviteGuests(e,chosen,job,map);
+                }
             }
         }
 
         internal void RequestFanParking(ParkingBook parking){
-            foreach(var guest in visitingDrivers)parking.Request(guest.ForMatch(),guest.Id,true);
-            foreach(int i in matchIndices){
+            foreach(var guest in activeVenues.visitingDrivers)parking.Request(guest.ForMatch(),guest.Id,true);
+            foreach(int i in activeVenues.matchIndices){
                 var c=residents[i];
                 if(c.match.mode==TravelMode.Car)parking.Request(c.ForMatch(),i-sites[c.Home].Start,true);
             }
         }
         internal void ConfirmFans(ParkingBook parking){
             foreach(var e in Events){e.fans.Clear();e.drivers=e.walkers=e.riders=0;}
-            foreach(int i in matchIndices){
+            foreach(int i in activeVenues.matchIndices){
                 var c=residents[i];var t=c.match;
                 if(t.mode==0)continue;
                 var e=EventAt(t.lot);
                 if(t.mode==TravelMode.Car&&parking.Stay(c.Id,false)?.Missed!=false){
-                    int d=MatchDistance(c.Home,t.lot);
+                    int d=MatchDistance(c.Home,t.lot,size);
                     t.mode=TravelMode.Walk;t.outbound=t.inbound=(byte)(3+d);
                     if(d>36||!c.FreeForMatch(t.Depart,t.Return))t=default;
                     c.match=t;residents[i]=c;

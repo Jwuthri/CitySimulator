@@ -132,8 +132,9 @@ namespace Haven
                 if(id==9){
                     yield return Press(W/2+250,H/2+245);
                     for(int t=0;t<12&&Bay.World!=id;t++)yield return null;
+                    while(preparing!=0)yield return null;
                     if(Bay.World!=id){Debug.LogError("Atlas failed to choose Tokyo");Begin(true,null,false,id);}
-                }else Begin(true,null,false,id);
+                }else yield return LaunchRegion(id);
                 noticeEnd=0;
                 yield return null;
                 float load=Time.realtimeSinceStartup-start;

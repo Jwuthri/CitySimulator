@@ -86,10 +86,10 @@ namespace Haven
         {
             var snapshot = State.Copy();
             snapshot.Citizens = new CitizenRecord[living];
-            for (int i = 0; i < living; i++) snapshot.Citizens[i] = new CitizenRecord(residents[i]);
             var cases=new System.Collections.Generic.List<Handover>();
             for(int i=0;i<living;i++){
                 var c=residents[i];
+                snapshot.Citizens[i]=new CitizenRecord(c);
                 if(c.ClinicAddress>0 && c.Visit.Call<0)
                     cases.Add(new Handover{Slot=i,Id=c.Id,Address=c.ClinicAddress,Visit=c.Visit});
             }
@@ -147,23 +147,33 @@ namespace Haven
             counts[2] = next;
         }
 
-        // Double the pool in batches. Occupancy changes within its current capacity
-        // do not touch archetypes, allocate new buffers, or invalidate job handles.
+        // Grow small pools geometrically. At city scale allow migration room
+        // without doubling every citizen buffer on a single extra arrival.
         void EnsureRoom(int needed)
         {
             int current = residents.IsCreated ? residents.Length : 0;
             if (current != 0 && current >= needed) return;
-            int capacity = math.ceilpow2(math.max(512, needed));
+            int capacity = needed <= 131072 ? math.ceilpow2(math.max(512, needed))
+                : (needed + needed / 32 + 32767) & ~32767;
             var em = world.EntityManager;
             em.CreateEntity(em.CreateArchetype(ComponentType.ReadWrite<Resident>()), capacity - current);
-            var slots = new NativeArray<Resident>(capacity, Allocator.TempJob);
+            // Initialize in place. Staging a second full Resident array just
+            // to assign slot numbers costs hundreds of MiB at a million people.
+            var chunks = people.ToArchetypeChunkArray(Allocator.TempJob);
             try
             {
-                for (int i = 0; i < capacity; i++) slots[i] = new Resident { Slot = i };
-                people.CopyFromComponentDataArray(slots);
+                var type = em.GetComponentTypeHandle<Resident>(false);
+                int next = 0;
+                foreach (var chunk in chunks)
+                {
+                    var slots = chunk.GetNativeArray(ref type);
+                    for (int i = 0; i < slots.Length; i++) slots[i] = new Resident { Slot = next++ };
+                }
             }
-            finally { slots.Dispose(); }
-            var expanded = new NativeArray<Citizen>(capacity, Allocator.Persistent);
+            finally { chunks.Dispose(); }
+            // Only the living prefix is read. Employment writes the full
+            // current plan before routines consume it.
+            var expanded = new NativeArray<Citizen>(capacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             if (residents.IsCreated)
             {
                 NativeArray<Citizen>.Copy(residents, expanded, living);
@@ -172,7 +182,7 @@ namespace Haven
                 pendingAssignments.Dispose();
             }
             residents = expanded;
-            plans = new NativeArray<Citizen>(capacity, Allocator.Persistent);
+            plans = new NativeArray<Citizen>(capacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             // After hiring, the travel summary reuses these slots as a
             // count followed by citizen indices in reservation priority order.
             pendingAssignments = new NativeArray<int>(capacity + 1, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);

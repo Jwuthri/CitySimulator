@@ -31,7 +31,7 @@ namespace Haven
             const int n=300;
             var frames=new float[n];
             for(int cityIndex=0;cityIndex<2;cityIndex++){
-                if(cityIndex==1){Begin(true,null,false,9);yield return null;}
+                if(cityIndex==1){yield return LaunchRegion(9);yield return null;}
                 rate=1;fastDays=false;localTime=8.25f;
                 var center=focus;
                 tilt=43;angle=-27;distance=395;PlaceCamera();
@@ -58,6 +58,25 @@ namespace Haven
                     Debug.Log($"Stream {city} hits {view.BlockCacheHits} blocks, {view.DistrictCacheHits} districts, predictions used {view.DistrictPrefetchHits}/{view.DistrictPrefetches}, retained blocks {view.BlockCacheMB:F1}/{view.BlockCacheLimitMB:F0} MiB, districts {view.DistrictCacheMB:F1}/{view.DistrictCacheLimitMB:F0} MiB");
                     Debug.Log($"GPU {city} supported {view.StreetGpuSupported}, active {gpuFrames}/{n}, peak placements {maxInputs}, peak districts occluded {occluded}");
                     Debug.Log($"Camera {city} pass {pass+1} {cam.pixelWidth}x{cam.pixelHeight} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
+                }
+                if(cityIndex==1){
+                    int best=-1,peak=0,framesHidden=0;
+                    float nearest=float.MaxValue;
+                    for(int i=0;i<Count;i++)if(tiles[i].kind==Kind.Road){
+                        float d=(Pos(i%N,i/N)-center).sqrMagnitude;
+                        if(d<nearest){best=i;nearest=d;}
+                    }
+                    if(best<0)throw new InvalidOperationException("Street probe needs a road");
+                    Vector3 eye=Pos(best%N,best/N)+Vector3.up*4;
+                    distance=35;cam.nearClipPlane=.17f;
+                    for(int i=-45;i<120;i++){
+                        cam.transform.SetPositionAndRotation(eye,Quaternion.Euler(2,Mathf.Max(0,i)*3,0));
+                        yield return null;
+                        if(i<0)continue;
+                        peak=Mathf.Max(peak,view.OccludedDistricts);
+                        if(view.OccludedDistricts>0)framesHidden++;
+                    }
+                    Debug.Log($"Camera street probe, peak hidden {peak} districts, active {framesHidden}/120 frames");
                 }
             }
             // Let the final district uploads and presentation finish before
@@ -261,6 +280,7 @@ namespace Haven
         IEnumerator DenseFlight()
         {
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenSkyline")>=0){yield return SkylineFlight();yield break;}
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenEvents")>=0){yield return VenueCalendar();yield break;}
             if(ScaleTarget!=0){yield return ScaleFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStreetLoad")>=0){yield return StreetLoadFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStress")>=0){

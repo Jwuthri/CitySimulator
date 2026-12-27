@@ -42,7 +42,7 @@ namespace Haven
 
         int citySelection=12;
         int eastbankPopulation=100000;
-        static readonly int[] EastbankSizes={100000,250000,500000};
+        static readonly int[] EastbankSizes={100000,250000,500000,1000000};
         bool mappedPicker=true;
         void CityPicker(){
             float x=(W-784)*.5f,y=(H-583)*.5f;
@@ -79,7 +79,7 @@ namespace Haven
                     Txt(R(x,y+383,136,23),"Starting population",14,Muted);
                     for(int i=0;i<EastbankSizes.Length;i++){
                         int n=EastbankSizes[i];
-                        if(Button(R(x+143+i*90,y+379,84,28),n==100000?"100k":n==250000?"250k":"500k",eastbankPopulation==n))
+                        if(Button(R(x+143+i*69,y+379,64,28),n==100000?"100k":n==250000?"250k":n==500000?"500k":"1M",eastbankPopulation==n))
                             eastbankPopulation=n;
                     }
                 }else Txt(R(x,y+383,416,23),"Try two transfers on one ticket in Crossbay.",14,Muted);
@@ -102,9 +102,14 @@ namespace Haven
         System.Collections.IEnumerator LaunchRegion(int world){
             if(preparing!=0)yield break;
             preparing=world;
-            yield return new WaitForEndOfFrame();
-            yield return null;
-            try{Begin(true,null,false,world);}
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            var load=RealRegion.ReadAsync(world);
+            while(!load.IsCompleted)yield return null;
+            try{
+                long decoded=watch.ElapsedMilliseconds;
+                Begin(true,null,false,world,load.GetAwaiter().GetResult());
+                Debug.Log($"Atlas load {world}, decode {decoded} ms, total {watch.ElapsedMilliseconds} ms");
+            }
             catch(System.Exception ex){Debug.LogException(ex);Close();Notify("Failed to load the region");}
             finally{preparing=0;}
         }

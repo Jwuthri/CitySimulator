@@ -17,15 +17,16 @@ namespace Haven
         {
             if (!Bay.Delta || Bay.World != 0)
                 throw new InvalidOperationException("The dense scenario uses Delta Reach.");
-            if (population != OriginalPopulation && population != 250000 && population != 500000)
+            if (population != OriginalPopulation && population != 250000 && population != 500000 && population != 1000000)
                 throw new ArgumentOutOfRangeException(nameof(population));
             bool expanded = population != OriginalPopulation;
-            int left = population == 500000 ? 50 : 60;
-            int right = population == 500000 ? 189 : 170;
-            int north = population == 500000 ? 175 : expanded ? 150 : 142;
+            bool million = population == 1000000;
+            int left = million ? 20 : population == 500000 ? 50 : 60;
+            int right = million ? 236 : population == 500000 ? 189 : 170;
+            int north = million ? 225 : population == 500000 ? 175 : expanded ? 150 : 142;
             var map = Bay.Generate(false);
             focusTile = Center;
-            Streets(map, focusTile, expanded, left, right, north);
+            Streets(map, focusTile, expanded, million, left, right, north);
             lines = Routes(map);
             var plots = new List<int>();
             for (int z = 41; z <= north + 6; z++)
@@ -35,7 +36,7 @@ namespace Haven
                 if (map[i].land != Land.Plain || map[i].kind != Kind.Empty ||
                     !Frontage(map, i) || Curves.Reserved(map, i)) continue;
                 plots.Add(i);
-                map[i] = Develop(x, z);
+                map[i] = Develop(x, z, million);
             }
             if (expanded) GrowCenters(map, plots, population);
             Services(map, plots, left, right, north);
@@ -43,11 +44,12 @@ namespace Haven
             return map;
         }
 
-        static void Streets(Tile[] map, int hub, bool expanded, int left, int right, int north)
+        static void Streets(Tile[] map, int hub, bool expanded, bool million, int left, int right, int north)
         {
             // Two-lot setbacks on the minor streets. Only trunk roads cross
-            // waterways, with the east and west banks connected at four levels.
-            int[] avenues = { 50, 58, 66, 73, 80, 85, 91, 96, 101, 108, 116, 122, 128, 135, 140, 146, 153, 161, 175, 182, 189 };
+            // waterways. The outer districts get their own bridge approaches.
+            int[] avenues = { 22, 29, 36, 43, 50, 58, 66, 73, 80, 85, 91, 96, 101, 108, 116, 122, 128, 135, 140, 146, 153, 161, 175, 182, 189,
+                196, 203, 210, 217, 224, 231, 236 };
             for (int z = 45; z <= north; z++)
             for (int x = left; x <= right; x++)
             {
@@ -59,6 +61,11 @@ namespace Haven
                 bool trunk = x == 80 && z >= 74 && z <= 93 || x == 96 && z >= 89 && z <= 105
                     || x == 146 && z >= 105 && z <= 125 || z == 130 && x >= 119 && x <= 146
                     || (z == 65 || z == 80 || z == 95 || z == 110) && x >= 99 && x <= 130;
+                if (million)
+                    trunk |= (z == 60 || z == 95) && x >= 47 && x <= 85
+                        || z == 130 && x >= 70 && x <= 102
+                        || (z == 150 || z == 180 || z == 210) && x >= 74 && x <= 166
+                        || (x == 36 || x == 189) && z >= 68 && z <= 130;
                 if (!trunk && (!district || t.land != Land.Plain ||
                     (z % 5 != 0 && Array.IndexOf(avenues, x) < 0))) continue;
                 if (t.land == Land.Ridge) continue;
@@ -109,7 +116,7 @@ namespace Haven
             return false;
         }
 
-        static Tile Develop(int x, int z)
+        static Tile Develop(int x, int z, bool million)
         {
             uint r = Geo.Hash((uint)(x + z * 256));
             float Distance(int a, int b) => Sqrt((x-a)*(x-a) + (z-b)*(z-b));
@@ -127,7 +134,7 @@ namespace Haven
                 return new Tile { kind = Kind.Park, design = (r & 16) == 0 ? 1 : 3, level = 1 };
 
             int tier = core < 6 ? 3 : 1 + (int)(r >> 24) % 3;
-            if (x > 150 && z < 80 || x < 75 && z > 95 && z < 105)
+            if (x > 150 && z < 80 && (!million || x < 190) || x < 75 && z > 95 && z < 105)
                 return new Tile { kind = Kind.Industry, design = 1 + (int)(r >> 8) % 3,
                     level = 1 + (int)(r >> 16) % 3, income = tier };
 
@@ -194,10 +201,13 @@ namespace Haven
         static void Services(Tile[] map, List<int> plots, int left, int right, int north)
         {
             // Fill vacant frontage first to avoid replacing homes or jobs.
+            var vacant = new List<int>(plots.Count / 6);
+            foreach (int i in plots)
+                if (map[i].kind == Kind.Empty) vacant.Add(i);
             bool Place(int x, int z, Kind kind, int design, int radius)
             {
                 int pick = -1, best = radius * radius + 1;
-                foreach (int i in plots)
+                foreach (int i in vacant)
                 {
                     if (map[i].kind != Kind.Empty) continue;
                     int dx = i % N - x, dz = i / N - z, score = dx * dx + dz * dz;

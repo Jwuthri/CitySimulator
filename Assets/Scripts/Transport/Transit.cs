@@ -446,6 +446,7 @@ namespace Haven
             pin=new Journey(passengers,parking);
             platformMaterial=new Material(Resources.Load<Shader>("MetroRail")){renderQueue=3041,enableInstancing=true};
             models=TransitModels.Build();
+            actorDispatch=ActorDispatch.Create();
             for(int i=0;i<instances.Length;i++)instances[i]=new Matrix4x4[DrawCapacity+1];
             for(int i=0;i<pool.Length;i++)pool[i]=new Journey(passengers,parking);
             for(int i=0;i<bands.Length;i++)bands[i]=new List<int>();
@@ -713,7 +714,15 @@ namespace Haven
             if(platform){
                 platformCrowd[model]??=new Matrix4x4[Capacity+1];
                 platformCrowd[model][platformCounts[model]++]=m;
-            }else instances[model][counts[model]++]=m;
+            }else{
+                instances[model][counts[model]++]=m;
+                if(actorDispatch!=null && a.Kind!=StreetKind.Parked && !a.Ambulance){
+                    int style=walk?8+a.Style:a.Model;
+                    int proxy=walk?TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1):a.Model;
+                    int pose=!walk||a.Phase==RidePhase.Waiting||a.AtEntrance?-1:(int)(gait*2)%TransitModels.WalkFrames;
+                    actorDispatch.Add(m,style,proxy,pose);
+                }
+            }
             Street.Add(a);
             if(LocalTraffic&&a.Braking&&a.Kind==StreetKind.Driver)lights.Brake(a);
         }
@@ -740,6 +749,7 @@ namespace Haven
             }
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
+            if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
             arrivalCount=0;
             if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
@@ -751,6 +761,7 @@ namespace Haven
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
                 AdmitArrivals();
             }
+            SubmitActors(camera);
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){
                 camera=camera, layer=0, shadowCastingMode=ShadowCastingMode.On,
@@ -784,6 +795,7 @@ namespace Haven
         // A split parking batch cannot be replayed from the final list.
         internal bool CanReplay{get;private set;}
         internal void Replay(Camera camera){
+            if(ActorGpuActive)actorDispatch.Render(this,camera,false);
             boats.Tick(0,camera);
             if(LocalTraffic)lights.Draw(camera,junctions,(float)CitySecond);
             var draw=new RenderParams(material){
@@ -807,6 +819,7 @@ namespace Haven
 
         public void Dispose()
         {
+            actorDispatch?.Dispose();
             if(periodMasks.IsCreated)periodMasks.Dispose();
             candidates.Dispose();
             lights?.Dispose();

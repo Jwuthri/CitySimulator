@@ -104,6 +104,11 @@ namespace Haven
             var t=cam.transform;var eye=t.position;var forward=t.forward;
             if(eye.y>135 || cam.orthographic || hiddenLot>=0 || !root.gameObject.activeInHierarchy)return;
             float near=cam.nearClipPlane+.1f;
+            // A wall can extend behind the camera. Its entire plane must be
+            // beyond the sphere enclosing the near rectangle so no pixel of
+            // the visible part of the blocker is clipped away.
+            float halfHeight=near*Mathf.Tan(cam.fieldOfView*.5f*Mathf.Deg2Rad);
+            float radius=Mathf.Max(1,Mathf.Sqrt(near*near+halfHeight*halfHeight*(1+cam.aspect*cam.aspect)));
             int count=0;
             const int span=Span*Grid.Size;
             int x=Mathf.FloorToInt((eye.x+8)/span),z=Mathf.FloorToInt((eye.z+8)/span);
@@ -116,9 +121,9 @@ namespace Haven
                     float distance=delta.sqrMagnitude;
                     if(distance>150*150)continue;
                     float facing=-Vector3.Dot(delta,wall.normal);
-                    if(facing<1 || Vector3.Dot(wall.a-eye,forward)<near ||
-                       Vector3.Dot(wall.b-eye,forward)<near || Vector3.Dot(wall.c-eye,forward)<near ||
-                       Vector3.Dot(wall.d-eye,forward)<near)continue;
+                    if(facing<radius)continue;
+                    if(Vector3.Dot(wall.a-eye,forward)<near && Vector3.Dot(wall.b-eye,forward)<near &&
+                       Vector3.Dot(wall.c-eye,forward)<near && Vector3.Dot(wall.d-eye,forward)<near)continue;
                     float value=wall.area*facing/(distance*Mathf.Sqrt(distance));
                     if(value<.025f)continue;
                     int at=count;
@@ -132,7 +137,7 @@ namespace Haven
             if(count==0)return;
             GeometryUtility.CalculateFrustumPlanes(cam,visiblePlanes);
             for(int i=0;i<Chunks;i++){
-                if(!shown[i]||detail[i]!=3||!meshes[i])continue;
+                if(!shown[i]||detail[i]<2||!meshes[i])continue;
                 var bounds=meshes[i].bounds;
                 if(!GeometryUtility.TestPlanesAABB(visiblePlanes,bounds))continue;
                 var center=bounds.center-eye;

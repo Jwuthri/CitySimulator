@@ -1,3 +1,4 @@
+using Unity.Collections;
 using System.Collections.Generic;
 using Unity.Mathematics;
 using static UnityEngine.Mathf;
@@ -44,8 +45,7 @@ namespace Haven
         // Guests use a separate namespace and never enter the resident census,
         // household slots, employment records or social index.
         internal const int GuestBase=1000000000;
-        internal readonly Dictionary<int,Citizen> guests=new Dictionary<int,Citizen>();
-        readonly List<Citizen> visitingDrivers=new List<Citizen>();
+        internal Dictionary<int,Citizen> guests=>activeVenues.guests;
         internal bool Traveler(int id,out Citizen c)=>id>=GuestBase?guests.TryGetValue(id,out c):TryCitizen(id,out c);
         internal bool TravelerAt(int address,int slot,out Citizen c)=>slot>=GuestBase?
             guests.TryGetValue(slot,out c)&&c.Home==address:TryResident(address,slot,out c);
@@ -54,48 +54,56 @@ namespace Haven
             slot=index;return guests.TryGetValue(index,out c);
         }
 
-        // Each direction's outermost reachable road acts as a regional gateway.
-        // Use network distance for the drive so bridges and detours count.
-        readonly int[] portals=new int[4],depths=new int[4];
-        void FindPortals(int root){
-            for(int k=0;k<4;k++){portals[k]=root;depths[k]=0;}
-            reached.Clear();reached.Add(root);reach.Enqueue((root,0));
-            while(reach.Count>0){
-                var (road,depth)=reach.Dequeue();
-                for(int k=0;k<4;k++){
-                    int sign=(k&1)==0?-1:1;
-                    int delta=k<2?road%size-portals[k]%size:road/size-portals[k]/size;
-                    if(delta*sign>0){portals[k]=road;depths[k]=depth;}
-                    int next=road+sign*(k<2?1:size);
-                    if((uint)next>=Tiles.Length||k<2&&next/size!=road/size||Tiles[next].kind!=Kind.Road||!reached.Add(next))continue;
-                    reach.Enqueue((next,depth+1));
+        sealed partial class VenuePlan
+        {
+            readonly Queue<(int road,int depth)> reach=new Queue<(int,int)>();
+            readonly HashSet<int> reached=new HashSet<int>();
+            internal readonly Dictionary<int,Citizen> guests=new Dictionary<int,Citizen>();
+            internal readonly List<Citizen> visitingDrivers=new List<Citizen>();
+
+            // Each direction's outermost reachable road acts as a regional gateway.
+            // Use network distance for the drive so bridges and detours count.
+            readonly int[] portals=new int[4],depths=new int[4];
+            void FindPortals(int root,int size,NativeArray<Tile> tiles){
+                for(int k=0;k<4;k++){portals[k]=root;depths[k]=0;}
+                reached.Clear();reached.Add(root);reach.Enqueue((root,0));
+                while(reach.Count>0){
+                    var (road,depth)=reach.Dequeue();
+                    for(int k=0;k<4;k++){
+                        int sign=(k&1)==0?-1:1;
+                        int delta=k<2?road%size-portals[k]%size:road/size-portals[k]/size;
+                        if(delta*sign>0){portals[k]=road;depths[k]=depth;}
+                        int next=road+sign*(k<2?1:size);
+                        if((uint)next>=tiles.Length||k<2&&next/size!=road/size||tiles[next].kind!=Kind.Road||!reached.Add(next))continue;
+                        reach.Enqueue((next,depth+1));
+                    }
                 }
             }
-        }
-        void InviteGuests(VenueEvent e,int first,ReservationJob job){
-            FindPortals(e.front);
-            for(int i=first;i<gateSlots.Count;i++){
-                uint seed=Geo.Hash(unchecked((uint)(e.Seed*4099+i)));
-                int id=GuestBase+(int)(seed%1000000000);
-                while(!guestIds.Add(id))id++;
-                var guest=new Citizen{Id=id,Age=18+(int)(seed%63),Work=-1,School=-1,Park=-1,match=gateSlots[i]};
-                if(seed%3!=0&&job.RegionalSeats(ref guest)){
-                    guests.Add(id,guest);
-                    continue;
+            void InviteGuests(VenueEvent e,int first,ReservationJob job,NativeArray<Tile> map){
+                FindPortals(e.front,job.size,map);
+                for(int i=first;i<gateSlots.Count;i++){
+                    uint seed=Geo.Hash(unchecked((uint)(e.Seed*4099+i)));
+                    int id=GuestBase+(int)(seed%1000000000);
+                    while(!guestIds.Add(id))id++;
+                    var guest=new Citizen{Id=id,Age=18+(int)(seed%63),Work=-1,School=-1,Park=-1,match=gateSlots[i]};
+                    if(seed%3!=0&&job.RegionalSeats(ref guest)){
+                        guests.Add(id,guest);
+                        continue;
+                    }
+                    int side=(int)((seed>>10)%4);
+                    for(int j=0;j<4&&depths[side]<4;j++)side=(side+1)%4;
+                    if(depths[side]<4)continue;
+                    guest.Home=portals[side];
+                    guest.match.mode=TravelMode.Car;
+                    guest.match.outbound=guest.match.inbound=(byte)Min(90,9+depths[side]/3);
+                    if(guest.match.Return<1440)visitingDrivers.Add(guest);
                 }
-                int side=(int)((seed>>10)%4);
-                for(int j=0;j<4&&depths[side]<4;j++)side=(side+1)%4;
-                if(depths[side]<4)continue;
-                guest.Home=portals[side];
-                guest.match.mode=TravelMode.Car;
-                guest.match.outbound=guest.match.inbound=(byte)Min(90,9+depths[side]/3);
-                if(guest.match.Return<1440)visitingDrivers.Add(guest);
             }
+            readonly HashSet<int> guestIds=new HashSet<int>();
         }
-        readonly HashSet<int> guestIds=new HashSet<int>();
 
         bool ConfirmGuests(ParkingBook parking){
-            foreach(var c in visitingDrivers)
+            foreach(var c in activeVenues.visitingDrivers)
                 if(parking.Stay(c.Id,false)?.Missed==false)guests[c.Id]=c;
             bool changed=false;
             GateBooking[] bookings=null;

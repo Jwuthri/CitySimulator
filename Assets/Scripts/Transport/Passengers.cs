@@ -241,6 +241,7 @@ namespace Haven
             job.people=residents;job.riders=riders;job.sites=sites;job.size=size;job.count=population;
             nextPlan=job.ScheduleSearch(nextPlan);
             nextPlan=job.Schedule(nextPlan);
+            nextPlan=sim.ScheduleVenues(job,map,nextPlan);
             nextPlan=index.Schedule(nextPlan);
             scheduled=true;
             return nextPlan;

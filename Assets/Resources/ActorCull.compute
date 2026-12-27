@@ -1,0 +1,58 @@
+#pragma kernel ClearActors
+#pragma kernel SelectActors
+
+// Mirror ActorDispatch.Pose. Only the current transforms and animation
+// parameters cross the bus. Keep compacted indices on the GPU.
+struct ActorPose {
+    float4x4 world;
+    float4 stride;
+    float4 info;
+};
+StructuredBuffer<ActorPose> _ActorPoses;
+#include "StreetBuffers.cginc"
+RWStructuredBuffer<StreetInstance> _ActorTransforms;
+RWStructuredBuffer<uint> _ActorVisible;
+RWByteAddressBuffer _ActorArgs;
+float4 _ActorPlanes[6], _ActorEye;
+uint _ActorCount, _ActorCapacity, _ActorSlots;
+
+[numthreads(64,1,1)]
+void ClearActors(uint3 id : SV_DispatchThreadID){
+    if(id.x<_ActorSlots)_ActorArgs.Store(id.x*20+4,0);
+}
+
+[numthreads(64,1,1)]
+void SelectActors(uint3 id : SV_DispatchThreadID){
+    if(id.x>=_ActorCount)return;
+    ActorPose pose=_ActorPoses[id.x];
+    uint model=(uint)pose.info.x;
+    bool car=model<8;
+    float3 p=pose.world._m03_m13_m23;
+    float3 center=p+float3(0,1,0);
+    // Allow room for arms, shadows at the frame edge and oversize map icons.
+    float3 extent=car?float3(4,3,4):float3(1.35,2,1.35);
+    [unroll]for(uint k=0;k<6;k++){
+        float4 plane=_ActorPlanes[k];
+        if(dot(plane.xyz,center)+plane.w < -dot(abs(plane.xyz),extent))return;
+    }
+    float3 delta=p-_ActorEye.xyz;
+    float d2=dot(delta,delta);
+    float detail=car?164:110;
+    float close=car?70:40;
+    uint slot=d2>=detail*detail ? 32+(uint)pose.info.y : model*2+(d2>=close*close?1:0);
+
+    // Inverse of the affine pose, also valid on sloped garage ramps.
+    float3 a=pose.world._m00_m10_m20,b=pose.world._m01_m11_m21,c=pose.world._m02_m12_m22;
+    float3 x=cross(b,c),y=cross(c,a),z=cross(a,b);
+    float invDet=rcp(max(dot(a,x),1e-8));
+    x*=invDet;y*=invDet;z*=invDet;
+    StreetInstance item;
+    item.world=pose.world;
+    item.inverseWorld=float4x4(float4(x,-dot(x,p)),float4(y,-dot(y,p)),float4(z,-dot(z,p)),float4(0,0,0,1));
+    item.center=float4(center,model);
+    item.extent=pose.stride;
+    _ActorTransforms[id.x]=item;
+    uint localIndex;
+    _ActorArgs.InterlockedAdd(slot*20+4,1,localIndex);
+    _ActorVisible[slot*_ActorCapacity+localIndex]=id.x;
+}

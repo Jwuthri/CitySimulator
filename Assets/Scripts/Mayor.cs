@@ -110,7 +110,7 @@ namespace Haven
             // Fast days and close-up travel keep their independent time scales.
             double hoursPerSecond=PlaybackSeconds(seconds)/3600.0;
             double next=cityHours+(double)seconds*speed*hoursPerSecond;
-            if(next>=24 && allowStreaming && sim.Stats.Population>=12000 && PassiveCity){
+            if(next>=24 && allowStreaming && (sim.Stats.Population>=12000||sim.Events.Count!=0) && PassiveCity){
                 // Render the closing snapshot while the jobs run. Preserve the
                 // exact overshoot even when an accelerated frame spans hours.
                 nextMorning=next-24;
@@ -210,14 +210,14 @@ namespace Haven
             else if(!diagnostic&&ScaleTarget!=0)Begin(false,Eastbank(ScaleTarget));
             else{Begin(true);if(paceTest)StartCoroutine(StreetPaceFlight());else if(realTest)StartCoroutine(AtlasFlight());else if(diagnostic)StartCoroutine(Capture());}
         }
-        void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0)
+        void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0,RealRegion loadedRegion=null)
         {
             FinishMidnight();
             heldSeconds=0;
             int nextWorld=data?.world??world;
             int oldWorld=Bay.World;bool oldDelta=Bay.Delta;
             var oldSource=RealRegion.Current;
-            var source=nextWorld>=5?data?.source??new RealRegion(nextWorld):null;
+            var source=nextWorld>=5?data?.source??loadedRegion??new RealRegion(nextWorld):null;
             RealRegion.Current=source;
             Bay.World=nextWorld;
             Bay.Delta=data?.delta??delta;

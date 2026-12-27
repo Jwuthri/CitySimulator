@@ -143,7 +143,11 @@ namespace Haven
             go.AddComponent<MeshRenderer>().sharedMaterial=material;
             return go.AddComponent<MeshFilter>();
         }
+        bool started;
         public void Render(Camera cam,float distance,bool high,bool initial=false){
+            bool prime=initial&&!started&&!syncOnly&&workers.Length>1;
+            started=true;
+            int batch=0;
             if(initial)WatchDistricts(cam);
             Vector3 p=cam.transform.position;
             var aim=cam.transform.forward;
@@ -225,47 +229,67 @@ namespace Haven
                     }
                 }
                 if(!dirty[i]&&!initial&&count>0&&(count>=10||Time.realtimeSinceStartupAsDouble>budget))continue;
-                Geo ready;
-                if(job!=null){
-                    ready=job.buffer;
-                    if(job.promoted)prefetchHits++;
-                    pending[i]=null;job.index=-1;
-                }else{
-                    BeginDistrict(geometry,lod,mainPlants);
-                    foreach(var f in source.regions[i]){
-                        if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
-                        Emit(geometry,f,lod);
-                        geometry.MarkFeature(f);
-                    }
-                    ready=geometry;
+                // During the first load reuse the streaming buffers in small
+                // batches. Mesh creation and publication stay on Unity's thread.
+                if(prime){
+                    var slot=workers[batch]??=new DistrictJob(source,mainPlants!=null);
+                    slot.Prepare(i,lod,tiles,hiddenLot,false);
+                    if(++batch==workers.Length){PublishBatch(batch);batch=0;}
+                    continue;
                 }
-                var solidUpload=job==null?ready.PrepareDistrict():job.solidUpload;
-                var m=new Mesh();
-                if(solidUpload.Ready)solidUpload.Write(m);
-                else ready.Write(m);
-                m.UploadMeshData(true);
-                if(!filters[i])filters[i]=Create("Map district "+i,FinishFor(lod));
-                else{
-                    if(detail[i]!=lod)filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
-                    if(!shown[i])filters[i].gameObject.SetActive(true);
-                }
-                if(dirty[i]){Release(ref meshes[i]);Release(ref leaves[i]);}
-                else Remember(i);
-                Mesh plantsMesh=null;
-                if(ready.plants!=null&&ready.plants.Triangles>0){
-                    plantsMesh=new Mesh();
-                    var plantUpload=job==null?ready.plants.PrepareDistrict():job.plantUpload;
-                    if(plantUpload.Ready)plantUpload.Write(plantsMesh);
-                    else ready.plants.Upload(plantsMesh);
-                    plantsMesh.UploadMeshData(true);
-                }
-                ShowPlants(i,plantsMesh);
-                detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
-                walls[i]=lod==3?null:job==null?ready.GatherWalls():job.walls;
-                filters[i].sharedMesh=meshes[i]=m;
+                PublishDistrict(i,lod,job);
                 count++;
             }
+            if(batch>0)PublishBatch(batch);
             DispatchDistricts(budget);
+        }
+        void PublishBatch(int count){
+            System.Threading.Tasks.Parallel.For(0,count,j=>DistrictJob.Build(workers[j]));
+            for(int j=0;j<count;j++){
+                var job=workers[j];
+                if(job.error!=null)throw new InvalidOperationException("Initial district "+job.index,job.error);
+                PublishDistrict(job.index,job.lod,job);
+            }
+        }
+        void PublishDistrict(int i,int lod,DistrictJob job){
+            Geo ready;
+            if(job!=null){
+                ready=job.buffer;
+                if(job.promoted)prefetchHits++;
+                pending[i]=null;job.index=-1;
+            }else{
+                BeginDistrict(geometry,lod,mainPlants);
+                foreach(var f in source.regions[i]){
+                    if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
+                    Emit(geometry,f,lod);
+                    geometry.MarkFeature(f);
+                }
+                ready=geometry;
+            }
+            var solidUpload=job==null?ready.PrepareDistrict():job.solidUpload;
+            var m=new Mesh();
+            if(solidUpload.Ready)solidUpload.Write(m);
+            else ready.Write(m);
+            m.UploadMeshData(true);
+            if(!filters[i])filters[i]=Create("Map district "+i,FinishFor(lod));
+            else{
+                if(detail[i]!=lod)filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
+                if(!shown[i])filters[i].gameObject.SetActive(true);
+            }
+            if(dirty[i]){Release(ref meshes[i]);Release(ref leaves[i]);}
+            else Remember(i);
+            Mesh plantsMesh=null;
+            if(ready.plants!=null&&ready.plants.Triangles>0){
+                plantsMesh=new Mesh();
+                var plantUpload=job==null?ready.plants.PrepareDistrict():job.plantUpload;
+                if(plantUpload.Ready)plantUpload.Write(plantsMesh);
+                else ready.plants.Upload(plantsMesh);
+                plantsMesh.UploadMeshData(true);
+            }
+            ShowPlants(i,plantsMesh);
+            detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
+            walls[i]=lod==3?null:job==null?ready.GatherWalls():job.walls;
+            filters[i].sharedMesh=meshes[i]=m;
         }
         static float Square(float v)=>v*v;
         public void Dispose(){

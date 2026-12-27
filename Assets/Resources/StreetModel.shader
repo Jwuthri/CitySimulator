@@ -18,8 +18,10 @@ SubShader {
     #include "StreetBuffers.cginc"
     StructuredBuffer<uint> _StreetVisible;
     int _StreetOffset;
+    static float4 actorStride;
     void SetupStreetInstance(){
         StreetInstance item=_StreetInputs[_StreetVisible[_StreetOffset+unity_InstanceID]];
+        actorStride=item.extent;
         unity_ObjectToWorld=item.world;
         unity_WorldToObject=item.inverseWorld;
     }
@@ -30,20 +32,24 @@ SubShader {
     // The source figures stand at rest. Bend the forward knee on the
     // recovery step, with a planted sole on the opposite side.
     void pose(inout float4 posLocal, inout float3 normal){
-        if(_Stride.z<.5)return;
+        float4 stride=_Stride;
+        #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
+        stride=(_Kind>.5 && _Kind<1.5)?actorStride:float4(0,0,0,0);
+        #endif
+        if(stride.z<.5)return;
         float y=posLocal.y/_Height;
         float side=clamp(posLocal.x/(_Height*.026),-1,1);
         float leg=1-smoothstep(.06,.54,y);
-        float swing=side*_Stride.x;
-        float lift=max(0,-side*_Stride.y);
+        float swing=side*stride.x;
+        float lift=max(0,-side*stride.y);
         float knee=saturate(1-abs(y-.27)*4.4);
         float shoulder=smoothstep(.52,.81,y)*(1-smoothstep(.83,.97,y));
         float arm=smoothstep(.088,.136,abs(posLocal.x)/_Height)*(1-smoothstep(.39,.81,y));
         arm*=posLocal.x>0?_Arms.x:_Arms.y;
         leg*=1-arm;
-        posLocal.z+=_Stride.w*(leg*swing+.31*knee*lift-.57*arm*swing-.09*shoulder*swing);
-        posLocal.y+=_Height*(.046*lift*leg+.014*arm*swing*swing+.012*_Stride.y*_Stride.y*(1-leg));
-        posLocal.x+=_Height*(.011*_Stride.y*(1-leg)-.023*side*leg);
+        posLocal.z+=stride.w*(leg*swing+.31*knee*lift-.57*arm*swing-.09*shoulder*swing);
+        posLocal.y+=_Height*(.046*lift*leg+.014*arm*swing*swing+.012*stride.y*stride.y*(1-leg));
+        posLocal.x+=_Height*(.011*stride.y*(1-leg)-.023*side*leg);
         float angle=.35*swing*(leg-arm);
         normal.yz=normalize(float3(normal.y-angle*normal.z,normal.z+angle*normal.y,.0001)).xy*length(normal.yz);
     }
@@ -73,6 +79,7 @@ SubShader {
             SHADOW_COORDS(4)
             float height:TEXCOORD5;
             nointerpolation half lot:TEXCOORD6;
+            half4 proxy:TEXCOORD7;
         };
         v2f vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
@@ -82,6 +89,7 @@ SubShader {
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
             o.height=v.vertex.y;
+            o.proxy=v.color;
             // Stable palette across both LODs, including the indirect path.
             float2 cell=floor(unity_ObjectToWorld._m03_m23/16+.5);
             o.lot=frac(dot(cell,float2(.75487767,.56984029)));
@@ -92,6 +100,16 @@ SubShader {
         }
         half4 frag(v2f i):SV_Target {
             if(_Studio<.5)FollowCutout(i.wp,i.pos.xy);
+            UNITY_BRANCH if(_Kind<-.5){
+                half3 face=normalize(i.n);
+                half sky=saturate(.51+face.y*.48+face.x*.055-face.z*.05);
+                half3 ambient=lerp(half3(.43,.48,.55),half3(.716,.807,.88),sky)*lerp(.86,1,saturate(i.wp.y*.32+.4*face.y));
+                half sun=saturate(dot(face,_WorldSpaceLightPos0.xyz))*SHADOW_ATTENUATION(i);
+                half3 lit=ambient*lerp(half3(1,1,1),half3(.81,.67,.72),_Dusk)+lerp(half3(.58,.49,.37),half3(.86,.38,.16),_Dusk)*sun;
+                half3 color=i.proxy.rgb*lerp(lit,ambient*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
+                color+=i.proxy.a*half3(1,.72,.36)*(_Night+_Dusk*.19);
+                return half4(haze(planning(color,i.wp),i.wp),1);
+            }
             half3 base=tex2D(_BaseMap,i.uv).rgb;
             half4 packed=tex2D(_SurfaceMap,i.uv);
             half2 xy=(packed.rg*2-1)*.82h;

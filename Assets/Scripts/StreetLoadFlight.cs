@@ -16,6 +16,7 @@ namespace Haven
             for(int i=0;i<90;i++)yield return null;
             const int n=240;
             var frames=new float[n];
+            int gpuFrames=0,actorPeak=0;
             int cars=0,walkers=0,through=0,peak=0,highBudget=0,active=0;
             var street=traffic.Street;
             bool pickedCar=false,pickedWalker=false;
@@ -26,6 +27,8 @@ namespace Haven
                 distance=175+55*Mathf.Sin(2*u);
                 PlaceCamera();
                 yield return null;
+                if(traffic.ActorGpuActive)gpuFrames++;
+                actorPeak=Mathf.Max(actorPeak,traffic.ActorGpuInputs);
                 frames[i]=1000*Time.unscaledDeltaTime;
                 int visible=0;
                 for(int k=0;k<street.Count;k++){
@@ -48,6 +51,7 @@ namespace Haven
             }
             double fps=n/(Time.realtimeSinceStartupAsDouble-start);
             Array.Sort(frames);
+            Debug.Log($"Street load GPU supported {traffic.ActorGpuSupported}, active {gpuFrames}/{n} frames, peak inputs {actorPeak}");
             Debug.Log($"Street load {cam.pixelWidth}x{cam.pixelHeight}, {fps:F1} FPS, p95 {frames[227]:F1} ms, max {frames[n-1]:F1} ms, average walkers {(float)walkers/n:F1}, resident drivers {(float)cars/n:F1}, through drivers {(float)through/n:F1}, peak visible {peak}, peak active {active}, peak budget {highBudget}, picked walker {pickedWalker}, driver {pickedCar}");
             if(!pickedWalker||!pickedCar||cars==0||through==0){
                 Debug.LogError("Street load failed to show and pick mixed street traffic");

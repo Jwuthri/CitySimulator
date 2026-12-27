@@ -1,3 +1,4 @@
+using Unity.Collections;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -68,7 +69,7 @@ namespace Haven
 
     public sealed partial class CitySim
     {
-        internal readonly List<VenueEvent> Events=new List<VenueEvent>();
+        internal List<VenueEvent> Events=>activeVenues.Events;
         readonly List<int> eventLots=new List<int>();
         readonly Dictionary<int,List<(VenueEvent show,float strength)>> approaches=new Dictionary<int,List<(VenueEvent,float)>>();
         readonly Queue<(int road,int depth)> reach=new Queue<(int,int)>();
@@ -90,42 +91,52 @@ namespace Haven
                 }
             }
             approaches.Clear();
-            int open=0;
-            foreach(int id in eventLots)if(Tiles[id].build==0&&Frontage(id)>=0)open++;
-            int used=0;
-            // Freeze an event's ticket allocation once the gates open. A
-            // refresh, reload or construction elsewhere must not revise sales.
-            var prior=State.eventBookings;
-            foreach(int id in eventLots){
-                var t=Tiles[id];
-                if(t.build!=0||!Catalog.Venue(t))continue;
-                if(Events.Count==used)Events.Add(new VenueEvent());
-                var e=Events[used++];
-                e.Schedule(id,t,State.Day,Frontage(id),Stats.Population,open,State.fixture);
-                if(!e.Today)continue;
-                if(State.gateThrough>=e.Gates && prior!=null){
-                    foreach(var booking in prior)if(booking.day==State.Day&&booking.lot==id&&booking.design==t.design){
-                        e.attendance=Clamp(booking.attendance,0,e.capacity);
-                        e.demand=booking.demand>0?Min(booking.demand,e.capacity):e.attendance;
-                        if(booking.admissions?.Length==77)e.admissions=booking.admissions;
-                        break;
+            activeVenues.Schedule(map,sites,eventLots,State.Day,Stats.Population,State.fixture,State.gateThrough,State.eventBookings);
+            State.eventBookings=activeVenues.bookings;
+        }
+
+        sealed partial class VenuePlan
+        {
+            internal readonly List<VenueEvent> Events=new List<VenueEvent>();
+            internal GateBooking[] bookings;
+
+            internal void Schedule(NativeArray<Tile> tiles,NativeArray<Site> sites,List<int> eventLots,
+                int date,int population,HomeFixture fixture,float gateThrough,GateBooking[] prior){
+                int open=0;
+                foreach(int id in eventLots)if(tiles[id].build==0&&sites[id].Front>=0)open++;
+                int used=0;
+                // Freeze an event's ticket allocation once the gates open. A
+                // refresh, reload or construction elsewhere must not revise sales.
+                foreach(int id in eventLots){
+                    var t=tiles[id];
+                    if(t.build!=0||!Catalog.Venue(t))continue;
+                    if(Events.Count==used)Events.Add(new VenueEvent());
+                    var e=Events[used++];
+                    e.Schedule(id,t,date,sites[id].Front,population,open,fixture);
+                    if(!e.Today)continue;
+                    if(gateThrough>=e.Gates && prior!=null){
+                        foreach(var booking in prior)if(booking.day==date&&booking.lot==id&&booking.design==t.design){
+                            e.attendance=Clamp(booking.attendance,0,e.capacity);
+                            e.demand=booking.demand>0?Min(booking.demand,e.capacity):e.attendance;
+                            if(booking.admissions?.Length==77)e.admissions=booking.admissions;
+                            break;
+                        }
                     }
                 }
-                RouteCrowd(e);
-            }
-            if(used<Events.Count)Events.RemoveRange(used,Events.Count-used);
-            // Immutable once published, so a background save can share it.
-            State.eventBookings=used==0?null:new GateBooking[used];
-            for(int i=0;i<used;i++){
-                var e=Events[i];
-                var current=new GateBooking{lot=e.lot,day=e.day,design=e.design,attendance=e.attendance,demand=e.demand,admissions=e.admissions};
-                // Importing tomorrow's match after full-time must preserve the
-                // completed game's sales if the schedule is refreshed again.
-                if(e.fixture!=null&&!e.Today&&prior!=null)
-                    foreach(var previous in prior)if(previous.day==e.day&&previous.lot==e.lot&&previous.design==e.design){
-                        current=previous;break;
-                    }
-                State.eventBookings[i]=current;
+                if(used<Events.Count)Events.RemoveRange(used,Events.Count-used);
+                // Immutable once published, so a background save can share it.
+                bookings=used==0?null:new GateBooking[used];
+                for(int i=0;i<used;i++){
+                    var e=Events[i];
+                    var current=new GateBooking{lot=e.lot,day=e.day,design=e.design,attendance=e.attendance,demand=e.demand,admissions=e.admissions};
+                    // Importing tomorrow's match after full-time must preserve the
+                    // completed game's sales if the schedule is refreshed again.
+                    if(e.fixture!=null&&!e.Today&&prior!=null)
+                        foreach(var previous in prior)if(previous.day==e.day&&previous.lot==e.lot&&previous.design==e.design){
+                            current=previous;break;
+                        }
+                    bookings[i]=current;
+                }
             }
         }
 

@@ -23,6 +23,11 @@ public static class Ship
         StreetChecks.Run();
         CityChecks.Run();
         Mayor.VerifyCrossbay();
+        using(var sim=new CitySim(Bay.Generate(true),Haven.Grid.N)){
+            Debug.Log("STARTER "+JsonUtility.ToJson(sim.Stats));
+            for(int i=0;i<360;i++)sim.Step();
+            Debug.Log("FIRST YEAR "+JsonUtility.ToJson(sim.Stats));
+        }
     }
     [MenuItem("Tidehaven/Build Mac player")]
     public static void Mac()
@@ -38,7 +43,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.19.0";
+        PlayerSettings.bundleVersion="0.19.3";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;
@@ -50,11 +55,6 @@ public static class Ship
         PlayerSettings.SplashScreen.show=false;
         HarborIcon.Install();
         AssetDatabase.SaveAssets();
-        using(var sim=new CitySim(Bay.Generate(true),Haven.Grid.N)){
-            Debug.Log("STARTER "+JsonUtility.ToJson(sim.Stats));
-            for(int i=0;i<360;i++)sim.Step();
-            Debug.Log("FIRST YEAR "+JsonUtility.ToJson(sim.Stats));
-        }
         var build=BuildPipeline.BuildPlayer(new BuildPlayerOptions{
             scenes=new[]{scenePath},
             locationPathName="Build/Fusion-Master/Tidehaven.app", target=BuildTarget.StandaloneOSX, options=BuildOptions.None

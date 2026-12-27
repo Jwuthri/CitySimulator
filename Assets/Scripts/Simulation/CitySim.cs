@@ -150,6 +150,7 @@ namespace Haven
         {
             if(dayQueued) queuedDay.Ledger.Complete();
             dayQueued=false;
+            if(venueHandle.IsAllocated)venueHandle.Free();
             DisposeFinances();
             DisposeRail();
             DisposeCitizens();
@@ -174,9 +175,7 @@ namespace Haven
             if(dayQueued) throw new InvalidOperationException("Day already queued");
             EndEventDay();
             Evaluate(true, true);
-            // Venue scheduling publishes event pressure and books visiting
-            // fans after the census. It needs the normal main-thread path.
-            if(passengers!=null && eventLots.Count==0)
+            if(passengers!=null)
                 queuedDay.Ledger=passengers.SchedulePlan(routes,queuedDay.Population,residents,pendingAssignments,
                     map,sites,size,queuedDay.Ledger);
             JobHandle.ScheduleBatchedJobs();
@@ -188,7 +187,8 @@ namespace Haven
             FinishPopulation(queuedDay);
             dayQueued=false;
             PublishDay(queuedDay.Day, true);
-            ScheduleEvents(true);
+            if(venueHandle.IsAllocated)PublishVenues();
+            else ScheduleEvents(true);
         }
 
         void Evaluate(bool advance, bool background=false)

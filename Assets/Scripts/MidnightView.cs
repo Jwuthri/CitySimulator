@@ -36,7 +36,7 @@ namespace Haven
 
         bool ReplayMidnight(float dt){
             if(!midnightPending || !deferUntilReady || !PassiveCity || sim.DayReady ||
-               !traffic.CanReplay || sim.Events.Count!=0 || Editing || vessel>=0 ||
+               !traffic.CanReplay || Editing || vessel>=0 ||
                Time.realtimeSinceStartup-midnightStart>.35f)return false;
             // A press can start editing or inspecting. Always finish before
             // dispatching input that needs resident or seat data.
@@ -50,6 +50,7 @@ namespace Haven
             float dusk=Clamp01(1-Abs(sun-.2f)*2.4f);
             buses.Replay(cam);metro.Replay(cam);rail.Replay(cam);
             traffic.Replay(cam);
+            DrawEvents();
             view.Render(distance,night,dusk,0);
             replayedFrames++;
             // Preserve elapsed time up to the same 100ms catch-up cap

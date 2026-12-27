@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using UnityEngine;
 using static Haven.Grid;
@@ -50,11 +53,43 @@ namespace Haven
             u-=(int)u;v-=(int)v;
             return (Lerp(Lerp(coast[i],coast[i+1],u),Lerp(coast[i+W],coast[i+W+1],u),v)-128)/16f+.6f;
         }
-        public RealRegion(int id,bool mixedUse=true){
+        // Decode the selected map from one buffer. Only the caller on Unity's
+        // thread may resolve streamingAssetsPath or publish Current.
+        internal static Task<RealRegion> ReadAsync(int id){
+            string path=PathFor(id);
+            return Task.Run(()=>new RealRegion(id,true,path));
+        }
+        ref struct RegionReader {
+            ReadOnlySpan<byte> bytes;
+            public RegionReader(byte[] file){bytes=file;}
+            public int Remaining=>bytes.Length;
+            public ReadOnlySpan<byte> Take(int size){
+                if((uint)size>bytes.Length)throw new EndOfStreamException("Incomplete region");
+                var part=bytes.Slice(0,size);
+                bytes=bytes.Slice(size);
+                return part;
+            }
+            public byte ReadByte()=>Take(1)[0];
+            public ushort ReadUInt16()=>BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+            public uint ReadUInt32()=>BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+            public int ReadInt32()=>BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+            public float ReadSingle()=>BitConverter.Int32BitsToSingle(ReadInt32());
+            public int[] ReadIndices(int count){
+                if(count==0)return Array.Empty<int>();
+                var data=Take(checked(count*2));
+                var result=new int[count];
+                if(BitConverter.IsLittleEndian){
+                    var indices=MemoryMarshal.Cast<byte,ushort>(data);
+                    for(int i=0;i<indices.Length;i++)result[i]=indices[i];
+                }else for(int i=0;i<count;i++)result[i]=BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(i*2));
+                return result;
+            }
+        }
+        public RealRegion(int id,bool mixedUse=true):this(id,mixedUse,PathFor(id)){}
+        RealRegion(int id,bool mixedUse,string path){
             world=id;
             this.mixedUse=mixedUse;
-            using var input=new MemoryStream(File.ReadAllBytes(PathFor(id)),false);
-            using var r=new BinaryReader(input);
+            var r=new RegionReader(File.ReadAllBytes(path));
             if(r.ReadUInt32()!=0x31414854||r.ReadInt32()!=id)throw new InvalidDataException("Region format");
             lat=r.ReadSingle();lon=r.ReadSingle();
             float x=r.ReadSingle(),z=r.ReadSingle();
@@ -65,16 +100,27 @@ namespace Haven
             if(id==5){distance=890;angle=26;tilt=31;}
             if(id==11){distance=2025;angle=-22;tilt=26;}
             if(id==10){angle=-16;distance=565;tilt=32;}
-            coast=r.ReadBytes(2048*2048);
-            var land=r.ReadBytes(Count);var kind=r.ReadBytes(Count);var levels=r.ReadBytes(Count);
-            var design=r.ReadBytes(Count);var occupants=r.ReadBytes(Count);
+            coast=r.Take(2048*2048).ToArray();
+            var land=r.Take(Count);var kind=r.Take(Count);var levels=r.Take(Count);
+            var design=r.Take(Count);var occupants=r.Take(Count);
             for(int i=0;i<Count;i++){
                 template[i]=new Tile{kind=(Kind)kind[i],land=(Land)land[i],level=levels[i],design=design[i],people=occupants[i],mapped=kind[i]!=0};
-                owners[i]=r.ReadInt32();
             }
-            for(int i=0;i<Count;i++)centers[i]=new Vector2(r.ReadSingle(),r.ReadSingle());
+            if(BitConverter.IsLittleEndian){
+                r.Take(Count*4).CopyTo(MemoryMarshal.AsBytes(owners.AsSpan()));
+                r.Take(Count*8).CopyTo(MemoryMarshal.AsBytes(centers.AsSpan()));
+            }else{
+                for(int i=0;i<Count;i++)owners[i]=r.ReadInt32();
+                for(int i=0;i<Count;i++)centers[i]=new Vector2(r.ReadSingle(),r.ReadSingle());
+            }
             int names=r.ReadInt32();
-            for(int i=0;i<names;i++)streets[r.ReadInt32()]=System.Text.Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte()));
+            var labels=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<names;i++){
+                int tile=r.ReadInt32();
+                string label=System.Text.Encoding.UTF8.GetString(r.Take(r.ReadByte()));
+                if(!labels.TryGetValue(label,out string shared))labels.Add(shared=label);
+                streets[tile]=shared;
+            }
             int n=r.ReadInt32();
             // BLD1 indices count every footprint in file order, including
             // the ones later replaced with bespoke monuments.
@@ -82,14 +128,13 @@ namespace Haven
             for(int j=0;j<n;j++){
                 var f=new MapFeature{type=r.ReadByte(),tile=r.ReadInt32(),seed=r.ReadInt32(),height=r.ReadSingle(),minHeight=r.ReadSingle(),width=r.ReadSingle()};
                 int points=r.ReadUInt16(),rings=r.ReadUInt16(),tris=r.ReadInt32();
+                if((uint)f.tile>=Count||points==0||tris<0)throw new InvalidDataException("Region feature");
                 f.points=new Vector3[points];
                 Vector3 mid=default;
                 for(int i=0;i<points;i++){var v=new Vector3(r.ReadSingle(),0,r.ReadSingle());f.points[i]=v;mid+=v;}
                 mid/=points;
-                f.rings=rings>0?new int[rings]:Array.Empty<int>();
-                f.triangles=tris>0?new int[tris]:Array.Empty<int>();
-                for(int i=0;i<rings;i++)f.rings[i]=r.ReadUInt16();
-                for(int i=0;i<tris;i++)f.triangles[i]=r.ReadUInt16();
+                f.rings=r.ReadIndices(rings);
+                f.triangles=r.ReadIndices(tris);
                 if(f.type==1){
                     buildingCount++;
                     buildings.Add(f);
@@ -112,7 +157,7 @@ namespace Haven
             }
             // THA1 files originally ended after the geometry. Read the optional
             // table of survey fragments without affecting parcel ownership.
-            if(input.Position<input.Length && r.ReadUInt32()==0x31444c42){
+            if(r.Remaining>0 && r.ReadUInt32()==0x31444c42){
                 int groups=r.ReadInt32();
                 if((uint)groups>buildings.Count)throw new InvalidDataException("Building groups");
                 for(int i=0;i<groups;i++){
