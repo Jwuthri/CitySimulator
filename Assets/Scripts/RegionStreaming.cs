@@ -18,7 +18,11 @@ namespace Haven
             public volatile bool done,cancelled;
             public Exception error;
 
-            public DistrictJob(RealRegion source){map=source;}
+            readonly PlantBatch plants;
+            public DistrictJob(RealRegion source,bool textured){
+                map=source;
+                if(textured)plants=new PlantBatch();
+            }
 
             public void Prepare(int district,int level,Tile[] tiles,int hidden){
                 index=district;lod=level;
@@ -36,7 +40,7 @@ namespace Haven
                 try{
                     MappedArt.workerRegion=job.map;
                     var g=job.buffer;
-                    g.Clear();g.low=job.lod!=1;
+                    BeginDistrict(g,job.lod,job.plants);
                     foreach(var f in job.map.regions[job.index]){
                         if(job.cancelled)break;
                         if(f.type==1&&!job.visible[f.tile%Span+f.tile/N%Span*Span])continue;
@@ -83,7 +87,7 @@ namespace Haven
             if(syncOnly)return;
             int next=0;
             for(int i=0;i<workers.Length&&next<requestCount;i++){
-                var job=workers[i]??=new DistrictJob(source);
+                var job=workers[i]??=new DistrictJob(source,mainPlants!=null);
                 if(job.index>=0&&(!job.cancelled||!job.done))continue;
                 var request=requests[next++];
                 job.Prepare(request.index,request.lod,tiles,hiddenLot);

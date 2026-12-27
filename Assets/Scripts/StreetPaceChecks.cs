@@ -53,7 +53,7 @@ namespace Haven
                 if(scenario==0){focus=new Vector3(888,1,865);distance=61;tilt=38;angle=-29;}
                 PlaceCamera();
                 for(int j=0;j<15;j++)yield return end;
-                Debug.Log($"Pace {city} center {center} score {best} actors {index.Count} target {BlockSeconds()}");
+                Debug.Log($"Pace {city} center {center} score {best} actors {index.Count} target {StreetClock}");
                 streetSeconds=0;SetSpeed(1);
                 var last=new Dictionary<int,StreetActor>();
                 var walk=new List<float>();var drive=new List<float>();
@@ -79,7 +79,7 @@ namespace Haven
                         if(video)File.WriteAllBytes(dir+"Frames/"+frame.ToString("D4")+".jpg",image.EncodeToJPG(93));
                     }
                 }
-                Check(NearStreet&&cityHours>start&&cityHours-start<.1,"zoom");
+                Check(NearStreet&&System.Math.Abs((cityHours-start)*600-StreetClock)<.001,"street clock at 1x");
                 void Stats(List<float> speeds,string mode,float limit){
                     speeds.Sort();int n=speeds.Count;
                     if(n==0){Debug.Log("Pace no samples for "+mode);return;}

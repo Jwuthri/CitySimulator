@@ -97,7 +97,7 @@ namespace Haven
             scratch.Clear();
             Architecture.Rotor(scratch);
             blades=scratch.Bake();statics.Add(blades);
-            if(RealRegion.Active)region=new RegionView(root.transform,map,material,heights,urbanSurfaces);
+            if(RealRegion.Active)region=new RegionView(root.transform,map,material,heights,urbanSurfaces,foliage);
             Changed(true);
         }
         GameObject Node(string name){

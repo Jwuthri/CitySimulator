@@ -66,7 +66,7 @@ namespace Haven
             indices.Add(k);indices.Add(k+1);indices.Add(k+2);
             indices.Add(k);indices.Add(k+2);indices.Add(k+3);
         }
-        void Wood(Vector3 a,Vector3 b,float r,float end,int sides){
+        internal void Wood(Vector3 a,Vector3 b,float r,float end,int sides){
             var axis=(b-a).normalized;
             var x=Vector3.Cross(axis,Vector3.forward);
             if(x.sqrMagnitude<.01f)x=Vector3.Cross(axis,Vector3.right);
@@ -78,6 +78,25 @@ namespace Haven
                 Quad(a+r*last,a+r*next,b+end*next,b+end*last,(last+next).normalized,
                      C(0xa89077),C(0xf2debc),(i-1f)/sides,i/(float)sides,Clamp((b-a).magnitude/(12*r),.4f,3),0);
                 last=next;
+            }
+        }
+        // Two bent strips per frond, with the same cutout in the shadow pass.
+        internal void Frond(Vector3 root,Vector3 bend,Vector3 tip,Vector3 side,Color32 tint){
+            int k=pos.Count;
+            var dir=(tip-root).normalized;
+            for(int i=0;i<3;i++){
+                var point=i==0?root:i==1?bend:tip;
+                var edge=side*(i==0?.42f:i==1?1f:.33f);
+                var n=(Vector3.up+dir*(i-1)*.54f).normalized;
+                pos.Add(point-edge);pos.Add(point+edge);
+                normal.Add(n);normal.Add(n);
+                uv.Add(new Vector3(-1,i*.5f,5));uv.Add(new Vector3(1,i*.5f,5));
+                var tone=i==0?C(0x294e36):i==1?tint:Color32.Lerp(tint,C(0xc5c66a),.48f);
+                color.Add(tone);color.Add(tone);
+                if(i==0)continue;
+                indices.Add(k);indices.Add(k+1);indices.Add(k+2);
+                indices.Add(k+2);indices.Add(k+1);indices.Add(k+3);
+                k+=2;
             }
         }
         void Spray(Vector3 root,Vector3 tip,Vector3 side,Vector3 normal,Color32 tint){
@@ -178,7 +197,10 @@ namespace Haven
             if(capture!=null)Record(3,g,p,new Vector3(w,h,d),seed);
             var mid=g.WorldPoint(p);
             var along=g.WorldPoint(p+(w>d?Vector3.right*w:Vector3.forward*d))-mid;
-            var side=Vector3.Cross(along.normalized,Vector3.up)*Min(w,d)*.5f;
+            Row(mid,along,h,Min(w,d),seed);
+        }
+        internal void Row(Vector3 mid,Vector3 along,float h,float width,uint seed){
+            var side=Vector3.Cross(along.normalized,Vector3.up)*width*.5f;
             var up=Vector3.up*h;
             int n=Lod==0?CeilToInt(along.magnitude/1.62f):1;
             var light=Color32.Lerp(C(0xb2d798),C(0xeef7ac),seed%9*.125f);

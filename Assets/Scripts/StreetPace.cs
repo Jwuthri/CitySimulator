@@ -20,27 +20,9 @@ namespace Haven
             return a.Ambulance?11f:7.6f;
         }
 
-        float BlockSeconds()
-        {
-            // Real-map and local commutes cover different distances per
-            // timetable minute. Use a bounded average for ordinary flow.
-            // Leave room for someone hurrying to a booked departure.
-            float baseline=RealRegion.Active?2.3f:1.56f;
-            float limit=baseline*1.1f;
-            var visible=traffic.Street;
-            float total=0,weight=0;
-            for(int i=0;i<visible.Count;i++){
-                ref var a=ref visible.Items[i];
-                if(a.Speed<.004f || (a.Kind!=StreetKind.Driver && a.Kind!=StreetKind.Walker && a.Kind!=StreetKind.Bus))continue;
-                float target=a.Kind==StreetKind.Bus?10f:TargetSpeed(a);
-                float w=a.Person?1:.45f;
-                total+=w*Clamp(target/a.Speed,baseline*.75f,baseline*1.1f);
-                if(a.Person && a.Phase!=RidePhase.Boarding && a.Phase!=RidePhase.Alighting)
-                    limit=Min(limit,Max(baseline*.8f,2.16f/a.Speed));
-                weight+=w;
-            }
-            return Min(limit,(total+baseline*3)/(weight+3));
-        }
+        // Use the same city clock at the same zoom in every scenario.
+        // A passing commuter or an empty road must not change time for the whole city.
+        const float StreetClock=1.25f;
 
         double PlaybackSeconds(float dt)
         {
@@ -49,7 +31,7 @@ namespace Haven
                 streetSeconds=0;
                 return fastDays?86400:normal;
             }
-            float target=StreetTime?FollowSeconds():BlockSeconds();
+            float target=StreetTime?FollowSeconds():StreetClock;
             // Brake promptly when a faster traveller enters the scene. Ease
             // back up more gradually so passing vehicles don't pulse the clock.
             if(streetSeconds<=0)streetSeconds=target;

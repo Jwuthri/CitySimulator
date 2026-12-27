@@ -30,7 +30,11 @@ namespace Haven
                 for(int side=-1;side<=1;side+=2)
                 {
                     Rail(g,Vector3.zero,f,side*7.61f,.176f,18.26f,7.09f,.078f,6.53f,Lawn);
-                    Rail(g,Vector3.zero,f,side*7.63f,.48f,21.23f,7.18f,.74f,.76f,Hedge);
+                    if(g.plants!=null){
+                        bool alongX=f%2==0;
+                        g.plants.Lawn(g,Face(f,side*7.61f,.219f,18.26f),alongX?7.09f:6.53f,alongX?6.53f:7.09f,Lawn);
+                        g.plants.Row(g,Face(f,side*7.63f,.11f,21.23f),alongX?7.18f:.76f,.74f,alongX?.76f:7.18f,(uint)(f*2+side+1));
+                    }else Rail(g,Vector3.zero,f,side*7.63f,.48f,21.23f,7.18f,.74f,.76f,Hedge);
                     g.Tree(Face(f,side*8.36f,.23f,18.6f),5.83f,seed+31*f+side);
                     if(!g.low) Lamp(g,Face(f,side*4.72f,.21f,15.48f));
                 }

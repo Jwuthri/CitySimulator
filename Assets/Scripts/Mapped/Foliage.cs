@@ -36,6 +36,13 @@ namespace Haven
                 Palm(g,p,h,seed,lod);
                 return;
             }
+            if(g.plants!=null){
+                int level=g.plants.Lod;
+                if(lod==Mid&&level==0)g.plants.Lod=1;
+                Plant(g,p,h,seed,street?PlantingSite.Avenue:PlantingSite.Garden);
+                g.plants.Lod=level;
+                return;
+            }
             float width=h*((street?.326f:.377f)+((seed>>11)%55)*.001f);
             var leaf=C(Leaves[seed%Leaves.Length]);
             // Flowering trees come in little groves and runs along an avenue.

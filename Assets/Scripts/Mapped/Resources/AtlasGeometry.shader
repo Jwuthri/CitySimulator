@@ -1,6 +1,7 @@
 Shader "Haven/AtlasGeometry"
 {
     Properties {
+    _LawnMap ("Grass", 2D)="white"{}
     _Asphalt ("Weathered asphalt", 2D)="white"{}
     _Aggregate ("Asphalt grain", 2D)="white"{}
     _Pavers ("Paving slabs", 2D)="white"{}
@@ -22,6 +23,8 @@ Shader "Haven/AtlasGeometry"
             #include "AutoLight.cginc"
             #include "../../../Resources/Harbor.cginc"
 
+            #pragma multi_compile_local_fragment __ GARDEN_TURF
+            sampler2D _LawnMap;
             #pragma multi_compile_local_fragment __ URBAN_SURFACES
             #ifdef URBAN_SURFACES
             #include "../../../Resources/UrbanSurfaces.cginc"
@@ -228,6 +231,10 @@ Shader "Haven/AtlasGeometry"
                     float grass=lerp(lerp(salt(i),salt(i+float2(1,0)),f.x),
                                      lerp(salt(i+float2(0,1)),salt(i+1),f.x),f.y);
                     paint*=.893+.197*grass;
+                    #ifdef GARDEN_TURF
+                    half3 lawn=tex2D(_LawnMap,p*.246).rgb;
+                    paint*=lerp(half3(1,1,1),lawn*half3(1.85,2.05,2.25),.83*close);
+                    #endif
                 }
                 half grain=salt(floor(p*2.21));
                 return paint*(1+(grain-.5)*.085*close);

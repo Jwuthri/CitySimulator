@@ -209,6 +209,41 @@ namespace Haven
                 noticeEnd=0;
                 if(id==11||id==10||id==7){clock=17.45f;yield return Shot("Golden"+id);}
                 if(id==11){clock=22;yield return Shot("NightDubai");}
+                // Exercise street detail after the aerial pass, including
+                // streamed replacements and previously cached districts.
+                clock=12;
+                // Look along a nearby boulevard so the landmark at the
+                // initial focus does not obscure the vegetation comparison.
+                Vector3 avenue=RealRegion.Current.focal,forward=Vector3.forward;
+                float best=float.PositiveInfinity;
+                foreach(var district in RealRegion.Current.regions){
+                    if(district==null)continue;
+                    foreach(var road in district){
+                        if(road.type!=2||road.height>.001f||road.width<7.4f)continue;
+                        for(int k=1;k<road.points.Length;k++){
+                            var delta=road.points[k]-road.points[k-1];
+                            if(delta.sqrMagnitude<65*65)continue;
+                            var center=road.points[k]-delta*.5f;
+                            float score=(center-RealRegion.Current.focal).sqrMagnitude;
+                            if(score>=best)continue;
+                            best=score;avenue=center;forward=delta.normalized;
+                        }
+                    }
+                }
+                focus=goal=avenue+Vector3.up*4;
+                distance=goalDistance=54;
+                angle=goalAngle=Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg+7;
+                tilt=goalTilt=34;
+                PlaceCamera();
+                for(int frame=0;frame<60;frame++)yield return null;
+                yield return Shot("AtlasPlants"+id);
+                if(!originalPlants){
+                    int batches=0;
+                    foreach(var filter in UnityEngine.Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+                        if(filter.name.StartsWith("Map plants ",StringComparison.Ordinal)&&filter.sharedMesh)batches++;
+                    if(batches==0)Debug.LogError("Atlas missing vegetation in "+city);
+                    else Debug.Log($"Atlas {city} has {batches} textured plant batches");
+                }
                 yield return null;
             }
             Debug.Log("Atlas finished");Application.Quit();

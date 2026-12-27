@@ -6,7 +6,7 @@ using static Haven.RealRegion;
 using Object=UnityEngine.Object;
 namespace Haven
 {
-    // One renderable per district. Detail changes and demolition never rebuild the entire region.
+    // One solid mesh and an optional vegetation batch per district. Detail changes and demolition never rebuild the entire region.
     sealed partial class RegionView:IDisposable
     {
         readonly Transform root;
@@ -15,17 +15,24 @@ namespace Haven
         Material FinishFor(int lod)=>lod==1 && streetFinish ? streetFinish : finish;
         readonly Tile[] tiles;
         readonly RealRegion source;
+        readonly PlantBatch mainPlants;
         readonly Geo geometry=new Geo();
         readonly Plane[] visiblePlanes=new Plane[6];
         readonly MeshFilter[] filters=new MeshFilter[Chunks];
         readonly Mesh[] meshes=new Mesh[Chunks];
         readonly byte[] detail=new byte[Chunks];
         readonly bool[] dirty=new bool[Chunks],shown=new bool[Chunks];
-        readonly Mesh landmark;
+        readonly Mesh landmark,landmarkPlants;
         readonly Geo monument;
         readonly Transform monumentTransform;
         readonly int landmarkLot;
-        public RegionView(Transform parent,Tile[] lots,Material city,float[] heights,Material surfaces){
+        public RegionView(Transform parent,Tile[] lots,Material city,float[] heights,Material surfaces,Material foliage){
+            this.foliage=foliage;
+            if(foliage){
+                mainPlants=new PlantBatch();
+                finish.EnableKeyword("GARDEN_TURF");
+                finish.SetTexture("_LawnMap",foliage.GetTexture("_Grass"));
+            }
             if(surfaces){
                 streetFinish=new Material(finish);
                 streetFinish.EnableKeyword("URBAN_SURFACES");
@@ -36,7 +43,7 @@ namespace Haven
             if(source.world==9)FindPlatforms();
             if(source.world==5||source.world==8||source.world==10||source.world==11){
                 bool paris=source.world==5;
-                var geo=new Geo();
+                var geo=new Geo{plants=mainPlants};
                 if(source.world==10)MapMonuments.Basilica(geo);
                 else if(source.world==11)MapMonuments.Spire(geo);
                 else Landmarks.Draw(geo,paris?1:4,0);
@@ -48,6 +55,15 @@ namespace Haven
                     lamps.SetFloat("_Floodlight",paris ? .77f:.52f);
                     item.GetComponent<MeshRenderer>().SetPropertyBlock(lamps);
                 }
+                if(mainPlants!=null&&mainPlants.Triangles>0){
+                    landmarkPlants=new Mesh();
+                    mainPlants.Upload(landmarkPlants);
+                    landmarkPlants.UploadMeshData(true);
+                    var garden=Create("Landmark planting",foliage);
+                    garden.sharedMesh=landmarkPlants;
+                    garden.transform.SetParent(item.transform,false);
+                }
+                geo.plants=null;
                 monumentTransform=item.transform;
                 // The initial camera target is offset from the actual Dubai
                 // pinnacle. Use the model's address for both picking and UI.
@@ -62,6 +78,30 @@ namespace Haven
         // Keep the previous mesh when crossing a detail boundary. A short
         // pan back or a wheel reversal then takes a mesh swap. Bound the
         // extra GPU storage even if the camera traverses the whole map.
+        // Plant meshes travel with the corresponding district through every
+        // cache swap. Parenting also hides the batch on cross-town jumps.
+        readonly Material foliage;
+        readonly MeshFilter[] greenery=new MeshFilter[Chunks];
+        readonly Mesh[] leaves=new Mesh[Chunks],previousLeaves=new Mesh[Chunks];
+        static int PlantBytes(Mesh m)=>m?m.vertexCount*40+(int)m.GetIndexCount(0)*4:0;
+        static void Release(ref Mesh mesh){
+            if(mesh)Object.Destroy(mesh);
+            mesh=null;
+        }
+        void ShowPlants(int i,Mesh mesh){
+            leaves[i]=mesh;
+            if(mesh&&!greenery[i]){
+                greenery[i]=Create("Map plants "+i,foliage);
+                greenery[i].transform.SetParent(filters[i].transform,false);
+            }
+            if(greenery[i])greenery[i].sharedMesh=mesh;
+        }
+        static void BeginDistrict(Geo g,int lod,PlantBatch batch){
+            g.Clear();g.low=lod!=1;
+            g.plants=lod==3?null:batch;
+            if(g.plants==null)return;
+            batch.Reset();batch.Lod=lod==1?0:2;
+        }
         readonly Mesh[] previous=new Mesh[Chunks];
         readonly byte[] previousDetail=new byte[Chunks];
         readonly int[] age=new int[Chunks];
@@ -70,14 +110,15 @@ namespace Haven
         static int MeshBytes(Mesh mesh)=>mesh.vertexCount*32+(int)mesh.GetIndexCount(0)*4;
         void Forget(int i){
             if(!previous[i])return;
-            retained-=MeshBytes(previous[i]);
+            retained-=MeshBytes(previous[i])+PlantBytes(previousLeaves[i]);
+            Release(ref previousLeaves[i]);
             Object.Destroy(previous[i]);previous[i]=null;
         }
         void Remember(int i){
             Forget(i);
             if(!meshes[i])return;
-            int cost=MeshBytes(meshes[i]);
-            if(cost>RetainBytes){Object.Destroy(meshes[i]);return;}
+            int cost=MeshBytes(meshes[i])+PlantBytes(leaves[i]);
+            if(cost>RetainBytes){Release(ref meshes[i]);Release(ref leaves[i]);return;}
             while(retained+cost>RetainBytes){
                 int oldest=-1;
                 for(int j=0;j<Chunks;j++)
@@ -85,7 +126,7 @@ namespace Haven
                 if(oldest<0)break;
                 Forget(oldest);
             }
-            previous[i]=meshes[i];previousDetail[i]=detail[i];age[i]=++stamp;
+            previousLeaves[i]=leaves[i];previous[i]=meshes[i];previousDetail[i]=detail[i];age[i]=++stamp;
             retained+=cost;
         }
         public void Invalidate(int tile){
@@ -135,6 +176,7 @@ namespace Haven
                         // close mesh at every previously visited address.
                         if(detail[i]==1){
                             filters[i].sharedMesh=null;
+                            Release(ref leaves[i]);ShowPlants(i,null);
                             Object.Destroy(meshes[i]);meshes[i]=null;detail[i]=0;
                         }
                     }
@@ -151,10 +193,12 @@ namespace Haven
                 }
                 if(detail[i]==lod&&!dirty[i])continue;
                 if(!dirty[i]&&previousDetail[i]==lod&&previous[i]){
-                    var restore=previous[i];previous[i]=null;retained-=MeshBytes(restore);
+                    var restore=previous[i];previous[i]=null;var plants=previousLeaves[i];previousLeaves[i]=null;
+                    retained-=MeshBytes(restore)+PlantBytes(plants);
                     Remember(i);
                     if(!shown[i]){filters[i].gameObject.SetActive(true);shown[i]=true;}
                     filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
+                    ShowPlants(i,plants);
                     meshes[i]=restore;detail[i]=(byte)lod;filters[i].sharedMesh=restore;
                     continue;
                 }
@@ -189,7 +233,7 @@ namespace Haven
                     ready=job.buffer;
                     pending[i]=null;job.index=-1;
                 }else{
-                    geometry.Clear();geometry.low=lod!=1;
+                    BeginDistrict(geometry,lod,mainPlants);
                     foreach(var f in source.regions[i]){
                         if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
                         Emit(geometry,f,lod);
@@ -202,8 +246,15 @@ namespace Haven
                     if(detail[i]!=lod)filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
                     if(!shown[i])filters[i].gameObject.SetActive(true);
                 }
-                if(dirty[i]){if(meshes[i])Object.Destroy(meshes[i]);}
+                if(dirty[i]){Release(ref meshes[i]);Release(ref leaves[i]);}
                 else Remember(i);
+                Mesh plantsMesh=null;
+                if(ready.plants!=null&&ready.plants.Triangles>0){
+                    plantsMesh=new Mesh();
+                    ready.plants.Upload(plantsMesh);
+                    plantsMesh.UploadMeshData(true);
+                }
+                ShowPlants(i,plantsMesh);
                 detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
                 filters[i].sharedMesh=meshes[i]=m;
                 count++;
@@ -213,10 +264,13 @@ namespace Haven
         static float Square(float v)=>v*v;
         public void Dispose(){
             foreach(var job in workers)if(job!=null)job.cancelled=true;
+            foreach(Mesh m in leaves)if(m)Object.Destroy(m);
+            foreach(Mesh m in previousLeaves)if(m)Object.Destroy(m);
             foreach(Mesh m in previous)if(m)Object.Destroy(m);
             foreach(Mesh m in meshes)if(m)Object.Destroy(m);
             foreach(var train in platforms)if(train!=null)Object.Destroy(train.carriage);
             if(landmark)Object.Destroy(landmark);
+            if(landmarkPlants)Object.Destroy(landmarkPlants);
             if(streetFinish)Object.Destroy(streetFinish);
             Object.Destroy(finish);
         }

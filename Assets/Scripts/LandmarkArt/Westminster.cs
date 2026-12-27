@@ -14,6 +14,8 @@ namespace Haven
             g.Box(0,.04f,0,43.95f,.19f,43.95f,Paving);
             g.Box(-1.21f,.15f,-7.69f,4.41f,.09f,18.12f,Lawn);
             g.Box(10.22f,.15f,18.88f,17.2f,.12f,3.83f,Lawn);
+            g.plants?.Lawn(g,V(-1.21f,.199f,-7.69f),4.41f,18.12f,Lawn);
+            g.plants?.Lawn(g,V(10.22f,.214f,18.88f),17.2f,3.83f,Lawn);
             for(int j=0;j<4;j++)
             {
                 g.Tree(V(-1.28f,.21f,-14.1f+4.26f*j),5.7f,seed+j);

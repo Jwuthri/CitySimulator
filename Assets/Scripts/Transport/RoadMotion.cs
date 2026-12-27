@@ -52,7 +52,7 @@ namespace Haven
             float dt,float seconds,float cruise,float goal)
         {
             if(dt<=0)return;
-            float accel=RealRegion.Active?.68f:1.14f;
+            const float accel=1.14f;
             float brake=accel*1.82f;
             float horizon=Clamp(speed*speed/(2*brake)+12,22,46);
             float gap=float.PositiveInfinity,leader=0;

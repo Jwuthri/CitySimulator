@@ -278,7 +278,7 @@ namespace Haven
                     speed=length/(Max(.01f,finish-start)*60);
                 }
                 float resumeMinute=0;
-                float onFoot=(RealRegion.Active?.57f:.86f)*(c.Age>=65?.79f:c.Age<18?.86f:1);
+                float onFoot=.86f*(c.Age>=65?.79f:c.Age<18?.86f:1);
                 if(booked){
                     // Leave the entrance in time to join the exact scheduled
                     // queue. Transfers start at the previous platform, with
@@ -303,8 +303,8 @@ namespace Haven
                 // with a long departure window needn't be a slow shuffle.
                 // Use a stable share per resident so departures stay staggered.
                 if(!booked && !c.Visit.Emergency && speed>.001f){
-                    float cruise=drive?(RealRegion.Active?2.36f:3.6f):onFoot;
-                    float fraction=Clamp(speed/cruise,drive?(RealRegion.Active?.28f:.065f):.04f,1f);
+                    float cruise=drive?3.6f:onFoot;
+                    float fraction=Clamp(speed/cruise,drive?.065f:.04f,1f);
                     float start=(1-fraction)*(.15f+.7f*(Geo.Hash((uint)id)%101)/100f);
                     float t=(d/length-start)/fraction;
                     if(t<0 || t>1){

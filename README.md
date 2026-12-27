@@ -76,7 +76,7 @@ The street network estimates queues from workplace routes, road capacity and car
 
 All cities use the [street materials and entrance details](EASTBANK-SURFACES.md) introduced in Eastbank. Real maps retain their local architecture, road markings and surveyed building footprints. Use **High** detail to see the closest mapped façades and paving.
 
-Port Azure now has textured trees, bushes, hedges and grass across the city. See [vegetation settings and the live simulation benchmark](VEGETATION.md) to compare versions.
+Generated cities and the seven imported maps share textured trees, bushes, hedges and grass. The mapped cities also use these plants on roof terraces. See [vegetation settings and the live simulation benchmark](VEGETATION.md) to compare versions.
 
 ## Try a wing tour in Crossbay
 
@@ -103,7 +103,7 @@ For a repeatable driving test after building, run `bash Tools/mac.sh junction`. 
 
 Leave **Days fast** off and select **1×**. Zoom toward a busy road until **Street pace** appears beside the clock, then move a little closer for the full effect. You can watch an entire block without selecting anyone. Click a walker or driver with **0** to inspect their trip. Use **Skip wait** to advance city time when a selected traveler is waiting at an entrance. Close the trip and zoom out to resume your chosen day length.
 
-The whole city clock slows together so cars, pedestrians, parking and transit connections stay on schedule. Cars take tight bends more slowly and walkers adjust their steps to their stride. Travel speeds vary with the routes in view. **Space** still pauses, and **3×** and **8×** speed up the action.
+The whole city clock slows together so cars, pedestrians, parking and transit connections stay on schedule. Cars take tight bends more slowly and walkers adjust their steps to their stride. At full street zoom, 1× advances 1.25 city seconds per real second on both imported and generated maps. Passing traffic no longer changes the clock. Following a person or riding transit can still adjust playback to the current activity. **Space** still pauses, and **3×** and **8×** speed up the action.
 
 ## Explore a building
 

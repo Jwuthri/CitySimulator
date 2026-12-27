@@ -60,7 +60,7 @@ namespace Haven
                 a.Braking=m.pose.Braking;
             }
             m.pose=a;
-            float cruise=RealRegion.Active?2.7f:4.1f;
+            float cruise=4.1f;
             if(a.Ambulance)cruise*=1.45f;
             float target=Min(cruise*1.25f,Max(.2f,j.scheduledSpeed)+Min(cruise,.52f*lag));
             moving[bodyCount++]=new Body{driver=m,path=j.path,meters=j.meters,

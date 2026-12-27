@@ -13,7 +13,8 @@ namespace Haven
         {
             var up=Vector3.up;
             var crown=p+up*(height*.82f)+Compass[seed%60]*(height*.046f);
-            Stem(g,p,crown,height*.032f,height*.022f,lod==Mid?4:6,C(0xa46b3d));
+            if(g.plants!=null)g.plants.Wood(p,crown,height*.032f,height*.022f,lod==Mid?4:6);
+            else Stem(g,p,crown,height*.032f,height*.022f,lod==Mid?4:6,C(0xa46b3d));
             int count=lod==Mid?9:15;
             for(int i=0;i<count;i++)
             {
@@ -22,6 +23,10 @@ namespace Haven
                 var bend=(tip+crown)*.5f+up*(height*.135f);
                 var side=Right(dir)*(height*.068f);
                 var leaf=i%2==0?C(0x458945):C(0x65ab47);
+                if(g.plants!=null){
+                    g.plants.Frond(crown,bend,tip,side,leaf);
+                    continue;
+                }
                 var baseTone=C(0x256b49);
                 g.Tri(crown,bend-side,bend+side,baseTone,leaf,leaf);
                 g.Tri(tip,bend+side,bend-side,C(0xb1cc53),leaf,leaf);
@@ -94,7 +99,8 @@ namespace Haven
             var up=Vector3.up;
             float yaw=Atan2(-x.z,x.x)*Rad2Deg;
             var color=C(Flowers[seed%Flowers.Length]);
-            g.Box(p+up*.216f,new Vector3(length,.44f,1.34f),C(0x31804c),yaw);
+            if(g.plants!=null)g.plants.Row(p,x*length,.44f,1.34f,seed);
+            else g.Box(p+up*.216f,new Vector3(length,.44f,1.34f),C(0x31804c),yaw);
             var a=p+up*.48f-x*(length*.46f);
             var b=a+x*(length*.92f);
             var v=z*.51f;

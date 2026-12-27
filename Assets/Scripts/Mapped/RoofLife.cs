@@ -61,10 +61,12 @@ namespace Haven
             for(int side=-1;side<=1;side+=2)
             {
                 var bed=p+z*(radius*.54f*side);
-                g.Box(bed+up*.35f,new Vector3(radius*1.18f,.71f,radius*.18f),C(0x366649),yaw);
+                if(g.plants!=null){
+                    g.plants.Row(bed,x*(radius*1.18f),.71f,radius*.18f,seed);
+                }else g.Box(bed+up*.35f,new Vector3(radius*1.18f,.71f,radius*.18f),C(0x366649),yaw);
                 for(int i=-1;i<=1;i++){
                     var center=bed+x*(i*radius*.42f)+up*.76f;
-                    Bough(g,center,radius*.183f,radius*.166f,C(Leaves[(seed+(uint)(i+1))%Leaves.Length]),seed,5);
+                    Bough(g,center,radius*.183f,radius*.166f,C(Leaves[(seed+(uint)(i+1))%Leaves.Length]),Hash(seed+(uint)(i+1)),5);
                 }
             }
             if(radius>5)Parasol(g,p+up*.28f,x,z,seed,lod);

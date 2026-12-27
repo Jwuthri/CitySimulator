@@ -81,7 +81,7 @@ namespace Haven
         {
             if(subject.Kind==StreetKind.Bus)return 3.2f;
             if(subject.Kind==StreetKind.Driver && subject.Parking==ParkingPhase.None && !subject.AtEntrance)
-                return RealRegion.Active?2.3f:1.56f;
+                return StreetClock;
             if(subject.SeatNumber>0&&sim.TryResident(subject.Home,subject.Slot,out var c)&&LiveRide(c,out var t)){
                 float minute=localTime*60;
                 if(minute>=t.enter-.11f&&minute<t.aboard+.04f||minute>=t.arrive-.13f&&minute<t.clear+.04f)

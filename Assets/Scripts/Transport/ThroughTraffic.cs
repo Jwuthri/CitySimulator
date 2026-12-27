@@ -163,7 +163,7 @@ namespace Haven
                 }
                 if(!clear)continue;
                 int key=-10000-id;
-                trip.cruise=(mapped==null?4.35f:2.84f)*(.85f+RandomInt(33)*.01f);
+                trip.cruise=4.35f*(.85f+RandomInt(33)*.01f);
                 var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=RandomInt(8),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
                 m.Start(network,trip.points,trip.meters,a,start);

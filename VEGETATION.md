@@ -8,7 +8,13 @@ The main Fusion game draws textured trees, shrubs, hedges and lawns across Port 
 | Shrub | 10 triangles | 6 | 4 |
 | Grass tuft | 10 triangles | 4 | 0 |
 
-Lawns use two triangles per rectangle. Open grass uses the existing terrain. The hand-authored features on imported real maps keep their separate renderer. No planting data is added to save files.
+Lawns use two triangles per rectangle. Open grass uses the existing terrain. No planting data is added to save files.
+
+## Imported maps
+
+The seven real cities use the same branch, bark, hedge and lawn textures. Each map district has an optional planting mesh. The renderer swaps and evicts it alongside the streets and buildings, counting both meshes against the same cache budget. Near districts use detailed trees in High mode. Midrange districts use lightweight textured trees. Distant skyline silhouettes stay simple. Dubai and Barcelona retain their palm shapes with textured trunks and cutout fronds. The Eiffel Tower and Westminster gardens share the same planting material.
+
+Run `Tools/mac.sh maps` after building to check the seven cities. The test zooms in after each aerial pass, checks that textured plant batches exist and writes `AtlasPlants5.png` through `AtlasPlants11.png` next to the player. Launch with `-atlasQA -originalPlants` to capture the old version at the same positions. Copy the first screenshots before running the second pass.
 
 ## Compare in the Mac player
 

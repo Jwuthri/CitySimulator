@@ -7,6 +7,17 @@ SubShader {
  #include "UnityCG.cginc"
  sampler2D _BarkTex,_LeafTex,_Grass,_Hedge;
  struct app {float4 vertex:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; half4 tint:COLOR;};
+ // Signed cross-frond coordinate and distance along the central rib.
+ half palm(float2 uv){
+     float x=abs(uv.x), y=uv.y;
+     float row=(y-x*(.115-.052*y)-x*x*.023)*23+step(0,uv.x)*.45;
+     float tip=saturate(5*y)*saturate((1-y)*5);
+     float width=tip*(.88+.115*sin(floor(row)*23.41));
+     float rib=.065-.04*y;
+     float blade=.46-.23*x-abs(frac(row)-.5);
+     clip(max(rib-x,min(width-x,blade)));
+     return x<rib ? 1.22 : .7+.5*frac(row);
+ }
  float4 wind(app v) {
      float4 p=v.vertex;
      if((v.uv.z>.5 && v.uv.z<1.5) || v.uv.z>3.5) p.xz+=float2(.015,.008)*sin(dot(p.xz,float2(.36,.58))+_Time.y*1.65)*v.uv.y;
@@ -46,6 +57,9 @@ SubShader {
           half3 lawn=tex2D(_Grass,i.wp.xz*.246).rgb;
           half patch=tex2D(_Grass,i.wp.zx*.073).g;
           base=lawn*i.tint.rgb*half3(1.49,1.82,2.16)*(.84+patch*.43);
+      }else if(i.uv.z>4.5){
+          half shade=palm(i.uv.xy);
+          base=i.tint.rgb*shade*(.66+tex2D(_Grass,i.uv.xy*.36).g*.86);
       }else base=i.tint.rgb;
       half sun=saturate(dot(i.n,_WorldSpaceLightPos0.xyz)*.85+.15)*SHADOW_ATTENUATION(i);
       half3 light=half3(.56,.63,.66)+i.n.y*.11+sun*lerp(half3(.67,.56,.41),half3(.88,.38,.21),_Dusk);
@@ -68,6 +82,7 @@ SubShader {
   }
   half4 frag(vary i):SV_Target{
       if(i.uv.z>.5 && i.uv.z<1.5)clip(tex2D(_LeafTex,i.uv.xy).a-.42);
+      if(i.uv.z>4.5)palm(i.uv.xy);
       SHADOW_CASTER_FRAGMENT(i)
   }
   ENDCG
