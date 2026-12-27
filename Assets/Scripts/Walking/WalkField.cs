@@ -166,7 +166,9 @@ namespace Haven
                 var props=new Streets.PavementProps(seed,s,horizontal,drives);
                 float sign=s==0?1:-1,zPos=props.offset*sign;
                 if(props.bed)Put(6.85f*sign,zPos,.9f,2.36f);
-                if(props.bench)Put(6.64f*sign,-zPos,.33f,.94f);
+                if(props.bench)Put(6.64f*sign,-zPos,.35f,.96f);
+                else if(props.planter)Put(6.64f*sign,-zPos,.49f,1.16f);
+                if(props.hydrant)Put(4.14f*sign,-zPos,.21f,.24f);
                 if(props.lamp)Put(4.14f,-zPos,.13f,.13f);
             }
         }

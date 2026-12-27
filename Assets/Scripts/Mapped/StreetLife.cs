@@ -498,7 +498,7 @@ namespace Haven
                     float baseY=Min(-.48f,y-.64f);
                     g.Quad(At(bl,baseY),bl,al,At(al,baseY),Metal);
                     g.Quad(At(ar,baseY),ar,br,At(br,baseY),Metal);
-                    if(lod!=Far && width>4 && !(city==7 && lod==Close && !rail && width<=5 && length>=4 && InPark((a+b)*.5f)))
+                    if(lod!=Far && width>4 && !(lod==Close && !rail && width<=5 && length>=4))
                     {
                         g.Beam(al+Vector3.up*.76f,bl+Vector3.up*.76f,.17f,Trim);
                         g.Beam(ar+Vector3.up*.76f,br+Vector3.up*.76f,.17f,Trim);
@@ -546,9 +546,9 @@ namespace Haven
                                     if(ClearTable(site,second,dir,normal))Parasol(g,At(second,0),dir,normal,r,lod);
                                 }
                             }
-                            if(city==7 && lod==Close && boulevard && Midtown(curb) && length-dist>12){
-                                var bed=curb+normal*(half+1.17f)+dir*6.7f;
-                                if(site.Free(bed) && site.Free(bed-dir) && site.Free(bed+dir)){
+                            if(lod==Close && boulevard && length-dist>12){
+                                var bed=curb+normal*(half+1.17f)+dir*Min(6.7f,spacing*.5f);
+                                if(site.Covers(bed) && site.Free(bed) && site.Free(bed-dir) && site.Free(bed+dir)){
                                     float yaw=Atan2(-dir.z,dir.x)*Rad2Deg;
                                     g.Box(bed+Vector3.up*.19f,new Vector3(2.26f,.46f,.89f),Iron,yaw);
                                     g.Box(bed+Vector3.up*.42f,new Vector3(2.32f,.068f,.96f),Slate,yaw);

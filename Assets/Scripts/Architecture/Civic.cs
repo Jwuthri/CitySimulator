@@ -124,6 +124,10 @@ namespace Haven
 
         void Bench(Vector3 o,int face)
         {
+            if(Fine){
+                MappedArt.ParkSeat(g,o,Local(face,1,0,0),Local(face,0,0,-1));
+                return;
+            }
             Trim(o,face,0,.53f,0,2.04f,.13f,.64f,Deck);
             Trim(o,face,0,.88f,-.28f,2.04f,.47f,.1f,Deck);
             for(int i=-1;i<=1;i+=2)
@@ -132,6 +136,7 @@ namespace Haven
 
         void GardenLamp(float x,float z)
         {
+            if(Fine){MappedArt.ParkLantern(g,V(x,0,z));return;}
             B(x,1.52f,z,.14f,3.04f,.14f,Ink);
             g.Cylinder(V(x,2.97f,z),.29f,.58f,Light,5,.43f);
             g.Cylinder(V(x,3.55f,z),.49f,.32f,Ink,5,0);

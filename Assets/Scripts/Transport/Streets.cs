@@ -45,6 +45,24 @@ namespace Haven
 
 #if UNITY_EDITOR
         public static void CheckRoadSelection(){
+            var corners=new MappedArt.Corners();
+            var at=Vector3.zero;
+            void Arm(Vector3 dir,float width,float elevation=0){
+                corners.Add(new MapFeature{width=width,height=elevation,points=new[]{at,at+dir*32}});
+            }
+            Arm(Vector3.right,10);Arm(Vector3.forward,6);
+            Arm(Vector3.left,10,4);Arm(Vector3.back,6,-1);
+            if(corners.Across(at,Vector3.right)!=0)
+                throw new System.Exception("A bend or grade separation gained a crossing");
+            Arm(Vector3.left,10);
+            if(corners.Across(at,Vector3.right)!=6 || corners.Across(at,Vector3.forward)!=10)
+                throw new System.Exception("Crossing does not clear the junction");
+            for(uint seed=0;seed<64;seed++){
+                var blocked=new PavementProps(seed,0,false,E);
+                var free=new PavementProps(seed,0,false,0);
+                if(blocked.hydrant||blocked.planter||free.bench&&free.planter||free.lamp&&free.hydrant)
+                    throw new System.Exception("Street furniture overlaps the driveway or another prop");
+            }
             var g=new Geo();
             void Check(float x,float z,bool expected,float limit=20){
                 bool hit=g.Nearest(new Ray(new Vector3(x,10,z),Vector3.down),ref limit);
@@ -251,8 +269,12 @@ namespace Haven
 
         static void Crosswalk(Geo g)
         {
-            for(int i=-5;i<=5;i++)
-                Flat(g,i*.61f-.168f,5.6f,i*.61f+.168f,7.09f,Paint,Line);
+            // Keep the stop bar in sync with JunctionNetwork. Eight broader
+            // stripes read at street level with six fewer triangles per arm.
+            for(int i=0;i<8;i++){
+                float x=(i-3.5f)*.84f;
+                Flat(g,x-.223f,5.37f,x+.223f,7.16f,Paint,Line);
+            }
             Flat(g,-3.25f,7.53f,-.10f,7.75f,Paint,Line);
         }
 
@@ -260,7 +282,7 @@ namespace Haven
         // test. Selection includes low-detail props before their mesh is visible.
         internal readonly struct PavementProps
         {
-            public readonly bool bed,bench,lamp;
+            public readonly bool bed,bench,lamp,planter,hydrant;
             public readonly float offset;
             public readonly uint key;
             internal PavementProps(uint seed,int s,bool horizontal,int drives)
@@ -272,6 +294,8 @@ namespace Haven
                 bed=clear&&(key>>2)%6!=1;
                 bench=clear&&(key&3)==0;
                 lamp=clear&&s==0&&(key>>4)%3!=0;
+                planter=clear&&!bench&&(key>>6)%3==0;
+                hydrant=clear&&!lamp&&(key>>10)%4==0;
             }
         }
 
@@ -292,15 +316,15 @@ namespace Haven
                     MappedArt.TreeBed(g,new Vector3(6.85f,.073f,offset),4.3f+(k%19)*.119f,4.57f,k>>1);
                 }
                 if(g.low) continue;
-                if(props.bench)
-                {
-                    // Slatted wood bench facing the street.
-                    for(int i=-1;i<=1;i+=2)
-                        g.Box(6.64f,.25f,-offset+i*.66f,.51f,.38f,.095f,Metal);
-                    g.Box(6.64f,.48f,-offset,.6f,.11f,1.87f,C(0xb7713f));
-                    g.Box(6.89f,.74f,-offset,.095f,.49f,1.87f,C(0xc27f4d));
+                var at=new Vector3(6.64f,.055f,-offset);
+                if(props.bench)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);
+                else if(props.planter){
+                    g.Box(at+Vector3.up*.2f,new Vector3(.91f,.4f,2.26f),Metal);
+                    g.Box(at+Vector3.up*.405f,new Vector3(.97f,.06f,2.32f),C(0x515953));
+                    MappedArt.HedgeRow(g,at+Vector3.up*.435f,.83f,.62f,2.17f,k);
                 }
                 if(props.lamp)Light(g,4.14f,-offset);
+                else if(props.hydrant)MappedArt.Hydrant(g,new Vector3(4.14f,.055f,-offset),Vector3.forward);
             }
             g.yaw=yaw;
         }
@@ -355,12 +379,12 @@ namespace Haven
             g.Box(0,-.065f,0,12.6f,.24f,16,Pavement);
             for(int side=-1;side<=1;side+=2)
             {
-                g.Box(6.04f*side,.23f,0,.32f,.35f,16,balustrade);
-                g.Box(6.04f*side,1.1f,0,.16f,.14f,16,balustrade);
+                g.Box(6.04f*side,.15f,0,.28f,.19f,16,balustrade);
+                g.Box(6.04f*side,1.1f,0,.12f,.10f,16,steel);
                 if(!g.low)
                 {
                     for(int j=-7;j<=7;j+=2)
-                        g.Box(6.04f*side,.68f,j,.097f,.78f,.097f,steel);
+                        g.Box(6.04f*side,.65f,j,.088f,.85f,.088f,steel);
                     g.Box(6.04f*side,.75f,0,.09f,.08f,16,steel);
                 }
             }

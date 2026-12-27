@@ -100,6 +100,11 @@ namespace Haven
                 }
             }
 
+            // Long features can extend beyond the surveyed bins. Do not
+            // assume unchecked space is suitable for new furniture.
+            public bool Covers(Vector3 p)=>p.x>=west+2 && p.z>=south+2 &&
+                p.x<west+Size*16-2 && p.z<south+Size*16-2;
+
             public bool Free(Vector3 p)
             {
                 if(!DryGround(p)) return false;
