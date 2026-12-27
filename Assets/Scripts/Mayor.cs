@@ -254,6 +254,12 @@ namespace Haven
             Destroy(finish);Destroy(minimap);foreach(var thumb in atlas)if(thumb)Destroy(thumb);DisposeHud();DisposeSound();DisposeGuides();
             FinishSave();
         }
+        void OnPreCull(){
+            // Only the finish pass and the selection outline sample camera depth.
+            bool outline=!hideUI&&panel!=Panel.Parking&&(selected>=0||
+                tool==10&&clearing.Count==1&&brush.Count>0&&problem==null);
+            cam.depthTextureMode=!InsideView&&(!quick||outline)?DepthTextureMode.Depth:DepthTextureMode.None;
+        }
         void OnRenderImage(RenderTexture src, RenderTexture dst)
         {
             if(InsideView){Graphics.Blit(src,dst);return;}

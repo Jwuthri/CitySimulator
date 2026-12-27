@@ -111,6 +111,11 @@ namespace Haven
         }
 
         void OnGUI(){
+            // All controls use fixed rectangles. Only the synthetic QA
+            // click needs Layout. Keyboard and scroll input run in Update.
+            var evt=Event.current;
+            if(evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
+                &&!(diagnostic&&hudTestClick.HasValue&&evt.type==EventType.Layout))return;
             DrawCabin();DrawRoom();DrawFloor();
             if(sim==null||hideUI)return;
             if(label==null)label=new GUIStyle{clipping=TextClipping.Clip,richText=false};

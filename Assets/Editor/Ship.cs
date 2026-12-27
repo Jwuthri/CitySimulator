@@ -37,7 +37,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.18.0";
+        PlayerSettings.bundleVersion="0.18.1";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;

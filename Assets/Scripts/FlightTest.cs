@@ -24,8 +24,44 @@ namespace Haven
             finally{Bay.World=oldWorld;Bay.Delta=oldDelta;}
         }
 
+        // Replay identical camera positions independent of frame rate. Include
+        // first visits and backtracking across both geometry detail thresholds.
+        IEnumerator CameraFlight()
+        {
+            const int n=300;
+            var frames=new float[n];
+            for(int cityIndex=0;cityIndex<2;cityIndex++){
+                if(cityIndex==1){Begin(true,null,false,9);yield return null;}
+                rate=1;fastDays=false;localTime=8.25f;
+                var center=focus;
+                tilt=43;angle=-27;distance=395;PlaceCamera();
+                for(int i=0;i<70;i++)yield return null;
+                for(int pass=0;pass<2;pass++){
+                    double start=Time.realtimeSinceStartupAsDouble;
+                    int slow=0;
+                    for(int i=0;i<n;i++){
+                        float u=(i+1)*Mathf.PI*2/n;
+                        focus=center+new Vector3(Mathf.Sin(u)*365,0,Mathf.Sin(2*u)*108);
+                        distance=395-315*Mathf.Sin(2*u);
+                        angle=-27+27*Mathf.Sin(u);
+                        PlaceCamera();yield return null;
+                        frames[i]=Time.unscaledDeltaTime*1000;
+                        if(frames[i]>33.34f)slow++;
+                    }
+                    double fps=n/(Time.realtimeSinceStartupAsDouble-start);
+                    Array.Sort(frames);
+                    Debug.Log($"Camera {city} pass {pass+1} {Screen.width}x{Screen.height} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
+                }
+            }
+            Debug.Log("Camera finished");
+            Application.Quit();
+        }
+
         IEnumerator DenseFlight()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenPan")>=0){
+                yield return CameraFlight();yield break;
+            }
             int startCount=sim.Stats.Population;
             Debug.Log($"Dense start {startCount:N0} residents, {sim.Stats.Employed:N0} workers, {sim.Stats.BusRiders:N0} bus commuters, {sim.Stats.MetroRiders:N0} metro commuters, {sim.Market.Households:N0} households, {sim.Stats.Unserved:N0} unserved, {sim.Stats.Disconnected:N0} isolated.");
             if(startCount!=100000||sim.Stats.BusRiders==0||sim.Stats.MetroRiders==0||sim.Market.Households==0)Debug.LogError("Dense scenario check failed");

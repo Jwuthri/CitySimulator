@@ -17,6 +17,26 @@ namespace Haven
             var batch=new PlantBatch();
             int[] trees={460,114,12}, bushes={10,6,4}, tufts={10,4,0};
             var point=new Vector3(1,.2f,2);
+            // Compare a replayed detail change with fresh geometry, including
+            // the transform of each planting operation on a rotated parcel.
+            var probe=new Geo{origin=new Vector3(13,0,17),scale=new Vector3(2,.6f,3),yaw=73};
+            void Garden(){
+                batch.Tree(point,5,322,PlantingSite.Woodland);
+                batch.Shrub(probe,point,Vector3.one,23);
+                batch.Grass(probe,point,1,23);
+                batch.Lawn(probe,point,4,3,C(0x98b676));
+                batch.Row(probe,point,5,.85f,.7f,23);
+            }
+            var commands=new List<PlantBatch.Placement>();
+            batch.Lod=2;batch.capture=commands;Garden();batch.capture=null;
+            for(int level=0;level<3;level++){
+                batch.Reset();batch.Lod=level;Garden();batch.Upload(mesh);
+                var v=mesh.vertices;var triangles=mesh.triangles;
+                batch.Replay(new Geo(),commands,level);batch.Upload(mesh);
+                if(!System.Linq.Enumerable.SequenceEqual(v,mesh.vertices)||
+                    !System.Linq.Enumerable.SequenceEqual(triangles,mesh.triangles))
+                    throw new System.Exception("Vegetation replay changed a camera detail level");
+            }
             plants=batch;
             try{
                 for(int level=0;level<3;level++){

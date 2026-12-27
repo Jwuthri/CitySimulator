@@ -82,6 +82,12 @@ case "${1:-build}" in
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/player.log; then exit 1; fi
         grep -q 'QA finished' Build/Fusion-Master/player.log
         cp Tools/tour.html Build/Fusion-Master/Tour.html ;;
+    camera)
+        log="$PWD/Build/Fusion-Master/camera.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenDense -havenPan
+        grep '^Camera ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' "$log"; then exit 1; fi
+        grep -q 'Camera finished' "$log" ;;
     dense)
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Fusion-Master/dense.log" -havenDense
         grep '^Dense ' Build/Fusion-Master/dense.log
@@ -90,6 +96,6 @@ case "${1:-build}" in
     play)
         open -n Build/Fusion-Master/Tidehaven.app ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|smoke|maps|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|smoke|maps|camera|dense|play}" >&2
         exit 2 ;;
 esac

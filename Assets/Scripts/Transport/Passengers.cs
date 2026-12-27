@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Unity.Collections;
+using Unity.Burst;
+using Unity.Jobs;
 using static UnityEngine.Mathf;
 using static Haven.Grid;
 
@@ -46,9 +48,11 @@ namespace Haven
         NativeList<float> runArrivals=new NativeList<float>(512,Allocator.Persistent);
         NativeList<ulong> seats=new NativeList<ulong>(Allocator.Persistent);
         NativeList<Ticket> booked=new NativeList<Ticket>(512,Allocator.Persistent);
-        readonly List<int>[] activity=new List<int>[Buckets];
-        readonly int[,] prior=new int[Services,Buckets+1];
-        Ticket[] tickets=new Ticket[512];
+        const int Stride=Buckets+1;
+        NativeList<int> activity=new NativeList<int>(512,Allocator.Persistent);
+        NativeArray<int> offsets=new NativeArray<int>(Stride,Allocator.Persistent);
+        NativeArray<int> prior=new NativeArray<int>(Services*Stride+1,Allocator.Persistent);
+        NativeArray<Ticket> tickets;
         int revision=-1,topology=-1,total;
         float now=-1;
         public int Count=>total;
@@ -58,12 +62,12 @@ namespace Haven
         internal Passengers(CitySim sim,BusNetwork buses,MetroNetwork metro,RailNetwork rail)
         {
             this.sim=sim;this.buses=buses;this.metro=metro;this.rail=rail;
-            for(int i=0;i<Buckets;i++)activity[i]=new List<int>();
         }
 
         public void Dispose()
         {
             services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();booked.Dispose();
+            activity.Dispose();offsets.Dispose();prior.Dispose();
         }
 
         internal static int Service(Citizen c)=>c.Line-1+(c.Travel==TravelMode.Bus?0:
@@ -96,8 +100,9 @@ namespace Haven
         internal void VisitOnboard(int network,int vehicle,List<Ticket> result)
         {
             result.Clear();
-            foreach(int index in activity[Bucket(now)]){
-                ref Ticket r=ref tickets[index];
+            int b=Bucket(now);
+            for(int p=offsets[b];p<offsets[b+1];p++){
+                var r=tickets[activity[p]];
                 if(r.network==network&&r.vehicle==vehicle&&now>=r.aboard&&now<r.exit)result.Add(r);
             }
         }
@@ -123,23 +128,53 @@ namespace Haven
 
         static int Bucket(float minute)=>Clamp((int)(minute/Minutes),0,Buckets-1);
 
-        void IndexTicket(int idx)
+        // Count active legs, then scatter ticket indices in stable order.
+        // A busy city can have 130k tickets. Keep a single native copy shared
+        // with reservation, lookup, manifests and station dispatch.
+        [BurstCompile(CompileSynchronously=true)]
+        struct IndexJob : IJob
         {
-            ref Ticket t=ref tickets[idx];
-            if(t.seat<0){Unassigned++;return;}
-            prior[t.network,Bucket(t.aboard)+1]++;
-            var line=lines[t.network];
-            int end=!line.loop&&t.from>t.to?(line.dwell.Length-t.to)%line.dwell.Length:t.to;
-            int last=Bucket(t.arrive+line.dwell[end]);
-            for(int b=Bucket(t.queue);b<=last;b++)activity[b].Add(idx);
+            [ReadOnly] public NativeArray<Ticket> tickets;
+            [ReadOnly] public NativeArray<RunInfo> lines;
+            [ReadOnly] public NativeArray<TimetableEntry> calls;
+            public NativeArray<int> offsets,prior;
+            public NativeList<int> activity;
+            public void Execute(){
+                for(int i=0;i<Stride;i++)offsets[i]=0;
+                for(int i=0;i<prior.Length;i++)prior[i]=0;
+                for(int i=0;i<tickets.Length;i++){
+                    var t=tickets[i];
+                    if(t.seat<0){prior[Services*Stride]++;continue;}
+                    prior[t.network*Stride+Bucket(t.aboard)+1]++;
+                    var line=lines[t.network];
+                    int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
+                    int last=Bucket(t.arrive+calls[line.first+stop].dwell);
+                    int start=Bucket(t.queue);
+                    if(start<=last){offsets[start]++;offsets[last+1]--;}
+                }
+                int size=0,count=0;
+                for(int b=0;b<Buckets;b++){
+                    count+=offsets[b];size+=count;offsets[b]=size;
+                }
+                offsets[Buckets]=size;
+                activity.ResizeUninitialized(size);
+                for(int i=tickets.Length-1;i>=0;i--){
+                    var t=tickets[i];
+                    if(t.seat<0)continue;
+                    var line=lines[t.network];
+                    int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
+                    int last=Bucket(t.arrive+calls[line.first+stop].dwell);
+                    for(int b=Bucket(t.queue);b<=last;b++)activity[--offsets[b]]=i;
+                }
+                for(int i=0;i<Services*Stride;i+=Stride)
+                    for(int b=1;b<Buckets;b++)prior[i+b]+=prior[i+b-1];
+            }
         }
 
         internal void Plan(int routes)
         {
             if(sim.Revision==revision&&topology==routes)return;
             topology=routes;revision=sim.Revision;now=-1;total=Unassigned=0;
-            Array.Clear(prior,0,prior.Length);
-            foreach(var list in activity)list.Clear();
             int size=0;
             calls.Clear();runArrivals.Clear();
             for(int i=0;i<Services;i++){
@@ -167,11 +202,10 @@ namespace Haven
             sim.ReservePassengers(new ReservationJob{services=services,regional=RealRegion.Active,
                 calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),occupied=seats.AsArray(),tickets=booked});
             total=booked.Length;
-            if(total>tickets.Length)Array.Resize(ref tickets,booked.Capacity);
-            if(total>0)NativeArray<Ticket>.Copy(booked.AsArray(),tickets,total);
-            for(int i=0;i<total;i++)IndexTicket(i);
-            for(int i=0;i<Services;i++)
-                for(int b=1;b<Buckets;b++)prior[i,b]+=prior[i,b-1];
+            tickets=booked.AsArray();
+            new IndexJob{tickets=tickets,lines=services,calls=calls.AsArray(),activity=activity,
+                offsets=offsets,prior=prior}.Run();
+            Unassigned=prior[Services*Stride];
         }
 
         internal void Dispatch(float minute,int routes)
@@ -184,10 +218,10 @@ namespace Haven
                 Array.Clear(l.load,0,l.fleet);Array.Clear(l.occupied,0,l.fleet);
                 Array.Clear(l.waiting,0,l.waiting.Length);
                 Array.Clear(l.entered,0,l.fleet);Array.Clear(l.exited,0,l.fleet);
-                l.boarded=prior[i,bucket];
+                l.boarded=prior[i*Stride+bucket];
             }
-            foreach(int k in activity[bucket]){
-                ref Ticket t=ref tickets[k];
+            for(int p=offsets[bucket];p<offsets[bucket+1];p++){
+                var t=tickets[activity[p]];
                 if(minute<t.queue)continue;
                 ServicePattern l=lines[t.network];
                 if(minute<t.aboard)l.waiting[t.from]++;
@@ -214,8 +248,9 @@ namespace Haven
 
         internal bool RiderOn(int network,int vehicle,out Ticket rider)
         {
-            foreach(int index in activity[Bucket(now)]){
-                ref Ticket r=ref tickets[index];
+            int b=Bucket(now);
+            for(int p=offsets[b];p<offsets[b+1];p++){
+                var r=tickets[activity[p]];
                 if(r.network==network&&r.vehicle==vehicle&&r.Phase(now)==RidePhase.Riding){rider=r;return true;}
             }
             rider=default;return false;

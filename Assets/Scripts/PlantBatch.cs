@@ -12,6 +12,37 @@ namespace Haven
         readonly List<Color32> color=new();
         readonly List<int> indices=new();
 
+        // Retain inputs to the separate vegetation mesh for nearby blocks.
+        // A change in leaf detail must not re-run the building generators.
+        internal struct Placement
+        {
+            internal Vector3 origin,scale,p,size;
+            internal float yaw;
+            internal Color32 tint;
+            internal uint seed;
+            internal PlantingSite site;
+            internal byte kind;
+        }
+        internal List<Placement> capture;
+        void Record(byte kind,Geo g,Vector3 p,Vector3 size,uint seed,Color32 tint=default){
+            capture.Add(new Placement{kind=kind,origin=g.origin,scale=g.scale,yaw=g.yaw,
+                p=p,size=size,seed=seed,tint=tint});
+        }
+
+        internal void Replay(Geo g,List<Placement> items,int lod){
+            Reset();Lod=lod;capture=null;
+            foreach(var item in items){
+                if(item.kind==0){Tree(item.p,item.size.y,item.seed,item.site);continue;}
+                g.origin=item.origin;g.scale=item.scale;g.yaw=item.yaw;
+                switch(item.kind){
+                    case 1:Lawn(g,item.p,item.size.x,item.size.z,item.tint);break;
+                    case 2:Shrub(g,item.p,item.size,item.seed);break;
+                    case 3:Row(g,item.p,item.size.x,item.size.y,item.size.z,item.seed);break;
+                    case 4:Grass(g,item.p,item.size.y,item.seed);break;
+                }
+            }
+        }
+
         public int Triangles=>indices.Count/3;
         public void Reset(){
             pos.Clear();normal.Clear();uv.Clear();color.Clear();indices.Clear();
@@ -53,6 +84,7 @@ namespace Haven
             Quad(root-side,root+side,tip+side,tip-side,normal,Color32.Lerp(tint,C(0x314c32),.48f),tint);
         }
         public void Tree(Vector3 p,float h,uint seed,PlantingSite site){
+            capture?.Add(new Placement{p=p,size=Vector3.up*h,seed=seed,site=site});
             int roll=(int)((seed>>8)%100);
             bool street=site==PlantingSite.Avenue;
             bool fir=!street&&roll<9;
@@ -119,6 +151,7 @@ namespace Haven
 
         public int Lod;
         public void Lawn(Geo g,Vector3 center,float width,float depth,Color32 tint){
+            if(capture!=null)Record(1,g,center,new Vector3(width,0,depth),0,tint);
             Vector3 x=Vector3.right*(width*.5f),z=Vector3.forward*(depth*.5f);
             Vector3 a=g.WorldPoint(center-x-z),b=g.WorldPoint(center+x-z);
             Vector3 c=g.WorldPoint(center+x+z),d=g.WorldPoint(center-x+z);
@@ -126,6 +159,7 @@ namespace Haven
         }
 
         public void Shrub(Geo g,Vector3 p,Vector3 size,uint seed){
+            if(capture!=null)Record(2,g,p,size,seed);
             var root=g.WorldPoint(p-Vector3.up*size.y*.91f);
             var up=Vector3.up*(size.y*2.18f*g.scale.y);
             var tint=Color32.Lerp(C(0x7aa885),C(0xe5d97a),(seed%13)/12f);
@@ -141,6 +175,7 @@ namespace Haven
         }
 
         public void Row(Geo g,Vector3 p,float w,float h,float d,uint seed){
+            if(capture!=null)Record(3,g,p,new Vector3(w,h,d),seed);
             var mid=g.WorldPoint(p);
             var along=g.WorldPoint(p+(w>d?Vector3.right*w:Vector3.forward*d))-mid;
             var side=Vector3.Cross(along.normalized,Vector3.up)*Min(w,d)*.5f;
@@ -179,6 +214,7 @@ namespace Haven
             }
         }
         public void Grass(Geo g,Vector3 p,float h,uint seed){
+            if(capture!=null)Record(4,g,p,Vector3.up*h,seed);
             if(Lod==2)return;
             var root=g.WorldPoint(p);
             int n=Lod==0?10:4;

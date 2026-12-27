@@ -356,12 +356,34 @@ namespace Haven
             return t;
         }
 
+        readonly List<PlantBatch.Placement>[] plantingPlans=
+            new List<PlantBatch.Placement>[Chunks];
+        // Limit extra meshes for repeatedly visited blocks. Each slot owns
+        // at most one alternate and the vegetation belonging to that mesh.
+        readonly int[] cacheRing=new int[96],cacheSlot=new int[Chunks];
+        int nextCacheSlot;
+        void DropAlternate(int i){
+            if(!alternate[i])return;
+            Object.Destroy(alternate[i]);alternate[i]=null;
+            if(sparePlants[i]){Object.Destroy(sparePlants[i]);sparePlants[i]=null;}
+            if(coarse[i])plantingPlans[i]=null;
+            cacheRing[cacheSlot[i]]=0;
+        }
+        readonly Plane[] motionPlanes=new Plane[6];
+        float movingUntil=-1;
+        bool travelling;
         const int DetailRadius=560;
         public void Rebuild(bool initial=false)
         {
             int budget=initial?Chunks:3;
             Vector3 eye=cam.transform.position;
+            // During a pan keep existing off-screen meshes usable. Finish
+            // their detail transitions once movement stops. Edits never wait.
+            if(!initial&&(eye-previousEye).sqrMagnitude>.36f)movingUntil=Time.unscaledTime+.22f;
+            travelling=!initial&&Time.unscaledTime<movingUntil;
             if(!initial&&!pending&&eye==previousEye&&quality==previousQuality)return;
+            if(travelling)GeometryUtility.CalculateFrustumPlanes(cam,motionPlanes);
+            bool deferred=false;
             // Only blocks near either eye can enter or leave a detail band.
             // Map edits and unfinished rebuilds still visit the entire grid.
             int left=0,right=Across-1,first=0,last=Across-1;
@@ -372,6 +394,9 @@ namespace Haven
                 first=Max(0,FloorToInt((Min(previousEye.z,eye.z)-DetailRadius)/span));
                 last=Min(last,FloorToInt((Max(previousEye.z,eye.z)+DetailRadius)/span));
             }
+            // A city block can contain dozens of furnished high-rises.
+            // Spread costly remeshing across frames while moving the camera.
+            double deadline=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0015;
             previousQuality=quality;previousEye=eye;
             for(int row=first;row<=last && budget>0;row++)
             for(int i=row*Across+left;i<=row*Across+right && budget>0;i++){
@@ -383,26 +408,51 @@ namespace Haven
                 byte lod=PlantLevel(i,distance,low);
                 bool change=plants!=null && lod!=levels[i];
                 if(!dirty[i] && low==coarse[i] && !change)continue;
+                if(travelling&&!dirty[i]&&blocks[i]&&
+                    !GeometryUtility.TestPlanesAABB(motionPlanes,new Bounds(Pos(x0+4,z0+4)+Vector3.up*48,new Vector3(184,176,184)))){
+                    deferred=true;continue;
+                }
+                if(!dirty[i]&&!low&&!coarse[i]&&change&&plantingPlans[i]!=null){
+                    plants.Replay(scratch,plantingPlans[i],lod);
+                    UploadPlanting(i,lod);
+                    budget--;
+                    if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
+                    continue;
+                }
                 // Reuse the other detail level for urban blocks when the camera swings back.
-                if(!dirty[i] && low!=coarse[i] && alternate[i] && (plants==null || savedLevels[i]==lod)){
+                if(!dirty[i] && low!=coarse[i] && alternate[i] && (plants==null || savedLevels[i]==lod || !low&&plantingPlans[i]!=null)){
                     if(plants!=null)SwapPlanting(i);
                     var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
+                    if(plants!=null&&levels[i]!=lod){
+                        plants.Replay(scratch,plantingPlans[i],lod);
+                        UploadPlanting(i,lod);
+                        budget--;
+                        if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
+                    }
                     continue;
                 }
-                if(alternate[i] && (dirty[i] || low!=coarse[i])){
-                    Object.Destroy(alternate[i]);alternate[i]=null;
-                    if(sparePlants[i]){Object.Destroy(sparePlants[i]);sparePlants[i]=null;}
-                }
-                if(!dirty[i] && low!=coarse[i] && blocks[i] && blocks[i].vertexCount>18000){
+                if(dirty[i]||low!=coarse[i])DropAlternate(i);
+                if(!dirty[i] && low!=coarse[i] && blocks[i] && blocks[i].vertexCount>10000){
+                    int evicted=cacheRing[nextCacheSlot]-1;
+                    if(evicted>=0)DropAlternate(evicted);
+                    cacheSlot[i]=nextCacheSlot;cacheRing[nextCacheSlot]=i+1;
+                    nextCacheSlot=(nextCacheSlot+1)%cacheRing.Length;
                     if(plants!=null)CachePlanting(i);
                     alternate[i]=blocks[i];blocks[i]=new Mesh{name="Block "+i};
                     filters[i].sharedMesh=blocks[i];
                 }
+                if(dirty[i])lastMirror=-1;
                 dirty[i]=false;coarse[i]=low;budget--;
                 Geo g=scratch;g.Clear();g.low=low;
                 if(plants!=null){
                     plants.Reset();plants.Lod=lod;g.plants=plants;
+                    if(low){if(!alternate[i])plantingPlans[i]=null;}
+                    else{
+                        var plan=plantingPlans[i]??=new List<PlantBatch.Placement>(32);
+                        plan.Clear();
+                        plants.capture=plan;
+                    }
                 }
                 for(int z=z0;z<z0+Block;z++)for(int x=x0;x<x0+Block;x++){
                     int index=Index(x,z);
@@ -438,7 +488,7 @@ namespace Haven
                     }
                 }
                 if(plants!=null){
-                    g.plants=null;
+                    g.plants=null;plants.capture=null;
                     UploadPlanting(i,lod);
                 }
                 if(g.Count==0&&!blocks[i])continue;
@@ -447,9 +497,9 @@ namespace Haven
                     filters[i]=Materialize(blocks[i],material,"Block "+i).GetComponent<MeshFilter>();
                 }
                 g.Write(blocks[i]);
-                lastMirror=-1;
+                if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
             }
-            pending=budget==0;
+            pending=deferred||budget==0;
         }
         static void Wild(Geo g,int x,int z,Land land)
         {
@@ -540,7 +590,13 @@ namespace Haven
             // can be farther away than a kilometre. Keep its cast shadow.
             float limit=region!=null ? (quality?2950:1500) : (quality?1020:480);
             QualitySettings.shadowDistance=distance>limit*1.28f?1:Clamp(distance*1.92f,125,limit);
-            sun.shadowCustomResolution=quality?4096:2048;
+            // Use a smaller shadow atlas only in motion above street level.
+            // Keep the capture stable through wheel events and restore on settle.
+            bool movingHigh=travelling&&distance>95;
+            int resolution=quality&&!movingHigh?4096:2048;
+            if(sun.shadowCustomResolution!=resolution)sun.shadowCustomResolution=resolution;
+            int cascades=movingHigh?2:4;
+            if(QualitySettings.shadowCascades!=cascades)QualitySettings.shadowCascades=cascades;
             fairPhase=(fairPhase+seconds*6.6f)%360;fair.Animate(material,cam,fairPhase);
             phase=(phase+seconds*44)%360;
             Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
@@ -553,11 +609,11 @@ namespace Haven
             // Reproject the last reflection onto the sea between captures. Rotation
             // is exact on the plane. Limit translation to bound parallax at the bank.
             var cameraTransform=cam.transform;
-            float travel=Max(.12f,(cameraTransform.position.y-SeaLevel)*.05f);
+            float travel=Max(.12f,(cameraTransform.position.y-SeaLevel)*(movingHigh?.09f:.05f));
             float shift=(mirrorEye-cameraTransform.position).sqrMagnitude;
             float turn=Quaternion.Angle(mirrorRotation,cameraTransform.rotation);
             bool still=shift<.000001f && turn<.01f;
-            if(lastMirror>=0 && shift<travel*travel && turn<cam.fieldOfView*.035f
+            if(lastMirror>=0 && shift<travel*travel && turn<cam.fieldOfView*(movingHigh?.05f:.035f)
                &&mirrorFov==cam.fieldOfView&&mirrorAspect==cam.aspect
                &&Abs(mirrorNight-night)<.005f&&Abs(mirrorDusk-dusk)<.005f
                &&Time.unscaledTime-lastMirror<(still?.12f:1f/24))return;

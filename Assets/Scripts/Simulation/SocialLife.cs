@@ -46,12 +46,59 @@ namespace Haven
         }
     }
 
+    // Most citizen IDs are compact counters. Keep a bounded table for the
+    // common case, with a sparse tail for long-running cities and old saves.
+    internal struct SocialIndex : IDisposable
+    {
+        NativeArray<int> slots;
+        NativeHashMap<int,int> overflow;
+
+        public SocialIndex(int capacity){
+            slots=new NativeArray<int>(capacity*2,Allocator.Persistent);
+            overflow=new NativeHashMap<int,int>(128,Allocator.Persistent);
+        }
+        public bool IsCreated=>slots.IsCreated;
+        public void Dispose(){slots.Dispose();overflow.Dispose();}
+        public void Clear(){
+            for(int i=0;i<slots.Length;i++)slots[i]=0;
+            overflow.Clear();
+        }
+        public void Add(int id,int i){
+            if((uint)id>=(uint)slots.Length)overflow.TryAdd(id,i);
+            else if(slots[id]==0)slots[id]=i+1;
+        }
+        public bool TryGetValue(int id,out int i){
+            if((uint)id>=(uint)slots.Length)return overflow.TryGetValue(id,out i);
+            i=slots[id]-1;
+            return i>=0;
+        }
+    }
+
+    // Built alongside outings in parallel. The serial matching pass reads
+    // just these fields instead of fetching whole city and transit records.
+    internal struct SocialSchedule
+    {
+        public int Id,Home,Age,BirthDay,Daytime,Start,End;
+        public Outing Shopping,Leisure;
+        public MeetingPlace Place;
+        public bool Available;
+
+        public SocialSchedule(Citizen c){
+            Id=c.Id;Home=c.Home;Age=c.Age;BirthDay=c.BirthDay;
+            Daytime=c.Daytime;Start=c.StartMinute;End=c.EndMinute;
+            Shopping=c.Shopping;Leisure=c.LeisureTrip;
+            Place=c.Work>=0?MeetingPlace.Work:c.School>=0?MeetingPlace.School:MeetingPlace.Leisure;
+            Available=c.Age>=6&&c.ClinicAddress==0&&!c.RecoveryDay;
+        }
+    }
+
     public sealed partial class CitySim
     {
-        NativeHashMap<int,int> socialIndex;
+        SocialIndex socialIndex;
+        NativeArray<SocialSchedule> socialSchedules;
         NativeList<SocialBond> bonds;
         NativeArray<int4> contacts;
-        NativeArray<int3> venues;
+        NativeArray<int4> venues;
 
         JobHandle MatchNeighbors(int day,bool advance,int population,JobHandle dependency)
         {
@@ -61,13 +108,13 @@ namespace Haven
                     for(int i=0;i<math.min(State.Bonds.Length,2*population);i++)bonds.Add(State.Bonds[i]);
                     State.Bonds=null;
                 }
-                venues=new NativeArray<int3>(map.Length,Allocator.Persistent);
+                venues=new NativeArray<int4>(map.Length,Allocator.Persistent);
             }
             if(!contacts.IsCreated||contacts.Length<population){
                 if(contacts.IsCreated){contacts.Dispose();socialIndex.Dispose();}
                 int room=math.ceilpow2(math.max(256,population));
                 contacts=new NativeArray<int4>(room,Allocator.Persistent);
-                socialIndex=new NativeHashMap<int,int>(room,Allocator.Persistent);
+                socialIndex=new SocialIndex(room);
             }
             var job=SocialGraph();
             job.Day=day;
@@ -75,13 +122,17 @@ namespace Haven
             job.Advance=advance;
             job.Seed=!State.SocialStarted;
             State.SocialStarted=true;
-            return job.Schedule(dependency);
+            var matched=job.Schedule(dependency);
+            if(population==0)return matched;
+            return new MoodJob{People=residents,Contacts=contacts,Bonds=bonds}
+                .Schedule(population,128,matched);
         }
 
-        SocialJob SocialGraph()=>new SocialJob{People=residents,Index=socialIndex,Bonds=bonds,Contacts=contacts,
+        SocialJob SocialGraph()=>new SocialJob{People=socialSchedules,Index=socialIndex,Bonds=bonds,Contacts=contacts,
             Venues=venues,Count=living,Day=State.Day};
 
         void DisposeSocial(){
+            if(socialSchedules.IsCreated)socialSchedules.Dispose();
             if(contacts.IsCreated)contacts.Dispose();
             if(bonds.IsCreated)bonds.Dispose();
             if(venues.IsCreated)venues.Dispose();
@@ -121,7 +172,8 @@ namespace Haven
             if(a==b||!socialIndex.TryGetValue(a,out int i)||!socialIndex.TryGetValue(b,out int j))return false;
             var job=SocialGraph();
             if(!job.Meet(i,j,MeetingPlace.Conversation))return false;
-            job.Mood(i);job.Mood(j);
+            var mood=new MoodJob{People=residents,Contacts=contacts,Bonds=bonds};
+            mood.Execute(i);mood.Execute(j);
             return true;
         }
     }
@@ -129,19 +181,20 @@ namespace Haven
     [BurstCompile]
     internal struct SocialJob : IJob
     {
-        public NativeArray<Citizen> People;
-        public NativeHashMap<int,int> Index;
+        [ReadOnly] public NativeArray<SocialSchedule> People;
+        public SocialIndex Index;
         public NativeList<SocialBond> Bonds;
         // 1-based references leave zero as an unused slot.
         public NativeArray<int4> Contacts;
-        public NativeArray<int3> Venues;
+        public NativeArray<int4> Venues;
+        int lastVenue;
         public int Day,Count;
         public bool Advance,Seed;
 
         public void Execute(){
             Index.Clear();
             for(int i=0;i<Count;i++){
-                Index.TryAdd(People[i].Id,i);
+                Index.Add(People[i].Id,i);
                 Contacts[i]=default;
             }
             int kept=0;
@@ -158,13 +211,12 @@ namespace Haven
                         if(b.Score==0)continue;
                     }
                 }
-                if(!Link(i,j,kept,b.A,b.B,4))continue;
+                if(Find(i,b.A,b.B)>=0||!Link(i,j,kept,4))continue;
                 if(b.Partner && (b.Score<40||!Eligible(i,j)||Taken(i,kept)||Taken(j,kept)))b.Partner=false;
                 Bonds[kept++]=b;
             }
             Bonds.ResizeUninitialized(kept);
             if(Seed||Advance)CrossPaths();
-            for(int i=0;i<Count;i++)Mood(i);
         }
 
         public int Find(int i,int id,int other){
@@ -176,9 +228,9 @@ namespace Haven
             return -1;
         }
 
-        bool Link(int i,int j,int e,int a,int b,int limit){
+        bool Link(int i,int j,int e,int limit){
             var x=Contacts[i];var y=Contacts[j];
-            if(x[limit-1]!=0||y[limit-1]!=0||Find(i,a,b)>=0)return false;
+            if(x[limit-1]!=0||y[limit-1]!=0)return false;
             int u=0,v=0;
             while(x[u]!=0)u++;
             while(y[v]!=0)v++;
@@ -207,7 +259,7 @@ namespace Haven
             if(e<0){
                 // Leave room for a spontaneous conversation even when
                 // ordinary work, school and leisure contacts are stable.
-                if(!Link(i,j,Bonds.Length,a,b,personal?4:3))return false;
+                if(!Link(i,j,Bonds.Length,personal?4:3))return false;
                 Bonds.Add(new SocialBond{A=a,B=b,Score=(byte)(personal?18:14),Days=1,LastDay=Day,
                     Spoken=personal,Place=place});
                 return true;
@@ -229,40 +281,50 @@ namespace Haven
             return true;
         }
 
+        // W links only the venues touched in this pass. Entries are one
+        // based, -1 terminates the chain and zero means untouched.
+        int4 Venue(int lot){
+            var entry=Venues[lot];
+            if(entry.w==0){
+                entry.w=lastVenue;
+                lastVenue=lot+1;
+            }
+            return entry;
+        }
+
         void CrossPaths(){
+            lastVenue=-1;
             // One waiting visitor per venue and activity. Overlapping slots
             // give O(population) matches without enumerating crowded offices.
             for(int i=0;i<Count;i++){
                 var c=People[i];
-                if(c.Age<6||c.ClinicAddress!=0||c.RecoveryDay)continue;
+                if(!c.Available)continue;
                 int lot=c.Daytime;
                 if(lot>=0){
-                    var spot=Venues[lot];
+                    var spot=Venue(lot);
                     int j=spot.x-1;
                     bool met=false;
                     if(j>=0){
                         var p=People[j];
-                        if((c.Age<18)==(p.Age<18)&&Overlap(c.StartMinute,c.EndMinute,p.StartMinute,p.EndMinute))
-                            met=Meet(i,j,c.Work>=0?MeetingPlace.Work:c.School>=0?MeetingPlace.School:MeetingPlace.Leisure);
+                        if((c.Age<18)==(p.Age<18)&&Overlap(c.Start,c.End,p.Start,p.End))
+                            met=Meet(i,j,c.Place);
                     }
                     spot.x=met?0:i+1;
                     Venues[lot]=spot;
                 }
                 if(c.Shopping.Valid)Visit(i,c.Shopping,true);
-                if(c.LeisureTrip.Valid)Visit(i,c.LeisureTrip,false);
+                if(c.Leisure.Valid)Visit(i,c.Leisure,false);
                 if(i>0){
                     var p=People[i-1];
-                    if(p.Home==c.Home&&p.Age>=6&&p.ClinicAddress==0&&!p.RecoveryDay&&
-                        (p.Age<18)==(c.Age<18)&&p.StartMinute>=360&&c.StartMinute>=360)
+                    if(p.Home==c.Home&&p.Available&&
+                        (p.Age<18)==(c.Age<18)&&p.Start>=360&&c.Start>=360)
                         Meet(i,i-1,MeetingPlace.Home);
                 }
             }
-            // Clear only visited venues, even on a 512 x 512 map.
-            for(int i=0;i<Count;i++){
-                var c=People[i];
-                if(c.Daytime>=0)Venues[c.Daytime]=default;
-                if(c.Shopping.Valid)Venues[c.Shopping.Lot]=default;
-                if(c.LeisureTrip.Valid)Venues[c.LeisureTrip.Lot]=default;
+            while(lastVenue>0){
+                int lot=lastVenue-1;
+                lastVenue=Venues[lot].w;
+                Venues[lot]=default;
             }
         }
 
@@ -270,12 +332,12 @@ namespace Haven
 
         void Visit(int i,Outing visit,bool shop){
             int lot=visit.Lot;
-            var spot=Venues[lot];
+            var spot=Venue(lot);
             int j=(shop?spot.y:spot.z)-1;
             bool met=false;
             if(j>=0){
                 var p=People[j];
-                var prior=shop?p.Shopping:p.LeisureTrip;
+                var prior=shop?p.Shopping:p.Leisure;
                 if(Overlap(visit.Start,visit.End,prior.Start,prior.End)&&(p.Age<18)==(People[i].Age<18))
                     met=Meet(i,j,shop?MeetingPlace.Shopping:MeetingPlace.Leisure);
             }
@@ -284,7 +346,16 @@ namespace Haven
             Venues[lot]=spot;
         }
 
-        public void Mood(int i){
+    }
+
+    [BurstCompile]
+    internal struct MoodJob : IJobParallelFor
+    {
+        public NativeArray<Citizen> People;
+        [ReadOnly] public NativeArray<int4> Contacts;
+        [ReadOnly] public NativeList<SocialBond> Bonds;
+
+        public void Execute(int i){
             var c=People[i];
             var links=Contacts[i];
             int extra=0;

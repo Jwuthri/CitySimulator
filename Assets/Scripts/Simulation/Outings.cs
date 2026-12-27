@@ -69,13 +69,17 @@ namespace Haven
         JobHandle ScheduleOutings(int day,bool advance,int population,bool stable,JobHandle dependency)
         {
             if(!nearbyOutings.IsCreated)nearbyOutings=new NativeArray<int4>(map.Length,Allocator.Persistent);
+            if(!socialSchedules.IsCreated||socialSchedules.Length<population){
+                if(socialSchedules.IsCreated)socialSchedules.Dispose();
+                socialSchedules=new NativeArray<SocialSchedule>(residents.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            }
             if(population==0)return dependency;
             if(!stable){
                 dependency=new NearbyJob{
                     Map=map,Sites=sites,People=residents,Size=size,Options=nearbyOutings
                 }.Schedule(population,64,dependency);
             }
-            return new OutingJob{Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,
+            return new OutingJob{Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,
                 Route=route}.Schedule(population,128,dependency);
         }
     }
@@ -135,6 +139,7 @@ namespace Haven
         [ReadOnly] public NativeArray<ushort> Route;
         [ReadOnly] public NativeArray<int4> Options;
         public NativeArray<Citizen> People;
+        [WriteOnly] public NativeArray<SocialSchedule> Schedules;
         public int Day,Size;
 
         public void Execute(int index)
@@ -154,6 +159,7 @@ namespace Haven
                 if(leisure)c.parkVisit=Plan(c,park,false,math.hash(new uint2(seed,11)),c.shopVisit);
             }
             People[index]=c;
+            Schedules[index]=new SocialSchedule(c);
         }
 
         static int Choose(int first,int second,int workplace,uint seed)

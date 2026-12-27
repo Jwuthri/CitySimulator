@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 using static UnityEngine.Mathf;
@@ -7,6 +11,68 @@ using static Haven.Grid;
 
 namespace Haven
 {
+    public sealed partial class CitySim
+    {
+        // Passenger booking can change the length of a commute. Read the
+        // final schedule here, without copying every resident into Mono.
+        internal void IndexStreetTrips(StreetScheduleJob job){
+            job.people=residents;
+            job.count=living;
+            job.Run();
+        }
+    }
+
+    [BurstCompile(CompileSynchronously=true)]
+    internal struct StreetScheduleJob : IJob
+    {
+        internal const int Periods=48;
+        [ReadOnly] public NativeArray<Citizen> people;
+        public int count;
+        public bool hasParking;
+        public NativeList<ulong> masks;
+        public NativeList<int> drivers,indices;
+        public NativeArray<int> offsets;
+
+        // Each bit represents a half-hour in which a person could be on
+        // the street. Overlapping legs still create only one candidate.
+        static ulong Range(int start,int end){
+            int first=math.max(0,start/30),last=math.min(Periods-1,(end-1)/30);
+            if(last<first)return 0;
+            return (1UL<<(last+1))-(1UL<<first);
+        }
+        static ulong Visit(Outing o)=>o.Valid&&o.Walk>0?
+            Range(o.Depart,o.Start)|Range(o.End,o.Return):0;
+
+        public void Execute(){
+            drivers.Clear();
+            masks.ResizeUninitialized(count);
+            for(int b=0;b<Periods;b++)offsets[b]=0;
+            for(int i=0;i<count;i++){
+                var c=people[i];
+                ulong bits=Visit(c.Shopping)|Visit(c.LeisureTrip);
+                if(c.Commute!=0&&c.Daytime!=c.Home){
+                    if(hasParking&&c.Travel==TravelMode.Car)drivers.Add(i);
+                    bits|=Range(c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound,c.RoadArrival);
+                    bits|=Range(c.RoadDeparture,c.RoadDeparture+c.ReturnTime);
+                }
+                masks[i]=bits;
+                for(;bits!=0;bits&=bits-1)offsets[math.tzcnt(bits)]++;
+            }
+            // Prefix totals give the end of each bucket. Filling backwards
+            // leaves their starts in offsets and preserves population order,
+            // including tie breaks in the bounded street actor pool.
+            int end=0;
+            for(int b=0;b<Periods;b++){end+=offsets[b];offsets[b]=end;}
+            offsets[Periods]=end;
+            indices.ResizeUninitialized(end);
+            for(int i=count-1;i>=0;i--)
+                for(ulong bits=masks[i];bits!=0;bits&=bits-1){
+                    int b=math.tzcnt(bits);
+                    indices[--offsets[b]]=i;
+                }
+        }
+    }
+
     // One segment per booked departure. A journey retains this small buffer
     // for the lifetime of the pooled actor, including reversals and edits.
     internal struct RideSpan
@@ -250,7 +316,11 @@ namespace Haven
             }
         }
 
-        readonly List<int>[] periods=new List<int>[48],bands=new List<int>[48];
+        readonly List<int>[] bands=new List<int>[48];
+        NativeArray<int> periodOffsets=new NativeArray<int>(StreetScheduleJob.Periods+1,Allocator.Persistent);
+        NativeList<ulong> periodMasks=new NativeList<ulong>(Allocator.Persistent);
+        NativeList<int> periodIndices=new NativeList<int>(Allocator.Persistent);
+        NativeList<int> parkingDrivers=new NativeList<int>(Allocator.Persistent);
         readonly Journey[] pool=new Journey[Capacity];
         readonly Journey pin;
         readonly Dictionary<int,Journey> active=new Dictionary<int,Journey>(Capacity);
@@ -274,7 +344,7 @@ namespace Haven
             models=TransitModels.Build();
             for(int i=0;i<instances.Length;i++)instances[i]=new Matrix4x4[DrawCapacity+1];
             for(int i=0;i<pool.Length;i++)pool[i]=new Journey(passengers,parking);
-            for(int i=0;i<periods.Length;i++){periods[i]=new List<int>();bands[i]=new List<int>();}
+            for(int i=0;i<bands.Length;i++)bands[i]=new List<int>();
             boats=new Watercraft(sim.Tiles,material){Street=Street};
             Refresh();
         }
@@ -283,36 +353,18 @@ namespace Haven
         internal void EnsureDay(int routes){
             if(revision!=sim.Revision||network!=routes)IndexDay(routes);
         }
-        // One entry per active half hour, even when two different legs
-        // share a bucket. The daily index contains no per-agent path arrays.
-        void ReserveWalk(int index,int start,int end)
-        {
-            for(int k=Max(0,start/30);k<=Min(47,(end-1)/30);k++){
-                var bucket=periods[k];
-                if(bucket.Count==0||bucket[bucket.Count-1]!=index)bucket.Add(index);
-            }
-        }
-        void ReserveVisit(int index,Outing o)
-        {
-            if(!o.Valid||o.Walk<=0)return;
-            ReserveWalk(index,o.Depart,o.Start);
-            ReserveWalk(index,o.End,o.Return);
-        }
         void IndexDay(int routes)
         {
             revision=sim.Revision;network=routes;
             active.Clear();pin.id=0;scannedHour=-1;
             foreach(var j in pool)j.id=0;
-            foreach(var bucket in periods)bucket.Clear();
             Parking.Begin();
-            for(int i=0;sim.TryScheduled(i,out var c,out var member);i++){
-                ReserveVisit(i,c.Shopping);
-                ReserveVisit(i,c.LeisureTrip);
-                if(c.Commute==0||c.Daytime==c.Home)continue;
-                Parking.Request(c,member);
-                ReserveWalk(i,c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound,c.RoadArrival);
-                ReserveWalk(i,c.RoadDeparture,c.RoadDeparture+c.ReturnTime);
-            }
+            sim.IndexStreetTrips(new StreetScheduleJob{
+                masks=periodMasks,indices=periodIndices,offsets=periodOffsets,
+                hasParking=Parking.lots.Count!=0,drivers=parkingDrivers
+            });
+            foreach(int driver in parkingDrivers)
+                if(sim.TryScheduled(driver,out var c,out var member))Parking.Request(c,member);
             Parking.Finish();
         }
 
@@ -322,7 +374,10 @@ namespace Haven
         {
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;
             foreach(var group in bands)group.Clear();
-            foreach(int index in periods[Clamp((int)(hour*2),0,47)]){
+            int period=Clamp((int)(hour*2),0,StreetScheduleJob.Periods-1);
+            int end=periodOffsets[period+1];
+            for(int p=periodOffsets[period];p<end;p++){
+                int index=periodIndices[p];
                 if(!sim.TryScheduled(index,out var c,out _)||!StreetTrip(ref c,hour,out var a,out var b,out var t,out var outing))continue;
                 float dx=(a%N+(b%N-a%N)*t)*Size-target.x;
                 float dz=(a/N+(b/N-a/N)*t)*Size-target.z;
@@ -581,6 +636,8 @@ namespace Haven
 
         public void Dispose()
         {
+            periodOffsets.Dispose();periodMasks.Dispose();
+            periodIndices.Dispose();parkingDrivers.Dispose();
             lights?.Dispose();
             boats.Dispose();
             UnityEngine.Object.Destroy(platformMaterial);

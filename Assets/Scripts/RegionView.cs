@@ -50,7 +50,39 @@ namespace Haven
             for(int i=0;i<Count;i++)if(tiles[i].mapped)heights[i]=source.heights[i];
         }
         internal int hiddenLot=-1;
-        public void Invalidate(int tile)=>dirty[Chunk(tile)]=true;
+        // Keep the previous mesh when crossing a detail boundary. A short
+        // pan back or a wheel reversal then takes a mesh swap. Bound the
+        // extra GPU storage even if the camera traverses the whole map.
+        readonly Mesh[] previous=new Mesh[Chunks];
+        readonly byte[] previousDetail=new byte[Chunks];
+        readonly int[] age=new int[Chunks];
+        int stamp,retained;
+        const int RetainBytes=64*1024*1024;
+        static int MeshBytes(Mesh mesh)=>mesh.vertexCount*32+(int)mesh.GetIndexCount(0)*4;
+        void Forget(int i){
+            if(!previous[i])return;
+            retained-=MeshBytes(previous[i]);
+            Object.Destroy(previous[i]);previous[i]=null;
+        }
+        void Remember(int i){
+            Forget(i);
+            if(!meshes[i])return;
+            int cost=MeshBytes(meshes[i]);
+            if(cost>RetainBytes){Object.Destroy(meshes[i]);return;}
+            while(retained+cost>RetainBytes){
+                int oldest=-1;
+                for(int j=0;j<Chunks;j++)
+                    if(!ReferenceEquals(previous[j],null)&&(oldest<0||age[j]<age[oldest]))oldest=j;
+                if(oldest<0)break;
+                Forget(oldest);
+            }
+            previous[i]=meshes[i];previousDetail[i]=detail[i];age[i]=++stamp;
+            retained+=cost;
+        }
+        public void Invalidate(int tile){
+            int i=Chunk(tile);
+            dirty[i]=true;Forget(i);
+        }
         MeshFilter Create(string name,Material material){
             var go=new GameObject(name);go.transform.SetParent(root,false);
             go.AddComponent<MeshRenderer>().sharedMaterial=material;
@@ -60,7 +92,7 @@ namespace Haven
             Vector3 p=cam.transform.position;
             var aim=cam.transform.forward;
             var focus=p+aim*distance;
-            float budget=initial?float.PositiveInfinity:Time.realtimeSinceStartup+0.0026f;
+            double budget=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0017;
             float far=Min(12500,Max(2050,distance*1.16f+1800));
             int count=0;
             // Build the destination first after a cross-town camera jump.
@@ -101,16 +133,23 @@ namespace Haven
                     filters[i].gameObject.SetActive(true);shown[i]=true;
                 }
                 if(detail[i]==lod&&!dirty[i])continue;
-                if(!dirty[i]&&!initial && count>0&&(count>=10||Time.realtimeSinceStartup>budget))continue;
+                if(!dirty[i]&&previousDetail[i]==lod&&previous[i]){
+                    var restore=previous[i];previous[i]=null;retained-=MeshBytes(restore);
+                    Remember(i);
+                    meshes[i]=restore;detail[i]=(byte)lod;filters[i].sharedMesh=restore;
+                    continue;
+                }
+                if(!dirty[i]&&!initial && count>0&&(count>=10||Time.realtimeSinceStartupAsDouble>budget))continue;
                 if(!filters[i])filters[i]=Create("Map district "+i,finish);
                 else if(!shown[i])filters[i].gameObject.SetActive(true);
+                if(dirty[i]){if(meshes[i])Object.Destroy(meshes[i]);}
+                else Remember(i);
                 detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
                 geometry.Clear();geometry.low=lod!=1;
                 foreach(var f in source.regions[i]){
                     if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
                     Emit(geometry,f,lod);
                 }
-                if(meshes[i])Object.Destroy(meshes[i]);
                 Mesh m=geometry.Bake();m.UploadMeshData(true);
                 filters[i].sharedMesh=meshes[i]=m;
                 count++;
@@ -118,6 +157,7 @@ namespace Haven
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
+            foreach(Mesh m in previous)if(m)Object.Destroy(m);
             foreach(Mesh m in meshes)if(m)Object.Destroy(m);
             foreach(var train in platforms)if(train!=null)Object.Destroy(train.carriage);
             if(landmark)Object.Destroy(landmark);
