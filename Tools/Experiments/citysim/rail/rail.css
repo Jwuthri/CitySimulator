@@ -238,3 +238,33 @@ table button {
   cursor: pointer;
   color: var(--teal);
 }
+#impact .grid {
+  display: block;
+}
+#impact .grid table {
+  font-size: 13px;
+}
+#impact :is(th, td) {
+  padding-inline: 6px;
+}
+@media (min-width: 1100px) {
+  #impact .grid {
+    display: grid;
+    grid-template-columns: 38fr 62fr;
+  }
+}
+@media (max-width: 760px) {
+  #impact table {
+    table-layout: fixed;
+    white-space: normal;
+    font-size: 12px;
+  }
+  #impact :is(th, td) {
+    font-size: 12px;
+    padding-inline: 3px;
+    overflow-wrap: anywhere;
+  }
+  #impact :is(th, td):first-child {
+    width: 33%;
+  }
+}
