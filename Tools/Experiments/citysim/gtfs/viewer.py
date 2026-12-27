@@ -218,7 +218,11 @@ def serve(network, port=8765, launch=False):
             self.send_response(code)
             self.send_header("Content-Type", mimetype)
             if zipped:
-                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+                if "gzip" in self.headers.get("Accept-Encoding", ""):
+                    self.send_header("Content-Encoding", "gzip")
+                else:
+                    body = gzip.decompress(body)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()

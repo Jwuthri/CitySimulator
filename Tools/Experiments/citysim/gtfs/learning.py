@@ -93,6 +93,15 @@ class Workdays:
         self.road_cap = np.maximum(150, self.road_base.max(axis=1, keepdims=True) / 0.85)
         self.background_delay = self._delay(self.road_base)
         self.route_count = len(n.routes)
+        self.interventions = []
+
+    def change_capacity(self, overrides):
+        """Adjust supply from tomorrow without erasing what riders learned."""
+        merged = {**self.config["overrides"], **overrides}
+        self.cap = capacities(self.n, merged)
+        self.limit = self.cap[self.lines]
+        self.interventions.append({"day": len(self.steps) + 1, "overrides": dict(overrides)})
+        self.config["overrides"] = merged
 
     def _delay(self, loads):
         # Illustrative congestion curve, expressed as excess fraction of driving time.
@@ -200,7 +209,9 @@ class Workdays:
             self.fixed_arrival = arrival.copy()
         actual = arrival >= 0
         paired = actual & (self.fixed_arrival >= 0)
-        paired_seconds = self.fixed_arrival[paired] - arrival[paired]
+        arrival_gain = self.fixed_arrival[paired] - arrival[paired]
+        # Changing departure time can move arrival without saving any travel.
+        travel_gain = arrival_gain + start[paired] - p.requests[paired, 4]
         transit = chosen < WALK
         count = lambda mask: int(np.count_nonzero(mask)) * w
         mode = m.mode[k]
@@ -230,9 +241,9 @@ class Workdays:
             mean_wait=mean(wait[actual & transit]),
             mean_travel=mean((arrival - start)[actual]),
             late_hours=round(float((arrival[late] - m.target[late]).sum()) * w / 3600, 2),
-            saved_hours=round(float(paired_seconds.sum()) * w / 3600, 2),
-            improved=count(paired_seconds > 0),
-            worse=count(paired_seconds < 0),
+            saved_hours=round(float(travel_gain.sum()) * w / 3600, 2),
+            improved=count(arrival_gain > 0),
+            worse=count(arrival_gain < 0),
             recovered=count(actual & (self.fixed_arrival < 0)),
             lost=count(~actual & (self.fixed_arrival >= 0)),
             changed=count(chosen != 0),
@@ -280,7 +291,13 @@ class Workdays:
                 "target",
             )
         }
-        meta = {"version": 1, "config": self.config, "plan": self.p.meta, "road_hash": self.road_hash}
+        meta = {
+            "version": 1,
+            "config": self.config,
+            "plan": self.p.meta,
+            "road_hash": self.road_hash,
+            "interventions": self.interventions,
+        }
         np.savez(
             d / "state.npz",
             meta=json.dumps(meta),
@@ -314,6 +331,7 @@ class Workdays:
         return {
             "meta": self.p.meta,
             "config": self.config,
+            "interventions": self.interventions,
             "days": [s["summary"] for s in self.steps],
             "lines": lines,
         }
@@ -326,6 +344,7 @@ class Workdays:
             if meta["version"] != 1 or meta["plan"] != p.meta:
                 raise ValueError("Different journey plan or checkpoint version")
             obj = cls(n, p, motorists, workers=workers, **meta["config"])
+            obj.interventions = meta.get("interventions", [])
             if meta["road_hash"] != obj.road_hash:
                 raise ValueError("Road demand changed")
             for key in (

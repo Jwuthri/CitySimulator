@@ -34,9 +34,11 @@ def run(n, p, motorists, output, *, days, source=None, options=None, workers=8, 
     if output.exists():
         raise FileExistsError("Choose a new experiment folder")
     if source is not None:
-        if options:
+        if set(options or {}) - {"overrides"}:
             raise ValueError("A checkpoint preserves its behavioral parameters")
         engine = Workdays.restore(n, p, motorists, source, workers=workers)
+        if options:
+            engine.change_capacity(options["overrides"])
     else:
         engine = Workdays(
             n, p, motorists, workers=workers, cache=load_cache(cache, p), **(options or {})

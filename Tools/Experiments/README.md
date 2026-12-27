@@ -1,5 +1,7 @@
 # Tidehaven experiment API
 
+For repeated workdays, learned route and mode choices, and congestion trends, see [adaptive commuter experiments](LEARNING.md).
+
 Run from the repository root on macOS with Python 3.10+ and the standard library. The Unity worker is a separate Mac build. Launch it through Python. The visual game, player saves, parking payments, camera and GPU rendering are outside this worker.
 
 For scheduled métro, RER, regional rail, tram and bus journeys across Île-de-France, see the [regional transit importer and explorer](TRANSIT.md). This optional Python module uses a separate timetable outside the Unity map and line limits. The synthetic reservation model and Paris corridor example below still use the Unity network.

@@ -137,7 +137,7 @@ class Menu:
             depart = np.clip(
                 self.target - duration - 300, p.requests[:, 4] - 1200, p.requests[:, 4] + 1200
             )
-            self.depart[:, option] = np.maximum(0, depart)
+            self.depart[:, option] = np.clip(depart, 0, 86399)
             self.arrival[:, option] = np.where(allowed, self.depart[:, option] + duration, -1)
             self.effort[:, option] = penalty
             self.mode[:, option] = MODES.index(mode)

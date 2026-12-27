@@ -1,5 +1,7 @@
 # Île-de-France morning passenger simulation
 
+For repeated workdays, learned route and mode choices, and congestion trends, see [adaptive commuter experiments](LEARNING.md).
+
 Open [Crowding](http://127.0.0.1:8765/#crowding) or use [ParisTransit.command](ParisTransit.command) and select **Crowding**. This is a weekday experiment in the regional research simulator. The Unity game and its local trip reservations operate separately.
 
 ## What you can inspect

@@ -267,7 +267,8 @@ async function showDiary() {
       esc(p.work) +
       '</h2><span class="pill">' +
       changes +
-      " routine changes</span></div>" +
+      (changes === 1 ? " routine change" : " routine changes") +
+      "</span></div>" +
       "<p>Target arrival " +
       p.target +
       ". Highlighted rows show switches. The score combines time, waiting, crowding and schedule penalties in equivalent minutes. Lower is better.</p>" +
