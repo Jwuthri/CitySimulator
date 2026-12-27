@@ -1,10 +1,21 @@
-# Tidehaven • Fusion Ramps 0.15.0
+# Tidehaven • Fusion 0.17.1
 
-**Fusion Plaza 0.17.0** combines indoor conversations, garages, signalized junctions and textured planting. Open [the Mac app](Build/Fusion-Plaza/Tidehaven.app) or [the playtest guide](Build/Fusion-Plaza/Tour.html). The [matching Unity source](Build/Fusion-Plaza/Tidehaven-Unity.zip) is a separate snapshot because work continues in this directory.
+The combined Mac build opens from **Build → Fusion-Master → Tidehaven.app**. To create it from a fresh checkout, see [Project and tests](#project-and-tests). You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
 
-Press **P → Busy floor**. Click a speaker to frame the conversation and **Chatting with** to switch people. Press **Space** to pause. The floor shows up to 32 other people. Conversations follow current occupancy and have no lasting effect on relationships. See [measurements and the intermittent shutdown issue](Build/Fusion-Plaza/PERFORMANCE.md).
+## Visit an occupied floor
 
-Open **Build → Fusion-Ramps → Tidehaven.app** on your Mac. This build was tested on Apple silicon. You start in Port Azure. **Space** pauses the game and **F1** opens the guide. To continue a previous Fusion city, press **F9**. If you played Streets or Atlas, use **Esc → Import Streets** or **Import Atlas** to bring a copy here.
+1. Press **P → Busy floor** in the starting city, or try **Cities → Original cities → Crossbay**. The shortcut finds an occupied floor at the current time. Leave the city running at **1×** to watch people move. Press **Space** to pause them.
+2. Click a person in 3D. The card shows their room, current activity, happiness and need. **Profile** opens their full record. **Follow** puts you in their assigned room with the other occupants. Click another room or **Wing** to start a walk.
+3. Choose **People** at the lower left to browse everyone scheduled on this floor. White dots on the plan show the people drawn in 3D. The gold dot tracks the person you are following. Scroll to zoom and hold **Q** or **E** to turn the camera.
+4. To choose a specific building, press **0**, click its roof and press **O**. Explore other floors or wings. Try a school at midday and an apartment building at night.
+
+The floor plan shows up to 32 other people on the current floor, subject to space around furnishings and the doorway. A room can have more people in its list than fit safely on screen. Their attendance comes from the daily schedule. Short walks and turns within the room are animated locally. The stairwell, elevator and passage follow one person at a time. The separate **Inside** activity close-up stays focused on that person.
+
+### Watch a conversation
+
+Click a person under a speech bubble to frame the pair. Their card shows who is speaking and listening. Click **Chatting with** to switch to their partner. Use **Space** to pause and **Q / E** to orbit. Close the card to return to the original view.
+
+People talk when their schedules put them in the same room and they can see each other nearby. These conversations play out on the visible floor. The selected tour leader follows the route you choose. Conversations leave friendships, finances and happiness scores unchanged.
 
 ## Watch rush hour
 
@@ -25,7 +36,7 @@ Save before switching cities. Open **Cities → Original cities → Crossbay →
 * **P → Visit wings** starts a round trip with an occupant. Watch them leave their room, take the lift to B1, cross the passage and come up in another wing. The tour returns to the starting room. Press **Space** to pause the city if you want to keep the next scheduled departure from interrupting your tour.
 * **P → Watch parking** advances city time to an upcoming arrival. Use it in the morning. It favors a driver going to another wing and a space away from the destination when one exists. Stay with the driver through the parking maneuver, the walk and the indoor trip. A building without painted parking has no such arrival.
 * **P → Follow transfer** follows a commute with changes between bus, regional train and metro.
-* Open [the screenshot guide](Build/Fusion-Ramps/Tour.html) or **Tour.html** beside the app to see each view.
+* Open [the screenshot guide](Build/Fusion-Master/Tour.html) or **Tour.html** beside the app to see each view.
 
 ## Watch a junction
 
@@ -56,7 +67,7 @@ The cutaway generates a plan from the building type, dimensions, height and wing
 
 The game connects wings with generated underground passages and short platform lifts. These are visible in cutaway. The stairs and elevator buttons control ordinary floor changes. Every wing drawn with the wing editor has a plan. Small patches of painted building surface can be too small to form a separate room. Mapped buildings can have up to six inferred sections within one footprint.
 
-The game animates one selected person indoors. Preview playback has its own controls. Scheduled entrances and exits synchronize with the city clock at the doorway. The camera switches between the street, cutaway and activity scenes. Parks, monuments, unfinished sites and transit stations do not all have playable interiors.
+You can follow one person through the building while other occupants walk and talk on the current floor. Preview playback has its own controls. Scheduled entrances and exits synchronize with the city clock at the doorway. The camera switches between the street, cutaway and activity scenes. Parks, monuments, unfinished sites and transit stations do not all have playable interiors.
 
 ## Take three rides with the same person
 
@@ -115,7 +126,7 @@ Press **0** and select a workplace. Click **Staff hired**, **Filled jobs** or **
 
 ### Managing a workplace
 
-Open **Build → Fusion-Management → Tidehaven.app**. Select **Team → employee → Manage** to preview satisfaction, daily resignation risk, shift output and the building estimate. **Apply** recalculates the current simulated day, including schedules and hospital queues. **Cancel** discards the draft.
+Select **Team → employee → Manage** to preview satisfaction, daily resignation risk, shift output and the building estimate. **Apply** recalculates the current simulated day, including schedules and hospital queues. **Cancel** discards the draft.
 
 - Pay changes range from −30% to +50% of standard salary in 5% steps. Standard pay includes grade and applicable shift premiums.
 - **Auto** uses the normal rota. Fixed eight-hour shifts start at midnight, 08:00 or 16:00 in hospitals and 06:00, 08:00 or noon elsewhere. Concentrating clinicians on one shift can leave another uncovered. Rooms still limit simultaneous treatments.
@@ -131,7 +142,7 @@ Shops and factories can fill up to 18 orders per effective shift, subject to sto
 
 ## Inspect staff and patient visits
 
-The tested healthcare build is in **Build → Fusion-Healthcare → Tidehaven.app**. Clinicians commuting across midnight walk or drive because transit bookings are limited to a single day.
+Clinicians commuting across midnight walk or drive because transit bookings are limited to a single day.
 
 Press **0** and select a hospital, medical center or clinic. Choose **Patient care & wait times**.
 
@@ -172,7 +183,7 @@ Press **0**, select a building and choose **Design wings → Paint site**. Paint
 - **Rectangle** fills between opposite corners. **Brush** draws a continuous line. **Fill open** applies the selected material across the free land while keeping buildings in place. Each stroke takes one undo step. Right-click during a drag to cancel it.
 - Check floor area, parking count and price before **Apply**. **Esc** discards the draft. **Lot options** returns to the wider improvement controls. Choosing a new layout preset replaces the entire custom design.
 
-Open **Build → Fusion-Ramps → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
+Open **Build → Fusion-Master → Tour.html** to see the additions and parking on a 3 × 3 hospital site.
 
 ## Watch someone take a trip
 
@@ -201,7 +212,7 @@ Save first, then choose **Cities → Real maps → Paris → Start**. Follow the
 
 ## Size a building
 
-Open **Build → Fusion-Ramps → Tour.html** for a walkthrough of building and expanding a hospital.
+Open **Build → Fusion-Master → Tour.html** for a walkthrough of building and expanding a hospital.
 
 Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. Set **Width** and **Depth** with the buttons, or drag between opposite corners anywhere on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. Click to repeat the size. Choose **Paint lots** to zone separate 1 × 1 buildings.
 
@@ -213,7 +224,7 @@ Press **0** and click a roof or any part of the lot. Select **Improve & expand**
 
 **Apply** charges the displayed total immediately. **Reset** discards the draft. Buildings awaiting development or under construction can change shape, with upgrades available after completion. A protected monument or shared fairground keeps its original shape. On imported maps, **Redevelop lot** replaces all mapped parts assigned to that address with one editable building. Check the proposal before choosing **Replace**.
 
-Fusion Concourse reads earlier Fusion saves and uses the same manual and automatic save slots. New saves include painted sites and require version 0.8.0 or newer. Close other running copies before playing.
+Fusion reads earlier Fusion saves and uses the same manual and automatic save slots. New saves include painted sites and require version 0.8.0 or newer. Close other running copies before playing.
 
 ## Choose a city
 
@@ -381,12 +392,18 @@ With the Unity Editor closed, run these from the project root.
 ./Tools/mac.sh build
 ./Tools/mac.sh wings
 ./Tools/mac.sh lots
+./Tools/mac.sh flow
+./Tools/mac.sh junction
+./Tools/mac.sh street
+./Tools/mac.sh plants
 ./Tools/mac.sh smoke
 ./Tools/mac.sh maps
 ./Tools/mac.sh play
 ```
 
-Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Ramps/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
+Set `UNITY_EDITOR` to override the editor path. **test** runs the editor checks, including independent rail and metro accounting, schedules, household finances and mixed-use employment. **build** creates the Mac player. **wings** checks a round trip and a parking arrival into another wing in Crossbay. **lots** checks painting, on-site and overflow parking, direct wing dragging, resizing, floor changes, preview, multi-tile construction, growth, selection, saves, demolition and undo with a temporary city. **smoke** runs the original-city tour, edits, passenger checks and save checks. **maps** runs the Atlas region tour and checks subway and regional passenger trips in Tokyo. The player tests use temporary saves and write results in `Build/Fusion-Master/`. The optional `-havenLegacyTest` argument to **smoke** accepts a version 0.1 save for a read-only import test.
+
+Run `./Tools/check-fusion.sh` for the entire sequence, including the load tests and screenshot capture. Python 3 generates the performance report from the logs. The player checks use a dedicated save directory. On macOS, some earlier garage test runs crashed in native code while exiting after completing the route. Check the exit status as well as the route log.
 
 For optional load tests, use `./Tools/mac.sh scale` for the editor simulation benchmark or `./Tools/mac.sh dense` after building for the Eastbank flyover. See [performance notes](PERFORMANCE.md).
 

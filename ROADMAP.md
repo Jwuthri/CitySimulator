@@ -2,11 +2,17 @@
 
 The goal is to make the effects of a city decision visible in a resident’s daily life and in the public budget. A useful test is to pick a worker, follow their commute, change a service, then check the same person’s travel time, household costs and workplace.
 
-## Fusion Concourse 0.13.0 • playable scope
+## Fusion 0.17.1 • playable scope
 
 | Area | What to try | What the game models |
 | --- | --- | --- |
 | Maps | Open Cities and switch between Real maps and Original cities | Seven offline city centers and nine original starts. Each uses 512 × 512 lots. |
+| Conversations | P → Busy floor, then click a speaker | Up to 32 visible neighbors, paired gestures, turn-taking, clickable partners and a schedule-based roster |
+| Junctions | Shift + L | Local traffic lights, pedestrian priority, queues and crosswalks |
+| Rush hour | Shift + T, then select a bus | Route congestion, bus queues, signal waits and arrival estimates |
+| Staffing | Team → employee → Manage | Contract pay, shifts, training, hiring, transfers and resignations |
+| Public garages | Parking → Floors | Paid spaces, bookings, ramps and stairs across up to eight levels |
+| Planting | Zoom into Port Azure | Textured foliage and grass with distance-based mesh detail |
 | Streets | Drag a straight road or click three points with R | Curves, junctions, bridges, traffic and access to utilities |
 | Buses | Press V and select a route | Eight loops with up to 24 stops each, fleets, fares, loads, route breaks and operating costs |
 | Atlas Rail | Press Y and choose Subway or Regional trains | Four subway lines S1–S4 and four regional lines R1–R4, up to 16 stations per line, service intervals, queues, fares and suspension |
@@ -60,11 +66,11 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 
 ## Proposed milestones
 
-The following work is planned beyond Fusion Concourse 0.13.0. Each milestone includes a way to judge progress.
+The following work is planned beyond Fusion 0.17.1. Each milestone includes a way to judge progress.
 
-1. **Follow a complete day.** Extend the two commute journeys with errands, shopping, appointments and leisure visits. Bring other occupants into the cutaway and model queues for the shared platform lifts. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
+1. **Follow a complete day.** Extend the two commute journeys with errands, shopping, appointments and leisure visits. Track recurring friendships and model queues for the shared platform lifts. Track one household from breakfast to bedtime and check each member’s location, activity and costs against their profile.
 2. **Handle service disruptions.** Model missed connections, rerouting while travelling and journeys with more than two changes. Test whether a delay shifts passengers to later departures without duplicating fares.
-3. **Improve roads and street scenes.** Add movable curve handles, lots facing curved streets, avenues, crossings, cycle paths, parking fees and intersection priorities. Give entrances and platform access points clearer geometry. Check sight lines and movement through a busy junction at walking height.
+3. **Improve roads and street scenes.** Add movable curve handles, lots facing curved streets, avenues, crossings, cycle paths, parking permits and editable intersection priorities. Give entrances and platform access points clearer geometry. Check sight lines and movement through a busy junction at walking height.
 4. **Deepen the housing market.** Add leases, listings, offers, moving costs, townhouses and social housing. Give relocating households a choice of homes. Compare vacancies, displacement, total travel costs and rent burdens after a year of assistance or new construction.
 5. **Explain growth and public services.** Add project histories, filters, district totals and spending comparisons. Introduce fire response, waste collection, emergency care, freight and trade. Test response times during a utility outage, then verify recovery after restoring service.
 6. **Expand the catalog.** Improve landmarks, parks and regional architecture. Candidates for additional extracts include Amsterdam, Rio de Janeiro, Singapore and Sydney. Keep source releases and attributions with each map. Validate coastlines, building links, routes and old saves before changing an existing extract.
