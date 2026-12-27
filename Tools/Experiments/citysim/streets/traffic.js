@@ -172,6 +172,11 @@ function render() {
         dot(a.slice(-2), "white", 3);
       }
     }
+  if (person) {
+    for (const a of person.paths[person.control[day].trace]) line(a, "#73eff0", 6);
+    for (const a of person.paths[person.feedback[day].trace]) line(a, "#ec98ff", 3);
+    for (const p of person.anchors) dot(p, "white", 5);
+  }
   if (street) {
     line(street.shape, "#0a2539", 10);
     line(street.shape, "#fff", 5);
@@ -462,6 +467,26 @@ function buses() {
   list("");
   $("#line").oninput = (e) => list(e.target.value.toLowerCase().trim());
 }
+function frame(a) {
+  if (a.length) {
+    let left = Infinity,
+      right = -Infinity,
+      top = Infinity,
+      bottom = -Infinity;
+    for (let i = 0; i < a.length; i += 2) {
+      left = Math.min(left, a[i]);
+      right = Math.max(right, a[i]);
+      top = Math.min(top, a[i + 1]);
+      bottom = Math.max(bottom, a[i + 1]);
+    }
+    cx = (left + right) / 2;
+    cy = (top + bottom) / 2;
+    scale = Math.max(
+      0.004,
+      Math.min(0.6, (width * 0.76) / (right - left || 1), (height * 0.56) / (bottom - top || 1)),
+    );
+  }
+}
 async function traceBus(i) {
   const key = ++selection;
   const r = data.lines[i];
@@ -471,24 +496,7 @@ async function traceBus(i) {
     if (key !== selection) return;
     bus = result;
     const a = bus.stops.flatMap((s) => s[3]);
-    if (a.length) {
-      let left = Infinity,
-        right = -Infinity,
-        top = Infinity,
-        bottom = -Infinity;
-      for (let i = 0; i < a.length; i += 2) {
-        left = Math.min(left, a[i]);
-        right = Math.max(right, a[i]);
-        top = Math.min(top, a[i + 1]);
-        bottom = Math.max(bottom, a[i + 1]);
-      }
-      cx = (left + right) / 2;
-      cy = (top + bottom) / 2;
-      scale = Math.max(
-        0.004,
-        Math.min(0.6, (width * 0.76) / (right - left || 1), (height * 0.56) / (bottom - top || 1)),
-      );
-    }
+    frame(a);
     setSlot(Math.floor((bus.depart - data.start) / data.bin));
     panel.innerHTML =
       '<button class="action" data-back="buses">← All lines</button>' +
@@ -577,6 +585,8 @@ function showPerson() {
   const p = person,
     ctrl = p.control[day],
     test = p.feedback[day];
+  frame([...p.anchors.flat(), ...p.paths[ctrl.trace].flat(), ...p.paths[test.trace].flat()]);
+  setSlot(Math.floor((test.depart - data.start) / data.bin));
   const arrival = (t) => (t >= 0 ? time(t) : t === -3 ? "Stranded" : "No route");
   const outcome = (v) => escape(v.path.join(" → ") || v.mode);
   const differences = p.feedback.map(
@@ -603,13 +613,15 @@ function showPerson() {
     "<h3>Day " +
     test.day +
     " · Control → with traffic</h3>" +
-    pair("Control trip", outcome(ctrl)) +
-    pair("With traffic", outcome(test)) +
+    pair('<i style="background:#269aa8"></i> Control trip', outcome(ctrl)) +
+    pair('<i style="background:#ce73e5"></i> With traffic', outcome(test)) +
     pair("Departure", time(ctrl.depart) + " → " + time(test.depart)) +
     pair("Arrival", arrival(ctrl.arrival) + " → " + arrival(test.arrival)) +
     pair("Platform wait", delay(ctrl.wait) + " → " + delay(test.wait)) +
     pair("Missed transfers", ctrl.missed + " → " + test.missed) +
-    "<p>Bars mark a different mode or plan. Select any day to inspect both trips. Rider IDs refer to synthetic representatives.</p>";
+    "<p>Bars mark different choices. White dots show synthetic endpoints. Lines show only planned car and bus paths over day " +
+    data.day +
+    " traffic.</p>";
   $("#lookup").onsubmit = (e) => {
     e.preventDefault();
     loadPerson($("#rid").value);

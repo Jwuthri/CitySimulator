@@ -40,25 +40,16 @@ namespace Haven
     internal partial struct ReservationJob
     {
         int Blocks(int a,int b)=>Abs(a%size-b%size)+Abs(a/size-b/size);
-        int Nearest(RunInfo line,int lot){
-            int best=-1,distance=11;
-            for(int i=0;i<line.stops;i++){
-                int d=Blocks(lot,calls[line.first+i].stop);
-                if(d<distance){distance=d;best=i;}
-            }
-            return best;
-        }
-
         // Probe both trains before claiming either seat. Commuters have priority.
-        internal bool MatchMetro(Citizen c,int member,ref MatchTrip trip){
+        internal bool MatchMetro(Citizen c,int member,int[] access,ref MatchTrip trip){
+            if(access==null)return false;
             for(int n=Passengers.M;n<Passengers.S&&n<services.Length;n++){
                 var line=services[n];
                 if(line.fleet==0)continue;
-                int to=Nearest(line,trip.lot);
-                if(to<0)continue;
-                int from=Nearest(line,c.Home);
-                if(from<0||from==to)continue;
-                int a=calls[line.first+from].stop,b=calls[line.first+to].stop;
+                int a=(access[c.Home*MetroNetwork.LineCount+n-Passengers.M]&524287)-1;
+                int b=(access[trip.lot*MetroNetwork.LineCount+n-Passengers.M]&524287)-1;
+                if(a<0||b<0||a==b)continue;
+                Stops(line,a,b,out int from,out int to);
                 if(Blocks(c.Home,a)+Blocks(trip.lot,b)>=Blocks(c.Home,trip.lot))continue;
                 float first=Access(c.Home,a),last=Access(trip.lot,b);
                 var there=Book(c,member,n,line,from,to,false,first,last,trip.arrive,true);
@@ -79,6 +70,20 @@ namespace Haven
     public sealed partial class CitySim
     {
         readonly List<int> matchIndices=new List<int>();
+        // Each resident takes one slot in the same gate curve used by the
+        // ledger. Unused slots remain available to visitors, even on reload.
+        readonly List<MatchTrip> gateSlots=new List<MatchTrip>();
+        void AllocateSlots(VenueEvent e){
+            gateSlots.Clear();
+            int arrive=e.Gates,leave=e.End;
+            for(int i=0;i<e.attendance;i++){
+                while(arrive<e.start&&e.Entered(arrive)<=i)arrive++;
+                while(leave<e.End+30&&e.attendance-e.Inside(leave)<=i)leave++;
+                int j=(int)(Geo.Hash((uint)(e.Seed+i))%(uint)(i+1));
+                gateSlots.Add(new MatchTrip{lot=e.lot,arrive=(ushort)arrive,leave=(ushort)leave});
+                var swap=gateSlots[j];gateSlots[j]=gateSlots[i];gateSlots[i]=swap;
+            }
+        }
         int MatchDistance(int home,int lot)=>Abs(home%size-lot%size)+Abs(home/size-lot/size);
         void BookFans(ReservationJob job){
             foreach(int i in matchIndices)if(i<living){var c=residents[i];c.match=default;residents[i]=c;}
@@ -86,18 +91,17 @@ namespace Haven
             foreach(var e in Events){
                 e.fans.Clear();e.drivers=e.walkers=e.riders=0;
                 if(!e.Football||!e.Today||living==0)continue;
+                AllocateSlots(e);
                 int start=(int)(Geo.Hash((uint)e.Seed)%(uint)living);
                 for(int k=0,chosen=0;k<Min(living,50000)&&chosen<e.attendance;k++){
                     int index=(start+k)%living;
                     var c=residents[index];
-                    if(c.match.mode!=0||c.Age<18||sites[c.Home].Group<=0||sites[c.Home].Group!=sites[e.lot].Group)continue;
+                    if(c.match.mode!=0||c.Age<18||sites[c.Home].Group<=0)continue;
                     int d=MatchDistance(c.Home,e.lot);
-                    uint h=Geo.Hash((uint)(c.Id+e.Seed));
-                    // Triangular arrival and departure windows peak around the gate rush.
-                    var t=new MatchTrip{lot=e.lot,arrive=(ushort)(e.Gates+2+h%21+(h>>8)%21),
-                        leave=(ushort)(e.End+1+(h>>16)%14+(h>>24)%14)};
+                    var t=gateSlots[chosen];
                     if(!c.FreeForMatch(t.arrive-3,t.leave+3))continue;
-                    if(d<7||!job.MatchMetro(c,index-sites[c.Home].Start,ref t)){
+                    if(d<7||!job.MatchMetro(c,index-sites[c.Home].Start,MetroAccess,ref t)){
+                        if(sites[c.Home].Group!=sites[e.lot].Group)continue;
                         bool drive=d>7&&d<180&&c.Travel!=TravelMode.Car;
                         if(!drive&&d>36)continue;
                         t.mode=drive?TravelMode.Car:TravelMode.Walk;
@@ -110,7 +114,6 @@ namespace Haven
         }
 
         internal void RequestFanParking(ParkingBook parking){
-
             foreach(int i in matchIndices){
                 var c=residents[i];
                 if(c.match.mode==TravelMode.Car)parking.Request(c.ForMatch(),i-sites[c.Home].Start,true);
@@ -133,6 +136,10 @@ namespace Haven
                 if(t.mode==TravelMode.Car)e.drivers++;
                 else if(t.mode==TravelMode.Metro)e.riders++;
                 else e.walkers++;
+            }
+            if(matchIndices.Count>0){
+                approaches.Clear();
+                foreach(var e in Events)if(e.Today)RouteCrowd(e);
             }
         }
     }

@@ -19,6 +19,14 @@ namespace Haven
 
     public sealed partial class Mayor
     {
+        void ScheduleFixture(string json,int lot){
+            var f=JsonUtility.FromJson<HomeFixture>(json);
+            if(f==null||!f.Valid)throw new InvalidDataException();
+            f.day=wallet.Day+1;f.lot=lot;
+            wallet.fixture=f;
+            sim.Refresh();
+        }
+
         void FixtureControl(VenueEvent e,float x,float y){
             var r=R(x,y,316,30);
             if(e.fixture!=null){
@@ -35,12 +43,8 @@ namespace Haven
             if(!File.Exists(path)){Notify("Run Tools/fixture.py first to import a game");return;}
             try{
                 if(new FileInfo(path).Length>4096)throw new InvalidDataException();
-                var f=JsonUtility.FromJson<HomeFixture>(File.ReadAllText(path));
-                if(f==null||!f.Valid)throw new InvalidDataException();
-                f.day=wallet.Day+1;f.lot=e.lot;
-                wallet.fixture=f;
-                sim.Refresh();
-                Notify("Booked tomorrow at "+ClockText(f.minute));
+                ScheduleFixture(File.ReadAllText(path),e.lot);
+                Notify("Booked tomorrow at "+ClockText(wallet.fixture.minute));
             }catch(Exception ex)when(ex is IOException||ex is ArgumentException||ex is UnauthorizedAccessException||ex is InvalidDataException){
                 Notify("Check fixture.json · kickoff must be 09:00 to 20:00");
             }

@@ -34,6 +34,7 @@ class TrafficView:
         self.right, self.bottom = np.maximum(a, b).T.copy()
         self.buses = None
         self.lag = None
+        self.driving = None
         self.hot = np.max(self.x.test - self.x.base, axis=1)
         self.peak = np.argmax(self.x.test - self.x.base, axis=1)
         self.rank = np.argsort(-self.hot)
@@ -158,6 +159,7 @@ class TrafficView:
         i = next(r["i"] for r in self.n.routes if r["id"] == route and r["mode"] == "bus")
         if self.buses is None:
             self.buses = read(self.folder / "buses.npz")
+        if self.lag is None:
             with np.load(self.folder / "impact/people.npz") as z:
                 self.lag = z["lag"]
         g = plans.graph
@@ -199,9 +201,36 @@ class TrafficView:
                 raise ValueError("Unknown bus line") from None
         raise ValueError("Unknown traffic query")
 
+    def commute_path(self, plans, who, legs, driving):
+        """Only show assigned street paths. Avoid straight-line substitutes."""
+        parts = []
+        if driving:
+            if self.driving is None:
+                self.driving = read(self.folder / "driving.npz")
+            d = self.driving
+            i = d.row[len(d.depart) + who]
+            edges = d.path[d.ptr[i] : d.ptr[i + 1]]
+            if len(edges):
+                parts.append(np.concatenate([self.path(e) for e in edges]).ravel().tolist())
+        if len(legs):
+            g = plans.graph
+            if self.buses is None:
+                self.buses = read(self.folder / "buses.npz")
+            b = self.buses
+            for enter, exit_row, _ in legs:
+                if self.n.routes[g[enter, 5]]["mode"] != "bus":
+                    continue
+                rows = np.flatnonzero(g[:, 4] == g[enter, 4])
+                for row in rows:
+                    if g[enter, 7] <= g[row, 7] <= g[exit_row, 7] and b.key[row] >= 0:
+                        k = b.key[row]
+                        edges = b.path[b.ptr[k] : b.ptr[k + 1]]
+                        parts.append(np.concatenate([self.path(e) for e in edges]).ravel().tolist())
+        return parts
+
     def person(self, plans, who):
         """Observe both saved branches without advancing either simulation."""
-        from ..gtfs.choices import MODES, OPTIONS
+        from ..gtfs.choices import CAR, MODES, OPTIONS
 
         info = self.info()
         root = self.folder / "impact"
@@ -230,6 +259,8 @@ class TrafficView:
         zones = json.loads((self.folder.parent / "demand/zones.json").read_text())
         home, work = plans.requests[who, :2]
         result.update(id=who, home=zones[str(home)]["name"], work=zones[str(work)]["name"])
+        result["anchors"] = screen(plans.points[plans.requests[who, 2:4]]).tolist()
+        result["paths"] = {}
         for side in ("control", "feedback"):
             entries = []
             with np.load(root / side / "state.npz") as z:
@@ -244,9 +275,15 @@ class TrafficView:
                 day = row[side]["day"]
                 obs = np.load(root / side / f"day-{day:04d}.npy", mmap_mode="r")[who]
                 k = int(obs["choice"])
+                name = f"{side}-{k}"
+                if name not in result["paths"]:
+                    result["paths"][name] = self.commute_path(
+                        plans, who, legs[first[k] : last[k]], k == CAR
+                    )
                 entries.append(
                     {
                         "day": day,
+                        "trace": name,
                         "mode": MODES[mode[k]],
                         "choice": OPTIONS[k],
                         "depart": int(depart[k]),

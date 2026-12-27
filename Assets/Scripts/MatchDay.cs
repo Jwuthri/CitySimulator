@@ -149,7 +149,7 @@ namespace Haven
                 var mode=i==0?TravelMode.Walk:i==1?TravelMode.Car:TravelMode.Metro;
                 int count=i==0?e.walkers:i==1?e.drivers:e.riders;
                 var r=R(x+i*107,y+457,102,32);
-                if(r.Contains(mouseUI))tip="Follow a fan by "+mode+" · advances city time if needed";
+                if(r.Contains(mouseUI))tip="Follow a fan · advances city time to the next trip if needed";
                 if(Button(r,mode+"  "+count)&&!FollowFan(e,mode,m))Notify("No more "+mode+" trips today");
             }
             FixtureControl(e,x,y+496);
@@ -165,7 +165,7 @@ namespace Haven
                 if(now>=t.Return)continue;
                 bool returning=now>=t.arrive;
                 float time=Max(now,(returning?t.leave:t.Depart)+.1f);
-                if(time>=best)continue;
+                if(time>=best||!traffic.AtTime(c,time/60,FastRouteRevision,out _))continue;
                 best=time;fan=c;back=returning;
             }
             if(best>=1440)return false;

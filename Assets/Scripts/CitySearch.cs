@@ -108,7 +108,7 @@ namespace Haven
                 case "working":return !traveling&&lot==c.Work&&c.Working((int)(hour*60));
                 case "sleeping":return c.Activity(hour)=="Sleeping";
                 case "shopping":return c.Activity(hour)=="Shopping"&&!CityPlaces.Dining(c,hour,tiles);
-                case "walking":return c.OutingTrip(hour,out _,out _,out _)||traveling&&c.Travel==TravelMode.Walk;
+                case "walking":return c.OutingTrip(hour,out _,out _,out _)||traveling&&c.ForTrip(hour).Travel==TravelMode.Walk;
                 default:return true;
             }
         }

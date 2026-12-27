@@ -43,6 +43,7 @@ namespace Haven
         }
         internal void Schedule(int id,Tile t,int date,int road,int residents,int eventLots,HomeFixture imported=null){
             lot=id;day=date;design=t.design;front=road;
+            fans.Clear();drivers=riders=walkers=0;
             interval=Football?3:design==5?2:1;
             start=Football?1080:design==5?1140:design==6?1110:design==7?1200:840;
             fixture=Football&&imported!=null&&imported.lot==id&&imported.day>=date&&imported.Valid?imported:null;
@@ -114,8 +115,9 @@ namespace Haven
             // Fan out only on connected road cells. Distance dissipates the
             // queue and transit connections reduce the share arriving by car.
             reached.Clear();reached.Add(e.front);reach.Enqueue((e.front,0));
-            float cars=e.attendance*(State.TransitPass ? .42f : .63f);
+            float cars=e.Visitors*(State.TransitPass ? .42f : .63f);
             if(Tiles[e.front].busMask!=0||Tiles[e.front].metroStop)cars*=.68f;
+            cars+=e.drivers;
             while(reach.Count>0){
                 var (road,depth)=reach.Dequeue();
                 if(!approaches.TryGetValue(road,out var links))approaches.Add(road,links=new List<(VenueEvent,float)>());

@@ -38,7 +38,7 @@ namespace Haven
                     int road=sim.Frontage(guest.Home);
                     if(road>=0&&Mathf.Abs(road%Grid.N-e.front%Grid.N)+Mathf.Abs(road/Grid.N-e.front/Grid.N)>18){far=road;break;}
                 }
-                Debug.Log($"QA stops {far} {e.front} {metro.Add(line,far)} {metro.Add(line,e.front)}");
+                if(metro.Add(line,far)!=null||metro.Add(line,e.front)!=null)Debug.LogError("Fan metro setup failed");
                 sim.Refresh();
             }
             OpenEvent(id);
@@ -120,6 +120,17 @@ namespace Haven
                 yield return photo("FullTime");
                 if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-eventFilm")>=0)
                     yield return FilmMatch(e);
+                ScheduleFixture(@"{""home"":""Seaside"",""away"":""Northside"",""minute"":660,""date"":""2034-06-07""}",id);
+                Save(true);FinishSave();
+                var saved=ReadSave(FileName(true));
+                using(var tomorrow=new CitySim(saved.tiles,Grid.N,saved.state)){
+                    tomorrow.Step();
+                    var next=tomorrow.EventAt(id);
+                    if(next?.fixture?.home!="Seaside"||next.fixture.away!="Northside"||next.start!=660||!next.Today)
+                        Debug.LogError("Imported fixture reload failed");
+                    else Debug.Log("QA fixture restored for tomorrow");
+                }
+                wallet.fixture=null;sim.Refresh();
             }
             Debug.Log($"QA event {e.design}: {e.attendance} paid, gate {e.attendance*e.price}, traffic {quiet} to {rush}");
             Close();localTime=8;
