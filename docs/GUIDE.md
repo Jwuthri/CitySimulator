@@ -2,7 +2,7 @@
 
 Everything you can do in the game, in detail. For an overview, setup and credits, see the [README](../README.md).
 
-The packaged release is **Build → Fusion-0.19.0 → Tidehaven.app** on the machine that built it. A local build writes to **Build → Fusion-Master → Tidehaven.app**. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
+The packaged release is **Build → Fusion-0.19.3 → Tidehaven.app** on the machine that built it. A local build writes to **Build → Fusion-Master → Tidehaven.app**. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
 
 ## Contents
 
@@ -113,7 +113,7 @@ The **Esc** menu shows import buttons when matching files exist. Import tries th
 
 **Check a delay.** Open **Waiting** for undeveloped zones. Select a lot to see what to change. Road access, spare electricity, water and demand are specific to the street network. New zones need at least two days of review. Eligible lots have a daily chance to attract a developer. A start date is never guaranteed.
 
-**Try a large city.** Save your city first. Choose **Cities → Original cities → Eastbank**, pick **100k**, **250k** or **500k**, and click **Start Eastbank**. The starting city has four Streets Metro lines and eight active bus routes. Press **V** to inspect the routes and **P** to meet commuters. Eastbank uses the same simulation as a small town, so occupancy changes as soon as the city runs.
+**Try a large city.** Save your city first. Choose **Cities → Original cities → Eastbank**, pick **100k**, **250k**, **500k** or **1M**, and click **Start Eastbank**. The starting city has four Streets Metro lines and eight active bus routes. Press **V** to inspect the routes and **P** to meet commuters. Eastbank uses the same simulation as a small town, so occupancy changes as soon as the city runs.
 
 ### Watch a neighborhood grow
 
@@ -498,7 +498,7 @@ In Fusion 0.18.4, cities with 12,000 or more residents can run population jobs w
 
 Run `./Tools/mac.sh calendar` after building to check 44 midnight transitions against synchronous playback. It compares daily totals and a digest of every booked trip, including seats and boarding times.
 
-Press **F3** to toggle a graph of the last 120 frame times. A lower P95 means fewer slow frames. **Day on main** measures the time the main thread spent scheduling and publishing the last day, including any time waiting for workers. A dash means Unity did not supply a timing. The memory figure covers Unity allocations. See [Fusion 0.19](../FUSION-019.md) for the test conditions.
+Press **F3** to toggle a graph of the last 120 frame times. A lower P95 means fewer slow frames. **Day on main** measures the time the main thread spent scheduling and publishing the last day, including any time waiting for workers. A dash means Unity did not supply a timing. The memory figure covers Unity allocations. See [Fusion 0.19.3](../FUSION-0193.md) for the test conditions.
 
 For a large-city test, select **Cities → Original cities → Eastbank**. Turn on **Fast days** and choose **8×**. Watch the date, construction progress and population as the city grows. Switch **Fast days** off to follow individual journeys at street level.
 

@@ -31,7 +31,15 @@ These textures are from [Poly Haven](https://polyhaven.com/license) under CC0. T
 - [Island Tree 01](https://polyhaven.com/a/island_tree_01) supplies leaf color and opacity for the baked branch in ParkBranch.png.
 - [Jolcham Oak Bark 01](https://polyhaven.com/a/jolcham_oak_bark_01) supplies ParkBark.png.
 - [Shrub 04](https://polyhaven.com/a/shrub_04) supplies the leaves baked into GardenHedge.png.
-- [Grass Ground](https://polyhaven.com/a/grass_ground) supplies GardenGrass.jpg.
+- [Grass Ground](https://polyhaven.com/a/grass_ground) supplies GardenGrass.jpg and MeadowSlope.jpg.
+- [Asphalt 04](https://polyhaven.com/a/asphalt_04) supplies AggregateSlope.jpg.
+- [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) supplies PaverSlope.jpg.
+
+## Ground and daylight
+
+The three slope textures are Poly Haven's 1K OpenGL normal maps, imported as linear data with mipmaps. Ground.cginc uses the same projection as each color map, including the rotated asphalt grain. Detail fades between 15 and 60 metres from the camera and switches off in the faster graphics mode. A coarse sample of the lawn breaks up the repeating fine texture across lots. Tree branches use their existing vertex colors for inner shade. Geometry budgets, mesh switching distances and shadow atlas sizes stay unchanged.
+
+The finish pass uses four opposed depth pairs at rest and three while panning above street level. The daytime curve skips planning and transit colors. Compare the street and garden with `Tools/mac.sh plants` and check the three sky conditions with `Tools/mac.sh skyline`. For a full-resolution moving camera test use `-batchmode -havenDense -havenRender -havenPan` on the Mac player.
 
 ## Port Azure measurements
 
