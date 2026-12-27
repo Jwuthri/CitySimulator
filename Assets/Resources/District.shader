@@ -56,10 +56,26 @@ SubShader {
             o.pos=mul(UNITY_MATRIX_VP,float4(o.wp,1));
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
-            // Dynamic meshes reserve two non-emissive alpha bytes for finishes.
-            // District surface tags have their own decoder below.
-            #if !defined(URBAN_SURFACES)
-            if(abs(v.color.a*255-2.5)<.75)o.tint.a=1-round(v.color.a*255);
+            // Bake the sky and road response into the interpolated coat.
+            // Only instanced actors use the two reserved finish bytes.
+            #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
+            half finish=round(v.color.a*255);
+            UNITY_BRANCH if(finish==2 || finish==3){
+                half3 view=normalize(_WorldSpaceCameraPos.xyz-o.wp);
+                half3 ray=reflect(-view,o.norm);
+                half rim=1-saturate(dot(view,o.norm));
+                half sky=smoothstep(.04h,.33h,ray.y+.13h*ray.x);
+                half3 env=lerp(half3(.074,.09,.114),half3(.5,.64,.75),sky);
+                half highlight=pow(saturate(dot(ray,_WorldSpaceLightPos0.xyz)),48);
+                if(finish==3){
+                    o.tint.rgb=lerp(o.tint.rgb,env,.31h+.4h*rim*rim);
+                }else{
+                    o.tint.rgb*=.88h+.07h*sky;
+                    o.tint.rgb+=env*(.09h+.22h*rim*rim);
+                }
+                o.tint.rgb+=highlight*.5h;
+                o.tint.a=0;
+            }
             #endif
             #ifdef URBAN_SURFACES
             // Unpack the block's color stream once per vertex. No extra mesh channel.
@@ -106,28 +122,7 @@ SubShader {
                 color=urbanPane(color,i.surface,i.wp,n,glow);
             else
             #endif
-            if(glow<0){
-                // Analytic sky, buildings and road reflected in the clear coat.
-                // No extra reflection capture, material split or texture fetch.
-                half3 v=normalize(_WorldSpaceCameraPos.xyz-i.wp);
-                half3 r=reflect(-v,n);
-                half f=1-saturate(dot(v,n));
-                half skyline=smoothstep(.08h,.105h,r.y+.17h*r.x-.085h*r.z);
-                half3 env=lerp(half3(.085,.105,.126),half3(.48,.61,.73),skyline);
-                env+=half3(.19,.18,.15)*smoothstep(.34h,.91h,r.y);
-                half spec=pow(saturate(dot(r,_WorldSpaceLightPos0.xyz)),64)*shadow;
-                half clear=1-_Night;
-                if(glow< -1.5h){
-                    half lane=smoothstep(-.14h,-.07h,r.y)-smoothstep(-.06h,.01h,r.y);
-                    color=lerp(color,env+lane*.08h,(.26h+.36h*f*f)*clear);
-                }else{
-                    color*=.92h+.08h*skyline;
-                    color+=env*(.06h+.23h*f*f)*clear;
-                }
-                color+=half3(.82,.72,.55)*spec*clear;
-                glow=0;
-            }
-            else if(pane>.01){
+            if(pane>.01){
                 half3 v=normalize(_WorldSpaceCameraPos.xyz-i.wp);
                 half3 reflected=reflect(-v,n);
                 half rim=1-saturate(dot(v,n));

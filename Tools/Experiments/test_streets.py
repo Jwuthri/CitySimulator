@@ -170,3 +170,37 @@ class Queues(unittest.TestCase):
                 self.assertEqual(after[2][1], 1)
                 self.assertEqual(after[0][1] - base[0][1], 600)
                 self.assertGreaterEqual(after[4].min(), 0)
+
+
+class SavedExperiment(unittest.TestCase):
+    """Check the local paired results when a street run is available."""
+
+    def test_accounting_and_fixed_first_day(self):
+        import json
+
+        from citysim.gtfs.choices import CAR
+        from citysim.streets import ROOT
+
+        run = ROOT / "impact"
+        if not (run / "report.json").is_file():
+            self.skipTest("No local street results")
+        d = json.loads((run / "report.json").read_text())
+        weight = d["paths"]["weight"]
+        with np.load(run / "people.npz") as z:
+            self.assertEqual(d["added_car_trips"], int((z["choice"] == CAR).sum()) * weight)
+            self.assertEqual(d["background"], len(z["driver_delta"]) * weight)
+            self.assertAlmostEqual(d["seconds"], float(z["driver_delta"].mean()), places=2)
+            for side in ("before", "after"):
+                self.assertEqual(d[side]["missed"], int((z["missed_" + side] > 0).sum()) * weight)
+            self.assertTrue(np.all(z["lag"] >= 0))
+        self.assertEqual(d["late_trips"], sum(r["late"] for r in d["lines"]))
+        if d["days"]:
+            self.assertEqual(d["days"][0]["choices"], 0)
+        for row in d["days"]:
+            self.assertEqual(
+                row["feedback"]["added_car_trips"] - row["control"]["added_car_trips"],
+                row["to_car"] - row["from_car"],
+            )
+            for side in ("control", "feedback"):
+                x = row[side]
+                self.assertEqual(x["requests"], x["arrived"] + x["stranded"] + x["no_route"])

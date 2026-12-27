@@ -368,7 +368,42 @@ namespace Haven
             Box(0,.085f,1.9f,half*2,.023f,3.84f,C(0x30343a));
             Box(0,1.99f,3.88f,half*2,4,.13f,C(0x151b20));
             Box(0,4.16f,1.95f,half*2+1.9f,.62f,4.08f,stone);
-            Box(0,4.53f,1.95f,half*2+2.12f,.15f,4.29f,C(0xc2b59e));
+            Box(0,4.53f,1.95f,half*2+2.12f,.15f,4.29f,C(0xb1a893));
+            // A planted bank hides the back of the short portal. The top
+            // blends into the park before the crossing footpaths.
+            var up=Vector3.up;
+            float w=half+.88f;
+            var top=mouth+up*4.62f+inward*.21f;
+            var lip=top;
+            top+=inward*3.89f;
+            g.Quad(lip-side*w,top-side*w,top+side*w,lip+side*w,Surface(0x698c49,Lawn));
+            var toe=mouth+inward*6.35f+up*.049f;
+            g.Quad(top-side*w,toe-side*w,toe+side*w,top+side*w,Surface(0x698c49,Lawn));
+            for(int j=-1;j<=1;j+=2){
+                var a=lip+side*(j*w);
+                var b=toe+side*(j*w);
+                var c=mouth+side*(j*(w+3.15f))+up*.053f;
+                var d=c+inward*6;
+                if(j<0)g.Quad(c,d,b,a,Surface(0x688e48,Lawn));
+                else g.Quad(a,b,d,c,Surface(0x688e48,Lawn));
+                if(g.plants!=null&&lod==Close)
+                    for(int k=0;k<3;k++){
+                        var center=Vector3.Lerp(c,a,.19f+k*.236f)+inward*(1+k*.47f);
+                        g.plants.Shrub(g,center+up*.6f,new Vector3(1.15f,.91f,1.11f),(uint)(26+5*j+k));
+                    }
+            }
+            if(lod!=Far){
+                for(int j=0;j<12;j++){
+                    Vector3 Arch(int t,float scale){
+                        float angle=PI*t/12;
+                        return mouth+side*(Cos(angle)*half*scale)+up*(2.85f+Sin(angle)*1.03f*scale)-inward*.16f;
+                    }
+                    var a=Arch(j,1);var b=Arch(j+1,1);
+                    var c=Arch(j,1.12f);var d=Arch(j+1,1.12f);
+                    g.Quad(a,b,d,c,j%2==0?C(0xa89c88):C(0xb9af99));
+                    g.Quad(b,a,a+up*(4.43f-a.y),b+up*(4.43f-b.y),stone);
+                }
+            }
             for(int s=-1;s<=1;s+=2){
                 Box(s*(half+.46f),1.92f,1.94f,.92f,3.9f,4.04f,stone);
                 if(lod==Far)continue;

@@ -1,5 +1,7 @@
 # Adaptive commuter experiments
 
+For regional road queues, bus delays and paired commuter decisions, see [Paris street traffic](TRAFFIC.md).
+
 Open [Commuter trends](http://127.0.0.1:8765/learning) while [ParisTransit.command](ParisTransit.command) is running. The **Network** tab compares learned choices with fixed routines. Choose a metric and move the slider to inspect earlier periods. **Week** averages five mornings and **Month** averages twenty. **Passenger diary** accepts any ID from the experiment. Rider 30 is a useful example of a departure change.
 
 ## What the experiment measures

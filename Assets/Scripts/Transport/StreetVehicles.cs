@@ -309,7 +309,7 @@ namespace Haven
             void Pane(int winding,Vector3 a,Vector3 b,Vector3 c,Vector3 d,bool front=false)
             {
                 var low=C(0x101a21,3);
-                var high=front?C(0x344552,3):C(0x25333e,3);
+                var high=front?C(0x495962,3):C(0x25333e,3);
                 if(winding>0)g.Quad(a,b,c,d,low,low,high,high);
                 else g.Quad(a,d,c,b,low,high,high,low);
             }
@@ -390,8 +390,23 @@ namespace Haven
                         Face(s,p,p1,j1,j,paint);
                         Face(s,q1,q,m,m1,paint);
                         Pane(s,p1,q1,m1,j1,s==1);
+                        if(s==1){
+                            for(int blade=-1;blade<=1;blade+=2){
+                                var left=Vector3.Lerp(p1,q1,blade<0?.028f:.49f);
+                                var right=Vector3.Lerp(p1,q1,blade<0?.45f:.921f);
+                                var offset=Vector3.forward*.011f;
+                                g.Beam(left+offset,right+offset+(m1-q1)*.078f,.017f,Rubber);
+                            }
+                        }
                         if(s==-1)g.Box(0,j.y-.012f,j.z-.008f,.436f,.041f,.026f,Brake);
                     }
+                }
+                // A pair of stamped hood creases follows the shoulder taper.
+                if(!commercial)for(int s=-1;s<=1;s+=2){
+                    var a=new Vector3(w*s*.61f,h+.004f,shape.front);
+                    var b=new Vector3(w*s*.49f,h+.004f,l-.46f);
+                    var dx=Vector3.right*(.019f*s);
+                    Face(s,a,b,b+dx,a+dx,shine);
                 }
                 float roofLength=shape.frontTop-shape.backTop;
                 float roofCenter=(shape.frontTop+shape.backTop)*.5f;
@@ -475,7 +490,11 @@ namespace Haven
                 float plateY=front?ride+.191f:Min(lightY-.168f,ride+.253f);
                 g.Box(0,plateY,z+sign*.073f,.392f,.129f,.039f,Black);
                 g.Box(0,plateY,z+sign*.097f,.366f,.107f,.018f,front?Chrome:C(0xffdb83));
-                g.Box(0,plateY,z+sign*.109f,.226f,.026f,.013f,Steel);
+                for(int k=-2;k<=2;k++){
+                    var p=new Vector3(.046f*k,plateY-.027f,z+sign*.11f);
+                    var dx=Vector3.right*(.021f*sign);
+                    g.Quad(p,p+dx,p+dx+Vector3.up*.054f,p+Vector3.up*.054f,Steel);
+                }
             }
 
             void Taxi()

@@ -61,6 +61,7 @@ namespace Haven
             g.CappedBox(.325f,0,2.42f,.81f,8.41f,.179f,.064f,paint);
             g.Box(0,1.07f,0,2.44f,.21f,8.44f,stripe);
             g.Box(0,1.81f,0,2.39f,1.28f,8.35f,Glass);
+            g.Box(0,1.674f,4.193f,.045f,1.045f,.018f,Dark);
             g.Box(0,2.51f,0,2.43f,.14f,8.43f,White);
             g.CappedBox(2.575f,0,2.45f,.261f,8.44f,.15f,.089f,paint);
             g.CappedBox(2.826f,0,2.25f,.104f,8.18f,.21f,.081f,White);
@@ -79,9 +80,9 @@ namespace Haven
                     g.Box(0,3.226f,-2.06f+j*.172f,1.28f,.024f,.098f,Steel);
             }
             // Tinted windscreen, twin wipers and a recessed destination board.
-            var sky=C(0x293c48,3);
+            var sky=C(0x50616a,3);
             var sill=C(0x101d25,3);
-            var lintel=C(0x293c48,3);
+            var lintel=C(0x4a626e,3);
             var baseLeft=new Vector3(-1.062f,1.164f,4.181f);
             var baseRight=new Vector3(1.062f,1.164f,4.181f);
             g.Quad(baseLeft,baseRight,baseRight+Vector3.up,baseLeft+Vector3.up,sill,sill,sky,sky);
@@ -96,7 +97,7 @@ namespace Haven
                 g.Quad(a,b,b+span,a+span,sill,lintel,lintel,sill);
                 g.Box(x,2.192f,0,.026f,.037f,7.91f,Steel);
                 g.Box(x,.476f,0,.049f,.081f,4.31f,Steel);
-                g.Beam(new Vector3(j*.5f-.387f,1.254f,4.203f),
+                g.Beam(new Vector3(j*.5f-.387f,1.254f,4.209f),
                        new Vector3(j*.5f+.36f,1.373f,4.203f),.036f,Dark);
                 g.Box(j*.85f,.73f,4.209f,.581f,.295f,.059f,Dark);
                 for(int k=-1;k<=1;k+=2) Wheel(g,.99f*j,2.62f*k,j);
@@ -158,7 +159,10 @@ namespace Haven
                 g.Quad(p,p+dx,p+dx+dy,p+dy,Dark);
             }
             g.Box(0,.68f,-4.219f,1.35f,.28f,.069f,Steel);
-            g.Box(0,.74f,4.214f,.54f,.18f,.06f,White);
+            g.Box(0,.74f,4.214f,.46f,.15f,.06f,Dark);
+            g.Box(0,.74f,4.248f,.411f,.115f,.018f,ny?C(0xd5aa53):White);
+            g.Box(0,.74f,4.259f,.283f,.036f,.008f,Steel);
+            g.Box(0,1.103f,4.236f,2.26f,.046f,.044f,Silver);
             g.Box(0,2.35f,4.19f,1.92f,.52f,.092f,Board);
             Number(g,index,new Vector3(-.69f,2.35f,4.236f),.176f,false);
             // Local +Z faces the viewer, so lettering advances toward -X.
@@ -167,8 +171,8 @@ namespace Haven
                 int glyph=Lot.SignGlyph(word[i]);
                 for(int p=0;p<15;p++){
                     if((glyph & (1<<(14-p)))==0)continue;
-                    var corner=new Vector3(.72f-(4*i+p%3)*.074f,2.514f-(p/3)*.068f,4.242f);
-                    var dx=Vector3.left*.065f;
+                    var corner=new Vector3(.81f-(4*i+p%3)*(ny?.065f:.074f),2.514f-(p/3)*.068f,4.242f);
+                    var dx=Vector3.left*(ny?.055f:.065f);
                     var dy=Vector3.down*.06f;
                     g.Quad(corner,corner+dx,corner+dx+dy,corner+dy,Amber);
                 }

@@ -1,5 +1,7 @@
 # Paris regional transit
 
+For regional road queues, bus delays and paired commuter decisions, see [Paris street traffic](TRAFFIC.md).
+
 Open [ParisTransit.command](ParisTransit.command) on macOS or visit [the local transit explorer](http://127.0.0.1:8765/) while it is running. The launcher uses Python 3.11+ and NumPy. If the local timetable is missing, it downloads and compiles it once. The explorer serves only on the loopback address.
 
 1. Choose a date and Paris local time. **Lines** shows the service day, direction, variants and route geometry. The background map uses representative paths to keep the view readable.

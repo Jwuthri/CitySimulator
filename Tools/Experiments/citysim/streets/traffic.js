@@ -442,7 +442,7 @@ function buses() {
     "<p>Trips at least a minute late at their last modeled stop. Select a line to trace its most delayed trip.</p>" +
     pair("Late bus trips", num(data.late_trips) + " / " + num(data.trips)) +
     pair("Riders missing a transfer", num(data.before.missed) + " → " + num(data.after.missed)) +
-    '<p>All transit riders · background → extra cars</p><input id="line" aria-label="Find a bus" placeholder="Find a bus line"><div id="routes"></div>';
+    '<p>All transit riders · background → extra cars. A transfer with no spare time can fail after a one-second delay.</p><input id="line" aria-label="Find a bus" placeholder="Find a bus line"><div id="routes"></div>';
   function list(q) {
     $("#routes").innerHTML =
       data.lines
@@ -662,7 +662,11 @@ async function start() {
     ) +
     metric("Existing drivers", signed(d.seconds) + " s", "Mean added driving time") +
     metric("Bus trips ≥ 1 min late", num(d.late_trips), "Of " + num(d.trips) + " scheduled trips") +
-    metric("Missed transfers", signed(d.after.missed - d.before.missed), "Net change in riders affected");
+    metric(
+      "Riders missing transfers",
+      signed(d.after.missed - d.before.missed),
+      "Net change in riders affected",
+    );
   $("#notes").innerHTML =
     "<p>Simulated weekday morning · " +
     escape(d.date) +

@@ -1,5 +1,7 @@
 # Tidehaven experiment API
 
+For regional road queues, bus delays and paired commuter decisions, see [Paris street traffic](TRAFFIC.md).
+
 For repeated workdays, learned route and mode choices, and congestion trends, see [adaptive commuter experiments](LEARNING.md).
 
 Run from the repository root on macOS with Python 3.10+ and the standard library. The Unity worker is a separate Mac build. Launch it through Python. The visual game, player saves, parking payments, camera and GPU rendering are outside this worker.
