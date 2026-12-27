@@ -106,7 +106,7 @@ namespace Haven
         {
             Counters[4] = 0; // occupied and zoned lots
             Counters[5] = 1; // utility and employment districts
-            Counters[7] = 0; // player-maintained streets
+            Counters[7] = 0; // monthly street maintenance
             Districts[0] = Map.Length + 1; // inherited municipal grid
             for (int i = 0; i < Map.Length; i++)
                 Sites[i] = new Site { Front = -1, WorkDistance = 50 };
@@ -127,7 +127,7 @@ namespace Haven
                     Counters[4] = Counters[4] + 1;
                     continue;
                 }
-                if (!Map[i].mapped) Counters[7] = Counters[7] + 1;
+                if (!Map[i].mapped) Counters[7] = Counters[7] + Catalog.FullUpkeep(Map[i]);
                 Roads[tail] = i;
                 var s = Sites[i];
                 s.Rank = tail;
@@ -224,7 +224,7 @@ namespace Haven
                 branches == 2 && mask != 3 && mask != 12 ? 84 : 108;
             if (road.land == Land.Sea) flow = math.min(flow, 52);
             if (road.curveTo > 0) flow = math.min(flow, 86);
-            return (byte)(road.mapped ? flow / 4 : flow);
+            return (byte)(road.mapped ? flow / 4 : flow * Catalog.RoadFlow(road.design) / 100);
         }
 
         void LinkStops(int stop, int mask)

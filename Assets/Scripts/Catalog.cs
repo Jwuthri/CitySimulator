@@ -7,7 +7,13 @@ namespace Haven
     {
         // Mixed use keeps a separate employee count so filling a storefront never
         // consumes a residential place or shifts the address of another family.
-        public const int LastParkDesign=8;
+        public const int LastParkDesign=8; // Last ticketed venue
+        public static int LastDesign(Kind k)=>k==Kind.Road?4:k==Kind.Homes?6:k==Kind.Park?10:
+            k>=Kind.Shops&&k<=Kind.Clinic?5:3;
+        public static int RoadFlow(int d)=>d==1?45:d==2?75:d==3?140:d==4?190:100;
+        public static int RoadCost(int d)=>d==1?12:d==2?22:d==3?55:d==4?95:CitySim.Price(Kind.Road);
+        public static bool NewBuilding(Tile t)=>t.kind==Kind.Homes?t.design>=5:
+            t.design>=4 && (t.kind==Kind.Shops||t.kind==Kind.Industry||StaffLimited(t));
         public static bool Venue(Tile t)=>t.kind==Kind.Park && t.design>=4 && t.design<=LastParkDesign;
         // Base costs scale with the site using the same formula as other civic lots.
         static int VenueCost(int d)=>d==4?1450:d==5?1250:d==6?900:d==7?1800:1350;
@@ -16,9 +22,9 @@ namespace Haven
         public static bool StaffLimited(Tile t)=>t.kind==Kind.School || t.kind==Kind.Clinic;
         public static int Funding(Tile t)=>t.serviceCut>=100?0:100-t.serviceCut;
         // Even the smallest clinic gains a whole room with each expansion.
-        public static int Rooms(Tile t)=>Space(t,t.design==1?2+(t.Area-1)/4+t.quality:ServiceScale(t,t.design==3?10:5));
+        public static int Rooms(Tile t)=>Space(t,t.design==1?2+(t.Area-1)/4+t.quality:ServiceScale(t,t.design==3?10:t.design==4?3:t.design==5?14:5));
         public static int Posts(Tile t)=>t.kind==Kind.Clinic?Rooms(t)*3:
-            Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?10:6));
+            Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?(t.design==4?6:t.design==5?18:10):6));
         public static int Beds(Tile t)=>Rooms(t)*2;
         public static int Ambulances(Tile t)=>1+Rooms(t)/5;
         // Fill day, evening and night in turn so small teams cover peak demand first.
@@ -42,12 +48,15 @@ namespace Haven
         public static int Price(Tile t)=>t.kind==Kind.Parking?t.Area*(t.decks==1?320:850*t.decks):Scale(t,BasePrice(t));
         static int BasePrice(Tile t)
         {
+            if(t.kind==Kind.Road)return RoadCost(t.design);
             if(Venue(t))return VenueCost(t.design);
             int basePrice=CitySim.Price(t.kind);
             if(Grid.Zoned(t.kind)){
                 int premium=t.income==1?-6:t.income==3?32:0;
-                return basePrice+(t.design==1?5:t.design==2?32:t.design==3?59:Mixed(t)?76:0)+premium;
+                return basePrice+(NewBuilding(t)?(t.design==LastDesign(t.kind)?96:17):t.design==1?5:t.design==2?32:t.design==3?59:Mixed(t)?76:0)+premium;
             }
+            if(t.design==4||t.design==9)return basePrice*3/4;
+            if(t.design==5||t.design==10)return basePrice*5/2;
             return t.design==1?basePrice*55/100:t.design==3?basePrice*185/100:basePrice;
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -66,19 +75,22 @@ namespace Haven
             if(l<=0)return 0;
             if(t.design==0)return CitySim.Capacity(t.kind,l);
             if(t.kind==Kind.Homes){
+                if(t.design==5)return 6+3*l;
+                if(t.design==6)return 15+18*l;
                 if(t.design==1)return 3+l;
                 if(Mixed(t))return 6+l*12;
                 return t.design==2?16+l*10:10+l*14;
             }
-            if(t.kind==Kind.Shops)return t.design==1?5+l*3:t.design==2?14+18*l:13+8*l;
-            if(t.kind==Kind.Industry)return t.design==1?6+5*l:t.design==2?12+6*l:20+17*l;
+            if(t.kind==Kind.Shops)return t.design==4?7+6*l:t.design==5?20+21*l:t.design==1?5+l*3:t.design==2?14+18*l:13+8*l;
+            if(t.kind==Kind.Industry)return t.design==4?4+4*l:t.design==5?16+14*l:t.design==1?6+5*l:t.design==2?12+6*l:20+17*l;
             return 0;
         }
         public static int Duration(Tile t)
         {
             if(t.kind==Kind.Empty||t.kind==Kind.Road||t.kind==Kind.Parking)return 0;
             if(Venue(t))return t.design==4?16:t.design==6?10:13;
-            if(t.kind==Kind.Park)return t.design==1?4:6;
+            if(t.kind==Kind.Park)return t.design==10?11:t.design==1?4:6;
+            if(t.design>=4&&!Mixed(t))return t.design==LastDesign(t.kind)?16:8;
             if(Grid.Zoned(t.kind))return (t.design>=3?14:t.design==2?12:7)+(t.income==3?2:0);
             return t.design==1?6:t.design==3?14:9;
         }
@@ -94,21 +106,22 @@ namespace Haven
         }
         public static int FullUpkeep(Tile t)
         {
+            if(t.kind==Kind.Road)return t.design==4?4:t.design==3?2:1;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
-            return ServiceScale(t,t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
+            return ServiceScale(t,t.design==4||t.design==9?cost*3/4:t.design==5||t.design==10?cost*5/2:t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
         }
         public static int Supply(Tile t)
         {
             if(t.kind!=Kind.Water&&t.kind!=Kind.Power)return 0;
-            return ServiceScale(t,t.design==1?780:t.design==3?3600:1800)*Funding(t)/100;
+            return ServiceScale(t,t.design==4?1250:t.design==5?4900:t.design==1?780:t.design==3?3600:1800)*Funding(t)/100;
         }
         public static int Radius(Tile t)
         {
             if(Venue(t))return (t.design==4?14:t.design==6?7:10)+2*t.quality;
             int range=t.kind==Kind.Clinic?14:t.kind==Kind.School?13:5;
-            int radius=(t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
+            int radius=(t.design==9?4:t.design==10?11:t.design==4?range-2:t.design==5?range+10:t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
             return t.kind==Kind.Park?(radius*Funding(t)+99)/100:radius;
         }
         public static int Reach(Tile t,bool outreach){
@@ -147,21 +160,22 @@ namespace Haven
         public static int Emissions(Tile t)
         {
             int n=6+5*t.level;
-            return t.design==1?n/2:t.design==2?n*2/3:t.design==3?n*3/2:n;
+            return t.design==4?n/4:t.design==5?n*3/4:t.design==1?n/2:t.design==2?n*2/3:t.design==3?n*3/2:n;
         }
         public static string Choice(Kind k,int d)
         {
             if(k==Kind.Parking)return d==1?"Parking lot":"Parking garage";
+            if(k==Kind.Road)return d==1?"Gravel":d==2?"Local":d==3?"Avenue":d==4?"Arterial":"Street";
             if(d==0)return "Auto";
             switch(k){
-                case Kind.Homes:return d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";
-                case Kind.Shops:return d==1?"Retail":d==2?"Office":"Hotel";
-                case Kind.Industry:return d==1?"Workshop":d==2?"Warehouse":"Factory";
-                case Kind.Park:return d==1?"Garden":d==2?"City park":d==3?"Sports court":d==4?"Stadium":d==5?"Theater":d==6?"Cinema":d==7?"Casino":"Museum";
-                case Kind.Power:return d==1?"Solar":d==2?"Wind":"Geothermal";
-                case Kind.Water:return d==1?"Well":d==2?"Tower":"Treatment";
-                case Kind.School:return d==1?"Primary":d==2?"Academy":"College";
-                case Kind.Clinic:return d==1?"Clinic":d==2?"Hospital":"Medical center";
+                case Kind.Homes:return d==5?"Row houses":d==6?"High-rise":d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";
+                case Kind.Shops:return d==4?"Market":d==5?"Office tower":d==1?"Retail":d==2?"Office":"Hotel";
+                case Kind.Industry:return d==4?"Printworks":d==5?"Tech plant":d==1?"Workshop":d==2?"Warehouse":"Factory";
+                case Kind.Park:return d==9?"Grove":d==10?"Water plaza":d==1?"Garden":d==2?"City park":d==3?"Sports court":d==4?"Stadium":d==5?"Theater":d==6?"Cinema":d==7?"Casino":"Museum";
+                case Kind.Power:return d==4?"Biomass":d==5?"Gas plant":d==1?"Solar":d==2?"Wind":"Geothermal";
+                case Kind.Water:return d==4?"Cisterns":d==5?"Desalination":d==1?"Well":d==2?"Tower":"Treatment";
+                case Kind.School:return d==4?"Preschool":d==5?"University":d==1?"Primary":d==2?"Academy":"College";
+                case Kind.Clinic:return d==4?"Urgent care":d==5?"Health campus":d==1?"Clinic":d==2?"Hospital":"Medical center";
                 default:return k.ToString();
             }
         }

@@ -10,6 +10,29 @@ public static class StreetMotionChecks
     static void Require(bool valid,string message){
         if(!valid)throw new InvalidOperationException(message);
     }
+    // Replay the shader's two-joint blend, including the quantization
+    // of the imported palette. At least one sole must support every frame.
+    static void CheckContact(Mesh mesh,Texture2D rig){
+        var points=mesh.vertices;
+        var tags=new List<Vector4>();
+        mesh.GetUVs(1,tags);
+        // Simplification removes sole vertices from the distant mesh,
+        // used from 32 m away. Allow 2 cm there and 4 mm up close.
+        float tolerance=mesh.name.EndsWith("Far")?.02f:.004f;
+        var rows=new Vector4[21];
+        for(int f=0;f<rig.height;f++){
+            for(int j=0;j<rows.Length;j++)rows[j]=rig.GetPixel(3*j+1,f);
+            float bottom=float.PositiveInfinity;
+            for(int i=0;i<points.Length;i++){
+                var tag=tags[i];
+                if(tag.x!=11 && tag.x!=19)continue;
+                var y=Vector4.Lerp(rows[(int)tag.x],rows[(int)tag.y],tag.z);
+                var v=points[i];
+                bottom=Min(bottom,y.x*v.x+y.y*v.y+y.z*v.z+y.w);
+            }
+            Require(Abs(bottom)<tolerance,$"{mesh.name} frame {f} sole height {bottom}");
+        }
+    }
     public static void Verify(){
         for(int i=0;i<16;i++){
             string path="StreetModels/"+i.ToString("D2");
@@ -45,6 +68,7 @@ public static class StreetMotionChecks
             }
             var rig=Resources.LoadAll<Texture2D>(path)[0];
             Require(rig.width==64&&rig.height==48,path+" joint palette");
+            foreach(var mesh in meshes)CheckContact(mesh,rig);
             float min=100,max=-100;
             for(int f=0;f<48;f++)for(int j=0;j<21;j++){
                 var m=Matrix4x4.identity;

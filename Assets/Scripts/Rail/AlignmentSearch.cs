@@ -148,6 +148,9 @@ namespace Haven
                 metro.Add(tile);
             }
             if(metro.Count>=2) Lines[0].stops=metro.ToArray();
+            // The simulated Paris service has an elevated station
+            // along the open western alignment.
+            if(Bay.World==5 && metro.Count>=4)Lines[0].elevated=0b10;
 
             // Find a connected cross-town alignment, then sample intermediate
             // platforms along the same avenue instead of guessing coordinates.

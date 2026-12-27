@@ -100,9 +100,9 @@ SubShader {
             float3 view=normalize(_WorldSpaceCameraPos-i.wp);
             float fresnel=pow(1-saturate(view.y),2);
             half shadow=SHADOW_ATTENUATION(i);
-            float3 col=lerp(float3(.30,.84,.77),float3(.026,.50,.61),saturate(d*.44));
-            col=lerp(col,float3(.052,.33,.51),saturate((d-1.5)*.15));
-            col+=.036*f + .04*(a+b)+.033*v;
+            float3 col=lerp(float3(.30,.53,.48),float3(.098,.348,.387),saturate(d*.44));
+            col=lerp(col,float3(.059,.232,.315),saturate((d-1.5)*.15));
+            col+=.023*f + .023*(a+b)+.017*v;
             col*=lerp(float3(1,1,1),float3(.13,.27,.42),_Night);
             col*=.64+.36*shadow;
             float3 light=_Horizon;
@@ -113,7 +113,7 @@ SubShader {
             col=lerp(col,light,.21+.43*fresnel);
             float foam=1-smoothstep(.05,.18,abs(d-.098-f*.018-a*.026));
             float glint=smoothstep(1.19,1.91,a+b+v)*.54;
-            col+= (foam*.51+glint*shadow)*float3(.82,.96,1)*(1-.78*_Night);
+            col+= (foam*(.12+.08*a)+glint*.53*shadow)*float3(.82,.96,1)*(1-.78*_Night);
             col=planning(col,i.wp);
             return half4(haze(col,i.wp),1);
             #endif

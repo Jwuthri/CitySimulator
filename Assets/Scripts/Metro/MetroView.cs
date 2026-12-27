@@ -15,7 +15,7 @@ namespace Haven
         SlidingDoors doorSet;
         readonly Geo form=new Geo();
         readonly MetroTrack[] rendered=new MetroTrack[LineCount];
-        readonly Mesh[] beds=new Mesh[LineCount], cab=new Mesh[LineCount], car=new Mesh[LineCount], badges=new Mesh[LineCount];
+        readonly Mesh[] viaducts=new Mesh[LineCount],beds=new Mesh[LineCount], cab=new Mesh[LineCount], car=new Mesh[LineCount], badges=new Mesh[LineCount];
         readonly Matrix4x4[] engines=new Matrix4x4[MetroTrack.MaxTrains*2], trailers=new Matrix4x4[MetroTrack.MaxTrains], labels=new Matrix4x4[MaxStops];
         readonly Plane[] planes=new Plane[6];
         readonly int[] entrancesAt=new int[LineCount*MaxStops];
@@ -23,9 +23,6 @@ namespace Haven
         bool previewAllowed;
         static Vector3 Forward(Vector3 right)=>new Vector3(-right.z,0,right.x);
         static float Facing(Vector3 forward)=>Atan2(forward.x,forward.z)*Rad2Deg;
-        static Color32 Shade(Color32 color,float t)=>Color32.Lerp(C(0x0c2232,255),color,t);
-        static readonly Color32 Bed=C(0x193143,230),Tie=C(0x496073,203),Steel=C(0xa5c3cf,194);
-
         void InitView(Material material)
         {
             street=material;
@@ -48,6 +45,7 @@ namespace Haven
             {
                 var tint=Color(i);
                 beds[i]=new Mesh{name="Metro track "+(i+1)};
+                viaducts[i]=new Mesh{name="Metro viaduct "+(i+1)};
                 MetroArt.Car(form,tint,true);cab[i]=Bake("Metro cab");
                 MetroArt.Car(form,tint,false);car[i]=Bake("Metro carriage");
                 MetroArt.Badge(form,tint);badges[i]=Bake("Metro map symbol");
@@ -61,48 +59,20 @@ namespace Haven
             a.y=b.y=y;
             form.Quad(a+x1*r,b+x1*s,b+x2*s,a+x2*r,color);
         }
-        void BedMesh(int index)
+        void BedMesh(int index,bool surface)
         {
             var t=Lines[index].track;
             Color32 tint=Color(index);
-            var siding=Shade(tint,.52f);
-            int last=t.Points.Length-1;
-            for(int k=0;k<last;k++)
-            {
-                Vector3 a=t.Points[k],b=t.Points[k+1],r=t.Right[k],s=t.Right[k+1];
-                if(k==0)a-=Forward(r)*17;
-                if(k==last-1)b+=Forward(s)*17;
-                Band(a,b,r,s,-5.15f,5.15f,-.81f,Bed);
-                for(int side=-1;side<=1;side+=2)
-                {
-                    float x=side<0?-5.11f:4.15f;
-                    Band(a,b,r,s,x,x+.96f,-.61f,siding);
-                    Band(a,b,r,s,x+.23f,x+.73f,-.33f,tint);
-                    float w0=t.Lane(t.Distance[k])*side,w1=t.Lane(t.Distance[k+1])*side;
-                    if(w0==0 && w1==0 && side==1)continue;
-                    var u=a+w0*r;var v=b+w1*s;
-                    Band(u,v,r,s,-.98f,-.78f,-.09f,Steel);
-                    Band(u,v,r,s,.78f,.98f,-.09f,Steel);
-                    if(k%2==1)Band(u,v,r,s,-.08f,.08f,-.11f,tint);
-                    if((b-a).sqrMagnitude>2.9f)
-                    {
-                        float length=(b-a).magnitude;
-                        int n=Min(9,CeilToInt(length/1.61f));
-                        for(int j=0;j<n;j++){
-                            float q=(j+.5f)/n;
-                            Vector3 normal=Vector3.Lerp(r,s,q);
-                            Vector3 mid=Vector3.Lerp(u,v,q),forward=Forward(normal);
-                            Band(mid-.17f*forward,mid+.17f*forward,normal,normal,-1.36f,1.36f,-.27f,Tie);
-                        }
-                    }
-                }
-            }
+            MetroGuideway.Build(form,t.Profile,t.Points,t.Distance,t,tint,surface,tiles);
             for(int j=0;j<t.Keys.Length;j++)
             {
+                if(surface&&!t.Profile.Elevated(j))continue;
                 int k=t.Keys[j];
-                form.origin=t.Points[k];
+                form.origin=t.Points[k]+Vector3.up*t.Profile.Platform(j);
                 form.yaw=Facing(Forward(t.Right[k]));
-                MetroArt.Platform(form,tint,j,j==0||j==t.Keys.Length-1);
+                bool terminal=j==0||j==t.Keys.Length-1;
+                MetroArt.Platform(form,tint,j,terminal);
+                if(surface)MetroGuideway.Station(form,tint,terminal,t.Profile);
             }
         }
 
@@ -146,19 +116,24 @@ namespace Haven
             previewLine=previewStop=-1;
             int count=0;
             for(int i=0;i<LineCount;i++){
-                if(rendered[i]==Lines[i].track)continue;
+                if(rendered[i]==Lines[i].track&&Lines[i].elevated==0)continue;
                 rendered[i]=Lines[i].track;
                 form.Clear();
-                if(Lines[i].Active)BedMesh(i);
+                if(Lines[i].Active)BedMesh(i,false);
                 form.Write(beds[i]);
+                form.Clear();
+                if(Lines[i].Active&&Lines[i].elevated!=0)BedMesh(i,true);
+                form.Write(viaducts[i]);
             }
             form.Clear();
             for(int i=0;i<LineCount;i++)
             {
                 var l=Lines[i];
                 if(l.Broken)continue;
-                foreach(int tile in l.stops)
+                for(int j=0;j<l.stops.Length;j++)
                 {
+                    if(l.Active&&l.Elevated(j))continue;
+                    int tile=l.stops[j];
                     if(Array.IndexOf(entrancesAt,tile,0,count)>=0)continue;
                     entrancesAt[count++]=tile;
                     Color32 second=default;
@@ -233,9 +208,9 @@ namespace Haven
         void Instances(Camera cam,Mesh mesh,Material ink,Matrix4x4[] poses,int count)
         {
             if(count==0)return;
-            if(SystemInfo.supportsInstancing)
+            if(ink.enableInstancing&&SystemInfo.supportsInstancing)
             {
-                var rp=new RenderParams(ink){camera=cam,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false,
+                var rp=new RenderParams(ink){camera=cam,shadowCastingMode=ink==street?ShadowCastingMode.On:ShadowCastingMode.Off,receiveShadows=ink==street,
                     motionVectorMode=MotionVectorGenerationMode.ForceNoMotion,lightProbeUsage=LightProbeUsage.Off};
                 Graphics.RenderMeshInstanced(rp,mesh,0,poses,count);
             }
@@ -248,7 +223,7 @@ namespace Haven
         }
 
         internal readonly StreetIndex RollingStock=new StreetIndex(LineCount*MetroTrack.MaxTrains*3);
-        void Trains(Camera cam,int index,Vector3 level,bool here)
+        void Trains(Camera cam,int index,Vector3 level,Material ink)
         {
             var l=Lines[index];var track=l.track;
             int heads=0,bodies=0;
@@ -259,13 +234,13 @@ namespace Haven
                 float center=clocked[index] && services[index]!=null?
                     ShuttleClock.Position(services[index],minuteNow[index],k,track.Station,out direction,out _,out doors):
                     track.Position(l.phase+k/(float)l.Fleet,out direction);
-                Vector3 p=track.Rail(center,direction);
+                Vector3 p=track.Rail(center,direction)+level;
                 if(!GeometryUtility.TestPlanesAABB(planes,new Bounds(p,Vector3.one*40)))continue;
                 int ends=track.Length<41?0:1;
                 for(int j=-ends;j<=ends;j++)
                 {
                     Vector3 position=MetroCoach(track,center,direction,j,out var tangent)+level;
-                    if(tangent.sqrMagnitude<.0001f)continue;
+                    if(tangent.sqrMagnitude<.0001f || ink==street && position.y<MetroProfile.Portal)continue;
                     if((position-cam.transform.position).sqrMagnitude<420*420)doorSet.Add(position,tangent,doors);
                     var rotation=Quaternion.LookRotation(j*direction<0?-tangent:tangent);
                     var pose=Matrix4x4.TRS(position,rotation,Vector3.one);
@@ -274,43 +249,45 @@ namespace Haven
                     else engines[heads++]=pose;
                 }
             }
-            Instances(cam,cab[index],here?high:background,engines,heads);
-            Instances(cam,car[index],here?high:background,trailers,bodies);
-            doorSet.Flush(cam,here?high:background);
+            Instances(cam,cab[index],ink,engines,heads);
+            Instances(cam,car[index],ink,trailers,bodies);
+            doorSet.Flush(cam,ink);
         }
         void DrawView(Camera cam,bool overlay,int selected,int hover)
         {
             RollingStock.Count=0;
-            if(!overlay){
-                if(entrances.vertexCount>0) Graphics.DrawMesh(entrances,Matrix4x4.identity,street,0,cam);
-                return;
-            }
-            GeometryUtility.CalculateFrustumPlanes(cam,planes);
+            if(entrances.vertexCount>0)Graphics.DrawMesh(entrances,Matrix4x4.identity,street,0,cam);
+            bool havePlanes=false;
             for(int i=0;i<LineCount;i++)
             {
                 var l=Lines[i];
                 bool here=selected==i || selected<0;
-                if(l.Active)
+                if(l.Active && (overlay || l.elevated!=0))
                 {
+                    if(!havePlanes){GeometryUtility.CalculateFrustumPlanes(cam,planes);havePlanes=true;}
+                    if(viaducts[i].vertexCount>0)Graphics.DrawMesh(viaducts[i],Matrix4x4.identity,street,0,cam);
+                    if(!overlay){Trains(cam,i,Vector3.zero,street);continue;}
                     // Explode the cutaway vertically around the chosen route so
                     // crossing trains on other lines pass beneath its platform.
-                    var level=here?Vector3.zero:Vector3.down*(6.4f+i*1.1f);
+                    var level=here||l.elevated!=0?Vector3.zero:Vector3.down*(6.4f+i*1.1f);
                     Graphics.DrawMesh(beds[i],Matrix4x4.Translate(level),here?active:background,0,cam,0,null,ShadowCastingMode.Off,false);
-                    Trains(cam,i,level,here);
+                    Trains(cam,i,level,here?high:background);
                 }
+                if(!overlay)continue;
                 int n=0;
-                foreach(int tile in l.stops)
+                for(int j=0;j<l.stops.Length;j++)
                 {
+                    int tile=l.stops[j];
                     if(!here && (uint)selected<LineCount && Array.IndexOf(Lines[selected].stops,tile)>=0)continue;
                     Vector3 p=Center(tile);
                     float dist=Vector3.Distance(cam.transform.position,p);
                     float r=Clamp(dist*.0118f,1.45f,19f)*(here?1:.74f);
-                    Vector3 top=p+Vector3.up*5.8f+cam.transform.up*(r+2.9f);
+                    Vector3 top=p+Vector3.up*(l.Elevated(j)?MetroProfile.Deck+4:5.8f)+cam.transform.up*(r+2.9f);
                     labels[n++]=Matrix4x4.TRS(top,cam.transform.rotation,Vector3.one*r);
                 }
                 Instances(cam,badges[i],here?marker:background,labels,n);
             }
-            if((uint)selected<LineCount && (uint)hover<tiles.Length)
+            if(overlay && (uint)selected<LineCount && (uint)hover<tiles.Length)
             {
                 Preview(selected,hover);
                 Show(cam,proposal,ghost);
@@ -320,7 +297,7 @@ namespace Haven
         public void Dispose()
         {
             if(street==null)return;
-            foreach(var array in new[]{beds,cab,car,badges})foreach(var mesh in array)Object.Destroy(mesh);
+            foreach(var array in new[]{beds,viaducts,cab,car,badges})foreach(var mesh in array)Object.Destroy(mesh);
             doorSet?.Dispose();
             Object.Destroy(entrances);Object.Destroy(proposal);
             Object.Destroy(active);Object.Destroy(background);Object.Destroy(high);

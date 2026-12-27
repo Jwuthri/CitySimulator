@@ -10,7 +10,7 @@ namespace Haven
         static readonly Color32 Tile=C(0xc9c8b9),Glass=C(0x2d5a76),White=C(0xe9ffff,242);
         static readonly Color32 Safety=C(0xffca52,147),Light=C(0xffeda6,235),Coral=C(0xf35648,173);
 
-        static void Letter(Geo g,Vector3 origin,float r,Color32 ink)
+        internal static void Letter(Geo g,Vector3 origin,float r,Color32 ink)
         {
             var a=origin+new Vector3(-r,-r,0);
             var b=origin+new Vector3(-r,r,0);
@@ -68,7 +68,7 @@ namespace Haven
 
         public static void Car(Geo g,Color32 trim,bool cab)
         {
-            trim.a=186;
+            trim.a=0;
             // Local +Z faces the lead cab. Wheelsets sit on separate bogies.
             g.Box(0,.52f,0,2.54f,.64f,10.33f,Navy);
             g.Box(0,1.81f,0,2.92f,2.55f,10.24f,Frost);
@@ -119,7 +119,7 @@ namespace Haven
 
         public static void Platform(Geo g,Color32 trim,int index,bool terminal)
         {
-            trim.a=243;
+            trim.a=0;
             float d=terminal?2.55f:4.26f;
             for(int s=-1;s<=1;s+=2){
                 float x=d*s;

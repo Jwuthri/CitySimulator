@@ -11,6 +11,16 @@ namespace Haven
             if(!ok)throw new InvalidOperationException("Lot check failed. "+label);
         }
         public static void Run(){
+            var model=new Geo();
+            for(Kind k=Kind.Homes;k<=Kind.Clinic;k++){
+                for(int d=1;d<=Catalog.LastDesign(k);d++){
+                    var size=Footprint.DefaultSize(k,d);
+                    var t=new Tile{kind=k,design=d,level=1,lotWidth=(byte)size.x,lotDepth=(byte)size.y};
+                    Check(Catalog.Price(t)>0 && Catalog.Duration(t)>0 && Catalog.Duration(t)<=16,Catalog.Choice(k,d));
+                    model.Clear();Architecture.Draw(model,t,23);
+                    Check(model.Count>0,"missing model "+Catalog.Choice(k,d));
+                }
+            }
             var map=new Tile[Count];
             for(int x=1;x<=50;x++)map[Index(x,12)]=new Tile{kind=Kind.Road,level=1};
             map[Index(1,13)]=new Tile{kind=Kind.Power,level=1,design=2};
@@ -26,6 +36,11 @@ namespace Haven
             var building=new List<int>();var waiting=new List<int>();
             sim.ReadProjects(building,waiting);
             Check(building.Count==1 && waiting.Count==0 && building[0]==id,"one site, one project");
+            map[Index(5,12)].design=4;
+            sim.Refresh();
+            Check(sim.Stats.Expenses==53+135+95+Catalog.Upkeep(map[id]),"arterial maintenance after replacement");
+            map[Index(5,12)].design=0;
+            sim.Refresh();
             Check(map[id].connected && sim.Frontage(id)/N==12,"frontage across five rows");
             Check(!map[near].health,"no coverage while building");
             sim.Step();

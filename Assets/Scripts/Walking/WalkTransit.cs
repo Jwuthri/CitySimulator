@@ -27,7 +27,7 @@ namespace Haven
         readonly bool[] prepared;
         readonly List<StreetBox> streetBoxes=new List<StreetBox>();
         readonly HashSet<int> shelters=new HashSet<int>();
-        internal void Revision(int value,RailNetwork rail=null,BusNetwork buses=null,Transit traffic=null)
+        internal void Revision(int value,RailNetwork rail=null,BusNetwork buses=null,Transit traffic=null,MetroNetwork metro=null)
         {
             if(revision==value)return;
             revision=value;
@@ -36,6 +36,7 @@ namespace Haven
             streetBoxes.Clear();shelters.Clear();
             if(traffic!=null)IndexSignals(traffic.Signals(value));
             rail?.IndexStreetProps(this);
+            if(metro!=null)foreach(var line in metro.Lines)line.track?.Profile.IndexSupports(this);
             buses?.IndexStreetProps(this,shelters);
         }
 
@@ -101,6 +102,7 @@ namespace Haven
     {
         internal void IndexStreetProps(WalkField field)
         {
+            for(int i=0;i<Modes;i++)paths[i].profile?.IndexSupports(field);
             for(int i=Modes;i<LineCount;i++){
                 var line=Lines[i];
                 if(line.Broken||line.stops.Length<2)continue;

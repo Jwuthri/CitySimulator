@@ -22,7 +22,7 @@ namespace Haven
                 return;
             }
             if(Curves.Plan(tiles,firstPoint,bend,hover,brush,out problem)){
-                foreach(int id in brush)if(tiles[id].kind==Kind.Empty)price+=CitySim.Price(Kind.Road)*(tiles[id].land==Land.Sea?5:1);
+                foreach(int id in brush)if(tiles[id].kind==Kind.Empty)price+=Catalog.RoadCost(design[1])*(tiles[id].land==Land.Sea?5:1);
                 foreach(int id in brush)if(Bay.Protected(id))problem="Protected landmark";
                 if(RealRegion.Active)foreach(int i in brush){
                     int owner=RealRegion.Current.owners[i];
@@ -44,6 +44,8 @@ namespace Haven
                 var edit=new Edit{price=price,street=true};
                 foreach(int i in brush){edit.ids.Add(i);edit.before.Add(tiles[i]);}
                 Curves.Apply(tiles,brush,firstPoint,bend,hover);
+                for(int j=0;j<edit.ids.Count;j++)
+                    if(edit.before[j].kind==Kind.Empty)tiles[edit.ids[j]].design=design[1];
                 firstPoint=bend=-1;wallet.Money-=price;
                 Record(edit);ApplyEdit(edit);PlayBuild();
             }

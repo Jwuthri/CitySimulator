@@ -26,7 +26,10 @@ namespace Haven
         GUIStyle searchStyle;
         bool SearchAvailable=>!hideUI&&!frozen&&!InsideView&&!Designing&&tourPlan==null&&tool==0&&
             (panel==Panel.None||panel==Panel.Person||panel==Panel.Inspect||panel==Panel.People||panel==Panel.Parking);
-        Rect SearchBar=>R(22,146,354,44);
+        const string SearchShortcutKey="HUD.ShowSearch";
+        bool showSearch;
+        bool SearchExpanded=>typing||searchText.Length>0||assistantOpen;
+        Rect SearchBar=>SearchExpanded?R(22,136,354,44):R(30+ClockWidth,88,106,38);
 
         internal static string SearchTitle(int lot,Tile t){
             if(CityPlaces.DiningLot(lot,t))return CityPlaces.Restaurant;
@@ -106,7 +109,8 @@ namespace Haven
             if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
             RefreshSearch();
             PollTranslation();
-            if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))&&Input.GetKeyDown(KeyCode.F)){
+            if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl)||
+                Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.RightCommand))&&Input.GetKeyDown(KeyCode.F)){
                 if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))OpenAssistant();
                 typing=focusSearch=true;return true;
             }
@@ -116,13 +120,21 @@ namespace Haven
 
         void DrawSearch(){
             var e=Event.current;
+            if(!showSearch&&!SearchExpanded)return;
             var bar=SearchBar;
             int start=highlight/ResultsPerPage*ResultsPerPage;
             var list=R(22,196,354,results.Count==0?65:43+49*Min(ResultsPerPage,results.Count-start));
             bool expanded=typing&&searchText.Length>0;
             if(e.type==EventType.Repaint||e.type==EventType.MouseDown){
-                Card(AssistantTab,13);
-                if(Button(R(388,152,46,32),"AI",assistantOpen)){
+                if(!SearchExpanded){
+                    Card(bar,11);
+                    Icon(47,bar.x+20,bar.center.y,17,Muted);
+                    Txt(R(bar.x+36,bar.y,69,38),"Search",13,White);
+                    if(Action(bar,"Find people and buildings  /  Ctrl F"))typing=focusSearch=true;
+                    return;
+                }
+                Card(AssistantTab,11);
+                if(Button(AssistantTab,"AI",assistantOpen)){
                     if(assistantOpen)CloseAssistant();else OpenAssistant();
                     return;
                 }
@@ -149,15 +161,14 @@ namespace Haven
             }
             bool draw=e.type==EventType.Repaint||e.type==EventType.MouseDown;
             if(draw){
-                Card(bar,13);
-                if(typing)Outline(bar,Mint,13);
-                Outline(R(37,159,14,14),Mint,7);
-                Fill(R(49,172,5,3),Mint,1);
-                if(searchText.Length==0&&!typing)Txt(R(64,147,302,42),"Name, job, ID or building     Ctrl F",15,Muted);
-                if(searchText.Length>0)Icon(24,354,168,17,Muted);
+                Card(bar,11);
+                if(typing)Outline(bar,Gold,6);
+                Icon(47,44,bar.center.y,19,Muted);
+                if(searchText.Length==0)Txt(R(66,bar.y,296,44),assistantOpen?"Ask about the city…":"Name, job, ID or building",14,Muted);
+                else Icon(24,354,bar.center.y,17,Muted);
             }
             if(!typing){
-                if(draw&&query!=null)Txt(R(62,147,268,42),searchText+"   ·   "+results.Count,15,White);
+                if(draw&&query!=null)Txt(R(62,bar.y,268,44),searchText+"   ·   "+results.Count,15,White);
                 return;
             }
             if(searchStyle==null){
@@ -165,7 +176,7 @@ namespace Haven
                 searchStyle.normal.textColor=searchStyle.focused.textColor=White;
             }
             GUI.SetNextControlName("city-search");
-            string value=GUI.TextField(R(62,150,269,36),searchText,256,searchStyle);
+            string value=GUI.TextField(R(62,bar.y+4,269,36),searchText,256,searchStyle);
             if(focusSearch){GUI.FocusControl("city-search");focusSearch=false;}
             if(value!=searchText){
                 StopTranslation();

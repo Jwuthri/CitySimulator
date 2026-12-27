@@ -267,7 +267,9 @@ namespace Haven
                 var l=lines[i];
                 if(l==null){services[i]=default;continue;}
                 int capacity=i>=S && RailSeats!=null && RailSeats[i-S]>0?RailSeats[i-S]:l.seats;
-                var line=new RunInfo{fleet=l.fleet,seats=capacity,riderWeight=RiderWeight,loop=l.loop,period=l.period,interval=l.Interval,
+                var line=new RunInfo{fleet=l.fleet,seats=capacity,
+                    elevated=i<M||i>=R?0:i<S?metro.Lines[i-M].elevated:rail.Lines[i-S].elevated,
+                    riderWeight=RiderWeight,loop=l.loop,period=l.period,interval=l.Interval,
                     stops=l.stops.Length,visits=l.arrival.Length,first=calls.Length,words=(capacity+63)/64,offset=size,
                     runCount=l.ScheduledRuns,firstRun=l.firstRun,times=runArrivals.Length};
                 if(line.runCount>0){

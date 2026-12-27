@@ -11,6 +11,8 @@ namespace Haven
     {
         public int[] stops=Array.Empty<int>();
         public int minutes=8;
+        public int elevated;
+        public bool Elevated(int stop)=>(elevated&(1<<stop))!=0;
         public bool paused,started;
         public float phase;
         public float[] queue;
@@ -21,7 +23,7 @@ namespace Haven
         public bool Active => !Broken && !paused && stops.Length>=2;
 
         internal RailLine Copy() => new RailLine{
-            stops=(int[])stops.Clone(),minutes=minutes,paused=paused,started=started,phase=phase,
+            stops=(int[])stops.Clone(),minutes=minutes,elevated=elevated,paused=paused,started=started,phase=phase,
             queue=queue==null?null:(float[])queue.Clone(),
             manifest=manifest==null?null:(int[])manifest.Clone(),
             served=served==null?null:(int[])served.Clone(),fingerprint=fingerprint
@@ -29,7 +31,7 @@ namespace Haven
     }
 
     /// <summary>
-    /// Metro lines run in tunnels. Regional viaducts use street rights of way.
+    /// Metro lines can emerge from tunnels onto viaducts. Regional viaducts use street rights of way.
     /// The same sampled alignment drives the track, vehicles and trip view.
     /// </summary>
     public sealed partial class RailNetwork : IDisposable
@@ -94,6 +96,10 @@ namespace Haven
         // Preserve this clearance even while passenger service is paused.
         readonly HashSet<int> railClearance=new HashSet<int>();
         internal bool BlocksCurb(int tile)=>railClearance.Contains(tile);
+        internal bool Overhead(int tile){
+            for(int i=0;i<Modes;i++)if(paths[i].profile?.overhead.Contains(tile)==true)return true;
+            return false;
+        }
 
         public void Refresh()
         {
@@ -109,6 +115,14 @@ namespace Haven
                 line.Metres=line.Broken?0:RoundToInt(paths[i].Length);
                 Schedule(i);
                 if(i<Modes){
+                    line.elevated&=(1<<line.stops.Length)-1;
+                    var path=paths[i];
+                    path.profile=null;
+                    if(!line.Broken && line.stops.Length>=2){
+                        var platforms=new float[line.stops.Length];
+                        for(int j=0;j<platforms.Length;j++)platforms[j]=TrainCenter(i,path.station[j]);
+                        path.profile=new MetroProfile(line.elevated,platforms);
+                    }
                     foreach(int stop in line.stops)railClearance.Add(stop);
                 }else if(!line.Broken&&line.stops.Length>=2){
                     foreach(int tile in paths[i].cells)railClearance.Add(tile);
@@ -120,7 +134,10 @@ namespace Haven
                 }
                 var service=line.Active?line.stops:Array.Empty<int>();
                 if(i<Modes)metros[i]=service; else trains[i-Modes]=service;
-                if(street!=null)RebuildModel(i);
+                if(street!=null){
+                    RebuildModel(i);
+                    if(i<Modes&&paths[i].profile!=null)railClearance.UnionWith(paths[i].profile.overhead);
+                }
             }
             sim.SetRailServices(metros,trains,total,minutes);
             lastIndex=lastStop=-1;
@@ -176,12 +193,16 @@ namespace Haven
             if(err!=null)return err;
             int[] old=Lines[i].stops;
             int j=Array.IndexOf(old,tile);
-            if(j<0)Lines[i].stops=Append(old,tile);
+            if(j<0){
+                Lines[i].elevated=MetroProfile.Append(Lines[i].elevated,old.Length);
+                Lines[i].stops=Append(old,tile);
+            }
             else
             {
                 int[] next=new int[old.Length-1];
                 Array.Copy(old,next,j);
                 Array.Copy(old,j+1,next,j,next.Length-j);
+                Lines[i].elevated=MetroProfile.Remove(Lines[i].elevated,j);
                 Lines[i].stops=next;
             }
             Refresh();
@@ -314,6 +335,7 @@ namespace Haven
 
         sealed class RailPath
         {
+            internal MetroProfile profile;
             internal readonly List<Vector3> nodes=new List<Vector3>(256);
             internal readonly List<float> metres=new List<float>(256);
             internal readonly List<int> cells=new List<int>(256);

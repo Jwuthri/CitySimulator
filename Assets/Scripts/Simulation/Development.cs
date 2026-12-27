@@ -197,7 +197,7 @@ namespace Haven
             Counters[8] = 1;
             stats.PowerCapacity = Generation;
             stats.WaterCapacity = Supply;
-            stats.Expenses = Counters[7] * CitySim.Upkeep(Kind.Road);
+            stats.Expenses = Counters[7];
             for (int j = 0; j < Counters[4]; j++)
             {
                 int i = Buildings[j];

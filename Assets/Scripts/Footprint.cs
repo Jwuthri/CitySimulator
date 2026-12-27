@@ -69,8 +69,11 @@ namespace Haven
         }
 
         public static Vector2Int DefaultSize(Kind k,int design){
+            if(k==Kind.Park && design>=9)return design==9?Vector2Int.one:new Vector2Int(2,2);
             if(k==Kind.Park && design>=4)
                 return design==4?new Vector2Int(5,4):design==6?new Vector2Int(2,2):new Vector2Int(3,2);
+            if(k==Kind.Homes && design==5)return new Vector2Int(2,1);
+            if(k!=Kind.Homes && design>=4)return design==4?new Vector2Int(2,1):new Vector2Int(3,2);
             if(k==Kind.Clinic || k==Kind.School)
                 return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;
             if(k==Kind.Homes)return design>=3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;

@@ -38,10 +38,12 @@ namespace Haven
         {
             Planting();
             var mesh=new Geo();
+            int choices=0;
             for(int k=2;k<=9;k++)
-            for(int design=k<=4?0:1;design<=(k==2?4:3);design++)
+            for(int design=k<=4?0:1;design<=Catalog.LastDesign((Kind)k);design++)
             for(int tier=0;tier<=(k<=4?3:0);tier++){
                 var t=new Tile{kind=(Kind)k,design=design,income=tier,level=1};
+                choices++;
                 int seen=0;
                 for(t.build=Catalog.Duration(t);t.build>=0;t.build--){
                     seen|=1<<Catalog.Stage(t);
@@ -128,7 +130,7 @@ namespace Haven
                 for(int i=0;i<routes.Length;i++)Check(routes[i].Active,"Eastbank route "+i);
                 Debug.Log($"Haven Eastbank {city.Stats.Population} residents, {city.Stats.Jobs} jobs, {city.Stats.BusRiders} bus riders, {city.Stats.Disconnected} disconnected");
             }finally{Bay.Delta=previous;}
-            Debug.Log("Haven project checks passed. Verified all 67 choices, isolated utilities, permit delays and occupancy.");
+            Debug.Log($"Haven project checks passed. Verified all {choices} choices, isolated utilities, permit delays and occupancy.");
         }
     }
 }

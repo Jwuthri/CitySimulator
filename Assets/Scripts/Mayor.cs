@@ -42,6 +42,7 @@ namespace Haven
             public RailLine[] railBefore;
             public int bus=-1,rail=-1;
             public int[] stops;
+            public int elevated;
         }
         static readonly int[] Rates={0,1,3,8};
         static readonly string[] Months={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
@@ -253,7 +254,7 @@ namespace Haven
             bool freshDense=city==DenseName&&data?.ids==null;
             metro=new MetroNetwork(sim,view.material,!RealRegion.Active&&(starter||freshDense),data?.subway);
             SetupRail(starter&&RealRegion.Active,data?.railLines);
-            railIndex=0;workerProfile=false;housingLayer=0;
+            railIndex=metroStation=0;workerProfile=false;housingLayer=0;
             sim.Refresh();view.Changed();view.Rebuild(true);PlaceCamera();
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
             traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,OutingRoute=BuildOutingRoute};
@@ -385,7 +386,8 @@ namespace Haven
                 subject.Network>=Passengers.M&&subject.Network<Passengers.R&&
                 sim.TravelerAt(subject.Home,subject.Slot,out var rider)&&rider.Id==subject.Id&&
                 traffic.AtTime(rider,localTime,FastRouteRevision,out var seatedActor)&&
-                seatedActor.Kind==StreetKind.Passenger&&seatedActor.Network==subject.Network){
+                seatedActor.Kind==StreetKind.Passenger&&seatedActor.Network==subject.Network&&
+                MetroProfile.Underground(seatedActor.Network,seatedActor.Position.y)){
                 subject=seatedActor;subjectVisible=true;
                 if(UpdateCabin(true,insideOrbit)){
                     insideOrbit=0;cam.cullingMask=0;UpdateSound();return;
@@ -394,6 +396,7 @@ namespace Haven
             buses.Tick(dt*Pace,cam,panel==Panel.Buses,panel==Panel.Buses?busIndex:-1,hover);
             int live=panel==Panel.Street&&subjectVisible&&subject.Phase>=RidePhase.Waiting&&
                 subject.Phase<=RidePhase.Alighting?subject.Network:-1;
+            if(!MetroProfile.Underground(live,subject.Position.y))live=-1;
             int m=live>=Passengers.M&&live<Passengers.S?live-Passengers.M:panel==Panel.Metro?railIndex:-1;
             metro.Tick(dt*Pace,cam,m>=0,m,panel==Panel.Metro?hover:-1);
             if(live>=Passengers.S&&live<Passengers.R){
@@ -595,7 +598,7 @@ namespace Haven
             goal=Pos(N/2,N/2);goalDistance=13100;goalAngle=0;goalTilt=83;
         }
         void Close(){dockMenu=-1;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
-        void PickTool(int kind){hideUI=false;tool=kind;Close();Preview();}
+        void PickTool(int kind){resurface=false;hideUI=false;tool=kind;Close();Preview();}
         void Cancel(){anchor=firstPoint=bend=-1;moving=false;orbit=false;hover=-1;lastHover=-2;brush.Clear();Preview();}
         void Notify(string s){notice=s;noticeEnd=Time.unscaledTime+3.1f;}
         int vessel=-1;
@@ -624,7 +627,12 @@ namespace Haven
                     if((owner==subject.ParkingLot || owner==subject.VisitLot) &&
                        traffic.Parking.Lot(owner) is ParkingLot lot && lot.ClearAbove(eye))continue;
                 }
-                float roof=view.heights[Index(x,z)]+3.5f;
+                int tile=Index(x,z);
+                float roof=view.heights[tile]+3.5f;
+                // Street-height cameras can pass below the bridge. Above the
+                // beams, clear both the moving stock and the station canopy.
+                if(eye.y>=MetroProfile.Portal-1 && eye.y<17 && (metro.Overhead(tile)||rail.Overhead(tile)))
+                    roof=Max(roof,MetroProfile.Deck+6);
                 if(roof<=floor)continue;
                 float edge=Max(Abs(eye.x-x*16),Abs(eye.z-z*16));
                 float lift=SmoothStep(1,0,InverseLerp(7.85f,Lerp(9.25f,14.5f,InverseLerp(14,54,distance)),edge));
@@ -638,7 +646,7 @@ namespace Haven
             Vector3 eye=focus-rot*Vector3.forward*distance;
             float x=eye.x/16,z=eye.z/16;
             float minimum=Max(RoofClearance(eye),Bay.Height(x,z,Bay.Shore(x,z))+Lerp(2.05f,9,InverseLerp(12,38,distance)));
-            if(StreetTime&&subject.Network>=Passengers.M&&subject.Network<Passengers.R&&
+            if(StreetTime&&MetroProfile.Underground(subject.Network,subject.Position.y)&&
                 subject.Phase>=RidePhase.Waiting&&subject.Phase<=RidePhase.Alighting)minimum=eye.y;
             if(minimum>eye.y){
                 eye.y=minimum;
@@ -781,7 +789,7 @@ namespace Haven
             }
         }
         void SelectTrain(int line){
-            railIndex=line;
+            railIndex=line;metroStation=0;
             Notify("Metro M"+(line+1)+"   ·   "+metro.Lines[line].Riders.ToString("N0")+" regular riders");
             Preview();
         }
@@ -830,6 +838,14 @@ namespace Haven
                 Tile choice=Choice();Kind k=choice.kind;
                 void Add(int x,int z){
                     int i=Index(x,z);var t=tiles[i];
+                    if(tool==1&&resurface){
+                        if(t.kind==Kind.Road&&!t.mapped&&!Bay.Protected(i)&&t.design!=choice.design){
+                            brush.Add(i);
+                            price+=Catalog.Price(choice)*(t.land==Land.Sea?5:1);
+                            preview[i]=Mint;
+                        }
+                        return;
+                    }
                     bool valid=tool==10?t.kind!=Kind.Empty:(t.land==Land.Plain||k==Kind.Road&&t.land==Land.Sea)&&t.kind==Kind.Empty;
                     if(valid&&Bay.Protected(i))valid=false;
                     if(RealRegion.Active){
@@ -858,7 +874,7 @@ namespace Haven
                     for(int x=Min(x0,x1);x<=Max(x0,x1);x++)
                         for(int z=Min(z0,z1);z<=Max(z0,z1);z++)Add(x,z);
                 }else Add(x1,z1);
-                if(brush.Count==0)problem=Bay.Protected(hover)?"Protected landmark":tool==10?"Select a structure":"Needs a clear lot";
+                if(brush.Count==0)problem=tool==1&&resurface?"Select a different player-built road":Bay.Protected(hover)?"Protected landmark":tool==10?"Select a structure":"Needs a clear lot";
                 if(price>0&&price>wallet.Money)problem="Insufficient funds";
                 if(problem!=null)foreach(var id in brush)preview[id]=new Color32(255,88,70,163);
             }
@@ -875,6 +891,7 @@ namespace Haven
             foreach(int i in brush){
                 var old=tiles[i];edit.ids.Add(i);edit.before.Add(old);
                 edit.street|=old.kind==Kind.Road;
+                if(tool==1&&resurface){tiles[i].design=choice.design;continue;}
                 choice.land=old.land;choice.metroMask=old.metroMask;
                 choice.level=k==Kind.Empty||Zoned(k)?0:1;
                 choice.build=Zoned(k)?0:Catalog.Duration(choice);
@@ -892,7 +909,7 @@ namespace Haven
             var edit=history[history.Count-1];history.RemoveAt(history.Count-1);
             if(edit.railBefore!=null){UndoRail(edit);return;}
             for(int j=0;j<edit.ids.Count;j++)tiles[edit.ids[j]]=edit.before[j];
-            if(edit.rail>=0){metro.Lines[edit.rail].stops=edit.stops;metro.Refresh();}
+            if(edit.rail>=0){metro.Lines[edit.rail].stops=edit.stops;metro.Lines[edit.rail].elevated=edit.elevated;metro.Refresh();}
             if(edit.bus>=0){buses.Lines[edit.bus].stops=edit.stops;buses.Refresh();}
             if(Editing || panel==Panel.Inspect || panel==Panel.Parking)Close();
             wallet.Money+=edit.price;ApplyEdit(edit);Notify("Construction undone");

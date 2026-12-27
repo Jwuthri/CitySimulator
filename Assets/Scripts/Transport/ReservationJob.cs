@@ -42,7 +42,7 @@ namespace Haven
 
     internal struct RunInfo
     {
-        internal int fleet,seats,stops,visits,first,words,offset;
+        internal int fleet,seats,stops,visits,first,words,offset,elevated;
         internal int times,firstRun,runCount;
         internal int riderWeight;
 

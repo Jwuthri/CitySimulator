@@ -5,20 +5,46 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        int metroStation;
+
+        bool LevelControl(float x,float y,int stop,bool elevated)
+        {
+            Txt(R(x,y,74,30),"Stop "+(stop+1),14,White,true);
+            bool tunnel=Button(R(x+76,y,117,30),"Underground",!elevated);
+            bool outside=Button(R(x+200,y,106,30),"Elevated",elevated);
+            return elevated?tunnel:outside;
+        }
+
+        void ChangeLevel(bool atlas)
+        {
+            if(atlas){
+                var before=rail.Snapshot();
+                rail.Lines[networkIndex].elevated^=1<<railStation;
+                rail.Refresh();FinishRail(before,0);
+            }else{
+                var line=metro.Lines[railIndex];
+                var edit=new Edit{rail=railIndex,stops=(int[])line.stops.Clone(),elevated=line.elevated};
+                line.elevated^=1<<metroStation;
+                metro.Refresh();Record(edit);ApplyEdit(edit);
+            }
+            PlayBuild();
+        }
+
         string RailHint()=>Array.IndexOf(metro.Lines[railIndex].stops,hover)>=0
-            ?"Remove station":"Station + tunnel   "+Money(metro.Price(railIndex,hover));
+            ?"Remove station":"Station + track   "+Money(metro.Price(railIndex,hover));
 
         void ChangeRail(int lot)
         {
             var stops=metro.Lines[railIndex].stops;
             if(lot<0&&stops.Length==0)return;
             bool remove=Array.IndexOf(stops,lot)>=0;
-            var edit=new Edit{rail=railIndex,stops=(int[])stops.Clone(),
+            var edit=new Edit{rail=railIndex,stops=(int[])stops.Clone(),elevated=metro.Lines[railIndex].elevated,
                 price=remove||lot<0?0:metro.Price(railIndex,lot)};
             string error=null;
             if(lot<0)metro.Clear(railIndex);
             else error=remove?metro.Remove(railIndex,lot):metro.Add(railIndex,lot);
             if(error!=null){Notify(error);return;}
+            metroStation=Max(0,metro.Lines[railIndex].stops.Length-1);
             Record(edit);
             ApplyEdit(edit);
             PlayBuild();
@@ -69,7 +95,7 @@ namespace Haven
                 Fill(r,Ink,9);
                 Fill(R(r.x+2,y+2,41,31),c,7);
                 Txt(r,"M"+(i+1),14,Ink,true,1);
-                if(Action(r)){railIndex=i;Preview();}
+                if(Action(r)){railIndex=i;metroStation=0;Preview();}
             }
             y+=44;
             var route=metro.Lines[railIndex];var s=sim.Stats;
@@ -80,7 +106,7 @@ namespace Haven
                 y+=23;
             }
             Row("M"+(railIndex+1)+"   ·   "+n+" stations",route.Broken?"Street missing":route.Active?"In service":n==0?"New line":"Add a station",route.Broken?Rose:route.Active?Mint:Gold);
-            Row("Tunnel and fleet",$"{route.Metres:N0} m · {route.Fleet} "+(route.Fleet==1?"train":"trains"));
+            Row("Track and fleet",$"{route.Metres:N0} m · {route.Fleet} "+(route.Fleet==1?"train":"trains"));
             Row(route.Active?"Every "+route.Headway+" min":"No service",sim.MetroRiders[railIndex].ToString("N0")+" regular riders");
             y+=5;
             int network=Passengers.M+railIndex;
@@ -92,23 +118,30 @@ namespace Haven
             Row("Network cost",Money(s.MetroExpense)+" / mo",Gold);
             y+=6;
             if(n>0){
+                metroStation=Clamp(metroStation,0,n-1);
                 // Select any station in order, including a broken stop that needs repair.
                 for(int i=0;i<n;i++){
                     float dx=x+(i%8)*39,dy=y+(i/8)*31;
                     var cell=R(dx,dy,33,26);
                     int id=route.stops[i];
                     bool broken=tiles[id].kind!=Kind.Road;
+                    if(i==metroStation)Fill(R(dx-2,dy-2,37,30),White,9);
                     Fill(cell,broken?Rose:cell.Contains(mouseUI)?White:MetroNetwork.Color(railIndex),7);
                     Txt(cell,(i+1).ToString(),12,Ink,true,1);
-                    if(Action(cell,"Station "+(i+1)+"     /     Lot "+Location(id)))GoToLot(id,119);
+                    if(Action(cell,"Station "+(i+1)+(route.Elevated(i)?"   ·   Elevated":"   ·   Underground")+"   /   Lot "+Location(id))){
+                        metroStation=i;GoToLot(id,119);
+                        goal.y=route.Elevated(i)?MetroProfile.Deck:MetroProfile.Tunnel+1;
+                    }
                 }
             }
             if(n<=8)
-                Txt(R(x,y+30,306,21),n<2?"Add two stations for two-way service.":"Select a station number to visit it.",13,Muted);
-            y+=62;
-            Txt(R(x,y,306,21),"Click streets to add or remove stations.",13,White,true);
-            Txt(R(x,y+20,306,21),"$3,500 per station + $8 per lot of tunnel.",13,Muted);
-            y+=47;
+                Txt(R(x,y+30,306,21),n<2?"Add two stations for two-way service.":"Choose a stop to visit or change its level.",13,Muted);
+            y+=56;
+            if(n>0){
+                if(LevelControl(x,y,metroStation,route.Elevated(metroStation)))ChangeLevel(false);
+            }else Txt(R(x,y,306,25),"Click a street to place the first station.",13,White,true);
+            Txt(R(x,y+31,306,21),"$3,500 per station + $8 per lot of track.",13,Muted);
+            y+=53;
             if(Button(R(x,y,147,34),"Atlas Rail  Y")){OpenRail();return;}
             if(Button(R(x+157,y,149,34),"Clear line")){ChangeRail(-1);return;}
             if(Button(R(x,y+41,147,34),"Meet a rider")){FindRider(railIndex);return;}

@@ -60,7 +60,10 @@ namespace Haven
             var line=Lines[i];
             var path=paths[i];
             art.Clear();
-            if(!line.Broken && line.stops.Length>=2 && i>=Modes)Viaduct(art,path,i);
+            if(!line.Broken && line.stops.Length>=2){
+                if(i>=Modes)Viaduct(art,path,i);
+                else MetroGuideway.Build(art,path.profile,path.nodes,path.metres,null,Color(i),true,tiles);
+            }
             for(int k=0;k<line.stops.Length;k++)
             {
                 int tile=line.stops[k];
@@ -77,8 +80,14 @@ namespace Haven
                 }
                 art.origin=p;
                 art.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-                if(i<Modes)
-                    Entrance(art,i,junction);
+                if(i<Modes){
+                    if(path.profile!=null&&line.Elevated(k)){
+                        art.origin=path.At(TrainCenter(i,path.station[k]),out dir)+Vector3.up*MetroProfile.Deck;
+                        art.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
+                        MetroArt.Platform(art,Color(i),k,false);
+                        MetroGuideway.Station(art,Color(i),false,path.profile);
+                    }else Entrance(art,i,junction);
+                }
                 else if(!line.Broken && line.stops.Length>=2){
                     float m=TrainCenter(i,path.station[k]);
                     art.origin=path.At(m,out dir);
@@ -90,11 +99,12 @@ namespace Haven
             if(i<Modes)
             {
                 art.Clear();
-                if(!line.Broken && line.stops.Length>=2)
-                for(int k=0;k<line.stops.Length;k++)
+                if(path.profile!=null)
+                    MetroGuideway.Build(art,path.profile,path.nodes,path.metres,null,Color(i),false,tiles);
+                for(int k=0;path.profile!=null&&k<line.stops.Length;k++)
                 {
                     float m=TrainCenter(i,path.station[k]);
-                    art.origin=path.At(m,out Vector3 dir)+Vector3.up*.69f;
+                    art.origin=path.At(m,out Vector3 dir)+Vector3.up*path.profile.Platform(k);
                     art.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
                     MetroArt.Platform(art,Color(i),k,false);
                 }
@@ -197,7 +207,8 @@ namespace Haven
                 bool visible=selected>=0 && (selected<Modes)==(i<Modes);
                 if(visible && MapDistance<650)Graphics.DrawMesh(maps[i],Matrix4x4.identity,selected==i?overlay:muted,
                     0,camera,0,null,ShadowCastingMode.Off,false);
-                if(!line.Active || (i<Modes && !visible))continue;
+                if(!line.Active || (i<Modes && !visible && line.elevated==0))continue;
+                bool outside=i>=Modes || !visible;
                 if(visible && i<Modes && MapDistance<650 && platforms[i].vertexCount>0)
                     Graphics.DrawMesh(platforms[i],Matrix4x4.identity,cutaway,0,camera,0,null,ShadowCastingMode.Off,false);
                 if(!haveFrustum){
@@ -216,7 +227,7 @@ namespace Haven
                     for(int j=0;j<carsPerTrain;j++)
                     {
                         Vector3 p=CoachCenter(i,m,sign,j,out Vector3 direction);
-                        if(direction.sqrMagnitude<.5f)continue;
+                        if(direction.sqrMagnitude<.5f || outside&&p.y<MetroProfile.Portal)continue;
                         // Unity culls an instanced draw as a single box. Avoid
                         // sending an entire route when a single car is visible.
                         // Allow extra space for viaduct shadows near the edge.
@@ -229,9 +240,9 @@ namespace Haven
                         }
                     }
                 }
-                var material=i<Modes?cutaway:street;
-                DrawCoaches(camera,material,cars[i],poses,count,i>=Modes);
-                DrawCoaches(camera,material,distantCars[i],distantPoses,distantCount,i>=Modes);
+                var material=outside?street:cutaway;
+                DrawCoaches(camera,material,cars[i],poses,count,outside);
+                DrawCoaches(camera,material,distantCars[i],distantPoses,distantCount,outside);
                 doorSet.Flush(camera,material);
             }
             if(selected>=0 && MapDistance>=650)Overview(camera,selected,hover);

@@ -66,7 +66,7 @@ namespace Haven
         internal static RidePose Places(Vector3 p,Vector3 forward,int seat,int seatsPerCar,
             float doorZ,float doorX,float floor,float step,int sign)
         {
-            var right=new Vector3(forward.z,0,-forward.x);
+            var right=new Vector3(forward.z,0,-forward.x).normalized;
             float f=(seat%seatsPerCar+.5f)/seatsPerCar;
             var door=p+forward*(sign*(f>.5f?doorZ:-doorZ))+right*doorX+Vector3.up*floor;
             var center=p+forward*(sign*(f-.5f)*8.5f)+right*(sign*(seat%4-1.5f)*.48f)+Vector3.up*floor;
@@ -205,7 +205,11 @@ namespace Haven
                 forward=Vector3.Slerp(forward,axis*sign,weight).normalized;
             }
             p+=Side(forward)*crossover;
-            p.y=line<Modes?.69f:DeckHeight+.21f;
+            if(line<Modes){
+                float a=path.profile.Height(d-sign*3.27f),b=path.profile.Height(d+sign*3.27f);
+                p.y=(a+b)*.5f;
+                forward=(forward+Vector3.up*((b-a)/6.54f)).normalized;
+            }else p.y=DeckHeight+.21f;
             return p;
         }
 

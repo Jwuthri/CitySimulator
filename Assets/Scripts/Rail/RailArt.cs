@@ -142,8 +142,7 @@ namespace Haven
         // follow bends rather than swinging the entire train around one pivot.
         static void Coach(Geo g,int index,bool distant=false)
         {
-            bool underground=index<Modes;
-            Color32 Paint(int hex,byte glow=0)=>C(hex,underground?(byte)255:glow);
+            Color32 Paint(int hex,byte glow=0)=>C(hex,glow);
             Color32 basePaint=Paint(Hues[index]),ivory=Paint(0xf5eed7),trim=Paint(0x23394b),glass=Paint(0x2f4e65);
             g.Box(0,.49f,0,2.36f,.56f,9.81f,trim);
             g.Box(0,1.14f,0,2.81f,.92f,9.78f,basePaint);

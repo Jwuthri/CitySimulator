@@ -17,7 +17,9 @@ namespace Haven
         public readonly float Length,Period;
         public readonly int Fleet;
 
-        public MetroTrack(Vector3[] stops)
+        internal readonly MetroProfile Profile;
+
+        public MetroTrack(Vector3[] stops,int elevated)
         {
             int n=stops.Length;
             Keys=new int[n];
@@ -66,6 +68,7 @@ namespace Haven
                 if(dir.sqrMagnitude<.000001f)dir=i==0?Vector3.forward:Points[i]-Points[i-1];
                 Right[i]=new Vector3(dir.z,0,-dir.x).normalized;
             }
+            Profile=new MetroProfile(elevated,Station);
             Length=Station[n-1];
             Period=arrival[n-1]*2;
             Fleet=Clamp(CeilToInt(Period/21f),1,MaxTrains);
@@ -89,6 +92,9 @@ namespace Haven
         }
 
         public Vector3 Rail(float distance,int sign)
+            => Plan(distance,sign)+Vector3.up*Profile.Height(distance);
+
+        Vector3 Plan(float distance,int sign)
         {
             int a=0,b=Points.Length-1;
             if(distance<0) return Points[0]+new Vector3(-Right[0].z,0,Right[0].x)*distance;

@@ -32,6 +32,8 @@ namespace Haven
                     Check(metro.Lines[0].Active&&metro.Lines[1].Active,"Missing starter service "+id);
                     if(id==0){
                         int hub=Index(54,58);
+                        Check(metro.Lines[0].Elevated(1)&&!metro.Lines[0].Elevated(4)&&metro.Lines[1].elevated==0,
+                            "Port Azure needs visible and tunnel sections");
                         Check(sim.Tiles[hub].metroMask==3,"Interchange coverage");
                         Check(sim.Stats.MetroRiders>0 && sim.Stats.BusRiders>0,"Port Azure transit usage");
                     }
@@ -74,8 +76,13 @@ namespace Haven
             sim.State.TransitPass=false;
             var path=new List<Vector3>();
             Check(metro.Path(0,b,a,path)&&path.Count>2&&path[0]==Pos(39,330)&&path[path.Count-1]==Pos(10,330),"Reverse trip");
+            Check(line.elevated==0,"New metro should start underground");
+            line.elevated=2;metro.Refresh();
             var saved=metro.Capture();
             string json=JsonUtility.ToJson(new Data{lines=saved});
+            Check(metro.Add(0,Index(22,330))==null&&line.elevated==6,"Extension lost its level");
+            Check(metro.Remove(0,a)==null&&line.elevated==3,"Wrong station level after removal");
+            line.stops=new[]{a,b};line.elevated=2;
             tiles[Index(21,330)].kind=Kind.Empty;
             metro.Refresh();
             Check(line.Active&&line.Metres==29*Size,"Underground tunnel cut by unrelated road edit");
@@ -91,6 +98,7 @@ namespace Haven
             Check(sim.State.MetroCost==0 && !tiles[b].metroStop,"Line removal");
             using var restored=new MetroNetwork(sim,null,false,JsonUtility.FromJson<Data>(json).lines);
             sim.Refresh();
+            Check(restored.Lines[0].Elevated(1)&&!restored.Lines[0].Elevated(0),"Lost station levels on reload");
             Check(restored.Lines[0].Active&&restored.Lines[0].Cost==line.Cost&&sim.Stats.MetroRiders>0,"Reload");
             // Two operators can both run line 1. Suspending one must leave
             // the other intact and never bill a passenger twice.

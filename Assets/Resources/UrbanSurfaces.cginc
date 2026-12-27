@@ -30,8 +30,8 @@ half3 urbanFinish(half3 c,float3 p,half3 n,half id){
             result=saturate(lerp(grit*half3(.61,.69,.76),worn,smoothstep(.455h,.57h,patch)));
         }
         else if(id<2.5h)result=c*saturate(.34h+tex2D(_Aggregate,p.xz/3.7).g*1.15h);
-        else if(id<3.5h)result=saturate(tex2D(_Pavers,p.xz/2.4).rgb*half3(1.703,1.795,1.874)-.2048h);
-        else if(id<4.5h)result=c*tex2D(_Concrete,p.xz/2).rgb*half3(1.97,2.02,2.32);
+        else if(id<3.5h)result=saturate(tex2D(_Pavers,p.xz/2.4).rgb*half3(1.27,1.34,1.42)-.091h);
+        else if(id<4.5h)result=c*tex2D(_Concrete,p.xz/2).rgb*half3(1.51,1.58,1.79);
         else{
             // Rotate projection with the facade, including oblique mapped streets.
             float2 uv=float2(dot(p.xz,float2(-n.z,n.x)),p.y);

@@ -21,7 +21,7 @@ namespace Haven
             if(!ChooseType){Close();return;}
             Tile t=Choice();
             int duration=Catalog.Duration(t);
-            int key=100*tool+t.design*10+t.income;
+            int key=1000*tool+t.design*10+t.income;
             if(key!=modelKey){
                 modelKey=key;
                 modelDay=0;

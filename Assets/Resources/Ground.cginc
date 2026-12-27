@@ -16,7 +16,7 @@ half3 pavementNormal(float3 p,half3 n,half id){
                 float2 uv=float2(.8*p.x+.6*p.z,.8*p.z-.6*p.x)/3.7;
                 half2 a=tex2D(_AggregateSlope,uv).rg*2-1;
                 slope=half2(.8h*a.x-.6h*a.y,.6h*a.x+.8h*a.y)*.62h;
-            }else slope=(tex2D(_PaverSlope,p.xz/2.4).rg*2-1)*.83h;
+            }else slope=(tex2D(_PaverSlope,p.xz/2.4).rg*2-1)*.46h;
             n.xz+=slope*w;
             result=normalize(n);
         }

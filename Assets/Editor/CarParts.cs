@@ -89,14 +89,34 @@ internal static class CarParts
                     opaque.AddRange(new[]{start,start+1,start+2,start,start+2,start+3});
                 }
             }
+            // Rounded upholstery, tapered shoulders and joined headrests.
+            // Three rings per cushion keep the same vertex budget as a box.
+            void Cushion(Vector3 origin,float width,float depth,float height,float tone){
+                int first=p.Count;
+                for(int ring=0;ring<3;ring++){
+                    float y=ring==0?0:ring==1?.79f:1;
+                    float scale=ring==0?1:ring==1?.9f:.63f;
+                    for(int j=0;j<8;j++){
+                        float a=(j+.5f)*PI/4;
+                        var normal=new Vector3(Sin(a),ring==2?1:0,Cos(a));
+                        p.Add(origin+new Vector3(width*scale*normal.x,height*y,depth*scale*normal.z-height*y*.15f));
+                        n.Add(normal.normalized);uv.Add(new Vector2(j/8f,y));
+                        tags.Add(new Vector4(-tone,0,-1,0));
+                        if(ring==0)continue;
+                        int a0=first+(ring-1)*8+j,b0=first+(ring-1)*8+(j+1)%8;
+                        opaque.AddRange(new[]{a0,b0,a0+8,b0,b0+8,a0+8});
+                    }
+                }
+                for(int j=1;j<7;j++)opaque.AddRange(new[]{first+16,first+16+j,first+17+j});
+            }
             float seat=id==6?1.34f:id==7?1.08f:-.14f;
             float height=sec.y-sec.x;
             Panel(new Vector3(0,sec.x-.112f,seat),new Vector3(halfWidth*1.57f,.11f,id>=6?.97f:2.36f),.105f);
             Panel(new Vector3(0,sec.x-.051f,opening.y-.11f),new Vector3(halfWidth*1.54f,.15f,.28f),.164f);
             for(int row=0;row<(id==1||id>=6?1:2);row++)for(int side=-1;side<=1;side+=2){
                 float x=side*halfWidth*.428f,z=seat-row*.73f;
-                Panel(new Vector3(x,sec.x,z),new Vector3(.447f,.321f,.144f),.22f);
-                Panel(new Vector3(x,sec.x+height*.562f,z-.025f),new Vector3(.213f,.136f,.12f),.179f);
+                Cushion(new Vector3(x,sec.x-.12f,z),.243f,.102f,.12f+height*.48f,.167f);
+                Cushion(new Vector3(x,sec.x+height*.43f,z-.038f),.124f,.078f,height*.34f,.139f);
             }
         }
         opaque.AddRange(glass);

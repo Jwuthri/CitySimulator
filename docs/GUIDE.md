@@ -122,7 +122,19 @@ The **Esc** menu shows import buttons when matching files exist. Import tries th
 
 ### Try the construction tools
 
-**Preview a design.** Press **2** for Homes. Choose House, Apartment, Condo or Mixed-use and select the household income. Click **Build preview**. The numbered stages jump from site preparation to the finished model. Turn the model with the two arrows, use **Back** and **Next** to change one day at a time or let it play. The preview uses a representative example, costs nothing and leaves the real calendar running at your selected speed. The same controls work in all building tools from 2 through 9.
+**Choose a road.** Press **1** for Straight or **R** for Curve. Both use the selected road type. Capacity is relative to a Street with the same junction, bend or bridge. All five types use the same footprint and carry power and water.
+
+| Road | Build per tile | Monthly upkeep per tile | Traffic capacity |
+| --- | ---: | ---: | ---: |
+| Gravel | $12 | $1 | 45% |
+| Local | $22 | $1 | 75% |
+| Street | $30 | $1 | 100% |
+| Avenue | $55 | $2 | 140% |
+| Arterial | $95 | $4 | 190% |
+
+Choose **Replace** and drag over roads you built to change their type. This keeps curves and transit stops in place. You pay the new road price for each changed tile. Bridges cost five times the listed build price. Use **Command + Z** to undo.
+
+**Preview a design.** Press **2** for Homes. Choose House, Apartment, Condo, Mixed-use, Row houses or High-rise and select the household income. Click **Build preview**. The numbered stages jump from site preparation to the finished model. Turn the model with the two arrows, use **Back** and **Next** to change one day at a time or let it play. The preview uses a representative example, costs nothing and leaves the real calendar running at your selected speed. The same controls work in all building tools from 2 through 9.
 
 **Follow a live project.** Open **Projects** above the minimap or press **J**. The badge counts projects that are underway or awaiting development. Choose **Building** and select a site. The camera moves there. Its timeline shows the current phase and expected completion date. **Step one day** advances the entire simulation by one date and pauses it. Press **Space** or **Resume** to continue.
 
@@ -184,7 +196,7 @@ Open **Build → Fusion-Master → Tour.html** to see the additions and parking 
 
 ### Build public parking
 
-Choose **Parking** at the right end of the construction bar. Choose a surface lot or a garage, set the floors and price, then drag a rectangle against a road. A surface lot has one level. Surface lots hold six cars per tile. Garages have two to eight levels with three spaces per tile on each level, including in existing saves. The other row makes room for the ramp. Drivers use the lowest available level for their stay, then take the stairs to street level and walk to their destination. They walk back and drive down to leave.
+Choose **Roads → Parking**. Pick Surface or a 2, 4 or 8 deck preset, adjust the floors and price, then drag a rectangle against a road. A surface lot has one level. Surface lots hold six cars per tile. Garages have two to eight levels with three spaces per tile on each level, including in existing saves. The other row makes room for the ramp. Drivers use the lowest available level for their stay, then take the stairs to street level and walk to their destination. They walk back and drive down to leave.
 
 Select an upper level and choose **Watch arrival** or **Watch departure** to follow a visitor. If that level has no upcoming trip, the camera follows the next one elsewhere in the garage.
 

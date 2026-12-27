@@ -127,14 +127,14 @@ namespace Haven
                 // Merge the tracks into the unmarked apron around a branch.
                 Streets.LaneStrip(g,a.Point(-Edge,RoadY),b.Point(-Edge,RoadY),
                     b.Point(Edge,RoadY),a.Point(Edge,RoadY),
-                    branch&&k>1,branch&&k<steps);
+                    branch&&k>1,branch&&k<steps,t.design);
                 if(sea) Deck(g,a,b);
                 if(!g.low && !branch)
                 {
                     for(int side=-1;side<=1;side+=2)
                     {
                         float x=side*3.26f;
-                        Band(g,a,b,x-.066f,x+.066f,PaintY,Mark);
+                        if(t.design!=1)Band(g,a,b,x-.066f,x+.066f,PaintY,Mark);
                         if(parking==side) continue;
                         x=side*(Edge+.1f);
                         Band(g,a,b,x-.11f,x+.11f,.11f,Kerb);
@@ -142,9 +142,13 @@ namespace Haven
                         Band(g,a,b,x-.075f,x+.075f,.067f,Kerb);
                     }
                 }
+                if(!branch && !g.low && t.design==4){
+                    for(int sign=-1;sign<=1;sign+=2)
+                        Band(g,a,b,.16f*sign-.06f,.16f*sign+.06f,PaintY,Median);
+                }
                 a=b;
             }
-            if(!g.low && !branch)
+            if(!g.low && !branch && t.design!=1 && t.design!=4)
             {
                 int dashes=Max(1,RoundToInt(length/4));
                 for(int j=0;j<dashes;j++)

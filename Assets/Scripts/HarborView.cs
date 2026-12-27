@@ -171,8 +171,8 @@ namespace Haven
                         Color32 rock=Color32.Lerp(C(0x6a827a),C(0xb6ae93),noise);
                         var c=Color32.Lerp(lawn,rock,Clamp01((y-35-35*noise)*.025f));
                         c=Color32.Lerp(c,C(0xf3f3e8),Clamp01((y-130+noise*20)*.024f));
-                        colors[h]=Color32.Lerp(C(0xf3d69a),c,Clamp01((s-.56f)*1.8f));
-                    } else colors[h]=C(0xe3c48a);
+                        colors[h]=Color32.Lerp(C(0xc1ae8b),c,Clamp01((s-.56f)*1.8f));
+                    } else colors[h]=C(0xa39276);
                     if(i==0||j==0)continue;
                     int p=h-stride-1,q=h-1,d=h-stride;
                     if(verts[p].y<-2 && verts[q].y<-2 && y<-2 && verts[d].y<-2)continue;

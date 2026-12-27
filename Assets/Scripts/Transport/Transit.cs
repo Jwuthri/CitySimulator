@@ -117,9 +117,11 @@ namespace Haven
                     if(phase==RidePhase.Riding)continue;
                     if(phase==RidePhase.Waiting||phase==RidePhase.Boarding||phase==RidePhase.Alighting||phase==RidePhase.Transfer){
                         // A closed underground platform cannot contribute street actors.
-                        if(local&&phase!=RidePhase.Transfer&&ride.network>=Passengers.M&&ride.network<Passengers.R&&ride.network!=cutaway)continue;
                         int at=phase==RidePhase.Alighting?ride.to:ride.from;
-                        int stop=calls[services[ride.network].first+at].stop;
+                        var service=services[ride.network];
+                        if(local&&phase!=RidePhase.Transfer&&ride.network>=Passengers.M&&ride.network<Passengers.R&&
+                            ride.network!=cutaway && (service.elevated&(1<<at))==0)continue;
+                        int stop=calls[service.first+at].stop;
                         dx=stop%N*Size-focus.x;dz=stop/N*Size-focus.y;
                     }else if(local&&(phase==RidePhase.ToStop||phase==RidePhase.LastWalk)){
                         // Rank the walk between the building and its stop, not
@@ -677,7 +679,7 @@ namespace Haven
             }
             if(a.Bay>0 && a.ParkingLot==CutGarage && pos.y>(TopDeck+.5f)*Deck.Pitch)return;
             if(a.Bay>0&&(a.ParkingLot==Draft||a.VisitLot==Draft))return;
-            bool platform=a.Network>=Passengers.M&&a.Network<Passengers.R&&a.Phase>=RidePhase.Waiting&&a.Phase<=RidePhase.Alighting;
+            bool platform=MetroProfile.Underground(a.Network,pos.y)&&a.Phase>=RidePhase.Waiting&&a.Phase<=RidePhase.Alighting;
             if(platform && a.Network!=Cutaway)return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.

@@ -81,6 +81,11 @@ namespace Haven
                 case 21: Line(2,8,12,3,22,8,12,13,2,8);Line(2,12,12,17,22,12);Line(2,16,12,21,22,16);break;
                 case 22: Line(5,12,19,12);Line(12,5,12,19);break;
                 case 23: Line(5,12,19,12);break;
+                // Waterfront skyline and the two harbour channels.
+                case 46:
+                    Area(2,14,2,8,7,6,7,14);Area(9,14,9,3,15,1,15,14);Area(17,14,17,6,22,8,22,14);
+                    Line(2,17,7,16,17,18,22,17);Line(2,21,7,20,17,22,22,21);break;
+                case 47: Circle(10,10,7);L(15,15,21,21);break;
                 case 24: Line(6,6,18,18);Line(18,6,6,18);break;
                 case 25: Circle(12,12,9);Line(9,9,10,7,14,7,15,9,14,11,12,12,12,13);Dot(12,16.5f,1);break;
                 case 26: Line(8,4,3,9,8,14);Line(4,9,15,9,19,11,20,15,18,19,14,20);break;

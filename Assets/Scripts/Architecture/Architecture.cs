@@ -32,6 +32,10 @@ namespace Haven
             var lot = new Lot(g, seed, level, tile.design, tile.income);
             if(tile.build>0){lot.Site(tile);return;}
             if(Catalog.Mixed(tile)){lot.MixedUse();return;}
+            if(tile.kind==Kind.Park&&tile.design>=9){lot.PublicSquare();return;}
+            if((tile.kind==Kind.Power||tile.kind==Kind.Water)&&tile.design>=4){
+                lot.UtilityPlant(tile.kind==Kind.Power);return;
+            }
             if(tile.design==1||tile.design==3){
                 bool large=tile.design==3;
                 switch(tile.kind){
@@ -141,6 +145,56 @@ namespace Haven
             w *= 0.5f;
             d *= 0.5f;
             g.Quad(V(x-w,y,z-d), V(x-w,y,z+d), V(x+w,y,z+d), V(x+w,y,z-d), c);
+        }
+
+        public void PublicSquare(){
+            Yard(design==9?Lawn:Paving);
+            Path(0,0,2,16);Path(0,0,16,2);
+            for(int a=-1;a<=1;a+=2)for(int b=-1;b<=1;b+=2){
+                Tree(a*5.5f,b*5.5f,5.6f,61+a+3*b);
+                if(design==9){
+                    Tree(a*2.6f,b*3,4.5f,41+a+3*b);
+                    Tree(a*5.6f,b*2,3.8f,21+a+3*b);
+                }else if(Fine)Bench(V(a*5.5f,.06f,b*3.3f),0);
+            }
+            if(design==9)return;
+            g.Cylinder(V(0,.06f,0),4.5f,.48f,Ivory,24);
+            g.Cylinder(V(0,.55f,0),4.1f,.05f,Pool,24);
+            for(int j=0;j<8;j++){
+                float angle=j*Mathf.PI/4;
+                g.Cylinder(V(2.6f*Mathf.Cos(angle),.6f,2.6f*Mathf.Sin(angle)),.14f,1.3f,Pool,6);
+            }
+            g.Cylinder(V(0,.6f,0),.5f,2.6f,Ivory,10);
+            g.Cylinder(V(0,3.2f,0),1.8f,.23f,Pool,16);
+        }
+
+        public void UtilityPlant(bool power){
+            bool large=design==5;
+            var stripe=power?(large?Red:Pine):C(0x237fa6);
+            Yard(Concrete);
+            B(0,2,4.8f,13,4,4.8f,Ivory);
+            B(0,4.13f,4.8f,13.4f,.3f,5.2f,stripe);
+            B(0,2.56f,2.36f,12,1,.12f,Glass);
+            for(int side=-1;side<=1;side+=2){
+                float x=side*3.6f;
+                if(power&&large){
+                    B(x,2,-2,5.8f,4,8,Steel);
+                    B(x,4.1f,-2,6,.25f,8.2f,Lead);
+                    g.Cylinder(V(x,4.25f,0),1,8,Stone,12);
+                    for(int j=0;j<3;j++)g.Cylinder(V(x,7+j*2,0),1.04f,.88f,Red,12);
+                }else if(large){
+                    for(int j=0;j<4;j++){
+                        B(x,.87f,1-j*2.2f,6.4f,1.7f,2,Stone);
+                        Top(x,1.74f,1-j*2.2f,6,1.65f,Pool);
+                    }
+                }else{
+                    float height=power?6:3;
+                    g.Cylinder(V(x,.05f,-2.6f),3.2f,height,Ivory,16);
+                    g.Cylinder(V(x,height,-2.6f),3.25f,.4f,stripe,16);
+                    g.Cylinder(V(x,height+.41f,-2.6f),2.9f,.12f,power?Steel:Pool,16);
+                }
+                if(Fine)for(int j=0;j<5;j++)B(x,1+j*.25f,-6.5f,5,.11f,.17f,stripe);
+            }
         }
 
         void Yard(Color32 c)

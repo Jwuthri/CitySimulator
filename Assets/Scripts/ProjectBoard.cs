@@ -57,17 +57,17 @@ namespace Haven
         {
             IndexProjects();
             ProblemPins();
-            float x = 22, y = H-235;
-            var r = R(x,y,159,45);
-            Card(r,13);
+            float x = 22, y = H-201;
+            var r = R(x,y,176,44);
+            if(ChooseType||panel==Panel.Layers)Card(r,13);
             bool active = panel == Panel.Projects;
-            if (active || r.Contains(mouseUI)) Fill(R(x+2,y+2,155,41),active?Solid(0x28515c):Soft,12);
-            Icon(35,x+23,y+22,22,Gold);
+            if (active || r.Contains(mouseUI)) Fill(R(x+4,y+4,168,36),active?Selected:Soft,6);
+            Icon(35,x+24,y+22,19,Muted);
             Txt(R(x+41,y,67,45),"Projects",14,active?Mint:White,true);
             int count = building.Count + waiting.Count;
             string badge = count == 0 ? "J" : count>999 ? "999+" : count.ToString();
-            Fill(R(x+111,y+10,39,25),count==0?Soft:Gold,8);
-            Txt(R(x+111,y+10,39,25),badge,12,count==0?Muted:Ink,true,1);
+            if(count>0)Fill(R(x+129,y+10,39,25),Gold,5);
+            Txt(R(x+129,y+10,39,25),badge,12,count==0?Muted:Ink,true,1);
             if (Action(r,$"{building.Count} building   /   {waiting.Count} waiting     [J]")) OpenProjects();
         }
         static string Location(int id) => $"{id%N+1} / {id/N+1}";

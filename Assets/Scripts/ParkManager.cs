@@ -44,8 +44,10 @@ namespace Haven
             Txt(R(x,y+12,290,34),"Public parking",21,White,true);
             if(Sym(R(x+322,y+11,34,34),24,"Cancel")){PickTool(0);return;}
             int old=parkFloors;
-            if(Button(R(x,y+57,171,38),"Surface lot",parkFloors==1))parkFloors=1;
-            if(Button(R(x+183,y+57,171,38),"Garage",parkFloors>1))parkFloors=Max(2,parkFloors);
+            void Preset(int slot,string label,int decks){
+                if(Button(R(x+slot*90,y+57,84,38),label,parkFloors==decks))parkFloors=decks;
+            }
+            Preset(0,"Surface",1);Preset(1,"2 decks",2);Preset(2,"4 decks",4);Preset(3,"8 decks",8);
             parkFloors=ParkStep(x,y+107,354,"Floors",parkFloors,1,8,parkFloors.ToString());
             parkPrice=ParkStep(x,y+151,354,"Price per visit",parkPrice,0,30,Fee(parkPrice));
             if(old!=parkFloors)Preview();

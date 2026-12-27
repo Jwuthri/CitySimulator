@@ -139,7 +139,7 @@ namespace Haven
             if(n==0)
             {
                 Txt(R(x,y,315,26),"Start on a street",16,White,true);
-                Txt(R(x,y+28,316,23),metro?"Tunnels connect stations directly.":"Tracks follow existing roads.",14,Muted);
+                Txt(R(x,y+28,316,23),metro?"Choose the level of each station.":"Tracks follow existing roads.",14,Muted);
                 Txt(R(x,y+51,316,23),"Two stations start a new service.",14,Muted);
             }
             else
@@ -152,7 +152,8 @@ namespace Haven
                 string timing=wait<0?"No service":wait==0?"Boarding":"Next in "+wait+" min";
                 Txt(R(x+43,y,227,30),"Station "+(railStation+1)+" / "+n+"   ·   "+timing,14,White,true,1);
                 if(Button(R(x,y+38,151,32),"Locate station"))
-                {goal=rail.Station(networkIndex,railStation);goalDistance=157;goalTilt=44;}
+                {goal=rail.Station(networkIndex,railStation);goalDistance=157;goalTilt=44;
+                    if(metro)goal.y=line.Elevated(railStation)?MetroProfile.Deck:MetroProfile.Tunnel+1;}
                 if(Button(R(x+159,y+38,153,32),"Remove station")){ChangeStation(id);return;}
             }
             y+=83;
@@ -166,7 +167,9 @@ namespace Haven
             if(Button(R(x,y,151,34),"Meet a rider")){FindRider(networkIndex,true);return;}
             if(Button(R(x+159,y,153,34),"Watch boarding",true)){WatchLine(network);return;}
             y+=40;
-            Txt(R(x,y,318,22),metro?"$1,400 per station  +  $3/m of tunnel":"$2,400 per station  +  $5/m of track",13,Muted);
+            if(metro&&n>0){
+                if(LevelControl(x,y,railStation,line.Elevated(railStation)))ChangeLevel(true);
+            }else Txt(R(x,y,318,22),metro?"$1,400 per station  +  $3/m of track":"$2,400 per station  +  $5/m of track",13,Muted);
             if(hover>=0 && !OverHud(Input.mousePosition))
             {
                 string issue=rail.Check(networkIndex,hover,out int price);

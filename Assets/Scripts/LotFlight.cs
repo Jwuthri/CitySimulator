@@ -28,6 +28,20 @@ namespace Haven
             Place(1,43,58,61,58);
             Place(6,46,59,46,59);Place(7,47,59,47,59);
             angle=-27;tilt=51;distance=246;focus=Pos(52,59);PlaceCamera();
+            PickTool(1);
+            yield return Press(325,211);
+            yield return Press(135,451);
+            int streetTile=Index(51,58),balance=wallet.Money;
+            anchor=streetTile;hover=streetTile+3;Commit();anchor=-1;
+            Test(tiles[streetTile].design==4 && wallet.Money==balance-380,"replace with arterial");
+            yield return Photo("RoadPalette");
+            UndoEdit();
+            Test(tiles[streetTile].design==0 && wallet.Money==balance,"undo arterial");
+            design[1]=0;
+            PickTool(2);yield return Press(313,325);
+            Test(design[2]==6,"high-rise selection");
+            yield return Photo("HomePalette");
+            design[2]=0;
             PickTool(9);
             hover=Index(50,59);Preview();
             Test(brush.Count==4 && price==10500,"hospital default");
@@ -39,10 +53,14 @@ namespace Haven
             tiles[edge].land=Land.Ridge;Preview();
             Test(problem=="Move the lot off the slope" && brush.Count==0,"drag across slope");
             tiles[edge].land=Land.Plain;hover=anchor;anchor=-1;Preview();
-            yield return Press(194,336);
+            yield return Press(234,455);
             Test(Placement().Width==3 && Placement().Depth==2,"width stepper");
-            yield return Press(348,296);
+            yield return Press(424,415);
             Test(Placement().Width==2 && Placement().Depth==2,"reset footprint");
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-paletteOnly")>=0){
+                yield return Photo("ClinicPalette");
+                Debug.Log("QA palette finished");Application.Quit();yield break;
+            }
             anchor=Index(56,61);hover=Index(50,59);Preview();
             Test(problem!=null && brush.Count==0,"oversized drag");
             anchor=Index(52,60);hover=Index(50,59);Preview();

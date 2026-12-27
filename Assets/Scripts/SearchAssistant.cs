@@ -16,7 +16,7 @@ namespace Haven
         CancellationTokenSource translationCancel;
         Task<string> translation;
         GUIStyle assistantField;
-        Rect AssistantTab=>R(382,146,58,44);
+        Rect AssistantTab=>R(382,136,58,44);
         Rect AssistantBox=>R(22,196,418,306);
 
         void OpenAssistant(){

@@ -47,11 +47,17 @@ namespace Haven
                     waiting|=train.Waiting>0;
                 }
                 Check(boarded && waiting,"Passengers board from the platform");
+                var subway=rail.Lines[0];
+                subway.elevated=2;rail.Refresh();
                 var saved=rail.Snapshot();
+                saved[0]=JsonUtility.FromJson<RailLine>(JsonUtility.ToJson(saved[0]));
+                Check(rail.Change(0,Road(33),out _)==null && subway.elevated==6,"Elevated extension");
+                Check(rail.Change(0,Road(21),out _)==null && subway.elevated==3,"Elevated stop removal");
                 saved[4]=JsonUtility.FromJson<RailLine>(JsonUtility.ToJson(saved[4]));
                 rail.Clear(4);
                 Check(!rail.Lines[4].Active && sim.State.RailCost==rail.Lines[0].Cost,"Remove service");
                 rail.Restore(saved);
+                Check(rail.Lines[0].elevated==2,"Missing mixed subway levels on restore");
                 Check(rail.Lines[4].Active && Mathf.Abs(train.phase-rail.Lines[4].phase)<.01f,"Reload service");
                 var old=map[Road(30)];
                 map[Road(30)]=default;

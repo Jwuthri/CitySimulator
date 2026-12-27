@@ -88,7 +88,6 @@ namespace Haven
             network=line;world=Bay.World;
             bus=line<Passengers.M;
             regional=line>=Passengers.R;
-            underground=!bus&&!regional;
             perCar=bus?(world==4||world==8?26:52):regional?61:54;
             rows=(perCar+3)/4;
             livery=bus?BusNetwork.Color(line):line<Passengers.S?MetroNetwork.Color(line-Passengers.M):RailNetwork.Color(line-Passengers.S);
@@ -101,8 +100,7 @@ namespace Haven
             }
             nearRow=(seat%perCar)/4-1;
             BuildCabin();
-            lining.enabled=underground;
-            if(underground)BuildTunnel();
+            if(!bus&&!regional)BuildTunnel();
         }
 
         void Riders(CitySim sim,Passengers trips,Ticket ride,Citizen hero)
@@ -163,6 +161,8 @@ namespace Haven
             car=ride.seat/perCar;
             int n=ride.seat%perCar;
             var pose=trips.Pose(ride,minute);
+            underground=MetroProfile.Underground(ride.network,pose.center.y);
+            lining.enabled=underground;
             Vector3 forward=pose.forward;forward.y=0;
             if(forward.sqrMagnitude<.001f)forward=Vector3.forward;
             forward.Normalize();

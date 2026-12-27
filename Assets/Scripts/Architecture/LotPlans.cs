@@ -7,7 +7,7 @@ namespace Haven
     public static partial class Architecture
     {
         public static bool Outdoor(Tile t)=>t.kind==Kind.Parking || t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
-        public static bool CustomModel(Tile t)=>(t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
+        public static bool CustomModel(Tile t)=>(Catalog.NewBuilding(t) || t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
         public static Vector3 CoreOffset(Tile t,int yaw){
             int w=yaw%180==0?t.Width:t.Depth;
             int d=yaw%180==0?t.Depth:t.Width;
@@ -148,6 +148,14 @@ namespace Haven
             Color32 band=medical?C(0x157f80):school?C(0xb65237):industrial?C(0xd48d48):
                 commercial?CurtainWalls[Pick(565,CurtainWalls.Length)]:income==3?Pine:accent;
             Color32 wall=medical?White:school?C(0xffe5ba):industrial?Steel:commercial?Ivory:plaster;
+            if(Catalog.NewBuilding(t)){
+                bool tall=t.design==Catalog.LastDesign(t.kind);
+                band=tall?C(0x237987):C(0xbb5939);
+                wall=tall?C(0xe1ecec):C(0xf3cf99);
+                if(industrial){band=tall?C(0x75ccbf):Gold;wall=tall?Ink:C(0xa35542);}
+                if(school)band=tall?C(0x354575):C(0x408f64);
+                if(medical)band=tall?C(0x355d99):C(0xb33949);
+            }
             B(0,-.24f,0,width-.04f,.55f,depth-.04f,Paving);
             float span=width-3,run=depth-4,back=depth*.5f-1.45f;
             float bar=t.layout==0?run*.88f:run*(t.layout==1?.51f:.44f);
@@ -181,8 +189,8 @@ namespace Haven
             var o=V(x,0,z);
             bool industrial=t.kind==Kind.Industry;
             bool home=t.kind==Kind.Homes;
-            bool retail=Catalog.Mixed(t)||t.kind==Kind.Shops&&t.design==1;
-            bool office=t.kind==Kind.Shops&&t.design==2;
+            bool retail=Catalog.Mixed(t)||t.kind==Kind.Shops&&(t.design==1||t.design==4);
+            bool office=t.kind==Kind.Shops&&(t.design==2||t.design==5);
             B(x,height*.5f,z,width,height,depth,wall);
             for(int f=0;f<4;f++){
                 // The rear of an extension is entirely inside the main bar.

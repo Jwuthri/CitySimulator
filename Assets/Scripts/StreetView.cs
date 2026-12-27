@@ -235,6 +235,8 @@ namespace Haven
             if(ClearSight(first+28))return first+28;
             if(ClearSight(first-20))return first-20;
             if(ClearSight(first+48))return first+48;
+            if(ClearSight(first+180))return first+180;
+            if(ClearSight(first+208))return first+208;
             return first;
         }
 
@@ -246,7 +248,7 @@ namespace Haven
             if(subject.Parking!=ParkingPhase.None){ParkingCamera();return;}
             if(TransitCamera())return;
             goalTilt=subject.Person?13:18;
-            goalDistance=subject.Person?6.45f:subject.Kind==StreetKind.Bus?23:12;
+            goalDistance=subject.Person?5.65f:subject.Kind==StreetKind.Bus?23:12;
             goalAngle=angle+DeltaAngle(angle,InitialApproach(subject));
         }
 
@@ -286,7 +288,13 @@ namespace Haven
                 float penalty=mask==5||mask==10?0:46;
                 // Street life should find someone already in motion. A
                 // rider waiting on the platform remains manually selectable.
-                if(kind==StreetKind.Walker&&a.Speed<.03f)penalty+=10000;
+                if(kind==StreetKind.Walker){
+                    if(a.Speed<.03f)penalty+=10000;
+                    // Prefer a clear stretch of sidewalk to a crossing or
+                    // a bus stop. Vehicles may still be streaming in here.
+                    float curb=mask==5?Abs(a.Position.x-x*Size):Abs(a.Position.z-z*Size);
+                    if(curb<4 || a.Phase==RidePhase.Waiting)penalty+=90;
+                }
                 if(kind==StreetKind.Driver&&a.Speed<.1f)penalty+=28;
                 if(kind==StreetKind.Driver&&a.Style==6)penalty+=145;
                 Vector3 look=a.Center+a.Forward*(a.Person?8:14);
@@ -311,12 +319,13 @@ namespace Haven
         void StreetButton()
         {
             if(ChooseType||panel==Panel.Layers)return;
-            var r=R(22,H-289,159,45);
-            Card(r,13);
-            if(r.Contains(mouseUI)||panel==Panel.Street)Fill(R(24,H-287,155,41),Solid(0x235451),11);
-            Icon(19,45,r.y+22,22,Mint);
+            var r=R(22,H-245,176,44);
+            Card(R(22,r.y,176,88));
+            if(r.Contains(mouseUI)||panel==Panel.Street)Fill(R(26,r.y+4,168,36),panel==Panel.Street?Selected:Soft,6);
+            Fill(R(37,r.y+44,146,1),Line);
+            Icon(19,46,r.y+22,19,Muted);
             Txt(R(63,r.y,81,45),"Street life",14,White,true);
-            Fill(R(145,r.y+10,25,25),Soft,7);Txt(R(145,r.y+10,25,25),"L",13,Mint,true,1);
+            Txt(R(158,r.y+10,25,25),"L",12,Muted,true,1);
             if(Action(r,"L   Meet a traveler     ·     Shift + L   Watch traffic")){
                 if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))WatchJunction();
                 else StreetTour();

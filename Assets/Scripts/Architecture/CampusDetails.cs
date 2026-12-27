@@ -244,7 +244,9 @@ namespace Haven
             }
             var fascia=V(x,3.043f,front-awning-.09f);
             Panel(fascia,0,0,0,.02f,w+.58f,.603f,medical?C(0xa92f31):Ink);
-            string word=medical?(t.design==1?"CLINIC":"HOSPITAL"):t.kind==Kind.School?
+            string word=t.kind==Kind.Industry&&design>=4?(design==4?"PRESS":"TECH"):
+                t.kind==Kind.Shops&&design>=4?(design==4?"MARKET":"TOWER"):
+                medical&&design==4?"URGENT":medical?(t.design==1?"CLINIC":"HOSPITAL"):t.kind==Kind.School?
                 (design==3?"CAMPUS":"SCHOOL"):t.kind==Kind.Industry?"DEPOT":Catalog.Mixed(t)?"ARCADE":
                 t.kind==Kind.Shops?(design==3?"HOTEL":design==1?"MARKET":"PLAZA"):Pick(343,2)==1?"CEDARS":"LINDEN";
             StoreSign(x,fascia.y,fascia.z-.041f,word,.083f);

@@ -7,6 +7,13 @@ namespace Haven
     public static partial class Architecture
     {
         public static int Storeys(Tile t){
+            if(Catalog.NewBuilding(t)){
+                bool tall=t.design==Catalog.LastDesign(t.kind);
+                if(t.kind==Kind.Clinic)return (tall?9:3)+t.quality;
+                if(t.kind==Kind.School)return (tall?6:1)+t.quality;
+                if(t.kind==Kind.Industry)return tall?2:1;
+                return tall?7+Max(1,t.level):Min(3,Max(1,t.level)+1);
+            }
             if(t.kind==Kind.Clinic)return (t.design==1?2:t.design==3?7:4)+t.quality;
             if(t.kind==Kind.School)return (t.design==3?4:2)+t.quality;
             return t.kind==Kind.Industry?1:Max(1,t.level)+(t.design>=2?2:0)+(t.design==3?2:0);

@@ -216,6 +216,13 @@ SubShader {
                     half3 plaster=lerp(half3(.84,.89,.97),half3(1,.916,.79),i.lot);
                     half neutral=saturate(1-3*(max(base.r,max(base.g,base.b))-min(base.r,min(base.g,base.b))));
                     color*=lerp(half3(1,1,1),plaster,neutral*textureWeight);
+                    // Use the same lot seed at both detail levels. Vary
+                    // sun-bleached clay and slate on pitched roofs only.
+                    half roof=smoothstep(.33h,.73h,i.n.y)*smoothstep(2,4,i.height)*brick;
+                    half slate=smoothstep(.53h,.76h,i.lot);
+                    half3 stone=dot(color,half3(.30,.59,.11))*half3(.71,.78,.84);
+                    color=lerp(color,lerp(color*(.69h+.47h*i.lot),stone,slate),roof);
+                    color*=1-.19h*(1-smoothstep(.03h,1.32h,i.height))*textureWeight;
                     // Cool glass on towers picks up the sky between floors.
                     half tower=smoothstep(20,33,_Height)*saturate(1-abs(i.n.y)*4);
                     half blue=smoothstep(.015h,.105h,base.b-base.r);

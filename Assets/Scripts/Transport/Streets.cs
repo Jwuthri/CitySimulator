@@ -13,6 +13,8 @@ namespace Haven
         const float Paint = Surface + .018f;
         const int N = 1, E = 2, S = 4, W = 8;
         static readonly Color32 Road = C(0x56606a);
+        internal static Color32 SurfaceColor(int d)=>d==1?C(0xb29774):d==2?C(0x888786):
+            d==3?C(0x425a60):d==4?C(0x343942):Road;
         static readonly Color32 Line = C(0xf5f3de);
         static readonly Color32 Median = C(0xf7d18b);
         static readonly Color32 Curb = C(0xeee2c9);
@@ -24,23 +26,25 @@ namespace Haven
         const byte LeftTrack=15,RightTrack=16,LeftMouth=17,RightMouth=18;
         internal static bool RoadFace(Color32 color){
             if(color.a>=LeftTrack && color.a<=RightMouth)color.a=0;
+            for(int d=1;d<=4;d++)if(color.Equals(SurfaceColor(d)))return true;
             return color.Equals(Road) || color.Equals(Line) || color.Equals(Median);
         }
 
         internal static void LaneStrip(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,
-            bool fadeStart=false,bool fadeEnd=false)
+            bool fadeStart=false,bool fadeEnd=false,int design=0)
         {
-            if(!g.urbanSurfaces){g.Quad(a,b,c,d,Road);return;}
-            Color32 left0=Road,left1=Road,right1=Road,right0=Road;
+            var asphalt=SurfaceColor(design);
+            if(!g.urbanSurfaces){g.Quad(a,b,c,d,asphalt);return;}
+            Color32 left0=asphalt,left1=asphalt,right1=asphalt,right0=asphalt;
             left0.a=fadeStart?LeftMouth:LeftTrack;
             left1.a=fadeEnd?LeftMouth:LeftTrack;
             right1.a=fadeEnd?RightMouth:RightTrack;
             right0.a=fadeStart?RightMouth:RightTrack;
             g.Quad(a,b,c,d,left0,left1,right1,right0);
         }
-        static void LaneStrip(Geo g,float from,bool junction=false){
+        static void LaneStrip(Geo g,float from,int design,bool junction=false){
             LaneStrip(g,new Vector3(-Edge,Surface,from),new Vector3(-Edge,Surface,8),
-                new Vector3(Edge,Surface,8),new Vector3(Edge,Surface,from),junction);
+                new Vector3(Edge,Surface,8),new Vector3(Edge,Surface,from),junction,false,design);
         }
 
 #if UNITY_EDITOR
@@ -77,9 +81,13 @@ namespace Haven
             var map=new Tile[Grid.Count];
             int lot=Grid.Index(4,4);
             map[lot].kind=map[lot-Grid.N].kind=map[lot+Grid.N].kind=Kind.Road;
-            Draw(g,map,4,4);
-            g.KeepRoadSurface();
-            Check(0,0,true);Check(2,7,true);Check(7,0,false);Check(-7,0,false);
+            for(int design=0;design<=Catalog.LastDesign(Kind.Road);design++){
+                g.Clear();
+                map[lot].design=design;
+                Draw(g,map,4,4);
+                g.KeepRoadSurface();
+                Check(0,0,true);Check(2,7,true);Check(7,0,false);Check(-7,0,false);
+            }
         }
 #endif
 
@@ -153,14 +161,14 @@ namespace Haven
             if (straight)
             {
                 g.yaw = mask == (N|S) ? 0 : 90;
-                LaneStrip(g,-8);
+                LaneStrip(g,-8,tile.design);
                 int curb=CurbDirection(map,Grid.Index(x,z));
                 if(curb>=0){
                     // The lay-by is cut into the pavement. Reserve the
                     // pedestrian strip outside it and move street furniture.
                     drives|=1<<((curb+1)&3);
                     float turn=g.yaw;g.yaw=curb*90;
-                    Flat(g,Edge,-5.8f,6.04f,5.8f,Surface,Road);
+                    Flat(g,Edge,-5.8f,6.04f,5.8f,Surface,SurfaceColor(tile.design));
                     if(!g.low){
                         g.Box(6.12f,.103f,0,.16f,.09f,11.6f,Curb);
                         for(int end=-1;end<=1;end+=2){
@@ -173,6 +181,10 @@ namespace Haven
                 }
                 if (!g.low)
                 {
+                    if(tile.design==4){
+                        for(int sign=-1;sign<=1;sign+=2)
+                            Flat(g,.16f*sign-.06f,-8,.16f*sign+.06f,8,Paint,Median);
+                    }else if(tile.design!=1)
                     for(int j=-6;j<8;j+=4)
                         Flat(g,-.078f,j-1,.078f,j+1,Paint,Median);
                     for(int s=-1;s<=1;s+=2)
@@ -180,7 +192,7 @@ namespace Haven
                         int side=mask==(N|S)?(s>0?E:W):(s>0?S:N);
                         if((drives&side)!=0)continue;
                         g.Box((Edge+.12f)*s,.111f,0,.24f,.142f,16,Curb);
-                        Flat(g,3.26f*s-.066f,-8,3.26f*s+.066f,8,Paint,Line);
+                        if(tile.design!=1)Flat(g,3.26f*s-.066f,-8,3.26f*s+.066f,8,Paint,Line);
                         if(!bridge)
                         {
                             Flat(g,5.85f*s-.055f,-8,5.85f*s+.055f,8,.071f,Curb);
@@ -194,7 +206,7 @@ namespace Haven
             }
             else
             {
-                Flat(g,-Edge,-Edge,Edge,Edge,Surface,Road);
+                Flat(g,-Edge,-Edge,Edge,Edge,Surface,SurfaceColor(tile.design));
                 for(int q=0;q<4;q++)
                 {
                     g.yaw = q * 90;
@@ -202,11 +214,11 @@ namespace Haven
                     bool right = (mask & (1<<((q+1)&3)))!=0;
                     if(forward)
                     {
-                        LaneStrip(g,Edge,true);
+                        LaneStrip(g,Edge,tile.design,true);
                         if(!g.low)
                         {
                             if(crossing) Crosswalk(g);
-                            else
+                            else if(tile.design!=1)
                             {
                                 Flat(g,-.078f,5,.078f,7,Paint,Median);
                                 Flat(g,-.078f,.4f,.078f,2.45f,Paint,Median);
@@ -331,8 +343,11 @@ namespace Haven
 
         static void Light(Geo g,float x,float z)
         {
-            g.Box(x,.41f,z,.24f,.8f,.24f,Metal);
-            g.Box(x,2.64f,z,.124f,5.15f,.124f,Metal);
+            // Cast shoe, tapered base and spun shaft share the street batch.
+            g.Cylinder(new Vector3(x,.05f,z),.146f,.165f,C(0x333b40),8,.121f);
+            g.Cylinder(new Vector3(x,.215f,z),.115f,.52f,Metal,8,.093f);
+            g.Cylinder(new Vector3(x,.735f,z),.099f,.072f,C(0x778087),8,.066f);
+            g.Cylinder(new Vector3(x,.807f,z),.068f,4.4f,Metal,8,.045f);
             g.Beam(new Vector3(x,5.14f,z),new Vector3(x-1.32f,5.52f,z),.125f,Metal);
             g.Box(x-1.52f,5.49f,z,.82f,.17f,.36f,Metal);
             g.Box(x-1.52f,5.38f,z,.75f,.085f,.31f,C(0xffdf9b,255));

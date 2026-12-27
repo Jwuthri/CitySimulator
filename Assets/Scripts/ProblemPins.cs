@@ -99,10 +99,10 @@ namespace Haven
                 bool over = r.Contains(mouseUI);
                 if (over) hovered = pin;
                 Icon(37,x,y+17,15,Ink);
-                Fill(r,Solid(0x102838),16);
+                Fill(r,Ink,16);
                 if (over) Outline(r,White,16);
-                Fill(R(x-13,y-13,26,26),color,13);
-                Icon(IssueIcons[(int)pin.primary],x,y,19,Ink);
+                Outline(R(x-14,y-14,28,28),color,14);
+                Icon(IssueIcons[(int)pin.primary],x,y,18,color);
                 if (extra > 0) Txt(R(x+12,y-15,extra+1,30),pin.count > 999 ? "999+" : pin.count.ToString(),12,White,true,1);
             }
             if (hovered != null) ProblemTip(hovered);

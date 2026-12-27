@@ -18,6 +18,8 @@ namespace Haven
     public sealed class MetroLine
     {
         public int[] stops=Array.Empty<int>();
+        public int elevated;
+        public bool Elevated(int stop)=>(elevated&(1<<stop))!=0;
         [SerializeField] internal float phase;
         [NonSerialized] internal MetroTrack track;
         public bool Broken { get; internal set; }
@@ -31,7 +33,7 @@ namespace Haven
     }
 
     /// <summary>
-    /// Direct, bidirectional underground lines. Only stations require a street.
+    /// Direct, bidirectional metro lines. Only stations require a street.
     /// The network and its geometry rebuild on edits. Commuters read a cached
     /// walking catchment, making trip decisions independent of network length.
     /// </summary>
@@ -70,6 +72,11 @@ namespace Haven
             Refresh();
         }
 
+        internal bool Overhead(int tile){
+            foreach(var line in Lines)if(line.track?.Profile.overhead.Contains(tile)==true)return true;
+            return false;
+        }
+
         bool Road(int id)=>(uint)id<tiles.Length && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain;
         Vector3 Center(int id)=>size==N ? Curves.Center(tiles,id) : Pos(id%size,id/size);
 
@@ -99,6 +106,7 @@ namespace Haven
             var l=Lines[line];
             int n=l.stops.Length;
             sim.State.Money-=Price(line,tile);
+            l.elevated=MetroProfile.Append(l.elevated,n);
             Array.Resize(ref l.stops,n+1);
             l.stops[n]=tile;
             Refresh();
@@ -114,6 +122,7 @@ namespace Haven
             int[] kept=new int[n];
             Array.Copy(l.stops,kept,index);
             Array.Copy(l.stops,index+1,kept,index,n-index);
+            l.elevated=MetroProfile.Remove(l.elevated,index);
             l.stops=kept;
             Refresh();
             return null;
@@ -128,7 +137,7 @@ namespace Haven
         {
             var saved=new MetroLine[LineCount];
             for(int i=0;i<LineCount;i++)
-                saved[i]=new MetroLine{stops=(int[])Lines[i].stops.Clone(),phase=Lines[i].phase};
+                saved[i]=new MetroLine{stops=(int[])Lines[i].stops.Clone(),elevated=Lines[i].elevated,phase=Lines[i].phase};
             return saved;
         }
 
@@ -187,6 +196,7 @@ namespace Haven
             for(int index=0;index<LineCount;index++)
             {
                 MetroLine l=Lines[index];
+                l.elevated&=(1<<l.stops.Length)-1;
                 l.Broken=false;l.Riders=l.Waiting=l.Onboard=l.Boarded=l.Entering=l.Exiting=0;
                 foreach(int id in l.stops) if(!Road(id)){l.Broken=true;break;}
                 if(!l.Broken)foreach(int id in l.stops)tiles[id].metroStop=true;
@@ -194,13 +204,13 @@ namespace Haven
 
                 // A new street or footbridge can alter catchments without
                 // moving any platforms. Keep the baked spline in that case.
-                bool same=l.track!=null && l.track.Keys.Length==l.stops.Length;
+                bool same=l.track!=null && l.track.Profile.Mask==l.elevated && l.track.Keys.Length==l.stops.Length;
                 for(int j=0;same&&j<l.stops.Length;j++)
                     same=l.track.Points[l.track.Keys[j]]==Center(l.stops[j]);
                 if(!same){
                     var centers=new Vector3[l.stops.Length];
                     for(int j=0;j<centers.Length;j++)centers[j]=Center(l.stops[j]);
-                    l.track=new MetroTrack(centers);
+                    l.track=new MetroTrack(centers,l.elevated);
                 }
                 sim.State.MetroCost+=l.Cost;
                 sim.MetroHeadways[index]=l.Headway;
@@ -265,6 +275,7 @@ namespace Haven
                 case 1:
                     Line(0,105,115,117,120,132,120,142,115);
                     Line(1,110,138,120,138,132,138,132,120,127,115);
+                    Lines[1].elevated=0b00011;
                     break;
                 case 2:
                     Line(0,112,152,112,124,121,119,131,114,131,104);
@@ -281,6 +292,7 @@ namespace Haven
                 default:
                     Line(0,39,58,47,58,54,58,61,60,74,58,81,58);
                     Line(1,44,66,54,66,54,58,53,50);
+                    Lines[0].elevated=0b000111;
                     break;
             }
         }

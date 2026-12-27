@@ -12,7 +12,7 @@ namespace Haven
         {
             var source=RealRegion.Active?RealRegion.Current:null;
             if(walking==null||!walking.Matches(tiles,source))walking=new WalkField(tiles,source);
-            walking.Revision(FastRouteRevision,rail,buses,traffic);
+            walking.Revision(FastRouteRevision,rail,buses,traffic,metro);
             return walking;
         }
 

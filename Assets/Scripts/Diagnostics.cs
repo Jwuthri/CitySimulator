@@ -32,6 +32,21 @@ namespace Haven
                 Application.Quit();yield break;
             }
             yield return Photo("Arrival");
+            if(showSearch||SearchExpanded)Debug.LogError("Search should start hidden");
+            yield return Press(120,49);
+            yield return Press(W/2,(H-CityMenuHeight)*.5f+529);
+            if(!showSearch)Debug.LogError("Show search setting failed");
+            Close();
+            yield return Press(SearchBar.center.x,SearchBar.center.y);
+            if(!typing||!SearchExpanded)Debug.LogError("Search shortcut failed");
+            yield return Press(AssistantTab.center.x,AssistantTab.center.y);
+            if(!assistantOpen)Debug.LogError("Search assistant tab failed");
+            yield return Photo("Search");
+            ResetSearch();
+            yield return Press(120,49);
+            yield return Press(W/2,(H-CityMenuHeight)*.5f+529);
+            if(showSearch||SearchExpanded)Debug.LogError("Hide search setting failed");
+            Close();
             // Exercise the live clock and its menu without changing user preferences.
             float startHour=localTime;
             int startDay=wallet.Day;
@@ -213,8 +228,8 @@ namespace Haven
             yield return Photo("Stats");Close();
             Open(Panel.New);mappedPicker=false;citySelection=7;yield return Photo("Cities");mappedPicker=true;citySelection=12;Close();
             PickTool(2);
-            yield return Press(22+16+90*2+45,189);
-            yield return Press(22+16+112.5f*3+51,100+58+124+37);
+            yield return Press(313,189);
+            yield return Press(423,438);
             if(design[2]!=2||tier[2]!=3)Debug.LogError("Design picker failed");
             yield return Photo("Housing");
             int moneyBefore=wallet.Money;
@@ -230,7 +245,7 @@ namespace Haven
             yield return Press(W-72,514);
             if(modelDay!=Catalog.Duration(sample))Debug.LogError("Build preview completion failed");
             yield return Photo("PreviewComplete");
-            yield return Press(441,190);
+            yield return Press(93,325);
             yield return Press(W-72,514);
             if(design[2]!=4||modelDay!=Catalog.Duration(Choice()))Debug.LogError("Mixed picker failed");
             yield return Photo("MixedPicker");
@@ -381,7 +396,7 @@ namespace Haven
             design[3]=2;Place(3,55,59,3);paintLots=false;
             PickTool(0);
             noticeEnd=0;
-            yield return Press(94,H-211);
+            yield return Press(94,H-179);
             if(panel!=Panel.Projects||building.Count!=2||waiting.Count!=7)Debug.LogError("Project index failed");
             yield return Press(W-125,190);
             yield return Photo("Waiting");
@@ -553,7 +568,7 @@ namespace Haven
             // follow a moving subject for a normal-speed street-level pass.
             Close();rate=0;Region();SyncStreet();yield return null;yield return null;
             streetCycle=0;
-            yield return Press(94,H-265);
+            yield return Press(94,H-223);
             if(panel!=Panel.Street||!following||subject.Kind!=StreetKind.Walker)
                 Debug.LogError("Street life shortcut failed");
             else{
