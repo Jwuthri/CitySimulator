@@ -4,7 +4,13 @@ Open **Build → Fusion-0.18.4 → Tidehaven.app** for the packaged release. A l
 
 ## Accelerated days
 
-For a large-city test, select **Cities → Original cities → Eastbank**. Turn on **Days fast** and choose 8×. Watch the date, construction progress and population as the city grows. Switch **Days fast** off to follow individual journeys at street level.
+The macOS player now uses Metal display link and follows the screen refresh rate. The old limit was 90 FPS. The [benchmark results](MIDNIGHT.md) include a run with the old limit for comparison.
+
+In Fusion 0.18.4, cities with 12,000 or more residents can run population jobs while the previous view renders. This applies while navigating with the Inspect tool and no open panel, active search or highlighted resident. Direct interactions still wait for the city to finish its update. See [midnight and camera tests](MIDNIGHT.md) for the measured results.
+
+Run `./Tools/mac.sh calendar` after building to check 44 midnight transitions against synchronous playback. It compares daily totals and a digest of every booked trip, including seats and boarding times.
+
+For a large-city test, select **Cities → Original cities → Eastbank**. Turn on **Fast days** and choose **8×**. Watch the date, construction progress and population as the city grows. Switch **Fast days** off to follow individual journeys at street level.
 
 The daily update plans independent bus lines in parallel, reuses unchanged timetables and transfer searches, and indexes street trips in groups of 64 residents. Hospital queues now keep separate waiting lists for patients who need a bed. Daily overlays update occupied lots and roads while edits still redraw the full map.
 
@@ -385,7 +391,25 @@ Build a stadium with **5**, connect it to a street and wait for construction to 
 
 Use **Entrance** to watch the crowd, **Pitch camera** to follow play and **Traffic map** to see the load on nearby streets. The advance buttons, **Next attack** and **Skip to full-time** move the whole city clock forward. Normal play, pause and speed controls work during matches.
 
-Theater performances run every other day. Cinemas, casinos and museums have daily events. Each venue needs road access. Visitors are simulated as groups, separate from residents' daily routines. Admissions credit the treasury as guests enter. The budget shows this month's ticket receipts separately from projected recurring income. The event panel shows its own ticket price, attendance, gate receipts and traffic.
+Theater performances run every other day. Cinemas, casinos and museums have daily events. Each venue needs road access. Regional visitors and audiences at other venues travel in groups. Admissions credit the treasury as guests enter. The budget shows this month's ticket receipts separately from projected recurring income. The event panel shows its own ticket price, attendance, gate receipts and traffic.
+
+### Follow a local fan
+
+On match day, choose **Walk**, **Car** or **Metro** below the local attendance count. Each button follows a resident on that trip, advancing the whole city to the next departure if necessary. During play, this can take you to a return trip after the final whistle. Choose the same mode again during the game to follow the same fan home if their trip is still available. The local counts are daily plans. The stands mix local fans and regional visitors.
+
+Adults need a free round trip between their existing obligations. A direct local metro line needs a stop near home, a stop near the stadium and seats in both directions. For drivers, connect a public parking lot within ten connected road cells of the stadium entrance. Parking competes with other trips and uses the posted fee. Without a space a fan can walk if close enough and free, or give up the trip. Streets and stands show representative crowds at distance.
+
+### Import a real fixture on Mac
+
+Use a [football-data.org](https://www.football-data.org/client/register) token in the environment variable `FOOTBALL_DATA_TOKEN`. From the project folder run `python3 Tools/fixture.py 583`, replacing 583 with your club’s [team ID](https://docs.football-data.org/general/v4/team.html). The script checks the next 90 days for a home game. To use a saved team matches response offline, append `--file matches.json`.
+
+Then select **Import next fixture** on the stadium panel on a day without a home game. One fixture per city can be pending. It runs tomorrow in city time and shows its real date. Local kickoffs outside 09:00–20:00 move to 18:00 so trips finish before midnight. The simulation supplies the play and score. Import again for later matches.
+
+You can also put a single fixture in `~/Library/Application Support/Harbor Works/Tidehaven/fixture.json` without an account. Use names up to 12 characters and minutes since midnight. For example
+
+```json
+{"home":"Harbor","away":"Vale","date":"2027-05-22","minute":1080}
+```
 
 ## Controls
 
