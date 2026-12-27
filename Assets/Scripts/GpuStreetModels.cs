@@ -57,6 +57,9 @@ namespace Haven
             readonly Bounds[] bounds=new Bounds[Models];
             readonly Vector4[] planes=new Vector4[6],ranges=new Vector4[Models];
             GraphicsBuffer inputs,visible,args;
+            bool culled;
+            Matrix4x4 lastProjection,lastView;
+            Vector3 lastPosition;
             static readonly int Inputs=Shader.PropertyToID("_StreetInputs"),Visible=Shader.PropertyToID("_StreetVisible"),
                 Offset=Shader.PropertyToID("_StreetOffset"),Args=Shader.PropertyToID("_StreetArgs");
 
@@ -81,8 +84,11 @@ namespace Haven
                 shader=UnityEngine.Object.Instantiate(source);
             }
             public void Upload(HarborView view,int count){
+                culled=false;
                 if(count>data.Length){
-                    int capacity=Mathf.NextPowerOfTwo(count);
+                    // Most generated cities cross 512 and 1024 on their first
+                    // zoom. Avoid disposing in-flight buffers at both crossings.
+                    int capacity=Mathf.Max(2048,Mathf.NextPowerOfTwo(count));
                     data=new Placement[capacity];
                     inputs?.Dispose();visible?.Dispose();
                     inputs=new GraphicsBuffer(GraphicsBuffer.Target.Structured,capacity,Marshal.SizeOf<Placement>());
@@ -106,7 +112,7 @@ namespace Haven
                         bool car=model<8;
                         var center=new Vector3(m.m03,m.m13+(car?1:item.height*.5f),m.m23);
                         var extent=car?new Vector3(3,1.5f,3):new Vector3(9,item.height*.5f+1,9);
-                        data[cursor++]=new Placement{world=m,inverse=m.inverse,
+                        data[cursor++]=new Placement{world=m,inverse=item.inverse,
                             center=new Vector4(center.x,center.y,center.z,model),
                             extent=new Vector4(extent.x,extent.y,extent.z,0)};
                         if(ranges[model].y++==0)bounds[model]=new Bounds(center,2*extent);
@@ -137,21 +143,37 @@ namespace Haven
                 shader.SetInt("_StreetCount",count);
             }
             public void Draw(HarborView view){
-                for(int i=0;i<6;i++){
-                    var p=view.streetPlanes[i];
-                    planes[i]=new Vector4(p.normal.x,p.normal.y,p.normal.z,p.distance);
+                var eye=view.cam.transform.position;
+                var projection=view.cam.projectionMatrix;
+                var worldToCamera=view.cam.worldToCameraMatrix;
+                // Static placements survive a quiet frame. A changed lens,
+                // camera, or new upload always invalidates the GPU result.
+                if(!culled||!projection.Equals(lastProjection)||!worldToCamera.Equals(lastView)||!eye.Equals(lastPosition)){
+                    for(int i=0;i<6;i++){
+                        var p=view.streetPlanes[i];
+                        planes[i]=new Vector4(p.normal.x,p.normal.y,p.normal.z,p.distance);
+                    }
+                    shader.SetVectorArray("_StreetPlanes",planes);
+                    shader.SetVector("_StreetEye",eye);
+                    shader.Dispatch(reset,(Slots+63)/64,1,1);
+                    shader.Dispatch(cull,(view.StreetGpuInputs+63)/64,1,1);
+                    culled=true;lastProjection=projection;lastView=worldToCamera;lastPosition=eye;
                 }
-                shader.SetVectorArray("_StreetPlanes",planes);
-                shader.SetVector("_StreetEye",view.cam.transform.position);
-                shader.Dispatch(reset,(Slots+63)/64,1,1);
-                shader.Dispatch(cull,(view.StreetGpuInputs+63)/64,1,1);
                 var draw=new RenderParams(view.material){camera=view.cam,shadowCastingMode=ShadowCastingMode.On,
                     receiveShadows=true,lightProbeUsage=LightProbeUsage.Off,motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};
                 for(int model=0;model<Models;model++){
                     if(ranges[model].y==0)continue;
+                    // The box contains every instance origin. When even
+                    // its nearest point is beyond the compute LOD threshold,
+                    // the corresponding near draw must be empty. Leave
+                    // a one-metre margin for CPU/GPU rounding differences.
+                    float nearest=bounds[model].SqrDistance(eye);
+                    bool car=model<8;
+                    if(car&&nearest>211*211)continue;
+                    int first=model*2+(nearest>(car?51*51:95*95)?1:0);
                     draw.material=view.streetLibrary[model].material;
                     draw.worldBounds=bounds[model];
-                    for(int slot=model*2;slot<model*2+2;slot++){
+                    for(int slot=first;slot<model*2+2;slot++){
                         draw.matProps=props[slot];
                         Graphics.RenderMeshIndirect(draw,meshes[slot],args,1,slot);
                     }

@@ -130,18 +130,18 @@ namespace Haven
                     Txt(cell,(i+1).ToString(),12,Ink,true,1);
                     if(Action(cell,"Station "+(i+1)+(route.Elevated(i)?"   ·   Elevated":"   ·   Underground")+"   /   Lot "+Location(id))){
                         metroStation=i;GoToLot(id,119);
-                        goal.y=route.Elevated(i)?MetroProfile.Deck:MetroProfile.Tunnel+1;
+                        goal.y=route.Elevated(i)?MetroProfile.Deck:0;
                     }
                 }
             }
             if(n<=8)
                 Txt(R(x,y+30,306,21),n<2?"Add two stations for two-way service.":"Choose a stop to visit or change its level.",13,Muted);
-            y+=56;
+            y+=62;
             if(n>0){
                 if(LevelControl(x,y,metroStation,route.Elevated(metroStation)))ChangeLevel(false);
             }else Txt(R(x,y,306,25),"Click a street to place the first station.",13,White,true);
             Txt(R(x,y+31,306,21),"$3,500 per station + $8 per lot of track.",13,Muted);
-            y+=53;
+            y+=50;
             if(Button(R(x,y,147,34),"Atlas Rail  Y")){OpenRail();return;}
             if(Button(R(x+157,y,149,34),"Clear line")){ChangeRail(-1);return;}
             if(Button(R(x,y+41,147,34),"Meet a rider")){FindRider(railIndex);return;}

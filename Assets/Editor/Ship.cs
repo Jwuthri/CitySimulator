@@ -23,6 +23,7 @@ public static class Ship
         StreetMotionChecks.Verify();
         StreetChecks.Run();
         CityChecks.Run();
+        Mayor.VerifyCameraMotion();
         Mayor.VerifyCrossbay();
         using(var sim=new CitySim(Bay.Generate(true),Haven.Grid.N)){
             Debug.Log("STARTER "+JsonUtility.ToJson(sim.Stats));
@@ -44,7 +45,7 @@ public static class Ship
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(scenePath,true)};
         PlayerSettings.companyName="Harbor Works";
         PlayerSettings.productName="Tidehaven";
-        PlayerSettings.bundleVersion="0.19.4";
+        PlayerSettings.bundleVersion="0.19.5";
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth=1600;
         PlayerSettings.defaultScreenHeight=960;

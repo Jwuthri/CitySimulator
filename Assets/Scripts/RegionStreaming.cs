@@ -36,7 +36,9 @@ namespace Haven
         readonly ushort[] narrow;
         readonly Bounds bounds;
         internal bool Ready=>positions!=null;
-        internal int Bytes=>!Ready?0:positions.Count*(lots!=null?32:uv!=null?40:28)+indices.Count*(narrow==null?4:2);
+        int VertexBytes=>lots!=null?32:uv!=null?40:28;
+        int IndexBytes=>narrow==null?4:2;
+        internal int Bytes=>!Ready?0:positions.Count*VertexBytes+indices.Count*IndexBytes;
 
         internal DistrictUpload(List<Vector3> positions,List<Vector3> normals,
             List<Color32> colors,List<int> indices,List<Vector3> uv=null,List<float> lots=null,
@@ -73,28 +75,65 @@ namespace Haven
         // Main thread only. Each Set*BufferData copies into Unity-owned
         // storage before returning. DispatchDistricts may then reuse the lists.
         internal void Write(Mesh mesh){
+            int cursor=0,left=int.MaxValue;
+            CopyTo(mesh,ref cursor,ref left);
+        }
+
+        // Keep the mesh private while filling it. The cursor advances through
+        // vertices first and then indices; a district can be larger than the
+        // entire moving-frame byte budget. The mesh becomes drawable only
+        // after SetSubMesh below, with the worker's exact picking bounds.
+        internal bool CopyTo(Mesh mesh,ref int cursor,ref int left){
+            if(cursor<0)return true;
             int n=positions.Count;
             const MeshUpdateFlags flags=MeshUpdateFlags.DontRecalculateBounds;
-            mesh.SetVertexBufferParams(n,lots!=null?mapped:uv==null?solid:foliage);
-            mesh.SetVertexBufferData(positions,0,0,n,0,flags);
-            mesh.SetVertexBufferData(normals,0,0,n,1,flags);
-            mesh.SetVertexBufferData(colors,0,0,n,2,flags);
-            if(lots!=null)mesh.SetVertexBufferData(lots,0,0,n,3,flags);
-            else if(uv!=null)mesh.SetVertexBufferData(uv,0,0,n,3,flags);
-            mesh.SetIndexBufferParams(indices.Count,narrow==null?IndexFormat.UInt32:IndexFormat.UInt16);
-            if(narrow==null)mesh.SetIndexBufferData(indices,0,0,indices.Count,flags);
-            else mesh.SetIndexBufferData(narrow,0,0,indices.Count,flags);
+            if(cursor==0){
+                mesh.SetVertexBufferParams(n,lots!=null?mapped:uv==null?solid:foliage);
+                mesh.SetIndexBufferParams(indices.Count,narrow==null?IndexFormat.UInt32:IndexFormat.UInt16);
+            }
+            if(cursor<n){
+                int count=Math.Min(n-cursor,left/VertexBytes);
+                if(count==0)return false;
+                mesh.SetVertexBufferData(positions,cursor,cursor,count,0,flags);
+                mesh.SetVertexBufferData(normals,cursor,cursor,count,1,flags);
+                mesh.SetVertexBufferData(colors,cursor,cursor,count,2,flags);
+                if(lots!=null)mesh.SetVertexBufferData(lots,cursor,cursor,count,3,flags);
+                else if(uv!=null)mesh.SetVertexBufferData(uv,cursor,cursor,count,3,flags);
+                left-=count*VertexBytes;cursor+=count;
+                if(cursor<n)return false;
+            }
+            int at=cursor-n;
+            if(at<indices.Count){
+                int count=Math.Min(indices.Count-at,left/IndexBytes);
+                if(count==0)return false;
+                if(narrow==null)mesh.SetIndexBufferData(indices,at,at,count,flags);
+                else mesh.SetIndexBufferData(narrow,at,at,count,flags);
+                left-=count*IndexBytes;cursor+=count;
+                if(at+count<indices.Count)return false;
+            }
             mesh.subMeshCount=1;
             mesh.SetSubMesh(0,new SubMeshDescriptor(0,indices.Count){
                 bounds=bounds,vertexCount=n
             },flags);
             mesh.bounds=bounds;
+            cursor=-1;
+            return true;
         }
 #if UNITY_EDITOR
         internal void CheckAgainst(Mesh reference){
             var actual=new Mesh();
             try{
-                Write(actual);
+                // Force multiple slices, including nonzero source offsets in
+                // both the 16-bit and 32-bit index buffers.
+                int cursor=0,total=0;
+                do{
+                    const int slice=131072;
+                    int left=slice;
+                    CopyTo(actual,ref cursor,ref left);
+                    if(left<0||left==slice)throw new Exception("District copy budget");
+                    total+=slice-left;
+                }while(cursor>=0);
+                if(total!=Bytes)throw new Exception("District staged byte total");
                 var a=new List<Vector3>();var b=new List<Vector3>();
                 if(uv!=null){reference.GetUVs(0,a);actual.GetUVs(0,b);}
                 if(lots!=null){
@@ -132,9 +171,7 @@ namespace Haven
             public volatile bool done,cancelled;
             public bool speculative,promoted;
             public Exception error;
-            // Small foliage batches use Unity's regular upload path. Budget
-            // their upper bound as three unshared vertices per triangle.
-            public int UploadBytes=>solidUpload.Bytes+(plantUpload.Ready?plantUpload.Bytes:(buffer.plants?.Triangles??0)*126);
+            public int UploadBytes=>solidUpload.Bytes+plantUpload.Bytes;
 
             readonly PlantBatch plants;
             public DistrictJob(RealRegion source,bool textured){
@@ -199,23 +236,50 @@ namespace Haven
             completed[at]=(job,priority);
         }
 
-        // Submission time alone misses transfer work deferred by the driver.
-        // Avoid stacking several large districts on the same moving frame.
-        // Publish at least one, even for a single oversize downtown district.
+        // At most one unpublished pair of native meshes per map. Staging
+        // never borrows a visible mesh. A cancelled job loses only its
+        // partial copy, leaving the old LOD, greenery and picker unchanged.
+        DistrictJob copying;
+        Mesh stagedSolid,stagedPlants;
+        int solidCursor,plantCursor;
+        void DropCopy(){
+            Release(ref stagedSolid);Release(ref stagedPlants);
+            copying=null;
+        }
+        bool Stage(DistrictJob job,ref int left){
+            if(copying!=null&&copying!=job)return false;
+            if(copying==null){
+                copying=job;
+                solidCursor=plantCursor=0;
+                stagedSolid=new Mesh();
+            }
+            if(!job.solidUpload.CopyTo(stagedSolid,ref solidCursor,ref left))return false;
+            if(!job.plantUpload.Ready)return true;
+            if(left<40)return false;
+            stagedPlants??=new Mesh();
+            return job.plantUpload.CopyTo(stagedPlants,ref plantCursor,ref left);
+        }
+
+        // Large replacements are sliced while moving. Keep missing geometry
+        // after a camera jump on the immediate first-upload path. Finish a
+        // partial copy before another replacement, without blocking a hole.
         void PublishReady(int count,bool moving,double deadline){
             int left=moving?4*1024*1024:int.MaxValue;
             for(int i=0;i<count;i++){
                 var job=completed[i].job;
-                int bytes=job.UploadBytes;
-                if(i>0&&(bytes>left||Time.realtimeSinceStartupAsDouble>=deadline))break;
+                if(i>0&&(job.UploadBytes>left||Time.realtimeSinceStartupAsDouble>=deadline))break;
+                if(job==copying || (job.UploadBytes>left&&detail[job.index]!=0&&job.solidUpload.Ready)){
+                    if(!Stage(job,ref left))break;
+                }else left-=job.UploadBytes;
                 PublishDistrict(job.index,job.lod,job);
-                left-=bytes;
+                if(left<=0)break;
             }
         }
 
         void CancelDistrict(int i){
             var job=pending[i];
             if(job==null)return;
+            if(copying==job)DropCopy();
             job.cancelled=true;
             pending[i]=null;
         }

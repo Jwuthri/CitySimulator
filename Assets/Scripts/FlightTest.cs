@@ -30,13 +30,18 @@ namespace Haven
         {
             const int n=300;
             var frames=new float[n];
+            var trace=cam.gameObject.AddComponent<CameraHitchTrace>();
+            trace.Prepare(n);
             for(int cityIndex=0;cityIndex<2;cityIndex++){
                 if(cityIndex==1){yield return LaunchRegion(9);yield return null;}
                 rate=1;fastDays=false;localTime=8.25f;
                 var center=focus;
                 tilt=43;angle=-27;distance=395;PlaceCamera();
                 for(int i=0;i<70;i++)yield return null;
+                // Warm the QA sampler before timing, then overwrite this slot.
+                trace.Record(0,0,distance,view,traffic.ActorGpuInputs);
                 for(int pass=0;pass<2;pass++){
+                    trace.Begin(city,view);
                     double start=Time.realtimeSinceStartupAsDouble;
                     int slow=0,gpuFrames=0,maxInputs=0,occluded=0;
                     int mirrors=view.MirrorPasses,dry=view.DryCorners,collections=GC.CollectionCount(0);
@@ -48,6 +53,7 @@ namespace Haven
                         angle=-27+27*Mathf.Sin(u);
                         PlaceCamera();yield return null;
                         frames[i]=Time.unscaledDeltaTime*1000;
+                        trace.Record(i,frames[i],distance,view,traffic.ActorGpuInputs);
                         if(frames[i]>33.34f)slow++;
                         if(view.StreetGpuActive)gpuFrames++;
                         if(traffic.ActorGpuActive)actorFrames++;
@@ -87,6 +93,9 @@ namespace Haven
             // Let the final district uploads and presentation finish before
             // tearing down the Metal display link. Outside the timed passes.
             rate=0;
+            trace.enabled=false;
+            trace.Report();
+            Destroy(trace);
             Application.targetFrameRate=-1;
             yield return new WaitForSecondsRealtime(.25f);
             Debug.Log("Camera finished");

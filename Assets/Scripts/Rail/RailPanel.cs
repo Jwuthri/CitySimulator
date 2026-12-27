@@ -153,7 +153,7 @@ namespace Haven
                 Txt(R(x+43,y,227,30),"Station "+(railStation+1)+" / "+n+"   ·   "+timing,14,White,true,1);
                 if(Button(R(x,y+38,151,32),"Locate station"))
                 {goal=rail.Station(networkIndex,railStation);goalDistance=157;goalTilt=44;
-                    if(metro)goal.y=line.Elevated(railStation)?MetroProfile.Deck:MetroProfile.Tunnel+1;}
+                    if(metro&&line.Elevated(railStation))goal.y=MetroProfile.Deck;}
                 if(Button(R(x+159,y+38,153,32),"Remove station")){ChangeStation(id);return;}
             }
             y+=83;

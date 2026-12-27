@@ -77,7 +77,8 @@ namespace Haven
                 var u=a+up*height;var v=b+up*height;
                 g.Quad(u+left*r,v+left*s,v+right*s,u+right*r,color);
             }
-            Band(-edge,edge,-.29f,surface?Ballast:Dark);
+            float width=!surface&&Max(a.y,b.y)<0?7.72f:edge;
+            Band(-width,width,-.29f,surface?Ballast:Dark);
             if(surface)Band(edge,-edge,-1.28f,Iron);
             int n=Clamp(RoundToInt((b-a).magnitude/1.25f),1,24);
             for(int sign=-1;sign<=1;sign+=2){
@@ -95,10 +96,16 @@ namespace Haven
                         // Inside faces only. The near wall is cut away for the viewer.
                         var u=a+sign*r*7.72f;var v=b+sign*s*7.72f;
                         if(sign<0)(u,v)=(v,u);
-                        var lo=u;var hi=v;lo.y=hi.y=0;
-                        g.Quad(u-.3f*up,v-.3f*up,hi,lo,Dark,Dark,Iron,Iron);
-                        g.Quad(u+3.84f*up,v+3.84f*up,v+4*up,u+4*up,index%3==0?Light:Iron);
-                        g.Quad(lo-.42f*up,hi-.42f*up,hi,lo,Concrete);
+                        float wall=Min(-u.y,-v.y);
+                        var top=u;var next=v;top.y=next.y=0;
+                        var rim=up*Min(.42f,wall*.1f);
+                        if(wall>5){
+                            g.Quad(u-.3f*up,v-.3f*up,v+3.84f*up,u+3.84f*up,Dark,Dark,Iron,Iron);
+                            g.Quad(u+3.84f*up,v+3.84f*up,v+4*up,u+4*up,index%3==0?Light:Iron);
+                            u+=4.3f*up;v+=4.3f*up;
+                        }
+                        g.Quad(u-.3f*up,v-.3f*up,next-rim,top-rim,Iron,Iron,Dark,Dark);
+                        g.Quad(top-rim,next-rim,next,top,Concrete);
                     }
                 }
                 if(sign>0 && w0==0 && w1==0)continue;
@@ -140,7 +147,8 @@ namespace Haven
         static void Portal(Geo g,Vector3 p,Vector3 forward,Color32 paint)
         {
             g.origin=p;g.yaw=Facing(forward);
-            g.Box(0,2.29f,-6,9,8.35f,.52f,Dark);
+            g.Box(0,2.73f,-6,9,9.12f,.52f,Dark);
+            for(int i=-3;i<=3;i++)g.Box(i*1.12f,2.68f,-6.36f,.16f,8.77f,.23f,Iron);
             g.Box(0,7.35f,1,9.58f,.46f,15,Iron);
             g.Box(0,7.58f,1,8.96f,.12f,14.68f,Concrete);
             g.Box(0,6.99f,8.41f,9.17f,.39f,.36f,paint);
@@ -149,7 +157,17 @@ namespace Haven
             for(int side=-1;side<=1;side+=2){
                 float x=4.44f*side;
                 g.Box(x,2.83f,1,.31f,8.74f,15,Iron);
-                for(int j=-2;j<=2;j++)g.Box(x,2.83f,1+j*3.6f,.64f,8.81f,.46f,Concrete);
+                for(int j=-2;j<=2;j++){
+                    float z=1+j*3.6f;
+                    g.Box(x,2.83f,z,.64f,8.81f,.46f,Concrete);
+                    if(j<2){
+                        g.Box(x+side*.18f,3.74f,z+1.8f,.18f,3.76f,2.96f,Dark);
+                        for(int n=-3;n<=3;n++)
+                            g.Box(x+side*.32f,3.74f+n*.47f,z+1.8f,.21f,.14f,2.86f,Iron);
+                    }
+                }
+                g.Box(x+side*.28f,1.36f,1,.22f,.23f,14.7f,paint);
+                g.Box(x+side*.28f,-.98f,1,.22f,.41f,14.7f,Concrete);
             }
             g.origin=default;g.yaw=0;
         }

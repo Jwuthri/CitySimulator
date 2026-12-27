@@ -137,14 +137,14 @@ namespace Haven
             if(count==0)return;
             GeometryUtility.CalculateFrustumPlanes(cam,visiblePlanes);
             for(int i=0;i<Chunks;i++){
-                if(!shown[i]||detail[i]<2||!meshes[i])continue;
-                var bounds=meshes[i].bounds;
+                if(!shown[i]||detail[i]<2)continue;
+                var bounds=districtBounds[i];
                 if(!GeometryUtility.TestPlanesAABB(visiblePlanes,bounds))continue;
                 var center=bounds.center-eye;
                 float margin=.1f+.002f*(center.magnitude+bounds.extents.magnitude);
                 for(int j=0;j<count;j++){
                     if(!cones[j].Covers(center,bounds.extents,margin))continue;
-                    var renderer=filters[i].GetComponent<MeshRenderer>();
+                    var renderer=districtRenderers[i];
                     if(renderer.shadowCastingMode==ShadowCastingMode.On){
                         renderer.shadowCastingMode=ShadowCastingMode.ShadowsOnly;
                         masked[maskedCount++]=renderer;

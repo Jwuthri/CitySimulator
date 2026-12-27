@@ -43,13 +43,13 @@ namespace Haven
             if(end==stops.Length)return Platform(end-1);
             float a=Platform(end-1),b=Platform(end);
             if(a==b)return a;
-            // The entire stopped train is level, even when the next station
-            // is underground. Keep both approaches flat on long interchanges.
+            // Keep the platform level and put the extra length of long
+            // approaches underground, clear of intervening buildings.
             float span=stops[end]-stops[end-1];
             float half=Min(18f,span*.28f);
             float run=Min(235f,span-2*half);
-            float t=(metres-(stops[end-1]+stops[end])*.5f)/Max(.01f,run)+.5f;
-            return SmoothStep(a,b,t);
+            float start=a>b?stops[end-1]+half:stops[end]-half-run;
+            return SmoothStep(a,b,(metres-start)/Max(.01f,run));
         }
 
         internal static int Remove(int mask,int index)

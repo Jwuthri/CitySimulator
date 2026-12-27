@@ -20,8 +20,12 @@ namespace Haven
                 for(int j=0;j<5;j++)yield return null;
                 yield return new WaitForEndOfFrame();
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
-                img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
+                CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metroQA")>=0){
+                yield return MetroFlight(Photo);
+                Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-streetModels")>=0){
                 yield return StreetModelFlight(dir);yield break;

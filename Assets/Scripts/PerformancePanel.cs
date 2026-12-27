@@ -15,7 +15,9 @@ namespace Haven
         Color32[] bars;
         Texture2D chart;
         int historyCount,historyHead,framesInWindow;
-        float nextReadout,windowSeconds;
+        float nextReadout,windowSeconds,peakFrameMs;
+        int longFrames;
+        string peakText;
         double simulationStart,simulationBusy;
         string fpsText,frameText,cpuText,gpuText,memoryText,simulationText,trafficText;
         static string Millis(double ms)=>ms>0?ms.ToString("F1")+" ms":"—";
@@ -31,6 +33,7 @@ namespace Haven
             historyCount=historyHead=framesInWindow=0;
             simulationStart=simulationBusy=windowSeconds=nextReadout=0;
             simulationText="Waiting for midnight";
+            peakFrameMs=0;longFrames=0;
         }
 
         void SamplePerformance(){
@@ -43,6 +46,11 @@ namespace Haven
             if(timed)FrameTimingManager.CaptureFrameTimings();
             float seconds=Time.unscaledDeltaTime;
             frameHistory[historyHead]=seconds*1000;
+            // The first delta predates opening the panel.
+            if(historyCount>0){
+                peakFrameMs=Max(peakFrameMs,seconds*1000);
+                if(seconds>=.1f)longFrames++;
+            }
             historyHead=(historyHead+1)%HistorySize;
             historyCount=Min(HistorySize,historyCount+1);
             windowSeconds+=seconds;framesInWindow++;
@@ -51,6 +59,7 @@ namespace Haven
             Array.Copy(frameHistory,ordered,historyCount);Array.Sort(ordered,0,historyCount);
             float p95=ordered[CeilToInt(historyCount*.95f)-1];
             fpsText=RoundToInt(framesInWindow/Max(.0001f,windowSeconds))+" FPS";
+            peakText=Millis(peakFrameMs)+"  ·  "+longFrames+" ≥100 ms";
             frameText=Millis(1000*windowSeconds/framesInWindow)+"   ·   P95  "+Millis(p95);
             framesInWindow=0;windowSeconds=0;
             bool ok=timed&&FrameTimingManager.GetLatestTimings(1,frameTiming)>0;
@@ -83,7 +92,7 @@ namespace Haven
 
         void DrawPerformance(){
             const float x=22,y=201,w=302;
-            Card(R(x,y,w,247),14);
+            Card(R(x,y,w,272),14);
             Txt(R(x+16,y+10,164,22),"Performance    F3",15,White,true);
             Txt(R(x+166,y+8,120,26),fpsText,18,Mint,true,2);
             Fill(R(x+16,y+42,270,40),Solid(0x081b28),4);
@@ -96,6 +105,7 @@ namespace Haven
             Row(0,"CPU main",cpuText);Row(1,"GPU",gpuText);
             Row(2,"Unity memory",memoryText);Row(3,"Day on main",simulationText);
             Row(4,"Street traffic",trafficText);
+            Row(5,"Worst frame",peakText);
         }
     }
 }

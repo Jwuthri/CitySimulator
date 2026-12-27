@@ -71,7 +71,7 @@ namespace Haven
                 }
             }
             for(int i=0;i<RealRegion.Chunks;i++){
-                if(!shown[i] || detail[i]==0 || !WithinRay(meshes[i].bounds,ray,best))continue;
+                if(!shown[i] || detail[i]==0 || !WithinRay(districtBounds[i],ray,best))continue;
                 foreach(var f in source.regions[i]){
                     if(roads && f.type==2 && WithinRay(f.pickBounds,ray,best)){
                         geometry.Clear();

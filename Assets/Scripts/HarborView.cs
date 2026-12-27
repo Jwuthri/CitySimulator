@@ -428,6 +428,7 @@ namespace Haven
         }
         readonly Plane[] motionPlanes=new Plane[6];
         float movingUntil=-1;
+        Quaternion previousOrientation;
         bool travelling;
         const int DetailRadius=560;
         // Build one replacement in the reusable scratch buffers. The displayed
@@ -559,7 +560,14 @@ namespace Haven
             Vector3 eye=cam.transform.position;
             // During a pan keep existing off-screen meshes usable. Finish
             // their detail transitions once movement stops. Edits never wait.
-            if(!initial&&(eye-previousEye).sqrMagnitude>.36f)movingUntil=Time.unscaledTime+.22f;
+            // Motion is a speed, not a distance per frame. Keep slow wheel
+            // gestures and orbiting on the same shadow atlas at 60 and 120 Hz.
+            var orientation=cam.transform.rotation;
+            float step=Clamp(Time.unscaledDeltaTime,1f/240,.05f)*(travelling?3:9);
+            if(!initial&&((eye-previousEye).sqrMagnitude>step*step ||
+                Abs(Quaternion.Dot(previousOrientation,orientation))<.999999f))
+                movingUntil=Time.unscaledTime+.24f;
+            previousOrientation=orientation;
             travelling=!initial&&Time.unscaledTime<movingUntil;
             if(!initial&&!pending&&eye==previousEye&&quality==previousQuality)return;
             if(travelling)GeometryUtility.CalculateFrustumPlanes(cam,motionPlanes);
@@ -621,6 +629,10 @@ namespace Haven
                     if(streetsByChunk[i]?.Count>0)streetDirty=true;
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
                     BlockCacheHits++;WeighAlternate(i);
+                    // A quick sweep can restore dozens of cached meshes.
+                    // Include swaps in the upload deadline even without a
+                    // vegetation rebuild. Any skipped plant LOD is revisited.
+                    if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline){pending=true;return;}
                     if(plants!=null&&levels[i]!=lod){
                         plants.Replay(scratch,plantingPlans[i],lod);
                         UploadPlanting(i,lod);

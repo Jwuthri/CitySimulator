@@ -28,12 +28,9 @@ Shader "Haven/MetroRail"
                 // Reserve a shallow slice of depth for the underground cutaway.
                 // It stays visible through towers, while cars, platform furniture
                 // and passengers still occlude one another in three dimensions.
-                float depth=saturate(o.position.w/10000.)*.31;
-                #if defined(UNITY_REVERSED_Z)
-                    o.position.z=(1-depth)*o.position.w;
-                #else
-                    o.position.z=(UNITY_NEAR_CLIP_VALUE+depth)*o.position.w;
-                #endif
+                // Remap projected depth linearly. Squaring clip w makes a
+                // long carriage side cut through its own windows and doors.
+                o.position.z=lerp(UNITY_NEAR_CLIP_VALUE*o.position.w,o.position.z,.34);
                 half3 n=UnityObjectToWorldNormal(v.normal);
                 half direct=saturate(dot(n,half3(-.35,.83,-.41)));
                 half light=lerp(.62+.42*direct+.06*n.y,1,v.tint.a);

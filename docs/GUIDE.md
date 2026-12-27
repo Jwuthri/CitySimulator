@@ -311,7 +311,11 @@ The two subway systems have separate line lists, construction tools, costs and f
 
 On either rail network, choose an empty line and click streets in station order. Service needs at least two stations and supports up to 16 per line. Atlas lets you choose intervals of 4, 6, 8, 12 or 20 minutes. Streets calculates intervals from the route and fleet. Each panel has a shortcut to the other and a button to meet a rider on the selected line.
 
-On **U**, select M1 and click a station number to zoom in. Click a train to select its line. Hold Shift to edit a station under a train. Each M station costs $3,500 plus $8 per lot of new tunnel. Click an existing station on the selected line to remove it, or use **Command + Z** to undo an edit.
+On **U**, select M1 and click a station number to zoom in. Click a train to select its line. Hold Shift to edit a station under a train. Each M station costs $3,500 plus $8 per lot of new track. Click an existing station on the selected line to remove it, or use **Command + Z** to undo an edit.
+
+Expand **Streets Metro** and pick a station number, or expand **Atlas Rail** and use the station arrows on a subway line. Choose **Elevated** or **Underground** for that stop. The track changes level between stops. New stations inherit the level of the last stop. The first stop on a new line starts underground. You can undo level changes with **Command + Z**.
+
+Close the planner to see elevated trains, platforms and riders above the streets. Tunnels show only their entrances in the city view. Try M1 stops 2 and 4 in a new Port Azure, or S1 stop 2 on the Paris real map. These routes are simulated. Saves from before station levels were added keep their subways underground until you change a stop.
 
 Residents compare access walks, waiting time, riding time and transfers. A trip can use one, two or three services. The scheduler reserves the entire chain together in each direction. The return trip reverses the lines and follows the correct direction around one-way bus loops. Each service counts its own boarding. The household pays one fare at the higher rate and a transit pass waives it. Network upkeep continues. An edited or closed line can change the next travel plan.
 
@@ -319,7 +323,7 @@ Residents compare access walks, waiting time, riding time and transfers. A trip 
 
 1. In **Port Azure** press **V**, choose line **1**, then **Watch boarding**. The game moves to the next departure and follows a resident to a bus door. **Space** pauses the action. Look for the name, stop numbers, vehicle and seat in the street panel.
 2. Once aboard, choose **Watch exit** to move to the destination stop. Keep watching as the same person steps down and walks to their destination. **Daily routine** shows their schedule. **Follow home** joins the return trip.
-3. Press **U** for Streets Metro or try **Cities → Real maps → Tokyo** and press **Y** for the subway and regional trains. Choose a line with regular riders, then **Watch boarding**. A subway ride opens the underground view automatically.
+3. Press **U** for Streets Metro or try **Cities → Real maps → Tokyo** and press **Y** for the subway and regional trains. Choose a line with regular riders, then **Watch boarding**. The view switches automatically as the train enters or leaves a tunnel.
 4. On a resident profile, **Watch boarding** follows that person at their next scheduled stop. All these shortcuts advance city time. Going past midnight advances the date and the simulation.
 
 Each departure has a fixed number of seats. A rider keeps their seat until they exit and another rider can take it at that stop. When the preferred run fills up, commuters can leave for work earlier or wait longer for the ride home. The route panels show live queues and onboard counts. Regular riders count people, while daily boardings count both directions.

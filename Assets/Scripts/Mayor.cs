@@ -171,10 +171,14 @@ namespace Haven
             cam.fieldOfView=37;
             QualitySettings.antiAliasing=4;
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
-            // Present on the display cadence. A 90 fps timer on a 120 Hz
-            // Metal display alternates one and two refresh intervals.
-            QualitySettings.vSyncCount=1;
-            Application.targetFrameRate=-1;
+            // Compare the display clock and the app frame limiter on the
+            // same camera flight. Match the monitor rather than a 90 Hz timer.
+            var options=Environment.GetCommandLineArgs();
+            bool timed=Array.IndexOf(options,"-havenTimer")>=0;
+            int hz=RoundToInt((float)Screen.currentResolution.refreshRateRatio.value);
+            QualitySettings.vSyncCount=timed?0:1;
+            Application.targetFrameRate=timed?(hz>0?Clamp(hz,30,120):60):-1;
+            Debug.Log($"Display {hz} Hz, sync {QualitySettings.vSyncCount}, target {Application.targetFrameRate}");
 #else
             QualitySettings.vSyncCount=0;
             Application.targetFrameRate=90;
@@ -617,9 +621,12 @@ namespace Haven
         float RoofClearance(Vector3 eye){
             if(view==null||eye.y>170)return eye.y;
             int a=RoundToInt(eye.x/16),b=RoundToInt(eye.z/16);
+            float margin=Lerp(9.25f,14.5f,InverseLerp(14,54,distance));
             float floor=eye.y;
             for(int z=b-1;z<=b+1;z++)for(int x=a-1;x<=a+1;x++){
                 if(!Inside(x,z))continue;
+                float edge=Max(Abs(eye.x-x*16),Abs(eye.z-z*16));
+                if(edge>=margin)continue;
                 // A site's tile height includes its tallest wing. Let the
                 // camera get close over the open courtyard and parking aisles.
                 if(StreetTime && following && subject.Bay>0){
@@ -634,8 +641,7 @@ namespace Haven
                 if(eye.y>=MetroProfile.Portal-1 && eye.y<17 && (metro.Overhead(tile)||rail.Overhead(tile)))
                     roof=Max(roof,MetroProfile.Deck+6);
                 if(roof<=floor)continue;
-                float edge=Max(Abs(eye.x-x*16),Abs(eye.z-z*16));
-                float lift=SmoothStep(1,0,InverseLerp(7.85f,Lerp(9.25f,14.5f,InverseLerp(14,54,distance)),edge));
+                float lift=SmoothStep(1,0,InverseLerp(7.85f,margin,edge));
                 floor=Max(floor,Lerp(eye.y,roof,lift));
             }
             return floor;
@@ -708,45 +714,65 @@ namespace Haven
             }
             if(Input.GetMouseButtonDown(2)&&!ui)moving=true;
             if(Input.GetMouseButtonUp(2))moving=false;
+            // Limit the single step after a stall without discarding scroll
+            // or drag input. Follow and simulation clocks use the original dt.
+            float step=Min(dt,.05f);
             if(!ui && !orbit){
                 float scroll=Input.mouseScrollDelta.y;
                 if(Abs(scroll)>.001f){
                     float old=goalDistance;
                     goalDistance=Clamp(goalDistance*Exp(-Clamp(scroll,-4,4)*.105f),5.6f,14000);
                     if(goalDistance<old){
-                        var point=Ground(mouse);point.y=goal.y;
-                        goal=Vector3.Lerp(goal,point,.8f*(1-goalDistance/old));
+                        var normal=NavigationNormal(cam.transform.forward);
+                        var offset=NavigationOffset(cam.ScreenPointToRay(mouse),focus,normal);
+                        // Increment the pending target by the actual zoom
+                        // change, including during a burst of trackpad events.
+                        goal+=offset*ZoomFraction(old,goalDistance,distance);
                     }
                 }
             }
             if(orbit||anchor>=0)dragged|=(mouse-clickPosition).sqrMagnitude>20;
             if(orbit&&dragged){goalAngle+=delta.x*.24f;goalTilt=Clamp(goalTilt-delta.y*.18f,12,83);}
-            if(moving || tool==0&&!Editing&&anchor>=0&&dragged){
-                Vector3 d=Ground(mouse-delta)-Ground(mouse);goal+=d;focus+=d;
+            if((moving || tool==0&&!Editing&&anchor>=0&&dragged)&&delta.sqrMagnitude>0){
+                var normal=NavigationNormal(cam.transform.forward);
+                Vector3 d=NavigationOffset(cam.ScreenPointToRay(mouse-delta),focus,normal)
+                         -NavigationOffset(cam.ScreenPointToRay(mouse),focus,normal);
+                goal+=d;focus+=d;
             }
             int Axis(KeyCode p,KeyCode n)=>(Input.GetKey(p)?1:0)-(Input.GetKey(n)?1:0);
+            goal.x=Clamp(goal.x,0,(N-1)*16);goal.z=Clamp(goal.z,0,(N-1)*16);
+            Vector3 beforeKeys=goal;
+            float beforeTurn=goalAngle;
             if(!typing&&!Input.GetKey(KeyCode.LeftCommand)&&!Input.GetKey(KeyCode.LeftControl)){
                 Vector3 move=new Vector3(Axis(KeyCode.D,KeyCode.A)+Axis(KeyCode.RightArrow,KeyCode.LeftArrow),0,Axis(KeyCode.W,KeyCode.S)+Axis(KeyCode.UpArrow,KeyCode.DownArrow));
-                goal+=Quaternion.Euler(0,angle,0)*move.normalized*(distance*dt*(Input.GetKey(KeyCode.LeftShift)?1.23f:.62f));
-                goalAngle+=Axis(KeyCode.E,KeyCode.Q)*dt*70;
+                if(move.sqrMagnitude>0){
+                    goal+=Quaternion.Euler(0,angle,0)*move.normalized*(distance*step*(Input.GetKey(KeyCode.LeftShift)?1.23f:.62f));
+                    goal.x=Clamp(goal.x,0,(N-1)*16);goal.z=Clamp(goal.z,0,(N-1)*16);
+                }
+                goalAngle+=Axis(KeyCode.E,KeyCode.Q)*step*70;
             }
-            goal.x=Clamp(goal.x,0,(N-1)*16);goal.z=Clamp(goal.z,0,(N-1)*16);
+            var keyPan=goal-beforeKeys;
+            float keyTurn=goalAngle-beforeTurn;
             if(vessel>=0){
                 if(goal!=vesselTarget||!traffic.LocateVessel(vessel,out vesselTarget))vessel=-1;
                 else goal=vesselTarget;
             }
             UpdateStreetCamera(dt);
-            float a=1-Exp(-dt*14);
-            focus=Vector3.Lerp(focus,goal,a);angle=Lerp(angle,goalAngle,a);tilt=Lerp(tilt,goalTilt,a);distance=Lerp(distance,goalDistance,a);
+            float a=CameraResponse(following||vessel>=0?dt:step,out float correction);
+            focus=Vector3.Lerp(focus,goal,a)-keyPan*correction;
+            angle=Lerp(angle,goalAngle,a)-keyTurn*correction;
+            tilt=Lerp(tilt,goalTilt,a);distance=Lerp(distance,goalDistance,a);
             PlaceCamera();
             if(cameraOnly)return;
             if(Designing){hover=anchor=-1;return;}
-            hover=ui||moving||orbit?-1:panel==Panel.Layers && layer!=Layer.Natural?LayerLot(mouse):
-                Under(mouse,tool==0&&!Editing&&panel!=Panel.Rail&&panel!=Panel.Buses&&panel!=Panel.Metro||tool==10);
-            if(tool==10&&!ui&&!orbit&&!moving&&(anchor<0||!dragged)){
+            // Plain inspect resolves a precise surface on mouse-down via
+            // PickStreet. No hover overlay consumes the approximate roof scan.
+            if(ui||moving||orbit||CanInspect&&layer==Layer.Natural)hover=-1;
+            else if(panel==Panel.Layers&&layer!=Layer.Natural)hover=LayerLot(mouse);
+            else if(tool==10&&(anchor<0||!dragged)){
                 var none=default(StreetActor);
                 hover=Footprint.Owner(tiles,view.PickSurface(cam.ScreenPointToRay(mouse),Under(mouse,false),ref none,float.PositiveInfinity));
-            }
+            }else hover=Under(mouse,tool==0&&!Editing&&panel!=Panel.Rail&&panel!=Panel.Buses&&panel!=Panel.Metro||tool==10);
             pointed=default;pointedTrain=-1;
             if(panel==Panel.Metro&&!ui&&!moving&&!orbit&&!Input.GetKey(KeyCode.LeftShift)
                 &&metro.RollingStock.Pick(cam.ScreenPointToRay(mouse),out var train,out _))pointedTrain=train.Line;

@@ -47,8 +47,21 @@ namespace Haven
         public void Reset(){
             pos.Clear();normal.Clear();uv.Clear();color.Clear();indices.Clear();
         }
-        internal DistrictUpload PrepareDistrict()=>pos.Count>65534
-            ?new DistrictUpload(pos,normal,color,indices,uv):default;
+        // The job owns this scratch until the last staged slice is copied.
+        // Keep smaller tree and garden meshes on the same direct upload
+        // path as woodland, preserving their compact index format.
+        ushort[] compact;
+        internal DistrictUpload PrepareDistrict(){
+            if(pos.Count==0)return default;
+            if(pos.Count>65534)return new DistrictUpload(pos,normal,color,indices,uv);
+            if(compact==null||compact.Length<indices.Count){
+                int capacity=4096;
+                while(capacity<indices.Count)capacity*=2;
+                compact=new ushort[capacity];
+            }
+            for(int i=0;i<indices.Count;i++)compact[i]=checked((ushort)indices[i]);
+            return new DistrictUpload(pos,normal,color,indices,uv,narrow:compact);
+        }
         public void Upload(Mesh mesh){
             mesh.Clear();
             if(pos.Count>65534)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;

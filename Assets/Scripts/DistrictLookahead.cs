@@ -51,9 +51,11 @@ namespace Haven
             var restore=previous[i];previous[i]=null;
             var plants=previousLeaves[i];previousLeaves[i]=null;
             var level=previousDetail[i];
+            int cost=bytes[i];var bounds=cachedBounds[i];
             Unlink(i);
             Remember(i);
-            filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(level);
+            activeBytes[i]=cost;districtBounds[i]=bounds;
+            districtRenderers[i].sharedMaterial=FinishFor(level);
             ShowPlants(i,plants);
             walls[i]=savedWalls;
             meshes[i]=restore;detail[i]=level;filters[i].sharedMesh=restore;

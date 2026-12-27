@@ -8,8 +8,12 @@ namespace Haven
     {
         internal readonly int index;
         internal readonly float height;
-        internal readonly Matrix4x4 matrix;
-        internal StreetPlacement(int model,Matrix4x4 transform,float top){index=model;matrix=transform;height=top;}
+        // Cache per placement so one LOD swap never recalculates the
+        // inverses for all the other visible blocks.
+        internal readonly Matrix4x4 matrix,inverse;
+        internal StreetPlacement(int model,Matrix4x4 transform,float top){
+            index=model;matrix=transform;inverse=transform.inverse;height=top;
+        }
     }
 
     public sealed partial class Geo

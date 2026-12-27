@@ -19,6 +19,9 @@ namespace Haven
         readonly Geo geometry=new Geo();
         readonly Plane[] visiblePlanes=new Plane[6];
         readonly MeshFilter[] filters=new MeshFilter[Chunks];
+        readonly MeshRenderer[] districtRenderers=new MeshRenderer[Chunks];
+        readonly Bounds[] districtBounds=new Bounds[Chunks],cachedBounds=new Bounds[Chunks];
+        readonly int[] activeBytes=new int[Chunks];
         readonly Mesh[] meshes=new Mesh[Chunks];
         readonly byte[] detail=new byte[Chunks];
         readonly bool[] dirty=new bool[Chunks],shown=new bool[Chunks];
@@ -123,10 +126,11 @@ namespace Haven
         void Remember(int i){
             Forget(i);
             if(!meshes[i])return;
-            int cost=MeshBytes(meshes[i])+MeshBytes(leaves[i])+64*(walls[i]?.Length??0);
+            int cost=activeBytes[i];
             if(cost>retainLimit){Release(ref meshes[i]);Release(ref leaves[i]);return;}
             while(retained+cost>retainLimit)Forget(oldest);
             cachedWalls[i]=walls[i];
+            cachedBounds[i]=districtBounds[i];
             previousLeaves[i]=leaves[i];previous[i]=meshes[i];previousDetail[i]=detail[i];
             older[i]=newest;newer[i]=-1;bytes[i]=cost;
             if(newest<0)oldest=i;else newer[newest]=i;
@@ -219,7 +223,11 @@ namespace Haven
                         var bounds=new Bounds(new Vector3(x,180,z),new Vector3(span+96,448,span+96));
                         bool visible=GeometryUtility.TestPlanesAABB(visiblePlanes,bounds);
                         float priority=d2+(visible?0:far*far*2);
-                        if(detail[i]!=0)priority+=far*far;
+                        if(detail[i]!=0){
+                            // Keep missing visible geometry first, then the
+                            // one partially filled replacement, then new work.
+                            priority=job!=null&&job==copying?far*far:priority+far*far+1;
+                        }
                         if(job==null)RequestDistrict(i,lod,priority);
                         else PrioritizeUpload(job,priority,readyCount++);
                         continue;
@@ -269,33 +277,46 @@ namespace Haven
                 ready=geometry;
             }
             var solidUpload=job==null?ready.PrepareDistrict():job.solidUpload;
-            var m=new Mesh();
-            if(solidUpload.Ready)solidUpload.Write(m);
-            else ready.Write(m);
+            bool staged=job!=null&&job==copying;
+            var m=staged?stagedSolid:new Mesh();
+            if(!staged){
+                if(solidUpload.Ready)solidUpload.Write(m);
+                else ready.Write(m);
+            }
             m.UploadMeshData(true);
-            if(!filters[i])filters[i]=Create("Map district "+i,FinishFor(lod));
-            else{
-                if(detail[i]!=lod)filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
+            if(!filters[i]){
+                filters[i]=Create("Map district "+i,FinishFor(lod));
+                districtRenderers[i]=filters[i].GetComponent<MeshRenderer>();
+            }else{
+                if(detail[i]!=lod)districtRenderers[i].sharedMaterial=FinishFor(lod);
                 if(!shown[i])filters[i].gameObject.SetActive(true);
             }
             if(dirty[i]){Release(ref meshes[i]);Release(ref leaves[i]);}
             else Remember(i);
             Mesh plantsMesh=null;
             if(ready.plants!=null&&ready.plants.Triangles>0){
-                plantsMesh=new Mesh();
-                var plantUpload=job==null?ready.plants.PrepareDistrict():job.plantUpload;
-                if(plantUpload.Ready)plantUpload.Write(plantsMesh);
-                else ready.plants.Upload(plantsMesh);
+                plantsMesh=staged?stagedPlants:new Mesh();
+                if(!staged){
+                    var plantUpload=job==null?ready.plants.PrepareDistrict():job.plantUpload;
+                    plantUpload.Write(plantsMesh);
+                }
                 plantsMesh.UploadMeshData(true);
+            }
+            if(staged){
+                copying=null;stagedSolid=stagedPlants=null;
             }
             ShowPlants(i,plantsMesh);
             detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
             walls[i]=lod==3?null:job==null?ready.GatherWalls():job.walls;
+            // Sample immutable native metadata once, never on a zoom reversal.
+            activeBytes[i]=MeshBytes(m)+MeshBytes(plantsMesh)+64*(walls[i]?.Length??0);
+            districtBounds[i]=m.bounds;
             filters[i].sharedMesh=meshes[i]=m;
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
             StopWatching();
+            DropCopy();
             foreach(var job in workers)if(job!=null)job.cancelled=true;
             foreach(Mesh m in leaves)if(m)Object.Destroy(m);
             foreach(Mesh m in previousLeaves)if(m)Object.Destroy(m);
