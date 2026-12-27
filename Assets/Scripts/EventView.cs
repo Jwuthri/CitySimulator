@@ -93,28 +93,10 @@ namespace Haven
             float sx=w*16f/(e.Football?80:e.design==6?32:48),sz=d*16f/(e.Football?64:32);
             root=Matrix4x4.TRS(center,Quaternion.Euler(0,yaw,0),new Vector3(sx,Clamp(Sqrt(sx*sz),.48f,1.3f),sz));
 
-            float wave=e.Wave(minute);
-            bool leaving=minute>=e.End;
-            int crowd=e.Football?0:Min(e.Visitors,RoundToInt(wave*Min(e.Football?156:48,e.Visitors*.4f)));
             float seconds=minute*60;
             int frame=FloorToInt(seconds*14);
             for(int k=0;k<8;k++)meshes[Guests+k]=people[TransitModels.PersonDetail+k*TransitModels.WalkFrames+(frame+3*k)%TransitModels.WalkFrames];
-            if(e.Football)Pitch(e,minute);
-            for(int i=0;i<crowd;i++){
-                uint hash=Hash((uint)(i+e.lot));
-                float side=i%2==0?1:-1;
-                // Evenly spaced groups with a little jitter prevent clumps at the gate.
-                float progress=Repeat(seconds*(e.Football ? .028f : .05f)+i*.381966f+(hash%31)*.00032f,1);
-                if(leaving)progress=1-progress;
-                float span=e.Football?39:e.design==6?15:23;
-                float entry=e.Football?29.4f:e.design==8?9:10;
-                float lane=e.Football?32.6f:16.2f;
-                float gate=side*(.55f+(hash>>16)%6*(e.Football?1.45f:.72f));
-                float x=Lerp(span*side,gate,progress/.81f);
-                float z=-Lerp(lane+(hash>>9)%6*.48f,entry,(progress-.81f)/.19f);
-                float y=e.design==8?Lerp(.15f,1.7f,InverseLerp(-15.5f,-12.5f,z)):.16f;
-                Put(Guests+(int)(hash%8),new Vector3(x,y,z),(progress<.81f?Vector3.left*side:Vector3.forward)*(leaving?-1:1),.96f);
-            }
+            Pitch(e,minute);
             for(int i=0;i<meshes.Length;i++)Flush(i);
         }
 

@@ -27,12 +27,12 @@ namespace Haven
         internal int drivers,walkers,riders;
         internal readonly List<int> visitors=new List<int>();
         internal readonly List<(int id,ushort arrive,ushort leave)> supporters=new List<(int,ushort,ushort)>();
-        internal int SeatAt(int index)=>(index*1151+lot)%3920;
+        internal int SeatAt(int index)=>Football?(index*1151+lot)%3920:index;
         internal int Seat(int id)=>SeatAt(supporters.FindIndex(f=>f.id==id));
         internal int trainGuests,carGuests,demand;
         // First 46 entries count admissions by minute, last 31 departures.
         internal int[] admissions;
-        internal int Visitors=>Football?visitors.Count:attendance;
+        internal int Visitors=>visitors.Count;
         internal int Forecast(int m,int span)=>FloorToInt(demand*SmoothStep(0,1,(float)m/span));
         internal int End=>start+duration;
         internal int Gates=>start-45;
@@ -130,12 +130,9 @@ namespace Haven
         }
 
         void RouteCrowd(VenueEvent e){
-            // Fan out only on connected road cells. Distance dissipates the
-            // queue and transit connections reduce the share arriving by car.
+            // Both local and regional drivers have actual parking reservations.
             reached.Clear();reached.Add(e.front);reach.Enqueue((e.front,0));
-            float cars=e.Football?e.carGuests:e.Visitors*(State.TransitPass ? .42f : .63f);
-            if(!e.Football&&(Tiles[e.front].busMask!=0||Tiles[e.front].metroStop))cars*=.68f;
-            cars+=e.drivers;
+            float cars=e.carGuests+e.drivers;
             while(reach.Count>0){
                 var (road,depth)=reach.Dequeue();
                 if(!approaches.TryGetValue(road,out var links))approaches.Add(road,links=new List<(VenueEvent,float)>());

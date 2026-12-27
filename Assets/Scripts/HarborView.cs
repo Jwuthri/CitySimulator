@@ -502,6 +502,7 @@ namespace Haven
                 filters[i].sharedMesh=blocks[i];
             }
             if(dirty[i]){lastMirror=-1;dirtyBlocks--;}
+            if(low!=coarse[i] && streetsByChunk[i]?.Count>0)streetDirty=true;
             immediate[i]=dirty[i]=false;coarse[i]=low;
             if(!low)CommitModels(i);
             if(plants!=null){
@@ -584,6 +585,7 @@ namespace Haven
                         filters[i].GetComponent<MeshRenderer>().sharedMaterial=BlockMaterial(i,low);
                     if(plants!=null)SwapPlanting(i);
                     var swap=blocks[i];blocks[i]=alternate[i];alternate[i]=swap;
+                    if(streetsByChunk[i]?.Count>0)streetDirty=true;
                     filters[i].sharedMesh=blocks[i];coarse[i]=low;
                     if(plants!=null&&levels[i]!=lod){
                         plants.Replay(scratch,plantingPlans[i],lod);
@@ -781,6 +783,7 @@ namespace Haven
         }
         public void Dispose()
         {
+            streetDispatch?.Dispose();
             streetLibrary.Dispose();
             DisposePlanting();
             DisposeSelection();region?.Dispose();fair.Dispose();

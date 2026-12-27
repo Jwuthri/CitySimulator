@@ -41,6 +41,8 @@ namespace Haven
         }
 
         int citySelection=12;
+        int eastbankPopulation=100000;
+        static readonly int[] EastbankSizes={100000,250000,500000};
         bool mappedPicker=true;
         void CityPicker(){
             float x=(W-784)*.5f,y=(H-583)*.5f;
@@ -59,7 +61,7 @@ namespace Haven
                 Fill(R(r.x+2,r.y+2,171,152),chosen?Solid(0x235054):Soft,11);
                 if(Event.current.type==EventType.Repaint)GUI.DrawTexture(R(r.x+7,r.y+7,161,84),Thumbnail(id),ScaleMode.ScaleAndCrop,true,0,Color.white,0,8);
                 Txt(R(r.x+13,r.y+95,154,27),id>=8?Regions[id-8]:CityNames[id],16,White,true);
-                Txt(R(r.x+13,r.y+120,154,23),id>=8?Places[id-8]:Sights[id],13,chosen?Mint:Muted);
+                Txt(R(r.x+13,r.y+120,154,23),id>=8?Places[id-8]:id==7?eastbankPopulation.ToString("N0")+" residents":Sights[id],13,chosen?Mint:Muted);
                 if(Action(r))citySelection=id;
             }
             if(mappedPicker){
@@ -73,7 +75,14 @@ namespace Haven
             }else{
                 for(int i=0;i<4;i++)Entry(i+1,i,y+32);
                 Entry(0,0,y+223);Entry(5,1,y+223);Entry(6,2,y+223);Entry(7,3,y+223);
-                Txt(R(x,y+383,416,23),"Try two transfers on one ticket in Crossbay.",14,Muted);
+                if(citySelection==7){
+                    Txt(R(x,y+383,136,23),"Starting population",14,Muted);
+                    for(int i=0;i<EastbankSizes.Length;i++){
+                        int n=EastbankSizes[i];
+                        if(Button(R(x+143+i*90,y+379,84,28),n==100000?"100k":n==250000?"250k":"500k",eastbankPopulation==n))
+                            eastbankPopulation=n;
+                    }
+                }else Txt(R(x,y+383,416,23),"Try two transfers on one ticket in Crossbay.",14,Muted);
                 if(Button(R(x+425,y+379,305,28),"Crossbay    ·    Bus → Train → Metro",citySelection==15))citySelection=15;
             }
             y+=413;
@@ -85,7 +94,7 @@ namespace Haven
                 int id=citySelection;
                 if(id==15)Begin(false,Crossbay());
                 else if(id>=8)StartCoroutine(LaunchRegion(id-3));
-                else if(id==7)Begin(false,Eastbank());
+                else if(id==7)Begin(false,Eastbank(eastbankPopulation));
                 else Begin(id<=4,null,id==6,id>0&&id<5?id:0);
             }
         }

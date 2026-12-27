@@ -2,6 +2,8 @@ Shader "Haven/StreetModel" {
 Properties {
     _BaseMap ("Albedo", 2D)="white"{}
     _SurfaceMap ("Normal XY, roughness, metal", 2D)="white"{}
+    _Masonry ("Brick detail", 2D)="gray"{}
+    _Render ("Wall detail", 2D)="gray"{}
     _Kind ("Vehicle, resident, building", Float)=0
     _Height ("Height", Float)=1
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
@@ -12,6 +14,16 @@ SubShader {
     Tags { "RenderType"="Opaque" "Queue"="Geometry" }
     CGINCLUDE
     #include "UnityCG.cginc"
+    #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
+    #include "StreetBuffers.cginc"
+    StructuredBuffer<uint> _StreetVisible;
+    int _StreetOffset;
+    void SetupStreetInstance(){
+        StreetInstance item=_StreetInputs[_StreetVisible[_StreetOffset+unity_InstanceID]];
+        unity_ObjectToWorld=item.world;
+        unity_WorldToObject=item.inverseWorld;
+    }
+    #endif
     float4 _Stride, _Arms;
     float _Height, _Kind, _Studio;
 
@@ -44,12 +56,14 @@ SubShader {
         #pragma fragment frag
         #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
         #pragma multi_compile_instancing
+        #pragma target 4.5 PROCEDURAL_INSTANCING_ON
+        #pragma instancing_options procedural:SetupStreetInstance
         #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
         #include "Follow.cginc"
         #include "StreetReflection.cginc"
-        sampler2D _BaseMap, _SurfaceMap;
+        sampler2D _BaseMap, _SurfaceMap, _Masonry, _Render;
         struct v2f {
             float4 pos:SV_POSITION;
             float3 wp:TEXCOORD0;
@@ -95,7 +109,14 @@ SubShader {
             half shine=1-rough;
             bool car=_Kind<.5;
             bool wall=_Kind>1.5;
-            if(car)shine=max(.36h,shine);
+            if(car){
+                shine=max(.36h,shine);
+                // Preserve the pigment under the clear coat.
+                color*=.92h;
+                metal*=.58h;
+                half tail=saturate((base.r-max(base.b,base.g)-.36h)*5)*saturate(abs(i.n.z)*4-2.7h);
+                color+=night*tail*half3(.68,.04,.014);
+            }
             half spec=pow(saturate(dot(sunDir,ray)),lerp(8,184,shine*shine));
             half3 response=lerp(half3(.052,.052,.052),base,metal);
             color+=spec*light*(.1h+shine*1.9h)*(.2h+response)*(1-night);
@@ -103,6 +124,14 @@ SubShader {
                 half3 reflection=streetReflection(ray,i.height,.025h+.17h*rough);
                 color+=reflection*(response+.44h*fresnel)*shine*(1-.82h*night);
                 if(wall){
+                    // World-scale grain restores mortar and render detail even
+                    // where the source atlas spans a whole apartment facade.
+                    float2 meters=float2(abs(i.n.x)>abs(i.n.z)?i.wp.z:i.wp.x,i.wp.y);
+                    half brick=smoothstep(.05h,.145h,base.r-base.b)*smoothstep(.015h,.11h,base.r-base.g);
+                    half mortar=tex2D(_Masonry,meters/1.23).r;
+                    half concrete=tex2D(_Render,meters/3.3).g;
+                    half textureWeight=saturate(rough*1.7h)*saturate(1-abs(i.n.y))*smoothstep(.18h,.42h,base.r);
+                    color*=lerp(1,lerp(.55h+.89h*concrete,.33h+1.16h*mortar,brick),textureWeight);
                     half window=saturate((.54h-rough)*5)*saturate((.5h-base.r)*4);
                     half room=frac(sin(dot(floor(i.wp/float3(2.8,3.2,2.8)),float3(37.1,61.5,17.3)))*812.5);
                     color+=window*night*step(.49h,room)*half3(.78,.54,.32);
@@ -122,6 +151,8 @@ SubShader {
         #pragma fragment frag
         #pragma multi_compile_shadowcaster
         #pragma multi_compile_instancing
+        #pragma target 4.5 PROCEDURAL_INSTANCING_ON
+        #pragma instancing_options procedural:SetupStreetInstance
         struct output { V2F_SHADOW_CASTER; };
         output vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);

@@ -100,7 +100,7 @@ namespace Haven
             target.Create();
             var asset=streetLibrary[(vehicle?0:8)+style];
             float height=asset.near.bounds.max.y;
-            var pose=Quaternion.Euler(vehicle?19:6,vehicle?-39:-18,0);
+            var pose=Quaternion.Euler(vehicle?19:6,vehicle?141:162,0);
             lens.orthographicSize=vehicle?(style>=6?2.7f:2.29f):height*.229f;
             Vector3 center=Studio+Vector3.up*height*(vehicle?.47f:.80f);
             lens.transform.SetPositionAndRotation(center-pose*Vector3.forward*145,pose);
@@ -110,10 +110,6 @@ namespace Haven
                 filter.sharedMesh=asset.near;
                 model.sharedMaterial=asset.material;
                 model.SetPropertyBlock(studioProperties);
-                // The camera is parented to the studio, so turn it around
-                // the subject instead of rotating the entire studio.
-                pose=Quaternion.Euler(vehicle?19:6,vehicle?141:162,0);
-                lens.transform.SetPositionAndRotation(center-pose*Vector3.forward*145,pose);
                 Render(target);
             }finally{
                 filter.sharedMesh=geometry;

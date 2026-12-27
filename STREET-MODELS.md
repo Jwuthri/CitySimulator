@@ -1,6 +1,6 @@
 # Street models
 
-Mint distributes these textured glTF models under CC0. Each link points to the corresponding model and license. The models are static source meshes. CitySim supplies walk deformation, lighting and level of detail.
+Mint Modeler generated these assets. Mint distributes these textured glTF models under CC0. Each link points to the corresponding model and license. The models are static source meshes. CitySim supplies walk deformation, lighting and level of detail.
 
 The project includes converted geometry and texture maps. To regenerate them, download the GLBs using their listed names and run `python3 Tools/street-models.py PATH_TO_GLBS`. Dimensions are in metres, in width, height, length order. A single number scales the entire figure to that height.
 
@@ -35,3 +35,11 @@ The project includes converted geometry and texture maps. To regenerate them, do
 | 26 | [glass-office-building](https://mint.gg/free-3d-models/glass-office-building) | 12.2 24 11.7 |
 | 27 | [bookstore-storefront](https://mint.gg/free-3d-models/bookstore-storefront) | 8.7 11.1 8.8 |
 | 28 | [supermarket-building](https://mint.gg/free-3d-models/supermarket-building) | 13.6 5 9.4 |
+| 29 | [ranch-style-house](https://mint.gg/free-3d-models/ranch-style-house) | 10.4 4.2 8.6 |
+| 30 | [cottage-house](https://mint.gg/free-3d-models/cottage-house) | 8.7 7.8 8.1 |
+| 31 | [modern-coffee-shop](https://mint.gg/free-3d-models/modern-coffee-shop) | 10.7 4.55 8.3 |
+| 32 | [corner-grocery-store](https://mint.gg/free-3d-models/corner-grocery-store) | 8.5 8.6 9.3 |
+| 33 | [department-store](https://mint.gg/free-3d-models/department-store) | 12.7 16.2 11.2 |
+| 34 | [fast-food-restaurant](https://mint.gg/free-3d-models/fast-food-restaurant) | 11.8 6.1 9.3 |
+| 35 | [apartment-tower-block](https://mint.gg/free-3d-models/apartment-tower-block) | 13 39 11.5 |
+| 36 | [modern-office-skyscraper](https://mint.gg/free-3d-models/modern-office-skyscraper) | 13.2 62 12 |

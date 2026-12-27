@@ -105,6 +105,7 @@ namespace Haven
         {
             public readonly Geo buffer=new Geo();
             public DistrictUpload solidUpload,plantUpload;
+            public DistrictWall[] walls;
             readonly bool[] visible=new bool[Span*Span];
             readonly RealRegion map;
             public int index=-1,lod;
@@ -142,6 +143,7 @@ namespace Haven
                         g.MarkFeature(f);
                     }
                     if(!job.cancelled){
+                        job.walls=job.lod==3?null:g.GatherWalls();
                         job.solidUpload=g.PrepareDistrict();
                         job.plantUpload=g.plants==null?default:g.plants.PrepareDistrict();
                     }

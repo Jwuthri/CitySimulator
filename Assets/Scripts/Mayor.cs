@@ -94,11 +94,13 @@ namespace Haven
 
         void FinishMidnight(){
             if(!midnightPending)return;
+            StartDaySample(false);
             sim.FinishDay();
             midnightPending=false;
             cityHours=nextMorning;
             PublishCityDay();
             streamedDays++;
+            EndDaySample(true);
         }
 
         void TickClock(float seconds,bool allowStreaming=false){
@@ -193,6 +195,7 @@ namespace Haven
                 if(Array.IndexOf(DayLengths,saved)>=0)dayMinutes=saved;
             }
             InitHud();
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStats")>=0)StartCounting();
             InitSound();
             if(greenTest){
                 if(denseTest)Begin(false,Eastbank());else Begin(true);
@@ -200,7 +203,8 @@ namespace Haven
             }
             else if(wingTest){Begin(false,Crossbay());StartCoroutine(WingFlight());}
             else if(lotTest)StartCoroutine(LotFlight());
-            else if(denseTest){Begin(false,Eastbank());StartCoroutine(DenseFlight());}
+            else if(denseTest){Begin(false,Eastbank(ScaleTarget==0?100000:ScaleTarget));StartCoroutine(DenseFlight());}
+            else if(!diagnostic&&ScaleTarget!=0)Begin(false,Eastbank(ScaleTarget));
             else{Begin(true);if(paceTest)StartCoroutine(StreetPaceFlight());else if(realTest)StartCoroutine(AtlasFlight());else if(diagnostic)StartCoroutine(Capture());}
         }
         void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0)
@@ -288,6 +292,7 @@ namespace Haven
             eventView?.Dispose();
             StopTour();DisposeFloor();DisposeCabin();DisposeRoom();
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
+            if(chart)Destroy(chart);
             Destroy(finish);Destroy(minimap);foreach(var thumb in atlas)if(thumb)Destroy(thumb);DisposeHud();DisposeSound();DisposeGuides();
             FinishSave();
         }
@@ -309,6 +314,7 @@ namespace Haven
         bool midnightRequested;
         void Update(){
             if(sim==null)return;
+            SamplePerformance();
             FinishMidnight();
             cam.cullingMask=worldMask;
             float dt=paceTest?TestStep:Min(Time.unscaledDeltaTime,.1f);
@@ -440,16 +446,20 @@ namespace Haven
                 AdvanceCityDay();
                 return;
             }
+            StartDaySample(true);
             IndexProjects();
             CollectParking(1440);wallet.parkingThrough=0;
-            sim.QueueDay();
+            sim.QueueDay(passengers,FastRouteRevision);
             midnightPending=true;
+            EndDaySample(false);
         }
 
         void AdvanceCityDay(){
+            StartDaySample(true);
             CollectParking(1440);wallet.parkingThrough=0;
             sim.Step();
             PublishCityDay();
+            EndDaySample(true);
         }
         void PublishCityDay(){
             passengers.Plan(FastRouteRevision);

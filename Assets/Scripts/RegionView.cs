@@ -119,6 +119,7 @@ namespace Haven
         void Forget(int i){
             if(!previous[i])return;
             Unlink(i);
+            cachedWalls[i]=null;
             Release(ref previousLeaves[i]);
             Object.Destroy(previous[i]);previous[i]=null;
         }
@@ -128,6 +129,7 @@ namespace Haven
             int cost=MeshBytes(meshes[i])+PlantBytes(leaves[i]);
             if(cost>RetainBytes){Release(ref meshes[i]);Release(ref leaves[i]);return;}
             while(retained+cost>RetainBytes)Forget(oldest);
+            cachedWalls[i]=walls[i];
             previousLeaves[i]=leaves[i];previous[i]=meshes[i];previousDetail[i]=detail[i];
             older[i]=newest;newer[i]=-1;bytes[i]=cost;
             if(newest<0)oldest=i;else newer[newest]=i;
@@ -145,6 +147,7 @@ namespace Haven
             return go.AddComponent<MeshFilter>();
         }
         public void Render(Camera cam,float distance,bool high,bool initial=false){
+            if(initial)WatchDistricts(cam);
             Vector3 p=cam.transform.position;
             var aim=cam.transform.forward;
             var focus=p+aim*distance;
@@ -201,12 +204,14 @@ namespace Haven
                 }
                 if(detail[i]==lod&&!dirty[i])continue;
                 if(!dirty[i]&&previousDetail[i]==lod&&previous[i]){
+                    var restoredWalls=cachedWalls[i];cachedWalls[i]=null;
                     var restore=previous[i];previous[i]=null;var plants=previousLeaves[i];previousLeaves[i]=null;
                     Unlink(i);
                     Remember(i);
                     if(!shown[i]){filters[i].gameObject.SetActive(true);shown[i]=true;}
                     filters[i].GetComponent<MeshRenderer>().sharedMaterial=FinishFor(lod);
                     ShowPlants(i,plants);
+                    walls[i]=restoredWalls;
                     meshes[i]=restore;detail[i]=(byte)lod;filters[i].sharedMesh=restore;
                     continue;
                 }
@@ -271,6 +276,7 @@ namespace Haven
                 }
                 ShowPlants(i,plantsMesh);
                 detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
+                walls[i]=lod==3?null:job==null?ready.GatherWalls():job.walls;
                 filters[i].sharedMesh=meshes[i]=m;
                 count++;
             }
@@ -278,6 +284,7 @@ namespace Haven
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
+            StopWatching();
             foreach(var job in workers)if(job!=null)job.cancelled=true;
             foreach(Mesh m in leaves)if(m)Object.Destroy(m);
             foreach(Mesh m in previousLeaves)if(m)Object.Destroy(m);

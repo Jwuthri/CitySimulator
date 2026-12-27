@@ -22,10 +22,7 @@ namespace Haven
             if(needSpans)job.soldOut=new NativeArray<int2>(ReservationJob.SpanCount,Allocator.TempJob);
             if(needSearches)job.searches=new NativeArray<TripSearch>(0,Allocator.TempJob);
             try {
-                if(living>0&&job.searches.Length>=living)
-                    new TripSearchJob{people=residents,services=job.services,calls=job.calls,
-                        arrivals=job.runArrivals,results=job.searches,size=size,regional=job.regional}
-                        .Schedule(living,128).Complete();
+                job.ScheduleSearch(default).Complete();
                 job.Run(); BookFans(job);
             }
             finally {
@@ -108,6 +105,13 @@ namespace Haven
         const int Width=BusNetwork.MaxStops;
         internal const int SpanCount=Passengers.Services*Width*Width*2;
         public NativeArray<int2> soldOut;
+
+        internal JobHandle ScheduleSearch(JobHandle timetable){
+            if(count==0||searches.Length<count)return timetable;
+            return new TripSearchJob{people=people,services=services,calls=calls,
+                arrivals=runArrivals,results=searches,size=size,regional=regional}
+                .Schedule(count,128,timetable);
+        }
 
         // One bit per seat and route segment. Crossing the end of a loop
         // continues on the next circuit of the same bus, a fleet of runs away.

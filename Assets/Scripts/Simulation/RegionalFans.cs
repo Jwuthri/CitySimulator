@@ -89,7 +89,7 @@ namespace Haven
                 guest.Home=portals[side];
                 guest.match.mode=TravelMode.Car;
                 guest.match.outbound=guest.match.inbound=(byte)Min(90,9+depths[side]/3);
-                visitingDrivers.Add(guest);
+                if(guest.match.Return<1440)visitingDrivers.Add(guest);
             }
         }
         readonly HashSet<int> guestIds=new HashSet<int>();
@@ -98,9 +98,10 @@ namespace Haven
             foreach(var c in visitingDrivers)
                 if(parking.Stay(c.Id,false)?.Missed==false)guests[c.Id]=c;
             bool changed=false;
+            GateBooking[] bookings=null;
             for(int i=0;i<Events.Count;i++){
                 var e=Events[i];
-                if(!e.Today||!e.Football)continue;
+                if(!e.Today)continue;
                 changed=true;
                 e.visitors.Clear();e.supporters.Clear();e.trainGuests=e.carGuests=0;
                 var counts=new int[77];
@@ -122,10 +123,10 @@ namespace Haven
                 if(e.admissions!=null&&State.gateThrough>=e.Gates)continue;
                 for(int k=1;k<counts.Length;k++)if(k!=46)counts[k]+=counts[k-1];
                 e.admissions=counts;e.attendance=counts[45];
-                var bookings=(GateBooking[])State.eventBookings.Clone();
+                bookings??=(GateBooking[])State.eventBookings.Clone();
                 bookings[i].attendance=e.attendance;bookings[i].admissions=counts;
-                State.eventBookings=bookings;
             }
+            if(bookings!=null)State.eventBookings=bookings;
             return changed;
         }
 

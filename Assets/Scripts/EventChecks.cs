@@ -30,7 +30,8 @@ namespace Haven
         IEnumerator CheckEvent(int id,System.Func<string,IEnumerator> photo){
             var e=sim.EventAt(id);
             if(e==null||!e.Connected){Debug.LogError("Venue schedule failed");yield break;}
-            if(e.Football){
+            {
+                wallet.Money=Mathf.Max(wallet.Money,30000);
                 int line=MetroNetwork.LineCount-1;
                 metro.Clear(line);
                 int far=-1;
@@ -49,13 +50,13 @@ namespace Haven
             SkipEvent(e.DaysUntil,e.Gates-12);rate=0;
             e=sim.EventAt(id);
             int before=wallet.Money-wallet.parkingIncome;
-            if(e.Football){
+            {
                 Debug.Log($"QA visitors {e.carGuests} car {e.trainGuests} train, {e.attendance} admitted of {e.demand}");
                 int cars=0,trains=0;
                 foreach(int key in e.visitors){
                     if(!sim.Traveler(key,out var guest)||sim.TryCitizen(key,out _)){Debug.LogError("Guest identity failed");break;}
                     var plan=guest.match;
-                    if(guest.Trip((plan.Return+.5f)/60,out _,out _,out _)||guest.Destination(e.start/60f)!=id||
+                    if(plan.Return>=1440||guest.Trip((plan.Return+.5f)/60,out _,out _,out _)||guest.Destination(e.start/60f)!=id||
                         !guest.Trip((plan.leave+.5f)/60,out int from,out int to,out _)||from!=id||to!=guest.Home)
                         Debug.LogError("Guest return failed");
                     if(plan.mode==TravelMode.Car){
@@ -101,22 +102,22 @@ namespace Haven
                         }
                         routes[(int)t.mode]++;
                     }
-                    if(fan.Destination(e.start/60f)!=id||fan.Destination((t.Return+.5f)/60)!=fan.Home||
+                    if(t.Return>=1440||fan.Activity(e.start/60f)!="At the "+t.Venue||fan.Destination(e.start/60f)!=id||fan.Destination((t.Return+.5f)/60)!=fan.Home||
                         !fan.Trip((t.Depart+.5f)/60,out int from,out int to,out _)||from!=fan.Home||to!=id||
                         !fan.Trip((t.leave+.5f)/60,out from,out to,out _)||from!=id||to!=fan.Home)
                         Debug.LogError("Fan itinerary failed");
                 }
                 Debug.Log($"QA fan poses {string.Join(",",routes)}");
-                if(routes[1]==0||routes[2]==0||routes[4]==0)Debug.LogError("Fan travel modes failed");
+                if(e.fans.Count==0||e.Football&&(routes[1]==0||routes[2]==0||routes[4]==0))Debug.LogError("Fan travel modes failed");
             }
             int quiet=sim.Congestion(e.front,e.start);
             SkipEvent(0,e.Gates+19);rate=0;
             int sold=e.Entered(localTime*60);
             int rush=sim.Congestion(e.front,localTime*60);
             if(sold<=0||wallet.Money-wallet.parkingIncome!=before+sold*e.price||rush<=quiet)Debug.LogError("Venue admission or traffic failed "+e.design);
-            if(e.Football){
+            {
                 EventCamera(e,false);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
-                yield return photo("Gates");
+                yield return photo(e.Football?"Gates":Catalog.Choice(Kind.Park,e.design)+"Arrivals");
                 Save(true);FinishSave();
                 var data=ReadSave(FileName(true));
                 using(var restored=new CitySim(data.tiles,Grid.N,data.state)){
@@ -144,10 +145,10 @@ namespace Haven
             if(e.Inside(localTime*60)>=e.attendance||e.Inside(e.End+35)!=0||sim.Congestion(e.front,localTime*60)<=quiet)
                 Debug.LogError("Departure wave failed "+e.design);
             Debug.Log($"QA event {e.design}: {e.attendance} paid, gate {e.attendance*e.price}, traffic {quiet} to {rush}");
-            if(e.Football){
+            {
                 EventCamera(e,false);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
-                yield return photo("FullTime");
-                if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-eventFilm")>=0)
+                yield return photo(e.Football?"FullTime":Catalog.Choice(Kind.Park,e.design)+"Departures");
+                if(e.Football&&System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-eventFilm")>=0)
                     yield return FilmMatch(e);
                 float clockBeforePreview=localTime;
                 foreach(var mode in new[]{TravelMode.Car,TravelMode.Train}){
@@ -167,13 +168,15 @@ namespace Haven
                     localTime=minute/60;
                     StartFollowing(guest,false);rate=0;
                     focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
-                    yield return photo("Visitor"+mode);
+                    yield return photo((e.Football?"":Catalog.Choice(Kind.Park,e.design))+"Visitor"+mode);
                     OpenEvent(id);localTime=(e.start+5)/60f;
                     if(!FollowFan(e,mode,localTime*60,true)||subject.Id!=rider||!subject.Returning)
                         Debug.LogError("Visitor homebound follow failed "+mode);
                     rate=0;OpenEvent(id);
                 }
                 localTime=clockBeforePreview;
+            }
+            if(e.Football){
                 ScheduleFixture(@"{""home"":""Seaside"",""away"":""Northside"",""minute"":660,""date"":""2034-06-07""}",id);
                 Save(true);FinishSave();
                 var saved=ReadSave(FileName(true));

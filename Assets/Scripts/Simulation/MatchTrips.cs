@@ -8,7 +8,8 @@ namespace Haven
     {
         internal int lot,booking,board,alight;
         internal ushort arrive,leave;
-        internal byte outbound,inbound,line;
+        internal byte outbound,inbound,line,design;
+        internal string Venue=>Catalog.Choice(Kind.Park,design).ToLowerInvariant();
         internal TravelMode mode;
         internal int Depart=>arrive-outbound;
         internal int Return=>leave+inbound;
@@ -80,7 +81,7 @@ namespace Haven
                 while(arrive<e.start&&e.Forecast(arrive-e.Gates,45)<=i)arrive++;
                 while(leave<e.End+30&&e.Forecast(leave-e.End,30)<=i)leave++;
                 int j=(int)(Geo.Hash((uint)(e.Seed+i))%(uint)(i+1));
-                gateSlots.Add(new MatchTrip{lot=e.lot,arrive=(ushort)arrive,leave=(ushort)leave});
+                gateSlots.Add(new MatchTrip{lot=e.lot,design=(byte)e.design,arrive=(ushort)arrive,leave=(ushort)leave});
                 var swap=gateSlots[j];gateSlots[j]=gateSlots[i];gateSlots[i]=swap;
             }
         }
@@ -90,7 +91,7 @@ namespace Haven
             matchIndices.Clear();guests.Clear();guestIds.Clear();visitingDrivers.Clear();
             foreach(var e in Events){
                 e.fans.Clear();e.drivers=e.walkers=e.riders=0;
-                if(!e.Football||!e.Today)continue;
+                if(!e.Today)continue;
                 AllocateSlots(e);
                 int chosen=0,start=(int)(Geo.Hash((uint)e.Seed)%(uint)Max(1,living));
                 for(int k=0;k<Min(living,50000)&&chosen<e.demand*3/4;k++){

@@ -31,7 +31,10 @@ namespace Haven
                     g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);
                 if(g.streetLibrary!=null && t.build==0 && !Catalog.Mixed(t) &&
                     (t.kind==Kind.Homes || t.kind==Kind.Shops))
-                    site.StreetExterior(t.kind==Kind.Homes);
+                {
+                    int address=Grid.Index(RoundToInt(g.origin.x/Grid.Size),RoundToInt(g.origin.z/Grid.Size));
+                    site.StreetExterior(t.kind==Kind.Homes,CityPlaces.DiningLot(address,t));
+                }
                 else DrawModel(g,t,seed);
                 g.scale=Vector3.one;
                 return;

@@ -23,6 +23,9 @@ namespace Haven
                 img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-streetModels")>=0){
+                yield return StreetModelFlight(dir);yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-venuesOnly")>=0){
                 yield return VenueFlight(Photo);
                 Debug.Log("QA venues finished");
@@ -597,7 +600,7 @@ namespace Haven
             else for(int d=4;d<=Catalog.LastParkDesign;d++){
                 // Place the entry on a street with a surface car park opposite.
                 int street=venueLot-Grid.N*(d==4?2:1);
-                if(d==4)ConnectTestArena(street);
+                if(d<=5)ConnectTestArena(street);
                 PickTool(1);anchor=street-2;hover=street+2;Commit();anchor=-1;
                 PickTool(12);parkFloors=1;anchor=street-2*Grid.N-2;hover=street-Grid.N+2;Commit();anchor=-1;
                 PickTool(5);design[5]=d;preferredSize[5]=default;

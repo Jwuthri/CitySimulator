@@ -153,6 +153,7 @@ namespace Haven
                 var point=points[i];
                 var arm=point.arm>=0?Signals.Arms[point.arm]:default;
                 var current=new Control{
+                    tile=point.tile,midTile=point.midTile,
                     road=new Profile(sim,point.tile),middle=new Profile(sim,point.midTile),
                     cost=point.cost,free=point.free,stop=point.stop,queue=point.approach?1:0,
                     offset=point.arm>=0?arm.Offset:-1,axis=arm.axis,
@@ -243,6 +244,10 @@ namespace Haven
             internal Profile(CitySim city,int tile){
                 morning=city.Congestion(tile,510);evening=city.Congestion(tile,1050);
             }
+            internal Profile(RoadQueues q){
+                // At the two peaks RoadQueues.At returns exactly these bytes.
+                morning=q.Morning;evening=q.Evening;
+            }
             internal bool Matches(Profile other)=>morning==other.morning&&evening==other.evening;
             internal int Level(float minute)=>RoadQueues.At(minute,morning,evening);
             internal float Loss(float minute)=>RoadQueues.Seconds(Level(minute));
@@ -252,7 +257,7 @@ namespace Haven
         {
             internal Profile road,middle;
             internal float cost,free,dwell,offset;
-            internal int stop,axis,queue;
+            internal int stop,axis,queue,tile,midTile;
             internal bool Matches(Control other)=>road.Matches(other.road)&&middle.Matches(other.middle)&&
                 cost==other.cost&&free==other.free&&dwell==other.dwell&&offset==other.offset&&
                 stop==other.stop&&axis==other.axis&&queue==other.queue;
@@ -315,6 +320,106 @@ namespace Haven
                         used[0]=row+1;break;
                     }
                 }
+            }
+        }
+
+        // Overnight the street graph and fleet are immutable. Each line has
+        // a private native timetable, separate from the last published
+        // arrivals and bus poses. Only traffic pressure can change its times.
+        [BurstCompile(CompileSynchronously=true)]
+        struct NextFlow : IJob
+        {
+            [ReadOnly] public NativeArray<Tile> map;
+            [ReadOnly] public NativeArray<Site> sites;
+            public NativeArray<Control> points;
+            public NativeArray<Passage> times;
+            public NativeArray<float> arrivals;
+            public NativeArray<int> used;
+            public int stride,count,n,fleet;
+            public float interval;
+
+            Profile Road(int i)=> (uint)i<map.Length && map[i].kind==Kind.Road ?
+                new Profile(sites[i].Queues) : default;
+
+            public void Execute(){
+                bool changed=false;
+                for(int j=0;j<stride;j++){
+                    var p=points[j];
+                    var a=Road(p.tile);var b=Road(p.midTile);
+                    if(p.road.Matches(a)&&p.middle.Matches(b))continue;
+                    p.road=a;p.middle=b;
+                    points[j]=p;changed=true;
+                }
+                used[0]=0;
+                if(!changed)return;
+                new FlowJob{points=points,times=times,arrivals=arrivals,used=used,
+                    stride=stride,count=count,n=n,fleet=fleet,interval=interval}.Execute();
+                if(used[0]==0)used[0]=count;
+            }
+        }
+
+        // Pack changed rows in a short dependency chain. The much longer
+        // propagation pass above runs independently on every line.
+        [BurstCompile(CompileSynchronously=true)]
+        struct PackFlow : IJob
+        {
+            [ReadOnly] public NativeArray<float> arrivals;
+            [ReadOnly] public NativeArray<int> used;
+            public NativeArray<RunInfo> services;
+            public NativeArray<float> rows;
+            public int line;
+            public void Execute(){
+                if(used[0]==0)return;
+                var l=services[line];
+                l.runCount=used[0];
+                services[line]=l;
+                NativeArray<float>.Copy(arrivals,0,rows,l.times,l.runCount*l.visits);
+            }
+        }
+
+        internal bool HaveFlow(ServicePattern[] tables,FlowBuffers[] buffers){
+            for(int i=0;i<LineCount;i++){
+                var l=Lines[i];var table=tables[i];
+                if(!l.Active&&table==null)continue;
+                var plan=trafficPlans[i];var scratch=buffers[i];
+                if(!l.Active || table==null || table!=l.pattern || plan==null || plan.route!=l.route ||
+                   plan.cachedRuns<=0 || plan.cachedFleet!=l.Fleet || scratch==null || !scratch.controls.IsCreated)
+                    return false;
+            }
+            return true;
+        }
+
+        internal JobHandle ScheduleFlows(ServicePattern[] tables,FlowBuffers[] buffers,
+            NativeArray<RunInfo> services,NativeArray<float> rows,NativeArray<Tile> map,NativeArray<Site> sites,
+            JobHandle ledger){
+            var packed=ledger;
+            for(int i=0;i<LineCount;i++){
+                var table=tables[i];if(table==null)continue;
+                var scratch=buffers[i];var plan=trafficPlans[i];
+                scratch.job=new NextFlow{
+                    map=map,sites=sites,points=scratch.controls,times=scratch.times,arrivals=scratch.arrivals,
+                    used=scratch.used,stride=plan.gates.Count,n=table.stops.Length,
+                    count=2*table.fleet+CeilToInt(1440/table.Interval)+2,fleet=table.fleet,interval=table.Interval
+                }.Schedule(ledger);
+                packed=new PackFlow{line=i,services=services,rows=rows,used=scratch.used,
+                    arrivals=scratch.arrivals}.Schedule(JobHandle.CombineDependencies(packed,scratch.job));
+            }
+            return packed;
+        }
+
+        internal void PublishFlows(ServicePattern[] tables,FlowBuffers[] buffers){
+            for(int i=0;i<LineCount;i++){
+                var table=tables[i];if(table==null)continue;
+                var scratch=buffers[i];var plan=trafficPlans[i];
+                scratch.job=default;
+                int riders=0,first=i*MaxStops*MaxStops,n=table.stops.Length;
+                for(int j=0;j<n;j++)for(int k=0;k<n;k++)riders+=sim.BusTrips[first+j*MaxStops+k];
+                Lines[i].Riders=riders;
+                if(scratch.used[0]==0)continue;
+                table.runCount=plan.cachedRuns=scratch.used[0];
+                NativeArray<Control>.Copy(scratch.controls,plan.inputs,plan.gates.Count);
+                NativeArray<Passage>.Copy(scratch.times,plan.times,table.runCount*plan.gates.Count);
+                NativeArray<float>.Copy(scratch.arrivals,plan.arrivals,table.runCount*n);
             }
         }
 

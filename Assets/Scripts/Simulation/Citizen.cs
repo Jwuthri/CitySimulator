@@ -165,9 +165,9 @@ namespace Haven
             if (ClinicAddress>0 && minute>=Visit.Call && minute<EndMinute)
                 return Visit.Status(minute);
             if(match.Active(minute)){
-                if(minute>=match.arrive&&minute<match.leave)return "At the stadium";
+                if(minute>=match.arrive&&minute<match.leave)return "At the "+match.Venue;
                 string action=match.mode==TravelMode.Car?"Driving":match.mode==TravelMode.Metro?"Taking metro":match.mode==TravelMode.Train?"Taking train":"Walking";
-                return action+(minute<match.arrive?" to stadium":" home");
+                return action+(minute<match.arrive?" to "+match.Venue:" home");
             }
             if (RecoveryDay && ClinicLot<0) return "Recovery day";
             var outing=OutingAt(minute);

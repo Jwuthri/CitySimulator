@@ -169,11 +169,16 @@ namespace Haven
 
         // Only the passive city view queues work across a render. Inspection,
         // edits, tests and multi-day jumps still publish synchronously.
-        internal void QueueDay()
+        internal void QueueDay(Passengers passengers=null,int routes=0)
         {
             if(dayQueued) throw new InvalidOperationException("Day already queued");
             EndEventDay();
             Evaluate(true, true);
+            // Venue scheduling publishes event pressure and books visiting
+            // fans after the census. It needs the normal main-thread path.
+            if(passengers!=null && eventLots.Count==0)
+                queuedDay.Ledger=passengers.SchedulePlan(routes,queuedDay.Population,residents,
+                    map,sites,size,queuedDay.Ledger);
             JobHandle.ScheduleBatchedJobs();
         }
 

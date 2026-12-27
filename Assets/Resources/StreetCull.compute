@@ -1,0 +1,34 @@
+#pragma kernel ResetCounts
+#pragma kernel CullStreets
+
+#include "StreetBuffers.cginc"
+RWByteAddressBuffer _StreetArgs;
+RWStructuredBuffer<uint> _StreetVisible;
+int _StreetCount, _StreetSlots;
+float4 _StreetEye, _StreetPlanes[6], _StreetRanges[128];
+
+[numthreads(64,1,1)]
+void ResetCounts(uint3 id : SV_DispatchThreadID){
+    if(id.x < (uint)_StreetSlots)_StreetArgs.Store(id.x*20+4,0);
+}
+
+[numthreads(64,1,1)]
+void CullStreets(uint3 id : SV_DispatchThreadID){
+    if(id.x >= (uint)_StreetCount)return;
+    StreetInstance instance=_StreetInputs[id.x];
+    uint model=(uint)instance.center.w;
+    bool car=model<8;
+    float3 eyeDelta=float3(instance.world._m03,instance.world._m13,instance.world._m23)-_StreetEye.xyz;
+    float d2=dot(eyeDelta,eyeDelta);
+    if(car && d2>210*210)return;
+    [unroll]for(int i=0;i<6;i++){
+        float4 plane=_StreetPlanes[i];
+        if(dot(plane.xyz,instance.center.xyz)+plane.w < -dot(abs(plane.xyz),instance.extent.xyz))return;
+    }
+    uint lod=d2<(car?50*50:94*94)?0:1;
+    uint slot=model*2+lod;
+    uint baseIndex=(uint)_StreetRanges[model].x + lod*(uint)_StreetRanges[model].y;
+    uint index;
+    _StreetArgs.InterlockedAdd(slot*20+4,1,index);
+    _StreetVisible[baseIndex+index]=id.x;
+}

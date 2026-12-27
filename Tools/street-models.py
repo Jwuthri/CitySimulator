@@ -73,7 +73,7 @@ def bake(index, name, dimensions):
         count = meshoptimizer.simplify(reduced, faces.ravel(), p, target_index_count=6000, target_error=.023)
         write(reduced[:count])
     albedo, orm, nm = images
-    pixels = 1024 if index < 16 else 1536
+    pixels = 1024 if index < 16 else 2048
     albedo.resize((pixels, pixels), Image.Resampling.LANCZOS).save(stem.with_name(stem.name + 'Color.jpg'), quality=95, subsampling=0)
     # Remap channels into a single linear sampler. Reconstruct tangent Z in the shader.
     side = 512 if index < 16 else 1024

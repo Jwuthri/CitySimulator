@@ -213,6 +213,30 @@ namespace Haven
             return true;
         }
 
+        // Start on the clear side of the pavement when traffic occupies
+        // the usual camera position. Do this once so passing cars don't
+        // keep swinging the camera back and forth during a walk.
+        float InitialApproach(StreetActor target){
+            float first=Approach(target);
+            if(!target.Person)return first;
+            var index=traffic.Street;
+            bool ClearSight(float yaw){
+                var ray=new Ray(target.Center,Quaternion.Euler(goalTilt,yaw,0)*Vector3.back);
+                for(int i=0;i<index.Count;i++){
+                    ref var actor=ref index.Items[i];
+                    if(!actor.Vehicle && actor.Kind!=StreetKind.Bus)continue;
+                    if((actor.Position-target.Position).sqrMagnitude>169)continue;
+                    if(actor.Hit(ray,.69f,out float depth)&&depth<goalDistance+.3f)return false;
+                }
+                return true;
+            }
+            if(ClearSight(first))return first;
+            if(ClearSight(first+28))return first+28;
+            if(ClearSight(first-20))return first-20;
+            if(ClearSight(first+48))return first+48;
+            return first;
+        }
+
         void FollowStreet()
         {
             following=true;
@@ -222,7 +246,7 @@ namespace Haven
             if(TransitCamera())return;
             goalTilt=subject.Person?13:18;
             goalDistance=subject.Person?6.45f:subject.Kind==StreetKind.Bus?23:12;
-            goalAngle=angle+DeltaAngle(angle,Approach(subject));
+            goalAngle=angle+DeltaAngle(angle,InitialApproach(subject));
         }
 
         void UpdateStreetCamera(float dt)
@@ -354,7 +378,7 @@ namespace Haven
             bool bus=a.Kind==StreetKind.Bus,parked=a.Kind==StreetKind.Parked;
             Card(R(x,y,351,a.Id>=CitySim.GuestBase?457:a.Through?315:bus?394:parked?284:575));
             Icon(bus?33:parked?1:19,x+33,y+31,24,Mint);
-            string title=a.Id>=CitySim.GuestBase?"Visiting supporter":a.Through?a.Caption:bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
+            string title=a.Id>=CitySim.GuestBase?"Regional visitor":a.Through?a.Caption:bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
             Txt(R(x+54,y+13,237,36),title,19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=76;
@@ -379,10 +403,11 @@ namespace Haven
                 Txt(R(x+71,y+29,232,23),"From "+origin,14,Muted);
                 y+=70;
                 var show=sim.EventAt(visitPlan.lot);
-                if(show!=null)Row("Stadium","Seat "+(show.Seat(guest.Id)+1));
+                string venue=Catalog.Choice(Kind.Park,visitPlan.design);
+                if(show!=null)Row(venue,(show.design<=6?"Seat ":"Ticket ")+(show.Seat(guest.Id)+1));
                 Row("Journey",train?"Regional train   R"+visitPlan.line:"Intercity drive");
                 Row("In city",ClockText(visitPlan.Depart)+" – "+ClockText(visitPlan.Return));
-                Row("At stadium",ClockText(visitPlan.arrive)+" – "+ClockText(visitPlan.leave));
+                Row("At venue",ClockText(visitPlan.arrive)+" – "+ClockText(visitPlan.leave));
                 var stay=traffic.Parking.Stay(guest.Id,false);
                 if(train&&passengers.Find(guest.ForMatch(),now>=visitPlan.leave,out var guestTicket))
                     Row("Reservation","Train "+(guestTicket.vehicle+1)+"   ·   Seat "+(guestTicket.seat+1));
@@ -396,7 +421,7 @@ namespace Haven
                 }else if(subjectVisible&&a.Movable&&Button(R(x,y,306,34),following?"Stop following":"Follow visitor",true)){
                     if(following)following=false;else FollowStreet();
                 }
-                if(Button(R(x,y+44,306,34),"Stadium"))OpenEvent(visitPlan.lot);
+                if(Button(R(x,y+44,306,34),venue))OpenEvent(visitPlan.lot);
                 return;
             }
             if(a.Through){

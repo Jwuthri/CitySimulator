@@ -12,7 +12,7 @@ namespace Haven
         void DrawEvents(){
             float minute=localTime*60;
             foreach(var e in sim.Events){
-                if(!e.Active(minute)||Editing&&selected==e.lot)continue;
+                if(!e.Football||!e.Active(minute)||Editing&&selected==e.lot)continue;
                 var t=tiles[e.lot];
                 var center=Footprint.At(e.lot,t).Center;
                 if((cam.transform.position-center).sqrMagnitude>470*470)continue;
@@ -83,7 +83,7 @@ namespace Haven
             float x=W-374,y=100,m=localTime*60;
             bool today=e.Today,game=e.Football,ended=today&&m>=e.End;
             var match=game?new Football(e,m):default;
-            Card(R(x,y,352,game?577:449));
+            Card(R(x,y,352,game?577:538));
             x+=18;
             Txt(R(x,y+10,272,30),Catalog.Choice(Kind.Park,e.design)+"   /   "+e.Title,17,White,true);
             if(Sym(R(x+280,y+9,34,32),24,"Close")){Close();return;}
@@ -145,18 +145,17 @@ namespace Haven
             if(game&&today&&m>=e.start&&m<e.End){
                 if(Button(R(x+161,y+389,155,35),"Skip to full-time")){SkipEvent(0,e.End+6);EventCamera(e,false);}
             }else if(Button(R(x+161,y+389,155,35),"Overview"))ShowOverview();
-            if(!game)return;
-            Txt(R(x,y+431,316,21),today?$"{e.fans.Count:N0} locals   ·   {e.Visitors:N0} visiting fans":"Fan trips are booked on match day",14,Mint,true);
+            Txt(R(x,y+431,316,21),today?$"{e.fans.Count:N0} locals   ·   {e.Visitors:N0} visitors":"Trips are booked on the day of the event",14,Mint,true);
             for(int i=0;i<3;i++){
                 var mode=i==0?TravelMode.Walk:i==1?TravelMode.Car:TravelMode.Metro;
                 int count=i==0?e.walkers:i==1?e.drivers:e.riders;
                 var r=R(x+i*107,y+457,102,32);
                 if(r.Contains(mouseUI)){
-                    tip="Follow a fan · advances city time to the next trip if needed";
+                    tip="Follow a resident · advances city time to the next trip if needed";
                     if(watchedDay==e.day&&watchedLot==e.lot&&watchedFans[(int)mode]>0&&
                         sim.TryCitizen(watchedFans[(int)mode],out var fan)&&fan.match.mode==mode&&
                         fan.match.lot==e.lot&&m<fan.match.Return)
-                        tip="Follow "+fan.Name+(m>=fan.match.arrive?" home":" to the stadium");
+                        tip="Follow "+fan.Name+(m>=fan.match.arrive?" home":" to the "+fan.match.Venue);
                 }
                 if(Button(r,mode+"  "+count)&&!FollowFan(e,mode,m))Notify("No more "+mode+" trips today");
             }
@@ -164,12 +163,12 @@ namespace Haven
                 var mode=i==0?TravelMode.Car:TravelMode.Train;
                 var r=R(x+i*161,y+495,155,32);
                 int n=i==0?e.carGuests:e.trainGuests;
-                if(r.Contains(mouseUI))tip=n==0?(i==0?"Connect a public car park near the stadium":"Add an R line stop within ten blocks"):
+                if(r.Contains(mouseUI))tip=n==0?(i==0?"Connect a public car park near the venue":"Add an R line stop within ten blocks"):
                     "Follow a visitor · advances city time to their next trip";
                 if(Button(r,(i==0?"Visiting cars   ":"Rail visitors   ")+n)&&!FollowFan(e,mode,m,true))
                     Notify("No more visiting "+mode+" trips today");
             }
-            FixtureControl(e,x,y+535);
+            if(game)FixtureControl(e,x,y+535);
         }
 
         bool FollowFan(VenueEvent e,TravelMode mode,float now,bool regional=false){

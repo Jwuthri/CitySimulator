@@ -72,6 +72,7 @@ namespace Haven
 
         public void Dispose()
         {
+            nextPlan.Complete();
             foreach(var scratch in busFlow)scratch?.Dispose();
             services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();soldOut.Dispose();booked.Dispose();
             searches.Dispose();windows.Dispose();
@@ -157,13 +158,14 @@ namespace Haven
         [BurstCompile(CompileSynchronously=true)]
         struct IndexJob : IJob
         {
-            [ReadOnly] public NativeArray<Ticket> tickets;
+            [ReadOnly] public NativeList<Ticket> tickets;
             [ReadOnly] public NativeArray<RunInfo> lines;
             [ReadOnly] public NativeArray<TimetableEntry> calls;
             public NativeArray<int> offsets,prior;
             public NativeList<int> activity;
-            public NativeArray<ushort> windows;
+            public NativeList<ushort> windows;
             public void Execute(){
+                windows.ResizeUninitialized(tickets.Length);
                 for(int i=0;i<Stride;i++)offsets[i]=0;
                 for(int i=0;i<prior.Length;i++)prior[i]=0;
                 for(int i=0;i<tickets.Length;i++){
@@ -198,8 +200,62 @@ namespace Haven
         internal int RiderWeight=1;
         internal int[] RailSeats;
 
+        JobHandle nextPlan;
+        bool scheduled;
+        internal int OverlappedPlans { get; private set; }
+
+        ReservationJob Reservations()=>new ReservationJob{services=services,regional=RealRegion.Active,
+            soldOut=soldOut.AsArray(),calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),
+            occupied=seats.AsArray(),tickets=booked,searches=searches.AsArray()};
+
+        IndexJob IndexReservations()=>new IndexJob{tickets=booked,lines=services,calls=calls.AsArray(),
+            activity=activity,offsets=offsets,prior=prior,windows=windows};
+
+        void PrepareReservations(int population,int expected){
+            soldOut.Clear();
+            soldOut.Resize(ReservationJob.SpanCount,NativeArrayOptions.ClearMemory);
+            booked.Clear();
+            if(booked.Capacity<expected)booked.Capacity=Mathf.NextPowerOfTwo(expected);
+            searches.ResizeUninitialized(!SerialReservations&&expected>=8192?population:0);
+        }
+
+        void PublishReservations(){
+            total=booked.Length;
+            tickets=booked.AsArray();
+            Unassigned=prior[Services*Stride];
+        }
+
+        // Called only after the last traffic submission. The old vehicle and
+        // stop poses stay in managed arrays while the native buffer is reused.
+        // No native lookup is allowed until the next Update (or a HUD click).
+        internal JobHandle SchedulePlan(int routes,int population,NativeArray<Citizen> residents,
+            NativeArray<Tile> map,NativeArray<Site> sites,int size,JobHandle ledger){
+            if(sim.Revision!=revision || topology!=routes || SerialReservations || population<1 ||
+               RiderWeight!=1 || RailSeats!=null || !buses.HaveFlow(lines,busFlow))return ledger;
+            int capacity=seats.Length;
+            seats.Clear();seats.Resize(capacity,NativeArrayOptions.ClearMemory);
+            PrepareReservations(population,total);
+            var job=Reservations();
+            var index=IndexReservations();
+            nextPlan=buses.ScheduleFlows(lines,busFlow,services,job.runArrivals,map,sites,ledger);
+            job.people=residents;job.sites=sites;job.size=size;job.count=population;
+            nextPlan=job.ScheduleSearch(nextPlan);
+            nextPlan=job.Schedule(nextPlan);
+            nextPlan=index.Schedule(nextPlan);
+            scheduled=true;
+            return nextPlan;
+        }
+
         internal void Plan(int routes)
         {
+            if(scheduled){
+                nextPlan.Complete();
+                nextPlan=default;scheduled=false;
+                buses.PublishFlows(lines,busFlow);
+                revision++;now=-1;
+                PublishReservations();
+                OverlappedPlans++;
+            }
             if(sim.Revision==revision&&topology==routes)return;
             topology=routes;revision=sim.Revision;now=-1;total=Unassigned=0;
             int size=0,fleet=0;
@@ -217,9 +273,12 @@ namespace Haven
                     // One contiguous copy per line. Irregular runs can extend
                     // past both ends of the day, including wrapped journeys.
                     int entries=line.runCount*line.visits;
-                    runArrivals.Resize(line.times+entries,NativeArrayOptions.UninitializedMemory);
+                    // Leave room for an earlier finish on a less congested
+                    // day. Its extra runs must never overlap the next line.
+                    int reserved=l.runArrivals.Length;
+                    runArrivals.Resize(line.times+reserved,NativeArrayOptions.UninitializedMemory);
                     NativeArray<float>.Copy(l.runArrivals,0,runArrivals.AsArray(),line.times,entries);
-                    size+=line.words*entries;
+                    size+=line.words*reserved;
                 }else size+=line.words*line.visits*(2*l.fleet+CeilToInt(1440/l.Interval)+2);
                 services[i]=line;fleet+=line.fleet;
                 for(int j=0;j<line.visits;j++)
@@ -227,20 +286,11 @@ namespace Haven
             }
             manifest.ResizeUninitialized(fleet);waiting.ResizeUninitialized(calls.Length);
             seats.Clear();seats.Resize(size,NativeArrayOptions.ClearMemory);
-            soldOut.Clear();
-            soldOut.Resize(ReservationJob.SpanCount,NativeArrayOptions.ClearMemory);
-            booked.Clear();
             int expected=(sim.Stats.BusRiders+sim.Stats.MetroRiders+sim.Stats.TrainRiders)*2;
-            if(booked.Capacity<expected)booked.Capacity=Mathf.NextPowerOfTwo(expected);
-            searches.ResizeUninitialized(!SerialReservations&&expected>=8192?sim.Stats.Population:0);
-            sim.ReservePassengers(new ReservationJob{services=services,regional=RealRegion.Active,soldOut=soldOut.AsArray(),
-                calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),occupied=seats.AsArray(),tickets=booked,searches=searches.AsArray()});
-            total=booked.Length;
-            tickets=booked.AsArray();
-            windows.ResizeUninitialized(total);
-            new IndexJob{tickets=tickets,lines=services,calls=calls.AsArray(),activity=activity,
-                offsets=offsets,prior=prior,windows=windows.AsArray()}.Run();
-            Unassigned=prior[Services*Stride];
+            PrepareReservations(sim.Stats.Population,expected);
+            sim.ReservePassengers(Reservations());
+            IndexReservations().Run();
+            PublishReservations();
         }
 
         // One contiguous manifest per timetable. Keep the ticket scan in

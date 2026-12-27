@@ -189,6 +189,7 @@ namespace Haven
                     Txt(R(box.x,box.y+60,412,28),"Building the city and its transit network…",14,Mint,true,1);
                 }else Modal();
             }
+            if(performanceVisible&&!frozen)DrawPerformance();
             GUI.matrix=Matrix4x4.identity;
             if(original!=null)Event.current=original;
         }
@@ -681,7 +682,7 @@ namespace Haven
                 Guide(2,"Zone a neighborhood","Drag a rectangle for one building or paint separate lots.","Choose a style and income. J shows construction projects.");
                 Guide(3,"Run public transport","Y opens rail, U opens metro, V opens buses. Click streets.","P to follow transfers. I for cabins and rooms. O for floor plans.");
                 Guide(0,"Explore and manage","Click a building to upgrade it, expand or change the layout.","Drag to pan, right-drag to orbit and scroll to zoom.");
-                Txt(R(x,y,width,24),"L  Street life     K  Boats     H  Home     N  Light     F2  Hide HUD",13,Mint,true,1);
+                Txt(R(x,y,width,24),"L  Street life     K  Boats     H  Home     N  Light     F2  Hide HUD     F3  Performance",13,Mint,true,1);
                 if(Button(R(x,y+46,width,43),"Back to the city",true))Close();
             }else{
                 bool can=panel==Panel.ImportStreets||panel==Panel.ImportAtlas||panel==Panel.Quit||panel==Panel.Legacy&&HasLegacy||panel==Panel.Workshop&&HasWorkshop||File.Exists(FileName(panel==Panel.Restore))||File.Exists(FileName(panel==Panel.Restore)+".bak");

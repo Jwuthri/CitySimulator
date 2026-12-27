@@ -9,13 +9,13 @@ namespace Haven
     public sealed partial class Mayor
     {
         const string DenseName="Eastbank";
-        Snapshot Eastbank()
+        Snapshot Eastbank(int population=100000)
         {
             int oldWorld=Bay.World;
             bool oldDelta=Bay.Delta;
             try{
                 Bay.World=0;Bay.Delta=true;
-                Tile[] map=DenseScenario.Create(out BusLine[] routes,out int at);
+                Tile[] map=DenseScenario.Create(out BusLine[] routes,out int at,population);
                 var state=new CityState{Money=325000,Tax=10,Filters=true,Awards=7};
                 foreach(var t in map)if(t.kind==Kind.Homes)state.MonthStartPopulation+=t.people;
                 return new Snapshot{city=DenseName,tiles=map,lines=routes,delta=true,state=state,
@@ -38,7 +38,7 @@ namespace Haven
                 for(int i=0;i<70;i++)yield return null;
                 for(int pass=0;pass<2;pass++){
                     double start=Time.realtimeSinceStartupAsDouble;
-                    int slow=0;
+                    int slow=0,gpuFrames=0,maxInputs=0,occluded=0;
                     for(int i=0;i<n;i++){
                         float u=(i+1)*Mathf.PI*2/n;
                         focus=center+new Vector3(Mathf.Sin(u)*365,0,Mathf.Sin(2*u)*108);
@@ -47,9 +47,13 @@ namespace Haven
                         PlaceCamera();yield return null;
                         frames[i]=Time.unscaledDeltaTime*1000;
                         if(frames[i]>33.34f)slow++;
+                        if(view.StreetGpuActive)gpuFrames++;
+                        maxInputs=Math.Max(maxInputs,view.StreetGpuInputs);
+                        occluded=Math.Max(occluded,view.OccludedDistricts);
                     }
                     double fps=n/(Time.realtimeSinceStartupAsDouble-start);
                     Array.Sort(frames);
+                    Debug.Log($"GPU {city} supported {view.StreetGpuSupported}, active {gpuFrames}/{n}, peak placements {maxInputs}, peak districts occluded {occluded}");
                     Debug.Log($"Camera {city} pass {pass+1} {Screen.width}x{Screen.height} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
                 }
             }
@@ -169,6 +173,8 @@ namespace Haven
                 if(!CheckRideSeats())throw new InvalidOperationException("Calendar seats failed");
             }
             if(streamedDays-start!=n)throw new InvalidOperationException("Calendar did not overlap each night");
+            if(passengers.OverlappedPlans!=n)throw new InvalidOperationException($"Only {passengers.OverlappedPlans}/{n} reservations overlapped");
+            Debug.Log($"Calendar overlapped {passengers.OverlappedPlans} reservation plans");
             Debug.Log($"Calendar matched {n} days and {legs} passenger legs");
             Debug.Log("Calendar finished");Application.Quit();
         }
@@ -237,6 +243,7 @@ namespace Haven
 
         IEnumerator DenseFlight()
         {
+            if(ScaleTarget!=0){yield return ScaleFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStress")>=0){
                 var stress=StressFlight();
                 while(true){
@@ -300,6 +307,7 @@ namespace Haven
             if(!CheckRideSeats())Debug.LogError("Dense reservation check failed");
             FinishMidnight();
             Debug.Log($"Calendar overlap {streamedDays} days");
+            if(performanceVisible)Debug.Log($"Dashboard {fpsText}, CPU {cpuText}, GPU {gpuText}, memory {memoryText}, day {simulationText}");
             Debug.Log("Dense flight finished");
             Application.Quit();
         }

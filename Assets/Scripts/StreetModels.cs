@@ -8,6 +8,7 @@ namespace Haven
     // in the draw properties, so the 16 poses don't duplicate character data.
     internal sealed class StreetModels : IDisposable
     {
+        internal const int Count=37;
         internal sealed class Model
         {
             internal readonly Material material;
@@ -25,6 +26,10 @@ namespace Haven
                 material.SetTexture("_SurfaceMap",Resources.Load<Texture2D>(path+"Surface"));
                 material.SetFloat("_Kind",index<8?0:index<16?1:2);
                 material.SetFloat("_Height",near.bounds.max.y);
+                if(index>=16){
+                    material.SetTexture("_Masonry",Resources.Load<Texture2D>("Eastbank/red_brick_03"));
+                    material.SetTexture("_Render",Resources.Load<Texture2D>("Eastbank/concrete_wall_004"));
+                }
                 if(index>=8 && index<16)material.SetVector("_Arms",arms[index-8]);
             }
             internal void Draw(RenderParams draw,Matrix4x4[] transforms,int count,bool close,MaterialPropertyBlock props=null){
@@ -43,7 +48,7 @@ namespace Haven
         static readonly Vector4[] arms={
             new(1,1,0,0),new(1,0,0,0),new(1,1,0,0),new(0,1,0,0),new(1,1,0,0),new(.55f,0,0,0),new(0,0,0,0),new(1,1,0,0)
         };
-        readonly Model[] models=new Model[29];
+        readonly Model[] models=new Model[Count];
         internal Model this[int index]=>models[index]??=new Model(index);
         readonly MaterialPropertyBlock step=new MaterialPropertyBlock();
         readonly Matrix4x4[] closeBatch=new Matrix4x4[1023],farBatch=new Matrix4x4[1023];

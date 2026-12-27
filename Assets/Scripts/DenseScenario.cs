@@ -9,21 +9,27 @@ namespace Haven
     // parcel capacities, street graph and transit services as a playable city.
     public static class DenseScenario
     {
-        const int Population = 100000;
+        const int OriginalPopulation = 100000;
         public static int Center => Index(101, 80);
         static readonly int[] Steps = { 1, -1, N, -N };
 
-        public static Tile[] Create(out BusLine[] lines, out int focusTile)
+        public static Tile[] Create(out BusLine[] lines, out int focusTile, int population = OriginalPopulation)
         {
             if (!Bay.Delta || Bay.World != 0)
                 throw new InvalidOperationException("The dense scenario uses Delta Reach.");
+            if (population != OriginalPopulation && population != 250000 && population != 500000)
+                throw new ArgumentOutOfRangeException(nameof(population));
+            bool expanded = population != OriginalPopulation;
+            int left = population == 500000 ? 50 : 60;
+            int right = population == 500000 ? 189 : 170;
+            int north = population == 500000 ? 175 : expanded ? 150 : 142;
             var map = Bay.Generate(false);
             focusTile = Center;
-            Streets(map, focusTile);
+            Streets(map, focusTile, expanded, left, right, north);
             lines = Routes(map);
             var plots = new List<int>();
-            for (int z = 41; z <= 148; z++)
-            for (int x = 54; x <= 178; x++)
+            for (int z = 41; z <= north + 6; z++)
+            for (int x = left - 6; x <= right + 8; x++)
             {
                 int i = Index(x, z);
                 if (map[i].land != Land.Plain || map[i].kind != Kind.Empty ||
@@ -31,22 +37,23 @@ namespace Haven
                 plots.Add(i);
                 map[i] = Develop(x, z);
             }
-            Services(map, plots);
-            MoveIn(map, plots);
+            if (expanded) GrowCenters(map, plots, population);
+            Services(map, plots, left, right, north);
+            MoveIn(map, plots, population);
             return map;
         }
 
-        static void Streets(Tile[] map, int hub)
+        static void Streets(Tile[] map, int hub, bool expanded, int left, int right, int north)
         {
             // Two-lot setbacks on the minor streets. Only trunk roads cross
             // waterways, with the east and west banks connected at four levels.
-            int[] avenues = { 66, 73, 80, 85, 91, 96, 101, 108, 116, 122, 128, 135, 140, 146, 153, 161 };
-            for (int z = 45; z <= 142; z++)
-            for (int x = 60; x <= 170; x++)
+            int[] avenues = { 50, 58, 66, 73, 80, 85, 91, 96, 101, 108, 116, 122, 128, 135, 140, 146, 153, 161, 175, 182, 189 };
+            for (int z = 45; z <= north; z++)
+            for (int x = left; x <= right; x++)
             {
                 ref var t = ref map[Index(x, z)];
                 float u = (x - 115) / 55f, v = (z - 94) / 48f;
-                bool district = u*u + v*v < 1 || x >= 80 && x <= 110 && z >= 55 && z <= 80
+                bool district = expanded || u*u + v*v < 1 || x >= 80 && x <= 110 && z >= 55 && z <= 80
                     || x >= 66 && x <= 90 && z >= 95 && z <= 110
                     || x >= 140 && x <= 155 && z >= 65 && z <= 98;
                 bool trunk = x == 80 && z >= 74 && z <= 93 || x == 96 && z >= 89 && z <= 105
@@ -135,7 +142,56 @@ namespace Haven
                 income = tier, age = (int)(r >> 20) % 40 };
         }
 
-        static void Services(Tile[] map, List<int> plots)
+        // Grow around the original centres first, then along the outer
+        // boulevards. The simulator sees ordinary, editable level-five lots.
+        // Keep capacity close to the opening census so the first few days
+        // still exercise the requested load with normal migration enabled.
+        static void GrowCenters(Tile[] map, List<int> plots, int population)
+        {
+            var homes = new List<int>();
+            var jobs = new List<int>();
+            int places = 0, posts = 0;
+            foreach (int i in plots)
+            {
+                var t = map[i];
+                if (t.kind == Kind.Homes)
+                {
+                    places += Catalog.Capacity(t);
+                    homes.Add(i);
+                }
+                else if (t.kind == Kind.Industry || t.kind == Kind.Shops) jobs.Add(i);
+                posts += Catalog.JobCapacity(t);
+            }
+            int Score(int i) => map[i].level * 100 + (int)(Geo.Hash((uint)i) % 175);
+            int Order(int a, int b)
+            {
+                int rank = Score(b).CompareTo(Score(a));
+                return rank != 0 ? rank : a.CompareTo(b);
+            }
+            homes.Sort(Order);
+            jobs.Sort(Order);
+            foreach (int i in homes)
+            {
+                if (places >= population + population / 50) break;
+                ref var t = ref map[i];
+                places -= Catalog.Capacity(t);
+                posts -= Catalog.JobCapacity(t);
+                t.design = 0;
+                t.level = 5;
+                places += Catalog.Capacity(t);
+            }
+            foreach (int i in jobs)
+            {
+                if (posts >= population * 63 / 100) break;
+                ref var t = ref map[i];
+                posts -= Catalog.JobCapacity(t);
+                t.design = 0;
+                t.level = 5;
+                posts += Catalog.JobCapacity(t);
+            }
+        }
+
+        static void Services(Tile[] map, List<int> plots, int left, int right, int north)
         {
             // Fill vacant frontage first to avoid replacing homes or jobs.
             bool Place(int x, int z, Kind kind, int design, int radius)
@@ -153,8 +209,8 @@ namespace Haven
                 map[pick] = new Tile { kind = kind, design = design, level = 1 };
                 return true;
             }
-            for (int z = 55; z <= 139; z += 15)
-            for (int x = 68; x <= 166; x += 14)
+            for (int z = 55; z <= north; z += 15)
+            for (int x = left + 8; x <= right; x += 14)
             {
                 Place(x, z, Kind.School, 2, 7);
                 Place(x + 2, z + 2, Kind.Clinic, 2, 7);
@@ -184,12 +240,12 @@ namespace Haven
             Supply(Kind.Water, water);
         }
 
-        static void MoveIn(Tile[] map, List<int> plots)
+        static void MoveIn(Tile[] map, List<int> plots, int population)
         {
             int capacity = 0;
             foreach (int i in plots)
                 if (map[i].kind == Kind.Homes) capacity += Catalog.Capacity(map[i]);
-            if (capacity < Population)
+            if (capacity < population)
                 throw new InvalidOperationException($"Dense city has only {capacity} residential places.");
             // Cumulative rounding avoids losing a fraction of a person per lot.
             long weighted = 0;
@@ -198,7 +254,7 @@ namespace Haven
             {
                 ref var t = ref map[i];
                 if (t.kind != Kind.Homes) continue;
-                weighted += (long)Population * Catalog.Capacity(t);
+                weighted += (long)population * Catalog.Capacity(t);
                 int total = (int)(weighted / capacity);
                 t.people = total - assigned;
                 assigned = total;
