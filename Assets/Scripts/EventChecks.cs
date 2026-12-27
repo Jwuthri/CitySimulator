@@ -5,18 +5,62 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        // Link the normally isolated photography lot to a populated road network.
+        void ConnectTestArena(int street){
+            var queue=new System.Collections.Generic.Queue<int>();
+            var parent=new System.Collections.Generic.Dictionary<int,int>();
+            int start=street+3;
+            queue.Enqueue(start);parent[start]=-1;
+            while(queue.Count>0){
+                int p=queue.Dequeue();
+                if(tiles[p].kind==Kind.Road){
+                    for(int k=parent[p];k!=-1;k=parent[k])tiles[k].kind=Kind.Road;
+                    break;
+                }
+                foreach(int n in new[]{p-1,p+1,p-Grid.N,p+Grid.N}){
+                    if((uint)n>=tiles.Length||parent.ContainsKey(n)||tiles[n].land!=Land.Plain||
+                        tiles[n].kind!=Kind.Empty&&tiles[n].kind!=Kind.Road||
+                        Mathf.Abs(n%Grid.N-street%Grid.N)<=2&&Mathf.Abs(n/Grid.N-street/Grid.N)<=5)continue;
+                    parent[n]=p;queue.Enqueue(n);
+                }
+            }
+            sim.Refresh();
+        }
+
         IEnumerator CheckEvent(int id,System.Func<string,IEnumerator> photo){
             var e=sim.EventAt(id);
             if(e==null||!e.Connected){Debug.LogError("Venue schedule failed");yield break;}
+            if(e.Football){
+                int line=MetroNetwork.LineCount-1;
+                metro.Clear(line);
+                int far=-1;
+                for(int j=0;sim.TryScheduled(j,out var guest,out _);j++){
+                    int road=sim.Frontage(guest.Home);
+                    if(road>=0&&Mathf.Abs(road%Grid.N-e.front%Grid.N)+Mathf.Abs(road/Grid.N-e.front/Grid.N)>18){far=road;break;}
+                }
+                Debug.Log($"QA stops {far} {e.front} {metro.Add(line,far)} {metro.Add(line,e.front)}");
+                sim.Refresh();
+            }
             OpenEvent(id);
             SkipEvent(e.DaysUntil,e.Gates-12);rate=0;
             e=sim.EventAt(id);
-            int before=wallet.Money;
+            int before=wallet.Money-wallet.parkingIncome;
+            if(e.Football){
+                Debug.Log($"QA fans {e.walkers} walk {e.drivers} drive {e.riders} metro");
+                foreach(int i in e.fans){
+                    sim.TryScheduled(i,out var fan,out _);
+                    var t=fan.match;
+                    if(fan.Destination(e.start/60f)!=id||fan.Destination((t.Return+.5f)/60)!=fan.Home||
+                        !fan.Trip((t.Depart+.5f)/60,out int from,out int to,out _)||from!=fan.Home||to!=id||
+                        !fan.Trip((t.leave+.5f)/60,out from,out to,out _)||from!=id||to!=fan.Home)
+                        Debug.LogError("Fan itinerary failed");
+                }
+            }
             int quiet=sim.Congestion(e.front,e.start);
             SkipEvent(0,e.Gates+19);rate=0;
             int sold=e.Entered(localTime*60);
             int rush=sim.Congestion(e.front,localTime*60);
-            if(sold<=0||wallet.Money!=before+sold*e.price||rush<=quiet)Debug.LogError("Venue admission or traffic failed "+e.design);
+            if(sold<=0||wallet.Money-wallet.parkingIncome!=before+sold*e.price||rush<=quiet)Debug.LogError("Venue admission or traffic failed "+e.design);
             if(e.Football){
                 EventCamera(e,false);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
                 yield return photo("Gates");
@@ -26,12 +70,12 @@ namespace Haven
                     restored.CollectTickets(data.localTime*60);
                     if(restored.State.Money!=wallet.Money)Debug.LogError("Duplicate gate after reload failed");
                     restored.CollectTickets(e.start);
-                    if(restored.State.Money!=before+e.attendance*e.price)Debug.LogError("Reloaded gate revenue failed");
+                    if(restored.State.Money-restored.State.parkingIncome!=before+e.attendance*e.price)Debug.LogError("Reloaded gate revenue failed");
                 }
             }
             SkipEvent(0,e.start+31.82f);rate=0;
             sim.CollectTickets(localTime*60);
-            if(e.Inside(localTime*60)!=e.attendance||wallet.Money!=before+e.attendance*e.price)
+            if(e.Inside(localTime*60)!=e.attendance||wallet.Money-wallet.parkingIncome!=before+e.attendance*e.price)
                 Debug.LogError("Event ledger failed "+e.design);
             if(e.Football){
                 EventCamera(e,true);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();

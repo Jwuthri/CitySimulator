@@ -22,11 +22,15 @@ namespace Haven
     internal sealed class VenueEvent
     {
         internal int lot,design,front,day,capacity,attendance,price,start,duration,interval;
+        internal readonly List<int> fans=new List<int>();
+        internal int drivers,walkers,riders;
+        internal int Visitors=>attendance-fans.Count;
         internal int End=>start+duration;
         internal int Gates=>start-45;
         internal bool Football=>design==4;
         internal bool Connected=>front>=0;
-        internal int DaysUntil=>(interval-day%interval)%interval;
+        internal HomeFixture fixture;
+        internal int DaysUntil=>fixture!=null?fixture.day-day:(interval-day%interval)%interval;
         internal bool Today=>Connected&&DaysUntil==0;
         internal int Seed=>unchecked(lot*31+day*997);
         internal string Title=>design==4?"League match":design==5?"Opening night":design==6?"Film screening":design==7?"Casino gala":"Gallery tour";
@@ -37,10 +41,12 @@ namespace Haven
             if(!Active(m))return 0;
             return m<start?Sin(PI*Clamp01((m-Gates+10)/55f)):1.3f*Sin(PI*Clamp01((m-End)/40f));
         }
-        internal void Schedule(int id,Tile t,int date,int road,int residents,int eventLots){
+        internal void Schedule(int id,Tile t,int date,int road,int residents,int eventLots,HomeFixture imported=null){
             lot=id;day=date;design=t.design;front=road;
             interval=Football?3:design==5?2:1;
             start=Football?1080:design==5?1140:design==6?1110:design==7?1200:840;
+            fixture=Football&&imported!=null&&imported.lot==id&&imported.day>=date&&imported.Valid?imported:null;
+            if(fixture!=null)start=fixture.minute;
             duration=Football?105:design==7?150:design==8?75:120;
             price=Football?12:design==5?18:design==6?8:design==7?20:6;
             capacity=Min(Football?3456:600,t.Area*(Football?126:design==6?42:55));
@@ -85,7 +91,7 @@ namespace Haven
                 if(t.build!=0||!Catalog.Venue(t))continue;
                 if(Events.Count==used)Events.Add(new VenueEvent());
                 var e=Events[used++];
-                e.Schedule(id,t,State.Day,Frontage(id),Stats.Population,open);
+                e.Schedule(id,t,State.Day,Frontage(id),Stats.Population,open,State.fixture);
                 if(!e.Today)continue;
                 if(State.gateThrough>=e.Gates && prior!=null){
                     foreach(var booking in prior)if(booking.day==State.Day&&booking.lot==id&&booking.design==t.design){

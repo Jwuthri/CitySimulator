@@ -57,7 +57,7 @@ def fetch_sources(folder=DATA):
             part.replace(path)
 
 
-def read_flows(archive, zones, motorists=None):
+def read_flows(archive, zones, motorists=None, *, car_pairs=None):
     """Only retain aggregates. IPONDI expands the survey to estimates of workers."""
     totals, homes, jobs = Counter(), Counter(), Counter()
     flows = defaultdict(lambda: [0.0, 0.0])
@@ -92,6 +92,8 @@ def read_flows(archive, zones, motorists=None):
             totals["internal_workers"] += weight
             if motorists is not None and row[mode] == "5":
                 motorists[j] += weight
+            if car_pairs is not None and row[mode] == "5":
+                car_pairs[h, j] += weight
             pair = flows[h, j]
             pair[0] += weight
             if row[mode] == "6":

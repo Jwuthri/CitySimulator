@@ -129,6 +129,11 @@ namespace Haven
 
         public bool Trip(float hour, out int from, out int to, out float progress)
         {
+            return ForTrip(hour).MainTrip(hour,out from,out to,out progress);
+        }
+
+        bool MainTrip(float hour,out int from,out int to,out float progress)
+        {
             from = to = Home;
             progress = 0;
             if (Commute == 0 || Daytime < 0) return false;
@@ -148,6 +153,7 @@ namespace Haven
         public int Destination(float hour)
         {
             int minute = Minute(hour);
+            if(match.Active(minute))return minute<match.leave?match.lot:Home;
             var outing=OutingAt(minute);
             if(outing.Valid)return minute<outing.End?outing.Lot:Home;
             return Daytime >= 0 && minute >= StartMinute - Outbound && minute < EndMinute ? Daytime : Home;
@@ -158,6 +164,11 @@ namespace Haven
             int minute = Minute(hour);
             if (ClinicAddress>0 && minute>=Visit.Call && minute<EndMinute)
                 return Visit.Status(minute);
+            if(match.Active(minute)){
+                if(minute>=match.arrive&&minute<match.leave)return "At the stadium";
+                string action=match.mode==TravelMode.Car?"Driving":match.mode==TravelMode.Metro?"Taking metro":"Walking";
+                return action+(minute<match.arrive?" to stadium":" home");
+            }
             if (RecoveryDay && ClinicLot<0) return "Recovery day";
             var outing=OutingAt(minute);
             if(outing.Valid){

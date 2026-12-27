@@ -67,7 +67,8 @@ namespace Haven
         // receipts before midnight. Only an explicit player action skips time.
         void SkipEvent(int days,float minute){
             fastDays=false;
-            for(int j=0;j<days;j++){cityHours=0;AdvanceCityDay();}
+            for(int j=0;j<days;j++){cityHours=0;AdvanceCityDay();traffic.EnsureDay(FastRouteRevision);}
+            traffic.EnsureDay(FastRouteRevision);
             cityHours=minute/60.0;
             CollectParking(minute);sim.CollectTickets(minute);
             if(layer==Layer.Traffic)RefreshMap();
@@ -80,7 +81,7 @@ namespace Haven
             float x=W-374,y=100,m=localTime*60;
             bool today=e.Today,game=e.Football,ended=today&&m>=e.End;
             var match=game?new Football(e,m):default;
-            Card(R(x,y,352,449));
+            Card(R(x,y,352,game?538:449));
             x+=18;
             Txt(R(x,y+10,272,30),Catalog.Choice(Kind.Park,e.design)+"   /   "+e.Title,17,White,true);
             if(Sym(R(x+280,y+9,34,32),24,"Close")){Close();return;}
@@ -90,9 +91,9 @@ namespace Haven
             string phase=!e.Connected?"No road":!today||m<e.Gates?"Scheduled":m<e.start?"Admitting guests":ended?(m<e.End+30?"Departures":"Finished"):game&&match.half?"Half-time":game&&match.goal?"GOAL":game?"Live   "+FloorToInt(match.elapsed)+"′":"Live";
             Txt(R(x,y+77,316,20),phase,13,Mint,true,1);
             if(game){
-                Txt(R(x+3,y+97,99,44),"Harbor",16,White,true,1);
+                Txt(R(x+3,y+97,99,44),e.fixture?.home??"Harbor",15,White,true,1);
                 Txt(R(x+102,y+97,112,44),today&&m>=e.start?match.home+"  –  "+match.away:"vs",25,White,true,1);
-                Txt(R(x+214,y+97,99,44),"Vale",16,White,true,1);
+                Txt(R(x+214,y+97,99,44),e.fixture?.away??"Vale",15,White,true,1);
             }else Txt(R(x,y+97,316,44),e.Title,20,White,true,1);
             void Metric(int row,string title,string value,Color c){
                 float top=y+160+row*28;
@@ -113,7 +114,7 @@ namespace Haven
             int days=e.DaysUntil;
             float jump=e.Gates+15;
             string caption="Advance to arrivals";
-            if(ended&&m>=e.End+30){days=e.interval;caption="Advance to next event";}
+            if(ended&&m>=e.End+30){days=e.fixture==null?e.interval:e.interval-e.day%e.interval;if(e.fixture!=null)jump=1050;caption="Advance to next event";}
             else if(ended){jump=e.End+31;caption="Advance past departures";}
             else if(today&&m>=e.start){
                 jump=e.End+8;caption="Advance to departures";
@@ -142,6 +143,34 @@ namespace Haven
             if(game&&today&&m>=e.start&&m<e.End){
                 if(Button(R(x+161,y+389,155,35),"Skip to full-time")){SkipEvent(0,e.End+6);EventCamera(e,false);}
             }else if(Button(R(x+161,y+389,155,35),"Overview"))ShowOverview();
+            if(!game)return;
+            Txt(R(x,y+431,316,21),today?$"{e.fans.Count:N0} locals   ·   {e.Visitors:N0} visiting fans":"Fan trips are booked on match day",14,Mint,true);
+            for(int i=0;i<3;i++){
+                var mode=i==0?TravelMode.Walk:i==1?TravelMode.Car:TravelMode.Metro;
+                int count=i==0?e.walkers:i==1?e.drivers:e.riders;
+                var r=R(x+i*107,y+457,102,32);
+                if(r.Contains(mouseUI))tip="Follow a fan by "+mode+" · advances city time if needed";
+                if(Button(r,mode+"  "+count)&&!FollowFan(e,mode,m))Notify("No more "+mode+" trips today");
+            }
+            FixtureControl(e,x,y+496);
+        }
+
+        bool FollowFan(VenueEvent e,TravelMode mode,float now){
+            float best=1440;
+            Citizen fan=default;
+            bool back=false;
+            foreach(int i in e.fans){
+                if(!sim.TryScheduled(i,out var c,out _)||c.match.mode!=mode)continue;
+                var t=c.match;
+                if(now>=t.Return)continue;
+                bool returning=now>=t.arrive;
+                float time=Max(now,(returning?t.leave:t.Depart)+.1f);
+                if(time>=best)continue;
+                best=time;fan=c;back=returning;
+            }
+            if(best>=1440)return false;
+            if(best>now)SkipEvent(0,best);
+            return StartFollowing(fan,back);
         }
     }
 }

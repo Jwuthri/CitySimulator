@@ -295,9 +295,9 @@ namespace Haven
                 lot.open=front>=0 && t.build==0 && (!Grid.Zoned(t.kind)||t.level>0);
             }
         }
-        internal void Request(Citizen c,int slot=-1){
+        internal void Request(Citizen c,int slot=-1,bool match=false){
             if(lots.Count==0 || c.Travel!=TravelMode.Car || c.Visit.Emergency || c.EndMinute>1440 || c.StartMinute<0)return;
-            var day=Destination(c.Daytime);var home=Destination(c.Home);
+            var day=Destination(c.Daytime);var home=match?null:Destination(c.Home);
             if(day?.open!=true && home?.open!=true)return;
             // The routing delegate checks both directions between addresses.
             // Avoid retracing every lane for neighbours with identical trips.

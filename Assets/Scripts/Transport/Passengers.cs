@@ -99,6 +99,7 @@ namespace Haven
 
         internal static bool FindAt(NativeArray<Ticket> tickets,Citizen c,bool back,float minute,out Ticket t)
         {
+            c=c.ForTrip(minute/60);
             if(!Lookup(tickets,c,back,out t,0))return false;
             while(t.more&&minute>=t.clear){
                 int next=t.leg+1;

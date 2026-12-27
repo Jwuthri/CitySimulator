@@ -179,7 +179,7 @@ class Workdays:
         self.chosen = new
         return before, after
 
-    def step(self, output=None):
+    def step(self, output=None, *, streets=None):
         """Simulate the current choices and commit tomorrow's decisions."""
         p, m, w = self.p, self.menu, self.weight
         day = len(self.steps) + 1
@@ -189,21 +189,31 @@ class Workdays:
         k = self.ids, chosen
         start = m.depart[k]
         scheduled = m.arrival[k]
-        arrival, wait, missed, refused, crowd, avoid, load, denied = replay(
-            p.graph,
-            *self.ix,
-            self.cap,
-            w,
-            p.meta["grace"] * 60,
-            m.legs,
-            m.first[k],
-            m.last[k],
-            start,
-            scheduled,
-        )
+        if streets is None:
+            result = replay(
+                p.graph,
+                *self.ix,
+                self.cap,
+                w,
+                p.meta["grace"] * 60,
+                m.legs,
+                m.first[k],
+                m.last[k],
+                start,
+                scheduled,
+            )
+            road = self._cars(chosen, start, result[0])
+        else:
+            result, road = streets.run(self, chosen)
+            # A road delay or a broken transfer can trigger a review even
+            # without a full vehicle or a twenty-minute station wait.
+            disrupted = (result[0] > scheduled + 300) | (result[2] > 0)
+            self.awake |= disrupted
+            seek = disrupted & (m.last[k] > m.first[k]) & ~m.tried & (self.pending < 0)
+            self.pending[seek] = self.lines[m.legs[m.first[k][seek], 0]]
+        arrival, wait, missed, refused, crowd, avoid, load, denied = result
         if np.any(load > self.limit):
             raise RuntimeError("Over-capacity boarding")
-        road = self._cars(chosen, start, arrival)
         before, after = self._learn(day, chosen, arrival, scheduled, wait, missed, refused, crowd, avoid)
         if self.fixed_arrival is None:
             self.fixed_arrival = arrival.copy()

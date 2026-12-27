@@ -166,6 +166,12 @@ def serve(network, port=8765, launch=False):
             json.dumps(overview(network), separators=(",", ":")).encode(), compresslevel=2
         )
 
+    @lru_cache(1)
+    def traffic(revision):
+        from ..streets.viewer import TrafficView
+
+        return TrafficView(network, root / "streets")
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             url = urlparse(self.path)
@@ -176,6 +182,22 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path in ("/traffic", "/traffic.js"):
+                    script = url.path.endswith(".js")
+                    name = "traffic.js" if script else "traffic.html"
+                    body = (Path(__file__).parent.parent / "streets" / name).read_bytes()
+                    mimetype = ("application/javascript" if script else "text/html") + "; charset=utf-8"
+                elif url.path.startswith("/traffic-"):
+                    artifact = root / "streets/impact/links.npz"
+                    if not artifact.is_file():
+                        raise ValueError("Run the street experiment first. See TRAFFIC.md.")
+                    args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                    data = traffic(artifact.stat().st_mtime_ns).query(url.path, args, plans)
+                    body = gzip.compress(
+                        json.dumps(data, separators=(",", ":"), allow_nan=False).encode(),
+                        compresslevel=2,
+                    )
+                    zipped = True
                 elif url.path == "/learning":
                     body = Path(__file__).with_name("learning.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"

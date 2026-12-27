@@ -543,6 +543,7 @@ namespace Haven
         bool ribbonOuting;
         void FindCommute(Citizen person,bool returning)
         {
+            person=person.ForTrip(localTime);
             var excursion=person.CurrentOuting(localTime);
             int daytime=excursion.Valid?excursion.Lot:person.Daytime;
             int source=returning?daytime:person.Home,destination=returning?person.Home:daytime;

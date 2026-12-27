@@ -67,6 +67,8 @@ namespace Haven
                 var c=people[i];
                 ulong resident=1UL<<(i-start);
                 ulong bits=Visit(c.Shopping)|Visit(c.LeisureTrip);
+                var fan=c.match;
+                if(fan.mode!=0)bits|=Range(fan.Depart,fan.arrive)|Range(fan.leave,fan.Return);
                 if(c.Commute!=0&&c.Daytime!=c.Home){
                     if(hasParking&&c.Travel==TravelMode.Car)drivers|=resident;
                     bits|=Range(c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound,c.RoadArrival);
@@ -151,6 +153,7 @@ namespace Haven
         internal static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing)
         {
             outing=default;
+            c=c.ForTrip(hour);
             if(c.RoadTrip(hour,out from,out to,out progress))return c.Daytime!=c.Home;
             if(!c.OutingTrip(hour,out from,out to,out progress))return false;
             outing=c.CurrentOuting(hour);
@@ -206,11 +209,12 @@ namespace Haven
             readonly RideSpan[] rides=new RideSpan[RideSpan.Limit];
             public Journey(Passengers riders,ParkingBook parking){this.riders=riders;this.parking=parking;}
             Outing outing;
-            public bool Matches(bool back,Outing next)=>returning==back&&outing.Valid==next.Valid&&
+            int address;
+            public bool Matches(int lot,bool back,Outing next)=>address==lot&&returning==back&&outing.Valid==next.Valid&&
                 (!next.Valid||outing.Lot==next.Lot&&outing.Start==next.Start&&outing.Shopping==next.Shopping);
             public void Plan(Transit owner,Citizen c,int slot,bool back,Outing next)
             {
-                id=c.Id;member=slot;home=c.Home;returning=back;
+                address=c.Daytime;id=c.Id;member=slot;home=c.Home;returning=back;
                 meters.Clear();length=0;drive.live=false;driveCost.Clear();
                 outing=next;
                 if(outing.Valid){
@@ -218,9 +222,9 @@ namespace Haven
                     int from=back?outing.Lot:home,to=back?home:outing.Lot;
                     if(owner.OutingRoute==null||!owner.OutingRoute(from,to,path))return;
                 }else{
-                    origin=parking.Stay(id,!back);
+                    origin=c.Travel==TravelMode.Car?parking.Stay(id,!back):null;
                     if(origin?.Missed==true)origin=null;
-                    destination=parking.Stay(id,back);
+                    destination=c.Travel==TravelMode.Car?parking.Stay(id,back):null;
                     if(!owner.route(c,back,path,rides))return;
                     booked=rides[0].board>=0;
                 }
@@ -273,7 +277,7 @@ namespace Haven
             {
                 actor=default;gait=0;
                 if(length<.05f||!sim.TryResident(home,member,out var c)||c.Id!=id||
-                    !StreetTrip(ref c,hour,out _,out var to,out float progress,out var trip)||!Matches(to==home,trip))return false;
+                    !StreetTrip(ref c,hour,out _,out var to,out float progress,out var trip)||!Matches(c.Daytime,to==home,trip))return false;
                 float minute=hour*60;
                 int index=0;
                 if(booked)while(index+1<c.LegCount&&minute>=rides[index].ride.clear)index++;
@@ -422,8 +426,11 @@ namespace Haven
             revision=sim.Revision;network=routes;
             active.Clear();visibleLastFrame.Clear();pin.id=0;scannedHour=-1;
             foreach(var j in pool)j.id=0;
+            passengers?.Plan(routes);
             Parking.Begin();
             bool hasParking=Parking.lots.Count!=0;
+            sim.RequestFanParking(Parking);
+            if(!hasParking)sim.ConfirmFans(Parking);
             periodWords=sim.IndexStreetTrips(ref periodMasks,hasParking);
             if(!hasParking)return;
             int first=StreetScheduleJob.Periods*periodWords;
@@ -433,6 +440,9 @@ namespace Haven
                 if(sim.TryScheduled(driver,out var c,out var member))Parking.Request(c,member);
             }
             Parking.Finish();
+            sim.ConfirmFans(Parking);
+            // Parking overflow can change a driver's departure into a longer walk.
+            foreach(var e in sim.Events)if(e.fans.Count>0){periodWords=sim.IndexStreetTrips(ref periodMasks,true);break;}
         }
 
         // Cheap broad phase, then a bounded number of real route searches.
@@ -474,7 +484,7 @@ namespace Haven
                    !active.TryGetValue(pair.Key,out var trip) ||
                    !sim.TryResident(trip.home,trip.member,out var resident) || resident.Id!=trip.id ||
                    !StreetTrip(ref resident,hour,out _,out int destination,out _,out var visit) ||
-                   !trip.Matches(destination==trip.home,visit))continue;
+                   !trip.Matches(resident.Daytime,destination==trip.home,visit))continue;
                 trip.stamp=generation;
                 requested++;
             }
@@ -482,7 +492,7 @@ namespace Haven
                 foreach(int index in group){
                     if(requested>=Capacity)break;
                     sim.TryScheduled(index,out var c,out _);
-                    if(active.TryGetValue(c.Id,out Journey j)&&StreetTrip(ref c,hour,out _,out var to,out _,out var trip)&&j.Matches(to==c.Home,trip)){
+                    if(active.TryGetValue(c.Id,out Journey j)&&StreetTrip(ref c,hour,out _,out var to,out _,out var trip)&&j.Matches(c.Daytime,to==c.Home,trip)){
                         if(j.stamp==generation)continue;
                         j.stamp=generation;
                     }else want[cursor++]=index;
@@ -520,7 +530,7 @@ namespace Haven
             actor=default;gait=0;
             if(!StreetTrip(ref c,time,out _,out int to,out _,out var visit))return false;
             if(network!=routes||revision!=sim.Revision)IndexDay(routes);
-            if(pin.id!=c.Id||!pin.Matches(to==c.Home,visit)){
+            if(pin.id!=c.Id||!pin.Matches(c.Daytime,to==c.Home,visit)){
                 int slot=Parking.Member(c);
                 if(slot<0)return false;
                 pin.Plan(this,c,slot,to==c.Home,visit);

@@ -19,7 +19,7 @@ namespace Haven
             bool needRows=!job.runArrivals.IsCreated,needSpans=!job.soldOut.IsCreated;
             if(needRows)job.runArrivals=new NativeArray<float>(1,Allocator.TempJob);
             if(needSpans)job.soldOut=new NativeArray<int2>(ReservationJob.SpanCount,Allocator.TempJob);
-            try { job.Run(); }
+            try { job.Run(); BookFans(job); }
             finally {
                 if(needSpans)job.soldOut.Dispose();
                 if(needRows)job.runArrivals.Dispose();
@@ -54,7 +54,7 @@ namespace Haven
     // A single ordered Burst pass makes every seat assignment deterministic
     // across reloads. All scratch arrays are reused between simulation days.
     [BurstCompile(CompileSynchronously=true)]
-    internal struct ReservationJob : IJob
+    internal partial struct ReservationJob : IJob
     {
         public int count,size;
         public bool regional;

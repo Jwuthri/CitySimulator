@@ -107,7 +107,7 @@
       "buildingGroups": 1829,
       "city": 7,
       "buildings": 62811,
-      "roadLines": 10479,
+      "roadLines": 10488,
       "railLines": 310,
       "parks": 3572,
       "footpaths": 13374,
@@ -115,7 +115,7 @@
       "roadLots": 62141,
       "roadLabels": 863,
       "residents": 73555,
-      "bytes": 18674327,
+      "bytes": 18674732,
       "center": [
         40.747,
         -73.986

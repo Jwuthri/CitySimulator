@@ -597,6 +597,7 @@ namespace Haven
             else for(int d=4;d<=Catalog.LastParkDesign;d++){
                 // Place the entry on a street with a surface car park opposite.
                 int street=venueLot-Grid.N*(d==4?2:1);
+                if(d==4)ConnectTestArena(street);
                 PickTool(1);anchor=street-2;hover=street+2;Commit();anchor=-1;
                 PickTool(12);parkFloors=1;anchor=street-2*Grid.N-2;hover=street-Grid.N+2;Commit();anchor=-1;
                 PickTool(5);design[5]=d;preferredSize[5]=default;

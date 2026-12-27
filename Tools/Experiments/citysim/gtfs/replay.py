@@ -114,7 +114,7 @@ def replay(g, order, rank, following, cap, weight, grace, legs, first, last, dep
                 e = legs[j, 1]
                 t = g[end, 1] + legs[j, 2]
                 ready[person] = t
-                if t > g[b, 0]:
+                if t > g[b, 0] or b <= row:
                     missed[person] += 1
                     b, e = _next(g, order, rank, following, b, g[e, 3], t, g[b, 0] + grace)
             if b < 0:

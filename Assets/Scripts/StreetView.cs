@@ -54,6 +54,7 @@ namespace Haven
 
         string ActivityAt(Citizen c)
         {
+            var scheduled=c;c=c.ForTrip(localTime);
             if(c.Travel==TravelMode.Car && c.Trip(localTime,out _,out var to,out _)){
                 bool returning=to==c.Home;
                 var origin=traffic.Parking.Stay(c.Id,!returning);
@@ -63,7 +64,7 @@ namespace Haven
                 if(dest!=null && now>=dest.Enter)return ParkingActivity(dest.Phase(now,true));
             }
             if(CityPlaces.Dining(c,localTime,tiles))return "Eating at McDonald’s";
-            if(!LiveRide(c,out var ticket))return c.Activity(localTime);
+            if(!LiveRide(c,out var ticket))return scheduled.Activity(localTime);
             if(StreetTime && subject.Id==c.Id && subject.AtEntrance)return "At the entrance";
             return ticket.Phase(localTime*60) switch {
                 RidePhase.ToStop=>"Walking to stop",
@@ -73,7 +74,7 @@ namespace Haven
                 RidePhase.Riding=>"Riding "+LineCode(ticket.network),
                 RidePhase.Alighting=>"Getting off",
                 RidePhase.LastWalk=>"Walking from stop",
-                _=>c.Activity(localTime)
+                _=>scheduled.Activity(localTime)
             };
         }
 

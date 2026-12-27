@@ -95,7 +95,7 @@ namespace Haven
 
             float wave=e.Wave(minute);
             bool leaving=minute>=e.End;
-            int crowd=Min(e.attendance,RoundToInt(wave*Min(e.Football?156:48,e.attendance*.4f)));
+            int crowd=Min(e.Visitors,RoundToInt(wave*Min(e.Football?156:48,e.Visitors*.4f)));
             float seconds=minute*60;
             int frame=FloorToInt(seconds*14);
             for(int k=0;k<8;k++)meshes[Guests+k]=people[TransitModels.PersonDetail+k*TransitModels.WalkFrames+(frame+3*k)%TransitModels.WalkFrames];

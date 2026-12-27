@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Street traffic · Tidehaven</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #122f41;
+      --teal: #087462;
+      --mute: #536c79;
+      --line: #dce6e8;
+      --sea: #7ae4cf;
+      --paper: #f2f6f6;
+    }
+    body {
+      font:
+        14px/1.45 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      margin: 0;
+      background: var(--paper);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      font-weight: 600;
+    }
+    button:hover,
+    a:hover {
+      filter: brightness(1.14);
+    }
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #30b7af;
+      outline-offset: 1px;
+    }
+    a {
+      color: var(--teal);
+      text-decoration: none;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      background: var(--ink);
+      color: white;
+      gap: 20px;
+      padding: 14px 24px;
+      font-weight: 600;
+    }
+    header a,
+    header button {
+      color: var(--sea);
+      font-size: 13px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-right: auto;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 21px;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.025em;
+      line-height: 1.3;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    p {
+      color: var(--mute);
+    }
+    small,
+    .eyebrow {
+      font-size: 11px;
+      color: var(--teal);
+      text-transform: uppercase;
+      letter-spacing: 0.095em;
+      font-weight: 700;
+    }
+    .brand small {
+      color: var(--sea);
+      display: block;
+    }
+    #stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 16px 0;
+      background: white;
+      border-bottom: 1px solid var(--line);
+    }
+    .metric {
+      padding: 0 24px;
+      display: grid;
+      gap: 1px;
+      border-right: 1px solid var(--line);
+    }
+    .metric b {
+      font-size: clamp(21px, 2vw, 32px);
+      letter-spacing: -0.045em;
+      line-height: 1.22;
+    }
+    .metric span,
+    .sub {
+      font-size: 12px;
+      color: var(--mute);
+    }
+    main {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr clamp(345px, 30vw, 440px);
+    }
+    #map {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+      background: #102839;
+      color: white;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #tools,
+    .zoom,
+    #clock,
+    #key,
+    #message,
+    #credit {
+      position: absolute;
+    }
+    #tools,
+    .zoom {
+      background: #112e40ee;
+      box-shadow: 0 3px 18px #081c2870;
+      border: 1px solid #527183;
+      border-radius: 11px;
+      overflow: hidden;
+    }
+    #tools {
+      display: flex;
+      left: 18px;
+      top: 18px;
+      padding: 4px;
+    }
+    #tools button {
+      border-radius: 7px;
+      padding: 7px 12px;
+      font-size: 13px;
+    }
+    #tools .active {
+      background: var(--sea);
+      color: var(--ink);
+    }
+    .zoom {
+      display: grid;
+      right: 18px;
+      top: 18px;
+    }
+    .zoom button {
+      font-size: 21px;
+      width: 38px;
+      height: 38px;
+    }
+    .zoom button + button {
+      border-top: 1px solid #456071;
+    }
+    #clock {
+      left: 18px;
+      right: 18px;
+      bottom: 31px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: white;
+      color: var(--ink);
+      border-radius: 12px;
+      padding: 10px 16px;
+      box-shadow: 0 4px 24px #03131b4a;
+    }
+    #clock button {
+      font-size: 22px;
+      line-height: 1;
+    }
+    #clock input {
+      accent-color: var(--teal);
+      flex: 1;
+      min-width: 26px;
+      cursor: pointer;
+    }
+    #clock b {
+      font-size: 14px;
+    }
+    #clock small {
+      font-size: 10px;
+    }
+    #key {
+      left: 19px;
+      bottom: 100px;
+      display: flex;
+      gap: 12px;
+      background: #0c2636ed;
+      border: 1px solid #496273;
+      border-radius: 8px;
+      flex-wrap: wrap;
+      padding: 7px 11px;
+      font-size: 12px;
+      pointer-events: none;
+    }
+    #key span {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    i {
+      display: inline-block;
+      width: 12px;
+      height: 5px;
+      border-radius: 3px;
+    }
+    #message {
+      top: 78px;
+      left: 18px;
+      pointer-events: none;
+      background: #102532db;
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      max-width: 75%;
+    }
+    #message:empty {
+      display: none;
+    }
+    #credit {
+      font-size: 11px;
+      bottom: 7px;
+      right: 18px;
+      color: #e3eef3;
+      text-shadow: 0 1px 2px #07131a;
+    }
+    #credit a {
+      color: white;
+      text-decoration: underline;
+    }
+    aside {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: white;
+    }
+    nav {
+      display: flex;
+      gap: 24px;
+      padding: 0 22px;
+      border-bottom: 1px solid var(--line);
+    }
+    nav button {
+      padding: 17px 0 14px;
+      border-bottom: 3px solid transparent;
+      color: var(--mute);
+    }
+    nav button.active {
+      color: var(--teal);
+      border-color: var(--teal);
+    }
+    #panel {
+      overflow: auto;
+      padding: 20px 22px;
+      scrollbar-gutter: stable;
+      flex: 1;
+    }
+    #panel p {
+      margin: 5px 0 15px;
+      font-size: 13px;
+    }
+    #panel h3 {
+      margin: 20px 0 7px;
+    }
+    #panel input {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid #b9ced1;
+      padding: 10px 12px;
+      margin: 0 0 10px;
+      background: #f8fafb;
+    }
+    .row,
+    .pair,
+    .split {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+    }
+    .row,
+    .pair {
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      padding: 11px 0;
+    }
+    .row:hover {
+      text-decoration: underline;
+      background: #f6fbfa;
+    }
+    .row span {
+      display: grid;
+      gap: 2px;
+      word-break: break-word;
+    }
+    .row b {
+      white-space: nowrap;
+      color: #a44622;
+    }
+    .row small {
+      font-weight: 500;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--mute);
+      font-size: 12px;
+    }
+    .pair {
+      font-size: 13px;
+    }
+    .pair span {
+      color: var(--mute);
+    }
+    .pair b {
+      text-align: right;
+    }
+    .badge {
+      display: inline-block;
+      background: #e6f6f1;
+      color: var(--teal);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-weight: 650;
+    }
+    .action {
+      color: var(--teal);
+      font-size: 13px;
+      margin-bottom: 18px;
+    }
+    .chart {
+      display: flex;
+      gap: 3px;
+      height: 94px;
+      border-bottom: 1px solid #bdcdd1;
+      align-items: flex-end;
+      margin-top: 12px;
+    }
+    .chart button {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: end;
+      background: #f1f5f5;
+      border-radius: 3px 3px 0 0;
+    }
+    .chart button.selected {
+      outline: 2px solid var(--ink);
+    }
+    .chart span {
+      background: var(--teal);
+      width: 100%;
+      border-radius: 2px 2px 0 0;
+    }
+    .chart .orange {
+      background: #ea8250;
+    }
+    .axis {
+      font-size: 11px;
+      color: var(--mute);
+      margin-top: 4px;
+    }
+    details {
+      font-size: 13px;
+      margin: 14px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    dialog {
+      width: min(535px, 93%);
+      border: none;
+      color: var(--ink);
+      border-radius: 18px;
+      padding: 26px;
+    }
+    dialog::backdrop {
+      background: #051b29ab;
+    }
+    dialog p {
+      margin-top: 12px;
+    }
+    dialog button {
+      font-size: 20px;
+    }
+    @media (max-width: 800px) {
+      body {
+        height: auto;
+      }
+      header {
+        flex-wrap: wrap;
+        gap: 9px 16px;
+        padding: 11px 15px;
+      }
+      .brand {
+        width: 100%;
+      }
+      #stats {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px 0;
+        padding: 11px 0;
+      }
+      .metric {
+        padding: 0 14px;
+      }
+      .metric span {
+        font-size: 11px;
+      }
+      .metric small {
+        font-size: 10px;
+      }
+      main {
+        display: block;
+      }
+      #map {
+        height: 52svh;
+        min-height: 360px;
+      }
+      #tools {
+        top: 10px;
+        left: 10px;
+      }
+      #tools button {
+        font-size: 12px;
+        padding: 7px 9px;
+      }
+      .zoom {
+        top: 10px;
+        right: 10px;
+      }
+      #clock {
+        left: 10px;
+        right: 10px;
+        gap: 9px;
+        padding: 9px;
+      }
+      #clock small {
+        display: none;
+      }
+      #key {
+        left: 10px;
+        bottom: 85px;
+        right: 10px;
+        font-size: 10px;
+        gap: 7px;
+      }
+      #credit {
+        font-size: 10px;
+      }
+      #panel {
+        max-height: 75dvh;
+        padding: 17px;
+      }
+      nav {
+        gap: 22px;
+      }
+    }
+  </style>
+  <header>
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#77dfcd" />
+        <path d="M6 24L15 15H25M15 15V6" stroke="#163749" stroke-width="2.5" fill="none" />
+        <g stroke="#163749" stroke-width="2" fill="white">
+          <circle cx="6" cy="24" r="3" />
+          <circle cx="15" cy="6" r="3" />
+          <circle cx="25" cy="15" r="3" />
+        </g>
+      </svg>
+      <div>
+        <small>Tidehaven / Paris &amp; Île-de-France</small>
+        <h1>Street traffic</h1>
+      </div>
+    </div>
+    <a href="/">Transit map</a><a href="/learning">Commuter trends</a><button id="methods">Model notes</button>
+  </header>
+  <div id="stats"></div>
+  <main>
+    <section id="map">
+      <canvas aria-label="Street traffic. Drag to pan, scroll to zoom or choose a road in the list."></canvas>
+      <div id="tools">
+        <button data-layer="0" class="active">Added delay</button><button data-layer="1">Queue time</button
+        ><button data-layer="2">Cars</button>
+      </div>
+      <div class="zoom">
+        <button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button
+        ><button id="home" aria-label="Reset to Paris" title="Reset to Paris">⌂</button>
+      </div>
+      <div id="message" role="status">Loading street experiment…</div>
+      <div id="key"></div>
+      <div id="clock">
+        <b id="period"></b><button id="prev" aria-label="Earlier">‹</button
+        ><input id="slot" type="range" min="0" max="23" value="9" aria-label="Time of morning" /><button
+          id="next"
+          aria-label="Later"
+        >
+          ›</button
+        ><small>Paris time</small>
+      </div>
+      <div id="credit">
+        Simulation · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> via
+        <a href="https://download.geofabrik.de/europe/france/ile-de-france.html">Geofabrik</a>
+      </div>
+    </section>
+    <aside>
+      <nav>
+        <button data-tab="roads" class="active">Streets</button><button data-tab="buses">Buses</button
+        ><button data-tab="choices">Choices</button>
+      </nav>
+      <div id="panel"></div>
+    </aside>
+  </main>
+  <dialog>
+    <div class="split">
+      <h2>Reading the experiment</h2>
+      <button aria-label="Close">×</button>
+    </div>
+    <div id="notes"></div>
+  </dialog>
+  <script src="/traffic.js"></script>
+</html>

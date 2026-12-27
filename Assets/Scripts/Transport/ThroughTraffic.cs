@@ -115,7 +115,7 @@ namespace Haven
             float surge=0;
             foreach(var e in sim.Events){
                 if(!e.Active(hour*60)||(Pos(e.front%N,e.front/N)-target).sqrMagnitude>210*210)continue;
-                float cars=e.Wave(hour*60)*Min(82,e.attendance*.085f)*(sim.State.TransitPass?.65f:1);
+                float cars=e.Wave(hour*60)*Min(82,e.Visitors*.085f)*(sim.State.TransitPass?.65f:1);
                 if(cars>surge){busiest=e;surge=cars;}
             }
             if(population<30&&surge<=0&&sequence==0)return;

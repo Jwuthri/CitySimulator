@@ -151,7 +151,7 @@ namespace Haven
         public void Execute(int index)
         {
             var c=People[index];
-            c.shopVisit=c.parkVisit=default;
+            c.match=default;c.shopVisit=c.parkVisit=default;
             if(c.Age>=14&&c.ClinicAddress==0&&!c.RecoveryDay){
                 var places=Options[c.Home];
                 uint seed=math.hash(new uint3((uint)c.Id,(uint)Day,1387u));
