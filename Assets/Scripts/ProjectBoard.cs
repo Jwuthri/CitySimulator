@@ -17,6 +17,7 @@ namespace Haven
         {
             if (projectRevision == sim.Revision) return;
             sim.ReadProjects(building, waiting);
+            sim.ReadProblems(problems, traffic.Parking.missedByAddress);
             projectRevision = sim.Revision;
         }
         void OpenProjects()
@@ -54,6 +55,7 @@ namespace Haven
         void ProjectButton()
         {
             IndexProjects();
+            ProblemPins();
             float x = 22, y = H-235;
             var r = R(x,y,159,45);
             Card(r,13);

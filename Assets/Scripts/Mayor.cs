@@ -227,7 +227,7 @@ namespace Haven
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             sim=next;
             detail=sourceLot=-1;
-            StopTour();DisposeFloor();DisposeCabin();DisposeRoom();
+            StopTour();DisposeFloor();DisposeCabin();DisposeRoom();DisposeVenue();
             walking=null;roomRequested=roomActive=cabinActive=false;insideOrbit=0;
             projectRevision=-1;watchLot=-1;projectPage=0;
             if(starter&&data==null)wallet.Awards=7;
@@ -295,7 +295,7 @@ namespace Haven
         void OnDestroy(){
             EndReplayCamera();
             eventView?.Dispose();
-            StopTour();DisposeFloor();DisposeCabin();DisposeRoom();
+            StopTour();DisposeFloor();DisposeCabin();DisposeRoom();DisposeVenue();
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             if(chart)Destroy(chart);
             Destroy(finish);Destroy(minimap);foreach(var thumb in atlas)if(thumb)Destroy(thumb);DisposeHud();DisposeSound();DisposeGuides();
@@ -358,6 +358,7 @@ namespace Haven
             if(panel!=Panel.Person||roomOwner!=personId)roomRequested=false;
             roomOwner=personId;
             PrepareDeparture(beforeClock);
+            if(venueActive&&RenderVenue(dt))return;
             if(TickIndoor(dt))return;
             // A furnished room fills the screen. Continue the simulation and
             // save clock, but don't stream or draw the neighborhood behind it.
@@ -499,12 +500,13 @@ namespace Haven
             view.FollowPlanting(true);
         }
 
-        bool InsideView=>cabinActive||roomActive||floorActive;
+        bool InsideView=>venueActive||cabinActive||roomActive||floorActive;
         int roomOwner,worldMask;
         float insideOrbit;
         void Keys(){
             if(Input.GetKeyDown(KeyCode.O)&&!frozen)OpenPlan();
             if(Input.GetKeyDown(KeyCode.I)){
+                if(panel==Panel.Events){ToggleVenue();return;}
                 if(tourPlan!=null){EndPreview(tourHasPerson);return;}
                 if(panel==Panel.Street&&subjectVisible&&subject.Kind==StreetKind.Passenger){
                     if(!following)FollowStreet();
@@ -524,6 +526,7 @@ namespace Haven
                 else if(tourPlan!=null)EndPreview();
                 else if(lifeProfile!=0)lifeProfile=0;
                 else if(cabinActive)preferCabin=false;
+                else if(venueActive)LeaveVenue();
                 else if(roomActive)roomRequested=false;
                 else if(anchor>=0||firstPoint>=0)Cancel();
                 else if(Editing)InspectLot(selected);
@@ -671,6 +674,7 @@ namespace Haven
             Vector3 delta=mouse-previousMouse;
             previousMouse=mouse;
             if(InsideView){
+                if(venueActive)venueZoom=Clamp(venueZoom+Input.mouseScrollDelta.y*2,-15,24);
                 if(floorActive)floorZoom+=Input.mouseScrollDelta.y;
                 insideOrbit=dt*47*((Input.GetKey(KeyCode.E)?1:0)-(Input.GetKey(KeyCode.Q)?1:0));
                 if(Input.GetMouseButton(1))insideOrbit+=delta.x*.26f;

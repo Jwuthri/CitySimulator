@@ -55,9 +55,12 @@ namespace Haven
             map[lot]=new Tile{kind=Kind.Homes,design=2,income=3};
             var building=new List<int>();
             var waiting=new List<int>();
+            var issues=new List<(int lot,BuildingIssue issue,int amount)>();
             using(var sim=new CitySim(map,N)){
                 sim.ReadProjects(building,waiting);
                 Check(waiting.Count==1&&waiting[0]==lot&&building.Count==0,"isolated project");
+                sim.ReadProblems(issues);
+                Check(issues.Count==0,"vacant land has no roof marker");
                 Check(sim.WaitingOn(lot,out _)==Permit.Road,"missing street");
                 for(int x=6;x<15;x++)map[Index(x,12)]=new Tile{kind=Kind.Road,level=1};
                 map[Index(9,4)]=new Tile{kind=Kind.Road,level=1};
@@ -74,6 +77,10 @@ namespace Haven
                 for(int day=0;day<100&&map[lot].level==0;day++)sim.Step();
                 sim.ReadProjects(building,waiting);
                 Check(waiting.Count==0&&building.Count==1&&building[0]==lot,"active project");
+                sim.ReadProblems(issues);
+                Check(!issues.Exists(p=>p.lot==lot),"unfinished building has no marker");
+                int isolated=Index(9,5);
+                Check(issues.Contains((isolated,BuildingIssue.Staff,sim.Report(isolated).Crew.Vacancies)),"vacancies on an isolated grid");
                 int duration=Catalog.Duration(map[lot]);
                 for(int n=duration;n>0;n--){
                     Check(map[lot].build==n&&map[lot].people==0,"no early residents");
@@ -81,6 +88,34 @@ namespace Haven
                 }
                 sim.ReadProjects(building,waiting);
                 Check(building.Count==0&&waiting.Count==0&&map[lot].people>0,"completion");
+                sim.ReadProblems(issues,new Dictionary<int,int>{{lot,2}});
+                Check(issues.Contains((lot,BuildingIssue.Parking,2)),"missed parking at destination");
+                int plant=Index(7,13),water=Index(8,13);
+                map[plant]=default;
+                sim.Refresh();sim.ReadProblems(issues);
+                Check(issues.Contains((lot,BuildingIssue.Power,0)),"outage despite power in another district");
+                map[water]=default;
+                sim.Refresh();sim.ReadProblems(issues);
+                Check(issues.Contains((lot,BuildingIssue.Both,0)),"combined outage");
+                map[plant]=new Tile{kind=Kind.Power,level=1};
+                int school=Index(10,11);
+                map[school]=new Tile{kind=Kind.School,level=1};
+                sim.Refresh();sim.ReadProblems(issues);
+                Check(issues.Contains((lot,BuildingIssue.Water,0)),"only water still missing");
+                Check(sim.SetHiring(school,true),"hold school vacancies");
+                map[water]=new Tile{kind=Kind.Water,level=1};
+                map[lot].level=5;map[lot].people=100;
+                sim.Refresh();sim.ReadProblems(issues);
+                int seeking=sim.Stats.Adults-sim.Stats.Employed;
+                Check(seeking>0&&issues.Contains((lot,BuildingIssue.Jobs,seeking)),"outage clears, count only jobless adults");
+                int unplaced=sim.Report(school).TurnedAway;
+                Check(unplaced>0&&issues.Contains((school,BuildingIssue.School,unplaced)),"school capacity follows staffing");
+                Check(sim.SetHiring(school,false),"resume school hiring");
+                sim.ReadProblems(issues);
+                Check(!issues.Exists(p=>p.lot==school),"staffed school with spare seats");
+                for(int x=6;x<15;x++)map[Index(x,12)]=default;
+                sim.Refresh();sim.ReadProblems(issues);
+                Check(issues.Contains((lot,BuildingIssue.Road,0))&&issues.FindAll(p=>p.lot==lot).Count==1,"street loss takes priority");
             }
             bool previous=Bay.Delta;
             try{

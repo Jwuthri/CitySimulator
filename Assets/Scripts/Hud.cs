@@ -131,6 +131,7 @@ namespace Haven
                 return;
             }
             DrawCabin();DrawRoom();DrawFloor();
+            if(venueActive&&Event.current.type==EventType.Repaint)venueStudio?.Draw();
             if(sim==null||hideUI)return;
             if(label==null)label=new GUIStyle{clipping=TextClipping.Clip,richText=false};
             scale=Min(Screen.width/1440f,Screen.height/840f);
@@ -150,12 +151,13 @@ namespace Haven
                 if(SearchAvailable){SearchPins();DrawSearch();}
                 Header();
                 EventNotice();
-                if(tourPlan==null)JourneyStrip();
+                if(tourPlan==null&&!venueActive)JourneyStrip();
                 if(!Designing&&!InsideView){
                     Dock();Navigation();Demand();
                     ProjectButton();StreetButton();
                 }
-                if(tourPlan!=null)FloorSheet();
+                if(venueActive)VenueBar();
+                else if(tourPlan!=null)FloorSheet();
                 else if(panel!=Panel.None)Sidebar();
                 if(ChooseType&&panel!=Panel.Layers)Picker();
                 if((tool!=0||panel==Panel.Buses||panel==Panel.Metro)&&hover>=0&&!OverHud(Input.mousePosition)){

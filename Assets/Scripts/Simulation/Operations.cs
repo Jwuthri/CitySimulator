@@ -71,7 +71,7 @@ namespace Haven
     internal struct DailyStaff
     {
         public Workforce Crew;
-        public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway;
+        public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, SeekingWork;
         public int Attendance, Graduates, Cases, Critical, Starts, Wait, Late;
     }
 
@@ -105,6 +105,11 @@ namespace Haven
                     r.Crew.Include(c,salary,fatigue);
                     r.Fatigue+=fatigue;
                     if(c.Qualified)r.Qualified++;
+                    Staff[index]=r;
+                }
+                else if(c.Age>=18 && c.Age<65){
+                    int index=LotIndex[c.Home];var r=Staff[index];
+                    r.SeekingWork++;
                     Staff[index]=r;
                 }
                 if(c.Age>=6 && c.Age<18 && Sites[c.Home].SchoolId>=0){

@@ -24,6 +24,7 @@ namespace Haven
         }
 
         void OpenEvent(int lot){
+            if(venueActive)LeaveVenue();
             if(panel!=Panel.Events)Open(Panel.Events);
             eventLot=lot;
             following=false;vessel=-1;
@@ -110,8 +111,8 @@ namespace Haven
             Fill(R(x,y+279,316,5),Soft,2);
             if(pressure>0)Fill(R(x,y+279,pressure*3.16f,5),pressure>=60?Rose:Mint,2);
             if(Button(R(x,y+298,155,35),"Entrance"))EventCamera(e,false);
-            if(Button(R(x+161,y+298,155,35),game?"Pitch camera":"Aerial view")){
-                if(game)EventCamera(e,true);else VisitHighlight(eventLot);
+            if(Button(R(x+161,y+298,155,35),game?"Pitch camera":"Go inside")){
+                if(game)EventCamera(e,true);else ToggleVenue();
             }
             int days=e.DaysUntil;
             float jump=e.Gates+15;

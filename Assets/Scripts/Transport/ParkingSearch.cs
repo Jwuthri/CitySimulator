@@ -217,6 +217,9 @@ namespace Haven
                     return;
                 }
             }
+            // Count only requests still unmet after checking curb and public spaces.
+            missedByAddress.TryGetValue(target.id,out int missed);
+            missedByAddress[target.id]=missed+1;
             if(target.addressOnly||area.circuit==null)return;
             visit.lot=target;visit.search=area.circuit;
             visit.arrival=start;visit.departure=end;

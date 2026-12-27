@@ -4,6 +4,7 @@ namespace Haven
 {
     // The simulation and the construction inspector use the same permit conditions.
     public enum Permit { Ready, Road, Both, Power, Water, Demand, Review }
+    public enum BuildingIssue { Road, Both, Power, Water, School, Clinic, Parking, Jobs, Staff }
 
     public sealed partial class CitySim
     {
@@ -28,6 +29,42 @@ namespace Haven
             Network district = networks[t.group];
             demand = district.Demand(t.kind, State.Tax);
             return CheckPermit(t, t.age, district, demand);
+        }
+
+        // One primary issue per finished address. Resolve access and actual outages
+        // before reporting their effects on hiring. A full grid can still serve
+        // today's occupants even when CheckPermit would refuse another building.
+        public void ReadProblems(List<(int lot, BuildingIssue issue, int amount)> result,
+            IReadOnlyDictionary<int,int> missedParking = null)
+        {
+            result.Clear();
+            int n = BuildingCount;
+            for (int j = 0; j < n; j++)
+            {
+                int id = BuildingId(j);
+                ref var t = ref Tiles[id];
+                if (t.build > 0 || Grid.Zoned(t.kind) && t.level == 0) continue;
+                if (!t.connected) result.Add((id, BuildingIssue.Road, 0));
+                else if (t.kind == Kind.Parking) continue;
+                else if (!t.power || !t.water)
+                    result.Add((id, t.power ? BuildingIssue.Water : t.water ? BuildingIssue.Power : BuildingIssue.Both, 0));
+                else if (t.kind == Kind.School && dailyStaff[j].TurnedAway > 0)
+                    result.Add((id, BuildingIssue.School, dailyStaff[j].TurnedAway));
+                else if (t.kind == Kind.Clinic && dailyStaff[j].Late > 0)
+                    result.Add((id, BuildingIssue.Clinic, dailyStaff[j].Late));
+                else if (missedParking != null && missedParking.TryGetValue(id, out int missed) && missed > 0)
+                    result.Add((id, BuildingIssue.Parking, missed));
+                else if (t.kind == Kind.Homes && dailyStaff[j].SeekingWork > 0)
+                    result.Add((id, BuildingIssue.Jobs, dailyStaff[j].SeekingWork));
+                else if (t.kind != Kind.Homes || Catalog.Mixed(t))
+                {
+                    var report = Report(id);
+                    var crew = report.Crew;
+                    // Leave normal turnover to the workforce panel.
+                    if (!report.Bankrupt && crew.Positions > 0 && crew.Vacancies * 2 >= crew.Positions)
+                        result.Add((id, BuildingIssue.Staff, crew.Vacancies));
+                }
+            }
         }
 
         // Visit occupied parcels only. The two lists retain their capacity across edits.

@@ -237,6 +237,7 @@ namespace Haven
         public void Dispose()
         {
             ReleaseFilm();
+            foreach(var mesh in bets)if(mesh!=null)Object.Destroy(mesh);
             DisposeFurniture();
             DisposeStorey();
             Object.Destroy(root);Object.Destroy(finish);

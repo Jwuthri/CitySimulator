@@ -186,6 +186,28 @@ namespace Haven
                 if(!first.half||first.playing||last.playing||first.home>last.home||first.away>last.away||last.elapsed!=90)
                     Debug.LogError("Match clock failed");
             }
+            if(!e.Football){
+                OpenEvent(id);ToggleVenue();
+                yield return null;yield return null;
+                int seen=0;
+                for(int section=0;section<CabinView.Sections(e);section++){
+                    venueSection=section;
+                    yield return null;
+                    seen+=venueStudio.VisibleGuests;
+                    if(section!=0)continue;
+                    var rt=venueStudio.VenueFrame;
+                    var prior=RenderTexture.active;
+                    var frame=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
+                    try{
+                        RenderTexture.active=rt;
+                        frame.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
+                        System.IO.File.WriteAllBytes(System.IO.Path.Combine(Application.dataPath,"..","..",Catalog.Choice(Kind.Park,e.design)+"Inside.png"),frame.EncodeToPNG());
+                    }finally{RenderTexture.active=prior;Destroy(frame);}
+                }
+                if(seen!=e.attendance)Debug.LogError("Interior roster failed "+e.design+" "+seen+"/"+e.attendance);
+                Debug.Log("QA interior "+e.design+" guests "+seen);
+                LeaveVenue();
+            }
             SkipEvent(0,e.End+12);rate=0;
             if(e.Inside(localTime*60)>=e.attendance||e.Inside(e.End+35)!=0||sim.Congestion(e.front,localTime*60)<=quiet)
                 Debug.LogError("Departure wave failed "+e.design);
