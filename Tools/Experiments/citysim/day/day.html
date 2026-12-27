@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Day lab · Tidehaven</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/day.css" />
+  <header>
+    <div>
+      <b><span class="logo">↗</span>Tidehaven / Day lab</b
+      ><a href="/traffic">Streets</a><a href="/calibration">Calibration</a
+      ><a href="/">Transit</a>
+    </div>
+  </header>
+  <main>
+    <div class="top">
+      <div>
+        <small>PARIS &amp; ÎLE-DE-FRANCE</small>
+        <h1>A day in the region</h1>
+        <div id="status" role="status">Opening experiment…</div>
+      </div>
+      <label
+        >Compare scenarios<select id="branch" aria-label="Scenario"></select
+      ></label>
+    </div>
+    <nav>
+      <button class="active">Daily life</button><button>Failures</button
+      ><button>Planning agents</button><button>One resident</button>
+    </nav>
+    <div id="alert" role="alert"></div>
+    <section>
+      <div class="panel">
+        <div class="top">
+          <h2>Activity through the day</h2>
+          <select id="area" aria-label="Select area"></select>
+        </div>
+        <div class="clock">
+          <button id="play" aria-label="Play day">▶</button
+          ><strong id="time"></strong>
+          <input
+            aria-label="Local time"
+            type="range"
+            min="0"
+            max="95"
+            value="72"
+            id="hour"
+          />
+        </div>
+        <div id="live" class="cards"></div>
+        <div id="chart"></div>
+        <div id="legend"></div>
+        <p>
+          Each band counts people present at that time. Travelers are counted in
+          their home area. Choose a time on the chart or move the clock.
+        </p>
+      </div>
+      <div class="grid">
+        <div class="panel" id="roads"></div>
+        <div class="panel" id="riders"></div>
+      </div>
+    </section>
+    <section hidden>
+      <div class="panel" id="chain"></div>
+      <div class="grid">
+        <div class="panel" id="impacts"></div>
+        <div class="panel" id="care"></div>
+      </div>
+    </section>
+    <section hidden>
+      <div class="panel">
+        <div class="top">
+          <h2>Compare policy packages</h2>
+          <div class="choices">
+            <select id="goal" aria-label="Agent objective"></select>
+            <select id="budget" aria-label="Maximum budget"></select>
+          </div>
+        </div>
+        <div id="policy"></div>
+      </div>
+      <div class="panel" id="trials"></div>
+    </section>
+    <section hidden>
+      <div class="panel">
+        <div class="top">
+          <h2>Resident diary</h2>
+          <form>
+            <input
+              id="who"
+              type="number"
+              min="0"
+              required
+              aria-label="Representative ID"
+            /><button class="primary">Find</button>
+          </form>
+        </div>
+        <div id="examples"></div>
+        <div id="person"></div>
+      </div>
+    </section>
+    <footer id="notes"></footer>
+  </main>
+  <script src="/day.js"></script>
+</html>

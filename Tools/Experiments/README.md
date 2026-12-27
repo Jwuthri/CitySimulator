@@ -1,5 +1,7 @@
 # Tidehaven experiment API
 
+For 24-hour population diaries, traffic spillback, infrastructure failures and budget-constrained planning agents, see the [regional day lab](DAY.md).
+
 For regional road queues, bus delays and paired commuter decisions, see [Paris street traffic](TRAFFIC.md).
 
 For repeated workdays, learned route and mode choices, and congestion trends, see [adaptive commuter experiments](LEARNING.md).

@@ -182,6 +182,21 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path in ("/day", "/day.js", "/day.css"):
+                    filename, mimetype = {
+                        "/day": ("day.html", "text/html"),
+                        "/day.js": ("day.js", "application/javascript"),
+                        "/day.css": ("day.css", "text/css"),
+                    }[url.path]
+                    body = (Path(__file__).parent.parent / "day" / filename).read_bytes()
+                    mimetype += "; charset=utf-8"
+                elif url.path.startswith("/day-"):
+                    from ..day.viewer import query
+
+                    args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                    payload = query(root, network.meta["sha256"], url.path, args)
+                    body = gzip.compress(json.dumps(payload, allow_nan=False).encode(), compresslevel=2)
+                    zipped = True
                 elif url.path in ("/calibration", "/calibration.js"):
                     script = url.path.endswith(".js")
                     name = "calibration.js" if script else "calibration.html"

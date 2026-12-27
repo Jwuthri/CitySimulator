@@ -1,5 +1,7 @@
 # Paris street traffic
 
+For finite road storage, evening commutes and infrastructure scenarios, open the [day lab](http://127.0.0.1:8765/day) or read [the guide](DAY.md). The street experiment below remains the original morning comparison.
+
 For measured counts, congestion, bus timing and automatic fitting, open [Calibration](http://127.0.0.1:8765/calibration) or see [the calibration guide](CALIBRATION.md).
 
 Open [Street traffic](http://127.0.0.1:8765/traffic) with [ParisTransit.command](ParisTransit.command) running. The dashboard and Python API use the regional research model. The Unity scene has its own smaller road simulation.
