@@ -13,7 +13,7 @@ namespace Haven
     // timings, excluding rendering, real-time vehicle motion, JSON and disk I/O.
     public static class ScaleChecks
     {
-        const int Warmup = 10, Samples = 20;
+        const int Warmup = 10, Samples = 20, Origin = 32;
         const string SyncOption = "--burst-force-sync-compilation";
 
         [MenuItem("Tidehaven/Benchmark city simulation")]
