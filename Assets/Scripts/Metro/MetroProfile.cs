@@ -14,8 +14,8 @@ namespace Haven
         internal static bool Underground(int network,float floor)
             =>network>=Passengers.M && network<Passengers.R && floor<Portal+.8f;
         internal readonly int Mask;
-        readonly float[] stops;
-        internal const string Obstructed="Buildings block the elevated route. Keep it underground or move the stop.";
+        readonly float[] stops,approach;
+        internal const string Obstructed="Buildings in the way. Move the stop or use a tunnel.";
         // Reserve the entire width, including platforms and covered approaches.
         internal readonly HashSet<int> overhead=new HashSet<int>();
         internal readonly List<(Vector3 position,Vector3 forward,bool lift)> supports=new List<(Vector3,Vector3,bool)>();
@@ -33,18 +33,29 @@ namespace Haven
         {
             stops=platforms;
             Mask=elevated & ((1<<stops.Length)-1);
+            if(Mask==0)return;
+            approach=new float[stops.Length];
+            for(int j=1;j<stops.Length;j++){
+                float span=stops[j]-stops[j-1];
+                approach[j]=Min(235f,span-2*Min(18f,span*.28f));
+            }
             // Older saves may request a viaduct through a building. Lower only
             // the affected stop, then recheck the newly formed approaches.
             while(Mask!=0){
-                int blocked=Conflict(sim.Geometry,points,distance,local);
+                int blocked=Conflict(sim.Geometry,points,distance,local,out int leg);
                 if(blocked<0)break;
-                Mask&=~(1<<blocked);
+                // A tight corner beside a tunnel can often be cleared by
+                // bringing just that portal closer to its surface station.
+                if(leg>0&&Elevated(leg-1)!=Elevated(leg)&&approach[leg]>150)
+                    approach[leg]=Max(150,approach[leg]-25);
+                else Mask&=~(1<<blocked);
                 overhead.Clear();
             }
         }
 
-        int Conflict(WalkField field,IList<Vector3> p,IList<float> d,MetroTrack local)
+        int Conflict(WalkField field,IList<Vector3> p,IList<float> d,MetroTrack local,out int leg)
         {
+            leg=0;
             int k=1;
             for(int j=0;j<stops.Length;j++){
                 if(!Elevated(j))continue;
@@ -69,10 +80,12 @@ namespace Haven
                 }
                 if(field.RailClear(a,b,5.45f,overhead))continue;
                 float mid=(d[k-1]+d[k])*.5f;
-                int nearest=-1;
-                for(int j=0;j<stops.Length;j++)
-                    if(Elevated(j)&&(nearest<0||Abs(stops[j]-mid)<Abs(stops[nearest]-mid)))nearest=j;
-                return nearest;
+                while(leg<stops.Length&&mid>stops[leg])leg++;
+                if(leg==0)return 0;
+                if(leg==stops.Length){leg=0;return stops.Length-1;}
+                if(!Elevated(leg))return leg-1;
+                if(!Elevated(leg-1))return leg;
+                return mid-stops[leg-1]<stops[leg]-mid?leg-1:leg;
             }
             return -1;
         }
@@ -91,7 +104,7 @@ namespace Haven
             // approaches underground, clear of intervening buildings.
             float span=stops[end]-stops[end-1];
             float half=Min(18f,span*.28f);
-            float run=Min(235f,span-2*half);
+            float run=approach[end];
             float start=a>b?stops[end-1]+half:stops[end]-half-run;
             return SmoothStep(a,b,(metres-start)/Max(.01f,run));
         }

@@ -39,6 +39,7 @@ namespace Haven
                 if(tiles[i].land==Land.Ridge)return "Move the lot off the slope";
                 if(tiles[i].kind!=Kind.Empty)return "Clear the entire site first";
                 if(Curves.Reserved(tiles,i))return "Leave space for the curved street";
+                if(metro.Overhead(i)||rail.Overhead(i))return "Leave space for the elevated metro";
             }
             return null;
         }

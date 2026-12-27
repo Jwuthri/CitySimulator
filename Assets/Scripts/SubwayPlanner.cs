@@ -18,16 +18,20 @@ namespace Haven
         void ChangeLevel(bool atlas)
         {
             if(atlas){
+                int mask=rail.Lines[networkIndex].elevated^(1<<railStation);
+                if(!rail.Fits(networkIndex,mask)){Notify(MetroProfile.Obstructed);return;}
                 var before=rail.Snapshot();
-                rail.Lines[networkIndex].elevated^=1<<railStation;
+                rail.Lines[networkIndex].elevated=mask;
                 rail.Refresh();FinishRail(before,0);
             }else{
                 var line=metro.Lines[railIndex];
+                int mask=line.elevated^(1<<metroStation);
+                if(!metro.Fits(line.stops,mask)){Notify(MetroProfile.Obstructed);return;}
                 var edit=new Edit{rail=railIndex,stops=(int[])line.stops.Clone(),elevated=line.elevated};
-                line.elevated^=1<<metroStation;
+                line.elevated=mask;
                 metro.Refresh();Record(edit);ApplyEdit(edit);
+                PlayBuild();
             }
-            PlayBuild();
         }
 
         string RailHint()=>Array.IndexOf(metro.Lines[railIndex].stops,hover)>=0

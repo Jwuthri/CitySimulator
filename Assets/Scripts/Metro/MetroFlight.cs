@@ -40,10 +40,12 @@ namespace Haven
             yield return photo("UndergroundPlatform");
             Check(Visible(false)>0,"underground coaches missing from the cutaway");
             int funds=wallet.Money;
+            metroStation=1;
+            yield return null;
             if(Application.isBatchMode)ChangeLevel(false);
-            else yield return Press(W-102,557);
-            Check(m.Elevated(3),"raise Streets stop");
-            UndoEdit();Check(!m.Elevated(3)&&wallet.Money==funds,"undo Streets level");
+            else yield return Press(W-220,557);
+            Check(!m.Elevated(1),"lower Streets stop");
+            UndoEdit();Check(m.Elevated(1)&&wallet.Money==funds,"undo Streets level");
             Close();noticeEnd=0;
             Frame(m.stops[1],106,20,66,7);
             yield return photo("MetroRestored");
@@ -54,6 +56,16 @@ namespace Haven
             Check(!s.Elevated(0)&&s.Elevated(1)&&!s.Elevated(2),"Paris S1 levels");
             Frame(s.stops[1],28,41,168,7);
             yield return photo("ParisElevated");
+            // Regression view for the diagonal crossing through two apartment blocks.
+            int stop=s.stops[2];
+            focus=goal=Grid.Pos(stop%Grid.N,stop/Grid.N)+Vector3.up*7;
+            PlaceCamera();view.Rebuild(true);
+            yield return photo("ParisUnderground");
+            int edits=history.Count;
+            railStation=2;ChangeLevel(true);
+            Check(!s.Elevated(2)&&s.Elevated(1)&&history.Count==edits,"blocked station changed the route");
+            noticeEnd=0;
+            Frame(s.stops[1],28,41,168,7);
             Open(Panel.Rail);railExpanded=true;railStation=1;
             yield return photo("ParisStationControls");
             if(Application.isBatchMode)ChangeLevel(true);
@@ -65,6 +77,9 @@ namespace Haven
                 WriteSave(path,SnapshotNow());
                 var saved=ReadSave(path);
                 Check(saved.railLines[0].elevated==2,"saved Paris station levels");
+                saved.railLines[0].elevated=6;
+                rail.Restore(saved.railLines);
+                Check(rail.Lines[0].elevated==2&&rail.Lines[0].Active,"legacy Paris roof crossing");
             }finally{File.Delete(path);}
             Debug.Log("Metro QA finished");
         }

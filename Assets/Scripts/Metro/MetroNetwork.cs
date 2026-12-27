@@ -80,6 +80,18 @@ namespace Haven
         bool Road(int id)=>(uint)id<tiles.Length && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain;
         Vector3 Center(int id)=>size==N ? Curves.Center(tiles,id) : Pos(id%size,id/size);
 
+        MetroTrack Track(int[] stops,int mask)
+        {
+            var centers=new Vector3[stops.Length];
+            for(int j=0;j<centers.Length;j++)centers[j]=Center(stops[j]);
+            return new MetroTrack(sim,centers,mask);
+        }
+        internal bool Fits(int[] stops,int mask)
+            =>mask==0||stops.Length<2||Track(stops,mask).Profile.Mask==mask;
+
+        int checkedLine=-1,checkedTile;
+        bool fits;
+
         public int Price(int line,int tile)
         {
             if((uint)line>=LineCount || (uint)tile>=tiles.Length) return 0;
@@ -97,6 +109,15 @@ namespace Haven
             if(l.stops.Length>=MaxStops)return "This line has reached 16 stations";
             if(l.Broken)return "Restore or remove the missing station";
             if(sim.State.Money<Price(line,tile))return "Insufficient funds";
+            if(l.elevated!=0){
+                if(checkedLine!=line||checkedTile!=tile){
+                    var next=new int[l.stops.Length+1];
+                    l.stops.CopyTo(next,0);next[l.stops.Length]=tile;
+                    fits=Fits(next,MetroProfile.Append(l.elevated,l.stops.Length));
+                    checkedLine=line;checkedTile=tile;
+                }
+                if(!fits)return MetroProfile.Obstructed;
+            }
             return null;
         }
         public string Add(int line,int tile)
@@ -122,7 +143,9 @@ namespace Haven
             int[] kept=new int[n];
             Array.Copy(l.stops,kept,index);
             Array.Copy(l.stops,index+1,kept,index,n-index);
-            l.elevated=MetroProfile.Remove(l.elevated,index);
+            int mask=MetroProfile.Remove(l.elevated,index);
+            if(!Fits(kept,mask))return MetroProfile.Obstructed;
+            l.elevated=mask;
             l.stops=kept;
             Refresh();
             return null;
@@ -184,6 +207,7 @@ namespace Haven
 
         public void Refresh()
         {
+            checkedLine=-1;
             sim.State.MetroCost=0;
             Array.Clear(sim.MetroHeadways,0,LineCount);
             Array.Clear(sim.MetroAccess,0,sim.MetroAccess.Length);
@@ -208,9 +232,7 @@ namespace Haven
                 for(int j=0;same&&j<l.stops.Length;j++)
                     same=l.track.Points[l.track.Keys[j]]==Center(l.stops[j]);
                 if(!same){
-                    var centers=new Vector3[l.stops.Length];
-                    for(int j=0;j<centers.Length;j++)centers[j]=Center(l.stops[j]);
-                    l.track=new MetroTrack(sim,centers,l.elevated);
+                    l.track=Track(l.stops,l.elevated);
                     l.elevated=l.track.Profile.Mask;
                 }
                 sim.State.MetroCost+=l.Cost;
@@ -276,7 +298,7 @@ namespace Haven
                 case 1:
                     Line(0,105,115,117,120,132,120,142,115);
                     Line(1,110,138,120,138,132,138,132,120,127,115);
-                    Lines[1].elevated=0b00011;
+                    Lines[1].elevated=0b00001;
                     break;
                 case 2:
                     Line(0,112,152,112,124,121,119,131,114,131,104);
@@ -293,7 +315,7 @@ namespace Haven
                 default:
                     Line(0,39,58,47,58,54,58,61,60,74,58,81,58);
                     Line(1,44,66,54,66,54,58,53,50);
-                    Lines[0].elevated=0b000111;
+                    Lines[0].elevated=0b000011;
                     break;
             }
         }

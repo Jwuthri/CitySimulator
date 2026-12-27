@@ -50,6 +50,34 @@ next_week = lab.run(runs["more_trains"].fork().tax(11), days=7)
 next_week.save("Build/Research/next_week.json")
 ```
 
+## Search the running game
+
+Open the live-search Mac build in **Build/Fusion-LiveSearch/Tidehaven.app** or build the current player with `Tools/mac.sh build`. Stay on the city map in Inspect mode. From the repository root, try these commands.
+
+```sh
+python3 Tools/Experiments/search_city.py --live "find me all the ingénieurs eating at macdo now"
+python3 Tools/Experiments/search_city.py --live --current
+python3 Tools/Experiments/search_city.py --live --clear
+```
+
+For Python scripts, set `export PYTHONPATH="$PWD/Tools/Experiments"` in your terminal.
+
+```python
+from citysim import LiveCity
+
+game = LiveCity()
+report = game.search("engineers eating at macdo now")
+print(report["city"], report["at"], report["total"])
+for person in report["results"]:
+    print(person["name"], person["lot"])
+```
+
+The game keeps the active filter and updates the map as its clock advances, even after Python exits. A restaurant visit counts during the stay only. Zero matches can be correct. Try `game.search("macdo")` to see the restaurants themselves. Use `game.current()` for a fresh report and `game.clear()` to remove the pins. A new search replaces the old one. Escape, changing cities, and leaving a searchable map view can clear the filter.
+
+`limit` controls how many rows Python receives (default 100, maximum 1000). All matches contribute to the map and total. Travelers' lot numbers indicate their destinations. Multiple nearby dots can merge at a distance. With several players running, use `LiveCity.running()` and `LiveCity(pid=...)` or `--pid` to pick one. Reconnect after restarting the app.
+
+Live queries use the in-game local parser. No API keys, snapshot worker, network server or provider calls are involved. The player checks for requests in its private per-session folder under `~/.citysim/live` about every 100 ms. Other processes running under your Mac account can read or replace the active search. Start the player with `-noLiveSearch` to disable the connection. For a different clock time or AI translation, use the snapshot API below.
+
 ## Search a simulated city
 
 From the repository root, run `python3 Tools/Experiments/search_city.py` for a local search or add `--provider ollama` to use the local model. The script uses the search preview worker if present. Set `CITYSIM_APP` to override it. A fresh checkout can build the regular worker with `Tools/Experiments/build.sh`.

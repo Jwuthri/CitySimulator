@@ -171,10 +171,11 @@ namespace Haven
             cam.fieldOfView=37;
             QualitySettings.antiAliasing=4;
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
-            // Compare the display clock and the app frame limiter on the
-            // same camera flight. Match the monitor rather than a 90 Hz timer.
+            // On macOS a sync wait sometimes consumes an entire second
+            // after rendering, particularly when another window has focus.
+            // Pace at the display rate and keep explicit sync for comparisons.
             var options=Environment.GetCommandLineArgs();
-            bool timed=Array.IndexOf(options,"-havenTimer")>=0;
+            bool timed=Array.IndexOf(options,"-havenSync")<0;
             int hz=RoundToInt((float)Screen.currentResolution.refreshRateRatio.value);
             QualitySettings.vSyncCount=timed?0:1;
             Application.targetFrameRate=timed?(hz>0?Clamp(hz,30,120):60):-1;
@@ -883,6 +884,7 @@ namespace Haven
                         if(k!=Kind.Empty&&owner>=0&&tiles[owner].mapped)valid=false;
                     }
                     if(valid&&k!=Kind.Road&&k!=Kind.Empty&&Curves.Reserved(tiles,i))valid=false;
+                    if(valid&&k!=Kind.Road&&k!=Kind.Empty&&(metro.Overhead(i)||rail.Overhead(i)))valid=false;
                     if(valid && tool==10){ClearSite(i);return;}
                     if(valid){
                         brush.Add(i);

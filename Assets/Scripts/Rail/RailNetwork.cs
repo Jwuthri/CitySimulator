@@ -101,6 +101,19 @@ namespace Haven
             return false;
         }
 
+        MetroProfile Profile(RailPath path,int count,int mask)
+        {
+            var platforms=new float[count];
+            for(int j=0;j<count;j++)platforms[j]=TrainCenter(path,count,true,path.station[j]);
+            return new MetroProfile(sim,mask,platforms,path.nodes,path.metres);
+        }
+
+        internal bool Fits(int index,int mask)
+        {
+            int n=Lines[index].stops.Length;
+            return mask==0||n<2||!Lines[index].Broken&&Profile(paths[index],n,mask).Mask==mask;
+        }
+
         public void Refresh()
         {
             railClearance.Clear();
@@ -119,9 +132,7 @@ namespace Haven
                     var path=paths[i];
                     path.profile=null;
                     if(!line.Broken && line.stops.Length>=2){
-                        var platforms=new float[line.stops.Length];
-                        for(int j=0;j<platforms.Length;j++)platforms[j]=TrainCenter(i,path.station[j]);
-                        path.profile=new MetroProfile(sim,line.elevated,platforms,path.nodes,path.metres);
+                        path.profile=Profile(path,line.stops.Length,line.elevated);
                         line.elevated=path.profile.Mask;
                     }
                     foreach(int stop in line.stops)railClearance.Add(stop);
@@ -177,6 +188,8 @@ namespace Haven
             int[] next=Append(line.stops,tile);
             if(!Build(trial,index,next))return index<Modes?"Move the station farther along the line":
                 "Choose a connected street with a clear route";
+            int mask=MetroProfile.Append(line.elevated,line.stops.Length);
+            if(index<Modes&&mask!=0&&Profile(trial,next.Length,mask).Mask!=mask)return MetroProfile.Obstructed;
             price=BasePrice(index)+Max(0,RoundToInt(trial.Length)-line.Metres)*(index<Modes?3:5);
             return null;
         }
@@ -203,7 +216,10 @@ namespace Haven
                 int[] next=new int[old.Length-1];
                 Array.Copy(old,next,j);
                 Array.Copy(old,j+1,next,j,next.Length-j);
-                Lines[i].elevated=MetroProfile.Remove(Lines[i].elevated,j);
+                int mask=MetroProfile.Remove(Lines[i].elevated,j);
+                if(i<Modes&&mask!=0&&next.Length>=2&&Build(trial,i,next)&&Profile(trial,next.Length,mask).Mask!=mask)
+                    return MetroProfile.Obstructed;
+                Lines[i].elevated=mask;
                 Lines[i].stops=next;
             }
             Refresh();

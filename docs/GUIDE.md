@@ -71,6 +71,8 @@ Every map uses a 512 × 512 grid of 16 m lots. On real maps, the renderer draws 
 
 ### Search the city
 
+[Search the running map from Python](../Tools/Experiments/README.md#search-the-running-game) with `LiveCity().search("engineers eating at macdo now")`. The map follows the game clock until you clear the filter or leave search mode.
+
 In Inspect mode, click the field below the clock or press **Ctrl+F**. Type part of a first or last name, a full name, a job, a resident ID like `#1`, a building type like `clinic`, or a lot number like `lot 12345`. The names come from the current city's simulated population. Select a row or use **↑** and **↓** followed by **Enter** to open the profile or building and move the camera. **Esc** clears search.
 
 Mint dots show matches in view. Gold marks the highlighted result and the minimap shows matches across the city. Nearby dots merge at a distance. For large groups, traveling residents' dots estimate progress between addresses. Selecting a resident uses their live route when available.
@@ -315,7 +317,9 @@ On **U**, select M1 and click a station number to zoom in. Click a train to sele
 
 Expand **Streets Metro** and pick a station number, or expand **Atlas Rail** and use the station arrows on a subway line. Choose **Elevated** or **Underground** for that stop. The track changes level between stops. New stations inherit the level of the last stop. The first stop on a new line starts underground. You can undo level changes with **Command + Z**.
 
-Close the planner to see elevated trains, platforms and riders above the streets. Tunnels show only their entrances in the city view. Try M1 stops 2 and 4 in a new Port Azure, or S1 stop 2 on the Paris real map. These routes are simulated. Saves from before station levels were added keep their subways underground until you change a stop.
+Close the planner to see elevated trains, platforms and riders above the streets. Tunnels show only their entrances in the city view. Try M1 stops 2 and 4 in a new Port Azure, or S1 stops 2 and 3 on the Paris real map. These routes are simulated. Saves from before station levels were added keep their subways underground until you change a stop.
+
+Platforms, tracks and tunnel entrances need room beside buildings. If a building blocks an elevated route, move the station or keep it underground. You cannot build a new lot across an elevated metro. When loading an older route that cuts through buildings, the affected stops go underground.
 
 Residents compare access walks, waiting time, riding time and transfers. A trip can use one, two or three services. The scheduler reserves the entire chain together in each direction. The return trip reverses the lines and follows the correct direction around one-way bus loops. Each service counts its own boarding. The household pays one fare at the higher rate and a transit pass waives it. Network upkeep continues. An edited or closed line can change the next travel plan.
 

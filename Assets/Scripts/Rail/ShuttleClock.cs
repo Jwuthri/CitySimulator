@@ -165,11 +165,13 @@ namespace Haven
         // Ease onto a shared terminal track before reversing. Preserve each
         // intermediate platform position and use the full duration of every leg.
         float TrainCenter(int line,float metres)
+            =>TrainCenter(paths[line],Lines[line].stops.Length,line<Modes,metres);
+
+        static float TrainCenter(RailPath path,int count,bool metro,float metres)
         {
-            var path=paths[line];
-            int last=Lines[line].stops.Length-1;
+            int last=count-1;
             var stops=path.station;
-            float half=Min(path.Length*.38f,line<Modes?15.36f:20.48f);
+            float half=Min(path.Length*.38f,metro?15.36f:20.48f);
             if(last==1)return Lerp(half,path.Length-half,InverseLerp(stops[0],stops[1],metres));
             if(metres<stops[1])return Lerp(half,stops[1],InverseLerp(stops[0],stops[1],metres));
             if(metres>stops[last-1])return Lerp(stops[last-1],path.Length-half,InverseLerp(stops[last-1],stops[last],metres));
