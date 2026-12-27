@@ -79,6 +79,21 @@ Try `engineers at work`, `teachers sleeping`, `macdonald`, or `find me all the i
 
 McDonald's locations are simulated concessions assigned by address to a subset of developed shops, including on imported maps. A shopping visit there counts as dining from arrival until departure. Staff and people walking there are excluded. This uses existing visits and leaves schedules and spending unchanged.
 
+#### Optional AI translation
+
+Type a question such as `Which teachers are younger than 35?`, click **AI** beside the search bar, choose a provider and select **Translate**. The editable search becomes `resident teacher age:0-34`. Check the filter, then click a result. **Local search** closes the provider panel. Typing in ordinary search never calls a model.
+
+| Provider | Setup |
+| --- | --- |
+| Ollama | Start Ollama. Enter an installed model name from `ollama list`. The default is `qwen3:4b-instruct-2507-q4_K_M` on port 11434. |
+| Codex CLI or Claude Code | Install the current CLI and sign in from Terminal. The game uses the CLI's default model. |
+| OpenAI, Claude or OpenRouter | Paste a key in the masked field or launch the game with `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY` in its environment. Change the model ID if needed. |
+| Custom | Enter an OpenAI-compatible base URL such as `http://localhost:1234/v1`, a model ID and an optional session key. The game appends `/chat/completions`. Remote servers require HTTPS. |
+
+The game remembers the provider, model and custom URL. Pasted keys last only for this session. The selected service receives your question, including any names you type, and fixed filter instructions. The city's records stay in the game. Provider fees and data policies may apply. For offline use, choose a locally installed Ollama model or use ordinary search.
+
+AI translates into existing search filters, including age ranges. It cannot run code in the game, change the city or answer arbitrary statistics questions. If translation fails, the original query remains available.
+
 ### Smoother panning and zooming
 
 The player shares the usual Fusion saves.
