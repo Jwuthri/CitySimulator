@@ -182,6 +182,20 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path in ("/rail", "/rail.js", "/rail.css"):
+                    filename, mimetype = {
+                        "/rail": ("rail.html", "text/html"),
+                        "/rail.js": ("rail.js", "application/javascript"),
+                        "/rail.css": ("rail.css", "text/css"),
+                    }[url.path]
+                    body = (Path(__file__).parent.parent / "rail" / filename).read_bytes()
+                    mimetype += "; charset=utf-8"
+                elif url.path == "/rail-data":
+                    from ..rail.report import dashboard
+
+                    payload = dashboard(root, network.meta["sha256"])
+                    body = gzip.compress(json.dumps(payload, allow_nan=False).encode(), compresslevel=2)
+                    zipped = True
                 elif url.path in ("/day", "/day.js", "/day.css"):
                     filename, mimetype = {
                         "/day": ("day.html", "text/html"),

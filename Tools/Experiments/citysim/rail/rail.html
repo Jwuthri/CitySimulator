@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Rail agents · Tidehaven</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/day.css" />
+  <link rel="stylesheet" href="/rail.css" />
+  <header>
+    <div>
+      <b><span class="logo">↗</span>Tidehaven / Rail agents</b
+      ><a href="/day">Day lab</a><a href="/">Transit</a
+      ><a href="/calibration">Calibration</a>
+    </div>
+  </header>
+  <main>
+    <div class="top">
+      <div>
+        <small>PARIS · INFILL STATION SEARCH</small>
+        <h1>Where should the next train stop?</h1>
+        <div id="status" role="status">Loading the experiment…</div>
+      </div>
+      <div class="key">
+        <small>MODEL RECOMMENDATION</small><b id="winner">–</b>
+      </div>
+    </div>
+    <div id="rank"></div>
+    <div class="grid">
+      <div class="panel geography">
+        <div class="top">
+          <h2>Proposed locations</h2>
+          <div class="switch">
+            <button id="city" class="active">Paris</button
+            ><button id="focus">Local</button>
+          </div>
+        </div>
+        <div id="map">
+          <canvas
+            id="drawing"
+            aria-label="Paris rail corridors and proposed stations"
+          ></canvas>
+          <div id="tooltip" hidden></div>
+        </div>
+        <div id="legend">
+          <span><i></i>Selected pattern</span><span><i></i>Finalist</span
+          ><span><i></i>Screened</span><span><i></i>Existing rail</span>
+        </div>
+      </div>
+      <div class="panel" id="detail"></div>
+    </div>
+    <nav>
+      <button class="active">Rider impact</button><button>Agent learning</button
+      ><button>Methods</button>
+    </nav>
+    <section id="impact"></section>
+    <section hidden>
+      <div class="panel">
+        <div class="top">
+          <h2>Experiment history</h2>
+          <select id="round" aria-label="Round"></select>
+        </div>
+        <div id="curve"></div>
+        <p id="explain"></p>
+        <div class="highlight" id="feedback"></div>
+      </div>
+      <div class="panel" id="trials"></div>
+    </section>
+    <section hidden class="panel" id="methods"></section>
+    <footer>
+      Hypothetical service changes ·
+      <a
+        href="https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites"
+        >Île-de-France Mobilités</a
+      >
+      · <a href="https://www.insee.fr/fr/statistiques/8589904">INSEE</a> ·
+      <a href="https://www.openstreetmap.org/copyright"
+        >© OpenStreetMap contributors</a
+      >
+      · Etalab commune boundaries
+    </footer>
+  </main>
+  <script src="/rail.js"></script>
+</html>

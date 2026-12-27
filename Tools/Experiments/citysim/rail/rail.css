@@ -1,0 +1,216 @@
+.key {
+  background: #def2eb;
+  padding: 11px 17px;
+  border-radius: 12px;
+  max-width: 365px;
+}
+.key b {
+  display: block;
+  font-size: 16px;
+}
+#rank {
+  display: flex;
+  overflow-x: auto;
+  padding: 2px;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+#rank button {
+  flex: 1;
+  text-align: left;
+  border: 2px solid white;
+  padding: 12px 17px;
+  border-radius: 13px;
+  box-shadow: 0 0 0 1px var(--line);
+  min-width: 195px;
+}
+#rank button:hover,
+#rank button.current {
+  border-color: var(--teal);
+}
+#rank small,
+.ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#rank .big {
+  font-size: 24px;
+  line-height: 1.5;
+  margin-right: 6px;
+}
+#rank span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+#rank .big.positive {
+  color: var(--teal);
+}
+#rank .big.negative {
+  color: #af4732;
+}
+.geography {
+  flex: 1.8;
+  display: flex;
+  flex-direction: column;
+}
+#map {
+  width: 100%;
+  min-height: 355px;
+  flex: 1;
+  position: relative;
+  background: #f2f6f6;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-top: 14px;
+}
+#drawing {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+#tooltip {
+  position: absolute;
+  background: var(--ink);
+  color: white;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+  max-width: 185px;
+}
+#legend {
+  font-size: 12px;
+  margin: 12px 0 0;
+}
+#legend i {
+  background: #087462;
+  height: 4px;
+  width: 16px;
+  vertical-align: middle;
+}
+#legend span + span i {
+  border-radius: 50%;
+  background: #153449;
+  height: 10px;
+  width: 10px;
+}
+#legend span:nth-child(3) i {
+  background: #ce9640;
+}
+#legend span:nth-child(4) i {
+  background: white;
+  border: 2px solid #84999f;
+}
+.switch {
+  display: flex;
+  gap: 4px;
+  background: #eef4f5;
+  border-radius: 9px;
+  padding: 3px;
+}
+.switch button {
+  font-size: 12px;
+  padding: 5px 12px;
+  border: none;
+  background: none;
+}
+.switch .active {
+  background: var(--ink);
+}
+#detail h2 {
+  font-size: 22px;
+}
+#detail .pair {
+  padding: 8px 0;
+}
+#detail .highlight {
+  margin-bottom: 0;
+}
+#detail p {
+  font-size: 13px;
+}
+#detail a {
+  white-space: nowrap;
+}
+#curve {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+  overflow: auto;
+  margin: 19px 0 12px;
+}
+#curve button {
+  flex: 1;
+  min-width: 100px;
+  padding: 10px;
+}
+#curve button.chosen {
+  border-color: var(--teal);
+  background: #eaf9f5;
+}
+#curve small {
+  display: block;
+  letter-spacing: 0.05em;
+}
+#curve b {
+  display: block;
+  font-size: 20px;
+}
+table button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+#methods {
+  max-width: 900px;
+  line-height: 1.75;
+}
+#methods p {
+  margin: 12px 0;
+}
+#methods h2 {
+  margin-top: 20px;
+}
+#methods h2:first-child {
+  margin-top: 0;
+}
+@media (max-width: 760px) {
+  .key {
+    margin-top: 14px;
+    max-width: none;
+  }
+  #rank {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  #rank button {
+    min-width: 0;
+    padding: 9px 10px;
+  }
+  #rank .big {
+    font-size: 20px;
+  }
+  #rank small {
+    letter-spacing: 0;
+  }
+  #rank span {
+    display: block;
+  }
+  #map {
+    min-height: 285px;
+  }
+  .geography > .top {
+    display: flex;
+  }
+  .geography h2 {
+    font-size: 16px;
+  }
+  #legend {
+    font-size: 11px;
+    gap: 6px 12px;
+  }
+}
