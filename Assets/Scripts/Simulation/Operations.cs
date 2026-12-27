@@ -33,7 +33,7 @@ namespace Haven
         public bool Bankrupt=>ClosedUntil!=0;
         public int MaintenanceCarry;
         public int ServiceLimit=>Crew.Output*18/100;
-        public int Instruction=>Crew.Output*24/100;
+        public int Instruction=>Crew.Output*Catalog.PupilsPerTeacher/100;
         public int PendingWork=>math.max(0,MaintenanceCarry+Crew.Positions*6-Crew.Output*8/100);
         public int AverageWait=>Today.Starts==0?0:Today.Wait/Today.Starts;
     }

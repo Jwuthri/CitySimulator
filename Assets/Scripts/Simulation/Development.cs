@@ -204,10 +204,11 @@ namespace Haven
                 var t = Map[i];
                 if (Sites[i].Basis != Site.Fingerprint(t)) Counters[3] = 1;
                 if (t.build > 0 || (Grid.Zoned(t.kind) && (!t.mapped || t.level == 0))) Counters[8] = 0;
-                if (!t.mapped) stats.Expenses += Catalog.Upkeep(t);
+                // Staff-dependent costs are added to the ledger after hiring.
+                if (!t.mapped && !Catalog.StaffLimited(t)) stats.Expenses += Catalog.Upkeep(t);
                 if (t.build > 0) continue;
                 if (t.kind == Kind.Industry) stats.FilterCost += 4 * t.level;
-                if (t.kind == Kind.Clinic || t.kind == Kind.School) stats.OutreachCost += 85;
+                if (Catalog.StaffLimited(t) && Catalog.Funding(t)>0) stats.OutreachCost += 85;
                 if (!t.connected) stats.Disconnected++;
                 if (t.connected && t.kind == Kind.Power) stats.PowerCapacity += Catalog.Supply(t);
                 if (t.connected && t.kind == Kind.Water) stats.WaterCapacity += Catalog.Supply(t);

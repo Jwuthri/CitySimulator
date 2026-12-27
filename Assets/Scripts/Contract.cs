@@ -23,6 +23,7 @@ namespace Haven
         public int design, income, build; // catalog choice, housing tier, remaining construction days
         public int lotParent; // zero for a primary address, otherwise address + 1
         public byte lotWidth, lotDepth, west, south, layout, turns, quality;
+        public byte serviceCut; // Percent withheld. Saves without this field remain fully funded.
         public WingPlan wings;
         public byte decks,parkingFee;
         // Raw zeroes on imported addresses denote the original single tile.

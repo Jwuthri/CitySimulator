@@ -26,6 +26,7 @@ namespace Haven
         Footprint Expansion(){
             return anchor>=0 && hover>=0?draft.Include(anchor).Include(hover):draft;
         }
+        static int UpgradeCost(Tile next)=>Max(150,Catalog.Price(next)/3)*next.quality;
         // Always start with the live building. The city can keep running while
         // the player is comparing designs, with no rollback of residents or age.
         Tile Proposal(Footprint site,out int cost,out string error){
@@ -42,7 +43,7 @@ namespace Haven
             if(complete && grow && Zoned(t.kind) && t.level<5){t.level++;t.age=0;}
             int basis=Catalog.Price(t);
             cost=basis-Catalog.Price(old);
-            if(t.quality!=old.quality)cost+=Max(150,basis/3)*t.quality;
+            if(t.quality!=old.quality)cost+=UpgradeCost(t);
             if(t.level!=old.level)cost+=Max(180,basis/2)*t.level;
             bool redesigned=!t.wings.Same(old.wings);
             if(t.layout!=old.layout || t.turns!=old.turns || redesigned)cost+=Max(40,basis/10);
@@ -126,7 +127,7 @@ namespace Haven
             Option(R(x,y,zone?151:311,36),old.quality>=3?"Fully upgraded":"Upgrade  "+t.quality+" / 3",ref improve,complete && old.quality<3);
             if(zone)Option(R(x+160,y,151,36),old.level>=5?"Max level":"Grow  ·  Lv "+t.level,ref grow,complete && old.level<5);
             y+=41;
-            string benefit=!complete?"Upgrades unlock on completion.":zone?"Each upgrade adds 5 value and 4 mood.":"Monthly upkeep    $"+Catalog.Upkeep(old)+"  →  $"+Catalog.Upkeep(t);
+            string benefit=!complete?"Upgrades unlock on completion.":zone?"Each upgrade adds 5 value and 4 mood.":"Max monthly cost    $"+Catalog.FullUpkeep(old)+"  →  $"+Catalog.FullUpkeep(t);
             Txt(R(x,y,311,22),benefit,13,Muted);
             y+=31;
             Fill(R(x,y,311,1),Line);y+=8;

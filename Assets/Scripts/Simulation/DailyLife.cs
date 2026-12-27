@@ -244,7 +244,7 @@ namespace Haven
                 var c=Plans[i];
                 if(c.Age>=6 && c.Age<18){
                     int school=Sites[c.Home].SchoolId;
-                    if(school>=0 && Employers[school]<Map[school].jobs*24){
+                    if(school>=0 && Employers[school]<Map[school].jobs*Catalog.PupilsPerTeacher){
                         c.School=school;Employers[school]++;
                     }
                 }

@@ -124,6 +124,7 @@ namespace Haven
                 Tile t = Map[address];
                 var staff=Staff[j];
                 monthlyOutput+=staff.Payroll+30*staff.OperatingProfit;
+                if(!t.mapped && Catalog.StaffLimited(t))stats.Expenses+=Catalog.Upkeep(t);
                 if (!Grid.Zoned(t.kind)) continue;
                 int yieldPerPerson=Catalog.TaxYield(t);
                 if (t.kind != Kind.Homes){

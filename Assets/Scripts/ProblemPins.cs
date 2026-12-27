@@ -164,10 +164,11 @@ namespace Haven
                     return (cause, power ? "Connect a power plant to these streets." : "Add a water facility on this network.");
                 case BuildingIssue.School:
                     return (amount == 1 ? "One pupil has no seat." : $"{amount:N0} pupils have no seats.",
-                        live && sim.Report(lot).Crew.Vacancies > 0 ? "Hire teachers to open more classrooms." : "Expand the school or build one nearby.");
+                        live && sim.Report(lot).Crew.Vacancies > 0 ? "Hire teachers to open more classrooms." :
+                        live && Catalog.Funding(tiles[lot])<100 ? "Raise the staff budget to hire more teachers." : "Expand the school or build one nearby.");
                 case BuildingIssue.Clinic:
                     return (amount == 1 ? "One patient faces a harmful wait." : $"{amount:N0} patients face harmful waits.",
-                        "Staff more shifts or add a nearby clinic.");
+                        live && Catalog.Funding(tiles[lot])<100 ? "Raise the staff budget and cover more shifts." : "Staff more shifts or add a nearby clinic.");
                 case BuildingIssue.Parking:
                     return (amount == 1 ? "One driver found no suitable space." : $"{amount:N0} drivers found no suitable space.",
                         "Add parking here or a public lot nearby.");

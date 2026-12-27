@@ -313,9 +313,9 @@ namespace Haven
                 int g = Sites[i].Group;
                 if (g == 0) continue;
                 var net = Networks[g];
-                if (kind == Kind.Park) Influence(i, kind, Catalog.Radius(Map[i]), 100);
-                else if (math.min(net.PowerCoverage, net.WaterCoverage) >= 60)
-                    Influence(i, kind, Catalog.Reach(Map[i], Outreach), 100);
+                int radius = Catalog.Reach(Map[i], Outreach);
+                if (radius > 0 && (kind == Kind.Park || math.min(net.PowerCoverage, net.WaterCoverage) >= 60))
+                    Influence(i, kind, radius, 100);
             }
 
             RouteTrips(Kind.Shops, 2);

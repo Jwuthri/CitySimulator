@@ -75,7 +75,7 @@ namespace Haven
             Tile c=Choice();
             Txt(R(x+3,y,147,22),"$"+Catalog.Price(c).ToString("N0")+(Painting?" / lot":" total"),15,Gold,true);
             Txt(R(x+135,y,width-139,22),Output(c),14,White,true,2);
-            Txt(R(x+3,y+23,354,20),Catalog.Duration(c)+" days to build"+(zoned?" once development starts":"    ·    $"+Catalog.Upkeep(c)+" monthly upkeep"),13,Muted);
+            Txt(R(x+3,y+23,354,20),Catalog.Duration(c)+" days to build"+(zoned?" once development starts":"    ·    $"+Catalog.FullUpkeep(c)+(Catalog.StaffLimited(c)?" / mo fully staffed":" monthly upkeep")),13,Muted);
         }
         static string ClockText(int minute)=>$"{minute/60%24:00}:{minute%60:00}";
         void GoToLot(int i,float zoom=164){

@@ -486,6 +486,8 @@ namespace Haven
             }else if(active==Panel.Goals){
                 Goals(x,y);
             }else if(inspect){
+                bool service=Catalog.Civic(t)&&!Catalog.Venue(t)&&t.build==0&&!t.mapped&&CanEdit(selected);
+                if(service&&!showLotStats){ServiceSheet(x,y,t);return;}
                 if(RealRegion.Active&&t.mapped){
                     string street=RealRegion.Current.Street(selected);
                     var where=R(x-6,y-2,318,28);
@@ -513,7 +515,7 @@ namespace Haven
                     Row("Level / potential",t.level+" / "+t.potential,Mint);
                     Row(t.kind==Kind.Homes?"Residents":"Filled jobs",t.people+" / "+Catalog.Capacity(t));
                 }else if(t.kind==Kind.Power||t.kind==Kind.Water)Row("Output",t.connected&&t.build==0?Catalog.Supply(t).ToString("N0"):"Offline");
-                else if(Catalog.Reach(t,wallet.Outreach)>0)Row("Service radius",Catalog.Reach(t,wallet.Outreach)+" tiles",Mint);
+                else if(Catalog.Civic(t))Row("Service radius",Catalog.Funding(t)==0?"Closed":Catalog.Reach(t,wallet.Outreach)+" tiles",Mint);
                 else if(t.kind!=Kind.Empty)Row("Monthly upkeep","$"+Catalog.Upkeep(t));
                 if(Catalog.Mixed(t)&&t.build==0&&t.level>0)Row("Retail jobs",t.jobs+" / "+Catalog.JobCapacity(t),Gold);
                 else if(t.kind==Kind.Homes&&t.level>0&&t.build==0)Row("Value per home",Money(sim.Property(selected).Price),Gold);
@@ -567,7 +569,9 @@ namespace Haven
                 }
                 ServiceButtons(x,y,t);
                 string status=t.build>0?"Opens once construction is complete.":!t.connected?"Connect a road within two lots.":!t.power?"This road network needs power.":!t.water?"This road network needs water.":t.level==0&&Grid.Zoned(t.kind)?"Waiting for demand and construction.":"Connected to city services.";
-                Txt(R(x,y+76,310,28),status,13,Muted);
+                if(service){
+                    if(Button(R(x,y+74,306,32),"Back to service budget"))showLotStats=false;
+                }else Txt(R(x,y+76,310,28),status,13,Muted);
                 if(t.kind==Kind.Homes&&t.build==0&&t.level>0){
                     if(Button(R(x,y+114,148,39),"Property",true))ShowProperty(selected);
                     if(t.people>0&&Button(R(x+158,y+114,148,39),"Residents"))ListOccupants(false);

@@ -43,7 +43,7 @@ namespace Haven
             {
                 int id = BuildingId(j);
                 ref var t = ref Tiles[id];
-                if (t.build > 0 || Grid.Zoned(t.kind) && t.level == 0) continue;
+                if (t.build > 0 || Catalog.Funding(t)==0 || Grid.Zoned(t.kind) && t.level == 0) continue;
                 if (!t.connected) result.Add((id, BuildingIssue.Road, 0));
                 else if (t.kind == Kind.Parking) continue;
                 else if (!t.power || !t.water)

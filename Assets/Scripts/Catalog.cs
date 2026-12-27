@@ -12,7 +12,13 @@ namespace Haven
         // Base costs scale with the site using the same formula as other civic lots.
         static int VenueCost(int d)=>d==4?1450:d==5?1250:d==6?900:d==7?1800:1350;
         public static bool Civic(Tile t)=>t.kind>=Kind.Park && t.kind<=Kind.Clinic;
-        public static int Rooms(Tile t)=>Space(t,ServiceScale(t,t.design==1?2:t.design==3?10:5));
+        public const int PupilsPerTeacher=24;
+        public static bool StaffLimited(Tile t)=>t.kind==Kind.School || t.kind==Kind.Clinic;
+        public static int Funding(Tile t)=>t.serviceCut>=100?0:100-t.serviceCut;
+        // Even the smallest clinic gains a whole room with each expansion.
+        public static int Rooms(Tile t)=>Space(t,t.design==1?2+(t.Area-1)/4+t.quality:ServiceScale(t,t.design==3?10:5));
+        public static int Posts(Tile t)=>t.kind==Kind.Clinic?Rooms(t)*3:
+            Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?10:6));
         public static int Beds(Tile t)=>Rooms(t)*2;
         public static int Ambulances(Tile t)=>1+Rooms(t)/5;
         // Fill day, evening and night in turn so small teams cover peak demand first.
@@ -22,9 +28,8 @@ namespace Haven
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int JobCapacity(Tile t)
         {
-            if(t.kind==Kind.Clinic)return Rooms(t)*3;
             if(Venue(t))return ServiceScale(t,t.design==4?10:t.design==7?14:7);
-            if(Civic(t))return Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?10:6));
+            if(Civic(t))return (Posts(t)*Funding(t)+99)/100;
             if(t.level<=0)return 0;
             if(Mixed(t))return Space(t,Scale(t,5+t.level));
             return t.kind==Kind.Shops||t.kind==Kind.Industry?Capacity(t):0;
@@ -79,6 +84,16 @@ namespace Haven
         }
         public static int Upkeep(Tile t)
         {
+            int full=FullUpkeep(t);
+            if(!Civic(t)||Venue(t))return full;
+            if(Funding(t)==0)return 0;
+            if(!StaffLimited(t))return (full*Funding(t)+99)/100;
+            // One fifth keeps the facility open. Vacant posts cost nothing.
+            int posts=Posts(t);
+            return full*(posts+4*Unity.Mathematics.math.min(t.jobs,JobCapacity(t)))/(5*posts);
+        }
+        public static int FullUpkeep(Tile t)
+        {
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
@@ -87,16 +102,17 @@ namespace Haven
         public static int Supply(Tile t)
         {
             if(t.kind!=Kind.Water&&t.kind!=Kind.Power)return 0;
-            return ServiceScale(t,t.design==1?780:t.design==3?3600:1800);
+            return ServiceScale(t,t.design==1?780:t.design==3?3600:1800)*Funding(t)/100;
         }
         public static int Radius(Tile t)
         {
             if(Venue(t))return (t.design==4?14:t.design==6?7:10)+2*t.quality;
             int range=t.kind==Kind.Clinic?14:t.kind==Kind.School?13:5;
-            return (t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
+            int radius=(t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
+            return t.kind==Kind.Park?(radius*Funding(t)+99)/100:radius;
         }
         public static int Reach(Tile t,bool outreach){
-            if(t.kind!=Kind.Clinic && t.kind!=Kind.School && t.kind!=Kind.Park)return 0;
+            if((!StaffLimited(t) && t.kind!=Kind.Park) || Funding(t)==0)return 0;
             return Radius(t)+(outreach && t.kind!=Kind.Park?5:0);
         }
         // Use doubled coordinates for half-tile centers on even-sized sites.
@@ -106,6 +122,7 @@ namespace Haven
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int PowerLoad(Tile t)
         {
+            if(Funding(t)==0)return 0;
             if(t.design==0)return Grid.Zoned(t.kind)?Scale(t,CitySim.PowerLoad(t.kind,t.level)):ServiceScale(t,CitySim.PowerLoad(t.kind,t.level));
             int c=Capacity(t);
             if(t.kind==Kind.Homes)return 1+c/8+(Mixed(t)?2+JobCapacity(t)/5:0);
@@ -116,6 +133,7 @@ namespace Haven
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int WaterLoad(Tile t)
         {
+            if(Funding(t)==0)return 0;
             if(t.design==0)return Grid.Zoned(t.kind)?Scale(t,CitySim.WaterLoad(t.kind,t.level)):ServiceScale(t,CitySim.WaterLoad(t.kind,t.level));
             int c=Capacity(t);
             if(t.kind==Kind.Homes)return 2+c/6+(Mixed(t)?2+JobCapacity(t)/8:0);

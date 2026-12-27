@@ -18,12 +18,15 @@ namespace Haven
             "Place a clinic on this street network."
         };
         int detail=-1,sourceLot=-1,serviceRevision=-1;
+        bool showLotStats,settingBudget;
+        int proposedFunding;
         Layer priorLayer;
         static bool Covered(Tile t,int n)=>n switch{
             0=>t.connected,1=>t.power,2=>t.water,3=>t.park,4=>t.education,5=>t.health,_=>false
         };
         void ExitDetail()
         {
+            showLotStats=settingBudget=false;
             if(detail<0)return;
             detail=sourceLot=-1;layer=priorLayer;RefreshMap();
         }
@@ -91,6 +94,125 @@ namespace Haven
                 Txt(R(r.x+77,r.y-1,16,28),on?"✓":"›",16,tone,true,1);
                 if(Action(r,LocalViews[n]+(ok?"   /   Check coverage":"   /   Find out what is missing"))){LocalView(n);return;}
             }
+        }
+
+        void ServiceSheet(float x,float y,Tile t)
+        {
+            bool school=t.kind==Kind.School,clinic=t.kind==Kind.Clinic,park=t.kind==Kind.Park;
+            var report=sim.Report(selected);
+            var full=t;full.serviceCut=0;
+            int served,capacity;
+            string label,summary;
+            if(school){
+                label="Pupils enrolled";
+                served=report.Enrollment;
+                capacity=t.jobs*Catalog.PupilsPerTeacher;
+                summary=Catalog.PupilsPerTeacher+" seats per teacher   ·   "+report.TurnedAway+" waiting";
+            }else if(clinic){
+                ReadVisits();
+                int waiting=0,now=(int)(localTime*60);
+                served=0;
+                foreach(var patient in visits){
+                    var visit=patient.Visit;
+                    if(visit.Arrival>now)continue;
+                    if(visit.Start>now)waiting++;else if(visit.Finish>now)served++;
+                }
+                label="Patients in care";
+                capacity=Min(Catalog.Rooms(t),report.Crew.OnDuty(now));
+                summary=capacity+" of "+Catalog.Rooms(t)+" rooms staffed   ·   "+waiting+" waiting";
+            }else if(park){
+                label="Park reach";
+                served=t.connected?Catalog.Radius(t):0;capacity=Catalog.Radius(full);
+                summary="Coverage in tiles at the current budget";
+            }else{
+                label="Network load";
+                sim.CapacityAt(selected,t.kind,out served,out capacity);
+                summary="This plant supplies "+Catalog.Supply(t).ToString("N0")+" units";
+            }
+            bool closed=Catalog.Funding(t)==0;
+            if(closed)summary="Closed   ·   Raise the budget to reopen";
+            else if(!t.connected)summary="Offline   ·   Connect a road within two lots";
+            else if(Catalog.StaffLimited(t)&&(!t.water||!t.power))summary="Offline   ·   Restore "+(!t.power?"power":"water")+" to hire staff";
+            Txt(R(x,y,156,28),label,16,White,true);
+            Txt(R(x+145,y,161,28),served.ToString("N0")+" / "+capacity.ToString("N0"),18,served>capacity?Gold:Mint,true,2);
+            var lot=t.wings.site.HasParking?traffic.Parking.Lot(selected):null;
+            float barY=y+(lot==null?35:27);
+            Fill(R(x,barY,306,7),Soft,4);
+            if(capacity>0&&served>0)Fill(R(x,barY,306*Clamp01(served/(float)capacity),7),served>capacity?Gold:Mint,4);
+            if(lot!=null){
+                int taken=lot.Taken(localTime*60);
+                if(Button(R(x,y+38,306,28),"Parking     "+taken+" / "+lot.bays.Count+" occupied    ›")){
+                    ShowParking(selected);return;
+                }
+                y+=29;
+            }
+            Txt(R(x,y+48,306,23),summary,14,closed||!t.connected||report.TurnedAway>0?Gold:Muted);
+
+            // Preview the cap while dragging. Changing jobs is a single edit on release.
+            var track=R(x,y+162,306,28);
+            if(Action(track,"Cutting funded posts releases staff. Zero closes the service."))settingBudget=true;
+            if(settingBudget){
+                if(Input.GetMouseButton(0)||Event.current.type==EventType.Used)
+                    proposedFunding=10*RoundToInt(10*Clamp01((mouseUI.x-x-7)/292));
+                else{
+                    settingBudget=false;
+                    if(proposedFunding!=Catalog.Funding(t)){
+                        tiles[selected].serviceCut=(byte)(100-proposedFunding);
+                        ApplyEdit(new Edit());return;
+                    }
+                }
+            }
+            var plan=t;
+            if(settingBudget)plan.serviceCut=(byte)(100-proposedFunding);
+            int limit=Catalog.JobCapacity(plan),funding=Catalog.Funding(plan);
+            var staff=R(x,y+83,306,39);
+            Fill(staff,staff.Contains(mouseUI)?Solid(0x365a6d):Soft,9);
+            Txt(R(x+12,staff.y,185,39),school?"Teachers hired / limit":"Staff hired / limit",14,White,true);
+            Txt(R(x+174,staff.y,118,39),t.jobs+" / "+limit+"     ›",16,t.jobs==limit?Mint:Gold,true,2);
+            bool vacancies=t.jobs<limit;
+            if(Action(staff,vacancies?"Find new hires or transfer workers here":"Manage staff, shifts and training")){
+                ListOccupants(true);hiring=vacancies;return;
+            }
+            Txt(R(x,y+134,150,29),Catalog.StaffLimited(t)?"Staff budget":"Operating budget",15,White,true);
+            Txt(R(x+144,y+134,162,29),funding+"%",16,Mint,true,2);
+            Fill(R(x+7,y+173,292,6),Soft,3);
+            float portion=funding*2.92f;
+            if(funding>0)Fill(R(x+7,y+173,portion,6),Mint,3);
+            Fill(R(x+portion,y+168,15,16),White,8);
+            Txt(R(x,y+190,170,24),t.jobs>limit?"Jobs cut   "+(t.jobs-limit):"Monthly cost",14,t.jobs>limit?Gold:Muted);
+            Txt(R(x+166,y+190,140,24),Money(Catalog.Upkeep(plan)),15,White,true,2);
+            if(Catalog.StaffLimited(t)&&R(x,y+190,306,24).Contains(mouseUI)){
+                plan.jobs=limit;
+                tip="20% base cost plus filled posts. At this limit, up to "+Money(Catalog.Upkeep(plan))+" per month.";
+            }
+            Fill(R(x,y+226,306,1),Line);
+
+            var next=full;
+            bool max=t.quality>=3;
+            if(!max)next.quality++;
+            int cost=UpgradeCost(next);
+            int rooms=clinic?Catalog.Rooms(next)-Catalog.Rooms(full):0;
+            string gain=school?(Catalog.Posts(next)-Catalog.Posts(full))*Catalog.PupilsPerTeacher+" seats":
+                clinic?rooms+(rooms==1?" room":" rooms"):park?"2 tiles":(Catalog.Supply(next)-Catalog.Supply(full))+" units";
+            Txt(R(x,y+237,148,24),"Expansion   "+t.quality+" / 3",14,Muted,true);
+            Txt(R(x+130,y+237,176,24),max?"At maximum":(school||funding<100?"Up to +":"+")+gain,14,White,true,2);
+            var expand=R(x,y+270,306,39);
+            if(max||cost>wallet.Money){
+                Fill(expand,Soft,9);
+                Txt(expand,max?"Fully expanded":"Expand   ·   Need "+Money(cost),14,Muted,true,1);
+            }else if(Button(expand,"Expand   ·   "+Money(cost),true)){
+                BeginRenovation();improve=true;ApplyRenovation();return;
+            }
+            if(expand.Contains(mouseUI)&&!max)tip="At full funding and staffing   ·   "+Money(Catalog.FullUpkeep(next))+" per month";
+            y+=clinic?325:311;
+            ServiceButtons(x,y+8,t);
+            if(Button(R(x,y+80,138,37),"Lot details"))showLotStats=true;
+            if(Button(R(x+146,y+80,160,37),clinic?"Patient care":"Operations")){
+                if(clinic)OpenCare();else OpenReports();
+            }
+            bool wings=!Architecture.Outdoor(t);
+            if(Button(R(x,y+125,wings?155:306,37),"Remodel"))BeginRenovation();
+            if(wings&&Button(R(x+163,y+125,143,37),"Design wings")){BeginRenovation();StartDesigner();}
         }
 
         void LocalSheet(float x,float y)

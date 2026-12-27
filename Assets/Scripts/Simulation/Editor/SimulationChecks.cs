@@ -11,6 +11,7 @@ namespace Haven
         public static void Run()
         {
             WorkforceChecks();
+            ServiceBudgets();
             EmergencyDepartment();
             ClinicVisits();
             BridgeCoverage();
@@ -31,6 +32,43 @@ namespace Haven
         static void Check(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException("Haven simulation check failed. " + message);
+        }
+
+        static void ServiceBudgets()
+        {
+            const int n=16,home=7*n+5,school=home+1;
+            var map=new Tile[n*n];
+            for(int x=2;x<12;x++)map[8*n+x].kind=Kind.Road;
+            map[home]=new Tile{kind=Kind.Homes,people=36,level=3};
+            map[school]=new Tile{kind=Kind.School,level=1};
+            map[home+2*n].kind=Kind.Power;
+            map[school+2*n].kind=Kind.Water;
+            var people=new CitizenRecord[36];
+            for(int i=0;i<people.Length;i++)people[i]=new CitizenRecord{Id=i+1,Home=home,
+                Work=i<2?school:-1,BirthDay=-(i<2?30:10)*360,Health=92,Leisure=80};
+            using var city=new CitySim(map,n,new CityState{Citizens=people});
+            Check(city.Report(school).Enrollment==34 && map[school].jobs==2,"School enrollment");
+            city.SetHiring(home+2*n,true);
+            city.SetHiring(school+2*n,true);
+            int overhead=city.Stats.Expenses-Catalog.Upkeep(map[school]);
+            map[school].serviceCut=90;
+            city.Refresh();
+            var r=city.Report(school);
+            Check(r.Crew.Positions==1 && r.Crew.Hired==1 && r.Enrollment==Catalog.PupilsPerTeacher &&
+                r.TurnedAway==34-r.Enrollment,"Teacher limit and waiting pupils");
+            Check(city.Stats.Expenses==overhead+Catalog.Upkeep(map[school]),"Staff cost after hiring");
+            city.SetHiring(school,true);
+            map[school].serviceCut=0;
+            city.Refresh();
+            Check(city.Report(school).Crew.Vacancies>0 && city.Report(school).Enrollment==r.Enrollment &&
+                Catalog.Upkeep(map[school])<Catalog.FullUpkeep(map[school]),"Vacancies do not teach or draw wages");
+            map[school].serviceCut=100;
+            city.Refresh();
+            Check(!map[home].education && map[school].jobs==0 && city.Stats.Expenses==overhead,"Closed school");
+            map[school].serviceCut=0;
+            city.Refresh();
+            city.SetHiring(school,false);
+            Check(city.Report(school).Enrollment==34,"School reopened");
         }
 
         static void WorkforceChecks()
@@ -366,7 +404,7 @@ namespace Haven
                     }
                     if(c.School>=0){
                         students++;
-                        Check(++seats[c.School]<=sim.Tiles[c.School].jobs*24,"School over capacity");
+                        Check(++seats[c.School]<=sim.Tiles[c.School].jobs*Catalog.PupilsPerTeacher,"School over capacity");
                     }
                     if(c.Work>=0||c.School>=0)commute+=c.Commute;
                     if(c.Travel>=TravelMode.Bus)riders++;

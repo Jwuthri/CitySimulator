@@ -26,7 +26,6 @@ namespace Haven
             if (clinic && site.Clinic == 0) return -1;
 
             int cx = lot % size, cy = lot / size;
-            int extra = State.Outreach ? 5 : 0;
             int closest = -1, best = int.MaxValue;
             // The building list is sorted by tile ID, which also breaks ties.
             // Inherited utility mains contribute capacity without a building.
@@ -42,8 +41,8 @@ namespace Haven
                 if (distance >= best) continue;
                 if (clinic)
                 {
-                    int radius = Catalog.Radius(candidate) + extra;
-                    if (!Catalog.InRange(dx,dy,radius)) continue;
+                    int radius = Catalog.Reach(candidate,State.Outreach);
+                    if (radius==0 || !Catalog.InRange(dx,dy,radius)) continue;
                 }
                 else if (Catalog.Supply(candidate) == 0) continue;
                 best = distance;

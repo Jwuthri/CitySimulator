@@ -280,7 +280,7 @@ namespace Haven
                 }else if(school){
                     if(reportPeriod==0){
                         Stat("Staffed classrooms",a.Staff+" / "+Catalog.JobCapacity(tiles[selected]));
-                        Stat("Enrollment",r.Enrollment+" / "+a.Staff*24);
+                        Stat("Enrollment",r.Enrollment+" / "+a.Staff*Catalog.PupilsPerTeacher);
                         Stat("Unplaced pupils",r.TurnedAway.ToString(),r.TurnedAway>0?Gold:Mint);
                         Stat("Pupils per teacher",a.Staff==0?"—":(r.Enrollment/(float)a.Staff).ToString("0.#"));
                     }
