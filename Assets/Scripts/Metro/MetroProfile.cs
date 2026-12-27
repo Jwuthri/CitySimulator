@@ -15,7 +15,8 @@ namespace Haven
             =>network>=Passengers.M && network<Passengers.R && floor<Portal+.8f;
         internal readonly int Mask;
         readonly float[] stops;
-        // Filled by the same bake that places the platform lifts and piers.
+        internal const string Obstructed="Buildings block the elevated route. Keep it underground or move the stop.";
+        // Reserve the entire width, including platforms and covered approaches.
         internal readonly HashSet<int> overhead=new HashSet<int>();
         internal readonly List<(Vector3 position,Vector3 forward,bool lift)> supports=new List<(Vector3,Vector3,bool)>();
 
@@ -27,10 +28,53 @@ namespace Haven
             }
         }
 
-        internal MetroProfile(int elevated,float[] platforms)
+        internal MetroProfile(CitySim sim,int elevated,float[] platforms,IList<Vector3> points,
+            IList<float> distance,MetroTrack local=null)
         {
             stops=platforms;
             Mask=elevated & ((1<<stops.Length)-1);
+            // Older saves may request a viaduct through a building. Lower only
+            // the affected stop, then recheck the newly formed approaches.
+            while(Mask!=0){
+                int blocked=Conflict(sim.Geometry,points,distance,local);
+                if(blocked<0)break;
+                Mask&=~(1<<blocked);
+                overhead.Clear();
+            }
+        }
+
+        int Conflict(WalkField field,IList<Vector3> p,IList<float> d,MetroTrack local)
+        {
+            int k=1;
+            for(int j=0;j<stops.Length;j++){
+                if(!Elevated(j))continue;
+                while(k<d.Count-1&&d[k]<stops[j])k++;
+                var dir=(p[k]-p[k-1]).normalized;
+                var center=p[k-1]+dir*(stops[j]-d[k-1]);
+                if(local!=null){
+                    var right=local.Right[local.Keys[j]];
+                    dir=new Vector3(-right.z,0,right.x);
+                    center=p[local.Keys[j]];
+                }
+                if(!field.RailClear(center-dir*18,center+dir*18,7.55f,overhead))return j;
+            }
+            for(k=1;k<p.Count;k++){
+                float h0=Height(d[k-1]),h1=Height(d[k]);
+                if(Max(h0,h1)<Portal)continue;
+                var a=p[k-1];var b=p[k];
+                if(Min(h0,h1)<Portal){
+                    var mouth=Vector3.Lerp(a,b,InverseLerp(h0,h1,Portal));
+                    var extension=(b-a).normalized*6.5f;
+                    if(h0<h1)a=mouth-extension;else b=mouth+extension;
+                }
+                if(field.RailClear(a,b,5.45f,overhead))continue;
+                float mid=(d[k-1]+d[k])*.5f;
+                int nearest=-1;
+                for(int j=0;j<stops.Length;j++)
+                    if(Elevated(j)&&(nearest<0||Abs(stops[j]-mid)<Abs(stops[nearest]-mid)))nearest=j;
+                return nearest;
+            }
+            return -1;
         }
         internal bool Elevated(int station)=>(Mask & (1<<station))!=0;
         internal float Platform(int station)=>Elevated(station)?Deck:Tunnel;

@@ -12,15 +12,19 @@ namespace Haven
         {
             rate=1;fastDays=false;localTime=7.92f;tilt=49;angle=-25;distance=175;
             var origin=focus;
+            const int n=240;
+            var trace=cam.gameObject.AddComponent<CameraHitchTrace>();
+            trace.Prepare(n);
             PlaceCamera();
             for(int i=0;i<90;i++)yield return null;
-            const int n=240;
+            trace.Record(0,0,distance,view,traffic.ActorGpuInputs);
             var frames=new float[n];
             int gpuFrames=0,actorPeak=0;
             int actorDraws=0,proxyDraws=0,peakDraws=0,peakProxies=0;
             int cars=0,walkers=0,through=0,peak=0,highBudget=0,active=0;
             var street=traffic.Street;
             bool pickedCar=false,pickedWalker=false;
+            trace.Begin(city,view);
             double start=Time.realtimeSinceStartupAsDouble;
             for(int i=0;i<n;i++){
                 float u=(i+1)*Mathf.PI*2/n;
@@ -28,6 +32,7 @@ namespace Haven
                 distance=175+55*Mathf.Sin(2*u);
                 PlaceCamera();
                 yield return null;
+                trace.Record(i,1000*Time.unscaledDeltaTime,distance,view,traffic.ActorGpuInputs);
                 if(traffic.ActorGpuActive){
                     gpuFrames++;
                     actorDraws+=traffic.ActorGpuDraws;
@@ -57,6 +62,8 @@ namespace Haven
                 active=Mathf.Max(active,traffic.ActiveJourneys);
             }
             double fps=n/(Time.realtimeSinceStartupAsDouble-start);
+            trace.Report();
+            Destroy(trace);
             Array.Sort(frames);
             Debug.Log($"Street load GPU supported {traffic.ActorGpuSupported}, active {gpuFrames}/{n} frames, peak inputs {actorPeak}");
             // Count RenderMeshIndirect calls, including conservative LOD

@@ -1,17 +1,31 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using static UnityEngine.Mathf;
 using static Haven.Grid;
 
 namespace Haven
 {
+    public sealed partial class CitySim
+    {
+        // Walking and construction share the survey's cell index, including
+        // buildings whose owning lot is several streets from the track.
+        WalkField field;
+        internal WalkField Geometry {
+            get {
+                var source=RealRegion.Active?RealRegion.Current:null;
+                if(field==null||!field.Matches(Tiles,source))field=new WalkField(Tiles,source);
+                return field;
+            }
+        }
+    }
+
     // Main-thread queries on an immutable survey. Index by intersected cells
     // instead of owner address: a large building often spans many city blocks.
     // Demolitions and new local parcels are read from the live lot array.
     internal sealed partial class WalkField
     {
         const float Radius=.44f;
-        const float R2=Radius*Radius;
         readonly Tile[] map;
         readonly RealRegion region;
         readonly int[] starts,entries,seen;
@@ -64,7 +78,7 @@ namespace Haven
 
         // Crossing + endpoint distances are the exact capsule/edge test
         // in 2D, including parallel segments and zero-length point queries.
-        static bool Touch(Vector3 a,Vector3 b,Vector3 u,Vector3 v)
+        static bool Touch(Vector3 a,Vector3 b,Vector3 u,Vector3 v,float r2)
         {
             float x=b.x-a.x,z=b.z-a.z,dx=v.x-u.x,dz=v.z-u.z;
             float r=u.x-a.x,s=u.z-a.z,d=x*dz-z*dx;
@@ -72,11 +86,11 @@ namespace Haven
                 float t=(r*dz-s*dx)/d,q=(r*z-s*x)/d;
                 if(t>=0&&t<=1&&q>=0&&q<=1)return true;
             }
-            return Distance2(a,u,v)<=R2||Distance2(b,u,v)<=R2||
-                Distance2(u,a,b)<=R2||Distance2(v,a,b)<=R2;
+            return Distance2(a,u,v)<=r2||Distance2(b,u,v)<=r2||
+                Distance2(u,a,b)<=r2||Distance2(v,a,b)<=r2;
         }
 
-        static bool Hit(MapFeature f,Vector3 a,Vector3 b,float x0,float z0,float x1,float z1)
+        static bool Hit(MapFeature f,Vector3 a,Vector3 b,float x0,float z0,float x1,float z1,float r2)
         {
             // Survey rings use even/odd fill, so courtyards are free space.
             bool inside=false;
@@ -89,7 +103,7 @@ namespace Haven
                 for(int i=start;i<end;i++){
                     var v=p[i];
                     if((u.z>a.z)!=(v.z>a.z)&&a.x<u.x+(a.z-u.z)*(v.x-u.x)/(v.z-u.z))inside=!inside;
-                    if(!(u.x<x0&&v.x<x0||u.z<z0&&v.z<z0||u.x>x1&&v.x>x1||u.z>z1&&v.z>z1)&&Touch(a,b,u,v))return true;
+                    if(!(u.x<x0&&v.x<x0||u.z<z0&&v.z<z0||u.x>x1&&v.x>x1||u.z>z1&&v.z>z1)&&Touch(a,b,u,v,r2))return true;
                     u=v;
                 }
             }
@@ -201,10 +215,16 @@ namespace Haven
             }
         }
 
-        bool FreePiece(Vector3 a,Vector3 b)
+        internal bool RailClear(Vector3 a,Vector3 b,float radius,HashSet<int> overhead)
         {
-            float x0=Min(a.x,b.x)-Radius,z0=Min(a.z,b.z)-Radius;
-            float x1=Max(a.x,b.x)+Radius,z1=Max(a.z,b.z)+Radius;
+            a.y=b.y=MetroProfile.Deck;
+            return !Monument(a,b)&&FreePiece(a,b,radius,overhead);
+        }
+
+        bool FreePiece(Vector3 a,Vector3 b,float radius=Radius,HashSet<int> overhead=null)
+        {
+            float x0=Min(a.x,b.x)-radius,z0=Min(a.z,b.z)-radius;
+            float x1=Max(a.x,b.x)+radius,z1=Max(a.z,b.z)+radius;
             int xMin=Cell(x0),xMax=Cell(x1),zMin=Cell(z0),zMax=Cell(z1);
             int visit=unchecked(++stamp);
             if(visit==0&&seen!=null){Array.Clear(seen,0,seen.Length);visit=++stamp;}
@@ -214,29 +234,35 @@ namespace Haven
                 ref var tile=ref map[id];
                 // A direct visibility shortcut must not bypass a bridge and
                 // cut across open water. Surveyed roads have independent paths.
-                if(region==null&&tile.land==Land.Sea&&tile.kind!=Kind.Road&&
+                if(overhead==null&&region==null&&tile.land==Land.Sea&&tile.kind!=Kind.Road&&
                     Box(a,b,x*Size,z*Size,Size*.5f,Size*.5f))return false;
                 // Include every reserved wing, construction site and child
                 // of a multi-lot footprint, even when the owner is elsewhere.
-                if(!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
-                    Box(a,b,x*Size,z*Size,Size*.5f+Radius,Size*.5f+Radius))return false;
-                if(!tile.mapped&&!prepared[id]){
-                    prepared[id]=true;
-                    if(tile.kind==Kind.Road)PrepareStreet(id,x,z);
-                    else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&
-                        tile.lotParent==0&&tile.land!=Land.Sea)PrepareGrove(id,x,z,tile.land);
+                if(overhead!=null){
+                    if(!Box(a,b,x*Size,z*Size,Size*.5f+radius,Size*.5f+radius))continue;
+                    if(Bay.Protected(id)||!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0))return false;
+                    overhead.Add(id);
+                }else{
+                    if(!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
+                        Box(a,b,x*Size,z*Size,Size*.5f+Radius,Size*.5f+Radius))return false;
+                    if(!tile.mapped&&!prepared[id]){
+                        prepared[id]=true;
+                        if(tile.kind==Kind.Road)PrepareStreet(id,x,z);
+                        else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&
+                            tile.lotParent==0&&tile.land!=Land.Sea)PrepareGrove(id,x,z,tile.land);
+                    }
+                    if(streetHeads[id]!=0&&TransitObstacle(streetHeads[id],a,b))return false;
                 }
-                if(streetHeads[id]!=0&&TransitObstacle(streetHeads[id],a,b))return false;
                 if(starts==null)continue;
                 for(int k=starts[id];k<starts[id+1];k++){
                     int index=entries[k];
                     if(seen[index]==visit)continue;
                     seen[index]=visit;
                     var f=buildings[index];
-                    if(!map[f.tile].mapped||f.minHeight>Max(a.y,b.y)+2.05f)continue;
+                    if(!map[f.tile].mapped||f.minHeight>(overhead!=null?MetroProfile.Deck+5:Max(a.y,b.y)+2.05f))continue;
                     var lo=f.pickBounds.min;var hi=f.pickBounds.max;
                     if(lo.x>x1||hi.x<x0||lo.z>z1||hi.z<z0)continue;
-                    if(Hit(f,a,b,x0,z0,x1,z1))return false;
+                    if(Hit(f,a,b,x0,z0,x1,z1,radius*radius))return false;
                 }
             }
             return true;

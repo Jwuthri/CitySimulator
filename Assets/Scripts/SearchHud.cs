@@ -168,7 +168,10 @@ namespace Haven
                 else Icon(24,354,bar.center.y,17,Muted);
             }
             if(!typing){
-                if(draw&&query!=null)Txt(R(62,bar.y,268,44),searchText+"   ·   "+results.Count,15,White);
+                if(draw&&query!=null){
+                    Txt(R(62,bar.y,210,44),searchText,15,White);
+                    Txt(R(274,bar.y,59,44),results.Count.ToString("N0"),14,Mint,true,2);
+                }
                 return;
             }
             if(searchStyle==null){

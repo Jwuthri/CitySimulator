@@ -10,8 +10,7 @@ namespace Haven
         WalkField walking;
         WalkField Walking()
         {
-            var source=RealRegion.Active?RealRegion.Current:null;
-            if(walking==null||!walking.Matches(tiles,source))walking=new WalkField(tiles,source);
+            walking=sim.Geometry;
             walking.Revision(FastRouteRevision,rail,buses,traffic,metro);
             return walking;
         }

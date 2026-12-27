@@ -203,6 +203,7 @@ namespace Haven
                 if(Array.IndexOf(DayLengths,saved)>=0)dayMinutes=saved;
             }
             InitHud();
+            StartLiveSearch();
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStats")>=0)StartCounting();
             InitSound();
             if(greenTest){
@@ -298,6 +299,7 @@ namespace Haven
             goalDistance=395;goalAngle=-31;goalTilt=33;
         }
         void OnDestroy(){
+            StopLiveSearch();
             StopTranslation();
             EndReplayCamera();
             eventView?.Dispose();
@@ -331,6 +333,7 @@ namespace Haven
             if(ReplayMidnight(dt))return;
             FinishMidnight();
             if(!diagnostic&&preparing==0){if(!SearchKeys())Keys();Control(dt);}
+            PollLiveSearch();
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
             if(!TourJourney)TickClock(Min(.1f,dt+heldSeconds),streamDays);

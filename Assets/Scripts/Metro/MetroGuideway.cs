@@ -21,7 +21,6 @@ namespace Haven
             if(surface&&profile.Mask==0)return;
             if(surface){
                 tint.a=0;
-                profile.overhead.Clear();
                 profile.supports.Clear();
             }
             int last=points.Count-1;
@@ -51,8 +50,6 @@ namespace Haven
                     var mid=(a+b)*.5f;
                     int x=RoundToInt(mid.x/Grid.Size),z=RoundToInt(mid.z/Grid.Size);
                     if(Grid.Inside(x,z)&&tiles.Length==Grid.Count){
-                        int tile=Grid.Index(x,z);
-                        profile.overhead.Add(tile);
                         if(start>=nextPier && !Streets.Intersection(Streets.Links(tiles,x,z))){
                             var dir=Forward((r+s).normalized);
                             Pier(g,mid,dir,tint);

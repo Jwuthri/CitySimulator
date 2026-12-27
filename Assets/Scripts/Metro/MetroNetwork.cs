@@ -210,7 +210,8 @@ namespace Haven
                 if(!same){
                     var centers=new Vector3[l.stops.Length];
                     for(int j=0;j<centers.Length;j++)centers[j]=Center(l.stops[j]);
-                    l.track=new MetroTrack(centers,l.elevated);
+                    l.track=new MetroTrack(sim,centers,l.elevated);
+                    l.elevated=l.track.Profile.Mask;
                 }
                 sim.State.MetroCost+=l.Cost;
                 sim.MetroHeadways[index]=l.Headway;

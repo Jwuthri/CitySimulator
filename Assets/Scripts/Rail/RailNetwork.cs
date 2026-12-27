@@ -121,7 +121,8 @@ namespace Haven
                     if(!line.Broken && line.stops.Length>=2){
                         var platforms=new float[line.stops.Length];
                         for(int j=0;j<platforms.Length;j++)platforms[j]=TrainCenter(i,path.station[j]);
-                        path.profile=new MetroProfile(line.elevated,platforms);
+                        path.profile=new MetroProfile(sim,line.elevated,platforms,path.nodes,path.metres);
+                        line.elevated=path.profile.Mask;
                     }
                     foreach(int stop in line.stops)railClearance.Add(stop);
                 }else if(!line.Broken&&line.stops.Length>=2){

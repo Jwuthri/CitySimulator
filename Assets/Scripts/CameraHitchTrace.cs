@@ -82,7 +82,7 @@ namespace Haven
         // Keep all output, formatting and sorting outside both timed passes.
         internal void Report(){
             var times=new double[length];
-            for(int pass=0;pass<cities.Length;pass++){
+            for(int pass=0;pass<offset/length;pass++){
                 int first=pass*length,worst=first,peakEngine=first;
                 int slow=0,stalls=0,focus=0,missing=0,unfocused=0,gc=0;
                 for(int i=first;i<first+length;i++){

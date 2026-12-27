@@ -13,7 +13,7 @@ namespace Haven
             public string question="",backend="",model="",baseUrl="",build="";
             public int minute=0,limit=0;
         }
-        [Serializable] class Hit {
+        [Serializable] internal class Hit {
             public string type,name,job,activity;
             public int id,age,lot;
             public bool traveling;
