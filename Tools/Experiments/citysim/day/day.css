@@ -384,3 +384,8 @@ tr.pick {
 #policy .highlight button {
   margin-top: 12px;
 }
+@media (max-width: 520px) {
+  header > div:has(a[href="/control"]) a:not([href="/control"]) {
+    display: none;
+  }
+}

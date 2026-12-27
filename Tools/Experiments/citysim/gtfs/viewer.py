@@ -1,4 +1,4 @@
-"""Local, read-only network explorer for the pinned timetable."""
+"""Local network explorer and planning controls for the pinned timetable."""
 
 import csv
 import gzip
@@ -173,6 +173,34 @@ def serve(network, port=8765, launch=False):
         return TrafficView(network, root / "streets")
 
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            # The only mutation allowed by the viewer is a same-origin lab command.
+            from ..planning.viewer import command
+
+            try:
+                origin = f"http://127.0.0.1:{self.server.server_port}"
+                if (
+                    self.path != "/control-action"
+                    or self.headers.get("Origin") != origin
+                    or "http://" + self.headers.get("Host", "") != origin
+                    or self.headers.get_content_type() != "application/json"
+                ):
+                    self.send_error(403)
+                    return
+                size = int(self.headers.get("Content-Length", "-1"))
+                if not 0 < size <= 2048:
+                    raise ValueError("Invalid command size")
+                data = command(root / "planning", json.loads(self.rfile.read(size)))
+                self.send_response(200)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                self.send_response(400)
+                data = {"error": str(exc)}
+            content = json.dumps(data).encode()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
         def do_GET(self):
             url = urlparse(self.path)
             mimetype = "application/json; charset=utf-8"
@@ -182,6 +210,26 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path in ("/control", "/control.js", "/control.css"):
+                    filename, mimetype = {
+                        "/control": ("control.html", "text/html"),
+                        "/control.js": ("control.js", "application/javascript"),
+                        "/control.css": ("control.css", "text/css"),
+                    }[url.path]
+                    body = (Path(__file__).parent.parent / "planning" / filename).read_bytes()
+                    mimetype += "; charset=utf-8"
+                elif url.path in ("/control-data", "/control-map", "/control-person"):
+                    from ..planning.viewer import geography, person, status
+
+                    args = {k: v[0] for k, v in parse_qs(url.query).items()}
+                    if url.path == "/control-map":
+                        payload = geography(root)
+                    elif url.path == "/control-person":
+                        payload = person(root / "planning", args)
+                    else:
+                        payload = status(root / "planning", network.meta["sha256"], args)
+                    body = gzip.compress(json.dumps(payload, allow_nan=False).encode(), compresslevel=2)
+                    zipped = True
                 elif url.path in ("/rail", "/rail.js", "/rail.css"):
                     filename, mimetype = {
                         "/rail": ("rail.html", "text/html"),

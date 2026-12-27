@@ -50,7 +50,7 @@ def _enter(head, after, times, row, i):
         after[prev] = i
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def replay(g, order, rank, following, cap, weight, grace, legs, first, last, depart, scheduled):
     count = len(first)
     head = np.full(len(g), -1, np.int32)

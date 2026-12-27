@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paris commute lab · Tidehaven</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/control.css">
+<header><div class="frame row">
+<a class="brand" href="/control"><span>↗</span>Tidehaven <em>/</em> Control center</a>
+<a href="/">Transit</a><a href="/day">Day lab</a><a href="/rail">Rail agents</a>
+</div></header>
+<main class="frame">
+<div class="row hero"><div class="grow"><small>ÎLE-DE-FRANCE &nbsp; / &nbsp; TRANSPORT PLANNING</small>
+<h1>Paris commute lab</h1><div id="intro">Connecting to the local simulator…</div></div>
+<div class="buttons"><select id="archive" aria-label="Experiment archive" hidden></select><button id="replay" hidden>▷ Replay</button><button id="start" class="primary">＋ New search</button></div></div>
+<div id="error" hidden role="alert"></div>
+<section class="run panel" id="run" hidden>
+<div class="row"><div id="live"></div><strong id="phase" class="grow"></strong>
+<div class="buttons"><span id="progress"></span><button id="pause" hidden>Pause</button><button id="stop" hidden>Stop</button></div></div>
+<div class="track"><div id="fill"></div></div>
+<div class="row log"><div id="message" class="grow" role="status"></div><button class="link" id="journal">Activity log ↗</button></div>
+<div id="agents"></div>
+</section>
+<div id="study" hidden>
+<div class="row titlebar"><div class="grow"><small id="selection"></small><h2 id="plan"></h2></div>
+<div class="buttons"><select id="package" aria-label="Portfolio"></select><select id="scenario" aria-label="Test scenario"></select></div></div>
+<div id="kpis"></div>
+<div class="split">
+<section class="panel geo">
+<div class="row"><h3 class="grow">Regional impact</h3><div class="switch"><button id="network" class="on">Projects</button><button id="impact">Time saved</button></div></div>
+<div id="map"><canvas id="canvas" aria-label="Regional map of transport projects and estimated time saved by home department"></canvas><div id="mapbuttons"><button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button><button id="reset" aria-label="Reset map">⌂</button></div><div id="tip" hidden></div></div>
+<div id="legend"></div>
+</section>
+<section class="panel basket"><div class="row"><h3 class="grow">Investment mix</h3><span id="count"></span></div><div id="budget"></div><div id="items"></div><div id="why"></div></section>
+</div>
+<nav><button class="on" data-tab="search">Agent search</button><button data-tab="tests">Scenario tests</button><button data-tab="riders">Journeys</button><button data-tab="method">Assumptions</button></nav>
+<section id="search"><div class="split">
+<div class="panel"><h3>Portfolio ranking</h3><p>Choose a package to inspect its projects and outcomes.</p><div id="ranking"></div></div>
+<div class="panel"><h3>Learning across rounds</h3><p>Each dot is a completed package. The line follows the best score so far.</p><div id="chart"></div><div id="learning"></div></div></div></section>
+<section id="tests" hidden><div class="panel"><div id="confidence"></div><div id="stress"></div></div><div class="split"><div class="panel"><h3>Service quality</h3><div id="quality"></div></div><div class="panel"><h3>By home department</h3><div id="areas"></div></div></div></section>
+<section id="riders" hidden><div class="panel"><h3>One journey on the reference weekday</h3><p>Choose an example near the middle of its group or enter a representative journey ID. Each request represents five journeys. Morning and return IDs are separate.</p>
+<form id="inspect" class="buttons"><select id="window" aria-label="Direction"><option value="am">Morning</option><option value="pm">Return</option></select><input type="number" id="person" min="0" placeholder="Journey ID" aria-label="Journey ID"><button>Inspect</button><button type="button" id="gain">Faster example</button><button type="button" id="loss">Slower example</button></form><div id="persondata"></div></div></section>
+<section class="panel prose" id="method" hidden>
+<h3>What is being optimized?</h3>
+<p>Minimize travel time across the morning and return commutes of Paris and suburban transit riders. Each package faces a matched unchanged network on the same service date with the same passengers. Net hours saved include walking and waiting. Each unserved request is assigned four hours. Scenario tests show the effect of changing that to three or five hours.</p>
+<h3>Project costs and service</h3>
+<p>These are illustrative five-year allowances in millions of euros, including operations. The experiment compares weekday and weekend commutes. It does not project five years of urban development or verify project costs, tracks, fleet availability or engineering feasibility.</p>
+<div id="costs"></div>
+<p>Vehicle capacity rises 50% for buses and 25% for other modes. Extra trips run midway through alternating 2–30 minute gaps on identical stopping patterns during 06:00–10:00 and 16:00–20:00. Priority reduces bus segment running time by 12%. A new rail stop adds 60 seconds to each matching run. Each line gets at most one design.</p>
+<h3>Population and behavior</h3><p id="sources"></p><p>Paths come from the regional weekday model. People retain their lines and platforms and take the first feasible departure, including any new runs. The station alternatives use re-planned weekday paths for affected requests. The queue replays capacity, missed transfers and retries. Saturday is a 45% commuter sample on Saturday service, excluding leisure demand. The model holds car routes and mode choices fixed. The map shows representative stop sequences, not construction alignments.</p>
+<h3>Selection and validation</h3>
+<p>Four search policies mutate and combine previous packages. A shared regression model forecasts the score using individual projects and project overlap. Scores give 65% weight to mean hours saved and 35% to the weakest of three search scenarios. A net loss in either Paris or the suburbs in its worst case is also deducted.</p>
+<p>The three leaders face an unseen Saturday and fresh weekday stress draws. The highest-ranked positive score qualifies if Paris and the suburbs each avoid a net loss across every test and the lower confidence limit for mean stress savings is positive. Otherwise, keep existing service. Department and individual losses can still occur.</p>
+<p>Stress draws independently resample commuters with Poisson weights, add 1–20% suburban demand, reduce rail and metro capacity by 5–20%, and vary wet and dry schedules. The 95% Student interval describes the mean across these model draws only. It excludes uncertainty about project costs, assumptions and real-world forecast accuracy.</p>
+</section>
+</div>
+<footer>Hypothetical investments · <a href="https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites">Île-de-France Mobilités</a> · <a href="https://www.insee.fr/fr/statistiques/8589904">INSEE</a> · Etalab boundaries · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></footer>
+</main>
+<dialog id="settings"><form id="launch"><h2>Start a new search</h2><p>Keep existing results in the archive. A regional search can take several minutes of CPU time.</p>
+<label>Budget in € millions<input id="money" type="number" min="50" max="500" value="500" required></label>
+<label>Rounds of four packages<input id="rounds" type="number" min="1" max="20" value="4" required></label>
+<label>Independent stress draws<input id="repeats" type="number" min="4" max="40" value="8" required></label>
+<label>Parallel workers<input id="workers" type="number" min="1" max="6" value="4" required></label>
+<label>Experiment seed<input id="seed" type="number" min="0" max="9999999" value="411" required></label>
+<div class="buttons"><button type="button" data-close>Cancel</button><button class="primary">Run experiments</button></div></form></dialog>
+<dialog id="events"><div class="row"><h2 class="grow">Activity log</h2><button data-close>Close</button></div><div id="history"></div></dialog>
+<script src="/control.js"></script>
+</html>
