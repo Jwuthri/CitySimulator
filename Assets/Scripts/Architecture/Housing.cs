@@ -141,11 +141,13 @@ namespace Haven
             var e = V(x+hw,y,z-hd);
             var r = V(x-w*.23f,y+rise,z);
             var s = V(x+w*.23f,y+rise,z);
-            var shade=Shade(tile,.76f);
-            g.Quad(a,r,s,e,shade,tile,tile,shade);
-            g.Quad(b,c,s,r,shade,shade,tile,tile);
-            g.Tri(a,b,r,shade,shade,tile);
-            g.Tri(s,c,e,tile,shade,shade);
+            var surface=tile;
+            if(g.urbanSurfaces)surface.a=12;
+            var shade=Shade(surface,.76f);
+            g.Quad(a,r,s,e,shade,surface,surface,shade);
+            g.Quad(b,c,s,r,shade,shade,surface,surface);
+            g.Tri(a,b,r,shade,shade,surface);
+            g.Tri(s,c,e,surface,shade,shade);
             B(x,y-.08f,z,w+.71f,.18f,d+.71f,Shade(tile,.86f));
             if (Fine){
                 g.Beam(r,s,.17f,tile);

@@ -29,7 +29,11 @@ namespace Haven
             if(!CustomModel(t)){
                 if(t.lotWidth!=0 && Grid.Zoned(t.kind) && t.design!=0 && !Catalog.Mixed(t))
                     g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);
-                DrawModel(g,t,seed);g.scale=Vector3.one;
+                if(g.streetLibrary!=null && t.build==0 && !Catalog.Mixed(t) &&
+                    (t.kind==Kind.Homes || t.kind==Kind.Shops))
+                    site.StreetExterior(t.kind==Kind.Homes);
+                else DrawModel(g,t,seed);
+                g.scale=Vector3.one;
                 return;
             }
             if(t.build>0 && Catalog.Stage(t)<3){

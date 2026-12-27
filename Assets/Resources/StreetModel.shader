@@ -1,0 +1,137 @@
+Shader "Haven/StreetModel" {
+Properties {
+    _BaseMap ("Albedo", 2D)="white"{}
+    _SurfaceMap ("Normal XY, roughness, metal", 2D)="white"{}
+    _Kind ("Vehicle, resident, building", Float)=0
+    _Height ("Height", Float)=1
+    _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
+    _Arms ("Swing by side", Vector)=(1,1,0,0)
+    _Studio ("Portrait", Float)=0
+}
+SubShader {
+    Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+    CGINCLUDE
+    #include "UnityCG.cginc"
+    float4 _Stride, _Arms;
+    float _Height, _Kind, _Studio;
+
+    // The source figures stand at rest. Bend the forward knee on the
+    // recovery step, with a planted sole on the opposite side.
+    void pose(inout float4 posLocal, inout float3 normal){
+        if(_Stride.z<.5)return;
+        float y=posLocal.y/_Height;
+        float side=clamp(posLocal.x/(_Height*.026),-1,1);
+        float leg=1-smoothstep(.06,.54,y);
+        float swing=side*_Stride.x;
+        float lift=max(0,-side*_Stride.y);
+        float knee=saturate(1-abs(y-.27)*4.4);
+        float shoulder=smoothstep(.52,.81,y)*(1-smoothstep(.83,.97,y));
+        float arm=smoothstep(.088,.136,abs(posLocal.x)/_Height)*(1-smoothstep(.39,.81,y));
+        arm*=posLocal.x>0?_Arms.x:_Arms.y;
+        leg*=1-arm;
+        posLocal.z+=_Stride.w*(leg*swing+.31*knee*lift-.57*arm*swing-.09*shoulder*swing);
+        posLocal.y+=_Height*(.046*lift*leg+.014*arm*swing*swing+.012*_Stride.y*_Stride.y*(1-leg));
+        posLocal.x+=_Height*(.011*_Stride.y*(1-leg)-.023*side*leg);
+        float angle=.35*swing*(leg-arm);
+        normal.yz=normalize(float3(normal.y-angle*normal.z,normal.z+angle*normal.y,.0001)).xy*length(normal.yz);
+    }
+    ENDCG
+    Pass {
+        Tags { "LightMode"="ForwardBase" }
+        CGPROGRAM
+        #pragma target 3.5
+        #pragma vertex vert
+        #pragma fragment frag
+        #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
+        #pragma multi_compile_instancing
+        #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
+        #include "AutoLight.cginc"
+        #include "Harbor.cginc"
+        #include "Follow.cginc"
+        #include "StreetReflection.cginc"
+        sampler2D _BaseMap, _SurfaceMap;
+        struct v2f {
+            float4 pos:SV_POSITION;
+            float3 wp:TEXCOORD0;
+            float2 uv:TEXCOORD1;
+            half3 n:TEXCOORD2;
+            half4 t:TEXCOORD3;
+            SHADOW_COORDS(4)
+            float height:TEXCOORD5;
+        };
+        v2f vert(appdata_full v){
+            UNITY_SETUP_INSTANCE_ID(v);
+            pose(v.vertex,v.normal);
+            v2f o;
+            o.pos=UnityObjectToClipPos(v.vertex);
+            o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+            o.uv=v.texcoord.xy;
+            o.height=v.vertex.y;
+            o.n=UnityObjectToWorldNormal(v.normal);
+            o.t=half4(UnityObjectToWorldDir(v.tangent.xyz),v.tangent.w*unity_WorldTransformParams.w);
+            TRANSFER_SHADOW(o)
+            return o;
+        }
+        half4 frag(v2f i):SV_Target {
+            if(_Studio<.5)FollowCutout(i.wp,i.pos.xy);
+            half3 base=tex2D(_BaseMap,i.uv).rgb;
+            half4 packed=tex2D(_SurfaceMap,i.uv);
+            half2 xy=(packed.rg*2-1)*.82h;
+            half3 n=normalize(i.n*sqrt(saturate(1-dot(xy,xy)))+i.t.xyz*xy.x+cross(i.n,i.t.xyz)*i.t.w*xy.y);
+            half3 view=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+            half3 sunDir=_Studio>.5?normalize(half3(-.45,.74,-.56)):_WorldSpaceLightPos0.xyz;
+            half light=saturate(dot(n,sunDir))*(_Studio>.5?1:SHADOW_ATTENUATION(i));
+            half night=_Studio>.5?0:_Night;
+            half dusk=_Studio>.5?0:_Dusk;
+            half ambient=saturate(.54h+.46h*n.y);
+            half3 sky=lerp(half3(.32,.31,.30),half3(.79,.85,.94),ambient);
+            half3 direct=lerp(half3(.57,.51,.435),half3(.81,.39,.16),dusk)*light;
+            half3 lit=lerp(sky+direct,sky*half3(.22,.32,.50)+.08*light,night);
+            half3 color=base*lit;
+            half rough=clamp(packed.b,.15h,1);
+            half metal=packed.a;
+            half3 ray=reflect(-view,n);
+            half fresnel=pow(1-saturate(dot(view,n)),4);
+            half shine=1-rough;
+            bool car=_Kind<.5;
+            bool wall=_Kind>1.5;
+            if(car)shine=max(.36h,shine);
+            half spec=pow(saturate(dot(sunDir,ray)),lerp(8,184,shine*shine));
+            half3 response=lerp(half3(.052,.052,.052),base,metal);
+            color+=spec*light*(.1h+shine*1.9h)*(.2h+response)*(1-night);
+            if(car || wall){
+                half3 reflection=streetReflection(ray,i.height,.025h+.17h*rough);
+                color+=reflection*(response+.44h*fresnel)*shine*(1-.82h*night);
+                if(wall){
+                    half window=saturate((.54h-rough)*5)*saturate((.5h-base.r)*4);
+                    half room=frac(sin(dot(floor(i.wp/float3(2.8,3.2,2.8)),float3(37.1,61.5,17.3)))*812.5);
+                    color+=window*night*step(.49h,room)*half3(.78,.54,.32);
+                }
+            }
+            color*=lerp(.69h,1,saturate(i.height/(wall?1.45:.28)));
+            if(_Studio>.5)return half4(color,1);
+            return half4(haze(planning(color,i.wp),i.wp),1);
+        }
+        ENDCG
+    }
+    Pass {
+        Tags { "LightMode"="ShadowCaster" }
+        CGPROGRAM
+        #pragma target 3.5
+        #pragma vertex vert
+        #pragma fragment frag
+        #pragma multi_compile_shadowcaster
+        #pragma multi_compile_instancing
+        struct output { V2F_SHADOW_CASTER; };
+        output vert(appdata_full v){
+            UNITY_SETUP_INSTANCE_ID(v);
+            pose(v.vertex,v.normal);
+            output o;
+            TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+            return o;
+        }
+        float4 frag(output i):SV_Target { SHADOW_CASTER_FRAGMENT(i) }
+        ENDCG
+    }
+}
+}

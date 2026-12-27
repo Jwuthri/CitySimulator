@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 namespace Haven
 {
     // Workers append flat-shaded faces directly into one set of chunk buffers.
-    public sealed class Geo
+    public sealed partial class Geo
     {
         public Vector3 origin;
         public Vector3 scale=Vector3.one;
@@ -81,7 +81,7 @@ namespace Haven
             return y;
         }
         public static Color32 C(int hex,byte glow=0) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,glow);
-        public void Clear() { urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
+        public void Clear() { layerLots?.Clear(); streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
         Vector3 P(Vector3 p) {
             p=Vector3.Scale(p,scale);
             return new Vector3(origin.x+p.x*cosine+p.z*sine, origin.y+p.y, origin.z+p.z*cosine-p.x*sine);
@@ -111,6 +111,15 @@ namespace Haven
             colors.Add(ca);colors.Add(cb);colors.Add(cc);colors.Add(cd);
             indices.Add(i);indices.Add(i+1);indices.Add(i+2);
             indices.Add(i);indices.Add(i+2);indices.Add(i+3);
+        }
+        // Smooth shared corners inside a curved pane, never across its gasket.
+        internal void SmoothPanel(int start){
+            var sums=new Dictionary<Vector3,Vector3>();
+            for(int i=start;i<Count;i++){
+                sums.TryGetValue(verts[i],out var sum);
+                sums[verts[i]]=sum+normals[i];
+            }
+            for(int i=start;i<Count;i++)normals[i]=sums[verts[i]].normalized;
         }
         // Adjacent quads share a ring position but keep separate vertex colors.
         // Round just the sides so cuffs, hems and neckline keep a crisp edge.
@@ -320,8 +329,18 @@ namespace Haven
                 colors[i]=new Color32((byte)((finish-7)*32),c.a,c.b,(byte)(8+k));
             }
         }
-        internal DistrictUpload PrepareDistrict()=>verts.Count>65534&&!urbanSurfaces
-            ?new DistrictUpload(verts,normals,colors,indices):default;
+        // A surveyed facade can span multiple grid cells. Every vertex of
+        // that building samples the same simulation address in data views.
+        List<float> layerLots;
+        internal void MarkFeature(MapFeature f){
+            layerLots??=new List<float>(4096);
+            // Negative tags distinguish road strips and park polygons from
+            // other scenery. Zero is reserved for procedural grid geometry.
+            float owner=f.type==1?f.tile+1:f.type==2?-2:f.type==3?-3:-1;
+            while(layerLots.Count<verts.Count)layerLots.Add(owner);
+        }
+        internal DistrictUpload PrepareDistrict()=>!urbanSurfaces && (verts.Count>65534 || layerLots?.Count>0)
+            ?new DistrictUpload(verts,normals,colors,indices,lots:layerLots):default;
         public Mesh Bake(){ Mesh mesh=new Mesh(); Write(mesh); return mesh; }
         public void Write(Mesh mesh)
         {

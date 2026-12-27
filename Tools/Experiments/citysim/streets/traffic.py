@@ -76,7 +76,7 @@ class Streets:
     """One immutable background plus a daily assignment of people choosing car.
     A shadow control observes congestion but doesn't contribute any new traffic."""
 
-    def __init__(self, w, folder=ROOT, cycle=80):
+    def __init__(self, w, folder=ROOT, cycle=80, *, profile=None):
         self.p = w.p
         self.cycle = cycle
         self.meta = json.loads((folder / "paths.json").read_text())
@@ -95,12 +95,26 @@ class Streets:
         d = self.d = read(folder / "driving.npz")
         if not np.all(d.ok):
             raise ValueError("Unroutable vehicle trips. Check network connectivity.")
+        self.capacity = 1.0
+        self.reference = None
+        self.profile = None
+        if profile is not None:
+            from .calibration.profile import apply
+
+            apply(profile, self, w)
         self.n = n = len(d.depart)
         self.time = w.menu.depart[:, CAR].copy()
         # Drive non-interacting probes through the same queues once. No
         # synthetic demand is reassigned to transit in the control.
         self.base, self.volume, self.area = assign(
-            self.roads, d, d.row, np.r_[d.depart, self.time], w.weight, cycle, active=n
+            self.roads,
+            d,
+            d.row,
+            np.r_[d.depart, self.time],
+            w.weight,
+            cycle,
+            active=n,
+            capacity=self.capacity,
         )
         self.control = False
 
@@ -111,22 +125,37 @@ class Streets:
         drivers = np.flatnonzero(chosen == CAR)
         starts = self.time[drivers]
         ids = n + drivers
-        shift_graph = None
+        shift_graph = self.reference
         duration = self.base[ids]
         diff = np.zeros(n, dtype="i4")
         lag = np.zeros(len(w.lines), dtype="i4")
         volume, area = self.volume, self.area
         if len(ids) and not self.control:
             times, volume, area = assign(
-                self.roads, d, np.r_[d.row[:n], d.row[ids]], np.r_[d.depart, starts], weight, self.cycle
+                self.roads,
+                d,
+                np.r_[d.row[:n], d.row[ids]],
+                np.r_[d.depart, starts],
+                weight,
+                self.cycle,
+                capacity=self.capacity,
             )
             duration = times[n:]
             diff = times[:n] - self.base[:n]
             b = self.bus
             shift_graph = shift(
-                w.p.graph, w.ix[0], b.key, b.path, b.ptr, self.roads.bus, area - self.area
+                w.p.graph if self.reference is None else self.reference,
+                w.ix[0],
+                b.key,
+                b.path,
+                b.ptr,
+                self.roads.bus,
+                area - self.area,
             )
-            lag = shift_graph[:, 1] - w.p.graph[:, 1]
+            # The bus impact is relative to the same fitted baseline. Count
+            # existing bus timing corrections in both passenger replays.
+            reference = w.p.graph if self.reference is None else self.reference
+            lag = shift_graph[:, 1] - reference[:, 1]
         result = board(w, chosen, shift_graph)
         result[0][drivers] = starts + duration + 480
         if capture:

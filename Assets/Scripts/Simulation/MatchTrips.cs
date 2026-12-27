@@ -76,9 +76,9 @@ namespace Haven
         void AllocateSlots(VenueEvent e){
             gateSlots.Clear();
             int arrive=e.Gates,leave=e.End;
-            for(int i=0;i<e.attendance;i++){
-                while(arrive<e.start&&e.Entered(arrive)<=i)arrive++;
-                while(leave<e.End+30&&e.attendance-e.Inside(leave)<=i)leave++;
+            for(int i=0;i<e.demand;i++){
+                while(arrive<e.start&&e.Forecast(arrive-e.Gates,45)<=i)arrive++;
+                while(leave<e.End+30&&e.Forecast(leave-e.End,30)<=i)leave++;
                 int j=(int)(Geo.Hash((uint)(e.Seed+i))%(uint)(i+1));
                 gateSlots.Add(new MatchTrip{lot=e.lot,arrive=(ushort)arrive,leave=(ushort)leave});
                 var swap=gateSlots[j];gateSlots[j]=gateSlots[i];gateSlots[i]=swap;
@@ -87,13 +87,13 @@ namespace Haven
         int MatchDistance(int home,int lot)=>Abs(home%size-lot%size)+Abs(home/size-lot/size);
         void BookFans(ReservationJob job){
             foreach(int i in matchIndices)if(i<living){var c=residents[i];c.match=default;residents[i]=c;}
-            matchIndices.Clear();
+            matchIndices.Clear();guests.Clear();guestIds.Clear();visitingDrivers.Clear();
             foreach(var e in Events){
                 e.fans.Clear();e.drivers=e.walkers=e.riders=0;
-                if(!e.Football||!e.Today||living==0)continue;
+                if(!e.Football||!e.Today)continue;
                 AllocateSlots(e);
-                int start=(int)(Geo.Hash((uint)e.Seed)%(uint)living);
-                for(int k=0,chosen=0;k<Min(living,50000)&&chosen<e.attendance;k++){
+                int chosen=0,start=(int)(Geo.Hash((uint)e.Seed)%(uint)Max(1,living));
+                for(int k=0;k<Min(living,50000)&&chosen<e.demand*3/4;k++){
                     int index=(start+k)%living;
                     var c=residents[index];
                     if(c.match.mode!=0||c.Age<18||sites[c.Home].Group<=0)continue;
@@ -110,10 +110,12 @@ namespace Haven
                     }
                     c.match=t;residents[index]=c;matchIndices.Add(index);chosen++;
                 }
+                InviteGuests(e,chosen,job);
             }
         }
 
         internal void RequestFanParking(ParkingBook parking){
+            foreach(var guest in visitingDrivers)parking.Request(guest.ForMatch(),guest.Id,true);
             foreach(int i in matchIndices){
                 var c=residents[i];
                 if(c.match.mode==TravelMode.Car)parking.Request(c.ForMatch(),i-sites[c.Home].Start,true);
@@ -137,7 +139,7 @@ namespace Haven
                 else if(t.mode==TravelMode.Metro)e.riders++;
                 else e.walkers++;
             }
-            if(matchIndices.Count>0){
+            if(ConfirmGuests(parking)){
                 approaches.Clear();
                 foreach(var e in Events)if(e.Today)RouteCrowd(e);
             }

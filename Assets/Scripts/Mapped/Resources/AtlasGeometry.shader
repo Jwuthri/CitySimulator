@@ -27,10 +27,11 @@ Shader "Haven/AtlasGeometry"
             sampler2D _LawnMap;
             #pragma multi_compile_local_fragment __ URBAN_SURFACES
             #ifdef URBAN_SURFACES
+            #include "../../../Resources/StreetReflection.cginc"
             #include "../../../Resources/UrbanSurfaces.cginc"
             #endif
 
-            struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; };
+            struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float lot:TEXCOORD1; };
             struct v2f
             {
                 float4 pos:SV_POSITION;
@@ -38,12 +39,14 @@ Shader "Haven/AtlasGeometry"
                 half3 norm:TEXCOORD1;
                 SHADOW_COORDS(2)
                 float3 tag:TEXCOORD3;
+                float lot:TEXCOORD4;
                 half4 tint:COLOR;
             };
             v2f vert(app v)
             {
                 v2f o;
                 o.pos=UnityObjectToClipPos(v.vertex);
+                o.lot=v.lot;
                 o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
                 o.norm=UnityObjectToWorldNormal(v.normal);
                 float payload=floor(v.color.a*255+.5);
@@ -343,7 +346,7 @@ Shader "Haven/AtlasGeometry"
                 color+=glow*(_Night+_Dusk*.16)*lamp;
                 if(code>=17 && code<=20)
                     color+=half3(.43,.218,.062)*(_Night+_Dusk*.25)*(.47+.44*cos((i.wp.x+i.wp.z)*.23));
-                color=planning(color,i.wp);
+                color=planningLot(color,i.wp,i.lot);
                 return half4(haze(color,i.wp),1);
             }
             ENDCG

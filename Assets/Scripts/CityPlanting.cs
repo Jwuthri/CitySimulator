@@ -59,6 +59,7 @@ namespace Haven
         }
 
         internal void FollowPlanting(bool on){
+            streetLibrary.Follow(material,on);
             SyncFollow(foliage,on);
             SyncFollow(urbanSurfaces,on);
         }

@@ -182,6 +182,17 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path in ("/calibration", "/calibration.js"):
+                    script = url.path.endswith(".js")
+                    name = "calibration.js" if script else "calibration.html"
+                    body = (Path(__file__).parent.parent / "streets" / "calibration" / name).read_bytes()
+                    mimetype = ("application/javascript" if script else "text/html") + "; charset=utf-8"
+                elif url.path == "/calibration-data":
+                    from ..streets.calibration.report import dashboard
+
+                    payload = dashboard(root, network.meta["sha256"])
+                    body = gzip.compress(json.dumps(payload, allow_nan=False).encode(), compresslevel=2)
+                    zipped = True
                 elif url.path in ("/traffic", "/traffic.js"):
                     script = url.path.endswith(".js")
                     name = "traffic.js" if script else "traffic.html"

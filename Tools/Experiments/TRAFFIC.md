@@ -1,5 +1,7 @@
 # Paris street traffic
 
+For measured counts, congestion, bus timing and automatic fitting, open [Calibration](http://127.0.0.1:8765/calibration) or see [the calibration guide](CALIBRATION.md).
+
 Open [Street traffic](http://127.0.0.1:8765/traffic) with [ParisTransit.command](ParisTransit.command) running. The dashboard and Python API use the regional research model. The Unity scene has its own smaller road simulation.
 
 - **Streets** shows the last saved morning with choices held fixed. Drag or zoom, search for a street or select a bottleneck. Select the reverse direction where available. The period control steps through half hours from 04:00 to 16:00 Paris time. The map thins links at regional zoom. Town labels use nearby administrative area centers.

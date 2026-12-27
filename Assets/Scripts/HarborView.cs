@@ -323,6 +323,7 @@ namespace Haven
                         lastProbe=id;
                         bool low=coarse[BlockId(id)];
                         probe.Clear();probe.low=low;probe.origin=Pos(x,z);
+                        if(!low)probe.streetLibrary=streetLibrary;
                         if(curve)Streets.Draw(probe,map,x,z);
                         else if(region==null&&Bay.Protected(id)){
                             if(id==WorldCities.Landmark(Bay.World))Landmarks.Draw(probe,Bay.World,id);
@@ -414,6 +415,8 @@ namespace Haven
         void StartBlock(int i,bool low,byte lod){
             staging=i;stagingObsolete=false;nextCell=nextSurface=0;stagedLod=lod;
             Geo g=scratch;g.Clear();g.low=low;
+            stagedModels.Clear();
+            if(!low){g.streetLibrary=streetLibrary;g.placements=stagedModels;}
             g.urbanSurfaces=!low && urbanSurfaces && BlockMaterial(i,low)==urbanSurfaces;
             if(plants==null)return;
             plants.Reset();plants.Lod=lod;g.plants=plants;
@@ -457,7 +460,9 @@ namespace Haven
                 } else {
                     g.origin=Footprint.At(index,t).Center;
                     g.yaw=LotFacing(index,t);
-                    int start=g.Count; Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z)); stagedHeights[cell]=g.TopSince(start);
+                    int start=g.Count;g.exteriorTop=0;
+                    Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z));
+                    stagedHeights[cell]=Max(g.exteriorTop,g.TopSince(start));
                 }
             }
             // A dense block can have hundreds of thousands of vertices.
@@ -498,6 +503,7 @@ namespace Haven
             }
             if(dirty[i]){lastMirror=-1;dirtyBlocks--;}
             immediate[i]=dirty[i]=false;coarse[i]=low;
+            if(!low)CommitModels(i);
             if(plants!=null){
                 if(low&&!alternate[i])plantingPlans[i]=null;
                 if(!low)plantingPlans[i]=plants.capture;
@@ -712,6 +718,7 @@ namespace Haven
             cam.farClipPlane=Min(18200,fogStart+3.5f*fogRange);
             Shader.SetGlobalFloat("_AO",quality?1:0);
             cam.backgroundColor=haze;
+            DrawStreetModels();
             // At the mapped starting views, even the ground under the landmark
             // can be farther away than a kilometre. Keep its cast shadow.
             float limit=region!=null ? (quality?2950:1500) : (quality?1020:480);
@@ -774,6 +781,7 @@ namespace Haven
         }
         public void Dispose()
         {
+            streetLibrary.Dispose();
             DisposePlanting();
             DisposeSelection();region?.Dispose();fair.Dispose();
             if(root){root.SetActive(false);Object.Destroy(root);}

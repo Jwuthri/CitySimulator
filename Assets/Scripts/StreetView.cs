@@ -83,7 +83,7 @@ namespace Haven
             if(subject.Kind==StreetKind.Bus)return 3.2f;
             if(subject.Kind==StreetKind.Driver && subject.Parking==ParkingPhase.None && !subject.AtEntrance)
                 return StreetClock;
-            if(subject.SeatNumber>0&&sim.TryResident(subject.Home,subject.Slot,out var c)&&LiveRide(c,out var t)){
+            if(subject.SeatNumber>0&&sim.TravelerAt(subject.Home,subject.Slot,out var c)&&LiveRide(c,out var t)){
                 float minute=localTime*60;
                 if(minute>=t.enter-.11f&&minute<t.aboard+.04f||minute>=t.arrive-.13f&&minute<t.clear+.04f)
                     return 1.7f;
@@ -114,6 +114,7 @@ namespace Haven
                 var t=passengers.Get(i);
                 if(t.seat<0||(transfer?(!t.more||t.leg!=0):t.network!=network))continue;
                 float delay=t.enter-localTime*60;
+                if(delay<0&&t.id>=CitySim.GuestBase)continue;
                 if(delay<0)delay+=1440;
                 if(transfer){
                     // Prefer a complete three-service ride where available.
@@ -122,14 +123,19 @@ namespace Haven
                     if(ServiceId.Mode(t.network)==ServiceId.Mode(next.network))delay+=1440;
                 }
                 if(delay>=wait)continue;
-                if(!sim.TryResident(t.home,t.member,out var current)||current.Id!=t.id||
+                if(!sim.TravelerAt(t.home,t.member,out var current)||current.Id!=t.id||
                     !traffic.AtTime(current,t.enter/60,FastRouteRevision,out _))continue;
                 best=i;wait=delay;
             }
             if(best>=0){
                 var t=passengers.Get(best);
-                if(sim.TryResident(t.home,t.member,out var c)&&c.Id==t.id)
+                if(sim.TravelerAt(t.home,t.member,out var c)&&c.Id==t.id){
+                    if(t.id>=CitySim.GuestBase){
+                        SkipEvent(0,Max(localTime*60,t.enter-.1f));
+                        return StartFollowing(c,t.back);
+                    }
                     return FollowRoutine(c,t.back,true,t.leg);
+                }
             }
             Notify(transfer?"No booked transfers yet. Connect two lines near a busy stop.":"No scheduled riders on this line yet");return false;
         }
@@ -191,7 +197,7 @@ namespace Haven
         bool TransitCamera()
         {
             if(subject.Phase<RidePhase.Waiting||subject.Phase>RidePhase.Alighting||
-                !sim.TryResident(subject.Home,subject.Slot,out var person)||!LiveRide(person,out var t))return false;
+                !sim.TravelerAt(subject.Home,subject.Slot,out var person)||!LiveRide(person,out var t))return false;
             bool seated=subject.Phase==RidePhase.Riding;
             var pose=passengers.Pose(t,subject.Phase==RidePhase.Waiting?t.aboard:localTime*60);
             var side=pose.door-pose.center;
@@ -310,8 +316,9 @@ namespace Haven
             if(x<42||x>W-42||y<120||y>H-91||panel!=Panel.None&&x>W-422)return;
             string caption=a.Caption;
             var color=Mint;
-            if(a.Id>0&&sim.TryResident(a.Home,a.Slot,out var c)&&c.Id==a.Id){
-                caption=c.Name+"   ·   "+c.Happiness+"%";color=MoodColor(c.Happiness);
+            if(a.Id>0&&sim.TravelerAt(a.Home,a.Slot,out var c)&&c.Id==a.Id){
+                if(a.Id>=CitySim.GuestBase)caption=c.Name+"   ·   Visitor";
+                else{caption=c.Name+"   ·   "+c.Happiness+"%";color=MoodColor(c.Happiness);}
             }
             float w=Clamp(caption.Length*7.3f+28,92,248);
             // Keep the nameplate just beside close-up pedestrians so a second
@@ -335,13 +342,19 @@ namespace Haven
             GUI.DrawTexture(R(x,y,size,size),cards.StreetIcon(style),ScaleMode.ScaleToFit,true);
         }
 
+        string VisitorCity(int gateway){
+            string[] origins={"Port Azure","New Haven","Delta Reach"};
+            int start=gateway%origins.Length;
+            return origins[start]==city?origins[(start+1)%origins.Length]:origins[start];
+        }
+
         void StreetPanel(float x,float y)
         {
             StreetActor a=subject;
             bool bus=a.Kind==StreetKind.Bus,parked=a.Kind==StreetKind.Parked;
-            Card(R(x,y,351,a.Through?315:bus?394:parked?284:575));
+            Card(R(x,y,351,a.Id>=CitySim.GuestBase?457:a.Through?315:bus?394:parked?284:575));
             Icon(bus?33:parked?1:19,x+33,y+31,24,Mint);
-            string title=a.Through?a.Caption:bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
+            string title=a.Id>=CitySim.GuestBase?"Visiting supporter":a.Through?a.Caption:bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
             Txt(R(x+54,y+13,237,36),title,19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=76;
@@ -354,6 +367,37 @@ namespace Haven
                 Fill(R(x+96,y+9,157,6),Soft,4);
                 if(val>0)Fill(R(x+96,y+9,val*1.57f,6),color,4);
                 Txt(R(x+255,y,51,24),val+"%",13,color,true,2);y+=26;
+            }
+            if(a.Id>=CitySim.GuestBase){
+                if(!sim.Traveler(a.Id,out var guest)){Row("Status","Left the city");return;}
+                var visitPlan=guest.match;
+                var now=localTime*60;
+                bool train=visitPlan.mode==TravelMode.Train;
+                string origin=VisitorCity(guest.Home);
+                Portrait(x,y,58,StreetActor.Look(guest));
+                Txt(R(x+71,y,232,28),guest.Name,17,White,true);
+                Txt(R(x+71,y+29,232,23),"From "+origin,14,Muted);
+                y+=70;
+                var show=sim.EventAt(visitPlan.lot);
+                if(show!=null)Row("Stadium","Seat "+(show.Seat(guest.Id)+1));
+                Row("Journey",train?"Regional train   R"+visitPlan.line:"Intercity drive");
+                Row("In city",ClockText(visitPlan.Depart)+" – "+ClockText(visitPlan.Return));
+                Row("At stadium",ClockText(visitPlan.arrive)+" – "+ClockText(visitPlan.leave));
+                var stay=traffic.Parking.Stay(guest.Id,false);
+                if(train&&passengers.Find(guest.ForMatch(),now>=visitPlan.leave,out var guestTicket))
+                    Row("Reservation","Train "+(guestTicket.vehicle+1)+"   ·   Seat "+(guestTicket.seat+1));
+                else if(stay!=null)Row("Parking","Bay "+stay.bay.number+"   ·   "+Fee(stay.lot.fee));
+                Row("Status",now>=visitPlan.Return?"Left for "+origin:now<visitPlan.Depart?"Outside city":ActivityAt(guest),Mint);
+                y+=10;
+                if(now>=visitPlan.arrive&&now<visitPlan.leave){
+                    if(Button(R(x,y,306,34),"Follow departure   "+ClockText(visitPlan.leave),true)){
+                        SkipEvent(0,visitPlan.leave+.1f);StartFollowing(guest,true);
+                    }
+                }else if(subjectVisible&&a.Movable&&Button(R(x,y,306,34),following?"Stop following":"Follow visitor",true)){
+                    if(following)following=false;else FollowStreet();
+                }
+                if(Button(R(x,y+44,306,34),"Stadium"))OpenEvent(visitPlan.lot);
+                return;
             }
             if(a.Through){
                 Row("Journey", "Through traffic");

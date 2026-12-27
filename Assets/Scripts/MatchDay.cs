@@ -7,7 +7,7 @@ namespace Haven
     {
         EventView eventView;
         int eventLot=-1;
-        readonly int[] watchedFans=new int[6];
+        readonly int[] watchedFans=new int[8];
         int watchedDay=-1,watchedLot=-1;
         void DrawEvents(){
             float minute=localTime*60;
@@ -83,7 +83,7 @@ namespace Haven
             float x=W-374,y=100,m=localTime*60;
             bool today=e.Today,game=e.Football,ended=today&&m>=e.End;
             var match=game?new Football(e,m):default;
-            Card(R(x,y,352,game?538:449));
+            Card(R(x,y,352,game?577:449));
             x+=18;
             Txt(R(x,y+10,272,30),Catalog.Choice(Kind.Park,e.design)+"   /   "+e.Title,17,White,true);
             if(Sym(R(x+280,y+9,34,32),24,"Close")){Close();return;}
@@ -160,20 +160,30 @@ namespace Haven
                 }
                 if(Button(r,mode+"  "+count)&&!FollowFan(e,mode,m))Notify("No more "+mode+" trips today");
             }
-            FixtureControl(e,x,y+496);
+            for(int i=0;i<2;i++){
+                var mode=i==0?TravelMode.Car:TravelMode.Train;
+                var r=R(x+i*161,y+495,155,32);
+                int n=i==0?e.carGuests:e.trainGuests;
+                if(r.Contains(mouseUI))tip=n==0?(i==0?"Connect a public car park near the stadium":"Add an R line stop within ten blocks"):
+                    "Follow a visitor · advances city time to their next trip";
+                if(Button(r,(i==0?"Visiting cars   ":"Rail visitors   ")+n)&&!FollowFan(e,mode,m,true))
+                    Notify("No more visiting "+mode+" trips today");
+            }
+            FixtureControl(e,x,y+535);
         }
 
-        bool FollowFan(VenueEvent e,TravelMode mode,float now){
+        bool FollowFan(VenueEvent e,TravelMode mode,float now,bool regional=false){
             if(watchedDay!=e.day||watchedLot!=e.lot){
                 System.Array.Clear(watchedFans,0,watchedFans.Length);
                 watchedDay=e.day;watchedLot=e.lot;
             }
-            int preferred=watchedFans[(int)mode];
+            int key=regional?(mode==TravelMode.Car?6:7):(int)mode;
+            int preferred=watchedFans[key];
             float best=1440;
             Citizen fan=default;
             bool back=false;
-            foreach(int i in e.fans){
-                if(!sim.TryScheduled(i,out var c,out _)||c.match.mode!=mode)continue;
+            foreach(int i in regional?e.visitors:e.fans){
+                if(!sim.TravelPlan(i,out var c,out _)||c.match.mode!=mode)continue;
                 var t=c.match;
                 if(now>=t.Return)continue;
                 bool returning=now>=t.arrive;
@@ -185,7 +195,7 @@ namespace Haven
             if(best>=1440)return false;
             if(best>now)SkipEvent(0,best);
             if(!StartFollowing(fan,back))return false;
-            watchedFans[(int)mode]=fan.Id;
+            watchedFans[key]=fan.Id;
             return true;
         }
     }

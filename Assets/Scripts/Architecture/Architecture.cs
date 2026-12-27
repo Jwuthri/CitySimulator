@@ -249,8 +249,10 @@ namespace Haven
                 var b = o + Local(f,-half-.32f,-.04f,-run-.32f);
                 var c = o + Local(f,0,rise+.12f,-run-.32f);
                 var e = o + Local(f,0,rise+.12f,run+.32f);
-                var eave=Shade(tile,.79f);
-                g.Quad(a,b,c,e,eave,eave,tile,tile);
+                var surface=tile;
+                if(g.urbanSurfaces)surface.a=12;
+                var eave=Shade(surface,.79f);
+                g.Quad(a,b,c,e,eave,eave,surface,surface);
                 if (Fine)
                 {
                     g.Beam(a,e,.15f,tile);
@@ -261,6 +263,7 @@ namespace Haven
                     g.Quad(a,e,e+drop,a+drop,Ivory);
                     g.Quad(c,b,b+drop,c+drop,Ivory);
                     g.Beam(c,b,.15f,tile);
+                    if(g.urbanSurfaces)continue;
                     // Thin overlapping courses follow the exact pitch. Their
                     // lower lips catch the light without modelling each tile.
                     var seam=Shade(tile,.83f);

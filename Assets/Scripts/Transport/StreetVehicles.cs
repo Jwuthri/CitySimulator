@@ -28,7 +28,7 @@ namespace Haven
         // Rear deck, rear roof, front roof and cowl independently set the glass rake.
         static readonly Silhouette[] Models = {
             new Silhouette(0xd4d1c9,1.77f,3.86f,.895f,1.51f,.300f,1.223f,-1.758f,-1.370f, .452f,1.130f),
-            new Silhouette(0x96332d,1.87f,4.39f,.808f,1.28f,.315f,1.402f,-1.700f, -.660f, .300f,1.162f),
+            new Silhouette(0x76241f,1.87f,4.39f,.808f,1.28f,.315f,1.402f,-1.700f, -.660f, .300f,1.162f),
             new Silhouette(0x455e6b,1.82f,4.25f,.925f,1.49f,.315f,1.353f,-1.983f,-1.761f, .517f,1.218f),
             new Silhouette(0xb9bec0,1.93f,4.43f,1.06f,1.73f,.364f,1.411f,-2.067f,-1.723f, .654f,1.245f),
             new Silhouette(0xe9a023,1.81f,4.10f,.934f,1.48f,.306f,1.278f,-1.676f,-1.014f, .468f,1.172f),
@@ -38,7 +38,7 @@ namespace Haven
         };
         static readonly Color32 Black=C(0x13191e), Rubber=C(0x222427), Steel=C(0x506170), Alloy=C(0xb6c4c9),
             Chrome=C(0xe5eeee), Red=C(0xee3323,95), Brake=C(0xfc473b,170), Amber=C(0xff9528,135),
-            LED=C(0xf1feff,241), Blue=C(0x487088), Glass=C(0x19384c), Sky=C(0x8dbece),
+            LED=C(0xf1feff,241), Blue=C(0x364450), Glass=C(0x14222b), Sky=C(0x8dbece),
             Asphalt=C(0x29313e), Under=C(0x121e23), Teal=C(0x187783), Orange=C(0x925437);
 
         public static void Build(Geo g,int model)
@@ -51,6 +51,11 @@ namespace Haven
         // with single-face lamps and hubs instead of the moving car's full trim.
         public static void Parked(Geo g,Vector3 center,int direction,Color32 paint)
         {
+            if(g.streetLibrary!=null){
+                int type=(paint.r+paint.b)%4;
+                g.PlaceStreetModel(type,center,direction<0?180:0);
+                return;
+            }
             var origin=g.origin;
             float yaw=g.yaw;
             // Site scaling affects the driveway position, never the car itself.
@@ -58,18 +63,31 @@ namespace Haven
             g.origin+=Quaternion.Euler(0,yaw,0)*Vector3.Scale(center,scale);
             g.scale=Vector3.one;
             if(direction<0)g.yaw+=180;
+            var lower=Glass;var upper=Blue;
+            if(g.urbanSurfaces){lower.a=upper.a=13;paint.a=14;}
             g.CappedBox(.172f,0,1.77f,.72f,3.86f,.158f,.089f,paint);
             g.CappedBox(1.416f,-.436f,1.414f,.095f,1.87f,.088f,.057f,paint);
             for(int s=-1;s<=1;s+=2){
+                if(g.urbanSurfaces){
+                    var end=new Vector3(0,.432f,s*1.941f);
+                    var dx=Vector3.right*s*.493f;
+                    var dy=Vector3.up*.085f;
+                    g.Quad(end-dx-dy,end+dx-dy,end+dx+dy,end-dx+dy,s>0?Black:Steel);
+                    end+=Vector3.forward*s*.005f;
+                    dx*=.39f;dy*=.64f;
+                    g.Quad(end-dx-dy,end+dx-dy,end+dx+dy,end-dx+dy,Chrome);
+                    g.Box(s*.935f,.985f,.83f,.196f,.093f,.104f,paint);
+                    g.Box(s*.886f,.246f,0,.018f,.065f,1.87f,Black);
+                }
                 var a=new Vector3(s*.785f,.89f,-1.698f);
                 var b=new Vector3(s*.785f,.89f,1.135f);
                 var c=new Vector3(s*.674f,1.437f,.452f);
                 var d=new Vector3(s*.674f,1.437f,-1.33f);
-                if(s>0)g.Quad(a,d,c,b,Glass,Blue,Blue,Glass);
-                else g.Quad(a,b,c,d,Glass,Glass,Blue,Blue);
+                if(s>0)g.Quad(a,d,c,b,lower,upper,upper,lower);
+                else g.Quad(a,b,c,d,lower,lower,upper,upper);
                 var lo=new Vector3(-s*.785f,.89f,s>0?b.z:a.z);
                 var hi=new Vector3(-s*.674f,c.y,s>0?c.z:d.z);
-                g.Quad(lo,new Vector3(-lo.x,lo.y,lo.z),new Vector3(-hi.x,hi.y,hi.z),hi,Glass,Glass,Blue,Blue);
+                g.Quad(lo,new Vector3(-lo.x,lo.y,lo.z),new Vector3(-hi.x,hi.y,hi.z),hi,lower,lower,upper,upper);
                 g.Beam(b,c,.069f,paint);
                 g.Beam(a,d,.093f,paint);
                 g.Beam(new Vector3(s*.786f,.89f,-.18f),new Vector3(s*.675f,c.y,-.18f),.082f,Black);
@@ -84,7 +102,7 @@ namespace Haven
                         float t=j*PI*.25f;
                         var next=new Vector3(0,Cos(t),s*Sin(t))*.3f;
                         g.Quad(hub+last*.55f,hub+last,hub+next,hub+next*.55f,Rubber);
-                        g.Tri(hub,hub+last*.55f,hub+next*.55f,Alloy);
+                        g.Tri(hub,hub+last*.55f,hub+next*.55f,Steel,j%2==0?Chrome:Black,Alloy);
                         var inset=Vector3.left*(s*.201f);
                         if(last.y<0 || next.y<0)
                             g.Quad(hub+last+inset,hub+next+inset,hub+next,hub+last,Under);
@@ -160,26 +178,37 @@ namespace Haven
                     waist=new Vector3(x,height-.109f,z);
                     edge=new Vector3(x*.96f,height-.033f,z);
                     ridge=new Vector3(x*.91f,height,z);
-                    deck=new Vector3(0,height,z);
+                    deck=new Vector3(0,height+.023f,z);
                 }
             }
             Cross Section(int side,float z,float bottom)
             {
                 float fraction=Clamp01((Abs(z)-l+.46f)/.46f);
                 fraction*=fraction;
-                float taper=(commercial?.055f:.095f)*fraction;
+                float taper=(commercial?.055f:.146f)*fraction;
+                if(!commercial)taper+=.013f*(1-Clamp01(Abs(z)/axle));
                 float dip=z<0?.054f:commercial?.051f:sport?.164f:.128f;
                 return new Cross(side*w*(1-taper),z,bottom,h-dip*fraction);
             }
             void Panel(int side,Cross a,Cross b)
             {
-                Face(side,a.sill,a.waist,b.waist,b.sill,paint);
+                // A rolled lower door and shoulder break up the flat side reflection.
+                Vector3 Fold(Cross c,float t,float offset)=>Vector3.Lerp(c.sill,c.waist,t)+Vector3.right*(side*offset*Clamp01((l-Abs(c.sill.z))/.25f));
+                var a1=Fold(a,.21f,.012f);var b1=Fold(b,.21f,.012f);
+                var a2=Fold(a,.76f,.016f);var b2=Fold(b,.76f,.016f);
+                Face(side,a.sill,a1,b1,b.sill,shade);
+                Face(side,a1,a2,b2,b1,paint);
+                Face(side,a2,a.waist,b.waist,b2,paint);
                 Face(side,a.waist,a.edge,b.edge,b.waist,shine);
                 Face(side,a.edge,a.ridge,b.ridge,b.edge,paint);
-                Face(side,a.ridge,a.deck,b.deck,b.ridge,paint);
+                var left=Vector3.Lerp(a.ridge,a.deck,.26f)+Vector3.up*.013f;
+                var right=Vector3.Lerp(b.ridge,b.deck,.26f)+Vector3.up*.013f;
+                Face(side,a.ridge,left,right,b.ridge,paint);
+                Face(side,left,a.deck,b.deck,right,paint);
             }
             void Shell(int side)
             {
+                int start=g.Count;
                 var last=Section(side,-l,ride);
                 void Add(float z,float y)
                 {
@@ -187,7 +216,7 @@ namespace Haven
                     Panel(side,last,next);
                     last=next;
                 }
-                Add(-l+.135f,ride);
+                Add(-l+.064f,ride);Add(-l+.179f,ride);
                 float flare=suv?.062f:.028f;
                 Color32 liner=suv||commercial?Rubber:shade;
                 for(int q=-1;q<=1;q+=2)
@@ -210,8 +239,9 @@ namespace Haven
                     }
                     last=Section(side,mid+arch,ride);
                 }
-                Add(l-.135f,ride);
+                Add(l-.179f,ride);Add(l-.064f,ride);
                 Add(l,ride);
+                g.SmoothPanel(start);
                 float inset=axle-arch;
                 g.Box(side*(w-.021f),ride+.027f,0,.059f,.109f,2*inset,trim);
                 if(ev||suv)g.Box(side*(w+.013f),ride+.093f,0,.018f,.031f,2*inset,Alloy);
@@ -225,7 +255,7 @@ namespace Haven
                 float outer=w-.009f;
                 Vector3 Point(float angle,float radius,float depth)
                     => new Vector3(s*(outer+depth),r+Sin(angle)*r*radius,z+Cos(angle)*r*radius);
-                int n=sport||ev?16:12;
+                int n=sport||ev?24:18;
                 for(int i=0;i<n;i++)
                 {
                     float a=i*(2*PI/n),b=(i+1)*(2*PI/n);
@@ -245,13 +275,16 @@ namespace Haven
                     Face(s,Point(a-theta,rim-.053f,.023f),Point(a-f,.081f,.031f),
                          Point(a+.66f,.081f,.031f),Point(a+theta,rim-.053f,.023f),ev?SilverWheel:Alloy);
                 }
-                g.Box(s*(outer+.037f),r,z,.019f,.113f,.113f,sport?Red:Chrome);
+                for(int j=0;j<12;j++){
+                    float a=j*PI/6;
+                    Triangle(s,Point(a,.167f,.034f),Point(0,0,.04f),Point(a+PI/6,.167f,.034f),Alloy,Black,Steel);
+                }
             }
             static readonly Color32 SilverWheel=C(0xe6eee6);
 
             void FlatSide(int s,float z0,float z1,float y0,float y1,float extra,Color32 tint)
             {
-                float x=s*(w+extra);
+                float x=s*(w+extra+.017f);
                 Face(s,new Vector3(x,y0,z0),new Vector3(x,y1,z0),new Vector3(x,y1,z1),new Vector3(x,y0,z1),tint);
             }
             void SideDetails(int s)
@@ -270,7 +303,7 @@ namespace Haven
                 {
                     float center=j==0?handleZ:-end+.172f;
                     if(van && j==1)center=pillar-.181f;
-                    g.Box(s*(w+.017f),h-.218f,center,.032f,.047f,.186f,commercial?Black:Alloy);
+                    g.Box(s*(w+.032f),h-.218f,center,.032f,.047f,.186f,commercial?Black:Alloy);
                 }
                 // A short mounting arm, painted shell, indicator and mirror glass.
                 float z=shape.front-(commercial?.275f:.306f);
@@ -308,10 +341,28 @@ namespace Haven
             // Sky at the crown fades into the darker street at the belt line.
             void Pane(int winding,Vector3 a,Vector3 b,Vector3 c,Vector3 d,bool front=false)
             {
-                var low=C(0x101a21,3);
-                var high=front?C(0x495962,3):C(0x25333e,3);
-                if(winding>0)g.Quad(a,b,c,d,low,low,high,high);
-                else g.Quad(a,d,c,b,low,high,high,low);
+                var low=C(0x0c141a,3);
+                var high=C(0x202d34,3);
+                // Bow the windshield into the gasket, returning to zero offset
+                // along all four borders so the A pillars stay sealed.
+                int start=g.Count;
+                int slices=Abs(a.x-b.x)>.5f?8:4;
+                Vector3 outward=Vector3.Cross(b-a,d-a).normalized*winding;
+                Vector3 Point(float u,float v){
+                    var point=Vector3.Lerp(Vector3.Lerp(a,b,u),Vector3.Lerp(d,c,u),v);
+                    return point+outward*((front?.038f:.021f)*16*u*(1-u)*v*(1-v));
+                }
+                for(int i=0;i<slices;i++){
+                    float u=i/(float)slices,t=(i+1)/(float)slices;
+                    for(int j=0;j<3;j++){
+                        float v=j/3f,r=(j+1)/3f;
+                        var p=Point(u,v);var q=Point(t,v);var m=Point(t,r);var n=Point(u,r);
+                        var bottom=Color32.Lerp(low,high,v);var top=Color32.Lerp(low,high,r);
+                        if(winding>0)g.Quad(p,q,m,n,bottom,bottom,top,top);
+                        else g.Quad(p,n,m,q,bottom,top,top,bottom);
+                    }
+                }
+                g.SmoothPanel(start);
             }
 
             void Cabin()
@@ -394,7 +445,7 @@ namespace Haven
                             for(int blade=-1;blade<=1;blade+=2){
                                 var left=Vector3.Lerp(p1,q1,blade<0?.028f:.49f);
                                 var right=Vector3.Lerp(p1,q1,blade<0?.45f:.921f);
-                                var offset=Vector3.forward*.011f;
+                                var offset=Vector3.forward*.018f;
                                 g.Beam(left+offset,right+offset+(m1-q1)*.078f,.017f,Rubber);
                             }
                         }
@@ -403,25 +454,28 @@ namespace Haven
                 }
                 // A pair of stamped hood creases follows the shoulder taper.
                 if(!commercial)for(int s=-1;s<=1;s+=2){
-                    var a=new Vector3(w*s*.61f,h+.004f,shape.front);
-                    var b=new Vector3(w*s*.49f,h+.004f,l-.46f);
+                    var a=new Vector3(w*s*.61f,h+.021f,shape.front);
+                    var b=new Vector3(w*s*.49f,h+.023f,l-.46f);
                     var dx=Vector3.right*(.019f*s);
                     Face(s,a,b,b+dx,a+dx,shine);
                 }
                 float roofLength=shape.frontTop-shape.backTop;
                 float roofCenter=(shape.frontTop+shape.backTop)*.5f;
-                g.CappedBox(roof-.031f,roofCenter,xTop*2+.024f,.114f,roofLength+.04f,.087f,.074f,suv?Black:paint);
+                g.CappedBox(roof-.031f,roofCenter,xTop*2+.024f,.085f,roofLength+.04f,.103f,.061f,suv?Black:paint);
                 if(sport||ev||suv){
                     float paneLength=roofLength*(ev?.868f:.69f);
-                    g.CappedBox(roof+.078f,roofCenter,xTop*1.66f,.016f,paneLength,.096f,.009f,Glass);
-                    g.Box(0,roof+.094f,roofCenter,xTop*1.67f,.009f,.049f,Black);
+                    var center=new Vector3(0,roof+.056f,roofCenter);
+                    var dx=Vector3.right*xTop*.79f;
+                    var dz=Vector3.forward*paneLength*.5f;
+                    g.Quad(center-dx-dz,center-dx+dz,center+dx+dz,center+dx-dz,C(0x14222b,3));
+                    g.Box(0,roof+.057f,roofCenter,xTop*1.67f,.009f,.049f,Black);
                 }
                 if(longRoof){
                     for(int s=-1;s<=1;s+=2){
                         float x=s*xTop*.886f;
-                        g.Box(x,roof+.136f,roofCenter,.055f,.047f,roofLength*.83f,Alloy);
-                        g.Box(x,roof+.106f,roofCenter+roofLength*.36f,.061f,.099f,.136f,Black);
-                        g.Box(x,roof+.106f,roofCenter-roofLength*.36f,.061f,.099f,.136f,Black);
+                        g.Box(x,roof+.116f,roofCenter,.055f,.047f,roofLength*.83f,Alloy);
+                        g.Box(x,roof+.084f,roofCenter+roofLength*.36f,.061f,.099f,.136f,Black);
+                        g.Box(x,roof+.084f,roofCenter-roofLength*.36f,.061f,.099f,.136f,Black);
                     }
                 }
                 if(longRoof||k==0){
@@ -448,6 +502,12 @@ namespace Haven
                 Cap(section.sill,section.waist,paint);
                 Cap(section.waist,section.edge,shine);
                 Cap(section.edge,section.ridge,paint);
+                for(int side=-1;side<=1;side+=2){
+                    var a=section.ridge;a.x*=side;
+                    var b=section.deck;
+                    var mid=Vector3.Lerp(a,b,.26f)+Vector3.up*.013f;
+                    Face(sign*side,new Vector3(0,a.y,z),a,mid,b,paint);
+                }
                 float lip=section.waist.x;
                 bool front=sign==1;
                 float lightY=section.waist.y-.015f;
@@ -471,15 +531,29 @@ namespace Haven
                     g.Box(0,lightY-.069f,z-.038f,lip*.89f,.026f,.026f,Alloy);
                 }
                 for(int s=-1;s<=1;s+=2){
-                    float x=lip*.723f*s;
-                    g.Box(x,lightY,z+sign*.026f,lip*.446f,lightH+.034f,.067f,front?Black:C(0x992934));
-                    g.Box(x,lightY+.002f,z+sign*.066f,lip*.363f,lightH*.772f,.034f,front?C(0x849298,65):Brake);
-                    g.Box(s*lip*.911f,lightY,z+sign*.064f,.052f,lightH,.047f,front?Amber:Red);
+
+                    // Swept lamp recess with two projectors and a light guide.
+                    Vector3 Lens(float u,float v,float depth)=>new Vector3(
+                        s*lip*(.45f+.53f*u),lightY+v*lightH+u*u*.062f,z+sign*depth);
+                    void Strip(float lo,float hi,float inner,float outer,float depth,Color32 color){
+                        Face(s*sign,Lens(inner,lo,depth),Lens(outer,lo,depth),
+                            Lens(outer,hi,depth),Lens(inner,hi,depth),color);
+                    }
+                    Strip(-.62f,.61f,0,1,.032f,front?Black:C(0x5a1218));
+                    Strip(-.42f,.39f,.06f,.95f,.036f,front?Steel:Brake);
+                    Strip(.24f,.44f,.045f,.96f,.042f,front?LED:Red);
+                    Strip(-.46f,.39f,.86f,.95f,.044f,front?Amber:Red);
+                    if(front){
+                        for(int lamp=0;lamp<2;lamp++){
+                            var center=Lens(.24f+.34f*lamp,-.065f,.043f);
+                            for(int j=0;j<10;j++){
+                                Vector3 Edge(int step)=>center+new Vector3(Cos(step*PI/5)*.042f,Sin(step*PI/5)*.036f,0);
+                                g.Tri(center,Edge(j),Edge(j+1),Chrome,Black,Steel);
+                            }
+                        }
+                    }
                     float lower=ride+.155f;
                     if(front){
-                        float y=lightY+.026f;
-                        g.Quad(new Vector3(x-.138f,y,z+.085f),new Vector3(x+.138f,y,z+.085f),
-                            new Vector3(x+.138f,y+.017f,z+.085f),new Vector3(x-.138f,y+.017f,z+.085f),LED);
                         g.Box(s*lip*.769f,lower,z+.044f,.163f,.091f,.041f,Black);
                         g.Box(s*lip*.772f,lower,z+.068f,.097f,.035f,.026f,LED);
                     }else if(!ev){
@@ -499,7 +573,7 @@ namespace Haven
 
             void Taxi()
             {
-                float y=roof+.082f;
+                float y=roof+.054f;
                 g.Box(0,y+.029f,-.184f,.776f,.076f,.303f,Black);
                 g.Box(0,y+.153f,-.184f,.682f,.194f,.229f,C(0xffeeb3,218));
                 const string word="TAXI";

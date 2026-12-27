@@ -64,7 +64,7 @@ SubShader {
       half sun=saturate(dot(i.n,_WorldSpaceLightPos0.xyz)*.85+.15)*SHADOW_ATTENUATION(i);
       half3 light=half3(.56,.63,.66)+i.n.y*.11+sun*lerp(half3(.67,.56,.41),half3(.88,.38,.21),_Dusk);
       base*=lerp(light,half3(.121,.187,.269),_Night);
-      return half4(haze(planning(base,i.wp),i.wp),1);
+      return half4(haze(planningLot(base,i.wp,-1),i.wp),1);
   }
   ENDCG
  }

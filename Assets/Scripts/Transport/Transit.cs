@@ -276,7 +276,7 @@ namespace Haven
             public bool Sample(CitySim sim,float hour,out StreetActor actor,out float gait)
             {
                 actor=default;gait=0;
-                if(length<.05f||!sim.TryResident(home,member,out var c)||c.Id!=id||
+                if(length<.05f||!sim.TravelerAt(home,member,out var c)||c.Id!=id||
                     !StreetTrip(ref c,hour,out _,out var to,out float progress,out var trip)||!Matches(c.Daytime,to==home,trip))return false;
                 float minute=hour*60;
                 int index=0;
@@ -403,9 +403,10 @@ namespace Haven
         Ray sight;
         float trackedDepth;
 
-        internal Transit(CitySim sim,Material material,Route route,Passengers passengers,ParkingBook parking)
+        readonly StreetModels streetLibrary;
+        internal Transit(CitySim sim,Material material,StreetModels streetLibrary,Route route,Passengers passengers,ParkingBook parking)
         {
-            this.sim=sim;this.material=material;this.route=route;
+            this.sim=sim;this.material=material;this.route=route;this.streetLibrary=streetLibrary;
             this.passengers=passengers;Parking=parking;
             pin=new Journey(passengers,parking);
             platformMaterial=new Material(Resources.Load<Shader>("MetroRail")){renderQueue=3041,enableInstancing=true};
@@ -458,11 +459,12 @@ namespace Haven
                 masks=periodMasks,first=period*periodWords,words=periodWords,
                 candidates=candidates
             });
+            sim.AddGuestCandidates(candidates,hour,target,passengers);
             foreach(var entry in candidates){
                 int index=entry.x,band=entry.y;
                 if(band<0){
                     band=~band;
-                    if(!sim.TryScheduled(index,out var c,out _)||!StreetTrip(ref c,hour,out int a,out int b,out _,out _))continue;
+                    if(!sim.TravelPlan(index,out var c,out _)||!StreetTrip(ref c,hour,out int a,out int b,out _,out _))continue;
                     bool back=b==c.Home;
                     var dest=Parking.Stay(c.Id,back);
                     var origin=Parking.Stay(c.Id,!back);
@@ -482,7 +484,7 @@ namespace Haven
             foreach(var pair in visibleLastFrame){
                 if((pair.Value.position-target).sqrMagnitude>254*254 ||
                    !active.TryGetValue(pair.Key,out var trip) ||
-                   !sim.TryResident(trip.home,trip.member,out var resident) || resident.Id!=trip.id ||
+                   !sim.TravelerAt(trip.home,trip.member,out var resident) || resident.Id!=trip.id ||
                    !StreetTrip(ref resident,hour,out _,out int destination,out _,out var visit) ||
                    !trip.Matches(resident.Daytime,destination==trip.home,visit))continue;
                 trip.stamp=generation;
@@ -491,7 +493,7 @@ namespace Haven
             foreach(var group in bands){
                 foreach(int index in group){
                     if(requested>=Capacity)break;
-                    sim.TryScheduled(index,out var c,out _);
+                    sim.TravelPlan(index,out var c,out _);
                     if(active.TryGetValue(c.Id,out Journey j)&&StreetTrip(ref c,hour,out _,out var to,out _,out var trip)&&j.Matches(c.Daytime,to==c.Home,trip)){
                         if(j.stamp==generation)continue;
                         j.stamp=generation;
@@ -510,7 +512,7 @@ namespace Haven
         {
             double due=Time.realtimeSinceStartupAsDouble+.0016;
             for(int k=0;k<18&&cursor<requested;k++){
-                if(!sim.TryScheduled(want[cursor++],out var c,out var slot)||!StreetTrip(ref c,hour,out _,out var to,out _,out var visit))continue;
+                if(!sim.TravelPlan(want[cursor++],out var c,out var slot)||!StreetTrip(ref c,hour,out _,out var to,out _,out var visit))continue;
                 while(free<Capacity&&pool[free].id!=0)free++;
                 if(free==Capacity)break;
                 Journey j=pool[free++];
@@ -544,7 +546,7 @@ namespace Haven
                 if(!PhysicalPose(actor.Id,out var car))return false;
                 actor=car;return true;
             }
-            if(actor.Id<=0||!sim.TryResident(actor.Home,actor.Slot,out var c)||c.Id!=actor.Id||
+            if(actor.Id<=0||!sim.TravelerAt(actor.Home,actor.Slot,out var c)||c.Id!=actor.Id||
                 !AtTime(c,hour,network,out var updated))return false;
             actor=updated;
             return true;
@@ -566,7 +568,7 @@ namespace Haven
             int tries=0;
             foreach(var group in bands)
                 foreach(var index in group){
-                    if(!sim.TryScheduled(index,out var c,out _)||c.Id==skip)continue;
+                    if(!sim.TravelPlan(index,out var c,out _)||c.Id==skip)continue;
                     bool excursion=c.OutingTrip(hour,out _,out _,out _);
                     if(kind==StreetKind.Walker?!excursion&&c.Travel!=TravelMode.Walk:excursion||c.Travel!=TravelMode.Car||c.Age<18)continue;
                     if(AtTime(c,hour,network,out var a)&&a.Kind==kind&&!a.AtEntrance){chosen=a;return true;}
@@ -660,7 +662,7 @@ namespace Haven
             m.m03=pos.x;m.m13=pos.y;m.m23=pos.z;
             if(a.Outing&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
                 int frame=a.AtEntrance?StreetPeople.Standing:(int)(gait*2)%TransitModels.WalkFrames;
-                Vector3 grip=m.MultiplyPoint3x4(StreetPeople.Grip(a.Style,frame));
+                Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame));
                 // Keep the bag inside the silhouette of a normal stride.
                 float scale=StreetPeople.BodyScale(a.Style)*(a.Shopping?.86f:1);
                 var prop=m;
@@ -694,7 +696,7 @@ namespace Haven
             if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
             else{
                 lastSecond=-1;
-                if(selected>0&&sim.TryCitizen(selected,out var c)&&SampleAt(c,hour,routes,out var actor,out float gait))
+                if(selected>0&&sim.Traveler(selected,out var c)&&SampleAt(c,hour,routes,out var actor,out float gait))
                     Draw(actor,gait,true);
                 foreach(var j in pool)
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
@@ -730,7 +732,9 @@ namespace Haven
 
         void Flush(RenderParams draw,int i)
         {
-            if(SystemInfo.supportsInstancing && material.enableInstancing)
+            if(i>=TransitModels.CarDetail && i<TransitModels.Ambulance)
+                streetLibrary.Actors(draw,i,instances[i],counts[i]);
+            else if(SystemInfo.supportsInstancing && material.enableInstancing)
                 Graphics.RenderMeshInstanced(draw,models[i],0,instances[i],counts[i]);
             else
                 for(int j=0;j<counts[i];j++)

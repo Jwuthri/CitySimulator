@@ -695,7 +695,7 @@ async function start() {
     "% of directed links have lane counts from tags. Estimates use adjoining lanes where the same carriageway continues or road class defaults. Lights use estimated " +
     d.cycle +
     " s cycles.</p>" +
-    "<p>Queue time measures the mean extra wait to exit a road, beyond a normal red light. Queues do not spill upstream and cars stay on their assigned routes. Severe localized delays can be exaggerated. This model has not been calibrated to traffic counters.</p>" +
+    "<p>Queue time measures the mean extra wait to exit a road, beyond a normal red light. Queues do not spill upstream and cars stay on their assigned routes. Severe localized delays can be exaggerated. This map shows the original experiment. Open Calibration for the fitted comparison.</p>" +
     "<p>Street paths cover " +
     ((100 * f.matched) / f.bus_segments).toFixed(1) +
     "% of scheduled bus segments. Buses inherit changes in shared-lane queues, with some recovery. Mapped bus lanes bypass that delay. The map shows a subset of roads when zoomed out.</p>" +
@@ -704,6 +704,8 @@ async function start() {
   scale = Math.max(0.02, width / 19000);
   roads();
   setSlot(slot);
+  const query=new URLSearchParams(location.search);
+  if(query.has("edge")) await selectStreet(Number(query.get("edge")),true,Number(query.get("slot")||9));
 }
 new ResizeObserver(resize).observe(map);
 resize();

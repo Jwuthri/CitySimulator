@@ -8,7 +8,8 @@ namespace Haven
     [Serializable]
     public struct GateBooking
     {
-        public int lot,design,day,attendance;
+        public int lot,design,day,attendance,demand;
+        public int[] admissions;
     }
 
     public sealed partial class CityState
@@ -24,7 +25,15 @@ namespace Haven
         internal int lot,design,front,day,capacity,attendance,price,start,duration,interval;
         internal readonly List<int> fans=new List<int>();
         internal int drivers,walkers,riders;
-        internal int Visitors=>attendance-fans.Count;
+        internal readonly List<int> visitors=new List<int>();
+        internal readonly List<(int id,ushort arrive,ushort leave)> supporters=new List<(int,ushort,ushort)>();
+        internal int SeatAt(int index)=>(index*1151+lot)%3920;
+        internal int Seat(int id)=>SeatAt(supporters.FindIndex(f=>f.id==id));
+        internal int trainGuests,carGuests,demand;
+        // First 46 entries count admissions by minute, last 31 departures.
+        internal int[] admissions;
+        internal int Visitors=>Football?visitors.Count:attendance;
+        internal int Forecast(int m,int span)=>FloorToInt(demand*SmoothStep(0,1,(float)m/span));
         internal int End=>start+duration;
         internal int Gates=>start-45;
         internal bool Football=>design==4;
@@ -34,8 +43,8 @@ namespace Haven
         internal bool Today=>Connected&&DaysUntil==0;
         internal int Seed=>unchecked(lot*31+day*997);
         internal string Title=>design==4?"League match":design==5?"Opening night":design==6?"Film screening":design==7?"Casino gala":"Gallery tour";
-        internal int Entered(float m)=>Today?FloorToInt(attendance*SmoothStep(0,1,(m-Gates)/45f)):0;
-        internal int Inside(float m)=>Entered(m)-(Today?FloorToInt(attendance*SmoothStep(0,1,(m-End)/30f)):0);
+        internal int Entered(float m)=>admissions!=null?admissions[Clamp(FloorToInt(m-Gates),0,45)]:Today?FloorToInt(attendance*SmoothStep(0,1,(m-Gates)/45f)):0;
+        internal int Inside(float m)=>Entered(m)-(admissions!=null?admissions[46+Clamp(FloorToInt(m-End),0,30)]:Today?FloorToInt(attendance*SmoothStep(0,1,(m-End)/30f)):0);
         internal bool Active(float m)=>Today&&m>=Gates-10&&m<End+40;
         internal float Wave(float m){
             if(!Active(m))return 0;
@@ -43,7 +52,7 @@ namespace Haven
         }
         internal void Schedule(int id,Tile t,int date,int road,int residents,int eventLots,HomeFixture imported=null){
             lot=id;day=date;design=t.design;front=road;
-            fans.Clear();drivers=riders=walkers=0;
+            fans.Clear();drivers=riders=walkers=0;visitors.Clear();supporters.Clear();trainGuests=carGuests=0;admissions=null;
             interval=Football?3:design==5?2:1;
             start=Football?1080:design==5?1140:design==6?1110:design==7?1200:840;
             fixture=Football&&imported!=null&&imported.lot==id&&imported.day>=date&&imported.Valid?imported:null;
@@ -53,7 +62,7 @@ namespace Haven
             capacity=Min(Football?3456:600,t.Area*(Football?126:design==6?42:55));
             int demand=Min(capacity,(residents/Max(1,eventLots)+240)*(Football?65:25)/100);
             int draw=74+(int)(Geo.Hash((uint)Seed)%27);
-            attendance=Today?Max(1,demand*draw/100):0;
+            attendance=Today?Max(1,demand*draw/100):0;this.demand=attendance;
         }
     }
 
@@ -97,6 +106,8 @@ namespace Haven
                 if(State.gateThrough>=e.Gates && prior!=null){
                     foreach(var booking in prior)if(booking.day==State.Day&&booking.lot==id&&booking.design==t.design){
                         e.attendance=Clamp(booking.attendance,0,e.capacity);
+                        e.demand=booking.demand>0?Min(booking.demand,e.capacity):e.attendance;
+                        if(booking.admissions?.Length==77)e.admissions=booking.admissions;
                         break;
                     }
                 }
@@ -107,7 +118,7 @@ namespace Haven
             State.eventBookings=used==0?null:new GateBooking[used];
             for(int i=0;i<used;i++){
                 var e=Events[i];
-                var current=new GateBooking{lot=e.lot,day=e.day,design=e.design,attendance=e.attendance};
+                var current=new GateBooking{lot=e.lot,day=e.day,design=e.design,attendance=e.attendance,demand=e.demand,admissions=e.admissions};
                 // Importing tomorrow's match after full-time must preserve the
                 // completed game's sales if the schedule is refreshed again.
                 if(e.fixture!=null&&!e.Today&&prior!=null)
@@ -122,8 +133,8 @@ namespace Haven
             // Fan out only on connected road cells. Distance dissipates the
             // queue and transit connections reduce the share arriving by car.
             reached.Clear();reached.Add(e.front);reach.Enqueue((e.front,0));
-            float cars=e.Visitors*(State.TransitPass ? .42f : .63f);
-            if(Tiles[e.front].busMask!=0||Tiles[e.front].metroStop)cars*=.68f;
+            float cars=e.Football?e.carGuests:e.Visitors*(State.TransitPass ? .42f : .63f);
+            if(!e.Football&&(Tiles[e.front].busMask!=0||Tiles[e.front].metroStop))cars*=.68f;
             cars+=e.drivers;
             while(reach.Count>0){
                 var (road,depth)=reach.Dequeue();

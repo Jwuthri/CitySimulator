@@ -3,6 +3,22 @@ sampler2D _Asphalt, _Aggregate, _Pavers, _Concrete, _Brick;
 // IDs are assigned by Geo.Finish once per mesh, never by a per-pixel palette search.
 half3 urbanFinish(half3 c,float3 p,half3 n,half id){
     half3 result=c;
+    // Align each course with the ridge, including rotated lots. Filter
+    // the joints away before individual tiles drop below a few pixels.
+    UNITY_BRANCH if(id<-.5h){
+        float2 along=normalize(float2(-n.z,n.x));
+        float2 tile=float2(dot(p.xz,along)/.234,p.y/(.347*max(.05,length(n.xz))));
+        float2 pixel=fwidth(tile);
+        half detail=1-smoothstep(.12,.55,max(pixel.x,pixel.y));
+        tile.x+=.5*floor(tile.y);
+        half2 q=frac(tile);
+        half grain=tex2D(_Aggregate,p.xz*.54).g;
+        half variation=frac(dot(floor(tile),float2(.31831,.7241)));
+        half lap=smoothstep(.0h,.095h,q.y);
+        half roll=cos(q.x*6.2832h);
+        half relief=.91h+.16h*variation-.105h*roll-.31h*(1-lap);
+        return lerp(c,dot(c,half3(.3,.59,.11)).xxx,.23h)*(.62h+.46h*grain)*lerp(.96h,relief,detail);
+    }
     UNITY_BRANCH if(id>=.5h && id<=6.5h){
         UNITY_BRANCH if(id<1.5h){
             float2 grainUV=float2(.8*p.x+.6*p.z,.8*p.z-.6*p.x);
@@ -17,12 +33,16 @@ half3 urbanFinish(half3 c,float3 p,half3 n,half id){
         else if(id<3.5h)result=saturate(tex2D(_Pavers,p.xz/2.4).rgb*half3(1.703,1.795,1.874)-.2048h);
         else if(id<4.5h)result=c*tex2D(_Concrete,p.xz/2).rgb*half3(1.97,2.02,2.32);
         else{
-            float2 uv=float2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
-            if(id<5.5h)result=saturate(tex2D(_Brick,uv/1.16).rgb*half3(1.46,1.35,1.28));
+            // Rotate projection with the facade, including oblique mapped streets.
+            float2 uv=float2(dot(p.xz,float2(-n.z,n.x)),p.y);
+            half weather=tex2Dbias(_Aggregate,float4(uv*float2(.31,.065),0,3)).g;
+            if(id<5.5h)result=saturate(tex2D(_Brick,uv/1.16).rgb*half3(1.36,1.29,1.21)*lerp(.78h+c*.32h,1,.24h));
             else{
                 half3 panel=tex2D(_Concrete,uv/3.2).rgb;
                 result=saturate(c*(panel*half3(3.996,4.107,4.736)-.92h)*lerp(.79h,1.0h,saturate(p.y*.74)));
             }
+            half damp=1-smoothstep(.04h,.86h+weather,p.y);
+            result*=lerp(.85h,1.09h,weather)*(1-damp*.29h);
         }
     }
     return result;
@@ -44,10 +64,25 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
     half3 v=normalize(_WorldSpaceCameraPos.xyz-p);
     half2 shift=half2(dot(v,half3(-n.z,0,n.x)),v.y);
     half2 room=uv-shift*.135h;
-    half sky=smoothstep(.04h,.85h,uv.y*.74h-v.y*.56h);
-    half3 reflection=lerp(half3(.14,.22,.27),half3(.58,.76,.86),sky);
+    half3 reflection=streetReflection(reflect(-v,n),p.y,.021h);
     half rim=1-saturate(dot(v,n));
-    half3 inside=base*.56h;
+    // Intersect the view through the pane with a recessed room. Side
+    // walls, ceiling and floor occlude the back wall at oblique angles.
+    float2 slope=-shift/max(.16,dot(v,n));
+    float2 hit=(step(0,slope)-uv)/(slope+float2(.00001,.00001));
+    float depth=min(.88,min(hit.x,hit.y));
+    float2 back=uv+slope*depth;
+    half3 plaster=lerp(half3(.38,.34,.30),half3(.24,.31,.34),variant);
+    half3 inside=plaster*(.35h+.38h*back.y);
+    if(depth<.88){
+        if(hit.y<hit.x)inside=shift.y>0?half3(.092,.074,.055):half3(.32,.31,.286);
+        else inside*=.66h;
+    }else{
+        half picture=step(abs(back.x-.53h),.205h)*step(abs(back.y-.57h),.15h);
+        half furniture=step(back.y,.23h)*step(abs(back.x-.48h),.39h);
+        inside*=1-.55h*max(picture,furniture);
+    }
+    inside*=.52h+.48h*depth;
     if(door){
         // Backlit vestibule, dark floor and warm timber columns behind glass.
         half light=smoothstep(.06h,.36h,room.y)*(.56h+.44h*room.y);
@@ -61,8 +96,8 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
         half slats=.87h+.13h*cos(room.y*107)*saturate(1-pixel.y*35);
         inside+=half3(.43,.37,.28)*(curtain*folds+blind*slats);
     }
-    half3 glass=lerp(inside,reflection,.28h+.38h*rim*rim);
-    glass*=1-.35h*_Night;
+    half3 glass=lerp(inside,reflection,.31h+.46h*rim*rim);
+    glass*=1-.72h*_Night;
     half frame=min(edge.x,edge.y);
     if(!door)frame=min(frame,min(abs(uv.x-.5h)*1.9h,abs(uv.y-.76h)*2.4h));
     half aa=min(.035h,max(pixel.x,pixel.y)*.48h);

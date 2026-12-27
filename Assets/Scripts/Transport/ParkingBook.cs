@@ -190,6 +190,7 @@ namespace Haven
     public sealed partial class CitySim
     {
         internal int MemberSlot(Citizen c){
+            if(c.Id>=GuestBase)return c.Id;
             int first=sites[c.Home].Start;
             for(int i=0;i<map[c.Home].people;i++)if(residents[first+i].Id==c.Id)return i;
             return -1;

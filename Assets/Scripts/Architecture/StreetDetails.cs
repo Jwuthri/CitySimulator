@@ -30,7 +30,12 @@ namespace Haven
             var outwards=Local(face,0,0,outer-inner);
             g.Quad(left,left+outwards,right+outwards,right,shade);
             Panel(o,face,u,top+.047f,outer,w+.23f,.1f,Ivory);
-            Panel(o,face,u,sill-.041f,outer,w+.24f,.09f,Stone);
+            if(g.urbanSurfaces){
+                // Projecting stone sill with a drip edge and shadow below.
+                Trim(o,face,u,sill-.047f,r+.111f,w+.24f,.095f,.247f,Stone);
+                Panel(o,face,u,sill-.13f,r+.011f,w+.19f,.075f,Shade(Stone,.56f));
+                Trim(o,face,u,top+.115f,r+.105f,w+.31f,.054f,.222f,Stone);
+            }else Panel(o,face,u,sill-.041f,outer,w+.24f,.09f,Stone);
             Panel(o,face,u,mid,r+.075f,.075f,h,Ivory);
             Panel(o,face,u,top-.42f,r+.078f,w,.057f,White);
             int blind=Pick(621+tag,6);
@@ -92,9 +97,18 @@ namespace Haven
         {
             bool street=face==0 && floor<5;
             int bays=width>7?7:3;
-            // Two planes replace a full solid parapet, paying for the posts.
-            Panel(o,face,u,y+.49f,r+.988f,width,.79f,rail);
-            Panel(o,face+2,-u,y+.49f,-r-.975f,width,.79f,Shade(rail,.82f));
+            if(street && g.urbanSurfaces){
+                // Open steel balustrades expose the windows behind the rail.
+                int rails=Mathf.CeilToInt(width/.145f);
+                for(int j=0;j<=rails;j++){
+                    float center=u+(width-.06f)*(j/(float)rails-.5f);
+                    Panel(o,face,center,y+.507f,r+.988f,.026f,.793f,Ink);
+                    Panel(o,face+2,-center,y+.507f,-r-.988f,.026f,.793f,Ink);
+                }
+            }else{
+                Panel(o,face,u,y+.49f,r+.988f,width,.79f,rail);
+                Panel(o,face+2,-u,y+.49f,-r-.975f,width,.79f,Shade(rail,.82f));
+            }
             if(!street)return;
             for(int j=0;j<=bays;j++)
                 Panel(o,face,u+(width-.08f)*(j/(float)bays-.5f),y+.49f,r+1.004f,.055f,.81f,Ink);

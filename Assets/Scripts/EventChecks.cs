@@ -38,6 +38,10 @@ namespace Haven
                     int road=sim.Frontage(guest.Home);
                     if(road>=0&&Mathf.Abs(road%Grid.N-e.front%Grid.N)+Mathf.Abs(road/Grid.N-e.front/Grid.N)>18){far=road;break;}
                 }
+                int service=RailNetwork.LineCount-1;
+                rail.Clear(service);
+                if(rail.Change(service,e.front,out _)!=null||rail.Change(service,far,out _)!=null)
+                    Debug.LogError("Guest train setup failed");
                 if(metro.Add(line,far)!=null||metro.Add(line,e.front)!=null)Debug.LogError("Fan metro setup failed");
                 sim.Refresh();
             }
@@ -46,6 +50,30 @@ namespace Haven
             e=sim.EventAt(id);
             int before=wallet.Money-wallet.parkingIncome;
             if(e.Football){
+                Debug.Log($"QA visitors {e.carGuests} car {e.trainGuests} train, {e.attendance} admitted of {e.demand}");
+                int cars=0,trains=0;
+                foreach(int key in e.visitors){
+                    if(!sim.Traveler(key,out var guest)||sim.TryCitizen(key,out _)){Debug.LogError("Guest identity failed");break;}
+                    var plan=guest.match;
+                    if(guest.Trip((plan.Return+.5f)/60,out _,out _,out _)||guest.Destination(e.start/60f)!=id||
+                        !guest.Trip((plan.leave+.5f)/60,out int from,out int to,out _)||from!=id||to!=guest.Home)
+                        Debug.LogError("Guest return failed");
+                    if(plan.mode==TravelMode.Car){
+                        var bay=traffic.Parking.Stay(key,false);
+                        if(bay==null||!bay.Here(e.start)||bay.Here(plan.Return))Debug.LogError("Guest bay failed");
+                        if(cars<3&&traffic.AtTime(guest,(plan.Depart+.5f)/60,FastRouteRevision,out var a)&&
+                            traffic.AtTime(guest,(plan.Return-.5f)/60,FastRouteRevision,out var b)&&
+                            a.Kind==StreetKind.Driver&&b.Kind==StreetKind.Driver)cars++;
+                    }else if(trains<3){
+                        var traveler=guest.ForMatch();
+                        if(passengers.Find(traveler,false,out var outbound)&&passengers.Find(traveler,true,out var inbound)&&
+                            traffic.AtTime(guest,(outbound.aboard+outbound.exit)/120,FastRouteRevision,out var a)&&
+                            traffic.AtTime(guest,(inbound.aboard+inbound.exit)/120,FastRouteRevision,out var b)&&
+                            a.Kind==StreetKind.Passenger&&b.Kind==StreetKind.Passenger)trains++;
+                    }
+                }
+                Debug.Log($"QA guest round trips {cars} car {trains} train");
+                if(cars==0||trains==0||e.attendance!=e.fans.Count+e.visitors.Count)Debug.LogError("Guest travel failed");
                 Debug.Log($"QA fans {e.walkers} walk {e.drivers} drive {e.riders} metro");
                 foreach(var lot in traffic.Parking.facilities){
                     var dest=new ParkingLot(e.lot,tiles[e.lot],e.front,view.LotFacing(e.lot,tiles[e.lot]),false);
@@ -121,6 +149,31 @@ namespace Haven
                 yield return photo("FullTime");
                 if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-eventFilm")>=0)
                     yield return FilmMatch(e);
+                float clockBeforePreview=localTime;
+                foreach(var mode in new[]{TravelMode.Car,TravelMode.Train}){
+                    localTime=(e.Gates-90)/60f;
+                    if(!FollowFan(e,mode,localTime*60,true)){Debug.LogError("Visitor follow failed "+mode);continue;}
+                    int rider=subject.Id;
+                    rate=0;
+                    if(!sim.Traveler(rider,out var guest))continue;
+                    float minute;
+                    if(mode==TravelMode.Train){
+                        passengers.Find(guest.ForMatch(),false,out var seat);
+                        minute=(seat.aboard+seat.exit)*.5f;
+                    }else{
+                        var stop=traffic.Parking.Stay(rider,false);
+                        minute=stop.Approach-.04f;
+                    }
+                    localTime=minute/60;
+                    StartFollowing(guest,false);rate=0;
+                    focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
+                    yield return photo("Visitor"+mode);
+                    OpenEvent(id);localTime=(e.start+5)/60f;
+                    if(!FollowFan(e,mode,localTime*60,true)||subject.Id!=rider||!subject.Returning)
+                        Debug.LogError("Visitor homebound follow failed "+mode);
+                    rate=0;OpenEvent(id);
+                }
+                localTime=clockBeforePreview;
                 ScheduleFixture(@"{""home"":""Seaside"",""away"":""Northside"",""minute"":660,""date"":""2034-06-07""}",id);
                 Save(true);FinishSave();
                 var saved=ReadSave(FileName(true));

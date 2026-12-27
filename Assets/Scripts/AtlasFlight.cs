@@ -99,6 +99,29 @@ namespace Haven
             const int subway=0,train=RailNetwork.Modes;
             Debug.Log("Atlas QA starts");
             rate=0;yield return null;yield return null;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-layersQA")>=0){
+                Begin(true,null,false,5);rate=0;noticeEnd=0;
+                for(int j=0;j<25;j++)yield return null;
+                Open(Panel.Layers);
+                yield return Press(275,251);
+                if(layer!=Layer.Value || layerTarget<0)Debug.LogError("Layer value selection failed");
+                yield return Shot("LayerValue");
+                yield return Press(101,531);
+                tilt=goalTilt;PlaceCamera();
+                for(int j=0;j<40;j++)yield return null;
+                yield return Press(101,251);
+                if(layer!=Layer.Traffic || goalTilt<75)Debug.LogError("Layer traffic selection failed");
+                yield return Shot("LayerTraffic");
+                yield return Press(105,430);
+                if(layer!=Layer.Health)Debug.LogError("Layer health selection failed");
+                yield return Shot("LayerHealth");
+                yield return Press(275,207);
+                if(layer!=Layer.Zones)Debug.LogError("Layer zoning selection failed");
+                yield return Shot("LayerZones");
+                yield return Press(100,208);
+                if(layer!=Layer.Natural)Debug.LogError("Layer reset failed");
+                Debug.Log("Layer checks finished");Application.Quit();yield break;
+            }
             yield return Press((W-129-484)*.5f+434,52);
             if(panel!=Panel.New)Open(Panel.New);
             mappedPicker=true;citySelection=12;

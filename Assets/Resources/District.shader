@@ -21,6 +21,7 @@ SubShader {
         #include "UnityCG.cginc"
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
+        #include "StreetReflection.cginc"
         #pragma multi_compile_local_fragment __ GARDEN_TURF
         #pragma multi_compile_local __ URBAN_SURFACES
         #ifdef URBAN_SURFACES
@@ -33,6 +34,9 @@ SubShader {
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; SHADOW_COORDS(2)
+            #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
+            half finish:TEXCOORD4;
+            #endif
             #ifdef URBAN_SURFACES
             half3 surface:TEXCOORD3;
             #endif
@@ -56,32 +60,22 @@ SubShader {
             o.pos=mul(UNITY_MATRIX_VP,float4(o.wp,1));
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
-            // Bake the sky and road response into the interpolated coat.
-            // Only instanced actors use the two reserved finish bytes.
             #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
             half finish=round(v.color.a*255);
-            UNITY_BRANCH if(finish==2 || finish==3){
-                half3 view=normalize(_WorldSpaceCameraPos.xyz-o.wp);
-                half3 ray=reflect(-view,o.norm);
-                half rim=1-saturate(dot(view,o.norm));
-                half sky=smoothstep(.04h,.33h,ray.y+.13h*ray.x);
-                half3 env=lerp(half3(.074,.09,.114),half3(.5,.64,.75),sky);
-                half highlight=pow(saturate(dot(ray,_WorldSpaceLightPos0.xyz)),48);
-                if(finish==3){
-                    o.tint.rgb=lerp(o.tint.rgb,env,.31h+.4h*rim*rim);
-                }else{
-                    o.tint.rgb*=.88h+.07h*sky;
-                    o.tint.rgb+=env*(.09h+.22h*rim*rim);
-                }
-                o.tint.rgb+=highlight*.5h;
-                o.tint.a=0;
-            }
+            o.finish=(finish==2 || finish==3)?finish:0;
+            if(o.finish>0)o.tint.a=0;
             #endif
             #ifdef URBAN_SURFACES
             // Unpack the block's color stream once per vertex. No extra mesh channel.
             half tag=round(v.color.a*255);
             o.surface=0;
-            if(tag>=2 && tag<8){
+            if(tag==13 || tag==14){
+                o.surface.z=tag-16;
+                o.tint.a=0;
+            }else if(tag==12){
+                o.surface.z=-1;
+                o.tint.a=0;
+            }else if(tag>=2 && tag<8){
                 o.surface.z=tag-1;
                 o.tint.a=0;
             }else if(tag>=8 && tag<12){
@@ -98,7 +92,7 @@ SubShader {
             FollowCutout(i.wp,i.pos.xy);
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES
-            i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
+            if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
             #endif
             half shadow=SHADOW_ATTENUATION(i);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
@@ -133,6 +127,25 @@ SubShader {
                 color+=half3(1,.89,.67)*spec*pane*.49*shadow*(1-_Night);
             }
 
+            #if defined(UNITY_INSTANCING_ENABLED) || defined(URBAN_SURFACES)
+            #ifdef URBAN_SURFACES
+            half finish=-i.surface.z;
+            #else
+            half finish=i.finish;
+            #endif
+            UNITY_BRANCH if(finish>1.5h){
+                float3 view=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+                float3 ray=reflect(-view,n);
+                half rim=1-saturate(dot(view,n));
+                half fresnel=rim*rim*rim*rim;
+                bool glass=finish>2.5h;
+                half3 env=streetReflection(ray,i.wp.y,glass?.016h:.055h);
+                half gleam=pow(saturate(dot(ray,_WorldSpaceLightPos0.xyz)),glass?180:96);
+                half3 coat=glass?color*.61h:color*.88h;
+                half reflectance=glass?.31h+.56h*fresnel:.102h+.39h*fresnel;
+                color=coat+env*reflectance*(1-.86h*_Night)+gleam*shadow*(1-_Night)*.88h;
+            }
+            #endif
             color+=glow*(_Night+_Dusk*.19)*half3(1,.72,.36)*1.02;
             if(_Night+_Dusk>.01){
                 float2 lot=i.wp.xz/16.+.5;

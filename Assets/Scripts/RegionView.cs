@@ -245,6 +245,7 @@ namespace Haven
                     foreach(var f in source.regions[i]){
                         if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
                         Emit(geometry,f,lod);
+                        geometry.MarkFeature(f);
                     }
                     ready=geometry;
                 }

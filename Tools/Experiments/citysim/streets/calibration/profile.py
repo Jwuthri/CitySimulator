@@ -1,0 +1,69 @@
+"""Bind tuned parameters to the same population, street graph and timetable."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+from numba import njit
+
+from ...gtfs.census import digest
+from .fit import SEED, background
+
+
+@njit(cache=True)
+def retime(g, order, factors, region):
+    """Preserve first departures, scheduled dwell and segment order.
+    Round cumulative time, avoiding cumulative per-stop rounding errors."""
+    out = g.copy()
+    trip = -1
+    start = 0
+    lag = 0.0
+    for i in order:
+        if trip != g[i, 4]:
+            trip = g[i, 4]
+            start = g[i, 0]
+            lag = 0.0
+        if region[i] < 0:
+            continue
+        out[i, 0] += round(lag)
+        lag = (g[i, 1] - start) * (factors[region[i]] - 1)
+        out[i, 1] += round(lag)
+    return out
+
+
+def apply(path, model, w):
+    path = Path(path)
+    area = path.with_name("areas.npy")
+    cfg = json.loads(path.read_text())
+    if (
+        cfg.get("version") != 1
+        or cfg["paths"] != model.meta
+        or cfg["seed"] != SEED
+        or cfg["areas_hash"] != digest(area)
+    ):
+        raise ValueError("Recalibrate for this timetable, demand and road network")
+    params = cfg["params"]
+    region = np.load(area, allow_pickle=False)
+    factors = np.asarray(cfg["factors"], dtype=float)
+    if (
+        region.shape != (len(w.lines),)
+        or region.dtype != np.int8
+        or np.any((region < -1) | (region > 2))
+        or factors.shape != (3,)
+        or not np.all((1 <= factors) & (factors <= 1.2))
+        or not (
+            0 <= params["extra"] <= 1
+            and 0 <= params["spread"] <= 1
+            and 0.75 <= params["capacity"] <= 1.5
+        )
+    ):
+        raise ValueError("Invalid calibration parameters")
+    d = model.d
+    n = len(d.depart)
+    bg, d.depart = background(d, params)
+    d.row = np.r_[bg, d.row[n:]]
+    distances = np.r_[0.0, np.cumsum(model.roads.metres[d.path], dtype="f8")]
+    d.km = np.diff(distances[d.ptr])[d.row] / 1000
+    model.capacity = params["capacity"]
+    model.reference = retime(w.p.graph, w.ix[0], factors, region)
+    model.profile = cfg

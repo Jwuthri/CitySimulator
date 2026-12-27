@@ -248,9 +248,9 @@ namespace Haven
             railIndex=0;workerProfile=false;housingLayer=0;
             sim.Refresh();view.Changed();view.Rebuild(true);PlaceCamera();
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
-            traffic=new Transit(sim,view.material,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,OutingRoute=BuildOutingRoute};
+            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,OutingRoute=BuildOutingRoute};
             buses.Street=traffic.Street;
-            cards=new ModelCards(view.material);
+            cards=new ModelCards(view.material,view.streetLibrary);
             firstPoint=bend=-1;busIndex=0;personId=personLot=-1;noticeEnd=0;
             SetupGuides();InvalidateDailyRoutes();
             passengers.Dispatch(localTime*60,FastRouteRevision);
@@ -316,6 +316,7 @@ namespace Haven
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
             if(!TourJourney)TickClock(dt,streamDays);
+            if(sim.Events.Count>0)traffic.EnsureDay(FastRouteRevision);
             sim.CollectTickets(localTime*60);
             if(layer==Layer.Traffic && housingLayer==0 && trafficMinute!=(int)(cityHours*12) && Time.unscaledTime>=nextTrafficPaint){
                 PaintTraffic();
@@ -367,7 +368,7 @@ namespace Haven
             // street crowd while underground. Fall through on the exit frame.
             if(cabinActive&&preferCabin&&following&&panel==Panel.Street&&
                 subject.Network>=Passengers.M&&subject.Network<Passengers.R&&
-                sim.TryResident(subject.Home,subject.Slot,out var rider)&&rider.Id==subject.Id&&
+                sim.TravelerAt(subject.Home,subject.Slot,out var rider)&&rider.Id==subject.Id&&
                 traffic.AtTime(rider,localTime,FastRouteRevision,out var seatedActor)&&
                 seatedActor.Kind==StreetKind.Passenger&&seatedActor.Network==subject.Network){
                 subject=seatedActor;subjectVisible=true;
@@ -399,6 +400,11 @@ namespace Haven
                 subjectVisible=traffic.Street.Locate(ref subject)||traffic.Track(ref subject);
                 if(subjectVisible&&following&&(subject.Kind!=previous||oldPhase!=subject.Phase||parking!=subject.Parking))FollowStreet();
                 if(!subjectVisible&&subject.Through)following=false;
+                if(!subjectVisible&&following&&subject.Id>=CitySim.GuestBase){
+                    following=false;
+                    if(sim.Traveler(subject.Id,out var guest)&&localTime*60>=guest.match.arrive&&localTime*60<guest.match.leave)
+                        OpenEvent(guest.match.lot);
+                }
                 if(!subjectVisible&&following&&subject.Id>0&&sim.TryCitizen(subject.Id,out var person)){
                     following=false;
                     Open(Panel.Person);GoToLot(person.Destination(localTime),149);
@@ -502,6 +508,7 @@ namespace Haven
                 else if(panel==Panel.Projects&&watchLot>=0)BackToProjects();
                 else if(panel==Panel.Parking){if(tiles[selected].kind==Kind.Parking)Close();else InspectLot(selected);}
                 else if(detail>=0)BackToLot();
+                else if(panel==Panel.Layers && layer!=Layer.Natural){layer=Layer.Natural;RefreshMap();Close();}
                 else if(panel!=Panel.None)Close();
                 else if(tool!=0||layer!=Layer.Natural){PickTool(0);layer=Layer.Natural;RefreshMap();}
                 else panel=Panel.City;
@@ -551,6 +558,7 @@ namespace Haven
             explainMood=false;
             if(p==Panel.Family)householdDetails=false;
             EndHousingLayer();
+            if(p==Panel.Layers)tool=0;
             hideUI=false;Cancel();panel=panel==p?Panel.None:p;selected=-1;
             if(p==Panel.Events||p==Panel.Overview||p==Panel.Rail||p==Panel.Street||p==Panel.Metro||p==Panel.Housing||p==Panel.Family||p==Panel.Property||p==Panel.Buses||p==Panel.Person||p==Panel.People||p==Panel.Projects){tool=0;layer=Layer.Natural;RefreshMap();}
             else Preview();
@@ -695,7 +703,8 @@ namespace Haven
             focus=Vector3.Lerp(focus,goal,a);angle=Lerp(angle,goalAngle,a);tilt=Lerp(tilt,goalTilt,a);distance=Lerp(distance,goalDistance,a);
             PlaceCamera();
             if(Designing){hover=anchor=-1;return;}
-            hover=ui||moving||orbit?-1:Under(mouse,tool==0&&!Editing&&panel!=Panel.Rail&&panel!=Panel.Buses&&panel!=Panel.Metro||tool==10);
+            hover=ui||moving||orbit?-1:panel==Panel.Layers && layer!=Layer.Natural?LayerLot(mouse):
+                Under(mouse,tool==0&&!Editing&&panel!=Panel.Rail&&panel!=Panel.Buses&&panel!=Panel.Metro||tool==10);
             if(tool==10&&!ui&&!orbit&&!moving&&(anchor<0||!dragged)){
                 var none=default(StreetActor);
                 hover=Footprint.Owner(tiles,view.PickSurface(cam.ScreenPointToRay(mouse),Under(mouse,false),ref none,float.PositiveInfinity));
@@ -755,6 +764,7 @@ namespace Haven
             // texture untouched until a tool, selection or data layer needs it.
             bool active=layer!=Layer.Natural||housingLayer!=0||tool!=0||selected>=0||
                 (hover>=0&&(panel==Panel.Buses||panel==Panel.Metro||SingleLot));
+            Shader.SetGlobalFloat("_DataLayer",layer!=Layer.Natural && housingLayer==0 && tool==0?(int)layer:0);
             Shader.SetGlobalFloat("_OverlayActive",active?1:0);
             if(!active){
                 Shader.SetGlobalFloat("_ShowGrid",0);
@@ -872,24 +882,14 @@ namespace Haven
             trafficMinute=(int)(cityHours*12);
             nextTrafficPaint=Time.unscaledTime+.35f;
             slowRoads=0;
-            var clear=new Color32(49,226,155,215);
-            var mid=new Color32(255,185,47,237);
-            var jam=new Color32(251,55,61,249);
+            int bestPressure=0;layerTarget=-1;
             foreach(int i in trafficRoads){
                 int pressure=sim.Congestion(i,localTime*60);
+                if(pressure>bestPressure){bestPressure=pressure;layerTarget=i;}
                 if(pressure>=60)slowRoads++;
-                var c=pressure<40?Color32.Lerp(clear,mid,pressure/40f):Color32.Lerp(mid,jam,(pressure-40)/35f);
+                var c=MapColor(TrafficScale[BandIndex(pressure)],tiles[i]);
                 surface[i]=c;c.a=255;overview[i]=c;
             }
-        }
-
-        Color32 ServiceColor(Tile t){
-            float health=layer switch{
-                Layer.Power=>t.power?1:0,Layer.Water=>t.water?1:0,
-                Layer.Value=>t.value*.01f,Layer.Pollution=>1-t.pollution*.01f,
-                Layer.Health=>t.health?1:0,Layer.Education=>t.education?1:0,Layer.Parks=>t.park?1:0,_=>0
-            };
-            return Color32.Lerp(new Color32(248,72,59,189),new Color32(56,217,144,170),health);
         }
 
         // A calendar tick can change service coverage, occupancy and prices.
@@ -915,11 +915,13 @@ namespace Haven
                     for(int cell=0;cell<box.Area;cell++)surface[box.Cell(cell)]=color;
                 }
             }
+            SummarizeLayer();
             Preview();
         }
 
         void RefreshMap(bool force=true){
             if(!force){RefreshDailyMap();return;}
+            SummarizeLayer();
             trafficRoads.Clear();
             for(int i=0;i<Count;i++){
                 int owner=Footprint.Owner(tiles,i);
@@ -932,10 +934,10 @@ namespace Haven
                     continue;
                 }
                 if(layer==Layer.Natural||empty){surface[i]=default;continue;}
-                if(layer==Layer.Zones){surface[i]=Palette((int)t.kind,163);continue;}
+                if(layer==Layer.Zones){surface[i]=MapColor(UseScale[UseIndex(t.kind)],t);continue;}
                 if(layer==Layer.Traffic){
                     if(t.kind==Kind.Road)trafficRoads.Add(i);
-                    else surface[i]=new Color32(37,49,64,114);
+                    else surface[i]=default;
                     continue;
                 }
                 surface[i]=ServiceColor(t);

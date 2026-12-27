@@ -59,7 +59,7 @@ namespace Haven
                     stay=sameDriver;
                 else stay=search?lot?.NextSearch(0,street):lot?.Next(0,arriving);
             }
-            if(stay==null || !sim.TryResident(stay.home,stay.member,out var c) || c.Id!=stay.id){
+            if(stay==null || !sim.TravelerAt(stay.home,stay.member,out var c) || c.Id!=stay.id){
                 Notify("The parking schedule changed overnight");return false;
             }
             fastDays=false;
@@ -145,7 +145,7 @@ namespace Haven
                 string status=!b.Accessible?"No clear route":v==null?"Free":NamesForParking(v);
                 if(Action(rect,"Bay "+b.number+"   ·   "+status) && v!=null){Meet(v.Parked);return;}
             }
-            string NamesForParking(ParkingVisit stay)=>sim.TryResident(stay.home,stay.member,out var c)?c.Name+"   ·   View car":"Occupied";
+            string NamesForParking(ParkingVisit stay)=>sim.TravelerAt(stay.home,stay.member,out var c)?c.Name+"   ·   View car":"Occupied";
         }
 
         void ParkingSheet(float x,float y){

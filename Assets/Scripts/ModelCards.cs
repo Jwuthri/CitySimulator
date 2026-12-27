@@ -23,8 +23,12 @@ namespace Haven
         readonly Mesh geometry;
         readonly Material lighting;
 
-        public ModelCards(Material cityMaterial)
+        readonly StreetModels streetLibrary;
+        readonly MaterialPropertyBlock studioProperties=new();
+        internal ModelCards(Material cityMaterial,StreetModels streetLibrary)
         {
+            this.streetLibrary=streetLibrary;
+            studioProperties.SetFloat("_Studio",1);
             root=new GameObject("Catalog studio") { layer=Layer,hideFlags=HideFlags.HideAndDontSave };
             root.transform.position=Studio;
             geometry=new Mesh { name="Catalog lot" };
@@ -93,15 +97,30 @@ namespace Haven
                 cache.Add(key,target);
             }
             if(target.IsCreated())return target;
-            target.Create();geo.Clear();geo.yaw=180;
-            if(vehicle)StreetVehicles.Build(geo,style);else StreetPeople.Build(geo,style,StreetPeople.Standing);
-            geo.Write(geometry);
-            float height=geometry.bounds.max.y;
+            target.Create();
+            var asset=streetLibrary[(vehicle?0:8)+style];
+            float height=asset.near.bounds.max.y;
             var pose=Quaternion.Euler(vehicle?19:6,vehicle?-39:-18,0);
             lens.orthographicSize=vehicle?(style>=6?2.7f:2.29f):height*.229f;
             Vector3 center=Studio+Vector3.up*height*(vehicle?.47f:.80f);
             lens.transform.SetPositionAndRotation(center-pose*Vector3.forward*145,pose);
-            Render(target);return target;
+            var filter=model.GetComponent<MeshFilter>();
+            var original=model.sharedMaterial;
+            try{
+                filter.sharedMesh=asset.near;
+                model.sharedMaterial=asset.material;
+                model.SetPropertyBlock(studioProperties);
+                // The camera is parented to the studio, so turn it around
+                // the subject instead of rotating the entire studio.
+                pose=Quaternion.Euler(vehicle?19:6,vehicle?141:162,0);
+                lens.transform.SetPositionAndRotation(center-pose*Vector3.forward*145,pose);
+                Render(target);
+            }finally{
+                filter.sharedMesh=geometry;
+                model.sharedMaterial=original;
+                model.SetPropertyBlock(null);
+            }
+            return target;
         }
 
         public Texture Preview(Kind k,int design,int income)

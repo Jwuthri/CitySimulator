@@ -122,10 +122,12 @@ def write(output, report):
     tmp.replace(output / "report.json")
 
 
-def compare(n, p, folder=ROOT, checkpoint=HOME / "learning", days=20, cycle=80, output=None):
+def compare(
+    n, p, folder=ROOT, checkpoint=HOME / "learning", days=20, cycle=80, output=None, profile=None
+):
     if days < 0:
         raise ValueError("Expected a nonnegative number of days")
-    output = output or folder / "impact"
+    output = output or folder / ("impact" if profile is None else "calibrated")
     if output.exists() and any(output.iterdir()):
         raise FileExistsError("Use a new output folder for each experiment")
     output.mkdir(exist_ok=True, parents=True)
@@ -136,9 +138,9 @@ def compare(n, p, folder=ROOT, checkpoint=HOME / "learning", days=20, cycle=80, 
 
     w = branch()
     chosen = np.load(checkpoint / f"day-{len(w.steps):04d}.npy")["choice"].copy()
-    streets = Streets(w, folder, cycle)
+    streets = Streets(w, folder, cycle, profile=profile)
     report = paired(w, streets, chosen, output)
-    report.update(days=[], horizon=days)
+    report.update(days=[], horizon=days, calibration=streets.profile)
     write(output, report)
     print({k: v for k, v in report.items() if k not in ("lines", "network", "paths")}, flush=True)
     control = branch()

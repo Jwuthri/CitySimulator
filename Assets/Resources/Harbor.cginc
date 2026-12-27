@@ -1,20 +1,44 @@
 float _TransitPlan, _Night, _Dusk, _FogBase, _FogScale;
 float3 _Horizon;
+float _DataLayer;
 float3 haze(float3 col, float3 p)
 {
     float d=max(0,(length(_WorldSpaceCameraPos.xyz-p)-_FogBase)*_FogScale);
-    return lerp(col,_Horizon,1-exp(-d*(.29+d*.47)));
+    return lerp(col,_Horizon,(1-exp(-d*(.29+d*.47)))*(_DataLayer>.5?.38:1));
 }
 sampler2D _Overlay;
 float _ShowGrid, _Lots, _OverlayActive;
 float4 _SiteBounds, _SiteLine;
-float3 planning(float3 col, float3 p)
+float3 planningLot(float3 col, float3 p, float owner)
 {
     UNITY_BRANCH if(_OverlayActive>.5){
         float2 lots=p.xz/16+.5;
         if(all(lots>=0) && all(lots<_Lots)){
-            float4 heat=tex2D(_Overlay,lots/_Lots);
-            col=lerp(col,heat.rgb*(.76+.38*dot(col,float3(.25,.55,.2))),heat.a);
+            float2 sampleLot=lots;
+            if(_DataLayer>.5 && owner>.5){
+                float id=floor(owner+.5)-1;
+                sampleLot=float2(fmod(id,_Lots),floor(id/_Lots))+.5;
+            }
+            float4 heat=tex2D(_Overlay,sampleLot/_Lots);
+            float light=dot(col,float3(.25,.55,.2));
+            if(_DataLayer>.5){
+                // Keep streets and shadows legible without mixing natural
+                // facade colours into the data palette.
+                col=float3(.13,.19,.24)+light*float3(.42,.45,.46);
+                // Positive IDs belong to buildings. Suppress mapped colors
+                // on grid terrain and landmarks beneath their real footprints.
+                bool mapped=abs(heat.a-236./255.)<.001;
+                bool paint=owner>.5 || (owner==0 && !mapped);
+                if(owner < -1.5){
+                    bool road=owner > -2.5;
+                    paint=road ? _DataLayer==2 : _DataLayer==1;
+                    if(road && _DataLayer==1){
+                        heat=float4(.58,.68,.75,.91);
+                        paint=true;
+                    }
+                }
+                if(paint)col=lerp(col,heat.rgb*(.79+.39*light),heat.a);
+            }else col=lerp(col,heat.rgb*(.76+.38*light),heat.a);
             if(_SiteBounds.z>0 && p.y<.42){
                 float2 border=min(lots-_SiteBounds.xy,_SiteBounds.zw-lots)/max(fwidth(lots),.0001);
                 float edge=min(border.x,border.y);
@@ -33,3 +57,4 @@ float3 planning(float3 col, float3 p)
     }
     return col;
 }
+float3 planning(float3 col,float3 p){return planningLot(col,p,0);}

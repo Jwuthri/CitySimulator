@@ -177,6 +177,7 @@ namespace Haven
         {
             int x=lot%N,z=lot/N;
             probe.low=coarse[BlockId(lot)];
+            if(!probe.low)probe.streetLibrary=streetLibrary;
             probe.origin=Pos(x,z);
             if(map[lot].kind==Kind.Road){
                 Streets.Draw(probe,map,x,z);

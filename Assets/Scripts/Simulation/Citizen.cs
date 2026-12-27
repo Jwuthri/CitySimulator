@@ -71,7 +71,7 @@ namespace Haven
             }
         }
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";
-        public string Name => Names.FullName(Id);
+        public string Name => Names.FullName(Id>=CitySim.GuestBase?Id%9000+1:Id);
         public string Stage => Age < 18 ? "Child" : Age < 65 ? "Adult" : "Senior";
         public string Mode => Travel == TravelMode.Car ? "Car" : Travel == TravelMode.Bus ? "Bus" :
             Travel == TravelMode.Metro ? "Metro" : Travel == TravelMode.Train ? "Train" :
@@ -166,7 +166,7 @@ namespace Haven
                 return Visit.Status(minute);
             if(match.Active(minute)){
                 if(minute>=match.arrive&&minute<match.leave)return "At the stadium";
-                string action=match.mode==TravelMode.Car?"Driving":match.mode==TravelMode.Metro?"Taking metro":"Walking";
+                string action=match.mode==TravelMode.Car?"Driving":match.mode==TravelMode.Metro?"Taking metro":match.mode==TravelMode.Train?"Taking train":"Walking";
                 return action+(minute<match.arrive?" to stadium":" home");
             }
             if (RecoveryDay && ClinicLot<0) return "Recovery day";

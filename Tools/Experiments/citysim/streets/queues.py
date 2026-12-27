@@ -38,8 +38,21 @@ def record(area, e, last, t, tail, phase, cycle):
         a = end
 
 
-@njit(cache=True)
-def load(path, ptr, indices, depart, free, headway, phase, weight, cycle, active):
+@njit(cache=True, nogil=True)
+def load(
+    path,
+    ptr,
+    indices,
+    depart,
+    free,
+    headway,
+    phase,
+    weight,
+    cycle,
+    active,
+    crossings=None,
+    peak_wait=None,
+):
     """One event per representative per approach. Integer arrival buckets,
     continuous headways. Stable FIFO for ties. No upstream spillback."""
     size = len(free)
@@ -85,6 +98,12 @@ def load(path, ptr, indices, depart, free, headway, phase, weight, cycle, active
                 cross = green(cross, p, cycle)
             if i < active:
                 tail[e] = cross
+                if peak_wait is not None and 6 * 3600 <= t < 10 * 3600:
+                    peak_wait[e] += (np.ceil(cross) - t) * weight
+                # A physical counter records passage, including a possible
+                # move into the next interval while the vehicle is queued.
+                if crossings is not None and START <= cross < START + BINS * BIN:
+                    crossings[e, int((cross - START) // BIN)] += weight
             starts[i] += 1
             at = int(np.ceil(cross))
             if starts[i] == ends[i]:
@@ -106,8 +125,10 @@ def load(path, ptr, indices, depart, free, headway, phase, weight, cycle, active
     return finish - depart, volume, area
 
 
-def assign(r, data, ids, depart, weight, cycle=80, active=None):
-    if weight <= 0 or cycle < 30:
+def assign(
+    r, data, ids, depart, weight, cycle=80, active=None, *, crossings=None, capacity=1.0, peak_wait=None
+):
+    if weight <= 0 or cycle < 30 or not 0 < capacity <= 2:
         raise ValueError("Check vehicle weight and signal cycle")
     phase = np.full(len(r.src), -1.0, dtype="f8")
     lit = r.control == 1
@@ -116,7 +137,7 @@ def assign(r, data, ids, depart, weight, cycle=80, active=None):
     axis = np.abs(delta[:, 0]) < 0.66 * np.abs(delta[:, 1])
     phase[lit] = (r.node[r.dst[lit]] % cycle + axis * cycle * 0.5) % cycle
     free = np.maximum(1, np.rint(r.free + np.array([0, 0, 4, 2])[r.control])).astype("i4")
-    headway = 3600.0 * weight / np.maximum(1, r.rate)
+    headway = 3600.0 * weight / np.maximum(1, r.rate * capacity)
     if np.any(headway[lit & (r.rate > 0)] >= cycle / 2):
         raise ValueError("Use smaller representative weight for the signal cycle")
     return load(
@@ -130,4 +151,6 @@ def assign(r, data, ids, depart, weight, cycle=80, active=None):
         weight,
         float(cycle),
         len(ids) if active is None else active,
+        crossings,
+        peak_wait,
     )

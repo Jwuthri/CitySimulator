@@ -95,7 +95,7 @@ namespace Haven
 
             float wave=e.Wave(minute);
             bool leaving=minute>=e.End;
-            int crowd=Min(e.Visitors,RoundToInt(wave*Min(e.Football?156:48,e.Visitors*.4f)));
+            int crowd=e.Football?0:Min(e.Visitors,RoundToInt(wave*Min(e.Football?156:48,e.Visitors*.4f)));
             float seconds=minute*60;
             int frame=FloorToInt(seconds*14);
             for(int k=0;k<8;k++)meshes[Guests+k]=people[TransitModels.PersonDetail+k*TransitModels.WalkFrames+(frame+3*k)%TransitModels.WalkFrames];
@@ -123,11 +123,13 @@ namespace Haven
             float seconds=minute*60;
             int inside=e.Inside(minute);
             // A coprime stride fills the bowl across sections, leaving the stair aisles clear.
-            for(int j=0;j<inside;j++){
-                int slot=(j*1151+e.lot)%seats.Length;
+            for(int j=0;j<e.supporters.Count;j++){
+                var fan=e.supporters[j];
+                if(minute<fan.arrive||minute>=fan.leave)continue;
+                int slot=e.SeatAt(j);
                 int bay=slot%48;
                 var p=seats[slot];
-                int k=(int)(Hash((uint)slot)%8);
+                int k=(int)(Hash((uint)fan.id)%8);
                 if(k>4&&p.z>0)k=0;
                 if(k>4&&p.z<0)k=1;
                 bool cheering=match.goal||((FloorToInt(seconds*.48f)+bay*2+k)%33==0);

@@ -317,8 +317,10 @@ namespace Haven
                 }
                 return;
             }
-            if(tool!=0||layer!=Layer.Natural){
-                string msg=layer==Layer.Traffic?$"Traffic   ·   {slowRoads*100f/Max(1,trafficRoads.Count):0.#}% of roads congested   ·   Green flows, red queues   /   Shift T to exit":tool==11?CurveHint+"     /     Right-click to restart":layer==Layer.Natural?(tool==12?"Place a public parking lot or garage":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool]):Layers[(int)layer]+"   ·   "+(layer==Layer.Zones?"Colors show land use":"Green is good, red needs attention")+"   /   Esc to exit";
+            if(layer!=Layer.Natural && tool==0 && housingLayer==0 && detail<0){
+                LayerLegend(y);
+            }else if(tool!=0){
+                string msg=tool==11?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
                 float w=Min(680,msg.Length*7.5f+44);
                 var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,10);Txt(r,msg,13,White,true,1);
             }
@@ -406,7 +408,8 @@ namespace Haven
             if(panel==Panel.Events){EventSheet();return;}
             if(panel==Panel.Overview){OverviewSheet();return;}
             if(!railExpanded&&(panel==Panel.Metro||panel==Panel.Rail)){RailStrip();return;}
-            float x=panel==Panel.Layers?22:W-373,y=100;
+            if(panel==Panel.Layers){LayerSheet();LayerReadout();return;}
+            float x=W-373,y=100;
             if(explainMood&&(panel==Panel.Street||panel==Panel.Person)){Wellbeing(x,y);return;}
             if(panel==Panel.Street){StreetPanel(x,y);return;}
             if((panel==Panel.Inspect||panel==Panel.Parking)&&selected>=0&&tiles[selected].kind==Kind.Parking){ParkManager(x,y);return;}
@@ -424,7 +427,7 @@ namespace Haven
             bool inspect=panel==Panel.Inspect;
             if(inspect&&detail>=0){LocalSheet(x,y);return;}
             var active=panel;
-            float ht=active==Panel.Layers?434:active==Panel.Budget?538:active==Panel.Census?557:active==Panel.Goals?551:inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
+            float ht=active==Panel.Budget?538:active==Panel.Census?557:active==Panel.Goals?551:inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
             if(inspect&&tiles[selected].wings.site.HasParking)ht+=29;
             if(inspect&&tiles[selected].kind==Kind.Clinic&&tiles[selected].build==0)ht+=17;
             if(inspect&&Catalog.Venue(tiles[selected])&&tiles[selected].build==0)ht+=48;
@@ -435,10 +438,10 @@ namespace Haven
                 Txt(R(x+216,y+ht+10,118,40),"+$"+wallet.gateReceipts.ToString("N0"),15,Mint,true,2);
             }
             var t=tiles[Max(selected,0)];
-            string heading=active==Panel.Goals?"City goals":active==Panel.Layers?"Map layers":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
+            string heading=active==Panel.Goals?"City goals":active==Panel.Census?"City statistics":active==Panel.Budget?"City budget":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
             if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
             if(inspect&&CityPlaces.DiningLot(selected,t))heading=CityPlaces.Restaurant;
-            int icon=active==Panel.Goals?11:active==Panel.Layers?21:active==Panel.Census?28:active==Panel.Budget?20:(int)t.kind;
+            int icon=active==Panel.Goals?11:active==Panel.Census?28:active==Panel.Budget?20:(int)t.kind;
             Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
             bool floor=inspect&&CanOpenFloor();
             Txt(R(x+54,y+15,floor?136:233,34),heading,floor?Clamp(230f/Max(heading.Length,1),12,19):19,White,true);
@@ -465,17 +468,7 @@ namespace Haven
                 y+=17;
             }
             var s=sim.Stats;
-            if(active==Panel.Layers){
-                for(int i=0;i<Layers.Length;i++){
-                    Rect r=R(x-6,y-3,319,32);
-                    bool here=(int)layer==i;
-                    if(here||r.Contains(mouseUI))Fill(r,here?Solid(0x245057):Soft,8);
-                    Txt(R(x+9,y,256,26),i==(int)Layer.Traffic?"Traffic   /   Shift T":Layers[i],14,here?Mint:White,here);
-                    Fill(R(x+286,y+7,11,11),here?Mint:Line,6);
-                    if(Action(r)){layer=(Layer)i;RefreshMap();}
-                    y+=34;
-                }
-            }else if(active==Panel.Budget){
+            if(active==Panel.Budget){
                 Row("Treasury","$"+wallet.Money.ToString("N0"));
                 Row("Taxes & transit fares","+$"+s.Income.ToString("N0"),Mint);
                 Row("Networks & services","−$"+(s.Expenses-s.Policies).ToString("N0"),Rose);

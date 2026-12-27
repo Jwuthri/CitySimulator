@@ -86,7 +86,7 @@ namespace Haven
             }
             lastSecond=CitySecond;
             frame++;bodyCount=otherCount=0;
-            if(selected>0 && sim.TryCitizen(selected,out var person)){
+            if(selected>0 && sim.Traveler(selected,out var person)){
                 if(active.TryGetValue(selected,out var cached)&&cached.Sample(sim,hour,out var current,out float walk))
                     Stage(cached,current,walk,true);
                 else if(SampleAt(person,hour,routes,out var pinned,out float gait))

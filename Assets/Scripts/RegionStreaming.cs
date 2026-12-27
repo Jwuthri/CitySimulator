@@ -19,6 +19,10 @@ namespace Haven
             new(VertexAttribute.Normal,VertexAttributeFormat.Float32,3,1),
             new(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4,2)
         };
+        static readonly VertexAttributeDescriptor[] mapped={
+            solid[0],solid[1],solid[2],
+            new(VertexAttribute.TexCoord1,VertexAttributeFormat.Float32,1,3)
+        };
         static readonly VertexAttributeDescriptor[] foliage={
             solid[0],solid[1],solid[2],
             new(VertexAttribute.TexCoord0,VertexAttributeFormat.Float32,3,3)
@@ -26,18 +30,19 @@ namespace Haven
 
         readonly List<Vector3> positions,normals,uv;
         readonly List<Color32> colors;
+        readonly List<float> lots;
         readonly List<int> indices;
         readonly Bounds bounds;
         internal bool Ready=>positions!=null;
 
         internal DistrictUpload(List<Vector3> positions,List<Vector3> normals,
-            List<Color32> colors,List<int> indices,List<Vector3> uv=null)
+            List<Color32> colors,List<int> indices,List<Vector3> uv=null,List<float> lots=null)
         {
             this.positions=positions;
             this.normals=normals;
             this.colors=colors;
             this.indices=indices;
-            this.uv=uv;
+            this.uv=uv;this.lots=lots;
             var lo=positions[0];var hi=lo;
             for(int i=1;i<positions.Count;i++){
                 var p=positions[i];
@@ -58,11 +63,12 @@ namespace Haven
         internal void Write(Mesh mesh){
             int n=positions.Count;
             const MeshUpdateFlags flags=MeshUpdateFlags.DontRecalculateBounds;
-            mesh.SetVertexBufferParams(n,uv==null?solid:foliage);
+            mesh.SetVertexBufferParams(n,lots!=null?mapped:uv==null?solid:foliage);
             mesh.SetVertexBufferData(positions,0,0,n,0,flags);
             mesh.SetVertexBufferData(normals,0,0,n,1,flags);
             mesh.SetVertexBufferData(colors,0,0,n,2,flags);
-            if(uv!=null)mesh.SetVertexBufferData(uv,0,0,n,3,flags);
+            if(lots!=null)mesh.SetVertexBufferData(lots,0,0,n,3,flags);
+            else if(uv!=null)mesh.SetVertexBufferData(uv,0,0,n,3,flags);
             mesh.SetIndexBufferParams(indices.Count,IndexFormat.UInt32);
             mesh.SetIndexBufferData(indices,0,0,indices.Count,flags);
             mesh.subMeshCount=1;
@@ -133,6 +139,7 @@ namespace Haven
                         if(f.type==1&&!job.visible[f.tile%Span+f.tile/N%Span*Span])continue;
                         if(job.lod==3)MappedArt.Distant(g,f,job.map.world);
                         else MappedArt.Draw(g,f,job.map.world);
+                        g.MarkFeature(f);
                     }
                     if(!job.cancelled){
                         job.solidUpload=g.PrepareDistrict();

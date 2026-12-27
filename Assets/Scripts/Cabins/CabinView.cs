@@ -12,7 +12,7 @@ namespace Haven
         bool UpdateCabin(bool requested,float orbitDelta=0)
         {
             if(!requested||panel!=Panel.Street||!subjectVisible||subject.Id<=0||
-               !sim.TryResident(subject.Home,subject.Slot,out var person)||person.Id!=subject.Id||!LiveRide(person,out var ride)||
+               !sim.TravelerAt(subject.Home,subject.Slot,out var person)||person.Id!=subject.Id||!LiveRide(person,out var ride)||
                ride.seat<0||ride.Phase(localTime*60)!=RidePhase.Riding){
                 cabin?.Hide();
                 return false;
@@ -114,7 +114,7 @@ namespace Haven
             System.Array.Clear(ids,0,ids.Length);
             for(int i=0;i<manifest.Count;i++){
                 var t=manifest[i];
-                if(t.seat>=0&&t.seat/perCar==car&&sim.TryResident(t.home,t.member,out var rider)&&rider.Id==t.id){
+                if(t.seat>=0&&t.seat/perCar==car&&sim.TravelerAt(t.home,t.member,out var rider)&&rider.Id==t.id){
                     ids[t.seat%perCar]=t.id;
                     styles[t.seat%perCar]=StreetActor.Look(rider);
                 }

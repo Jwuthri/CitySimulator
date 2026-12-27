@@ -1,11 +1,10 @@
-"""python -m citysim.streets build | compare"""
+"""python -m citysim.streets build | calibrate | compare"""
 
 import argparse
 from pathlib import Path
 
 from ..gtfs import HOME, TransitNetwork
 from ..gtfs.assignment import Plans
-from . import ROOT
 from .experiment import compare
 from .importer import compile_roads, fetch, waterways
 from .routing import prepare
@@ -17,11 +16,16 @@ def main():
     build = commands.add_parser("build")
     build.add_argument("--source", type=Path)
     build.add_argument("--workers", type=int, default=12, choices=range(1, 33))
+    fit = commands.add_parser("calibrate", help="Tune against independent traffic and bus observations")
+    fit.add_argument("--offline", action="store_true")
+    fit.add_argument("--workers", type=int, choices=range(1, 7), default=2)
+    fit.add_argument("--bus-observations", type=Path)
     run = commands.add_parser("compare")
     run.add_argument("--checkpoint", type=Path, default=HOME / "learning")
     run.add_argument("--days", type=int, default=20)
     run.add_argument("--cycle", type=int, default=80)
-    run.add_argument("--output", type=Path, default=ROOT / "impact")
+    run.add_argument("--output", type=Path)
+    run.add_argument("--profile", type=Path, help="Apply an explicit calibration profile")
     args = parser.parse_args()
     with TransitNetwork() as n:
         p = Plans.load(n, HOME / "morning.npz")
@@ -29,9 +33,26 @@ def main():
             print(compile_roads(args.source or fetch()))
             waterways(args.source or fetch())
             print(prepare(n, p, workers=args.workers))
+        elif args.command == "calibrate":
+            from .calibration.report import calibrate
+
+            report = calibrate(
+                n, p, workers=args.workers, offline=args.offline, observed_bus=args.bus_observations
+            )
+            print("Selected", report["profile"]["params"])
+            for key in ("paris", "suburbs", "congestion", "bus"):
+                metric = "rmse" if key == "congestion" else "mae"
+                scores = report["scores"]["test"][key]
+                print(key, metric, scores["before"][metric], "->", scores["after"][metric])
         else:
             compare(
-                n, p, days=args.days, cycle=args.cycle, checkpoint=args.checkpoint, output=args.output
+                n,
+                p,
+                days=args.days,
+                cycle=args.cycle,
+                checkpoint=args.checkpoint,
+                output=args.output,
+                profile=args.profile,
             )
 
 
