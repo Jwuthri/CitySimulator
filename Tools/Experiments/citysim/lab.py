@@ -101,7 +101,13 @@ class Snapshot:
 
 
 def _metrics(frame):
-    return {**frame["stats"], **{k: v for k, v in frame.items() if k != "stats"}}
+    # Keep the original checkpoint intact for replay. The comparison and
+    # time-series APIs expose one numeric column per treasury tax band.
+    metrics = dict(frame["stats"])
+    for band, value in metrics.pop("Taxes", {}).items():
+        metrics[f"Taxes.{band}"] = value
+    metrics.update((k, v) for k, v in frame.items() if k != "stats")
+    return metrics
 
 
 def compare(scenario: Snapshot, baseline: Snapshot):

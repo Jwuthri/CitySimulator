@@ -12,6 +12,16 @@ from citysim.lab import ROOT
 
 
 class Library(unittest.TestCase):
+    def test_tax_band_deltas(self):
+        def branch(amount):
+            frame = {"stats": {"Taxes": {"Low": amount, "Offices": 6}, "Gdp": 1200}, "day": 3}
+            return Snapshot(json.dumps({"parent": "city", "build": "a", "checkpoints": [frame], "history": [frame]}))
+
+        test = branch(3)
+        self.assertEqual(test.compare(branch(5)), {"Taxes.Low": -2, "Taxes.Offices": 0, "Gdp": 0})
+        self.assertEqual(test.history[0]["Taxes.Low"], 3)
+        self.assertEqual(test.data["checkpoints"][0]["stats"]["Taxes"]["Low"], 3)
+
     def test_scale_budget(self):
         rows = [dict(agents=n, threads=3, peak_rss_mib=m, median_ms=t, build="x")
                 for n, m, t in [(1000,100,5), (10000,200,25)]]
