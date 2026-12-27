@@ -199,12 +199,8 @@ function mapMode(v) {
   $("#city").classList.toggle("active", !v);
   draw();
 }
-function details() {
-  const h = trials[selected],
-    s = h.site,
-    r = finalist(selected),
-    m = r?.total;
-  const siteUrl =
+function osm(s) {
+  return (
     "https://www.openstreetmap.org/?mlat=" +
     s.lat +
     "&mlon=" +
@@ -212,7 +208,15 @@ function details() {
     "#map=17/" +
     s.lat +
     "/" +
-    s.lon;
+    s.lon
+  );
+}
+function details() {
+  const h = trials[selected],
+    s = h.site,
+    r = finalist(selected),
+    m = r?.total;
+  const siteUrl = osm(s);
   const count = s.service.map((pair) => pair[0] + pair[1]);
   $("#detail").innerHTML =
     "<small>" +
@@ -230,7 +234,7 @@ function details() {
     ", " +
     s.lon.toFixed(5) +
     " ↗</a></p>" +
-    pair("Train calls · outbound / return windows", count.join(" / ")) +
+    pair("Train calls · AM / return scans", count.join(" / ")) +
     pair("Trip ends within 600 m", number(s.nearby)) +
     pair("Proposed by", h.agent + " · Round " + h.round) +
     (s.parent !== undefined
@@ -313,27 +317,62 @@ function details() {
 }
 function describeTrial(t) {
   const goal = {
-    Access: "looks for many nearby trip ends with relatively few additional train stops",
+    Access:
+      "looks for many nearby trip ends with relatively few additional train stops",
     Interchange: "looks for transfers to nearby métro, tram and other services",
     Explorer: "tests less certain forecasts to learn about unfamiliar options",
-    Refiner: "favors promising forecasts and variations on previously tested locations",
+    Refiner:
+      "favors promising forecasts and variations on previously tested locations",
   }[t.agent];
   const parent = trials[t.site.parent];
   const prior = study.rounds[t.round - 1].validated?.length || 0;
   const outcome = finalist(t.id);
-  const lineage = parent ?
-    " The agents shifted " + number(Math.abs(t.site.at - parent.site.at)) +
-    ' m along the line from <button data-site="' + parent.id +
-    '">round ' + parent.round + " · " + esc(parent.site.name) + "</button>." : "";
-  const forecast = t.prediction === null ? "The first round starts without prior results." :
-    "The model used " + trials.findIndex((other) => other.round === t.round) + " earlier trials" +
-    (prior ? ", including " + prior + " full replays" : "") +
-    " to predict " + signed(t.prediction) + " hours saved.";
-  return "<small>" + esc(t.site.line) + " · " + esc(t.site.name) + " · Round " + t.round +
-    "</small><p>" + esc(t.agent) + " " + goal + "." + lineage + "</p><p>" +
-    forecast + " Screening estimated " + value(t.hours) + " h." +
-    (outcome ? " Replaying all requests with boarding limits gave " + value(outcome.total.hours) + " h." : "") +
-    "</p>";
+  const lineage = parent
+    ? " The agents shifted " +
+      number(Math.abs(t.site.at - parent.site.at)) +
+      ' m along the line from <button data-site="' +
+      parent.id +
+      '">round ' +
+      parent.round +
+      " · " +
+      esc(parent.site.name) +
+      "</button>."
+    : "";
+  const forecast =
+    t.prediction === null
+      ? "The first round starts without prior results."
+      : "The model used " +
+        trials.findIndex((other) => other.round === t.round) +
+        " earlier trials" +
+        (prior ? ", including " + prior + " full replays" : "") +
+        " to predict " +
+        signed(t.prediction) +
+        " hours saved.";
+  return (
+    "<small>" +
+    esc(t.site.line) +
+    " · " +
+    esc(t.site.name) +
+    " · Round " +
+    t.round +
+    "</small><p>" +
+    esc(t.agent) +
+    " " +
+    goal +
+    "." +
+    lineage +
+    "</p><p>" +
+    forecast +
+    " Screening estimated " +
+    value(t.hours) +
+    " h." +
+    (outcome
+      ? " Replaying all requests with boarding limits gave " +
+        value(outcome.total.hours) +
+        " h."
+      : "") +
+    "</p>"
+  );
 }
 function historyTable() {
   const rows = trials.filter((t) => !round || t.round === round);
@@ -400,7 +439,8 @@ function choose(id) {
     .forEach((b) =>
       b.classList.toggle("current", Number(b.dataset.site) === id),
     );
-  history.replaceState(null, "", "?trial=" + id);
+  if (location.protocol !== "file:")
+    history.replaceState(null, "", "?trial=" + id);
   details();
   historyTable();
   draw();
@@ -420,6 +460,33 @@ function init(d) {
   trials = study.history;
   geo = d.geography;
   const m = study.meta;
+  const next = d.upcoming;
+  if (next?.proposals.length) {
+    $("#next").hidden = false;
+    $("#next").innerHTML =
+      "<summary>What the agents would try next · Round " +
+      next.number +
+      "</summary>" +
+      "<p>The model replaced " +
+      next.validated.length +
+      " screening estimates with full replay results. These proposed stops have forecasts only. Select a location to view it on OpenStreetMap.</p>" +
+      table(
+        ["Agent", "Line", "Proposed location", "Pattern", "Forecast · h"],
+        next.proposals.map(({ agent, site, prediction }) =>
+          row([
+            esc(agent),
+            esc(site.line),
+            '<a target="_blank" rel="noopener" href="' +
+              osm(site) +
+              '">' +
+              esc(site.name) +
+              " ↗</a>",
+            esc(site.ends.join(" ↔ ")),
+            value(prediction),
+          ]),
+        ),
+      );
+  }
   $("#winner").textContent =
     d.selected === null
       ? "Keep the current timetable"
@@ -503,7 +570,10 @@ function init(d) {
   });
   new ResizeObserver(draw).observe($("#map"));
 }
-fetch("/rail-data")
-  .then((r) => r.json())
-  .then(init)
-  .catch((e) => ($("#status").textContent = e.message));
+const snapshot = $("#snapshot");
+if (snapshot)
+  document.querySelectorAll("header a").forEach((el) => (el.hidden = true));
+const loadReport = snapshot
+  ? Promise.resolve().then(() => JSON.parse(snapshot.textContent))
+  : fetch("/rail-data").then((r) => r.json());
+loadReport.then(init).catch((e) => ($("#status").textContent = e.message));

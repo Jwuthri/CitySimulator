@@ -13,8 +13,8 @@ from citysim.gtfs.replay import index, replay
 from citysim.rail import DATA
 from citysim.rail.engine import access, elapsed, extend, insert
 from citysim.rail.report import publish
-from citysim.rail.search import feedback, learn, search, write
-from citysim.rail.validate import portfolio, shortlist
+from citysim.rail.search import feedback, learn, search, suggest, write
+from citysim.rail.validate import portfolio, score, shortlist
 
 
 def stub(track=1, x=2.34, line="A"):
@@ -119,6 +119,50 @@ class Intervention(unittest.TestCase):
 
 
 class Agents(unittest.TestCase):
+    def test_access_penalty_and_rider_split(self):
+        # Five gained journeys and ten lost. A longer penalty must hurt the project.
+        peaks = [
+            {"hours": 15, "requests": 10, "gained_access": 5, "lost_access": 0},
+            {"hours": -30, "requests": 10, "gained_access": 0, "lost_access": 10},
+        ]
+        home = np.array([75056, 92002])
+        total = score(
+            peaks,
+            [
+                {"home": home, "seconds": np.array([10800, 0])},
+                {"home": home, "seconds": np.array([-10800, -10800])},
+            ],
+            5,
+        )
+        self.assertEqual(total["sensitivity"], [-10, -15, -20])
+        self.assertEqual([x["hours"] for x in total["zones"]], [0, -15])
+        proposal = {"id": 3}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            np.savez(
+                path / "trial-3.npz",
+                am_seconds=[10800, 0],
+                am_users=[True, False],
+                pm_seconds=[-10800, -10800],
+                pm_users=[False, False],
+            )
+            record = {"history": [{}, {}, {}, proposal], "meta": {}}
+            result = {"proposal": proposal, "total": total, "peaks": peaks, "meta": {}}
+            report = publish(path, record, [result], {"label": "</script><b>End"})
+            html = (path / "report.html").read_text()
+            self.assertIn('id="snapshot"', html)
+            self.assertNotIn("</script><b>End", html)
+            self.assertNotIn("<script src=", html)
+            self.assertNotIn('rel="stylesheet"', html)
+            self.assertIsNone(report["selected"])
+            self.assertEqual(
+                report["results"][0]["breakdown"],
+                {"users": 15, "other": -30, "benefit": 15, "cost": 30},
+            )
+            result["peaks"][0]["hours"] += 1
+            with self.assertRaises(ValueError):
+                publish(path, record, [result], {})
+
     def test_signal_changes_prediction(self):
         a, b = stub(), stub(2, 2.42, "B")
         obs = [{"site": a, "hours": 100, "se": 1}, {"site": b, "hours": -100, "se": 2}]
@@ -161,7 +205,12 @@ class Agents(unittest.TestCase):
             self.assertIsNone(publish(p, both, [entry], {})["selected"])
             with self.assertRaises(ValueError):
                 search(lab, p, rounds=3, batch=2, seed=123)
+            next_batch = suggest(lab.atlas, p, both)
+            self.assertEqual(next_batch["validated"], [0])
             extended = search(lab, p, rounds=3, batch=2, workers=1)
+            for proposal in next_batch["proposals"]:
+                observation = extended["history"][proposal["id"]]
+                self.assertEqual(proposal, {k: observation[k] for k in proposal})
             self.assertEqual(extended["rounds"][-1]["validated"], [0])
             cohort = portfolio(extended, 2)
             self.assertEqual(len(cohort), 3)
@@ -206,6 +255,9 @@ class Regional(unittest.TestCase):
                         details["slower"], np.count_nonzero(delta < 0) * weight
                     )
                 total = entry["total"]
+                split = entry["breakdown"]
+                self.assertAlmostEqual(split["users"] + split["other"], total["hours"])
+                self.assertAlmostEqual(split["benefit"] - split["cost"], total["hours"])
                 self.assertAlmostEqual(
                     total["hours"], sum(x["hours"] for x in total["zones"])
                 )

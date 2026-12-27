@@ -86,7 +86,33 @@ def attribution(folder, entry):
     return {"users": own, "other": total - own, "benefit": gross, "cost": gross - total}
 
 
-def publish(folder, study, results, geography):
+def export_html(folder, report):
+    """Portable local viewer containing only the public aggregate report."""
+    base = Path(__file__).parent
+    html = (base / "rail.html").read_text()
+    for name, css in [
+        ("day", base.parent / "day/day.css"),
+        ("rail", base / "rail.css"),
+    ]:
+        html = html.replace(
+            f'<link rel="stylesheet" href="/{name}.css" />',
+            f"<style>{css.read_text()}</style>",
+        )
+    data = json.dumps(report, ensure_ascii=False, allow_nan=False).replace(
+        "<", r"\u003c"
+    )
+    code = (base / "rail.js").read_text()
+    html = html.replace(
+        '<script src="/rail.js"></script>',
+        f'<script type="application/json" id="snapshot">{data}</script><script>{code}</script>',
+    )
+    path = Path(folder) / "report.html"
+    tmp = path.with_suffix(".html.part")
+    tmp.write_text(html)
+    tmp.replace(path)
+
+
+def publish(folder, study, results, geography, upcoming=None):
     if not results:
         raise ValueError("Validate at least one proposal")
     for entry in results:
@@ -102,9 +128,11 @@ def publish(folder, study, results, geography):
         "study": study,
         "results": results,
         "geography": geography,
+        "upcoming": upcoming,
         "selected": winner["proposal"]["id"] if winner["total"]["hours"] > 0 else None,
     }
     write(Path(folder) / "report.json", report)
+    export_html(folder, report)
     return report
 
 

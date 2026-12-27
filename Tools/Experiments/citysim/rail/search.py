@@ -154,6 +154,20 @@ def feedback(folder, study):
     return observations
 
 
+def suggest(atlas, folder, study):
+    """Preview the next round without reserving trial IDs or changing the study."""
+    batch = study["meta"]["batch"]
+    seed = study["meta"]["seed"]
+    j = len(study["rounds"]) + 1
+    observations = feedback(Path(folder), study)
+    proposals = design(atlas, study["pool"], observations, batch, j, seed)
+    return {
+        "number": j,
+        "validated": [x["id"] for x in observations if x.get("validated")],
+        "proposals": proposals,
+    }
+
+
 def search(lab, folder, rounds=6, batch=6, workers=6, sample=1800, seed=204):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -190,8 +204,8 @@ def search(lab, folder, rounds=6, batch=6, workers=6, sample=1800, seed=204):
 
     with ThreadPoolExecutor(workers) as executor:
         for j in range(len(result["rounds"]) + 1, rounds + 1):
-            training = feedback(folder, result)
-            proposals = design(lab.atlas, pool, training, batch, j, seed)
+            plan = suggest(lab.atlas, folder, result)
+            proposals = plan["proposals"]
             if not proposals:
                 break
             t = time.monotonic()
@@ -206,7 +220,7 @@ def search(lab, folder, rounds=6, batch=6, workers=6, sample=1800, seed=204):
             result["rounds"].append(
                 {
                     "number": j,
-                    "validated": [x["id"] for x in training if x.get("validated")],
+                    "validated": plan["validated"],
                     "workers": min(workers, len(proposals)),
                     "elapsed": round(time.monotonic() - t, 2),
                     "best": max(x["hours"] for x in history),

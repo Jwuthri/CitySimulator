@@ -7,7 +7,7 @@ from ..gtfs import TransitNetwork
 from . import DATA
 from .engine import RailLab
 from .report import context, publish
-from .search import search
+from .search import search, suggest
 from .validate import validate
 
 
@@ -60,7 +60,8 @@ def main():
             print(args.output / "search.json")
             return
         results = validate(lab, record, args.output, args.workers, args.finalists)
-        report = publish(args.output, record, results, context(lab.atlas))
+        upcoming = suggest(lab.atlas, args.output, record)
+        report = publish(args.output, record, results, context(lab.atlas), upcoming)
     for r in results:
         s = r["proposal"]["site"]
         print(
