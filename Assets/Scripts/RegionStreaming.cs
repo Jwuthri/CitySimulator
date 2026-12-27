@@ -11,7 +11,8 @@ namespace Haven
     // Large districts already have separate, densely packed channel lists.
     // SetVertices/SetNormals/SetColors progressively repack the whole mesh.
     // Instead give each channel its own stream and compute bounds on the
-    // geometry worker. Small batches keep Unity's compact 16-bit path.
+    // geometry worker. Small surveyed meshes can keep 16-bit indices even
+    // when they carry the extra lot-address channel.
     internal readonly struct DistrictUpload
     {
         static readonly VertexAttributeDescriptor[] solid={
@@ -32,19 +33,33 @@ namespace Haven
         readonly List<Color32> colors;
         readonly List<float> lots;
         readonly List<int> indices;
+        readonly ushort[] narrow;
         readonly Bounds bounds;
         internal bool Ready=>positions!=null;
+        internal int Bytes=>!Ready?0:positions.Count*(lots!=null?32:uv!=null?40:28)+indices.Count*(narrow==null?4:2);
 
         internal DistrictUpload(List<Vector3> positions,List<Vector3> normals,
-            List<Color32> colors,List<int> indices,List<Vector3> uv=null,List<float> lots=null)
+            List<Color32> colors,List<int> indices,List<Vector3> uv=null,List<float> lots=null,
+            ushort[] narrow=null,Bounds? prepared=null)
         {
             this.positions=positions;
             this.normals=normals;
             this.colors=colors;
             this.indices=indices;
-            this.uv=uv;this.lots=lots;
-            var lo=positions[0];var hi=lo;
-            for(int i=1;i<positions.Count;i++){
+            this.uv=uv;this.lots=lots;this.narrow=narrow;
+            if(prepared.HasValue)bounds=prepared.Value;
+            else{
+                Vector3 lo=default,hi=default;
+                Measure(positions,0,positions.Count,ref lo,ref hi);
+                var box=new Bounds();
+                box.SetMinMax(lo,hi);
+                bounds=box;
+            }
+        }
+
+        internal static void Measure(List<Vector3> positions,int start,int end,ref Vector3 lo,ref Vector3 hi){
+            if(start==0)lo=hi=positions[0];
+            for(int i=start;i<end;i++){
                 var p=positions[i];
                 if(p.x<lo.x)lo.x=p.x;
                 if(p.x>hi.x)hi.x=p.x;
@@ -53,9 +68,6 @@ namespace Haven
                 if(p.z<lo.z)lo.z=p.z;
                 if(p.z>hi.z)hi.z=p.z;
             }
-            var box=new Bounds();
-            box.SetMinMax(lo,hi);
-            bounds=box;
         }
 
         // Main thread only. Each Set*BufferData copies into Unity-owned
@@ -69,8 +81,9 @@ namespace Haven
             mesh.SetVertexBufferData(colors,0,0,n,2,flags);
             if(lots!=null)mesh.SetVertexBufferData(lots,0,0,n,3,flags);
             else if(uv!=null)mesh.SetVertexBufferData(uv,0,0,n,3,flags);
-            mesh.SetIndexBufferParams(indices.Count,IndexFormat.UInt32);
-            mesh.SetIndexBufferData(indices,0,0,indices.Count,flags);
+            mesh.SetIndexBufferParams(indices.Count,narrow==null?IndexFormat.UInt32:IndexFormat.UInt16);
+            if(narrow==null)mesh.SetIndexBufferData(indices,0,0,indices.Count,flags);
+            else mesh.SetIndexBufferData(narrow,0,0,indices.Count,flags);
             mesh.subMeshCount=1;
             mesh.SetSubMesh(0,new SubMeshDescriptor(0,indices.Count){
                 bounds=bounds,vertexCount=n
@@ -84,6 +97,13 @@ namespace Haven
                 Write(actual);
                 var a=new List<Vector3>();var b=new List<Vector3>();
                 if(uv!=null){reference.GetUVs(0,a);actual.GetUVs(0,b);}
+                if(lots!=null){
+                    actual.GetUVs(1,b);
+                    if(b.Count!=lots.Count)throw new Exception("District lot count");
+                    for(int i=0;i<b.Count;i++)if(b[i].x!=lots[i])throw new Exception("District lot address");
+                    b.Clear();
+                }
+                if(actual.indexFormat!=reference.indexFormat)throw new Exception("District index width");
                 if(!System.Linq.Enumerable.SequenceEqual(reference.vertices,actual.vertices)||
                    !System.Linq.Enumerable.SequenceEqual(reference.normals,actual.normals)||
                    !System.Linq.Enumerable.SequenceEqual(reference.colors32,actual.colors32)||
@@ -112,6 +132,9 @@ namespace Haven
             public volatile bool done,cancelled;
             public bool speculative,promoted;
             public Exception error;
+            // Small foliage batches use Unity's regular upload path. Budget
+            // their upper bound as three unshared vertices per triangle.
+            public int UploadBytes=>solidUpload.Bytes+(plantUpload.Ready?plantUpload.Bytes:(buffer.plants?.Triangles??0)*126);
 
             readonly PlantBatch plants;
             public DistrictJob(RealRegion source,bool textured){
@@ -164,8 +187,31 @@ namespace Haven
         const int MaxWorkers=4;
         readonly DistrictJob[] workers=new DistrictJob[Math.Max(1,Math.Min(MaxWorkers,Environment.ProcessorCount/2))];
         readonly (int index,int lod,float distance)[] requests=new (int,int,float)[MaxWorkers];
+        readonly (DistrictJob job,float priority)[] completed=new (DistrictJob,float)[MaxWorkers];
         int requestCount;
         bool syncOnly;
+
+        void PrioritizeUpload(DistrictJob job,float priority,int at){
+            while(at>0&&completed[at-1].priority>priority){
+                completed[at]=completed[at-1];
+                at--;
+            }
+            completed[at]=(job,priority);
+        }
+
+        // Submission time alone misses transfer work deferred by the driver.
+        // Avoid stacking several large districts on the same moving frame.
+        // Publish at least one, even for a single oversize downtown district.
+        void PublishReady(int count,bool moving,double deadline){
+            int left=moving?4*1024*1024:int.MaxValue;
+            for(int i=0;i<count;i++){
+                var job=completed[i].job;
+                int bytes=job.UploadBytes;
+                if(i>0&&(bytes>left||Time.realtimeSinceStartupAsDouble>=deadline))break;
+                PublishDistrict(job.index,job.lod,job);
+                left-=bytes;
+            }
+        }
 
         void CancelDistrict(int i){
             var job=pending[i];

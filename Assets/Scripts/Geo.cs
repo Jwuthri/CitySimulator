@@ -18,6 +18,19 @@ namespace Haven
             for(int i=0;i<2800;i++)district.Box(i%50,i%17,i/50,1,2,3,C(0xff3469,92),i%19);
             district.Write(mesh);
             district.PrepareDistrict().CheckAgainst(mesh);
+            for(int i=0;i<district.Count;i+=4096)
+                district.MeasureBlock(i,Mathf.Min(i+4096,district.Count));
+            district.PreparedBlock().CheckAgainst(mesh);
+            // Reuse the same survey scratch across the 16/32-bit boundary.
+            var building=new MapFeature{type=1,tile=187903};
+            foreach(int n in new[]{2100,2800,6}){
+                district.Clear();
+                for(int i=0;i<n;i++)district.Box(i,2,1,1,3,1,C(0xf3d293));
+                district.MarkFeature(building);
+                mesh.Clear();mesh.indexFormat=IndexFormat.UInt16;
+                district.Write(mesh);
+                district.PrepareDistrict().CheckAgainst(mesh);
+            }
             var batch=new PlantBatch();
             int[] trees={460,114,12}, bushes={10,6,4}, tufts={10,4,0};
             var point=new Vector3(1,.2f,2);
@@ -339,8 +352,33 @@ namespace Haven
             float owner=f.type==1?f.tile+1:f.type==2?-2:f.type==3?-3:-1;
             while(layerLots.Count<verts.Count)layerLots.Add(owner);
         }
-        internal DistrictUpload PrepareDistrict()=>!urbanSurfaces && (verts.Count>65534 || layerLots?.Count>0)
-            ?new DistrictUpload(verts,normals,colors,indices,lots:layerLots):default;
+        // The worker owns the scratch until the main thread has copied it.
+        // Narrow just the indices in smaller mapped districts. A district can
+        // still have more than 65k *indices* when its vertices fit in 16 bits.
+        ushort[] compact;
+        internal DistrictUpload PrepareDistrict(){
+            if(urbanSurfaces)return default;
+            var lots=layerLots?.Count>0?layerLots:null;
+            if(verts.Count>65534)return new DistrictUpload(verts,normals,colors,indices,lots:lots);
+            if(lots==null)return default;
+            if(compact==null||compact.Length<indices.Count){
+                int capacity=4096;
+                while(capacity<indices.Count)capacity*=2;
+                compact=new ushort[capacity];
+            }
+            for(int j=0;j<indices.Count;j++)compact[j]=checked((ushort)indices[j]);
+            return new DistrictUpload(verts,normals,colors,indices,lots:lots,narrow:compact);
+        }
+        // For generated blocks measure bounds alongside the time-sliced
+        // material resolution pass, before committing the new mesh.
+        Vector3 blockMin,blockMax;
+        internal void MeasureBlock(int start,int end)=>
+            DistrictUpload.Measure(verts,start,end,ref blockMin,ref blockMax);
+        internal DistrictUpload PreparedBlock(){
+            var bounds=new Bounds();
+            bounds.SetMinMax(blockMin,blockMax);
+            return new DistrictUpload(verts,normals,colors,indices,prepared:bounds);
+        }
         public Mesh Bake(){ Mesh mesh=new Mesh(); Write(mesh); return mesh; }
         public void Write(Mesh mesh)
         {

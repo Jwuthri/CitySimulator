@@ -39,6 +39,8 @@ namespace Haven
                 for(int pass=0;pass<2;pass++){
                     double start=Time.realtimeSinceStartupAsDouble;
                     int slow=0,gpuFrames=0,maxInputs=0,occluded=0;
+                    int mirrors=view.MirrorPasses,dry=view.DryCorners,collections=GC.CollectionCount(0);
+                    int actorFrames=0,peakActors=0;
                     for(int i=0;i<n;i++){
                         float u=(i+1)*Mathf.PI*2/n;
                         focus=center+new Vector3(Mathf.Sin(u)*365,0,Mathf.Sin(2*u)*108);
@@ -48,6 +50,8 @@ namespace Haven
                         frames[i]=Time.unscaledDeltaTime*1000;
                         if(frames[i]>33.34f)slow++;
                         if(view.StreetGpuActive)gpuFrames++;
+                        if(traffic.ActorGpuActive)actorFrames++;
+                        peakActors=Math.Max(peakActors,traffic.ActorGpuInputs);
                         maxInputs=Math.Max(maxInputs,view.StreetGpuInputs);
                         occluded=Math.Max(occluded,view.OccludedDistricts);
                     }
@@ -56,6 +60,7 @@ namespace Haven
                     if(view.DistrictCacheMB>view.DistrictCacheLimitMB || view.BlockCacheMB>view.BlockCacheLimitMB)
                         throw new InvalidOperationException("Inactive mesh budget exceeded");
                     Debug.Log($"Stream {city} hits {view.BlockCacheHits} blocks, {view.DistrictCacheHits} districts, predictions used {view.DistrictPrefetchHits}/{view.DistrictPrefetches}, retained blocks {view.BlockCacheMB:F1}/{view.BlockCacheLimitMB:F0} MiB, districts {view.DistrictCacheMB:F1}/{view.DistrictCacheLimitMB:F0} MiB");
+                    Debug.Log($"Render {city} pass {pass+1} mirrors {view.MirrorPasses-mirrors}, dry patches {view.DryCorners-dry}, collections {GC.CollectionCount(0)-collections}, moving GPU {actorFrames}/{n}, peak actors {peakActors}");
                     Debug.Log($"GPU {city} supported {view.StreetGpuSupported}, active {gpuFrames}/{n}, peak placements {maxInputs}, peak districts occluded {occluded}");
                     Debug.Log($"Camera {city} pass {pass+1} {cam.pixelWidth}x{cam.pixelHeight} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
                 }

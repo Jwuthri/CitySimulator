@@ -487,12 +487,14 @@ namespace Haven
             // A dense block can have hundreds of thousands of vertices.
             // Budget the material pass separately and keep the old mesh and
             // pick heights live until there is time to start the upload.
+            bool stream=timed&&g.Count>65534;
             if(timed){
-                if(g.urbanSurfaces){
+                if(g.urbanSurfaces||stream){
                     while(nextSurface<g.Count){
                         if(Time.realtimeSinceStartupAsDouble>=deadline)return false;
                         int end=Min(nextSurface+4096,g.Count);
-                        g.ResolveSurfaces(nextSurface,end);
+                        if(g.urbanSurfaces)g.ResolveSurfaces(nextSurface,end);
+                        if(stream)g.MeasureBlock(nextSurface,end);
                         nextSurface=end;
                     }
                     g.urbanSurfaces=false;
@@ -537,8 +539,18 @@ namespace Haven
                 blocks[i]=new Mesh { name="Block "+i };
                 filters[i]=Materialize(blocks[i],BlockMaterial(i,low),"Block "+i).GetComponent<MeshFilter>();
             }
-            g.Write(blocks[i]);
+            if(stream){
+                if(blocks[i].vertexCount!=0)blocks[i].Clear(false);
+                g.PreparedBlock().Write(blocks[i]);
+            }
+            else g.Write(blocks[i]);
             return true;
+        }
+
+        bool NeedsCoarse(int i,Vector3 eye,out float distance){
+            distance=(eye-Pos(i%Across*Block+4,i/Across*Block+4)).sqrMagnitude;
+            float cutoff=(coarse[i]?495:DetailRadius)*(quality?1:.74f);
+            return distance>cutoff*cutoff;
         }
 
         public void Rebuild(bool initial=false)
@@ -568,9 +580,11 @@ namespace Haven
             double deadline=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+(travelling?.0010:.0015);
             previousQuality=quality;previousEye=eye;
             if(staging>=0){
-                if(initial||stagingObsolete){
-                    // An edit supersedes the partially generated replacement.
+                if(initial||stagingObsolete||(!dirty[staging]&&scratch.low!=NeedsCoarse(staging,eye,out _))){
+                    // A quick wheel reversal can make an in-flight replacement
+                    // obsolete. Leave the displayed mesh and pick heights alone.
                     scratch.plants=null;
+                    if(!scratch.low&&coarse[staging])plantingPlans[staging]=null;
                     if(plants!=null)plants.capture=null;
                     staging=-1;
                 }else{
@@ -583,9 +597,7 @@ namespace Haven
             for(int i=row*Across+left;i<=row*Across+right && budget>0;i++){
                 if(region!=null&&!dirty[i]&&!blocks[i])continue;
                 int x0=i%Across*Block,z0=i/Across*Block;
-                float distance=(eye-Pos(x0+4,z0+4)).sqrMagnitude;
-                float cutoff=(coarse[i]?495:DetailRadius)*(quality?1:.74f);
-                bool low=distance>cutoff*cutoff;
+                bool low=NeedsCoarse(i,eye,out float distance);
                 byte lod=PlantLevel(i,distance,low);
                 bool change=plants!=null && lod!=levels[i];
                 if(!dirty[i] && low==coarse[i] && !change)continue;
@@ -671,18 +683,43 @@ namespace Haven
             }
         }
 
+        // A tilted viewport projects to a trapezoid on the water. A single
+        // axis-aligned box can include whole rivers behind the camera. Test
+        // small patches against the existing summed-area table instead.
+        // For a downward frustum every patch lies inside its four corners.
+        readonly Vector3[] waterCorners=new Vector3[4];
+        readonly Vector3[] waterRow=new Vector3[5];
+        internal int MirrorPasses {get;private set;}
+        internal int DryCorners {get;private set;}
         bool WaterInView()
         {
-            // Project the four viewport corners to sea level. Expand the box
-            // by one parcel for interpolation along the triangular shoreline.
             float xmin=float.MaxValue,zmin=xmin,xmax=float.MinValue,zmax=xmax;
             for(int i=0;i<4;i++){
                 var ray=cam.ViewportPointToRay(new Vector3(i&1,i>>1,0));
-                if(ray.direction.y>=-.001f)return true;
+                if(ray.direction.y>=-.001f||ray.origin.y<=SeaLevel)return true;
                 Vector3 p=ray.GetPoint((SeaLevel-ray.origin.y)/ray.direction.y);
+                waterCorners[i]=p;
                 xmin=Min(xmin,p.x);xmax=Max(xmax,p.x);zmin=Min(zmin,p.z);zmax=Max(zmax,p.z);
             }
-            return WetRectangle(xmin,zmin,xmax,zmax);
+            if(!WetRectangle(xmin,zmin,xmax,zmax))return false;
+            for(int y=0;y<=4;y++){
+                Vector3 a=Vector3.LerpUnclamped(waterCorners[0],waterCorners[2],y*.25f);
+                Vector3 b=Vector3.LerpUnclamped(waterCorners[1],waterCorners[3],y*.25f);
+                Vector3 prev=default;
+                for(int x=0;x<=4;x++){
+                    var old=waterRow[x];
+                    var q=Vector3.LerpUnclamped(a,b,x*.25f);
+                    if(y>0&&x>0){
+                        var left=waterRow[x-1];
+                        var lo=Vector3.Min(Vector3.Min(old,prev),Vector3.Min(q,left));
+                        var hi=Vector3.Max(Vector3.Max(old,prev),Vector3.Max(q,left));
+                        if(WetRectangle(lo.x,lo.z,hi.x,hi.z))return true;
+                    }
+                    prev=old;waterRow[x]=q;
+                }
+            }
+            DryCorners++;
+            return false;
         }
 
         bool WetRectangle(float xmin,float zmin,float xmax,float zmax){
@@ -723,7 +760,7 @@ namespace Haven
             return Matrix4x4.Frustum(-x*near,x*near,bottom*near,top*near,near,mirror.farClipPlane);
         }
 
-        bool regionShown;
+        bool regionShown,motionShadows,mirrorSimplified;
         public void Render(float distance,float night,float dusk,float seconds,bool inCabin=false)
         {
             region?.Render(cam,distance,quality,!regionShown);
@@ -750,7 +787,10 @@ namespace Haven
             QualitySettings.shadowDistance=distance>limit*1.28f?1:Clamp(distance*1.92f,125,limit);
             // Use a smaller shadow atlas only in motion above street level.
             // Keep the capture stable through wheel events and restore on settle.
-            bool movingHigh=travelling&&distance>55;
+            // Hysteresis avoids reallocating both shadow maps repeatedly
+            // when a wheel gesture or follow camera straddles the cutoff.
+            bool movingHigh=travelling&&distance>(motionShadows?49:55);
+            motionShadows=movingHigh;
             Shader.SetGlobalFloat("_MovingHigh",movingHigh?1:0);
             int resolution=quality&&!movingHigh?4096:2048;
             if(sun.shadowCustomResolution!=resolution)sun.shadowCustomResolution=resolution;
@@ -772,10 +812,10 @@ namespace Haven
             float shift=(mirrorEye-cameraTransform.position).sqrMagnitude;
             float turn=Quaternion.Angle(mirrorRotation,cameraTransform.rotation);
             bool still=shift<.000001f && turn<.01f;
-            if(lastMirror>=0 && shift<travel*travel && turn<cam.fieldOfView*(movingHigh?.05f:.035f)
+            if(lastMirror>=0 && (movingHigh||!mirrorSimplified) && shift<travel*travel && turn<cam.fieldOfView*(movingHigh?.05f:.035f)
                &&mirrorFov==cam.fieldOfView&&mirrorAspect==cam.aspect
                &&Abs(mirrorNight-night)<.005f&&Abs(mirrorDusk-dusk)<.005f
-               &&Time.unscaledTime-lastMirror<(still?.12f:1f/24))return;
+               &&Time.unscaledTime-lastMirror<(still?.12f:movingHigh?1f/16:1f/24))return;
             mirrorFov=cam.fieldOfView;mirrorAspect=cam.aspect;
             mirrorEye=cameraTransform.position;mirrorRotation=cameraTransform.rotation;
             lastMirror=Time.unscaledTime;mirrorNight=night;mirrorDusk=dusk;
@@ -801,8 +841,20 @@ namespace Haven
             water.SetMatrix("_MirrorVP",mirror.projectionMatrix*cam.worldToCameraMatrix);
             mirror.projectionMatrix=mirror.CalculateObliqueMatrix(new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(point,normal)));
             bool previous=GL.invertCulling;
-            try{GL.invertCulling=!previous;mirror.Render();}
-            finally{GL.invertCulling=previous;}
+            // The rippled 800px reflection does not need a second set of
+            // cascades during a pan. Always restore the main light, including
+            // on render errors. Refresh the full reflection on settling.
+            var shadows=sun.shadows;
+            try{
+                if(movingHigh)sun.shadows=LightShadows.None;
+                GL.invertCulling=!previous;
+                mirror.Render();
+                mirrorSimplified=movingHigh;
+                MirrorPasses++;
+            }finally{
+                GL.invertCulling=previous;
+                if(movingHigh)sun.shadows=shadows;
+            }
         }
         public void Dispose()
         {

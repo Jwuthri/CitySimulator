@@ -4,6 +4,35 @@ using static Haven.Geo;
 
 namespace Haven
 {
+    public sealed partial class Geo
+    {
+        // Survey caps are planar. Reuse the file's indices rather than
+        // shipping three copies of a point shared by three roof triangles.
+        // Keep the original triangle order (including holes) for ray tests.
+        internal void SurveyCap(MapFeature f,float y,Color32 tint,bool underside)
+        {
+            var triangles=f.triangles;
+            if(triangles==null || triangles.Length<3)return;
+            var points=f.points;
+            int first=verts.Count;
+            var normal=underside?Vector3.down:Vector3.up;
+            for(int i=0;i<points.Length;i++){
+                var v=points[i];v.y=y;
+                verts.Add(P(v));normals.Add(normal);colors.Add(tint);
+            }
+            for(int j=2;j<triangles.Length;j+=3){
+                int a=triangles[j-2],b=triangles[j-1],c=triangles[j];
+                var u=points[b]-points[a];var v=points[c]-points[a];
+                float turn=u.x*v.z-u.z*v.x;
+                if(Abs(turn)<.0001f)continue;
+                bool flip=(turn<0)==underside;
+                indices.Add(first+a);
+                indices.Add(first+(flip?c:b));
+                indices.Add(first+(flip?b:c));
+            }
+        }
+    }
+
     /// <summary>
     /// The source polygons stay in their survey coordinates. Batches use one
     /// material and Geo's existing color stream. Low alpha codes select a
@@ -76,23 +105,6 @@ namespace Haven
             // These patches are planar. Share the diagonal and retain each
             // corner's payload, winding and triangle order for picking.
             g.Quad(a,b,c,d,color,v,uv,u);
-        }
-
-        static void Cap(Geo g,MapFeature f,float y,Color32 tint,bool underside=false)
-        {
-            var triangles=f.triangles;
-            if(triangles==null) return;
-            var p=f.points;
-            for(int j=2;j<triangles.Length;j+=3)
-            {
-                var a=At(p[triangles[j-2]],y);
-                var b=At(p[triangles[j-1]],y);
-                var c=At(p[triangles[j]],y);
-                float turn=Cross(b-a,c-a);
-                if(Abs(turn)<.0001f) continue;
-                if((turn<0)!=underside) g.Tri(a,b,c,tint);
-                else g.Tri(a,c,b,tint);
-            }
         }
 
         static int WallType(int world,float top,float height,float area,uint seed)
@@ -225,9 +237,10 @@ namespace Haven
                     g.Tri(At(center,top),y,x,lid);
                 }
             }
-            if(!pitched) Cap(g,f,top,lid);
-            if(bottom>.3f && lod!=Far) Cap(g,f,bottom,Metal,true);
+            if(!pitched) g.SurveyCap(f,top,lid,false);
+            if(bottom>.3f && lod!=Far) g.SurveyCap(f,bottom,Metal,true);
             if((lod==Far && top<66) || h<2.5f) return;
+            if(garden && lod==Far)return;
 
             // Match the road-facing entrance picked at import. Retain the
             // longest-edge basis for the roof at all levels of detail.
@@ -289,7 +302,6 @@ namespace Haven
                 if(top==36 && room>=9)StationLantern(g,At(seat,top));
                 return;
             }
-            if(garden && lod==Far)return;
             if(garden && room>3.85f)
                 RoofTerrace(g,At(seat,top),dir,outwards,room,lod,seed);
             else if(world==7 && room>2.2f && top>17 && top<85 && seed%5==1 && lod!=Far)

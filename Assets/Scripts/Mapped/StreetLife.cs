@@ -217,7 +217,7 @@ namespace Haven
             var triangles=f.triangles;
             if(triangles==null || triangles.Length<3) return;
             var p=f.points;
-            Cap(g,f,.039f+seed%7*.001f,Surface(Grasses[seed%Grasses.Length],Lawn));
+            g.SurveyCap(f,.039f+seed%7*.001f,Surface(Grasses[seed%Grasses.Length],Lawn),false);
             float area=0;
             for(int j=2;j<triangles.Length;j+=3)
             {

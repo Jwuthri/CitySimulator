@@ -154,8 +154,9 @@ namespace Haven
             var focus=p+aim*distance;
             double budget=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0017;
             float far=ViewRange(distance);
+            bool moving=(p-lastEye).sqrMagnitude>.36f||(focus-lastFocus).sqrMagnitude>.36f;
             PredictCamera(p,focus,high,initial);
-            int count=0;
+            int count=0,readyCount=0;
             requestCount=0;
             bool planesReady=false;
             // Build the destination first after a cross-town camera jump.
@@ -206,7 +207,8 @@ namespace Haven
                 // Keep the displayed mesh (and picking LOD) until its replacement
                 // is ready. Initial loading and edits still finish immediately.
                 if(!initial&&!dirty[i]&&!syncOnly){
-                    if(job==null){
+                    if(job!=null&&!job.done)continue;
+                    if(job==null||job.error==null){
                         // A close district behind the camera can wait for a
                         // visible street. Build missing districts first after
                         // a jump, then refine the meshes already on screen.
@@ -218,15 +220,13 @@ namespace Haven
                         bool visible=GeometryUtility.TestPlanesAABB(visiblePlanes,bounds);
                         float priority=d2+(visible?0:far*far*2);
                         if(detail[i]!=0)priority+=far*far;
-                        RequestDistrict(i,lod,priority);
+                        if(job==null)RequestDistrict(i,lod,priority);
+                        else PrioritizeUpload(job,priority,readyCount++);
                         continue;
                     }
-                    if(!job.done)continue;
-                    if(job.error!=null){
-                        Debug.LogException(job.error);
-                        syncOnly=true;
-                        CancelDistrict(i);job=null;
-                    }
+                    Debug.LogException(job.error);
+                    syncOnly=true;
+                    CancelDistrict(i);job=null;
                 }
                 if(!dirty[i]&&!initial&&count>0&&(count>=10||Time.realtimeSinceStartupAsDouble>budget))continue;
                 // During the first load reuse the streaming buffers in small
@@ -241,6 +241,8 @@ namespace Haven
                 count++;
             }
             if(batch>0)PublishBatch(batch);
+            if(readyCount>0&&(count==0||Time.realtimeSinceStartupAsDouble<budget))
+                PublishReady(readyCount,moving,budget);
             DispatchDistricts(budget);
         }
         void PublishBatch(int count){

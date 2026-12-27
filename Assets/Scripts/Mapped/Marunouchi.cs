@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 using static UnityEngine.Mathf;
 using static Haven.Geo;
 
@@ -36,6 +37,7 @@ namespace Haven
             readonly float offset;
             const int Cars=7;
             const float Pitch=18.6f;
+            readonly Matrix4x4[] poses=new Matrix4x4[Cars];
             public PlatformTrain(MapFeature rail,int paint,float phase)
             {
                 points=rail.points;
@@ -58,11 +60,14 @@ namespace Haven
             }
             Vector3 Point(float d)
             {
-                int i=1;
-                while(i<meters.Length-1 && meters[i]<d)i++;
+                int i=1,last=meters.Length-1;
+                while(i<last){
+                    int middle=(i+last)/2;
+                    if(meters[middle]<d)i=middle+1;else last=middle;
+                }
                 return Vector3.Lerp(points[i-1],points[i],InverseLerp(meters[i-1],meters[i],d));
             }
-            public void Draw(Camera cam,Material city,float time)
+            public void Draw(RenderParams draw,float time,bool instance)
             {
                 float length=meters[meters.Length-1];
                 float leg=(length-Cars*Pitch)*.5f;
@@ -75,8 +80,12 @@ namespace Haven
                     float d=start+i*Pitch;
                     var a=Point(d-6.4f);
                     var b=Point(d+6.4f);
-                    Graphics.DrawMesh(carriage,(a+b)*.5f+Vector3.up*.12f,Quaternion.LookRotation(b-a),city,0,cam);
+                    var position=(a+b)*.5f+Vector3.up*.12f;
+                    var rotation=Quaternion.LookRotation(b-a);
+                    if(instance)poses[i]=Matrix4x4.TRS(position,rotation,Vector3.one);
+                    else Graphics.DrawMesh(carriage,position,rotation,draw.material,0,draw.camera);
                 }
+                if(instance)Graphics.RenderMeshInstanced(draw,carriage,0,poses,Cars);
             }
         }
 
@@ -108,7 +117,14 @@ namespace Haven
             if(source.world!=9)return;
             stationTime+=seconds;
             if((cam.transform.position-source.focal).sqrMagnitude>2400*2400)return;
-            foreach(var train in platforms)train?.Draw(cam,city,stationTime);
+            // One batch per livery, with Unity culling each consist as a
+            // group and preserving its shadow outside the camera frustum.
+            bool instance=city.enableInstancing && SystemInfo.supportsInstancing;
+            var draw=new RenderParams(city){
+                camera=cam,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true,
+                lightProbeUsage=LightProbeUsage.Off,motionVectorMode=MotionVectorGenerationMode.ForceNoMotion
+            };
+            foreach(var train in platforms)train?.Draw(draw,stationTime,instance);
         }
     }
 }

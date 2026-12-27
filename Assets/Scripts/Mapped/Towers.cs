@@ -21,7 +21,6 @@ namespace Haven
             g.Quad(a+lower-up*.86f,a+lower,b+lower,b+lower-up*.86f,Dark);
             if(w<14 || h<36) return;
             int variant=(int)(seed>>9)%5;
-            float yaw=Atan2(-dir.z,dir.x)*Rad2Deg;
             var edge=variant==3 ? Metal : rim;
             if(variant<2)
             {
@@ -37,12 +36,16 @@ namespace Haven
             {
                 int bars=variant==4 ? 2:Clamp(FloorToInt(w/10),2,7);
                 float wide=variant==4 ? 2.1f:1.24f;
+                // Preserve the front plane and width of a medium-distance
+                // rib. Its 44 cm bevel and end caps only need boxes up close.
+                var side=dir*(wide*.5f);
+                var face=front*(lod==Mid?.79f:.35f);
+                float yaw=lod==Close ? Atan2(-dir.z,dir.x)*Rad2Deg : 0;
                 for(int i=0;i<bars;i++)
                 {
-                    var q=a+dir*(1.37f+(w-2.74f)*i/(bars-1))+front*.35f;
-                    if(lod==Far)
+                    var q=a+dir*(1.37f+(w-2.74f)*i/(bars-1))+face;
+                    if(lod!=Close)
                     {
-                        var side=dir*(wide*.5f);
                         g.Quad(q-side-up*h,q-side,q+side,q+side-up*h,edge);
                     }
                     else g.Box(q-up*(h*.5f),new Vector3(wide,h+.52f,.88f),edge,yaw);
