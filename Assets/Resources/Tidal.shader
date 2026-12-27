@@ -53,9 +53,15 @@ SubShader {
             float fine=1-smoothstep(.14,.86,footprint);
             float mid=1-smoothstep(.62,3.25,footprint);
             float swell=wave(flow*.046+float2(t*.04,t*.025))*2-1;
-            float a=(wave(flow*float2(.159,.474)+float2(swell*.52,t*.16))*2-1)*mid;
-            float b=(wave(flow*float2(.36,1.12)+float2(-t*.12,swell*.45+t*.27))*2-1)*fine;
-            float c=(wave(p*float2(1.32,.58)+float2(a*.66,t*.37))*2-1)*fine;
+            // Neighbouring water pixels have similar footprints. Skip whole
+            // noise octaves once their analytic filter reaches zero.
+            float a=0,b=0,c=0;
+            UNITY_BRANCH if(mid>0)
+                a=(wave(flow*float2(.159,.474)+float2(swell*.52,t*.16))*2-1)*mid;
+            UNITY_BRANCH if(fine>0){
+                b=(wave(flow*float2(.36,1.12)+float2(-t*.12,swell*.45+t*.27))*2-1)*fine;
+                c=(wave(p*float2(1.32,.58)+float2(a*.66,t*.37))*2-1)*fine;
+            }
             float2 slope=float2(.49*a+.27*c,.22*swell+.64*b+.35*a);
             float3 eye=normalize(_WorldSpaceCameraPos.xyz-i.wp);
             float3 normal=normalize(float3(slope.x*.109,1,slope.y*.093));
@@ -67,11 +73,13 @@ SubShader {
             body+=float3(.63,.85,1)*(.028*swell+.028*a+.018*b+.012*c);
             body*=lerp(float3(1,1,1),float3(.21,.30,.45),_Night);
             body*=.67+.33*shade;
-            float2 screen=i.screen.xy/max(i.screen.w,.001);
-            float2 distortion=(slope+float2(c*.19,b*.21))*float2(.0035,.0095)*(.37+.63*bank);
-            float3 mirror=tex2D(_Mirror,saturate(screen+distortion)).rgb;
-            float3 sky=_Horizon*float3(.66,.79,.88);
-            float3 light=lerp(sky,mirror*float3(.84,.90,.94),_Reflect);
+            float3 light=_Horizon*float3(.66,.79,.88);
+            UNITY_BRANCH if(_Reflect>0){
+                float2 screen=i.screen.xy/max(i.screen.w,.001);
+                float2 distortion=(slope+float2(c*.19,b*.21))*float2(.0035,.0095)*(.37+.63*bank);
+                float3 mirror=tex2D(_Mirror,saturate(screen+distortion)).rgb;
+                light=lerp(light,mirror*float3(.84,.90,.94),_Reflect);
+            }
             float3 col=lerp(body,light,.18+.49*fresnel);
             // A shaded contact band under masonry replaces the stylized surf.
             col*=lerp(float3(.63,.71,.74),float3(1,1,1),bank);
@@ -97,8 +105,12 @@ SubShader {
             col+=.036*f + .04*(a+b)+.033*v;
             col*=lerp(float3(1,1,1),float3(.13,.27,.42),_Night);
             col*=.64+.36*shadow;
-            float3 reflectColor=tex2D(_Mirror,i.screen.xy/max(i.screen.w,.001)+ripple*float2(.002,.005)).rgb;
-            col=lerp(col,lerp(_Horizon,reflectColor,_Reflect),.21+.43*fresnel);
+            float3 light=_Horizon;
+            UNITY_BRANCH if(_Reflect>0){
+                float3 reflectColor=tex2D(_Mirror,i.screen.xy/max(i.screen.w,.001)+ripple*float2(.002,.005)).rgb;
+                light=lerp(light,reflectColor,_Reflect);
+            }
+            col=lerp(col,light,.21+.43*fresnel);
             float foam=1-smoothstep(.05,.18,abs(d-.098-f*.018-a*.026));
             float glint=smoothstep(1.19,1.91,a+b+v)*.54;
             col+= (foam*.51+glint*shadow)*float3(.82,.96,1)*(1-.78*_Night);

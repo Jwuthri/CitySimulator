@@ -122,10 +122,14 @@ namespace Haven
             job.Advance=advance;
             job.Seed=!State.SocialStarted;
             State.SocialStarted=true;
-            var matched=job.Schedule(dependency);
-            if(population==0)return matched;
+            return job.Schedule(dependency);
+        }
+
+        JobHandle ScheduleMood(int population, JobHandle readers)
+        {
+            if(population==0)return readers;
             return new MoodJob{People=residents,Contacts=contacts,Bonds=bonds}
-                .Schedule(population,128,matched);
+                .Schedule(population,128,readers);
         }
 
         SocialJob SocialGraph()=>new SocialJob{People=socialSchedules,Index=socialIndex,Bonds=bonds,Contacts=contacts,

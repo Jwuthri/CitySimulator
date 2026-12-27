@@ -66,18 +66,23 @@ namespace Haven
         NativeArray<int4> nearbyOutings;
         void DisposeOutings(){if(nearbyOutings.IsCreated)nearbyOutings.Dispose();}
 
-        JobHandle ScheduleOutings(int day,bool advance,int population,bool stable,JobHandle dependency)
+        JobHandle ScheduleOutings(int day, int population, bool stable, int buildingCount,
+            JobHandle employment, JobHandle care)
         {
             if(!nearbyOutings.IsCreated)nearbyOutings=new NativeArray<int4>(map.Length,Allocator.Persistent);
             if(!socialSchedules.IsCreated||socialSchedules.Length<population){
                 if(socialSchedules.IsCreated)socialSchedules.Dispose();
                 socialSchedules=new NativeArray<SocialSchedule>(residents.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             }
-            if(population==0)return dependency;
+            if(population==0)return care;
+            var dependency=care;
             if(!stable){
-                dependency=new NearbyJob{
-                    Map=map,Sites=sites,People=residents,Size=size,Options=nearbyOutings
-                }.Schedule(population,64,dependency);
+                // Home addresses are already unique in the census. Search once
+                // per occupied home while routines and clinic visits are planned.
+                var nearby=new NearbyJob{
+                    Map=map,Sites=sites,Buildings=buildings,Size=size,Options=nearbyOutings
+                }.Schedule(buildingCount,64,employment);
+                dependency=JobHandle.CombineDependencies(care,nearby);
             }
             return new OutingJob{Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,
                 Route=route}.Schedule(population,128,dependency);
@@ -89,7 +94,7 @@ namespace Haven
     {
         [ReadOnly] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
-        [ReadOnly] public NativeArray<Citizen> People;
+        [ReadOnly] public NativeArray<int> Buildings;
         public int Size;
         // Building addresses are unique. Perform one bounded search per
         // residential building, even when hundreds of families live there.
@@ -97,8 +102,9 @@ namespace Haven
 
         public void Execute(int index)
         {
-            int home=People[index].Home;
-            if(index>0&&People[index-1].Home==home)return;
+            int home=Buildings[index];
+            var tile=Map[home];
+            if(tile.kind!=Kind.Homes || tile.people==0)return;
             int group=Sites[home].Group;
             int4 options=new int4(-1);
             if(group>0){

@@ -12,6 +12,9 @@ namespace Haven
         readonly Mesh[] platforms=new Mesh[Modes];
         readonly Mesh[] structures=new Mesh[LineCount],maps=new Mesh[LineCount],cars=new Mesh[LineCount];
         readonly Matrix4x4[] poses=new Matrix4x4[MaxFleet*4];
+        readonly Matrix4x4[] distantPoses=new Matrix4x4[MaxFleet*4];
+        readonly Mesh[] distantCars=new Mesh[LineCount];
+        readonly Plane[] coachPlanes=new Plane[6];
         readonly Geo art=new Geo();
         Mesh preview;
         Material street,overlay,muted,cutaway;
@@ -44,6 +47,11 @@ namespace Haven
                 cars[i]=art.Bake();
                 cars[i].name=Name(i)+" carriage";
                 cars[i].UploadMeshData(true);
+                art.Clear();
+                Coach(art,i,true);
+                distantCars[i]=art.Bake();
+                distantCars[i].name=Name(i)+" distant carriage";
+                distantCars[i].UploadMeshData(true);
             }
         }
 
@@ -166,8 +174,20 @@ namespace Haven
             previewReady=true;
         }
 
+        static void DrawCoaches(Camera camera,Material material,Mesh mesh,Matrix4x4[] transforms,int count,bool elevated)
+        {
+            if(count==0)return;
+            if(material.enableInstancing && SystemInfo.supportsInstancing)
+                Graphics.RenderMeshInstanced(new RenderParams(material){camera=camera,shadowCastingMode=elevated?ShadowCastingMode.On:ShadowCastingMode.Off,
+                    receiveShadows=true,lightProbeUsage=LightProbeUsage.Off},mesh,0,transforms,count);
+            else for(int j=0;j<count;j++)
+                Graphics.DrawMesh(mesh,transforms[j],material,0,camera,0,null,ShadowCastingMode.Off,false);
+        }
+
         void Draw(Camera camera,int selected,int hover)
         {
+            bool haveFrustum=false;
+            Vector3 eye=camera.transform.position;
             for(int i=0;i<LineCount;i++)
             {
                 RailLine line=Lines[i];
@@ -180,7 +200,11 @@ namespace Haven
                 if(!line.Active || (i<Modes && !visible))continue;
                 if(visible && i<Modes && MapDistance<650 && platforms[i].vertexCount>0)
                     Graphics.DrawMesh(platforms[i],Matrix4x4.identity,cutaway,0,camera,0,null,ShadowCastingMode.Off,false);
-                int count=0;
+                if(!haveFrustum){
+                    GeometryUtility.CalculateFrustumPlanes(camera,coachPlanes);
+                    haveFrustum=true;
+                }
+                int count=0,distantCount=0;
                 for(int train=0;train<line.Fleet;train++)
                 {
                     float m,doors=0;
@@ -193,17 +217,21 @@ namespace Haven
                     {
                         Vector3 p=CoachCenter(i,m,sign,j,out Vector3 direction);
                         if(direction.sqrMagnitude<.5f)continue;
-                        if((p-camera.transform.position).sqrMagnitude<420*420)doorSet.Add(p,direction,doors);
-                        poses[count++]=Matrix4x4.TRS(p,Quaternion.LookRotation(direction),Vector3.one);
+                        // Unity culls an instanced draw as a single box. Avoid
+                        // sending an entire route when a single car is visible.
+                        // Allow extra space for viaduct shadows near the edge.
+                        if(!GeometryUtility.TestPlanesAABB(coachPlanes,new Bounds(p,Vector3.one*(i<Modes?14:72))))continue;
+                        var pose=Matrix4x4.TRS(p,Quaternion.LookRotation(direction),Vector3.one);
+                        if((p-eye).sqrMagnitude>=420*420)distantPoses[distantCount++]=pose;
+                        else{
+                            doorSet.Add(p,direction,doors);
+                            poses[count++]=pose;
+                        }
                     }
                 }
-                if(count==0)continue;
                 var material=i<Modes?cutaway:street;
-                if(material.enableInstancing && SystemInfo.supportsInstancing)
-                    Graphics.RenderMeshInstanced(new RenderParams(material){camera=camera,shadowCastingMode=i<Modes?ShadowCastingMode.Off:ShadowCastingMode.On,
-                        receiveShadows=true,lightProbeUsage=LightProbeUsage.Off},cars[i],0,poses,count);
-                else for(int j=0;j<count;j++)
-                    Graphics.DrawMesh(cars[i],poses[j],material,0,camera,0,null,ShadowCastingMode.Off,false);
+                DrawCoaches(camera,material,cars[i],poses,count,i>=Modes);
+                DrawCoaches(camera,material,distantCars[i],distantPoses,distantCount,i>=Modes);
                 doorSet.Flush(camera,material);
             }
             if(selected>=0 && MapDistance>=650)Overview(camera,selected,hover);
@@ -220,6 +248,7 @@ namespace Haven
             foreach(var mesh in structures)if(mesh)UnityEngine.Object.Destroy(mesh);
             foreach(var mesh in maps)if(mesh)UnityEngine.Object.Destroy(mesh);
             foreach(var mesh in cars)if(mesh)UnityEngine.Object.Destroy(mesh);
+            foreach(var mesh in distantCars)if(mesh)UnityEngine.Object.Destroy(mesh);
             if(preview)UnityEngine.Object.Destroy(preview);
             if(diagram)UnityEngine.Object.Destroy(diagram);
             if(diagramInk)UnityEngine.Object.Destroy(diagramInk);

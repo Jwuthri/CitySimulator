@@ -14,6 +14,7 @@ namespace Haven
         readonly Tile[] tiles;
         readonly RealRegion source;
         readonly Geo geometry=new Geo();
+        readonly Plane[] visiblePlanes=new Plane[6];
         readonly MeshFilter[] filters=new MeshFilter[Chunks];
         readonly Mesh[] meshes=new Mesh[Chunks];
         readonly byte[] detail=new byte[Chunks];
@@ -81,6 +82,7 @@ namespace Haven
         }
         public void Invalidate(int tile){
             int i=Chunk(tile);
+            CancelDistrict(i);
             dirty[i]=true;Forget(i);
         }
         MeshFilter Create(string name,Material material){
@@ -95,6 +97,8 @@ namespace Haven
             double budget=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0017;
             float far=Min(12500,Max(2050,distance*1.16f+1800));
             int count=0;
+            requestCount=0;
+            bool planesReady=false;
             // Build the destination first after a cross-town camera jump.
             // The same fixed frame budget covers both this patch and the rest.
             const int span=Span*Size;
@@ -115,6 +119,7 @@ namespace Haven
                 float x=(i%Across+.5f)*span-8,z=(i/Across+.5f)*span-8;
                 float d2=(x-focus.x)*(x-focus.x)+(z-focus.z)*(z-focus.z);
                 if(d2>far*far){
+                    CancelDistrict(i);
                     if(shown[i]){
                         shown[i]=false;
                         filters[i].gameObject.SetActive(false);
@@ -129,6 +134,10 @@ namespace Haven
                 }
                 float b2=(x-p.x)*(x-p.x)+(z-p.z)*(z-p.z)+p.y*p.y;
                 int lod=high&&b2<Square(detail[i]==1?470:410)?1:b2<Square((detail[i]==2?1600:1460)*(high?1:.78f))?2:3;
+                var job=pending[i];
+                if(job!=null&&(job.lod!=lod||initial||dirty[i]||syncOnly)){
+                    CancelDistrict(i);job=null;
+                }
                 if(!shown[i]&&detail[i]!=0){
                     filters[i].gameObject.SetActive(true);shown[i]=true;
                 }
@@ -136,27 +145,62 @@ namespace Haven
                 if(!dirty[i]&&previousDetail[i]==lod&&previous[i]){
                     var restore=previous[i];previous[i]=null;retained-=MeshBytes(restore);
                     Remember(i);
+                    if(!shown[i]){filters[i].gameObject.SetActive(true);shown[i]=true;}
                     meshes[i]=restore;detail[i]=(byte)lod;filters[i].sharedMesh=restore;
                     continue;
                 }
-                if(!dirty[i]&&!initial && count>0&&(count>=10||Time.realtimeSinceStartupAsDouble>budget))continue;
+                // Keep the displayed mesh (and picking LOD) until its replacement
+                // is ready. Initial loading and edits still finish immediately.
+                if(!initial&&!dirty[i]&&!syncOnly){
+                    if(job==null){
+                        // A close district behind the camera can wait for a
+                        // visible street. Build missing districts first after
+                        // a jump, then refine the meshes already on screen.
+                        if(!planesReady){
+                            GeometryUtility.CalculateFrustumPlanes(cam,visiblePlanes);
+                            planesReady=true;
+                        }
+                        var bounds=new Bounds(new Vector3(x,180,z),new Vector3(span+96,448,span+96));
+                        bool visible=GeometryUtility.TestPlanesAABB(visiblePlanes,bounds);
+                        float priority=d2+(visible?0:far*far*2);
+                        if(detail[i]!=0)priority+=far*far;
+                        RequestDistrict(i,lod,priority);
+                        continue;
+                    }
+                    if(!job.done)continue;
+                    if(job.error!=null){
+                        Debug.LogException(job.error);
+                        syncOnly=true;
+                        CancelDistrict(i);job=null;
+                    }
+                }
+                if(!dirty[i]&&!initial&&count>0&&(count>=10||Time.realtimeSinceStartupAsDouble>budget))continue;
+                Geo ready;
+                if(job!=null){
+                    ready=job.buffer;
+                    pending[i]=null;job.index=-1;
+                }else{
+                    geometry.Clear();geometry.low=lod!=1;
+                    foreach(var f in source.regions[i]){
+                        if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
+                        Emit(geometry,f,lod);
+                    }
+                    ready=geometry;
+                }
+                Mesh m=ready.Bake();m.UploadMeshData(true);
                 if(!filters[i])filters[i]=Create("Map district "+i,finish);
                 else if(!shown[i])filters[i].gameObject.SetActive(true);
                 if(dirty[i]){if(meshes[i])Object.Destroy(meshes[i]);}
                 else Remember(i);
                 detail[i]=(byte)lod;dirty[i]=false;shown[i]=true;
-                geometry.Clear();geometry.low=lod!=1;
-                foreach(var f in source.regions[i]){
-                    if(f.type==1 && (f.tile==hiddenLot || !tiles[f.tile].mapped))continue;
-                    Emit(geometry,f,lod);
-                }
-                Mesh m=geometry.Bake();m.UploadMeshData(true);
                 filters[i].sharedMesh=meshes[i]=m;
                 count++;
             }
+            DispatchDistricts();
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
+            foreach(var job in workers)if(job!=null)job.cancelled=true;
             foreach(Mesh m in previous)if(m)Object.Destroy(m);
             foreach(Mesh m in meshes)if(m)Object.Destroy(m);
             foreach(var train in platforms)if(train!=null)Object.Destroy(train.carriage);

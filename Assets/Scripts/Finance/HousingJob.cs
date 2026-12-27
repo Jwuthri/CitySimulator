@@ -20,7 +20,6 @@ namespace Haven
         [WriteOnly] public NativeArray<Household> Next;
         [WriteOnly] public NativeArray<MarketReport> Totals;
         public NativeArray<PropertyQuote> Properties;
-        public NativeArray<int> Stress;
         public int Count, PreviousCount, Tax, Demand, Vacancy;
         public bool Settle, HousingAid, Edit, Restored, Pass;
 
@@ -109,10 +108,9 @@ namespace Haven
                     q.Households++;
                     Next[report.Households++]=h;
                 }
-                // CivicLedger has just reset Stress to the health/work component.
-                // Housing stress reduces the next day's move-in target on this lot.
+                // CivicLedger combines this with the health/work component
+                // after all readers of the day's routines finish.
                 q.Stress/=math.max(1,q.Households);
-                Stress[home]+=q.Stress/8;
                 Properties[home]=q;
             }
             int units=math.max(1,report.Units),occupied=math.max(1,report.Households);

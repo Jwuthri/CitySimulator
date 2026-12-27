@@ -10,12 +10,17 @@ namespace Haven
         // Nothing here retains the map, its polygons or individual trees.
         [System.ThreadStatic] static Planting planting;
 
+        // A worker can still be unwinding a district after a map switch.
+        // Use its captured survey for coastline, tree species and obstacle tests.
+        [System.ThreadStatic] internal static RealRegion workerRegion;
+        static RealRegion GeometryRegion=>workerRegion??RealRegion.Current;
+
         // Shore is measured in 16 m tiles with its zero crossing at 0.6.
         // Require a little more than one 4 m sample of dry ground. This also
         // leaves room for the bank smoothing and the edges of street grates.
         static bool DryGround(Vector3 p)
         {
-            var map=RealRegion.Current;
+            var map=GeometryRegion;
             return map==null || map.Shore(p.x/16f,p.z/16f)>=.9125f;
         }
 
@@ -35,7 +40,7 @@ namespace Haven
             public static Planting Nearby(MapFeature f)
             {
                 var site=planting??=new Planting();
-                var map=RealRegion.Current;
+                var map=GeometryRegion;
                 if(map==null) return site;
                 int chunk=RealRegion.Chunk(f.tile);
                 if(map.world!=site.world || chunk!=site.chunk) site.Index(map,chunk);

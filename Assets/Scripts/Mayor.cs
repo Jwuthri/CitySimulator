@@ -693,8 +693,17 @@ namespace Haven
             if(view==null)return;
             if(!Editing){view.ClearDraft();designMode=false;dragPart=Grip.None;}
             brush.Clear();price=0;problem=null;
-            Array.Copy(surface,preview,Count);
             Shader.SetGlobalVector("_SiteBounds",Vector4.zero);
+            // No overlay pixels in the ordinary city view. Leave the previous
+            // texture untouched until a tool, selection or data layer needs it.
+            bool active=layer!=Layer.Natural||housingLayer!=0||tool!=0||selected>=0||
+                (hover>=0&&(panel==Panel.Buses||panel==Panel.Metro||SingleLot));
+            Shader.SetGlobalFloat("_OverlayActive",active?1:0);
+            if(!active){
+                Shader.SetGlobalFloat("_ShowGrid",0);
+                return;
+            }
+            Array.Copy(surface,preview,Count);
             if(selected>=0){
                 var box=Footprint.At(selected,tiles[selected]);
                 if(panel==Panel.Inspect && detail<0 && !tiles[selected].mapped){

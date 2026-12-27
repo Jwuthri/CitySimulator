@@ -15,7 +15,7 @@ namespace Haven
 
         EntityQuery people;
         NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, metroAccess, metroCounts, metroHeadways;
-        NativeArray<int> buildings, roads, districts;
+        NativeArray<int> buildings, roads, districts, carCounts;
         NativeArray<ushort> route;
         NativeArray<Citizen> residents, plans;
         int living, lastLookup;
@@ -172,11 +172,37 @@ namespace Haven
             plans = new NativeArray<Citizen>(capacity, Allocator.Persistent);
         }
 
+        RoadFlowJob PrepareRoadFlows(int population)
+        {
+            int roadCount = counts[1];
+            // Use up to four batches, limiting extra scratch space on very
+            // large maps. Reuse the high-water allocation across days.
+            int batches = math.min(math.clamp(population / 8192, 1, 4),
+                math.max(1, 1048576 / math.max(1, roadCount)));
+            if (population == 0 || roadCount == 0) batches = 0;
+            int n = math.max(1, roadCount * batches);
+            if (!carCounts.IsCreated || carCounts.Length < n)
+            {
+                if (carCounts.IsCreated) carCounts.Dispose();
+                carCounts = new NativeArray<int>(math.ceilpow2(n), Allocator.Persistent,
+                    NativeArrayOptions.UninitializedMemory);
+            }
+            return new RoadFlowJob {
+                Size = size, People = residents, Population = population, Route = route,
+                Sites = sites, RoadCount = roadCount, CarCounts = carCounts, Batches = batches
+            };
+        }
+
         void LiveDay(int day, bool advance, bool stable)
         {
             if (!advance) BuildInterchanges();
             int population = stats[0].Population;
             EnsureRoom(population);
+            // Snapshot census values and reserve both finance buffers before
+            // EmploymentJob takes write access to the population counters.
+            int buildingCount = counts[4];
+            var finance = PrepareFinances(day, advance, population, out bool initializeHistory);
+            var traffic = PrepareRoadFlows(population);
             var matching = new EmploymentJob
             {
                 Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites,
@@ -194,18 +220,32 @@ namespace Haven
                 Access = walkLinks.AsArray(), Ranges = walkRanges
             }.ScheduleParallel(people, matching);
             var care = new CareJob { Map = map, People = residents, Count = population }.Schedule(routines);
-            var outings = ScheduleOutings(day,advance,population,stable,care);
-            var social = MatchNeighbors(day,advance,population,outings);
+            var outings = ScheduleOutings(day, population, stable, buildingCount, matching, care);
+
+            // None of these passes consumes today's happiness, road
+            // traffic, or stop boardings. They share a read-only city snapshot
+            // and write independent account, business and relationship tables.
+            var flows = traffic.Batches == 0 ? outings : traffic.Schedule(traffic.Batches, 1, outings);
+            var accounts = finance.Schedule(outings);
+            var operations = new OperationsJob {
+                Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
+                Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
+            }.Schedule(outings);
+            var social = MatchNeighbors(day, advance, population, outings);
+            var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, operations),
+                JobHandle.CombineDependencies(social, flows));
+            var moods = ScheduleMood(population, readers);
             var ledger = new LedgerJob
             {
                 Map = map, People = residents, Sites = sites, Stress = stress, Results = stats, Counters = counts,
-                Buildings = buildings, Roads = roads, StopOrder = stopOrder, BusTrips = busTrips, Route = route,
-                Tax = State.Tax, BusCost = State.BusCost, TransitPass = State.TransitPass, Size = size,
+                Properties = propertyQuotes, CarCounts = carCounts, Batches = traffic.Batches,
+                Buildings = buildings, Roads = roads, StopOrder = stopOrder, BusTrips = busTrips,
+                Tax = State.Tax, BusCost = State.BusCost, TransitPass = State.TransitPass,
                 MetroCounts = metroCounts, MetroCost = State.MetroCost,
                 Stations = stations, RailFlows = railFlows, Fares = fares, RailCost = State.RailCost
-            }.Schedule(social);
-            new OperationsJob{Reports=reports,People=residents,Map=map,Networks=networks,Buildings=buildings,
-                Counters=counts,Sites=sites,Advance=advance,Count=population,Day=day}.Schedule(ledger).Complete();
+            }.Schedule(moods);
+            ledger.Complete();
+            PublishFinances(day, finance.Settle, initializeHistory);
             State.HospitalDeaths+=counts[9];
             living = population;
             State.NextCitizen = counts[2];
@@ -232,6 +272,7 @@ namespace Haven
             if (counts.IsCreated) counts.Dispose();
             if (buildings.IsCreated) buildings.Dispose();
             if (roads.IsCreated) roads.Dispose();
+            if (carCounts.IsCreated) carCounts.Dispose();
             if (districts.IsCreated) districts.Dispose();
             if (stress.IsCreated) stress.Dispose();
             if (stops.IsCreated) stops.Dispose();

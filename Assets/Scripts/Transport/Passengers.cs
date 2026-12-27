@@ -76,25 +76,38 @@ namespace Haven
         internal bool Find(Citizen c,bool back,out Ticket t,bool second=false) =>
             Find(c,back,out t,second?1:0);
 
-        internal bool Find(Citizen c,bool back,out Ticket t,int leg)
+        internal bool Find(Citizen c,bool back,out Ticket t,int leg) =>
+            Lookup(tickets,c,back,out t,leg);
+
+        static bool Lookup(NativeArray<Ticket> tickets,Citizen c,bool back,out Ticket t,int leg)
         {
             int count=c.LegCount;
             int i=c.Booking-1+(back?count:0)+leg;
-            if(c.Booking>0&&(uint)leg<(uint)count&&(uint)i<total){
+            if(c.Booking>0&&(uint)leg<(uint)count&&(uint)i<(uint)tickets.Length){
                 t=tickets[i];
                 if(t.id==c.Id&&t.back==back&&t.leg==leg)return t.seat>=0;
             }
             t=default;return false;
         }
 
-        internal bool FindAt(Citizen c,bool back,float minute,out Ticket t)
+        internal bool FindAt(Citizen c,bool back,float minute,out Ticket t) =>
+            FindAt(tickets,c,back,minute,out t);
+
+        internal static bool FindAt(NativeArray<Ticket> tickets,Citizen c,bool back,float minute,out Ticket t)
         {
-            if(!Find(c,back,out t))return false;
+            if(!Lookup(tickets,c,back,out t,0))return false;
             while(t.more&&minute>=t.clear){
                 int next=t.leg+1;
-                if(!Find(c,back,out t,next))return false;
+                if(!Lookup(tickets,c,back,out t,next))return false;
             }
             return true;
+        }
+
+        internal void ScanStreets(StreetCandidatesJob job){
+            job.tickets=booked.AsArray();
+            job.services=services;
+            job.calls=calls.AsArray();
+            sim.ScanStreets(job);
         }
 
         internal void VisitOnboard(int network,int vehicle,List<Ticket> result)

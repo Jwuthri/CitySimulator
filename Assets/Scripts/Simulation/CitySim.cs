@@ -186,7 +186,6 @@ namespace Haven
                 stableParcels = State.ImportedGrid && counts[8] == 1 && counts[3] == 0 && standingCensus.Unserved == 0;
             }
             LiveDay(day, advance, stable);
-            UpdateFinances(day, advance);
             PublishDay(day, advance);
         }
 

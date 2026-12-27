@@ -24,7 +24,9 @@ namespace Haven
         int stopCount;
         readonly Mesh[] guides=new Mesh[LineCount];
         readonly Matrix4x4[] vehicles=new Matrix4x4[MaxFleet];
-        readonly Matrix4x4[] panels=new Matrix4x4[MaxFleet*4];
+        // Coach liveries vary per line. Door panels share one mesh across
+        // all lines, flushed in batches below the two-matrix instance limit.
+        readonly Matrix4x4[] panels=new Matrix4x4[480];
         readonly int[] shelterAt=new int[Count];
         readonly Plane[] planes=new Plane[6];
         Mesh shelters,proposal,door,furnishings;
@@ -308,12 +310,13 @@ namespace Haven
                     nearStops[nearby++]=m;
             }
             Instances(cam,furnishings,nearStops,nearby);
+            int doorCount=0;
             for(int i=0;i<LineCount;i++)
             {
                 BusLine line=Lines[i];
                 if(overlay) Show(cam,guides[i],activeLine<0 || i==activeLine ? normal : muted);
                 if(!line.Active) continue;
-                int count=0,doorCount=0,farCount=0;
+                int count=0,farCount=0;
                 for(int v=0;v<line.vehicles.Length;v++)
                 {
                     var bus=line.vehicles[v];
@@ -335,6 +338,10 @@ namespace Haven
                     else{
                         vehicles[count++]=matrix;
                         Doors(bus,p,forward,rot,ref doorCount);
+                        if(doorCount==panels.Length){
+                            Instances(cam,door,panels,doorCount);
+                            doorCount=0;
+                        }
                         if(distanceSq<cabinRange*cabinRange)Cabin(cam,line,v,matrix,eye-p);
                     }
                     Street?.Add(new StreetActor{Kind=StreetKind.Bus,Key=i*MaxFleet+v,Line=i,Position=p,Forward=forward,
@@ -342,8 +349,8 @@ namespace Haven
                 }
                 Instances(cam,coaches[i],vehicles,count);
                 Instances(cam,distant[i],farVehicles,farCount);
-                Instances(cam,door,panels,doorCount);
             }
+            Instances(cam,door,panels,doorCount);
             for(int column=0;column<riders.Length;column++)DrawRiders(cam,column);
             if(overlay && activeLine>=0 && hover>=0)
             {

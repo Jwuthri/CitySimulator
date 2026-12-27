@@ -1,5 +1,4 @@
 using Unity.Collections;
-using Unity.Jobs;
 using Unity.Mathematics;
 
 namespace Haven
@@ -81,13 +80,14 @@ namespace Haven
             State.HousingHistory = null;
         }
 
-        void UpdateFinances(int day, bool advance)
+        HousingJob PrepareFinances(int day, bool advance, int population, out bool initializeHistory)
         {
             // Groups have at least two slots, except for a partially filled last
             // unit per address. This bound also covers one resident per house.
-            int capacity = math.min(living, (living + counts[4]) / 2);
+            int capacity = math.min(population, (population + counts[4]) / 2);
             bool first = !propertyQuotes.IsCreated;
             bool restored = first && State.Properties != null;
+            initializeHistory = first && !restored;
             if (first) InitFinances(capacity);
             else EnsureBudgets(capacity);
             var old = households;
@@ -95,14 +95,19 @@ namespace Haven
             priorHouseholds = old;
             bool settle = advance && day % 30 == 0;
             var result = stats[0];
-            new HousingJob {
+            return new HousingJob {
                 Map=map, Sites=sites, People=residents, Active=buildings, RailAccess=railAccess, Stops=stops, Previous=old,
-                Next=households, Properties=propertyQuotes, Totals=marketTotals, Stress=stress,
+                Next=households, Properties=propertyQuotes, Totals=marketTotals,
                 Count=counts[4], PreviousCount=ledgerCount, Tax=State.Tax, HousingAid=State.HousingAid,
                 Pass=State.TransitPass, Settle=settle, Edit=!advance, Restored=restored,
                 Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)
-            }.Run();
+            };
+        }
+
+        void PublishFinances(int day, bool settle, bool initializeHistory)
+        {
+            var result = stats[0];
             Market = marketTotals[0];
             ledgerCount = Market.Households;
             if (settle)
@@ -110,7 +115,7 @@ namespace Haven
                 for (int i=11; i>0; i--) history[i]=history[i-1];
                 history[0]=Market;
             }
-            else if (first && !restored || day==0) history[0]=Market;
+            else if (initializeHistory || day==0) history[0]=Market;
             result.Policies += Market.AidPaid;
             result.Expenses += Market.AidPaid;
             result.Net -= Market.AidPaid;

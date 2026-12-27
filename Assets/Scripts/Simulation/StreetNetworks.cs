@@ -11,7 +11,7 @@ namespace Haven
     {
         public int Group, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
         public int Parent, Trips, Flow, WorkDistance, Traffic;
-        public int Rank, RouteBase, Cars, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
+        public int Rank, RouteBase, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
         public RoadQueues Queues;
         public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level;
     }

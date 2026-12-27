@@ -234,7 +234,7 @@ namespace Haven
                 low=Min(low,h);high=Max(high,h);
             }
             if(high-low<1.6f) return;
-            int world=RealRegion.Current?.world??5;
+            int world=GeometryRegion?.world??5;
             bool formal=high-low<24 || (world==5 && area<9400) || (n<=8 && area<1500);
             float spacing=Max(formal?9.6f:11.5f,Sqrt(area/940));
             int rows=Clamp(RoundToInt((high-low)/spacing),1,180);

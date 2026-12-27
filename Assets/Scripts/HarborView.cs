@@ -389,6 +389,96 @@ namespace Haven
         float movingUntil=-1;
         bool travelling;
         const int DetailRadius=560;
+        // Build one replacement in the reusable scratch buffers. The displayed
+        // mesh, material, planting plan and pick heights change together at upload.
+        int staging=-1,nextCell;
+        byte stagedLod;
+        readonly float[] stagedHeights=new float[Block*Block];
+
+        void StartBlock(int i,bool low,byte lod){
+            staging=i;nextCell=0;stagedLod=lod;
+            Geo g=scratch;g.Clear();g.low=low;
+            g.riverside=!low && riverside && BlockMaterial(i)==riverside;
+            if(plants==null)return;
+            plants.Reset();plants.Lod=lod;g.plants=plants;
+            plants.capture=low?null:(plantingPlans[i]??=new List<PlantBatch.Placement>(32));
+            plants.capture?.Clear();
+        }
+        bool FinishBlock(double deadline){
+            int i=staging,x0=i%Across*Block,z0=i/Across*Block;
+            Geo g=scratch;
+            bool low=g.low;
+            byte lod=stagedLod;
+            while(nextCell<Block*Block){
+                // Prioritize immediate edits and initial population. Limit the
+                // cost of a detail transition even within a single dense block.
+                if((nextCell&3)==0 && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
+                int cell=nextCell++,x=x0+cell%Block,z=z0+cell/Block;
+                stagedHeights[cell]=-1;
+                int index=Index(x,z);
+                ref var t=ref map[index];
+                if(t.mapped || temporaryLot>=0 && temporarySite.Contains(index))continue;
+                g.origin=Pos(x,z);g.yaw=0;
+                if(t.lotParent!=0)continue;
+                stagedHeights[cell]=0;
+                if(region==null&&Bay.Protected(index)){
+                    if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
+                    if(index==WorldCities.Landmark(Bay.World)){
+                        g.origin=Pos(x,z);g.yaw=0;
+                        int start=g.Count;Landmarks.Draw(g,Bay.World,index);
+                        stagedHeights[cell]=g.TopSince(start);
+                    }
+                }
+                else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
+                else if(fair.Has(index)){fair.Draw(g,index);stagedHeights[cell]=7;}
+                else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
+                else if(Zoned(t.kind)&&t.level==0){
+                    int color=t.kind==Kind.Homes?0x6bc888:t.kind==Kind.Shops?0x51a7e2:0xefbe51;
+                    var box=Footprint.At(index,t);g.origin=box.Center;
+                    g.Box(0,.01f,0,16*t.Width-.45f,.06f,16*t.Depth-.45f,C(color));
+                    g.Box(-4,.68f,-5,.14f,1.3f,.14f,C(0x71584c));g.Box(-4,1.18f,-5,1.6f,.68f,.12f,C(0xfff2d5));
+                } else {
+                    g.origin=Footprint.At(index,t).Center;
+                    g.yaw=LotFacing(index,t);
+                    int start=g.Count; Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z)); stagedHeights[cell]=g.TopSince(start);
+                }
+            }
+            staging=-1;
+            for(int j=0;j<nextCell;j++){
+                if(stagedHeights[j]<0)continue;
+                int index=Index(x0+j%Block,z0+j/Block);
+                heights[index]=stagedHeights[j];
+                if(map[index].Area<=1)continue;
+                var box=Footprint.At(index,map[index]);
+                for(int cell=0;cell<box.Area;cell++)heights[box.Cell(cell)]=heights[index];
+            }
+            if(dirty[i]||low!=coarse[i])DropAlternate(i);
+            if(!dirty[i] && low!=coarse[i] && blocks[i] && blocks[i].vertexCount>10000){
+                int evicted=cacheRing[nextCacheSlot]-1;
+                if(evicted>=0)DropAlternate(evicted);
+                cacheSlot[i]=nextCacheSlot;cacheRing[nextCacheSlot]=i+1;
+                nextCacheSlot=(nextCacheSlot+1)%cacheRing.Length;
+                if(plants!=null)CachePlanting(i);
+                alternate[i]=blocks[i];blocks[i]=new Mesh{name="Block "+i};
+                filters[i].sharedMesh=blocks[i];
+            }
+            if(dirty[i])lastMirror=-1;
+            dirty[i]=false;coarse[i]=low;
+            if(plants!=null){
+                if(low&&!alternate[i])plantingPlans[i]=null;
+                if(!low)plantingPlans[i]=plants.capture;
+                g.plants=null;plants.capture=null;
+                UploadPlanting(i,lod);
+            }
+            if(g.Count==0&&!blocks[i])return true;
+            if(!blocks[i]){
+                blocks[i]=new Mesh { name="Block "+i };
+                filters[i]=Materialize(blocks[i],BlockMaterial(i),"Block "+i).GetComponent<MeshFilter>();
+            }
+            g.Write(blocks[i]);
+            return true;
+        }
+
         public void Rebuild(bool initial=false)
         {
             int budget=initial?Chunks:3;
@@ -414,6 +504,18 @@ namespace Haven
             // Spread costly remeshing across frames while moving the camera.
             double deadline=initial?double.PositiveInfinity:Time.realtimeSinceStartupAsDouble+.0015;
             previousQuality=quality;previousEye=eye;
+            if(staging>=0){
+                if(initial||dirty[staging]){
+                    // An edit supersedes the partially generated replacement.
+                    scratch.plants=null;
+                    if(plants!=null)plants.capture=null;
+                    staging=-1;
+                }else{
+                    if(!FinishBlock(deadline))return;
+                    budget--;
+                    if(Time.realtimeSinceStartupAsDouble>=deadline)return;
+                }
+            }
             for(int row=first;row<=last && budget>0;row++)
             for(int i=row*Across+left;i<=row*Across+right && budget>0;i++){
                 if(region!=null&&!dirty[i]&&!blocks[i])continue;
@@ -448,72 +550,9 @@ namespace Haven
                     }
                     continue;
                 }
-                if(dirty[i]||low!=coarse[i])DropAlternate(i);
-                if(!dirty[i] && low!=coarse[i] && blocks[i] && blocks[i].vertexCount>10000){
-                    int evicted=cacheRing[nextCacheSlot]-1;
-                    if(evicted>=0)DropAlternate(evicted);
-                    cacheSlot[i]=nextCacheSlot;cacheRing[nextCacheSlot]=i+1;
-                    nextCacheSlot=(nextCacheSlot+1)%cacheRing.Length;
-                    if(plants!=null)CachePlanting(i);
-                    alternate[i]=blocks[i];blocks[i]=new Mesh{name="Block "+i};
-                    filters[i].sharedMesh=blocks[i];
-                }
-                if(dirty[i])lastMirror=-1;
-                dirty[i]=false;coarse[i]=low;budget--;
-                Geo g=scratch;g.Clear();g.low=low;
-                g.riverside=!low && riverside && BlockMaterial(i)==riverside;
-                if(plants!=null){
-                    plants.Reset();plants.Lod=lod;g.plants=plants;
-                    if(low){if(!alternate[i])plantingPlans[i]=null;}
-                    else{
-                        var plan=plantingPlans[i]??=new List<PlantBatch.Placement>(32);
-                        plan.Clear();
-                        plants.capture=plan;
-                    }
-                }
-                for(int z=z0;z<z0+Block;z++)for(int x=x0;x<x0+Block;x++){
-                    int index=Index(x,z);
-                    ref var t=ref map[index];
-                    if(t.mapped || temporaryLot>=0 && temporarySite.Contains(index))continue;
-                    g.origin=Pos(x,z);g.yaw=0;
-                    if(t.lotParent!=0)continue;
-                    heights[index]=0;
-                    if(region==null&&Bay.Protected(index)){
-                        if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
-                        if(index==WorldCities.Landmark(Bay.World)){
-                            g.origin=Pos(x,z);g.yaw=0;
-                            int start=g.Count;Landmarks.Draw(g,Bay.World,index);
-                            heights[index]=g.TopSince(start);
-                        }
-                    }
-                    else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
-                    else if(fair.Has(index)){fair.Draw(g,index);heights[index]=7;}
-                    else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
-                    else if(Zoned(t.kind)&&t.level==0){
-                        int color=t.kind==Kind.Homes?0x6bc888:t.kind==Kind.Shops?0x51a7e2:0xefbe51;
-                        var box=Footprint.At(index,t);g.origin=box.Center;
-                        g.Box(0,.01f,0,16*t.Width-.45f,.06f,16*t.Depth-.45f,C(color));
-                        g.Box(-4,.68f,-5,.14f,1.3f,.14f,C(0x71584c));g.Box(-4,1.18f,-5,1.6f,.68f,.12f,C(0xfff2d5));
-                    } else {
-                        g.origin=Footprint.At(index,t).Center;
-                        g.yaw=LotFacing(index,t);
-                        int start=g.Count; Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z)); heights[index]=g.TopSince(start);
-                    }
-                    if(t.Area>1){
-                        var box=Footprint.At(index,t);
-                        for(int cell=0;cell<box.Area;cell++)heights[box.Cell(cell)]=heights[index];
-                    }
-                }
-                if(plants!=null){
-                    g.plants=null;plants.capture=null;
-                    UploadPlanting(i,lod);
-                }
-                if(g.Count==0&&!blocks[i])continue;
-                if(!blocks[i]){
-                    blocks[i]=new Mesh { name="Block "+i };
-                    filters[i]=Materialize(blocks[i],BlockMaterial(i),"Block "+i).GetComponent<MeshFilter>();
-                }
-                g.Write(blocks[i]);
+                StartBlock(i,low,lod);
+                if(!FinishBlock(dirty[i]?double.PositiveInfinity:deadline)){pending=true;return;}
+                budget--;
                 if(!initial&&Time.realtimeSinceStartupAsDouble>=deadline)budget=0;
             }
             pending=deferred||budget==0;
@@ -609,7 +648,8 @@ namespace Haven
             QualitySettings.shadowDistance=distance>limit*1.28f?1:Clamp(distance*1.92f,125,limit);
             // Use a smaller shadow atlas only in motion above street level.
             // Keep the capture stable through wheel events and restore on settle.
-            bool movingHigh=travelling&&distance>95;
+            bool movingHigh=travelling&&distance>55;
+            Shader.SetGlobalFloat("_MovingHigh",movingHigh?1:0);
             int resolution=quality&&!movingHigh?4096:2048;
             if(sun.shadowCustomResolution!=resolution)sun.shadowCustomResolution=resolution;
             int cascades=movingHigh?2:4;

@@ -1,5 +1,6 @@
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 
@@ -12,10 +13,11 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> People;
         public NativeArray<Site> Sites;
         public NativeArray<int> Stress, BusTrips, MetroCounts;
+        [ReadOnly] public NativeArray<PropertyQuote> Properties;
         [ReadOnly] public NativeArray<int> Buildings, Roads, Counters, StopOrder;
-        [ReadOnly] public NativeArray<ushort> Route;
+        [ReadOnly] public NativeArray<int> CarCounts;
         public NativeArray<CityStats> Results;
-        public int Size, Tax, BusCost, RailCost, MetroCost;
+        public int Batches, Tax, BusCost, RailCost, MetroCost;
         [ReadOnly] public NativeArray<RailStop> Stations;
         public NativeArray<int> RailFlows, Fares;
         public bool TransitPass;
@@ -47,11 +49,7 @@ namespace Haven
                     if (c.Work >= 0) stats.Employed++;
                     if (c.School >= 0) stats.Students++;
                     if (c.Work >= 0 || c.School >= 0) stats.AverageCommute += c.Commute;
-                    if (c.Travel == TravelMode.Car)
-                    {
-                        stats.Drivers++;
-                        Drive(c.Home, c.Daytime);
-                    }
+                    if (c.Travel == TravelMode.Car) stats.Drivers++;
                     else if (c.Travel >= TravelMode.Bus)
                     {
                         stats.TransitRiders++;
@@ -72,7 +70,7 @@ namespace Haven
                     stress += math.max(0, 60 - c.Health) / 2 + math.max(0, 55 - c.Leisure) / 3;
                     if (c.Age >= 18 && c.Age < 65 && c.Work < 0) stress += 14;
                 }
-                Stress[address] = stress / math.max(1, t.people);
+                Stress[address] = stress / math.max(1, t.people) + Properties[address].Stress / 8;
                 stats.Happiness += happiness;
                 if (t.people == 0) continue;
                 t.mood = happiness / t.people;
@@ -85,10 +83,11 @@ namespace Haven
                 Tile road = Map[i];
                 Site s = Sites[i];
                 // Actual car itineraries plus local freight, deliveries and other trips.
-                int trips = s.Cars + s.Trips / 4;
+                int trips = s.Trips / 4;
+                for (int batch = 0; batch < Batches; batch++)
+                    trips += CarCounts[batch * Counters[1] + j];
                 if (TransitPass) trips = trips * 3 / 5;
                 int peak = s.Queues.Publish(trips);
-                s.Cars = 0;
                 Sites[i] = s;
                 // Retain a daily figure for statistics and persistent overlays.
                 road.traffic = (2 * (100 * trips / (110 + trips)) + peak + 1) / 3;
@@ -153,8 +152,33 @@ namespace Haven
             Map[board] = start;
             Map[alight] = end;
         }
+    }
 
-        void Drive(int home, int goal)
+    [BurstCompile(CompileSynchronously = true)]
+    internal struct RoadFlowJob : IJobParallelFor
+    {
+        [ReadOnly] public NativeArray<Site> Sites;
+        [ReadOnly] public NativeArray<Citizen> People;
+        [ReadOnly] public NativeArray<ushort> Route;
+        // Each batch owns one dense row indexed by road rank. This avoids
+        // both atomic increments at junctions and writes to the shared Sites.
+        [NativeDisableParallelForRestriction] public NativeArray<int> CarCounts;
+        public int RoadCount, Population, Size, Batches;
+
+        public void Execute(int batch)
+        {
+            int offset = batch * RoadCount;
+            for (int i = 0; i < RoadCount; i++) CarCounts[offset + i] = 0;
+            int start = batch * Population / Batches;
+            int end = (batch + 1) * Population / Batches;
+            for (int i = start; i < end; i++)
+            {
+                var c = People[i];
+                if (c.Travel == TravelMode.Car) Drive(c.Home, c.Daytime, offset);
+            }
+        }
+
+        void Drive(int home, int goal, int offset)
         {
             int at = Sites[home].Front;
             int finish = Sites[goal].Front;
@@ -164,11 +188,10 @@ namespace Haven
             // fall back to endpoints and the network's multi-source background flow.
             for (int steps = 0; steps < 512; steps++)
             {
-                Site road = Sites[at];
-                road.Cars++;
-                Sites[at] = road;
+                int rank = Sites[at].Rank;
+                CarCounts[offset + rank]++;
                 if (at == finish) return;
-                int direction = row < 0 ? 0 : Route[row + road.Rank];
+                int direction = row < 0 ? 0 : Route[row + rank];
                 if (direction == 0) at = finish;
                 else
                 {

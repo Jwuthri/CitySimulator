@@ -55,9 +55,14 @@ namespace Haven
             Check(crew.Output==a.Productivity+b.Productivity && crew.Absent==1 && crew.Hired==3 &&
                 crew.Output+crew.TrainingLoss+crew.PayLoss+crew.MoraleLoss+crew.CourseLoss+crew.FatigueLoss+100*(crew.Vacancies+crew.Absent)==crew.Positions*100,"Efficiency balance");
             Check(report.Payroll==a.Salary+b.Salary+c.Salary && report.ServiceLimit==crew.Output*18/100,"Payroll and service limit");
+            Check(city.TryHousehold(a,out var family) && family.Members==3 && family.Income==report.Payroll,
+                "Household income and employer payroll are from different shifts");
             city.Refresh();Check(Get(1).Career.Practice==29 && Get(3).MissedDays==1,"Duplicate shift");
             city.Step();
             Check(Get(1).Qualified && Get(1).Salary>a.Salary && !Get(3).Absent && Get(3).MissedDays==1,"Training and recovery");
+            Check(city.TryHousehold(Get(1),out family) && family.Income==city.Report(work).Payroll &&
+                city.Stats.Happiness==(Get(1).Happiness+Get(2).Happiness+Get(3).Happiness)/3,
+                "Daily payroll, household income or mood publication lagged a day");
             var checkpoint=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
             using var copy=new CitySim((Tile[])map.Clone(),n,checkpoint);
             Check(copy.Report(work).Crew.Equals(city.Report(work).Crew),"Reloaded team");
@@ -265,6 +270,10 @@ namespace Haven
             var names = new System.Collections.Generic.HashSet<string>();
             for (int i = 0; i < 108; i++)
                 Check(sim.TryResident(home, i, out Citizen person) && names.Add(person.Name), "Missing or duplicate resident.");
+            int approach = map[start + 1].traffic;
+            sim.Refresh();
+            Check(sim.Stats.Traffic == initial.Traffic && map[start + 1].traffic == approach,
+                "Car counts accumulated across a refresh.");
             map[start].busMask = map[end].busMask = 1;
             sim.StopOrder[start] = 0;
             sim.StopOrder[end] = 1;

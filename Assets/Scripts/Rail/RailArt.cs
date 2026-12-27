@@ -140,7 +140,7 @@ namespace Haven
 
         // Each short articulated carriage uses a separate transform so bogies
         // follow bends rather than swinging the entire train around one pivot.
-        static void Coach(Geo g,int index)
+        static void Coach(Geo g,int index,bool distant=false)
         {
             bool underground=index<Modes;
             Color32 Paint(int hex,byte glow=0)=>C(hex,underground?(byte)255:glow);
@@ -148,6 +148,17 @@ namespace Haven
             g.Box(0,.49f,0,2.36f,.56f,9.81f,trim);
             g.Box(0,1.14f,0,2.81f,.92f,9.78f,basePaint);
             g.Box(0,2.11f,0,2.81f,1.07f,9.64f,glass);
+            if(distant){
+                // Keep the silhouette, roof livery, window band and headlamps.
+                // The air vents, door frames and window dividers are subpixel.
+                g.Box(0,2.81f,0,2.81f,.41f,9.84f,ivory);
+                g.Box(0,3.08f,0,2.51f,.16f,9.22f,basePaint);
+                g.Box(0,3.2f,0,1.61f,.17f,3.44f,Paint(0xb2bcc0));
+                for(int s=-1;s<=1;s+=2)
+                    for(int j=-1;j<=1;j+=2)
+                        g.Box(j*.91f,1.24f,s*4.89f,.42f,.27f,.122f,Paint(0xffefd2,235));
+                return;
+            }
             g.CappedBox(2.605f,0,2.81f,.41f,9.84f,.19f,.148f,ivory);
             g.CappedBox(2.998f,0,2.51f,.152f,9.22f,.28f,.109f,basePaint);
             g.CappedBox(3.133f,0,1.61f,.17f,3.44f,.21f,.107f,Paint(0xb2bcc0));

@@ -15,6 +15,11 @@ namespace Haven
     {
         // Passenger booking can change the length of a commute. Read the
         // final schedule here, without copying every resident into Mono.
+        internal void ScanStreets(StreetCandidatesJob job){
+            job.people=residents;
+            job.Run();
+        }
+
         internal void IndexStreetTrips(StreetScheduleJob job){
             job.people=residents;
             job.count=living;
@@ -73,6 +78,50 @@ namespace Haven
         }
     }
 
+    // Compact a time bucket down to visible journey candidates before
+    // crossing back into managed code. Preserve the original population
+    // order for ties and leave garage choreography to the parking model.
+    [BurstCompile(CompileSynchronously=true)]
+    internal struct StreetCandidatesJob : IJob
+    {
+        [ReadOnly] public NativeArray<Citizen> people;
+        [ReadOnly] public NativeArray<Ticket> tickets;
+        [ReadOnly] public NativeArray<RunInfo> services;
+        [ReadOnly] public NativeArray<TimetableEntry> calls;
+        [ReadOnly] public NativeArray<int> indices;
+        public NativeList<int2> candidates;
+        public int first,end;
+        public float hour;
+        public float2 focus;
+        public bool parking;
+
+        public static int Band(float dx,float dz)=>math.min(47,(int)(math.sqrt(dx*dx+dz*dz)/28));
+
+        public void Execute(){
+            candidates.Clear();
+            float minute=hour*60;
+            for(int p=first;p<end;p++){
+                int index=indices[p];
+                var c=people[index];
+                if(!Transit.StreetTrip(ref c,hour,out int a,out int b,out float t,out var outing))continue;
+                float dx=(a%N+(b%N-a%N)*t)*Size-focus.x;
+                float dz=(a/N+(b/N-a/N)*t)*Size-focus.y;
+                if(!outing.Valid&&c.Booking!=0&&Passengers.FindAt(tickets,c,b==c.Home,minute,out var ride)){
+                    var phase=ride.Phase(minute);
+                    if(phase==RidePhase.Riding)continue;
+                    if(phase==RidePhase.Waiting||phase==RidePhase.Boarding||phase==RidePhase.Alighting||phase==RidePhase.Transfer){
+                        int at=phase==RidePhase.Alighting?ride.to:ride.from;
+                        int stop=calls[services[ride.network].first+at].stop;
+                        dx=stop%N*Size-focus.x;dz=stop/N*Size-focus.y;
+                    }
+                }
+                int band=Band(dx,dz);
+                if(parking&&!outing.Valid&&c.Travel==TravelMode.Car)band=~band;
+                candidates.Add(new int2(index,band));
+            }
+        }
+    }
+
     // One segment per booked departure. A journey retains this small buffer
     // for the lifetime of the pooled actor, including reversals and edits.
     internal struct RideSpan
@@ -96,7 +145,7 @@ namespace Haven
 
         // Transit bookings and parking stay attached to the commute. An
         // additional excursion is a separate journey, always on foot.
-        static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing)
+        internal static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing)
         {
             outing=default;
             if(c.RoadTrip(hour,out from,out to,out progress))return c.Daytime!=c.Home;
@@ -319,6 +368,7 @@ namespace Haven
         readonly List<int>[] bands=new List<int>[48];
         NativeArray<int> periodOffsets=new NativeArray<int>(StreetScheduleJob.Periods+1,Allocator.Persistent);
         NativeList<ulong> periodMasks=new NativeList<ulong>(Allocator.Persistent);
+        NativeList<int2> candidates=new NativeList<int2>(Allocator.Persistent);
         NativeList<int> periodIndices=new NativeList<int>(Allocator.Persistent);
         NativeList<int> parkingDrivers=new NativeList<int>(Allocator.Persistent);
         readonly Journey[] pool=new Journey[Capacity];
@@ -375,13 +425,16 @@ namespace Haven
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;
             foreach(var group in bands)group.Clear();
             int period=Clamp((int)(hour*2),0,StreetScheduleJob.Periods-1);
-            int end=periodOffsets[period+1];
-            for(int p=periodOffsets[period];p<end;p++){
-                int index=periodIndices[p];
-                if(!sim.TryScheduled(index,out var c,out _)||!StreetTrip(ref c,hour,out var a,out var b,out var t,out var outing))continue;
-                float dx=(a%N+(b%N-a%N)*t)*Size-target.x;
-                float dz=(a/N+(b/N-a/N)*t)*Size-target.z;
-                if(!outing.Valid&&c.Travel==TravelMode.Car){
+            passengers.ScanStreets(new StreetCandidatesJob{
+                hour=hour,focus=new float2(target.x,target.z),parking=Parking.lots.Count!=0,
+                indices=periodIndices.AsArray(),first=periodOffsets[period],end=periodOffsets[period+1],
+                candidates=candidates
+            });
+            foreach(var entry in candidates){
+                int index=entry.x,band=entry.y;
+                if(band<0){
+                    band=~band;
+                    if(!sim.TryScheduled(index,out var c,out _)||!StreetTrip(ref c,hour,out int a,out int b,out _,out _))continue;
                     bool back=b==c.Home;
                     var dest=Parking.Stay(c.Id,back);
                     var origin=Parking.Stay(c.Id,!back);
@@ -390,18 +443,9 @@ namespace Haven
                         StreetActor probe=default;
                         (arriving?dest:origin).Sample(hour*60,arriving,
                             Pos((arriving?b:a)%N,(arriving?b:a)/N),ref probe,out _);
-                        dx=probe.Position.x-target.x;dz=probe.Position.z-target.z;
+                        band=StreetCandidatesJob.Band(probe.Position.x-target.x,probe.Position.z-target.z);
                     }
                 }
-                if(!outing.Valid&&c.Booking!=0&&passengers.FindAt(c,b==c.Home,hour*60,out var ride)){
-                    var phase=ride.Phase(hour*60);
-                    if(phase==RidePhase.Riding)continue;
-                    if(phase==RidePhase.Waiting||phase==RidePhase.Boarding||phase==RidePhase.Alighting||phase==RidePhase.Transfer){
-                        int stop=passengers.lines[ride.network].stops[phase==RidePhase.Alighting?ride.to:ride.from];
-                        dx=stop%N*Size-target.x;dz=stop/N*Size-target.z;
-                    }
-                }
-                int band=Min(47,(int)(Sqrt(dx*dx+dz*dz)/28));
                 bands[band].Add(index);
             }
             generation++;requested=cursor=free=0;
@@ -637,7 +681,7 @@ namespace Haven
         public void Dispose()
         {
             periodOffsets.Dispose();periodMasks.Dispose();
-            periodIndices.Dispose();parkingDrivers.Dispose();
+            periodIndices.Dispose();parkingDrivers.Dispose();candidates.Dispose();
             lights?.Dispose();
             boats.Dispose();
             UnityEngine.Object.Destroy(platformMaterial);

@@ -31,7 +31,7 @@ namespace Haven
 
         static void Tree(Geo g,Vector3 p,float h,uint seed,int lod,bool street=false)
         {
-            int city=RealRegion.Current?.world??0;
+            int city=GeometryRegion?.world??0;
             if((city==11 || city==10 && street && (seed%5)==1) && lod!=Far){
                 Palm(g,p,h,seed,lod);
                 return;
