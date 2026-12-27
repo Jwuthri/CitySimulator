@@ -7,6 +7,8 @@ namespace Haven
     {
         EventView eventView;
         int eventLot=-1;
+        readonly int[] watchedFans=new int[6];
+        int watchedDay=-1,watchedLot=-1;
         void DrawEvents(){
             float minute=localTime*60;
             foreach(var e in sim.Events){
@@ -149,13 +151,24 @@ namespace Haven
                 var mode=i==0?TravelMode.Walk:i==1?TravelMode.Car:TravelMode.Metro;
                 int count=i==0?e.walkers:i==1?e.drivers:e.riders;
                 var r=R(x+i*107,y+457,102,32);
-                if(r.Contains(mouseUI))tip="Follow a fan · advances city time to the next trip if needed";
+                if(r.Contains(mouseUI)){
+                    tip="Follow a fan · advances city time to the next trip if needed";
+                    if(watchedDay==e.day&&watchedLot==e.lot&&watchedFans[(int)mode]>0&&
+                        sim.TryCitizen(watchedFans[(int)mode],out var fan)&&fan.match.mode==mode&&
+                        fan.match.lot==e.lot&&m<fan.match.Return)
+                        tip="Follow "+fan.Name+(m>=fan.match.arrive?" home":" to the stadium");
+                }
                 if(Button(r,mode+"  "+count)&&!FollowFan(e,mode,m))Notify("No more "+mode+" trips today");
             }
             FixtureControl(e,x,y+496);
         }
 
         bool FollowFan(VenueEvent e,TravelMode mode,float now){
+            if(watchedDay!=e.day||watchedLot!=e.lot){
+                System.Array.Clear(watchedFans,0,watchedFans.Length);
+                watchedDay=e.day;watchedLot=e.lot;
+            }
+            int preferred=watchedFans[(int)mode];
             float best=1440;
             Citizen fan=default;
             bool back=false;
@@ -165,12 +178,15 @@ namespace Haven
                 if(now>=t.Return)continue;
                 bool returning=now>=t.arrive;
                 float time=Max(now,(returning?t.leave:t.Depart)+.1f);
-                if(time>=best||!traffic.AtTime(c,time/60,FastRouteRevision,out _))continue;
+                if((time>=best&&c.Id!=preferred)||!traffic.AtTime(c,time/60,FastRouteRevision,out _))continue;
                 best=time;fan=c;back=returning;
+                if(c.Id==preferred)break;
             }
             if(best>=1440)return false;
             if(best>now)SkipEvent(0,best);
-            return StartFollowing(fan,back);
+            if(!StartFollowing(fan,back))return false;
+            watchedFans[(int)mode]=fan.Id;
+            return true;
         }
     }
 }

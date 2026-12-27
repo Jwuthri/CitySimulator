@@ -107,7 +107,14 @@ namespace Haven
             State.eventBookings=used==0?null:new GateBooking[used];
             for(int i=0;i<used;i++){
                 var e=Events[i];
-                State.eventBookings[i]=new GateBooking{lot=e.lot,day=e.day,design=e.design,attendance=e.attendance};
+                var current=new GateBooking{lot=e.lot,day=e.day,design=e.design,attendance=e.attendance};
+                // Importing tomorrow's match after full-time must preserve the
+                // completed game's sales if the schedule is refreshed again.
+                if(e.fixture!=null&&!e.Today&&prior!=null)
+                    foreach(var previous in prior)if(previous.day==e.day&&previous.lot==e.lot&&previous.design==e.design){
+                        current=previous;break;
+                    }
+                State.eventBookings[i]=current;
             }
         }
 

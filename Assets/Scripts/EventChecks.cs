@@ -115,6 +115,7 @@ namespace Haven
             SkipEvent(0,e.End+12);rate=0;
             if(e.Inside(localTime*60)>=e.attendance||e.Inside(e.End+35)!=0||sim.Congestion(e.front,localTime*60)<=quiet)
                 Debug.LogError("Departure wave failed "+e.design);
+            Debug.Log($"QA event {e.design}: {e.attendance} paid, gate {e.attendance*e.price}, traffic {quiet} to {rush}");
             if(e.Football){
                 EventCamera(e,false);focus=goal;angle=goalAngle;distance=goalDistance;tilt=goalTilt;PlaceCamera();
                 yield return photo("FullTime");
@@ -132,7 +133,6 @@ namespace Haven
                 }
                 wallet.fixture=null;sim.Refresh();
             }
-            Debug.Log($"QA event {e.design}: {e.attendance} paid, gate {e.attendance*e.price}, traffic {quiet} to {rush}");
             Close();localTime=8;
         }
 

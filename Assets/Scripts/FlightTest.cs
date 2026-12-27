@@ -53,6 +53,11 @@ namespace Haven
                     Debug.Log($"Camera {city} pass {pass+1} {Screen.width}x{Screen.height} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
                 }
             }
+            // Let the final district uploads and presentation finish before
+            // tearing down the Metal display link. Outside the timed passes.
+            rate=0;
+            Application.targetFrameRate=-1;
+            yield return new WaitForSecondsRealtime(.25f);
             Debug.Log("Camera finished");
             Application.Quit();
         }
