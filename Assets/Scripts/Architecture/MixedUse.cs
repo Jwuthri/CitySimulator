@@ -201,7 +201,7 @@ namespace Haven
                 _=>0
             };
 
-        void StoreSign(float x,float y,float z,string word,float pixel=.13f)
+        void StoreSign(float x,float y,float z,string word,float pixel=.13f,int face=0)
         {
             var o=V(x,y,z);
             for(int i=0;i<word.Length;i++)
@@ -216,7 +216,7 @@ namespace Haven
                         int left=j;
                         while(j<2&&(bits&(2>>j))!=0)j++;
                         float u=4*(i-(word.Length-1)*.5f)+(left+j)*.5f-1;
-                        Panel(o,0,u*pixel,(row-2)*pixel,.01f,(j-left+1)*pixel,pixel,Light);
+                        Panel(o,face,u*pixel,(row-2)*pixel,.01f,(j-left+1)*pixel,pixel,Light);
                     }
                 }
             }

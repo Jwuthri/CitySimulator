@@ -476,12 +476,7 @@ namespace Haven
                 else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
                 else if(fair.Has(index)){fair.Draw(g,index);stagedHeights[cell]=7;}
                 else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
-                else if(Zoned(t.kind)&&t.level==0){
-                    int color=t.kind==Kind.Homes?0x6bc888:t.kind==Kind.Shops?0x51a7e2:0xefbe51;
-                    var box=Footprint.At(index,t);g.origin=box.Center;
-                    g.Box(0,.01f,0,16*t.Width-.45f,.06f,16*t.Depth-.45f,C(color));
-                    g.Box(-4,.68f,-5,.14f,1.3f,.14f,C(0x71584c));g.Box(-4,1.18f,-5,1.6f,.68f,.12f,C(0xfff2d5));
-                } else {
+                else {
                     g.origin=Footprint.At(index,t).Center;
                     g.yaw=LotFacing(index,t);
                     int start=g.Count;g.exteriorTop=0;

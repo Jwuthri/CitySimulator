@@ -30,6 +30,7 @@ namespace Haven
         {
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
             id=Footprint.Owner(tiles,id);
+            if(Catalog.ForSale(tiles[id])){Watch(id,focusSite:false);return;}
             panel=Panel.Inspect;selected=id;
             if(tiles[id].kind==Kind.Parking){parkDeck=tiles[id].decks-1;panel=Panel.Parking;}
             rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;

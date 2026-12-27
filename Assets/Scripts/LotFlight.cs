@@ -61,6 +61,14 @@ namespace Haven
             int house=Index(54,59);
             PickTool(0);noticeEnd=0;IndexProjects();
             Test(building.Count==3 && waiting.Count==1,"single index");
+            view.Rebuild(true);
+            var sign=Footprint.At(house,tiles[house]).Center+new Vector3(0,2.35f,-12);
+            var towardStreet=new Ray(sign+Vector3.forward*5+Vector3.up,Vector3.back+Vector3.down*.2f);
+            StreetActor actor=default;
+            Test(view.PickSurface(towardStreet,-1,ref actor,6)==house,"hit sale board above the fence");
+            PickStreet(cam.WorldToScreenPoint(sign));ReleaseStreet();
+            Test(panel==Panel.Projects && watchLot==house && showWaiting,"for-sale sign");
+            Close();
             for(int i=0;i<90;i++)sim.Step();
             view.Changed();view.Rebuild(true);
             Test(tiles[house].people>0 && tiles[house].health,"residents and coverage");

@@ -18,6 +18,7 @@ namespace Haven
         // Fill day, evening and night in turn so small teams cover peak demand first.
         public static int OnDuty(Tile t,int minute)=> (t.jobs+(minute<480?0:minute<960?2:1))/3;
         public static bool Mixed(Tile t)=>t.kind==Kind.Homes&&t.design==4;
+        public static bool ForSale(Tile t)=>t.level==0 && t.build==0 && Grid.Zoned(t.kind);
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static int JobCapacity(Tile t)
         {

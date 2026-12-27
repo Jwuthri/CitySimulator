@@ -28,11 +28,12 @@ namespace Haven
             showWaiting = building.Count == 0 && waiting.Count > 0;
             Open(Panel.Projects);
         }
-        void Watch(int id)
+        void Watch(int id,bool focusSite=true)
         {
             if (panel != Panel.Projects) OpenProjects();
             watchLot = id;
-            showWaiting = tiles[id].level == 0;
+            showWaiting = Catalog.ForSale(tiles[id]);
+            if (!focusSite) return;
             GoToLot(id, 99);
             goalAngle = -24;
             goalTilt = 32;
@@ -118,7 +119,7 @@ namespace Haven
             }
             Card(R(x,y,351,566));
             Icon(35,x+32,y+32,24,Gold);
-            Txt(R(x+54,y+14,232,36),watchLot<0?"Construction":"Site progress",19,White,true);
+            Txt(R(x+54,y+14,232,36),watchLot<0?"Construction":Catalog.ForSale(tiles[watchLot])?"For sale":"Site progress",19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);
             x+=22;y+=76;
@@ -186,14 +187,20 @@ namespace Haven
             y+=45;
             Icon((int)t.kind,x+13,y+17,23,Palette((int)t.kind));
             Txt(R(x+35,y,273,34),ProjectName(t),17,White,true);
-            bool planned=t.level==0;
+            bool planned=Catalog.ForSale(t);
             int stage=planned?-1:Catalog.Stage(t);
             Color color=stage==4?Mint:Gold;
-            Txt(R(x,y+38,210,24),planned?"Waiting for development":Catalog.Phase(t),14,color,true);
-            Txt(R(x+206,y+38,101,24),planned?"":Catalog.Progress(t)+"%",15,color,true,2);
-            int progress=planned?0:Catalog.Progress(t);
-            Fill(R(x,y+71,307,7),Soft,4);
-            if(progress>0)Fill(R(x,y+71,3.07f*progress,7),color,4);
+            if(planned){
+                var permit=sim.WaitingOn(id,out int demand);
+                Txt(R(x,y+36,307,24),Issue(permit,demand),15,permit==Permit.Ready?Mint:Gold,true);
+                Txt(R(x,y+61,307,24),Remedy(permit,t.kind),13,White);
+            }else{
+                int progress=Catalog.Progress(t);
+                Txt(R(x,y+38,210,24),Catalog.Phase(t),14,color,true);
+                Txt(R(x+206,y+38,101,24),progress+"%",15,color,true,2);
+                Fill(R(x,y+71,307,7),Soft,4);
+                if(progress>0)Fill(R(x,y+71,3.07f*progress,7),color,4);
+            }
             y+=96;
             for(int j=0;j<5;j++){
                 float cy=y+14+j*31;
@@ -207,8 +214,8 @@ namespace Haven
             Fill(R(x,y,307,1),Line);y+=12;
             string a,b;
             if(planned){
-                var p=sim.WaitingOn(id,out int demand);
-                a=Issue(p,demand); b=Remedy(p,t.kind);
+                a="Waiting for development";
+                b=Catalog.Duration(t)+" days to build once work starts.";
             }else if(t.build>0){
                 int d=wallet.Day+t.build;
                 a=$"{DaysLeft(t.build)}   ·   Due {1+d%30} {Months[d/30%12]} {2026+d/360}";

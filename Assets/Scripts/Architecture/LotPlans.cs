@@ -24,6 +24,7 @@ namespace Haven
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
+            if(Catalog.ForSale(t)){site.ForSale(t.kind,w,d);return;}
             if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
             if(Catalog.Venue(t) && Catalog.Stage(t)>=3){site.Venue(w,d);return;}
             if(!CustomModel(t)){
@@ -60,6 +61,30 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
+        public void ForSale(Kind kind,float width,float depth){
+            var paint=C(kind==Kind.Homes?0x32bc79:kind==Kind.Shops?0x389de6:0xf4ad32);
+            Top(0,.04f,0,width-.45f,depth-.45f,paint);
+            Top(0,.07f,0,width-1.8f,depth-1.8f,Lawn);
+            for(int face=0;face<4;face++){
+                float span=((face&1)==0?width:depth)-1.2f;
+                float edge=(((face&1)==0?depth:width)-1.2f)*.5f;
+                Trim(Vector3.zero,face,0,.94f,edge,span,.28f,.18f,paint);
+                if(!Fine)continue;
+                Trim(Vector3.zero,face,0,.41f,edge,span,.2f,.16f,paint);
+                int bays=CeilToInt(span/5);
+                for(int i=0;i<bays;i++)
+                    Trim(Vector3.zero,face,span*((float)i/bays-.5f),.65f,edge,.28f,1.3f,.28f,Ivory);
+            }
+            // A single, two-sided board on the street edge of the whole parcel.
+            float z=4-depth*.5f;
+            for(int side=-1;side<=1;side+=2)B(side*2.85f,.8f,z,.25f,1.6f,.25f,Ink);
+            B(0,2.35f,z,7,1.7f,.24f,C(0x193246));
+            B(0,3.3f,z,7.14f,.2f,.32f,paint);
+            if(!Fine)return;
+            StoreSign(0,2.35f,z-.12f,"FOR SALE",.2f);
+            StoreSign(0,2.35f,z+.12f,"FOR SALE",.2f,2);
+        }
+
         public void Workyard(Tile t,float width,float depth){
             B(0,-.21f,0,width-.05f,.45f,depth-.05f,C(0xbf9066));
             if(t.Area==1)return;

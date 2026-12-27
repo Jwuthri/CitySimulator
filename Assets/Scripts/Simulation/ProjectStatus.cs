@@ -78,7 +78,7 @@ namespace Haven
                 int id = active[j];
                 ref var t = ref Tiles[id];
                 if (t.build > 0) building.Add(id);
-                else if (t.level == 0 && Grid.Zoned(t.kind)) waiting.Add(id);
+                else if (Catalog.ForSale(t)) waiting.Add(id);
             }
         }
     }
