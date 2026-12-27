@@ -26,3 +26,19 @@ These textures are from [Poly Haven](https://polyhaven.com/license) under CC0. T
 - [Jolcham Oak Bark 01](https://polyhaven.com/a/jolcham_oak_bark_01) supplies ParkBark.png.
 - [Shrub 04](https://polyhaven.com/a/shrub_04) supplies the leaves baked into GardenHedge.png.
 - [Grass Ground](https://polyhaven.com/a/grass_ground) supplies GardenGrass.jpg.
+
+## Port Azure measurements
+
+Apple M5 Pro, 1600 × 960, Metal, 4× MSAA, VSync off, uncapped. Four fresh Fusion player launches included street traffic and transit. Each entry pools 720 frames per version. Normal gameplay retains its 90 FPS cap.
+
+| Camera | Original FPS | Textured FPS | Original p95 ms | Textured p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Street | 132.3 | 142.4 | 9.83 | 8.75 |
+| Garden | 239.1 | 225.6 | 5.18 | 5.47 |
+| Block | 202.2 | 186.0 | 5.91 | 6.75 |
+| District | 189.7 | 195.1 | 6.25 | 6.06 |
+| City | 298.5 | 294.8 | 6.67 | 6.02 |
+
+Across the five views at 1×, the pooled frame rate was 197.6 FPS before and 197.2 FPS after. The difference is smaller than the variation between runs. The block view had the largest slowdown, about 8%. At the city viewpoint the static block meshes went from 3,698,788 triangles to 2,411,952, excluding the terrain and moving objects.
+
+The separate fast-days run averaged 209.3 FPS before and 272.2 FPS after. The original runs crossed three midnights in total and the textured runs crossed two. Those samples include different numbers of daily updates and cannot establish a speedup. These results cover the starter city only.
