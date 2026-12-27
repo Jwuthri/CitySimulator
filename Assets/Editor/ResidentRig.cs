@@ -11,6 +11,8 @@ internal sealed class ResidentRig
     // clavicle, upper arm, forearm, hand, thigh, calf, foot, toe.
     readonly Vector3[] joint=new Vector3[Bones];
     readonly Matrix4x4[] skin=new Matrix4x4[Bones];
+    // Sole samples in ankle space. Only needed while baking the clip.
+    readonly List<Vector3>[] soles={new(),new()};
     readonly int style;
     readonly float h;
     static readonly float[] step={1,.94f,.91f,1.04f,1.022f,.945f,.782f,.837f};
@@ -56,6 +58,11 @@ internal sealed class ResidentRig
             joint[b+7]=joint[b+6]+new Vector3(0,-.038f,.078f);
         }
         for(int i=0;i<Bones;i++)joint[i]*=h;
+        foreach(var p in points){
+            if(p.y>.045f*h)continue;
+            bool left=Side(p/h)<0;
+            soles[left?0:1].Add(p-joint[left?11:19]);
+        }
     }
     // Two adjacent joints per vertex. Smooth envelopes at cloth seams.
     int Region(Vector3 p){
@@ -91,8 +98,16 @@ internal sealed class ResidentRig
             if(y<.81f)return Blend(b+1,b,.759f,.05f);
             return Blend(b,2,.83f,.021f);
         }
-        if(y<.036f && p.z*h>joint[b+7].z)return new Vector4(b+6,b+7,.94f,0);
-        if(y<.17f)return Blend(b+6,b+5,.066f,.031f);
+        // Keep the shoe rigid across the instep. Blend through the ball
+        // of the foot across the entire shoe, including its upper.
+        if(y<.17f){
+            float forward=(p.z*h-joint[b+6].z)/h;
+            if(y<.058f && forward>.059f){
+                float toe=SmoothStep(0,1,InverseLerp(.059f,.096f,forward));
+                return new Vector4(b+6,b+7,toe,0);
+            }
+            return Blend(b+6,b+5,.079f,.023f);
+        }
         if(y<.376f)return Blend(b+5,b+4,.274f,.057f);
         if(y<.55f){
             var w=Blend(b+4,0,.477f,.071f);
@@ -223,20 +238,33 @@ internal sealed class ResidentRig
             // recovery the ankle follows a cubic arc with matching velocity.
             float z=(.27f-t+u*u*(3-2*u))*1.25f*pace;
             float lift=Sin(PI*u);
-            float pitch=30*Sin(PI*Pow(u,.64f))-9*Cos(2*PI*t)*Max(0,1-8*Min(t,1-t));
+            // Roll through the ball before takeoff, then level out
+            // during recovery and lead the next step with the heel.
+            float push=SmoothStep(0,1,InverseLerp(.39f,.64f,t));
+            float pitch=31*push*(1-SmoothStep(0,1,InverseLerp(.64f,.91f,t)))
+                -8*(1-SmoothStep(0,1,Min(t,1-t)/.105f));
+            float flex=-12*push*(1-SmoothStep(0,1,InverseLerp(.57f,.74f,t)));
             var root=skin[0].MultiplyPoint3x4(joint[b+4]);
             var foot=Quaternion.Euler(pitch,0,0);
-            float heel=Max(0,Sin(pitch*Deg2Rad))*.099f+Max(0,-Sin(pitch*Deg2Rad))*.04f;
-            var ankle=new Vector3(side*.038f*h,(.063f+heel+.041f*lift*lift)*h,z+hip.z);
+            var toeRotation=Quaternion.Euler(flex,0,0);
+            var pivot=joint[b+7]-joint[b+6];
+            float clearance=0;
+            foreach(var sole in soles[side<0?0:1]){
+                float w=SmoothStep(0,1,InverseLerp(.059f,.096f,sole.z/h));
+                var local=Vector3.Lerp(sole,pivot+toeRotation*(sole-pivot),w);
+                clearance=Max(clearance,-(foot*local).y);
+            }
+            var ankle=new Vector3(side*.044f*h,clearance+.023f*h*lift*lift,z+hip.z);
             float thigh=(joint[b+5]-joint[b+4]).magnitude,shin=(joint[b+6]-joint[b+5]).magnitude;
             var axis=(ankle-root).normalized;
             float d=Min((ankle-root).magnitude,thigh+shin-.0001f);
-            ankle=root+d*axis;
+            // Keep the support foot planted even at full extension.
+            // Aim the shin at the actual planted ankle below.
             float along=(thigh*thigh-shin*shin+d*d)/(2*d);
             var knee=root+axis*along+Vector3.ProjectOnPlane(Vector3.forward,axis).normalized*Sqrt(Max(0,thigh*thigh-along*along));
             Aim(b+4,root,knee);Aim(b+5,knee,ankle);
             skin[b+6]=Matrix4x4.TRS(ankle-foot*joint[b+6],foot,Vector3.one);
-            Rotate(b+7,b+6,Quaternion.Euler(-pitch*.48f,0,0));
+            Rotate(b+7,b+6,toeRotation);
         }
     }
     public Texture2D Bake(){
