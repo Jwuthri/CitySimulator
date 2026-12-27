@@ -68,7 +68,10 @@ namespace Haven
                 Vector3 center=v*v*hub+2*v*u*middle+u*u*port;
                 Cut b=new Cut(center,((middle-hub)*v+(port-middle)*u).normalized);
                 Band(g,a,b,-WalkEdge,WalkEdge,.052f,Walk);
-                Band(g,a,b,-Edge,Edge,.084f,Asphalt);
+                if(j==3)
+                    Streets.LaneStrip(g,a.Point(-Edge,.084f),b.Point(-Edge,.084f),
+                        b.Point(Edge,.084f),a.Point(Edge,.084f),true);
+                else Band(g,a,b,-Edge,Edge,.084f,Asphalt);
                 a=b;
             }
             if(g.low || !junction || distance<6.9f) return;
@@ -120,7 +123,11 @@ namespace Haven
                 // when neighbouring intervals are rendered at different LODs.
                 Cut b=new Cut(arc,k==steps?end:LerpUnclamped(begin,end,k/(float)steps));
                 Band(g,a,b,-WalkEdge,WalkEdge,.055f,Walk);
-                Band(g,a,b,-Edge,Edge,RoadY,Asphalt);
+                // Carry the same edge coordinates along the sampled arc.
+                // Merge the tracks into the unmarked apron around a branch.
+                Streets.LaneStrip(g,a.Point(-Edge,RoadY),b.Point(-Edge,RoadY),
+                    b.Point(Edge,RoadY),a.Point(Edge,RoadY),
+                    branch&&k>1,branch&&k<steps);
                 if(sea) Deck(g,a,b);
                 if(!g.low && !branch)
                 {

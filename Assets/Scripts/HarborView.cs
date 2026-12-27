@@ -16,6 +16,7 @@ namespace Haven
         readonly GameObject root=new GameObject("Bay");
         public readonly Material material=new Material(Resources.Load<Shader>("District")) { enableInstancing=true };
         readonly Material water=new Material(Resources.Load<Shader>("Tidal"));
+        Material sky;
         readonly Mesh[] blocks=new Mesh[Chunks], alternate=new Mesh[Chunks];
         readonly MeshFilter[] filters=new MeshFilter[Chunks];
         readonly int[] signatures=new int[Count];
@@ -86,7 +87,9 @@ namespace Haven
             QualitySettings.shadowResolution=ShadowResolution.VeryHigh;
             QualitySettings.pixelLightCount=1;
             cam.depthTextureMode=DepthTextureMode.Depth;
-            cam.clearFlags=CameraClearFlags.SolidColor;
+            sky=new Material(Resources.Load<Shader>("MaritimeSky"));
+            RenderSettings.skybox=sky;
+            cam.clearFlags=CameraClearFlags.Skybox;
             cam.allowHDR=false;
             mirror=Node("Reflection").AddComponent<Camera>();mirror.enabled=false;
             reflections=new RenderTexture(800,450,16,RenderTextureFormat.ARGB32);
@@ -729,6 +732,7 @@ namespace Haven
             regionShown=true;
             sun.transform.rotation=Quaternion.Euler(region!=null ? 43-21*dusk:51-28*dusk,region!=null ? (Bay.World==9 ? -12:78):42,0);
             Color haze=Color.Lerp(Color.Lerp(new Color(.81f,.914f,.973f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
+            Shader.SetGlobalVector("_HarborSun",-sun.transform.forward);
             Shader.SetGlobalVector("_Horizon",haze);
             Shader.SetGlobalFloat("_Night",night);Shader.SetGlobalFloat("_Dusk",dusk);
             float fogStart=distance*(region!=null ? .94f:.79f);
@@ -803,6 +807,8 @@ namespace Haven
         }
         public void Dispose()
         {
+            if(RenderSettings.skybox==sky)RenderSettings.skybox=null;
+            Object.Destroy(sky);
             streetDispatch?.Dispose();
             streetLibrary.Dispose();
             DisposePlanting();

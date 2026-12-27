@@ -6,6 +6,42 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        // Render the same view into a fixed-size target in windowed and
+        // batch diagnostics. Sample the active renderer, including shadows.
+        IEnumerator SkylineFlight(){
+            string folder=Path.GetDirectoryName(Application.dataPath)+"/../";
+            var film=new RenderTexture(1600,960,24){antiAliasing=4};
+            var image=new Texture2D(film.width,film.height,TextureFormat.RGB24,false);
+            var prior=cam.targetTexture;
+            rate=0;hideUI=true;cycle=false;
+            cam.targetTexture=film;
+            try{
+                foreach(string name in new[]{"Harbor","Sunset","Night"}){
+                    clock=name=="Harbor"?10.5f:name=="Sunset"?17.5f:22;
+                    distance=name=="Harbor"?395:310;
+                    tilt=name=="Harbor"?37:15;
+                    angle=-25;PlaceCamera();
+                    view.Rebuild(true);
+                    for(int k=0;k<10;k++)yield return null;
+                    cam.Render();
+                    var old=RenderTexture.active;
+                    RenderTexture.active=film;
+                    image.ReadPixels(new Rect(0,0,film.width,film.height),0,0);
+                    image.Apply();RenderTexture.active=old;
+                    var data=image.GetRawTextureData<byte>();
+                    int missing=0;
+                    for(int j=0;j<data.Length;j+=3)
+                        if(data[j]>240 && data[j+1]<16 && data[j+2]>240)missing++;
+                    if(missing>150)throw new System.InvalidOperationException("Unshaded pixels in "+name);
+                    File.WriteAllBytes(Path.Combine(folder,name+".png"),image.EncodeToPNG());
+                    Debug.Log($"Skyline {name} GPU active {view.StreetGpuActive}, placements {view.StreetGpuInputs}, magenta pixels {missing}");
+                }
+            }finally{
+                cam.targetTexture=prior;film.Release();Destroy(film);Destroy(image);
+            }
+            Debug.Log("Skyline finished");Application.Quit();
+        }
+
         // -havenQA -streetModels. Use a real GPU render target so this
         // also works in batch mode without a window's system framebuffer.
         IEnumerator StreetModelFlight(string dir){

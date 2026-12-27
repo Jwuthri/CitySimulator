@@ -35,7 +35,10 @@ namespace Haven
             if(tile.design==1||tile.design==3){
                 bool large=tile.design==3;
                 switch(tile.kind){
-                    case Kind.Park: lot.Leisure(large);return;
+                    case Kind.Park:
+                        if(!large&&!CustomModel(tile))lot.PocketGarden();
+                        else lot.Leisure(large);
+                        return;
                     case Kind.Power: lot.NewPower(large);return;
                     case Kind.Water: lot.Waterworks(large);return;
                     case Kind.School: lot.Campus(large,false);return;

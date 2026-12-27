@@ -72,6 +72,7 @@ SubShader {
             half4 t:TEXCOORD3;
             SHADOW_COORDS(4)
             float height:TEXCOORD5;
+            nointerpolation half lot:TEXCOORD6;
         };
         v2f vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
@@ -81,6 +82,9 @@ SubShader {
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
             o.height=v.vertex.y;
+            // Stable palette across both LODs, including the indirect path.
+            float2 cell=floor(unity_ObjectToWorld._m03_m23/16+.5);
+            o.lot=frac(dot(cell,float2(.75487767,.56984029)));
             o.n=UnityObjectToWorldNormal(v.normal);
             o.t=half4(UnityObjectToWorldDir(v.tangent.xyz),v.tangent.w*unity_WorldTransformParams.w);
             TRANSFER_SHADOW(o)
@@ -133,8 +137,19 @@ SubShader {
                     half textureWeight=saturate(rough*1.7h)*saturate(1-abs(i.n.y))*smoothstep(.18h,.42h,base.r);
                     color*=lerp(1,lerp(.55h+.89h*concrete,.33h+1.16h*mortar,brick),textureWeight);
                     half window=saturate((.54h-rough)*5)*saturate((.5h-base.r)*4);
-                    half room=frac(sin(dot(floor(i.wp/float3(2.8,3.2,2.8)),float3(37.1,61.5,17.3)))*812.5);
-                    color+=window*night*step(.49h,room)*half3(.78,.54,.32);
+                    half3 plaster=lerp(half3(.84,.89,.97),half3(1,.916,.79),i.lot);
+                    half neutral=saturate(1-3*(max(base.r,max(base.g,base.b))-min(base.r,min(base.g,base.b))));
+                    color*=lerp(half3(1,1,1),plaster,neutral*textureWeight);
+                    // Warm living rooms and occasional cooler work lights.
+                    // Skip the occupancy hash completely in daylight.
+                    UNITY_BRANCH if(night>0){
+                        float3 unit=floor(i.wp/float3(2.8,3.2,2.8));
+                        float3 rnd=frac(unit*float3(.1031,.1030,.0973));
+                        rnd+=dot(rnd,rnd.yzx+33.33);
+                        half room=frac((rnd.x+rnd.y)*rnd.z);
+                        half3 lamp=lerp(half3(.91,.55,.255),half3(.53,.68,.81),smoothstep(.80,.97,room));
+                        color+=lamp*window*night*smoothstep(.44,.54,room)*(.71+.3*i.lot);
+                    }
                 }
             }
             color*=lerp(.69h,1,saturate(i.height/(wall?1.45:.28)));

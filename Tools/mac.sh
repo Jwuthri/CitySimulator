@@ -88,6 +88,17 @@ case "${1:-build}" in
         grep '^Camera ' "$log"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' "$log"; then exit 1; fi
         grep -q 'Camera finished' "$log" ;;
+    crowd|skyline|stats)
+        case "$1" in
+            crowd) flag=-havenStreetLoad ;;
+            skyline) flag=-havenSkyline ;;
+            stats) flag=-havenStats ;;
+        esac
+        log="$PWD/Build/Fusion-Master/$1.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenDense "$flag"
+        grep -E '^Street load |^Skyline |^Dashboard |^Dense flight ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' "$log"; then exit 1; fi
+        grep -Eq '^(Street load|Skyline|Dense flight) finished' "$log" ;;
     250k|500k)
         count="${1%k}"
         log="$PWD/Build/Fusion-Master/$1.log"
@@ -121,6 +132,6 @@ case "${1:-build}" in
     play)
         open -n Build/Fusion-Master/Tidehaven.app ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|smoke|maps|camera|250k|500k|stress|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|smoke|maps|camera|crowd|skyline|stats|250k|500k|stress|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

@@ -26,6 +26,7 @@ SubShader {
         #pragma multi_compile_local __ URBAN_SURFACES
         #ifdef URBAN_SURFACES
         #include "UrbanSurfaces.cginc"
+        #include "LaneWear.cginc"
         #endif
         sampler2D _LawnMap;
         sampler2D _StreetLight;
@@ -69,7 +70,12 @@ SubShader {
             // Unpack the block's color stream once per vertex. No extra mesh channel.
             half tag=round(v.color.a*255);
             o.surface=0;
-            if(tag==13 || tag==14){
+            if(tag>=15 && tag<=18 && abs(v.color.r*255-86)<.25 && abs(v.color.b*255-106)<.25){
+                // Streets.LaneStrip reuses the pane UV interpolator for the
+                // signed distance to the centreline and junction transition.
+                o.surface=half3((tag==16 || tag==18)?3.6h:-3.6h,tag<17?1:0,1);
+                o.tint.a=0;
+            }else if(tag==13 || tag==14){
                 o.surface.z=tag-16;
                 o.tint.a=0;
             }else if(tag==12){
@@ -93,6 +99,8 @@ SubShader {
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES
             if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
+            UNITY_BRANCH if(i.surface.z<1.5h && i.surface.y>0 && _DataLayer<.5 && _TransitPlan<.5)
+                i.tint.rgb=laneWear(i.tint.rgb,i.wp,i.surface.xy);
             #endif
             half shadow=SHADOW_ATTENUATION(i);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);

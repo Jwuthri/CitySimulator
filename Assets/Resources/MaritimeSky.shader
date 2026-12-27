@@ -1,0 +1,54 @@
+Shader "Haven/Maritime Sky" {
+SubShader {
+    Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" }
+    Cull Off ZWrite Off Fog { Mode Off }
+    Pass {
+        CGPROGRAM
+        #pragma vertex vert
+        #pragma fragment frag
+        #pragma target 3.5
+        #include "UnityCG.cginc"
+        float3 _Horizon, _HarborSun;
+        half _Night,_Dusk,_AO;
+        struct v2f {float4 pos:SV_POSITION; float3 dir:TEXCOORD0;};
+        v2f vert(appdata_base v){
+            v2f o;
+            o.pos=UnityObjectToClipPos(v.vertex);
+            o.dir=v.vertex.xyz;
+            return o;
+        }
+        float seed(float2 p){
+            float3 x=frac(p.xyx*float3(.1031,.1030,.0973));
+            x+=dot(x,x.yzx+33.33);
+            return frac((x.x+x.y)*x.z);
+        }
+        float vapor(float2 p){
+            float2 i=floor(p),u=frac(p);
+            u=u*u*(3-2*u);
+            return lerp(lerp(seed(i),seed(i+float2(1,0)),u.x),
+                        lerp(seed(i+float2(0,1)),seed(i+1),u.x),u.y);
+        }
+        half4 frag(v2f i):SV_Target {
+            float3 dir=normalize(i.dir);
+            float h=saturate(dir.y);
+            half3 zenith=lerp(half3(.19,.51,.83),half3(.28,.37,.61),_Dusk);
+            zenith=lerp(zenith,half3(.027,.048,.124),_Night);
+            half3 sky=lerp(_Horizon,zenith,saturate(sqrt(h)*1.24));
+            float alignment=saturate(dot(dir,_HarborSun));
+            half3 glow=lerp(half3(1,.94,.82),half3(1,.65,.27),_Dusk)*(1-_Night);
+            sky+=glow*(.21*pow(alignment,13)+.37*pow(alignment,240)+.72*smoothstep(.99990,.99995,alignment));
+            UNITY_BRANCH if(_AO>.5 && h>.025){
+                float2 p=dir.xz/(h+.045)*float2(.96,1.51)+_Time.y*float2(.004,.002);
+                float a=vapor(p);
+                float b=vapor(p*3.27+float2(2.14,3.61));
+                float cover=smoothstep(.51,.81,a*.7+b*.3)*smoothstep(.025,.17,h);
+                half3 cloud=lerp(half3(.98,.99,1),half3(.99,.69,.58),_Dusk);
+                cloud=lerp(cloud,half3(.16,.20,.30),_Night);
+                sky=lerp(sky,cloud,cover*(.34+.34*b));
+            }
+            return half4(sky,1);
+        }
+        ENDCG
+    }
+}
+}

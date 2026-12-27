@@ -43,3 +43,18 @@ The project includes converted geometry and texture maps. To regenerate them, do
 | 34 | [fast-food-restaurant](https://mint.gg/free-3d-models/fast-food-restaurant) | 11.8 6.1 9.3 |
 | 35 | [apartment-tower-block](https://mint.gg/free-3d-models/apartment-tower-block) | 13 39 11.5 |
 | 36 | [modern-office-skyscraper](https://mint.gg/free-3d-models/modern-office-skyscraper) | 13.2 62 12 |
+
+## Scope and verification
+
+The high-detail street view uses the imported figures for walking and standing residents, imported vehicles for traffic and parking, and textured exteriors on ordinary single-lot homes and businesses. Custom wings, mixed-use buildings, public facilities, mapped footprints, distant districts and specialized interior scenes retain their existing geometry. The models do not change simulation data.
+
+The source GLBs have no skeleton or separate wheel meshes. Walking poses use the game's stride phase in the vertex shader for both visible and shadow passes. The window reflections approximate a street skyline. Model selection uses the same lot seed and rotation for drawing and picking.
+
+After building on macOS, run the following from the project root to load both mesh levels and textures, capture in-game views and check residential picking. This uses a GPU render texture and requires graphics support.
+
+```sh
+cd Build/Fusion-Master
+./Tidehaven.app/Contents/MacOS/Tidehaven -batchmode -havenQA -streetModels -logFile "$PWD/street-models.log"
+```
+
+The capture writes Walker.png, Driver.png and Residence.png alongside the app. Look for `Street models finished` in the log.

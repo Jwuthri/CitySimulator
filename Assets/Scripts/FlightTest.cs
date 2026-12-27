@@ -254,6 +254,7 @@ namespace Haven
 
         IEnumerator DenseFlight()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenSkyline")>=0){yield return SkylineFlight();yield break;}
             if(ScaleTarget!=0){yield return ScaleFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStreetLoad")>=0){yield return StreetLoadFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStress")>=0){
@@ -294,7 +295,7 @@ namespace Haven
                 view.quality=!quick;QualitySettings.antiAliasing=quick?2:4;
                 angle=-25;distance=475;PlaceCamera();
                 for(int i=0;i<55;i++)yield return null;
-                if(pass==0){
+                if(pass==0&&!Application.isBatchMode){
                     yield return new WaitForEndOfFrame();
                     var shot=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);shot.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);shot.Apply();
                     File.WriteAllBytes(dir+"Eastbank.png",shot.EncodeToPNG());

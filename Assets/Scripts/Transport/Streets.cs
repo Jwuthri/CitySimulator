@@ -19,8 +19,29 @@ namespace Haven
         static readonly Color32 Pavement = C(0xcac5b5);
         static readonly Color32 Metal = C(0x3e535b);
 
-        internal static bool RoadFace(Color32 color) =>
-            color.Equals(Road) || color.Equals(Line) || color.Equals(Median);
+        // Detailed strips keep their original RGB. Encode the side and
+        // junction fade in four unused alpha codes for District.shader.
+        const byte LeftTrack=15,RightTrack=16,LeftMouth=17,RightMouth=18;
+        internal static bool RoadFace(Color32 color){
+            if(color.a>=LeftTrack && color.a<=RightMouth)color.a=0;
+            return color.Equals(Road) || color.Equals(Line) || color.Equals(Median);
+        }
+
+        internal static void LaneStrip(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,
+            bool fadeStart=false,bool fadeEnd=false)
+        {
+            if(!g.urbanSurfaces){g.Quad(a,b,c,d,Road);return;}
+            Color32 left0=Road,left1=Road,right1=Road,right0=Road;
+            left0.a=fadeStart?LeftMouth:LeftTrack;
+            left1.a=fadeEnd?LeftMouth:LeftTrack;
+            right1.a=fadeEnd?RightMouth:RightTrack;
+            right0.a=fadeStart?RightMouth:RightTrack;
+            g.Quad(a,b,c,d,left0,left1,right1,right0);
+        }
+        static void LaneStrip(Geo g,float from,bool junction=false){
+            LaneStrip(g,new Vector3(-Edge,Surface,from),new Vector3(-Edge,Surface,8),
+                new Vector3(Edge,Surface,8),new Vector3(Edge,Surface,from),junction);
+        }
 
 #if UNITY_EDITOR
         public static void CheckRoadSelection(){
@@ -114,7 +135,7 @@ namespace Haven
             if (straight)
             {
                 g.yaw = mask == (N|S) ? 0 : 90;
-                Flat(g,-Edge,-8,Edge,8,Surface,Road);
+                LaneStrip(g,-8);
                 int curb=CurbDirection(map,Grid.Index(x,z));
                 if(curb>=0){
                     // The lay-by is cut into the pavement. Reserve the
@@ -163,7 +184,7 @@ namespace Haven
                     bool right = (mask & (1<<((q+1)&3)))!=0;
                     if(forward)
                     {
-                        Flat(g,-Edge,Edge,Edge,8,Surface,Road);
+                        LaneStrip(g,Edge,true);
                         if(!g.low)
                         {
                             if(crossing) Crosswalk(g);

@@ -61,8 +61,15 @@ SubShader {
           half shade=palm(i.uv.xy);
           base=i.tint.rgb*shade*(.66+tex2D(_Grass,i.uv.xy*.36).g*.86);
       }else base=i.tint.rgb;
-      half sun=saturate(dot(i.n,_WorldSpaceLightPos0.xyz)*.85+.15)*SHADOW_ATTENUATION(i);
+      half visibility=SHADOW_ATTENUATION(i);
+      half alignment=dot(i.n,_WorldSpaceLightPos0.xyz);
+      half sun=saturate(alignment*.85+.15)*visibility;
       half3 light=half3(.56,.63,.66)+i.n.y*.11+sun*lerp(half3(.67,.56,.41),half3(.88,.38,.21),_Dusk);
+      // Light transmitted from behind thin leaves. Keep wood, paving
+      // and grass opaque and respect the existing canopy shadow.
+      half leafMask=(i.uv.z>.5 && i.uv.z<1.5) || i.uv.z>3.5 ? 1 : 0;
+      half through=saturate(-alignment)*visibility*leafMask;
+      light+=half3(.42,.37,.135)*through;
       base*=lerp(light,half3(.121,.187,.269),_Night);
       return half4(haze(planningLot(base,i.wp,-1),i.wp),1);
   }
