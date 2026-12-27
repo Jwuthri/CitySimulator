@@ -166,9 +166,16 @@ namespace Haven
             cam.cullingMask &= ~(1<<30);
             worldMask=cam.cullingMask;
             cam.fieldOfView=37;
-            QualitySettings.vSyncCount=0;
             QualitySettings.antiAliasing=4;
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+            // Present on the display cadence. A 90 fps timer on a 120 Hz
+            // Metal display alternates one and two refresh intervals.
+            QualitySettings.vSyncCount=1;
+            Application.targetFrameRate=-1;
+#else
+            QualitySettings.vSyncCount=0;
             Application.targetFrameRate=90;
+#endif
             Application.runInBackground=true;
             finish=new Material(Resources.Load<Shader>("Finish"));
             minimap=new Texture2D(N,N,TextureFormat.RGBA32,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
