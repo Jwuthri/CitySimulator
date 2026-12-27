@@ -127,7 +127,7 @@ namespace Haven
             int lot=x+y*Size;
             var t=Map[lot];
             if(t.kind!=Kind.Park&&t.kind!=Kind.Shops&&!Catalog.Mixed(t))return;
-            if(t.build>0||t.lotParent!=0||Sites[lot].Group!=group)return;
+            if(t.build>0||t.lotParent!=0||Sites[lot].Group!=group||Catalog.Venue(t))return;
             if(t.kind==Kind.Park){
                 if(result.z<0)result.z=lot;
                 else if(result.w<0)result.w=lot;

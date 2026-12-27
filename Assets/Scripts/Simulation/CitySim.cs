@@ -177,7 +177,7 @@ namespace Haven
             // Venue scheduling publishes event pressure and books visiting
             // fans after the census. It needs the normal main-thread path.
             if(passengers!=null && eventLots.Count==0)
-                queuedDay.Ledger=passengers.SchedulePlan(routes,queuedDay.Population,residents,
+                queuedDay.Ledger=passengers.SchedulePlan(routes,queuedDay.Population,residents,pendingAssignments,
                     map,sites,size,queuedDay.Ledger);
             JobHandle.ScheduleBatchedJobs();
         }

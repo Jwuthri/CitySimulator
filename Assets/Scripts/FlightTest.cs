@@ -161,6 +161,7 @@ namespace Haven
                     TickClock(1f/64,pass==1);
                     rate=0;
                     yield return null;
+                    while(midnightPending)yield return null;
                     if(wallet.Day!=k+1||cityHours!=2||midnightPending||midnightRequested)
                         throw new InvalidOperationException($"Calendar boundary at day {k+1}, pass {pass}");
                     ulong actual=CalendarDigest();
@@ -190,6 +191,7 @@ namespace Haven
             var close=new float[days];var open=new float[days];
             int initial=wallet.Day,overlap=streamedDays;
             ulong digest=0;
+            int firstReplay=replayedFrames;
             for(int i=-warm;i<days;i++){
                 for(int j=0;j<8;j++){
                     float theta=(i*8+j)*.043f;
@@ -203,6 +205,11 @@ namespace Haven
                 rate=0;
                 yield return null;
                 float closing=Time.unscaledDeltaTime*1000;
+                while(midnightPending){
+                    angle+=.15f;PlaceCamera();
+                    yield return null;
+                    closing=Mathf.Max(closing,Time.unscaledDeltaTime*1000);
+                }
                 if(wallet.Day!=initial+i+warm+1||cityHours!=2||midnightPending||midnightRequested)
                     throw new InvalidOperationException("Stress midnight drift "+i);
                 yield return null;
@@ -214,6 +221,7 @@ namespace Haven
             }
             if(streamedDays-overlap!=days+warm)throw new InvalidOperationException("Stress missed an overlap");
             Array.Sort(close);Array.Sort(open);
+            Debug.Log($"Stress displayed {replayedFrames-firstReplay} intermediate frames including warmup");
             Debug.Log($"Stress midnight {days} days, close median {close[31]:F2} p95 {close[60]:F2} max {close[63]:F2} ms, open median {open[31]:F2} p95 {open[60]:F2} max {open[63]:F2} ms");
             // Exercise every 12-minute boundary, jumps and a clock reversal.
             double dispatch=0;
@@ -244,6 +252,7 @@ namespace Haven
         IEnumerator DenseFlight()
         {
             if(ScaleTarget!=0){yield return ScaleFlight();yield break;}
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStreetLoad")>=0){yield return StreetLoadFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStress")>=0){
                 var stress=StressFlight();
                 while(true){
@@ -304,8 +313,8 @@ namespace Haven
                 Array.Sort(ms);
                 Debug.Log($"Dense flight {(quick?"Fast":"High")} {Pace}x {Screen.width}x{Screen.height}, {sim.Stats.Population:N0} people, {wallet.Day-day} days, {fps:F1} FPS, p95 {ms[341]:F1} ms, p99 {ms[356]:F1} ms, worst {ms[359]:F1} ms");
             }
-            if(!CheckRideSeats())Debug.LogError("Dense reservation check failed");
             FinishMidnight();
+            if(!CheckRideSeats())Debug.LogError("Dense reservation check failed");
             Debug.Log($"Calendar overlap {streamedDays} days");
             if(performanceVisible)Debug.Log($"Dashboard {fpsText}, CPU {cpuText}, GPU {gpuText}, memory {memoryText}, day {simulationText}");
             Debug.Log("Dense flight finished");

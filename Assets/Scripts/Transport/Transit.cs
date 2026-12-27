@@ -95,7 +95,8 @@ namespace Haven
         public int first,words;
         public float hour;
         public float2 focus;
-        public bool parking;
+        public bool parking,local;
+        public int cutaway;
 
         public static int Band(float dx,float dz)=>math.min(47,(int)(math.sqrt(dx*dx+dz*dz)/28));
 
@@ -115,9 +116,21 @@ namespace Haven
                     var phase=ride.Phase(minute);
                     if(phase==RidePhase.Riding)continue;
                     if(phase==RidePhase.Waiting||phase==RidePhase.Boarding||phase==RidePhase.Alighting||phase==RidePhase.Transfer){
+                        // A closed underground platform cannot contribute street actors.
+                        if(local&&phase!=RidePhase.Transfer&&ride.network>=Passengers.M&&ride.network<Passengers.R&&ride.network!=cutaway)continue;
                         int at=phase==RidePhase.Alighting?ride.to:ride.from;
                         int stop=calls[services[ride.network].first+at].stop;
                         dx=stop%N*Size-focus.x;dz=stop/N*Size-focus.y;
+                    }else if(local&&(phase==RidePhase.ToStop||phase==RidePhase.LastWalk)){
+                        // Rank the walk between the building and its stop, not
+                        // a fraction of the entire cross-city transit journey.
+                        bool last=phase==RidePhase.LastWalk;
+                        int stop=calls[services[ride.network].first+(last?ride.to:ride.from)].stop;
+                        int start=last?stop:a,end=last?b:stop;
+                        float u=math.saturate(last?(minute-ride.clear)/(ride.finish-ride.clear):
+                            (minute-ride.start)/(ride.queue-ride.start));
+                        dx=(start%N+(end%N-start%N)*u)*Size-focus.x;
+                        dz=(start/N+(end/N-start/N)*u)*Size-focus.y;
                     }
                 }
                 int band=Band(dx,dz);
@@ -143,7 +156,13 @@ namespace Haven
     public sealed partial class Transit : IDisposable
     {
         internal delegate bool Route(Citizen person,bool returning,List<Vector3> path,RideSpan[] rides);
-        const int Capacity=576,DrawCapacity=Capacity+ThroughTraffic.Limit;
+        // Leave room in each instanced batch for through traffic and the pinned actor.
+        const int BaseCapacity=576,Capacity=1022-ThroughTraffic.Limit;
+        internal const int DrawCapacity=Capacity+ThroughTraffic.Limit;
+        int budget=BaseCapacity,lastCutaway=-1;
+        float frameCost=.0167f;
+        internal int JourneyBudget=>budget;
+        internal int ActiveJourneys=>active.Count;
         readonly CitySim sim;
         readonly Route route;
         internal Func<int,int,List<Vector3>,bool> OutingRoute;
@@ -215,7 +234,7 @@ namespace Haven
             public void Plan(Transit owner,Citizen c,int slot,bool back,Outing next)
             {
                 address=c.Daytime;id=c.Id;member=slot;home=c.Home;returning=back;
-                meters.Clear();length=0;drive.live=false;driveCost.Clear();
+                meters.Clear();length=0;drive.live=false;driveCost.Clear();resume=0;
                 outing=next;
                 if(outing.Valid){
                     origin=destination=null;booked=false;
@@ -271,6 +290,22 @@ namespace Haven
                     heading=Vector3.Lerp(heading,after,.5f*(1-SmoothStep(0,1,(meters[k]-d)/radius)));
                 }
                 return heading;
+            }
+
+            // A traveler waiting indoors has no street pose until their
+            // scheduled exit. Never bypass physical queues, parking, a time
+            // rewind, or an explicit request to track the resident.
+            float sampled,resume;
+            public bool SampleCrowd(CitySim sim,float hour,out StreetActor actor,out float gait)
+            {
+                float minute=hour*60;
+                if(!drive.live&&minute>=sampled&&minute<resume){
+                    actor=default;gait=0;return false;
+                }
+                bool found=Sample(sim,hour,out actor,out gait);
+                sampled=minute;
+                resume=found&&origin==null&&destination==null?actor.ResumeMinute:0;
+                return found;
             }
 
             public bool Sample(CitySim sim,float hour,out StreetActor actor,out float gait)
@@ -450,12 +485,13 @@ namespace Haven
         // The nearest candidates retain their cached geometry from the last pass.
         void Nearby(Vector3 target)
         {
-            center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;
+            center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;lastCutaway=Cutaway;
             foreach(var group in bands)group.Clear();
             int period=Clamp((int)(hour*2),0,StreetScheduleJob.Periods-1);
             if(periodWords==0)candidates.Clear();
             else passengers.ScanStreets(new StreetCandidatesJob{
                 hour=hour,focus=new float2(target.x,target.z),parking=Parking.lots.Count!=0,
+                local=LocalTraffic,cutaway=Cutaway,
                 masks=periodMasks,first=period*periodWords,words=periodWords,
                 candidates=candidates
             });
@@ -492,7 +528,7 @@ namespace Haven
             }
             foreach(var group in bands){
                 foreach(int index in group){
-                    if(requested>=Capacity)break;
+                    if(requested>=budget)break;
                     sim.TravelPlan(index,out var c,out _);
                     if(active.TryGetValue(c.Id,out Journey j)&&StreetTrip(ref c,hour,out _,out var to,out _,out var trip)&&j.Matches(c.Daytime,to==c.Home,trip)){
                         if(j.stamp==generation)continue;
@@ -500,7 +536,7 @@ namespace Haven
                     }else want[cursor++]=index;
                     requested++;
                 }
-                if(requested>=Capacity)break;
+                if(requested>=budget)break;
             }
             foreach(var trip in pool)if(trip.id!=0&&trip.stamp!=generation){
                 active.Remove(trip.id);trip.id=0;
@@ -510,8 +546,11 @@ namespace Haven
 
         void Prepare()
         {
+            // Fill a larger street view faster when there is headroom, but
+            // never extend the route planning time slice to meet the quota.
+            int searches=budget>BaseCapacity&&frameCost<.021f?32:18;
             double due=Time.realtimeSinceStartupAsDouble+.0016;
-            for(int k=0;k<18&&cursor<requested;k++){
+            for(int k=0;k<searches&&cursor<requested;k++){
                 if(!sim.TravelPlan(want[cursor++],out var c,out var slot)||!StreetTrip(ref c,hour,out _,out var to,out _,out var visit))continue;
                 while(free<Capacity&&pool[free].id!=0)free++;
                 if(free==Capacity)break;
@@ -687,8 +726,18 @@ namespace Haven
             eye=camera.transform.position;
             Vector3 look=camera.transform.forward;
             Vector3 target=eye+look*(eye.y/Max(.1f,-look.y));
-            if(scannedHour<0||Abs(scannedHour-hour)>.12f||Time.unscaledTime>=nextScan&&(Abs(scannedHour-hour)>.003f||(target-center).sqrMagnitude>1600))
+            // Expand only at street scale. Filter over many frames and adjust
+            // in steps so one slow upload cannot evict an entire crowd.
+            frameCost=Lerp(frameCost,Min(.05f,Time.unscaledDeltaTime),.045f);
+            bool close=LocalTraffic&&(target-eye).sqrMagnitude<305*305;
+            int desired=close?BaseCapacity+RoundToInt((Capacity-BaseCapacity)*InverseLerp(.032f,.018f,frameCost)):BaseCapacity;
+            bool resize=Abs(desired-budget)>=48||desired==BaseCapacity&&budget!=BaseCapacity;
+            float moved=(target-center).sqrMagnitude;
+            if(scannedHour<0||Abs(scannedHour-hour)>.12f||Cutaway!=lastCutaway||
+               Time.unscaledTime>=nextScan&&(resize||Abs(scannedHour-hour)>.003f||moved>(close?576:1600))){
+                if(resize)budget=desired;
                 Nearby(target);
+            }
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
@@ -714,6 +763,7 @@ namespace Haven
                 for(int i=0;i<models.Length;i++)if(platformCounts[i]!=0)
                     Graphics.RenderMeshInstanced(under,models[i],0,platformCrowd[i],platformCounts[i]);
             }
+            CanReplay=Cutaway<0;
             // Parked vehicles are independent of the bounded moving-trip
             // pool. Submit in batches even when hundreds share one mesh.
             foreach(var lot in Parking.lots.Values){
@@ -723,10 +773,24 @@ namespace Haven
                     if(!stay.Here(time*60))continue;
                     var parked=stay.Parked;
                     int mesh=parked.Model+((eye-parked.Position).sqrMagnitude<164*164?TransitModels.CarDetail:0);
-                    if(counts[mesh]>=Capacity)Flush(draw,mesh);
+                    if(counts[mesh]>=Capacity){CanReplay=false;Flush(draw,mesh);counts[mesh]=0;}
                     Draw(parked,0,false);
                 }
             }
+            for(int i=0;i<models.Length;i++)if(counts[i]>0)Flush(draw,i);
+        }
+
+        // Tick clears the lists before adding the next set of actors.
+        // A split parking batch cannot be replayed from the final list.
+        internal bool CanReplay{get;private set;}
+        internal void Replay(Camera camera){
+            boats.Tick(0,camera);
+            if(LocalTraffic)lights.Draw(camera,junctions,(float)CitySecond);
+            var draw=new RenderParams(material){
+                camera=camera,layer=0,shadowCastingMode=ShadowCastingMode.On,
+                receiveShadows=true,lightProbeUsage=LightProbeUsage.Off,
+                motionVectorMode=MotionVectorGenerationMode.ForceNoMotion
+            };
             for(int i=0;i<models.Length;i++)if(counts[i]>0)Flush(draw,i);
         }
 
@@ -739,7 +803,6 @@ namespace Haven
             else
                 for(int j=0;j<counts[i];j++)
                     Graphics.DrawMesh(models[i],instances[i][j],material,0,draw.camera);
-            counts[i]=0;
         }
 
         public void Dispose()

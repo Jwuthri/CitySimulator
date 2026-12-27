@@ -93,7 +93,7 @@ namespace Haven
                     Stage(pin,pinned,gait,true);
             }
             foreach(var j in pool)
-                if(j.id!=0 && j.id!=selected && j.Sample(sim,hour,out var a,out float gait))
+                if(j.id!=0 && j.id!=selected && j.SampleCrowd(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
             through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street);
             foreach(var t in through.trips){

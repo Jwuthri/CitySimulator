@@ -15,7 +15,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> People;
         [ReadOnly] public NativeArray<int> Roads, Counters, StopOrder;
         [ReadOnly] public NativeArray<RailStop> Stations;
-        public NativeArray<int> Boardings, BusTrips, MetroCounts, RailFlows, Fares;
+        public NativeArray<int> Boardings, BusTrips, MetroCounts, RailFlows, Fares, Riders;
         public NativeArray<CityStats> Results;
         public bool TransitPass;
 
@@ -27,9 +27,13 @@ namespace Haven
             for (int i = 0; i < MetroCounts.Length; i++) MetroCounts[i] = 0;
             for (int i = 0; i < RailFlows.Length; i++) RailFlows[i] = 0;
             for (int i = 0; i < Fares.Length; i++) Fares[i] = 0;
+            // Gather in census order. Include stale bookings for cleanup
+            // even if a resident changed mode and no longer needs a seat.
+            int riderCount = 0;
             for (int i = 0; i < stats.Population; i++)
             {
                 var c = People[i];
+                if (c.Travel >= TravelMode.Bus || c.Booking != 0) Riders[++riderCount] = i;
                 if (c.Age < 18) stats.Children++;
                 else if (c.Age < 65) stats.Adults++;
                 else stats.Seniors++;
@@ -55,6 +59,7 @@ namespace Haven
                 }
                 else if (c.Travel == TravelMode.Walk) stats.Walkers++;
             }
+            Riders[0] = riderCount;
             Results[0] = stats;
         }
 

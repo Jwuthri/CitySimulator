@@ -190,6 +190,7 @@ namespace Haven
             originalPlants=Array.IndexOf(Environment.GetCommandLineArgs(),"-originalPlants")>=0;
             diagnostic=greenTest||paceTest||wingTest||lotTest||realTest||denseTest||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenQA")>=0;
             streamDays=(!diagnostic || denseTest) && Array.IndexOf(Environment.GetCommandLineArgs(),"-syncDays")<0;
+            deferUntilReady=streamDays&&Array.IndexOf(Environment.GetCommandLineArgs(),"-singleFrameDay")<0;
             if(!diagnostic){
                 int saved=PlayerPrefs.GetInt(DayLengthKey,DefaultDayMinutes);
                 if(Array.IndexOf(DayLengths,saved)>=0)dayMinutes=saved;
@@ -210,6 +211,7 @@ namespace Haven
         void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0)
         {
             FinishMidnight();
+            heldSeconds=0;
             int nextWorld=data?.world??world;
             int oldWorld=Bay.World;bool oldDelta=Bay.Delta;
             var oldSource=RealRegion.Current;
@@ -315,13 +317,15 @@ namespace Haven
         void Update(){
             if(sim==null)return;
             SamplePerformance();
-            FinishMidnight();
             cam.cullingMask=worldMask;
             float dt=paceTest?TestStep:Min(Time.unscaledDeltaTime,.1f);
+            if(ReplayMidnight(dt))return;
+            FinishMidnight();
             if(!diagnostic){if(!SearchKeys())Keys();Control(dt);}
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
-            if(!TourJourney)TickClock(dt,streamDays);
+            if(!TourJourney)TickClock(Min(.1f,dt+heldSeconds),streamDays);
+            heldSeconds=0;
             if(sim.Events.Count>0)traffic.EnsureDay(FastRouteRevision);
             sim.CollectTickets(localTime*60);
             if(layer==Layer.Traffic && housingLayer==0 && trafficMinute!=(int)(cityHours*12) && Time.unscaledTime>=nextTrafficPaint){
@@ -450,6 +454,7 @@ namespace Haven
             IndexProjects();
             CollectParking(1440);wallet.parkingThrough=0;
             sim.QueueDay(passengers,FastRouteRevision);
+            midnightStart=Time.realtimeSinceStartup;
             midnightPending=true;
             EndDaySample(false);
         }
@@ -653,7 +658,7 @@ namespace Haven
             int lot=Index(x,z);
             return inspect?Footprint.Owner(tiles,RealRegion.Active?RealRegion.Current.Owner(lot,tiles):lot):lot;
         }
-        void Control(float dt)
+        void Control(float dt,bool cameraOnly=false)
         {
             Vector3 mouse=Input.mousePosition;
             Vector3 delta=mouse-previousMouse;
@@ -712,6 +717,7 @@ namespace Haven
             float a=1-Exp(-dt*14);
             focus=Vector3.Lerp(focus,goal,a);angle=Lerp(angle,goalAngle,a);tilt=Lerp(tilt,goalTilt,a);distance=Lerp(distance,goalDistance,a);
             PlaceCamera();
+            if(cameraOnly)return;
             if(Designing){hover=anchor=-1;return;}
             hover=ui||moving||orbit?-1:panel==Panel.Layers && layer!=Layer.Natural?LayerLot(mouse):
                 Under(mouse,tool==0&&!Editing&&panel!=Panel.Rail&&panel!=Panel.Buses&&panel!=Panel.Metro||tool==10);

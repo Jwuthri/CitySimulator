@@ -1,0 +1,61 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    // The last display lists and vehicle poses are managed. They can be
+    // submitted again while the native people, seats and ledger belong to jobs.
+    public sealed partial class CitySim
+    {
+        internal bool DayReady=>!dayQueued || queuedDay.Ledger.IsCompleted;
+    }
+
+    public sealed partial class BusNetwork
+    {
+        internal void Replay(Camera camera){
+            eye=camera.transform.position;
+            Render(camera,false,-1,-1);
+        }
+    }
+
+    public sealed partial class MetroNetwork
+    {
+        internal void Replay(Camera camera)=>DrawView(camera,false,-1,-1);
+    }
+
+    public sealed partial class RailNetwork
+    {
+        internal void Replay(Camera camera)=>Draw(camera,-1,-1);
+    }
+
+    public sealed partial class Mayor
+    {
+        float midnightStart,heldSeconds;
+        int replayedFrames;
+        bool deferUntilReady;
+
+        bool ReplayMidnight(float dt){
+            if(!midnightPending || !deferUntilReady || !PassiveCity || sim.DayReady ||
+               !traffic.CanReplay || sim.Events.Count!=0 || Editing || vessel>=0 ||
+               Time.realtimeSinceStartup-midnightStart>.35f)return false;
+            // A press can start editing or inspecting. Always finish before
+            // dispatching input that needs resident or seat data.
+            if(!diagnostic){
+                if(Input.anyKeyDown || Input.GetMouseButtonUp(0) || Input.GetMouseButtonUp(1) ||
+                   Input.GetMouseButtonUp(2) || anchor>=0)return false;
+                Control(dt,true);
+            }
+            float sun=Cos((clock-12.5f)*PI/12);
+            float night=SmoothStep(0,1,Clamp01(.38f-sun*2.5f));
+            float dusk=Clamp01(1-Abs(sun-.2f)*2.4f);
+            buses.Replay(cam);metro.Replay(cam);rail.Replay(cam);
+            traffic.Replay(cam);
+            view.Render(distance,night,dusk,0);
+            replayedFrames++;
+            // Preserve elapsed time up to the same 100ms catch-up cap
+            // as a single long frame. Never skip a calendar boundary.
+            if(Pace!=0)heldSeconds=Min(.1f,heldSeconds+dt);
+            return true;
+        }
+    }
+}

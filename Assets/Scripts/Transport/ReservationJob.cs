@@ -12,6 +12,7 @@ namespace Haven
         internal void ReservePassengers(ReservationJob job)
         {
             job.people=residents;
+            job.riders=pendingAssignments;
             job.sites=sites;
             job.count=living;
             job.size=size;
@@ -69,6 +70,7 @@ namespace Haven
     internal struct TripSearchJob : IJobParallelFor
     {
         [ReadOnly] public NativeArray<Citizen> people;
+        [ReadOnly] public NativeArray<int> riders;
         [ReadOnly] public NativeArray<RunInfo> services;
         [ReadOnly] public NativeArray<TimetableEntry> calls;
         [ReadOnly] public NativeArray<float> arrivals;
@@ -78,7 +80,10 @@ namespace Haven
 
         public void Execute(int index)
         {
-            var c=people[index];
+            // The census may still be running at schedule time. Only the
+            // occupied prefix needs to fetch a full citizen or write a result.
+            if(index>=riders[0])return;
+            var c=people[riders[index+1]];
             if(c.Travel<TravelMode.Bus||c.Transfer)return;
             int network=Passengers.Service(c);
             if((uint)network>=services.Length)return;
@@ -95,6 +100,8 @@ namespace Haven
         public int count,size;
         public bool regional;
         public NativeArray<Citizen> people;
+        [ReadOnly] public NativeArray<int> riders;
+        public bool scanAll;
         [ReadOnly] public NativeArray<Site> sites;
         [ReadOnly] public NativeArray<RunInfo> services;
         [ReadOnly] public NativeArray<TimetableEntry> calls;
@@ -107,8 +114,8 @@ namespace Haven
         public NativeArray<int2> soldOut;
 
         internal JobHandle ScheduleSearch(JobHandle timetable){
-            if(count==0||searches.Length<count)return timetable;
-            return new TripSearchJob{people=people,services=services,calls=calls,
+            if(scanAll||count==0||searches.Length<count)return timetable;
+            return new TripSearchJob{people=people,riders=riders,services=services,calls=calls,
                 arrivals=runArrivals,results=searches,size=size,regional=regional}
                 .Schedule(count,128,timetable);
         }
@@ -367,8 +374,11 @@ namespace Haven
         public void Execute()
         {
             var residents=people.AsSpan();
-            bool prepared=searches.Length>=count;
-            for(int index=0;index<count;index++){
+            bool prepared=!scanAll&&searches.Length>=count;
+            // The full scan remains available to the independent replay test.
+            int length=scanAll?count:riders[0];
+            for(int ordinal=0;ordinal<length;ordinal++){
+                int index=scanAll?ordinal:riders[ordinal+1];
                 ref var c=ref residents[index];
                 int network=Passengers.Service(c);
                 if(c.Travel<TravelMode.Bus||(uint)network>=services.Length){
@@ -384,7 +394,7 @@ namespace Haven
                 }else{
                     var line=services[network];
                     TripSearch trip;
-                    if(prepared)trip=searches[index];
+                    if(prepared)trip=searches[ordinal];
                     else{
                         trip=new TripSearch{first=Access(c.Home,c.Board),last=Access(c.Daytime,c.Alight),
                             outward=int.MinValue,home=int.MinValue};

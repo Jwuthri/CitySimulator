@@ -1,0 +1,62 @@
+using System;
+using System.Collections;
+using UnityEngine;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        // Exercise the actual visible and pickable actors, not the estimates
+        // returned by the scheduled-trip scan. Use a repeatable rush hour orbit.
+        IEnumerator StreetLoadFlight()
+        {
+            rate=1;fastDays=false;localTime=7.92f;tilt=49;angle=-25;distance=175;
+            var origin=focus;
+            PlaceCamera();
+            for(int i=0;i<90;i++)yield return null;
+            const int n=240;
+            var frames=new float[n];
+            int cars=0,walkers=0,through=0,peak=0,highBudget=0,active=0;
+            var street=traffic.Street;
+            bool pickedCar=false,pickedWalker=false;
+            double start=Time.realtimeSinceStartupAsDouble;
+            for(int i=0;i<n;i++){
+                float u=(i+1)*Mathf.PI*2/n;
+                focus=origin+new Vector3(76*Mathf.Sin(u),0,26*Mathf.Sin(2*u));
+                distance=175+55*Mathf.Sin(2*u);
+                PlaceCamera();
+                yield return null;
+                frames[i]=1000*Time.unscaledDeltaTime;
+                int visible=0;
+                for(int k=0;k<street.Count;k++){
+                    var actor=street.Items[k];
+                    bool walk=actor.Kind==StreetKind.Walker;
+                    if(!walk&&actor.Kind!=StreetKind.Driver)continue;
+                    visible++;
+                    if(walk)walkers++;
+                    else if(actor.Through)through++;
+                    else cars++;
+                    if(walk?pickedWalker:pickedCar)continue;
+                    var ray=new Ray(cam.transform.position,actor.Center-cam.transform.position);
+                    if(street.Pick(ray,out var hit,out _)&&hit.Id==actor.Id&&hit.Kind==actor.Kind){
+                        if(walk)pickedWalker=true;else pickedCar=true;
+                    }
+                }
+                peak=Mathf.Max(peak,visible);
+                highBudget=Mathf.Max(highBudget,traffic.JourneyBudget);
+                active=Mathf.Max(active,traffic.ActiveJourneys);
+            }
+            double fps=n/(Time.realtimeSinceStartupAsDouble-start);
+            Array.Sort(frames);
+            Debug.Log($"Street load {Screen.width}x{Screen.height}, {fps:F1} FPS, p95 {frames[227]:F1} ms, max {frames[n-1]:F1} ms, average walkers {(float)walkers/n:F1}, resident drivers {(float)cars/n:F1}, through drivers {(float)through/n:F1}, peak visible {peak}, peak active {active}, peak budget {highBudget}, picked walker {pickedWalker}, driver {pickedCar}");
+            if(!pickedWalker||!pickedCar||cars==0||through==0){
+                Debug.LogError("Street load failed to show and pick mixed street traffic");
+                Application.Quit(1);yield break;
+            }
+            rate=0;
+            yield return new WaitForSecondsRealtime(.25f);
+            Debug.Log("Street load finished");
+            Application.Quit();
+        }
+    }
+}

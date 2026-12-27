@@ -366,7 +366,8 @@ namespace Haven
             var site = Sites[c.Home];
             c.IncomeTier = home.income > 0 ? home.income : 1 + (int)((seed >> 4) % 3);
 
-            c.Park = site.ParkId;
+            // Ticketed venues are scheduled separately from drop-in parks.
+            c.Park = site.ParkId>=0&&Catalog.Venue(Map[site.ParkId])?-1:site.ParkId;
             c.Employer = c.Work < 0 ? Kind.Empty : Catalog.Mixed(Map[c.Work]) ? Kind.Shops : Map[c.Work].kind;
             c.StartMinute = c.Work >= 0 ? (c.Employer == Kind.Industry ? 390 : 480) + (int)(seed % 8) * 15 :
                             c.School >= 0 ? 485 + (int)(seed % 3) * 10 : 570 + (int)(seed % 26) * 15;

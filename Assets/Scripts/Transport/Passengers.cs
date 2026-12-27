@@ -204,7 +204,7 @@ namespace Haven
         bool scheduled;
         internal int OverlappedPlans { get; private set; }
 
-        ReservationJob Reservations()=>new ReservationJob{services=services,regional=RealRegion.Active,
+        ReservationJob Reservations()=>new ReservationJob{services=services,regional=RealRegion.Active,scanAll=SerialReservations,
             soldOut=soldOut.AsArray(),calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),
             occupied=seats.AsArray(),tickets=booked,searches=searches.AsArray()};
 
@@ -229,7 +229,7 @@ namespace Haven
         // stop poses stay in managed arrays while the native buffer is reused.
         // No native lookup is allowed until the next Update (or a HUD click).
         internal JobHandle SchedulePlan(int routes,int population,NativeArray<Citizen> residents,
-            NativeArray<Tile> map,NativeArray<Site> sites,int size,JobHandle ledger){
+            NativeArray<int> riders,NativeArray<Tile> map,NativeArray<Site> sites,int size,JobHandle ledger){
             if(sim.Revision!=revision || topology!=routes || SerialReservations || population<1 ||
                RiderWeight!=1 || RailSeats!=null || !buses.HaveFlow(lines,busFlow))return ledger;
             int capacity=seats.Length;
@@ -238,7 +238,7 @@ namespace Haven
             var job=Reservations();
             var index=IndexReservations();
             nextPlan=buses.ScheduleFlows(lines,busFlow,services,job.runArrivals,map,sites,ledger);
-            job.people=residents;job.sites=sites;job.size=size;job.count=population;
+            job.people=residents;job.riders=riders;job.sites=sites;job.size=size;job.count=population;
             nextPlan=job.ScheduleSearch(nextPlan);
             nextPlan=job.Schedule(nextPlan);
             nextPlan=index.Schedule(nextPlan);

@@ -173,7 +173,9 @@ namespace Haven
             }
             residents = expanded;
             plans = new NativeArray<Citizen>(capacity, Allocator.Persistent);
-            pendingAssignments = new NativeArray<int>(capacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            // After hiring, the travel summary reuses these slots as a
+            // count followed by citizen indices in reservation priority order.
+            pendingAssignments = new NativeArray<int>(capacity + 1, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
         }
 
         RoadFlowJob PrepareRoadFlows(int population)
@@ -246,7 +248,7 @@ namespace Haven
             }.Schedule(outings);
             var social = MatchNeighbors(day, advance, population, matching, outings);
             var summary = new TravelSummaryJob {
-                People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts,
+                People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts, Riders=pendingAssignments,
                 StopOrder=stopOrder, BusTrips=busTrips, MetroCounts=metroCounts, TransitPass=State.TransitPass,
                 Stations=stations, RailFlows=railFlows, Fares=fares
             }.Schedule(outings);

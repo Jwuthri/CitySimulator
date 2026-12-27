@@ -22,9 +22,9 @@ namespace Haven
         readonly Material lights;
         readonly Batch post,boom,housing,bar,red,amber,green,brakes;
         readonly Batch[] batches;
-        // Transit keeps 576 journeys plus a tracked subject. Retain the pose
+        // Allow every car to brake together. Retain each pose
         // until Draw so brake placement can match the camera-dependent model.
-        readonly StreetActor[] stopped=new StreetActor[768];
+        readonly StreetActor[] stopped=new StreetActor[Transit.DrawCapacity+1];
         int count;
 
         sealed class Batch

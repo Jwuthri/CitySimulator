@@ -27,6 +27,51 @@ namespace Haven
             sim.Refresh();
         }
 
+        // A second audience shares the street, train and parking during a show.
+        void CheckConcurrentShows(int theater){
+            int cinema=-1;
+            for(int dx=-2;dx<=2;dx++){
+                int candidate=theater+dx;
+                if(tiles[candidate].kind==Kind.Empty&&tiles[candidate-Grid.N].kind==Kind.Road){
+                    cinema=candidate;break;
+                }
+            }
+            if(cinema<0){Debug.LogError("Concurrent venue site failed");return;}
+            var previous=tiles[cinema];
+            try{
+                tiles[cinema]=new Tile{kind=Kind.Park,design=6};
+                sim.Refresh();
+                traffic.EnsureDay(FastRouteRevision);
+                var identities=new System.Collections.Generic.HashSet<int>();
+                var spaces=new System.Collections.Generic.HashSet<ParkingBay>();
+                var seats=new System.Collections.Generic.HashSet<(int network,int run,int seat)>();
+                foreach(int lot in new[]{theater,cinema}){
+                    var show=sim.EventAt(lot);
+                    if(show==null||show.supporters.Count==0){Debug.LogError("Concurrent attendance failed");continue;}
+                    foreach(var visit in show.supporters){
+                        if(!identities.Add(visit.id)||!sim.Traveler(visit.id,out var person)||person.match.lot!=lot){
+                            Debug.LogError("Concurrent identity failed");continue;
+                        }
+                        if(person.match.mode==TravelMode.Car){
+                            var stay=traffic.Parking.Stay(visit.id,false);
+                            if(stay==null||!stay.Here(1150)||!spaces.Add(stay.bay))Debug.LogError("Shared parking failed");
+                        }
+                        if(person.match.mode==TravelMode.Train){
+                            var rider=person.ForMatch();
+                            foreach(bool back in new[]{false,true})
+                                if(!passengers.Find(rider,back,out var t)||!seats.Add((t.network,t.run,t.seat)))
+                                    Debug.LogError("Shared train seats failed");
+                        }
+                    }
+                }
+                Debug.Log($"QA concurrent audiences {identities.Count} unique people, {spaces.Count} bays, {seats.Count} train reservations");
+            }finally{
+                tiles[cinema]=previous;
+                sim.Refresh();
+                traffic.EnsureDay(FastRouteRevision);
+            }
+        }
+
         IEnumerator CheckEvent(int id,System.Func<string,IEnumerator> photo){
             var e=sim.EventAt(id);
             if(e==null||!e.Connected){Debug.LogError("Venue schedule failed");yield break;}
@@ -189,6 +234,7 @@ namespace Haven
                 }
                 wallet.fixture=null;sim.Refresh();
             }
+            if(e.design==5)CheckConcurrentShows(id);
             Close();localTime=8;
         }
 
