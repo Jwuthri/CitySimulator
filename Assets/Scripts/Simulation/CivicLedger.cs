@@ -6,29 +6,108 @@ using Unity.Mathematics;
 
 namespace Haven
 {
+    // Routines and transfers are final before social and finance processing.
+    // Accumulate their totals concurrently with those readers. Boardings reuse
+    // the parcel queue after hiring. Bus stops are always indexed by road tile.
     [BurstCompile(CompileSynchronously = true)]
-    internal struct LedgerJob : IJob
+    internal struct TravelSummaryJob : IJob
     {
-        public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Citizen> People;
-        public NativeArray<Site> Sites;
-        public NativeArray<int> Stress, BusTrips, MetroCounts;
-        [ReadOnly] public NativeArray<PropertyQuote> Properties;
-        [ReadOnly] public NativeArray<int> Buildings, Roads, Counters, StopOrder;
-        [ReadOnly] public NativeArray<int> CarCounts;
-        public NativeArray<CityStats> Results;
-        public int Batches, Tax, BusCost, RailCost, MetroCost;
+        [ReadOnly] public NativeArray<int> Roads, Counters, StopOrder;
         [ReadOnly] public NativeArray<RailStop> Stations;
-        public NativeArray<int> RailFlows, Fares;
+        public NativeArray<int> Boardings, BusTrips, MetroCounts, RailFlows, Fares;
+        public NativeArray<CityStats> Results;
         public bool TransitPass;
 
         public void Execute()
         {
             var stats = Results[0];
+            for (int i = 0; i < Counters[1]; i++) Boardings[Roads[i]] = 0;
             for (int i = 0; i < BusTrips.Length; i++) BusTrips[i] = 0;
             for (int i = 0; i < MetroCounts.Length; i++) MetroCounts[i] = 0;
             for (int i = 0; i < RailFlows.Length; i++) RailFlows[i] = 0;
             for (int i = 0; i < Fares.Length; i++) Fares[i] = 0;
+            for (int i = 0; i < stats.Population; i++)
+            {
+                var c = People[i];
+                if (c.Age < 18) stats.Children++;
+                else if (c.Age < 65) stats.Adults++;
+                else stats.Seniors++;
+                if (c.Work >= 0) stats.Employed++;
+                if (c.School >= 0) stats.Students++;
+                if (c.Work >= 0 || c.School >= 0) stats.AverageCommute += c.Commute;
+                if (c.Travel == TravelMode.Car) stats.Drivers++;
+                else if (c.Travel >= TravelMode.Bus)
+                {
+                    stats.TransitRiders++;
+                    CountRide(Passengers.Service(c), c.Board, c.Alight, c.RailFrom, c.RailTo, ref stats);
+                    if (c.Transfer)
+                    {
+                        stats.TransferRiders++;
+                        CountRide(c.SecondService, c.SecondBoard, c.SecondAlight, c.SecondFrom, c.SecondTo, ref stats);
+                        if (c.Onward != 0)
+                        {
+                            stats.MultiTransferRiders++;
+                            CountRide(c.ThirdService, c.ThirdBoard, c.ThirdAlight, c.ThirdFrom, c.ThirdTo, ref stats);
+                        }
+                    }
+                    if (!TransitPass) Fares[c.FareService]++;
+                }
+                else if (c.Travel == TravelMode.Walk) stats.Walkers++;
+            }
+            Results[0] = stats;
+        }
+
+        void CountRide(int service, int board, int alight, int from, int to, ref CityStats stats)
+        {
+            if (service < Passengers.M)
+            {
+                stats.BusRiders++;
+                Ride(service, board, alight);
+            }
+            else if (service < Passengers.S)
+            {
+                stats.LocalMetroRiders++;
+                MetroCounts[service - Passengers.M]++;
+            }
+            else
+            {
+                if (service < Passengers.R) stats.AtlasMetroRiders++;
+                else stats.TrainRiders++;
+                int line = service - Passengers.S;
+                int n = Stations[line * 16].Count;
+                RailFlows[line]++;
+                RailFlows[8 + line * 256 + from * n + to]++;
+                RailFlows[8 + line * 256 + to * n + from]++;
+            }
+        }
+
+        void Ride(int line, int board, int alight)
+        {
+            int from = StopOrder[line * Boardings.Length + board];
+            int to = StopOrder[line * Boardings.Length + alight];
+            if ((uint)from >= 24 || (uint)to >= 24) return;
+            BusTrips[(line * 24 + from) * 24 + to]++;
+            BusTrips[(line * 24 + to) * 24 + from]++;
+            Boardings[board]++;
+            if (board != alight) Boardings[alight]++;
+        }
+    }
+
+    [BurstCompile(CompileSynchronously = true)]
+    internal struct LedgerJob : IJob
+    {
+        public NativeArray<Tile> Map;
+        public NativeArray<Site> Sites;
+        [ReadOnly] public NativeArray<int> Buildings, Roads, Counters, Boardings, Happiness;
+        [ReadOnly] public NativeArray<int> CarCounts, Fares;
+        public NativeArray<CityStats> Results;
+        public int Batches, Tax, BusCost, RailCost, MetroCost;
+        public bool TransitPass;
+
+        public void Execute()
+        {
+            var stats = Results[0];
             long taxable = 0;
             for (int j = 0; j < Counters[4]; j++)
             {
@@ -38,42 +117,9 @@ namespace Haven
                 taxable += (long)t.people * Catalog.TaxYield(t);
                 if (t.kind != Kind.Homes) continue;
                 if (Catalog.Mixed(t)) taxable += (long)t.jobs * Catalog.ShopTaxYield(t);
-                int start = Sites[address].Start, happiness = 0, stress = 0;
-                for (int slot = 0; slot < t.people; slot++)
-                {
-                    var c = People[start + slot];
-                    happiness += c.Happiness;
-                    if (c.Age < 18) stats.Children++;
-                    else if (c.Age < 65) stats.Adults++;
-                    else stats.Seniors++;
-                    if (c.Work >= 0) stats.Employed++;
-                    if (c.School >= 0) stats.Students++;
-                    if (c.Work >= 0 || c.School >= 0) stats.AverageCommute += c.Commute;
-                    if (c.Travel == TravelMode.Car) stats.Drivers++;
-                    else if (c.Travel >= TravelMode.Bus)
-                    {
-                        stats.TransitRiders++;
-                        CountRide(Passengers.Service(c), c.Board, c.Alight, c.RailFrom, c.RailTo, ref stats);
-                        if (c.Transfer)
-                        {
-                            stats.TransferRiders++;
-                            CountRide(c.SecondService, c.SecondBoard, c.SecondAlight, c.SecondFrom, c.SecondTo, ref stats);
-                            if (c.Onward != 0)
-                            {
-                                stats.MultiTransferRiders++;
-                                CountRide(c.ThirdService, c.ThirdBoard, c.ThirdAlight, c.ThirdFrom, c.ThirdTo, ref stats);
-                            }
-                        }
-                        if (!TransitPass) Fares[c.FareService]++;
-                    }
-                    else if (c.Travel == TravelMode.Walk) stats.Walkers++;
-                    stress += math.max(0, 60 - c.Health) / 2 + math.max(0, 55 - c.Leisure) / 3;
-                    if (c.Age >= 18 && c.Age < 65 && c.Work < 0) stress += 14;
-                }
-                Stress[address] = stress / math.max(1, t.people) + Properties[address].Stress / 8;
-                stats.Happiness += happiness;
                 if (t.people == 0) continue;
-                t.mood = happiness / t.people;
+                stats.Happiness += Happiness[j];
+                t.mood = Happiness[j] / t.people;
                 Map[address] = t;
             }
 
@@ -81,6 +127,7 @@ namespace Haven
             {
                 int i = Roads[j];
                 Tile road = Map[i];
+                road.riders = Boardings[i];
                 Site s = Sites[i];
                 // Actual car itineraries plus local freight, deliveries and other trips.
                 int trips = s.Trips / 4;
@@ -115,43 +162,6 @@ namespace Haven
             Results[0] = stats;
         }
 
-        void CountRide(int service, int board, int alight, int from, int to, ref CityStats stats)
-        {
-            if (service < Passengers.M)
-            {
-                stats.BusRiders++;
-                Ride(service, board, alight);
-            }
-            else if (service < Passengers.S)
-            {
-                stats.LocalMetroRiders++;
-                MetroCounts[service - Passengers.M]++;
-            }
-            else
-            {
-                if (service < Passengers.R) stats.AtlasMetroRiders++;
-                else stats.TrainRiders++;
-                int line = service - Passengers.S;
-                int n = Stations[line * 16].Count;
-                RailFlows[line]++;
-                RailFlows[8 + line * 256 + from * n + to]++;
-                RailFlows[8 + line * 256 + to * n + from]++;
-            }
-        }
-
-        void Ride(int line, int board, int alight)
-        {
-            int from = StopOrder[line * Map.Length + board];
-            int to = StopOrder[line * Map.Length + alight];
-            if ((uint)from >= 24 || (uint)to >= 24) return;
-            BusTrips[(line * 24 + from) * 24 + to]++;
-            BusTrips[(line * 24 + to) * 24 + from]++;
-            Tile start = Map[board], end = Map[alight];
-            start.riders++;
-            end.riders++;
-            Map[board] = start;
-            Map[alight] = end;
-        }
     }
 
     [BurstCompile(CompileSynchronously = true)]

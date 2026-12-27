@@ -15,12 +15,21 @@ namespace Haven
             job.sites=sites;
             job.count=living;
             job.size=size;
-            // Standalone schedule fixtures can omit both scratch containers.
+            // Standalone schedule fixtures can omit the scratch containers.
             bool needRows=!job.runArrivals.IsCreated,needSpans=!job.soldOut.IsCreated;
+            bool needSearches=!job.searches.IsCreated;
             if(needRows)job.runArrivals=new NativeArray<float>(1,Allocator.TempJob);
             if(needSpans)job.soldOut=new NativeArray<int2>(ReservationJob.SpanCount,Allocator.TempJob);
-            try { job.Run(); BookFans(job); }
+            if(needSearches)job.searches=new NativeArray<TripSearch>(0,Allocator.TempJob);
+            try {
+                if(living>0&&job.searches.Length>=living)
+                    new TripSearchJob{people=residents,services=job.services,calls=job.calls,
+                        arrivals=job.runArrivals,results=job.searches,size=size,regional=job.regional}
+                        .Schedule(living,128).Complete();
+                job.Run(); BookFans(job);
+            }
             finally {
+                if(needSearches)job.searches.Dispose();
                 if(needSpans)job.soldOut.Dispose();
                 if(needRows)job.runArrivals.Dispose();
             }
@@ -51,6 +60,36 @@ namespace Haven
         internal int First=>runCount>0?firstRun:-fleet;
     }
 
+    // Only walking times, platforms and first offers are independent.
+    // Even on an empty coach the seat decision waits for all earlier riders.
+    internal struct TripSearch
+    {
+        internal float first,last;
+        internal int from,to,outward,home;
+    }
+
+    [BurstCompile(CompileSynchronously=true)]
+    internal struct TripSearchJob : IJobParallelFor
+    {
+        [ReadOnly] public NativeArray<Citizen> people;
+        [ReadOnly] public NativeArray<RunInfo> services;
+        [ReadOnly] public NativeArray<TimetableEntry> calls;
+        [ReadOnly] public NativeArray<float> arrivals;
+        [WriteOnly] public NativeArray<TripSearch> results;
+        public int size;
+        public bool regional;
+
+        public void Execute(int index)
+        {
+            var c=people[index];
+            if(c.Travel<TravelMode.Bus||c.Transfer)return;
+            int network=Passengers.Service(c);
+            if((uint)network>=services.Length)return;
+            var lookup=new ReservationJob{size=size,regional=regional,calls=calls,runArrivals=arrivals};
+            results[index]=lookup.Search(c,services[network]);
+        }
+    }
+
     // A single ordered Burst pass makes every seat assignment deterministic
     // across reloads. All scratch arrays are reused between simulation days.
     [BurstCompile(CompileSynchronously=true)]
@@ -63,6 +102,7 @@ namespace Haven
         [ReadOnly] public NativeArray<RunInfo> services;
         [ReadOnly] public NativeArray<TimetableEntry> calls;
         [ReadOnly] public NativeArray<float> runArrivals;
+        [ReadOnly] public NativeArray<TripSearch> searches;
         public NativeArray<ulong> occupied;
         public NativeList<Ticket> tickets;
         const int Width=BusNetwork.MaxStops;
@@ -141,7 +181,28 @@ namespace Haven
             return line.firstRun+lo-(back?0:1);
         }
 
-        Ticket Book(in Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false)
+        internal TripSearch Search(in Citizen c,RunInfo line)
+        {
+            var trip=new TripSearch{first=Access(c.Home,c.Board),last=Access(c.Daytime,c.Alight),
+                outward=int.MinValue,home=int.MinValue};
+            Stops(line,c.Board,c.Alight,out trip.from,out trip.to);
+            // Absolute timetable rows apply to loop buses only. Regular
+            // intervals and connecting legs retain their existing searches.
+            if(line.runCount<=0||!line.loop||trip.from<0||trip.to<0||trip.from==trip.to||
+               line.fleet<=0||line.visits<=0)return trip;
+            int from=trip.from,to=trip.to;
+            int rows=line.runCount-(from>to?line.fleet:0);
+            if(rows>0)
+                trip.outward=FirstOffer(line,from,from>to?to+line.visits:to,rows,false,
+                    c.StartMinute-trip.last-calls[line.first+to].dwell*.45f);
+            rows=line.runCount-(to>from?line.fleet:0);
+            if(rows>0)
+                trip.home=FirstOffer(line,to,to>from?from+line.visits:from,rows,true,
+                    c.EndMinute+(trip.last+.25f));
+            return trip;
+        }
+
+        Ticket Book(in Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false,int offer=int.MinValue)
         {
             var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,from=from,to=to};
             if((uint)from>=line.stops||(uint)to>=line.stops||from==to||line.fleet<=0||line.visits<=0)return t;
@@ -164,7 +225,7 @@ namespace Haven
                 int rows=line.runCount-wrap;
                 if(rows<=0)return t;
                 end=line.firstRun+rows;
-                run=FirstOffer(line,from,to,rows,back,back?anchor+ready:anchor-last-b.dwell*.45f);
+                run=offer!=int.MinValue?offer:FirstOffer(line,from,to,rows,back,back?anchor+ready:anchor-last-b.dwell*.45f);
             }else{
                 if(line.interval<=0)return t;
                 end=(int)math.ceil(1440f/line.interval);
@@ -301,30 +362,36 @@ namespace Haven
 
         public void Execute()
         {
+            var residents=people.AsSpan();
+            bool prepared=searches.Length>=count;
             for(int index=0;index<count;index++){
-                var c=people[index];
+                ref var c=ref residents[index];
                 int network=Passengers.Service(c);
                 if(c.Travel<TravelMode.Bus||(uint)network>=services.Length){
-                    if(c.Booking!=0){c.Booking=c.OutMinutes=c.HomeMinutes=0;people[index]=c;}
+                    if(c.Booking!=0)c.Booking=c.OutMinutes=c.HomeMinutes=0;
                     continue;
                 }
                 int member=index-sites[c.Home].Start;
-                int dest=c.Daytime;
-                float first=Access(c.Home,c.Board),last=Access(dest,c.AlightAt(c.LegCount-1));
                 c.Booking=tickets.Length+1;
                 if(c.Transfer){
+                    float first=Access(c.Home,c.Board),last=Access(c.Daytime,c.AlightAt(c.LegCount-1));
                     c.OutMinutes=Connect(c,member,false,first,last);
                     c.HomeMinutes=Connect(c,member,true,first,last);
                 }else{
                     var line=services[network];
-                    Stops(line,c.Board,c.Alight,out int from,out int to);
-                    var outward=Book(c,member,network,line,from,to,false,first,last,c.StartMinute);
-                    var home=Book(c,member,network,line,to,from,true,last,first,c.EndMinute);
+                    TripSearch trip;
+                    if(prepared)trip=searches[index];
+                    else{
+                        trip=new TripSearch{first=Access(c.Home,c.Board),last=Access(c.Daytime,c.Alight),
+                            outward=int.MinValue,home=int.MinValue};
+                        Stops(line,c.Board,c.Alight,out trip.from,out trip.to);
+                    }
+                    var outward=Book(c,member,network,line,trip.from,trip.to,false,trip.first,trip.last,c.StartMinute,false,trip.outward);
+                    var home=Book(c,member,network,line,trip.to,trip.from,true,trip.last,trip.first,c.EndMinute,false,trip.home);
                     c.OutMinutes=outward.seat>=0?c.StartMinute-(int)outward.start:0;
                     c.HomeMinutes=home.seat>=0?(int)home.finish-c.EndMinute:0;
                     tickets.Add(outward);tickets.Add(home);
                 }
-                people[index]=c;
             }
         }
     }

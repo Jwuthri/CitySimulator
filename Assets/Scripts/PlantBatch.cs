@@ -56,6 +56,22 @@ namespace Haven
             mesh.SetColors(color);mesh.SetTriangles(indices,0,true);
         }
         static Vector3 Dir(float a)=>new Vector3(Cos(a),0,Sin(a));
+        // The same branch rings and leaf angles recur across thousands of
+        // trees. Their local directions are immutable across district jobs.
+        static Vector3[] Ring(int sides){
+            var ring=new Vector3[sides];
+            for(int i=1;i<=sides;i++)ring[i-1]=Dir(i*2*PI/sides);
+            return ring;
+        }
+        static readonly Vector3[][] rings={Ring(3),Ring(4),Ring(5),Ring(6),Ring(7)};
+        static readonly Vector3[] twists={Dir(1.07f),Dir(-.93f),Dir(.18f)};
+        static readonly Vector3[] fans=Fans();
+        static Vector3[] Fans(){
+            var values=new Vector3[31*7];
+            for(int seed=0;seed<31;seed++)for(int i=0;i<7;i++)
+                values[seed*7+i]=Dir(i*2.39996f+seed*.17f);
+            return values;
+        }
         void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 n,Color32 foot,Color32 top,
             float x0=0,float x1=1,float y=1,float leaf=1)
         {
@@ -73,13 +89,17 @@ namespace Haven
             var x=Vector3.Cross(axis,Vector3.forward);
             if(x.sqrMagnitude<.01f)x=Vector3.Cross(axis,Vector3.right);
             x.Normalize();var z=Vector3.Cross(axis,x);
+            var ring=sides>=3&&sides<=7?rings[sides-3]:Ring(sides);
+            var height=Clamp((b-a).magnitude/(12*r),.4f,3);
             var last=x;
+            var lower=a+r*last;var upper=b+end*last;
             for(int i=1;i<=sides;i++){
-                float t=i*2*PI/sides;
-                var next=x*Cos(t)+z*Sin(t);
-                Quad(a+r*last,a+r*next,b+end*next,b+end*last,(last+next).normalized,
-                     C(0xa89077),C(0xf2debc),(i-1f)/sides,i/(float)sides,Clamp((b-a).magnitude/(12*r),.4f,3),0);
-                last=next;
+                var d=ring[i-1];
+                var next=x*d.x+z*d.z;
+                var nextLower=a+r*next;var nextUpper=b+end*next;
+                Quad(lower,nextLower,nextUpper,upper,(last+next).normalized,
+                     C(0xa89077),C(0xf2debc),(i-1f)/sides,i/(float)sides,height,0);
+                last=next;lower=nextLower;upper=nextUpper;
             }
         }
         // Two bent strips per frond, with the same cutout in the shadow pass.
@@ -149,14 +169,15 @@ namespace Haven
                     }else Wood(basePoint,end,h*.011f,h*.002f,3);
                     var tone=Color32.Lerp(tint,C(0xd3ec98),t*.27f);
                     float size=near?.52f:.74f;
+                    int first=(int)(s%31)*7;
                     for(int i=0;i<(near?7:4);i++){
-                        float fan=i*2.39996f+(s%31)*.17f;
-                        var outward=radial*.62f+tangent*Cos(fan)*.85f+up*(Sin(fan)*.69f+(fir?-.05f:.223f));
+                        var fan=fans[first+i];
+                        var outward=radial*.62f+tangent*fan.x*.85f+up*(fan.z*.69f+(fir?-.05f:.223f));
                         var axis=outward.normalized;
                         var side=Vector3.Cross(axis,up).normalized;
                         var face=Vector3.Cross(side,axis);
-                        float twist=i%3==0?1.07f:i%3==1?-.93f:.18f;
-                        side=side*Cos(twist)+face*Sin(twist);
+                        var twist=twists[i%3];
+                        side=side*twist.x+face*twist.z;
                         var root=Vector3.Lerp(joint,end,i%2==0?.19f:.54f);
                         var target=root+axis*span*(size*1.45f)+up*(fir?0:h*.041f);
                         Spray(root,target,side*span*size*.879f,(outward+up*.57f).normalized,tone);

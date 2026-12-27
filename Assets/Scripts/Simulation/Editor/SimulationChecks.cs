@@ -342,6 +342,43 @@ namespace Haven
             Check(sim.Stats.Homes == Catalog.Capacity(map[home]) && map[home].people > 0, "Completed homes failed to open.");
         }
 
+        // Recount the published roster independently of the worker reductions.
+        static void CheckDailyTotals(CitySim sim)
+        {
+            var s=sim.Stats;
+            int mood=0, workers=0, students=0, riders=0, commute=0;
+            var seats=new int[sim.Tiles.Length];
+            for(int home=0;home<sim.Tiles.Length;home++){
+                var tile=sim.Tiles[home];
+                if(tile.kind!=Kind.Homes || tile.lotParent!=0 || tile.people==0)continue;
+                int sum=0;
+                for(int slot=0;slot<tile.people;slot++){
+                    Check(sim.TryResident(home,slot,out var c) && c.Home==home,"Census home slot");
+                    sum+=c.Happiness;
+                    if(c.Work>=0){
+                        workers++;
+                        Check(c.Career.Field==c.Employer,"Contract assignment");
+                        if(c.Employer==Kind.Clinic){
+                            int seat=seats[c.Work]++;
+                            Check(c.ClinicalRoom==seat/3 && c.Shift==(c.Career.Schedule==0?(seat+1)%3:c.Career.Schedule-1),
+                                "Clinic assignment order");
+                        }
+                    }
+                    if(c.School>=0){
+                        students++;
+                        Check(++seats[c.School]<=sim.Tiles[c.School].jobs*24,"School over capacity");
+                    }
+                    if(c.Work>=0||c.School>=0)commute+=c.Commute;
+                    if(c.Travel>=TravelMode.Bus)riders++;
+                }
+                Check(tile.mood==sum/tile.people,"Residence mood lagged publication");
+                mood+=sum;
+            }
+            Check(mood/Math.Max(1,s.Population)==s.Happiness && workers==s.Employed && students==s.Students
+                && riders==s.TransitRiders && commute/Math.Max(1,workers+students)==s.AverageCommute,
+                "Roster and city totals diverged");
+        }
+
         static void StarterCity()
         {
             using var sim = new CitySim(Bay.Generate(true), Grid.N);
@@ -361,6 +398,7 @@ namespace Haven
             timer.Stop();
             var s = sim.Stats;
             Check(s.Population > initial.Population && s.Net > 0, "Starter city failed to grow profitably.");
+            CheckDailyTotals(sim);
             Debug.Log($"Haven ECS, {Grid.Count} parcels. First 30 days in {timer.Elapsed.TotalMilliseconds:F1} ms. Residents {initial.Population} to {s.Population}, jobs {s.Jobs}, happiness {s.Happiness}%, monthly surplus {s.Net}.");
         }
     }

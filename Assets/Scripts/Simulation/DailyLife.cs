@@ -71,7 +71,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<ushort> Route;
         public NativeArray<Network> Networks;
-        public NativeArray<int> Employers, Counters, HiringLimits;
+        public NativeArray<int> Employers, Counters, HiringLimits, Pending;
         [ReadOnly] public NativeArray<int> Buildings;
         public int OldCount, Day, Size;
         [ReadOnly] public NativeArray<int> Roads;
@@ -80,7 +80,7 @@ namespace Haven
         public void Execute()
         {
             Counters[9]=0;
-            int previous = 0, count = 0, next = Counters[2];
+            int previous = 0, count = 0, pending = 0, next = Counters[2];
             if (Stable)
             {
                 // The municipal district is the sole employer pool on these days.
@@ -178,6 +178,15 @@ namespace Haven
                     }
                     else if (c.Work < 0 || c.Age < 18 || c.Age >= 65 || !Hire(c.Work, building.group)) c.Work = -1;
                     if(c.Work<0)c.Career.EndContract();
+                    c.School=-1;
+                    // Keep only appointments that require a seat or a new job.
+                    // Complement non-applicants so recruitment can bypass them
+                    // without fetching an entire plan. Preserve resident order.
+                    if(c.Age>=6 && c.Age<18 || c.Work>=0 && Map[c.Work].kind==Kind.Clinic)
+                        Pending[pending++]=~count;
+                    else if(c.Work<0 && c.Age>=18 && c.Age<65 && Day>=c.Career.SearchDay &&
+                        !(c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)))
+                        Pending[pending++]=count;
                     Plans[count++] = c;
                 }
             }
@@ -196,10 +205,14 @@ namespace Haven
 
             // Each applicant samples local vacancies and favors shorter commutes.
             // Swap removal keeps selection constant time as the labor market fills.
-            for (int i = 0; i < count; i++)
+            int seats=0;
+            for (int j = 0; j < pending; j++)
             {
+                int i=Pending[j];
+                // Compact in-place. Only students and clinicians need the
+                // final seat pass after school staffing levels are known.
+                if(i<0){ Pending[seats++]=~i; continue; }
                 var c = Plans[i];
-                if (c.Work >= 0 || Day<c.Career.SearchDay || c.Age < 18 || c.Age >= 65 || c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)) continue;
                 int group = Map[c.Home].group;
                 var net = Networks[group];
                 if (net.EmployerCount == 0) continue;
@@ -216,6 +229,7 @@ namespace Haven
                 int work = Employers[best];
                 if (!Hire(work, group)) continue;
                 c.Work = work;
+                if(Map[work].kind==Kind.Clinic)Pending[seats++]=i;
                 Plans[i] = c;
                 if (!Available(work,Map[work]))
                 {
@@ -225,10 +239,9 @@ namespace Haven
             }
             // The vacancy scratch array is free after recruitment.
             for(int j=0;j<Counters[4];j++)Employers[Buildings[j]]=0;
-            for(int i=0;i<count;i++){
+            for(int j=0;j<seats;j++){
+                int i=Pending[j];
                 var c=Plans[i];
-                c.Career.Assign(c.Work<0?Kind.Empty:Catalog.Mixed(Map[c.Work])?Kind.Shops:Map[c.Work].kind,c.Age,c.Id);
-                c.School=-1;
                 if(c.Age>=6 && c.Age<18){
                     int school=Sites[c.Home].SchoolId;
                     if(school>=0 && Employers[school]<Map[school].jobs*24){
@@ -306,6 +319,12 @@ namespace Haven
                     continue;
                 }
                 var incoming = Plans[slot];
+                // Contract fields are local to the worker and can be assigned
+                // in parallel once all vacancies have been filled.
+                if(incoming.Work>=0){
+                    var job=Map[incoming.Work];
+                    incoming.Career.Assign(Catalog.Mixed(job)?Kind.Shops:job.kind,incoming.Age,incoming.Id);
+                }
                 // A refresh rebuilds the graph. Invalidate even for people
                 // currently staying home, in hospital, or on direct services.
                 if(!Advance)resident.Transfer=default;

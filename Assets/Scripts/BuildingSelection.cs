@@ -176,18 +176,17 @@ namespace Haven
         void DrawLocal(int lot,bool monument)
         {
             int x=lot%N,z=lot/N;
-            scratch.Clear();
-            scratch.low=coarse[BlockId(lot)];
-            scratch.origin=Pos(x,z);
+            probe.low=coarse[BlockId(lot)];
+            probe.origin=Pos(x,z);
             if(map[lot].kind==Kind.Road){
-                Streets.Draw(scratch,map,x,z);
-                scratch.KeepRoadSurface();
+                Streets.Draw(probe,map,x,z);
+                probe.KeepRoadSurface();
             }
-            else if(monument)Landmarks.Draw(scratch,Bay.World,lot);
+            else if(monument)Landmarks.Draw(probe,Bay.World,lot);
             else{
-                scratch.origin=Footprint.At(lot,map[lot]).Center;
-                scratch.yaw=LotFacing(lot,map[lot]);
-                Architecture.Draw(scratch,map[lot],StyleSeed(x,z));
+                probe.origin=Footprint.At(lot,map[lot]).Center;
+                probe.yaw=LotFacing(lot,map[lot]);
+                Architecture.Draw(probe,map[lot],StyleSeed(x,z));
             }
         }
         SurfaceHit SelectionFor(int lot)
@@ -223,10 +222,13 @@ namespace Haven
             if(!selectedMesh || lastSelection.lot!=lot || lastSelection.feature!=hit.feature ||
                 lastSelection.station!=hit.station || lastSelection.monument!=hit.monument || version!=lastVersion || clear!=lastClear){
                 if(!selectedMesh)selectedMesh=new Mesh{name="Inspected surface"};
-                scratch.Clear();
-                if(hit.feature!=null)region.Selection(scratch,hit,clear);
+                // A district can be midway through generation when the
+                // outline changes. Reuse the completed ray probe instead
+                // of clearing the staged geometry and its planting plan.
+                probe.Clear();
+                if(hit.feature!=null)region.Selection(probe,hit,clear);
                 else DrawLocal(lot,hit.monument);
-                scratch.Write(selectedMesh);
+                probe.Write(selectedMesh);
                 lastSelection=hit;lastVersion=version;lastClear=clear;
             }
             return selectedMesh.vertexCount>0?selectedMesh:null;

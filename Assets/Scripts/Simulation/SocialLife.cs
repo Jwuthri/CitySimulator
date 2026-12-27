@@ -1,6 +1,7 @@
 using System;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 
@@ -132,11 +133,15 @@ namespace Haven
             return job.Schedule(ready);
         }
 
-        JobHandle ScheduleMood(int population, JobHandle readers)
+        JobHandle ScheduleMood(int buildingCount, JobHandle readers)
         {
-            if(population==0)return readers;
-            return new MoodJob{People=residents,Contacts=contacts,Bonds=bonds}
-                .Schedule(population,128,readers);
+            if(buildingCount==0)return readers;
+            // Operations no longer needs the lot index. Store happiness sums
+            // in building order for the final citywide reduction.
+            return new MoodJob {
+                People=residents, Contacts=contacts, Bonds=bonds, Buildings=buildings,
+                Map=map, Sites=sites, Properties=propertyQuotes, Stress=stress, Happiness=employers
+            }.Schedule(buildingCount,8,readers);
         }
 
         SocialJob SocialGraph()=>new SocialJob{People=socialSchedules,Bonds=bonds,Contacts=contacts,
@@ -184,7 +189,7 @@ namespace Haven
             var job=SocialGraph();
             if(!job.Meet(i,j,MeetingPlace.Conversation))return false;
             var mood=new MoodJob{People=residents,Contacts=contacts,Bonds=bonds};
-            mood.Execute(i);mood.Execute(j);
+            mood.UpdateResident(i);mood.UpdateResident(j);
             return true;
         }
     }
@@ -380,11 +385,36 @@ namespace Haven
     [BurstCompile]
     internal struct MoodJob : IJobParallelFor
     {
-        public NativeArray<Citizen> People;
+        // Each home has one unique address and a disjoint range of slots
+        // assigned by the census. Fold stress and happiness into that pass.
+        [NativeDisableParallelForRestriction] public NativeArray<Citizen> People;
+        [NativeDisableParallelForRestriction,WriteOnly] public NativeArray<int> Stress;
+        [WriteOnly] public NativeArray<int> Happiness;
+        [ReadOnly] public NativeArray<int> Buildings;
+        [ReadOnly] public NativeArray<Tile> Map;
+        [ReadOnly] public NativeArray<Site> Sites;
+        [ReadOnly] public NativeArray<PropertyQuote> Properties;
         [ReadOnly] public NativeArray<int4> Contacts;
         [ReadOnly] public NativeList<SocialBond> Bonds;
 
-        public void Execute(int i){
+        public void Execute(int j){
+            int home=Buildings[j];
+            var t=Map[home];
+            if(t.kind!=Kind.Homes)return;
+            // Unfinished or empty zones have no census range.
+            int count=t.build>0||t.level==0?0:t.people;
+            int start=Sites[home].Start, happiness=0, stress=0;
+            for(int slot=0;slot<count;slot++){
+                var c=UpdateResident(start+slot);
+                happiness+=c.Happiness;
+                stress+=math.max(0,60-c.Health)/2+math.max(0,55-c.Leisure)/3;
+                if(c.Age>=18 && c.Age<65 && c.Work<0)stress+=14;
+            }
+            Happiness[j]=happiness;
+            Stress[home]=stress/math.max(1,count)+Properties[home].Stress/8;
+        }
+
+        public Citizen UpdateResident(int i){
             var c=People[i];
             var links=Contacts[i];
             int extra=0;
@@ -395,6 +425,7 @@ namespace Haven
             c.SocialMood=(byte)math.min(8,extra);
             c.Happiness=c.MoodScore;
             People[i]=c;
+            return c;
         }
     }
 }

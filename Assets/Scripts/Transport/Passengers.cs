@@ -50,6 +50,9 @@ namespace Haven
         NativeList<float> runArrivals=new NativeList<float>(512,Allocator.Persistent);
         NativeList<ulong> seats=new NativeList<ulong>(Allocator.Persistent);
         NativeList<int2> soldOut=new NativeList<int2>(Allocator.Persistent);
+        NativeList<TripSearch> searches=new NativeList<TripSearch>(Allocator.Persistent);
+        NativeList<ushort> windows=new NativeList<ushort>(Allocator.Persistent);
+        internal bool SerialReservations;
         NativeList<Ticket> booked=new NativeList<Ticket>(512,Allocator.Persistent);
         const int Stride=Buckets+1;
         NativeList<int> activity=new NativeList<int>(512,Allocator.Persistent);
@@ -71,10 +74,12 @@ namespace Haven
         {
             foreach(var scratch in busFlow)scratch?.Dispose();
             services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();soldOut.Dispose();booked.Dispose();
+            searches.Dispose();windows.Dispose();
             activity.Dispose();offsets.Dispose();prior.Dispose();
+            manifest.Dispose();waiting.Dispose();dispatchLines.Dispose();
         }
 
-        internal static int Service(Citizen c)=>c.Line-1+(c.Travel==TravelMode.Bus?0:
+        internal static int Service(in Citizen c)=>c.Line-1+(c.Travel==TravelMode.Bus?0:
             c.Travel==TravelMode.Train?R:c.AtlasRail?S:M);
 
         internal bool Find(Citizen c,bool back,out Ticket t,bool second=false) =>
@@ -157,17 +162,21 @@ namespace Haven
             [ReadOnly] public NativeArray<TimetableEntry> calls;
             public NativeArray<int> offsets,prior;
             public NativeList<int> activity;
+            public NativeArray<ushort> windows;
             public void Execute(){
                 for(int i=0;i<Stride;i++)offsets[i]=0;
                 for(int i=0;i<prior.Length;i++)prior[i]=0;
                 for(int i=0;i<tickets.Length;i++){
                     var t=tickets[i];
-                    if(t.seat<0){prior[Services*Stride]++;continue;}
+                    if(t.seat<0){prior[Services*Stride]++;windows[i]=1;continue;}
                     prior[t.network*Stride+Bucket(t.aboard)+1]++;
                     var line=lines[t.network];
                     int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
                     int last=Bucket(t.arrive+calls[line.first+stop].dwell);
                     int start=Bucket(t.queue);
+                    // 120 buckets fit in a byte. The scatter pass reads two
+                    // bytes per ticket instead of looking up the stop again.
+                    windows[i]=(ushort)(start|(last<<8));
                     if(start<=last){offsets[start]++;offsets[last+1]--;}
                 }
                 int size=0,count=0;
@@ -177,12 +186,8 @@ namespace Haven
                 offsets[Buckets]=size;
                 activity.ResizeUninitialized(size);
                 for(int i=tickets.Length-1;i>=0;i--){
-                    var t=tickets[i];
-                    if(t.seat<0)continue;
-                    var line=lines[t.network];
-                    int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
-                    int last=Bucket(t.arrive+calls[line.first+stop].dwell);
-                    for(int b=Bucket(t.queue);b<=last;b++)activity[--offsets[b]]=i;
+                    int span=windows[i],last=span>>8;
+                    for(int b=span&255;b<=last;b++)activity[--offsets[b]]=i;
                 }
                 for(int i=0;i<Services*Stride;i+=Stride)
                     for(int b=1;b<Buckets;b++)prior[i+b]+=prior[i+b-1];
@@ -197,7 +202,7 @@ namespace Haven
         {
             if(sim.Revision==revision&&topology==routes)return;
             topology=routes;revision=sim.Revision;now=-1;total=Unassigned=0;
-            int size=0;
+            int size=0,fleet=0;
             calls.Clear();runArrivals.Clear();
             buses.Timetables(lines,busFlow);
             for(int i=0;i<Services;i++){
@@ -216,23 +221,82 @@ namespace Haven
                     NativeArray<float>.Copy(l.runArrivals,0,runArrivals.AsArray(),line.times,entries);
                     size+=line.words*entries;
                 }else size+=line.words*line.visits*(2*l.fleet+CeilToInt(1440/l.Interval)+2);
-                services[i]=line;
+                services[i]=line;fleet+=line.fleet;
                 for(int j=0;j<line.visits;j++)
                     calls.Add(new TimetableEntry{stop=j<line.stops?l.stops[j]:-1,arrival=l.arrival[j],dwell=l.dwell[j]});
             }
+            manifest.ResizeUninitialized(fleet);waiting.ResizeUninitialized(calls.Length);
             seats.Clear();seats.Resize(size,NativeArrayOptions.ClearMemory);
             soldOut.Clear();
             soldOut.Resize(ReservationJob.SpanCount,NativeArrayOptions.ClearMemory);
             booked.Clear();
             int expected=(sim.Stats.BusRiders+sim.Stats.MetroRiders+sim.Stats.TrainRiders)*2;
             if(booked.Capacity<expected)booked.Capacity=Mathf.NextPowerOfTwo(expected);
+            searches.ResizeUninitialized(!SerialReservations&&expected>=8192?sim.Stats.Population:0);
             sim.ReservePassengers(new ReservationJob{services=services,regional=RealRegion.Active,soldOut=soldOut.AsArray(),
-                calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),occupied=seats.AsArray(),tickets=booked});
+                calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),occupied=seats.AsArray(),tickets=booked,searches=searches.AsArray()});
             total=booked.Length;
             tickets=booked.AsArray();
+            windows.ResizeUninitialized(total);
             new IndexJob{tickets=tickets,lines=services,calls=calls.AsArray(),activity=activity,
-                offsets=offsets,prior=prior}.Run();
+                offsets=offsets,prior=prior,windows=windows.AsArray()}.Run();
             Unassigned=prior[Services*Stride];
+        }
+
+        // One contiguous manifest per timetable. Keep the ticket scan in
+        // Burst and only hand the small per-vehicle totals to the renderers.
+        struct Manifest
+        {
+            public ulong occupied;
+            public int load,entered,exited;
+        }
+        NativeList<Manifest> manifest=new NativeList<Manifest>(Allocator.Persistent);
+        NativeList<int> waiting=new NativeList<int>(Allocator.Persistent);
+        NativeArray<int2> dispatchLines=new NativeArray<int2>(Services,Allocator.Persistent);
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct DispatchJob : IJob
+        {
+            [ReadOnly] public NativeArray<Ticket> tickets;
+            [ReadOnly] public NativeArray<int> activity;
+            [ReadOnly] public NativeArray<RunInfo> services;
+            [ReadOnly] public NativeArray<TimetableEntry> calls;
+            public NativeArray<Manifest> manifest;
+            public NativeArray<int> waiting;
+            public NativeArray<int2> lines;
+            public int first,end,bucket;
+            public float minute;
+
+            public void Execute(){
+                int next=0;
+                for(int i=0;i<Services;i++){
+                    lines[i]=new int2(next,0);
+                    next+=services[i].fleet;
+                }
+                for(int i=0;i<manifest.Length;i++)manifest[i]=default;
+                for(int i=0;i<waiting.Length;i++)waiting[i]=0;
+                for(int p=first;p<end;p++){
+                    var t=tickets[activity[p]];
+                    if(minute<t.queue)continue;
+                    var l=services[t.network];
+                    int2 line=lines[t.network];
+                    int index=line.x+t.vehicle;
+                    var vehicle=manifest[index];
+                    if(minute<t.aboard)waiting[l.first+t.from]++;
+                    else{
+                        if(Bucket(t.aboard)==bucket){line.y++;lines[t.network]=line;}
+                        if(minute<t.exit){
+                            vehicle.load++;
+                            if(t.seat<64)vehicle.occupied|=1UL<<t.seat;
+                        }
+                    }
+                    int a=t.from,b=t.to;
+                    if(!l.loop&&a>b){a=l.visits-a;b=(l.visits-b)%l.visits;}
+                    if(minute>=t.doors&&minute<t.doors+calls[l.first+a].dwell)vehicle.entered++;
+                    if(minute>=t.arrive&&minute<t.arrive+calls[l.first+b].dwell)vehicle.exited++;
+                    manifest[index]=vehicle;
+                }
+            }
         }
 
         internal void Dispatch(float minute,int routes)
@@ -240,32 +304,21 @@ namespace Haven
             Plan(routes);
             if(minute==now)return;
             int bucket=Bucket(minute);
-            for(int i=0;i<Services;i++){
-                var l=lines[i];if(l==null)continue;
-                Array.Clear(l.load,0,l.fleet);Array.Clear(l.occupied,0,l.fleet);
-                Array.Clear(l.waiting,0,l.waiting.Length);
-                Array.Clear(l.entered,0,l.fleet);Array.Clear(l.exited,0,l.fleet);
-                l.boarded=prior[i*Stride+bucket];
-            }
-            for(int p=offsets[bucket];p<offsets[bucket+1];p++){
-                var t=tickets[activity[p]];
-                if(minute<t.queue)continue;
-                ServicePattern l=lines[t.network];
-                if(minute<t.aboard)l.waiting[t.from]++;
-                else{
-                    if(Bucket(t.aboard)==bucket)l.boarded++;
-                    if(minute<t.exit){
-                        l.load[t.vehicle]++;
-                        if(t.seat<64)l.occupied[t.vehicle]|=1UL<<t.seat;
-                    }
-                }
-                int a=t.from,b=t.to;
-                if(!l.loop&&a>b){a=l.dwell.Length-a;b=(l.dwell.Length-b)%l.dwell.Length;}
-                if(minute>=t.doors&&minute<t.doors+l.dwell[a])l.entered[t.vehicle]++;
-                if(minute>=t.arrive&&minute<t.arrive+l.dwell[b])l.exited[t.vehicle]++;
-            }
+            if(manifest.Length==0){now=minute;return;}
+            new DispatchJob{first=offsets[bucket],end=offsets[bucket+1],bucket=bucket,minute=minute,
+                tickets=tickets,activity=activity.AsArray(),services=services,calls=calls.AsArray(),
+                manifest=manifest.AsArray(),waiting=waiting.AsArray(),lines=dispatchLines}.Run();
             for(int i=0;i<Services;i++){
                 var line=lines[i];if(line==null)continue;
+                int2 info=dispatchLines[i];
+                line.boarded=prior[i*Stride+bucket]+info.y;
+                int first=services[i].first;
+                for(int j=0;j<line.waiting.Length;j++)line.waiting[j]=waiting[first+j];
+                for(int j=0;j<line.fleet;j++){
+                    var vehicle=manifest[info.x+j];
+                    line.load[j]=vehicle.load;line.occupied[j]=vehicle.occupied;
+                    line.entered[j]=vehicle.entered;line.exited[j]=vehicle.exited;
+                }
                 if(i<M)buses.Dispatch(i,line,minute);
                 else if(i<S)metro.Dispatch(i-M,line,minute);
                 else rail.Dispatch(i-S,line,minute);

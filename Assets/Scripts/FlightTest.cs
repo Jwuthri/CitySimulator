@@ -149,6 +149,7 @@ namespace Haven
             long legs=0;
             for(int pass=0;pass<2;pass++){
                 if(pass==1)Begin(false,Eastbank());
+                passengers.SerialReservations=pass==0;
                 rate=0;fastDays=true;
                 yield return null;
                 for(int k=0;k<n;k++){
@@ -172,8 +173,77 @@ namespace Haven
             Debug.Log("Calendar finished");Application.Quit();
         }
 
+        // Use the same dates and camera path at any refresh rate. Capture
+        // the two displayed intervals straddling each midnight separately.
+        IEnumerator StressFlight(){
+            const int days=64, warm=4;
+            fastDays=true;quick=true;view.quality=false;QualitySettings.antiAliasing=2;
+            rate=0;
+            for(int i=0;i<20;i++)yield return null;
+            var center=focus;
+            var close=new float[days];var open=new float[days];
+            int initial=wallet.Day,overlap=streamedDays;
+            ulong digest=0;
+            for(int i=-warm;i<days;i++){
+                for(int j=0;j<8;j++){
+                    float theta=(i*8+j)*.043f;
+                    focus=center+new Vector3(Mathf.Sin(theta)*335,0,Mathf.Sin(theta*2)*140);
+                    angle=-25+28*Mathf.Cos(theta);distance=355+265*Mathf.Sin(theta*2);
+                    localTime=2+3*j;
+                    PlaceCamera();yield return null;
+                }
+                rate=3;
+                TickClock(1f/64,true);
+                rate=0;
+                yield return null;
+                float closing=Time.unscaledDeltaTime*1000;
+                if(wallet.Day!=initial+i+warm+1||cityHours!=2||midnightPending||midnightRequested)
+                    throw new InvalidOperationException("Stress midnight drift "+i);
+                yield return null;
+                if(i>=0){
+                    close[i]=closing;open[i]=Time.unscaledDeltaTime*1000;
+                }
+                // Include every day in the comparison, outside measured intervals.
+                digest=unchecked(digest*31+CalendarDigest());
+            }
+            if(streamedDays-overlap!=days+warm)throw new InvalidOperationException("Stress missed an overlap");
+            Array.Sort(close);Array.Sort(open);
+            Debug.Log($"Stress midnight {days} days, close median {close[31]:F2} p95 {close[60]:F2} max {close[63]:F2} ms, open median {open[31]:F2} p95 {open[60]:F2} max {open[63]:F2} ms");
+            // Exercise every 12-minute boundary, jumps and a clock reversal.
+            double dispatch=0;
+            int routes=FastRouteRevision;
+            for(int i=0;i<1920;i++){
+                float m=i<1440?i:600-(i-1440)*.5f;
+                double start=Time.realtimeSinceStartupAsDouble;
+                passengers.Dispatch(m,routes);
+                dispatch+=Time.realtimeSinceStartupAsDouble-start;
+                foreach(var l in passengers.lines)if(l!=null){
+                    digest=unchecked(digest*31+(uint)l.boarded);
+                    for(int k=0;k<l.fleet;k++){
+                        digest=unchecked(digest*31+(uint)l.entered[k]);
+                        digest=unchecked(digest*31+(uint)l.exited[k]);
+                        digest=unchecked(digest*31+(uint)l.load[k]);
+                        digest=unchecked(digest*31+l.occupied[k]);
+                    }
+                    foreach(int waiting in l.waiting)digest=unchecked(digest*31+(uint)waiting);
+                }
+            }
+            Debug.Log($"Stress dispatch 1920 samples {dispatch*1000:F2} ms");
+            Debug.Log($"Stress digest {digest:X16}");
+            Debug.Log("Stress finished");Application.Quit();
+        }
+
         IEnumerator DenseFlight()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStress")>=0){
+                var stress=StressFlight();
+                while(true){
+                    try{if(!stress.MoveNext())break;}
+                    catch(Exception e){Debug.LogException(e);Application.Quit(1);break;}
+                    yield return stress.Current;
+                }
+                yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenCalendar")>=0){
                 var replay=CalendarFlight();
                 while(true){

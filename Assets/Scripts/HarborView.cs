@@ -407,12 +407,12 @@ namespace Haven
         const int DetailRadius=560;
         // Build one replacement in the reusable scratch buffers. The displayed
         // mesh, material, planting plan and pick heights change together at upload.
-        int staging=-1,nextCell;
+        int staging=-1,nextCell,nextSurface;
         byte stagedLod;
         readonly float[] stagedHeights=new float[Block*Block];
 
         void StartBlock(int i,bool low,byte lod){
-            staging=i;stagingObsolete=false;nextCell=0;stagedLod=lod;
+            staging=i;stagingObsolete=false;nextCell=nextSurface=0;stagedLod=lod;
             Geo g=scratch;g.Clear();g.low=low;
             g.urbanSurfaces=!low && urbanSurfaces && BlockMaterial(i,low)==urbanSurfaces;
             if(plants==null)return;
@@ -425,10 +425,11 @@ namespace Haven
             Geo g=scratch;
             bool low=g.low;
             byte lod=stagedLod;
+            bool timed=!double.IsPositiveInfinity(deadline);
             while(nextCell<Block*Block){
                 // Prioritize immediate edits and initial population. Limit the
                 // cost of a detail transition even within a single dense block.
-                if((nextCell&3)==0 && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
+                if(timed && (nextCell&3)==0 && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
                 int cell=nextCell++,x=x0+cell%Block,z=z0+cell/Block;
                 stagedHeights[cell]=-1;
                 int index=Index(x,z);
@@ -458,6 +459,21 @@ namespace Haven
                     g.yaw=LotFacing(index,t);
                     int start=g.Count; Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z)); stagedHeights[cell]=g.TopSince(start);
                 }
+            }
+            // A dense block can have hundreds of thousands of vertices.
+            // Budget the material pass separately and keep the old mesh and
+            // pick heights live until there is time to start the upload.
+            if(timed){
+                if(g.urbanSurfaces){
+                    while(nextSurface<g.Count){
+                        if(Time.realtimeSinceStartupAsDouble>=deadline)return false;
+                        int end=Min(nextSurface+4096,g.Count);
+                        g.ResolveSurfaces(nextSurface,end);
+                        nextSurface=end;
+                    }
+                    g.urbanSurfaces=false;
+                }
+                if(Time.realtimeSinceStartupAsDouble>=deadline)return false;
             }
             staging=-1;
             for(int j=0;j<nextCell;j++){

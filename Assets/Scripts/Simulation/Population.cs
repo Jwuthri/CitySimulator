@@ -15,7 +15,7 @@ namespace Haven
 
         EntityQuery people;
         NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, metroAccess, metroCounts, metroHeadways;
-        NativeArray<int> buildings, roads, districts, carCounts;
+        NativeArray<int> buildings, roads, districts, carCounts, pendingAssignments;
         NativeArray<ushort> route;
         NativeArray<Citizen> residents, plans;
         int living, lastLookup;
@@ -169,9 +169,11 @@ namespace Haven
                 NativeArray<Citizen>.Copy(residents, expanded, living);
                 residents.Dispose();
                 plans.Dispose();
+                pendingAssignments.Dispose();
             }
             residents = expanded;
             plans = new NativeArray<Citizen>(capacity, Allocator.Persistent);
+            pendingAssignments = new NativeArray<int>(capacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
         }
 
         RoadFlowJob PrepareRoadFlows(int population)
@@ -215,7 +217,7 @@ namespace Haven
             var traffic = PrepareRoadFlows(population);
             var matching = new EmploymentJob
             {
-                Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites,
+                Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance
             }.Schedule();
@@ -243,17 +245,20 @@ namespace Haven
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(outings);
             var social = MatchNeighbors(day, advance, population, matching, outings);
-            var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, operations),
+            var summary = new TravelSummaryJob {
+                People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts,
+                StopOrder=stopOrder, BusTrips=busTrips, MetroCounts=metroCounts, TransitPass=State.TransitPass,
+                Stations=stations, RailFlows=railFlows, Fares=fares
+            }.Schedule(outings);
+            var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, operations, summary),
                 JobHandle.CombineDependencies(social, flows));
-            var moods = ScheduleMood(population, readers);
+            var moods = ScheduleMood(buildingCount, readers);
             var ledger = new LedgerJob
             {
-                Map = map, People = residents, Sites = sites, Stress = stress, Results = stats, Counters = counts,
-                Properties = propertyQuotes, CarCounts = carCounts, Batches = traffic.Batches,
-                Buildings = buildings, Roads = roads, StopOrder = stopOrder, BusTrips = busTrips,
-                Tax = State.Tax, BusCost = State.BusCost, TransitPass = State.TransitPass,
-                MetroCounts = metroCounts, MetroCost = State.MetroCost,
-                Stations = stations, RailFlows = railFlows, Fares = fares, RailCost = State.RailCost
+                Map = map, Sites = sites, Results = stats, Counters = counts,
+                Happiness = employers, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches,
+                Buildings = buildings, Roads = roads, Fares = fares, TransitPass = State.TransitPass,
+                Tax = State.Tax, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Settle=finance.Settle, InitializeHistory=initializeHistory };
@@ -284,6 +289,7 @@ namespace Haven
             if (metroAccess.IsCreated) metroAccess.Dispose();
             if (metroCounts.IsCreated) metroCounts.Dispose();
             if (plans.IsCreated) plans.Dispose();
+            if (pendingAssignments.IsCreated) pendingAssignments.Dispose();
             if (residents.IsCreated) residents.Dispose();
             if (active.IsCreated) active.Dispose();
             if (prefix.IsCreated) prefix.Dispose();

@@ -88,9 +88,10 @@ namespace Haven
         }
         public void Tri(Vector3 a,Vector3 b,Vector3 c,Color32 color) => Tri(a,b,c,color,color,color);
         public void Tri(Vector3 a,Vector3 b,Vector3 c,Color32 ca,Color32 cb,Color32 cc)
+            => WorldTri(P(a),P(b),P(c),ca,cb,cc);
+        void WorldTri(Vector3 a,Vector3 b,Vector3 c,Color32 ca,Color32 cb,Color32 cc)
         {
             int i=verts.Count;
-            a=P(a); b=P(b); c=P(c);
             Vector3 n=Vector3.Cross(b-a,c-a).normalized;
             verts.Add(a);verts.Add(b);verts.Add(c);
             normals.Add(n);normals.Add(n);normals.Add(n);
@@ -100,9 +101,10 @@ namespace Haven
         public void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color)
             => Quad(a,b,c,d,color,color,color,color);
         public void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 ca,Color32 cb,Color32 cc,Color32 cd)
+            => WorldQuad(P(a),P(b),P(c),P(d),ca,cb,cc,cd);
+        void WorldQuad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 ca,Color32 cb,Color32 cc,Color32 cd)
         {
             int i=verts.Count;
-            a=P(a); b=P(b); c=P(c); d=P(d);
             Vector3 n=Vector3.Cross(b-a,c-a).normalized;
             verts.Add(a);verts.Add(b);verts.Add(c);verts.Add(d);
             normals.Add(n);normals.Add(n);normals.Add(n);normals.Add(n);
@@ -140,9 +142,14 @@ namespace Haven
         void Solid(Vector3 o,Vector3 r,Vector3 u,Vector3 f,Color32 c)
         {
             Vector3 a=o-r-u-f, b=o-r-u+f, d=o+r-u+f, e=o+r-u-f; u*=2;
-            Quad(a+u,b+u,d+u,e+u,c);
-            Quad(a,a+u,e+u,e,c); Quad(e,e+u,d+u,d,c);
-            Quad(d,d+u,b+u,b,c); Quad(b,b+u,a+u,a,c); Quad(a,e,d,b,c);
+            // Transform each corner once. Retain separate vertices per face
+            // for flat normals, surface IDs and the original picking order.
+            var at=P(a+u);var bt=P(b+u);var dt=P(d+u);var et=P(e+u);
+            a=P(a);b=P(b);d=P(d);e=P(e);
+            WorldQuad(at,bt,dt,et,c,c,c,c);
+            WorldQuad(a,at,et,e,c,c,c,c);WorldQuad(e,et,dt,d,c,c,c,c);
+            WorldQuad(d,dt,bt,b,c,c,c,c);WorldQuad(b,bt,at,a,c,c,c,c);
+            WorldQuad(a,e,d,b,c,c,c,c);
         }
         // Octagonal footprint with a sloping shoulder. Dimensions include the bevel.
         public void CappedBox(float y,float z,float w,float h,float d,float corner,float bevel,Color32 paint)
@@ -171,15 +178,21 @@ namespace Haven
         {
             if(topRadius<0)topRadius=radius;
             Vector3 top=bottom+Vector3.up*height;
-            Vector3 v=Vector3.forward;
+            var baseCenter=P(bottom);var cap=P(top);
+            var lower=P(bottom+Vector3.forward*radius);
+            var upper=topRadius>0?P(top+Vector3.forward*topRadius):cap;
             for(int i=1;i<=sides;i++){
                 float a=i*(2*Mathf.PI/sides);
                 Vector3 n=new Vector3(Mathf.Sin(a),0,Mathf.Cos(a));
+                var nextLower=P(bottom+n*radius);
                 if(topRadius>0){
-                    Quad(bottom+v*radius,bottom+n*radius,top+n*topRadius,top+v*topRadius,color);
-                    Tri(top,top+v*topRadius,top+n*topRadius,color);
-                } else Tri(bottom+v*radius,bottom+n*radius,top,color);
-                Tri(bottom,bottom+n*radius,bottom+v*radius,color); v=n;
+                    var nextUpper=P(top+n*topRadius);
+                    WorldQuad(lower,nextLower,nextUpper,upper,color,color,color,color);
+                    WorldTri(cap,upper,nextUpper,color,color,color);
+                    upper=nextUpper;
+                } else WorldTri(lower,nextLower,cap,color,color,color);
+                WorldTri(baseCenter,nextLower,lower,color,color,color);
+                lower=nextLower;
             }
         }
 
@@ -269,6 +282,16 @@ namespace Haven
         // Resolve the flat street and facade palette when rebuilding the block.
         internal bool urbanSurfaces;
 
+        internal void ResolveSurfaces(int start,int end){
+            for(int i=start;i<end;i++){
+                var c=colors[i];
+                byte id=Finish(c,normals[i].y);
+                if(id==0)continue;
+                c.a=(byte)(id+1);
+                colors[i]=c;
+            }
+        }
+
         static byte Finish(Color32 c, float up){
             if(c.a!=0)return 0;
             int rgb=c.r<<16 | c.g<<8 | c.b;
@@ -305,15 +328,7 @@ namespace Haven
             mesh.Clear();
             if(verts.Count>65534)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(verts); mesh.SetNormals(normals);
-            if(urbanSurfaces){
-                for(int i=0;i<colors.Count;i++){
-                    var c=colors[i];
-                    byte id=Finish(c,normals[i].y);
-                    if(id==0)continue;
-                    c.a=(byte)(id+1);
-                    colors[i]=c;
-                }
-            }
+            if(urbanSurfaces)ResolveSurfaces(0,colors.Count);
             mesh.SetColors(colors);
             mesh.SetTriangles(indices,0,true);
         }
