@@ -3,8 +3,15 @@
 # for the second pair to balance the effect of other work on the machine.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+scenario=PortAzure
+defaultOut="$PWD/Build/PlantComparison"
+if [[ ${1:-} == --eastbank ]];then
+    scenario=Eastbank
+    defaultOut="$PWD/Build/EastbankComparison"
+    shift
+fi
 player="${1:-Build/Fusion-Master/Tidehaven.app}/Contents/MacOS/Tidehaven"
-out="${2:-$PWD/Build/PlantComparison}"
+out="${2:-$defaultOut}"
 mkdir -p "$out/Measurements"
 out="$(cd "$out" && pwd)"
 for pass in 1 2;do

@@ -42,3 +42,10 @@ Apple M5 Pro, 1600 × 960, Metal, 4× MSAA, VSync off, uncapped. Four fresh Fusi
 Across the five views at 1×, the pooled frame rate was 197.6 FPS before and 197.2 FPS after. The difference is smaller than the variation between runs. The block view had the largest slowdown, about 8%. At the city viewpoint the static block meshes went from 3,698,788 triangles to 2,411,952, excluding the terrain and moving objects.
 
 The separate fast-days run averaged 209.3 FPS before and 272.2 FPS after. The original runs crossed three midnights in total and the textured runs crossed two. Those samples include different numbers of daily updates and cannot establish a speedup. These results cover the starter city only.
+
+
+## Eastbank with 100,000 residents
+
+Run `Tools/plant-benchmark.sh --eastbank` after building the player. The optional app and output paths follow the flag. The default report is `Build/EastbankComparison/Compare.html`. Each run checks for 100,000 residents and active bus and metro ridership. Five normal-speed views cover downtown, the riverside park and the full city. The last sweep enables fast days, so population may change.
+
+In the earlier test on revision 6757c69, the five normal-speed sweeps on Apple M5 Pro averaged 114.0 FPS with original vegetation and 112.6 FPS with textured vegetation. At street level the result was 62.4 to 55.9 FPS. The city overview went from 196.7 to 210.9 FPS. These measurements predate the latest traffic and staffing changes.
