@@ -115,17 +115,37 @@ def command(root, body):
     if not isinstance(body, dict):
         raise TypeError("Invalid planning command")
     action = body.get("action")
-    if action == "start":
-        if root != DATA or locked(root) or (_child and _child.poll() is None):
+    if action in ("start", "invest"):
+        investment = action == "invest"
+        if (
+            root != DATA
+            or locked(root)
+            or locked(root.parent / "investment")
+            or (_child and _child.poll() is None)
+        ):
             raise ValueError(
                 "A planning run is already active or this feed is read-only"
             )
-        keys = options().keys()
+        keys = {"seed"} if investment else options().keys()
         if set(body) - {"action"} - keys:
             raise ValueError("Unsupported search option")
-        config = options(**{k: body[k] for k in keys if k in body})
+        if investment:
+            if (
+                type(body.get("seed")) is not int
+                or not 10000 <= body["seed"] <= 9999999
+            ):
+                raise ValueError("Supply a seed between 10000 and 9999999")
+            config = {"seed": body["seed"]}
+            root = root.parent / "investment"
+        else:
+            config = options(**{k: body[k] for k in keys if k in body})
         root.mkdir(parents=True, exist_ok=True)
-        args = [sys.executable, "-u", "-m", "citysim.planning"]
+        args = [
+            sys.executable,
+            "-u",
+            "-m",
+            "citysim.investment" if investment else "citysim.planning",
+        ]
         for k, v in config.items():
             args.extend(("--" + k, str(v)))
         with (root / "process.log").open("ab") as f:

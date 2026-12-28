@@ -18,6 +18,7 @@ namespace Haven
         readonly Geo art=new Geo();
         Mesh preview;
         Material street,overlay,muted,cutaway;
+        MetroSurface surfaceView;
         SlidingDoors doorSet;
         bool previewReady;
         static Vector3 Side(Vector3 v)=>new Vector3(v.z,0,-v.x);
@@ -26,7 +27,8 @@ namespace Haven
 
         void InitModels(Material district)
         {
-            street=district;
+            surfaceView=new MetroSurface(district,Modes);
+            street=surfaceView.outside;
             doorSet=new SlidingDoors(false,MaxFleet*4);
             cutaway=new Material(Resources.Load<Shader>("MetroRail")){enableInstancing=true,renderQueue=3039};
             cutaway.SetFloat("_Opacity",1);
@@ -62,7 +64,7 @@ namespace Haven
             art.Clear();
             if(!line.Broken && line.stops.Length>=2){
                 if(i>=Modes)Viaduct(art,path,i);
-                else MetroGuideway.Build(art,path.profile,path.nodes,path.metres,null,Color(i),true,tiles);
+                else MetroGuideway.Build(art,path.profile,path.nodes,path.metres,null,Color(i),true,tiles,surfaceView.opening);
             }
             for(int k=0;k<line.stops.Length;k++)
             {
@@ -102,6 +104,7 @@ namespace Haven
             art.Write(structures[i]);
             if(i<Modes)
             {
+                surfaceView.Bake(i);
                 art.Clear();
                 if(path.profile!=null)
                     MetroGuideway.Build(art,path.profile,path.nodes,path.metres,null,Color(i),false,tiles);
@@ -206,6 +209,7 @@ namespace Haven
             {
                 RailLine line=Lines[i];
                 if(line.stops.Length==0)continue;
+                if(i<Modes)surfaceView.Draw(camera,i);
                 if(structures[i].vertexCount>0)
                     Graphics.DrawMesh(structures[i],Matrix4x4.identity,street,0,camera);
                 bool visible=selected>=0 && (selected<Modes)==(i<Modes);
@@ -268,6 +272,7 @@ namespace Haven
             if(diagram)UnityEngine.Object.Destroy(diagram);
             if(diagramInk)UnityEngine.Object.Destroy(diagramInk);
             doorSet?.Dispose();
+            surfaceView?.Dispose();
             if(cutaway)UnityEngine.Object.Destroy(cutaway);
             if(overlay)UnityEngine.Object.Destroy(overlay);
             if(muted)UnityEngine.Object.Destroy(muted);

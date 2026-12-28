@@ -655,7 +655,7 @@ namespace Haven
                 float roof=view.heights[tile]+3.5f;
                 // Street-height cameras can pass below the bridge. Above the
                 // beams, clear both the moving stock and the station canopy.
-                if(eye.y>=MetroProfile.Portal-1 && eye.y<17 && (metro.Overhead(tile)||rail.Overhead(tile)))
+                if(eye.y>=MetroProfile.Deck-2 && eye.y<17 && (metro.Overhead(tile)||rail.Overhead(tile)))
                     roof=Max(roof,MetroProfile.Deck+6);
                 if(roof<=floor)continue;
                 float lift=SmoothStep(1,0,InverseLerp(7.85f,margin,edge));

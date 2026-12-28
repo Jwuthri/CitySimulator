@@ -212,6 +212,14 @@ namespace Haven
             for(int active=0;active<n;active++){
                 int i=daily==null?active:daily.BuildingId(active);
                 ref var t=ref map[i];
+                if(region!=null&&daily==null){
+                    var clear=RealRegion.Current.metroClearance;
+                    bool reserved=(t.metroWorks&48)!=0;
+                    if(clear[i]!=reserved){
+                        clear[i]=reserved;
+                        region.Invalidate(i);
+                    }
+                }
                 if(region!=null && t.mapped){
                     if(cached[i]<0)continue;
                     if(!all){
@@ -230,6 +238,7 @@ namespace Haven
                 int code=(int)t.kind*16+t.level;
                 int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
                 if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
+                if(t.kind==Kind.Road)sig^=t.Median<<22;
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;

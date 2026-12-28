@@ -228,6 +228,7 @@ namespace Haven
         {
             bool mapped=tiles[tile].mapped;
             int steps=(enter^2)==exit?12:enter!=exit||Curves.Curved(tiles[tile])?6:mapped?3:1;
+            if(tiles[tile].Median!=0)steps=Max(steps,6);
             if(steps==1&&lane>4){
                 if(Streets.CurbDirection(tiles,tile)==enter)steps=6;
                 else if(Streets.Intersection(Streets.Links(tiles,tile%N,tile/N)))steps=4;

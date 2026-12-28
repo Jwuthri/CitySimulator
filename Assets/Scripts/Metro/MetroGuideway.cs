@@ -16,12 +16,13 @@ namespace Haven
         static float Facing(Vector3 f)=>Atan2(f.x,f.z)*Rad2Deg;
 
         internal static void Build(Geo g,MetroProfile profile,IList<Vector3> points,IList<float> distance,
-            MetroTrack local,Color32 tint,bool surface,Tile[] tiles)
+            MetroTrack local,Color32 tint,bool surface,Tile[] tiles,Geo opening=null)
         {
             if(surface&&profile.Mask==0)return;
             if(surface){
                 tint.a=0;
                 profile.supports.Clear();
+                profile.cuts.Clear();
             }
             int last=points.Count-1;
             Vector3 r=Right(points[1]-points[0]);
@@ -38,19 +39,25 @@ namespace Haven
                 }
                 if(surface){
                     if(Max(a.y,b.y)<MetroProfile.Portal){r=s;continue;}
-                    if(Min(a.y,b.y)<MetroProfile.Portal){
-                        float u=InverseLerp(a.y,b.y,MetroProfile.Portal);
-                        var p=Vector3.Lerp(a,b,u);
+                    if(Min(a.y,b.y)<MetroProfile.Mouth&&Max(a.y,b.y)>=MetroProfile.Mouth){
+                        float u=InverseLerp(a.y,b.y,MetroProfile.Mouth);
+                        var mouth=Vector3.Lerp(a,b,u);
                         var side=Vector3.Lerp(r,s,u).normalized;
                         bool rising=a.y<b.y;
-                        Portal(g,p,Forward(side)*(rising?1:-1),tint);
-                        if(rising){a=p;r=side;start=Lerp(start,end,u);}
-                        else {b=p;s=side;end=Lerp(start,end,u);}
+                        float m=Lerp(start,end,u);
+                        Portal(g,opening,mouth,Forward(side)*(rising?1:-1),tint,profile,m,rising?1:-1);
+                        if(rising)RetainingWall(g,opening,mouth,b,side,s);
+                        else RetainingWall(g,opening,a,mouth,r,side);
+                    }else if(Min(a.y,b.y)>=MetroProfile.Mouth&&Min(a.y,b.y)<5.8f)
+                        RetainingWall(g,opening,a,b,r,s);
+                    if(Min(a.y,b.y)<5.8f&&Max(a.y,b.y)>MetroProfile.Mouth){
+                        var groundA=a;var groundB=b;groundA.y=groundB.y=0;
+                        profile.cuts.Add((groundA,groundB));
                     }
                     var mid=(a+b)*.5f;
                     int x=RoundToInt(mid.x/Grid.Size),z=RoundToInt(mid.z/Grid.Size);
                     if(Grid.Inside(x,z)&&tiles.Length==Grid.Count){
-                        if(start>=nextPier && !Streets.Intersection(Streets.Links(tiles,x,z))){
+                        if(mid.y>=5.85f && start>=nextPier && !profile.Split(Grid.Index(x,z)) && !Streets.Intersection(Streets.Links(tiles,x,z))){
                             var dir=Forward((r+s).normalized);
                             Pier(g,mid,dir,tint);
                             mid.y=0;
@@ -139,32 +146,96 @@ namespace Haven
             g.origin=default;g.yaw=0;
         }
 
-        // The covered approach conceals the part of the descent that occupies
-        // the street clearance envelope. A full carriage fits inside the hood.
-        static void Portal(Geo g,Vector3 p,Vector3 forward,Color32 paint)
+        // On the approach the bridge beams give way to a solid abutment,
+        // then to the inside faces of a cutting with a continuous guardrail.
+        static void RetainingWall(Geo g,Geo opening,Vector3 a,Vector3 b,Vector3 r,Vector3 s)
+        {
+            if(Min(a.y,b.y)<.7f){
+                var u=a;var v=b;u.y=v.y=.15f;
+                opening.Quad(u-r*4.19f,v-s*4.19f,v+s*4.19f,u+r*4.19f,Dark);
+            }
+            for(int sign=-1;sign<=1;sign+=2){
+                Vector3 footA=a+r*(sign*4.18f),footB=b+s*(sign*4.18f);
+                Vector3 highA=footA,highB=footB;
+                highA.y=Max(.42f,a.y+.12f);highB.y=Max(.42f,b.y+.12f);
+                footA.y=Min(-.16f,a.y-.45f);footB.y=Min(-.16f,b.y-.45f);
+                Vector3 up=Vector3.up;
+                // Darker concrete near the ballast, precast coping above.
+                if(sign<0){
+                    (footA,footB)=(footB,footA);
+                    (highA,highB)=(highB,highA);
+                }
+                g.Quad(footA,footB,highB,highA,Ballast,Ballast,Concrete,Concrete);
+                g.Quad(footB,footA,highA,highB,Iron,Iron,Concrete,Concrete);
+                g.Beam(highA,highB,.34f,Concrete);
+                for(int rail=1;rail<=2;rail++)
+                    g.Beam(highA+up*(.46f*rail),highB+up*(.46f*rail),.075f,Iron);
+                int posts=Max(1,CeilToInt((highA-highB).magnitude/2.45f));
+                for(int j=0;j<posts;j++){
+                    var p=Vector3.Lerp(highA,highB,j/(float)posts);
+                    g.Beam(p,p+up*.94f,.083f,Iron);
+                }
+                g.Beam(footA,highA,.15f,Steel);
+            }
+        }
+
+        // Local +Z faces daylight. The arch springs from the retaining
+        // walls. Its lining follows the same vertical curve as the wheels.
+        static void Portal(Geo g,Geo opening,Vector3 p,Vector3 forward,Color32 paint,MetroProfile profile,float m,int sign)
         {
             g.origin=p;g.yaw=Facing(forward);
-            g.Box(0,2.73f,-6,9,9.12f,.52f,Dark);
-            for(int i=-3;i<=3;i++)g.Box(i*1.12f,2.68f,-6.36f,.16f,8.77f,.23f,Iron);
-            g.Box(0,7.35f,1,9.58f,.46f,15,Iron);
-            g.Box(0,7.58f,1,8.96f,.12f,14.68f,Concrete);
-            g.Box(0,6.99f,8.41f,9.17f,.39f,.36f,paint);
-            g.Box(0,6.63f,8.35f,7.52f,.18f,.22f,Light);
-            g.Box(0,-1.64f,1,9.2f,.51f,15,Iron);
-            for(int side=-1;side<=1;side+=2){
-                float x=4.44f*side;
-                g.Box(x,2.83f,1,.31f,8.74f,15,Iron);
-                for(int j=-2;j<=2;j++){
-                    float z=1+j*3.6f;
-                    g.Box(x,2.83f,z,.64f,8.81f,.46f,Concrete);
-                    if(j<2){
-                        g.Box(x+side*.18f,3.74f,z+1.8f,.18f,3.76f,2.96f,Dark);
-                        for(int n=-3;n<=3;n++)
-                            g.Box(x+side*.32f,3.74f+n*.47f,z+1.8f,.21f,.14f,2.86f,Iron);
-                    }
+            const float half=4.11f,depth=11;
+            // Continue the excavation behind the arch. Otherwise a flat
+            // sliver of pavement appears across the top of the entrance.
+            var edge=Right(forward)*4.14f;
+            var lip=new Vector3(p.x,.15f,p.z)+forward*.1f;
+            var back=lip-forward*depth;
+            opening.Quad(back-edge,lip-edge,lip+edge,back+edge,Dark);
+            var shadow=C(0x101b21);var stone=C(0xacaeaa);
+            float Roof(float x)=>3.66f+1.32f*Sqrt(Max(0,1-x*x/(half*half)));
+            float Drop(float z)=>profile.Height(m+z*sign)-p.y;
+            Vector3 At(float x,float z)=>new Vector3(x,Roof(x)+Drop(z),z);
+            // Deep reveals, cast voussoirs and concrete cap. Grade drops
+            // away behind the face, leaving a low, planted earth cover.
+            for(int j=0;j<18;j++){
+                float a=half*Cos(j*PI/18),b=half*Cos((j+1)*PI/18);
+                var u=At(a,0);var v=At(b,0);
+                var o=u+new Vector3(a*.09f,.53f,0);
+                var q=v+new Vector3(b*.09f,.53f,0);
+                g.Quad(u,o,q,v,j%2==0?Concrete:stone);
+                g.Beam(u,v,.14f,Iron);
+                g.Beam(o,q,.13f,Concrete);
+                for(int k=0;k<4;k++){
+                    float z=-depth*k/4,w=-depth*(k+1)/4;
+                    g.Quad(At(a,z),At(b,z),At(b,w),At(a,w),k==0?Iron:shadow);
+                    var l=At(a,z)+new Vector3(a*.09f,.53f,0);
+                    var h=At(b,z)+new Vector3(b*.09f,.53f,0);
+                    var x=At(a,w)+new Vector3(a*.09f,.53f,0);
+                    var y=At(b,w)+new Vector3(b*.09f,.53f,0);
+                    g.Quad(l,x,y,h,k==0?stone:C(0x718367));
                 }
-                g.Box(x+side*.28f,1.36f,1,.22f,.23f,14.7f,paint);
-                g.Box(x+side*.28f,-.98f,1,.22f,.41f,14.7f,Concrete);
+            }
+            // Recess the dark end behind the crest. A full car fits past
+            // the opening before the city renderer stops submitting it.
+            g.Box(0,Drop(-depth)+2,-depth,8.56f,6,.25f,shadow);
+            for(int side=-1;side<=1;side+=2){
+                float x=side*4.28f;
+                g.Box(x,1.86f,0,.43f,4.44f,.74f,Concrete);
+                g.Box(x,3.66f,0,.62f,.29f,.98f,stone);
+                g.Box(x,3.39f,.44f,.53f,.19f,.2f,paint);
+                g.Box(x,1.21f,.42f,.49f,1.61f,.22f,Iron);
+                for(int k=0;k<4;k++)
+                    g.Box(x,1.78f-k*.36f,.55f,.44f,.14f,.04f,C(0xfad071));
+                for(int k=0;k<4;k++){
+                    float z=-depth*k/4,w=-depth*(k+1)/4;
+                    var l=new Vector3(x,Drop(z)+1.65f,z);
+                    var h=new Vector3(x,Drop(w)+1.65f,w);
+                    var wall=Vector3.up*2.37f;
+                    g.Quad(l-wall,l+wall,h+wall,h-wall,shadow);
+                    g.Quad(l-wall,h-wall,h+wall,l+wall,Iron);
+                    var lamp=new Vector3(-.29f*side,1.66f,0);
+                    g.Beam(l+lamp,Vector3.Lerp(l,h,.54f)+lamp,.103f,Light);
+                }
             }
             g.origin=default;g.yaw=0;
         }

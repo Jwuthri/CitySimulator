@@ -83,7 +83,7 @@ namespace Haven
                         continue;
                     }
                 }
-                int samples=enter!=exit?12:Curves.Curved(sim.Tiles[tile])||sim.Tiles[tile].mapped?5:1;
+                int samples=enter!=exit?12:Curves.Curved(sim.Tiles[tile])||sim.Tiles[tile].mapped||sim.Tiles[tile].Median!=0?5:1;
                 for(int j=0;j<=samples;j++){
                     Curves.Sample(sim.Tiles,tile,enter,exit,Lerp(start,end,(float)j/samples),1.74f,out var p,out _);
                     route.Add(p);

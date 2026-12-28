@@ -212,6 +212,7 @@ namespace Haven
             Array.Clear(sim.MetroHeadways,0,LineCount);
             Array.Clear(sim.MetroAccess,0,sim.MetroAccess.Length);
             for(int id=0;id<tiles.Length;id++){
+                tiles[id].metroWorks&=0xec;
                 if(tiles[id].metroMask!=0 || tiles[id].metroStop){
                     tiles[id].metroMask=0;
                     tiles[id].metroStop=false;
@@ -228,13 +229,14 @@ namespace Haven
 
                 // A new street or footbridge can alter catchments without
                 // moving any platforms. Keep the baked spline in that case.
-                bool same=l.track!=null && l.track.Profile.Mask==l.elevated && l.track.Keys.Length==l.stops.Length;
+                bool same=l.elevated==0&&l.track!=null && l.track.Profile.Mask==l.elevated && l.track.Keys.Length==l.stops.Length;
                 for(int j=0;same&&j<l.stops.Length;j++)
                     same=l.track.Points[l.track.Keys[j]]==Center(l.stops[j]);
                 if(!same){
                     l.track=Track(l.stops,l.elevated);
                     l.elevated=l.track.Profile.Mask;
                 }
+                l.track.Profile.Publish(tiles,0);
                 sim.State.MetroCost+=l.Cost;
                 sim.MetroHeadways[index]=l.Headway;
                 Reach(index);
@@ -313,7 +315,8 @@ namespace Haven
                     Line(1,104,135,113,125,113,115);
                     break;
                 default:
-                    Line(0,39,58,47,58,54,58,61,60,74,58,81,58);
+                    // One more lot of runout before the next cross street.
+                    Line(0,39,58,46,58,54,58,61,60,74,58,81,58);
                     Line(1,44,66,54,66,54,58,53,50);
                     Lines[0].elevated=0b000011;
                     break;

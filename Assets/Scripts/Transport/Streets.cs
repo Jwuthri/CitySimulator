@@ -115,7 +115,7 @@ namespace Haven
         internal static int CurbDirection(Tile[] map,int tile){
             ref var t=ref map[tile];
             if(t.kind!=Kind.Road || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
-               t.metroStop || Curves.Curved(t))return -1;
+               t.metroStop || t.Median!=0 || Curves.Curved(t))return -1;
             int x=tile%Grid.N,z=tile/Grid.N,mask=Links(map,x,z);
             if(mask!=(N|S) && mask!=(E|W))return -1;
             int drives=Driveways(map,x,z);
@@ -129,6 +129,31 @@ namespace Haven
             // Three or more arms.
             int rest = mask & (mask - 1);
             return (rest & (rest - 1)) != 0;
+        }
+
+        // The same smooth tapers drive asphalt, routed traffic and sidewalks.
+        internal static float Split(int mask,float u)
+            =>SmoothStep(mask&1,(mask>>1)&1,u);
+
+        static void MedianRoad(Geo g,int mask,int design)
+        {
+            for(int k=0;k<8;k++){
+                float z=k*2-8;
+                float f=Split(mask,k/8f),t=Split(mask,(k+1)/8f);
+                for(int side=-1;side<=1;side+=2){
+                    float a=side*Lerp(1.8f,5.85f,f),b=side*Lerp(1.8f,5.85f,t);
+                    float w=Lerp(1.8f,1.43f,f),v=Lerp(1.8f,1.43f,t);
+                    LaneStrip(g,new Vector3(a-w,Surface,z),new Vector3(b-v,Surface,z+2),
+                        new Vector3(b+v,Surface,z+2),new Vector3(a+w,Surface,z),false,false,design);
+                    if(g.low)continue;
+                    var p=new Vector3(a+side*w,.105f,z);var q=new Vector3(b+side*v,.105f,z+2);
+                    g.Beam(p,q,.145f,Curb);
+                    var toward=Vector3.right*side*.26f;
+                    g.Beam(p-toward,q-toward,.071f,Line);
+                    p.x=a-side*(w-.12f);q.x=b-side*(v-.12f);
+                    g.Beam(p,q,.067f,Median);
+                }
+            }
         }
 
         public static void Draw(Geo g, Tile[] map, int x, int z)
@@ -161,6 +186,7 @@ namespace Haven
             if (straight)
             {
                 g.yaw = mask == (N|S) ? 0 : 90;
+                if(tile.Median!=0){MedianRoad(g,tile.Median,tile.design);g.yaw=yaw;return;}
                 LaneStrip(g,-8,tile.design);
                 int curb=CurbDirection(map,Grid.Index(x,z));
                 if(curb>=0){

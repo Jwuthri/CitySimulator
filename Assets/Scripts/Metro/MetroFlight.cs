@@ -26,6 +26,13 @@ namespace Haven
                     if((metro.RollingStock.Items[i].Position.y>=MetroProfile.Portal)==outside)n++;
                 return n;
             }
+            // Position a real scheduled train on its outbound approach.
+            void Outbound(int network,float fraction){
+                var service=passengers.lines[network];
+                float departure=service.arrival[1]+service.dwell[1];
+                float minute=Mathf.Lerp(departure,service.arrival[2],fraction);
+                localTime=(minute+Mathf.Floor((480-minute)/service.period)*service.period)/60;
+            }
             rate=0;localTime=8;
             var m=metro.Lines[0];
             Frame(m.stops[1],106,20,66,7);
@@ -50,13 +57,30 @@ namespace Haven
             Frame(m.stops[1],106,20,66,7);
             yield return photo("MetroRestored");
             Check(Visible(true)>0&&Visible(false)==0,"closing planner changed exposed service");
+            hideUI=true;
+            Outbound(Passengers.M,.365f);
+            Frame(m.stops[1]+2,56,33,75,2);
+            yield return photo("StreetRamp");
+            Check(Visible(true)>0&&Visible(false)==0,"coach visibility on ramp");
+            Frame(m.stops[1]+3,82,24,40,1);
+            yield return photo("StreetPortal");
+            hideUI=false;
 
             Begin(true,null,false,5);rate=0;
             var s=rail.Lines[0];
             Check(!s.Elevated(0)&&s.Elevated(1)&&!s.Elevated(2),"Paris S1 levels");
             Frame(s.stops[1],28,41,168,7);
             yield return photo("ParisElevated");
+            hideUI=true;
+            Outbound(Passengers.S,.205f);
+            Frame(s.stops[1],28,31,84,3);
+            focus=goal=focus+new Vector3(41,0,16);PlaceCamera();
+            yield return photo("ParisRamp");
+            angle=goalAngle=63;tilt=goalTilt=23;distance=goalDistance=48;PlaceCamera();
+            yield return photo("ParisPortal");
+            hideUI=false;localTime=7.92f;
             // Regression view for the diagonal crossing through two apartment blocks.
+            angle=goalAngle=28;tilt=goalTilt=41;distance=goalDistance=168;
             int stop=s.stops[2];
             focus=goal=Grid.Pos(stop%Grid.N,stop/Grid.N)+Vector3.up*7;
             PlaceCamera();view.Rebuild(true);

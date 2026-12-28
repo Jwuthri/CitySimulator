@@ -27,6 +27,7 @@ namespace Haven
         public readonly string[] streets=new string[Count];
         public readonly Vector2[] centers=new Vector2[Count];
         public readonly float[] heights=new float[Count];
+        internal readonly bool[] metroClearance=new bool[Count];
         public readonly List<MapFeature>[] regions=new List<MapFeature>[Chunks];
         readonly byte[] coast;
         internal byte[] CoastField=>coast;

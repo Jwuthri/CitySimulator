@@ -210,6 +210,11 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path == "/investment":
+                    from ..investment.report import page
+
+                    body = page().encode()
+                    mimetype = "text/html; charset=utf-8"
                 elif url.path in ("/control", "/control.js", "/control.css"):
                     filename, mimetype = {
                         "/control": ("control.html", "text/html"),
@@ -218,11 +223,13 @@ def serve(network, port=8765, launch=False):
                     }[url.path]
                     body = (Path(__file__).parent.parent / "planning" / filename).read_bytes()
                     mimetype += "; charset=utf-8"
-                elif url.path in ("/control-data", "/control-map", "/control-person"):
+                elif url.path in ("/control-data", "/control-map", "/control-person", "/investment-data"):
                     from ..planning.viewer import geography, person, status
 
                     args = {k: v[0] for k, v in parse_qs(url.query).items()}
-                    if url.path == "/control-map":
+                    if url.path == "/investment-data":
+                        payload = status(root / "investment", network.meta["sha256"], args)
+                    elif url.path == "/control-map":
                         payload = geography(root)
                     elif url.path == "/control-person":
                         payload = person(root / "planning", args)

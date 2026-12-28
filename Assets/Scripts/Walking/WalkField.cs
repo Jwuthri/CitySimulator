@@ -168,7 +168,7 @@ namespace Haven
                 }
                 return;
             }
-            if(t.busMask!=0||t.metroStop)return;
+            if(t.busMask!=0||t.metroStop||t.Median!=0)return;
             int drives=Streets.Driveways(map,x,z);
             int curb=Streets.CurbDirection(map,id);
             if(curb>=0){

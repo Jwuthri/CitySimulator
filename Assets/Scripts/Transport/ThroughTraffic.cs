@@ -60,7 +60,7 @@ namespace Haven
                     turn=RandomInt(4);
                     while((exits&(1<<turn))==0)turn=(turn+1)&3;
                 }
-                int steps=turn==incoming&&!Curves.Curved(tiles[cell])?1:8;
+                int steps=turn==incoming&&!Curves.Curved(tiles[cell])&&tiles[cell].Median==0?1:8;
                 for(int j=i==0?0:1;j<=steps;j++){
                     Curves.Sample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _);
                     trip.Point(point);

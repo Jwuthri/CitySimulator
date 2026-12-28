@@ -117,6 +117,7 @@ namespace Haven
         public void Refresh()
         {
             railClearance.Clear();
+            for(int id=0;id<tiles.Length;id++)tiles[id].metroWorks&=0x13;
             var metros=new int[Modes][];
             var trains=new int[Modes][];
             int[] minutes=new int[LineCount];
@@ -134,6 +135,7 @@ namespace Haven
                     if(!line.Broken && line.stops.Length>=2){
                         path.profile=Profile(path,line.stops.Length,line.elevated);
                         line.elevated=path.profile.Mask;
+                        path.profile.Publish(tiles,2);
                     }
                     foreach(int stop in line.stops)railClearance.Add(stop);
                 }else if(!line.Broken&&line.stops.Length>=2){

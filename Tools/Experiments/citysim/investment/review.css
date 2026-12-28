@@ -1,0 +1,249 @@
+.tools {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.tools label {
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tools input {
+  accent-color: #09816e;
+}
+#status {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: auto;
+}
+#notice:not(:empty) {
+  background: var(--mint);
+  padding: 12px 18px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+}
+.overview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.overview .panel {
+  padding: 23px 26px;
+}
+.overview h2 {
+  font-size: 33px;
+  margin: 4px 0 16px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+.overview h2 span {
+  font-size: 14px;
+  font-weight: 490;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.money {
+  background: #102f41;
+  color: white;
+  border: 0;
+}
+.money :is(h2 span, p, small) {
+  color: #b6d6dd;
+}
+.money small {
+  color: #8ae6ce;
+}
+.money h2 {
+  margin-bottom: 22px;
+}
+.band {
+  display: flex;
+  gap: 3px;
+  height: 14px;
+  overflow: hidden;
+  background: #355467;
+  border-radius: 4px;
+  margin: 10px 0 16px;
+}
+.band i {
+  display: block;
+}
+.band i:first-child {
+  background: #73b8fe;
+}
+.band i:nth-child(2) {
+  background: #63e2bf;
+}
+.balances {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  gap: 6px;
+}
+.balances span {
+  display: block;
+  color: #b6d6dd;
+  font-size: 12px;
+}
+.balances b {
+  font-size: 19px;
+  font-weight: 590;
+}
+.balances div:nth-child(1) b {
+  color: #95ccff;
+}
+.balances div:nth-child(2) b {
+  color: #80efd1;
+}
+#decision {
+  background: #e1f3ee;
+  color: #174f47;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+#decision.warning {
+  background: #ffedd9;
+  color: #7f411c;
+}
+#impact .row {
+  gap: 8px;
+  margin-top: 9px;
+  font-size: 13px;
+}
+#impact .row span {
+  min-width: 84px;
+}
+#impact .row b {
+  min-width: 62px;
+  text-align: right;
+}
+.meter {
+  background: #edf2f4;
+  height: 10px;
+  flex: 1;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.meter i {
+  background: #419bef;
+  display: block;
+  height: 100%;
+}
+.meter.add i {
+  background: #0a987c;
+}
+#impact p {
+  margin-top: 12px;
+  font-size: 12px;
+}
+#content h3:not(:first-child) {
+  margin-top: 24px;
+}
+#content details {
+  border-top: 1px solid var(--rule);
+  margin-top: 18px;
+  padding: 17px 0 0;
+}
+#content summary {
+  cursor: pointer;
+  font-weight: 630;
+}
+#content .row {
+  flex-wrap: wrap;
+}
+#content a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#content .note {
+  border-left: 3px solid #60c9b2;
+  background: #f2f9f7;
+  padding: 10px 15px;
+  margin: 16px 0;
+}
+#content .first {
+  text-align: left;
+}
+#content tr.breakdown td {
+  text-align: left;
+  white-space: normal;
+  padding: 18px;
+  background: #f7fafb;
+}
+#content .sub {
+  font-weight: 450;
+  font-size: 12px;
+  display: block;
+  color: var(--muted);
+}
+#content .source {
+  margin: 16px 0;
+}
+#content .tag {
+  font-size: 11px;
+  color: var(--teal);
+  background: var(--mint);
+  display: inline-block;
+  border-radius: 6px;
+  padding: 3px 6px;
+  margin-left: 7px;
+}
+#content .chip {
+  padding: 6px 10px;
+  background: #ecf3f5;
+  font-size: 12px;
+  border-radius: 7px;
+}
+.totals {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+#content .bar {
+  display: inline-block;
+  height: 7px;
+  background: #64b8a7;
+  border-radius: 1px;
+  vertical-align: middle;
+  margin-right: 12px;
+}
+@media (max-width: 790px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .overview .panel {
+    padding: 18px;
+  }
+  .tools {
+    justify-content: space-between;
+    gap: 9px;
+  }
+  #status {
+    margin: 0;
+  }
+  #content td,
+  #content th {
+    padding: 10px 6px;
+  }
+  .overview h2 {
+    font-size: 28px;
+  }
+  nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: grid;
+  }
+  #content .bar {
+    display: none;
+  }
+  .balances b {
+    font-size: 16px;
+  }
+  header .frame {
+    gap: 10px;
+  }
+}

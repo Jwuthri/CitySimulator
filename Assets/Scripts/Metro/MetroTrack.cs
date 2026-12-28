@@ -33,6 +33,9 @@ namespace Haven
                 var before=(stops[j]-stops[j-1]).normalized;
                 var after=(stops[j+1]-stops[j]).normalized;
                 tangent[j]=((before+after)*.5f);
+                // Keep the ramp centred between its two traffic lanes.
+                if(((elevated>>j)^(elevated>>(j-1)))%2!=0)tangent[j]=before;
+                else if(((elevated>>j)^(elevated>>(j+1)))%2!=0)tangent[j]=after;
             }
 
             var path=new List<Vector3>{stops[0]};

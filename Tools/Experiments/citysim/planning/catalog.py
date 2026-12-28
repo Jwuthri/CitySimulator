@@ -29,7 +29,7 @@ def route_shape(n, plan, i):
     ]
 
 
-def catalog(n, plans, proposals):
+def catalog(n, plans, proposals, limits=LIMITS):
     cap = capacities(n, {})
     rejects = np.zeros(len(cap), "i8")
     use = np.zeros(len(cap), "i8")
@@ -70,7 +70,7 @@ def catalog(n, plans, proposals):
                 "site": s,
             }
         )
-    for mode, limit in LIMITS.items():
+    for mode, limit in limits.items():
         lines = [
             r
             for r in n.routes

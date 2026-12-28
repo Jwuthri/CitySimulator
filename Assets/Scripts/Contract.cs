@@ -19,6 +19,9 @@ namespace Haven
         public int group;
         public int busMask, riders, metroMask, jobs;
         public bool metroStop;
+        // Each operator owns two lane taper bits and one planting exclusion.
+        [System.NonSerialized] internal byte metroWorks;
+        internal int Median=>(metroWorks|metroWorks>>2)&3;
         public bool mapped; // OSM parcel and infrastructure
         public int design, income, build; // catalog choice, housing tier, remaining construction days
         public int lotParent; // zero for a primary address, otherwise address + 1

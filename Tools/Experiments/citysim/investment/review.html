@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paris · Investment review</title>
+<link rel="icon" href="data:,">
+<style>/* style */</style>
+<header>
+  <div class="frame row"><a class="brand" href="/control"><span>↗</span>Tidehaven <em>/</em> Control center</a>
+  <a href="/control">Commute lab</a><a href="/rail">Rail agents</a></div>
+</header>
+<main class="frame">
+  <div class="hero row">
+    <div class="grow"><small>Île-de-France &nbsp; / &nbsp; €500M programme</small>
+    <h1>Costs &amp; reinvestment</h1>
+    <p>Reprice the €348M plan and test how to invest up to €152M more.</p></div>
+    <div class="buttons"><select id="archive" aria-label="Validation study" hidden></select>
+    <button id="start" class="primary" hidden>New validation</button></div>
+  </div>
+  <div id="notice" role="status">Loading local study…</div>
+  <div id="study" hidden>
+    <div class="row tools">
+      <select id="package" aria-label="Extension"></select>
+      <label><input id="overrun" type="checkbox"> Test cost overruns</label>
+      <div id="status"></div>
+    </div>
+    <div class="overview">
+      <section class="panel money" id="budget"></section>
+      <section class="panel" id="impact"></section>
+    </div>
+    <div id="decision"></div>
+    <nav aria-label="Investment review">
+      <button data-tab="projects" class="on">Investments</button><button data-tab="tests">Scenario checks</button>
+      <button data-tab="search">Agent results</button><button data-tab="prices">Cost sources</button>
+    </nav>
+    <section id="content" class="panel"></section>
+    <footer id="meta"></footer>
+  </div>
+</main>
+<dialog id="rerun"><form id="settings">
+  <h2>New validation</h2>
+  <p>Keep the same nine projects and cost assumptions. Rerun the search and draw 16 stress tests with a new seed. Previous runs stay in the archive.</p>
+  <label>Random seed <input type="number" id="seed" min="10000" max="9999999" required></label>
+  <div class="buttons"><button class="primary">Run experiment</button><button type="button" id="cancel">Cancel</button></div>
+</form></dialog>
+<script id="data" type="application/json"><!-- data --></script>
+<script>/* viewer */</script>
+</html>

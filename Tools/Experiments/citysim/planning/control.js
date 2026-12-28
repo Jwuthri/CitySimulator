@@ -897,6 +897,9 @@ function economy(p) {
       " together frees " +
       eur(p.cost - alt.cost) +
       ". The agents tested this after selection because each project individually contributed less than 0.1% of weekday savings. The comparison reuses the same scenarios. It is exploratory.</p>" +
+      (state.id === "20261227-223336-e41d47" && !snapshot
+        ? '<p><a href="/investment">Review real costs and new tests of this plan →</a></p>'
+        : "") +
       (alt.uncertainty
         ? "<p>Stress mean " +
           signed(alt.uncertainty.mean) +

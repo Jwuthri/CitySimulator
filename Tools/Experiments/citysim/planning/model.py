@@ -14,7 +14,7 @@ from ..gtfs.choices import WALK
 from ..rail.engine import RailLab
 from ..rail.sites import networks
 from . import BUDGET, DATA
-from .catalog import budget_of, catalog
+from .catalog import LIMITS, budget_of, catalog
 from .preparation import prepare_stops, skeleton
 from .timetable import board, booking, compile_bank
 
@@ -116,7 +116,9 @@ def raw_results(arrays, depart):
 
 
 class Model:
-    def __init__(self, n, folder=DATA, workers=4, log=print):
+    def __init__(
+        self, n, folder=DATA, workers=4, log=print, limits=LIMITS, include_stations=True
+    ):
         self.n = n
         self.folder = Path(folder)
         self.log = log
@@ -138,10 +140,15 @@ class Model:
             am.requests[self.pm_ids, :4], pm.requests[:, [1, 0, 3, 2]]
         ):
             raise ValueError("Return cohort mismatch")
-        proposals, changed = prepare_stops(lab, self.folder, workers, log)
+        proposals, changed = (
+            prepare_stops(lab, self.folder, workers, log)
+            if include_stations
+            else ([], {})
+        )
         log("Locating repeated boarding failures and designing projects")
-        self.projects = catalog(n, self.plans, proposals)
+        self.projects = catalog(n, self.plans, proposals, limits)
         self.library = {p["id"]: p for p in self.projects}
+        self.include_stations = include_stations
         self.templates = []
         for j, p in enumerate(self.plans):
             base = skeleton(n, p.graph, p.offsets, p.legs, p.arrivals)
@@ -164,6 +171,8 @@ class Model:
     def prepare(self, case):
         key = (case["date"], case["rain"])
         if key in self.banks:
+            if (key, 0, case["buffer"]) not in self.base_book:
+                self._book(key, case)
             return
         self.log(f"Compiling {case['date']} · {case['label']}")
         if key[0] == self.day:
@@ -173,14 +182,17 @@ class Model:
                 SimpleNamespace(graph=connections(self.n, {**p.meta, "day": key[0]}))
                 for p in self.plans
             ]
-            tracks, _ = networks(self.n, plans)
+            tracks = networks(self.n, plans)[0] if self.include_stations else []
         self.banks[key] = [
             compile_bank(self.n, p, self.projects, tracks, j, key[1])
             for j, p in enumerate(plans)
         ]
+        self._book(key, case)
+
+    def _book(self, key, case):
         for j, p in enumerate(self.plans):
             bank = self.banks[key][j]
-            self.base_book[key, j] = booking(
+            self.base_book[key, j, case["buffer"]] = booking(
                 bank,
                 self.templates[j][None],
                 p.requests[:, 4],
@@ -217,7 +229,7 @@ class Model:
         for j, p in enumerate(self.plans):
             bank = self.banks[key][j]
             depart = p.requests[:, 4]
-            info = self.base_book[key, j]
+            info = self.base_book[key, j, case["buffer"]]
             if chosen.any():
                 info = booking(
                     bank,

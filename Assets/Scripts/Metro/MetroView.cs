@@ -11,6 +11,7 @@ namespace Haven
     public sealed partial class MetroNetwork
     {
         Material street,active,background,high,ghost,marker;
+        MetroSurface surfaceView;
         Mesh entrances,proposal;
         SlidingDoors doorSet;
         readonly Geo form=new Geo();
@@ -25,7 +26,8 @@ namespace Haven
         static float Facing(Vector3 forward)=>Atan2(forward.x,forward.z)*Rad2Deg;
         void InitView(Material material)
         {
-            street=material;
+            surfaceView=new MetroSurface(material,LineCount);
+            street=surfaceView.outside;
             doorSet=new SlidingDoors(true,MetroTrack.MaxTrains*3);
             var shader=Resources.Load<Shader>("MetroRail");
             Material Ink(int queue,float opacity,bool solid){
@@ -63,7 +65,7 @@ namespace Haven
         {
             var t=Lines[index].track;
             Color32 tint=Color(index);
-            MetroGuideway.Build(form,t.Profile,t.Points,t.Distance,t,tint,surface,tiles);
+            MetroGuideway.Build(form,t.Profile,t.Points,t.Distance,t,tint,surface,tiles,surfaceView.opening);
             for(int j=0;j<t.Keys.Length;j++)
             {
                 if(surface&&!t.Profile.Elevated(j))continue;
@@ -128,6 +130,7 @@ namespace Haven
                 form.Write(beds[i]);
                 form.Clear();
                 if(Lines[i].Active&&Lines[i].elevated!=0)BedMesh(i,true);
+                surfaceView.Bake(i);
                 form.Write(viaducts[i]);
             }
             form.Clear();
@@ -270,6 +273,7 @@ namespace Haven
                 if(l.Active && (overlay || l.elevated!=0))
                 {
                     if(!havePlanes){GeometryUtility.CalculateFrustumPlanes(cam,planes);havePlanes=true;}
+                    surfaceView.Draw(cam,i);
                     if(viaducts[i].vertexCount>0)Graphics.DrawMesh(viaducts[i],Matrix4x4.identity,street,0,cam);
                     if(!overlay){Trains(cam,i,Vector3.zero,street);continue;}
                     // Explode the cutaway vertically around the chosen route so
@@ -304,6 +308,7 @@ namespace Haven
             if(street==null)return;
             foreach(var array in new[]{beds,viaducts,cab,car,badges})foreach(var mesh in array)Object.Destroy(mesh);
             doorSet?.Dispose();
+            surfaceView?.Dispose();
             Object.Destroy(entrances);Object.Destroy(proposal);
             Object.Destroy(active);Object.Destroy(background);Object.Destroy(high);
             Object.Destroy(ghost);Object.Destroy(marker);

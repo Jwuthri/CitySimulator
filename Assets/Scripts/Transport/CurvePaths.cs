@@ -67,6 +67,10 @@ namespace Haven
             }
             else
             {
+                if(road.Median!=0&&incoming==outgoing&&lane>0){
+                    float shift=Streets.Split(road.Median,incoming<2?u:1-u);
+                    lane=Lerp(lane,lane>4?7.64f:5.85f,shift);
+                }
                 if(lane>4 && incoming==outgoing && Streets.CurbDirection(map,tile)==incoming)
                     lane+=1.89f*SmoothStep(0,1,InverseLerp(0,.27f,Min(u,1-u)));
                 if(lane>4 && Streets.Intersection(Streets.Links(map,tile%Grid.N,tile/Grid.N)))
