@@ -15,6 +15,7 @@ namespace Haven
         static bool CanStyle(Tile t)=>Architecture.StreetKit&&!t.mapped && t.build==0 && !Catalog.ForSale(t) &&
             !Architecture.RegionalHome(t,Bay.World) && (Zoned(t.kind)||t.kind==Kind.School||t.kind==Kind.Clinic);
         int finishLot=-1,compareLot=-1;
+        int finishTurns;
         bool Styling=>panel==Panel.Inspect&&profile==ProfilePage.Architecture&&
             selected>=0&&selected==finishLot&&detail<0&&CanEdit(selected)&&CanStyle(tiles[selected]);
         static readonly string[] WallNames={"Auto","Limestone","Clay","Ash","Sand","Umber","Chalk"};
@@ -26,6 +27,7 @@ namespace Haven
 
         void ResetProfile(){
             profile=ProfilePage.Facts;
+            finishTurns=0;
             finishLot=-1;compareStyle=false;draftStyle=default;
         }
         void RefreshFinish(){
@@ -65,7 +67,7 @@ namespace Haven
             if(t.mapped)return city+"   ·   Surveyed outline";
             if(Architecture.RegionalHome(t,Bay.World))return city+"   ·   Regional housing";
             if(Catalog.Mixed(t))return "Shophouse   ·   Two uses";
-            if(t.parcel.Active)return "Curved lot   ·   "+t.LandSize;
+            if(t.parcel.Active)return "Parcel   ·   "+t.LandSize;
             if(t.wings.Custom)return "Site plan   ·   "+t.wings.Count+" wings";
             if(Architecture.CanFinish(t)&&Architecture.Civic(t))return t.kind==Kind.School?"School campus":"Medical centre";
             if(t.kind==Kind.Homes&&Architecture.CanFinish(t)&&!Architecture.CustomModel(t)&&Architecture.InteriorModelLevel(t)<=2)return "Garden house";
@@ -104,7 +106,7 @@ namespace Haven
                     LocalView(i);return;
                 }
             }
-            string status=t.build>0?t.build+" construction days remaining":!t.connected?(t.parcel.Active?"Restore the original curved street":"Connect to a road within two lots"):
+            string status=t.build>0?t.build+" construction days remaining":!t.connected?(t.parcel.Active?"Restore the frontage road":"Connect to a road within two lots"):
                 !t.power?"Local power supply is short":!t.water?"Local water supply is short":zoned&&!t.mapped?DevelopmentText(t):"Connected to local services";
             Txt(R(x,y+228,306,32),status,14,t.connected&&t.power&&t.water?Mint:Gold,true);
             if(Button(R(x,y+269,148,36),"Locate"))GoToLot(selected,Max(96,view.heights[selected]*2));
@@ -146,6 +148,24 @@ namespace Haven
             draftStyle.top=Band("Top",draftStyle.top,2);
             draftStyle.middle=Band("Middle",draftStyle.middle,3);
             draftStyle.ground=Band("Ground",draftStyle.ground,1);
+        }
+
+        void FinishPreview(float x,float y,Tile t){
+            if(!compareStyle)t.style=draftStyle;
+            LotCard(R(x,y,351,148));
+            Fill(R(x+12,y+11,133,126),Recess,8);
+            if(Event.current.type==EventType.Repaint){
+                var picture=cards.Study(t,finishTurns,StyleSeed(selected%N,selected/N));
+                GUI.DrawTexture(R(x+16,y+14,125,120),picture,ScaleMode.ScaleToFit,true);
+            }
+            string kit=cards.StudyKit;
+            Txt(R(x+159,y+11,180,22),kit!=null?"MODULAR MODEL":"LOCAL MODEL",11,Gold,true);
+            Txt(R(x+159,y+38,187,24),kit??(t.wings.Custom?"Custom wings":"Custom geometry"),14,White,true);
+            string info=kit!=null?"Wall and trim finishes":(t.style.bands&63)!=0?"Custom window layout":t.style.roof!=RoofStyle.Auto?"Custom roof profile":"Original architecture";
+            Txt(R(x+159,y+65,184,22),info,13,Pearl);
+            if(Sym(R(x+158,y+99,42,32),26,"Turn left"))finishTurns=(finishTurns+7)%8;
+            if(Sym(R(x+207,y+99,42,32),36,"Turn right"))finishTurns=(finishTurns+1)%8;
+            if(LotTab(R(x+256,y+99,80,32),"Front"))finishTurns=0;
         }
 
         bool ProfileSheet(float x,float y){
@@ -196,6 +216,7 @@ namespace Haven
                 Swatches(x,y,0,7,"Walls",WallNames,WallColors);
                 Swatches(x,y+86,3,7,"Trim",FrameNames,FrameColors);
                 FloorStyles(x,y+171,t);
+                if(CityBarVisible)FinishPreview(x-22,y+416,t);
                 if(Button(R(x,y+355,150,36),"Apply style",draftStyle.Key!=t.style.Key))ApplyFinish();
                 if(Button(R(x+157,y+355,68,36),"Reset"))draftStyle=default;
                 if(Button(R(x+232,y+355,74,36),"Cancel")){ResetProfile();view.ClearDraft();Preview();return true;}

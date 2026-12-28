@@ -9,7 +9,9 @@ namespace Haven
         // A quick coverage check may temporarily replace an inspector or housing
         // view. Remember its source only until a different action is chosen.
         (Panel from,int lot,Layer overlay,int housing,int service,Layer prior,ProfilePage tab,BuildingStyle draft,bool savedView) beforeMap;
+        int issueOrigin=-1;
         void RememberMapOrigin(){
+            issueOrigin=openIssues!=null&&panel==Panel.Inspect?selected:-1;
             beforeMap=(panel,selected,layer,housingLayer,detail,priorLayer,profile,draftStyle,compareStyle);
         }
         void DismissLayers(bool escape=false){
@@ -27,6 +29,7 @@ namespace Haven
                 InspectLot(saved.lot);
                 if(panel==Panel.Inspect){
                     profile=saved.tab;
+                    if(issueOrigin==selected&&profile==ProfilePage.Summary)RestoreIssue(selected);
                     if(profile==ProfilePage.Architecture){finishLot=selected;draftStyle=saved.draft;compareStyle=saved.savedView;RefreshFinish();}
                     if(saved.service>=0){
                         detail=saved.service;priorLayer=saved.prior;
@@ -39,9 +42,10 @@ namespace Haven
 
         static readonly Layer[] LayerOrder={
             Layer.Natural,Layer.Zones,Layer.Traffic,Layer.Value,
-            Layer.Pollution,Layer.Parks,Layer.Power,Layer.Water,Layer.Health,Layer.Education
+            Layer.Pollution,Layer.Parks,Layer.Power,Layer.Water,Layer.Health,Layer.Education,
+            Layer.Waste,Layer.Police,Layer.Fire
         };
-        static readonly int[] LayerIcons={34,21,1,6,7,20,4,9,8,5};
+        static readonly int[] LayerIcons={34,21,1,6,7,20,4,9,8,5,49,50,51};
         static readonly string[] LayerHelp={
             "Choose a layer to explore the city.",
             "See how each lot is used.",
@@ -52,11 +56,16 @@ namespace Haven
             "Find homes exposed to high pollution.",
             "Find homes outside clinic coverage.",
             "Find homes outside school coverage.",
-            "Find homes beyond the reach of a park."
+            "Find homes beyond the reach of a park.",
+            "Industry needs double waste collection.",
+            "Patrols cover residents and jobs.",
+            "Industry needs double fire protection."
         };
         static readonly int[] ValueScale={0x8062ca,0x568ce6,0x36c5d3,0x5ae5a2,0xffdb64};
         static readonly int[] PollutionScale={0x54d5be,0xa5db76,0xffd35c,0xff884f,0xed416e};
         static readonly int[] TrafficScale={0x39ddab,0xa4df70,0xffc54a,0xff7747,0xf23862};
+        static readonly int[] ResponseScale={0xff785e,0x42dec1,0xffd575};
+        static readonly string[] ResponseLabels={"Shortfall","Covered","Station"};
         static readonly int[] ServiceScale={0xff785e,0x42dec1};
         static readonly int[] UseScale={0x94aebe,0x63dd98,0x57b5ff,0xffb452,0xb1da55,0xe381a0,0x6cdae3,0xb88bff};
         static readonly string[] Uses={"Road","Homes","Shops","Industry","Parks","Services","Parking","Offices"};
@@ -64,19 +73,36 @@ namespace Haven
         static int BandIndex(int score)=>Clamp(score/20,0,4);
         int[] LayerScale=>layer switch {
             Layer.Value=>ValueScale,Layer.Traffic=>TrafficScale,Layer.Pollution=>PollutionScale,
-            Layer.Zones=>UseScale,_=>ServiceScale
+            Layer.Zones=>UseScale,Layer.Waste or Layer.Police or Layer.Fire=>ResponseScale,_=>ServiceScale
         };
-        bool Covered(Tile t)=>layer switch {
+        bool Covered(Tile t)=>CoveredBy(t,layer);
+        static bool CoveredBy(Tile t,Layer mode)=>mode switch {
             Layer.Power=>t.power, Layer.Water=>t.water,Layer.Health=>t.health,
             Layer.Education=>t.education,Layer.Parks=>t.park,_=>false
         };
         // Addressed surfaces have a dedicated alpha range so the shader can
         // leave surrounding terrain neutral without another lookup texture.
         static Color32 MapColor(int rgb,Tile t)=>Solid(rgb,t.mapped||t.parcel.Active?(byte)236:(byte)218);
-        Color32 ServiceColor(Tile t){
+        Color32 ServiceColor(Tile t)=>ServiceColor(t,layer);
+        static Color32 ServiceColor(Tile t,Layer mode){
             if(t.kind==Kind.Road||t.kind==Kind.Empty)return default;
-            int band=layer==Layer.Value?BandIndex(t.value):layer==Layer.Pollution?BandIndex(t.pollution):Covered(t)?1:0;
-            return MapColor(LayerScale[band],t);
+            if(mode>=Layer.Waste){
+                var kind=(Kind)((int)Kind.Waste+(mode-Layer.Waste));
+                int demand=Catalog.ServiceDemand(t,kind);
+                if(t.kind==kind)return MapColor(Catalog.ReadyCapacity(t)>0?ResponseScale[2]:ResponseScale[0],t);
+                if(demand==0)return default;
+                return MapColor(ServiceScale[t.coverage[mode-Layer.Waste]>=demand?1:0],t);
+            }
+            if(mode==Layer.Value)return MapColor(ValueScale[BandIndex(t.value)],t);
+            if(mode==Layer.Pollution)return MapColor(PollutionScale[BandIndex(t.pollution)],t);
+            return MapColor(ServiceScale[CoveredBy(t,mode)?1:0],t);
+        }
+
+        Kind LayerService=>(Kind)((int)Kind.Waste+(layer-Layer.Waste));
+        void ShowCoverage(Kind kind){
+            Open(Panel.Layers);
+            layer=Layer.Waste+(kind-Kind.Waste);
+            RefreshMap();
         }
 
         int layerTarget=-1;
@@ -86,6 +112,22 @@ namespace Haven
             layerTarget=-1;layerSummary=null;
             if(housingLayer!=0||layer==Layer.Natural||layer==Layer.Zones)return;
             int homes=0,total=0,best=-1;
+            if(layer>=Layer.Waste){
+                int capacity=0,demand=0;
+                for(int i=0;i<sim.OccupiedCount;i++){
+                    int id=sim.OccupiedId(i);
+                    ref var lot=ref tiles[id];
+                    if(lot.lotParent!=0)continue;
+                    if(lot.kind==LayerService)capacity+=Catalog.ReadyCapacity(lot);
+                    int load=Catalog.ServiceDemand(lot,LayerService);
+                    if(load==0)continue;
+                    int served=lot.coverage[layer-Layer.Waste];
+                    demand+=load;total+=served;
+                    if(load-served>0 && load-served>best){best=load-served;layerTarget=id;}
+                }
+                layerSummary=$"{total:N0} / {demand:N0} served  ·  {capacity:N0} capacity";
+                return;
+            }
             for(int i=0;i<sim.OccupiedCount;i++){
                 int id=sim.OccupiedId(i);
                 ref var t=ref tiles[id];
@@ -105,18 +147,18 @@ namespace Haven
         float savedLayerTilt=40;
         void LayerSheet(){
             const float x=22,y=100,w=350;
-            Card(R(x,y,w,465));
+            Card(R(x,y,w,555));
             Icon(21,x+29,y+30,23,Mint);
             Txt(R(x+51,y+12,182,36),"Map layers",19,White,true);
             if(Sym(R(x+w-48,y+12,35,35),24,"Hide layers   /   Tab")){DismissLayers();return;}
             Fill(R(x+17,y+57,w-34,1),Line);
             float top=y+66;
-            for(int row=0;row<5;row++){
+            for(int row=0;row<7;row++){
                 if(row==0||row==2||row==3){
                     Txt(R(x+19,top,306,21),row==0?"CITY":row==2?"ENVIRONMENT":"UTILITIES & SERVICES",11,Muted,true);
                     top+=24;
                 }
-                for(int col=0;col<2;col++){
+                for(int col=0;col<2 && 2*row+col<LayerOrder.Length;col++){
                     var mode=LayerOrder[2*row+col];
                     var r=R(x+16+col*163,top,155,38);
                     bool on=layer==mode;
@@ -127,16 +169,16 @@ namespace Haven
                 }
                 top+=45;
             }
-            Fill(R(x+17,y+369,w-34,1),Line);
-            Txt(R(x+18,y+377,w-36,23),LayerHelp[(int)layer],13,White,true);
+            Fill(R(x+17,y+459,w-34,1),Line);
+            Txt(R(x+18,y+467,w-36,23),LayerHelp[(int)layer],13,White,true);
             bool above=goalTilt>=75;
-            if(Button(R(x+16,y+410,155,38),above?"Angled view":"View from above",above)){
+            if(Button(R(x+16,y+500,155,38),above?"Angled view":"View from above",above)){
                 if(!above)savedLayerTilt=goalTilt;
                 goalTilt=above?savedLayerTilt:82;
             }
             if(layerTarget>=0){
                 string label=layer==Layer.Value?"Lowest value":layer==Layer.Pollution?"Most polluted":layer==Layer.Traffic?(accidents>0?"Find accident":"Busiest road"):"Find a gap";
-                if(Button(R(x+179,y+410,155,38),label+"  ›")){
+                if(Button(R(x+179,y+500,155,38),label+"  ›")){
                     goal=Pos(layerTarget%N,layerTarget/N);
                     if(RealRegion.Active && tiles[layerTarget].mapped){
                         var location=RealRegion.Current.centers[layerTarget];
@@ -144,7 +186,7 @@ namespace Haven
                     }
                     goalDistance=Min(225,Max(130,goalDistance));goalTilt=Max(60,goalTilt);
                 }
-            }else if(Button(R(x+179,y+410,155,38),layer==Layer.Natural?"Done":"Clear layer")){
+            }else if(Button(R(x+179,y+500,155,38),layer==Layer.Natural?"Done":"Clear layer")){
                 if(layer==Layer.Natural)Close();else{layer=Layer.Natural;RefreshMap();}
             }
         }
@@ -154,7 +196,7 @@ namespace Haven
         static readonly string[] CoverageLabels={"Not covered","Covered"};
         void LayerLegend(float bottom){
             var colors=LayerScale;
-            var labels=layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
+            var labels=colors==ResponseScale?ResponseLabels:layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
             float width=layer==Layer.Zones?576:488,x=(W-width)/2,y=bottom-93;
             Card(R(x,y,width,82),14);
             Icon(LayerIcons[(int)layer],x+25,y+22,18,Mint);
@@ -194,18 +236,36 @@ namespace Haven
                 layer!=Layer.Traffic && layer!=Layer.Zones && t.kind==Kind.Road)return;
             int left=layer==Layer.Traffic?sim.CrashMinutes(hover,localTime*60):0;
             string value=layer switch{
+                Layer.Waste or Layer.Police or Layer.Fire=>t.kind==LayerService?Catalog.ReadyCapacity(t)+" capacity":
+                    Catalog.ServiceDemand(t,LayerService)==0?"No demand":t.coverage[layer-Layer.Waste]+" / "+Catalog.ServiceDemand(t,LayerService),
                 Layer.Value=>t.value+" / 100",Layer.Pollution=>t.pollution+"%",
                 Layer.Traffic=>left>0
                     ? $"Crash · {left} min" : sim.Congestion(hover,localTime*60)+"%",
                 Layer.Zones=>t.kind==Kind.Parking?"Parking":Names[(int)t.kind],
                 _=>Covered(t)?"Covered":"Not covered"
             };
-            float x=Clamp(mouseUI.x+18,15,W-251),y=Clamp(mouseUI.y+18,93,H-55);
-            Fill(R(x,y,236,38),Solid(0x0d2232,249),10);
+            string source=Location(hover);
+            if(layer==Layer.Power||layer==Layer.Water){
+                Kind utility=layer==Layer.Power?Kind.Power:Kind.Water;
+                sim.CapacityAt(hover,utility,out int used,out int supplied);
+                source=t.group==0?"No road connection":$"Network   ·   {used:N0} / {supplied:N0} used";
+            }else if(layer==Layer.Health||layer==Layer.Education||layer==Layer.Parks){
+                int facility=sim.Provider(hover,layer==Layer.Health?Kind.Clinic:layer==Layer.Education?Kind.School:Kind.Park);
+                source=facility<0?"No linked facility":"Nearby facility   ·   "+Location(facility);
+            }else if(layer>=Layer.Waste){
+                source=t.kind==LayerService?$"{t.jobs} staff   ·   {t.coverage[layer-Layer.Waste]:N0} units served":
+                    $"Shortfall   ·   {Shortfall(t,LayerService):N0} units";
+            }else if(layer==Layer.Zones&&Zoned(t.kind)){
+                sim.WaitingOn(hover,out int demand);
+                source=Location(hover)+"   ·   "+demand+"% local demand";
+            }else if(layer==Layer.Traffic)source=Catalog.Choice(Kind.Road,t.design)+"   ·   "+Catalog.RoadSpeed(t.design)+" km/h";
+            float x=mouseUI.x+290>W?mouseUI.x-286:mouseUI.x+18,y=Clamp(mouseUI.y+18,93,H-226);
+            Fill(R(x,y,268,65),Solid(0x0d2232,249),10);
             var swatch=surface[hover];swatch.a=255;
             Fill(R(x+13,y+13,12,12),swatch,4);
             Txt(R(x+34,y,104,38),Layers[(int)layer],13,Muted,true);
-            Txt(R(x+125,y,98,38),value,14,White,true,2);
+            Txt(R(x+131,y,124,38),value,14,White,true,2);
+            Txt(R(x+14,y+32,245,25),source,13,Mint,true);
         }
     }
 }

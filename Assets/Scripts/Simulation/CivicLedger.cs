@@ -39,6 +39,8 @@ namespace Haven
                 else stats.Seniors++;
                 if (c.Work >= 0) stats.Employed++;
                 if (c.School >= 0) stats.Students++;
+                if (c.Age>=6 && c.Age<18) stats.SchoolAge++;
+                stats.MeanHealth+=c.Health;
                 if (c.Work >= 0 || c.School >= 0) stats.AverageCommute += c.Commute;
                 if (c.Travel == TravelMode.Car) stats.Drivers++;
                 else if(c.Travel==TravelMode.Taxi)stats.TaxiRiders++;
@@ -165,6 +167,7 @@ namespace Haven
                 Map[i] = road;
             }
             stats.Traffic /= math.max(1, Counters[1]);
+            stats.MeanHealth /= math.max(1, stats.Population);
             stats.Happiness /= math.max(1, stats.Population);
             stats.AverageCommute /= math.max(1, stats.Students + stats.Employed);
             // A through ticket pays the highest fare once. The first line

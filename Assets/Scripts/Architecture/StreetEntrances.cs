@@ -99,7 +99,7 @@ namespace Haven
             // The caller already applies the lot's vertical growth scale.
             const float pitch=3.04f;
             Wing(t,x,z,w,d,level,pitch,wall,trim,true,0,w,Min(4.3f,w*.7f));
-            FrontDoor(t,body,pitch,trim);
+            if(KitName(t,level)==null||Min(w,d)<4.3f)FrontDoor(t,body,pitch,trim);
             float front=body.yMin;
             B(x,.14f,front-.65f,2.57f,.24f,1.25f,Stone);
             Tree(-5.88f,-5.76f,4.62f+Pick(7,3),17);
@@ -125,6 +125,7 @@ namespace Haven
                 MappedArt.HedgeRow(g,V(x,.025f,z),span,.73f,.65f,(uint)Hash(seed,salt));
                 return;
             }
+            if(g.Prop(type==1?"fence/NewWood":"fence/Stone",V(x,.045f,z),90,.17f,.91f,span))return;
             bool timber=type==1;
             int bays=CeilToInt(span/2);
             for(int i=0;i<=bays;i++){

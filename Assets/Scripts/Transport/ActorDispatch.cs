@@ -127,7 +127,7 @@ namespace Haven
                 // Spread detail switches across the zoom range. Keep each
                 // actor's threshold stable even when the visible pool reorders.
                 float factor=.92f+(Geo.Hash((uint)id)&255)*(.16f/255);
-                p.info=new Vector4(model,shapes[distant],factor,0);
+                p.info=new Vector4(model,shapes[distant],factor*StreetModels.DistanceFactor,0);
                 p.stride=motion;
             }
             void Bind(Transit source,int slot){

@@ -63,7 +63,7 @@ namespace Haven
                 g.origin=Vector3.zero;g.yaw=0;
                 var points=study.ring;
                 var tint=Geo.C(0xffca78);
-                for(int j=0;j<points.Count;j++){
+                for(int j=0;j<points.Count&&points.Count>1;j++){
                     var a=FrontageStudy.Position(points[j]);
                     var b=FrontageStudy.Position(points[(j+1)%points.Count]);
                     var delta=b-a;

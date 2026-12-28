@@ -15,7 +15,7 @@ namespace Haven
         {
             var glass=surface?.glass;
             int last=profile.landings.Length/2-1;
-            string code=(local?"M":"S")+(line+1);
+            string code=local?MetroNetwork.Name(line).Replace("Local ","L").ToUpperInvariant():"S"+(line+1);
             paint.a=22;
             for(int i=0;i<2;i++){
                 var dir=Quaternion.Euler(0,g.yaw,0)*Vector3.forward;

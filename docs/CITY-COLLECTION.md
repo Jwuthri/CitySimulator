@@ -1,5 +1,7 @@
 # City Collection
 
+This page records the earlier City Collection build. The [Paris Lines update](PARIS-RAIL.md) uses the supplied model exports directly and adds the mapped Paris rail network.
+
 [Open the local gallery](../Build/City-Collection/Gallery.html#Collection) · [Mac player](../Build/City-Collection/Tidehaven-City-Collection-macOS.zip) · [Original vehicle sources](../STREET-MODELS.md)
 
 The collection extends the default building and street renderers. Existing saves use the new geometry when districts rebuild. The update adds no save fields and changes no capacity or operating costs. The gallery uses a diagnostic street in New Haven for side-by-side views. The city and parcel captures use the regular starters and tools.

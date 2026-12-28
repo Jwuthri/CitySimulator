@@ -225,7 +225,8 @@ namespace Haven
                 Row(331,"Training time",Points(crew.CourseLoss,crew.Positions));
                 Rule(366);
                 Row(374,"Monthly payroll","$"+report.Payroll.ToString("N0"));
-                string impact=report.Kind==Kind.Clinic?"Clinicians at ≤80% take longer per visit.":
+                string impact=Catalog.Response(report.Kind)?Catalog.ReadyCapacity(tiles[selected])+" units of staffed capacity":
+                    report.Kind==Kind.Clinic?"Clinicians at ≤80% take longer per visit.":
                     report.Kind==Kind.School?report.Instruction+" pupils can receive a full lesson.":
                     Catalog.Business(report.Kind)?"Service limit   "+report.ServiceLimit.ToString("N0")+(report.Kind==Kind.Offices?" clients / day":" orders / day"):
                     report.PendingWork+" hours of maintenance left.";

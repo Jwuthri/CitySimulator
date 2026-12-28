@@ -2,6 +2,10 @@
 
 Open [Control center](http://127.0.0.1:8765/control) while [ParisTransit.command](ParisTransit.command) is running. This is a local planning experiment on the regional Python simulator. It reads the deployed timetable and synthetic commute requests. The Unity city, GTFS source and saved commuter choices remain unchanged.
 
+## Historical check on Line 11
+
+Open [Line 11](http://127.0.0.1:8765/line11) to compare forecasts from a 2023 baseline with observed November 2024 and 2025 ticket counts. The [study guide](LINE11.md) covers the six new stations, spillovers at nearby stations and on buses, forecast errors, and how to reproduce the experiment.
+
 ## Follow-up on the €348M plan
 
 Open [Costs & reinvestment](http://127.0.0.1:8765/investment) to price the nine projects, compare extensions and inspect held-out service days. [Cost model and worked recommendation](INVESTMENT.md) explains the sources, search limits and reproduction steps. The original search below retains its illustrative allowances for comparability.

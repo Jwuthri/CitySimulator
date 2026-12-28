@@ -7,13 +7,13 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        readonly Vector2Int[] preferredSize=new Vector2Int[13];
+        readonly Vector2Int[] preferredSize=new Vector2Int[Names.Length];
         readonly HashSet<int> clearing=new HashSet<int>();
-        readonly LotRules[] lotSettings=new LotRules[12];
+        readonly LotRules[] lotSettings=new LotRules[Names.Length];
         bool paintLots,rowLots,followRoad;
         bool RowLots=>rowLots && ChooseType && Zoned((Kind)tool);
         bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
-        bool SingleLot=>ChooseType && !Painting && !RowLots;
+        bool SingleLot=>ChooseType && !Painting && !RowLots && !FreeLot;
         void CopyLot(Tile source){
             int kind=(int)source.kind;
             if(!Zoned(source.kind) && !Catalog.Civic(source))return;
@@ -47,7 +47,7 @@ namespace Haven
                 int i=box.Cell(n);
                 if(existing>=0 && Footprint.Owner(tiles,i)==existing)continue;
                 if(Bay.Protected(i))return "Protected landmark";
-                if(ParcelBook.For(tiles).Occupied(i))return "Curved parcel";
+                if(ParcelBook.For(tiles).Occupied(i))return "Reserved parcel";
                 if(RealRegion.Active){
                     int owner=RealRegion.Current.owners[i];
                     if(owner>=0 && owner!=existing && tiles[owner].mapped)return "Clear mapped buildings first";
@@ -78,6 +78,7 @@ namespace Haven
                 int i=Index(x,z);
                 if(tiles[i].land!=Land.Plain || !Catalog.InRange(2*x-cx,2*z-cz,radius))continue;
                 if(tiles[i].lotParent!=0)continue;
+                if(contextVisible&&CityBarVisible&&Catalog.Response(t.kind)&&tiles[i].kind!=Kind.Empty)continue;
                 bool linked=group!=0 && (t.kind==Kind.Park || tiles[i].group==group);
                 var tint=Palette((int)t.kind,(byte)(linked?76:29));
                 if(tiles[i].Area==1)preview[i]=tint;
@@ -171,9 +172,9 @@ namespace Haven
             if(problem==null)view.ShowPlan(default,plan,pinInk,row:brush);
         }
         void BuildRow(){
-            var plan=Choice();plan.level=0;
+            var plan=FollowRoad?FrontPlan():Choice();plan.level=0;
             var edit=new Edit{price=price};
-            if(FollowRoad&&frontParcels.Count>0)BuyParcels(plan,edit);
+            if((FollowRoad||singleBend||FreeLot)&&frontParcels.Count>0)BuyParcels(plan,edit);
             else foreach(int id in brush){
                 var box=new Footprint(id%N-(plan.Width-1)/2,id/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
                 for(int n=0;n<box.Area;n++){
@@ -190,7 +191,9 @@ namespace Haven
             else plan.build=Catalog.Duration(plan);
             int id=box.Address;
             preferredSize[tool]=new Vector2Int(box.Width,box.Depth);
+            if(remedyLot>=0&&plan.kind==remedyKind)TrackResponse(id);
             ChargeSite(box,id,plan,amount);
+            if(remedyLot>=0)ReturnToIssue();
             noticeEnd=0;
             if(!tiles[id].connected)Notify("Build a street within two tiles of the site");
         }
@@ -220,6 +223,7 @@ namespace Haven
             Fill(R(x+2,y,width-4,1),Line);y+=10;
         }
         string Output(Tile t){
+            if(Catalog.Response(t.kind))return (Catalog.JobCapacity(t)*Catalog.UnitsPerWorker(t.kind)).ToString("N0")+" units  ·  "+Catalog.Radius(t)+" tile radius";
             if(t.level==0 && Zoned(t.kind))t.level=1;
             if(Catalog.Venue(t))return Catalog.JobCapacity(t)+" jobs  ·  "+Catalog.Radius(t)+" tile reach";
             if(Catalog.Mixed(t))return Catalog.Capacity(t)+" people  ·  "+Catalog.JobCapacity(t)+" jobs";

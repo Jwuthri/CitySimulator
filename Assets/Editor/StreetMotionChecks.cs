@@ -20,7 +20,7 @@ public static class StreetMotionChecks
         // used from 32 m away. Allow 2 cm there and 4 mm up close.
         float tolerance=mesh.name.EndsWith("Far")?.02f:.004f;
         var rows=new Vector4[21];
-        for(int f=0;f<rig.height;f++){
+        for(int f=0;f<48;f++){
             for(int j=0;j<rows.Length;j++)rows[j]=rig.GetPixel(3*j+1,f);
             float bottom=float.PositiveInfinity;
             for(int i=0;i<points.Length;i++){
@@ -71,14 +71,14 @@ public static class StreetMotionChecks
                 continue;
             }
             var rig=Resources.LoadAll<Texture2D>(path)[0];
-            Require(rig.width==64&&rig.height==48,path+" joint palette");
+            Require(rig.width==64&&rig.height==72,path+" joint palette");
             foreach(var mesh in meshes)CheckContact(mesh,rig);
             float min=100,max=-100;
-            for(int f=0;f<48;f++)for(int j=0;j<21;j++){
+            for(int f=0;f<rig.height;f++)for(int j=0;j<21;j++){
                 var m=Matrix4x4.identity;
                 for(int r=0;r<3;r++)m.SetRow(r,rig.GetPixel(j*3+r,f));
                 Require(Abs(m.determinant-1)<.006f,path+" joint transform "+j);
-                if(j==11){
+                if(j==11&&f<48){
                     float z=m.MultiplyPoint3x4(Vector3.up*.1f).z;
                     min=Min(min,z);max=Max(max,z);
                 }

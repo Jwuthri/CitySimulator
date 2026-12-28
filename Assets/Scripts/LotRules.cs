@@ -51,6 +51,15 @@ namespace Haven
                 int minLane=(245*16+widthCm-201)/(widthCm-200);
                 int spare=16-(target+15)/16;
                 strip=math.max(strip,math.min(minLane,spare));
+                // A single sideways row needs a clear lane beside the parked cars.
+                // Widen the court, keeping the same painted area and building share.
+                int drive=(1040*16+widthCm-201)/(widthCm-200);
+                if(strip*(widthCm-200)>=460*16 && drive<=spare && drive<=bays/2){
+                    strip=math.max(strip,drive);
+                    // Point bays across the lane. A packed transverse row
+                    // across the street end would seal off the whole aisle.
+                    plan.site.parkingAngle=2;
+                }
             }
             int room=16-strip;
             int best=int.MaxValue,width=0,depth=0,notch=0;

@@ -64,7 +64,7 @@ namespace Haven
             var line=metro.Lines[0];
             int riders=sim.Stats.MetroRiders;
             Check(riders>0 && riders==line.Riders&&sim.Stats.LocalMetroRiders==riders,"No direct trips");
-            int startAccess=sim.MetroAccess[h*MetroNetwork.LineCount],endAccess=sim.MetroAccess[work*MetroNetwork.LineCount];
+            int startAccess=sim.MetroAccess[h*sim.MetroStride],endAccess=sim.MetroAccess[work*sim.MetroStride];
             Check((startAccess&524287)==a+1 && (endAccess&524287)==b+1 && ((uint)endAccess>>19)==29,
                 "Truncated station address or tunnel distance");
             Check(sim.State.Money==start-2*MetroNetwork.StopPrice-29*MetroNetwork.TunnelPrice,"Construction charge");
@@ -97,7 +97,7 @@ namespace Haven
             tiles[a].kind=Kind.Empty;
             metro.Refresh();sim.Refresh();
             Check(line.Broken && sim.State.MetroCost==0 && sim.Stats.MetroRiders==0 && tiles[h].metroMask==0 &&
-                  sim.MetroAccess[h*MetroNetwork.LineCount]==0,"Service still active after losing station road");
+                  sim.MetroAccess[h*sim.MetroStride]==0,"Service still active after losing station road");
             tiles[a].kind=Kind.Road;
             metro.Refresh();sim.Refresh();
             Check(line.Active&&sim.Stats.MetroRiders>0,"Restored station missing");

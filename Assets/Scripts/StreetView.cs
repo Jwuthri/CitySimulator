@@ -28,6 +28,7 @@ namespace Haven
 
         void InspectLot(int id)
         {
+            LeaveResponse();
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
             id=Footprint.Owner(tiles,id);
             if(Catalog.ForSale(tiles[id])){Watch(id,focusSite:false);return;}
@@ -447,6 +448,7 @@ namespace Haven
             if(a.Through){
                 bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
                 if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
+                else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
                 else Row("Journey", "Through traffic");
                 if(!unloaded)Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
                 if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);
@@ -505,7 +507,7 @@ namespace Haven
             if(parked && a.Bay>0){
                 var stay=ParkedVisit(a);
                 var lot=traffic.Parking.Lot(a.ParkingLot);
-                Row("Parking",(lot?.curb==true?"Curbside":"Bay "+a.Bay)+"   ·   "+StreetVehicles.Name(a.Model),Mint);
+                Row("Parking",(lot?.curb==true?"Curbside":"Bay "+a.Bay)+"   ·   "+a.VehicleName,Mint);
                 Row("Resident",sim.TryCitizen(a.Id,out var driver)?driver.Name:"Moved away");
                 Row("Status",stay==null?"Left the lot":"Parked until "+ClockText((int)stay.departure),Gold);
                 if(stay?.Away==true)Row("Walk",RoundToInt(stay.Walk.Length)+" m to "+Location(a.VisitLot));
@@ -545,7 +547,7 @@ namespace Haven
             Fill(R(x,y+7,306,1),Line);y+=19;
             Fill(R(x,y,306,70),Soft,11);
             if(a.Vehicle&&Event.current.type==EventType.Repaint)
-                GUI.DrawTexture(R(x+4,y-6,105,82),cards.StreetIcon(a.Model,true),ScaleMode.ScaleToFit,true);
+                GUI.DrawTexture(R(x+4,y-6,105,82),cards.StreetIcon(a.Portrait,true),ScaleMode.ScaleToFit,true);
             float left=a.Vehicle?x+114:x+14;
             bool trip=subjectVisible&&a.SeatNumber>0;
             Ticket ticket=default;

@@ -83,14 +83,17 @@ namespace Haven
 
         void RailSheet(float x,float y)
         {
+            if(ParisOpen){ParisSheet(x,y);return;}
             Card(R(x,y,351,582));
             if(Sym(R(x+253,y+15,32,32),12,"Collapse line controls")){railExpanded=false;return;}
             Icon(38,x+33,y+32,27,Mint);
-            Txt(R(x+56,y+14,225,36),"Streets Metro",19,White,true);
+            if(metro.paris!=null){
+                if(Button(R(x+53,y+13,185,35),"Paris network")){ParisChoose(0);return;}
+            }else Txt(R(x+56,y+14,225,36),"Streets Metro",19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);
             x+=22;y+=75;
-            for(int i=0;i<MetroNetwork.LineCount;i++)
+            for(int i=0;i<MetroNetwork.Editable;i++)
             {
                 var r=R(x+i*52,y,45,35);
                 bool active=i==railIndex;
@@ -98,7 +101,7 @@ namespace Haven
                 if(active||r.Contains(mouseUI))Fill(R(r.x-2,y-2,49,39),active?White:Muted,10);
                 Fill(r,Ink,9);
                 Fill(R(r.x+2,y+2,41,31),c,7);
-                Txt(r,"M"+(i+1),14,Ink,true,1);
+                Txt(r,(metro.paris!=null?"L":"M")+(i+1),14,Ink,true,1);
                 if(Action(r)){railIndex=i;metroStation=0;Preview();}
             }
             y+=44;
@@ -109,7 +112,7 @@ namespace Haven
                 Txt(R(x+144,y,162,22),v,14,c??White,true,2);
                 y+=23;
             }
-            Row("M"+(railIndex+1)+"   ·   "+n+" stations",route.Broken?"Street missing":route.Active?"In service":n==0?"New line":"Add a station",route.Broken?Rose:route.Active?Mint:Gold);
+            Row(MetroNetwork.Name(railIndex)+"   ·   "+n+" stations",route.Broken?"Street missing":route.Active?"In service":n==0?"New line":"Add a station",route.Broken?Rose:route.Active?Mint:Gold);
             Row("Track and fleet",$"{route.Metres:N0} m · {route.Fleet} "+(route.Fleet==1?"train":"trains"));
             Row(route.Active?"Every "+route.Headway+" min":"No service",sim.MetroRiders[railIndex].ToString("N0")+" regular riders");
             y+=5;

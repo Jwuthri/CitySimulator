@@ -20,13 +20,14 @@ namespace Haven
         readonly List<int> nearby=new List<int>(8192);
         readonly Plane[] planes=new Plane[6];
         readonly Material lights;
-        readonly Batch post,boom,housing,bar,red,amber,green,brakes;
+        readonly Batch post,boom,housing,bar,red,amber,green,brakes,blue;
         readonly Batch[] signs=new Batch[4];
         readonly Batch[] batches;
         // Allow every car to brake together. Retain each pose
         // until Draw so brake placement can match the camera-dependent model.
         readonly StreetActor[] stopped=new StreetActor[Transit.DrawCapacity+1];
-        int count;
+        readonly StreetActor[] responding=new StreetActor[Transit.DrawCapacity+1];
+        int count,responseCount;
 
         sealed class Batch
         {
@@ -93,6 +94,7 @@ namespace Haven
                    new Vector3(.5f,0,.144f),new Vector3(.5f,0,-.144f),C(0xfff8de));
             bar=new Batch(g.Bake(),material,"Stop bar",false);
             red=new Batch(Emitter(C(0xff1426)),lights,"Red signal",false);
+            blue=new Batch(Emitter(C(0x1c77ff)),lights,"Response lights",false);
             amber=new Batch(Emitter(C(0xffad09)),lights,"Amber signal",false);
             green=new Batch(Emitter(C(0x03f788)),lights,"Green signal",false);
             brakes=new Batch(Emitter(C(0xff0417,255)),lights,"Brake lights",false);
@@ -123,7 +125,7 @@ namespace Haven
                 }
                 signs[i]=new Batch(g.Bake(),material,"Junction sign");
             }
-            batches=new[]{post,boom,housing,bar,red,amber,green,brakes,signs[1],signs[2],signs[3]};
+            batches=new[]{post,boom,housing,bar,red,amber,green,brakes,blue,signs[1],signs[2],signs[3]};
         }
 
         static void Housing(Geo g)
@@ -187,7 +189,32 @@ namespace Haven
             return new Mesh{vertices=points,uv=uv,colors32=colors,triangles=tris};
         }
 
-        internal void Begin()=>count=0;
+        internal void Begin()=>count=responseCount=0;
+        internal void Beacon(StreetActor a){
+            if(responseCount<responding.Length)responding[responseCount++]=a;
+        }
+        void DrawBeacons(Camera camera,float seconds){
+            var eye=camera.transform.position;
+            var rotation=camera.transform.rotation;
+            float scale=RealRegion.Active?1+SmoothStep(0,.24f,InverseLerp(85,460,eye.y)):1;
+            for(int i=0;i<responseCount;i++){
+                ref var a=ref responding[i];
+                if((a.Position-eye).sqrMagnitude>Reach*Reach)continue;
+                // Two short pulses per side, driven by the city clock so
+                // pausing the game freezes the lights along with their unit.
+                int beat=FloorToInt(Repeat(seconds*1.25f+(a.Key&7)*.13f,1)*10);
+                if(beat%5!=0&&beat%5!=2)continue;
+                float side=beat<5?-1:1;
+                bool fire=a.Response==ResponseKind.Fire;
+                var right=MappedStreets.Right(a.Forward);
+                var center=a.Position+scale*(Vector3.up*(fire?2.51f:a.Ambulance?2.55f:1.57f)+
+                    a.Forward*(fire?1.68f:a.Ambulance?.95f:-.17f)+right*(side*.49f));
+                var lamp=side<0?red:blue;
+                lamp.Add(camera,Matrix4x4.TRS(center,rotation,new Vector3(1.14f,.72f,1)*scale));
+                var grille=a.Position+scale*(Vector3.up*.86f+a.Forward*(a.Heavy?2.74f:2.32f)-right*(side*.32f));
+                lamp.Add(camera,Matrix4x4.TRS(grille,rotation,Vector3.one*(scale*.47f)));
+            }
+        }
         internal void Brake(StreetActor a)
         {
             if(a.Kind==StreetKind.Driver && count<stopped.Length)stopped[count++]=a;
@@ -282,6 +309,7 @@ namespace Haven
             var eye=camera.transform.position;
             if(eye.y>Reach+12)return;
             DrawBrakes(camera,eye);
+            DrawBeacons(camera,seconds);
             nearby.Clear();
             if(network!=null)network.Nearby(eye,Reach+20,nearby);
             if(nearby.Count!=0)GeometryUtility.CalculateFrustumPlanes(camera,planes);

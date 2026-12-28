@@ -31,7 +31,7 @@ namespace Haven
         string mayorGoal="Reduce traffic and keep the monthly budget positive.";
         string mayorMessage="Ready",mayorSummary="";
         CityStats mayorBefore,mayorAfter;
-        GUIStyle mayorStyle;
+        GUIStyle mayorStyle,mayorResultStyle;
         bool MayorVisible=>liveControl&&mayorRunner!=null&&liveInbox!=null&&sim!=null&&!hideUI&&!diagnostic;
         string MayorFile(string suffix)=>Path.Combine(liveInbox,mandate.token+suffix);
 
@@ -61,9 +61,19 @@ namespace Haven
             mayorProcess?.Dispose();mayorProcess=null;
         }
         void UpdateMayorDesk(){
-            if(!MayorVisible)return;
+            if(!MayorVisible){mayorEditing=false;return;}
             if(mayorEditing&&Input.GetKeyDown(KeyCode.Escape)){mayorEditing=false;return;}
+            if(!typing&&Input.GetKeyDown(KeyCode.F6)){mayorOpen=!mayorOpen;mayorEditing=false;}
+            if(mayorOpen&&!typing&&mandate==null){
+                if(Input.GetKeyDown(KeyCode.F10))mayorClaude=!mayorClaude;
+                if(Input.GetKeyDown(KeyCode.F11))mayorMode=(mayorMode+1)%mayorAccess.Length;
+                if(Input.GetKeyDown(KeyCode.F12))mayorEditing=true;
+            }
+            if(mayorOpen&&!typing&&Input.GetKeyDown(KeyCode.F7)){
+                if(mandate==null)StartMandate();else ToggleMayorPause();
+            }
             if(mandate==null)return;
+            if(Input.GetKeyDown(KeyCode.F8)){TakeOver();return;}
             mayorAfter=sim.Stats;
             if(!mayorProcess.HasExited)return;
             try{
@@ -71,6 +81,15 @@ namespace Haven
                 mayorSummary=outcome.summary;
                 EndMandate(outcome.ok?"Complete":"Failed");
             }catch(Exception e){Debug.LogWarning(e.Message);EndMandate("Runner exited");mayorSummary="Check the Python launcher and CLI login.";}
+        }
+        void TakeOver(){
+            EndMandate("Your turn");SetSpeed(0);trackedCitizen=0;mayorOpen=false;
+        }
+        void ToggleMayorPause(){
+            try{
+                if(mayorPaused)File.Delete(MayorFile(".pause"));else File.WriteAllText(MayorFile(".pause"),"");
+                mayorPaused=!mayorPaused;
+            }catch(IOException){EndMandate("Stopped");}
         }
         void CheckMandate(LiveRequest r){
             if(string.IsNullOrEmpty(r.mandate))return;
@@ -173,7 +192,8 @@ namespace Haven
                     if(Button(B(338,233,32),"+"))mayorBudget=Math.Min(mayorBudgets.Length-1,mayorBudget+1);
                 }else Txt(B(0,233,370),mayorMode==0?"Inspect, search and move the camera":"Also set policies, taxes, rail frequency and speed",14,Muted);
             }else{
-                Txt(B(0,194,370),"Construction   "+Money(mayorSpent)+" / "+Money(mandate.budget),15,White,true);
+                Txt(B(0,194,370),mandate.budget>0?"Construction   "+Money(mayorSpent)+" / "+Money(mandate.budget):
+                    "Construction disabled",15,White,true);
                 Fill(B(0,229,370,5),Soft,2);
                 if(mayorSpent>0)Fill(B(0,229,370f*mayorSpent/mandate.budget,5),Mint,2);
                 Txt(B(0,237,370),mayorPaused?"Agent actions paused. The city clock is independent.":"Live actions appear below as the game applies them.",13,Muted);
@@ -201,7 +221,15 @@ namespace Haven
                 for(int i=0;i<Math.Min(rows,mayorLog.Count);i++)
                     Txt(B(0,394+25*i,370,24),mayorLog[i],14,i==0?White:Muted,i==0);
                 if(mayorLog.Count==0&&running)Txt(B(0,394,370),"Waiting for "+mandate.provider+"…",14,Muted);
-                if(rows==3)GUI.Label(B(0,470,370,55),mayorSummary,mayorStyle);
+                if(rows==3){
+                    if(mayorResultStyle==null)mayorResultStyle=new GUIStyle(mayorStyle){fontSize=13,padding=new RectOffset(7,7,4,4)};
+                    var summary=new GUIContent(mayorSummary);
+                    if(mayorResultStyle.CalcHeight(summary,370)>61){
+                        int n=mayorSummary.Length;
+                        do{summary.text=mayorSummary.Substring(0,--n)+"…";}while(n>0&&mayorResultStyle.CalcHeight(summary,370)>61);
+                    }
+                    GUI.Label(B(0,470,370,61),summary,mayorResultStyle);
+                }
             }
             if(!running){
                 if(SearchAvailable&&!string.IsNullOrWhiteSpace(mayorGoal)){
@@ -209,11 +237,10 @@ namespace Haven
                 }else Txt(B(0,536,370,40),"Enter a goal and return to Inspect mode",14,Gold,true,1);
             }else{
                 if(Button(B(0,536,110,40),mayorPaused?"Resume":"Pause",mayorPaused)){
-                    if(mayorPaused)File.Delete(MayorFile(".pause"));else File.WriteAllText(MayorFile(".pause"),"");
-                    mayorPaused=!mayorPaused;
+                    ToggleMayorPause();
                 }
                 if(Button(B(118,536,148,40),"Take over",true)){
-                    EndMandate("Your turn");SetSpeed(0);trackedCitizen=0;mayorOpen=false;
+                    TakeOver();
                 }
                 if(Button(B(274,536,96,40),"Stop"))EndMandate("Stopped");
             }

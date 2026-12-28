@@ -64,16 +64,43 @@ namespace Haven
                 lots[shop].kind==Kind.Shops && restored.Stats.OfficeJobs>0,"legacy office address and footprint");
             Debug.Log("Haven office market checks passed. Separate jobs, permits, supply, taxes and legacy lots.");
         }
+        static void ServiceCoverage(){
+            const int n=16,home=7*n+4,first=home+1;
+            var lots=new Tile[n*n];
+            for(int x=2;x<13;x++)lots[8*n+x].kind=Kind.Road;
+            lots[home]=new Tile{kind=Kind.Homes,level=4,people=80};
+            lots[home+2*n].kind=Kind.Power;lots[first+2*n].kind=Kind.Water;
+            for(int j=0;j<3;j++)
+                lots[first+j]=new Tile{kind=(Kind)((int)Kind.Waste+j),level=1,design=1};
+            using var city=new CitySim(lots,n);
+            for(int j=0;j<3;j++){
+                int id=first+j;
+                Check(lots[id].coverage[j]==80 && lots[home].coverage[j]==80,"staffed "+lots[id].kind);
+                lots[id].serviceCut=100;
+                city.Refresh();
+                Check(lots[id].jobs==0 && lots[home].coverage[j]==0,"closed "+lots[id].kind);
+                lots[id].serviceCut=0;
+                city.Refresh();
+            }
+            lots[first+3]=lots[first];
+            city.Refresh();
+            Check(lots[first].coverage.x+lots[first+3].coverage.x==80,"no duplicate collection");
+            lots[8*n+5]=default;lots[8*n+6]=default;
+            city.Refresh();
+            Check(lots[home].coverage.z==0,"fire coverage needs a shared road network");
+        }
+
         public static void Run()
         {
             Planting();
             OfficeMarket();
+            ServiceCoverage();
             var mesh=new Geo();
             int choices=0;
-            for(int k=2;k<=(int)Kind.Offices;k++)
+            for(int k=2;k<=(int)Kind.Fire;k++)
             for(int design=Zoned((Kind)k)?0:1;design<=Catalog.LastDesign((Kind)k);design++)
             for(int tier=0;tier<=(Zoned((Kind)k)?3:0);tier++){
-                if(k==(int)Kind.Parking || !Catalog.Offered((Kind)k,design))continue;
+                if(k==(int)Kind.Parking || k>(int)Kind.Offices && !Catalog.Response((Kind)k) || !Catalog.Offered((Kind)k,design))continue;
                 var t=new Tile{kind=(Kind)k,design=design,income=tier,level=1};
                 choices++;
                 int seen=0;

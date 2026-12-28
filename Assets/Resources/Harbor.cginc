@@ -49,6 +49,11 @@ float3 planningLot(float3 col, float3 p, float owner)
                 }
                 if(paint)col=lerp(col,heat.rgb*(.79+.39*light),heat.a);
             }else col=lerp(col,heat.rgb*(.76+.38*light),heat.a);
+            // Illegal sites read as diagonal stripes even without colour.
+            if(_ShowGrid>.5 && heat.r>.91 && heat.g<.43 && (abs(heat.a-150./255.)<.001 || abs(heat.a-110./255.)<.001 || abs(heat.a-230./255.)<.001)){
+                float stripe=(p.x+p.z)*.29;
+                col=lerp(col,float3(1,.28,.16),.58*step(.54,frac(stripe))*saturate(1-fwidth(stripe)));
+            }
             if(_SiteBounds.z>0 && p.y<.42){
                 float2 border=min(lots-_SiteBounds.xy,_SiteBounds.zw-lots)/max(fwidth(lots),.0001);
                 float edge=min(border.x,border.y);

@@ -9,12 +9,13 @@ namespace Haven
     // A run of lit cells is a single quad, legible from either street or rail.
     internal sealed class MetroDisplay
     {
-        const string Alphabet="0123456789MESINOTX>:-W";
+        const string Alphabet="0123456789MESINOTX>:-WRABCDL";
         static readonly int[] Glyphs={
             0x699996,0x262227,0x69124f,0xe1611e,0x99f111,
             0xf8e11e,0x68e996,0xf12444,0x696996,0x699716,
             0x9ff999,0xf8e88f,0x78e11e,0x722227,0x9ddbb9,0x699996,
-            0xf22222,0x996699,0x842248,0x020020,0x00f000,0x999ff9
+            0xf22222,0x996699,0x842248,0x020020,0x00f000,0x999ff9,
+            0xe99ea9,0x699f99,0xe9e99e,0x698896,0xe9999e,0x88888f
         };
         internal static void Text(Geo g,Vector3 center,Vector3 right,float pixel,string text,Color32 color)
         {

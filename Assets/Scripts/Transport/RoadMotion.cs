@@ -4,7 +4,7 @@ using static UnityEngine.Mathf;
 
 namespace Haven
 {
-    internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction, Sign }
+    internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction, Sign, Response }
 
     // Index every vehicle before movement so pool order never assigns priority.
     internal sealed class RoadMotion
@@ -13,17 +13,17 @@ namespace Haven
         internal float progress, speed, wait;
         internal int stamp, committed=-1, next;
         internal StreetActor pose;
-        internal bool live;
-        internal int blocker;
-        float response,lane;
+        internal bool live,entering;
+        internal int blocker,request=-1;
+        float response,lane,offset;
         int passingId,stoppedAt;
         internal void ResetLane(){
-            lane=0;passingId=0;pose.Passing=pose.ReturningToLane=false;
+            lane=offset=0;passingId=0;pose.Passing=pose.ReturningToLane=false;
         }
 
         // Through routes sample each straight grid cell at its boundary.
         // Exclude imported roads, bends, bridges, side streets and stops.
-        static bool Straight(Tile[] map,StreetActor a,float length)
+        static bool Straight(Tile[] map,StreetActor a,float length,bool yielding=false)
         {
             if(map==null)return false;
             int mask=Abs(a.Forward.z)>.999f?5:Abs(a.Forward.x)>.999f?10:0;
@@ -31,16 +31,44 @@ namespace Haven
             for(float d=0;d<length+Grid.Size;d+=Grid.Size){
                 int i=MappedStreets.TileAt(a.Position+a.Forward*d);
                 ref var t=ref map[i];
-                if(t.kind!=Kind.Road||t.mapped||t.land==Land.Sea||Curves.Curved(t)||t.busMask!=0||t.design==Catalog.Avenue||
+                if(t.kind!=Kind.Road||t.mapped||t.land==Land.Sea||Curves.Curved(t)||!yielding&&t.busMask!=0||t.design==Catalog.Avenue||
                     Streets.Links(map,i%Grid.N,i/Grid.N)!=mask)return false;
             }
             return true;
         }
 
+        // Imported roads can be narrow, one-way or left-hand traffic.
+        // Measure the available space on the road under the vehicle.
+        float ResponseOffset(TrafficProximity index,Tile[] map,List<Vector3> path,List<float> meters,out bool yielding){
+            yielding=false;
+            if(pose.Passing||map==null||(uint)pose.Tile>=map.Length||
+               next<stops.Count&&stops[next].distance-progress<(pose.Urgent?26:11))return 0;
+            ref var tile=ref map[pose.Tile];
+            var streets=tile.mapped&&RealRegion.Active?MappedStreets.For(RealRegion.Current):null;
+            int side=streets?.side??1;
+            float desired=index.Corridor(pose,offset,side);
+            if(desired==0)return 0;
+            float ahead=pose.Urgent?20:1;
+            if(streets!=null){
+                int edge=streets.Closest(pose.Position,pose.Forward,out _);
+                if(edge<0||!streets.CanDrive(edge))return 0;
+                ref var span=ref streets.spans[edge>>1];
+                if(span.oneWay!=0||span.half<3.86f||Vector3.Dot(pose.Forward,streets.Dir(edge))<.995f)return 0;
+                Sample(path,meters,progress+ahead+4,out var p,out var f);
+                if(Vector3.Dot(f,pose.Forward)<.994f||Abs(Vector3.Dot(p-pose.Position,MappedStreets.Right(f))+offset)> .45f)return 0;
+            }else{
+                if(tile.mapped||tile.kind!=Kind.Road||!Straight(map,pose,ahead,true))return 0;
+                int dir=Abs(pose.Forward.x)>.9f?(pose.Forward.x>0?1:3):(pose.Forward.z>0?0:2);
+                if(!pose.Urgent&&Streets.CurbDirection(map,pose.Tile)==dir)return 0;
+            }
+            yielding=!pose.Urgent;
+            return desired*side;
+        }
+
         void ChangeLane(TrafficProximity index,Tile[] map,Obstacle ahead,float cruise,float goal,float dt)
         {
             if(!pose.Passing){
-                if(!pose.Through||pose.Model>=6||ahead.pedestrian||ahead.gap>10||ahead.gap<1||
+                if(pose.Urgent||Abs(offset)>.01f||!pose.Through||pose.Model>=6||ahead.pedestrian||ahead.gap>10||ahead.gap<1||
                     ahead.speed<1.5f||ahead.speed>3.1f||cruise-ahead.speed<1.45f||speed<2)return;
                 // Allow for acceleration and the distance an opposing car
                 // could cover during the pass. Never overtake a stopped queue.
@@ -61,22 +89,50 @@ namespace Haven
             if(lane==0)ResetLane();
         }
 
-        internal static float Nose(StreetActor a)=>a.Model>=6?2.78f:a.Model==0?2.06f:2.39f;
+        internal static float Nose(StreetActor a)=>a.Heavy||a.Model>=6?2.78f:a.Model==0?2.06f:2.39f;
 
         internal void Start(JunctionNetwork junctions,List<Vector3> path,List<float> meters,StreetActor a,float d)
         {
-            live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();
+            entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;
             junctions.Collect(path,meters,stops);
             stoppedAt=committed=-1;next=0;
             while(next<stops.Count && stops[next].distance<d+Nose(a)-.04f)next++;
         }
 
+        // When a trip first comes into range the scheduled position might
+        // already belong to a queue. Join at the first free point behind it.
+        internal bool Enter(TrafficProximity traffic,List<Vector3> path,List<float> meters){
+            var candidate=pose;
+            float d=progress;
+            while(traffic.Occupied(candidate)){
+                if(d<=0||progress-d>22)return false;
+                d=Max(0,d-.55f);
+                Sample(path,meters,d,out candidate.Position,out candidate.Forward);
+            }
+            if(d<progress){
+                progress=d;speed=0;
+                while(next>0&&stops[next-1].distance>=progress+Nose(pose)-.04f)next--;
+                Position(path,meters);
+            }
+            entering=false;
+            return true;
+        }
+
         internal void Position(List<Vector3> path,List<float> meters)
         {
+            Sample(path,meters,progress,out var p,out var f);
+            if(f.sqrMagnitude>.001f)pose.Forward=f;
+            if(offset!=0)p+=MappedStreets.Right(pose.Forward)*offset;
+            if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
+            pose.Position=p;pose.Tile=MappedStreets.TileAt(p);pose.Speed=speed;
+            pose.RouteMeter=progress;
+        }
+
+        internal static void Sample(List<Vector3> path,List<float> meters,float progress,out Vector3 p,out Vector3 heading){
             int k=meters.BinarySearch(progress);
             k=Clamp(k<0?~k:k,1,path.Count-1);
             float t=InverseLerp(meters[k-1],meters[k],progress);
-            Vector3 p=Vector3.Lerp(path[k-1],path[k],t);
+            p=Vector3.Lerp(path[k-1],path[k],t);
             Vector3 forward=(path[k]-path[k-1]).normalized;
             float blend=Min(2.2f,.5f*(meters[k]-meters[k-1]));
             if(blend>.001f){
@@ -86,10 +142,7 @@ namespace Haven
                     forward=Vector3.Lerp(forward,(path[k+1]-path[k]).normalized,.5f*SmoothStep(1,0,(meters[k]-progress)/blend));
             }
             forward.y=0;
-            if(forward.sqrMagnitude>.001f)pose.Forward=forward.normalized;
-            if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
-            pose.Position=p;pose.Tile=MappedStreets.TileAt(p);pose.Speed=speed;
-            pose.RouteMeter=progress;
+            heading=forward.normalized;
         }
 
         internal void Advance(JunctionNetwork junctions,TrafficProximity index,List<Vector3> path,List<float> meters,
@@ -102,7 +155,15 @@ namespace Haven
             float gap=float.PositiveInfinity,leader=0;
             TrafficHold reason=TrafficHold.None;
             while(next<stops.Count && stops[next].distance<progress+Nose(pose)-.05f)next++;
+            float priorOffset=offset;
+            float desired=ResponseOffset(index,map,path,meters,out bool yielding);
+            offset=MoveTowards(offset,desired,dt*(pose.Urgent?1.18f:.63f));
             var obstacle=index.Ahead(pose,speed,path,meters,progress,horizon);
+            if(yielding){
+                cruise=Min(cruise,1.15f);reason=TrafficHold.Response;
+            }else if(pose.Urgent&&Abs(offset)>1.55f){
+                obstacle=index.Ahead(pose,speed,null,null,0,horizon);
+            }
             if(pose.Through){
                 float previousLane=lane;
                 ChangeLane(index,map,obstacle,cruise,goal,dt);
@@ -138,8 +199,10 @@ namespace Haven
                     if(light==Lamp.Amber && speed>.5f && room<speed*speed/(2*brake)+.15f)committed=next;
                     else if(light!=Lamp.Green){
                         gap=Max(0,room);reason=arm.sign==RoadSign.Lights?TrafficHold.Signal:TrafficHold.Sign;
-                    }else if(!obstacle.pedestrian && obstacle.gap>room &&
-                        obstacle.gap<exit && obstacle.speed<.35f){
+                    }else if(room<9 && index.Denied(this,out var denial)){
+                        gap=Max(0,room);reason=denial;
+                    }else if(obstacle.gap>room && obstacle.gap<exit &&
+                             (obstacle.pedestrian||obstacle.speed<.8f)){
                         gap=Max(0,room);reason=TrafficHold.Junction;
                     }
                 }
@@ -163,7 +226,7 @@ namespace Haven
                 float safe=Sqrt(leader*leader+2*brake*Max(0,gap-.38f*speed));
                 wanted=Min(wanted,safe);
                 if(gap<.10f && leader<.1f)wanted=0;
-                if(wanted<safe-.01f && gap>2.5f)reason=TrafficHold.None;
+                if(wanted<safe-.01f && gap>2.5f&&reason!=TrafficHold.Response)reason=TrafficHold.None;
             }
             float old=speed;
             if(wanted<=.01f && speed<.09f && reason!=TrafficHold.None)
@@ -173,6 +236,17 @@ namespace Haven
             float delta=.5f*(speed+old)*dt;
             float limit=Min(gap,Max(0,goal-progress));
             if(delta>limit){delta=limit;speed=Min(speed,delta/dt);}
+            // Check the full body after steering, especially the outside
+            // corner of a truck and the tail of a bus leaving our lane.
+            if(delta>0||offset!=priorOffset){
+                var proposed=pose;
+                Sample(path,meters,progress+delta,out proposed.Position,out proposed.Forward);
+                proposed.Position+=MappedStreets.Right(proposed.Forward)*(offset-3.48f*SmoothStep(0,1,lane));
+                if(index.Closing(pose,proposed,dt,out var hit)){
+                    speed=delta=0;offset=priorOffset;
+                    reason=hit;
+                }
+            }
             progress+=delta;
             if(reason==TrafficHold.None&&response>0)reason=pose.Hold;
             pose.Hold=reason;

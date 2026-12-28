@@ -180,6 +180,10 @@ namespace Haven
             if(fitted){siding=Skin(t);trim=Frame(t);}
             Yard(Concrete);
             Top(0,.049f,-5.27f,15.32f,4.92f,Lead);
+            if(fitted&&Modules(t,x,z,w,10,1,h,true)){
+                if(tanks)for(int j=0;j<3;j++)Silo(5.23f,5.36f-3.38f*j,h+2.93f,trim);
+                return;
+            }
             B(x,h*.5f,z,w,h,10,siding);
             B(x,h-.29f,z,w+.14f,.54f,10.16f,trim);
             if (tanks)

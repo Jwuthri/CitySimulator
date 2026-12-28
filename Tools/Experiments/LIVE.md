@@ -15,6 +15,54 @@ player uses Agent.tide and Agent-auto.tide, separate from the ordinary Fusion sa
 Use the game's load menu to reopen the agent save. Use one agent player at a time
 because agent instances share those two slots.
 
+## Run AI Mayor inside the game
+
+Use [PlayAgent.command](../PlayAgent.command) for the in-game dashboard. It passes the
+Python interpreter and runner location to Unity. If an older agent player is already
+open, close that window first. A direct launch with only `-liveControl` still supports
+external MCP clients and Python. The dashboard requires uv and a signed-in `claude`
+or `codex` CLI on PATH. The launcher looks in Homebrew, ~/.local/bin and nvm as well.
+
+1. Choose Claude Code or Codex, then enter the objective. The default goal is to
+   reduce traffic while keeping the monthly budget positive.
+2. Select the permissions for this run.
+
+   | Mode | Actions |
+   | --- | --- |
+   | Observe | Inspect, search, follow residents and move the camera |
+   | Manage | Also adjust clock speed, policies, taxes and rail intervals |
+   | Build | Also place buildings, roads and stations within a construction limit |
+
+3. Select **Start AI Mayor** in Inspect mode. A run handles one goal for up to
+   five minutes, including time paused. The chosen CLI uses its own login and
+   model allowance. The provider receives the goal and any requested city data.
+   The runner starts a dedicated local MCP server for this player. No global MCP
+   registration is needed for the dashboard.
+4. Compare traffic, drivers and monthly net against the starting values. Recent
+   actions are game-confirmed tool calls. The closing sentence is the model's
+   summary. Completed metrics stay frozen until the next run.
+
+**Pause** holds new game actions. The simulation clock, model processing and
+five-minute deadline can continue. **Stop** revokes the run's ability to act.
+**Take over** also pauses the simulation, releases camera tracking and minimizes
+the dashboard. Neither undoes committed changes. The build cap covers construction
+only. Monthly expenses and positive cash flow are goals the agent must monitor.
+The player enforces permissions on dashboard requests. Independent Python and
+MCP clients retain their normal controls. Avoid concurrent controllers.
+
+| Shortcut | Action |
+| --- | --- |
+| F6 | Toggle the dashboard |
+| F7 | Start, pause or resume with the dashboard open |
+| F8 | Take over an active run |
+| F10 | Switch CLI before starting |
+| F11 | Cycle permissions before starting |
+| F12 | Edit the objective before starting. Escape leaves editing. |
+
+On a Mac keyboard use Fn with the function keys if needed. The dashboard gives
+the agent no save or clock-jump tools. Normal in-game autosaves can still occur.
+For a local check run `python3 Tools/Experiments/test_mayor_runner.py`.
+
 ## Connect an agent
 
 The server uses local stdio. The Python API needs Python 3.10+ with no pip packages.

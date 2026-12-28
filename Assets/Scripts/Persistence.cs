@@ -20,7 +20,7 @@ namespace Haven
             bool Changed(int i)=>RealRegion.Active?!tiles[i].mapped&&(tiles[i].kind!=Kind.Empty||RealRegion.Current.template[i].mapped):tiles[i].kind!=Kind.Empty;
             for(int i=0;i<Count;i++)if(Changed(i))n++;
             var data=new Snapshot{tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,subway=metro.Capture(),lines=buses.Capture(),city=city,
-                focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,localTime=localTime,world=Bay.World,delta=Bay.Delta};
+                focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,localTime=localTime,world=Bay.World,delta=Bay.Delta,landscape=Bay.Generated?.settings??default};
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
                 data.ids[k]=i;data.tiles[k++]=tiles[i];
             }
@@ -58,8 +58,11 @@ namespace Haven
                 string path=FileName(automatic);
                 if(saveTask!=null){if(automatic&&!saveTask.IsCompleted)return;FinishSave();}
                 var data=SnapshotNow();
-                if(automatic)saveTask=Task.Run(()=>WriteSave(path,data));
-                else{WriteSave(path,data);Notify(city+" saved");}
+                var card=DescribeSave(data);
+                slotPath=null;
+                void Store(){WriteSave(path,data);StoreCard(path,card);}
+                if(automatic)saveTask=Task.Run(Store);
+                else{Store();Notify(city+" saved");}
             } catch(Exception e){Debug.LogWarning(e.Message);Notify("Could not save the city. Check free space.");}
         }
         void FinishSave(){
@@ -111,6 +114,8 @@ namespace Haven
             }else if(data.ids?.Length!=data.tiles.Length || data.tiles.Length>side*side)throw new InvalidDataException();
             if(data.world<0||data.world>=5+Regions.Length||(data.world>=5&&side!=N))
                 throw new InvalidDataException("Unknown region");
+            if(data.landscape.version!=0&&(data.world!=0||data.delta||data.version<7||!data.landscape.Valid))
+                throw new InvalidDataException("Invalid landscape");
             data.clock=SavedHour(data.clock);
             data.localTime=SavedHour(data.localTime);
 
@@ -151,7 +156,7 @@ namespace Haven
                 // Secondary cells store the address plus one. Migrate their
                 // row stride just like a home, workplace or transit stop.
                 if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
-                if(seen[i] || t.kind>Kind.Offices || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
+                if(seen[i] || t.kind>Kind.Offices && !Catalog.Response(t.kind) || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
                     t.kind==Kind.Offices && !Catalog.Offered(t.kind,t.design) ||
                     (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>16)throw new InvalidDataException("Invalid parcel");
                 if(t.curveTo>0){
@@ -170,6 +175,9 @@ namespace Haven
                 if(data.world>=5){
                     data.source=new RealRegion(data.world,data.version>=4&&data.mixedMap);
                     all=(Tile[])data.source.template.Clone();
+                }else if(data.landscape.version!=0){
+                    data.generated=new GeneratedMap(data.landscape);
+                    all=data.generated.tiles;
                 }else all=Bay.Generate(false);
                 for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
                 if(data.version==9)RestoreParcels(all,data.parcels);

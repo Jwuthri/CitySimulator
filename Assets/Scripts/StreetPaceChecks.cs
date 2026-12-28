@@ -26,6 +26,7 @@ namespace Haven
             var end=new WaitForEndOfFrame();
             var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
             void Check(bool ok,string message){if(!ok)Debug.LogError("Pace failed "+city+" "+message);}
+            int parisWalks=0;
             for(int scenario=0;scenario<3;scenario++){
                 if(scenario==1)Begin(true,null,false,5);
                 localTime=7.92f;
@@ -47,16 +48,19 @@ namespace Haven
                         if(b.Person)walkers++;else drivers++;
                     }
                     int score=3*Mathf.Min(walkers,drivers)+Mathf.Min(6,drivers)+Mathf.Min(8,walkers);
+                    // Choose a pedestrian for the walking fixture. Bicycles
+                    // use the same street kind and have a separate speed test.
+                    if(scenario==1&&a.Kind==StreetKind.Walker&&!a.Bicycle&&a.Id>0)score+=100;
                     if(score>best){center=a.Position;best=score;}
                 }
-                focus=scenario==0?center:focus;distance=115;tilt=46;
+                focus=scenario==0||scenario==1&&best>=100?center:focus;distance=115;tilt=46;
                 if(scenario==0){focus=new Vector3(888,1,865);distance=61;tilt=38;angle=-29;}
                 PlaceCamera();
                 for(int j=0;j<15;j++)yield return end;
                 Debug.Log($"Pace {city} center {center} score {best} actors {index.Count} target {StreetClock}");
                 streetSeconds=0;SetSpeed(1);
                 var last=new Dictionary<int,StreetActor>();
-                var walk=new List<float>();var drive=new List<float>();
+                var walk=new List<float>();var cycleSpeeds=new List<float>();var drive=new List<float>();
                 var seen=new Dictionary<int,(int frame,StreetActor actor)>();
                 int gaps=0,passing=0;
                 var start=cityHours;
@@ -85,7 +89,9 @@ namespace Haven
                             if(!Mobile(a)||a.Id<=0)continue;
                             if(last.TryGetValue(a.Id,out var b)&&a.Kind==b.Kind&&a.Parking==b.Parking&&a.Phase==b.Phase){
                                 float speed=Vector3.Distance(a.Position,b.Position)/(6*TestStep);
-                                if(speed>.01f)(a.Person?walk:drive).Add(speed);
+                                if(speed>.01f)(a.Bicycle?cycleSpeeds:a.Person?walk:drive).Add(speed);
+                                if(a.Person&&!a.Bicycle&&speed>2.3f&&frame%36==0)
+                                    Debug.Log($"Fast walker {a.Id}, phase {a.Phase}, network {a.Network}, speed {speed:F2}");
                             }
                         }
                         last.Clear();
@@ -107,8 +113,11 @@ namespace Haven
                     Debug.Log($"Pace {city} {mode} m/s n={n} median={speeds[n/2]:F2} p90={speeds[n*9/10]:F2} max={speeds[n-1]:F2} scale={(cityHours-start)*600:F2}");
                     Check(speeds[n*9/10]<limit,mode+" speed");
                 }
+                if(cycleSpeeds.Count>0)Stats(cycleSpeeds,"cycle",10);
                 Stats(walk,"walk",2.3f);Stats(drive,"drive",12);
-                Check(scenario==0?walk.Count>0&&drive.Count>0:scenario==1?walk.Count>0:drive.Count>0,"missing trips");
+                if(scenario>0)parisWalks+=walk.Count;
+                if(scenario==2)Check(parisWalks>0,"missing pedestrian sample across both mapped scenes");
+                Check(scenario==0?walk.Count>0&&drive.Count>0:scenario==1?walk.Count+cycleSpeeds.Count>0:drive.Count>0,"missing trips");
                 SetSpeed(0);double paused=cityHours;
                 for(int j=0;j<5;j++)yield return end;
                 Check(cityHours==paused,"pause");

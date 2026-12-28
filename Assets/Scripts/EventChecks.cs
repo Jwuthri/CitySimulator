@@ -77,7 +77,7 @@ namespace Haven
             if(e==null||!e.Connected){Debug.LogError("Venue schedule failed");yield break;}
             {
                 wallet.Money=Mathf.Max(wallet.Money,30000);
-                int line=MetroNetwork.LineCount-1;
+                int line=MetroNetwork.Editable-1;
                 metro.Clear(line);
                 int far=-1;
                 for(int j=0;sim.TryScheduled(j,out var guest,out _);j++){

@@ -22,7 +22,7 @@ Shift-click **Roads**, **Zone** or **Services** to resume the last tool in that 
 
 ## Source material
 
-The supplied mod templates informed the street modules, façade proportions, material roles and controls. The package's README describes the exported assets as study and Citystate mod material. No separate redistribution permission was supplied. The Mac player contains original geometry and existing project assets. It does not bundle the supplied meshes, textures or decompiled code.
+The current [Paris Lines build](PARIS-RAIL.md) reads the supplied models directly from compiled mesh and texture libraries. This earlier Port Azure build used the package as a design reference. The original buildings and vehicles still appear alongside the imported sets.
 
 [The input checker](../Tools/street-catalog.py) reopens the five archives in place and writes a [local inventory](../Build/StreetStudy/catalog.json). It checks ZIP integrity, OBJ triangle counts, building bounds, aliases, GLB mesh names, texture dimensions and related files. The 39 kits declare 1,106 slots with 48 aliases, 1,058 unique near pieces, 840 distance pieces and 1,313 attachment points. Thirteen kits need distance geometry. The garbage truck front wheels and both school bus wheel files are empty. The game retains its rigged fleet and adds delivery paint to the box truck and van.
 

@@ -108,7 +108,13 @@ namespace Haven
             var full=t;full.serviceCut=0;
             int served,capacity;
             string label,summary;
-            if(school){
+            bool response=Catalog.Response(t.kind);
+            if(response){
+                label="Units served";
+                served=t.coverage[t.kind-Kind.Waste];
+                capacity=Catalog.ReadyCapacity(t);
+                summary=Catalog.UnitsPerWorker(t.kind)+" units per worker   ·   "+Catalog.Reach(t,wallet.Outreach)+" tile reach";
+            }else if(school){
                 label="Pupils enrolled";
                 served=report.Enrollment;
                 capacity=t.jobs*Catalog.PupilsPerTeacher;
@@ -134,6 +140,7 @@ namespace Haven
                 sim.CapacityAt(selected,t.kind,out served,out capacity);
                 summary="This plant supplies "+Catalog.Supply(t).ToString("N0")+" units";
             }
+            if(response && t.jobs==0)summary="Awaiting staff   ·   Check hiring and vacancies";
             bool closed=Catalog.Funding(t)==0;
             if(closed)summary="Closed   ·   Raise the budget to reopen";
             else if(!t.connected)summary="Offline   ·   Connect a road within two lots";
@@ -197,10 +204,10 @@ namespace Haven
             if(!max)next.quality++;
             int cost=UpgradeCost(next);
             int rooms=clinic?Catalog.Rooms(next)-Catalog.Rooms(full):0;
-            string gain=school?(Catalog.Posts(next)-Catalog.Posts(full))*Catalog.PupilsPerTeacher+" seats":
+            string gain=response?(Catalog.Posts(next)-Catalog.Posts(full))*Catalog.UnitsPerWorker(t.kind)+" units":school?(Catalog.Posts(next)-Catalog.Posts(full))*Catalog.PupilsPerTeacher+" seats":
                 clinic?rooms+(rooms==1?" room":" rooms"):park?"2 tiles":(Catalog.Supply(next)-Catalog.Supply(full))+" units";
             Txt(R(x,y+237,148,24),"Expansion   "+t.quality+" / 3",14,Muted,true);
-            Txt(R(x+130,y+237,176,24),max?"At maximum":(school||funding<100?"Up to +":"+")+gain,14,White,true,2);
+            Txt(R(x+130,y+237,176,24),max?"At maximum":(school||response||funding<100?"Up to +":"+")+gain,14,White,true,2);
             var expand=R(x,y+270,306,39);
             if(max||cost>wallet.Money){
                 Fill(expand,Soft,9);
@@ -210,7 +217,12 @@ namespace Haven
             }
             if(expand.Contains(mouseUI)&&!max)tip="At full funding and staffing   ·   "+Money(Catalog.FullUpkeep(next))+" per month";
             y+=clinic?325:311;
-            ServiceButtons(x,y+8,t);
+            if(response){
+                Txt(R(x,y+9,306,23),"Demand comes from residents and jobs",13,Muted);
+                if(Button(R(x,y+36,306,34),"View "+Names[(int)t.kind].ToLowerInvariant()+" coverage   ›")){
+                    ShowCoverage(t.kind);return;
+                }
+            }else ServiceButtons(x,y+8,t);
             if(Button(R(x,y+80,87,37),"Details"))showLotStats=true;
             if(Button(R(x+94,y+80,117,37),clinic?"Patient care":"Operations")){
                 if(clinic)OpenCare();else OpenReports();

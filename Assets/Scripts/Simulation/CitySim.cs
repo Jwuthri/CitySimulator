@@ -14,6 +14,8 @@ namespace Haven
         public int Day;
         public bool TransitPass, Filters, Outreach;
         public int Awards;
+        public int Stars;
+        public CityScores[] ScoreHistory; // Old saves start with the live reading.
         public int BusCost, BusFares, MetroCost, MetroFares;
         public int RailCost, RailIncome;
         public int InheritedPower, InheritedWater;
@@ -28,6 +30,42 @@ namespace Haven
     }
 
     [Serializable]
+    public struct CityScores
+    {
+        public int Education, Affordability, Quality, Business, Environment, Infrastructure, Health;
+        public int Productivity=>(Education+Affordability+Quality+Business+Environment+Infrastructure)/6;
+        public int this[int i]=>i switch{0=>Education,1=>Affordability,2=>Quality,3=>Business,4=>Environment,5=>Infrastructure,_=>Productivity};
+        public static int Percent(int n,int total)=>total<=0?0:Math.Clamp((int)(100L*n/total),0,100);
+
+        public static CityScores Measure(CityStats s,MarketReport market){
+            if(s.Population==0)return default;
+            int health=(s.MeanHealth+s.HealthCoverage)/2;
+            int school=s.SchoolAge>0?Percent(s.Students,s.SchoolAge):s.EducationCoverage;
+            int utilities=(Percent(s.PowerCapacity,s.PowerUsed)+Percent(s.WaterCapacity,s.WaterUsed))/2;
+            return new CityScores{
+                Education=(school+s.EducationCoverage)/2,Health=health,
+                Affordability=Percent(market.Households-market.Burdened,market.Households),
+                Quality=(s.Happiness+health)/2,
+                Business=(Percent(s.Employed,s.Adults)+Percent(s.Employed,s.Jobs))/2,
+                Environment=(s.ParkCoverage+100-s.Pollution)/2,
+                Infrastructure=(utilities+100-s.Traffic)/2
+            };
+        }
+
+        // Population, education, health and a strict ceiling on debt as a share of annual output.
+        public static (int people,int school,int health,int ceiling) Target(int star)=>star switch{
+            1=>(100,0,0,0),2=>(10000,60,50,50),3=>(20000,70,60,40),
+            4=>(40000,80,70,30),_=>(80000,90,80,20)
+        };
+        public static bool DebtWithin(int debt,long gdp,int ceiling)=>gdp>0 && 100L*debt<ceiling*gdp;
+        public bool Qualifies(int star,int population,int debt,long gdp){
+            var goal=Target(star);
+            return population>=goal.people && Education>=goal.school && Health>=goal.health &&
+                (star==1 || DebtWithin(debt,gdp,goal.ceiling));
+        }
+    }
+
+    [Serializable]
     public struct CityStats
     {
         public int Population, PopulationChange, Jobs, Employed, Happiness, Traffic, LandValue, Pollution;
@@ -38,10 +76,12 @@ namespace Haven
         public int ResidentialDemand, CommercialDemand, OfficeDemand, IndustrialDemand;
         public ZoneDemand Demand;
         public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, OfficeJobs, IndustrialJobs;
+        public CityScores Scores;
+        public int MeanHealth, SchoolAge;
         public int EducationCoverage, HealthCoverage, ParkCoverage;
         public int Adults, Children, Students, Seniors, Walkers, Drivers, Cyclists, TaxiRiders, BusRiders;
         public int AverageCommute, BusExpense, BusRevenue;
-        public int MetroRiders, TrainRiders, RailExpense, RailRevenue;
+        public int MetroRiders, TrainRiders, RailExpense, RailRevenue, RegionalCommuters;
         public int LocalMetroRiders, AtlasMetroRiders, MetroExpense, MetroRevenue;
         // Operator totals count line boardings. TransitRiders counts unique people.
         public int TransitRiders, TransferRiders, MultiTransferRiders;
@@ -342,12 +382,23 @@ namespace Haven
             if(advance)PreviousDemand=operating.Demand;
             else if(Revision==0)PreviousDemand=stats[0].Demand;
             operating = stats[0];
+            Region?.Publish(ref operating);
+            operating.Scores=CityScores.Measure(operating,Market);
+            // Apply a modest productivity adjustment to annual output only, once per snapshot.
+            operating.Gdp=operating.Gdp*(450+operating.Scores.Productivity)/500;
             if (advance)
             {
                 State.Day = day;
                 SettleTreasury(day,operating);
                 if (day % 30 == 0)
                 {
+                    // Copy on append so an in-flight autosave keeps its own immutable series.
+                    var previous=State.ScoreHistory;
+                    int keep=Math.Min(239,previous?.Length??0);
+                    var series=new CityScores[keep+1];
+                    if(keep>0)Array.Copy(previous,previous.Length-keep,series,0,keep);
+                    series[keep]=operating.Scores;
+                    State.ScoreHistory=series;
                     State.PopulationChange = operating.Population - State.MonthStartPopulation;
                     State.MonthStartPopulation = operating.Population;
                 }
@@ -370,6 +421,9 @@ namespace Haven
                 case Kind.Water: return 2400;
                 case Kind.School: return 3800;
                 case Kind.Clinic: return 4200;
+                case Kind.Waste: return 2600;
+                case Kind.Police: return 3800;
+                case Kind.Fire: return 4400;
                 default: return 0;
             }
         }
@@ -384,6 +438,9 @@ namespace Haven
                 case Kind.Water: return 95;
                 case Kind.School: return 220;
                 case Kind.Clinic: return 250;
+                case Kind.Waste: return 155;
+                case Kind.Police: return 210;
+                case Kind.Fire: return 245;
                 default: return 0;
             }
         }
@@ -411,6 +468,9 @@ namespace Haven
                 case Kind.Shops: return 2 + Capacity(kind, level) / 5;
                 case Kind.Industry: return 5 + Capacity(kind, level) / 3;
                 case Kind.Clinic: return 12;
+                case Kind.Waste: return 14;
+                case Kind.Police: return 9;
+                case Kind.Fire: return 10;
                 case Kind.School: return 8;
                 default: return 0;
             }
@@ -426,6 +486,9 @@ namespace Haven
                 case Kind.Shops: return 2 + Capacity(kind, level) / 8;
                 case Kind.Industry: return 3 + Capacity(kind, level) / 5;
                 case Kind.Clinic: return 8;
+                case Kind.Waste: return 6;
+                case Kind.Police: return 5;
+                case Kind.Fire: return 18;
                 case Kind.School: return 6;
                 case Kind.Park: return 2;
                 default: return 0;

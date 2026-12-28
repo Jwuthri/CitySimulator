@@ -43,7 +43,7 @@ namespace Haven
             var t=old;
             cost=0;
             if(old.parcel.Active&&(site.Area!=1||site.Address!=selected||draftTurns!=0)){
-                error="Keep the curved boundary and street entrance";return old;
+                error="Keep the lot boundary and street entrance";return old;
             }
             error=CheckSite(site,selected);
             if(error!=null)return old;
@@ -111,7 +111,7 @@ namespace Haven
             var t=Proposal(site,out int cost,out string error);
             bool complete=t.build==0 && (!Zoned(t.kind) || t.level>0);
             Card(R(x,y,351,578));
-            Icon((int)t.kind,x+32,y+30,23,Palette((int)t.kind));
+            Icon(ToolIcon((int)t.kind),x+32,y+30,23,Palette((int)t.kind));
             Txt(R(x+54,y+11,241,36),old.mapped?"Redevelop lot":"Improve building",19,White,true);
             if(Sym(R(x+299,y+10,38,38),24,"Cancel changes")){InspectLot(selected);return;}
             x+=20;y+=59;
@@ -129,7 +129,7 @@ namespace Haven
             Txt(R(x+99,y,136,28),t.parcel.Active?t.LandSize:site.Dimensions+" tiles",15,Mint,true);
             if(Button(R(x+236,y,75,28),"Reset")){BeginRenovation();return;}
             y+=31;
-            Txt(R(x,y,311,24),old.parcel.Active?"Curved boundary   ·   Edit within this site.":draftWings.Custom?"Custom plan   ·   Drag on map to expand.":"Drag on the map to expand in any direction.",13,Muted);
+            Txt(R(x,y,311,24),old.parcel.Active?"Fixed boundary   ·   Edit within this site.":draftWings.Custom?"Custom plan   ·   Drag on map to expand.":"Drag on the map to expand in any direction.",13,Muted);
             y+=31;
             bool outdoor=Architecture.Outdoor(t);
             for(int i=0;i<3;i++){

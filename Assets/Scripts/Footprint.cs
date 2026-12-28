@@ -54,7 +54,7 @@ namespace Haven
                 if(t.wings.Count!=0 && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
                     t.mapped || !t.wings.Valid()))return false;
                 bool oneWay=t.kind==Kind.Road && t.design==Catalog.OneWay;
-                if(t.layout>2 || t.turns>(oneWay?15:3) || t.quality>3)return false;
+                if(t.layout>(t.kind==Kind.Road?Streets.Bins:2) || t.turns>(oneWay?15:3) || t.quality>3)return false;
                 if(t.lotParent!=0){
                     int id=t.lotParent-1;
                     if((uint)id>=map.Length || map[id].lotParent!=0 || map[id].kind!=t.kind ||
@@ -79,7 +79,7 @@ namespace Haven
                 return design==4?new Vector2Int(5,4):design==6?new Vector2Int(2,2):new Vector2Int(3,2);
             if(k==Kind.Homes && design==5)return new Vector2Int(2,1);
             if(k!=Kind.Homes && design>=4)return design==4?new Vector2Int(2,1):new Vector2Int(3,2);
-            if(k==Kind.Clinic || k==Kind.School)
+            if(k==Kind.Clinic || k==Kind.School || Catalog.Response(k))
                 return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;
             if(k==Kind.Homes)return design>=3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;
             if(k==Kind.Industry)return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;

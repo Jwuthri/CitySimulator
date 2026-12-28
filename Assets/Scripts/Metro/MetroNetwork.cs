@@ -8,8 +8,9 @@ namespace Haven
 {
     public sealed partial class CitySim
     {
-        // Packed at [lot * LineCount + line]. The low 19 bits hold station tile + 1,
+        // Packed at [lot * MetroStride + line]. The low 19 bits hold station tile + 1,
         // the remaining 13 count lots of tunnel from the first terminus.
+        public int MetroStride {get; private set;}
         public int[] MetroAccess { get; internal set; }
         public int[] MetroRiders { get; } = new int[MetroNetwork.LineCount];
     }
@@ -26,8 +27,13 @@ namespace Haven
         public bool Active => track!=null;
         public int Metres => Active ? RoundToInt(track.Length) : 0;
         public int Fleet => Active ? track.Fleet : 0;
-        public int Headway => Active ? Max(2,RoundToInt(track.Period / Fleet * .44f)) : 0;
-        public int Cost => Active ? 72*Fleet + 16*stops.Length + (Metres+7)/8 : 0;
+        // City-scale legs use a 30 km/h cruise and 18 seconds at each stop.
+        public int Headway => !Active ? 0 : operated
+            ? Max(2,CeilToInt(2*(Metres/500f+.30f*stops.Length)/Fleet))
+            : Max(2,RoundToInt(track.Period / Fleet * .44f));
+        [NonSerialized] internal bool operated;
+        [NonSerialized] internal ParisRail.Segment[] alignment;
+        public int Cost => Active && !operated ? 72*Fleet + 16*stops.Length + (Metres+7)/8 : 0;
         public int Riders { get; internal set; }
         [NonSerialized] public int Waiting, Onboard, Boarded, Entering, Exiting;
     }
@@ -39,10 +45,12 @@ namespace Haven
     /// </summary>
     public sealed partial class MetroNetwork : IDisposable
     {
-        public const int LineCount=6, MaxStops=16, StopPrice=3500, AccessRadius=8, TunnelPrice=8;
+        public const int Editable=6, LineCount=30, MaxStops=27, StopPrice=3500, AccessRadius=8, TunnelPrice=8;
         public readonly MetroLine[] Lines=new MetroLine[LineCount];
         static readonly int[] inks={0x20dfcc,0xff9658,0xb69cff,0x6cb7ff,0xf6d34f,0xff7799};
-        public static Color32 Color(int i)=>Geo.C(inks[i],255);
+        public static Color32 Color(int i)=>Geo.C(i<Editable?inks[i]:ParisRail.Ink(i),255);
+        internal static string Name(int i)=>i<Editable?(ParisRail.Enabled?"Local ":"M")+(i+1):ParisRail.Code(i);
+        internal ParisRail paris;
         readonly CitySim sim;
         readonly Tile[] tiles;
         readonly int size;
@@ -54,13 +62,13 @@ namespace Haven
             this.sim=sim;tiles=sim.Tiles;
             size=RoundToInt(Sqrt(tiles.Length));
             stride=new[]{size,1,-size,-1};
-            frontier=new int[Min(tiles.Length,MaxStops*(1+2*AccessRadius*(1+AccessRadius)))];
+            frontier=new int[Min(tiles.Length,MaxStops*(1+2*ParisRadius*(1+ParisRadius)))];
             walks=new byte[tiles.Length];
-            sim.MetroAccess=new int[tiles.Length*LineCount];
+            sim.MetroAccess=new int[tiles.Length*sim.MetroStride];
             for(int i=0;i<LineCount;i++)
             {
-                var l=saved!=null && i<saved.Length ? saved[i] : null;
-                if(l?.stops==null || l.stops.Length>MaxStops) l=new MetroLine();
+                var l=i<Editable && saved!=null && i<saved.Length ? saved[i] : null;
+                if(l?.stops==null || l.stops.Length>16) l=new MetroLine();
                 for(int j=0;j<l.stops.Length;j++)
                     if((uint)l.stops[j]>=tiles.Length || Array.IndexOf(l.stops,l.stops[j])!=j)
                     {l=new MetroLine(); break;}
@@ -68,6 +76,7 @@ namespace Haven
                 Lines[i]=l;
             }
             if(starter && saved==null && size==N && !RealRegion.Active) Seed();
+            if(sim.MetroStride>Editable) InstallParis();
             if(material!=null) InitView(material);
             Refresh();
         }
@@ -80,11 +89,11 @@ namespace Haven
         bool Road(int id)=>(uint)id<tiles.Length && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain;
         Vector3 Center(int id)=>size==N ? Curves.Center(tiles,id) : Pos(id%size,id/size);
 
-        MetroTrack Track(int[] stops,int mask)
+        MetroTrack Track(int[] stops,int mask,ParisRail.Segment[] alignment=null)
         {
             var centers=new Vector3[stops.Length];
             for(int j=0;j<centers.Length;j++)centers[j]=Center(stops[j]);
-            return new MetroTrack(sim,centers,mask);
+            return new MetroTrack(sim,centers,mask,alignment);
         }
         internal bool Fits(int[] stops,int mask)
             =>mask==0||stops.Length<2||Track(stops,mask).Profile.Mask==mask;
@@ -94,7 +103,7 @@ namespace Haven
 
         public int Price(int line,int tile)
         {
-            if((uint)line>=LineCount || (uint)tile>=tiles.Length) return 0;
+            if((uint)line>=Editable || (uint)tile>=tiles.Length) return 0;
             int[] stops=Lines[line].stops;
             if(stops.Length==0)return StopPrice;
             float lots=Vector3.Distance(Center(stops[stops.Length-1]),Center(tile))/Size;
@@ -102,11 +111,11 @@ namespace Haven
         }
         public string Check(int line,int tile)
         {
-            if((uint)line>=LineCount)return "Choose a metro line";
+            if((uint)line>=Editable)return "Choose a metro line";
             if(!Road(tile))return "Choose a street on dry land";
             var l=Lines[line];
             if(Array.IndexOf(l.stops,tile)>=0)return "This station already serves the line";
-            if(l.stops.Length>=MaxStops)return "This line has reached 16 stations";
+            if(l.stops.Length>=16)return "This line has reached 16 stations";
             if(l.Broken)return "Restore or remove the missing station";
             if(sim.State.Money<Price(line,tile))return "Insufficient funds";
             if(l.elevated!=0){
@@ -135,7 +144,7 @@ namespace Haven
         }
         public string Remove(int line,int tile)
         {
-            if((uint)line>=LineCount)return "Choose a metro line";
+            if((uint)line>=Editable)return "Choose a metro line";
             var l=Lines[line];
             int index=Array.IndexOf(l.stops,tile);
             if(index<0)return "This line has no station here";
@@ -152,14 +161,14 @@ namespace Haven
         }
         public void Clear(int line)
         {
-            if((uint)line>=LineCount)return;
+            if((uint)line>=Editable)return;
             Lines[line]=new MetroLine();
             Refresh();
         }
         public MetroLine[] Capture()
         {
-            var saved=new MetroLine[LineCount];
-            for(int i=0;i<LineCount;i++)
+            var saved=new MetroLine[Editable];
+            for(int i=0;i<Editable;i++)
                 saved[i]=new MetroLine{stops=(int[])Lines[i].stops.Clone(),elevated=Lines[i].elevated,phase=Lines[i].phase};
             return saved;
         }
@@ -182,7 +191,7 @@ namespace Haven
             {
                 int tile=line.stops[j];
                 int offset=RoundToInt(line.track.Station[j]/Size);
-                access[tile*LineCount+index]=(Min(8191,offset)<<19)|(tile+1);
+                access[tile*sim.MetroStride+index]=(Min(8191,offset)<<19)|(tile+1);
                 frontier[tail++]=tile;
                 walks[tile]=0;
             }
@@ -190,13 +199,13 @@ namespace Haven
             {
                 int p=frontier[head];
                 tiles[p].metroMask|=1<<index;
-                if(walks[p]>=AccessRadius)continue;
-                int descriptor=access[p*LineCount+index];
+                if(walks[p]>=(line.operated?ParisRadius:AccessRadius))continue;
+                int descriptor=access[p*sim.MetroStride+index];
                 for(int d=0;d<4;d++)
                 {
                     int q=Neighbour(p,d);
                     if(q<0)continue;
-                    int key=q*LineCount+index;
+                    int key=q*sim.MetroStride+index;
                     if(access[key]!=0)continue;
                     access[key]=descriptor;
                     walks[q]=(byte)(walks[p]+1);
@@ -233,7 +242,7 @@ namespace Haven
                 for(int j=0;same&&j<l.stops.Length;j++)
                     same=l.track.Points[l.track.Keys[j]]==Center(l.stops[j]);
                 if(!same){
-                    l.track=Track(l.stops,l.elevated);
+                    l.track=Track(l.stops,l.elevated,l.alignment);
                     l.elevated=l.track.Profile.Mask;
                 }
                 l.track.Profile.Publish(tiles,0);

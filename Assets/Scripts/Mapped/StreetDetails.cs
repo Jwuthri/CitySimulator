@@ -140,6 +140,7 @@ namespace Haven
             for(int s=-1;s<=1;s+=2)g.Beam(tap+dir*(s*.22f),tap+dir*(s*.276f),.19f,Iron);
         }
         internal static void ParkLantern(Geo g,Vector3 p){
+            if(g.Prop("prop/EuroLight_Prop0",p,0,.57f,3.99f,.57f))return;
             g.Cylinder(p,.17f,.56f,Iron,6,.093f);
             var top=p+Vector3.up*3.35f;
             g.Beam(p+Vector3.up*.49f,top,.105f,Iron);
@@ -155,6 +156,7 @@ namespace Haven
         }
         internal static void ParkSeat(Geo g,Vector3 p,Vector3 along,Vector3 back){
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
+            if(g.Prop("prop/Bench",p,yaw+90,.59f,.96f,1.92f))return;
             var seat=p+Vector3.up*.49f;
             for(int i=-1;i<=1;i++){
                 g.Box(seat+back*(i*.16f),new Vector3(1.92f,.07f,.145f),Oak,yaw);

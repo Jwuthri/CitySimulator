@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using static Haven.Grid;
+using static System.Math;
+
+namespace Haven
+{
+    public sealed partial class CityState
+    {
+        // Two digits per station, households first. Copy on write for async saves.
+        public int[] Suburbs;
+    }
+    public sealed partial class CitySim
+    {
+        internal ParisRegion Region;
+    }
+
+    // Outside the street grid a district has its own pool of households and jobs.
+    // A commuter owns seats for a complete itinerary or stays at home.
+    internal sealed partial class ParisRegion
+    {
+        internal sealed class Hub
+        {
+            internal Vector2 point;
+            internal string name;
+            internal bool city;
+            internal int tile,homes,jobs,leaving,visiting,boardings,starts,ends,plannedHomes=-1,plannedJobs;
+            internal int concourse=-1;
+            internal readonly List<Leg> visits=new List<Leg>();
+            internal uint mask;
+            internal readonly List<Leg> departures=new List<Leg>();
+        }
+        internal struct Call
+        {
+            internal int hub,arr,dep,flags,board,exit,load;
+        }
+        internal sealed class Train
+        {
+            internal int line;
+            internal Call[] calls;
+            internal readonly List<int> manifest=new List<int>();
+            internal int Capacity=>line<17?450:line==31?260:800;
+            // The feeds mix 00:xx departures and 24:xx continuations.
+            // Keep raw times for round trips that start before dawn.
+            internal int Clock(int time)=>calls[0].arr<10800?time%86400:time;
+            internal int At(int time){
+                time=Clock(time);
+                if(time<calls[0].arr||time>calls[calls.Length-1].dep)return -1;
+                int a=0,b=calls.Length;
+                while(b>a+1){
+                    int m=(a+b)/2;
+                    if(calls[m].arr<=time)a=m;else b=m;
+                }
+                return a;
+            }
+        }
+        internal struct Leg
+        {
+            internal int train,from,to;
+        }
+        internal struct Booking
+        {
+            internal Leg[] legs;
+            internal int home,work,count;
+        }
+        internal sealed class Line
+        {
+            internal readonly List<int> stops=new List<int>(),trains=new List<int>();
+            internal readonly HashSet<int> edges=new HashSet<int>();
+            internal int boardings;
+        }
+        internal readonly Hub[] hubs;
+        internal readonly Train[] trains;
+        internal readonly Booking[] bookings;
+        internal readonly Line[] lines=new Line[32];
+        internal readonly int simulated;
+        internal int inbound,outbound,outer,changes;
+        internal const int Price=1600,Block=200;
+        internal static int ServiceTime(int seconds)=>seconds<10800?seconds+86400:seconds;
+        internal static int Seconds(float hour)=>ServiceTime(Mathf.FloorToInt(hour*3600));
+        readonly int[] district=new int[N*N];
+        readonly CitySim sim;
+        internal ParisRegion(CitySim sim,MetroNetwork network){
+            this.sim=sim;
+            using var file=new BinaryReader(new MemoryStream(File.ReadAllBytes(
+                Path.Combine(Application.streamingAssetsPath,"Regions","ParisRegion.bin"))));
+            if(file.ReadInt32()!=0x50525331)throw new InvalidDataException("Paris region version");
+            hubs=new Hub[file.ReadInt32()];
+            trains=new Train[file.ReadInt32()];
+            simulated=file.ReadInt32();
+            for(int l=0;l<lines.Length;l++)lines[l]=new Line();
+            for(int i=0;i<hubs.Length;i++){
+                int x=file.ReadInt32(),z=file.ReadInt32(),length=file.ReadUInt16();
+                bool hall=file.ReadByte()!=0;
+                hubs[i]=new Hub{point=new Vector2(x,z),tile=network.ParisEntrance(x,z),
+                    city=hall||x>=0&&x<=(N-1)*Size&&z>=0&&z<=(N-1)*Size,
+                    name=Encoding.UTF8.GetString(file.ReadBytes(length))};
+            }
+            for(int i=0;i<trains.Length;i++){
+                int l=file.ReadByte();
+                var line=lines[l];
+                line.trains.Add(i);
+                var calls=new Call[file.ReadUInt16()];
+                trains[i]=new Train{line=l,calls=calls};
+                for(int j=0;j<calls.Length;j++){
+                    int id=file.ReadUInt16();
+                    var h=hubs[id];
+                    calls[j]=new Call{hub=id,arr=file.ReadInt32(),dep=file.ReadInt32(),flags=file.ReadByte()};
+                    if((h.mask&(1u<<l))==0)line.stops.Add(id);
+                    h.mask|=1u<<l;
+                    h.visits.Add(new Leg{train=i,from=j,to=calls.Length-1});
+                    if(j+1<calls.Length&&(calls[j].flags&1)!=0)
+                        h.departures.Add(new Leg{train=i,from=j,to=calls.Length-1});
+                    if(j==0)continue;
+                    int prev=calls[j-1].hub;
+                    line.edges.Add(Min(id,prev)*hubs.Length+Max(id,prev));
+                }
+            }
+            foreach(int id in lines[31].stops){
+                var hall=hubs[id];
+                if(!hall.city)continue;
+                float nearest=231*231;
+                for(int j=0;j<hubs.Length;j++){
+                    if((hubs[j].mask&0x7fffffffu)==0)continue;
+                    float d=(hubs[j].point-hall.point).sqrMagnitude;
+                    if(d>=nearest)continue;
+                    nearest=d;hall.concourse=j;
+                }
+                if(hall.concourse>=0)hubs[hall.concourse].concourse=id;
+            }
+            foreach(var h in hubs)h.departures.Sort((a,b)=>ServiceTime(Start(a)).CompareTo(ServiceTime(Start(b))));
+            foreach(var line in lines)line.stops.Sort((a,b)=>string.CompareOrdinal(hubs[a].name,hubs[b].name));
+            bookings=new Booking[file.ReadInt32()];
+            for(int i=0;i<bookings.Length;i++){
+                var legs=new Leg[file.ReadByte()];
+                for(int k=0;k<legs.Length;k++)legs[k]=new Leg{train=file.ReadUInt16(),from=file.ReadByte(),to=file.ReadByte()};
+                bookings[i]=new Booking{legs=legs,home=Origin(legs[0]),work=Origin(legs[legs.Length/2])};
+                hubs[bookings[i].home].starts++;
+                hubs[bookings[i].work].ends++;
+            }
+            // Nearest station within walking distance. Each address contributes once.
+            var dist=new float[district.Length];
+            for(int i=0;i<hubs.Length;i++){
+                if(!hubs[i].city)continue;
+                var p=hubs[i].point;
+                int a=(int)p.x/Size,b=(int)p.y/Size;
+                for(int z=Max(0,b-50);z<=Min(N-1,b+50);z++)
+                for(int x=Max(0,a-50);x<=Min(N-1,a+50);x++){
+                    int tile=Index(x,z);
+                    float d=(p-new Vector2(x*Size,z*Size)).sqrMagnitude;
+                    if(d>800*800||district[tile]!=0&&dist[tile]<=d)continue;
+                    dist[tile]=d;district[tile]=i+1;
+                }
+            }
+        }
+        internal int Origin(Leg l)=>trains[l.train].calls[l.from].hub;
+        internal int Destination(Leg l)=>trains[l.train].calls[l.to].hub;
+        internal int Start(Leg l)=>trains[l.train].calls[l.from].dep;
+        internal int End(Leg l)=>trains[l.train].calls[l.to].arr;
+        internal Vector2 Position(Train t,int j,int now){
+            now=t.Clock(now);
+            var a=t.calls[j];
+            var p=hubs[a.hub].point;
+            if(j+1==t.calls.Length||now<=a.dep)return p;
+            var b=t.calls[j+1];
+            return Vector2.Lerp(p,hubs[b.hub].point,Mathf.InverseLerp(a.dep,b.arr,now));
+        }
+        internal int Levels(int i)=>i<(sim.State.Suburbs?.Length??0)?sim.State.Suburbs[i]:0;
+        internal bool Build(int i,bool jobs){
+            int level=Levels(i);
+            if(hubs[i].city||(jobs?level/10:level%10)>=4||sim.State.Money<Price)return false;
+            var next=new int[hubs.Length];
+            var old=sim.State.Suburbs;
+            if(old!=null)Array.Copy(old,next,Min(old.Length,next.Length));
+            next[i]=level+(jobs?10:1);
+            sim.State.Money-=Price;
+            sim.State.Suburbs=next;
+            sim.Refresh();
+            return true;
+        }
+        void Catchments(){
+            for(int i=0;i<hubs.Length;i++){
+                var h=hubs[i];
+                int supply=120+Min(900,h.departures.Count*3);
+                h.homes=h.city?0:supply+(Levels(i)%10)*Block;
+                h.jobs=h.city?0:supply*2/3+(Levels(i)/10)*Block;
+            }
+            for(int i=0;i<district.Length;i++){
+                if(district[i]==0)continue;
+                var h=hubs[district[i]-1];
+                var t=sim.Tiles[i];
+                if(t.kind==Kind.Homes){h.homes+=t.people;h.jobs+=t.jobs;}
+                else if(Catalog.Business(t.kind))h.jobs+=t.people;
+            }
+            // Only a share of central addresses generate cross-boundary travel.
+            foreach(var h in hubs)if(h.city){h.homes/=4;h.jobs/=3;}
+        }
+        void Reserve(){
+            Catchments();
+            bool changed=false;
+            foreach(var h in hubs)changed|=h.homes!=h.plannedHomes||h.jobs!=h.plannedJobs;
+            if(!changed)return;
+            foreach(var h in hubs){
+                h.plannedHomes=h.homes;h.plannedJobs=h.jobs;
+                h.visiting=h.leaving=h.boardings=0;
+            }
+            inbound=outbound=outer=changes=0;
+            foreach(var l in lines)l.boardings=0;
+            foreach(var t in trains){
+                t.manifest.Clear();
+                for(int j=0;j<t.calls.Length;j++)t.calls[j].board=t.calls[j].exit=t.calls[j].load=0;
+            }
+            for(int i=0;i<bookings.Length;i++){
+                ref Booking b=ref bookings[i];
+                var home=hubs[b.home];var work=hubs[b.work];
+                b.count=0;
+                // Spread demand across the service day before filling surplus seats.
+                int target=Min(home.homes/home.starts,work.jobs/work.ends);
+                int depart=Start(b.legs[0]);
+                int group=Min(10+i%18,Max(1,target+1)*(depart>=21600&&depart<34200?2:1));
+                int n=Min(group,Min(home.homes-home.leaving,work.jobs-work.visiting));
+                if(n<=0)continue;
+                foreach(var leg in b.legs){
+                    var t=trains[leg.train];
+                    for(int j=leg.from;j<leg.to;j++)n=Min(n,t.Capacity-t.calls[j].load);
+                }
+                if(n<=0)continue;
+                b.count=n;
+                home.leaving+=n;work.visiting+=n;
+                if(home.city)outbound+=n;else if(work.city)inbound+=n;else outer+=n;
+                if(b.legs.Length>2)changes+=n;
+                foreach(var leg in b.legs){
+                    var t=trains[leg.train];
+                    t.manifest.Add(i);
+                    lines[t.line].boardings+=n;
+                    hubs[Origin(leg)].boardings+=n;
+                    t.calls[leg.from].board+=n;t.calls[leg.to].exit+=n;
+                    for(int j=leg.from;j<leg.to;j++)t.calls[j].load+=n;
+                }
+            }
+        }
+        internal void Publish(ref CityStats stats){
+            Reserve();
+            stats.RegionalCommuters=inbound+outbound+outer;
+            // City share of through tickets. Suburb-only trips pay the regional operator.
+            int share=sim.State.TransitPass?0:(inbound+outbound)/12;
+            stats.RailRevenue+=share;
+            stats.Income+=share;
+            stats.Net+=share;
+            sim.State.RailIncome=stats.RailRevenue;
+        }
+    }
+}

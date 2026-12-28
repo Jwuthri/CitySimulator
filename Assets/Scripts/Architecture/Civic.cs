@@ -144,6 +144,7 @@ namespace Haven
 
         void Fountain()
         {
+            if(g.Prop(Pick(943,2)==0?"prop/Fountain_Tiered":"prop/Fountain_RoseVase",V(0,.1f,0),0,6.57f,3.85f,6.57f))return;
             var c = C(0x9fe5e0);
             g.Cylinder(V(0,.08f,0),3.56f,.25f,Stone,14);
             g.Cylinder(V(0,.31f,0),3.27f,.48f,Ivory,14);
@@ -164,6 +165,7 @@ namespace Haven
 
         void Gazebo()
         {
+            if(g.Prop("prop/GazeboA",V(0,.11f,0),0,6.63f,5.83f,6.63f))return;
             g.Cylinder(V(0,.08f,0),3.52f,.35f,Stone,8);
             g.Cylinder(V(0,.43f,0),3.22f,.19f,Deck,8);
             for(int i=0;i<8;i++)

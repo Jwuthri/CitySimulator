@@ -16,7 +16,9 @@ namespace Haven
             var stripe=clearing?C(0xff6049):preview?C(0x8dffdc):SaleColour(t.kind);
             var grass=clearing?C(0xe58061):preview?C(0x438679):vacant?C(0x96b56d):C(0x82975d);
             Vector3 lift=Vector3.up*(preview?.19f:.016f);
-            for(int i=0;i<last;i++){
+            if(p.free){
+                foreach(var f in p.triangles)g.Tri(p.Point(f.x)+lift,p.Point(f.z)+lift,p.Point(f.y)+lift,grass);
+            }else for(int i=0;i<last;i++){
                 var a=p.Point(i)+lift;var b=p.Point(i+1)+lift;
                 var c=p.Point(n-i-2)+lift;var d=p.Point(n-i-1)+lift;
                 if(Vector3.Cross(b-a,d-a).y>0)g.Quad(a,b,c,d,grass);
@@ -26,14 +28,14 @@ namespace Haven
                 var a=p.Point(i);var b=p.Point((i+1)%n);var dir=b-a;
                 var inward=new Vector3(-dir.z,0,dir.x).normalized;
                 var middle=(a+b)*.5f;
-                if(Vector3.Dot(p.fit.Center-middle,inward)<0)inward=-inward;
+                if(p.free?p.winding<0:Vector3.Dot(p.fit.Center-middle,inward)<0)inward=-inward;
                 var angle=Atan2(dir.x,dir.z)*Rad2Deg;
                 float w=preview?.41f:vacant?.26f:.15f;
                 g.Box(middle+inward*w*.5f+Vector3.up*(preview?.44f:.075f),
                     new Vector3(w,preview?.16f:.13f,dir.magnitude),preview||vacant?stripe:Stone,angle);
                 if(preview)continue;
                 bool end=i==last||i==n-1;
-                if(vacant&&(end||i==0||i==last+1||i%3==0)){
+                if(vacant&&(p.free||end||i==0||i==last+1||i%3==0)){
                     g.Box(a+inward*.16f+Vector3.up*.61f,new Vector3(.17f,1.22f,.17f),Ivory,angle);
                     g.Box(a+inward*.16f+Vector3.up*1.13f,new Vector3(.2f,.27f,.2f),stripe,angle);
                 }
@@ -41,6 +43,17 @@ namespace Haven
                     float h=end?.57f:.78f;
                     g.Box(middle+inward*.26f+Vector3.up*(h*.5f),new Vector3(.43f,h,dir.magnitude+.015f),
                         end?C(0x60794a):C(0x516e45),angle);
+                }
+            }
+            // Plant leftover garden pockets without crossing a boundary or
+            // entering the fitted building and parking court.
+            if(p.free && !preview && !vacant && t.build==0 && t.kind!=Kind.Industry){
+                var local=Quaternion.Euler(0,-p.fit.yaw,0);
+                foreach(int cell in p.cells){
+                    var point=Grid.Pos(cell%Grid.N,cell/Grid.N);
+                    var delta=local*(point-p.fit.Center);
+                    if(Abs(delta.x)<p.fit.Width*.5f+3 && Abs(delta.z)<p.fit.Depth*.5f+3)continue;
+                    if(p.Contains(point)&&!p.NearEdge(point,3))Tree(point.x,point.z,5+Pick(cell,4),cell);
                 }
             }
             g.origin=saved;g.yaw=savedYaw;

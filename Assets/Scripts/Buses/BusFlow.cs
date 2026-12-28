@@ -1,6 +1,3 @@
-using Unity.Burst;
-using Unity.Jobs;
-using Unity.Collections;
 using Unity.Mathematics;
 using System;
 using System.Collections.Generic;
@@ -36,9 +33,6 @@ namespace Haven
             internal float[] arrivals=Array.Empty<float>();
             internal float length;
             internal Leg[] route;
-            internal Control[] inputs;
-            internal int cachedRuns,cachedFleet,cachedStops;
-            internal float cachedInterval;
         }
 
         internal TrafficHold Hold(int line,int vehicle)=>
@@ -108,6 +102,18 @@ namespace Haven
                 int leg=LegFor(l,Repeat(cost,plan.length));
                 gates.Insert(i,new Gate{stop=-1,arm=-1,cost=cost,approach=true,tile=l.route[leg].tile});
             }
+            // Limit the stretch a coach must clear before another can follow.
+            // A city block can otherwise be a single span between two stops.
+            for(int i=gates.Count-1;i>0;i--){
+                float from=gates[i-1].cost,to=gates[i].cost;
+                if(to-from<=26)continue;
+                int parts=CeilToInt((to-from)/22);
+                for(int k=parts-1;k>0;k--){
+                    float cost=Lerp(from,to,k/(float)parts);
+                    int leg=LegFor(l,Repeat(cost,plan.length));
+                    gates.Insert(i,new Gate{stop=-1,arm=-1,cost=cost,tile=l.route[leg].tile});
+                }
+            }
             int stopIndex=0;
             for(int i=1;i<gates.Count;i++){
                 var g=gates[i];
@@ -125,117 +131,6 @@ namespace Haven
         static int LegFor(BusLine line,float cost){
             int leg=Array.BinarySearch(line.costs,cost);
             return Clamp(leg<0?~leg-1:leg,0,line.route.Length-1);
-        }
-
-        // Compile a run's time at each control point. No frame stepping and
-        // no virtual cameras. Later departures inherit the previous circuit's
-        // delay and cannot overtake an earlier departure on the same line.
-        void PlanFlow(int line,BusLine l,ServicePattern table,FlowBuffers scratch)
-        {
-            var plan=trafficPlans[line];
-            if(plan==null||plan.route!=l.route)trafficPlans[line]=plan=Trace(l,table);
-            var points=plan.gates;
-            int n=l.stops.Length,stride=points.Count;
-            int count=2*l.Fleet+CeilToInt(1440/table.Interval)+2;
-            if(plan.times.Length<count*stride)plan.times=new Passage[count*stride];
-            if(plan.arrivals.Length<count*n)plan.arrivals=new float[count*n];
-            table.firstRun=-l.Fleet;table.runCount=count;table.runArrivals=plan.arrivals;
-            // Gather peak loads once per gate. The inner loop never looks up
-            // a tile, follows a managed reference or crosses into the engine.
-            // Reuse an entire schedule only if every input to FlowJob
-            // matches. Any queue, signal, dwell, fleet or route change
-            // rebuilds the whole line because later runs inherit delays.
-            int cached=plan.cachedRuns;
-            plan.cachedRuns=0;
-            bool same=cached>0&&plan.cachedFleet==l.Fleet&&plan.cachedStops==n&&plan.cachedInterval==table.Interval;
-            var buffer=plan.inputs??=new Control[stride];
-            for(int i=0;i<stride;i++){
-                var point=points[i];
-                var arm=point.arm>=0?Signals.Arms[point.arm]:default;
-                var current=new Control{
-                    tile=point.tile,midTile=point.midTile,
-                    road=new Profile(sim,point.tile),middle=new Profile(sim,point.midTile),
-                    cost=point.cost,free=point.free,stop=point.stop,queue=point.approach?1:0,
-                    offset=point.arm>=0?arm.Offset:-1,axis=arm.axis,sign=arm.sign,
-                    dwell=point.stop>=0?table.dwell[point.stop]:0
-                };
-                if(same&&!buffer[i].Matches(current))same=false;
-                buffer[i]=current;
-            }
-            if(same){
-                plan.cachedRuns=table.runCount=cached;
-                return;
-            }
-            scratch.Prepare(stride,count,n);
-            NativeArray<Control>.Copy(buffer,scratch.controls,stride);
-            scratch.job=new FlowJob{points=scratch.controls,times=scratch.times,arrivals=scratch.arrivals,used=scratch.used,
-                count=count,n=n,stride=stride,fleet=l.Fleet,interval=table.Interval}.Schedule();
-        }
-
-        // No two routes share a scratch array. A vehicle still inherits
-        // the exact arrival and departure of the preceding run on its line.
-        internal sealed class FlowBuffers : IDisposable
-        {
-            internal NativeArray<Control> controls;
-            internal NativeArray<Passage> times;
-            internal NativeArray<float> arrivals;
-            internal NativeArray<int> used;
-            internal JobHandle job;
-
-            static void Ensure<T>(ref NativeArray<T> values,int length) where T:struct {
-                if(values.IsCreated){
-                    if(values.Length>=length)return;
-                    values.Dispose();
-                }
-                values=new NativeArray<T>(length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
-            }
-
-            internal void Prepare(int stride,int count,int stops){
-                Ensure(ref controls,stride);
-                Ensure(ref times,count*stride);
-                Ensure(ref arrivals,count*stops);
-                Ensure(ref used,1);
-                used[0]=0;
-            }
-
-            public void Dispose(){
-                job.Complete();
-                if(controls.IsCreated)controls.Dispose();
-                if(times.IsCreated)times.Dispose();
-                if(arrivals.IsCreated)arrivals.Dispose();
-                if(used.IsCreated)used.Dispose();
-            }
-        }
-
-        // Compute independent lines in parallel. Only publish the tables
-        // after every job is finished, before the ordered reservation pass.
-        internal void Timetables(ServicePattern[] tables, FlowBuffers[] buffers){
-            JobHandle all=default;
-            try{
-                for(int i=0;i<LineCount;i++){
-                    var scratch=buffers[i]??=new FlowBuffers();
-                    tables[i]=Timetable(i,scratch);
-                    if(tables[i]!=null&&trafficPlans[i].cachedRuns==0)
-                        all=JobHandle.CombineDependencies(all,scratch.job);
-                }
-            }finally{
-                all.Complete();
-            }
-            for(int i=0;i<LineCount;i++){
-                var table=tables[i];
-                if(table==null)continue;
-                var scratch=buffers[i];
-                var plan=trafficPlans[i];
-                if(plan.cachedRuns>0)continue;
-                scratch.job=default;
-                if(scratch.used[0]>0)table.runCount=scratch.used[0];
-                NativeArray<Passage>.Copy(scratch.times,plan.times,table.runCount*plan.gates.Count);
-                NativeArray<float>.Copy(scratch.arrivals,plan.arrivals,table.runCount*table.stops.Length);
-                plan.cachedFleet=table.fleet;
-                plan.cachedStops=table.stops.Length;
-                plan.cachedInterval=table.Interval;
-                plan.cachedRuns=table.runCount;
-            }
         }
 
         internal struct Profile
@@ -265,174 +160,75 @@ namespace Haven
                 sign==other.sign&&stop==other.stop&&axis==other.axis&&queue==other.queue;
         }
 
-        [BurstCompile(CompileSynchronously=true)]
-        struct FlowJob : IJob
-        {
-            [ReadOnly] internal NativeArray<Control> points;
-            internal NativeArray<Passage> times;
-            internal NativeArray<float> arrivals;
-            internal NativeArray<int> used;
-            internal int count,n,stride,fleet;
-            internal float interval;
-            public void Execute()
-            {
-                for(int row=0;row<count;row++){
-                    int begin=row*stride;
-                    float now=row<fleet?(row-fleet)*interval:times[begin-fleet*stride+stride-1].at;
-                    float late=0;
-                    for(int i=0;i<stride;i++){
-                        Control point=points[i];
-                        int index=begin+i;
-                        float arrival=now;
-                        if(i>0){
-                            var prev=points[i-1];
-                            float travel=point.free;
-                            float loss=(prev.road.Loss(now)+2*point.middle.Loss(now)+point.road.Loss(now))*.25f;
-                            float extra=loss*math.min(12,(point.cost-prev.cost)/16f)/60f;
-                            arrival+=travel+extra;
-                            if(row>0)arrival=math.max(arrival,times[index-stride].leave+.065f);
-                            late+=math.max(0,arrival-now-travel);
-                        }
-                        now=arrival;
-                        TrafficHold hold=TrafficHold.None;
-                        if(point.stop>=0){
-                            if(i!=stride-1){
-                                arrivals[row*n+point.stop]=arrival;
-                                now+=point.dwell;
-                            }
-                        }else if(point.sign!=RoadSign.Lights){
-                            // Off-screen coaches use the local queue as crossing demand.
-                            float pressure=point.road.Level(now)*.01f;
-                            if(point.sign==RoadSign.Stop || point.sign==RoadSign.Yield&&pressure>.15f){
-                                now+=((point.sign==RoadSign.Stop?1.6f:0)+4*pressure)/60;
-                                hold=TrafficHold.Sign;
-                            }
-                        }else if(point.offset>=0){
-                            float phase=SignalArm.PhaseAt(arrival*60,point.offset,point.axis);
-                            if(phase>=11.7f){
-                                now+=(32-phase+.55f)/60;
-                                hold=TrafficHold.Signal;
-                            }
-                        }else if(point.queue!=0){
-                            int level=math.max(point.road.Level(now),points[i+1].road.Level(now));
-                            if(level>48){
-                                now+=math.min(26,(level-48)*.46f)/60;
-                                hold=TrafficHold.Queue;
-                            }
-                        }
-                        times[index]=new Passage{at=arrival,leave=now,delay=late,hold=hold};
-                        if(hold!=TrafficHold.None)late+=now-arrival;
-                    }
-                    // All later runs are outside the booking window. Retain one
-                    // complete fleet beyond midnight for riders crossing stop 0.
-                    if(row>=2*fleet && times[begin-fleet*stride].at>1440){
-                        used[0]=row+1;break;
-                    }
+        // A coach eases to the curb on a straight stop leg. The cubic
+        // has zero slope both at the doors and at the lane boundaries.
+        // Rendering, seats, picking and swept reservations use this pose.
+        internal void SampleCoach(Leg leg,float t,out Vector3 position,out Vector3 forward){
+            SampleLeg(leg,t,Lane,out position,out forward);
+            if(leg.stop<0||leg.enter!=leg.exit||leg.length<11||leg.arrival<.35f||leg.arrival>.65f)return;
+            ref var road=ref tiles[leg.tile];
+            if(Curves.Curved(road)||road.Median!=0||CycleTracks.Active(road))return;
+            float shift=.49f;int side=1;
+            if(road.mapped){
+                if(measured==null||leg.edgeId==0)return;
+                int edge=leg.edgeId-1;
+                shift=Min(shift,measured.spans[edge>>1].half-Abs(measured.Offset(edge,false,0))-1.36f);
+                if(shift<=0)return;
+                side=measured.side;
+            }
+            float distance=(t-leg.arrival)*leg.length;
+            float reach=Min(11,leg.length*(distance<0?leg.arrival:1-leg.arrival));
+            float u=Clamp01(Abs(distance)/reach);
+            var curb=Side(forward)*side;
+            position+=curb*(shift*SmoothStep(1,0,u));
+            forward=(forward-curb*(Sign(distance)*6*shift*u*(1-u)/reach)).normalized;
+        }
+
+        // The published schedule is immutable. During continuous street
+        // playback each coach can fall behind and recover at a bounded rate.
+        // Sample the actual curve so even a short turn checks the rear corner.
+        internal float AdvanceCoach(int line,ServicePattern table,int vehicle,float clock,float elapsed,float minute){
+            var l=Lines[line];
+            var traffic=Street?.Traffic;
+            if(traffic==null||elapsed<=0||elapsed>2f/60||!l.scheduled||clock>minute){
+                l.poses[vehicle]=PoseAt(l,table,vehicle,minute);
+                return minute;
+            }
+            var pose=l.poses[vehicle];
+            int key=line*MaxFleet+vehicle;
+            var current=new StreetActor{Kind=StreetKind.Bus,Key=key,Position=pose.position,Forward=pose.forward};
+            float end=Min(minute,clock+1.35f*elapsed);
+            float start=clock;
+            int steps=Max(1,CeilToInt((end-start)*60/.22f));
+            for(int i=1;i<=steps;i++){
+                float at=Lerp(start,end,i/(float)steps);
+                var sample=PoseAt(l,table,vehicle,at,out int arm,out float gate);
+                // A late coach can miss the green used by the timetable.
+                if(arm>=0&&clock<=gate&&at>gate&&Signals.Arms[arm].sign==RoadSign.Lights&&
+                   Signals.Arms[arm].Light(minute*60)!=Lamp.Green){
+                    pose.speed=0;pose.hold=TrafficHold.Signal;break;
                 }
-            }
-        }
-
-        // Overnight the street graph and fleet are immutable. Each line has
-        // a private native timetable, separate from the last published
-        // arrivals and bus poses. Only traffic pressure can change its times.
-        [BurstCompile(CompileSynchronously=true)]
-        struct NextFlow : IJob
-        {
-            [ReadOnly] public NativeArray<Tile> map;
-            [ReadOnly] public NativeArray<Site> sites;
-            public NativeArray<Control> points;
-            public NativeArray<Passage> times;
-            public NativeArray<float> arrivals;
-            public NativeArray<int> used;
-            public int stride,count,n,fleet;
-            public float interval;
-
-            Profile Road(int i)=> (uint)i<map.Length && map[i].kind==Kind.Road ?
-                new Profile(sites[i].Queues) : default;
-
-            public void Execute(){
-                bool changed=false;
-                for(int j=0;j<stride;j++){
-                    var p=points[j];
-                    var a=Road(p.tile);var b=Road(p.midTile);
-                    if(p.road.Matches(a)&&p.middle.Matches(b))continue;
-                    p.road=a;p.middle=b;
-                    points[j]=p;changed=true;
+                var next=current;next.Position=sample.position;next.Forward=sample.forward;
+                if(traffic.Closing(current,next,0,out var reason)){
+                    pose.speed=0;pose.hold=reason;break;
                 }
-                used[0]=0;
-                if(!changed)return;
-                new FlowJob{points=points,times=times,arrivals=arrivals,used=used,
-                    stride=stride,count=count,n=n,fleet=fleet,interval=interval}.Execute();
-                if(used[0]==0)used[0]=count;
+                current=next;pose=sample;clock=at;
             }
+            if(clock<minute){
+                pose.delay=PoseAt(l,table,vehicle,clock).delay+(minute-clock)*60;
+                if(pose.speed>0)pose.speed*=(clock-start)/elapsed;
+            }
+            l.poses[vehicle]=pose;
+            // A following coach must also respect a late coach on a
+            // different route that has just entered a shared intersection.
+            traffic.Add(current,pose.speed);
+            return clock;
         }
 
-        // Pack changed rows in a short dependency chain. The much longer
-        // propagation pass above runs independently on every line.
-        [BurstCompile(CompileSynchronously=true)]
-        struct PackFlow : IJob
-        {
-            [ReadOnly] public NativeArray<float> arrivals;
-            [ReadOnly] public NativeArray<int> used;
-            public NativeArray<RunInfo> services;
-            public NativeArray<float> rows;
-            public int line;
-            public void Execute(){
-                if(used[0]==0)return;
-                var l=services[line];
-                l.runCount=used[0];
-                services[line]=l;
-                NativeArray<float>.Copy(arrivals,0,rows,l.times,l.runCount*l.visits);
-            }
-        }
+        CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute)=>
+            PoseAt(l,table,vehicle,minute,out _,out _);
 
-        internal bool HaveFlow(ServicePattern[] tables,FlowBuffers[] buffers){
-            for(int i=0;i<LineCount;i++){
-                var l=Lines[i];var table=tables[i];
-                if(!l.Active&&table==null)continue;
-                var plan=trafficPlans[i];var scratch=buffers[i];
-                if(!l.Active || table==null || table!=l.pattern || plan==null || plan.route!=l.route ||
-                   plan.cachedRuns<=0 || plan.cachedFleet!=l.Fleet || scratch==null || !scratch.controls.IsCreated)
-                    return false;
-            }
-            return true;
-        }
-
-        internal JobHandle ScheduleFlows(ServicePattern[] tables,FlowBuffers[] buffers,
-            NativeArray<RunInfo> services,NativeArray<float> rows,NativeArray<Tile> map,NativeArray<Site> sites,
-            JobHandle ledger){
-            var packed=ledger;
-            for(int i=0;i<LineCount;i++){
-                var table=tables[i];if(table==null)continue;
-                var scratch=buffers[i];var plan=trafficPlans[i];
-                scratch.job=new NextFlow{
-                    map=map,sites=sites,points=scratch.controls,times=scratch.times,arrivals=scratch.arrivals,
-                    used=scratch.used,stride=plan.gates.Count,n=table.stops.Length,
-                    count=2*table.fleet+CeilToInt(1440/table.Interval)+2,fleet=table.fleet,interval=table.Interval
-                }.Schedule(ledger);
-                packed=new PackFlow{line=i,services=services,rows=rows,used=scratch.used,
-                    arrivals=scratch.arrivals}.Schedule(JobHandle.CombineDependencies(packed,scratch.job));
-            }
-            return packed;
-        }
-
-        internal void PublishFlows(ServicePattern[] tables,FlowBuffers[] buffers){
-            for(int i=0;i<LineCount;i++){
-                var table=tables[i];if(table==null)continue;
-                var scratch=buffers[i];var plan=trafficPlans[i];
-                scratch.job=default;
-                int riders=0,first=i*MaxStops*MaxStops,n=table.stops.Length;
-                for(int j=0;j<n;j++)for(int k=0;k<n;k++)riders+=sim.BusTrips[first+j*MaxStops+k];
-                Lines[i].Riders=riders;
-                if(scratch.used[0]==0)continue;
-                table.runCount=plan.cachedRuns=scratch.used[0];
-                NativeArray<Control>.Copy(scratch.controls,plan.inputs,plan.gates.Count);
-                NativeArray<Passage>.Copy(scratch.times,plan.times,table.runCount*plan.gates.Count);
-                NativeArray<float>.Copy(scratch.arrivals,plan.arrivals,table.runCount*n);
-            }
-        }
-
-        CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute)
+        CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute,out int arm,out float gate)
         {
             var plan=trafficPlans[Array.IndexOf(Lines,l)];
             int run=table.RunAt(0,minute);
@@ -447,13 +243,15 @@ namespace Haven
             }
             Gate a=plan.gates[lo],b=plan.gates[lo+1];
             Passage at=plan.times[first+lo],next=plan.times[first+lo+1];
+            arm=a.arm;gate=at.leave;
             var pose=new CoachPose{stop=-1,delay=at.delay*60};
             float cost=a.cost;
+            float doorsClose=at.at+(a.stop>=0?table.dwell[a.stop]:0);
             if(minute<at.leave){
-                if(a.stop>=0){
-                    pose.stop=a.stop;pose.dwell=table.dwell[a.stop];pose.remaining=at.leave-minute;
+                if(a.stop>=0&&minute<doorsClose){
+                    pose.stop=a.stop;pose.dwell=table.dwell[a.stop];pose.remaining=doorsClose-minute;
                 }else{
-                    pose.hold=at.hold;pose.delay+=Max(0,minute-at.at)*60;
+                    pose.hold=at.hold;pose.delay+=Max(0,minute-doorsClose)*60;
                 }
             }else{
                 float duration=Max(.0001f,next.at-at.leave);
@@ -466,7 +264,7 @@ namespace Haven
                 cost+=span*Clamp01(progress*rate);
                 float ease=u<r0?u/r0:v<r1?v/r1:1;
                 pose.speed=span*rate*ease/(60*duration);
-                pose.delay=Lerp(at.delay+(at.hold!=TrafficHold.None?at.leave-at.at:0),next.delay,u)*60;
+                pose.delay=Lerp(at.delay+at.leave-doorsClose,next.delay,u)*60;
             }
             if(pose.stop>=0){
                 pose.leg=l.stopLeg[pose.stop];pose.t=l.route[pose.leg].arrival;
@@ -477,7 +275,7 @@ namespace Haven
                 pose.t=Clamp01((cost-l.costs[pose.leg])/span);
                 pose.speed*=l.route[pose.leg].length/span;
             }
-            SampleLeg(l.route[pose.leg],pose.t,Lane,out pose.position,out pose.forward);
+            SampleCoach(l.route[pose.leg],pose.t,out pose.position,out pose.forward);
             return pose;
         }
     }

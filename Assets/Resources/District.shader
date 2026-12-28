@@ -29,15 +29,16 @@ SubShader {
         #include "UrbanSurfaces.cginc"
         #include "LaneWear.cginc"
         #endif
+        UNITY_DECLARE_TEX2DARRAY(_CityKits);
         sampler2D _LawnMap;
         sampler2D _StreetLight;
         half4 _WindowUse;
         float _Floodlight;
         float _MetroLighting;
         #include "Follow.cginc"
-        struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID
+        struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; float3 kit:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
-        struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; SHADOW_COORDS(2)
+        struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; float3 kit:TEXCOORD6; SHADOW_COORDS(2)
             #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
             half finish:TEXCOORD4;
             #endif
@@ -65,6 +66,7 @@ SubShader {
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
             o.owner=v.owner;
+            o.kit=v.kit;
             // Project each end of a pitched coach onto its rail. The nose
             // enters shade before the tail, in either direction of travel.
             if(_MetroLighting>.5){
@@ -118,6 +120,17 @@ SubShader {
             #ifdef GARDEN_TURF
             n=grassNormal(i.wp,n);
             #endif
+            half polish=0;
+            UNITY_BRANCH if(i.kit.z>.5){
+                half4 tex=UNITY_SAMPLE_TEX2DARRAY(_CityKits,float3(i.kit.xy,i.kit.z-1));
+                // White means original art. Preserve polished glass and the
+                // texture's light and dark details when repainting masonry.
+                half coat=(1-step(.995h,min(i.tint.r,min(i.tint.g,i.tint.b))))*(1-smoothstep(.38h,.86h,tex.a));
+                half luma=dot(tex.rgb,half3(.299,.587,.114));
+                i.tint.rgb=lerp(tex.rgb,i.tint.rgb*(1.32h*luma),coat*.82h);
+                polish=tex.a;
+                i.tint.a=0;
+            }
             half shadow=SHADOW_ATTENUATION(i);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
             half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
@@ -137,6 +150,15 @@ SubShader {
             // Cool glazing picks up a moving sky band above the neighboring roofline.
             half pane=saturate((i.tint.b-i.tint.r-.07)*7)*saturate((i.tint.g-i.tint.r)*8)
                          *saturate(1-abs(n.y)*3)*saturate((i.wp.y-2)*.23);
+            if(i.kit.z>.5){
+                half glass=smoothstep(.45h,.9h,polish)*saturate(1-abs(n.y)*3);
+                pane=max(pane,glass);
+                half3 eye=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+                color+=pow(saturate(dot(reflect(-eye,n),_WorldSpaceLightPos0.xyz)),46)*polish*sun*.42;
+                half2 windows=floor(float2(i.wp.x+i.wp.z,i.wp.y)/float2(2.2,3.15));
+                half occupied=step(.61,frac(dot(windows,float2(.75487767,.56984029))));
+                i.tint.a=glass*occupied*.49;
+            }
             half glow=i.tint.a;
             #ifdef URBAN_SURFACES
             UNITY_BRANCH if(i.surface.z>6.5h)

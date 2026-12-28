@@ -43,6 +43,10 @@ namespace Haven
             Check(trips==sim.Stats.BusRiders*2 && trips>0,"Commuter return trips missing.");
             Check(sim.Stats.BusRevenue==sim.State.BusFares,"Fare estimate mismatch.");
             Check(sim.Stats.Cyclists>0&&sim.Stats.TaxiRiders>0,"missing bike or taxi commuters");
+            bus.VerifyBusClearance();
+            Check(bus.SetService(0,false,1)==null && bus.SetService(1,false,1)==null,"frequent interchange");
+            bus.VerifyBusClearance();
+            Check(bus.SetService(0,false,0)==null && bus.SetService(1,false,0)==null,"restore interchange");
             CheckExpress(sim,bus);
             Debug.Log($"Starter bus network serves {trips} boardings per day with " +
                       $"{bus.Lines[0].Fleet+bus.Lines[1].Fleet} vehicles.");

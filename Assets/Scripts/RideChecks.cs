@@ -38,6 +38,21 @@ namespace Haven
                 }
                 booked.Add(t);
             }
+            var queues=booked.FindAll(t=>t.network<Passengers.M);
+            queues.Sort((a,b)=>{
+                int n=a.network.CompareTo(b.network);
+                if(n==0)n=a.run.CompareTo(b.run);
+                if(n==0)n=a.from.CompareTo(b.from);
+                if(n==0)n=a.queue.CompareTo(b.queue);
+                return n==0?a.id.CompareTo(b.id):n;
+            });
+            for(int j=0;j<queues.Count;j++){
+                var a=j==0?default:queues[j-1];var b=queues[j];
+                bool same=j>0&&a.network==b.network&&a.run==b.run&&a.from==b.from;
+                if(b.queuePlace!=(same?a.queuePlace+1:0)||same&&(a.aboard>=b.aboard||a.enter>=b.enter)){
+                    Debug.LogError($"Bus boarding order in {city} for resident {b.id}");return false;
+                }
+            }
             booked.Sort((a,b)=>{
                 int n=a.network.CompareTo(b.network);
                 if(n==0)n=a.vehicle.CompareTo(b.vehicle);
@@ -126,7 +141,8 @@ namespace Haven
             Vector3 platform=passengers.Platform(t,end);
             if(phase==RidePhase.Waiting)return (actor.Position-platform).sqrMagnitude<.04f;
             var stopped=passengers.Pose(t,end?t.exit:t.aboard);
-            var expected=end?Vector3.Lerp(pose.door,platform,(minute-t.exit)/(t.clear-t.exit)):
+            var exit=t.network<Passengers.M?pose.door-pose.forward*4.49f:pose.door;
+            var expected=end?Vector3.Lerp(exit,platform,(minute-t.exit)/(t.clear-t.exit)):
                 Vector3.Lerp(platform,pose.door,(minute-t.enter)/(t.aboard-t.enter));
             return (pose.door-stopped.door).sqrMagnitude<.001f&&(actor.Position-expected).sqrMagnitude<.001f;
         }
@@ -143,7 +159,8 @@ namespace Haven
                 var side=p.door-p.center;
                 side-=p.forward*Vector3.Dot(side,p.forward);
                 float yaw=Mathf.Atan2(-side.x,-side.z)*Mathf.Rad2Deg+(seated?38:26);
-                var target=seated?p.center:Vector3.Lerp(p.door,passengers.Platform(t,i==2),.5f);
+                var doorway=t.network<Passengers.M&&i==2?BusArt.Exit(p):p.door;
+                var target=seated?p.center:Vector3.Lerp(doorway,passengers.Platform(t,i==2),.5f);
                 float radius=seated?(t.network<Passengers.M?21:35):10.5f;
                 var eye=target+Vector3.up*.9f-Quaternion.Euler(seated?31:21,yaw,0)*Vector3.forward*radius;
                 score+=Mathf.Max(0,RoofClearance(eye)-eye.y);

@@ -49,6 +49,7 @@ namespace Haven
             Card(R(x,y,784,583),23);
             Icon(11,x+44,y+41,32,Mint);
             Txt(R(x+73,y+18,218,46),"Choose your city",22,White,true);
+            if(Button(R(x+244,y+21,116,40),"Generate")){Open(Panel.Generate);return;}
             if(Button(R(x+369,y+21,161,40),"Real maps",mappedPicker)&&!mappedPicker){mappedPicker=true;citySelection=12;}
             if(Button(R(x+538,y+21,164,40),"Original cities",!mappedPicker)&&mappedPicker){mappedPicker=false;citySelection=0;}
             if(Sym(R(x+721,y+23,38,38),24,"Cancel")){Close();return;}

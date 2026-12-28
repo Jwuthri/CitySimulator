@@ -26,6 +26,7 @@ namespace Haven
         static float Facing(Vector3 forward)=>Atan2(forward.x,forward.z)*Rad2Deg;
         void InitView(Material material)
         {
+            paris?.Platforms(sim.Region);
             surfaceView=new MetroSurface(material,LineCount,true);
             street=surfaceView.outside;
             doorSet=new SlidingDoors(true,MetroTrack.MaxTrains*3);
@@ -45,12 +46,13 @@ namespace Haven
             }
             for(int i=0;i<LineCount;i++)
             {
+                if(i>=sim.MetroStride)break;
                 var tint=Color(i);
                 beds[i]=new Mesh{name="Metro track "+(i+1)};
                 viaducts[i]=new Mesh{name="Metro viaduct "+(i+1)};
                 MetroArt.Car(form,tint,true);cab[i]=Bake("Metro cab");
                 MetroArt.Car(form,tint,false);car[i]=Bake("Metro carriage");
-                MetroArt.Badge(form,tint);badges[i]=Bake("Metro map symbol");
+                MetroArt.Badge(form,tint,Symbol(i));badges[i]=Bake("Metro map symbol");
             }
             entrances=new Mesh{name="Metro entrances"};
             proposal=new Mesh{name="Tunnel preview"};
@@ -74,6 +76,12 @@ namespace Haven
                 form.yaw=Facing(Forward(t.Right[k]));
                 MetroStation.Build(form,surface?surfaceView:null,t.Profile,j,index,true,tint,tiles);
             }
+        }
+
+        static string Symbol(int line){
+            if(line<Editable)return null;
+            string code=Name(line);
+            return code.StartsWith("RER")?"R":code.StartsWith("T ")?"T":null;
         }
 
         void SurfaceEntrance(int id,int line,Color32 other)
@@ -113,7 +121,7 @@ namespace Haven
                 form.origin=center+new Vector3(north?-5.92f:5.92f,0,north?5.92f:-5.92f);
                 form.yaw=north?0:180;
             }
-            MetroArt.Entrance(form,Color(line),junction,other);
+            MetroArt.Entrance(form,Color(line),junction,other,Symbol(line));
         }
 
         void RebuildView()
@@ -286,7 +294,7 @@ namespace Haven
                     Graphics.DrawMesh(beds[i],Matrix4x4.Translate(level),here?active:background,0,cam,0,null,ShadowCastingMode.Off,false);
                     Trains(cam,i,level,here?high:background);
                 }
-                if(!overlay)continue;
+                if(!overlay||l.stops.Length==0)continue;
                 int n=0;
                 for(int j=0;j<l.stops.Length;j++)
                 {
@@ -300,7 +308,7 @@ namespace Haven
                 }
                 Instances(cam,badges[i],here?marker:background,labels,n);
             }
-            if(overlay && (uint)selected<LineCount && (uint)hover<tiles.Length)
+            if(overlay && (uint)selected<Editable && (uint)hover<tiles.Length)
             {
                 Preview(selected,hover);
                 Show(cam,proposal,ghost);
@@ -309,8 +317,11 @@ namespace Haven
 
         public void Dispose()
         {
+            sim.Region?.Dispose();
+            sim.Region=null;
             if(street==null)return;
             foreach(var array in new[]{beds,viaducts,cab,car,badges})foreach(var mesh in array)Object.Destroy(mesh);
+            if(paris?.terminals!=null)foreach(var t in paris.terminals)Object.Destroy(t.train.carriage);
             doorSet?.Dispose();
             surfaceView?.Dispose();
             Object.Destroy(entrances);Object.Destroy(proposal);

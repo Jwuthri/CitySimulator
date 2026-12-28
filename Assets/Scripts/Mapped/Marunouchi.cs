@@ -29,7 +29,7 @@ namespace Haven
     {
         // These are scenic trains at Tokyo Station. Only player routes carry
         // simulated passengers. Each car follows the track on its own bogies.
-        sealed class PlatformTrain
+        internal sealed class PlatformTrain
         {
             public readonly Mesh carriage;
             readonly Vector3[] points;
@@ -58,7 +58,7 @@ namespace Haven
                 carriage=g.Bake();
                 carriage.UploadMeshData(true);
             }
-            Vector3 Point(float d)
+            internal Vector3 Point(float d)
             {
                 int i=1,last=meters.Length-1;
                 while(i<last){
@@ -75,6 +75,18 @@ namespace Haven
                 float duration=leg/11;
                 float stop=PingPong((time+offset)/(duration+4),2);
                 float start=Pitch*.5f+leg*(Floor(stop)+SmoothStep(0,1,(stop-Floor(stop))*(duration+4)/duration));
+                DrawAt(draw,start,instance);
+            }
+            internal Vector3 Berth=>Point(78);
+            internal void Depart(Camera camera,Material city,float elapsed){
+                float run=meters[meters.Length-1]-Cars*Pitch;
+                float travelled=elapsed<=0?0:elapsed<12?.42f*elapsed*elapsed:10.08f*(elapsed-6);
+                if(travelled>run)return;
+                var draw=new RenderParams(city){camera=camera,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true,
+                    lightProbeUsage=LightProbeUsage.Off,motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};
+                DrawAt(draw,Pitch*.5f+travelled,city.enableInstancing&&SystemInfo.supportsInstancing);
+            }
+            void DrawAt(RenderParams draw,float start,bool instance){
                 for(int i=0;i<Cars;i++)
                 {
                     float d=start+i*Pitch;

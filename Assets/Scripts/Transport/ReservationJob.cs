@@ -109,7 +109,7 @@ namespace Haven
         [ReadOnly] public NativeArray<TripSearch> searches;
         public NativeArray<ulong> occupied;
         public NativeList<Ticket> tickets;
-        const int Width=BusNetwork.MaxStops;
+        const int Width=ServiceId.Slots;
         internal const int SpanCount=Passengers.Services*Width*Width*2;
         public NativeArray<int2> soldOut;
 
@@ -172,7 +172,10 @@ namespace Haven
         float Access(int lot,int stop)
         {
             int blocks=math.abs(lot%size-stop%size)+math.abs(lot/size-stop/size);
-            return .52f+blocks*(regional?.245f:.56f);
+            // Mapped trips walk to a real entrance rather than a tile centre.
+            // Allow a fifth above the 16 m lot at the 0.86 m/s walking pace,
+            // plus the walk from the door and the platform approach.
+            return regional?.84f+blocks*.37f:.52f+blocks*.56f;
         }
 
         // Search a stop column in the rows for which both ends of the trip
@@ -324,7 +327,7 @@ namespace Haven
             float anchor=back?c.EndMinute:c.StartMinute;
             float after=last;
             bool valid=true;
-            uint used=0;
+            ulong used=0;
             for(int k=n-1;k>=0;k--){
                 int leg=back?n-1-k:k;
                 int network=c.ServiceAt(k);
@@ -336,8 +339,13 @@ namespace Haven
                 if((uint)from>=line.stops||(uint)to>=line.stops||calls[line.first+from].stop!=c.BoardAt(k)||
                    calls[line.first+to].stop!=c.AlightAt(k))valid=false;
                 float before=k==0?first:Access(c.AlightAt(k-1),c.BoardAt(k))+.62f;
-                valid&=(used&(1u<<network))==0;
-                used|=1u<<network;
+                if(k>0){
+                    int a=c.AlightAt(k-1),b=c.BoardAt(k);
+                    int blocks=math.abs(a%size-b%size)+math.abs(a/size-b/size);
+                    before+=.1f*ServiceId.TransferExtra(c.ServiceAt(k-1),network,blocks);
+                }
+                valid&=(used&(1UL<<network))==0;
+                used|=1UL<<network;
                 var t=valid?Book(c,member,network,line,back?to:from,back?from:to,back,
                     back?after:before,back?before:after,anchor,true):
                     new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,

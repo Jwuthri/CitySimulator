@@ -3,6 +3,7 @@ charset-normalizer==3.5.3
 idna==3.22
 mapbox-vector-tile==2.3.0
 mapbox_earcut==2.1.0
+networkx==3.6.1
 numpy==2.5.5
 pillow==13.0.0
 protobuf==7.37.1

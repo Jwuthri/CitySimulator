@@ -210,6 +210,11 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path == "/line11":
+                    from ..line11.report import dashboard
+
+                    body = dashboard(root / "line11" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
                 elif url.path == "/investment":
                     from ..investment.report import page
 

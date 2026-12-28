@@ -151,7 +151,7 @@ namespace Haven
                 float top=y+j*67;
                 Rect row=R(x-5,top,317,61);
                 Fill(row,row.Contains(mouseUI)?Solid(0x305065):Soft,10);
-                Icon((int)t.kind,x+18,top+27,21,Palette((int)t.kind));
+                Icon(ToolIcon((int)t.kind),x+18,top+27,21,Palette((int)t.kind));
                 Txt(R(x+39,top+5,189,22),ProjectName(t),13,White,true);
                 Txt(R(x+224,top+5,76,22),Location(id),12,Muted,false,2);
                 if(showWaiting){
@@ -186,7 +186,7 @@ namespace Haven
             if(Button(R(x,y,142,33),"All projects")){BackToProjects();return;}
             if(Button(R(x+152,y,155,33),"Find lot "+Location(id)))Watch(id);
             y+=45;
-            Icon((int)t.kind,x+13,y+17,23,Palette((int)t.kind));
+            Icon(ToolIcon((int)t.kind),x+13,y+17,23,Palette((int)t.kind));
             Txt(R(x+35,y,273,34),ProjectName(t),17,White,true);
             bool planned=Catalog.ForSale(t);
             int stage=planned?-1:Catalog.Stage(t);

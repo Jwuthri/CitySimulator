@@ -1,5 +1,7 @@
 # Tidehaven player guide
 
+See [Planning in Tidehaven](PLANNING-HUD.md) for alert comparisons, contextual maps, street furniture, zoning forecasts and the Architecture preview.
+
 Everything you can do in the game, in detail. For an overview, setup and credits, see the [README](../README.md).
 
 For the development build, see [Port Azure streets and city controls](PORT-AZURE.md). It covers the compact HUD, building styles, road-following lots and version 8 saves.
@@ -60,6 +62,7 @@ Every map uses a 512 × 512 grid of 16 m lots. On real maps, the renderer draws 
 | Inside / outside | I |
 | Look around inside | Q and E or right-drag |
 | Atlas subway and regional trains / Streets metro | Y / U |
+| [Paris Métro, RER, Transilien and TER](PARIS-RAIL.md) on the real map | U |
 | Housing, property estimates and budgets | F |
 | Bulldoze / undo | B / Command + Z or Control + Z, up to 20 edits |
 | Pause and speed | Space or the time controls for 1×, 3× and 8× |
@@ -320,10 +323,11 @@ The two subway systems have separate line lists, construction tools, costs and f
 | --- | --- | --- |
 | **Y** | Atlas Rail • **S1–S4** | Choose **Subway**, select a line and click **Fit line**. Try a shorter interval between trains. Compare commuters, waiting passengers, monthly fares and operating cost. |
 | **Y** | Atlas Rail • **R1–R4** | Choose **Regional trains**. Use the station arrows and **Locate station** to inspect an elevated route. **Suspend** and **Resume** let you compare service levels. |
+| **U** | [Paris rail](PARIS-RAIL.md) • real Paris | Open **Greater Paris / Regional map** for Métro, RER, Transilien and TER. Select a district to build homes and jobs or a train to see round trips. **Visit** returns to a city entrance. |
 | **U** | Streets Metro • **M1–M6** | Choose a line and place stations on dry streets. On a real map you can create your own M lines alongside the initial Atlas services. |
 | **V** | Buses • eight routes | Choose a route and click connected streets to create a loop of up to 24 stops. |
 
-On either rail network, choose an empty line and click streets in station order. Service needs at least two stations and supports up to 16 per line. Atlas lets you choose intervals of 4, 6, 8, 12 or 20 minutes. Streets calculates intervals from the route and fleet. Each panel has a shortcut to the other and a button to meet a rider on the selected line.
+For player-built service on either rail network, choose an empty line and click streets in station order. Service needs at least two stations and supports up to 16 per line. Atlas lets you choose intervals of 4, 6, 8, 12 or 20 minutes. Streets calculates intervals from the route and fleet. Each panel has a shortcut to the other and a button to meet a rider on the selected line.
 
 On **U**, select M1 and click a station number to zoom in. Click a train to select its line. Hold Shift to edit a station under a train. Each M station costs $3,500 plus $8 per lot of new track. Click an existing station on the selected line to remove it, or use **Command + Z** to undo an edit.
 

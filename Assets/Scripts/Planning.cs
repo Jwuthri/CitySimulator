@@ -16,7 +16,7 @@ namespace Haven
         readonly Dictionary<int,Tile> upgrades=new Dictionary<int,Tile>();
         bool reverseRoad;
         byte edgeChoice;
-        bool EdgeOptions=>tool==1&&(design[1]==0||design[1]==Catalog.Avenue);
+        bool EdgeOptions=>(tool==1||tool==CurveTool)&&design[1]<=4;
         byte RoadEdge=>EdgeOptions?edgeChoice:(byte)0;
 
         byte RoadTurns(List<int> path,int j){
@@ -40,7 +40,7 @@ namespace Haven
                     preview[i]=Rose;continue;
                 }
                 byte turns=design==Catalog.OneWay&&roadStroke.Count>1?RoadTurns(roadStroke,j):(byte)0;
-                byte edge=Curves.Curved(t)?(byte)0:RoadEdge;
+                byte edge=RoadEdge;
                 if(t.design==design){
                     if(t.layout==edge && (design!=Catalog.OneWay||turns==t.turns))continue;
                 }else price+=Catalog.RoadCost(design)*(t.land==Land.Sea?5:1);
@@ -88,6 +88,7 @@ namespace Haven
                     if(edit.before[j].kind==Kind.Empty){
                         ref Tile road=ref tiles[edit.ids[j]];
                         road.design=design[1];
+                        road.layout=RoadEdge;
                         if(road.design==Catalog.OneWay)road.turns=RoadTurns(brush,j);
                     }
                 firstPoint=bend=-1;wallet.Money-=price;

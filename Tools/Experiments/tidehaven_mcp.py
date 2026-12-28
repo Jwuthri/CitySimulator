@@ -3,6 +3,7 @@
 # dependencies = ["mcp==1.30.0"]
 # ///
 """Local stdio MCP tools. Run with uv run --script tidehaven_mcp.py."""
+import sys
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
@@ -17,6 +18,7 @@ server = FastMCP("Tidehaven", instructions=(
 ))
 read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 _session = None
+_dashboard = False
 
 
 def game() -> LiveCity:
@@ -39,6 +41,8 @@ def sessions() -> list[int]:
 def connect(pid: int) -> dict[str, Any]:
     """Select a running agent player, or reconnect after restarting it."""
     global _session
+    if _dashboard:
+        raise SimulationError("A dashboard session cannot change players.")
     if pid not in LiveCity.controllers():
         raise SimulationError("Choose a PID returned by sessions.")
     candidate = LiveCity(pid, timeout=30)
@@ -171,4 +175,11 @@ def save() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        import re
+        if len(sys.argv) != 4 or sys.argv[1] != "--mayor" or not re.fullmatch("[0-9a-f]{32}", sys.argv[3]):
+            raise SystemExit("Invalid dashboard arguments")
+        _dashboard = True
+        _session = LiveCity(pid=int(sys.argv[2]), timeout=30)
+        _session._mandate = sys.argv[3]
     server.run(transport="stdio")

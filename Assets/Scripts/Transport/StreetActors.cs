@@ -2,11 +2,16 @@ using UnityEngine;
 using static UnityEngine.Mathf;
 namespace Haven
 {
+    internal enum ResponseKind : byte { None, Police, Fire, Medical }
     internal enum StreetKind : byte { None, Walker, Driver, Bus, Passenger, Boat, Parked, Train }
     internal struct StreetActor
     {
         public StreetKind Kind;
         public bool Bicycle,Taxi,Ambulance,Outing,Shopping,Returning;
+        public ResponseKind Response;
+        public int Incident;
+        public bool Urgent=>Ambulance||Response!=ResponseKind.None;
+        public bool Heavy=>Ambulance||Response==ResponseKind.Fire;
         public int TaxiNumber;
         public bool TaxiEmpty;
         public float TaxiPickup,TaxiDispatch;
@@ -24,8 +29,9 @@ namespace Haven
         public bool Braking,Passing,ReturningToLane;
         public bool Through=>Kind==StreetKind.Driver && Id< -10000;
         public string TrafficStatus=>Hold switch {
-            TrafficHold.Signal=>"Traffic light",
-            TrafficHold.Crossing=>"Pedestrian crossing",
+            TrafficHold.Response=>"Yielding to emergency vehicle",
+            TrafficHold.Signal=>Person?"Waiting for walk signal":"Traffic light",
+            TrafficHold.Crossing=>Person?"Waiting for traffic":"Pedestrian crossing",
             TrafficHold.Queue=>"Traffic ahead",
             TrafficHold.Sign=>"Giving way",
             TrafficHold.Junction=>"Junction blocked",
@@ -37,9 +43,11 @@ namespace Haven
         public bool Movable=>Kind==StreetKind.Driver||Kind==StreetKind.Walker||Kind==StreetKind.Passenger||Kind==StreetKind.Bus;
         public float Height=>Person?(Style==6?1.35f:1.8f):Kind==StreetKind.Train?3.53f:Kind==StreetKind.Bus?3.1f:Kind==StreetKind.Boat?5f:Model>=6?2.32f:1.54f;
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
-        public string Caption=>Freight?"Delivery truck":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
+        public int Portrait{get{int id=ImportedFleet.Select(this);return id>=0?8+id:Model;}}
+        public string VehicleName=>Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
+        public string Caption=>Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
-            Kind==StreetKind.Parked?"Parked car":StreetVehicles.Name(Model);
+            Kind==StreetKind.Parked?"Parked car":VehicleName;
         public static int Look(Citizen c)=>c.Age<18?6:c.Age>=65?7:(int)(Geo.Hash((uint)c.Id)%6);
         public bool Hit(Ray ray,float spread,out float distance)
         {
@@ -62,6 +70,7 @@ namespace Haven
         public StreetActor[] Items;
         internal StreetIndex(int size=2240){Items=new StreetActor[size];}
         public int Count;
+        internal TrafficProximity Traffic;
         public void Add(StreetActor item){if(Count==Items.Length)System.Array.Resize(ref Items,Items.Length*2);Items[Count++]=item;}
         public bool Locate(ref StreetActor target){
             for(int i=0;i<Count;i++){

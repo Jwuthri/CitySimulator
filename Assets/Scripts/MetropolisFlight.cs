@@ -12,19 +12,26 @@ namespace Haven
         // Count one completed primary address, not one mesh or facade slot.
         // Keep preserved designs separate from generic designs awaiting work.
         void ModelCoverage(){
-            int kit=0,regional=0,survey=0,mixed=0,civic=0,other=0,houses=0;
+            int eligible=0,imported=0,kit=0,regional=0,survey=0,mixed=0,civic=0,other=0,houses=0;
             for(int i=0;i<sim.BuildingCount;i++){
-                var t=tiles[sim.BuildingId(i)];
+                int id=sim.BuildingId(i);var t=tiles[id];
                 if(t.level<1||t.build>0||t.lotParent!=0)continue;
                 if(t.mapped)survey++;
                 else if(Architecture.RegionalHome(t,Bay.World))regional++;
                 else if(Architecture.CanFinish(t)){
                     kit++;
+                    if(t.kind==Kind.Homes&&t.style.Key==0&&!Architecture.CustomModel(t)){
+                        eligible++;
+                        int level=Architecture.InteriorModelLevel(t);
+                        var lot=new Lot(null,StyleSeed(id%N,id/N),level,t.design,t.income);
+                        if(lot.KitName(t,level)!=null)imported++;
+                    }
                     if(t.kind==Kind.Homes&&!Architecture.CustomModel(t)&&Architecture.InteriorModelLevel(t)<=2)houses++;
                 }else if(Catalog.Mixed(t))mixed++;
                 else if(t.kind==Kind.School||t.kind==Kind.Clinic)civic++;
                 else other++;
             }
+            if(eligible>0)Debug.Log($"Supplied home kits in {city}: {imported} of {eligible} eligible standard homes");
             Debug.Log($"Model coverage | {city} | {kit} | {houses} | {mixed} | {civic} | {other} | {regional} | {survey}");
         }
 
@@ -197,6 +204,17 @@ namespace Haven
             corner.ring.AddRange(new[]{new Vector2Int(0,0),new Vector2Int(1600,0),new Vector2Int(1600,800),
                 new Vector2Int(800,800),new Vector2Int(800,1600),new Vector2Int(0,1600)});
             Require(corner.Simple()&&corner.Area()==192,"L-shaped corner");
+            // The concave elbow must leave the inner square available, including
+            // when another lot uses both its edges in the opposite direction.
+            CurveParcel Polygon(params Vector2Int[] ring)=>new CurveParcel{free=true,ring=ring};
+            var elbow=Polygon(new(0,0),new(4800,0),new(4800,2400),new(2400,2400),new(2400,4800),new(0,4800));
+            var infill=Polygon(new(4800,2400),new(2400,2400),new(2400,4800),new(4800,4800));
+            Require(elbow.SurveyShape()==null&&infill.SurveyShape()==null&&elbow.fit.area==1728&&
+                !elbow.Overlaps(infill)&&!infill.Overlaps(elbow),"shared free boundary and area");
+            var overlap=Polygon(new(2300,2400),new(4800,2400),new(4800,4800),new(2300,4800));
+            Require(overlap.SurveyShape()==null&&elbow.Overlaps(overlap),"partly overlapping free sites");
+            var crossed=Polygon(new(0,0),new(4800,0),new(0,4800),new(4800,4800));
+            Require(crossed.SurveyShape()!=null,"crossed free boundary");
             var folded=new List<Curves.Front>{
                 new(Vector3.zero,Vector3.forward,block),
                 new(Vector3.right*6,new Vector3(-.8f,0,.6f),block+1)};
@@ -421,7 +439,7 @@ namespace Haven
                 var box=new Footprint(x,59,width,depth);
                 var t=new Tile{kind=use,level=level,design=design,power=true,water=true};
                 box.Place(tiles,box.Address,t);
-                Require(Architecture.CanFinish(tiles[box.Address]),"collection routing "+use);
+                Require(Architecture.CanFinish(tiles[box.Address])||Catalog.Response(use),"collection routing "+use);
                 foreach(bool far in new[]{false,true}){
                     var geo=new Geo{low=far};
                     Architecture.Draw(geo,tiles[box.Address],StyleSeed(x,59),tiles);
@@ -440,6 +458,10 @@ namespace Haven
             Address(55,Kind.Homes,3,5);
             Address(56,Kind.Offices,2,5,2,2);
             Address(58,Kind.Shops,2,5);
+            Address(59,Kind.Police,2,1);
+            Address(60,Kind.Waste,2,1);
+            Address(61,Kind.Fire,2,1);
+            Address(62,Kind.Waste,1,1);
             tiles[Index(42,58)]=new Tile{kind=Kind.Power,level=1};
             tiles[Index(43,57)]=new Tile{kind=Kind.Water,level=1};
             hideUI=true;sim.Refresh();view.Changed(true);
@@ -451,6 +473,7 @@ namespace Haven
             yield return photo("TowerRow");
             Pose(Index(53,59),-27,27,81,87);
             yield return photo("TowerTops");
+            Pose(Index(60,59),-21,24,55,4);yield return photo("ResponseRow");
             // Park the eight actual near meshes together for an inspection
             // of roof equipment and contact with the road, off the live clock.
             var group=new GameObject("Fleet inspection");
@@ -473,6 +496,163 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);
                 yield return photo("FleetDetail");
             }finally{Destroy(group);}
+            var bikes=new GameObject("Cycle inspection");
+            var frames=new List<Mesh>();
+            try{
+                for(int i=0;i<3;i++){
+                    int phase=3+i*7;
+                    var geo=new Geo();RoadBicycle.Build(geo,phase);
+                    frames.Add(geo.Bake());
+                    var pair=new GameObject("Bike");
+                    pair.transform.parent=bikes.transform;
+                    pair.transform.SetPositionAndRotation(Pos(47,58)+new Vector3((i-1)*1.97f,.074f,0),Quaternion.Euler(0,136,0));
+                    pair.AddComponent<MeshFilter>().sharedMesh=frames[i];
+                    pair.AddComponent<MeshRenderer>().sharedMaterial=view.material;
+                    var rider=new GameObject("Rider");rider.transform.SetParent(pair.transform,false);
+                    var model=view.streetLibrary[i==1?10:8];
+                    rider.AddComponent<MeshFilter>().sharedMesh=model.near;
+                    var renderer=rider.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterial=model.material;
+                    var props=new MaterialPropertyBlock();
+                    props.SetVector("_Stride",StreetModels.Stride(48+phase));
+                    renderer.SetPropertyBlock(props);
+                }
+                Pose(Index(47,58),-7,14,6,1.05f);yield return photo("Bicycles");
+                if(CityKits.Active){
+                    bikes.SetActive(false);
+                    var row=new GameObject("Extra fleet");row.transform.parent=bikes.transform;
+                    for(int i=0;i<ImportedFleet.Count;i++){
+                        var model=view.streetLibrary.Fleet(i);
+                        Require(model.near.vertexCount>0&&model.far.vertexCount>0,"additional fleet "+i);
+                        var car=new GameObject(ImportedFleet.Names[i]);car.transform.parent=row.transform;
+                        car.transform.SetPositionAndRotation(Pos(47,58)+new Vector3((i%7-3)*3.7f,.074f,i/7*9),Quaternion.Euler(0,161,0));
+                        car.AddComponent<MeshFilter>().sharedMesh=model.near;
+                        car.AddComponent<MeshRenderer>().sharedMaterial=model.material;
+                    }
+                    for(int i=0;i<3;i++)bikes.transform.GetChild(i).gameObject.SetActive(false);
+                    bikes.SetActive(true);Pose(Index(47,58),-6,34,28,2);yield return photo("ImportedFleet");
+                }
+            }finally{Destroy(bikes);foreach(var m in frames)Destroy(m);}
+            Begin(true,null,false,5);SetSpeed(0);Close();hideUI=false;
+            int sections=0,stations=0,regulars=0;
+            foreach(var route in metro.paris.routes)foreach(var run in route.runs){
+                var line=metro.Lines[run.line];
+                Require(line.Active&&line.stops.Length==run.indices.Length,"Paris service "+route.name);
+                sections++;stations+=line.stops.Length;regulars+=sim.MetroRiders[run.line];
+            }
+            Debug.Log($"Metropolis Paris {sections} sections, {stations} calls, {regulars} riders, {metro.paris.board.Length} TER departures");
+            Require(sections==24&&regulars>0&&metro.paris.board.Length>0,"Paris commuter service");
+            Open(Panel.Metro);
+            Require(ParisOpen&&railExpanded&&railIndex==MetroNetwork.Editable,"Paris network opens on U");
+            Require(metro.Capture().Length==MetroNetwork.Editable,"Paris presets kept separate from editable lines");
+            var firstLine=metro.Lines[railIndex];
+            Require(firstLine.alignment.Length==firstLine.stops.Length-1&&firstLine.Metres>7000,"Paris surveyed geometry");
+            Require(metro.Remove(railIndex,firstLine.stops[0])!=null,"Paris preset edit guard");
+            ParisChoose(0);
+            Pose(metro.Lines[railIndex].stops[9],-13,61,1040,0);
+            yield return photo("ParisLines");
+            ParisChoose(19);Pose(metro.Lines[railIndex].stops[4],16,50,640,0);
+            yield return photo("ParisRER");
+            ParisChoose(metro.paris.routes.Length);
+            Debug.Log("Metropolis TER platforms "+metro.paris.terminals.Count);
+            Require(metro.paris.terminals.Count==7,"Paris TER platforms");
+            var berth=metro.paris.Platform(0).train.Berth;
+            localTime=(metro.paris.board[0].minute-1)/60f;
+            focus=goal=berth+Vector3.up*2;distance=goalDistance=149;
+            angle=goalAngle=28;tilt=goalTilt=48;PlaceCamera();view.Rebuild(true);
+            yield return photo("ParisTER");
+            var region=sim.Region;
+            Debug.Log($"Metropolis Greater Paris {region.hubs.Length} hubs, {region.trains.Length} trains, {region.inbound} inbound, {region.outbound} outbound, {region.outer} outer, {region.changes} changes");
+            Require(region.inbound>0&&region.outbound>0&&region.outer>0&&region.changes>0,"regional flow");
+            for(int i=0;i<32;i++)Require(region.lines[i].boardings>0,"regional passengers "+RegionCode(i));
+            bool valid=true;
+            int transfersAtHall=0;
+            foreach(var t in region.trains){
+                int start=ParisRegion.ServiceTime(t.calls[0].arr%86400);
+                valid&=t.At(start)>=0&&t.At(ParisRegion.ServiceTime(t.calls[t.calls.Length-1].dep%86400))>=0;
+                int aboard=0;
+                foreach(var stop in t.calls){
+                    aboard+=stop.board-stop.exit;
+                    if(aboard!=stop.load||aboard<0||aboard>t.Capacity)valid=false;
+                }
+                if(aboard!=0)valid=false;
+            }
+            foreach(var b in region.bookings)if(b.count>0){
+                int prev=b.home,arrival=-300;
+                foreach(var leg in b.legs){
+                    bool walk=prev!=region.Origin(leg);
+                    if(walk)transfersAtHall+=b.count;
+                    valid&=(!walk||(region.hubs[prev].point-region.hubs[region.Origin(leg)].point).magnitude<=230)
+                        &&arrival+(walk?600:300)<=region.Start(leg);
+                    prev=region.Destination(leg);arrival=region.End(leg);
+                }
+                valid&=prev==b.home;
+            }
+            Require(valid&&transfersAtHall>0,"regional seat and transfer conservation");
+            Debug.Log("Metropolis TER concourse crossings "+transfersAtHall);
+            foreach(var d in metro.paris.board){
+                ShowDeparture(d);
+                valid&=express>=0;
+            }
+            Require(valid,"TER board timetable links");
+            regionShown=false;localTime=7.92f;
+            yield return Press(W-215,131);
+            Require(RegionActive&&parisPage==31,"open regional map");
+            yield return Press(W-257,42);
+            Require(RegionActive&&parisPage==17,"regional RER tab");
+            if(!RegionActive||parisPage!=17)ShowRegion(17);
+            yield return photo("GreaterParis");
+            int districtId=hubId;
+            int jobsBefore=region.hubs[hubId].jobs,cashBefore=wallet.Money;
+            Require(region.Build(districtId,true)&&region.hubs[districtId].jobs==jobsBefore+200&&wallet.Money==cashBefore-1600,"regional development");
+            var suburbSave=sim.CaptureState();
+            Require(region.Build(districtId,false)&&suburbSave.Suburbs[districtId]==10&&wallet.Suburbs[districtId]==11,"regional save isolation");
+            string tempRegion=System.IO.Path.Combine(Application.temporaryCachePath,Guid.NewGuid()+".tide");
+            try{
+                WriteSave(tempRegion,SnapshotNow());
+                var loaded=ReadSave(tempRegion);
+                Require(loaded.state.Suburbs[districtId]==11,"regional save round trip");
+            }finally{System.IO.File.Delete(tempRegion);}
+            int peak=0,service=-1;
+            foreach(int i in region.lines[17].trains){
+                var t=region.trains[i];
+                int j=t.At(ParisRegion.Seconds(localTime));
+                if(j>=0&&t.calls[j].load>peak){peak=t.calls[j].load;service=i;}
+            }
+            Require(peak>0,"RER morning service");
+            if(service>=0){
+                InspectTrain(service);regionTrack=true;atlasScale=.066f;
+                yield return photo("ParisExpress");
+                var train=region.trains[service];
+                int busiest=0;
+                for(int k=1;k<train.calls.Length;k++)if(train.calls[k].board>train.calls[busiest].board)busiest=k;
+                SelectDistrict(train.calls[busiest].hub,true);
+                localTime=(train.calls[busiest].dep-6)/3600f;
+                showDistrict=true;nearPlatform=false;
+                yield return photo("RegionalDistrict");
+                nearPlatform=true;
+                yield return photo("RegionalPlatform");
+                localTime=7.92f;
+            }
+            ShowRegion(31);
+            yield return photo("RegionalTER");
+            ShowRegion(16);
+            yield return photo("RegionalMetro");
+            localTime=.25f;
+            ShowRegion(17);
+            yield return photo("ParisNightService");
+            localTime=7.92f;
+            ShowRegion(22);
+            showConnections=true;
+            yield return photo("RegionalTransilien");
+            showConnections=false;regionShown=false;
+            int regionTotal=sim.Stats.RegionalCommuters;
+            Require(regionTotal>0&&wallet.RailIncome==sim.Stats.RailRevenue&&wallet.RailIncome>0,"regional fare accounting");
+            wallet.TransitPass=true;
+            sim.Refresh();
+            Require(sim.Stats.RegionalCommuters==regionTotal&&wallet.RailIncome==0,"regional transit pass");
+            sim.Step();
+            Require(sim.Stats.RegionalCommuters>0&&wallet.RailIncome==0,"regional service next day");
             Debug.Log("Metropolis finished");
         }
     }

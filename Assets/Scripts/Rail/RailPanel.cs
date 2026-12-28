@@ -88,7 +88,7 @@ namespace Haven
             if(Sym(R(x+126,y+15,32,32),12,"Collapse line controls")){railExpanded=false;return;}
             RailBadge(x+22,y+18);
             Txt(R(x+56,y+12,101,36),"Atlas Rail",20,White,true);
-            if(Button(R(x+162,y+14,134,33),"Streets Metro  U")){Open(Panel.Metro);return;}
+            if(Button(R(x+162,y+14,134,33),this.metro.paris!=null?"Paris rail  U":"Streets Metro  U")){Open(Panel.Metro);return;}
             if(Sym(R(x+302,y+11,38,38),24,"Close")){Close();return;}
             x+=21;y+=60;
             bool metro=networkIndex<4;

@@ -5,7 +5,7 @@ namespace Haven
     // The simulation and the construction inspector use the same permit conditions.
     public enum Growth { Eligible, Limit, Age, Access, Reserve, Mood, Demand, Occupancy }
     public enum Permit { Ready, Road, Both, Power, Water, Demand, Review }
-    public enum BuildingIssue { Road, Both, Power, Water, School, Clinic, Parking, Jobs, Staff }
+    public enum BuildingIssue { Road, Both, Power, Water, School, Clinic, Parking, Jobs, Staff, Waste, Police, Fire }
 
     public sealed partial class CitySim
     {
@@ -49,6 +49,8 @@ namespace Haven
             return CheckPermit(t, t.age, district, demand);
         }
 
+        readonly HashSet<int> serviceBlocks=new();
+
         // One primary issue per finished address. Resolve access and actual outages
         // before reporting their effects on hiring. A full grid can still serve
         // today's occupants even when CheckPermit would refuse another building.
@@ -56,12 +58,14 @@ namespace Haven
             IReadOnlyDictionary<int,int> missedParking = null)
         {
             result.Clear();
+            serviceBlocks.Clear();
             int n = BuildingCount;
             for (int j = 0; j < n; j++)
             {
                 int id = BuildingId(j);
                 ref var t = ref Tiles[id];
                 if (t.build > 0 || Catalog.Funding(t)==0 || Grid.Zoned(t.kind) && t.level == 0) continue;
+                int prior=result.Count;
                 if (!t.connected) result.Add((id, BuildingIssue.Road, 0));
                 else if (t.kind == Kind.Parking) continue;
                 else if (!t.power || !t.water)
@@ -81,6 +85,18 @@ namespace Haven
                     // Leave normal turnover to the workforce panel.
                     if (!report.Bankrupt && crew.Positions > 0 && crew.Vacancies * 2 >= crew.Positions)
                         result.Add((id, BuildingIssue.Staff, crew.Vacancies));
+                }
+                if(prior!=result.Count || !Grid.Zoned(t.kind))continue;
+                // One representative service alert per block keeps old cities readable.
+                int block=id/size/6*size+id%size/6;
+                if(serviceBlocks.Contains(block))continue;
+                for(int offset=0;offset<3;offset++){
+                    int channel=(id+offset)%3;
+                    int gap=Catalog.ServiceDemand(t,(Kind)((int)Kind.Waste+channel))-t.coverage[channel];
+                    if(gap<=0)continue;
+                    result.Add((id,(BuildingIssue)((int)BuildingIssue.Waste+channel),gap));
+                    serviceBlocks.Add(block);
+                    break;
                 }
             }
         }

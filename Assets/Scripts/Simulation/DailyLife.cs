@@ -79,6 +79,7 @@ namespace Haven
         public NativeArray<int> Employers, Counters, HiringLimits, Pending;
         [ReadOnly] public NativeArray<int> Buildings;
         public int OldCount, Day, Size;
+        public bool Outreach;
         [ReadOnly] public NativeArray<int> Roads;
         public bool Stable, Advance;
 
@@ -276,7 +277,38 @@ namespace Haven
                 }
                 Plans[i]=c;
             }
+            AllocateServices();
         }
+
+        // Visit successive rings on the same road network. A second station
+        // can fill a shortfall but can't bill the same household twice.
+        void AllocateServices()
+        {
+            for(int j=0;j<Counters[4];j++){
+                int id=Buildings[j];
+                Tile lot=Map[id];lot.coverage=default;Map[id]=lot;
+            }
+            for(int j=0;j<Counters[4];j++){
+                int id=Buildings[j];
+                Tile station=Map[id];
+                if(!Catalog.Response(station.kind))continue;
+                int left=Catalog.ReadyCapacity(station);
+                int channel=station.kind-Kind.Waste;
+                var ring=new ServiceRing(Size,id,station,Outreach);
+                while(left>0&&ring.Next(out int target)){
+                    Tile lot=Map[target];
+                    if(lot.group!=station.group)continue;
+                    int take=math.min(left,Catalog.ServiceDemand(lot,station.kind)-lot.coverage[channel]);
+                    if(take<=0)continue;
+                    lot.coverage[channel]+=take;
+                    station.coverage[channel]+=take;
+                    Map[target]=lot;
+                    left-=take;
+                }
+                Map[id]=station;
+            }
+        }
+        public bool TransitPass;
 
         // Old assignments can point at a demolished lot on refresh. Only
         // current building roots have a hiring limit in the scratch array.
@@ -450,13 +482,16 @@ namespace Haven
                 + (int)((seed >> 8) % 15) + (c.Work < 0 ? 6 : 0), 0, 100);
             c.HealthGoal = (byte)healthGoal;
             c.LeisureGoal = (byte)leisureGoal;
-            c.LocalMood = (byte)site.BaseMood;
             c.Outlook = (sbyte)((int)((seed >> 17) % 9) - 4);
             UpdateNeeds(ref c);
         }
 
         void UpdateNeeds(ref Citizen c)
         {
+            var home=Map[c.Home];
+            int demand=Catalog.ServiceDemand(home,Kind.Waste);
+            int missing=3*demand-math.csum(home.coverage);
+            c.LocalMood=(byte)math.max(0,Sites[c.Home].BaseMood-2*missing/math.max(1,demand));
             if (Advance)
             {
                 c.Health += math.clamp(c.HealthGoal - c.Health, -2, 1);
@@ -524,8 +559,8 @@ namespace Haven
                 for (int line = 0; line < MetroNetwork.LineCount; line++)
                 {
                     if ((available & 1 << line) == 0) continue;
-                    int from = Metro[c.Home * MetroNetwork.LineCount + line];
-                    int to = Metro[destination * MetroNetwork.LineCount + line];
+                    int from = Metro[c.Home * (Metro.Length/Map.Length) + line];
+                    int to = Metro[destination * (Metro.Length/Map.Length) + line];
                     int start = (from & 524287) - 1, end = (to & 524287) - 1;
                     if (start < 0 || end < 0 || start == end) continue;
                     int walk = Journey.Blocks(c.Home, start, Size) + Journey.Blocks(destination, end, Size);

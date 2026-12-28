@@ -30,7 +30,7 @@ namespace Haven
         readonly Tile[] tiles;
         readonly MappedStreets mapped;
         Vector3 seedCenter;
-        int sequence,cursor,seeding;
+        int sequence,cursor,seeding,dispatch;
         uint hash;
         static readonly int[] Delta={N,1,-N,-1};
         internal ThroughTraffic(Tile[] map){
@@ -40,7 +40,7 @@ namespace Haven
         }
         internal void Reset(){
             foreach(var t in trips)t.motion.live=false;
-            sequence=cursor=seeding=0;
+            sequence=cursor=seeding=dispatch=0;
         }
 
         int RandomInt(int n){
@@ -103,7 +103,7 @@ namespace Haven
         {
             int population=sim.Stats.Population;
             if(population<30&&sequence==0)return;
-            int active=0;
+            int active=0,responders=0;
             foreach(var t in trips){
                 if(!t.motion.live)continue;
                 if(t.motion.progress>=t.length-.01f ||
@@ -111,6 +111,7 @@ namespace Haven
                     t.motion.live=false;continue;
                 }
                 active++;
+                if(t.motion.pose.Urgent)responders++;
             }
             if(sequence==0||(seedCenter-target).sqrMagnitude>115*115){
                 seedCenter=target;seeding=820;
@@ -172,9 +173,27 @@ namespace Haven
                 var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=RandomInt(8),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
                 if(a.Model>=6){trip.cruise*=.61f;a.Speed=trip.cruise*.7f;}
+                // Give local crash responses first choice of a route passing
+                // the incident. Other calls use regional through journeys.
+                if(responders<3){
+                    int incident=0;
+                    for(int j=1;j<trip.points.Count;j++){
+                        int tile=MappedStreets.TileAt(trip.points[j]);
+                        if(sim.CrashMinutes(tile,hour*60)>0){incident=tile;break;}
+                    }
+                    if(incident>0||active>=12+responders*42&&trip.length>160){
+                        a.Response=(ResponseKind)(1+dispatch++%3);
+                        a.Incident=incident;
+                        a.Ambulance=a.Response==ResponseKind.Medical;
+                        a.Model=a.Heavy?6:1;
+                        trip.cruise=a.Heavy?5.35f:6.1f;
+                        a.Speed=trip.cruise*.7f;
+                    }
+                }
                 m.Start(network,trip.points,trip.meters,a,start);
                 // Do not materialize on the wrong side of a stop line.
                 if(m.next>0 && m.stops[m.next-1].distance>start-6){m.live=false;continue;}
+                if(a.Urgent)responders++;
                 active++;
             }
         }

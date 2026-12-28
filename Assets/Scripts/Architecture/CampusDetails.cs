@@ -155,6 +155,11 @@ namespace Haven
                 float bed=Min(gap-1.12f,4.17f);
                 for(int side=-1;side<=1;side+=2){
                     float x=entry+side*(path+gap)*.5f;
+                    if(CityKits.Active&&side<0&&gap>=10&&court>=4.5f&&t.kind==Kind.School&&t.build==0){
+                        Top(x,.09f,street+2.1f,9.8f,3.35f,Lead);
+                        ParkService(t.design==5?12:11,x,street+2.1f,90);
+                        continue;
+                    }
                     for(int i=0;i<rows;i++){
                         float z=street+.57f+pitch*(i+.5f);
                         float d=Min(5.5f,pitch*.85f);

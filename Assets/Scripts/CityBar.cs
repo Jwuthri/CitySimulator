@@ -23,11 +23,11 @@ namespace Haven
         Rect DialKey(int i)=>R(246+52*i,BarTop+2,52,52);
         Rect BarKey(int index)=>R(RightStart+66*index,BarTop+3,65,50);
         static readonly int[][] BarGroups={new[]{0},new[]{1,CurveTool,12},new[]{2,3,(int)Kind.Offices,4},
-            new[]{6,7,8,9},Array.Empty<int>(),new[]{5},new[]{10},Array.Empty<int>()};
+            new[]{6,7,8,9,14,15,16},Array.Empty<int>(),new[]{5},new[]{10},Array.Empty<int>()};
         static readonly string[] BarNames={"Inspect","Roads","Zone","Services","Transit","Parks","Clear","More"};
         static readonly int[] BarIcons={0,1,21,9,40,5,10,48};
         static readonly string[] BarTips={"Select a building or a traveler   [0]","Roads, curves and parking   ·   Shift for last tool",
-            "Housing, shops, offices, industry   ·   Shift for last tool","Utilities, schools and health   ·   Shift for last tool","Buses, metro and regional trains",
+            "Housing, shops, offices, industry   ·   Shift for last tool","Utilities and public services   ·   Shift for last tool","Buses, metro and regional trains",
             "Parks, public squares and events   [5]","Demolish   [B]","City, residents, camera and settings"};
         static readonly string[] MoreLabels={"Overview","People","Housing","Cities","Street life","Find","Goals","Help","Undo","Daylight","Settings","Save"};
         static readonly int[] MoreIcons={46,19,39,34,44,47,35,25,26,31,11,28};
@@ -39,10 +39,13 @@ namespace Haven
         int demandFocus;
         float menuBegan;
         bool motion=true;
+        bool highContrast,largerText;
         void InitBar(){
             compactHud=!Array.Exists(Environment.GetCommandLineArgs(),s=>s=="-classicHud")&&
                 (diagnostic||PlayerPrefs.GetInt("HUD.CityBar",1)!=0);
             motion=diagnostic||PlayerPrefs.GetInt("HUD.Motion",1)!=0;
+            highContrast=!diagnostic&&PlayerPrefs.GetInt("HUD.Contrast",0)!=0;
+            largerText=!diagnostic&&PlayerPrefs.GetInt("HUD.LargeText",0)!=0;
         }
         void SwitchBar(){
             compactHud=!compactHud;dockMenu=-1;demandPinned=false;
@@ -97,9 +100,57 @@ namespace Haven
             Panel target=line<Passengers.M?Panel.Buses:line<Passengers.S?Panel.Metro:Panel.Rail;
             if(panel!=target)Open(target);else dockMenu=-1;
             if(target==Panel.Buses){busIndex=line;timetableLine=-1;}
-            else if(target==Panel.Metro){railIndex=line-Passengers.M;metroStation=0;railExpanded=true;}
+            else if(target==Panel.Metro){ChooseMetro(line-Passengers.M);railExpanded=true;}
             else{networkIndex=line-Passengers.S;railStation=0;railExpanded=true;FocusRail();}
             Preview();
+        }
+
+        // Work from the live boarding ledger. The same passenger may wait on
+        // several legs of a trip, so compare individual stops, never sum riders.
+        (int line,int stop,int count) PeakQueue(int only=-1){
+            int network=-1,stop=-1,most=0;
+            for(int i=only<0?0:only;i<(only<0?Passengers.Services:only+1);i++){
+                var service=passengers.lines[i];
+                if(service==null||service.stops.Length!=StopCount(i))continue;
+                for(int j=0;j<service.waiting.Length;j++){
+                    if(service.waiting[j]<=most)continue;
+                    most=service.waiting[j];network=i;stop=j;
+                }
+            }
+            return (network,stop,most);
+        }
+        void VisitQueue(int line,int stop){
+            var service=passengers.lines[line];
+            int tile=service.stops[stop];
+            OpenLine(line);
+            if(line<Passengers.M){timetableLine=busIndex;timetableStop=stop;}
+            else if(line<Passengers.S){
+                metroStation=stop;
+                if(ParisOpen){
+                    var route=metro.paris.routes[parisPage];
+                    foreach(var run in route.runs)
+                        if(run.line==railIndex&&stop<run.indices.Length)parisFirst=run.indices[stop]/8*8;
+                }
+            }else railStation=stop;
+            goal=Grid.Pos(tile%Grid.N,tile/Grid.N);goalDistance=136;goalTilt=53;
+            Notify(LineCode(line)+"   ·   Stop "+(stop+1)+"   ·   "+service.waiting[stop]+" waiting");
+        }
+        bool LiveQueueCard(float x,float y){
+            var (line,stop,count)=PeakQueue();
+            if(line<0)return false;
+            var service=passengers.lines[line];
+            int load=0;
+            for(int i=0;i<service.fleet;i++)load+=service.load[i];
+            int seats=service.seats*service.fleet;
+            int cost=line<Passengers.M?buses.Lines[line].Cost:line<Passengers.S?
+                metro.Lines[line-Passengers.M].Cost:rail.Lines[line-Passengers.S].Cost;
+            LotCard(R(x-12,y-101,462,86));
+            Txt(R(x,y-95,328,22),"LARGEST STOP QUEUE    /    "+LineCode(line),12,Gold,true);
+            Txt(R(x,y-71,286,23),$"{count} waiting at stop {stop+1}",16,White,true);
+            string fee=cost==0?"Preset service":Money(cost)+" / mo";
+            Txt(R(x,y-46,315,23),$"{service.fleet} vehicles    ·    {load:N0} / {seats:N0} seats    ·    "+fee,13,Pearl);
+            if(!Button(R(x+318,y-77,114,38),"Visit stop  ›",true))return false;
+            VisitQueue(line,stop);return true;
         }
 
         // Match the detailed schedule views. Bus rider totals contain a
@@ -113,6 +164,7 @@ namespace Haven
             transitPage=Clamp(transitPage,0,(count-1)/pageSize);
             int first=transitPage*pageSize,last=Min(first+pageSize,count);
             float x=anchor.x-48,y=anchor.y-106-(last-first)*37;
+            if(LiveQueueCard(x,y))return;
             LotCard(R(x-12,y-6,462,87+(last-first)*37));
             Txt(R(x,y+1,270,37),"Transit lines",17,White,true);
             if(count>pageSize){
@@ -156,7 +208,13 @@ namespace Haven
                 Txt(R(x+17,y,60,36),LineCode(line),13,White,true);
                 Txt(R(x+82,y,123,36),broken?"Missing street":service,13,broken?Rose:active?Mint:Gold,true);
                 Txt(R(x+205,y,51,36),StopCount(line).ToString(),14,White,true,2);
-                Txt(R(x+259,y,71,36),waiting.ToString("N0"),14,White,true,2);
+                var waitCell=R(x+259,y,71,36);
+                Txt(waitCell,waiting.ToString("N0"),14,waiting>0?Mint:White,true,2);
+                if(waiting>0&&Action(waitCell,"Visit the busiest stop on this line")){
+                    var peak=PeakQueue(line);
+                    if(peak.stop>=0)VisitQueue(line,peak.stop);else OpenLine(line);
+                    return;
+                }
                 Txt(R(x+332,y,97,36),riders.ToString("N0"),14,White,true,2);
                 if(Action(r,"Open stops and line controls")){OpenLine(line);return;}
             }
@@ -175,7 +233,7 @@ namespace Haven
                 if(menu==MoreMenu){
                     if(BarButton(r,MoreIcons[i],MoreLabels[i],false,i==4?"Shift to watch a junction":MoreLabels[i])){ChooseMore(i);return;}
                 }else if(menu==TransitMenu){
-                    if(BarButton(r,TransitIcons[i],TransitLabels[i],panel==(i==0?Panel.Buses:i==1?Panel.Metro:Panel.Rail),
+                    if(BarButton(r,TransitIcons[i],i==1&&metro.paris!=null?"Paris rail":TransitLabels[i],panel==(i==0?Panel.Buses:i==1?Panel.Metro:Panel.Rail),
                         i==0?"Edit stops and watch buses   [V]":i==1?"Metro lines   [U]":"Subway and regional trains   [Y]")){
                         if(i==2)OpenRail();else Open(i==0?Panel.Buses:Panel.Metro);
                         return;
@@ -250,14 +308,16 @@ namespace Haven
                 var r=MetricKey(i);
                 Fill(R(r.x-1,y+10,1,36),Line);
                 Highlight(r,false);
-                Txt(R(r.x,y+5,r.width,25),main,main.Length>12?14:17,i==1?Gold:White,true,1);
+                Txt(R(r.x,i==0?y+10:y+5,r.width,25),main,main.Length>12?14:17,i==1?Gold:White,true,1);
                 Txt(R(r.x,y+29,r.width,21),sub,12,ink,false,1);
             }
             UpdateMetrics();
             Metric(0,popText,moodText,s.Happiness<50?Rose:Pearl);
+            var badge=MetricKey(0);
+            for(int i=0;i<5;i++)Icon(52,badge.center.x+(i-2)*12,y+7,11,i<wallet.Stars?Gold:Muted);
             Metric(1,city,timeText,Pearl);
             Metric(2,fundText,netText,s.Net>=0?Mint:Rose);
-            if(Action(MetricKey(0),"Population and happiness   [C]"))Open(Panel.Census);
+            if(Action(MetricKey(0),"City scores   [C]     ·     Star goals   [G]"))Open(Panel.Census);
             if(Action(MetricKey(1),MetricKey(1).Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
             if(Action(MetricKey(2),"Treasury, taxes and loans   [T]"))Open(Panel.Budget);
             if(!midnightPending)IndexProjects();
@@ -287,7 +347,7 @@ namespace Haven
             else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9);
             else if(tool!=0&&panel==Panel.None){
                 string msg=tool==12?"Place public parking":tool==CurveTool?CurveHint:tool==1?RoadHint:
-                    RowLots?(followRoad?"Drag along a road  ·  8 sites max  ·  Shift to measure":"Drag to repeat the same lot"):
+                    FreeLot?"Street edge first  ·  Right-click undoes a corner":RowLots?(followRoad?"Drag along a road  ·  8 sites max  ·  Shift to measure":"Drag to repeat the same lot"):
                     brushNext?"Choose a site to paint before buying":SingleLot?"Click to place  ·  Drag to resize":Hints[tool];
                 float w=Min(510,8*msg.Length+32);
                 var hint=R(W/2-w/2,y-46,w,33);Fill(hint,Ink,8);Txt(hint,msg,13,White,true,1);

@@ -10,10 +10,11 @@ namespace Haven
         bool problemsDirty;
         static readonly string[] IssueTitles = {
             "No street access", "No power or water", "Power outage", "Water outage",
-            "School at capacity", "Treatment delays", "Parking shortage", "Looking for work", "Short of staff"
+            "School at capacity", "Treatment delays", "Parking shortage", "Looking for work", "Short of staff",
+            "Waste piling up", "Patrol shortage", "Fire risk"
         };
-        static readonly int[] IssueIcons = { 1, 45, 6, 7, 8, 9, 42, 44, 19 };
-        static Color IssueColor(BuildingIssue issue) => issue <= BuildingIssue.Water ? Rose : Gold;
+        static readonly int[] IssueIcons = { 1, 45, 6, 7, 8, 9, 42, 44, 19, 49, 50, 51 };
+        static Color IssueColor(BuildingIssue issue) => issue <= BuildingIssue.Water || issue==BuildingIssue.Waste ? Rose : Gold;
 
         sealed class ProblemPin
         {
@@ -28,8 +29,17 @@ namespace Haven
         readonly List<ProblemPin> pins = new();
         int[] pinCells = System.Array.Empty<int>();
 
+        void ReadAlerts(){
+            if(!problemsDirty || midnightPending)return;
+            sim.ReadProblems(problems, traffic.Parking.missedByAddress);
+            problemsDirty=false;
+        }
+
         void ProblemPins()
         {
+            if(remedyLot>=0&&panel==Panel.Inspect&&detail<0&&profile==ProfilePage.Summary){
+                ResponseOptions();return;
+            }
             if(openIssues!=null){
                 if(problemsDirty||openIssues.members[issueIndex].lot!=selected||panel!=Panel.Inspect)openIssues=null;
                 else{
@@ -44,8 +54,7 @@ namespace Haven
             if (problemsDirty)
             {
                 if (midnightPending) return;
-                sim.ReadProblems(problems, traffic.Parking.missedByAddress);
-                problemsDirty = false;
+                ReadAlerts();
             }
             if (problems.Count == 0) return;
 
@@ -166,6 +175,10 @@ namespace Haven
             };
             if(link>=0){
                 if(Button(R(x,y+70,351,35),"Check local "+LocalViews[link].ToLowerInvariant()+" access"))LocalView(link);
+            }else if(current.issue>=BuildingIssue.Waste){
+                Kind kind=(Kind)((int)Kind.Waste+(current.issue-BuildingIssue.Waste));
+                if(Button(R(x,y+70,169,35),"Coverage map")){ShowCoverage(kind);return;}
+                if(Button(R(x+177,y+70,174,35),"Compare fixes",true)){CompareResponse(selected,kind);return;}
             }else if(current.issue==BuildingIssue.Parking){
                 if(Button(R(x,y+70,351,35),"Choose public parking"))PickTool(12);
             }else if(Button(R(x,y+70,351,35),"Open building facts"))profile=ProfilePage.Facts;
@@ -215,6 +228,12 @@ namespace Haven
             bool live = lot >= 0 && !midnightPending;
             switch (issue)
             {
+                case BuildingIssue.Waste:
+                    return (amount+" units of waste left uncollected.","Add a nearby depot or fund more staff.");
+                case BuildingIssue.Police:
+                    return (amount+" units outside patrol coverage.","Build or expand a police station nearby.");
+                case BuildingIssue.Fire:
+                    return (amount+" units without fire protection.","Build or expand a nearby fire station.");
                 case BuildingIssue.Road:
                     return ("No street is within reach over dry land.", Remedy(Permit.Road,Kind.Empty));
                 case BuildingIssue.Both:

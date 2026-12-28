@@ -6,6 +6,7 @@ namespace Haven
 {
     public static class Bay
     {
+        internal static GeneratedMap Generated;
         public static int World {get;set;}
         public static bool Protected(int tile){
             if(World==0 || tile<0)return false;
@@ -18,6 +19,7 @@ namespace Haven
         // Coordinates are in lots. Signed distance is positive on dry land.
         public static float Shore(float x,float z)
         {
+            if(Generated!=null)return Generated.Shore(x,z);
             if(RealRegion.Active)return RealRegion.Current.Shore(x,z);
             if(World!=0)return WorldCities.Shore(World,x,z);
             if(x>255||z>255){
@@ -102,7 +104,7 @@ namespace Haven
         public static float Height(float x,float z,float shore)
         {
             if(shore<.6f)return Max(-12,(shore-.6f)*5f);
-            float m=Mountains(x,z);
+            float m=Generated?.Hill(x,z)??Mountains(x,z);
             if(m<.01f)return 0;
             return (m*m*.53f+m*.47f)*210*(.45f+.67f*PerlinNoise(x*.135f,z*.135f)+.21f*PerlinNoise(x*.55f,z*.55f))*Clamp01(shore*.3f);
         }
@@ -118,6 +120,13 @@ namespace Haven
         }
 
         public static Tile[] Generate(bool starter)
+        {
+            // Fixed starts and their thumbnails must ignore the current custom city.
+            var old=Generated;
+            try{Generated=null;return FixedMap(starter);}
+            finally{Generated=old;}
+        }
+        static Tile[] FixedMap(bool starter)
         {
             if(RealRegion.Active)return (Tile[])RealRegion.Current.template.Clone();
             Tile[] map=new Tile[Count];

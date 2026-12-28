@@ -262,7 +262,7 @@ namespace Haven
                 int code=(int)t.kind*16+t.level;
                 int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
                 if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
-                if(t.kind==Kind.Road)sig^=(t.Median<<22) | (t.turns<<16) | (t.layout<<20);
+                if(t.kind==Kind.Road)sig^=(t.Median<<22) | (t.turns<<16) | ((t.layout&3)<<20) | ((t.layout>>2)<<25);
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
@@ -708,6 +708,7 @@ namespace Haven
             uint seed=Hash((uint)(StyleSeed(x,z)+823));
             float n=PerlinNoise(x*.109f+13,z*.109f+36);
             int trees=coast?3:land==Land.Ridge?3:n>.61f?5:n>.48f?2:((seed&3)==0?1:0);
+            if(!coast&&Bay.Generated!=null)trees=Bay.Generated.Trees(x,z);
             if(g.low && trees>2)trees=2;
             for(int j=0;j<trees;j++){
                 uint s=Hash(seed+(uint)j*17);

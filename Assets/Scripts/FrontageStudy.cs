@@ -16,7 +16,7 @@ namespace Haven
         public List<Vector2Int> ring=new(96);
         internal static Vector2Int Cm(Vector3 p)=>new(RoundToInt(p.x*100),RoundToInt(p.z*100));
         internal static Vector3 Position(Vector2Int p)=>new(p.x*.01f,.55f,p.y*.01f);
-        static long Cross(Vector2Int a,Vector2Int b,Vector2Int c)=>
+        internal static long Cross(Vector2Int a,Vector2Int b,Vector2Int c)=>
             (long)(b.x-a.x)*(c.y-a.y)-(long)(b.y-a.y)*(c.x-a.x);
 
         internal double Area(){

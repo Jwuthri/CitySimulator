@@ -36,7 +36,7 @@ namespace Haven
         readonly ushort[] narrow;
         readonly Bounds bounds;
         internal bool Ready=>positions!=null;
-        int VertexBytes=>lots!=null?32:uv!=null?40:28;
+        int VertexBytes=>28+(lots!=null?4:0)+(uv!=null?12:0);
         int IndexBytes=>narrow==null?4:2;
         internal int Bytes=>!Ready?0:positions.Count*VertexBytes+indices.Count*IndexBytes;
 
@@ -115,6 +115,9 @@ namespace Haven
             mesh.SetSubMesh(0,new SubMeshDescriptor(0,indices.Count){
                 bounds=bounds,vertexCount=n
             },flags);
+            // Unity has four vertex streams. A surveyed block with kit props
+            // also needs the address channel. Append UVs once after upload.
+            if(uv!=null&&lots!=null)mesh.SetUVs(0,uv);
             mesh.bounds=bounds;
             cursor=-1;
             return true;

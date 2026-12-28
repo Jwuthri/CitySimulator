@@ -267,12 +267,50 @@ internal sealed class ResidentRig
             Rotate(b+7,b+6,toeRotation);
         }
     }
+    // The pedal targets and contact points use the same metre coordinates
+    // as the frame mesh. Solve both limbs around a preferred bend direction.
+    void Bend(int first,Vector3 root,Vector3 end,Vector3 pole){
+        float a=Vector3.Distance(joint[first],joint[first+1]);
+        float b=Vector3.Distance(joint[first+1],joint[first+2]);
+        var axis=(end-root).normalized;
+        float distance=Clamp(Vector3.Distance(end,root),Abs(a-b)+.001f,a+b-.001f);
+        float along=(a*a-b*b+distance*distance)/(2*distance);
+        var mid=root+axis*along+Vector3.ProjectOnPlane(pole,axis).normalized*Sqrt(Max(0,a*a-along*along));
+        Aim(first,root,mid);
+        Aim(first+1,mid,end);
+    }
+    void Ride(float phase){
+        float a=phase*PI*2;
+        var hip=new Vector3(.012f*Sin(a),.968f,-.20f);
+        var lean=Quaternion.Euler(27,0,1.4f*Sin(a));
+        skin[0]=Matrix4x4.TRS(hip-lean*joint[0],lean,Vector3.one);
+        Rotate(1,0,Quaternion.Euler(4,0,0));
+        Rotate(2,1,Quaternion.Euler(3,0,0));
+        Rotate(3,2,Quaternion.Euler(-13,0,0));
+        Rotate(4,3,Quaternion.Euler(-16,0,0));
+        for(int side=-1;side<=1;side+=2){
+            int b=side<0?5:13;
+            Rotate(b,2,Quaternion.identity);
+            var wrist=new Vector3(.267f*side,1.113f,.323f);
+            Bend(b+1,skin[b].MultiplyPoint3x4(joint[b+1]),wrist,new Vector3(side*.38f,-.51f,-1));
+            var hand=Quaternion.Euler(-34,0,0);
+            skin[b+3]=Matrix4x4.TRS(wrist-hand*joint[b+3],hand,Vector3.one);
+            float angle=a+(side<0?PI:0);
+            var ankle=new Vector3(.122f*side,.425f+.155f*Sin(angle),-.119f+.155f*Cos(angle));
+            Bend(b+4,skin[0].MultiplyPoint3x4(joint[b+4]),ankle,new Vector3(side*.08f,0,1));
+            var foot=Quaternion.Euler(4+6*Cos(angle),0,0);
+            skin[b+6]=Matrix4x4.TRS(ankle-foot*joint[b+6],foot,Vector3.one);
+            Rotate(b+7,b+6,Quaternion.identity);
+        }
+    }
     public Texture2D Bake(){
-        var tex=new Texture2D(64,Frames,TextureFormat.RGBAHalf,false,true){
+        const int total=Frames+24;
+        var tex=new Texture2D(64,total,TextureFormat.RGBAHalf,false,true){
             name="Skeleton",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
-        var pixels=new Color[64*Frames];
-        for(int f=0;f<Frames;f++){
-            Pose(f/(float)Frames);
+        var pixels=new Color[64*total];
+        for(int f=0;f<total;f++){
+            if(f<Frames)Pose(f/(float)Frames);
+            else Ride((f-Frames)/24f);
             for(int i=0;i<Bones;i++)for(int r=0;r<3;r++)pixels[f*64+i*3+r]=skin[i].GetRow(r);
             var hand=grips[style]*h;
             var weights=Weights(hand,Region(hand/h));

@@ -72,6 +72,7 @@ class LiveCity:
             raise SimulationError(f"Multiple cities running. Use LiveCity(pid=...) with one of {self.running()}")
         self.pid, self._folder = sessions[0]
         self.timeout = timeout
+        self._mandate = None
         self.camera = Camera(self)
         self.rail = Rail(self)
         self.build = Builder(self)
@@ -161,6 +162,13 @@ class LiveCity:
         return self._send("clear", 1)
 
     def _send(self, action: str, limit: int, question: str = "", **args) -> dict:
+        if self._mandate:
+            job = self._folder / (self._mandate + ".job")
+            while job.with_suffix(".pause").exists() and job.exists():
+                time.sleep(.1)
+            if not job.exists():
+                raise SimulationError("Mayor session ended")
+            args["mandate"] = self._mandate
         deadline = time.monotonic() + self.timeout
         payload = dict(**args, action=action, question=question, limit=_integer(limit, 1, 1000),
                        expires=int((time.time() + self.timeout) * 1000))

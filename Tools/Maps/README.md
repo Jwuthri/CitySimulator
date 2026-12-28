@@ -26,3 +26,31 @@ The address section starts with a 32-bit count. Each entry has a signed 32-bit l
 The base field of a street record stores the signed one-way direction relative to point order. Zero means two-way or unspecified. An optional BLD1 section follows the last feature. A little-endian 32-bit count gives the number of multipart buildings. Each group contains a 32-bit part count followed by that many zero-based 32-bit indices in building record order. The importer joins clipped edges of matching height and base, and parts covered by the same hidden building outline. Coincident lot ownership by itself never joins buildings. Older readers that stop after the geometry can still read the map.
 
 Map data © OpenStreetMap contributors, from OpenFreeMap and © OpenMapTiles. Adapted databases are available under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [map credits](../../Assets/StreamingAssets/Regions/NOTICE.txt).
+
+## Greater Paris
+
+The detailed centre is still `5.city`. It shares its projection and clock with the [regional simulation](../../docs/PARIS-RAIL.md). From the project root, use the following order with the Python dependencies from `requirements.txt` and the feed snapshots in `Build/ParisImport`.
+
+```sh
+python3 Tools/Maps/paris.py
+python3 Tools/Maps/regional.py
+python3 Tools/Maps/suburbs.py
+python3 Tools/Maps/check_region.py
+```
+
+The current timetable date is 8 January 2027. The GTFS files rotate. Keep the original IDFM and SNCF zip files for a reproducible build. When changing dates, update both timetables together, clear the dated extracted calls if replacing the IDFM feed, and review line IDs and station order. District upgrades in game saves use the hub index. The map tiles are cached independently of the timetable.
+
+### ParisRegion.bin
+
+All integers are little endian. Line IDs index the route array in `ParisRail.json`, with TER appended as the last service. The service-day times retain both GTFS after-midnight conventions. No trip crosses the game’s 03:00 service boundary.
+
+| Section | Layout |
+| --- | --- |
+| Header | Four 32-bit integers for magic 0x50525331, hub count, run count and simulated service mask |
+| Hub | Signed 32-bit X and Z in metres, 16-bit UTF-8 byte count, 8-bit Paris TER hall flag and name bytes |
+| Train | 8-bit line, 16-bit call count and consecutive calls |
+| Call | 16-bit hub, two 32-bit arrival and departure times in seconds, 8-bit permissions with bit 0 for pickup and bit 1 for drop-off |
+| Itineraries | 32-bit count, then an 8-bit length per itinerary followed by two or four legs. The first half is outward, the second half returns home. |
+| Leg | 16-bit train index, 8-bit origin and destination call ordinals |
+
+The game allocates passengers and seats at runtime. The file contains feasible itineraries. It contains no individual passenger identities or recorded ridership.

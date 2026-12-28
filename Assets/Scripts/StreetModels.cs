@@ -14,6 +14,16 @@ namespace Haven
             internal readonly Material material;
             internal readonly Mesh near,far;
             internal readonly Texture2D skeleton;
+            internal Model(int index,CityKits.Kit kit){
+                near=ImportedFleet.Build(kit,index,false);
+                far=ImportedFleet.Build(kit,index,true);
+                material=new Material(Resources.Load<Shader>("StreetModel")){
+                    enableInstancing=true,name=kit.name,renderQueue=2470};
+                material.EnableKeyword("HAVEN_CAR");
+                material.SetFloat("_Kind",0);
+                material.SetFloat("_KitLayer",kit.slice);
+                material.SetFloat("_Height",near.bounds.max.y);
+            }
             internal Model(int index){
                 string path="StreetModels/"+index.ToString("D2");
                 foreach(var mesh in Resources.LoadAll<Mesh>(path)){
@@ -60,12 +70,31 @@ namespace Haven
         }
 
         readonly Model[] models=new Model[Count];
+        readonly Model[] extra=new Model[ImportedFleet.Count];
+        internal Model Fleet(int id)=>extra[id]??=new Model(id,CityKits.Find("vehicle/"+ImportedFleet.Names[id]));
+        internal void FleetBatch(RenderParams draw,int id,Matrix4x4[] cars,int count,Vector4[] motion){
+            var model=Fleet(id);
+            var eye=draw.camera.transform.position;
+            int close=0,far=0;
+            for(int j=0;j<count;j++){
+                var m=cars[j];
+                if((new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude<70*70){
+                    closeState[close]=motion[j];closeBatch[close++]=m;
+                }else{
+                    farState[far]=motion[j];farBatch[far++]=m;
+                }
+            }
+            DrawAnimated(draw,model,closeBatch,closeState,close,true);
+            DrawAnimated(draw,model,farBatch,farState,far,false);
+        }
         internal Model this[int index]=>models[index]??=new Model(index);
         readonly Matrix4x4[] closeBatch=new Matrix4x4[1023],farBatch=new Matrix4x4[1023];
 
         readonly Vector4[] closeState=new Vector4[1023],farState=new Vector4[1023];
         readonly MaterialPropertyBlock motionBlock=new MaterialPropertyBlock();
-        internal static Vector4 Stride(int frame)=>frame<0?Vector4.zero:new Vector4((frame+.5f)/48,0,1,0);
+        // Both CPU batches and GPU culling compare squared camera distances.
+        internal static float DistanceFactor=>Bay.World>0 ? .40f : 1f;
+        internal static Vector4 Stride(int frame)=>frame<0?Vector4.zero:new Vector4((frame+.5f)/72,0,1,0);
 
         internal Vector3 Grip(int style,int frame){
             var rig=this[8+style].skeleton;
@@ -84,7 +113,7 @@ namespace Haven
             int close=0,far=0;
             for(int j=0;j<count;j++){
                 var m=transforms[j];
-                if((new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude<range*range){
+                if((new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude*DistanceFactor<range*range){
                     if(motion!=null)closeState[close]=motion[j];
                     closeBatch[close++]=m;
                 }else{
@@ -125,6 +154,11 @@ namespace Haven
         }
         public void Dispose(){
             foreach(var model in models)if(model!=null)UnityEngine.Object.Destroy(model.material);
+            foreach(var model in extra)if(model!=null){
+                UnityEngine.Object.Destroy(model.near);
+                UnityEngine.Object.Destroy(model.far);
+                UnityEngine.Object.Destroy(model.material);
+            }
         }
     }
 }

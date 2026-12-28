@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Port Azure · HUD preview</title>
+<style>
+*{box-sizing:border-box}
+:root{--blue:#3159e6;--ink:#162039;--sub:#57647a;--line:#dfe4ec;--mint:#08785e;--gold:#425372;--warn:#c54923;--gap:clamp(12px,1.6vw,25px)}
+body{margin:0;background:#172132;color:var(--ink);font:14px/1.38 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;transition:background .16s,transform .16s}
+button:focus-visible{outline:3px solid #529cff;outline-offset:2px}
+button:active{transform:translateY(1px)}
+main{isolation:isolate;position:relative;height:100vh;height:100dvh;min-height:540px;overflow:hidden}
+#camera{position:absolute;inset:0;overflow:clip;z-index:-2}
+#world{position:absolute;width:max(100vw,166.6667vh);aspect-ratio:5/3;top:50%;left:50%;transform:translate(-50%,-50%)}
+#world>img{width:100%;height:100%;object-fit:cover;display:block}
+main:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#08172045,transparent 21%,transparent 67%,#08161e70);pointer-events:none}
+.pill,.dock{background:#111b30ef;color:white;box-shadow:0 6px 24px #07163340;backdrop-filter:blur(20px);border:1px solid #ffffff30}
+.pill{border-radius:999px;display:flex;align-items:center;gap:9px;padding:8px 14px;font-size:12px;font-weight:600}
+.top{position:absolute;top:var(--gap);left:var(--gap);right:var(--gap);display:flex;align-items:start;justify-content:space-between}
+.pill span{color:#d2d9e9;font-weight:400}
+.pill i{width:7px;height:7px;background:#89adff;border-radius:50%}
+.draft{display:flex;gap:7px;align-items:center}
+.pill:hover:is(button){background:#32415d}
+svg.sym{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+#context{position:absolute;right:var(--gap);bottom:calc(var(--gap) + 88px);width:368px;max-height:calc(100% - 175px);overflow:auto;border-radius:20px;padding:20px;scrollbar-width:thin;background:#fafbfe;box-shadow:0 12px 44px #0b163548,0 2px 5px #07153326}
+#context:not([hidden]){animation:arrive .2s ease-out}
+@keyframes arrive{from{opacity:0;transform:translateY(8px)}}
+header,.row,.options,.line,.metrics,.dock,.controls,.dials,.choice,.specs,.action{display:flex;align-items:center}
+header,.row,.options,.line,.dock{justify-content:space-between}
+header{gap:12px}
+header button{margin-left:auto;flex:none;width:32px;height:32px;border-radius:50%;background:#eaeef5;color:var(--sub)}
+header button:hover,.options button:hover,button.line:hover,.step button:hover{background:#dde4ef}
+header h1{font-size:22px;font-weight:700;letter-spacing:-.8px;margin:0;line-height:1.25}
+.kicker{color:var(--blue);font-size:12px;font-weight:600;margin-bottom:4px}
+p{margin:10px 0 14px;color:var(--sub);line-height:1.5;font-size:13px}
+small{font-size:12px;color:var(--sub)}
+.good{color:var(--mint)}
+.flame{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#ffe7da;color:#ed5427}
+.flame svg.sym{fill:currentColor;width:25px;height:25px}
+.risk{color:var(--ink);margin:16px 0 10px;font-weight:520}
+.facilities{display:grid;gap:7px}
+.choice{width:100%;gap:10px;background:white;border-radius:13px;box-shadow:inset 0 0 0 1px var(--line);padding:9px 12px 9px 7px;text-align:left;font-weight:650;letter-spacing:-.25px}
+.choice:hover{background:#f1f5fc}
+.choice[aria-pressed=true]{background:#edf2ff;box-shadow:inset 0 0 0 2px var(--blue)}
+.choice small{display:block;font-weight:450;letter-spacing:0;margin-top:2px}
+.choice b{margin-left:auto;font-weight:650}
+.choice i{display:grid;place-items:center;border:1.5px solid #c5cdda;border-radius:50%;width:18px;height:18px;color:transparent}
+.choice i svg{width:13px;height:13px;stroke-width:3}
+.choice[aria-pressed=true] i{color:white;background:var(--blue);border-color:var(--blue)}
+.facility{width:52px;flex:none}
+.specs{margin:18px 0 12px;text-align:center}
+.specs div{flex:1}
+.specs div+div{border-left:1px solid var(--line)}
+.specs b{display:block;margin-top:2px;font-weight:640}
+.assumption{display:block;border-top:1px solid var(--line);padding-top:12px;line-height:1.5}
+.options{gap:3px;background:#e9edf4;border-radius:12px;padding:4px;margin:13px 0}
+.options button{padding:9px 2px;font-size:12px;border-radius:9px;flex:1;font-weight:600;color:var(--sub)}
+.options button[aria-pressed=true]{color:var(--blue);background:white;box-shadow:0 1px 4px #24375c25}
+.box{border-radius:13px;background:#edf1f7;padding:12px 14px;margin:13px 0}
+.box .row{align-items:baseline}.box .big{font-size:24px;letter-spacing:-.6px}
+.row{color:var(--sub);margin:7px 0;font-size:13px;gap:9px}
+.row b{color:var(--ink);font-weight:620;text-align:right}
+.row span{flex:1}
+.bar{height:6px;background:#d7dfe9;border-radius:10px;margin:10px 0 7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--mint);border-radius:inherit}
+.action{margin-top:16px;width:100%;height:46px;border-radius:12px;background:var(--blue);font-weight:620;color:white;justify-content:center;gap:9px}
+.action:hover{background:#2046c9}
+.action+.action{margin-top:6px;color:#ba3d2e;background:transparent}
+.action+.action:hover{background:#ffe9e7}
+.pin{position:absolute;display:flex;gap:9px;align-items:center;transform:translate(-50%,-100%);border-radius:12px;padding:9px 13px;font-size:13px;font-weight:610;color:var(--ink);background:#fff;box-shadow:0 2px 12px #00111560;white-space:nowrap;outline:1px solid #ffffff35}
+.pin:active{transform:translate(-50%,-97%)}
+.pin:after{content:"";top:100%;left:50%;height:23px;width:2px;position:absolute;background:var(--accent)}
+.pin:before{content:"";top:calc(100% + 19px);left:calc(50% - 4px);position:absolute;width:10px;height:10px;background:var(--accent);border-radius:50%;box-shadow:0 0 0 5px #15202c61}
+.pin svg{color:var(--accent)}
+#overlay svg.terrain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.dock{position:absolute;bottom:var(--gap);left:var(--gap);right:var(--gap);max-width:1120px;margin:auto;border-radius:20px;padding:8px 12px;gap:10px;min-height:76px}
+.controls,.dials{gap:3px;justify-content:center}
+.controls button,.dials button{height:58px;min-width:clamp(56px,5.2vw,81px);padding:5px;display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:center;border-radius:13px;font-size:11px;font-weight:540}
+.controls button svg{color:#d2daf0;height:24px;width:24px}
+.controls button:hover,.dials button:hover{background:#ffffff17}
+.controls button[aria-pressed=true],.dials button[aria-pressed=true]{background:var(--blue);color:white}
+.controls button[aria-pressed=true] svg{color:white}
+.dock{--line:#ffffff29;--sub:#c4cde1;--mint:#8ee3bf}
+.metrics{flex:1;justify-content:space-evenly;text-align:center}
+.metrics>div{padding:1px 12px;white-space:nowrap}
+.metrics>div:first-child,.metrics>div:last-child{border-inline:1px solid var(--line);flex:1}
+.metrics>div:nth-child(2){flex:1}
+.metrics b{display:block;font-size:16px;font-weight:620;letter-spacing:-.3px}
+.ring{border-radius:50%;background:radial-gradient(circle at center,#152036 56%,transparent 59%),conic-gradient(from 225deg,var(--tone) calc(var(--v) * 2.7deg),#ffffff28 0 270deg,transparent 270deg);height:33px;width:33px;display:grid;place-items:center;font-size:11px}
+.dials button{gap:0;min-width:clamp(52px,4.65vw,73px)}
+.line{border-bottom:1px solid var(--line);padding:9px 5px;width:100%;text-align:right;font-size:13px;gap:10px}
+.line>*{flex:1}.line>*:first-child{flex:1.1;text-align:left}
+.line[aria-pressed=true]{background:#e6edff;color:var(--blue);border-radius:7px}
+.number{font-weight:610;display:inline-block;padding:3px 8px;border-radius:5px;background:var(--tone);color:#082025;font-size:12px}
+.street{display:flex;height:47px;align-items:stretch;border-radius:8px;overflow:hidden;margin:7px 0 12px}
+.street span{flex:1;background:#475657;color:white;display:grid;place-items:center;border-right:1px dashed #ffffff88;font-size:17px}
+.street .edge{background:#9ca59f;color:#152036;font-size:10px;flex:.6}
+.street .bike{flex:.6;background:#227e74}
+.street .trees{background:#54795f;flex:.43;border-right:0}
+.step{display:flex;align-items:center;gap:11px;color:var(--ink)}.step button{width:29px;height:28px;border-radius:8px;background:#e6ebf4;font-size:18px}
+.step button:disabled{opacity:.32;cursor:default}
+.notice{font-size:12px;border-left:2px solid var(--gold);padding-left:10px;color:var(--sub)}
+@media(max-width:900px){.metrics>div:first-child{display:none}.controls button{min-width:50px}.dials button{min-width:47px}.metrics>div{padding:0 6px}#context{width:340px}}
+@media(max-width:730px){.metrics{display:none}.dock{padding-inline:6px}.dials,.controls{flex:1}.controls button,.dials button{min-width:0;flex:1;padding:3px;font-size:10px}.pin{display:none}#context{max-width:calc(100vw - 24px);margin-inline:auto;left:var(--gap)}.pill{padding:7px 10px}.pill span{display:none}.top{gap:6px}.ring{width:29px;height:29px}.controls button svg{width:21px}}
+@media(max-width:475px){.dock{flex-direction:column;gap:2px}.dials,.controls{width:100%}.controls button,.dials button{height:49px}#context{bottom:140px;max-height:calc(100% - 204px)}}
+@media(max-height:740px),(max-width:900px){#context{padding:15px}.box{margin:10px 0}.line{padding:7px 5px}p{margin:7px 0 10px}}
+@media(min-width:570px) and (max-width:1150px){
+ main:has(.facilities) #world{left:calc(50% - 155px)}
+ #context{margin:0;left:auto}
+}
+@media(max-width:350px){.top:has(#draft:not([hidden]))>div:first-child{display:none}.draft{margin-left:auto}}
+#draft[hidden]{display:none}
+@media(max-height:670px),(max-width:370px){
+ .choice{padding:6px;gap:6px;font-size:13px}.facility{width:40px}.specs{margin:10px 0}.risk{margin:8px 0}.assumption{padding-top:7px}.action{margin-top:10px}
+}
+@media(max-width:380px){.pill{font-size:11px;padding:7px 8px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div id="camera"><div id="world"><img id="scene" alt="Port Azure street view"><div id="overlay"></div></div></div>
+<div class="top"><div class="pill"><i></i> HUD preview <span>Sample data · No save changes</span></div><div class="draft"><button class="pill" id="draft" data-act="draft" hidden></button><button class="pill" data-act="reset">↺ &nbsp; Reset</button></div></div>
+<aside aria-label="Tool preview" id="context"></aside>
+<nav class="dock" id="dock" aria-label="City controls"></nav>
+</main>
+<script id="logic">
+const $=s=>document.querySelector(s)
+const icons={
+ arrow:'M4 12h16m-7-7 7 7-7 7',
+ issues:'M12 2c2 6-2 6-1 10 2-1 4-3 5-5 8 10 1 15-4 15S1 18 6 9c0 3 2 4 2 4-1-5 3-6 4-11Z',
+ roads:'M8 3 3 21m13-18 5 18M12 4v3m0 4v3m0 4v3',
+ zone:'M3 7 12 3l9 4-9 4-9-4ZM3 12l9 4 9-4M3 17l9 4 9-4',
+ transit:'M6 18l-3 4m15-4 3 4M8 2h8q4 0 4 4v9q0 3-3 3H7q-3 0-3-3V6q0-4 4-4ZM4 11h16M12 3v8M8 14v1m8-1v1',
+ close:'m6 6 12 12M6 18 18 6',check:'m4 13 5 5L20 6'}
+const icon=k=>'<svg class="sym" aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[k]+'"/></svg>'
+const metrics=[['Homes',100,'#8ce2b9'],['Shops',0,'#8accff'],['Offices',90,'#c4a9ff'],['Industry',39,'#ffbf77']]
+const choices=[['Fire post',2420,147,4,8,5],['Station',4400,245,8,12,8],['Rescue center',8140,441,12,18,8]]
+const roads=[['Two-lane',30,30,100,1],['Avenue',55,50,140,2],['Bike lanes',48,30,100,2]]
+const lines=[['Bus 1',10,11,506,'#ffd08b'],['Bus 2',11,6,212,'#97cffa'],['M1',6,12,648,'#7ce2cc'],['M2',4,1,496,'#fca26b']]
+const start=()=>({tab:'issues',fire:1,road:2,tiles:8,kind:0,zone:1,line:2,saved:{},done:''})
+let s=start()
+const money=n=>'$'+n.toLocaleString('en-US')
+const is=(v,w)=>'aria-pressed="'+(v===w)+'"'
+function select(type,names){
+ return '<div class="options">'+names.map((name,i)=>'<button data-act="'+type+'" data-id="'+i+'" '+is(s[type],i)+'>'+name+'</button>').join('')+'</div>'
+}
+function row(label,val){return '<div class="row"><span>'+label+'</span><b>'+val+'</b></div>'}
+function box(title,value,percent,legend){return '<div class="box"><div class="row"><span>'+title+'</span><strong class="big good">'+value+'</strong></div><div class="bar"><i style="width:'+percent+'%"></i></div><small>'+legend+'</small></div>'}
+function head(section,title){return '<header><div><div class="kicker">'+section+'</div><h1>'+title+'</h1></div><button data-act="close" aria-label="Close">'+icon('close')+'</button></header>'}
+function pin(x,y,ic,txt,act,tone){return '<button style="left:'+x+'%;top:'+y+'%;--accent:'+tone+'" class="pin" data-act="'+act+'">'+icon(ic)+txt+'</button>'}
+function cta(label,action='apply'){return '<button class="action" data-act="'+action+'">'+label+'</button>'}
+function tagCost(cost,monthly){
+ return row('Build once',money(cost))+row('Upkeep at full funding',money(monthly)+' / mo')
+}
+function scene(text,pins,shape=''){
+ $('#overlay').innerHTML=(shape?'<svg class="terrain" viewBox="0 0 1600 960" aria-hidden="true">'+shape+'</svg>':'')+pins
+ $('#context').hidden=!text
+ $('#context').innerHTML=text
+}
+function street(){
+ const [name,cost,speed,flow,up]=roads[s.road]
+ const curb=s.road===2?'<span class="bike">↑</span>':''
+ const median=s.road===1?'<span class="trees">◆</span>':''
+ const section='<div class="street"><span class="edge">Walk</span>'+curb+'<span>↑</span>'+median+'<span>↓</span>'+curb.replace('↑','↓')+'<span class="edge">Walk</span></div>'
+ const length=s.tiles*16
+ const r=head('Street design  /  New build','Compare road layouts')+select('road',roads.map(r=>r[0]))+section+
+ '<div class="row"><span>Length in tiles</span><div class="step"><button aria-label="Shorten" data-act="less" '+(s.tiles<=1?'disabled':'')+'>−</button>'+s.tiles+'<button aria-label="Lengthen" data-act="more" '+(s.tiles>=16?'disabled':'')+'>+</button></div></div>'+
+ row('Corridor',length+' m × 16 m')+row('Speed limit',speed+' km/h')+row('Relative car capacity',flow+'%')+
+ '<div class="box">'+tagCost(cost*s.tiles,up*s.tiles)+'</div><small>New construction on dry land. The road drawing shows the selected layout.</small>'+cta('Preview '+name.toLowerCase()+' · '+money(cost*s.tiles))
+ scene(r,pin(38,43,'roads',length+' m  ·  '+money(cost*s.tiles),'roads','var(--gold)'),
+ '<path d="M0 427 Q800 372 1600 805" fill="none" stroke="#16353590" stroke-width="36"/><path d="M0 427 Q800 372 1600 805" fill="none" stroke="#82f1d1" stroke-dasharray="'+(s.tiles*68)+' 1800" stroke-width="9" stroke-linecap="round"/>')
+}
+function zoning(){
+ const [name,demand,color]=metrics[s.kind],units=[[24,54,108],[20,44,90],[36,48,60],[32,52,76]][s.kind][s.zone]
+ const title=s.kind===0?'Resident capacity':'Job capacity'
+ const total=units*4
+ let r=head('Zoning  /  Follow road',name+' along the bend')+select('kind',metrics.map(t=>t[0]))+
+ box('Citywide demand',demand+'%',demand,demand===0?'No demand in this example. Lots may sit vacant.':'Local demand still determines when each lot sells.')+
+ '<small>DEVELOPMENT LEVEL</small>'+select('zone',['Level 2','Level 3','Level 4'])+row('Frontages','4 sites')+row(title,'Up to '+total)+
+ '<p class="notice">Sample capacity for four standard lots. In the game, curved sites use their measured buildable area.</p>'+cta('Preview this zoning')
+ const points=['96,301 180,300 158,391 74,393','187,300 273,301 247,392 166,391','280,301 364,304 336,396 254,392','371,304 456,310 423,401 343,396']
+ scene(r,pin(26,28,'zone',name+'  ·  4 sites','zone',color),points.map(p=>'<polygon points="'+p+'" fill="'+color+'" fill-opacity=".28" stroke="'+color+'" stroke-width="4"/>').join(''))
+}
+function transit(){
+ const [name,stops,waiting,riders,color]=lines[s.line]
+ const selectRows=lines.map(([n,t,w,r,c],i)=>'<button class="line" data-act="line" data-id="'+i+'" '+is(s.line,i)+'><span><span class="number" style="--tone:'+c+'">'+n+'</span></span><span>'+t+'</span><span>'+w+'</span><span>'+r+'</span></button>').join('')
+ scene(head('Transit  /  Morning snapshot','Line performance')+
+ '<div class="line"><small>Line</small><small>Stops</small><small>Waiting</small><small>Regulars</small></div>'+selectRows+
+ '<div class="box">'+row(name,s.line<2?'Running':'Every 9 min')+row('Currently waiting',waiting)+row('Regular riders',riders)+'</div>'+
+ '<p>Choose a line to inspect its queue. Waiting counts describe this moment. Regular riders count commuters assigned to the route.</p>'+cta('Find the busiest queue','busy'),
+ pin(49,71,'transit',name+'   ·   '+waiting+' waiting','transit',color))
+}
+function facilityArt(level){
+ const bays=level+1, width=12*bays+6, x=26-width/2, y=level?19:23
+ const windows=Array.from({length:bays},(_,i)=>`<g transform="translate(${x+4+i*12} 0)">
+  <path fill="#942e29" d="M0 28h10v12H0z"/><path fill="#fff2d8" d="M1 29h8v11H1z"/>
+  <path stroke="#b6abb0" d="M1 34h8m-8 3h8"/><path stroke="#254363" stroke-width="2" d="M2 31h6"/>
+  <path fill="#293b53" d="M1 ${y+1}h8v4H1z"/><path fill="#90d4ee" d="M2 ${y+1}h5v3H2z"/></g>`).join('')
+ return `<svg class="facility" aria-hidden="true" viewBox="0 0 60 48">
+  <ellipse cx="29" cy="41" rx="${width/2+6}" ry="3" fill="#19274b" opacity=".13"/>
+  <path fill="#a53632" d="M${x+width} ${y-2}l6 -4v${42-y}l-6 4z"/>
+  <path fill="#ec5141" d="M${x} ${y-2}h${width}V40H${x}z"/>
+  <path fill="#647b91" d="M${x-1} ${y-2}l6 -4h${width+2}l-6 4z"/>
+  <path stroke="#263950" stroke-width="2" d="M${x-1} ${y-2}h${width+2}"/>
+  ${level?'<path fill="#d43f35" d="M16 17V9h13v8z"/><path fill="#293e57" d="M15 8h15v2H15zM18 11h9v4h-9z"/><path fill="#9bdcf1" d="M19 11h5v3h-5z"/>':''}
+  ${level===2?'<path fill="#b8382d" d="M35 17V4h9v13z"/><path stroke="#334157" stroke-width="2" d="M34 4h11"/><path stroke="#ffdf9a" stroke-width="2" d="M37 8h5m-5 4h5"/>':''}
+  ${windows}<path stroke="#344862" stroke-width="2" d="M${x-1} 41h${width+2}"/>
+ </svg>`
+}
+function fire(){
+ const [name,price,up,staff,radius,served]=choices[s.fire]
+ const facilities=choices.map(([label,cost,,,,jobs],i)=>`
+  <button class="choice" data-act="fire" data-id="${i}" ${is(s.fire,i)}>
+   ${facilityArt(i)}
+   <span>${label}<small>${jobs===8?'Covers all 8 jobs':'Covers '+jobs+' of 8 jobs'}</small></span>
+   <b>${money(cost)}</b><i>${icon('check')}</i>
+  </button>`).join('')
+ scene(`<header><span class="flame">${icon('issues')}</span><div><h1>Fire protection</h1>
+  <small>Shop · Lot 49, 50</small></div>
+  <button data-act="close" aria-label="Close">${icon('close')}</button></header>
+  <p class="risk">8 jobs currently lack fire coverage.</p>
+  <div class="facilities" role="group" aria-label="Compare fire facilities">${facilities}</div>
+  <div class="specs" aria-live="polite">
+   <div><small>Staff</small><b>${staff} people</b></div>
+   <div><small>Reach</small><b>${radius} tiles</b></div>
+   <div><small>Upkeep</small><b>${money(up)}/mo</b></div>
+  </div>
+  <small class="assumption">Estimates assume full staffing and funding, road access, power and water.</small>
+  `+cta('Preview '+name.toLowerCase()+' '+icon('arrow')),
+ pin(46,23,'issues',served+' of 8 jobs protected in preview','issues',served===8?'var(--mint)':'var(--warn)'),
+ '<path d="M557 276 L738 216 1040 243 921 300Z M557 276 L921 300 912 719 566 659Z M921 300 L1040 243 1024 551 912 719Z" stroke-linejoin="round" fill="'+(served===8?'#84e9c6':'#ffb477')+'" fill-opacity=".11" stroke="'+(served===8?'#84e9c6':'#ffb477')+'" stroke-width="3"/>')
+}
+function budget(){
+ let cost=0,upkeep=0
+ for(const plan of Object.values(s.saved)){cost+=plan.cost;upkeep+=plan.up}
+ return [65000-cost,3865-upkeep]
+}
+function review(){
+ const [funds,net]=budget(), item=s.saved[s.done]
+ scene(head('Draft only  /  '+Object.keys(s.saved).length+' selected','Review your plan')+
+ '<p>Nothing changes in your saved city. This estimate holds income and other expenses constant.</p>'+
+ Object.values(s.saved).map(p=>row(p.title,p.cost?money(p.cost):'Capacity only')).join('')+
+ '<div class="box">'+row('Cash after construction',money(funds))+row('Monthly balance','+'+money(net))+'</div>'+
+ '<p class="notice">'+item.note+'</p>'+cta('Change '+item.title.toLowerCase(),'change')+cta('Discard this item','discard'),
+ pin(29,33,'check','Draft · '+item.title,'change','var(--mint)'))
+}
+function render(){
+ const [funds,net]=budget()
+ const active=s.done||s.tab
+ const count=Object.keys(s.saved).length
+ $('#draft').hidden=!count
+ $('#draft').textContent='Draft · '+count
+ const src=active==='roads'||active==='zone'?'CurveDistrict':'AzureStreet'
+ $('#scene').alt=src==='CurveDistrict'?'Curved street test district':'Port Azure street view'
+ if($('#scene').dataset.view!==src){$('#scene').src='images/hud-'+src+'.jpg';$('#scene').dataset.view=src}
+ $('#dock').innerHTML='<div class="dials">'+metrics.map(([k,v,t],i)=>'<button data-act="kind" data-id="'+i+'" '+is(active==='zone'?s.kind:-1,i)+' aria-label="'+k+' demand '+v+' percent"><span class="ring" style="--tone:'+t+';--v:'+v+'">'+v+'</span>'+k+'</button>').join('')+
+ '</div><div class="metrics"><div><b>3,405</b><small>Residents</small></div><div><b class="warm">Port Azure</b><small>1 Jan · 07:55</small></div><div><b>'+money(funds)+'</b><small class="good">+'+money(net)+' / mo</small></div></div>'+
+ '<div class="controls">'+[['issues','Alerts'],['roads','Roads'],['zone','Zone'],['transit','Transit']].map(([k,n])=>'<button data-act="'+k+'" '+is(active,k)+'>'+icon(k)+n+'</button>').join('')+'</div>'
+ if(s.done)return review()
+ if(!s.tab)return scene('',pin(46,23,'issues','Fire risk  ·  8 jobs','issues','var(--warn)'))
+ ;({issues:fire,roads:street,zone:zoning,transit})[s.tab]()
+}
+function dispatch(a,i){
+ const prev=s.done||s.tab
+ if(a==='reset')s=start()
+ else if(a==='draft')s.done=Object.keys(s.saved).at(-1)
+ else if(a==='close'){s.tab='';s.done=''}
+ else if(['issues','roads','zone','transit'].includes(a)&&Number.isNaN(i)){s.tab=a;s.done=''}
+ else if(a==='apply'){
+  const [name,price,up,staff,,served]=choices[s.fire],r=roads[s.road]
+  s.saved[s.tab]={
+   issues:{title:name,cost:price,up,note:'With '+staff+' staff, this example covers '+served+' of the 8 jobs at the selected shop.'},
+   roads:{title:r[0]+' · '+16*s.tiles+' m',cost:r[1]*s.tiles,up:r[4]*s.tiles,note:'This estimate covers the selected street length and full monthly upkeep.'},
+   zone:{title:metrics[s.kind][0]+' · Level '+(s.zone+2),cost:0,up:0,note:'Zoning shows capacity only. Exact permit costs depend on the four parcel outlines.'}
+  }[s.tab];s.done=s.tab
+ }else if(a==='change'||a==='discard'){if(a==='discard')delete s.saved[s.done];s.tab=s.done;s.done=''}
+ else if(a==='more'||a==='less')s.tiles=Math.max(1,Math.min(16,s.tiles+(a==='more'?1:-1)))
+ else if(a==='busy')s.line=lines.findIndex(l=>l[2]===Math.max(...lines.map(v=>v[2])))
+ else{if(a==='kind'){s.tab='zone';s.done=''}s[a]=i}
+ render()
+ if((s.done||s.tab)!==prev||['apply','discard','change','draft','reset'].includes(a))$('#context').scrollTop=0
+}
+document.addEventListener('click',event=>{
+ const b=event.target.closest('button[data-act]');if(!b)return
+ const a=b.dataset.act, id=b.dataset.id
+ dispatch(a,Number(id))
+ const next=[...document.querySelectorAll('#context button[data-act],#dock button[data-act],.top button[data-act]:not([hidden])')].find(x=>x.dataset.act===a&&x.dataset.id===id)
+ if(event.detail===0){
+  const target=next&&!next.disabled?next:$('#context button:not(:disabled)')||$('.controls button')
+  target.focus()
+ }
+})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){dispatch('close');$('.controls button').focus()}})
+render()
+</script>
+</body>
+</html>

@@ -110,7 +110,8 @@ namespace Haven
             InitInterchanges();
             people = world.EntityManager.CreateEntityQuery(ComponentType.ReadWrite<Resident>());
             int n = map.Length;
-            metroAccess = new NativeArray<int>(n * MetroNetwork.LineCount, Allocator.Persistent);
+            MetroStride = n==Grid.N*Grid.N && ParisRail.Enabled ? MetroNetwork.LineCount : MetroNetwork.Editable;
+            metroAccess = new NativeArray<int>(n * MetroStride, Allocator.Persistent);
             metroHeadways = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
             metroCounts = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
             active = new NativeArray<int>(n, Allocator.Persistent);
@@ -237,7 +238,7 @@ namespace Haven
             {
                 Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
-                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance
+                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
             }.Schedule();
             var routines = new RoutineJob
             {

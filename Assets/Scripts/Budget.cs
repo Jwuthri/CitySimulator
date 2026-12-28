@@ -7,11 +7,59 @@ namespace Haven
     {
         static readonly string[] TaxGroups={"Low income","Middle income","High income","Shops","Offices","Industry"};
         bool draggingRepayment;
+        int outlookMonths=3;
+        int budgetRevision=-1,remainingPayroll,unfilledPosts;
+        bool budgetStaff;
+
+        // Today's net already includes current service costs and debt. Hold
+        // operations steady and amortise the actual outstanding loan once per
+        // month. A separate scenario fills funded posts without adding taxes.
+        internal static long CashOutlook(CityState state,int net,int months,int extraCosts){
+            long cash=state.Money,debt=state.Debt,operating=(long)net+state.DebtService-extraCosts;
+            for(int month=0;month<months;month++){
+                long payment=(debt*state.RepayPercent+99)/100;
+                cash+=operating-(debt+199)/200-payment;
+                debt-=payment;
+            }
+            return cash;
+        }
+        void BudgetOutlook(float x,float y){
+            if(budgetRevision!=sim.Revision){
+                budgetRevision=sim.Revision;
+                unfilledPosts=remainingPayroll=0;
+                for(int j=0;j<sim.BuildingCount;j++){
+                    var t=tiles[sim.BuildingId(j)];
+                    if(t.mapped||!Catalog.StaffLimited(t))continue;
+                    int current=Catalog.Upkeep(t),limit=Catalog.JobCapacity(t);
+                    if(t.jobs>=limit)continue;
+                    unfilledPosts+=limit-t.jobs;t.jobs=limit;
+                    remainingPayroll+=Catalog.Upkeep(t)-current;
+                }
+            }
+            LotCard(R(x,y,339,395));x+=17;y+=15;
+            Txt(R(x,y,303,33),"Cash outlook",19,White,true);
+            for(int i=0;i<3;i++){
+                int months=i==0?1:i==1?3:12;
+                if(LotTab(R(x+i*103,y+47,98,33),months+(months==1?" month":" months"),months==outlookMonths))outlookMonths=months;
+            }
+            Txt(R(x,y+101,301,21),"SERVICE STAFF",12,Gold,true);
+            if(LotTab(R(x,y+132,147,34),"Current",!budgetStaff))budgetStaff=false;
+            if(LotTab(R(x+155,y+132,147,34),"Fill vacancies",budgetStaff))budgetStaff=true;
+            int extra=budgetStaff?remainingPayroll:0;
+            long result=CashOutlook(wallet,sim.Stats.Net,outlookMonths,extra);
+            Txt(R(x,y+179,302,25),$"{unfilledPosts:N0} funded vacancies    ·    "+Money(remainingPayroll)+" / mo",13,Pearl);
+            Fill(R(x,y+219,304,74),Recess,8);
+            Txt(R(x+12,y+225,271,21),"Estimated treasury",13,Pearl,true);
+            Txt(R(x+12,y+249,271,34),(result<0?"−$":"$")+System.Math.Abs(result).ToString("N0"),22,result<0?Rose:Mint,true);
+            Txt(R(x,y+309,300,24),"Assumes steady receipts and other costs.",13,Pearl);
+            Txt(R(x,y+333,300,24),"Includes debt payments. Excludes new loans.",13,Pearl);
+        }
 
         void BudgetSheet(){
             var s=sim.Stats;
             var state=wallet;
             float x=W-806,y=100;
+            if(CityBarVisible)BudgetOutlook(x-357,y);
             Card(R(x,y,784,582));
             Icon(20,x+34,y+36,26,Mint);
             Txt(R(x+56,y+16,143,40),"City budget",20,White,true);
@@ -23,7 +71,7 @@ namespace Haven
                 if(R(left,y+10,157,50).Contains(mouseUI))tip=hint;
             }
             Figure(x+214,"Treasury",Money(state.Money),White,"Cash available for construction and city services.");
-            Figure(x+391,"Annual GDP","$"+s.Gdp.ToString("N0"),Mint,"Estimated from wages and operating profits at the city scale.");
+            Figure(x+391,"Annual GDP","$"+s.Gdp.ToString("N0"),Mint,"Wages and operating profits adjusted for city productivity.");
             Figure(x+576,"Debt / GDP",s.Gdp==0?"No output":(100d*state.Debt/s.Gdp).ToString("N1")+"%",Gold,
                 s.Population>0?"GDP per resident   $"+(s.Gdp/s.Population).ToString("N0"):"GDP needs employment and business activity.");
             Fill(R(x+22,y+72,740,1),Line);
@@ -105,7 +153,7 @@ namespace Haven
             }
             Policy(389,"Transit passes","Free buses and metro. Fewer car trips.",s.TransitCost,ref state.TransitPass);
             Policy(449,"Factory filters","Cut industrial emissions by about half.",s.FilterCost,ref state.Filters);
-            Policy(509,"Outreach","Extend clinics and schools by five lots.",s.OutreachCost,ref state.Outreach);
+            Policy(509,"Outreach","Extend staffed service reach by five lots.",s.OutreachCost,ref state.Outreach);
         }
 
         void InsolvencySheet(){

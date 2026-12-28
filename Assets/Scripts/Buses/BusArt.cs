@@ -5,7 +5,8 @@ namespace Haven
 {
     internal static class BusArt
     {
-        internal const float FrontDoor=3.13f;
+        internal const float FrontDoor=3.13f,RearDoor=-1.36f;
+        internal static Vector3 Exit(RidePose pose)=>pose.door+pose.forward*(RearDoor-FrontDoor);
         static readonly Color32 Steel=C(0x3b535c), Glass=C(0x172733,3), Dark=C(0x17212a),
             White=C(0xd4d8d8,2), Silver=C(0xbecbd2), Board=C(0x10171a),
             Light=C(0xbecacb,237), Amber=C(0xffbf47,221), Ruby=C(0xf84e3c,126);
@@ -119,7 +120,7 @@ namespace Haven
                 g.Box(j*1.31f,2.37f,3.96f,.31f,.095f,.14f,Steel);
                 g.Box(j*1.43f,2.21f,3.96f,.111f,.39f,.14f,Dark);
                 // Recess for the separate sliding door panels.
-                float door=j>0 ? FrontDoor:-1.36f;
+                float door=j>0 ? FrontDoor:RearDoor;
                 g.Box(side*1.218f,1.44f,door,.058f,2.12f,1.16f,Dark);
                 // The moving glazed doors reveal illuminated low-floor entries.
                 for(int edge=-1;edge<=1;edge+=2){

@@ -180,7 +180,7 @@ namespace Haven
                     // a parcel whose entrance interval has been demolished.
                     int street = t.parcel.street;
                     Tile parent = Map[street];
-                    bool linked = parent.kind == Kind.Road && parent.curveTo > 0 &&
+                    bool linked = parent.kind == Kind.Road && (t.curveA==t.curveB ? parent.curveTo==0 : parent.curveTo>0) &&
                         parent.curveA == t.curveA && parent.curveC == t.curveC && parent.curveB == t.curveB;
                     Site access = Sites[i];
                     access.Group = linked ? Sites[street].Group : 0;

@@ -7,12 +7,12 @@ namespace Haven
     public sealed partial class Mayor
     {
         static Color32 Solid(int hex, byte alpha=255)=>Geo.C(hex,alpha);
-        static readonly int[] Colors={0x74efde,0xdde9ef,0x78d69a,0x6bbaff,0xffc468,0x8ad78a,0xffd366,0x62d7fe,0xbbafff,0xff858a,0xff9374,0xc8a6ff};
+        static readonly int[] Colors={0x74efde,0xdde9ef,0x78d69a,0x6bbaff,0xffc468,0x8ad78a,0xffd366,0x62d7fe,0xbbafff,0xff858a,0xff9374,0xc8a6ff,0xdde9ef,0xdde9ef,0xb2df77,0x75bcff,0xff8166};
         static Color32 Palette(int index,byte alpha=255)=>Solid(Colors[index],alpha);
         static string Signed(int val)=>(val>0?"+":"")+val.ToString("N0");
         static readonly Color32 Ink=Solid(0x171c23,244),Soft=Solid(0x303740),Muted=Solid(0xbac1c8),
             White=Solid(0xf7f5ee),Mint=Solid(0x8bdcc1),Line=Solid(0xffffff,31),Rose=Solid(0xff998c),Gold=Solid(0xecc889);
-        static readonly string[] Layers={"Natural","Land use","Traffic","Power","Water","Land value","Pollution","Health care","Education","Park access"};
+        static readonly string[] Layers={"Natural","Land use","Traffic","Power","Water","Land value","Pollution","Health care","Education","Park access","Waste","Police","Fire"};
         static readonly string[] speeds={"Pause  /  Space","Normal speed","3× speed","8× speed"};
         static readonly string[] Hints={
             "Select a lot to inspect it. Drag to pan.",
@@ -26,7 +26,8 @@ namespace Haven
             "Provide schools near family housing.",
             "Provide local health care.",
             "Drag over lots to clear them. Undo with ⌘Z.",
-            "Drag to zone office jobs near housing."
+            "Drag to zone office jobs near housing.",null,null,
+            "Collect waste from homes and workplaces.","Provide police patrols.","Provide fire protection."
         };
         Font normal,bold;
         GUIStyle label;
@@ -60,17 +61,25 @@ namespace Haven
             BlockInput(r);
             float radius=Min(10,round*.6f);
             Fill(R(r.x-1,r.y+2,r.width+2,r.height+2),Solid(0x070a10,46),radius+1);
-            Fill(r,Ink,radius);
-            Outline(r,Solid(0xffffff,30),radius);
+            Fill(r,highContrast?Solid(0x09131a):Ink,radius);
+            Outline(r,Solid(0xffffff,highContrast?(byte)118:(byte)30),radius);
         }
         void Outline(Rect r,Color c,float radius){
             if(Event.current.type==EventType.Repaint)
                 GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,c,1,radius);
         }
+        readonly GUIContent measuredLabel=new GUIContent();
         void Txt(Rect r,string s,float size,Color c,bool heavy=false,int align=0){
             if(Event.current.type!=EventType.Repaint)return;
             label.font=heavy?bold:normal;label.fontSize=RoundToInt(size);
             label.alignment=align==1?TextAnchor.MiddleCenter:align==2?TextAnchor.MiddleRight:TextAnchor.MiddleLeft;
+            if(largerText&&size<20){
+                measuredLabel.text=s;
+                label.fontSize=RoundToInt(size+2);
+                var fits=label.CalcSize(measuredLabel);
+                if(fits.x>r.width-2||fits.y>r.height)label.fontSize=RoundToInt(size);
+            }
+            if(highContrast&&c.grayscale>.58f)c=Color.Lerp(c,Color.white,.26f);
             label.normal.textColor=c;GUI.Label(r,s,label);
         }
         void Icon(int icon,float cx,float cy,float d,Color c){
@@ -130,7 +139,7 @@ namespace Haven
             // must see the published day before inspecting or changing it.
             if(midnightPending && (evt.type==EventType.MouseDown || !PassiveCity))FinishMidnight();
             if(MayorDeskInput(evt))return;
-            if(evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
+            if(panel!=Panel.Generate&&evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
                 &&!(diagnostic&&hudTestClick.HasValue&&evt.type==EventType.Layout)){
                 if(typing&&SearchAvailable){
                     GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
@@ -155,11 +164,18 @@ namespace Haven
             mouseUI=diagnostic&&original==null?new Vector2(-100,-100):Event.current.mousePosition/scale;
             GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
             hitCount=0;tip=null;
+            if(RegionActive){
+                RegionHud();
+                GUI.matrix=Matrix4x4.identity;
+                if(original!=null)Event.current=original;
+                return;
+            }
             if(!frozen){
                 if(Designing)DrawHandles();else if(!InsideView){ServicePins();StreetLabel();}
                 if(SearchAvailable){SearchPins();DrawSearch();}
                 bool bar=CityBarVisible;
                 if(bar)CityBar();else Header();
+                StarCelebration();
                 EventNotice();
                 if(tourPlan==null&&!venueActive)JourneyStrip();
                 if(!Designing&&!InsideView){
@@ -172,11 +188,18 @@ namespace Haven
                 if(venueActive)VenueBar();
                 else if(tourPlan!=null)FloorSheet();
                 else if(panel!=Panel.None&&!drawer)Sidebar();
+                if(!drawer&&FreeLot)CornerHandles();
                 if(!drawer&&ChooseType&&panel!=Panel.Layers)Picker();
                 if(!drawer&&(tool==1||tool==CurveTool)&&panel==Panel.None)RoadPicker();
+                if(!drawer&&Catalog.Response((Kind)tool)&&panel==Panel.None)CoverageCard();
+                if(bar&&!drawer&&panel==Panel.None&&tool!=0){
+                    ContextKey();
+                    if(Grid.Zoned((Kind)tool))ZoneSurveyCard();
+                    else SupplyCard();
+                }
                 if(bar&&!drawer)ProblemPins();
-                if((tool!=0||panel==Panel.Buses||panel==Panel.Metro)&&hover>=0&&!OverHud(Input.mousePosition)){
-                    string hint=FollowRoad?FrontHint():SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
+                if((tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&!OverHud(Input.mousePosition)){
+                    string hint=FreeLot?ShapeHint():FollowRoad||singleBend?FrontHint():SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
                     if(tool==1 && problem==null && brush.Count>0){
                         string count=brush.Count==1?"tile":"tiles";
                         int metres=0;
@@ -184,7 +207,7 @@ namespace Haven
                         hint=$"{brush.Count} {count}   ·   {metres} m   ·   ${price:N0}";
                     }
                     bool train=panel==Panel.Metro&&pointedTrain>=0;
-                    if(train)hint="Inspect M"+(pointedTrain+1)+"   /   Shift to edit station";
+                    if(train)hint="Inspect "+MetroNetwork.Name(pointedTrain)+"   /   Shift to edit station";
                     float tw=Max(92,hint.Length*8.1f+25);
                     var pointer=mouseUI;
                     if(diagnostic){
@@ -196,6 +219,12 @@ namespace Haven
                         r.x=Max(10,ShelfX-tw-9);
                         if(FollowRoad)r.y=Clamp(pointer.y+58,90,H-156);
                     }
+                    // Keep the live quote clear of the open drawers, including
+                    // the zoning forecast, map legend and furniture palette.
+                    for(int i=0;i<hitCount;i++){
+                        Rect card=hits[i];
+                        if(card.x>=W*.5f&&r.Overlaps(card))r.x=Max(10,card.x-tw-9);
+                    }
                     Fill(r,Ink,9);Txt(r,hint,14,problem!=null&&!train?Rose:Mint,true,1);
                 }
                 if(tip!=null){
@@ -204,8 +233,8 @@ namespace Haven
                     Fill(r,Ink,10);Txt(r,tip,13,White,true,1);
                 }
                 if(Time.unscaledTime<noticeEnd){
-                    float w=Max(180,notice.Length*8+36);
-                    Rect r=R((W-w)*.5f,99,w,40);
+                    float w=Min(W-32,Max(180,notice.Length*8+36));
+                    Rect r=R((W-w)*.5f,bar?48:99,w,40);
                     Fill(r,Ink,20);Txt(r,notice,14,White,true,1);
                 }
             }else{
@@ -287,7 +316,7 @@ namespace Haven
         float ClockWidth=>StreetZoom?298:210;
         // Single-entry groups act immediately. The others open a second row.
         static readonly int[][] DockGroups={
-            new[]{0},new[]{1,CurveTool,12},new[]{2,3,(int)Kind.Offices,4,5},new[]{6,7,8,9},new[]{10}
+            new[]{0},new[]{1,CurveTool,12},new[]{2,3,(int)Kind.Offices,4,5},new[]{6,7,8,9,14,15,16},new[]{10}
         };
         static readonly string[] DockTitles={"Inspect","Roads","Zoning","Services","Demolish"};
         static readonly int[] DockIcons={0,1,21,7,10};
@@ -295,7 +324,7 @@ namespace Haven
         static readonly Color32[] ZoneTints={Mint,Solid(0x65bffa),Solid(0xc8a6ff),Solid(0xffc75f),Solid(0x89da86)};
         int dockMenu=-1;
 
-        static int ToolIcon(int i)=>i==CurveTool?32:i==12?42:i;
+        static int ToolIcon(int i)=>i==CurveTool?32:i==12?42:Catalog.Response((Kind)i)?49+i-(int)Kind.Waste:i;
         bool DockKey(Rect r,int icon,string title,bool active,string hint,bool sub=false,int zone=-1){
             if(active||r.Contains(mouseUI))Fill(r,active?Gold:Soft,6);
             Color tint=active?Ink:White;
@@ -325,9 +354,10 @@ namespace Haven
             R(RoadX+88*(row-4),RoadY+326,82,34);
         void RoadPicker(){
             float x=RoadX,y=RoadY;
-            Card(R(x-16,y-14,378,514));
+            LotCard(R(x-16,y-14,378,612));
             Icon(1,x+13,y+17,24,Gold);
-            Txt(R(x+36,y,188,34),"Streets",20,White,true);
+            Txt(R(x+36,y,174,34),"Street designer",20,White,true);
+            if(LotTab(R(x+205,y,97,34),"Furniture",streetPalette,"Choose a pavement treatment"))streetPalette=!streetPalette;
             if(Sym(R(x+310,y,36,34),24,"Cancel construction")){PickTool(0);return;}
             if(Button(R(x,y+44,110,34),"Straight",tool==1&&!resurface))PickTool(1);
             if(Button(R(x+118,y+44,110,34),"Curve",tool==CurveTool))PickTool(CurveTool);
@@ -379,37 +409,11 @@ namespace Haven
                 if(Button(R(x+245,y+383,101,30),"Reverse",reverseRoad)){reverseRoad=!reverseRoad;Preview();}
             }else Txt(R(x+4,y+383,336,30),chosen==Catalog.Pedestrian?"Walkways keep lot access. Move bus stops first.":
                 Catalog.RoadSpeed(chosen)+" km/h   ·   "+Catalog.RoadFlow(chosen)+"% flow   ·   $"+Catalog.RoadCost(chosen)+" / tile",14,White);
-            RoadSection(x+4,y+428,chosen);
-            Txt(R(x+171,y+427,175,24),"$"+Catalog.FullUpkeep(Choice())+" / tile / month",15,Mint,true,2);
-            Txt(R(x+171,y+450,175,23),Grid.Size+" m wide   ·   Bridges 5×",13,Muted,false,2);
+            StreetSection(x,y+425,chosen);
+            StreetEstimate(x,y+505);
+            if(streetPalette)StreetPalette();
         }
 
-        // Typical open span. Crossings, stops and driveways reserve their edges.
-        void RoadSection(float x,float y,int d){
-            bool walk=d==Catalog.Pedestrian;
-            void Tree(float u){
-                Fill(R(x+u-1,y+12,2,24),Gold);
-                Fill(R(x+u-10,y+1,20,24),Selected,10);
-                Fill(R(x+u-9,y,15,20),Mint,8);
-            }
-            void Car(float u,Color color){
-                Fill(R(x+u-6,y+21,12,8),color,3);
-                Fill(R(x+u-4,y+23,8,5),Ink,1);
-                Fill(R(x+u-9,y+28,18,6),color,2);
-                for(int s=-1;s<=1;s+=2)Fill(R(x+u+s*6-2,y+34,4,3),Muted,1);
-            }
-            Fill(R(x,y+37,160,5),Muted,1);
-            if(!walk){
-                Fill(R(x+44,y+37,72,5),Soft);
-                Car(63,Pearl);Car(97,Gold);
-                if(d==Catalog.Avenue)Tree(80);
-                if(d==5){Fill(R(x+24,y+37,17,4),Mint);Fill(R(x+119,y+37,17,4),Mint);return;}
-            }
-            Tree(15);
-            if(RoadEdge==Streets.Parking||RoadEdge==0&&!walk&&d!=Catalog.Avenue&&d!=Catalog.OneWay)
-                Car(130,Muted);
-            else Tree(145);
-        }
         void Dock(){
             float x=W/2-290,y=H-82;
             Card(R(x-6,y,592,60),16);
@@ -435,7 +439,7 @@ namespace Haven
                 Card(R(left-6,y-92,width+12,80),17);
                 for(int j=0;j<items.Length;j++){
                     int i=items[j];
-                    string hint=i==12?"Public parking lots and garages":Names[i]+"  ["+(i==CurveTool?"R":i==(int)Kind.Offices?"Shift+3":i.ToString())+"]"+(i==1||i==CurveTool?"    $"+Catalog.RoadCost(design[1])+" per lot":"");
+                    string hint=Catalog.Response((Kind)i)?Hints[i]:i==12?"Public parking lots and garages":Names[i]+"  ["+(i==CurveTool?"R":i==(int)Kind.Offices?"Shift+3":i.ToString())+"]"+(i==1||i==CurveTool?"    $"+Catalog.RoadCost(design[1])+" per lot":"");
                     if(j>0)Fill(R(left+84*j,y-77,1,37),Line);
                     if(DockKey(R(left+84*j+1,y-87,82,70),ToolIcon(i),i==1?"Straight":Names[i],tool==i,hint,true,dockMenu==2?j:-1))
                         PickTool(tool==i?0:i);
@@ -697,25 +701,31 @@ namespace Haven
                 ? Junction.Approaches(tiles,selected):0;
             if(approaches!=0&&!junctionFacts){JunctionPanel(x,y,approaches);return;}
             if(inspect&&ProfileSheet(x,y))return;
-            var active=panel;
-            float ht=active==Panel.Census?557:active==Panel.Goals?551:inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
-            if(inspect&&tiles[selected].wings.site.HasParking)ht+=29;
-            if(inspect&&tiles[selected].kind==Kind.Clinic&&tiles[selected].build==0)ht+=17;
-            if(inspect&&Catalog.Venue(tiles[selected])&&tiles[selected].build==0)ht+=48;
-            Card(R(x,y,351,ht));
+            bool report=panel==Panel.Goals||panel==Panel.Census;
             var t=tiles[Max(selected,0)];
-            string heading=active==Panel.Goals?"City goals":active==Panel.Census?"City statistics":IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
-            if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
-            if(inspect&&t.kind==Kind.Road&&!t.mapped)heading=Catalog.Choice(t.kind,t.design);
-            if(inspect&&CityPlaces.DiningLot(selected,t))heading=CityPlaces.Restaurant;
-            int icon=active==Panel.Goals?11:active==Panel.Census?28:(int)t.kind;
-            Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
-            bool floor=inspect&&CanOpenFloor();
-            Txt(R(x+54,y+15,floor?136:233,34),heading,floor?Clamp(230f/Max(heading.Length,1),12,19):19,White,true);
-            if(floor&&FloorShortcut(x,y))return;
-            if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
-            Fill(R(x+21,y+61,309,1),Line);
-            x+=22;y+=76;
+            if(report){
+                x=W-738;
+                if(CityReport(x,y))return;
+                x+=24;y+=124;
+            }else{
+                float ht=inspect&&CanEdit(selected)&&tiles[selected].build>0?591:560;
+                if(inspect&&tiles[selected].wings.site.HasParking)ht+=29;
+                if(inspect&&tiles[selected].kind==Kind.Clinic&&tiles[selected].build==0)ht+=17;
+                if(inspect&&Catalog.Venue(tiles[selected])&&tiles[selected].build==0)ht+=48;
+                Card(R(x,y,351,ht));
+                string heading=IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
+                if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
+                if(inspect&&t.kind==Kind.Road&&!t.mapped)heading=Catalog.Choice(t.kind,t.design);
+                if(inspect&&CityPlaces.DiningLot(selected,t))heading=CityPlaces.Restaurant;
+                int icon=ToolIcon((int)t.kind);
+                Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
+                bool floor=inspect&&CanOpenFloor();
+                Txt(R(x+54,y+15,floor?136:233,34),heading,floor?Clamp(230f/Max(heading.Length,1),12,19):19,White,true);
+                if(floor&&FloorShortcut(x,y))return;
+                if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
+                Fill(R(x+21,y+61,309,1),Line);
+                x+=22;y+=76;
+            }
             string clicked=null;
             void Row(string k,string v,Color? color=null){
                 var r=R(x-6,y-2,317,28);
@@ -735,7 +745,7 @@ namespace Haven
                 y+=17;
             }
             var s=sim.Stats;
-            if(active==Panel.Census){
+            if(report){
                 Row("Residents",s.Population.ToString("N0"));
                 Row("Last month",Signed(s.PopulationChange),s.PopulationChange<0?Rose:Mint);
                 Row("Jobs filled",s.Employed.ToString("N0")+" / "+s.Jobs.ToString("N0"));
@@ -750,9 +760,7 @@ namespace Haven
                 Row("No road access",s.Disconnected+" lots",s.Disconnected==0?Mint:Rose);
                 Row("Missing utilities",s.Unserved+" lots",s.Unserved==0?Mint:Rose);
                 y+=12;
-                if(Button(R(x,y,306,38),"View city goals   /   G",true))Open(Panel.Goals);
-            }else if(active==Panel.Goals){
-                Goals(x,y);
+                if(Button(R(x,y,306,38),"View city goals   /   G",true))reportTab=0;
             }else if(inspect){
                 bool service=Catalog.Civic(t)&&!Catalog.Venue(t)&&t.build==0&&!t.mapped&&CanEdit(selected);
                 if(service&&!showLotStats){ServiceSheet(x,y,t);return;}
@@ -764,7 +772,7 @@ namespace Haven
                     Txt(R(x+294,y-2,15,26),"›",16,Muted,true,1);
                     Txt(R(x,y,288,24),street??"Mapped parcel   /   "+city,14,Mint,true);y+=29;
                 }else if(t.kind>=Kind.Homes && !IsLandmark(selected)){
-                    Row(t.parcel.Active?"Curved lot":"Footprint",t.parcel.Active?t.LandSize:t.LandSize+" tiles");
+                    Row(t.parcel.Active?"Parcel":"Footprint",t.parcel.Active?t.LandSize:t.LandSize+" tiles");
                     var lot=traffic.Parking.Lot(selected);
                     if(lot!=null){
                         int taken=lot.Taken(localTime*60);
@@ -840,7 +848,7 @@ namespace Haven
                     return;
                 }
                 ServiceButtons(x,y,t);
-                string status=t.build>0?"Opens once construction is complete.":!t.connected?(t.parcel.Active?"Restore the original curved street.":"Connect a road within two lots."):!t.power?"This road network needs power.":!t.water?"This road network needs water.":t.level==0&&Grid.Zoned(t.kind)?"Waiting for demand and construction.":"Connected to city services.";
+                string status=t.build>0?"Opens once construction is complete.":!t.connected?(t.parcel.Active?"Restore the frontage road.":"Connect a road within two lots."):!t.power?"This road network needs power.":!t.water?"This road network needs water.":t.level==0&&Grid.Zoned(t.kind)?"Waiting for demand and construction.":"Connected to city services.";
                 if(service){
                     if(Button(R(x,y+74,306,32),"Back to service budget"))showLotStats=false;
                 }else if(approaches==0)Txt(R(x,y+76,310,28),status,13,Muted);
@@ -868,8 +876,9 @@ namespace Haven
                 }
             }
         }
-        float CityMenuHeight=>(HasLegacy||HasWorkshop?659:619)+(HasPrevious("Urban")||HasPrevious("Atlas")?42:0);
+        float CityMenuHeight=>(HasLegacy||HasWorkshop?703:663)+(HasPrevious("Urban")||HasPrevious("Atlas")?42:0);
         void Modal(){
+            if(panel==Panel.Generate){MapDesigner();return;}
             if(wallet.Insolvent && panel!=Panel.New && panel!=Panel.Load && panel!=Panel.Restore &&
                 panel!=Panel.Quit && panel!=Panel.Sources){InsolvencySheet();return;}
             bool menu=panel==Panel.City,help=panel==Panel.Help;
@@ -877,7 +886,8 @@ namespace Haven
             if(panel==Panel.New){CityPicker();return;}
             bool legacy=menu&&HasLegacy,workshop=menu&&HasWorkshop;
             bool prior=menu&&(HasPrevious("Urban")||HasPrevious("Atlas"));
-            float width=help?555:429,height=help?641:menu?CityMenuHeight:238;
+            bool showCard=(panel==Panel.Load||panel==Panel.Restore)&&slot!=null&&slotPath==FileName(panel==Panel.Restore);
+            float width=help?555:429,height=help?641:menu?CityMenuHeight:showCard?388:238;
             float x=(W-width)/2,y=(H-height)/2;
             Card(R(x,y,width,height),23);
             string title=menu?"Tidehaven":help?"How to play":panel==Panel.New?"Start a new city?":panel==Panel.Quit?"Leave the city?":"Load saved city?";
@@ -891,7 +901,7 @@ namespace Haven
                 if(Button(R(x,y+54,width,42),"Save city"))Save();
                 if(Button(R(x,y+106,width/2-5,42),"Load save"))Open(Panel.Load);
                 if(Button(R(x+width/2+5,y+106,width/2-5,42),"Restore autosave"))Open(Panel.Restore);
-                if(Button(R(x,y+158,width,42),"New city   /   Real maps & city starts"))Open(Panel.New);
+                if(Button(R(x,y+158,width,42),"New city   /   Maps & generator"))Open(Panel.New);
                 if(Button(R(x,y+210,width/2-5,42),"City goals"))Open(Panel.Goals);
                 if(Button(R(x+width/2+5,y+210,width/2-5,42),"How to play"))Open(Panel.Help);
                 if(Button(R(x,y+265,width/2-5,38),quick?"Detail  ·  Fast":"Detail  ·  High")){
@@ -921,7 +931,15 @@ namespace Haven
                     motion=!motion;
                     if(!diagnostic)PlayerPrefs.SetInt("HUD.Motion",motion?1:0);
                 }
-                y+=92;
+                if(Button(R(x,y+451,width/2-4,36),"High contrast",highContrast)){
+                    highContrast=!highContrast;
+                    if(!diagnostic)PlayerPrefs.SetInt("HUD.Contrast",highContrast?1:0);
+                }
+                if(Button(R(x+width/2+4,y+451,width/2-4,36),"Larger text",largerText)){
+                    largerText=!largerText;
+                    if(!diagnostic)PlayerPrefs.SetInt("HUD.LargeText",largerText?1:0);
+                }
+                y+=136;
                 if(legacy&&Button(R(x,y+360,workshop?width/2-5:width,34),"Import 0.1"))Open(Panel.Legacy);
                 if(workshop&&Button(R(x+(legacy?width/2+5:0),y+360,legacy?width/2-5:width,34),"Import Workshop"))Open(Panel.Workshop);
                 float foot=y+(legacy||workshop?399:362);
@@ -947,6 +965,7 @@ namespace Haven
                 if(Button(R(x,y+46,width,43),"Back to the city",true))Close();
             }else{
                 bool can=panel==Panel.ImportStreets||panel==Panel.ImportAtlas||panel==Panel.Quit||panel==Panel.Legacy&&HasLegacy||panel==Panel.Workshop&&HasWorkshop||File.Exists(FileName(panel==Panel.Restore))||File.Exists(FileName(panel==Panel.Restore)+".bak");
+                if(showCard){SlotCard(x,y);y+=150;}
                 Txt(R(x,y,width,38),can?"Any unsaved progress will be lost.":"No saved city found in this slot.",15,Muted);
                 if(Button(R(x,y+60,width/2-5,44),"Cancel")){Close();return;}
                 if(can&&Button(R(x+width/2+5,y+60,width/2-5,44),panel==Panel.New?"Start city":panel==Panel.Quit?"Quit":"Load",true)){

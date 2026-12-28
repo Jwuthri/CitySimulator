@@ -124,7 +124,16 @@ namespace Haven
             for(int v=Max(0,z-1);v<=Min(z+1,N-1);v++)
             for(int u=Max(0,x-1);u<=Min(x+1,N-1);u++){
                 ref var t=ref map[Index(u,v)];
-                if(Curved(t)&&!p.Parent(t)&&Overlap(new Arc(t),t.curveFrom,t.curveTo,id))return true;
+                if(!Curved(t)||!Overlap(new Arc(t),t.curveFrom,t.curveTo,id))continue;
+                if(!p.Parent(t))return true;
+                if(p.free){
+                    var arc=new Arc(t);
+                    for(int j=0;j<=12;j++)
+                    {
+                        var sample=arc.Point(Lerp(t.curveFrom,t.curveTo,j/12f));
+                        if(p.NearEdge(sample,7.4f)||p.Contains(sample))return true;
+                    }
+                }
             }
             return false;
         }
@@ -132,6 +141,7 @@ namespace Haven
         // Recompute and compare the centimetre survey before attaching it.
         // A demolished road is legal. A substituted frontage is not.
         internal static CurveParcel Restore(CurveParcel saved,Tile[] map){
+            if(saved!=null&&saved.free)return RestoreShape(saved,map);
             if(saved==null||(uint)saved.address>=Count||(uint)saved.street>=Count||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count||
                saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
@@ -208,7 +218,7 @@ namespace Haven
             float requested=run.origin-dir*span*.5f;
             float usable=Min(span,run.Length);
             float edge=run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
-            for(int j=0;j<8;j++){
+            for(int j=0;j<(singleBend?1:8);j++){
                 float next=Clamp(edge+dir*span,0,run.Length);
                 if(Abs(next-edge)<11){frontageStop="End of usable frontage";break;}
                 if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;

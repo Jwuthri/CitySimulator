@@ -15,6 +15,7 @@ namespace Haven
             Path(-4.6f,0,6.8f,2.4f);
             Path(4.6f,0,6.8f,2.4f);
             if(plan==0)WaterCourt();
+            if(plan==3)g.Prop("prop/Playground",V(0,.084f,0),turn*90,5.71f,3.34f,5.6f);
             if(plan==1){
                 // Circular promenade. Leave the four axes open through the
                 // centre and use the islands between the paths for flowers.

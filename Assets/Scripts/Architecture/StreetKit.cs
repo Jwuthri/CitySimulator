@@ -84,41 +84,50 @@ namespace Haven
             Yard(Paving);
             Top(0,.045f,p.z,p.width+.57f,p.depth+.62f,C(0x817e73));
             var o=V(0,0,p.z);
-            B(0,h*.5f,p.z,p.width,h,p.depth,wall);
-            for(int f=0;f<4;f++){
-                float span=f%2==0?p.width:p.depth;
-                float r=(f%2==0?p.depth:p.width)*.5f;
-                var baseColor=office?Dark:home?Shade(wall,.73f):frame;
-                Panel(o,f,0,p.pitch*.5f,r+.015f,span,p.pitch,baseColor);
-                if(f!=0&&t.style.ground!=Facade.Auto)
-                    StyledFloor(t.style.ground,o,f,r,-span*.5f,span*.5f,0,p.pitch,f*71,frame);
-                else if(f!=0)StreetBays(t,o,f,r,span,0,0,p.pitch,office,false,wall,frame,true);
-                else StreetEntry(front,span,p.pitch,home,office,restaurant,frame,t.style.ground);
+            if(Modules(t,0,p.z,p.width,p.depth,p.floors,p.pitch,true)){
+                // Keep the path to the simulated street door in the same place.
                 if(Fine){
-                    Trim(o,f,0,p.pitch-.065f,r+.085f,span+.16f,.18f,.23f,Shade(wall,.91f));
-                    Panel(o,f,0,.20f,r+.04f,span,.28f,Dark);
-                    if((sides&(1<<f))!=0){
-                        // Turn the frontage onto the side street. The glazing
-                        // continues past the pier without adding a second door.
-                        float head=Min(p.pitch-.36f,2.82f);
-                        Trim(o,f,0,head,r+.36f,span-.08f,.16f,.83f,frame);
-                        for(int k=-1;k<=1;k+=2)
-                            Trim(o,f,k*(span*.5f-.19f),head*.5f,r+.15f,.34f,head,.33f,Stone);
-                        if(!home&&!office){
-                            Panel(o,f,0,head-.14f,r+.78f,span-.12f,.23f,frame);
-                            for(int k=-5;k<=5;k++)Panel(o,f,k*span*.09f,head-.14f,r+.788f,.096f,.23f,Ivory);
+                    Lobby(0,front-.24f,.07f,office?2.41f:1.79f,frame);
+                    B(0,2.86f,front-.46f,3.06f,.14f,1.06f,frame);
+                    if(!home&&!office)StoreSign(0,3.22f,front-.56f,restaurant?"CAFE":StreetSigns[Pick(853,4)],.09f);
+                }
+            }else{
+                B(0,h*.5f,p.z,p.width,h,p.depth,wall);
+                for(int f=0;f<4;f++){
+                    float span=f%2==0?p.width:p.depth;
+                    float r=(f%2==0?p.depth:p.width)*.5f;
+                    var baseColor=office?Dark:home?Shade(wall,.73f):frame;
+                    Panel(o,f,0,p.pitch*.5f,r+.015f,span,p.pitch,baseColor);
+                    if(f!=0&&t.style.ground!=Facade.Auto)
+                        StyledFloor(t.style.ground,o,f,r,-span*.5f,span*.5f,0,p.pitch,f*71,frame);
+                    else if(f!=0)StreetBays(t,o,f,r,span,0,0,p.pitch,office,false,wall,frame,true);
+                    else StreetEntry(front,span,p.pitch,home,office,restaurant,frame,t.style.ground);
+                    if(Fine){
+                        Trim(o,f,0,p.pitch-.065f,r+.085f,span+.16f,.18f,.23f,Shade(wall,.91f));
+                        Panel(o,f,0,.20f,r+.04f,span,.28f,Dark);
+                        if((sides&(1<<f))!=0){
+                            // Turn the frontage onto the side street. The glazing
+                            // continues past the pier without adding a second door.
+                            float head=Min(p.pitch-.36f,2.82f);
+                            Trim(o,f,0,head,r+.36f,span-.08f,.16f,.83f,frame);
+                            for(int k=-1;k<=1;k+=2)
+                                Trim(o,f,k*(span*.5f-.19f),head*.5f,r+.15f,.34f,head,.33f,Stone);
+                            if(!home&&!office){
+                                Panel(o,f,0,head-.14f,r+.78f,span-.12f,.23f,frame);
+                                for(int k=-5;k<=5;k++)Panel(o,f,k*span*.09f,head-.14f,r+.788f,.096f,.23f,Ivory);
+                            }
                         }
                     }
+                    for(int j=1;j<p.floors;j++){
+                        var finish=t.style.Floor(j,p.floors);
+                        if(finish!=Facade.Auto)StyledFloor(finish,o,f,r,-span*.5f,span*.5f,j*p.pitch,p.pitch,j*31+f*71,frame);
+                        else StreetBays(t,o,f,r,span,0,j,p.pitch,office,false,wall,frame,true);
+                    }
                 }
-                for(int j=1;j<p.floors;j++){
-                    var finish=t.style.Floor(j,p.floors);
-                    if(finish!=Facade.Auto)StyledFloor(finish,o,f,r,-span*.5f,span*.5f,j*p.pitch,p.pitch,j*31+f*71,frame);
-                    else StreetBays(t,o,f,r,span,0,j,p.pitch,office,false,wall,frame,true);
-                }
+                if(t.style.roof!=RoofStyle.Auto)StyledRoof(t,o.x,o.z,p.width,p.depth,h,wall,frame);
+                else if(!Tower(t,o,p.width,p.depth,p.floors,p.pitch,wall,frame))
+                    StreetRoof(t,o,p.width,p.depth,h,wall,frame);
             }
-            if(t.style.roof!=RoofStyle.Auto)StyledRoof(t,o.x,o.z,p.width,p.depth,h,wall,frame);
-            else if(!Tower(t,o,p.width,p.depth,p.floors,p.pitch,wall,frame))
-                StreetRoof(t,o,p.width,p.depth,h,wall,frame);
             if(!Fine)return;
             // A public walk through the middle always reaches the same entrance.
             float walk=8+front;

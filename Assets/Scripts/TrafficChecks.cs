@@ -63,6 +63,24 @@ namespace Haven
             Check(left&&merged&&!driver.pose.Passing&&driver.pose.Position.x==origin.x&&
                 driver.pose.Position.z>truck.Position.z+7,"complete pass and return");
 
+            // Test steering and braking in addition to the gap query.
+            var fire=truck;fire.Response=ResponseKind.Fire;fire.Position=origin-Vector3.forward*16;
+            car.Tile=Grid.Index(10,10);
+            map[car.Tile].busMask=1; // no curb parking on this block
+            driver.Start(network,path,meters,car,0);
+            index.Clear();index.Add(fire,5);
+            for(int k=0;k<12;k++)driver.Advance(network,index,path,meters,.1f,0,4.6f,200,map);
+            Check(driver.pose.Hold==TrafficHold.Response&&driver.pose.Position.x>origin.x+.6f&&
+                driver.speed<3,"yield and brake for fire engine");
+            index.Clear();
+            for(int k=0;k<14;k++)driver.Advance(network,index,path,meters,.1f,0,4.6f,200,map);
+            Check(driver.pose.Position.x==origin.x&&driver.speed>3,"return after emergency");
+            map[car.Tile].busMask=0;
+            var arriving=car;arriving.Position=origin+Vector3.forward*18;
+            driver.Start(network,path,meters,arriving,18);
+            index.Add(new StreetActor{Kind=StreetKind.Bus,Position=arriving.Position,Forward=car.Forward},0);
+            Check(driver.Enter(index,path,meters)&&driver.progress<11&&driver.speed==0,"join behind occupied bus");
+
             // Green light, but the last car beyond the intersection leaves
             // less than one vehicle length past the far crosswalk.
             var arm=new SignalArm{stop=7.64f,id=12};
@@ -102,7 +120,80 @@ namespace Haven
             Check(Junction.Suggested(map,junction,mask)==0x55,"equal roads");
             map[junction+1].design=Catalog.Avenue;
             Check(Junction.Suggested(map,junction,mask)==0xee,"avenue priority");
+            CheckStreetRules();
             Debug.Log("Traffic checks passed");
+        }
+
+        static void CheckStreetRules(){
+            var index=new TrafficProximity();
+            var car=new StreetActor{Id=25,Kind=StreetKind.Driver,Model=1,Forward=Vector3.forward,Speed=3};
+            var bus=new StreetActor{Kind=StreetKind.Bus,Key=7,Forward=Vector3.right,
+                Position=new Vector3(4.9f,0,4)};
+            var next=car;next.Position=Vector3.forward*.55f;
+            index.Add(bus,0);
+            Check(index.Closing(car,next,.1f,out _),"outside corner against bus tail");
+            index.Clear();bus.Position+=Vector3.up*5;index.Add(bus,0);
+            Check(!index.Closing(car,next,.1f,out _),"separate decks");
+
+            var truck=car;truck.Id=-10941;truck.Model=6;truck.Response=ResponseKind.Fire;
+            truck.Position=Vector3.back*19;
+            index.Clear();index.Add(truck,5);
+            Check(index.Corridor(car,0)>.5f,"clear a path for fire engine");
+            var pulled=car;pulled.Position=Vector3.right*.65f;index.Add(pulled,.4f);
+            Check(index.Corridor(truck,0)<-1.6f,"fire engine can pass");
+            var opposing=car;opposing.Id=42;opposing.Forward=Vector3.back;
+            opposing.Position=new Vector3(-3.48f,0,16);index.Add(opposing,5);
+            Check(index.Corridor(truck,0)==0,"no emergency pass into oncoming lane");
+
+            var map=new Tile[Grid.Count];
+            int node=Grid.Index(9,9);
+            for(int i=-3;i<=3;i++){
+                map[node+i].kind=Kind.Road;
+                map[node+i*Grid.N].kind=Kind.Road;
+            }
+            var network=new JunctionNetwork(map);
+            int slot=network.Arms.FindIndex(a=>a.id==node&&a.approach==Vector3.forward);
+            Check(slot>=0,"test arm");
+            var arm=network.Arms[slot];
+            float green=33-arm.Offset;
+            RoadMotion Driver(int id,bool turn,out List<Vector3> p,out List<float> d){
+                var f=turn?Vector3.forward:Vector3.back;
+                var start=arm.center+MappedStreets.Right(f)*1.74f;
+                p=new List<Vector3>{start-f*15,start,turn?start-Vector3.right*24:start+f*24};
+                d=new List<float>{0,15,39};
+                var a=car;a.Id=id;a.Forward=f;a.Position=p[0];
+                var m=new RoadMotion();m.Start(network,p,d,a,0);
+                return m;
+            }
+            var turning=Driver(101,true,out var bend,out var curve);
+            var straight=Driver(103,false,out var road,out var length);
+            for(int i=0;i<2;i++){
+                index.Clear();
+                if(i==0)index.Request(turning,bend,curve,network,green);
+                index.Request(straight,road,length,network,green);
+                if(i==1)index.Request(turning,bend,curve,network,green);
+                Check(index.Denied(turning,out _)&&!index.Denied(straight,out _),"turn gives way regardless of iteration order");
+            }
+
+            var walk=new WalkSignals();
+            var stripe=arm.center-arm.approach*6.26f;
+            var path=new List<Vector3>{stripe-Vector3.right*6,stripe+Vector3.right*6};
+            walk.Route(network,new WalkField(map,null),path,null,0);
+            Check(walk.Count==1,"crosswalk detected");
+            var meters=new List<float>{0};
+            for(int i=1;i<path.Count;i++)meters.Add(meters[i-1]+Vector3.Distance(path[i],path[i-1]));
+            walk.Distances(meters);
+            var pedestrian=new StreetActor{Id=39,Kind=StreetKind.Walker,Forward=Vector3.right,Position=path[0],Speed=1};
+            index.Clear();walk.Stage(pedestrian,1);pedestrian.RouteMeter=12;
+            for(int i=0;i<35;i++)walk.Advance(pedestrian,path,meters,index,green+.1f*i,.1f);
+            Check(walk.pose.Hold==TrafficHold.Signal&&walk.pose.Speed==0&&walk.pose.Position.x<stripe.x-3.6f,"wait at curb");
+            truck.Position=stripe;index.Add(truck,4);
+            walk.Advance(pedestrian,path,meters,index,green+16,.1f);
+            Check(walk.pose.Hold==TrafficHold.Crossing,"occupied crosswalk");
+            index.Clear();
+            for(int i=0;i<95;i++)walk.Advance(pedestrian,path,meters,index,green+16+.1f*i,.1f);
+            Check(walk.pose.Position.x>stripe.x+4,"clear crossing on walk phase");
+            Debug.Log("Street checks passed. Bus tail, grade separation, fire engine, turning order, pedestrian signal and crossing.");
         }
     }
 }

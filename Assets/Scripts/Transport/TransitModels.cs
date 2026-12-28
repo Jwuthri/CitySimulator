@@ -5,10 +5,10 @@ namespace Haven
 {
     // Small reusable meshes, modelled at real scale with local +Z forward.
     // Materials and per-instance draws are shared across the entire city.
-    internal static class TransitModels
+    internal static partial class TransitModels
     {
         public const int Pedestrian = 8;
-        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Groceries=Ambulance+1, Flask=Groceries+1, Cycle=Flask+1, Pedals=8, Count=Cycle+Pedals;
+        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Police=Ambulance+1, Fire=Police+1, Groceries=Fire+1, Flask=Groceries+1, Cycle=Flask+1, Pedals=24, FarCycle=Cycle+Pedals, Riders=FarCycle+8, Fleet=Riders+2, Count=Fleet+ImportedFleet.Count;
 
         static readonly int[] Paint = {
             0x397299, 0x96332d, 0x687882, 0x2a333a, 0xe9a023, 0x28445d,
@@ -28,9 +28,13 @@ namespace Haven
             for(int i=0;i<Count;i++)
             {
                 g.Clear();
-                if(i>=Cycle)CycleModel.Build(g,i-Cycle);
+                if(i>=Riders)continue; // These batches use textured street-library meshes.
+                if(i>=FarCycle)CycleModel.Build(g,(i-FarCycle)*3);
+                else if(i>=Cycle)RoadBicycle.Build(g,i-Cycle);
                 else if(i==Groceries)MarketBag(g);
                 else if(i==Flask)TrailBottle(g);
+                else if(i==Fire)FireEngine(g);
+                else if(i==Police)Cruiser(g);
                 else if(i==Ambulance)Paramedic(g);
                 else if(i>=Standing)StreetPeople.Build(g,i-Standing,StreetPeople.Standing);
                 else if(i>=PersonDetail){

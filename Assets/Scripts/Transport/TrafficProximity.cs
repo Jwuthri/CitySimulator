@@ -14,7 +14,7 @@ namespace Haven
 
     // All drivers query the same snapshot. The hash stores one link per actor,
     // and every route segment searches only the cells within crossing range.
-    internal sealed class TrafficProximity
+    internal sealed partial class TrafficProximity
     {
         const int Capacity=2048, Buckets=4096;
         const float Cell=16, Approach=13;
@@ -33,14 +33,14 @@ namespace Haven
         static int Bucket(int x,int z)=>unchecked((x*73856093 ^ z*19349663)&(Buckets-1));
         static int Identity(StreetActor a)=>a.Kind==StreetKind.Bus?-1-a.Key:a.Id!=0?a.Id:a.Key;
         static float HalfLength(StreetActor a)=>a.Kind==StreetKind.Bus?5.25f:
-            a.Ambulance||a.Model>=6?2.72f:a.Model==0?1.97f:2.29f;
+            a.Heavy||a.Model>=6?2.72f:a.Model==0?1.97f:2.29f;
         static float HalfWidth(StreetActor a)=>a.Kind==StreetKind.Bus?1.30f:
-            a.Ambulance||a.Model>=6?1.07f:.97f;
+            a.Heavy||a.Model>=6?1.07f:.97f;
 
         internal void Clear()
         {
             Array.Clear(heads,0,heads.Length);
-            count=0;
+            count=requestCount=urgentCount=0;
         }
 
         internal void Add(StreetActor a,float speed)
@@ -52,10 +52,11 @@ namespace Haven
             int bucket=Bucket(x,z);
             Vector3 f=a.Forward;
             f.y=0;
+            if(a.Urgent)urgentCount++;
             entries[++count]=new Entry{
                 x=x,z=z,next=heads[bucket],id=Identity(a),p=a.Position,f=f.normalized,
                 half=HalfLength(a),width=HalfWidth(a),speed=Max(0,speed),
-                walker=walker,bus=bus,urgent=a.Ambulance,passing=a.Passing,freight=a.Through&&a.Model>=6
+                walker=walker,bus=bus,urgent=a.Urgent,passing=a.Passing,freight=a.Through&&a.Model>=6
             };
             heads[bucket]=count;
         }
@@ -136,7 +137,7 @@ namespace Haven
         {
             var q=new Query{
                 id=Identity(car),speed=Max(0,speed),path=path,meters=meters,horizon=horizon,
-                urgent=car.Ambulance,passing=car.Passing,bus=car.Kind==StreetKind.Bus,
+                urgent=car.Urgent,passing=car.Passing,bus=car.Kind==StreetKind.Bus,
                 half=HalfLength(car),width=HalfWidth(car),
                 best=new Obstacle{gap=float.PositiveInfinity}
             };
@@ -196,7 +197,7 @@ namespace Haven
                 }
                 // Compare against the local tangent, including after a bend.
                 // Adjacent lanes and opposing traffic pass without queueing.
-                if(onSegment && forward>.57f && Abs(side)<1.62f){
+                if(onSegment && forward>.57f && Abs(side)<q.width+e.width+.08f){
                     if(ahead<.025f && e.id>q.id)continue;
                     float spacing=Max(6.15f,q.half+e.half+1.65f);
                     q.Hold(e,LeaderGap(q,e,ahead,spacing),e.speed);

@@ -7,8 +7,13 @@ namespace Haven
 {
     internal static class ServiceId
     {
-        internal const int Slots = BusNetwork.MaxStops, Nodes = Passengers.Services * Slots;
+        internal const int Slots = MetroNetwork.MaxStops, Nodes = Passengers.Services * Slots;
         internal const int Pairs = Nodes * Nodes, WalkPenalty = 4;
+        // Mapped transfers include concourses, two platform approaches
+        // and street crossings omitted by the tile-to-tile distance.
+        internal static bool ParisService(int service)=>service>=Passengers.M+MetroNetwork.Editable&&service<Passengers.S;
+        internal static int TransferExtra(int from,int to,int blocks)=>
+            ParisService(from)||ParisService(to)?16+blocks:0;
         internal static TravelMode Mode(int service) => service < Passengers.M ? TravelMode.Bus :
             service < Passengers.R ? TravelMode.Metro : TravelMode.Train;
         internal static int Line(int service) => 1 + service - (service < Passengers.M ? 0 :
@@ -166,7 +171,7 @@ namespace Haven
                 {
                     int tile=MStops[m*MetroNetwork.MaxStops+k];
                     if ((uint)tile>=Map.Length) break;
-                    int descriptor=M[tile*MetroNetwork.LineCount+m];
+                    int descriptor=M[tile*(M.Length/Map.Length)+m];
                     if ((descriptor & 524287)!=tile+1) break;
                     Nodes[line*Stride+k]=new InterchangeStop { Tile=tile, Offset=(int)((uint)descriptor>>19) };
                     Counts[line]=k+1;
@@ -224,7 +229,7 @@ namespace Haven
                 for (int m=0; m<MetroNetwork.LineCount; m++)
                 {
                     if ((mask & (1<<m))==0) continue;
-                    int tile=(M[lot*MetroNetwork.LineCount+m]&524287)-1;
+                    int tile=(M[lot*(M.Length/Map.Length)+m]&524287)-1;
                     int line=m+Passengers.M;
                     for (int k=0; k<Counts[line]; k++)
                         if (Nodes[line*Stride+k].Tile==tile) { Add(lot,line,k); break; }
@@ -320,7 +325,7 @@ namespace Haven
                     int reach=Walk[Nodes[next*Stride+k].Tile];
                     if (reach==0) continue;
                     links.Add(new TransferLink { From=line*Stride+ordinal, To=next*Stride+k,
-                        Walk=Walking(reach-1) });
+                        Walk=Walking(reach-1)+ServiceId.TransferExtra(line,next,reach-1) });
                 }
             }
             for (int i=0; i<tail; i++) Walk[Queue[i]]=0;

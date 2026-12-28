@@ -6,7 +6,7 @@ namespace Haven
 {
     public static partial class Architecture
     {
-        public static bool Outdoor(Tile t)=>t.kind==Kind.Parking || t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
+        public static bool Outdoor(Tile t)=>Catalog.Response(t.kind) || t.kind==Kind.Parking || t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
         public static bool CustomModel(Tile t)=>(Catalog.NewBuilding(t) || t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
         public static Vector3 CoreOffset(Tile t,int yaw){
             int w=yaw%180==0?t.Width:t.Depth;
@@ -39,6 +39,11 @@ namespace Haven
                 return;
             }
             if(Catalog.ForSale(t)){site.ForSale(t.kind,w,d);return;}
+            if(Catalog.Response(t.kind)){
+                if(Catalog.Stage(t)<3)site.Workyard(t,w,d);
+                else site.Station(t,w,d);
+                return;
+            }
             if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
             if(Catalog.Venue(t) && Catalog.Stage(t)>=3){site.Venue(w,d);return;}
             if(!CustomModel(t)){
@@ -112,6 +117,70 @@ namespace Haven
             if(!Fine)return;
             StoreSign(0,2.35f,z-.12f,"FOR SALE",.2f);
             StoreSign(0,2.35f,z+.12f,"FOR SALE",.2f,2);
+        }
+
+        public void Station(Tile t,float width,float depth){
+            bool waste=t.kind==Kind.Waste,police=t.kind==Kind.Police;
+            var accent=C(waste?0x37805f:police?0x285e99:0xc64130);
+            var pane=C(0x305061);
+            float w=width*.82f,d=depth*.57f,z=depth*.10f,front=z-d/2;
+            int floors=Architecture.Storeys(t);
+            float h=5+3.3f*(floors-1);
+            B(0,-.1f,0,width-.2f,.34f,depth-.2f,Concrete);
+            Top(0,.09f,-depth*.32f,w,depth*.27f,C(0x687479));
+            if((police||waste)&&Modules(t,0,z,w,d,floors,h/floors,true)){
+                string word=police?"POLICE":t.design==1?"DEPOT":"RECYCLE";
+                B(0,3.61f,front-.32f,6.6f,1.13f,.39f,accent);
+                if(Fine)StoreSign(0,3.61f,front-.54f,word,.16f);
+                if(police)B(w*.33f,h+2,z,.14f,4,.14f,Steel);
+                ParkService(police?9:10,-w*.20f,-depth*.34f,90);
+                if(width>=30)ParkService(police?9:10,w*.29f,-depth*.34f,90);
+                return;
+            }
+            B(0,h/2,z,w,h,d,C(0xe9e2cd));
+            B(0,h,z,w+.45f,.45f,d+.45f,accent);
+            B(0,h+.24f,z,w-.55f,.15f,d-.55f,C(0x828d93));
+            FanBank(-w*.28f,z,h+.32f,d*.55f);
+            RoofCore(w*.12f,z+d*.19f,h+.32f,3.4f,3,accent);
+            if(w>20){
+                Solar(-1,h+.34f,z-d*.3f,3);
+                Solar(3,h+.34f,z-d*.3f,3);
+            }
+            int bays=Max(2,FloorToInt(w*.74f/4));
+            float pitch=w*.74f/bays;
+            for(int i=0;i<bays;i++){
+                float x=-w*.48f+pitch*(i+.5f);
+                B(x,2,front-.08f,pitch-.45f,4,.18f,police?pane:Steel);
+                B(x,2.7f,front-.21f,pitch-.68f,.72f,.1f,police?accent:pane);
+                Top(x-pitch*.48f,.11f,-depth*.32f,.14f,depth*.24f,C(0xffe69e));
+                if(waste){
+                    B(x,.93f,-depth*.34f,pitch-.7f,1.74f,3,accent);
+                    B(x,1.87f,-depth*.34f,pitch-.53f,.22f,3.13f,C(i%2==0?0xe4b755:0x5d96ab));
+                }
+            }
+            for(int i=1;i<floors;i++){
+                B(0,3+3.3f*i,z,w+.12f,1.62f,d+.12f,pane);
+                for(float x=1-w/2;x<w/2;x+=3)B(x,3+3.3f*i,front-.13f,.24f,2,.22f,Concrete);
+            }
+            float tower=police?h+1:waste?6:10+t.design*2+t.quality;
+            B(w*.36f,tower/2,front+1,w*.22f,tower,4,accent);
+            B(w*.36f,tower-.93f,front-1.04f,w*.18f,.66f,.12f,pane);
+            B(w*.36f,1.6f,front-1.1f,2,3,.16f,pane);
+            B(w*.36f,3.3f,front-1.44f,w*.23f,.26f,1.45f,Concrete);
+            if(Fine){
+                string label=waste?"RECYCLE":police?"POLICE":"FIRE";
+                float pixel=Min(.26f,w*.21f/(4*label.Length));
+                StoreSign(w*.36f,police?tower-3:waste?4:8,front-1.02f,label,pixel);
+                for(int i=-1;i<=1;i+=2){
+                    B(i*w*.5f,3,z,.14f,1.25f,d*.8f,pane);
+                    for(float v=z-d*.4f;v<=z+d*.4f;v+=2)
+                        B(i*w*.5f,3,v,.21f,1.5f,.14f,Concrete);
+                }
+                if(!police && !waste)
+                    for(float y=5;y<tower-2;y+=2)
+                        B(w*.36f,y,front-1.13f,.8f,.8f,.1f,pane);
+            }
+            if(!waste)B(w*.36f,tower+2,front+1,.14f,4,.14f,Steel);
         }
 
         public void Workyard(Tile t,float width,float depth){
@@ -218,6 +287,7 @@ namespace Haven
         void Wing(Tile t,float x,float z,float width,float depth,int floors,float pitch,
                   Color32 wall,Color32 band,bool main,float entry,float opening,float door,bool topWing=false)
         {
+            if(Modules(t,x,z,width,depth,floors,pitch,main&&door>0,entry))return;
             float height=floors*pitch;
             var o=V(x,0,z);
             bool industrial=t.kind==Kind.Industry;

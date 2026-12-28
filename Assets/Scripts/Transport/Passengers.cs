@@ -15,7 +15,7 @@ namespace Haven
     internal struct Ticket
     {
         public int id,member,home,network,vehicle,seat,from,to,run;
-        public byte leg;
+        public byte leg,queuePlace;
         public bool back,more;
         public bool second => leg>0;
         public float start,queue,doors,enter,aboard,arrive,exit,clear,finish;
@@ -40,8 +40,19 @@ namespace Haven
         readonly CitySim sim;
         internal Func<Vector3,Vector3,Vector3> SafePlatform;
         readonly BusNetwork buses;
+        // Physics also needs coaches outside the camera frustum.
+        internal void IndexBuses(TrafficProximity index){
+            for(int i=0;i<M;i++){
+                var line=buses.Lines[i];if(!line.scheduled)continue;
+                for(int j=0;j<line.Fleet;j++){
+                    var p=line.poses[j];
+                    index.Add(new StreetActor{Kind=StreetKind.Bus,Key=i*BusNetwork.MaxFleet+j,
+                        Position=p.position,Forward=p.forward,Speed=p.speed},p.speed);
+                }
+            }
+        }
         internal JunctionNetwork RoadSignals=>buses.Signals;
-        readonly BusNetwork.FlowBuffers[] busFlow=new BusNetwork.FlowBuffers[M];
+        readonly BusNetwork.FlowBuffers busFlow=new BusNetwork.FlowBuffers();
         readonly MetroNetwork metro;
         readonly RailNetwork rail;
         internal readonly ServicePattern[] lines=new ServicePattern[Services];
@@ -61,6 +72,11 @@ namespace Haven
         NativeArray<Ticket> tickets;
         int revision=-1,topology=-1,total;
         float now=-1;
+        NativeArray<float> busMinutes=new NativeArray<float>(M*BusNetwork.MaxFleet,Allocator.Persistent);
+        internal float RideMinute(Ticket t,float minute){
+            if(minute!=now||(uint)t.network>=M||minute<t.queue)return minute;
+            return Max(t.queue,busMinutes[t.network*BusNetwork.MaxFleet+t.vehicle]);
+        }
         public int Count=>total;
         public int Unassigned {get;private set;}
         public Ticket Get(int i)=>tickets[i];
@@ -73,7 +89,7 @@ namespace Haven
         public void Dispose()
         {
             nextPlan.Complete();
-            foreach(var scratch in busFlow)scratch?.Dispose();
+            busFlow.Dispose();busMinutes.Dispose();
             services.Dispose();calls.Dispose();runArrivals.Dispose();seats.Dispose();soldOut.Dispose();booked.Dispose();
             searches.Dispose();windows.Dispose();
             activity.Dispose();offsets.Dispose();prior.Dispose();
@@ -127,7 +143,7 @@ namespace Haven
             int b=Bucket(now);
             for(int p=offsets[b];p<offsets[b+1];p++){
                 var r=tickets[activity[p]];
-                if(r.network==network&&r.vehicle==vehicle&&now>=r.aboard&&now<r.exit)result.Add(r);
+                if(r.network==network&&r.vehicle==vehicle&&r.Phase(RideMinute(r,now))==RidePhase.Riding)result.Add(r);
             }
         }
 
@@ -143,8 +159,19 @@ namespace Haven
         {
             RidePose p=Pose(t,end?t.exit:t.aboard);
             // A staggered queue along the curb leaves the doorway clear for exits.
-            float spacing=t.network<M?(end?2.7f:2.53f-t.seat%8*.68f):end?0:((t.seat%7)-3)*.68f;
+            float spacing=end?0:((t.seat%7)-3)*.68f;
+            if(t.network<M){
+                // Leave an aisle at the rear door for people stepping off.
+                int place=t.queuePlace%13;
+                spacing=end?BusArt.RearDoor:2.98f-.79f*place-(place>=5?1.42f:0);
+            }
             var point=p.platform+p.forward*spacing;
+            if(t.network<M&&!end){
+                var curb=new Vector3(p.forward.z,0,-p.forward.x);
+                float side=Sign(Vector3.Dot(curb,p.door-p.center));
+                int row=t.queuePlace/13;
+                if(row>0)point+=curb*(side*(row==1?-.73f:(row-1)*.73f));
+            }
             if(t.network>=M&&t.network<R){
                 // Queue beside the door in two staggered rows, leaving a
                 // clear line down the middle for passengers stepping off.
@@ -155,7 +182,7 @@ namespace Haven
             }
             // A rail platform is on a separate level. Only a bus opens
             // directly onto the surface walk network.
-            return t.network>=M||SafePlatform==null?point:SafePlatform(point,p.door);
+            return t.network>=M||SafePlatform==null?point:SafePlatform(point,end?BusArt.Exit(p):p.door);
         }
 
         static int Bucket(float minute)=>Clamp((int)(minute/Minutes),0,Buckets-1);
@@ -172,7 +199,49 @@ namespace Haven
             public NativeArray<int> offsets,prior;
             public NativeList<int> activity;
             public NativeList<ushort> windows;
+            // Build a short FIFO per departure without changing ticket order,
+            // seat ownership or the transfer windows used by the booking job.
+            void QueueBuses(){
+                int length=0;
+                for(int i=0;i<M;i++){
+                    var r=lines[i];
+                    if(r.runCount>0)length=math.max(length,r.times+r.runCount*r.visits);
+                }
+                if(length==0||tickets.Length==0)return;
+                var heads=new NativeArray<int>(length,Allocator.Temp);
+                var next=new NativeArray<int>(tickets.Length,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
+                for(int i=0;i<tickets.Length;i++){
+                    var t=tickets[i];if(t.seat<0||(uint)t.network>=M)continue;
+                    var r=lines[t.network];int row=t.run-r.firstRun;
+                    if((uint)row>=r.runCount)continue;
+                    int slot=r.times+row*r.visits+t.from;
+                    int cursor=heads[slot]-1,prev=-1;
+                    while(cursor>=0){
+                        var prior=tickets[cursor];
+                        if(prior.queue>t.queue||prior.queue==t.queue&&prior.id>t.id)break;
+                        prev=cursor;cursor=next[cursor];
+                    }
+                    next[i]=cursor;
+                    if(prev<0)heads[slot]=i+1;else next[prev]=i;
+                }
+                for(int slot=0;slot<length;slot++){
+                    int first=heads[slot]-1;if(first<0)continue;
+                    int size=0,place=0;
+                    for(int i=first;i>=0;i=next[i])size++;
+                    for(int i=first;i>=0;i=next[i]){
+                        var t=tickets[i];float dwell=calls[lines[t.network].first+t.from].dwell;
+                        float wave=place/(float)math.max(1,size-1);
+                        t.queuePlace=(byte)place++;
+                        t.enter=t.doors+dwell*(.46f+.18f*wave);
+                        t.aboard=t.doors+dwell*(.64f+.28f*wave);
+                        tickets[i]=t;
+                    }
+                }
+                next.Dispose();heads.Dispose();
+            }
+
             public void Execute(){
+                QueueBuses();
                 windows.ResizeUninitialized(tickets.Length);
                 for(int i=0;i<Stride;i++)offsets[i]=0;
                 for(int i=0;i<prior.Length;i++)prior[i]=0;
@@ -198,6 +267,8 @@ namespace Haven
                     }
                     int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
                     int last=Bucket(t.arrive+calls[line.first+stop].dwell);
+                    // Allow a local bus queue to run over a bucket boundary.
+                    if(t.network<M)last=math.min(Buckets-1,last+1);
                     int start=Bucket(t.queue);
                     // 120 buckets fit in a byte. The scatter pass reads two
                     // bytes per ticket instead of looking up the stop again.
@@ -260,7 +331,7 @@ namespace Haven
             PrepareReservations(population,total);
             var job=Reservations();
             var index=IndexReservations();
-            nextPlan=buses.ScheduleFlows(lines,busFlow,services,job.runArrivals,map,sites,ledger);
+            nextPlan=buses.ScheduleFlows(busFlow,services,job.runArrivals,map,sites,ledger);
             job.people=residents;job.riders=riders;job.sites=sites;job.size=size;job.count=population;
             nextPlan=job.ScheduleSearch(nextPlan);
             nextPlan=job.Schedule(nextPlan);
@@ -337,6 +408,7 @@ namespace Haven
             [ReadOnly] public NativeArray<int> activity;
             [ReadOnly] public NativeArray<RunInfo> services;
             [ReadOnly] public NativeArray<TimetableEntry> calls;
+            [ReadOnly] public NativeArray<float> busMinutes;
             public NativeArray<Manifest> manifest;
             public NativeArray<int> waiting;
             public NativeArray<int2> lines;
@@ -358,10 +430,14 @@ namespace Haven
                     int2 line=lines[t.network];
                     int index=line.x+t.vehicle;
                     var vehicle=manifest[index];
-                    if(minute<t.aboard)waiting[l.first+t.from]++;
+                    float clock=t.network<M?busMinutes[t.network*BusNetwork.MaxFleet+t.vehicle]:minute;
+                    if(clock<t.aboard){
+                        waiting[l.first+t.from]++;
+                        if(Bucket(t.aboard)<bucket){line.y--;lines[t.network]=line;}
+                    }
                     else{
                         if(Bucket(t.aboard)==bucket){line.y++;lines[t.network]=line;}
-                        if(minute<t.exit){
+                        if(clock<t.exit){
                             vehicle.load++;
                             if(t.seat<64)vehicle.occupied|=1UL<<t.seat;
                         }
@@ -370,8 +446,8 @@ namespace Haven
                     if(!l.loop&&a>b){a=l.visits-a;b=(l.visits-b)%l.visits;}
                     // Mono compared the unrounded end of the dwell interval.
                     // A float sum can round down onto the sampled minute.
-                    if(minute>=t.doors&&minute<(double)t.doors+calls[l.first+a].dwell)vehicle.entered++;
-                    if(minute>=t.arrive&&minute<(double)t.arrive+calls[l.first+b].dwell)vehicle.exited++;
+                    if(clock>=t.doors&&clock<(double)t.doors+calls[l.first+a].dwell)vehicle.entered++;
+                    if(clock>=t.arrive&&clock<(double)t.arrive+calls[l.first+b].dwell)vehicle.exited++;
                     manifest[index]=vehicle;
                 }
             }
@@ -383,7 +459,14 @@ namespace Haven
             if(minute==now)return;
             int bucket=Bucket(minute);
             if(manifest.Length==0){now=minute;return;}
-            new DispatchJob{first=offsets[bucket],end=offsets[bucket+1],bucket=bucket,minute=minute,
+            for(int i=0;i<M;i++){
+                var line=lines[i];if(line==null)continue;
+                for(int k=0;k<line.fleet;k++){
+                    int key=i*BusNetwork.MaxFleet+k;
+                    busMinutes[key]=buses.AdvanceCoach(i,line,k,busMinutes[key],minute-now,minute);
+                }
+            }
+            new DispatchJob{busMinutes=busMinutes,first=offsets[bucket],end=offsets[bucket+1],bucket=bucket,minute=minute,
                 tickets=tickets,activity=activity.AsArray(),services=services,calls=calls.AsArray(),
                 manifest=manifest.AsArray(),waiting=waiting.AsArray(),lines=dispatchLines}.Run();
             for(int i=0;i<Services;i++){
@@ -397,7 +480,7 @@ namespace Haven
                     line.load[j]=vehicle.load;line.occupied[j]=vehicle.occupied;
                     line.entered[j]=vehicle.entered;line.exited[j]=vehicle.exited;
                 }
-                if(i<M)buses.Dispatch(i,line,minute);
+                if(i<M)buses.Dispatch(i,line);
                 else if(i<S)metro.Dispatch(i-M,line,minute);
                 else rail.Dispatch(i-S,line,minute);
             }
@@ -409,7 +492,7 @@ namespace Haven
             int b=Bucket(now);
             for(int p=offsets[b];p<offsets[b+1];p++){
                 var r=tickets[activity[p]];
-                if(r.network==network&&r.vehicle==vehicle&&r.Phase(now)==RidePhase.Riding){rider=r;return true;}
+                if(r.network==network&&r.vehicle==vehicle&&r.Phase(RideMinute(r,now))==RidePhase.Riding){rider=r;return true;}
             }
             rider=default;return false;
         }

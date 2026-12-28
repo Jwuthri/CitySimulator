@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paris · Line 11 backtest</title>
+<link rel="icon" href="data:,">
+<style>/* style */</style>
+<header><div class="frame row"><a class="brand" href="/control"><span>↗</span>Tidehaven <em>/</em> Control center</a><a href="/investment">Investments</a><a href="/calibration">Calibration</a></div></header>
+<main class="frame">
+  <div class="hero row">
+    <div class="grow"><small>Paris &amp; Seine-Saint-Denis &nbsp; / &nbsp; Retrospective validation</small>
+    <h1>Did the model predict Line 11?</h1>
+    <p>November 2023 network · Extension opened June 13, 2024</p></div>
+    <select id="agent" aria-label="Forecast model"></select>
+  </div>
+  <div class="overview">
+    <div class="panel intro"><small>6 new Métro stations</small>
+      <h2>Daily validations</h2>
+      <p>Selected Tuesdays to Thursdays in late November. A validation is a ticket tap, and a passenger can make several.</p>
+      <div class="key"><i class="estimate"></i>Predicted<i class="observed"></i>Observed</div>
+    </div>
+    <section id="y2024" class="panel year"></section>
+    <section id="y2025" class="panel year"></section>
+  </div>
+  <div id="growth" aria-live="polite"></div>
+  <nav aria-label="Backtest sections">
+    <button class="on" data-tab="comparison">Predictions</button>
+    <button data-tab="models">Agents</button>
+    <button data-tab="ops">Operations</button>
+    <button data-tab="audit">Evidence</button>
+  </nav>
+  <div id="content"></div>
+  <footer>Historical simulation · Forecast based on 2023 demand and pre-opening service plans. Observed changes can include other causes.</footer>
+</main>
+<script type="application/json" id="data"><!-- state --></script>
+<script>/* script */</script>
+</html>

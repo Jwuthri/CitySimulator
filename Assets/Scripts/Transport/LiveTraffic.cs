@@ -16,7 +16,8 @@ namespace Haven
         }
         struct Other
         {
-            internal StreetActor actor;
+            internal StreetActor actor,goal;
+            internal Journey journey;
             internal float gait;
             internal bool selected;
         }
@@ -36,6 +37,14 @@ namespace Haven
         void Stage(Journey j,StreetActor a,float gait,bool priority)
         {
             var m=j.drive;
+            if(a.Kind==StreetKind.Walker&&a.Parking==ParkingPhase.None&&
+                !(a.AtEntrance&&a.RouteMeter<.01f)&&
+                (a.Phase==RidePhase.None||a.Phase==RidePhase.ToStop||a.Phase==RidePhase.LastWalk||a.Phase==RidePhase.Transfer)){
+                j.walk.Stage(a,frame);
+                others[otherCount++]=new Other{journey=j,goal=a,actor=j.walk.pose,
+                    gait=j.walk.pose.RouteMeter*6.4f,selected=priority};
+                return;
+            }
             // Timetable sampling remains authoritative for transit, parking
             // and indoor handoffs. Unused time at the arrival end of a drive
             // can absorb queues before the reserved parking maneuver begins.
@@ -51,7 +60,7 @@ namespace Haven
             }
             m.stamp=frame;
             float lag=Max(0,a.RouteMeter-m.progress);
-            if(lag>.015f || m.pose.Hold!=TrafficHold.None){
+            if(m.progress<=a.RouteMeter||m.pose.Hold!=TrafficHold.None){
                 a.ResumeMinute=0;
                 // Avoid changing a selected driver's identity or position
                 // when switching between the trip card and the normal view.
@@ -110,33 +119,57 @@ namespace Haven
                 var a=b.driver.pose;
                 int tile=MappedStreets.TileAt(a.Position);
                 // Cruise is in compressed city time. A normal street is 30 km/h.
-                if((uint)tile<sim.Tiles.Length && !a.Ambulance){
+                if((uint)tile<sim.Tiles.Length && !a.Urgent){
                     ref var road=ref sim.Tiles[tile];
                     if(road.kind==Kind.Road&&!road.mapped)b.cruise*=Catalog.RoadSpeed(road.design)/30f;
                 }
                 float lost=sim.QueueSeconds(tile,hour*60);
-                if(lost>0 && !a.Ambulance)b.cruise=Min(b.cruise,16/(3.9f+lost*1.8f));
+                if(lost>0 && !a.Urgent)b.cruise=Min(b.cruise,16/(3.9f+lost*1.8f));
             }
             // Subdivide compressed time. Decisions always use a snapshot of
             // ALL approaches, including actors just beyond the view frustum.
             int steps=Min(12,CeilToInt((float)elapsed/.13f));
             float dt=steps==0?0:(float)elapsed/steps;
-            for(int tick=0;tick<steps;tick++){
+            // Publish the final positions for the next coach dispatch,
+            // including on the first frame after a camera jump or pause.
+            for(int tick=0;tick<=steps;tick++){
                 nearby.Clear();
-                for(int i=0;i<Street.Count;i++){
-                    ref var bus=ref Street.Items[i];
-                    if(bus.Kind==StreetKind.Bus)nearby.Add(bus,bus.Speed);
-                }
+                passengers.IndexBuses(nearby);
                 for(int i=0;i<otherCount;i++)nearby.Add(others[i].actor,others[i].actor.Speed);
                 for(int i=0;i<bodyCount;i++){
-                    var m=moving[i].driver;nearby.Add(m.pose,m.speed);
+                    var m=moving[i].driver;
+                    if(!m.entering)nearby.Add(m.pose,m.speed);
                 }
+                if(tick==0){
+                    int accepted=0;
+                    for(int i=0;i<bodyCount;i++){
+                        var b=moving[i];var m=b.driver;
+                        if(m.entering){
+                            if(!m.Enter(nearby,b.path,b.meters))continue;
+                            nearby.Add(m.pose,m.speed);
+                        }
+                        moving[accepted++]=b;
+                    }
+                    bodyCount=accepted;
+                }
+                if(tick==steps)break;
                 float now=(float)(CitySecond-(steps-1-tick)*dt);
+                for(int i=0;i<otherCount;i++){
+                    ref var b=ref others[i];var j=b.journey;
+                    if(j==null)continue;
+                    j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt);
+                    b.actor=j.walk.pose;b.gait=b.actor.RouteMeter*6.4f;
+                }
+                for(int i=0;i<bodyCount;i++){
+                    ref var b=ref moving[i];
+                    nearby.Request(b.driver,b.path,b.meters,junctions,now);
+                }
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
                     b.driver.Advance(junctions,nearby,b.path,b.meters,dt,now,b.cruise,b.goal,sim.Tiles);
                 }
             }
+            Street.Traffic=nearby;
             // Selected actor first so foreground occlusion and picking
             // continue to use the exact physical pose, including at rest.
             for(int pass=0;pass<2;pass++){
@@ -155,8 +188,11 @@ namespace Haven
 
         bool PhysicalPose(int id,out StreetActor a){
             if(LocalTraffic && lastSecond==CitySecond){
-                if(id>0 && active.TryGetValue(id,out var j)&&j.drive.live&&j.drive.stamp==frame){
+                if(id>0 && active.TryGetValue(id,out var j)&&j.drive.live&&!j.drive.entering&&j.drive.stamp==frame){
                     a=j.drive.pose;return true;
+                }
+                for(int i=0;i<otherCount;i++)if(others[i].journey!=null&&others[i].actor.Id==id){
+                    a=others[i].actor;return true;
                 }
                 for(int i=0;i<bodyCount;i++)if(moving[i].driver.pose.Id==id){
                     a=moving[i].driver.pose;return true;

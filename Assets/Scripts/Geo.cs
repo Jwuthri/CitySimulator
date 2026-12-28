@@ -94,7 +94,7 @@ namespace Haven
             return y;
         }
         public static Color32 C(int hex,byte glow=0) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,glow);
-        public void Clear() { parcelVertices=false;layerLots?.Clear(); streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
+        public void Clear() { parcelVertices=false;layerLots?.Clear();kitUv?.Clear();buildingKit=null; streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
         Vector3 P(Vector3 p) {
             p=Vector3.Scale(p,scale);
             return new Vector3(origin.x+p.x*cosine+p.z*sine, origin.y+p.y, origin.z+p.z*cosine-p.x*sine);
@@ -376,7 +376,7 @@ namespace Haven
         internal DistrictUpload PrepareDistrict(){
             if(urbanSurfaces)return default;
             var lots=layerLots?.Count>0?layerLots:null;
-            if(verts.Count>65534)return new DistrictUpload(verts,normals,colors,indices,lots:lots);
+            if(verts.Count>65534)return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:lots);
             if(lots==null)return default;
             if(compact==null||compact.Length<indices.Count){
                 int capacity=4096;
@@ -384,7 +384,7 @@ namespace Haven
                 compact=new ushort[capacity];
             }
             for(int j=0;j<indices.Count;j++)compact[j]=checked((ushort)indices[j]);
-            return new DistrictUpload(verts,normals,colors,indices,lots:lots,narrow:compact);
+            return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:lots,narrow:compact);
         }
         // For generated blocks measure bounds alongside the time-sliced
         // material resolution pass, before committing the new mesh.
@@ -394,7 +394,7 @@ namespace Haven
         internal DistrictUpload PreparedBlock(){
             var bounds=new Bounds();
             bounds.SetMinMax(blockMin,blockMax);
-            return new DistrictUpload(verts,normals,colors,indices,lots:ParcelLots(),prepared:bounds);
+            return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:ParcelLots(),prepared:bounds);
         }
         public Mesh Bake(){ Mesh mesh=new Mesh(); Write(mesh); return mesh; }
         public void Write(Mesh mesh)
@@ -402,7 +402,7 @@ namespace Haven
             if(parcelVertices){
                 if(urbanSurfaces)ResolveSurfaces(0,colors.Count);
                 mesh.Clear(false);
-                new DistrictUpload(verts,normals,colors,indices,lots:ParcelLots()).Write(mesh);
+                new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:ParcelLots()).Write(mesh);
                 return;
             }
             mesh.Clear(false);
@@ -410,6 +410,7 @@ namespace Haven
             mesh.SetVertices(verts); mesh.SetNormals(normals);
             if(urbanSurfaces)ResolveSurfaces(0,colors.Count);
             mesh.SetColors(colors);
+            if(KitUV()!=null)mesh.SetUVs(0,kitUv);
             mesh.SetTriangles(indices,0,true);
         }
     }

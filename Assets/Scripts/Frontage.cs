@@ -108,12 +108,32 @@ namespace Haven
         readonly List<int> quotedLots=new(8);
         string frontageStop;
         readonly FrontageStudy frontStudy=new();
-        bool frontEnabled=true,studyingFront;
-        bool FollowRoad=>frontEnabled&&RowLots&&followRoad;
+        bool studyingFront,singleBend;
+        bool FollowRoad=>RowLots&&followRoad;
+        bool AlignedLot=>SingleLot && Zoned((Kind)tool) && !brushNext;
+        bool TryBend(){
+            if(!AlignedLot || anchor>=0&&anchor!=hover || tiles[hover].kind>=Kind.Homes)return false;
+            Curves.Frontage(tiles,hover,hover,frontage,frontCursor,frontCursor);
+            if(frontage.Count==0||!Curves.Curved(tiles[frontage[0].road]))return false;
+            var point=frontCursor??Pos(hover%N,hover/N);
+            if((frontage[0].edge-point).sqrMagnitude>24*24)return false;
+            singleBend=true;studyingFront=false;frontageStop=null;
+            frontParcels.Clear();frontArea=frontBays=0;
+            PreviewParcels(Choice());
+            return true;
+        }
+        Tile FrontPlan(){
+            var plan=Choice();
+            // Follow measures width along the curb, regardless of compass direction.
+            if(frontage.Count>0 && !Curves.Curved(tiles[frontage[0].road]) &&
+                Abs(frontage[0].outward.x)>.5f)
+                (plan.lotWidth,plan.lotDepth)=(plan.lotDepth,plan.lotWidth);
+            return plan;
+        }
         bool measureReplay;
         Vector3? frontPress,frontCursor;
         bool MoveFrontPointer(Vector3 mouse){
-            if(!FollowRoad||diagnostic||hover<0){
+            if(!(FollowRoad||AlignedLot||FreeLot)||diagnostic||hover<0){
                 if(!FollowRoad||anchor<0)frontPress=null;
                 frontCursor=null;return false;
             }
@@ -136,14 +156,14 @@ namespace Haven
         void PreviewFront(Tile plan){
             frontLots.Clear();frontageStop=null;frontParcels.Clear();frontArea=frontBays=0;
             Curves.Frontage(tiles,anchor>=0?anchor:hover,hover,frontage,anchor>=0?frontPress:frontCursor,frontCursor);
+            plan=FrontPlan();
             studyingFront=StudyKey;
             if(studyingFront){
                 // Study an offset over the same road. No ownership, price or
                 // placement preview can survive a mouse-up in measure mode.
                 int start=anchor>=0?anchor:hover;
                 if(frontage.Count<2){problem="Drag along a road to measure a strip";return;}
-                var normal=frontage[0].outward;
-                float depth=16*(!Curves.Curved(tiles[frontage[0].road])&&Abs(normal.x)>Abs(normal.z)?plan.Width:plan.Depth);
+                float depth=16*plan.Depth;
                 if(!frontStudy.Measure(start,frontage,frontage.Count-1,depth)){
                     problem="Try a shorter or shallower strip";return;
                 }
@@ -199,7 +219,7 @@ namespace Haven
             return brush.Count+(brush.Count==1?" site":" sites")+(frontArea>0?$"   ·   {frontArea:N0} m²":"")+"   ·   $"+price.ToString("N0")+reason;
         }
         bool RevalidateFront(){
-            if(studyingFront||StudyKey){Notify("Measurement only. Release Shift to place lots.");return false;}
+            if(FollowRoad&&(studyingFront||StudyKey)){Notify("Measurement only. Release Shift to place lots.");return false;}
             int oldPrice=price;
             quotedLots.Clear();quotedLots.AddRange(brush);
             quotedParcels.Clear();quotedParcels.AddRange(frontParcels);

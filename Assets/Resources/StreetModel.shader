@@ -6,6 +6,7 @@ Properties {
     _Render ("Wall detail", 2D)="gray"{}
     _Kind ("Vehicle, resident, building", Float)=0
     _Height ("Height", Float)=1
+    _KitLayer ("Fleet atlas", Float)=0
     _Delivery ("Delivery paint", Float)=0
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
     _Bones ("Joint palette",2D)="black"{}
@@ -35,7 +36,8 @@ SubShader {
     }
     #endif
     float4 _Stride;
-    float _Height, _Kind, _Studio, _Delivery;
+    float _Height, _Kind, _Studio, _Delivery, _KitLayer;
+    UNITY_DECLARE_TEX2DARRAY(_CityKits);
 
     #if defined(HAVEN_RIG) || defined(HAVEN_CAR)
     sampler2D _Bones;
@@ -177,6 +179,14 @@ SubShader {
             }
             #endif
             half4 packed=tex2D(_SurfaceMap,i.uv);
+            #ifdef HAVEN_CAR
+            UNITY_BRANCH if(_KitLayer>.5){
+                half4 kit=UNITY_SAMPLE_TEX2DARRAY(_CityKits,float3(i.uv,_KitLayer-1));
+                base=kit.rgb;
+                i.proxy.y*=saturate(kit.a*3);
+                packed=half4(.5,.5,.32,.17);
+            }
+            #endif
             half2 xy=(packed.rg*2-1)*.82h;
             half3 n=normalize(i.n*sqrt(saturate(1-dot(xy,xy)))+i.t.xyz*xy.x+cross(i.n,i.t.xyz)*i.t.w*xy.y);
             half3 view=normalize(_WorldSpaceCameraPos.xyz-i.wp);

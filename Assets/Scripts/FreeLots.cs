@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using static Haven.Grid;
+using static Haven.FrontageStudy;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    internal sealed partial class CurveParcel
+    {
+        public bool free;
+        [NonSerialized] internal int winding;
+        [NonSerialized] internal List<Vector3Int> triangles;
+        internal const int MaxCorners=24;
+
+        // Clip ears in integer centimetres. Both the ground mesh and the
+        // ownership test use these triangles, including around reentrant corners.
+        bool Triangulate(){
+            long area=0;
+            var ids=new List<int>(ring.Length);
+            for(int i=0;i<ring.Length;i++){
+                ids.Add(i);
+                var u=ring[i];var v=ring[(i+1)%ring.Length];
+                if((u-v).sqrMagnitude<10000 || Cross(u,v,ring[(i+2)%ring.Length])==0)return false;
+                area+=Cross(ring[0],u,v);
+            }
+            winding=Math.Sign(area);
+            if(winding<0)ids.Reverse();
+            triangles=new(ring.Length-2);
+            while(ids.Count>2){
+                int count=ids.Count;
+                for(int i=0;i<count;i++){
+                    int l=ids[(i+count-1)%count],m=ids[i],r=ids[(i+1)%count];
+                    var a=ring[l];var b=ring[m];var c=ring[r];
+                    if(Cross(a,b,c)<=0)continue;
+                    bool clear=true;
+                    foreach(int j in ids){
+                        if(j==l||j==m||j==r)continue;
+                        var q=ring[j];
+                        if(Cross(a,b,q)>=0&&Cross(b,c,q)>=0&&Cross(c,a,q)>=0){clear=false;break;}
+                    }
+                    if(!clear)continue;
+                    triangles.Add(new(l,m,r));ids.RemoveAt(i);break;
+                }
+                if(ids.Count==count)return false;
+            }
+            return true;
+        }
+
+        internal bool Contains(Vector3 point){
+            var q=Cm(point);
+            foreach(var f in triangles)
+                if(Cross(ring[f.x],ring[f.y],q)>=0&&Cross(ring[f.y],ring[f.z],q)>=0&&
+                    Cross(ring[f.z],ring[f.x],q)>=0)return true;
+            return false;
+        }
+
+        internal bool NearEdge(Vector3 point,float distance){
+            for(int i=0;i<ring.Length;i++){
+                Vector3 start=Point(i),edge=Point((i+1)%ring.Length)-start;
+                Vector3 d=point-start;
+                if((d-edge*Clamp01(Vector3.Dot(d,edge)/edge.sqrMagnitude)).sqrMagnitude<distance*distance)return true;
+            }
+            return false;
+        }
+
+        internal string SurveyShape(){
+            if(ring==null||ring.Length<4||ring.Length>MaxCorners)return "Use 4–24 corners";
+            var survey=new FrontageStudy();
+            survey.ring.AddRange(ring);
+            if(!survey.Simple())return "Keep the outline on land without crossing edges";
+            var lo=ring[0];var hi=lo;
+            foreach(var v in ring){lo=Vector2Int.Min(lo,v);hi=Vector2Int.Max(hi,v);}
+            if(hi.x-lo.x>14400||hi.y-lo.y>14400)return "Keep the site within 144 m on each axis";
+            if(!Triangulate())return "Move a corner away from the adjacent edge";
+
+            // The first side is the frontage. At each candidate depth, project
+            // boundary segments onto it. Unobstructed spans can fit a rectangular
+            // building and parking court without paving across a notch.
+            Vector3 axis=(Point(1)-Point(0)).normalized;
+            Vector3 back=new Vector3(-axis.z,0,axis.x)*winding;
+            float half=Min(49,Vector3.Distance(Point(1),Point(0))*.5f);
+            var local=new Vector2[ring.Length];
+            for(int i=0;i<ring.Length;i++){
+                var delta=Point(i)-Portal;
+                local[i]=new Vector2(Vector3.Dot(delta,axis),Vector3.Dot(delta,back));
+            }
+            local[0].y=local[1].y=0;
+            var spans=new List<Vector2>(ring.Length);
+            float width=0,length=0,offset=0;
+            for(int run=12;run<=98;run++){
+                spans.Clear();
+                for(int i=1;i<local.Length;i++){
+                    var a=local[i];var b=local[(i+1)%local.Length];
+                    if(a.y>b.y)(a,b)=(b,a);
+                    if(b.y<0||a.y>run)continue;
+                    float u=a.y<0?Lerp(a.x,b.x,InverseLerp(a.y,b.y,0)):a.x;
+                    float v=b.y>run?Lerp(a.x,b.x,InverseLerp(a.y,b.y,run)):b.x;
+                    spans.Add(new(Min(u,v),Max(u,v)));
+                }
+                spans.Add(new(half,half));
+                spans.Sort((a,b)=>a.x.CompareTo(b.x));
+                float left=-half;
+                foreach(var s in spans){
+                    // One metre on all sides covers rounding yaw to a degree.
+                    float w=Min(half,s.x)-left-2;
+                    if(w>=10 && w*(run-2)>width*length){
+                        width=w;length=run-2;offset=left+1+w*.5f;
+                    }
+                    left=Max(left,s.y);
+                }
+            }
+            if(width==0)return "Leave a clear 12 × 12 m area behind the first edge";
+            frame=Portal+axis*offset+back*(length*.5f+1);
+            fit=new ParcelFit{span=(ushort)FloorToInt(width*100),run=(ushort)FloorToInt(length*100),
+                yaw=(short)RoundToInt(Atan2(back.x,back.z)*Rad2Deg),street=street,area=(ushort)RoundToInt((float)survey.Area())};
+            return IndexCells((lo.x+800)/1600,(hi.x+800)/1600,(lo.y+800)/1600,(hi.y+800)/1600)?null:"No usable ground";
+        }
+    }
+
+    public static partial class Curves
+    {
+        // Only the front edge grants access. An unrelated road behind the
+        // building must not take over when its original street is removed.
+        internal static bool AttachShape(Tile[] map,CurveParcel p){
+            Vector3 door=p.Portal;
+            Vector3 outside=Quaternion.Euler(0,p.fit.yaw,0)*Vector3.back;
+            int x=RoundToInt(door.x/Size),z=RoundToInt(door.z/Size);
+            float best=float.MaxValue;
+            for(int j=Max(0,z-2);j<=Min(N-1,z+2);j++)
+            for(int i=Max(0,x-2);i<=Min(N-1,x+2);i++){
+                int id=Index(i,j);
+                ref var t=ref map[id];
+                if(t.kind!=Kind.Road||t.land!=Land.Plain||t.mapped)continue;
+                var delta=Center(map,id)-door;
+                float depth=Vector3.Dot(delta,outside);
+                if(depth<5||depth>22||delta.sqrMagnitude-depth*depth>12*12||delta.sqrMagnitude>=best)continue;
+                best=delta.sqrMagnitude;
+                p.street=p.fit.street=id;
+                p.a=t.curveA;p.c=t.curveC;p.b=t.curveB;
+            }
+            return best<float.MaxValue;
+        }
+
+        static CurveParcel RestoreShape(CurveParcel saved,Tile[] map){
+            if((uint)saved.street>=Count||(uint)saved.address>=Count||
+               saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
+               (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.a==saved.c||saved.b==saved.c)||
+               (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
+            var p=new CurveParcel{free=true,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
+            if(p.SurveyShape()!=null||!p.cells.Contains(saved.address)||
+               (p.Portal-GridPoint(p.street)).sqrMagnitude>42*42)return null;
+            var road=map[p.street];
+            if(road.kind==Kind.Road && (p.Parent(road)||!Curved(road)&&p.a==p.b)){
+                var delta=Center(map,p.street)-p.Portal;
+                float depth=Vector3.Dot(delta,Quaternion.Euler(0,p.fit.yaw,0)*Vector3.back);
+                if(depth<5||depth>22||delta.sqrMagnitude-depth*depth>144)return null;
+            }
+            p.Assign(saved.address);
+            return p;
+        }
+    }
+
+    public sealed partial class Mayor
+    {
+        bool freeShape;
+        bool FreeLot=>freeShape&&ChooseType&&Zoned((Kind)tool);
+        readonly List<Vector2Int> corners=new(CurveParcel.MaxCorners);
+        readonly FrontageStudy outline=new();
+
+        Vector2Int Corner(){
+            Vector3 p=frontCursor??Pos(hover%N,hover/N);
+            // Catch shared tile edges and corners without forcing a grid.
+            float Snap(float x){
+                float edge=Round((x+8)/16)*16-8;
+                return Abs(edge-x)<=1?edge:x;
+            }
+            p.x=Snap(p.x);p.z=Snap(p.z);
+            if(corners.Count>0 && Vector3.Distance(p,Position(corners[0]))<=Clamp(distance*.023f,2,6))return corners[0];
+            return Cm(p);
+        }
+
+        bool Closing=>hover>=0&&corners.Count>=4&&Corner()==corners[0];
+        string ShapeHint(){
+            if(Closing)return problem??$"Close and buy   ·   ${price:N0}";
+            if(corners.Count==0)return "Start beside a street";
+            if(corners.Count==1)return "Mark the other end of the street edge";
+            return corners.Count<4?"Add a corner":"Add a corner or click the first to finish";
+        }
+        void UndoCorner(){
+            if(corners.Count>0)corners.RemoveAt(corners.Count-1);
+            Preview();
+        }
+        void ClickCorner(){
+            if(hover<0)return;
+            if(!Closing){
+                var point=Corner();
+                if(corners.Contains(point)){Notify("Mark at least four distinct corners");return;}
+                if(corners.Count>=CurveParcel.MaxCorners){Notify("Click the first corner to close the lot");return;}
+                corners.Add(point);Preview();return;
+            }
+            Preview();
+            if(problem!=null||frontParcels.Count!=1){Notify(problem??"Check the outline");return;}
+            corners.Clear();
+            BuildRow();
+        }
+
+        void PreviewShape(){
+            frontParcels.Clear();frontArea=frontBays=0;
+            var ring=outline.ring;
+            ring.Clear();ring.AddRange(corners);
+            if(hover>=0 && !Closing && ring.Count<CurveParcel.MaxCorners){
+                var cursor=Corner();
+                if(ring.Count==0||cursor!=ring[ring.Count-1])ring.Add(cursor);
+            }
+            if(ring.Count==0)return;
+            outline.door=ring[0];
+            var plan=Choice();
+            if(ring.Count>=4){
+                var p=new CurveParcel{free=true,ring=ring.ToArray()};
+                problem=p.SurveyShape();
+                if(problem==null&&!Curves.AttachShape(tiles,p))problem="Put the first edge next to a street";
+                if(problem==null)problem=AllocateParcel(p,ParcelBook.For(tiles));
+                if(problem==null){
+                    var model=p.Plan(plan);
+                    frontParcels.Add(p);brush.Add(p.address);
+                    frontArea=p.fit.area;
+                    frontBays=ParkingRows.Count(model.wings.site,p.fit.Width,p.fit.Depth);
+                    price=Catalog.Price(model);
+                    if(price>wallet.Money)problem="Insufficient funds";
+                    view.ShowPlan(default,plan,pinInk,parcels:frontParcels);
+                    return;
+                }
+            }
+            view.ShowPlan(default,plan,pinInk,study:outline);
+        }
+
+        void CornerHandles(){
+            if(Event.current.type!=EventType.Repaint)return;
+            for(int i=0;i<corners.Count;i++){
+                var p=cam.WorldToScreenPoint(Position(corners[i]));
+                if(p.z<=0)continue;
+                float x=p.x/scale,y=H-p.y/scale,r=i==0?9:5;
+                Fill(R(x-r-2,y-r-2,2*r+4,2*r+4),Ink,r+2);
+                Fill(R(x-r,y-r,2*r,2*r),i==0?Gold:Mint,r);
+                if(i==0)Fill(R(x-4,y-4,8,8),Ink,4);
+            }
+        }
+    }
+}

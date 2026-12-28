@@ -21,7 +21,7 @@ namespace Haven
             g.Beam(a,b,w,ink);g.Beam(b,c,w,ink);g.Beam(c,d,w,ink);g.Beam(d,e,w,ink);
         }
 
-        public static void Entrance(Geo g,Color32 color,bool corner,Color32 secondary)
+        public static void Entrance(Geo g,Color32 color,bool corner,Color32 secondary,string symbol=null)
         {
             color.a=75;
             float d=corner?1.39f:2.47f;
@@ -58,7 +58,9 @@ namespace Haven
             g.Box(0,4.21f,-.47f,2.07f,1.81f,.26f,Navy);
             for(int s=-1;s<=1;s+=2){
                 g.Box(0,4.21f,-.47f+.14f*s,1.90f,1.63f,.04f,color);
-                Letter(g,new Vector3(0,4.21f,-.47f+s*.219f),.525f,White);
+                var face=new Vector3(0,4.21f,-.47f+s*.219f);
+                if(symbol==null)Letter(g,face,.525f,White);
+                else MetroDisplay.Text(g,face,Vector3.left*s,.17f,symbol,White);
             }
             if(secondary.a>0){
                 secondary.a=61;
@@ -150,7 +152,7 @@ namespace Haven
             g.Box(0,3.45f,0,2.47f,.14f,1.39f,trim);
         }
 
-        public static void Badge(Geo g,Color32 tint)
+        public static void Badge(Geo g,Color32 tint,string symbol=null)
         {
             void Disc(float r,float z,Color32 c){
                 Vector3 center=new Vector3(0,0,z),last=center+Vector3.up*r;
@@ -164,7 +166,8 @@ namespace Haven
             Disc(1,0,C(0x102435,255));
             Disc(.91f,-.018f,White);
             Disc(.79f,-.039f,tint);
-            Letter(g,Vector3.back*.11f,.405f,C(0x11273c,255));
+            if(symbol==null)Letter(g,Vector3.back*.11f,.405f,C(0x11273c,255));
+            else MetroDisplay.Text(g,Vector3.back*.11f,Vector3.right,.155f,symbol,White);
         }
     }
 }

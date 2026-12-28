@@ -63,7 +63,7 @@ namespace Haven
         void Pose(Tile tile,int seed,int turns,int yaw)
         {
             geo.Clear();
-            float w=tile.Width*16,d=tile.Depth*16;
+            float w=tile.SiteWidth(0),d=tile.SiteDepth(0);
             geo.Box(0,-.42f,0,w-.02f,.83f,d-.02f,Geo.C(0x91a095));
             geo.Box(0,-.82f,0,w-.61f,.26f,d-.61f,Geo.C(0x506977));
             geo.yaw=yaw;
@@ -73,8 +73,10 @@ namespace Haven
                 geo.origin=Quaternion.Euler(0,yaw,0)*Architecture.RotorHub(tile,yaw);
                 Architecture.Rotor(geo);
             }
+            FrameGeometry(turns);
+        }
+        void FrameGeometry(int turns){
             geo.Write(geometry);
-
             // Frame the exact projected silhouette, including blades and spires.
             float pitch=Mathf.Lerp(36,26,Mathf.InverseLerp(8,34,geometry.bounds.size.y));
             Quaternion rotation=Quaternion.Euler(pitch,-32+turns*45,0);
@@ -85,6 +87,23 @@ namespace Haven
             lens.orthographicSize=1.065f*Mathf.Max(bounds.extents.y,bounds.extents.x/lens.aspect);
             var center=Studio+rotation*bounds.center;
             lens.transform.SetPositionAndRotation(center-rotation*Vector3.forward*145,rotation);
+        }
+
+        internal Texture Furniture(byte edge){
+            int key=0x620000+edge;
+            if(!cache.TryGetValue(key,out var target)){
+                target=new RenderTexture(164,154,24,RenderTextureFormat.ARGB32){
+                    name="Pavement "+edge,useMipMap=true,autoGenerateMips=true,
+                    filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
+                cache.Add(key,target);
+            }
+            if(target.IsCreated())return target;
+            target.Create();
+            geo.Clear();geo.low=false;geo.yaw=90;
+            if(edge==Streets.Trees)MappedArt.TreeBed(geo,Vector3.zero,5.5f,4.57f,214);
+            else Streets.StreetItem(geo,edge,Vector3.zero,214);
+            FrameGeometry(0);Render(target);
+            return target;
         }
 
         public Texture StreetIcon(int style,bool vehicle=false)
@@ -98,7 +117,7 @@ namespace Haven
             }
             if(target.IsCreated())return target;
             target.Create();
-            var asset=streetLibrary[(vehicle?0:8)+style];
+            var asset=vehicle&&style>=8?streetLibrary.Fleet(style-8):streetLibrary[(vehicle?0:8)+style];
             float height=asset.near.bounds.max.y;
             var pose=Quaternion.Euler(vehicle?19:6,vehicle?141:162,0);
             lens.orthographicSize=vehicle?(style>=6?2.7f:2.29f):height*.229f;
@@ -148,12 +167,13 @@ namespace Haven
         // All construction previews share one reusable target. A new model is drawn
         // only on a change of design, construction day or camera angle.
         RenderTexture study;
+        internal string StudyKit{get;private set;}
         int lastStudy=-1;
         public Texture Study(Tile t,int turns,int seed=-1,int yaw=0)
         {
             if(seed<0)seed=SampleSeed(t.kind,t.design);
             int key=HashCode.Combine(t.kind,t.design,t.income,t.level,t.build,turns,yaw,
-                HashCode.Combine(t.Width,t.Depth,t.layout,t.quality,seed,t.wings.Key,t.style.Key));
+                HashCode.Combine(t.SiteWidth(0),t.SiteDepth(0),t.layout,t.quality,seed,t.wings.Key,t.style.Key,t.parcel.Active));
             if(study==null)
                 study=new RenderTexture(Width*2,Height*2,24,RenderTextureFormat.ARGB32) {
                     name="Construction preview",useMipMap=true,autoGenerateMips=true,
@@ -162,6 +182,7 @@ namespace Haven
             if(lastStudy==key&&study.IsCreated())return study;
             if(!study.IsCreated())study.Create();
             Pose(t,seed,turns,yaw);
+            StudyKit=geo.buildingKit;
             Render(study);
             lastStudy=key;
             return study;

@@ -16,7 +16,7 @@ namespace Haven
             return Lerp(line.costs[j],line.costs[j+1],line.route[j].arrival);
         }
 
-        ServicePattern Timetable(int line,FlowBuffers scratch)
+        ServicePattern Timetable(int line)
         {
             if((uint)line>=LineCount || !Lines[line].Active)return null;
             var l=Lines[line];
@@ -35,20 +35,16 @@ namespace Haven
             float period=Max(dwell+.12f*n,Clamp(dwell+.12f*n+length/122f,2.1f*standard,6*standard));
             var table=new ServicePattern(l.stops,l.Fleet,Seats,true,period);
             float scale=Max(0,period-dwell-.12f*n)/length;
-            l.Riders=0;
-            int first=line*MaxStops*MaxStops;
             for(int j=0;j<n;j++){
                 table.dwell[j]=j==0?.51f:.36f;
                 if(j>0)table.arrival[j]=table.arrival[j-1]+table.dwell[j-1]+.12f+
                     (StopCost(l,j)-StopCost(l,j-1))*scale;
-                for(int k=0;k<n;k++)l.Riders+=sim.BusTrips[first+j*MaxStops+k];
             }
-            PlanFlow(line,l,table,scratch);
             l.pattern=table;
             return table;
         }
 
-        internal void Dispatch(int line,ServicePattern table,float minute)
+        internal void Dispatch(int line,ServicePattern table)
         {
             if((uint)line>=LineCount||table==null)return;
             var l=Lines[line];
@@ -60,7 +56,7 @@ namespace Haven
             l.daily[l.date%30]=l.Boarded;
             for(int j=0;j<table.waiting.Length;j++)l.Waiting+=table.waiting[j];
             for(int k=0;k<table.fleet;k++){
-                var pose=l.poses[k]=PoseAt(l,table,k,minute);
+                var pose=l.poses[k];
                 var coach=l.vehicles[k];
                 coach.leg=pose.leg;coach.t=pose.t;
                 coach.load=table.load[k];

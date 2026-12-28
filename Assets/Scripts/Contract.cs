@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Haven
 {
-    public enum Kind : byte { Empty, Road, Homes, Shops, Industry, Park, Power, Water, School, Clinic, Parking, Offices }
+    public enum Kind : byte { Empty, Road, Homes, Shops, Industry, Park, Power, Water, School, Clinic, Parking, Offices, Waste=14, Police, Fire } // Tool ids 12 and 13 are parking and curves.
     public enum Land : byte { Plain, Sea, Ridge }
 
     [System.Serializable]
@@ -17,6 +17,8 @@ namespace Haven
         public int value, traffic, pollution, mood; // 0..100
         public bool connected, power, water, health, education, park;
         public int group;
+        // Recomputed after hiring. Each channel counts demand met, or load at the provider.
+        [System.NonSerialized] public Unity.Mathematics.int3 coverage;
         public int busMask, riders, metroMask, jobs;
         public bool metroStop;
         public ushort junction; // Two bits per approach, plus a switch retaining signs under lights.

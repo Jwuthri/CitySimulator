@@ -25,18 +25,18 @@ namespace Haven
     // Stations run from A to B in millionths of the original quadratic.
     // The ring follows the sidewalk, then returns along the rear boundary.
     [Serializable]
-    internal sealed class CurveParcel
+    internal sealed partial class CurveParcel
     {
         public int address,street,a,c,b,side,from,to,depth;
         public Vector2Int[] ring;
         [NonSerialized] internal ParcelFit fit;
         [NonSerialized] internal readonly List<int> cells=new();
-        internal int Last=>ring.Length/2-1;
+        internal int Last=>free?1:ring.Length/2-1;
         internal Vector3 Point(int i)=>new(ring[i].x*.01f,0,ring[i].y*.01f);
-        internal Vector3 Portal=>Point(Last/2);
+        internal Vector3 Portal=>free?(Point(0)+Point(1))*.5f:Point(Last/2);
         internal bool Parent(in Tile t)=>Curves.Curved(t)&&t.curveA==a&&t.curveC==c&&t.curveB==b;
         internal bool SameQuote(CurveParcel p){
-            if(address!=p.address||street!=p.street||a!=p.a||b!=p.b||c!=p.c||side!=p.side||
+            if(free!=p.free||address!=p.address||street!=p.street||a!=p.a||b!=p.b||c!=p.c||side!=p.side||
                from!=p.from||to!=p.to||depth!=p.depth||ring.Length!=p.ring.Length)return false;
             for(int i=0;i<ring.Length;i++)if(ring[i]!=p.ring[i])return false;
             return true;
@@ -61,17 +61,24 @@ namespace Haven
                 k*Cross(a,b,r)<=0&&k*Cross(a,b,s)<=0;
             bool Separated(in Strip t){
                 int k=Math.Sign(Cross(p,q,r));
-                return t.Outside(p,q,k)||t.Outside(q,r,k)||t.Outside(r,s,k)||t.Outside(s,p,k);
+                return t.Outside(p,q,k)||t.Outside(q,r,k)||r!=s&&t.Outside(r,s,k)||t.Outside(s,p,k);
             }
             internal bool Overlaps(in Strip t)=>!Separated(t)&&!t.Separated(this);
         }
-        Strip Band(int i)=>new(ring[i],ring[i+1],ring[ring.Length-i-2],ring[ring.Length-i-1]);
+        int Pieces=>free?triangles.Count:Last;
+        Strip Band(int i){
+            if(free){
+                var face=triangles[i];
+                return new Strip(ring[face.x],ring[face.y],ring[face.z],ring[face.z]);
+            }
+            return new Strip(ring[i],ring[i+1],ring[ring.Length-i-2],ring[ring.Length-i-1]);
+        }
         bool Intersects(in Strip t){
-            for(int i=0;i<Last;i++)if(Band(i).Overlaps(t))return true;
+            for(int i=0;i<Pieces;i++)if(Band(i).Overlaps(t))return true;
             return false;
         }
         internal bool Overlaps(CurveParcel other){
-            for(int i=0;i<other.Last;i++)if(Intersects(other.Band(i)))return true;
+            for(int i=0;i<other.Pieces;i++)if(Intersects(other.Band(i)))return true;
             return false;
         }
         internal bool Survey(FrontageStudy shape){
@@ -108,12 +115,15 @@ namespace Haven
             var center=anchor+right*((low+high)*.5f)+back*((front+rear)*.5f);
             fit=new ParcelFit{span=(ushort)width,run=(ushort)length,yaw=(short)yaw,
                 street=street,area=(ushort)RoundToInt((float)shape.Area())};
+            frame=center;
+            return IndexCells(x0,x1,z0,z1);
+        }
+        bool IndexCells(int x0,int x1,int z0,int z1){
             for(int z=z0;z<=Min(N-1,z1);z++)for(int x=x0;x<=Min(N-1,x1);x++){
                 int l=x*1600-800,m=z*1600-800;
                 if(Intersects(new Strip(new(l,m),new(l+1600,m),new(l+1600,m+1600),new(l,m+1600))))
                     cells.Add(Index(x,z));
             }
-            frame=center;
             return cells.Count>0;
         }
         [NonSerialized] internal Vector3 frame;

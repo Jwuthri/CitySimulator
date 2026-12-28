@@ -7,6 +7,88 @@ namespace Haven
 {
     public sealed partial class BusNetwork
     {
+#if UNITY_EDITOR
+        // Check the actual poses, independently of the scheduler's samples.
+        // Port Azure shares a stop at (58,54) before line 1 turns off line 2.
+        public void VerifyBusClearance(){
+            using var buffers=new FlowBuffers();
+            var tables=new ServicePattern[LineCount];
+            Timetables(tables,buffers);
+            int visits=0;
+            for(int i=0;i<LineCount;i++){
+                var l=Lines[i];if(!l.Active)continue;
+                foreach(int k in l.stopLeg){
+                    var leg=l.route[k];
+                    SampleLeg(leg,leg.arrival,Lane,out var center,out var dir);
+                    SampleCoach(leg,leg.arrival,out var curb,out var heading);
+                    float shift=Vector3.Dot(curb-center,Side(dir));
+                    if(shift<.2f)continue;
+                    if(shift>.51f||Vector3.Dot(heading,dir)<.999f)
+                        throw new System.InvalidOperationException("Bus not parallel with the curb");
+                    SampleCoach(leg,1,out var merged,out _);SampleLeg(leg,1,Lane,out var lane,out _);
+                    if((merged-lane).sqrMagnitude>.0001f)throw new System.InvalidOperationException("Bus did not merge");
+                    visits++;
+                }
+            }
+            if(visits==0)throw new System.InvalidOperationException("No usable bus bays");
+            CheckCoachBraking(tables);
+            var poses=new BusLine.CoachPose[LineCount*MaxFleet];
+            for(int tick=0;tick<7200;tick++){
+                float minute=tick/120f;
+                int count=0;
+                for(int line=0;line<LineCount;line++)
+                for(int v=0;v<Lines[line].Fleet;v++){
+                    var a=PoseAt(Lines[line],tables[line],v,minute);
+                    for(int j=0;j<count;j++){
+                        var b=poses[j];
+                        var d=a.position-b.position;
+                        if(d.sqrMagnitude>100)continue;
+                        float c=Abs(Vector3.Dot(a.forward,b.forward));
+                        float s=Abs(a.forward.x*b.forward.z-a.forward.z*b.forward.x);
+                        bool Clear(Vector3 f)=>Abs(Vector3.Dot(d,f))>=4.34f*(1+c)+1.31f*s||
+                            Abs(d.x*f.z-d.z*f.x)>=1.31f*(1+c)+4.34f*s;
+                        if(!Clear(a.forward)&&!Clear(b.forward))
+                            throw new System.InvalidOperationException($"Bus overlap at {minute:F3} min, {a.position} and {b.position}");
+                    }
+                    poses[count++]=a;
+                }
+            }
+        }
+        // Give a scheduled bus a new obstruction in its lane between two
+        // stops. It must wait without losing the run, then move off smoothly.
+        void CheckCoachBraking(ServicePattern[] tables){
+            for(int i=0;i<LineCount;i++){
+                var l=Lines[i];if(!l.Active)continue;
+                for(int k=1;k<300;k++){
+                    float minute=k/12f,dt=.2f/60;
+                    var a=PoseAt(l,tables[i],0,minute);
+                    var b=PoseAt(l,tables[i],0,minute+dt);
+                    if(a.speed<1||b.speed<1||Vector3.Dot(a.forward,b.forward)<.9999f)continue;
+                    var old=Street;var saved=l.poses[0];bool scheduled=l.scheduled;
+                    try{
+                        Street=new StreetIndex{Traffic=new TrafficProximity()};
+                        var car=new StreetActor{Kind=StreetKind.Driver,Id=18,Forward=a.forward,
+                            Position=a.position+a.forward*7.4f};
+                        l.scheduled=true;l.poses[0]=a;
+                        Street.Traffic.Add(car,0);
+                        float held=AdvanceCoach(i,tables[i],0,minute,dt,minute+dt);
+                        var p=l.poses[0];
+                        if(held!=minute||p.position!=a.position||p.speed!=0||p.hold!=TrafficHold.Queue)
+                            throw new System.InvalidOperationException("Bus entered a standing queue");
+                        Street.Traffic.Clear();
+                        float released=AdvanceCoach(i,tables[i],0,held,dt,minute+2*dt);
+                        if(released<=held||released>=minute+2*dt||l.poses[0].speed<=0)
+                            throw new System.InvalidOperationException("Bus did not resume with bounded catch-up");
+                    }finally{
+                        Street=old;l.poses[0]=saved;l.scheduled=scheduled;
+                    }
+                    return;
+                }
+            }
+            throw new System.InvalidOperationException("No scheduled bus moving on a straight segment");
+        }
+#endif
+
         // Exercise actual passenger service, including runs which wrap stop 0.
         internal bool CheckTraffic(out int key,out float at,out float leave,out Vector3 center)
         {

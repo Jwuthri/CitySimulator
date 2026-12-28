@@ -111,14 +111,14 @@ namespace Haven
         }
 
         // Tile.layout is zero on older roads, retaining their automatic edges.
-        internal const byte Trees=1,Parking=2;
+        internal const byte Trees=1,Parking=2,Benches=3,Lamps=4,Planters=5,Racks=6,Bins=7;
 
         // One parallel bay fits beside a straight two-lane street while
         // leaving a continuous footway. Direction is the car's heading.
-        internal static int CurbDirection(Tile[] map,int tile){
-            ref var t=ref map[tile];
+        internal static int CurbDirection(Tile[] map,int tile)=>CurbDirection(map,tile,map[tile]);
+        internal static int CurbDirection(Tile[] map,int tile,in Tile t){
             if(t.kind!=Kind.Road || t.design==5 || t.design==Catalog.Pedestrian || t.design==Catalog.OneWay ||
-               t.layout==Trees || t.design==Catalog.Avenue&&t.layout!=Parking || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
+               t.layout==Trees || t.layout>=Benches || t.design==Catalog.Avenue&&t.layout!=Parking || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
                t.metroStop || t.Median!=0 || Curves.Curved(t))return -1;
             int x=tile%Grid.N,z=tile/Grid.N,mask=Links(map,x,z);
             if(mask!=(N|S) && mask!=(E|W))return -1;
@@ -382,6 +382,13 @@ namespace Haven
                 offset=(key&1)==0?3.8f:-3.8f;
                 int bit=horizontal?(s==0?S:N):(s==0?E:W);
                 bool clear=(drives&bit)==0;
+                if(edge>=Benches){
+                    bed=hydrant=false;
+                    bench=clear&&edge==Benches;
+                    lamp=clear&&edge==Lamps&&s==0;
+                    planter=clear&&edge>=Planters;
+                    return;
+                }
                 bed=clear&&(edge==Trees||(key>>2)%6!=1);
                 bench=clear&&(key&3)==0;
                 lamp=clear&&s==0&&(key>>4)%3!=0;
@@ -408,7 +415,8 @@ namespace Haven
                 }
                 if(g.low) continue;
                 var at=new Vector3(6.64f,.055f,-offset);
-                if(props.bench)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);
+                if(edge>=Benches&&(props.bench||props.planter))StreetItem(g,edge,at,k);
+                else if(props.bench)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);
                 else if(props.planter&&(k>>12)%3==0)CycleStand(g,at);
                 else if(props.planter&&(k>>12)%3==1)SortingBins(g,at);
                 else if(props.planter){
@@ -423,6 +431,17 @@ namespace Haven
         }
 
         // All three treatments occupy the same .97 by 2.32 m planting bay.
+        internal static void StreetItem(Geo g,byte edge,Vector3 at,uint seed){
+            if(edge==Benches)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);
+            else if(edge==Lamps)Light(g,at.x,at.z);
+            else if(edge==Racks)CycleStand(g,at);
+            else if(edge==Bins)SortingBins(g,at);
+            else if(edge==Planters){
+                g.Box(at+Vector3.up*.2f,new Vector3(.91f,.4f,2.26f),Metal);
+                g.Box(at+Vector3.up*.405f,new Vector3(.97f,.06f,2.32f),C(0x515953));
+                MappedArt.HedgeRow(g,at+Vector3.up*.435f,.83f,.62f,2.17f,seed);
+            }
+        }
         // The pavement mask already reserves this strip for pedestrians and cars.
         static void CycleStand(Geo g,Vector3 p)
         {
@@ -453,6 +472,7 @@ namespace Haven
 
         internal static void Light(Geo g,float x,float z,int side=1)
         {
+            if(g.Prop("prop/Light_Normal",new Vector3(x,.056f,z),side==1?0:180,.51f,5.53f,.54f))return;
             // Cast shoe, tapered base and spun shaft share the street batch.
             g.Cylinder(new Vector3(x,.05f,z),.146f,.165f,C(0x333b40),8,.121f);
             g.Cylinder(new Vector3(x,.215f,z),.115f,.52f,Metal,8,.093f);

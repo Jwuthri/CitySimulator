@@ -19,7 +19,7 @@ namespace Haven
 
         internal readonly MetroProfile Profile;
 
-        public MetroTrack(CitySim sim,Vector3[] stops,int elevated)
+        public MetroTrack(CitySim sim,Vector3[] stops,int elevated,ParisRail.Segment[] alignment=null)
         {
             int n=stops.Length;
             Keys=new int[n];
@@ -44,20 +44,23 @@ namespace Haven
             for(int i=1;i<n;i++)
             {
                 var a=stops[i-1];var b=stops[i];
-                float d=Vector3.Distance(a,b);
-                // Smooth centripetal handles are limited beside short platforms.
-                float left=i==1?d:Min(d,Vector3.Distance(a,stops[i-2])*1.45f);
-                float right=i==n-1?d:Min(d,Vector3.Distance(b,stops[i+1])*1.45f);
-                var c=a+tangent[i-1]*(left/3f);
-                var e=b-tangent[i]*(right/3f);
-                int steps=Clamp(CeilToInt(d/4f),6,160);
-                for(int j=1;j<=steps;j++)
-                {
-                    float t=j/(float)steps, u=1-t;
-                    var p=a*(u*u*u)+c*(3*t*u*u)+e*(3*t*t*u)+b*(t*t*t);
-                    float segment=Vector3.Distance(path[path.Count-1],p);
-                    cumulative.Add(cumulative[cumulative.Count-1]+segment);
-                    path.Add(p);
+                if(alignment!=null)alignment[i-1].Append(a,b,path,cumulative);
+                else{
+                    float d=Vector3.Distance(a,b);
+                    // Smooth centripetal handles are limited beside short platforms.
+                    float left=i==1?d:Min(d,Vector3.Distance(a,stops[i-2])*1.45f);
+                    float right=i==n-1?d:Min(d,Vector3.Distance(b,stops[i+1])*1.45f);
+                    var c=a+tangent[i-1]*(left/3f);
+                    var e=b-tangent[i]*(right/3f);
+                    int steps=Clamp(CeilToInt(d/4f),6,160);
+                    for(int j=1;j<=steps;j++)
+                    {
+                        float t=j/(float)steps, u=1-t;
+                        var p=a*(u*u*u)+c*(3*t*u*u)+e*(3*t*t*u)+b*(t*t*t);
+                        float segment=Vector3.Distance(path[path.Count-1],p);
+                        cumulative.Add(cumulative[cumulative.Count-1]+segment);
+                        path.Add(p);
+                    }
                 }
                 Keys[i]=path.Count-1;
                 Station[i]=cumulative[Keys[i]];

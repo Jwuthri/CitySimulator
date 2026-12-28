@@ -244,7 +244,7 @@ namespace Haven
             float slide=SmoothStep(.267f,.784f,opening);
             for(int pair=-1;pair<=1;pair+=2)
             {
-                Vector3 center=p+side*1.278f+forward*(pair>0 ? BusArt.FrontDoor : -1.36f);
+                Vector3 center=p+side*1.278f+forward*(pair>0 ? BusArt.FrontDoor : BusArt.RearDoor);
                 panels[count++]=Matrix4x4.TRS(center+forward*slide,rot,Vector3.one);
                 panels[count++]=Matrix4x4.TRS(center-forward*slide,rot,Vector3.one);
             }
@@ -327,10 +327,14 @@ namespace Haven
                         ref var pose=ref line.poses[v];
                         p=pose.position;forward=pose.forward;speed=pose.speed;
                     }else{
-                        SampleLeg(leg,bus.t,Lane,out p,out forward);
+                        SampleCoach(leg,bus.t,out p,out forward);
                         speed=bus.dwell>0?0:1;
                     }
                     if(!GeometryUtility.TestPlanesAABB(planes,new Bounds(p,Vector3.one*10)))continue;
+                    // A short mapped turnaround can yield an undefined heading.
+                    // Fall back to the leg direction before batching the coach and its doors.
+                    if(!float.IsFinite(p.sqrMagnitude))p=Curves.Center(tiles,leg.tile);
+                    if(!float.IsFinite(forward.sqrMagnitude)||forward.sqrMagnitude<.0001f)forward=Axis(leg.enter);
                     var rot=Quaternion.LookRotation(forward);
                     var matrix=Matrix4x4.TRS(p,rot,Vector3.one);
                     float distanceSq=(p-eye).sqrMagnitude;

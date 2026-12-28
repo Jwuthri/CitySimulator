@@ -48,8 +48,8 @@ namespace Haven
             for(int n=Passengers.M;n<Passengers.S&&n<services.Length;n++){
                 var line=services[n];
                 if(line.fleet==0)continue;
-                int a=(access[c.Home*MetroNetwork.LineCount+n-Passengers.M]&524287)-1;
-                int b=(access[trip.lot*MetroNetwork.LineCount+n-Passengers.M]&524287)-1;
+                int a=(access[c.Home*(access.Length/(size*size))+n-Passengers.M]&524287)-1;
+                int b=(access[trip.lot*(access.Length/(size*size))+n-Passengers.M]&524287)-1;
                 if(a<0||b<0||a==b)continue;
                 Stops(line,a,b,out int from,out int to);
                 if(Blocks(c.Home,a)+Blocks(trip.lot,b)>=Blocks(c.Home,trip.lot))continue;

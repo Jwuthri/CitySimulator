@@ -60,6 +60,14 @@ namespace Haven
         [MenuItem("Tidehaven/Verify housing market")]
         public static void Run()
         {
+            var scores=new CityScores{Education=60,Health=50};
+            Check(scores.Qualifies(2,10000,499,1000),"Balanced second star");
+            Check(!scores.Qualifies(2,9999,499,1000) && !scores.Qualifies(2,10000,500,1000) &&
+                !scores.Qualifies(2,10000,0,0),"Population and strict debt ceiling");
+            scores.Health--;
+            Check(!scores.Qualifies(2,10000,0,1000),"Health gate");
+            scores.Health++;scores.Education--;
+            Check(!scores.Qualifies(2,10000,0,1000),"Education gate");
             TreasuryChecks();
             CheckMoving();
             CitySim.CheckHousingTerms();
@@ -177,6 +185,7 @@ namespace Haven
             sim.SetTax(4,17);
             for(int i=0;i<30;i++)sim.Step();
             sim.Refresh();
+            Check(state.ScoreHistory?.Length==1,"One city score per completed month");
             Check(state.Debt==48000 && state.Money==47750,"One month of principal and interest");
             var saved=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState()));
             Check(saved.Rates.Offices==17 && saved.Rates.Shops==20 && saved.RepayPercent==4 &&
