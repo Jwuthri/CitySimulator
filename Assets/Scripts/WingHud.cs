@@ -145,14 +145,14 @@ namespace Haven
         }
         void WingControls(float x,float y){
             Txt(R(x,y,110,30),"Site plan",15,White,true);
-            Txt(R(x+91,y,125,30),draft.Dimensions+" tiles",14,Muted);
+            Txt(R(x+91,y,125,30),DesignTile.parcel.Active?DesignTile.LandSize:draft.Dimensions+" tiles",14,Muted);
             void Turn(int direction){
                 var before=Design;
                 draftTurns=(byte)((draftTurns+direction+4)%4);
                 RememberDesign(before);DisplayDesign();FitDesign();
             }
-            if(Sym(R(x+230,y-3,36,34),26,"Rotate building left"))Turn(-1);
-            if(Sym(R(x+275,y-3,36,34),36,"Rotate building right"))Turn(1);
+            if(!DesignTile.parcel.Active&&Sym(R(x+230,y-3,36,34),26,"Rotate building left"))Turn(-1);
+            if(!DesignTile.parcel.Active&&Sym(R(x+275,y-3,36,34),36,"Rotate building right"))Turn(1);
             PlanDiagram(x,y+36);
             y+=245;
             for(int i=0;i<draftWings.Count;i++){

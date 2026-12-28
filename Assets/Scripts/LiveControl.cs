@@ -167,6 +167,7 @@ namespace Haven
                     var issue=rail.Check(r.line,lot,out cost);
                     CheckLive(issue==null,issue);
                     CheckLive(cost<=wallet.Money,"Insufficient funds.");
+                    CheckMayorPrice(r,cost);
                     if(!r.preview){
                         var before=rail.Snapshot();
                         issue=rail.Change(r.line,lot,out cost);
@@ -177,14 +178,15 @@ namespace Haven
                 case "build":
                     int kind=Array.IndexOf(new[]{"","road","homes","shops","industry","park","power","water","school","clinic","parking","offices"},r.option);
                     CheckLive(kind>0,"Unknown construction type.");
-                    bool painting=paintLots;
+                    bool painting=paintLots,rows=rowLots;
                     try{
-                        paintLots=false;PickTool(kind==10?12:kind);hover=lot;Preview();
+                        rowLots=paintLots=false;PickTool(kind==10?12:kind);hover=lot;Preview();
                         CheckLive(problem==null&&brush.Count>0,problem??"Invalid placement.");
                         cost=price;
+                        CheckMayorPrice(r,cost);
                         if(SingleLot)lot=previewLot.Address;
                         if(!r.preview)Commit();
-                    }finally{paintLots=painting;PickTool(0);}
+                    }finally{rowLots=rows;paintLots=painting;PickTool(0);}
                     message=r.option+" at "+lot;break;
                 case "save":
                     FinishSave();WriteSave(FileName(),SnapshotNow());message="Saved Agent.tide";break;

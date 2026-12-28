@@ -42,7 +42,7 @@ namespace Haven
             if(elapsed<=dwell)
             {
                 station=stop;
-                float blend=Clamp01(Min(elapsed,dwell-elapsed)/(dwell*.18f));
+                float blend=Clamp01(Min(elapsed,dwell-elapsed)/(dwell*.07f));
                 doors=blend*blend*(3-2*blend);
                 return distance[stop];
             }
@@ -127,7 +127,7 @@ namespace Haven
             seat=Clamp(seat,0,table.seats-1);
             int coach=table.seats==54?0:seat/54-1;
             var p=MetroCoach(track,m,sign,coach,out var forward);
-            return ShuttleClock.Places(p,forward,seat,54,2.78f,1.55f,.8f,3.6f-track.Lane(m),sign);
+            return ShuttleClock.Places(p,forward,seat,54,2.78f,1.55f,.8f,track.Lane(m)<.01f?1.27f:1.17f,sign);
         }
     }
 
@@ -227,7 +227,7 @@ namespace Haven
             seat=Clamp(seat,0,t.seats-1);
             int seats=line<Modes?54:61;
             Vector3 p=CoachCenter(line,m,sign,seat/seats,out var forward);
-            return ShuttleClock.Places(p,forward,seat,seats,3.06f,1.49f,.81f,1.35f,sign);
+            return ShuttleClock.Places(p,forward,seat,seats,3.06f,1.49f,.81f,line<Modes?1.33f:1.35f,sign);
         }
     }
 }

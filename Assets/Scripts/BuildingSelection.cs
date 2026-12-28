@@ -172,7 +172,7 @@ namespace Haven
 
         int BlockId(int lot)=>lot%N/Block+(lot/N/Block)*Across;
         bool LocalBuilding(int i)=>!map[i].mapped && !fair.Has(i) &&
-            ((int)map[i].kind>=2 && (!Zoned(map[i].kind)||map[i].level>0));
+            ((int)map[i].kind>=2 && (!Zoned(map[i].kind)||map[i].level>0||map[i].parcel.Active));
         void DrawLocal(int lot,bool monument)
         {
             int x=lot%N,z=lot/N;
@@ -187,7 +187,7 @@ namespace Haven
             else{
                 probe.origin=Footprint.At(lot,map[lot]).Center;
                 probe.yaw=LotFacing(lot,map[lot]);
-                Architecture.Draw(probe,map[lot],StyleSeed(x,z));
+                Architecture.Draw(probe,map[lot],StyleSeed(x,z),map);
             }
         }
         SurfaceHit SelectionFor(int lot)

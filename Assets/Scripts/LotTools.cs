@@ -10,7 +10,7 @@ namespace Haven
         readonly Vector2Int[] preferredSize=new Vector2Int[13];
         readonly HashSet<int> clearing=new HashSet<int>();
         readonly LotRules[] lotSettings=new LotRules[12];
-        bool paintLots,rowLots;
+        bool paintLots,rowLots,followRoad;
         bool RowLots=>rowLots && ChooseType && Zoned((Kind)tool);
         bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
         bool SingleLot=>ChooseType && !Painting && !RowLots;
@@ -20,9 +20,12 @@ namespace Haven
             design[kind]=source.design;
             tier[kind]=source.rules.bands==0?source.income:0;
             lotSettings[kind]=source.rules;
-            preferredSize[kind]=new Vector2Int(source.Width,source.Depth);
-            paintLots=rowLots=false;
+            preferredSize[kind]=source.parcel.Active?
+                new Vector2Int(Clamp(RoundToInt(source.parcel.Width/Size),1,Footprint.MaxSide),
+                    Clamp(RoundToInt(source.parcel.Depth/Size),1,Footprint.MaxSide)):new Vector2Int(source.Width,source.Depth);
+            paintLots=rowLots=followRoad=false;
             PickTool(kind);
+            copiedStyle=source.style;
             Notify("Lot settings copied   ·   Choose a location");
         }
         Vector2Int Preferred(int kind){
@@ -44,6 +47,7 @@ namespace Haven
                 int i=box.Cell(n);
                 if(existing>=0 && Footprint.Owner(tiles,i)==existing)continue;
                 if(Bay.Protected(i))return "Protected landmark";
+                if(ParcelBook.For(tiles).Occupied(i))return "Curved parcel";
                 if(RealRegion.Active){
                     int owner=RealRegion.Current.owners[i];
                     if(owner>=0 && owner!=existing && tiles[owner].mapped)return "Clear mapped buildings first";
@@ -123,9 +127,13 @@ namespace Haven
                 }
             }
         }
+        readonly List<CurveParcel> removePreview=new();
         void ClearSite(int cell){
             int id=Footprint.Owner(tiles,cell);
             if(!clearing.Add(id))return;
+            if(tiles[id].parcel.Active){
+                brush.Add(id);removePreview.Add(ParcelBook.For(tiles).sites[id]);return;
+            }
             var box=Footprint.At(id,tiles[id]);
             for(int n=0;n<box.Area;n++){
                 int i=box.Cell(n);
@@ -145,6 +153,7 @@ namespace Haven
         }
         void PreviewRow(){
             var plan=Choice();
+            if(FollowRoad){PreviewFront(plan);return;}
             int start=anchor<0?hover:anchor,dx=hover%N-start%N,dz=hover/N-start/N;
             bool across=Abs(dx)>=Abs(dz);
             int count=1+(across?Abs(dx)/plan.Width:Abs(dz)/plan.Depth);
@@ -164,7 +173,8 @@ namespace Haven
         void BuildRow(){
             var plan=Choice();plan.level=0;
             var edit=new Edit{price=price};
-            foreach(int id in brush){
+            if(FollowRoad&&frontParcels.Count>0)BuyParcels(plan,edit);
+            else foreach(int id in brush){
                 var box=new Footprint(id%N-(plan.Width-1)/2,id/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
                 for(int n=0;n<box.Area;n++){
                     int i=box.Cell(n);

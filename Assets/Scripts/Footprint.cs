@@ -13,12 +13,13 @@ namespace Haven
         public int North=>Z+Depth-1;
         public int Area=>Width*Depth;
         public bool Fits=>X>=0 && Z>=0 && Right<N && North<N && Width>0 && Depth>0 && Width<=MaxSide && Depth<=MaxSide;
-        public Vector3 Center=>new Vector3((X+Right)*(Size*.5f),0,(Z+North)*(Size*.5f));
+        readonly Vector3 offset;
+        public Vector3 Center=>offset+new Vector3((X+Right)*(Size*.5f),0,(Z+North)*(Size*.5f));
         public int Address=>Index(X+(Width-1)/2,Z+(Depth-1)/2);
         public string Dimensions=>Width+" × "+Depth;
-        public Footprint(int x,int z,int width,int depth){X=x;Z=z;Width=width;Depth=depth;}
+        public Footprint(int x,int z,int width,int depth,Vector3 offset=default){this.offset=offset;X=x;Z=z;Width=width;Depth=depth;}
 
-        public static Footprint At(int id,Tile t)=>new Footprint(id%N-t.west,id/N-t.south,t.Width,t.Depth);
+        public static Footprint At(int id,Tile t)=>new Footprint(id%N-t.west,id/N-t.south,t.Width,t.Depth,t.parcel.Offset);
         public static int Owner(Tile[] map,int id)=>id>=0 && map[id].lotParent!=0?map[id].lotParent-1:id;
         public Footprint Include(int id){
             int x=Mathf.Min(X,id%N),z=Mathf.Min(Z,id/N);
@@ -46,11 +47,14 @@ namespace Haven
         public static bool ValidMap(Tile[] map){
             for(int i=0;i<map.Length;i++){
                 ref var t=ref map[i];
+                if(Zoned(t.kind)&&t.curveA!=t.curveB&&!t.parcel.Active)return false;
+                if(t.parcel.Active&&(i!=t.parcel.address||t.Area!=1||t.turns!=0||!Zoned(t.kind)||!t.rules.Planned))return false;
                 if(t.rules.bands>7 || !t.rules.Allows(t.wings))return false;
                 if(t.wings.Count==0 && !t.wings.site.Same(default))return false;
                 if(t.wings.Count!=0 && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
                     t.mapped || !t.wings.Valid()))return false;
-                if(t.layout>2 || t.turns>3 || t.quality>3)return false;
+                bool oneWay=t.kind==Kind.Road && t.design==Catalog.OneWay;
+                if(t.layout>2 || t.turns>(oneWay?15:3) || t.quality>3)return false;
                 if(t.lotParent!=0){
                     int id=t.lotParent-1;
                     if((uint)id>=map.Length || map[id].lotParent!=0 || map[id].kind!=t.kind ||

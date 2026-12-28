@@ -202,16 +202,40 @@ namespace Haven
             pending=true;
         }
 
+        // Non-road entries in the existing lamp map have no pavement light.
+        // Their alpha stores the use and occupancy of the address. An outage
+        // then needs a texture update, never a block rebuild or a Light object.
+        static byte WindowsAtNight(in Tile t){
+            if(!Architecture.StreetKit||t.mapped||t.build!=0||!Zoned(t.kind)||t.level<=0||
+               t.Area!=1||t.lotParent!=0||!Architecture.CanFinish(t))return 0;
+            int use=t.kind==Kind.Homes?0:t.kind==Kind.Shops&&!Catalog.Office(t)?1:2;
+            int lit=t.power&&t.people>0?Clamp(1+(30*t.people)/Max(1,Catalog.Capacity(t)),1,31):0;
+            return (byte)(1+32*use+lit);
+        }
+
+        internal void DirtyParcels(IList<CurveParcel> parcels){
+            if(parcels==null)return;
+            foreach(var p in parcels)foreach(int cell in p.cells)InvalidateBlock(BlockId(cell));
+            lastMirror=-1;
+        }
+
         public void Changed(bool all=false,CitySim daily=null)
         {
             if(all)for(int i=0;i<Chunks;i++)InvalidateBlock(i);
-            bool roads=all,energy=all,gardens=all;
+            bool roads=all,energy=all,gardens=all,roomLights=false;
             // Edits scan all parcels to detect demolition. A daily update can
             // only change an existing structure, including construction sites.
             int n=daily==null?Count:daily.BuildingCount;
             for(int active=0;active<n;active++){
                 int i=daily==null?active:daily.BuildingId(active);
                 ref var t=ref map[i];
+                if(t.kind!=Kind.Road){
+                    byte occupancy=WindowsAtNight(in t);
+                    if(lanterns[i].a!=occupancy||lanterns[i].b!=0){
+                        lanterns[i]=new Color32(0,0,0,occupancy);
+                        roomLights=true;
+                    }
+                }
                 if(region!=null&&daily==null){
                     var clear=RealRegion.Current.metroClearance;
                     bool reserved=(t.metroWorks&48)!=0;
@@ -238,11 +262,11 @@ namespace Haven
                 int code=(int)t.kind*16+t.level;
                 int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
                 if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
-                if(t.kind==Kind.Road)sig^=t.Median<<22;
+                if(t.kind==Kind.Road)sig^=(t.Median<<22) | (t.turns<<16) | (t.layout<<20);
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
-                    sig^=t.wings.Key ^ t.decks*37651;
+                    sig^=t.wings.Key ^ t.decks*37651 ^ t.style.Key*71237;
                 }
                 if(t.curveTo>0)unchecked{sig^=t.curveA*73856093^t.curveC*19349663^t.curveB*83492791^int.MinValue;}
                 if(code==cached[i]&&sig==signatures[i])continue;
@@ -268,7 +292,6 @@ namespace Haven
             }
             if(roads){
                 for(int i=0;i<Count;i++){
-                    lanterns[i]=default;
                     if(map[i].kind!=Kind.Road)continue;
                     int mask=Streets.Links(map,i%N,i/N);
                     uint seed=Hash(Hash((uint)i+845));
@@ -279,6 +302,8 @@ namespace Haven
                     byte brightness=(byte)(map[i].land==Land.Sea?105:straight&&(seed>>4)%3==0?48:255);
                     lanterns[i]=new Color32((byte)(127+spot.x*15.9f),(byte)(127+spot.y*15.9f),brightness,(byte)(Streets.Intersection(mask)?255:0));
                 }
+            }
+            if(roads||roomLights){
                 streets.SetPixels32(lanterns);streets.Apply(false);
                 Shader.SetGlobalTexture("_StreetLight",streets);
             }
@@ -299,6 +324,7 @@ namespace Haven
         }
         readonly Geo probe=new Geo();
 
+        readonly System.Collections.Generic.HashSet<int> probedParcels=new();
         internal int PickSurface(Ray ray,int ground,ref StreetActor actor,float limit,bool roads=false)
         {
             // Walk grid boundaries front-to-back. Only generate triangles for
@@ -316,6 +342,9 @@ namespace Haven
                     actor=default;
                 }
             }
+            var book=ParcelBook.For(map);
+            probedParcels.Clear();
+            if((uint)ground<map.Length&&map[ground].parcel.Active)ground=-1;
             Vector3 o=ray.origin,d=ray.direction;
             if(d.y>=-.001f)return ground;
             float stop=Min(limit,(o.y-SeaLevel+1)/-d.y);
@@ -330,10 +359,20 @@ namespace Haven
             for(int j=0;j<180&&start<stop;j++){
                 float leave=Min(tx,tz);
                 if(Inside(x,z)){
-                    int id=Footprint.Owner(map,Index(x,z));var tile=map[id];
+                    int cell=Index(x,z);
+                    if(book.At(cell,out var found))foreach(var site in found){
+                        int lot=site.address;
+                        if(o.y+leave*d.y>Max(heights[lot],4)+.4f||!probedParcels.Add(lot))continue;
+                        probe.Clear();probe.low=coarse[BlockId(lot)];
+                        probe.origin=site.fit.Center;probe.yaw=site.fit.yaw;
+                        Architecture.Draw(probe,map[lot],StyleSeed(lot%N,lot/N),map);
+                        if(!probe.Nearest(ray,ref limit))continue;
+                        lastSurfaceHit=default;actor=default;ground=lot;stop=Min(stop,limit);
+                    }
+                    int id=Footprint.Owner(map,cell);var tile=map[id];
                     bool curve=tile.kind==Kind.Road&&Curves.Curved(tile);
                     float height=curve?2:heights[id];
-                    if(id!=lastProbe && !tile.mapped && height>0 && o.y+leave*d.y<=height+.4f){
+                    if(id!=lastProbe && !tile.parcel.Active && !tile.mapped && height>0 && o.y+leave*d.y<=height+.4f){
                         // A probe tests the whole footprint. Skip subsequent
                         // cells on the same address after missing its geometry.
                         lastProbe=id;
@@ -348,7 +387,7 @@ namespace Haven
                             int seed=StyleSeed(id%N,id/N);
                             probe.origin=Footprint.At(id,tile).Center;
                             probe.yaw=LotFacing(id,tile);
-                            Architecture.Draw(probe,VisibleDecks(id,tile),seed);
+                            Architecture.Draw(probe,VisibleDecks(id,tile),seed,map);
                             if(!low&&Architecture.HasDrivewayCar(tile,seed)){
                                 var q=Quaternion.Euler(0,probe.yaw,0);
                                 probe.parked=new StreetActor{Kind=StreetKind.Parked,Forward=q*Vector3.forward,
@@ -372,6 +411,7 @@ namespace Haven
         }
 
         internal int LotFacing(int id,Tile t){
+            if(t.parcel.Active)return t.parcel.yaw;
             int turn=t.turns*90;
             if(t.Area==1)return Facing(id%N,id/N)+turn;
             var b=Footprint.At(id,t);
@@ -463,6 +503,7 @@ namespace Haven
             bool low=g.low;
             byte lod=stagedLod;
             bool timed=!double.IsPositiveInfinity(deadline);
+            var parcels=ParcelBook.For(map);
             while(nextCell<Block*Block){
                 // Prioritize immediate edits and initial population. Limit the
                 // cost of a detail transition even within a single dense block.
@@ -485,12 +526,15 @@ namespace Haven
                 }
                 else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
                 else if(fair.Has(index)){fair.Draw(g,index);stagedHeights[cell]=7;}
-                else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
+                else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !parcels.Occupied(index) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
                 else {
                     g.origin=Footprint.At(index,t).Center;
                     g.yaw=LotFacing(index,t);
                     int start=g.Count;g.exteriorTop=0;
-                    Architecture.Draw(g,VisibleDecks(index,t),StyleSeed(x,z));
+                    var model=VisibleDecks(index,t);
+                    if(index==paintedLot)model.style=previewStyle;
+                    Architecture.Draw(g,model,StyleSeed(x,z),map);
+                    if(t.parcel.Active)g.MarkParcel(start,index);
                     stagedHeights[cell]=Max(g.exteriorTop,g.TopSince(start));
                 }
             }
@@ -782,13 +826,24 @@ namespace Haven
         }
 
         bool regionShown,motionShadows,mirrorSimplified;
-        public void Render(float distance,float night,float dusk,float seconds,bool inCabin=false)
+        static float Evening(float hour,float peak,float span){
+            float difference=Abs(hour-peak);
+            return SmoothStep(1,0,Min(difference,24-difference)/span);
+        }
+        public void Render(float distance,float night,float dusk,float seconds,float hour,bool inCabin=false)
         {
             region?.Render(cam,distance,quality,!regionShown);
             region?.StationTraffic(cam,material,seconds);
             regionShown=true;
-            sun.transform.rotation=Quaternion.Euler(region!=null ? 40-24*dusk:43-27*dusk,region!=null ? (Bay.World==9 ? -12:78):42,0);
+            bool coastal=Architecture.CoastalLight;
+            float altitude=region!=null?40-24*dusk:43-27*dusk;
+            if(coastal)altitude=Lerp(region!=null?36:33,14,dusk);
+            sun.transform.rotation=Quaternion.Euler(altitude,region!=null ? (Bay.World==9 ? -12:78):42,0);
+            Shader.SetGlobalFloat("_CoastalLight",coastal?1:0);
+            Shader.SetGlobalVector("_WindowUse",new Vector4(.055f+.225f*Evening(hour,20.5f,6),
+                .045f+.555f*Evening(hour,18.5f,6),.055f+.415f*Evening(hour,17,7),0));
             Color haze=Color.Lerp(Color.Lerp(new Color(.832f,.888f,.942f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
+            if(coastal)haze=Color.Lerp(Color.Lerp(new Color(.797f,.864f,.89f),new Color(.987f,.738f,.58f),dusk),new Color(.072f,.12f,.203f),night);
             Shader.SetGlobalVector("_HarborSun",-sun.transform.forward);
             Shader.SetGlobalVector("_Horizon",haze);
             Shader.SetGlobalFloat("_Night",night);Shader.SetGlobalFloat("_Dusk",dusk);

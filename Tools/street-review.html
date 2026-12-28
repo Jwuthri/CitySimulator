@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidehaven · Port Azure review</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#98dfc6;--gold:#e6c78e;--dim:#bdd0c9;--line:#324b49}
+body{margin:0;background:#0c1e1e;color:#f7f6ef;font:15px/1.45 system-ui}
+main{width:min(94vw,1420px);margin:0 auto 3em}
+header,nav,section,footer,.switch{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:20px 0 13px;border-bottom:1px solid var(--line)}
+header b{display:flex;gap:11px;align-items:center;font-weight:650;font-size:18px}
+svg{width:29px;stroke:var(--gold);stroke-width:1.8;fill:none}
+small{font-size:11px;font-weight:650;color:var(--gold);text-transform:uppercase;letter-spacing:.17em}
+nav{gap:1px}
+nav,button,select{font:inherit}
+button,select{color:var(--dim);cursor:pointer;border:none;border-radius:7px;padding:9px 13px;background:transparent}
+button:hover{background:#203c39;color:white}
+button[aria-pressed=true]{color:#102c29;background:var(--mint);font-weight:600}
+select{border:1px solid #4a6966;background:#112e2c;max-width:100%}
+button:focus-visible,select:focus-visible,.frame:focus-within{outline:3px solid var(--gold);outline-offset:4px}
+section{margin:21px 0 14px}
+h1{margin:0;font:400 clamp(26px,2.6vw,38px)/1.2 Georgia,serif}
+p{color:var(--dim);margin:6px 0 0;max-width:70ch}
+.frame{position:relative;background:#152e2e;aspect-ratio:5/3;overflow:hidden;max-height:74vh;margin:auto;border-radius:9px;--cut:38%;isolation:isolate}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#under{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#marker{position:absolute;inset:0 auto 0 var(--cut);width:2px;background:white;box-shadow:0 0 10px #132f32}
+#marker b{position:absolute;display:grid;place-items:center;background:#0c2627;border:2px solid #fbf7ed;color:white;font-size:18px;width:44px;height:44px;border-radius:100%;top:50%;transform:translate(-50%,-50%)}
+#split{opacity:0;cursor:ew-resize;position:absolute;inset:0;margin:0;width:100%;height:100%;touch-action:pan-y}
+#left,#right{position:absolute;top:14px;padding:6px 11px;background:#092321e8;border-radius:6px;color:white;font-size:13px;pointer-events:none}
+#left{left:15px}#right{right:15px}
+footer{margin-top:14px;font-size:14px;color:var(--dim)}
+footer a{color:var(--mint);text-underline-offset:4px}
+#error{padding:28px;text-align:center;color:var(--gold)}
+[hidden]{display:none!important}
+@media(min-width:801px){.frame{width:min(100%,123.333vh)}}
+@media(max-width:800px){main{width:95vw}header,section{gap:14px}nav{justify-content:flex-start}button,select{padding:7px 9px}p{font-size:14px}#left,#right{top:6px;font-size:10px}}
+</style>
+<main>
+  <header>
+    <b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 23h28M6 21V11h6v10m3 0V4h6v17m3 0v-7h4v7M3 27q4-2 7 0t6 0t6 0t7 0"/></svg>Tidehaven <small>Street study</small></b>
+    <nav id="groups" aria-label="Scene groups"></nav>
+  </header>
+  <section>
+    <div aria-live="polite"><h1 id="heading"></h1><p id="description"></p></div>
+    <div class="switch">
+      <select id="scene" aria-label="Choose a capture"></select>
+      <button id="compare" aria-pressed="true">Split view</button>
+    </div>
+  </section>
+  <div class="frame" id="frame">
+    <img id="current" alt="">
+    <img id="under" src="../Build/Fusion-Master/ReferenceStreet.png" alt="Original Port Azure buildings and lighting">
+    <div id="marker"><b>↔</b></div>
+    <div id="left">Original</div><div id="right"></div>
+    <input type="range" min="0" max="100" value="38" id="split" aria-label="Reveal the original street on the left">
+    <p id="error" hidden>Capture unavailable. Run the metropolis, maps and metro replays from Tools/mac.sh.</p>
+  </div>
+  <footer>
+    <span id="hint"></span>
+    <a href="#" id="full" target="_blank" rel="noopener">Open full resolution ↗</a>
+  </footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const sections={
+  "Collection":[
+    ["CivicRow","School street","Civic buildings","The test block pairs a small clinic and a neighbourhood school with a larger hospital. The entrances line up with the same street."],
+    ["CampusRow","Campus and hospital","Large sites","The larger school has a glazed stair hall, clock and solar roof. A helicopter pad crowns the hospital."],
+    ["TowerRow","Three tower profiles","Skyline","The office towers have different crowns, fins and window rhythms. The apartment roofs have planted terraces."],
+    ["TowerTops","Above the offices","Roof details","The roof equipment sits above the last occupied floor. It adds no residents or jobs."],
+    ["FleetRow","Eight street vehicles","Fleet","A staged line-up of the models used for traffic and parking."],
+    ["FleetDetail","At work","Vehicle detail","The estate car carries a touring case. The van has a ladder rack and the truck has a refrigeration unit."]
+  ],
+  "Compare":[
+    ["AzureStreet","Port Azure","Both changes","Drag the divider across the corner apartment. The street, camera and daylight hour are fixed."],
+    ["LightStreet","Daylight","Lighting only","Original models with the new sun angle, grade, atmospheric haze and glass response."],
+    ["GeometryStreet","Architecture","Buildings only","New façades, window bays and rooftop details under the original daylight."]
+  ],
+  "City controls":[
+    ["AzureBar","Port Azure","City bar","Four demand dials sit alongside the clock, budget, projects and building tools."],
+    ["AzureDemand","Demand by group","Demand","Choose a market to start zoning, or select power or water to see coverage."],
+    ["AzureTransit","Transit lines","Transit","Select a route to open its controls. Stops, queues and regular riders have separate columns."],
+    ["AzureAlerts","Building alerts","Alerts","A pin links to the address, a measured problem and the relevant service."],
+    ["AzureSummary","Building summary","Summary","Review occupancy, service access and the next condition for growth."],
+    ["AzureArchitecture","Style editor","Architecture","The preview combines clay brick, slate trim, ribbon windows and a roof garden."]
+  ],
+  "Street level":[
+    ["AzureGardenHome","Garden house","Garden house","Modular entrances, balconies, hedges and pitched roofs on a low-rise home in Port Azure."],
+    ["AzureMarket","Waterfront café","Shops","A recessed entrance sits between striped awnings. The path to the door stays clear."],
+    ["AzureWorks","Loading bays","Industry","Roller doors, bollards, roof equipment and tall chimneys identify the industrial frontage."],
+    ["AzureStreet","Morning light","10:30","The corner block in daylight."],
+    ["AzureDusk","Long shadows","17:30","A lower sun brings out the depth of window frames and balcony rails."],
+    ["AzureEvening","Evening","20:30","Residential windows reach their evening peak."],
+    ["AzureNight","After hours","22:00","Stores and offices begin to dim while the street lamps stay on."]
+  ],
+  "Frontage":[
+    ["AzureWaterfrontPlan","Port Azure","Waterfront plan","Seven lots along the southwest waterfront. Each mint boundary follows the sidewalk. Gold marks indicate the entrances."],
+    ["AzureWaterfront","Port Azure","Waterfront homes","The same sites after 24 simulated days. Straight walls fit inside the curved boundaries."],
+    ["CurveDiagonal","Inside the bend","Tight curve","Lot depth varies to preserve a buildable area as the rear boundary narrows."],
+    ["AzureFrontage","New Haven","Straight road","Four 2 × 2 sites are priced together. Solid outlines show the land included in the purchase."],
+    ["AzureBend","Following a bend","Curved road","The outside of the bend fits eight homes. The quote covers the actual area inside the solid line."],
+    ["AzureMeasure","Measuring the curve","Measurement","Hold Shift while dragging to measure a strip. Release the mouse in measurement mode to leave the land unchanged."]
+  ],
+  "Development":[
+    ["CurveDistrict","New Haven","Completed district","The simulation built eight homes and six shops on opposite sides of one curve."],
+    ["CurveSale","Waiting for buyers","For sale","The corner posts and colored edges mark the individual boundaries."],
+    ["CurveConstruction","Daily progress","Construction","Buyers start building independently once utilities, demand and permit checks allow it."],
+    ["CurveStreet","Homes on the bend","Street level","Front doors and balcony bays face the street. The individual buildings remain straight."],
+    ["CurveShops","Along the curb","Storefronts","Signs and awnings follow each storefront. Parking and entrances share the same orientation."],
+    ["CurveZones","One address per property","Zoning","The zoning layer follows the purchased shapes, including portions outside the address cell."],
+    ["CurveInspector","Inspect a home","Address","The inspector shows measured area, occupancy, utilities and the next growth check."],
+    ["CurveEvening","New Haven after sunset","Evening","Window lighting follows the property's power and occupancy."]
+  ],
+  "Paris":[
+    ["AzureParis","Original Paris","Original city","The Eiffel Tower and regional housing keep their own models."],
+    ["Map5","Mapped Paris","Surveyed city","The imported street layout, irregular courtyards and monument geometry remain intact."],
+    ["ParisElevated","Elevated Métro","Viaduct","Follow the line toward the tunnel portal beside the mansard roofs."],
+    ["ParisRamp","At the ramp","Ramp","The custom rail profile takes the train down from the viaduct."],
+    ["ParisPortal","Entering the tunnel","Portal","The original rail alignment continues below street level."],
+    ["ParisUnderground","Above the tunnel","Underground section","The line passes below two apartment blocks, keeping the streets and rooftops clear."],
+    ["ParisEntrance","From the sidewalk","Station entrance","Station access stays on its dedicated geometry."]
+  ],
+  "World cities":[
+    ["Map6","San Francisco"],["Map7","New York"],["Map8","London"],["Map9","Tokyo"],["Map10","Barcelona"],["Map11","Dubai"]
+  ]
+}
+let group, comparing=true
+function show(){
+  const [key,title,label,caption]=sections[group][Number(el("scene").value)]
+  const growth=key==="CurveDistrict"||key==="CurveConstruction"
+  const canCompare=group==="Compare"||growth,on=canCompare&&comparing
+  const previous=growth?"CurveSale":"ReferenceStreet"
+  const left=growth?"Before construction":"Original"
+  el("left").textContent=left
+  el("under").src="../Build/Fusion-Master/"+previous+".png"
+  el("under").alt=growth?"The same curve before construction":"Original Port Azure buildings and lighting"
+  el("split").setAttribute("aria-label",growth?"Reveal vacant lots on the left":"Reveal the original street on the left")
+  el("heading").textContent=title
+  el("description").textContent=growth&&on?"Compare the same bend before and after development. Only the outer row is zoned in the earlier view.":canCompare&&!on&&!growth?"Turn on Split view to compare this shot with the original street.":caption||"The mapped city keeps its regional architecture, surveyed footprints and transit network."
+  el("current").alt=title+" in Tidehaven"
+  el("error").hidden=true
+  el("current").src="../Build/Fusion-Master/"+key+".png"
+  el("full").href=el("current").src
+  el("compare").hidden=!canCompare
+  el("compare").setAttribute("aria-pressed",String(on))
+  el("right").textContent=label||title
+  for(const id of ["split","marker","left","right","under"])el(id).hidden=!on
+  el("hint").textContent=on?"Drag or focus the divider and press ← or →.":"Captured in the Mac player at 1600 × 960."
+}
+function select(key){
+  group=key
+  for(const b of el("groups").children)b.setAttribute("aria-pressed",String(b.textContent===key))
+  el("scene").replaceChildren(...sections[key].map((s,i)=>new Option(s[2]||s[1],i)))
+  show()
+}
+for(const key of Object.keys(sections)){
+  const b=document.createElement("button")
+  b.textContent=key;b.onclick=()=>select(key)
+  el("groups").append(b)
+}
+el("current").onerror=()=>{el("error").hidden=false}
+el("scene").onchange=show
+el("compare").onclick=()=>{comparing=!comparing;show()}
+el("split").oninput=event=>el("frame").style.setProperty("--cut",event.target.value+"%")
+select(Object.hasOwn(sections,decodeURIComponent(location.hash.slice(1)))?decodeURIComponent(location.hash.slice(1)):"Compare")
+</script>
+</html>

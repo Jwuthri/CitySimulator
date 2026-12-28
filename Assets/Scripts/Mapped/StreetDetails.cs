@@ -134,7 +134,10 @@ namespace Haven
             g.Cylinder(p,.172f,.68f,Iron,6);
             g.Cylinder(p+Vector3.up*.65f,.21f,.13f,C(0xb3b5ae),6,.103f);
             var tap=p+Vector3.up*.47f;
+            g.Cylinder(p+Vector3.up*.074f,.196f,.087f,Slate,8);
+            g.Cylinder(p+Vector3.up*.57f,.188f,.063f,C(0xc9583c),8);
             g.Beam(tap-dir*.234f,tap+dir*.234f,.14f,Slate);
+            for(int s=-1;s<=1;s+=2)g.Beam(tap+dir*(s*.22f),tap+dir*(s*.276f),.19f,Iron);
         }
         internal static void ParkLantern(Geo g,Vector3 p){
             g.Cylinder(p,.17f,.56f,Iron,6,.093f);
@@ -142,6 +145,13 @@ namespace Haven
             g.Beam(p+Vector3.up*.49f,top,.105f,Iron);
             g.Cylinder(top,.135f,.46f,C(0xffedc4,217),6,.235f);
             g.Cylinder(top+Vector3.up*.46f,.296f,.192f,Iron,6,.053f);
+            if(!g.low){
+                for(int i=0;i<6;i++){
+                    var axis=new Vector3(Cos(i*PI/3),0,Sin(i*PI/3));
+                    g.Beam(top+axis*.137f,top+axis*.24f+Vector3.up*.46f,.028f,Iron);
+                }
+                g.Cylinder(top+Vector3.up*.65f,.054f,.088f,Iron,6,.026f);
+            }
         }
         internal static void ParkSeat(Geo g,Vector3 p,Vector3 along,Vector3 back){
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
@@ -153,6 +163,12 @@ namespace Haven
             }
             for(int s=-1;s<=1;s+=2){
                 var leg=p+along*(s*.76f);
+                if(!g.low){
+                    var elbow=leg+Vector3.up*.72f;
+                    g.Beam(elbow-back*.172f,elbow+back*.264f,.053f,Iron);
+                    g.Beam(elbow-back*.172f,leg+Vector3.up*.483f-back*.172f,.053f,Iron);
+                    g.Beam(leg-back*.19f,leg+back*.206f,.09f,Iron);
+                }
                 g.Beam(leg-back*.12f,leg+Vector3.up*.47f,.085f,Iron);
                 g.Beam(leg+back*.12f,leg+back*.308f+Vector3.up*.973f,.074f,Iron);
             }

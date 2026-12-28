@@ -38,19 +38,31 @@ namespace Haven
 
         // Pack a contiguous motor court along one edge. Choose the closest
         // floor plate on the existing 16 x 16 site, preferring compact wings.
-        public WingPlan Layout(int floors,int style,bool mirror=false){
+        public WingPlan Layout(int floors,int style,bool mirror=false,int widthCm=0,int depthCm=0){
             var plan=new WingPlan();
             int bays=(parking*256+50)/100;
             int strip=bays==0?0:math.max(3,(bays+15)/16);
-            int room=16-strip,target=(building*256+50)/100;
+            int target=(building*256+50)/100;
+            // Measured sites can be much deeper than wide. Keep the same
+            // number of parking cells but make the lane wide enough for a car
+            // where the requested building coverage leaves enough room.
+            bool measured=widthCm>200&&depthCm>200;
+            if(measured&&strip!=0){
+                int minLane=(245*16+widthCm-201)/(widthCm-200);
+                int spare=16-(target+15)/16;
+                strip=math.max(strip,math.min(minLane,spare));
+            }
+            int room=16-strip;
             int best=int.MaxValue,width=0,depth=0,notch=0;
             for(int w=3;w<=room;w++)
             for(int d=3;d<=16;d++)
             for(int cut=0;cut<=(w>=7&&style!=1?math.min(6,d-3):0);cut++){
-                int score=math.abs(w*d-3*cut-target)*8+math.abs(w-d)+(cut==0?4:0);
+                int shape=measured?math.abs(w*(widthCm-200)-d*(depthCm-200))/200:math.abs(w-d);
+                int score=math.abs(w*d-3*cut-target)*8+shape+(cut==0?4:0);
                 if(score<best){best=score;width=w;depth=d;notch=cut;}
             }
             int x=(room-width)/2,z=(17-depth)/2;
+            if(measured&&depthCm>widthCm&&z>1)z=math.min(z,1+3200/(depthCm-200));
             plan[0]=new BuildingWing(x,z,width-(notch>0?3:0),depth,floors);
             if(notch>0)plan[1]=new BuildingWing(x+width-3,z+notch,3,depth-notch,math.max((int)minFloors,floors-1));
             plan.site.floors=minFloors;

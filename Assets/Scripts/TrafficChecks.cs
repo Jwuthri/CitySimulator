@@ -77,6 +77,31 @@ namespace Haven
             index.Clear();
             driver.Advance(network,index,path,meters,.1f,32-arm.Offset+2,4.6f,200,map);
             Check(driver.pose.Hold==TrafficHold.None,"exit clears");
+            // A stop needs a complete halt, then a release independent of lamp phase.
+            arm.sign=RoadSign.Stop;arm.rules=0x55;arm.direction=2;
+            arm.center=origin+Vector3.forward*23;
+            arm.approach=Vector3.forward;
+            network.Arms[slot]=arm;
+            driver.Start(network,path,meters,car,0);
+            driver.stops.Add(new StopMark{arm=slot,distance=15});
+            int stopped=0;
+            for(int k=0;k<300;k++){
+                driver.Advance(network,index,path,meters,.05f,k*.05f,4,200,map);
+                if(driver.pose.Hold==TrafficHold.Sign&&driver.speed<.1f)stopped++;
+            }
+            Check(stopped>=22&&driver.progress>30,"stop and release");
+            arm.sign=RoadSign.Yield;
+            truck.Position=arm.center-Vector3.right*14;
+            truck.Forward=Vector3.right;index.Add(truck,4);
+            Check(index.GiveWay(car,arm,0xee),"yield to crossing traffic");
+            index.Clear();
+            Check(!index.GiveWay(car,arm,0xee),"clear crossing");
+            int junction=Grid.Index(10,12);
+            map[junction-1].kind=map[junction+1].kind=Kind.Road;
+            int mask=Junction.Approaches(map,junction);
+            Check(Junction.Suggested(map,junction,mask)==0x55,"equal roads");
+            map[junction+1].design=Catalog.Avenue;
+            Check(Junction.Suggested(map,junction,mask)==0xee,"avenue priority");
             Debug.Log("Traffic checks passed");
         }
     }

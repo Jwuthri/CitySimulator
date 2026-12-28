@@ -29,7 +29,7 @@ namespace Haven
         const string SearchShortcutKey="HUD.ShowSearch";
         bool showSearch;
         bool SearchExpanded=>typing||searchText.Length>0||assistantOpen;
-        Rect SearchBar=>SearchExpanded?R(22,136,354,44):R(30+ClockWidth,88,106,38);
+        Rect SearchBar=>SearchExpanded?R(22,136,354,44):CityBarVisible?R(18,16,106,38):R(30+ClockWidth,88,106,38);
 
         internal static string SearchTitle(int lot,Tile t){
             if(CityPlaces.DiningLot(lot,t))return CityPlaces.Restaurant;

@@ -13,13 +13,27 @@ namespace Haven
         Mesh temporaryMesh;
         GameObject temporaryObject;
         readonly Geo studyGeo=new Geo();
-        internal bool ShowingDraft=>temporaryLot>=0;
-        internal bool ShowingDesign(WingPlan plan)=>ShowingDraft && temporaryModel.wings.Same(plan);
+        int paintedLot=-1;
+        BuildingStyle previewStyle;
+        internal bool ShowingDraft=>temporaryLot>=0 || paintedLot>=0;
+        // Discrete style changes reuse the district pass, including its glazing,
+        // textured lawns and rooftop planting. No edited data enters the map.
+        internal void ShowStyle(int id,BuildingStyle style){
+            if(id==paintedLot && previewStyle.Key==style.Key)return;
+            ClearDraft();
+            paintedLot=id;previewStyle=style;
+            InvalidateBlock(BlockId(id));lastMirror=-1;
+        }
+        internal bool ShowingDesign(WingPlan plan)=>temporaryLot>=0 && temporaryModel.wings.Same(plan);
         void DirtySite(Footprint site){
             for(int n=0;n<site.Area;n++)InvalidateBlock(BlockId(site.Cell(n)));
             pending=true;
         }
         internal void ClearDraft(){
+            if(paintedLot>=0){
+                InvalidateBlock(BlockId(paintedLot));
+                paintedLot=-1;lastMirror=-1;
+            }
             if(temporaryLot<0)return;
             DirtySite(temporarySite);
             if(region!=null && region.hiddenLot>=0){
@@ -43,7 +57,7 @@ namespace Haven
                 }
             }else if(!groundOnly && temporaryObject && temporaryObject.activeSelf &&
                 t.wings.Same(temporaryModel.wings) && yaw==temporaryYaw && t.layout==temporaryModel.layout &&
-                t.level==temporaryModel.level && t.quality==temporaryModel.quality)return;
+                t.style.Key==temporaryModel.style.Key && t.level==temporaryModel.level && t.quality==temporaryModel.quality)return;
             // Keep the pinned parcel clear of wild planting while painting.
             if(groundOnly){
                 if(temporaryObject)temporaryObject.SetActive(false);
@@ -55,8 +69,12 @@ namespace Haven
                 temporaryMesh.MarkDynamic();statics.Add(temporaryMesh);
                 temporaryObject=Materialize(temporaryMesh,material,"Live design");
             }
-            studyGeo.Clear();studyGeo.low=false;studyGeo.origin=site.Center;studyGeo.yaw=yaw;
-            Architecture.Draw(studyGeo,t,StyleSeed(id%N,id/N));
+            // The temporary building needs the same facade tags, glass and
+            // texture bank as the district it will enter on Apply.
+            var finish=BlockMaterial(BlockId(id),false);
+            temporaryObject.GetComponent<MeshRenderer>().sharedMaterial=finish;
+            studyGeo.Clear();studyGeo.urbanSurfaces=urbanSurfaces && finish==urbanSurfaces;studyGeo.low=false;studyGeo.origin=site.Center;studyGeo.yaw=yaw;
+            Architecture.Draw(studyGeo,t,StyleSeed(id%N,id/N),map);
             studyGeo.Write(temporaryMesh);
             temporaryObject.SetActive(true);
             lastMirror=-1;

@@ -12,7 +12,7 @@ namespace Haven
             if((t.kind==Kind.Homes&&design==1||t.kind==Kind.School&&design!=3&&t.quality==0)&&
                t.layout==0&&shortest>7){
                 Hip(x,height,z,width,depth,Min(4.36f,shortest*.211f),roof);
-                if(Fine){
+                if(Fine||Architecture.CanFinish(t)){
                     float chimney=x+width*.17f;
                     float h=Min(4.36f,shortest*.211f);
                     B(chimney,height+h*.82f,z,.79f,h*.66f+1.18f,.96f,Stone);
@@ -26,7 +26,7 @@ namespace Haven
                 FactoryRoof(x,z,width,depth,deck);
                 return;
             }
-            if(main&&t.kind==Kind.Clinic){
+            if(main&&t.kind==Kind.Clinic&&(!Architecture.CanFinish(t)||height>=10&&shortest>=10)){
                 LandingPad(x,z,deck,Min(5.65f,shortest*.388f));
                 if(width>=24){
                     RoofCore(x-width*.337f,z,deck,Min(6.7f,width*.206f),Min(5.3f,depth-.8f),band);

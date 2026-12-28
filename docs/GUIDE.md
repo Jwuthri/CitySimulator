@@ -2,6 +2,8 @@
 
 Everything you can do in the game, in detail. For an overview, setup and credits, see the [README](../README.md).
 
+For the development build, see [Port Azure streets and city controls](PORT-AZURE.md). It covers the compact HUD, building styles, road-following lots and version 8 saves.
+
 The packaged release is **Build → Fusion-0.19.3 → Tidehaven.app** on the machine that built it. A local build writes to **Build → Fusion-Master → Tidehaven.app**. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
 
 ## Contents
@@ -159,6 +161,16 @@ Select **Cities → Original cities → New Haven** for an empty coast or **Delt
 ### Size a building
 
 Open **Build → Fusion-Master → Tour.html** for a walkthrough of building and expanding a hospital.
+
+### Build beside a curve
+
+Create a street with **R** and three clicks, or try the curved road southwest of Port Azure’s center. Choose **Zone → Homes, Shops, Offices or Industry → Follow**. Point just outside the sidewalk. Click for one lot or drag along one side for up to eight. Width sets frontage in 16 m increments. Depth sets the maximum distance into the block. The mint perimeter shows the land you buy, the white shape shows the initial building, and the gold marker shows the entrance. Check the area and total before releasing. Hold **Shift** to measure without buying. Straight streets still use grid lots.
+
+A tight bend or an obstacle can shorten the row or reduce depth. The planner needs a free address and room for a building. It won't cross water, existing lots, an elevated line or a protected landmark. Adjacent lots can meet in the same map cell. Only the land inside each outline belongs to that property.
+
+On a curved lot, **Improve building** edits the interior of the boundary. The curb fixes the street side. Click the structure or yard to inspect or clear that property. **Undo** reverses one construction action, including an entire row. Removing a property's street section leaves the site without access. Undo that removal or redraw the curve with the original start, handle and end to reconnect.
+
+### Size a grid lot
 
 Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. Set **Width** and **Depth** with the buttons, or drag between opposite corners anywhere on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. Click to repeat the size. Choose **Paint lots** to zone separate 1 × 1 buildings.
 
@@ -318,6 +330,10 @@ On **U**, select M1 and click a station number to zoom in. Click a train to sele
 Expand **Streets Metro** and pick a station number, or expand **Atlas Rail** and use the station arrows on a subway line. Choose **Elevated** or **Underground** for that stop. The track changes level between stops. New stations inherit the level of the last stop. The first stop on a new line starts underground. You can undo level changes with **Command + Z**.
 
 Close the planner to see elevated trains, platforms and riders above the streets. Tunnels show only their entrances in the city view. Try M1 stops 2 and 4 in a new Port Azure, or S1 stops 2 and 3 on the Paris real map. These routes are simulated. Saves from before station levels were added keep their subways underground until you change a stop.
+
+Choose **Watch boarding** to follow a booked passenger. At a station, the arrow on each departure board points to the terminal number. The countdown switches to **NOW** while a train serves that platform. Riders use the escalator on the way in and the stairs on the way out. Where the crossing leaves too little space for a flight, the station uses a lift. Open the subway planner to see passengers below ground.
+
+At night, look for illuminated handrails, warm carriage windows and white headlights on the leading cab. The rear lights are red. On elevated stretches, the street passes under steel girders and stone arches.
 
 Where the line changes level, trains descend between retaining walls and enter a tunnel below street level. On straight avenues, traffic can split around the ramp and rejoin over the tunnel. Leave space for the approach between buildings and intersections. If it does not fit, move the station or keep it underground. You cannot build across an elevated metro. When loading an older route that lacks room for a safe approach, the affected stops go underground.
 

@@ -46,7 +46,17 @@ namespace Haven
                     L(x+Cos(a)*r,y+Sin(a)*r,x+Cos(b)*r,y+Sin(b)*r,stroke);
                 }
             }
+            if(key>=100&&key<=200){
+                int count=key-100;
+                float angle=PI*.75f;
+                for(int i=0;i<count;i++){
+                    float next=angle+PI*.015f;
+                    L(12+Cos(angle)*9,12+Sin(angle)*9,12+Cos(next)*9,12+Sin(next)*9,2.05f);
+                    angle=next;
+                }
+            }
             switch(key){
+                case 48:Dot(5,12,2);Dot(12,12,2);Dot(19,12,2);break;
                 case 0: Line(4,3,20,11,13,13,10,21,4,3);break;
                 case 1: Line(3,21,8,3);Line(21,21,16,3);for(int y=4;y<20;y+=6)Line(12,y,12,y+3);break;
                 case 2: Line(2,11,12,3,22,11);Line(5,9,5,21,10,21,10,14,14,14,14,21,19,21,19,9);break;

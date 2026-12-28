@@ -98,6 +98,17 @@ namespace Haven
                       "Lost passengers on save.");
             }
 
+            tiles[river].design=Catalog.OneWay;
+            tiles[river].turns=5; // eastbound
+            bus.Refresh();
+            Check(line.Broken,"Bus returned against a one-way restriction.");
+            tiles[river].design=Catalog.Pedestrian;
+            tiles[river].turns=0;
+            bus.Refresh();
+            Check(line.Broken,"A bus used a footpath.");
+            tiles[river].design=Catalog.Avenue;
+            bus.Refresh();
+            Check(line.Active && tiles[a].busMask==1 && tiles[b].busMask==1,"Avenue lost a stop.");
             tiles[river].kind=Kind.Empty;
             bus.Refresh();
             Check(line.Broken && sim.State.BusCost==0 && tiles[a].busMask==0,"Cut route still in service.");

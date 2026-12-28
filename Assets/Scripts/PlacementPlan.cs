@@ -39,17 +39,41 @@ namespace Haven
         internal void HidePlan(){
             if(planRenderer)planRenderer.enabled=false;
         }
-        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null){
+        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false){
             if(!planMesh){
                 planMesh=new Mesh{name="Lot preview"};
                 planMesh.MarkDynamic();statics.Add(planMesh);
                 planRenderer=Materialize(planMesh,material,"Lot preview").GetComponent<MeshRenderer>();
                 planRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            planRenderer.sharedMaterial=t.wings.Custom?ink:material;
+            bool useInk=parcels!=null||t.wings.Custom||front!=null||study!=null;
+            planRenderer.sharedMaterial=useInk?ink:material;
             var g=studyGeo;
-            g.Clear();g.low=t.wings.Custom || row!=null;
-            int count=row?.Count??1;
+            g.Clear();g.urbanSurfaces=false;g.low=t.wings.Custom || row!=null;
+            int count=study==null&&parcels==null?(row?.Count??1):0;
+            if(parcels!=null)foreach(var p in parcels){
+                int id=p.address;
+                var plan=clearing?map[id]:p.Plan(t);
+                g.origin=p.fit.Center+Vector3.up*.23f;g.yaw=p.fit.yaw;
+                var lot=new Lot(g,StyleSeed(id%N,id/N),1);
+                lot.ParcelGround(p,plan,true,clearing);
+                if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,false,true);
+            }
+            if(study!=null){
+                g.origin=Vector3.zero;g.yaw=0;
+                var points=study.ring;
+                var tint=Geo.C(0xffca78);
+                for(int j=0;j<points.Count;j++){
+                    var a=FrontageStudy.Position(points[j]);
+                    var b=FrontageStudy.Position(points[(j+1)%points.Count]);
+                    var delta=b-a;
+                    int steps=Mathf.Max(1,Mathf.RoundToInt(delta.magnitude/4));
+                    for(int i=0;i<steps;i++)
+                        g.Box(a+delta*((i+.5f)/steps),new Vector3(.53f,.14f,delta.magnitude*.73f/steps),tint,
+                            Mathf.Atan2(delta.x,delta.z)*Mathf.Rad2Deg);
+                }
+                g.Box(FrontageStudy.Position(study.door),new Vector3(1.2f,.2f,1.2f),Geo.C(0xfff4da));
+            }
             for(int n=0;n<count;n++){
                 if(row!=null){
                     int address=row[n];
@@ -58,11 +82,29 @@ namespace Haven
                 int id=box.Address,seed=StyleSeed(id%N,id/N);
                 int yaw=LotFacing(id,box.SizeTile(t,id));
                 g.origin=box.Center+Vector3.up*.18f;g.yaw=yaw;
-                if(!t.wings.Custom)Architecture.Draw(g,t,seed);
+                if(!t.wings.Custom)Architecture.Draw(g,t,seed,map);
                 else new Lot(g,seed,1).Plan(t.wings,yaw%180==0?box.Width*16:box.Depth*16,
                     yaw%180==0?box.Depth*16:box.Width*16,editing);
             }
-            if(t.wings.Custom)g.PreparePlanInk();
+            if(front!=null){
+                g.origin=Vector3.zero;g.yaw=0;
+                foreach(int address in row){
+                    var plot=new Footprint(address%N-(t.Width-1)/2,address/N-(t.Depth-1)/2,t.Width,t.Depth);
+                    var center=plot.Center+Vector3.up*.34f;
+                    for(int side=-1;side<=1;side+=2){
+                        g.Box(center+Vector3.right*(side*(t.Width*8-.26f)),new Vector3(.41f,.12f,t.Depth*16-.3f),Geo.C(0x80f2d1));
+                        g.Box(center+Vector3.forward*(side*(t.Depth*8-.26f)),new Vector3(t.Width*16-.3f,.12f,.41f),Geo.C(0x80f2d1));
+                    }
+                }
+                // The dashed gold curb is a guide. The solid outlines are the purchase.
+                for(int j=1;j<=through;j++){
+                    var a=front[j-1].edge;var b=front[j].edge;
+                    var delta=b-a;
+                    g.Box((a+b)*.5f+Vector3.up*.33f,new Vector3(.39f,.16f,delta.magnitude*.73f),Geo.C(0xffc878),
+                        Mathf.Atan2(delta.x,delta.z)*Mathf.Rad2Deg);
+                }
+            }
+            if(useInk)g.PreparePlanInk();
             g.Write(planMesh);planRenderer.enabled=true;
         }
     }
@@ -81,10 +123,12 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
-        internal void Plan(WingPlan plan,float width,float depth,bool editing){
+        internal void Plan(WingPlan plan,float width,float depth,bool editing,bool irregular=false){
             var grid=SiteGrid.Start(plan,width,depth);
-            Top(0,0,0,width-.10f,depth-.10f,C(0x7af0c8));
-            Top(0,.025f,0,width-.64f,depth-.64f,C(0x25554e));
+            if(!irregular){
+                Top(0,0,0,width-.10f,depth-.10f,C(0x7af0c8));
+                Top(0,.025f,0,width-.64f,depth-.64f,C(0x25554e));
+            }
             Top(0,.05f,0,width-1,depth-1,C(0x98bd78));
             var areas=new SitePatches(grid,width,depth);
             while(areas.Next(SiteUse.Parking,out var park))MotorCourt(park,grid.parkingAngle);
@@ -106,9 +150,10 @@ namespace Haven
             Top(door.center.x,.17f,door.yMin,Mathf.Min(4,door.width*.7f),.68f,C(0x13756a));
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-                if(grid[x,z]!=SiteUse.Grass || !YardTree(seed,x,z,dx,dz))continue;
+                bool garden=irregular&&GardenTree(plan,seed,x,z,dx,dz);
+                if(grid[x,z]!=SiteUse.Grass || !garden&&!YardTree(seed,x,z,dx,dz))continue;
                 var point=V((x-7.5f)*dx,.15f,(z-7.5f)*dz);
-                float radius=Mathf.Min(dx,dz)*.4f;
+                float radius=garden?Mathf.Min(dx*1.6f,1.6f):Mathf.Min(dx,dz)*.4f;
                 g.Cylinder(point,radius,.01f,C(0x407756));
                 g.Cylinder(point+V(-.09f,.02f,.09f),radius*.72f,.01f,C(0x6da358));
             }

@@ -153,7 +153,7 @@ namespace Haven
         {
             if(seed<0)seed=SampleSeed(t.kind,t.design);
             int key=HashCode.Combine(t.kind,t.design,t.income,t.level,t.build,turns,yaw,
-                HashCode.Combine(t.Width,t.Depth,t.layout,t.quality,seed,t.wings.Key));
+                HashCode.Combine(t.Width,t.Depth,t.layout,t.quality,seed,t.wings.Key,t.style.Key));
             if(study==null)
                 study=new RenderTexture(Width*2,Height*2,24,RenderTextureFormat.ARGB32) {
                     name="Construction preview",useMipMap=true,autoGenerateMips=true,

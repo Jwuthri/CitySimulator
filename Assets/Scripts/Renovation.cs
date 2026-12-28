@@ -24,7 +24,7 @@ namespace Haven
             Cancel();
         }
         Footprint Expansion(){
-            return anchor>=0 && hover>=0?draft.Include(anchor).Include(hover):draft;
+            return !DesignTile.parcel.Active&&anchor>=0 && hover>=0?draft.Include(anchor).Include(hover):draft;
         }
         static int UpgradeCost(Tile next)=>Max(150,Catalog.Price(next)/3)*next.quality;
         // Always start with the live building. The city can keep running while
@@ -42,6 +42,9 @@ namespace Haven
             var old=tiles[selected];
             var t=old;
             cost=0;
+            if(old.parcel.Active&&(site.Area!=1||site.Address!=selected||draftTurns!=0)){
+                error="Keep the curved boundary and street entrance";return old;
+            }
             error=CheckSite(site,selected);
             if(error!=null)return old;
             t=site.SizeTile(t,selected);
@@ -68,7 +71,7 @@ namespace Haven
                 if(t.wings.site.Active){
                     bool sideways=view.LotFacing(selected,t)%180!=0;
                     cost+=t.wings.site.WorkCost(t.wings,WingPlan.From(old),
-                        16*(sideways?t.Depth:t.Width),16*(sideways?t.Width:t.Depth));
+                        t.SiteWidth(sideways?90:0),t.SiteDepth(sideways?90:0));
                 }
             }
             if((old.wings.Custom || old.mapped) && t.kind==Kind.Homes && t.people>Catalog.Capacity(t))
@@ -86,6 +89,7 @@ namespace Haven
             if(!Architecture.Outdoor(plan) && site.Fits && CheckSite(site,selected)==null)
                 view.ShowDraft(selected,plan);
             else view.ClearDraft();
+            if(plan.parcel.Active)return;
             if(problem==null && !Designing)ShowReach(site,plan);
             Outline(site);
             if(Designing)return;
@@ -97,7 +101,7 @@ namespace Haven
             if(error!=null || cost==0){Notify(error??"Choose a change first");return;}
             panel=Panel.Inspect;
             ChargeSite(draft,selected,plan,cost);
-            Notify("Building updated    ·    "+draft.Dimensions+" tiles");
+            Notify("Building updated    ·    "+(plan.parcel.Active?plan.LandSize:draft.Dimensions+" tiles"));
         }
         void RenovationSheet(float x,float y){
             if(!CanEdit(selected)){Close();return;}
@@ -117,15 +121,15 @@ namespace Haven
                 var picture=cards.Study(model,0,StyleSeed(selected%N,selected/N),view.LotFacing(selected,t));
                 GUI.DrawTexture(R(x+50,y+1,211,Architecture.Outdoor(t)?191:149),picture,ScaleMode.ScaleToFit,true);
             }
-            if(Sym(R(x+6,y+148,36,37),26,"Turn building left")){draftTurns=(byte)((draftTurns+3)%4);Preview();}
-            if(Sym(R(x+269,y+148,36,37),36,"Turn building right")){draftTurns=(byte)((draftTurns+1)%4);Preview();}
+            if(!old.parcel.Active&&Sym(R(x+6,y+148,36,37),26,"Turn building left")){draftTurns=(byte)((draftTurns+3)%4);Preview();}
+            if(!old.parcel.Active&&Sym(R(x+269,y+148,36,37),36,"Turn building right")){draftTurns=(byte)((draftTurns+1)%4);Preview();}
             if(!Architecture.Outdoor(t) && Button(R(x+76,y+151,159,34),"Design wings",true)){StartDesigner();return;}
             y+=200;
             Txt(R(x,y,102,28),"Footprint",14,Muted,true);
-            Txt(R(x+99,y,136,28),site.Dimensions+" tiles",15,Mint,true);
+            Txt(R(x+99,y,136,28),t.parcel.Active?t.LandSize:site.Dimensions+" tiles",15,Mint,true);
             if(Button(R(x+236,y,75,28),"Reset")){BeginRenovation();return;}
             y+=31;
-            Txt(R(x,y,311,24),draftWings.Custom?"Custom plan   ·   Drag on map to expand.":"Drag on the map to expand in any direction.",13,Muted);
+            Txt(R(x,y,311,24),old.parcel.Active?"Curved boundary   ·   Edit within this site.":draftWings.Custom?"Custom plan   ·   Drag on map to expand.":"Drag on the map to expand in any direction.",13,Muted);
             y+=31;
             bool outdoor=Architecture.Outdoor(t);
             for(int i=0;i<3;i++){

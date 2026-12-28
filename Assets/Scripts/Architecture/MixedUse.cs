@@ -10,7 +10,7 @@ namespace Haven
         // retreat from the property line as a parcel gains extra floors.
         int ApartmentFloors => level * 2 + Pick(462, 2);
 
-        public void MixedUse()
+        public void MixedUse(Tile t)
         {
             int style=income==0?1+Pick(688,3):income;
             Color32 wall=style==1 ? Pick(411,2)==0?C(0xb8664f):C(0xde976c) : style==2 ? plaster : White;
@@ -109,7 +109,10 @@ namespace Haven
                 }
                 top+=.12f;
             }
-            RoofGarden(rx,top,rz,width,depth,style,shop);
+            // Preserve the recessed upper plate and two independent shop fronts.
+            if(Architecture.StreetKit&&!t.mapped&&floors>=7)
+                SkyTerrace(rx,rz,top,width,depth,wall,trim);
+            else RoofGarden(rx,top,rz,width,depth,style,shop);
         }
 
         void ApartmentsAbove(float x,float z,float width,float depth,float start,float pitch,int floors,

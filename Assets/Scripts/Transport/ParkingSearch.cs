@@ -139,7 +139,9 @@ namespace Haven
                     if(depth<Radius)for(int k=0;k<4;k++){
                         if(!Curves.Connected(sim.Tiles,at,k))continue;
                         int next=at+Step[k];
-                        if(parent.ContainsKey(next))continue;
+                        // Search circuits retrace their steps to the destination.
+                        if(parent.ContainsKey(next)||!Catalog.CanDrive(sim.Tiles[at],sim.Tiles[next],k)||
+                            !Catalog.CanDrive(sim.Tiles[next],sim.Tiles[at],k^2))continue;
                         parent.Add(next,at);cells.Add(next);
                     }
                     void Offer(ParkingLot candidate){

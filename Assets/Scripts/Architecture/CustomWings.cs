@@ -32,14 +32,21 @@ namespace Haven
             Color32 trim=medical?Teal:school?C(0xda834d):industrial?C(0xd48d48):shop?Blue:accent;
             Color32 stone=medical?White:school?C(0xffdb98):industrial?Steel:shop?Ivory:plaster;
             B(0,-.22f,0,width-.04f,.51f,depth-.04f,Paving);
+            if(Architecture.CanFinish(t)){
+                if(Architecture.Civic(t))CivicColours(t,out stone,out trim);
+                else trim=Frame(t);
+            }
+            t.style.Colours(ref stone,ref trim);
             int roof=0;
             for(int i=1;i<plan.Count;i++)
                 if(plan[i].floors>plan[roof].floors)roof=i;
             for(int i=0;i<plan.Count;i++){
                 var wing=plan[i];
                 var r=wing.Rect(width,depth);
+                bool entrance=r==plan.Entrance(width,depth);
+                float gap=entrance&&Architecture.CanFinish(t)?Min(4.3f,r.width*.7f):0;
                 Wing(t,r.center.x,r.center.y,r.width-.08f,r.height-.08f,wing.floors,pitch,
-                    i%2==0?stone:Shade(stone,.935f),trim,true,0,r.width-.08f,0,i==roof);
+                    i%2==0?stone:Shade(stone,.935f),trim,true,0,r.width-.08f,gap,i==roof);
                 if(t.build>0)for(float x=r.xMin+.3f;x<r.xMax;x+=3)
                     B(x,wing.floors*pitch*.5f,r.yMin-.26f,.1f,pitch*wing.floors,.1f,Steel);
             }
@@ -47,12 +54,16 @@ namespace Haven
             float cx=entry.center.x,z=entry.yMin,door=Min(4.3f,entry.width*.7f);
             float length=depth*.5f+z;
             Path(cx,z-length*.5f,door+.36f,length);
-            B(cx,1.4f,z-.15f,door,2.8f,.39f,Ink);
-            B(cx,1.32f,z-.37f,door*.82f,2.62f,.12f,Glass);
-            B(cx,1.32f,z-.46f,.14f,2.62f,.1f,White);
-            B(cx,2.88f,z-.45f,door+.38f,.28f,.99f,medical?Red:trim);
+            if(Architecture.CanFinish(t)&&Grid.Zoned(t.kind))FrontDoor(t,entry,pitch,trim);
+            else if(Architecture.CanFinish(t)&&Architecture.Civic(t))CivicDoor(t,cx,z,door,pitch,trim);
+            else{
+                B(cx,1.4f,z-.15f,door,2.8f,.39f,Ink);
+                B(cx,1.32f,z-.37f,door*.82f,2.62f,.12f,Glass);
+                B(cx,1.32f,z-.46f,.14f,2.62f,.1f,White);
+                B(cx,2.88f,z-.45f,door+.38f,.28f,.99f,medical?Red:trim);
+            }
             if(plan.site.Active){
-                PaintedYard(plan,width,depth,pitch,stone,trim);
+                PaintedYard(t,width,depth,pitch,stone,trim);
                 return;
             }
             // Leave the entrance walk and occupied areas clear of landscaping.

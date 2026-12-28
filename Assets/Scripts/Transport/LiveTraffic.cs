@@ -109,6 +109,11 @@ namespace Haven
                 ref var b=ref moving[i];
                 var a=b.driver.pose;
                 int tile=MappedStreets.TileAt(a.Position);
+                // Cruise is in compressed city time. A normal street is 30 km/h.
+                if((uint)tile<sim.Tiles.Length && !a.Ambulance){
+                    ref var road=ref sim.Tiles[tile];
+                    if(road.kind==Kind.Road&&!road.mapped)b.cruise*=Catalog.RoadSpeed(road.design)/30f;
+                }
                 float lost=sim.QueueSeconds(tile,hour*60);
                 if(lost>0 && !a.Ambulance)b.cruise=Min(b.cruise,16/(3.9f+lost*1.8f));
             }

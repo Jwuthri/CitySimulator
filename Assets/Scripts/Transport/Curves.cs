@@ -151,6 +151,25 @@ namespace Haven
             return false;
         }
 
+        internal static int Length(in Tile road){
+            var arc=new Arc(road);
+            return RoundToInt(Vector3.Distance(arc.Point(road.curveFrom),arc.Point(road.curveTo)));
+        }
+
+        // Follow just the surviving section of the picked curve.
+        internal static bool Section(Tile[] map,int id,List<int> cells){
+            ref Tile road=ref map[id];
+            if(!Curved(road)||!Trace(new Arc(road),road.curveA,trace))return false;
+            int a=trace.IndexOf(id),b=a;
+            if(a<0)return false;
+            bool Same(int i)=>Curved(map[i]) && map[i].curveA==map[id].curveA &&
+                map[i].curveC==map[id].curveC && map[i].curveB==map[id].curveB;
+            while(a>0&&Same(trace[a-1]))a--;
+            while(b+1<trace.Count&&Same(trace[b+1]))b++;
+            for(int j=a;j<=b;j++)cells.Add(trace[j]);
+            return true;
+        }
+
         public static bool Plan(Tile[] map,int start,int control,int end,List<int> ids,out string error)
             => Check(map,start,control,end,ids,false,out error);
 
@@ -168,10 +187,13 @@ namespace Haven
             if(ids.Count<3)
             { error="Choose an endpoint farther away"; return false; }
             int fresh=0;
+            var parcels=ParcelBook.For(map);
             for(int j=0;j<ids.Count;j++)
             {
                 int i=ids[j];
                 ref Tile t=ref map[i];
+                if(parcels.BlocksRoad(i,start,control,end))
+                { error="Clear curved parcels first"; return false; }
                 if(!starter && Bay.Protected(i))
                 { error="Protected landmark"; return false; }
                 if(t.land==Land.Ridge)
@@ -182,7 +204,7 @@ namespace Haven
                     if(starter && Zoned(t.kind)) { clearLots.Add(i); fresh++; }
                     else { error="Clear buildings along this route"; return false; }
                 }
-                else if(Curved(t) && i!=start && i!=end)
+                else if(Curved(t) && i!=start && i!=end && (t.curveA!=start || t.curveC!=control || t.curveB!=end))
                 { error="Join an existing bend at the start or end"; return false; }
                 int x=i%N,z=i/N;
                 for(int v=Max(0,z-1);v<=Min(z+1,N-1);v++)
@@ -192,7 +214,10 @@ namespace Haven
                     Kind kind=map[near].kind;
                     if(!starter && Bay.Protected(near) && Overlap(arc,cuts[j],cuts[j+1],near))
                     { error="Leave room beside the landmark"; return false; }
-                    if(kind==Kind.Empty || kind==Kind.Road || seen.Contains(near)) continue;
+                    if(parcels.BlocksRoad(near,start,control,end)&&Overlap(arc,cuts[j],cuts[j+1],near))
+                    { error="Sidewalk meets a curved parcel"; return false; }
+                    if(kind==Kind.Empty || kind==Kind.Road || seen.Contains(near) ||
+                       map[near].parcel.Active&&map[near].curveA==start&&map[near].curveC==control&&map[near].curveB==end) continue;
                     if(!Overlap(arc,cuts[j],cuts[j+1],near)) continue;
                     if(starter && Zoned(kind)) clearLots.Add(near);
                     else { error="Clear space for the sidewalk"; return false; }
@@ -209,7 +234,8 @@ namespace Haven
             // cannot leave stale editor state attached to the committed curve.
             if(!Trace(new Arc(start,control,end),start,trace) || ids.Count!=trace.Count) return;
             for(int j=0;j<ids.Count;j++) if(ids[j]!=trace[j]) return;
-            bool joinA=Curved(map[start]), joinB=Curved(map[end]);
+            bool Joint(in Tile t)=>Curved(t)&&(t.curveA!=start||t.curveC!=control||t.curveB!=end);
+            bool joinA=Joint(map[start]), joinB=Joint(map[end]);
             for(int j=0;j<ids.Count;j++)
             {
                 int i=ids[j];

@@ -188,14 +188,13 @@ namespace Haven
                 if(cells==null||cells.Count<2)cells=DailyRoads(source=stand,target);
                 if(cells!=null&&cells.Count>=2){
                     pickupLane.Clear();
-                    int delta=source<target?1:-1;
-                    int j=delta>0?0:cells.Count-1;
-                    for(int i=0;i<cells.Count-1;i++,j+=delta){
-                        int current=cells[j],to=CommuteDirection(current,cells[j+delta]);
-                        int from=i==0?to:CommuteDirection(cells[j-delta],current);
-                        LanePoints(pickupLane,current,from,to,i==0?.5f:0,1,1.74f);
+                    int j=0;
+                    for(;j<cells.Count-1;j++){
+                        int current=cells[j],to=CommuteDirection(current,cells[j+1]);
+                        int from=j==0?to:CommuteDirection(cells[j-1],current);
+                        LanePoints(pickupLane,current,from,to,j==0?.5f:0,1,1.74f);
                     }
-                    int enter=CommuteDirection(cells[j-delta],target);
+                    int enter=CommuteDirection(cells[j-1],target);
                     LanePoints(pickupLane,target,enter,exit,0,.5f,1.74f);
                     int stop=pickupLane.Count-1;
                     LanePoints(pickupLane,target,enter,exit,.5f,1,1.74f);

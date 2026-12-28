@@ -264,6 +264,7 @@ namespace Haven
                     leg.platform=riders.Platform(leg.ride,false);
                     leg.landing=riders.Platform(leg.ride,true);
                 }
+                if(booked)riders.StationPaths(path,rides,c.LegCount);
                 meters.Add(0);
                 for(int j=1;j<path.Count;j++){
                     length+=Vector3.Distance(path[j-1],path[j]);
@@ -705,7 +706,7 @@ namespace Haven
             }
             if(a.Bay>0 && a.ParkingLot==CutGarage && pos.y>(TopDeck+.5f)*Deck.Pitch)return;
             if(a.Bay>0&&(a.ParkingLot==Draft||a.VisitLot==Draft))return;
-            bool platform=MetroProfile.Underground(a.Network,pos.y)&&a.Phase>=RidePhase.Waiting&&a.Phase<=RidePhase.Alighting;
+            bool platform=MetroProfile.Underground(a.Network,pos.y);
             if(platform && a.Network!=Cutaway)return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.
@@ -808,6 +809,7 @@ namespace Haven
                 AdmitArrivals();
             }
             SubmitActors(camera);
+            DrawMetroRiders(camera);
             DrawBeams(camera);
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){
@@ -843,6 +845,7 @@ namespace Haven
         internal bool CanReplay{get;private set;}
         internal void Replay(Camera camera){
             if(ActorGpuActive)actorDispatch.Render(this,camera,false);
+            DrawMetroRiders(camera);
             DrawBeams(camera);
             boats.Tick(0,camera);
             if(LocalTraffic)lights.Draw(camera,junctions,(float)CitySecond);

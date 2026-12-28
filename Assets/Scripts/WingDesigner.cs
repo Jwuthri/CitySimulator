@@ -29,9 +29,9 @@ namespace Haven
         float hintUntil;
         bool planView;
         DesignState Design=>new DesignState{plan=draftWings,active=activeWing,turns=draftTurns};
-        int DesignYaw=>view.LotFacing(selected,draft.SizeTile(new Tile{turns=draftTurns},selected));
+        int DesignYaw=>DesignTile.parcel.Active?DesignTile.parcel.yaw:view.LotFacing(selected,draft.SizeTile(new Tile{turns=draftTurns},selected));
         Quaternion DesignRotation=>Quaternion.Euler(0,DesignYaw,0);
-        Vector2 DesignSize=>DesignYaw%180==0?new Vector2(draft.Width*16,draft.Depth*16):new Vector2(draft.Depth*16,draft.Width*16);
+        Vector2 DesignSize=>DesignTile.parcel.Active?new Vector2(DesignTile.parcel.Width,DesignTile.parcel.Depth):DesignYaw%180==0?new Vector2(draft.Width*16,draft.Depth*16):new Vector2(draft.Depth*16,draft.Width*16);
         float FloorPitch=>WingPlan.Pitch(DesignTile.kind);
         Vector2 UIPosition(Vector3 screen)=>new Vector2(screen.x,Screen.height-screen.y)/scale;
         static string WingName(int i)=>((char)('A'+i)).ToString();

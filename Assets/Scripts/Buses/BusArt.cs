@@ -76,6 +76,14 @@ namespace Haven
                 g.CappedBox(2.9f,-.66f,1.84f,.31f,4.48f,.27f,.139f,Silver);
                 g.CappedBox(3.19f,-.66f,1.51f,.028f,4.14f,.123f,.013f,White);
                 g.Box(0,2.94f,2.72f,1.27f,.1f,1.22f,Glass);
+                // Twin condenser fans above the saloon, inside the equipment pod.
+                for(int j=-1;j<=1;j+=2){
+                    var center=new Vector3(0,3.218f,-.19f+j*.69f);
+                    g.Cylinder(center,.548f,.062f,Steel,12);
+                    g.Cylinder(center+Vector3.up*.061f,.474f,.019f,Dark,12);
+                    for(int b=0;b<5;b++)g.Box(center+Vector3.up*.086f,new Vector3(.932f,.016f,.03f),Silver,b*36);
+                    g.Cylinder(center+Vector3.up*.09f,.118f,.041f,Silver,8);
+                }
                 for(int j=-2;j<=2;j++)
                     g.Box(0,3.226f,-2.06f+j*.172f,1.28f,.024f,.098f,Steel);
             }
@@ -323,6 +331,10 @@ namespace Haven
                 g.Box(.473f,2.613f,j*.834f,.12f,.052f,.817f,Light);
                 g.Box(.35f,.73f,j*1.004f,.65f,.018f,.017f,C(0x805234));
             }
+            // Protective rub strip and illuminated route strip in the roof line.
+            g.Box(-1.261f,2.79f,0,.036f,.203f,2.46f,Board);
+            g.Box(-1.284f,2.79f,0,.02f,.033f,2.21f,Amber);
+            for(int j=-2;j<=2;j++)g.Box(-1.295f,2.79f,j*.52f,.03f,.094f,.09f,Light);
             // A contactless validator with a lit display and card reader.
             g.Cylinder(new Vector3(-.14f,.175f,-1.214f),.087f,1.041f,Steel,8);
             g.Box(-.14f,1.292f,-1.214f,.214f,.411f,.314f,Dark);

@@ -14,7 +14,7 @@ namespace Haven
         const int N = 1, E = 2, S = 4, W = 8;
         static readonly Color32 Road = C(0x56606a);
         internal static Color32 SurfaceColor(int d)=>d==1?C(0xb29774):d==2?C(0x888786):
-            d==3?C(0x425a60):d==4?C(0x343942):Road;
+            d==Catalog.Pedestrian?C(0xd9ceba):d==4?C(0x343942):Road;
         static readonly Color32 Line = C(0xf5f3de);
         static readonly Color32 Median = C(0xf7d18b);
         static readonly Color32 Curb = C(0xeee2c9);
@@ -27,14 +27,14 @@ namespace Haven
         internal static bool RoadFace(Color32 color){
             if(color.a>=LeftTrack && color.a<=RightMouth)color.a=0;
             for(int d=1;d<=4;d++)if(color.Equals(SurfaceColor(d)))return true;
-            return color.Equals(Road) || color.Equals(Line) || color.Equals(Median);
+            return color.Equals(SurfaceColor(Catalog.Pedestrian)) || color.Equals(Road) || color.Equals(Line) || color.Equals(Median);
         }
 
         internal static void LaneStrip(Geo g,Vector3 a,Vector3 b,Vector3 c,Vector3 d,
             bool fadeStart=false,bool fadeEnd=false,int design=0)
         {
             var asphalt=SurfaceColor(design);
-            if(!g.urbanSurfaces){g.Quad(a,b,c,d,asphalt);return;}
+            if(!g.urbanSurfaces||design==Catalog.Pedestrian){g.Quad(a,b,c,d,asphalt);return;}
             Color32 left0=asphalt,left1=asphalt,right1=asphalt,right0=asphalt;
             left0.a=fadeStart?LeftMouth:LeftTrack;
             left1.a=fadeEnd?LeftMouth:LeftTrack;
@@ -110,11 +110,15 @@ namespace Haven
             return (Access(x,z+1)?N:0)|(Access(x+1,z)?E:0)|(Access(x,z-1)?S:0)|(Access(x-1,z)?W:0);
         }
 
+        // Tile.layout is zero on older roads, retaining their automatic edges.
+        internal const byte Trees=1,Parking=2;
+
         // One parallel bay fits beside a straight two-lane street while
         // leaving a continuous footway. Direction is the car's heading.
         internal static int CurbDirection(Tile[] map,int tile){
             ref var t=ref map[tile];
-            if(t.kind!=Kind.Road || t.design==5 || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
+            if(t.kind!=Kind.Road || t.design==5 || t.design==Catalog.Pedestrian || t.design==Catalog.OneWay ||
+               t.layout==Trees || t.design==Catalog.Avenue&&t.layout!=Parking || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
                t.metroStop || t.Median!=0 || Curves.Curved(t))return -1;
             int x=tile%Grid.N,z=tile/Grid.N,mask=Links(map,x,z);
             if(mask!=(N|S) && mask!=(E|W))return -1;
@@ -156,6 +160,30 @@ namespace Haven
             }
         }
 
+        internal static void Arrow(Geo g){
+            Flat(g,-.22f,-2.3f,.22f,.35f,Paint+.013f,Line);
+            g.Tri(new Vector3(-1.16f,.106f,.34f),new Vector3(0,.106f,2.4f),new Vector3(1.16f,.106f,.34f),Line);
+        }
+
+        static void Promenade(Geo g,int mask){
+            Flat(g,-Edge,-Edge,Edge,Edge,Surface,SurfaceColor(Catalog.Pedestrian));
+            for(int d=0;d<4;d++){
+                if((mask&(1<<d))==0)continue;
+                g.yaw=d*90;
+                LaneStrip(g,Edge,Catalog.Pedestrian);
+                if(g.low)continue;
+                for(int s=-1;s<=1;s+=2){
+                    Flat(g,s*3.09f-.16f,Edge,s*3.09f+.16f,8,Paint,Curb);
+                    var basePoint=new Vector3(s*2.57f,.055f,6.8f);
+                    g.Cylinder(basePoint,.127f,.13f,Metal,8,.091f);
+                    g.Cylinder(basePoint+Vector3.up*.13f,.087f,.56f,Metal,8);
+                    g.Cylinder(basePoint+Vector3.up*.69f,.092f,.073f,C(0xffdb8a,107),8);
+                    g.Cylinder(basePoint+Vector3.up*.763f,.097f,.087f,Metal,8,.049f);
+                }
+                Flat(g,-2.93f,6.6f,2.93f,6.88f,Paint,Curb);
+            }
+        }
+
         public static void Draw(Geo g, Tile[] map, int x, int z)
         {
             int mask = Links(map,x,z);
@@ -183,11 +211,33 @@ namespace Haven
                 g.Box(0,-.015f,0,16,.14f,16,Pavement);
             }
 
+            if(tile.design==Catalog.Pedestrian){
+                Promenade(g,mask);
+                if(straight&&!bridge){
+                    g.yaw=mask==(N|S)?0:90;
+                    for(int sign=-1;sign<=1;sign+=2){
+                        int side=mask==(N|S)?(sign>0?E:W):(sign>0?S:N);
+                        if((drives&side)==0)MappedArt.TreeBed(g,new Vector3(sign*6.75f,.06f,0),5.15f,6,seed+(uint)(sign+1));
+                    }
+                }
+                g.yaw=yaw;return;
+            }
             if (straight)
             {
                 g.yaw = mask == (N|S) ? 0 : 90;
                 if(tile.Median!=0){MedianRoad(g,tile.Median,tile.design);g.yaw=yaw;return;}
                 LaneStrip(g,-8,tile.design);
+                if(tile.design==Catalog.Avenue){
+                    // A narrow island between the two existing lane paths.
+                    // Leave both junction approaches and station tapers clear.
+                    g.Box(0,.145f,0,1.04f,.18f,14.1f,Curb);
+                    g.Box(0,.25f,0,.82f,.08f,13.82f,C(0x739f48));
+                    if(!bridge&&!tile.metroStop){
+                        MappedArt.Plant(g,new Vector3(0,.28f,0),4.95f,seed,PlantingSite.Avenue);
+                        if(!g.low)for(int s=-1;s<=1;s+=2)
+                            MappedArt.HedgeRow(g,new Vector3(0,.29f,s*3.65f),.76f,.47f,5.7f,seed+(uint)(s+1));
+                    }
+                }
                 if(CycleTracks.Active(tile))CycleTracks.Straight(g,drives!=0);
                 int curb=CurbDirection(map,Grid.Index(x,z));
                 if(curb>=0){
@@ -211,7 +261,7 @@ namespace Haven
                     if(tile.design==4){
                         for(int sign=-1;sign<=1;sign+=2)
                             Flat(g,.16f*sign-.06f,-8,.16f*sign+.06f,8,Paint,Median);
-                    }else if(tile.design!=1)
+                    }else if(tile.design!=1&&tile.design!=Catalog.Avenue&&tile.design!=Catalog.OneWay)
                     for(int j=-6;j<8;j+=4)
                         Flat(g,-.078f,j-1,.078f,j+1,Paint,Median);
                     for(int s=-1;s<=1;s+=2)
@@ -229,7 +279,7 @@ namespace Haven
                         }
                     }
                 }
-                if (!bridge && tile.busMask==0 && !tile.metroStop && !CycleTracks.Active(tile)) Boulevard(g,seed,drives);
+                if (!bridge && tile.busMask==0 && !tile.metroStop && !CycleTracks.Active(tile)) Boulevard(g,seed,drives,tile.layout);
             }
             else
             {
@@ -246,7 +296,7 @@ namespace Haven
                         if(!g.low)
                         {
                             if(crossing) Crosswalk(g);
-                            else if(tile.design!=1)
+                            else if(tile.design!=1&&tile.design!=Catalog.Avenue&&tile.design!=Catalog.OneWay)
                             {
                                 Flat(g,-.078f,5,.078f,7,Paint,Median);
                                 Flat(g,-.078f,.4f,.078f,2.45f,Paint,Median);
@@ -271,6 +321,7 @@ namespace Haven
                     if(!g.low && (q==0 || (q==2 && crossing))) Light(g,5.85f,5.8f);
                 }
             }
+            if(tile.design==Catalog.OneWay){g.yaw=(tile.turns&3)*90;Arrow(g);}
             g.yaw = yaw;
         }
 
@@ -325,13 +376,13 @@ namespace Haven
             public readonly bool bed,bench,lamp,planter,hydrant;
             public readonly float offset;
             public readonly uint key;
-            internal PavementProps(uint seed,int s,bool horizontal,int drives)
+            internal PavementProps(uint seed,int s,bool horizontal,int drives,byte edge=0)
             {
                 key=Hash(seed+(uint)s);
                 offset=(key&1)==0?3.8f:-3.8f;
                 int bit=horizontal?(s==0?S:N):(s==0?E:W);
                 bool clear=(drives&bit)==0;
-                bed=clear&&(key>>2)%6!=1;
+                bed=clear&&(edge==Trees||(key>>2)%6!=1);
                 bench=clear&&(key&3)==0;
                 lamp=clear&&s==0&&(key>>4)%3!=0;
                 planter=clear&&!bench&&(key>>6)%3==0;
@@ -339,14 +390,14 @@ namespace Haven
             }
         }
 
-        static void Boulevard(Geo g,uint seed,int drives)
+        static void Boulevard(Geo g,uint seed,int drives,byte edge)
         {
             // Alternate shade trees, small planted beds and lanterns. Keep the
             // inner two metres of pavement free of obstacles for foot traffic.
             float yaw=g.yaw;
             for(int s=0;s<2;s++)
             {
-                var props=new PavementProps(seed,s,yaw!=0,drives);
+                var props=new PavementProps(seed,s,yaw!=0,drives,edge);
                 g.yaw=yaw+s*180;
                 uint k=props.key;
                 float offset=props.offset;
@@ -358,6 +409,8 @@ namespace Haven
                 if(g.low) continue;
                 var at=new Vector3(6.64f,.055f,-offset);
                 if(props.bench)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);
+                else if(props.planter&&(k>>12)%3==0)CycleStand(g,at);
+                else if(props.planter&&(k>>12)%3==1)SortingBins(g,at);
                 else if(props.planter){
                     g.Box(at+Vector3.up*.2f,new Vector3(.91f,.4f,2.26f),Metal);
                     g.Box(at+Vector3.up*.405f,new Vector3(.97f,.06f,2.32f),C(0x515953));
@@ -369,16 +422,49 @@ namespace Haven
             g.yaw=yaw;
         }
 
-        static void Light(Geo g,float x,float z)
+        // All three treatments occupy the same .97 by 2.32 m planting bay.
+        // The pavement mask already reserves this strip for pedestrians and cars.
+        static void CycleStand(Geo g,Vector3 p)
+        {
+            for(int i=-1;i<=1;i++){
+                var a=p+Vector3.forward*(i*.77f);
+                for(int s=-1;s<=1;s+=2){
+                    var foot=a+Vector3.right*(s*.34f);
+                    g.Cylinder(foot,.075f,.047f,Metal,6);
+                    g.Beam(foot,foot+Vector3.up*.74f,.052f,Metal);
+                    g.Beam(foot+Vector3.up*.74f,a+new Vector3(s*.235f,.86f,0),.052f,Metal);
+                }
+                g.Box(a+Vector3.up*.86f,new Vector3(.49f,.052f,.052f),Metal);
+                g.Box(a+Vector3.up*.86f,new Vector3(.18f,.057f,.057f),Curb);
+            }
+        }
+
+        static void SortingBins(Geo g,Vector3 p)
+        {
+            for(int j=-1;j<=1;j++){
+                var a=p+Vector3.forward*(j*.642f);
+                var color=C(j==0?0x357593:j<0?0x278471:0xd99a3e);
+                g.Box(a+Vector3.up*.43f,new Vector3(.58f,.86f,.59f),Metal);
+                g.Box(a+Vector3.up*.91f,new Vector3(.62f,.15f,.614f),color);
+                g.Box(a+Vector3.up*.993f,new Vector3(.24f,.025f,.38f),C(0x172733));
+                g.Box(a+new Vector3(-.295f,.58f,0),new Vector3(.024f,.19f,.29f),Curb);
+            }
+        }
+
+        internal static void Light(Geo g,float x,float z,int side=1)
         {
             // Cast shoe, tapered base and spun shaft share the street batch.
             g.Cylinder(new Vector3(x,.05f,z),.146f,.165f,C(0x333b40),8,.121f);
             g.Cylinder(new Vector3(x,.215f,z),.115f,.52f,Metal,8,.093f);
             g.Cylinder(new Vector3(x,.735f,z),.099f,.072f,C(0x778087),8,.066f);
             g.Cylinder(new Vector3(x,.807f,z),.068f,4.4f,Metal,8,.045f);
-            g.Beam(new Vector3(x,5.14f,z),new Vector3(x-1.32f,5.52f,z),.125f,Metal);
-            g.Box(x-1.52f,5.49f,z,.82f,.17f,.36f,Metal);
-            g.Box(x-1.52f,5.38f,z,.75f,.085f,.31f,C(0xffdf9b,255));
+            var bend=new Vector3(x-side*.59f,5.51f,z);
+            g.Beam(new Vector3(x,5.14f,z),bend,.115f,Metal);
+            g.Beam(new Vector3(x,4.61f,z),bend,.055f,Metal);
+            g.Beam(bend,new Vector3(x-side*1.44f,5.51f,z),.097f,Metal);
+            g.Box(x-side*1.52f,5.49f,z,.85f,.14f,.37f,Metal);
+            g.Box(x-side*1.53f,5.392f,z,.77f,.071f,.32f,C(0xffdf9b,255));
+            g.Box(x+side*.056f,1.27f,z,.11f,.36f,.137f,C(0x758086));
         }
 
         static bool SameSpan(Tile[] map,int x,int z,int mask)

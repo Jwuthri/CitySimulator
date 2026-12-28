@@ -27,6 +27,7 @@ namespace Haven
             TrafficHold.Signal=>"Traffic light",
             TrafficHold.Crossing=>"Pedestrian crossing",
             TrafficHold.Queue=>"Traffic ahead",
+            TrafficHold.Sign=>"Giving way",
             TrafficHold.Junction=>"Junction blocked",
             _=>ReturningToLane?"Merging back":Passing?"Overtaking":"Road clear"
         };

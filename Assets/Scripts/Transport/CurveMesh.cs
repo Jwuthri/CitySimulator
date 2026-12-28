@@ -8,7 +8,7 @@ namespace Haven
     {
         const float Edge=3.6f, WalkEdge=7.16f;
         const float RoadY=Streets.Surface, PaintY=RoadY+.019f;
-        static readonly Color32 Asphalt=C(0x56606a), Walk=C(0xcac5b5), Kerb=C(0xeee2c9);
+        static readonly Color32 Walk=C(0xcac5b5), Kerb=C(0xeee2c9);
         static readonly Color32 Median=C(0xf7d18b), Mark=C(0xf5f3de), Iron=C(0x415765);
         static readonly int[] ParkedPaint={0xe8ebdf,0x426889,0xd15839,0xf1bd4c,0x385d59,0x7a8b92};
 
@@ -54,7 +54,7 @@ namespace Haven
             }
         }
 
-        static void Branch(Geo g,Vector3 hub,Vector3 port,Vector3 tangent,bool junction)
+        static void Branch(Geo g,Vector3 hub,Vector3 port,Vector3 tangent,bool junction,int design)
         {
             float distance=(port-hub).magnitude;
             if(distance<.2f) return;
@@ -70,11 +70,11 @@ namespace Haven
                 Band(g,a,b,-WalkEdge,WalkEdge,.052f,Walk);
                 if(j==3)
                     Streets.LaneStrip(g,a.Point(-Edge,.084f),b.Point(-Edge,.084f),
-                        b.Point(Edge,.084f),a.Point(Edge,.084f),true);
-                else Band(g,a,b,-Edge,Edge,.084f,Asphalt);
+                        b.Point(Edge,.084f),a.Point(Edge,.084f),true,false,design);
+                else Band(g,a,b,-Edge,Edge,.084f,Streets.SurfaceColor(design));
                 a=b;
             }
-            if(g.low || !junction || distance<6.9f) return;
+            if(g.low || !junction || design==Catalog.Pedestrian || distance<6.9f) return;
             Cut c0=new Cut(port-tangent*2.25f,tangent);
             Cut c1=new Cut(port-tangent*.81f,tangent);
             for(int j=-5;j<=5;j++)
@@ -102,19 +102,20 @@ namespace Haven
                 else if(type>0)next=true;
                 else
                 {
-                    Branch(g,hub,point,direction,Streets.Intersection(mask));
+                    Branch(g,hub,point,direction,Streets.Intersection(mask),t.design);
                     branch=true;
                 }
             }
             if(branch || !prev || !next)
             {
                 Disc(g,hub,WalkEdge,.05f,Walk);
-                Disc(g,hub,Edge,.088f,Asphalt);
+                Disc(g,hub,Edge,.088f,Streets.SurfaceColor(t.design));
             }
 
             uint seed=Hash((uint)i+2793u);
             bool clearApron=Streets.Driveways(map,i%Grid.N,i/Grid.N)!=0;
-            int parking=!CycleTracks.Active(t)&&!clearApron && !branch && !sea && t.busMask==0 && prev && next && length>9 && seed%5<=1
+            bool walk=t.design==Catalog.Pedestrian;
+            int parking=t.design!=Catalog.Avenue&&t.design!=Catalog.OneWay&&!walk&&!CycleTracks.Active(t)&&!clearApron && !branch && !sea && t.busMask==0 && prev && next && length>9 && seed%5<=1
                 ? ((seed&8)==0?1:-1) : 0;
             Cut a=new Cut(arc,begin);
             for(int k=1;k<=steps;k++)
@@ -141,7 +142,7 @@ namespace Haven
                     for(int side=-1;side<=1;side+=2)
                     {
                         float x=side*3.26f;
-                        if(t.design!=1)Band(g,a,b,x-.066f,x+.066f,PaintY,Mark);
+                        if(!walk&&t.design!=1)Band(g,a,b,x-.066f,x+.066f,PaintY,Mark);
                         if(parking==side) continue;
                         x=side*(Edge+.1f);
                         Band(g,a,b,x-.11f,x+.11f,.11f,Kerb);
@@ -149,13 +150,17 @@ namespace Haven
                         Band(g,a,b,x-.075f,x+.075f,.067f,Kerb);
                     }
                 }
+                if(!branch&&t.design==Catalog.Avenue){
+                    Band(g,a,b,-.52f,.52f,.125f,Kerb);
+                    Band(g,a,b,-.39f,.39f,.134f,C(0x739f48));
+                }
                 if(!branch && !g.low && t.design==4){
                     for(int sign=-1;sign<=1;sign+=2)
                         Band(g,a,b,.16f*sign-.06f,.16f*sign+.06f,PaintY,Median);
                 }
                 a=b;
             }
-            if(!g.low && !branch && t.design!=1 && t.design!=4)
+            if(!g.low && !branch && (t.design==0||t.design==2||t.design==5))
             {
                 int dashes=Max(1,RoundToInt(length/4));
                 for(int j=0;j<dashes;j++)
@@ -170,6 +175,12 @@ namespace Haven
             Vector3 dir=arc.Tangent(mid);
             g.origin=arc.Point(mid);
             g.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
+            if(t.design==Catalog.OneWay && length>=5){
+                float yaw=g.yaw;
+                if(Vector3.Dot(Axes[t.turns&3],dir)<0)g.yaw+=180;
+                Streets.Arrow(g);
+                g.yaw=yaw;
+            }
             if(sea)
             {
                 g.Box(0,-1.72f,0,3.5f,3.4f,1.8f,C(0x98a9ad));
@@ -186,10 +197,7 @@ namespace Haven
                 }
                 else if(!g.low)
                 {
-                    g.Box(4.38f*side,2.55f,0,.135f,5,.135f,Iron);
-                    g.Beam(new Vector3(4.38f*side,5,0),new Vector3(3.04f*side,5.38f,0),.13f,Iron);
-                    g.Box(2.8f*side,5.33f,0,.83f,.18f,.37f,Iron);
-                    g.Box(2.8f*side,5.22f,0,.72f,.09f,.3f,C(0xffdf9b,255));
+                    Streets.Light(g,4.38f*side,0,side);
                 }
             }
             g.origin=oldOrigin;g.yaw=oldYaw;

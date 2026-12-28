@@ -30,12 +30,14 @@ namespace Haven
             angle=-27;tilt=51;distance=246;focus=Pos(52,59);PlaceCamera();
             PickTool(1);
             yield return Press(325,211);
-            yield return Press(135,451);
-            int streetTile=Index(51,58),balance=wallet.Money;
+            yield return Press(RoadTypeRect(System.Array.IndexOf(RoadOptions,4)));
+            Test(resurface&&design[1]==4,"select arterial in street palette");
+            int streetTile=Index(51,58),balance=wallet.Money,priorEdits=history.Count;
             anchor=streetTile;hover=streetTile+3;Commit();anchor=-1;
             Test(tiles[streetTile].design==4 && wallet.Money==balance-380,"replace with arterial");
             yield return Photo("RoadPalette");
-            UndoEdit();
+            // Never undo the water supply if the upgrade did not happen.
+            if(history.Count>priorEdits)UndoEdit();
             Test(tiles[streetTile].design==0 && wallet.Money==balance,"undo arterial");
             design[1]=0;
             PickTool(2);yield return Press(ShelfX+425,ShelfY+75);

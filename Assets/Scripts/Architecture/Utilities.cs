@@ -80,6 +80,15 @@ namespace Haven
             if (Fine)
             {
                 Panel(V(0,0,5.88f),0,0,1.08f,1.63f,1.43f,2.02f,Ink);
+                if(Architecture.StreetKit){
+                    for(int j=-1;j<=1;j+=2){
+                        float cx=j*1.13f;
+                        for(int k=0;k<7;k++)B(cx,.76f+k*.16f,4.264f,.61f,.069f,.11f,Lead);
+                        B(cx,2.13f,4.23f,.5f,.15f,.19f,Light);
+                    }
+                    B(0,2.21f,4.056f,1.76f,.14f,.64f,Teal);
+                    Plant(0,2.76f,5.82f);
+                }
                 Tree(-6.49f,-3.87f,3.86f,731);
                 Tree(6.67f,-3.87f,3.46f,732);
                 for(int s=-1;s<=1;s+=2) B(s*7.34f,.49f,0,.48f,.97f,14.33f,Hedge);
@@ -115,6 +124,17 @@ namespace Haven
             g.Cylinder(center+Vector3.up*13.89f,4.49f,.38f,White,12);
             g.Cylinder(center+Vector3.up*14.23f,4.43f,1.63f,Teal,12,.26f);
             g.Cylinder(center+Vector3.up*15.66f,.51f,.57f,White,8);
+            if(Fine&&Architecture.StreetKit){
+                // Inspection catwalk, rim posts and two levels of safety rail.
+                for(int j=0;j<16;j++){
+                    float a=j*Mathf.PI/8,b=(j+1)*Mathf.PI/8;
+                    var p=center+V(Mathf.Sin(a)*4.58f,10.06f,Mathf.Cos(a)*4.58f);
+                    var q=center+V(Mathf.Sin(b)*4.58f,10.06f,Mathf.Cos(b)*4.58f);
+                    g.Beam(p,q,.26f,Lead);
+                    g.Beam(p,p+Vector3.up,.064f,Steel);
+                    for(int k=1;k<=2;k++)g.Beam(p+Vector3.up*(k*.5f),q+Vector3.up*(k*.5f),.063f,White);
+                }
+            }
 
             for(int j=0;j<2;j++)
             {
@@ -146,7 +166,7 @@ namespace Haven
             }
         }
 
-        public void Works()
+        public void Works(Tile t=default)
         {
             bool tanks = design==3 || design==0 && (level>=3 || Pick(51,3)==1);
             float w = tanks ? 9.18f : 13.32f;
@@ -156,6 +176,8 @@ namespace Haven
             float front = z-5;
             var siding = Pick(384,2)==0 ? C(0x9aa6ae) : C(0xd2c8b2);
             var trim = Accents[Pick(234,Accents.Length)];
+            bool fitted=t.kind==Kind.Industry;
+            if(fitted){siding=Skin(t);trim=Frame(t);}
             Yard(Concrete);
             Top(0,.049f,-5.27f,15.32f,4.92f,Lead);
             B(x,h*.5f,z,w,h,10,siding);
@@ -181,18 +203,33 @@ namespace Haven
                 B(o.x,3.81f,front-.32f,pitch-.23f,.19f,1.07f,trim);
                 B(o.x,3.68f,front-.66f,1.44f,.1f,.13f,Light);
                 Top(o.x+pitch*.41f,.061f,-5.3f,.112f,4.17f,Gold);
+                if(fitted){
+                    for(int k=-1;k<=1;k++) Window(o,0,k*.83f,2.19f,5.12f,.73f,.39f,Pane(81+j));
+                    for(int k=-1;k<=1;k+=2){
+                        float post=o.x+k*(pitch*.5f-.43f);
+                        B(post,.49f,front-.44f,.165f,.94f,.165f,Gold);
+                        B(post,.75f,front-.44f,.174f,.19f,.174f,Ink);
+                    }
+                }
             }
             for(int f=1;f<=3;f++)
             {
                 float run = f%2==0 ? 5 : w*.5f;
                 float span = f%2==0 ? w : 10;
+                // Preserve the loading doors on the street side.
+                if(fitted && t.style.ground!=Facade.Auto){
+                    StyledFloor(t.style.ground,V(x,0,z),f,run,-span*.5f,span*.5f,0,h,13+f,trim);
+                    continue;
+                }
                 Glaze(V(x,0,z),f,run,span-.51f,h-2.17f,1.28f,5,.89f,13);
                 if (Fine)
                     for(int i=-2;i<=2;i++)
                         Trim(V(x,0,z),f,i*span*.233f,h*.5f,run+.064f,.21f,h,.18f,Lead);
             }
 
-            if (design==1||design!=2&&Pick(691,3)!=0)
+            if (fitted && t.style.roof!=RoofStyle.Auto)
+                StyledRoof(t,x,z,w,10,h,siding,trim);
+            else if (design==1||design!=2&&Pick(691,3)!=0)
             {
                 // Three sawtooth bays with a north-light strip.
                 for (int j=0;j<3;j++)

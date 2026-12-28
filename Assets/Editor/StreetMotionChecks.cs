@@ -43,6 +43,10 @@ public static class StreetMotionChecks
                 mesh.GetUVs(1,tags);
                 Require(tags.Count==mesh.vertexCount,path+" missing motion attributes");
                 if(i<8){
+                    if(i==2||i==3||i==6||i==7){
+                        float minimum=i==2?1.86f:i==3?1.79f:i==6?2.9f:2.42f;
+                        Require(mesh.bounds.max.y>=minimum&&mesh.bounds.max.y<3,path+" roof fittings "+mesh.name);
+                    }
                     if(mesh.vertexCount>Mathf.Min(meshes[0].vertexCount,meshes[1].vertexCount)){
                         int wheels=0,glass=0,seats=0,front=0,rear=0;
                         var points=mesh.vertices;

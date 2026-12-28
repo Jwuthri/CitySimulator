@@ -19,21 +19,32 @@ namespace Haven
         public int group;
         public int busMask, riders, metroMask, jobs;
         public bool metroStop;
+        public ushort junction; // Two bits per approach, plus a switch retaining signs under lights.
         // Each operator owns two lane taper bits and one planting exclusion.
         [System.NonSerialized] internal byte metroWorks;
         internal int Median=>(metroWorks|metroWorks>>2)&3;
         public bool mapped; // OSM parcel and infrastructure
         public int design, income, build; // catalog choice, housing tier, remaining construction days
+        [System.NonSerialized] internal ParcelFit parcel;
         public int lotParent; // zero for a primary address, otherwise address + 1
         public byte lotWidth, lotDepth, west, south, layout, turns, quality;
+        [System.NonSerialized] public byte finish; // Wall, trim and roof. Only explicit choices enter the sparse save table.
         public byte serviceCut; // Percent withheld. Saves without this field remain fully funded.
         public LotRules rules;
         public WingPlan wings;
+        [System.NonSerialized] public byte facade;
+        public BuildingStyle style{
+            get=>new BuildingStyle{finish=finish,bands=facade};
+            set{finish=value.finish;facade=value.bands;}
+        }
         public byte decks,parkingFee;
         // Raw zeroes on imported addresses denote the original single tile.
         public int Width=>Unity.Mathematics.math.max(1,(int)lotWidth);
         public int Depth=>Unity.Mathematics.math.max(1,(int)lotDepth);
         public int Area=>Width*Depth;
+        internal float SiteWidth(int yaw)=>parcel.Active?parcel.Width:(yaw%180==0?Width:Depth)*Grid.Size;
+        internal float SiteDepth(int yaw)=>parcel.Active?parcel.Depth:(yaw%180==0?Depth:Width)*Grid.Size;
+        internal string LandSize=>parcel.Active?parcel.area.ToString("N0")+" m²":Width+" × "+Depth;
         public int curveA, curveC, curveB;
         public float curveFrom, curveTo;
     }

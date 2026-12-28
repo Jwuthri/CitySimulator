@@ -25,6 +25,7 @@ namespace Haven
             for(int j=0;j<l.route.Length;j++){
                 var leg=l.route[j];
                 float factor=leg.enter==leg.exit?1:(leg.enter^2)==leg.exit?1.61f:1.27f;
+                if(leg.edgeId==0&&!tiles[leg.tile].mapped)factor*=30f/Catalog.RoadSpeed(tiles[leg.tile].design);
                 l.costs[j+1]=l.costs[j]+Max(.1f,leg.length*factor);
             }
             float length=l.costs[l.route.Length];

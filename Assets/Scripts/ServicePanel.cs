@@ -17,6 +17,7 @@ namespace Haven
             "Connect a school near this address.",
             "Place a clinic on this street network."
         };
+        bool fromSummary;
         int detail=-1,sourceLot=-1,serviceRevision=-1;
         bool showLotStats,settingBudget;
         int proposedFunding;
@@ -26,14 +27,17 @@ namespace Haven
         };
         void ExitDetail()
         {
-            showLotStats=settingBudget=false;
+            ResetProfile();showLotStats=settingBudget=false;
             if(detail<0)return;
             detail=sourceLot=-1;layer=priorLayer;RefreshMap();
         }
 
         void LocalView(int index)
         {
-            if(detail<0)priorLayer=layer;
+            if(detail<0){
+                fromSummary=profile==ProfilePage.Summary;
+                priorLayer=layer;
+            }
             layer=Coverage[index];detail=index;
             serviceRevision=-1;
             ReadSource();
@@ -60,6 +64,7 @@ namespace Haven
         void BackToLot()
         {
             ExitDetail();
+            if(fromSummary)profile=ProfilePage.Summary;
             GoToLot(selected,Max(158,view.heights[selected]*3));
         }
 

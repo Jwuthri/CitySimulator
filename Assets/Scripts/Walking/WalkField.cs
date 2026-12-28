@@ -27,6 +27,7 @@ namespace Haven
     {
         const float Radius=.44f;
         readonly Tile[] map;
+        readonly ParcelBook parcels;
         readonly RealRegion region;
         readonly int[] starts,entries,seen;
         readonly MapFeature[] buildings;
@@ -36,7 +37,7 @@ namespace Haven
         static int Cell(float a)=>Clamp(FloorToInt(a/Size+.5f),0,N-1);
         internal WalkField(Tile[] tiles,RealRegion survey)
         {
-            map=tiles;region=survey;
+            map=tiles;region=survey;parcels=ParcelBook.For(tiles);
             streetHeads=new int[tiles.Length];prepared=new bool[tiles.Length];
             if(region==null)return;
             starts=new int[Count+1];
@@ -170,6 +171,13 @@ namespace Haven
             }
             if(t.busMask!=0||t.metroStop||t.Median!=0)return;
             int drives=Streets.Driveways(map,x,z);
+            if(t.design==Catalog.Pedestrian){
+                int right=horizontal?2:1;
+                if((drives&(1<<right))==0)Put(6.75f,0,.82f,3);
+                if((drives&(1<<(right^2)))==0)Put(-6.75f,0,.82f,3);
+                return;
+            }
+            if(t.design==Catalog.Avenue)Put(0,0,.52f,7.05f);
             int curb=Streets.CurbDirection(map,id);
             if(curb>=0){
                 drives|=1<<((curb+1)&3);
@@ -177,7 +185,7 @@ namespace Haven
             }
             uint seed=Geo.Hash((uint)(id+845));
             for(int s=0;s<2;s++){
-                var props=new Streets.PavementProps(seed,s,horizontal,drives);
+                var props=new Streets.PavementProps(seed,s,horizontal,drives,t.layout);
                 float sign=s==0?1:-1,zPos=props.offset*sign;
                 if(props.bed)Put(6.85f*sign,zPos,.9f,2.36f);
                 if(props.bench)Put(6.64f*sign,-zPos,.35f,.96f);
@@ -221,6 +229,29 @@ namespace Haven
             return !Monument(a,b)&&FreePiece(a,b,radius,overhead);
         }
 
+        static bool HitsParcel(CurveParcel p,Tile t,Vector3 a,Vector3 b,float radius){
+            var inverse=Quaternion.Euler(0,-p.fit.yaw,0);
+            var u=inverse*(a-p.fit.Center);var v=inverse*(b-p.fit.Center);
+            float width=p.fit.Width,depth=p.fit.Depth;
+            bool Hits(Rect r)=>Box(u,v,r.center.x,r.center.y,r.width*.5f+radius,r.height*.5f+radius);
+            if(Catalog.ForSale(t))return Box(u,v,0,4-depth*.5f,3.6f+radius,.2f+radius);
+            for(int i=0;i<t.wings.Count;i++)if(Hits(t.wings[i].Rect(width,depth)))return true;
+            var extra=new SitePatches(t.wings.site,width,depth);
+            while(extra.Next(SiteUse.Building,out var r))if(Hits(r))return true;
+            float dx=(width-2)/16,dz=(depth-2)/16;
+            int seed=StyleSeed(p.address%N,p.address/N);
+            int x0=Max(0,FloorToInt((Min(u.x,v.x)-radius-.17f)/dx+7.5f));
+            int x1=Min(15,CeilToInt((Max(u.x,v.x)+radius+.17f)/dx+7.5f));
+            int z0=Max(0,FloorToInt((Min(u.z,v.z)-radius-.17f)/dz+7.5f));
+            int z1=Min(15,CeilToInt((Max(u.z,v.z)+radius+.17f)/dz+7.5f));
+            for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)
+                if(t.wings.site[x,z]==SiteUse.Grass&&t.wings.Owner(x,z)<0&&
+                    (Lot.YardTree(seed,x,z,dx,dz)||Lot.GardenTree(t.wings,seed,x,z,dx,dz))&&
+                    Box(u,v,(x-7.5f)*dx,(z-7.5f)*dz,radius+.17f,radius+.17f))return true;
+            var door=t.wings.Entrance(width,depth);
+            return Box(u,v,door.center.x,door.yMin-.25f,Min(2.15f,door.width*.35f)+radius,.26f+radius);
+        }
+
         bool FreePiece(Vector3 a,Vector3 b,float radius=Radius,HashSet<int> overhead=null)
         {
             float x0=Min(a.x,b.x)-radius,z0=Min(a.z,b.z)-radius;
@@ -240,15 +271,17 @@ namespace Haven
                 // of a multi-lot footprint, even when the owner is elsewhere.
                 if(overhead!=null){
                     if(!Box(a,b,x*Size,z*Size,Size*.5f+radius,Size*.5f+radius))continue;
-                    if(Bay.Protected(id)||!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0))return false;
+                    if(parcels.Occupied(id)||Bay.Protected(id)||!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0))return false;
                     overhead.Add(id);
                 }else{
-                    if(!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
+                    if(parcels.At(id,out var sites))foreach(var p in sites)
+                        if(HitsParcel(p,map[p.address],a,b,radius))return false;
+                    if(!tile.parcel.Active&&!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
                         Box(a,b,x*Size,z*Size,Size*.5f+Radius,Size*.5f+Radius))return false;
                     if(!tile.mapped&&!prepared[id]){
                         prepared[id]=true;
                         if(tile.kind==Kind.Road)PrepareStreet(id,x,z);
-                        else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&
+                        else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&!parcels.Occupied(id)&&
                             tile.lotParent==0&&tile.land!=Land.Sea)PrepareGrove(id,x,z,tile.land);
                     }
                     if(streetHeads[id]!=0&&TransitObstacle(streetHeads[id],a,b))return false;

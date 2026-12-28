@@ -9,8 +9,8 @@ namespace Haven
     {
         // Commuters share the indexed search buffers with the rail tool. All calls
         // finish on the main thread and each search starts a new visitation epoch.
-        internal bool RoadPath(int source,int target,List<int> cells,bool bike=false)
-            => search.Connect(source,target,cells,true,bike);
+        internal bool RoadPath(int source,int target,List<int> cells,bool bike=false,bool walk=false)
+            => search.Connect(source,target,cells,true,bike,walk);
 
 #if UNITY_EDITOR
         internal static void CheckCycleRoute(Tile[] map,int origin){
@@ -61,7 +61,7 @@ namespace Haven
                 heap[j]=last;slot[last]=j;
                 return first;
             }
-            internal bool Connect(int a,int b,List<int> route,bool commuter=false,bool bike=false)
+            internal bool Connect(int a,int b,List<int> route,bool commuter=false,bool bike=false,bool walk=false)
             {
                 if(a==b)return false;
                 if(++token==int.MaxValue){System.Array.Clear(state,0,Count);token=1;}
@@ -85,15 +85,18 @@ namespace Haven
                         if(!Curves.Connected(map,tile,d))continue;
                         int next=tile+Step[d];
                         if(state[next]==-token || !commuter && Bay.Protected(next))continue;
+                        bool driving=commuter&&!walk&&!bike;
+                        if(driving&&!Catalog.CanDrive(map[tile],map[next],d))continue;
                         int change=tile!=a && next-tile!=tile-previous[tile] ? (commuter?2:26):0;
-                        int g=distance[tile]+10+change+(!commuter&&map[next].land==Land.Sea?30:0);
+                        int cost=driving&&!map[next].mapped?300/Catalog.RoadSpeed(map[next].design):10;
+                        int g=distance[tile]+cost+change+(!commuter&&map[next].land==Land.Sea?30:0);
                         // Keep the same bounded search and heap. Cyclists accept
                         // short detours to spend less time in mixed traffic.
                         if(bike&&!CycleTracks.Active(map[next]))g+=4;
                         if(state[next]==token && distance[next]<=g)continue;
                         distance[next]=g;
                         previous[next]=tile;
-                        priority[next]=g+(bike?10:commuter?12:10)*(Abs(next%N-bx)+Abs(next/N-bz));
+                        priority[next]=g+(driving?6:10)*(Abs(next%N-bx)+Abs(next/N-bz));
                         Push(next);
                     }
                 }

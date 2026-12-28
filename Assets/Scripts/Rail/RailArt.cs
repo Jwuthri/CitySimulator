@@ -69,39 +69,6 @@ namespace Haven
             g.origin=default;g.yaw=0;
         }
 
-        static void Entrance(Geo g,int index,bool junction)
-        {
-            float x=5.95f,z=junction?5.88f:0;
-            float d=junction?3.12f:5.64f;
-            var color=Painted(index);
-            g.Box(x,.145f,z,2.82f,.23f,d+.33f,C(0xd2d4c8));
-            g.Box(x,.29f,z,2.21f,.09f,d-.14f,Dark);
-            for(int step=0;step<6;step++)
-                g.Box(x,.34f+.07f*step,z+d*(.39f-.12f*step),1.94f,.14f,d*.12f,Iron);
-            for(int side=-1;side<=1;side+=2)
-            {
-                float u=x+side*1.12f;
-                g.Box(u,.64f,z,.16f,.95f,d,color);
-                g.Box(u,1.13f,z,.18f,.09f,d,Cream);
-                for(int k=-1;k<=1;k+=2)g.Box(u,1.63f,z+k*(d*.45f),.145f,3.08f,.145f,Iron);
-            }
-            g.Box(x,3.08f,z,2.85f,.27f,d+.37f,color);
-            g.Box(x,3.23f,z,2.39f,.08f,d-.07f,C(0x537c8b));
-            for(int j=-1;j<=1;j++)g.Box(x,3.29f,z+j*d*.25f,2.49f,.079f,.083f,Iron);
-            g.Box(x,2.92f,z,1.52f,.11f,d,Light);
-            // Double-sided enamel metro roundel and raised M glyph.
-            g.Box(x,3.56f,z,.16f,1.13f,.16f,Iron);
-            g.Box(x,4.49f,z,1.86f,1.75f,.33f,Dark);
-            g.Box(x,4.49f,z,1.65f,1.55f,.38f,color);
-            for(int face=-1;face<=1;face+=2)
-            for(int s=-1;s<=1;s+=2)
-            {
-                float a=x+s*.49f,b=z+face*.204f;
-                g.Box(a,4.49f,b,.18f,1.13f,.07f,Light);
-                g.Beam(new Vector3(a,4.95f,b),new Vector3(x,4.36f,b),.159f,Light);
-            }
-        }
-
         static void Platform(Geo g,int index)
         {
             Color32 paint=Painted(index);
@@ -145,8 +112,12 @@ namespace Haven
             Color32 Paint(int hex,byte glow=0)=>C(hex,glow);
             Color32 basePaint=Paint(Hues[index]),ivory=Paint(0xf5eed7),trim=Paint(0x23394b),glass=Paint(0x2f4e65);
             g.Box(0,.49f,0,2.36f,.56f,9.81f,trim);
-            g.Box(0,1.14f,0,2.81f,.92f,9.78f,basePaint);
-            g.Box(0,2.11f,0,2.81f,1.07f,9.64f,glass);
+            bool open=index<Modes&&!distant;
+            if(open)MetroArt.Saloon(g,basePaint,false);
+            else{
+                g.Box(0,1.14f,0,2.81f,.92f,9.78f,basePaint);
+                g.Box(0,2.11f,0,2.81f,1.07f,9.64f,glass);
+            }
             if(distant){
                 // Keep the silhouette, roof livery, window band and headlamps.
                 // The air vents, door frames and window dividers are subpixel.
@@ -162,14 +133,17 @@ namespace Haven
             g.CappedBox(2.998f,0,2.51f,.152f,9.22f,.28f,.109f,basePaint);
             g.CappedBox(3.133f,0,1.61f,.17f,3.44f,.21f,.107f,Paint(0xb2bcc0));
             for(int k=-3;k<=3;k++)g.Box(0,3.32f,k*.42f,1.28f,.08f,.09f,trim);
-            for(int k=-4;k<=4;k++)g.Box(0,2.11f,k*1.11f,2.84f,1.08f,.098f,ivory);
+            if(!open)for(int k=-4;k<=4;k++)g.Box(0,2.11f,k*1.11f,2.84f,1.08f,.098f,ivory);
             for(int s=-1;s<=1;s+=2)
             {
                 var sky=Paint(0x739cb0);
                 var corner=new Vector3(s*1.408f,1.602f,-s*4.788f);
                 var up=Vector3.up*.996f;
                 var span=Vector3.forward*(s*9.576f);
-                g.Quad(corner,corner+up,corner+span+up,corner+span,trim,sky,sky,trim);
+                if(open){
+                    g.Box(0,1.16f,s*4.81f,2.78f,.94f,.141f,basePaint);
+                    g.Box(0,2.107f,s*4.8f,2.77f,1.07f,.108f,trim);
+                }else g.Quad(corner,corner+up,corner+span+up,corner+span,trim,sky,sky,trim);
                 // Both ends can lead when the service reverses direction.
                 var left=new Vector3(-s*1.214f,1.598f,s*4.979f);
                 var right=new Vector3(-left.x,left.y,left.z);
@@ -182,7 +156,7 @@ namespace Haven
                 g.Beam((left+right)*.5f,(left+right)*.5f+rake,.062f,trim);
                 g.Box(0,3.164f,s*3.064f,1.39f,.04f,1.268f,trim);
                 g.Box(0,3.19f,s*3.064f,1.23f,.035f,1.11f,ivory);
-                for(int side=-1;side<=1;side+=2){
+                if(!open)for(int side=-1;side<=1;side+=2){
                     float z=s*3.06f;
                     g.Box(side*1.428f,1.59f,z,.056f,2.11f,1.422f,trim);
                     g.Box(side*1.465f,2.534f,z,.026f,.086f,1.289f,Light);
@@ -190,7 +164,7 @@ namespace Haven
                 }
                 g.Box(0,.31f,s*3.06f,2.55f,.56f,1.62f,trim);
                 g.Box(0,2.61f,s*4.89f,1.65f,.27f,.12f,Paint(0xffc264,190));
-                for(int j=-1;j<=1;j+=2)
+                if(!open)for(int j=-1;j<=1;j+=2)
                     g.Box(j*.91f,1.24f,s*4.89f,.42f,.27f,.122f,Paint(0xffefd2,235));
             }
         }

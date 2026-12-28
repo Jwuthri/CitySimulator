@@ -46,7 +46,7 @@ The project includes converted geometry and texture maps. To regenerate them, do
 
 ## Scope and verification
 
-The high-detail street view uses the imported figures for walking and standing residents, imported vehicles for traffic and parking, and textured exteriors on ordinary single-lot homes and businesses. Custom wings, mixed-use buildings, public facilities, mapped footprints, distant districts and specialized interior scenes retain their existing geometry. The models do not change simulation data.
+The high-detail street view uses the imported figures for walking and standing residents and the imported vehicles for traffic and parking. Both vehicle meshes carry rigid fittings baked by the importer. Eight distinct silhouettes continue into the distant traffic renderer. The street kit builds generic homes, businesses, schools and clinics from procedural geometry. The textured house and shop meshes remain available to the classic renderer. The [City Collection](docs/CITY-COLLECTION.md) describes model selection, regional exceptions and verification.
 
 ## Street motion
 

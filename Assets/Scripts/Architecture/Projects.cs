@@ -19,7 +19,9 @@ namespace Haven
             else if(Catalog.Stage(t)==3)
             {
                 t.build=0;
-                Architecture.DrawModel(g,t,seed);
+                // Show the commissioned shell under the scaffold during inspection.
+                if(Architecture.CanFinish(t))Architecture.Draw(g,t,seed);
+                else Architecture.DrawModel(g,t,seed);
                 // A scaffold faces the street until the inspection is finished.
                 for(int j=0;j<=stories;j++){
                     float y=.5f+j*2.8f;

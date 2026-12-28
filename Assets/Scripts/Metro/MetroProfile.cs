@@ -16,6 +16,7 @@ namespace Haven
         internal static bool Underground(int network,float floor)
             =>network>=Passengers.M && network<Passengers.R && floor<Mouth+.8f;
         internal readonly int Mask;
+        internal readonly MetroLanding[] landings;
         readonly float[] stops;
         readonly Grade[] grades;
         readonly Dictionary<int,byte> medians=new Dictionary<int,byte>();
@@ -44,7 +45,12 @@ namespace Haven
         internal const string Obstructed="No clear space for a ramp. Move the stop or use a tunnel.";
         // Reserve the entire width, including platforms and covered approaches.
         internal readonly HashSet<int> overhead=new HashSet<int>();
-        internal readonly List<(Vector3 position,Vector3 forward,bool lift)> supports=new List<(Vector3,Vector3,bool)>();
+        internal readonly List<(Vector3 position,Vector3 forward,float half,bool seating)> supports=new List<(Vector3,Vector3,float,bool)>();
+
+        internal bool NearPlatform(float metres){
+            for(int i=0;i<stops.Length;i++)if(Elevated(i)&&Abs(stops[i]-metres)<18.4f)return true;
+            return false;
+        }
 
         internal void IndexSupports(WalkField field)
         {
@@ -52,9 +58,10 @@ namespace Haven
                 var delta=cut.b-cut.a;
                 field.Obstacle((cut.a+cut.b)*.5f,delta.normalized,0,0,4.38f,delta.magnitude*.5f);
             }
-            foreach(var item in supports){
-                if(item.lift)field.Obstacle(item.position,item.forward,0,0,1.04f,1.33f);
-                else field.Portal(item.position,item.forward);
+            foreach(var side in landings)if(side.High)side.Register(field);
+            foreach(var item in supports)for(int sign=-1;sign<=1;sign+=2){
+                field.Obstacle(item.position,item.forward,sign*item.half,0,.53f,.77f);
+                if(item.seating)field.Obstacle(item.position,item.forward,sign*item.half,2.01f,.38f,1.19f);
             }
         }
 
@@ -62,6 +69,7 @@ namespace Haven
             IList<float> distance,MetroTrack local=null)
         {
             stops=platforms;
+            landings=new MetroLanding[platforms.Length*2];
             Mask=elevated & ((1<<stops.Length)-1);
             if(Mask==0)return;
             grades=new Grade[stops.Length];
@@ -71,6 +79,7 @@ namespace Haven
                 if(blocked<0)break;
                 Mask&=~(1<<blocked);
                 overhead.Clear();medians.Clear();
+                System.Array.Clear(landings,0,landings.Length);
             }
         }
 
@@ -168,6 +177,13 @@ namespace Haven
                     center=p[local.Keys[j]];
                 }
                 if(!field.RailClear(center-dir*18,center+dir*18,7.55f,overhead))return j;
+                center.y=Deck;
+                for(int i=0;i<2;i++){
+                    float edge=local==null?3.34f:j==0||j==stops.Length-1?1.69f:3.74f;
+                    var side=new MetroLanding(center,i==0?dir:-dir,edge,sim.Tiles);
+                    if(side.facing==0&&float.IsNaN(side.lift))return j;
+                    landings[j*2+i]=side;
+                }
             }
             for(k=1;k<p.Count;k++){
                 float h0=Height(d[k-1]),h1=Height(d[k]);

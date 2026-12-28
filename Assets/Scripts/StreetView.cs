@@ -31,7 +31,7 @@ namespace Haven
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
             id=Footprint.Owner(tiles,id);
             if(Catalog.ForSale(tiles[id])){Watch(id,focusSite:false);return;}
-            panel=Panel.Inspect;selected=id;
+            panel=Panel.Inspect;selected=id;junctionFacts=false;
             if(tiles[id].kind==Kind.Parking){parkDeck=tiles[id].decks-1;panel=Panel.Parking;}
             rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;
             hover=anchor=-1;Preview();
@@ -204,6 +204,15 @@ namespace Haven
             var side=pose.door-pose.center;
             side-=pose.forward*Vector3.Dot(side,pose.forward);
             side.y=0;side.Normalize();
+            if(!seated&&passengers.Landing(t,subject.Phase==RidePhase.Alighting,out var landing)){
+                // Sight along the open aisle, below the canopy. A broadside
+                // camera sits behind the lift, the signs and the roof ribs.
+                var aim=subject.Center-landing.PlatformEye(subject.Center);
+                goalAngle=angle+DeltaAngle(angle,Atan2(aim.x,aim.z)*Rad2Deg);
+                goalDistance=aim.magnitude;
+                goalTilt=Asin(-aim.y/goalDistance)*Rad2Deg;
+                return true;
+            }
             bool bus=subject.Network<Passengers.M;
             // Look along the sidewalk from just ahead of the bus. A broadside
             // view through the shelter puts its roof directly over the rider.
@@ -469,6 +478,7 @@ namespace Haven
                     TrafficHold.Signal=>"Waiting at a red light",
                     TrafficHold.Queue=>"Queued in traffic",
                     TrafficHold.Crossing=>"Yielding to pedestrians",
+                    TrafficHold.Sign=>"Waiting at a road sign",
                     TrafficHold.Junction=>"Junction blocked",
                     _=>dwell?"At stop "+(stop+1):stopped?"Waiting for traffic":"In service"
                 };

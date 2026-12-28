@@ -70,7 +70,7 @@ namespace Haven
         public int Units{
             get{int n=site.Units;for(int i=0;i<Count;i++){var r=this[i];n+=r.w*r.d*r.floors;}return n;}
         }
-        public int Area(Tile t)=>RoundToInt(Units*((16*t.Width-2)*(16*t.Depth-2)/256f));
+        public int Area(Tile t)=>RoundToInt(Units*((t.SiteWidth(0)-2)*(t.SiteDepth(0)-2)/256f));
         public static float Pitch(Kind k)=>k==Kind.Industry?4.5f:3.22f;
 
         public static WingPlan From(Tile t){

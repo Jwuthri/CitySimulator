@@ -6,11 +6,45 @@ namespace Haven
 {
     internal enum Lamp { Red, Amber, Green }
 
+    internal enum RoadSign : byte { Lights, Stop, Yield, Priority }
+
+    internal static class Junction
+    {
+        internal const int Lights=256,AllStop=0x55;
+        internal static RoadSign Rule(int code,int arm)=>code==0||(code&Lights)!=0
+            ? RoadSign.Lights : (RoadSign)((code>>(2*arm))&3);
+        internal static int Set(int code,int arm,RoadSign sign)=>
+            (code&~(3<<(arm*2)))|((int)sign<<(arm*2));
+
+        internal static int Neighbour(int id,int q)=>id+(q==0?Grid.N:q==1?1:q==2?-Grid.N:-1);
+        internal static int Approaches(Tile[] map,int id){
+            int mask=Streets.Links(map,id%Grid.N,id/Grid.N);
+            if(!Streets.Intersection(mask)||map[id].design==Catalog.Pedestrian)return 0;
+            for(int q=0;q<4;q++)
+                if((mask&(1<<q))!=0&&!Catalog.CanDrive(map[Neighbour(id,q)],map[id],q^2))mask&=~(1<<q);
+            return mask;
+        }
+        internal static int Suggested(Tile[] map,int id,int mask){
+            int ns=0,ew=0;
+            for(int q=0;q<4;q++){
+                if((mask&(1<<q))==0)continue;
+                int flow=Catalog.RoadFlow(map[Neighbour(id,q)].design);
+                if((q&1)==0)ns=Max(ns,flow);else ew=Max(ew,flow);
+            }
+            // Equal streets stop on all sides. Opposite arms share a priority axis.
+            if(ns==ew)return AllStop;
+            int priority=ns>ew?0:1,code=0;
+            for(int q=0;q<4;q++)code=Set(code,q,(q&1)==priority?RoadSign.Priority:RoadSign.Yield);
+            return code;
+        }
+    }
+
     internal struct SignalArm
     {
         public Vector3 center, approach;
         public float halfWidth, stop;
-        public int id, axis;
+        public int id, axis, direction, rules;
+        public RoadSign sign;
         public bool mapped, oneWay;
         public int side;
 
@@ -56,10 +90,10 @@ namespace Haven
         {
             for(int i=0;i<tiles.Length;i++)
             {
-                if(tiles[i].kind!=Kind.Road || tiles[i].mapped)continue;
+                if(tiles[i].kind!=Kind.Road || tiles[i].mapped || tiles[i].design==Catalog.Pedestrian)continue;
                 int x=i%Grid.N,z=i/Grid.N;
-                int mask=Streets.Links(tiles,x,z);
-                if(!Streets.Intersection(mask))continue;
+                int mask=Junction.Approaches(tiles,i);
+                if(mask==0)continue;
                 bool bend=Curves.Curved(tiles[i]);
                 Vector3 center=bend?Curves.Center(tiles,i):Grid.Pos(x,z);
                 center.y=Streets.Surface;
@@ -79,7 +113,7 @@ namespace Haven
                         }
                     }
                     Add(new SignalArm{center=center,approach=inbound,halfWidth=3.6f,
-                        stop=stop,id=i,axis=q&1,side=1});
+                        stop=stop,id=i,axis=q&1,side=1,direction=q,rules=tiles[i].junction,sign=Junction.Rule(tiles[i].junction,q)});
                 }
             }
             if(RealRegion.Active)Mapped(MappedStreets.For(RealRegion.Current));

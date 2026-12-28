@@ -155,9 +155,8 @@ namespace Haven
                     p.Level--;
                     p.Distress = p.Age = 0;
                 }
-                else if (p.Level < t.potential && p.Age >= 40 + 25 * p.Level && supplied && room &&
-                         t.mood >= 60 && demand >= 30 &&
-                         t.people * 10 >= 7 * Catalog.Capacity(t) && roll < (demand - 20) * 2)
+                else if (CitySim.GrowthCheck(t,p.Level,p.Age,supplied,room,demand)==Growth.Eligible &&
+                         roll < (demand - 20) * 2)
                 {
                     p.Level++;
                     p.Age = 0;

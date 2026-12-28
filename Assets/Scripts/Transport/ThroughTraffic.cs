@@ -54,6 +54,8 @@ namespace Haven
             for(int i=0;i<54;i++){
                 int mask=Streets.Links(tiles,cell%N,cell/N);
                 int exits=mask&~(1<<(incoming^2));
+                for(int d=0;d<4;d++)
+                    if((exits&(1<<d))!=0&&!Catalog.CanDrive(tiles[cell],tiles[cell+Delta[d]],d))exits&=~(1<<d);
                 if(exits==0)break;
                 int turn=incoming;
                 if((exits&(1<<incoming))==0 || RandomInt(100)<25){
@@ -140,7 +142,8 @@ namespace Haven
                     if(tiles[cell].kind!=Kind.Road||tiles[cell].mapped)continue;
                     int mask=Streets.Links(tiles,x,z);
                     if(mask!=5&&mask!=10)continue;
-                    dir=(mask==5?0:1)+RandomInt(2)*2;
+                    if(tiles[cell].design==Catalog.Pedestrian)continue;
+                    dir=tiles[cell].design==Catalog.OneWay?tiles[cell].turns&3:(mask==5?0:1)+RandomInt(2)*2;
                 }
                 while(trips[cursor].motion.live)cursor=(cursor+1)%Limit;
                 var trip=trips[cursor];

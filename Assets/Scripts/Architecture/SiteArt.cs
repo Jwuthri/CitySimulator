@@ -92,7 +92,18 @@ namespace Haven
         }
         internal static bool YardTree(int seed,int x,int z,float dx,float dz)=>
             Min(dx,dz)>2.1f && Hash(seed,x+z*241+29)%10<2;
-        void PaintedYard(WingPlan plan,float width,float depth,float pitch,Color32 wall,Color32 band){
+        // A deep rear garden may have narrow paint cells. Reserve a clear
+        // grass patch for the crown and share the trunks with route planning.
+        internal static bool GardenTree(in WingPlan plan,int seed,int x,int z,float dx,float dz){
+            if((x!=2&&x!=13&&x!=8)||z!=14||Min(dx,dz)>2.1f||dz<1.15f||
+                x==8&&(dx<1.04f||Hash(seed,14)%2==0))return false;
+            for(int j=12;j<=15;j++)for(int i=x-2;i<=x+2;i++)
+                if(plan.Owner(i,j)>=0||plan.site[i,j]!=SiteUse.Grass)return false;
+            return true;
+        }
+        void PaintedYard(Tile t,float width,float depth,float pitch,Color32 wall,Color32 band){
+            var plan=t.wings;
+            var style=t.style;
             var grid=plan.site;
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
@@ -100,7 +111,8 @@ namespace Haven
                 float px=(x-7.5f)*dx,pz=(z-7.5f)*dz;
                 int tag=x+z*241;
                 Top(px,.069f,pz,dx,dz,Pick(tag,4)==0?C(0x99bf66):Lawn);
-                if(YardTree(seed,x,z,dx,dz))Tree(px,pz,Min(5,Min(dx,dz)*1.18f),tag,.07f);
+                if(t.parcel.Active&&GardenTree(plan,seed,x,z,dx,dz))Tree(px,pz,4.35f+.33f*Pick(tag,5),tag,.07f);
+                else if(YardTree(seed,x,z,dx,dz))Tree(px,pz,Min(5,Min(dx,dz)*1.18f),tag,.07f);
                 else if(Fine && Pick(tag+57,13)==0)
                     MappedArt.Tuft(g,V(px,.07f,pz),Min(.52f,Min(dx,dz)*.41f),(uint)Hash(seed,tag+93),true);
             }
@@ -112,6 +124,10 @@ namespace Haven
             float h=grid.floors*pitch;
             var roofs=new SitePatches(grid,width,depth);
             while(roofs.Next(SiteUse.Building,out var roof)){
+                if(style.roof!=RoofStyle.Auto){
+                    StyledRoof(t,roof.center.x,roof.center.y,roof.width,roof.height,h+.15f,wall,band);
+                    continue;
+                }
                 Top(roof.center.x,h+.15f,roof.center.y,roof.width,roof.height,Concrete);
                 if(roof.width>5 && roof.height>4)Plant(roof.xMin+1.8f,h+.18f,roof.center.y);
                 if(roof.width>11 && roof.height>5)Solar(roof.xMax-3,h+.20f,roof.center.y,1);
@@ -134,6 +150,11 @@ namespace Haven
                         Panel(origin,face,0,(h+.16f)*.5f,0,span,h+.16f,wall);
                         Trim(origin,face,0,h+.20f,0,span+.08f,.27f,.18f,White);
                         for(int k=0;k<grid.floors;k++){
+                            var finish=style.Floor(k,grid.floors);
+                            if(finish!=Facade.Auto){
+                                StyledFloor(finish,origin,face,0,-span*.5f,span*.5f,k*pitch,pitch,161+k*11,band);
+                                continue;
+                            }
                             float bottom=k*pitch+.79f;
                             if(span>1.4f)Glaze(origin,face,0,span-.4f,bottom,1.76f,Max(1,RoundToInt(span/2.43f)),.78f,161+k*11);
                             else Window(origin,face,0,bottom+.88f,.03f,span*.59f,1.74f,Glass);

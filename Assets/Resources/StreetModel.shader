@@ -6,6 +6,7 @@ Properties {
     _Render ("Wall detail", 2D)="gray"{}
     _Kind ("Vehicle, resident, building", Float)=0
     _Height ("Height", Float)=1
+    _Delivery ("Delivery paint", Float)=0
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
     _Bones ("Joint palette",2D)="black"{}
     _ActorMotion ("Actor motion",Vector)=(0,0,0,0)
@@ -34,7 +35,7 @@ SubShader {
     }
     #endif
     float4 _Stride;
-    float _Height, _Kind, _Studio;
+    float _Height, _Kind, _Studio, _Delivery;
 
     #if defined(HAVEN_RIG) || defined(HAVEN_CAR)
     sampler2D _Bones;
@@ -158,10 +159,23 @@ SubShader {
                 half3 lit=ambient*lerp(half3(1,1,1),half3(.81,.67,.72),_Dusk)+lerp(half3(.58,.49,.37),half3(.86,.38,.16),_Dusk)*sun;
                 half3 color=i.proxy.rgb*lerp(lit,ambient*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
                 color+=i.proxy.a*half3(1,.72,.36)*(_Night+_Dusk*.19);
-                return half4(haze(planning(color,i.wp),i.wp),1);
+                return half4(haze(planning(coastalGrade(color),i.wp),i.wp),1);
             }
             #else
             half3 base=tex2D(_BaseMap,i.uv).rgb;
+            #ifdef HAVEN_CAR
+            // A fixed livery per delivery model, consistent on both meshes.
+            // Keep lights, tyres and dark glazing clear.
+            if(_Delivery>.5 && _Studio<.5){
+                half h=i.height/_Height;
+                half white=smoothstep(.48h,.78h,min(base.r,min(base.g,base.b)));
+                half paint=white*saturate(1-abs(i.n.y)*3);
+                half band=1-smoothstep(.041h,.051h,abs(h-.49h));
+                half pin=1-smoothstep(.008h,.016h,abs(h-.56h));
+                half3 ink=_Delivery<1.5?half3(.05,.36,.36):half3(.09,.24,.44);
+                base=lerp(base,base*(ink*band+half3(.91,.55,.15)*pin),paint*saturate(band+pin));
+            }
+            #endif
             half4 packed=tex2D(_SurfaceMap,i.uv);
             half2 xy=(packed.rg*2-1)*.82h;
             half3 n=normalize(i.n*sqrt(saturate(1-dot(xy,xy)))+i.t.xyz*xy.x+cross(i.n,i.t.xyz)*i.t.w*xy.y);
@@ -264,7 +278,7 @@ SubShader {
             }
             color*=lerp(.69h,1,saturate(i.height/(wall?1.45:.28)));
             if(_Studio>.5)return half4(color,alpha);
-            return half4(haze(planning(color,i.wp),i.wp),alpha);
+            return half4(haze(planning(coastalGrade(color),i.wp),i.wp),alpha);
             #endif
         }
         ENDCG

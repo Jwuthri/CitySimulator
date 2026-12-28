@@ -162,7 +162,7 @@ namespace Haven
         int BlockedBays(){
             if(!draftWings.site.HasParking || PaintingSite)return 0;
             int front=Placing?sim.SiteFront(draft):sim.Frontage(selected);
-            var t=draft.SizeTile(new Tile{turns=draftTurns,wings=draftWings},selected);
+            var t=draft.SizeTile(new Tile{turns=draftTurns,wings=draftWings,parcel=DesignTile.parcel},selected);
             if(previewParking==null || previewParking.id!=selected || !previewParking.Matches(front,DesignYaw,t))
                 previewParking=new ParkingLot(selected,t,front,DesignYaw);
             return previewParking.bays.Count-previewParking.usable;

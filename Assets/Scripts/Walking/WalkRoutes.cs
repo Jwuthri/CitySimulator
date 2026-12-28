@@ -18,14 +18,18 @@ namespace Haven
         Vector3 SafeDoorstep(int lot,int access)=>Walking().Doorstep(lot,access);
         Vector3 SafePlatform(Vector3 point,Vector3 door)=>Walking().Platform(point,door);
 
-        // A rail passenger enters at the street and appears on the
-        // platform in the station view. The projected coach can sit over a
-        // roof or under an entire block, especially on a long train.
+        // The street solver ends at the gate. The station supplies the
+        // remaining walk to the reserved carriage on the correct level.
         Vector3 StationAccess(Ticket t,bool end)
         {
             if(t.network<Passengers.M)return passengers.Platform(t,end);
             int tile=passengers.lines[t.network].stops[end?t.to:t.from];
-            return Walking().Gate(tile,t.network);
+            var field=Walking();
+            if(passengers.Landing(t,end,out var side)&&side.High){
+                var gate=side.Gate(!end);
+                if(field.Check(gate,gate))return gate;
+            }
+            return field.Gate(tile,t.network);
         }
 
         // A -1 endpoint is a fixed stop or interchange. Other endpoints are
@@ -305,7 +309,14 @@ namespace Haven
             var anchor=street?Curves.Center(map,access)+Vector3.up*Streets.Surface:center;
             anchor=Nearest(anchor);
             Vector3 target=center;
-            if(!t.mapped){
+            if(t.parcel.Active){
+                var r=t.wings.Entrance(t.parcel.Width,t.parcel.Depth);
+                target=center+Quaternion.Euler(0,t.parcel.yaw,0)*new Vector3(r.center.x,0,Floor((r.yMin-.96f)*2)*.5f);
+                if(Free(target,target)){
+                    entry=new Entrance{lot=lot,street=access,revision=revision,point=target};
+                    return target;
+                }
+            }else if(!t.mapped){
                 // A footprint may extend six cells away from its address.
                 // Aim horizontally or vertically at the actual frontage cell.
                 target.x=Clamp(anchor.x,box.X*Size,box.Right*Size);

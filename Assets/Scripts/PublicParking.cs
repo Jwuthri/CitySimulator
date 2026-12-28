@@ -59,7 +59,20 @@ namespace Haven
                 if(f+1<t.decks)for(float z=1-d/2;z<d/2;z+=8)
                     for(float x=.55f-w/2;x<w/2;x+=16)B(x,y+1.8f,z,.58f,3.6f,.58f,edge);
             }
+            // Payment terminal at the base of the existing car-park sign.
+            // Keep ramps, aisle centres and numbered stalls clear.
             float px=1.7f-w/2,pz=1.1f-d/2;
+            if(Fine&&Architecture.StreetKit){
+                B(px,.87f,pz,.74f,1.58f,.46f,Ink);
+                B(px,1.65f,pz,.78f,.16f,.49f,accent);
+                B(px,1.28f,pz-.245f,.52f,.37f,.046f,C(0x78d1dd,105));
+                B(px,.96f,pz-.25f,.37f,.086f,.079f,Steel);
+                B(px,.54f,pz-.25f,.49f,.18f,.06f,Lead);
+                for(int s=-1;s<=1;s+=2){
+                    g.Cylinder(V(px+s*.74f,.08f,pz),.085f,.81f,Ink,8);
+                    g.Cylinder(V(px+s*.74f,.78f,pz),.089f,.08f,Gold,8);
+                }
+            }
             B(px,1.6f,pz,.28f,3.1f,.28f,Steel);
             B(px,3.1f,pz,2.35f,2.5f,.4f,Blue);
             B(px-.42f,3.08f,pz-.23f,.26f,1.7f,.1f,White);

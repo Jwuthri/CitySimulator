@@ -94,7 +94,7 @@ namespace Haven
             return y;
         }
         public static Color32 C(int hex,byte glow=0) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,glow);
-        public void Clear() { layerLots?.Clear(); streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
+        public void Clear() { parcelVertices=false;layerLots?.Clear(); streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
         Vector3 P(Vector3 p) {
             p=Vector3.Scale(p,scale);
             return new Vector3(origin.x+p.x*cosine+p.z*sine, origin.y+p.y, origin.z+p.z*cosine-p.x*sine);
@@ -326,7 +326,10 @@ namespace Haven
                     default:return 0;
                 }
             }
-            if(Mathf.Abs(up)>.15f || c.r<166 || c.b>c.r+20 || c.g<148 || c.b<110)return 0;
+            if(Mathf.Abs(up)>.15f)return 0;
+            if(rgb==0xab7058)return 5;
+            if(rgb==0xd6b88f||rgb==0x95897f)return 6;
+            if(c.r<166 || c.b>c.r+20 || c.g<148 || c.b<110)return 0;
             switch(rgb){
                 case 0xf0b48a:case 0xf3d293:case 0xe89b7d:case 0xe2c9ae:return 5;
                 default:return (byte)(c.r-c.b>43 || c.r-c.g>28 ? 0:6);
@@ -345,6 +348,20 @@ namespace Haven
         // A surveyed facade can span multiple grid cells. Every vertex of
         // that building samples the same simulation address in data views.
         List<float> layerLots;
+        bool parcelVertices;
+        // Generated chunks only allocate an address stream if a surveyed
+        // parcel is present. All other vertices retain the zero/grid tag.
+        internal void MarkParcel(int start,int id){
+            layerLots??=new List<float>(4096);
+            parcelVertices=true;
+            while(layerLots.Count<start)layerLots.Add(0);
+            while(layerLots.Count<verts.Count)layerLots.Add(id+1);
+        }
+        List<float> ParcelLots(){
+            if(!parcelVertices)return null;
+            while(layerLots.Count<verts.Count)layerLots.Add(0);
+            return layerLots;
+        }
         internal void MarkFeature(MapFeature f){
             layerLots??=new List<float>(4096);
             // Negative tags distinguish road strips and park polygons from
@@ -377,12 +394,18 @@ namespace Haven
         internal DistrictUpload PreparedBlock(){
             var bounds=new Bounds();
             bounds.SetMinMax(blockMin,blockMax);
-            return new DistrictUpload(verts,normals,colors,indices,prepared:bounds);
+            return new DistrictUpload(verts,normals,colors,indices,lots:ParcelLots(),prepared:bounds);
         }
         public Mesh Bake(){ Mesh mesh=new Mesh(); Write(mesh); return mesh; }
         public void Write(Mesh mesh)
         {
-            mesh.Clear();
+            if(parcelVertices){
+                if(urbanSurfaces)ResolveSurfaces(0,colors.Count);
+                mesh.Clear(false);
+                new DistrictUpload(verts,normals,colors,indices,lots:ParcelLots()).Write(mesh);
+                return;
+            }
+            mesh.Clear(false);
             if(verts.Count>65534)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(verts); mesh.SetNormals(normals);
             if(urbanSurfaces)ResolveSurfaces(0,colors.Count);

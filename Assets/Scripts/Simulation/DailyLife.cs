@@ -500,6 +500,13 @@ namespace Haven
                         math.min(130, 5 + best * 2 + blocks / 2);
                 }
             }
+            int origin=Sites[c.Home].Front, goal=Sites[destination].Front;
+            if(c.Travel==TravelMode.Car && origin>=0 && goal>=0 &&
+                (Map[origin].design==Catalog.Pedestrian || Map[goal].design==Catalog.Pedestrian ||
+                 origin!=goal && Sites[goal].RouteBase>=0 && Route[Sites[goal].RouteBase+Sites[origin].Rank]==0)){
+                c.Travel=TravelMode.Walk;
+                c.Commute=math.clamp(blocks*3,2,75);
+            }
             if(c.Travel==TravelMode.Car){
                 int delay = Journey.QueueMinutes(c.Home, destination, Size, blocks, c.StartMinute, c.EndMinute, Sites, Route);
                 c.Commute = math.min(150, 4 + blocks * (45 + traffic) / 100 + delay);

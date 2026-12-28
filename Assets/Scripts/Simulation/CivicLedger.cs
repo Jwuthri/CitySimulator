@@ -155,6 +155,7 @@ namespace Haven
                 for (int batch = 0; batch < Batches; batch++)
                     trips += CarCounts[batch * Counters[1] + j];
                 if (TransitPass) trips = trips * 3 / 5;
+                if(road.design==Catalog.Pedestrian)trips=0;
                 int peak = s.Queues.Publish(trips);
                 s.Queues.CrashStart = RoadQueues.Accident(i,Day,peak);
                 Sites[i] = s;

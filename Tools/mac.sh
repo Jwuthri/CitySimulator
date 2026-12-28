@@ -76,6 +76,13 @@ case "${1:-build}" in
         grep '^Atlas' Build/Fusion-Master/atlas.log
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/atlas.log; then exit 1; fi
         grep -q 'Atlas finished' Build/Fusion-Master/atlas.log ;;
+    metropolis)
+        shift
+        log="$PWD/Build/Fusion-Master/metropolis.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -metropolisQA "$@"
+        grep '^Metropolis ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|failed|unsupported' "$log"; then exit 1; fi
+        grep -q '^Metropolis finished' "$log" ;;
     life|metro)
         log="$PWD/Build/Fusion-Master/$1.log"
         if [[ "$1" == life ]]; then
@@ -150,6 +157,6 @@ case "${1:-build}" in
     play)
         open -n Build/Fusion-Master/Tidehaven.app ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|metropolis|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

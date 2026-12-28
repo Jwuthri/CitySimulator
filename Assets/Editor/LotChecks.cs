@@ -42,7 +42,70 @@ namespace Haven
             Check(peak==3 && seen==5,$"growth and income mix (level {peak}, mask {seen})");
             Debug.Log("Haven lot planning checks passed. 720 days, high-rise capped at three, income mask and save verified.");
         }
+        static void Styles(){
+            var geo=new Geo();
+            var look=new BuildingStyle{wall=1,trim=2,roof=RoofStyle.Hip,ground=Facade.Piers,middle=Facade.Ribbon,top=Facade.Frames};
+            Check(default(Tile).style.Key==0 && look.Valid && look.Floor(0,1)==Facade.Piers &&
+                look.Floor(1,3)==Facade.Ribbon && look.Floor(2,3)==Facade.Frames,"floor styles and legacy defaults");
+            foreach(var kind in new[]{Kind.Homes,Kind.Shops,Kind.Offices,Kind.Industry,Kind.School,Kind.Clinic})
+            foreach(bool small in new[]{false,true}){
+                var tile=new Tile{kind=kind,design=2,level=3};
+                if(!small){
+                    tile.lotWidth=2;tile.lotDepth=3;
+                    tile.rules=LotRules.Preset(2);tile.wings=tile.rules.Layout(5,2);
+                }
+                var original=tile;
+                tile.style=look;
+                Check(original.style.Key==0 && tile.style.Key==look.Key && Catalog.Capacity(tile)==Catalog.Capacity(original)
+                    && tile.wings.Same(original.wings),"independent finishes on "+kind);
+                foreach(bool low in new[]{false,true}){
+                    geo.Clear();geo.low=low;
+                    Architecture.Draw(geo,original,135);
+                    int count=geo.Count;
+                    geo.Clear();Architecture.Draw(geo,tile,135);
+                    Check(geo.Count>0 && geo.Count!=count,"styled mesh on "+kind);
+                    var mesh=geo.Bake();var bounds=mesh.bounds;UnityEngine.Object.DestroyImmediate(mesh);
+                    Check(bounds.size.x<tile.Width*16+1 && bounds.size.z<tile.Depth*16+1,"style fits "+kind+" "+bounds);
+                }
+            }
+            Debug.Log("Haven style checks passed. Six uses, compact and planned lots at both detail levels.");
+        }
+        static void Collection(){
+            var geo=new Geo();
+            Bounds BoundsOf(Tile tile,int seed,bool low,int turn){
+                geo.Clear();geo.low=low;geo.yaw=turn*90;
+                Architecture.Draw(geo,tile,seed);
+                var mesh=geo.Bake();
+                try{return mesh.bounds;}
+                finally{UnityEngine.Object.DestroyImmediate(mesh);}
+            }
+            int world=Bay.World;
+            try{
+                for(int i=1;i<=4;i++){
+                    Bay.World=i;
+                    var local=new Tile{kind=Kind.Homes,level=i==1||i==3?3:2};
+                    Check(Architecture.RegionalHome(local,i)&&!Architecture.CanFinish(local),"regional housing "+i);
+                }
+            }finally{Bay.World=world;}
+            foreach(var kind in new[]{Kind.Offices,Kind.Homes,Kind.School,Kind.Clinic}){
+                var t=new Tile{kind=kind,design=kind==Kind.Offices?2:kind==Kind.Homes?3:0,level=5};
+                Check(Architecture.CanFinish(t),"shared model "+kind);
+                var mapped=t;mapped.mapped=true;
+                Check(!Architecture.CanFinish(mapped),"survey protection "+kind);
+                for(int turn=0;turn<4;turn++){
+                    int seed=StyleSeed(52+turn,59);
+                    var near=BoundsOf(t,seed,false,turn);
+                    var far=BoundsOf(t,seed,true,turn);
+                    Check(near.size.x<=16.4f&&near.size.z<=16.4f&&far.size.x<=16.4f&&far.size.z<=16.4f,
+                        "compact footprint "+kind+" "+near);
+                    Check(Mathf.Abs(near.max.y-far.max.y)<.36f,"roof height "+kind+" "+near+" "+far);
+                }
+            }
+            Debug.Log("Collection checks passed. Four regions and sixteen compact sites at both detail levels.");
+        }
         public static void Run(){
+            Collection();
+            Styles();
             Planning();
             var model=new Geo();
             for(Kind k=Kind.Homes;k<=Kind.Clinic;k++){

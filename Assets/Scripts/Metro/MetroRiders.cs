@@ -1,0 +1,72 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Transit
+    {
+        // Seated trips skip the expensive street route pool. For nearby
+        // trains reuse the same manifest as the interior camera, including
+        // coach, outfit, boarding doorway and exact transfer time.
+        readonly List<Ticket> carTickets=new List<Ticket>(162);
+        readonly Matrix4x4[][] riders=new Matrix4x4[8][];
+        readonly int[] riderCounts=new int[8];
+        internal int VisibleRiders{get;private set;}
+
+        void DrawMetroRiders(Camera camera)
+        {
+            VisibleRiders=0;
+            if(!LocalTraffic&&Cutaway<0)return;
+            for(int n=Passengers.M;n<Passengers.R;n++){
+                var t=passengers.lines[n];
+                if(t==null)continue;
+                bool plan=Cutaway==n;
+                for(int vehicle=0;vehicle<t.fleet;vehicle++){
+                    if(t.load[vehicle]==0)continue;
+                    var center=passengers.Pose(new Ticket{network=n,vehicle=vehicle,seat=t.seats/2},hour*60).center;
+                    if((center-eye).sqrMagnitude>125*125||
+                        !GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*39)))continue;
+                    passengers.VisitOnboard(n,vehicle,carTickets);
+                    foreach(var ticket in carTickets){
+                        var pose=passengers.Pose(ticket,hour*60);
+                        if(!plan&&MetroProfile.Underground(n,pose.center.y))continue;
+                        if(!sim.TravelerAt(ticket.home,ticket.member,out var c)||c.Id!=ticket.id)continue;
+                        int style=StreetActor.Look(c);
+                        if(riderCounts[style]>=512)continue;
+                        var seats=riders[style]??=new Matrix4x4[512];
+                        var along=pose.forward;
+                        var across=new Vector3(along.z,0,-along.x).normalized;
+                        float enter=hour*60-ticket.aboard,leave=ticket.exit-hour*60;
+                        float t0=SmoothStep(0,1,Min(enter,leave)/.056f);
+                        // Keep the exit door on the arrival platform side even
+                        // when a terminus reverses the cab during the dwell.
+                        var door=pose.door;
+                        if(leave<.056f&&hour*60>=ticket.arrive)door=passengers.Pose(ticket,ticket.exit).door;
+                        var inset=door-across*Sign(Vector3.Dot(door-pose.center,across))*.59f;
+                        var foot=t0<.34f?Vector3.Lerp(door,inset,t0/.34f):
+                            Vector3.Lerp(inset,pose.center,(t0-.34f)/.66f);
+                        var dir=t0<1?(enter<leave?1:-1)*(t0<.34f?inset-door:pose.center-inset):
+                            across*((ticket.seat&2)==0?1:-1);
+                        if(dir.sqrMagnitude<.01f)dir=along;
+                        seats[riderCounts[style]++]=Matrix4x4.TRS(foot,Quaternion.LookRotation(dir),Vector3.one);
+                        VisibleRiders++;
+                    }
+                }
+                var ink=plan?platformMaterial:material;
+                for(int style=0;style<8;style++){
+                    int count=riderCounts[style];
+                    if(count==0)continue;
+                    var model=models[TransitModels.Standing+style];
+                    if(ink.enableInstancing&&SystemInfo.supportsInstancing)
+                        Graphics.RenderMeshInstanced(new RenderParams(ink){camera=camera,
+                            shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false,
+                            lightProbeUsage=LightProbeUsage.Off},model,0,riders[style],count);
+                    else for(int i=0;i<count;i++)Graphics.DrawMesh(model,riders[style][i],ink,0,camera);
+                    riderCounts[style]=0;
+                }
+            }
+        }
+    }
+}

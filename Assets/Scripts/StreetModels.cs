@@ -26,7 +26,8 @@ namespace Haven
                 material.SetTexture("_BaseMap",Resources.Load<Texture2D>(path+"Color"));
                 material.SetTexture("_SurfaceMap",Resources.Load<Texture2D>(path+"Surface"));
                 material.SetFloat("_Kind",index<8?0:index<16?1:2);
-                material.SetFloat("_Height",near.bounds.max.y);
+                // Roof accessories must not shift the painted delivery stripe.
+                material.SetFloat("_Height",index==6?2.65f:near.bounds.max.y);
                 if(index>=16){
                     material.SetTexture("_Masonry",Resources.Load<Texture2D>("Eastbank/red_brick_03"));
                     material.SetTexture("_Render",Resources.Load<Texture2D>("Eastbank/concrete_wall_004"));
@@ -34,6 +35,8 @@ namespace Haven
                 if(index<8){
                     // Queue just after foliage. The importer keeps glass last.
                     material.EnableKeyword("HAVEN_CAR");
+                    if(Architecture.StreetKit&&(index==6||index==7))
+                        material.SetFloat("_Delivery",index==6?1:2);
                     material.renderQueue=2470;
                     material.SetInt("_Src",(int)BlendMode.SrcAlpha);
                     material.SetInt("_Dst",(int)BlendMode.OneMinusSrcAlpha);

@@ -1,6 +1,16 @@
 float _TransitPlan, _Night, _Dusk, _FogBase, _FogScale;
 float3 _Horizon;
 float _DataLayer;
+half _CoastalLight;
+// The light response rolls off pale highlights without dimming guides, glass
+// emission or data overlays. Keep all material families in the same air.
+half3 coastalGrade(half3 rgb){
+    half luma=dot(rgb,half3(.26,.64,.10));
+    half3 color=lerp(rgb,luma.xxx,.114h);
+    half3 shoulder=max(0,color-.77h);
+    color=color-shoulder+shoulder/(1+shoulder*2.55h);
+    return lerp(rgb,color,_CoastalLight*(1-_Night)*(_DataLayer<.5));
+}
 float3 haze(float3 col, float3 p)
 {
     float d=max(0,(length(_WorldSpaceCameraPos.xyz-p)-_FogBase)*_FogScale);

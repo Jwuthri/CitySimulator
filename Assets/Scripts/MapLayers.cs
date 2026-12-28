@@ -6,6 +6,37 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        // A quick coverage check may temporarily replace an inspector or housing
+        // view. Remember its source only until a different action is chosen.
+        (Panel from,int lot,Layer overlay,int housing,int service,Layer prior,ProfilePage tab,BuildingStyle draft,bool savedView) beforeMap;
+        void RememberMapOrigin(){
+            beforeMap=(panel,selected,layer,housingLayer,detail,priorLayer,profile,draftStyle,compareStyle);
+        }
+        void DismissLayers(bool escape=false){
+            var saved=beforeMap;
+            Close();
+            if(!compactHud){
+                if(escape){layer=Layer.Natural;RefreshMap();}
+                return;
+            }
+            layer=saved.overlay;
+            if(saved.from==Panel.Housing){
+                panel=Panel.Housing;housingLayer=saved.housing;
+            }else if(saved.from==Panel.Inspect&&(uint)saved.lot<Count&&
+                Footprint.Owner(tiles,saved.lot)==saved.lot&&tiles[saved.lot].kind!=Kind.Empty){
+                InspectLot(saved.lot);
+                if(panel==Panel.Inspect){
+                    profile=saved.tab;
+                    if(profile==ProfilePage.Architecture){finishLot=selected;draftStyle=saved.draft;compareStyle=saved.savedView;RefreshFinish();}
+                    if(saved.service>=0){
+                        detail=saved.service;priorLayer=saved.prior;
+                        serviceRevision=-1;ReadSource();
+                    }
+                }
+            }
+            RefreshMap();
+        }
+
         static readonly Layer[] LayerOrder={
             Layer.Natural,Layer.Zones,Layer.Traffic,Layer.Value,
             Layer.Pollution,Layer.Parks,Layer.Power,Layer.Water,Layer.Health,Layer.Education
@@ -41,7 +72,7 @@ namespace Haven
         };
         // Addressed surfaces have a dedicated alpha range so the shader can
         // leave surrounding terrain neutral without another lookup texture.
-        static Color32 MapColor(int rgb,Tile t)=>Solid(rgb,t.mapped?(byte)236:(byte)218);
+        static Color32 MapColor(int rgb,Tile t)=>Solid(rgb,t.mapped||t.parcel.Active?(byte)236:(byte)218);
         Color32 ServiceColor(Tile t){
             if(t.kind==Kind.Road||t.kind==Kind.Empty)return default;
             int band=layer==Layer.Value?BandIndex(t.value):layer==Layer.Pollution?BandIndex(t.pollution):Covered(t)?1:0;
@@ -77,7 +108,7 @@ namespace Haven
             Card(R(x,y,w,465));
             Icon(21,x+29,y+30,23,Mint);
             Txt(R(x+51,y+12,182,36),"Map layers",19,White,true);
-            if(Sym(R(x+w-48,y+12,35,35),24,"Hide layers   /   Tab")){Close();return;}
+            if(Sym(R(x+w-48,y+12,35,35),24,"Hide layers   /   Tab")){DismissLayers();return;}
             Fill(R(x+17,y+57,w-34,1),Line);
             float top=y+66;
             for(int row=0;row<5;row++){

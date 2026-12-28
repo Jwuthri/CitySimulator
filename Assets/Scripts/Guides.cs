@@ -162,7 +162,7 @@ namespace Haven
             public int a,b,revision;
             public List<int> cells;
         }
-        readonly RoadPair[] dailyRoads=new RoadPair[1024],cycleRoads=new RoadPair[256];
+        readonly RoadPair[] dailyRoads=new RoadPair[1024],walkRoads=new RoadPair[256],cycleRoads=new RoadPair[256];
         readonly List<int> roadScratch=new List<int>(512);
         int FastRouteRevision { get; set; }=1;
         void InvalidateDailyRoutes()
@@ -171,19 +171,19 @@ namespace Haven
             routeId=-1;
         }
 
-        List<int> DailyRoads(int source,int target,bool bike=false)
+        List<int> DailyRoads(int source,int target,bool bike=false,bool walk=false)
         {
             if((uint)source>=Count || (uint)target>=Count ||
                 tiles[source].kind!=Kind.Road || tiles[target].kind!=Kind.Road)return null;
-            int a=Min(source,target),b=Max(source,target);
+            int a=source,b=target;
             int key=(int)(Geo.Hash(unchecked((uint)a*2654435761u^(uint)b))&1023);
-            var cache=bike?cycleRoads:dailyRoads;
+            var cache=bike?cycleRoads:walk?walkRoads:dailyRoads;
             ref var pair=ref cache[key&(cache.Length-1)];
             if(pair.revision==FastRouteRevision && pair.a==a && pair.b==b)return pair.cells;
             roadScratch.Clear();
             roadScratch.Add(a);
-            if(a!=b && !rail.RoadPath(a,b,roadScratch,bike)){
-                if(bike)return DailyRoads(source,target,false);
+            if(a!=b && !rail.RoadPath(a,b,roadScratch,bike,walk)){
+                if(bike)return DailyRoads(source,target,false,true);
                 roadScratch.Clear();
             }
             // Keep memory bounded even on very long coastal detours.
@@ -256,7 +256,7 @@ namespace Haven
         {
             if(buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
                 && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path))return true;
-            var cells=DailyRoads(source,target,ridingBike);
+            var cells=DailyRoads(source,target,ridingBike,!car);
             if(cells==null||cells.Count==0)return false;
             if(source==target)
             {
@@ -264,12 +264,11 @@ namespace Haven
                 AddRoutePoint(path,Curves.Center(tiles,source)+Vector3.up*Streets.Surface);
                 return true;
             }
-            int delta=source<target?1:-1,first=delta>0?0:cells.Count-1;
-            for(int j=0,idx=first;j<cells.Count;j++,idx+=delta)
+            for(int j=0;j<cells.Count;j++)
             {
-                int id=cells[idx];
-                int enter=j==0?CommuteDirection(id,cells[idx+delta]):CommuteDirection(cells[idx-delta],id);
-                int exit=j+1==cells.Count?enter:CommuteDirection(id,cells[idx+delta]);
+                int id=cells[j];
+                int enter=j==0?CommuteDirection(id,cells[j+1]):CommuteDirection(cells[j-1],id);
+                int exit=j+1==cells.Count?enter:CommuteDirection(id,cells[j+1]);
                 // Two adjacent linear cells share a port. Long straight runs
                 // need no intermediate waypoints between the junctions.
                 if(j>0&&j+1<cells.Count&&enter==exit&&!tiles[id].mapped&&!Curves.Curved(tiles[id])

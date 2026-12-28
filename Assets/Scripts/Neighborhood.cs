@@ -116,7 +116,7 @@ namespace Haven
             Fill(paint,brushNext?Gold:Solid(0x634f32),7);
             Txt(paint,"Site brush",13,brushNext?Ink:Gold,true,1);
             if(Action(paint,"Click or drag a single lot, then paint before you buy")){
-                brushNext=!brushNext;paintLots=rowLots=false;Preview();
+                brushNext=!brushNext;paintLots=rowLots=followRoad=false;Preview();
             }
             if(Sym(R(x+430,y+8,34,32),24,"Cancel placement")){PickTool(0);return;}
             x+=16;y+=49;
@@ -143,20 +143,21 @@ namespace Haven
                     if(picture)GUI.DrawTexture(art,picture,ScaleMode.ScaleToFit,true);
                 }
                 if(active)Fill(R(r.center.x-14,y+53,28,3),Gold,2);
-                if(Action(r,Catalog.Choice(k,d))){design[tool]=d;preferredSize[tool]=default;Preview();}
+                if(Action(r,Catalog.Choice(k,d))){copiedStyle=default;design[tool]=d;preferredSize[tool]=default;Preview();}
             }
             y+=67;
             if(zone){
                 Fill(R(x,y,202,30),Recess,7);
                 void Mode(int mode,float left,float width,string title,bool active,string hint){
                     if(!LotTab(R(x+left,y+2,width,26),title,active,hint))return;
-                    rowLots=mode==1;paintLots=mode==2;
+                    followRoad=mode==3;rowLots=mode==1||followRoad;paintLots=mode==2;
                     if(mode!=0)brushNext=false;
                     Preview();
                 }
-                Mode(0,2,66,"Single",SingleLot,"Click to place one lot or drag to size");
-                Mode(1,69,57,"Row",RowLots,"Drag to repeat lots of the same size");
-                Mode(2,127,73,"Fill lots",Painting,"Drag to zone separate 1 × 1 lots");
+                Mode(0,2,54,"Single",SingleLot,"Click to place one lot or drag to size");
+                Mode(1,57,41,"Row",RowLots&&!followRoad,"Drag to repeat lots of the same size");
+                if(frontEnabled)Mode(3,99,62,"Follow",FollowRoad,"Drag beside a road   ·   Hold Shift to measure only");
+                Mode(2,frontEnabled?162:99,frontEnabled?38:101,"Fill",Painting,"Drag to zone separate 1 × 1 lots");
             }else{
                 Txt(R(x+2,y,98,30),"Lot size",13,Muted,true);
                 if(LotTab(R(x+116,y,78,30),"Reset",false,"Restore the default lot size")){preferredSize[tool]=default;Preview();}
@@ -181,6 +182,14 @@ namespace Haven
                 return;
             }
             var c=Choice();
+            if(FollowRoad&&hover>=0&&frontParcels.Count>0&&!studyingFront){
+                int spaces=frontBays;
+                Txt(R(x,y+6,165,25),"$"+price.ToString("N0")+" total",17,problem==null?Gold:Rose,true);
+                Txt(R(x+154,y+6,286,25),$"{frontParcels.Count} curved "+(frontParcels.Count==1?"lot":"lots")+$"   ·   {frontArea:N0} m²",14,White,true,2);
+                Txt(R(x,y+30,300,23),"Width along curb   ·   Depth up to "+(c.Depth*16)+" m",13,Muted);
+                Txt(R(x+300,y+30,140,23),spaces+" marked "+(spaces==1?"bay":"bays"),13,Mint,true,2);
+                return;
+            }
             string output=Output(c);
             if(zone && c.rules.Planned && c.rules.Levels>1 && !Catalog.Mixed(c)){
                 var grown=c;grown.level=c.rules.Levels;grown.rules.SetHeight(ref grown.wings,grown.level);

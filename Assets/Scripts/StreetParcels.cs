@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Grid;
+
+namespace Haven
+{
+    public static partial class Curves
+    {
+        const int Stations=1000000;
+        const float PropertyLine=WalkEdge+.18f;
+
+        // Survey the actual offset edge. Distance on the inside can be
+        // considerably shorter than distance along the road centreline.
+        internal sealed class FrontRun
+        {
+            readonly Tile parent;
+            readonly Arc arc;
+            readonly int side;
+            readonly List<int> road=new();
+            readonly List<float> length=new();
+            readonly float start,end;
+            internal readonly int direction;
+            internal readonly float origin,target;
+            internal float Length=>length[length.Count-1];
+            Vector3 Edge(float u)=>arc.Point(u)+Side(arc.Tangent(u))*(side*PropertyLine);
+            float Distance(float u){
+                float s=Clamp01((u-start)/(end-start))*(length.Count-1);
+                int i=Min(length.Count-2,(int)s);
+                return Lerp(length[i],length[i+1],s-i);
+            }
+            int Station(float distance){
+                int j=length.BinarySearch(Clamp(distance,0,Length));
+                if(j<0)j=~j;
+                int i=Max(0,j-1);
+                float k=i+InverseLerp(length[i],length[i+1],distance);
+                return RoundToInt(Stations*Lerp(start,end,k/(length.Count-1)));
+            }
+            internal FrontRun(Tile[] map,Front first,Front last,int sign){
+                parent=map[first.road];arc=new Arc(parent);
+                side=Vector3.Dot(Side(arc.Tangent(first.u)),first.outward)<0?-1:1;
+                direction=first.u==last.u?sign:first.u<last.u?1:-1;
+                road.Add(first.road);
+                // Only an unbroken chain of eligible, built intervals counts.
+                for(int step=-1;step<=1;step+=2){
+                    int id=first.road;
+                    for(int j=0;j<128;j++){
+                        int next=-1;
+                        foreach(int offset in Offsets){
+                            int n=id+offset;
+                            if((uint)n>=Count||Abs(n%N-id%N)>1)continue;
+                            ref var t=ref map[n];
+                            if(!Same(parent,t)||t.mapped||t.land!=Land.Plain||t.curveTo<=t.curveFrom)continue;
+                            if(step<0?t.curveTo==map[id].curveFrom:t.curveFrom==map[id].curveTo){next=n;break;}
+                        }
+                        if(next<0)break;
+                        if(step<0)road.Insert(0,next);else road.Add(next);
+                        id=next;
+                    }
+                }
+                start=map[road[0]].curveFrom;end=map[road[road.Count-1]].curveTo;
+                int count=Clamp(CeilToInt((end-start)*Max(arc.Derivative(start).magnitude,arc.Derivative(end).magnitude)/1.5f),8,8192);
+                var previous=Edge(start);
+                length.Add(0);
+                for(int j=1;j<=count;j++){
+                    var p=Edge(Lerp(start,end,j/(float)count));
+                    length.Add(Length+(p-previous).magnitude);previous=p;
+                }
+                origin=Distance(first.u);target=Distance(last.u);
+            }
+            internal float Snap(ParcelBook book,float d){
+                float best=3.01f,result=d;
+                var edge=Edge(Station(d)/(float)Stations);
+                int col=RoundToInt(edge.x/Size),row=RoundToInt(edge.z/Size);
+                for(int z=Max(0,row-1);z<=Min(N-1,row+1);z++)
+                for(int x=Max(0,col-1);x<=Min(N-1,col+1);x++){
+                    if(!book.At(Index(x,z),out var bucket))continue;
+                    foreach(var p in bucket){
+                        if(!p.Parent(parent)||side!=p.side)continue;
+                        float u=(direction>0?p.to:p.from)/(float)Stations;
+                        if(u<start||u>end)continue;
+                        float v=Distance(u);
+                        if(Abs(v-d)<best){best=Abs(v-d);result=v;}
+                    }
+                }
+                return result;
+            }
+            internal CurveParcel Slice(Tile[] map,float left,float right,int depth){
+                int lo=Station(Min(left,right)),hi=Station(Max(left,right));
+                float mid=(lo+hi)*.5f/Stations;
+                int street=-1;
+                foreach(int id in road)if(map[id].curveFrom<=mid&&map[id].curveTo>=mid){street=id;break;}
+                if(street<0||lo>=hi)return null;
+                var p=new CurveParcel{a=parent.curveA,c=parent.curveC,b=parent.curveB,
+                    side=side,from=lo,to=hi,street=street,depth=depth};
+                return Survey(p,2*CeilToInt(Abs(right-left)/5))?p:null;
+            }
+        }
+
+        static bool Survey(CurveParcel p,int count){
+            var arc=new Arc(p.a,p.c,p.b);
+            var shape=new FrontageStudy();
+            var back=new Vector2Int[count+1];
+            float length=0;
+            Vector3 last=default;
+            for(int i=0;i<=count;i++){
+                float u=(p.from+(p.to-p.from)*(i/(float)count))/Stations;
+                var normal=Side(arc.Tangent(u))*p.side;
+                var edge=arc.Point(u)+normal*PropertyLine;
+                if(i>0)length+=(edge-last).magnitude;
+                last=edge;
+                shape.ring.Add(FrontageStudy.Cm(edge));
+                back[i]=FrontageStudy.Cm(edge+normal*(p.depth*.01f));
+            }
+            if(length<10||length>96.1f)return false;
+            for(int i=count;i>=0;i--)shape.ring.Add(back[i]);
+            return p.Survey(shape);
+        }
+
+        internal static bool OtherBend(Tile[] map,int id,CurveParcel p){
+            int x=id%N,z=id/N;
+            for(int v=Max(0,z-1);v<=Min(z+1,N-1);v++)
+            for(int u=Max(0,x-1);u<=Min(x+1,N-1);u++){
+                ref var t=ref map[Index(u,v)];
+                if(Curved(t)&&!p.Parent(t)&&Overlap(new Arc(t),t.curveFrom,t.curveTo,id))return true;
+            }
+            return false;
+        }
+
+        // Recompute and compare the centimetre survey before attaching it.
+        // A demolished road is legal. A substituted frontage is not.
+        internal static CurveParcel Restore(CurveParcel saved,Tile[] map){
+            if(saved==null||(uint)saved.address>=Count||(uint)saved.street>=Count||
+               (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count||
+               saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
+               (saved.side!=1&&saved.side!=-1)||saved.from<0||saved.to>Stations||saved.from>=saved.to||
+               saved.depth<1200||saved.depth>9600||saved.ring==null||saved.ring.Length<10||
+               saved.ring.Length>82||saved.ring.Length%4!=2)return null;
+            var p=new CurveParcel{a=saved.a,c=saved.c,b=saved.b,from=saved.from,to=saved.to,
+                side=saved.side,street=saved.street,depth=saved.depth,address=saved.address};
+            var arc=new Arc(p.a,p.c,p.b);
+            float mid=(p.from+p.to)*.5f/Stations;
+            if(!arc.BendFits()||(arc.Point(mid)-GridPoint(p.street)).sqrMagnitude>32*32||
+               !Survey(p,saved.Last)||!p.SameQuote(saved)||!p.cells.Contains(p.address))return null;
+            var road=map[p.street];
+            if(p.Parent(road)){
+                if(mid<road.curveFrom||mid>road.curveTo)return null;
+            }else{
+                // A cleared cell may now host unrelated infrastructure.
+                // Validate the missing interval against the original trace.
+                // Joined endpoints donate their interval to the adjoining tile.
+                if(!Trace(arc,p.a,trace))return null;
+                int i=trace.IndexOf(p.street);
+                if(i<0||i!=1&&mid<cuts[i]||i!=trace.Count-2&&mid>cuts[i+1])return null;
+            }
+            p.Assign(saved.address);
+            return p;
+        }
+    }
+
+    public sealed partial class Mayor
+    {
+        readonly List<CurveParcel> frontParcels=new(8),quotedParcels=new(8);
+        int frontArea,frontBays;
+        static string ParcelConflict(Tile[] map,ParcelBook book,CurveParcel p,HashSet<int> restoring=null){
+            foreach(int id in p.cells){
+                ref var t=ref map[id];
+                if(t.land!=Land.Plain)return t.land==Land.Sea?"Waterfront":"Hillside";
+                if(Bay.Protected(id))return "Protected landmark";
+                if(RealRegion.Active){
+                    int owner=RealRegion.Current.owners[id];
+                    if(owner>=0&&map[owner].mapped)return "Clear mapped buildings first";
+                }
+                if(t.mapped)return "Mapped site";
+                if(t.kind!=Kind.Empty&&!t.parcel.Active&&!p.Parent(t)&&restoring?.Contains(id)!=true)
+                    return "Existing street or building";
+                if(Curves.OtherBend(map,id,p))return "Another curved street";
+                if(book.At(id,out var bucket))foreach(var old in bucket)
+                    if(p.Overlaps(old))return "Occupied frontage";
+            }
+            return null;
+        }
+
+        string AllocateParcel(CurveParcel p,ParcelBook book){
+            string obstacle=ParcelConflict(tiles,book,p);
+            if(obstacle!=null)return obstacle;
+            foreach(var neighbor in frontParcels)if(p.Overlaps(neighbor))return "Overlapping lots";
+            int best=-1;float score=float.MaxValue;
+            foreach(int id in p.cells){
+                if(metro.Overhead(id)||rail.Overhead(id)||tiles[id].metroStop)return "Transit clearance";
+                if(tiles[id].kind!=Kind.Empty||brush.Contains(id))continue;
+                float d=(p.frame-Pos(id%N,id/N)).sqrMagnitude;
+                if(d<score){best=id;score=d;}
+            }
+            if(best<0)return "No free address";
+            p.Assign(best);
+            return null;
+        }
+
+        void PreviewParcels(Tile plan){
+            var book=ParcelBook.For(tiles);
+            int sign=anchor<0||hover>=anchor?1:-1;
+            var run=new Curves.FrontRun(tiles,frontage[0],frontage[frontage.Count-1],sign);
+            float span=plan.Width*Size;
+            int dir=run.direction;
+            float requested=run.origin-dir*span*.5f;
+            float usable=Min(span,run.Length);
+            float edge=run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
+            for(int j=0;j<8;j++){
+                float next=Clamp(edge+dir*span,0,run.Length);
+                if(Abs(next-edge)<11){frontageStop="End of usable frontage";break;}
+                if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;
+                CurveParcel site=null;
+                for(int depth=plan.Depth*1600;depth>=1200;depth-=200){
+                    var candidate=run.Slice(tiles,edge,next,depth);
+                    frontageStop=candidate==null?"Bend too tight":AllocateParcel(candidate,book);
+                    if(frontageStop==null){site=candidate;break;}
+                }
+                if(site==null)break;
+                frontParcels.Add(site);brush.Add(site.address);
+                frontArea+=site.fit.area;
+                var model=site.Plan(plan);
+                frontBays+=ParkingRows.Count(model.wings.site,site.fit.Width,site.fit.Depth);
+                price+=Catalog.Price(model);
+                edge=next;
+            }
+            if(brush.Count==0)problem=frontageStop??"Try a longer street";
+            else if(price>wallet.Money)problem="Insufficient funds";
+            else view.ShowPlan(default,plan,pinInk,parcels:frontParcels);
+        }
+
+        void BuyParcels(Tile plan,Edit edit){
+            var book=ParcelBook.For(tiles);
+            edit.added=frontParcels.ToArray();
+            foreach(var p in edit.added){
+                int id=p.address;
+                var before=tiles[id];
+                edit.ids.Add(id);edit.before.Add(before);
+                var t=p.Plan(plan);t.land=before.land;t.metroMask=before.metroMask;
+                tiles[id]=t;book.Add(tiles,p);
+            }
+        }
+
+        static void RestoreParcels(Tile[] map,CurveParcel[] records){
+            if(records==null||records.Length==0||records.Length>map.Length)throw new InvalidDataException("Invalid curved sites");
+            var book=ParcelBook.For(map);
+            var claims=new HashSet<int>();
+            foreach(var saved in records){
+                if(saved==null||(uint)saved.address>=Count||!claims.Add(saved.address))throw new InvalidDataException("Duplicate site");
+                var t=map[saved.address];
+                if(!Zoned(t.kind)||!t.rules.Planned||!t.wings.Custom||t.mapped||t.Area!=1||t.turns!=0||
+                   t.lotParent!=0||t.curveA!=saved.a||t.curveB!=saved.b||t.curveC!=saved.c)
+                    throw new InvalidDataException("Invalid site owner");
+            }
+            foreach(var saved in records){
+                var p=Curves.Restore(saved,map);
+                if(p==null||ParcelConflict(map,book,p,claims)!=null)throw new InvalidDataException("Invalid site boundary");
+                book.Add(map,p);
+            }
+        }
+    }
+}

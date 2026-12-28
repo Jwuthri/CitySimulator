@@ -20,6 +20,8 @@ namespace Haven
                 !sim.TryResident(workerLot,0,out var family)||family.Home!=workerLot||
                 !sim.TryWorker(workerLot,0,out var clerk)||clerk.Work!=workerLot||clerk.Employer!=Kind.Shops)
                 Debug.LogError("Atlas mixed-use occupancy failed in "+city);
+            if(workerLot>=0&&(CanStyle(tiles[workerLot])||Architecture.CanFinish(tiles[workerLot])))
+                Debug.LogError("Atlas regional architecture guard failed in "+city);
             Debug.Log($"Atlas mixed use in {city}, {mixed} addresses, {residents} residents and {jobs} retail workers");
 
             MapFeature chosen=null;
@@ -122,7 +124,7 @@ namespace Haven
                 if(layer!=Layer.Natural)Debug.LogError("Layer reset failed");
                 Debug.Log("Layer checks finished");Application.Quit();yield break;
             }
-            yield return Press((W-129-484)*.5f+434,52);
+            yield return PressMenu(MoreMenu,3);
             if(panel!=Panel.New)Open(Panel.New);
             mappedPicker=true;citySelection=12;
             yield return Shot("RealCities");

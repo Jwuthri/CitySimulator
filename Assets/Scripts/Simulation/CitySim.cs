@@ -191,6 +191,14 @@ namespace Haven
         internal int StreamedCensuses { get; private set; }
 
         public void Refresh() => Evaluate(false);
+
+        // An appearance edit changes neither the census nor the household roster.
+        internal void Restyle(int id,BuildingStyle style){
+            if(dayQueued)throw new InvalidOperationException("Complete the active day before restyling");
+            var parcel=map[id];
+            parcel.style=style;map[id]=parcel;
+            Tiles[id].style=style;
+        }
         public void Step(){if(State.Insolvent)return;EndEventDay();Evaluate(true);}
 
         // Only the passive city view queues work across a render. Inspection,

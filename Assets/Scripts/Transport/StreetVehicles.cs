@@ -52,7 +52,10 @@ namespace Haven
         public static void Parked(Geo g,Vector3 center,int direction,Color32 paint)
         {
             if(g.streetLibrary!=null){
-                int type=(paint.r+paint.b)%4;
+                // Include the electric saloon without parking taxis or freight
+                // vehicles in residential driveways.
+                int type=(paint.r+paint.b)%5;
+                if(type==4)type=5;
                 g.PlaceStreetModel(type,center,direction<0?180:0);
                 return;
             }

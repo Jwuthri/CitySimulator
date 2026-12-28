@@ -6,6 +6,11 @@ namespace Haven
     public sealed partial class Mayor
     {
         Vector2? hudTestClick;
+        IEnumerator Press(Rect r)=>Press(r.center.x,r.center.y);
+        IEnumerator PressMenu(int menu,int option){
+            yield return Press(BarKey(menu));
+            yield return Press(MenuCell(menu,option));
+        }
         IEnumerator Press(float x,float y){
             hudTestClick=new Vector2(x,y);
             for(int j=0;j<4&&hudTestClick.HasValue;j++)yield return null;
@@ -22,6 +27,10 @@ namespace Haven
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metropolisQA")>=0){
+                yield return MetropolisFlight(Photo);
+                Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase2QA")>=0){
                 yield return CityLifeFlight(Photo);
@@ -41,8 +50,8 @@ namespace Haven
             }
             yield return Photo("Arrival");
             if(showSearch||SearchExpanded)Debug.LogError("Search should start hidden");
-            yield return Press(120,49);
-            yield return Press(W/2,(H-CityMenuHeight)*.5f+529);
+            yield return Press(MetricKey(1));
+            yield return Press(W/2-90,(H-CityMenuHeight)*.5f+529);
             if(!showSearch)Debug.LogError("Show search setting failed");
             Close();
             yield return Press(SearchBar.center.x,SearchBar.center.y);
@@ -51,18 +60,18 @@ namespace Haven
             if(!assistantOpen)Debug.LogError("Search assistant tab failed");
             yield return Photo("Search");
             ResetSearch();
-            yield return Press(120,49);
-            yield return Press(W/2,(H-CityMenuHeight)*.5f+529);
+            yield return Press(MetricKey(1));
+            yield return Press(W/2-90,(H-CityMenuHeight)*.5f+529);
             if(showSearch||SearchExpanded)Debug.LogError("Hide search setting failed");
             Close();
             // Exercise the live clock and its menu without changing user preferences.
             float startHour=localTime;
             int startDay=wallet.Day;
-            yield return Press(264,53);
+            yield return Press(RateKey(0));
             bool timeOk=rate==0 && dayMinutes==24;
             localTime=8.5f;TickClock(.1f);
             timeOk &= localTime==8.5f;
-            yield return Press(65,115);
+            yield return Press(MetricKey(1));
             timeOk &= panel==Panel.City;
             yield return Photo("DayLength");
             for(int i=0;i<DayLengths.Length;i++){
@@ -85,12 +94,12 @@ namespace Haven
             SetDayLength(24);SetSpeed(1);localTime=8.5f;
             for(int frame=0;frame<600;frame++)TickClock(1f/60);
             timeOk &= ClockText((int)(localTime*60))=="08:40" && wallet.Day==startDay;
-            SetSpeed(0);yield return Press(160,115);
+            SetSpeed(0);yield return Press(FastKey);
             timeOk &= fastDays;
             SetSpeed(1);localTime=0;
             for(int frame=0;frame<5;frame++)TickClock(.1f);
             timeOk &= Mathf.Abs(localTime-12)<.0001f;
-            SetSpeed(0);yield return Press(160,115);
+            SetSpeed(0);yield return Press(FastKey);
             timeOk &= !fastDays;
             localTime=startHour;SetSpeed(1);
             if(!timeOk)Debug.LogError("QA city clock failed");
@@ -283,7 +292,7 @@ namespace Haven
             if(eye.y<view.heights[roof])Debug.LogError("Camera clearance failed");
             distance=37;tilt=27;angle=89;focus=Grid.Pos(47,58)+new Vector3(0,1.8f,-3.2f);PlaceCamera();
             yield return Photo("Station");
-            yield return Press((W-129-482)*.5f+202,51);
+            yield return PressMenu(TransitMenu,1);
             if(panel!=Panel.Metro||sim.Stats.MetroRiders<1)Debug.LogError("Metro planner failed");
             angle=-20;tilt=61;distance=560;focus=Grid.Pos(56,58);PlaceCamera();
             yield return Photo("MetroStrip");
@@ -320,7 +329,7 @@ namespace Haven
                 yield return Photo("MetroRider");
             }
             Close();
-            yield return Press((W-129-482)*.5f+358,51);
+            yield return PressMenu(MoreMenu,2);
             if(panel!=Panel.Housing||sim.Market.Households==0)Debug.LogError("Market button failed");
             bool aid=wallet.HousingAid;
             yield return Press(W-208,464);
@@ -404,7 +413,7 @@ namespace Haven
             design[3]=2;Place(3,55,59,3);paintLots=false;
             PickTool(0);
             noticeEnd=0;
-            yield return Press(94,H-179);
+            yield return Press(ProjectKey);
             if(panel!=Panel.Projects||building.Count!=2||waiting.Count!=7)Debug.LogError("Project index failed");
             yield return Press(W-125,190);
             yield return Photo("Waiting");
@@ -457,15 +466,15 @@ namespace Haven
             if(sim.Market.Households!=priorAccounts||sim.Market.AveragePrice!=priorValue||!metro.Lines[0].Active)
                 Debug.LogError($"Financial or metro reload failed {priorAccounts} / {sim.Market.Households} households, {priorValue} / {sim.Market.AveragePrice} price");
             yield return null;
-            yield return Press(264,53);
+            yield return Press(RateKey(0));
             bool ok=rate==0;
-            yield return Press(W-437,53);
+            yield return Press(MetricKey(2));
             ok &= panel==Panel.Budget;
             yield return Press(W-65,100+394);
             ok &= wallet.TransitPass && sim.Stats.Policies>0;
-            yield return Press(W-437,53);
+            yield return Press(MetricKey(2));
             ok &= panel==Panel.None;
-            yield return Press((W-129-482)*.5f+46,51);
+            yield return PressMenu(MoreMenu,0);
             ok &= panel==Panel.Overview;
             focus=goal;distance=goalDistance;tilt=goalTilt;angle=goalAngle;PlaceCamera();
             noticeEnd=0;
@@ -474,21 +483,21 @@ namespace Haven
             ok &= tool==5&&design[5]==4&&Preferred(5)==new Vector2Int(5,4);
             yield return Photo("Venues");
             PickTool(0);
-            yield return Press(W/2,H-59);
+            yield return Press(BarKey(ZoneMenu));
             ok &= dockMenu==2;
             yield return Photo("Zoning");
-            yield return Press(W/2-168,H-150);
+            yield return Press(MenuCell(ZoneMenu,0));
             ok &= tool==2 && dockMenu<0;
-            yield return Press(W/2+116,H-59);
-            yield return Press(W/2+158,H-166);
+            yield return Press(BarKey(ServicesMenu));
+            yield return Press(MenuCell(ServicesMenu,2));
             ok &= tool==8 && dockMenu<0;
-            yield return Press(W/2-116,H-59);
-            yield return Press(W/2-32,H-166);
+            yield return Press(BarKey(RoadsMenu));
+            yield return Press(MenuCell(RoadsMenu,2));
             ok &= tool==12 && dockMenu<0;
-            yield return Press(W/2-116,H-59);
-            yield return Press(W/2-200,H-166);
+            yield return Press(BarKey(RoadsMenu));
+            yield return Press(MenuCell(RoadsMenu,0));
             ok &= tool==1;
-            yield return Press(120,49);
+            yield return Press(MetricKey(1));
             ok &= panel==Panel.City;
             float height=CityMenuHeight;
             yield return Press(W/2,(H-height)*.5f+283);
@@ -576,7 +585,7 @@ namespace Haven
             // follow a moving subject for a normal-speed street-level pass.
             Close();rate=0;Region();SyncStreet();yield return null;yield return null;
             streetCycle=0;
-            yield return Press(94,H-223);
+            yield return PressMenu(MoreMenu,4);
             if(panel!=Panel.Street||!following||subject.Kind!=StreetKind.Walker)
                 Debug.LogError("Street life shortcut failed");
             else{

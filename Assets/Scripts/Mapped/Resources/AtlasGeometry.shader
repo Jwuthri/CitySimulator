@@ -351,7 +351,7 @@ Shader "Haven/AtlasGeometry"
                 color+=glow*(_Night+_Dusk*.16)*lamp;
                 if(code>=17 && code<=20)
                     color+=half3(.43,.218,.062)*(_Night+_Dusk*.25)*(.47+.44*cos((i.wp.x+i.wp.z)*.23));
-                color=planningLot(color,i.wp,i.lot);
+                color=planningLot(coastalGrade(color),i.wp,i.lot);
                 return half4(haze(color,i.wp),1);
             }
             ENDCG

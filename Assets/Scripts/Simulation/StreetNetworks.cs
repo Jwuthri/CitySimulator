@@ -174,6 +174,21 @@ namespace Haven
             {
                 int i = Active[j];
                 Tile t = Map[i];
+                if (t.parcel.Active)
+                {
+                    // A different district across the back garden cannot serve
+                    // a parcel whose entrance interval has been demolished.
+                    int street = t.parcel.street;
+                    Tile parent = Map[street];
+                    bool linked = parent.kind == Kind.Road && parent.curveTo > 0 &&
+                        parent.curveA == t.curveA && parent.curveC == t.curveC && parent.curveB == t.curveB;
+                    Site access = Sites[i];
+                    access.Group = linked ? Sites[street].Group : 0;
+                    access.Front = linked ? street : -1;
+                    access.Depth = linked ? 1 : 0;
+                    Sites[i] = access;
+                    continue;
+                }
                 if (t.Area == 1) continue;
                 Site site = Sites[i];
                 int corner = i - t.west - t.south * Size;
@@ -207,17 +222,30 @@ namespace Haven
         // regions distribute that sample over many more streets per resident.
         byte Capacity(int i)
         {
-            int mask = 0, branches = 0;
+            int mask = 0, branches = 0, adjustment=0;
             for (int d = 0; d < 4; d++)
             {
                 int n = Adjacent(i,d);
                 if (n < 0 || Map[n].kind != Kind.Road) continue;
                 mask |= 1 << d;
                 branches++;
+                // Capacity at the approach reflects its own right of way.
+                if(Map[n].junction!=0 && Inbound(i,n,d^1)){
+                    int arms=0;
+                    for(int k=0;k<4;k++){
+                        int j=Adjacent(n,k);
+                        if(j>=0&&Map[j].kind==Kind.Road)arms++;
+                    }
+                    if(arms>=3){
+                        var sign=Junction.Rule(Map[n].junction,Approach(d));
+                        adjustment+=sign==RoadSign.Stop?-38:sign==RoadSign.Yield?-15:sign==RoadSign.Priority?18:0;
+                    }
+                }
             }
             Tile road = Map[i];
             int flow = branches >= 4 ? 55 : branches == 3 ? 68 :
                 branches == 2 && mask != 3 && mask != 12 ? 84 : 108;
+            flow=flow*math.clamp(100+adjustment,45,120)/100;
             if (road.land == Land.Sea) flow = math.min(flow, 52);
             if (road.curveTo > 0) flow = math.min(flow, 86);
             return (byte)(road.mapped ? flow / 4 : flow * Catalog.RoadFlow(road.design) / 100);
@@ -246,6 +274,11 @@ namespace Haven
 
         // A compact destination tree stores distance plus the next turn for every approach.
         // Rebuild only on edits. Cache size is bounded independently of total map area.
+        // The two searches below run backwards from destinations. Adjacent
+        // visits W,E,S,N while vehicle headings run clockwise from north.
+        static int Approach(int d)=>d==0?1:d==1?3:d==2?0:2;
+        bool Inbound(int from,int to,int d)=>Catalog.CanDrive(Map[from],Map[to],Approach(d));
+
         void CachePaths(int front, int offset)
         {
             int n = Counters[1];
@@ -265,7 +298,7 @@ namespace Haven
                     int q = Adjacent(p, d);
                     if (q < 0 || q == front || Map[q].kind != Kind.Road) continue;
                     int at = offset + Sites[q].Rank;
-                    if (Route[at] != 0) continue;
+                    if (Route[at] != 0 || !Inbound(q,p,d)) continue;
                     Route[at] = (ushort)((distance << 2) | (d ^ 1));
                     Queue[tail++] = q;
                 }
@@ -464,7 +497,7 @@ namespace Haven
                 bool target=t.kind==destination || destination==Kind.Shops && (t.kind==Kind.Offices || Catalog.Mixed(t));
                 if (t.build > 0 || t.level == 0 || (t.kind != Kind.Homes && !target)) continue;
                 int front = Sites[i].Front;
-                if (front < 0) continue;
+                if (front < 0 || Map[front].design==Catalog.Pedestrian) continue;
                 Site road = Sites[front];
                 if (t.kind == Kind.Homes)
                 {
@@ -494,7 +527,7 @@ namespace Haven
                 for (int d = 0; d < 4; d++)
                 {
                     int n = Adjacent(p, d);
-                    if (n < 0 || Map[n].kind != Kind.Road || Sites[n].Parent >= 0) continue;
+                    if (n < 0 || Map[n].kind != Kind.Road || Sites[n].Parent >= 0 || !Inbound(n,p,d)) continue;
                     Site s = Sites[n];
                     s.Parent = p;
                     s.Depth = a.Depth + 1;

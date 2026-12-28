@@ -24,6 +24,24 @@ namespace Haven
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
                 data.ids[k]=i;data.tiles[k++]=tiles[i];
             }
+            int count=0;bool bands=false;
+            for(int i=0;i<n;i++)if(data.tiles[i].style.Key!=0){
+                count++;bands|=data.tiles[i].facade!=0;
+            }
+            if(count>0){
+                // v7 remains sufficient for every city without an explicit finish.
+                data.version=8;data.finishes=new int[count];
+                if(bands)data.floorStyles=new byte[count];
+                for(int j=0,k=0;j<n;j++)if(data.tiles[j].style.Key!=0){
+                    if(bands)data.floorStyles[k]=data.tiles[j].facade;
+                    data.finishes[k++]=(data.ids[j]<<8)|data.tiles[j].finish;
+                }
+            }
+            var book=ParcelBook.For(tiles);
+            if(book.sites.Count>0){
+                data.version=9;data.parcels=book.Capture();
+                data.finishes??=Array.Empty<int>();
+            }
             return data;
         }
         static void WriteSave(string path,Snapshot data){
@@ -65,7 +83,7 @@ namespace Haven
                     if(Path.GetFileName(path).StartsWith("Atlas",StringComparison.OrdinalIgnoreCase))return N;
                     if(data.ids!=null)foreach(int id in data.ids)if(id>=256*256)return N;
                     return 256;
-                case 4:case 5:case 6:case 7:return N;
+                case 4:case 5:case 6:case 7:case 8:case 9:return N;
                 default:throw new InvalidDataException("Unsupported city version");
             }
         }
@@ -153,11 +171,24 @@ namespace Haven
                     data.source=new RealRegion(data.world,data.version>=4&&data.mixedMap);
                     all=(Tile[])data.source.template.Clone();
                 }else all=Bay.Generate(false);
+                for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
+                if(data.version==9)RestoreParcels(all,data.parcels);
             }finally{
                 RealRegion.Current=oldRegion;
                 Bay.World=oldWorld;Bay.Delta=previous;
             }
-            for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
+            if(data.version>=8){
+                if(data.finishes==null||data.finishes.Length>data.tiles.Length)throw new InvalidDataException("Invalid appearance list");
+                bool bands=data.floorStyles!=null&&data.floorStyles.Length>0;
+                if(bands&&data.floorStyles.Length!=data.finishes.Length)throw new InvalidDataException("Invalid floor styles");
+                for(int j=0;j<data.finishes.Length;j++){
+                    int packed=data.finishes[j],id=packed>>8;
+                    var look=new BuildingStyle{finish=(byte)(packed&255),bands=bands?data.floorStyles[j]:(byte)0};
+                    if((uint)id>=Count||all[id].mapped||all[id].lotParent!=0||all[id].kind<Kind.Homes||all[id].style.Key!=0||
+                       look.Key==0||!look.Valid)throw new InvalidDataException("Invalid appearance");
+                    all[id].style=look;
+                }
+            }
             if(!Footprint.ValidMap(all))throw new InvalidDataException("Invalid building footprint");
             data.tiles=all;
             return data;

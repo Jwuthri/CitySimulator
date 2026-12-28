@@ -11,6 +11,7 @@ namespace Haven
     {
         static int ModelLevel(Tile tile)
         {
+            if(tile.kind==Kind.Offices){tile.kind=Kind.Shops;if(tile.design==0)tile.design=2;}
             int level = Mathf.Clamp(tile.level, 1, 5);
             if(tile.design>0){
                 if(tile.kind==Kind.Homes&&!Catalog.Mixed(tile))level=tile.design==1?(tile.income==3||level>=3?2:1):tile.design==2?(level>=4?4:3):(level>=4?5:4);
@@ -22,7 +23,7 @@ namespace Haven
 
         public static bool HasDrivewayCar(Tile tile,int seed)
         {
-            return !CustomModel(tile) && tile.kind==Kind.Homes && tile.build==0 && tile.level>0 && !Catalog.Mixed(tile)
+            return tile.style.Key==0 && !CustomModel(tile) && tile.kind==Kind.Homes && tile.build==0 && tile.level>0 && !Catalog.Mixed(tile)
                 && Lot.HasDrivewayCar(ModelLevel(tile),seed);
         }
 
@@ -31,7 +32,7 @@ namespace Haven
             int level=ModelLevel(tile);
             var lot = new Lot(g, seed, level, tile.design, tile.income);
             if(tile.build>0){lot.Site(tile);return;}
-            if(Catalog.Mixed(tile)){lot.MixedUse();return;}
+            if(Catalog.Mixed(tile)){lot.MixedUse(tile);return;}
             if(tile.kind==Kind.Park&&tile.design>=9){lot.PublicSquare();return;}
             if((tile.kind==Kind.Power||tile.kind==Kind.Water)&&tile.design>=4){
                 lot.UtilityPlant(tile.kind==Kind.Power);return;
@@ -113,7 +114,7 @@ namespace Haven
         }
 
         // Salt identifies a design choice, never the order a feature is drawn.
-        static int Hash(int seed, int salt)
+        internal static int Hash(int seed, int salt)
         {
             unchecked
             {
@@ -237,7 +238,7 @@ namespace Haven
 
         // Vertex colour keeps the lower reflection in shade without adding
         // geometry or changing the independent night illumination of each pane.
-        void Window(Vector3 o,int face,float u,float y,float r,float w,float h,Color32 tint)
+        void Window(Vector3 o,int face,float u,float y,float r,float w,float h,Color32 tint,bool entrance=false)
         {
             var p=o+Local(face,u-w*.5f,y-h*.5f,r);
             var x=Local(face,w,0,0);
@@ -248,7 +249,7 @@ namespace Haven
             // Skip full tower curtain walls. Their bays have their own mullions.
             if(g.urbanSurfaces && h<3.5f && w<5){
                 int bay=face*913+Mathf.RoundToInt(u*17)+Mathf.RoundToInt(y*73);
-                g.Glazing(7+Pick(bay,16)/32f);
+                g.Glazing(entrance?8:7+Pick(bay,16)/32f);
             }
         }
 

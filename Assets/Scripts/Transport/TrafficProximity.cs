@@ -60,6 +60,28 @@ namespace Haven
             heads[bucket]=count;
         }
 
+        // Check the same frame snapshot as car following. A driver inside the
+        // box clears first. Ties on equal approaches go to the N/S axis.
+        internal bool GiveWay(StreetActor car,SignalArm arm,int code){
+            int cx=FloorToInt(arm.center.x/Cell),cz=FloorToInt(arm.center.z/Cell);
+            for(int z=cz-2;z<=cz+2;z++)
+            for(int x=cx-2;x<=cx+2;x++)
+            for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
+                ref readonly var e=ref entries[k];
+                if(e.x!=x||e.z!=z||e.walker||e.id==Identity(car)||Abs(Vector3.Dot(e.f,arm.approach))>.7f)continue;
+                var delta=arm.center-e.p;
+                if(Abs(delta.y)>2 || Abs(Vector3.Dot(delta,MappedStreets.Right(e.f)))>4)continue;
+                float along=Vector3.Dot(delta,e.f);
+                if(along< -e.half-2)continue;
+                if(along-e.half<6)return true;
+                int other=(arm.direction+(Vector3.Dot(e.f,MappedStreets.Right(arm.approach))>0?1:3))&3;
+                var rank=Junction.Rule(code,other);
+                if(!e.bus && (rank<arm.sign || rank==arm.sign&&arm.axis==0))continue;
+                if(along-e.half<=Max(10,4*e.speed+3) && (e.speed>.2f||!e.bus&&along-e.half<8))return true;
+            }
+            return false;
+        }
+
         // Only probe on a straight two-way road. Inspect both lanes for
         // the whole manoeuvre, including the return gap behind the car.
         internal bool ClearPass(StreetActor car,int target,float sight,out float lead)

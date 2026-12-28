@@ -4,7 +4,7 @@ using static UnityEngine.Mathf;
 
 namespace Haven
 {
-    internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction }
+    internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction, Sign }
 
     // Index every vehicle before movement so pool order never assigns priority.
     internal sealed class RoadMotion
@@ -16,7 +16,7 @@ namespace Haven
         internal bool live;
         internal int blocker;
         float response,lane;
-        int passingId;
+        int passingId,stoppedAt;
         internal void ResetLane(){
             lane=0;passingId=0;pose.Passing=pose.ReturningToLane=false;
         }
@@ -31,7 +31,7 @@ namespace Haven
             for(float d=0;d<length+Grid.Size;d+=Grid.Size){
                 int i=MappedStreets.TileAt(a.Position+a.Forward*d);
                 ref var t=ref map[i];
-                if(t.kind!=Kind.Road||t.mapped||t.land==Land.Sea||Curves.Curved(t)||t.busMask!=0||
+                if(t.kind!=Kind.Road||t.mapped||t.land==Land.Sea||Curves.Curved(t)||t.busMask!=0||t.design==Catalog.Avenue||
                     Streets.Links(map,i%Grid.N,i/Grid.N)!=mask)return false;
             }
             return true;
@@ -67,7 +67,7 @@ namespace Haven
         {
             live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();
             junctions.Collect(path,meters,stops);
-            committed=-1;next=0;
+            stoppedAt=committed=-1;next=0;
             while(next<stops.Count && stops[next].distance<d+Nose(a)-.04f)next++;
         }
 
@@ -120,7 +120,13 @@ namespace Haven
                 float room=mark.distance-Nose(pose)-progress;
                 if(room<horizon && committed!=next){
                     var arm=junctions.Arms[mark.arm];
-                    Lamp light=arm.Light(seconds);
+                    Lamp light=arm.sign==RoadSign.Lights?arm.Light(seconds):Lamp.Green;
+                    if(arm.sign!=RoadSign.Lights){
+                        if(room<.2f && speed<.1f && wait>=1.2f)stoppedAt=next;
+                        bool mustStop=arm.sign==RoadSign.Stop && stoppedAt!=next;
+                        if(mustStop || room<10 && index.GiveWay(pose,arm,arm.rules))light=Lamp.Red;
+                        else if(arm.sign==RoadSign.Yield && room<7)cruise=Min(cruise,2.5f);
+                    }
                     // Check for a stationary tail beyond the far crosswalk
                     // before committing. The ordinary braking horizon can end
                     // inside the junction. Gaps already include car spacing.
@@ -131,7 +137,7 @@ namespace Haven
                     // emergency braking clears the junction before cross flow.
                     if(light==Lamp.Amber && speed>.5f && room<speed*speed/(2*brake)+.15f)committed=next;
                     else if(light!=Lamp.Green){
-                        gap=Max(0,room);reason=TrafficHold.Signal;
+                        gap=Max(0,room);reason=arm.sign==RoadSign.Lights?TrafficHold.Signal:TrafficHold.Sign;
                     }else if(!obstacle.pedestrian && obstacle.gap>room &&
                         obstacle.gap<exit && obstacle.speed<.35f){
                         gap=Max(0,room);reason=TrafficHold.Junction;

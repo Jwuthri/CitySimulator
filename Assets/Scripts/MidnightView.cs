@@ -50,7 +50,7 @@ namespace Haven
             buses.Replay(cam);metro.Replay(cam);rail.Replay(cam);
             traffic.Replay(cam);
             DrawEvents();
-            view.Render(distance,night,dusk,0);
+            view.Render(distance,night,dusk,0,clock);
             replayedFrames++;
             // Preserve elapsed time up to the same 100ms catch-up cap
             // as a single long frame. Never skip a calendar boundary.

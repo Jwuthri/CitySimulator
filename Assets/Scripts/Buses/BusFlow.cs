@@ -156,7 +156,7 @@ namespace Haven
                     tile=point.tile,midTile=point.midTile,
                     road=new Profile(sim,point.tile),middle=new Profile(sim,point.midTile),
                     cost=point.cost,free=point.free,stop=point.stop,queue=point.approach?1:0,
-                    offset=point.arm>=0?arm.Offset:-1,axis=arm.axis,
+                    offset=point.arm>=0?arm.Offset:-1,axis=arm.axis,sign=arm.sign,
                     dwell=point.stop>=0?table.dwell[point.stop]:0
                 };
                 if(same&&!buffer[i].Matches(current))same=false;
@@ -259,9 +259,10 @@ namespace Haven
             internal Profile road,middle;
             internal float cost,free,dwell,offset;
             internal int stop,axis,queue,tile,midTile;
+            internal RoadSign sign;
             internal bool Matches(Control other)=>road.Matches(other.road)&&middle.Matches(other.middle)&&
                 cost==other.cost&&free==other.free&&dwell==other.dwell&&offset==other.offset&&
-                stop==other.stop&&axis==other.axis&&queue==other.queue;
+                sign==other.sign&&stop==other.stop&&axis==other.axis&&queue==other.queue;
         }
 
         [BurstCompile(CompileSynchronously=true)]
@@ -298,6 +299,13 @@ namespace Haven
                             if(i!=stride-1){
                                 arrivals[row*n+point.stop]=arrival;
                                 now+=point.dwell;
+                            }
+                        }else if(point.sign!=RoadSign.Lights){
+                            // Off-screen coaches use the local queue as crossing demand.
+                            float pressure=point.road.Level(now)*.01f;
+                            if(point.sign==RoadSign.Stop || point.sign==RoadSign.Yield&&pressure>.15f){
+                                now+=((point.sign==RoadSign.Stop?1.6f:0)+4*pressure)/60;
+                                hold=TrafficHold.Sign;
                             }
                         }else if(point.offset>=0){
                             float phase=SignalArm.PhaseAt(arrival*60,point.offset,point.axis);

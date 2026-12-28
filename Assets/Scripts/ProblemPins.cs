@@ -20,6 +20,7 @@ namespace Haven
             public Vector2 point;
             public int lot, count, kinds;
             public BuildingIssue primary;
+            public readonly List<(int lot, BuildingIssue issue, int amount)> members=new();
             public readonly int[] totals = new int[IssueTitles.Length];
             public readonly int[] amounts = new int[IssueTitles.Length];
         }
@@ -29,7 +30,14 @@ namespace Haven
 
         void ProblemPins()
         {
-            if (Event.current.type != EventType.Repaint ||
+            if(openIssues!=null){
+                if(problemsDirty||openIssues.members[issueIndex].lot!=selected||panel!=Panel.Inspect)openIssues=null;
+                else{
+                    if(detail<0&&profile==ProfilePage.Summary)IssueList();
+                    return;
+                }
+            }
+            if ((Event.current.type != EventType.Repaint && Event.current.type != EventType.MouseDown) ||
                 panel != Panel.None || tool != 0 || dockMenu >= 0 || typing || query != null || tourPlan != null) return;
             // Wait for today's parking assignments. At midnight the native tables
             // belong to the next day's jobs, so only replay an existing snapshot.
@@ -55,7 +63,7 @@ namespace Haven
                 float x = v.x / scale, y = H - v.y / scale - 22;
                 if (v.z <= 0 || x < 24 || x > W-49 || y < 112 || y > H-145) continue;
                 var bounds = R(x-19,y-19,65,45);
-                if (x < 210 && y > H-310) continue;
+                if (!CityBarVisible && x < 210 && y > H-310) continue;
                 bool covered = false;
                 for (int h = 0; h < hitCount; h++)
                     if (hits[h].Overlaps(bounds)) { covered = true; break; }
@@ -79,12 +87,14 @@ namespace Haven
                     pin.lot = p.lot;
                     pin.count = pin.kinds = 0;
                     pin.primary = p.issue;
+                    pin.members.Clear();
                     System.Array.Clear(pin.totals,0,pin.totals.Length);
                     System.Array.Clear(pin.amounts,0,pin.amounts.Length);
                 }
-                if (p.issue < pin.primary) pin.primary = p.issue;
+                if (p.issue < pin.primary) { pin.primary = p.issue; pin.lot=p.lot; }
                 if (pin.totals[(int)p.issue]++ == 0) pin.kinds++;
                 pin.amounts[(int)p.issue] += p.amount;
+                pin.members.Add(p);
                 pin.count++;
             }
 
@@ -97,7 +107,13 @@ namespace Haven
                 float extra = pin.count == 1 ? 0 : pin.count < 10 ? 17 : pin.count < 100 ? 23 : 32;
                 var r = R(x-16,y-16,32+extra,32);
                 bool over = r.Contains(mouseUI);
+                BlockInput(r);
                 if (over) hovered = pin;
+                if(Action(r)){
+                    pin.members.Sort((a,b)=>a.issue!=b.issue?a.issue.CompareTo(b.issue):a.lot.CompareTo(b.lot));
+                    VisitIssue(pin,0);
+                    return;
+                }
                 Icon(37,x,y+17,15,Ink);
                 Fill(r,Ink,16);
                 if (over) Outline(r,White,16);
@@ -106,6 +122,57 @@ namespace Haven
                 if (extra > 0) Txt(R(x+12,y-15,extra+1,30),pin.count > 999 ? "999+" : pin.count.ToString(),12,White,true,1);
             }
             if (hovered != null) ProblemTip(hovered);
+        }
+
+        // Pins are pooled. While inspecting one, its address list stays
+        // fixed even if the camera moves. Discard it at the next census.
+        ProblemPin openIssues;
+        int issueIndex;
+        void VisitIssue(ProblemPin pin,int index){
+            int lot=pin.members[index].lot;
+            InspectLot(lot);
+            if(panel==Panel.Inspect&&CityBarVisible){
+                profile=ProfilePage.Summary;openIssues=pin;issueIndex=index;
+            }
+            GoToLot(lot,Max(96,view.heights[lot]*3));
+        }
+        void IssueList(){
+            const int page=5;
+            var group=openIssues;
+            int count=group.members.Count,start=issueIndex/page*page,rows=Min(page,count-start);
+            const float x=39;
+            float y=122;
+            LotCard(R(x-17,y-16,385,234+rows*38));
+            Txt(R(x,y,290,26),count==1?"Building alert":$"Nearby alerts   ·   {start+1}–{start+rows} of {count}",17,White,true);
+            if(Sym(R(x+316,y-5,34,34),24,"Dismiss alert list")){openIssues=null;return;}
+            y+=37;
+            for(int i=start;i<start+rows;i++,y+=38){
+                var member=group.members[i];
+                int kind=(int)member.issue;
+                var r=R(x,y,351,36);
+                Highlight(r,i==issueIndex);
+                Icon(IssueIcons[kind],x+16,y+17,18,IssueColor(member.issue));
+                Txt(R(x+33,y,198,36),IssueTitles[kind],14,White,true);
+                Txt(R(x+226,y,114,36),Location(member.lot),13,Pearl,false,2);
+                if(Action(r)){VisitIssue(group,i);return;}
+            }
+            var current=group.members[issueIndex];
+            var (cause,fix)=ProblemAdvice(current.issue,current.lot,current.amount);
+            Txt(R(x,y+8,351,26),cause,13,White);
+            Txt(R(x,y+34,351,26),fix,13,Mint,true);
+            int link=current.issue switch{
+                BuildingIssue.Road=>0,BuildingIssue.Power or BuildingIssue.Both=>1,
+                BuildingIssue.Water=>2,BuildingIssue.School=>4,BuildingIssue.Clinic=>5,_=>-1
+            };
+            if(link>=0){
+                if(Button(R(x,y+70,351,35),"Check local "+LocalViews[link].ToLowerInvariant()+" access"))LocalView(link);
+            }else if(current.issue==BuildingIssue.Parking){
+                if(Button(R(x,y+70,351,35),"Choose public parking"))PickTool(12);
+            }else if(Button(R(x,y+70,351,35),"Open building facts"))profile=ProfilePage.Facts;
+            if(count>1){
+                if(Button(R(x,y+114,170,32),"‹  Previous"))VisitIssue(group,(issueIndex+count-1)%count);
+                if(Button(R(x+181,y+114,170,32),"Next  ›"))VisitIssue(group,(issueIndex+1)%count);
+            }else Txt(R(x,y+114,351,32),"One address in this group",12,Pearl,false,1);
         }
 
         void ProblemTip(ProblemPin pin)
@@ -117,7 +184,7 @@ namespace Haven
             float x = pin.point.x + (single ? 27 : 58);
             if (x + width > W-84) x = pin.point.x - width - 27;
             float y = Clamp(pin.point.y - 32, 100, H - height - 142);
-            if (x < SearchBar.xMax + 8) y = Max(y,SearchBar.yMax + 8);
+            if (showSearch && x < SearchBar.xMax + 8) y = Max(y,SearchBar.yMax + 8);
             var box = R(x,y,width,height);
             Fill(box,Solid(0x102838,249),14);
             Outline(box,Solid(0xd3eef6,146),14);

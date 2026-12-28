@@ -187,6 +187,8 @@ Create a read-only **building description** per changed address, outside the sim
 
 ## 6. Lots that follow the street
 
+**Implementation update** · [Curved Streets](CURVED-STREETS.md) records the playable version, save format 9, current limitations and verified captures. The following sections describe the original design and its milestones.
+
 [Reference diagram](../citystate-metropolis-full-package/auto-zoning-diagram.svg) · [Corner example](../Citystate%20Metropolis/images/04-zoning/corner-lot-snaps-to-angle_06m48s.jpg) · [Diagonal row](../Citystate%20Metropolis/images/04-zoning/lots-on-diagonal-road_22m48s.jpg)
 
 Keep Single, Row and Fill. Add **Follow road** deliberately. Today [PreviewRow](../Assets/Scripts/LotTools.cs) repeats equal rectangles along whichever grid axis dominates the drag, and `BuildRow` reconstructs each rectangle from its address. [LotFacing](../Assets/Scripts/HarborView.cs) chooses cardinal angles. No amount of mesh detail can make that pipeline follow a diagonal boundary by itself.

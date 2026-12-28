@@ -139,8 +139,12 @@ namespace Haven
             var b = V(x-hw,y,z+hd);
             var c = V(x+hw,y,z+hd);
             var e = V(x+hw,y,z-hd);
-            var r = V(x-w*.23f,y+rise,z);
-            var s = V(x+w*.23f,y+rise,z);
+            // Face the short gables towards the ends of the longer span.
+            // Rotate the corner order too, so all four hips keep their winding.
+            if(hd>hw)(a,b,c,e)=(b,c,e,a);
+            float inset=Mathf.Min(.48f,Mathf.Min(hw,hd)/(2*Mathf.Max(hw,hd)));
+            var r=Vector3.Lerp((a+b)*.5f,(c+e)*.5f,inset)+Vector3.up*rise;
+            var s=Vector3.Lerp((c+e)*.5f,(a+b)*.5f,inset)+Vector3.up*rise;
             var surface=tile;
             if(g.urbanSurfaces)surface.a=12;
             var shade=Shade(surface,.76f);

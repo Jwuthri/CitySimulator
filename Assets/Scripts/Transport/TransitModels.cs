@@ -11,7 +11,7 @@ namespace Haven
         public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Groceries=Ambulance+1, Flask=Groceries+1, Cycle=Flask+1, Pedals=8, Count=Cycle+Pedals;
 
         static readonly int[] Paint = {
-            0xd4d1c9, 0x96332d, 0x455e6b, 0xb9bec0, 0xe9a023, 0x28445d,
+            0x397299, 0x96332d, 0x687882, 0x2a333a, 0xe9a023, 0x28445d,
             0xd8d5c9, 0x8f989a
         };
         static readonly Color32 White=C(0xfff7e3);
@@ -31,15 +31,7 @@ namespace Haven
                 if(i>=Cycle)CycleModel.Build(g,i-Cycle);
                 else if(i==Groceries)MarketBag(g);
                 else if(i==Flask)TrailBottle(g);
-                else if(i==Ambulance){
-                    Vehicle(g,6);
-                    g.Box(0,1.55f,-.86f,2.1f,1.65f,3.54f,White);
-                    g.Box(0,1.1f,-.86f,2.13f,.22f,3.57f,C(0xe44443));
-                    g.Box(0,2.4f,-.86f,.36f,.05f,1.5f,C(0xe44443));
-                    g.Box(0,2.4f,-.86f,1.5f,.05f,.36f,C(0xe44443));
-                    g.Box(-.46f,2.21f,1.55f,.81f,.22f,.38f,C(0xff3042,245));
-                    g.Box(.46f,2.21f,1.55f,.81f,.22f,.38f,C(0x309aff,245));
-                }
+                else if(i==Ambulance)Paramedic(g);
                 else if(i>=Standing)StreetPeople.Build(g,i-Standing,StreetPeople.Standing);
                 else if(i>=PersonDetail){
                     int pose=i-PersonDetail;
@@ -86,18 +78,54 @@ namespace Haven
             g.Cylinder(new Vector3(0,.061f,0),.036f,.028f,C(0xe65b37),8);
         }
 
-        static bool Taxi(int variant)=>Bay.World==7 && (variant==3 || variant==4);
+        static bool Taxi(int variant)=>variant==4 || Bay.World==7&&variant==3;
         static Color32 Body(int variant)=>Taxi(variant)?C(0xe69b19):C(Paint[variant]);
         static Color32 Stripe(int variant)=>variant==6?C(0x925437):C(0x477e84);
-        static void Vehicle(Geo g,int variant,bool tagged=false)
+        // The ambulance shares only the chassis and cab with the delivery
+        // truck. Keep the treatment module, markings and light bar separate.
+        static void Paramedic(Geo g){
+            Vehicle(g,6,false,true);
+            var red=C(0xcf4237);
+            var blue=C(0x309aff,245);
+            var flash=C(0xff3042,245);
+            g.Box(0,1.56f,-.86f,2.1f,1.78f,3.54f,White);
+            g.Box(0,1.1f,-.86f,2.13f,.22f,3.57f,red);
+            g.Box(0,2.46f,-.86f,.36f,.05f,1.5f,red);
+            g.Box(0,2.46f,-.86f,1.5f,.05f,.36f,red);
+            g.Box(0,2.13f,1.55f,1.79f,.08f,.4f,Tyre);
+            for(int s=-1;s<=1;s+=2){
+                var beacon=s<0?flash:blue;
+                g.Box(s*.46f,2.24f,1.55f,.81f,.15f,.38f,beacon);
+                g.Box(s*1.059f,1.79f,-.43f,.03f,.85f,.24f,red);
+                g.Box(s*1.059f,1.79f,-.43f,.03f,.24f,.85f,red);
+                g.Box(s*1.059f,1.81f,-1.91f,.032f,.58f,.79f,Glass);
+                g.Box(s*.45f,1.59f,-2.643f,.856f,1.56f,.046f,Alloy);
+                g.Box(s*.45f,1.86f,-2.67f,.72f,.65f,.038f,Glass);
+                g.Box(s*.92f,2.33f,-2.654f,.21f,.16f,.093f,beacon);
+                g.Box(s*1.08f,1.67f,1.98f,.15f,.27f,.127f,Tyre);
+            }
+        }
+
+        static void DeliveryBody(Geo g,int variant,float w,bool tagged,Color32 paint){
+            Color32 stripe=tagged?C(0,64):Stripe(variant);
+            float cargo=variant==6?2.65f:2.22f;
+            g.Box(0,(cargo+.66f)*.5f,-.86f,w,cargo-.66f,3.48f,paint);
+            g.Box(0,cargo*.49f,-.86f,w+.026f,.27f,3.5f,stripe);
+            if(variant==6){
+                g.Box(0,2.39f,1.11f,1.42f,.43f,.53f,White);
+                g.Box(0,2.76f,-.71f,1.73f,.24f,1.45f,Alloy);
+            }else g.Box(-.27f,2.32f,-.57f,.53f,.21f,3.38f,Alloy);
+        }
+
+        static void Vehicle(Geo g,int variant,bool tagged=false,bool emergency=false)
         {
             bool cab=Taxi(variant);
-            Color32 paint=tagged?C(0,32):Body(variant);
+            Color32 paint=emergency?White:tagged?C(0,32):Body(variant);
             bool commercial=variant>=6;
-            bool compact=variant==0 || variant==2 || variant==4;
-            float w=commercial?2.03f:1.79f;
-            float l=commercial?5.32f:compact?3.86f:4.41f;
-            float h=commercial?.98f:.81f;
+            bool estate=variant==2||variant==3;
+            float w=variant==6?2.12f:variant==7?2.05f:variant==0?1.83f:1.91f;
+            float l=commercial?5.32f:variant==0?3.86f:variant==4?4.25f:4.41f;
+            float h=commercial?.98f:variant==3?1.1f:variant==1?.81f:.93f;
             float r=commercial?.39f:.306f;
             float axle=l*.322f;
             g.Box(0,.26f,0,w*.86f,.24f,l*.95f,Tyre);
@@ -105,20 +133,20 @@ namespace Haven
             g.Box(0,.39f,0,w+.015f,.135f,l+.054f,commercial?Alloy:paint);
             if(commercial)
             {
-                Color32 stripe=tagged?C(0,64):Stripe(variant);
-                g.Box(0,1.51f,-.86f,w+.04f,1.68f,3.48f,paint);
-                g.Box(0,1.65f,-.86f,w+.055f,.38f,3.5f,stripe);
+                if(!emergency)DeliveryBody(g,variant,w,tagged,paint);
                 g.Box(0,1.49f,1.54f,w*.937f,1.08f,1.35f,Glass);
                 g.Box(0,2.02f,1.55f,w*.953f,.16f,1.42f,paint);
-                g.Box(0,1.5f,-2.618f,.092f,1.45f,.04f,Alloy);
+                if(!emergency)g.Box(0,1.5f,-2.618f,.092f,1.45f,.04f,Alloy);
             }
             else
             {
                 // Raked windscreen and rear glass, with a longer roof on hatchbacks.
                 float baseX=w*.468f, roofX=w*.409f;
-                float aft=compact?-1.64f:-1.57f;
-                float back=compact?-1.38f:-.91f;
-                float top=compact?1.5f:1.34f;
+                float aft=estate?-2.02f:-1.63f;
+                float back=estate?-1.68f:variant==0?-1.38f:variant==1?-.66f:-.91f;
+                float top=variant==3?1.66f:variant==1?1.24f:1.42f;
+                if(variant==2)g.Box(0,1.72f,-.54f,.79f,.39f,1.77f,Tyre);
+                if(variant==1)g.Box(0,1.13f,-1.82f,1.53f,.088f,.18f,Tyre);
                 Vector3 a=new Vector3(-baseX,h,aft), b=new Vector3(baseX,h,aft);
                 Vector3 c=new Vector3(-baseX,h,1.19f), d=new Vector3(baseX,h,1.19f);
                 Vector3 e=new Vector3(-roofX,top,back), f=new Vector3(roofX,top,back);
@@ -155,15 +183,10 @@ namespace Haven
 
         static readonly int[] Shirts={0x987246,0x934742,0x43675f,0x27364a,0xb5b5aa,0x694756,0x528177,0x865744};
         static readonly int[] Skin={0xda8e62,0x99593e,0xffc59a,0xd89467,0x8b4f38,0xeda27c,0xbf754d,0xf2bb8a};
-        // Distant meshes differ only in shape and palette. Keep both cab
-        // shapes in New York, including the roof sign and trim. The walker
-        // variants each share two stride meshes across all eight outfits.
-        internal const int ProxyShapes=7;
-        internal static int ProxyShape(int distant){
-            if(distant>=Pedestrian)return 5+(distant&1);
-            if(distant>=6)return 2;
-            return Taxi(distant)?distant:distant&1;
-        }
+        // Preserve the actual vehicle silhouette at district distance.
+        // The eight pedestrian outfits still share two stride meshes.
+        internal const int ProxyShapes=Pedestrian+2;
+        internal static int ProxyShape(int distant)=>distant<Pedestrian?distant:Pedestrian+(distant&1);
         internal static Vector4[] ProxyPalette(){
             var colors=new Vector4[48];
             for(int i=0;i<8;i++){
@@ -178,10 +201,9 @@ namespace Haven
         internal static void BuildProxies(Mesh[] meshes,int start){
             var g=new Geo();
             for(int shape=0;shape<ProxyShapes;shape++){
-                if((shape==3||shape==4)&&!Taxi(shape))continue;
                 g.Clear();
-                if(shape<5)Vehicle(g,shape==2?6:shape,true);
-                else Walker(g,shape-5,true);
+                if(shape<Pedestrian)Vehicle(g,shape,true);
+                else Walker(g,shape-Pedestrian,true);
                 var mesh=meshes[start+shape]=g.Bake();
                 mesh.name="Traffic proxy "+shape;
                 mesh.UploadMeshData(true);

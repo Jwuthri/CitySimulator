@@ -1,0 +1,166 @@
+using UnityEngine;
+using static UnityEngine.Mathf;
+using static Haven.Geo;
+
+namespace Haven
+{
+    internal readonly partial struct Lot
+    {
+        // Split the opening reserved in the facade into the actual door,
+        // sidelights and reveal. Fit to the width of the chosen wing.
+        void FrontDoor(Tile t,Rect entry,float pitch,Color32 frame){
+            float x=entry.center.x,z=entry.yMin;
+            float width=Min(4.3f,entry.width*.7f);
+            var o=V(x,0,z);
+            bool shop=Catalog.Mixed(t)||t.kind==Kind.Shops&&!Catalog.Office(t);
+            bool house=t.kind==Kind.Homes&&!shop;
+            bool factory=t.kind==Kind.Industry;
+            var wall=Skin(t);
+            float height=Min(pitch-.52f,house?2.47f:factory?3.76f:2.68f);
+            float door=Min(width*.8f,house?1.22f:2.08f);
+            B(x,.115f,z-.27f,width+.13f,.18f,.55f,Stone);
+            B(x,height*.5f,z-.084f,width,height,.16f,Ink);
+            if(factory){
+                Panel(o,0,0,height*.5f,.17f,width-.18f,height-.15f,Steel);
+                if(Fine)for(float y=.18f;y<height;y+=.35f)Panel(o,0,0,y,.18f,width-.23f,.05f,Lead);
+                Trim(o,0,0,height+.12f,.43f,width+.23f,.16f,.91f,Gold);
+                return;
+            }
+            if(house){
+                Panel(o,0,0,1.16f,.17f,door,2.08f,frame);
+                Window(o,0,0,1.68f,.182f,door*.73f,.85f,Pane(332),true);
+                if(Fine){
+                    Panel(o,0,0,.71f,.18f,door*.72f,.71f,Shade(frame,.78f));
+                    Trim(o,0,door*.37f,1.07f,.208f,.069f,.32f,.065f,Gold);
+                }
+            }else{
+                Window(o,0,0,height*.5f,.18f,door,height-.19f,Pane(356),true);
+                Panel(o,0,0,height*.5f,.2f,.09f,height,frame);
+                if(Fine)for(int j=-1;j<=1;j+=2)Trim(o,0,j*.12f,1.01f,.245f,.053f,.60f,.11f,Steel);
+            }
+            for(int j=-1;j<=1;j+=2){
+                float side=(width-door)*.5f-.24f;
+                if(side>.09f)Window(o,0,j*(door+width)*.25f,height*.5f,.17f,side,height-.33f,Pane(336+j));
+                Trim(o,0,j*(width*.5f+.035f),height*.5f,.17f,.18f,height,.43f,house?Stone:frame);
+                if(Fine&&side>.57f){
+                    Panel(o,0,j*(width+door)*.25f,height*.78f,.19f,side,.066f,Ink);
+                    Panel(o,0,j*(width+door)*.25f,.35f,.19f,side,.14f,frame);
+                }
+            }
+            float brim=Min(entry.width-.08f,width+.66f);
+            if(shop){
+                // Each retail unit gets a continuous fascia. The canopy
+                // clears the aisle and stops short of the next wing.
+                var canvas=Pick(251,3)==0?C(0x974b36):frame;
+                float w=entry.width-.08f;
+                Trim(o,0,0,pitch-.33f,.20f,w,.64f,.47f,canvas);
+                if(Fine&&w>3.1f){
+                    string title=StreetSigns[Pick(337,StreetSigns.Length)];
+                    StoreSign(x,pitch-.33f,z-.443f,title,Min(.098f,w/(title.Length*4+2)));
+                }
+                if(Pick(268,3)==0){
+                    Trim(o,0,0,pitch-.75f,.53f,w,.14f,.99f,Ink);
+                    if(Fine)Panel(o,0,0,pitch-.78f,1.04f,w-.13f,.049f,Light);
+                }else{
+                    int n=Fine?Max(3,RoundToInt(w/.44f)):1;
+                    for(int k=0;k<n;k++){
+                        float l=-w*.5f+k*w/n;
+                        var a=V(x+l,pitch-1.03f,z-.99f);var b=V(x+l,pitch-.65f,z-.11f);
+                        var run=Vector3.right*(w/n);
+                        var tint=k%2==0?canvas:Ivory;
+                        g.Quad(a,b,b+run,a+run,tint);
+                        Panel(o,0,l+w/(2*n),pitch-1.11f,.99f,w/n,.16f,tint);
+                    }
+                }
+            }else{
+                var canopy=house&&Pick(414,3)==1?Deck:frame;
+                Trim(o,0,0,height+.09f,.51f,brim,.17f,.98f,canopy);
+                if(Fine){
+                    Panel(o,0,0,height+.04f,1.01f,brim-.14f,.042f,Light);
+                    if(house&&entry.width>width+1.45f){
+                        Trim(o,0,-width*.5f-.39f,1.51f,.11f,.42f,.66f,.23f,Shade(wall,.6f));
+                        for(int i=0;i<3;i++)Panel(o,0,-width*.5f-.39f,1.34f+i*.17f,.234f,.27f,.048f,Gold);
+                    }
+                }
+            }
+        }
+
+        // Low-rise generic homes share the interior survey's walls, doorway
+        // and driveway. Regional street walls keep their own model dispatch.
+        internal void GardenHouse(Tile t){
+            var plate=FloorPlan.CompactPlate(t,seed);
+            var body=plate.body;
+            float x=body.center.x,z=body.center.y,w=body.width,d=body.height;
+            var wall=Skin(t);var trim=Frame(t);
+            Yard(C(0x88a263));
+            Path(x,(body.yMin-8)*.5f,1.57f,body.yMin+8);
+            Path(5.86f,-4.8f,3.06f,6.4f);
+            Top(x,.046f,z,w+.67f,d+.63f,C(0x7b7961));
+            // The caller already applies the lot's vertical growth scale.
+            const float pitch=3.04f;
+            Wing(t,x,z,w,d,level,pitch,wall,trim,true,0,w,Min(4.3f,w*.7f));
+            FrontDoor(t,body,pitch,trim);
+            float front=body.yMin;
+            B(x,.14f,front-.65f,2.57f,.24f,1.25f,Stone);
+            Tree(-5.88f,-5.76f,4.62f+Pick(7,3),17);
+            if(Pick(8,4)>0)Tree(6.26f,6.02f,4.71f+Pick(79,3),98);
+            if(!Fine)return;
+            var o=V(x,0,z);
+            for(int j=-1;j<=1;j+=2){
+                float u=j*(w-1.35f)*.5f;
+                if(Pick(451,2)==0)Planter(x+u,.055f,front-.7f,1.23f,.66f);
+                Trim(o,0,j*(w*.5f-.18f),level*pitch*.5f,d*.5f+.088f,.1f,level*pitch,.13f,Lead);
+            }
+            MappedArt.HedgeRow(g,V(-7.29f,.025f,.11f),.64f,.85f,14.2f,(uint)Hash(seed,103));
+            MappedArt.HedgeRow(g,V(-1,.025f,7.34f),13.22f,.82f,.71f,(uint)Hash(seed,104));
+            int fence=Pick(943,3);
+            FrontFence(-4.6f,5.9f,fence,trim,101);
+            FrontFence(2.39f,3.49f,fence,trim,102);
+            if(HasDrivewayCar(level,seed))StreetVehicles.Parked(g,V(5.87f,.062f,-5.64f),-1,Accents[Pick(92,Accents.Length)]);
+        }
+
+        void FrontFence(float x,float span,int type,Color32 trim,int salt){
+            const float z=-7.38f;
+            if(type==0){
+                MappedArt.HedgeRow(g,V(x,.025f,z),span,.73f,.65f,(uint)Hash(seed,salt));
+                return;
+            }
+            bool timber=type==1;
+            int bays=CeilToInt(span/2);
+            for(int i=0;i<=bays;i++){
+                float cx=x+(span-.18f)*(i/(float)bays-.5f);
+                B(cx,.48f,z,.17f,.94f,.17f,timber?trim:Stone);
+                B(cx,.97f,z,.215f,.079f,.215f,Ivory);
+            }
+            if(timber){
+                for(int i=0;i<4;i++)B(x,.22f+i*.177f,z,span-.15f,.129f,.077f,Deck);
+            }else{
+                B(x,.205f,z,span,.34f,.16f,Stone);
+                B(x,.86f,z,span-.15f,.059f,.065f,trim);
+                int bars=RoundToInt(span/.27f);
+                for(int j=1;j<bars;j++)
+                    B(x+span*(j/(float)bars-.5f),.61f,z,.032f,.49f,.032f,trim);
+            }
+        }
+
+        void ResidentialRoof(float x,float z,float w,float d,float top,Color32 wall,Color32 trim){
+            float rise=Min(Min(w,d)*.26f,2.85f);
+            var tile=Pick(315,3)==0?C(0x904f3c):Pick(933,2)==0?C(0x514e49):C(0x53616b);
+            if(Pick(24,3)==0)Hip(x,top,z,w-.28f,d-.28f,rise,tile);
+            else{
+                bool across=Pick(25,2)==0;
+                Gable(x,top,z,w-.22f,d-.22f,rise,tile,wall,across);
+                if(Fine&&across&&w>=8&&d>=7&&Pick(266,3)!=0)Dormer(x,top,z-d*.5f,tile);
+                if(Fine&&!across){
+                    var o=V(x,top,z);
+                    Panel(o,0,0,rise*.31f,d*.5f+.031f,w*.14f,rise*.27f,trim);
+                    for(int i=0;i<4;i++)Panel(o,0,0,rise*(.21f+i*.064f),d*.5f+.044f,w*.13f,.051f,Stone);
+                }
+            }
+            if(Fine&&w>=6&&Pick(54,4)!=0){
+                B(x+w*.26f,top+rise*.71f,z+d*.11f,.62f,rise+.85f,.72f,wall);
+                B(x+w*.26f,top+rise*1.21f+.44f,z+d*.11f,.82f,.16f,.91f,Dark);
+            }
+        }
+    }
+}

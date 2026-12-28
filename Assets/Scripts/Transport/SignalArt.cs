@@ -21,6 +21,7 @@ namespace Haven
         readonly Plane[] planes=new Plane[6];
         readonly Material lights;
         readonly Batch post,boom,housing,bar,red,amber,green,brakes;
+        readonly Batch[] signs=new Batch[4];
         readonly Batch[] batches;
         // Allow every car to brake together. Retain each pose
         // until Draw so brake placement can match the camera-dependent model.
@@ -95,7 +96,34 @@ namespace Haven
             amber=new Batch(Emitter(C(0xffad09)),lights,"Amber signal",false);
             green=new Batch(Emitter(C(0x03f788)),lights,"Green signal",false);
             brakes=new Batch(Emitter(C(0xff0417,255)),lights,"Brake lights",false);
-            batches=new[]{post,boom,housing,bar,red,amber,green,brakes};
+            for(int i=1;i<=3;i++){
+                g.Clear();
+                g.Cylinder(Vector3.zero,.072f,2.65f,Iron,8);
+                int sides=i==1?8:i==2?3:4;
+                void Plate(float radius,float z,Color32 color){
+                    var center=new Vector3(0,2.65f,z);
+                    Vector3 Rim(int j){
+                        float a=(j*2f+(i==1?.5f:i==2?1:0))*PI/sides;
+                        return center+new Vector3(Sin(a),Cos(a),0)*radius;
+                    }
+                    for(int j=0;j<sides;j++){
+                        if(z==0)g.Tri(center,Rim(j+1),Rim(j),color);
+                        else g.Tri(center,Rim(j),Rim(j+1),color);
+                    }
+                }
+                var white=C(0xfffaed);var redPaint=C(0xd63227);
+                Plate(.83f,0,Silver);Plate(.83f,-.08f,i==2?redPaint:white);
+                Plate(i==2?.54f:.68f,-.095f,i==1?redPaint:i==2?white:Gold);
+                if(i==1){
+                    // Raised STOP lettering, facing the incoming lane.
+                    string[] rows={"111011101110111","100001001010101","111001001010111","001001001010100","111001001110100"};
+                    for(int r=0;r<rows.Length;r++)
+                    for(int col=0;col<rows[r].Length;col++)
+                        if(rows[r][col]=='1')g.Box((col-7)*.071f,2.65f+(2-r)*.079f,-.11f,.072f,.08f,.02f,white);
+                }
+                signs[i]=new Batch(g.Bake(),material,"Junction sign");
+            }
+            batches=new[]{post,boom,housing,bar,red,amber,green,brakes,signs[1],signs[2],signs[3]};
         }
 
         static void Housing(Geo g)
@@ -273,6 +301,10 @@ namespace Haven
                 float lane=arm.oneWay && half<3 ? 0:Min(1.92f,half*.5f);
                 float curb=half+(arm.mapped?.34f:.56f);
                 var foot=Post(network,nearby[i],out int mount);
+                if(arm.sign!=RoadSign.Lights){
+                    signs[(int)arm.sign].Add(camera,Matrix4x4.TRS(foot,rotation,Vector3.one));
+                    continue;
+                }
                 bool dual=arm.oneWay && half>=3;
                 post.Add(camera,Matrix4x4.TRS(foot,rotation,Vector3.one));
                 float reach=dual || mount!=side ? curb+lane:curb-lane;

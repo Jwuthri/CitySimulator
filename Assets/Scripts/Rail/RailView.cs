@@ -27,7 +27,7 @@ namespace Haven
 
         void InitModels(Material district)
         {
-            surfaceView=new MetroSurface(district,Modes);
+            surfaceView=new MetroSurface(district,Modes,false);
             street=surfaceView.outside;
             doorSet=new SlidingDoors(false,MaxFleet*4);
             cutaway=new Material(Resources.Load<Shader>("MetroRail")){enableInstancing=true,renderQueue=3039};
@@ -86,13 +86,15 @@ namespace Haven
                     if(path.profile!=null&&line.Elevated(k)){
                         art.origin=path.At(TrainCenter(i,path.station[k]),out dir)+Vector3.up*MetroProfile.Deck;
                         art.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-                        MetroArt.Platform(art,Color(i),k,false);
-                        MetroGuideway.Station(art,Color(i),false,path.profile);
+                        MetroStation.Build(art,surfaceView,path.profile,k,i,false,Color(i),tiles);
                     }else if(RealRegion.Active&&sim.Geometry.MappedEntrance(tile,out var curb,out var forward)){
                         art.origin=curb;
                         art.yaw=Atan2(forward.x,forward.z)*Rad2Deg;
                         MetroArt.Entrance(art,Color(i),true,default);
-                    }else Entrance(art,i,junction);
+                    }else{
+                        art.origin=art.WorldPoint(new Vector3(5.95f,0,junction?5.88f:0));
+                        MetroArt.Entrance(art,Color(i),junction,default);
+                    }
                 }
                 else if(!line.Broken && line.stops.Length>=2){
                     float m=TrainCenter(i,path.station[k]);
@@ -113,7 +115,7 @@ namespace Haven
                     float m=TrainCenter(i,path.station[k]);
                     art.origin=path.At(m,out Vector3 dir)+Vector3.up*path.profile.Platform(k);
                     art.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-                    MetroArt.Platform(art,Color(i),k,false);
+                    MetroStation.Build(art,null,path.profile,k,i,false,Color(i),tiles);
                 }
                 art.Write(platforms[i]);
             }
@@ -217,6 +219,7 @@ namespace Haven
                     0,camera,0,null,ShadowCastingMode.Off,false);
                 if(!line.Active || (i<Modes && !visible && line.elevated==0))continue;
                 bool outside=i>=Modes || !visible;
+                if(i<Modes)surfaceView.display.Draw(camera,paths[i].profile,services[i],minuteNow[i],street,visible?cutaway:null);
                 if(visible && i<Modes && MapDistance<650 && platforms[i].vertexCount>0)
                     Graphics.DrawMesh(platforms[i],Matrix4x4.identity,cutaway,0,camera,0,null,ShadowCastingMode.Off,false);
                 if(!haveFrustum){
@@ -243,6 +246,7 @@ namespace Haven
                         var pose=Matrix4x4.TRS(p,Quaternion.LookRotation(direction),Vector3.one);
                         if((p-eye).sqrMagnitude>=420*420)distantPoses[distantCount++]=pose;
                         else{
+                            if(i<Modes&&j!=1)surfaceView.Lamps(camera,outside?street:cutaway,p,direction,(j-1)*sign>0);
                             doorSet.Add(p,direction,doors);
                             poses[count++]=pose;
                         }
@@ -251,6 +255,7 @@ namespace Haven
                 var material=outside?street:cutaway;
                 DrawCoaches(camera,material,cars[i],poses,count,outside);
                 DrawCoaches(camera,material,distantCars[i],distantPoses,distantCount,outside);
+                if(i<Modes&&outside)DrawCoaches(camera,surfaceView.glazing,surfaceView.windows,poses,count,false);
                 doorSet.Flush(camera,material);
             }
             if(selected>=0 && MapDistance>=650)Overview(camera,selected,hover);

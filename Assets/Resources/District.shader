@@ -31,12 +31,13 @@ SubShader {
         #endif
         sampler2D _LawnMap;
         sampler2D _StreetLight;
+        half4 _WindowUse;
         float _Floodlight;
         float _MetroLighting;
         #include "Follow.cginc"
-        struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID
+        struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
-        struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; SHADOW_COORDS(2)
+        struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; SHADOW_COORDS(2)
             #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
             half finish:TEXCOORD4;
             #endif
@@ -63,6 +64,7 @@ SubShader {
             o.pos=mul(UNITY_MATRIX_VP,float4(o.wp,1));
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
+            o.owner=v.owner;
             // Project each end of a pitched coach onto its rail. The nose
             // enters shade before the tail, in either direction of travel.
             if(_MetroLighting>.5){
@@ -127,6 +129,10 @@ SubShader {
             half grass=saturate((i.tint.g-i.tint.r)*12);
             i.tint.rgb=lerp(i.tint.rgb,meadow(_LawnMap,i.wp,i.tint.rgb),grass);
             #endif
+            half3 bounce=lerp(half3(.38,.344,.313),half3(.594,.702,.812),sky);
+            half contact=lerp(.76h,1,saturate(i.wp.y*.49h+max(0,n.y)*.54h));
+            half3 key=lerp(half3(.791,.668,.501),half3(1.04,.514,.292),_Dusk);
+            lit=lerp(lit,bounce*contact*lerp(half3(1,1,1),half3(.81,.67,.72),_Dusk)+sun*key,_CoastalLight);
             half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
             // Cool glazing picks up a moving sky band above the neighboring roofline.
             half pane=saturate((i.tint.b-i.tint.r-.07)*7)*saturate((i.tint.g-i.tint.r)*8)
@@ -167,22 +173,46 @@ SubShader {
                 color=coat+env*reflectance*(1-.86h*_Night)+gleam*shadow*(1-_Night)*.88h;
             }
             #endif
-            color+=glow*(_Night+_Dusk*.19)*half3(1,.72,.36)*1.02;
             if(_Night+_Dusk>.01){
                 float2 lot=i.wp.xz/16.+.5;
                 float2 q=frac(lot)-.5;
-                float4 light=tex2D(_StreetLight,lot/_Lots);
+                float2 source=lot;
+                if(i.owner>.5){
+                    float id=floor(i.owner+.5)-1;
+                    source=float2(fmod(id,_Lots),floor(id/_Lots))+.5;
+                }
+                float4 light=tex2D(_StreetLight,source/_Lots);
+                #ifdef URBAN_SURFACES
+                // Adjacent windows have distinct, stable thresholds. Softly
+                // bring each one up as its use enters the evening peak.
+                if(_CoastalLight>.5h && i.surface.z>=7 && i.surface.z<=8 && light.b==0 && light.a>0){
+                    half code=round(light.a*255)-1;
+                    half use=floor(code/32);
+                    half share=(code-use*32)/31;
+                    half peak=use<.5h?_WindowUse.x:use<1.5h?_WindowUse.y:_WindowUse.z;
+                    half variant=frac((i.surface.z-7)*32*.618h+.14h);
+                    half chance=peak*sqrt(share);
+                    half on=smoothstep(variant-.035h,variant+.035h,chance);
+                    half intensity=lerp(.58h,.88h,frac(variant*3.19h));
+                    half2 edge=min(i.surface.xy,1-i.surface.xy);
+                    half mask=smoothstep(.02h,.055h,min(edge.x,edge.y));
+                    // An occupied lobby stays identifiable after the last office closes.
+                    half warmth=i.surface.z>7.75h?.38h:on*intensity;
+                    glow=share>0?warmth*mask:0;
+                }
+                #endif
                 float2 pole=light.rg-.5;
                 float r=min(length(q-pole),length(q+pole)+1-light.a);
                 float pavement=light.b*saturate(1-i.wp.y*.18)*(.075+.88*(1-smoothstep(.03,.41,r)));
                 color+=pavement*half3(.64,.36,.105)*(_Night+.24*_Dusk);
             }
+            color+=glow*(_Night+_Dusk*.19)*half3(1,.72,.36)*1.02;
             if(_Floodlight>0){
                 float strength=saturate(.63+.31*n.y+.12*n.x);
                 half3 gold=half3(1,.52,.107)*strength;
                 color+=gold*_Floodlight*(_Night+.36*_Dusk)*smoothstep(.1,16,i.wp.y);
             }
-            color=planning(color,i.wp);
+            color=planningLot(coastalGrade(color),i.wp,i.owner);
             return half4(haze(color,i.wp),1);
         }
         ENDCG

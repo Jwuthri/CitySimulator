@@ -46,13 +46,13 @@ namespace Haven
             p.Layout(default,0);
             return p;
         }
-        int Pick(int salt,int n)=>(int)((Geo.Hash(unchecked((uint)seed+(uint)salt*0x9e3779b9u))&0x7fffffff)%n);
+        int Pick(int salt,int n)=>Haven.Lot.Hash(seed,salt)%n;
 
         void Measure(Tile t,float height)
         {
             Origin=Footprint.At(Lot,t).Center;
             bool sideways=RoundToInt(Yaw)%180!=0;
-            float w=(sideways?t.Depth:t.Width)*Size,d=(sideways?t.Width:t.Depth)*Size;
+            float w=t.SiteWidth(RoundToInt(Yaw)),d=t.SiteDepth(RoundToInt(Yaw));
             if(Mapped&&RealRegion.Active&&Survey(RealRegion.Current))return;
             if(t.wings.Custom){Designed(t,w,d);return;}
             if(Architecture.CustomModel(t)&&!Architecture.Outdoor(t)){
@@ -76,11 +76,28 @@ namespace Haven
                 int floors=Max(1,RoundToInt(height/pitch));
                 Plate(12,11,0,0,floors,height>2?height/floors:pitch);return;
             }
+            if(Architecture.Outdoor(t))Schematic=true;
+            var plate=CompactPlate(t,seed);
+            var body=plate.body;
+            Plate(body.width,body.height,body.center.x,body.center.y,plate.floors,plate.pitch);
+        }
+
+        internal static (Rect body,int floors,float pitch) CompactPlate(Tile t,int seed){
+            int Pick(int salt,int n)=>Haven.Lot.Hash(seed,salt)%n;
+            bool Mixed=Catalog.Mixed(t);
+            var Kind=t.kind;
+            int design=t.design,income=t.income;
+            (Rect,int,float) result=default;
+            void Plate(float w,float d,float x,float z,int levels,float step)=>
+                result=(new Rect(x-w*.5f,z-d*.5f,w,d),levels,step);
             // Match the procedural exterior's stateless design salts and
             // physical dimensions. Roof equipment is not an occupied level.
             int level=Architecture.InteriorModelLevel(t);
             float sy=t.lotWidth!=0&&t.design!=0&&!Mixed?1+.095f*Max(0,t.level-1):1;
-            if(Mixed){
+            if(!Architecture.Civic(t) && Kind!=K.Industry && !(Kind==K.Homes&&level<=2) && Architecture.CanFinish(t)){
+                var kit=new Haven.Lot(null,seed,level,design,income).Plate(Kind==K.Homes);
+                Plate(kit.width,kit.depth,0,kit.z,kit.floors,kit.pitch*sy);
+            }else if(Mixed){
                 int floors=level*2+Pick(462,2)+1;
                 Plate(14.36f,10.8f,0,.56f,floors,3.03f+1.42f/floors);
             }else if(Kind==K.Homes){
@@ -96,7 +113,7 @@ namespace Haven
                     int floors=(level==3?3+Pick(17,2):level==4?5+Pick(17,3):9+Pick(17,5))+(design==3?2:0);
                     Plate(11.3f+Pick(18,3)*.54f,10.25f+Pick(19,3)*.58f,0,.45f,floors,2.9f*sy);
                 }
-            }else if(Kind==K.Shops){
+            }else if(Kind==K.Shops||Kind==K.Offices){
                 if(level<=2)Plate(10.7f+.8f*Pick(731,3),9.7f,0,1.5f,level,(level==1?4.16f:3.625f)*sy);
                 else if(level==3)Plate(12.43f,11,0,.86f,5+Pick(276,3),3.04f*sy);
                 else Plate(11.98f,11.54f,0,.38f,level==5?15+Pick(591,9):8+Pick(591,5),3.34f*sy);
@@ -109,9 +126,9 @@ namespace Haven
                 bool tanks=design==3||design==0&&(level>=3||Pick(51,3)==1);
                 Plate(tanks?9.18f:13.32f,10,tanks?-2.11f:0,2.1f,1,(3.62f+level*1.13f)*sy);
             }else{
-                Schematic=true;
                 Plate(8,7,0,0,1,3.1f);
             }
+            return result;
         }
 
         void Plate(float width,float depth,float x,float z,int floors,float pitch)

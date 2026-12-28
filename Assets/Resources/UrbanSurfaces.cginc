@@ -96,6 +96,9 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
         half slats=.87h+.13h*cos(room.y*107)*saturate(1-pixel.y*35);
         inside+=half3(.43,.37,.28)*(curtain*folds+blind*slats);
     }
+    // Skylight catches the upper pane even on streets facing away from the sun.
+    half3 air=lerp(half3(.36,.57,.69),half3(.95,.62,.42),_Dusk);
+    reflection=lerp(reflection,air,_CoastalLight*(.22h+.29h*uv.y)*(1-.79h*_Night));
     half3 glass=lerp(inside,reflection,.31h+.46h*rim*rim);
     glass*=1-.72h*_Night;
     half frame=min(edge.x,edge.y);

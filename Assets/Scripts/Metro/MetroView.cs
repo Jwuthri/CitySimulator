@@ -26,7 +26,7 @@ namespace Haven
         static float Facing(Vector3 forward)=>Atan2(forward.x,forward.z)*Rad2Deg;
         void InitView(Material material)
         {
-            surfaceView=new MetroSurface(material,LineCount);
+            surfaceView=new MetroSurface(material,LineCount,true);
             street=surfaceView.outside;
             doorSet=new SlidingDoors(true,MetroTrack.MaxTrains*3);
             var shader=Resources.Load<Shader>("MetroRail");
@@ -72,9 +72,7 @@ namespace Haven
                 int k=t.Keys[j];
                 form.origin=t.Points[k]+Vector3.up*t.Profile.Platform(j);
                 form.yaw=Facing(Forward(t.Right[k]));
-                bool terminal=j==0||j==t.Keys.Length-1;
-                MetroArt.Platform(form,tint,j,terminal);
-                if(surface)MetroGuideway.Station(form,tint,terminal,t.Profile);
+                MetroStation.Build(form,surface?surfaceView:null,t.Profile,j,index,true,tint,tiles);
             }
         }
 
@@ -253,12 +251,17 @@ namespace Haven
                     var rotation=Quaternion.LookRotation(j*direction<0?-tangent:tangent);
                     var pose=Matrix4x4.TRS(position,rotation,Vector3.one);
                     RollingStock.Add(new StreetActor{Kind=StreetKind.Train,Line=index,Key=k,Position=position,Forward=tangent});
+                    if(j!=0||ends==0)surfaceView.Lamps(cam,ink,position,tangent,j*direction>=0);
                     if(j==0 && ends>0)trailers[bodies++]=pose;
                     else engines[heads++]=pose;
                 }
             }
             Instances(cam,cab[index],ink,engines,heads);
             Instances(cam,car[index],ink,trailers,bodies);
+            if(ink==street){
+                Instances(cam,surfaceView.windows,surfaceView.glazing,engines,heads);
+                Instances(cam,surfaceView.windows,surfaceView.glazing,trailers,bodies);
+            }
             doorSet.Flush(cam,ink);
         }
         void DrawView(Camera cam,bool overlay,int selected,int hover)
@@ -274,6 +277,7 @@ namespace Haven
                 {
                     if(!havePlanes){GeometryUtility.CalculateFrustumPlanes(cam,planes);havePlanes=true;}
                     surfaceView.Draw(cam,i);
+                    surfaceView.display.Draw(cam,l.track.Profile,services[i],minuteNow[i],street,overlay&&here?active:null);
                     if(viaducts[i].vertexCount>0)Graphics.DrawMesh(viaducts[i],Matrix4x4.identity,street,0,cam);
                     if(!overlay){Trains(cam,i,Vector3.zero,street);continue;}
                     // Explode the cutaway vertically around the chosen route so

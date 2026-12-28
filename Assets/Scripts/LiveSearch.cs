@@ -13,7 +13,7 @@ namespace Haven
         [Serializable] sealed class LiveRequest {
             public string action="",question="";
             public int limit=0, value, id, line, tile, radius;
-            public string option;
+            public string option,mandate;
             public bool preview;
             public long expires=0;
         }
@@ -47,6 +47,7 @@ namespace Haven
         }
 
         void StopLiveSearch(){
+            EndMandate("Stopped");
             if(liveInbox==null)return;
             try{Directory.Delete(liveInbox,true);}
             catch(IOException){}
@@ -67,9 +68,11 @@ namespace Haven
                         if(new FileInfo(file).Length>8192)throw new ArgumentException();
                         var request=JsonUtility.FromJson<LiveRequest>(File.ReadAllText(file));
                         if(request==null||request.expires<=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())continue;
+                        CheckMandate(request);
                         if(request.action=="search"||request.action=="clear"||request.action=="current")
                             ApplyLiveSearch(request,response);
                         else ApplyLiveControl(request,response);
+                        RecordMayorAction(request,response);
                     }catch(ArgumentException e){response.error=e.Message;}
                     catch(Exception e){Debug.LogException(e);response.error="Live command failed. Check the player log before retrying.";}
                     finally{File.Delete(file);}

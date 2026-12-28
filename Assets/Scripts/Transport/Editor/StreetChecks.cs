@@ -21,6 +21,7 @@ namespace Haven
                 Bay.Delta=false;
                 Bay.World=0;
                 Streets.CheckRoadSelection();
+                RoadTypes();
                 Construction();
                 int total=0;
                 for(int city=0;city<=4;city++)
@@ -52,6 +53,19 @@ namespace Haven
         static void Check(bool condition,string message)
         {
             if(!condition)throw new InvalidOperationException("Street check failed. "+message);
+        }
+
+        static void RoadTypes(){
+            var street=new Tile{kind=Kind.Road};
+            var corner=new Tile{kind=Kind.Road,design=Catalog.OneWay,turns=4}; // east to north
+            var path=new Tile{kind=Kind.Road,design=Catalog.Pedestrian};
+            Check(Catalog.CanDrive(street,corner,1)&&Catalog.CanDrive(corner,street,0),"Blocked one-way bend.");
+            Check(!Catalog.CanDrive(street,corner,2)&&!Catalog.CanDrive(corner,street,3),"Wrong-way bend.");
+            Check(!Catalog.CanDrive(street,path,1)&&!Catalog.CanDrive(path,street,1),"Cars on a pedestrian street.");
+            Check(Catalog.RoadFlow(path.design)==0&&Catalog.RoadFlow(Catalog.Avenue)>Catalog.RoadFlow(0),
+                "Road capacities.");
+            var saved=JsonUtility.FromJson<Tile>(JsonUtility.ToJson(corner));
+            Check(saved.turns==4 && Footprint.ValidMap(new[]{saved}),"Lost one-way direction on reload.");
         }
 
         static void Construction()

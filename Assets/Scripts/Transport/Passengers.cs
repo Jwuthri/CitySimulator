@@ -145,6 +145,14 @@ namespace Haven
             // A staggered queue along the curb leaves the doorway clear for exits.
             float spacing=t.network<M?(end?2.7f:2.53f-t.seat%8*.68f):end?0:((t.seat%7)-3)*.68f;
             var point=p.platform+p.forward*spacing;
+            if(t.network>=M&&t.network<R){
+                // Queue beside the door in two staggered rows, leaving a
+                // clear line down the middle for passengers stepping off.
+                int slot=t.seat%27;
+                var right=new Vector3(p.forward.z,0,-p.forward.x);
+                float offset=(slot%2==0?1:-1)*(.62f+slot/4%3*.58f);
+                point=end?p.platform:p.platform+p.forward*offset+right*((slot/2)%2==0?-.21f:.35f);
+            }
             // A rail platform is on a separate level. Only a bus opens
             // directly onto the surface walk network.
             return t.network>=M||SafePlatform==null?point:SafePlatform(point,p.door);
@@ -158,7 +166,7 @@ namespace Haven
         [BurstCompile(CompileSynchronously=true)]
         struct IndexJob : IJob
         {
-            [ReadOnly] public NativeList<Ticket> tickets;
+            public NativeList<Ticket> tickets;
             [ReadOnly] public NativeArray<RunInfo> lines;
             [ReadOnly] public NativeArray<TimetableEntry> calls;
             public NativeArray<int> offsets,prior;
@@ -173,6 +181,21 @@ namespace Haven
                     if(t.seat<0){prior[Services*Stride]++;windows[i]=1;continue;}
                     prior[t.network*Stride+Bucket(t.aboard)+1]++;
                     var line=lines[t.network];
+                    // The reservation bitmap fills in order. Number the physical
+                    // seats across all doorways before filling the next row.
+                    // This bijection preserves every claim across shared legs.
+                    if(t.network>=M&&t.network<R&&(line.seats==54||line.seats==162)){
+                        int doors=line.seats/27;
+                        int row=t.seat/doors;
+                        t.seat=t.seat%doors*27+row;
+                        // Give the previous rider time to clear the threshold.
+                        // All exits clear by .442 and the doors close at .93.
+                        float dwell=calls[line.first+t.from].dwell;
+                        float stagger=(row%5)*.0625f;
+                        t.enter=t.doors+dwell*(.46f+stagger);
+                        t.aboard=t.doors+dwell*(.66f+stagger);
+                        tickets[i]=t;
+                    }
                     int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
                     int last=Bucket(t.arrive+calls[line.first+stop].dwell);
                     int start=Bucket(t.queue);

@@ -19,7 +19,7 @@ namespace Haven
 
         // Every caller supplies the center of the site and its actual street
         // orientation. District, pick mesh and catalog share the same plan.
-        public static void Draw(Geo g,Tile t,int seed){
+        public static void Draw(Geo g,Tile t,int seed,Tile[] streets=null){
             int yaw=RoundToInt(g.yaw);
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
@@ -28,14 +28,34 @@ namespace Haven
                 t.kind=Kind.Shops;
                 if(t.design==0)t.design=2;
             }
+            // A stored finish may predate growth into a regional block. Protect
+            // its silhouette even when this lot came from a painted save.
+            if(!StreetKit||t.mapped||RegionalHome(t,Bay.World))t.style=default;
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
+            if(t.parcel.Active){
+                if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out var parcel))
+                    site.ParcelGround(parcel,t);
+                site.ParcelBuilding(t,t.parcel.Width,t.parcel.Depth);
+                return;
+            }
             if(Catalog.ForSale(t)){site.ForSale(t.kind,w,d);return;}
             if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
             if(Catalog.Venue(t) && Catalog.Stage(t)>=3){site.Venue(w,d);return;}
             if(!CustomModel(t)){
+                if(t.style.Key!=0 && !CanFinish(t) && t.build==0 && !Outdoor(t)){site.StyledSingle(t);return;}
                 if(t.lotWidth!=0 && Grid.Zoned(t.kind) && t.design!=0 && !Catalog.Mixed(t))
                     g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);
-                if(g.streetLibrary!=null && t.build==0 && !Catalog.Mixed(t) &&
+                // Decide the regional shell before selecting a level of detail.
+                if(RegionalHome(t,Bay.World))DrawModel(g,t,seed);
+                else if(Civic(t)&&CanFinish(t))site.CivicBlock(t);
+                else if(t.kind==Kind.Industry&&CanFinish(t))site.Works(t);
+                else if(t.kind==Kind.Homes&&ModelLevel(t)<=2&&CanFinish(t))site.GardenHouse(t);
+                else if(CanFinish(t)){
+                    int address=Grid.Index(RoundToInt(g.origin.x/Grid.Size),RoundToInt(g.origin.z/Grid.Size));
+                    site.StreetBlock(t,t.kind==Kind.Shops&&CityPlaces.DiningLot(address,t),
+                        SideStreets(streets,address,yaw));
+                }
+                else if(g.streetLibrary!=null && t.build==0 && !Catalog.Mixed(t) &&
                     (t.kind==Kind.Homes || t.kind==Kind.Shops))
                 {
                     int address=Grid.Index(RoundToInt(g.origin.x/Grid.Size),RoundToInt(g.origin.z/Grid.Size));
@@ -66,8 +86,9 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
+        static Color32 SaleColour(Kind kind)=>C(kind==Kind.Homes?0x32bc79:kind==Kind.Shops?0x389de6:kind==Kind.Offices?0xa57de1:0xf4ad32);
         public void ForSale(Kind kind,float width,float depth){
-            var paint=C(kind==Kind.Homes?0x32bc79:kind==Kind.Shops?0x389de6:kind==Kind.Offices?0xa57de1:0xf4ad32);
+            var paint=SaleColour(kind);
             Top(0,.04f,0,width-.45f,depth-.45f,paint);
             Top(0,.07f,0,width-1.8f,depth-1.8f,Lawn);
             for(int face=0;face<4;face++){
@@ -80,6 +101,9 @@ namespace Haven
                 for(int i=0;i<bays;i++)
                     Trim(Vector3.zero,face,span*((float)i/bays-.5f),.65f,edge,.28f,1.3f,.28f,Ivory);
             }
+            SaleBoard(depth,paint);
+        }
+        void SaleBoard(float depth,Color32 paint){
             // A single, two-sided board on the street edge of the whole parcel.
             float z=4-depth*.5f;
             for(int side=-1;side<=1;side+=2)B(side*2.85f,.8f,z,.25f,1.6f,.25f,Ink);
@@ -161,6 +185,7 @@ namespace Haven
                 if(school)band=tall?C(0x354575):C(0x408f64);
                 if(medical)band=tall?C(0x355d99):C(0xb33949);
             }
+            t.style.Colours(ref wall,ref band);
             B(0,-.24f,0,width-.04f,.55f,depth-.04f,Paving);
             float span=width-3,run=depth-4,back=depth*.5f-1.45f;
             float bar=t.layout==0?run*.88f:run*(t.layout==1?.51f:.44f);
@@ -179,7 +204,10 @@ namespace Haven
             }
             Wing(t,0,mid,span,bar,storeys,pitch,wall,band,true,entry,opening,door);
             float height=storeys*pitch;
-            Portal(t,entry,front,door,height,band);
+            if(Architecture.Civic(t)&&Architecture.CanFinish(t)){
+                CivicColours(t,out _,out band);
+                CivicDoor(t,entry,front,door,height,band);
+            }else Portal(t,entry,front,door,height,band);
             Forecourt(t,entry,front,door,opening,width,depth,band);
             if(t.build>0){
                 for(float x=-span/2;x<=span/2;x+=3)B(x,height*.5f,front-.87f,.12f,height,.12f,Steel);
@@ -196,6 +224,15 @@ namespace Haven
             bool home=t.kind==Kind.Homes;
             bool retail=Catalog.Mixed(t)||t.kind==Kind.Shops&&(t.design==1||t.design==4);
             bool office=t.kind==Kind.Shops&&(t.design==2||t.design==5);
+            bool modular=Architecture.CanFinish(t);
+            bool civic=modular&&Architecture.Civic(t);
+            if(civic)CivicColours(t,out wall,out band);
+            else if(modular){
+                wall=Skin(t);band=Frame(t);
+                if(t.kind==Kind.Industry)wall=Color32.Lerp(wall,Steel,.52f);
+                if(t.kind==Kind.Shops&&floors>=7)TowerColours(t,ref wall,ref band);
+            }
+            t.style.Colours(ref wall,ref band);
             B(x,height*.5f,z,width,height,depth,wall);
             for(int f=0;f<4;f++){
                 // The rear of an extension is entirely inside the main bar.
@@ -211,7 +248,39 @@ namespace Haven
                     float center=joined?entry:0;
                     float visible=joined?opening:span;
                     int tag=70+j*43+f*111;
+                    var finish=t.style.Floor(j,floors);
+                    if(finish!=Facade.Auto){
+                        float lo=center-visible*.5f,hi=center+visible*.5f;
+                        if(portal && (!t.wings.Custom || j==0)){
+                            StyledFloor(finish,o,f,radius,lo,entry-door*.5f-.17f,y,pitch,tag,band);
+                            StyledFloor(finish,o,f,radius,entry+door*.5f+.17f,hi,y,pitch,tag+21,band);
+                        }else StyledFloor(finish,o,f,radius,lo,hi,y,pitch,tag,band);
+                        continue;
+                    }
+                    if(civic){
+                        if(portal&&(!t.wings.Custom||j==0)){
+                            // The top floor spans the entire bar, even when
+                            // the entrance is offset by a shorter side wing.
+                            for(int s=-1;s<=1;s+=2){
+                                float jamb=entry+s*door*.5f;
+                                float edge=center+s*visible*.5f;
+                                CivicWindows(t,o,f,radius,(jamb+edge)*.5f,(edge-jamb)*s,j,pitch,band);
+                            }
+                        }else CivicWindows(t,o,f,radius,center,visible,j,pitch,band);
+                        continue;
+                    }
                     bool market=j==0&&(f==0||inner)&&(retail||industrial);
+                    if(modular){
+                        // The door is reserved on the ground floor only. Short returns
+                        // are solved in their own metric frame with no projecting decks.
+                        if(portal&&j==0){
+                            float half=(visible-door)*.5f-.19f;
+                            for(int s=-1;s<=1;s+=2)
+                                StreetBays(t,o,f,radius,half,entry+s*(visible-half)*.5f,j,pitch,office,industrial,wall,band,false);
+                        }else StreetBays(t,o,f,radius,visible,center,j,pitch,office,industrial,wall,band,
+                            home&&main&&f==0&&portal&&(!t.wings.Custom||z-depth*.5f>=-t.SiteDepth(0)*.5f+1));
+                        continue;
+                    }
                     if(portal){
                         float left=entry-door*.5f-.17f,right=entry+door*.5f+.17f;
                         Elevation(t,o,f,radius,center-visible*.5f,left,sill,j,office,market,tag,band);
@@ -230,7 +299,7 @@ namespace Haven
                         g.Quad(a,b,b+step,a+step,Ivory);
                     }
                 }
-                if(!Fine)continue;
+                if(civic || !Fine || t.style.ground!=Facade.Auto || t.style.middle!=Facade.Auto || t.style.top!=Facade.Auto)continue;
                 // Glazed stair at the public end of each wing.
                 if(!main && f==0 && !industrial && !home && width>=7){
                     var c=o+Local(f,0,0,radius);
@@ -245,7 +314,14 @@ namespace Haven
                     Trim(o,f,u,height*.5f,radius+.13f,.27f,height,.35f,office?Steel:Ivory);
                 }
             }
-            WingRoof(t,x,z,width,depth,height,t.wings.Custom?topWing:main,band);
+            if(t.style.roof!=RoofStyle.Auto)StyledRoof(t,x,z,width,depth,height,wall,band);
+            else if(modular&&(home||t.kind==Kind.Shops)&&Tower(t,o,width,depth,floors,pitch,wall,band))return;
+            else if(modular&&home&&!Catalog.Mixed(t)&&Min(width,depth)>4.5f&&
+                    (floors<=2&&Pick(916,5)!=0||floors<=4&&Pick(817,4)==0))
+                ResidentialRoof(x,z,width,depth,height,wall,band);
+            else if(modular&&(home||t.kind==Kind.Shops))
+                StreetRoof(t,o,width,depth,height,wall,band);
+            else WingRoof(t,x,z,width,depth,height,t.wings.Custom?topWing:main,band);
         }
     }
 }

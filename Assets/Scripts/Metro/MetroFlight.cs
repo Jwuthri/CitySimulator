@@ -33,6 +33,70 @@ namespace Haven
                 float minute=Mathf.Lerp(departure,service.arrival[2],fraction);
                 localTime=(minute+Mathf.Floor((480-minute)/service.period)*service.period)/60;
             }
+            IEnumerator PlatformVisit(int network,int stop,string name)
+            {
+                var line=passengers.lines[network];
+                Ticket chosen=default;
+                int peak=0;
+                var crowd=new System.Collections.Generic.Dictionary<float,int>();
+                for(int i=0;i<passengers.Count;i++){
+                    var t=passengers.Get(i);
+                    if(t.network!=network||t.from!=stop||t.seat<0)continue;
+                    crowd.TryGetValue(t.doors,out int n);
+                    crowd[t.doors]=++n;
+                    if(n>peak){peak=n;chosen=t;}
+                }
+                if(peak==0){Check(false,"No local bookings at "+name);yield break;}
+                Check(passengers.Landing(chosen,false,out var side)&&side.High,"missing outdoor platform");
+                Check(MetroDisplay.Minutes(line,chosen.enter,stop,chosen.to>stop?0:1)==0,"boarding countdown");
+                // Prefer a carriage near the middle of the platform.
+                for(int i=0;i<passengers.Count;i++){
+                    var t=passengers.Get(i);
+                    if(t.network==network&&t.from==stop&&t.doors==chosen.doors&&t.seat>=54&&t.seat<81)
+                        {chosen=t;break;}
+                }
+                var door=passengers.Pose(chosen,chosen.aboard).door;
+                var right=new Vector3(side.forward.z,0,-side.forward.x);
+                float direction=Mathf.Atan2(side.forward.x,side.forward.z)*Mathf.Rad2Deg;
+                void Look(Vector3 p,float yaw,float pitch,float zoom){
+                    focus=goal=p;angle=goalAngle=direction+yaw;tilt=goalTilt=pitch;distance=goalDistance=zoom;
+                    PlaceCamera();view.Rebuild(true);
+                }
+                Debug.Log($"Station {name} {peak} riders at {chosen.doors} car {chosen.seat}, flight {side.facing}, lift {side.lift}");
+                bool oldCycle=cycle;float light=clock;
+                cycle=false;clock=11;
+                localTime=(chosen.doors-.15f)/60;
+                Look(side.At(2,1.3f,-1),48,23,44);
+                yield return photo(name+"Queue");
+                localTime=Mathf.Lerp(chosen.enter,chosen.aboard,.52f)/60;
+                var target=door+right*.51f+Vector3.up*.92f;
+                var aim=target-side.PlatformEye(target);
+                Look(target,Mathf.Atan2(aim.x,aim.z)*Mathf.Rad2Deg-direction,
+                    Mathf.Asin(-aim.y/aim.magnitude)*Mathf.Rad2Deg,aim.magnitude);
+                yield return photo(name+"Board");
+                int boarding=0;
+                for(int j=0;j<traffic.Street.Count;j++){
+                    var a=traffic.Street.Items[j];
+                    if(a.Network==network&&a.Phase==RidePhase.Boarding)boarding++;
+                }
+                Debug.Log($"Station {name} boarding in frame {boarding}, shift {side.shift}");
+                Check(boarding>0,"missing boarding passengers");
+                localTime=(chosen.doors+line.dwell[stop]*.925f)/60;
+                Look(side.At(3,1.6f,-6),20,12,21);
+                yield return photo(name+"Train");
+                Check(traffic.VisibleRiders>0,"empty carriage at booked departure");
+                Debug.Log($"Station {name} riders in carriages {traffic.VisibleRiders}");
+                clock=22;
+                Look(side.At(1.6f,1.18f,-1),30,18,44);
+                yield return photo(name+"Night");
+                Look(side.At(6.31f,-4,side.shift-7*side.facing),side.facing<0?205:-24,6,15);
+                yield return photo(name+"Access");
+                Look(side.At(4.5f,1.91f,-4.6f),-9,4,6.7f);
+                yield return photo(name+"Doors");
+                Look(side.At(7.04f,2.8f,-10.73f),74,-9,3.94f);
+                yield return photo(name+"Display");
+                cycle=oldCycle;clock=light;
+            }
             rate=0;localTime=8;
             var m=metro.Lines[0];
             var track=m.track;
@@ -71,6 +135,7 @@ namespace Haven
             yield return photo("MetroRestored");
             Check(Visible(true)>0&&Visible(false)==0,"closing planner changed exposed service");
             hideUI=true;
+            yield return PlatformVisit(Passengers.M,1,"Port");
             Outbound(Passengers.M,.365f);
             Frame(m.stops[1]+2,56,33,75,2);
             yield return photo("StreetRamp");
@@ -85,6 +150,7 @@ namespace Haven
             Frame(s.stops[1],28,41,168,7);
             yield return photo("ParisElevated");
             hideUI=true;
+            yield return PlatformVisit(Passengers.S,1,"Paris");
             Outbound(Passengers.S,.205f);
             Frame(s.stops[1],28,31,84,3);
             focus=goal=focus+new Vector3(41,0,16);PlaceCamera();

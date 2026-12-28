@@ -8,7 +8,7 @@ namespace Haven
         // Mixed use keeps a separate employee count so filling a storefront never
         // consumes a residential place or shifts the address of another family.
         public const int LastParkDesign=8; // Last ticketed venue
-        public static int LastDesign(Kind k)=>k==Kind.Road?5:k==Kind.Homes?6:k==Kind.Park?10:
+        public static int LastDesign(Kind k)=>k==Kind.Road?OneWay:k==Kind.Homes?6:k==Kind.Park?10:
             k==Kind.Offices || k>=Kind.Shops&&k<=Kind.Clinic?5:3;
         public static bool Business(Kind k)=>k==Kind.Shops||k==Kind.Industry||k==Kind.Offices;
         // Preserve the two office model IDs already present on older commercial lots.
@@ -17,8 +17,16 @@ namespace Haven
             if(d==0 || (k!=Kind.Shops && k!=Kind.Offices))return true;
             return (d==2||d==5)==(k==Kind.Offices);
         }
-        public static int RoadFlow(int d)=>d==1?45:d==2?75:d==3?140:d==4?190:100;
-        public static int RoadCost(int d)=>d==1?12:d==2?22:d==3?55:d==4?95:d==5?48:CitySim.Price(Kind.Road);
+        public const int Avenue=3, Pedestrian=6, OneWay=7;
+        public static int RoadSpeed(int d)=>d==Pedestrian?5:d==OneWay?40:d==Avenue?50:d==4?60:d==1?15:d==2?20:30;
+        public static int RoadFlow(int d)=>d==Pedestrian?0:d==OneWay?120:d==1?45:d==2?75:d==3?140:d==4?190:100;
+        public static int RoadCost(int d)=>d==Pedestrian?18:d==OneWay?32:d==1?12:d==2?22:d==3?55:d==4?95:d==5?48:CitySim.Price(Kind.Road);
+        // Road turns store outgoing and incoming headings in two bits each
+        // (N, E, S, W). Keep side turns open at junctions, including elbows.
+        public static bool CanDrive(in Tile from,in Tile to,int dir)=>
+            from.design!=Pedestrian && to.design!=Pedestrian &&
+            (from.design!=OneWay || (from.turns>>2)!=(dir^2)) &&
+            (to.design!=OneWay || (to.turns&3)!=(dir^2));
         public static bool NewBuilding(Tile t)=>t.kind==Kind.Homes?t.design>=5:
             t.design>=4 && (Business(t.kind)||StaffLimited(t));
         public static bool Venue(Tile t)=>t.kind==Kind.Park && t.design>=4 && t.design<=LastParkDesign;
@@ -54,11 +62,12 @@ namespace Haven
         public static int FilledJobs(Tile t)=>Mixed(t)||Civic(t)?t.jobs:Business(t.kind)?t.people:0;
         // Shared halls and open space make each additional tile worth half
         // a floor plate. Keep one construction bill and one operating budget.
-        static int Scale(Tile t,int units)=>units+(units*(t.Area-1)+1)/2;
+        static int Scale(Tile t,int units)=>t.parcel.Active?ParcelScale(units,t.parcel.Plate):units+(units*(t.Area-1)+1)/2;
+        static int ParcelScale(int units,int metres)=>(units*(256+metres)+256)/512;
         static int ServiceScale(Tile t,int units)=>units+units*(t.Area-1+2*t.quality)/8;
         public static int Price(Tile t){
             if(t.kind==Kind.Parking)return t.Area*(t.decks==1?320:850*t.decks);
-            int price=Scale(t,BasePrice(t));
+            int price=t.parcel.Active?ParcelScale(BasePrice(t),t.parcel.area):Scale(t,BasePrice(t));
             return StaffLimited(t)&&t.rules.Planned?Space(t,price):price;
         }
         static int BasePrice(Tile t)
@@ -86,7 +95,7 @@ namespace Haven
                 int units=t.wings.Units;
                 int scaled=capacity*Unity.Mathematics.math.min(1024,96+units)/256;
                 // A tower design on a short lot must also fit its occupied floors.
-                if(Grid.Zoned(t.kind))scaled=Unity.Mathematics.math.min(scaled,units*t.Area/(t.kind==Kind.Homes?16:12));
+                if(Grid.Zoned(t.kind))scaled=Unity.Mathematics.math.min(scaled,(t.parcel.Active?units*t.parcel.Plate/256:units*t.Area)/(t.kind==Kind.Homes?16:12));
                 return Unity.Mathematics.math.max(1,scaled);
             }
             int extra=Unity.Mathematics.math.clamp(t.wings.Units-256,0,2048);
@@ -129,7 +138,7 @@ namespace Haven
         }
         public static int FullUpkeep(Tile t)
         {
-            if(t.kind==Kind.Road)return t.design==4?4:t.design==3||t.design==5?2:1;
+            if(t.kind==Kind.Road)return t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
@@ -189,7 +198,7 @@ namespace Haven
         public static string Choice(Kind k,int d)
         {
             if(k==Kind.Parking)return d==1?"Parking lot":"Parking garage";
-            if(k==Kind.Road)return d==1?"Gravel":d==2?"Local":d==3?"Avenue":d==4?"Arterial":d==5?"Bike lanes":"Street";
+            if(k==Kind.Road)return d==Pedestrian?"Pedestrian":d==OneWay?"One-way":d==1?"Gravel":d==2?"Local":d==3?"Avenue":d==4?"Arterial":d==5?"Bike lanes":"Street";
             if(d==0)return "Auto";
             switch(k){
                 case Kind.Homes:return d==5?"Row houses":d==6?"High-rise":d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";

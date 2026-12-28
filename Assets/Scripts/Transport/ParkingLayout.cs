@@ -126,13 +126,13 @@ namespace Haven
             return true;
         }
         internal bool Matches(int street,int angle,Tile t)=>street==front && yaw==angle && plan.Same(t.wings)
-            && width==(angle%180==0?t.Width:t.Depth)*16 && depth==(angle%180==0?t.Depth:t.Width)*16
+            && width==t.SiteWidth(angle) && depth==t.SiteDepth(angle)
             && center==Footprint.At(id,t).Center;
 
         internal ParkingLot(int lot,Tile t,int street,int angle){
             id=lot;front=street;yaw=angle;plan=t.wings;
-            width=(angle%180==0?t.Width:t.Depth)*16;
-            depth=(angle%180==0?t.Depth:t.Width)*16;
+            width=t.SiteWidth(angle);
+            depth=t.SiteDepth(angle);
             center=Footprint.At(id,t).Center;
             var q=Quaternion.Euler(0,angle,0);
             Vector3 World(Vector2 p)=>center+q*new Vector3(p.x,.096f,p.y);
@@ -169,12 +169,13 @@ namespace Haven
             }
             if(front<0)return;
             var streetLocal=Quaternion.Inverse(q)*(Grid.Pos(front%Grid.N,front/Grid.N)-center);
-            var gate=new Vector2(streetLocal.x,streetLocal.z);
+            var gate=t.parcel.Active?new Vector2(entry.center.x,-depth/2-7.4f):new Vector2(streetLocal.x,streetLocal.z);
             var bounds=new Rect(-width/2,-depth/2,width,depth);
             int seed=Grid.StyleSeed(id%Grid.N,id/Grid.N);
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-                if(plan.site[x,z]!=SiteUse.Grass || plan.Owner(x,z)>=0 || !Lot.YardTree(seed,x,z,dx,dz))continue;
+                if(plan.site[x,z]!=SiteUse.Grass || plan.Owner(x,z)>=0 ||
+                   !Lot.YardTree(seed,x,z,dx,dz)&&!(t.parcel.Active&&Lot.GardenTree(plan,seed,x,z,dx,dz)))continue;
                 walls.Add(new Rect((x-7.5f)*dx-.17f,(z-7.5f)*dz-.17f,.34f,.34f));
             }
             // The first step alongside a parked car is inside a parking

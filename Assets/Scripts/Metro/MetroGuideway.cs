@@ -59,10 +59,17 @@ namespace Haven
                     if(Grid.Inside(x,z)&&tiles.Length==Grid.Count){
                         if(mid.y>=5.85f && start>=nextPier && !profile.Split(Grid.Index(x,z)) && !Streets.Intersection(Streets.Links(tiles,x,z))){
                             var dir=Forward((r+s).normalized);
-                            Pier(g,mid,dir,tint);
-                            mid.y=0;
-                            profile.supports.Add((mid,dir,false));
-                            nextPier=start+27;
+                            bool cycle=CycleTracks.Active(tiles[Grid.Index(x,z)]);
+                            float half=cycle?6.51f:4.64f;
+                            bool station=profile.NearPlatform((start+end)*.5f);
+                            if((!cycle||!station)&&ClearPier(mid,dir,half)){
+                                bool seating=!station&&!cycle&&!RealRegion.Active&&
+                                    tiles[Grid.Index(x,z)].kind==Kind.Road&&mid.y>6.84f;
+                                Pier(g,mid,dir,half,seating,tint);
+                                mid.y=0;
+                                profile.supports.Add((mid,dir,half,seating));
+                                nextPier=start+27;
+                            }
                         }
                     }
                 }
@@ -92,6 +99,26 @@ namespace Haven
                     g.Quad(v-up*1.28f,u-up*1.28f,u-.29f*up,v-.29f*up,Iron);
                     g.Beam(x-.38f*up,y-.38f*up,.21f,Concrete);
                     g.Beam(x-1.12f*up,y-1.12f*up,.13f,tint);
+                    if(Min(a.y,b.y)>5.8f){
+                        // Pressed steel web with diagonal ribs between chords.
+                        var l=x+sign*r*.083f;
+                        var h=y+sign*s*.083f;
+                        int bays=Clamp(RoundToInt((h-l).magnitude/2.1f),1,8);
+                        for(int j=0;j<bays;j++){
+                            var c=Vector3.Lerp(l,h,j/(float)bays);
+                            var d=Vector3.Lerp(l,h,(j+1f)/bays);
+                            var web=C(0x668780);
+                            g.Beam(c-up*.44f,d-up*1.09f,.102f,web);
+                            g.Beam(c-up*1.09f,d-up*.44f,.102f,web);
+                            g.Beam(c-up*.4f,c-up*1.13f,.114f,web);
+                        }
+                        g.Beam(x-up*1.27f,y-up*1.27f,.21f,C(0x294e4c));
+                        if(index%3==0){
+                            var start=x-r*sign*1.31f-up*1.328f;
+                            var end=y-s*sign*1.31f-up*1.328f;
+                            g.Beam(start,Vector3.Lerp(start,end,.73f),.092f,Light);
+                        }
+                    }
                     g.Beam(x-.06f*up,y-.06f*up,.52f,Concrete);
                     g.Beam(x+.27f*up,y+.27f*up,.14f,Iron);
                 }else{
@@ -130,18 +157,70 @@ namespace Haven
             }
         }
 
-        static void Pier(Geo g,Vector3 p,Vector3 forward,Color32 paint)
+        static bool ClearPier(Vector3 p,Vector3 forward,float half)
+        {
+            if(!RealRegion.Active)return true;
+            var roads=MappedStreets.For(RealRegion.Current);
+            p.y=0;
+            for(int i=-1;i<=1;i+=2){
+                var q=p+i*half*Right(forward);
+                int edge=roads.Closest(q,Vector3.zero,out _);
+                if(edge<0)continue;
+                var span=roads.spans[edge>>1];
+                var a=q-span.origin;
+                float r=span.half+.78f;
+                if((a-span.dir*Clamp(Vector3.Dot(a,span.dir),0,span.length)).sqrMagnitude<r*r)return false;
+            }
+            return true;
+        }
+
+        static void Pier(Geo g,Vector3 p,Vector3 forward,float half,bool seating,Color32 paint)
         {
             float h=p.y-1.48f;
             p.y=0;g.origin=p;g.yaw=Facing(forward);
-            g.Box(0,h,0,10.02f,.52f,1.37f,Iron);
+            var enamel=C(0x254847);var patina=C(0x548077);
+            var sand=C(0xb8aa91);
+            g.Box(0,h,0,2*half+.94f,.49f,1.41f,enamel);
+            g.Box(0,h-.225f,0,2*half+1.08f,.083f,1.54f,patina);
+            // Segmental masonry arch. The spandrels sit above the traffic
+            // envelope, with a recessed soffit behind the two dressed faces.
+            Vector3 Arch(int i,float radius,float z){
+                float angle=PI*i/16;
+                return new Vector3((half-.27f+radius)*Cos(angle),h-1.75f+(1.21f+radius)*Sin(angle),z);
+            }
+            for(int i=0;i<16;i++){
+                g.Quad(Arch(i,0,-.55f),Arch(i,0,.55f),Arch(i+1,0,.55f),Arch(i+1,0,-.55f),sand);
+                for(int face=-1;face<=1;face+=2){
+                    int l=face>0?i:i+1,r=face>0?i+1:i;
+                    float z=face*.56f;
+                    var a=Arch(l,0,z);var b=Arch(r,0,z);
+                    var c=Arch(r,.311f,z);var d=Arch(l,.311f,z);
+                    g.Quad(a,d,c,b,i%2==0?Concrete:sand);
+                    var top=c;var next=d;top.y=next.y=h-.19f;
+                    g.Quad(d,next,top,c,patina);
+                    g.Beam(a,b,.067f,enamel);
+                }
+            }
             for(int side=-1;side<=1;side+=2){
-                float x=side*4.64f;
-                g.Box(x,h*.5f,0,.65f,h,1.08f,Concrete);
-                g.Box(x,.53f,0,.96f,1.12f,1.36f,Iron);
-                g.Box(x,h-.57f,0,.85f,.74f,1.26f,Iron);
-                g.Box(x,h-.9f,0,.88f,.13f,1.29f,paint);
-                g.Beam(new Vector3(x,h-2.43f,0),new Vector3(side*2.12f,h,0),.44f,Iron);
+                float x=side*half;
+                g.Box(x,h*.5f,0,.61f,h,1.02f,enamel);
+                for(int face=-1;face<=1;face+=2){
+                    g.Box(x,h*.48f,face*.54f,.8f,h*.92f,.105f,patina);
+                    g.Box(x,h*.46f,face*.606f,.49f,h*.68f,.044f,enamel);
+                    for(int k=0;k<4;k++)g.Box(x,h-1.51f+.299f*k,face*.633f,.086f,.086f,.05f,Steel);
+                }
+                for(int k=0;k<3;k++)g.Box(x,.22f+k*.35f,0,1.03f-.04f*k,.333f,1.49f-.04f*k,k%2==0?sand:Concrete);
+                g.Box(x,h-1.64f,0,1.01f,.23f,1.49f,Concrete);
+                g.Box(x,h-.49f,0,.9f,.13f,1.32f,paint);
+                g.Box(x,h-1.82f,0,.84f,.095f,1.29f,Light);
+                if(seating){
+                    // Bench backs face the kerb. Leave the outer footway free.
+                    for(int j=-1;j<=1;j++){
+                        g.Box(x+.174f*j,.55f,2.01f,.143f,.089f,2.33f,C(0xa86439));
+                        g.Box(x-side*.24f,.894f+j*.146f,2.01f,.077f,.116f,2.33f,C(0xa86439));
+                    }
+                    for(int j=-1;j<=1;j+=2)g.Box(x,.307f,2.01f+j*.91f,.44f,.47f,.094f,Iron);
+                }
             }
             g.origin=default;g.yaw=0;
         }
@@ -185,7 +264,7 @@ namespace Haven
         {
             g.origin=p;g.yaw=Facing(forward);
             const float half=4.11f;
-            var shadow=C(0x101b21);var stone=C(0xacaeaa);
+            var shadow=C(0x111a20);var stone=C(0xacaeaa);
             float Roof(float x)=>3.66f+1.32f*Sqrt(Max(0,1-x*x/(half*half)));
             float Drop(float z)=>profile.Height(m+z*sign)-p.y;
             Vector3 At(float x,float z)=>new Vector3(x,Roof(x)+Drop(z),z);
@@ -246,45 +325,18 @@ namespace Haven
                     g.Quad(l-wall,l+wall,h+wall,h-wall,shadow);
                     g.Quad(l-wall,h-wall,h+wall,l+wall,Iron);
                     var lamp=new Vector3(-.29f*side,1.66f,0);
-                    g.Beam(l+lamp,Vector3.Lerp(l,h,.54f)+lamp,.103f,Light);
+                    g.Beam(l+lamp,Vector3.Lerp(l,h,.54f)+lamp,.129f,Light);
+                    // Fade the amber spill down the tunnel lining.
+                    var lit=C(0x594839,71);
+                    var a=l+lamp-new Vector3(0,.08f,0);
+                    var b=Vector3.Lerp(l,h,.54f)+lamp-new Vector3(0,.08f,0);
+                    var fall=new Vector3(.05f*side,2.59f,0);
+                    if(side>0)(a,b)=(b,a);
+                    g.Quad(a,b,b-fall,a-fall,lit,lit,shadow,shadow);
                 }
             }
             g.origin=default;g.yaw=0;
         }
 
-        internal static void Station(Geo g,Color32 paint,bool terminal,MetroProfile profile)
-        {
-            paint.a=0;
-            float offset=terminal?4:5.69f;
-            for(int side=-1;side<=1;side+=2){
-                float x=offset*side;
-                g.Box(x,-.72f,0,3.18f,.48f,36,Iron);
-                g.Box(x,.01f,0,3.08f,1.35f,36,Concrete);
-                g.Box(x,3.82f,0,3.21f,.18f,24.7f,Iron);
-                g.Box(x,3.94f,0,2.98f,.08f,24.47f,Concrete);
-                g.Box(x,4.02f,0,1.78f,.09f,23.99f,C(0x57818a));
-                g.Box(x-1.57f*side,3.77f,0,.14f,.28f,24.72f,paint);
-                g.Box(x,3.69f,0,.23f,.06f,23.8f,Light);
-                for(int j=-1;j<=1;j++)
-                    g.Beam(new Vector3(x+side*1.22f,2.78f,j*7.74f),new Vector3(x-.98f*side,3.79f,j*7.74f),.13f,Iron);
-                // Glass-sided lifts link the platforms to the sidewalks.
-                float lift=5.65f*side;
-                float h=MetroProfile.Deck;
-                var center=g.WorldPoint(new Vector3(lift,-h,side*9.5f));
-                profile.supports.Add((center,Quaternion.Euler(0,g.yaw,0)*Vector3.forward,true));
-                g.Box(lift,-h*.5f,side*9.5f,1.98f,h,2.53f,C(0x426373));
-                for(int j=0;j<=4;j++)g.Box(lift,-j*h*.24f,side*9.5f,2.12f,.19f,2.65f,Iron);
-                g.Box(lift,1.37f-h,side*9.5f,2.05f,2.74f,2.57f,Concrete);
-                g.Box(lift,2.91f-h,side*9.5f,2.22f,.38f,2.71f,paint);
-                for(int face=-1;face<=1;face+=2){
-                    float z=side*9.5f+face*1.3f;
-                    g.Box(lift,1.22f-h,z,1.59f,2.44f,.07f,Iron);
-                    g.Box(lift,1.22f-h,z+face*.045f,1.39f,2.27f,.05f,Steel);
-                    g.Box(lift,1.22f-h,z+face*.08f,.026f,2.27f,.03f,Dark);
-                    g.Box(lift,3.94f-h,z,1.62f,1.62f,.14f,paint);
-                    MetroArt.Letter(g,new Vector3(lift,3.94f-h,z+face*.15f),.47f,C(0xedffff,196));
-                }
-            }
-        }
     }
 }

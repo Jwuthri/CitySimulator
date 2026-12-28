@@ -150,18 +150,18 @@ namespace Haven
             Refresh();
         }
 
-        bool ValidRoad(int id) => (uint)id<Count && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain;
+        bool ValidRoad(int id) => (uint)id<Count && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain && tiles[id].design!=Catalog.Pedestrian;
 
         public string Check(int line,int tile)
         {
             if((uint)line>=LineCount) return "Choose a bus line";
             BusLine l=Lines[line];
             if(l.Express)return "Switch to local service to edit stops";
-            if(!ValidRoad(tile)) return "Select a street on land";
+            if(!ValidRoad(tile)) return "Choose a street on land that allows buses";
             if(Array.IndexOf(l.stops,tile)>=0) return "This stop already serves the line";
             if(l.stops.Length>=MaxStops) return "This line has reached 24 stops";
             if(l.Broken) return "Restore the missing road or remove its stop";
-            if(l.stops.Length>0 && !Walk(l.stops[l.stops.Length-1],tile,null))
+            if(l.stops.Length>0 && (!Walk(l.stops[l.stops.Length-1],tile,null)||!Walk(tile,l.stops[0],null)))
                 return "Connect this road to the line first";
             if(sim.State.Money<StopPrice) return "Insufficient funds";
             return null;
@@ -231,11 +231,36 @@ namespace Haven
             return snapshot;
         }
 
+        // Preview restricted upgrades without writing to the live map. Check
+        // the return leg too, including any local stops skipped by an express.
+        internal bool PreservesLines(Dictionary<int,Tile> changes)
+        {
+            foreach(var line in Lines){
+                if(line.Active&&!line.Express){
+                    bool touched=false;
+                    foreach(var leg in line.route)if(changes.ContainsKey(leg.tile)){touched=true;break;}
+                    if(!touched)continue;
+                }
+                bool Connected(int[] stops){
+                    if(stops==null)return true;
+                    for(int k=0;k<stops.Length;k++){
+                        int a=stops[k],b=stops[(k+1)%stops.Length];
+                        if(changes.TryGetValue(a,out var t)&&t.design==Catalog.Pedestrian)return false;
+                        if(!line.Broken&&!Walk(a,b,null,changes))return false;
+                    }
+                    return true;
+                }
+                if(!Connected(line.stops)||!Connected(line.localStops))return false;
+            }
+            return true;
+        }
+
         // Unweighted street graph. Search generations avoid a map-sized clear
         // on every mouse movement. A path includes its start but not its end,
         // so adjacent parts of a loop meet at exactly one tile.
-        bool Walk(int start,int end,List<int> result)
+        bool Walk(int start,int end,List<int> result,Dictionary<int,Tile> changes=null)
         {
+            Tile Road(int i)=>changes!=null&&changes.TryGetValue(i,out var planned)?planned:tiles[i];
             if(start==end) return true;
             if(++visit==int.MaxValue) { Array.Clear(visits,0,Count); visit=1; }
             int first=0,last=1;
@@ -251,7 +276,9 @@ namespace Haven
                     int dir=(toward+(j==2?3:j==3?2:j))&3;
                     if(!Curves.Connected(tiles,id,dir)) continue;
                     int next=id+Stride[dir];
-                    if(visits[next]==visit) continue;
+                    if(visits[next]==visit)continue;
+                    if(changes==null?!Catalog.CanDrive(tiles[id],tiles[next],dir):
+                                     !Catalog.CanDrive(Road(id),Road(next),dir))continue;
                     visits[next]=visit;
                     previous[next]=id;
                     if(next==end)

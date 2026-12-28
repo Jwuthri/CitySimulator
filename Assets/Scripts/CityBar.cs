@@ -1,0 +1,310 @@
+using System;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        // Logical coordinates are shared by IMGUI, hit-testing and the player replay.
+        // The minimum canvas is 1440 × 840. Keep room for design and cabin controls.
+        bool compactHud=true;
+        bool CityBarVisible=>compactHud&&!InsideView&&!Designing&&tourPlan==null&&!venueActive;
+        const int RoadsMenu=1,ZoneMenu=2,ServicesMenu=3,TransitMenu=4,MoreMenu=7;
+        const float BarHeight=56;
+        float BarTop=>H-BarHeight;
+        float RightStart=>W-538;
+        float MetricsStart=>460;
+        float MetricWidth=>(RightStart-MetricsStart-64)/3;
+        Rect MetricKey(int index)=>R(MetricsStart+MetricWidth*index,BarTop+3,MetricWidth,BarHeight-6);
+        Rect RateKey(int index)=>R(62+32*index,BarTop+9,31,38);
+        Rect FastKey=>R(193,BarTop+7,49,42);
+        Rect ProjectKey=>R(RightStart-63,BarTop+3,60,50);
+        Rect DialKey(int i)=>R(246+52*i,BarTop+2,52,52);
+        Rect BarKey(int index)=>R(RightStart+66*index,BarTop+3,65,50);
+        static readonly int[][] BarGroups={new[]{0},new[]{1,CurveTool,12},new[]{2,3,(int)Kind.Offices,4},
+            new[]{6,7,8,9},Array.Empty<int>(),new[]{5},new[]{10},Array.Empty<int>()};
+        static readonly string[] BarNames={"Inspect","Roads","Zone","Services","Transit","Parks","Clear","More"};
+        static readonly int[] BarIcons={0,1,21,9,40,5,10,48};
+        static readonly string[] BarTips={"Select a building or a traveler   [0]","Roads, curves and parking   ·   Shift for last tool",
+            "Housing, shops, offices, industry   ·   Shift for last tool","Utilities, schools and health   ·   Shift for last tool","Buses, metro and regional trains",
+            "Parks, public squares and events   [5]","Demolish   [B]","City, residents, camera and settings"};
+        static readonly string[] MoreLabels={"Overview","People","Housing","Cities","Street life","Find","Goals","Help","Undo","Daylight","Settings","Save"};
+        static readonly int[] MoreIcons={46,19,39,34,44,47,35,25,26,31,11,28};
+        static readonly string[] TransitLabels={"Bus lines","Metro","Atlas rail"};
+        static readonly int[] TransitIcons={33,38,40};
+        static readonly string[] RateLabels={"","1×","3×","8×"};
+        static readonly Color32 DeepHarbor=Solid(0x0e2c2c,252),HoverHarbor=Solid(0x244946),Pearl=Solid(0xc1d6cf);
+        readonly int[] lastTool={0,1,2,6,0,5,10,0};
+        int demandFocus;
+        float menuBegan;
+        bool motion=true;
+        void InitBar(){
+            compactHud=!Array.Exists(Environment.GetCommandLineArgs(),s=>s=="-classicHud")&&
+                (diagnostic||PlayerPrefs.GetInt("HUD.CityBar",1)!=0);
+            motion=diagnostic||PlayerPrefs.GetInt("HUD.Motion",1)!=0;
+        }
+        void SwitchBar(){
+            compactHud=!compactHud;dockMenu=-1;demandPinned=false;
+            if(!diagnostic)PlayerPrefs.SetInt("HUD.CityBar",compactHud?1:0);
+        }
+        void Highlight(Rect r,bool on){
+            if(on||r.Contains(mouseUI))Fill(r,on?Selected:HoverHarbor,6);
+            if(on)Fill(R(r.x+6,r.yMax-2,r.width-12,2),Gold,1);
+        }
+        bool BarButton(Rect r,int glyph,string title,bool on,string hint){
+            Highlight(r,on);
+            Icon(glyph,r.center.x,r.y+16,22,on?White:Gold);
+            Txt(R(r.x,r.y+28,r.width,19),title,12,on?Gold:White,true,1);
+            return Action(r,hint);
+        }
+        void ToggleMenu(int index){
+            if(dockMenu==index){dockMenu=-1;return;}
+            if(typing)ResetSearch();
+            dockMenu=index;demandPinned=false;menuBegan=Time.unscaledTime;transitPage=0;
+        }
+        float DrawerShift=>motion&&!diagnostic?12*Pow(1-Clamp01((Time.unscaledTime-menuBegan)/.19f),3):0;
+        int MenuCount(int menu)=>menu==MoreMenu?MoreLabels.Length:menu==TransitMenu?3:BarGroups[menu].Length;
+        Rect MenuCell(int menu,int i){
+            int columns=menu==MoreMenu?4:MenuCount(menu);
+            float w=menu==MoreMenu?109:menu==TransitMenu?114:98;
+            float left=Min(W-22-w*columns,BarKey(menu).center.x-w*columns*.5f);
+            return R(left+(i%columns)*w,BarTop-82-66*((MenuCount(menu)-1)/columns-i/columns)+DrawerShift,w-3,62);
+        }
+        void ChooseMore(int id){
+            dockMenu=-1;
+            switch(id){
+                case 0:ShowOverview();break;
+                case 1:Open(Panel.People);break;
+                case 2:Open(Panel.Housing);break;
+                case 3:Open(Panel.New);break;
+                case 4:if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))WatchJunction();else StreetTour();break;
+                case 5:PickTool(0);typing=focusSearch=true;break;
+                case 6:Open(Panel.Goals);break;
+                case 7:Open(Panel.Help);break;
+                case 8:UndoEdit();break;
+                case 9:LightMode();break;
+                case 10:Open(Panel.City);break;
+                case 11:Save();break;
+            }
+        }
+        int transitPage;
+        readonly int[] linesWithStops=new int[Passengers.Services];
+        int StopCount(int line)=>line<Passengers.M?buses.Lines[line].stops.Length:
+            line<Passengers.S?metro.Lines[line-Passengers.M].stops.Length:rail.Lines[line-Passengers.S].stops.Length;
+
+        void OpenLine(int line){
+            Panel target=line<Passengers.M?Panel.Buses:line<Passengers.S?Panel.Metro:Panel.Rail;
+            if(panel!=target)Open(target);else dockMenu=-1;
+            if(target==Panel.Buses){busIndex=line;timetableLine=-1;}
+            else if(target==Panel.Metro){railIndex=line-Passengers.M;metroStation=0;railExpanded=true;}
+            else{networkIndex=line-Passengers.S;railStation=0;railExpanded=true;FocusRail();}
+            Preview();
+        }
+
+        // Match the detailed schedule views. Bus rider totals contain a
+        // round trip, rail totals already count regular passengers.
+        void TransitTable(Rect anchor){
+            int count=0;
+            for(int i=0;i<Passengers.Services;i++)
+                if(StopCount(i)>0)linesWithStops[count++]=i;
+            if(count==0)return;
+            const int pageSize=7;
+            transitPage=Clamp(transitPage,0,(count-1)/pageSize);
+            int first=transitPage*pageSize,last=Min(first+pageSize,count);
+            float x=anchor.x-48,y=anchor.y-106-(last-first)*37;
+            LotCard(R(x-12,y-6,462,87+(last-first)*37));
+            Txt(R(x,y+1,270,37),"Transit lines",17,White,true);
+            if(count>pageSize){
+                Txt(R(x+260,y+2,90,33),$"{first+1}–{last} of {count}",13,Pearl,false,2);
+                if(Button(R(x+360,y+3,33,31),"‹"))transitPage=first==0?(count-1)/pageSize:transitPage-1;
+                if(Button(R(x+401,y+3,33,31),"›"))transitPage=last==count?0:transitPage+1;
+            }
+            y+=40;
+            Txt(R(x+6,y,64,24),"Line",12,Pearl);
+            Txt(R(x+82,y,125,24),"Service",12,Pearl);
+            Txt(R(x+205,y,51,24),"Stops",12,Pearl,false,2);
+            Txt(R(x+259,y,71,24),"Waiting",12,Pearl,false,2);
+            Txt(R(x+332,y,97,24),"Regular riders",12,Pearl,false,2);
+            y+=29;
+            for(int i=first;i<last;i++,y+=37){
+                int line=linesWithStops[i],waiting,riders;
+                bool active,broken;
+                string service;
+                Color tint;
+                if(line<Passengers.M){
+                    var bus=buses.Lines[line];
+                    active=bus.Active;broken=bus.Broken;tint=BusNetwork.Color(line);
+                    waiting=bus.Waiting;riders=bus.Riders/2;
+                    service=bus.Express?"Express":active?"Running":"Add stop";
+                }else if(line<Passengers.S){
+                    int index=line-Passengers.M;
+                    var train=metro.Lines[index];tint=MetroNetwork.Color(index);
+                    active=train.Active;broken=train.Broken;
+                    waiting=train.Waiting;riders=sim.MetroRiders[index];
+                    service=active?$"Every {train.Headway} min":"Add station";
+                }else{
+                    int index=line-Passengers.S;
+                    var train=rail.Lines[index];tint=RailNetwork.Color(index);
+                    active=train.Active;broken=train.Broken;
+                    waiting=train.Waiting;riders=sim.RailRiders[index];
+                    service=train.paused?"Suspended":active?$"Every {train.minutes} min":"Add station";
+                }
+                var r=R(x,y,437,36);
+                Highlight(r,false);
+                Fill(R(x+3,y+10,5,16),tint,2);
+                Txt(R(x+17,y,60,36),LineCode(line),13,White,true);
+                Txt(R(x+82,y,123,36),broken?"Missing street":service,13,broken?Rose:active?Mint:Gold,true);
+                Txt(R(x+205,y,51,36),StopCount(line).ToString(),14,White,true,2);
+                Txt(R(x+259,y,71,36),waiting.ToString("N0"),14,White,true,2);
+                Txt(R(x+332,y,97,36),riders.ToString("N0"),14,White,true,2);
+                if(Action(r,"Open stops and line controls")){OpenLine(line);return;}
+            }
+        }
+
+        void ToolDrawer(int menu){
+            int count=MenuCount(menu);
+            var a=MenuCell(menu,0);var b=MenuCell(menu,count-1);
+            if(menu==TransitMenu){
+                TransitTable(a);
+                if(dockMenu!=menu)return;
+            }
+            LotCard(R(a.x-10,a.y-9,b.xMax-a.x+20,b.yMax-a.y+18));
+            for(int i=0;i<count;i++){
+                var r=MenuCell(menu,i);
+                if(menu==MoreMenu){
+                    if(BarButton(r,MoreIcons[i],MoreLabels[i],false,i==4?"Shift to watch a junction":MoreLabels[i])){ChooseMore(i);return;}
+                }else if(menu==TransitMenu){
+                    if(BarButton(r,TransitIcons[i],TransitLabels[i],panel==(i==0?Panel.Buses:i==1?Panel.Metro:Panel.Rail),
+                        i==0?"Edit stops and watch buses   [V]":i==1?"Metro lines   [U]":"Subway and regional trains   [Y]")){
+                        if(i==2)OpenRail();else Open(i==0?Panel.Buses:Panel.Metro);
+                        return;
+                    }
+                }else{
+                    int id=BarGroups[menu][i];
+                    var tint=menu==ZoneMenu?ZoneTints[i]:Gold;
+                    if(id==lastTool[menu])Fill(R(r.x+27,r.yMax-5,r.width-54,2),tint,1);
+                    if(BarButton(r,ToolIcon(id),id==1?"Straight":Names[id],id==tool,
+                        id==12?"Public parking and garages":id==CurveTool?"Draw a curve   [R]":Hints[id])){
+                        PickTool(id);return;
+                    }
+                    if(menu==ZoneMenu)Fill(R(r.x+24,r.y+1,r.width-48,2),tint,1);
+                }
+            }
+        }
+        static readonly string[] BarNumbers=CreateBarRange();
+        static string[] CreateBarRange(){
+            var range=new string[101];
+            for(int i=0;i<range.Length;i++)range[i]=i.ToString();
+            return range;
+        }
+        (int pop,int mood,int day,int minute,int funds,int net) barState;
+        string popText,moodText,timeText,fundText,netText;
+        void UpdateMetrics(){
+            var s=sim.Stats;
+            int d=wallet.Day,minute=(int)(localTime*60);
+            if(popText==null||barState.pop!=s.Population)popText=s.Population.ToString("N0");
+            if(moodText==null||barState.mood!=s.Happiness)moodText="Residents  ·  "+s.Happiness+"%";
+            if(timeText==null||barState.day!=d||barState.minute!=minute)
+                timeText=$"{1+d%30} {Months[d/30%12]}   ·   "+ClockText(minute);
+            if(fundText==null||barState.funds!=wallet.Money)fundText=Money(wallet.Money);
+            if(netText==null||barState.net!=s.Net)netText=(s.Net>=0?"+":"")+Money(s.Net)+" / mo";
+            barState=(s.Population,s.Happiness,d,minute,wallet.Money,s.Net);
+        }
+        void CityBar(){
+            float y=BarTop;
+            var bar=R(0,y,W,BarHeight);
+            BlockInput(bar);
+            Fill(R(0,y-4,W,4),Solid(0x061619,45));Fill(bar,DeepHarbor);
+            Fill(R(0,y,W,1),Solid(0xcfb983,153));
+            Fill(R(0,H-2,W*(wallet.Day%30+localTime/24f)/30,2),Gold);
+            if(BarButton(R(5,y+3,55,50),34,"Maps",panel==Panel.Layers||layer!=Layer.Natural,"Minimap and layers   [Tab]"))Open(Panel.Layers);
+            for(int i=0;i<4;i++){
+                Rect r=RateKey(i);Highlight(r,rate==i);
+                if(i==0)Icon(13,r.center.x,r.center.y,18,Gold);
+                else Txt(r,RateLabels[i],14,rate==i?Gold:White,true,1);
+                if(Action(r,r.Contains(mouseUI)?SpeedHint(i):null))SetSpeed(i);
+            }
+            Highlight(FastKey,fastDays&&!StreetTime);
+            Txt(FastKey,StreetTime?"Street":"Fast",12,fastDays?Gold:Pearl,true,1);
+            if(Action(FastKey,StreetTime?"Leave street time":fastDays?"Restore daily clock":"Fast days   ·   Accelerate construction")){
+                if(StreetTime){following=false;Close();fastDays=false;}else fastDays=!fastDays;
+            }
+            var s=sim.Stats;
+            for(int i=0;i<4;i++){
+                var r=DialKey(i);
+                int value=i==0?s.ResidentialDemand:i==1?s.CommercialDemand:i==2?s.OfficeDemand:s.IndustrialDemand;
+                var tint=ZoneTints[i];
+                string name=Names[BarGroups[ZoneMenu][i]];
+                Highlight(r,demandPinned&&demandFocus==i);
+                Icon(200,r.center.x,y+21,35,Line);
+                if(value>0)Icon(100+Clamp(value,0,100),r.center.x,y+21,35,tint);
+                Txt(R(r.x,y+10,r.width,22),BarNumbers[Clamp(value,0,100)],12,White,true,1);
+                Txt(R(r.x,y+33,r.width,18),name,11,Pearl,true,1);
+                if(Action(r,r.Contains(mouseUI)?name+"   ·   "+value+"% demand   /   View all groups":null)){
+                    demandPinned=!demandPinned||demandFocus!=i;demandFocus=i;dockMenu=-1;
+                    menuBegan=Time.unscaledTime;
+                }
+            }
+            void Metric(int i,string main,string sub,Color ink){
+                var r=MetricKey(i);
+                Fill(R(r.x-1,y+10,1,36),Line);
+                Highlight(r,false);
+                Txt(R(r.x,y+5,r.width,25),main,main.Length>12?14:17,i==1?Gold:White,true,1);
+                Txt(R(r.x,y+29,r.width,21),sub,12,ink,false,1);
+            }
+            UpdateMetrics();
+            Metric(0,popText,moodText,s.Happiness<50?Rose:Pearl);
+            Metric(1,city,timeText,Pearl);
+            Metric(2,fundText,netText,s.Net>=0?Mint:Rose);
+            if(Action(MetricKey(0),"Population and happiness   [C]"))Open(Panel.Census);
+            if(Action(MetricKey(1),MetricKey(1).Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
+            if(Action(MetricKey(2),"Treasury, taxes and loans   [T]"))Open(Panel.Budget);
+            if(!midnightPending)IndexProjects();
+            int n=building.Count+waiting.Count;
+            Fill(R(ProjectKey.x-1,y+10,1,36),Line);
+            if(BarButton(ProjectKey,35,"Projects",panel==Panel.Projects,ProjectKey.Contains(mouseUI)?$"{building.Count} building   ·   {waiting.Count} waiting   [J]":null))OpenProjects();
+            if(n>0)Txt(R(ProjectKey.x+39,y+3,28,19),n>99?"99+":BarNumbers[n],10,Mint,true);
+            for(int i=0;i<BarGroups.Length;i++){
+                bool current=i==TransitMenu?panel==Panel.Buses||panel==Panel.Metro||panel==Panel.Rail:
+                    Array.IndexOf(BarGroups[i],tool)>=0&&(tool!=0||panel==Panel.None);
+                if(!BarButton(BarKey(i),BarIcons[i],BarNames[i],dockMenu<0?current:dockMenu==i,BarTips[i]))continue;
+                if(i>=RoadsMenu&&i<=ServicesMenu&&Event.current.shift)PickTool(lastTool[i]);
+                else if(BarGroups[i].Length==1)PickTool(current?0:BarGroups[i][0]);
+                else ToggleMenu(i);
+            }
+            if(rate==0){
+                var pause=R(W/2-49,13,98,27);Fill(pause,DeepHarbor,5);Icon(13,pause.x+16,pause.center.y,13,Gold);
+                Txt(R(pause.x+20,13,70,27),"PAUSED",12,Gold,true,1);
+            }
+            if(RealRegion.Active){
+                var info=R(9,y-29,199,24);
+                Fill(info,Ink,6);Txt(info,"© OpenStreetMap  ·  Credits",12,White,false,1);
+                if(Action(info,"Sources and attribution"))Open(Panel.Sources);
+            }
+            if(dockMenu>=0)ToolDrawer(dockMenu);
+            else if(demandPinned)DemandDrawer(15,y-482+DrawerShift,true);
+            else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9);
+            else if(tool!=0&&panel==Panel.None){
+                string msg=tool==12?"Place public parking":tool==CurveTool?CurveHint:tool==1?RoadHint:
+                    RowLots?(followRoad?"Drag along a road  ·  8 sites max  ·  Shift to measure":"Drag to repeat the same lot"):
+                    brushNext?"Choose a site to paint before buying":SingleLot?"Click to place  ·  Drag to resize":Hints[tool];
+                float w=Min(510,8*msg.Length+32);
+                var hint=R(W/2-w/2,y-46,w,33);Fill(hint,Ink,8);Txt(hint,msg,13,White,true,1);
+            }
+        }
+        void GridUsage(float x,float y,bool power,int used,int capacity){
+            var r=R(x,y,328,30);
+            if(r.Contains(mouseUI))Fill(r,HoverHarbor,5);
+            Txt(R(x+4,y,90,30),power?"Electricity":"Water",13,Pearl,true);
+            Fill(R(x+95,y+13,85,5),Recess,2);
+            var tint=used>capacity?Rose:used==capacity?Gold:Mint;
+            if(used>0)Fill(R(x+95,y+13,85*Clamp01(used/(float)Max(capacity,1)),5),tint,2);
+            Txt(R(x+181,y,142,30),$"{used:N0} / {capacity:N0}  ›",13,tint,true,2);
+            if(Action(r,"View coverage on the map")){
+                if(panel!=Panel.Layers)Open(Panel.Layers);
+                demandPinned=false;layer=power?Layer.Power:Layer.Water;RefreshMap();
+            }
+        }
+    }
+}
