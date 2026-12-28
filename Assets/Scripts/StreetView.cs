@@ -388,7 +388,7 @@ namespace Haven
             bool bus=a.Kind==StreetKind.Bus,parked=a.Kind==StreetKind.Parked;
             Card(R(x,y,351,a.Id>=CitySim.GuestBase?457:a.Through?315:bus?394:parked?284:575));
             Icon(bus?33:parked?1:19,x+33,y+31,24,Mint);
-            string title=a.Id>=CitySim.GuestBase?"Regional visitor":a.Through?a.Caption:bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
+            string title=a.Id>=CitySim.GuestBase?"Regional visitor":a.Through?a.Caption:a.Taxi?"Taxi passenger":bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
             Txt(R(x+54,y+13,237,36),title,19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=76;
@@ -523,7 +523,7 @@ namespace Haven
             bool trip=subjectVisible&&a.SeatNumber>0;
             Ticket ticket=default;
             trip=trip&&LiveRide(c,out ticket);
-            string status=trip?LineCode(ticket.network)+"   ·   #"+(ticket.vehicle+1)+"   ·   Seat "+a.SeatNumber:a.Vehicle?a.Caption:"On foot";
+            string status=trip?LineCode(ticket.network)+"   ·   #"+(ticket.vehicle+1)+"   ·   Seat "+a.SeatNumber:a.Bicycle?"Cycling":a.Vehicle?a.Caption:"On foot";
             string motion=trip?"Stop "+(ticket.from+1)+" → "+(ticket.to+1)+
                 (a.Phase<=RidePhase.Boarding||a.Phase==RidePhase.Transfer?"   ·   Board "+ClockText((int)ticket.enter):a.Phase==RidePhase.LastWalk?
                 "   ·   Arrive "+ClockText((int)ticket.finish):"   ·   Exit "+ClockText((int)ticket.exit)):

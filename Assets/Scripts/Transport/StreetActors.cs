@@ -43,7 +43,7 @@ namespace Haven
             Vector3 origin=Local(ray.origin-Center);
             var local=new Ray(origin,Local(ray.direction));
             float w=Person?.61f:Kind==StreetKind.Train?3:Kind==StreetKind.Bus?2.58f:Kind==StreetKind.Boat?4.8f:Model>=6?2.11f:1.93f;
-            float l=Person?.66f:Kind==StreetKind.Train?10.7f:Kind==StreetKind.Bus?10.4f:Kind==StreetKind.Boat?13:Model>=6?5.4f:Model==0?3.9f:4.57f;
+            float l=Bicycle?1.77f:Person?.66f:Kind==StreetKind.Train?10.7f:Kind==StreetKind.Bus?10.4f:Kind==StreetKind.Boat?13:Model>=6?5.4f:Model==0?3.9f:4.57f;
             var box=new Bounds(Vector3.zero,new Vector3(w+spread,Height+spread,l+spread));
             return box.IntersectRay(local,out distance);
         }

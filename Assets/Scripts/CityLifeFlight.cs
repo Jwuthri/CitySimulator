@@ -30,6 +30,7 @@ namespace Haven
                     following=false;Close();
                     if(mode==TravelMode.Bicycle){
                         ShowPerson(c.Home,slot);lifeProfile=familyProfile=c.Id;
+                        focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
                         yield return photo("Family");
                         Close();OpenAccount(c.Home,slot);householdDetails=viewTerms=true;
                         yield return photo("HousingTerms");
@@ -55,6 +56,10 @@ namespace Haven
             yield return Press(W-150,505);
             Check(line.frequency==1,"frequency button");
             yield return photo("Express");
+            yield return Press(W-126,322);
+            Check(timetableLine==busIndex && line.pattern.ScheduledRuns>0,"departure board");
+            yield return photo("Timetable");
+            timetableLine=-1;
             string path=Path.Combine(Application.temporaryCachePath,Guid.NewGuid()+".tide");
             try{
                 WriteSave(path,SnapshotNow());

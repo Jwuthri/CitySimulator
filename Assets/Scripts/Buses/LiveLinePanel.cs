@@ -80,11 +80,58 @@ namespace Haven
             Fill(R(x+152,y+8,1,32),Line);
             Txt(R(x+10,y+3,136,18),"Avg. traffic delay",12,Muted,true);
             Txt(R(x+10,y+20,136,24),BusDelay(average),15,DelayTint(average),true);
-            Txt(R(x+165,y+3,136,18),line.Active?"Next at stop "+(stop+1):"Next bus",12,Muted,true);
+            Txt(R(x+165,y+3,136,18),line.Active?"Timetable  ›  Stop "+(stop+1):"Next bus",12,line.Active?Mint:Muted,true);
             Txt(R(x+165,y+20,136,24),due,15,wait<0?Muted:Mint,true);
         }
 
         // Community provides the 351 × 564 panel, title and close button.
+        int timetableLine=-1,timetableStop;
+        void StopTimetable(float x,float y,BusLine line){
+            var service=line.pattern;
+            int n=line.stops.Length;
+            if(Button(R(x,y,306,34),"‹   Back to line "+(busIndex+1))){timetableLine=-1;return;}
+            y+=44;
+            int stop=Mathf.Clamp(timetableStop,0,n-1);
+            if(Button(R(x,y,42,34),"‹"))stop=(stop+n-1)%n;
+            if(Button(R(x+264,y,42,34),"›"))stop=(stop+1)%n;
+            timetableStop=stop;
+            if(Button(R(x+48,y,210,34),"Visit stop "+(stop+1)+" of "+n,true))GoToLot(line.stops[stop],130);
+            y+=49;
+            int board=0,alight=0;
+            for(int k=0;k<n;k++){
+                int origin=busIndex*BusNetwork.MaxStops*BusNetwork.MaxStops;
+                board+=sim.BusTrips[origin+stop*BusNetwork.MaxStops+k];
+                alight+=sim.BusTrips[origin+k*BusNetwork.MaxStops+stop];
+            }
+            void Pair(string title,string value,float dy,Color color){
+                Txt(R(x+11,y+dy,151,24),title,14,Muted);
+                Txt(R(x+156,y+dy,139,24),value,14,color,true,2);
+            }
+            Fill(R(x,y,306,87),Soft,9);
+            Pair("Daily demand",board.ToString("N0")+" board",5,White);
+            Pair("Daily arrivals",alight.ToString("N0")+" alight",31,White);
+            Pair("Waiting now",service.waiting[stop].ToString("N0"),57,Mint);
+            y+=100;
+            Txt(R(x,y,306,25),"Next departures   ·   city time",15,White,true);
+            y+=31;
+            float now=localTime*60;
+            int first=service.RunAt(stop,now);
+            if(service.Arrival(first,stop)+service.dwell[stop]<now)first++;
+            int last=service.firstRun+service.ScheduledRuns;
+            int printed=0;
+            for(int run=first;run<last&&printed<5;run++){
+                float arrival=service.Arrival(run,stop);
+                float leave=arrival+service.dwell[stop];
+                if(leave<now||leave>=1440)continue;
+                int seconds=Mathf.FloorToInt(leave*60);
+                string at=ClockText(seconds/60)+":"+(seconds%60).ToString("00");
+                if((printed&1)==0)Fill(R(x,y+printed*30,306,30),Soft,5);
+                Pair(at,arrival<=now?"Boarding":BusDuration(Mathf.CeilToInt((leave-now)*60)),3+printed*30,arrival<=now?Mint:White);
+                printed++;
+            }
+            if(printed==0)Txt(R(x,y,306,27),"No more departures today",14,Muted);
+        }
+
         void ChangeBusService(bool express,int frequency){
             var edit=new Edit{bus=busIndex,busBefore=buses.Lines[busIndex].Snapshot()};
             var error=buses.SetService(busIndex,express,frequency);
@@ -102,7 +149,7 @@ namespace Haven
                 Fill(r,Ink,9);
                 Fill(R(r.x+2,y+2,29,29),color,7);
                 Txt(r,(i+1).ToString(),15,Ink,true,1);
-                if(Action(r,"Edit line "+(i+1))){busIndex=i;Preview();}
+                if(Action(r,"Edit line "+(i+1))){busIndex=i;timetableLine=-1;Preview();}
             }
             y+=46;
             var l=buses.Lines[busIndex];
@@ -112,6 +159,7 @@ namespace Haven
                 Txt(R(x+145,y,161,24),value,14,color??White,true,2);
                 y+=24;
             }
+            if(timetableLine==busIndex && l.Active && l.pattern!=null){StopTimetable(x,y,l);return;}
             string state=l.Broken?"Missing street":l.Active?"In service":l.stops.Length==0?"New line":"Add a second stop";
             Row($"Line {busIndex+1} · {l.stops.Length}/24 stops",state,l.Broken?Rose:l.Active?Mint:Gold);
             Row("Loop and fleet",$"{l.Metres:N0} m · {l.Fleet} "+(l.Fleet==1?"bus":"buses"));
@@ -120,6 +168,9 @@ namespace Haven
             Row("Regular riders",(l.Riders/2).ToString("N0"));
             y+=5;
             BusRunningTimes(x,y,l);
+            if(l.Active&&l.pattern!=null&&Action(R(x+152,y,154,48),"View timetable and demand")){
+                timetableLine=busIndex;timetableStop=0;return;
+            }
             y+=55;
             LineOccupancy(x,y,306,busIndex,l.Active);
             y+=88;
