@@ -2,6 +2,23 @@
 
 The goal is to make the effects of a city decision visible in a resident’s daily life and in the public budget. A useful test is to pick a worker, follow their commute, change a service, then check the same person’s travel time, household costs and workplace.
 
+## Phase 2 • Realistic city life
+
+| Version | Focus | Scope |
+| --- | --- | --- |
+| 0.20.0 | Traffic • in development | Through drivers change lanes to pass slow freight. Green lights require a clear exit. Rush-hour accidents slow cars and buses and appear on the traffic layer. |
+| 0.20.1 | Citizens | Connect births, children and marriages to existing partnerships, aging and retirement. Transfer estates to surviving family members. |
+| 0.20.2 | Economy | Expand individual businesses and salary contracts with supply chains, bankruptcy and unemployment. |
+| 0.20.3 | Housing | Connect the real estate market to rent negotiation, mortgages, homelessness and neighborhood gentrification. |
+| 0.20.4 | Transport | Expand timetables, express services and passenger demand. Add taxi and cycling trips. |
+
+### Testing traffic in 0.20.0
+
+- Open **Tab → Traffic** around 08:30 or 17:30 in a busy city. Pink roads mark active accidents. Use **Find accident** when available and hover over the road for the clearance countdown. Accidents depend on traffic pressure and the city day, so some rush hours are clear. The overview repaints every five game minutes.
+- Follow a through car on a long straight grid road. Watch for **Overtaking** and **Merging back** when it catches a slow box truck or van. Cars need clear sight in both directions. Passing excludes mapped roads, bridges, junctions and bus corridors.
+- Press **Shift + L** and follow a driver at a signal. A stopped queue beyond the far crosswalk can hold a driver at green until there is space to exit.
+- Run `bash Tools/mac.sh test` for the Unity editor suite, including deterministic traffic scenarios. Run `bash Tools/mac.sh scale` separately for daily simulation timings. These timings exclude camera rendering and local vehicle motion.
+
 ## Fusion 0.18.0 • playable scope
 
 | Area | What to try | What the game models |

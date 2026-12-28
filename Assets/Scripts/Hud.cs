@@ -569,7 +569,9 @@ namespace Haven
                         Row("Patient care",busy+" in care · "+waiting+" waiting",Gold);
                     }
                 }
-                Row("Traffic",(t.kind==Kind.Road?sim.Congestion(selected,localTime*60):t.traffic)+"%");
+                int clearance=t.kind==Kind.Road?sim.CrashMinutes(selected,localTime*60):0;
+                Row(clearance>0?"Accident":"Traffic",clearance>0?$"Clears in {clearance} min":
+                    (t.kind==Kind.Road?sim.Congestion(selected,localTime*60):t.traffic)+"%");
                 Row("Pollution",t.pollution+"%");
                 if(Grid.Zoned(t.kind)&&t.people>0){
                     rosterJobs=t.kind!=Kind.Homes;

@@ -240,17 +240,18 @@ namespace Haven
 
         internal struct Profile
         {
-            readonly int morning,evening;
+            readonly int morning,evening,crash;
             internal Profile(CitySim city,int tile){
-                morning=city.Congestion(tile,510);evening=city.Congestion(tile,1050);
+                morning=city.Congestion(tile,510,false);evening=city.Congestion(tile,1050,false);
+                crash=city.CrashStart(tile);
             }
             internal Profile(RoadQueues q){
                 // At the two peaks RoadQueues.At returns exactly these bytes.
-                morning=q.Morning;evening=q.Evening;
+                morning=q.Morning;evening=q.Evening;crash=q.CrashStart;
             }
-            internal bool Matches(Profile other)=>morning==other.morning&&evening==other.evening;
-            internal int Level(float minute)=>RoadQueues.At(minute,morning,evening);
-            internal float Loss(float minute)=>RoadQueues.Seconds(Level(minute));
+            internal bool Matches(Profile other)=>morning==other.morning&&evening==other.evening&&crash==other.crash;
+            internal int Level(float minute)=>math.min(100,RoadQueues.At(minute,morning,evening)+RoadQueues.Delay(crash,minute));
+            internal float Loss(float minute)=>RoadQueues.Seconds(Level(minute))+RoadQueues.ClearanceSeconds(crash,minute);
         }
 
         internal struct Control

@@ -6,8 +6,7 @@ namespace Haven
 {
     internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction }
 
-    // A follower advances only along its assigned lane. A snapshot of every
-    // vehicle is indexed before movement so pool order never assigns priority.
+    // Index every vehicle before movement so pool order never assigns priority.
     internal sealed class RoadMotion
     {
         internal readonly List<StopMark> stops=new List<StopMark>(8);
@@ -16,13 +15,57 @@ namespace Haven
         internal StreetActor pose;
         internal bool live;
         internal int blocker;
-        float response;
+        float response,lane;
+        int passingId;
+        internal void ResetLane(){
+            lane=0;passingId=0;pose.Passing=pose.ReturningToLane=false;
+        }
+
+        // Through routes sample each straight grid cell at its boundary.
+        // Exclude imported roads, bends, bridges, side streets and stops.
+        static bool Straight(Tile[] map,StreetActor a,float length)
+        {
+            if(map==null)return false;
+            int mask=Abs(a.Forward.z)>.999f?5:Abs(a.Forward.x)>.999f?10:0;
+            if(mask==0)return false;
+            for(float d=0;d<length+Grid.Size;d+=Grid.Size){
+                int i=MappedStreets.TileAt(a.Position+a.Forward*d);
+                ref var t=ref map[i];
+                if(t.kind!=Kind.Road||t.mapped||t.land==Land.Sea||Curves.Curved(t)||t.busMask!=0||
+                    Streets.Links(map,i%Grid.N,i/Grid.N)!=mask)return false;
+            }
+            return true;
+        }
+
+        void ChangeLane(TrafficProximity index,Tile[] map,Obstacle ahead,float cruise,float goal,float dt)
+        {
+            if(!pose.Passing){
+                if(!pose.Through||pose.Model>=6||ahead.pedestrian||ahead.gap>10||ahead.gap<1||
+                    ahead.speed<1.5f||ahead.speed>3.1f||cruise-ahead.speed<1.45f||speed<2)return;
+                // Allow for acceleration and the distance an opposing car
+                // could cover during the pass. Never overtake a stopped queue.
+                const float sight=110;
+                if(goal-progress<60||next<stops.Count&&stops[next].distance-progress<60||
+                    !Straight(map,pose,64)||!index.ClearPass(pose,ahead.id,sight,out float lead)||lead<7)return;
+                passingId=ahead.id;pose.Passing=true;
+            }
+            var home=pose;
+            home.Position+=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
+            if(!pose.ReturningToLane){
+                bool clear=index.ClearPass(home,passingId,55,out float lead);
+                // Abort behind the truck while there is room. Once level,
+                // keep the adjacent lane until the rear bumper is clear.
+                if(lead<=-8 || (!clear && lead>=7))pose.ReturningToLane=true;
+            }
+            lane=MoveTowards(lane,pose.ReturningToLane?0:1,dt/1.65f);
+            if(lane==0)ResetLane();
+        }
 
         internal static float Nose(StreetActor a)=>a.Model>=6?2.78f:a.Model==0?2.06f:2.39f;
 
         internal void Start(JunctionNetwork junctions,List<Vector3> path,List<float> meters,StreetActor a,float d)
         {
-            live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;
+            live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();
             junctions.Collect(path,meters,stops);
             committed=-1;next=0;
             while(next<stops.Count && stops[next].distance<d+Nose(a)-.04f)next++;
@@ -44,12 +87,13 @@ namespace Haven
             }
             forward.y=0;
             if(forward.sqrMagnitude>.001f)pose.Forward=forward.normalized;
+            if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
             pose.Position=p;pose.Tile=MappedStreets.TileAt(p);pose.Speed=speed;
             pose.RouteMeter=progress;
         }
 
         internal void Advance(JunctionNetwork junctions,TrafficProximity index,List<Vector3> path,List<float> meters,
-            float dt,float seconds,float cruise,float goal)
+            float dt,float seconds,float cruise,float goal,Tile[] map=null)
         {
             if(dt<=0)return;
             const float accel=1.14f;
@@ -59,6 +103,17 @@ namespace Haven
             TrafficHold reason=TrafficHold.None;
             while(next<stops.Count && stops[next].distance<progress+Nose(pose)-.05f)next++;
             var obstacle=index.Ahead(pose,speed,path,meters,progress,horizon);
+            if(pose.Through){
+                float previousLane=lane;
+                ChangeLane(index,map,obstacle,cruise,goal,dt);
+                if(pose.Passing){
+                    var opposite=pose;
+                    opposite.Position-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(1,0,previousLane));
+                    var left=index.Ahead(opposite,speed,null,null,0,horizon);
+                    if(lane>=.6f||left.gap<obstacle.gap)obstacle=left;
+                    if(!pose.ReturningToLane && lane>=.6f)cruise=Max(cruise,5.9f);
+                }
+            }
             blocker=0;
             if(next<stops.Count){
                 var mark=stops[next];
@@ -66,13 +121,19 @@ namespace Haven
                 if(room<horizon && committed!=next){
                     var arm=junctions.Arms[mark.arm];
                     Lamp light=arm.Light(seconds);
+                    // Check for a stationary tail beyond the far crosswalk
+                    // before committing. The ordinary braking horizon can end
+                    // inside the junction. Gaps already include car spacing.
+                    float exit=room+2*arm.stop+2*Nose(pose)+1;
+                    if(light==Lamp.Green && room<9 && exit>horizon && obstacle.gap>room)
+                        obstacle=index.Ahead(pose,speed,path,meters,progress,exit);
                     // An amber dilemma zone: a car that cannot stop without
                     // emergency braking clears the junction before cross flow.
                     if(light==Lamp.Amber && speed>.5f && room<speed*speed/(2*brake)+.15f)committed=next;
                     else if(light!=Lamp.Green){
                         gap=Max(0,room);reason=TrafficHold.Signal;
                     }else if(!obstacle.pedestrian && obstacle.gap>room &&
-                        obstacle.gap<room+2*arm.stop+2 && obstacle.speed<.15f){
+                        obstacle.gap<exit && obstacle.speed<.35f){
                         gap=Max(0,room);reason=TrafficHold.Junction;
                     }
                 }

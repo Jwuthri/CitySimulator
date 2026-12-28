@@ -110,7 +110,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> People;
         [ReadOnly] public NativeArray<DailyStaff> Staff;
         public TaxBands Rates;
-        public int Batches, BusCost, RailCost, MetroCost;
+        public int Day, Batches, BusCost, RailCost, MetroCost;
         public bool TransitPass;
 
         public void Execute()
@@ -154,6 +154,7 @@ namespace Haven
                     trips += CarCounts[batch * Counters[1] + j];
                 if (TransitPass) trips = trips * 3 / 5;
                 int peak = s.Queues.Publish(trips);
+                s.Queues.CrashStart = RoadQueues.Accident(i,Day,peak);
                 Sites[i] = s;
                 // Retain a daily figure for statistics and persistent overlays.
                 road.traffic = (2 * (100 * trips / (110 + trips)) + peak + 1) / 3;

@@ -971,7 +971,7 @@ namespace Haven
             sim.Refresh();view.Changed();if(edit.street||edit.bus>=0)traffic.Refresh();RefreshMap();
         }
         readonly List<int> trafficRoads=new List<int>();
-        int trafficMinute,slowRoads;
+        int trafficMinute,slowRoads,accidents;
         float nextTrafficPaint;
 
         // Repaint only road pixels on a five-city-minute cadence. The
@@ -979,13 +979,16 @@ namespace Haven
         void PaintTraffic(){
             trafficMinute=(int)(cityHours*12);
             nextTrafficPaint=Time.unscaledTime+.35f;
-            slowRoads=0;
+            slowRoads=accidents=0;
             int bestPressure=0;layerTarget=-1;
             foreach(int i in trafficRoads){
                 int pressure=sim.Congestion(i,localTime*60);
-                if(pressure>bestPressure){bestPressure=pressure;layerTarget=i;}
+                bool crash=sim.CrashMinutes(i,localTime*60)>0;
+                if(crash)accidents++;
+                int priority=crash?pressure+101:pressure;
+                if(priority>bestPressure){bestPressure=priority;layerTarget=i;}
                 if(pressure>=60)slowRoads++;
-                var c=MapColor(TrafficScale[BandIndex(pressure)],tiles[i]);
+                var c=crash?new Color32(255,65,160,255):MapColor(TrafficScale[BandIndex(pressure)],tiles[i]);
                 surface[i]=c;c.a=255;overview[i]=c;
             }
         }
