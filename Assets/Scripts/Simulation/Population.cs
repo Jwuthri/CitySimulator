@@ -133,6 +133,8 @@ namespace Haven
             for (int i = 0; i < living; i++)
             {
                 var saved = State.Citizens[i];
+                if(saved.Career.Field==Kind.Shops && (uint)saved.Work<Tiles.Length && Tiles[saved.Work].kind==Kind.Offices)
+                    saved.Career.Field=Kind.Offices;
                 residents[i] = new Citizen
                 {
                     Id = saved.Id, BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
@@ -257,7 +259,7 @@ namespace Haven
             var social = MatchNeighbors(day, advance, population, matching, outings, out var estates);
             var accounts = finance.Schedule(JobHandle.CombineDependencies(outings,estates));
             var operations = new OperationsJob {
-                LotIndex=employers, Staff=dailyStaff,
+                LotIndex=employers, Staff=dailyStaff, Shipments=deliveries, Route=route, Size=size,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(outings);
@@ -300,6 +302,7 @@ namespace Haven
         {
             if(dailyStaff.IsCreated)dailyStaff.Dispose();
             if(reports.IsCreated)reports.Dispose();
+            if(deliveries.IsCreated)deliveries.Dispose();
             DisposeSocial();
             families.Dispose();
             DisposeOutings();

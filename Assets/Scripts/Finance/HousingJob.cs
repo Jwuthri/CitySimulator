@@ -24,6 +24,8 @@ namespace Haven
         public TaxBands Rates;
         public bool Settle, HousingAid, Edit, Restored, Pass;
 
+        internal static int UnitSize(int home,Tile tile)=>tile.design==1 ? math.max(4,3+tile.level) : 2+(home%5<3?1:0);
+
         public void Execute()
         {
             MarketReport report = default;
@@ -42,7 +44,7 @@ namespace Haven
                 var q=Properties[home];
                 // A larger house site can hold multiple households. Enlarging
                 // the site must not merge existing accounts into a single family.
-                int slots=tile.design==1 ? math.max(4,3+tile.level) : 2+(home%5<3?1:0);
+                int slots=UnitSize(home,tile);
                 int form=tile.design*8+tile.income;
                 if(Edit || Settle || q.Anchor<=0 || q.Form!=form)
                     Revalue(home,tile,form,ref q);

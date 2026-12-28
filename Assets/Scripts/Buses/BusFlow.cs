@@ -69,7 +69,7 @@ namespace Haven
             float walked=0;
             for(int j=0;j<l.route.Length;j++){
                 var step=l.route[j];
-                int samples=step.edgeId!=0||step.enter!=step.exit||Curves.Curved(tiles[step.tile])?7:1;
+                int samples=step.edgeId!=0||step.enter!=step.exit||Curves.Curved(tiles[step.tile])||tiles[step.tile].Median!=0?7:1;
                 for(int s=j==0?0:1;s<=samples;s++){
                     float u=s/(float)samples;
                     SampleLeg(step,u,Lane,out var p,out _);

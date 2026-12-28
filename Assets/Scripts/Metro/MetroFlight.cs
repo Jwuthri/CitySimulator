@@ -35,6 +35,19 @@ namespace Haven
             }
             rate=0;localTime=8;
             var m=metro.Lines[0];
+            var track=m.track;
+            float prev=MetroProfile.Deck;
+            bool crossed=false;
+            for(float d=track.Station[1];d<=track.Station[2];d++){
+                float y=track.Rail(d,1).y;
+                Check(y<=prev+.001f&&prev-y<.3f,"discontinuous grade");
+                crossed|=y<0&&y>MetroProfile.Mouth;
+                prev=y;
+            }
+            Check(crossed&&prev==MetroProfile.Tunnel,"missing open cut");
+            int median=m.stops[1]+2;
+            Curves.Sample(tiles,median,1,1,.5f,1.74f,out var car,out _);
+            Check(Mathf.Abs(car.z-Curves.Center(tiles,median).z)>5.5f,"traffic in cutting");
             Frame(m.stops[1],106,20,66,7);
             yield return photo("Elevated");
             Check(Visible(true)>0 && Visible(false)==0,"street view must show only exposed coaches");

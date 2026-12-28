@@ -12,7 +12,7 @@ namespace Haven
         /// through one tile. Lane offset is measured to the right in metres.
         /// </summary>
         public static void Sample(Tile[] map,int tile,int incoming,int outgoing,float t,float lane,
-            out Vector3 world,out Vector3 heading)
+            out Vector3 world,out Vector3 heading,bool ridingBike=false)
         {
             incoming&=3;outgoing&=3;
             ref Tile road=ref map[tile];
@@ -35,7 +35,7 @@ namespace Haven
                 int b=Port(map,tile,outgoing,arc,out var p1,out var d1);
                 if(lane>4)
                 {
-                    float sidewalk=lane+1.12f;
+                    float sidewalk=CycleTracks.Active(road)?(ridingBike?CycleTracks.Offset:6.35f):lane+1.12f;
                     bool inner=a!=0 || Connected(map,tile,incoming^2) && Curved(map[tile+Offsets[incoming^2]]);
                     bool outer=b!=0 || Connected(map,tile,outgoing) && Curved(map[tile+Offsets[outgoing]]);
                     lane=LerpUnclamped(inner?sidewalk:lane,outer?sidewalk:lane,u);
@@ -67,15 +67,30 @@ namespace Haven
             }
             else
             {
+                float lateral=0;
                 if(road.Median!=0&&incoming==outgoing&&lane>0){
-                    float shift=Streets.Split(road.Median,incoming<2?u:1-u);
-                    lane=Lerp(lane,lane>4?7.64f:5.85f,shift);
+                    int mask=road.Median;
+                    float target=lane>4?7.64f:5.85f;
+                    float change=(mask>>1)-(mask&1);
+                    lateral=(target-lane)*change*(incoming<2?1:-1)*6*u*(1-u)/Grid.Size;
+                    lane=Lerp(lane,target,Streets.Split(mask,incoming<2?u:1-u));
                 }
-                if(lane>4 && incoming==outgoing && Streets.CurbDirection(map,tile)==incoming)
+                if(lane>4 && CycleTracks.Active(road)){
+                    // At each end, blend pedestrians back to an ordinary sidewalk
+                    // unless the adjacent tile also has a separate cycle track.
+                    if(!ridingBike){
+                        int a=tile-Offsets[incoming],b=tile+Offsets[outgoing];
+                        bool before=(uint)a<map.Length&&CycleTracks.Active(map[a]);
+                        bool after=(uint)b<map.Length&&CycleTracks.Active(map[b]);
+                        lane=Lerp(lane,6.35f,(before?1:SmoothStep(0,1,u*4))*(after?1:SmoothStep(0,1,(1-u)*4)));
+                    }
+                }
+                else if(lane>4 && incoming==outgoing && Streets.CurbDirection(map,tile)==incoming)
                     lane+=1.89f*SmoothStep(0,1,InverseLerp(0,.27f,Min(u,1-u)));
-                if(lane>4 && Streets.Intersection(Streets.Links(map,tile%Grid.N,tile/Grid.N)))
+                if(lane>4 && !CycleTracks.Active(road) && Streets.Intersection(Streets.Links(map,tile%Grid.N,tile/Grid.N)))
                     lane+=1.05f*Sin(u*PI);
                 Regular(incoming,outgoing,u,lane,out world,out heading);
+                if(lateral!=0)heading=(heading+Side(heading)*lateral).normalized;
                 world+=GridPoint(tile);
             }
             world.y=Streets.Surface;

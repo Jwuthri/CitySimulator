@@ -240,11 +240,11 @@ namespace Haven
         void OperationsPanel(float x,float y){
             var r=sim.Report(selected);
             bool medical=r.Kind==Kind.Clinic,school=r.Kind==Kind.School;
-            bool shop=r.Kind==Kind.Shops||r.Kind==Kind.Industry;
+            bool shop=Catalog.Business(r.Kind);
             Card(R(x,y,351,580));
             Txt(R(x+22,y+13,265,37),medical?"Hospital operations":school?"School operations":shop?"Business operations":"Workforce",18,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
-            if(shop&&Button(R(x+211,y+15,81,34),"Supply",reportPeriod==4))reportPeriod=4;
+            if(shop&&Button(R(x+211,y+15,81,34),r.Kind==Kind.Offices?"Terms":"Supply",reportPeriod==4))reportPeriod=4;
             x+=22;y+=63;
             if(Button(R(x,y,77,34),"Plan",reportPeriod==0))reportPeriod=0;
             if(Button(R(x+83,y,62,34),"Day",reportPeriod==1))reportPeriod=1;
@@ -290,11 +290,16 @@ namespace Haven
                     Stat("Graduates",a.Graduates.ToString("N0"));
                 }else if(shop){
                     if(reportPeriod==0){
-                        Stat("Stock after sales",r.ClosingStock.ToString("N0"));
-                        Stat("Inventory delivered",r.Delivered.ToString("N0"));
+                        if(r.Kind==Kind.Offices){
+                            Stat("Clients seeking service",r.Demand.ToString("N0"));
+                            Stat("Service capacity",r.ServiceLimit.ToString("N0"));
+                        }else{
+                            Stat("Stock after sales",r.ClosingStock.ToString("N0"));
+                            Stat("Inventory delivered",r.Delivered.ToString("N0"));
+                        }
                         Stat(r.Bankrupt?"Bankrupt until":"Cash balance",r.Bankrupt?"Day "+r.ClosedUntil:"$"+r.Capital.ToString("N0"),r.Bankrupt?Rose:Mint);
                     }
-                    Stat(r.Kind==Kind.Shops?"Customers":"Orders filled",a.Customers.ToString("N0"));
+                    Stat(r.Kind==Kind.Shops?"Customers":r.Kind==Kind.Offices?"Clients":"Orders filled",a.Customers.ToString("N0"));
                     Stat("Revenue","$"+a.Revenue.ToString("N0"));
                     Stat("Profit","$"+a.Profit.ToString("N0"),a.Profit<0?Rose:Mint);
                 }

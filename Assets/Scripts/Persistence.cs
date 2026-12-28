@@ -133,7 +133,8 @@ namespace Haven
                 // Secondary cells store the address plus one. Migrate their
                 // row stride just like a home, workplace or transit stop.
                 if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
-                if(seen[i] || (uint)t.kind>10 || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
+                if(seen[i] || t.kind>Kind.Offices || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
+                    t.kind==Kind.Offices && !Catalog.Offered(t.kind,t.design) ||
                     (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>16)throw new InvalidDataException("Invalid parcel");
                 if(t.curveTo>0){
                     t.curveA=Lot(t.curveA);t.curveB=Lot(t.curveB);t.curveC=Lot(t.curveC);

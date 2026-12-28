@@ -12,10 +12,56 @@ namespace Haven
             if(!condition)throw new InvalidOperationException("Haven finance check failed. "+label);
         }
 
+        static void CheckMoving()
+        {
+            const int n=16,from=7*n+3,to=7*n+8,job=7*n+11;
+            var map=new Tile[n*n];
+            for(int x=2;x<=12;x++)map[8*n+x].kind=Kind.Road;
+            map[from]=new Tile{kind=Kind.Homes,mapped=true,level=2,people=4,income=2};
+            map[to]=new Tile{kind=Kind.Homes,mapped=true,level=2,people=1,income=2};
+            map[job]=new Tile{kind=Kind.Shops,mapped=true,level=3};
+            var list=new CitizenRecord[5];
+            for(int i=0;i<list.Length;i++)
+                list[i]=new CitizenRecord{Id=i+1,Home=i<4?from:to,Work=job,BirthDay=-31*360,Health=90,Leisure=90};
+            using var draft=new CitySim(map,n,new CityState{Day=9,Citizens=list});
+            var state=draft.CaptureState();
+            state.Accounts[0].Tenure=2;
+            state.Accounts[0].Savings=state.Accounts[0].Debt=state.Accounts[0].Mortgage=0;
+            state.Accounts[0].Arrears=180;
+            state.Accounts[1].Savings=10230;
+            state.Accounts[2].Savings=24440;
+            using var city=new CitySim((Tile[])map.Clone(),n,state);
+            Household At(CitySim sim,int id){
+                if(!sim.TryCitizen(id,out var c)||!sim.TryHousehold(c,out var h))throw new InvalidOperationException("Missing mover "+id);
+                return h;
+            }
+            var offers=new MoveOffer[4];
+            Check(At(city,2).Homeless&&city.FindVacancies(2,offers)==1&&offers[0].Destination==to,"Rehousing offer");
+            var outdated=offers[0];outdated.Rent++;
+            Check(!city.Relocate(2,outdated)&&At(city,2).Home==from,"Reject stale lease");
+            Check(city.Relocate(2,offers[0])&&!city.Relocate(2,offers[0]),"One lease only");
+            for(int i=1;i<=3;i++)
+                Check(city.TryCitizen(i,out var c)&&c.Home==to&&c.Work==job&&At(city,i).Id==1,"Family and job continuity");
+            var tenant=At(city,2);
+            Check(!tenant.Homeless && tenant.MonthsLeft==12 && tenant.Arrears==180 && tenant.Savings==0 &&
+                city.Stats.Population==5&&city.Market.Homeless==0,"Displaced household moved without a fee");
+            Check(At(city,4).FirstSlot==0&&At(city,4).Savings==10230&&At(city,5).FirstSlot==3&&At(city,5).Savings==24440,"Neighbors kept accounts");
+            var save=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
+            using var replay=new CitySim((Tile[])city.Tiles.Clone(),n,save);
+            Check(At(replay,1).Home==to&&At(replay,3).Id==tenant.Id&&At(replay,5).Savings==24440,"Move survives reload");
+            save.Accounts[1].Savings=12000;
+            save.Accounts[1].Tenure=1;save.Accounts[1].Debt=5000;
+            using var owner=new CitySim((Tile[])city.Tiles.Clone(),n,save);
+            Check(owner.FindVacancies(2,offers,true)==1&&offers[0].Proceeds>0&&owner.Relocate(2,offers[0]),"Equity funded move");
+            Check(At(owner,1).Home==from&&At(owner,1).Savings==offers[0].Cash&&!At(owner,1).Owner&&At(owner,1).Debt==0,"Sale and loan settlement");
+            Debug.Log("Move checks passed. Vacancy, offer validation, displacement, owner sale, jobs, neighbors and save replay.");
+        }
+
         [MenuItem("Tidehaven/Verify housing market")]
         public static void Run()
         {
             TreasuryChecks();
+            CheckMoving();
             CitySim.CheckHousingTerms();
             const int n=32;
             int At(int x,int y)=>x+n*y;

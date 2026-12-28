@@ -24,7 +24,7 @@ namespace Haven
         internal int IndexStreetTrips(ref NativeArray<ulong> masks,bool hasParking){
             int words=(living+63)/64;
             if(words==0)return 0;
-            int needed=words*(StreetScheduleJob.Periods+1);
+            int needed=words*(StreetScheduleJob.Periods+2);
             if(!masks.IsCreated||masks.Length<needed){
                 if(masks.IsCreated)masks.Dispose();
                 masks=new NativeArray<ulong>(math.ceilpow2(needed),Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
@@ -46,7 +46,7 @@ namespace Haven
         public int count,words;
         public bool hasParking;
         // One column per group of 64 residents. Each iteration owns the
-        // same word in every half-hour row and in the optional driver row.
+        // same word in the half-hour, optional parking and taxi rows.
         [NativeDisableParallelForRestriction] public NativeArray<ulong> masks;
 
         // Each bit represents a half-hour in which a person could be on
@@ -62,7 +62,7 @@ namespace Haven
         public void Execute(int word){
             for(int b=0;b<Periods;b++)masks[b*words+word]=0;
             int start=word*64,end=math.min(count,start+64);
-            ulong drivers=0;
+            ulong drivers=0,taxis=0;
             for(int i=start;i<end;i++){
                 var c=people[i];
                 ulong resident=1UL<<(i-start);
@@ -71,12 +71,14 @@ namespace Haven
                 if(fan.mode!=0)bits|=Range(fan.Depart,fan.arrive)|Range(fan.leave,fan.Return);
                 if(c.Commute!=0&&c.Daytime!=c.Home){
                     if(hasParking&&c.Travel==TravelMode.Car)drivers|=resident;
+                    if(c.Travel==TravelMode.Taxi&&(uint)c.Daytime<Grid.Count&&(uint)c.Home<Grid.Count)taxis|=resident;
                     bits|=Range(c.Visit.Emergency?c.Visit.Dispatch:c.RoadArrival-c.Outbound,c.RoadArrival);
                     bits|=Range(c.RoadDeparture,c.RoadDeparture+c.ReturnTime);
                 }
                 for(;bits!=0;bits&=bits-1)masks[math.tzcnt(bits)*words+word]|=resident;
             }
             if(hasParking)masks[Periods*words+word]=drivers;
+            masks[(Periods+1)*words+word]=taxis;
         }
     }
 
@@ -226,6 +228,8 @@ namespace Haven
             readonly Passengers riders;
             readonly ParkingBook parking;
             ParkingVisit origin,destination;
+            TaxiFare fare;
+            int pickup;
             bool booked;
             readonly RideSpan[] rides=new RideSpan[RideSpan.Limit];
             public Journey(Passengers riders,ParkingBook parking){this.riders=riders;this.parking=parking;}
@@ -237,7 +241,7 @@ namespace Haven
             {
                 address=c.Daytime;id=c.Id;member=slot;home=c.Home;returning=back;
                 meters.Clear();length=0;drive.live=false;driveCost.Clear();resume=0;
-                outing=next;
+                outing=next;fare=default;pickup=0;
                 if(outing.Valid){
                     origin=destination=null;booked=false;
                     int from=back?outing.Lot:home,to=back?home:outing.Lot;
@@ -248,6 +252,11 @@ namespace Haven
                     destination=c.Travel==TravelMode.Car?parking.Stay(id,back):null;
                     if(!owner.route(c,back,path,rides))return;
                     booked=rides[0].board>=0;
+                    if(c.Travel==TravelMode.Taxi){
+                        fare=owner.taxiDesk.Booking(c.Id,back);
+                        if(fare.Number!=0 && owner.TaxiApproach!=null)
+                            pickup=owner.TaxiApproach(fare.PreviousLot,back?c.Daytime:home,path);
+                    }
                 }
                 if(booked)for(int i=0;i<c.LegCount;i++){
                     ref var leg=ref rides[i];
@@ -356,7 +365,20 @@ namespace Haven
                 // Spend spare timetable time at the endpoints. A short walk
                 // with a long departure window needn't be a slow shuffle.
                 // Use a stable share per resident so departures stay staggered.
-                if(!booked && !c.Visit.Emergency && speed>.001f){
+                if(fare.Number>0&&drive){
+                    // Both legs share one physical body and one cumulative
+                    // distance. The driver holds the curb briefly at pickup.
+                    float total=driveCost[driveCost.Count-1];
+                    float stop=driveCost[pickup]/total;
+                    bool empty=minute<fare.Pickup;
+                    float begin=empty?fare.Dispatched:fare.Pickup;
+                    float end=empty?Max(begin+.01f,fare.Pickup-.12f):fare.Arrival;
+                    float fraction=InverseLerp(begin,end,minute);
+                    float a=empty?0:stop,b=empty?stop:1;
+                    d=length*Lerp(a,b,fraction);
+                    speed=minute<=begin||minute>=end?0:length*(b-a)/(60*(end-begin));
+                    if(minute<fare.Dispatched)resumeMinute=fare.Dispatched;
+                }else if(!booked && !c.Visit.Emergency && speed>.001f){
                     float cruise=drive?3.6f:onFoot;
                     float fraction=Clamp(speed/cruise,drive?.065f:.04f,1f);
                     float start=(1-fraction)*(.15f+.7f*(Geo.Hash((uint)id)%101)/100f);
@@ -408,11 +430,13 @@ namespace Haven
                     Kind=riding?StreetKind.Passenger:!outing.Valid&&c.MotorTrip?StreetKind.Driver:StreetKind.Walker,
                     Id=id,Home=home,Slot=member,Key=id,Style=StreetActor.Look(c),Line=booked?ServiceId.Line(ticket.network)-1:outing.Valid?-1:c.Line-1,
                     Bicycle=!outing.Valid&&c.Travel==TravelMode.Bicycle,Taxi=!outing.Valid&&c.Travel==TravelMode.Taxi,
+                    TaxiNumber=fare.Number,TaxiEmpty=fare.Number>0&&minute<fare.Pickup,
+                    TaxiPickup=fare.Pickup,TaxiDispatch=fare.Dispatched,
                     Ambulance=c.Visit.Emergency && minute<c.StartMinute,
                     Model=c.Travel==TravelMode.Taxi?4:origin!=null||destination!=null?ParkingBook.Model(id):(int)(Geo.Hash((uint)id+839u)%TransitModels.Pedestrian),
                     Tile=Index(Clamp(RoundToInt(p.x/Size),0,N-1),Clamp(RoundToInt(p.z/Size),0,N-1)),
                     Phase=phase,Network=booked?ticket.network:-1,SeatNumber=booked?ticket.seat+1:0,
-                    VehicleIndex=booked?ticket.vehicle:-1,Load=riding?riders.lines[ticket.network].load[ticket.vehicle]:0,
+                    VehicleIndex=booked?ticket.vehicle:-1,Load=riding?riders.lines[ticket.network].load[ticket.vehicle]:fare.Number>0&&minute>=fare.Pickup?1:0,
                     Position=p,Forward=dir.normalized,Speed=speed,ResumeMinute=resumeMinute,RouteMeter=d
                 };
                 if(origin!=null && minute<origin.Clear)origin.Sample(minute,false,path[0],ref actor,out gait);
@@ -472,6 +496,7 @@ namespace Haven
             sim.RequestFanParking(Parking);
             if(!hasParking)sim.ConfirmFans(Parking);
             periodWords=sim.IndexStreetTrips(ref periodMasks,hasParking);
+            sim.DispatchTaxis(taxiDesk,periodMasks,periodWords);
             if(!hasParking)return;
             int first=StreetScheduleJob.Periods*periodWords;
             for(int word=0;word<periodWords;word++)
@@ -849,6 +874,7 @@ namespace Haven
             if(beams)UnityEngine.Object.Destroy(beams);
             if(footprint)UnityEngine.Object.Destroy(footprint);
             if(periodMasks.IsCreated)periodMasks.Dispose();
+            taxiDesk.Dispose();
             candidates.Dispose();
             lights?.Dispose();
             boats.Dispose();

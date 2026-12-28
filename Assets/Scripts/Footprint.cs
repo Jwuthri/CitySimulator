@@ -79,7 +79,7 @@ namespace Haven
                 return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;
             if(k==Kind.Homes)return design>=3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;
             if(k==Kind.Industry)return design==3?new Vector2Int(3,2):design==2?new Vector2Int(2,2):Vector2Int.one;
-            if(k==Kind.Shops)return design==3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;
+            if(k==Kind.Shops||k==Kind.Offices)return design==3?new Vector2Int(2,2):design==2?new Vector2Int(2,1):Vector2Int.one;
             if(k==Kind.Power && design==1)return new Vector2Int(2,1);
             return design==3?new Vector2Int(2,2):Vector2Int.one;
         }

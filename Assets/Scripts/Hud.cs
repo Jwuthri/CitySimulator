@@ -7,7 +7,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         static Color32 Solid(int hex, byte alpha=255)=>Geo.C(hex,alpha);
-        static readonly int[] Colors={0x74efde,0xdde9ef,0x78d69a,0x6bbaff,0xffc468,0x8ad78a,0xffd366,0x62d7fe,0xbbafff,0xff858a,0xff9374,0x8de2f2};
+        static readonly int[] Colors={0x74efde,0xdde9ef,0x78d69a,0x6bbaff,0xffc468,0x8ad78a,0xffd366,0x62d7fe,0xbbafff,0xff858a,0xff9374,0xc8a6ff};
         static Color32 Palette(int index,byte alpha=255)=>Solid(Colors[index],alpha);
         static string Signed(int val)=>(val>0?"+":"")+val.ToString("N0");
         static readonly Color32 Ink=Solid(0x171c23,244),Soft=Solid(0x303740),Muted=Solid(0xbac1c8),
@@ -18,14 +18,15 @@ namespace Haven
             "Select a lot to inspect it. Drag to pan.",
             "Drag a road. Hold Shift to flip the bend. Bridges cost 5×.",
             "Drag to zone homes within two lots of a street.",
-            "Drag to zone stores and offices where people live.",
+            "Drag to zone shops where people live.",
             "Drag to zone workshops. Leave a buffer around homes.",
             "Place four City parks in a 2 × 2 square for a fairground.",
             "Connect a power plant to the street network.",
             "Connect a water facility to the street network.",
             "Provide schools near family housing.",
             "Provide local health care.",
-            "Drag over lots to clear them. Undo with ⌘Z."
+            "Drag over lots to clear them. Undo with ⌘Z.",
+            "Drag to zone office jobs near housing."
         };
         Font normal,bold;
         GUIStyle label;
@@ -162,9 +163,9 @@ namespace Haven
                 else if(tourPlan!=null)FloorSheet();
                 else if(panel!=Panel.None)Sidebar();
                 if(ChooseType&&panel!=Panel.Layers)Picker();
-                if((tool==1||tool==11)&&panel==Panel.None)RoadPicker();
+                if((tool==1||tool==CurveTool)&&panel==Panel.None)RoadPicker();
                 if((tool!=0||panel==Panel.Buses||panel==Panel.Metro)&&hover>=0&&!OverHud(Input.mousePosition)){
-                    string hint=SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==11&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
+                    string hint=SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
                     bool train=panel==Panel.Metro&&pointedTrain>=0;
                     if(train)hint="Inspect M"+(pointedTrain+1)+"   /   Shift to edit station";
                     float tw=Max(92,hint.Length*8.1f+25);
@@ -265,15 +266,15 @@ namespace Haven
         float ClockWidth=>StreetZoom?298:210;
         // Single-entry groups act immediately. The others open a second row.
         static readonly int[][] DockGroups={
-            new[]{0},new[]{1,11,12},new[]{2,3,4,5},new[]{6,7,8,9},new[]{10}
+            new[]{0},new[]{1,CurveTool,12},new[]{2,3,(int)Kind.Offices,4,5},new[]{6,7,8,9},new[]{10}
         };
         static readonly string[] DockTitles={"Inspect","Roads","Zoning","Services","Demolish"};
         static readonly int[] DockIcons={0,1,21,7,10};
         static readonly Color32 Selected=Solid(0x29443f,250);
-        static readonly Color32[] ZoneTints={Mint,Solid(0x65bffa),Solid(0xffc75f),Solid(0x89da86)};
+        static readonly Color32[] ZoneTints={Mint,Solid(0x65bffa),Solid(0xc8a6ff),Solid(0xffc75f),Solid(0x89da86)};
         int dockMenu=-1;
 
-        static int ToolIcon(int i)=>i==11?32:i==12?42:i;
+        static int ToolIcon(int i)=>i==CurveTool?32:i==12?42:i;
         bool DockKey(Rect r,int icon,string title,bool active,string hint,bool sub=false,int zone=-1){
             if(active||r.Contains(mouseUI))Fill(r,active?Gold:Soft,6);
             Color tint=active?Ink:White;
@@ -295,16 +296,16 @@ namespace Haven
         bool resurface;
         void RoadPicker(){
             float x=38,y=150;
-            Card(R(x-16,y-14,378,388));
+            Card(R(x-16,y-14,378,431));
             Txt(R(x,y,280,34),"Road type",20,White,true);
             if(Sym(R(x+308,y,36,34),24,"Cancel construction")){PickTool(0);return;}
             if(Button(R(x,y+44,110,34),"Straight",tool==1&&!resurface))PickTool(1);
-            if(Button(R(x+118,y+44,110,34),"Curve",tool==11))PickTool(11);
+            if(Button(R(x+118,y+44,110,34),"Curve",tool==CurveTool))PickTool(CurveTool);
             if(Button(R(x+236,y+44,110,34),"Replace",resurface)){PickTool(1);resurface=true;}
             Txt(R(x+64,y+85,105,20),"SURFACE",11,Muted,true);
             Txt(R(x+159,y+85,82,20),"CAPACITY",11,Muted,true,1);
             Txt(R(x+245,y+85,85,20),"PER TILE",11,Muted,true,2);
-            for(int row=0;row<5;row++){
+            for(int row=0;row<6;row++){
                 int d=row==0?1:row==1?2:row==2?0:row;
                 var r=R(x,y+110+row*43,346,39);
                 bool active=design[1]==d;
@@ -317,9 +318,13 @@ namespace Haven
                 Txt(R(x+64,r.y,110,39),Catalog.Choice(Kind.Road,d),15,active?Mint:White,true);
                 Txt(R(x+169,r.y,62,39),Catalog.RoadFlow(d)+"%",14,active?Mint:Muted,true,1);
                 Txt(R(x+245,r.y,85,39),"$"+Catalog.RoadCost(d),15,Gold,true,2);
-                if(Action(r,"Capacity compared with a standard street")){design[1]=d;Preview();}
+                if(d==5){
+                    Fill(R(x+8,r.y+8,46,5),Mint);
+                    Fill(R(x+8,r.y+26,46,5),Mint);
+                }
+                if(Action(r,d==5?"Two protected bike lanes replace curb parking":"Capacity compared with a standard street")){design[1]=d;Preview();}
             }
-            Txt(R(x,y+330,346,30),"$"+Catalog.FullUpkeep(Choice())+" upkeep per tile each month   ·   Bridges cost 5×",13,Muted);
+            Txt(R(x,y+373,346,30),"$"+Catalog.FullUpkeep(Choice())+" upkeep per tile each month   ·   Bridges cost 5×",13,Muted);
         }
         void Dock(){
             float x=W/2-290,y=H-82;
@@ -346,7 +351,7 @@ namespace Haven
                 Card(R(left-6,y-92,width+12,80),17);
                 for(int j=0;j<items.Length;j++){
                     int i=items[j];
-                    string hint=i==12?"Public parking lots and garages":Names[i]+"  ["+(i==11?"R":i.ToString())+"]"+(i==1||i==11?"    $"+Catalog.RoadCost(design[1])+" per lot":"");
+                    string hint=i==12?"Public parking lots and garages":Names[i]+"  ["+(i==CurveTool?"R":i==(int)Kind.Offices?"Shift+3":i.ToString())+"]"+(i==1||i==CurveTool?"    $"+Catalog.RoadCost(design[1])+" per lot":"");
                     if(j>0)Fill(R(left+84*j,y-77,1,37),Line);
                     if(DockKey(R(left+84*j+1,y-87,82,70),ToolIcon(i),i==1?"Straight":Names[i],tool==i,hint,true,dockMenu==2?j:-1))
                         PickTool(tool==i?0:i);
@@ -356,26 +361,74 @@ namespace Haven
             if(layer!=Layer.Natural && tool==0 && housingLayer==0 && detail<0){
                 LayerLegend(y);
             }else if(tool!=0){
-                string msg=tool==1&&resurface?"Drag over your roads to replace the surface and change capacity":tool==11?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":RowLots?"Drag along a street to place a row of equal lots":brushNext?"Choose a site  ·  Paint the plan  ·  Confirm to buy":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
+                string msg=tool==1&&resurface?"Drag over your roads to replace the surface and change capacity":tool==CurveTool?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":RowLots?"Drag along a street to place a row of equal lots":brushNext?"Choose a site  ·  Paint the plan  ·  Confirm to buy":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
                 float w=Min(680,msg.Length*7.5f+44);
                 var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,10);Txt(r,msg,13,White,true,1);
             }
         }
+        bool demandPinned;
         void Demand(){
-            float x=W-258,y=H-122;
-            var bounds=R(x,y,236,100);
-            Card(bounds);
-            Txt(R(x+16,y+8,194,18),"ZONE DEMAND",11,Muted,true);
+            if(panel!=Panel.None && panel!=Panel.Layers)return;
             var s=sim.Stats;
-            for(int i=0;i<3;i++){
-                int v=i==0?s.ResidentialDemand:i==1?s.CommercialDemand:s.IndustrialDemand;
-                float yy=y+38+i*22;
-                Txt(R(x+16,yy-10,62,20),Names[i+2],12,White);
-                Fill(R(x+81,yy-2,94,4),Soft,2);
-                if(v>0)Fill(R(x+81,yy-2,v*.94f,4),ZoneTints[i],2);
-                Txt(R(x+180,yy-10,40,20),v+"%",12,White,true,2);
+            float x=W-382,y=H-126;
+            var bounds=R(x,y,360,104);
+            bool hot=bounds.Contains(mouseUI);
+            bool show=(hot||demandPinned) && dockMenu<0 && panel==Panel.None;
+            LotCard(bounds);
+            Txt(R(x+15,y+6,156,23),"ZONE DEMAND",11,Muted,true);
+            Txt(R(x+174,y+6,170,23),demandPinned?"Hide groups":"View 9 groups",12,show?Gold:Mint,true,2);
+            var kinds=DockGroups[2];
+            for(int i=0;i<4;i++){
+                float left=x+15+85*i;
+                int value=i==0?s.ResidentialDemand:i==1?s.CommercialDemand:i==2?s.OfficeDemand:s.IndustrialDemand;
+                var tint=ZoneTints[i];
+                Icon(kinds[i],left+9,y+44,17,tint);
+                Txt(R(left+22,y+31,57,26),Names[kinds[i]],12,White,true);
+                Txt(R(left,y+54,74,27),value+"%",18,tint,true);
+                Fill(R(left,y+86,74,5),Recess,3);
+                if(value>0)Fill(R(left,y+86,74*value/100f,5),tint,3);
             }
-            if(Action(bounds,"Higher demand encourages construction"))Open(Panel.Census);
+            if(Action(bounds)){
+                if(panel==Panel.Layers)Open(Panel.Census);
+                else demandPinned=!demandPinned;
+                return;
+            }
+            if(!show)return;
+            // Leave the live site, model picker, and camera controls accessible.
+            x=UsesShelf?22:W-443;y=H-516;
+            LotCard(R(x,y,360,378));
+            Txt(R(x+16,y+10,214,31),"Demand by group",17,White,true);
+            if(LotTab(R(x+245,y+10,97,30),"City stats")){Open(Panel.Census);return;}
+            Txt(R(x+16,y+43,182,22),"Citywide",12,Muted,true);
+            Txt(R(x+181,y+43,84,22),"Demand",12,Muted,true,2);
+            Txt(R(x+263,y+43,79,22),"Daily Δ",12,Muted,true,2);
+            var now=s.Demand;var was=sim.PreviousDemand;
+            float row=y+69;
+            void Group(int index,string name,int value,int previous,bool first=false){
+                var tint=ZoneTints[index];
+                if(first){
+                    Fill(R(x+16,row,326,1),Line);
+                    Icon(kinds[index],x+25,row+16,17,tint);
+                    Txt(R(x+41,row,72,32),Names[kinds[index]],13,tint,true);
+                }
+                Txt(R(x+118,row,77,32),name,13,White);
+                Fill(R(x+198,row+15,31,4),Recess,2);
+                if(value>0)Fill(R(x+198,row+15,31*value/100f,4),tint,2);
+                Txt(R(x+229,row,51,32),value+"%",14,White,true,2);
+                int delta=value-previous;
+                Txt(R(x+284,row,54,32),delta==0?"–":Signed(delta),14,delta>0?Mint:delta<0?Rose:Muted,true,2);
+                row+=30;
+            }
+            Group(0,"Low",now.Homes.x,was.Homes.x,true);
+            Group(0,"Middle",now.Homes.y,was.Homes.y);
+            Group(0,"High",now.Homes.z,was.Homes.z);
+            Group(1,"Basic",now.Shops.x,was.Shops.x,true);
+            Group(1,"Advanced",now.Shops.y,was.Shops.y);
+            Group(2,"Basic",now.Offices.x,was.Offices.x,true);
+            Group(2,"Advanced",now.Offices.y,was.Offices.y);
+            Group(3,"Basic",now.Industry.x,was.Industry.x,true);
+            Group(3,"Advanced",now.Industry.y,was.Industry.y);
+            Txt(R(x+16,row+4,329,24),"Permits use local demand. Daily change in points.",12,Muted);
         }
         void Navigation(){
             float x=22,y=H-134;
@@ -408,7 +461,7 @@ namespace Haven
             Fill(R(x+9,H-112,27,1),Line);
             if(Sym(R(x+4,H-110,37,40),21,"Map layers  /  Tab",panel==Panel.Layers||layer!=Layer.Natural))Open(Panel.Layers);
             if(Sym(R(x+4,H-68,37,40),26,"Undo construction  /  Ctrl or Cmd + Z"))UndoEdit();
-            if(panel!=Panel.None && panel!=Panel.Layers)return;
+            if(UsesShelf || panel!=Panel.None && panel!=Panel.Layers)return;
             x=W-69;y=H-340;
             Card(R(x,y,47,191),17);
             var pivot=new Vector3(x+23.5f,y+28,0);
@@ -541,7 +594,7 @@ namespace Haven
                 else Row("Lot",(selected%Grid.N+1)+"  /  "+(selected/Grid.N+1));
                 if(t.mapped&&RealRegion.Active&&view.heights[selected]>0)Row("Mapped height",RoundToInt(view.heights[selected])+" m",Gold);
                 else if(t.wings.Custom)Row("Design",t.wings.Count+(t.wings.Count==1?" wing":" wings")+"  ·  "+t.wings.Tallest+(t.wings.Tallest==1?" floor":" floors"),Gold);
-                else if((int)t.kind>=2&&!IsLandmark(selected))Row("Design",Catalog.Choice(t.kind,t.design)+(Grid.Zoned(t.kind)?"  ·  "+Catalog.Tier(t.kind,t.income):""),Gold);
+                else if((int)t.kind>=2&&!IsLandmark(selected))Row("Design",Catalog.Choice(t.kind,t.design)+(Grid.Zoned(t.kind)?"  ·  "+Catalog.AllowedTiers(t):""),Gold);
                 if(t.build>0){
                     Row(Catalog.Phase(t),t.build+" days left",Gold);
                     Fill(R(x,y,306,6),Soft,3);Fill(R(x,y,Max(2,3.06f*Catalog.Progress(t)),6),Gold,3);y+=17;
@@ -555,7 +608,7 @@ namespace Haven
                 else if(t.kind!=Kind.Empty)Row("Monthly upkeep","$"+Catalog.Upkeep(t));
                 if(Catalog.Mixed(t)&&t.build==0&&t.level>0)Row("Retail jobs",t.jobs+" / "+Catalog.JobCapacity(t),Gold);
                 else if(t.kind==Kind.Homes&&t.level>0&&t.build==0)Row("Value per home",Money(sim.Property(selected).Price),Gold);
-                else if(t.kind>=Kind.Park)Row("Monthly upkeep","$"+Catalog.Upkeep(t));
+                else if(Catalog.Civic(t))Row("Monthly upkeep","$"+Catalog.Upkeep(t));
                 else Row("Land value",t.value+" / 100");
                 if(Catalog.Civic(t)&&t.build==0){
                     Row("Staff hired",t.jobs+" / "+Catalog.JobCapacity(t),Mint);

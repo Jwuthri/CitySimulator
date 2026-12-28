@@ -32,6 +32,7 @@ SubShader {
         sampler2D _LawnMap;
         sampler2D _StreetLight;
         float _Floodlight;
+        float _MetroLighting;
         #include "Follow.cginc"
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
@@ -62,6 +63,14 @@ SubShader {
             o.pos=mul(UNITY_MATRIX_VP,float4(o.wp,1));
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
+            // Project each end of a pitched coach onto its rail. The nose
+            // enters shade before the tail, in either direction of travel.
+            if(_MetroLighting>.5){
+                float rail=unity_ObjectToWorld._m13+unity_ObjectToWorld._m12*v.vertex.z;
+                half sunlit=smoothstep(-4.3,-.45,rail);
+                o.tint.rgb*=lerp(.035h,1.h,sunlit);
+                o.tint.a*=lerp(.085h,1.h,sunlit);
+            }
             #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
             half finish=round(v.color.a*255);
             o.finish=(finish==2 || finish==3)?finish:0;

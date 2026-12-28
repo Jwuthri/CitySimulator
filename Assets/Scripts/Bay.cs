@@ -189,6 +189,12 @@ namespace Haven
                 }
             }
             Curves.Seed(map);
+            // Starter corridors around the central market. Save files retain the
+            // street types chosen by their players.
+            for(int x=41;x<=61;x++)for(int z=54;z<=62;z++){
+                int i=Index(x,z);
+                if((z==58||x==51||x==56)&&map[i].kind==Kind.Road&&!Curves.Curved(map[i]))map[i].design=5;
+            }
             return map;
         }
     }

@@ -13,6 +13,7 @@ namespace Haven
         internal readonly Geo opening=new Geo();
         internal MetroSurface(Material city,int count){
             outside=new Material(city){renderQueue=2470};
+            outside.SetFloat("_MetroLighting",1);
             cuts=new Mesh[count];
         }
         internal void Bake(int line){

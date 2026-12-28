@@ -27,7 +27,7 @@ namespace Haven
         {
             Tile t = Tiles[id];
             Network district = networks[t.group];
-            demand = district.Demand(t.kind, State.Rates.For(t));
+            demand = district.Demand.For(t);
             return CheckPermit(t, t.age, district, demand);
         }
 

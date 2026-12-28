@@ -17,7 +17,7 @@ namespace Haven
             }
             if(t.kind==Kind.Clinic)return (t.design==1?2:t.design==3?7:4)+t.quality;
             if(t.kind==Kind.School)return (t.design==3?4:2)+t.quality;
-            return t.kind==Kind.Industry?1:Max(1,t.level)+(t.design>=2?2:0)+(t.design==3?2:0);
+            return t.kind==Kind.Industry?1:Max(1,t.level)+(t.design>=2 || t.kind==Kind.Offices?2:0)+(t.design==3?2:0);
         }
     }
     internal readonly partial struct Lot

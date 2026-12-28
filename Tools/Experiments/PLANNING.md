@@ -2,6 +2,10 @@
 
 Open [Control center](http://127.0.0.1:8765/control) while [ParisTransit.command](ParisTransit.command) is running. This is a local planning experiment on the regional Python simulator. It reads the deployed timetable and synthetic commute requests. The Unity city, GTFS source and saved commuter choices remain unchanged.
 
+## Follow-up on the €348M plan
+
+Open [Costs & reinvestment](http://127.0.0.1:8765/investment) to price the nine projects, compare extensions and inspect held-out service days. [Cost model and worked recommendation](INVESTMENT.md) explains the sources, search limits and reproduction steps. The original search below retains its illustrative allowances for comparability.
+
 ## Worked €500M search
 
 [Open the saved interactive replay](../../Build/Research/idfm/planning/20261227-223336-e41d47/report.html). The six-round experiment used seed 412, four parallel workers, 49 candidate investments and 3,570,840 represented journeys on the reference weekday. The 138 paired comparisons include 72 search runs, 39 tests for three finalists, 11 individual removal tests and 16 tests for a cheaper alternative.

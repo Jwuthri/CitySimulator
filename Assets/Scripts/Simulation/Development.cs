@@ -131,7 +131,7 @@ namespace Haven
         void Develop(ref Parcel p, ref Tile t, Network net)
         {
             p.Age++;
-            int demand = net.Demand(t.kind, Rates.For(t));
+            int demand = net.Demand.For(t);
             bool supplied = t.connected && t.power && t.water;
             bool room = net.Generation > net.PowerLoad && net.Supply > net.WaterLoad;
             // Independent by tile and date, invariant to worker count and chunk order.
@@ -193,6 +193,7 @@ namespace Haven
         public void Execute()
         {
             CityStats stats = default;
+            Network city = default;
             int lots = 0;
             // Inherited lots do not change occupancy or level. Reuse a census
             // only while every zoned lot is fixed and every project is complete.
@@ -240,6 +241,7 @@ namespace Haven
                     site.BaseMood = t.mood;
                     Sites[i] = site;
                     stats.Population += t.people;
+                    city.AddHomes(t);
                     stats.Homes += math.max(capacity, t.people);
                     if (t.health) stats.HealthCoverage += t.people;
                     if (t.park) stats.ParkCoverage += t.people;
@@ -248,8 +250,7 @@ namespace Haven
                 if (t.power && t.water && (t.kind != Kind.Homes || Catalog.Mixed(t)))
                 {
                     net.EmployerCount++;
-                    if (t.kind == Kind.Industry) stats.IndustrialJobs += capacity;
-                    else stats.CommercialJobs += Catalog.JobCapacity(t);
+                    city.AddJobs(t,Catalog.JobCapacity(t));
                 }
                 Networks[t.group] = net;
             }
@@ -265,7 +266,10 @@ namespace Haven
                 net.EmployerCount = 0;
                 Networks[id] = net;
             }
-            stats.Jobs = stats.CivicJobs + stats.CommercialJobs + stats.IndustrialJobs;
+            stats.CommercialJobs=city.Shops;
+            stats.OfficeJobs=city.Offices;
+            stats.IndustrialJobs=city.Industry;
+            stats.Jobs=stats.CivicJobs+city.Jobs;
             stats.LandValue /= math.max(1, lots);
             stats.Pollution /= math.max(1, lots);
             stats.ParkCoverage = 100 * stats.ParkCoverage / math.max(1, stats.Population);
@@ -274,13 +278,11 @@ namespace Haven
             stats.TransitCost = 135 + stats.Population / 6;
             stats.Policies = (TransitPass ? stats.TransitCost : 0) + (Filters ? stats.FilterCost : 0) + (Outreach ? stats.OutreachCost : 0);
             stats.Expenses += stats.Policies;
-            Network city = new Network
-            {
-                Population = stats.Population, Shops = stats.CommercialJobs, Industry = stats.IndustrialJobs
-            };
-            stats.ResidentialDemand = city.Demand(Kind.Homes, Rates.Homes);
-            stats.CommercialDemand = city.Demand(Kind.Shops, Rates.Commerce);
-            stats.IndustrialDemand = city.Demand(Kind.Industry, Rates.Industry);
+            stats.Demand=city.Measure(Rates);
+            stats.ResidentialDemand=math.csum(stats.Demand.Homes)/3;
+            stats.CommercialDemand=math.csum(stats.Demand.Shops)/2;
+            stats.OfficeDemand=math.csum(stats.Demand.Offices)/2;
+            stats.IndustrialDemand=math.csum(stats.Demand.Industry)/2;
             Results[0] = stats;
         }
     }

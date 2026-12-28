@@ -35,6 +35,13 @@ namespace Haven
                 Pair(171,"New management","Day "+report.ClosedUntil,Mint);
                 Txt(R(x,y+225,306,23),"Laid-off workers can apply for new jobs",14,Muted);
                 Txt(R(x,y+250,306,23),"after two days. Orders stop until reopening.",14,Muted);
+            }else if(report.Kind==Kind.Offices){
+                Txt(R(x,y,306,24),"Office   ·   client services",15,Mint,true);
+                Pair(35,"Clients today",report.Today.Customers.ToString("N0"));
+                Pair(66,"Requests",report.Demand.ToString("N0"));
+                Pair(97,"Service capacity",report.ServiceLimit.ToString("N0"));
+                Pair(128,"Revenue","$"+report.Today.Revenue.ToString("N0"));
+                Pair(199,"Operating cost","$"+report.DailyCosts.ToString("N0"));
             }else{
                 Txt(R(x,y,306,24),factory?"Factory   ·   today’s shipments":"Shop   ·   purchasing policy",15,Mint,true);
                 if(factory){
@@ -54,11 +61,19 @@ namespace Haven
                 else Pair(124,"Imported  /  short",report.Imported.ToString("N0")+"  /  "+report.Shortfall.ToString("N0"),report.Shortfall>0?Gold:White);
                 if(report.TradePartner>0){
                     int lot=report.TradePartner-1;
-                    if(Button(R(x,y+157,306,33),(factory?"Visit buyer":"Visit supplier")+"   ·   "+Location(lot))){
+                    int run=NextFreight(report,localTime*60);
+                    if(Button(R(x,y+157,146,33),factory?"Visit buyer":"Visit supplier")){
                         InspectLot(lot);GoToLot(lot);return;
                     }
+                    if(run>=0){
+                        if(Button(R(x+153,y+157,153,33),"Follow truck",true)){
+                            WatchFreight(selected);return;
+                        }
+                    }else Txt(R(x+153,y+157,153,33),"All delivered",14,Mint,true,1);
                 }else Txt(R(x,y+158,306,28),"No local deliveries today",14,Muted,false,1);
                 Pair(199,"Goods bill","$"+report.GoodsBill.ToString("N0"));
+            }
+            if(!report.Bankrupt){
                 Pair(228,"Profit today","$"+report.Today.Profit.ToString("N0"),report.Today.Profit<0?Rose:Mint);
                 int raise=report.WagePremium;
                 Pair(263,"Company raise","+"+raise+"%");
@@ -67,7 +82,13 @@ namespace Haven
                 if(Button(R(x+229,y+297,77,33),"+5%")){Terms(report.Sourcing,Min(30,raise+5));return;}
                 Pair(341,"Monthly payroll","$"+report.Payroll.ToString("N0"));
                 bool loss=report.Capital+report.Today.Profit<0;
-                Txt(R(x,y+372,306,22),loss?"Bankruptcy expected at midnight":"Raises add to individual contracts.",13,loss?Rose:Muted);
+                string info="Raises add to individual contracts.";
+                if(factory || report.Kind==Kind.Shops){
+                    int next=NextFreight(report,localTime*60);
+                    string shipment=next>=0?"Delivery "+ClockText(sim.DeliveryAt(next).Arrival):"Routes clear";
+                    info=factory?shipment:sim.ShopStock(selected,(int)(localTime*60))+" in stock   ·   "+shipment;
+                }
+                Txt(R(x,y+372,306,22),loss?"Bankruptcy expected at midnight":info,13,loss?Rose:Muted);
             }
             if(Button(R(x,y+407,147,38),"Building"))panel=Panel.Inspect;
             if(Button(R(x+155,y+407,151,38),"Staff roster",true))ListOccupants(true);
@@ -206,7 +227,7 @@ namespace Haven
                 Row(374,"Monthly payroll","$"+report.Payroll.ToString("N0"));
                 string impact=report.Kind==Kind.Clinic?"Clinicians at ≤80% take longer per visit.":
                     report.Kind==Kind.School?report.Instruction+" pupils can receive a full lesson.":
-                    report.Kind==Kind.Shops||report.Kind==Kind.Industry?"Service limit   "+report.ServiceLimit.ToString("N0")+" orders / day":
+                    Catalog.Business(report.Kind)?"Service limit   "+report.ServiceLimit.ToString("N0")+(report.Kind==Kind.Offices?" clients / day":" orders / day"):
                     report.PendingWork+" hours of maintenance left.";
                 Txt(R(x,y+405,306,25),impact,13,Gold);
             }else{

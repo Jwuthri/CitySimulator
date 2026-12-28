@@ -120,12 +120,14 @@ namespace Haven
             }
             if(Sym(R(x+430,y+8,34,32),24,"Cancel placement")){PickTool(0);return;}
             x+=16;y+=49;
-            int count=Catalog.LastDesign(k)+(zone?1:0);
+            int count=0;
+            for(int d=zone?0:1;d<=Catalog.LastDesign(k);d++)if(Catalog.Offered(k,d))count++;
             float step=440f/count;
             Fill(R(x,y,440,57),Recess,8);
-            for(int i=0;i<count;i++){
-                int d=zone?i:i+1;
-                var r=R(x+i*step+2,y+2,step-4,53);
+            int slot=0;
+            for(int d=zone?0:1;d<=Catalog.LastDesign(k);d++){
+                if(!Catalog.Offered(k,d))continue;
+                var r=R(x+slot++*step+2,y+2,step-4,53);
                 bool active=design[tool]==d;
                 if(active||r.Contains(mouseUI))Fill(r,active?Solid(0x31635a):Solid(0x26484a),7);
                 if(d==0){
@@ -133,7 +135,12 @@ namespace Haven
                     Txt(R(r.x,y+32,r.width,20),"Auto",11,White,true,1);
                 }else if(Event.current.type==EventType.Repaint){
                     var picture=cards.Preview(k,d,tier[tool]);
-                    if(picture)GUI.DrawTexture(r,picture,ScaleMode.ScaleToFit,true);
+                    var art=r;
+                    if(k==Kind.Offices){
+                        art.width=54;
+                        Txt(R(r.x+54,r.y,r.width-56,r.height),Catalog.Choice(k,d),12,active?Mint:White,true);
+                    }
+                    if(picture)GUI.DrawTexture(art,picture,ScaleMode.ScaleToFit,true);
                 }
                 if(active)Fill(R(r.center.x-14,y+53,28,3),Gold,2);
                 if(Action(r,Catalog.Choice(k,d))){design[tool]=d;preferredSize[tool]=default;Preview();}
@@ -210,6 +217,16 @@ namespace Haven
             if(mask==0&&tier[tool]!=0)mask=1<<(tier[tool]-1);
             Txt(R(x+2,y,93,30),k==Kind.Homes?"Income":"Market",13,Muted,true);
             Fill(R(x+97,y,343,30),Recess,7);
+            if(Catalog.Business(k)){
+                int market=ZoneDemand.Market(new Tile{kind=k,income=tier[tool],rules=lotSettings[tool]});
+                for(int i=0;i<3;i++){
+                    string title=i==0?"Any":i==1?"Basic":"Advanced";
+                    if(!LotTab(R(x+99+113*i,y+2,112,26),title,i==market))continue;
+                    tier[tool]=i==2?3:0;lotSettings[tool].bands=(byte)(i==1?3:0);
+                    Preview();
+                }
+                return;
+            }
             for(int i=0;i<=3;i++){
                 int bit=i==0?0:1<<(i-1);
                 if(!LotTab(R(x+99+i*85,y+2,84,26),i==0?"Any":Catalog.Tier(k,i),i==0?mask==0:(mask&bit)!=0))continue;

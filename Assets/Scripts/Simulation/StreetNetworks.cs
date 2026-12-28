@@ -16,29 +16,17 @@ namespace Haven
         public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level;
     }
 
-    internal struct Network
+    internal partial struct Network
     {
         public int Generation, Supply, PowerLoad, WaterLoad;
-        public int Population, Shops, Industry;
+        public int Population, Shops, Offices, Industry;
+        public ZoneDemand Demand;
         public int EmployerStart, EmployerCount;
-        public int Jobs => Shops + Industry;
+        public int Jobs => Shops + Offices + Industry;
 
         public int PowerCoverage => Generation == 0 ? 0 : Generation >= PowerLoad ? 100 : 100 * Generation / PowerLoad;
         public int WaterCoverage => Supply == 0 ? 0 : Supply >= WaterLoad ? 100 : 100 * Supply / WaterLoad;
 
-        // Small external markets let the first shops and factories open before there
-        // is a local customer base. Larger neighborhoods must balance workers and jobs.
-        public int Demand(Kind kind, int halfPoints)
-        {
-            int pressure;
-            if (kind == Kind.Homes)
-                pressure = 50 + (int)(90f * (Jobs + 48 - Population * .6f) / (115 + Population * .6f));
-            else if (kind == Kind.Shops)
-                pressure = 44 + (int)(100f * (Population * .26f + 20 - Shops) / (35 + Shops + Population * .11f));
-            else
-                pressure = 44 + (int)(100f * (Population * .38f + 38 - Industry) / (60 + Industry + Population * .16f));
-            return math.clamp(pressure - math.max(0, halfPoints-20)*5/2 + math.max(0,20-halfPoints), 0, 100);
-        }
     }
 
     [BurstCompile(CompileSynchronously = true)]
@@ -54,6 +42,7 @@ namespace Haven
         public NativeArray<int> Queue;
         public int Size;
         public bool TransitPass, Filters, Outreach;
+        public TaxBands Rates;
 
         public void Execute()
         {
@@ -75,12 +64,13 @@ namespace Haven
 
             // Keep flood fills and influence maps on unchanged days. New buildings,
             // occupancy changes and service policies invalidate the cached fields.
-            Networks[0] = default;
+            Networks[0] = new Network{Demand=default(Network).Measure(Rates)};
             for (int j = 0; j < Counters[5]; j++)
             {
                 int g = Districts[j];
                 Network net = rebuild ? default : Networks[g];
                 net.EmployerCount = 0;
+                if(!rebuild)net.Demand=net.Measure(Rates);
                 Networks[g] = net;
             }
             if (!rebuild) return;
@@ -100,6 +90,12 @@ namespace Haven
                 };
             }
             CalculateDistricts();
+            for(int j=0;j<Counters[5];j++){
+                int id=Districts[j];
+                var district=Networks[id];
+                district.Demand=district.Measure(Rates);
+                Networks[id]=district;
+            }
         }
 
         void RebuildRoads()
@@ -198,7 +194,7 @@ namespace Haven
                 int i = Active[j];
                 Tile t = Map[i];
                 if (t.kind == Kind.Road && t.busMask != 0) LinkStops(i, t.busMask);
-                if (!Catalog.Civic(t) && t.kind != Kind.School && t.kind != Kind.Shops && t.kind != Kind.Industry && t.kind != Kind.Park && !Catalog.Mixed(t)) continue;
+                if (!Catalog.Civic(t) && !Catalog.Business(t.kind) && !Catalog.Mixed(t)) continue;
                 int front = Sites[i].Front;
                 if (front < 0 || Sites[front].RouteBase >= 0 || offset + Counters[1] > Route.Length ||
                     Counters[1] > 16384) continue;
@@ -296,11 +292,11 @@ namespace Haven
                     case Kind.Power: net.Generation += Catalog.Supply(t); break;
                     case Kind.Water: net.Supply += Catalog.Supply(t); break;
                     case Kind.Homes:
-                        net.Population += t.people;
-                        if (Catalog.Mixed(t)) net.Shops += Catalog.JobCapacity(t);
+                        net.AddHomes(t);
+                        if (Catalog.Mixed(t)) net.AddJobs(t,Catalog.JobCapacity(t));
                         break;
-                    case Kind.Shops: net.Shops += Catalog.Capacity(t); break;
-                    case Kind.Industry: net.Industry += Catalog.Capacity(t); break;
+                    case Kind.Shops: case Kind.Offices: case Kind.Industry:
+                        net.AddJobs(t,Catalog.JobCapacity(t)); break;
                 }
                 Networks[g] = net;
             }
@@ -464,7 +460,9 @@ namespace Haven
             {
                 int i = Buildings[j];
                 var t = Map[i];
-                if (t.build > 0 || t.level == 0 || (t.kind != Kind.Homes && t.kind != destination)) continue;
+                // Office and shop commutes share the service-sector traffic pass.
+                bool target=t.kind==destination || destination==Kind.Shops && (t.kind==Kind.Offices || Catalog.Mixed(t));
+                if (t.build > 0 || t.level == 0 || (t.kind != Kind.Homes && !target)) continue;
                 int front = Sites[i].Front;
                 if (front < 0) continue;
                 Site road = Sites[front];
@@ -475,7 +473,7 @@ namespace Haven
                     road.Trips += trips / 3;
                 }
                 // A single mixed-use lot supplies commuter origins and destinations.
-                if (t.kind == destination || (destination == Kind.Shops && Catalog.Mixed(t)))
+                if (target)
                 {
                     road.Trips += Catalog.JobCapacity(t) / 4;
                     if (road.Parent < 0)

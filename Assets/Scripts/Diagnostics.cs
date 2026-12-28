@@ -386,7 +386,7 @@ namespace Haven
             int saved=sim.Stats.Population,day=wallet.Day;
             Begin(false);yield return null;
             if(sim.Stats.Population!=0)Debug.LogError("Empty city failed");
-            Close();PickTool(11);
+            Close();PickTool(CurveTool);
             int a=Grid.Index(43,63),b=Grid.Index(41,50),end=Grid.Index(56,55);
             hover=a;ClickCurve();hover=b;ClickCurve();hover=end;Preview();
             angle=-8;tilt=58;distance=412;focus=Grid.Pos(48,56);PlaceCamera();
@@ -477,7 +477,7 @@ namespace Haven
             yield return Press(W/2,H-59);
             ok &= dockMenu==2;
             yield return Photo("Zoning");
-            yield return Press(W/2-126,H-166);
+            yield return Press(W/2-168,H-150);
             ok &= tool==2 && dockMenu<0;
             yield return Press(W/2+116,H-59);
             yield return Press(W/2+158,H-166);

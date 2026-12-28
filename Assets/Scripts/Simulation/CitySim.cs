@@ -35,8 +35,9 @@ namespace Haven
         public int Income, Expenses, Net, Policies, TransitCost, FilterCost, OutreachCost;
         public TaxBands Taxes;
         public long Gdp;
-        public int ResidentialDemand, CommercialDemand, IndustrialDemand;
-        public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, IndustrialJobs;
+        public int ResidentialDemand, CommercialDemand, OfficeDemand, IndustrialDemand;
+        public ZoneDemand Demand;
+        public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, OfficeJobs, IndustrialJobs;
         public int EducationCoverage, HealthCoverage, ParkCoverage;
         public int Adults, Children, Students, Seniors, Walkers, Drivers, Cyclists, TaxiRiders, BusRiders;
         public int AverageCommute, BusExpense, BusRevenue;
@@ -62,6 +63,7 @@ namespace Haven
         public Tile[] Tiles { get; }
         public CityState State { get; }
         CityStats operating;
+        public ZoneDemand PreviousDemand { get; private set; }
         public CityStats Stats {
             get {
                 var result=operating;
@@ -103,7 +105,15 @@ namespace Haven
                 var ids = new NativeArray<Parcel>(tiles.Length, Allocator.TempJob);
                 try
                 {
-                    for (int i = 0; i < tiles.Length; i++) ids[i] = new Parcel { Id = i };
+                    for (int i = 0; i < tiles.Length; i++){
+                        ids[i] = new Parcel { Id = i };
+                        // Promote the address and every reserved cell together, without
+                        // remapping designs, residents, or employment addresses.
+                        if(tiles[i].kind==Kind.Shops){
+                            int owner=Footprint.Owner(tiles,i);
+                            if(Catalog.Office(tiles[owner]))tiles[i].kind=Kind.Offices;
+                        }
+                    }
                     parcels.CopyFromComponentDataArray(ids);
                 }
                 finally { ids.Dispose(); }
@@ -285,7 +295,7 @@ namespace Haven
         {
             var network = new NetworkJob
             {
-                Map = map, Sites = sites, Networks = networks, Queue = queue, Size = size, Advance = advance,
+                Map = map, Sites = sites, Networks = networks, Queue = queue, Size = size, Advance = advance, Rates = State.Rates,
                 Active = active, ActivePrefix = prefix, Counters = counts, Stops = stops, Route = route,
                 Roads = roads, Buildings = buildings, Districts = districts,
                 Supply = State.InheritedWater, Generation = State.InheritedPower,
@@ -321,6 +331,8 @@ namespace Haven
                 }
             }
             else map.CopyTo(Tiles);
+            if(advance)PreviousDemand=operating.Demand;
+            else if(Revision==0)PreviousDemand=stats[0].Demand;
             operating = stats[0];
             if (advance)
             {
@@ -343,6 +355,7 @@ namespace Haven
                 case Kind.Road: return 30;
                 case Kind.Homes: return 25;
                 case Kind.Shops: return 40;
+                case Kind.Offices: return 65;
                 case Kind.Industry: return 55;
                 case Kind.Park: return 450;
                 case Kind.Power: return 3200;
@@ -373,6 +386,7 @@ namespace Haven
             switch (kind)
             {
                 case Kind.Homes: return level == 1 ? 10 : level == 2 ? 24 : level == 3 ? 54 : level == 4 ? 108 : 192;
+                case Kind.Offices: return 12+level*12;
                 case Kind.Shops: return level == 1 ? 8 : level == 2 ? 20 : level == 3 ? 44 : level == 4 ? 90 : 168;
                 case Kind.Industry: return level == 1 ? 18 : level == 2 ? 32 : level == 3 ? 52 : level == 4 ? 76 : 116;
                 default: return 0;
@@ -385,6 +399,7 @@ namespace Haven
             switch (kind)
             {
                 case Kind.Homes: return 1 + Capacity(kind, level) / 8;
+                case Kind.Offices:
                 case Kind.Shops: return 2 + Capacity(kind, level) / 5;
                 case Kind.Industry: return 5 + Capacity(kind, level) / 3;
                 case Kind.Clinic: return 12;
@@ -399,6 +414,7 @@ namespace Haven
             switch (kind)
             {
                 case Kind.Homes: return 2 + Capacity(kind, level) / 6;
+                case Kind.Offices:
                 case Kind.Shops: return 2 + Capacity(kind, level) / 8;
                 case Kind.Industry: return 3 + Capacity(kind, level) / 5;
                 case Kind.Clinic: return 8;

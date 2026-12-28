@@ -95,9 +95,11 @@ namespace Haven
             foreach(var j in pool)
                 if(j.id!=0 && j.id!=selected && j.SampleCrowd(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
+            StageFreight(selected,target);
             through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;
+                if(bodyCount>=moving.Length)break;
                 moving[bodyCount++]=new Body{driver=t.motion,path=t.points,meters=t.meters,cruise=t.cruise,
                     goal=t.length,selected=t.motion.pose.Id==selected};
             }

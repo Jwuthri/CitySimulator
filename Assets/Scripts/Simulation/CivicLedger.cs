@@ -131,7 +131,7 @@ namespace Haven
                 int yieldPerPerson=Catalog.TaxYield(t);
                 if (t.kind != Kind.Homes){
                     if(t.kind==Kind.Industry)basis.Industry+=t.people*yieldPerPerson;
-                    else if(t.design==2||t.design==5)basis.Offices+=t.people*yieldPerPerson;
+                    else if(Catalog.Office(t))basis.Offices+=t.people*yieldPerPerson;
                     else basis.Shops+=t.people*yieldPerPerson;
                     continue;
                 }

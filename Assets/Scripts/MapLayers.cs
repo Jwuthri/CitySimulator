@@ -27,9 +27,9 @@ namespace Haven
         static readonly int[] PollutionScale={0x54d5be,0xa5db76,0xffd35c,0xff884f,0xed416e};
         static readonly int[] TrafficScale={0x39ddab,0xa4df70,0xffc54a,0xff7747,0xf23862};
         static readonly int[] ServiceScale={0xff785e,0x42dec1};
-        static readonly int[] UseScale={0x94aebe,0x63dd98,0x57b5ff,0xffb452,0xb1da55,0xc699ff,0xf97895};
-        static readonly string[] Uses={"Road","Homes","Shops","Industry","Parks","Services","Parking"};
-        static int UseIndex(Kind kind)=>kind==Kind.Parking?6:Min(5,(int)kind-1);
+        static readonly int[] UseScale={0x94aebe,0x63dd98,0x57b5ff,0xffb452,0xb1da55,0xe381a0,0x6cdae3,0xb88bff};
+        static readonly string[] Uses={"Road","Homes","Shops","Industry","Parks","Services","Parking","Offices"};
+        static int UseIndex(Kind kind)=>kind==Kind.Offices?7:kind==Kind.Parking?6:Min(5,(int)kind-1);
         static int BandIndex(int score)=>Clamp(score/20,0,4);
         int[] LayerScale=>layer switch {
             Layer.Value=>ValueScale,Layer.Traffic=>TrafficScale,Layer.Pollution=>PollutionScale,

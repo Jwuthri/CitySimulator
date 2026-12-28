@@ -351,7 +351,8 @@ namespace Haven
             string caption=a.Caption;
             var color=Mint;
             if(a.Id>0&&sim.TravelerAt(a.Home,a.Slot,out var c)&&c.Id==a.Id){
-                if(a.Id>=CitySim.GuestBase)caption=c.Name+"   ·   Visitor";
+                if(a.TaxiEmpty)caption="Taxi "+a.TaxiNumber+"   ·   Pickup";
+                else if(a.Id>=CitySim.GuestBase)caption=c.Name+"   ·   Visitor";
                 else{caption=c.Name+"   ·   "+c.Happiness+"%";color=MoodColor(c.Happiness);}
             }
             float w=Clamp(caption.Length*7.3f+28,92,248);
@@ -388,7 +389,7 @@ namespace Haven
             bool bus=a.Kind==StreetKind.Bus,parked=a.Kind==StreetKind.Parked;
             Card(R(x,y,351,a.Id>=CitySim.GuestBase?457:a.Through?315:bus?394:parked?284:575));
             Icon(bus?33:parked?1:19,x+33,y+31,24,Mint);
-            string title=a.Id>=CitySim.GuestBase?"Regional visitor":a.Through?a.Caption:a.Taxi?"Taxi passenger":bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
+            string title=a.Id>=CitySim.GuestBase?"Regional visitor":a.Through?a.Caption:a.Taxi?"Taxi "+a.TaxiNumber+(a.TaxiEmpty?"   /   Pickup":"   /   Rider"):bus?"City bus   /   "+(a.Line+1):parked?"Parked car":a.Person?a.Caption:(a.Style==6?"Passenger":"Driver")+"   /   "+a.Caption;
             Txt(R(x+54,y+13,237,36),title,19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=76;
@@ -435,15 +436,24 @@ namespace Haven
                 return;
             }
             if(a.Through){
-                Row("Journey", "Through traffic");
-                Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
-                Row("Movement",!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
-                Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
+                bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
+                if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
+                else Row("Journey", "Through traffic");
+                if(!unloaded)Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
+                if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);
+                Row("Movement",unloaded?"Unloaded":!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
+                if(a.Freight)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
+                else Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
                 y+=9;
-                if(Button(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow vehicle":"Find a driver",true)){
+                if(unloaded){
+                    if(Button(R(x,y,306,36),"Follow next shipment",true))WatchFreight(a.FreightFrom);
+                }else if(Button(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow vehicle":"Find a driver",true)){
                     if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Driver);
                 }
-                if(Button(R(x,y+44,306,36),"Meet a local driver"))StreetTour(StreetKind.Driver);
+                if(a.Freight){
+                    if(Button(R(x,y+44,147,36),"Factory")){InspectLot(a.FreightFrom);GoToLot(a.FreightFrom);}
+                    if(Button(R(x+155,y+44,151,36),"Receiving shop")){InspectLot(a.FreightTo);GoToLot(a.FreightTo);}
+                }else if(Button(R(x,y+44,306,36),"Meet a local driver"))StreetTour(StreetKind.Driver);
                 return;
             }
             if(bus){
@@ -512,9 +522,16 @@ namespace Haven
             y+=91;
             Meter("Happiness",c.Happiness);Meter("Health",c.Health);Meter("Leisure",c.Leisure);
             y+=9;
-            Row("Current need",c.Need,c.Need=="Content"?Mint:Gold);
-            Row("Home",Location(c.Home));
-            Row(ClockText((int)(localTime*60))+"   Local time",ActivityAt(c),Mint);
+            if(a.Taxi&&a.TaxiNumber>0){
+                var fleet=traffic.TaxiStatus(localTime*60);
+                Row("Available",fleet.Available.ToString("N0")+" / "+fleet.Fleet.ToString("N0")+" taxis",Mint);
+                Row("Queue / pickup",fleet.Waiting.ToString("N0")+"  /  "+fleet.EnRoute.ToString("N0"),fleet.Waiting>0?Gold:White);
+                Row("With riders",fleet.Occupied.ToString("N0"));
+            }else{
+                Row("Current need",c.Need,c.Need=="Content"?Mint:Gold);
+                Row("Home",Location(c.Home));
+                Row(ClockText((int)(localTime*60))+"   Local time",ActivityAt(c),Mint);
+            }
             Fill(R(x,y+7,306,1),Line);y+=19;
             Fill(R(x,y,306,70),Soft,11);
             if(a.Vehicle&&Event.current.type==EventType.Repaint)
@@ -555,6 +572,13 @@ namespace Haven
                 status=a.Person?(a.Grade<0?"Down the stairs":"Up the stairs"):(a.Grade>0?"Driving up ramp":"Driving down ramp");
                 int floor=1+Max(0,FloorToInt((a.Position.y-.11f)/Deck.Pitch));
                 motion="Level "+(a.Grade>0?floor:floor+1)+" → "+(a.Grade>0?floor+1:floor);
+            }
+            if(subjectVisible&&a.Taxi&&a.TaxiNumber>0){
+                status=a.TaxiEmpty?(localTime*60<a.TaxiDispatch?"In dispatch queue":"Collecting rider"):"Passenger aboard";
+                if(a.TaxiEmpty){
+                    int seconds=CeilToInt(Max(0,a.TaxiPickup-localTime*60)*60);
+                    motion="Pickup in "+seconds/60+"m "+(seconds%60)+"s";
+                }
             }
             Txt(R(left,y+9,trip?282:187,24),status,15,White,true);
             Txt(R(left,y+35,trip?282:188,22),motion,13,Mint,true);

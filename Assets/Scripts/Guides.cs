@@ -162,7 +162,7 @@ namespace Haven
             public int a,b,revision;
             public List<int> cells;
         }
-        readonly RoadPair[] dailyRoads=new RoadPair[1024];
+        readonly RoadPair[] dailyRoads=new RoadPair[1024],cycleRoads=new RoadPair[256];
         readonly List<int> roadScratch=new List<int>(512);
         int FastRouteRevision { get; set; }=1;
         void InvalidateDailyRoutes()
@@ -171,17 +171,21 @@ namespace Haven
             routeId=-1;
         }
 
-        List<int> DailyRoads(int source,int target)
+        List<int> DailyRoads(int source,int target,bool bike=false)
         {
             if((uint)source>=Count || (uint)target>=Count ||
                 tiles[source].kind!=Kind.Road || tiles[target].kind!=Kind.Road)return null;
             int a=Min(source,target),b=Max(source,target);
             int key=(int)(Geo.Hash(unchecked((uint)a*2654435761u^(uint)b))&1023);
-            ref var pair=ref dailyRoads[key];
+            var cache=bike?cycleRoads:dailyRoads;
+            ref var pair=ref cache[key&(cache.Length-1)];
             if(pair.revision==FastRouteRevision && pair.a==a && pair.b==b)return pair.cells;
             roadScratch.Clear();
             roadScratch.Add(a);
-            if(a!=b && !rail.RoadPath(a,b,roadScratch))roadScratch.Clear();
+            if(a!=b && !rail.RoadPath(a,b,roadScratch,bike)){
+                if(bike)return DailyRoads(source,target,false);
+                roadScratch.Clear();
+            }
             // Keep memory bounded even on very long coastal detours.
             if(roadScratch.Count>512)return roadScratch;
             pair.a=a;pair.b=b;pair.revision=FastRouteRevision;
@@ -224,18 +228,18 @@ namespace Haven
             if(path.Count==0 || (path[path.Count-1]-p).sqrMagnitude>.0009f)path.Add(p);
         }
 
-        void LanePoints(List<Vector3> path,int tile,int enter,int exit,float start,float end,float lane)
+        void LanePoints(List<Vector3> path,int tile,int enter,int exit,float start,float end,float lane,bool ridingBike=false)
         {
             bool mapped=tiles[tile].mapped;
             int steps=(enter^2)==exit?12:enter!=exit||Curves.Curved(tiles[tile])?6:mapped?3:1;
-            if(tiles[tile].Median!=0)steps=Max(steps,6);
+            if(tiles[tile].Median!=0 || lane>4&&CycleTracks.Active(tiles[tile]))steps=Max(steps,6);
             if(steps==1&&lane>4){
                 if(Streets.CurbDirection(tiles,tile)==enter)steps=6;
                 else if(Streets.Intersection(Streets.Links(tiles,tile%N,tile/N)))steps=4;
             }
             for(int k=0;k<=steps;k++)
             {
-                Curves.Sample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading);
+                Curves.Sample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading,ridingBike);
                 if(mapped&&buses.measured!=null){
                     // Mixed or incomplete imports keep their grid connection,
                     // projecting each sample back onto the local pavement.
@@ -248,11 +252,11 @@ namespace Haven
             }
         }
 
-        bool RoadLeg(List<Vector3> path,int source,int target,bool car)
+        bool RoadLeg(List<Vector3> path,int source,int target,bool car,bool ridingBike=false)
         {
             if(buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
                 && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path))return true;
-            var cells=DailyRoads(source,target);
+            var cells=DailyRoads(source,target,ridingBike);
             if(cells==null||cells.Count==0)return false;
             if(source==target)
             {
@@ -269,8 +273,8 @@ namespace Haven
                 // Two adjacent linear cells share a port. Long straight runs
                 // need no intermediate waypoints between the junctions.
                 if(j>0&&j+1<cells.Count&&enter==exit&&!tiles[id].mapped&&!Curves.Curved(tiles[id])
-                    &&(car||!Streets.Intersection(Streets.Links(tiles,id%N,id/N))&&Streets.CurbDirection(tiles,id)!=enter))continue;
-                LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:4.89f);
+                    &&tiles[id].Median==0&&(car||!CycleTracks.Active(tiles[id])&&!Streets.Intersection(Streets.Links(tiles,id%N,id/N))&&Streets.CurbDirection(tiles,id)!=enter))continue;
+                LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:CycleTracks.Offset,ridingBike);
             }
             return true;
         }
@@ -289,7 +293,7 @@ namespace Haven
             {
                 var leg=line.route[j];
                 float t0=j==begin?leg.arrival:0,t1=j==finish?leg.arrival:1;
-                int steps=leg.edgeId!=0?5:leg.enter!=leg.exit?10:Curves.Curved(tiles[leg.tile])||tiles[leg.tile].mapped?5:1;
+                int steps=leg.edgeId!=0?5:leg.enter!=leg.exit?10:Curves.Curved(tiles[leg.tile])||tiles[leg.tile].mapped||tiles[leg.tile].Median!=0?6:1;
                 for(int k=0;k<=steps;k++){
                     buses.SampleLeg(leg,Lerp(t0,t1,k/(float)steps),1.74f,out var p,out _);
                     AddRoutePoint(path,p);
@@ -323,7 +327,7 @@ namespace Haven
         // Validate one pedestrian section at a time. Never send a rail or
         // bus segment through the sidewalk solver, even on a shared road.
         readonly List<Vector3> walkLeg=new List<Vector3>(128);
-        bool AppendWalk(List<Vector3> path,int from,int to,int first,int last,Vector3 a,Vector3 b)
+        bool AppendWalk(List<Vector3> path,int from,int to,int first,int last,Vector3 a,Vector3 b,bool ridingBike=false)
         {
             walkLeg.Clear();
             walkLeg.Add(a);
@@ -331,7 +335,7 @@ namespace Haven
                 walkLeg.Add(Curves.Center(tiles,first)+Vector3.up*Streets.Surface);
             // Some station pairs are walkable across a plaza even when a
             // vehicle cannot drive from one road component to the other.
-            bool localLink=first!=last&&!RoadLeg(walkLeg,first,last,false);
+            bool localLink=first!=last&&!RoadLeg(walkLeg,first,last,false,ridingBike);
             if(localLink){
                 walkLeg.Clear();
                 if(from>=0)a=SafeDoorstep(from,first);
@@ -355,7 +359,7 @@ namespace Haven
             // and keeping the original platform end points.
             if(!done&&first!=last&&buses.measured!=null){
                 walkLeg.Clear();walkLeg.Add(b);
-                if(RoadLeg(walkLeg,last,first,false)){
+                if(RoadLeg(walkLeg,last,first,false,ridingBike)){
                     walkLeg.Add(a);
                     done=SafeWalkingPath(walkLeg,to,from,ref start,ref end)&&
                         (!(localLink||from<0&&to<0)||Walking().DryWalk(walkLeg));
@@ -529,7 +533,7 @@ namespace Haven
                 if(ok&&c.Travel==TravelMode.Car&&path==routePoints)ParkingRibbon(c,returning,path);
             }
             else if(!passengers.Find(c,returning,out var ride))
-                ok=AppendWalk(path,from,to,first,last,default,default);
+                ok=AppendWalk(path,from,to,first,last,default,default,c.Travel==TravelMode.Bicycle);
             else{
                 int street=first;
                 ok=c.LegCount>0&&c.LegCount<=spans.Length;
@@ -674,7 +678,7 @@ namespace Haven
             else
             {
                 routeId=-1;
-                if(tool!=11 || firstPoint<0 && hover<0)return;
+                if(tool!=CurveTool || firstPoint<0 && hover<0)return;
                 ShowCurve(size);
             }
             Graphics.DrawMesh(guideRibbon,Matrix4x4.identity,guideInk,0,cam,0,null,ShadowCastingMode.Off,false);

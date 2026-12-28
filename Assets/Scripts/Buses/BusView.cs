@@ -116,7 +116,7 @@ namespace Haven
         {
             float half=ghost ? .81f : 1.24f;
             float lane=1.16f+index*.12f;
-            int steps=leg.edgeId!=0?5:leg.enter==leg.exit && !Curves.Curved(tiles[leg.tile]) ? 1 :
+            int steps=leg.edgeId!=0?5:leg.enter==leg.exit && !Curves.Curved(tiles[leg.tile]) && tiles[leg.tile].Median==0 ? 1 :
                       (leg.enter^2)==leg.exit ? 16 : 6;
             var ink=Color(index);
             if(ghost) ink=Color32.Lerp(ink,Geo.C(0xffffff),.41f);

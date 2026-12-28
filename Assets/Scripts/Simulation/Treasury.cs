@@ -23,9 +23,8 @@ namespace Haven
         }
         public int Total => Low+Middle+High+Shops+Offices+Industry;
         public int Homes => (Low+Middle+High+1)/3;
-        public int Commerce => (Shops+Offices+1)/2;
         public int For(Tile t){
-            if(t.kind!=Kind.Homes)return t.kind==Kind.Shops ? (t.design==2||t.design==5?Offices:Shops) : t.kind==Kind.Industry ? Industry : Homes;
+            if(t.kind!=Kind.Homes)return Catalog.Office(t) ? Offices : t.kind==Kind.Shops ? Shops : t.kind==Kind.Industry ? Industry : Homes;
             if(t.income!=0)return this[t.income-1];
             int mask=t.rules.bands;
             if(mask==0)return Homes;

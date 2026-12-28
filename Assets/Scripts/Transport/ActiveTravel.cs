@@ -8,11 +8,11 @@ namespace Haven
     // A stable resident hash keeps mode choice identical after save/load.
     internal static class StreetChoice
     {
-        internal static void Choose(ref Citizen person,int blocks,int pressure,uint seed)
+        internal static void Choose(ref Citizen person,int blocks,int pressure,uint seed,bool track=false)
         {
             if(person.Travel!=TravelMode.Car || person.Age<13 || person.Commute<=0)return;
             uint draw=math.hash(new uint2(seed,(uint)person.Id+72193u));
-            int bike=math.clamp(22-person.IncomeTier*4+pressure/6,8,42);
+            int bike=math.clamp(22-person.IncomeTier*4+pressure/6+(track?18:0),8,60);
             if(blocks>=5 && blocks<=30 && person.Age<=66 && person.Health>=35 &&
                (person.Age<18 || draw%100<bike)){
                 person.Travel=TravelMode.Bicycle;

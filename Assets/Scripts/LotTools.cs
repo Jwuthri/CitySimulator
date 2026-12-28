@@ -9,14 +9,14 @@ namespace Haven
     {
         readonly Vector2Int[] preferredSize=new Vector2Int[13];
         readonly HashSet<int> clearing=new HashSet<int>();
-        readonly LotRules[] lotSettings=new LotRules[10];
+        readonly LotRules[] lotSettings=new LotRules[12];
         bool paintLots,rowLots;
         bool RowLots=>rowLots && ChooseType && Zoned((Kind)tool);
         bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
         bool SingleLot=>ChooseType && !Painting && !RowLots;
         void CopyLot(Tile source){
             int kind=(int)source.kind;
-            if(kind<2||kind>9)return;
+            if(!Zoned(source.kind) && !Catalog.Civic(source))return;
             design[kind]=source.design;
             tier[kind]=source.rules.bands==0?source.income:0;
             lotSettings[kind]=source.rules;

@@ -146,7 +146,7 @@ namespace Haven
         void PrepareStreet(int id,int x,int z)
         {
             ref var t=ref map[id];
-            if(Curves.Curved(t)||t.land==Land.Sea)return;
+            if(Curves.Curved(t)||t.land==Land.Sea||CycleTracks.Active(t))return;
             int links=Streets.Links(map,x,z);
             bool horizontal=links==10;
             var p=Pos(x,z);

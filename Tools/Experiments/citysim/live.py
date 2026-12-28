@@ -231,7 +231,7 @@ class Builder:
 
     def place(self, kind: str, x: int, y: int, *, preview: bool = False) -> dict:
         """Place a building or road using the current game design and footprint."""
-        if kind not in ("road", "homes", "shops", "industry", "park", "power",
+        if kind not in ("road", "homes", "shops", "offices", "industry", "park", "power",
                         "water", "school", "clinic", "parking"):
             raise ValueError("Unknown construction type")
         return self.city._command("build", option=kind, tile=_tile(x, y), preview=_flag(preview))

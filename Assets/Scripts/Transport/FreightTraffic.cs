@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        bool BuildFreightRoute(int factory,int shop,List<Vector3> path)
+        {
+            int a=AccessStreet(factory),b=AccessStreet(shop);
+            return a>=0 && b>=0 && a!=b && RoadLeg(path,a,b,true) && path.Count>1;
+        }
+
+        // Prefer a truck already moving. Advancing to a future loading time
+        // is a deliberate player action, just like following a commuter.
+        int NextFreight(Operations report,float minute)
+        {
+            int best=-1,first=1441;
+            for(int k=report.FreightHead;k>0;){
+                int i=k-1;
+                var d=sim.DeliveryAt(i);
+                k=report.Kind==Kind.Industry?d.NextFactory:d.NextShop;
+                if(d.Arrival<=minute || d.Departure>=first)continue;
+                first=d.Departure;best=i;
+            }
+            return best;
+        }
+
+        bool WatchFreight(int lot)
+        {
+            int i=NextFreight(sim.Report(lot),localTime*60);
+            if(i<0){Notify("No further shipments today");return false;}
+            var d=sim.DeliveryAt(i);
+            float minute=Max(localTime*60,d.Departure+.02f);
+            if(!traffic.PreviewFreight(i,minute,FastRouteRevision,out var truck)){
+                Notify("No separate truck route to this address");return false;
+            }
+            localTime=minute/60;fastDays=false;
+            Meet(truck);FollowStreet();SetSpeed(1);
+            focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
+            return true;
+        }
+    }
+
+    public sealed partial class Transit
+    {
+        internal Func<int,int,List<Vector3>,bool> FreightRoute;
+        // Share the existing local traffic budget. Only these paths and
+        // motions are materialized. The simulation owns all cargo and ETAs.
+        const int TruckCount=5;
+        sealed class Truck
+        {
+            internal int shipment=-1;
+            internal readonly ThroughTraffic.Trip trip=new ThroughTraffic.Trip();
+        }
+        readonly Truck[] trucks=new Truck[TruckCount];
+        int freightVersion=-1,freightCursor;
+        float freightMinute=-1;
+        int freightSerial;
+
+        void ResetFreight(float minute)
+        {
+            if(freightVersion!=sim.Revision || minute<freightMinute-.001f || minute>freightMinute+.05f){
+                freightVersion=sim.Revision;
+                for(int j=0;j<trucks.Length;j++)if(trucks[j]!=null)trucks[j].shipment=-1;
+            }
+            freightMinute=minute;
+        }
+
+        Truck LoadTruck(int index,int slot,float minute)
+        {
+            var truck=trucks[slot]??=new Truck();
+            var trip=truck.trip;
+            truck.shipment=-1;
+            var d=sim.DeliveryAt(index);
+            trip.points.Clear();trip.meters.Clear();
+            if(!FreightRoute(d.Factory,d.Shop,trip.points))return null;
+            trip.length=0;trip.meters.Add(0);
+            for(int j=1;j<trip.points.Count;j++){
+                trip.length+=Vector3.Distance(trip.points[j-1],trip.points[j]);
+                trip.meters.Add(trip.length);
+            }
+            if(trip.length<3)return null;
+            int key=-100000001-(freightSerial++&0x1fffffff);
+            var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=6,Network=-1,
+                FreightFrom=d.Factory,FreightTo=d.Shop,FreightCases=d.Cases,FreightArrival=d.Arrival};
+            float position=trip.length*InverseLerp(d.Departure,d.Arrival,minute);
+            trip.motion.Start(junctions,trip.points,trip.meters,a,position);
+            trip.motion.Position(trip.points,trip.meters);
+            truck.shipment=index;
+            return truck;
+        }
+
+        internal bool PreviewFreight(int index,float minute,int routes,out StreetActor actor)
+        {
+            actor=default;
+            if(FreightRoute==null || (uint)index>=sim.DeliveryCount)return false;
+            Signals(routes);
+            ResetFreight(minute);
+            for(int j=0;j<trucks.Length;j++){
+                if(trucks[j]?.shipment!=index)continue;
+                actor=trucks[j].trip.motion.pose;return true;
+            }
+            var chosen=LoadTruck(index,0,minute);
+            if(chosen==null)return false;
+            actor=chosen.trip.motion.pose;return true;
+        }
+
+        void StageFreight(int selected,Vector3 target)
+        {
+            if(FreightRoute==null)return;
+            float minute=hour*60;
+            ResetFreight(minute);
+            int count=sim.DeliveryCount;
+            if(count==0)return;
+            int free=-1;
+            for(int j=0;j<trucks.Length;j++){
+                var truck=trucks[j];
+                if(truck!=null && truck.shipment>=0){
+                    var a=truck.trip.motion.pose;
+                    if(!sim.DeliveryAt(truck.shipment).OnRoad(minute) ||
+                        a.Id!=selected && (a.Position-target).sqrMagnitude>550*550)truck.shipment=-1;
+                }
+                if(truck==null||truck.shipment<0)free=j;
+            }
+            // Never scan every order in a large city or build more than
+            // one new route in a frame. Skip loads far from both terminals.
+            if(free>=0)for(int n=0;n<Min(48,count);n++){
+                if(freightCursor>=count)freightCursor=0;
+                int index=freightCursor++;
+                var d=sim.DeliveryAt(index);
+                if(!d.OnRoad(minute))continue;
+                bool duplicate=false;
+                for(int k=0;k<trucks.Length;k++)if(trucks[k]?.shipment==index){duplicate=true;break;}
+                if(duplicate)continue;
+                var start=Curves.Center(sim.Tiles,d.Factory);var end=Curves.Center(sim.Tiles,d.Shop);
+                if((start-target).sqrMagnitude>440*440 && (end-target).sqrMagnitude>440*440)continue;
+                var fresh=LoadTruck(index,free,minute);
+                if(fresh!=null){
+                    var position=fresh.trip.motion.pose.Position;
+                    for(int b=0;b<bodyCount;b++)if((position-moving[b].driver.pose.Position).sqrMagnitude<36)fresh.shipment=-1;
+                    for(int b=0;b<Street.Count;b++)if(Street.Items[b].Kind==StreetKind.Bus &&
+                       (position-Street.Items[b].Position).sqrMagnitude<81)fresh.shipment=-1;
+                }
+                break;
+            }
+            for(int j=0;j<trucks.Length&&bodyCount<moving.Length;j++){
+                var truck=trucks[j];
+                if(truck==null||truck.shipment<0)continue;
+                var d=sim.DeliveryAt(truck.shipment);
+                var trip=truck.trip;
+                float targetDistance=trip.length*InverseLerp(d.Departure,d.Arrival,minute);
+                float scheduled=trip.length/(60*(d.Arrival-d.Departure));
+                float catchup=Max(0,targetDistance-trip.motion.progress)*.48f;
+                moving[bodyCount++]=new Body{driver=trip.motion,path=trip.points,meters=trip.meters,
+                    cruise=Clamp(scheduled+catchup,.35f,5.2f),goal=targetDistance,selected=trip.motion.pose.Id==selected};
+            }
+        }
+    }
+}

@@ -22,6 +22,17 @@ namespace Haven
                     float time=(c.RoadArrival-c.Outbound*.5f)/60;
                     if(!traffic.AtTime(c,time,FastRouteRevision,out var a)||a.Id!=c.Id)continue;
                     Check(mode==TravelMode.Taxi?a.Taxi&&a.Vehicle&&a.Model==4:a.Bicycle&&a.Person,"wrong vehicle");
+                    if(mode==TravelMode.Taxi){
+                        if(a.TaxiNumber==0||a.TaxiEmpty)continue;
+                        Check(a.Load==1,"taxi passenger");
+                        localTime=(a.TaxiDispatch+a.TaxiPickup)/120;
+                        Check(traffic.AtTime(c,localTime,FastRouteRevision,out var empty)&&empty.TaxiEmpty&&
+                            empty.TaxiNumber==a.TaxiNumber&&empty.Load==0,"taxi pickup");
+                        Meet(empty);FollowStreet();rate=0;
+                        focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
+                        yield return photo("Pickup");
+                        following=false;Close();
+                    }
                     Check(c.LegCount==0,"ticket assigned to street trip");
                     localTime=time;Meet(a);FollowStreet();rate=0;
                     focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
@@ -34,7 +45,15 @@ namespace Haven
                         yield return photo("Family");
                         Close();OpenAccount(c.Home,slot);householdDetails=viewTerms=true;
                         yield return photo("HousingTerms");
-                        viewTerms=householdDetails=false;Close();
+                        SearchHomes(c.Id,false);
+                        focus=goal;distance=goalDistance;PlaceCamera();
+                        yield return photo("Moving");
+                        Debug.Log($"City life household {c.Id} offers {moveCount}");
+                        Check(moveCount>0,"no starter vacancies");
+                        var offer=moveOptions[0];
+                        yield return Press(W-190,590);
+                        Check(sim.TryCitizen(c.Id,out var moved)&&moved.Home==offer.Destination&&moved.Work==c.Work,"sign lease");
+                        movingResident=0;viewTerms=householdDetails=false;Close();
                     }
                     found=true;break;
                 }
@@ -47,7 +66,19 @@ namespace Haven
             selected=shop;OpenReports();reportPeriod=4;
             focus=goal=Curves.Center(tiles,shop);tilt=goalTilt=46;angle=goalAngle=-19;distance=goalDistance=133;PlaceCamera();
             yield return photo("Supply");
-            Close();busIndex=0;Open(Panel.Buses);
+            Close();localTime=5;bool watching=false;
+            for(int i=0;i<sim.DeliveryCount&&!watching;i++)watching=WatchFreight(sim.DeliveryAt(i).Shop);
+            Check(watching&&subject.Freight&&subject.FreightCases>0,"could not board a delivery");
+            rate=0;
+            yield return photo("Freight");
+            Debug.Log($"City life freight {subject.FreightCases} cases, {sim.DeliveryCount} loads");
+            following=false;Close();localTime=9;
+            focus=goal=Grid.Pos(51,58);distance=goalDistance=57;tilt=goalTilt=55;angle=goalAngle=-20;
+            PlaceCamera();view.Rebuild(true);PickTool(1);
+            yield return Press(105,492);
+            Check(design[1]==5,"bike road picker");
+            yield return photo("CycleTracks");
+            PickTool(0);busIndex=0;Open(Panel.Buses);
             focus=goal=Grid.Pos(55,55);distance=goalDistance=174;PlaceCamera();
             var line=buses.Lines[0];int n=line.stops.Length;
             yield return photo("Local");

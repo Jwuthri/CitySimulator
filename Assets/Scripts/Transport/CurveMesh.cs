@@ -114,7 +114,7 @@ namespace Haven
 
             uint seed=Hash((uint)i+2793u);
             bool clearApron=Streets.Driveways(map,i%Grid.N,i/Grid.N)!=0;
-            int parking=!clearApron && !branch && !sea && t.busMask==0 && prev && next && length>9 && seed%5<=1
+            int parking=!CycleTracks.Active(t)&&!clearApron && !branch && !sea && t.busMask==0 && prev && next && length>9 && seed%5<=1
                 ? ((seed&8)==0?1:-1) : 0;
             Cut a=new Cut(arc,begin);
             for(int k=1;k<=steps;k++)
@@ -128,6 +128,13 @@ namespace Haven
                 Streets.LaneStrip(g,a.Point(-Edge,RoadY),b.Point(-Edge,RoadY),
                     b.Point(Edge,RoadY),a.Point(Edge,RoadY),
                     branch&&k>1,branch&&k<steps,t.design);
+                if(CycleTracks.Active(t) && !branch){
+                    for(int s=-1;s<=1;s+=2){
+                        float center=s*CycleTracks.Offset;
+                        Band(g,a,b,center-.79f,center+.79f,.086f,CycleTracks.Green);
+                        if(!g.low)Band(g,a,b,center+s*.72f-.045f,center+s*.72f+.045f,.109f,Mark);
+                    }
+                }
                 if(sea) Deck(g,a,b);
                 if(!g.low && !branch)
                 {
@@ -168,7 +175,7 @@ namespace Haven
                 g.Box(0,-1.72f,0,3.5f,3.4f,1.8f,C(0x98a9ad));
                 g.Box(0,-.33f,0,13.5f,.65f,1.55f,Iron);
             }
-            else if(!clearApron && !branch && prev && next && t.busMask==0 && length>7)
+            else if(!CycleTracks.Active(t)&&!clearApron && !branch && prev && next && t.busMask==0 && length>7)
             {
                 if(parking!=0 && !g.low) Parking(g,parking,seed);
                 int side=parking!=0?-parking:(seed&16)==0?1:-1;

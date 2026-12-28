@@ -34,14 +34,46 @@ namespace Haven
             }finally{UnityEngine.Object.DestroyImmediate(mesh);}
             Debug.Log($"Haven planting checks passed. 128 tree seeds at both detail levels, {peak} vertices at most close up.");
         }
+        static void OfficeMarket(){
+            const int n=16,home=7*n+4,shop=home+1,office=home+2,next=home+4;
+            var lots=new Tile[n*n];
+            for(int x=2;x<13;x++)lots[8*n+x].kind=Kind.Road;
+            lots[home]=new Tile{kind=Kind.Homes,level=4,people=80};
+            lots[home+2*n].kind=Kind.Power;lots[shop+2*n].kind=Kind.Water;
+            lots[shop]=new Tile{kind=Kind.Shops,design=1,level=1};
+            lots[next]=new Tile{kind=Kind.Offices,income=3};
+            using var city=new CitySim(lots,n);
+            var start=city.Stats;
+            lots[office]=new Tile{kind=Kind.Offices,level=2,design=2,income=3};
+            city.Refresh();
+            var built=city.Stats;
+            Check(built.OfficeJobs==Catalog.JobCapacity(lots[office]) && built.Jobs==start.Jobs+built.OfficeJobs,"office jobs counted once");
+            Check(built.Demand.Offices.y<start.Demand.Offices.y && built.Demand.Offices.x==start.Demand.Offices.x &&
+                built.CommercialDemand==start.CommercialDemand && built.IndustrialDemand==start.IndustrialDemand,"independent market supply");
+            city.WaitingOn(next,out int local);
+            Check(local==built.Demand.Offices.y,$"permit uses advanced office demand ({local} vs {built.Demand.Offices.y})");
+            city.SetTax(4,40);
+            Check(city.Stats.CommercialDemand==built.CommercialDemand && city.Stats.OfficeDemand<built.OfficeDemand,"office tax isolation");
+            city.SetTax(0,40);
+            Check(city.Stats.Demand.Homes.x<city.Stats.Demand.Homes.y,"income-specific housing demand");
+            var previous=city.CaptureState();
+            lots[office].kind=Kind.Shops;lots[office].lotWidth=2;
+            lots[office+1]=new Tile{kind=Kind.Shops,lotParent=office+1};
+            using var restored=new CitySim(lots,n,previous);
+            Check(lots[office].kind==Kind.Offices && lots[office+1].kind==Kind.Offices &&
+                lots[shop].kind==Kind.Shops && restored.Stats.OfficeJobs>0,"legacy office address and footprint");
+            Debug.Log("Haven office market checks passed. Separate jobs, permits, supply, taxes and legacy lots.");
+        }
         public static void Run()
         {
             Planting();
+            OfficeMarket();
             var mesh=new Geo();
             int choices=0;
-            for(int k=2;k<=9;k++)
-            for(int design=k<=4?0:1;design<=Catalog.LastDesign((Kind)k);design++)
-            for(int tier=0;tier<=(k<=4?3:0);tier++){
+            for(int k=2;k<=(int)Kind.Offices;k++)
+            for(int design=Zoned((Kind)k)?0:1;design<=Catalog.LastDesign((Kind)k);design++)
+            for(int tier=0;tier<=(Zoned((Kind)k)?3:0);tier++){
+                if(k==(int)Kind.Parking || !Catalog.Offered((Kind)k,design))continue;
                 var t=new Tile{kind=(Kind)k,design=design,income=tier,level=1};
                 choices++;
                 int seen=0;

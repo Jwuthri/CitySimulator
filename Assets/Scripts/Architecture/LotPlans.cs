@@ -23,6 +23,11 @@ namespace Haven
             int yaw=RoundToInt(g.yaw);
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
+            // Offices share the existing commercial kit, including its tower variant.
+            if(t.kind==Kind.Offices && !Catalog.ForSale(t)){
+                t.kind=Kind.Shops;
+                if(t.design==0)t.design=2;
+            }
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
             if(Catalog.ForSale(t)){site.ForSale(t.kind,w,d);return;}
             if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
@@ -62,7 +67,7 @@ namespace Haven
     internal readonly partial struct Lot
     {
         public void ForSale(Kind kind,float width,float depth){
-            var paint=C(kind==Kind.Homes?0x32bc79:kind==Kind.Shops?0x389de6:0xf4ad32);
+            var paint=C(kind==Kind.Homes?0x32bc79:kind==Kind.Shops?0x389de6:kind==Kind.Offices?0xa57de1:0xf4ad32);
             Top(0,.04f,0,width-.45f,depth-.45f,paint);
             Top(0,.07f,0,width-1.8f,depth-1.8f,Lawn);
             for(int face=0;face<4;face++){

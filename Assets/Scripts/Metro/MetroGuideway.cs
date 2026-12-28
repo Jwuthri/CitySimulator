@@ -184,21 +184,33 @@ namespace Haven
         static void Portal(Geo g,Geo opening,Vector3 p,Vector3 forward,Color32 paint,MetroProfile profile,float m,int sign)
         {
             g.origin=p;g.yaw=Facing(forward);
-            const float half=4.11f,depth=11;
-            // Continue the excavation behind the arch. Otherwise a flat
-            // sliver of pavement appears across the top of the entrance.
-            var edge=Right(forward)*4.14f;
-            var lip=new Vector3(p.x,.15f,p.z)+forward*.1f;
-            var back=lip-forward*depth;
-            opening.Quad(back-edge,lip-edge,lip+edge,back+edge,Dark);
+            const float half=4.11f;
             var shadow=C(0x101b21);var stone=C(0xacaeaa);
             float Roof(float x)=>3.66f+1.32f*Sqrt(Max(0,1-x*x/(half*half)));
             float Drop(float z)=>profile.Height(m+z*sign)-p.y;
             Vector3 At(float x,float z)=>new Vector3(x,Roof(x)+Drop(z),z);
+            // Cut only the ground inside the barrel vault. The corners
+            // rejoin the street sooner than the centre of the arch.
+            float Cover(float x){
+                float low=0,high=64;
+                for(int i=0;i<10;i++){
+                    float t=(low+high)*.5f;
+                    if(p.y+Drop(-t)+Roof(x)+.22f>0)low=t;else high=t;
+                }
+                return low;
+            }
+            float depth=Max(14,Cover(0)+5);
+            var edge=Right(forward);
+            var lip=new Vector3(p.x,.15f,p.z);
+            float cover=Cover(half);
             // Deep reveals, cast voussoirs and concrete cap. Grade drops
             // away behind the face, leaving a low, planted earth cover.
             for(int j=0;j<18;j++){
                 float a=half*Cos(j*PI/18),b=half*Cos((j+1)*PI/18);
+                float next=Cover(b);
+                var left=lip+edge*b;var right=lip+edge*a;
+                opening.Quad(left-forward*next,left+forward*.1f,right+forward*.1f,right-forward*cover,Dark);
+                cover=next;
                 var u=At(a,0);var v=At(b,0);
                 var o=u+new Vector3(a*.09f,.53f,0);
                 var q=v+new Vector3(b*.09f,.53f,0);

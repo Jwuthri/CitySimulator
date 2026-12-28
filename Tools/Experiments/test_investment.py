@@ -7,7 +7,6 @@ from math import ceil
 from types import SimpleNamespace
 
 import numpy as np
-
 from citysim.investment.costs import LIMIT, SOURCES, TOP_UP, price, totals
 from citysim.investment.design import (
     CORE,

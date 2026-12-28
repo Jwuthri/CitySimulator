@@ -42,7 +42,7 @@ namespace Haven
         void OpenAccount(int lot,int slot)
         {
             if(!sim.TryResident(lot,slot,out var c)){Notify("No resident at this address");return;}
-            personLot=lot;personSlot=slot;personId=c.Id;workerProfile=false;
+            movingResident=0;personLot=lot;personSlot=slot;personId=c.Id;workerProfile=false;
             if(panel!=Panel.Family)Open(Panel.Family);
         }
         void VisitNextHome(bool mixed)
@@ -143,6 +143,7 @@ namespace Haven
                     return;
                 }
                 if(householdDetails && viewTerms){
+                    if(movingResident==c.Id){MovePanel(x,y,c,h);return;}
                     var quote=sim.Property(h.Home);
                     void Offer(HousingChoice choice){
                         Notify(sim.ChangeHousing(c.Id,choice));
@@ -194,7 +195,8 @@ namespace Haven
                     }
                     if(h.Missed>0)Txt(R(x,y,306,22),"Three missed payments risk losing the home.",12,Rose);
                     else if(!h.Homeless && !h.Owner)Txt(R(x,y,306,22),"Loan plus upkeep must fit 40% of net pay.",12,Muted);
-                    if(Button(R(x,y+26,306,35),"Back to budget"))householdDetails=false;
+                    if(Button(R(x,y+26,148,35),"Back to budget"))householdDetails=false;
+                    if(Button(R(x+158,y+26,148,35),"Move home",true))SearchHomes(c.Id,h.Homeless?false:preferNearby);
                     return;
                 }
                 if(householdDetails){
@@ -251,7 +253,7 @@ namespace Haven
                 if(adjacent>=tiles[h.Home].people)adjacent=0;
                 if(Button(R(x,y,95,36),"Profile"))ShowPerson(h.Home,ResolveSlot(c,h));
                 if(Button(R(x+104,y,98,36),"Property"))ShowProperty(h.Home);
-                if(Button(R(x+211,y,95,36),"Terms",true)){viewTerms=true;householdDetails=true;}
+                if(Button(R(x+211,y,95,36),"Terms",true)){movingResident=0;viewTerms=true;householdDetails=true;}
                 if(Button(R(x,y+44,148,36),"Members",true)){viewTerms=false;householdDetails=true;}
                 if(Button(R(x+158,y+44,148,36),adjacent==h.FirstSlot?"Market":"Next household")){
                     if(adjacent==h.FirstSlot)Open(Panel.Housing);else OpenAccount(h.Home,adjacent);

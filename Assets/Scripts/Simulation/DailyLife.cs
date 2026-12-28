@@ -65,7 +65,7 @@ namespace Haven
         bool Closed(int lot,out int premium){
             premium=0;
             if(!Reports.TryGetValue(lot,out var r))return false;
-            if(r.Kind!=Kind.Shops && r.Kind!=Kind.Industry)return false;
+            if(!Catalog.Business(r.Kind))return false;
             if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
             if(r.Bankrupt)return r.ClosedUntil>Day;
             premium=r.WagePremium;
@@ -113,7 +113,7 @@ namespace Haven
                     lot.age++;
                     Map[address] = lot;
                 }
-                bool business = lot.kind == Kind.Shops || lot.kind == Kind.Industry || Catalog.Mixed(lot);
+                bool business = Catalog.Business(lot.kind) || Catalog.Mixed(lot);
                 // Reuse the vacant-job list as a wage lookup until recruitment.
                 int premium=0;
                 HiringLimits[address] = business && Closed(address,out premium) ? -1 :
@@ -281,7 +281,7 @@ namespace Haven
         // Old assignments can point at a demolished lot on refresh. Only
         // current building roots have a hiring limit in the scratch array.
         bool Available(int address, Tile t) => t.lotParent == 0 &&
-            (t.kind == Kind.Shops || t.kind == Kind.Industry || Catalog.Mixed(t) || Catalog.Civic(t))
+            (Catalog.Business(t.kind) || Catalog.Mixed(t) || Catalog.Civic(t))
             && t.power && t.water && t.build == 0 && t.group != 0 && Catalog.FilledJobs(t) < HiringLimits[address];
 
         bool Hire(int work, int group)
@@ -357,7 +357,7 @@ namespace Haven
                 // graduations, vacancies, and retirement still update every day.
                 bool unchanged = Stable && resident.Person.Id == incoming.Id &&
                     resident.Person.School == incoming.School && resident.Person.Work == incoming.Work && resident.Person.Age == incoming.Age;
-                if (resident.Person.Id != incoming.Id || incoming.ClinicAddress>0 || resident.Person.ClinicAddress>0 || incoming.Work>=0 && Map[incoming.Work].kind==Kind.Clinic){
+                if (resident.Person.Id != incoming.Id || resident.Person.Home != incoming.Home || incoming.ClinicAddress>0 || resident.Person.ClinicAddress>0 || incoming.Work>=0 && Map[incoming.Work].kind==Kind.Clinic){
                     resident.Person = incoming;
                     unchanged=false;
                 }
@@ -437,7 +437,10 @@ namespace Haven
                 Commute(ref c, c.Daytime, seed, home.traffic,ref transfer);
                 if(c.Travel==TravelMode.Car){
                     int blocks=Journey.Distance(c.Home,c.Daytime,Size,Sites,Route);
-                    StreetChoice.Choose(ref c,blocks,home.traffic,seed);
+                    int startRoad=Sites[c.Home].Front,endRoad=Sites[c.Daytime].Front;
+                    bool track=((uint)startRoad<Map.Length&&CycleTracks.Active(Map[startRoad]))||
+                               ((uint)endRoad<Map.Length&&CycleTracks.Active(Map[endRoad]));
+                    StreetChoice.Choose(ref c,blocks,home.traffic,seed,track);
                 }
             }
 

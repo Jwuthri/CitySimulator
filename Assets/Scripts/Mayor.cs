@@ -47,7 +47,7 @@ namespace Haven
         }
         static readonly int[] Rates={0,1,3,8};
         static readonly string[] Months={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
-        static readonly string[] Names={"Inspect","Roads","Homes","Shops","Industry","Parks","Power","Water","School","Clinic","Bulldoze","Curve","Parking"};
+        static readonly string[] Names={"Inspect","Roads","Homes","Shops","Industry","Parks","Power","Water","School","Clinic","Bulldoze","Offices","Parking","Curve"};
         readonly List<Edit> history=new List<Edit>();
         readonly List<int> brush=new List<int>();
         readonly Color32[] surface=new Color32[Count];
@@ -65,8 +65,8 @@ namespace Haven
         int railIndex,pointedTrain=-1,pressedTrain=-1;
         ModelCards cards;
         int busIndex,firstPoint=-1,bend=-1;
-        int[] design={0,0,0,0,0,2,2,2,2,2};
-        int[] tier=new int[10];
+        int[] design={0,0,0,0,0,2,2,2,2,2,0,0};
+        int[] tier=new int[12];
         // Accumulate sub-minute time in double precision. Snapshots and travel
         // routines still read and set local hours in the existing float format.
         double cityHours=7.92;
@@ -125,14 +125,15 @@ namespace Haven
                 AdvanceCityDay();
             }
         }
-        bool ChooseType=>tool>=2&&tool<=9||tool==12;
+        const int CurveTool=13;
+        bool ChooseType=>tool>=2&&tool<=9||tool==(int)Kind.Offices||tool==12;
         Tile Choice(){
             if(tool==12){
                 var site=Placement();
                 return new Tile{kind=Kind.Parking,level=1,design=parkFloors==1?1:2,decks=(byte)parkFloors,
                     parkingFee=(byte)parkPrice,lotWidth=(byte)site.Width,lotDepth=(byte)site.Depth};
             }
-            Kind k=tool==10?Kind.Empty:tool==11?Kind.Road:(Kind)tool;
+            Kind k=tool==10?Kind.Empty:tool==CurveTool?Kind.Road:(Kind)tool;
             var t=new Tile{kind=k,design=design[(int)k],income=tier[(int)k],level=1};
             if(SingleLot||RowLots){
                 var box=Placement();
@@ -274,13 +275,13 @@ namespace Haven
             railIndex=metroStation=0;workerProfile=false;housingLayer=0;
             sim.Refresh();view.Changed();view.Rebuild(true);PlaceCamera();
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
-            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,OutingRoute=BuildOutingRoute};
+            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,OutingRoute=BuildOutingRoute,TaxiApproach=TaxiPickupRoute,FreightRoute=BuildFreightRoute};
             buses.Street=traffic.Street;
             cards=new ModelCards(view.material,view.streetLibrary);
             firstPoint=bend=-1;busIndex=0;personId=personLot=-1;noticeEnd=0;
             SetupGuides();InvalidateDailyRoutes();
             passengers.Dispatch(localTime*60,FastRouteRevision);
-            panel=Panel.None;layer=Layer.Natural;
+            panel=Panel.None;layer=Layer.Natural;demandPinned=false;
             rate=1;resume=1;selected=hover=anchor=-1;tool=0;brush.Clear();history.Clear();
             RefreshMap();autoTime=Time.unscaledTime+180;
             if(!starter&&data==null){panel=Panel.Help;rate=0;}
@@ -547,6 +548,7 @@ namespace Haven
             }
             if(Input.GetKeyDown(KeyCode.Escape)){
                 if(dockMenu>=0){dockMenu=-1;return;}
+                if(demandPinned && panel==Panel.None){demandPinned=false;return;}
                 if(Designing && dragPart!=Grip.None){EndGrip(true);return;}
                 if(hideUI)hideUI=false;
                 else if(tourPlan!=null)EndPreview();
@@ -585,7 +587,7 @@ namespace Haven
             if(Input.GetKeyDown(KeyCode.H)||Input.GetKeyDown(KeyCode.Home))Home();
             if(Input.GetKeyDown(KeyCode.N))LightMode();
             if(!mod&&Input.GetKeyDown(KeyCode.B))PickTool(10);
-            if(!mod&&Input.GetKeyDown(KeyCode.R))PickTool(11);
+            if(!mod&&Input.GetKeyDown(KeyCode.R))PickTool(CurveTool);
             if(!mod&&Input.GetKeyDown(KeyCode.Y))OpenRail();
             if(!mod&&Input.GetKeyDown(KeyCode.V))Open(Panel.Buses);
             if(!mod&&Input.GetKeyDown(KeyCode.U))Open(Panel.Metro);
@@ -599,7 +601,8 @@ namespace Haven
             }
             if(!mod&&Input.GetKeyDown(KeyCode.K))FollowVessel();
             if(Input.GetKeyDown(KeyCode.F1))Open(Panel.Help);
-            for(int i=0;i<=9;i++)if(Input.GetKeyDown(KeyCode.Alpha0+i))PickTool(i);
+            for(int i=0;i<=9;i++)if(Input.GetKeyDown(KeyCode.Alpha0+i))
+                PickTool(i==3 && (Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))?(int)Kind.Offices:i);
         }
         void SetSpeed(int s){rate=s;if(s>0)resume=s;}
         void LightMode(){cycle=false;clock=clock>=8&&clock<16?17.5f:clock>=16&&clock<19?22:10.5f;}
@@ -820,7 +823,7 @@ namespace Haven
                     else if(panel==Panel.Rail&&!dragged)ChangeStation(hover);
                     else if(panel==Panel.Housing&&!dragged&&tiles[hover].kind==Kind.Homes)ShowProperty(hover);
                     else if(panel==Panel.Buses&&!dragged)ChangeStop(hover);
-                    else if(tool==11)ClickCurve();
+                    else if(tool==CurveTool)ClickCurve();
                     else if(tool==0&&!dragged)InspectLot(hover);
                     else if(SingleLot && !dragged && tiles[hover].kind>=Kind.Homes){
                         int id=Footprint.Owner(tiles,hover);
@@ -863,7 +866,7 @@ namespace Haven
             }
             if(tool==10)clearing.Clear();
             if(Editing)ShowExpansion();
-            else if(tool==11){CurvePreview();}
+            else if(tool==CurveTool){CurvePreview();}
             else if(panel==Panel.Metro&&hover>=0){
                 bool remove=Array.IndexOf(metro.Lines[railIndex].stops,hover)>=0;
                 problem=remove?null:metro.Check(railIndex,hover);

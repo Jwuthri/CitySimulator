@@ -91,6 +91,9 @@ namespace Haven
                 if (Employer == Kind.School) return "Teacher";
                 if (Employer == Kind.Park) return "Groundskeeper";
                 if (Employer == Kind.Power || Employer == Kind.Water) return "Plant operator";
+                if (Employer == Kind.Offices)
+                    return type == 0 ? "Analyst" : type == 1 ? "Architect" : type == 2 ? "Accountant" :
+                        type == 3 ? "Developer" : type == 4 ? "Designer" : "Office manager";
                 if (Employer == Kind.Industry)
                     return type == 0 ? "Machinist" : type == 1 ? "Engineer" : type == 2 ? "Technician" :
                         type == 3 ? "Welder" : type == 4 ? "Quality inspector" : "Dispatcher";

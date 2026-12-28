@@ -158,7 +158,7 @@ def station(line: int, x: int, y: int, preview: bool = True) -> dict[str, Any]:
 
 
 @server.tool()
-def build(kind: Literal["road", "homes", "shops", "industry", "park", "power", "water",
+def build(kind: Literal["road", "homes", "shops", "offices", "industry", "park", "power", "water",
                         "school", "clinic", "parking"], x: int, y: int, preview: bool = True) -> dict[str, Any]:
     """Check a site and price. Set preview=false to pay and build with the current design."""
     return game().build.place(kind, x, y, preview=preview)

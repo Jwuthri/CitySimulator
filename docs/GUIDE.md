@@ -319,7 +319,7 @@ Expand **Streets Metro** and pick a station number, or expand **Atlas Rail** and
 
 Close the planner to see elevated trains, platforms and riders above the streets. Tunnels show only their entrances in the city view. Try M1 stops 2 and 4 in a new Port Azure, or S1 stops 2 and 3 on the Paris real map. These routes are simulated. Saves from before station levels were added keep their subways underground until you change a stop.
 
-Platforms, tracks and tunnel entrances need room beside buildings. If a building blocks an elevated route, move the station or keep it underground. You cannot build a new lot across an elevated metro. When loading an older route that cuts through buildings, the affected stops go underground.
+Where the line changes level, trains descend between retaining walls and enter a tunnel below street level. On straight avenues, traffic can split around the ramp and rejoin over the tunnel. Leave space for the approach between buildings and intersections. If it does not fit, move the station or keep it underground. You cannot build across an elevated metro. When loading an older route that lacks room for a safe approach, the affected stops go underground.
 
 Residents compare access walks, waiting time, riding time and transfers. A trip can use one, two or three services. The scheduler reserves the entire chain together in each direction. The return trip reverses the lines and follows the correct direction around one-way bus loops. Each service counts its own boarding. The household pays one fare at the higher rate and a transit pass waives it. Network upkeep continues. An edited or closed line can change the next travel plan.
 

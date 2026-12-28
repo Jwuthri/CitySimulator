@@ -175,7 +175,7 @@ namespace Haven
                     }
                     message="Line "+r.line+" station at "+lot;break;
                 case "build":
-                    int kind=Array.IndexOf(new[]{"","road","homes","shops","industry","park","power","water","school","clinic","parking"},r.option);
+                    int kind=Array.IndexOf(new[]{"","road","homes","shops","industry","park","power","water","school","clinic","parking","offices"},r.option);
                     CheckLive(kind>0,"Unknown construction type.");
                     bool painting=paintLots;
                     try{

@@ -8,12 +8,19 @@ namespace Haven
         // Mixed use keeps a separate employee count so filling a storefront never
         // consumes a residential place or shifts the address of another family.
         public const int LastParkDesign=8; // Last ticketed venue
-        public static int LastDesign(Kind k)=>k==Kind.Road?4:k==Kind.Homes?6:k==Kind.Park?10:
-            k>=Kind.Shops&&k<=Kind.Clinic?5:3;
+        public static int LastDesign(Kind k)=>k==Kind.Road?5:k==Kind.Homes?6:k==Kind.Park?10:
+            k==Kind.Offices || k>=Kind.Shops&&k<=Kind.Clinic?5:3;
+        public static bool Business(Kind k)=>k==Kind.Shops||k==Kind.Industry||k==Kind.Offices;
+        // Preserve the two office model IDs already present on older commercial lots.
+        public static bool Office(Tile t)=>t.kind==Kind.Offices || t.kind==Kind.Shops&&(t.design==2||t.design==5);
+        public static bool Offered(Kind k,int d){
+            if(d==0 || (k!=Kind.Shops && k!=Kind.Offices))return true;
+            return (d==2||d==5)==(k==Kind.Offices);
+        }
         public static int RoadFlow(int d)=>d==1?45:d==2?75:d==3?140:d==4?190:100;
-        public static int RoadCost(int d)=>d==1?12:d==2?22:d==3?55:d==4?95:CitySim.Price(Kind.Road);
+        public static int RoadCost(int d)=>d==1?12:d==2?22:d==3?55:d==4?95:d==5?48:CitySim.Price(Kind.Road);
         public static bool NewBuilding(Tile t)=>t.kind==Kind.Homes?t.design>=5:
-            t.design>=4 && (t.kind==Kind.Shops||t.kind==Kind.Industry||StaffLimited(t));
+            t.design>=4 && (Business(t.kind)||StaffLimited(t));
         public static bool Venue(Tile t)=>t.kind==Kind.Park && t.design>=4 && t.design<=LastParkDesign;
         // Base costs scale with the site using the same formula as other civic lots.
         static int VenueCost(int d)=>d==4?1450:d==5?1250:d==6?900:d==7?1800:1350;
@@ -42,9 +49,9 @@ namespace Haven
             if(Civic(t))return (Posts(t)*Funding(t)+99)/100;
             if(t.level<=0)return 0;
             if(Mixed(t))return Space(t,Scale(t,5+t.level));
-            return t.kind==Kind.Shops||t.kind==Kind.Industry?Capacity(t):0;
+            return Business(t.kind)?Capacity(t):0;
         }
-        public static int FilledJobs(Tile t)=>Mixed(t)||Civic(t)?t.jobs:t.kind==Kind.Shops||t.kind==Kind.Industry?t.people:0;
+        public static int FilledJobs(Tile t)=>Mixed(t)||Civic(t)?t.jobs:Business(t.kind)?t.people:0;
         // Shared halls and open space make each additional tile worth half
         // a floor plate. Keep one construction bill and one operating budget.
         static int Scale(Tile t,int units)=>units+(units*(t.Area-1)+1)/2;
@@ -97,7 +104,7 @@ namespace Haven
                 if(Mixed(t))return 6+l*12;
                 return t.design==2?16+l*10:10+l*14;
             }
-            if(t.kind==Kind.Shops)return t.design==4?7+6*l:t.design==5?20+21*l:t.design==1?5+l*3:t.design==2?14+18*l:13+8*l;
+            if(t.kind==Kind.Shops||t.kind==Kind.Offices)return t.design==4?7+6*l:t.design==5?20+21*l:t.design==1?5+l*3:t.design==2?14+18*l:13+8*l;
             if(t.kind==Kind.Industry)return t.design==4?4+4*l:t.design==5?16+14*l:t.design==1?6+5*l:t.design==2?12+6*l:20+17*l;
             return 0;
         }
@@ -122,7 +129,7 @@ namespace Haven
         }
         public static int FullUpkeep(Tile t)
         {
-            if(t.kind==Kind.Road)return t.design==4?4:t.design==3?2:1;
+            if(t.kind==Kind.Road)return t.design==4?4:t.design==3||t.design==5?2:1;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
@@ -156,7 +163,7 @@ namespace Haven
             if(t.design==0)return Grid.Zoned(t.kind)?Scale(t,CitySim.PowerLoad(t.kind,t.level)):ServiceScale(t,CitySim.PowerLoad(t.kind,t.level));
             int c=Capacity(t);
             if(t.kind==Kind.Homes)return 1+c/8+(Mixed(t)?2+JobCapacity(t)/5:0);
-            if(t.kind==Kind.Shops)return 2+c/5;
+            if(t.kind==Kind.Shops||t.kind==Kind.Offices)return 2+c/5;
             if(t.kind==Kind.Industry)return 4+c/(t.design==3?2:4);
             return ServiceScale(t,CitySim.PowerLoad(t.kind,t.level)*(t.design+1)/3);
         }
@@ -167,7 +174,7 @@ namespace Haven
             if(t.design==0)return Grid.Zoned(t.kind)?Scale(t,CitySim.WaterLoad(t.kind,t.level)):ServiceScale(t,CitySim.WaterLoad(t.kind,t.level));
             int c=Capacity(t);
             if(t.kind==Kind.Homes)return 2+c/6+(Mixed(t)?2+JobCapacity(t)/8:0);
-            if(t.kind==Kind.Shops)return 2+c/(t.design==3?4:8);
+            if(t.kind==Kind.Shops||t.kind==Kind.Offices)return 2+c/(t.design==3?4:8);
             if(t.kind==Kind.Industry)return 3+c/5;
             return ServiceScale(t,CitySim.WaterLoad(t.kind,t.level)*(t.design+1)/3);
         }
@@ -182,10 +189,11 @@ namespace Haven
         public static string Choice(Kind k,int d)
         {
             if(k==Kind.Parking)return d==1?"Parking lot":"Parking garage";
-            if(k==Kind.Road)return d==1?"Gravel":d==2?"Local":d==3?"Avenue":d==4?"Arterial":"Street";
+            if(k==Kind.Road)return d==1?"Gravel":d==2?"Local":d==3?"Avenue":d==4?"Arterial":d==5?"Bike lanes":"Street";
             if(d==0)return "Auto";
             switch(k){
                 case Kind.Homes:return d==5?"Row houses":d==6?"High-rise":d==1?"House":d==2?"Apartment":d==3?"Condo":"Mixed-use";
+                case Kind.Offices:
                 case Kind.Shops:return d==4?"Market":d==5?"Office tower":d==1?"Retail":d==2?"Office":"Hotel";
                 case Kind.Industry:return d==4?"Printworks":d==5?"Tech plant":d==1?"Workshop":d==2?"Warehouse":"Factory";
                 case Kind.Park:return d==9?"Grove":d==10?"Water plaza":d==1?"Garden":d==2?"City park":d==3?"Sports court":d==4?"Stadium":d==5?"Theater":d==6?"Cinema":d==7?"Casino":"Museum";
@@ -197,6 +205,10 @@ namespace Haven
             }
         }
         public static string AllowedTiers(Tile t){
+            if(Business(t.kind)){
+                int market=ZoneDemand.Market(t);
+                return market==1?"Basic":market==2?"Advanced":"Any market";
+            }
             int mask=t.rules.bands;
             if(mask==0)return Tier(t.kind,t.income);
             string names="";

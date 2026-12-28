@@ -11,7 +11,7 @@ namespace Haven
         internal const float Tunnel=-8f, Deck=6.95f;
         // The arch intersects the sloping track below grade. Keep drawing
         // each coach until both bogies and the trailing end are inside.
-        internal const float Mouth=-2.55f, Portal=-5.85f;
+        internal const float Mouth=-2.55f, Portal=-6.9f;
         // The rider's reference point is the floor, 80 cm above the rails.
         internal static bool Underground(int network,float floor)
             =>network>=Passengers.M && network<Passengers.R && floor<Mouth+.8f;
@@ -120,7 +120,7 @@ namespace Haven
                 }
                 if(!clear)first=t+2;
                 if(clear&&t>first){
-                    float a=Max(flat,first-6),b=Min(t-11,a+Grade.Limit(span-flat-a));
+                    float a=Max(flat,first-6),b=Min(t-11,a+Min((t-a)*.76f,Grade.Limit(span-flat-a)));
                     if(b-a>best){best=b-a;start=a;end=b;firstTile=-1;}
                 }
                 if(!street||!aligned||Curves.Curved(tile)||tile.land!=Land.Plain||

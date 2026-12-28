@@ -114,7 +114,7 @@ namespace Haven
         // leaving a continuous footway. Direction is the car's heading.
         internal static int CurbDirection(Tile[] map,int tile){
             ref var t=ref map[tile];
-            if(t.kind!=Kind.Road || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
+            if(t.kind!=Kind.Road || t.design==5 || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
                t.metroStop || t.Median!=0 || Curves.Curved(t))return -1;
             int x=tile%Grid.N,z=tile/Grid.N,mask=Links(map,x,z);
             if(mask!=(N|S) && mask!=(E|W))return -1;
@@ -188,6 +188,7 @@ namespace Haven
                 g.yaw = mask == (N|S) ? 0 : 90;
                 if(tile.Median!=0){MedianRoad(g,tile.Median,tile.design);g.yaw=yaw;return;}
                 LaneStrip(g,-8,tile.design);
+                if(CycleTracks.Active(tile))CycleTracks.Straight(g,drives!=0);
                 int curb=CurbDirection(map,Grid.Index(x,z));
                 if(curb>=0){
                     // The lay-by is cut into the pavement. Reserve the
@@ -228,7 +229,7 @@ namespace Haven
                         }
                     }
                 }
-                if (!bridge && tile.busMask==0 && !tile.metroStop) Boulevard(g,seed,drives);
+                if (!bridge && tile.busMask==0 && !tile.metroStop && !CycleTracks.Active(tile)) Boulevard(g,seed,drives);
             }
             else
             {
@@ -241,6 +242,7 @@ namespace Haven
                     if(forward)
                     {
                         LaneStrip(g,Edge,tile.design,true);
+                        if(CycleTracks.Active(tile))CycleTracks.Crossing(g,right&&(mask & (1<<((q+3)&3)))!=0);
                         if(!g.low)
                         {
                             if(crossing) Crosswalk(g);
@@ -260,7 +262,7 @@ namespace Haven
                             if(!forward) g.Box(right?4:Edge*.5f,.111f,Edge+.12f,right?8:Edge,.142f,.24f,Curb);
                         }
                     }
-                    if(bridge || (drives&((1<<q)|(1<<((q+1)&3))))!=0) continue;
+                    if(bridge || CycleTracks.Active(tile) || (drives&((1<<q)|(1<<((q+1)&3))))!=0) continue;
                     if (!right && !forward)
                     {
                         Flat(g,4.55f,4.55f,7.68f,7.68f,.07f,C(0x90b865));
