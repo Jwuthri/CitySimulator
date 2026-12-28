@@ -22,7 +22,11 @@ namespace Haven
         public static bool StaffLimited(Tile t)=>t.kind==Kind.School || t.kind==Kind.Clinic;
         public static int Funding(Tile t)=>t.serviceCut>=100?0:100-t.serviceCut;
         // Even the smallest clinic gains a whole room with each expansion.
-        public static int Rooms(Tile t)=>Space(t,t.design==1?2+(t.Area-1)/4+t.quality:ServiceScale(t,t.design==3?10:t.design==4?3:t.design==5?14:5));
+        public static int Rooms(Tile t){
+            int rooms=t.design==1?2+(t.Area-1)/4+t.quality:ServiceScale(t,t.design==3?10:t.design==4?3:t.design==5?14:5);
+            // Reserve one whole room for each paid upgrade even on a small floor plate.
+            return t.rules.Planned?Space(t,rooms-t.quality)+t.quality:Space(t,rooms);
+        }
         public static int Posts(Tile t)=>t.kind==Kind.Clinic?Rooms(t)*3:
             Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?(t.design==4?6:t.design==5?18:10):6));
         public static int Beds(Tile t)=>Rooms(t)*2;
@@ -45,7 +49,11 @@ namespace Haven
         // a floor plate. Keep one construction bill and one operating budget.
         static int Scale(Tile t,int units)=>units+(units*(t.Area-1)+1)/2;
         static int ServiceScale(Tile t,int units)=>units+units*(t.Area-1+2*t.quality)/8;
-        public static int Price(Tile t)=>t.kind==Kind.Parking?t.Area*(t.decks==1?320:850*t.decks):Scale(t,BasePrice(t));
+        public static int Price(Tile t){
+            if(t.kind==Kind.Parking)return t.Area*(t.decks==1?320:850*t.decks);
+            int price=Scale(t,BasePrice(t));
+            return StaffLimited(t)&&t.rules.Planned?Space(t,price):price;
+        }
         static int BasePrice(Tile t)
         {
             if(t.kind==Kind.Road)return RoadCost(t.design);
@@ -66,6 +74,14 @@ namespace Haven
         [MethodImpl(MethodImplOptions.NoInlining)]
         static int Space(Tile t,int capacity){
             if(!t.wings.Custom)return capacity;
+            if(t.rules.Planned&&capacity>0){
+                // One standard floor plate (160 cells) gives catalogue capacity.
+                int units=t.wings.Units;
+                int scaled=capacity*Unity.Mathematics.math.min(1024,96+units)/256;
+                // A tower design on a short lot must also fit its occupied floors.
+                if(Grid.Zoned(t.kind))scaled=Unity.Mathematics.math.min(scaled,units*t.Area/(t.kind==Kind.Homes?16:12));
+                return Unity.Mathematics.math.max(1,scaled);
+            }
             int extra=Unity.Mathematics.math.clamp(t.wings.Units-256,0,2048);
             return capacity+capacity*extra/1024;
         }
@@ -110,7 +126,8 @@ namespace Haven
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
-            return ServiceScale(t,t.design==4||t.design==9?cost*3/4:t.design==5||t.design==10?cost*5/2:t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
+            int upkeep=ServiceScale(t,t.design==4||t.design==9?cost*3/4:t.design==5||t.design==10?cost*5/2:t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
+            return t.rules.Planned?Space(t,upkeep):upkeep;
         }
         public static int Supply(Tile t)
         {
@@ -178,6 +195,13 @@ namespace Haven
                 case Kind.Clinic:return d==4?"Urgent care":d==5?"Health campus":d==1?"Clinic":d==2?"Hospital":"Medical center";
                 default:return k.ToString();
             }
+        }
+        public static string AllowedTiers(Tile t){
+            int mask=t.rules.bands;
+            if(mask==0)return Tier(t.kind,t.income);
+            string names="";
+            for(int i=0;i<3;i++)if((mask&(1<<i))!=0)names+=(names.Length==0?"":" + ")+Tier(t.kind,i+1);
+            return names;
         }
         public static string Tier(Kind k,int i)
         {

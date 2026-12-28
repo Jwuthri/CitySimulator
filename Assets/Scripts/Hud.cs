@@ -174,6 +174,7 @@ namespace Haven
                         pointer=new Vector2(pixel.x,Screen.height-pixel.y)/scale;
                     }
                     Rect r=R(Clamp(pointer.x+20,12,W-tw-10),Clamp(pointer.y+22,90,H-156),tw,34);
+                    if(UsesShelf && r.Overlaps(R(ShelfX,ShelfY,472,378)))r.x=ShelfX-tw-9;
                     Fill(r,Ink,9);Txt(r,hint,14,problem!=null&&!train?Rose:Mint,true,1);
                 }
                 if(tip!=null){
@@ -355,7 +356,7 @@ namespace Haven
             if(layer!=Layer.Natural && tool==0 && housingLayer==0 && detail<0){
                 LayerLegend(y);
             }else if(tool!=0){
-                string msg=tool==1&&resurface?"Drag over your roads to replace the surface and change capacity":tool==11?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
+                string msg=tool==1&&resurface?"Drag over your roads to replace the surface and change capacity":tool==11?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":RowLots?"Drag along a street to place a row of equal lots":brushNext?"Choose a site  ·  Paint the plan  ·  Confirm to buy":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
                 float w=Min(680,msg.Length*7.5f+44);
                 var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,10);Txt(r,msg,13,White,true,1);
             }
@@ -546,7 +547,8 @@ namespace Haven
                     Fill(R(x,y,306,6),Soft,3);Fill(R(x,y,Max(2,3.06f*Catalog.Progress(t)),6),Gold,3);y+=17;
                 }
                 if(Grid.Zoned(t.kind)){
-                    Row("Level / potential",t.level+" / "+t.potential,Mint);
+                    if(t.rules.Planned)Row("Allowed floors",t.rules.minFloors==t.rules.maxFloors?t.rules.minFloors+" fixed":t.rules.minFloors+"–"+t.rules.maxFloors,Mint);
+                    else Row("Level / potential",t.level+" / "+t.potential,Mint);
                     Row(t.kind==Kind.Homes?"Residents":"Filled jobs",t.people+" / "+Catalog.Capacity(t));
                 }else if(t.kind==Kind.Power||t.kind==Kind.Water)Row("Output",t.connected&&t.build==0?Catalog.Supply(t).ToString("N0"):"Offline");
                 else if(Catalog.Civic(t))Row("Service radius",Catalog.Funding(t)==0?"Closed":Catalog.Reach(t,wallet.Outreach)+" tiles",Mint);
@@ -590,7 +592,7 @@ namespace Haven
                             if(t.wings.Custom && CanEdit(selected)){BeginRenovation();StartDesigner();}
                             else LocalView(6);
                             break;
-                        case "Mapped height":case "Level / potential":LocalView(6);break;
+                        case "Mapped height":case "Level / potential":case "Allowed floors":LocalView(6);break;
                         case "Output":LocalView(t.kind==Kind.Power?1:2);break;
                         case "Monthly upkeep":Open(Panel.Budget);break;
                         case "Land value":LocalView(7);break;
@@ -618,8 +620,10 @@ namespace Haven
                 if(CanEdit(selected)){
                     float top=y+((venue||clinic||Grid.Zoned(t.kind)||t.build>0)?161:114);
                     bool hasWings=!Architecture.Outdoor(t);
-                    if(Button(R(x,top,hasWings?168:306,39),t.mapped?"Redevelop lot":"Improve & expand",true))BeginRenovation();
-                    if(hasWings && Button(R(x+176,top,130,39),"Design wings")){BeginRenovation();StartDesigner();}
+                    bool copy=!t.mapped&&Grid.Zoned(t.kind);
+                    if(Button(R(x,top,copy?111:hasWings?168:306,39),t.mapped?"Redevelop lot":copy?"Improve":"Improve & expand",true))BeginRenovation();
+                    if(hasWings && Button(R(x+(copy?119:176),top,copy?83:130,39),copy?"Wings":"Design wings")){BeginRenovation();StartDesigner();}
+                    if(copy && Button(R(x+210,top,96,39),"Copy lot"))CopyLot(t);
                 }
                 if(t.kind==Kind.Road){
                     if(Button(R(x,y+114,148,39),"Bus lines"))Open(Panel.Buses);

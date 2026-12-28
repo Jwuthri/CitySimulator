@@ -10,7 +10,40 @@ namespace Haven
         static void Check(bool ok,string label){
             if(!ok)throw new InvalidOperationException("Lot check failed. "+label);
         }
+        static void Planning(){
+            var rules=LotRules.Preset(1);
+            rules.bands=5; // Low and high income.
+            var t=new Tile{kind=Kind.Homes,design=6,rules=rules,wings=rules.Layout(1,6)};
+            Check(t.wings.Valid() && ParkingRows.Count(t.wings.site,16,16)>0,"usable parking beside wings");
+            var saved=JsonUtility.FromJson<Tile>(JsonUtility.ToJson(t));
+            Check(saved.rules.maxFloors==3 && saved.rules.bands==5 && saved.wings.Same(t.wings),"save lot rules");
+            Check(default(LotRules).Levels==5,"legacy growth");
+            const int n=24,home=11*n+11;
+            var town=new Tile[n*n];
+            town[home]=saved;
+            for(int x=2;x<22;x++){
+                town[12*n+x].kind=Kind.Road;
+                if(x>=7 && x<=15){
+                    town[13*n+x]=new Tile{kind=Kind.Shops,level=4};
+                    if(x!=11)town[11*n+x]=new Tile{kind=Kind.Shops,level=4};
+                }
+            }
+            town[home-6].kind=Kind.Power;town[home-5].kind=Kind.Water;
+            town[home+n*3].kind=Kind.Park;town[home+n*3+1].kind=Kind.School;
+            using var sim=new CitySim(town,n);
+            int peak=0,seen=0;
+            for(int day=0;day<720;day++){
+                sim.Step();
+                var h=town[home];
+                Check(h.level<=3 && h.potential<=3 && h.wings.Tallest<=3 && Architecture.Storeys(h)<=3,"three-storey limit");
+                peak=Math.Max(peak,h.level);
+                for(int j=0;j<h.people;j++)if(sim.TryResident(home,j,out var c))seen|=1<<(c.IncomeTier-1);
+            }
+            Check(peak==3 && seen==5,$"growth and income mix (level {peak}, mask {seen})");
+            Debug.Log("Haven lot planning checks passed. 720 days, high-rise capped at three, income mask and save verified.");
+        }
         public static void Run(){
+            Planning();
             var model=new Geo();
             for(Kind k=Kind.Homes;k<=Kind.Clinic;k++){
                 for(int d=1;d<=Catalog.LastDesign(k);d++){

@@ -13,7 +13,7 @@ namespace Haven
         internal struct Span
         {
             internal Vector3 origin,dir;
-            internal float half,length,y;
+            internal float half,length,y,treeMarker;
             internal int link;
             internal sbyte oneWay;
             internal bool path,sidewalk,underpass;
@@ -64,11 +64,12 @@ namespace Haven
                 // drivable road graph by the importer.
                 if(f.type!=5 && (f.type!=2 || f.width<4))continue;
                 bool path=f.type==5;
+                float marker=MappedArt.FirstTree(Geo.Hash((uint)f.seed+637u));
                 for(int j=1;j<f.points.Length;j++)
                 {
                     Vector3 start=f.points[j-1],delta=f.points[j]-start;
                     float length=delta.magnitude;
-                    if(length<.13f)continue;
+                    if(length<.13f){if(length>=.02f)marker-=length;continue;}
                     int pieces=CeilToInt(length/20);
                     Vector3 step=delta/pieces,dir=delta/length;
                     for(int q=0;q<pieces;q++,k++)
@@ -77,6 +78,7 @@ namespace Haven
                         int tile=TileAt(a+step*.5f);
                         spans[k]=new Span{
                             origin=a,dir=dir,length=length/pieces,half=f.width*.5f,tile=tile,underpass=f.height<0,
+                            treeMarker=marker-q*(length/pieces),
                             oneWay=(sbyte)SignOf(f.minHeight),link=streets[tile],path=path,
                             sidewalk=!path && f.width>5 && f.width<9.4f && f.height<=.001f,
                             y=Max(0,f.height)+(path?.067f:.085f+f.width*.001f)
@@ -84,6 +86,7 @@ namespace Haven
                         streets[tile]=k;
 
                     }
+                    marker-=length;
                 }
             }
             spans=SplitJunctions();
@@ -151,10 +154,10 @@ namespace Haven
                     foreach(float t in list)if(t-d>=.13f)
                     {
                         Span piece=s;
-                        piece.origin+=s.dir*d;piece.length=t-d;
+                        piece.origin+=s.dir*d;piece.length=t-d;piece.treeMarker-=d;
                         result[output++]=piece;d=t;
                     }
-                    s.origin+=s.dir*d;s.length-=d;
+                    s.origin+=s.dir*d;s.length-=d;s.treeMarker-=d;
                 }
                 result[output++]=s;
             }

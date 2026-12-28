@@ -86,6 +86,10 @@ namespace Haven
                         art.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
                         MetroArt.Platform(art,Color(i),k,false);
                         MetroGuideway.Station(art,Color(i),false,path.profile);
+                    }else if(RealRegion.Active&&sim.Geometry.MappedEntrance(tile,out var curb,out var forward)){
+                        art.origin=curb;
+                        art.yaw=Atan2(forward.x,forward.z)*Rad2Deg;
+                        MetroArt.Entrance(art,Color(i),true,default);
                     }else Entrance(art,i,junction);
                 }
                 else if(!line.Broken && line.stops.Length>=2){

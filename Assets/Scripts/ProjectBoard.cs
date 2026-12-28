@@ -58,6 +58,7 @@ namespace Haven
             IndexProjects();
             ProblemPins();
             float x = 22, y = H-201;
+            if(ChooseType && tool!=12){x=264;y=H-134;}
             var r = R(x,y,176,44);
             if(ChooseType||panel==Panel.Layers)Card(r,13);
             bool active = panel == Panel.Projects;
@@ -76,7 +77,7 @@ namespace Haven
         {
             string type = t.design==0 ? Names[(int)t.kind] : Catalog.Choice(t.kind,t.design);
             if (!Zoned(t.kind)) return type;
-            return type+"   ·   "+Catalog.Tier(t.kind,t.income)+(t.kind==Kind.Homes?" income":"");
+            return type+"   ·   "+Catalog.AllowedTiers(t)+(t.kind==Kind.Homes&&t.rules.bands==0?" income":"");
         }
         static string Issue(Permit permit,int demand)
         {
@@ -226,9 +227,11 @@ namespace Haven
             }
             Txt(R(x,y,307,24),a,14,color,true);
             Txt(R(x,y+25,307,24),b,13,Muted);
-            if(Button(R(x,y+61,307,34),"Inspect lot")){
+            bool copy=Zoned(t.kind)||Catalog.Civic(t);
+            if(Button(R(x,y+61,copy?149:307,34),"Inspect lot")){
                 Open(Panel.Inspect);selected=id;Preview();return;
             }
+            if(copy && Button(R(x+158,y+61,149,34),"Copy lot")){CopyLot(t);return;}
             DayButtons(x,y+114);
         }
     }

@@ -20,10 +20,11 @@ namespace Haven
             paintSite=!paintSite;
             hintUntil=0;
             if(paintSite && draftWings.site.Active)paintFloors=draftWings.site.floors;
+            if(Placing){planView=paintSite;Preview();FrameDesign();}
         }
         static bool OnSite(Vector2Int cell)=>(uint)cell.x<16 && (uint)cell.y<16;
         Vector2Int MapCell(Vector3 mouse){
-            var p=LocalPoint(cam.ScreenPointToRay(mouse),.08f);
+            var p=LocalPoint(cam.ScreenPointToRay(mouse),Placing?.32f:.08f);
             return new Vector2Int(FloorToInt(p.x+8),FloorToInt(p.y+8));
         }
         Vector2Int DiagramCell(Vector2 p){
@@ -80,7 +81,7 @@ namespace Haven
             RememberDesign(before);DisplayDesign();
         }
         void PaintHeight(int change){
-            paintFloors=Clamp(paintFloors+change,1,BuildingWing.MaxFloors);
+            paintFloors=Clamp(paintFloors+change,MinStoreys,MaxStoreys);
             if(draftWings.site.Units==0)return;
             var before=Design;draftWings.site.floors=(byte)paintFloors;
             RememberDesign(before);DisplayDesign();
@@ -90,10 +91,10 @@ namespace Haven
         }
         static Color32 SurfaceTint(SiteUse use){
             switch(use){
-                case SiteUse.Building:return Solid(0xf9b46b);
-                case SiteUse.Parking:return Solid(0x5782aa);
+                case SiteUse.Building:return Solid(0xfffcf1);
+                case SiteUse.Parking:return Solid(0x566774);
                 case SiteUse.Grass:return Solid(0x8ebf6b);
-                default:return Solid(0xd9ceba);
+                default:return Solid(0xe8c496);
             }
         }
         void CursorBox(Vector2Int cell,out Vector2Int lo,out Vector2Int hi){
@@ -111,7 +112,7 @@ namespace Haven
             CursorBox(cell,out var lo,out var hi);
             var q=DesignRotation;var size=DesignSize;
             var center=draft.Center;
-            float y=draftWings.site.Units>0 && draftWings.site[cell.x,cell.y]==SiteUse.Building?draftWings.site.floors*FloorPitch+.25f:.15f;
+            float y=Placing?.32f:draftWings.site.Units>0 && draftWings.site[cell.x,cell.y]==SiteUse.Building?draftWings.site.floors*FloorPitch+.25f:.15f;
             Vector2 Point(int x,int z)=>Project(center+q*new Vector3((x-8)*(size.x-2)/16,y,(z-8)*(size.y-2)/16));
             var a=Point(lo.x,lo.y);var b=Point(lo.x,hi.y);var c=Point(hi.x,hi.y);var d=Point(hi.x,lo.y);
             bool blocked=draftWings.Owner(cell.x,cell.y)>=0;
@@ -143,9 +144,9 @@ namespace Haven
             for(int i=0;i<draftWings.Count;i++){
                 var w=draftWings[i];
                 var bounds=R(box.x+w.x*dx+1,box.yMax-w.Back*dz+1,w.w*dx-2,w.d*dz-2);
-                Fill(bounds,Solid(0x7091a9),5);
-                Fill(R(bounds.x+1.5f,bounds.y+1.5f,bounds.width-3,bounds.height-3),Soft,4);
-                Txt(bounds,WingName(i)+(bounds.width>63?" · "+w.floors+"F":""),13,White,true,1);
+                Fill(bounds,Soft,3);
+                Fill(R(bounds.x+1.5f,bounds.y+1.5f,bounds.width-3,bounds.height-3),White,2);
+                Txt(bounds,WingName(i)+(bounds.width>63?" · "+w.floors+"F":""),13,Ink,true,1);
             }
             var cell=PaintingSite?lastCell:DiagramCell(mouseUI);
             if(!OnSite(cell) && !diagnostic && !OverHud(Input.mousePosition))cell=MapCell(Input.mousePosition);
@@ -160,7 +161,7 @@ namespace Haven
         ParkingLot previewParking;
         int BlockedBays(){
             if(!draftWings.site.HasParking || PaintingSite)return 0;
-            int front=sim.Frontage(selected);
+            int front=Placing?sim.SiteFront(draft):sim.Frontage(selected);
             var t=draft.SizeTile(new Tile{turns=draftTurns,wings=draftWings},selected);
             if(previewParking==null || previewParking.id!=selected || !previewParking.Matches(front,DesignYaw,t))
                 previewParking=new ParkingLot(selected,t,front,DesignYaw);
@@ -170,14 +171,19 @@ namespace Haven
             var grid=SiteBase(draftWings);
             var size=DesignSize;
             int count=ParkingRows.Count(grid,size.x,size.y);
-            Txt(R(x,y,143,26),draft.Dimensions+" lot",14,Muted,true);
             int blocked=BlockedBays();
             string status=blocked==0?count+(count==1?" parking space":" parking spaces"):count+" bays  ·  "+blocked+" blocked";
-            Txt(R(x+115,y,196,26),status,14,blocked>0?Gold:White,true,2);
-            Fill(R(x,y+31,311,250),Solid(0x0a1c2d),10);
-            float factor=Min(292/size.x,236/size.y);
+            if(Placing){
+                Txt(R(x+216,y+172,224,30),status,14,blocked>0?Gold:White,true,1);
+            }else{
+                Txt(R(x,y,143,26),draft.Dimensions+" lot",14,Muted,true);
+                Txt(R(x+115,y,196,26),status,14,blocked>0?Gold:White,true,2);
+            }
+            var board=Placing?R(x,y,202,202):R(x,y+31,311,250);
+            Fill(board,Recess,9);
+            float factor=Min((board.width-14)/size.x,(board.height-14)/size.y);
             float w=Max(112,size.x*factor),d=Max(112,size.y*factor);
-            paintDiagram=R(x+155.5f-w/2,y+156-d/2,w,d);
+            paintDiagram=R(board.center.x-w/2,board.center.y-d/2,w,d);
             if(Event.current.type==EventType.Repaint){
                 DrawGroundDiagram(paintDiagram,grid,true);
                 if(blocked>0)foreach(var b in previewParking.bays)if(!b.Accessible){
@@ -187,31 +193,39 @@ namespace Haven
                 }
             }
             if(Action(paintDiagram))StartStroke(DiagramCell(mouseUI),true);
+            if(Placing)x+=216;
+            else y+=291;
+            float width=Placing?224:311;
             void Swatch(float left,float top,SiteUse use){
-                var r=R(left,top,151,36);
+                var r=R(left,top,(width-8)/2,36);
                 bool active=siteTool==use;
-                Fill(r,active?Mint:Soft,9);
-                Fill(R(left+1.5f,top+1.5f,148,33),active?Solid(0x215455):r.Contains(mouseUI)?Solid(0x375164):Soft,8);
-                Fill(R(left+12,top+10,16,16),SurfaceTint(use),4);
-                Txt(R(left+38,top,109,36),use.ToString(),14,active?Mint:White,true);
+                Fill(r,active?Solid(0x31635a):r.Contains(mouseUI)?Solid(0x375164):Placing?Recess:Soft,7);
+                if(active)Outline(r,Mint,7);
+                Fill(R(left+10,top+10,16,16),SurfaceTint(use),4);
+                Txt(R(left+33,top,r.width-33,36),use.ToString(),14,active?Mint:White,true);
                 if(Action(r)){siteTool=use;hintUntil=0;}
             }
-            Swatch(x,y+291,SiteUse.Building);Swatch(x+160,y+291,SiteUse.Parking);
-            Swatch(x,y+333,SiteUse.Grass);Swatch(x+160,y+333,SiteUse.Paving);
-            if(Button(R(x,y+381,81,33),"Brush",!rectanglePaint))rectanglePaint=false;
-            if(Button(R(x+88,y+381,112,33),"Rectangle",rectanglePaint))rectanglePaint=true;
-            if(Button(R(x+207,y+381,104,33),"Fill open"))FillOpen();
+            float right=x+(width+8)/2;
+            Swatch(x,y,SiteUse.Building);Swatch(right,y,SiteUse.Parking);
+            Swatch(x,y+42,SiteUse.Grass);Swatch(right,y+42,SiteUse.Paving);
+            y+=90;
+            float brushWidth=Placing?59:81,rectWidth=Placing?86:112;
+            float fillLeft=brushWidth+rectWidth+8;
+            if(LotTab(R(x,y,brushWidth,33),"Brush",!rectanglePaint))rectanglePaint=false;
+            if(LotTab(R(x+brushWidth+4,y,rectWidth,33),"Rectangle",rectanglePaint))rectanglePaint=true;
+            if(LotTab(R(x+fillLeft,y,width-fillLeft,33),"Fill open",false,"Fill all ground outside buildings"))FillOpen();
+            y+=46;
             if(siteTool==SiteUse.Building){
-                Txt(R(x,y+427,168,37),"Extension floors",14,White,true);
-                if(Button(R(x+164,y+428,34,34),"−"))PaintHeight(-1);
-                Txt(R(x+198,y+428,79,34),paintFloors.ToString(),18,Mint,true,1);
-                if(Button(R(x+277,y+428,34,34),"+"))PaintHeight(1);
+                Txt(R(x,y,width-108,37),"Extension floors",13,White,true);
+                if(Button(R(x+width-110,y+1,34,34),"−"))PaintHeight(-1);
+                Txt(R(x+width-76,y,42,34),paintFloors.ToString(),17,Mint,true,1);
+                if(Button(R(x+width-34,y+1,34,34),"+"))PaintHeight(1);
             }else if(siteTool==SiteUse.Parking){
-                Txt(R(x,y+427,61,37),"Rows",14,White,true);
-                if(Button(R(x+59,y+428,68,34),"Auto",grid.parkingAngle==0))OrientParking(0);
-                if(Button(R(x+133,y+428,80,34),"Across",grid.parkingAngle==1))OrientParking(1);
-                if(Button(R(x+219,y+428,92,34),"Along",grid.parkingAngle==2))OrientParking(2);
-            }else Txt(R(x,y+427,311,37),"Fill open keeps buildings in place.",14,Muted);
+                Txt(R(x,y,50,37),"Rows",13,White,true);
+                float span=(width-47)/3;
+                for(byte i=0;i<3;i++)
+                    if(LotTab(R(x+47+i*span,y+1,span-2,34),i==0?"Auto":i==1?"Across":"Along",grid.parkingAngle==i))OrientParking(i);
+            }else Txt(R(x,y,width,37),"Fill open keeps buildings in place.",13,Muted);
         }
     }
 }

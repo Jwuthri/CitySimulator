@@ -13,6 +13,7 @@ namespace Haven
             bool tall=Catalog.Mixed(t)||level>2||t.kind==Kind.Power||t.kind==Kind.Water||t.kind==Kind.Clinic||t.kind==Kind.School;
             float deck=tall?11:8.7f;
             int stories=Catalog.Mixed(t)?ApartmentFloors+1:!tall?1:t.kind==Kind.Shops&&level==4?7:level==4?5:3;
+            if(t.rules.Planned)stories=t.wings.Tallest;
             bool outdoor=t.kind==Kind.Park||t.kind==Kind.Power||t.kind==Kind.Water;
             if(outdoor&&p>=20) OutdoorSite(t);
             else if(Catalog.Stage(t)==3)

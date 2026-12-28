@@ -206,10 +206,11 @@ namespace Haven
             if(expand.Contains(mouseUI)&&!max)tip="At full funding and staffing   ·   "+Money(Catalog.FullUpkeep(next))+" per month";
             y+=clinic?325:311;
             ServiceButtons(x,y+8,t);
-            if(Button(R(x,y+80,138,37),"Lot details"))showLotStats=true;
-            if(Button(R(x+146,y+80,160,37),clinic?"Patient care":"Operations")){
+            if(Button(R(x,y+80,87,37),"Details"))showLotStats=true;
+            if(Button(R(x+94,y+80,117,37),clinic?"Patient care":"Operations")){
                 if(clinic)OpenCare();else OpenReports();
             }
+            if(Button(R(x+218,y+80,88,37),"Copy lot")){CopyLot(t);return;}
             bool wings=!Architecture.Outdoor(t);
             if(Button(R(x,y+125,wings?155:306,37),"Remodel"))BeginRenovation();
             if(wings&&Button(R(x+163,y+125,143,37),"Design wings")){BeginRenovation();StartDesigner();}
@@ -258,7 +259,7 @@ namespace Haven
                     if(Zoned(t.kind)){
                         Pair("Level / potential",t.level+" / "+t.potential,Mint);
                         Pair("Capacity",Catalog.Capacity(t).ToString("N0"));
-                        Pair(t.kind==Kind.Homes?"Income":"Market",Catalog.Tier(t.kind,t.income));
+                        Pair(t.kind==Kind.Homes?"Income":"Market",Catalog.AllowedTiers(t));
                     }else{
                         Pair("Monthly upkeep",Money(Catalog.Upkeep(t)));
                         Pair("Power load",Catalog.PowerLoad(t).ToString("N0"));

@@ -199,6 +199,45 @@ namespace Haven
         // Platforms are shared by thousands of journeys. Cache by the
         // physical exit, flushing on any map or network revision.
         readonly Entrance[] gates=new Entrance[512];
+        readonly HashSet<int> entranceCells=new HashSet<int>();
+
+        // A mapped street can run diagonally through its lot. Try both actual
+        // curbs, then move along the block if a facade or junction is too close.
+        internal bool MappedEntrance(int tile,out Vector3 point,out Vector3 forward)
+        {
+            point=forward=default;
+            if(region==null||!map[tile].mapped)return false;
+            var roads=MappedStreets.For(region);
+            var center=Curves.Center(map,tile);
+            int edge=roads.Closest(center,Vector3.zero,out _);
+            if(edge<0)return false;
+            var span=roads.spans[edge>>1];
+            float along=Clamp(Vector3.Dot(center-span.origin,span.dir),0,span.length);
+            var foot=span.origin+span.dir*along;
+            // Preserve the tree row's spacing across bends and intersection cuts.
+            float spacing=MappedArt.TreeSpacing(region.world,span.half*2);
+            float gap=spacing*.5f-Repeat(along-span.treeMarker,spacing);
+            bool InStreet(Vector3 p){
+                int e=roads.Closest(p,Vector3.zero,out _);
+                if(e<0)return false;
+                var s=roads.spans[e>>1];
+                var delta=p-s.origin;
+                float d=Clamp(Vector3.Dot(delta,s.dir),0,s.length);
+                return (delta-s.dir*d).sqrMagnitude<(s.half+1.54f)*(s.half+1.54f);
+            }
+            for(int i=0;i<9;i++)for(int sign=1;sign>=-1;sign-=2){
+                float offset=i==0?gap:i==1?gap-Sign(gap)*spacing:
+                    ((i-1)/2)*3.5f*(i%2==0?1:-1);
+                forward=span.dir*sign;
+                point=foot+span.dir*offset+MappedStreets.Right(forward)*(span.half+1.82f);
+                var end=forward*1.65f;
+                if(InStreet(point)||InStreet(point-end)||InStreet(point+end))continue;
+                entranceCells.Clear();
+                if(RailClear(point-end,point+end,1.62f,entranceCells))return true;
+            }
+            return false;
+        }
+
         internal Vector3 Gate(int tile,int line)
         {
             int side=line&1;
@@ -212,6 +251,10 @@ namespace Haven
 
         Vector3 FindGate(int tile,int line)
         {
+            if(MappedEntrance(tile,out var entrance,out var forward)){
+                var front=entrance-forward*1.88f+Vector3.up*Streets.Surface;
+                if(Free(front,front)&&Dry(front))return front;
+            }
             Vector3 center=Curves.Center(map,tile)+Vector3.up*Streets.Surface;
             // Choose a stable pavement on the side of a through street.
             // Distinct services at one interchange can use different exits.

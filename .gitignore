@@ -22,3 +22,6 @@
 **/Assets/Resources/PerformanceTestRun*.json*
 __pycache__/
 *.pyc
+
+/citystate-metropolis-full-package.zip
+/citystate-metropolis-full-package/

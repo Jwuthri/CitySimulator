@@ -9,15 +9,28 @@ namespace Haven
     {
         readonly Vector2Int[] preferredSize=new Vector2Int[13];
         readonly HashSet<int> clearing=new HashSet<int>();
-        bool paintLots;
+        readonly LotRules[] lotSettings=new LotRules[10];
+        bool paintLots,rowLots;
+        bool RowLots=>rowLots && ChooseType && Zoned((Kind)tool);
         bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
-        bool SingleLot=>ChooseType && !Painting;
+        bool SingleLot=>ChooseType && !Painting && !RowLots;
+        void CopyLot(Tile source){
+            int kind=(int)source.kind;
+            if(kind<2||kind>9)return;
+            design[kind]=source.design;
+            tier[kind]=source.rules.bands==0?source.income:0;
+            lotSettings[kind]=source.rules;
+            preferredSize[kind]=new Vector2Int(source.Width,source.Depth);
+            paintLots=rowLots=false;
+            PickTool(kind);
+            Notify("Lot settings copied   ·   Choose a location");
+        }
         Vector2Int Preferred(int kind){
             var size=preferredSize[kind];
             return size.x>0?size:kind==12?new Vector2Int(2,2):Footprint.DefaultSize((Kind)kind,design[kind]);
         }
         Footprint Placement(){
-            if(anchor>=0 && hover>=0 && anchor!=hover)
+            if(!RowLots && anchor>=0 && hover>=0 && anchor!=hover)
                 return new Footprint(anchor%N,anchor/N,1,1).Include(hover);
             var size=Preferred(tool);
             int i=Max(hover,0);
@@ -98,10 +111,11 @@ namespace Haven
             if(problem==null && wallet.Money<price)problem="Insufficient funds";
             if(problem==null){
                 ShowReach(box,t);
+                if(!Architecture.Outdoor(t))view.ShowPlan(box,t,pinInk);
                 for(int n=0;n<box.Area;n++)brush.Add(box.Cell(n));
             }
             Outline(box);
-            ShadeSite(box,problem==null?Solid(0x2ceac4,194):Solid(0xff5749,110));
+            ShadeSite(box,problem!=null?Solid(0xff5749,110):Solid(0x2ceac4,Architecture.Outdoor(t)?(byte)194:(byte)34));
             if(problem!=null && box.Fits){
                 for(int n=0;n<box.Area;n++){
                     int i=box.Cell(n);
@@ -129,14 +143,44 @@ namespace Haven
             wallet.Money-=amount;
             Record(edit);ApplyEdit(edit);PlayBuild();
         }
-        void BuildSite(){
-            var box=previewLot;
+        void PreviewRow(){
             var plan=Choice();
+            int start=anchor<0?hover:anchor,dx=hover%N-start%N,dz=hover/N-start/N;
+            bool across=Abs(dx)>=Abs(dz);
+            int count=1+(across?Abs(dx)/plan.Width:Abs(dz)/plan.Depth);
+            int stepX=across?(dx<0?-plan.Width:plan.Width):0;
+            int stepZ=across?0:dz<0?-plan.Depth:plan.Depth;
+            for(int j=0;j<count;j++){
+                var box=new Footprint(start%N-(plan.Width-1)/2+j*stepX,start/N-(plan.Depth-1)/2+j*stepZ,plan.Width,plan.Depth);
+                string error=CheckSite(box);
+                problem??=error;
+                if(error==null)brush.Add(box.Address);
+                ShadeSite(box,error!=null?Rose:Palette(tool,(byte)(j%2==0?62:34)));
+            }
+            price=count*Catalog.Price(plan);
+            if(price>wallet.Money)problem="Insufficient funds";
+            if(problem==null)view.ShowPlan(default,plan,pinInk,row:brush);
+        }
+        void BuildRow(){
+            var plan=Choice();plan.level=0;
+            var edit=new Edit{price=price};
+            foreach(int id in brush){
+                var box=new Footprint(id%N-(plan.Width-1)/2,id/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
+                for(int n=0;n<box.Area;n++){
+                    int i=box.Cell(n);
+                    edit.ids.Add(i);edit.before.Add(tiles[i]);
+                }
+                box.Place(tiles,id,plan);
+            }
+            wallet.Money-=price;
+            Record(edit);ApplyEdit(edit);PlayBuild();
+        }
+        void BuildSite(Footprint box,Tile plan,int amount){
             if(Zoned(plan.kind))plan.level=0;
             else plan.build=Catalog.Duration(plan);
             int id=box.Address;
             preferredSize[tool]=new Vector2Int(box.Width,box.Depth);
-            ChargeSite(box,id,plan,price);
+            ChargeSite(box,id,plan,amount);
             noticeEnd=0;
             if(!tiles[id].connected)Notify("Build a street within two tiles of the site");
         }
@@ -146,30 +190,22 @@ namespace Haven
         }
         void FootprintPicker(float x,ref float y,float width){
             float top=y;
-            bool zoned=Zoned((Kind)tool);
             Txt(R(x+3,y,130,29),"Footprint",15,White,true);
-            if(zoned){
-                if(Button(R(x+width-230,y,110,29),"One building",!Painting)){paintLots=false;Preview();}
-                if(Button(R(x+width-114,y,112,29),"Paint lots",Painting)){paintLots=true;Preview();}
-            }else if(Button(R(x+width-100,y,98,29),"Default")){preferredSize[tool]=default;Preview();}
+            if(Button(R(x+width-100,y,98,29),"Default")){preferredSize[tool]=default;Preview();}
             y+=37;
-            if(Painting){
-                Txt(R(x+3,y,352,36),"Drag to zone separate 1 × 1 lots.",14,Mint,true);
-            }else{
-                var box=Placement();
-                var size=Preferred(tool);
-                int Adjust(float left,string title,int value,int shown){
-                    float span=(width-12)/2;
-                    Txt(R(left+2,top+37,58,34),title,13,Muted,true);
-                    float a=left+span-110;
-                    if(Button(R(a,top+37,33,34),"−"))value=Max(1,value-1);
-                    Txt(R(a+33,top+37,44,34),shown.ToString(),17,Mint,true,1);
-                    if(Button(R(a+77,top+37,33,34),"+"))value=Min(Footprint.MaxSide,value+1);
-                    return value;
-                }
-                var next=new Vector2Int(Adjust(x,"Width",size.x,box.Width),Adjust(x+(width+12)/2,"Depth",size.y,box.Depth));
-                if(next!=size){preferredSize[tool]=next;Preview();}
+            var box=Placement();
+            var size=Preferred(tool);
+            int Adjust(float left,string title,int value,int shown){
+                float span=(width-12)/2;
+                Txt(R(left+2,top+37,58,34),title,13,Muted,true);
+                float a=left+span-110;
+                if(Button(R(a,top+37,33,34),"−"))value=Max(1,value-1);
+                Txt(R(a+33,top+37,44,34),shown.ToString(),17,Mint,true,1);
+                if(Button(R(a+77,top+37,33,34),"+"))value=Min(Footprint.MaxSide,value+1);
+                return value;
             }
+            var next=new Vector2Int(Adjust(x,"Width",size.x,box.Width),Adjust(x+(width+12)/2,"Depth",size.y,box.Depth));
+            if(next!=size){preferredSize[tool]=next;Preview();}
             y+=46;
             Fill(R(x+2,y,width-4,1),Line);y+=10;
         }

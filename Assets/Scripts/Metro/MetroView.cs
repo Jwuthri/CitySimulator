@@ -81,7 +81,12 @@ namespace Haven
             var center=Center(id);
             int links=Streets.Links(tiles,id%N,id/N);
             bool junction=links!=5&&links!=10;
-            if(Curves.Curved(tiles[id]))
+            if(RealRegion.Active&&sim.Geometry.MappedEntrance(id,out var curb,out var forward)){
+                form.origin=curb;
+                form.yaw=Facing(forward);
+                junction=true;
+            }
+            else if(Curves.Curved(tiles[id]))
             {
                 ref Tile t=ref tiles[id];
                 var a=Curves.Position(t.curveA,t.curveC,t.curveB,t.curveFrom);

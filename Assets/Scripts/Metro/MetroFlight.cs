@@ -61,6 +61,9 @@ namespace Haven
             focus=goal=Grid.Pos(stop%Grid.N,stop/Grid.N)+Vector3.up*7;
             PlaceCamera();view.Rebuild(true);
             yield return photo("ParisUnderground");
+            Check(sim.Geometry.MappedEntrance(stop,out _,out _),"Paris station needs a clear sidewalk");
+            Frame(stop,28,37,58,2);
+            yield return photo("ParisEntrance");
             int edits=history.Count;
             railStation=2;ChangeLevel(true);
             Check(!s.Elevated(2)&&s.Elevated(1)&&history.Count==edits,"blocked station changed the route");

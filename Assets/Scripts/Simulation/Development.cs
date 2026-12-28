@@ -48,7 +48,7 @@ namespace Haven
                 {
                     if (!Advance)
                     {
-                        p.Level = math.clamp(t.level, 0, 5);
+                        p.Level = math.clamp(t.level, 0, t.rules.Levels);
                         p.Age = math.max(0, t.age);
                         p.Distress = math.max(0, t.distress);
                         p.Residents = t.kind == Kind.Homes && t.build == 0 ?
@@ -125,7 +125,7 @@ namespace Haven
             if (activity >= 136 && (lot >> 16) % 100 < 32) limit = 5;
             if (t.kind == Kind.Industry) limit = t.education ? 5 : 3;
             int valueLimit = math.clamp(1 + (t.value - 31) / 12, 1, 5);
-            return math.max(t.level, math.min(limit, valueLimit));
+            return math.min(t.rules.Levels,math.max(t.level, math.min(limit, valueLimit)));
         }
 
         void Develop(ref Parcel p, ref Tile t, Network net)
@@ -141,6 +141,7 @@ namespace Haven
                 p.Distress = 0;
                 if (CitySim.CheckPermit(t, p.Age, net, demand) != Permit.Ready || roll >= demand * 34) return;
                 t.level = p.Level = 1;
+                if(t.kind!=Kind.Homes && t.rules.bands!=0)t.income=t.rules.Tier((uint)p.Id);
                 t.build = Catalog.Duration(t);
                 p.Age = 0;
                 return;
@@ -163,6 +164,7 @@ namespace Haven
                 }
             }
 
+            if (t.rules.Planned && t.level!=p.Level)t.rules.SetHeight(ref t.wings,p.Level);
             if (t.kind != Kind.Homes) return;
             t.level = p.Level;
             int capacity = Catalog.Capacity(t);

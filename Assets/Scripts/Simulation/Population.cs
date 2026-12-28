@@ -25,13 +25,15 @@ namespace Haven
         internal int BuildingId(int index) => buildings[index];
         internal int OccupiedId(int index) => active[index];
 
-        internal int SiteGroup(Footprint box){
+        internal int SiteGroup(Footprint box)=>SiteAccess(box).Group;
+        internal int SiteFront(Footprint box)=>SiteAccess(box).Front;
+        Site SiteAccess(Footprint box){
             var best=sites[box.Address];
             for(int n=0;n<box.Area;n++){
                 var s=sites[box.Cell(n)];
                 if(s.Group!=0 && (best.Group==0 || s.Depth<best.Depth))best=s;
             }
-            return best.Group;
+            return best;
         }
 
         public int Frontage(int tile) => (uint)tile < (uint)sites.Length ? sites[tile].Front : -1;

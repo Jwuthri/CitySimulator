@@ -26,10 +26,10 @@ namespace Haven
                 region.Invalidate(region.hiddenLot);region.hiddenLot=-1;
             }
             temporaryLot=-1;
-            temporaryObject.SetActive(false);
+            if(temporaryObject)temporaryObject.SetActive(false);
             lastMirror=-1;
         }
-        internal void ShowDraft(int id,Tile t){
+        internal void ShowDraft(int id,Tile t,bool groundOnly=false){
             var site=Footprint.At(id,t);
             int yaw=LotFacing(id,t);
             t.build=0;t.level=Mathf.Max(1,t.level);
@@ -41,8 +41,14 @@ namespace Haven
                 if(region!=null && map[id].mapped){
                     region.hiddenLot=id;region.Invalidate(id);
                 }
-            }else if(t.wings.Same(temporaryModel.wings) && yaw==temporaryYaw && t.layout==temporaryModel.layout &&
+            }else if(!groundOnly && temporaryObject && temporaryObject.activeSelf &&
+                t.wings.Same(temporaryModel.wings) && yaw==temporaryYaw && t.layout==temporaryModel.layout &&
                 t.level==temporaryModel.level && t.quality==temporaryModel.quality)return;
+            // Keep the pinned parcel clear of wild planting while painting.
+            if(groundOnly){
+                if(temporaryObject)temporaryObject.SetActive(false);
+                return;
+            }
             temporaryModel=t;temporaryYaw=yaw;
             if(!temporaryMesh){
                 temporaryMesh=new Mesh{name="Live building design"};

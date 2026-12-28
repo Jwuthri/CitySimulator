@@ -50,6 +50,10 @@ next_week = lab.run(runs["more_trains"].fork().tax(11), days=7)
 next_week.save("Build/Research/next_week.json")
 ```
 
+## Play the running game
+
+See [Live Python and MCP controls](LIVE.md) for the agent launcher, Codex and Claude Code setup, camera, construction, city management and live action log.
+
 ## Search the running game
 
 Open the live-search Mac build in **Build/Fusion-LiveSearch/Tidehaven.app** or build the current player with `Tools/mac.sh build`. Stay on the city map in Inspect mode. From the repository root, try these commands.

@@ -364,7 +364,7 @@ namespace Haven
             uint seed = math.hash(new uint2((uint)c.Id, 293u));
             var home = Map[c.Home];
             var site = Sites[c.Home];
-            c.IncomeTier = home.income > 0 ? home.income : 1 + (int)((seed >> 4) % 3);
+            c.IncomeTier = home.income > 0 ? home.income : home.rules.Tier(seed >> 4);
 
             // Ticketed venues are scheduled separately from drop-in parks.
             c.Park = site.ParkId>=0&&Catalog.Venue(Map[site.ParkId])?-1:site.ParkId;

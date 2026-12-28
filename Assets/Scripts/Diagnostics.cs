@@ -232,12 +232,12 @@ namespace Haven
             yield return Photo("Stats");Close();
             Open(Panel.New);mappedPicker=false;citySelection=7;yield return Photo("Cities");mappedPicker=true;citySelection=12;Close();
             PickTool(2);
-            yield return Press(313,189);
-            yield return Press(423,438);
+            yield return Press(ShelfX+175,ShelfY+75);
+            yield return Press(ShelfX+412,ShelfY+202);
             if(design[2]!=2||tier[2]!=3)Debug.LogError("Design picker failed");
             yield return Photo("Housing");
             int moneyBefore=wallet.Money;
-            yield return Press(385,126);
+            yield return Press(ShelfX+292,ShelfY+24);
             yield return Press(W-198,514);
             Tile sample=Choice();sample.build=Catalog.Duration(sample)-modelDay;
             if(panel!=Panel.Study || Catalog.Stage(sample)!=2 || modelPlaying)
@@ -249,7 +249,7 @@ namespace Haven
             yield return Press(W-72,514);
             if(modelDay!=Catalog.Duration(sample))Debug.LogError("Build preview completion failed");
             yield return Photo("PreviewComplete");
-            yield return Press(93,325);
+            yield return Press(ShelfX+300,ShelfY+75);
             yield return Press(W-72,514);
             if(design[2]!=4||modelDay!=Catalog.Duration(Choice()))Debug.LogError("Mixed picker failed");
             yield return Photo("MixedPicker");

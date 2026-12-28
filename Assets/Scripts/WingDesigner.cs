@@ -32,17 +32,18 @@ namespace Haven
         int DesignYaw=>view.LotFacing(selected,draft.SizeTile(new Tile{turns=draftTurns},selected));
         Quaternion DesignRotation=>Quaternion.Euler(0,DesignYaw,0);
         Vector2 DesignSize=>DesignYaw%180==0?new Vector2(draft.Width*16,draft.Depth*16):new Vector2(draft.Depth*16,draft.Width*16);
-        float FloorPitch=>WingPlan.Pitch(tiles[selected].kind);
+        float FloorPitch=>WingPlan.Pitch(DesignTile.kind);
         Vector2 UIPosition(Vector3 screen)=>new Vector2(screen.x,Screen.height-screen.y)/scale;
         static string WingName(int i)=>((char)('A'+i)).ToString();
 
         void StartDesigner(){
-            if(!Editing || Architecture.Outdoor(tiles[selected]))return;
+            if(!Editing || Architecture.Outdoor(DesignTile))return;
             var t=Proposal(draft,out _,out _);
             draftWings=WingPlan.From(t);
-            designMode=true;activeWing=0;planView=false;
-            paintSite=false;rectanglePaint=true;siteTool=SiteUse.Building;
-            paintFloors=1;RefreshPaintHeight();
+            if(Placing)draftWings.site=SiteBase(draftWings);
+            designMode=true;activeWing=0;planView=Placing;
+            paintSite=Placing;rectanglePaint=!Placing;siteTool=SiteUse.Building;
+            paintFloors=MinStoreys;RefreshPaintHeight();
             anchor=hover=-1;dragPart=Grip.None;wingHint=null;
             originalDesign=Design;
             designUndo.Clear();designRedo.Clear();
@@ -55,11 +56,11 @@ namespace Haven
         }
         void FitDesign(){
             var size=DesignSize;
-            float height=draftWings.Tallest*FloorPitch;
+            float height=Placing && paintSite?0:draftWings.Tallest*FloorPitch;
             float span=Max(size.x,size.y);
             goalDistance=Max(49,planView?span*2.38f+height:span*2.64f+height*1.55f);
             goal=draft.Center+Vector3.up*(height*(planView?.14f:.43f))+
-                 Quaternion.Euler(0,goalAngle,0)*Vector3.right*(goalDistance*.135f);
+                 Quaternion.Euler(0,goalAngle,0)*Vector3.right*(goalDistance*(Placing&&paintSite?.18f:.135f));
         }
         void WingNote(string message){
             wingHint=message;hintUntil=Time.unscaledTime+2;
@@ -68,6 +69,12 @@ namespace Haven
             // Keep mesh changes independent of the large city overlay and of
             // billing. The full site validation is repeated when applying.
             var t=Proposal(draft,out price,out problem);
+            if(Placing && paintSite){
+                view.ShowDraft(selected,t,groundOnly:true);
+                view.ShowPlan(draft,t,pinInk,true);
+                return;
+            }
+            view.HidePlan();
             view.ShowDraft(selected,t);
         }
         void SetDesign(DesignState state){
@@ -89,10 +96,15 @@ namespace Haven
             var state=source[source.Count-1];source.RemoveAt(source.Count-1);
             SetDesign(state);FitDesign();
         }
+        int MinStoreys=>Max(1,(int)DesignTile.rules.minFloors);
+        int MaxStoreys=>DesignTile.rules.Planned?DesignTile.rules.maxFloors:BuildingWing.MaxFloors;
         void AddWing(){
             var before=Design;
             if(!draftWings.Add(activeWing)){WingNote("Shrink a wing to make more room.");return;}
             activeWing=draftWings.Count-1;
+            var added=draftWings[activeWing];
+            added.floors=Max(MinStoreys,added.floors);
+            draftWings[activeWing]=added;
             if(draftWings.site.Active)draftWings.site.ClearUnder(draftWings[activeWing]);
             RememberDesign(before);DisplayDesign();
         }
@@ -103,6 +115,7 @@ namespace Haven
             RememberDesign(before);DisplayDesign();
         }
         void SetWing(BuildingWing next){
+            next.floors=Clamp(next.floors,MinStoreys,MaxStoreys);
             if(next.Code==draftWings[activeWing].Code)return;
             if(!draftWings.Allows(activeWing,next)){
                 if(dragPart==Grip.None)WingNote("Move the wing or clear space first.");
@@ -210,7 +223,7 @@ namespace Haven
         }
         void SlideFloors(float x){
             var r=draftWings[activeWing];
-            r.floors=RoundToInt(Lerp(1,BuildingWing.MaxFloors,InverseLerp(slider.x,slider.xMax,x)));
+            r.floors=RoundToInt(Lerp(MinStoreys,MaxStoreys,InverseLerp(slider.x,slider.xMax,x)));
             int was=draftWings.Tallest;
             SetWing(r);
             // Keep a tall proposal in view during a slider sweep. A map drag

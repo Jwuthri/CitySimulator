@@ -30,6 +30,15 @@ namespace Haven
         // Always start with the live building. The city can keep running while
         // the player is comparing designs, with no rollback of residents or age.
         Tile Proposal(Footprint site,out int cost,out string error){
+            if(Placing){
+                var next=site.SizeTile(placement,selected);
+                next.wings=draftWings;next.turns=draftTurns;
+                cost=Catalog.Price(next);
+                error=CheckSite(site);
+                if(!next.wings.Valid() || !next.rules.Allows(next.wings))error="Check wing sizes and floors";
+                if(cost>wallet.Money)error="Insufficient funds";
+                return next;
+            }
             var old=tiles[selected];
             var t=old;
             cost=0;
@@ -40,9 +49,15 @@ namespace Haven
             t.mapped=false;
             bool complete=t.build==0 && (!Zoned(t.kind) || t.level>0);
             if(complete && improve && t.quality<3)t.quality++;
-            if(complete && grow && Zoned(t.kind) && t.level<5){t.level++;t.age=0;}
+            if(complete && grow && Zoned(t.kind) && t.level<t.rules.Levels){
+                t.level++;t.age=0;
+                if(t.rules.Planned)t.rules.SetHeight(ref t.wings,t.level);
+            }
+            if(t.rules.Planned && !t.wings.Custom)
+                t.wings=t.rules.Layout(Zoned(t.kind)?t.rules.Floors(t.level):old.wings.Tallest,t.layout);
+            if(!t.rules.Allows(t.wings))error="Keep all wings within "+t.rules.minFloors+"–"+t.rules.maxFloors+" floors";
             int basis=Catalog.Price(t);
-            cost=basis-Catalog.Price(old);
+            cost=Max(0,basis-Catalog.Price(old));
             if(t.quality!=old.quality)cost+=UpgradeCost(t);
             if(t.level!=old.level)cost+=Max(180,basis/2)*t.level;
             bool redesigned=!t.wings.Same(old.wings);
@@ -66,6 +81,7 @@ namespace Haven
         }
         void ShowExpansion(){
             var site=Expansion();
+            if(Placing){DisplayDesign();Outline(site);return;}
             var plan=Proposal(site,out price,out problem);
             if(!Architecture.Outdoor(plan) && site.Fits && CheckSite(site,selected)==null)
                 view.ShowDraft(selected,plan);
@@ -125,7 +141,7 @@ namespace Haven
                 }
             }
             Option(R(x,y,zone?151:311,36),old.quality>=3?"Fully upgraded":"Upgrade  "+t.quality+" / 3",ref improve,complete && old.quality<3);
-            if(zone)Option(R(x+160,y,151,36),old.level>=5?"Max level":"Grow  ·  Lv "+t.level,ref grow,complete && old.level<5);
+            if(zone)Option(R(x+160,y,151,36),old.level>=old.rules.Levels?"Max level":"Grow  ·  Lv "+t.level,ref grow,complete && old.level<old.rules.Levels);
             y+=41;
             string benefit=!complete?"Upgrades unlock on completion.":zone?"Each upgrade adds 5 value and 4 mood.":"Max monthly cost    $"+Catalog.FullUpkeep(old)+"  →  $"+Catalog.FullUpkeep(t);
             Txt(R(x,y,311,22),benefit,13,Muted);

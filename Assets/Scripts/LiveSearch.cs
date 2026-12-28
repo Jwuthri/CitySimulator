@@ -12,11 +12,13 @@ namespace Haven
         // requests by rename. Only the Unity thread touches the active city.
         [Serializable] sealed class LiveRequest {
             public string action="",question="";
-            public int limit=0;
+            public int limit=0, value, id, line, tile, radius;
+            public string option;
+            public bool preview;
             public long expires=0;
         }
         [Serializable] sealed class LiveReply {
-            public string error="",city,at,query;
+            public string error="",city,at,query,data;
             public int day,total;
             public bool paused;
             public List<ResearchSearch.Hit> results=new List<ResearchSearch.Hit>();
@@ -39,6 +41,7 @@ namespace Haven
                 string folder=Path.Combine(root,process.Id+"-"+Guid.NewGuid().ToString("N"));
                 if(MakeLiveDirectory(folder,448)!=0)throw new IOException("Cannot create private session folder");
                 liveInbox=folder;
+                File.WriteAllText(Path.Combine(folder,"version"),liveControl?"control-1":"read-1");
             }catch(Exception ex){Debug.LogWarning("Live search unavailable: "+ex.Message);}
 #endif
         }
@@ -64,8 +67,11 @@ namespace Haven
                         if(new FileInfo(file).Length>8192)throw new ArgumentException();
                         var request=JsonUtility.FromJson<LiveRequest>(File.ReadAllText(file));
                         if(request==null||request.expires<=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())continue;
-                        ApplyLiveSearch(request,response);
-                    }catch(ArgumentException){response.error="Invalid live search request.";}
+                        if(request.action=="search"||request.action=="clear"||request.action=="current")
+                            ApplyLiveSearch(request,response);
+                        else ApplyLiveControl(request,response);
+                    }catch(ArgumentException e){response.error=e.Message;}
+                    catch(Exception e){Debug.LogException(e);response.error="Live command failed. Check the player log before retrying.";}
                     finally{File.Delete(file);}
                     File.WriteAllText(temp,JsonUtility.ToJson(response));
                     File.Move(temp,reply);
@@ -82,6 +88,7 @@ namespace Haven
             if(request.limit<1||request.limit>1000)throw new ArgumentException();
             switch(request.action){
                 case "search":
+                    trackedCitizen=0;
                     string text=request.question?.Trim();
                     if(string.IsNullOrEmpty(text)||text.Length>256||Array.Exists(text.ToCharArray(),char.IsControl))
                         throw new ArgumentException();
@@ -91,7 +98,7 @@ namespace Haven
                     query=new CityQuery(text);
                     RefreshSearch(true);
                     break;
-                case "clear":ResetSearch();break;
+                case "clear":trackedCitizen=0;ResetSearch();break;
                 case "current":
                     if(query!=null&&(searchMinute!=(int)(localTime*60)||searchRevision!=sim.Revision))
                         RefreshSearch(true);

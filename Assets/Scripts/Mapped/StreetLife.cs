@@ -415,6 +415,10 @@ namespace Haven
             }
         }
 
+        internal static float TreeSpacing(int city,float width)
+            =>(city==5||city==10||city==9?11.6f:14.8f)+(width<5.6f?7:0);
+        internal static float FirstTree(uint seed)=>4.2f+(seed%23)*.15f;
+
         static void Line(Geo g,MapFeature f,int city,int lod,uint seed,float start=-1,float end=0)
         {
             bool path=f.type==5,rail=f.type==4,bridge=f.height>.001f;
@@ -448,9 +452,8 @@ namespace Haven
             Vector3 previous=Vector3.zero;
             float travelled=0;
             bool boulevard=width>7.35f || (city==5 && width>6.3f);
-            float spacing=city==5 || city==10 || city==9 ? 11.6f : 14.8f;
-            if(width<5.6f) spacing+=7;
-            float marker=4.2f+(seed%23)*.15f;
+            float spacing=TreeSpacing(city,width);
+            float marker=FirstTree(seed);
             var site=asphaltOnly || lod==Far || path || rail || bridge || width<4.4f ? null:Planting.Nearby(f);
             for(int j=1;j<p.Length;j++)
             {

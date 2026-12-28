@@ -38,9 +38,26 @@ namespace Haven
             UndoEdit();
             Test(tiles[streetTile].design==0 && wallet.Money==balance,"undo arterial");
             design[1]=0;
-            PickTool(2);yield return Press(313,325);
+            PickTool(2);yield return Press(ShelfX+425,ShelfY+75);
             Test(design[2]==6,"high-rise selection");
             yield return Photo("HomePalette");
+            yield return Press(ShelfX+240,ShelfY+168);
+            yield return Press(ShelfX+381,ShelfY+22);
+            int sketch=Index(50,59);
+            anchor=sketch;hover=Index(51,60);Commit();
+            Test(Placing && paintSite && wallet.Money==balance && tiles[sketch].kind==Kind.Empty,"unbilled placement");
+            if(Placing){
+                var initialPlan=draftWings;
+                siteTool=SiteUse.Building;
+                StartStroke(Vector2Int.zero,false);Stroke(new Vector2Int(2,0));EndGrip(false);
+                var marked=draftWings;
+                RecallDesign();Test(!initialPlan.Same(marked) && initialPlan.Same(draftWings),"undo site brush");
+                RecallDesign(true);FinishPlan(true);
+                Test(tiles[sketch].wings.Same(marked) && wallet.Money==balance-Catalog.Price(tiles[sketch]),"place drawn plan once");
+                UndoEdit();Test(tiles[sketch].kind==Kind.Empty && wallet.Money==balance,"restore painted placement");
+                Debug.Log("QA placement brush finished");
+            }
+            lotSettings[2]=default;preferredSize[2]=default;
             design[2]=0;
             PickTool(9);
             hover=Index(50,59);Preview();
@@ -53,9 +70,9 @@ namespace Haven
             tiles[edge].land=Land.Ridge;Preview();
             Test(problem=="Move the lot off the slope" && brush.Count==0,"drag across slope");
             tiles[edge].land=Land.Plain;hover=anchor;anchor=-1;Preview();
-            yield return Press(234,455);
+            yield return Press(ShelfX+324,ShelfY+131);
             Test(Placement().Width==3 && Placement().Depth==2,"width stepper");
-            yield return Press(424,415);
+            yield return Press(ShelfX+164,ShelfY+131);
             Test(Placement().Width==2 && Placement().Depth==2,"reset footprint");
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-paletteOnly")>=0){
                 yield return Photo("ClinicPalette");

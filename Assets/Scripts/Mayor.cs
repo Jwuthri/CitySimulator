@@ -133,11 +133,21 @@ namespace Haven
             }
             Kind k=tool==10?Kind.Empty:tool==11?Kind.Road:(Kind)tool;
             var t=new Tile{kind=k,design=design[(int)k],income=tier[(int)k],level=1};
-            if(SingleLot){
+            if(SingleLot||RowLots){
                 var box=Placement();
                 if(box.Width<=Footprint.MaxSide && box.Depth<=Footprint.MaxSide){
                     t.lotWidth=(byte)box.Width;t.lotDepth=(byte)box.Depth;
                 }
+            }
+            if(Zoned(k)||Catalog.StaffLimited(t)){
+                t.rules=lotSettings[tool];
+                if(t.rules.Planned){
+                    int floors=Zoned(k)?t.rules.minFloors:Mathf.Clamp(Architecture.Storeys(t),t.rules.minFloors,t.rules.maxFloors);
+                    // Offer both street-facing layouts as a single lot moves.
+                    int id=SingleLot && hover>=0?Placement().Address:0;
+                    t.wings=t.rules.Layout(floors,t.design,((id%N+id/N)&1)!=0);
+                }
+                else if(brushNext && SingleLot)t.wings=WingPlan.From(t);
             }
             return t;
         }
@@ -160,7 +170,7 @@ namespace Haven
         int Pace=>frozen?0:Rates[rate];
         bool diagnostic;
         string FileName(bool automatic=false)=>Path.Combine(diagnostic?
-            Path.Combine(Application.temporaryCachePath,"FusionMasterQA"):Application.persistentDataPath,automatic?"Fusion-auto.tide":"Fusion.tide");
+            Path.Combine(Application.temporaryCachePath,"FusionMasterQA"):Application.persistentDataPath,liveControl?(automatic?"Agent-auto.tide":"Agent.tide"):(automatic?"Fusion-auto.tide":"Fusion.tide"));
         void Start()
         {
             cam=GetComponent<Camera>();
@@ -220,7 +230,7 @@ namespace Haven
         void Begin(bool starter,Snapshot data=null,bool delta=false,int world=0,RealRegion loadedRegion=null)
         {
             FinishMidnight();
-            heldSeconds=0;
+            heldSeconds=0;trackedCitizen=0;liveHistory.Clear();
             int nextWorld=data?.world??world;
             int oldWorld=Bay.World;bool oldDelta=Bay.Delta;
             var oldSource=RealRegion.Current;
@@ -335,6 +345,7 @@ namespace Haven
             FinishMidnight();
             if(!diagnostic&&preparing==0){if(!SearchKeys())Keys();Control(dt);}
             PollLiveSearch();
+            TrackLiveCitizen();
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
             if(!TourJourney)TickClock(Min(.1f,dt+heldSeconds),streamDays);
@@ -543,6 +554,7 @@ namespace Haven
                 else if(venueActive)LeaveVenue();
                 else if(roomActive)roomRequested=false;
                 else if(anchor>=0||firstPoint>=0)Cancel();
+                else if(Placing)FinishPlan(false);
                 else if(Editing)InspectLot(selected);
                 else if(panel==Panel.Projects&&watchLot>=0)BackToProjects();
                 else if(panel==Panel.Parking){if(tiles[selected].kind==Kind.Parking)Close();else InspectLot(selected);}
@@ -606,9 +618,9 @@ namespace Haven
             goal=Pos(N/2,N/2);goalDistance=13100;goalAngle=0;goalTilt=83;
         }
         void Close(){dockMenu=-1;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
-        void PickTool(int kind){resurface=false;hideUI=false;tool=kind;Close();Preview();}
+        void PickTool(int kind){brushNext=false;resurface=false;hideUI=false;tool=kind;Close();Preview();}
         void Cancel(){anchor=firstPoint=bend=-1;moving=false;orbit=false;hover=-1;lastHover=-2;brush.Clear();Preview();}
-        void Notify(string s){notice=s;noticeEnd=Time.unscaledTime+3.1f;}
+        void Notify(string s){LogLiveEvent(s);notice=s;noticeEnd=Time.unscaledTime+3.1f;}
         int vessel=-1;
         Vector3 vesselTarget;
         void FollowVessel(){
@@ -825,7 +837,8 @@ namespace Haven
         }
         void Preview(){
             if(view==null)return;
-            if(!Editing){view.ClearDraft();designMode=false;dragPart=Grip.None;}
+            view.HidePlan();
+            if(!Editing){placement=default;view.ClearDraft();designMode=false;dragPart=Grip.None;}
             brush.Clear();price=0;problem=null;
             Shader.SetGlobalVector("_SiteBounds",Vector4.zero);
             // No overlay pixels in the ordinary city view. Leave the previous
@@ -861,6 +874,7 @@ namespace Haven
                 problem=remove?null:buses.Check(busIndex,hover);
                 if(tiles[hover].kind==Kind.Road)preview[hover]=remove?Rose:Mint;
             }
+            else if(RowLots && hover>=0)PreviewRow();
             else if(SingleLot && hover>=0)PreviewSite();
             else if(tool!=0&&hover>=0){
                 int a=anchor>=0?anchor:hover;
@@ -908,6 +922,7 @@ namespace Haven
                 if(brush.Count==0)problem=tool==1&&resurface?"Select a different player-built road":Bay.Protected(hover)?"Protected landmark":tool==10?"Select a structure":"Needs a clear lot";
                 if(price>0&&price>wallet.Money)problem="Insufficient funds";
                 if(problem!=null)foreach(var id in brush)preview[id]=new Color32(255,88,70,163);
+                else if(Painting && brush.Count<=64)view.ShowPlan(default,choice,pinInk,row:brush);
             }
             Shader.SetGlobalFloat("_ShowGrid",tool==0 && (!Editing || Designing)?0:1);
             view.overlay.SetPixels32(preview);view.overlay.Apply(false);
@@ -916,7 +931,12 @@ namespace Haven
             Preview();
             if(problem!=null){Notify(problem);return;}
             if(brush.Count==0)return;
-            if(SingleLot){BuildSite();return;}
+            if(RowLots){BuildRow();return;}
+            if(SingleLot){
+                if(brushNext)BeginPlan();
+                else BuildSite(previewLot,Choice(),price);
+                return;
+            }
             Tile choice=Choice();Kind k=choice.kind;
             var edit=new Edit{price=price,street=k==Kind.Road};
             foreach(int i in brush){
