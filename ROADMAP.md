@@ -6,11 +6,13 @@ The goal is to make the effects of a city decision visible in a resident’s dai
 
 | Version | Focus | Scope |
 | --- | --- | --- |
-| 0.20.0 | Traffic • in development | Through drivers change lanes to pass slow freight. Green lights require a clear exit. Rush-hour accidents slow cars and buses and appear on the traffic layer. |
-| 0.20.1 | Citizens | Connect births, children and marriages to existing partnerships, aging and retirement. Transfer estates to surviving family members. |
-| 0.20.2 | Economy | Expand individual businesses and salary contracts with supply chains, bankruptcy and unemployment. |
-| 0.20.3 | Housing | Connect the real estate market to rent negotiation, mortgages, homelessness and neighborhood gentrification. |
-| 0.20.4 | Transport | Expand timetables, express services and passenger demand. Add taxi and cycling trips. |
+| 0.20.0 | Traffic | Through drivers pass slower freight on eligible roads. Signals check exit clearance. Temporary accidents delay cars and buses. |
+| 0.20.1 | Citizens | Families record marriages, births, aging, retirement and transfers of savings. |
+| 0.20.2 | Economy | Businesses source goods, set raises, dismiss staff and recover from bankruptcy. |
+| 0.20.3 | Housing | Households can negotiate rent, finance a purchase, lose a lease and find shared housing. |
+| 0.20.4 | Transport | Bus departure boards include demand. Local and express loops support fleet changes. Residents can cycle or take taxis. |
+
+The [0.20.4 player guide](FUSION-0204.md) covers all five milestones and current limitations. Future work includes separate bicycle infrastructure, taxi dispatch, housing relocation and physical goods deliveries.
 
 ### Testing traffic in 0.20.0
 

@@ -18,6 +18,8 @@
 
 Zone a street, run a metro line under it, then click someone on the pavement and follow them to work. Their commute, rent, health and friendships come from the same simulation that runs the city, so you can change a service and see what it does to one person's day.
 
+**[Phase 2 player guide](FUSION-0204.md)** · Try a rush-hour express bus, follow a cyclist or taxi passenger, visit a family, negotiate a lease or choose a shop’s suppliers.
+
 ## Features
 
 <table>
