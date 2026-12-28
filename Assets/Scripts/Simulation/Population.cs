@@ -97,6 +97,7 @@ namespace Haven
             }
             snapshot.HospitalCases=cases.ToArray();
             CaptureSocial(snapshot);
+            CaptureFamilies(snapshot);
             SaveReports(snapshot);
             CaptureFinances(snapshot);
             return snapshot;
@@ -105,6 +106,7 @@ namespace Haven
         void InitCitizens()
         {
             RestoreReports();
+            InitFamilies();
             InitInterchanges();
             people = world.EntityManager.CreateEntityQuery(ComponentType.ReadWrite<Resident>());
             int n = map.Length;
@@ -231,7 +233,7 @@ namespace Haven
             var traffic = PrepareRoadFlows(population);
             var matching = new EmploymentJob
             {
-                Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
+                Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance
             }.Schedule();
@@ -252,13 +254,13 @@ namespace Haven
             // traffic, or stop boardings. They share a read-only city snapshot
             // and write independent account, business and relationship tables.
             var flows = traffic.Batches == 0 ? outings : traffic.Schedule(traffic.Batches, 1, outings);
-            var accounts = finance.Schedule(outings);
+            var social = MatchNeighbors(day, advance, population, matching, outings, out var estates);
+            var accounts = finance.Schedule(JobHandle.CombineDependencies(outings,estates));
             var operations = new OperationsJob {
                 LotIndex=employers, Staff=dailyStaff,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(outings);
-            var social = MatchNeighbors(day, advance, population, matching, outings);
             var summary = new TravelSummaryJob {
                 People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts, Riders=pendingAssignments,
                 StopOrder=stopOrder, BusTrips=busTrips, MetroCounts=metroCounts, TransitPass=State.TransitPass,
@@ -284,6 +286,7 @@ namespace Haven
             work.Ledger.Complete();
             PublishFinances(work.Day, work.Settle, work.InitializeHistory);
             State.HospitalDeaths+=counts[9];
+            State.Milestones=families.Totals[0];
             living = work.Population;
             State.NextCitizen = counts[2];
             State.BusFares = stats[0].BusRevenue;
@@ -298,6 +301,7 @@ namespace Haven
             if(dailyStaff.IsCreated)dailyStaff.Dispose();
             if(reports.IsCreated)reports.Dispose();
             DisposeSocial();
+            families.Dispose();
             DisposeOutings();
             DisposeInterchanges();
             if (metroHeadways.IsCreated) metroHeadways.Dispose();

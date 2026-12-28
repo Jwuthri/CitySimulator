@@ -309,8 +309,8 @@ namespace Haven
             var samples=new Citizen[groups,limit];
             var counts=new int[groups];
             for(int i=0;sim.TryScheduled(i,out var person,out _);i++){
-                if(person.Commute<=0||person.Work==person.Home||person.Travel==TravelMode.Home||person.Travel==TravelMode.Car)continue;
-                int group=person.LegCount==3?5:person.Transfer?4:person.Travel==TravelMode.Walk?0:person.Travel==TravelMode.Bus?1:
+                if(person.Commute<=0||person.Work==person.Home||person.Travel==TravelMode.Home||person.MotorTrip)continue;
+                int group=person.LegCount==3?5:person.Transfer?4:!person.UsesTransit?0:person.Travel==TravelMode.Bus?1:
                     person.Travel==TravelMode.Metro?2:3;
                 int n=++counts[group];
                 int sample=n<=limit?n-1:(int)(Geo.Hash((uint)person.Id)%(uint)n);

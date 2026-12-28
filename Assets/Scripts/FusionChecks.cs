@@ -17,12 +17,12 @@ namespace Haven
             var path=new List<Vector3>();
             for(int i=0;sim.TryScheduled(i,out var c,out int member);i++){
                 if(c.Commute<=0||c.Work==c.Home)continue;
-                if(c.Travel>=TravelMode.Bus&&(c.OutMinutes<=0||c.HomeMinutes<=0))continue;
+                if(c.UsesTransit&&(c.OutMinutes<=0||c.HomeMinutes<=0))continue;
                 int mode=1<<(int)c.Travel;
                 for(int j=1;j<c.LegCount;j++)mode|=1<<(int)ServiceId.Mode(c.ServiceAt(j));
                 if((seen&mode)==mode)continue;
                 if(!BuildDailyRoute(c,false,path,out int board,out int alight))continue;
-                bool transit=c.Travel>=TravelMode.Bus;
+                bool transit=c.UsesTransit;
                 if(!sim.TryResident(c.Home,member,out var resident)||c.Id!=resident.Id||
                     transit!=(board>=0&&alight>board))Debug.LogError("Scheduled origin failed "+c.Id);
                 float departure=c.RoadArrival-c.Outbound;

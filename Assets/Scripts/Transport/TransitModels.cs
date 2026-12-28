@@ -8,7 +8,7 @@ namespace Haven
     internal static class TransitModels
     {
         public const int Pedestrian = 8;
-        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Groceries=Ambulance+1, Flask=Groceries+1, Count=Flask+1;
+        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Groceries=Ambulance+1, Flask=Groceries+1, Cycle=Flask+1, Pedals=8, Count=Cycle+Pedals;
 
         static readonly int[] Paint = {
             0xd4d1c9, 0x96332d, 0x455e6b, 0xb9bec0, 0xe9a023, 0x28445d,
@@ -28,7 +28,8 @@ namespace Haven
             for(int i=0;i<Count;i++)
             {
                 g.Clear();
-                if(i==Groceries)MarketBag(g);
+                if(i>=Cycle)CycleModel.Build(g,i-Cycle);
+                else if(i==Groceries)MarketBag(g);
                 else if(i==Flask)TrailBottle(g);
                 else if(i==Ambulance){
                     Vehicle(g,6);

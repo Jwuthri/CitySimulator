@@ -6,7 +6,7 @@ namespace Haven
     internal struct StreetActor
     {
         public StreetKind Kind;
-        public bool Ambulance,Outing,Shopping,Returning;
+        public bool Bicycle,Taxi,Ambulance,Outing,Shopping,Returning;
         public float ResumeMinute;
         public bool AtEntrance=>ResumeMinute>0;
         public int Key, Id, Home, Slot, Style, Model, Line, Load, Tile;
@@ -31,7 +31,7 @@ namespace Haven
         public bool Movable=>Kind==StreetKind.Driver||Kind==StreetKind.Walker||Kind==StreetKind.Passenger||Kind==StreetKind.Bus;
         public float Height=>Person?(Style==6?1.35f:1.8f):Kind==StreetKind.Train?3.53f:Kind==StreetKind.Bus?3.1f:Kind==StreetKind.Boat?5f:Model>=6?2.32f:1.54f;
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
-        public string Caption=>Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
+        public string Caption=>Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
             Kind==StreetKind.Parked?"Parked car":StreetVehicles.Name(Model);
         public static int Look(Citizen c)=>c.Age<18?6:c.Age>=65?7:(int)(Geo.Hash((uint)c.Id)%6);

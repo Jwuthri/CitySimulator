@@ -244,11 +244,13 @@ namespace Haven
             Card(R(x,y,351,580));
             Txt(R(x+22,y+13,265,37),medical?"Hospital operations":school?"School operations":shop?"Business operations":"Workforce",18,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
+            if(shop&&Button(R(x+211,y+15,81,34),"Supply",reportPeriod==4))reportPeriod=4;
             x+=22;y+=63;
             if(Button(R(x,y,77,34),"Plan",reportPeriod==0))reportPeriod=0;
             if(Button(R(x+83,y,62,34),"Day",reportPeriod==1))reportPeriod=1;
             if(Button(R(x+151,y,78,34),"Month",reportPeriod==2))reportPeriod=2;
             if(Button(R(x+235,y,71,34),"Year",reportPeriod==3))reportPeriod=3;
+            if(reportPeriod==4&&shop){SupplyPanel(x,y+50,r);return;}
             var a=reportPeriod==0?r.Today:reportPeriod==1?r.Yesterday:reportPeriod==2?r.LastMonth:r.LastYear;
             y+=50;
             float line=y+38;

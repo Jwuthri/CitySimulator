@@ -33,7 +33,7 @@ namespace Haven
             for (int i = 0; i < stats.Population; i++)
             {
                 var c = People[i];
-                if (c.Travel >= TravelMode.Bus || c.Booking != 0) Riders[++riderCount] = i;
+                if (c.UsesTransit || c.Booking != 0) Riders[++riderCount] = i;
                 if (c.Age < 18) stats.Children++;
                 else if (c.Age < 65) stats.Adults++;
                 else stats.Seniors++;
@@ -41,7 +41,9 @@ namespace Haven
                 if (c.School >= 0) stats.Students++;
                 if (c.Work >= 0 || c.School >= 0) stats.AverageCommute += c.Commute;
                 if (c.Travel == TravelMode.Car) stats.Drivers++;
-                else if (c.Travel >= TravelMode.Bus)
+                else if(c.Travel==TravelMode.Taxi)stats.TaxiRiders++;
+                else if(c.Travel==TravelMode.Bicycle)stats.Cyclists++;
+                else if (c.UsesTransit)
                 {
                     stats.TransitRiders++;
                     CountRide(Passengers.Service(c), c.Board, c.Alight, c.RailFrom, c.RailTo, ref stats);
@@ -208,7 +210,7 @@ namespace Haven
             for (int i = start; i < end; i++)
             {
                 var c = People[i];
-                if (c.Travel == TravelMode.Car) Drive(c.Home, c.Daytime, offset);
+                if (c.MotorTrip) Drive(c.Home, c.Daytime, offset);
             }
         }
 

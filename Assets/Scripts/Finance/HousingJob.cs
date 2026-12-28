@@ -54,12 +54,13 @@ namespace Haven
                 int capacity=math.max(Catalog.Capacity(estimate),tile.people);
                 q.Units=(capacity+slots-1)/slots;
                 q.Start=report.Households;
-                q.Stress=q.Households=0;
+                q.Stress=q.Households=q.Displaced=0;
                 if(!open)
                 {
                     Properties[home]=q;
                     continue;
                 }
+                if(q.Gentrifying)report.GentrifyingLots++;
                 report.Units+=q.Units;
                 price+=(long)q.Price*q.Units;
                 prior+=(long)q.Prior*q.Units;
@@ -87,16 +88,28 @@ namespace Haven
                             h.Arrears=account.Arrears;
                             h.Tenure=account.Tenure;
                             h.Mortgage=account.Mortgage;
+                            h.Missed=account.Missed;
+                            h.AgreedRent=account.AgreedRent;
+                            h.MonthsLeft=account.MonthsLeft;
                             retained=true;
                         }
                     }
                     int adults=Budget(at+first,ref h);
                     if(!retained)MoveIn(tile,adults,ref h);
+                    if(h.AgreedRent>0 && h.MonthsLeft>0)h.Rent=math.min(q.Rent,h.AgreedRent);
                     int aid=HousingCosts(ref h);
+                    if(Settle && retained)
+                    {
+                        // Bill the expiring contract once. Publish the upcoming
+                        // month at its new terms so reopening a save agrees.
+                        if(SettleAccount(ref h,q.Rent,HousingAid))aid=HousingCosts(ref h);
+                    }
+                    if(h.Insecure)report.Insecure++;
+                    if(h.Homeless){report.Homeless++;q.Displaced++;}
+                    if(h.AgreedRent>0)report.Negotiated++;
                     possibleAid+=aid;
                     if(aid>0) report.Assisted++;
-                    if(Settle && retained) SettleAccount(ref h);
-                    h.Stress=math.clamp(math.max(0,h.Burden-30) + (h.Balance<0?18:0) +
+                    h.Stress=h.Homeless?100:math.clamp(math.max(0,h.Burden-30) + (h.Balance<0?18:0) +
                         (h.Savings<h.Housing?12:0) + (h.Arrears>0?24:0),0,100);
                     if(h.Burden>30)report.Burdened++;
                     if(h.Owner)report.Owners++;
@@ -115,7 +128,7 @@ namespace Haven
                 Properties[home]=q;
             }
             int units=math.max(1,report.Units),occupied=math.max(1,report.Households);
-            report.Renters=report.Households-report.Owners;
+            report.Renters=report.Households-report.Owners-report.Homeless;
             report.AveragePrice=(int)(price/units);
             report.AverageRent=(int)(rent/units);
             report.Change=PercentChange(price,prior);
@@ -147,7 +160,12 @@ namespace Haven
             int area=tile.design==1?117:tile.design==3?90:tile.design==4?68:
                 tile.design==0&&tile.level<=1?102:73;
             q.Area=area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
-            if(Restored && q.Anchor>0 && q.Form==form)return;
+            if(Restored && q.Anchor>0 && q.Form==form){
+                if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
+                q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
+                q.Change=PercentChange(q.Price,q.Prior);
+                return;
+            }
             var site=Sites[home];
             bool bus=false;
             for(int b=0; b<8; b++)if(Stops[home*8+b]>0){bus=true;break;}
@@ -165,6 +183,7 @@ namespace Haven
             {
                 q.Anchor=q.Prior=q.Price=q.Baseline=target;
                 q.Form=form;
+                q.OpeningRent=0;
             }
             else if(Settle)
             {
@@ -181,6 +200,8 @@ namespace Haven
             // temper rents independently of the slower adjustment to sale prices.
             int yield=math.clamp(53+(2-grade)*4+(Demand-50)/10+(9-Vacancy)/4,36,68);
             q.Rent=math.max(360,((q.Price*yield/12000+2)/5)*5);
+            if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
+            q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
         }
 
         int Budget(int start,ref Household h)
@@ -208,6 +229,8 @@ namespace Haven
                 else h.Income+=child?170:720;
                 h.Essentials+=child?365:570;
                 if(person.Travel==TravelMode.Car)h.Transport+=310+4*person.Commute;
+                else if(person.Travel==TravelMode.Taxi)h.Transport+=180+12*person.Commute;
+                else if(person.Travel==TravelMode.Bicycle)h.Transport+=22;
                 else if(!Pass && person.FareMode==TravelMode.Metro)h.Transport+=child?49:112;
                 else if(!Pass && person.FareMode==TravelMode.Train)h.Transport+=child?85:185;
                 else if(!Pass && person.FareMode==TravelMode.Bus)h.Transport+=child?33:81;
@@ -228,7 +251,7 @@ namespace Haven
             int principal=(int)((long)h.Price*(70+(int)(seed%16))/100);
             // Fixed 4.8% nominal annual rate, 30 years. The payment is fixed
             // at purchase and does not float with the subsequent appraisal.
-            int payment=(principal*525+99999)/100000;
+            int payment=Household.Payment(principal);
             if(adults>0 && (seed>>10)%100<ownership && payment+h.Price/720<h.NetIncome*46/100)
             {
                 h.Tenure=1;h.Debt=principal;h.Mortgage=payment;
@@ -238,6 +261,7 @@ namespace Haven
 
         int HousingCosts(ref Household h)
         {
+            h.Aid=h.Principal=h.Interest=h.Fees=0;
             if(h.Owner)
             {
                 h.Interest=h.Debt/250;
@@ -246,14 +270,14 @@ namespace Haven
                 h.Fees=h.Price/720;
                 h.Housing=h.Mortgage+h.Fees;
             }
-            else h.Housing=h.Rent;
+            else h.Housing=h.Homeless?100*h.Members:h.Rent;
             int aid=!h.Owner && h.NetIncome<5000 ? math.clamp(h.Rent-h.NetIncome*3/10,0,450) : 0;
-            if(HousingAid)h.Aid=aid;
+            if(HousingAid&&!h.Homeless)h.Aid=aid;
             h.Burden=math.min(999,(h.Housing-h.Aid)*100/math.max(1,h.NetIncome));
-            return aid;
+            return h.Homeless?0:aid;
         }
 
-        static void SettleAccount(ref Household h)
+        internal static bool SettleAccount(ref Household h,int asking,bool assistance)
         {
             int cash=h.Savings+h.Balance;
             int unpaid=math.max(0,-cash);
@@ -265,6 +289,47 @@ namespace Haven
             int repaid=math.min(h.Arrears,math.max(0,cash));
             h.Arrears-=repaid;
             h.Savings=math.clamp(cash-repaid,0,1000000000);
+            if(h.Homeless)
+            {
+                if(!CanLease(h,asking,assistance))return false;
+                h.Tenure=0;
+                h.Savings-=asking;
+                h.AgreedRent=h.Rent=asking;
+                h.MonthsLeft=6;
+                return true;
+            }
+            h.Missed=unpaid>0?(byte)(h.Missed+1):(byte)0;
+            if(h.Missed>=3)
+            {
+                if(h.Owner)
+                {
+                    // Forced sale clears the secured balance first. A short
+                    // sale leaves unsecured debt, never negative savings.
+                    int proceeds=h.Price*94/100-h.Debt-h.Arrears;
+                    h.Savings=math.max(0,proceeds);
+                    h.Arrears=math.min(100000000,math.max(0,-proceeds));
+                    h.Mortgage=h.Debt=0;
+                }
+                h.Missed=h.MonthsLeft=0;
+                h.AgreedRent=0;
+                h.Rent=asking;
+                h.Tenure=CanLease(h,asking,assistance)?(byte)0:(byte)2;
+                if(!h.Homeless)h.Savings-=asking;
+                return true;
+            }
+            if(h.MonthsLeft>0 && --h.MonthsLeft==0)
+            {
+                h.Rent=asking;
+                h.AgreedRent=0;
+                return true;
+            }
+            return false;
+        }
+
+        internal static bool CanLease(Household h,int rent,bool assistance)
+        {
+            int aid=assistance && h.NetIncome<5000?math.clamp(rent-h.NetIncome*3/10,0,450):0;
+            return h.Arrears==0 && h.Savings>=rent && h.NetIncome+aid>=rent+h.Essentials+h.Transport;
         }
     }
 }

@@ -3,7 +3,7 @@ using Unity.Entities;
 
 namespace Haven
 {
-    public enum TravelMode : byte { Home, Walk, Car, Bus, Metro, Train }
+    public enum TravelMode : byte { Home, Walk, Car, Bus, Metro, Train, Bicycle, Taxi }
 
     /// <summary>A resident's current schedule, as used by the household, labor and transit systems.</summary>
     [Serializable]
@@ -36,7 +36,9 @@ namespace Haven
         public int SecondLine => Transfer ? ServiceId.Line(SecondService) : -1;
         public bool SecondAtlasRail => SecondService >= Passengers.S;
         public int ThirdService => Onward - 1;
-        public int LegCount => Travel < TravelMode.Bus ? 0 : Onward != 0 ? 3 : Transfer ? 2 : 1;
+        public bool UsesTransit => Travel >= TravelMode.Bus && Travel <= TravelMode.Train;
+        public bool MotorTrip => Travel == TravelMode.Car || Travel == TravelMode.Taxi;
+        public int LegCount => !UsesTransit ? 0 : Onward != 0 ? 3 : Transfer ? 2 : 1;
 
         // Always in outward order. Homebound tickets traverse this list backwards.
         public int ServiceAt(int leg) => (uint)leg >= (uint)LegCount ? -1 :
@@ -67,7 +69,7 @@ namespace Haven
                 uint seed=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)Id,76333u));
                 int experience=Unity.Mathematics.math.clamp(Age-20,0,24);
                 int premium=Employer==Kind.Industry?5:Employer==Kind.Clinic?(Qualified?25:5)+(Shift==0?10:0):0;
-                return Work<0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange)/10000;
+                return Work<0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange+Career.CompanyRaise)/10000;
             }
         }
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";
@@ -75,7 +77,7 @@ namespace Haven
         public string Stage => Age < 18 ? "Child" : Age < 65 ? "Adult" : "Senior";
         public string Mode => Travel == TravelMode.Car ? "Car" : Travel == TravelMode.Bus ? "Bus" :
             Travel == TravelMode.Metro ? "Metro" : Travel == TravelMode.Train ? "Train" :
-            Travel == TravelMode.Walk ? "Walk" : "Home";
+            Travel == TravelMode.Bicycle ? "Bicycle" : Travel == TravelMode.Taxi ? "Taxi" : Travel == TravelMode.Walk ? "Walk" : "Home";
         public string Occupation
         {
             get

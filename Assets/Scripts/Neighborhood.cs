@@ -289,7 +289,7 @@ namespace Haven
             for(int n=0;n<Count;n++){
                 int i=(start+n)%Count;
                 if(tiles[i].kind!=Kind.Homes||tiles[i].people<=0)continue;
-                for(int p=0;p<tiles[i].people;p++)if(!byBus||sim.TryResident(i,p,out Citizen c)&&UsesMode(c,mode)){ShowPerson(i,p);return;}
+                for(int p=0;p<tiles[i].people;p++)if(!byBus||sim.TryResident(i,p,out Citizen c)&&(c.Travel==mode||UsesMode(c,mode))){ShowPerson(i,p);return;}
             }
             Notify(byBus?"No "+mode.ToString().ToLower()+" commuters yet":"No residents yet");
         }
@@ -332,8 +332,10 @@ namespace Haven
                 Row("Adults",s.Adults.ToString("N0"));
                 Row("Seniors",s.Seniors.ToString("N0"));
                 Rule();
-                Row("Walk",s.Walkers.ToString("N0"));
-                Row("Drive",s.Drivers.ToString("N0"));
+                if(Action(R(x,y,306,27),"Meet a cyclist")){Browse(true,TravelMode.Bicycle);return;}
+                Row("Walk / cycle  ›",$"{s.Walkers:N0}  /  {s.Cyclists:N0}",Mint);
+                if(Action(R(x,y,306,27),"Meet a taxi rider")){Browse(true,TravelMode.Taxi);return;}
+                Row("Drive / taxi  ›",$"{s.Drivers:N0}  /  {s.TaxiRiders:N0}",Mint);
                 Row("Take the bus",s.BusRiders.ToString("N0"));
                 Row("Take the metro",s.MetroRiders.ToString("N0"));
                 Row("Take a train",s.TrainRiders.ToString("N0"));
@@ -373,7 +375,7 @@ namespace Haven
             Bar("Happiness",c.Happiness);Bar("Health",c.Health);Bar("Leisure",c.Leisure);
             Rule();
             int dest=c.Daytime;
-            Row("Commute",c.Commute==0?"None":(c.Travel>=TravelMode.Bus&&c.OutMinutes==0?"Walk":CommuteService(c))+"   ·   "+c.Outbound+" min");
+            Row("Commute",c.Commute==0?"None":(c.UsesTransit&&c.OutMinutes==0?"Walk":CommuteService(c))+"   ·   "+c.Outbound+" min");
             if(c.ClinicLot>=0)Row("Care status",c.Visit.Status((int)(localTime*60)),Gold);
             else Row("Out  /  Return",dest<0?"At home":ClockText(c.RoadArrival-c.Outbound)+"  /  "+ClockText(c.RoadDeparture));
             y+=7;

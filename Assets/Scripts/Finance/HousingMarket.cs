@@ -3,6 +3,8 @@ using Unity.Mathematics;
 
 namespace Haven
 {
+    public enum HousingChoice { AskFive, AskTwelve, Purchase, Prepay, SharedLease }
+
     public sealed partial class CitySim
     {
         public MarketReport Market { get; private set; }
@@ -40,6 +42,161 @@ namespace Haven
             return false;
         }
 
+        // Check the current roster again on a click, as the household may
+        // have changed between rendering the quote and receiving the offer.
+        public string ChangeHousing(int residentId, HousingChoice choice)
+        {
+            if(dayQueued || !TryCitizen(residentId,out var person) || !TryHousehold(person,out var h))
+                return "Household unavailable";
+            var q=Property(h.Home);
+            int index=q.Start;
+            while(index<q.Start+q.Households && households[index].Id!=h.Id)index++;
+            if(index>=q.Start+q.Households)return "Household moved";
+            if(choice==HousingChoice.Purchase)
+            {
+                bool adult=false;
+                int start=sites[h.Home].Start+h.FirstSlot;
+                for(int k=0;k<h.Members;k++)if(residents[start+k].Age>=18){adult=true;break;}
+                if(!adult)return "A buyer must be an adult";
+            }
+            if(!ApplyTerms(ref h,choice,q,Market,State.HousingAid,out string message))return message;
+            households[index]=h;
+            Refresh();
+            return message;
+        }
+
+        internal static bool ApplyTerms(ref Household h,HousingChoice choice,PropertyQuote q,
+            MarketReport market,bool aid,out string message)
+        {
+            message="These terms are unavailable";
+            if(h.Owner)
+            {
+                if(choice!=HousingChoice.Prepay || h.Debt==0)return false;
+                if(h.Arrears>0){message="Clear overdue bills first";return false;}
+                int amount=h.ExtraPayment;
+                if(h.Savings<amount){message="Not enough savings";return false;}
+                h.Debt-=amount;
+                h.Savings-=amount;
+                h.Mortgage=math.min(h.Mortgage,h.Debt+h.Debt/250);
+                message=h.Debt==0?"Mortgage paid off":"Extra principal paid";
+                return true;
+            }
+            if(h.Homeless)
+            {
+                if(choice!=HousingChoice.SharedLease)return false;
+                int rent=q.Rent*2/3;
+                if(!HousingJob.CanLease(h,rent,aid)){
+                    message="Clear bills and save one month of shared rent";
+                    return false;
+                }
+                h.Savings-=rent;
+                h.AgreedRent=rent;
+                h.MonthsLeft=12;
+                h.Tenure=0;
+                message="Shared lease secured for a year";
+                return true;
+            }
+            if(choice==HousingChoice.Purchase)
+            {
+                if(h.Arrears>0){message="Clear overdue bills first";return false;}
+                if(h.Savings<h.DownPayment){message="Save a 10% down payment first";return false;}
+                int cost=h.PurchasePayment+h.Price/720;
+                if(cost>h.NetIncome*4/10 || cost+h.Essentials+h.Transport>h.NetIncome){
+                    message="Mortgage exceeds the household budget";
+                    return false;
+                }
+                h.Savings-=h.DownPayment;
+                h.Debt=h.Price-h.DownPayment;
+                h.Mortgage=h.PurchasePayment;
+                h.Tenure=1;
+                h.AgreedRent=h.MonthsLeft=h.Missed=0;
+                message="Home purchased with a fixed mortgage";
+                return true;
+            }
+            if(h.MonthsLeft>0 || (choice!=HousingChoice.AskFive && choice!=HousingChoice.AskTwelve))return false;
+            int discount=choice==HousingChoice.AskFive?5:12;
+            // More vacant homes increase leverage. The landlord values a
+            // reliable payment history and resists discounts in rising areas.
+            int vacancy=100*math.max(0,market.Units-market.Households+market.Homeless)/math.max(1,market.Units);
+            int limit=math.min(13,vacancy/2)+(h.Arrears==0?5:2)-(q.Gentrifying?3:0);
+            if(discount>limit){
+                h.MonthsLeft=1;
+                message="Offer declined. Try again next month";
+            }else{
+                h.AgreedRent=q.Rent*(100-discount)/100;
+                h.MonthsLeft=6;
+                message="Lower rent secured for six months";
+            }
+            return true;
+        }
+
+        internal bool FindHousingCase(ref int first,int filter,out Household h)
+        {
+            h=default;
+            for(int n=0;n<ledgerCount;n++){
+                int i=(first+n)%ledgerCount;
+                var candidate=households[i];
+                if(filter==0?candidate.Insecure:filter==1?candidate.Homeless:propertyQuotes[candidate.Home].Gentrifying){
+                    first=i+1;
+                    h=candidate;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+#if UNITY_EDITOR
+        public static void CheckHousingTerms()
+        {
+            void Check(bool ok,string label){
+                if(!ok)throw new System.InvalidOperationException("Housing terms check failed. "+label);
+            }
+            var market=new MarketReport{Units=100,Households=100};
+            var q=new PropertyQuote{Rent=1600,Price=240000,OpeningRent=1600};
+            var h=new Household{Members=2,Income=6000,Essentials=1500,Price=q.Price,Rent=q.Rent,Housing=q.Rent};
+            bool Choose(HousingChoice choice) => ApplyTerms(ref h,choice,q,market,false,out _);
+            Check(Choose(HousingChoice.AskTwelve) && h.MonthsLeft==1 && h.AgreedRent==0,"reject excessive discount");
+            Check(!Choose(HousingChoice.AskFive),"offer cooldown");
+            HousingJob.SettleAccount(ref h,q.Rent,false);
+            Check(Choose(HousingChoice.AskFive) && h.MonthsLeft==6 && h.AgreedRent==1520,"lease accepted");
+            var saved=new HouseholdRecord(h).Restore();
+            Check(saved.AgreedRent==1520 && saved.MonthsLeft==6,"saved terms");
+            h.Housing=h.AgreedRent;
+            for(int i=0;i<6;i++)HousingJob.SettleAccount(ref h,q.Rent,false);
+            Check(h.AgreedRent==0 && h.MonthsLeft==0 && h.Rent==1600,"lease expiration");
+            h.Savings=23999;
+            Check(!Choose(HousingChoice.Purchase) && !h.Owner && h.Savings==23999,"reject missing down payment");
+            h.Savings=26000;
+            Check(Choose(HousingChoice.Purchase) && h.Debt==216000 && h.Mortgage==1134 && h.Savings==2000,"purchase");
+            Check(Choose(HousingChoice.Prepay) && h.Debt==215000 && h.Mortgage==1134 && h.Savings==1000,"principal payment");
+            // A short sale carries only the outstanding deficiency forward.
+            h.Price=200000; h.Savings=h.Income=h.Essentials=0;
+            h.Housing=1000;
+            for(int i=0;i<3;i++)HousingJob.SettleAccount(ref h,q.Rent,false);
+            Check(h.Homeless && h.Debt==0 && h.Arrears==30000,"distressed sale");
+            h=new Household{Income=1500,Housing=1600,Members=2};
+            for(int i=1;i<=3;i++){
+                HousingJob.SettleAccount(ref h,q.Rent,false);
+                Check(h.Insecure && h.Homeless==(i==3) && h.Arrears==100*i,"eviction threshold");
+            }
+            h.Income=1700; h.Housing=200;
+            HousingJob.SettleAccount(ref h,q.Rent,false);
+            Check(h.Homeless && h.Savings==1200 && h.Arrears==0,"temporary lodging");
+            Check(Choose(HousingChoice.SharedLease) && !h.Homeless && h.AgreedRent==1066 &&
+                h.MonthsLeft==12 && h.Savings==134,"shared lease");
+            h=new Household{Tenure=2,Income=2200,Housing=200,Members=2};
+            HousingJob.SettleAccount(ref h,q.Rent,false);
+            Check(!h.Homeless && h.Savings==400 && h.MonthsLeft==6,"return to permanent housing");
+            q.RentGrowth=10;
+            Check(q.Gentrifying && !Choose(HousingChoice.AskFive),"rising rent and active lease");
+            h.MonthsLeft=0; h.AgreedRent=0;
+            Check(Choose(HousingChoice.AskFive) && h.MonthsLeft==1 && h.AgreedRent==0,"landlord resists discounts");
+            market.Units=125; h.MonthsLeft=0;
+            Check(Choose(HousingChoice.AskFive) && h.AgreedRent==1520,"vacancy lever");
+            UnityEngine.Debug.Log("Housing terms checks passed. Leases, purchases, missed bills, foreclosure and rehousing.");
+        }
+#endif
+
         void EnsureBudgets(int wanted)
         {
             if (households.IsCreated && households.Length >= wanted) return;
@@ -67,7 +224,7 @@ namespace Haven
                 {
                     if ((uint)p.Home >= (uint)map.Length) continue;
                     propertyQuotes[p.Home] = new PropertyQuote {
-                        Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent
+                        Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent, OpeningRent=p.OpeningRent
                     };
                 }
             }
@@ -137,7 +294,7 @@ namespace Haven
                 if(map[i].kind!=Kind.Homes)continue;
                 var p=propertyQuotes[i];
                 snapshot.Properties[index++]=new PropertyRecord {
-                    Home=i, Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent
+                    Home=i, Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent, OpeningRent=p.OpeningRent
                 };
             }
         }

@@ -515,8 +515,8 @@ namespace Haven
             if((uint)from>=Count||(uint)to>=Count||from==to||c.Travel==TravelMode.Home)return false;
             int first=AccessStreet(from),last=AccessStreet(to);
             bool ok;
-            if(c.Travel==TravelMode.Car){
-                var origin=traffic?.Parking.Stay(c.Id,!returning);
+            if(c.MotorTrip){
+                var origin=c.Travel==TravelMode.Car?traffic?.Parking.Stay(c.Id,!returning):null;
                 if(origin?.Away==true && !origin.Missed)first=origin.lot.front;
                 if(first>=0&&first==last){
                     var p=Curves.Center(tiles,first)+Vector3.up*Streets.Surface;
@@ -525,7 +525,7 @@ namespace Haven
                     ok=true;
                 }else ok=RoadLeg(path,first,last,true);
                 if(ok && origin?.lot.curb==true && path.Count>=2)LeaveCurb(origin.bay,path);
-                if(ok&&path==routePoints)ParkingRibbon(c,returning,path);
+                if(ok&&c.Travel==TravelMode.Car&&path==routePoints)ParkingRibbon(c,returning,path);
             }
             else if(!passengers.Find(c,returning,out var ride))
                 ok=AppendWalk(path,from,to,first,last,default,default);

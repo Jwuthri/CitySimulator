@@ -183,7 +183,7 @@ namespace Haven
             int duration=(shop?18:32)+(int)(seed%(shop?21u:38u));
             // Construct free windows around the main trip, including both
             // walks and a rest at home. Reserve an extra transit wait margin.
-            int margin=c.Travel>=TravelMode.Bus?35:12;
+            int margin=c.UsesTransit?35:12;
             int leave=c.StartMinute-c.Outbound-margin;
             int back=c.EndMinute+c.ReturnTime+margin;
             int open=shop?540:480,close=shop?1270:1230;

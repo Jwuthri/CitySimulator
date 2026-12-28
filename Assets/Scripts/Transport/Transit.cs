@@ -260,7 +260,7 @@ namespace Haven
                     length+=Vector3.Distance(path[j-1],path[j]);
                     meters.Add(length);
                 }
-                if(!outing.Valid && c.Travel==TravelMode.Car && !booked && length>1){
+                if(!outing.Valid && c.MotorTrip && !booked && length>1){
                     driveCost.Add(0);
                     float previous=.6f;
                     for(int j=1;j<path.Count;j++){
@@ -405,10 +405,11 @@ namespace Haven
                 gait=d*6.4f;
                 actor=new StreetActor{
                     Outing=outing.Valid,Shopping=outing.Valid&&outing.Shopping,Returning=returning,
-                    Kind=riding?StreetKind.Passenger:!outing.Valid&&c.Travel==TravelMode.Car?StreetKind.Driver:StreetKind.Walker,
+                    Kind=riding?StreetKind.Passenger:!outing.Valid&&c.MotorTrip?StreetKind.Driver:StreetKind.Walker,
                     Id=id,Home=home,Slot=member,Key=id,Style=StreetActor.Look(c),Line=booked?ServiceId.Line(ticket.network)-1:outing.Valid?-1:c.Line-1,
+                    Bicycle=!outing.Valid&&c.Travel==TravelMode.Bicycle,Taxi=!outing.Valid&&c.Travel==TravelMode.Taxi,
                     Ambulance=c.Visit.Emergency && minute<c.StartMinute,
-                    Model=origin!=null||destination!=null?ParkingBook.Model(id):(int)(Geo.Hash((uint)id+839u)%TransitModels.Pedestrian),
+                    Model=c.Travel==TravelMode.Taxi?4:origin!=null||destination!=null?ParkingBook.Model(id):(int)(Geo.Hash((uint)id+839u)%TransitModels.Pedestrian),
                     Tile=Index(Clamp(RoundToInt(p.x/Size),0,N-1),Clamp(RoundToInt(p.z/Size),0,N-1)),
                     Phase=phase,Network=booked?ticket.network:-1,SeatNumber=booked?ticket.seat+1:0,
                     VehicleIndex=booked?ticket.vehicle:-1,Load=riding?riders.lines[ticket.network].load[ticket.vehicle]:0,
@@ -687,7 +688,8 @@ namespace Haven
             int model=a.Model;
             // Match the baked length of two steps to the size of the figure.
             if(walk)gait/=StreetPeople.StrideScale(a.Style);
-            if(walk)model=(a.Phase==RidePhase.Waiting||a.AtEntrance)&&sq<94*94?TransitModels.Standing+a.Style:sq<94*94?TransitModels.PersonDetail+a.Style*TransitModels.WalkFrames+((int)(gait*2)%TransitModels.WalkFrames)
+            if(a.Bicycle)model=TransitModels.Cycle+(int)(a.RouteMeter*1.8f)%TransitModels.Pedals;
+            else if(walk)model=(a.Phase==RidePhase.Waiting||a.AtEntrance)&&sq<94*94?TransitModels.Standing+a.Style:sq<94*94?TransitModels.PersonDetail+a.Style*TransitModels.WalkFrames+((int)(gait*2)%TransitModels.WalkFrames)
                 :TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1);
             else if(a.Ambulance)model=TransitModels.Ambulance;
             else if(sq<136*136 || a.Kind==StreetKind.Parked && sq<164*164)model=TransitModels.CarDetail+model;
@@ -734,7 +736,7 @@ namespace Haven
                     actorStates[key][counts[model]]=motion;
                 }
                 instances[model][counts[model]++]=m;
-                if(actorDispatch!=null && a.Kind!=StreetKind.Parked && !a.Ambulance){
+                if(actorDispatch!=null && a.Kind!=StreetKind.Parked && !a.Ambulance && !a.Bicycle){
                     int style=walk?8+a.Style:a.Model;
                     int proxy=walk?TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1):a.Model;
                     actorDispatch.Add(m,style,proxy,motion,a.Id);

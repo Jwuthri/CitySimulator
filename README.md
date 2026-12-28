@@ -6,7 +6,7 @@
 
 **A city builder where every resident has a name, a home and somewhere to be.**
 
-![Version](https://img.shields.io/badge/version-Fusion_0.20.0-2dd4bf?style=flat-square)
+![Version](https://img.shields.io/badge/version-Fusion_0.20.4-2dd4bf?style=flat-square)
 ![Unity](https://img.shields.io/badge/Unity-6000.3.24f1-1f2937?style=flat-square&logo=unity)
 ![Platform](https://img.shields.io/badge/macOS-Apple_silicon-1f2937?style=flat-square&logo=apple)
 

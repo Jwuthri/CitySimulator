@@ -85,6 +85,13 @@ namespace Haven
         }
 
         // Community provides the 351 × 564 panel, title and close button.
+        void ChangeBusService(bool express,int frequency){
+            var edit=new Edit{bus=busIndex,busBefore=buses.Lines[busIndex].Snapshot()};
+            var error=buses.SetService(busIndex,express,frequency);
+            if(error!=null){Notify(error);return;}
+            Record(edit);ApplyEdit(edit);PlayBuild();Preview();
+        }
+
         void BusRoutePanel(float x,float y)
         {
             for(int i=0;i<BusNetwork.LineCount;i++)
@@ -118,11 +125,23 @@ namespace Haven
             y+=88;
             Row("Line cost",Money(l.Cost)+" / mo",Gold);
             Row("Network fares",wallet.TransitPass?"Free travel":Money(sim.Stats.BusRevenue)+" / mo",Mint);
-            Row("Network cost",Money(sim.Stats.BusExpense)+" / mo",Gold);
-            Fill(R(x,y+3,306,1),Line);y+=9;
-            Txt(R(x,y,306,21),"Click streets to add stops ($250 each).",13,White);
-            Txt(R(x,y+20,306,21),"Hover for arrival. Click a stop to remove it.",13,Muted);
-            y+=46;
+            if(l.Active||l.Express){
+                string frequency=l.frequency==0?"Auto":l.frequency==1?"Frequent":"Reduced";
+                string spacing=l.pattern!=null?BusDuration(Mathf.RoundToInt(l.pattern.Interval*60)):"—";
+                if(Button(R(x,y+2,116,32),l.Express?"Express":"Local",l.Express)){
+                    ChangeBusService(!l.Express,l.frequency);return;
+                }
+                if(Button(R(x+122,y+2,184,32),frequency+" · "+spacing,l.frequency==1)){
+                    ChangeBusService(l.Express,(l.frequency+1)%3);return;
+                }
+                Txt(R(x,y+37,306,24),l.Express?"Skips alternate stops. Tap Express to restore.":"Tap Local for express. Select a street to edit.",12,Muted);
+                y+=69;
+            }else{
+                Row("Network cost",Money(sim.Stats.BusExpense)+" / mo",Gold);
+                Txt(R(x,y+4,306,21),"Click streets to add stops ($250 each).",13,White);
+                Txt(R(x,y+24,306,21),"Hover for arrival. Click a stop to remove it.",13,Muted);
+                y+=45;
+            }
             if(Button(R(x,y,148,36),"View first stop")&&l.stops.Length>0){GoToLot(l.stops[0],145);goalTilt=60;}
             if(Button(R(x+158,y,148,36),"Clear line")){ChangeStop(-1);return;}
             if(Button(R(x,y+44,148,36),"Meet a rider")){MeetBusRider(busIndex);return;}

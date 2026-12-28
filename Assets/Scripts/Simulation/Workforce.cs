@@ -11,10 +11,10 @@ namespace Haven
         public Kind Field;
         public int Practice, Strain, Days, Missed, Medical;
 
-        public int PayChange, Schedule, Lessons, SearchDay;
+        public int PayChange, Schedule, Lessons, SearchDay, CompanyRaise;
 
         internal void EndContract(){
-            PayChange=Schedule=Lessons=0;
+            CompanyRaise=PayChange=Schedule=Lessons=0;
         }
 
         internal void Assign(Kind field,int age,int id)

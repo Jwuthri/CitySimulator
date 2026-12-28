@@ -84,7 +84,7 @@ namespace Haven
             // occupied prefix needs to fetch a full citizen or write a result.
             if(index>=riders[0])return;
             var c=people[riders[index+1]];
-            if(c.Travel<TravelMode.Bus||c.Transfer)return;
+            if(!c.UsesTransit||c.Transfer)return;
             int network=Passengers.Service(c);
             if((uint)network>=services.Length)return;
             var lookup=new ReservationJob{size=size,regional=regional,calls=calls,runArrivals=arrivals};
@@ -381,7 +381,7 @@ namespace Haven
                 int index=scanAll?ordinal:riders[ordinal+1];
                 ref var c=ref residents[index];
                 int network=Passengers.Service(c);
-                if(c.Travel<TravelMode.Bus||(uint)network>=services.Length){
+                if(!c.UsesTransit||(uint)network>=services.Length){
                     if(c.Booking!=0)c.Booking=c.OutMinutes=c.HomeMinutes=0;
                     continue;
                 }

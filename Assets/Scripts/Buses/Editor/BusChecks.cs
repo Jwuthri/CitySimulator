@@ -42,8 +42,30 @@ namespace Haven
             int trips=bus.Lines[0].Riders+bus.Lines[1].Riders;
             Check(trips==sim.Stats.BusRiders*2 && trips>0,"Commuter return trips missing.");
             Check(sim.Stats.BusRevenue==sim.State.BusFares,"Fare estimate mismatch.");
+            Check(sim.Stats.Cyclists>0&&sim.Stats.TaxiRiders>0,"missing bike or taxi commuters");
+            CheckExpress(sim,bus);
             Debug.Log($"Starter bus network serves {trips} boardings per day with " +
                       $"{bus.Lines[0].Fleet+bus.Lines[1].Fleet} vehicles.");
+        }
+
+        static void CheckExpress(CitySim sim,BusNetwork bus)
+        {
+            var line=bus.Lines[0];
+            var original=(int[])line.stops.Clone();
+            int originalFleet=line.Fleet;
+            Check(bus.SetService(0,false,1)==null && line.Fleet>originalFleet,"frequent fleet");
+            Check(bus.SetService(0,true,1)==null && line.Active && line.Express &&
+                line.stops.Length==6 && line.stops[1]==original[2] && line.stops[5]==original[9],"express pattern");
+            Check((sim.Tiles[original[1]].busMask&1)==0,"express stopped at skipped address");
+            var record=JsonUtility.FromJson<FileData>(JsonUtility.ToJson(new FileData{lines=bus.Capture()}));
+            using var restored=new BusNetwork(sim,null,false,record.lines);
+            var loaded=restored.Lines[0];
+            Check(loaded.Express&&loaded.frequency==1&&loaded.stops.Length==6,"save and reload express");
+            Check(restored.SetService(0,false,2)==null&&loaded.Fleet<originalFleet,"reduced fleet");
+            Check(Array.TrueForAll(original,i=>Array.IndexOf(loaded.stops,i)==Array.IndexOf(original,i)),"local stop order");
+            Check(bus.SetService(0,false,0)==null&&line.Fleet==originalFleet,"restore automatic");
+            sim.Refresh();
+            Debug.Log($"Phase 2 mobility checks passed. {sim.Stats.Cyclists} cyclists, {sim.Stats.TaxiRiders} taxi riders, express, local and fleet restore.");
         }
 
         static void CheckService()

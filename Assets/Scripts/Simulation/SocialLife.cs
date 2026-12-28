@@ -22,7 +22,7 @@ namespace Haven
         public int A,B,LastDay;
         public ushort Days;
         public byte Score;
-        public bool Partner,Spoken;
+        public bool Partner,Spoken,Married;
         public MeetingPlace Place;
         internal int Other(int id)=>id==A?B:A;
     }
@@ -36,14 +36,14 @@ namespace Haven
     public struct SocialTie
     {
         public int Other,Score,Days,LastDay;
-        public bool Partner;
+        public bool Partner,Married;
         public MeetingPlace Place;
-        public string Label=>Other==0?"Not met":Partner?"Partner":Score>=60?"Close friend":Score>=30?"Friend":"Acquaintance";
+        public string Label=>Other==0?"Not met":Married?"Spouse":Partner?"Partner":Score>=60?"Close friend":Score>=30?"Friend":"Acquaintance";
         public string Where=>Place==MeetingPlace.Work?"At work":Place==MeetingPlace.School?"At school":
             Place==MeetingPlace.Home?"At home":Place==MeetingPlace.Shopping?"Shopping":
             Place==MeetingPlace.Leisure?"Leisure":"In person";
         internal SocialTie(SocialBond b,int id){
-            Other=b.Other(id);Score=b.Score;Days=b.Days;Partner=b.Partner;Place=b.Place;LastDay=b.LastDay;
+            Other=b.Other(id);Score=b.Score;Days=b.Days;Partner=b.Partner;Married=b.Married;Place=b.Place;LastDay=b.LastDay;
         }
     }
 
@@ -101,7 +101,7 @@ namespace Haven
         NativeArray<int4> contacts;
         NativeArray<int4> venues;
 
-        JobHandle MatchNeighbors(int day,bool advance,int population,JobHandle employment,JobHandle outings)
+        JobHandle MatchNeighbors(int day,bool advance,int population,JobHandle employment,JobHandle outings,out JobHandle estates)
         {
             if(!bonds.IsCreated){
                 bonds=new NativeList<SocialBond>(math.max(128,population),Allocator.Persistent);
@@ -121,10 +121,14 @@ namespace Haven
             // contact lists from that immutable snapshot while other workers
             // plan commutes, clinic visits and outings for the same residents.
             var restored=new RestoreBondsJob {
-                Plans=plans,Index=socialIndex,Bonds=bonds,Contacts=contacts,
+                Plans=plans,Index=socialIndex,Bonds=bonds,Contacts=contacts,Families=families,
                 Day=day,Count=population,Advance=advance
             }.Schedule(employment);
-            var ready=JobHandle.CombineDependencies(restored,outings);
+            estates=new EstateJob{
+                Book=families,Index=socialIndex,Plans=plans,Sites=sites,Quotes=propertyQuotes,
+                Accounts=priorHouseholds,Prune=!advance||day%90==0
+            }.Schedule(restored);
+            var ready=JobHandle.CombineDependencies(estates,outings);
             if(State.SocialStarted&&!advance)return ready;
             State.SocialStarted=true;
             var job=SocialGraph();
@@ -144,7 +148,7 @@ namespace Haven
             }.Schedule(buildingCount,8,readers);
         }
 
-        SocialJob SocialGraph()=>new SocialJob{People=socialSchedules,Bonds=bonds,Contacts=contacts,
+        SocialJob SocialGraph()=>new SocialJob{Families=families,People=socialSchedules,Bonds=bonds,Contacts=contacts,
             Venues=venues,Count=living,Day=State.Day};
 
         void DisposeSocial(){
@@ -199,6 +203,7 @@ namespace Haven
     {
         [ReadOnly] public NativeArray<Citizen> Plans;
         public SocialIndex Index;
+        public FamilyBook Families;
         public NativeList<SocialBond> Bonds;
         public NativeArray<int4> Contacts;
         public int Day,Count;
@@ -225,13 +230,15 @@ namespace Haven
                     b.Spoken=false;
                     // A week of missed meetings is harmless. Long separations
                     // erode trust and can end a partnership or friendship.
-                    if(Day-b.LastDay>7){
+                    if(!b.Married&&Day-b.LastDay>7){
                         b.Score--;
                         if(b.Score==0)continue;
                     }
                 }
                 if(graph.Find(i,b.A,b.B)>=0||!graph.Link(i,j,kept,4))continue;
-                if(b.Partner && (b.Score<40||!Eligible(i,j)||graph.Taken(i,kept)||graph.Taken(j,kept)))b.Partner=false;
+                if(b.Partner && (graph.Taken(i,kept)||graph.Taken(j,kept)||
+                    (b.Married ? Families.Member(b.A).Spouse!=b.B||Families.Member(b.B).Spouse!=b.A :
+                    b.Score<40||!Eligible(i,j))))b.Partner=b.Married=false;
                 Bonds[kept++]=b;
             }
             Bonds.ResizeUninitialized(kept);
@@ -242,6 +249,7 @@ namespace Haven
     internal struct SocialJob : IJob
     {
         [ReadOnly] public NativeArray<SocialSchedule> People;
+        public FamilyBook Families;
         public NativeList<SocialBond> Bonds;
         // 1-based references leave zero as an unused slot.
         public NativeArray<int4> Contacts;
@@ -310,7 +318,11 @@ namespace Haven
             // must have met repeatedly as adults in different households.
             if(!bond.Partner && bond.Score>=78 && bond.Days>=9 && Eligible(i,j) &&
                 math.hash(new uint2((uint)math.min(a,b),(uint)math.max(a,b)))%101<27 &&
-                !Taken(i,e)&&!Taken(j,e))bond.Partner=true;
+                !Taken(i,e)&&!Taken(j,e)&&!Families.Related(a,b))bond.Partner=true;
+            if(bond.Partner&&!bond.Married&&bond.Days>=18&&bond.Score>=95&&!Families.Related(a,b)){
+                Families.Marry(a,b,Day);
+                bond.Married=true;
+            }
             Bonds[e]=bond;
             return true;
         }

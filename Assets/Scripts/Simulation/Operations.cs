@@ -19,6 +19,8 @@ namespace Haven
         }
     }
 
+    public enum SupplyPolicy : byte { Automatic, Local, Imports }
+
     [Serializable]
     public struct Operations
     {
@@ -30,6 +32,14 @@ namespace Haven
         public int Resignations, Dismissals, TransfersOut, Recruits;
         public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, Demand, OpeningStock, Delivered, ClosingStock;
         public int Capital, ClosedUntil, Failures;
+        public int WagePremium, LastLayoffs;
+        public SupplyPolicy Sourcing;
+        // One factory case supplies five retail items. A partner is stored
+        // as address + 1 so zero also works in saves predating the exchange.
+        public int LocalCases, Imported, Requested, TradePartner, Partners;
+        public int Shortfall=>math.max(0,Requested-Delivered);
+        public int DailyCosts=>Payroll/30+Crew.Positions*12;
+        public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
         public bool Bankrupt=>ClosedUntil!=0;
         public int MaintenanceCarry;
         public int ServiceLimit=>Crew.Output*18/100;
@@ -50,6 +60,15 @@ namespace Haven
                 Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
         }
         public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)?r:default;
+        public bool SetBusinessTerms(int lot,SupplyPolicy policy,int premium){
+            if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||premium<0||premium>30||premium%5!=0||
+                (byte)policy>(byte)SupplyPolicy.Imports || r.Kind!=Kind.Shops&&r.Kind!=Kind.Industry ||
+                r.Kind==Kind.Industry&&policy!=SupplyPolicy.Automatic)return false;
+            r.Sourcing=policy;r.WagePremium=premium;
+            reports[lot]=r;
+            Refresh();
+            return true;
+        }
         void RestoreReports(){
             reports=new NativeHashMap<int,Operations>(256,Allocator.Persistent);
             if(State.Businesses!=null)foreach(var r in State.Businesses)
@@ -73,6 +92,8 @@ namespace Haven
         public Workforce Crew;
         public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, SeekingWork;
         public long OperatingProfit;
+        public int Offered, NextSupplier, LocalCases, Partner, Partners;
+        public Kind Trade;
         public int Attendance, Graduates, Cases, Critical, Starts, Wait, Late;
     }
 
@@ -148,9 +169,13 @@ namespace Haven
                     if(IsBusiness(r.Kind)){
                         r.OpeningStock=r.ClosingStock;
                         r.Capital=(int)math.clamp((long)r.Capital+r.Today.Profit,-1000000000L,1000000000L);
-                        if(r.Capital<0 && !r.Bankrupt){r.ClosedUntil=Day+14;r.Failures++;r.OpeningStock=0;}
+                        if(r.Capital<0 && !r.Bankrupt){
+                            r.ClosedUntil=Day+14;r.Failures++;r.OpeningStock=0;
+                            r.LastLayoffs=r.Crew.Hired;
+                        }
                         if(r.Bankrupt && r.ClosedUntil<=Day){
                             r.ClosedUntil=0;r.Capital=math.max(1,Catalog.JobCapacity(t))*1700;
+                            r.Sourcing=SupplyPolicy.Automatic;r.WagePremium=0;
                         }
                     }
                 }
@@ -166,24 +191,96 @@ namespace Haven
                 r.Enrollment=current.Enrollment;r.TurnedAway=current.TurnedAway;
                 r.Payroll=current.Payroll;r.Qualified=current.Qualified;r.Fatigue=current.Fatigue;
                 r.Demand=r.Delivered=r.ClosingStock=0;
+                r.LocalCases=r.Imported=r.Requested=r.TradePartner=r.Partners=0;
                 if(!IsBusiness(r.Kind) || r.Bankrupt){Reports[lot]=r;continue;}
                 var net=Networks[t.group];
                 int capacity=r.Crew.Positions,workers=r.Today.Staff-r.Today.Absent;
                 bool factory=r.Kind==Kind.Industry;
                 int market=math.max(1,factory?net.Industry:net.Shops);
-                int serviceLimit=r.ServiceLimit;
                 r.Demand=t.connected?(int)((long)(net.Population+20)*capacity*3/market):0;
-                r.Delivered=t.power&&t.water?math.min(capacity*24-r.OpeningStock,workers*(20-t.traffic/10)):0;
-                r.Delivered=math.max(0,r.Delivered);
-                int stock=r.OpeningStock+r.Delivered;
-                int sold=math.min(stock,math.min(r.Demand,serviceLimit));
-                r.Today.Customers=sold;r.ClosingStock=stock-sold;
-                r.Today.Revenue=sold*(factory?52:36);
-                r.Today.Profit=r.Today.Revenue-r.Delivered*(factory?19:10)-r.Payroll/30-capacity*12;
-                current.OperatingProfit=r.Today.Profit;
+                int loading=math.max(0,math.min(capacity*24-r.OpeningStock,workers*(20-t.traffic/10)));
+                r.Requested=t.connected&&t.power&&t.water?loading:0;
+                if(factory){
+                    r.Delivered=r.Requested;
+                    if(t.connected&&t.power&&t.water)
+                        current.Offered=math.min(r.OpeningStock+r.Delivered,r.ServiceLimit);
+                }
+                current.Trade=r.Kind;
+                // The last employee lookup has completed. Reuse its scratch
+                // array for supply queues, clearing only occupied networks.
+                if(t.group>0&&t.group<=LotIndex.Length)LotIndex[t.group-1]=0;
                 Staff[j]=current;
                 Reports[lot]=r;
             }
+            Exchange();
+        }
+
+        int municipal;
+        int Head(int group)=>group>LotIndex.Length?municipal:LotIndex[group-1];
+        void SetHead(int group,int value){
+            if(group>LotIndex.Length)municipal=value;
+            else LotIndex[group-1]=value;
+        }
+
+        // No pairwise search. Every match consumes a whole supplier or fills
+        // the order. Rotate the first buyer daily to share scarce local stock.
+        void Exchange(){
+            int count=Counters[4];
+            municipal=0;
+            for(int j=0;j<count;j++){
+                var supplier=Staff[j];
+                if(supplier.Offered==0)continue;
+                int group=Map[Buildings[j]].group;
+                if(group==0)continue;
+                supplier.NextSupplier=Head(group);
+                SetHead(group,j+1);
+                Staff[j]=supplier;
+            }
+            int first=count==0?0:(int)(math.hash(new uint2((uint)Day,377u))%(uint)count);
+            for(int n=0;n<count;n++){
+                int j=first+n;if(j>=count)j-=count;
+                var buyer=Staff[j];
+                if(buyer.Trade!=Kind.Shops)continue;
+                int lot=Buildings[j],group=Map[lot].group;
+                var r=Reports[lot];
+                int wanted=r.Sourcing==SupplyPolicy.Imports?0:r.Requested/5;
+                int head=group==0?0:Head(group);
+                while(wanted>0&&head>0){
+                    int id=head-1;
+                    var supplier=Staff[id];
+                    int shipped=math.min(wanted,supplier.Offered);
+                    supplier.Offered-=shipped;supplier.LocalCases+=shipped;
+                    supplier.Partners++;supplier.Partner=lot+1;
+                    r.LocalCases+=shipped;r.Partners++;r.TradePartner=Buildings[id]+1;
+                    Staff[id]=supplier;
+                    wanted-=shipped;
+                    if(supplier.Offered==0){head=supplier.NextSupplier;SetHead(group,head);}
+                }
+                int local=r.LocalCases*5;
+                r.Imported=r.Sourcing==SupplyPolicy.Local?0:r.Requested-local;
+                r.Delivered=local+r.Imported;
+                Settle(j,ref r,buyer);
+            }
+            for(int j=0;j<count;j++){
+                var supplier=Staff[j];
+                if(supplier.Trade!=Kind.Industry)continue;
+                var r=Reports[Buildings[j]];
+                r.LocalCases=supplier.LocalCases;r.Partners=supplier.Partners;
+                r.TradePartner=supplier.Partner;
+                Settle(j,ref r,supplier);
+            }
+        }
+        void Settle(int index,ref Operations r,DailyStaff team){
+            bool factory=r.Kind==Kind.Industry;
+            int stock=r.OpeningStock+r.Delivered;
+            int priority=factory?r.LocalCases:0;
+            int sold=math.min(math.min(stock,r.ServiceLimit),math.max(priority,r.Demand));
+            r.Today.Customers=sold;r.ClosingStock=stock-sold;
+            r.Today.Revenue=priority*50+(sold-priority)*(factory?52:36);
+            r.Today.Profit=r.Today.Revenue-r.GoodsBill-r.DailyCosts;
+            team.OperatingProfit=r.Today.Profit;
+            Staff[index]=team;
+            Reports[r.Lot]=r;
         }
         static bool IsBusiness(Kind k)=>k==Kind.Shops||k==Kind.Industry;
     }

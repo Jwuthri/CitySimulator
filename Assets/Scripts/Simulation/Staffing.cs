@@ -30,6 +30,7 @@ namespace Haven
             c.Career.EndContract();
             c.Career.Assign(r.Kind,c.Age,c.Id);
             c.Work=lot;c.Employer=r.Kind;
+            c.Career.CompanyRaise=r.WagePremium;
             if(r.Kind==Kind.Clinic)c.Shift=DefaultShift(c);
             return c;
         }

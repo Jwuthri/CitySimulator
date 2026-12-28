@@ -15,6 +15,64 @@ namespace Haven
             c.Working(minute)?"On duty":minute<c.ShiftStart?"Later":"Finished";
         static string Hours(Citizen c)=>ClockText(c.ShiftStart)+" – "+ClockText(c.ShiftStart+480);
 
+        void SupplyPanel(float x,float y,Operations report){
+            bool factory=report.Kind==Kind.Industry;
+            void Pair(int dy,string label,string value,Color? tint=null){
+                Txt(R(x,y+dy,172,26),label,14,Muted);
+                Txt(R(x+157,y+dy,149,26),value,14,tint??White,true,2);
+            }
+            void Terms(SupplyPolicy policy,int raise){
+                if(raise==report.WagePremium&&report.Sourcing==policy)return;
+                if(sim.SetBusinessTerms(selected,policy,raise)){
+                    view.Changed();RefreshMap();
+                }
+            }
+            if(report.Bankrupt){
+                Txt(R(x,y+10,306,32),"In bankruptcy",19,Rose,true);
+                Pair(66,"Last layoffs",report.LastLayoffs.ToString());
+                Pair(101,"Failures",report.Failures.ToString());
+                Pair(136,"Closing balance","$"+report.Capital.ToString("N0"),Rose);
+                Pair(171,"New management","Day "+report.ClosedUntil,Mint);
+                Txt(R(x,y+225,306,23),"Laid-off workers can apply for new jobs",14,Muted);
+                Txt(R(x,y+250,306,23),"after two days. Orders stop until reopening.",14,Muted);
+            }else{
+                Txt(R(x,y,306,24),factory?"Factory   ·   today’s shipments":"Shop   ·   purchasing policy",15,Mint,true);
+                if(factory){
+                    Pair(32,"Input cases",report.Delivered.ToString("N0"));
+                    Pair(64,"Exports",(report.Today.Customers-report.LocalCases).ToString("N0"));
+                }else{
+                    for(int i=0;i<3;i++){
+                        var policy=(SupplyPolicy)i;
+                        if(Button(R(x+104*i,y+30,98,32),i==0?"Auto":i==1?"Local":"Imports",report.Sourcing==policy)){
+                            Terms(policy,report.WagePremium);return;
+                        }
+                    }
+                    Txt(R(x,y+68,306,22),"Local $10 per item   ·   Imports $14 per item",13,Muted);
+                }
+                Pair(96,factory?"Local shipments":"Local items",factory?report.LocalCases.ToString("N0")+" cases":(report.LocalCases*5).ToString("N0"),Mint);
+                if(factory)Pair(124,"Shops supplied",report.Partners.ToString("N0"));
+                else Pair(124,"Imported  /  short",report.Imported.ToString("N0")+"  /  "+report.Shortfall.ToString("N0"),report.Shortfall>0?Gold:White);
+                if(report.TradePartner>0){
+                    int lot=report.TradePartner-1;
+                    if(Button(R(x,y+157,306,33),(factory?"Visit buyer":"Visit supplier")+"   ·   "+Location(lot))){
+                        InspectLot(lot);GoToLot(lot);return;
+                    }
+                }else Txt(R(x,y+158,306,28),"No local deliveries today",14,Muted,false,1);
+                Pair(199,"Goods bill","$"+report.GoodsBill.ToString("N0"));
+                Pair(228,"Profit today","$"+report.Today.Profit.ToString("N0"),report.Today.Profit<0?Rose:Mint);
+                int raise=report.WagePremium;
+                Pair(263,"Company raise","+"+raise+"%");
+                if(Button(R(x,y+297,77,33),"−5%")){Terms(report.Sourcing,Max(0,raise-5));return;}
+                if(Button(R(x+84,y+297,138,33),"Base pay")){Terms(report.Sourcing,0);return;}
+                if(Button(R(x+229,y+297,77,33),"+5%")){Terms(report.Sourcing,Min(30,raise+5));return;}
+                Pair(341,"Monthly payroll","$"+report.Payroll.ToString("N0"));
+                bool loss=report.Capital+report.Today.Profit<0;
+                Txt(R(x,y+372,306,22),loss?"Bankruptcy expected at midnight":"Raises add to individual contracts.",13,loss?Rose:Muted);
+            }
+            if(Button(R(x,y+407,147,38),"Building"))panel=Panel.Inspect;
+            if(Button(R(x+155,y+407,151,38),"Staff roster",true))ListOccupants(true);
+        }
+
         void StaffPanel(float x,float y){
             int minute=(int)(localTime*60);
             var report=sim.Report(selected);

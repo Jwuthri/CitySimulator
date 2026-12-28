@@ -42,6 +42,7 @@ namespace Haven
             public RailLine[] railBefore;
             public int bus=-1,rail=-1;
             public int[] stops;
+            public BusLine busBefore;
             public int elevated;
         }
         static readonly int[] Rates={0,1,3,8};
@@ -961,7 +962,7 @@ namespace Haven
             if(edit.railBefore!=null){UndoRail(edit);return;}
             for(int j=0;j<edit.ids.Count;j++)tiles[edit.ids[j]]=edit.before[j];
             if(edit.rail>=0){metro.Lines[edit.rail].stops=edit.stops;metro.Lines[edit.rail].elevated=edit.elevated;metro.Refresh();}
-            if(edit.bus>=0){buses.Lines[edit.bus].stops=edit.stops;buses.Refresh();}
+            if(edit.bus>=0){buses.Lines[edit.bus]=edit.busBefore;buses.Refresh();}
             if(Editing || panel==Panel.Inspect || panel==Panel.Parking)Close();
             wallet.Money+=edit.price;ApplyEdit(edit);Notify("Construction undone");
         }

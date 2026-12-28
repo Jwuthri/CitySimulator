@@ -10,6 +10,10 @@ namespace Haven
     public sealed class BusLine
     {
         public int[] stops = Array.Empty<int>();
+        // Keep the paid local stops when running a limited-stop loop.
+        public int[] localStops;
+        public int frequency; // 0 automatic, 1 frequent, 2 reduced
+        public bool Express => localStops!=null && localStops.Length>=4;
         public bool Active => route != null && route.Length > 0;
         public bool Broken => broken;
         public int Fleet => Active ? vehicles.Length : 0;
@@ -64,7 +68,7 @@ namespace Haven
 
         internal BusLine Snapshot()
         {
-            var copy=new BusLine { stops=(int[])stops.Clone() };
+            var copy=new BusLine { stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency };
             if(!Active) return copy;
             copy.date=date;
             copy.signature=signature;
@@ -118,6 +122,12 @@ namespace Haven
             for(int i=0;i<LineCount;i++)
             {
                 BusLine line=Lines[i]=saved!=null && i<saved.Length && saved[i]!=null ? saved[i] : new BusLine();
+                if((uint)line.frequency>2)line.frequency=0;
+                if(line.localStops!=null){
+                    if(line.localStops.Length>MaxStops||line.localStops.Length<4)line.localStops=null;
+                    else for(int j=0;j<line.localStops.Length;j++)
+                        if((uint)line.localStops[j]>=Count||Array.IndexOf(line.localStops,line.localStops[j])!=j){line.localStops=null;break;}
+                }
                 if(line.stops==null || line.stops.Length>MaxStops) line.stops=Array.Empty<int>();
                 for(int j=0;j<line.stops.Length;j++)
                     if((uint)line.stops[j]>=Count || Array.IndexOf(line.stops,line.stops[j])!=j)
@@ -146,6 +156,7 @@ namespace Haven
         {
             if((uint)line>=LineCount) return "Choose a bus line";
             BusLine l=Lines[line];
+            if(l.Express)return "Switch to local service to edit stops";
             if(!ValidRoad(tile)) return "Select a street on land";
             if(Array.IndexOf(l.stops,tile)>=0) return "This stop already serves the line";
             if(l.stops.Length>=MaxStops) return "This line has reached 24 stops";
@@ -173,12 +184,34 @@ namespace Haven
         {
             if((uint)line>=LineCount) return "Choose a bus line";
             var l=Lines[line];
+            if(l.Express)return "Switch to local service to edit stops";
             int pos=Array.IndexOf(l.stops,tile);
             if(pos<0) return "This line has no stop here";
             int[] kept=new int[l.stops.Length-1];
             Array.Copy(l.stops,kept,pos);
             Array.Copy(l.stops,pos+1,kept,pos,l.stops.Length-pos-1);
             l.stops=kept;
+            Refresh();
+            return null;
+        }
+
+        public string SetService(int index,bool express,int frequency)
+        {
+            if((uint)index>=LineCount || (uint)frequency>2)return "Invalid service";
+            var l=Lines[index];
+            if(express!=l.Express){
+                if(express){
+                    int n=l.stops.Length;
+                    if(n<4 || !l.Active)return "Connect at least four stops for express service";
+                    int[] limited=new int[n/2+1];
+                    for(int i=0;i<limited.Length-1;i++)limited[i]=l.stops[2*i];
+                    limited[limited.Length-1]=l.stops[n-1];
+                    l.localStops=l.stops;l.stops=limited;
+                }else{
+                    l.stops=l.localStops;l.localStops=null;
+                }
+            }
+            l.frequency=frequency;
             Refresh();
             return null;
         }
@@ -305,6 +338,8 @@ namespace Haven
 
             l.Metres=RoundToInt(length);
             int fleet=Clamp(CeilToInt(length/202f),1,MaxFleet);
+            if(l.frequency==1)fleet=Min(MaxFleet,fleet+Max(1,fleet/2));
+            else if(l.frequency==2)fleet=Max(1,(fleet+1)/2);
             l.poses=new BusLine.CoachPose[fleet];
             bool resume=l.signature==signature && l.vehicles?.Length==fleet &&
                         l.queue?.Length==n*n && l.daily?.Length==30;

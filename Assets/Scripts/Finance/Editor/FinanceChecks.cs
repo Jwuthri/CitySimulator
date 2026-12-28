@@ -16,6 +16,7 @@ namespace Haven
         public static void Run()
         {
             TreasuryChecks();
+            CitySim.CheckHousingTerms();
             const int n=32;
             int At(int x,int y)=>x+n*y;
             var map=new Tile[n*n];
@@ -96,10 +97,19 @@ namespace Haven
             city.Refresh();
             Check(Get(city,eligible).Savings==month.Savings && Get(city,owner).Debt==buyer.Debt,"No double billing");
 
+            // Negotiating during the month changes the forecast once, without
+            // charging a second settlement or losing the cap on a reload.
+            var original=Get(city,eligible);
+            city.ChangeHousing(eligible,HousingChoice.AskFive);
+            var proposal=Get(city,eligible);
+            Check(proposal.Savings==original.Savings && proposal.MonthsLeft>0 && proposal.Housing<=original.Housing,
+                "Lease decision and savings");
             var checkpoint=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
             using var replay=new CitySim((Tile[])map.Clone(),n,checkpoint);
             Check(replay.Market.Equals(city.Market) && Get(replay,owner).Debt==buyer.Debt &&
-                  Get(replay,eligible).Savings==month.Savings,"Save and load");
+                  Get(replay,eligible).Savings==month.Savings &&
+                  Get(replay,eligible).MonthsLeft==proposal.MonthsLeft &&
+                  Get(replay,eligible).AgreedRent==proposal.AgreedRent,"Save and load");
             for(int i=0;i<60;i++){city.Step();replay.Step();}
             Check(city.Market.Equals(replay.Market) && city.State.Money==replay.State.Money &&
                   city.HousingTrend(2).Equals(replay.HousingTrend(2)),"Two-month replay");

@@ -23,6 +23,10 @@ namespace Haven
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase2QA")>=0){
+                yield return CityLifeFlight(Photo);
+                Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metroQA")>=0){
                 yield return MetroFlight(Photo);
                 Application.Quit();yield break;

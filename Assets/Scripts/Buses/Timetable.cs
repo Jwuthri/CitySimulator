@@ -29,7 +29,9 @@ namespace Haven
             }
             float length=l.costs[l.route.Length];
             float dwell=.51f+(n-1)*.36f;
-            float period=Max(dwell+.12f*n,Clamp(dwell+.12f*n+length/122f,2.1f*l.Fleet,6*l.Fleet));
+            // A change in fleet size changes the headway, not the road speed.
+            int standard=Clamp(CeilToInt(l.Metres/202f),1,MaxFleet);
+            float period=Max(dwell+.12f*n,Clamp(dwell+.12f*n+length/122f,2.1f*standard,6*standard));
             var table=new ServicePattern(l.stops,l.Fleet,Seats,true,period);
             float scale=Max(0,period-dwell-.12f*n)/length;
             l.Riders=0;

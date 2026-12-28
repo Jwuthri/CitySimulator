@@ -407,7 +407,7 @@ namespace Haven
                         Check(++seats[c.School]<=sim.Tiles[c.School].jobs*Catalog.PupilsPerTeacher,"School over capacity");
                     }
                     if(c.Work>=0||c.School>=0)commute+=c.Commute;
-                    if(c.Travel>=TravelMode.Bus)riders++;
+                    if(c.UsesTransit)riders++;
                 }
                 Check(tile.mood==sum/tile.people,"Residence mood lagged publication");
                 mood+=sum;

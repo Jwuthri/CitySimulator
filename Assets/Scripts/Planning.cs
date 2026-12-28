@@ -55,7 +55,7 @@ namespace Haven
             var stops=buses.Lines[busIndex].stops;
             bool remove=Array.IndexOf(stops,tile)>=0;
             if(tile<0&&stops.Length==0)return;
-            var edit=new Edit{bus=busIndex,stops=(int[])stops.Clone(),price=remove||tile<0?0:BusNetwork.StopPrice};
+            var edit=new Edit{bus=busIndex,busBefore=buses.Lines[busIndex].Snapshot(),price=remove||tile<0?0:BusNetwork.StopPrice};
             if(tile<0)buses.Clear(busIndex);
             else{
                 string error=remove?buses.Remove(busIndex,tile):buses.Add(busIndex,tile);

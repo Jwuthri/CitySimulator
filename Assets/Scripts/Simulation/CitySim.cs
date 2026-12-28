@@ -38,7 +38,7 @@ namespace Haven
         public int ResidentialDemand, CommercialDemand, IndustrialDemand;
         public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, IndustrialJobs;
         public int EducationCoverage, HealthCoverage, ParkCoverage;
-        public int Adults, Children, Students, Seniors, Walkers, Drivers, BusRiders;
+        public int Adults, Children, Students, Seniors, Walkers, Drivers, Cyclists, TaxiRiders, BusRiders;
         public int AverageCommute, BusExpense, BusRevenue;
         public int MetroRiders, TrainRiders, RailExpense, RailRevenue;
         public int LocalMetroRiders, AtlasMetroRiders, MetroExpense, MetroRevenue;

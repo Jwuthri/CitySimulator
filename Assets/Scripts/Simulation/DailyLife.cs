@@ -59,12 +59,17 @@ namespace Haven
     internal struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
+        public FamilyBook Families;
         public NativeHashMap<int,Operations> Reports;
-        bool Closed(int lot){
+        bool Closed(int lot)=>Closed(lot,out _);
+        bool Closed(int lot,out int premium){
+            premium=0;
             if(!Reports.TryGetValue(lot,out var r))return false;
             if(r.Kind!=Kind.Shops && r.Kind!=Kind.Industry)return false;
             if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
-            return r.Bankrupt?r.ClosedUntil>Day:Advance && r.Capital+r.Today.Profit<0;
+            if(r.Bankrupt)return r.ClosedUntil>Day;
+            premium=r.WagePremium;
+            return Advance && r.Capital+r.Today.Profit<0;
         }
         public NativeArray<Citizen> Plans;
         public NativeArray<Tile> Map;
@@ -109,8 +114,11 @@ namespace Haven
                     Map[address] = lot;
                 }
                 bool business = lot.kind == Kind.Shops || lot.kind == Kind.Industry || Catalog.Mixed(lot);
-                HiringLimits[address] = business && Closed(address) ? -1 :
+                // Reuse the vacant-job list as a wage lookup until recruitment.
+                int premium=0;
+                HiringLimits[address] = business && Closed(address,out premium) ? -1 :
                     business || Catalog.Civic(lot) ? Catalog.JobCapacity(lot) : 0;
+                Employers[address]=premium;
             }
             // Both snapshots are sorted by address. A linear merge retains individual
             // histories and job slots as families grow or leave a neighborhood.
@@ -120,6 +128,7 @@ namespace Haven
                 var building = Map[home];
                 if (building.kind != Kind.Homes || building.people == 0) continue;
                 while (previous < OldCount && Old[previous].Home < home) previous++;
+                int householdStart=previous;
                 for (int slot = 0; slot < building.people; slot++)
                 {
                     Citizen c;
@@ -153,7 +162,8 @@ namespace Haven
                                     Map[c.Work]=job;
                                 }
                                 Counters[9]++;
-                                c=Newcomer(next++,home,true);
+                                Families.Deaths.Add(new int3(c.Id,home,slot));
+                                c=Arrival(next++,home,slot,householdStart,building);
                             }else{
                                 c.Health=math.clamp(c.Health-loss+(v.Leave<=1440?v.Benefit:0),0,100);
                                 if(v.Leave>1440){v.Roll();c.Visit=v;}
@@ -161,10 +171,19 @@ namespace Haven
                             }
                         }
                         c.Age = math.max(0, Day - c.BirthDay) / 360;
-                        if (c.Age >= 81 + math.hash(new uint2((uint)c.Id, 71)) % 17)
-                            c = Newcomer(next++, home, true);
+                        if(Advance && Day-c.BirthDay==65*360){
+                            var totals=Families.Totals[0];totals.Retirements++;Families.Totals[0]=totals;
+                        }
+                        if (c.Age >= 81 + math.hash(new uint2((uint)c.Id, 71)) % 17){
+                            if(Advance)Families.Deaths.Add(new int3(c.Id,home,slot));
+                            c=Arrival(next++,home,slot,householdStart,building);
+                        }
                     }
-                    else c = Newcomer(next++, home, false);
+                    else c=Arrival(next++,home,slot,householdStart,building);
+                    // Bankruptcy displaces the whole crew. Give them two days to
+                    // find a new contract, including on a fixed municipal grid.
+                    if((uint)c.Work<(uint)Map.Length && HiringLimits[c.Work]==-1 &&
+                        c.Age>=18 && c.Age<65 && Closed(c.Work))c.Career.SearchDay=Day+2;
                     if (Stable)
                     {
                         if (c.Work >= 0 && (c.Age >= 65 || HiringLimits[c.Work] < 0))
@@ -178,6 +197,7 @@ namespace Haven
                     }
                     else if (c.Work < 0 || c.Age < 18 || c.Age >= 65 || !Hire(c.Work, building.group)) c.Work = -1;
                     if(c.Work<0)c.Career.EndContract();
+                    else c.Career.CompanyRaise=Employers[c.Work];
                     c.School=-1;
                     // Keep only appointments that require a seat or a new job.
                     // Complement non-applicants so recruitment can bypass them
@@ -229,6 +249,8 @@ namespace Haven
                 int work = Employers[best];
                 if (!Hire(work, group)) continue;
                 c.Work = work;
+                Closed(work,out int raise);
+                c.Career.CompanyRaise=raise;
                 if(Map[work].kind==Kind.Clinic)Pending[seats++]=i;
                 Plans[i] = c;
                 if (!Available(work,Map[work]))
@@ -273,8 +295,9 @@ namespace Haven
             return true;
         }
 
-        Citizen Newcomer(int id, int home, bool born)
+        Citizen Arrival(int id,int home,int slot,int start,Tile tile)
         {
+            bool born=Advance && Families.Birth(id,home,slot,Day,start,OldCount,Old,tile);
             uint seed = math.hash(new uint2((uint)id, 5423u));
             int ageDays = born ? 0 : (int)(seed % (78 * 360));
             return new Citizen
@@ -410,10 +433,16 @@ namespace Haven
             if(c.ClinicAddress>0){
                 c.Visit.Rewind();
                 c.Travel=c.Visit.Emergency||c.Visit.Travel>5?TravelMode.Car:TravelMode.Walk;
-            }else if (c.Daytime >= 0) Commute(ref c, c.Daytime, seed, home.traffic,ref transfer);
+            }else if (c.Daytime >= 0) {
+                Commute(ref c, c.Daytime, seed, home.traffic,ref transfer);
+                if(c.Travel==TravelMode.Car){
+                    int blocks=Journey.Distance(c.Home,c.Daytime,Size,Sites,Route);
+                    StreetChoice.Choose(ref c,blocks,home.traffic,seed);
+                }
+            }
 
             int healthGoal = math.clamp(70 + (home.health ? 19 : 0) - home.pollution / 3 - (home.water ? 0 : 30)
-                - (c.Age >= 65 ? 10 : 0) + (c.Travel == TravelMode.Walk ? 5 : 0) + (int)(seed % 9), 0, 100);
+                - (c.Age >= 65 ? 10 : 0) + (c.Travel == TravelMode.Walk ? 5 : c.Travel==TravelMode.Bicycle ? 8 : 0) + (int)(seed % 9), 0, 100);
             int leisureGoal = math.clamp(60 + (home.park ? 27 : 0) - c.Commute / 2
                 + (int)((seed >> 8) % 15) + (c.Work < 0 ? 6 : 0), 0, 100);
             c.HealthGoal = (byte)healthGoal;
@@ -543,7 +572,7 @@ namespace Haven
             // Some residents prefer a feeder service to a long approach on foot.
             // Route ranking reflects that preference; reported time stays physical.
             int penalty = preferShortWalks ? ServiceId.WalkPenalty : 0;
-            if (penalty != 0 && c.Travel >= TravelMode.Bus)
+            if (penalty != 0 && c.UsesTransit)
             {
                 int walk = Journey.Blocks(c.Home, c.Board, Size) + Journey.Blocks(destination, c.Alight, Size);
                 limit += penalty * (10 + (regional ? (walk*5+1)/2 : (walk*28+2)/5));
