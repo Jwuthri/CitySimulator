@@ -101,11 +101,19 @@ class Snapshot:
 
 
 def _metrics(frame):
-    # Keep the original checkpoint intact for replay. The comparison and
-    # time-series APIs expose one numeric column per treasury tax band.
-    metrics = dict(frame["stats"])
-    for band, value in metrics.pop("Taxes", {}).items():
-        metrics[f"Taxes.{band}"] = value
+    # Preserve nested stats for replay. Each leaf becomes a numeric column
+    # for comparison and history, e.g. Taxes.Low or Demand.Homes.x.
+    metrics = {}
+
+    def collect(values, prefix=""):
+        for key, value in values.items():
+            name = prefix + key
+            if isinstance(value, dict):
+                collect(value, name + ".")
+            else:
+                metrics[name] = value
+
+    collect(frame["stats"])
     metrics.update((k, v) for k, v in frame.items() if k != "stats")
     return metrics
 

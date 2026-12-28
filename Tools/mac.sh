@@ -76,6 +76,18 @@ case "${1:-build}" in
         grep '^Atlas' Build/Fusion-Master/atlas.log
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/atlas.log; then exit 1; fi
         grep -q 'Atlas finished' Build/Fusion-Master/atlas.log ;;
+    life|metro)
+        log="$PWD/Build/Fusion-Master/$1.log"
+        if [[ "$1" == life ]]; then
+            flag=-phase2QA
+            finish='City life flight finished'
+        else
+            flag=-metroQA
+            finish='Metro QA finished'
+        fi
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA "$flag"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' "$log"; then exit 1; fi
+        grep -F "$finish" "$log" ;;
     smoke)
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Fusion-Master/player.log" -havenQA "${@:2}"
         grep '^QA' Build/Fusion-Master/player.log
@@ -138,6 +150,6 @@ case "${1:-build}" in
     play)
         open -n Build/Fusion-Master/Tidehaven.app ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

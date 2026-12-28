@@ -22,6 +22,19 @@ class Library(unittest.TestCase):
         self.assertEqual(test.history[0]["Taxes.Low"], 3)
         self.assertEqual(test.data["checkpoints"][0]["stats"]["Taxes"]["Low"], 3)
 
+    def test_zone_demand_deltas(self):
+        def branch(value):
+            demand = {"Homes": {"x": value, "y": 75}, "Offices": {"x": 50}}
+            frame = {"stats": {"Demand": demand}, "day": 3}
+            return Snapshot(json.dumps({"parent": "city", "build": "a", "checkpoints": [frame], "history": [frame]}))
+
+        test = branch(61)
+        self.assertEqual(test.compare(branch(51)), {
+            "Demand.Homes.x": 10, "Demand.Homes.y": 0, "Demand.Offices.x": 0,
+        })
+        self.assertEqual(test.history[0]["Demand.Homes.y"], 75)
+        self.assertEqual(test.data["checkpoints"][0]["stats"]["Demand"]["Homes"]["x"], 61)
+
     def test_scale_budget(self):
         rows = [dict(agents=n, threads=3, peak_rss_mib=m, median_ms=t, build="x")
                 for n, m, t in [(1000,100,5), (10000,200,25)]]

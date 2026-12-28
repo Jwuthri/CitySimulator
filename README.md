@@ -6,7 +6,7 @@
 
 **A city builder where every resident has a name, a home and somewhere to be.**
 
-![Version](https://img.shields.io/badge/version-Fusion_0.20.4-2dd4bf?style=flat-square)
+![Version](https://img.shields.io/badge/version-Fusion_0.20.5-2dd4bf?style=flat-square)
 ![Unity](https://img.shields.io/badge/Unity-6000.3.24f1-1f2937?style=flat-square&logo=unity)
 ![Platform](https://img.shields.io/badge/macOS-Apple_silicon-1f2937?style=flat-square&logo=apple)
 
@@ -17,6 +17,8 @@
 </div>
 
 Zone a street, run a metro line under it, then click someone on the pavement and follow them to work. Their commute, rent, health and friendships come from the same simulation that runs the city, so you can change a service and see what it does to one person's day.
+
+**[New in Fusion 0.20.5](FUSION-0205.md)** · Build bike lanes, follow taxi pickups and shop deliveries, move a family and inspect the metro ramps.
 
 **[Phase 2 player guide](FUSION-0204.md)** · Try a rush-hour express bus, follow a cyclist or taxi passenger, visit a family, negotiate a lease or choose a shop’s suppliers.
 

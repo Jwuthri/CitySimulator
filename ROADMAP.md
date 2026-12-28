@@ -11,8 +11,9 @@ The goal is to make the effects of a city decision visible in a resident’s dai
 | 0.20.2 | Economy | Businesses source goods, set raises, dismiss staff and recover from bankruptcy. |
 | 0.20.3 | Housing | Households can negotiate rent, finance a purchase, lose a lease and find shared housing. |
 | 0.20.4 | Transport | Bus departure boards include demand. Local and express loops support fleet changes. Residents can cycle or take taxis. |
+| 0.20.5 | Streets and households | Protected bike lanes, taxi dispatch, local delivery trucks, household moves and metro clearance fixes. |
 
-The [0.20.4 player guide](FUSION-0204.md) covers all five milestones and current limitations. Future work includes separate bicycle infrastructure, taxi dispatch, housing relocation and physical goods deliveries.
+See the [0.20.5 tour](FUSION-0205.md) for hands-on tests and simulation limits and the [0.20.4 guide](FUSION-0204.md) for the first five milestones.
 
 ### Testing traffic in 0.20.0
 
