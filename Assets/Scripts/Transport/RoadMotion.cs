@@ -16,7 +16,7 @@ namespace Haven
         internal bool live,entering;
         internal int blocker,request=-1;
         float response,lane,offset;
-        int passingId,stoppedAt;
+        int passingId,stoppedAt,retreat=-1;
         internal void ResetLane(){
             lane=offset=0;passingId=0;pose.Passing=pose.ReturningToLane=false;
         }
@@ -31,7 +31,7 @@ namespace Haven
             for(float d=0;d<length+Grid.Size;d+=Grid.Size){
                 int i=MappedStreets.TileAt(a.Position+a.Forward*d);
                 ref var t=ref map[i];
-                if(t.kind!=Kind.Road||t.mapped||t.land==Land.Sea||Curves.Curved(t)||!yielding&&t.busMask!=0||t.design==Catalog.Avenue||
+                if(t.kind!=Kind.Road||t.mapped||t.lanes!=0||t.land==Land.Sea||Curves.Curved(t)||!yielding&&t.busMask!=0||t.design==Catalog.Avenue||
                     Streets.Links(map,i%Grid.N,i/Grid.N)!=mask)return false;
             }
             return true;
@@ -39,8 +39,13 @@ namespace Haven
 
         // Imported roads can be narrow, one-way or left-hand traffic.
         // Measure the available space on the road under the vehicle.
-        float ResponseOffset(TrafficProximity index,Tile[] map,List<Vector3> path,List<float> meters,out bool yielding){
+        float ResponseOffset(TrafficProximity index,Tile[] map,List<Vector3> path,List<float> meters,out bool yielding,float laneSpace){
             yielding=false;
+            if(map==null&&laneSpace>0&&!pose.Passing&&(next==stops.Count||stops[next].distance-progress>15)){
+                float shift=Clamp(index.Corridor(pose,offset,1),-laneSpace,laneSpace);
+                yielding=shift!=0&&!pose.Urgent;
+                return shift;
+            }
             if(pose.Passing||map==null||(uint)pose.Tile>=map.Length||
                next<stops.Count&&stops[next].distance-progress<(pose.Urgent?26:11))return 0;
             ref var tile=ref map[pose.Tile];
@@ -95,7 +100,7 @@ namespace Haven
         {
             entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;
             junctions.Collect(path,meters,stops);
-            stoppedAt=committed=-1;next=0;
+            retreat=stoppedAt=committed=-1;next=0;
             while(next<stops.Count && stops[next].distance<d+Nose(a)-.04f)next++;
         }
 
@@ -145,8 +150,37 @@ namespace Haven
             heading=forward.normalized;
         }
 
+        // A camera reseed can put an oncoming driver beyond the bar after
+        // a coach has committed. Back along the approach only while that
+        // turn owns the junction. Never displace another vehicle or walker.
+        bool ClearCoachTurn(JunctionNetwork junctions,TrafficProximity index,List<Vector3> path,List<float> meters,float dt){
+            if(retreat<0){
+                if(next==0||wait<2||speed>.05f||pose.Hold!=TrafficHold.Queue||pose.Passing||Abs(offset)>.01f)return false;
+                var last=stops[next-1];
+                var arm=junctions.Arms[last.arm];
+                if(!index.CoachTurning(arm.id)||progress-last.distance>arm.stop||
+                   Vector3.Dot(arm.approach,pose.Forward)<.85f||!index.FacingStoppedCoach(pose))return false;
+                retreat=next-1;
+            }
+            var bar=stops[retreat];
+            if(!index.CoachTurning(junctions.Arms[bar.arm].id)){
+                retreat=-1;return false;
+            }
+            float target=Max(0,bar.distance-Nose(pose)-.05f);
+            float at=MoveTowards(progress,target,dt*1.2f);
+            var proposed=pose;
+            Sample(path,meters,at,out proposed.Position,out proposed.Forward);
+            if(!index.Closing(pose,proposed,dt,out _))progress=at;
+            speed=0;pose.Braking=true;pose.Hold=TrafficHold.Junction;
+            Position(path,meters);
+            if(progress<=target){
+                next=retreat;retreat=committed=stoppedAt=-1;wait=0;
+            }
+            return true;
+        }
+
         internal void Advance(JunctionNetwork junctions,TrafficProximity index,List<Vector3> path,List<float> meters,
-            float dt,float seconds,float cruise,float goal,Tile[] map=null)
+            float dt,float seconds,float cruise,float goal,Tile[] map=null,float laneSpace=0)
         {
             if(dt<=0)return;
             const float accel=1.14f;
@@ -155,8 +189,9 @@ namespace Haven
             float gap=float.PositiveInfinity,leader=0;
             TrafficHold reason=TrafficHold.None;
             while(next<stops.Count && stops[next].distance<progress+Nose(pose)-.05f)next++;
+            if(ClearCoachTurn(junctions,index,path,meters,dt))return;
             float priorOffset=offset;
-            float desired=ResponseOffset(index,map,path,meters,out bool yielding);
+            float desired=ResponseOffset(index,map,path,meters,out bool yielding,laneSpace);
             offset=MoveTowards(offset,desired,dt*(pose.Urgent?1.18f:.63f));
             var obstacle=index.Ahead(pose,speed,path,meters,progress,horizon);
             if(yielding){
@@ -196,7 +231,9 @@ namespace Haven
                         obstacle=index.Ahead(pose,speed,path,meters,progress,exit);
                     // An amber dilemma zone: a car that cannot stop without
                     // emergency braking clears the junction before cross flow.
-                    if(light==Lamp.Amber && speed>.5f && room<speed*speed/(2*brake)+.15f)committed=next;
+                    if(room<9 && index.CoachTurning(arm.id)){
+                        gap=Max(0,room);reason=TrafficHold.Junction;
+                    }else if(light==Lamp.Amber && speed>.5f && room<speed*speed/(2*brake)+.15f)committed=next;
                     else if(light!=Lamp.Green){
                         gap=Max(0,room);reason=arm.sign==RoadSign.Lights?TrafficHold.Signal:TrafficHold.Sign;
                     }else if(room<9 && index.Denied(this,out var denial)){

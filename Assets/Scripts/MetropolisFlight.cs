@@ -38,6 +38,9 @@ namespace Haven
         // Isolated diagnostic saves. Tests use the same buttons, cost and mesh
         // builders as the player. No real-time simulation during comparison shots.
         IEnumerator MetropolisFlight(Func<string,IEnumerator> photo){
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisWorldQA")>=0){
+                yield return ParisWorldFlight(photo);yield break;
+            }
             void Require(bool ok,string what){
                 if(!ok)Debug.LogError("Metropolis failed "+what);
             }

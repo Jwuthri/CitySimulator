@@ -9,6 +9,7 @@ namespace Haven
 
         bool SwitchNeighbor(Citizen c,int member,bool follow)
         {
+            if(ParisIndoor)return SwitchParisGuest(member,follow);
             if(!sim.TryResident(c.Home,member,out var live)||c.Id!=live.Id||
                BetweenStops(live)||live.Destination(localTime)!=tourPlan.Lot){
                 Notify("This visitor has left");return false;
@@ -71,24 +72,26 @@ namespace Haven
             if(near>=0){
                 var person=neighbors[near].Person;
                 neighborHighlight=person.Id;
-                if(Action(R(mouseUI.x-2,mouseUI.y-2,4,4),person.Name+"   ·   "+person.Happiness+"% happy")){
+                if(Action(R(mouseUI.x-2,mouseUI.y-2,4,4),GuestName(person)+(ParisIndoor?"":"   ·   "+person.Happiness+"% happy"))){
                     neighborPick=person.Id;return true;
                 }
             }
-            if(profile&&sim.TryScheduled(floorGuests[active].Index,out var resident,out int slot)){
+            if(profile&&GuestAt(floorGuests[active].Index,out var resident,out int slot)){
                 int room=floorGuests[active].Room;
                 Portrait(x+16,y+16,48,StreetActor.Look(resident));
-                Txt(R(x+77,y+13,191,27),resident.Name,16,White,true);
+                Txt(R(x+77,y+13,191,27),GuestName(resident),16,White,true);
                 Txt(R(x+77,y+40,205,23),resident.Age+"   ·   "+resident.Occupation,13,Muted);
                 if(Sym(R(x+270,y+12,32,32),24,"Close visitor")){neighborPick=0;return true;}
                 Fill(R(x+18,y+76,280,1),Line);
                 int viewer=NeighborIndex(resident.Id);
                 int other=viewer<0?-1:NeighborIndex(neighbors[viewer].Partner);
-                string activity=other<0?ActivityAt(resident):neighbors[viewer].Speaking?"Speaking":"Listening";
+                string activity=other<0?ParisIndoor?(parisRoom==resident.Home?"Home":sim.Region.people[slot].Destination):ActivityAt(resident):neighbors[viewer].Speaking?"Speaking":"Listening";
                 Txt(R(x+18,y+85,280,24),tourPlan.Label(neighborFloor,room)+"   ·   "+activity,14,Mint,true);
-                Txt(R(x+18,y+113,184,22),"Happiness",14,Muted);
-                Txt(R(x+188,y+113,110,22),resident.Happiness+"%",15,MoodColor(resident.Happiness),true,2);
-                if(other>=0){
+                Txt(R(x+18,y+113,184,22),ParisIndoor?"Health":"Happiness",14,Muted);
+                Txt(R(x+188,y+113,110,22),(ParisIndoor?resident.Health:resident.Happiness)+"%",15,ParisIndoor?Mint:MoodColor(resident.Happiness),true,2);
+                if(ParisIndoor){
+                    Txt(R(x+18,y+140,280,22),ParisShort(sim.Region.hubs[sim.Region.places[resident.Home].hub].name,31),14,White,true);
+                }else if(other>=0){
                     var tie=sim.Relation(resident.Id,neighbors[other].Person.Id);
                     Txt(R(x+18,y+140,110,22),"Relationship",14,Muted);
                     Txt(R(x+125,y+140,173,22),tie.Other>0?tie.Label+"  ·  "+tie.Score:"First meeting",14,tie.Partner?Gold:Mint,true,2);
@@ -98,7 +101,7 @@ namespace Haven
                 }
                 if(other>=0){
                     var partner=neighbors[other].Person;
-                    if(Button(R(x+17,y+171,282,34),"Chatting with "+partner.Name+"   ›")){
+                    if(Button(R(x+17,y+171,282,34),"Chatting with "+GuestName(partner)+"   ›")){
                         neighborPick=neighborHighlight=partner.Id;
                         return true;
                     }
@@ -106,7 +109,7 @@ namespace Haven
                     Txt(R(x+18,y+177,280,23),viewer<0?"On the floor roster":"No conversation right now",13,Muted);
                 }
                 y+=43;
-                if(Button(R(x+17,y+174,136,38),"Profile"))return SwitchNeighbor(resident,slot,false);
+                if(Button(R(x+17,y+174,136,38),ParisIndoor?"Map":"Profile"))return SwitchNeighbor(resident,slot,false);
                 if(Button(R(x+163,y+174,136,38),"Follow",true))return SwitchNeighbor(resident,slot,true);
                 return false;
             }
@@ -122,17 +125,17 @@ namespace Haven
             y+=80;
             for(int i=0;i<rows;i++,y+=55){
                 var e=floorGuests[start+i];
-                if(!sim.TryScheduled(e.Index,out var guest,out _))continue;
+                if(!GuestAt(e.Index,out var guest,out _))continue;
                 var row=R(x+13,y,290,50);
                 bool over=row.Contains(mouseUI);
                 if(over)neighborHighlight=guest.Id;
                 Fill(row,over?Solid(0x355467):Soft,9);
                 Portrait(x+20,y+5,40,StreetActor.Look(guest));
-                Txt(R(x+71,y+4,168,22),guest.Name,14,White,true);
+                Txt(R(x+71,y+4,168,22),GuestName(guest),14,White,true);
                 int visitor=NeighborIndex(e.Id);
                 bool chatting=visitor>=0&&neighbors[visitor].Partner>0;
                 Txt(R(x+71,y+26,208,18),tourPlan.Label(neighborFloor,e.Room)+(chatting?"  ·  Chatting":""),12,chatting?Mint:Muted);
-                Txt(R(x+237,y+12,54,26),guest.Happiness+"%",14,MoodColor(guest.Happiness),true,2);
+                Txt(R(x+237,y+12,54,26),(ParisIndoor?guest.Health:guest.Happiness)+"%",14,ParisIndoor?Mint:MoodColor(guest.Happiness),true,2);
                 if(Action(row)){neighborPick=guest.Id;return true;}
             }
             if(pages>1){

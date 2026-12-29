@@ -152,10 +152,10 @@ namespace Haven
         // Called during Preview(), never on an ordinary repaint.
         void ForecastService(){
             hasCoverage=false;
-            if(!SingleLot||!Catalog.Response((Kind)tool)||problem!=null||brush.Count==0||hover<0)return;
-            var id=previewLot.Address;
-            var station=previewLot.SizeTile(Choice(),id);
-            station.group=sim.SiteGroup(previewLot);
+            if(!(SingleLot||FreeLot)||!Catalog.Response((Kind)tool)||problem!=null||brush.Count==0||hover<0)return;
+            var station=ServicePreview();
+            int id=station.parcel.Active?station.parcel.address:previewLot.Address;
+            station.group=ServiceGroup(station,previewLot);
             station.connected=station.group!=0;
             station.power=station.water=true;
             station.jobs=Catalog.JobCapacity(station);
@@ -188,7 +188,7 @@ namespace Haven
             LotCard(R(x-18,y-16,472,remedyLot>=0?211:167));
             Txt(R(x,y,422,24),"IF FULLY STAFFED AND SUPPLIED",12,Gold,true);
             if(hasCoverage){
-                var t=Choice();int group=sim.SiteGroup(previewLot);
+                var t=ServicePreview();int group=ServiceGroup(t,previewLot);
                 sim.SiteSupply(group,out int power,out int water);
                 Txt(R(x,y+31,430,29),$"+{coverageGains:N0} units   ·   {coverageSites:N0} sites gain   ·   {coverageLosses:N0} lost",17,Mint,true);
                 int p=power-Catalog.PowerLoad(t),w=water-Catalog.WaterLoad(t);

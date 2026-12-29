@@ -6,7 +6,8 @@ namespace Haven
 {
     public static partial class Architecture
     {
-        public static bool Outdoor(Tile t)=>Catalog.Response(t.kind) || t.kind==Kind.Parking || t.kind==Kind.Power || t.kind==Kind.Water || t.kind==Kind.Park;
+        public static bool Outdoor(Tile t)=>t.kind==Kind.Parking || t.kind==Kind.Park ||
+            !t.parcel.Active && (Catalog.Response(t.kind)||t.kind==Kind.Power||t.kind==Kind.Water);
         public static bool CustomModel(Tile t)=>(Catalog.NewBuilding(t) || t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
         public static Vector3 CoreOffset(Tile t,int yaw){
             int w=yaw%180==0?t.Width:t.Depth;
@@ -20,6 +21,19 @@ namespace Haven
         // Every caller supplies the center of the site and its actual street
         // orientation. District, pick mesh and catalog share the same plan.
         public static void Draw(Geo g,Tile t,int seed,Tile[] streets=null){
+            if(t.walkEdges==0){DrawSite(g,t,seed,streets);return;}
+            // Keep the same reserved space in the detailed, distant and
+            // picking meshes. Rotate the building inside its remaining site.
+            var origin=g.origin;float heading=g.yaw;var scale=g.scale;
+            HomeFronts.Bounds(t.walkEdges,out var offset,out var fit);
+            if(RoundToInt(heading)%180!=0)(fit.x,fit.z)=(fit.z,fit.x);
+            g.origin+=offset;g.scale=Vector3.Scale(scale,fit);
+            DrawSite(g,t,seed,streets);
+            g.origin=origin;g.yaw=0;g.scale=scale;
+            HomeFronts.Pave(g,t);
+            g.yaw=heading;
+        }
+        static void DrawSite(Geo g,Tile t,int seed,Tile[] streets){
             int yaw=RoundToInt(g.yaw);
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
@@ -33,9 +47,10 @@ namespace Haven
             if(!StreetKit||t.mapped||RegionalHome(t,Bay.World))t.style=default;
             var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
             if(t.parcel.Active){
-                if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out var parcel))
+                CurveParcel parcel=null;
+                if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out parcel))
                     site.ParcelGround(parcel,t);
-                site.ParcelBuilding(t,t.parcel.Width,t.parcel.Depth);
+                site.ParcelBuilding(t,t.parcel.Width,t.parcel.Depth,parcel);
                 return;
             }
             if(Catalog.ForSale(t)){site.ForSale(t.kind,w,d);return;}
@@ -44,12 +59,16 @@ namespace Haven
                 else site.Station(t,w,d);
                 return;
             }
+            if(t.garden>0&&t.build==0&&streets!=null&&Gardens.For(streets).Get(t.garden) is GardenPlan park){
+                site.GardenDesign(park);return;
+            }
+            if(Catalog.Depot(t)){site.BusDepot(t,w,d);return;}
             if(t.kind==Kind.Parking){site.CarPark(t,w,d);return;}
             if(Catalog.Venue(t) && Catalog.Stage(t)>=3){site.Venue(w,d);return;}
             if(!CustomModel(t)){
                 if(t.style.Key!=0 && !CanFinish(t) && t.build==0 && !Outdoor(t)){site.StyledSingle(t);return;}
                 if(t.lotWidth!=0 && Grid.Zoned(t.kind) && t.design!=0 && !Catalog.Mixed(t))
-                    g.scale=new Vector3(1,1+.095f*Max(0,t.level-1),1);
+                    g.scale.y*=1+.095f*Max(0,t.level-1);
                 // Decide the regional shell before selecting a level of detail.
                 if(RegionalHome(t,Bay.World))DrawModel(g,t,seed);
                 else if(Civic(t)&&CanFinish(t))site.CivicBlock(t);
@@ -64,7 +83,7 @@ namespace Haven
                     (t.kind==Kind.Homes || t.kind==Kind.Shops))
                 {
                     int address=Grid.Index(RoundToInt(g.origin.x/Grid.Size),RoundToInt(g.origin.z/Grid.Size));
-                    site.StreetExterior(t.kind==Kind.Homes,CityPlaces.DiningLot(address,t));
+                    site.StreetExterior(t.kind==Kind.Homes,CityPlaces.DiningLot(address,t),!HomeFronts.Rear(t));
                 }
                 else DrawModel(g,t,seed);
                 g.scale=Vector3.one;
@@ -129,7 +148,29 @@ namespace Haven
             B(0,-.1f,0,width-.2f,.34f,depth-.2f,Concrete);
             Top(0,.09f,-depth*.32f,w,depth*.27f,C(0x687479));
             if((police||waste)&&Modules(t,0,z,w,d,floors,h/floors,true)){
-                string word=police?"POLICE":t.design==1?"DEPOT":"RECYCLE";
+                string word=police?"POLICE":t.design==4?"LANDFILL":"RECYCLE";
+                if(waste&&t.design==4){
+                    for(int s=-1;s<=1;s+=2)B(2.84f*s,1.6f,front-.32f,.18f,3.4f,.22f,Steel);
+                    Top(0,.126f,z,w-.9f,d-.9f,C(0x67564b));
+                    int compartments=Max(2,FloorToInt(w/5));
+                    float bin=(w-2)/compartments;
+                    for(int a=0;a<compartments;a++){
+                        float cx=(a+.5f-compartments*.5f)*bin;
+                        B(cx,.42f,z+d*.09f,bin-.18f,.72f,d*.62f,C(0x51443b));
+                        B(cx+bin*.48f,1,z+d*.09f,.14f,1.94f,d*.66f,Concrete);
+                        for(int k=0;k<4;k++){
+                            float cz=z+d*(.32f-.15f*k);
+                            float fullness=Clamp01(t.refuse/(float)Catalog.Storage(t));
+                            float mound=(.57f+Pick(a*16+k,15)*.086f)*(.28f+fullness*1.65f);
+                            g.Blob(V(cx,.83f,cz),V(bin*.48f,mound,d*.15f),C(k%2==0?0x816754:0x554c42),(uint)(143+a*31+k));
+                            if(Fine)for(int r=0;r<2+FloorToInt(fullness*6);r++){
+                                int seed=29*a+13*k+73*r;
+                                B(cx+(Pick(seed,13)-6)*bin*.041f,.8f+mound*.8f,cz+(Pick(seed+4,13)-6)*.074f,
+                                    .39f,.37f,.43f,C(r%3==0?0x444d54:r%3==1?0xa79478:0x7c8271));
+                            }
+                        }
+                    }
+                }
                 B(0,3.61f,front-.32f,6.6f,1.13f,.39f,accent);
                 if(Fine)StoreSign(0,3.61f,front-.54f,word,.16f);
                 if(police)B(w*.33f,h+2,z,.14f,4,.14f,Steel);

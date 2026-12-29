@@ -48,12 +48,15 @@ namespace Haven
             for(int i=0;i<map.Length;i++){
                 ref var t=ref map[i];
                 if(Zoned(t.kind)&&t.curveA!=t.curveB&&!t.parcel.Active)return false;
-                if(t.parcel.Active&&(i!=t.parcel.address||t.Area!=1||t.turns!=0||!Zoned(t.kind)||!t.rules.Planned))return false;
+                if(t.parcel.Active&&(i!=t.parcel.address||t.Area!=1||t.turns!=0||!Zoned(t.kind)&&!Catalog.ServiceSite(t.kind)||!t.rules.Planned))return false;
                 if(t.rules.bands>7 || !t.rules.Allows(t.wings))return false;
                 if(t.wings.Count==0 && !t.wings.site.Same(default))return false;
                 if(t.wings.Count!=0 && (t.kind<Kind.Homes || Architecture.Outdoor(t) || t.lotParent!=0 ||
                     t.mapped || !t.wings.Valid()))return false;
-                bool oneWay=t.kind==Kind.Road && t.design==Catalog.OneWay;
+                if(t.lanes!=0&&(t.kind!=Kind.Road||t.mapped||t.layout!=0||LaneLayout.Error(t.lanes)!=null||
+                    LaneLayout.Backwards(t.lanes)||t.design!=LaneLayout.Design(t.lanes)))return false;
+                if(t.furniture!=0&&(t.kind!=Kind.Road||t.mapped||!Pavement.Valid(t.furniture)))return false;
+                bool oneWay=t.kind==Kind.Road && (t.design==Catalog.OneWay||t.lanes!=0);
                 if(t.layout>(t.kind==Kind.Road?Streets.Bins:2) || t.turns>(oneWay?15:3) || t.quality>3)return false;
                 if(t.lotParent!=0){
                     int id=t.lotParent-1;

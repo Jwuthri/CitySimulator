@@ -166,7 +166,7 @@ namespace Haven
                     tourRunning=!running;
                     if(!browse&&tourRunning&&rate==0)SetSpeed(1);
                 }
-                bool closeup=browse&&sim.TryCitizen(tourOwner,out var occupant)&&CanViewRoom(occupant,localTime);
+                bool closeup=browse&&!ParisIndoor&&sim.TryCitizen(tourOwner,out var occupant)&&CanViewRoom(occupant,localTime);
                 if(Button(R(u+160,y+523,149,41),browse?(closeup?"Room view":"Map view"):"Skip",!browse)){
                     if(browse)EndPreview(true);else CompleteIndoor();
                     return;
@@ -184,7 +184,7 @@ namespace Haven
                 }
                 y+=36;
             }else Fill(R(u,y+574,309,1),Line);
-            string who=tourHasPerson&&sim.TryCitizen(tourOwner,out var person)?person.Name:null;
+            string who=ParisIndoor?sim.Region.people[followPerson].Name:tourHasPerson&&sim.TryCitizen(tourOwner,out var person)?person.Name:null;
             Txt(R(u,y+580,309,24),who??"Select a room on the plan",14,White,true,1);
             Txt(R(u,y+606,309,22),"Q / E   Orbit      Scroll   Zoom      F2   Hide",13,Muted,false,1);
         }

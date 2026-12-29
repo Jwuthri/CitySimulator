@@ -115,6 +115,8 @@ namespace Haven
             uint seed=Hash((uint)i+2793u);
             bool clearApron=Streets.Driveways(map,i%Grid.N,i/Grid.N)!=0;
             bool walk=t.design==Catalog.Pedestrian;
+            bool custom=t.lanes!=0&&t.Median==0;
+            bool flipped=custom&&LaneReverse(t,arc.Tangent((begin+end)*.5f));
             bool parkingEdge=t.layout==Streets.Parking||t.layout==0&&t.design!=Catalog.Avenue&&seed%5<=1;
             int parking=parkingEdge&&t.design!=Catalog.OneWay&&!walk&&!CycleTracks.Active(t)&&!clearApron && !branch && !sea && t.busMask==0 && !t.metroStop && t.Median==0 && prev && next && length>9
                 ? ((seed&8)==0?1:-1) : 0;
@@ -125,6 +127,12 @@ namespace Haven
                 // when neighbouring intervals are rendered at different LODs.
                 Cut b=new Cut(arc,k==steps?end:LerpUnclamped(begin,end,k/(float)steps));
                 Band(g,a,b,-WalkEdge,WalkEdge,.055f,Walk);
+                if(custom){
+                    Band(g,a,b,-8,8,.058f,Walk);
+                    LaneBands(g,a,b,t,flipped,branch,k);
+                    if(sea)Deck(g,a,b);
+                    a=b;continue;
+                }
                 // Carry the same edge coordinates along the sampled arc.
                 // Merge the tracks into the unmarked apron around a branch.
                 Streets.LaneStrip(g,a.Point(-Edge,RoadY),b.Point(-Edge,RoadY),
@@ -161,7 +169,7 @@ namespace Haven
                 }
                 a=b;
             }
-            if(!g.low && !branch && (t.design==0||t.design==2||t.design==5))
+            if(!custom && !g.low && !branch && (t.design==0||t.design==2||t.design==5))
             {
                 int dashes=Max(1,RoundToInt(length/4));
                 for(int j=0;j<dashes;j++)
@@ -176,7 +184,8 @@ namespace Haven
             Vector3 dir=arc.Tangent(mid);
             g.origin=arc.Point(mid);
             g.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-            if(t.design==Catalog.OneWay && length>=5){
+            if(custom&&!branch)LaneDetails(g,t,flipped,length,seed,!sea&&!clearApron&&t.busMask==0&&!t.metroStop,false);
+            if(!custom&&t.design==Catalog.OneWay && length>=5){
                 float yaw=g.yaw;
                 if(Vector3.Dot(Axes[t.turns&3],dir)<0)g.yaw+=180;
                 Streets.Arrow(g);
@@ -187,9 +196,13 @@ namespace Haven
                 g.Box(0,-1.72f,0,3.5f,3.4f,1.8f,C(0x98a9ad));
                 g.Box(0,-.33f,0,13.5f,.65f,1.55f,Iron);
             }
-            else if(!CycleTracks.Active(t)&&!clearApron && !branch && prev && next && t.busMask==0 && !t.metroStop && t.Median==0 && length>7)
+            else if(!custom&&t.furniture==0&&!CycleTracks.Active(t)&&!clearApron && !branch && prev && next && t.busMask==0 && !t.metroStop && t.Median==0 && length>7)
             {
-                if(parking!=0 && !g.low) Parking(g,parking,seed);
+                if(parking!=0 && !g.low){
+                    int bayStart=g.Count;
+                    Parking(g,parking,seed);
+                    g.parkingBay=(bayStart,g.Count);
+                }
                 int side=parking!=0?-parking:(seed&16)==0?1:-1;
                 if(t.layout>=Streets.Benches){
                     if(!g.low)Streets.StreetItem(g,t.layout,new Vector3(5.48f,.08f,0),seed);

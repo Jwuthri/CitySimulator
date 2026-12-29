@@ -87,6 +87,26 @@ namespace Haven
 
         // Take a snapshot of each approaching driver's intended path before
         // any driver moves. Separate parallel lanes can use the same green.
+        // Unlike cars, scheduled buses do not run RoadMotion.Request.
+        // Reserve a crossing turn from the nose entering until the tail clears.
+        readonly HashSet<int> coachTurns=new HashSet<int>();
+        internal void ReserveCoachTurn(int node)=>coachTurns.Add(node);
+        internal bool CoachTurning(int node)=>coachTurns.Contains(node);
+
+        internal bool FacingStoppedCoach(in StreetActor car){
+            int cx=FloorToInt(car.Position.x/Cell),cz=FloorToInt(car.Position.z/Cell);
+            for(int z=cz-1;z<=cz+1;z++)
+            for(int x=cx-1;x<=cx+1;x++)
+            for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
+                ref readonly var b=ref entries[k];
+                if(b.x!=x||b.z!=z||!b.bus||!b.queued||Vector3.Dot(car.Forward,b.f)>-.35f)continue;
+                var d=b.p-car.Position;
+                if(Abs(d.y)<1.65f&&Vector3.Dot(d,car.Forward)>0&&Vector3.Dot(d,b.f)<0&&
+                   Separation(car,b,b.p)<1.6f)return true;
+            }
+            return false;
+        }
+
         const int Samples=10;
         struct RequestInfo {
             internal int node,id;
@@ -105,6 +125,7 @@ namespace Haven
             float room=stop.distance-m.progress-RoadMotion.Nose(a);
             if(room>9||room<-.05f)return;
             var arm=network.Arms[stop.arm];
+            if(CoachTurning(arm.id))return;
             if(arm.sign==RoadSign.Lights && arm.Light(seconds)!=Lamp.Green)return;
             if(arm.sign==RoadSign.Stop && (room>.2f||m.wait<1.2f))return;
             if(arm.sign!=RoadSign.Lights&&GiveWay(a,arm,arm.rules))return;

@@ -28,7 +28,7 @@ namespace Haven
             int ns=0,ew=0;
             for(int q=0;q<4;q++){
                 if((mask&(1<<q))==0)continue;
-                int flow=Catalog.RoadFlow(map[Neighbour(id,q)].design);
+                int flow=Catalog.RoadFlow(map[Neighbour(id,q)]);
                 if((q&1)==0)ns=Max(ns,flow);else ew=Max(ew,flow);
             }
             // Equal streets stop on all sides. Opposite arms share a priority axis.
@@ -50,7 +50,7 @@ namespace Haven
 
         // Every approach at a node shares the same offset. Use the city clock
         // directly so time compression, pause and reload preserve the phase.
-        internal float Offset=>(Geo.Hash((uint)id^0xe3b98e17u)&65535u)*(32f/65536f);
+        internal float Offset=>Repeat((Geo.Hash((uint)id^0xe3b98e17u)&65535u)*(32f/65536f)+4*((rules>>9)&7),32f);
         internal static float PhaseAt(float seconds,float offset,int axis)
         {
             float t=seconds-32*Unity.Mathematics.math.floor(seconds/32);
@@ -82,8 +82,12 @@ namespace Haven
         const float BarRadius=6.7f;
         readonly int[] centers=new int[Across*Across],bars=new int[Across*Across];
         readonly List<int> nextCenter=new List<int>(512),nextBar=new List<int>(512);
-        static int CellOf(float v)=>Clamp(FloorToInt(v/Cell),0,Across-1);
-        static int Bucket(Vector3 p)=>CellOf(p.x)+CellOf(p.z)*Across;
+        readonly bool regional;
+        internal JunctionNetwork(){regional=true;}
+        int CellOf(float v)=>regional?FloorToInt(v/Cell):Clamp(FloorToInt(v/Cell),0,Across-1);
+        // Signed world cells share buckets. Every query also tests physical distance.
+        static int Bucket(int x,int z)=>(x&(Across-1))+(z&(Across-1))*Across;
+        int Bucket(Vector3 p)=>Bucket(CellOf(p.x),CellOf(p.z));
         static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.z*b.z;
 
         internal JunctionNetwork(Tile[] tiles)
@@ -119,7 +123,7 @@ namespace Haven
             if(RealRegion.Active)Mapped(MappedStreets.For(RealRegion.Current));
         }
 
-        void Add(SignalArm arm)
+        internal void Add(SignalArm arm)
         {
             int origin=Bucket(arm.center),line=Bucket(arm.center-arm.stop*arm.approach);
             nextCenter.Add(centers[origin]);
@@ -131,12 +135,12 @@ namespace Haven
         // A dual carriageway, slip lane or clipped map seam may produce
         // several nodes inside one intersection. Leave space for the stop
         // stripe, crosswalk and a full vehicle between independent signals.
-        bool Overlap(Vector3 p)
+        internal bool Overlap(Vector3 p)
         {
             const float gap=13.5f;
             for(int z=CellOf(p.z-gap);z<=CellOf(p.z+gap);z++)
             for(int x=CellOf(p.x-gap);x<=CellOf(p.x+gap);x++)
-                for(int k=centers[x+z*Across]-1;k>=0;k=nextCenter[k]-1)
+                for(int k=centers[Bucket(x,z)]-1;k>=0;k=nextCenter[k]-1)
                 {
                     var delta=Arms[k].center-p;
                     if(Dot(delta,delta)<gap*gap)return true;
@@ -228,7 +232,7 @@ namespace Haven
             int hiX=CellOf(center.x+radius),hiZ=CellOf(center.z+radius);
             for(int z=CellOf(center.z-radius);z<=hiZ;z++)
             for(int x=CellOf(center.x-radius);x<=hiX;x++)
-                for(int j=centers[x+z*Across]-1;j>=0;j=nextCenter[j]-1)
+                for(int j=centers[Bucket(x,z)]-1;j>=0;j=nextCenter[j]-1)
                 {
                     Vector3 delta=Arms[j].center-center;
                     if(Dot(delta,delta)<=r2)arms.Add(j);
@@ -271,7 +275,7 @@ namespace Haven
                 int highX=CellOf(Max(p.x,q.x)+BarRadius),highZ=CellOf(Max(p.z,q.z)+BarRadius);
                 for(int z=lowZ;z<=highZ;z++)
                 for(int x=lowX;x<=highX;x++)
-                    for(int i=bars[x+z*Across]-1;i>=0;i=nextBar[i]-1)
+                    for(int i=bars[Bucket(x,z)]-1;i>=0;i=nextBar[i]-1)
                     {
                         SignalArm arm=Arms[i];
                         float advance=Dot(d,arm.approach);

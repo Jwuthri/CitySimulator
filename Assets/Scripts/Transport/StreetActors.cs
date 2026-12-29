@@ -7,7 +7,7 @@ namespace Haven
     internal struct StreetActor
     {
         public StreetKind Kind;
-        public bool Bicycle,Taxi,Ambulance,Outing,Shopping,Returning;
+        public bool Bicycle,Taxi,Ambulance,Outing,Shopping,Returning,GardenSeat,GardenStop;
         public ResponseKind Response;
         public int Incident;
         public bool Urgent=>Ambulance||Response!=ResponseKind.None;
@@ -16,6 +16,7 @@ namespace Haven
         public bool TaxiEmpty;
         public float TaxiPickup,TaxiDispatch;
         public int FreightFrom, FreightTo, FreightCases, FreightArrival;
+        public bool Collecting;
         public bool Freight=>FreightCases>0;
         public float ResumeMinute;
         public bool AtEntrance=>ResumeMinute>0;
@@ -45,7 +46,7 @@ namespace Haven
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
         public int Portrait{get{int id=ImportedFleet.Select(this);return id>=0?8+id:Model;}}
         public string VehicleName=>Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
-        public string Caption=>Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
+        public string Caption=>Collecting?"Waste collection":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
             Kind==StreetKind.Parked?"Parked car":VehicleName;
         public static int Look(Citizen c)=>c.Age<18?6:c.Age>=65?7:(int)(Geo.Hash((uint)c.Id)%6);

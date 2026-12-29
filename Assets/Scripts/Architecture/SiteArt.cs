@@ -101,13 +101,13 @@ namespace Haven
                 if(plan.Owner(i,j)>=0||plan.site[i,j]!=SiteUse.Grass)return false;
             return true;
         }
-        void PaintedYard(Tile t,float width,float depth,float pitch,Color32 wall,Color32 band){
+        void PaintedYard(Tile t,float width,float depth,float pitch,Color32 wall,Color32 band,CurveParcel parcel){
             var plan=t.wings;
             var style=t.style;
             var grid=plan.site;
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-                if(plan.Owner(x,z)>=0 || grid[x,z]!=SiteUse.Grass)continue;
+                if(parcel?.Editable(x,z)==false||plan.Owner(x,z)>=0 || grid[x,z]!=SiteUse.Grass)continue;
                 float px=(x-7.5f)*dx,pz=(z-7.5f)*dz;
                 int tag=x+z*241;
                 Top(px,.069f,pz,dx,dz,Pick(tag,4)==0?C(0x99bf66):Lawn);

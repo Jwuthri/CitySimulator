@@ -1,6 +1,6 @@
 # Tidehaven player guide
 
-See [Planning in Tidehaven](PLANNING-HUD.md) for alert comparisons, contextual maps, street furniture, zoning forecasts and the Architecture preview.
+See [Planning in Tidehaven](PLANNING-HUD.md) for alert comparisons, maps, zoning forecasts and architecture. You can also [edit individual lanes](PLANNING-HUD.md#build-an-asymmetric-street), [place one item on a sidewalk](PLANNING-HUD.md#place-one-item) and [check the last 30 days of transit service](PLANNING-HUD.md#read-the-transit-history).
 
 Everything you can do in the game, in detail. For an overview, setup and credits, see the [README](../README.md).
 
@@ -147,6 +147,8 @@ Choose **Replace** and drag over roads you built to change their type. This keep
 
 **Check a delay.** Open **Waiting** for undeveloped zones. Select a lot to see what to change. Road access, spare electricity, water and demand are specific to the street network. New zones need at least two days of review. Eligible lots have a daily chance to attract a developer. A start date is never guaranteed.
 
+**Connect a home.** Run a street along at least one edge of the property. A corner alone doesn't count. A large property only needs one connection, even if the building sits farther back. Removing the only street pauses construction until access returns. In older saves, some homes behind other buildings have a shared footpath to the sidewalk. Keep that passage clear.
+
 **Try a large city.** Save your city first. Choose **Cities → Original cities → Eastbank**, pick **100k**, **250k**, **500k** or **1M**, and click **Start Eastbank**. The starting city has four Streets Metro lines and eight active bus routes. Press **V** to inspect the routes and **P** to meet commuters. Eastbank uses the same simulation as a small town, so occupancy changes as soon as the city runs.
 
 ### Watch a neighborhood grow
@@ -154,7 +156,7 @@ Choose **Replace** and drag over roads you built to change their type. This keep
 Select **Cities → Original cities → New Haven** for an empty coast or **Delta Reach** for branching rivers. Close the guide. The simulation starts paused on these maps.
 
 - Drag a straight road about 20 lots long. Place a power source and water supply within two lots of it. Each disconnected street network needs its own supply.
-- Select **Homes**. Choose **House**, **Apartment**, **Condo**, **Mixed-use** or **Auto**, then select **Low**, **Middle**, **High** or **Mixed** income. Drag a rectangle near the street for one building, or choose **Paint lots** for a row of homes. Try different combinations on neighboring blocks.
+- Select **Homes**. Choose **House**, **Apartment**, **Condo**, **Mixed-use** or **Auto**, then select **Low**, **Middle**, **High** or **Mixed** income. Click a clear site beside a street to fit one property. Use **Follow** for a row of homes or **Fill** to divide a block. Try different combinations on neighboring blocks.
 - Add shops and industry for jobs. Pick retail, offices or hotels for commerce, and workshops, warehouses or factories for industry. Each has budget, standard, premium and mixed options. Keep the heaviest industry away from homes.
 - Press **Space**. A building starts when the lot has access, utilities and demand. Press **0** and click a site. Watch site preparation, foundations, framework and finishing. Residents and workers move in after completion. Service sites also have a construction period.
 - Open **Overview** in the top bar for an aerial view, monthly population change, transit ridership and park access. Click a highlight to fly there. Use **Visit** to find a park, **Match** or **Events** for a completed venue, or **Build** to select a new one.
@@ -167,7 +169,7 @@ Open **Build → Fusion-Master → Tour.html** for a walkthrough of building and
 
 ### Build beside a curve
 
-Create a street with **R** and three clicks, or try the curved road southwest of Port Azure’s center. Choose **Zone → Homes, Shops, Offices or Industry → Follow**. Point just outside the sidewalk. Click for one lot or drag along one side for up to eight. Width sets frontage in 16 m increments. Depth sets the maximum distance into the block. The mint perimeter shows the land you buy, the white shape shows the initial building, and the gold marker shows the entrance. Check the area and total before releasing. Hold **Shift** to measure without buying. Straight streets still use grid lots.
+Create a street with **R** and three clicks, or try the curved road southwest of Port Azure’s center. Choose **Zone → Homes, Shops, Offices or Industry → Follow**. Point just outside the sidewalk. Click for one lot or drag along one side for up to eight. Choose **Auto parcels** for varied frontage or **Fixed** for metre controls. Depth sets the maximum distance into the block. The mint perimeter shows the land you buy, the white shape shows the initial building, and the gold marker shows the entrance. Check the area and total before releasing. Hold **Shift** to measure without buying. Straight streets still use grid lots.
 
 A tight bend or an obstacle can shorten the row or reduce depth. The planner needs a free address and room for a building. It won't cross water, existing lots, an elevated line or a protected landmark. Adjacent lots can meet in the same map cell. Only the land inside each outline belongs to that property.
 
@@ -175,7 +177,7 @@ On a curved lot, **Improve building** edits the interior of the boundary. The cu
 
 ### Size a grid lot
 
-Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. Set **Width** and **Depth** with the buttons, or drag between opposite corners anywhere on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. Click to repeat the size. Choose **Paint lots** to zone separate 1 × 1 buildings.
+Press **2–9** and pick a design. For example, a clinic starts at **1 × 1**, a hospital at **2 × 2** and a medical center at **3 × 2**. For these civic buildings, set **Width** and **Depth** with the buttons or drag between opposite corners on open land. Either side can be 1–6 tiles. The preview shows the whole price. Release to commit, or right-click during the drag to cancel. For zoning, **Auto parcels** adapts each site to its building and available space. On straight streets choose **Fixed** to repeat a size from 12 to 96 m in one-metre steps, or **Fill** to divide a block into separate properties. See the [parcel controls](PLANNING-HUD.md#divide-a-block).
 
 The bright outline marks the land one building occupies. The lighter tint shows the possible service radius from the middle of the site. Stronger shading marks land on the appropriate network. Schools and clinics need power and water. Road access can come from any edge. The building has one schedule, one address and one upkeep bill. Extra tiles raise the price, capacity and utility requirements. **B** clears the entire building from any tile. **Command + Z** undoes the last edit.
 
@@ -323,7 +325,7 @@ The two subway systems have separate line lists, construction tools, costs and f
 | --- | --- | --- |
 | **Y** | Atlas Rail • **S1–S4** | Choose **Subway**, select a line and click **Fit line**. Try a shorter interval between trains. Compare commuters, waiting passengers, monthly fares and operating cost. |
 | **Y** | Atlas Rail • **R1–R4** | Choose **Regional trains**. Use the station arrows and **Locate station** to inspect an elevated route. **Suspend** and **Resume** let you compare service levels. |
-| **U** | [Paris rail](PARIS-RAIL.md) • real Paris | Open **Greater Paris / Regional map** for Métro, RER, Transilien and TER. Select a district to build homes and jobs or a train to see round trips. **Visit** returns to a city entrance. |
+| **U** | [Paris rail](PARIS-RAIL.md) • real Paris | Open **Greater Paris / Regional map** for Métro, RER, Transilien and TER. Choose **Visit in 3D** to build in a suburb. Click a train and choose **Follow in 3D** for a passenger round trip. |
 | **U** | Streets Metro • **M1–M6** | Choose a line and place stations on dry streets. On a real map you can create your own M lines alongside the initial Atlas services. |
 | **V** | Buses • eight routes | Choose a route and click connected streets to create a loop of up to 24 stops. |
 

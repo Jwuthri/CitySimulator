@@ -106,15 +106,28 @@ namespace Haven
         readonly List<Curves.Front> frontage=new(128);
         readonly List<Footprint> frontLots=new(8);
         readonly List<int> quotedLots=new(8);
+        readonly List<Footprint> quotedBoxes=new(8);
         string frontageStop;
         readonly FrontageStudy frontStudy=new();
         bool studyingFront,singleBend;
         bool FollowRoad=>RowLots&&followRoad;
-        bool AlignedLot=>SingleLot && Zoned((Kind)tool) && !brushNext;
+        bool AlignedLot=>SingleLot && Zoned((Kind)tool);
         bool TryBend(){
-            if(!AlignedLot || anchor>=0&&anchor!=hover || tiles[hover].kind>=Kind.Homes)return false;
-            Curves.Frontage(tiles,hover,hover,frontage,frontCursor,frontCursor);
-            if(frontage.Count==0||!Curves.Curved(tiles[frontage[0].road]))return false;
+            if(!AlignedLot)return false;
+            bool drag=anchor>=0&&anchor!=hover;
+            if(drag&&(!frontPress.HasValue||!StreetSizing))return false;
+            int first=drag?anchor:hover;
+            if(tiles[first].kind>=Kind.Homes&&!tiles[first].parcel.Active)return false;
+            var press=drag?frontPress:frontCursor;
+            Curves.Frontage(tiles,first,first,frontage,press,press);
+            if(frontage.Count==0)return false;
+            if(!Curves.Curved(tiles[frontage[0].road])){
+                if(!StreetSizing||tiles[first].kind==Kind.Road)return false;
+                if(tiles[first].parcel.Active&&(!press.HasValue||ParcelBook.For(tiles).sites.TryGetValue(first,out var own)&&(!own.free||own.Contains(press.Value))))return false;
+                if(drag&&Abs(Vector3.Dot((frontCursor??press.Value)-press.Value,Vector3.Cross(Vector3.up,frontage[0].outward)))<12)return false;
+                StraightFront(Choice(),true);return true;
+            }
+            if(drag||tiles[first].kind>=Kind.Homes)return false;
             var point=frontCursor??Pos(hover%N,hover/N);
             if((frontage[0].edge-point).sqrMagnitude>24*24)return false;
             singleBend=true;studyingFront=false;frontageStop=null;
@@ -133,8 +146,8 @@ namespace Haven
         bool measureReplay;
         Vector3? frontPress,frontCursor;
         bool MoveFrontPointer(Vector3 mouse){
-            if(!(FollowRoad||AlignedLot||FreeLot)||diagnostic||hover<0){
-                if(!FollowRoad||anchor<0)frontPress=null;
+            if(!(RowLots||AlignedLot||FreeLot)||diagnostic||hover<0){
+                if(anchor<0)frontPress=null;
                 frontCursor=null;return false;
             }
             var point=Ground(mouse);
@@ -157,7 +170,7 @@ namespace Haven
             frontLots.Clear();frontageStop=null;frontParcels.Clear();frontArea=frontBays=0;
             Curves.Frontage(tiles,anchor>=0?anchor:hover,hover,frontage,anchor>=0?frontPress:frontCursor,frontCursor);
             plan=FrontPlan();
-            studyingFront=StudyKey;
+            studyingFront=FollowRoad&&StudyKey;
             if(studyingFront){
                 // Study an offset over the same road. No ownership, price or
                 // placement preview can survive a mouse-up in measure mode.
@@ -173,6 +186,7 @@ namespace Haven
             if(frontage.Count>0&&Curves.Curved(tiles[frontage[0].road])){
                 PreviewParcels(plan);return;
             }
+            if(StreetSizing&&frontage.Count>0){StraightFront(plan,false);return;}
             int end=-1;
             for(int i=0;i<frontage.Count&&brush.Count<8;i++){
                 var sample=frontage[i];
@@ -190,7 +204,7 @@ namespace Haven
                     if(!b.Fits){blocked="Map boundary";break;}
                     int road=sample.road;
                     int dx=Max(0,Max(b.X-road%N,road%N-b.Right)),dz=Max(0,Max(b.Z-road/N,road/N-b.North));
-                    if(dx+dz>2||dx*dz!=0){blocked="No direct street access";continue;}
+                    if(dx+dz>(plan.kind==Kind.Homes?1:2)||dx*dz!=0){blocked="No direct street access";continue;}
                     blocked=CheckSite(b);
                     if(blocked!=null){
                         if(blocked=="Leave space for the curved street"||b.Contains(road))continue;
@@ -214,18 +228,28 @@ namespace Haven
         }
         string FrontHint(){
             if(problem!=null)return problem;
+            if(straightSurvey&&frontParcels.Count==1){
+                var p=frontParcels[0];
+                return $"{p.FrontMetres} × {p.RearMetres} m   ·   {frontArea:N0} m²   ·   ${price:N0}";
+            }
             if(studyingFront)return $"Measure only   ·   {frontStudy.Area():N1} m²   ·   No purchase";
             string reason=frontageStop==null?"":"   ·   Stops here — "+frontageStop;
+            if(subdivision.Count>0)return PlotSummary()+reason;
             return brush.Count+(brush.Count==1?" site":" sites")+(frontArea>0?$"   ·   {frontArea:N0} m²":"")+"   ·   $"+price.ToString("N0")+reason;
         }
         bool RevalidateFront(){
             if(FollowRoad&&(studyingFront||StudyKey)){Notify("Measurement only. Release Shift to place lots.");return false;}
             int oldPrice=price;
             quotedLots.Clear();quotedLots.AddRange(brush);
+            quotedBoxes.Clear();quotedBoxes.AddRange(subdivision);
             quotedParcels.Clear();quotedParcels.AddRange(frontParcels);
             Preview();
             if(problem!=null||price!=oldPrice||quotedLots.Count!=brush.Count)return false;
-            if(quotedParcels.Count!=frontParcels.Count)return false;
+            if(quotedParcels.Count!=frontParcels.Count||quotedBoxes.Count!=subdivision.Count)return false;
+            for(int j=0;j<quotedBoxes.Count;j++){
+                var a=quotedBoxes[j];var b=subdivision[j];
+                if(a.X!=b.X||a.Z!=b.Z||a.Width!=b.Width||a.Depth!=b.Depth)return false;
+            }
             for(int j=0;j<frontParcels.Count;j++)if(!frontParcels[j].SameQuote(quotedParcels[j]))return false;
             for(int j=0;j<brush.Count;j++)if(brush[j]!=quotedLots[j])return false;
             return true;

@@ -498,6 +498,7 @@ namespace Haven
             active.Clear();visibleLastFrame.Clear();pin.id=0;scannedHour=-1;
             foreach(var j in pool)j.id=0;
             passengers?.Plan(routes);
+            ScheduleGardens();IndexCollection();
             Parking.Begin();
             bool hasParking=Parking.lots.Count!=0;
             sim.RequestFanParking(Parking);
@@ -599,6 +600,8 @@ namespace Haven
 
         internal bool AtTime(Citizen c,float time,int routes,out StreetActor actor){
             if(time==hour && routes==network && revision==sim.Revision && PhysicalPose(c.Id,out actor))return true;
+            EnsureDay(routes);
+            if(parkItinerary.TryGetValue(c.Id,out var park)&&park.Pose(time*60,out actor,out _))return true;
             return SampleAt(c,time,routes,out actor,out _);
         }
 
@@ -733,7 +736,7 @@ namespace Haven
                 pedal=FloorToInt(Repeat(a.RouteMeter/4.42f,1)*TransitModels.Pedals)%TransitModels.Pedals;
                 model=detailSq<72*72?TransitModels.Cycle+pedal:TransitModels.FarCycle+pedal/3;
             }
-            else if(walk)model=(a.Phase==RidePhase.Waiting||a.AtEntrance||a.Hold!=TrafficHold.None)&&detailSq<94*94?TransitModels.Standing+a.Style:detailSq<94*94?TransitModels.PersonDetail+a.Style*TransitModels.WalkFrames+((int)(gait*2)%TransitModels.WalkFrames)
+            else if(walk)model=(a.GardenStop&&!a.GardenSeat||a.Phase==RidePhase.Waiting||a.AtEntrance||a.Hold!=TrafficHold.None)&&detailSq<94*94?TransitModels.Standing+a.Style:detailSq<94*94?TransitModels.PersonDetail+a.Style*TransitModels.WalkFrames+((int)(gait*2)%TransitModels.WalkFrames)
                 :TransitModels.Pedestrian+2*a.Style+((int)(gait*.25f)&1);
             else if(a.Response==ResponseKind.Fire)model=TransitModels.Fire;
             else if(a.Response==ResponseKind.Police)model=TransitModels.Police;
@@ -758,7 +761,8 @@ namespace Haven
                 motion=CarMotion.State(a.Model,a.RouteMeter,a.Braking);
                 if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,a.Model);
             }
-            if(a.Outing&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
+            if(a.GardenSeat)motion=new Vector4(0,0,0,-2);
+            if(a.Outing&&!a.GardenStop&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
                 int frame=cycle;
                 Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame));
                 // Keep the bag inside the silhouette of a normal stride.
@@ -833,6 +837,7 @@ namespace Haven
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
                 AdmitArrivals();
             }
+            DrawGardens(selected);
             SubmitActors(camera);
             DrawMetroRiders(camera);
             DrawBeams(camera);

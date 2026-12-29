@@ -14,12 +14,12 @@ namespace Haven
         // Never substitute an ordinary car for a cab or service vehicle.
         internal static int Select(in StreetActor a){
             if(!CityKits.Active||!a.Vehicle||a.Bicycle||a.Taxi)return -1;
+            if(a.Collecting)return 10;
             if(a.Response==ResponseKind.Fire)return -1;
             if(a.Response==ResponseKind.Police)return 9;
             if(a.Ambulance)return 8;
             uint k=Geo.Hash((uint)a.Id+27619u);
             if(a.Freight)return (k&1)==0?7:-1;
-            if(a.Through&&a.Model==6&&k%4==0)return 10;
             if((k&1)==0||a.Model==1||a.Model==4||a.Model==5||a.Model>=6)return -1;
             return a.Model==0?((k&2)==0?0:6):1+(int)((k>>3)%5);
         }

@@ -37,7 +37,9 @@ SubShader {
             return lerp(lerp(hash(cell),hash(cell+float2(1,0)),f.x),
                         lerp(hash(cell+float2(0,1)),hash(cell+1),f.x),f.y);
         }
+        #include "ParisCut.cginc"
         half4 frag(v2f i):SV_Target{
+            ParisGround(i.wp);
             #if defined(MAPPED_WATER)
             // Keep the water and the retaining wall on the same filtered contour.
             // Depth here measures horizontal distance from the waterline in metres.

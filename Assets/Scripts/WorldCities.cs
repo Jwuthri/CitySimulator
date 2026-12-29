@@ -279,7 +279,7 @@ namespace Haven
                 {
                     int dx=d==0?1:d==1?-1:0,dz=d==2?1:d==3?-1:0;
                     Tile near=map[Index(x+dx,z+dz)];
-                    if(near.kind==Kind.Road || near.land==Land.Plain && map[Index(x+2*dx,z+2*dz)].kind==Kind.Road)
+                    if(near.kind==Kind.Road)
                         return true;
                 }
                 return false;

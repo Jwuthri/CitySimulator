@@ -113,7 +113,7 @@ namespace Haven
 
         // Segment versus square with the pedestrian's shoulder clearance.
         // Separating axes are x, z and the normal of the segment.
-        static bool Box(Vector3 a,Vector3 b,float x,float z,float hx,float hz)
+        internal static bool Box(Vector3 a,Vector3 b,float x,float z,float hx,float hz)
         {
             float dx=(b.x-a.x)*.5f,dz=(b.z-a.z)*.5f;
             float cx=a.x+dx-x,cz=a.z+dz-z;
@@ -234,7 +234,7 @@ namespace Haven
             var u=inverse*(a-p.fit.Center);var v=inverse*(b-p.fit.Center);
             float width=p.fit.Width,depth=p.fit.Depth;
             bool Hits(Rect r)=>Box(u,v,r.center.x,r.center.y,r.width*.5f+radius,r.height*.5f+radius);
-            if(Catalog.ForSale(t))return Box(u,v,0,4-depth*.5f,3.6f+radius,.2f+radius);
+            if(Catalog.ForSale(t))return Box(u,v,p.painted?p.FrontX:0,4-depth*.5f,3.6f+radius,.2f+radius);
             for(int i=0;i<t.wings.Count;i++)if(Hits(t.wings[i].Rect(width,depth)))return true;
             var extra=new SitePatches(t.wings.site,width,depth);
             while(extra.Next(SiteUse.Building,out var r))if(Hits(r))return true;
@@ -245,7 +245,7 @@ namespace Haven
             int z0=Max(0,FloorToInt((Min(u.z,v.z)-radius-.17f)/dz+7.5f));
             int z1=Min(15,CeilToInt((Max(u.z,v.z)+radius+.17f)/dz+7.5f));
             for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)
-                if(t.wings.site[x,z]==SiteUse.Grass&&t.wings.Owner(x,z)<0&&
+                if(p.Editable(x,z)&&t.wings.site[x,z]==SiteUse.Grass&&t.wings.Owner(x,z)<0&&
                     (Lot.YardTree(seed,x,z,dx,dz)||Lot.GardenTree(t.wings,seed,x,z,dx,dz))&&
                     Box(u,v,(x-7.5f)*dx,(z-7.5f)*dz,radius+.17f,radius+.17f))return true;
             var door=t.wings.Entrance(width,depth);
@@ -276,12 +276,15 @@ namespace Haven
                 }else{
                     if(parcels.At(id,out var sites))foreach(var p in sites)
                         if(HitsParcel(p,map[p.address],a,b,radius))return false;
-                    if(!tile.parcel.Active&&!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)&&
-                        Box(a,b,x*Size,z*Size,Size*.5f+Radius,Size*.5f+Radius))return false;
+                    if(!tile.parcel.Active&&!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)){
+                        var offset=Vector3.zero;var fit=Vector3.one;
+                        if(tile.walkEdges!=0)HomeFronts.Bounds(tile.walkEdges,out offset,out fit);
+                        if(Box(a,b,x*Size+offset.x,z*Size+offset.z,Size*.5f*fit.x+Radius,Size*.5f*fit.z+Radius))return false;
+                    }
                     if(!tile.mapped&&!prepared[id]){
                         prepared[id]=true;
                         if(tile.kind==Kind.Road)PrepareStreet(id,x,z);
-                        else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&!parcels.Occupied(id)&&
+                        else if(region==null&&map.Length==Count&&tile.kind==Kind.Empty&&tile.walkEdges==0&&!parcels.Occupied(id)&&
                             tile.lotParent==0&&tile.land!=Land.Sea)PrepareGrove(id,x,z,tile.land);
                     }
                     if(streetHeads[id]!=0&&TransitObstacle(streetHeads[id],a,b))return false;

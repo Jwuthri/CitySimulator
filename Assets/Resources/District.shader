@@ -30,6 +30,8 @@ SubShader {
         #include "LaneWear.cginc"
         #endif
         UNITY_DECLARE_TEX2DARRAY(_CityKits);
+        UNITY_DECLARE_TEX2DARRAY(_KitDetails);
+        half _HasKitDetails;
         sampler2D _LawnMap;
         sampler2D _StreetLight;
         half4 _WindowUse;
@@ -108,7 +110,9 @@ SubShader {
             TRANSFER_SHADOW(o)
             return o;
         }
+        #include "ParisCut.cginc"
         half4 frag (v2f i):SV_Target{
+            if(i.wp.y<.1 && i.wp.y>-.4)ParisGround(i.wp);
             FollowCutout(i.wp,i.pos.xy);
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES
@@ -120,7 +124,7 @@ SubShader {
             #ifdef GARDEN_TURF
             n=grassNormal(i.wp,n);
             #endif
-            half polish=0;
+            half polish=0,kitMetal=0;
             UNITY_BRANCH if(i.kit.z>.5){
                 half4 tex=UNITY_SAMPLE_TEX2DARRAY(_CityKits,float3(i.kit.xy,i.kit.z-1));
                 // White means original art. Preserve polished glass and the
@@ -129,6 +133,20 @@ SubShader {
                 half luma=dot(tex.rgb,half3(.299,.587,.114));
                 i.tint.rgb=lerp(tex.rgb,i.tint.rgb*(1.32h*luma),coat*.82h);
                 polish=tex.a;
+                // Build the tangent basis only for close textured surfaces. Mirrored
+                // UV islands and scaled wings use the derivatives of the final mesh.
+                float viewDist=distance(i.wp,_WorldSpaceCameraPos.xyz);
+                UNITY_BRANCH if(_HasKitDetails>.5 && viewDist<155 && _DataLayer<.5){
+                    half4 surface=UNITY_SAMPLE_TEX2DARRAY(_KitDetails,float3(i.kit.xy,i.kit.z-1));
+                    float3 u=cross(ddy(i.wp),n),v=cross(n,ddx(i.wp));
+                    float2 dx=ddx(i.kit.xy),dy=ddy(i.kit.xy);
+                    float3 t=u*dx.x+v*dy.x,b=u*dx.y+v*dy.y;
+                    float norm=rsqrt(max(max(dot(t,t),dot(b,b)),1e-12));
+                    half fade=1-smoothstep(75,155,viewDist);
+                    half2 offset=surface.ra*2-1;
+                    n=normalize(n+(t*offset.x+b*offset.y)*norm*.68*fade);
+                    kitMetal=fade*surface.b;
+                }
                 i.tint.a=0;
             }
             half shadow=SHADOW_ATTENUATION(i);
@@ -144,19 +162,38 @@ SubShader {
             #endif
             half3 bounce=lerp(half3(.38,.344,.313),half3(.594,.702,.812),sky);
             half contact=lerp(.76h,1,saturate(i.wp.y*.49h+max(0,n.y)*.54h));
-            half3 key=lerp(half3(.791,.668,.501),half3(1.04,.514,.292),_Dusk);
+            half3 key=_Daylight;
             lit=lerp(lit,bounce*contact*lerp(half3(1,1,1),half3(.81,.67,.72),_Dusk)+sun*key,_CoastalLight);
             half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
+            #ifdef URBAN_SURFACES
+            half id=i.surface.z;
+            half roughness=(id==-1 || (id>=1 && id<=6))?surfaceRoughness(id,i.tint.rgb):0;
+            color+=reflectedSun(i.wp,n,roughness,sun);
+            #endif
             // Cool glazing picks up a moving sky band above the neighboring roofline.
             half pane=saturate((i.tint.b-i.tint.r-.07)*7)*saturate((i.tint.g-i.tint.r)*8)
                          *saturate(1-abs(n.y)*3)*saturate((i.wp.y-2)*.23);
             if(i.kit.z>.5){
-                half glass=smoothstep(.45h,.9h,polish)*saturate(1-abs(n.y)*3);
+                half glass=smoothstep(.45h,.9h,polish)*saturate(1-abs(n.y)*3)*(1-kitMetal);
                 pane=max(pane,glass);
                 half3 eye=normalize(_WorldSpaceCameraPos.xyz-i.wp);
-                color+=pow(saturate(dot(reflect(-eye,n),_WorldSpaceLightPos0.xyz)),46)*polish*sun*.42;
+                // The kit alpha channel encodes polish. Keep matte masonry
+                // broad and window highlights tight, with no sun glints at night.
+                half shine=pow(saturate(dot(reflect(-eye,n),_WorldSpaceLightPos0.xyz)),lerp(10,92,polish*polish));
+                color+=_Daylight*shine*polish*sun*(.56h+kitMetal*.54h)*(1-_Night);
                 half2 windows=floor(float2(i.wp.x+i.wp.z,i.wp.y)/float2(2.2,3.15));
-                half occupied=step(.61,frac(dot(windows,float2(.75487767,.56984029))));
+                half fraction=.39h;
+                #ifdef URBAN_SURFACES
+                if(i.owner>.5){
+                    float ownerKey=floor(i.owner+.5)-1;
+                    half4 usage=tex2D(_StreetLight,(float2(fmod(ownerKey,_Lots),floor(ownerKey/_Lots))+.5)/_Lots);
+                    if(usage.a>0 && usage.b==0){
+                        half encoded=round(usage.a*255)-1,kind=floor(encoded/32);
+                        fraction=(kind<.5h?_WindowUse.x:kind<1.5h?_WindowUse.y:_WindowUse.z)*sqrt((encoded-kind*32)/31);
+                    }
+                }
+                #endif
+                half occupied=smoothstep(-.025,.025,fraction-frac(dot(windows,float2(.75487767,.56984029))));
                 i.tint.a=glass*occupied*.49;
             }
             half glow=i.tint.a;

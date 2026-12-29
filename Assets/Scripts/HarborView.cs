@@ -263,12 +263,17 @@ namespace Haven
                 int sig=t.busMask | (t.metroStop?1<<24:0) | (t.design<<8) | (t.income<<12) | (t.build<<16);
                 if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
                 if(t.kind==Kind.Road)sig^=(t.Median<<22) | (t.turns<<16) | ((t.layout&3)<<20) | ((t.layout>>2)<<25);
+                if(t.kind==Kind.Road)unchecked{sig^=t.lanes*61987^(int)(t.furniture*2654435761u);}
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
                     sig^=t.wings.Key ^ t.decks*37651 ^ t.style.Key*71237;
                 }
                 if(t.curveTo>0)unchecked{sig^=t.curveA*73856093^t.curveC*19349663^t.curveB*83492791^int.MinValue;}
+                sig^=t.walkEdges*7919;
+                sig^=unchecked(t.garden*13579);
+                if(!t.mapped&&Grid.Zoned(t.kind))sig^=Min(5,t.distress/15)*27691;
+                if(Catalog.Landfill(t))sig^=(t.refuse*5/Catalog.Storage(t))*71513;
                 if(code==cached[i]&&sig==signatures[i])continue;
                 pending=true;signatures[i]=sig;
                 int x=i%N,z=i/N;
@@ -300,6 +305,13 @@ namespace Haven
                     Vector2 spot=straight?new Vector2(2.62f,(seed&1)==0?-3.8f:3.8f):new Vector2(4.33f,5.8f);
                     if(mask==10)spot=new Vector2(spot.y,-spot.x);
                     byte brightness=(byte)(map[i].land==Land.Sea?105:straight&&(seed>>4)%3==0?48:255);
+                    if(map[i].furniture!=0)for(int slot=0;slot<8;slot++){
+                        if((Pavement.Read(map[i].furniture,slot)&7)!=Streets.Lamps||!Pavement.Free(map,i,map[i],slot)||
+                            !Pavement.Position(map,i,map[i],slot,out var p,out _))continue;
+                        var offset=p-Grid.Pos(i%N,i/N);
+                        spot=Vector2.ClampMagnitude(new Vector2(offset.x,offset.z),7.98f);
+                        brightness=255;break;
+                    }
                     lanterns[i]=new Color32((byte)(127+spot.x*15.9f),(byte)(127+spot.y*15.9f),brightness,(byte)(Streets.Intersection(mask)?255:0));
                 }
             }
@@ -314,7 +326,7 @@ namespace Haven
                     if(map[i].mapped)continue;
                     if(map[i].kind==Kind.Road && map[i].land==Land.Sea)
                         InvalidateBlock(x/Block+z/Block*Across,daily==null);
-                    if(map[i].kind==Kind.Power&&map[i].lotParent==0&&map[i].build==0&&(map[i].design==0||map[i].design==2)){
+                    if(map[i].kind==Kind.Power&&!map[i].parcel.Active&&map[i].lotParent==0&&map[i].build==0&&(map[i].design==0||map[i].design==2)){
                         int yaw=LotFacing(i,map[i]);
                         var rot=Quaternion.Euler(0,yaw,0);
                         turbines.Add(Matrix4x4.TRS(Footprint.At(i,map[i]).Center+rot*Architecture.RotorHub(map[i],yaw),rot,Vector3.one));
@@ -413,6 +425,12 @@ namespace Haven
         internal int LotFacing(int id,Tile t){
             if(t.parcel.Active)return t.parcel.yaw;
             int turn=t.turns*90;
+            if(t.kind==Kind.Homes&&!t.mapped){
+                var box=Footprint.At(id,t);
+                int front=HomeFronts.Street(map,id,box);
+                if(front<0&&HomeFronts.Rear(t))front=id+2*HomeFronts.Step(t.homeWalk-1,N);
+                return front<0?turn:HomeFronts.Yaw(box,front)+turn;
+            }
             if(t.Area==1)return Facing(id%N,id/N)+turn;
             var b=Footprint.At(id,t);
             for(int k=1;k<=2;k++){
@@ -497,6 +515,11 @@ namespace Haven
             plants.capture=low?null:(plantingPlans[i]??=new List<PlantBatch.Placement>(32));
             plants.capture?.Clear();
         }
+        void DrawStreet(Geo g,int x,int z,int index){
+            int start=g.Count;
+            Streets.Draw(g,map,x,z);
+            g.MarkRoad(start,index);
+        }
         bool FinishBlock(double deadline){
             int i=staging,x0=i%Across*Block,z0=i/Across*Block;
             Geo g=scratch;
@@ -517,16 +540,16 @@ namespace Haven
                 if(t.lotParent!=0)continue;
                 stagedHeights[cell]=0;
                 if(region==null&&Bay.Protected(index)){
-                    if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
+                    if(t.kind==Kind.Road)DrawStreet(g,x,z,index);
                     if(index==WorldCities.Landmark(Bay.World)){
                         g.origin=Pos(x,z);g.yaw=0;
                         int start=g.Count;Landmarks.Draw(g,Bay.World,index);
                         stagedHeights[cell]=g.TopSince(start);
                     }
                 }
-                else if(t.kind==Kind.Road)Streets.Draw(g,map,x,z);
+                else if(t.kind==Kind.Road)DrawStreet(g,x,z,index);
                 else if(fair.Has(index)){fair.Draw(g,index);stagedHeights[cell]=7;}
-                else if(t.kind==Kind.Empty){if(region==null && (!low || t.land!=Land.Sea) && !parcels.Occupied(index) && !Curves.Reserved(map,index))Wild(g,x,z,t.land);}
+                else if(t.kind==Kind.Empty){if(t.walkEdges!=0)HomeFronts.Pave(g,t);else if(region==null && (!low || t.land!=Land.Sea) && !parcels.Occupied(index) && !Curves.Reserved(map,index) && temporaryOutline?.cells.Contains(index)!=true)Wild(g,x,z,t.land);}
                 else {
                     g.origin=Footprint.At(index,t).Center;
                     g.yaw=LotFacing(index,t);
@@ -534,7 +557,7 @@ namespace Haven
                     var model=VisibleDecks(index,t);
                     if(index==paintedLot)model.style=previewStyle;
                     Architecture.Draw(g,model,StyleSeed(x,z),map);
-                    if(t.parcel.Active)g.MarkParcel(start,index);
+                    g.MarkParcel(start,index);
                     stagedHeights[cell]=Max(g.exteriorTop,g.TopSince(start));
                 }
             }
@@ -838,8 +861,15 @@ namespace Haven
             regionShown=true;
             bool coastal=Architecture.CoastalLight;
             float altitude=region!=null?40-24*dusk:43-27*dusk;
-            if(coastal)altitude=Lerp(region!=null?36:33,14,dusk);
-            sun.transform.rotation=Quaternion.Euler(altitude,region!=null ? (Bay.World==9 ? -12:78):42,0);
+            // Swing the shared sky, shadows and reflections together. A periodic
+            // path also keeps the night fill continuous across midnight.
+            float phaseOfDay=(hour-12.5f)*(PI/12);
+            float elevation=Clamp01((Cos(phaseOfDay)-.18f)/.82f);
+            if(coastal)altitude=Lerp(12,region!=null?39:36,elevation);
+            float bearing=region!=null ? (Bay.World==9 ? -12:78):42;
+            sun.transform.rotation=Quaternion.Euler(altitude,bearing+74*Sin(phaseOfDay),0);
+            Color daylight=Color.Lerp(new Color(1.15f,.555f,.265f),new Color(.866f,.749f,.586f),elevation);
+            Shader.SetGlobalVector("_Daylight",daylight);
             Shader.SetGlobalFloat("_CoastalLight",coastal?1:0);
             Shader.SetGlobalVector("_WindowUse",new Vector4(.055f+.225f*Evening(hour,20.5f,6),
                 .045f+.555f*Evening(hour,18.5f,6),.055f+.415f*Evening(hour,17,7),0));

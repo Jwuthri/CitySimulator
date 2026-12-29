@@ -29,7 +29,11 @@ namespace Haven
         float hintUntil;
         bool planView;
         DesignState Design=>new DesignState{plan=draftWings,active=activeWing,turns=draftTurns};
-        int DesignYaw=>DesignTile.parcel.Active?DesignTile.parcel.yaw:view.LotFacing(selected,draft.SizeTile(new Tile{turns=draftTurns},selected));
+        Tile DraftFacingTile(){
+            var t=draft.SizeTile(DesignTile,selected);
+            t.turns=draftTurns;return t;
+        }
+        int DesignYaw=>DesignTile.parcel.Active?DesignTile.parcel.yaw:view.LotFacing(selected,DraftFacingTile());
         Quaternion DesignRotation=>Quaternion.Euler(0,DesignYaw,0);
         Vector2 DesignSize=>DesignTile.parcel.Active?new Vector2(DesignTile.parcel.Width,DesignTile.parcel.Depth):DesignYaw%180==0?new Vector2(draft.Width*16,draft.Depth*16):new Vector2(draft.Depth*16,draft.Width*16);
         float FloorPitch=>WingPlan.Pitch(DesignTile.kind);
@@ -42,7 +46,7 @@ namespace Haven
             draftWings=WingPlan.From(t);
             if(Placing)draftWings.site=SiteBase(draftWings);
             designMode=true;activeWing=0;planView=Placing;
-            paintSite=Placing;rectanglePaint=!Placing;siteTool=SiteUse.Building;
+            paintSite=Placing||DraftParcel?.painted==true;rectanglePaint=!Placing;siteTool=SiteUse.Building;
             paintFloors=MinStoreys;RefreshPaintHeight();
             anchor=hover=-1;dragPart=Grip.None;wingHint=null;
             originalDesign=Design;
@@ -70,12 +74,13 @@ namespace Haven
             // billing. The full site validation is repeated when applying.
             var t=Proposal(draft,out price,out problem);
             if(Placing && paintSite){
-                view.ShowDraft(selected,t,groundOnly:true);
-                view.ShowPlan(draft,t,pinInk,true);
+                view.ShowDraft(selected,t,groundOnly:true,outline:pendingParcel);
+                if(pendingParcel?.painted==true)view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel});
+                else view.ShowPlan(draft,t,pinInk,true);
                 return;
             }
             view.HidePlan();
-            view.ShowDraft(selected,t);
+            view.ShowDraft(selected,t,outline:pendingParcel);
         }
         void SetDesign(DesignState state){
             draftWings=state.plan;activeWing=state.active;draftTurns=state.turns;
@@ -106,6 +111,7 @@ namespace Haven
             added.floors=Max(MinStoreys,added.floors);
             draftWings[activeWing]=added;
             if(draftWings.site.Active)draftWings.site.ClearUnder(draftWings[activeWing]);
+            if(DraftParcel?.FitsPlan(draftWings)==false){SetDesign(before);WingNote("No clear space for this wing.");return;}
             RememberDesign(before);DisplayDesign();
         }
         void RemoveWing(){
@@ -128,6 +134,7 @@ namespace Haven
                 if(dragPart!=Grip.None)draftWings.site=dragStart.plan.site;
                 draftWings.site.ClearUnder(next);
             }
+            if(DraftParcel?.FitsPlan(draftWings)==false){draftWings=before.plan;WingNote("Keep the wing inside and the door clear.");return;}
             if(dragPart==Grip.None)RememberDesign(before);
             DisplayDesign();
         }

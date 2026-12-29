@@ -45,7 +45,7 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
-        internal void StreetExterior(bool home,bool restaurant){
+        internal void StreetExterior(bool home,bool restaurant,bool driveway){
             bool villa=home && level<=2;
             int model;
             if(!home){
@@ -69,7 +69,7 @@ namespace Haven
                 float approach=model switch {18=>-2.9f,20=>1.51f,21=>1.1f,29=>-2.4f,_=>x};
                 if(model==20)Path(-2.64f,-5.72f,4.83f,4.55f);
                 Path(approach,-5.54f,1.55f,4.91f);
-                Path(5.87f,-4.87f,3.06f,6.25f);
+                if(driveway)Path(5.87f,-4.87f,3.06f,6.25f);
                 Tree(-6.1f,-5.52f,4.6f+Pick(7,3),17);
                 if(Pick(8,4)>0)Tree(6.21f,5.78f,5.4f+Pick(79,3),98);
                 MappedArt.HedgeRow(g,V(-7.34f,.028f,.11f),.64f,.94f,14.22f,(uint)Hash(seed,103));
@@ -78,7 +78,7 @@ namespace Haven
                     float a=side<0?-7.42f:approach+.93f,b=side<0?approach-.93f:4.12f;
                     MappedArt.HedgeRow(g,V((a+b)*.5f,.028f,-7.31f),b-a,.7f,.74f,(uint)Hash(seed,101+side));
                 }
-                if(HasDrivewayCar(level,seed))
+                if(driveway&&HasDrivewayCar(level,seed))
                     StreetVehicles.Parked(g,V(5.87f,.062f,-5.64f),-1,Accents[Pick(92,Accents.Length)]);
             }else{
                 for(int s=-1;s<=1;s+=2){

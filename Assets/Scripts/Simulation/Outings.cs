@@ -153,7 +153,7 @@ namespace Haven
         {
             var c=People[index];
             c.match=default;c.shopVisit=c.parkVisit=default;
-            if(c.Age>=14&&c.ClinicAddress==0&&!c.RecoveryDay){
+            if(c.RegionalJob==0&&c.Age>=14&&c.ClinicAddress==0&&!c.RecoveryDay){
                 var places=Options[c.Home];
                 uint seed=math.hash(new uint3((uint)c.Id,(uint)Day,1387u));
                 int shop=Choose(places.x,places.y,c.Work,seed);

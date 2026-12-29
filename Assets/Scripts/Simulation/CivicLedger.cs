@@ -37,7 +37,7 @@ namespace Haven
                 if (c.Age < 18) stats.Children++;
                 else if (c.Age < 65) stats.Adults++;
                 else stats.Seniors++;
-                if (c.Work >= 0) stats.Employed++;
+                if (c.Work >= 0||c.RegionalJob!=0) stats.Employed++;
                 if (c.School >= 0) stats.Students++;
                 if (c.Age>=6 && c.Age<18) stats.SchoolAge++;
                 stats.MeanHealth+=c.Health;

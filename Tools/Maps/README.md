@@ -54,3 +54,24 @@ All integers are little endian. Line IDs index the route array in `ParisRail.jso
 | Leg | 16-bit train index, 8-bit origin and destination call ordinals |
 
 The game allocates passengers and seats at runtime. The file contains feasible itineraries. It contains no individual passenger identities or recorded ridership.
+
+## Continuous Paris street view
+
+Run the following commands after compiling the timetable and offline terrain.
+
+```sh
+python3 Tools/Maps/paris_tracks.py
+python3 Tools/Maps/paris_world.py fetch build
+python3 Tools/Maps/paris_life.py
+python3 Tools/Maps/check_paris_world.py
+```
+
+The track compiler needs the IDFM rail-trace GeoJSON and timetable from the previous steps. It writes the corridor tile list to `Build/ParisImport/corridors.json` and the route lookup to `ParisTracks.bin`. The street compiler uses the OpenFreeMap tile template saved by the terrain importer. It combines a continuous 23 × 23 tile survey around Paris with the station and Île-de-France line corridors. Each source tile is clipped to its unbuffered bounds and the original street grid is subtracted. Use a fresh `Build/ParisImport/world` cache when changing source versions or the feature encoding. Removed building IDs are byte offsets specific to this release.
+
+* `ParisTracks.bin` starts with little-endian UInt32 magic 0x52544b31 and link count. Each link has a byte line ID, UInt16 hub A, hub B and point count, then float32 X/Z pairs. Links may be traversed backwards. Track heights are assigned at runtime.
+* `ParisWorld.bin` starts with little-endian UInt32 magic 0x57504d31 and chunk count. Each directory entry has signed Int32 X and Z indices for a 512 metre square followed by its UInt32 payload size. Payloads follow in directory order. A feature has a byte type, UInt16 height or width and minimum height in decimetres, UInt16 point and ring counts, and UInt32 triangle index count. Point pairs are signed Int16 in sixteenths of a metre from the chunk origin. Ring starts and triangle indices are UInt16. The chunk containing the first point owns the feature.
+
+* `ParisLife.bin` is built offline from these street and station archives. Regenerate it whenever either changes. Its five little-endian UInt32 values are magic 0x504c4631, source survey byte length, hub count, node count and address count. Each node is five Int32 values giving half-metre X/Z, parent index (−1 for a station approach), station and road width in decimetres. Each site has five Int32 values giving the original building byte offset, quarter-metre X/Z, access node and simulated slot count. Parents precede children. Sites are grouped by station. The checker validates links, source buildings, frontage distance and order.
+* `ParisLinks.bin` is generated alongside `ParisLife.bin` by `paris_life.py`. Keep the pair together. Its little-endian UInt32 header contains magic 0x50475231, node count, address count and alternate edge count. Each alternate edge contains two Int32 node indices. Each address has three UInt16 values for bounding width and depth in sixteenths of a metre and height in decimetres. The checker rejects duplicate or invalid links, mismatched counts and zero-sized buildings.
+
+After a player build, run `bash Tools/mac.sh metropolis -parisWorldQA` to exercise individual road and rail return journeys, service outages, employment conservation, the Vincennes construction tools, demolition, undo and reload.

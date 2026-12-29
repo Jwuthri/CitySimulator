@@ -16,18 +16,20 @@ namespace Haven
         readonly Dictionary<int,Tile> upgrades=new Dictionary<int,Tile>();
         bool reverseRoad;
         byte edgeChoice;
-        bool EdgeOptions=>(tool==1||tool==CurveTool)&&design[1]<=4;
+        bool EdgeOptions=>!editLanes&&(tool==1||tool==CurveTool)&&design[1]<=4;
         byte RoadEdge=>EdgeOptions?edgeChoice:(byte)0;
 
         byte RoadTurns(List<int> path,int j){
             int prev=j>0?j-1:0,next=Mathf.Min(path.Count-1,j+1);
             int enter=CommuteDirection(path[prev],path[prev+1]);
             int exit=CommuteDirection(path[next-1],path[next]);
-            return (byte)(reverseRoad?((exit^2)<<2)|(enter^2):(enter<<2)|exit);
+            bool backwards=editLanes?LaneLayout.Backwards(draftLanes):reverseRoad;
+            return (byte)(backwards?((exit^2)<<2)|(enter^2):(enter<<2)|exit);
         }
 
         void UpgradePreview(int design){
             upgrades.Clear();
+            var specification=Choice();
             for(int j=0;j<roadStroke.Count;j++){
                 int i=roadStroke[j];
                 var t=tiles[i];
@@ -39,12 +41,24 @@ namespace Haven
                     problem="Leave the station approach open";
                     preview[i]=Rose;continue;
                 }
-                byte turns=design==Catalog.OneWay&&roadStroke.Count>1?RoadTurns(roadStroke,j):(byte)0;
+                if(specification.lanes!=0&&t.Median!=0){problem="Keep the station approach clear";preview[i]=Rose;continue;}
+                byte turns=(design==Catalog.OneWay||editLanes)&&roadStroke.Count>1?RoadTurns(roadStroke,j):(byte)0;
+                if(editLanes&&roadStroke.Count==1){
+                    int mask=Streets.Links(tiles,i%N,i/N);
+                    if(Curves.Curved(t)||mask!=5&&mask!=10){problem="Drag along this approach";preview[i]=Rose;continue;}
+                    int dir=(t.lanes!=0||t.design==Catalog.OneWay)?t.turns&3:mask==5?0:1;
+                    if(LaneLayout.Backwards(draftLanes))dir^=2;
+                    turns=(byte)(dir*5);
+                }
                 byte edge=RoadEdge;
-                if(t.design==design){
-                    if(t.layout==edge && (design!=Catalog.OneWay||turns==t.turns))continue;
-                }else price+=Catalog.RoadCost(design)*(t.land==Land.Sea?5:1);
+                if(t.design==design&&t.lanes==specification.lanes){
+                    if(t.layout==edge && (design!=Catalog.OneWay&&!editLanes||turns==t.turns))continue;
+                }else price+=Catalog.Price(specification)*(t.land==Land.Sea?5:1);
+                t.lanes=specification.lanes;
                 t.design=design;t.turns=turns;t.layout=edge;
+                if(t.furniture!=0&&!Pavement.Fits(tiles,i,t)){
+                    problem="Remove conflicting furniture first";preview[i]=Rose;continue;
+                }
                 upgrades.Add(i,t);brush.Add(i);preview[i]=Mint;
             }
             if(problem==null && brush.Count>0 && (design==Catalog.Pedestrian||design==Catalog.OneWay) &&
@@ -52,17 +66,17 @@ namespace Haven
         }
 
         void CurvePreview(){
-            if(firstPoint>=0)preview[firstPoint]=Mint;
-            if(bend>=0)preview[bend]=Gold;
+            // ShowCurve draws the ribbon and handles, including invalid paths.
+            // The brush only records which cells the transaction will change.
             if(hover<0)return;
             if(firstPoint<0||bend<0){
                 if(firstPoint<0&&(tiles[hover].land==Land.Ridge||tiles[hover].kind!=Kind.Empty&&tiles[hover].kind!=Kind.Road))problem="Start on open land or a street";
                 if(hover==firstPoint)problem="Move the bend away from the start";
-                preview[hover]=problem!=null?Rose:firstPoint<0?Mint:Gold;
                 return;
             }
             if(Curves.Plan(tiles,firstPoint,bend,hover,brush,out problem)){
-                foreach(int id in brush)if(tiles[id].kind==Kind.Empty)price+=Catalog.RoadCost(design[1])*(tiles[id].land==Land.Sea?5:1);
+                var choice=Choice();
+                foreach(int id in brush)if(tiles[id].kind==Kind.Empty)price+=Catalog.Price(choice)*(tiles[id].land==Land.Sea?5:1);
                 foreach(int id in brush)if(Bay.Protected(id))problem="Protected landmark";
                 if(RealRegion.Active)foreach(int i in brush){
                     int owner=RealRegion.Current.owners[i];
@@ -71,8 +85,6 @@ namespace Haven
                 }
                 if(price>wallet.Money)problem="Insufficient funds";
             }
-            foreach(int id in brush)preview[id]=problem==null?Solid(0x69f4dc,62):Solid(0xff7866,115);
-            preview[hover]=problem==null?Mint:Rose;
         }
         void ClickCurve(){
             if(hover<0)return;
@@ -84,12 +96,13 @@ namespace Haven
                 var edit=new Edit{price=price,street=true};
                 foreach(int i in brush){edit.ids.Add(i);edit.before.Add(tiles[i]);}
                 Curves.Apply(tiles,brush,firstPoint,bend,hover);
+                var choice=Choice();
                 for(int j=0;j<edit.ids.Count;j++)
                     if(edit.before[j].kind==Kind.Empty){
                         ref Tile road=ref tiles[edit.ids[j]];
-                        road.design=design[1];
+                        road.design=choice.design;road.lanes=choice.lanes;
                         road.layout=RoadEdge;
-                        if(road.design==Catalog.OneWay)road.turns=RoadTurns(brush,j);
+                        if(road.design==Catalog.OneWay||editLanes)road.turns=RoadTurns(brush,j);
                     }
                 firstPoint=bend=-1;wallet.Money-=price;
                 Record(edit);ApplyEdit(edit);PlayBuild();

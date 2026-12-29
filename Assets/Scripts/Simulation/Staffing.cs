@@ -12,8 +12,19 @@ namespace Haven
             return true;
         }
 
-        bool Eligible(int lot,Citizen c)=>c.Work!=lot && c.Age>=18 && c.Age<65 &&
-            c.ClinicLot<0 && c.Career.SearchDay<=State.Day && map[c.Home].group==map[lot].group;
+        bool EligibleInGroup(int group,Citizen c)=>c.Age>=18 && c.Age<65 &&
+            c.ClinicLot<0 && c.Career.SearchDay<=State.Day && map[c.Home].group==group;
+        bool Eligible(int lot,Citizen c)=>c.Work!=lot && EligibleInGroup(map[lot].group,c);
+
+        internal int LocalApplicants(int group){
+            if(group==0)return 0;
+            int count=0;
+            for(int i=0;i<living;i++){
+                var c=residents[i];
+                if(c.Work<0&&EligibleInGroup(group,c))count++;
+            }
+            return count;
+        }
 
         public void Candidates(int lot,bool transfers,List<Citizen> result){
             result.Clear();

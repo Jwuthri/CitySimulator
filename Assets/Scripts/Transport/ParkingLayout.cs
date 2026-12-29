@@ -87,6 +87,18 @@ namespace Haven
                 if(i+width<parent.Length)Visit(i,i+width);
             }
         }
+        // The vehicle flood starts on the road. If it never reaches the
+        // inside of the lot, fix the curb connection before checking aisles.
+        internal bool Enters(float w,float d){
+            bool side=Abs(start.x)-w/2>Abs(start.y)-d/2;
+            float span=(side?d:w)*.5f-1.2f;
+            float inset=Sign(side?start.x:start.y)*((side?w:d)*.5f-1.5f);
+            for(float t=-span;t<=span;t+=Step){
+                var p=side?new Vector2(inset,t):new Vector2(t,inset);
+                if(parent[Cell(p)]>0)return true;
+            }
+            return false;
+        }
         bool Clear(Vector2 a,Vector2 b){
             int n=CeilToInt((b-a).magnitude/(Step*.5f));
             for(int k=1;k<n;k++)if(parent[Cell(Vector2.Lerp(a,b,(float)k/n))]<=0)return false;
@@ -118,6 +130,9 @@ namespace Haven
         internal ParkingPath fromStreet;
         internal readonly List<ParkingBay> bays=new List<ParkingBay>();
         internal int usable;
+        internal bool driveway;
+        internal int noDrive,noWalk;
+        internal readonly CurveParcel boundary;
         readonly List<Rect> roofs=new List<Rect>();
         internal bool ClearAbove(Vector3 eye){
             var p=Quaternion.Inverse(Quaternion.Euler(0,yaw,0))*(eye-center);
@@ -125,12 +140,14 @@ namespace Haven
                 if(p.x>rect.xMin-.9f && p.x<rect.xMax+.9f && p.z>rect.yMin-.9f && p.z<rect.yMax+.9f)return false;
             return true;
         }
-        internal bool Matches(int street,int angle,Tile t)=>street==front && yaw==angle && plan.Same(t.wings)
+        internal bool Matches(int street,int angle,Tile t,CurveParcel parcel=null)=>street==front && yaw==angle && plan.Same(t.wings)
             && width==t.SiteWidth(angle) && depth==t.SiteDepth(angle)
-            && center==Footprint.At(id,t).Center;
+            && center==Footprint.At(id,t).Center
+            && (parcel?.painted==true?boundary==parcel||boundary!=null&&boundary.SameQuote(parcel):boundary==null);
 
-        internal ParkingLot(int lot,Tile t,int street,int angle){
+        internal ParkingLot(int lot,Tile t,int street,int angle,CurveParcel parcel=null){
             id=lot;front=street;yaw=angle;plan=t.wings;
+            boundary=parcel?.painted==true?parcel:null;
             width=t.SiteWidth(angle);
             depth=t.SiteDepth(angle);
             center=Footprint.At(id,t).Center;
@@ -167,13 +184,16 @@ namespace Haven
                     }
                 }
             }
-            if(front<0)return;
+            if(front<0){noDrive=bays.Count;return;}
             var streetLocal=Quaternion.Inverse(q)*(Grid.Pos(front%Grid.N,front/Grid.N)-center);
             var gate=t.parcel.Active?new Vector2(entry.center.x,-depth/2-7.4f):new Vector2(streetLocal.x,streetLocal.z);
             var bounds=new Rect(-width/2,-depth/2,width,depth);
             int seed=Grid.StyleSeed(id%Grid.N,id/Grid.N);
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                if(parcel?.Editable(x,z)==false){
+                    walls.Add(new Rect((x-8)*dx,(z-8)*dz,dx,dz));continue;
+                }
                 if(plan.site[x,z]!=SiteUse.Grass || plan.Owner(x,z)>=0 ||
                    !Lot.YardTree(seed,x,z,dx,dz)&&!(t.parcel.Active&&Lot.GardenTree(plan,seed,x,z,dx,dz)))continue;
                 walls.Add(new Rect((x-7.5f)*dx-.17f,(z-7.5f)*dz-.17f,.34f,.34f));
@@ -229,11 +249,12 @@ namespace Haven
                 gate.x=Clamp(gate.x,bounds.xMin,bounds.xMax);
             }
             var lane=new LotPaths(bounds,walls,rows,gate,true);
+            driveway=lane.Enters(width,depth);
             foreach(var bay in bays){
                 var pos=bay.local;var nose=bay.nose;
                 var turn=pos-nose*4.3f;
                 var line=lane.Trace(turn);
-                if(line==null)continue;
+                if(line==null){noDrive++;continue;}
                 line.Reverse();line.Add(pos);
                 var path=new ParkingPath();
                 path.Add(World(line[0]));
@@ -269,7 +290,7 @@ namespace Haven
                     return best;
                 }
                 bay.walk=Footpath(foot);bay.toStreet=Footpath(outside);
-                if(bay.Accessible)usable++;
+                if(bay.Accessible)usable++;else noWalk++;
             }
         }
     }

@@ -137,7 +137,7 @@ namespace Haven
                     Mountains(x,z)>.001f?Land.Ridge:Land.Plain;
             }
             if(!starter)return map;
-            if(World!=0){WorldCities.Populate(map,World);return map;}
+            if(World!=0){WorldCities.Populate(map,World);return PrepareBlocks(map);}
             void Put(int x,int z,Kind k,int l=1,bool bridge=false){
                 int i=Index(x,z);
                 if(!bridge && map[i].land!=Land.Plain)return;
@@ -166,7 +166,7 @@ namespace Haven
             for(int z=49;z<=71;z++)for(int x=35;x<=83;x++){
                 int i=Index(x,z);
                 if(map[i].kind!=Kind.Empty || map[i].land!=Land.Plain)continue;
-                if(!Near(x,z,1) && !Near(x,z,2))continue;
+                if(!Near(x,z,1))continue;
                 uint r=Geo.Hash((uint)StyleSeed(x,z));
                 if(x>=71){
                     if((x==71 && z<55) || z<53 || z>67 || x>=78 && z>=63 || r%11<2)continue;
@@ -204,7 +204,92 @@ namespace Haven
                 int i=Index(x,z);
                 if((z==58||x==51||x==56)&&map[i].kind==Kind.Road&&!Curves.Curved(map[i]))map[i].design=5;
             }
+            return PrepareBlocks(map);
+        }
+
+        // Only for fresh compact starts. Surveyed cities and save files already
+        // carry their own addresses. Keep custom districts and landmarks intact.
+        static Tile[] PrepareBlocks(Tile[] map){
+            HomeFronts.RetainHomes(map);
+            if(World==1)return map;
+            bool FitsBlock(Footprint box,Tile model){
+                if(!box.Fits||HomeFronts.Street(map,box.Address,box)<0)return false;
+                for(int n=0;n<box.Area;n++){
+                    int i=box.Cell(n);
+                    ref var t=ref map[i];
+                    if(t.kind!=model.kind||t.design!=model.design||t.lotParent!=0||t.Area!=1||
+                       t.mapped||t.parcel.Active||t.wings.Custom||t.land!=Land.Plain||Protected(i)||
+                       Abs(t.level-model.level)>1||Curves.Reserved(map,i))return false;
+                    // A rear house may depend on a side passage through this plot.
+                    for(int d=0;d<4;d++){
+                        int j=i-HomeFronts.Step(d,N);
+                        if((uint)j<Count&&map[j].homeWalk==d+1&&!box.Contains(j))return false;
+                    }
+                }
+                return true;
+            }
+            for(int i=0;i<Count;i++){
+                var model=map[i];
+                if(!Zoned(model.kind)||model.lotParent!=0||model.Area!=1||Catalog.Mixed(model))continue;
+                uint h=Geo.Hash((uint)i+301);
+                if(h%5==0)continue;
+                int x=i%N,z=i/N;
+                int w=model.kind==Kind.Industry?3:2;
+                var b=new Footprint(x,z,w,2);
+                if(h%3==0||!FitsBlock(b,model)){
+                    bool side=(h&8)!=0;
+                    b=new Footprint(x,z,side?1:w,side?2:1);
+                    if(!FitsBlock(b,model)){
+                        b=new Footprint(x,z,side?2:1,side?1:2);
+                        if(!FitsBlock(b,model))continue;
+                    }
+                }
+                model.homeWalk=0;
+                for(int n=1;n<b.Area;n++)model.level=Max(model.level,map[b.Cell(n)].level);
+                b.Place(map,b.Address,model);
+            }
+            MeasureStarterFronts(map);
             return map;
+        }
+
+        // Redistribute a shared boundary between two ordinary neighbours.
+        // The street, taxpayer addresses, outer perimeter and land use stay put.
+        static void MeasureStarterFronts(Tile[] map){
+            var book=ParcelBook.For(map);
+            bool Ordinary(int id){
+                var t=map[id];
+                return Zoned(t.kind)&&t.Area==1&&t.lotParent==0&&!t.parcel.Active&&!t.wings.Custom&&
+                    !t.mapped&&t.homeWalk==0&&t.turns==0&&t.level>0&&!Protected(id)&&
+                    !Architecture.RegionalHome(t,World)&&!Catalog.Mixed(t)&&!Curves.Reserved(map,id);
+            }
+            void Set(int id,CurveParcel p){
+                var t=map[id];
+                p.Assign(id);
+                int floors=Clamp(Architecture.Storeys(t),1,20);
+                t.rules=LotRules.Preset(floors<3?1:floors<8?2:3);
+                t.rules.minFloors=(byte)Max(1,floors-t.level+1);
+                t.rules.maxFloors=(byte)Min(24,t.rules.minFloors+4);
+                t=p.Plan(t);t.rules.SetHeight(ref t.wings,t.level);
+                map[id]=t;book.Add(map,p);
+            }
+            for(int i=0;i<Count;i++){
+                if(!Ordinary(i))continue;
+                int street=HomeFronts.Street(map,i,Footprint.At(i,map[i]));
+                if(street<0||Curves.Curved(map[street])||map[street].land!=Land.Plain)continue;
+                var normal=new Vector2Int(i%N-street%N,i/N-street/N);
+                var along=new Vector2Int(Abs(normal.y),Abs(normal.x));
+                if(!Inside(i%N+along.x,i/N+along.y))continue;
+                int step=along.x+N*along.y,j=i+step;
+                if(!Ordinary(j)||map[j].kind!=map[i].kind||map[street+step].kind!=Kind.Road||
+                   Curves.Curved(map[street+step])||map[street+step].land!=Land.Plain)continue;
+                int split=13+(int)(Geo.Hash((uint)i)%3);
+                if((i&2)==0)split=32-split;
+                var start=new Vector2Int(i%N,i/N)*Size-(along+normal)*8;
+                var a=CurveParcel.Rectangle(start,along,normal,split,16,street);
+                var b=CurveParcel.Rectangle(start+along*split,along,normal,32-split,16,street+step);
+                if(a.SurveyShape()!=null||b.SurveyShape()!=null)continue;
+                Set(i,a);Set(j,b);
+            }
         }
     }
 }

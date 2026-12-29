@@ -41,7 +41,7 @@ namespace Haven
         {
             tourPlan=queuedWing=null;wingJourney=null;wingPose=default;wingsLeft=0;tourRunning=false;
             if(floorActive)UpdateFloor(false);
-            floorActive=false;floorZoom=0;neighborList=false;
+            floorActive=false;floorZoom=0;neighborList=false;parisRoom=-1;
         }
 
         void SampleTour(float progress)
@@ -175,6 +175,7 @@ namespace Haven
 
         void EndPreview(bool closeup=false)
         {
+            if(ParisIndoor){StopTour();return;}
             int lot=tourPlan?.Lot??-1;
             StopTour();
             roomRequested=closeup&&panel==Panel.Person&&sim.TryCitizen(personId,out var c)&&CanViewRoom(c,localTime);
@@ -236,7 +237,7 @@ namespace Haven
         bool TickIndoor(float dt)
         {
             if(tourPlan==null)return false;
-            if(tourHasPerson?(panel!=Panel.Person||personId!=tourOwner||!sim.TryCitizen(tourOwner,out _)):
+            if(ParisIndoor?!StillInRoom():tourHasPerson?(panel!=Panel.Person||personId!=tourOwner||!sim.TryCitizen(tourOwner,out _)):
                  (panel!=Panel.Inspect||selected!=tourPlan.Lot)){
                 StopTour();return false;
             }
@@ -249,7 +250,7 @@ namespace Haven
                 if(tourProgress>=1)CompleteIndoor();
             }
             if(tourPlan==null)return false;
-            if(tourHasPerson&&tourVisit==IndoorVisit.Browse&&sim.TryCitizen(tourOwner,out var c)&&
+            if(!ParisIndoor&&tourHasPerson&&tourVisit==IndoorVisit.Browse&&sim.TryCitizen(tourOwner,out var c)&&
                 (c.OutingTrip(localTime,out _,out int to,out _)||
                  c.Trip(localTime,out _,out to,out _)&&c.Home!=c.Daytime)){
                 StopTour();StartFollowing(c,to==c.Home);return false;

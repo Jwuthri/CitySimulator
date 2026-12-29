@@ -92,7 +92,7 @@ namespace Haven
                         int g=distance[tile]+cost+change+(!commuter&&map[next].land==Land.Sea?30:0);
                         // Keep the same bounded search and heap. Cyclists accept
                         // short detours to spend less time in mixed traffic.
-                        if(bike&&!CycleTracks.Active(map[next]))g+=4;
+                        if(bike&&!LaneLayout.BikeFor(map[next],d))g+=4;
                         if(state[next]==token && distance[next]<=g)continue;
                         distance[next]=g;
                         previous[next]=tile;

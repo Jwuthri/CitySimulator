@@ -24,6 +24,15 @@ namespace Haven
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
                 data.ids[k]=i;data.tiles[k++]=tiles[i];
             }
+            // Store only granted rights of way. Reloading after a road
+            // demolition cannot create a new path through a neighbor.
+            data.streetFronts=true;
+            var walks=new System.Collections.Generic.List<int>();
+            for(int i=0;i<n;i++){
+                var t=data.tiles[i];
+                if(t.kind==Kind.Homes&&t.homeWalk>0)walks.Add((data.ids[i]<<3)|t.homeWalk);
+            }
+            if(walks.Count!=0)data.homeWalks=walks.ToArray();
             int count=0;bool bands=false;
             for(int i=0;i<n;i++)if(data.tiles[i].style.Key!=0){
                 count++;bands|=data.tiles[i].facade!=0;
@@ -37,6 +46,8 @@ namespace Haven
                     data.finishes[k++]=(data.ids[j]<<8)|data.tiles[j].finish;
                 }
             }
+            data.gardens=Gardens.For(tiles).Capture(tiles);
+            data.transitDays=CaptureLineDays();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
                 data.version=9;data.parcels=book.Capture();
@@ -181,6 +192,17 @@ namespace Haven
                 }else all=Bay.Generate(false);
                 for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
                 if(data.version==9)RestoreParcels(all,data.parcels);
+                Gardens.Restore(all,data.gardens);
+                if(!data.streetFronts){
+                    RealRegion.Current=data.source;
+                    HomeFronts.RetainHomes(all);
+                }
+                else if(data.homeWalks!=null)foreach(int packed in data.homeWalks){
+                    int id=packed>>3,dir=packed&7;
+                    if((uint)id>=Count||dir<1||dir>4||all[id].kind!=Kind.Homes)
+                        throw new InvalidDataException("Invalid home access path");
+                    all[id].homeWalk=(byte)dir;
+                }
             }finally{
                 RealRegion.Current=oldRegion;
                 Bay.World=oldWorld;Bay.Delta=previous;
@@ -198,6 +220,7 @@ namespace Haven
                 }
             }
             if(!Footprint.ValidMap(all))throw new InvalidDataException("Invalid building footprint");
+            ValidateLineDays(data.transitDays,data.state.Day);
             data.tiles=all;
             return data;
         }

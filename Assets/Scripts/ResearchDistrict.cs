@@ -55,6 +55,7 @@ namespace Haven
                 for (int j = 0; j < stops.Length; j++) stops[j] = At(2 + j * 5, 5 + i * 10);
                 lines[i] = new BusLine { stops = stops };
             }
+            HomeFronts.RetainHomes(map);
             return map;
         }
     }

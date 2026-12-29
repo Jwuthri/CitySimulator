@@ -80,7 +80,7 @@ Seven real city centers are built from OpenStreetMap data and work offline. Each
 
 <sub>New York is the seventh. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
-In **Real maps → Paris**, press **U → Greater Paris / Regional map** to explore the [Paris rail network](docs/PARIS-RAIL.md). Track a Métro, RER, Transilien or TER train, watch passengers board and develop station districts. Press **Y** to edit Atlas Rail.
+In **Real maps → Paris**, press **U → Greater Paris / Regional map** to explore the [Paris rail network](docs/PARIS-RAIL.md). Use **Visit in 3D** to build in the suburbs, or **Follow in 3D** on a passenger itinerary to ride across the city boundary. Press **Y** to edit Atlas Rail.
 
 There are also nine original maps:
 

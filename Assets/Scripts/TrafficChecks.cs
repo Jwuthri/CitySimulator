@@ -124,6 +124,60 @@ namespace Haven
             Debug.Log("Traffic checks passed");
         }
 
+        // Recreate two movements sharing the same green. A left-turning coach
+        // has a much wider swept path than its centreline suggests.
+        static void CheckBusTurn(Tile[] map,JunctionNetwork network,SignalArm arm){
+            int node=arm.id;
+            const float dt=.1f;
+            var path=new List<Vector3>();
+            var meters=new List<float>{0,48};
+            Vector3 lane=arm.center+Vector3.right*1.74f;
+            path.Add(lane-Vector3.forward*24);path.Add(lane+Vector3.forward*24);
+            StreetActor Coach(float t){
+                Curves.Sample(map,node,2,1,t,1.74f,out var p,out var f);
+                return new StreetActor{Kind=StreetKind.Bus,Key=40,Position=p,Forward=f};
+            }
+            var traffic=new TrafficProximity();
+            void Run(float start,bool trapped){
+                var car=new StreetActor{Id=72,Model=1,Kind=StreetKind.Driver,
+                    Position=path[0]+Vector3.forward*start,Forward=Vector3.forward};
+                var driver=new RoadMotion();
+                driver.Start(network,path,meters,car,start);
+                float turn=0;
+                bool blocked=false,guarded=false;
+                float rearLimit=0;
+                var behind=new StreetActor{Kind=StreetKind.Walker,Id=123,Forward=Vector3.right};
+                for(int step=0;step<550;step++){
+                    var bus=Coach(turn);
+                    traffic.Clear();traffic.Add(driver.pose,driver.speed);
+                    if(turn<1){
+                        var proposed=Coach(Mathf.Min(1,turn+.014f));
+                        if(traffic.Closing(bus,proposed,0,out _)){
+                            bus.Hold=TrafficHold.Queue;blocked=true;
+                        }else{turn=Mathf.Min(1,turn+.014f);bus=proposed;bus.Speed=2;}
+                        traffic.Add(bus,bus.Speed);
+                        traffic.ReserveCoachTurn(node);
+                    }
+                    if(trapped&&blocked&&!guarded){
+                        rearLimit=driver.progress-.5f;
+                        behind.Position=path[0]+Vector3.forward*(rearLimit-2.8f);
+                        guarded=true;
+                    }
+                    if(guarded&&step<80)traffic.Add(behind,0);
+                    float now=33-arm.Offset+step*dt;
+                    traffic.Request(driver,path,meters,network,now);
+                    driver.Advance(network,traffic,path,meters,dt,now,3.5f,48,map);
+                    if(guarded&&step<80)Check(driver.progress>=rearLimit-.02f,"reversed into pedestrian");
+                    if(!trapped&&turn<1)Check(driver.progress<=24-arm.stop-RoadMotion.Nose(car)+.02f,"driver crossed into a bus turn");
+                    if(turn>=1&&driver.progress>32)break;
+                }
+                Check(!trapped||blocked,"test must exercise a blocked bus");
+                Check(turn>=1&&driver.progress>32,$"coach and driver both clear the junction (turn {turn}, car {driver.progress}, hold {driver.pose.Hold}, wait {driver.wait})");
+            }
+            Run(12,false);
+            Run(21,true);
+        }
+
         static void CheckStreetRules(){
             var index=new TrafficProximity();
             var car=new StreetActor{Id=25,Kind=StreetKind.Driver,Model=1,Forward=Vector3.forward,Speed=3};
@@ -155,6 +209,7 @@ namespace Haven
             int slot=network.Arms.FindIndex(a=>a.id==node&&a.approach==Vector3.forward);
             Check(slot>=0,"test arm");
             var arm=network.Arms[slot];
+            CheckBusTurn(map,network,arm);
             float green=33-arm.Offset;
             RoadMotion Driver(int id,bool turn,out List<Vector3> p,out List<float> d){
                 var f=turn?Vector3.forward:Vector3.back;

@@ -1,5 +1,37 @@
 sampler2D _Asphalt, _Aggregate, _Pavers, _Concrete, _Brick;
 
+// Perceptual roughness from the same mip-filtered scans as the diffuse
+// pass. Dark binder, polished stone and zinc have narrower highlights.
+half surfaceRoughness(half id,half3 paint){
+    half value=dot(paint,half3(.27,.62,.11));
+    half base=id<0?.56h:id==1?.64h:id==3?.52h:id==5?.86h:.73h;
+    return clamp(base+(value-.48h)*.48h,.38h,.96h);
+}
+
+// GGX distribution, Schlick Fresnel and joint Smith visibility for dry
+// dielectrics. Fade the lobe out before the street material LOD changes.
+half3 reflectedSun(float3 p,half3 n,half rough,half sun){
+    float3 eye=_WorldSpaceCameraPos.xyz-p;
+    half weight=(1-_Night)*(1-saturate(_DataLayer+_TransitPlan+_HousingView))
+        *(1-smoothstep(3600.,32400.,dot(eye,eye)));
+    half3 result=0;
+    UNITY_BRANCH if(weight*sun>0 && rough>0){
+        half3 v=normalize(eye);
+        half3 h=normalize(v+_HarborSun);
+        half nv=max(.04h,saturate(dot(n,v)));
+        half nl=saturate(dot(n,_HarborSun));
+        half nh=saturate(dot(n,h));
+        half a=rough*rough,a2=a*a;
+        half d=1+nh*nh*(a2-1);
+        half distribution=a2/(3.14159h*d*d);
+        half visibility=.5h/(nv*lerp(nl,1,a)+nl*lerp(nv,1,a));
+        half rim=1-saturate(dot(v,h));
+        half fresnel=.04h+.96h*rim*rim*rim*rim*rim;
+        result=_Daylight*(weight*min(.36h,distribution*visibility*fresnel*sun));
+    }
+    return result;
+}
+
 // IDs are assigned by Geo.Finish once per mesh, never by a per-pixel palette search.
 half3 urbanFinish(half3 c,float3 p,half3 n,half id){
     half3 result=c;
@@ -42,7 +74,11 @@ half3 urbanFinish(half3 c,float3 p,half3 n,half id){
                 result=saturate(c*(panel*half3(3.996,4.107,4.736)-.92h)*lerp(.79h,1.0h,saturate(p.y*.74)));
             }
             half damp=1-smoothstep(.04h,.86h+weather,p.y);
-            result*=lerp(.85h,1.09h,weather)*(1-damp*.29h);
+            // Runoff collects at the foot of the wall. Use the existing
+            // stretched grain for the tide line and vertical staining.
+            half stain=smoothstep(.49h,.72h,weather)*(.13h+.19h*damp);
+            result*=lerp(.85h,1.09h,weather)*(1-damp*.29h)-stain*half3(.84,.91,1);
+            result=lerp(result,dot(result,half3(.27,.62,.11)).xxx,.12h);
         }
     }
     return result;

@@ -28,6 +28,9 @@ namespace Haven
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-gardenQA")>=0){
+                yield return GardenFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-planningQA")>=0){
                 yield return PlanningFlight(Photo);
                 Application.Quit();yield break;

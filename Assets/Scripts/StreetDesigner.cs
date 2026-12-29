@@ -19,30 +19,104 @@ namespace Haven
 
     public sealed partial class Mayor
     {
-        bool streetPalette;
+        bool streetPalette,editLanes,copyLanes;
+        bool SamplingRoad=>editLanes&&copyLanes&&tool==1&&!singleItem;
+        static ushort LanesOf(in Tile t){
+            if(t.lanes!=0)return t.lanes;
+            if(t.design==Catalog.Pedestrian)return 0x1111;
+            if(t.design==Catalog.OneWay)return 0x1331;
+            if(t.design==5)return 0x4324;
+            if(t.design==4)return 0x3322;
+            if(t.layout==Streets.Trees)return 0x6326;
+            if(t.layout==Streets.Parking)return 0x5321;
+            return LaneLayout.Default;
+        }
+        void CopyLanes(){
+            if(hover<0||tiles[hover].kind!=Kind.Road||tiles[hover].mapped){
+                Notify("Select a city-built street");return;
+            }
+            var t=tiles[hover];
+            draftLanes=LanesOf(t);
+            if(Curves.Curved(t)){
+                Curves.PavementAxis(t,.5f,out _,out var tangent);
+                if((t.lanes!=0||t.design==Catalog.OneWay)&&Curves.LaneReverse(t,tangent))draftLanes=LaneLayout.Mirror(draftLanes);
+            }
+            copyLanes=false;resurface=true;anchor=-1;Preview();
+            Notify("Section copied   ·   Edit a lane and apply the upgrade");
+        }
+        ushort draftLanes=LaneLayout.Default;
+        int laneFocus=2;
+        static readonly string[] LaneLabels={"","Walk","Car ↓","Car ↑","Bike","Park","Trees"};
+        static readonly int[] LaneTones={0,0x4a6065,0x304250,0x304250,0x187362,0x4c5d73,0x466641};
+        void LaneEditor(float x,float y){
+            if(LotTab(R(x,y+89,86,31),"‹  Presets",false)){editLanes=copyLanes=false;Preview();return;}
+            Txt(R(x+89,y+89,137,31),"4 × 3 m   /   16 m",13,Pearl,true,1);
+            if(LotTab(R(x+229,y+89,117,31),copyLanes?"Cancel copy":"Copy street",copyLanes,"Read the lanes of an existing street")){
+                if(tool!=1)PickTool(1);
+                copyLanes=!copyLanes;Preview();
+            }
+            Fill(R(x,y+133,346,123),Recess,8);
+            for(int i=0;i<4;i++){
+                int k=LaneLayout.At(draftLanes,i);
+                var r=R(x+8+i*83,y+141,81,107);
+                Fill(r,Solid(LaneTones[k]),6);
+                bool on=i==laneFocus;
+                if(on||r.Contains(mouseUI))Outline(r,on?Mint:Pearl,6);
+                Txt(R(r.x,r.y+3,81,22),"0"+(i+1),12,on?Mint:Pearl,true,1);
+                string symbol=k==LaneLayout.Up?"↑":k==LaneLayout.Down?"↓":k==LaneLayout.Park?"P":k==LaneLayout.Bike?i==0?"↓":"↑":k==LaneLayout.Green?"●":"···";
+                Txt(R(r.x,r.y+21,81,53),symbol,28,White,true,1);
+                Txt(R(r.x,r.y+72,81,28),LaneLabels[k],14,White,true,1);
+                if(Action(r,"Select this strip to change its use"))laneFocus=i;
+            }
+            Txt(R(x,y+262,346,31),"LANE 0"+(laneFocus+1)+"    /    CHANGE USE",12,Gold,true);
+            for(int i=0;i<6;i++){
+                int kind=i+1;
+                var r=R(x+i%3*116,y+296+i/3*41,112,36);
+                if((kind==LaneLayout.Park||kind==LaneLayout.Bike)&&laneFocus!=0&&laneFocus!=3){
+                    Txt(r,LaneLabels[kind],14,Muted,false,1);continue;
+                }
+                if(Button(r,LaneLabels[kind],LaneLayout.At(draftLanes,laneFocus)==kind)){
+                    draftLanes=LaneLayout.Set(draftLanes,laneFocus,kind);Preview();
+                }
+            }
+            if(LotTab(R(x,y+385,109,33),"Mirror",false,"Reverse the section and travel directions")){draftLanes=LaneLayout.Mirror(draftLanes);laneFocus=3-laneFocus;Preview();}
+            if(LotTab(R(x+118,y+385,109,33),"Reset",false)){draftLanes=LaneLayout.Default;Preview();}
+            if(LotTab(R(x+236,y+385,110,33),"Four lanes",false)){draftLanes=0x3322;Preview();}
+            string warning=LaneLayout.Error(draftLanes);
+            int flow=LaneLayout.Flow(draftLanes);
+            Txt(R(x,y+424,346,29),warning??"↑  Along the stroke     ↓  Against the stroke",13,warning==null?Pearl:Rose,true,1);
+            Txt(R(x,y+454,346,33),$"{flow}% flow    ·    ${LaneLayout.Price(draftLanes)} / tile    ·    ${LaneLayout.Upkeep(draftLanes)} / mo",14,Mint,true,1);
+        }
         static readonly string[] StreetItems={"Auto","Trees","Parking","Benches","Lamps","Planters","Bike racks","Bins"};
         void StreetPalette(){
             float x=W-356,y=213;
             LotCard(R(x,y,334,432));
             x+=16;y+=12;
             Txt(R(x,y,254,30),"Street furniture",17,White,true);
-            if(Sym(R(x+270,y,30,30),24,"Close"))streetPalette=false;
-            Txt(R(x,y+38,306,24),"Use Upgrade to change an existing street.",13,Pearl);
+            if(Sym(R(x+270,y,30,30),24,"Close")){singleItem=streetPalette=false;Preview();return;}
+            if(LotTab(R(x,y+36,146,30),"Street edge",!singleItem)){singleItem=false;Preview();}
+            if(LotTab(R(x+154,y+36,146,30),"Place one",singleItem)){
+                if(tool!=1||resurface)PickTool(1);
+                singleItem=streetPalette=true;itemSlot=-1;Preview();
+            }
             for(byte i=0;i<StreetItems.Length;i++){
                 var r=R(x+(i%2)*154,y+73+(i/2)*68,148,61);
-                bool on=EdgeOptions&&edgeChoice==i;
+                bool on=singleItem?pickedItem==i:EdgeOptions&&edgeChoice==i;
+                if(singleItem&&i==Streets.Parking){Txt(r,"Parking uses lanes",12,Muted,false,1);continue;}
                 Fill(r,on?Selected:r.Contains(mouseUI)?Soft:Recess,8);
                 if(on)Outline(r,Mint,8);
                 if(i==0||i==Streets.Parking)Icon(i==0?1:42,r.x+32,r.center.y,25,Gold);
                 else if(Event.current.type==EventType.Repaint)
                     GUI.DrawTexture(R(r.x+4,r.y+3,56,55),cards.Furniture(i),ScaleMode.ScaleToFit,true);
-                Txt(R(r.x+61,r.y,85,61),StreetItems[i],13,on?Mint:White,true);
-                if(Action(r,"Apply to clear pavement on this street")){
+                Txt(R(r.x+61,r.y,85,61),singleItem?ItemNames[i]:StreetItems[i],13,on?Mint:White,true);
+                if(Action(r,singleItem?i==0?"Remove one placed item":ItemNames[i]+"   ·   "+Money(ItemCosts[i]):"Apply to clear pavement on this street")){
+                    if(singleItem){pickedItem=i;Preview();continue;}
+                    editLanes=false;
                     if(!EdgeOptions)design[1]=0;
                     edgeChoice=i;Preview();
                 }
             }
-            Txt(R(x,y+350,304,23),EdgeOptions?"Included in the street price.":"Choosing a finish sets a two-lane street.",13,Gold,true);
+            Txt(R(x,y+350,304,23),singleItem?"Click a sidewalk to confirm.":EdgeOptions?"Included in the street price.":"Choosing a finish sets a preset street.",13,Gold,true);
             Txt(R(x,y+378,305,22),"Stops and driveway openings stay clear.",13,Pearl);
         }
         // Plan view of one 16 m right of way. Controls select complete,
@@ -86,6 +160,25 @@ namespace Haven
             Txt(R(x,y+50,346,22),$"{Size} m wide   ·   {Catalog.RoadSpeed(d)} km/h   ·   ${Catalog.RoadCost(d)} / tile   ·   ${Catalog.FullUpkeep(Choice())} / mo",13,Pearl,true,1);
         }
 
+        void PreviewLanePlan(){
+            var road=Choice();
+            if(tool==CurveTool){
+                if(bend<0||firstPoint<0||brush.Count<2)return;
+                road.curveA=firstPoint;road.curveC=bend;road.curveB=hover;road.curveTo=1;
+                // This is the full stroke, including both tangents. Use a
+                // preview-only heading so a long bend keeps the same left edge.
+                view.LanePlan(road,brush,null,LaneLayout.Backwards(draftLanes),pinInk);
+                return;
+            }
+            if(!resurface){
+                if(roadStroke.Count<2)return;
+                upgrades.Clear();
+                for(int k=0;k<roadStroke.Count;k++){
+                    road.turns=RoadTurns(roadStroke,k);upgrades[roadStroke[k]]=road;
+                }
+            }
+            view.LanePlan(road,brush,upgrades,false,pinInk);
+        }
         struct StreetQuote
         {
             internal int count,metres,upkeep,bridges,lost,gained,drives,stops;
@@ -120,6 +213,11 @@ namespace Haven
             var q=streetQuote;
             Fill(R(x,y,346,80),Recess,8);
             x+=11;y+=4;
+            if(SamplingRoad){
+                Txt(R(x,y,325,32),"Click the street to copy its lanes",15,Mint,true);
+                Txt(R(x,y+33,325,28),"This leaves the original street unchanged.",13,Pearl);
+                return;
+            }
             if(q.count==0||problem!=null){
                 Txt(R(x,y,325,24),problem??(tool==CurveTool?CurveHint:resurface?"Choose a street to upgrade":"Drag to measure a new street"),14,problem==null?Mint:Rose,true);
                 Txt(R(x,y+25,326,21),resurface?"Gold marks lost parking on upgraded roads.":"Click a lane above to change the profile.",13,White);

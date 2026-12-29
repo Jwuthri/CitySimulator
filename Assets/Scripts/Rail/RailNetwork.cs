@@ -182,6 +182,7 @@ namespace Haven
             var line=Lines[index];
             if(IsStation(index,tile))return null;
             if(!Suitable(tile))return "Choose a street on dry land";
+            if(tiles[tile].furniture!=0)return "Move the individual sidewalk items first";
             if(line.Broken)return "Repair the missing street or remove the station";
             if(line.stops.Length>=MaxStops)return "This line has 16 stations";
             var point=Point(tile);

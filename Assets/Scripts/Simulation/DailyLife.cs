@@ -76,7 +76,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<ushort> Route;
         public NativeArray<Network> Networks;
-        public NativeArray<int> Employers, Counters, HiringLimits, Pending;
+        public NativeArray<int> Employers, Counters, HiringLimits, Pending, Offers;
         [ReadOnly] public NativeArray<int> Buildings;
         public int OldCount, Day, Size;
         public bool Outreach;
@@ -185,6 +185,21 @@ namespace Haven
                     // find a new contract, including on a fixed municipal grid.
                     if((uint)c.Work<(uint)Map.Length && HiringLimits[c.Work]==-1 &&
                         c.Age>=18 && c.Age<65 && Closed(c.Work))c.Career.SearchDay=Day+2;
+                    c.RegionalJob=0;
+                    if(Offers.Length>0 && c.Age>=18 && c.Age<65 && c.Id%12==0 &&
+                        c.ClinicAddress==0 && (c.Work<0 || Catalog.Business(Map[c.Work].kind))){
+                        int head=Offers[home];
+                        if(head!=0 && Offers[head]!=0){
+                            int offer=Offers[head];
+                            c.RegionalJob=Offers[offer];
+                            c.StartMinute=Offers[offer+2];c.EndMinute=Offers[offer+3];
+                            Offers[head]=Offers[offer+1];
+                            if(Stable&&c.Work>=0){
+                                var job=Map[c.Work];job.people--;Map[c.Work]=job;
+                            }
+                            c.Work=-1;
+                        }
+                    }
                     if (Stable)
                     {
                         if (c.Work >= 0 && (c.Age >= 65 || HiringLimits[c.Work] < 0))
@@ -205,7 +220,7 @@ namespace Haven
                     // without fetching an entire plan. Preserve resident order.
                     if(c.Age>=6 && c.Age<18 || c.Work>=0 && Map[c.Work].kind==Kind.Clinic)
                         Pending[pending++]=~count;
-                    else if(c.Work<0 && c.Age>=18 && c.Age<65 && Day>=c.Career.SearchDay &&
+                    else if(c.RegionalJob==0 && c.Work<0 && c.Age>=18 && c.Age<65 && Day>=c.Career.SearchDay &&
                         !(c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)))
                         Pending[pending++]=count;
                     Plans[count++] = c;
@@ -286,26 +301,57 @@ namespace Haven
         {
             for(int j=0;j<Counters[4];j++){
                 int id=Buildings[j];
-                Tile lot=Map[id];lot.coverage=default;Map[id]=lot;
+                Tile lot=Map[id];lot.coverage=default;lot.collectionStop=lot.cleared=0;Map[id]=lot;
             }
             for(int j=0;j<Counters[4];j++){
                 int id=Buildings[j];
                 Tile station=Map[id];
                 if(!Catalog.Response(station.kind))continue;
                 int left=Catalog.ReadyCapacity(station);
-                int channel=station.kind-Kind.Waste;
+                int channel=station.kind-Kind.Waste,stops=0;
                 var ring=new ServiceRing(Size,id,station,Outreach);
                 while(left>0&&ring.Next(out int target)){
                     Tile lot=Map[target];
                     if(lot.group!=station.group)continue;
                     int take=math.min(left,Catalog.ServiceDemand(lot,station.kind)-lot.coverage[channel]);
                     if(take<=0)continue;
+                    if(channel==0&&(Day+target)%++stops==0)station.collectionStop=target+1;
                     lot.coverage[channel]+=take;
                     station.coverage[channel]+=take;
                     Map[target]=lot;
                     left-=take;
                 }
                 Map[id]=station;
+            }
+            if(!Advance)return;
+            // Clear missed collections only after today's households and
+            // employers have had first claim on every available station.
+            for(int j=0;j<Counters[4];j++){
+                int id=Buildings[j];
+                Tile station=Map[id];
+                if(station.kind!=Kind.Waste)continue;
+                int left=Catalog.ReadyCapacity(station)-station.coverage.x;
+                var ring=new ServiceRing(Size,id,station,Outreach);
+                while(left>0&&ring.Next(out int target)){
+                    Tile lot=Map[target];
+                    if(lot.group!=station.group||lot.refuse<=0||!Grid.Zoned(lot.kind)||lot.build!=0)continue;
+                    int take=math.min(left,lot.refuse);
+                    lot.refuse-=take;Map[target]=lot;
+                    station.cleared+=take;left-=take;
+                    if(station.collectionStop==0)station.collectionStop=target+1;
+                }
+                station.processed=station.coverage.x+station.cleared;
+                if(Catalog.Landfill(station))station.refuse+=station.processed;
+                Map[id]=station;
+            }
+            for(int j=0;j<Counters[4];j++){
+                int id=Buildings[j];
+                Tile lot=Map[id];
+                if(!Grid.Zoned(lot.kind))continue;
+                int missed=Catalog.ServiceDemand(lot,Kind.Waste)-lot.coverage.x;
+                if(missed<=0)continue;
+                lot.refuse=math.min(100000000,lot.refuse+missed);
+                Map[id]=lot;
             }
         }
         public bool TransitPass;
@@ -388,7 +434,7 @@ namespace Haven
                 // On a fixed municipal grid keep unchanged itineraries. Birthdays,
                 // graduations, vacancies, and retirement still update every day.
                 bool unchanged = Stable && resident.Person.Id == incoming.Id &&
-                    resident.Person.School == incoming.School && resident.Person.Work == incoming.Work && resident.Person.Age == incoming.Age;
+                    resident.Person.School == incoming.School && resident.Person.Work == incoming.Work && resident.Person.RegionalJob==incoming.RegionalJob && resident.Person.Age == incoming.Age;
                 if (resident.Person.Id != incoming.Id || resident.Person.Home != incoming.Home || incoming.ClinicAddress>0 || resident.Person.ClinicAddress>0 || incoming.Work>=0 && Map[incoming.Work].kind==Kind.Clinic){
                     resident.Person = incoming;
                     unchanged=false;
@@ -397,6 +443,10 @@ namespace Haven
                 resident.Person.Career=incoming.Career;
                 resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;
+                resident.Person.RegionalJob=incoming.RegionalJob;
+                if(incoming.RegionalJob!=0){
+                    resident.Person.StartMinute=incoming.StartMinute;resident.Person.EndMinute=incoming.EndMinute;
+                }
                 resident.Person.Age = incoming.Age;
                 if (unchanged && Sites[incoming.Home].ClinicAddress == 0) UpdateNeeds(ref resident.Person);
                 else PlanDay(ref resident.Person,ref resident.Transfer);
@@ -422,15 +472,15 @@ namespace Haven
             c.IncomeTier = home.income > 0 ? home.income : home.rules.Tier(seed >> 4);
 
             // Ticketed venues are scheduled separately from drop-in parks.
-            c.Park = site.ParkId>=0&&Catalog.Venue(Map[site.ParkId])?-1:site.ParkId;
+            c.Park = c.RegionalJob!=0||site.ParkId>=0&&Catalog.Venue(Map[site.ParkId])?-1:site.ParkId;
             c.Employer = c.Work < 0 ? Kind.Empty : Catalog.Mixed(Map[c.Work]) ? Kind.Shops : Map[c.Work].kind;
-            c.StartMinute = c.Work >= 0 ? (c.Employer == Kind.Industry ? 390 : 480) + (int)(seed % 8) * 15 :
+            if(c.RegionalJob==0)c.StartMinute = c.Work >= 0 ? (c.Employer == Kind.Industry ? 390 : 480) + (int)(seed % 8) * 15 :
                             c.School >= 0 ? 485 + (int)(seed % 3) * 10 : 570 + (int)(seed % 26) * 15;
             if (c.Employer == Kind.Clinic) c.StartMinute = c.Shift*480;
             else if(c.Work>=0 && c.Career.Schedule>0)
                 c.StartMinute=c.Career.Schedule==1?360:c.Career.Schedule==2?480:720;
             c.ShiftStart = c.StartMinute;
-            c.EndMinute = c.StartMinute + (c.Work >= 0 ? 480 : c.School >= 0 ? 380 : 45 + (int)(seed % 75));
+            if(c.RegionalJob==0)c.EndMinute = c.StartMinute + (c.Work >= 0 ? 480 : c.School >= 0 ? 380 : 45 + (int)(seed % 75));
             c.Line = c.Board = c.Alight = -1;
             c.AtlasRail = false;
             c.RailFrom = c.RailTo = 0;
@@ -450,7 +500,7 @@ namespace Haven
                 Acuity priority=chance<(c.Age>=65?14:4)?Acuity.Critical:
                     chance<(c.Age>=65?55:18)?Acuity.Urgent:
                     c.Age>=18 && c.Work<0 && chance<190?Acuity.Routine:Acuity.None;
-                if(site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
+                if(c.RegionalJob==0 && site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
                     c.ClinicAddress=site.ClinicAddress;
                     int blocks=Journey.Distance(c.Home,c.ClinicLot,Size,Sites,Route);
                     int travel=math.min(90,4+blocks*(45+home.traffic)/100);

@@ -16,6 +16,7 @@ namespace Haven
             ClinicVisits();
             BridgeCoverage();
             FirstNeighborhood();
+            FrontageChecks.Run();
             ResidentsAndBuses();
             Construction();
             MunicipalGrid();
@@ -250,7 +251,7 @@ namespace Haven
             int Index(int x, int y) => x + n * y;
             var map = new Tile[n * n];
             for (int x = 1; x < n - 1; x++) map[Index(x, 6)].kind = Kind.Road;
-            int span = Index(6, 6), home = Index(9, 4);
+            int span = Index(6, 6), home = Index(9, 5);
             map[span] = new Tile { land = Land.Sea };
             map[Index(1, 5)].kind = Kind.Power;
             map[Index(2, 5)].kind = Kind.Water;
@@ -285,9 +286,13 @@ namespace Haven
             map[3 * n + 3].kind = Kind.Water;
             using var sim = new CitySim(map, n);
             Check(sim.Stats.Population == 0, "Empty zoning started occupied.");
+            Check(sim.Frontage(6*n+5)==5*n+5&&sim.Frontage(7*n+5)<0&&
+                sim.WaitingOn(7*n+5,out _)==Permit.Road,"A rear zone borrowed a neighbor's street");
             for (int day = 0; day < 30; day++) sim.Step();
             var s = sim.Stats;
             Check(s.Population > 0 && s.Employed > 0 && s.Net > 0, "First neighborhood failed to grow.");
+            for(int x=1;x<=20;x++)Check(!map[7*n+x].connected&&map[7*n+x].level==0&&map[7*n+x].build==0,
+                "A rear zone started building before it had a street");
             Check(s.PopulationChange == s.Population, "First monthly census is incorrect.");
             Check(s.Traffic > 0 && s.Pollution > 0, "Traffic or factory emissions missing.");
             sim.State.Tax = 20;
@@ -372,6 +377,14 @@ namespace Haven
             Check(sim.Stats.PowerCapacity == Catalog.Supply(map[power]), "Completed power plant capacity mismatch.");
             for (int i = 0; i < 60 && map[home].level == 0; i++) sim.Step();
             Check(map[home].build == Catalog.Duration(map[home]), "Construction did not start at the catalog duration.");
+            int days = map[home].build;
+            map[home-n] = default;
+            sim.Refresh();
+            sim.Step();
+            Check(!map[home].connected && map[home].build == days, "Housing progressed after losing its street.");
+            map[home-n].kind = Kind.Road;
+            sim.Refresh();
+            Check(sim.Frontage(home) == home-n, "Housing did not regain access after road repair.");
             while (map[home].build > 0)
             {
                 Check(map[home].people == 0, "Unfinished housing is occupied.");

@@ -23,7 +23,7 @@ namespace Haven
 
         public static bool HasDrivewayCar(Tile tile,int seed)
         {
-            return !CustomModel(tile) && tile.kind==Kind.Homes && tile.build==0 && tile.level>0 && !Catalog.Mixed(tile)
+            return !HomeFronts.Rear(tile) && !CustomModel(tile) && tile.kind==Kind.Homes && tile.build==0 && tile.level>0 && !Catalog.Mixed(tile)
                 && Lot.HasDrivewayCar(ModelLevel(tile),seed);
         }
 
@@ -53,7 +53,7 @@ namespace Haven
             }
             switch (tile.kind)
             {
-                case Kind.Homes:    lot.Housing(); break;
+                case Kind.Homes:    lot.Housing(!HomeFronts.Rear(tile)); break;
                 case Kind.Shops:    lot.Commerce(); break;
                 case Kind.Industry: lot.Works(); break;
                 case Kind.Park:     lot.Garden(); break;

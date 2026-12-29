@@ -24,13 +24,12 @@ namespace Haven
 
         // Choose once per address, independently of the camera, day and wing.
         internal string KitName(Tile t,int floors){
-            // A swatch is a material edit. Only authored window geometry and
-            // integral cottage roofs require the procedural building instead.
-            if(!CityKits.Active||t.build!=0||t.mapped||(t.style.bands&63)!=0||Catalog.Mixed(t)||
-                (t.kind==Kind.Homes&&floors<=2&&t.style.roof!=RoofStyle.Auto)||
+            // Finishes modify the selected shell, never the address lottery.
+            if(!CityKits.Active||t.build!=0||t.mapped||Catalog.Mixed(t)||
                 Architecture.RegionalHome(t,Bay.World))return null;
             if(t.kind==Kind.Police)return "Police SetA";
-            if(t.kind==Kind.Waste)return t.design==1?"Depot SetA":"Recycling SetA";
+            if(Catalog.Depot(t))return "Depot SetA";
+            if(t.kind==Kind.Waste)return t.design==1?null:t.design==4?"Landfill SetA":"Recycling SetA";
             if(t.kind==Kind.School){
                 if(t.design==5)return School[4];
                 int upper=t.design==3||t.design==2||t.design==0&&Pick(1192,2)==1?2:0;
@@ -60,49 +59,99 @@ namespace Haven
             var kit=CityKits.Find("building/"+name);
             if(kit==null)return false;
             bool house=t.kind==Kind.Homes&&floors<=2;
-            bool replaceRoof=!house&&t.style.roof!=RoofStyle.Auto;
+            bool replaceRoof=t.style.roof!=RoofStyle.Auto;
+            bool windows=(t.style.bands&63)!=0;
             var plasterTint=t.style.wall==0?Geo.C(0xffffff):Skin(t);
             var trimTint=t.style.trim==0?Geo.C(0xffffff):Frame(t);
-            bool service=Catalog.Response(t.kind)||Architecture.Civic(t)||t.kind==Kind.Water||t.kind==Kind.Power;
+            if(t.distress>=15){
+                float wear=Min(5,t.distress/15)*.078f;
+                if(t.style.wall==0)plasterTint=Color32.Lerp(plasterTint,Geo.C(0x837867),wear);
+                if(t.style.trim==0)trimTint=Color32.Lerp(trimTint,Geo.C(0x665040),wear);
+            }
+            bool service=Catalog.Depot(t)||Catalog.Response(t.kind)||Architecture.Civic(t)||t.kind==Kind.Water||t.kind==Kind.Power;
             float unit=house?4.85f:t.kind==Kind.School?3.5f:name.Contains("HighRise")?12:
                 name.StartsWith("AR ")||name.StartsWith("BR ")?5:6;
             int nx=house?3:Clamp(RoundToInt(w/6),2,12),nz=Clamp(RoundToInt(d/6),2,12);
+            if(!service&&(w<7.5f||d<7.5f)){
+                if(w<d)nx=1;else nz=1;
+            }
+            // Repeat facade bays on wide, measured houses instead of stretching
+            // the three-piece cottage across the whole frontage.
+            if(house&&t.parcel.Active&&nx>1)nx=Clamp(RoundToInt(w/5.2f),3,12);
             int rows=house?1:Max(1,RoundToInt(floors*pitch/unit));
             int gate=Clamp(FloorToInt((.5f+entry/w)*nx),0,nx-1);
             var savedOrigin=g.origin;
             var savedScale=g.scale;
             g.origin=g.WorldPoint(V(x,.046f,z));
             float sy=house?(floors==1?1:1.28f):floors*pitch/(unit*rows);
+            const float eaves=3.18f;
+            if(house&&replaceRoof)sy=floors*pitch/eaves;
             g.scale=Vector3.Scale(savedScale,V(w/(6*nx),sy,d/(6*nz)));
             // Full blocks may have open undersides and unenclosed shafts.
             g.Box(0,.005f,0,nx*6,.13f,nz*6,Concrete);
+            bool retail=name.StartsWith("AR ")||name.StartsWith("BR ");
+            bool shopOrWorks=retail||t.kind==Kind.Industry;
+            bool stepped=!house&&!service&&!replaceRoof&&!windows&&t.style.trim==0&&rows>=4&&Min(nx,nz)>=4;
             int roof=service?3:6+Pick(1188,2);
-            int ground=service?0:Pick(1189,2);
-            int upper=service?1:2+Pick(1190,2);
-            for(int i=0;i<nx;i++)for(int k=0;k<nz;k++){
-                bool left=i==0,right=i==nx-1,front=k==0,back=k==nz-1;
-                bool corner=(left||right)&&(front||back);
-                int shape=corner?1:left||right||front||back?3:4;
-                int angle=corner?(left?(front?-90:0):(front?180:90)):left?0:right?180:front?-90:90;
-                bool entrance=front&&door&&i==gate;
-                for(int j=0;j<rows+(house||replaceRoof?0:1);j++){
-                    if(!house&&shape==4&&j<rows)continue;
+            int ground=service?0:Pick(1189,shopOrWorks?4:2);
+            int upper=service?1:(shopOrWorks?4:2)+Pick(1190,2);
+            int alternate=!service&&!shopOrWorks&&Pick(1219,2)==1?4+Pick(1220,2):upper;
+            for(int j=0;j<=rows;j++){
+                bool top=j==rows;
+                bool landfill=t.kind==Kind.Waste&&t.design==4;
+                if(landfill&&j>0)break;
+                if(top&&(house||replaceRoof))break;
+                // Round the setbacks to whole bays. The first two storeys
+                // remain continuous with the entrance and shop frontage.
+                int pad=stepped?Min((Min(nx,nz)-2)/2,j>=6&&rows>=8?2:j>=2?1:0):0;
+                bool startStep=stepped&&!top&&(j==2||j==6&&pad==2);
+                if(startStep){
+                    float bw=6*(nx-2*pad+2),bd=6*(nz-2*pad+2);
+                    g.Box(0,j*unit-.06f,0,bw,.17f,bd,Stone);
+                    g.Box(0,j*unit+.05f,0,bw-.35f,.09f,bd-.35f,Lead);
+                    for(int sign=-1;sign<=1;sign+=2){
+                        g.Box(sign*(bw/2-.1f),j*unit+.34f,0,.16f,.7f,bd,Stone);
+                        g.Box(0,j*unit+.34f,sign*(bd/2-.1f),bw,.7f,.16f,Stone);
+                    }
+                }
+                for(int i=pad;i<nx-pad;i++)for(int k=pad;k<nz-pad;k++){
+                    bool left=i==pad,right=i==nx-pad-1,front=k==pad,back=k==nz-pad-1;
+                    int mask=(left?1:0)|(right?2:0)|(front?4:0)|(back?8:0);
+                    int shape=BayShape(mask,out int angle);
+                    bool entrance=j==0&&front&&door&&i==gate;
+                    if(!house&&!landfill&&shape==4&&!top)continue;
                     int set;
-                    if(house)set=entrance?(corner?(left?4:5):4+Pick(1194,2)):Pick(1200+i*17+k,4);
-                    else if(j==rows)set=roof;
-                    else if(j==0)set=service&&entrance?2:ground;
+                    if(house)set=entrance?(shape==1?(left?4:5):4+Pick(1194,2)):Pick(1200+i*17+k,4);
+                    else if(top)set=roof;
+                    else if(j==0)set=service&&entrance&&!landfill?2:ground;
                     else if(!service&&j==rows-1&&rows>=3)set=4+Pick(1195,2);
-                    else set=upper;
-                    var part=kit.Get(Slots[set*5+shape],g.low);
+                    else set=j%2==0?alternate:upper;
+                    string slot=Slots[set*5+shape];
+                    var part=kit.Get(slot,g.low);
+                    if(part==null||part.triangles.Length<6){
+                        // An export can contain a one-triangle placeholder.
+                        slot=Slots[(top?roof:service?Min(1,j):0)*5+shape];
+                        part=kit.Get(slot);
+                    }
                     if(part==null)continue;
                     g.buildingKit??=name;
-                    g.KitPart(part,V((i-(nx-1)*.5f)*6,j*unit,(k-(nz-1)*.5f)*6),Vector3.one,angle,
-                        paint:j==rows?trimTint:plasterTint,cellLimit:house?.82f:.48f);
+                    var center=V((i-(nx-1)*.5f)*6,j*unit,(k-(nz-1)*.5f)*6);
+                    g.KitPart(part,center,Vector3.one,angle,
+                        paint:top?trimTint:plasterTint,cellLimit:windows&&!top?.045f:house?.82f:.48f,
+                        eaves:house&&replaceRoof?eaves:0);
+                    if(!replaceRoof||!top)
+                        if(kit.sockets.TryGetValue(slot,out var sockets))
+                            Attach(sockets,center,angle,top||house&&!replaceRoof,!windows,entrance,2491+i*41+k*73+j*37);
                 }
             }
             g.origin=savedOrigin;g.scale=savedScale;
-            if(replaceRoof)StyledRoof(t,x,z,w,d,.046f+floors*pitch,Skin(t),Frame(t));
-            if(t.style.trim!=0){
+            if(replaceRoof){
+                float deck=.046f+floors*pitch;
+                B(x,deck-.035f,z,w+.12f,.15f,d+.12f,Frame(t));
+                StyledRoof(t,x,z,w,d,deck,Skin(t),Frame(t));
+            }
+            if(windows)ModuleWindows(t,x,z,w,d,floors,house&&!replaceRoof?eaves*sy/floors:pitch,door,entry);
+            if(t.style.trim!=0&&t.style.ground==Facade.Auto){
                 // Keep entrances and glazing clear. Trim follows the actual
                 // module seam, even when multiple storeys share a mesh.
                 float lintel=house?2.68f*sy:Min(unit*sy-.22f,3.23f);
@@ -113,6 +162,34 @@ namespace Haven
                 }
             }
             return true;
+        }
+
+        // Imported meshes can span several storeys. Reface just the selected
+        // floors, using the same entry axis as the unmodified module.
+        void ModuleWindows(Tile t,float x,float z,float w,float d,int floors,float pitch,bool door,float entry){
+            var o=V(x,0,z);var trim=Frame(t);var skin=Skin(t);var lot=this;
+            for(int j=0;j<floors;j++){
+                var finish=t.style.Floor(j,floors);
+                if(finish==Facade.Auto)continue;
+                float bottom=.046f+j*pitch;
+                for(int f=0;f<4;f++){
+                    float half=((f&1)==0?w:d)*.5f;
+                    float radius=((f&1)==0?d:w)*.5f+.12f;
+                    void Run(float lo,float hi){
+                        if(hi-lo<.2f)return;
+                        lot.Trim(o,f,(lo+hi)*.5f,bottom+pitch*.5f,radius-.07f,hi-lo,pitch,.14f,skin);
+                    }
+                    float gate=Min(1.53f,w*.19f);
+                    bool main=f==0&&j==0&&door;
+                    float l=main?Max(-half,entry-gate):half,r=Min(half,entry+gate);
+                    Run(-half,l);
+                    StyledFloor(finish,o,f,radius,-half,l,bottom,pitch,237+j*71+f*13,trim);
+                    if(main){
+                        Run(r,half);
+                        StyledFloor(finish,o,f,radius,r,half,bottom,pitch,283,trim);
+                    }
+                }
+            }
         }
 
         internal void ParkService(int id,float x,float z,float angle){

@@ -47,7 +47,8 @@ namespace Haven
                 for(int j=0;j<line.Fleet;j++){
                     var p=line.poses[j];
                     index.Add(new StreetActor{Kind=StreetKind.Bus,Key=i*BusNetwork.MaxFleet+j,
-                        Position=p.position,Forward=p.forward,Speed=p.speed},p.speed);
+                        Position=p.position,Forward=p.forward,Speed=p.speed,Hold=p.hold},p.speed);
+                    buses.ReserveTurn(index,line,p);
                 }
             }
         }
@@ -68,7 +69,8 @@ namespace Haven
         const int Stride=Buckets+1;
         NativeList<int> activity=new NativeList<int>(512,Allocator.Persistent);
         NativeArray<int> offsets=new NativeArray<int>(Stride,Allocator.Persistent);
-        NativeArray<int> prior=new NativeArray<int>(Services*Stride+1,Allocator.Persistent);
+        NativeArray<int> prior=new NativeArray<int>(Services*Stride+1+Services,Allocator.Persistent);
+        internal readonly int[] unassignedLine=new int[Services];
         NativeArray<Ticket> tickets;
         int revision=-1,topology=-1,total;
         float now=-1;
@@ -247,7 +249,11 @@ namespace Haven
                 for(int i=0;i<prior.Length;i++)prior[i]=0;
                 for(int i=0;i<tickets.Length;i++){
                     var t=tickets[i];
-                    if(t.seat<0){prior[Services*Stride]++;windows[i]=1;continue;}
+                    if(t.seat<0){
+                        prior[Services*Stride]++;
+                        if((uint)t.network<Services)prior[Services*Stride+1+t.network]++;
+                        windows[i]=1;continue;
+                    }
                     prior[t.network*Stride+Bucket(t.aboard)+1]++;
                     var line=lines[t.network];
                     // The reservation bitmap fills in order. Number the physical
@@ -317,6 +323,7 @@ namespace Haven
             total=booked.Length;
             tickets=booked.AsArray();
             Unassigned=prior[Services*Stride];
+            for(int i=0;i<Services;i++)unassignedLine[i]=prior[Services*Stride+1+i];
         }
 
         // Called only after the last traffic submission. The old vehicle and
@@ -353,6 +360,7 @@ namespace Haven
             }
             if(sim.Revision==revision&&topology==routes)return;
             topology=routes;revision=sim.Revision;now=-1;total=Unassigned=0;
+            Array.Clear(unassignedLine,0,Services);
             int size=0,fleet=0;
             calls.Clear();runArrivals.Clear();
             buses.Timetables(lines,busFlow);

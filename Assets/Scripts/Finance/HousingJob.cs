@@ -93,6 +93,8 @@ namespace Haven
                             h.Missed=account.Missed;
                             h.AgreedRent=account.AgreedRent;
                             h.MonthsLeft=account.MonthsLeft;
+                            h.PriorAssets=Settle?account.NetAssets:account.PriorAssets;
+                            h.AssetHistory=Settle?(byte)1:account.AssetHistory;
                             retained=true;
                         }
                     }
@@ -215,7 +217,7 @@ namespace Haven
                 int tier=person.IncomeTier;
                 bool child=person.Age<18;
                 if(!child) adults++;
-                if(person.Work>=0)
+                if(person.Work>=0||person.RegionalJob!=0)
                 {
                     int salary=person.Salary;
                     h.Workers++;

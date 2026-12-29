@@ -40,6 +40,8 @@ namespace Haven
         // describe this snapshot, before the proposed tenants move in.
         internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front){
             var access=plan.parcel.Active?sites[plan.parcel.street]:SiteAccess(box);
+            if(plan.kind==Kind.Homes&&!plan.parcel.Active&&!plan.mapped&&access.Depth!=1)
+                access=new Site{Front=-1};
             front=plan.parcel.Active?plan.parcel.street:access.Front;
             var district=networks[access.Group];
             plan.connected=access.Group!=0;

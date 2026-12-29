@@ -48,6 +48,12 @@ namespace Haven
             return (int)((hash>>8)%(uint)n);
         }
 
+        internal static int Demand(float hour,float density){
+            float peak=Clamp01(1-Min(Abs(hour-8),Abs(hour-17.4f))*.56f);
+            float day=Clamp01(Min(hour-4.5f,23-hour)*.6f);
+            return Min(Limit,CeilToInt((23+day*67+peak*65)*density));
+        }
+
         void GridRoute(Trip trip,int cell,int heading)
         {
             int incoming=heading;
@@ -55,16 +61,16 @@ namespace Haven
                 int mask=Streets.Links(tiles,cell%N,cell/N);
                 int exits=mask&~(1<<(incoming^2));
                 for(int d=0;d<4;d++)
-                    if((exits&(1<<d))!=0&&!Catalog.CanDrive(tiles[cell],tiles[cell+Delta[d]],d))exits&=~(1<<d);
+                    if((exits&(1<<d))!=0&&(!Catalog.CanDrive(tiles[cell],tiles[cell+Delta[d]],d)||!TurnRules.Allowed(tiles[cell],incoming,d)))exits&=~(1<<d);
                 if(exits==0)break;
                 int turn=incoming;
                 if((exits&(1<<incoming))==0 || RandomInt(100)<25){
                     turn=RandomInt(4);
                     while((exits&(1<<turn))==0)turn=(turn+1)&3;
                 }
-                int steps=turn==incoming&&!Curves.Curved(tiles[cell])&&tiles[cell].Median==0?1:8;
+                int steps=turn==incoming&&!Curves.Curved(tiles[cell])&&tiles[cell].Median==0&&tiles[cell].lanes==0?1:8;
                 for(int j=i==0?0:1;j<=steps;j++){
-                    Curves.Sample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _);
+                    Curves.Sample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _,false,sequence);
                     trip.Point(point);
                 }
                 cell+=Delta[turn];incoming=turn;
@@ -118,9 +124,7 @@ namespace Haven
             }
             bool initial=seeding>0;
             if(!initial&&!running)return;
-            float peak=Clamp01(1-Min(Abs(hour-8),Abs(hour-17.4f))*.56f);
-            float day=Clamp01(Min(hour-4.5f,23-hour)*.6f);
-            int demand=Min(Limit,CeilToInt((23+day*67+peak*65)*Clamp01(population/1350f)));
+            int demand=Demand(hour,Clamp01(population/1350f));
             if(active>=demand)seeding=0;
             int tries=initial?75:10;
             int built=0;

@@ -27,7 +27,7 @@ namespace Haven
             internal Vector2 point;
             internal string name;
             internal bool city;
-            internal int tile,homes,jobs,leaving,visiting,boardings,starts,ends,plannedHomes=-1,plannedJobs;
+            internal int tile,homes,jobs,leaving,visiting,boardings,starts,ends;
             internal int concourse=-1;
             internal readonly List<Leg> visits=new List<Leg>();
             internal uint mask;
@@ -64,7 +64,7 @@ namespace Haven
         internal struct Booking
         {
             internal Leg[] legs;
-            internal int home,work,count;
+            internal int home,work,count,first;
         }
         internal sealed class Line
         {
@@ -86,7 +86,7 @@ namespace Haven
         internal ParisRegion(CitySim sim,MetroNetwork network){
             this.sim=sim;
             using var file=new BinaryReader(new MemoryStream(File.ReadAllBytes(
-                Path.Combine(Application.streamingAssetsPath,"Regions","ParisRegion.bin"))));
+                System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","ParisRegion.bin"))));
             if(file.ReadInt32()!=0x50525331)throw new InvalidDataException("Paris region version");
             hubs=new Hub[file.ReadInt32()];
             trains=new Train[file.ReadInt32()];
@@ -181,60 +181,42 @@ namespace Haven
             sim.Refresh();
             return true;
         }
-        void Catchments(){
-            for(int i=0;i<hubs.Length;i++){
-                var h=hubs[i];
-                int supply=120+Min(900,h.departures.Count*3);
-                h.homes=h.city?0:supply+(Levels(i)%10)*Block;
-                h.jobs=h.city?0:supply*2/3+(Levels(i)/10)*Block;
-            }
-            for(int i=0;i<district.Length;i++){
-                if(district[i]==0)continue;
-                var h=hubs[district[i]-1];
-                var t=sim.Tiles[i];
-                if(t.kind==Kind.Homes){h.homes+=t.people;h.jobs+=t.jobs;}
-                else if(Catalog.Business(t.kind))h.jobs+=t.people;
-            }
-            // Only a share of central addresses generate cross-boundary travel.
-            foreach(var h in hubs)if(h.city){h.homes/=4;h.jobs/=3;}
-        }
         void Reserve(){
-            Catchments();
-            bool changed=false;
-            foreach(var h in hubs)changed|=h.homes!=h.plannedHomes||h.jobs!=h.plannedJobs;
-            if(!changed)return;
-            foreach(var h in hubs){
-                h.plannedHomes=h.homes;h.plannedJobs=h.jobs;
-                h.visiting=h.leaving=h.boardings=0;
-            }
+            foreach(var h in hubs)h.visiting=h.leaving=h.boardings=0;
             inbound=outbound=outer=changes=0;
             foreach(var l in lines)l.boardings=0;
             foreach(var t in trains){
                 t.manifest.Clear();
                 for(int j=0;j<t.calls.Length;j++)t.calls[j].board=t.calls[j].exit=t.calls[j].load=0;
             }
-            for(int i=0;i<bookings.Length;i++){
+            for(int pass=0;pass<2;pass++)for(int i=0;i<bookings.Length;i++){
                 ref Booking b=ref bookings[i];
                 var home=hubs[b.home];var work=hubs[b.work];
+                if(home.city!=(pass==0))continue;
                 b.count=0;
+                if(home.city&&accepted[i]<0)continue;
                 // Spread demand across the service day before filling surplus seats.
                 int target=Min(home.homes/home.starts,work.jobs/work.ends);
                 int depart=Start(b.legs[0]);
                 int group=Min(10+i%18,Max(1,target+1)*(depart>=21600&&depart<34200?2:1));
-                int n=Min(group,Min(home.homes-home.leaving,work.jobs-work.visiting));
+                var residents=areas[b.home].adults;var jobs=areas[b.work].posts;
+                int supply=home.city?residents.Count:(residents.Count+1)/2;
+                int openings=work.city?jobs.Count:(jobs.Count+1)/2;
+                int n=home.city?1:Min(group,Min(supply-home.leaving,openings-work.visiting));
                 if(n<=0)continue;
                 foreach(var leg in b.legs){
                     var t=trains[leg.train];
                     for(int j=leg.from;j<leg.to;j++)n=Min(n,t.Capacity-t.calls[j].load);
                 }
                 if(n<=0)continue;
-                b.count=n;
+                b.first=riders.Count;b.count=n;
+                for(int k=0;k<n;k++)Hire(home.city?accepted[i]:residents[home.leaving+k],jobs[work.visiting+k],i);
                 home.leaving+=n;work.visiting+=n;
                 if(home.city)outbound+=n;else if(work.city)inbound+=n;else outer+=n;
                 if(b.legs.Length>2)changes+=n;
                 foreach(var leg in b.legs){
                     var t=trains[leg.train];
-                    t.manifest.Add(i);
+                    for(int k=0;k<n;k++)t.manifest.Add(riders[b.first+k]);
                     lines[t.line].boardings+=n;
                     hubs[Origin(leg)].boardings+=n;
                     t.calls[leg.from].board+=n;t.calls[leg.to].exit+=n;
@@ -242,10 +224,12 @@ namespace Haven
                 }
             }
         }
-        internal void Publish(ref CityStats stats){
+        internal void Publish(ref CityStats stats,int day,bool advance){
+            Census(day,advance);
             Reserve();
+            DailyLife(day);
             stats.RegionalCommuters=inbound+outbound+outer;
-            // City share of through tickets. Suburb-only trips pay the regional operator.
+            stats.Income+=receipts;stats.Expenses+=maintenance;stats.Net+=receipts-maintenance;
             int share=sim.State.TransitPass?0:(inbound+outbound)/12;
             stats.RailRevenue+=share;
             stats.Income+=share;

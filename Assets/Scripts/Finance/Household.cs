@@ -9,6 +9,9 @@ namespace Haven
         public int Id, Home, FirstSlot, Members, Workers;
         public int Income, Tax, Housing, Essentials, Transport, Aid;
         public int Savings, Debt, Arrears, Price, Rent;
+        public int PriorAssets;
+        public byte AssetHistory;
+        public int NetAssets=>Savings+Equity-Arrears;
         public int Mortgage, Principal, Interest, Fees, Burden, Stress;
         internal int Lead, Second;
         internal byte Tenure;
@@ -53,17 +56,20 @@ namespace Haven
         public int Id, Home, FirstSlot, Lead, Second, Savings, Debt, Arrears, Mortgage;
         public byte Tenure;
         // Compact optional extension. Legacy accounts have no lease lock or missed bills.
-        public int Terms;
+        public int Terms,PriorAssets;
+        public byte AssetHistory;
         internal HouseholdRecord(Household h)
         {
             Id=h.Id; Home=h.Home; FirstSlot=h.FirstSlot; Lead=h.Lead; Second=h.Second;
             Savings=h.Savings; Debt=h.Debt; Arrears=h.Arrears; Mortgage=h.Mortgage; Tenure=h.Tenure;
+            PriorAssets=h.PriorAssets; AssetHistory=h.AssetHistory;
             Terms=(h.AgreedRent<<8)|(h.MonthsLeft<<4)|h.Missed;
         }
 
         internal Household Restore() => new Household {
             Id=Id, Home=Home, FirstSlot=FirstSlot, Lead=Lead, Second=Second,
             Savings=Savings, Debt=Debt, Arrears=Arrears, Mortgage=Mortgage, Tenure=Tenure,
+            PriorAssets=PriorAssets,AssetHistory=AssetHistory,
             AgreedRent=Terms>>8, MonthsLeft=(byte)((Terms>>4)&15), Missed=(byte)(Terms&15)
         };
     }

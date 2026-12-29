@@ -53,3 +53,19 @@ between calls and station models are simulated for gameplay.
 Paris7.png, Paris9.png and Paris11.png use the OpenStreetMap and OpenFreeMap
 sources credited above. See Tools/Maps/regional.py and Tools/Maps/suburbs.py
 for the import steps and record layout.
+
+PARIS 3D EXTENSION
+
+ParisWorld.bin contains adapted OpenStreetMap data © OpenStreetMap
+contributors via OpenFreeMap and OpenMapTiles (credits above), under
+ODbL 1.0. The street and building tiles use the December 2026 extract.
+ParisTracks.bin is derived from Île-de-France Mobilités rail alignments,
+the timetable databases and projected station locations. It is provided
+under ODbL 1.0. See the survey sources above and Tools/Maps/paris_world.py
+and Tools/Maps/paris_tracks.py for import and transformation details.
+Track depth, platform placement and unsurveyed links are simulated.
+
+ParisLife.bin and ParisLinks.bin adapt the ParisWorld street and building survey and regional
+station locations above. © OpenStreetMap contributors via OpenFreeMap and
+OpenMapTiles. Available under ODbL 1.0. See Tools/Maps/paris_life.py.
+Building uses, resident identities, capacities and journeys are simulated.

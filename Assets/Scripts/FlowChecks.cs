@@ -32,6 +32,7 @@ namespace Haven
             }
             if(visits==0)throw new System.InvalidOperationException("No usable bus bays");
             CheckCoachBraking(tables);
+            CheckCoachTurn(tables[1]);
             var poses=new BusLine.CoachPose[LineCount*MaxFleet];
             for(int tick=0;tick<7200;tick++){
                 float minute=tick/120f;
@@ -53,6 +54,49 @@ namespace Haven
                     poses[count++]=a;
                 }
             }
+        }
+        void CheckCoachTurn(ServicePattern table){
+            var line=Lines[1];
+            int turn=System.Array.FindIndex(line.route,leg=>AcrossTraffic(leg)&&
+                Signals.Arms.Exists(a=>a.id==leg.tile&&a.approach==Axis(leg.enter)));
+            if(turn<0)throw new System.InvalidOperationException("Missing Bus 2 crossing turn");
+            var leg=line.route[turn];
+            var traffic=new TrafficProximity();
+            var pose=new BusLine.CoachPose{leg=turn,t=.45f};
+            ReserveTurn(traffic,line,pose);
+            if(!traffic.CoachTurning(leg.tile))throw new System.InvalidOperationException("Missing turn reservation");
+            traffic.Clear();
+            if(traffic.CoachTurning(leg.tile))throw new System.InvalidOperationException("Stale turn reservation");
+            SampleCoach(leg,.45f,out var point,out var direction);
+            var car=new StreetActor{Kind=StreetKind.Driver,Id=19,Position=point,Forward=-Axis(leg.enter)};
+            var bus=new StreetActor{Kind=StreetKind.Bus,Key=MaxFleet};
+            traffic.Add(car,0);
+            if(!TurnOccupied(traffic,line,pose,leg.tile,bus))
+                throw new System.InvalidOperationException("Bus failed to yield to occupied junction");
+            traffic.Clear();
+            var old=Street;var saved=line.poses[0];bool scheduled=line.scheduled;
+            try{
+                Street=new StreetIndex{Traffic=traffic};
+                line.scheduled=true;
+                const float dt=.1f/60;
+                for(int tick=1;tick<36000;tick++){
+                    float clock=tick*dt;
+                    var at=PoseAt(line,table,0,clock);
+                    if(at.leg!=turn||at.t>.09f)continue;
+                    line.poses[0]=at;
+                    float minute=clock;
+                    for(int step=0;step<600;step++){
+                        minute+=dt;traffic.Clear();
+                        clock=AdvanceCoach(1,table,0,clock,dt,minute);
+                        if(line.poses[0].leg!=turn){
+                            Debug.Log("Bus 2 cleared crossing turn at "+leg.tile);
+                            return;
+                        }
+                    }
+                    throw new System.InvalidOperationException("Bus 2 failed to clear turn");
+                }
+                throw new System.InvalidOperationException("Bus 2 turn not sampled");
+            }finally{Street=old;line.poses[0]=saved;line.scheduled=scheduled;}
         }
         // Give a scheduled bus a new obstruction in its lane between two
         // stops. It must wait without losing the run, then move off smoothly.

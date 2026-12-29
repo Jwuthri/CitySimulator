@@ -106,16 +106,24 @@ namespace Haven
                     LocalView(i);return;
                 }
             }
-            string status=t.build>0?t.build+" construction days remaining":!t.connected?(t.parcel.Active?"Restore the frontage road":"Connect to a road within two lots"):
+            string status=t.build>0&&!NeedsStreet(t)?t.build+" construction days remaining":!t.connected?(t.parcel.Active?"Restore the frontage road":t.kind==Kind.Homes?"Build a street along the property edge":"Connect to a road within two lots"):
                 !t.power?"Local power supply is short":!t.water?"Local water supply is short":zoned&&!t.mapped?DevelopmentText(t):"Connected to local services";
-            Txt(R(x,y+228,306,32),status,14,t.connected&&t.power&&t.water?Mint:Gold,true);
+            if(zoned&&t.distress>0){
+                bool easing=t.connected&&t.water&&t.power&&t.mood>=22;
+                string cause=t.declineCause==1?"Access":t.declineCause==2?"Power":t.declineCause==3?"Water":"Mood";
+                status=easing?$"Recovering   ·   {(t.distress+1)/2} good days to clear":$"{cause}   ·   {Max(1,wallet.Day-t.declineSince+1)} days   ·   Risk {t.distress}/75";
+                if(R(x,y+228,306,32).Contains(mouseUI))tip="Reconnect utilities and keep mood at 22 or higher to lower risk by 2 per day.";
+            }
+            Txt(R(x,y+228,306,32),status,14,t.connected&&t.power&&t.water&&t.distress==0?Mint:Gold,true);
             if(Button(R(x,y+269,148,36),"Locate"))GoToLot(selected,Max(96,view.heights[selected]*2));
             if(Button(R(x+158,y+269,148,36),compareLot==selected?"Unpin":"Pin to compare",compareLot==selected))
                 compareLot=compareLot==selected?-1:selected;
             if(compareLot>=0&&compareLot!=selected&&tiles[compareLot].kind>=Kind.Homes){
                 var other=tiles[compareLot];
                 SiteMetric(x,y+316,"Pinned "+Location(compareLot),Names[(int)other.kind],Gold);
-                SiteMetric(x,y+347,"Height  /  Value",RoundToInt(view.heights[compareLot])+" m  /  "+other.value,White);
+                string constraints=LotConstraints(other,compareLot);
+                if(constraints=="")SiteMetric(x,y+347,"Height  /  Value",RoundToInt(view.heights[compareLot])+" m  /  "+other.value,White);
+                else Txt(R(x,y+347,306,30),constraints,14,Gold,true);
                 if(Button(R(x,y+388,306,36),"Go to pinned building")){
                     int prior=selected;InspectLot(compareLot);compareLot=prior;
                     if(panel==Panel.Inspect){profile=ProfilePage.Summary;GoToLot(selected);}
@@ -161,7 +169,8 @@ namespace Haven
             string kit=cards.StudyKit;
             Txt(R(x+159,y+11,180,22),kit!=null?"MODULAR MODEL":"LOCAL MODEL",11,Gold,true);
             Txt(R(x+159,y+38,187,24),kit??(t.wings.Custom?"Custom wings":"Custom geometry"),14,White,true);
-            string info=kit!=null?"Wall and trim finishes":(t.style.bands&63)!=0?"Custom window layout":t.style.roof!=RoofStyle.Auto?"Custom roof profile":"Original architecture";
+            string info=(t.style.bands&63)!=0?(t.style.roof!=RoofStyle.Auto?"Roof and windows":"Custom window layout"):
+                t.style.roof!=RoofStyle.Auto?"Custom roof profile":kit!=null?"Wall and trim finishes":"Original architecture";
             Txt(R(x+159,y+65,184,22),info,13,Pearl);
             if(Sym(R(x+158,y+99,42,32),26,"Turn left"))finishTurns=(finishTurns+7)%8;
             if(Sym(R(x+207,y+99,42,32),36,"Turn right"))finishTurns=(finishTurns+1)%8;

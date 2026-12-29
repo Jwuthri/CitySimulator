@@ -74,12 +74,19 @@ namespace Haven
             }
         }
 
-        internal void ParcelBuilding(Tile t,float width,float depth){
-            if(Catalog.ForSale(t)){SaleBoard(depth,SaleColour(t.kind));return;}
-            if(t.build==0||Catalog.Stage(t)>=3){Designed(t,width,depth);return;}
+        internal void ParcelBuilding(Tile t,float width,float depth,CurveParcel parcel){
+            if(Catalog.ForSale(t)){
+                var origin=g.origin;
+                if(parcel?.painted==true)g.origin+=Quaternion.Euler(0,g.yaw,0)*Vector3.right*parcel.FrontX;
+                SaleBoard(depth,SaleColour(t.kind));g.origin=origin;return;
+            }
+            if(t.build==0||Catalog.Stage(t)>=3){Designed(t,width,depth,parcel);return;}
             // Keep the foundation and the rising structure on the eventual
             // floor plate, including the inset on the inside of the bend.
-            Top(0,.04f,0,width-.2f,depth-.2f,C(0xb99c7a));
+            if(parcel?.painted==true){
+                var areas=new SitePatches(t.wings.site,width,depth);
+                while(areas.Next(SiteUse.Building,out var pad))Top(pad.center.x,.04f,pad.center.y,pad.width,pad.height,Concrete);
+            }else Top(0,.04f,0,width-.2f,depth-.2f,C(0xb99c7a));
             int stage=Catalog.Stage(t);
             for(int i=0;i<t.wings.Count;i++){
                 var wing=t.wings[i];var r=wing.Rect(width,depth);

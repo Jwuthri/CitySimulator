@@ -12,10 +12,12 @@ namespace Haven
         public int[] stops = Array.Empty<int>();
         // Keep the paid local stops when running a limited-stop loop.
         public int[] localStops;
+        public int coach; // 0 city coach, 1 campus shuttle, 2 school bus
         public int frequency; // 0 automatic, 1 frequent, 2 reduced
         public bool Express => localStops!=null && localStops.Length>=4;
         public bool Active => route != null && route.Length > 0;
         public bool Broken => broken;
+        public int Requested { get; internal set; }
         public int Fleet => Active ? vehicles.Length : 0;
         public int Cost => Active ? Fleet * 32 + stops.Length * 3 : 0;
         public int Riders { get; internal set; }
@@ -68,7 +70,7 @@ namespace Haven
 
         internal BusLine Snapshot()
         {
-            var copy=new BusLine { stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency };
+            var copy=new BusLine { stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency, coach=coach };
             if(!Active) return copy;
             copy.date=date;
             copy.signature=signature;
@@ -122,6 +124,7 @@ namespace Haven
             for(int i=0;i<LineCount;i++)
             {
                 BusLine line=Lines[i]=saved!=null && i<saved.Length && saved[i]!=null ? saved[i] : new BusLine();
+                if((uint)line.coach>2)line.coach=0;
                 if((uint)line.frequency>2)line.frequency=0;
                 if(line.localStops!=null){
                     if(line.localStops.Length>MaxStops||line.localStops.Length<4)line.localStops=null;
@@ -158,6 +161,7 @@ namespace Haven
             BusLine l=Lines[line];
             if(l.Express)return "Switch to local service to edit stops";
             if(!ValidRoad(tile)) return "Choose a street on land that allows buses";
+            if(tiles[tile].furniture!=0)return "Move the individual sidewalk items first";
             if(Array.IndexOf(l.stops,tile)>=0) return "This stop already serves the line";
             if(l.stops.Length>=MaxStops) return "This line has reached 24 stops";
             if(l.Broken) return "Restore the missing road or remove its stop";
@@ -283,6 +287,15 @@ namespace Haven
                     previous[next]=id;
                     if(next==end)
                     {
+                        for(int later=end;previous[later]!=start;later=previous[later]){
+                            int center=previous[later];
+                            var tile=Road(center);
+                            if(tile.noTurns==0||TurnRules.Allowed(tile,Direction(center-previous[center]),Direction(later-center)))continue;
+                            var detour=new List<int>();
+                            if(!TurnRules.Detour(tiles,start,end,detour,changes))return false;
+                            detour.RemoveAt(detour.Count-1);result?.AddRange(detour);
+                            return true;
+                        }
                         if(result!=null)
                         {
                             int begin=result.Count;
@@ -326,7 +339,7 @@ namespace Haven
         {
             var l=Lines[index];
             int n=l.stops.Length;
-            l.route=null;
+            l.Requested=0;l.route=null;
             l.pattern=null;
             l.scheduled=false;
             l.broken=false;
@@ -367,6 +380,13 @@ namespace Haven
             int fleet=Clamp(CeilToInt(length/202f),1,MaxFleet);
             if(l.frequency==1)fleet=Min(MaxFleet,fleet+Max(1,fleet/2));
             else if(l.frequency==2)fleet=Max(1,(fleet+1)/2);
+            l.Requested=fleet;
+            if(sim.State.MunicipalFleet){
+                // One contracted coach per route keeps the timetable usable
+                // after a road closure. Further departures need depot space.
+                int extra=Min(fleet-1,spareCoaches);
+                fleet=1+extra;spareCoaches-=extra;
+            }
             l.poses=new BusLine.CoachPose[fleet];
             bool resume=l.signature==signature && l.vehicles?.Length==fleet &&
                         l.queue?.Length==n*n && l.daily?.Length==30;
@@ -401,7 +421,12 @@ namespace Haven
         // cut in two suspends costs and coverage and restarts when reconnected.
         public void Refresh()
         {
-            for(int i=0;i<tiles.Length;i++) tiles[i].busMask=0;
+            DepotCapacity=0;
+            for(int i=0;i<tiles.Length;i++){
+                tiles[i].busMask=0;
+                if(Catalog.Depot(tiles[i])&&AccessibleDepot(i))DepotCapacity+=Catalog.DepotSlots(tiles[i]);
+            }
+            spareCoaches=DepotCapacity;
             streetVersion++;junctions=null;
             sim.State.BusCost=0;
             for(int i=0;i<LineCount;i++){Build(i);sim.SetBusTimings(i,Lines[i].Fleet,Lines[i].Metres);}

@@ -184,6 +184,37 @@ namespace Haven
             forward=(forward-curb*(Sign(distance)*6*shift*u*(1-u)/reach)).normalized;
         }
 
+        // A procedural leg covers one road tile. Include the adjacent leg
+        // while the body straddles a tile boundary. Imported edges use their
+        // own junction IDs, so never treat their tile numbers as signal IDs.
+        static bool AcrossTraffic(Leg leg)=>leg.edgeId==0&&((leg.exit-leg.enter)&3)>=2;
+        internal void ReserveTurn(TrafficProximity traffic,BusLine line,CoachPose pose){
+            var route=line.route;
+            var leg=route[pose.leg];
+            if(AcrossTraffic(leg))traffic.ReserveCoachTurn(leg.tile);
+            if(pose.t*leg.length<5.4f){
+                var before=route[(pose.leg+route.Length-1)%route.Length];
+                if(AcrossTraffic(before))traffic.ReserveCoachTurn(before.tile);
+            }
+            if((1-pose.t)*leg.length<5.4f){
+                var after=route[(pose.leg+1)%route.Length];
+                if(AcrossTraffic(after))traffic.ReserveCoachTurn(after.tile);
+            }
+        }
+
+        // A driver already past the opposing stop bar must be able to finish.
+        // Check the turning body before leaving the signal, not halfway around.
+        bool TurnOccupied(TrafficProximity traffic,BusLine line,CoachPose pose,int node,StreetActor coach){
+            var leg=line.route[pose.leg];
+            if(leg.tile!=node)leg=line.route[(pose.leg+1)%line.route.Length];
+            if(leg.tile!=node||!AcrossTraffic(leg))return false;
+            for(int i=0;i<=10;i++){
+                SampleCoach(leg,i*.1f,out coach.Position,out coach.Forward);
+                if(traffic.Occupied(coach))return true;
+            }
+            return false;
+        }
+
         // The published schedule is immutable. During continuous street
         // playback each coach can fall behind and recover at a bounded rate.
         // Sample the actual curve so even a short turn checks the rear corner.
@@ -204,9 +235,14 @@ namespace Haven
                 float at=Lerp(start,end,i/(float)steps);
                 var sample=PoseAt(l,table,vehicle,at,out int arm,out float gate);
                 // A late coach can miss the green used by the timetable.
-                if(arm>=0&&clock<=gate&&at>gate&&Signals.Arms[arm].sign==RoadSign.Lights&&
-                   Signals.Arms[arm].Light(minute*60)!=Lamp.Green){
-                    pose.speed=0;pose.hold=TrafficHold.Signal;break;
+                if(arm>=0&&clock<=gate&&at>gate){
+                    var approach=Signals.Arms[arm];
+                    if(approach.sign==RoadSign.Lights&&approach.Light(minute*60)!=Lamp.Green){
+                        pose.speed=0;pose.hold=TrafficHold.Signal;break;
+                    }
+                    if(!approach.mapped&&TurnOccupied(traffic,l,pose,approach.id,current)){
+                        pose.speed=0;pose.hold=TrafficHold.Junction;break;
+                    }
                 }
                 var next=current;next.Position=sample.position;next.Forward=sample.forward;
                 if(traffic.Closing(current,next,0,out var reason)){

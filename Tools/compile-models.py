@@ -63,7 +63,7 @@ def bytes_rgb(c):
     return [c>>16,c>>8&255,c&255]
 
 def compress(out, image):
-    size=SIZE
+    size=image.width
     while size:
         tmp=io.BytesIO()
         image.save(tmp,'DDS',pixel_format='DXT5')
@@ -139,7 +139,53 @@ def export(out,key):
         out.write(f.tobytes())
     return len(parts)
 
+def export_details():
+    """An optional companion keeps the original atlas and mesh IDs intact."""
+    for tex in ('mask.png', 'normal.png'):
+        if data('building/Landfill SetA', tex) != data(layers[0], 'Prop_0_'+tex):
+            raise ValueError('The landfill requires its own atlas')
+    with (OUT/'fittings.tmp').open('wb') as out:
+        out.write(struct.pack('<3i',0x46495431,len(layers),512))
+        count = 0
+        def string(s):
+            b = s.encode()
+            assert len(b)<128
+            out.write(bytes([len(b)])+b)
+        for key in sorted(k for k in entries if k.startswith('building/')):
+            for slot in json.loads(data(key,'contract.json'))['slots']:
+                points=slot.get('templateAnchors',[])
+                if not points: continue
+                string(key)
+                string(slot['id'])
+                out.write(struct.pack('<i',len(points)))
+                for a in points:
+                    p=a['position']
+                    string(a['type'])
+                    out.write(struct.pack('<5f',p['x'],p['z'],-p['y'],a['rotationZ'],a['size']))
+                    count += 1
+        string('')
+        print('Fittings',count,flush=True)
+        for i,key in enumerate(layers):
+            def load(name):
+                img=Image.open(io.BytesIO(data(key,('Prop_0_' if i==0 else '')+name+'.png')))
+                # Channels are independent data. Do not multiply by smoothness.
+                return tuple(c.resize((512,512),Image.Resampling.BOX) for c in img.convert('RGBA').split())
+            try: nx,ny,*_=load('normal')
+            except KeyError: nx=ny=Image.new('L',(512,512),128)
+            metal,_,coat,gloss=load('mask')
+            # DXT5 puts the higher precision Y component in alpha. For cars,
+            # pack the gloss and clear-coat responses into one specular lobe.
+            if key.startswith('vehicle/'):
+                gloss=Image.blend(gloss,coat,0.27)
+            image=Image.merge('RGBA',(nx,gloss,metal,ny)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            compress(out,image)
+    (OUT/'fittings.tmp').replace(OUT/'fittings.bin')
+
 if __name__=='__main__':
+    import sys
+    export_details()
+    if '--details' in sys.argv:
+        sys.exit(0)
     with (OUT/'meshes.tmp').open('wb') as out:
         out.write(struct.pack('<iiii',0x43495431,len(entries)-1,len(layers),SIZE))
         total=sum(export(out,k) for k in sorted(entries) if k!=layers[0])

@@ -68,7 +68,7 @@ namespace Haven
             geo.Box(0,-.82f,0,w-.61f,.26f,d-.61f,Geo.C(0x506977));
             geo.yaw=yaw;
             Architecture.Draw(geo,tile,seed);
-            if(tile.build==0 && tile.kind==Kind.Power && (tile.design==0 || tile.design==2))
+            if(tile.build==0 && !tile.parcel.Active && tile.kind==Kind.Power && (tile.design==0 || tile.design==2))
             {
                 geo.origin=Quaternion.Euler(0,yaw,0)*Architecture.RotorHub(tile,yaw);
                 Architecture.Rotor(geo);

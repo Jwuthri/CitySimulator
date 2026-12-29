@@ -213,20 +213,33 @@ namespace Haven
             var book=ParcelBook.For(tiles);
             int sign=anchor<0||hover>=anchor?1:-1;
             var run=new Curves.FrontRun(tiles,frontage[0],frontage[frontage.Count-1],sign);
-            float span=plan.Width*Size;
+            int seed=frontage[0].road;
+            float Span(int j){
+                if(MetreSize)return fixedMetres[tool].x;
+                if(!AutoSize)return plan.Width*Size;
+                int hash=(int)(Geo.Hash((uint)(seed+j*71))%5);
+                return Clamp(LotTarget(seed+j*71).x*Size+2*(hash-2),12,48);
+            }
+            float span=Span(0);
             int dir=run.direction;
             float requested=run.origin-dir*span*.5f;
             float usable=Min(span,run.Length);
             float edge=run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
             for(int j=0;j<(singleBend?1:8);j++){
+                span=Span(j);
                 float next=Clamp(edge+dir*span,0,run.Length);
                 if(Abs(next-edge)<11){frontageStop="End of usable frontage";break;}
                 if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;
                 CurveParcel site=null;
-                for(int depth=plan.Depth*1600;depth>=1200;depth-=200){
+                int targetDepth=MetreSize?fixedMetres[tool].y*100:AutoSize?LotTarget(seed+j*71).y*1600:plan.Depth*1600;
+                for(float width=Abs(next-edge);width>=11&&site==null;width-=4){
+                    next=edge+dir*width;
+                    for(int depth=targetDepth;depth>=1200;depth-=200){
                     var candidate=run.Slice(tiles,edge,next,depth);
                     frontageStop=candidate==null?"Bend too tight":AllocateParcel(candidate,book);
                     if(frontageStop==null){site=candidate;break;}
+                    }
+                    if(!AutoSize)break;
                 }
                 if(site==null)break;
                 frontParcels.Add(site);brush.Add(site.address);
@@ -260,7 +273,7 @@ namespace Haven
             foreach(var saved in records){
                 if(saved==null||(uint)saved.address>=Count||!claims.Add(saved.address))throw new InvalidDataException("Duplicate site");
                 var t=map[saved.address];
-                if(!Zoned(t.kind)||!t.rules.Planned||!t.wings.Custom||t.mapped||t.Area!=1||t.turns!=0||
+                if(!Zoned(t.kind)&&!(saved.free&&saved.painted&&Catalog.ServiceSite(t.kind))||!t.rules.Planned||!t.wings.Custom||t.mapped||t.Area!=1||t.turns!=0||
                    t.lotParent!=0||t.curveA!=saved.a||t.curveB!=saved.b||t.curveC!=saved.c)
                     throw new InvalidDataException("Invalid site owner");
             }

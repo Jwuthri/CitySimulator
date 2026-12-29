@@ -39,6 +39,24 @@ namespace Haven
             var field=Walking();
             Vector3 start=from<0&&path.Count>0?path[0]:from<0?default:field.Doorstep(from,AccessStreet(from));
             Vector3 end=to<0&&path.Count>0?path[path.Count-1]:to<0?default:field.Doorstep(to,AccessStreet(to));
+            // Route the public leg curb to curb and join the private
+            // approaches afterwards. Don't let smoothing cut the corner.
+            bool rearA=from>=0&&HomeFronts.Rear(tiles[from]),rearB=to>=0&&HomeFronts.Rear(tiles[to]);
+            if(rearA||rearB){
+                var a=start;var b=end;var cornerA=start;var cornerB=end;
+                if(rearA)HomeFronts.Points(from,tiles[from].homeWalk-1,out start,out cornerA,out a);
+                if(rearB)HomeFronts.Points(to,tiles[to].homeWalk-1,out end,out cornerB,out b);
+                if((!rearA||field.Check(start,cornerA)&&field.Check(cornerA,a))&&
+                   (!rearB||field.Check(end,cornerB)&&field.Check(cornerB,b))&&
+                   field.Route(path,a,b,from>=0&&!rearA,to>=0&&!rearB,ref board,ref alight)){
+                    if(rearA){
+                        path.Insert(0,cornerA);path.Insert(0,start);
+                        if(board>=0){board+=2;alight+=2;}
+                    }
+                    if(rearB){path.Add(cornerB);path.Add(end);}
+                    return true;
+                }
+            }
             if(field.Route(path,start,end,from>=0,to>=0,ref board,ref alight))return true;
             // A narrow doorway may be reachable from only one search grid.
             // Reverse once, keeping the same physical entry and exit points.
@@ -303,6 +321,18 @@ namespace Haven
             ref var entry=ref entrances[slot];
             if(entry.revision==revision&&entry.lot==lot&&entry.street==access)return entry.point;
             ref var t=ref map[lot];
+            if(t.garden!=0&&Gardens.For(map).Get(t.garden) is GardenPlan park){
+                int gate=park.Entry(map,access);
+                if(gate>=0){
+                    var approach=Nearest(park.Door(gate));
+                    entry=new Entrance{lot=lot,street=access,revision=revision,point=approach};
+                    return approach;
+                }
+            }
+            if(HomeFronts.Rear(t)){
+                HomeFronts.Points(lot,t.homeWalk-1,out var door,out _,out _);
+                return door;
+            }
             var box=Footprint.At(lot,t);
             var center=box.Center+Vector3.up*Streets.Surface;
             bool street=(uint)access<map.Length&&map[access].kind==Kind.Road;

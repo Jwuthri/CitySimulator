@@ -38,6 +38,8 @@ SubShader {
     float4 _Stride;
     float _Height, _Kind, _Studio, _Delivery, _KitLayer;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
+    UNITY_DECLARE_TEX2DARRAY(_KitDetails);
+    half _HasKitDetails;
 
     #if defined(HAVEN_RIG) || defined(HAVEN_CAR)
     sampler2D _Bones;
@@ -62,7 +64,21 @@ SubShader {
         #endif
         float4 part=v.texcoord1;
         #ifdef HAVEN_RIG
-        UNITY_BRANCH if(state.z>0){
+        // The rig's neutral mesh faces +Z. Fold the thigh forward and
+        // keep the shins vertical, with the hips just above the bench.
+        UNITY_BRANCH if(state.w==-2){
+            float height=max(_Height,1.0);
+            float knee=.267*height,hip=.506*height;
+            float y=v.vertex.y;
+            float thigh=saturate((y-knee)/(hip-knee));
+            float body=smoothstep(hip-.05*height,hip,y);
+            float leg=1-smoothstep(knee-.04*height,knee+.025*height,y);
+            float fold=1-body-leg;
+            float z=v.vertex.z;
+            v.vertex.y=leg*(y+.46-knee)+fold*(.472-.62*z)+body*(y+.48-hip);
+            v.vertex.z=z*(1-.65*fold)+(1-thigh)*(hip-knee);
+        }
+        else if(state.z>0){
             float3x4 skin=jointRows(part.x,state.x);
             UNITY_BRANCH if(part.z>0)skin=lerp(skin,jointRows(part.y,state.x),part.z);
             v.vertex.xyz=mul(skin,v.vertex);
@@ -185,6 +201,10 @@ SubShader {
                 base=kit.rgb;
                 i.proxy.y*=saturate(kit.a*3);
                 packed=half4(.5,.5,.32,.17);
+                if(_HasKitDetails>.5){
+                    half4 detail=UNITY_SAMPLE_TEX2DARRAY(_KitDetails,float3(i.uv,_KitLayer-1));
+                    packed=half4(detail.ra,1-detail.g,detail.b);
+                }
             }
             #endif
             half2 xy=(packed.rg*2-1)*.82h;

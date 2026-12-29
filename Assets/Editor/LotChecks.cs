@@ -105,6 +105,7 @@ namespace Haven
         }
         public static void Run(){
             Collection();
+            CurveParcelChecks.Run();
             Styles();
             Planning();
             var model=new Geo();

@@ -32,7 +32,7 @@ namespace Haven
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
             id=Footprint.Owner(tiles,id);
             if(Catalog.ForSale(tiles[id])){Watch(id,focusSite:false);return;}
-            panel=Panel.Inspect;selected=id;junctionFacts=false;
+            panel=Panel.Inspect;selected=id;junctionFacts=editTurns=false;
             if(tiles[id].kind==Kind.Parking){parkDeck=tiles[id].decks-1;panel=Panel.Parking;}
             rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;
             hover=anchor=-1;Preview();
@@ -56,6 +56,11 @@ namespace Haven
 
         string ActivityAt(Citizen c)
         {
+            if(c.RegionalJob>0&&sim.Region is ParisRegion g&&g.bookings[c.RegionalJob-1].count>0){
+                var r=g.people[g.Rider(c.RegionalJob-1)];
+                float when=ParisRegion.Today(r,ParisTime);
+                return when<r.leave||when>=r.finish?"At home":when<r.arrive?"Going to work":when<r.back?"At work":"Heading home";
+            }
             var scheduled=c;c=c.ForTrip(localTime);
             if(c.Travel==TravelMode.Car && c.Trip(localTime,out _,out var to,out _)){
                 bool returning=to==c.Home;
@@ -449,11 +454,12 @@ namespace Haven
                 bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
                 if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
                 else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
+                else if(a.Collecting)Row("Journey",a.Returning?"Returning to depot":"Collection run",Mint);
                 else Row("Journey", "Through traffic");
                 if(!unloaded)Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
                 if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);
                 Row("Movement",unloaded?"Unloaded":!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
-                if(a.Freight)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
+                if(a.Freight||a.Collecting)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
                 else Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
                 y+=9;
                 if(unloaded){

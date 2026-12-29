@@ -125,7 +125,7 @@ namespace Haven
                 neighborHighlight=neighborPick=0;guestMinute=-1;
                 return;
             }
-            IndexAddress(tourPlan.Lot);
+            if(!ParisIndoor)IndexAddress(tourPlan.Lot);
             int owner=tourHasPerson?tourOwner:0;
             int minute=FloorToInt(localTime*60);
             bool rebuild=guestMinute!=minute||guestWing!=tourPlan.WingIndex||floor!=neighborFloor||owner!=guestOwner;
@@ -135,7 +135,8 @@ namespace Haven
                 }
                 guestMinute=minute;guestWing=tourPlan.WingIndex;neighborFloor=floor;guestOwner=owner;
                 floorGuests.Clear();
-                foreach(var e in directory){
+                if(ParisIndoor)ParisGuests(floor);
+                else foreach(var e in directory){
                     if(e.Id==owner||e.Floor!=floor||e.Wing!=guestWing||!AtAddress(e,out _,out _))continue;
                     floorGuests.Add(e);
                 }
@@ -151,13 +152,13 @@ namespace Haven
             foreach(var e in floorGuests){
                 if(count==NeighborLimit)break;
                 if(!CrowdLayout.TryPlace(tourPlan,floor,e.Room,e.Id,neighborSeconds,tourPose,tourHasPerson,neighbors,count,out var actor))continue;
-                if(!sim.TryScheduled(e.Index,out actor.Person,out actor.Slot)||actor.Person.Id!=e.Id)continue;
+                if(!GuestAt(e.Index,out actor.Person,out actor.Slot)||actor.Person.Id!=e.Id)continue;
                 ref var prior=ref neighbors[count];
                 if(prior.Person.Id!=e.Id||prior.Position!=actor.Position||prior.Forward!=actor.Forward||prior.Moving!=actor.Moving)changed=true;
                 prior=actor;count++;
             }
             int pairs=IndoorSocial.Update(tourPlan,floor,neighbors,count,neighborSeconds);
-            RecordConversations(count);
+            if(!ParisIndoor)RecordConversations(count);
             if(changed||count!=neighborCount||rebuild||pairs>0||conversationCount>0)neighborRevision++;
             conversationCount=pairs;
             neighborCount=count;

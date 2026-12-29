@@ -14,7 +14,7 @@ namespace Haven
         bool contextVisible=true;
         Layer zoneContext=Layer.Zones;
         Layer SuggestedLayer(){
-            if(!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0)return Layer.Natural;
+            if(!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0||PlacingItem)return Layer.Natural;
             if(tool==1||tool==CurveTool||tool==12)return Layer.Traffic;
             if(Zoned((Kind)tool))return zoneContext;
             if(Catalog.Response((Kind)tool))return Layer.Waste+((Kind)tool-Kind.Waste);
@@ -63,10 +63,10 @@ namespace Haven
             float x=UsesShelf?22:W-356,y=100;
             bool response=mode>=Layer.Waste;
             int height=!contextVisible?55:zone?133:99;
-            LotCard(R(x,y,334,height));
-            Icon(LayerIcons[(int)mode],x+28,y+27,19,Gold);
-            Txt(R(x+49,y+10,177,33),Layers[(int)mode]+" map",16,White,true);
-            if(LotTab(R(x+228,y+11,92,31),contextVisible?"Hide map":"Show map",contextVisible)){
+            PlannerSheet(R(x,y,334,height));
+            Icon(LayerIcons[(int)mode],x+28,y+27,19,AccentInk);
+            Txt(R(x+49,y+10,177,33),Layers[(int)mode]+" map",16,TypeInk,true);
+            if(PlannerButton(R(x+228,y+11,92,31),contextVisible?"Hide map":"Show map",false)){
                 contextVisible=!contextVisible;Preview();return;
             }
             if(!contextVisible)return;
@@ -74,7 +74,7 @@ namespace Haven
                 Layer[] options={Layer.Zones,Layer.Value,Layer.Pollution,Layer.Traffic};
                 for(int j=0;j<options.Length;j++){
                     var item=options[j];
-                    if(LotTab(R(x+14+j*77,y+51,75,29),j==0?"Uses":j==1?"Value":j==2?"Pollution":"Traffic",mode==item)){
+                    if(PlannerButton(R(x+14+j*77,y+51,75,29),j==0?"Land use":j==1?"Value":j==2?"Pollution":"Traffic",mode==item)){
                         zoneContext=item;Preview();return;
                     }
                 }
@@ -84,22 +84,72 @@ namespace Haven
                 for(int i=0;i<4;i++){
                     int index=i==2?7:i==3?3:i+1;
                     Fill(R(x+17+i*77,y+62,9,9),Solid(UseScale[index]),4);
-                    Txt(R(x+31+i*77,y+49,64,35),Uses[index],12,Pearl,true);
+                    Txt(R(x+31+i*77,y+49,64,35),Uses[index],12,SecondaryInk,true);
                 }
             }else if(mode==Layer.Value||mode==Layer.Pollution||mode==Layer.Traffic){
                 var ramp=mode==Layer.Value?ValueScale:mode==Layer.Traffic?TrafficScale:PollutionScale;
                 for(int i=0;i<5;i++)Fill(R(x+16+i*61,y+55,58,7),Solid(ramp[i]),3);
-                Txt(R(x+16,y+65,140,22),mode==Layer.Value?"Low value":mode==Layer.Traffic?"Free flow":"Clean",12,Pearl);
-                Txt(R(x+175,y+65,140,22),mode==Layer.Value?"High value":mode==Layer.Traffic?"Congested":"Polluted",12,Pearl,false,2);
+                Txt(R(x+16,y+65,140,22),mode==Layer.Value?"Low value":mode==Layer.Traffic?"Free flow":"Clean",12,SecondaryInk);
+                Txt(R(x+175,y+65,140,22),mode==Layer.Value?"High value":mode==Layer.Traffic?"Congested":"Polluted",12,SecondaryInk,false,2);
             }else{
                 for(int i=0;i<(response?3:2);i++){
                     Fill(R(x+17+i*103,y+63,10,10),Solid(ResponseScale[i]),5);
-                    Txt(R(x+34+i*103,y+49,92,36),ResponseLabels[i],13,Pearl,true);
+                    Txt(R(x+34+i*103,y+49,92,36),ResponseLabels[i],13,SecondaryInk,true);
                 }
             }
         }
         // Utilities are shared by a road network. School and clinic capacity
         // depends on staffing and describes seats or rooms, not a radius.
+        Tile ServicePreview()=>FreeLot?FreePlan(frontParcels[0],Choice()):previewLot.SizeTile(Choice(),previewLot.Address);
+        int ServiceGroup(Tile t,Footprint box)=>t.parcel.Active?
+            sim.SiteGroup(new Footprint(t.parcel.street%N,t.parcel.street/N,1,1)):sim.SiteGroup(box);
+
+        void ServiceOutline(float x,float y,bool dark){
+            var ink=dark?White:TypeInk;
+            if(frontParcels.Count==0||hover<0){
+                Txt(R(x,y,440,26),problem??"Start along the street, then outline the site.",14,ink,true);
+                Txt(R(x,y+24,440,24),"Close the outline to paint before buying.",13,dark?Muted:SecondaryInk);return;
+            }
+            var t=ServicePreview();
+            Txt(R(x,y,440,25),$"{Money(price)}   ·   {t.LandSize}   ·   {Output(t)}",14,ink,true);
+            Txt(R(x,y+25,440,23),$"{t.wings.Area(t):N0} m² floor area   ·   {Money(Catalog.FullUpkeep(t))} / month",13,dark?Muted:SecondaryInk);
+        }
+
+        CitySim forecastCity;
+        int staffRevision,staffGroup,localSeekers;
+        void ServiceForecast(Tile t){
+            int group=ServiceGroup(t,draft);
+            if(forecastCity!=sim||staffRevision!=sim.Revision||staffGroup!=group){
+                forecastCity=sim;staffRevision=sim.Revision;staffGroup=group;
+                localSeekers=sim.LocalApplicants(group);
+            }
+            sim.SiteSupply(group,out int power,out int water);
+            power+=(t.kind==Kind.Power?Catalog.Supply(t):0)-Catalog.PowerLoad(t);
+            water+=(t.kind==Kind.Water?Catalog.Supply(t):0)-Catalog.WaterLoad(t);
+            bool staffed=Catalog.StaffLimited(t),school=t.kind==Kind.School,clinic=t.kind==Kind.Clinic;
+            int posts=Catalog.JobCapacity(t);
+            int hires=group!=0&&power>=0&&water>=0?Min(posts,localSeekers):0;
+            int Units(int staff)=>school?staff*Catalog.PupilsPerTeacher:clinic?(staff+2)/3:staff*Catalog.UnitsPerWorker(t.kind);
+            string unit=school?" seats":clinic?" rooms":" units";
+            float x=38,y=152;
+            LotCard(R(x-16,y-12,300,staffed?236:184));
+            Txt(R(x,y,268,28),Catalog.Choice(t.kind,t.design),18,White,true);
+            y+=34;
+            void Row(string label,string value,Color tone){
+                Txt(R(x,y,143,25),label,13,Muted);
+                Txt(R(x+139,y,129,25),value,14,tone,true,2);y+=26;
+            }
+            Row("Floor area",$"{t.wings.Area(t):N0} m²",White);
+            Row("Full capacity",staffed?$"{Units(posts):N0}"+unit:$"{Catalog.Supply(t):N0} units",White);
+            if(staffed){
+                Row("Staffed estimate",$"{Units(hires):N0}"+unit,hires<posts?Gold:Mint);
+                Row(school?"Local teacher hires":"Local hires",$"{hires} / {posts}",White);
+            }
+            Row("Spare power / water",$"{power:+#;-#;0} / {water:+#;-#;0}",power<0||water<0?Rose:Mint);
+            Row("Full monthly cost",Money(Catalog.FullUpkeep(t)),White);
+            Txt(R(x,y+2,268,22),group==0?"No road connection":staffed?"Based on local job seekers and utilities.":$"{Catalog.Duration(t)} days to build",12,Muted);
+        }
+
         void SupplyCard(){
             if(!SingleLot||hover<0||problem!=null||brush.Count==0)return;
             var kind=(Kind)tool;
@@ -110,21 +160,21 @@ namespace Haven
             int dp=(kind==Kind.Power?Catalog.Supply(t):0)-Catalog.PowerLoad(t);
             int dw=(kind==Kind.Water?Catalog.Supply(t):0)-Catalog.WaterLoad(t);
             float x=utility?W-356:22,y=contextVisible?211:165;
-            LotCard(R(x,y,334,177));x+=16;y+=12;
+            PlannerSheet(R(x,y,334,177));x+=16;y+=12;
             string headline=utility?"NETWORK AFTER OPENING":kind==Kind.School?
                 $"{Catalog.JobCapacity(t)*Catalog.PupilsPerTeacher} SEATS WITH STAFF":$"{Catalog.Rooms(t)} ROOMS WITH STAFF";
-            Txt(R(x,y,302,24),headline,13,Gold,true);
+            Txt(R(x,y,302,24),headline,13,AccentInk,true);
             if(group==0)Txt(R(x,y+34,302,42),"No road connection at this site",15,Rose,true);
             else{
                 void Net(float top,string name,int current,int added){
-                    Txt(R(x,top,121,26),name,14,Pearl);
-                    Txt(R(x+113,top,188,26),$"{current:N0}   →   {current+added:N0}",15,current+added<0?Rose:Mint,true,2);
+                    Txt(R(x,top,121,26),name,14,SecondaryInk);
+                    Txt(R(x+113,top,188,26),$"{current:N0}   →   {current+added:N0}",15,current+added<0?ErrorInk:PositiveInk,true,2);
                 }
                 Net(y+32,"Spare power",p,dp);Net(y+63,"Spare water",w,dw);
             }
             Fill(R(x,y+99,302,1),Line);
-            Txt(R(x,y+107,302,24),$"{Catalog.Duration(t)} days   ·   {Money(Catalog.FullUpkeep(t))} / mo at full funding",13,Pearl);
-            Txt(R(x,y+133,302,24),Money(wallet.Money-price)+" after construction",14,White,true);
+            Txt(R(x,y+107,302,24),$"{Catalog.Duration(t)} days   ·   {Money(Catalog.FullUpkeep(t))} / mo at full funding",13,SecondaryInk);
+            Txt(R(x,y+133,302,24),Money(wallet.Money-price)+" after construction",14,TypeInk,true);
         }
     }
 }

@@ -75,6 +75,17 @@ namespace Haven
             if(hi.x-lo.x>14400||hi.y-lo.y>14400)return "Keep the site within 144 m on each axis";
             if(!Triangulate())return "Move a corner away from the adjacent edge";
 
+            if(streetLot){
+                if(!RectangleShape||FrontMetres<12||RearMetres<12||FrontMetres>96||RearMetres>96||
+                    System.Array.Exists(ring,v=>v.x%100!=0||v.y%100!=0))return "Invalid street parcel";
+                var axisBack=ring[3]-ring[0];
+                frame=(Point(0)+Point(2))*.5f;
+                fit=new ParcelFit{span=(ushort)((FrontMetres-2)*100),run=(ushort)((RearMetres-2)*100),
+                    yaw=(short)RoundToInt(Atan2(axisBack.x,axisBack.y)*Rad2Deg),street=street,
+                    area=(ushort)(FrontMetres*RearMetres)};
+                return IndexCells((lo.x+800)/1600,(hi.x+800)/1600,(lo.y+800)/1600,(hi.y+800)/1600)?null:"No usable ground";
+            }
+
             // The first side is the frontage. At each candidate depth, project
             // boundary segments onto it. Unobstructed spans can fit a rectangular
             // building and parking court without paving across a notch.
@@ -148,7 +159,7 @@ namespace Haven
                saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
                (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.a==saved.c||saved.b==saved.c)||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
-            var p=new CurveParcel{free=true,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
+            var p=new CurveParcel{free=true,painted=saved.painted,streetLot=saved.streetLot,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
             if(p.SurveyShape()!=null||!p.cells.Contains(saved.address)||
                (p.Portal-GridPoint(p.street)).sqrMagnitude>42*42)return null;
             var road=map[p.street];
@@ -157,7 +168,9 @@ namespace Haven
                 float depth=Vector3.Dot(delta,Quaternion.Euler(0,p.fit.yaw,0)*Vector3.back);
                 if(depth<5||depth>22||delta.sqrMagnitude-depth*depth>144)return null;
             }
+            if(p.painted&&(p.streetLot||!p.PrepareBrush()))return null;
             p.Assign(saved.address);
+            if(!p.FitsPlan(map[saved.address].wings))return null;
             return p;
         }
     }
@@ -165,7 +178,24 @@ namespace Haven
     public sealed partial class Mayor
     {
         bool freeShape;
-        bool FreeLot=>freeShape&&ChooseType&&Zoned((Kind)tool);
+        WingPlan copiedPaint;
+        Tile FreePlan(CurveParcel p,Tile t){
+            if(Catalog.ServiceSite(t.kind)&&!t.rules.Planned){
+                t.rules=LotRules.Preset(1);
+                t.rules.minFloors=(byte)Architecture.Storeys(t);
+                t.rules.maxFloors=(byte)Max(8,t.rules.minFloors);
+                t.rules.building=45;
+            }
+            var model=p.Plan(t);
+            if(p.painted&&copiedPaint.Custom&&p.FitsPlan(copiedPaint)&&model.rules.Allows(copiedPaint))
+                model.wings=copiedPaint;
+            return model;
+        }
+        bool FreeLot=>freeShape&&ChooseType&&(Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool));
+        void ToggleServiceShape(){
+            freeShape=!freeShape;brushNext=freeShape;
+            corners.Clear();Preview();
+        }
         readonly List<Vector2Int> corners=new(CurveParcel.MaxCorners);
         readonly FrontageStudy outline=new();
 
@@ -183,7 +213,7 @@ namespace Haven
 
         bool Closing=>hover>=0&&corners.Count>=4&&Corner()==corners[0];
         string ShapeHint(){
-            if(Closing)return problem??$"Close and buy   ·   ${price:N0}";
+            if(Closing)return problem??(brushNext?"Close and paint":$"Close and buy   ·   ${price:N0}");
             if(corners.Count==0)return "Start beside a street";
             if(corners.Count==1)return "Mark the other end of the street edge";
             return corners.Count<4?"Add a corner":"Add a corner or click the first to finish";
@@ -203,7 +233,8 @@ namespace Haven
             Preview();
             if(problem!=null||frontParcels.Count!=1){Notify(problem??"Check the outline");return;}
             corners.Clear();
-            BuildRow();
+            if(brushNext||Catalog.ServiceSite((Kind)tool))BeginPlan(frontParcels[0]);
+            else BuildRow();
         }
 
         void PreviewShape(){
@@ -218,18 +249,20 @@ namespace Haven
             outline.door=ring[0];
             var plan=Choice();
             if(ring.Count>=4){
-                var p=new CurveParcel{free=true,ring=ring.ToArray()};
+                var p=new CurveParcel{free=true,painted=brushNext||Catalog.ServiceSite((Kind)tool),ring=ring.ToArray()};
                 problem=p.SurveyShape();
+                if(problem==null&&p.painted&&!p.PrepareBrush())problem="Leave more room behind the street edge for the brush";
                 if(problem==null&&!Curves.AttachShape(tiles,p))problem="Put the first edge next to a street";
                 if(problem==null)problem=AllocateParcel(p,ParcelBook.For(tiles));
                 if(problem==null){
-                    var model=p.Plan(plan);
+                    var model=FreePlan(p,plan);
                     frontParcels.Add(p);brush.Add(p.address);
                     frontArea=p.fit.area;
                     frontBays=ParkingRows.Count(model.wings.site,p.fit.Width,p.fit.Depth);
+                    if(Catalog.ServiceSite(model.kind))ShowReach(Footprint.At(p.address,model),model);
                     price=Catalog.Price(model);
                     if(price>wallet.Money)problem="Insufficient funds";
-                    view.ShowPlan(default,plan,pinInk,parcels:frontParcels);
+                    view.ShowPlan(default,model,pinInk,parcels:frontParcels);
                     return;
                 }
             }

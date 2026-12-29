@@ -272,10 +272,10 @@ namespace Haven
                 for(int k=0;k<count;k++){
                     int i=sim.OccupiedId(k);
                     ref Tile t=ref sim.Tiles[i];
-                    if(t.kind==Kind.Parking||t.wings.site.HasParking)addresses.Add(i);
+                    if(t.kind==Kind.Parking&&!Catalog.Depot(t)||t.wings.site.HasParking)addresses.Add(i);
                 }
             }
-            foreach(var pair in lots)if(pair.Value.curb||!sim.Tiles[pair.Key].wings.site.HasParking && sim.Tiles[pair.Key].kind!=Kind.Parking)removed.Add(pair.Key);
+            foreach(var pair in lots)if(pair.Value.curb||!sim.Tiles[pair.Key].wings.site.HasParking && (sim.Tiles[pair.Key].kind!=Kind.Parking||Catalog.Depot(sim.Tiles[pair.Key])))removed.Add(pair.Key);
             foreach(int key in removed)lots.Remove(key);
             // Re-evaluate openings, demand, reservations, and fees every day.
             // Construction or abandonment may change a private site's status.
@@ -293,8 +293,9 @@ namespace Haven
                 }
                 if(!t.wings.site.HasParking)continue;
                 int front=sim.Frontage(i),angle=facing(i,t);
-                if(!lots.TryGetValue(i,out var lot) || lot.Public || !lot.Matches(front,angle,t))
-                    lots[i]=lot=new ParkingLot(i,t,front,angle);
+                var parcel=t.parcel.Active?ParcelBook.For(sim.Tiles).sites[i]:null;
+                if(!lots.TryGetValue(i,out var lot) || lot.Public || !lot.Matches(front,angle,t,parcel))
+                    lots[i]=lot=new ParkingLot(i,t,front,angle,parcel);
                 lot.stays.Clear();lot.demand.Clear();lot.searches.Clear();lot.overflow=0;
                 foreach(var bay in lot.bays)bay.calendar.Clear();
                 lot.open=front>=0 && t.build==0 && (!Grid.Zoned(t.kind)||t.level>0);

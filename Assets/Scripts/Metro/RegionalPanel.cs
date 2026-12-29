@@ -98,7 +98,7 @@ namespace Haven
             var stops=g.lines[parisPage].stops;
             int k=stops.IndexOf(hubId);
             Txt(R(x,y,130,26),$"STOP   {k+1} / {stops.Count}",13,Mint,true);
-            if(Button(R(x+133,y,133,31),showDistrict?"Map":"3D platform",!showDistrict))showDistrict=!showDistrict;
+            if(Button(R(x+133,y,133,31),"Visit in 3D",true)){TravelTo(hubId);return;}
             if(Button(R(x+277,y,37,31),"‹")){SelectDistrict(stops[(k+stops.Count-1)%stops.Count],true);return;}
             if(Button(R(x+322,y,37,31),"›")){SelectDistrict(stops[(k+1)%stops.Count],true);return;}
             Txt(R(x,y+36,360,34),ParisShort(h.name,29),21,White,true);
@@ -143,7 +143,8 @@ namespace Haven
             }
             int rows=Max(1,FloorToInt((H-y-93)/36));
             if(departPage>=upcoming.Count)departPage=0;
-            Txt(R(x,y,220,30),"Next departures",17,White,true);
+            Txt(R(x,y,145,30),"Departures",17,White,true);
+            if(Button(R(x+142,y,106,30),showDistrict?"Map":"Platform"))showDistrict=!showDistrict;
             if(upcoming.Count>rows&&Button(R(x+254,y,106,30),departPage+rows<upcoming.Count?"Later   ›":"Earliest"))
                 departPage=departPage+rows<upcoming.Count?departPage+rows:0;
             y+=40;
@@ -166,7 +167,8 @@ namespace Haven
             int at=t.At(now);
             int j=at>=0?at:0;
             if(Button(R(x,y,138,34),"‹   Station")){SelectDistrict(hubId,false);return;}
-            if(at>=0&&Button(R(x+175,y,185,34),regionTrack?"Following train":"Follow train",regionTrack)){
+            if(Button(R(x+241,y,119,34),"3D train",true)){StartParisRide(express);return;}
+            if(at>=0&&Button(R(x+146,y,87,34),"Track",regionTrack)){
                 regionTrack=!regionTrack;
                 if(regionTrack)atlasScale=Max(.065f,atlasScale);
             }
@@ -190,18 +192,18 @@ namespace Haven
             manifestPage%=n;
             if(Button(R(x+274,y,38,31),"‹"))manifestPage=(manifestPage+n-1)%n;
             if(Button(R(x+322,y,38,31),"›"))manifestPage=(manifestPage+1)%n;
-            int id=t.manifest[manifestPage];
+            int person=t.manifest[manifestPage];
+            var rider=g.people[person];
+            int id=rider.trip;
             var b=g.bookings[id];
-            Txt(R(x,y,263,29),ParisShort(Haven.Names.FullName(id+1),23),17,White,true);
-            string phase="Home";
-            if(g.Start(b.legs[0])<10800)now%=86400;
-            for(int i=0;i<b.legs.Length;i++){
-                var leg=b.legs[i];
-                if(now<g.Start(leg))break;
-                phase=now<g.End(leg)?"On "+RegionCode(g.trains[leg.train].line):
-                    i==b.legs.Length-1?"Home":i==b.legs.Length/2-1?"At destination":"Changing trains";
-            }
-            Txt(R(x,y+33,360,23),$"Group {manifestPage+1} of {n}   /   {b.count} riders   /   {phase}",14,Pearl);
+            Txt(R(x,y,146,29),ParisShort(rider.Name,15),16,White,true);
+            if(Button(R(x+148,y,115,31),"Follow in 3D",true)){StartParisRide(express,id,person);return;}
+            float moment=ParisRegion.Today(rider,now);
+            string phase=moment<rider.leave||moment>=rider.finish?"At home":
+                moment<rider.arrive?"To work":moment<rider.back?"At work":"Going home";
+            foreach(var leg in b.legs)
+                if(moment>=g.Start(leg)&&moment<g.End(leg))phase="On "+RegionCode(g.trains[leg.train].line);
+            Txt(R(x,y+33,360,23),$"Passenger {manifestPage+1} of {n}   /   {phase}",14,Pearl);
             y+=67;
             for(int i=0;i<b.legs.Length;i++){
                 var l=b.legs[i];
@@ -216,7 +218,7 @@ namespace Haven
                 if(Action(row)){
                     int next=g.trains[l.train].line;
                     ShowRegion(next,g.Origin(l));InspectTrain(l.train);
-                    manifestPage=g.trains[l.train].manifest.IndexOf(id);return;
+                    manifestPage=g.trains[l.train].manifest.IndexOf(person);return;
                 }
                 y+=38;
             }

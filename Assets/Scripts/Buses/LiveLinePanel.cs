@@ -162,7 +162,7 @@ namespace Haven
             if(timetableLine==busIndex && l.Active && l.pattern!=null){StopTimetable(x,y,l);return;}
             string state=l.Broken?"Missing street":l.Active?"In service":l.stops.Length==0?"New line":"Add a second stop";
             Row($"Line {busIndex+1} · {l.stops.Length}/24 stops",state,l.Broken?Rose:l.Active?Mint:Gold);
-            Row("Loop and fleet",$"{l.Metres:N0} m · {l.Fleet} "+(l.Fleet==1?"bus":"buses"));
+            Row("Loop and fleet",$"{l.Metres:N0} m · {l.Fleet}/{l.Requested} buses");
             // CivicLedger adds an outbound and return trip to the bus matrix.
             // The regular rider count is per person, daily boardings are per trip.
             Row("Regular riders",(l.Riders/2).ToString("N0"));
@@ -175,7 +175,8 @@ namespace Haven
             LineOccupancy(x,y,306,busIndex,l.Active);
             y+=88;
             Row("Line cost",Money(l.Cost)+" / mo",Gold);
-            Row("Network fares",wallet.TransitPass?"Free travel":Money(sim.Stats.BusRevenue)+" / mo",Mint);
+            int fares=sim.FareRiders(busIndex);
+            Row("Fares  /  net",Money(fares)+"  /  "+Money(fares-l.Cost),fares<l.Cost?Rose:Mint);
             if(l.Active||l.Express){
                 string frequency=l.frequency==0?"Auto":l.frequency==1?"Frequent":"Reduced";
                 string spacing=l.pattern!=null?BusDuration(Mathf.RoundToInt(l.pattern.Interval*60)):"—";
@@ -185,7 +186,13 @@ namespace Haven
                 if(Button(R(x+122,y+2,184,32),frequency+" · "+spacing,l.frequency==1)){
                     ChangeBusService(l.Express,(l.frequency+1)%3);return;
                 }
-                Txt(R(x,y+37,306,24),l.Express?"Skips alternate stops. Tap Express to restore.":"Tap Local for express. Select a street to edit.",12,Muted);
+                if(CityKits.Active){
+                    string fleet=l.coach==1?"Campus shuttle":l.coach==2?"School bus":"City coach";
+                    if(Button(R(x,y+38,306,26),"Vehicle     ·     "+fleet+"    ›")){
+                        var edit=new Edit{bus=busIndex,busBefore=l.Snapshot()};
+                        l.coach=(l.coach+1)%3;Record(edit);PlayBuild();
+                    }
+                }else Txt(R(x,y+37,306,24),"Tap Local for express. Select a street to edit.",12,Muted);
                 y+=69;
             }else{
                 Row("Network cost",Money(sim.Stats.BusExpense)+" / mo",Gold);

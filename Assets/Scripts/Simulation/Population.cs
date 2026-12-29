@@ -14,6 +14,7 @@ namespace Haven
         internal int[] MetroHeadways { get; } = new int[MetroNetwork.LineCount];
 
         EntityQuery people;
+        NativeArray<int> regionalOffers;
         NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, metroAccess, metroCounts, metroHeadways;
         NativeArray<int> buildings, roads, districts, carCounts, pendingAssignments;
         NativeArray<ushort> route;
@@ -234,8 +235,11 @@ namespace Haven
             EnsureStaffRoom(buildingCount);
             var finance = PrepareFinances(day, advance, population, out bool initializeHistory);
             var traffic = PrepareRoadFlows(population);
+            if(Region!=null)Region.OpenJobs(ref regionalOffers);
+            else if(!regionalOffers.IsCreated)regionalOffers=new NativeArray<int>(0,Allocator.Persistent);
             var matching = new EmploymentJob
             {
+                Offers=regionalOffers,
                 Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
@@ -301,6 +305,7 @@ namespace Haven
 
         void DisposeCitizens()
         {
+            if(regionalOffers.IsCreated)regionalOffers.Dispose();
             if(dailyStaff.IsCreated)dailyStaff.Dispose();
             if(reports.IsCreated)reports.Dispose();
             if(deliveries.IsCreated)deliveries.Dispose();

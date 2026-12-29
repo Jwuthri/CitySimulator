@@ -72,6 +72,7 @@ namespace Haven
             if (Action(r,$"{building.Count} building   /   {waiting.Count} waiting     [J]")) OpenProjects();
         }
         static string Location(int id) => $"{id%N+1} / {id/N+1}";
+        static bool NeedsStreet(Tile t) => t.kind==Kind.Homes && t.build>0 && !t.connected;
         static string DaysLeft(int n) => n==1?"1 day left":$"{n} days left";
         static string ProjectName(Tile t)
         {
@@ -96,7 +97,7 @@ namespace Haven
         {
             switch(p)
             {
-                case Permit.Road: return "Build a street within two lots.";
+                case Permit.Road: return k==Kind.Homes?"Build a street along the edge of the site.":"Build a street within two lots.";
                 case Permit.Power: return "Add power on this street network.";
                 case Permit.Water: return "Add water on this street network.";
                 case Permit.Both: return "Connect both utilities to these streets.";
@@ -159,7 +160,7 @@ namespace Haven
                     Txt(R(x+39,top+28,260,24),Issue(cause,demand),13,cause==Permit.Ready?Mint:Gold,true);
                 }else{
                     Txt(R(x+39,top+26,150,20),Catalog.Phase(t),12,Muted);
-                    Txt(R(x+188,top+26,112,20),DaysLeft(t.build),12,Gold,true,2);
+                    Txt(R(x+188,top+26,112,20),NeedsStreet(t)?"No street access":DaysLeft(t.build),12,Gold,true,2);
                     Fill(R(x+39,top+49,261,4),Line,2);
                     Fill(R(x+39,top+49,Max(3,2.61f*Catalog.Progress(t)),4),Gold,2);
                 }
@@ -209,7 +210,7 @@ namespace Haven
                 Fill(R(x+2,cy-6,12,12),j==stage?color:j<stage?Mint:Soft,6);
                 if(j==stage)Fill(R(x+5,cy-3,6,6),Ink,3);
                 Txt(R(x+26,cy-13,159,26),Catalog.Phase(t,j),14,j==stage?color:j<stage?White:Muted,j==stage);
-                Txt(R(x+189,cy-13,118,26),j<stage?"Done":j==stage?stage==4?"Open":"In progress":"",13,j==stage?color:Muted,true,2);
+                Txt(R(x+189,cy-13,118,26),j<stage?"Done":j==stage?stage==4?"Open":NeedsStreet(t)?"Paused":"In progress":"",13,j==stage?color:Muted,true,2);
             }
             y+=166;
             Fill(R(x,y,307,1),Line);y+=12;
@@ -217,13 +218,16 @@ namespace Haven
             if(planned){
                 a="Waiting for development";
                 b=Catalog.Duration(t)+" days to build once work starts.";
+            }else if(NeedsStreet(t)){
+                a="Construction paused";
+                b=t.parcel.Active?"Restore the frontage road.":Remedy(Permit.Road,t.kind);
             }else if(t.build>0){
                 int d=wallet.Day+t.build;
                 a=$"{DaysLeft(t.build)}   ·   Due {1+d%30} {Months[d/30%12]} {2026+d/360}";
                 b="Step one day to advance the whole city.";
             }else{
                 a="Construction complete";
-                b=!t.connected?"Build a street within two lots.":Zoned(t.kind)?$"{t.people} / {Catalog.Capacity(t)} "+(t.kind==Kind.Homes?"residents":"jobs filled"):"Inspect the lot for service details.";
+                b=!t.connected?Remedy(Permit.Road,t.kind):Zoned(t.kind)?$"{t.people} / {Catalog.Capacity(t)} "+(t.kind==Kind.Homes?"residents":"jobs filled"):"Inspect the lot for service details.";
             }
             Txt(R(x,y,307,24),a,14,color,true);
             Txt(R(x,y+25,307,24),b,13,Muted);

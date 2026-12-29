@@ -17,7 +17,8 @@ namespace Haven
                 return false;
             }
             Citizen c=default;
-            bool occupied=tourHasPerson&&sim.TryCitizen(personId,out c);
+            bool occupied=ParisIndoor||tourHasPerson&&sim.TryCitizen(personId,out c);
+            if(ParisIndoor)c=sim.Region.Occupant(followPerson);
             floorStudio??=new CabinView();
             bool linked=wingJourney!=null&&wingJourney.Passage!=null&&wingJourney.Passage.Length>=2;
             bool crossing=linked&&wingPose.Concourse;

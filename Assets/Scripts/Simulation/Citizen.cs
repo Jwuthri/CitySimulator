@@ -10,6 +10,7 @@ namespace Haven
     public partial struct Citizen
     {
         public int Id, Home, Work, School, Park, BirthDay;
+        internal int RegionalJob; // One-based timetable booking outside the native tile grid.
         public int Age, Health, Leisure, Happiness;
         // Keep the neighborhood input before the ledger computes the building
         // average. These derived values are regenerated when a city is loaded.
@@ -17,7 +18,7 @@ namespace Haven
         public sbyte Outlook;
         public int BaseMood => (LocalMood*6+Health*2+Leisure*2)/10;
         public int TravelPenalty => Commute>20?(Commute-20)/3:0;
-        public int OpportunityPenalty => Age>=18&&Age<65&&Work<0?16:Age>=6&&Age<18&&School<0?11:0;
+        public int OpportunityPenalty => Age>=18&&Age<65&&Work<0&&RegionalJob==0?16:Age>=6&&Age<18&&School<0?11:0;
         public int MoodScore => Unity.Mathematics.math.clamp(BaseMood-OpportunityPenalty-TravelPenalty+Outlook+SocialMood,0,100);
         internal int Booking, OutMinutes, HomeMinutes;
         public int Outbound => OutMinutes>0 ? OutMinutes : Commute;
@@ -69,7 +70,7 @@ namespace Haven
                 uint seed=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)Id,76333u));
                 int experience=Unity.Mathematics.math.clamp(Age-20,0,24);
                 int premium=Employer==Kind.Industry?5:Employer==Kind.Clinic?(Qualified?25:5)+(Shift==0?10:0):0;
-                return Work<0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange+Career.CompanyRaise)/10000;
+                return Work<0&&RegionalJob==0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange+Career.CompanyRaise)/10000;
             }
         }
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";
@@ -85,6 +86,7 @@ namespace Haven
                 if (Age < 6) return "Preschooler";
                 if (Age < 18) return School >= 0 ? "Student" : "Needs a school";
                 if (Age >= 65) return "Retired";
+                if (RegionalJob!=0) return "Regional commuter";
                 if (Work < 0) return "Seeking work";
                 int type = (int)((uint)Id * 397u % 6);
                 if (Employer == Kind.Clinic) return Specialty==Department.General?"Clinician":Specialty.ToString();
@@ -103,7 +105,7 @@ namespace Haven
         }
 
         public string Need => Health < 55 ? "Healthcare" : Age >= 6 && Age < 18 && School < 0 ? "School" :
-            Age >= 18 && Age < 65 && Work < 0 ? "A job" : Commute >= 45 ? "Shorter commute" :
+            Age >= 18 && Age < 65 && Work < 0 && RegionalJob==0 ? "A job" : Commute >= 45 ? "Shorter commute" :
             Leisure < 55 ? "Recreation" : Happiness < 55 ? "Better housing" : "Content";
 
         internal int ClinicAddress;
@@ -167,6 +169,7 @@ namespace Haven
         public string Activity(float hour)
         {
             int minute = Minute(hour);
+            if(RegionalJob!=0)return (minute<StartMinute?minute+1440:minute)<EndMinute?"Regional commute and work":"At home";
             if (ClinicAddress>0 && minute>=Visit.Call && minute<EndMinute)
                 return Visit.Status(minute);
             if(match.Active(minute)){

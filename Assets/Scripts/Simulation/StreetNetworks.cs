@@ -55,7 +55,7 @@ namespace Haven
                 {
                     int i = Buildings[j];
                     Tile t = Map[i];
-                    if (t.build <= 0) continue;
+                    if (t.build <= 0 || t.kind == Kind.Homes && Sites[i].Group == 0) continue;
                     t.build--;
                     if (t.build == 0) rebuild = true;
                     Map[i] = t;
@@ -83,7 +83,7 @@ namespace Haven
                 Site old = Sites[i];
                 Sites[i] = new Site
                 {
-                    Group = old.Group, Front = old.Front, Coast = old.Coast,
+                    Group = old.Group, Front = old.Front, Depth = old.Depth, Coast = old.Coast,
                     Rank = old.Rank, RouteBase = old.RouteBase, WorkDistance = 50,
                     Queues = new RoadQueues { Capacity = old.Queues.Capacity },
                     SchoolId = -1, ParkId = -1, Basis = Site.Fingerprint(Map[i])
@@ -113,6 +113,9 @@ namespace Haven
             int tail = 0, active = 0;
             for (int i = 0; i < Map.Length; i++)
             {
+                if(Map[i].walkEdges!=0){
+                    Tile cleared=Map[i];cleared.walkEdges=0;Map[i]=cleared;
+                }
                 ActivePrefix[i] = active;
                 if (Map[i].kind == Kind.Empty || Map[i].lotParent != 0) continue;
                 Active[active++] = i;
@@ -136,8 +139,8 @@ namespace Haven
             Counters[0] = active;
             Counters[1] = tail;
 
-            // Multi-source expansion across dry land. A single road serves two lots
-            // deep on either side. An island cannot borrow service across a channel.
+            // Utilities and non-residential uses reach two plots inland.
+            // Check residential frontage after collecting all footprint cells.
             for (int head = 0; head < tail; head++)
             {
                 int p = Queue[head];
@@ -189,7 +192,8 @@ namespace Haven
                     Sites[i] = access;
                     continue;
                 }
-                if (t.Area == 1) continue;
+                bool home=t.kind==Kind.Homes&&!t.mapped;
+                if (t.Area == 1&&!home) continue;
                 Site site = Sites[i];
                 int corner = i - t.west - t.south * Size;
                 for (int z = 0; z < t.Depth; z++)
@@ -200,6 +204,22 @@ namespace Haven
                     site.Group = edge.Group;
                     site.Front = edge.Front;
                     site.Depth = edge.Depth;
+                }
+                if(home&&site.Depth!=1){
+                    site.Group=site.Depth=0;site.Front=-1;
+                    // Only an existing, physically reserved passage can
+                    // serve a rear home. A nearby street alone never does.
+                    int d=t.homeWalk-1;
+                    if((uint)d<4&&t.level>0&&HomeFronts.CanShare(t)&&t.turns==0){
+                        int step=HomeFronts.Step(d,Size),middle=i+step,street=i+2*step;
+                        if((uint)street<Map.Length&&math.abs(i%Size-street%Size)+math.abs(i/Size-street/Size)==2&&
+                           Map[street].kind==Kind.Road&&HomeFronts.CanShare(Map[middle])){
+                            var host=Map[middle];
+                            host.walkEdges|=(byte)(1<<((d+1)&3));Map[middle]=host;
+                            t.walkEdges|=(byte)(HomeFronts.RearFlag|(1<<d));Map[i]=t;
+                            site.Group=Sites[street].Group;site.Front=street;site.Depth=2;
+                        }
+                    }
                 }
                 Sites[i] = site;
             }
@@ -248,7 +268,7 @@ namespace Haven
             flow=flow*math.clamp(100+adjustment,45,120)/100;
             if (road.land == Land.Sea) flow = math.min(flow, 52);
             if (road.curveTo > 0) flow = math.min(flow, 86);
-            return (byte)(road.mapped ? flow / 4 : flow * Catalog.RoadFlow(road.design) / 100);
+            return (byte)(road.mapped ? flow / 4 : flow * Catalog.RoadFlow(road) / 100);
         }
 
         void LinkStops(int stop, int mask)

@@ -5,20 +5,20 @@ namespace Haven
 {
     internal readonly partial struct Lot
     {
-        public void Housing()
+        public void Housing(bool driveway)
         {
             if(Bay.World==1 && level==3){ParisBlock();return;}
             if(Bay.World==4 && level<=2){LondonTerrace();return;}
             if(Bay.World==2 && level<=2){Rowhouse(true);return;}
             if(Bay.World==3 && level==3){Rowhouse(false);return;}
-            if (level <= 2) Villa();
+            if (level <= 2) Villa(driveway);
             else Apartments();
         }
 
         internal static bool HasDrivewayCar(int height,int seed)
             => height<=2 && Bay.World!=4 && Bay.World!=2 && Hash(seed,146)%3==0;
 
-        void Villa()
+        void Villa(bool driveway)
         {
             bool duplex = level == 2;
             bool terrace = income==3||income!=1&&Pick(70,5)==0;
@@ -33,7 +33,7 @@ namespace Haven
 
             Yard(Pick(64,2)==0 ? Lawn : C(0xa0bd68));
             Path(x,(front-8)*.5f,1.58f,8+front);
-            Path(5.86f,-4.8f,3.06f,6.4f);
+            if(driveway)Path(5.86f,-4.8f,3.06f,6.4f);
             Top(x,.052f,z,w+1.3f,d+1.2f,C(0x749452));
 
             B(x,.22f,z,w+.22f,.44f,d+.22f,Stone);
@@ -126,7 +126,7 @@ namespace Haven
                 var pos=V(-6.45f+j*.791f,.031f,-6.51f+.11f*(j%2));
                 MappedArt.Tuft(g,pos,.37f+.044f*Pick(643+j,5),(uint)Hash(seed,737+j),j%3!=1);
             }
-            if (HasDrivewayCar(level,seed))
+            if (driveway&&HasDrivewayCar(level,seed))
             {
                 StreetVehicles.Parked(g,V(5.87f,.062f,-5.64f),-1,Accents[Pick(92,Accents.Length)]);
             }

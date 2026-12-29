@@ -12,21 +12,41 @@ namespace Haven
         bool Placing=>Editing && placement.kind!=Kind.Empty;
         Tile DesignTile=>Placing?placement:tiles[selected];
 
-        void BeginPlan(){
-            var t=Choice();
-            var box=previewLot;
+        CurveParcel pendingParcel;
+        CurveParcel DraftParcel=>Placing?pendingParcel:
+            DesignTile.parcel.Active?ParcelBook.For(tiles).sites[selected]:null;
+        void BeginPlan(CurveParcel shape=null){
+            var p=shape??(straightSurvey?frontParcels[0]:null);
+            var t=p==null?Choice():FreePlan(p,Choice());
+            bool incompatible=p!=null&&p.painted&&copiedPaint.Custom&&!t.wings.Same(copiedPaint);
+            var box=p==null?previewLot:Footprint.At(p.address,t);
             PickTool(0);
             noticeEnd=0;
-            placement=t;draft=box;selected=box.Address;panel=Panel.Renovate;
+            pendingParcel=p;placement=t;draft=box;selected=box.Address;panel=Panel.Renovate;
             draftLayout=t.layout;draftTurns=t.turns;draftWings=t.wings;
             improve=grow=false;
             StartDesigner();
+            if(incompatible)WingNote("Copied plan does not fit. Using a fresh layout.");
         }
         void FinishPlan(bool confirm){
             var t=Proposal(draft,out int cost,out string error);
             if(confirm && error!=null){Notify(error);return;}
+            var p=pendingParcel;
+            pendingParcel=null;
             PickTool((int)t.kind);
-            if(confirm)BuildSite(draft,t,cost);
+            if(p!=null&&p.painted)freeShape=brushNext=true;
+            if(!confirm)return;
+            if(p==null){BuildSite(draft,t,cost);return;}
+            var edit=new Edit{price=cost,added=new[]{p}};
+            int id=p.address;
+            edit.ids.Add(id);edit.before.Add(tiles[id]);
+            t.land=tiles[id].land;t.metroMask=tiles[id].metroMask;
+            if(Zoned(t.kind))t.level=0;
+            else t.build=Catalog.Duration(t);
+            tiles[id]=t;ParcelBook.For(tiles).Add(tiles,p);
+            if(remedyLot>=0&&t.kind==remedyKind)TrackResponse(id);
+            wallet.Money-=cost;Record(edit);ApplyEdit(edit);PlayBuild();
+            if(remedyLot>=0)ReturnToIssue();
         }
     }
 
@@ -38,26 +58,31 @@ namespace Haven
         MeshRenderer planRenderer;
         internal void HidePlan(){
             if(planRenderer)planRenderer.enabled=false;
+            if(botanicalPreview)botanicalPreview.enabled=false;
+            if(brushPreview)brushPreview.enabled=false;
         }
-        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false){
+        void EnsurePlan(){
             if(!planMesh){
                 planMesh=new Mesh{name="Lot preview"};
                 planMesh.MarkDynamic();statics.Add(planMesh);
                 planRenderer=Materialize(planMesh,material,"Lot preview").GetComponent<MeshRenderer>();
                 planRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            bool useInk=parcels!=null||t.wings.Custom||front!=null||study!=null;
+        }
+        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null){
+            EnsurePlan();
+            bool useInk=plots!=null||parcels!=null||t.wings.Custom||front!=null||study!=null;
             planRenderer.sharedMaterial=useInk?ink:material;
             var g=studyGeo;
             g.Clear();g.urbanSurfaces=false;g.low=t.wings.Custom || row!=null;
             int count=study==null&&parcels==null?(row?.Count??1):0;
             if(parcels!=null)foreach(var p in parcels){
                 int id=p.address;
-                var plan=clearing?map[id]:p.Plan(t);
+                var plan=clearing?map[id]:t.parcel.Active?t:p.Plan(t);
                 g.origin=p.fit.Center+Vector3.up*.23f;g.yaw=p.fit.yaw;
                 var lot=new Lot(g,StyleSeed(id%N,id/N),1);
                 lot.ParcelGround(p,plan,true,clearing);
-                if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,false,true);
+                if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,false,true,p);
             }
             if(study!=null){
                 g.origin=Vector3.zero;g.yaw=0;
@@ -77,23 +102,26 @@ namespace Haven
             for(int n=0;n<count;n++){
                 if(row!=null){
                     int address=row[n];
-                    box=new Footprint(address%N-(t.Width-1)/2,address/N-(t.Depth-1)/2,t.Width,t.Depth);
+                    box=plots!=null?plots[n]:new Footprint(address%N-(t.Width-1)/2,address/N-(t.Depth-1)/2,t.Width,t.Depth);
+                    if(plots!=null)t=box.SizeTile(t,address);
                 }
                 int id=box.Address,seed=StyleSeed(id%N,id/N);
                 int yaw=LotFacing(id,box.SizeTile(t,id));
                 g.origin=box.Center+Vector3.up*.18f;g.yaw=yaw;
                 if(!t.wings.Custom)Architecture.Draw(g,t,seed,map);
+                else if(t.parcel.Active)new Lot(g,seed,1).Plan(t.wings,t.parcel.Width,t.parcel.Depth,editing);
                 else new Lot(g,seed,1).Plan(t.wings,yaw%180==0?box.Width*16:box.Depth*16,
                     yaw%180==0?box.Depth*16:box.Width*16,editing);
             }
-            if(front!=null){
+            if(front!=null||plots!=null){
                 g.origin=Vector3.zero;g.yaw=0;
-                foreach(int address in row){
-                    var plot=new Footprint(address%N-(t.Width-1)/2,address/N-(t.Depth-1)/2,t.Width,t.Depth);
+                for(int i=0;i<row.Count;i++){
+                    int address=row[i];
+                    var plot=plots!=null?plots[i]:new Footprint(address%N-(t.Width-1)/2,address/N-(t.Depth-1)/2,t.Width,t.Depth);
                     var center=plot.Center+Vector3.up*.34f;
                     for(int side=-1;side<=1;side+=2){
-                        g.Box(center+Vector3.right*(side*(t.Width*8-.26f)),new Vector3(.41f,.12f,t.Depth*16-.3f),Geo.C(0x80f2d1));
-                        g.Box(center+Vector3.forward*(side*(t.Depth*8-.26f)),new Vector3(t.Width*16-.3f,.12f,.41f),Geo.C(0x80f2d1));
+                        g.Box(center+Vector3.right*(side*(plot.Width*8-.26f)),new Vector3(.41f,.12f,plot.Depth*16-.3f),Geo.C(0x80f2d1));
+                        g.Box(center+Vector3.forward*(side*(plot.Depth*8-.26f)),new Vector3(plot.Width*16-.3f,.12f,.41f),Geo.C(0x80f2d1));
                     }
                 }
                 // The dashed gold curb is a guide. The solid outlines are the purchase.
@@ -123,13 +151,13 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
-        internal void Plan(WingPlan plan,float width,float depth,bool editing,bool irregular=false){
+        internal void Plan(WingPlan plan,float width,float depth,bool editing,bool irregular=false,CurveParcel parcel=null){
             var grid=SiteGrid.Start(plan,width,depth);
             if(!irregular){
                 Top(0,0,0,width-.10f,depth-.10f,C(0x7af0c8));
                 Top(0,.025f,0,width-.64f,depth-.64f,C(0x25554e));
             }
-            Top(0,.05f,0,width-1,depth-1,C(0x98bd78));
+            if(parcel?.painted!=true)Top(0,.05f,0,width-1,depth-1,C(0x98bd78));
             var areas=new SitePatches(grid,width,depth);
             while(areas.Next(SiteUse.Parking,out var park))MotorCourt(park,grid.parkingAngle);
             areas=new SitePatches(grid,width,depth);
@@ -150,6 +178,10 @@ namespace Haven
             Top(door.center.x,.17f,door.yMin,Mathf.Min(4,door.width*.7f),.68f,C(0x13756a));
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                if(parcel?.painted==true){
+                    if(!parcel.Editable(x,z))continue;
+                    if(grid[x,z]==SiteUse.Grass)Top((x-7.5f)*dx,.05f,(z-7.5f)*dz,dx,dz,C(0x98bd78));
+                }
                 bool garden=irregular&&GardenTree(plan,seed,x,z,dx,dz);
                 if(grid[x,z]!=SiteUse.Grass || !garden&&!YardTree(seed,x,z,dx,dz))continue;
                 var point=V((x-7.5f)*dx,.15f,(z-7.5f)*dz);

@@ -105,7 +105,7 @@ namespace Haven
             bool Access(int u,int v){
                 if(!Grid.Inside(u,v))return false;
                 int i=Footprint.Owner(map,Grid.Index(u,v));
-                return map[i].kind==Kind.Parking || map[i].wings.site.HasParking;
+                return map[i].kind==Kind.Parking || map[i].wings.site.HasParking || map[i].walkEdges!=0;
             }
             return (Access(x,z+1)?N:0)|(Access(x+1,z)?E:0)|(Access(x,z-1)?S:0)|(Access(x-1,z)?W:0);
         }
@@ -117,6 +117,12 @@ namespace Haven
         // leaving a continuous footway. Direction is the car's heading.
         internal static int CurbDirection(Tile[] map,int tile)=>CurbDirection(map,tile,map[tile]);
         internal static int CurbDirection(Tile[] map,int tile,in Tile t){
+            if(t.lanes!=0){
+                int d=LaneLayout.Bay(t),mx=tile%Grid.N,mz=tile/Grid.N;
+                if(d<0||t.busMask!=0||t.metroStop||t.Median!=0||t.land!=Land.Plain||Curves.Curved(t)||
+                    Links(map,mx,mz)!=(5<<(d&1))||(Driveways(map,mx,mz)&(1<<((d+1)&3)))!=0)return -1;
+                return d;
+            }
             if(t.kind!=Kind.Road || t.design==5 || t.design==Catalog.Pedestrian || t.design==Catalog.OneWay ||
                t.layout==Trees || t.layout>=Benches || t.design==Catalog.Avenue&&t.layout!=Parking || t.mapped || t.land!=Land.Plain || t.busMask!=0 ||
                t.metroStop || t.Median!=0 || Curves.Curved(t))return -1;
@@ -186,6 +192,12 @@ namespace Haven
 
         public static void Draw(Geo g, Tile[] map, int x, int z)
         {
+            DrawBase(g,map,x,z);
+            int i=Grid.Index(x,z);
+            if(map[i].furniture!=0)Haven.Pavement.Draw(g,map,i);
+        }
+        static void DrawBase(Geo g, Tile[] map, int x, int z)
+        {
             int mask = Links(map,x,z);
             ref Tile tile=ref map[Grid.Index(x,z)];
             if(Curves.Curved(tile))
@@ -211,9 +223,13 @@ namespace Haven
                 g.Box(0,-.015f,0,16,.14f,16,Pavement);
             }
 
+            if(tile.lanes!=0&&tile.Median==0){
+                Curves.LaneStreet(g,map,Grid.Index(x,z),mask,drives);
+                g.yaw=yaw;return;
+            }
             if(tile.design==Catalog.Pedestrian){
                 Promenade(g,mask);
-                if(straight&&!bridge){
+                if(straight&&!bridge&&tile.furniture==0){
                     g.yaw=mask==(N|S)?0:90;
                     for(int sign=-1;sign<=1;sign+=2){
                         int side=mask==(N|S)?(sign>0?E:W):(sign>0?S:N);
@@ -244,6 +260,7 @@ namespace Haven
                     // The lay-by is cut into the pavement. Reserve the
                     // pedestrian strip outside it and move street furniture.
                     drives|=1<<((curb+1)&3);
+                    int bayStart=g.Count;
                     float turn=g.yaw;g.yaw=curb*90;
                     Flat(g,Edge,-5.8f,6.04f,5.8f,Surface,SurfaceColor(tile.design));
                     if(!g.low){
@@ -254,6 +271,7 @@ namespace Haven
                         }
                         for(int j=-2;j<=2;j++)Flat(g,5.77f,j*1.18f-.35f,5.88f,j*1.18f+.35f,Paint,Line);
                     }
+                    g.parkingBay=(bayStart,g.Count);
                     g.yaw=turn;
                 }
                 if (!g.low)
@@ -279,7 +297,8 @@ namespace Haven
                         }
                     }
                 }
-                if (!bridge && tile.busMask==0 && !tile.metroStop && !CycleTracks.Active(tile)) Boulevard(g,seed,drives,tile.layout);
+                if (!bridge && tile.busMask==0 && !tile.metroStop && !CycleTracks.Active(tile))
+                    Boulevard(g,seed,drives|Haven.Pavement.Blocked(tile,mask),tile.layout);
             }
             else
             {

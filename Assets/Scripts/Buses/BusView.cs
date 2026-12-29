@@ -296,6 +296,9 @@ namespace Haven
             Graphics.DrawMesh(mesh,Matrix4x4.identity,ink,0,cam,0,null,ShadowCastingMode.Off,false);
         }
 
+        internal StreetModels library;
+        readonly Vector4[] fleetWheel=new Vector4[MaxFleet];
+        internal int CoachKit(BusLine line)=>library==null||!CityKits.Active||line.coach==0?-1:line.coach==1?12:11;
         void Render(Camera cam,bool overlay,int activeLine,int hover)
         {
             if(shelters.vertexCount>0) Graphics.DrawMesh(shelters,Matrix4x4.identity,street,0,cam);
@@ -316,7 +319,7 @@ namespace Haven
                 BusLine line=Lines[i];
                 if(overlay) Show(cam,guides[i],activeLine<0 || i==activeLine ? normal : muted);
                 if(!line.Active) continue;
-                int count=0,farCount=0;
+                int count=0,farCount=0,kit=CoachKit(line);
                 for(int v=0;v<line.vehicles.Length;v++)
                 {
                     var bus=line.vehicles[v];
@@ -338,7 +341,10 @@ namespace Haven
                     var rot=Quaternion.LookRotation(forward);
                     var matrix=Matrix4x4.TRS(p,rot,Vector3.one);
                     float distanceSq=(p-eye).sqrMagnitude;
-                    if(distanceSq>240*240)farVehicles[farCount++]=matrix;
+                    if(kit>=0){
+                        fleetWheel[count]=CarMotion.State(6,bus.leg*16+bus.t*leg.length,speed<=0);
+                        vehicles[count++]=matrix;
+                    }else if(distanceSq>240*240)farVehicles[farCount++]=matrix;
                     else{
                         vehicles[count++]=matrix;
                         Doors(bus,p,forward,rot,ref doorCount);
@@ -350,6 +356,11 @@ namespace Haven
                     }
                     Street?.Add(new StreetActor{Kind=StreetKind.Bus,Key=i*MaxFleet+v,Line=i,Position=p,Forward=forward,
                         Tile=leg.tile,Load=bus.load,Speed=speed,Hold=Hold(i,v)});
+                }
+                if(kit>=0){
+                    if(count>0)library.FleetBatch(new RenderParams(street){camera=cam,shadowCastingMode=ShadowCastingMode.On,
+                        receiveShadows=true,lightProbeUsage=LightProbeUsage.Off},kit,vehicles,count,fleetWheel);
+                    continue;
                 }
                 Instances(cam,coaches[i],vehicles,count);
                 Instances(cam,distant[i],farVehicles,farCount);

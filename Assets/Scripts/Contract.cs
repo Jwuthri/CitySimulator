@@ -14,17 +14,30 @@ namespace Haven
         public int potential; // local development limit, given current amenities and nearby businesses
         public int people; // residents or filled jobs
         public int age, distress; // days at this level and accumulated days of serious service failure
+        public byte declineCause;
+        public int declineSince;
         public int value, traffic, pollution, mood; // 0..100
         public bool connected, power, water, health, education, park;
         public int group;
         // Recomputed after hiring. Each channel counts demand met, or load at the provider.
         [System.NonSerialized] public Unity.Mathematics.int3 coverage;
+        // Amount left for pickup on a zoned lot, or stored in a landfill.
+        public int refuse;
+        public int processed;
+        [System.NonSerialized] internal int collectionStop,cleared;
         public int busMask, riders, metroMask, jobs;
         public bool metroStop;
+        public ushort noTurns;
         public ushort junction; // Two bits per approach, plus a switch retaining signs under lights.
+        public ushort lanes; // Four editable strips in construction order, zero for preset roads.
+        [System.NonSerialized] internal int garden;
+        [System.NonSerialized] internal ushort gardenCost;
+        [System.NonSerialized] internal byte gardenScore;
+        public uint furniture; // Four independent pavement bays on each side.
         // Each operator owns two lane taper bits and one planting exclusion.
         [System.NonSerialized] internal byte metroWorks;
         internal int Median=>(metroWorks|metroWorks>>2)&3;
+        [System.NonSerialized] internal byte homeWalk,walkEdges;
         public bool mapped; // OSM parcel and infrastructure
         public int design, income, build; // catalog choice, housing tier, remaining construction days
         [System.NonSerialized] internal ParcelFit parcel;

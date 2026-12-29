@@ -382,7 +382,7 @@ namespace Haven
             if(advance)PreviousDemand=operating.Demand;
             else if(Revision==0)PreviousDemand=stats[0].Demand;
             operating = stats[0];
-            Region?.Publish(ref operating);
+            Region?.Publish(ref operating,day,advance);
             operating.Scores=CityScores.Measure(operating,Market);
             // Apply a modest productivity adjustment to annual output only, once per snapshot.
             operating.Gdp=operating.Gdp*(450+operating.Scores.Productivity)/500;

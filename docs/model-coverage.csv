@@ -1,0 +1,122 @@
+﻿Model,Archive,Mesh slots including detail variants,Attachment points,Player check
+building/AI Any SetA,4,68,23,"Building selector and assembly, both distances"
+building/AO Any SetA,4,68,27,"Building selector and assembly, both distances"
+building/AO Any SetB,4,68,42,"Building selector and assembly, both distances"
+building/AR Any SetA,4,68,66,"Building selector and assembly, both distances"
+building/AR Any SetB,4,68,60,"Building selector and assembly, both distances"
+building/BI Any SetB,4,68,44,"Building selector and assembly, both distances"
+building/BI Any SetC,4,68,27,"Building selector and assembly, both distances"
+building/BO Any SetA,4,68,25,"Building selector and assembly, both distances"
+building/BR Any SetA,4,68,63,"Building selector and assembly, both distances"
+building/BR Any SetB,4,68,74,"Building selector and assembly, both distances"
+building/Depot SetA,5,17,6,"Building selector and assembly, both distances"
+building/Elementary SetA 1,5,17,11,"Building selector and assembly, both distances"
+building/Gas SetA,5,17,2,"Building selector and assembly, both distances"
+building/HighSchool SetA,5,17,7,"Building selector and assembly, both distances"
+building/Hospital SetA,5,17,6,"Building selector and assembly, both distances"
+building/LC House SetA,2,60,59,"Building selector and assembly, both distances"
+building/LC MidRise SetA,2,68,56,"Building selector and assembly, both distances"
+building/LC MidRise SetB,2,68,39,"Building selector and assembly, both distances"
+building/LC MidRise SetC,2,68,71,"Building selector and assembly, both distances"
+building/Landfill SetA,1,17,0,"Building selector and assembly, both distances"
+building/MC HighRise SetA,3,68,49,"Building selector and assembly, both distances"
+building/MC HighRise SetB,3,68,80,"Building selector and assembly, both distances"
+building/MC House SetA,3,30,47,"Building selector and assembly, both distances"
+building/MC MidRise SetA,3,68,46,"Building selector and assembly, both distances"
+building/MC MidRise SetB,3,68,32,"Building selector and assembly, both distances"
+building/MC MidRise SetC,3,68,32,"Building selector and assembly, both distances"
+building/Police SetA,5,17,10,"Building selector and assembly, both distances"
+building/PrivateElementary SetA,5,34,16,"Building selector and assembly, both distances"
+building/PrivateHighSchool SetA,5,34,21,"Building selector and assembly, both distances"
+building/Pump SetA,5,17,0,"Building selector and assembly, both distances"
+building/Recycling SetA,5,17,5,"Building selector and assembly, both distances"
+building/UC HighRise SetA_Redo,2,68,49,"Building selector and assembly, both distances"
+building/UC HighRise SetB,2,68,68,"Building selector and assembly, both distances"
+building/UC House SetA,2,30,38,"Building selector and assembly, both distances"
+building/UC House SetB,2,30,30,"Building selector and assembly, both distances"
+building/UC MidRise SetA,2,68,27,"Building selector and assembly, both distances"
+building/UC MidRise SetB,2,68,32,"Building selector and assembly, both distances"
+building/UC MidRise SetC,2,68,51,"Building selector and assembly, both distances"
+building/University SetA,5,17,5,"Building selector and assembly, both distances"
+fence/BeigeOldWall,1,1,0,Park designer catalogue
+fence/CleanGrillWall,1,1,0,Park designer catalogue
+fence/GrillNewWall,1,1,0,Park designer catalogue
+fence/NewWood,1,1,0,Park designer catalogue
+fence/NewWoodOnBricks,1,1,0,Park designer catalogue
+fence/Path_150cm,1,1,0,Park designer catalogue
+fence/Path_300cm,1,1,0,Park designer catalogue
+fence/Path_Wooden,1,1,0,Park designer catalogue
+fence/RoundHedge,1,1,0,Park designer catalogue
+fence/SimplePicket,1,1,0,Park designer catalogue
+fence/Stone,1,1,0,Park designer catalogue
+fence/TallHedge,1,1,0,Park designer catalogue
+fence/Wallard,1,1,0,Park designer catalogue
+prop/AtlasVaseSmallBall,1,1,0,Park designer catalogue
+prop/Bac_Short,1,1,0,Park designer catalogue
+prop/Back_Shrub,1,1,0,Park designer catalogue
+prop/BambooSquare,1,1,0,Park designer catalogue
+prop/Bench,1,1,0,Park designer catalogue
+prop/CementBushCorner,1,1,0,Park designer catalogue
+prop/CementBushDouble,1,1,0,Park designer catalogue
+prop/CementBushRect,1,1,0,Park designer catalogue
+prop/CementBushRound,1,1,0,Park designer catalogue
+prop/ConcreteBench,1,1,0,Park designer catalogue
+prop/EuroLight_Prop0,1,1,0,Park designer catalogue
+prop/Filler_MidA,1,1,0,Park designer catalogue
+prop/Filler_MidB,1,1,0,Park designer catalogue
+prop/Filler_MidC,1,1,0,Park designer catalogue
+prop/Filler_MidD,1,1,0,Park designer catalogue
+prop/Filler_PlantsA,1,1,0,Park designer catalogue
+prop/Filler_PlantsB,1,1,0,Park designer catalogue
+prop/Filler_PlantsC,1,1,0,Park designer catalogue
+prop/Filler_PlantsD,1,1,0,Park designer catalogue
+prop/Filler_PlantsE,1,1,0,Park designer catalogue
+prop/Filler_PlantsF,1,1,0,Park designer catalogue
+prop/Filler_PlantsG,1,1,0,Park designer catalogue
+prop/Filler_PlantsH,1,1,0,Park designer catalogue
+prop/Filler_PlantsI,1,1,0,Park designer catalogue
+prop/Filler_PlantsJ,1,1,0,Park designer catalogue
+prop/FlowerBed_Marigold,1,1,0,Park designer catalogue
+prop/FlowerBed_Meadow,1,1,0,Park designer catalogue
+prop/FlowerBed_Mixed,1,1,0,Park designer catalogue
+prop/FlowerBed_Round,1,1,0,Park designer catalogue
+prop/FlowerBed_Stone,1,1,0,Park designer catalogue
+prop/Fountain_Chalice,1,1,0,Park designer catalogue
+prop/Fountain_RoseVase,1,1,0,Park designer catalogue
+prop/Fountain_Square,1,1,0,Park designer catalogue
+prop/Fountain_Tiered,1,1,0,Park designer catalogue
+prop/Fountain_Tropical,1,1,0,Park designer catalogue
+prop/Fountain_Venus,1,1,0,Park designer catalogue
+prop/Fountain_Wall,1,1,0,Park designer catalogue
+prop/Garden Folly Oneironauticus,1,1,0,Park designer catalogue
+prop/GazeboA,1,1,0,Park designer catalogue
+prop/Light_Normal,1,1,0,Park designer catalogue
+prop/LongConcretePotUltra,1,1,0,Park designer catalogue
+prop/Mausoleum Oneironauticus,1,1,0,Park designer catalogue
+prop/Obelisk Oneironauticus,1,1,0,Park designer catalogue
+prop/PergolaC,1,1,0,Park designer catalogue
+prop/PicnicTable,1,1,0,Park designer catalogue
+prop/Playground,1,1,0,Park designer catalogue
+prop/Portal Oneironauticus,1,1,0,Park designer catalogue
+prop/Pot_Orange,1,1,0,Park designer catalogue
+prop/PurpleVase,1,1,0,Park designer catalogue
+prop/RoseVase,1,1,0,Park designer catalogue
+prop/Rosier_A,1,1,0,Park designer catalogue
+prop/SmallSlide,1,1,0,Park designer catalogue
+prop/Sophocles Silas Merlin,1,1,0,Park designer catalogue
+prop/Stone Circle Oneironauticus,1,1,0,Park designer catalogue
+prop/Tropical,1,1,0,Park designer catalogue
+prop/VenusBlendered,1,1,0,Park designer catalogue
+vehicle/Akio,1,3,0,"Fleet renderer, both distances"
+vehicle/Ambulance,1,4,0,"Fleet renderer, both distances"
+vehicle/Deceiver,1,4,0,"Fleet renderer, both distances"
+vehicle/DiSavoia_Coupe,1,4,0,"Fleet renderer, both distances"
+vehicle/GarbageTruck,1,3,0,"Fleet renderer, both distances"
+vehicle/Gorilla,1,4,0,"Fleet renderer, both distances"
+vehicle/Martian,1,4,0,"Fleet renderer, both distances"
+vehicle/Optimium,1,4,0,"Fleet renderer, both distances"
+vehicle/Police,1,4,0,"Fleet renderer, both distances"
+vehicle/Schoolbus,1,2,0,"Fleet renderer, both distances"
+vehicle/Southpole,1,4,0,"Fleet renderer, both distances"
+vehicle/Techno,1,4,0,"Fleet renderer, both distances"
+vehicle/Uranus,1,4,0,"Fleet renderer, both distances"

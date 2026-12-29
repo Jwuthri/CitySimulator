@@ -118,6 +118,22 @@ namespace Haven
                 Txt(R(right+131,y,181,30),value,15,White,true,2);
                 y+=34;
             }
+            if(sim.Region is ParisRegion region){
+                Entry("Greater Paris",(s.Population+region.population).ToString("N0"));
+                Entry("Suburban residents",region.population.ToString("N0"));
+                Entry("Suburban workers",region.employed.ToString("N0"));
+                Entry("Suburban jobs",region.positions.ToString("N0"));
+                Entry("Enrolled pupils",region.pupils.ToString("N0"));
+                Entry("Local drivers",region.drivers.ToString("N0"));
+                Entry("Local walkers",region.walkers.ToString("N0"));
+                Entry("Regional rail",s.RegionalCommuters.ToString("N0"));
+                Entry("Into Paris",region.inbound.ToString("N0"));
+                Entry("Out of Paris",region.outbound.ToString("N0"));
+                Entry("Suburban taxes",Money(region.receipts));
+                Entry("Suburban upkeep",Money(region.maintenance));
+                if(Button(R(right,y+12,312,38),"Open budget"))Open(Panel.Budget);
+                return false;
+            }
             Entry("Annual GDP","$"+s.Gdp.ToString("N0"));
             Entry("GDP per resident",s.Population>0?"$"+(s.Gdp/s.Population).ToString("N0"):"—");
             Entry("Debt",Money(wallet.Debt));

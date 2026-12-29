@@ -278,8 +278,10 @@ Shader "Haven/AtlasGeometry"
                 return lerp(tar,half3(.968,.751,.35),yellow*detail);
             }
 
+            #include "../../../Resources/ParisCut.cginc"
             half4 frag(v2f i):SV_Target
             {
+                ParisBuildings(i.wp);
                 half3 n=i.norm;
                 float code=floor(i.tag.z+.5);
                 half3 paint=i.tint.rgb;
@@ -328,12 +330,17 @@ Shader "Haven/AtlasGeometry"
                 half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
                 half3 indirect=lerp(half3(.368,.384,.477),half3(.681,.728,.821),sky)*ao;
                 half sun=saturate(dot(n,_WorldSpaceLightPos0.xyz))*shadow;
-                half3 direct=lerp(half3(.722,.587,.412),half3(.86,.38,.16),_Dusk)*sun;
+                half3 direct=_Daylight*half3(.89,.86,.81)*sun;
                 half3 lit=indirect*lerp(1,half3(.81,.67,.72),_Dusk)+direct;
                 // Roll off the brightest stone and metal before display clipping.
                 lit=min(lit,1.0)+max(lit-1,0)*.42;
                 half3 color=paint*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
 
+                #ifdef URBAN_SURFACES
+                half finish=code<=11?6:code<=16?-1:code==22?3:1;
+                half rough=code>=1 && code<=22?surfaceRoughness(finish,paint):0;
+                color+=reflectedSun(i.wp,n,rough,sun)*(1-saturate(glazing));
+                #endif
                 if(glazing>.01)
                 {
                     half3 v=normalize(_WorldSpaceCameraPos.xyz-i.wp);

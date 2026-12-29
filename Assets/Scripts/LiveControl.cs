@@ -184,7 +184,7 @@ namespace Haven
                         CheckLive(problem==null&&brush.Count>0,problem??"Invalid placement.");
                         cost=price;
                         CheckMayorPrice(r,cost);
-                        if(SingleLot)lot=previewLot.Address;
+                        if(SingleLot)lot=singleBend?frontParcels[0].address:previewLot.Address;
                         if(!r.preview)Commit();
                     }finally{rowLots=rows;paintLots=painting;PickTool(0);}
                     message=r.option+" at "+lot;break;

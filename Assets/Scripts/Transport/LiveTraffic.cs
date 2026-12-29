@@ -104,7 +104,7 @@ namespace Haven
             foreach(var j in pool)
                 if(j.id!=0 && j.id!=selected && j.SampleCrowd(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
-            StageFreight(selected,target);
+            StageFreight(selected,target);StageCollection(selected,target);
             through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;

@@ -41,6 +41,7 @@ namespace Haven
             if (expanded) GrowCenters(map, plots, population);
             Services(map, plots, left, right, north);
             MoveIn(map, plots, population);
+            HomeFronts.RetainHomes(map);
             return map;
         }
 

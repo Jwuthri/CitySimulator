@@ -13,7 +13,7 @@ namespace Haven
         sealed class SaveCard
         {
             internal string name;
-            internal int day,population,money,net;
+            internal int day,population,money,net,version;
             internal byte[] pixels;
         }
         SaveCard DescribeSave(Snapshot data){
@@ -34,14 +34,14 @@ namespace Haven
                 pixels[i++]=c.r;pixels[i++]=c.g;pixels[i++]=c.b;
             }
             var stats=sim.Stats;
-            return new SaveCard{name=city,day=wallet.Day,population=stats.Population,money=wallet.Money,net=stats.Net,pixels=pixels};
+            return new SaveCard{version=data.version,name=city,day=wallet.Day,population=stats.Population,money=wallet.Money,net=stats.Net,pixels=pixels};
         }
         static void StoreCard(string path,SaveCard data){
             try{
                 using var file=new BinaryWriter(File.Create(path+".preview"));
                 file.Write(File.GetLastWriteTimeUtc(path).Ticks);file.Write(data.name);
                 file.Write(data.day);file.Write(data.population);file.Write(data.money);file.Write(data.net);
-                file.Write(data.pixels);
+                file.Write(data.pixels);file.Write(data.version);
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         Texture2D saveThumbnail;
@@ -60,6 +60,7 @@ namespace Haven
                 if(rgb.Length!=MapPixels*MapPixels*3)return;
                 if(!saveThumbnail)saveThumbnail=new Texture2D(MapPixels,MapPixels,TextureFormat.RGB24,false){filterMode=FilterMode.Point};
                 saveThumbnail.LoadRawTextureData(rgb);saveThumbnail.Apply(false);
+                if(r.BaseStream.Length-r.BaseStream.Position>=4)card.version=r.ReadInt32();
                 slot=card;
             }catch(IOException){}catch(UnauthorizedAccessException){}catch(FormatException){}
         }

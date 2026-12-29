@@ -20,6 +20,13 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            int merged=0;
+            foreach(var building in tiles)if(building.lotParent==0&&building.Area>1&&Zoned(building.kind))merged++;
+            Check(merged>20&&Footprint.ValidMap(tiles),"starter block ownership");
+            Debug.Log("Port Azure multi-cell addresses "+merged);
+            int starterTitles=ParcelBook.For(tiles).sites.Count;
+            Check(starterTitles>0,"measured starter properties");
+            Debug.Log("Port Azure measured addresses "+starterTitles);
             Pose(Index(54,56),42,251);
             yield return photo("Harbor");
             int cash=wallet.Money;
@@ -119,7 +126,25 @@ namespace Haven
                 PickTool(0);InspectLot(model);profile=ProfilePage.Architecture;finishLot=model;
                 draftStyle=new BuildingStyle{wall=2,trim=1};RefreshFinish();
                 Pose(model,21,56);yield return photo("Finishes");
-                Check(cards.StudyKit!=null,"selected preview uses actual modules");Close();
+                Check(cards.StudyKit!=null,"selected preview uses actual modules");
+                string original=cards.StudyKit;
+                draftStyle=new BuildingStyle{wall=3,trim=2,roof=RoofStyle.Garden,ground=Facade.Piers,middle=Facade.Ribbon,top=Facade.Frames};
+                RefreshFinish();Pose(model,31,64);yield return photo("WindowBands");
+                Check(original!=null&&cards.StudyKit==original,"roof and glazing retain the same kit");
+                int key=draftStyle.Key;ApplyFinish();
+                Check(tiles[model].style.Key==key,"apply combined finish");UndoEdit();Close();
+                var testHome=new Tile{kind=Kind.Homes,level=1,design=1,income=2};
+                var geometry=new Geo();int cottages=0;
+                for(int seed=0;seed<40&&cottages==0;seed++){
+                    var lot=new Lot(geometry,seed,1,1,2);string kit=lot.KitName(testHome,1);
+                    if(kit==null)continue;
+                    foreach(bool low in new[]{true,false})foreach(RoofStyle kind in new[]{RoofStyle.Hip,RoofStyle.Garden,RoofStyle.Solar,RoofStyle.Gravel}){
+                        geometry.Clear();geometry.low=low;
+                        testHome.style=new BuildingStyle{roof=kind,ground=Facade.Frames};
+                        if(lot.Modules(testHome,0,0,12,10,1,3.15f,true)&&geometry.buildingKit==kit&&geometry.Count>80)cottages++;
+                    }
+                }
+                Check(cottages==8,"house roof and windows at both detail levels");
             }
             Open(Panel.City);highContrast=largerText=true;yield return photo("Accessibility");Close();
             PickTool((int)Kind.Water);preferredSize[tool]=Vector2Int.one;design[tool]=1;
@@ -138,15 +163,79 @@ namespace Haven
             Check(quote.sites>1&&quote.sites==frontParcels.Count&&quote.area==frontArea&&quote.initial>0&&quote.limit>=quote.initial,"measured parcel quote");
             Pose(Index(43,48),59,232);yield return photo("ParcelReview");
             int current=price,amount=quote.sites;
+            var details=R(ShelfX+16,ShelfBounds.yMax-201,156,32);
+            yield return Press(details);
+            Check(lotDetails&&quote.sites==amount&&price==current,"expanded controls preserve estimate");
+            yield return photo("LotDetails");
+            yield return Press(details);
+            Check(!lotDetails&&price==current,"collapse lot controls");
             contextVisible=false;Preview();
             Check(quote.sites==amount&&price==current,"zoning layer off preserves quote");
             contextVisible=true;Preview();
             Commit();PickTool(0);
-            Check(current>0&&wallet.Money==cash-current&&ParcelBook.For(tiles).sites.Count>=amount,"measured purchase");
+            Check(current>0&&wallet.Money==cash-current&&ParcelBook.For(tiles).sites.Count>=amount+starterTitles,"measured purchase");
             UndoEdit();Check(wallet.Money==cash,"row refund");
 
+            PickTool(2);rowLots=followRoad=true;preferredSize[2]=default;
+            anchor=Index(44,47);hover=Index(37,48);Preview();
+            Check(problem==null&&frontParcels.Count>=2&&frontParcels.Exists(p=>p.fit.area!=frontParcels[0].fit.area),"variable measured frontage");
+            Pose(Index(43,48),59,232);yield return photo("MixedBend");
+            if(busiest.line>=0)yield return CheckLineHistory(photo,busiest.line,Check);
             Begin(false);Close();SetSpeed(0);PickTool(1);design[1]=0;
             anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
+            PickTool(2);rowLots=followRoad=paintLots=false;preferredSize[2]=default;
+            design[2]=1;lotSettings[2]=LotRules.Preset(1);hover=Index(50,59);Preview();
+            int balance=wallet.Money;
+            Check(problem==null&&frontParcels.Count==1&&frontArea>0,"fit measured house to curb");
+            if(frontParcels.Count!=1)yield break;
+            var housePlot=frontParcels[0];int one=housePlot.address,onePrice=price;
+            Commit();
+            Check(tiles[one].parcel.Active&&wallet.Money==balance-onePrice&&AutoSize,"auto size survives purchase");
+            hover=one;Preview();Check(problem!=null&&brush.Count==0,"protect occupied house");
+            UndoEdit();
+            anchor=Index(48,59);hover=Index(49,60);
+            frontPress=Pos(48,59);frontCursor=frontPress.Value+new Vector3(19,0,19);Preview();
+            Check(frontParcels.Count==1&&frontArea==19*27&&problem==null,"exact 19 by 27 metre drag");
+            PickTool(2);FixMetres(new Vector2Int(21,29));hover=Index(50,59);Preview();
+            Check(frontParcels.Count==1&&frontArea==609&&frontParcels[0].fit.span==1900,"fixed 21 by 29 metre site");
+            Pose(Index(51,59),60,114);yield return photo("FixedMetres");
+            brushNext=true;Preview();Commit();
+            Check(Placing&&DesignSize==new Vector2(19,27)&&wallet.Money==balance,"metric brush size");
+            if(Placing){
+                FinishPlan(true);
+                Check(!Placing&&ParcelBook.For(tiles).sites.Count==1&&wallet.Money<balance,"metric brush purchase");
+                if(!Placing)UndoEdit();else FinishPlan(false);
+            }
+            preferredSize[2]=default;fixedMetres[2]=default;
+            PickTool(2);rowLots=followRoad=true;
+            anchor=Index(45,59);hover=Index(58,59);Preview();
+            Check(frontParcels.Count>=4&&frontParcels.Exists(p=>p.FrontMetres%16!=0)&&quote.area==frontArea,"measured straight frontage");
+            Pose(Index(54,59),61,302);yield return photo("MixedFrontage");
+            Commit();Check(wallet.Money<balance&&Footprint.ValidMap(tiles),"purchase frontage");UndoEdit();
+            PickTool(2);rowLots=true;followRoad=false;
+            anchor=Index(57,59);hover=Index(46,59);Preview();
+            Check(problem==null&&frontParcels.Count>2&&frontParcels[0].ring[1]==frontParcels[1].ring[0],"reverse row shared seam");
+            PickTool(2);paintLots=true;rowLots=false;
+            anchor=Index(45,57);hover=Index(57,60);Preview();
+            int invoice=0;
+            var blocks=frontParcels.ToArray();
+            foreach(var block in blocks)invoice+=Catalog.Price(block.Plan(Choice()));
+            Check(price==invoice&&invoice>0&&quote.sites==blocks.Length&&quote.area==frontArea&&blocks.Length>5,"fill invoice and area");
+            Debug.Log($"Measured block {blocks.Length} addresses {frontArea} m2 ${price}");
+            Pose(Index(53,58),66,329);yield return photo("MixedBlock");
+            Commit();
+            bool same=wallet.Money==balance-invoice&&Footprint.ValidMap(tiles);
+            foreach(var block in blocks){
+                same&=tiles[block.address].parcel.area==block.fit.area&&tiles[block.street].kind==Kind.Road;
+                foreach(var other in blocks)if(other!=block)same&=!block.Overlaps(other);
+            }
+            Check(same&&tiles[Index(48,58)].kind==Kind.Road,"individual titles and preserved road");
+            UndoEdit();Check(wallet.Money==balance&&ParcelBook.For(tiles).sites.Count==0,"block refund");
+            paintLots=false;
+            PickTool(4);design[4]=3;hover=Index(53,59);Preview();
+            Check(frontArea>=1000&&problem==null,"factory site");
+            PickTool(2);preferredSize[2]=Vector2Int.one;hover=Index(53,59);Preview();
+            Check(previewLot.Area==1&&problem==null,"legacy compact lot");preferredSize[2]=default;
             PickTool(1);resurface=true;design[1]=5;anchor=Index(45,58);hover=Index(59,58);Preview();
             Check(streetQuote.count==15&&streetQuote.metres==240&&streetQuote.upkeep==15&&streetQuote.lost==15&&price==720,"cycle track quote");
             Pose(Index(51,58),49,262);yield return photo("StreetDesigner");
@@ -158,17 +247,61 @@ namespace Haven
             streetPalette=true;Pose(Index(51,58),36,117);yield return photo("Furniture");
             Commit();anchor=-1;streetPalette=false;
             Check(tiles[Index(50,58)].layout==Streets.Benches&&Footprint.ValidMap(tiles),"benches on upgraded street");
-            PickTool(0);Save();FinishSave();Open(Panel.Load);
+            PickTool(2);rowLots=followRoad=true;paintLots=false;
+            preferredSize[2]=default;lotSettings[2]=default;design[2]=0;
+            StoreLayout();preferredSize[2]=Vector2Int.one;RestoreLayout();
+            Check(AutoSize&&FollowRoad,"restore adaptive mode");
+            anchor=Index(45,59);hover=Index(56,59);Preview();
+            var savedBlocks=frontParcels.ToArray();
+            Pose(Index(53,59),54,284);yield return photo("AutoHomes");
+            Commit();PickTool(0);Save();FinishSave();Open(Panel.Load);
             Check(slot!=null&&slot.money==wallet.Money&&saveThumbnail!=null,"thumbnail and save balance");
             yield return photo("SavedCity");
             Close();LoadCity(false);SetSpeed(0);
             Check(tiles[Index(50,58)].layout==Streets.Benches,"furniture save and reload");
+            bool titles=savedBlocks.Length>1&&Footprint.ValidMap(tiles);
+            foreach(var block in savedBlocks){
+                var actual=tiles[block.address];
+                titles&=actual.kind==Kind.Homes&&actual.parcel.span==block.fit.span&&actual.parcel.run==block.fit.run&&
+                    ParcelBook.For(tiles).sites.TryGetValue(block.address,out var restored)&&restored.SameQuote(block);
+            }
+            Check(titles,"mixed metric titles after reload");
+            if(titles){
+                bool inside=true;
+                foreach(var p in savedBlocks){
+                    var t=tiles[p.address];t.level=1;t.power=t.water=true;
+                    tiles[p.address]=t;
+                    foreach(bool far in new[]{false,true}){
+                        var geo=new Geo{low=far};
+                        Architecture.Draw(geo,t,StyleSeed(p.address%N,p.address/N));
+                        var mesh=geo.Bake();var bounds=mesh.bounds;Destroy(mesh);
+                        inside&=geo.Count>0&&bounds.max.y>2&&
+                            Mathf.Max(Mathf.Abs(bounds.min.x),Mathf.Abs(bounds.max.x))<=p.FrontMetres*.5f+.05f&&
+                            Mathf.Max(Mathf.Abs(bounds.min.z),Mathf.Abs(bounds.max.z))<=p.RearMetres*.5f+.05f;
+                        Debug.Log($"Measured shell {p.FrontMetres}x{p.RearMetres}m {bounds} {geo.buildingKit}");
+                    }
+                }
+                Check(inside,"near and distant buildings inside measured lots");
+                view.Changed(true);hideUI=true;Pose(Index(51,59),35,158);yield return photo("MetricHomes");hideUI=false;
+                LoadCity(false);SetSpeed(0);
+            }
+            yield return CheckStreetTools(photo,Check);
             Begin(false);Close();SetSpeed(0);PickTool(CurveTool);design[1]=0;edgeChoice=Streets.Trees;
             foreach(int tile in new[]{Index(43,58),Index(51,62),Index(60,58)}){hover=tile;ClickCurve();}
             int bendId=Index(51,60);
             Check(Curves.Curved(tiles[bendId])&&tiles[bendId].layout==Streets.Trees,"curved edges applied");
             PickTool(0);Save();FinishSave();LoadCity(false);SetSpeed(0);
             Check(tiles[bendId].layout==Streets.Trees,"curved edge reload");
+            PickTool(1);resurface=editLanes=true;draftLanes=0x4326;hover=bendId;Preview();
+            Check(problem==null&&upgrades.Count>4,"editable lane curve quote");
+            Pose(bendId,50,161);yield return photo("LanePreview");
+            Commit();anchor=-1;
+            Check(tiles[bendId].lanes==draftLanes&&Footprint.ValidMap(tiles),"section upgrade on a bend");
+            PickTool(0);Pose(bendId,54,148);yield return photo("LaneBend");
+            PickTool(1);singleItem=streetPalette=true;pickedItem=Streets.Racks;hover=bendId;itemSlot=0;
+            Commit();Check(tiles[bendId].furniture!=0,"cycle rack on a bend");
+            PickTool(0);Save();FinishSave();LoadCity(false);SetSpeed(0);
+            Check(tiles[bendId].furniture!=0&&tiles[bendId].lanes==0x4326,"custom curve reload");
             Debug.Log("Planning finished");
         }
     }

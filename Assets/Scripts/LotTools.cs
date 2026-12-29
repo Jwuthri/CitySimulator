@@ -23,18 +23,32 @@ namespace Haven
             preferredSize[kind]=source.parcel.Active?
                 new Vector2Int(Clamp(RoundToInt(source.parcel.Width/Size),1,Footprint.MaxSide),
                     Clamp(RoundToInt(source.parcel.Depth/Size),1,Footprint.MaxSide)):new Vector2Int(source.Width,source.Depth);
+            fixedMetres[kind]=default;
+            if(source.parcel.Active&&ParcelBook.For(tiles).sites.TryGetValue(source.parcel.address,out var shape)&&shape.streetLot)
+                fixedMetres[kind]=new Vector2Int(shape.FrontMetres,shape.RearMetres);
             paintLots=rowLots=followRoad=false;
             PickTool(kind);
             copiedStyle=source.style;
+            if(source.kind==Kind.Park){
+                copiedGarden=Gardens.For(tiles).Get(source.garden);
+                designGarden=copiedGarden!=null;
+                if(designGarden){Notify("Park copied   ·   Place to revise the entrances");return;}
+            }
+            if(source.parcel.Active&&ParcelBook.For(tiles).sites.TryGetValue(source.parcel.address,out var p)&&p.painted){
+                freeShape=brushNext=true;copiedPaint=source.wings;
+                Notify("Draw a compatible outline to reuse this plan");return;
+            }
             Notify("Lot settings copied   ·   Choose a location");
         }
         Vector2Int Preferred(int kind){
             var size=preferredSize[kind];
+            if(size.x==0&&Zoned((Kind)kind)&&kind==tool)return LotTarget(Max(0,hover));
             return size.x>0?size:kind==12?new Vector2Int(2,2):Footprint.DefaultSize((Kind)kind,design[kind]);
         }
         Footprint Placement(){
             if(!RowLots && anchor>=0 && hover>=0 && anchor!=hover)
                 return new Footprint(anchor%N,anchor/N,1,1).Include(hover);
+            if(SingleLot&&AutoSize&&fitted.Area>0)return fitted;
             var size=Preferred(tool);
             int i=Max(hover,0);
             return new Footprint(i%N-(size.x-1)/2,i/N-(size.y-1)/2,size.x,size.y);
@@ -72,7 +86,7 @@ namespace Haven
             int radius=Catalog.Reach(t,wallet.Outreach);
             if(radius==0)return;
             int cx=box.X+box.Right,cz=box.Z+box.North;
-            int group=sim.SiteGroup(box);
+            int group=ServiceGroup(t,box);
             for(int z=Max(0,cz/2-radius);z<=Min(N-1,cz/2+radius);z++)
             for(int x=Max(0,cx/2-radius);x<=Min(N-1,cx/2+radius);x++){
                 int i=Index(x,z);
@@ -108,8 +122,13 @@ namespace Haven
             return best;
         }
         void PreviewSite(){
-            var box=previewLot=FitTerrain(Placement());
+            if(AutoSize&&(anchor<0||hover==anchor))fitted=FitSingle();
+            var box=previewLot=fitted.Area>0?fitted:FitTerrain(Placement());
             problem=CheckSite(box);
+            if(AutoSize&&fitted.Area>0&&problem=="Clear the entire site first"){
+                problem=tiles[hover].kind==Kind.Road?"Move beside the road":
+                    $"Occupied · {box.Width*Size} × {box.Depth*Size} m · Choose open land";
+            }
             if(tool==12 && problem==null && !ParkingRoad(box))problem="Place beside a road";
             var t=Choice();
             price=Catalog.Price(t);
@@ -175,8 +194,9 @@ namespace Haven
             var plan=FollowRoad?FrontPlan():Choice();plan.level=0;
             var edit=new Edit{price=price};
             if((FollowRoad||singleBend||FreeLot)&&frontParcels.Count>0)BuyParcels(plan,edit);
-            else foreach(int id in brush){
-                var box=new Footprint(id%N-(plan.Width-1)/2,id/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
+            else for(int j=0;j<brush.Count;j++){
+                int id=brush[j];
+                var box=subdivision.Count>0?subdivision[j]:new Footprint(id%N-(plan.Width-1)/2,id/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
                 for(int n=0;n<box.Area;n++){
                     int i=box.Cell(n);
                     edit.ids.Add(i);edit.before.Add(tiles[i]);
@@ -190,15 +210,19 @@ namespace Haven
             if(Zoned(plan.kind))plan.level=0;
             else plan.build=Catalog.Duration(plan);
             int id=box.Address;
-            preferredSize[tool]=new Vector2Int(box.Width,box.Depth);
+            if(!Zoned(plan.kind))preferredSize[tool]=new Vector2Int(box.Width,box.Depth);
             if(remedyLot>=0&&plan.kind==remedyKind)TrackResponse(id);
             ChargeSite(box,id,plan,amount);
             if(remedyLot>=0)ReturnToIssue();
             noticeEnd=0;
-            if(!tiles[id].connected)Notify("Build a street within two tiles of the site");
+            if(!tiles[id].connected)Notify(plan.kind==Kind.Homes?"Build a street along the edge of the home site":"Build a street within two tiles of the site");
         }
         string SizeHint(){
-            var box=Placement();
+            var box=previewLot;
+            if(Zoned((Kind)tool)){
+                if(problem!=null)return problem=="Clear the entire site first"?"Occupied site · Choose open land":problem;
+                return $"{box.Width*Size} × {box.Depth*Size} m   ·   {box.Area*Size*Size:N0} m²   ·   ${price:N0}";
+            }
             return box.Dimensions+"   ·   "+(problem??("$"+price.ToString("N0")));
         }
         void FootprintPicker(float x,ref float y,float width){

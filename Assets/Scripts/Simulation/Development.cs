@@ -149,7 +149,12 @@ namespace Haven
             else
             {
                 bool distressed = !supplied || t.mood < 22;
+                if(distressed){
+                    if(p.Distress==0)t.declineSince=Day;
+                    t.declineCause=(byte)(!t.connected?1:!t.power?2:!t.water?3:4);
+                }
                 p.Distress = distressed ? p.Distress + 1 : math.max(0, p.Distress - 2);
+                if(p.Distress==0){t.declineCause=0;t.declineSince=0;}
                 if (p.Distress >= 75 && roll < 320)
                 {
                     p.Level--;

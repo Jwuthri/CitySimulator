@@ -7,8 +7,8 @@ namespace Haven
     public static partial class Architecture
     {
         public static int Storeys(Tile t){
-            if(Catalog.Response(t.kind))return t.kind==Kind.Police?1+t.design+t.quality:1;
             if(t.wings.Custom)return t.wings.Tallest;
+            if(Catalog.Response(t.kind))return t.kind==Kind.Police?1+t.design+t.quality:1;
             if(Catalog.NewBuilding(t)){
                 bool tall=t.design==Catalog.LastDesign(t.kind);
                 if(t.kind==Kind.Clinic)return (tall?9:3)+t.quality;
@@ -25,14 +25,19 @@ namespace Haven
     {
         // One physical model is shared between the map draft, saved district
         // geometry, hit tests, selection outlines and inspector thumbnails.
-        public void Designed(Tile t,float width,float depth){
+        public void Designed(Tile t,float width,float depth,CurveParcel parcel=null){
             var plan=t.wings;
             bool medical=t.kind==Kind.Clinic, school=t.kind==Kind.School;
-            bool industrial=t.kind==Kind.Industry, shop=t.kind==Kind.Shops || Catalog.Mixed(t);
+            bool industrial=t.kind==Kind.Industry||t.kind==Kind.Power||t.kind==Kind.Water||Catalog.Response(t.kind), shop=t.kind==Kind.Shops || Catalog.Mixed(t);
             float pitch=WingPlan.Pitch(t.kind);
             Color32 trim=medical?Teal:school?C(0xda834d):industrial?C(0xd48d48):shop?Blue:accent;
             Color32 stone=medical?White:school?C(0xffdb98):industrial?Steel:shop?Ivory:plaster;
-            B(0,-.22f,0,width-.04f,.51f,depth-.04f,Paving);
+            if(industrial&&t.parcel.Active&&Catalog.ServiceSite(t.kind))
+                trim=t.kind==Kind.Fire?Red:t.kind==Kind.Police?Blue:t.kind==Kind.Water?Teal:t.kind==Kind.Waste?C(0x427853):Gold;
+            if(parcel?.painted==true){
+                var paths=new SitePatches(plan.site,width,depth);
+                while(paths.Next(SiteUse.Paving,out var pad))Top(pad.center.x,.04f,pad.center.y,pad.width,pad.height,Paving);
+            }else B(0,-.22f,0,width-.04f,.51f,depth-.04f,Paving);
             if(Architecture.CanFinish(t)){
                 if(Architecture.Civic(t))CivicColours(t,out stone,out trim);
                 else trim=Frame(t);
@@ -62,9 +67,14 @@ namespace Haven
                 B(cx,1.32f,z-.37f,door*.82f,2.62f,.12f,Glass);
                 B(cx,1.32f,z-.46f,.14f,2.62f,.1f,White);
                 B(cx,2.88f,z-.45f,door+.38f,.28f,.99f,medical?Red:trim);
+                if(industrial&&t.parcel.Active&&Catalog.ServiceSite(t.kind)&&door>=2){
+                    B(cx,2.88f,z-.94f,door+.24f,.54f,.1f,trim);
+                    if(Fine)StoreSign(cx,2.88f,z-1,t.kind==Kind.Fire?"FIRE":t.kind==Kind.Police?"POLICE":
+                        t.kind==Kind.Water?"WATER":t.kind==Kind.Waste?"WASTE":"POWER",.07f);
+                }
             }
             if(plan.site.Active){
-                PaintedYard(t,width,depth,pitch,stone,trim);
+                PaintedYard(t,width,depth,pitch,stone,trim,parcel);
                 return;
             }
             // Leave the entrance walk and occupied areas clear of landscaping.

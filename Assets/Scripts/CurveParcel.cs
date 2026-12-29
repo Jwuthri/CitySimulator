@@ -136,7 +136,8 @@ namespace Haven
             t.lotWidth=t.lotDepth=1;t.west=t.south=0;
             t.parcel=fit;t.curveA=a;t.curveC=c;t.curveB=b;
             if(!t.rules.Planned)t.rules=LotRules.Preset(t.design==1?1:t.design==3?3:2);
-            t.wings=t.rules.Layout(t.rules.minFloors,t.design,((address%N+address/N)&1)!=0,fit.span,fit.run);
+            t.wings=painted?InitialPlan(t.rules,t.design,((address%N+address/N)&1)!=0):
+                t.rules.Layout(t.rules.minFloors,t.design,((address%N+address/N)&1)!=0,fit.span,fit.run);
             return t;
         }
     }

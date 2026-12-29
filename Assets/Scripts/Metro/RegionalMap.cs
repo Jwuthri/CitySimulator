@@ -11,7 +11,7 @@ namespace Haven
         internal Texture2D Terrain(int level){
             if(!terrain[level]){
                 var t=new Texture2D(2,2,TextureFormat.RGB24,true){wrapMode=TextureWrapMode.Clamp};
-                t.LoadImage(File.ReadAllBytes(Path.Combine(Application.streamingAssetsPath,"Regions","Paris"+(7+level*2)+".png")),true);
+                t.LoadImage(File.ReadAllBytes(System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","Paris"+(7+level*2)+".png")),true);
                 terrain[level]=t;
             }
             return terrain[level];
@@ -86,7 +86,7 @@ namespace Haven
             if(at>=0){
                 int k=0;
                 foreach(int b in t.manifest){
-                    foreach(var leg in sim.Region.bookings[b].legs)
+                    foreach(var leg in sim.Region.bookings[sim.Region.people[b].trip].legs)
                         if(leg.train==id&&leg.from<=at&&at<leg.to){manifestPage=k;return;}
                     k++;
                 }

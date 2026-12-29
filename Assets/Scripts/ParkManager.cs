@@ -39,6 +39,7 @@ namespace Haven
             return n;
         }
         void ParkPicker(){
+            if(placeDepot){DepotPanel(-1);return;}
             float x=42,y=100;
             Card(R(22,y,394,386));
             Txt(R(x,y+12,290,34),"Public parking",21,White,true);
@@ -60,6 +61,7 @@ namespace Haven
         }
 
         void ParkManager(float x,float y){
+            if(Catalog.Depot(tiles[selected])){DepotPanel(selected);return;}
             var site=traffic.Parking.Lot(selected);
             if(site==null||!site.Public)return;
             Tile t=tiles[selected];

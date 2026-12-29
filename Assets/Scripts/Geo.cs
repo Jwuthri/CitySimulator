@@ -94,7 +94,7 @@ namespace Haven
             return y;
         }
         public static Color32 C(int hex,byte glow=0) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,glow);
-        public void Clear() { parcelVertices=false;layerLots?.Clear();kitUv?.Clear();buildingKit=null; streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
+        public void Clear() { parkingBay=default;parcelVertices=false;layerLots?.Clear();kitUv?.Clear();buildingKit=null; streetLibrary=null;placements=null;exteriorTop=0;urbanSurfaces=false; verts.Clear(); normals.Clear(); colors.Clear(); indices.Clear(); yaw=0; scale=Vector3.one; origin=default; parked=default; }
         Vector3 P(Vector3 p) {
             p=Vector3.Scale(p,scale);
             return new Vector3(origin.x+p.x*cosine+p.z*sine, origin.y+p.y, origin.z+p.z*cosine-p.x*sine);
@@ -349,12 +349,24 @@ namespace Haven
         // that building samples the same simulation address in data views.
         List<float> layerLots;
         bool parcelVertices;
-        // Generated chunks only allocate an address stream if a surveyed
-        // parcel is present. All other vertices retain the zero/grid tag.
-        internal void MarkParcel(int start,int id){
+        // A curb bay is selectable as street, but carries no through traffic.
+        internal (int start,int end) parkingBay;
+        // Share the picking mask with the data layers. Leave the square
+        // sidewalk apron, street furniture and bridge supports unaddressed.
+        internal void MarkRoad(int start,int id){
+            BeginAddresses(start);
+            for(int i=start;i<verts.Count;i++)
+                layerLots.Add((i<parkingBay.start || i>=parkingBay.end) &&
+                    normals[i].y>=.99f && Streets.RoadFace(colors[i]) ? id+1 : 0);
+            parkingBay=default;
+        }
+        void BeginAddresses(int start){
             layerLots??=new List<float>(4096);
             parcelVertices=true;
             while(layerLots.Count<start)layerLots.Add(0);
+        }
+        internal void MarkParcel(int start,int id){
+            BeginAddresses(start);
             while(layerLots.Count<verts.Count)layerLots.Add(id+1);
         }
         List<float> ParcelLots(){

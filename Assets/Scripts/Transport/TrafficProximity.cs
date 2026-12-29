@@ -27,7 +27,7 @@ namespace Haven
             internal int id,x,z,next;
             internal Vector3 p,f;
             internal float speed,half,width;
-            internal bool walker,bus,urgent,passing,freight;
+            internal bool walker,bus,urgent,passing,freight,queued;
         }
 
         static int Bucket(int x,int z)=>unchecked((x*73856093 ^ z*19349663)&(Buckets-1));
@@ -40,6 +40,7 @@ namespace Haven
         internal void Clear()
         {
             Array.Clear(heads,0,heads.Length);
+            coachTurns.Clear();
             count=requestCount=urgentCount=0;
         }
 
@@ -56,7 +57,7 @@ namespace Haven
             entries[++count]=new Entry{
                 x=x,z=z,next=heads[bucket],id=Identity(a),p=a.Position,f=f.normalized,
                 half=HalfLength(a),width=HalfWidth(a),speed=Max(0,speed),
-                walker=walker,bus=bus,urgent=a.Urgent,passing=a.Passing,freight=a.Through&&a.Model>=6
+                walker=walker,bus=bus,queued=a.Hold==TrafficHold.Queue,urgent=a.Urgent,passing=a.Passing,freight=a.Through&&a.Model>=6
             };
             heads[bucket]=count;
         }

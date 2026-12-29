@@ -13,6 +13,7 @@ namespace Haven
         bool CanEdit(int i)=>i>=0 && tiles[i].kind>=Kind.Homes && !Bay.Protected(i) && !view.fair.Has(i);
 
         void BeginRenovation(){
+            if(tiles[selected].garden!=0){Notify("Use the park designer to edit this site");return;}
             if(!CanEdit(selected))return;
             noticeEnd=0;
             var t=tiles[selected];
@@ -34,8 +35,14 @@ namespace Haven
                 var next=site.SizeTile(placement,selected);
                 next.wings=draftWings;next.turns=draftTurns;
                 cost=Catalog.Price(next);
-                error=CheckSite(site);
+                error=pendingParcel==null?CheckSite(site):ParcelConflict(tiles,ParcelBook.For(tiles),pendingParcel);
+                if(pendingParcel!=null&&(draftTurns!=0||tiles[selected].kind!=Kind.Empty||
+                    !(pendingParcel.a==pendingParcel.b?StraightRoad(pendingParcel.street):
+                    tiles[pendingParcel.street].kind==Kind.Road&&pendingParcel.Parent(tiles[pendingParcel.street]))))error="Check the entrance and street frontage";
                 if(!next.wings.Valid() || !next.rules.Allows(next.wings))error="Check wing sizes and floors";
+                if(pendingParcel!=null&&!pendingParcel.FitsPlan(next.wings))error="Keep the plan inside and the front door clear";
+                if(error==null&&pendingParcel!=null&&Catalog.ServiceSite(next.kind)&&!PaintingSite&&DraftAccess().fromStreet==null)
+                    error="Clear a path from the street to the service entrance";
                 if(cost>wallet.Money)error="Insufficient funds";
                 return next;
             }
@@ -58,6 +65,7 @@ namespace Haven
             }
             if(t.rules.Planned && !t.wings.Custom)
                 t.wings=t.rules.Layout(Zoned(t.kind)?t.rules.Floors(t.level):old.wings.Tallest,t.layout);
+            if(old.parcel.Active&&!ParcelBook.For(tiles).sites[selected].FitsPlan(t.wings))error="Keep the plan inside and the front door clear";
             if(!t.rules.Allows(t.wings))error="Keep all wings within "+t.rules.minFloors+"–"+t.rules.maxFloors+" floors";
             int basis=Catalog.Price(t);
             cost=Max(0,basis-Catalog.Price(old));
@@ -84,7 +92,7 @@ namespace Haven
         }
         void ShowExpansion(){
             var site=Expansion();
-            if(Placing){DisplayDesign();Outline(site);return;}
+            if(Placing){DisplayDesign();if(pendingParcel==null)Outline(site);return;}
             var plan=Proposal(site,out price,out problem);
             if(!Architecture.Outdoor(plan) && site.Fits && CheckSite(site,selected)==null)
                 view.ShowDraft(selected,plan);

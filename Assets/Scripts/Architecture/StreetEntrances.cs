@@ -94,7 +94,7 @@ namespace Haven
             var wall=Skin(t);var trim=Frame(t);
             Yard(C(0x88a263));
             Path(x,(body.yMin-8)*.5f,1.57f,body.yMin+8);
-            Path(5.86f,-4.8f,3.06f,6.4f);
+            if(!HomeFronts.Rear(t))Path(5.86f,-4.8f,3.06f,6.4f);
             Top(x,.046f,z,w+.67f,d+.63f,C(0x7b7961));
             // The caller already applies the lot's vertical growth scale.
             const float pitch=3.04f;
@@ -116,7 +116,7 @@ namespace Haven
             int fence=Pick(943,3);
             FrontFence(-4.6f,5.9f,fence,trim,101);
             FrontFence(2.39f,3.49f,fence,trim,102);
-            if(HasDrivewayCar(level,seed))StreetVehicles.Parked(g,V(5.87f,.062f,-5.64f),-1,Accents[Pick(92,Accents.Length)]);
+            if(!HomeFronts.Rear(t)&&HasDrivewayCar(level,seed))StreetVehicles.Parked(g,V(5.87f,.062f,-5.64f),-1,Accents[Pick(92,Accents.Length)]);
         }
 
         void FrontFence(float x,float span,int type,Color32 trim,int salt){

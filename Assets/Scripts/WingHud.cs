@@ -16,7 +16,7 @@ namespace Haven
         }
         void DrawHandles(){
             if(Event.current.type!=EventType.Repaint)return;
-            if(paintSite){DrawSiteCursor();return;}
+            if(paintSite){if(Placing)AccessMarkers();DrawSiteCursor();return;}
             if(cam.WorldToScreenPoint(draft.Center).z<=0)return;
             var size=DesignSize;
             var q=DesignRotation;var center=draft.Center;
@@ -102,22 +102,22 @@ namespace Haven
             }
         }
         void PlacementSheet(){
-            float x=W-494,y=H-414;
-            LotCard(R(x,y,472,392));
+            float x=W-494,y=H-482;
+            LotCard(R(x,y,472,460));
             var model=Proposal(draft,out int cost,out string error);
             Icon((int)model.kind,x+27,y+24,20,Palette((int)model.kind));
-            Txt(R(x+48,y+5,255,38),"Site brush    /    "+draft.Dimensions+" lot",17,White,true);
+            Txt(R(x+48,y+5,255,38),"Site brush    /    "+(model.parcel.Active?model.LandSize:draft.Dimensions+" lot"),17,White,true);
             if(LotTab(R(x+300,y+8,122,33),"Edit wings",false,"Move and resize the building in 3D")){ToggleSite();return;}
             if(Sym(R(x+430,y+8,34,32),24,"Discard plan")){FinishPlan(false);return;}
             x+=16;
+
+            AccessStrip(x,y+48);y+=68;
             PaintSheet(x,y+49);
             Fill(R(x,y+257,440,1),Line);
             DesignerToolbar();
             string hint=Time.unscaledTime<hintUntil && wingHint!=null?wingHint:
                 PaintingSite?"Release to keep the stroke. Right-click to undo it.":
-                BlockedBays()>0?(previewParking.front<0?"Connect the lot to a street for parking access.":
-                    previewParking.fromStreet==null?"Clear a path to the front door marked in teal.":
-                    "Pave a route from the parking aisles to the street."):
+                AccessHint(DraftAccess())??
                 "Drag on the map or diagram to paint open cells.";
             Txt(R(x,y+307,440,24),error??hint,13,error!=null?Rose:Muted,false,1);
             Txt(R(x,y+337,199,39),Output(model),14,Mint,true);
@@ -128,6 +128,8 @@ namespace Haven
             if(error==null && Action(apply))FinishPlan(true);
         }
         void WingSheet(float x,float y){
+            if(Placing&&pendingParcel!=null&&Catalog.ServiceSite(placement.kind))
+                ServiceForecast(Proposal(draft,out _,out _));
             if(Placing && paintSite){PlacementSheet();return;}
             if(!Placing && !CanEdit(selected)){Close();return;}
             DesignerToolbar();
@@ -207,8 +209,8 @@ namespace Haven
             bool waiting=model.build>0 || Grid.Zoned(model.kind) && model.level==0;
             var message=error??(Time.unscaledTime<hintUntil && wingHint!=null?wingHint:
                 mapped?"Replaces all mapped parts at this address.":
+                AccessHint(DraftAccess()) is string warning?warning:
                 waiting?"Preview of the finished building.":
-                paintSite && BlockedBays()>0?"Clear the entrance and pave a way to the road.":
                 paintSite && siteTool==SiteUse.Building?"Painted buildings share this floor count.":
                 paintSite && siteTool==SiteUse.Parking?"Keep an aisle clear to the street.":
                 cost>0?"Changes take effect when you apply.":paintSite?"Drag to paint open cells.":"Select a wing to make a change.");

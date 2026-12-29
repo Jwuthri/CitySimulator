@@ -8,8 +8,10 @@ namespace Haven
         // Mixed use keeps a separate employee count so filling a storefront never
         // consumes a residential place or shifts the address of another family.
         public const int LastParkDesign=8; // Last ticketed venue
-        public static int LastDesign(Kind k)=>k==Kind.Road?OneWay:k==Kind.Homes?6:k==Kind.Park?10:
+        public static int LastDesign(Kind k)=>k==Kind.Road?OneWay:k==Kind.Homes?6:k==Kind.Park?10:k==Kind.Waste?4:
             k==Kind.Offices || k>=Kind.Shops&&k<=Kind.Clinic?5:3;
+        public static bool Depot(Tile t)=>t.kind==Kind.Parking&&t.lotParent==0&&t.design==3;
+        public static int DepotSlots(Tile t)=>Depot(t)?t.Area*4:0;
         public static bool Business(Kind k)=>k==Kind.Shops||k==Kind.Industry||k==Kind.Offices;
         // Preserve the two office model IDs already present on older commercial lots.
         public static bool Office(Tile t)=>t.kind==Kind.Offices || t.kind==Kind.Shops&&(t.design==2||t.design==5);
@@ -20,6 +22,7 @@ namespace Haven
         public const int Avenue=3, Pedestrian=6, OneWay=7;
         public static int RoadSpeed(int d)=>d==Pedestrian?5:d==OneWay?40:d==Avenue?50:d==4?60:d==1?15:d==2?20:30;
         public static int RoadFlow(int d)=>d==Pedestrian?0:d==OneWay?120:d==1?45:d==2?75:d==3?140:d==4?190:100;
+        public static int RoadFlow(in Tile t)=>t.lanes==0?RoadFlow(t.design):LaneLayout.Flow(t.lanes);
         public static int RoadCost(int d)=>d==Pedestrian?18:d==OneWay?32:d==1?12:d==2?22:d==3?55:d==4?95:d==5?48:CitySim.Price(Kind.Road);
         // Road turns store outgoing and incoming headings in two bits each
         // (N, E, S, W). Keep side turns open at junctions, including elbows.
@@ -33,12 +36,18 @@ namespace Haven
         // Base costs scale with the site using the same formula as other civic lots.
         static int VenueCost(int d)=>d==4?1450:d==5?1250:d==6?900:d==7?1800:1350;
         public static bool Civic(Tile t)=>t.kind>=Kind.Park && t.kind<=Kind.Clinic || Response(t.kind);
+        public static bool ServiceSite(Kind k)=>k==Kind.School||k==Kind.Clinic||k==Kind.Power||k==Kind.Water||Response(k);
         public const int PupilsPerTeacher=24;
         public static bool StaffLimited(Tile t)=>t.kind==Kind.School || t.kind==Kind.Clinic || Response(t.kind);
         public static bool Response(Kind kind)=>kind>=Kind.Waste && kind<=Kind.Fire;
         public static int UnitsPerWorker(Kind kind)=>kind==Kind.Waste?120:kind==Kind.Police?90:75;
-        public static int ReadyCapacity(Tile t)=>t.build==0 && t.connected && t.power && t.water
-            ? Unity.Mathematics.math.min(t.jobs,JobCapacity(t))*UnitsPerWorker(t.kind):0;
+        public static bool Landfill(Tile t)=>t.kind==Kind.Waste&&t.design==4;
+        public static int Storage(Tile t)=>Unity.Mathematics.math.max(1,t.Area)*(24000+8000*t.quality);
+        public static int ReadyCapacity(Tile t){
+            if(t.build!=0||!t.connected||!t.power||!t.water)return 0;
+            int staffed=Unity.Mathematics.math.min(t.jobs,JobCapacity(t))*UnitsPerWorker(t.kind);
+            return Landfill(t)?Unity.Mathematics.math.clamp(Storage(t)-t.refuse,0,staffed):staffed;
+        }
         // One unit per resident or filled job. Workshops need extra collection and fire cover.
         public static int ServiceDemand(Tile t,Kind service){
             if(t.lotParent!=0||t.build!=0||!Grid.Zoned(t.kind))return 0;
@@ -48,13 +57,14 @@ namespace Haven
         public static int Funding(Tile t)=>t.serviceCut>=100?0:100-t.serviceCut;
         // Even the smallest clinic gains a whole room with each expansion.
         public static int Rooms(Tile t){
+            if(t.parcel.Active)return ServiceScale(t,t.design==1?2:t.design==3?10:t.design==4?3:t.design==5?14:5);
             int rooms=t.design==1?2+(t.Area-1)/4+t.quality:ServiceScale(t,t.design==3?10:t.design==4?3:t.design==5?14:5);
             // Reserve one whole room for each paid upgrade even on a small floor plate.
             return t.rules.Planned?Space(t,rooms-t.quality)+t.quality:Space(t,rooms);
         }
         public static int Posts(Tile t)=>Response(t.kind)?ServiceScale(t,t.design==1?4:t.design==3?12:8):
             t.kind==Kind.Clinic?Rooms(t)*3:
-            Space(t,ServiceScale(t,t.kind==Kind.Park?2:t.kind==Kind.School?(t.design==4?6:t.design==5?18:10):6));
+            ServiceSpace(t,t.kind==Kind.Park?2:t.kind==Kind.School?(t.design==4?6:t.design==5?18:10):6);
         public static int Beds(Tile t)=>Rooms(t)*2;
         public static int Ambulances(Tile t)=>1+Rooms(t)/5;
         // Fill day, evening and night in turn so small teams cover peak demand first.
@@ -75,21 +85,38 @@ namespace Haven
         // a floor plate. Keep one construction bill and one operating budget.
         static int Scale(Tile t,int units)=>t.parcel.Active?ParcelScale(units,t.parcel.Plate):units+(units*(t.Area-1)+1)/2;
         static int ParcelScale(int units,int metres)=>(units*(256+metres)+256)/512;
-        static int ServiceScale(Tile t,int units)=>units+units*(t.Area-1+2*t.quality)/8;
+        static int ServiceSpace(Tile t,int units){
+            int scaled=ServiceScale(t,units);
+            return t.parcel.Active?scaled:Space(t,scaled);
+        }
+        static int ServiceScale(Tile t,int units){
+            if(!t.parcel.Active||!ServiceSite(t.kind))return units+units*(t.Area-1+2*t.quality)/8;
+            // Keep the catalogue's diminishing returns, using occupied floors
+            // instead of the address tile or the parcel's bounding rectangle.
+            int floor=t.wings.Area(t);
+            int baseUnits=floor>=256?units:Unity.Mathematics.math.max(1,units*floor/256);
+            int extra=Unity.Mathematics.math.max(0,floor-256);
+            return units==0?0:baseUnits+(int)((long)units*extra/2048)+
+                Unity.Mathematics.math.max(t.quality,units*t.quality/4);
+        }
         public static int Price(Tile t){
+            if(Depot(t))return 780+t.Area*180;
             if(t.kind==Kind.Parking)return t.Area*(t.decks==1?320:850*t.decks);
             int price=t.parcel.Active?ParcelScale(BasePrice(t),t.parcel.area):Scale(t,BasePrice(t));
+            if(t.parcel.Active&&ServiceSite(t.kind))
+                return price+(int)((long)BasePrice(t)*t.wings.Area(t)/2048);
             return StaffLimited(t)&&t.rules.Planned?Space(t,price):price;
         }
         static int BasePrice(Tile t)
         {
-            if(t.kind==Kind.Road)return RoadCost(t.design);
+            if(t.kind==Kind.Road)return t.lanes==0?RoadCost(t.design):LaneLayout.Price(t.lanes);
             if(Venue(t))return VenueCost(t.design);
             int basePrice=CitySim.Price(t.kind);
             if(Grid.Zoned(t.kind)){
                 int premium=t.income==1?-6:t.income==3?32:0;
                 return basePrice+(NewBuilding(t)?(t.design==LastDesign(t.kind)?96:17):t.design==1?5:t.design==2?32:t.design==3?59:Mixed(t)?76:0)+premium;
             }
+            if(t.kind==Kind.Waste&&t.design==4)return basePrice*2;
             if(t.design==4||t.design==9)return basePrice*3/4;
             if(t.design==5||t.design==10)return basePrice*5/2;
             return t.design==1?basePrice*55/100:t.design==3?basePrice*185/100:basePrice;
@@ -149,12 +176,14 @@ namespace Haven
         }
         public static int FullUpkeep(Tile t)
         {
-            if(t.kind==Kind.Road)return t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
+            if(t.kind==Kind.Road)return t.lanes!=0?LaneLayout.Upkeep(t.lanes):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
+            if(Depot(t))return 45+t.Area*12;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
+            if(t.garden!=0)return 2+t.gardenCost;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);
             int cost=CitySim.Upkeep(t.kind);
             int upkeep=ServiceScale(t,t.design==4||t.design==9?cost*3/4:t.design==5||t.design==10?cost*5/2:t.design==1?cost*6/10:t.design==3?cost*18/10:cost);
-            return t.rules.Planned?Space(t,upkeep):upkeep;
+            return t.rules.Planned&&!(t.parcel.Active&&ServiceSite(t.kind))?Space(t,upkeep):upkeep;
         }
         public static int Supply(Tile t)
         {
@@ -165,7 +194,7 @@ namespace Haven
         {
             if(Venue(t))return (t.design==4?14:t.design==6?7:10)+2*t.quality;
             int range=t.kind==Kind.Waste?18:t.kind==Kind.Fire?12:t.kind==Kind.Police||t.kind==Kind.Clinic?14:t.kind==Kind.School?13:5;
-            int radius=(t.design==9?4:t.design==10?11:t.design==4?range-2:t.design==5?range+10:t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
+            int radius=t.garden!=0?3+t.gardenScore/15:(t.design==9?4:t.design==10?11:t.design==4?range-2:t.design==5?range+10:t.design==1?(range*2+1)/3:t.design==3?(range*3+1)/2:range)+2*t.quality;
             return t.kind==Kind.Park?(radius*Funding(t)+99)/100:radius;
         }
         public static int Reach(Tile t,bool outreach){
@@ -208,7 +237,7 @@ namespace Haven
         }
         public static string Choice(Kind k,int d)
         {
-            if(k==Kind.Parking)return d==1?"Parking lot":"Parking garage";
+            if(k==Kind.Parking)return d==3?"Bus depot":d==1?"Parking lot":"Parking garage";
             if(k==Kind.Road)return d==Pedestrian?"Pedestrian":d==OneWay?"One-way":d==1?"Gravel":d==2?"Local":d==3?"Avenue":d==4?"Arterial":d==5?"Bike lanes":"Street";
             if(d==0)return "Auto";
             switch(k){
@@ -220,7 +249,7 @@ namespace Haven
                 case Kind.Power:return d==4?"Biomass":d==5?"Gas plant":d==1?"Solar":d==2?"Wind":"Geothermal";
                 case Kind.Water:return d==4?"Cisterns":d==5?"Desalination":d==1?"Well":d==2?"Tower":"Treatment";
                 case Kind.School:return d==4?"Preschool":d==5?"University":d==1?"Primary":d==2?"Academy":"College";
-                case Kind.Waste:return d==1?"Collection yard":d==2?"Recycling depot":"Recovery plant";
+                case Kind.Waste:return d==4?"Landfill":d==1?"Collection yard":d==2?"Recycling depot":"Recovery plant";
                 case Kind.Police:return d==1?"Police post":d==2?"Police station":"Headquarters";
                 case Kind.Fire:return d==1?"Fire post":d==2?"Fire station":"Rescue center";
                 case Kind.Clinic:return d==4?"Urgent care":d==5?"Health campus":d==1?"Clinic":d==2?"Hospital":"Medical center";

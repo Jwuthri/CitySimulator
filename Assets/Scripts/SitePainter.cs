@@ -33,6 +33,7 @@ namespace Haven
         }
         bool StartStroke(Vector2Int cell,bool onPlan){
             if(!OnSite(cell))return false;
+            if(DraftParcel?.Editable(cell.x,cell.y)==false){WingNote("Start inside the lot boundary.");return false;}
             BeginGrip(onPlan?Grip.PlanPaint:Grip.MapPaint,activeWing,Vector2.zero);
             startCell=lastCell=cell;
             if(draftWings.Owner(cell.x,cell.y)>=0)WingNote("Move or shrink this wing in Edit wings.");
@@ -42,9 +43,10 @@ namespace Haven
         }
         void Stroke(Vector2Int cell,bool first=false){
             if(!OnSite(cell) || !first && cell==lastCell)return;
+            var boundary=DraftParcel;
             var grid=SiteBase(rectanglePaint?dragStart.plan:draftWings);
             void ColorCell(int x,int z){
-                if(draftWings.Owner(x,z)<0)grid[x,z]=siteTool;
+                if(boundary?.Editable(x,z)!=false&&draftWings.Owner(x,z)<0)grid[x,z]=siteTool;
             }
             if(rectanglePaint){
                 for(int z=Min(cell.y,startCell.y);z<=Max(cell.y,startCell.y);z++)
@@ -66,7 +68,7 @@ namespace Haven
             var before=Design;
             var grid=SiteBase(draftWings);
             for(int z=0;z<16;z++)for(int x=0;x<16;x++)
-                if(draftWings.Owner(x,z)<0 && grid[x,z]!=SiteUse.Building)grid[x,z]=siteTool;
+                if(DraftParcel?.Editable(x,z)!=false&&draftWings.Owner(x,z)<0 && grid[x,z]!=SiteUse.Building)grid[x,z]=siteTool;
             grid.floors=(byte)paintFloors;
             if(grid.Same(SiteBase(draftWings)))return;
             draftWings.site=grid;
@@ -115,7 +117,7 @@ namespace Haven
             float y=Placing?.32f:draftWings.site.Units>0 && draftWings.site[cell.x,cell.y]==SiteUse.Building?draftWings.site.floors*FloorPitch+.25f:.15f;
             Vector2 Point(int x,int z)=>Project(center+q*new Vector3((x-8)*(size.x-2)/16,y,(z-8)*(size.y-2)/16));
             var a=Point(lo.x,lo.y);var b=Point(lo.x,hi.y);var c=Point(hi.x,hi.y);var d=Point(hi.x,lo.y);
-            bool blocked=draftWings.Owner(cell.x,cell.y)>=0;
+            bool blocked=DraftParcel?.Editable(cell.x,cell.y)==false||draftWings.Owner(cell.x,cell.y)>=0;
             void Segment(Vector2 p,Vector2 end){
                 DesignLine(p,end,5,Ink);DesignLine(p,end,2.7f,blocked?Rose:Mint);
             }
@@ -124,6 +126,7 @@ namespace Haven
         void DrawGroundDiagram(Rect box,SiteGrid grid,bool showWings){
             float dx=box.width/16,dz=box.height/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                if(DraftParcel?.Editable(x,z)==false)continue;
                 int part=draftWings.Owner(x,z);
                 if(part>=0 && !showWings)continue;
                 var r=R(box.x+x*dx,box.yMax-(z+1)*dz,dx,dz);
@@ -154,29 +157,71 @@ namespace Haven
             CursorBox(cell,out var lo,out var hi);
             float x0=box.x+lo.x*dx,z0=box.yMax-hi.y*dz;
             float span=(hi.x-lo.x)*dx,run=(hi.y-lo.y)*dz;
-            var tint=draftWings.Owner(cell.x,cell.y)>=0?Rose:White;
+            var tint=DraftParcel?.Editable(cell.x,cell.y)==false||draftWings.Owner(cell.x,cell.y)>=0?Rose:White;
             Fill(R(x0,z0,span,2),tint);Fill(R(x0,z0+run-2,span,2),tint);
             Fill(R(x0,z0,2,run),tint);Fill(R(x0+span-2,z0,2,run),tint);
         }
         ParkingLot previewParking;
-        int BlockedBays(){
-            if(!draftWings.site.HasParking || PaintingSite)return 0;
-            int front=Placing?sim.SiteFront(draft):sim.Frontage(selected);
-            var t=draft.SizeTile(new Tile{turns=draftTurns,wings=draftWings,parcel=DesignTile.parcel},selected);
-            if(previewParking==null || previewParking.id!=selected || !previewParking.Matches(front,DesignYaw,t))
-                previewParking=new ParkingLot(selected,t,front,DesignYaw);
-            return previewParking.bays.Count-previewParking.usable;
+        ParkingLot DraftAccess(){
+            if(PaintingSite)return null;
+            var t=DraftFacingTile();t.wings=draftWings;
+            int front=Placing?pendingParcel?.street??(t.kind==Kind.Homes?
+                HomeFronts.Street(tiles,selected,draft):sim.SiteFront(draft)):sim.Frontage(selected);
+            var shape=DraftParcel;
+            int yaw=DesignYaw;
+            if(previewParking==null || previewParking.id!=selected || !previewParking.Matches(front,yaw,t,shape))
+                previewParking=new ParkingLot(selected,t,front,yaw,shape);
+            return previewParking;
+        }
+        static string AccessHint(ParkingLot lot){
+            if(lot==null)return null;
+            if(lot.front<0)return "Connect the lot to a street.";
+            if(lot.fromStreet==null)return "Clear the path from curb to door.";
+            if(lot.noDrive>0&&!lot.driveway)return "Pave a driveway to the curb.";
+            if(lot.noDrive>0)return "Widen or reconnect the marked aisles.";
+            if(lot.noWalk>0)return "Clear a path from parking to the door.";
+            return null;
+        }
+        void AccessMarkers(){
+            var lot=DraftAccess();
+            if(lot==null)return;
+            void Mark(Vector3 world,bool clear){
+                if(cam.WorldToScreenPoint(world).z<=0)return;
+                var p=Project(world+Vector3.up*.32f);
+                Fill(R(p.x-7,p.y-7,14,14),Ink,7);
+                if(clear)Fill(R(p.x-4,p.y-4,8,8),Mint,4);
+                else for(int k=-1;k<=1;k+=2){
+                    var d=new Vector2(3.4f,k*3.4f);
+                    DesignLine(p-d,p+d,2.4f,Rose);
+                }
+            }
+            foreach(var bay in lot.bays)if(!bay.Accessible)Mark(bay.position,false);
+            Mark(lot.entrance,lot.fromStreet!=null);
+        }
+        void AccessStrip(float x,float y){
+            var lot=DraftAccess();
+            Fill(R(x,y,440,60),Recess,8);
+            if(lot==null){Txt(R(x,y,440,60),"Release to check access",14,Muted,true,1);return;}
+            bool door=lot.fromStreet!=null;
+            int blocked=lot.bays.Count-lot.usable;
+            Txt(R(x+12,y+3,208,27),door?"Entrance connected":"Entrance blocked",15,door?Mint:Rose,true);
+            Txt(R(x+213,y+3,215,27),$"{lot.usable} usable  /  {lot.bays.Count} bays",15,blocked>0?Gold:Mint,true,2);
+            string drive=lot.driveway?"aisle blocked":"no curb access";
+            string reason=lot.noDrive>0?$"{drive} ({lot.noDrive})":"";
+            if(lot.noWalk>0)reason+=(reason.Length>0?"  ·  ":"")+$"no path to door ({lot.noWalk})";
+            Txt(R(x+12,y+29,416,25),blocked>0?$"Bay access   ·   {reason}":"Physical access only   ·   Availability depends on demand.",13,Muted);
         }
         void PaintSheet(float x,float y){
             var grid=SiteBase(draftWings);
             var size=DesignSize;
             int count=ParkingRows.Count(grid,size.x,size.y);
-            int blocked=BlockedBays();
+            var access=DraftAccess();
+            int blocked=access==null?0:access.bays.Count-access.usable;
             string status=blocked==0?count+(count==1?" parking space":" parking spaces"):count+" bays  ·  "+blocked+" blocked";
             if(Placing){
-                Txt(R(x+216,y+172,224,30),status,14,blocked>0?Gold:White,true,1);
+                Txt(R(x+216,y+172,224,30),blocked>0?$"{blocked} blocked":"",14,Gold,true,1);
             }else{
-                Txt(R(x,y,143,26),draft.Dimensions+" lot",14,Muted,true);
+                Txt(R(x,y,143,26),DesignTile.parcel.Active?DesignTile.LandSize:draft.Dimensions+" lot",14,Muted,true);
                 Txt(R(x+115,y,196,26),status,14,blocked>0?Gold:White,true,2);
             }
             var board=Placing?R(x,y,202,202):R(x,y+31,311,250);
@@ -186,7 +231,7 @@ namespace Haven
             paintDiagram=R(board.center.x-w/2,board.center.y-d/2,w,d);
             if(Event.current.type==EventType.Repaint){
                 DrawGroundDiagram(paintDiagram,grid,true);
-                if(blocked>0)foreach(var b in previewParking.bays)if(!b.Accessible){
+                if(blocked>0)foreach(var b in access.bays)if(!b.Accessible){
                     float u=paintDiagram.center.x+b.local.x*w/(size.x-2);
                     float v=paintDiagram.center.y-b.local.y*d/(size.y-2);
                     Fill(R(u-2.5f,v-2.5f,5,5),Rose,3);

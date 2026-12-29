@@ -118,7 +118,8 @@ namespace Haven
                 label="Pupils enrolled";
                 served=report.Enrollment;
                 capacity=t.jobs*Catalog.PupilsPerTeacher;
-                summary=Catalog.PupilsPerTeacher+" seats per teacher   ·   "+report.TurnedAway+" waiting";
+                summary=t.parcel.Active?$"{Catalog.Posts(t)*Catalog.PupilsPerTeacher} total seats   ·   {report.TurnedAway} waiting":
+                    Catalog.PupilsPerTeacher+" seats per teacher   ·   "+report.TurnedAway+" waiting";
             }else if(clinic){
                 ReadVisits();
                 int waiting=0,now=(int)(localTime*60);
@@ -199,6 +200,10 @@ namespace Haven
             }
             Fill(R(x,y+226,306,1),Line);
 
+            if(t.garden!=0&&Gardens.For(tiles).Get(t.garden) is GardenPlan design){
+                Txt(R(x,y+237,306,24),"Design score   "+design.score+"/100      ·      "+design.seats+" seating areas",14,White,true);
+                Txt(R(x,y+270,306,39),design.paths+" path cells     ·     "+design.gates+" gates     ·     "+design.trees+" trees",14,Muted);
+            }else{
             var next=full;
             bool max=t.quality>=3;
             if(!max)next.quality++;
@@ -216,9 +221,13 @@ namespace Haven
                 BeginRenovation();improve=true;ApplyRenovation();return;
             }
             if(expand.Contains(mouseUI)&&!max)tip="At full funding and staffing   ·   "+Money(Catalog.FullUpkeep(next))+" per month";
+            }
             y+=clinic?325:311;
             if(response){
-                Txt(R(x,y+9,306,23),"Demand comes from residents and jobs",13,Muted);
+                string label2=t.kind!=Kind.Waste?"Demand comes from residents and jobs":
+                    Catalog.Landfill(t)?$"Stored   {t.refuse:N0} / {Catalog.Storage(t):N0}   ·   +{t.processed:N0} last day":
+                    (t.design==2?"Recycled":t.design==3?"Recovered":"Collected")+$" last day    {t.processed:N0} units";
+                Txt(R(x,y+9,306,23),label2,13,Muted);
                 if(Button(R(x,y+36,306,34),"View "+Names[(int)t.kind].ToLowerInvariant()+" coverage   ›")){
                     ShowCoverage(t.kind);return;
                 }
@@ -229,7 +238,9 @@ namespace Haven
             }
             if(Button(R(x+218,y+80,88,37),"Copy lot")){CopyLot(t);return;}
             bool wings=!Architecture.Outdoor(t);
-            if(Button(R(x,y+125,wings?155:306,37),"Remodel"))BeginRenovation();
+            if(park&&!view.fair.Has(selected)&&Footprint.At(selected,t).Address==selected){
+                if(Button(R(x,y+125,306,37),t.garden>0?"Edit park & plaza":"Design park & plaza",true))StartGarden(Footprint.At(selected,t),selected);
+            }else if(Button(R(x,y+125,wings?155:306,37),"Remodel"))BeginRenovation();
             if(wings&&Button(R(x+163,y+125,143,37),"Design wings")){BeginRenovation();StartDesigner();}
         }
 

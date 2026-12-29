@@ -1,6 +1,7 @@
 float _TransitPlan, _Night, _Dusk, _FogBase, _FogScale;
-float3 _Horizon;
-float _DataLayer;
+float3 _Horizon, _HarborSun;
+half3 _Daylight;
+float _DataLayer, _HousingView;
 half _CoastalLight;
 // The light response rolls off pale highlights without dimming guides, glass
 // emission or data overlays. Keep all material families in the same air.
@@ -13,8 +14,16 @@ half3 coastalGrade(half3 rgb){
 }
 float3 haze(float3 col, float3 p)
 {
-    float d=max(0,(length(_WorldSpaceCameraPos.xyz-p)-_FogBase)*_FogScale);
-    return lerp(col,_Horizon,(1-exp(-d*(.29+d*.47)))*(_DataLayer>.5?.38:1));
+    float3 ray=p-_WorldSpaceCameraPos.xyz;
+    float range=length(ray);
+    float d=max(0,(range-_FogBase)*_FogScale);
+    // Sunward haze peaks in the middle distance and rejoins the sky at the horizon.
+    half back=saturate(dot(ray,_HarborSun)/max(range,.01));
+    back*=back;back*=back;
+    half fog=1-exp(-d*(.29+d*.47));
+    half scatter=back*back*(1-_Night)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
+    half3 air=_Horizon+half3(.31,.15,.035)*scatter*(1-fog);
+    return lerp(col,air,fog*(_DataLayer>.5?.38:1));
 }
 sampler2D _Overlay;
 float _ShowGrid, _Lots, _OverlayActive;
@@ -25,7 +34,7 @@ float3 planningLot(float3 col, float3 p, float owner)
         float2 lots=p.xz/16+.5;
         if(all(lots>=0) && all(lots<_Lots)){
             float2 sampleLot=lots;
-            if(_DataLayer>.5 && owner>.5){
+            if((_DataLayer>.5 || _HousingView>.5) && owner>.5){
                 float id=floor(owner+.5)-1;
                 sampleLot=float2(fmod(id,_Lots),floor(id/_Lots))+.5;
             }
@@ -35,10 +44,10 @@ float3 planningLot(float3 col, float3 p, float owner)
                 // Keep streets and shadows legible without mixing natural
                 // facade colours into the data palette.
                 col=float3(.13,.19,.24)+light*float3(.42,.45,.46);
-                // Positive IDs belong to buildings. Suppress mapped colors
-                // on grid terrain and landmarks beneath their real footprints.
-                bool mapped=abs(heat.a-236./255.)<.001;
-                bool paint=owner>.5 || (owner==0 && !mapped);
+                // MapColor reserves these two alpha codes for mesh data.
+                // Only placement feedback may paint unowned ground.
+                bool data=abs(heat.a-236./255.)<.001 || abs(heat.a-218./255.)<.001;
+                bool paint=owner>.5 || (owner==0 && !data);
                 if(owner < -1.5){
                     bool road=owner > -2.5;
                     paint=road ? _DataLayer==2 : _DataLayer==1;
@@ -48,7 +57,7 @@ float3 planningLot(float3 col, float3 p, float owner)
                     }
                 }
                 if(paint)col=lerp(col,heat.rgb*(.79+.39*light),heat.a);
-            }else col=lerp(col,heat.rgb*(.76+.38*light),heat.a);
+            }else if(_HousingView<.5 || owner>.5)col=lerp(col,heat.rgb*(.76+.38*light),heat.a);
             // Illegal sites read as diagonal stripes even without colour.
             if(_ShowGrid>.5 && heat.r>.91 && heat.g<.43 && (abs(heat.a-150./255.)<.001 || abs(heat.a-110./255.)<.001 || abs(heat.a-230./255.)<.001)){
                 float stripe=(p.x+p.z)*.29;

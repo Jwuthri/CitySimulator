@@ -113,6 +113,7 @@ namespace Haven
         {
             if((uint)line>=Editable)return "Choose a metro line";
             if(!Road(tile))return "Choose a street on dry land";
+            if(tiles[tile].furniture!=0)return "Move the individual sidewalk items first";
             var l=Lines[line];
             if(Array.IndexOf(l.stops,tile)>=0)return "This station already serves the line";
             if(l.stops.Length>=16)return "This line has reached 16 stations";
