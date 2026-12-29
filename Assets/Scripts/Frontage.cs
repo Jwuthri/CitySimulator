@@ -33,7 +33,7 @@ namespace Haven
                     var normal=Side(tangent);
                     var offset=at-(bend?arc.Point(u):GridPoint(id));
                     float lateral=Vector3.Dot(offset,normal);
-                    if(Abs(lateral)<(bend?4.8f:WalkEdge)||Abs(lateral)>65)continue;
+                    if(Abs(lateral)<(bend?4.8f:t.corridor==0?WalkEdge:t.RoadWidth*.5f)||Abs(lateral)>65)continue;
                     float along=Vector3.Dot(offset,tangent);
                     if(!bend&&Abs(along)>Size*.5f)continue;
                     float score=offset.sqrMagnitude+along*along-64*Abs(Vector3.Dot(tangent,drag.normalized));
@@ -53,7 +53,7 @@ namespace Haven
                 for(int j=0,id=first;j<count;j++){
                     var t=map[id];
                     if(t.mapped||t.land!=Land.Plain||Curved(t))break;
-                    points.Add(new Front(GridPoint(id)+normal*WalkEdge,normal,id));
+                    points.Add(new Front(GridPoint(id)+normal*(t.corridor==0?WalkEdge:t.RoadWidth*.5f),normal,id));
                     if(!Connected(map,id,step))break;
                     id+=Offsets[step];
                 }
@@ -74,13 +74,13 @@ namespace Haven
             Vector3 last=default;
             for(int id=first,j=0;j<96;j++){
                 ref var t=ref map[id];
-                if(!Same(initial,t)||t.mapped||t.land!=Land.Plain)break;
+                if(t.corridor!=initial.corridor||!Same(initial,t)||t.mapped||t.land!=Land.Plain)break;
                 float from=j==0?parameter:dir>0?t.curveFrom:t.curveTo;
                 float to=dir>0?t.curveTo:t.curveFrom;
                 for(int k=0;k<=8;k++){
                     float u=Lerp(from,to,k/8f);
                     var normal=Side(curve.Tangent(u))*side;
-                    var p=curve.Point(u)+normal*WalkEdge;
+                    var p=curve.Point(u)+normal*(t.corridor==0?WalkEdge:t.RoadWidth*.5f);
                     if(points.Count>0&&(p-last).sqrMagnitude<36)continue;
                     last=p;points.Add(new Front(p,normal,id,u));
                     float d=(p-target).sqrMagnitude;

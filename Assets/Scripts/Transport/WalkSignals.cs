@@ -15,6 +15,7 @@ namespace Haven
             // enough time to reach the far pavement before its next green.
             internal bool Walk(float seconds,float speed){
                 if(arm.sign!=RoadSign.Lights)return true;
+                if(arm.program!=null)return arm.program.Walk(seconds,arm.direction,(end-start)/speed);
                 float phase=arm.Phase(seconds);
                 return phase>=16.15f && phase<27.5f && phase+(end-start)/speed<31.6f;
             }
@@ -103,7 +104,7 @@ namespace Haven
             stamp=frame;lastGoal=goal.RouteMeter;
         }
 
-        internal void Advance(StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt){
+        internal void Advance(in StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt){
             // A new local journey can first be sampled halfway into a
             // blocked crossing. Join the queue on the near side instead.
             if(initial){
@@ -134,19 +135,19 @@ namespace Haven
                     target=Min(m.end,progress+Max(1.05f,Max(pace,goal.Speed))*dt);
                 }
             }
+            // Use the exact pose checked for clearance, including its heading.
+            RoadMotion.Sample(path,meters,before,out var position,out var heading);
             if(target>before){
-                RoadMotion.Sample(path,meters,before,out var here,out _);
-                RoadMotion.Sample(path,meters,target,out var there,out _);
-                if(!index.FootClearance(here,there,0)||!index.FootClearance(here,there,dt)){
-                    target=before;reason=TrafficHold.Crossing;
-                }
+                RoadMotion.Sample(path,meters,target,out var there,out var forward);
+                if(index.FootClearance(position,there,dt)){
+                    progress=target;position=there;heading=forward;
+                }else reason=TrafficHold.Crossing;
             }
-            progress=Max(before,target);
             if(crossing&&progress>=marks[next].end){next++;crossing=false;}
             pose=goal;pose.Hold=reason;pose.RouteMeter=progress;
             if(progress>.01f&&progress<meters[meters.Count-1]-.02f)pose.ResumeMinute=0;
             pose.Speed=dt>0?(progress-before)/dt:0;
-            RoadMotion.Sample(path,meters,progress,out pose.Position,out pose.Forward);
+            pose.Position=position;pose.Forward=heading;
             pose.Tile=MappedStreets.TileAt(pose.Position);
         }
     }
@@ -165,13 +166,18 @@ namespace Haven
                 if(e.x!=x||e.z!=z||e.walker||Abs(e.p.y-to.y)>1.6f)continue;
                 var d=to-e.p;
                 if(d.sqrMagnitude>81)continue;
-                float separation=Abs(Vector3.Dot(d,e.f)-dt*e.speed)-e.half;
+                // Both endpoints use the same spatial candidates and lateral gap.
                 float side=Abs(d.x*e.f.z-d.z*e.f.x)-e.width;
-                if(Max(separation,side)>.44f)continue;
+                if(side>.44f)continue;
+                float along=Vector3.Dot(d,e.f),shift=dt*e.speed;
+                float now=Max(Abs(along)-e.half,side);
+                float projected=Max(Abs(along-shift)-e.half,side);
+                if(now>.44f&&projected>.44f)continue;
                 var prev=from-e.p;
-                float before=Max(Abs(Vector3.Dot(prev,e.f)-dt*e.speed)-e.half,
-                    Abs(prev.x*e.f.z-prev.z*e.f.x)-e.width);
-                if(Max(separation,side)<=before)return false;
+                float prior=Vector3.Dot(prev,e.f);
+                float lateral=Abs(prev.x*e.f.z-prev.z*e.f.x)-e.width;
+                if(now<=.44f&&now<=Max(Abs(prior)-e.half,lateral))return false;
+                if(projected<=.44f&&projected<=Max(Abs(prior-shift)-e.half,lateral))return false;
             }
             return true;
         }

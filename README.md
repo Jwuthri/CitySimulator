@@ -18,6 +18,8 @@
 
 Zone a street, run a metro line under it, then click someone on the pavement and follow them to work. Their commute, rent, health and friendships come from the same simulation that runs the city, so you can change a service and see what it does to one person's day.
 
+**[Live Paris](docs/LIVE-PARIS.md)** · Open **Cities → Real maps → Live Paris** to follow observed flights, explore reported road incidents and watch simulated cars driven by Paris traffic counts. Return to your city to resume building.
+
 **[New in Fusion 0.20.5](FUSION-0205.md)** · Build bike lanes, follow taxi pickups and shop deliveries, move a family and inspect the metro ramps.
 
 **[Phase 2 player guide](FUSION-0204.md)** · Try a rush-hour express bus, follow a cyclist or taxi passenger, visit a family, negotiate a lease or choose a shop’s suppliers.
@@ -80,6 +82,8 @@ Seven real city centers are built from OpenStreetMap data and work offline. Each
 
 <sub>New York is the seventh. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
+Press **X** to toggle street names. Select a mapped building and choose **Photo to 3D** to [fit a facade offline with Local photo or generate a design with Luna or Sol](docs/GUIDE.md#street-names-and-photo-buildings). Preview it on the street before applying it.
+
 In **Real maps → Paris**, press **U → Greater Paris / Regional map** to explore the [Paris rail network](docs/PARIS-RAIL.md). Use **Visit in 3D** to build in the suburbs, or **Follow in 3D** on a passenger itinerary to ride across the city boundary. Press **Y** to edit Atlas Rail.
 
 There are also nine original maps:
@@ -94,9 +98,10 @@ There are also nine original maps:
 
 ## Get started
 
-You need a Mac with Apple silicon and [Unity 6000.3.24f1](https://unity.com/releases/editor/archive) with Mac Build Support.
+You need a Mac with Apple silicon, [Unity 6000.3.24f1](https://unity.com/releases/editor/archive) with Mac Build Support, and [Git LFS](https://git-lfs.com/) for the Greater Paris map. If you already have a clone, run `git lfs install` and `git lfs pull` inside the repository before building.
 
 ```sh
+git lfs install
 git clone https://github.com/Jwuthri/CitySimulator.git
 cd CitySimulator
 ./Tools/mac.sh build
@@ -104,6 +109,8 @@ cd CitySimulator
 ```
 
 Close the Unity Editor before building. To run the game in the editor instead, open `Assets/Scenes/Port Azure.unity` and press Play.
+
+All game launchers use [Build/Fusion-Master/Tidehaven.app](Build/Fusion-Master/Tidehaven.app). `./Tools/mac.sh play` reuses the app and rebuilds it if it is missing or the project has changed. After a successful build and signature check, the script removes older Tidehaven app bundles from the build folders. Saves stay in Application Support.
 
 **Your first five minutes**
 
@@ -157,6 +164,7 @@ Run these from the project root. `check-fusion.sh` makes its own build. The play
 | `./Tools/mac.sh test` | Simulation rules, in the editor |
 | `./Tools/mac.sh smoke` | Original cities, editing, passengers and saves |
 | `./Tools/mac.sh maps` | The seven real cities |
+| `./Tools/mac.sh maps -photoQA` | Street labels, photo building preview, undo and save round trip |
 | `./Tools/mac.sh lots` | Building design, parking and construction |
 | `./Tools/mac.sh flow` | Rush hour and bus timing |
 | `./Tools/mac.sh crowd` | Dense traffic, visible actors and selection |

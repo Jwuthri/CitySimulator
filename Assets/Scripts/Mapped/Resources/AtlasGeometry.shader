@@ -7,6 +7,7 @@ Shader "Haven/AtlasGeometry"
     _Pavers ("Paving slabs", 2D)="white"{}
     _Concrete ("Concrete panels", 2D)="white"{}
     _Brick ("Brickwork", 2D)="white"{}
+    _Facades ("Survey photos", 2DArray)=""{}
 }
     SubShader
     {
@@ -25,6 +26,7 @@ Shader "Haven/AtlasGeometry"
 
             #pragma multi_compile_local_fragment __ GARDEN_TURF
             sampler2D _LawnMap;
+            UNITY_DECLARE_TEX2DARRAY(_Facades);
             #pragma multi_compile_local_fragment __ URBAN_SURFACES
             #ifdef URBAN_SURFACES
             #include "../../../Resources/StreetReflection.cginc"
@@ -54,6 +56,9 @@ Shader "Haven/AtlasGeometry"
                 float code=floor(payload*.25);
                 float uv=payload-code*4;
                 o.tag=float3(frac(uv*.5)*2,floor(uv*.5),payload>=104 ? 0:code);
+                // Plain paint uses 0. Tags 2 and 3 carry photo UV and slice
+                // in the existing RGB stream for masonry and inset glazing.
+                if(payload==2 || payload==3) o.tag.z=payload+24;
                 o.tint=half4(v.color.rgb,payload>=104 ? v.color.a:0);
                 TRANSFER_SHADOW(o)
                 return o;
@@ -287,7 +292,13 @@ Shader "Haven/AtlasGeometry"
                 half3 paint=i.tint.rgb;
                 half glow=i.tint.a;
                 half glazing=0;
-                if(code>=1 && code<=11) facade(i.wp,n,i.tag.xy,code,paint,glazing,glow);
+                if(code==26 || code==27){
+                    float3 uv=float3(i.tint.rg,round(i.tint.b*255));
+                    paint=UNITY_SAMPLE_TEX2DARRAY(_Facades,uv).rgb;
+                    glazing=code==27?.66h:0;
+                    glow=glazing*(.11+.78*step(.56,salt(floor(i.wp.xz*.26)+floor(i.wp.y*.33))));
+                }
+                else if(code>=1 && code<=11) facade(i.wp,n,i.tag.xy,code,paint,glazing,glow);
                 else if(code>=12 && code<=16) paint=roof(i.wp,paint,code);
                 else if(code==23)
                 {
@@ -322,10 +333,11 @@ Shader "Haven/AtlasGeometry"
                 else if(code>=17) paint=pavement(i.tag.xy,paint,code,i.wp);
 
                 #ifdef URBAN_SURFACES
+                if(code>=1&&code<=11&&glazing<.05)paint=facadePatina(paint,i.wp,n,i.lot);
                 if(code==22 || (code>=17 && code<=20))
                     n=pavementNormal(i.wp,n,code==22?3:1);
                 #endif
-                half shadow=SHADOW_ATTENUATION(i);
+                half shadow=SHADOW_ATTENUATION(i)*cloudLight(i.wp);
                 half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
                 half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
                 half3 indirect=lerp(half3(.368,.384,.477),half3(.681,.728,.821),sky)*ao;
@@ -358,6 +370,9 @@ Shader "Haven/AtlasGeometry"
                 color+=glow*(_Night+_Dusk*.16)*lamp;
                 if(code>=17 && code<=20)
                     color+=half3(.43,.218,.062)*(_Night+_Dusk*.25)*(.47+.44*cos((i.wp.x+i.wp.z)*.23));
+                #ifdef URBAN_SURFACES
+                if((code==22 || (code>=17 && code<=20)) && n.y>.7)color=rainedStreet(color,i.wp,n,code==22?3:2);
+                #endif
                 color=planningLot(coastalGrade(color),i.wp,i.lot);
                 return half4(haze(color,i.wp),1);
             }

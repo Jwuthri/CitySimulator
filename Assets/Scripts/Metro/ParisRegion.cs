@@ -189,7 +189,10 @@ namespace Haven
                 t.manifest.Clear();
                 for(int j=0;j<t.calls.Length;j++)t.calls[j].board=t.calls[j].exit=t.calls[j].load=0;
             }
+            foreach(int trip in reservedTrips)bookings[trip].count=0;
+            KeepJobs();
             for(int pass=0;pass<2;pass++)for(int i=0;i<bookings.Length;i++){
+                if(reservedTrips.Contains(i))continue;
                 ref Booking b=ref bookings[i];
                 var home=hubs[b.home];var work=hubs[b.work];
                 if(home.city!=(pass==0))continue;
@@ -202,7 +205,7 @@ namespace Haven
                 var residents=areas[b.home].adults;var jobs=areas[b.work].posts;
                 int supply=home.city?residents.Count:(residents.Count+1)/2;
                 int openings=work.city?jobs.Count:(jobs.Count+1)/2;
-                int n=home.city?1:Min(group,Min(supply-home.leaving,openings-work.visiting));
+                int n=home.city?Min(1,jobs.Count-work.visiting):Min(group,Min(supply-home.leaving,openings-work.visiting));
                 if(n<=0)continue;
                 foreach(var leg in b.legs){
                     var t=trains[leg.train];
@@ -224,10 +227,16 @@ namespace Haven
                 }
             }
         }
+        internal static int AidShare(int cost)=>(cost+99)/100;
         internal void Publish(ref CityStats stats,int day,bool advance){
-            Census(day,advance);
+            CentralWorkers();
             Reserve();
-            DailyLife(day);
+            DailyLife(day);RestorePosts();
+            Households(day,advance,stats.ResidentialDemand,ref stats);
+            // Same municipal share as the inherited regional tax base.
+            int support=AidShare(market.AidPaid);
+            stats.Policies+=support;maintenance+=support;
+            stats.CommuteMinutes+=outboundMinutes;
             stats.RegionalCommuters=inbound+outbound+outer;
             stats.Income+=receipts;stats.Expenses+=maintenance;stats.Net+=receipts-maintenance;
             int share=sim.State.TransitPass?0:(inbound+outbound)/12;

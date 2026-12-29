@@ -31,6 +31,7 @@ namespace Haven
         void Watch(int id,bool focusSite=true)
         {
             if (panel != Panel.Projects) OpenProjects();
+            revisionId=-1;
             watchLot = id;
             showWaiting = Catalog.ForSale(tiles[id]);
             if (!focusSite) return;
@@ -62,7 +63,7 @@ namespace Haven
             var r = R(x,y,176,44);
             if(ChooseType||panel==Panel.Layers)Card(r,13);
             bool active = panel == Panel.Projects;
-            if (active || r.Contains(mouseUI)) Fill(R(x+4,y+4,168,36),active?Selected:Soft,6);
+            SelectionMark(R(x+4,y+4,168,36),active);
             Icon(35,x+24,y+22,19,Muted);
             Txt(R(x+41,y,67,45),"Projects",14,active?Mint:White,true);
             int count = building.Count + waiting.Count;
@@ -80,7 +81,9 @@ namespace Haven
             if (!Zoned(t.kind)) return type;
             return type+"   ·   "+Catalog.AllowedTiers(t)+(t.kind==Kind.Homes&&t.rules.bands==0?" income":"");
         }
-        static string Issue(Permit permit,int demand)
+        static string MarketLine(Kind kind,int need,int available)=>
+            $"Needs {need} {(kind==Kind.Homes?"residents":"jobs")} · market fits {available}";
+        string Issue(Permit permit,int demand,int id)
         {
             switch(permit)
             {
@@ -89,6 +92,7 @@ namespace Haven
                 case Permit.Water: return "Needs more water";
                 case Permit.Both: return "Needs power and water";
                 case Permit.Demand: return $"Local demand is {demand}%";
+                case Permit.Size: return MarketLine(tiles[id].kind,CitySim.OpeningSize(tiles[id]),sim.Openings(id));
                 case Permit.Review: return "Newly zoned";
                 default: return $"Ready   ·   {demand}% local demand";
             }
@@ -102,6 +106,7 @@ namespace Haven
                 case Permit.Water: return "Add water on this street network.";
                 case Permit.Both: return "Connect both utilities to these streets.";
                 case Permit.Demand: return k==Kind.Homes?"Add jobs nearby or reduce taxes.":"Add nearby homes or reduce taxes.";
+                case Permit.Size: return "Lower minimum floors or split the lot.";
                 case Permit.Review: return "New lots need two days for review.";
                 default: return "A developer can start on any new day.";
             }
@@ -119,6 +124,7 @@ namespace Haven
                     Icon(37,px,py-14,20,tiles[watchLot].build>0?Gold:Mint);
                 }
             }
+            if(watchLot>=0 && revisionId==watchLot){RevisionSheet(x,y);return;}
             Card(R(x,y,351,566));
             Icon(35,x+32,y+32,24,Gold);
             Txt(R(x+54,y+14,232,36),watchLot<0?"Construction":Catalog.ForSale(tiles[watchLot])?"For sale":"Site progress",19,White,true);
@@ -137,7 +143,7 @@ namespace Haven
                 Icon(35,x+153,y+58,56,Gold);
                 Txt(R(x,y+108,307,28),showWaiting?"No vacant zones":"No active sites",18,White,true,1);
                 Txt(R(x,y+144,307,24),showWaiting?"New zones wait here until work starts.":"Try a building before you place it.",14,Muted,false,1);
-                if(Button(R(x+28,y+199,251,40),"Preview a home",true)){
+                if(PrimaryButton(R(x+28,y+199,251,40),"Preview a home")){
                     PickTool(2);
                     ToggleStudy();
                 }
@@ -151,13 +157,13 @@ namespace Haven
                 var t=tiles[id];
                 float top=y+j*67;
                 Rect row=R(x-5,top,317,61);
-                Fill(row,row.Contains(mouseUI)?Solid(0x305065):Soft,10);
+                ListRow(row);
                 Icon(ToolIcon((int)t.kind),x+18,top+27,21,Palette((int)t.kind));
                 Txt(R(x+39,top+5,189,22),ProjectName(t),13,White,true);
                 Txt(R(x+224,top+5,76,22),Location(id),12,Muted,false,2);
                 if(showWaiting){
                     var cause=sim.WaitingOn(id,out int demand);
-                    Txt(R(x+39,top+28,260,24),Issue(cause,demand),13,cause==Permit.Ready?Mint:Gold,true);
+                    Txt(R(x+39,top+28,260,24),Issue(cause,demand,id),13,cause==Permit.Ready?Mint:Gold,true);
                 }else{
                     Txt(R(x+39,top+26,150,20),Catalog.Phase(t),12,Muted);
                     Txt(R(x+188,top+26,112,20),NeedsStreet(t)?"No street access":DaysLeft(t.build),12,Gold,true,2);
@@ -178,7 +184,7 @@ namespace Haven
         void DayButtons(float x,float y)
         {
             if(Button(R(x,y,149,38),"Step one day"))SingleDay();
-            if(Button(R(x+158,y,149,38),rate==0?"Resume":"Pause",true))SetSpeed(rate==0?resume:0);
+            if(HudLink(R(x+158,y,149,38),rate==0?"Resume":"Pause",Mint))SetSpeed(rate==0?resume:0);
         }
         void ProjectDetail(float x,float y)
         {
@@ -194,7 +200,7 @@ namespace Haven
             Color color=stage==4?Mint:Gold;
             if(planned){
                 var permit=sim.WaitingOn(id,out int demand);
-                Txt(R(x,y+36,307,24),Issue(permit,demand),15,permit==Permit.Ready?Mint:Gold,true);
+                Txt(R(x,y+36,307,24),Issue(permit,demand,id),15,permit==Permit.Ready?Mint:Gold,true);
                 Txt(R(x,y+61,307,24),Remedy(permit,t.kind),13,White);
             }else{
                 int progress=Catalog.Progress(t);
@@ -216,7 +222,9 @@ namespace Haven
             Fill(R(x,y,307,1),Line);y+=12;
             string a,b;
             if(planned){
-                a="Waiting for development";
+                var state=sim.WaitingOn(id,out int local);
+                a=state==Permit.Size?$"{local}% demand · shared across projects":
+                    state==Permit.Ready||state==Permit.Review?MarketLine(t.kind,CitySim.OpeningSize(t),sim.Openings(id)):"Waiting for development";
                 b=Catalog.Duration(t)+" days to build once work starts.";
             }else if(NeedsStreet(t)){
                 a="Construction paused";
@@ -235,7 +243,9 @@ namespace Haven
             if(Button(R(x,y+61,copy?149:307,34),"Inspect lot")){
                 Open(Panel.Inspect);selected=id;Preview();return;
             }
-            if(copy && Button(R(x+158,y+61,149,34),"Copy lot")){CopyLot(t);return;}
+            if(planned && PrimaryButton(R(x+158,y+61,149,34),"Revise plan")){Revise(id);return;}
+            if(planned && LotTab(R(x+189,y-92,118,33),"Copy lot")){CopyLot(t);return;}
+            if(!planned && copy && Button(R(x+158,y+61,149,34),"Copy lot")){CopyLot(t);return;}
             DayButtons(x,y+114);
         }
     }

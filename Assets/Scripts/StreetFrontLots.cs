@@ -57,14 +57,30 @@ namespace Haven
             if(frontParcels.Count>0)view.ShowPlan(default,plan,pinInk,parcels:frontParcels);
         }
 
+        // Keep the full curb. Retreat one rear corner until a wedge clears
+        // adjacent titles. The free survey is also used on save restoration.
+        CurveParcel EndWedge(Tile plan,Vector2Int start,Vector2Int along,Vector2Int back,int w,int d,int street){
+            var fit=FitBoundary(plan,start,along,back,w,d,street);
+            if(fit!=null)return fit;
+            for(int inset=4;inset<=w-12;inset+=4)
+            for(int side=0;side<2;side++){
+                var p=CurveParcel.Rectangle(start,along,back,w,d,street);
+                p.streetLot=false;
+                p.ring[2+side]+=along*((side==0?-1:1)*inset*100);
+                if(EndFits(p,plan))return p;
+            }
+            return null;
+        }
+
         // A station is a distance in metres along the selected pavement.
         // Lots may share address cells. The polygon, not the cell, owns the land.
         void Strip(Tile plan,Vector2Int road,Vector2Int along,Vector2Int back,int start,int end,
             int limit,int maxDepth,bool one=false,Vector2Int exact=default){
-            Vector2Int curb=road*Size+back*8;
+            int half=tiles[Index(road.x,road.y)].RoadWidth/2;
+            Vector2Int curb=road*Size+back*half;
             var book=ParcelBook.For(tiles);
             bool locked=exact.x>0||MetreSize&&!Painting;
-            int previous=0;
+            int previous=0,occupied=0;
             for(int s=start;s+12<=end&&frontParcels.Count<limit;){
                 int seed=Index(road.x,road.y)+s*71;
                 var desired=exact.x>0?exact:StreetSize(one?Index(road.x,road.y):seed);
@@ -83,12 +99,16 @@ namespace Haven
                 int w=width;
                 while(w>=12&&site==null){
                     var street=road+along*FloorToInt((s+w*.5f+8)/Size);
-                    if(!RoadAt(street)){frontageStop="End of street";break;}
+                    if(!RoadAt(street)||tiles[Index(street.x,street.y)].RoadWidth!=2*half){frontageStop="End of street";break;}
                     int d=depth;
                     while(d>=12){
                         var p=CurveParcel.Rectangle(curb+along*s,along,back,w,d,Index(street.x,street.y));
                         string issue=p.SurveyShape()??AllocateParcel(p,book);
                         if(issue==null){site=p;break;}
+                        if(!locked&&!one&&d==depth&&w==width&&end-s-w<12){
+                            site=EndWedge(plan,curb+along*s,along,back,w,d,Index(street.x,street.y));
+                            if(site!=null)break;
+                        }
                         frontageStop=issue;
                         if(locked||d==12)break;
                         d=Max(12,((d-1)/Size)*Size);
@@ -101,13 +121,16 @@ namespace Haven
                     s+=Max(1,16-((s+8)%16+16)%16);continue;
                 }
                 frontageStop=null;
+                site.frontageWidth=tiles[site.street].corridor;
                 frontParcels.Add(site);brush.Add(site.address);frontArea+=site.fit.area;
-                var model=site.Plan(plan);
+                var model=site.DistrictModel(tiles,plan);
+                CheckPolicy(site,model);
                 frontBays+=ParkingRows.Count(model.wings.site,site.fit.Width,site.fit.Depth);
                 price+=Catalog.Price(model);
                 if(one)break;
-                previous=w;s+=w;
+                previous=w;occupied+=w;s+=w;
             }
+            if(!one)unusedStreet+=Max(0,end-start-occupied);
         }
 
         void StraightFront(Tile plan,bool single){
@@ -127,7 +150,7 @@ namespace Haven
                 int start=offset-size.x/2;
                 if(drag){
                     start=Min(offset,Dot(to-road*Size,along));
-                    size=new Vector2Int(Abs(Dot(to-from,along)),Max(Dot(from-road*Size,back),Dot(to-road*Size,back))-8);
+                    size=new Vector2Int(Abs(Dot(to-from,along)),Max(Dot(from-road*Size,back),Dot(to-road*Size,back))-tiles[f.road].RoadWidth/2);
                     if(size.y<12||size.x>96||size.y>96){problem="Choose a frontage and depth of 12–96 m";return;}
                 }else{
                     // Snap the nearest edge to the end of an existing frontage.
@@ -199,7 +222,53 @@ namespace Haven
 {
     public static class CurveParcelChecks
     {
+        static void CheckPlanting(){
+            var original=new SiteGrid{floors=1};
+            var grid=original;
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+                grid.PlantAt(x,z,(PlantChoice)((x+z)%4));
+            if(grid.Same(original)||grid.Key==original.Key)
+                throw new System.InvalidOperationException("Planting must invalidate the site preview");
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                if(grid.At(x,z)!=(PlantChoice)((x+z)%4)||original.At(x,z)!=PlantChoice.Auto)
+                    throw new System.InvalidOperationException("Planting stroke changed another cell or prior plan");
+                grid[x,z]=SiteUse.Paving;
+                if(grid.At(x,z)!=PlantChoice.Auto)throw new System.InvalidOperationException("Plant left on driveway");
+            }
+        }
         public static void Run(){
+            CheckPlanting();
+            var starter=Bay.Generate(true);
+            int courts=0,corners=0;
+            foreach(var plot in ParcelBook.For(starter).sites.Values){
+                var shape=plot.Envelope(starter[plot.address]);
+                if(shape==null)continue;
+                var floor=FloorPlan.Create(default,plot.address,starter[plot.address],plot.fit.yaw,0,true,map:starter);
+                var issue=floor.Surveyed==null?"no fit":floor.Check();
+                if(issue!=null)throw new System.InvalidOperationException($"Survey failure {plot.address} {plot.fit.Width}x{plot.fit.Depth} {shape.doorX} {shape.garageLeft} {shape.garageRight} {issue}");
+                if(shape.court&&!shape.Inside(shape.garden))courts++;
+                if(plot.ring.Length>4)corners++;
+            }
+            int savedCity=Bay.World;
+            try{
+                for(int region=1;region<=4;region++){
+                    Bay.World=region;
+                    var data=Bay.Generate(true);
+                    int fitted=0;
+                    foreach(var plot in ParcelBook.For(data).sites.Values){
+                        var tile=data[plot.address];
+                        var shape=plot.Envelope(tile);
+                        if(shape==null)continue;
+                        var floor=FloorPlan.Create(default,plot.address,tile,plot.fit.yaw,0,true,map:data);
+                        var issue=floor.Surveyed==null?"no fit":floor.Check();
+                        if(issue!=null)throw new System.InvalidOperationException($"Survey failure city {region} {plot.address} {issue}");
+                        fitted++;
+                    }
+                    Debug.Log($"Survey interiors city {region} {fitted}");
+                }
+            }finally{Bay.World=savedCity;}
+            Debug.Log($"Starter survey: {courts} courtyard blocks and {corners} angled properties");
+            if(courts==0||corners==0)throw new System.InvalidOperationException("Missing starter blocks");
             var map=new Tile[Count];
             int street=Index(70,70),checkedModels=0;
             map[street]=new Tile{kind=Kind.Road,level=1};
@@ -217,8 +286,15 @@ namespace Haven
                 foreach(var kind in new[]{Kind.Homes,Kind.Shops,Kind.Offices,Kind.Industry})
                 foreach(bool far in new[]{false,true}){
                     var t=parcel.Plan(new Tile{kind=kind,design=kind==Kind.Industry?3:kind==Kind.Offices?2:1,level=1});
+                    var shell=parcel.Envelope(t);
+                    if(shell!=null&&!far){
+                        var test=new FloorPlan{Kind=t.kind,Lot=parcel.address};
+                        if(!test.FitSurvey(shell,t,default,0)||test.Check()!=null)throw new System.InvalidOperationException($"Survey failure {kind} {size} {test.Surveyed?.rooms.Count} {test.Surveyed?.bounds}");
+                    }
                     var geo=new Geo{low=far,yaw=parcel.fit.yaw};
-                    Architecture.Draw(geo,t,131);
+                    if(kind==Kind.Offices&&(shell==null||size.x==41&&(!shell.court||shell.Inside(shell.garden))))
+                        throw new System.InvalidOperationException("Missing urban shell or open court "+size);
+                    new Lot(geo,131,1,t.design).ParcelBuilding(t,parcel.fit.Width,parcel.fit.Depth,parcel);
                     var mesh=geo.Bake();var bounds=mesh.bounds;Object.DestroyImmediate(mesh);
                     float x=(back.x==0?size.x:size.y)*.5f+.05f,z=(back.x==0?size.y:size.x)*.5f+.05f;
                     if(geo.Count==0||bounds.min.x< -x||bounds.max.x>x||bounds.min.z< -z||bounds.max.z>z)
@@ -231,6 +307,22 @@ namespace Haven
             foreach(int angle in new[]{0,37,90,186,270}){
                 var q=Quaternion.Euler(0,angle,0);
                 Vector2Int Corner(int x,int z)=>FrontageStudy.Cm(Pos(70,70)+q*new Vector3(x,0,z+8));
+                var elbow=new CurveParcel{free=true,street=street,ring=new[]{
+                    Corner(-32,0),Corner(32,0),Corner(32,32),Corner(0,32),Corner(0,64),Corner(-32,64)}};
+                if(elbow.SurveyShape()!=null)throw new System.InvalidOperationException("Invalid elbow");
+                elbow.Assign(elbow.cells[0]);
+                var shell=elbow.Envelope(elbow.Plan(new Tile{kind=Kind.Shops,level=1,design=2}));
+                if(shell==null)throw new System.InvalidOperationException("No generated elbow");
+                var elbowPlan=new FloorPlan{Kind=Kind.Shops,Lot=elbow.address};
+                if(!elbowPlan.FitSurvey(shell,elbow.Plan(new Tile{kind=Kind.Shops,level=1,design=2}),default,0)||elbowPlan.Check()!=null)
+                    throw new System.InvalidOperationException($"Survey failure elbow {angle} {elbowPlan.Surveyed?.rooms.Count}");
+                var rotation=Quaternion.Euler(0,elbow.fit.yaw,0);
+                for(int k=0;k<shell.roof.Count;k+=3){
+                    var c=(shell.roof[k]+shell.roof[k+1]+shell.roof[k+2])/3;
+                    var world=elbow.fit.Center+rotation*new Vector3(c.x,0,c.y);
+                    if(!elbow.Contains(world)||!shell.Inside(c))
+                        throw new System.InvalidOperationException("Roof outside wall or property "+angle+" "+c);
+                }
                 var shape=new CurveParcel{free=true,painted=true,street=street,ring=new[]{
                     Corner(-32,0),Corner(32,0),Corner(32,32),Corner(0,32),Corner(0,64),Corner(-32,64)}};
                 if(shape.SurveyShape()!=null||!shape.PrepareBrush()||!shape.Editable(3,12)||shape.Editable(12,12))

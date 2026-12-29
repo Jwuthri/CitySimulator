@@ -10,7 +10,7 @@ namespace Haven
     // A sparse, per-map book holds immutable revisions. Edits and undo keep a
     // small handle in Tile so the jobs never have to traverse a managed graph.
     [Serializable]
-    internal sealed class GardenPlan
+    internal sealed partial class GardenPlan
     {
         public int address,width,depth,border;
         public byte[] cells,reversed;
@@ -60,9 +60,10 @@ namespace Haven
             return (uint)x<width&&(uint)z<depth?x+width*z:-1;
         }
         internal Vector3 Local(int i)=>new Vector3((i%width+.5f-width*.5f)*4,.11f,(i/width+.5f-depth*.5f)*4);
-        internal Vector3 Center=>Pos(address%N,address/N)+new Vector3(width%8==0?8:0,0,depth%8==0?8:0);
+        internal Vector3 Center=>traced?Bounds.Center:Pos(address%N,address/N)+new Vector3(width%8==0?8:0,0,depth%8==0?8:0);
         internal int Edge(int i){
             for(int d=0;d<4;d++)if(Next(i,d)<0)return d;
+            if(traced)for(int d=0;d<4;d++)if(Item(Next(i,d))==Outside)return d;
             return -1;
         }
         internal static Vector3 Dir(int d)=>new Vector3(DX[d],0,DZ[d]);
@@ -177,7 +178,7 @@ namespace Haven
                 Min(30,gates*9+12)-dead*4-unreachable*6,0,100);
         }
         internal static int Cost(int k)=>k==Outside||k==Lawn?0:IsTree(k)?6:k>=Berm?k==Berm?5:k==Hill?8:14:k>=First?(k>=18&&k<25||k>=44&&k<51?42:12):k==Pond?10:4;
-        internal string Error=>gates==0?"Add an entrance on the outer edge":paths<2?"Join an entrance to a path":unreachable>0?"Connect the isolated paths and entrances":null;
+        internal string Error=>gates==0?"Add an entrance on the outer edge":paths<2?"Join an entrance to a path":unreachable>0?"Connect the isolated paths and entrances":ShapeIssue();
         internal void Assign(ref Tile t,int id){
             t.garden=id;t.gardenScore=(byte)score;t.gardenCost=(ushort)Upkeep;
         }
@@ -207,7 +208,7 @@ namespace Haven
                 if(p==null||(uint)p.address>=Count)throw new System.IO.InvalidDataException("Invalid garden address");
                 ref var t=ref map[p.address];
                 if(t.kind!=Kind.Park||t.design!=9||t.mapped||t.lotParent!=0||t.garden!=0||p.width!=4*t.Width||p.depth!=4*t.Depth||
-                    !Footprint.At(p.address,t).Fits||Footprint.At(p.address,t).Address!=p.address||p.cells==null||p.cells.Length!=p.width*p.depth||
+                    !Footprint.At(p.address,t).Fits||(p.traced?p.origin!=Footprint.At(p.address,t).Cell(0):Footprint.At(p.address,t).Address!=p.address)||p.cells==null||p.cells.Length!=p.width*p.depth||
                     p.reversed!=null&&p.reversed.Length!=p.cells.Length||(uint)p.border>=GardenPlan.Edges.Length)throw new System.IO.InvalidDataException("Invalid garden dimensions");
                 for(int i=0;i<p.cells.Length;i++)if(p.Item(i)>=GardenPlan.Names.Length||p.Item(i)==GardenPlan.Gate&&(p.Edge(i)<0||p.cells[i]!=GardenPlan.Gate))
                     throw new System.IO.InvalidDataException("Invalid garden item");

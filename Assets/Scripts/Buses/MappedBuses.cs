@@ -217,7 +217,7 @@ namespace Haven
                 measured.Sample(step.before,step.edgeId-1,step.after,t*step.length,false,0,out position,out forward);
                 return;
             }
-            Curves.Sample(tiles,step.tile,step.enter,step.exit,t,lane,out position,out forward);
+            Curves.RouteSample(tiles,step.tile,step.enter,step.exit,t,lane,out position,out forward,0,step.before,step.after);
             if(measured==null || !tiles[step.tile].mapped)return;
             int edge=measured.Closest(position,forward,out float distance);
             if(edge>=0)measured.Sample(-1,edge,-1,distance,false,0,out position,out forward);

@@ -36,7 +36,10 @@ namespace Haven
         public int Risk(int health,int now) => !Emergency?0:math.clamp((55-health)/4+Loss(now)/2,0,85);
         public bool Fatal(int id,int health,int day) =>
             math.hash(new uint2((uint)id,(uint)(day*1440+Call)))%100 < Risk(health,1440);
-        public string Status(int now) => now<Call?"Expected":now<Dispatch?"Awaiting unit":
+        public const int PickupMinutes=6;
+        public int ResponseMinutes => math.max(1,Arrival-Travel-PickupMinutes-Dispatch);
+        public string Status(int now) => now<Call?"Expected":Emergency&&Travel==0?"No road route":
+            now<Dispatch?"Awaiting unit":
             now<Arrival-Travel?"Responding":now<Arrival?"En route":now<Start?"Waiting":
             now<Finish?"In treatment":now<Leave?"Recovering":"Discharged";
 
@@ -144,13 +147,14 @@ namespace Haven
                     Event e=calls[j];
                     var c=People[e.Index];
                     var v=c.Visit;
-                    if(v.Emergency && v.Dispatch==Visit.Pending && t.jobs>0){
+                    if(v.Emergency && v.Dispatch==Visit.Pending && v.Travel>0 && t.jobs>0){
                         int unit=Earliest(units);
                         int dispatch=math.max(0,math.max(v.Call,units[unit]));
                         while(dispatch<1440 && !teams.ContainsKey(3*lot+dispatch/480))dispatch=(dispatch/480+1)*480;
                         if(dispatch<1440){
                             v.Dispatch=dispatch;v.Unit=unit+1;
-                            v.Arrival=dispatch+2*v.Travel+6;
+                            int response=c.HomeMinutes>0?c.HomeMinutes:v.Travel;
+                            v.Arrival=dispatch+response+Visit.PickupMinutes+v.Travel;
                             units[unit]=v.Arrival+10;
                         }
                     }

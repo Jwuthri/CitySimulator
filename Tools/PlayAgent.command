@@ -12,10 +12,5 @@ if pid=$(PYTHONPATH=Tools/Experiments python3 -c 'from citysim import LiveCity; 
     echo "Agent player already open (PID $pid)."
     exit 0
 fi
-app=Build/Fusion-Mayor/Tidehaven.app
-if [[ ! -d "$app" ]]; then
-    app=Build/Fusion-Master/Tidehaven.app
-    if [[ ! -d "$app" || Assets/Scripts/MayorDesk.cs -nt "$app" ]]; then Tools/mac.sh build; fi
-fi
-open -n "$app" --args -liveControl -mayorPython "$(python3 -c 'import sys;print(sys.executable)')" \
+exec Tools/mac.sh play --args -liveControl -mayorPython "$(python3 -c 'import sys;print(sys.executable)')" \
     -mayorRunner "$PWD/Tools/Experiments" -mayorPath "$PATH" -screen-fullscreen 0 -screen-width 1440 -screen-height 900 -logFile "$PWD/Build/agent-player.log"

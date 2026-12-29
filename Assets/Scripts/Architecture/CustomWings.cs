@@ -75,6 +75,7 @@ namespace Haven
             }
             if(plan.site.Active){
                 PaintedYard(t,width,depth,pitch,stone,trim,parcel);
+                PropertyGrounds(t,width,depth,parcel,stone,trim);
                 return;
             }
             // Leave the entrance walk and occupied areas clear of landscaping.

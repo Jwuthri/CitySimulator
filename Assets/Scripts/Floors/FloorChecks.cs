@@ -9,9 +9,22 @@ namespace Haven
         // then exercise opposite sides, both directions and both conveyances.
         public string Check()
         {
+            if(Surveyed!=null){
+                if(Rooms.Length==0||!Surveyed.shell.Inside(Lobby.center))return "No connected lobby";
+                foreach(var r in Rooms){
+                    if(!Surveyed.shell.Inside(r.Bounds.center))return "Room outside property";
+                    var issue=Route(true,false,Floors-1,r.Index).Check()??Route(false,true,Floors-1,r.Index).Check();
+                    if(issue!=null)return issue;
+                    if(r.Index<RoomCount(0)){
+                        issue=Route(true,false,0,r.Index).Check();
+                        if(issue!=null)return issue;
+                    }
+                }
+                return WingJourney.Between(this,0,0,this,0,RoomCount(0)-1,false).Check();
+            }
             if(Floors<1||Width<=0||Depth<=0||Pitch<2.7f||Rooms.Length<2||
                (uint)TargetFloor>=Floors||(uint)TargetRoom>=Rooms.Length)return "Invalid floor assignment";
-            if(Mixed&&(Home?TargetFloor==0:TargetFloor!=0))return "Wrong mixed-use storey";
+            if(Mixed&&(Home?TargetFloor<Clamp(retailLevels,1,Max(1,Floors-1)):TargetFloor>=Clamp(retailLevels,1,Max(1,Floors-1))))return "Wrong mixed-use storey";
             if(Abs(Lobby.yMax-Hall.yMin)>.002f||Abs(Hall.yMax-Landing.yMin)>.002f||
                 Hall.width<1.7f||Abs(Entrance.z-Bounds.yMin)>.002f)return "Disconnected lobby or hallway";
             if(Lift&&(Abs(Stairs.yMin-Landing.yMax)>.002f||Abs(Elevator.yMin-Landing.yMax)>.002f||
@@ -100,7 +113,11 @@ namespace Haven
                        Abs(pose.LiftY-p.y)>.002f||!Plan.Elevator.Contains(new Vector2(p.x,p.z))))return "Unsecured lift";
                     if(pose.Phase==IndoorPhase.Entrance&&Abs(p.z-Plan.Entrance.z)<.39f&&pose.EntryOpen<.99f)
                         return "Closed entrance";
-                    if(pose.Phase==IndoorPhase.Corridor&&Abs(p.x)>.001f)return "Left hallway";
+                    if(Plan.Surveyed!=null&&pose.Phase!=IndoorPhase.Entrance){
+                        var shell=Plan.Surveyed.shell;
+                        if(!shell.Inside(new Vector2(p.x,p.z))&&pose.Phase!=IndoorPhase.Lobby)return "Left surveyed floor";
+                        if(p.y<.1f&&p.x>shell.garageLeft&&p.x<shell.garageRight)return "Entered driveway";
+                    }else if(pose.Phase==IndoorPhase.Corridor&&Abs(p.x)>.001f)return "Left hallway";
                     if(pose.Phase==IndoorPhase.Door||pose.Phase==IndoorPhase.Room){
                         if(pose.ActiveRoom<0)return "No room at landing";
                         var door=Plan.Rooms[pose.ActiveRoom].Door;

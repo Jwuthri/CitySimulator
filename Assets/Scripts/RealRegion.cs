@@ -10,7 +10,7 @@ using static UnityEngine.Mathf;
 namespace Haven
 {
     // ODbL data files are kept separate from the game and read only for the chosen region.
-    public sealed class RealRegion
+    public sealed partial class RealRegion
     {
         public const int Span=16,Across=N/Span,Chunks=Across*Across;
         public static RealRegion Current;
@@ -39,13 +39,8 @@ namespace Haven
         }
         public string Street(int i){
             if((uint)i>=Count)return null;
-            if(streets[i]!=null)return streets[i];
-            int x=i%N,z=i/N;
-            for(int r=1;r<=5;r++)for(int n=-r;n<=r;n++)for(int t=0;t<4;t++){
-                int a=x+(t==0?r:t==1?-r:n),b=z+(t==2?r:t==3?-r:n);
-                if(Inside(a,b)&&streets[Index(a,b)]!=null)return streets[Index(a,b)];
-            }
-            return null;
+            if(template[i].kind==Kind.Road)return streets[i];
+            return NearbyStreet(Pos(i%N,i/N));
         }
         public float Shore(float x,float z){
             if(x<-.5f||z<-.5f||x>N-.5f||z>N-.5f)return -6;
@@ -149,6 +144,7 @@ namespace Haven
                 }
                 if(f.type==2){
                     roadCount++;
+                    IndexStreet(f);
                     corners.Add(f);
                     f.pickBounds=new Bounds(mid,Vector3.zero);
                     foreach(var point in f.points)f.pickBounds.Encapsulate(point);
@@ -273,7 +269,7 @@ namespace Haven
                     }
                     if(node>=0)stops.Add(node);
                 }
-                lines[k]=new BusLine{stops=stops.ToArray()};
+                lines[k]=new BusLine{stops=stops.ToArray(),surveyed=true};
             }
             return lines;
         }

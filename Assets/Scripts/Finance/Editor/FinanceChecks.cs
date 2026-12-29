@@ -174,11 +174,27 @@ namespace Haven
         }
 
         static void TreasuryChecks(){
+            foreach(int reserve in new[]{0,500}){
+                var opening=CityState.Founded();
+                opening.Day=29;opening.Money=100;opening.Reserve=reserve;
+                using var monthEnd=new CitySim(new Tile[256],16,opening);
+                monthEnd.Step();
+                var settled=monthEnd.State;
+                var closed=settled.MonthlyAccounts[0];
+                Check(closed.cash==settled.Money && closed.debt==settled.Debt &&
+                    closed.reserve==settled.Reserve && closed.transfer==settled.Reserve-reserve &&
+                    closed.service==150 && settled.ReserveMovement==0 &&
+                    monthEnd.EmergencyLoan==(reserve>0?0:10000),"Month-end emergency funding recorded in wrong month");
+            }
             var legacy=JsonUtility.FromJson<CityState>("{\"Money\":12345,\"Tax\":13}");
-            Check(legacy.Rates.Total==6*26 && legacy.Debt==0 && legacy.Money==12345,"Pre-loan city");
+            Check(legacy.Rates.Total==9*26 && legacy.Debt==0 && legacy.Money==12345,"Pre-loan city");
             using var sim=new CitySim(new Tile[256],16,CityState.Founded());
             var state=sim.State;
             Check(sim.Stats.Gdp==0 && sim.CreditLimit==100000 && sim.Stats.Net==-150,"New city");
+            state.Money=int.MaxValue-100;
+            Check(sim.Borrow()==100 && sim.Borrow()==0 && state.Money==int.MaxValue &&
+                state.Debt==10100,"Borrowing overflowed the treasury");
+            state.Money=state.Debt=10000;
             Check(sim.Borrow()==50000 && sim.Borrow()==40000 && sim.Borrow()==0,"Credit limit");
             Check(sim.Repay()==50000 && state.Money==50000 && state.Debt==50000,"Manual repayment");
             state.RepayPercent=4;

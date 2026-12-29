@@ -8,6 +8,7 @@ namespace Haven
 {
     public sealed partial class HarborView
     {
+        public int DistrictUploads=>region?.uploads??0;
         public int DistrictCacheHits=>region?.cacheHits??0;
         public int DistrictPrefetches=>region?.prefetches??0;
         public int DistrictPrefetchHits=>region?.prefetchHits??0;
@@ -17,13 +18,16 @@ namespace Haven
 
     sealed partial class RegionView
     {
-        internal int cacheHits,prefetches,prefetchHits,retained;
-        internal readonly int retainLimit=CacheLimit();
-        internal static int CacheLimit(){
+        internal int uploads,cacheHits,prefetches,prefetchHits,retained;
+        // Mapped districts alternate between two large meshes during a pan.
+        // Retain more alternate meshes only on high-memory machines.
+        internal readonly int retainLimit=CacheLimit(mapped:true);
+        internal static int CacheLimit(bool mapped=false){
             // Honor both budgets on machines where the GPU shares system RAM.
             int gpu=SystemInfo.graphicsMemorySize,ram=SystemInfo.systemMemorySize;
             int mb=Min(gpu>0?gpu/64:64,ram>0?ram/128:64);
-            return Clamp(mb,16,128)*1048576;
+            int cap=mapped&&!Mayor.PerfReference&&ram>=32768&&gpu>=16384?256:128;
+            return Clamp(mb,16,cap)*1048576;
         }
         internal static int MeshBytes(Mesh m){
             if(!m)return 0;

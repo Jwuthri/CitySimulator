@@ -97,6 +97,10 @@ namespace Haven
                         offset=point.arm>=0?arm.Offset:-1,axis=arm.axis,sign=arm.sign,
                         dwell=point.stop>=0?table.dwell[point.stop]:0
                     };
+                    if(arm.program!=null){
+                        current.cycle=arm.program.period;
+                        arm.program.Window(arm.direction,point.left,out current.start,out current.green);
+                    }
                     if(!changed&&!scratch.controls[r.first+j].Matches(current))changed=true;
                     scratch.controls[r.first+j]=current;
                 }
@@ -219,9 +223,11 @@ namespace Haven
 
             static void CheckLight(ref Cursor c,Control p){
                 if(p.offset<0||p.sign!=RoadSign.Lights)return;
-                float phase=SignalArm.PhaseAt(c.ready*60,p.offset,p.axis);
-                if(phase<11.7f)return;
-                c.ready+=(32-phase+.55f)/60;
+                float cycle=p.cycle>0?p.cycle:32;
+                float t=c.ready*60+p.offset-p.start;
+                float phase=p.cycle>0?t-cycle*math.floor(t/cycle):SignalArm.PhaseAt(c.ready*60,p.offset,p.axis);
+                if(phase<(p.cycle>0?p.green:12)-.3f)return;
+                c.ready+=(cycle-phase+.55f)/60;
                 if(c.hold==TrafficHold.None)c.hold=TrafficHold.Signal;
             }
 

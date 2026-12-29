@@ -1,0 +1,346 @@
+main.frame {
+  padding-bottom: 28px;
+}
+.tools,
+.wrap,
+.summary,
+.keys {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+label select {
+  display: block;
+  color: var(--ink);
+  margin-top: 5px;
+}
+#overview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+#overview.blind {
+  display: block;
+}
+#overview > div {
+  border-radius: 14px;
+  border: 1px solid var(--rule);
+  background: white;
+  padding: 18px 21px;
+}
+#overview > div.intro {
+  background: #112f42;
+  color: white;
+  border-color: #112f42;
+}
+#overview .intro small {
+  color: #87e6cb;
+}
+#overview .intro span {
+  color: #cde4ec;
+}
+#overview span,
+.caption,
+.keys,
+.micro {
+  font-size: 12px;
+  color: var(--muted);
+}
+#overview strong {
+  display: block;
+  font-size: 28px;
+  letter-spacing: -0.04em;
+  margin: 4px 0;
+}
+#overview em {
+  font-size: 16px;
+  color: var(--teal);
+  font-style: normal;
+  letter-spacing: normal;
+  padding-left: 8px;
+}
+nav {
+  margin: 17px 0 13px;
+}
+#projects {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#projects button {
+  padding: 12px 16px;
+  text-align: left;
+  border-radius: 12px;
+  display: grid;
+  gap: 2px;
+  border-color: var(--rule);
+}
+#projects button[aria-pressed="true"] {
+  border-color: #199b84;
+  box-shadow: inset 0 0 0 1px #199b84;
+  background: #effaf7;
+}
+#projects b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+#projects button > span {
+  color: var(--muted);
+}
+#projects button strong {
+  font-size: 20px;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+.badge {
+  display: inline-grid;
+  place-items: center;
+  background: #632881;
+  color: white;
+  border-radius: 22px;
+  min-width: 24px;
+  height: 24px;
+  font-size: 12px;
+  font-weight: 680;
+}
+.badge.rer {
+  border-radius: 6px;
+  background: #b53184;
+}
+.panel + .panel {
+  margin-top: 14px;
+}
+.panel h3 {
+  font-size: 17px;
+}
+.panel p,
+.notice {
+  max-width: 100%;
+  line-height: 1.55;
+}
+.panel p + p {
+  margin-top: 10px;
+}
+.keys {
+  gap: 6px;
+}
+.intervalPlot {
+  height: 3px;
+  position: relative;
+  background: #eaf0f2;
+  min-width: 155px;
+}
+.intervalPlot i,
+.keys i {
+  display: inline-block;
+  background: #a3d0fa;
+  border-radius: 6px;
+  height: 10px;
+}
+.keys i {
+  width: 25px;
+}
+.intervalPlot u,
+.keys u {
+  display: inline-block;
+  width: 3px;
+  background: #175388;
+  border-radius: 3px;
+  height: 17px;
+}
+.intervalPlot b,
+.keys b {
+  display: inline-block;
+  background: var(--teal);
+  border: 2px solid white;
+  border-radius: 100%;
+  height: 13px;
+  width: 13px;
+}
+.keys b,
+.keys u {
+  margin-left: 8px;
+}
+.intervalPlot > * {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.intervalPlot i {
+  transform: translateY(-50%);
+}
+.intervalPlot b.out {
+  background: var(--red);
+}
+tr.active {
+  background: #f2f8fa;
+}
+td .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--teal);
+  text-align: left;
+  font-weight: 620;
+}
+td .link:hover {
+  text-decoration: underline;
+}
+td b {
+  color: var(--ink);
+}
+.stationTable td:nth-child(2) {
+  width: 30%;
+  padding-left: 18px;
+  padding-right: 22px;
+}
+.status {
+  display: inline-block;
+  font-weight: 600;
+  font-size: 11px;
+  color: #076d59;
+  background: #dcf6ef;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.status.miss {
+  color: #993e25;
+  background: #ffe8db;
+}
+.summary {
+  margin: 14px 0 10px;
+  font-size: 13px;
+}
+.micro {
+  font-size: 12px !important;
+}
+.notice {
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+  margin-top: 9px;
+  color: var(--teal);
+  font-weight: 600;
+}
+code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 14px 0;
+}
+li {
+  margin-top: 8px;
+}
+@media (max-width: 900px) {
+  #projects {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #overview {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+  }
+  #overview .intro {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 15px;
+  }
+  #overview > div {
+    padding: 13px;
+  }
+  #overview strong {
+    font-size: 22px;
+  }
+  #content td,
+  #content th {
+    padding: 9px 5px;
+    font-size: 12px;
+  }
+  #content td button {
+    font-size: 12px;
+  }
+  .hero {
+    flex-wrap: wrap;
+  }
+  .hero .grow {
+    flex-basis: 100%;
+  }
+  nav {
+    flex-wrap: wrap;
+  }
+  .stationTable td:nth-child(2),
+  .stationTable th:nth-child(2) {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  #projects button {
+    padding: 10px;
+  }
+  #projects button strong {
+    font-size: 16px;
+  }
+  #projects b {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .hero {
+    margin-top: 16px;
+  }
+  .hero h1 {
+    font-size: 27px;
+  }
+  .tools {
+    gap: 8px;
+  }
+  .tools select {
+    padding: 9px;
+    font-size: 12px;
+  }
+  nav button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .panel {
+    padding: 14px 12px;
+  }
+  #overview small {
+    font-size: 10px;
+  }
+  #overview em {
+    font-size: 12px;
+    padding-left: 2px;
+  }
+  #overview strong {
+    font-size: 20px;
+  }
+  #content td:first-child {
+    white-space: normal;
+    min-width: 100px;
+  }
+  #content td .link {
+    white-space: normal;
+  }
+  .summary {
+    gap: 6px 12px;
+  }
+  header .frame {
+    gap: 11px;
+  }
+  .keys {
+    display: none;
+  }
+}
+.casesLabel {
+  margin: 6px 0 9px 2px;
+}

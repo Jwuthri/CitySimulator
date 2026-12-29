@@ -97,7 +97,7 @@ namespace Haven
             if(site.stays.Count>0){
                 var arrival=site.Next(now,true,parkDeck);
                 var departure=site.Next(now,false,parkDeck);
-                if(Button(R(x,y+516,148,36),"Watch arrival",true)){WatchParking(arrival??site.Next(now,true),true);return;}
+                if(PrimaryButton(R(x,y+516,148,36),"Watch arrival")){WatchParking(arrival??site.Next(now,true),true);return;}
                 if(Button(R(x+158,y+516,148,36),"Watch departure")){WatchParking(departure??site.Next(now,false),false);return;}
             }else Txt(R(x,y+516,306,36),"No visits booked at this price",14,Muted,true,1);
             Txt(R(x,y+563,306,30),"City parking receipts   $"+wallet.parkingIncome.ToString("N0"),14,Mint,true);

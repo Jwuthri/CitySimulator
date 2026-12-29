@@ -14,6 +14,7 @@ namespace Haven
             var b=plan.Bounds;var hall=plan.Hall;
             // Low, detached model plinth and a drafting surface under the cut.
             g.Box(0,-10,0,540,.1f,540,C(0x102433,255));
+            if(plan.Surveyed!=null){SurveyStorey();g.Write(shell);return;}
             float rear=plan.Lift?plan.Stairs.yMin:b.yMax;
             Plate(b.xMin,b.xMax,b.yMin,rear);
             if(plan.Lift){
@@ -100,7 +101,7 @@ namespace Haven
                 g.Box(x,1.309f,z+s*.608f,.221f,.052f,.102f,chosen?Trace:Maple);
             }
             g.Box(x,.025f,z,.219f,.047f,1.119f,chosen?Trace:Maple);
-            float toward=-Sign(x);
+            float toward=-r.Side;
             g.Box(x+.09f*toward,.694f,z-.803f,.057f,.18f,.247f,Cut);
             g.Box(x+.12f*toward,.701f,z-.803f,.025f,.068f,.157f,chosen?Trace:Glow);
         }
@@ -246,13 +247,13 @@ namespace Haven
             if(entry==pose.EntryOpen&&open==pose.RoomOpen&&liftOpen==pose.DoorOpen)return;
             entry=pose.EntryOpen;open=pose.RoomOpen;liftOpen=pose.DoorOpen;
             g.Clear();
-            if(chosenRoom>=0&&chosenRoom<plan.Rooms.Length)RoomSlider(plan.Rooms[chosenRoom],open);
+            if(chosenRoom>=0&&chosenRoom<plan.RoomCount(level))RoomSlider(plan.Rooms[chosenRoom],open);
             for(int s=-1;s<=1;s+=2){
                 if(level==0){
                     // Retract into the pocket, clipping the hidden edge where
                     // the exterior door sits close to a corner.
                     float inner=.008f+.932f*entry;
-                    float span=Min(.884f,plan.Bounds.xMax-plan.Entrance.x*s-inner-.081f);
+                    float span=Min(.884f,(s>0?plan.Bounds.xMax:-plan.Bounds.xMin)-plan.Entrance.x*s-inner-.081f);
                     if(span<.01f)continue;
                     float x=plan.Entrance.x+s*(inner+span*.5f);
                     float z=plan.Entrance.z;

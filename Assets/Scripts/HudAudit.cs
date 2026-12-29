@@ -1,0 +1,135 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+namespace Haven
+{
+    public sealed partial class Mayor
+    {
+        readonly bool auditLayout=Array.IndexOf(Environment.GetCommandLineArgs(),"-auditLayout")>=0;
+        string auditPage;
+        readonly List<(Rect bounds,string text)> auditLabels=new();
+        readonly List<Rect> auditControls=new();
+        void AuditStart(string name){
+            if(!auditLayout)return;
+            auditLabels.Clear();auditControls.Clear();
+            auditPage=name;
+            Debug.Log($"Layout page {name} {W}x{H}");
+        }
+        void AuditRect(Rect r,string what){
+            if(r.x< -1||r.y< -1||r.xMax>W+1||r.yMax>H+1)
+                Debug.Log($"Layout edge {auditPage} {r} {what}");
+        }
+        void AuditText(Rect r,string text,int align){
+            if(string.IsNullOrWhiteSpace(text))return;
+            measuredLabel.text=text;
+            var ext=label.CalcSize(measuredLabel);
+            if(label.wordWrap&&ext.x>r.width)ext=new Vector2(r.width,label.CalcHeight(measuredLabel,r.width));
+            if(ext.x>r.width+0.5f||ext.y>r.height+1)
+                Debug.Log($"Layout clip {auditPage} {r} need {ext} {text}");
+            float width=Min(ext.x,r.width),height=Min(ext.y,r.height);
+            Rect box=R(r.x+align*(r.width-width)/2,r.center.y-height/2,width,height);
+            AuditRect(box,text);
+            foreach(var item in auditLabels){
+                Rect b=item.bounds;
+                if(Min(b.xMax,box.xMax)-Max(b.x,box.x)>2&&Min(b.yMax,box.yMax)-Max(b.y,box.y)>3)
+                    Debug.Log($"Layout overlap {auditPage} {b} {item.text} | {box} {text}");
+            }
+            auditLabels.Add((box,text));
+        }
+        void AuditControl(Rect r,string hint){
+            AuditRect(r,hint);
+            foreach(var b in auditControls){
+                if(Min(b.xMax,r.xMax)-Max(b.x,r.x)>3&&Min(b.yMax,r.yMax)-Max(b.y,r.y)>3)
+                    Debug.Log($"Layout hit {auditPage} {b} {r} {hint}");
+            }
+            auditControls.Add(r);
+        }
+        IEnumerator SubmenuFlight(Func<string,IEnumerator> photo){
+            rate=0;noticeEnd=0;
+            bool classic=Array.IndexOf(Environment.GetCommandLineArgs(),"-classicHud")>=0;
+            compactHud=!classic;
+            largerText=highContrast=Array.IndexOf(Environment.GetCommandLineArgs(),"-largeQA")>=0;
+            yield return photo("Base");
+            foreach(var page in new[]{Panel.City,Panel.Help,Panel.Quit,Panel.Load,Panel.Restore,Panel.Sources,Panel.Generate,Panel.New,
+                Panel.Overview,Panel.Housing,Panel.Budget,Panel.Goals,Panel.Projects,Panel.Layers,Panel.People,Panel.Buses,Panel.Metro,Panel.Rail}){
+                if(page==Panel.Projects)OpenProjects();else if(page==Panel.Overview)ShowOverview();else Open(page);
+                yield return photo(page.ToString());
+                switch(page){
+                    case Panel.City:citySettings=true;yield return photo("Settings");break;
+                    case Panel.New:mappedPicker=false;citySelection=7;yield return photo("Atlas");mappedPicker=true;citySelection=12;break;
+                    case Panel.Budget:
+                        showAccounts=true;yield return photo("Accounts");
+                        showDepartments=true;yield return photo("Departments");break;
+                    case Panel.Goals:
+                        for(reportTab=1;reportTab<=3;reportTab++)yield return photo("Report"+reportTab);
+                        reportTab=0;break;
+                    case Panel.Layers:
+                        extraLayers=true;yield return photo("Insights");extraLayers=false;
+                        foreach(var mode in new[]{Layer.Power,Layer.Health,Layer.Traffic,Layer.Mobility}){
+                            layer=mode;RefreshMap();yield return photo("Map"+mode);
+                        }
+                        layer=Layer.Natural;RefreshMap();break;
+                    case Panel.Buses:
+                        compareBuses=true;yield return photo("Comparison");compareBuses=false;
+                        busSettings=true;yield return photo("Service");busSettings=false;
+                        timetableLine=busIndex;yield return photo("Timetable");timetableLine=-1;
+                        DraftRoute();yield return photo("RouteEdit");editLine=-1;
+                        busIndex=7;yield return photo("EmptyLine");busIndex=0;break;
+                    case Panel.Metro:case Panel.Rail:
+                        railExpanded=true;yield return photo(page+"Detail");break;
+                }
+                Close();
+            }
+            OpenBranches();yield return photo("Branches");Close();
+            foreach(int menu in new[]{RoadsMenu,ZoneMenu,ServicesMenu,TransitMenu,MoreMenu}){
+                ToggleMenu(menu);yield return photo("Menu"+menu);dockMenu=-1;
+            }
+            demandPinned=true;yield return photo("Demand");supplyTab=true;yield return photo("Supply");demandPinned=supplyTab=false;
+            typing=focusSearch=true;yield return photo("Search");OpenAssistant();yield return photo("Assistant");ResetSearch();
+            VisitNextHome(false);int home=propertyId;
+            if(home>=0){
+                yield return photo("Property");OpenAccount(home,0);yield return photo("Family");
+                householdDetails=true;viewTerms=false;yield return photo("Members");viewTerms=true;yield return photo("Terms");
+                householdDetails=viewTerms=false;SearchHomes(personId,true);yield return photo("Move");movingResident=0;
+                ShowPerson(home,0);yield return photo("Resident");explainMood=true;yield return photo("Happiness");explainMood=false;
+                Close();InspectLot(home);yield return photo("HomeFacts");
+                profile=ProfilePage.Summary;yield return photo("Summary");
+                profile=ProfilePage.Architecture;finishLot=home;draftStyle=tiles[home].style;yield return photo("Style");
+                ResetProfile();
+                for(int i=0;i<LocalViews.Length;i++){LocalView(i);yield return photo("Local"+i);ExitDetail();}
+                ListOccupants(false);yield return photo("Occupants");Close();
+            }
+            foreach(var kind in new[]{Kind.Road,Kind.Park,Kind.Shops,Kind.Industry,Kind.Offices,Kind.School,Kind.Clinic,Kind.Power,Kind.Water,Kind.Parking,Kind.Police,Kind.Fire,Kind.Waste}){
+                for(int i=0;i<tiles.Length;i++){
+                    if(tiles[i].kind!=kind||tiles[i].build>0||Footprint.Owner(tiles,i)!=i||Bay.Protected(i))continue;
+                    int mask=kind==Kind.Road?Junction.Approaches(tiles,i):0;
+                    if(kind==Kind.Road&&mask==0)continue;
+                    InspectLot(i);yield return photo("Inspect"+kind);
+                    if(kind==Kind.Road){
+                        OpenGeometry(mask);yield return photo("Signals");signalEditor=false;
+                        OpenLanePanel(mask);yield return photo("Links");editingLinks=false;
+                    }
+                    if(kind==Kind.Clinic){OpenCare();yield return photo("Care");OpenCare(1);yield return photo("Patients");}
+                    if(kind==Kind.Shops||kind==Kind.School||kind==Kind.Clinic){
+                        OpenReports();yield return photo("Reports"+kind);
+                        ListOccupants(true);yield return photo("Staff"+kind);
+                    }
+                    Close();break;
+                }
+            }
+            for(int k=1;k<=16;k++){
+                PickTool(k);yield return photo("Tool"+k);
+                if(k==1){streetPalette=true;yield return photo("Furniture");streetPalette=false;}
+                if(k==2){
+                    lotDetails=true;yield return photo("LotDetails");lotDetails=false;
+                    districtBrush=true;yield return photo("District");OpenCodes();yield return photo("Codes");
+                    showCodes=districtBrush=false;ToggleStudy();yield return photo("Study");Close();
+                }
+            }
+            PickTool(0);StartEarth();yield return photo("Terrain");PickTool(0);
+            Debug.Log("QA submenus finished");
+        }
+    }
+}

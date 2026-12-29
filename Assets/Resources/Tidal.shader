@@ -1,5 +1,5 @@
 Shader "Haven/Tidal" {
-Properties { _Mirror ("Reflections", 2D) = "white" {} _Coast ("Depth", 2D) = "white" {} }
+Properties { _Mirror ("Reflections", 2D) = "white" {} _Coast ("Depth", 2D) = "white" {} _Excavation ("Dry cuts", 2D) = "black" {} }
 SubShader {
     Tags { "RenderType"="Opaque" "Queue"="Geometry+10" }
     Pass {
@@ -24,7 +24,7 @@ SubShader {
             TRANSFER_SHADOW(o)
             return o;
         }
-        sampler2D _Coast,_Mirror;
+        sampler2D _Coast,_Mirror,_Excavation;
         float _Reflect;
         float hash(float2 p){
             float3 v=frac(float3(p.xyx)*float3(.1031,.1030,.0973));
@@ -40,6 +40,8 @@ SubShader {
         #include "ParisCut.cginc"
         half4 frag(v2f i):SV_Target{
             ParisGround(i.wp);
+            float2 cutUV=(i.wp.xz+8)/(_Lots*16);
+            if(all(cutUV>=0)&&all(cutUV<1))clip(.5-tex2D(_Excavation,cutUV).r);
             #if defined(MAPPED_WATER)
             // Keep the water and the retaining wall on the same filtered contour.
             // Depth here measures horizontal distance from the waterline in metres.

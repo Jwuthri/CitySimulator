@@ -10,6 +10,9 @@ namespace Haven
         // Bounds include rooftop equipment, awnings and projected balconies.
         public Bounds pickBounds;
         public MapFeature[] parts;
+        // Published as one immutable reference for district workers and picking.
+        internal volatile PhotoFacade photo;
+        internal volatile ComparisonModel reviewModel;
         internal int frontage=-1;
         internal bool storefront,apartments;
     }

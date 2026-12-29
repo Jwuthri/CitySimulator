@@ -99,7 +99,7 @@ namespace Haven
             var book=Gardens.For(sim.Tiles);
             if(!book.ActiveOn(sim.Tiles))return;
             var routes=new Dictionary<int,GardenRoutes>();
-            for(int i=0;i<sim.Stats.Population;i++){
+            foreach(int i in gardenCandidates){
                 if(!sim.TravelPlan(i,out var c,out int slot))continue;
                 var outing=c.LeisureTrip;
                 bool daytime=c.Park>=0&&c.Daytime==c.Park;

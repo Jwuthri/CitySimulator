@@ -192,10 +192,11 @@ namespace Haven
                     for(;j<cells.Count-1;j++){
                         int current=cells[j],to=CommuteDirection(current,cells[j+1]);
                         int from=j==0?to:CommuteDirection(cells[j-1],current);
-                        LanePoints(pickupLane,current,from,to,j==0?.5f:0,1,1.74f);
+                        LanePoints(pickupLane,current,from,to,j==0?.5f:0,1,1.74f,false,0,
+                            j>=2?CommuteDirection(cells[j-2],cells[j-1]):from,j+2<cells.Count?CommuteDirection(cells[j+1],cells[j+2]):exit);
                     }
                     int enter=CommuteDirection(cells[j-1],target);
-                    LanePoints(pickupLane,target,enter,exit,0,.5f,1.74f);
+                    LanePoints(pickupLane,target,enter,exit,0,.5f,1.74f,false,0,j>=2?CommuteDirection(cells[j-2],cells[j-1]):enter);
                     int stop=pickupLane.Count-1;
                     LanePoints(pickupLane,target,enter,exit,.5f,1,1.74f);
                     // The original leg begins at the pickup's centre and

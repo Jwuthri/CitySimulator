@@ -44,7 +44,7 @@ namespace Haven
     {
         // Guests use a separate namespace and never enter the resident census,
         // household slots, employment records or social index.
-        internal const int GuestBase=1000000000;
+        internal const int GuestBase=1500000000;
         internal Dictionary<int,Citizen> guests=>activeVenues.guests;
         internal bool Traveler(int id,out Citizen c)=>id>=GuestBase?guests.TryGetValue(id,out c):TryCitizen(id,out c);
         internal bool TravelerAt(int address,int slot,out Citizen c)=>slot>=GuestBase?
@@ -83,7 +83,7 @@ namespace Haven
                 FindPortals(e.front,job.size,map);
                 for(int i=first;i<gateSlots.Count;i++){
                     uint seed=Geo.Hash(unchecked((uint)(e.Seed*4099+i)));
-                    int id=GuestBase+(int)(seed%1000000000);
+                    int id=GuestBase+(int)(seed%500000000);
                     while(!guestIds.Add(id))id++;
                     var guest=new Citizen{Id=id,Age=18+(int)(seed%63),Work=-1,School=-1,Park=-1,match=gateSlots[i]};
                     if(seed%3!=0&&job.RegionalSeats(ref guest)){

@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 mkdir -p Build/Fusion-Master
 version="$(awk '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.txt)"
 editor="${UNITY_EDITOR:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/MacOS/Unity}"
-player="Build/Fusion-Master/Tidehaven.app/Contents/MacOS/Tidehaven"
+app="Build/Fusion-Master/Tidehaven.app"
+player="$app/Contents/MacOS/Tidehaven"
 run_editor() {
     local log="$PWD/Build/$1.log"
     if ! "$editor" -batchmode -quit -nographics -projectPath "$PWD" -executeMethod "$2" "${@:3}" -logFile "$log"; then
@@ -12,6 +13,33 @@ run_editor() {
         return 1
     fi
     if grep -E 'Shader error|error CS|^Exception|simulation check failed' "$log"; then return 1; fi
+}
+build_player() {
+    # Ship.Mac updates the same bundle in place. Only retire old exports after success.
+    run_editor unity Ship.Mac
+    grep -F 'Build Finished, Result: Success' Build/unity.log
+    [[ -x "$player" ]]
+    codesign --verify "$app"
+    # Unity can update the contents without changing the bundle's modification time.
+    touch "$app"
+
+    # Burst can leave an empty directory tree that Finder displays as another app.
+    local symbols="${app%.app}_BurstDebugInformation_DoNotShip"
+    if [[ -d "$symbols" ]]; then
+        find "$symbols" -depth -type d -empty -delete
+    fi
+
+    local old id
+    id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
+    [[ "$id" == studio.harborworks.tidehaven ]] || return 0
+    while IFS= read -r -d '' old; do
+        [[ "$old" == "$app" || "$old" -ef "$app" || ! -x "$old/Contents/MacOS/Tidehaven" ]] && continue
+        id=$(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist" 2>/dev/null) || continue
+        [[ "$id" == studio.harborworks.tidehaven ]] || continue
+        echo "Removing previous Tidehaven build $old"
+        rm -rf -- "$old"
+    done < <(find Build -type d \( -name Assets -o -name Library -o -name Packages -o -name Research -o -name '*.app' \) \
+        -prune -name Tidehaven.app -print0)
 }
 case "${1:-build}" in
     test)
@@ -21,8 +49,7 @@ case "${1:-build}" in
         run_editor scale Haven.ScaleChecks.Run --burst-force-sync-compilation
         grep 'Haven scale' Build/scale.log ;;
     build)
-        run_editor unity Ship.Mac
-        grep 'Build Finished' Build/unity.log ;;
+        build_player ;;
     wings)
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Fusion-Master/wings.log" -havenWings
         grep -E 'QA |Wing test failed' Build/Fusion-Master/wings.log
@@ -33,6 +60,7 @@ case "${1:-build}" in
         grep -q 'QA wing flight finished' Build/Fusion-Master/wings.log ;;
     plants)
         tmp="$(mktemp -d "$PWD/Build/plant.XXXXXX")"
+        trap 'rm -rf -- "$tmp"' EXIT
         log="$PWD/Build/Fusion-Master/plants.log"
         TMPDIR="$tmp/" "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -plantQA
         grep '^PlantQA' "$log"
@@ -72,10 +100,31 @@ case "${1:-build}" in
         grep -q 'QA wing designer finished' Build/Fusion-Master/lot.log
         grep -q 'QA lot flight finished' Build/Fusion-Master/lot.log ;;
     maps)
-        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Fusion-Master/atlas.log" -atlasQA
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Fusion-Master/atlas.log" -atlasQA "${@:2}"
         grep '^Atlas' Build/Fusion-Master/atlas.log
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/atlas.log; then exit 1; fi
         grep -q 'Atlas finished' Build/Fusion-Master/atlas.log ;;
+    decisions)
+        shift
+        log="$PWD/Build/Fusion-Master/decisions.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -decisionsQA "$@"
+        grep '^Decisions ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Decisions failed' "$log"; then exit 1; fi
+        grep -q '^Decisions finished' "$log" ;;
+    survey)
+        shift
+        log="$PWD/Build/Fusion-Master/survey.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -surveyQA "$@"
+        grep '^Survey ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Survey failed' "$log"; then exit 1; fi
+        grep -q '^Survey finished' "$log" ;;
+    works)
+        shift
+        log="$PWD/Build/Fusion-Master/works.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -worksQA "$@"
+        grep '^Works ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Works failed' "$log"; then exit 1; fi
+        grep -q '^Works finished' "$log" ;;
     garden)
         shift
         log="$PWD/Build/Fusion-Master/garden.log"
@@ -169,8 +218,22 @@ case "${1:-build}" in
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/dense.log; then exit 1; fi
         grep -q 'Dense flight finished' Build/Fusion-Master/dense.log ;;
     play)
-        open -n Build/Fusion-Master/Tidehaven.app ;;
+        shift
+        # QA can run the exact signed build while other project edits continue.
+        if [[ "${1:-}" == "--no-build" ]]; then
+            shift
+            [[ -x "$player" ]] || { echo "Run ./Tools/mac.sh build first." >&2; exit 1; }
+        elif [[ ! -x "$player" || -n "$(find Assets Packages ProjectSettings -newer "$app" -print -quit)" ]]; then
+            build_player
+        fi
+        # Let interactive tools and QA wait for the main player and receive
+        # its actual exit status. Ordinary launches still open in Finder.
+        if [[ "${1:-}" == "--foreground" ]]; then
+            shift
+            exec "$player" "$@"
+        fi
+        open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|garden|planning|metropolis|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|works|survey|decisions|garden|planning|metropolis|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

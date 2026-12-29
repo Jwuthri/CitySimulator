@@ -3,13 +3,14 @@ using Unity.Mathematics;
 
 namespace Haven
 {
-    // Blittable so the same six rates can travel through the census, household and ledger jobs.
+    // Blittable so the same nine rates can travel through the census, household and ledger jobs.
     [Serializable]
     public struct TaxBands
     {
         public int Low, Middle, High, Shops, Offices, Industry;
+        public int AdvancedShops,AdvancedOffices,AdvancedIndustry;
         public int this[int group] {
-            get => group switch {0=>Low,1=>Middle,2=>High,3=>Shops,4=>Offices,_=>Industry};
+            get => group switch {0=>Low,1=>Middle,2=>High,3=>Shops,4=>Offices,5=>Industry,6=>AdvancedShops,7=>AdvancedOffices,_=>AdvancedIndustry};
             set {
                 switch(group){
                     case 0: Low=value; break;
@@ -17,14 +18,29 @@ namespace Haven
                     case 2: High=value; break;
                     case 3: Shops=value; break;
                     case 4: Offices=value; break;
-                    default: Industry=value; break;
+                    case 5: Industry=value; break;
+                    case 6: AdvancedShops=value; break;
+                    case 7: AdvancedOffices=value; break;
+                    case 8: AdvancedIndustry=value; break;
                 }
             }
         }
-        public int Total => Low+Middle+High+Shops+Offices+Industry;
+        public int Total => Low+Middle+High+Shops+Offices+Industry+AdvancedShops+AdvancedOffices+AdvancedIndustry;
+        // Mixed-use storefronts use the same market mask as Network.AddJobs.
+        static int Sector(Tile t)=>t.kind==Kind.Industry?5:Catalog.Office(t)?4:3;
+        internal void AddBusiness(Tile t,int amount){
+            int i=Sector(t),market=ZoneDemand.Market(t);
+            int high=market==0?amount/2:market==2?amount:0;
+            this[i]+=amount-high;
+            this[i+3]+=high;
+        }
         public int Homes => (Low+Middle+High+1)/3;
         public int For(Tile t){
-            if(t.kind!=Kind.Homes)return Catalog.Office(t) ? Offices : t.kind==Kind.Shops ? Shops : t.kind==Kind.Industry ? Industry : Homes;
+            if(t.kind!=Kind.Homes){
+                if(!Grid.Zoned(t.kind))return Homes;
+                int i=Sector(t),market=ZoneDemand.Market(t);
+                return market==1?this[i]:market==2?this[i+3]:(this[i]+this[i+3]+1)/2;
+            }
             if(t.income!=0)return this[t.income-1];
             int mask=t.rules.bands;
             if(mask==0)return Homes;
@@ -33,11 +49,11 @@ namespace Haven
             return count>0?(sum+count/2)/count:Homes;
         }
 
-        // Carry fractions between groups so six equal rates match an old single-tax save exactly.
+        // Carry fractions between groups so equal rates match an old single-tax save exactly.
         internal TaxBands Collect(TaxBands rates){
             TaxBands result=default;
             long carry=0;
-            for(int i=0;i<6;i++){
+            for(int i=0;i<9;i++){
                 carry+=(long)this[i]*rates[i];
                 result[i]=(int)(carry/200);
                 carry%=200;
@@ -50,13 +66,15 @@ namespace Haven
     {
         // Half percentage points relative to the original Tax field. Missing offsets are zero.
         public TaxBands TaxOffsets;
+        public bool SplitBusinessTaxes;
         public int Debt, RepayPercent;
         public bool Insolvent;
 
         public TaxBands Rates {
             get {
                 var rates=TaxOffsets;
-                for(int i=0;i<6;i++)rates[i]=math.clamp(2*Tax+rates[i],0,40);
+                if(!SplitBusinessTaxes)for(int i=3;i<6;i++)rates[i+3]=rates[i];
+                for(int i=0;i<9;i++)rates[i]=math.clamp(2*Tax+rates[i],0,40);
                 return rates;
             }
         }
@@ -72,11 +90,16 @@ namespace Haven
         public const int LoanSize=50000, EmergencySize=10000;
         // Small towns have a credit floor while they recruit their first workers.
         public int CreditLimit => (int)Math.Clamp(operating.Gdp*2/3,100000L,500000000L);
-        public int CreditAvailable => Math.Max(0,CreditLimit-State.Debt);
+        public int CreditAvailable => Math.Min(Math.Max(0,CreditLimit-State.Debt),
+            int.MaxValue-Math.Max(0,State.Money));
         public int EmergencyLoan { get; private set; }
 
         public void SetTax(int group,int halfPoints){
-            if((uint)group>=6 || State.Insolvent)return;
+            if((uint)group>=9 || State.Insolvent)return;
+            if(group>=3&&!State.SplitBusinessTaxes){
+                for(int i=3;i<6;i++)State.TaxOffsets[i+3]=State.TaxOffsets[i];
+                State.SplitBusinessTaxes=true;
+            }
             State.TaxOffsets[group]=Math.Clamp(halfPoints,0,40)-2*State.Tax;
             Refresh();
         }
@@ -99,19 +122,32 @@ namespace Haven
         // Operating income arrives daily. Service the outstanding principal only at month end.
         void SettleTreasury(int day,CityStats result){
             EmergencyLoan=0;
-            int balance=State.BalanceRemainder+result.Net;
-            State.Money+=balance/30;
-            State.BalanceRemainder=balance%30;
-            if(day%30==0){
-                State.Money-=State.DebtService;
+            int opening=State.Money;
+            long balance=(long)State.BalanceRemainder+result.Net;
+            long cash=opening+balance/30;
+            State.BalanceRemainder=(int)(balance%30);
+            // Keep the existing save format. Sweep excess receipts into reserves
+            // before cash can wrap negative and trigger a spurious bankruptcy.
+            int saved=(int)Math.Clamp(cash-int.MaxValue,0L,(long)int.MaxValue-State.Reserve);
+            State.Reserve+=saved;
+            State.ReserveMovement+=saved;
+            State.Money=(int)Math.Clamp(cash,int.MinValue,int.MaxValue);
+            State.SettledOperating+=State.Money-opening+saved;
+            bool closing=day%30==0;
+            int service=closing?State.DebtService:0;
+            if(closing){
+                State.Money-=service;
                 State.Debt-=State.Principal;
             }
-            if(State.Money>0)return;
-            long required=(1L-State.Money+EmergencySize-1)/EmergencySize*EmergencySize;
-            EmergencyLoan=(int)Math.Min(required,CreditAvailable);
-            State.Money+=EmergencyLoan;
-            State.Debt+=EmergencyLoan;
-            State.Insolvent=State.Money<=0;
+            if(State.Money<=0&&State.Reserve>0)MoveReserve(-(int)Math.Min(State.Reserve,1L-State.Money));
+            if(State.Money<=0){
+                long required=(1L-State.Money+EmergencySize-1)/EmergencySize*EmergencySize;
+                EmergencyLoan=(int)Math.Min(required,CreditAvailable);
+                State.Money+=EmergencyLoan;
+                State.Debt+=EmergencyLoan;
+                State.Insolvent=State.Money<=0;
+            }
+            if(closing)CloseMonth(day,result,service);
         }
     }
 }

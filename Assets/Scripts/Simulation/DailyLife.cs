@@ -13,6 +13,25 @@ namespace Haven
         public static int Blocks(int a, int b, int size) =>
             math.abs(a % size - b % size) + math.abs(a / size - b / size);
 
+        // A utility district may contain several separate road networks.
+        // A nonzero vehicle group guarantees a way out and a way back.
+        internal static int VehicleGroup(int front,NativeArray<Site> sites,NativeArray<Tile> map)
+        {
+            if((uint)front>=map.Length||map[front].kind!=Kind.Road||map[front].design==Catalog.Pedestrian)return 0;
+            var road=sites[front];
+            return road.DriveGroup!=0?road.DriveGroup:road.Group;
+        }
+
+        // Doubled coordinates keep the same building centre and radius as
+        // the school and clinic catchment pass, including multi-tile sites.
+        internal static int ServiceDistance(int home,int id,in Tile provider,int size,bool outreach)
+        {
+            int dx=2*(id%size-provider.west-home%size)+provider.Width-1;
+            int dy=2*(id/size-provider.south-home/size)+provider.Depth-1;
+            int reach=Catalog.Reach(provider,outreach);
+            return reach>0&&Catalog.InRange(dx,dy,reach)?dx*dx+dy*dy:int.MaxValue;
+        }
+
         public static int Distance(int home, int destination, int size, NativeArray<Site> sites, NativeArray<ushort> route)
         {
             int start = sites[home].Front, end = sites[destination].Front;
@@ -119,6 +138,8 @@ namespace Haven
                 int premium=0;
                 HiringLimits[address] = business && Closed(address,out premium) ? -1 :
                     business || Catalog.Civic(lot) ? Catalog.JobCapacity(lot) : 0;
+                if(Offers.Length>Map.Length&&HiringLimits[address]>0)
+                    HiringLimits[address]=math.max(0,HiringLimits[address]-Offers[Offers.Length-Map.Length+address]);
                 Employers[address]=premium;
             }
             // Both snapshots are sorted by address. A linear merge retains individual
@@ -185,9 +206,11 @@ namespace Haven
                     // find a new contract, including on a fixed municipal grid.
                     if((uint)c.Work<(uint)Map.Length && HiringLimits[c.Work]==-1 &&
                         c.Age>=18 && c.Age<65 && Closed(c.Work))c.Career.SearchDay=Day+2;
-                    c.RegionalJob=0;
-                    if(Offers.Length>0 && c.Age>=18 && c.Age<65 && c.Id%12==0 &&
-                        c.ClinicAddress==0 && (c.Work<0 || Catalog.Business(Map[c.Work].kind))){
+                    if(c.Age>=65)c.ParisTrip=0;
+                    c.RegionalJob=c.ParisTrip;
+                    if(c.RegionalJob!=0)c.Work=-1;
+                    if(c.ParisTier==0&&Offers.Length>0 && c.Age>=18 && c.Age<65 && c.Id%12==0 && Day>=c.Career.SearchDay &&
+                        c.ClinicAddress==0 && (c.Work<0 || !c.Career.PlayerContract && Catalog.Business(Map[c.Work].kind))){
                         int head=Offers[home];
                         if(head!=0 && Offers[head]!=0){
                             int offer=Offers[head];
@@ -212,15 +235,15 @@ namespace Haven
                         }
                     }
                     else if (c.Work < 0 || c.Age < 18 || c.Age >= 65 || !Hire(c.Work, building.group)) c.Work = -1;
-                    if(c.Work<0)c.Career.EndContract();
-                    else c.Career.CompanyRaise=Employers[c.Work];
+                    if(c.Work>=0)c.Career.CompanyRaise=Employers[c.Work];
+                    else if(c.ParisTrip==0)c.Career.EndContract();
                     c.School=-1;
                     // Keep only appointments that require a seat or a new job.
                     // Complement non-applicants so recruitment can bypass them
                     // without fetching an entire plan. Preserve resident order.
                     if(c.Age>=6 && c.Age<18 || c.Work>=0 && Map[c.Work].kind==Kind.Clinic)
                         Pending[pending++]=~count;
-                    else if(c.RegionalJob==0 && c.Work<0 && c.Age>=18 && c.Age<65 && Day>=c.Career.SearchDay &&
+                    else if(c.SeekingWork && Day>=c.Career.SearchDay &&
                         !(c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)))
                         Pending[pending++]=count;
                     Plans[count++] = c;
@@ -277,6 +300,7 @@ namespace Haven
             }
             // The vacancy scratch array is free after recruitment.
             for(int j=0;j<Counters[4];j++)Employers[Buildings[j]]=0;
+            int waiting=0;
             for(int j=0;j<seats;j++){
                 int i=Pending[j];
                 var c=Plans[i];
@@ -284,7 +308,7 @@ namespace Haven
                     int school=Sites[c.Home].SchoolId;
                     if(school>=0 && Employers[school]<Map[school].jobs*Catalog.PupilsPerTeacher){
                         c.School=school;Employers[school]++;
-                    }
+                    }else if(school>=0)Pending[waiting++]=i;
                 }
                 if(c.Work>=0 && Map[c.Work].kind==Kind.Clinic){
                     int seat=Employers[c.Work]++;
@@ -292,8 +316,48 @@ namespace Haven
                 }
                 Plans[i]=c;
             }
+            if(waiting>0)PlaceWaitingPupils(waiting);
             AllocateServices();
         }
+
+        // Give each school's own catchment first claim. Only then offer
+        // leftover seats to nearby children in stable resident order.
+        void PlaceWaitingPupils(int waiting)
+        {
+            int count=0;
+            for(int j=0;j<Counters[4];j++){
+                int id=Buildings[j];
+                var t=Map[id];
+                if(t.kind==Kind.School&&Employers[id]<t.jobs*Catalog.PupilsPerTeacher)
+                    HiringLimits[count++]=id;
+            }
+            // Siblings and neighbours share a search until a school fills.
+            int home=-1,best=-1;
+            for(int k=0;k<waiting&&count>0;k++){
+                int index=Pending[k];
+                var c=Plans[index];
+                if(c.Home!=home){
+                    home=c.Home;best=-1;
+                    int distance=int.MaxValue;
+                    for(int j=0;j<count;j++){
+                        int id=HiringLimits[j];
+                        var school=Map[id];
+                        if(school.group!=Map[home].group)continue;
+                        int d=Journey.ServiceDistance(home,id,school,Size,Outreach);
+                        if(d<distance||d==distance&&id<best){distance=d;best=id;}
+                    }
+                }
+                if(best<0)continue;
+                c.School=best;Plans[index]=c;
+                if(++Employers[best]<Map[best].jobs*Catalog.PupilsPerTeacher)continue;
+                for(int j=0;j<count;j++)if(HiringLimits[j]==best){
+                    HiringLimits[j]=HiringLimits[--count];break;
+                }
+                home=-1;
+            }
+        }
+
+        int VehicleGroup(int lot)=>Journey.VehicleGroup(Sites[lot].Front,Sites,Map);
 
         // Visit successive rings on the same road network. A second station
         // can fill a shortfall but can't bill the same household twice.
@@ -303,10 +367,17 @@ namespace Haven
                 int id=Buildings[j];
                 Tile lot=Map[id];lot.coverage=default;lot.collectionStop=lot.cleared=0;Map[id]=lot;
             }
+            // Recruitment and school placement have released this scratch
+            // array. Keep a compact list of staffed clinics for emergency calls.
+            int clinics=0;
             for(int j=0;j<Counters[4];j++){
                 int id=Buildings[j];
                 Tile station=Map[id];
+                if(station.kind==Kind.Clinic&&station.jobs>0&&VehicleGroup(id)!=0)
+                    HiringLimits[++clinics]=id;
                 if(!Catalog.Response(station.kind))continue;
+                int district=VehicleGroup(id);
+                if(district==0)continue;
                 int left=Catalog.ReadyCapacity(station);
                 int channel=station.kind-Kind.Waste,stops=0;
                 var ring=new ServiceRing(Size,id,station,Outreach);
@@ -314,7 +385,7 @@ namespace Haven
                     Tile lot=Map[target];
                     if(lot.group!=station.group)continue;
                     int take=math.min(left,Catalog.ServiceDemand(lot,station.kind)-lot.coverage[channel]);
-                    if(take<=0)continue;
+                    if(take<=0||VehicleGroup(target)!=district)continue;
                     if(channel==0&&(Day+target)%++stops==0)station.collectionStop=target+1;
                     lot.coverage[channel]+=take;
                     station.coverage[channel]+=take;
@@ -323,6 +394,7 @@ namespace Haven
                 }
                 Map[id]=station;
             }
+            HiringLimits[0]=clinics;
             if(!Advance)return;
             // Clear missed collections only after today's households and
             // employers have had first claim on every available station.
@@ -330,11 +402,13 @@ namespace Haven
                 int id=Buildings[j];
                 Tile station=Map[id];
                 if(station.kind!=Kind.Waste)continue;
-                int left=Catalog.ReadyCapacity(station)-station.coverage.x;
+                int district=VehicleGroup(id);
+                int left=district==0?0:Catalog.ReadyCapacity(station)-station.coverage.x;
                 var ring=new ServiceRing(Size,id,station,Outreach);
                 while(left>0&&ring.Next(out int target)){
                     Tile lot=Map[target];
-                    if(lot.group!=station.group||lot.refuse<=0||!Grid.Zoned(lot.kind)||lot.build!=0)continue;
+                    if(lot.group!=station.group||lot.refuse<=0||!Grid.Zoned(lot.kind)||lot.build!=0||
+                        VehicleGroup(target)!=district)continue;
                     int take=math.min(left,lot.refuse);
                     lot.refuse-=take;Map[target]=lot;
                     station.cleared+=take;left-=take;
@@ -394,7 +468,8 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> Plans;
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<Tile> Map;
-        [ReadOnly] public NativeArray<int> Stops, Metro, MetroHeadways;
+        [ReadOnly] public NativeArray<int> Stops, Metro, MetroHeadways, Clinics;
+        public bool Outreach;
         [ReadOnly] public NativeArray<ulong> RailAccess;
         [ReadOnly] public NativeArray<RailStop> Stations;
         public bool RailEnabled, Stable, HasChanges;
@@ -443,6 +518,7 @@ namespace Haven
                 resident.Person.Career=incoming.Career;
                 resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;
+                resident.Person.ParisTrip=incoming.ParisTrip;
                 resident.Person.RegionalJob=incoming.RegionalJob;
                 if(incoming.RegionalJob!=0){
                     resident.Person.StartMinute=incoming.StartMinute;resident.Person.EndMinute=incoming.EndMinute;
@@ -469,14 +545,14 @@ namespace Haven
             uint seed = math.hash(new uint2((uint)c.Id, 293u));
             var home = Map[c.Home];
             var site = Sites[c.Home];
-            c.IncomeTier = home.income > 0 ? home.income : home.rules.Tier(seed >> 4);
+            c.IncomeTier = c.ParisTier>0?c.ParisTier:home.income > 0 ? home.income : home.rules.Tier(seed >> 4);
 
             // Ticketed venues are scheduled separately from drop-in parks.
             c.Park = c.RegionalJob!=0||site.ParkId>=0&&Catalog.Venue(Map[site.ParkId])?-1:site.ParkId;
-            c.Employer = c.Work < 0 ? Kind.Empty : Catalog.Mixed(Map[c.Work]) ? Kind.Shops : Map[c.Work].kind;
+            c.Employer = c.ParisTrip>0?c.Career.Field:c.Work < 0 ? Kind.Empty : Catalog.Mixed(Map[c.Work]) ? Kind.Shops : Map[c.Work].kind;
             if(c.RegionalJob==0)c.StartMinute = c.Work >= 0 ? (c.Employer == Kind.Industry ? 390 : 480) + (int)(seed % 8) * 15 :
                             c.School >= 0 ? 485 + (int)(seed % 3) * 10 : 570 + (int)(seed % 26) * 15;
-            if (c.Employer == Kind.Clinic) c.StartMinute = c.Shift*480;
+            if (c.Work>=0 && c.Employer == Kind.Clinic) c.StartMinute = c.Shift*480;
             else if(c.Work>=0 && c.Career.Schedule>0)
                 c.StartMinute=c.Career.Schedule==1?360:c.Career.Schedule==2?480:720;
             c.ShiftStart = c.StartMinute;
@@ -502,8 +578,7 @@ namespace Haven
                     c.Age>=18 && c.Work<0 && chance<190?Acuity.Routine:Acuity.None;
                 if(c.RegionalJob==0 && site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
                     c.ClinicAddress=site.ClinicAddress;
-                    int blocks=Journey.Distance(c.Home,c.ClinicLot,Size,Sites,Route);
-                    int travel=math.min(90,4+blocks*(45+home.traffic)/100);
+                    int travel=MedicalMinutes(c.Home,c.ClinicLot,home.traffic);
                     int call=priority==Acuity.Routine?420+(int)((draw>>10)%780):(int)((draw>>10)%1440);
                     Department service=priority==Acuity.Critical?Department.Trauma:c.Age<18?Department.Pediatrics:
                         c.Age>=65?Department.Geriatrics:priority==Acuity.Urgent?Department.Acute:Department.General;
@@ -513,8 +588,7 @@ namespace Haven
                 }
             }
             if(c.ClinicAddress>0){
-                c.Visit.Rewind();
-                c.Travel=c.Visit.Emergency||c.Visit.Travel>5?TravelMode.Car:TravelMode.Walk;
+                PlanCare(ref c,home.traffic);
             }else if (c.Daytime >= 0) {
                 Commute(ref c, c.Daytime, seed, home.traffic,ref transfer);
                 if(c.Travel==TravelMode.Car){
@@ -522,18 +596,92 @@ namespace Haven
                     int startRoad=Sites[c.Home].Front,endRoad=Sites[c.Daytime].Front;
                     bool track=((uint)startRoad<Map.Length&&CycleTracks.Active(Map[startRoad]))||
                                ((uint)endRoad<Map.Length&&CycleTracks.Active(Map[endRoad]));
+                    int baseMinutes=c.Commute;
                     StreetChoice.Choose(ref c,blocks,home.traffic,seed,track);
+                    // A one-way detour can make the trip home much longer.
+                    // Reuse the departure estimate when either route is uncached.
+                    if(c.MotorTrip && startRoad>=0 && endRoad>=0 && startRoad!=endRoad &&
+                       Sites[startRoad].DriveGroup!=0 && Sites[startRoad].RouteBase>=0 && Sites[endRoad].RouteBase>=0){
+                        int back=Journey.Distance(c.Daytime,c.Home,Size,Sites,Route);
+                        if(back!=blocks){
+                            int delay=Journey.QueueMinutes(c.Daytime,c.Home,Size,back,c.EndMinute,c.StartMinute,Sites,Route);
+                            int pickup=c.Commute-baseMinutes;
+                            c.HomeMinutes=math.min(150,4+back*(45+home.traffic)/100+delay)+pickup;
+                        }
+                    }
                 }
             }
 
             int healthGoal = math.clamp(70 + (home.health ? 19 : 0) - home.pollution / 3 - (home.water ? 0 : 30)
                 - (c.Age >= 65 ? 10 : 0) + (c.Travel == TravelMode.Walk ? 5 : c.Travel==TravelMode.Bicycle ? 8 : 0) + (int)(seed % 9), 0, 100);
             int leisureGoal = math.clamp(60 + (home.park ? 27 : 0) - c.Commute / 2
-                + (int)((seed >> 8) % 15) + (c.Work < 0 ? 6 : 0), 0, 100);
+                + (int)((seed >> 8) % 15) + (c.HasJob ? 0 : 6), 0, 100);
             c.HealthGoal = (byte)healthGoal;
             c.LeisureGoal = (byte)leisureGoal;
             c.Outlook = (sbyte)((int)((seed >> 17) % 9) - 4);
             UpdateNeeds(ref c);
+        }
+
+        int MedicalMinutes(int from,int to,int traffic) =>
+            math.min(90,4+Journey.Distance(from,to,Size,Sites,Route)*(45+traffic)/100);
+
+        int EmergencyClinic(int home,int district)
+        {
+            int nearest=-1,distance=int.MaxValue;
+            for(int i=1;i<=Clinics[0];i++){
+                int id=Clinics[i];
+                var clinic=Map[id];
+                if(clinic.group!=Map[home].group||Journey.VehicleGroup(Sites[id].Front,Sites,Map)!=district)continue;
+                int d=Journey.ServiceDistance(home,id,clinic,Size,Outreach);
+                if(d<distance){nearest=id;distance=d;}
+            }
+            return nearest;
+        }
+
+        void PlanCare(ref Citizen c,int traffic)
+        {
+            c.Visit.Rewind();
+            int front=Sites[c.Home].Front;
+            int district=Journey.VehicleGroup(front,Sites,Map);
+            bool reachable=district!=0&&Journey.VehicleGroup(Sites[c.ClinicLot].Front,Sites,Map)==district;
+            // Only unassigned calls can be transferred. Keep the call time
+            // across closures and overnight so waiting still affects health.
+            if(c.Visit.Emergency&&c.Visit.Dispatch==Visit.Pending){
+                if(district!=0&&(!reachable||Map[c.ClinicLot].jobs==0)){
+                    int alternative=EmergencyClinic(c.Home,district);
+                    if(alternative>=0){
+                        c.ClinicAddress=alternative+1;
+                        c.Visit.Travel=MedicalMinutes(c.Home,alternative,traffic);
+                        reachable=true;
+                    }
+                }
+                if(!reachable){
+                    c.Visit.Travel=0;
+                    c.Travel=TravelMode.Home;
+                    return;
+                }
+                if(c.Visit.Travel==0)c.Visit.Travel=MedicalMinutes(c.Home,c.ClinicLot,traffic);
+            }
+            c.Travel=c.Visit.Emergency||c.Visit.Travel>5?TravelMode.Car:TravelMode.Walk;
+            if(!c.Visit.Emergency&&!reachable){
+                c.Travel=TravelMode.Walk;
+                if(c.Visit.Call>=0){
+                    c.Visit.Travel=math.clamp(Journey.Blocks(c.Home,c.ClinicLot,Size)*3,2,90);
+                    c.Visit.Arrival=c.Visit.Call+c.Visit.Travel;
+                }
+            }
+            // Dispatch runs from the clinic to the home. The patient then
+            // makes the opposite trip, which can be shorter on one-way roads.
+            int end=Sites[c.ClinicLot].Front;
+            if(reachable&&c.Travel==TravelMode.Car&&Sites[front].DriveGroup!=0&&
+                Sites[front].RouteBase>=0&&Sites[end].RouteBase>=0){
+                int outward=MedicalMinutes(c.Home,c.ClinicLot,traffic);
+                int back=MedicalMinutes(c.ClinicLot,c.Home,traffic);
+                if(back!=outward){
+                    c.HomeMinutes=back;
+                    if(c.Visit.Emergency&&c.Visit.Dispatch==Visit.Pending)c.Visit.Travel=outward;
+                }
+            }
         }
 
         void UpdateNeeds(ref Citizen c)
@@ -588,6 +736,7 @@ namespace Haven
             int origin=Sites[c.Home].Front, goal=Sites[destination].Front;
             if(c.Travel==TravelMode.Car && origin>=0 && goal>=0 &&
                 (Map[origin].design==Catalog.Pedestrian || Map[goal].design==Catalog.Pedestrian ||
+                 Sites[origin].DriveGroup!=Sites[goal].DriveGroup ||
                  origin!=goal && Sites[goal].RouteBase>=0 && Route[Sites[goal].RouteBase+Sites[origin].Rank]==0)){
                 c.Travel=TravelMode.Walk;
                 c.Commute=math.clamp(blocks*3,2,75);

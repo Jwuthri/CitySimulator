@@ -148,6 +148,7 @@ namespace Haven
                 float depth=Vector3.Dot(delta,outside);
                 if(depth<5||depth>22||delta.sqrMagnitude-depth*depth>12*12||delta.sqrMagnitude>=best)continue;
                 best=delta.sqrMagnitude;
+                p.frontageWidth=t.corridor;
                 p.street=p.fit.street=id;
                 p.a=t.curveA;p.c=t.curveC;p.b=t.curveB;
             }
@@ -156,10 +157,11 @@ namespace Haven
 
         static CurveParcel RestoreShape(CurveParcel saved,Tile[] map){
             if((uint)saved.street>=Count||(uint)saved.address>=Count||
+               saved.frontageWidth!=0&&saved.frontageWidth!=12&&saved.frontageWidth!=20||
                saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
                (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.a==saved.c||saved.b==saved.c)||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
-            var p=new CurveParcel{free=true,painted=saved.painted,streetLot=saved.streetLot,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
+            var p=new CurveParcel{free=true,frontageWidth=saved.frontageWidth,painted=saved.painted,streetLot=saved.streetLot,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
             if(p.SurveyShape()!=null||!p.cells.Contains(saved.address)||
                (p.Portal-GridPoint(p.street)).sqrMagnitude>42*42)return null;
             var road=map[p.street];
@@ -179,19 +181,21 @@ namespace Haven
     {
         bool freeShape;
         WingPlan copiedPaint;
+        Vector2Int copiedSize;
         Tile FreePlan(CurveParcel p,Tile t){
+            if(Catalog.Depot(t))return p.YardPlan(t);
             if(Catalog.ServiceSite(t.kind)&&!t.rules.Planned){
                 t.rules=LotRules.Preset(1);
                 t.rules.minFloors=(byte)Architecture.Storeys(t);
                 t.rules.maxFloors=(byte)Max(8,t.rules.minFloors);
                 t.rules.building=45;
             }
-            var model=p.Plan(t);
-            if(p.painted&&copiedPaint.Custom&&p.FitsPlan(copiedPaint)&&model.rules.Allows(copiedPaint))
+            var model=p.DistrictModel(tiles,t);
+            if(copiedPaint.Custom&&p.FitsPlan(copiedPaint)&&model.rules.Allows(copiedPaint))
                 model.wings=copiedPaint;
             return model;
         }
-        bool FreeLot=>freeShape&&ChooseType&&(Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool));
+        bool FreeLot=>freeShape&&ChooseType&&(placeDepot||Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool));
         void ToggleServiceShape(){
             freeShape=!freeShape;brushNext=freeShape;
             corners.Clear();Preview();
@@ -199,9 +203,13 @@ namespace Haven
         readonly List<Vector2Int> corners=new(CurveParcel.MaxCorners);
         readonly FrontageStudy outline=new();
 
+        string snapName;
         Vector2Int Corner(){
             Vector3 p=frontCursor??Pos(hover%N,hover/N);
-            // Catch shared tile edges and corners without forcing a grid.
+            snapName=null;
+            if(corners.Count>0&&Vector3.Distance(p,Position(corners[0]))<=Clamp(distance*.023f,2,6))return corners[0];
+            if(Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt))return Cm(p);
+            if(SnapBoundary(p,out var target))return target;
             float Snap(float x){
                 float edge=Round((x+8)/16)*16-8;
                 return Abs(edge-x)<=1?edge:x;
@@ -256,6 +264,7 @@ namespace Haven
                 if(problem==null)problem=AllocateParcel(p,ParcelBook.For(tiles));
                 if(problem==null){
                     var model=FreePlan(p,plan);
+                    if(!CheckPolicy(p,model))return;
                     frontParcels.Add(p);brush.Add(p.address);
                     frontArea=p.fit.area;
                     frontBays=ParkingRows.Count(model.wings.site,p.fit.Width,p.fit.Depth);
@@ -271,6 +280,16 @@ namespace Haven
 
         void CornerHandles(){
             if(Event.current.type!=EventType.Repaint)return;
+            if(hover>=0){
+                var next=Position(Corner());
+                var at=Project(next);
+                string length=corners.Count>0?$"  {Vector3.Distance(Position(corners[^1]),next):0.#} m":"";
+                Fill(R(at.x-5,at.y-5,10,10),snapName==null?White:Mint,5);
+                float left=Clamp(at.x-80,12,W-180),top=Max(84,at.y-44);
+                if(UsesShelf&&ShelfBounds.Overlaps(R(left,top,164,26)))left=ShelfX-175;
+                Fill(R(left,top,164,26),Ink,6);
+                Txt(R(left,top,164,26),(snapName??"Free")+length,13,Mint,true,1);
+            }
             for(int i=0;i<corners.Count;i++){
                 var p=cam.WorldToScreenPoint(Position(corners[i]));
                 if(p.z<=0)continue;

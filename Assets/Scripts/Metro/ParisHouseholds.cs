@@ -157,8 +157,11 @@ namespace Haven
             y+=32;
             int resident=household[inspectRow],inside=g.Inside(resident,ParisTime);
             bool enter=RoomAvailable(inside);
-            if(Button(R(x,y,enter?190:332,36),"Follow in 3D",true))StartParisRide(service,person.trip,resident);
-            else if(enter&&Button(R(x+199,y,133,36),"Inside")){
+            if(PrimaryButton(R(x,y,enter?119:174,36),"Follow in 3D"))StartParisRide(service,person.trip,resident);
+            else if(Button(R(x+(enter?125:180),y,enter?120:152,36),"Household")){
+                StartParisRide(service,person.trip,resident);residentTab=0;
+            }
+            else if(enter&&Button(R(x+251,y,81,36),"Inside")){
                 StartParisRide(service,person.trip,resident);EnterParisRoom();
             }
         }

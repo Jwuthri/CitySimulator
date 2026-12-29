@@ -31,7 +31,9 @@ namespace Haven
             for(int n=0;n<site.Area;n++)InvalidateBlock(BlockId(site.Cell(n)));
             pending=true;
         }
+        GardenPlan draftGarden;
         internal void ClearDraft(){
+            draftGarden=null;
             if(paintedLot>=0){
                 InvalidateBlock(BlockId(paintedLot));
                 paintedLot=-1;lastMirror=-1;

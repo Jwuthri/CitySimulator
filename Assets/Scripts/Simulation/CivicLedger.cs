@@ -16,6 +16,7 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Roads, Counters, StopOrder;
         [ReadOnly] public NativeArray<RailStop> Stations;
         public NativeArray<int> Boardings, BusTrips, MetroCounts, RailFlows, Fares, Riders;
+        public int Tariffs;
         public NativeArray<CityStats> Results;
         public bool TransitPass;
 
@@ -37,11 +38,11 @@ namespace Haven
                 if (c.Age < 18) stats.Children++;
                 else if (c.Age < 65) stats.Adults++;
                 else stats.Seniors++;
-                if (c.Work >= 0||c.RegionalJob!=0) stats.Employed++;
+                if (c.HasJob) stats.Employed++;
                 if (c.School >= 0) stats.Students++;
                 if (c.Age>=6 && c.Age<18) stats.SchoolAge++;
                 stats.MeanHealth+=c.Health;
-                if (c.Work >= 0 || c.School >= 0) stats.AverageCommute += c.Commute;
+                if (c.Work >= 0 || c.School >= 0) stats.CommuteMinutes += c.Commute;
                 if (c.Travel == TravelMode.Car) stats.Drivers++;
                 else if(c.Travel==TravelMode.Taxi)stats.TaxiRiders++;
                 else if(c.Travel==TravelMode.Bicycle)stats.Cyclists++;
@@ -59,7 +60,10 @@ namespace Haven
                             CountRide(c.ThirdService, c.ThirdBoard, c.ThirdAlight, c.ThirdFrom, c.ThirdTo, ref stats);
                         }
                     }
-                    if (!TransitPass) Fares[c.FareService]++;
+                    if (!TransitPass) {
+                        int charged=c.PayingService(Tariffs);
+                        if(TicketPrice.For(charged,Tariffs)>0)Fares[charged]++;
+                    }
                 }
                 else if (c.Travel == TravelMode.Walk) stats.Walkers++;
             }
@@ -114,7 +118,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> People;
         [ReadOnly] public NativeArray<DailyStaff> Staff;
         public TaxBands Rates;
-        public int Day, Batches, BusCost, RailCost, MetroCost;
+        public int Day, Batches, BusCost, RailCost, MetroCost, LandRate,Tariffs;
         public bool TransitPass;
 
         public void Execute()
@@ -130,14 +134,15 @@ namespace Haven
                 monthlyOutput+=staff.Payroll+30*staff.OperatingProfit;
                 if(!t.mapped && Catalog.StaffLimited(t))stats.Expenses+=Catalog.Upkeep(t);
                 if (!Grid.Zoned(t.kind)) continue;
+                // A floor-independent site assessment. Irregular parcels carry surveyed square metres.
+                if (!t.mapped && t.level>0 && t.build==0)
+                    stats.LandAssessment+=(long)math.max(0,t.value)*(t.parcel.Active?t.parcel.area:t.Area*Grid.Size*Grid.Size);
                 int yieldPerPerson=Catalog.TaxYield(t);
                 if (t.kind != Kind.Homes){
-                    if(t.kind==Kind.Industry)basis.Industry+=t.people*yieldPerPerson;
-                    else if(Catalog.Office(t))basis.Offices+=t.people*yieldPerPerson;
-                    else basis.Shops+=t.people*yieldPerPerson;
+                    basis.AddBusiness(t,t.people*yieldPerPerson);
                     continue;
                 }
-                if (Catalog.Mixed(t)) basis.Shops+=t.jobs*Catalog.ShopTaxYield(t);
+                if (Catalog.Mixed(t)) basis.AddBusiness(t,t.jobs*Catalog.ShopTaxYield(t));
                 if (t.people == 0) continue;
                 int start=Sites[address].Start;
                 for(int k=0;k<t.people;k++)basis[People[start+k].IncomeTier-1]+=yieldPerPerson;
@@ -153,9 +158,10 @@ namespace Haven
                 road.riders = Boardings[i];
                 Site s = Sites[i];
                 // Actual car itineraries plus local freight, deliveries and other trips.
-                int trips = s.Trips / 4;
+                int commuteLegs = 0;
                 for (int batch = 0; batch < Batches; batch++)
-                    trips += CarCounts[batch * Counters[1] + j];
+                    commuteLegs += CarCounts[batch * Counters[1] + j];
+                int trips = s.Trips / 4 + (commuteLegs + 1) / 2;
                 if (TransitPass) trips = trips * 3 / 5;
                 if(road.design==Catalog.Pedestrian)trips=0;
                 int peak = s.Queues.Publish(trips);
@@ -169,12 +175,11 @@ namespace Haven
             stats.Traffic /= math.max(1, Counters[1]);
             stats.MeanHealth /= math.max(1, stats.Population);
             stats.Happiness /= math.max(1, stats.Population);
-            stats.AverageCommute /= math.max(1, stats.Students + stats.Employed);
             // A through ticket pays the highest fare once. The first line
             // keeps the payment for an equal-price change.
             for (int line = 0; line < Fares.Length; line++)
             {
-                if (line < Passengers.M) stats.BusRevenue += Fares[line];
+                if (line < Passengers.M) stats.BusRevenue += TicketPrice.For(line,Tariffs)*Fares[line];
                 else if (line < Passengers.S) stats.MetroRevenue += 2 * Fares[line];
                 else stats.RailRevenue += (line < Passengers.R ? 2 : 4) * Fares[line];
             }
@@ -186,7 +191,8 @@ namespace Haven
             // business accounts use dollars at 100 times the municipal scale.
             stats.Gdp=math.max(0L,monthlyOutput)*12/100;
             stats.Taxes=basis.Collect(Rates);
-            stats.Income = stats.Taxes.Total + stats.BusRevenue + stats.MetroRevenue + stats.RailRevenue;
+            stats.LandTax=(int)math.min(1000000000L,stats.LandAssessment*math.clamp(LandRate,0,20)/12000L);
+            stats.Income = stats.Taxes.Total + stats.LandTax + stats.BusRevenue + stats.MetroRevenue + stats.RailRevenue;
             stats.Expenses += stats.BusExpense + stats.MetroExpense + stats.RailExpense;
             stats.Net = stats.Income - stats.Expenses;
             Results[0] = stats;
@@ -214,22 +220,29 @@ namespace Haven
             for (int i = start; i < end; i++)
             {
                 var c = People[i];
-                if (c.MotorTrip) Drive(c.Home, c.Daytime, offset);
+                if (!c.MotorTrip) continue;
+                int at = Sites[c.Home].Front, finish = Sites[c.Daytime].Front;
+                if (at < 0 || finish < 0) continue;
+                // Count both directions in half-trips, keeping total demand
+                // unchanged on streets where drivers retrace the same route.
+                if (Sites[at].DriveGroup != 0 && Sites[at].RouteBase >= 0 && Sites[finish].RouteBase >= 0)
+                {
+                    Drive(at, finish, offset, 1);
+                    Drive(finish, at, offset, 1);
+                }
+                else Drive(at, finish, offset, 2);
             }
         }
 
-        void Drive(int home, int goal, int offset)
+        void Drive(int at, int finish, int offset, int weight)
         {
-            int at = Sites[home].Front;
-            int finish = Sites[goal].Front;
-            if (at < 0 || finish < 0) return;
             int row = Sites[finish].RouteBase;
             // Cached shortest paths cover the busiest districts. Very large graphs
             // fall back to endpoints and the network's multi-source background flow.
             for (int steps = 0; steps < 512; steps++)
             {
                 int rank = Sites[at].Rank;
-                CarCounts[offset + rank]++;
+                CarCounts[offset + rank] += weight;
                 if (at == finish) return;
                 int direction = row < 0 ? 0 : Route[row + rank];
                 if (direction == 0) at = finish;

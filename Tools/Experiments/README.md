@@ -1,5 +1,7 @@
 # Tidehaven experiment API
 
+For the pre-pandemic Métro 4 and 12 comparison, open [Historical demand](http://127.0.0.1:8765/history) or read the [reconstruction and behavioral calibration guide](HISTORY.md).
+
 For the €500M multi-project commute search, open the [planning control center](http://127.0.0.1:8765/control) or read the [experiment guide](PLANNING.md).
 
 For parallel train stop experiments, geographic proposals and agent learning, open [Rail agents](http://127.0.0.1:8765/rail) or read [the rail search guide](RAIL.md).
@@ -56,7 +58,7 @@ See [Live Python and MCP controls](LIVE.md) for the agent launcher, Codex and Cl
 
 ## Search the running game
 
-Open the live-search Mac build in **Build/Fusion-LiveSearch/Tidehaven.app** or build the current player with `Tools/mac.sh build`. Stay on the city map in Inspect mode. From the repository root, try these commands.
+Launch the current game with `./Tools/mac.sh play`. Stay on the city map in Inspect mode. From the repository root, try these commands.
 
 ```sh
 python3 Tools/Experiments/search_city.py --live "find me all the ingénieurs eating at macdo now"

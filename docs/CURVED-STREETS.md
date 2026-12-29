@@ -1,6 +1,6 @@
 # Curved Streets
 
-[Open the capture gallery](../Build/Curved-Streets/Gallery.html) · [Compare the same bend over time](../Tools/street-review.html#Development) · [Mac player](../Build/Curved-Streets/Tidehaven.app) · [Mac ZIP](../Build/Curved-Streets/Tidehaven-Curved-Streets-macOS.zip)
+[Open the capture gallery](../Build/Curved-Streets/Gallery.html) · [Compare the same bend over time](../Tools/street-review.html#Development) · [Current Mac player](../Build/Fusion-Master/Tidehaven.app)
 
 ## Try the Port Azure waterfront
 

@@ -101,6 +101,7 @@ namespace Haven
             CaptureFamilies(snapshot);
             SaveReports(snapshot);
             CaptureFinances(snapshot);
+            Region?.CaptureResidents(snapshot);
             return snapshot;
         }
 
@@ -139,10 +140,10 @@ namespace Haven
                     saved.Career.Field=Kind.Offices;
                 residents[i] = new Citizen
                 {
-                    Id = saved.Id, BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
+                    Id = saved.Id, ParisName=saved.ParisName,ParisTier=saved.ParisTier,ParisTrip=saved.ParisTrip,BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
                     Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure
                 };
-                next = math.max(next, saved.Id + 1);
+                if(saved.Id<ParisRegion.SuburbId)next = math.max(next, saved.Id + 1);
             }
             if(State.HospitalCases!=null)foreach(var h in State.HospitalCases){
                 if((uint)h.Slot>=living)continue;
@@ -235,7 +236,10 @@ namespace Haven
             EnsureStaffRoom(buildingCount);
             var finance = PrepareFinances(day, advance, population, out bool initializeHistory);
             var traffic = PrepareRoadFlows(population);
-            if(Region!=null)Region.OpenJobs(ref regionalOffers);
+            if(Region!=null){
+                Region.OpenJobs(ref regionalOffers);
+                if(!advance||day%30==0)MarketPrices();
+            }
             else if(!regionalOffers.IsCreated)regionalOffers=new NativeArray<int>(0,Allocator.Persistent);
             var matching = new EmploymentJob
             {
@@ -248,6 +252,7 @@ namespace Haven
             {
                 Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
+                Clinics = queue, Outreach = State.Outreach,
                 Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
                 Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
                 RailAccess = railAccess, Stations = stations, RailEnabled = railEnabled, Stable = stable,
@@ -255,7 +260,14 @@ namespace Haven
                 Access = walkLinks.AsArray(), Ranges = walkRanges
             }.ScheduleParallel(people, matching);
             var care = new CareJob { Map = map, People = residents, Count = population }.Schedule(routines);
-            var outings = ScheduleOutings(day, population, stable, buildingCount, matching, care);
+            // Payroll sees today's absences and closures. Schedule shoppers
+            // against those shifts, including the first day after a reload.
+            var operations = new OperationsJob {
+                LotIndex=employers, Staff=dailyStaff, Shipments=deliveries, Route=route, Size=size,
+                Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
+                Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
+            }.Schedule(care);
+            var outings = ScheduleOutings(day, population, stable, buildingCount, operations);
 
             // None of these passes consumes today's happiness, road
             // traffic, or stop boardings. They share a read-only city snapshot
@@ -263,17 +275,12 @@ namespace Haven
             var flows = traffic.Batches == 0 ? outings : traffic.Schedule(traffic.Batches, 1, outings);
             var social = MatchNeighbors(day, advance, population, matching, outings, out var estates);
             var accounts = finance.Schedule(JobHandle.CombineDependencies(outings,estates));
-            var operations = new OperationsJob {
-                LotIndex=employers, Staff=dailyStaff, Shipments=deliveries, Route=route, Size=size,
-                Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
-                Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
-            }.Schedule(outings);
             var summary = new TravelSummaryJob {
                 People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts, Riders=pendingAssignments,
                 StopOrder=stopOrder, BusTrips=busTrips, MetroCounts=metroCounts, TransitPass=State.TransitPass,
-                Stations=stations, RailFlows=railFlows, Fares=fares
+                Stations=stations, RailFlows=railFlows, Fares=fares,Tariffs=State.BusTariffs
             }.Schedule(outings);
-            var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, operations, summary),
+            var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, summary),
                 JobHandle.CombineDependencies(social, flows));
             var moods = ScheduleMood(buildingCount, readers);
             var ledger = new LedgerJob
@@ -282,7 +289,7 @@ namespace Haven
                 Happiness = employers, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches, Day = day,
                 Buildings = buildings, Roads = roads, Fares = fares, TransitPass = State.TransitPass,
                 Rates = State.Rates, People = residents, Staff = dailyStaff,
-                BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
+                Tariffs=State.BusTariffs, LandRate = State.LandRate, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Settle=finance.Settle, InitializeHistory=initializeHistory };

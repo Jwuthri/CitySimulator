@@ -82,12 +82,15 @@ namespace Haven
             focus=goal=Grid.Pos(55,55);distance=goalDistance=174;PlaceCamera();
             var line=buses.Lines[0];int n=line.stops.Length;
             yield return photo("Local");
-            yield return Press(W-299,505);
+            yield return Press(W-121,298);
+            Check(busSettings,"service tab");
+            yield return Press(W-150,344);
             Check(line.Express && line.stops.Length<n,"express button");
-            yield return Press(W-150,505);
+            yield return Press(W-150,384);
             Check(line.frequency==1,"frequency button");
             yield return photo("Express");
-            yield return Press(W-126,322);
+            yield return Press(W-275,298);
+            yield return Press(W-290,440);
             Check(timetableLine==busIndex && line.pattern.ScheduledRuns>0,"departure board");
             yield return photo("Timetable");
             timetableLine=-1;

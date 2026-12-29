@@ -73,6 +73,22 @@ half3 urbanFinish(half3 c,float3 p,half3 n,half id){
                 half3 panel=tex2D(_Concrete,uv/3.2).rgb;
                 result=saturate(c*(panel*half3(3.996,4.107,4.736)-.92h)*lerp(.79h,1.0h,saturate(p.y*.74)));
             }
+            float3 eyeDelta=_WorldSpaceCameraPos.xyz-p;
+            half close=1-smoothstep(3600.,25600.,dot(eyeDelta,eyeDelta));
+            // Dressed stone with staggered joints, chipped lower edges and a
+            // lit top bevel. Filter by the projected joint size at grazing angles.
+            float2 course=uv*float2(.94,2.39);
+            float2 pixel=max(fwidth(course),.0001);
+            UNITY_BRANCH if(close>.001 && id>5.5 && abs(n.y)<.22 && _CityWeather.w>.5){
+                course.x+=.5*frac(floor(course.y)*.5)*2;
+                float2 cell=frac(course);
+                float2 margin=min(cell,1-cell);
+                half2 joint=1-smoothstep(float2(.003,.008),float2(.008,.018)+pixel*.54,margin);
+                half stone=frac(dot(floor(course),float2(.617,.437)));
+                half bevel=(1-smoothstep(.018,.061+pixel.y,cell.y))*saturate(dot(n,_HarborSun)+.38);
+                half weight=close*(1-smoothstep(.085,.28,max(pixel.x,pixel.y)));
+                result*=1+weight*(.074*(stone-.5)-max(joint.x,joint.y)*.246+.097*bevel);
+            }
             half damp=1-smoothstep(.04h,.86h+weather,p.y);
             // Runoff collects at the foot of the wall. Use the existing
             // stretched grain for the tide line and vertical staining.
@@ -145,4 +161,46 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
     half recess=.68h+.32h*smoothstep(.032h,.13h,frame);
     glow*=lerp(1,mask,fine);
     return lerp(base,lerp(metal*lerp(1,.25h,_Night),glass*recess,mask),fine);
+}
+
+sampler2D _RoadWearMap;
+half3 facadePatina(half3 color,float3 p,half3 n,float owner){
+    float3 ray=_WorldSpaceCameraPos.xyz-p;
+    half nearFade=1-smoothstep(3600.,32400.,dot(ray,ray));
+    UNITY_BRANCH if(owner>.5 && nearFade>0 && abs(n.y)<.25 && _DataLayer<.5){
+        float id=floor(owner+.5)-1;
+        half age=tex2D(_RoadWearMap,(float2(fmod(id,_Lots),floor(id/_Lots))+.5)/_Lots).g;
+        float2 uv=float2(dot(p.xz,float2(-n.z,n.x)),p.y);
+        half streak=tex2D(_Aggregate,uv*float2(.34,.048)).g;
+        half splash=(1-smoothstep(.03,1.9,p.y))*(.22+_CityWeather.z*.26);
+        color*=1-nearFade*(splash+age*(.07+.34*smoothstep(.32,.58,streak)));
+    }
+    return color;
+}
+half3 rainedStreet(half3 color,float3 p,half3 n,half id){
+    float3 eye=_WorldSpaceCameraPos.xyz-p;
+    float d2=dot(eye,eye);
+    UNITY_BRANCH if(d2<57600 && _DataLayer<.5 && _TransitPlan<.5 && _HousingView<.5){
+        half fade=1-smoothstep(6400.,57600.,d2);
+        if(id<1.5){
+            half wear=tex2D(_RoadWearMap,(p.xz/16+.5)/_Lots).r;
+            half grit=tex2D(_Aggregate,p.xz*.42).g;
+            half seam=smoothstep(.42,.49,abs(frac(dot(p.xz,float2(.14,.27))+grit*.21)-.5));
+            color*=lerp(1.05-.14*seam,.74+grit*.68-.37*seam,wear*fade);
+        }
+        UNITY_BRANCH if(_CityWeather.z>.01){
+            half wet=_CityWeather.z*fade;
+            half pattern=tex2D(_Aggregate,p.xz*.095).g;
+            half pool=smoothstep(.23,.37,pattern)*smoothstep(.44,1.,wet);
+            half3 sight=normalize(eye);
+            half3 ray=reflect(-sight,normalize(lerp(n,half3(0,1,0),pool*.87)));
+            half rim=1-saturate(sight.y);
+            half3 reflection=streetReflection(ray,p.y,.027);
+            reflection=lerp(reflection,_Horizon,.34+.29*ray.y)*(1-.65*_Night);
+            half highlight=pow(saturate(dot(ray,_HarborSun)),92)*(1-_Night)*(1-_CityWeather.y);
+            half weight=wet*(.037+.23*pool+.24*rim*rim);
+            color=lerp(color*(1-.28*wet),reflection,weight)+highlight*weight;
+        }
+    }
+    return color;
 }

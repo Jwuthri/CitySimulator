@@ -346,11 +346,12 @@ namespace Haven
                     Require(sim.Frontage(id)==p.street&&t.connected&&t.water&&t.power,"district utilities "+id);
                     if(t.level<1||t.build>0)continue;
                     built++;if(t.kind==Kind.Homes)residents+=t.people;
-                    var lot=new ParkingLot(id,t,p.street,view.LotFacing(id,t));
+                    var lot=new ParkingLot(id,t,p.street,view.LotFacing(id,t),p);
                     parking+=lot.usable;
                     var point=sim.Geometry.Doorstep(id,p.street);
                     Require((point-lot.entrance).sqrMagnitude<.1f,"walk and parking entrance "+id);
-                    var floors=FloorPlan.Create(default,id,t,p.fit.yaw,20,t.kind==Kind.Homes);
+                    var floors=FloorPlan.Create(default,id,t,p.fit.yaw,20,t.kind==Kind.Homes,map:tiles);
+                    Require(p.Envelope(t)==null||floors.Surveyed!=null&&floors.Check()==null,"surveyed interior "+id);
                     Require(floors!=null&&Abs(floors.Yaw-p.fit.yaw)<.1f,"floor orientation "+id);
                 }
                 Debug.Log($"Metropolis irregular {booked.Length} outside, {inner.Length} inside, {total} m2 outside, {built} completed, {residents} residents, {parking} usable bays");
@@ -361,6 +362,40 @@ namespace Haven
                 yield return photo("CurveStreet");
                 Pose(Index(51,60),99,9,42,3);
                 yield return photo("CurveShops");
+                clock=17.5f;yield return photo("CurveDusk");
+                clock=22;yield return photo("CurveClosed");
+                clock=10.5f;
+                int store=-1,neighbor=-1;
+                foreach(var plot in parcels){
+                    var t=tiles[plot.address];
+                    if(t.kind!=Kind.Shops||!CardLot(plot.address)||t.build>0)continue;
+                    if(store<0)store=plot.address;
+                    else{neighbor=plot.address;break;}
+                }
+                if(store>=0&&neighbor>=0){
+                    hideUI=false;
+                    var savedTab=addressTab;
+                    compareLot=store;StreetCard(neighbor);addressTab=1;
+                    var left=SearchPosition(store);var right=SearchPosition(neighbor);
+                    var along=right-left;
+                    focus=goal=(left+right)*.5f;tilt=goalTilt=36;
+                    angle=goalAngle=Atan2(-along.z,along.x)*Rad2Deg;
+                    distance=goalDistance=Max(103,along.magnitude*2.65f);
+                    PlaceCamera();view.Rebuild(true);noticeEnd=0;
+                    yield return photo("CurveComparison");
+                    Require(ShowingCards&&compareLot==store&&selected==neighbor,"curved shop pair");
+                    Close();compareLot=-1;addressTab=savedTab;hideUI=true;
+                }
+                foreach(var lot in booked){
+                    var model=tiles[lot.address];
+                    if(model.level<1||model.build>0||lot.Envelope(model)==null)continue;
+                    InspectLot(lot.address);OpenPlan();
+                    if(tourPlan!=null){
+                        if(tourPlan.Floors>1)VisitRoom(tourPlan,1,tourPlan.Rooms.Length-1,false);
+                        yield return photo("BendInterior");EndPreview();
+                    }
+                    Close();break;
+                }
                 clock=20.3f;
                 Pose(Index(51,60),-23,18,106,5);
                 yield return photo("CurveEvening");

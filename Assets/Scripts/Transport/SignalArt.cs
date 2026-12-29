@@ -341,6 +341,8 @@ namespace Haven
                 Lamp phase=arm.Light(seconds);
                 var overhead=stop+dir*.03f+Vector3.up*HeadHeight;
                 Head(camera,overhead+right*(side*lane),rotation,1,phase);
+                if(arm.program!=null&&(arm.program.turns&(1<<arm.direction))!=0)
+                    Head(camera,overhead+right*(side*lane-.73f),rotation,.82f,arm.Movement(seconds,true));
                 if(dual)Head(camera,overhead-right*(side*lane),rotation,1,phase);
                 if(sq<165*165)Head(camera,foot+Vector3.up*3.05f-dir*.289f,rotation,.622f,phase);
                 if(arm.mapped)

@@ -5,7 +5,8 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        static readonly string[] TaxGroups={"Low income","Middle income","High income","Shops","Offices","Industry"};
+        static readonly string[] TaxGroups={"Low income","Middle income","High income","Basic shops","Basic offices","Basic industry","Adv. shops","Adv. offices","Adv. industry"};
+        static readonly int[] TaxOrder={0,1,2,3,6,4,7,5,8};
         bool draggingRepayment;
         int outlookMonths=3;
         int budgetRevision=-1,remainingPayroll,unfilledPosts;
@@ -58,6 +59,8 @@ namespace Haven
         void BudgetSheet(){
             var s=sim.Stats;
             var state=wallet;
+            if(showDepartments){DepartmentSheet();return;}
+            if(showAccounts){AccountsSheet();return;}
             float x=W-806,y=100;
             if(CityBarVisible)BudgetOutlook(x-357,y);
             Card(R(x,y,784,582));
@@ -80,19 +83,22 @@ namespace Haven
             Txt(R(a,y+86,180,26),"Tax rates",17,White,true);
             Txt(R(a+200,y+86,158,26),"Revenue / mo",13,Muted,true,2);
             var rates=state.Rates;
-            for(int i=0;i<6;i++){
-                float top=y+125+i*37;
-                int kind=i<3?2:i==5?4:3;
-                Icon(kind,a+11,top+14,17,i==4?Solid(0xc6acff):Palette(kind));
-                Txt(R(a+28,top,103,28),TaxGroups[i],14,White);
+            for(int j=0;j<TaxOrder.Length;j++){
+                int i=TaxOrder[j],sector=i>=6?i-3:i;
+                float top=y+112+j*29;
+                int kind=i<3?2:sector==5?4:sector==4?11:3;
+                Icon(kind,a+11,top+14,17,sector==4?Solid(0xc6acff):Palette(kind));
+                Txt(R(a+28,top,103,28),TaxGroups[i],13,White);
                 Txt(R(a+163,top,62,28),(rates[i]*.5f).ToString("0.#")+"%",14,Gold,true,1);
                 Txt(R(a+259,top,99,28),Money(s.Taxes[i]),14,Mint,true,2);
+                if(i>=3&&R(a,top,130,28).Contains(mouseUI))
+                    tip="Budget and standard use basic rates. Premium uses advanced. Open markets split both. Mixed shops follow the site.";
                 int delta=Button(R(a+133,top,29,28),"−")?-1:Button(R(a+226,top,29,28),"+")?1:0;
                 if(delta!=0 && rates[i]+delta is >=0 and <=40){
                     sim.SetTax(i,rates[i]+delta);RefreshMap();return;
                 }
             }
-            Txt(R(a,y+346,360,22),"Higher rates reduce local demand and happiness.",13,Muted);
+            if(R(a,y+111,358,262).Contains(mouseUI))tip="Advanced = premium. Unrestricted businesses split their tax base equally.";
             Fill(R(a,y+379,358,1),Line);
             Txt(R(a,y+391,160,28),"City loans",17,White,true);
             Txt(R(a+137,y+391,221,28),Money(state.Debt)+" owed",16,Gold,true,2);
@@ -131,15 +137,16 @@ namespace Haven
                 Txt(R(b,y+offset,203,24),name,14,Muted);
                 Txt(R(b+201,y+offset,136,24),(amount>0?"+":"")+Money(amount),14,amount>0?Mint:amount<0?Rose:White,true,2);
             }
-            Row(125,"Tax receipts",s.Taxes.Total);
+            Row(125,"Taxes incl. land",s.Taxes.Total+s.LandTax);
             Row(155,"Transit fares",s.BusRevenue+s.MetroRevenue+s.RailRevenue);
             Row(185,"Networks & services",-(s.Expenses-s.Policies-state.DebtService));
             Row(215,"Policies & housing aid",-s.Policies);
             Row(245,"Loan interest",-state.Interest);
             Row(275,"Principal repayment",-state.Principal);
             Fill(R(b,y+314,337,1),Line);
-            Txt(R(b,y+322,337,21),"Additional receipts this month",12,Muted);
-            Row(345,"Event tickets",state.gateReceipts);
+            if(Button(R(b,y+319,159,28),"Trends & reserves"))showAccounts=true;
+            if(Button(R(b+164,y+319,173,28),"Departments   ›"))showDepartments=true;
+            Row(349,"Event tickets this month",state.gateReceipts);
             Fill(R(b,y+379,337,1),Line);
             void Policy(int top,string name,string desc,int cost,ref bool funded){
                 var r=R(b-5,y+top,347,52);
@@ -164,7 +171,7 @@ namespace Haven
             Txt(R(x+24,y+91,410,24),"Outstanding debt   "+Money(wallet.Debt),15,Gold,true);
             if(Button(R(x+24,y+134,198,38),"Load save"))Open(Panel.Load);
             if(Button(R(x+234,y+134,198,38),"Restore autosave"))Open(Panel.Restore);
-            if(Button(R(x+24,y+183,408,38),"Choose a new city",true))Open(Panel.New);
+            if(PrimaryButton(R(x+24,y+183,408,38),"Choose a new city"))Open(Panel.New);
         }
     }
 }

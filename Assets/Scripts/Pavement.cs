@@ -47,7 +47,7 @@ namespace Haven
             }
             if(slot>=4)dir=-dir;
             yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-            pos+=Vector3.Cross(Vector3.up,dir)*(t.lanes!=0?7.31f:curve?6.48f:7.05f);
+            pos+=Vector3.Cross(Vector3.up,dir)*(t.lanes!=0?t.RoadWidth*.5f-.69f:curve?6.48f:7.05f);
             return true;
         }
         internal static bool Free(Tile[] map,int id,in Tile t,int slot){

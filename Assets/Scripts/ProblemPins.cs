@@ -32,6 +32,18 @@ namespace Haven
         void ReadAlerts(){
             if(!problemsDirty || midnightPending)return;
             sim.ReadProblems(problems, traffic.Parking.missedByAddress);
+            if(openIssues!=null&&remedyLot<0){
+                // Keep a list open across days but refresh the actual needs.
+                int same=-1;
+                for(int i=openIssues.members.Count-1;i>=0;i--){
+                    var (lot,issue,_)=openIssues.members[i];
+                    int gap=CardLot(lot)?RemainingAt(lot,issue):0;
+                    if(gap<=0){openIssues.members.RemoveAt(i);if(same>=0)same--;continue;}
+                    openIssues.members[i]=(lot,issue,gap);
+                    if(lot==selected&&i==issueIndex)same=i;
+                }
+                if(same<0)openIssues=null;else issueIndex=same;
+            }
             problemsDirty=false;
         }
 
@@ -41,7 +53,7 @@ namespace Haven
                 ResponseOptions();return;
             }
             if(openIssues!=null){
-                if(problemsDirty||openIssues.members[issueIndex].lot!=selected||panel!=Panel.Inspect)openIssues=null;
+                if(openIssues.members[issueIndex].lot!=selected||panel!=Panel.Inspect)openIssues=null;
                 else{
                     if(detail<0&&profile==ProfilePage.Summary)IssueList();
                     return;
@@ -152,7 +164,13 @@ namespace Haven
             const float x=39;
             float y=122;
             LotCard(R(x-17,y-16,385,234+rows*38));
-            Txt(R(x,y,290,26),count==1?"Building alert":$"Nearby alerts   ·   {start+1}–{start+rows} of {count}",17,White,true);
+            Txt(R(x,y,224,26),count==1?"Building alert":$"Nearby alerts   ·   {start+1}–{start+rows} of {count}",17,White,true);
+            var active=group.members[issueIndex];
+            bool tracked=journal.Exists(c=>!c.closed&&c.issue==active.issue&&System.Array.IndexOf(c.lots,active.lot)>=0);
+            if(Button(R(x+229,y-5,80,34),tracked?"Tracked":"Track",tracked)){
+                if(tracked){Open(Panel.Goals);reportTab=1;showJournal=true;return;}
+                FollowAlert(active.lot,active.issue);
+            }
             if(Sym(R(x+316,y-5,34,34),24,"Dismiss alert list")){openIssues=null;return;}
             y+=37;
             for(int i=start;i<start+rows;i++,y+=38){
@@ -178,7 +196,7 @@ namespace Haven
             }else if(current.issue>=BuildingIssue.Waste){
                 Kind kind=(Kind)((int)Kind.Waste+(current.issue-BuildingIssue.Waste));
                 if(Button(R(x,y+70,169,35),"Coverage map")){ShowCoverage(kind);return;}
-                if(Button(R(x+177,y+70,174,35),"Compare fixes",true)){CompareResponse(selected,kind);return;}
+                if(PrimaryButton(R(x+177,y+70,174,35),"Compare fixes")){CompareResponse(selected,kind);return;}
             }else if(current.issue==BuildingIssue.Parking){
                 if(Button(R(x,y+70,351,35),"Choose public parking"))PickTool(12);
             }else if(Button(R(x,y+70,351,35),"Open building facts"))profile=ProfilePage.Facts;

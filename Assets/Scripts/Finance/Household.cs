@@ -10,10 +10,13 @@ namespace Haven
         public int Income, Tax, Housing, Essentials, Transport, Aid;
         public int Savings, Debt, Arrears, Price, Rent;
         public int PriorAssets;
+        public int Earnings;
+        public EarningsHistory Trend;
         public byte AssetHistory;
         public int NetAssets=>Savings+Equity-Arrears;
         public int Mortgage, Principal, Interest, Fees, Burden, Stress;
         internal int Lead, Second;
+        public int FixedMembers,ExtraUnits;
         internal byte Tenure;
         public byte Missed, MonthsLeft;
         public int AgreedRent;
@@ -25,7 +28,7 @@ namespace Haven
         public int DownPayment => Price/10;
         public int PurchasePayment => Payment(Price-DownPayment);
         public int ExtraPayment => Unity.Mathematics.math.min(1000,Debt);
-        internal static int Payment(int principal) => (principal*525+99999)/100000;
+        internal static int Payment(int principal) => (int)(((long)principal*525+99999)/100000);
         public int NetIncome => Income - Tax;
         public int Balance => NetIncome + Aid - Housing - Essentials - Transport;
         public int Equity => Owner ? Price - Debt : 0;
@@ -33,7 +36,8 @@ namespace Haven
 
     public struct PropertyQuote
     {
-        public int Price, Rent, Change, Units, Households, Area, Stress;
+        public int MarketPressure;
+        public int Price, Rent, Change, Units, ExtraUnits, Households, Area, Stress;
         internal int Start, Anchor, Baseline, Prior, Form;
         public int OpeningRent, RentGrowth, Displaced;
         public bool Gentrifying => RentGrowth >= 10 && OpeningRent>0 && Form%8<=2;
@@ -56,20 +60,22 @@ namespace Haven
         public int Id, Home, FirstSlot, Lead, Second, Savings, Debt, Arrears, Mortgage;
         public byte Tenure;
         // Compact optional extension. Legacy accounts have no lease lock or missed bills.
-        public int Terms,PriorAssets;
+        public int Terms,PriorAssets,FixedMembers,ExtraUnits;
+        public EarningsHistory Trend;
         public byte AssetHistory;
         internal HouseholdRecord(Household h)
         {
-            Id=h.Id; Home=h.Home; FirstSlot=h.FirstSlot; Lead=h.Lead; Second=h.Second;
+            Id=h.Id; Home=h.Home; FixedMembers=h.FixedMembers; ExtraUnits=h.ExtraUnits; FirstSlot=h.FirstSlot; Lead=h.Lead; Second=h.Second;
             Savings=h.Savings; Debt=h.Debt; Arrears=h.Arrears; Mortgage=h.Mortgage; Tenure=h.Tenure;
+            Trend=h.Trend;
             PriorAssets=h.PriorAssets; AssetHistory=h.AssetHistory;
             Terms=(h.AgreedRent<<8)|(h.MonthsLeft<<4)|h.Missed;
         }
 
         internal Household Restore() => new Household {
-            Id=Id, Home=Home, FirstSlot=FirstSlot, Lead=Lead, Second=Second,
+            Id=Id, Home=Home, FixedMembers=FixedMembers, ExtraUnits=ExtraUnits, FirstSlot=FirstSlot, Lead=Lead, Second=Second,
             Savings=Savings, Debt=Debt, Arrears=Arrears, Mortgage=Mortgage, Tenure=Tenure,
-            PriorAssets=PriorAssets,AssetHistory=AssetHistory,
+            PriorAssets=PriorAssets,AssetHistory=AssetHistory,Trend=Trend,
             AgreedRent=Terms>>8, MonthsLeft=(byte)((Terms>>4)&15), Missed=(byte)(Terms&15)
         };
     }

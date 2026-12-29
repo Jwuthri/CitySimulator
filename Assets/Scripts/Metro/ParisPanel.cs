@@ -57,7 +57,7 @@ namespace Haven
             bool ter=parisPage==routes.Length;
             Card(R(x,y,351,582));
             Icon(38,x+33,y+31,26,Mint);
-            if(Button(R(x+55,y+12,225,37),"Greater Paris  /  Regional map",true)){ShowRegion(parisPage);return;}
+            if(Button(R(x+55,y+12,225,37),"Greater Paris  /  Regional map")){ShowRegion(parisPage);return;}
             if(Sym(R(x+299,y+12,38,38),24,"Close")){Close();return;}
             x+=18;y+=59;
             int tab=ter?3:Array.FindIndex(ParisKinds,k=>routes[parisPage].name.StartsWith(k));
@@ -121,8 +121,8 @@ namespace Haven
             if(live){
                 var l=metro.Lines[railIndex];
                 Txt(R(x,y+28,170,33),l.Broken?"Street missing":$"{l.Fleet} trains   ·   {l.Headway} min",14,l.Broken?Rose:Mint,true);
-                if(l.Active&&Button(R(x+169,y+28,145,33),"Watch boarding",true))WatchLine(Passengers.M+railIndex);
-            }else if(Button(R(x,y+28,314,33),$"{sim.Region.lines[parisPage].boardings:N0} boardings   /   Open map",true))ShowRegion(parisPage);
+                if(l.Active&&PrimaryButton(R(x+169,y+28,145,33),"Watch boarding"))WatchLine(Passengers.M+railIndex);
+            }else if(PrimaryButton(R(x,y+28,314,33),$"{sim.Region.lines[parisPage].boardings:N0} boardings   /   Open map"))ShowRegion(parisPage);
         }
 
         void ParisDepartures(float x,float y,ParisRail data){
@@ -155,7 +155,7 @@ namespace Haven
             Txt(R(x,y+341,314,22),"Select a train to track it    /    +1 tomorrow",13,Muted);
             var platform=data.Platform(a);
             if(platform!=null){
-                if(Button(R(x,y+370,145,33),"Find platform",true)){
+                if(Button(R(x,y+370,145,33),"Find platform")){
                     goal=platform.train.Berth+Vector3.up*3;goalDistance=149;goalTilt=48;
                 }
             }else if(Button(R(x,y+370,145,33),"Open station"))ShowDeparture(station);

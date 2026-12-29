@@ -235,6 +235,7 @@ namespace Haven
             float width=p.fit.Width,depth=p.fit.Depth;
             bool Hits(Rect r)=>Box(u,v,r.center.x,r.center.y,r.width*.5f+radius,r.height*.5f+radius);
             if(Catalog.ForSale(t))return Box(u,v,p.painted?p.FrontX:0,4-depth*.5f,3.6f+radius,.2f+radius);
+            if(p.Envelope(t) is BlockEnvelope block)return block.Hits(new Vector2(u.x,u.z),new Vector2(v.x,v.z),radius);
             for(int i=0;i<t.wings.Count;i++)if(Hits(t.wings[i].Rect(width,depth)))return true;
             var extra=new SitePatches(t.wings.site,width,depth);
             while(extra.Next(SiteUse.Building,out var r))if(Hits(r))return true;
@@ -246,7 +247,7 @@ namespace Haven
             int z1=Min(15,CeilToInt((Max(u.z,v.z)+radius+.17f)/dz+7.5f));
             for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)
                 if(p.Editable(x,z)&&t.wings.site[x,z]==SiteUse.Grass&&t.wings.Owner(x,z)<0&&
-                    (Lot.YardTree(seed,x,z,dx,dz)||Lot.GardenTree(t.wings,seed,x,z,dx,dz))&&
+                    Lot.HasTree(t.wings,seed,x,z,dx,dz,true)&&
                     Box(u,v,(x-7.5f)*dx,(z-7.5f)*dz,radius+.17f,radius+.17f))return true;
             var door=t.wings.Entrance(width,depth);
             return Box(u,v,door.center.x,door.yMin-.25f,Min(2.15f,door.width*.35f)+radius,.26f+radius);

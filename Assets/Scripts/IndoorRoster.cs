@@ -45,6 +45,7 @@ namespace Haven
             return -1;
         }
 
+        float RosterBottom=>CityBarVisible?BarTop:H;
         bool NeighborSheet()
         {
             if(wingPose.Concourse||neighborFloor<0||floorStudio==null)return false;
@@ -63,7 +64,7 @@ namespace Haven
             bool profile=active>=0;
             float x=22,wide=316;
             float height=profile?271:neighborList&&people>0?105+rows*55+(pages>1?42:0):87;
-            float y=H-23-height;
+            float y=RosterBottom-23-height;
             var card=R(x,y,wide,height);
             Card(card);
             bool inside=card.Contains(mouseUI);
@@ -72,7 +73,7 @@ namespace Haven
             if(near>=0){
                 var person=neighbors[near].Person;
                 neighborHighlight=person.Id;
-                if(Action(R(mouseUI.x-2,mouseUI.y-2,4,4),GuestName(person)+(ParisIndoor?"":"   ·   "+person.Happiness+"% happy"))){
+                if(Action(R(mouseUI.x-2,mouseUI.y-2,4,4),GuestName(person)+"   ·   "+person.Happiness+"% happy")){
                     neighborPick=person.Id;return true;
                 }
             }
@@ -87,12 +88,10 @@ namespace Haven
                 int other=viewer<0?-1:NeighborIndex(neighbors[viewer].Partner);
                 string activity=other<0?ParisIndoor?(parisRoom==resident.Home?"Home":sim.Region.people[slot].Destination):ActivityAt(resident):neighbors[viewer].Speaking?"Speaking":"Listening";
                 Txt(R(x+18,y+85,280,24),tourPlan.Label(neighborFloor,room)+"   ·   "+activity,14,Mint,true);
-                Txt(R(x+18,y+113,184,22),ParisIndoor?"Health":"Happiness",14,Muted);
-                Txt(R(x+188,y+113,110,22),(ParisIndoor?resident.Health:resident.Happiness)+"%",15,ParisIndoor?Mint:MoodColor(resident.Happiness),true,2);
-                if(ParisIndoor){
-                    Txt(R(x+18,y+140,280,22),ParisShort(sim.Region.hubs[sim.Region.places[resident.Home].hub].name,31),14,White,true);
-                }else if(other>=0){
-                    var tie=sim.Relation(resident.Id,neighbors[other].Person.Id);
+                Txt(R(x+18,y+113,184,22),"Happiness",14,Muted);
+                Txt(R(x+188,y+113,110,22),resident.Happiness+"%",15,ParisIndoor?Mint:MoodColor(resident.Happiness),true,2);
+                if(other>=0){
+                    var tie=ParisIndoor?sim.Region.Relation(slot,neighbors[other].Slot):sim.Relation(resident.Id,neighbors[other].Person.Id);
                     Txt(R(x+18,y+140,110,22),"Relationship",14,Muted);
                     Txt(R(x+125,y+140,173,22),tie.Other>0?tie.Label+"  ·  "+tie.Score:"First meeting",14,tie.Partner?Gold:Mint,true,2);
                 }else{
@@ -110,7 +109,7 @@ namespace Haven
                 }
                 y+=43;
                 if(Button(R(x+17,y+174,136,38),ParisIndoor?"Map":"Profile"))return SwitchNeighbor(resident,slot,false);
-                if(Button(R(x+163,y+174,136,38),"Follow",true))return SwitchNeighbor(resident,slot,true);
+                if(PrimaryButton(R(x+163,y+174,136,38),"Follow"))return SwitchNeighbor(resident,slot,true);
                 return false;
             }
             string heading=tourHasPerson?"Others here":"On this floor";
@@ -129,13 +128,13 @@ namespace Haven
                 var row=R(x+13,y,290,50);
                 bool over=row.Contains(mouseUI);
                 if(over)neighborHighlight=guest.Id;
-                Fill(row,over?Solid(0x355467):Soft,9);
+                ListRow(row);
                 Portrait(x+20,y+5,40,StreetActor.Look(guest));
                 Txt(R(x+71,y+4,168,22),GuestName(guest),14,White,true);
                 int visitor=NeighborIndex(e.Id);
                 bool chatting=visitor>=0&&neighbors[visitor].Partner>0;
                 Txt(R(x+71,y+26,208,18),tourPlan.Label(neighborFloor,e.Room)+(chatting?"  ·  Chatting":""),12,chatting?Mint:Muted);
-                Txt(R(x+237,y+12,54,26),(ParisIndoor?guest.Health:guest.Happiness)+"%",14,ParisIndoor?Mint:MoodColor(guest.Happiness),true,2);
+                Txt(R(x+237,y+12,54,26),guest.Happiness+"%",14,ParisIndoor?Mint:MoodColor(guest.Happiness),true,2);
                 if(Action(row)){neighborPick=guest.Id;return true;}
             }
             if(pages>1){

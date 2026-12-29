@@ -4,7 +4,7 @@ namespace Haven
 {
     // Values are percentages. The same lookup drives permits, growth and the HUD.
     [System.Serializable]
-    public struct ZoneDemand
+    public partial struct ZoneDemand
     {
         public int3 Homes;
         public int2 Shops, Offices, Industry;
@@ -54,24 +54,34 @@ namespace Haven
             int change=math.max(0,20-rate)-math.max(0,rate-20)*5/2;
             return math.clamp((int)math.min(100f,pressure)+change,0,100);
         }
+        const float WorkforceShare=.6f,OutsideJobs=48;
+        const float RetailRatio=.26f,OfficeRatio=.14f,IndustryRatio=.38f;
+        const float OutsideRetail=20,OutsideOffices=16,OutsideIndustry=38;
+        // Aggregate the model's demand before taxes, response curves or
+        // percentage clamps. The halves of each commercial market sum to one.
+        internal static int4 SupplyTarget(int residents,int jobs)=>new int4(
+            (int)math.round((jobs+OutsideJobs)/WorkforceShare),
+            (int)math.round(residents*RetailRatio+OutsideRetail),
+            (int)math.round(residents*OfficeRatio+OutsideOffices),
+            (int)math.round(residents*IndustryRatio+OutsideIndustry));
         int Housing(float people,int rate){
-            float workers=people*3*.6f;
-            return AfterTax(50+90*(Jobs+48-workers)/(115+workers),rate);
+            float workers=people*3*WorkforceShare;
+            return AfterTax(50+90*(Jobs+OutsideJobs-workers)/(115+workers),rate);
         }
         // Each segment competes only with its own supply. Normalize each half
         // to the former city scale and retain a small outside market for new towns.
-        int2 BusinessDemand(int jobs,float advanced,int rate,float target,float external,float baseSize,float local,float response){
+        int2 BusinessDemand(int jobs,float advanced,int rate,int highRate,float target,float external,float baseSize,float local,float response){
             float mix=(residents.z-residents.x)*.5f;
             float2 people=new float2(Population-mix,Population+mix);
             float2 supply=2*new float2(jobs-advanced,advanced);
             float2 demand=44+response*(people*target+external-supply)/(baseSize+supply+people*local);
-            return new int2(AfterTax(demand.x,rate),AfterTax(demand.y,rate));
+            return new int2(AfterTax(demand.x,rate),AfterTax(demand.y,highRate));
         }
         public ZoneDemand Measure(TaxBands rates)=>new ZoneDemand{
             Homes=new int3(Housing(residents.x,rates.Low),Housing(residents.y,rates.Middle),Housing(residents.z,rates.High)),
-            Shops=BusinessDemand(Shops,advancedShops,rates.Shops,.26f,20,35,.11f,100),
-            Offices=BusinessDemand(Offices,advancedOffices,rates.Offices,.14f,16,40,.16f,55),
-            Industry=BusinessDemand(Industry,advancedIndustry,rates.Industry,.38f,38,60,.16f,100)
+            Shops=BusinessDemand(Shops,advancedShops,rates.Shops,rates.AdvancedShops,RetailRatio,OutsideRetail,35,.11f,100),
+            Offices=BusinessDemand(Offices,advancedOffices,rates.Offices,rates.AdvancedOffices,OfficeRatio,OutsideOffices,40,.16f,55),
+            Industry=BusinessDemand(Industry,advancedIndustry,rates.Industry,rates.AdvancedIndustry,IndustryRatio,OutsideIndustry,60,.16f,100)
         };
     }
 }

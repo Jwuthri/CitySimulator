@@ -6,7 +6,7 @@ namespace Haven
 {
     // Direction bits run clockwise, north (positive z) first. The traffic graph
     // and mesh generator share these links so junctions agree with vehicle paths.
-    public static class Streets
+    public static partial class Streets
     {
         internal const float Surface = .075f;
         const float Edge = 3.6f;
@@ -200,6 +200,7 @@ namespace Haven
         {
             int mask = Links(map,x,z);
             ref Tile tile=ref map[Grid.Index(x,z)];
+            if(tile.roundabout){Circle(g,map,Grid.Index(x,z),mask);return;}
             if(Curves.Curved(tile))
             {
                 Curves.Draw(g,map,Grid.Index(x,z),mask);
@@ -220,10 +221,17 @@ namespace Haven
             else
             {
                 // Pale pedestrian apron continues to each building's plot.
-                g.Box(0,-.015f,0,16,.14f,16,Pavement);
+                if(tile.corridor!=0&&(mask&~(5<<(tile.turns&1)))==0){
+                    g.yaw=(tile.turns&1)*90;
+                    g.Box(0,-.015f,0,tile.RoadWidth,.14f,16,Pavement);
+                    g.yaw=yaw;
+                }else g.Box(0,-.015f,0,16,.14f,16,Pavement);
             }
 
-            if(tile.lanes!=0&&tile.Median==0){
+            bool wideMouth=false;
+            if(crossing&&!bridge&&!tile.mapped&&tile.design!=Catalog.Pedestrian)
+                for(int q=0;q<4;q++)if((mask&(1<<q))!=0&&map[Junction.Neighbour(Grid.Index(x,z),q)].lanes!=0)wideMouth=true;
+            if((tile.lanes!=0||wideMouth)&&tile.Median==0){
                 Curves.LaneStreet(g,map,Grid.Index(x,z),mask,drives);
                 g.yaw=yaw;return;
             }
@@ -324,7 +332,7 @@ namespace Haven
                     }
                     if (!g.low)
                     {
-                        if(forward && right) Fillet(g);
+                        if(forward && right) Fillet(g,crossing&&!bridge&&!CycleTracks.Active(tile));
                         else
                         {
                             if(!right) g.Box(Edge+.12f,.111f,forward?4:Edge*.5f,.24f,.142f,forward?8:Edge,Curb);
@@ -352,7 +360,7 @@ namespace Haven
 
         // A segmented quarter-circle carries the kerb around a corner. The
         // asphalt fan meets the two rectangular arms without overlapping them.
-        static void Fillet(Geo g)
+        static void Fillet(Geo g,bool accessible=false)
         {
             const float radius=1.75f;
             const float c=Edge+radius;
@@ -371,6 +379,19 @@ namespace Haven
                 g.Quad(a+lift,b+lift,t+lift,p+lift,Curb);
                 g.Quad(b,t,t+lift,b+lift,Curb);
                 a=p; b=t;
+            }
+            if(accessible){
+                // Dropped kerbs meet the stripe ends on both sides of the corner.
+                float yaw=g.yaw;
+                for(int axis=0;axis<2;axis++){
+                    g.yaw=yaw+axis*90;
+                    float z=axis==0?6.28f:-6.28f;
+                    g.Box(Edge+.12f,.066f,z,.24f,.03f,1.91f,Curb);
+                    Flat(g,Edge+.24f,z-.87f,Edge+.82f,z+.87f,.083f,C(0xc29b54));
+                    for(int j=-4;j<=4;j++)Flat(g,Edge+.285f,z+j*.185f-.025f,Edge+.78f,z+j*.185f+.025f,.089f,C(0xe5c481));
+                    g.Box(Edge+.12f,.111f,axis==0?7.62f:-7.62f,.24f,.142f,.76f,Curb);
+                }
+                g.yaw=yaw;return;
             }
             float length=8-c;
             g.Box(Edge+.12f,.111f,8-.5f*length,.24f,.142f,length,Curb);
@@ -427,6 +448,12 @@ namespace Haven
                 g.yaw=yaw+s*180;
                 uint k=props.key;
                 float offset=props.offset;
+                if(!g.low&&props.bed){
+                    for(int side=-1;side<=1;side+=2){
+                        g.Box(6.86f+side*.887f,.104f,offset,.08f,.095f,4.71f,Metal);
+                        g.Box(6.86f,.104f,offset+side*2.32f,1.77f,.095f,.08f,Metal);
+                    }
+                }
                 if(props.bed)
                 {
                     Flat(g,5.99f,offset-2.36f,7.78f,offset+2.36f,.073f,C(0x91b764));
@@ -436,12 +463,17 @@ namespace Haven
                 var at=new Vector3(6.64f,.055f,-offset);
                 if(edge>=Benches&&(props.bench||props.planter))StreetItem(g,edge,at,k);
                 else if(props.bench)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);
+                else if(props.planter&&(k>>13)%5==0)NewsStand(g,at,k);
                 else if(props.planter&&(k>>12)%3==0)CycleStand(g,at);
                 else if(props.planter&&(k>>12)%3==1)SortingBins(g,at);
                 else if(props.planter){
                     g.Box(at+Vector3.up*.2f,new Vector3(.91f,.4f,2.26f),Metal);
                     g.Box(at+Vector3.up*.405f,new Vector3(.97f,.06f,2.32f),C(0x515953));
                     MappedArt.HedgeRow(g,at+Vector3.up*.435f,.83f,.62f,2.17f,k);
+                }
+                if((k&7)==1){
+                    Flat(g,3.19f,-.58f,3.56f,.58f,Surface+.008f,Metal);
+                    for(int v=-3;v<=3;v++)Flat(g,3.21f,v*.14f-.024f,3.54f,v*.14f+.024f,Surface+.012f,C(0x1f272d));
                 }
                 if(props.lamp)Light(g,4.14f,-offset);
                 else if(props.hydrant)MappedArt.Hydrant(g,new Vector3(4.14f,.055f,-offset),Vector3.forward);
@@ -462,6 +494,22 @@ namespace Haven
             }
         }
         // The pavement mask already reserves this strip for pedestrians and cars.
+        static void NewsStand(Geo g,Vector3 p,uint key){
+            var green=C(0x254b47);var paper=C(0xf4e7c8);
+            g.Box(p+Vector3.up*.93f,new Vector3(.81f,1.86f,1.82f),green);
+            g.Box(p+Vector3.up*1.96f,new Vector3(.93f,.19f,2.11f),C(0x345e56));
+            g.Box(p+new Vector3(-.414f,1.14f,0),new Vector3(.03f,1.03f,1.66f),Metal);
+            for(int shelf=0;shelf<2;shelf++){
+                for(int j=-2;j<=2;j++){
+                    var at=p+new Vector3(-.431f,.91f+shelf*.49f,j*.301f);
+                    var tint=(key+j+shelf)%3==0?C(0xa33d31):C(0x456486);
+                    g.Box(at,new Vector3(.035f,.414f,.274f),paper);
+                    g.Box(at+new Vector3(-.022f,.139f,0),new Vector3(.015f,.061f,.239f),tint);
+                    g.Box(at+new Vector3(-.022f,-.043f,0),new Vector3(.014f,.178f,.215f),tint);
+                }
+            }
+            g.Box(p+new Vector3(-.39f,.661f,0),new Vector3(.161f,.067f,1.81f),green);
+        }
         static void CycleStand(Geo g,Vector3 p)
         {
             for(int i=-1;i<=1;i++){

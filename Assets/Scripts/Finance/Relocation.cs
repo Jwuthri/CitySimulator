@@ -25,7 +25,7 @@ namespace Haven
             if(tile.group!=map[h.Home].group && h.Workers!=0)return false;
             int capacity=Catalog.Capacity(tile);
             var q=propertyQuotes[lot];
-            if(q.Rent<=0 || q.Households>=q.Units || capacity-tile.people<h.Members)return false;
+            if(q.Rent<=0 || q.Households+q.ExtraUnits>=q.Units || capacity-tile.people<h.Members)return false;
             int width=HousingJob.UnitSize(lot,tile);
             if(h.Members>width)return false;
             int tail=tile.people%width;
@@ -78,7 +78,8 @@ namespace Haven
             int old=h.Home,lot=offer.Destination,n=h.Members;
             var origin=propertyQuotes[old];
             var target=propertyQuotes[lot];
-            int source=origin.Start+h.FirstSlot/HousingJob.UnitSize(old,map[old]);
+            int source=origin.Start;
+            while(source<origin.Start+origin.Households&&households[source].FirstSlot!=h.FirstSlot)source++;
             if(source>=ledgerCount || households[source].Id!=h.Id)return false;
             int from=sites[old].Start+h.FirstSlot,to=sites[lot].Start+offer.InsertSlot;
             int insert=target.Start+offer.InsertUnit;
@@ -102,9 +103,10 @@ namespace Haven
                 insert--;
             }else accounts.Slice(insert,source-insert).CopyTo(accounts.Slice(insert+1));
 
+            h.Trend=default;
             h.Home=lot;h.FirstSlot=offer.InsertSlot;
             h.Savings=offer.Cash;h.Arrears=offer.Arrears;
-            h.Tenure=h.Missed=0;h.Debt=h.Mortgage=0;
+            h.Tenure=h.Missed=0;h.Debt=h.Mortgage=h.ExtraUnits=0;
             h.AgreedRent=offer.Rent;h.MonthsLeft=12;
             accounts[insert]=h;
             Tiles[old].people-=n;Tiles[lot].people+=n;

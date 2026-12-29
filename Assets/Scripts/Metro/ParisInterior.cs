@@ -5,7 +5,7 @@ namespace Haven
 {
     internal sealed partial class FloorPlan
     {
-        internal static FloorPlan Regional(ParisRegion region,int id,Citizen c,bool home){
+        internal static FloorPlan Regional(ParisRegion region,int id,Citizen c,bool home,int family){
             var a=region.places[id];var t=region.Building(id);
             var p=new FloorPlan{Lot=id,Kind=a.kind,Home=home,Origin=a.point,seed=(int)a.key,
                 zoneLevel=t.level,design=t.design,income=t.income,Mixed=Catalog.Mixed(t)};
@@ -19,8 +19,8 @@ namespace Haven
                 p.Mapped=p.Schematic=true;
                 p.Plate(shell.width,shell.depth,0,0,levels,shell.height/levels);
             }
-            p.Layout(c,c.Id);
-            return p.Assigned(c);
+            p.Layout(c,home?family:c.Id);
+            return p.Assigned(c,family);
         }
     }
     internal sealed partial class ParisRegion
@@ -33,9 +33,13 @@ namespace Haven
         }
         internal Citizen Occupant(int n){
             ref var r=ref people[n];
-            var c=new Citizen{Id=r.name,Home=r.home,Work=r.Employed?r.work:-1,Age=r.age,
-                Employer=r.Employed?places[r.work].kind:Kind.Empty,Health=r.health,IncomeTier=r.Employed?2:1,
-                School=!r.Adult&&r.age<18?r.work:-1,Park=r.visit==Kind.Park?r.work:-1};
+            var c=EconomicPerson(n,Building(r.home));
+            if(places[r.home].Central&&sim.TryCitizen(r.name,out var local))return local;
+            c.SocialMood=MoodJob.Bonus(contacts[n],bonds);
+            c.Leisure=Connected(r.home,Kind.Park)>=0?85:52;
+            int stress=HouseholdAt(n,out var h)?h.Stress:0;
+            c.LocalMood=(byte)Clamp(areas[places[r.home].hub].wellbeing-stress/8,0,100);
+            c.Happiness=c.MoodScore;
             if(cases.TryGetValue(n,out var v)){c.Visit=v;c.ClinicAddress=r.work+1;}
             return c;
         }
@@ -55,7 +59,7 @@ namespace Haven
             var c=g.Occupant(followPerson);
             var a=g.places[place];
             bool home=place==c.Home;
-            tourPlan=a.Central?PlanAt(c,(int)(-1-a.key),home):FloorPlan.Regional(g,place,c,home);
+            tourPlan=a.Central?PlanAt(c,(int)(-1-a.key),home):FloorPlan.Regional(g,place,c,home,home?g.FamilyKey(followPerson):0);
             tourOwner=c.Id;tourHasPerson=true;tourVisit=IndoorVisit.Browse;
             PlayRoute(WingJourney.Street(tourPlan,true,tourPlan.TargetFloor>=2));
             guestMinute=-1;
@@ -69,9 +73,10 @@ namespace Haven
             void Add(int n){
                 if(n==followPerson||g.Inside(n,ParisTime)!=parisRoom)return;
                 var person=g.Occupant(n);
-                var p=tourPlan.Assigned(person);
+                int key=person.Home==parisRoom?g.FamilyKey(n):0;
+                var p=tourPlan.Assigned(person,key);
                 if(p.WingIndex!=tourPlan.WingIndex)return;
-                p.AddressFor(person,person.Id,out int level,out int room);
+                p.AddressFor(person,key!=0?key:person.Id,out int level,out int room);
                 if(level==floor)floorGuests.Add(new AddressEntry{Index=n,Id=person.Id,Room=room,Floor=floor});
             }
             if(place.Central){

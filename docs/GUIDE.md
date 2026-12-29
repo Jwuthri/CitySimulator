@@ -1,12 +1,16 @@
 # Tidehaven player guide
 
+See [Port Azure city decisions](PORT-AZURE-DECISIONS.md) for budget trends, zoning codes, road widths, junction timing and bus fares.
+
+See [Parks, junctions and water](CIVIL-WORKS.md) for traced boundaries, lane connectors, mini roundabouts, terrain brushes and water flow.
+
 See [Planning in Tidehaven](PLANNING-HUD.md) for alert comparisons, maps, zoning forecasts and architecture. You can also [edit individual lanes](PLANNING-HUD.md#build-an-asymmetric-street), [place one item on a sidewalk](PLANNING-HUD.md#place-one-item) and [check the last 30 days of transit service](PLANNING-HUD.md#read-the-transit-history).
 
 Everything you can do in the game, in detail. For an overview, setup and credits, see the [README](../README.md).
 
 For the development build, see [Port Azure streets and city controls](PORT-AZURE.md). It covers the compact HUD, building styles, road-following lots and version 8 saves.
 
-The packaged release is **Build → Fusion-0.19.3 → Tidehaven.app** on the machine that built it. A local build writes to **Build → Fusion-Master → Tidehaven.app**. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
+Open **Build → Fusion-Master → Tidehaven.app** or run `./Tools/mac.sh play` to update and launch the game. You start in Port Azure. **Space** pauses the game and **F1** opens the in-game guide.
 
 ## Contents
 
@@ -17,7 +21,7 @@ The packaged release is **Build → Fusion-0.19.3 → Tidehaven.app** on the mac
 - **[Transit](#transit)** · [Run trains and buses](#run-trains-and-buses) · [Watch someone take a trip](#watch-someone-take-a-trip) · [Follow a connection](#follow-a-connection) · [Take three rides with the same person](#take-three-rides-with-the-same-person) · [Visit a room or ride inside](#visit-a-room-or-ride-inside)
 - **[Streets and parking](#streets-and-parking)** · [Watch the street](#watch-the-street) · [Watch rush hour](#watch-rush-hour) · [Watch a junction](#watch-a-junction) · [Watch a driver park](#watch-a-driver-park)
 - **[Economy and services](#economy-and-services)** · [How the economy works](#how-the-economy-works) · [Workforce and efficiency](#workforce-and-efficiency) · [Inspect staff and patient visits](#inspect-staff-and-patient-visits)
-- **[Events and scenery](#events-and-scenery)** · [Match days and events](#match-days-and-events) · [Spring in Paris](#spring-in-paris) · [Citywide planting](#citywide-planting)
+- **[Events and scenery](#events-and-scenery)** · [Match days and events](#match-days-and-events) · [Street names and photo buildings](#street-names-and-photo-buildings) · [Spring in Paris](#spring-in-paris) · [Citywide planting](#citywide-planting)
 - **[Under the hood](#under-the-hood)** · [How it works](#how-it-works) · [Accelerated days](#accelerated-days) · [Project and tests](#project-and-tests) · [Headless experiments](#headless-experiments)
 
 ## Getting started
@@ -245,6 +249,8 @@ Each resident has an ID, a home, a daily schedule and a household account. The s
 3. Watch the time at the top of the screen. Compare the resident's destination, travel mode and journey time with the routine. Pan to leave the follow camera. Use **Space** to pause.
 4. Toggle **Fast days** when you want to see construction and growth over several dates. Switch it off to follow individual trips. The city advances at midnight. Households settle bills every 30 game days.
 
+**Check a one-way commute.** A driver needs a way to reach work and get home. If a one-way street or pedestrian zone cuts off one direction, commuters can walk or take transit. Add a connecting road to give them a way back. The profile shows separate outbound and return times when the game has both routes and their durations differ. Large networks can use a single estimate for both trips.
+
 **N** changes the lighting. Under **Esc**, switch **Fixed lighting** to **Sun follows clock** to synchronize daylight with local time. At the default day length in city view, one real second advances the clock by one game minute. Click the clock or open **Esc → Day length at 1×** to choose 4, 12, 24 or 48 real minutes per game day. The default is **24 min**. Your choice is remembered on this Mac and turns off **Fast days**. **Fast days** advances one day per second at 1×. Inspecting a traveler slows the clock for close-ups.
 
 ### Meet friends and follow a day out
@@ -274,11 +280,17 @@ The game saves shared connections once per pair. Earlier saves can start with ac
 
 ### Inspect a building and its services
 
+With the **Compact HUD**, click a building to open its floating card. **Pin** one address and click a second to compare them. Select **Activity** for staff and deliveries or **Access** for nearby transit. Choose **Details** for the full inspector described below. [Street inspections and alert history](STREET-SURVEY.md) covers the new maps and supply view.
+
 Press **0**, then click a building. The outline marks the selected structure. Each row with a chevron opens a related view. Click **Filled jobs** or **Worker happiness** to browse individual workers. Select **Design** or **Level / potential** for building details. **Traffic**, **Land value** and **Pollution** open local maps.
 
 Click **Road**, **Power**, **Water**, **Park**, **School** or **Clinic** to check that address. The view marks the lot in turquoise and an available facility in gold. Utilities share supply across a network, so the panel shows its total load and the nearest contributing plant. Imported districts may receive supply from off the map. When a service is missing, use the construction button to open the corresponding tool. **Back to lot** restores the previous view.
 
 ### Explore a building
+
+On a generated block, look for **Surveyed** beside the floor count. Compare the [ground floor](images/inside-CourtInterior.jpg) with the [upper storey](images/inside-CourtUpper.jpg). The courtyard remains open on both levels. A driveway can pass below upstairs rooms, so the number of selectable rooms can change between floors. The [street-facing wall on a bend](images/inside-BendInterior.jpg) follows the building’s surveyed frontage.
+
+The game fits furnished rooms inside the walls and keeps a connected route to each door. Narrow buildings may have a lift alone. Very small sites that cannot fit a usable room and circulation space retain the schematic layout. Hand-designed wings and Paris’s custom buildings keep their existing plans.
 
 1. Press **0** and click a completed home, workplace, school or clinic. Choose **Floor plan** or press **O**. Use the plus and minus buttons or click the floor slider. Click a room in the diagram to inspect it. **Wing** cycles through the wings. Without a person the view changes immediately.
 2. Select **Find someone inside** or open a resident profile while the person is indoors and press **O**. The gold dot tracks that person. Choose **Walk all wings** for a circuit. Click a room, floor or **Wing** during a walk to queue the next stop. A new selection replaces the queued stop. Choose **Stairs** or **Elevator** for an upper floor. Click the gold timeline to stop at a particular moment. Use **Play** to continue or **Replay** to start again.
@@ -523,6 +535,26 @@ You can also put a single fixture in `~/Library/Application Support/Harbor Works
 ```json
 {"home":"Harbor","away":"Vale","date":"2027-05-22","minute":1080}
 ```
+
+### Street names and photo buildings
+
+In any of the seven **Real maps** city centers, press **0** for Inspect. Zoom in and tilt down toward the streets. **X** or **Settings → Street names** toggles labels. Click a road to see its mapped name. The building inspector shows a nearby named street. The offline survey has gaps and does not include house numbers.
+
+Click an ordinary mapped building and open **Photo to 3D**. Choose a method based on what you want to see from the street.
+
+| Method | When to use it | What you need |
+| --- | --- | --- |
+| **Luna** | A low-cost 3D facade with repeating bays, doors and balconies | OpenAI API access to GPT-6 Luna |
+| **Sol** | Distinctive entrances, curved balconies, arches and decorative details | OpenAI API access to GPT-6.2 Sol |
+| **Local photo** | Keep the actual surface in the picture and add recessed openings | Just your Mac. This is the offline default. |
+
+1. Select **Choose photo** and pick a JPG, PNG or HEIC file with a clear view of one wall. Use **Rotate** for a sideways photo. Drag the four green handles to the wall corners. Leave out the sky, roof and pavement. Use **Next wall** if the preview lands on the wrong side.
+2. The first preview runs locally. In **Local photo**, adjust **Floors**, **Bays** and the roof. For irregular windows, try **Flat windows**.
+3. For an AI design, select **Luna** or **Sol**. If needed, choose **Set up OpenAI**, enter an API key and click **Use session key**. The key is shared with AI search for this session. The game also recognizes `OPENAI_API_KEY` in its environment.
+4. Only **Generate with Luna** or **Generate with Sol** sends a request. OpenAI receives the fitted image and wall dimensions, including which roof shapes fit. API charges apply. The model describes a layout and Tidehaven builds the geometry. Switch tabs to compare available previews for free. Changing the crop or wall clears those previews. **Compare current** shows the existing building.
+5. Choose **Apply building**, then save your city. **Cancel** discards the preview. Use **⌘Z** to undo an edit or reopen **Photo to 3D → Restore original**.
+
+Applied buildings reopen offline. The city save contains the fitted image and any applied design, so people who receive the save can see the crop. Each city supports up to 256 edits at once. The mapped footprint and height stay fixed. Other walls and the roof are estimates. The edit affects the clicked building part and leaves residents, jobs and floor plans alone. Protected landmarks and the separate Greater Paris suburbs keep their existing models.
 
 ### Spring in Paris
 

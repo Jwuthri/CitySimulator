@@ -8,6 +8,12 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        // Only available to the dense QA player. Compare the two paths on the
+        // same executable even when other features are changing in the project.
+        internal static readonly bool PerfReference=
+            Array.IndexOf(Environment.GetCommandLineArgs(),"-havenDense")>=0&&
+            Array.IndexOf(Environment.GetCommandLineArgs(),"-havenPerfReference")>=0;
+
         const string DenseName="Eastbank";
         Snapshot Eastbank(int population=100000)
         {
@@ -65,7 +71,7 @@ namespace Haven
                     Array.Sort(frames);
                     if(view.DistrictCacheMB>view.DistrictCacheLimitMB || view.BlockCacheMB>view.BlockCacheLimitMB)
                         throw new InvalidOperationException("Inactive mesh budget exceeded");
-                    Debug.Log($"Stream {city} hits {view.BlockCacheHits} blocks, {view.DistrictCacheHits} districts, predictions used {view.DistrictPrefetchHits}/{view.DistrictPrefetches}, retained blocks {view.BlockCacheMB:F1}/{view.BlockCacheLimitMB:F0} MiB, districts {view.DistrictCacheMB:F1}/{view.DistrictCacheLimitMB:F0} MiB");
+                    Debug.Log($"Stream {city} hits {view.BlockCacheHits} blocks, {view.DistrictCacheHits} districts, uploads {view.DistrictUploads}, predictions used {view.DistrictPrefetchHits}/{view.DistrictPrefetches}, retained blocks {view.BlockCacheMB:F1}/{view.BlockCacheLimitMB:F0} MiB, districts {view.DistrictCacheMB:F1}/{view.DistrictCacheLimitMB:F0} MiB");
                     Debug.Log($"Render {city} pass {pass+1} mirrors {view.MirrorPasses-mirrors}, dry patches {view.DryCorners-dry}, collections {GC.CollectionCount(0)-collections}, moving GPU {actorFrames}/{n}, peak actors {peakActors}");
                     Debug.Log($"GPU {city} supported {view.StreetGpuSupported}, active {gpuFrames}/{n}, peak placements {maxInputs}, peak districts occluded {occluded}");
                     Debug.Log($"Camera {city} pass {pass+1} {cam.pixelWidth}x{cam.pixelHeight} {fps:F1} FPS, p95 {frames[284]:F1} ms, p99 {frames[296]:F1} ms, max {frames[n-1]:F1} ms, over 33ms {slow}/{n}");
@@ -294,6 +300,7 @@ namespace Haven
 
         IEnumerator DenseFlight()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenTokyoProfile")>=0){yield return TokyoProfile();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenSkyline")>=0){yield return SkylineFlight();yield break;}
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenEvents")>=0){yield return VenueCalendar();yield break;}
             if(ScaleTarget!=0){yield return ScaleFlight();yield break;}

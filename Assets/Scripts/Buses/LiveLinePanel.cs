@@ -58,7 +58,7 @@ namespace Haven
 
         // Delay is measured against free-flow travel, in city seconds.
         // The next arrival is a duration from the current city minute.
-        void BusRunningTimes(float x,float y,BusLine line)
+        void BusRunningTimes(float x,float y,BusLine line,int stop)
         {
             if(Event.current.type!=EventType.Repaint)return;
             float delay=0;
@@ -71,17 +71,13 @@ namespace Haven
                 reports++;
             }
             float average=reports>0 ? delay/reports : -1;
-            int stop=hover>=0 ? System.Array.IndexOf(line.stops,hover) : -1;
-            if(stop<0)stop=0;
             float wait=line.Active ? buses.NextBusMinutes(busIndex,stop,localTime*60) : -1;
             string due=wait<0 ? "—" : wait<=0 ? "Now" : BusDuration(Mathf.CeilToInt(wait*60));
 
-            Fill(R(x,y,306,48),Soft,10);
-            Fill(R(x+152,y+8,1,32),Line);
-            Txt(R(x+10,y+3,136,18),"Avg. traffic delay",12,Muted,true);
-            Txt(R(x+10,y+20,136,24),BusDelay(average),15,DelayTint(average),true);
-            Txt(R(x+165,y+3,136,18),line.Active?"Timetable  ›  Stop "+(stop+1):"Next bus",12,line.Active?Mint:Muted,true);
-            Txt(R(x+165,y+20,136,24),due,15,wait<0?Muted:Mint,true);
+            Txt(R(x,y,170,20),"Next bus at stop "+(stop+1),13,Muted);
+            Txt(R(x,y+20,171,36),due,24,Mint,true);
+            Txt(R(x+176,y,130,20),"Avg. traffic delay",13,Muted,false,2);
+            Txt(R(x+176,y+20,130,36),BusDelay(average),17,DelayTint(average),true,2);
         }
 
         // Community provides the 351 × 564 panel, title and close button.
@@ -95,7 +91,7 @@ namespace Haven
             if(Button(R(x,y,42,34),"‹"))stop=(stop+n-1)%n;
             if(Button(R(x+264,y,42,34),"›"))stop=(stop+1)%n;
             timetableStop=stop;
-            if(Button(R(x+48,y,210,34),"Visit stop "+(stop+1)+" of "+n,true))GoToLot(line.stops[stop],130);
+            if(PrimaryButton(R(x+48,y,210,34),"Visit stop "+(stop+1)+" of "+n))GoToLot(line.stops[stop],130);
             y+=49;
             int board=0,alight=0;
             for(int k=0;k<n;k++){
@@ -139,71 +135,113 @@ namespace Haven
             Record(edit);ApplyEdit(edit);PlayBuild();Preview();
         }
 
+        bool busSettings;
+
         void BusRoutePanel(float x,float y)
         {
-            for(int i=0;i<BusNetwork.LineCount;i++)
-            {
+            for(int i=0;i<BusNetwork.LineCount;i++){
                 Rect r=R(x+39*i,y,33,33);
-                Color32 color=BusNetwork.Color(i);color.a=255;
-                if(busIndex==i||r.Contains(mouseUI))Fill(R(r.x-2,y-2,37,37),White,10);
-                Fill(r,Ink,9);
-                Fill(R(r.x+2,y+2,29,29),color,7);
-                Txt(r,(i+1).ToString(),15,Ink,true,1);
-                if(Action(r,"Edit line "+(i+1))){busIndex=i;timetableLine=-1;Preview();}
+                RouteBadge(r,(i+1).ToString(),BusNetwork.Color(i),i==busIndex);
+                if(Action(r,"Edit line "+(i+1))){
+                    editLine=-1;busIndex=i;timetableLine=-1;busSettings=false;Preview();return;
+                }
             }
             y+=46;
             var l=buses.Lines[busIndex];
-            void Row(string label,string value,Color? color=null)
-            {
-                Txt(R(x,y,143,24),label,14,Muted);
-                Txt(R(x+145,y,161,24),value,14,color??White,true,2);
-                y+=24;
-            }
             if(timetableLine==busIndex && l.Active && l.pattern!=null){StopTimetable(x,y,l);return;}
-            string state=l.Broken?"Missing street":l.Active?"In service":l.stops.Length==0?"New line":"Add a second stop";
-            Row($"Line {busIndex+1} · {l.stops.Length}/24 stops",state,l.Broken?Rose:l.Active?Mint:Gold);
-            Row("Loop and fleet",$"{l.Metres:N0} m · {l.Fleet}/{l.Requested} buses");
-            // CivicLedger adds an outbound and return trip to the bus matrix.
-            // The regular rider count is per person, daily boardings are per trip.
-            Row("Regular riders",(l.Riders/2).ToString("N0"));
-            y+=5;
-            BusRunningTimes(x,y,l);
-            if(l.Active&&l.pattern!=null&&Action(R(x+152,y,154,48),"View timetable and demand")){
-                timetableLine=busIndex;timetableStop=0;return;
+            if(EditingRoute){RouteSheet(x,y);return;}
+            int n=l.stops.Length;
+            string state=l.Broken?"Missing street":l.Active?"In service":n==0?"New line":"Add a second stop";
+            Txt(R(x,y,141,28),"Line "+(busIndex+1),21,White,true);
+            Txt(R(x+142,y,164,28),state,14,l.Broken?Rose:l.Active?Mint:Gold,true,2);
+            Txt(R(x,y+29,306,22),$"{n}/{BusNetwork.MaxStops} stops   ·   {l.Metres:N0} m   ·   {l.Fleet}/{l.Requested} buses",14,Muted);
+            y+=58;
+            bool settings=busSettings||!l.Active;
+            if(l.Active){
+                if(HudLink(R(x,y,153,36),"Live",settings?Muted:Mint))busSettings=false;
+                if(HudLink(R(x+153,y,153,36),"Service",settings?Mint:Muted))busSettings=true;
+                Fill(R(x,y+36,306,1),Line);
+                Fill(R(x+(settings?153:0),y+35,153,2),Mint);
             }
-            y+=55;
-            LineOccupancy(x,y,306,busIndex,l.Active);
-            y+=88;
-            Row("Line cost",Money(l.Cost)+" / mo",Gold);
-            int fares=sim.FareRiders(busIndex);
-            Row("Fares  /  net",Money(fares)+"  /  "+Money(fares-l.Cost),fares<l.Cost?Rose:Mint);
-            if(l.Active||l.Express){
-                string frequency=l.frequency==0?"Auto":l.frequency==1?"Frequent":"Reduced";
-                string spacing=l.pattern!=null?BusDuration(Mathf.RoundToInt(l.pattern.Interval*60)):"—";
-                if(Button(R(x,y+2,116,32),l.Express?"Express":"Local",l.Express)){
+            y+=44;
+            if(settings){BusServicePanel(x,y,l);return;}
+
+            // Each marker visits its stop. Hover previews the next arrival.
+            Color32 route=BusNetwork.Color(busIndex);route.a=255;
+            int stop=hover>=0?System.Array.IndexOf(l.stops,hover):-1;
+            float step=286f/Mathf.Max(1,n-1);
+            Fill(R(x+10,y+17,286,3),route,1);
+            for(int i=0;i<n;i++){
+                float cx=x+10+i*step;
+                Rect hit=R(cx-step/2,y,step,36);
+                hit.xMin=Mathf.Max(hit.xMin,x);hit.xMax=Mathf.Min(hit.xMax,x+306);
+                if(hit.Contains(mouseUI))stop=i;
+                if(Action(hit,"Visit stop "+(i+1))){GoToLot(l.stops[i],145);goalTilt=60;return;}
+                Fill(R(cx-4,y+14,8,8),route,4);
+                Fill(R(cx-2,y+16,4,4),Ink,2);
+            }
+            stop=Mathf.Max(0,stop);
+            Fill(R(x+3+step*stop,y+11,14,14),route,7);
+            Fill(R(x+6+step*stop,y+14,8,8),White,4);
+            BusRunningTimes(x,y+45,l,stop);
+            if(l.pattern!=null&&HudLink(R(x-8,y+101,112,30),"Timetable  ›",Mint)){
+                timetableLine=busIndex;timetableStop=stop;return;
+            }
+            LineOccupancy(x,y+143,306,busIndex,true);
+            // The trip matrix includes both directions for each regular rider.
+            Txt(R(x,y+232,152,28),"Regular riders",14,Muted);
+            Txt(R(x+153,y+232,153,28),(l.Riders/2).ToString("N0"),15,White,true,2);
+            Fill(R(x,y+270,306,1),Line);
+            if(HudLink(R(x,y+282,140,40),"Meet a rider",White)){MeetBusRider(busIndex);return;}
+            if(PrimaryButton(R(x+148,y+282,158,40),"Watch boarding"))WatchLine(busIndex);
+        }
+
+        void BusServicePanel(float x,float y,BusLine l){
+            bool Setting(float dy,string name,string value){
+                Rect r=R(x,y+dy,306,40);
+                if(r.Contains(mouseUI))Fill(r,Soft,6);
+                Txt(R(x,y+dy,104,40),name,14,Muted);
+                Txt(R(x+104,y+dy,202,40),value+"    ›",14,White,true,2);
+                return Action(r,"Change "+name.ToLowerInvariant());
+            }
+            if(l.surveyed){
+                Txt(R(x,y,305,40),"Surveyed service   ·   Read only",15,Gold,true);
+                Txt(R(x,y+47,305,40),"Use Live to explore this route.",14,White);
+            }else if(l.Active||l.Express){
+                if(Setting(0,"Stops",l.Express?"Express":"Local")){
                     ChangeBusService(!l.Express,l.frequency);return;
                 }
-                if(Button(R(x+122,y+2,184,32),frequency+" · "+spacing,l.frequency==1)){
+                string frequency=l.frequency==0?"Auto":l.frequency==1?"Frequent":"Reduced";
+                string spacing=l.pattern!=null?BusDuration(Mathf.RoundToInt(l.pattern.Interval*60)):"—";
+                if(Setting(40,"Frequency",frequency+" · "+spacing)){
                     ChangeBusService(l.Express,(l.frequency+1)%3);return;
                 }
-                if(CityKits.Active){
-                    string fleet=l.coach==1?"Campus shuttle":l.coach==2?"School bus":"City coach";
-                    if(Button(R(x,y+38,306,26),"Vehicle     ·     "+fleet+"    ›")){
-                        var edit=new Edit{bus=busIndex,busBefore=l.Snapshot()};
-                        l.coach=(l.coach+1)%3;Record(edit);PlayBuild();
-                    }
-                }else Txt(R(x,y+37,306,24),"Tap Local for express. Select a street to edit.",12,Muted);
-                y+=69;
+                string fleet=l.coach==1?"Campus shuttle":l.coach==2?"School bus":"City coach";
+                if(CityKits.Active&&Setting(80,"Vehicle",fleet)){
+                    var edit=new Edit{bus=busIndex,busBefore=l.Snapshot()};
+                    l.coach=(l.coach+1)%3;Record(edit);PlayBuild();
+                }
             }else{
-                Row("Network cost",Money(sim.Stats.BusExpense)+" / mo",Gold);
-                Txt(R(x,y+4,306,21),"Click streets to add stops ($250 each).",13,White);
-                Txt(R(x,y+24,306,21),"Hover for arrival. Click a stop to remove it.",13,Muted);
-                y+=45;
+                Txt(R(x,y,306,30),l.Broken?"Reconnect the route":"Build a route",18,White,true);
+                Txt(R(x,y+36,306,24),"Click streets to add stops ($250 each).",14,White);
+                Txt(R(x,y+62,306,24),"Click a stop again to remove it.",14,Muted);
+                Txt(R(x,y+88,306,24),"Service starts with two connected stops.",14,Muted);
             }
-            if(Button(R(x,y,148,36),"View first stop")&&l.stops.Length>0){GoToLot(l.stops[0],145);goalTilt=60;}
-            if(Button(R(x+158,y,148,36),"Clear line")){ChangeStop(-1);return;}
-            if(Button(R(x,y+44,148,36),"Meet a rider")){MeetBusRider(busIndex);return;}
-            if(Button(R(x+158,y+44,148,36),"Watch boarding",true))WatchLine(busIndex);
+            Fill(R(x,y+127,306,1),Line);
+            void Row(int dy,string label,int value,Color tint){
+                Txt(R(x,y+dy,155,26),label,14,Muted);
+                Txt(R(x+156,y+dy,150,26),Money(value),15,tint,true,2);
+            }
+            int fares=sim.FareRiders(busIndex)*TicketPrice.For(busIndex,wallet.BusTariffs);
+            Txt(R(x,y+142,306,22),"Monthly finances",15,White,true);
+            Row(170,"Line cost",l.Cost,White);
+            Row(197,wallet.TransitPass?"City pass":l.ticket==1?"Free line":"Fares   ·   $"+TicketPrice.For(busIndex,wallet.BusTariffs),fares,White);
+            Row(224,"Net",fares-l.Cost,fares<l.Cost?Rose:Mint);
+            if(!l.Active)Row(251,"Network cost",sim.Stats.BusExpense,Gold);
+            if(l.stops.Length==0||l.surveyed)return;
+            if(l.Active&&Button(R(x,y+282,178,40),l.Express?"Edit express fare":"Edit stops & fare")){DraftRoute();return;}
+            if(!l.Active&&HudLink(R(x,y+282,146,40),"View first stop",Mint)){GoToLot(l.stops[0],145);goalTilt=60;}
+            if(HudLink(R(x+188,y+282,118,40),"Clear line",Rose))ChangeStop(-1);
         }
     }
 }

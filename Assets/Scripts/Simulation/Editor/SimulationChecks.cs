@@ -10,13 +10,19 @@ namespace Haven
         [MenuItem("Tidehaven/Verify simulation")]
         public static void Run()
         {
+            RegionalEmployment();
             WorkforceChecks();
             ServiceBudgets();
+            ServiceAccessChecks.Vehicles();
+            ServiceAccessChecks.Ambulances();
+            ServiceAccessChecks.Schools();
             EmergencyDepartment();
             ClinicVisits();
             BridgeCoverage();
             FirstNeighborhood();
             FrontageChecks.Run();
+            ReturnCommutes(28);
+            ReturnCommutes(140, true);
             ResidentsAndBuses();
             Construction();
             MunicipalGrid();
@@ -70,6 +76,34 @@ namespace Haven
             city.Refresh();
             city.SetHiring(school,false);
             Check(city.Report(school).Enrollment==34,"School reopened");
+        }
+
+        static void RegionalEmployment()
+        {
+            const int n=16,home=7*n+5,shop=home+1;
+            var map=new Tile[n*n];
+            for(int x=2;x<12;x++)map[8*n+x].kind=Kind.Road;
+            map[home]=new Tile{kind=Kind.Homes,mapped=true,people=2,level=4};
+            map[shop]=new Tile{kind=Kind.Shops,mapped=true,level=1};
+            map[home+2*n].kind=Kind.Power;
+            map[shop+2*n].kind=Kind.Water;
+            var people=new CitizenRecord[]{
+                new CitizenRecord{Id=1,Home=home,Work=-1,ParisTrip=1,ParisTier=2,
+                    BirthDay=-30*360,Health=90,Leisure=80,Career=new Career{Field=Kind.Shops,Practice=20}},
+                new CitizenRecord{Id=2,Home=home,Work=shop,BirthDay=-30*360,Health=90,Leisure=80}};
+            using var city=new CitySim(map,n,new CityState{Citizens=people});
+            Check(city.Stats.Employed==2 && city.TryCitizen(1,out var rider) && rider.Salary>0 &&
+                city.Report(shop).Crew.Vacancies>0,"Regional employment setup");
+            var applicants=new System.Collections.Generic.List<Citizen>();
+            city.Candidates(shop,false,applicants);
+            var problems=new System.Collections.Generic.List<(int lot,BuildingIssue issue,int amount)>();
+            city.ReadProblems(problems);
+            Check(applicants.Count==0 && !problems.Exists(p=>p.lot==home && p.issue==BuildingIssue.Jobs),
+                "Regional employee reported as a job seeker");
+            Check(!city.Recruit(shop,1,-1) && city.Report(shop).Recruits==0,"False local hire of regional employee");
+            city.Step();
+            Check(city.TryCitizen(1,out rider) && rider.Career.Practice==21 && rider.ScheduledDays==2,
+                "Regional work history missing");
         }
 
         static void WorkforceChecks()
@@ -317,6 +351,64 @@ namespace Haven
             for (int i = 0; i < records.Length; i++) Check(records[i].Equals(restored[i]), "Reload changed a resident's history.");
         }
 
+        static void ReturnCommutes(int n, bool uncached=false)
+        {
+            int a=10*n+3, b=a+20, home=a-n, work=b-n;
+            var map=new Tile[n*n];
+            // A separate grid puts this city beyond the 16,384-road cache limit.
+            if(uncached)for(int i=18*n;i<map.Length;i++)map[i].kind=Kind.Road;
+            for(int i=a;i<=b;i++)map[i].kind=Kind.Road;
+            map[a+n+1].kind=Kind.Power;
+            map[a+n+2].kind=Kind.Water;
+            map[home]=new Tile{kind=Kind.Homes,level=4,people=108};
+            map[work]=new Tile{kind=Kind.Shops,level=5};
+            using var city=new CitySim(map,n,new CityState{Day=112});
+            int Drivers(CitySim sim,string stage){
+                int count=0,total=0;
+                for(int j=0;j<sim.Tiles[home].people;j++){
+                    if(!sim.TryResident(home,j,out var c)||c.Work!=work)continue;
+                    total++;
+                    if(c.MotorTrip)count++;
+                }
+                Debug.Log($"Round trip {n}x{n} {stage}  {count} motor commuters of {total}");
+                Check(total>0,"The test workplace lost all staff.");
+                return count;
+            }
+            Check(Drivers(city,"two-way")>0,"Two-way road had no drivers.");
+            int middle=a+10;
+            map[middle].design=Catalog.OneWay;
+            map[middle].turns=5; // Eastbound only. Commute to work still possible.
+            city.Refresh();
+            Check(Drivers(city,"outbound only")==0,"Workers drove to a job they could not drive home from.");
+            Check(map[home].water&&map[home].power&&map[work].water&&map[work].power,
+                "One-way traffic separated the utility district.");
+            for(int i=a;i<=b;i++)map[i+2*n].kind=Kind.Road;
+            map[a+n].kind=map[b+n].kind=Kind.Road;
+            city.Refresh();
+            Check(Drivers(city,"return loop")>0,"A one-way street with a legal return was rejected.");
+            if(!uncached){
+                int slower=0;
+                for(int j=0;j<map[home].people;j++)
+                    if(city.TryResident(home,j,out var c)&&c.Work==work&&c.MotorTrip&&c.ReturnTime>c.Outbound)slower++;
+                Check(slower>0&&map[middle+2*n].traffic>0,"Return detour missing from travel times or traffic.");
+            }
+            map[middle+2*n].design=Catalog.Pedestrian;
+            city.Refresh();
+            Check(Drivers(city,"pedestrian break")==0,"Drivers used a pedestrian-only return.");
+            if(!uncached){
+                city.Step();
+                Check(Drivers(city,"following day")==0,"A new day lost the driving restriction.");
+                using var replay=new CitySim((Tile[])map.Clone(),n,city.CaptureState());
+                Check(Drivers(replay,"reloaded")==0,"Reload lost the driving restriction.");
+            }
+            map[middle].turns=15; // Westbound only
+            city.Refresh();
+            Check(Drivers(city,"inbound only")==0,"Workers drove against a one-way street.");
+            map[middle]=new Tile{kind=Kind.Road};
+            city.Refresh();
+            Check(Drivers(city,"restored")>0,"Drivers did not resume after repair.");
+        }
+
         static void ResidentsAndBuses()
         {
             const int n = 28;
@@ -450,6 +542,12 @@ namespace Haven
             var s = sim.Stats;
             Check(s.Population > initial.Population && s.Net > 0, "Starter city failed to grow profitably.");
             CheckDailyTotals(sim);
+            sim.State.Money=int.MaxValue;
+            int carry=sim.State.BalanceRemainder;
+            sim.Step();
+            int receipts=(carry+sim.Stats.Net)/30;
+            Check(receipts>0 && sim.State.Reserve==receipts && sim.State.Money==int.MaxValue &&
+                sim.State.Debt==0 && !sim.State.Insolvent,"Profitable city overflowed into emergency debt");
             Debug.Log($"Haven ECS, {Grid.Count} parcels. First 30 days in {timer.Elapsed.TotalMilliseconds:F1} ms. Residents {initial.Population} to {s.Population}, jobs {s.Jobs}, happiness {s.Happiness}%, monthly surplus {s.Net}.");
         }
     }

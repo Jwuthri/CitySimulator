@@ -17,6 +17,7 @@ namespace Haven
             return terrain[level];
         }
         internal void Dispose(){
+            DisposeResidents();
             scene?.Dispose();
             foreach(var tex in terrain)if(tex)Object.Destroy(tex);
         }

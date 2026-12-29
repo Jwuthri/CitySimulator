@@ -39,6 +39,7 @@ namespace Haven
         string LotTitle(int lot)=>IsLandmark(lot)?LandmarkName:view.fair.Has(lot)?"Fairground":SearchTitle(lot,tiles[lot]);
 
         void ResetSearch(){
+            ClosePhotoKey();
             CloseAssistant();
             typing=focusSearch=false;searchText="";query=null;results.Clear();lotResults.Clear();candidates.Clear();highlight=0;
         }
@@ -107,6 +108,10 @@ namespace Haven
 
         bool SearchKeys(){
             if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
+            if(photoKeyDraft!=null){
+                if(Input.GetKeyDown(KeyCode.Escape))ClosePhotoKey();
+                return true;
+            }
             RefreshSearch();
             PollTranslation();
             if((Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl)||
@@ -119,6 +124,7 @@ namespace Haven
         }
 
         void DrawSearch(){
+            if(photoKeyDraft!=null){DrawPhotoKey();return;}
             var e=Event.current;
             if(!showSearch&&!SearchExpanded)return;
             var bar=SearchBar;

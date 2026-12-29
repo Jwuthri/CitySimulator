@@ -19,7 +19,7 @@ namespace Haven
         {
             internal int stop,arm,tile,midTile;
             internal float cost,free;
-            internal bool approach;
+            internal bool approach,left;
         }
         internal struct Passage
         {
@@ -90,7 +90,7 @@ namespace Haven
                 if(cost<start)cost+=plan.length;
                 cost=Clamp(cost,start+.02f,start+plan.length-.02f);
                 var bar=Vector3.Lerp(path[k-1],path[k],t);
-                gates.Add(new Gate{cost=cost,stop=-1,arm=mark.arm,tile=MappedStreets.TileAt(bar)});
+                gates.Add(new Gate{cost=cost,stop=-1,arm=mark.arm,left=mark.left,tile=MappedStreets.TileAt(bar)});
             }
             gates.Sort((a,b)=>a.cost.CompareTo(b.cost));
             // An upstream queue can hold the bus before the stop bar. Put
@@ -152,11 +152,11 @@ namespace Haven
         internal struct Control
         {
             internal Profile road,middle;
-            internal float cost,free,dwell,offset;
+            internal float cost,free,dwell,offset,cycle,start,green;
             internal int stop,axis,queue,tile,midTile;
             internal RoadSign sign;
             internal bool Matches(Control other)=>road.Matches(other.road)&&middle.Matches(other.middle)&&
-                cost==other.cost&&free==other.free&&dwell==other.dwell&&offset==other.offset&&
+                cost==other.cost&&free==other.free&&dwell==other.dwell&&offset==other.offset&&cycle==other.cycle&&start==other.start&&green==other.green&&
                 sign==other.sign&&stop==other.stop&&axis==other.axis&&queue==other.queue;
         }
 
@@ -233,11 +233,11 @@ namespace Haven
             int steps=Max(1,CeilToInt((end-start)*60/.22f));
             for(int i=1;i<=steps;i++){
                 float at=Lerp(start,end,i/(float)steps);
-                var sample=PoseAt(l,table,vehicle,at,out int arm,out float gate);
+                var sample=PoseAt(l,table,vehicle,at,out int arm,out float gate,out bool left);
                 // A late coach can miss the green used by the timetable.
                 if(arm>=0&&clock<=gate&&at>gate){
                     var approach=Signals.Arms[arm];
-                    if(approach.sign==RoadSign.Lights&&approach.Light(minute*60)!=Lamp.Green){
+                    if(approach.sign==RoadSign.Lights&&approach.Movement(minute*60,left)!=Lamp.Green){
                         pose.speed=0;pose.hold=TrafficHold.Signal;break;
                     }
                     if(!approach.mapped&&TurnOccupied(traffic,l,pose,approach.id,current)){
@@ -262,9 +262,9 @@ namespace Haven
         }
 
         CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute)=>
-            PoseAt(l,table,vehicle,minute,out _,out _);
+            PoseAt(l,table,vehicle,minute,out _,out _,out _);
 
-        CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute,out int arm,out float gate)
+        CoachPose PoseAt(BusLine l,ServicePattern table,int vehicle,float minute,out int arm,out float gate,out bool left)
         {
             var plan=trafficPlans[Array.IndexOf(Lines,l)];
             int run=table.RunAt(0,minute);
@@ -279,7 +279,7 @@ namespace Haven
             }
             Gate a=plan.gates[lo],b=plan.gates[lo+1];
             Passage at=plan.times[first+lo],next=plan.times[first+lo+1];
-            arm=a.arm;gate=at.leave;
+            arm=a.arm;gate=at.leave;left=a.left;
             var pose=new CoachPose{stop=-1,delay=at.delay*60};
             float cost=a.cost;
             float doorsClose=at.at+(a.stop>=0?table.dwell[a.stop]:0);

@@ -54,7 +54,12 @@ namespace Haven
         NativeArray<int> slots;
         NativeHashMap<int,int> overflow;
 
-        public SocialIndex(int capacity){
+        readonly bool shared;
+        // Central IDs occupy even slots, suburban IDs odd slots. Neither
+        // the address nor a commuter's current booking is a social key.
+        int Key(int id)=>!shared?id:id>=ParisRegion.SuburbId?(id-ParisRegion.SuburbId)*2+1:id*2;
+        public SocialIndex(int capacity,bool shared=false){
+            this.shared=shared;
             slots=new NativeArray<int>(capacity*2,Allocator.Persistent);
             overflow=new NativeHashMap<int,int>(128,Allocator.Persistent);
         }
@@ -65,10 +70,12 @@ namespace Haven
             overflow.Clear();
         }
         public void Add(int id,int i){
+            id=Key(id);
             if((uint)id>=(uint)slots.Length)overflow.TryAdd(id,i);
             else if(slots[id]==0)slots[id]=i+1;
         }
         public bool TryGetValue(int id,out int i){
+            id=Key(id);
             if((uint)id>=(uint)slots.Length)return overflow.TryGetValue(id,out i);
             i=slots[id]-1;
             return i>=0;
@@ -124,9 +131,18 @@ namespace Haven
                 Plans=plans,Index=socialIndex,Bonds=bonds,Contacts=contacts,Families=families,
                 Day=day,Count=population,Advance=advance
             }.Schedule(employment);
+            if(Region!=null){
+                // Settle both sides of an estate against the prior ledgers,
+                // before either housing pass can bill the next month.
+                restored.Complete();
+                Region.PrepareHouseholds(day,advance,population,families,bonds);
+                estates=restored;
+                State.SocialStarted=true;
+                return outings;
+            }
             estates=new EstateJob{
                 Book=families,Index=socialIndex,Plans=plans,Sites=sites,Quotes=propertyQuotes,
-                Accounts=priorHouseholds,Prune=!advance||day%90==0
+                Accounts=priorHouseholds,Prune=string.IsNullOrEmpty(State.ParisLedger)&&(!advance||day%90==0)
             }.Schedule(restored);
             var ready=JobHandle.CombineDependencies(estates,outings);
             if(State.SocialStarted&&!advance)return ready;
@@ -164,9 +180,12 @@ namespace Haven
         }
 
         public int Relations(int id,SocialTie[] buffer){
+            if(Region!=null)return Region.ContactsOf(id,buffer);
             if(buffer==null||buffer.Length==0||!socialIndex.TryGetValue(id,out int slot))return 0;
+            return ListTies(id,contacts[slot],bonds,buffer);
+        }
+        internal static int ListTies(int id,int4 table,NativeList<SocialBond> bonds,SocialTie[] buffer){
             int count=0;
-            int4 table=contacts[slot];
             for(int i=0;i<4&&table[i]!=0;i++){
                 var tie=new SocialTie(bonds[table[i]-1],id);
                 int pos=count;
@@ -181,6 +200,7 @@ namespace Haven
         }
 
         public SocialTie Relation(int a,int b){
+            if(Region!=null)return Region.Pair(a,b);
             if(a==b||!socialIndex.TryGetValue(a,out int i))return default;
             int edge=SocialGraph().Find(i,a,b);
             return edge<0?default:new SocialTie(bonds[edge],a);
@@ -189,6 +209,7 @@ namespace Haven
         // A live chat adds a single bonus beyond the ordinary scheduled
         // encounter. The guard is on the saved edge, not on the camera.
         public bool Conversation(int a,int b){
+            if(Region!=null)return Region.Chat(a,b);
             if(a==b||!socialIndex.TryGetValue(a,out int i)||!socialIndex.TryGetValue(b,out int j))return false;
             var job=SocialGraph();
             if(!job.Meet(i,j,MeetingPlace.Conversation))return false;
@@ -209,15 +230,22 @@ namespace Haven
         public int Day,Count;
         public bool Advance;
 
-        bool Eligible(int i,int j){
+        bool Eligible(int i,int j,NativeArray<SocialSchedule> regional){
+            if(regional.IsCreated){
+                var x=regional[i];var y=regional[j];
+                // Partners may have moved in since their first meeting.
+                return SocialJob.Eligible(Day,x.Age,y.Age,0,1,x.BirthDay,y.BirthDay);
+            }
             var a=Plans[i];var b=Plans[j];
             return SocialJob.Eligible(Day,a.Age,b.Age,a.Home,b.Home,a.BirthDay,b.BirthDay);
         }
 
-        public void Execute(){
+        public void Execute()=>Rebuild(default);
+
+        internal void Rebuild(NativeArray<SocialSchedule> regional){
             Index.Clear();
             for(int i=0;i<Count;i++){
-                Index.Add(Plans[i].Id,i);
+                Index.Add(regional.IsCreated?regional[i].Id:Plans[i].Id,i);
                 Contacts[i]=default;
             }
             var graph=new SocialJob{Contacts=Contacts,Bonds=Bonds};
@@ -238,7 +266,7 @@ namespace Haven
                 if(graph.Find(i,b.A,b.B)>=0||!graph.Link(i,j,kept,4))continue;
                 if(b.Partner && (graph.Taken(i,kept)||graph.Taken(j,kept)||
                     (b.Married ? Families.Member(b.A).Spouse!=b.B||Families.Member(b.B).Spouse!=b.A :
-                    b.Score<40||!Eligible(i,j))))b.Partner=b.Married=false;
+                    b.Score<40||!Eligible(i,j,regional))))b.Partner=b.Married=false;
                 Bonds[kept++]=b;
             }
             Bonds.ResizeUninitialized(kept);
@@ -420,7 +448,7 @@ namespace Haven
                 var c=UpdateResident(start+slot);
                 happiness+=c.Happiness;
                 stress+=math.max(0,60-c.Health)/2+math.max(0,55-c.Leisure)/3;
-                if(c.Age>=18 && c.Age<65 && c.Work<0)stress+=14;
+                if(c.SeekingWork)stress+=14;
             }
             Happiness[j]=happiness;
             Stress[home]=stress/math.max(1,count)+Properties[home].Stress/8;
@@ -428,16 +456,19 @@ namespace Haven
 
         public Citizen UpdateResident(int i){
             var c=People[i];
-            var links=Contacts[i];
-            int extra=0;
-            for(int k=0;k<4&&links[k]>0;k++){
-                var b=Bonds[links[k]-1];
-                extra+=b.Partner?4:b.Score>=60?3:b.Score>=30?2:0;
-            }
-            c.SocialMood=(byte)math.min(8,extra);
+            c.SocialMood=Bonus(Contacts[i],Bonds);
             c.Happiness=c.MoodScore;
             People[i]=c;
             return c;
+        }
+
+        internal static byte Bonus(int4 links,NativeList<SocialBond> bonds){
+            int extra=0;
+            for(int k=0;k<4&&links[k]>0;k++){
+                var b=bonds[links[k]-1];
+                extra+=b.Partner?4:b.Score>=60?3:b.Score>=30?2:0;
+            }
+            return (byte)math.min(8,extra);
         }
     }
 }

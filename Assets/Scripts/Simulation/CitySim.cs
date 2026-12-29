@@ -16,7 +16,7 @@ namespace Haven
         public int Awards;
         public int Stars;
         public CityScores[] ScoreHistory; // Old saves start with the live reading.
-        public int BusCost, BusFares, MetroCost, MetroFares;
+        public int BusCost, BusFares, MetroCost, MetroFares, BusTariffs;
         public int RailCost, RailIncome;
         public int InheritedPower, InheritedWater;
         public bool ImportedGrid;
@@ -72,7 +72,8 @@ namespace Haven
         public int PowerUsed, PowerCapacity, WaterUsed, WaterCapacity;
         public int Income, Expenses, Net, Policies, TransitCost, FilterCost, OutreachCost;
         public TaxBands Taxes;
-        public long Gdp;
+        public long Gdp,LandAssessment;
+        public int LandTax;
         public int ResidentialDemand, CommercialDemand, OfficeDemand, IndustrialDemand;
         public ZoneDemand Demand;
         public int Disconnected, Unserved, Homes, CivicJobs, CommercialJobs, OfficeJobs, IndustrialJobs;
@@ -80,6 +81,7 @@ namespace Haven
         public int MeanHealth, SchoolAge;
         public int EducationCoverage, HealthCoverage, ParkCoverage;
         public int Adults, Children, Students, Seniors, Walkers, Drivers, Cyclists, TaxiRiders, BusRiders;
+        internal int CommuteMinutes;
         public int AverageCommute, BusExpense, BusRevenue;
         public int MetroRiders, TrainRiders, RailExpense, RailRevenue, RegionalCommuters;
         public int LocalMetroRiders, AtlasMetroRiders, MetroExpense, MetroRevenue;
@@ -296,10 +298,24 @@ namespace Haven
         {
             if(dayQueued) throw new InvalidOperationException("Complete the active day before editing the city");
             if (!map.IsCreated) throw new ObjectDisposedException(nameof(CitySim));
+            // Reconcile moving households in the pending census. A second
+            // full population pass would rebook a million schedules twice.
+            bool moved=advance&&Region!=null&&Region.MoveWeek(State.Day+1);
             State.Tax = math.clamp(State.Tax, 0, 20);
             int day = State.Day + (advance ? 1 : 0);
             if (!advance)
             {
+                // An emptied lot, a replacement road or a parcel child will
+                // disappear from the building list when the network rebuilds.
+                // Retire its ledger while we still have the old addresses.
+                for(int j=0;j<counts[4];j++){
+                    int lot=buildings[j];
+                    ref var t=ref Tiles[lot];
+                    if(t.kind==Kind.Empty||t.kind==Kind.Road||t.lotParent!=0)reports.Remove(lot);
+                }
+                // Derived once per city edit so Burst jobs and inspector quotes share the limit.
+                for(int i=0;i<Tiles.Length;i++)if(Catalog.StaffLimited(Tiles[i]))
+                    Tiles[i].departmentCut=State.DepartmentCut(Tiles[i].kind);
                 map.CopyFrom(Tiles);
                 stopOrder.CopyFrom(StopOrder);
                 if (MetroAccess != null) metroAccess.CopyFrom(MetroAccess);
@@ -308,12 +324,12 @@ namespace Haven
 
             long policy = (State.Filters ? 1 : 0) | (State.Outreach ? 2 : 0) | (State.TransitPass ? 4 : 0);
             var rates=State.Rates;
-            for(int i=0;i<6;i++)policy=policy*41+rates[i];
-            bool stable = advance && stableParcels && policy == censusPolicy;
+            for(int i=0;i<9;i++)policy=policy*41+rates[i];
+            bool stable = advance && !moved && stableParcels && policy == censusPolicy;
             if (stable) stats[0] = standingCensus;
             else
             {
-                var census=EvaluateParcels(day, advance);
+                var census=EvaluateParcels(day, advance, moved);
                 censusPolicy=policy;
                 if(background){
                     queuedDay=new PopulationWork{Ledger=census,Day=day};
@@ -339,7 +355,7 @@ namespace Haven
             stableParcels=State.ImportedGrid && counts[8]==1 && counts[3]==0 && standingCensus.Unserved==0;
         }
 
-        JobHandle EvaluateParcels(int day, bool advance)
+        JobHandle EvaluateParcels(int day, bool advance, bool moved)
         {
             var network = new NetworkJob
             {
@@ -349,10 +365,31 @@ namespace Haven
                 Supply = State.InheritedWater, Generation = State.InheritedPower,
                 TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach
             }.Schedule();
+            // Edits and loads rebuild frontage. Reuse the result on daily
+            // ticks and solve the pedestrian route only for changed designs.
+            if(!advance && size==Grid.N){
+                network.Complete();
+                for(int j=0;j<counts[4];j++){
+                    int id=buildings[j];
+                    var t=map[id];
+                    if(!t.wings.Custom || !t.wings.site.Active){
+                        if(t.siteScore.Rated){t.siteScore=default;map[id]=t;}
+                        continue;
+                    }
+                    int front=sites[id].Front,yaw=HarborView.SiteFacing(Tiles,id,t);
+                    CurveParcel parcel=null;
+                    if(t.parcel.Active)ParcelBook.For(Tiles).sites.TryGetValue(id,out parcel);
+                    int key=HashCode.Combine(id,t.wings.Key,front,yaw,t.SiteWidth(yaw),t.SiteDepth(yaw),parcel)|1;
+                    if(t.siteScore.key==key)continue;
+                    var lot=new ParkingLot(id,t,front,yaw,parcel,entranceOnly:true);
+                    t.siteScore=new SiteScore(lot,parcel,key);
+                    map[id]=t;
+                }
+            }
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
-                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Rates = State.Rates,
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);
             return new CensusJob
@@ -383,6 +420,7 @@ namespace Haven
             else if(Revision==0)PreviousDemand=stats[0].Demand;
             operating = stats[0];
             Region?.Publish(ref operating,day,advance);
+            operating.AverageCommute=operating.CommuteMinutes/Math.Max(1,operating.Students+operating.Employed);
             operating.Scores=CityScores.Measure(operating,Market);
             // Apply a modest productivity adjustment to annual output only, once per snapshot.
             operating.Gdp=operating.Gdp*(450+operating.Scores.Productivity)/500;

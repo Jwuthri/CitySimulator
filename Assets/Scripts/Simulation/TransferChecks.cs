@@ -4,6 +4,32 @@ using Unity.Collections;
 
 namespace Haven
 {
+    internal sealed partial class Passengers
+    {
+        internal static void CheckBoardingBoundary()
+        {
+            using var tickets=new NativeList<Ticket>(Allocator.Temp);
+            using var lines=new NativeArray<RunInfo>(Services,Allocator.Temp);
+            using var calls=new NativeArray<TimetableEntry>(2,Allocator.Temp);
+            using var prior=new NativeArray<int>(Services*Stride+1+Services,Allocator.Temp);
+            using var offsets=new NativeArray<int>(Stride,Allocator.Temp);
+            using var activity=new NativeList<int>(Allocator.Temp);
+            using var windows=new NativeList<ushort>(Allocator.Temp);
+            var lineData=lines;
+            lineData[M]=new RunInfo{fleet=1,seats=54,stops=2,visits=2,loop=true};
+            var callData=calls;
+            callData[0]=callData[1]=new TimetableEntry{dwell=1};
+            // Door row four boards 0.91 minutes after opening, just past
+            // the end of the first interval despite the original booking.
+            tickets.Add(new Ticket{network=M,seat=8,from=0,to=1,queue=Minutes-2,
+                doors=Minutes-.8f,aboard=Minutes-.1f,arrive=Minutes+4});
+            new IndexJob{tickets=tickets,lines=lines,calls=calls,prior=prior,
+                offsets=offsets,activity=activity,windows=windows}.Execute();
+            if(Bucket(tickets[0].aboard)!=1||prior[M*Stride+1]!=0||prior[M*Stride+2]!=1)
+                throw new InvalidOperationException("Metro boarding total counted the wrong time interval.");
+        }
+    }
+
     // Compile with the simulation for access to its actual Burst reservation
     // job and seat masks. The editor's simulation suite invokes this fixture.
     public static class TransferChecks
@@ -15,6 +41,7 @@ namespace Haven
 
         public static void Run()
         {
+            Passengers.CheckBoardingBoundary();
             var scaled=new RunInfo{fleet=3,seats=162,riderWeight=5};
             int total=0;
             for(int i=0;i<5;i++){

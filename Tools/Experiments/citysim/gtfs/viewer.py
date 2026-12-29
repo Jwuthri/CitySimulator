@@ -210,6 +210,36 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path == "/history":
+                    from ..history.report import dashboard
+
+                    body = dashboard(root / "history" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/tours":
+                    from ..tours.report import dashboard
+
+                    body = dashboard(root / "tours" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/tours-person":
+                    from ..tours.inspect_day import household, load_day
+
+                    who = int(parse_qs(url.query)["id"][0])
+                    body = json.dumps(household(load_day(root / "tours" / "study"), who)).encode()
+                elif url.path == "/activity":
+                    from ..activity.report import dashboard
+
+                    body = dashboard(root / "activity" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/activity-person":
+                    from ..activity.timeline import resident
+
+                    who = int(parse_qs(url.query)["id"][0])
+                    body = json.dumps(resident(root / "activity" / "study", who)).encode()
+                elif url.path == "/benchmark":
+                    from ..benchmark.report import dashboard
+
+                    body = dashboard(root / "benchmark" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
                 elif url.path == "/line11":
                     from ..line11.report import dashboard
 

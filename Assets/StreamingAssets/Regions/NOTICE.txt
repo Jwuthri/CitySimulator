@@ -69,3 +69,37 @@ ParisLife.bin and ParisLinks.bin adapt the ParisWorld street and building survey
 station locations above. © OpenStreetMap contributors via OpenFreeMap and
 OpenMapTiles. Available under ODbL 1.0. See Tools/Maps/paris_life.py.
 Building uses, resident identities, capacities and journeys are simulated.
+
+LIVE PARIS
+
+ParisCounts.bin is a separate machine-readable derivative of the Ville de
+Paris permanent road counts, 7–13 December 2026. Retrieved in December
+2026 and distributed under the Open Database License (ODbL) 1.0. The
+importer Tools/Maps/live_paris.py selects directed geometries, hourly
+volumes, occupancy and traffic classes. Vehicle positions, routes, speeds
+and the effects of reports on the traffic model are estimates.
+https://opendata.paris.fr/explore/assets/comptages-routiers-permanents/
+
+ParisTransit.bin uses the published Île-de-France Mobilités GTFS timetable,
+stops, route shapes and colours, retrieved 29 December 2026.
+Île-de-France Mobilités, Licence Mobilité
+https://prim.iledefrance-mobilites.fr/jeux-de-donnees/offre-horaires-tc-gtfs-idfm
+https://eu.ftp.opendatasoft.com/stif/GTFS/IDFM-gtfs.zip
+Tools/Maps/live_transit.py projects stops onto their trip shapes and
+retains service calendars and stop times. Vehicle positions, speeds,
+models and the underground overlay are estimates for the game.
+
+The optional online mode also reads the following public feeds. Source
+observations remain subject to their respective licenses.
+
+Ville de Paris, road counts and road events, ODbL 1.0
+https://opendata.paris.fr/explore/assets/circulation_evenement/
+Aircraft positions from adsb.lol and contributors, ODbL 1.0
+https://www.adsb.lol/docs/open-data/api
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Information fournie par Bison Futé (DGITM), Licence Ouverte 2.0
+https://transport.data.gouv.fr/datasets/evenements-routiers-sur-le-reseau-routier-national-non-concede
+https://www.etalab.gouv.fr/licence-ouverte-open-licence/
+
+Coverage and refresh rates vary. For visualization only.

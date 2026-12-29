@@ -15,7 +15,7 @@ namespace Haven
         [Serializable] sealed class Overview {
             public CityStats stats;
             public int money,debt,speed,side,following;
-            public float[] taxPercent=new float[6];
+            public float[] taxPercent=new float[9];
             public bool transit_pass,filters,outreach,housing_aid,control;
             public string panel;
         }
@@ -61,7 +61,7 @@ namespace Haven
             var s=new Overview{stats=sim.Stats,money=wallet.Money,debt=wallet.Debt,speed=Pace,side=N,
                 following=trackedCitizen,control=liveControl,panel=panel.ToString(),transit_pass=wallet.TransitPass,
                 filters=wallet.Filters,outreach=wallet.Outreach,housing_aid=wallet.HousingAid};
-            for(int i=0;i<6;i++)s.taxPercent[i]=wallet.Rates[i]*.5f;
+            for(int i=0;i<9;i++)s.taxPercent[i]=wallet.Rates[i]*.5f;
             return s;
         }
         Cell LiveCell(int i){

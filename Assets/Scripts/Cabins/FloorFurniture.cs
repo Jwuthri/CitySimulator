@@ -11,7 +11,7 @@ namespace Haven
         void Furnish(FloorRoom room,IndoorUse use,bool chosen)
         {
             var b=room.Bounds;
-            int side=room.Door.x<0?-1:1;
+            int side=room.Side;
             float mid=b.center.y,w=b.width,d=b.height,outer=room.Door.x+side*w;
             int seed=(int)(Hash((uint)(plan.Lot+room.Index*73+level*409))%997);
             var fabric=Prints[(seed+3)%8];

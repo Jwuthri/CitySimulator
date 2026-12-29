@@ -32,7 +32,7 @@ namespace Haven
             for(int i=0;i<data.tiles.Length;i++){
                 var t=data.tiles[i];
                 if(t.kind<Kind.Homes||t.kind==Kind.Park||t.lotParent!=0)continue;
-                var plan=FloorPlan.Create(default,i,t,0,0,t.kind==Kind.Homes);
+                var plan=FloorPlan.Create(default,i,t,0,0,t.kind==Kind.Homes,map:data.tiles);
                 var failure=plan.Check();
                 if(failure!=null)throw new System.InvalidOperationException($"Floor plan at {i} failed. {failure}");
                 plans++;
@@ -133,7 +133,7 @@ namespace Haven
                 int level=wingJourney.EndFloor,room=wingJourney.EndRoom;
                 foreach(var phase in new[]{IndoorPhase.Lobby,IndoorPhase.LiftRide,IndoorPhase.Room,IndoorPhase.Stairs}){
                     if(phase==IndoorPhase.Stairs){
-                        yield return Press(W-270,562);tourRunning=false;
+                        yield return Press(W-270,FloorTop+462);tourRunning=false;
                         if(wingJourney.UseLift)Debug.LogError("Switching to stairs failed");
                     }
                     tourProgress=phase==IndoorPhase.Room?1:wingJourney.At(phase,.63f);
@@ -152,7 +152,7 @@ namespace Haven
                     }
                     Debug.Log($"QA indoor stair route {150/(Time.realtimeSinceStartup-start):F1} FPS over 150 frames");
                 }
-                yield return Press(W-327,423);
+                yield return Press(W-327,FloorTop+323);
                 if((queuedWing!=null?queuedFloor:wingJourney.EndFloor)!=level-1||(queuedWing!=null?queuedRoom:wingJourney.EndRoom)!=room)Debug.LogError("Floor selector failed");
                 EndPreview();
                 InspectLot(target.Home);
@@ -160,7 +160,7 @@ namespace Haven
                 yield return Press(W-130,132);
                 if(!floorActive||tourPlan==null||tourHasPerson)Debug.LogError("Lot cutaway failed "+city);
                 else {
-                    yield return Press(W-190,644);
+                    yield return Press(W-190,FloorTop+544);
                     if(!tourHasPerson||tourPlan==null||tourPlan.Lot!=target.Home)Debug.LogError("Occupant search failed "+city);
                 }
                 Debug.Log($"QA {city} floors checked {checks} buildings, {rooms} rooms, followed resident {target.Id} to floor {level+1} via elevator and stairs");

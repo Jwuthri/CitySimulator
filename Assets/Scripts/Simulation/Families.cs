@@ -56,7 +56,7 @@ namespace Haven
         void CaptureFamilies(CityState state){
             var result=new System.Collections.Generic.List<FamilyMember>(families.Relatives.Count);
             foreach(var entry in families.Relatives)
-                if(socialIndex.TryGetValue(entry.Key,out _))result.Add(entry.Value);
+                if(Region!=null?Region.HasPerson(entry.Key):socialIndex.TryGetValue(entry.Key,out _))result.Add(entry.Value);
             result.Sort((a,b)=>a.Id.CompareTo(b.Id));
             state.Families=result.ToArray();
         }
@@ -102,23 +102,37 @@ namespace Haven
                 if(start+j>=previousCount||previous[start+j].Home!=home)break;
                 if(j==slot)continue;
                 var adult=previous[start+j];
-                if(adult.Age<21||adult.Age>44||adult.Health<45)continue;
-                var a=Member(adult.Id);
-                if(!a.CanRaise(day))continue;
-                if(a.Spouse==0){
-                    // A subset of single adults plan to raise a child alone.
-                    if(math.hash(new uint2((uint)a.Id,7364u))%7!=0)continue;
-                }else{
-                    var b=Member(a.Spouse);
-                    if(b.Spouse!=a.Id||!b.CanRaise(day))continue;
-                    b.Raise(id,day);Relatives[b.Id]=b;
-                }
-                a.Raise(id,day);Relatives[a.Id]=a;
-                Relatives[id]=new FamilyMember{Id=id,Parent=a.Id,OtherParent=a.Spouse};
-                var t=Totals[0];t.Births++;t.LatestBirth=id;Totals[0]=t;
-                return true;
+                if(TryBirth(id,adult.Id,adult.Age,adult.Health,day))return true;
             }
             return false;
+        }
+        public bool TryBirth(int id,int parent,int age,int health,int day){
+            if(age<21||age>44||health<45)return false;
+            var a=Member(parent);
+            if(!a.CanRaise(day))return false;
+            if(a.Spouse==0){
+                // A subset of single adults plan to raise a child alone.
+                if(math.hash(new uint2((uint)a.Id,7364u))%7!=0)return false;
+            }else{
+                var b=Member(a.Spouse);
+                if(b.Spouse!=a.Id||!b.CanRaise(day))return false;
+                b.Raise(id,day);Relatives[b.Id]=b;
+            }
+            a.Raise(id,day);Relatives[a.Id]=a;
+            Relatives[id]=new FamilyMember{Id=id,Parent=a.Id,OtherParent=a.Spouse};
+            var t=Totals[0];t.Births++;t.LatestBirth=id;Totals[0]=t;
+            return true;
+        }
+        public void RecordTransfer(int id,int source,int share){
+            var recipient=Member(id);
+            recipient.Benefactor=source;
+            recipient.Inherited=(int)math.min((long)int.MaxValue,(long)recipient.Inherited+share);
+            Relatives[id]=recipient;
+            var t=Totals[0];t.Estates++;t.Inherited+=share;Totals[0]=t;
+        }
+        public static int Share(Household from,Household dest){
+            int share=math.max(0,from.Savings)/math.max(1,from.Members);
+            return math.min(share,math.max(0,int.MaxValue-math.max(0,dest.Savings)));
         }
     }
 
@@ -160,18 +174,13 @@ namespace Haven
             int source=Account(death.y,death.z),target=Account(to.Home,heir-Sites[to.Home].Start);
             if(source<0||target<0)return;
             var from=Accounts[source];var dest=Accounts[target];
-            int share=math.max(0,from.Savings)/math.max(1,from.Members);
-            share=math.min(share,math.max(0,int.MaxValue-math.max(0,dest.Savings)));
+            int share=FamilyBook.Share(from,dest);
             if(share<=0)return;
             if(source!=target){
                 from.Savings-=share;dest.Savings+=share;
                 Accounts[source]=from;Accounts[target]=dest;
             }
-            var recipient=Book.Member(to.Id);
-            recipient.Benefactor=f.Id;
-            recipient.Inherited=(int)math.min((long)int.MaxValue,(long)recipient.Inherited+share);
-            Book.Relatives[to.Id]=recipient;
-            var t=Book.Totals[0];t.Estates++;t.Inherited+=share;Book.Totals[0]=t;
+            Book.RecordTransfer(to.Id,f.Id,share);
         }
 
         public void Execute(){

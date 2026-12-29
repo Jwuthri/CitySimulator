@@ -60,7 +60,7 @@ namespace Haven
             Txt(R(x+44,y+95,289,35),(key==""?"Main city":key)+"   ·   "+(branchIndex+1)+" / "+branches.Count,15,White,true,1);
             if(slot!=null)SlotCard(x,y+148);
             else Txt(R(x,y+150,378,127),HasSlot(file)?"No thumbnail available":"No manual save here yet",16,Muted,true,1);
-            if(HasSlot(file)&&Button(R(x,y+292,378,39),"Load this save"+(slot!=null&&slot.version>0?"   ·   v"+slot.version:""),true)){
+            if(HasSlot(file)&&Button(R(x,y+292,378,39),"Load this save"+(slot!=null&&slot.version>0?"   ·   v"+slot.version:""))){
                 try{
                     var data=ReadSave(file);
                     Begin(false,data);branch=key;Notify("Loaded "+(key==""?"main city":key));return;
@@ -78,7 +78,7 @@ namespace Haven
             branchDraft=GUI.TextField(field,branchDraft,24,branchField);
             if(branchDraft=="")Txt(R(x+12,y+457,340,40),"New save name",14,Muted);
             Txt(R(x,y+501,378,28),branchNote??"Each branch has its own save and autosave.",13,branchNote==null?Muted:Rose);
-            if(Button(R(x,y+536,378,42),"Create & switch",true))NewBranch();
+            if(PrimaryButton(R(x,y+536,378,42),"Create & switch"))NewBranch();
         }
     }
 }

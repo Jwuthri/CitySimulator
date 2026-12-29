@@ -16,14 +16,23 @@ namespace Haven
 
             // Use the same destinations as the resident schedule. A park can
             // improve nearby scenery across a district boundary with no route.
-            if (kind == Kind.School) return site.School > 0 ? site.SchoolId : -1;
+            if (kind == Kind.School)
+            {
+                // A full catchment school can send the whole household
+                // elsewhere. Prefer it only when at least one child attends.
+                int alternate = -1;
+                for (int slot = 0; TryResident(lot, slot, out var pupil); slot++)
+                {
+                    if (pupil.School < 0) continue;
+                    if (pupil.School == site.SchoolId) return pupil.School;
+                    if (alternate < 0) alternate = pupil.School;
+                }
+                return alternate >= 0 ? alternate : site.SchoolId;
+            }
+            if (kind == Kind.Clinic) return site.ClinicAddress - 1;
             if (kind == Kind.Park) return site.Park > 0 ? site.ParkId : -1;
 
-            bool clinic = kind == Kind.Clinic;
-            if (!clinic && kind != Kind.Power && kind != Kind.Water) return -1;
-            // NetworkJob only applies clinic influence if power and water
-            // coverage both reach 60%. Individual rotating outages are separate.
-            if (clinic && site.Clinic == 0) return -1;
+            if (kind != Kind.Power && kind != Kind.Water) return -1;
 
             int cx = lot % size, cy = lot / size;
             int closest = -1, best = int.MaxValue;
@@ -39,12 +48,7 @@ namespace Haven
                 int dy = 2*(id / size - candidate.south - cy) + candidate.Depth - 1;
                 int distance = dx * dx + dy * dy;
                 if (distance >= best) continue;
-                if (clinic)
-                {
-                    int radius = Catalog.Reach(candidate,State.Outreach);
-                    if (radius==0 || !Catalog.InRange(dx,dy,radius)) continue;
-                }
-                else if (Catalog.Supply(candidate) == 0) continue;
+                if (Catalog.Supply(candidate) == 0) continue;
                 best = distance;
                 closest = id;
                 if (best == 0) break;

@@ -41,7 +41,7 @@ namespace Haven
         void VenueBar(){
             var e=sim.EventAt(eventLot);
             if(e==null)return;
-            float m=localTime*60,x=W*.5f-415,y=H-97;
+            float m=localTime*60,x=W*.5f-415,y=(CityBarVisible?BarTop:H)-97;
             bool live=e.Today&&m>=e.start&&m<e.End;
             int count=CabinView.Sections(e);
             Card(R(x,y,830,74),16);
@@ -60,7 +60,7 @@ namespace Haven
                 if(jump.Contains(mouseUI))tip="Advance the entire city to "+ClockText(e.start)+(days>0?" in "+days+" day(s)":" today");
                 if(Button(jump,"Advance to start"))SkipEvent(days,e.start+1);
             }
-            if(Button(R(x+710,y+17,104,40),"Exit",true))LeaveVenue();
+            if(PrimaryButton(R(x+710,y+17,104,40),"Exit"))LeaveVenue();
         }
     }
 

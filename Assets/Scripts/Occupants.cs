@@ -16,6 +16,7 @@ namespace Haven
     }
     public sealed partial class Mayor
     {
+        Rect residentsKey;
         CitySim rosterCity;
         int rosterLot=-1,rosterPage,rosterRevision=-1,rosterAverage;
         bool rosterJobs,rosterWasJobs;
@@ -30,9 +31,11 @@ namespace Haven
         }
 
         void ListOccupants(bool jobs){
+            if((uint)selected>=tiles.Length)return;
             employeeId=staffFilter=0;hiring=choosing=showEfficiency=false;rosterJobs=jobs;rosterPage=0;panel=Panel.Occupants;ReadRoster();
         }
         void OccupantPanel(float x,float y){
+            if((uint)selected>=tiles.Length){Close();return;}
             ReadRoster();
             Card(R(x,y,351,580));
             Icon(19,x+32,y+31,23,Mint);
@@ -68,7 +71,7 @@ namespace Haven
                 if(index>=n)break;
                 var c=occupants[index];
                 Rect r=R(x,y+58*k,306,53);
-                Fill(r,r.Contains(mouseUI)?Solid(0x305265):Soft,9);
+                ListRow(r);
                 Portrait(x+6,r.y+5,43,StreetActor.Look(c));
                 Txt(R(x+59,r.y+4,181,23),c.Name,15,White,true);
                 Txt(R(x+59,r.y+26,183,23),c.Age+"   ·   "+ActivityAt(c),12,Muted);
@@ -170,7 +173,7 @@ namespace Haven
                 LineItem(254,"Ambulances out",units+" / "+Catalog.Ambulances(t),White);
                 LineItem(288,"Longest wait today",treated==0?"—":longest+" min",Gold);
                 Txt(R(x,y+329,306,22),"Arrival to treatment · "+treated+" starts today",13,Muted);
-                if(Button(R(x,y+368,306,37),"View patients   ›",true))OpenCare(1);
+                if(PrimaryButton(R(x,y+368,306,37),"View patients   ›"))OpenCare(1);
             }else if(careTab==2){
                 LineItem(0,"Clinical positions",t.jobs+" / "+Catalog.JobCapacity(t),Mint);
                 for(int k=0;k<3;k++){
@@ -200,7 +203,7 @@ namespace Haven
                 LineItem(322,v.Specialist?"Specialist":"Clinician",v.Provider==0?"Pending":Haven.Names.FullName(v.Provider),Muted);
                 LineItem(351,v.Emergency?"Mortality risk":"Care benefit",v.Emergency?v.Risk(chart.Health,now)+"%":"+"+v.Benefit+" on discharge",v.Emergency?Rose:Mint);
                 if(Button(R(x,y+385,147,32),"‹  Patients"))chartId=0;
-                if(Button(R(x+155,y+385,151,32),"Profile",true)){
+                if(PrimaryButton(R(x+155,y+385,151,32),"Profile")){
                     for(int slot=0;sim.TryResident(chart.Home,slot,out var person);slot++)
                         if(person.Id==chart.Id){ShowPerson(chart.Home,slot);return;}
                 }
@@ -213,7 +216,7 @@ namespace Haven
                 for(int k=0;k<size && visitPage*size+k<visits.Count;k++){
                     var c=visits[visitPage*size+k];var v=c.Visit;
                     Rect r=R(x,y+41+k*65,306,58);
-                    Fill(r,r.Contains(mouseUI)?Solid(0x305265):Soft,10);
+                    ListRow(r);
                     Txt(R(x+12,r.y+5,180,24),c.Name,15,White,true);
                     Txt(R(x+160,r.y+5,134,24),v.Status(now),13,v.Emergency?Rose:Mint,true,2);
                     Txt(R(x+12,r.y+30,282,22),v.Priority+"   ·   "+(now<v.Call?CareTime(v.Call)+" request":v.Delay(now)+" min delay   ·   "+v.Loss(now)+" pts lost"),13,Muted);
@@ -305,7 +308,7 @@ namespace Haven
                 }
             }
             if(Button(R(x,y+407,147,38),"Building"))panel=Panel.Inspect;
-            if(Button(R(x+155,y+407,151,38),medical?"Patient care":"Staff roster",true)){
+            if(PrimaryButton(R(x+155,y+407,151,38),medical?"Patient care":"Staff roster")){
                 if(medical)OpenCare();else ListOccupants(true);
             }
         }

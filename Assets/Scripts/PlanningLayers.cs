@@ -14,7 +14,7 @@ namespace Haven
         bool contextVisible=true;
         Layer zoneContext=Layer.Zones;
         Layer SuggestedLayer(){
-            if(!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0||PlacingItem)return Layer.Natural;
+            if(!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0||PlacingItem||GroundBrush||tracingPark||sculpt)return Layer.Natural;
             if(tool==1||tool==CurveTool||tool==12)return Layer.Traffic;
             if(Zoned((Kind)tool))return zoneContext;
             if(Catalog.Response((Kind)tool))return Layer.Waste+((Kind)tool-Kind.Waste);
@@ -45,7 +45,7 @@ namespace Haven
                 contextColors[id]=color;
                 if(t.Area==1)continue;
                 var box=Footprint.At(id,t);
-                for(int n=0;n<box.Area;n++)contextColors[box.Cell(n)]=color;
+                for(int n=0;n<box.Area;n++)if(Footprint.Owner(tiles,box.Cell(n))==id)contextColors[box.Cell(n)]=color;
             }
             return contextColors;
         }
@@ -71,6 +71,8 @@ namespace Haven
             }
             if(!contextVisible)return;
             if(zone){
+                if(quote.sites>0 && quote.street>=0 && problem==null)
+                    NetworkCard(x,y+146,quote.street,true);
                 Layer[] options={Layer.Zones,Layer.Value,Layer.Pollution,Layer.Traffic};
                 for(int j=0;j<options.Length;j++){
                     var item=options[j];
@@ -92,9 +94,9 @@ namespace Haven
                 Txt(R(x+16,y+65,140,22),mode==Layer.Value?"Low value":mode==Layer.Traffic?"Free flow":"Clean",12,SecondaryInk);
                 Txt(R(x+175,y+65,140,22),mode==Layer.Value?"High value":mode==Layer.Traffic?"Congested":"Polluted",12,SecondaryInk,false,2);
             }else{
-                for(int i=0;i<(response?3:2);i++){
+                for(int i=0;i<(response||Care(mode)?3:2);i++){
                     Fill(R(x+17+i*103,y+63,10,10),Solid(ResponseScale[i]),5);
-                    Txt(R(x+34+i*103,y+49,92,36),ResponseLabels[i],13,SecondaryInk,true);
+                    Txt(R(x+34+i*103,y+49,92,36),(Care(mode)?CareLabels:ResponseLabels)[i],13,SecondaryInk,true);
                 }
             }
         }
@@ -146,7 +148,8 @@ namespace Haven
                 Row(school?"Local teacher hires":"Local hires",$"{hires} / {posts}",White);
             }
             Row("Spare power / water",$"{power:+#;-#;0} / {water:+#;-#;0}",power<0||water<0?Rose:Mint);
-            Row("Full monthly cost",Money(Catalog.FullUpkeep(t)),White);
+            t.jobs=posts;
+            Row("At funded limit",Money(Catalog.Upkeep(t)),White);
             Txt(R(x,y+2,268,22),group==0?"No road connection":staffed?"Based on local job seekers and utilities.":$"{Catalog.Duration(t)} days to build",12,Muted);
         }
 
@@ -159,7 +162,7 @@ namespace Haven
             sim.SiteSupply(group,out int p,out int w);
             int dp=(kind==Kind.Power?Catalog.Supply(t):0)-Catalog.PowerLoad(t);
             int dw=(kind==Kind.Water?Catalog.Supply(t):0)-Catalog.WaterLoad(t);
-            float x=utility?W-356:22,y=contextVisible?211:165;
+            float x=22,y=contextVisible?211:165;
             PlannerSheet(R(x,y,334,177));x+=16;y+=12;
             string headline=utility?"NETWORK AFTER OPENING":kind==Kind.School?
                 $"{Catalog.JobCapacity(t)*Catalog.PupilsPerTeacher} SEATS WITH STAFF":$"{Catalog.Rooms(t)} ROOMS WITH STAFF";
@@ -173,7 +176,8 @@ namespace Haven
                 Net(y+32,"Spare power",p,dp);Net(y+63,"Spare water",w,dw);
             }
             Fill(R(x,y+99,302,1),Line);
-            Txt(R(x,y+107,302,24),$"{Catalog.Duration(t)} days   ·   {Money(Catalog.FullUpkeep(t))} / mo at full funding",13,SecondaryInk);
+            t.jobs=Catalog.JobCapacity(t);
+            Txt(R(x,y+107,302,24),$"{Catalog.Duration(t)} days   ·   {Money(Catalog.Upkeep(t))} / mo at funded limit",13,SecondaryInk);
             Txt(R(x,y+133,302,24),Money(wallet.Money-price)+" after construction",14,TypeInk,true);
         }
     }

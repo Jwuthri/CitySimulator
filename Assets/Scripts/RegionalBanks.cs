@@ -11,7 +11,7 @@ namespace Haven
     {
         void MappedTerrain(RealRegion data)
         {
-            var bank=new RegionalBanks(data,coast,wetCells);
+            var bank=banks=new RegionalBanks(data,coast,wetCells){earth=earth};
             water.EnableKeyword("MAPPED_WATER");
             water.SetTexture("_Coast",coast);
             const int step=128;
@@ -21,6 +21,7 @@ namespace Haven
                 Mesh ground=bank.Patch(x,z,step);
                 if(!ground)continue;
                 statics.Add(ground);
+                landPatches[new Vector2Int(x/step,z/step)]=ground;
                 Materialize(ground,material,"River district").GetComponent<MeshRenderer>().shadowCastingMode=ShadowCastingMode.Off;
             }
         }
@@ -86,7 +87,8 @@ namespace Haven
 
             // Broad areas of level terrain need only two triangles per 32 m
             // square. Subdivide the blocks that actually contain a shoreline.
-            public Mesh Patch(int x0,int z0,int size)
+            internal EarthField earth;
+            public Mesh Patch(int x0,int z0,int size,Mesh previous=null)
             {
                 g.Clear();
                 int endX=Min(Width-1,x0+size),endZ=Min(Width-1,z0+size);
@@ -121,9 +123,10 @@ namespace Haven
                     }
                 }
                 if(g.Count==0)return null;
+                if(previous){g.Write(previous);return previous;}
                 var mesh=g.Bake();
                 mesh.name="Mapped banks";
-                mesh.UploadMeshData(true);
+                mesh.UploadMeshData(false);
                 return mesh;
             }
 
@@ -142,6 +145,23 @@ namespace Haven
             void Pavement(int x,int z,int right,int top)
             {
                 var a=Point(x,z);var b=Point(x,top);var c=Point(right,top);var d=Point(right,z);
+                if(earth.grades.Count>0){
+                    bool edit=false;
+                    for(int j=z/4;j<=top/4&&!edit;j++)
+                    for(int i=x/4;i<=right/4;i++)if(earth.grades.ContainsKey(Index(i,j))){edit=true;break;}
+                    if(edit){
+                        Vector3 At(int u,int v){
+                            float px=u*2-6,pz=v*2-6;
+                            return new Vector3(px,Top+earth.Offset(px/16,pz/16),pz);
+                        }
+                        for(int j=z*2;j<top*2;j++)for(int i=x*2;i<right*2;i++){
+                            var p=At(i,j);var q=At(i,j+1);var r=At(i+1,j+1);var s=At(i+1,j);
+                            g.Tri(p,q,r,Tint(p),Tint(q),Tint(r));
+                            g.Tri(p,r,s,Tint(p),Tint(r),Tint(s));
+                        }
+                        return;
+                    }
+                }
                 Color32 ca=Tint(a),cb=Tint(b),cc=Tint(c),cd=Tint(d);
                 g.Tri(a,b,c,ca,cb,cc);
                 g.Tri(a,c,d,ca,cc,cd);

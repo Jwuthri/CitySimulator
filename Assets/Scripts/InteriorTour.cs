@@ -33,7 +33,7 @@ namespace Haven
         FloorPlan PlanAt(Citizen c,int lot,bool home)
         {
             int family=home&&c.Id>0&&sim.TryHousehold(c,out var h)?h.Id:0;
-            var p=FloorPlan.Create(c,lot,tiles[lot],view.LotFacing(lot,tiles[lot]),view.heights[lot],home,family);
+            var p=FloorPlan.Create(c,lot,tiles[lot],view.LotFacing(lot,tiles[lot]),view.heights[lot],home,family,tiles);
             return c.Id>0?p.Assigned(c,family):p;
         }
 

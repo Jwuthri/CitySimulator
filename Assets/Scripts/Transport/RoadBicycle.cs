@@ -61,6 +61,30 @@ namespace Haven
                 g.Beam(bend,cable,.006f,tyre);
                 g.Beam(cable,head,.006f,tyre);
             }
+            // Full city-bike mudguards follow the hubs, with stays, rack,
+            // pannier buckles and a frame-mounted bottle clear of the cranks.
+            for(int side=-1;side<=1;side+=2){
+                var hub=V(0,.337f,.54f*side);
+                for(int j=0;j<14;j++){
+                    float t=-1.39f+j*.174f;
+                    var a=hub+Rim(t,.356f);var b=hub+Rim(t+.174f,.356f);
+                    g.Beam(a,b,.035f,metal);
+                    if(j==1||j==12)g.Beam(hub,a,.009f,tyre);
+                }
+                float x=.088f*side;
+                g.Beam(rear+V(x,0,0),V(x,.725f,-.73f),.015f,tyre);
+                g.Beam(V(x,.725f,-.76f),V(x,.725f,-.33f),.022f,tyre);
+                g.Beam(V(x,.725f,-.33f),post,.015f,tyre);
+            }
+            g.Box(-.143f,.578f,-.588f,.114f,.26f,.235f,C(0x254459));
+            g.Box(-.145f,.69f,-.588f,.13f,.067f,.249f,saddle);
+            g.Box(-.208f,.645f,-.59f,.012f,.05f,.035f,brass);
+            g.Box(0,.711f,-.762f,.115f,.038f,.017f,C(0xfb4736,210));
+            g.Cylinder(V(0,.463f,-.012f),.036f,.189f,C(0xe7ebe9),8);
+            g.Cylinder(V(0,.651f,-.012f),.025f,.026f,brass,8);
+            // Glass lens, forward reflector and cable housing share the steering stem.
+            g.Box(0,.926f,.421f,.105f,.093f,.136f,rubber);
+            g.Box(0,.926f,.497f,.084f,.07f,.017f,C(0xfff2c8,211));
             g.Beam(post,bottom,.039f,frame);
             g.Beam(post,stem,.031f,frame);
             g.Beam(bottom,head,.046f,frame);

@@ -10,10 +10,15 @@ namespace Haven
     {
         public Kind Field;
         public int Practice, Strain, Days, Missed, Medical;
+        public int SchoolDays, SchoolCredit;
+        public int EntryCredit=>math.clamp(SchoolDays/30,0,10);
 
         public int PayChange, Schedule, Lessons, SearchDay, CompanyRaise;
 
+        public bool PlayerContract;
+
         internal void EndContract(){
+            PlayerContract=false;
             CompanyRaise=PayChange=Schedule=Lessons=0;
         }
 
@@ -22,13 +27,17 @@ namespace Haven
             if(field==Kind.Empty || field==Field)return;
             int prior=Field==Kind.Empty?math.min(math.max(0,age-18)*30,
                 (int)(math.hash(new uint2((uint)id,4381u))%241)):0;
+            SchoolCredit=Field==Kind.Empty?EntryCredit:0;
+            prior+=SchoolCredit;
             Field=field;
             Practice=prior;
         }
 
         internal void Complete(Citizen worker)
         {
-            bool hired=worker.Work>=0;
+            if(worker.Age>=6&&worker.Age<18&&worker.School>=0&&worker.ClinicLot<0)
+                SchoolDays=math.min(4320,SchoolDays+1);
+            bool hired=worker.HasJob;
             Days=((Days<<1)|(hired?1:0))&0x1fffffff;
             Missed=((Missed<<1)|(worker.Absent?1:0))&0x1fffffff;
             Medical=((Medical<<1)|(hired && worker.ClinicLot>=0?1:0))&0x1fffffff;
@@ -37,6 +46,11 @@ namespace Haven
                 return;
             }
             Practice++;
+            // Regional shifts have no local training or recovery scheduler.
+            if(worker.RegionalJob!=0){
+                Strain=math.max(0,Strain-42);
+                return;
+            }
             if(Lessons>0){
                 Practice+=5;
                 Lessons=Practice>=180?0:Lessons-1;
@@ -52,7 +66,7 @@ namespace Haven
         public bool Night => Employer==Kind.Clinic && Shift==0;
         public bool RecoveryDay => Work>=0 && Career.Strain>=55;
         public bool Absent => Work>=0 && (ClinicLot>=0 || RecoveryDay);
-        public int ScheduledDays => math.countbits((uint)Career.Days)+(Work>=0?1:0);
+        public int ScheduledDays => math.countbits((uint)Career.Days)+(HasJob?1:0);
         public int MissedDays => math.countbits((uint)Career.Missed)+(Absent?1:0);
         public int MedicalDays => math.countbits((uint)Career.Medical)+(Work>=0 && ClinicLot>=0?1:0);
         public bool Qualified => Career.Practice>=30;

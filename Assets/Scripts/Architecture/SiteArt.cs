@@ -90,6 +90,10 @@ namespace Haven
             }
             g.origin=origin;g.yaw=yaw;
         }
+        internal static bool HasTree(in WingPlan plan,int seed,int x,int z,float dx,float dz,bool parcel){
+            var item=plan.site.At(x,z);
+            return item==PlantChoice.Auto?YardTree(seed,x,z,dx,dz)||parcel&&GardenTree(plan,seed,x,z,dx,dz):item==PlantChoice.Tree;
+        }
         internal static bool YardTree(int seed,int x,int z,float dx,float dz)=>
             Min(dx,dz)>2.1f && Hash(seed,x+z*241+29)%10<2;
         // A deep rear garden may have narrow paint cells. Reserve a clear
@@ -111,7 +115,14 @@ namespace Haven
                 float px=(x-7.5f)*dx,pz=(z-7.5f)*dz;
                 int tag=x+z*241;
                 Top(px,.069f,pz,dx,dz,Pick(tag,4)==0?C(0x99bf66):Lawn);
-                if(t.parcel.Active&&GardenTree(plan,seed,x,z,dx,dz))Tree(px,pz,4.35f+.33f*Pick(tag,5),tag,.07f);
+                var plant=grid.At(x,z);
+                if(plant==PlantChoice.Clear)continue;
+                if(plant==PlantChoice.Tree)Tree(px,pz,Clamp(Min(dx,dz)*1.85f,2.4f,7),tag,.07f);
+                else if(plant==PlantChoice.Shrub){
+                    float r=Min(1.25f,Min(dx,dz)*.43f);
+                    g.Blob(V(px,.08f+r*.44f,pz),V(r,r*.79f,r),C(0x538840),(uint)Hash(seed,tag));
+                }
+                else if(t.parcel.Active&&GardenTree(plan,seed,x,z,dx,dz))Tree(px,pz,4.35f+.33f*Pick(tag,5),tag,.07f);
                 else if(YardTree(seed,x,z,dx,dz))Tree(px,pz,Min(5,Min(dx,dz)*1.18f),tag,.07f);
                 else if(Fine && Pick(tag+57,13)==0)
                     MappedArt.Tuft(g,V(px,.07f,pz),Min(.52f,Min(dx,dz)*.41f),(uint)Hash(seed,tag+93),true);

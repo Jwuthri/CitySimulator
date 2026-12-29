@@ -8,6 +8,7 @@ namespace Haven
     {
         int personId=-1,personLot=-1,personSlot;
         void Record(Edit edit){
+            if(edit.street)ReconcileJunctions(edit);
             if(history.Count>=20)history.RemoveAt(0);
             history.Add(edit);
         }
@@ -51,10 +52,14 @@ namespace Haven
                     turns=(byte)(dir*5);
                 }
                 byte edge=RoadEdge;
-                if(t.design==design&&t.lanes==specification.lanes){
-                    if(t.layout==edge && (design!=Catalog.OneWay&&!editLanes||turns==t.turns))continue;
-                }else price+=Catalog.Price(specification)*(t.land==Land.Sea?5:1);
-                t.lanes=specification.lanes;
+                if(t.design==design&&t.lanes==specification.lanes&&t.corridor==specification.corridor){
+                    if(t.layout==edge && (design!=Catalog.OneWay&&!editLanes||turns==t.turns)){
+                        if(HarborView.Wear(t)<5)continue;
+                        price+=Mathf.Max(1,Catalog.Price(specification)/4);
+                        t.age=0;upgrades.Add(i,t);brush.Add(i);preview[i]=Mint;continue;
+                    }
+                }else {price+=Catalog.Price(specification)*(t.land==Land.Sea?5:1);t.age=0;}
+                t.lanes=specification.lanes;t.corridor=specification.corridor;
                 t.design=design;t.turns=turns;t.layout=edge;
                 if(t.furniture!=0&&!Pavement.Fits(tiles,i,t)){
                     problem="Remove conflicting furniture first";preview[i]=Rose;continue;
@@ -100,7 +105,7 @@ namespace Haven
                 for(int j=0;j<edit.ids.Count;j++)
                     if(edit.before[j].kind==Kind.Empty){
                         ref Tile road=ref tiles[edit.ids[j]];
-                        road.design=choice.design;road.lanes=choice.lanes;
+                        road.design=choice.design;road.lanes=choice.lanes;road.corridor=choice.corridor;
                         road.layout=RoadEdge;
                         if(road.design==Catalog.OneWay||editLanes)road.turns=RoadTurns(brush,j);
                     }
@@ -110,11 +115,12 @@ namespace Haven
             Preview();
         }
         void ChangeStop(int tile){
+            if(buses.Lines[busIndex].surveyed){Notify("Surveyed route is read-only");return;}
             var stops=buses.Lines[busIndex].stops;
             bool remove=Array.IndexOf(stops,tile)>=0;
             if(tile<0&&stops.Length==0)return;
             var edit=new Edit{bus=busIndex,busBefore=buses.Lines[busIndex].Snapshot(),price=remove||tile<0?0:BusNetwork.StopPrice};
-            if(tile<0)buses.Clear(busIndex);
+            if(tile<0){buses.Clear(busIndex);ForgetCosts(busIndex);}
             else{
                 string error=remove?buses.Remove(busIndex,tile):buses.Add(busIndex,tile);
                 if(error!=null){Notify(error);return;}

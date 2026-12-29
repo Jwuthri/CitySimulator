@@ -20,12 +20,70 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            // Sample real addresses at several times without advancing a city day.
+            int peakActivity=0,peakPeople=0,observed=0;
+            bool tied=true;
+            hideUI=true;skyMode=1;
+            foreach(float visitHour in new[]{10.95f,12.25f,18.7f}){
+                localTime=clock=visitHour;
+                Pose(Index(54,56),36,137);
+                for(int tick=0;tick<9;tick++)yield return null;
+                var index=traffic.Street;
+                int people=0,count=0;
+                var ids=new System.Collections.Generic.HashSet<int>();
+                for(int j=0;j<index.Count;j++){
+                    var person=index.Items[j];
+                    if(person.Person)people++;
+                    if(person.Activity==StreetActivity.None||person.Activity==StreetActivity.WalkingDog)continue;
+                    count++;
+                    if(!ids.Add(person.Id)||!sim.TravelerAt(person.Home,person.Slot,out var c)||c.Id!=person.Id)tied=false;
+                    else if(person.Activity==StreetActivity.Construction||person.Activity==StreetActivity.Sanitation){
+                        if(!c.Working((int)(localTime*60)))tied=false;
+                    }else if(c.Destination(localTime)!=person.VisitLot)tied=false;
+                    for(int k=0;k<index.Count;k++)if(k!=j&&index.Items[k].Person&&index.Items[k].Id==person.Id)tied=false;
+                }
+                Debug.Log($"Public life {visitHour:F2}  {people} people, {count} at destinations");
+                peakActivity=Mathf.Max(peakActivity,count);peakPeople=Mathf.Max(peakPeople,people);observed+=count;
+                if(visitHour==12.25f)yield return photo("AzureLunch");
+                if(visitHour>18)yield return photo("AzureEveningCrowd");
+            }
+            Check(tied&&observed>0&&peakActivity<=peakPeople,"unique activity roster and destinations");
+            hideUI=false;skyMode=0;clock=10.5f;localTime=7.92f;
             int merged=0;
-            foreach(var building in tiles)if(building.lotParent==0&&building.Area>1&&Zoned(building.kind))merged++;
+            foreach(var building in tiles)if(building.lotParent==0&&(building.Area>1||building.parcel.Active&&building.parcel.area>256)&&Zoned(building.kind))merged++;
             Check(merged>20&&Footprint.ValidMap(tiles),"starter block ownership");
             Debug.Log("Port Azure multi-cell addresses "+merged);
             int starterTitles=ParcelBook.For(tiles).sites.Count;
             Check(starterTitles>0,"measured starter properties");
+            int envelopes=0,courts=0,corners=0,example=-1;
+            bool open=true;
+            foreach(var plot in ParcelBook.For(tiles).sites.Values){
+                var form=plot.Envelope(tiles[plot.address]);
+                if(form==null)continue;
+                envelopes++;
+                if(plot.free&&plot.ring.Length>4)corners++;
+                if(!form.court)continue;
+                courts++;
+                open&=!form.Inside(form.garden);
+                if(example<0||plot.ring.Length>4)example=plot.address;
+            }
+            Debug.Log($"Street buildings {envelopes}, corners {corners}, courts {courts}");
+            Check(open&&courts>0&&corners>0,"open courtyards and clipped corners");
+            if(example>=0){hideUI=true;Pose(example,52,102);yield return photo("Courtyard");
+                Pose(example,22,84);skyMode=3;clock=15.8f;
+                yield return photo("AzureRain");
+                skyMode=4;clock=18.55f;
+                yield return photo("AzureBlueHour");
+                skyMode=1;clock=10.5f;Pose(example,52,102);hideUI=false;
+                InspectLot(example);OpenPlan();
+                Check(tourPlan?.Surveyed!=null&&tourPlan.Check()==null,"courtyard cutaway");
+                if(tourPlan!=null){
+                    yield return photo("CourtInterior");
+                    VisitRoom(tourPlan,tourPlan.Floors-1,tourPlan.Rooms.Length-1,true);
+                    yield return photo("CourtUpper");
+                    EndPreview();
+                }
+                Close();}
             Debug.Log("Port Azure measured addresses "+starterTitles);
             Pose(Index(54,56),42,251);
             yield return photo("Harbor");
@@ -273,7 +331,7 @@ namespace Haven
                     tiles[p.address]=t;
                     foreach(bool far in new[]{false,true}){
                         var geo=new Geo{low=far};
-                        Architecture.Draw(geo,t,StyleSeed(p.address%N,p.address/N));
+                        new Lot(geo,StyleSeed(p.address%N,p.address/N),1,t.design,t.income).ParcelBuilding(t,p.fit.Width,p.fit.Depth,p);
                         var mesh=geo.Bake();var bounds=mesh.bounds;Destroy(mesh);
                         inside&=geo.Count>0&&bounds.max.y>2&&
                             Mathf.Max(Mathf.Abs(bounds.min.x),Mathf.Abs(bounds.max.x))<=p.FrontMetres*.5f+.05f&&
@@ -302,6 +360,53 @@ namespace Haven
             Commit();Check(tiles[bendId].furniture!=0,"cycle rack on a bend");
             PickTool(0);Save();FinishSave();LoadCity(false);SetSpeed(0);
             Check(tiles[bendId].furniture!=0&&tiles[bendId].lanes==0x4326,"custom curve reload");
+            Begin(false);Close();SetSpeed(0);PickTool(1);design[1]=0;
+            anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
+            PickTool(2);rowLots=followRoad=paintLots=false;lotSettings[2]=LotRules.Preset(2);
+            policy=new DistrictPlan{style=1,min=5,max=7,shops=40,bays=1,setback=3,basement=true,continuous=true};
+            districtBrush=true;eraseDistrict=false;anchor=Index(46,59);hover=Index(56,62);Preview();
+            Pose(Index(51,59),51,184);yield return photo("DistrictBrush");
+            PaintDistrict();anchor=-1;
+            Check(tiles[Index(50,59)].district.Equals(policy),"paint district");
+            UndoEdit();Check(!tiles[Index(50,59)].district.Active,"district undo");
+            anchor=Index(46,59);hover=Index(56,62);PaintDistrict();anchor=-1;
+            PickTool(0);Save();FinishSave();LoadCity(false);SetSpeed(0);
+            Check(tiles[Index(50,59)].district.Equals(policy),"district reload");
+            PickTool(2);design[2]=2;FixMetres(new Vector2Int(36,40));hover=Index(50,59);Preview();
+            Debug.Log($"District permit {problem} {frontParcels.Count} lots, {frontBays} spaces");
+            Check(problem==null&&frontParcels.Count==1,"district permit");
+            if(problem==null&&frontParcels.Count==1){
+                var p=frontParcels[0];int id=p.address;Commit();
+                var test=tiles[id];test.level=1;test.power=test.water=true;tiles[id]=test;
+                var park=new ParkingLot(id,test,p.street,p.fit.yaw,p);
+                Check(Catalog.Mixed(test)&&test.wings.Tallest==5&&DistrictPlan.BusinessFloors(test)==2,"district mixed floors");
+                Check(park.belowStreet&&park.usable>=1&&park.bays.Exists(b=>b.Accessible&&b.position.y< -3),"district basement");
+                Check(p.Envelope(test)?.hasCafe==true,"district cafe");
+                PickTool(0);view.Changed(true);hideUI=true;Pose(id,27,76);yield return photo("DistrictFront");hideUI=false;
+                var buildingPlan=PlanAt(default,id,true);
+                Check(buildingPlan.TargetFloor==2&&buildingPlan.Use(1,0)==IndoorUse.Retail&&buildingPlan.Check()==null,"district interior");
+                PickTool(2);districtBrush=true;policy.historic=true;hover=id;PaintDistrict();
+                Check(tiles[id].district.historic,"preserve block");
+                PickTool(10);hover=id;Preview();Check(problem!=null&&brush.Count==0,"preserved demolition rejected");
+                PickTool(0);Save();FinishSave();LoadCity(false);SetSpeed(0);
+                Check(tiles[id].district.historic&&tiles[id].parcel.Active,"preserved title reload");
+            }
+            skyMode=3;clock=17.55f;hideUI=true;
+            Pose(Index(50,59),18,54);yield return photo("StreetShower");
+            Check(Shader.GetGlobalVector("_CityWeather").x>.99f,"rain reaches shader");
+            skyMode=4;clock=19.12f;yield return photo("WetDusk");
+            var clearing=Shader.GetGlobalVector("_CityWeather");
+            Check(clearing.x==0&&clearing.z==1,"wet pavement after rain");
+            hideUI=false;skyMode=0;
+            int worn=Index(50,58);
+            Check(tiles[worn].kind==Kind.Road,"street wear test road");
+            int wearStart=tiles[worn].age;
+            sim.Step();
+            Check(tiles[worn].age>wearStart,"daily road wear");
+            tiles[worn].age=243;
+            PickTool(1);design[1]=tiles[worn].design;resurface=true;roadStroke.Clear();roadStroke.Add(worn);
+            brush.Clear();price=0;problem=null;UpgradePreview(design[1]);
+            Check(upgrades.TryGetValue(worn,out var patched)&&patched.age==0&&price>0,"funded road repair");
             Debug.Log("Planning finished");
         }
     }

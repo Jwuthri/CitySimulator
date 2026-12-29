@@ -12,7 +12,7 @@ namespace Haven
             return true;
         }
 
-        bool EligibleInGroup(int group,Citizen c)=>c.Age>=18 && c.Age<65 &&
+        bool EligibleInGroup(int group,Citizen c)=>c.RegionalJob==0 && c.Age>=18 && c.Age<65 &&
             c.ClinicLot<0 && c.Career.SearchDay<=State.Day && map[c.Home].group==group;
         bool Eligible(int lot,Citizen c)=>c.Work!=lot && EligibleInGroup(map[lot].group,c);
 
@@ -26,9 +26,15 @@ namespace Haven
             return count;
         }
 
+        internal int LocalVacancies(int lot,Operations report){
+            int reserved=Region!=null && regionalOffers.IsCreated && regionalOffers.Length>map.Length
+                ?regionalOffers[regionalOffers.Length-map.Length+lot]:0;
+            return System.Math.Max(0,report.Crew.Vacancies-reserved);
+        }
+
         public void Candidates(int lot,bool transfers,List<Citizen> result){
             result.Clear();
-            if(!reports.TryGetValue(lot,out var r) || r.Bankrupt || r.Crew.Vacancies==0 ||
+            if(!reports.TryGetValue(lot,out var r) || r.Bankrupt || LocalVacancies(lot,r)==0 ||
                 !map[lot].power || !map[lot].water || map[lot].group==0)return;
             for(int i=0;i<living;i++){
                 var c=residents[i];
@@ -40,6 +46,7 @@ namespace Haven
             var r=Report(lot);
             c.Career.EndContract();
             c.Career.Assign(r.Kind,c.Age,c.Id);
+            c.Career.PlayerContract=true;
             c.Work=lot;c.Employer=r.Kind;
             c.Career.CompanyRaise=r.WagePremium;
             if(r.Kind==Kind.Clinic)c.Shift=DefaultShift(c);
@@ -48,7 +55,7 @@ namespace Haven
 
         // Require the same source employer the player saw when choosing a transfer.
         public bool Recruit(int lot,int id,int source){
-            if(!reports.TryGetValue(lot,out var r) || r.Bankrupt || r.Crew.Vacancies==0 ||
+            if(!reports.TryGetValue(lot,out var r) || r.Bankrupt || LocalVacancies(lot,r)==0 ||
                 !map[lot].power || !map[lot].water || map[lot].group==0 ||
                 !TryCitizen(id,out var c) || c.Work!=source || !Eligible(lot,c))return false;
             if(source>=0){
@@ -87,6 +94,7 @@ namespace Haven
         }
 
         public Citizen PreviewContract(Citizen c,int pay,int schedule,bool course){
+            c.Career.PlayerContract=true;
             c.Career.PayChange=pay;
 
             if(c.Employer==Kind.Clinic)c.Shift=schedule>0?schedule-1:

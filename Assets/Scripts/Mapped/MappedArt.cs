@@ -140,6 +140,16 @@ namespace Haven
 
         static void Building(Geo g,MapFeature f,int world,int lod,uint seed)
         {
+            switch(f.reviewModel){
+                case ComparisonModel.Astra: AstraLavirotte(g,f,lod);return;
+                case ComparisonModel.Luna: LunaLavirotte(g,f,lod);return;
+                case ComparisonModel.Sol: SolLavirotte(g,f,lod);return;
+                case ComparisonModel.Haiku: HaikuLavirotte(g,f,lod);return;
+                case ComparisonModel.Sonnet: SonnetLavirotte(g,f,lod);return;
+                case ComparisonModel.Opus: OpusLavirotte(g,f,lod);return;
+            }
+            var photo=f.photo;
+            if(photo!=null){PhotoBuilding(g,f,photo,lod);return;}
             Vector3[] p=f.points;
             int[] rings=f.rings;
             int nr=rings?.Length??0;

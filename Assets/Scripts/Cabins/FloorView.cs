@@ -172,12 +172,13 @@ namespace Haven
             if(occupied&&magnification<1)half=Lerp(initial,full*1.03f,(1-magnification)*5);
             Vector3 point=occupied?feet:room>=0&&room<plan.Rooms.Length?plan.Rooms[room].Target:Vector3.zero;
             float track=SmoothStep(0,1,Clamp01((full-half)/Max(1,full*.255f)));
-            Vector3 target=Vector3.Lerp(Vector3.up*.91f,point+Vector3.up*.74f,track);
+            var center=new Vector3(plan.Bounds.center.x,.91f,plan.Bounds.center.y);
+            Vector3 target=Vector3.Lerp(center,point+Vector3.up*.74f,track);
             if(visitBlend>0){
                 float mix=SmoothStep(0,1,visitBlend);
                 float close=Min(full,2.94f/visitZoom);
                 float focus=Clamp01((full-close)/Max(1,full*.25f));
-                target=Vector3.Lerp(target,Vector3.Lerp(Vector3.up*.91f,visitAnchor,focus),mix);
+                target=Vector3.Lerp(target,Vector3.Lerp(center,visitAnchor,focus),mix);
                 half=Lerp(half,close,mix);
             }
             RenderSection(target,rotation,half);

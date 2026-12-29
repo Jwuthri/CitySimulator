@@ -34,7 +34,28 @@ SubShader {
         half _HasKitDetails;
         sampler2D _LawnMap;
         sampler2D _StreetLight;
-        half4 _WindowUse;
+        half4 _WindowUse, _CivicUse;
+        // The fourth value is the displayed hour, synchronized with the city
+        // clock during play and with the selected light in a time preview.
+        half windowFraction(float4 data,float height){
+            float code=round(data.a*255)-1;
+            float kind=floor(code/32);
+            half share=saturate((code-kind*32)/31);
+            if(share<=0)return 0;
+            if(kind==7)kind=height<3.55?1:0;
+            if(kind==0)return _WindowUse.x*sqrt(share);
+            float hour=_WindowUse.w;
+            half open=step(round(data.r*255)*.25,hour)*(1-step(round(data.g*255)*.25,hour));
+            if(kind==5){
+                float shift=hour<8?1:hour<16?2:4;
+                open=fmod(floor(round(data.r*255)/shift),2);
+                return lerp(.06h,_CivicUse.z,open)*sqrt(share);
+            }
+            // Emergency services keep a low standby light between shifts.
+            if(kind==6)return lerp(.12h,_CivicUse.w,open)*sqrt(share);
+            half peak=kind==1?_WindowUse.y:kind==2?_WindowUse.z:kind==3?_CivicUse.x:_CivicUse.y;
+            return open*peak*sqrt(share);
+        }
         float _Floodlight;
         float _MetroLighting;
         #include "Follow.cginc"
@@ -117,6 +138,7 @@ SubShader {
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES
             if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
+            if(i.surface.z>=4.5 && i.surface.z<6.5)i.tint.rgb=facadePatina(i.tint.rgb,i.wp,n,i.owner);
             n=pavementNormal(i.wp,n,i.surface.z);
             UNITY_BRANCH if(i.surface.z<1.5h && i.surface.y>0 && _DataLayer<.5 && _TransitPlan<.5)
                 i.tint.rgb=laneWear(i.tint.rgb,i.wp,i.surface.xy);
@@ -149,7 +171,7 @@ SubShader {
                 }
                 i.tint.a=0;
             }
-            half shadow=SHADOW_ATTENUATION(i);
+            half shadow=SHADOW_ATTENUATION(i)*cloudLight(i.wp);
             half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
             half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
             half3 indirect=lerp(half3(.365,.356,.342),half3(.619,.714,.844),sky)*ao;
@@ -181,20 +203,29 @@ SubShader {
                 // broad and window highlights tight, with no sun glints at night.
                 half shine=pow(saturate(dot(reflect(-eye,n),_WorldSpaceLightPos0.xyz)),lerp(10,92,polish*polish));
                 color+=_Daylight*shine*polish*sun*(.56h+kitMetal*.54h)*(1-_Night);
-                half2 windows=floor(float2(i.wp.x+i.wp.z,i.wp.y)/float2(2.2,3.15));
+                // Use unperturbed wall direction for stable room coordinates.
+                // Never project the room pattern onto vehicles or a roof.
+                float2 tangent=float2(-i.norm.z,i.norm.x);
+                tangent*=rsqrt(max(.001,dot(tangent,tangent)));
+                float2 cells=float2(dot(i.wp.xz,tangent)/2.55,(i.wp.y-.18)/3.15);
+                float variant=frac(dot(floor(cells),float2(.75487767,.56984029))+i.owner*.0037);
                 half fraction=.39h;
-                #ifdef URBAN_SURFACES
                 if(i.owner>.5){
                     float ownerKey=floor(i.owner+.5)-1;
-                    half4 usage=tex2D(_StreetLight,(float2(fmod(ownerKey,_Lots),floor(ownerKey/_Lots))+.5)/_Lots);
-                    if(usage.a>0 && usage.b==0){
-                        half encoded=round(usage.a*255)-1,kind=floor(encoded/32);
-                        fraction=(kind<.5h?_WindowUse.x:kind<1.5h?_WindowUse.y:_WindowUse.z)*sqrt((encoded-kind*32)/31);
-                    }
+                    float4 usage=tex2D(_StreetLight,(float2(fmod(ownerKey,_Lots),floor(ownerKey/_Lots))+.5)/_Lots);
+                    if(usage.a>0 && usage.b==0)fraction=windowFraction(usage,i.wp.y);
+                }
+                half occupied=fraction>0?smoothstep(-.025,.025,fraction-variant):0;
+                i.tint.a=glass*occupied*lerp(.29h,.56h,frac(variant*8.7));
+                #ifdef URBAN_SURFACES
+                half closeness=1-smoothstep(54.,128.,distance(i.wp,_WorldSpaceCameraPos.xyz));
+                if(i.owner>.5 && glass>.03h && closeness>0 && _DataLayer<.5){
+                    half insideGlow=i.tint.a;
+                    half3 interior=urbanPane(color,half3(frac(cells),7+variant*.49),i.wp,n,insideGlow);
+                    color=lerp(color,interior,glass*closeness*.66h);
+                    i.tint.a=lerp(i.tint.a,insideGlow,closeness);
                 }
                 #endif
-                half occupied=smoothstep(-.025,.025,fraction-frac(dot(windows,float2(.75487767,.56984029))));
-                i.tint.a=glass*occupied*.49;
             }
             half glow=i.tint.a;
             #ifdef URBAN_SURFACES
@@ -241,29 +272,52 @@ SubShader {
                     source=float2(fmod(id,_Lots),floor(id/_Lots))+.5;
                 }
                 float4 light=tex2D(_StreetLight,source/_Lots);
-                #ifdef URBAN_SURFACES
-                // Adjacent windows have distinct, stable thresholds. Softly
-                // bring each one up as its use enters the evening peak.
-                if(_CoastalLight>.5h && i.surface.z>=7 && i.surface.z<=8 && light.b==0 && light.a>0){
-                    half code=round(light.a*255)-1;
-                    half use=floor(code/32);
-                    half share=(code-use*32)/31;
-                    half peak=use<.5h?_WindowUse.x:use<1.5h?_WindowUse.y:_WindowUse.z;
-                    half variant=frac((i.surface.z-7)*32*.618h+.14h);
-                    half chance=peak*sqrt(share);
-                    half on=smoothstep(variant-.035h,variant+.035h,chance);
-                    half intensity=lerp(.58h,.88h,frac(variant*3.19h));
-                    half2 edge=min(i.surface.xy,1-i.surface.xy);
-                    half mask=smoothstep(.02h,.055h,min(edge.x,edge.y));
-                    // An occupied lobby stays identifiable after the last office closes.
-                    half warmth=i.surface.z>7.75h?.38h:on*intensity;
-                    glow=share>0?warmth*mask:0;
+                if(i.owner>.5 && light.b==0 && light.a>0){
+                    half chance=windowFraction(light,i.wp.y);
+                    float use=floor((round(light.a*255)-1)/32);
+                    // Shop window spill stays on the hardscape of the lit
+                    // address and leaves roads and neighboring parcels alone.
+                    if((use==1 || use==7) && chance>0 && n.y>.72 && i.wp.y<.55){
+                        float2 edge=abs(q);
+                        float band=1-smoothstep(.02,.16,abs(max(edge.x,edge.y)-.364));
+                        float pool=band*(1-smoothstep(.12,.43,min(edge.x,edge.y)));
+                        color+=pool*chance*half3(.63,.34,.12)*(_Night+.65*_Dusk);
+                    }
+                    #ifdef URBAN_SURFACES
+                    if(i.surface.z>=7 && i.surface.z<=8){
+                        half variant=frac((i.surface.z-7)*32*.618h+.14h);
+                        half on=smoothstep(variant-.035h,variant+.035h,chance);
+                        half intensity=lerp(.48h,.78h,frac(variant*3.19h));
+                        half2 edge=min(i.surface.xy,1-i.surface.xy);
+                        half mask=smoothstep(.02h,.055h,min(edge.x,edge.y));
+                        // Light the recessed room through the same glazing,
+                        // keeping the crossbars, shaded reveals and blinds dark.
+                        half door=step(7.75h,i.surface.z);
+                        half2 uv=i.surface.xy;
+                        half bars=min(abs(uv.x-.5h)*1.9h,abs(uv.y-.76h)*2.4h);
+                        half shade=step(.56h,frac(i.surface.z)*2)*smoothstep(.54h,.7h,uv.y);
+                        half detail=lerp(smoothstep(.016h,.049h,bars)*(1-.45h*shade),1,door);
+                        half close=1-smoothstep(40.,105.,distance(i.wp,_WorldSpaceCameraPos.xyz));
+                        half room=.58h+.42h*smoothstep(.02h,.43h,uv.y);
+                        glow=chance<=0?0:(door>.5h?.38h:on*intensity)*mask*lerp(1,detail*room,close);
+                    }
+                    #endif
+                    if(chance<=0 && i.kit.z<.5 && abs(n.y)<.8)glow=0;
                 }
-                #endif
                 float2 pole=light.rg-.5;
                 float r=min(length(q-pole),length(q+pole)+1-light.a);
                 float pavement=light.b*saturate(1-i.wp.y*.18)*(.075+.88*(1-smoothstep(.03,.41,r)));
                 color+=pavement*half3(.64,.36,.105)*(_Night+.24*_Dusk);
+                // Stretch each real lamp toward the eye on rain-soaked pavement.
+                UNITY_BRANCH if(_CityWeather.z>.05 && light.b>0 && i.wp.y<.35 && n.y>.7 && _DataLayer<.5){
+                    float2 eyeDelta=_WorldSpaceCameraPos.xz-i.wp.xz;
+                    float2 heading=eyeDelta*rsqrt(max(.01,dot(eyeDelta,eyeDelta)));
+                    float2 rel=q-pole;
+                    float along=dot(rel,heading);
+                    float across=abs(dot(rel,float2(-heading.y,heading.x))+.037*n.x);
+                    half streak=(1-smoothstep(.007,.085,across))*(1-smoothstep(.02,.53,abs(along-.16)));
+                    color+=half3(.64,.325,.095)*streak*light.b*_CityWeather.z*(_Night+.44*_Dusk);
+                }
             }
             color+=glow*(_Night+_Dusk*.19)*half3(1,.72,.36)*1.02;
             if(_Floodlight>0){
@@ -271,6 +325,9 @@ SubShader {
                 half3 gold=half3(1,.52,.107)*strength;
                 color+=gold*_Floodlight*(_Night+.36*_Dusk)*smoothstep(.1,16,i.wp.y);
             }
+            #ifdef URBAN_SURFACES
+            if(id>=.5 && id<4.5 && n.y>.7)color=rainedStreet(color,i.wp,n,id);
+            #endif
             color=planningLot(coastalGrade(color),i.wp,i.owner);
             return half4(haze(color,i.wp),1);
         }

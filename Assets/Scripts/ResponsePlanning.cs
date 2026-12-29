@@ -33,6 +33,7 @@ namespace Haven
 
         void CompareResponse(int id,Kind kind){
             if(!Catalog.Response(kind)||id<0||Shortfall(tiles[id],kind)==0)return;
+            FollowAlert(id,BuildingIssue.Waste+(kind-Kind.Waste));
             PickTool(0);
             remedyOrigin=layer;
             InspectLot(id);profile=ProfilePage.Summary;
@@ -54,6 +55,7 @@ namespace Haven
                 int range=Catalog.Reach(station,wallet.Outreach);
                 int distance=dx*dx+dz*dz;
                 if(station.group!=tiles[id].group)distance+=12000000;
+                else if(!sim.ServiceRoute(source,id))distance+=6000000;
                 if(!Catalog.InRange(dx,dz,range))distance+=4000000;
                 if(distance<score){score=distance;best=source;}
             }
@@ -65,6 +67,7 @@ namespace Haven
             if(t.build>0)return "Under construction  ·  "+t.build+" days left";
             if(!t.connected)return "Needs a road connection";
             if(t.group!=tiles[id].group)return "On a separate road network";
+            if(!sim.ServiceRoute(source,id))return "No vehicle route there and back";
             if(!t.power||!t.water)return !t.power?"Restore power to this facility":"Restore water to this facility";
             if(Catalog.Funding(t)==0)return "Reopen the facility in its budget";
             int dx=2*(id%N-source%N+t.west)-t.Width+1,dz=2*(id/N-source/N+t.south)-t.Depth+1;
@@ -133,7 +136,7 @@ namespace Haven
             for(int i=1;i<=3;i++){
                 var t=new Tile{kind=remedyKind,design=i,level=1};
                 var r=R(x,y+238+(i-1)*53,357,48);
-                Fill(r,r.Contains(mouseUI)?Selected:Soft,8);
+                ListRow(r);
                 Txt(R(x+12,r.y+2,208,23),Catalog.Choice(t.kind,i),15,White,true);
                 Txt(R(x+12,r.y+23,230,22),$"{Catalog.Posts(t)} staff   ·   {Catalog.Reach(t,wallet.Outreach)*Size} m reach",13,Pearl);
                 Txt(R(x+212,r.y+2,130,23),$"${Catalog.Price(t):N0}",15,Mint,true,2);
@@ -160,7 +163,8 @@ namespace Haven
             station.power=station.water=true;
             station.jobs=Catalog.JobCapacity(station);
             forecastSupply??=new int[Count];
-            sim.ProjectCoverage(id,station,forecastSupply,wallet.Outreach);
+            int front=station.parcel.Active?station.parcel.street:sim.SiteFront(previewLot);
+            sim.ProjectCoverage(id,station,forecastSupply,wallet.Outreach,front);
             int channel=station.kind-Kind.Waste;
             coverageGains=coverageLosses=coverageAtLot=coverageSites=0;
             hasCoverage=true;
@@ -192,8 +196,10 @@ namespace Haven
                 sim.SiteSupply(group,out int power,out int water);
                 Txt(R(x,y+31,430,29),$"+{coverageGains:N0} units   ·   {coverageSites:N0} sites gain   ·   {coverageLosses:N0} lost",17,Mint,true);
                 int p=power-Catalog.PowerLoad(t),w=water-Catalog.WaterLoad(t);
+                int district=sim.VehicleGroup(t.parcel.Active?t.parcel.street:sim.SiteFront(previewLot));
                 Txt(R(x,y+65,432,24),group==0?"Disconnected from the road network":
-                    $"Spare after opening     Power {p:+#;-#;0}    /    Water {w:+#;-#;0}",14,group==0||p<0||w<0?Rose:Pearl,true);
+                    district==0?"This facility needs a street open to vehicles":
+                    $"Spare after opening     Power {p:+#;-#;0}    /    Water {w:+#;-#;0}",14,group==0||district==0||p<0||w<0?Rose:Pearl,true);
                 Txt(R(x,y+94,430,24),$"{Catalog.JobCapacity(t)} posts   ·   ${wallet.Money-price:N0} left after construction",14,White);
                 Txt(R(x,y+118,430,23),"Mint gains protection    /    Coral loses protection",13,Muted);
             }else{
@@ -212,6 +218,14 @@ namespace Haven
 
         void TrackResponse(int station){
             if(remedyLot<0)return;
+            FollowAlert(remedyLot,BuildingIssue.Waste+(remedyKind-Kind.Waste));
+            if(journal.Count>0&&journal[0].Service&&journal[0].Facility==remedyKind){
+                var c=journal[0];
+                c.station=station;
+                int need=Catalog.ServiceDemand(tiles[remedyLot],remedyKind);
+                int supplied=station==remedySource&&fixRevision==sim.Revision?staffAfter:hasCoverage?coverageAtLot:-1;
+                if(c.lots[0]==remedyLot&&supplied>=0)c.projected=Max(0,need-supplied);
+            }
             watchResponse=remedyLot;watchKind=remedyKind;watchStation=station;
             watchUse=tiles[remedyLot].kind;watchGap=Shortfall(tiles[remedyLot],watchKind);
             newsAddress=remedyLot;responseNews=null;

@@ -112,7 +112,11 @@ namespace Haven
                     e=new Encounter{Person=actor.Person.Id,Partner=actor.Partner,Day=wallet.Day,Since=neighborSeconds};
                 if(!neighborMotion||e.Credited||neighborSeconds-e.Since<1.25f)continue;
                 e.Credited=true;
-                sim.Conversation(e.Person,e.Partner);
+                if(ParisIndoor){
+                    for(int j=0;j<count;j++)if(neighbors[j].Person.Id==e.Partner){
+                        sim.Region.Conversation(actor.Slot,neighbors[j].Slot);break;
+                    }
+                }else sim.Conversation(e.Person,e.Partner);
             }
             if(neighborCount>count)Array.Clear(encounters,count,neighborCount-count);
         }
@@ -158,7 +162,7 @@ namespace Haven
                 prior=actor;count++;
             }
             int pairs=IndoorSocial.Update(tourPlan,floor,neighbors,count,neighborSeconds);
-            if(!ParisIndoor)RecordConversations(count);
+            RecordConversations(count);
             if(changed||count!=neighborCount||rebuild||pairs>0||conversationCount>0)neighborRevision++;
             conversationCount=pairs;
             neighborCount=count;

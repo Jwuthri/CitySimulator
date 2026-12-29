@@ -9,6 +9,8 @@ namespace Haven
     [Serializable]
     public sealed class BusLine
     {
+        public byte ticket; // 0 standard, 1 free, 2..4 explicit dollars
+        public bool surveyed;
         public int[] stops = Array.Empty<int>();
         // Keep the paid local stops when running a limited-stop loop.
         public int[] localStops;
@@ -70,7 +72,7 @@ namespace Haven
 
         internal BusLine Snapshot()
         {
-            var copy=new BusLine { stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency, coach=coach };
+            var copy=new BusLine { ticket=ticket,surveyed=surveyed, stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency, coach=coach };
             if(!Active) return copy;
             copy.date=date;
             copy.signature=signature;
@@ -113,6 +115,7 @@ namespace Haven
         readonly int[] previous = new int[Count];
         readonly int[] visits = new int[Count];
         readonly int[] offsets = new int[MaxStops];
+        readonly int[] proposed = new int[MaxStops];
         readonly List<int> cells = new List<int>(512);
         int visit;
 
@@ -121,9 +124,17 @@ namespace Haven
             this.sim=sim;
             tiles=sim.Tiles;
             if(RealRegion.Active)measured=MappedStreets.For(RealRegion.Current);
+            BusLine[] originals=null;
             for(int i=0;i<LineCount;i++)
             {
                 BusLine line=Lines[i]=saved!=null && i<saved.Length && saved[i]!=null ? saved[i] : new BusLine();
+                if(line.ticket>4)line.ticket=0;
+                // Migrate only unchanged regional loops. Older saves may have
+                // player-built services in one of the starting slots.
+                if(measured!=null&&!line.surveyed&&i<3&&line.stops?.Length>0){
+                    originals??=RealRegion.Current.Buses();
+                    line.surveyed=(line.localStops??line.stops).AsSpan().SequenceEqual(originals[i].stops);
+                }
                 if((uint)line.coach>2)line.coach=0;
                 if((uint)line.frequency>2)line.frequency=0;
                 if(line.localStops!=null){
@@ -160,13 +171,19 @@ namespace Haven
             if((uint)line>=LineCount) return "Choose a bus line";
             BusLine l=Lines[line];
             if(l.Express)return "Switch to local service to edit stops";
+            if(l.surveyed)return "Surveyed route is read-only";
             if(!ValidRoad(tile)) return "Choose a street on land that allows buses";
+            if(tiles[tile].roundabout)return "Place the stop outside the roundabout";
             if(tiles[tile].furniture!=0)return "Move the individual sidewalk items first";
             if(Array.IndexOf(l.stops,tile)>=0) return "This stop already serves the line";
             if(l.stops.Length>=MaxStops) return "This line has reached 24 stops";
             if(l.Broken) return "Restore the missing road or remove its stop";
-            if(l.stops.Length>0 && (!Walk(l.stops[l.stops.Length-1],tile,null)||!Walk(tile,l.stops[0],null)))
-                return "Connect this road to the line first";
+            if(l.stops.Length>0){
+                l.stops.CopyTo(proposed,0);
+                proposed[l.stops.Length]=tile;
+                if(!TraceLoop(proposed,l.stops.Length+1,prefix:l))
+                    return "Connect this road to the line first";
+            }
             if(sim.State.Money<StopPrice) return "Insufficient funds";
             return null;
         }
@@ -189,11 +206,14 @@ namespace Haven
             if((uint)line>=LineCount) return "Choose a bus line";
             var l=Lines[line];
             if(l.Express)return "Switch to local service to edit stops";
+            if(l.surveyed)return "Surveyed route is read-only";
             int pos=Array.IndexOf(l.stops,tile);
             if(pos<0) return "This line has no stop here";
             int[] kept=new int[l.stops.Length-1];
             Array.Copy(l.stops,kept,pos);
             Array.Copy(l.stops,pos+1,kept,pos,l.stops.Length-pos-1);
+            if(l.Active&&kept.Length>1&&!TraceLoop(kept,kept.Length))
+                return "Keep a route open between the remaining stops";
             l.stops=kept;
             Refresh();
             return null;
@@ -203,6 +223,7 @@ namespace Haven
         {
             if((uint)index>=LineCount || (uint)frequency>2)return "Invalid service";
             var l=Lines[index];
+            if(l.surveyed)return "Surveyed route is read-only";
             if(express!=l.Express){
                 if(express){
                     int n=l.stops.Length;
@@ -210,8 +231,10 @@ namespace Haven
                     int[] limited=new int[n/2+1];
                     for(int i=0;i<limited.Length-1;i++)limited[i]=l.stops[2*i];
                     limited[limited.Length-1]=l.stops[n-1];
+                    if(!TraceLoop(limited,limited.Length))return "No legal route between express stops";
                     l.localStops=l.stops;l.stops=limited;
                 }else{
+                    if(l.Active&&!TraceLoop(l.localStops,l.localStops.Length))return "Restore the local route first";
                     l.stops=l.localStops;l.localStops=null;
                 }
             }
@@ -223,6 +246,7 @@ namespace Haven
         public void Clear(int line)
         {
             if((uint)line>=LineCount) return;
+            if(Lines[line].surveyed)return;
             Lines[line]=new BusLine();
             Refresh();
         }
@@ -248,11 +272,9 @@ namespace Haven
                 bool Connected(int[] stops){
                     if(stops==null)return true;
                     for(int k=0;k<stops.Length;k++){
-                        int a=stops[k],b=stops[(k+1)%stops.Length];
-                        if(changes.TryGetValue(a,out var t)&&t.design==Catalog.Pedestrian)return false;
-                        if(!line.Broken&&!Walk(a,b,null,changes))return false;
+                        if(changes.TryGetValue(stops[k],out var t)&&(t.kind!=Kind.Road||t.design==Catalog.Pedestrian))return false;
                     }
-                    return true;
+                    return line.Broken||stops.Length<2||TraceLoop(stops,stops.Length,changes);
                 }
                 if(!Connected(line.stops)||!Connected(line.localStops))return false;
             }
@@ -282,7 +304,7 @@ namespace Haven
                     int next=id+Stride[dir];
                     if(visits[next]==visit)continue;
                     if(changes==null?!Catalog.CanDrive(tiles[id],tiles[next],dir):
-                                     !Catalog.CanDrive(Road(id),Road(next),dir))continue;
+                                     Road(next).kind!=Kind.Road||!Catalog.CanDrive(Road(id),Road(next),dir))continue;
                     visits[next]=visit;
                     previous[next]=id;
                     if(next==end)
@@ -310,6 +332,98 @@ namespace Haven
             return false;
         }
 
+        // The movement at a stop belongs to two legs. Check their join,
+        // including the closing edge, before publishing a route or preview.
+        bool TraceLoop(int[] stops,int count,Dictionary<int,Tile> changes=null,BusLine prefix=null)
+        {
+            Tile Road(int i)=>changes!=null&&changes.TryGetValue(i,out var planned)?planned:tiles[i];
+            cells.Clear();
+            int begin=0;
+            // A previous restriction may have rerouted an earlier leg.
+            // Recompute it when the closing approach to the first stop changes.
+            if(prefix!=null)foreach(int stop in prefix.stops)
+                if(tiles[stop].noTurns!=0){prefix=null;break;}
+            if(prefix!=null&&prefix.Active&&prefix.route[0].edgeId==0){
+                // A hover replaces only the last two legs of the proposed loop.
+                begin=count-2;
+                Array.Copy(prefix.stopLeg,offsets,begin);
+                for(int j=0;j<prefix.stopLeg[begin];j++)cells.Add(prefix.route[j].tile);
+            }
+            for(int k=begin;k<count;k++){
+                offsets[k]=cells.Count;
+                if(!Walk(stops[k],stops[(k+1)%count],cells,changes))return false;
+            }
+            for(int k=0;k<count;k++){
+                var tile=Road(stops[k]);
+                if(tile.noTurns==0)continue;
+                int j=offsets[k];
+                int enter=Direction(stops[k]-cells[j==0?cells.Count-1:j-1]);
+                int exit=Direction(cells[(j+1)%cells.Count]-stops[k]);
+                if(!TurnRules.Allowed(tile,enter,exit))return RerouteStops(stops,count,changes);
+            }
+            return true;
+        }
+
+        // Only used for a forbidden join. Try the shortest available leg
+        // first. If it strands the next stop, approach that stop from another
+        // direction. Failed arrival states never need to be searched twice.
+        bool RerouteStops(int[] stops,int count,Dictionary<int,Tile> changes)
+        {
+            Tile Road(int i)=>changes!=null&&changes.TryGetValue(i,out var planned)?planned:tiles[i];
+            var failed=new int[count];
+            var paths=new List<int>[count];
+            // Prefer the existing arrival at the first stop. If it has no
+            // restrictions, the closing approach is immaterial.
+            bool restricted=Road(stops[0]).noTurns!=0;
+            int original=Direction(stops[0]-cells[cells.Count-1]);
+            for(int i=0;i<(restricted?4:1);i++){
+                int first=restricted?(original+i)&3:-1;
+                if(first>=0&&!Curves.Connected(tiles,stops[0],first^2))continue;
+                Array.Clear(failed,0,count);
+                if(!Link(0,first,first))continue;
+                cells.Clear();
+                for(int k=0;k<count;k++){
+                    offsets[k]=cells.Count;
+                    cells.AddRange(paths[k]);
+                }
+                return true;
+            }
+            return false;
+
+            bool Link(int k,int enter,int first){
+                int bit=1<<(enter+1);
+                if((failed[k]&bit)!=0)return false;
+                failed[k]|=bit;
+                int a=stops[k],b=stops[(k+1)%count];
+                int arrivals=k==count-1&&first>=0?1<<first:15;
+                var path=paths[k]??=new List<int>();
+                int start=offsets[k],end=k+1<count?offsets[k+1]:cells.Count;
+                int exit=Direction(cells[(start+1)%cells.Count]-a);
+                int heading=Direction(b-cells[end-1]);
+                // Preserve existing terminal reversals. A detour cannot invent
+                // a U-turn at the restricted stop to dodge the turn ban.
+                bool reverse=enter>=0&&(enter^2)==exit;
+                bool terminal=cells[start==0?cells.Count-1:start-1]==cells[(start+1)%cells.Count];
+                if((arrivals&(1<<heading))!=0&&(!reverse||terminal)&&(enter<0||TurnRules.Allowed(Road(a),enter,exit))){
+                    path.Clear();
+                    for(int j=start;j<end;j++)path.Add(cells[j]);
+                    if(Continue(heading))return true;
+                    if(Road(b).noTurns==0)return false;
+                    arrivals&=~(1<<heading);
+                }
+                while(arrivals!=0&&TurnRules.Detour(tiles,a,b,path,changes,enter,arrivals)){
+                    path.RemoveAt(path.Count-1);
+                    heading=Direction(b-path[path.Count-1]);
+                    if(Continue(heading))return true;
+                    if(Road(b).noTurns==0)return false;
+                    arrivals&=~(1<<heading);
+                }
+                return false;
+
+                bool Continue(int incoming)=>k+1==count||Link(k+1,Road(b).noTurns==0?-1:incoming,first);
+            }
+        }
+
         static int Direction(int step) => step==N ? 0 : step==1 ? 1 : step==-N ? 2 : 3;
 
         BusLine.Leg Segment(int j, int stop)
@@ -320,12 +434,15 @@ namespace Haven
             var leg=new BusLine.Leg { tile=tile, enter=entering, exit=exiting, stop=stop };
             // A curved road need not travel exactly one grid spacing per tile.
             // Measure arc lengths once per edit, outside the animation loop.
-            int steps=entering==exiting ? 3 : 8;
-            Curves.Sample(tiles,tile,entering,exiting,0,Lane,out Vector3 p,out _);
+            int n=cells.Count;
+            leg.before=Direction(cells[(j+n-1)%n]-cells[(j+2*n-2)%n]);
+            leg.after=Direction(cells[(j+2)%n]-cells[(j+1)%n]);
+            int steps=tiles[tile].roundabout?32:tiles[tile].connections!=0?12:entering==exiting ? 3 : 8;
+            Curves.RouteSample(tiles,tile,entering,exiting,0,Lane,out Vector3 p,out _,0,leg.before,leg.after);
             float length=0;
             for(int k=1;k<=steps;k++)
             {
-                Curves.Sample(tiles,tile,entering,exiting,k/(float)steps,Lane,out Vector3 q,out _);
+                Curves.RouteSample(tiles,tile,entering,exiting,k/(float)steps,Lane,out Vector3 q,out _,0,leg.before,leg.after);
                 length+=Vector3.Distance(p,q);
                 p=q;
             }
@@ -335,6 +452,26 @@ namespace Haven
             return leg;
         }
 
+        // Contracted and legacy rectangular depots keep their old allocation.
+        // A surveyed yard must have a legal outward and return path.
+        readonly List<(int id,int spare)> yards=new();
+        internal readonly Dictionary<int,int[]> yardRoutes=new();
+        internal int AssignedAt(int id){
+            foreach(var yard in yards)if(yard.id==id)return Catalog.DepotSlots(tiles[id])-yard.spare;
+            return 0;
+        }
+        int DispatchFromYards(int needed,int stop){
+            int supplied=0;
+            for(int i=0;i<yards.Count&&supplied<needed;i++){
+                var yard=yards[i];
+                int gate=tiles[yard.id].parcel.street;
+                if(yard.spare==0||gate!=stop&&!TraceLoop(new[]{gate,stop},2))continue;
+                if(!yardRoutes.ContainsKey(yard.id))yardRoutes[yard.id]=gate==stop?new[]{gate}:cells.ToArray();
+                int take=Min(needed-supplied,yard.spare);
+                supplied+=take;yards[i]=(yard.id,yard.spare-take);
+            }
+            return supplied;
+        }
         void Build(int index)
         {
             var l=Lines[index];
@@ -349,14 +486,7 @@ namespace Haven
                 if(!ValidRoad(l.stops[s])) { l.broken=true; return; }
             if(n<2) return;
 
-            cells.Clear();
-            for(int s=0;s<n;s++)
-            {
-                offsets[s]=cells.Count;
-                if(!Walk(l.stops[s],l.stops[(s+1)%n],cells))
-                { l.broken=true; return; }
-            }
-            if(cells.Count<2) { l.broken=true; return; }
+            if(!TraceLoop(l.stops,n)) { l.broken=true; return; }
             float length=0;
             int current=0, signature=13;
             var actual=measured!=null?MeasuredRoute(l.stops):null;
@@ -377,15 +507,14 @@ namespace Haven
             }
 
             l.Metres=RoundToInt(length);
-            int fleet=Clamp(CeilToInt(length/202f),1,MaxFleet);
-            if(l.frequency==1)fleet=Min(MaxFleet,fleet+Max(1,fleet/2));
-            else if(l.frequency==2)fleet=Max(1,(fleet+1)/2);
+            int fleet=FleetTarget(length,l.frequency);
             l.Requested=fleet;
             if(sim.State.MunicipalFleet){
                 // One contracted coach per route keeps the timetable usable
                 // after a road closure. Further departures need depot space.
                 int extra=Min(fleet-1,spareCoaches);
-                fleet=1+extra;spareCoaches-=extra;
+                spareCoaches-=extra;
+                fleet=1+extra+DispatchFromYards(fleet-1-extra,l.stops[0]);
             }
             l.poses=new BusLine.CoachPose[fleet];
             bool resume=l.signature==signature && l.vehicles?.Length==fleet &&
@@ -421,14 +550,18 @@ namespace Haven
         // cut in two suspends costs and coverage and restarts when reconnected.
         public void Refresh()
         {
-            DepotCapacity=0;
+            DepotCapacity=spareCoaches=0;yards.Clear();yardRoutes.Clear();
             for(int i=0;i<tiles.Length;i++){
                 tiles[i].busMask=0;
-                if(Catalog.Depot(tiles[i])&&AccessibleDepot(i))DepotCapacity+=Catalog.DepotSlots(tiles[i]);
+                if(Catalog.Depot(tiles[i])&&AccessibleDepot(i)){
+                    int slots=Catalog.DepotSlots(tiles[i]);DepotCapacity+=slots;
+                    if(tiles[i].parcel.Active)yards.Add((i,slots));else spareCoaches+=slots;
+                }
             }
-            spareCoaches=DepotCapacity;
             streetVersion++;junctions=null;
             sim.State.BusCost=0;
+            sim.State.BusTariffs=0;
+            for(int k=0;k<LineCount;k++)sim.State.BusTariffs|=Lines[k].ticket<<(3*k);
             for(int i=0;i<LineCount;i++){Build(i);sim.SetBusTimings(i,Lines[i].Fleet,Lines[i].Metres);}
             if(street!=null) RebuildMeshes();
             ClearLanes();

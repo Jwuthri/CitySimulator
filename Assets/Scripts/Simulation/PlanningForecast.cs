@@ -38,7 +38,10 @@ namespace Haven
     {
         // A new lot is evaluated at age zero. Existing connections and reserve
         // describe this snapshot, before the proposed tenants move in.
-        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front){
+        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front)=>
+            SurveyPermit(plan,box,out demand,out front,out _,null);
+        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front,out int openings,
+            System.Collections.Generic.Dictionary<int,ZoneDemand> row){
             var access=plan.parcel.Active?sites[plan.parcel.street]:SiteAccess(box);
             if(plan.kind==Kind.Homes&&!plan.parcel.Active&&!plan.mapped&&access.Depth!=1)
                 access=new Site{Front=-1};
@@ -48,7 +51,14 @@ namespace Haven
             plan.power=district.PowerCoverage==100;
             plan.water=district.WaterCoverage==100;
             demand=plan.connected?district.Demand.For(plan):0;
-            return CheckPermit(plan,0,district,demand);
+            openings=0;
+            if(plan.connected && district.CanReserve(demand)){
+                var pool=district.openings;
+                if(row!=null && row.TryGetValue(access.Group,out var remaining))pool=remaining;
+                openings=pool.Reserve(plan,box.Address,false);
+                if(row!=null)row[access.Group]=pool;
+            }
+            return CheckPermit(plan,0,district,demand,openings);
         }
 
         internal void SiteSupply(int group,out int power,out int water){
@@ -57,10 +67,16 @@ namespace Haven
             water=district.Supply-district.WaterLoad;
         }
 
+        internal int VehicleGroup(int street)=>Journey.VehicleGroup(street,sites,map);
+        internal bool ServiceRoute(int source,int target){
+            int district=VehicleGroup(Frontage(source));
+            return district!=0&&VehicleGroup(Frontage(target))==district;
+        }
+
         // Only the affected channel and network need replay. Insert the
         // candidate in the same address order used by NetworkJob. The caller
         // owns the scratch buffer. No change to residents, jobs or the ledger.
-        internal void ProjectCoverage(int address,Tile candidate,int[] supplied,bool outreach){
+        internal void ProjectCoverage(int address,Tile candidate,int[] supplied,bool outreach,int? candidateFront=null){
             int n=BuildingCount;
             for(int j=0;j<n;j++)supplied[BuildingId(j)]=0;
             bool pending=true;
@@ -74,13 +90,16 @@ namespace Haven
                     station=Tiles[id];j++;
                     if(station.kind!=candidate.kind||station.group!=candidate.group)continue;
                 }
+                int front=id==address&&candidateFront.HasValue?candidateFront.Value:Frontage(id);
+                int district=VehicleGroup(front);
+                if(district==0)continue;
                 int left=Catalog.ReadyCapacity(station);
                 var ring=new ServiceRing(size,id,station,outreach);
                 while(left>0&&ring.Next(out int target)){
                     ref var lot=ref Tiles[target];
                     if(lot.group!=station.group)continue;
                     int take=math.min(left,Catalog.ServiceDemand(lot,station.kind)-supplied[target]);
-                    if(take<=0)continue;
+                    if(take<=0||VehicleGroup(Frontage(target))!=district)continue;
                     supplied[target]+=take;
                     left-=take;
                 }

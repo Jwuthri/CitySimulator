@@ -57,12 +57,21 @@ namespace Haven
             }
             Notify(mixed?"Zone mixed-use homes to open shops":"Your city has no occupied homes yet");
         }
-        void PriceHistory(float x,float y)
+        bool suburbanMarket;
+        int regionalCase;
+        void BrowseRegionalAccount(int filter){
+            var g=sim.Region;
+            int n=g.FindAccount(ref regionalCase,filter);
+            if(n<0){Notify("No occupied homes in this group");return;}
+            StartParisRide(-1,g.people[n].trip,n);residentTab=0;
+        }
+        void PriceHistory(float x,float y,bool regional)
         {
+            MarketReport Month(int i)=>regional?(i==0?sim.Region.market:sim.Region.prices[i]):sim.HousingTrend(i);
             if(Event.current.type!=EventType.Repaint)return;
             int low=int.MaxValue,high=0,first=0,months=0;
             for(int j=11;j>=0;j--){
-                var report=sim.HousingTrend(j);
+                var report=Month(j);
                 if(report.Units==0)continue;
                 if(first==0)first=report.AveragePrice;
                 low=Min(low,report.AveragePrice);
@@ -70,8 +79,8 @@ namespace Haven
                 months++;
             }
             Txt(R(x,y,226,22),"Average price   /   12 months",13,Muted,true);
-            bool ready=months>1&&sim.Market.Units>0;
-            float delta=ready?100f*(sim.Market.AveragePrice-first)/first:0;
+            bool ready=months>1&&Month(0).Units>0;
+            float delta=ready?100f*(Month(0).AveragePrice-first)/first:0;
             string change=ready?(delta>=.05f?"+":"")+delta.ToString("0.0")+"%":"—";
             Txt(R(x+225,y,81,22),change,14,White,true,2);
             if(R(x+225,y,81,22).Contains(mouseUI)&&ready)tip="Change since the first visible month";
@@ -88,7 +97,7 @@ namespace Haven
             Fill(R(x+56,y+21.5f,244,1),Line);
             Vector2 prev=default;
             for(int j=0;j<12;j++){
-                var report=sim.HousingTrend(11-j);
+                var report=Month(11-j);
                 if(report.Units==0){prev=default;continue;}
                 float px=x+64+j*20.8f,py=y+38-32*InverseLerp(low,high,report.AveragePrice);
                 if(prev!=default){
@@ -115,7 +124,7 @@ namespace Haven
             bool property=active==Panel.Property, account=active==Panel.Family;
             Card(R(x,y,351,583));
             Icon(account?19:39,x+33,y+31,25,Mint);
-            Txt(R(x+55,y+14,231,35),account?"Household budget":property?"Property details":"Housing market",19,White,true);
+            Txt(R(x+55,y+14,231,35),account?"Household budget":property?"Property details":sim.Region!=null?"Housing":"Housing market",19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);
             x+=22;y+=74;
@@ -165,7 +174,7 @@ namespace Haven
                         Txt(R(x,y+58,306,21),"Clear bills and save one month’s rent.",13,Muted);
                         Txt(R(x,y+79,306,21),"A full lease resumes automatically once",13,Muted);
                         Txt(R(x,y+100,306,21),"affordable. Sharing cuts rent by a third.",13,Muted);
-                        if(Button(R(x,y+132,306,36),"Share for 1 year  ·  "+Money(quote.Rent*2/3)+" fee",true))Offer(HousingChoice.SharedLease);
+                        if(PrimaryButton(R(x,y+132,306,36),"Share for 1 year  ·  "+Money(quote.Rent*2/3)+" fee"))Offer(HousingChoice.SharedLease);
                         y+=178;
                     }else if(h.Owner){
                         Row("Principal left",Money(h.Debt));
@@ -174,7 +183,7 @@ namespace Haven
                         Row("Upkeep",Money(h.Fees));
                         Row("Home equity",Money(h.Equity));
                         Txt(R(x,y+5,306,21),h.Debt>0?"Extra principal shortens the loan term.":"The mortgage is paid in full.",13,Mint);
-                        if(h.Debt>0 && Button(R(x,y+33,306,36),"Pay "+Money(h.ExtraPayment)+" from savings",true))Offer(HousingChoice.Prepay);
+                        if(h.Debt>0 && PrimaryButton(R(x,y+33,306,36),"Pay "+Money(h.ExtraPayment)+" from savings"))Offer(HousingChoice.Prepay);
                         y+=79;
                     }else{
                         if(h.MonthsLeft==0){
@@ -190,13 +199,16 @@ namespace Haven
                         Row("Sale price",Money(h.Price));
                         Row("30 yr loan at 4.8%",Money(h.PurchasePayment)+" / mo");
                         Row("Monthly upkeep",Money(h.Price/720));
-                        if(Button(R(x,y+5,306,35),"Buy  ·  "+Money(h.DownPayment)+" down",true))Offer(HousingChoice.Purchase);
+                        if(PrimaryButton(R(x,y+5,306,35),"Buy  ·  "+Money(h.DownPayment)+" down"))Offer(HousingChoice.Purchase);
                         y+=49;
                     }
                     if(h.Missed>0)Txt(R(x,y,306,22),"Three missed payments risk losing the home.",12,Rose);
                     else if(!h.Homeless && !h.Owner)Txt(R(x,y,306,22),"Loan plus upkeep must fit 40% of net pay.",12,Muted);
                     if(Button(R(x,y+26,148,35),"Back to budget"))householdDetails=false;
-                    if(Button(R(x+158,y+26,148,35),"Move home",true))SearchHomes(c.Id,h.Homeless?false:preferNearby);
+                    if(PrimaryButton(R(x+158,y+26,148,35),"Move home")){
+                        if(sim.Region==null)SearchHomes(c.Id,h.Homeless?false:preferNearby);
+                        else{OpenConnection(c.Id,true);ParisMoveMenu(c.Id,true);}
+                    }
                     return;
                 }
                 if(householdDetails){
@@ -227,7 +239,7 @@ namespace Haven
                     }
                     Row("Unpaid bills",Money(h.Arrears),h.Arrears==0?White:Rose);
                     y+=10;
-                    if(Button(R(x,y,306,36),"Back to budget",true))householdDetails=false;
+                    if(Button(R(x,y,306,36),"Back to budget"))householdDetails=false;
                     return;
                 }
                 Txt(R(x,y,231,25),c.Name,17,White,true);
@@ -253,8 +265,8 @@ namespace Haven
                 if(adjacent>=tiles[h.Home].people)adjacent=0;
                 if(Button(R(x,y,95,36),"Profile"))ShowPerson(h.Home,ResolveSlot(c,h));
                 if(Button(R(x+104,y,98,36),"Property"))ShowProperty(h.Home);
-                if(Button(R(x+211,y,95,36),"Terms",true)){movingResident=0;viewTerms=true;householdDetails=true;}
-                if(Button(R(x,y+44,148,36),"Members",true)){viewTerms=false;householdDetails=true;}
+                if(Button(R(x+211,y,95,36),"Terms")){movingResident=0;viewTerms=true;householdDetails=true;}
+                if(PrimaryButton(R(x,y+44,148,36),"Members")){viewTerms=false;householdDetails=true;}
                 if(Button(R(x+158,y+44,148,36),adjacent==h.FirstSlot?"Market":"Next household")){
                     if(adjacent==h.FirstSlot)Open(Panel.Housing);else OpenAccount(h.Home,adjacent);
                 }
@@ -283,14 +295,18 @@ namespace Haven
                 if(Catalog.Mixed(t)&&t.jobs>0){
                     if(Button(R(x+158,y,148,35),"Shop staff"))ShowPerson(propertyId,0,true);
                 }else if(Button(R(x+158,y,148,35),"Inspect")){Open(Panel.Inspect);selected=propertyId;Preview();}
-                if(t.people>0&&Button(R(x,y+43,306,36),"Household budget",true))OpenAccount(propertyId,0);
+                if(t.people>0&&PrimaryButton(R(x,y+43,306,36),"Household budget"))OpenAccount(propertyId,0);
                 if(Button(R(x,y+86,148,35),"Next home"))VisitNextHome(false);
                 if(Button(R(x+158,y+86,148,35),"Market"))Open(Panel.Housing);
                 return;
             }
-            var m=sim.Market;
+            bool regional=sim.Region!=null&&suburbanMarket;
+            if(sim.Region!=null&&Button(R(x+173,y-60,98,34),regional?"Suburbs":"Centre",regional)){
+                EndHousingLayer();suburbanMarket=!regional;return;
+            }
+            var m=regional?sim.Region.market:sim.Market;
             Pair("Avg. sale estimate","Avg. monthly rent",Money(m.AveragePrice),Money(m.AverageRent));
-            PriceHistory(x,y);
+            PriceHistory(x,y,regional);
             y+=26;
             y+=54;
             Row("Households",m.Households.ToString("N0"));
@@ -301,33 +317,43 @@ namespace Haven
             Rect subsidy=R(x,y,306,52);
             Fill(subsidy,wallet.HousingAid?Solid(0x235451):Soft,9);
             Txt(R(x+10,y+4,190,22),"Rent assistance",14,White,true);
-            Txt(R(x+10,y+26,255,20),$"{m.Assisted:N0} eligible   ·   {Money(m.AidCost)} / mo",12,Muted);
+            int cityCost=regional?ParisRegion.AidShare(m.AidCost):m.AidCost;
+            Txt(R(x+10,y+26,255,20),$"{m.Assisted:N0} eligible   ·   {Money(cityCost)} / mo",12,Muted);
             Txt(R(x+245,y+9,52,32),wallet.HousingAid?"ON":"OFF",14,wallet.HousingAid?Mint:Muted,true,1);
             if(Action(subsidy,"Up to $450 for renters earning under $5,000 after tax")){wallet.HousingAid=!wallet.HousingAid;sim.Refresh();RefreshMap();}
             y+=64;
-            for(int j=1;j<=3;j++){
-                if(Button(R(x+(j-1)*105,y,96,32),j==1?"Prices":j==2?"Rents":"Stress",housingLayer==j)){
-                    housingLayer=housingLayer==j?0:j;RefreshMap();
+            if(regional){
+                Row("Avg. savings",Money(m.AverageSavings));
+                Row("Avg. monthly balance",Money(m.AverageBalance),m.AverageBalance<0?Rose:Mint);
+                y+=21;
+                if(PrimaryButton(R(x,y,148,36),"Browse homes")){BrowseRegionalAccount(-1);return;}
+                if(Button(R(x+158,y,148,36),"Over 30%")){BrowseRegionalAccount(3);return;}
+            }else{
+                for(int j=1;j<=3;j++){
+                    if(Button(R(x+(j-1)*105,y,96,32),j==1?"Prices":j==2?"Rents":"Stress",housingLayer==j)){
+                        housingLayer=housingLayer==j?0:j;RefreshMap();
+                    }
                 }
+                y+=40;
+                if(housingLayer==0)Txt(R(x,y,307,23),"Select an overlay or click a home.",13,Muted,false,1);
+                else{
+                    Txt(R(x,y,54,23),"Low",12,Mint,true);Txt(R(x+250,y,56,23),"High",12,Rose,true,2);
+                    for(int z=0;z<18;z++)Fill(R(x+48+11.7f*z,y+8,12,7),z<9?Color32.Lerp(Mint,Gold,z/9f):Color32.Lerp(Gold,Rose,(z-9)/8f));
+                }
+                y+=31;
+                if(PrimaryButton(R(x,y,148,36),"Browse homes"))VisitNextHome(false);
+                if(Button(R(x+158,y,148,36),"Find mixed-use"))VisitNextHome(true);
             }
-            y+=40;
-            if(housingLayer==0)Txt(R(x,y,307,23),"Select an overlay or click a home.",13,Muted,false,1);
-            else{
-                Txt(R(x,y,54,23),"Low",12,Mint,true);Txt(R(x+250,y,56,23),"High",12,Rose,true,2);
-                for(int z=0;z<18;z++)Fill(R(x+48+11.7f*z,y+8,12,7),z<9?Color32.Lerp(Mint,Gold,z/9f):Color32.Lerp(Gold,Rose,(z-9)/8f));
-            }
-            y+=31;
-            if(Button(R(x,y,148,36),"Browse homes",true))VisitNextHome(false);
-            if(Button(R(x+158,y,148,36),"Find mixed-use"))VisitNextHome(true);
             y+=47;
             for(int i=0;i<3;i++){
                 var r=R(x+i*104,y,98,43);
                 int value=i==0?m.Insecure:i==1?m.Homeless:m.GentrifyingLots;
                 bool hover=r.Contains(mouseUI);
-                Fill(r,hover?Solid(0x235451):Soft,8);
+                ListRow(r);
                 Txt(R(r.x,y+2,98,17),i==0?"At risk":i==1?"Homeless":"Gentrifying",12,Muted,true,1);
                 Txt(R(r.x,y+18,98,22),value.ToString("N0"),14,value>0?Gold:White,true,1);
                 if(Action(r,i==0?"Households missing payments or displaced":i==1?"Households in temporary lodging":"Low and middle income lots with rent up at least 10%")){
+                    if(regional){BrowseRegionalAccount(i);return;}
                     if(value>0 && sim.FindHousingCase(ref nextHousingCase,i,out var family)){
                         OpenAccount(family.Home,family.FirstSlot);
                         viewTerms=householdDetails=true;

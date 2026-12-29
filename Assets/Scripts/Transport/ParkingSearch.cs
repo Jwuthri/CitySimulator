@@ -56,7 +56,7 @@ namespace Haven
             public ParkingLot host;
             public ParkingPath drive,sidewalk;
             public bool checkedAccess;
-            public int cost;
+            public int cost,node;
         }
         static readonly int[] Step={N,1,-N,-1};
         static int Direction(int delta)=>delta==N?0:delta==1?1:delta==-N?2:3;
@@ -83,9 +83,11 @@ namespace Haven
                         continue;
                     }
                 }
-                int samples=enter!=exit?12:Curves.Curved(sim.Tiles[tile])||sim.Tiles[tile].mapped||sim.Tiles[tile].Median!=0?5:1;
+                int samples=sim.Tiles[tile].roundabout?28:enter!=exit||sim.Tiles[tile].connections!=0?12:
+                    Curves.Curved(sim.Tiles[tile])||sim.Tiles[tile].mapped||sim.Tiles[tile].Median!=0||sim.Tiles[tile].lanes!=0?6:1;
                 for(int j=0;j<=samples;j++){
-                    Curves.Sample(sim.Tiles,tile,enter,exit,Lerp(start,end,(float)j/samples),1.74f,out var p,out _);
+                    Curves.RouteSample(sim.Tiles,tile,enter,exit,Lerp(start,end,(float)j/samples),1.74f,out var p,out _,0,
+                        i>=2?Direction(road[i-1]-road[i-2]):enter,i+2<road.Count?Direction(road[i+2]-road[i+1]):exit);
                     route.Add(p);
                 }
             }
@@ -96,8 +98,12 @@ namespace Haven
         {
             internal readonly List<Option> options=new List<Option>();
             internal ParkingPath circuit;
-            internal readonly Dictionary<int,int> parent=new Dictionary<int,int>();
-            internal int neighbour=-1;
+            internal readonly List<(int road,int parent,bool first)> nodes=new List<(int,int,bool)>();
+            internal void RoadTo(int index,List<int> path){
+                path.Clear();
+                for(int i=index;i>=0;i=nodes[i].parent)path.Add(nodes[i].road);
+                path.Reverse();
+            }
         }
 
         readonly List<int> searchRoad=new List<int>(Radius+2);
@@ -109,12 +115,10 @@ namespace Haven
             option.checkedAccess=true;
             option.sidewalk=link(option.host,target);
             if(option.sidewalk==null||option.sidewalk.points.Count==0)return false;
-            searchRoad.Clear();
-            for(int p=option.host.front;p>=0;p=area.parent[p])searchRoad.Add(p);
-            searchRoad.Reverse();
+            area.RoadTo(option.node,searchRoad);
             if(searchRoad.Count==1){
-                if(area.neighbour<0)return false;
-                searchRoad.Add(area.neighbour);searchRoad.Add(target.front);
+                if(area.nodes.Count<2)return false;
+                searchRoad.Add(area.nodes[1].road);searchRoad.Add(target.front);
             }
             option.drive=Trace(searchRoad,option.host);
             return true;
@@ -123,30 +127,36 @@ namespace Haven
         Area Explore(ParkingLot target,Dictionary<int,List<ParkingLot>> fronts){
             var area=new Area();
             int root=target.front;
-            var parent=area.parent;parent.Add(root,-1);
-            var cells=new List<int>{root};
-            var road=new List<int>();
-            List<int> RoadTo(int at){
-                road.Clear();
-                for(int p=at;p>=0;p=parent[p])road.Add(p);
-                road.Reverse();return road;
-            }
+            var nodes=area.nodes;
+            nodes.Add((root,-1,true));
+            // At a restricted intersection a different approach may open
+            // another exit. Offer its parking just once, at the shortest cost.
+            var seen=new Dictionary<int,int>{{root,15}};
             int begin=0;
             for(int depth=0;depth<=Radius;depth++){
-                int limit=cells.Count;
+                int limit=nodes.Count;
                 for(int n=begin;n<limit;n++){
-                    int at=cells[n];
+                    var (at,parent,first)=nodes[n];
+                    ref var tile=ref sim.Tiles[at];
+                    int enter=parent<0?-1:Direction(at-nodes[parent].road);
                     if(depth<Radius)for(int k=0;k<4;k++){
                         if(!Curves.Connected(sim.Tiles,at,k))continue;
                         int next=at+Step[k];
-                        // Search circuits retrace their steps to the destination.
-                        if(parent.ContainsKey(next)||!Catalog.CanDrive(sim.Tiles[at],sim.Tiles[next],k)||
-                            !Catalog.CanDrive(sim.Tiles[next],sim.Tiles[at],k^2))continue;
-                        parent.Add(next,at);cells.Add(next);
+                        seen.TryGetValue(next,out int mask);
+                        if((mask&(1<<k))!=0)continue;
+                        // A failed search retraces the same streets, so both
+                        // the movement and its reverse must be legal.
+                        if(enter>=0&&((enter^2)==k||!TurnRules.Allowed(tile,enter,k)||
+                            !TurnRules.Allowed(tile,k^2,enter^2)))continue;
+                        ref var dest=ref sim.Tiles[next];
+                        if(!Catalog.CanDrive(tile,dest,k)||!Catalog.CanDrive(dest,tile,k^2))continue;
+                        seen[next]=dest.noTurns==0?15:mask|(1<<k);
+                        nodes.Add((next,n,mask==0));
                     }
+                    if(!first)continue;
                     void Offer(ParkingLot candidate){
                         if(candidate==target || !candidate.open || candidate.usable==0 || (target.addressOnly?!candidate.Public:target.fromStreet==null))return;
-                        area.options.Add(new Option{host=candidate,cost=depth*2+candidate.fee});
+                        area.options.Add(new Option{host=candidate,node=n,cost=depth*2+candidate.fee});
                     }
                     if(fronts.TryGetValue(at,out var neighbours))foreach(var other in neighbours)Offer(other);
                     if(target.addressOnly||at==root||railway!=null&&railway.BlocksCurb(at))continue;
@@ -156,15 +166,14 @@ namespace Haven
                     Offer(curb);
                 }
                 begin=limit;
-                if(begin==cells.Count)break;
+                if(begin==nodes.Count)break;
             }
             // Even a fruitless search is visible. Follow a road out and
             // double back, without creating a phantom space at the entrance.
-            if(cells.Count>1){
-                area.neighbour=cells[1];
-                RoadTo(cells[cells.Count-1]);
-                for(int j=road.Count-2;j>=0;j--)road.Add(road[j]);
-                area.circuit=Trace(road,null);
+            if(nodes.Count>1){
+                area.RoadTo(nodes.Count-1,searchRoad);
+                for(int j=searchRoad.Count-2;j>=0;j--)searchRoad.Add(searchRoad[j]);
+                area.circuit=Trace(searchRoad,null);
             }
             if(facilities.Count>0)area.options.Sort((a,b)=>a.cost==b.cost?a.host.id.CompareTo(b.host.id):a.cost.CompareTo(b.cost));
             return area;

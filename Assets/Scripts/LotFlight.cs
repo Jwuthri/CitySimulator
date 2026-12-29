@@ -15,7 +15,9 @@ namespace Haven
             IEnumerator Photo(string name){
                 view.Rebuild(true);
                 for(int j=0;j<6;j++)yield return null;
+                AuditStart(name);
                 yield return new WaitForEndOfFrame();
+                auditPage=null;
                 var tex=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 tex.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);tex.Apply();
                 File.WriteAllBytes(dir+name+".png",tex.EncodeToPNG());Destroy(tex);
@@ -380,7 +382,7 @@ namespace Haven
                 Test(problemWithPlan==null,"hospital floor plan "+problemWithPlan);
                 yield return Photo("HospitalPlan");
                 if(hospitalPlan.WingCount>1){
-                    yield return Press(W-164,131);
+                    yield return Press(W-164,FloorTop+31);
                     Test(tourPlan!=hospitalPlan&&tourPlan.WingIndex==1,"next wing");
                     yield return Photo("HospitalWing");
                 }

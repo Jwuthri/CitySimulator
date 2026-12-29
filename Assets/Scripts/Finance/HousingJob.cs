@@ -23,6 +23,7 @@ namespace Haven
         public int Count, PreviousCount, Demand, Vacancy;
         public TaxBands Rates;
         public bool Settle, HousingAid, Edit, Restored, Pass;
+        public int Tariffs;
 
         internal static int UnitSize(int home,Tile tile)=>tile.design==1 ? math.max(4,3+tile.level) : 2+(home%5<3?1:0);
 
@@ -56,7 +57,7 @@ namespace Haven
                 int capacity=math.max(Catalog.Capacity(estimate),tile.people);
                 q.Units=(capacity+slots-1)/slots;
                 q.Start=report.Households;
-                q.Stress=q.Households=q.Displaced=0;
+                q.ExtraUnits=q.Stress=q.Households=q.Displaced=0;
                 if(!open)
                 {
                     Properties[home]=q;
@@ -68,53 +69,40 @@ namespace Haven
                 prior+=(long)q.Prior*q.Units;
                 rent+=(long)q.Rent*q.Units;
                 int at=Sites[home].Start;
-                for(int first=0; first<tile.people; first+=slots)
+                while(cursor<PreviousCount && Previous[cursor].Home<home)cursor++;
+                for(int first=0,n; first<tile.people; first+=n)
                 {
-                    int n=math.min(slots,tile.people-first);
+                    int fixedSize=cursor<PreviousCount&&Previous[cursor].Home==home&&Previous[cursor].FirstSlot==first?
+                        Previous[cursor].FixedMembers:0;
+                    n=math.min(fixedSize>0?fixedSize:slots,tile.people-first);
                     var h=new Household {
                         Home=home, FirstSlot=first, Members=n, Price=q.Price, Rent=q.Rent,
                         Lead=People[at+first].Id, Second=n>1?People[at+first+1].Id:0
                     };
                     // A household can outlive its original first member. Require
                     // continuity of a second occupant before passing on the deed.
-                    while(cursor<PreviousCount && Previous[cursor].Home<home)cursor++;
                     bool retained=false;
                     if(cursor<PreviousCount && Previous[cursor].Home==home)
                     {
                         var account=Previous[cursor++];
                         if(account.FirstSlot==first && (account.Lead==h.Lead || h.Second>0 && h.Second==account.Second))
                         {
-                            h.Id=account.Id;
-                            h.Savings=account.Savings;
-                            h.Debt=account.Debt;
-                            h.Arrears=account.Arrears;
-                            h.Tenure=account.Tenure;
-                            h.Mortgage=account.Mortgage;
-                            h.Missed=account.Missed;
-                            h.AgreedRent=account.AgreedRent;
-                            h.MonthsLeft=account.MonthsLeft;
-                            h.PriorAssets=Settle?account.NetAssets:account.PriorAssets;
-                            h.AssetHistory=Settle?(byte)1:account.AssetHistory;
+                            Retain(ref h,account);
                             retained=true;
                         }
                     }
+                    // A new earner joining the household isn't a raise for prior members.
+                    uint members=2166136261u;
+                    for(int k=0;k<n;k++)members=unchecked((members^(uint)People[at+first+k].Id)*16777619u);
+                    if(h.Trend.members!=members)h.Trend=new EarningsHistory{members=members};
                     int adults=Budget(at+first,ref h);
-                    if(!retained)MoveIn(tile,adults,ref h);
-                    if(h.AgreedRent>0 && h.MonthsLeft>0)h.Rent=math.min(q.Rent,h.AgreedRent);
-                    int aid=HousingCosts(ref h);
-                    if(Settle && retained)
-                    {
-                        // Bill the expiring contract once. Publish the upcoming
-                        // month at its new terms so reopening a save agrees.
-                        if(SettleAccount(ref h,q.Rent,HousingAid))aid=HousingCosts(ref h);
-                    }
+                    int aid=PriceAccount(tile,adults,ref h,q,retained);
+                    if(Settle)h.Trend.Settle(h.Earnings,h.Savings);
                     if(h.Insecure)report.Insecure++;
                     if(h.Homeless){report.Homeless++;q.Displaced++;}
                     if(h.AgreedRent>0)report.Negotiated++;
                     possibleAid+=aid;
                     if(aid>0) report.Assisted++;
-                    h.Stress=h.Homeless?100:math.clamp(math.max(0,h.Burden-30) + (h.Balance<0?18:0) +
-                        (h.Savings<h.Housing?12:0) + (h.Arrears>0?24:0),0,100);
                     if(h.Burden>30)report.Burdened++;
                     if(h.Owner)report.Owners++;
                     gross+=h.Income;
@@ -123,6 +111,7 @@ namespace Haven
                     equity+=h.Equity;
                     burden+=h.Burden;
                     q.Stress+=h.Stress;
+                    q.ExtraUnits+=h.ExtraUnits;
                     q.Households++;
                     Next[report.Households++]=h;
                 }
@@ -146,7 +135,45 @@ namespace Haven
             Totals[0]=report;
         }
 
-        static int PercentChange(long current,long prior)
+        internal void Retain(ref Household h,Household account)
+        {
+            if(h.Home==account.Home&&h.Lead==account.Lead&&h.Second==account.Second)
+                h.Trend=account.Trend;
+            h.FixedMembers=account.FixedMembers;h.ExtraUnits=account.ExtraUnits;
+            h.Id=account.Id;
+            h.Savings=account.Savings;
+            h.Debt=account.Debt;
+            h.Arrears=account.Arrears;
+            h.Tenure=account.Tenure;
+            h.Mortgage=account.Mortgage;
+            h.Missed=account.Missed;
+            h.AgreedRent=account.AgreedRent;
+            h.MonthsLeft=account.MonthsLeft;
+            h.PriorAssets=Settle?account.NetAssets:account.PriorAssets;
+            h.AssetHistory=Settle?(byte)1:account.AssetHistory;
+        }
+
+        internal int PriceAccount(Tile tile,int adults,ref Household h,PropertyQuote q,bool retained)
+        {
+            if(h.ExtraUnits>0){
+                h.Price=q.Price*=1+h.ExtraUnits;
+                h.Rent=q.Rent*=1+h.ExtraUnits;
+            }
+            if(!retained)MoveIn(tile,adults,ref h);
+            if(h.AgreedRent>0 && h.MonthsLeft>0)h.Rent=math.min(q.Rent,h.AgreedRent);
+            int aid=HousingCosts(ref h);
+            if(Settle && retained)
+            {
+                // Bill the expiring contract once. Publish the upcoming
+                // month at its new terms so reopening a save agrees.
+                if(SettleAccount(ref h,q.Rent,HousingAid))aid=HousingCosts(ref h);
+            }
+            h.Stress=h.Homeless?100:math.clamp(math.max(0,h.Burden-30) + (h.Balance<0?18:0) +
+                (h.Savings<h.Housing?12:0) + (h.Arrears>0?24:0),0,100);
+            return aid;
+        }
+
+        internal static int PercentChange(long current,long prior)
         {
             if(prior<=0)return 0;
             long delta=current-prior;
@@ -159,6 +186,14 @@ namespace Haven
         // immediately, while the rest settles at a bounded rate each month.
         void Revalue(int home,Tile tile,int form,ref PropertyQuote q)
         {
+            var site=Sites[home];
+            bool bus=false;
+            for(int b=0;b<8;b++)if(Stops[home*8+b]>0){bus=true;break;}
+            Appraise(home,tile,form,ref q,site.WorkDistance,site.Coast,bus,RailAccess[home]);
+        }
+
+        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail)
+        {
             uint seed=math.hash(new uint2((uint)home,37591));
             int grade=tile.income==0?2:tile.income;
             int area=tile.design==1?117:tile.design==3?90:tile.design==4?68:
@@ -170,17 +205,14 @@ namespace Haven
                 q.Change=PercentChange(q.Price,q.Prior);
                 return;
             }
-            var site=Sites[home];
-            bool bus=false;
-            for(int b=0; b<8; b++)if(Stops[home*8+b]>0){bus=true;break;}
-            int jobs=math.max(0,24-site.WorkDistance);
-            int unitCost=1360+tile.value*27+jobs*11+site.Coast*28+(bus?115:0)
-                +(tile.metroMask!=0 || (RailAccess[home] & 0xffffffffUL)!=0?270:0)
-                +((RailAccess[home] >> 32)!=0?120:0)+(tile.park?110:0)+(tile.education?125:0)
+            int jobs=math.max(0,24-workDistance);
+            int unitCost=1360+tile.value*27+jobs*11+coast*28+(bus?115:0)
+                +(tile.metroMask!=0 || (rail & 0xffffffffUL)!=0?270:0)
+                +((rail >> 32)!=0?120:0)+(tile.park?110:0)+(tile.education?125:0)
                 -(tile.connected?0:460)-(tile.power?0:260)-(tile.water?0:265)
                 -tile.pollution*6-tile.traffic*3;
             int quality=100+(grade-2)*14+(tile.design==3?8:0);
-            int pressure=math.clamp(100+(Demand-50)/3+(9-Vacancy)/2,72,128);
+            int pressure=math.clamp(100+(Demand-50)/3+(9-Vacancy)/2+q.MarketPressure,65,140);
             int target=(int)((long)q.Area*math.clamp(unitCost,700,7900)*quality*pressure/10000);
             target=math.clamp(target/100*100,45000,1800000);
             if(q.Anchor<=0 || q.Form!=form)
@@ -202,7 +234,7 @@ namespace Haven
             q.Change=PercentChange(q.Price,q.Prior);
             // Gross yield compresses for high-end properties. Higher vacancies
             // temper rents independently of the slower adjustment to sale prices.
-            int yield=math.clamp(53+(2-grade)*4+(Demand-50)/10+(9-Vacancy)/4,36,68);
+            int yield=math.clamp(53+(2-grade)*4+(Demand-50)/10+(9-Vacancy)/4+q.MarketPressure/4,36,68);
             q.Rent=math.max(360,((q.Price*yield/12000+2)/5)*5);
             if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
             q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
@@ -212,33 +244,44 @@ namespace Haven
         {
             int adults=0, tax=0;
             for(int j=0;j<h.Members;j++)
+                AddMember(People[start+j],ref h,ref adults,ref tax);
+            return FinishBudget(ref h,adults,tax);
+        }
+
+        internal void AddMember(in Citizen person,ref Household h,ref int adults,ref int tax)
+        {
+            int tier=person.IncomeTier;
+            bool child=person.Age<18;
+            if(!child) adults++;
+            if(person.Work>=0||person.RegionalJob!=0)
             {
-                var person=People[start+j];
-                int tier=person.IncomeTier;
-                bool child=person.Age<18;
-                if(!child) adults++;
-                if(person.Work>=0||person.RegionalJob!=0)
-                {
-                    int salary=person.Salary;
-                    h.Workers++;
-                    tax+=salary*(Rates[tier-1]+10);
-                    h.Income+=salary;
-                }
-                else if(person.Age>=65)
-                {
-                    int pension=880+tier*535;
-                    h.Income+=pension;
-                    tax+=pension/2*(Rates[tier-1]+10);
-                }
-                else h.Income+=child?170:720;
-                h.Essentials+=child?365:570;
-                if(person.Travel==TravelMode.Car)h.Transport+=310+4*person.Commute;
-                else if(person.Travel==TravelMode.Taxi)h.Transport+=180+12*person.Commute;
-                else if(person.Travel==TravelMode.Bicycle)h.Transport+=22;
-                else if(!Pass && person.FareMode==TravelMode.Metro)h.Transport+=child?49:112;
-                else if(!Pass && person.FareMode==TravelMode.Train)h.Transport+=child?85:185;
-                else if(!Pass && person.FareMode==TravelMode.Bus)h.Transport+=child?33:81;
+                int salary=person.Salary;
+                h.Workers++;
+                tax+=salary*(Rates[tier-1]+10);
+                h.Earnings+=salary;
+                h.Income+=salary;
             }
+            else if(person.Age>=65)
+            {
+                int pension=880+tier*535;
+                h.Income+=pension;
+                tax+=pension/2*(Rates[tier-1]+10);
+            }
+            else h.Income+=child?170:720;
+            h.Essentials+=child?365:570;
+            if(person.Travel==TravelMode.Car)h.Transport+=310+4*person.Commute;
+            else if(person.Travel==TravelMode.Taxi)h.Transport+=180+12*person.Commute;
+            else if(person.Travel==TravelMode.Bicycle)h.Transport+=22;
+            else if(!Pass&&person.UsesTransit){
+                int service=person.PayingService(Tariffs);
+                if(service<Passengers.M)h.Transport+=(child?33:81)*TicketPrice.For(service,Tariffs);
+                else if(service<Passengers.S)h.Transport+=child?49:112;
+                else h.Transport+=child?85:185;
+            }
+        }
+
+        internal static int FinishBudget(ref Household h,int adults,int tax)
+        {
             // The citizen system generates ages independently. Unaccompanied
             // minors receive a guardian allowance instead of invented wages.
             if(adults==0)h.Income+=1650;

@@ -15,11 +15,15 @@ namespace Haven
         CurveParcel pendingParcel;
         CurveParcel DraftParcel=>Placing?pendingParcel:
             DesignTile.parcel.Active?ParcelBook.For(tiles).sites[selected]:null;
+        (Vector3 focus,float angle,float tilt,float distance) prePaintView;
         void BeginPlan(CurveParcel shape=null){
+            prePaintView=(goal,goalAngle,goalTilt,goalDistance);
             var p=shape??(straightSurvey?frontParcels[0]:null);
             var t=p==null?Choice():FreePlan(p,Choice());
-            bool incompatible=p!=null&&p.painted&&copiedPaint.Custom&&!t.wings.Same(copiedPaint);
             var box=p==null?previewLot:Footprint.At(p.address,t);
+            if(p==null&&copiedPaint.Custom&&box.Width==copiedSize.x&&box.Depth==copiedSize.y&&t.rules.Allows(copiedPaint))
+                t.wings=copiedPaint;
+            bool incompatible=copiedPaint.Custom&&!t.wings.Same(copiedPaint);
             PickTool(0);
             noticeEnd=0;
             pendingParcel=p;placement=t;draft=box;selected=box.Address;panel=Panel.Renovate;
@@ -33,9 +37,14 @@ namespace Haven
             if(confirm && error!=null){Notify(error);return;}
             var p=pendingParcel;
             pendingParcel=null;
-            PickTool((int)t.kind);
+            PickTool(Catalog.Depot(t)?12:(int)t.kind);
+            placeDepot=Catalog.Depot(t);
             if(p!=null&&p.painted)freeShape=brushNext=true;
-            if(!confirm)return;
+            if(!confirm){
+                (goal,goalAngle,goalTilt,goalDistance)=prePaintView;
+                if(p!=null&&p.free&&p.painted){corners.Clear();corners.AddRange(p.ring);Preview();}
+                return;
+            }
             if(p==null){BuildSite(draft,t,cost);return;}
             var edit=new Edit{price=cost,added=new[]{p}};
             int id=p.address;
@@ -78,11 +87,12 @@ namespace Haven
             int count=study==null&&parcels==null?(row?.Count??1):0;
             if(parcels!=null)foreach(var p in parcels){
                 int id=p.address;
-                var plan=clearing?map[id]:t.parcel.Active?t:p.Plan(t);
+                var plan=clearing?map[id]:t.parcel.Active?t:p.DistrictModel(map,t);
                 g.origin=p.fit.Center+Vector3.up*.23f;g.yaw=p.fit.yaw;
                 var lot=new Lot(g,StyleSeed(id%N,id/N),1);
                 lot.ParcelGround(p,plan,true,clearing);
-                if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,false,true,p);
+                if(!clearing&&p.Envelope(plan) is BlockEnvelope form)lot.BlockBuilding(form,plan,true);
+                else if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,false,true,p);
             }
             if(study!=null){
                 g.origin=Vector3.zero;g.yaw=0;
@@ -182,11 +192,13 @@ namespace Haven
                     if(!parcel.Editable(x,z))continue;
                     if(grid[x,z]==SiteUse.Grass)Top((x-7.5f)*dx,.05f,(z-7.5f)*dz,dx,dz,C(0x98bd78));
                 }
-                bool garden=irregular&&GardenTree(plan,seed,x,z,dx,dz);
-                if(grid[x,z]!=SiteUse.Grass || !garden&&!YardTree(seed,x,z,dx,dz))continue;
+                bool shrub=grid.At(x,z)==PlantChoice.Shrub;
+                bool garden=grid.At(x,z)==PlantChoice.Auto&&irregular&&GardenTree(plan,seed,x,z,dx,dz);
+                if(grid[x,z]!=SiteUse.Grass || !shrub&&!HasTree(plan,seed,x,z,dx,dz,irregular))continue;
                 var point=V((x-7.5f)*dx,.15f,(z-7.5f)*dz);
                 float radius=garden?Mathf.Min(dx*1.6f,1.6f):Mathf.Min(dx,dz)*.4f;
-                g.Cylinder(point,radius,.01f,C(0x407756));
+                if(shrub)radius*=.68f;
+                g.Cylinder(point,radius,.01f,shrub?C(0x65852f):C(0x407756));
                 g.Cylinder(point+V(-.09f,.02f,.09f),radius*.72f,.01f,C(0x6da358));
             }
             if(!editing)return;

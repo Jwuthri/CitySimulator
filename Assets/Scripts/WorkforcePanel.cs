@@ -66,7 +66,7 @@ namespace Haven
                         InspectLot(lot);GoToLot(lot);return;
                     }
                     if(run>=0){
-                        if(Button(R(x+153,y+157,153,33),"Follow truck",true)){
+                        if(Button(R(x+153,y+157,153,33),"Follow truck")){
                             WatchFreight(selected);return;
                         }
                     }else Txt(R(x+153,y+157,153,33),"All delivered",14,Mint,true,1);
@@ -91,7 +91,7 @@ namespace Haven
                 Txt(R(x,y+372,306,22),loss?"Bankruptcy expected at midnight":info,13,loss?Rose:Muted);
             }
             if(Button(R(x,y+407,147,38),"Building"))panel=Panel.Inspect;
-            if(Button(R(x+155,y+407,151,38),"Staff roster",true))ListOccupants(true);
+            if(PrimaryButton(R(x+155,y+407,151,38),"Staff roster"))ListOccupants(true);
         }
 
         void StaffPanel(float x,float y){
@@ -131,7 +131,7 @@ namespace Haven
                 if(Button(R(x+216,y+66,90,33),"Impact",workTab==2))workTab=2;
                 if(workTab==0){
                     Row(119,"Qualification",c.GradeName,Mint);
-                    Row(151,"Practice",c.Career.Practice+" shifts");
+                    Row(151,"Practice",c.Career.Practice+" incl. "+c.Career.SchoolCredit+" school");
                     Row(183,"Next grade",c.Grade==2?"Top grade":((c.Grade==0?30:180)-c.Career.Practice)+" shifts left");
                     Rule(222);
                     Row(237,"Salary / month","$"+c.Salary.ToString("N0"));
@@ -180,7 +180,7 @@ namespace Haven
                 }
                 if(Button(R(x,y+444,91,38),"‹  Team"))employeeId=0;
                 if(Button(R(x+98,y+444,90,38),"Profile"))ShowPerson(selected,slot,true);
-                if(Button(R(x+195,y+444,111,38),"Manage",true)){
+                if(PrimaryButton(R(x+195,y+444,111,38),"Manage")){
                     workTab=3;confirmDismiss=course=false;
                     payDraft=c.Career.PayChange;shiftDraft=c.Career.Schedule;
                 }
@@ -201,7 +201,7 @@ namespace Haven
                 }
                 Txt(R(x,y+134,306,24),report.ManualHiring?"Vacancies stay open until you hire.":"The city fills open positions.",13,Muted);
                 if(crew.Vacancies>0 && !report.Bankrupt){
-                    if(Button(R(x,y+170,306,37),"Find candidates",true)){
+                    if(PrimaryButton(R(x,y+170,306,37),"Find candidates")){
                         choosing=true;transfers=false;candidateId=candidatePage=0;candidateRevision=-1;
                     }
                 }else Txt(R(x,y+173,306,30),report.Bankrupt?"Workplace closed":"All positions filled",15,Mint,true,1);
@@ -246,7 +246,7 @@ namespace Haven
                 for(int k=0;k<size&&rosterPage*size+k<staffMatches.Count;k++){
                     var c=occupants[staffMatches[rosterPage*size+k]];
                     Rect r=R(x,y+132+k*65,306,58);
-                    Fill(r,r.Contains(mouseUI)?Solid(0x305265):Soft,10);
+                    ListRow(r);
                     Portrait(x+8,r.y+8,42,StreetActor.Look(c));
                     Txt(R(x+60,r.y+5,161,24),c.Name,15,White,true);
                     Txt(R(x+202,r.y+5,93,24),WorkStatus(c,minute),12,c.Absent?Gold:c.Working(minute)?Mint:Muted,true,2);

@@ -108,7 +108,7 @@ namespace Haven
             }
             if(branch || !prev || !next)
             {
-                Disc(g,hub,WalkEdge,.05f,Walk);
+                Disc(g,hub,t.corridor==0?WalkEdge:t.RoadWidth*.5f,.05f,Walk);
                 Disc(g,hub,Edge,.088f,Streets.SurfaceColor(t.design));
             }
 
@@ -126,9 +126,10 @@ namespace Haven
                 // Sampling the actual endpoint parameters avoids visible seams
                 // when neighbouring intervals are rendered at different LODs.
                 Cut b=new Cut(arc,k==steps?end:LerpUnclamped(begin,end,k/(float)steps));
-                Band(g,a,b,-WalkEdge,WalkEdge,.055f,Walk);
+                if(!custom)Band(g,a,b,-WalkEdge,WalkEdge,.055f,Walk);
                 if(custom){
-                    Band(g,a,b,-8,8,.058f,Walk);
+                    Band(g,a,b,-t.RoadWidth*.5f,t.RoadWidth*.5f,.058f,Walk);
+                    if(!branch)SectionKerbs(g,a,b,t,clearApron);
                     LaneBands(g,a,b,t,flipped,branch,k);
                     if(sea)Deck(g,a,b);
                     a=b;continue;

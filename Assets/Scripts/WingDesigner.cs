@@ -40,16 +40,20 @@ namespace Haven
         Vector2 UIPosition(Vector3 screen)=>new Vector2(screen.x,Screen.height-screen.y)/scale;
         static string WingName(int i)=>((char)('A'+i)).ToString();
 
+        bool keepShell;
         void StartDesigner(){
             if(!Editing || Architecture.Outdoor(DesignTile))return;
+            keepShell=!Placing&&DraftParcel?.Envelope(DesignTile)!=null;
             var t=Proposal(draft,out _,out _);
             draftWings=WingPlan.From(t);
             if(Placing)draftWings.site=SiteBase(draftWings);
             designMode=true;activeWing=0;planView=Placing;
-            paintSite=Placing||DraftParcel?.painted==true;rectanglePaint=!Placing;siteTool=SiteUse.Building;
+            paintSite=Placing||DraftParcel?.painted==true;rectanglePaint=!Placing;plantTool=PlantChoice.Auto;siteTool=SiteUse.Building;
             paintFloors=MinStoreys;RefreshPaintHeight();
             anchor=hover=-1;dragPart=Grip.None;wingHint=null;
             originalDesign=Design;
+            scoredPlan=null;
+            initialScore=Placing?DraftScore():tiles[selected].siteScore;
             designUndo.Clear();designRedo.Clear();
             Preview();FrameDesign();
         }

@@ -2,6 +2,8 @@
 
 [Open the control center study](http://127.0.0.1:8765/line11) or [open the offline report](../../Build/Research/idfm/line11/study/report.html). Choose a model and year, then select a station or line to see its daily observations. **Agents** compares the forecasts, **Operations** shows simulated service and queues, and **Evidence** contains the input links and a JSON download.
 
+The [cross-project benchmark](BENCHMARK.md) uses the six new stations as training data for a regional model and evaluates it on Line 14 and RER E. This original study stays frozen.
+
 ## What the agents got right and wrong
 
 The [extension to Rosny–Bois-Perrier](https://www.iledefrance-mobilites.fr/actualites/prolongement-ligne-metro-11-rosny-bois-perrier) opened on 13 June 2024. Three agents used 2023 demand and the planned service to predict November 2024 and November 2025. The model predicted growth of **6,981 daily taps** between the two samples. The observed increase was **6,928**. The predicted levels were low in both years.

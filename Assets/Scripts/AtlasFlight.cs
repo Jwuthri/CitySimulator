@@ -91,6 +91,12 @@ namespace Haven
 
         IEnumerator AtlasFlight(){
             string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
+            bool comparison=Array.IndexOf(Environment.GetCommandLineArgs(),"-parisComparison")>=0;
+            if(comparison&&(Array.IndexOf(Environment.GetCommandLineArgs(),"-atlasQA")>=0||
+                Array.IndexOf(Environment.GetCommandLineArgs(),"-parisReplay")>=0)){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Paris-Comparison"))+"/";
+                Directory.CreateDirectory(dir);
+            }
             IEnumerator Shot(string key){
                 for(int i=0;i<6;i++)yield return null;
                 yield return new WaitForEndOfFrame();
@@ -101,6 +107,14 @@ namespace Haven
             const int subway=0,train=RailNetwork.Modes;
             Debug.Log("Atlas QA starts");
             rate=0;yield return null;yield return null;
+            if(comparison){
+                yield return ParisComparison(dir,Shot);
+                Debug.Log("Atlas finished");Application.Quit();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-photoQA")>=0){
+                yield return PhotoFlight(Shot);
+                Debug.Log("Atlas finished");Application.Quit();yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-layersQA")>=0){
                 Begin(true,null,false,5);rate=0;noticeEnd=0;
                 for(int j=0;j<25;j++)yield return null;
@@ -142,6 +156,10 @@ namespace Haven
                 float load=Time.realtimeSinceStartup-start;
                 rate=1;
                 var r=RealRegion.Current;
+                int streetSigns=0;
+                foreach(var signs in r.signs)if(signs!=null)streetSigns+=signs.Count;
+                if(streetSigns==0)Debug.LogError("Atlas street indexing failed in "+city);
+                else Debug.Log($"Atlas {city} indexed {streetSigns} street name positions");
                 Debug.Log($"Atlas loaded {city} in {load:F2}s, {r.buildingCount} polygons, {sim.Stats.Population} residents, {sim.Stats.Employed} workers, {sim.Stats.BusRiders} bus, {sim.Stats.MetroRiders} metro, {sim.Stats.TrainRiders} train, routes {rail.Lines[subway].stops.Length}/{rail.Lines[train].stops.Length}, active {rail.Lines[subway].Active}/{rail.Lines[train].Active}");
                 if(r.buildingCount<20000||sim.Stats.Population<20000||!buses.Lines[0].Active||!rail.Lines[subway].Active||!rail.Lines[train].Active)Debug.LogError("Atlas failed region validation "+city);
                 Debug.Log($"Atlas water routes in {city}: {traffic.VesselCount}");

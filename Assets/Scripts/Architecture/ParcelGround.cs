@@ -12,6 +12,7 @@ namespace Haven
             var saved=g.origin;float savedYaw=g.yaw;
             g.origin=Vector3.zero;g.yaw=0;
             int n=p.ring.Length,last=p.Last;
+            var block=clearing?null:p.Envelope(t);
             bool vacant=Catalog.ForSale(t);
             var stripe=clearing?C(0xff6049):preview?C(0x8dffdc):SaleColour(t.kind);
             var grass=clearing?C(0xe58061):preview?C(0x438679):vacant?C(0x96b56d):C(0x82975d);
@@ -39,7 +40,7 @@ namespace Haven
                     g.Box(a+inward*.16f+Vector3.up*.61f,new Vector3(.17f,1.22f,.17f),Ivory,angle);
                     g.Box(a+inward*.16f+Vector3.up*1.13f,new Vector3(.2f,.27f,.2f),stripe,angle);
                 }
-                if(!vacant&&t.build==0&&i>=last&&t.kind!=Kind.Industry){
+                if(block==null&&!vacant&&t.build==0&&i>=last&&t.kind!=Kind.Industry){
                     float h=end?.57f:.78f;
                     g.Box(middle+inward*.26f+Vector3.up*(h*.5f),new Vector3(.43f,h,dir.magnitude+.015f),
                         end?C(0x60794a):C(0x516e45),angle);
@@ -47,7 +48,7 @@ namespace Haven
             }
             // Plant leftover garden pockets without crossing a boundary or
             // entering the fitted building and parking court.
-            if(p.free && !preview && !vacant && t.build==0 && t.kind!=Kind.Industry){
+            if(block==null && p.free && !preview && !vacant && t.build==0 && t.kind!=Kind.Industry){
                 var local=Quaternion.Euler(0,-p.fit.yaw,0);
                 foreach(int cell in p.cells){
                     var point=Grid.Pos(cell%Grid.N,cell/Grid.N);
@@ -58,6 +59,10 @@ namespace Haven
             }
             g.origin=saved;g.yaw=savedYaw;
             if(vacant&&!preview)return;
+            if(block!=null){
+                Top(block.doorX,preview?.21f:.052f,block.doorZ-.36f,1.6f,.72f,preview?Gold:Paving);
+                return;
+            }
             // Continue the entrance paving to the actual curb at the door's
             // local x, even when the building is offset for a motor court.
             var entry=t.wings.Entrance(p.fit.Width,p.fit.Depth);
@@ -68,6 +73,10 @@ namespace Haven
                 if(x<Min(a.x,b.x)||x>Max(a.x,b.x))continue;
                 float edge=Lerp(a.z,b.z,InverseLerp(a.x,b.x,x));
                 float len=-p.fit.Depth*.5f-edge;
+                if(Catalog.Depot(t)){
+                    Top(x,preview?.18f:.056f,edge+(len+1)*.5f,6,len+1.2f,Lead);
+                    continue;
+                }
                 if(len>0)Top(x,preview?.18f:.043f,edge+len*.5f,Min(2.3f,entry.width*.6f),len+.1f,preview?Gold:Paving);
                 if(preview)B(x,.28f,edge,1.45f,.26f,.64f,Gold);
                 break;
@@ -80,7 +89,8 @@ namespace Haven
                 if(parcel?.painted==true)g.origin+=Quaternion.Euler(0,g.yaw,0)*Vector3.right*parcel.FrontX;
                 SaleBoard(depth,SaleColour(t.kind));g.origin=origin;return;
             }
-            if(t.build==0||Catalog.Stage(t)>=3){Designed(t,width,depth,parcel);return;}
+            if(parcel?.Envelope(t) is BlockEnvelope block){BlockBuilding(block,t,false);return;}
+            if(t.build==0||Catalog.Stage(t)>=3){Designed(t,width,depth,parcel);if(Catalog.Depot(t))YardMarkings(t);return;}
             // Keep the foundation and the rising structure on the eventual
             // floor plate, including the inset on the inside of the bend.
             if(parcel?.painted==true){

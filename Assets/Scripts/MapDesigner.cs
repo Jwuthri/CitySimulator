@@ -95,7 +95,7 @@ namespace Haven
             Txt(R(x,y+17,510,42),error??"Starting a city replaces your unsaved progress.",14,error==null?Muted:Gold);
             if(Button(R(x+530,y+17,138,43),"Back")){Open(Panel.New);return;}
             if(error==null){
-                if(Button(R(x+680,y+17,196,43),"Start city",true)){
+                if(PrimaryButton(R(x+680,y+17,196,43),"Start city")){
                     GUI.FocusControl(null);
                     var map=new GeneratedMap(mapDraft);
                     Begin(false,new Snapshot{generated=map,landscape=mapDraft,tiles=map.tiles,city=placeName.Trim(),

@@ -34,7 +34,7 @@ namespace Haven
         static void LaneBands(Geo g,Cut a,Cut b,in Tile road,bool reversed,bool junction,int step){
             for(int k=0;k<4;k++){
                 int slot=reversed?3-k:k,kind=LaneLayout.At(road.lanes,slot);
-                float left=k*3-6,right=left+3;
+                float left=LaneLayout.Boundary(road,k),right=LaneLayout.Boundary(road,k+1);
                 bool motor=kind==LaneLayout.Up||kind==LaneLayout.Down;
                 if(motor||junction){
                     Streets.LaneStrip(g,a.Point(left,RoadY),b.Point(left,RoadY),
@@ -53,8 +53,8 @@ namespace Haven
                     bool divider=motor&&(prev==LaneLayout.Up||prev==LaneLayout.Down);
                     if(!divider||(step&1)==0||prev!=kind)
                         Band(g,a,b,left-.057f,left+.057f,PaintY,divider&&prev!=kind?Median:Mark);
-                }else Band(g,a,b,-6.02f,-5.91f,PaintY,Mark);
-                if(k==3)Band(g,a,b,5.91f,6.02f,PaintY,Mark);
+                }else Band(g,a,b,left-.02f,left+.09f,PaintY,Mark);
+                if(k==3)Band(g,a,b,right-.09f,right+.02f,PaintY,Mark);
             }
         }
         // Paint flush with the asphalt. Repeated raised beams would look
@@ -89,7 +89,7 @@ namespace Haven
             for(int k=0;k<4;k++){
                 int kind=LaneLayout.At(t.lanes,k);
                 bool flip=kind==LaneLayout.Down||kind==LaneLayout.Bike&&k==0;
-                float cx=LaneLayout.Center(k)*(reversed?-1:1);
+                float cx=LaneLayout.Middle(t,k)*(reversed?-1:1);
                 g.origin=origin;g.yaw=yaw;
                 g.origin=g.WorldPoint(new Vector3(cx,0,0));
                 if(reversed!=flip)g.yaw+=180;
@@ -111,6 +111,16 @@ namespace Haven
             }
             g.origin=origin;g.yaw=yaw;
         }
+        static void SectionKerbs(Geo g,Cut a,Cut b,in Tile road,bool drive){
+            if(g.low||road.corridor==0)return;
+            for(int side=0;side<2;side++){
+                int index=side*3;
+                int slot=LaneLayout.At(road.lanes,index);
+                float x=LaneLayout.Boundary(road,side==0?(slot==LaneLayout.Walk?1:0):(slot==LaneLayout.Walk?3:4));
+                x+=side==0?-.11f:.11f;
+                Band(g,a,b,x-.085f,x+.085f,drive?.081f:.117f,Kerb);
+            }
+        }
         internal static void LaneStreet(Geo g,Tile[] map,int id,int mask,int drives){
             ref var t=ref map[id];
             float saved=g.yaw;
@@ -124,7 +134,7 @@ namespace Haven
                 for(int j=0;j<4;j++)if((mask&(1<<j))!=0){
                     g.yaw=j*90;
                     var other=map[id+Offsets[j]];
-                    float side=other.lanes==0?3.6f:6;
+                    float side=other.lanes==0?3.6f:LaneLayout.Boundary(other,4);
                     g.Quad(new Vector3(-6,.079f,5.8f),new Vector3(-side,.079f,8),
                         new Vector3(side,.079f,8),new Vector3(6,.079f,5.8f),Streets.SurfaceColor(t.design));
                     if(!g.low&&Streets.Intersection(mask))
@@ -136,7 +146,7 @@ namespace Haven
                 var a=new Cut(Vector3.back*8,Vector3.forward);
                 for(int j=0;j<n;j++){
                     var b=new Cut(Vector3.forward*(16f*(j+1)/n-8),Vector3.forward);
-                    LaneBands(g,a,b,t,false,false,j);a=b;
+                    SectionKerbs(g,a,b,t,drives!=0);LaneBands(g,a,b,t,false,false,j);a=b;
                 }
                 LaneDetails(g,t,false,16,(uint)id,drives==0&&t.busMask==0&&!t.metroStop&&t.land==Land.Plain,
                     Streets.CurbDirection(map,id)>=0);
@@ -155,10 +165,11 @@ namespace Haven
             for(int k=1;k<=count;k++){
                 float u=(float)k/count;
                 var end=curved?new Cut(arc,Lerp(t.curveFrom,t.curveTo,u)):new Cut(center+dir*(u*16-8),dir);
-                Band(g,start,end,-8,8,.056f,Walk);
+                float edge=t.RoadWidth*.5f;
+                Band(g,start,end,-edge,edge,.056f,Walk);
                 LaneBands(g,start,end,t,flip,false,k);
-                Band(g,start,end,-8,-7.68f,.097f,outline);
-                Band(g,start,end,7.68f,8,.097f,outline);
+                Band(g,start,end,-edge,.32f-edge,.097f,outline);
+                Band(g,start,end,edge-.32f,edge,.097f,outline);
                 start=end;
             }
             var saved=g.origin;

@@ -125,7 +125,7 @@ namespace Haven
             GUI.enabled=previous;
             Txt(R(38,418,388,25),busy?"Translating…":assistantStatus??"Sends your question and filter instructions. Fees may apply.",13,assistantStatus!=null&&!busy?Gold:Muted);
             if(Button(R(38,453,176,34),busy?"Cancel":"Local search")){CloseAssistant();focusSearch=true;return;}
-            if(!busy&&Button(R(223,453,201,34),"Translate",true))AskProvider();
+            if(!busy&&PrimaryButton(R(223,453,201,34),"Translate"))AskProvider();
         }
     }
 }

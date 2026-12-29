@@ -241,7 +241,7 @@ namespace Haven
         {
             // Groups have at least two slots, except for a partially filled last
             // unit per address. This bound also covers one resident per house.
-            int capacity = math.min(population, (population + counts[4]) / 2);
+            int capacity = Region!=null||State.ParisMoves!=null?population:math.min(population, (population + counts[4]) / 2);
             bool first = !propertyQuotes.IsCreated;
             bool restored = first && State.Properties != null;
             initializeHistory = first && !restored;
@@ -256,7 +256,7 @@ namespace Haven
                 Map=map, Sites=sites, People=residents, Active=buildings, RailAccess=railAccess, Stops=stops, Previous=old,
                 Next=households, Properties=propertyQuotes, Totals=marketTotals,
                 Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
-                Pass=State.TransitPass, Settle=settle, Edit=!advance, Restored=restored,
+                Pass=State.TransitPass, Tariffs=State.BusTariffs, Settle=settle, Edit=!advance, Restored=restored,
                 Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)
             };

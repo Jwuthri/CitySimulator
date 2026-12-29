@@ -38,6 +38,10 @@ namespace Haven
         // as address + 1 so zero also works in saves predating the exchange.
         public int LocalCases, Imported, Requested, TradePartner, Partners;
         [NonSerialized] internal int FreightHead;
+        // First arrival and final departure in quarter-hours. Rebuilt at payroll.
+        [NonSerialized] internal byte firstShift,lastShift;
+        public int OpeningMinute=>firstShift*15;
+        public int ClosingMinute=>lastShift*15;
         public int Shortfall=>math.max(0,Requested-Delivered);
         public int DailyCosts=>Payroll/30+Crew.Positions*12;
         public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
@@ -103,6 +107,7 @@ namespace Haven
         public int Offered, NextSupplier, LocalCases, Partner, Partners, FreightHead;
         public Kind Trade;
         public int Attendance, Graduates, Cases, Critical, Starts, Wait, Late;
+        public int firstShift,lastShift;
     }
 
     [BurstCompile]
@@ -136,17 +141,23 @@ namespace Haven
                     int salary=c.Salary,fatigue=c.Fatigue;
                     r.Payroll+=salary;
                     r.Crew.Include(c,salary,fatigue);
+                    if(!c.Absent){
+                        int first=c.ShiftStart/15;
+                        r.firstShift=r.lastShift==0?first:math.min(first,r.firstShift);
+                        r.lastShift=math.max(first+32,r.lastShift);
+                    }
                     r.Fatigue+=fatigue;
                     if(c.Qualified)r.Qualified++;
                     Staff[index]=r;
                 }
-                else if(c.Age>=18 && c.Age<65){
+                else if(c.SeekingWork){
                     int index=LotIndex[c.Home];var r=Staff[index];
                     r.SeekingWork++;
                     Staff[index]=r;
                 }
                 if(c.Age>=6 && c.Age<18 && Sites[c.Home].SchoolId>=0){
-                    int school=Sites[c.Home].SchoolId;
+                    // Enrolment and attendance belong to the accepting school.
+                    int school=c.School>=0?c.School:Sites[c.Home].SchoolId;
                     int index=LotIndex[school];var r=Staff[index];
                     if(c.School<0)r.TurnedAway++;
                     else {
@@ -192,6 +203,7 @@ namespace Haven
                 }
                 var current=Staff[j];
                 r.Crew=current.Crew;
+                r.firstShift=(byte)current.firstShift;r.lastShift=(byte)current.lastShift;
                 r.Crew.Positions=Catalog.JobCapacity(t);
                 r.Today=new OperatingTotals{
                     Days=1,Staff=r.Crew.Hired,Absent=r.Crew.Absent,
@@ -227,12 +239,18 @@ namespace Haven
                 current.Trade=r.Kind;
                 // The last employee lookup has completed. Reuse its scratch
                 // array for supply queues, clearing only occupied networks.
-                if(t.group>0&&t.group<=LotIndex.Length)LotIndex[t.group-1]=0;
+                int zone=FreightGroup(lot);
+                if(zone>0&&zone<=LotIndex.Length)LotIndex[zone-1]=0;
                 Staff[j]=current;
                 Reports[lot]=r;
             }
             Exchange();
         }
+
+        // The utility district can cross a foot street or a one-way cut.
+        // Allocate each factory's stock only to frontages its trucks can
+        // reach and return from, even outside the shortest-path cache.
+        int FreightGroup(int lot)=>Journey.VehicleGroup(Sites[lot].Front,Sites,Map);
 
         int municipal;
         int Head(int group)=>group>LotIndex.Length?municipal:LotIndex[group-1];
@@ -249,7 +267,7 @@ namespace Haven
             for(int j=0;j<count;j++){
                 var supplier=Staff[j];
                 if(supplier.Offered==0)continue;
-                int group=Map[Buildings[j]].group;
+                int group=FreightGroup(Buildings[j]);
                 if(group==0)continue;
                 supplier.NextSupplier=Head(group);
                 SetHead(group,j+1);
@@ -260,7 +278,7 @@ namespace Haven
                 int j=first+n;if(j>=count)j-=count;
                 var buyer=Staff[j];
                 if(buyer.Trade!=Kind.Shops)continue;
-                int lot=Buildings[j],group=Map[lot].group;
+                int lot=Buildings[j],group=FreightGroup(lot);
                 var r=Reports[lot];
                 int wanted=r.Sourcing==SupplyPolicy.Imports?0:r.Requested/5;
                 int head=group==0?0:Head(group);

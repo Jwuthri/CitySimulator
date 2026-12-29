@@ -209,6 +209,12 @@ namespace Haven
         internal bool HasShape(int lot)=> (uint)lot<Count &&
             (LocalBuilding(lot) || map[lot].kind==Kind.Road || SelectionFor(lot).IsBuilding);
 
+        internal MapFeature SurveyBuilding(int lot){
+            if(region==null||(uint)lot>=Count||!map[lot].mapped||Bay.Protected(lot))return null;
+            var hit=SelectionFor(lot);
+            return hit.feature?.type==1?hit.feature:null;
+        }
+
         Mesh Shape(int lot,SurfaceHit hit,bool clear,out Matrix4x4 matrix)
         {
             matrix=Matrix4x4.identity;

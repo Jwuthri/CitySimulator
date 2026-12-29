@@ -15,12 +15,24 @@ namespace Haven
         bool HasPrevious(string key)=>HasSlot(PreviousPath(key,false))||HasSlot(PreviousPath(key,true));
         bool HasLegacy=>HasPrevious("Harbor");
         bool HasWorkshop=>HasPrevious("Metro");
+        [Serializable] struct PlantRecord{
+            public int index;
+            public Unity.Mathematics.uint4x4 cells;
+        }
         Snapshot SnapshotNow(){
             int n=0;
-            bool Changed(int i)=>RealRegion.Active?!tiles[i].mapped&&(tiles[i].kind!=Kind.Empty||RealRegion.Current.template[i].mapped):tiles[i].kind!=Kind.Empty;
+            bool Changed(int i){
+                ref var t=ref tiles[i];
+                if(t.district.Active||t.groundPlants!=0)return true;
+                if(!RealRegion.Active)return t.kind!=Kind.Empty;
+                ref var initial=ref RealRegion.Current.template[i];
+                // A surveyed home keeps its original model when someone
+                // moves. Its changed population must still survive reload.
+                return t.mapped?t.kind==Kind.Homes&&t.people!=initial.people:t.kind!=Kind.Empty||initial.mapped;
+            }
             for(int i=0;i<Count;i++)if(Changed(i))n++;
-            var data=new Snapshot{tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,subway=metro.Capture(),lines=buses.Capture(),city=city,
-                focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,localTime=localTime,world=Bay.World,delta=Bay.Delta,landscape=Bay.Generated?.settings??default};
+            var data=new Snapshot{codes=localCodes.ToArray(),tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,subway=metro.Capture(),lines=buses.Capture(),city=city,
+                focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,followSun=cycle,localTime=localTime,world=Bay.World,delta=Bay.Delta,landscape=Bay.Generated?.settings??default};
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
                 data.ids[k]=i;data.tiles[k++]=tiles[i];
             }
@@ -46,8 +58,18 @@ namespace Haven
                     data.finishes[k++]=(data.ids[j]<<8)|data.tiles[j].finish;
                 }
             }
+            var planting=new System.Collections.Generic.List<PlantRecord>();
+            for(int j=0;j<n;j++){
+                var grid=data.tiles[j].wings.site;
+                if(grid.Active&&!grid.planting.Equals(default(Unity.Mathematics.uint4x4)))
+                    planting.Add(new PlantRecord{index=j,cells=grid.planting});
+            }
+            if(planting.Count>0)data.planting=planting.ToArray();
+            data.photos=CapturePhotos();
             data.gardens=Gardens.For(tiles).Capture(tiles);
-            data.transitDays=CaptureLineDays();
+            data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
+            data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();
+            data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
                 data.version=9;data.parcels=book.Capture();
@@ -159,6 +181,11 @@ namespace Haven
 
             // Validate all overrides before allocating a new region or changing
             // any global map context. Version 1 stored all cells in row order.
+            if(data.planting!=null)foreach(var row in data.planting){
+                if((uint)row.index>=data.tiles.Length||!data.tiles[row.index].wings.site.Active)
+                    throw new InvalidDataException("Invalid planting record");
+                data.tiles[row.index].wings.site.planting=row.cells;
+            }
             if(legacy)data.ids=new int[data.tiles.Length];
             var seen=new bool[Count];
             for(int j=0;j<data.tiles.Length;j++){
@@ -167,7 +194,7 @@ namespace Haven
                 // Secondary cells store the address plus one. Migrate their
                 // row stride just like a home, workplace or transit stop.
                 if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
-                if(seen[i] || t.kind>Kind.Offices && !Catalog.Response(t.kind) || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
+                if(!t.district.Valid||seen[i] || t.kind>Kind.Offices && !Catalog.Response(t.kind) || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
                     t.kind==Kind.Offices && !Catalog.Offered(t.kind,t.design) ||
                     (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>16)throw new InvalidDataException("Invalid parcel");
                 if(t.curveTo>0){
@@ -179,10 +206,11 @@ namespace Haven
             int oldWorld=Bay.World;
             bool previous=Bay.Delta;
             var oldRegion=RealRegion.Current;
+            var oldLandscape=Bay.Generated;
             Tile[] all;
             try{
                 Bay.World=data.world;Bay.Delta=data.delta;
-                RealRegion.Current=null;
+                RealRegion.Current=null;Bay.Generated=null;
                 if(data.world>=5){
                     data.source=new RealRegion(data.world,data.version>=4&&data.mixedMap);
                     all=(Tile[])data.source.template.Clone();
@@ -193,6 +221,8 @@ namespace Haven
                 for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
                 if(data.version==9)RestoreParcels(all,data.parcels);
                 Gardens.Restore(all,data.gardens);
+                RealRegion.Current=data.source;Bay.Generated=data.generated;
+                LaneConnections.Restore(all,data.lanePlans);
                 if(!data.streetFronts){
                     RealRegion.Current=data.source;
                     HomeFronts.RetainHomes(all);
@@ -203,7 +233,9 @@ namespace Haven
                         throw new InvalidDataException("Invalid home access path");
                     all[id].homeWalk=(byte)dir;
                 }
+                EarthField.For(all).Load(data.grades,data.runoff);
             }finally{
+                Bay.Generated=oldLandscape;
                 RealRegion.Current=oldRegion;
                 Bay.World=oldWorld;Bay.Delta=previous;
             }

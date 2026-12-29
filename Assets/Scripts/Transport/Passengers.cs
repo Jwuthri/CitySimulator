@@ -201,15 +201,9 @@ namespace Haven
             public NativeArray<int> offsets,prior;
             public NativeList<int> activity;
             public NativeList<ushort> windows;
-            // Build a short FIFO per departure without changing ticket order,
-            // seat ownership or the transfer windows used by the booking job.
-            void QueueBuses(){
-                int length=0;
-                for(int i=0;i<M;i++){
-                    var r=lines[i];
-                    if(r.runCount>0)length=math.max(length,r.times+r.runCount*r.visits);
-                }
-                if(length==0||tickets.Length==0)return;
+            // Original linked queues provide an independent reference for QA.
+            public bool referenceQueues;
+            void ReferenceQueues(int length){
                 var heads=new NativeArray<int>(length,Allocator.Temp);
                 var next=new NativeArray<int>(tickets.Length,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
                 for(int i=0;i<tickets.Length;i++){
@@ -242,6 +236,69 @@ namespace Haven
                 next.Dispose();heads.Dispose();
             }
 
+            struct Boarder { internal float time; internal int id,index; }
+            // Build a short FIFO per departure without changing ticket order,
+            // seat ownership or the transfer windows used by the booking job.
+            void QueueBuses(){
+                int length=0;
+                for(int i=0;i<M;i++){
+                    var r=lines[i];
+                    if(r.runCount>0)length=math.max(length,r.times+r.runCount*r.visits);
+                }
+                if(length==0||tickets.Length==0)return;
+                if(referenceQueues){ReferenceQueues(length);return;}
+                // Group by departure in linear time. Keep the sort keys together
+                // so a comparison never has to chase another full Ticket.
+                var ends=new NativeArray<int>(length+1,Allocator.Temp);
+                var slots=new NativeArray<int>(tickets.Length,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
+                for(int i=0;i<tickets.Length;i++){
+                    slots[i]=-1;
+                    var t=tickets[i];if(t.seat<0||(uint)t.network>=M)continue;
+                    var r=lines[t.network];int row=t.run-r.firstRun;
+                    if((uint)row>=r.runCount)continue;
+                    int slot=r.times+row*r.visits+t.from;
+                    slots[i]=slot;
+                    ends[slot]++;
+                }
+                int total=0;
+                for(int slot=0;slot<length;slot++){
+                    total+=ends[slot];ends[slot]=total;
+                }
+                ends[length]=total;
+                var order=new NativeArray<Boarder>(total,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
+                // Reverse scatter preserves original order for equal queue times and IDs.
+                for(int i=tickets.Length-1;i>=0;i--){
+                    int slot=slots[i];if(slot<0)continue;
+                    var t=tickets[i];
+                    order[--ends[slot]]=new Boarder{time=t.queue,id=t.id,index=i};
+                }
+                for(int slot=0;slot<length;slot++){
+                    int first=ends[slot],end=ends[slot+1];
+                    if(first==end)continue;
+                    for(int i=first+1;i<end;i++){
+                        var item=order[i];int j=i;
+                        while(j>first){
+                            var prev=order[j-1];
+                            if(!(prev.time>item.time||prev.time==item.time&&prev.id>item.id))break;
+                            order[j--]=prev;
+                        }
+                        order[j]=item;
+                    }
+                    var head=tickets[order[first].index];
+                    float dwell=calls[lines[head.network].first+head.from].dwell;
+                    for(int j=first;j<end;j++){
+                        int i=order[j].index;
+                        var t=tickets[i];
+                        float wave=(j-first)/(float)math.max(1,end-first-1);
+                        t.queuePlace=(byte)(j-first);
+                        t.enter=t.doors+dwell*(.46f+.18f*wave);
+                        t.aboard=t.doors+dwell*(.64f+.28f*wave);
+                        tickets[i]=t;
+                    }
+                }
+                order.Dispose();slots.Dispose();ends.Dispose();
+            }
+
             public void Execute(){
                 QueueBuses();
                 windows.ResizeUninitialized(tickets.Length);
@@ -254,7 +311,6 @@ namespace Haven
                         if((uint)t.network<Services)prior[Services*Stride+1+t.network]++;
                         windows[i]=1;continue;
                     }
-                    prior[t.network*Stride+Bucket(t.aboard)+1]++;
                     var line=lines[t.network];
                     // The reservation bitmap fills in order. Number the physical
                     // seats across all doorways before filling the next row.
@@ -271,6 +327,9 @@ namespace Haven
                         t.aboard=t.doors+dwell*(.66f+stagger);
                         tickets[i]=t;
                     }
+                    // Door staggering can move a rider across a time bucket.
+                    // Dispatch and the cumulative total must use the same instant.
+                    prior[t.network*Stride+Bucket(t.aboard)+1]++;
                     int stop=!line.loop&&t.from>t.to?(line.visits-t.to)%line.visits:t.to;
                     int last=Bucket(t.arrive+calls[line.first+stop].dwell);
                     // Allow a local bus queue to run over a bucket boundary.
@@ -308,7 +367,7 @@ namespace Haven
             soldOut=soldOut.AsArray(),calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),
             occupied=seats.AsArray(),tickets=booked,searches=searches.AsArray()};
 
-        IndexJob IndexReservations()=>new IndexJob{tickets=booked,lines=services,calls=calls.AsArray(),
+        IndexJob IndexReservations()=>new IndexJob{referenceQueues=Mayor.PerfReference,tickets=booked,lines=services,calls=calls.AsArray(),
             activity=activity,offsets=offsets,prior=prior,windows=windows};
 
         void PrepareReservations(int population,int expected){

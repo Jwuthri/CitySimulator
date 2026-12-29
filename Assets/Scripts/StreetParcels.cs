@@ -25,7 +25,7 @@ namespace Haven
             internal readonly int direction;
             internal readonly float origin,target;
             internal float Length=>length[length.Count-1];
-            Vector3 Edge(float u)=>arc.Point(u)+Side(arc.Tangent(u))*(side*PropertyLine);
+            Vector3 Edge(float u)=>arc.Point(u)+Side(arc.Tangent(u))*(side*PropertyOffset(parent.corridor));
             float Distance(float u){
                 float s=Clamp01((u-start)/(end-start))*(length.Count-1);
                 int i=Min(length.Count-2,(int)s);
@@ -94,7 +94,7 @@ namespace Haven
                 foreach(int id in road)if(map[id].curveFrom<=mid&&map[id].curveTo>=mid){street=id;break;}
                 if(street<0||lo>=hi)return null;
                 var p=new CurveParcel{a=parent.curveA,c=parent.curveC,b=parent.curveB,
-                    side=side,from=lo,to=hi,street=street,depth=depth};
+                    frontageWidth=parent.corridor,side=side,from=lo,to=hi,street=street,depth=depth};
                 return Survey(p,2*CeilToInt(Abs(right-left)/5))?p:null;
             }
         }
@@ -108,7 +108,7 @@ namespace Haven
             for(int i=0;i<=count;i++){
                 float u=(p.from+(p.to-p.from)*(i/(float)count))/Stations;
                 var normal=Side(arc.Tangent(u))*p.side;
-                var edge=arc.Point(u)+normal*PropertyLine;
+                var edge=arc.Point(u)+normal*PropertyOffset(p.frontageWidth);
                 if(i>0)length+=(edge-last).magnitude;
                 last=edge;
                 shape.ring.Add(FrontageStudy.Cm(edge));
@@ -131,7 +131,7 @@ namespace Haven
                     for(int j=0;j<=12;j++)
                     {
                         var sample=arc.Point(Lerp(t.curveFrom,t.curveTo,j/12f));
-                        if(p.NearEdge(sample,7.4f)||p.Contains(sample))return true;
+                        if(p.NearEdge(sample,t.corridor==0?7.4f:t.RoadWidth*.5f)||p.Contains(sample))return true;
                     }
                 }
             }
@@ -144,12 +144,12 @@ namespace Haven
             if(saved!=null&&saved.free)return RestoreShape(saved,map);
             if(saved==null||(uint)saved.address>=Count||(uint)saved.street>=Count||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count||
-               saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
+               saved.frontageWidth!=0&&saved.frontageWidth!=12&&saved.frontageWidth!=20||saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
                (saved.side!=1&&saved.side!=-1)||saved.from<0||saved.to>Stations||saved.from>=saved.to||
                saved.depth<1200||saved.depth>9600||saved.ring==null||saved.ring.Length<10||
                saved.ring.Length>82||saved.ring.Length%4!=2)return null;
             var p=new CurveParcel{a=saved.a,c=saved.c,b=saved.b,from=saved.from,to=saved.to,
-                side=saved.side,street=saved.street,depth=saved.depth,address=saved.address};
+                frontageWidth=saved.frontageWidth,side=saved.side,street=saved.street,depth=saved.depth,address=saved.address};
             var arc=new Arc(p.a,p.c,p.b);
             float mid=(p.from+p.to)*.5f/Stations;
             if(!arc.BendFits()||(arc.Point(mid)-GridPoint(p.street)).sqrMagnitude>32*32||
@@ -174,7 +174,7 @@ namespace Haven
     {
         readonly List<CurveParcel> frontParcels=new(8),quotedParcels=new(8);
         int frontArea,frontBays;
-        static string ParcelConflict(Tile[] map,ParcelBook book,CurveParcel p,HashSet<int> restoring=null){
+        static string ParcelConflict(Tile[] map,ParcelBook book,CurveParcel p,HashSet<int> restoring=null,CurveParcel replacing=null){
             foreach(int id in p.cells){
                 ref var t=ref map[id];
                 if(t.land!=Land.Plain)return t.land==Land.Sea?"Waterfront":"Hillside";
@@ -184,11 +184,14 @@ namespace Haven
                     if(owner>=0&&map[owner].mapped)return "Clear mapped buildings first";
                 }
                 if(t.mapped)return "Mapped site";
+                if(Ring.Corner(map,id))return "Leave room for the roundabout";
+                if(Curves.InBoulevard(map,id,p))return "Leave room for the wide sidewalk";
+                if(t.kind==Kind.Road&&t.corridor==12&&!Curves.Curved(t)&&!Curves.RoadOverlap(t,id,id,p))continue;
                 if(t.kind!=Kind.Empty&&!t.parcel.Active&&!p.Parent(t)&&restoring?.Contains(id)!=true)
                     return "Existing street or building";
                 if(Curves.OtherBend(map,id,p))return "Another curved street";
                 if(book.At(id,out var bucket))foreach(var old in bucket)
-                    if(p.Overlaps(old))return "Occupied frontage";
+                    if(old!=replacing&&p.Overlaps(old))return "Occupied frontage";
             }
             return null;
         }
@@ -244,11 +247,13 @@ namespace Haven
                 if(site==null)break;
                 frontParcels.Add(site);brush.Add(site.address);
                 frontArea+=site.fit.area;
-                var model=site.Plan(plan);
+                var model=site.DistrictModel(tiles,plan);
+                CheckPolicy(site,model);
                 frontBays+=ParkingRows.Count(model.wings.site,site.fit.Width,site.fit.Depth);
                 price+=Catalog.Price(model);
                 edge=next;
             }
+            if(!singleBend)unusedStreet=RoundToInt(Max(0,(run.target-edge)*dir));
             if(brush.Count==0)problem=frontageStop??"Try a longer street";
             else if(price>wallet.Money)problem="Insufficient funds";
             else view.ShowPlan(default,plan,pinInk,parcels:frontParcels);
@@ -261,7 +266,7 @@ namespace Haven
                 int id=p.address;
                 var before=tiles[id];
                 edit.ids.Add(id);edit.before.Add(before);
-                var t=p.Plan(plan);t.land=before.land;t.metroMask=before.metroMask;
+                var t=p.DistrictModel(tiles,plan);t.land=before.land;t.metroMask=before.metroMask;
                 tiles[id]=t;book.Add(tiles,p);
             }
         }
@@ -273,7 +278,7 @@ namespace Haven
             foreach(var saved in records){
                 if(saved==null||(uint)saved.address>=Count||!claims.Add(saved.address))throw new InvalidDataException("Duplicate site");
                 var t=map[saved.address];
-                if(!Zoned(t.kind)&&!(saved.free&&saved.painted&&Catalog.ServiceSite(t.kind))||!t.rules.Planned||!t.wings.Custom||t.mapped||t.Area!=1||t.turns!=0||
+                if(!Zoned(t.kind)&&!(saved.free&&saved.painted&&(Catalog.ServiceSite(t.kind)||Catalog.Depot(t)))||!t.rules.Planned||!t.wings.Custom||t.mapped||t.Area!=1||t.turns!=0||
                    t.lotParent!=0||t.curveA!=saved.a||t.curveB!=saved.b||t.curveC!=saved.c)
                     throw new InvalidDataException("Invalid site owner");
             }

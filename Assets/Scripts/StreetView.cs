@@ -6,6 +6,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         StreetActor subject,pressed,pointed;
+        SurfaceHit pressedSurface;
         bool following,subjectVisible;
         Vector3 streetGoal;
         int pressedLot=-1,streetCycle;
@@ -15,14 +16,20 @@ namespace Haven
         {
             var ray=cam.ScreenPointToRay(screen);
             traffic.Street.Pick(ray,out pressed,out float depth);
+            // A press can become a pan. Keep the selected part pinned until
+            // a click actually completes, even when several share one lot.
+            var selection=view.lastSurfaceHit;
             pressedLot=view.PickSurface(ray,Under(screen,false),ref pressed,depth,roads:true);
+            pressedSurface=view.lastSurfaceHit;
+            view.lastSurfaceHit=selection;
             if(pressed.Kind!=StreetKind.None&&pressedLot<0)pressedLot=pressed.Tile;
         }
 
         void ReleaseStreet()
         {
+            view.lastSurfaceHit=pressedSurface;
             if(pressed.Kind!=StreetKind.None)Meet(pressed);
-            else if(pressedLot>=0)InspectLot(pressedLot);
+            else if(pressedLot>=0)StreetCard(pressedLot);
             pressed=default;pressedLot=-1;
         }
 
@@ -32,7 +39,7 @@ namespace Haven
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
             id=Footprint.Owner(tiles,id);
             if(Catalog.ForSale(tiles[id])){Watch(id,focusSite:false);return;}
-            panel=Panel.Inspect;selected=id;junctionFacts=editTurns=false;
+            panel=Panel.Inspect;selected=id;signalEditor=junctionFacts=editTurns=editingLinks=false;
             if(tiles[id].kind==Kind.Parking){parkDeck=tiles[id].decks-1;panel=Panel.Parking;}
             rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;
             hover=anchor=-1;Preview();
@@ -336,7 +343,7 @@ namespace Haven
             if(ChooseType||panel==Panel.Layers)return;
             var r=R(22,H-245,176,44);
             Card(R(22,r.y,176,88));
-            if(r.Contains(mouseUI)||panel==Panel.Street)Fill(R(26,r.y+4,168,36),panel==Panel.Street?Selected:Soft,6);
+            SelectionMark(R(26,r.y+4,168,36),panel==Panel.Street);
             Fill(R(37,r.y+44,146,1),Line);
             Icon(19,46,r.y+22,19,Muted);
             Txt(R(63,r.y,81,45),"Street life",14,White,true);
@@ -441,10 +448,10 @@ namespace Haven
                 Row("Status",now>=visitPlan.Return?"Left for "+origin:now<visitPlan.Depart?"Outside city":ActivityAt(guest),Mint);
                 y+=10;
                 if(now>=visitPlan.arrive&&now<visitPlan.leave){
-                    if(Button(R(x,y,306,34),"Follow departure   "+ClockText(visitPlan.leave),true)){
+                    if(PrimaryButton(R(x,y,306,34),"Follow departure   "+ClockText(visitPlan.leave))){
                         SkipEvent(0,visitPlan.leave+.1f);StartFollowing(guest,true);
                     }
-                }else if(subjectVisible&&a.Movable&&Button(R(x,y,306,34),following?"Stop following":"Follow visitor",true)){
+                }else if(subjectVisible&&a.Movable&&PrimaryButton(R(x,y,306,34),following?"Stop following":"Follow visitor")){
                     if(following)following=false;else FollowStreet();
                 }
                 if(Button(R(x,y+44,306,34),venue))OpenEvent(visitPlan.lot);
@@ -463,8 +470,8 @@ namespace Haven
                 else Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
                 y+=9;
                 if(unloaded){
-                    if(Button(R(x,y,306,36),"Follow next shipment",true))WatchFreight(a.FreightFrom);
-                }else if(Button(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow vehicle":"Find a driver",true)){
+                    if(PrimaryButton(R(x,y,306,36),"Follow next shipment"))WatchFreight(a.FreightFrom);
+                }else if(PrimaryButton(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow vehicle":"Find a driver")){
                     if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Driver);
                 }
                 if(a.Freight){
@@ -499,7 +506,7 @@ namespace Haven
                 Row("Regular riders",(route.Riders/2).ToString("N0"));Row("Waiting",route.Waiting.ToString("N0"));
                 Row("Fleet",route.Fleet+(route.Fleet==1?" bus":" buses"));Row("Stops",route.stops.Length.ToString());
                 y+=11;
-                if(Button(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow bus":"Find another bus",true)){
+                if(PrimaryButton(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow bus":"Find another bus")){
                     if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Bus);
                 }
                 if(Button(R(x,y+45,148,36),"View line")){busIndex=a.Line;Open(Panel.Buses);}
@@ -520,14 +527,14 @@ namespace Haven
                 else if(lot!=null)Row("Occupied",lot.Taken(localTime*60)+" / "+lot.bays.Count);
                 bool street=lot?.curb==true;
                 if(Button(R(x,y+14,148,38),street?"Destination":"Parking lot")){ShowParking(street?a.VisitLot:a.ParkingLot);return;}
-                if(stay!=null && Button(R(x+158,y+14,148,38),"Watch departure",true))WatchParking(stay,false);
+                if(stay!=null && PrimaryButton(R(x+158,y+14,148,38),"Watch departure"))WatchParking(stay,false);
                 return;
             }
             if(parked){
                 bool driveway=tiles[a.Tile].kind==Kind.Homes;
                 Row("Location",Location(a.Tile));Row("Parking",driveway?"Driveway":"Curbside",Mint);
                 Row("Status","Unoccupied");Row("Local traffic",tiles[a.Tile].traffic+"%");
-                if(Button(R(x,y+14,306,38),driveway?"Inspect property":"Inspect street",true))InspectLot(a.Tile);
+                if(PrimaryButton(R(x,y+14,306,38),driveway?"Inspect property":"Inspect street"))InspectLot(a.Tile);
                 return;
             }
             if(!sim.TryCitizen(a.Id,out var c)){
@@ -564,7 +571,11 @@ namespace Haven
                 "   ·   Arrive "+ClockText((int)ticket.finish):"   ·   Exit "+ClockText((int)ticket.exit)):
                 !subjectVisible?c.Activity(localTime):
                 "Arrives "+ClockText(c.Trip(localTime,out _,out var boundFor,out _)&&boundFor==c.Home?c.RoadDeparture+c.ReturnTime:c.RoadArrival)+(Pace==0?"   ·   Paused":"");
-            if(subjectVisible&&a.Outing){
+            if(subjectVisible&&a.Activity!=StreetActivity.None){
+                status=a.ActivityName;
+                motion=c.CurrentOuting(localTime).Valid?"Visit ends "+ClockText(c.CurrentOuting(localTime).End):
+                    c.Working((int)(localTime*60))?"Shift ends "+ClockText(c.ShiftStart+480):c.Activity(localTime);
+            }else if(subjectVisible&&a.Outing){
                 var plan=c.CurrentOuting(localTime);
                 status=a.Returning?"Walking home":a.Shopping?"Walk to the shops":"Walk to the park";
                 motion="Arrives "+ClockText(a.Returning?plan.Return:plan.Start)+(Pace==0?"   ·   Paused":"");
@@ -611,7 +622,7 @@ namespace Haven
                 if(!following)FollowStreet();
                 preferCabin=!cabinActive;
             }
-            if(Button(R(x,y,showCabin?148:306,36),canFollow?(following?"Stop following":"Follow "+(a.Kind==StreetKind.Passenger?"rider":a.Person?"pedestrian":"vehicle")):"Meet someone else",true)){
+            if(PrimaryButton(R(x,y,showCabin?148:306,36),canFollow?(following?"Stop following":"Follow "+(a.Kind==StreetKind.Passenger?"rider":a.Person?"pedestrian":"vehicle")):"Meet someone else")){
                 if(!canFollow)StreetTour();else if(following)following=false;else FollowStreet();
             }
             y+=44;

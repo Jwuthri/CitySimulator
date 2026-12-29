@@ -44,7 +44,7 @@ namespace Haven
 
         internal IndoorRoute(FloorPlan plan,bool entering,bool lift,int floor,int room,int groundRoom)
             :this(plan,entering,lift,floor,room,0,
-                plan.Mixed&&floor>0&&(uint)groundRoom<plan.Rooms.Length?groundRoom:-1,false){}
+                plan.Mixed&&floor>0&&(uint)groundRoom<plan.RoomCount(0)?groundRoom:-1,false){}
 
         // Construct once in increasing height order. A reverse trip traverses
         // exactly the same landings, door openings, and stair nosings.
@@ -53,9 +53,10 @@ namespace Haven
         {
             Plan=plan;Entering=entering;Floor=floor;Room=room;
             lowerFloor=lower;fromPlatform=platform;
-            UseLift=lift&&floor>lower&&plan.Lift;
+            UseLift=(lift||plan.Surveyed!=null&&plan.Stairs.width==0)&&floor>lower&&plan.Lift;
             legs=new List<Leg>(UseLift?22:12+8*(floor-lower));
             GroundRoom=origin;
+            if(plan.Surveyed!=null){SurveyRoute();return;}
             float y=lower*plan.Pitch;
             if(GroundRoom>=0){
                 var shop=plan.Rooms[GroundRoom];
@@ -88,6 +89,34 @@ namespace Haven
             Walk(new Vector3(0,up.y,destination.Door.z),IndoorPhase.Corridor);
             Walk(destination.Door+up,IndoorPhase.Door);
             Walk(destination.Target+up,IndoorPhase.Room);
+            Add(here,IndoorPhase.Room,.48f);
+        }
+
+        void SurveyRoute(){
+            var s=Plan.Surveyed;
+            float y=lowerFloor*Plan.Pitch;
+            if(GroundRoom>=0){
+                var r=Plan.Rooms[GroundRoom];
+                here=r.Target+Vector3.up*y;
+                if(Floor==lowerFloor&&Room==GroundRoom){Add(here,IndoorPhase.Room,.48f);return;}
+                Walk(r.Door+Vector3.up*y,IndoorPhase.Room);
+                Walk(s.Threshold(GroundRoom,y),IndoorPhase.Door);
+                sourceEnd=legs.Count;
+            }else{
+                here=Plan.Entrance-Vector3.forward*1.22f;
+                Walk(Plan.Entrance,IndoorPhase.Entrance);
+                Walk(new Vector3(s.lobby.center.x,0,s.lobby.center.y),IndoorPhase.Lobby);
+            }
+            void Follow(Vector3 p)=>Walk(p,IndoorPhase.Corridor);
+            if(Floor>lowerFloor){
+                var threshold=new Vector3(UseLift?Plan.Elevator.center.x:Plan.LeftFlight,y,Plan.Landing.center.y);
+                s.Path(here,threshold,Follow);
+                if(UseLift)LiftTrip();else StairsTrip();
+            }
+            y=Floor*Plan.Pitch;
+            s.Path(here,s.Threshold(Room,y),Follow);
+            Walk(Plan.Rooms[Room].Door+Vector3.up*y,IndoorPhase.Door);
+            Walk(Plan.Rooms[Room].Target+Vector3.up*y,IndoorPhase.Room);
             Add(here,IndoorPhase.Room,.48f);
         }
 

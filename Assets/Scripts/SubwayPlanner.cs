@@ -98,10 +98,7 @@ namespace Haven
                 var r=R(x+i*52,y,45,35);
                 bool active=i==railIndex;
                 var c=MetroNetwork.Color(i);
-                if(active||r.Contains(mouseUI))Fill(R(r.x-2,y-2,49,39),active?White:Muted,10);
-                Fill(r,Ink,9);
-                Fill(R(r.x+2,y+2,41,31),c,7);
-                Txt(r,(metro.paris!=null?"L":"M")+(i+1),14,Ink,true,1);
+                RouteBadge(r,(metro.paris!=null?"L":"M")+(i+1),c,active);
                 if(Action(r)){railIndex=i;metroStation=0;Preview();}
             }
             y+=44;
@@ -132,9 +129,8 @@ namespace Haven
                     var cell=R(dx,dy,33,26);
                     int id=route.stops[i];
                     bool broken=tiles[id].kind!=Kind.Road;
-                    if(i==metroStation)Fill(R(dx-2,dy-2,37,30),White,9);
-                    Fill(cell,broken?Rose:cell.Contains(mouseUI)?White:MetroNetwork.Color(railIndex),7);
-                    Txt(cell,(i+1).ToString(),12,Ink,true,1);
+                    SelectionMark(cell,i==metroStation);
+                    Txt(cell,(i+1).ToString(),13,broken?Rose:i==metroStation?Mint:White,true,1);
                     if(Action(cell,"Station "+(i+1)+(route.Elevated(i)?"   ·   Elevated":"   ·   Underground")+"   /   Lot "+Location(id))){
                         metroStation=i;GoToLot(id,119);
                         goal.y=route.Elevated(i)?MetroProfile.Deck:0;
@@ -150,9 +146,9 @@ namespace Haven
             Txt(R(x,y+31,306,21),"$3,500 per station + $8 per lot of track.",13,Muted);
             y+=50;
             if(Button(R(x,y,147,34),"Atlas Rail  Y")){OpenRail();return;}
-            if(Button(R(x+157,y,149,34),"Clear line")){ChangeRail(-1);return;}
+            if(HudLink(R(x+157,y,149,34),"Clear line",Rose)){ChangeRail(-1);return;}
             if(Button(R(x,y+41,147,34),"Meet a rider")){FindRider(railIndex);return;}
-            if(Button(R(x+157,y+41,149,34),"Watch boarding",true))WatchLine(network);
+            if(PrimaryButton(R(x+157,y+41,149,34),"Watch boarding"))WatchLine(network);
         }
 
     }

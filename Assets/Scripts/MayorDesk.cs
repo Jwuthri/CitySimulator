@@ -152,7 +152,7 @@ namespace Haven
             if(!mayorOpen){
                 Rect tab=R(W-163,98,142,38);
                 if(Event.current.type==EventType.Repaint)Card(tab);
-                if(Button(tab,mandate==null?"AI Mayor":"Mayor · "+mayorMessage,true))mayorOpen=true;
+                if(PrimaryButton(tab,mandate==null?"AI Mayor":"Mayor · "+mayorMessage))mayorOpen=true;
                 return;
             }
             var box=MayorBox;
@@ -233,13 +233,13 @@ namespace Haven
             }
             if(!running){
                 if(SearchAvailable&&!string.IsNullOrWhiteSpace(mayorGoal)){
-                    if(Button(B(0,536,370,40),mayorReport?"Start another run":"Start AI Mayor",true))StartMandate();
+                    if(PrimaryButton(B(0,536,370,40),mayorReport?"Start another run":"Start AI Mayor"))StartMandate();
                 }else Txt(B(0,536,370,40),"Enter a goal and return to Inspect mode",14,Gold,true,1);
             }else{
                 if(Button(B(0,536,110,40),mayorPaused?"Resume":"Pause",mayorPaused)){
                     ToggleMayorPause();
                 }
-                if(Button(B(118,536,148,40),"Take over",true)){
+                if(PrimaryButton(B(118,536,148,40),"Take over")){
                     TakeOver();
                 }
                 if(Button(B(274,536,96,40),"Stop"))EndMandate("Stopped");

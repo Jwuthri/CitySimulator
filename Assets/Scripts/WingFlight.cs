@@ -10,7 +10,9 @@ namespace Haven
         {
             IEnumerator Photo(string name){
                 for(int j=0;j<6;j++)yield return null;
+                AuditStart(name);
                 yield return new WaitForEndOfFrame();
+                auditPage=null;
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 img.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);img.Apply();
                 File.WriteAllBytes(Path.GetDirectoryName(Application.dataPath)+"/../"+name+".png",img.EncodeToPNG());Destroy(img);
@@ -74,12 +76,12 @@ namespace Haven
                 yield return null;
             }
             Test(visited==(1<<n)-1&&tourOwner==owner&&!tourRunning&&Vector3.Distance(origin,wingPose.WorldPosition)<.015f,"round trip");
-            yield return Press(W-164,131);
+            yield return Press(W-164,FloorTop+31);
             Test(wingJourney.Passage!=null&&tourRunning,"next wing");
-            var current=wingJourney;yield return Press(W-164,131);
+            var current=wingJourney;yield return Press(W-164,FloorTop+31);
             Test(queuedWing!=null&&wingJourney==current,"queued stop");
             CompleteIndoor();Test(wingJourney!=current&&tourOwner==owner,"queued transfer");
-            CompleteIndoor();yield return Press(W-188,691);
+            CompleteIndoor();yield return Press(W-188,FloorTop+591);
             Test(wingsLeft==n-1&&tourRunning,"walk all control");
             Debug.Log($"QA circuit resident {owner} visited all {n} wings and returned to the same room");
             EndPreview();Close();Open(Panel.People);yield return null;

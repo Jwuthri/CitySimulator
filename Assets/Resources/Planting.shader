@@ -73,6 +73,11 @@ SubShader {
       // and grass opaque and respect the existing canopy shadow.
       half leafMask=(i.uv.z>.5 && i.uv.z<1.5) || i.uv.z>3.5 ? 1 : 0;
       half through=saturate(-alignment)*visibility*leafMask;
+      half deciduous=leafMask*step(i.uv.z,3.5);
+      half3 amber=half3(1.72,.89,.56)*base.g;
+      base=lerp(base,amber,_Foliage.x*deciduous*.84);
+      base*=1-.34*_Foliage.y*deciduous;
+      base*=cloudLight(i.wp);
       light+=_Daylight*half3(.78,.84,.39)*through;
       base*=lerp(light,half3(.121,.187,.269),_Night);
       return half4(haze(planningLot(base,i.wp,-1),i.wp),1);

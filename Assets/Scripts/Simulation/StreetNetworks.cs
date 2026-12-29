@@ -9,7 +9,8 @@ namespace Haven
     // so zero is always the unconnected network, even if the corner is a road.
     internal struct Site
     {
-        public int Group, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
+        public int Openings;
+        public int Group, DriveGroup, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
         public int Parent, Trips, Flow, WorkDistance, Traffic;
         public int Rank, RouteBase, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
         public RoadQueues Queues;
@@ -30,7 +31,7 @@ namespace Haven
     }
 
     [BurstCompile(CompileSynchronously = true)]
-    internal struct NetworkJob : IJob
+    internal partial struct NetworkJob : IJob
     {
         public NativeArray<Tile> Map;
         public NativeArray<int> Active, ActivePrefix, Counters, Stops, Roads, Buildings, Districts;
@@ -46,6 +47,11 @@ namespace Haven
 
         public void Execute()
         {
+            UpdateNetworks();
+            AllocateOpenings();
+        }
+
+        void UpdateNetworks(){
             if (!Advance) RebuildRoads();
             int policies = (TransitPass ? 1 : 0) | (Filters ? 2 : 0) | (Outreach ? 4 : 0);
             bool rebuild = !Advance || Counters[3] != 0 || Counters[6] != policies;
@@ -83,7 +89,7 @@ namespace Haven
                 Site old = Sites[i];
                 Sites[i] = new Site
                 {
-                    Group = old.Group, Front = old.Front, Depth = old.Depth, Coast = old.Coast,
+                    Group = old.Group, DriveGroup = old.DriveGroup, Front = old.Front, Depth = old.Depth, Coast = old.Coast,
                     Rank = old.Rank, RouteBase = old.RouteBase, WorkDistance = 50,
                     Queues = new RoadQueues { Capacity = old.Queues.Capacity },
                     SchoolId = -1, ParkId = -1, Basis = Site.Fingerprint(Map[i])
@@ -107,10 +113,16 @@ namespace Haven
             for (int i = 0; i < Map.Length; i++)
                 Sites[i] = new Site { Front = -1, WorkDistance = 50 };
 
+            int municipalGrids = 0;
             for (int i = 0; i < Map.Length; i++)
-                if (Map[i].kind == Kind.Road && Sites[i].Group == 0) LabelRoads(i);
+            {
+                if (Map[i].kind != Kind.Road || Sites[i].Group != 0) continue;
+                LabelRoads(i);
+                if (Sites[i].Group == Map.Length + 1) municipalGrids++;
+            }
 
             int tail = 0, active = 0;
+            bool pedestrian = false, oneWay = false;
             for (int i = 0; i < Map.Length; i++)
             {
                 if(Map[i].walkEdges!=0){
@@ -127,6 +139,8 @@ namespace Haven
                     continue;
                 }
                 if (!Map[i].mapped) Counters[7] = Counters[7] + Catalog.FullUpkeep(Map[i]);
+                oneWay |= Map[i].design == Catalog.OneWay;
+                pedestrian |= Map[i].design == Catalog.Pedestrian;
                 Roads[tail] = i;
                 var s = Sites[i];
                 s.Rank = tail;
@@ -199,7 +213,9 @@ namespace Haven
                 for (int z = 0; z < t.Depth; z++)
                 for (int x = 0; x < t.Width; x++)
                 {
-                    Site edge = Sites[corner + x + z * Size];
+                    int address=corner+x+z*Size;
+                    if(t.garden!=0&&address!=i&&Map[address].lotParent!=i+1)continue;
+                    Site edge = Sites[address];
                     if (edge.Group == 0 || site.Group != 0 && site.Depth <= edge.Depth) continue;
                     site.Group = edge.Group;
                     site.Front = edge.Front;
@@ -223,6 +239,10 @@ namespace Haven
                 }
                 Sites[i] = site;
             }
+            // A street can carry utilities in both directions while allowing
+            // traffic in just one. Keep the two kinds of access independent.
+            // Separate imported street grids also share municipal utilities.
+            if (pedestrian || oneWay || municipalGrids > 1) LabelDriveGroups();
             int offset = 0;
             for (int j = 0; j < active; j++)
             {
@@ -235,6 +255,18 @@ namespace Haven
                     Counters[1] > 16384) continue;
                 CachePaths(front, offset);
                 offset += Counters[1];
+            }
+            // Preserve workplace priority and the existing routing memory cap.
+            // A different path home matters only on directional networks.
+            if (oneWay && Counters[1] <= 16384)
+            {
+                for (int j = 0; j < Counters[4] && offset + Counters[1] <= Route.Length; j++)
+                {
+                    int i = Buildings[j], front = Sites[i].Front;
+                    if (Map[i].kind != Kind.Homes || front < 0 || Sites[front].RouteBase >= 0) continue;
+                    CachePaths(front, offset);
+                    offset += Counters[1];
+                }
             }
         }
 
@@ -292,13 +324,79 @@ namespace Haven
             }
         }
 
-        // A compact destination tree stores distance plus the next turn for every approach.
-        // Rebuild only on edits. Cache size is bounded independently of total map area.
-        // The two searches below run backwards from destinations. Adjacent
-        // visits W,E,S,N while vehicle headings run clockwise from north.
+        // Adjacent visits W,E,S,N while vehicle headings run clockwise from
+        // north. Inbound takes the position of the predecessor relative to 'to'.
         static int Approach(int d)=>d==0?1:d==1?3:d==2?0:2;
         bool Inbound(int from,int to,int d)=>Catalog.CanDrive(Map[from],Map[to],Approach(d));
 
+        // Kosaraju's two passes label streets that can reach each other,
+        // even when neither address fits in the bounded shortest-path cache.
+        // The first pass stores its next edge as a negative temporary label.
+        // An explicit stack also handles very long one-way corridors.
+        void LabelDriveGroups()
+        {
+            int n = Counters[1], count = 0;
+            var order = new NativeArray<int>(n, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            for (int j = 0; j < n; j++)
+            {
+                int start = Roads[j];
+                Site root = Sites[start];
+                if (root.DriveGroup != 0) continue;
+                root.DriveGroup = -1;
+                Sites[start] = root;
+                int top = 0;
+                Queue[0] = start;
+                while (top >= 0)
+                {
+                    int p = Queue[top];
+                    Site at = Sites[p];
+                    int d = -at.DriveGroup - 1;
+                    if (d == 4)
+                    {
+                        order[count++] = p;
+                        top--;
+                        continue;
+                    }
+                    at.DriveGroup--;
+                    Sites[p] = at;
+                    int next = Adjacent(p, d);
+                    if (next < 0 || Map[next].kind != Kind.Road || Sites[next].DriveGroup != 0 ||
+                        !Inbound(p, next, d ^ 1)) continue;
+                    Site child = Sites[next];
+                    child.DriveGroup = -1;
+                    Sites[next] = child;
+                    Queue[++top] = next;
+                }
+            }
+            while (count > 0)
+            {
+                int start = order[--count];
+                Site root = Sites[start];
+                if (root.DriveGroup > 0) continue;
+                root.DriveGroup = start + 1;
+                Sites[start] = root;
+                Queue[0] = start;
+                int tail = 1;
+                for (int head = 0; head < tail; head++)
+                {
+                    int p = Queue[head];
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int prev = Adjacent(p, d);
+                        if (prev < 0 || Map[prev].kind != Kind.Road || Sites[prev].DriveGroup > 0 ||
+                            !Inbound(prev, p, d)) continue;
+                        Site road = Sites[prev];
+                        road.DriveGroup = root.DriveGroup;
+                        Sites[prev] = road;
+                        Queue[tail++] = prev;
+                    }
+                }
+            }
+            order.Dispose();
+        }
+
+        // A compact destination tree stores distance plus the next turn for every approach.
+        // Rebuild only on edits. Cache size is bounded independently of total map area.
         void CachePaths(int front, int offset)
         {
             int n = Counters[1];
@@ -547,7 +645,8 @@ namespace Haven
                 for (int d = 0; d < 4; d++)
                 {
                     int n = Adjacent(p, d);
-                    if (n < 0 || Map[n].kind != Kind.Road || Sites[n].Parent >= 0 || !Inbound(n,p,d)) continue;
+                    if (n < 0 || Map[n].kind != Kind.Road || Sites[n].Parent >= 0 ||
+                        Sites[n].DriveGroup != a.DriveGroup || !Inbound(n,p,d)) continue;
                     Site s = Sites[n];
                     s.Parent = p;
                     s.Depth = a.Depth + 1;

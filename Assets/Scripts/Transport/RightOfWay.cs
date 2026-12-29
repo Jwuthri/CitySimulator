@@ -126,7 +126,7 @@ namespace Haven
             if(room>9||room<-.05f)return;
             var arm=network.Arms[stop.arm];
             if(CoachTurning(arm.id))return;
-            if(arm.sign==RoadSign.Lights && arm.Light(seconds)!=Lamp.Green)return;
+            if(arm.sign==RoadSign.Lights && arm.Movement(seconds,stop.left)!=Lamp.Green)return;
             if(arm.sign==RoadSign.Stop && (room>.2f||m.wait<1.2f))return;
             if(arm.sign!=RoadSign.Lights&&GiveWay(a,arm,arm.rules))return;
             int index=m.request=requestCount++;

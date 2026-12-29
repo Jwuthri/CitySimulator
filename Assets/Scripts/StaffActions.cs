@@ -65,8 +65,8 @@ namespace Haven
             crew.Output+=draft.Productivity-c.Productivity;
             Row(382,"Building estimate",Change(before,crew.Efficiency),Mint);
             if(Button(R(x,y+444,86,38),"Cancel"))workTab=0;
-            if(Button(R(x+93,y+444,86,38),"Fire…"))confirmDismiss=true;
-            if(Button(R(x+186,y+444,120,38),"Apply",true)){
+            if(HudLink(R(x+93,y+444,86,38),"Fire…",Rose))confirmDismiss=true;
+            if(PrimaryButton(R(x+186,y+444,120,38),"Apply")){
                 if(sim.SetContract(selected,c.Id,payDraft,shiftDraft,course))StaffChanged();
                 workTab=0;
             }
@@ -93,12 +93,12 @@ namespace Haven
                 Pair(130,"Practice",offer.Career.Practice+" shifts");
                 Pair(166,"Monthly salary","$"+offer.Salary.ToString("N0"));
                 Pair(202,"Starting shift",report.Kind==Kind.Clinic?ClockText(offer.Shift*480):"Automatic");
-                Pair(238,"Open positions",report.Crew.Vacancies.ToString());
+                Pair(238,"Open positions",sim.LocalVacancies(selected,report).ToString());
                 Fill(R(x,y+286,306,1),Line);
                 Txt(R(x,y+311,306,25),transfers?"This leaves their current position.":"This fills one open position.",14,transfers?Gold:Mint);
                 Txt(R(x,y+340,306,25),"Adjust pay and hours after hiring.",13,Muted);
                 if(Button(R(x,y+444,146,38),"‹  Candidates"))candidateId=0;
-                if(Button(R(x+154,y+444,152,38),transfers?"Transfer":"Hire",true)){
+                if(PrimaryButton(R(x+154,y+444,152,38),transfers?"Transfer":"Hire")){
                     if(sim.Recruit(selected,person.Id,person.Work)){
                         choosing=hiring=false;employeeId=person.Id;workTab=staffFilter=0;
                         StaffChanged();
@@ -113,7 +113,7 @@ namespace Haven
                 }
             }
             Filter(0,false,"Job seekers");Filter(157,true,"Transfers");
-            Txt(R(x,y+48,306,24),applicants.Count+" eligible   ·   "+report.Crew.Vacancies+" open positions",14,Muted);
+            Txt(R(x,y+48,306,24),applicants.Count+" eligible   ·   "+sim.LocalVacancies(selected,report)+" open positions",14,Muted);
             if(applicants.Count==0){
                 Txt(R(x,y+184,306,27),"No eligible candidates here.",15,White,true,1);
                 Txt(R(x,y+216,306,27),transfers?"Check the road connection and utilities.":"Try transfers from other workplaces.",13,Muted,false,1);
@@ -124,7 +124,7 @@ namespace Haven
             for(int k=0;k<size && candidatePage*size+k<applicants.Count;k++){
                 var c=applicants[candidatePage*size+k];
                 Rect r=R(x,y+84+60*k,306,54);
-                Fill(r,r.Contains(mouseUI)?Solid(0x305265):Soft,9);
+                ListRow(r);
                 Portrait(x+7,r.y+7,40,StreetActor.Look(c));
                 Txt(R(x+58,r.y+4,224,23),c.Name,15,White,true);
                 Txt(R(x+58,r.y+26,240,22),sim.Offer(selected,c).GradeName+"   ·   "+(transfers?c.Occupation:"Available"),13,Muted);

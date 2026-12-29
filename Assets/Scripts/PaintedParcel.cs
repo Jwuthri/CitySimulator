@@ -78,7 +78,7 @@ namespace Haven
             if(!painted)return true;
             if(!plan.Custom||!plan.site.Active||!plan.Valid())return false;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++)
-                if(!Editable(x,z)&&(plan.site[x,z]!=SiteUse.Grass||plan.Owner(x,z)>=0))return false;
+                if(!Editable(x,z)&&(plan.site[x,z]!=SiteUse.Grass||plan.site.At(x,z)!=PlantChoice.Auto||plan.Owner(x,z)>=0))return false;
             var entry=plan.Entrance(fit.Width,fit.Depth);
             if(Abs(entry.center.x-FrontX)+Min(2.15f,entry.width*.35f)>Vector3.Distance(Point(0),Point(1))*.5f)return false;
             int column=Clamp(FloorToInt(entry.center.x*16/(fit.Width-2)+8),0,15);

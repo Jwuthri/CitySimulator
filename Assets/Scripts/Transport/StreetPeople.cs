@@ -236,6 +236,15 @@ namespace Haven
                     Stripe(Torso(-.126f,.318f,.156f),Torso(.126f,.318f,.156f),.017f,k==4?Red:Cream);
                     Rect(Torso(.073f,.392f,.149f),.028f,.021f,k==4?Gold:trim);
                 }
+                if(k==2||k==5){
+                    // A folded scarf follows the torso through the stride.
+                    var wool=k==2?C(0xc78243):C(0x6e9b97);
+                    var collar=Hex(Torso(0,.484f,.008f),.146f,.13f);
+                    collar=Join(collar,Hex(Torso(0,.534f,.014f),.128f,.116f),wool);
+                    Lid(collar,wool);
+                    Stripe(Torso(.068f,.502f,.123f),Torso(.012f,.351f,.183f),.066f,wool);
+                    Stripe(Torso(.012f,.351f,.183f),Torso(.043f,.23f,.189f),.058f,wool);
+                }
                 if(k==0||k==6){
                     var bag=k==0?Sea:C(0x354da0);
                     var bottom=Hex(Torso(0,.1f,-.184f),.143f,.088f);Lid(bottom,bag,true);

@@ -132,7 +132,7 @@ namespace Haven
                 var skip=R(x,y+341,316,36);
                 if(days>0)caption+="   ·   +"+days+(days==1?" day":" days");
                 if(skip.Contains(mouseUI))tip="Advance the entire city to "+ClockText((int)jump);
-                if(Button(skip,caption,true)){
+                if(PrimaryButton(skip,caption)){
                     SkipEvent(days,jump);
                     var now=sim.EventAt(eventLot);
                     if(now!=null)EventCamera(now,game&&jump>=now.start&&jump<now.End);

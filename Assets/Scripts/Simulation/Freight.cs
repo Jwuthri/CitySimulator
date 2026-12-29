@@ -33,7 +33,8 @@ namespace Haven
         internal static int Stock(Operations shop,NativeList<Delivery> shipments,int minute,out int sold){
             int demand=math.min(shop.ServiceLimit,shop.Demand);
             int stock=shop.OpeningStock+shop.Imported;
-            int available=stock;
+            int open=shop.OpeningMinute,close=shop.ClosingMinute;
+            int available=minute<open?shop.OpeningStock:stock;
             sold=0;
             // Incoming links run from latest to earliest. At each arrival,
             // compute the largest deficit encountered before that load.
@@ -44,12 +45,15 @@ namespace Haven
                 if(minute<d.Arrival)continue;
                 available+=d.Items;
                 int prior=stock+shop.LocalCases*5-after;
-                missed=math.max(missed,DemandAt(demand,d.Arrival)-prior);
+                missed=math.max(missed,DemandAt(demand,d.Arrival,open,close)-prior);
             }
-            sold=math.clamp(DemandAt(demand,minute)-missed,0,available);
+            sold=math.clamp(DemandAt(demand,minute,open,close)-missed,0,available);
             return available-sold;
         }
-        static int DemandAt(int demand,int minute)=>(int)((long)demand*math.clamp(minute-480,0,720)/720);
+        // Customers can only buy while the counter is staffed. A truck
+        // arriving after closing leaves its entire load for tomorrow.
+        static int DemandAt(int demand,int minute,int open,int close)=>
+            close<=open?0:(int)((long)demand*math.clamp(minute-open,0,close-open)/(close-open));
 
         internal static void Send(ref Operations shop,ref DailyStaff plant,int factory,int cases,
             NativeList<Delivery> shipments,int day,int blocks,int delay)
@@ -82,7 +86,7 @@ namespace Haven
                 if(!ok)throw new System.InvalidOperationException("Freight check failed. "+reason);
             }
             using var shipments=new NativeList<Delivery>(4,Allocator.Temp);
-            var shop=new Operations{Kind=Kind.Shops,Lot=90,LocalCases=20,Demand=100};
+            var shop=new Operations{Kind=Kind.Shops,Lot=90,LocalCases=20,Demand=100,firstShift=32,lastShift=80};
             // A noon delivery leaves morning demand unmet. Even with ample
             // incoming stock those missed sales do not count towards profit.
             shop.Crew.Output=1000;
@@ -91,6 +95,10 @@ namespace Haven
             Check(FreightLedger.Stock(shop,shipments,719,out int sold)==0&&sold==0,"sale before truck");
             Check(FreightLedger.Stock(shop,shipments,720,out sold)==100&&sold==0,"unload once");
             Check(FreightLedger.Stock(shop,shipments,1440,out sold)==33&&sold==67,"late deliveries limit sales");
+            shop.firstShift=48;
+            Check(FreightLedger.Stock(shop,shipments,960,out sold)==50&&sold==50,"midday opening lost morning sales");
+            shop.firstShift=24;shop.lastShift=48;
+            Check(FreightLedger.Stock(shop,shipments,1440,out sold)==100&&sold==0,"truck sold stock after closing");
             shipments.Clear();shop.FreightHead=0;
             var plant=new DailyStaff();
             FreightLedger.Send(ref shop,ref plant,30,181,shipments,1,70,2);

@@ -13,6 +13,7 @@ namespace Haven
     internal readonly struct FloorRoom
     {
         public readonly Rect Bounds;
+        public int Side=>Bounds.center.x<Door.x?-1:1;
         public readonly Vector3 Door,Target;
         public readonly string Label;
         public readonly int Index;
@@ -47,20 +48,22 @@ namespace Haven
         public float RightFlight=>Stairs.xMin+Stairs.width*.75f;
         public float FlightEnd=>Stairs.yMin+Steps*Tread;
         public Vector3 World(Vector3 local)=>Origin+Quaternion.Euler(0,Yaw,0)*local;
-        int design,seed,zoneLevel,income;
+        int design,seed,zoneLevel,income,retailLevels;
         float portal;
         bool house;
         // Flat room labels are cached only for visited floors. Tall towers
         // do not require a full mesh or a set of strings on every storey.
         string[][] labels;
 
-        public static FloorPlan Create(Citizen c,int lot,Tile tile,int yaw,float height,bool home,int household=0)
+        public static FloorPlan Create(Citizen c,int lot,Tile tile,int yaw,float height,bool home,int household=0,Tile[] map=null)
         {
             var p=new FloorPlan{
-                Lot=lot,Kind=tile.kind,design=tile.design,Mixed=Catalog.Mixed(tile),
+                Lot=lot,Kind=tile.kind,design=tile.design,Mixed=Catalog.Mixed(tile),retailLevels=DistrictPlan.BusinessFloors(tile),
                 Mapped=tile.mapped,Home=home,Yaw=yaw,zoneLevel=tile.level,income=tile.income,
                 seed=Grid.StyleSeed(lot%Grid.N,lot/Grid.N)
             };
+            if(tile.parcel.Active&&map!=null&&ParcelBook.For(map).sites.TryGetValue(lot,out var plot)&&
+               p.FitSurvey(plot.Envelope(tile),tile,c,home&&household!=0?household:c.Id))return p;
             p.Measure(tile,height);
             p.Layout(c,home&&household!=0?household:c.Id);
             return p;
@@ -135,9 +138,10 @@ namespace Haven
         internal void AddressFor(in Citizen person,int identity,out int floor,out int room)
         {
             uint pick=Geo.Hash(unchecked((uint)identity*0x9e3779b9u+(uint)Lot));
-            int first=Mixed&&Home?1:0;
-            floor=Mixed&&!Home?0:first+(int)(pick%(uint)(Floors-first));
-            room=(int)(Geo.Hash(pick+73u)%(uint)Rooms.Length);
+            int retail=Clamp(retailLevels,1,Max(1,Floors-1));
+            int first=Mixed&&Home&&Floors>1?retail:0;
+            floor=Mixed&&!Home?(int)(pick%(uint)retail):first+(int)(pick%(uint)(Floors-first));
+            room=(int)(Geo.Hash(pick+73u)%(uint)RoomCount(floor));
             if(identity==0){floor=first;room=0;}
             if(Kind==K.School&&person.School==Lot&&Use(floor,room)==IndoorUse.Library)
                 room=0;
@@ -147,7 +151,7 @@ namespace Haven
 
         public IndoorUse Use(int floor,int room)
         {
-            if(Mixed&&floor==0)return IndoorUse.Retail;
+            if(Mixed&&floor<Clamp(retailLevels,1,Max(1,Floors-1)))return IndoorUse.Retail;
             switch(Kind){
                 case K.Homes:
                     if(!house)return IndoorUse.Apartment;
@@ -185,6 +189,6 @@ namespace Haven
 
         public IndoorRoute Route(bool entering,bool lift,int floor=-1,int room=-1,int groundRoom=-1)=>
             new IndoorRoute(this,entering,lift,floor<0?TargetFloor:Clamp(floor,0,Floors-1),
-                            room<0?TargetRoom:Clamp(room,0,Rooms.Length-1),groundRoom);
+                            Clamp(room<0?TargetRoom:room,0,RoomCount(floor<0?TargetFloor:floor)-1),groundRoom);
     }
 }

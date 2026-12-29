@@ -132,9 +132,15 @@ namespace Haven
             float dt=steps==0?0:(float)elapsed/steps;
             // Publish the final positions for the next coach dispatch,
             // including on the first frame after a camera jump or pause.
+            nearby.Clear();
+            passengers.IndexBuses(nearby);
+            bool reuse=!Mayor.PerfReference;
+            if(steps>0&&reuse)nearby.SaveCoaches();
             for(int tick=0;tick<=steps;tick++){
-                nearby.Clear();
-                passengers.IndexBuses(nearby);
+                if(tick>0){
+                    if(reuse)nearby.RestoreCoaches();
+                    else{nearby.Clear();passengers.IndexBuses(nearby);}
+                }
                 for(int i=0;i<otherCount;i++)nearby.Add(others[i].actor,others[i].actor.Speed);
                 for(int i=0;i<bodyCount;i++){
                     var m=moving[i].driver;
@@ -154,6 +160,7 @@ namespace Haven
                 }
                 if(tick==steps)break;
                 float now=(float)(CitySecond-(steps-1-tick)*dt);
+                junctions.SampleQueues(now);
                 for(int i=0;i<otherCount;i++){
                     ref var b=ref others[i];var j=b.journey;
                     if(j==null)continue;
@@ -162,6 +169,7 @@ namespace Haven
                 }
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
+                    junctions.Waiting(b.driver,now);
                     nearby.Request(b.driver,b.path,b.meters,junctions,now);
                 }
                 for(int i=0;i<bodyCount;i++){

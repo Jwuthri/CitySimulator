@@ -146,6 +146,8 @@ namespace Haven
             for(int u=Max(0,x-1);u<=Min(x+1,N-1);u++)
             {
                 ref Tile t=ref map[Index(u,v)];
+                if(t.ringSize==2)return true;
+                if(t.corridor==20&&t.kind==Kind.Road&&RoadOverlap(t,Index(u,v),tile))return true;
                 if(Curved(t) && Overlap(new Arc(t),t.curveFrom,t.curveTo,tile)) return true;
             }
             return false;

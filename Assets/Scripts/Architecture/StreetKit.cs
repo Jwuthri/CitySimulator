@@ -65,12 +65,30 @@ namespace Haven
         internal static readonly Color32[] Masonry={C(0xe1d5bf),C(0xab7058),C(0xbbb9aa),C(0xd6b88f),C(0x95897f),C(0xd6dbd6)};
         internal static readonly Color32[] Joinery={C(0x28534e),C(0x824a39),C(0x354252),C(0x746049),C(0x476873)};
         static readonly Color32[] RoofDecks={C(0x686969),C(0x8e8980),C(0x697d78)};
-        static readonly string[] StreetSigns={"CAFE","MARKET","BOOKS","BAKERY"};
+        static readonly string[] StreetSigns={"CAFE","MARKET","BOOKS","BAKERY","DELI","FLORA","BEAN","BENTO","PIZZA","PASTA","TEA","SALON"};
+        static readonly Color32[] FasciaPaint={C(0x185556),C(0x903e34),C(0x2d425b),C(0x465939),C(0x704050),C(0x83512c)};
+        string TradeName(Tile t)=>TradeName(t,seed);
+        internal static string TradeName(Tile t,int addressSeed)=>t.kind switch{
+            Kind.Clinic=>"CLINIC",Kind.School=>"SCHOOL",Kind.Police=>"POLICE",Kind.Waste=>"DEPOT",
+            Kind.Industry=>"INDUSTRY",Kind.Offices=>"OFFICE",
+            Kind.Shops when !Catalog.Office(t)=>StreetSigns[Hash(addressSeed,853)%StreetSigns.Length],
+            Kind.Homes when Catalog.Mixed(t)=>StreetSigns[Hash(addressSeed,853)%StreetSigns.Length],
+            Kind.Parking=>"DEPOT",Kind.Fire=>"FIRE",Kind.Power=>"POWER",Kind.Water=>"WATER",
+            _=>"OFFICE"
+        };
+        Color32 ShopPaint=>FasciaPaint[Pick(2853,FasciaPaint.Length)];
+        void Fascia(Vector3 point,Vector3 normal,string word,float width,float height){
+            var along=Vector3.Cross(normal,Vector3.up);
+            float degrees=Atan2(-along.z,along.x)*Rad2Deg;
+            g.Box(point,V(width,height,.14f),ShopPaint,degrees);
+            g.Box(point+Vector3.up*(height*.47f),V(width+.03f,.033f,.18f),Stone,degrees);
+            Lettering(point+normal*.075f,along,normal,word,Min((width-.16f)/(word.Length*4),height*.136f));
+        }
         int Finish(Tile t,int shift,int mask,int salt,int count){
             int chosen=(t.finish>>shift)&mask;
             return chosen==0?Pick(salt,count):(chosen-1)%count;
         }
-        Color32 Skin(Tile t)=>Masonry[Finish(t,0,7,811,Masonry.Length)];
+        Color32 Skin(Tile t)=>RenderWall(t.district.style,Masonry[Finish(t,0,7,811,Masonry.Length)],Pick(51,2));
         Color32 Frame(Tile t)=>Joinery[Finish(t,3,7,813,Joinery.Length)];
         int Crown(Tile t)=>Finish(t,6,3,814,RoofDecks.Length);
 
@@ -89,7 +107,7 @@ namespace Haven
                 if(Fine){
                     Lobby(0,front-.24f,.07f,office?2.41f:1.79f,frame);
                     B(0,2.86f,front-.46f,3.06f,.14f,1.06f,frame);
-                    if(!home&&!office)StoreSign(0,3.22f,front-.56f,restaurant?"CAFE":StreetSigns[Pick(853,4)],.09f);
+                    if(!home&&!office)Fascia(V(0,3.25f,front-.54f),Vector3.back,restaurant?"CAFE":TradeName(t),3.16f,.56f);
                 }
             }else{
                 B(0,h*.5f,p.z,p.width,h,p.depth,wall);
@@ -175,7 +193,7 @@ namespace Haven
             Panel(o,0,0,head-.045f,1.024f,door*.76f,.045f,Light);
             if(!office&&!home){
                 B(0,head+.45f,front-.16f,4.24f,.61f,.32f,frame);
-                StoreSign(0,head+.45f,front-.329f,restaurant?"CAFE":StreetSigns[Pick(832,StreetSigns.Length)],.092f);
+                StoreSign(0,head+.45f,front-.329f,restaurant?"CAFE":StreetSigns[Pick(853,StreetSigns.Length)],.092f);
             }
         }
 
@@ -262,7 +280,8 @@ namespace Haven
             B(cx,top+rise*.5f,cz,core,rise,thick,Shade(wall,.91f));
             B(cx,top+rise,cz,core+.18f,.16f,thick+.18f,trim);
             if(!Fine||w<8||d<6)return;
-            Plant(x-w*.26f*sign,top+.04f,z+d*.14f);
+            if(w>=10&&d>=10)RoofServices(x-w*.26f*sign,top+.04f,z+d*.14f,style);
+            else Plant(x-w*.26f*sign,top+.04f,z+d*.14f);
             if(style==2)Top(x,top+.04f,z-d*.28f,w*.77f,d*.24f,Pine);
             else if(style==0)Solar(x,top+.1f,z-d*.26f,1);
             else for(int j=-1;j<2;j++)Top(x+j*w*.21f,top+.04f,z-d*.27f,w*.16f,d*.14f,Lead);

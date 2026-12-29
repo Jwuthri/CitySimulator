@@ -18,6 +18,7 @@ namespace Haven
         int priorTool=-1;
 
         void LeaveParisRide(){
+            residentTab=-1;moveProfile=0;
             if(ParisIndoor)StopTour();
             if(RidingParis){goal.y=Max(0,goal.y);rideService=ridePassenger=rideVehicle=rideHub=walkModel=-1;}
             followRun=followPerson=inspectArea=inspectPlace=-1;driving=atDoor=false;
@@ -38,7 +39,7 @@ namespace Haven
             rideService=id;ridePassenger=passenger;
             if(person<0&&passenger>=0)person=sim.Region.Rider(passenger);
             if(person>=0){
-                followPerson=person;followKey=sim.Region.people[person].key;followVersion=sim.Region.version;
+                followPerson=person;followKey=sim.Region.people[person].key;followIdentity=sim.Region.people[person].identity;followVersion=sim.Region.version;
             }
             goalDistance=distance=112;goalTilt=tilt=47;
             fastDays=false;
@@ -184,7 +185,7 @@ namespace Haven
                 float x=W*.5f-230;
                 Card(R(x,85,460,58));
                 Txt(R(x+16,93,303,40),ParisShort(sim.Region.hubs[id].name,31),17,White,true);
-                if(Button(R(x+316,97,130,34),"Station   ›",true)){
+                if(PrimaryButton(R(x+316,97,130,34),"Station   ›")){
                     int line=0;while(line<31&&(sim.Region.hubs[id].mask&(1u<<line))==0)line++;
                     Open(Panel.Metro);ShowRegion(line,id);
                 }

@@ -45,7 +45,7 @@ namespace Haven
                 var r=plan.Rooms[room];
                 float w=r.Bounds.width,d=r.Bounds.height;
                 Insets(plan.Use(floor,room),w,d,out float front,out float rear);
-                side=r.Door.x<0?-1:1;
+                side=r.Side;
                 door=r.Door.x;mid=r.Door.z;
                 target=Abs(r.Target.x-door);
                 right=w-.579f;

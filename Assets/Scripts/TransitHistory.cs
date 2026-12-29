@@ -11,6 +11,20 @@ namespace Haven
         [Serializable]
         struct LineDay
         {
+            public int routeKey,rate,priorMinute,minutes,priorBoarded,observed;
+            public long costMinutes;
+            internal void Accrue(int now,int riders,int monthly){
+                // Following a journey can revisit an earlier time today.
+                // Keep the latest observation so replaying those minutes
+                // cannot bill the same service or count its riders twice.
+                if(now<priorMinute)return;
+                if(rate>0&&now>priorMinute){
+                    int dt=now-priorMinute;
+                    costMinutes+=(long)dt*rate;minutes+=dt;
+                    observed+=Max(0,riders-priorBoarded);
+                }
+                priorMinute=now;priorBoarded=riders;rate=monthly;
+            }
             public int day,line,boarded,peak,minute,stop,load,seats,unassigned,samples;
         }
         const int HistoryDays=30,LineSlots=HistoryDays*Passengers.Services;
@@ -22,11 +36,20 @@ namespace Haven
             if(rows==null||rows.Length==0)return;
             if(rows.Length>LineSlots)throw new InvalidDataException("Excess transit history");
             var seen=new bool[LineSlots];
-            foreach(var row in rows){
+            for(int i=0;i<rows.Length;i++){
+                ref var row=ref rows[i];
                 if(row.day<0||row.day>today||today-row.day>=HistoryDays||(uint)row.line>=Passengers.Services||
+                    row.minutes<0||row.costMinutes<0||row.observed<0||(uint)row.priorMinute>=1440||
                     row.samples<=0||row.peak<0||row.load<0||row.boarded<0||row.seats<0||row.unassigned<0||
                     (uint)row.minute>=1440||(uint)row.stop>=Grid.Count||seen[DaySlot(row.day,row.line)])
                     throw new InvalidDataException("Invalid transit history");
+                // Older saves could bill replayed intervals until the total
+                // exceeded an entire day. Only the cost comparison is then
+                // unreliable. Keep the city, occupancy and demand history.
+                if(row.minutes>row.priorMinute){
+                    row.minutes=row.observed=0;
+                    row.costMinutes=0;
+                }
                 seen[DaySlot(row.day,row.line)]=true;
             }
         }
@@ -51,7 +74,12 @@ namespace Haven
                 var s=passengers.lines[line];
                 if(s==null||s.stops.Length==0)continue;
                 ref var r=ref lineDays[DaySlot(day,line)];
-                if(r.day!=day||r.samples==0)r=new LineDay{day=day,line=line};
+                int key=line<BusNetwork.LineCount?RouteKey(buses.Lines[line]):0;
+                if(r.day!=day||r.samples==0||r.routeKey!=0&&r.routeKey!=key)r=new LineDay{day=day,line=line};
+                if(key!=0){
+                    r.routeKey=key;
+                    r.Accrue(minute,s.boarded,buses.Lines[line].Cost);
+                }
                 r.samples++;
                 r.boarded=Max(r.boarded,s.boarded);
                 r.unassigned=passengers.unassignedLine[line];
@@ -114,7 +142,7 @@ namespace Haven
             string peak=r.peak>0?$"{r.peak:N0} waiting at {r.minute/60:00}:{r.minute%60:00}":"No queue observed";
             Txt(R(x,y+319,326,24),"Largest stop queue     "+peak,14,Pearl);
             Txt(R(x,y+346,330,24),$"Peak on board     {r.load:N0} / {r.seats:N0} seats",14,Pearl);
-            if(r.peak>0&&Button(R(x+340,y+321,120,42),"Locate peak",true)){
+            if(r.peak>0&&PrimaryButton(R(x+340,y+321,120,42),"Locate peak")){
                 goal=Grid.Pos(r.stop%Grid.N,r.stop/Grid.N);goalDistance=126;goalTilt=52;dockMenu=-1;
             }
             Txt(R(x,y+377,460,22),"Observed daily peaks. Transfers count as separate boardings.",12,Muted);

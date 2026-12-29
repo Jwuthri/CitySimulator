@@ -3,6 +3,13 @@ float3 _Horizon, _HarborSun;
 half3 _Daylight;
 float _DataLayer, _HousingView;
 half _CoastalLight;
+float4 _CityWeather, _Foliage;
+half cloudLight(float3 p){
+    UNITY_BRANCH if(_CityWeather.w<.5 || _Night>.96)return 1-.34*_CityWeather.y*(1-_Night);
+    float2 drift=p.xz*.006+_Time.y*float2(.015,.008);
+    float pattern=sin(drift.x+drift.y*.38)+sin(drift.y*1.51-drift.x*.43);
+    return 1-(.16h*smoothstep(-.35,1.25,pattern)+.34h*_CityWeather.y)*(1-_Night);
+}
 // The light response rolls off pale highlights without dimming guides, glass
 // emission or data overlays. Keep all material families in the same air.
 half3 coastalGrade(half3 rgb){
@@ -25,7 +32,8 @@ float3 haze(float3 col, float3 p)
     half3 air=_Horizon+half3(.31,.15,.035)*scatter*(1-fog);
     return lerp(col,air,fog*(_DataLayer>.5?.38:1));
 }
-sampler2D _Overlay;
+sampler2D _Overlay, _NeighborhoodField;
+float _FieldActive, _ColumnActive;
 float _ShowGrid, _Lots, _OverlayActive;
 float4 _SiteBounds, _SiteLine;
 float3 planningLot(float3 col, float3 p, float owner)
@@ -56,7 +64,11 @@ float3 planningLot(float3 col, float3 p, float owner)
                         paint=true;
                     }
                 }
-                if(paint)col=lerp(col,heat.rgb*(.79+.39*light),heat.a);
+                UNITY_BRANCH if(_FieldActive>.5){
+                    heat=tex2D(_NeighborhoodField,lots/_Lots);
+                    paint=true;
+                }
+                if(paint)col=lerp(col,heat.rgb*(.79+.39*light),heat.a*(1-.61*_ColumnActive));
             }else if(_HousingView<.5 || owner>.5)col=lerp(col,heat.rgb*(.76+.38*light),heat.a);
             // Illegal sites read as diagonal stripes even without colour.
             if(_ShowGrid>.5 && heat.r>.91 && heat.g<.43 && (abs(heat.a-150./255.)<.001 || abs(heat.a-110./255.)<.001 || abs(heat.a-230./255.)<.001)){

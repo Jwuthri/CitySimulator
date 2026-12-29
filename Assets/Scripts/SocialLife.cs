@@ -87,64 +87,88 @@ namespace Haven
                 tip=active&&!there?"Join this walk":"Advance to "+ClockText(there?o.End:o.Depart)+" and follow on foot";
         }
 
+        bool SocialPerson(int id,out Citizen person){
+            if(sim.Region!=null&&!sim.CoreIndex(id,out _)){
+                int n=sim.Region.PersonById(id);
+                if(n>=0){person=sim.Region.Occupant(n);return true;}
+            }
+            return sim.TryCitizen(id,out person);
+        }
+        string FamilyName(int id)=>SocialPerson(id,out var c)?c.Name:
+            id<ParisRegion.SuburbId?Haven.Names.FullName(id):sim.Region?.FormerName(id)??"Former resident";
+        void OpenConnection(int id,bool family){
+            if(sim.Region!=null&&!sim.CoreIndex(id,out _)){
+                int n=sim.Region.PersonById(id);
+                if(n>=0){
+                    StartParisRide(-1,sim.Region.people[n].trip,n);
+                    residentTab=family?3:1;
+                    return;
+                }
+            }else if(sim.TryCitizen(id,out var c)&&sim.TryHousehold(c,out var h)){
+                bool crossing=RidingParis;
+                if(crossing)LeaveParisRide();
+                ShowPerson(c.Home,ResolveSlot(c,h));
+                lifeProfile=family||crossing?id:0;
+                familyProfile=family?id:0;
+                if(crossing){focus=goal;distance=goalDistance;tilt=goalTilt;PlaceCamera();}
+                return;
+            }
+            Notify("This resident has moved away");
+        }
         void FamilySheet(float x,float y,Citizen c)
         {
+            if(sim.Region!=null&&moveProfile==c.Id){ParisMoveOptions(x,y,c.Id);return;}
             var family=sim.Family(c.Id);
             int birthday=360-(wallet.Day-c.BirthDay)%360;
             Fill(R(x,y,307,72),Soft,9);
             Txt(R(x+12,y+9,284,24),"Age "+c.Age+"   ·   Birthday in "+birthday+(birthday==1?" day":" days"),14,White,true);
             string next=c.Age<6?"School at 6":c.Age<18?"Working age at 18":c.Age<65?"Retirement at 65":
                 "Retired   ·   "+Money(880+c.IncomeTier*535)+" pension / month";
+            if(sim.Region!=null&&c.Age>=65)next=Money(880+c.IncomeTier*535)+" pension / month";
             Txt(R(x+12,y+36,280,23),next,13,Mint,true);
 
+            if(sim.Region!=null&&c.Age>=18&&Button(R(x+194,y+34,105,30),"Move home"))ParisMoveMenu(c.Id);
             int row=0,openId=0;
             void Relative(string title,int id){
                 if(id==0)return;
                 float top=y+83+row*39;
                 row++;
                 var box=R(x,top,307,35);
-                bool here=sim.TryCitizen(id,out var other);
-                Fill(box,here&&box.Contains(mouseUI)?Solid(0x355467):Soft,7);
+                bool here=SocialPerson(id,out var other);
+                ListRow(box,false,here);
                 Txt(R(x+10,top+6,68,23),title,12,Muted);
-                Txt(R(x+82,top+6,175,23),Haven.Names.FullName(id),13,here?White:Muted,true);
+                Txt(R(x+82,top+6,175,23),FamilyName(id),13,here?White:Muted,true);
                 Txt(R(x+254,top+6,42,23),here?other.Age+" ›":"Away",12,here?Mint:Muted,true,2);
                 if(here&&Action(box,"Open "+other.Name+"’s profile"))openId=id;
             }
             Relative("Spouse",family.Spouse);
             Relative("Parent",family.Parent);Relative("Parent",family.OtherParent);
             Relative("Child",family.FirstChild);Relative("Child",family.SecondChild);
-            if(openId!=0&&sim.TryCitizen(openId,out var relative)&&sim.TryHousehold(relative,out var household)){
-                familyProfile=0;
-                ShowPerson(relative.Home,ResolveSlot(relative,household));
-                return;
-            }
+            if(openId!=0){OpenConnection(openId,true);return;}
             if(row==0){
                 Fill(R(x,y+84,307,79),Soft,9);
                 Txt(R(x+12,y+92,285,61),"No family ties recorded yet.\nNew marriages and children appear here.",13,Muted);
             }
             if(family.Spouse!=0)
-                Txt(R(x,y+279,307,22),"Married on day "+family.WeddingDay,13,Gold,true);
+                Txt(R(x,y+279,307,22),"Married on day "+(family.WeddingDay+1)+(sim.Region?.ShareHome(c.Id,family.Spouse)==true?"   ·   Living together":""),13,Gold,true);
             if(family.Inherited>0){
                 var rect=R(x,y+300,307,23);
                 Txt(rect,"Inherited   "+Money(family.Inherited),13,Mint,true);
-                if(rect.Contains(mouseUI))tip="Latest estate from "+Haven.Names.FullName(family.Benefactor);
+                if(rect.Contains(mouseUI))tip="Latest estate from "+FamilyName(family.Benefactor);
             }
             var history=wallet.Milestones;
             Txt(R(x,y+328,307,21),"City records   ·   "+history.Retirements.ToString("N0")+" retirements",13,Muted);
             void Recent(float left,int id,string label){
                 var box=R(left,y+354,149,45);
-                bool here=sim.TryCitizen(id,out var person)&&id!=c.Id;
-                Fill(box,here&&box.Contains(mouseUI)?Solid(0x355467):Soft,8);
+                bool here=SocialPerson(id,out var person)&&id!=c.Id;
+                ListRow(box,false,here);
                 Txt(R(left+9,y+365,132,22),label+(here?"  ›":""),13,here?Mint:Muted,true);
-                if(here&&Action(box,"Latest   ·   "+person.Name)&&sim.TryHousehold(person,out var h)){
-                    ShowPerson(person.Home,ResolveSlot(person,h));
-                    lifeProfile=familyProfile=id;
-                }
+                if(here&&Action(box,"Latest   ·   "+person.Name))OpenConnection(id,true);
             }
-            Recent(x,history.LatestWedding,history.Weddings.ToString("N0")+" weddings");
-            Recent(x+158,history.LatestBirth,history.Births.ToString("N0")+" births");
+            Recent(x,history.LatestWedding,history.Weddings.ToString("N0")+(history.Weddings==1?" wedding":" weddings"));
+            Recent(x+158,history.LatestBirth,history.Births.ToString("N0")+(history.Births==1?" birth":" births"));
             if(Button(R(x,y+414,148,39),"Back to profile")){familyProfile=0;lifeProfile=0;}
-            if(Button(R(x+158,y+414,149,39),"Friends & plans",true))familyProfile=0;
+            if(PrimaryButton(R(x+158,y+414,149,39),"Friends & plans"))familyProfile=0;
         }
 
         void LifeSheet(float x,float y,Citizen c)
@@ -177,10 +201,10 @@ namespace Haven
             }
             for(int i=0;i<count;i++){
                 var tie=lifeTies[i];
-                if(!sim.TryCitizen(tie.Other,out var friend))continue;
+                if(!SocialPerson(tie.Other,out var friend))continue;
                 float top=y+i*56;
                 var rect=R(x,top,307,51);
-                Fill(rect,rect.Contains(mouseUI)?Solid(0x355467):Soft,8);
+                ListRow(rect);
                 Portrait(x+7,top+6,39,StreetActor.Look(friend));
                 var color=tie.Partner?Gold:Mint;
                 Txt(R(x+55,top+4,185,22),friend.Name,14,White,true);
@@ -189,14 +213,13 @@ namespace Haven
                 Fill(R(x+240,top+31,53,4),Line,2);
                 Fill(R(x+240,top+31,Max(1,.53f*tie.Score),4),color,2);
                 if(Action(rect,"Meet "+friend.Name+"   ·   "+tie.Days+" days in touch")){
-                    if(sim.TryHousehold(friend,out var family))ShowPerson(friend.Home,ResolveSlot(friend,family));
-                    else Notify("No longer living here");
+                    OpenConnection(tie.Other,false);
                     return;
                 }
             }
             y+=233;
             if(Button(R(x,y,148,39),"Back to profile"))lifeProfile=0;
-            if(Button(R(x+158,y,149,39),"Next outing",true))FindDayOut();
+            if(PrimaryButton(R(x+158,y,149,39),"Next outing"))FindDayOut();
         }
     }
 }

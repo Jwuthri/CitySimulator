@@ -35,14 +35,14 @@ namespace Haven
         internal struct Resident
         {
             internal long key;
-            internal int home,work,trip,age,health,name;
+            internal int home,work,trip,age,health,name,publicName,identity,account,birthday;
             internal int leave,arrive,back,finish;
             internal bool car;
             internal Kind visit;
             internal bool Employed=>Adult&&work>=0&&visit==Kind.Empty;
             internal string Destination=>visit==Kind.Clinic?"clinic":visit==Kind.Shops?"shops":visit==Kind.Park?"park":Adult?"work":"school";
             internal bool Adult=>age>=18&&age<65;
-            internal string Name=>Names.FullName(name);
+            internal string Name=>Names.FullName(publicName>0?publicName:name);
         }
         internal sealed class Borough
         {
@@ -195,7 +195,7 @@ namespace Haven
                 }
                 d.end=placeCount;
             }
-            coreStart=placeCount;Utilities();PrepareOffers();layoutReady=true;
+            coreStart=placeCount;locationDirty=true;IndexAddresses();Utilities();layoutReady=true;
         }
         int[] ConnectSites(ParisSite[] sites){
             // Flood from surveyed frontage along connected player-built streets.

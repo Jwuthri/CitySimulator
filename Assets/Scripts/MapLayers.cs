@@ -11,6 +11,7 @@ namespace Haven
         (Panel from,int lot,Layer overlay,int housing,int service,Layer prior,ProfilePage tab,BuildingStyle draft,bool savedView) beforeMap;
         int issueOrigin=-1;
         void RememberMapOrigin(){
+            returnToCards=ShowingCards;
             issueOrigin=openIssues!=null&&panel==Panel.Inspect?selected:-1;
             beforeMap=(panel,selected,layer,housingLayer,detail,priorLayer,profile,draftStyle,compareStyle);
         }
@@ -28,7 +29,7 @@ namespace Haven
                 Footprint.Owner(tiles,saved.lot)==saved.lot&&tiles[saved.lot].kind!=Kind.Empty){
                 InspectLot(saved.lot);
                 if(panel==Panel.Inspect){
-                    profile=saved.tab;
+                    profile=saved.tab;cardsOpen=returnToCards;
                     if(issueOrigin==selected&&profile==ProfilePage.Summary)RestoreIssue(selected);
                     if(profile==ProfilePage.Architecture){finishLot=selected;draftStyle=saved.draft;compareStyle=saved.savedView;RefreshFinish();}
                     if(saved.service>=0){
@@ -72,6 +73,8 @@ namespace Haven
         static readonly int[] TrafficScale={0x39ddab,0xa4df70,0xffc54a,0xff7747,0xf23862};
         static readonly int[] ResponseScale={0xff785e,0x42dec1,0xffd575};
         static readonly string[] ResponseLabels={"Shortfall","Covered","Station"};
+        static readonly int[] CareScale={0xff785e,0x42dec1,0xffd575};
+        static readonly string[] CareLabels={"Out of reach","In reach","Staff gap"};
         static readonly int[] ServiceScale={0xff785e,0x42dec1};
         static readonly int[] UseScale={0x94aebe,0x63dd98,0x57b5ff,0xffb452,0xb1da55,0xe381a0,0x6cdae3,0xb88bff};
         static readonly string[] Uses={"Road","Homes","Shops","Industry","Parks","Services","Parking","Offices"};
@@ -81,7 +84,7 @@ namespace Haven
             Layer.Duration or Layer.Noise=>PollutionScale,
             Layer.Employment or Layer.Productivity or Layer.Wealth or Layer.Mobility=>ValueScale,
             Layer.Value=>ValueScale,Layer.Traffic=>TrafficScale,Layer.Pollution=>PollutionScale,
-            Layer.Zones=>UseScale,Layer.Waste or Layer.Police or Layer.Fire=>ResponseScale,_=>ServiceScale
+            Layer.Health or Layer.Education=>CareScale,Layer.Zones=>UseScale,Layer.Waste or Layer.Police or Layer.Fire=>ResponseScale,_=>ServiceScale
         };
         bool Covered(Tile t)=>CoveredBy(t,layer);
         static bool CoveredBy(Tile t,Layer mode)=>mode switch {
@@ -101,6 +104,8 @@ namespace Haven
                 if(demand==0)return default;
                 return MapColor(ServiceScale[t.coverage[mode-Layer.Waste]>=demand?1:0],t);
             }
+            if((mode==Layer.Education&&t.kind==Kind.School || mode==Layer.Health&&t.kind==Kind.Clinic)
+                && t.build==0 && t.jobs<Catalog.Posts(t))return MapColor(CareScale[2],t);
             if(mode==Layer.Value)return MapColor(ValueScale[BandIndex(t.value)],t);
             if(mode==Layer.Pollution)return MapColor(PollutionScale[BandIndex(t.pollution)],t);
             return MapColor(ServiceScale[CoveredBy(t,mode)?1:0],t);
@@ -156,6 +161,7 @@ namespace Haven
         float savedLayerTilt=40;
         void LayerSheet(){
             const float x=22,y=100,w=350;
+            ReadLimits();
             Card(R(x,y,w,555));
             Icon(21,x+29,y+30,23,Mint);
             Txt(R(x+51,y+12,182,36),"Map layers",19,White,true);
@@ -173,15 +179,18 @@ namespace Haven
                     var mode=LayerOrder[2*row+col];
                     var r=R(x+16+col*163,top,155,38);
                     bool on=layer==mode;
-                    Fill(r,on?Mint:r.Contains(mouseUI)?Solid(0x39596a):Soft,9);
-                    Icon(LayerIcons[(int)mode],r.x+21,r.center.y,19,on?Ink:White);
-                    Txt(R(r.x+40,r.y,114,r.height),Layers[(int)mode],14,on?Ink:White,true);
+                    SelectionMark(r,on);
+                    Icon(LayerIcons[(int)mode],r.x+21,r.center.y,19,on?Mint:White);
+                    Txt(R(r.x+40,r.y,114,r.height),Layers[(int)mode],14,on?Mint:White,true);
+                    LayerGauge(mode,r);
                     if(Action(r,mode==Layer.Traffic?"Traffic   /   Shift T":null)&&!on){layer=mode;RefreshMap();}
                 }
                 top+=45;
             }
+            if(Utility(layer)&&bottleneck[(int)layer]>=0)NetworkCard(W-338,y,bottleneck[(int)layer],false);
+            if(Care(layer))OutcomeCard(W-338,y,bottleneck[(int)layer]);
             Fill(R(x+17,y+459,w-34,1),Line);
-            Txt(R(x+18,y+467,w-36,23),LayerHelp[(int)layer],13,White,true);
+            Txt(R(x+18,y+467,w-36,23),layer==Layer.Mobility&&wageMap?"Share moving up a wage band over 3 months.":LayerHelp[(int)layer],13,White,true);
             bool above=goalTilt>=75;
             if(Button(R(x+16,y+500,155,38),above?"Angled view":"View from above",above)){
                 if(!above)savedLayerTilt=goalTilt;
@@ -190,12 +199,7 @@ namespace Haven
             if(layerTarget>=0){
                 string label=layer>=Layer.Employment?"Find outlier":layer==Layer.Value?"Lowest value":layer==Layer.Pollution?"Most polluted":layer==Layer.Traffic?(accidents>0?"Find accident":"Busiest road"):"Find a gap";
                 if(Button(R(x+179,y+500,155,38),label+"  ›")){
-                    goal=Pos(layerTarget%N,layerTarget/N);
-                    if(RealRegion.Active && tiles[layerTarget].mapped){
-                        var location=RealRegion.Current.centers[layerTarget];
-                        goal=new Vector3(location.x,0,location.y);
-                    }
-                    goalDistance=Min(225,Max(130,goalDistance));goalTilt=Max(60,goalTilt);
+                    FocusLimit(layerTarget);
                 }
             }else if(Button(R(x+179,y+500,155,38),layer==Layer.Natural?"Done":"Clear layer")){
                 if(layer==Layer.Natural)Close();else{layer=Layer.Natural;RefreshMap();}
@@ -207,8 +211,9 @@ namespace Haven
         static readonly string[] CoverageLabels={"Not covered","Covered"};
         void LayerLegend(float bottom){
             var colors=LayerScale;
-            var labels=layer>=Layer.Employment?InsightLabels:colors==ResponseScale?ResponseLabels:layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
+            var labels=layer>=Layer.Employment?InsightLabels:colors==CareScale?CareLabels:colors==ResponseScale?ResponseLabels:layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
             float width=layer==Layer.Zones?576:488,x=(W-width)/2,y=bottom-93;
+            ObservationLegend(x,y,width);
             Card(R(x,y,width,82),14);
             Icon(LayerIcons[(int)layer],x+25,y+22,18,Mint);
             Txt(R(x+42,y+6,135,30),Layers[(int)layer],15,White,true);
@@ -241,6 +246,7 @@ namespace Haven
         }
 
         void LayerReadout(){
+            if(ObservationTip())return;
             if(hover<0 || layer==Layer.Natural || Event.current.type!=EventType.Repaint || OverHud(Input.mousePosition))return;
             var t=tiles[hover];
             if(t.kind==Kind.Empty || layer==Layer.Traffic && t.kind!=Kind.Road ||
@@ -266,6 +272,13 @@ namespace Haven
             }else if(layer==Layer.Health||layer==Layer.Education||layer==Layer.Parks){
                 int facility=sim.Provider(hover,layer==Layer.Health?Kind.Clinic:layer==Layer.Education?Kind.School:Kind.Park);
                 source=facility<0?"No linked facility":"Nearby facility   ·   "+Location(facility);
+                if(Care(layer)){
+                    if(t.kind==(layer==Layer.Health?Kind.Clinic:Kind.School))facility=hover;
+                    if(facility>=0){
+                        var provider=tiles[facility];
+                        source=$"{Location(facility)}   ·   {provider.jobs}/{Catalog.Posts(provider)} staff";
+                    }
+                }
             }else if(layer>=Layer.Waste){
                 source=t.kind==LayerService?$"{t.jobs} staff   ·   {t.coverage[layer-Layer.Waste]:N0} units served":
                     layer==Layer.Waste?$"Missed   {Shortfall(t,LayerService):N0}   ·   Waiting   {t.refuse:N0}":
@@ -275,7 +288,11 @@ namespace Haven
                 source=Location(hover)+"   ·   "+demand+"% local demand";
             }else if(layer==Layer.Traffic)source=(t.lanes==0?Catalog.Choice(Kind.Road,t.design):"Custom · "+LaneLayout.Cars(t.lanes)+" motor lanes")+"   ·   "+Catalog.RoadSpeed(t.design)+" km/h";
             float x=mouseUI.x+290>W?mouseUI.x-286:mouseUI.x+18,y=Clamp(mouseUI.y+18,93,H-226);
-            Fill(R(x,y,268,65),Solid(0x0d2232,249),10);
+            Fill(R(x,y,268,Utility(layer)?90:65),Solid(0x0d2232,249),10);
+            if(Utility(layer)){
+                var room=new UtilityRoom(sim,t.group);
+                Txt(R(x+14,y+56,245,24),$"+{room.Residents:N0} people · "+room.Constraint,12,room.Residents>0?White:Gold,true);
+            }
             var swatch=surface[hover];swatch.a=255;
             Fill(R(x+13,y+13,12,12),swatch,4);
             Txt(R(x+34,y,104,38),Layers[(int)layer],13,Muted,true);

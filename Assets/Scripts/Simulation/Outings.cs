@@ -67,25 +67,22 @@ namespace Haven
         void DisposeOutings(){if(nearbyOutings.IsCreated)nearbyOutings.Dispose();}
 
         JobHandle ScheduleOutings(int day, int population, bool stable, int buildingCount,
-            JobHandle employment, JobHandle care)
+            JobHandle operations)
         {
             if(!nearbyOutings.IsCreated)nearbyOutings=new NativeArray<int4>(map.Length,Allocator.Persistent);
             if(!socialSchedules.IsCreated||socialSchedules.Length<population){
                 if(socialSchedules.IsCreated)socialSchedules.Dispose();
                 socialSchedules=new NativeArray<SocialSchedule>(residents.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             }
-            if(population==0)return care;
-            var dependency=care;
-            if(!stable){
-                // Home addresses are already unique in the census. Search once
-                // per occupied home while routines and clinic visits are planned.
-                var nearby=new NearbyJob{
-                    Map=map,Sites=sites,Buildings=buildings,Size=size,Options=nearbyOutings
-                }.Schedule(buildingCount,64,employment);
-                dependency=JobHandle.CombineDependencies(care,nearby);
-            }
+            if(population==0)return operations;
+            // On fixed maps the parks stay put but shops can reopen, lose
+            // their last employee or change shifts without any map edit.
+            var nearby=new NearbyJob{
+                Map=map,Sites=sites,Buildings=buildings,Size=size,Options=nearbyOutings,
+                Reports=reports,Stable=stable
+            }.Schedule(buildingCount,64,operations);
             return new OutingJob{Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,
-                Route=route}.Schedule(population,128,dependency);
+                Route=route,Reports=reports}.Schedule(population,128,nearby);
         }
     }
 
@@ -98,7 +95,9 @@ namespace Haven
         public int Size;
         // Building addresses are unique. Perform one bounded search per
         // residential building, even when hundreds of families live there.
-        [NativeDisableParallelForRestriction,WriteOnly] public NativeArray<int4> Options;
+        [NativeDisableParallelForRestriction] public NativeArray<int4> Options;
+        [ReadOnly] public NativeHashMap<int,Operations> Reports;
+        public bool Stable;
 
         public void Execute(int index)
         {
@@ -107,6 +106,7 @@ namespace Haven
             if(tile.kind!=Kind.Homes || tile.people==0)return;
             int group=Sites[home].Group;
             int4 options=new int4(-1);
+            if(Stable)options.zw=Options[home].zw;
             if(group>0){
                 int x=home%Size,y=home/Size;
                 for(int r=1;r<=14;r++){
@@ -115,7 +115,7 @@ namespace Haven
                         Probe(x-dx,y+dy,group,ref options);
                         if(dx>0)Probe(x+dx,y+dy,group,ref options);
                     }
-                    if(options.y>=0 && options.w>=0)break;
+                    if(options.y>=0 && (Stable||options.w>=0))break;
                 }
             }
             Options[home]=options;
@@ -129,10 +129,11 @@ namespace Haven
             if(t.kind!=Kind.Park&&t.kind!=Kind.Shops&&!Catalog.Mixed(t))return;
             if(t.build>0||t.lotParent!=0||Sites[lot].Group!=group||Catalog.Venue(t))return;
             if(t.kind==Kind.Park){
-                if(Catalog.Funding(t)==0)return;
+                if(Stable||Catalog.Funding(t)==0)return;
                 if(result.z<0)result.z=lot;
                 else if(result.w<0)result.w=lot;
-            }else if(t.level>0&&t.power&&t.water){
+            }else if(result.y<0&&t.level>0&&t.power&&t.water){
+                if(!Reports.TryGetValue(lot,out var shop)||shop.Bankrupt||shop.ClosingMinute<=shop.OpeningMinute)return;
                 if(result.x<0)result.x=lot;
                 else if(result.y<0)result.y=lot;
             }
@@ -145,6 +146,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<ushort> Route;
         [ReadOnly] public NativeArray<int4> Options;
+        [ReadOnly] public NativeHashMap<int,Operations> Reports;
         public NativeArray<Citizen> People;
         [WriteOnly] public NativeArray<SocialSchedule> Schedules;
         public int Day,Size;
@@ -162,7 +164,13 @@ namespace Haven
                 // A primary daytime park visit already provides recreation.
                 bool leisure=park>=0 && (c.Work>=0||c.School>=0||c.Park<0) &&
                     (seed>>12)%100<(c.Leisure<55?75:48);
-                if(shopping)c.shopVisit=Plan(c,shop,true,math.hash(new uint2(seed,7)),default);
+                if(shopping){
+                    uint draw=math.hash(new uint2(seed,7));
+                    c.shopVisit=Plan(c,shop,true,draw,default);
+                    int other=shop==places.x?places.y:places.x;
+                    if(!c.shopVisit.Valid&&other>=0&&other!=c.Work)
+                        c.shopVisit=Plan(c,other,true,draw,default);
+                }
                 if(leisure)c.parkVisit=Plan(c,park,false,math.hash(new uint2(seed,11)),c.shopVisit);
             }
             People[index]=c;
@@ -187,6 +195,13 @@ namespace Haven
             int leave=c.StartMinute-c.Outbound-margin;
             int back=c.EndMinute+c.ReturnTime+margin;
             int open=shop?540:480,close=shop?1270:1230;
+            if(shop){
+                // Bounds here cover both walks. Only the time spent inside
+                // must be between the first arrival and the last departure.
+                var store=Reports[lot];
+                open=math.max(open,store.OpeningMinute-walk);
+                close=math.min(close,store.ClosingMinute+walk);
+            }
             if(c.RoadArrival!=c.StartMinute)close=math.min(close,c.RoadArrival-c.Outbound-margin);
             if(c.RoadDeparture!=c.EndMinute)open=math.max(open,c.RoadDeparture+c.ReturnTime+margin);
             if(c.Daytime<0)back=open;

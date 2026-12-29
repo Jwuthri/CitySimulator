@@ -31,10 +31,10 @@ namespace Haven
         }
 
         static int Bucket(int x,int z)=>unchecked((x*73856093 ^ z*19349663)&(Buckets-1));
-        static int Identity(StreetActor a)=>a.Kind==StreetKind.Bus?-1-a.Key:a.Id!=0?a.Id:a.Key;
-        static float HalfLength(StreetActor a)=>a.Kind==StreetKind.Bus?5.25f:
+        static int Identity(in StreetActor a)=>a.Kind==StreetKind.Bus?-1-a.Key:a.Id!=0?a.Id:a.Key;
+        static float HalfLength(in StreetActor a)=>a.Kind==StreetKind.Bus?5.25f:
             a.Heavy||a.Model>=6?2.72f:a.Model==0?1.97f:2.29f;
-        static float HalfWidth(StreetActor a)=>a.Kind==StreetKind.Bus?1.30f:
+        static float HalfWidth(in StreetActor a)=>a.Kind==StreetKind.Bus?1.30f:
             a.Heavy||a.Model>=6?1.07f:.97f;
 
         internal void Clear()
@@ -44,7 +44,21 @@ namespace Haven
             count=requestCount=urgentCount=0;
         }
 
-        internal void Add(StreetActor a,float speed)
+        // Coaches and their reserved turns cannot move during a TrafficFrame.
+        // Their entries form an immutable prefix. Restore only the bucket links
+        // before inserting the next substep's moving actors in the same order.
+        readonly int[] coachHeads=new int[Buckets];
+        int coachCount,coachUrgent;
+        internal void SaveCoaches(){
+            Array.Copy(heads,coachHeads,Buckets);
+            coachCount=count;coachUrgent=urgentCount;
+        }
+        internal void RestoreCoaches(){
+            Array.Copy(coachHeads,heads,Buckets);
+            count=coachCount;urgentCount=coachUrgent;requestCount=0;
+        }
+
+        internal void Add(in StreetActor a,float speed)
         {
             bool walker=a.Kind==StreetKind.Walker,bus=a.Kind==StreetKind.Bus;
             if(count>=Capacity || (!walker && !bus && a.Kind!=StreetKind.Driver) || a.AtEntrance ||
@@ -64,14 +78,22 @@ namespace Haven
 
         // Check the same frame snapshot as car following. A driver inside the
         // box clears first. Ties on equal approaches go to the N/S axis.
-        internal bool GiveWay(StreetActor car,SignalArm arm,int code){
+        internal bool GiveWay(in StreetActor car,SignalArm arm,int code){
             int cx=FloorToInt(arm.center.x/Cell),cz=FloorToInt(arm.center.z/Cell);
             for(int z=cz-2;z<=cz+2;z++)
             for(int x=cx-2;x<=cx+2;x++)
             for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
                 ref readonly var e=ref entries[k];
-                if(e.x!=x||e.z!=z||e.walker||e.id==Identity(car)||Abs(Vector3.Dot(e.f,arm.approach))>.7f)continue;
+                if(e.x!=x||e.z!=z||e.walker||e.id==Identity(car))continue;
                 var delta=arm.center-e.p;
+                if(arm.circle){
+                    // Only circulating traffic approaching our merge can hold
+                    // us. Waiting vehicles on the other arms never lock us out.
+                    if(Abs(delta.y)<2&&delta.sqrMagnitude<48&&Vector3.Dot(delta,arm.approach)>-1&&
+                        Vector3.Dot(delta,MappedStreets.Right(arm.approach))>-4.5f)return true;
+                    continue;
+                }
+                if(Abs(Vector3.Dot(e.f,arm.approach))>.7f)continue;
                 if(Abs(delta.y)>2 || Abs(Vector3.Dot(delta,MappedStreets.Right(e.f)))>4)continue;
                 float along=Vector3.Dot(delta,e.f);
                 if(along< -e.half-2)continue;
@@ -86,7 +108,7 @@ namespace Haven
 
         // Only probe on a straight two-way road. Inspect both lanes for
         // the whole manoeuvre, including the return gap behind the car.
-        internal bool ClearPass(StreetActor car,int target,float sight,out float lead)
+        internal bool ClearPass(in StreetActor car,int target,float sight,out float lead)
         {
             lead=float.NegativeInfinity;
             var f=car.Forward;
@@ -133,7 +155,7 @@ namespace Haven
             }
         }
 
-        internal Obstacle Ahead(StreetActor car,float speed,List<Vector3> path,List<float> meters,
+        internal Obstacle Ahead(in StreetActor car,float speed,List<Vector3> path,List<float> meters,
             float distance,float horizon)
         {
             var q=new Query{

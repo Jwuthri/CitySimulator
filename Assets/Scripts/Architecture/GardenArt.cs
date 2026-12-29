@@ -13,7 +13,7 @@ namespace Haven
                 var p=plan.Local(i);float x=p.x,z=p.z;
                 int key=plan.Item(i);
                 if(key==P.Outside){
-                    if(preview)Top(x,.055f,z,3.97f,3.97f,C(0x647858));
+                    if(preview&&!plan.traced)Top(x,.055f,z,3.97f,3.97f,C(0x647858));
                     continue;
                 }
                 if(key>=P.Berm){
@@ -131,7 +131,7 @@ namespace Haven
             geo.Write(gardenCursor);brushPreview.enabled=true;
         }
         internal void GardenPreview(Footprint box,Tile t,P plan,int hot,int brush){
-            ShowDraft(plan.address,box.SizeTile(t,plan.address),true);
+            ShowDraft(plan.address,box.SizeTile(t,plan.address),true);draftGarden=plan;
             EnsurePlan();
             var geo=studyGeo;geo.Clear();geo.low=false;geo.origin=box.Center;geo.yaw=0;
             geo.urbanSurfaces=false;geo.scale=Vector3.one;

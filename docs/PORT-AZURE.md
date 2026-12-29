@@ -1,6 +1,10 @@
 # Port Azure streets and city controls
 
+[Phase 2 controls](PORT-AZURE-DECISIONS.md) · [Browse the new player captures](../Tools/street-review.html#Decisions)
+
 This development build starts in Port Azure. See [Curved Streets](CURVED-STREETS.md) for polygon ownership, save compatibility, tests and the model coverage by city. The [street comparison](../Tools/street-review.html) uses captures from the player. Drag across the corner building to compare the original view with the new daylight, the new buildings or both. Use the other tabs to see the controls, the same street after sunset, a curved street and both Paris maps.
+
+[Street inspections, alert history, lighting and supply](STREET-SURVEY.md) · [New player captures](../Tools/street-review.html#Survey)
 
 ## Try it in the player
 
@@ -40,7 +44,7 @@ do
   bash Tools/mac.sh "$run" || break
 done
 python3 Tools/street-catalog.py
-python3 Tools/street-benchmark.py --before Build/StreetStudy/Tidehaven-before.app
+python3 Tools/street-benchmark.py
 ```
 
 The earlier Port Azure benchmark alternated three runs of the previous Mac player with three runs of this build. Each run sampled two passes of 300 frames per city at 1600 × 960. The table uses the median of each player's three P95 wall intervals. All measured frames had focus. The [local report](../Build/StreetStudy/bench/report.json) includes every run.

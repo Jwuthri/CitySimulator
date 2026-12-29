@@ -498,14 +498,14 @@ namespace Haven
             active.Clear();visibleLastFrame.Clear();pin.id=0;scannedHour=-1;
             foreach(var j in pool)j.id=0;
             passengers?.Plan(routes);
-            ScheduleGardens();IndexCollection();
+            IndexCollection();
             Parking.Begin();
             bool hasParking=Parking.lots.Count!=0;
             sim.RequestFanParking(Parking);
             if(!hasParking)sim.ConfirmFans(Parking);
             periodWords=sim.IndexStreetTrips(ref periodMasks,hasParking);
             sim.DispatchTaxis(taxiDesk,periodMasks,periodWords);
-            if(!hasParking)return;
+            if(!hasParking){ScheduleFronts();return;}
             int first=StreetScheduleJob.Periods*periodWords;
             for(int word=0;word<periodWords;word++)
             for(ulong drivers=periodMasks[first+word];drivers!=0;drivers&=drivers-1){
@@ -514,6 +514,7 @@ namespace Haven
             }
             Parking.Finish();
             sim.ConfirmFans(Parking);
+            ScheduleFronts();
             // Parking overflow can change a driver's departure into a longer walk.
             foreach(var e in sim.Events)if(e.fans.Count>0){periodWords=sim.IndexStreetTrips(ref periodMasks,true);break;}
         }
@@ -700,7 +701,7 @@ namespace Haven
         }
         void Submit(StreetActor a,float gait,bool priority,bool entering)
         {
-            if(a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance))return;
+            if(a.Kind==StreetKind.Passenger || (!priority && a.AtEntrance)||a.Bay>0&&a.Position.y< -1.8f)return;
             Vector3 pos=a.Position;
             bool walk=a.Person;
             float sq=(eye-pos).sqrMagnitude;
@@ -796,6 +797,10 @@ namespace Haven
                     actorDispatch.Add(m,style,proxy,motion,a.Id);
                 }
             }
+            Contact(a,m,sq);
+            if(a.Outing&&walk&&!a.Shopping&&!a.GardenStop&&!a.Bicycle&&a.Style!=6&&a.Id>0&&HashDog(a.Id))
+                a.Activity=StreetActivity.WalkingDog;
+            if(walk||a.Collecting)StreetProps(a,m,cycle,sq);
             Street.Add(a);
             if(LocalTraffic&&a.Urgent)lights.Beacon(a);
             if(LocalTraffic&&a.Braking&&a.Kind==StreetKind.Driver)lights.Brake(a);
@@ -804,6 +809,7 @@ namespace Haven
         internal void Tick(float simSeconds,Camera camera,float time,int routes,int selected)
         {
             hour=time;
+            sidewalk.Clear();propBudget=frameCost>.032f?12:40;
             EnsureDay(routes);
             float dt=Clamp(simSeconds,0,.25f);
             eye=camera.transform.position;
@@ -823,7 +829,7 @@ namespace Haven
             }
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
-            poolCount=0;
+            poolCount=contactCount=0;
             lampsOn=Shader.GetGlobalFloat("_Night")>.01f || Shader.GetGlobalFloat("_Dusk")>.01f;
             if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
@@ -838,9 +844,18 @@ namespace Haven
                 AdmitArrivals();
             }
             DrawGardens(selected);
+            if(Cutaway<0&&eye.y<180){
+                onScreen.Clear();ExtraPeople=0;
+                extraLimit=frameCost>.035f?46:frameCost>.023f?92:152;
+                for(int k=0;k<Street.Count;k++)if(Street.Items[k].Id>0)onScreen.Add(Street.Items[k].Id);
+                ServiceCrews();
+                Streetside(camera,target);
+                DrawVisits(target);
+            }else{detail.Clear();ExtraPeople=0;}
+            ShowProps(camera);
             SubmitActors(camera);
             DrawMetroRiders(camera);
-            DrawBeams(camera);
+            DrawBeams(camera);DrawContacts(camera);
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){
                 camera=camera, layer=0, shadowCastingMode=ShadowCastingMode.On,
@@ -853,7 +868,7 @@ namespace Haven
                 for(int i=0;i<models.Length;i++)if(platformCounts[i]!=0)
                     Graphics.RenderMeshInstanced(under,models[i],0,platformCrowd[i],platformCounts[i]);
             }
-            CanReplay=Cutaway<0;
+            CanReplay=Cutaway<0&&detail.Count==0;
             // Parked vehicles are independent of the bounded moving-trip
             // pool. Submit in batches even when hundreds share one mesh.
             foreach(var lot in Parking.lots.Values){
@@ -878,7 +893,7 @@ namespace Haven
         internal void Replay(Camera camera){
             if(ActorGpuActive)actorDispatch.Render(this,camera,false);
             DrawMetroRiders(camera);
-            DrawBeams(camera);
+            DrawBeams(camera);DrawContacts(camera);
             boats.Tick(0,camera);
             if(LocalTraffic)lights.Draw(camera,junctions,(float)CitySecond);
             var draw=new RenderParams(material){
@@ -913,6 +928,10 @@ namespace Haven
         public void Dispose()
         {
             actorDispatch?.Dispose();
+            if(sidewalkMesh)UnityEngine.Object.Destroy(sidewalkMesh);
+            if(shopMotion)UnityEngine.Object.Destroy(shopMotion);
+            if(contactInk)UnityEngine.Object.Destroy(contactInk);
+            if(contactQuad)UnityEngine.Object.Destroy(contactQuad);
             if(beams)UnityEngine.Object.Destroy(beams);
             if(footprint)UnityEngine.Object.Destroy(footprint);
             if(periodMasks.IsCreated)periodMasks.Dispose();

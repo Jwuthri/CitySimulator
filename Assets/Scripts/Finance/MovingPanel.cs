@@ -32,7 +32,7 @@ namespace Haven
                 for(int k=0;k<moveCount;k++){
                     var option=moveOptions[k];var r=R(x,y+110+37*k,306,33);
                     bool current=k==moveSelection;
-                    Fill(r,current?Solid(0x235451):Soft,8);
+                    ListRow(r,current);
                     Txt(R(x+9,r.y+4,92,24),Location(option.Destination),14,current?Mint:White,true);
                     Txt(R(x+98,r.y+4,94,24),option.Distance+" blocks",13,Muted,false,1);
                     Txt(R(x+183,r.y+4,114,24),Money(option.Rent)+" / mo",14,White,true,2);
@@ -48,8 +48,8 @@ namespace Haven
                 Cost(2,"Arrears paid on move",choice.Arrears-account.Arrears);
                 Cost(3,"Savings after move",choice.Cash);
                 Txt(R(x,y+364,306,22),"12-month rent cap. Travel costs may change.",13,Muted);
-                if(Button(R(x,y+396,306,40),account.Owner?"Sell and move to "+Location(choice.Destination):
-                        "Sign lease at "+Location(choice.Destination),true)){
+                if(PrimaryButton(R(x,y+396,306,40),account.Owner?"Sell and move to "+Location(choice.Destination):
+                        "Sign lease at "+Location(choice.Destination))){
                     if(!sim.Relocate(person.Id,choice)){
                         SearchHomes(person.Id,preferNearby);
                         Notify("Offer changed. Review the updated homes.");

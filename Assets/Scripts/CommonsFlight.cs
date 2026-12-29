@@ -52,7 +52,7 @@ namespace Haven
                 if(!actor.Speaking)continue;
                 if(!floorStudio.NeighborScreen(i,out var pos))continue;
                 var ui=new Vector2(pos.x*W,(1-pos.y)*H);
-                if(ui.x<348||ui.x>W-390||ui.y<96||ui.y>H-106||PickNeighbor(ui)!=i)continue;
+                if(ui.x<348||ui.x>W-390||ui.y<96||ui.y>RosterBottom-106||PickNeighbor(ui)!=i)continue;
                 yield return Press(ui.x,ui.y);
                 if(neighborPick==actor.Person.Id)break;
             }
@@ -63,12 +63,12 @@ namespace Haven
                 for(int i=0;i<30;i++)yield return null;
                 Test(floorStudio.VisibleBubbles>0,"no visible speaker bubble");
                 yield return photo("Conversation");
-                yield return Press(180,H-106);
+                yield return Press(180,RosterBottom-106);
                 Test(neighborPick==first.Partner,"inspect conversation partner");
                 Test(neighbors[speaker].Gesture==first.Gesture&&neighbors[speaker].Speaking,"paused speech");
                 yield return photo("Listener");
                 Debug.Log($"QA indoor conversations {conversationCount} pairs, inspected speaker {first.Person.Id} and listener {neighborPick}");
-                yield return Press(308,H-266);
+                yield return Press(308,RosterBottom-266);
                 Test(neighborPick==0,"close listener");
                 for(int i=0;i<30;i++)yield return null;
             }
@@ -92,15 +92,15 @@ namespace Haven
             for(int i=0;i<Mathf.Min(neighborCount,start.Length);i++)if((neighbors[i].Position-start[i]).sqrMagnitude>.0025f)moving++;
             Debug.Log($"QA indoor crowd playback {180/(Time.realtimeSinceStartup-since):F1} FPS over 180 frames, {moving} changed position");
             Test(moving>0,"motion");
-            yield return Press(274,H-82);
+            yield return Press(274,RosterBottom-82);
             Test(neighborList,"floor list");yield return photo("FloorRoster");
-            yield return Press(274,H-23-(105+Mathf.Min(5,floorGuests.Count)*55+(floorGuests.Count>5?42:0))+29);
+            yield return Press(274,RosterBottom-23-(105+Mathf.Min(5,floorGuests.Count)*55+(floorGuests.Count>5?42:0))+29);
             Test(!neighborList,"collapse");
             int picked=-1;
             for(int i=0;i<neighborCount;i++){
                 if(!floorStudio.NeighborScreen(i,out var p))continue;
                 var ui=new Vector2(p.x*W,(1-p.y)*H);
-                if(ui.x<348||ui.x>W-390||ui.y<96||ui.y>H-106||PickNeighbor(ui)!=i)continue;
+                if(ui.x<348||ui.x>W-390||ui.y<96||ui.y>RosterBottom-106||PickNeighbor(ui)!=i)continue;
                 picked=neighbors[i].Person.Id;
                 yield return Press(ui.x,ui.y);break;
             }
@@ -108,14 +108,14 @@ namespace Haven
             if(picked<1)yield break;
             yield return photo("IndoorVisitor");
             int roomCount=neighborCount;
-            yield return Press(252,H-58);
+            yield return Press(252,RosterBottom-58);
             if(!VerifyPeople())yield break;
             Test(tourHasPerson&&personId==picked&&tourOwner==picked&&tourProgress==1,"follow identity");
             Test(neighborCount>=1&&neighborCount<=roomCount,"other residents remain");
             yield return photo("FollowInside");
             int wing=tourPlan.WingIndex;
             if(tourPlan.WingCount>1){
-                yield return Press(W-164,131);tourRunning=false;
+                yield return Press(W-164,FloorTop+31);tourRunning=false;
                 Test(wingJourney.Passage!=null,"wing link");
                 SampleTour(wingJourney.At(IndoorPhase.Concourse));yield return null;yield return null;
                 Test(wingPose.Concourse&&neighborCount==0&&floorStudio.VisibleNeighbors==0,"stale residents in passage");

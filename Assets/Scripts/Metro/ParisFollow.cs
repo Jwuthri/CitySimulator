@@ -7,16 +7,19 @@ namespace Haven
     {
         int followPerson=-1,followVersion;
         long followKey;
+        int followIdentity;
         bool driving,atDoor;
         bool ResolveFollow(){
             var g=sim.Region;
             if(followVersion==g.version)return true;
             // A demolition, move or birthday can change the dense roster.
-            for(int n=0;n<g.personCount;n++)if(g.people[n].key==followKey){
-                followPerson=n;followVersion=g.version;ridePassenger=g.people[n].trip;
+            int n=g.PersonById(followIdentity);
+            if(n>=0){
+                followKey=g.people[n].key;followPerson=n;followVersion=g.version;ridePassenger=g.people[n].trip;
                 if(ridePassenger<0)rideService=-1;
                 return true;
             }
+            if(sim.TryCitizen(followIdentity,out _)){OpenConnection(followIdentity,true);return false;}
             LeaveParisRide();Notify("This resident has moved away");return false;
         }
         string TripTime(int sec)=>ClockText(((sec%86400+86400)%86400)/60);
@@ -129,7 +132,10 @@ namespace Haven
                     StartParisRide(-1,g.people[run.crew].trip,run.crew);return;
                 }
             }
-            if(individual&&atDoor&&RoomAvailable(g.Inside(followPerson,ParisTime))&&Button(R(x+465,103,93,34),"Inside",true)){
+            if(individual&&Button(R(x+465,148,40,30),"…",residentTab>=0)){
+                residentTab=residentTab<0?0:-1;return;
+            }
+            if(individual&&atDoor&&RoomAvailable(g.Inside(followPerson,ParisTime))&&Button(R(x+465,103,93,34),"Inside")){
                 EnterParisRoom();return;
             }
             if(line>=0&&!atDoor&&Button(R(x+468,103,90,34),"Route")){

@@ -54,9 +54,10 @@ namespace Haven
             return Min(Limit,CeilToInt((23+day*67+peak*65)*density));
         }
 
+        readonly int[] routeCells=new int[54],routeTurns=new int[54];
         void GridRoute(Trip trip,int cell,int heading)
         {
-            int incoming=heading;
+            int incoming=heading,count=0;
             for(int i=0;i<54;i++){
                 int mask=Streets.Links(tiles,cell%N,cell/N);
                 int exits=mask&~(1<<(incoming^2));
@@ -68,13 +69,18 @@ namespace Haven
                     turn=RandomInt(4);
                     while((exits&(1<<turn))==0)turn=(turn+1)&3;
                 }
-                int steps=turn==incoming&&!Curves.Curved(tiles[cell])&&tiles[cell].Median==0&&tiles[cell].lanes==0?1:8;
-                for(int j=i==0?0:1;j<=steps;j++){
-                    Curves.Sample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _,false,sequence);
-                    trip.Point(point);
-                }
+                routeCells[count]=cell;routeTurns[count++]=turn;
                 cell+=Delta[turn];incoming=turn;
                 if(tiles[cell].mapped)break;
+            }
+            for(int i=0;i<count;i++){
+                cell=routeCells[i];int turn=routeTurns[i];incoming=i==0?heading:routeTurns[i-1];
+                int steps=tiles[cell].roundabout?28:tiles[cell].connections!=0?12:turn==incoming&&!Curves.Curved(tiles[cell])&&tiles[cell].Median==0&&tiles[cell].lanes==0?1:8;
+                for(int j=i==0?0:1;j<=steps;j++){
+                    Curves.RouteSample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _,sequence,
+                        i>=2?routeTurns[i-2]:heading,i+1<count?routeTurns[i+1]:turn);
+                    trip.Point(point);
+                }
             }
         }
 

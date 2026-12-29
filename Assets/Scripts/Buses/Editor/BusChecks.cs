@@ -24,6 +24,7 @@ namespace Haven
                 Bay.Delta=false;
                 CheckStarter();
                 CheckService();
+                BusNetwork.VerifyStopTurns();
                 Debug.Log("Bus checks passed. Verified service, bridge cuts, fares, curves and reload.");
             }
             finally { Bay.Delta=wasDelta; }

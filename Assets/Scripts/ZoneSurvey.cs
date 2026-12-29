@@ -9,10 +9,11 @@ namespace Haven
         struct ZoneQuote
         {
             internal int sites,review,lo,hi,initial,limit,parking,area,storeJobs,street;
-            internal int usable,doors;
+            internal int usable,doors,need,available,floorArea,houses,workers,policyErrors,bayDeficit;
             internal Permit firstBlock;
         }
         ZoneQuote quote;
+        readonly System.Collections.Generic.Dictionary<int,ZoneDemand> surveyMarkets=new();
         // A survey can repeat as the pointer moves along the same frontage.
         readonly System.Collections.Generic.Dictionary<int,ParkingLot> surveyedAccess=new();
 
@@ -24,34 +25,57 @@ namespace Haven
             if(surveyedAccess.Count>=128)surveyedAccess.Clear();
             return surveyedAccess[id]=new ParkingLot(id,t,street,yaw,parcel);
         }
+        readonly System.Collections.Generic.List<(Footprint box,CurveParcel parcel)> surveyOrder=new();
         void SurveyZoning(){
+            surveyOrder.Clear();
+            surveyMarkets.Clear();
             quote=new ZoneQuote{lo=100,street=-1};
-            if(!Zoned((Kind)tool)||hover<0||brush.Count==0||Editing)return;
+            if(districtBrush||!Zoned((Kind)tool)||hover<0||brush.Count==0||Editing)return;
             var plan=FollowRoad?FrontPlan():Choice();
             if((FollowRoad||singleBend||FreeLot)&&frontParcels.Count>0){
                 foreach(var parcel in frontParcels)
-                    QuoteSite(FreePlan(parcel,plan),new Footprint(parcel.address%N,parcel.address/N,1,1),parcel);
+                    surveyOrder.Add((new Footprint(parcel.address%N,parcel.address/N,1,1),parcel));
             }else if(subdivision.Count>0){
-                foreach(var box in subdivision)QuoteSite(box.SizeTile(plan,box.Address),box);
+                foreach(var box in subdivision)surveyOrder.Add((box,null));
             }else if(SingleLot){
-                if(previewLot.Fits)QuoteSite(plan,previewLot);
+                if(previewLot.Fits)surveyOrder.Add((previewLot,null));
             }else foreach(int address in brush){
                 var box=new Footprint(address%N-(plan.Width-1)/2,address/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
-                if(box.Fits)QuoteSite(plan,box);
+                if(box.Fits)surveyOrder.Add((box,null));
             }
+            // Match the permit queue even when dragging backwards or around bends.
+            surveyOrder.Sort((a,b)=>a.box.Address.CompareTo(b.box.Address));
+            foreach(var (box,parcel) in surveyOrder)
+                QuoteSite(parcel!=null?FreePlan(parcel,plan):box.SizeTile(plan,box.Address),box,parcel);
         }
         void QuoteSite(Tile t,Footprint box,CurveParcel parcel=null){
-            var permit=sim.SurveyPermit(t,box,out int demand,out int street);
+            var permit=sim.SurveyPermit(t,box,out int demand,out int street,out int available,surveyMarkets);
+            int need=CitySim.OpeningSize(t);
+            if(quote.sites==0 || permit==Permit.Size && quote.firstBlock==Permit.Ready){
+                quote.need=need;quote.available=available;
+            }
             quote.sites++;quote.lo=Min(quote.lo,demand);quote.hi=Max(quote.hi,demand);
             if(permit==Permit.Review)quote.review++;
             else if(quote.firstBlock==Permit.Ready)quote.firstBlock=permit;
-            if(quote.street<0&&permit!=Permit.Road)quote.street=street;
+            if(street>=0 && permit!=Permit.Road && (quote.street<0 ||
+                tiles[street].group!=tiles[quote.street].group &&
+                new UtilityRoom(sim,tiles[street].group).Residents<new UtilityRoom(sim,tiles[quote.street].group).Residents))
+                quote.street=street;
             quote.area+=t.parcel.Active?t.parcel.area:box.Area*Size*Size;
             t.level=1;
-            quote.initial+=Catalog.Capacity(t);
+            quote.initial+=need;
+            var shell=parcel?.Envelope(t);
+            quote.floorArea+=shell!=null?RoundToInt(shell.area*t.wings.Tallest):WingPlan.From(t).Area(t);
+            if(t.kind==Kind.Homes){int size=HousingJob.UnitSize(box.Address,t);quote.houses+=(Catalog.Capacity(t)+size-1)/size;}
+            quote.workers+=Catalog.JobCapacity(t);
+            if(t.district.Active&&PolicyIssue(box.Address,parcel,t,street,parcel?.fit.yaw??0)!=null){
+                quote.policyErrors++;
+                if(parcel!=null)foreach(int id in parcel.cells)preview[id]=Rose;
+            }
             if(Catalog.Mixed(t))quote.storeJobs+=Catalog.JobCapacity(t);
             if(t.wings.Custom){
                 var lot=SurveyAccess(t,box,street,parcel);
+                quote.bayDeficit+=Max(0,t.district.bays-lot.usable);
                 quote.parking+=lot.bays.Count;quote.usable+=lot.usable;
                 if(lot.fromStreet==null)quote.doors++;
             }
@@ -75,14 +99,21 @@ namespace Haven
         [System.Serializable] sealed class ZonePreset
         {
             public LotRules rules;
+            public string title;
+            public int zone;
+            public DistrictPlan district;
+            public byte finish,bands;
             public int width,depth,model,tier,metresX,metresZ;
             public bool follow,row,paint,adaptive;
         }
         readonly ZonePreset[] savedLayouts=new ZonePreset[Names.Length];
-        void StoreLayout(){
+        ZonePreset CurrentCode(){
             var size=Preferred(tool);
-            var preset=new ZonePreset{rules=lotSettings[tool],width=size.x,depth=size.y,model=design[tool],
+            return new ZonePreset{zone=tool,district=districtBrush?policy:activeCode,finish=copiedStyle.finish,bands=copiedStyle.bands,rules=lotSettings[tool],width=size.x,depth=size.y,model=design[tool],
                 metresX=MetreSize?fixedMetres[tool].x:0,metresZ=MetreSize?fixedMetres[tool].y:0,tier=tier[tool],follow=FollowRoad,row=RowLots,paint=Painting,adaptive=AutoSize};
+            }
+        void StoreLayout(){
+            var preset=CurrentCode();
             savedLayouts[tool]=preset;
             if(!diagnostic)PlayerPrefs.SetString("Planning.Layout."+tool,JsonUtility.ToJson(preset));
             Notify(Names[tool]+" layout saved");
@@ -95,13 +126,21 @@ namespace Haven
                 catch(System.ArgumentException){preset=null;}
             }
             if(preset==null){Notify("Save a "+Names[tool].ToLowerInvariant()+" layout first");return;}
+            UsePreset(preset);
+        }
+        void UsePreset(ZonePreset preset){
             var rule=preset.rules;
             if(preset.width<1||preset.width>Footprint.MaxSide||preset.depth<1||preset.depth>Footprint.MaxSide||
                preset.tier<0||preset.tier>3||preset.model<0||preset.model>Catalog.LastDesign((Kind)tool)||
                !Catalog.Offered((Kind)tool,preset.model)||rule.bands>7||
                rule.Planned&&(rule.minFloors<1||rule.maxFloors>BuildingWing.MaxFloors||rule.maxFloors<rule.minFloors||
                rule.building<15||rule.building>80||rule.building+rule.parking>90)){Notify("This layout needs to be saved again");return;}
-            corners.Clear();freeShape=brushNext=false;copiedStyle=default;
+            if(!preset.district.Valid||preset.district.historic){Notify("Choose a development code");return;}
+            corners.Clear();freeShape=brushNext=districtBrush=false;copiedPaint=default;
+            activeCode=preset.district;activeName=preset.title;showCodes=false;
+            if(activeCode.Active)policy=activeCode;
+            copiedStyle=new BuildingStyle{finish=preset.finish,bands=preset.bands};
+            if(!copiedStyle.Valid)copiedStyle=default;
             design[tool]=preset.model;tier[tool]=preset.tier;lotSettings[tool]=rule;
             preferredSize[tool]=preset.adaptive?default:new Vector2Int(preset.width,preset.depth);
             fixedMetres[tool]=default;
@@ -115,6 +154,7 @@ namespace Haven
         void ZoneSurveyCard(float x,float y,Kind kind){
             var q=quote;
             var c=Choice();
+            if(ShowingFigures)BlockFigures();
             bool active=hover>=0&&q.sites>0&&!studyingFront;
             int cityDemand=sim.Stats.Demand.For(c);
             string range=q.lo==q.hi?q.lo+"%":q.lo+"–"+q.hi+"%";
@@ -137,6 +177,9 @@ namespace Haven
                 cost=$"${price:N0}";
                 detail=$"{cap} {unit}   ·   {bays}";
                 status=q.review<q.sites?$"{q.review}/{q.sites} ready   ·   "+PermitHint(q.firstBlock):PermitHint(q.firstBlock);
+                if(q.firstBlock==Permit.Size)
+                    status=(q.sites>1?$"{q.review}/{q.sites} fit   ·   ":"")+MarketLine(kind,q.need,q.available);
+                else if(q.sites==1&&q.review==1)status=MarketLine(kind,q.need,q.available)+$"   ·   {CitySim.ReviewDays}-day review";
                 tone=q.review<q.sites?CautionInk:PositiveInk;
                 if(q.review==q.sites&&(q.doors>0||q.parking>q.usable)){
                     tone=CautionInk;
@@ -154,10 +197,10 @@ namespace Haven
             Txt(R(x,y+69,440,22),detail,13,SecondaryInk);
             if(problem!=null){tone=ErrorInk;status=problem;}
             var banner=R(x,y+100,440,36);
-            Fill(banner,problem!=null?Solid(0xffe9e6):active&& (q.review<q.sites||q.doors>0||q.parking>q.usable)?Solid(0xffefd6):active?Solid(0xe0f5ec):ChoiceBg,10);
+            Fill(banner,ChoiceBg,9);
             Fill(R(x+13,y+114,8,8),tone,4);
             Txt(R(x+30,y+100,400,36),status,13,tone,true);
-            if(banner.Contains(mouseUI))tip=status;
+            if(banner.Contains(mouseUI))tip=problem==null && q.firstBlock==Permit.Size?status+"\n"+Remedy(Permit.Size,kind):status;
         }
     }
 }

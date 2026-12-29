@@ -10,6 +10,7 @@ SubShader {
         #include "UnityCG.cginc"
         float3 _Horizon, _HarborSun;
         half _Night,_Dusk,_AO;
+        float4 _CityWeather;
         struct v2f {float4 pos:SV_POSITION; float3 dir:TEXCOORD0;};
         v2f vert(appdata_base v){
             v2f o;
@@ -49,6 +50,9 @@ SubShader {
                 cloud*=lerp(half3(.76,.81,.88),half3(1,1,1),saturate(b+edge*.4));
                 sky=lerp(sky,cloud,cover*.83)+glow*(edge*.11*alignment*alignment);
             }
+            half cloud=_CityWeather.y;
+            sky=lerp(sky,_Horizon*(.96-.27*h+.045*vapor(dir.xz*5+_Time.y*.013)),cloud*.91);
+            sky+=half3(.112,.054,.018)*_Night*pow(1-h,6);
             return half4(sky,1);
         }
         ENDCG

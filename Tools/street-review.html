@@ -56,7 +56,7 @@ footer a{color:var(--mint);text-underline-offset:4px}
     <div id="marker"><b>↔</b></div>
     <div id="left">Original</div><div id="right"></div>
     <input type="range" min="0" max="100" value="38" id="split" aria-label="Reveal the original street on the left">
-    <p id="error" hidden>Capture unavailable. Run the metropolis, maps and metro replays from Tools/mac.sh.</p>
+    <p id="error" hidden>Capture unavailable. Run the decisions, survey, metropolis, maps and metro replays from Tools/mac.sh.</p>
   </div>
   <footer>
     <span id="hint"></span>
@@ -66,6 +66,38 @@ footer a{color:var(--mint);text-underline-offset:4px}
 <script>
 const el=id=>document.getElementById(id)
 const sections={
+  "Decisions":[
+    ["DecisionsBudget","Compare the budget with population","Monthly trends","The gold cursor selects one month in both charts. The ledger shows operating cash, debt service and transfers into the reserve."],
+    ["DecisionsCodes","Save a neighborhood code","Zoning codes","Harbour court combines a housing layout with a four to seven floor requirement. Eastbank is an independent copy."],
+    ["DecisionsBlock","Measure a whole residential block","Straight frontage","The card totals opening floor area, homes and jobs across the proposed lots. A bay only counts as usable if the driveway reaches it."],
+    ["DecisionsCurve","Fit the same code to a bend","Curved frontage","The street edge and depth of each parcel determine the buildable footprint. Compare the figures with the straight block."],
+    ["DecisionsWidth","Widen a local street before zoning","Road widths","The lane designer prices a 20 m boulevard and shows the change to monthly upkeep before construction."],
+    ["DecisionsConflict","Protect existing frontages","Widening conflicts","Each outlined property overlaps the proposed boulevard. The old curb, funds and entrance locations stay in place."],
+    ["DecisionsSignals","Protect a left turn","Signal timing","A separate green precedes the through movement. Queue timing can move up to three seconds between the two axes."],
+    ["DecisionsHandles","Connect lanes on the road","Lane handles","Choose a gold incoming lane and a mint outgoing lane. The connecting line follows the vehicle path."],
+    ["DecisionsRing","Measure a school bus on the ring","Coach clearance","The rectangles trace a full-size bus. Clearance measures the closest point on the body to the raised island."],
+    ["DecisionsCircle","Inspect the finished roundabout","Built roundabout","The paved apron gives a long vehicle room around the raised center. The original signal and lane plan survive the conversion."],
+    ["DecisionsRoute","Insert a stop into a running line","Route draft","The gold route previews the proposed loop. Check transfers, trips needing a new stop, fleet demand and retained fares before applying."],
+    ["DecisionsFares","Compare line finances","Bus accounts","The ticket, actual fleet, receipts, cost and balance update when service changes. Open Observations to compare measured performance."]
+  ],
+  "Survey":[
+    ["SurveyCards","Compare two shops","Pinned cards","Pin one address and select the other. Activity compares staffing, customers and goods delivered."],
+    ["SurveyAccess","Which shop is closer to transit?","Transit access","The distance runs directly from the building to a scheduled stop. Choose the stop to open its line."],
+    ["SurveyJobs","Where people work","Employment","The height above each roof shows the share of working adults or filled positions. The top of a full column is 36 metres above its base."],
+    ["SurveySchool","A staffed school","Education","The column measures school staffing. Ground colors show whether a home lies within reach."],
+    ["SurveyNoise","Noise around the park","Noise","The field interpolates exposure at sampled homes. The lot inspector gives the local value."],
+    ["SurveyAir","Air quality along the coast","Pollution","The legend counts measurements used in the field. Empty areas beyond their reach stay uncolored."],
+    ["SurveyFlow","Moving through the junction","Traffic","Direction and speed come from local drivers. The street color describes congestion."],
+    ["SurveyArrows","Reduced motion","Static arrows","With Motion off, the map shows one fixed arrow for each sampled approach."],
+    ["SurveySupply","Supply and funded work","Supply","Select a sector to see current vacancies, capacity in construction and the market target before taxes."],
+    ["SurveyNews","One story near the city name","Story","Select the story to follow the affected sites. The close button mutes the topic for seven city days."],
+    ["SurveyHistory","Check a fire station after opening","Alert history","Of twelve tracked sites, eleven regained coverage and one changed use or demand."],
+    ["SurveyDusk","The last shift","Shop at dusk","The entrance and its sign stay aligned as the light changes. Compare the same storefront earlier in the day.","SurveyRetail"],
+    ["SurveyNight","After the shop closes","Shop at night","The shutters close and the shop loses its pool of light. Compare the same camera in daylight.","SurveyRetail"],
+    ["CurveDusk","Shopfronts on a bend","Bend at dusk","Open shopfronts follow the curb. The upper floors and garage clearances retain the measured block shape.","CurveShops"],
+    ["CurveClosed","The same bend after hours","Bend at night","The closed shops are dark. Street lamps and the approaching car still illuminate the road.","CurveShops"],
+    ["SurveyHomes","Windows after dark","Apartments","Occupied homes, communal entrances and street lights on a multi-lot block."]
+  ],
   "Collection":[
     ["ParisLines","Paris Métro","Line 1","Choose a line or select an entrance. Stops outside the playable area appear in grey."],
     ["ParisRER","Crossing the Seine","RER C","The RER shares the passenger simulation with local transit. The city boundary limits the active sections."],
@@ -136,17 +168,17 @@ const sections={
 }
 let group, comparing=true
 function show(){
-  const [key,title,label,caption]=sections[group][Number(el("scene").value)]
+  const [key,title,label,caption,dayView]=sections[group][Number(el("scene").value)]
   const growth=key==="CurveDistrict"||key==="CurveConstruction"
-  const canCompare=group==="Compare"||growth,on=canCompare&&comparing
-  const previous=growth?"CurveSale":"ReferenceStreet"
-  const left=growth?"Before construction":"Original"
+  const canCompare=group==="Compare"||growth||Boolean(dayView),on=canCompare&&comparing
+  const previous=dayView||(growth?"CurveSale":"ReferenceStreet")
+  const left=dayView?"Daylight":growth?"Before construction":"Original"
   el("left").textContent=left
   el("under").src="../Build/Fusion-Master/"+previous+".png"
-  el("under").alt=growth?"The same curve before construction":"Original Port Azure buildings and lighting"
-  el("split").setAttribute("aria-label",growth?"Reveal vacant lots on the left":"Reveal the original street on the left")
+  el("under").alt=dayView?"The same building in daylight":growth?"The same curve before construction":"Original Port Azure buildings and lighting"
+  el("split").setAttribute("aria-label",dayView?"Reveal daylight on the left":growth?"Reveal vacant lots on the left":"Reveal the original street on the left")
   el("heading").textContent=title
-  el("description").textContent=growth&&on?"Compare the same bend before and after development. Only the outer row is zoned in the earlier view.":canCompare&&!on&&!growth?"Turn on Split view to compare this shot with the original street.":caption||"The mapped city keeps its regional architecture, surveyed footprints and transit network."
+  el("description").textContent=dayView?caption:growth&&on?"Compare the same bend before and after development. Only the outer row is zoned in the earlier view.":canCompare&&!on&&!growth?"Turn on Split view to compare this shot with the original street.":caption||"The mapped city keeps its regional architecture, surveyed footprints and transit network."
   el("current").alt=title+" in Tidehaven"
   el("error").hidden=true
   el("current").src="../Build/Fusion-Master/"+key+".png"
@@ -172,6 +204,7 @@ el("current").onerror=()=>{el("error").hidden=false}
 el("scene").onchange=show
 el("compare").onclick=()=>{comparing=!comparing;show()}
 el("split").oninput=event=>el("frame").style.setProperty("--cut",event.target.value+"%")
-select(Object.hasOwn(sections,decodeURIComponent(location.hash.slice(1)))?decodeURIComponent(location.hash.slice(1)):"Compare")
+const requested=decodeURIComponent(location.hash.slice(1))
+select(Object.hasOwn(sections,requested)?requested:"Survey")
 </script>
 </html>

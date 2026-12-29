@@ -11,7 +11,39 @@ namespace Haven
             if(!ok)throw new InvalidOperationException("Traffic check failed: "+why);
         }
 
+        static void ParkingTurns(){
+            var map=new Tile[Grid.Count];
+            int junction=Grid.Index(20,20),start=junction-2,bay=junction+2;
+            var road=new Tile{kind=Kind.Road,design=Catalog.Avenue};
+            for(int p=start;p<=bay;p++)map[p]=road;
+            using var city=new CitySim(map,Grid.N);
+            ParkingVisit Search(){
+                var walk=new ParkingPath();walk.Add(Grid.Pos(20,20));
+                var book=new ParkingBook(city,null,null,(_,_)=>walk);
+                var target=new ParkingLot(start,1){fromStreet=walk};
+                book.lots.Add(bay,new ParkingLot(bay,1));
+                book.Queue(target,new Citizen{Id=1,Home=start-Grid.N,Work=start,Commute=10,StartMinute=540,EndMinute=1020});
+                book.Finish();
+                return book.Stay(1,false);
+            }
+            var direct=Search();
+            Check(direct!=null&&!direct.Missed&&direct.lot.id==bay,"open overflow bay");
+            foreach(int approach in new[]{3,1}){
+                map[junction].noTurns=(ushort)TurnRules.Bit(approach,approach^2);
+                var cut=Search();
+                Debug.Log($"Parking turn {approach}   blocked bay reserved {!cut.Missed}");
+                Check(cut.Missed,"overflow parking crossed a prohibited turn");
+                // The same junction can still be entered from the north.
+                for(int i=start;i<=junction;i++)map[i+Grid.N]=road;
+                var around=Search();
+                Check(!around.Missed&&around.lot.id==bay&&around.search.Length>direct.search.Length+10,
+                    "parking search ignored a legal alternate approach");
+                for(int i=start;i<=junction;i++)map[i+Grid.N]=default;
+            }
+        }
+
         public static void Run(){
+            ParkingTurns();
             int i=0;
             while(i<Grid.Count && RoadQueues.Accident(i,17,70)==0)i++;
             Check(i<Grid.Count && RoadQueues.Accident(i,17,0)==0,"risk follows road demand");

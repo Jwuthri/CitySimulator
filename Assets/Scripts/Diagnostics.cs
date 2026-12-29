@@ -23,10 +23,64 @@ namespace Haven
             Debug.Log("QA writing to "+dir);
             IEnumerator Photo(string name){
                 for(int j=0;j<5;j++)yield return null;
+                AuditStart(name);
                 yield return new WaitForEndOfFrame();
+                auditPage=null;
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-submenuQA")>=0){
+                yield return SubmenuFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-hudQA")>=0){
+                rate=0;noticeEnd=0;
+                yield return Photo("HudBar");
+                yield return Press(MetricKey(1));
+                yield return Photo("HudCity");
+                float top=(H-CityMenuHeight)/2;
+                yield return Press(W/2+92,top+108);
+                if(!citySettings)Debug.LogError("HUD settings tab failed");
+                yield return Photo("HudSettings");
+                yield return Press(W/2+30,top+154);
+                if(dayMinutes!=DayLengths[1])Debug.LogError("HUD day length failed");
+                yield return Press(W/2-92,top+108);
+                yield return Press(W/2,top+159);
+                if(panel!=Panel.None)Debug.LogError("HUD resume failed");
+                foreach(var page in new[]{Panel.People,Panel.Housing,Panel.Layers,Panel.Budget,Panel.Census,Panel.Goals,Panel.Buses,Panel.Metro,Panel.Projects,Panel.Overview}){
+                    if(page==Panel.Projects)OpenProjects();
+                    else if(page==Panel.Overview)ShowOverview();
+                    else Open(page);
+                    if(page==Panel.Metro)railExpanded=true;
+                    yield return Photo("Hud"+page);
+                    if(page==Panel.People){
+                        yield return Press(W-145,466);
+                        if(panel!=Panel.Person)Debug.LogError("HUD bus commuter row failed");
+                        yield return Photo("HudResident");
+                    }
+                    Close();
+                }
+                foreach(int kind in new[]{1,2,5,8}){
+                    PickTool(kind);yield return Photo("HudTool"+kind);
+                }
+                PickTool(0);
+                highContrast=largerText=true;
+                Open(Panel.City);citySettings=true;yield return Photo("HudContrast");
+                Close();compactHud=false;Open(Panel.People);yield return Photo("HudClassic");
+                Debug.Log("QA HUD finished");
+                Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase8QA")>=0){
+                yield return PhaseEightFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-decisionsQA")>=0){
+                yield return PhaseTwoFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-surveyQA")>=0){
+                yield return StreetSurveyFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-worksQA")>=0){
+                yield return WorksFlight(Photo);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-gardenQA")>=0){
                 yield return GardenFlight(Photo);Application.Quit();yield break;
@@ -58,7 +112,8 @@ namespace Haven
             yield return Photo("Arrival");
             if(showSearch||SearchExpanded)Debug.LogError("Search should start hidden");
             yield return Press(MetricKey(1));
-            yield return Press(W/2-90,(H-CityMenuHeight)*.5f+529);
+            yield return Press(W/2+92,(H-CityMenuHeight)*.5f+108);
+            yield return Press(W/2-90,(H-CityMenuHeight)*.5f+368);
             if(!showSearch)Debug.LogError("Show search setting failed");
             Close();
             yield return Press(SearchBar.center.x,SearchBar.center.y);
@@ -68,7 +123,8 @@ namespace Haven
             yield return Photo("Search");
             ResetSearch();
             yield return Press(MetricKey(1));
-            yield return Press(W/2-90,(H-CityMenuHeight)*.5f+529);
+            yield return Press(W/2+92,(H-CityMenuHeight)*.5f+108);
+            yield return Press(W/2-90,(H-CityMenuHeight)*.5f+368);
             if(showSearch||SearchExpanded)Debug.LogError("Hide search setting failed");
             Close();
             // Exercise the live clock and its menu without changing user preferences.
@@ -80,9 +136,11 @@ namespace Haven
             timeOk &= localTime==8.5f;
             yield return Press(MetricKey(1));
             timeOk &= panel==Panel.City;
+            yield return Photo("CityMenu");
+            yield return Press(W/2+92,(H-CityMenuHeight)*.5f+108);
             yield return Photo("DayLength");
             for(int i=0;i<DayLengths.Length;i++){
-                yield return Press(W/2-186.5f+155+63*i,(H-CityMenuHeight)*.5f+483);
+                yield return Press(W/2-186.5f+155+63*i,(H-CityMenuHeight)*.5f+154);
                 timeOk &= dayMinutes==DayLengths[i] && !fastDays;
                 SetSpeed(1);TickClock(.1f);
                 timeOk &= localTime==8.5f;
@@ -202,20 +260,37 @@ namespace Haven
                     if(pressed.Kind!=StreetKind.None||pressedLot!=lot)Debug.LogError($"Building pick failed {lot} vs {pressedLot}");
                     else ReleaseStreet();
                     if(lot==apart){
-                        yield return Press(W-127,561);
-                        if(panel!=Panel.Occupants||occupants.Count!=tiles[lot].people)Debug.LogError($"Building roster failed {panel}");
+                        // Exercise the action the player can actually see.
+                        if(ShowingCards)yield return Photo("AddressRoster");
+                        else yield return null;
+                        yield return Press(ShowingCards?addressRosterKey:residentsKey);
+                        if(panel!=Panel.Occupants||selected!=lot||occupants.Count!=tiles[lot].people){
+                            Debug.LogError($"Building roster failed {panel}");
+                            Application.Quit(1);yield break;
+                        }
                         yield return Photo("Neighbors");
                         yield return Press(W-110,182);
                         if(!rosterJobs||occupants.Count!=tiles[lot].jobs)Debug.LogError("Shop staff roster failed");
                         ListOccupants(false);
-                        if(panel==Panel.Occupants){
-                            int chosenMember=occupants[0].Id;
-                            yield return Press(W-237,270);
-                            if(panel!=Panel.Person||personId!=chosenMember)Debug.LogError("Roster profile failed");
-                            yield return Photo("Neighbor");
+                        if(panel!=Panel.Occupants||selected!=lot||occupants.Count==0){
+                            Debug.LogError("Residents roster failed to reopen");
+                            Application.Quit(1);yield break;
+                        }
+                        int chosenMember=occupants[0].Id;
+                        yield return Press(W-237,270);
+                        if(panel!=Panel.Person||personId!=chosenMember)Debug.LogError("Roster profile failed");
+                        else Debug.Log("QA building residents, staff and profile passed");
+                        yield return Photo("Neighbor");
+                    }
+                    if(lot==shop){
+                        yield return Photo("Storefront");
+                        if(ShowingCards){
+                            yield return Press(addressRosterKey);
+                            if(panel!=Panel.Occupants||selected!=lot||!rosterJobs||occupants.Count!=tiles[lot].people)
+                                Debug.LogError("Street card staff roster failed");
+                            else Debug.Log("QA street card staff roster passed");
                         }
                     }
-                    if(lot==shop)yield return Photo("Storefront");
                     Close();
                     if(lot==villa){
                         yield return Photo("Villa");
@@ -411,17 +486,36 @@ namespace Haven
             if(tiles[a].kind!=Kind.Road||tiles[end].kind!=Kind.Road)Debug.LogError("Curve construction failed");
             UndoEdit();
             if(tiles[a].kind!=Kind.Empty)Debug.LogError("Curve undo failed");
+            // Automatic subdivision can combine several grid cells into a
+            // single property. Compare the project list with the exact preview.
+            var expectedProjects=new System.Collections.Generic.HashSet<int>();
             void Place(int kind,int x,int z,int length=1){
                 PickTool(kind);anchor=Grid.Index(x,z);hover=Grid.Index(x+length-1,z);
-                Preview();Commit();anchor=-1;
+                Preview();
+                if(kind==2||kind==3){
+                    if(brush.Count==0||problem!=null)Debug.LogError("Project preview failed "+kind+" "+problem);
+                    expectedProjects.UnionWith(brush);
+                }
+                Commit();anchor=-1;
             }
             Place(1,46,58,14);Place(6,46,59);Place(7,47,59);
-            paintLots=true;design[2]=3;tier[2]=3;Place(2,50,59,4);
+            // An empty district cannot initially fill the standard eight-floor
+            // condo. Use a smaller first phase with the same design and tier.
+            paintLots=true;design[2]=3;tier[2]=3;
+            var previousRules=lotSettings[2];
+            lotSettings[2]=LotRules.Preset(2);lotSettings[2].minFloors=2;
+            Place(2,50,59,4);
+            int condo=int.MaxValue;
+            foreach(int id in expectedProjects)condo=Mathf.Min(condo,id);
+            if(condo==int.MaxValue){Debug.LogError("Condo placement failed");Application.Quit(1);yield break;}
+            lotSettings[2]=previousRules;
             design[3]=2;Place(3,55,59,3);paintLots=false;
             PickTool(0);
             noticeEnd=0;
             yield return Press(ProjectKey);
-            if(panel!=Panel.Projects||building.Count!=2||waiting.Count!=7)Debug.LogError("Project index failed");
+            if(panel!=Panel.Projects||building.Count!=2||!building.Contains(Grid.Index(46,59))||
+               !building.Contains(Grid.Index(47,59))||waiting.Count!=expectedProjects.Count||!expectedProjects.SetEquals(waiting))
+                Debug.LogError($"Project index failed, building {building.Count}, waiting {waiting.Count}, expected {expectedProjects.Count}");
             yield return Press(W-125,190);
             yield return Photo("Waiting");
             yield return Press(W-230,252);
@@ -431,14 +525,17 @@ namespace Haven
             yield return Press(W-270,626);
             if(wallet.Day!=priorDay+1||rate!=0)Debug.LogError("Construction single day failed");
             Close();
-            Open(Panel.Inspect);selected=Grid.Index(51,59);Preview();
+            Open(Panel.Inspect);selected=condo;Preview();
             int levels=0;
             angle=-24;tilt=28;distance=84;focus=Grid.Pos(51,59)+Vector3.up*6;PlaceCamera();
             noticeEnd=0;
             for(int t=0;t<72;t++){
                 sim.Step();view.Changed();view.Rebuild(true);
                 var project=tiles[selected];
-                if(project.level==0)continue;
+                if(project.level==0){
+                    if(t==10||t==71)Debug.Log($"QA condo permit {sim.WaitingOn(selected,out _)}   needs {CitySim.OpeningSize(project)}, available {sim.Openings(selected)}");
+                    continue;
+                }
                 int stage=Catalog.Progress(project);
                 int m=stage<20?0:stage<40?1:stage<77?2:stage<100?3:4;
                 if(m==levels && (m!=2||stage>=62)){
@@ -507,7 +604,7 @@ namespace Haven
             yield return Press(MetricKey(1));
             ok &= panel==Panel.City;
             float height=CityMenuHeight;
-            yield return Press(W/2,(H-height)*.5f+283);
+            yield return Press(W/2-90,(H-height)*.5f+316);
             ok &= panel==Panel.New;
             if(!ok)Debug.LogError("QA failed HUD controls, rate "+rate+", panel "+panel+", tool "+tool+", transit "+wallet.TransitPass);
             else Debug.Log("QA toolbar, budget, transit and menu clicks passed");

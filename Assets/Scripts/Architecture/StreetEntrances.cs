@@ -51,11 +51,11 @@ namespace Haven
             if(shop){
                 // Each retail unit gets a continuous fascia. The canopy
                 // clears the aisle and stops short of the next wing.
-                var canvas=Pick(251,3)==0?C(0x974b36):frame;
+                var canvas=ShopPaint;
                 float w=entry.width-.08f;
                 Trim(o,0,0,pitch-.33f,.20f,w,.64f,.47f,canvas);
                 if(Fine&&w>3.1f){
-                    string title=StreetSigns[Pick(337,StreetSigns.Length)];
+                    string title=TradeName(t);
                     StoreSign(x,pitch-.33f,z-.443f,title,Min(.098f,w/(title.Length*4+2)));
                 }
                 if(Pick(268,3)==0){

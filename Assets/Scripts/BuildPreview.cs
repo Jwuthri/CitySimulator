@@ -72,7 +72,7 @@ namespace Haven
             }
             y+=48;
             if(Button(R(x,y,79,37),"Back")){modelPlaying=false;modelDay=Max(0,modelDay-1);}
-            if(Button(R(x+88,y,131,37),modelPlaying?"Pause model":modelDay==duration?"Replay":"Play model",true)){
+            if(PrimaryButton(R(x+88,y,131,37),modelPlaying?"Pause model":modelDay==duration?"Replay":"Play model")){
                 if(modelDay==duration)modelDay=0;
                 modelPlaying=!modelPlaying;
                 nextModelDay=Time.unscaledTime+.55f;

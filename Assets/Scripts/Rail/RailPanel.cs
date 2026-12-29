@@ -102,9 +102,9 @@ namespace Haven
             {
                 int k=(metro?0:4)+j;
                 var rect=R(x+j*80,y,72,37);
-                Fill(rect,networkIndex==k?White:rect.Contains(mouseUI)?Solid(0x365668):Soft,9);
+                SelectionMark(rect,networkIndex==k);
                 Fill(R(rect.x+10,y+12,13,13),RailNetwork.Color(k),7);
-                Txt(R(rect.x+31,y+3,36,31),RailNetwork.Name(k),15,networkIndex==k?Ink:White,true);
+                Txt(R(rect.x+31,y+3,36,31),RailNetwork.Name(k),15,networkIndex==k?Mint:White,true);
                 if(Action(rect)){networkIndex=k;railStation=0;FocusRail();}
             }
             var line=rail.Lines[networkIndex];
@@ -154,18 +154,18 @@ namespace Haven
                 if(Button(R(x,y+38,151,32),"Locate station"))
                 {goal=rail.Station(networkIndex,railStation);goalDistance=157;goalTilt=44;
                     if(metro&&line.Elevated(railStation))goal.y=MetroProfile.Deck;}
-                if(Button(R(x+159,y+38,153,32),"Remove station")){ChangeStation(id);return;}
+                if(HudLink(R(x+159,y+38,153,32),"Remove station",Rose)){ChangeStation(id);return;}
             }
             y+=83;
             if(Button(R(x,y,96,34),"Fit line"))FocusRail();
             if(Button(R(x+103,y,106,34),line.paused?"Resume":"Suspend"))ChangeFrequency(line.paused?line.minutes:0);
-            if(Button(R(x+216,y,96,34),"Clear line") && n>0)
+            if(HudLink(R(x+216,y,96,34),"Clear line",Rose) && n>0)
             {
                 var before=rail.Snapshot();rail.Clear(networkIndex);FinishRail(before,0);return;
             }
             y+=39;
             if(Button(R(x,y,151,34),"Meet a rider")){FindRider(networkIndex,true);return;}
-            if(Button(R(x+159,y,153,34),"Watch boarding",true)){WatchLine(network);return;}
+            if(PrimaryButton(R(x+159,y,153,34),"Watch boarding")){WatchLine(network);return;}
             y+=40;
             if(metro&&n>0){
                 if(LevelControl(x,y,railStation,line.Elevated(railStation)))ChangeLevel(true);

@@ -26,6 +26,7 @@ namespace Haven
             var reserved=new int[trains.Length];var openings=new int[hubs.Length];
             for(int i=0;i<hubs.Length;i++)openings[i]=areas[i].vacant/4;
             for(int i=bookings.Length-1;i>=0;i--){
+                if(reservedTrips.Contains(i))continue;
                 var b=bookings[i];
                 if(!hubs[b.home].city||hubs[b.work].city||openings[b.work]==0)continue;
                 bool full=false;
@@ -39,11 +40,14 @@ namespace Haven
                 offers[cursor+3]=End(b.legs[b.legs.Length-1])/60;
                 offers[head]=cursor;cursor+=4;
             }
-            Array.Resize(ref offers,cursor);
+            Array.Resize(ref offers,cursor+start);
         }
         internal void OpenJobs(ref NativeArray<int> scratch){
             if(areas==null)ReadLife();
+            LoadMoves();
             Layout();
+            if(offersChanged)PlanContracts();
+            if(moves.Count>0)sim.RefreshCommuters(this);
             if(!scratch.IsCreated||scratch.Length!=offers.Length){
                 if(scratch.IsCreated)scratch.Dispose();
                 scratch=new NativeArray<int>(offers.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
@@ -56,7 +60,7 @@ namespace Haven
             Array.Fill(accepted,-1);
             version++;placeCount=coreStart;
             population=positions=employed=drivers=walkers=pupils=personCount=receipts=maintenance=0;
-            riders.Clear();
+            riders.Clear();movedSlots.Clear();
             for(int i=0;i<hubs.Length;i++){
                 var h=hubs[i];var d=areas[i];d.Reset();
                 h.jobs=h.homes=0;
@@ -75,26 +79,36 @@ namespace Haven
                     a.first=personCount;
                     int occupied=a.built?Min(a.homes,Max(1,1+(day-previousSites[a.source].day)*3)):
                         a.key>=300000000L?a.homes:(a.homes*density+(int)(Geo.Hash((uint)a.key)%1000))/1000;
-                    for(int k=0;k<occupied;k++){
-                        long key=a.key*1024+k;
-                        uint seed=Geo.Hash((uint)key^(uint)(key>>32));
-                        int age=((int)(seed%28800)+day)/360;
-                        // A vacated household slot starts a new generation.
-                        int generation=age/84;
-                        if(generation>0)age%=84;
-                        int id=a.built||a.key>=300000000L?20000000+(int)(seed%500000000):2000000+32*a.source+k;
-                        int n=AddResident(new Resident{key=key+(long)generation*(1L<<44),name=id+generation*1000000,
-                            home=j,work=-1,trip=-1,age=age,health=Min(100,d.wellbeing+(int)(seed%17)-8)});
+                    // Round vacancy in dwellings, not isolated beds across
+                    // unrelated homes. Existing saves keep their old roster.
+                    if(sim.State.ParisUnitVacancies&&!a.built&&a.key<300000000L){
+                        int beds=a.homes<=6?a.homes:HousingJob.UnitSize(PriceSeed(a.key),Building(j));
+                        int scale=1000*beds;
+                        int vacant=(a.homes*(1000-density)+(int)(Geo.Hash((uint)a.key)%(uint)scale))/scale;
+                        occupied=Max(0,a.homes-vacant*beds);
+                    }
+                    if(tenancies.TryGetValue(a.key,out int committed))occupied=Min(a.homes,committed);
+                    int start=openings.Count;
+                    a.residents=occupied;
+                    for(int k=0;k<occupied;k++)AddResident(Register(j,k,day,advance,d.wellbeing));
+                    Births(j,day,start);
+                    for(int n=a.first;n<personCount;n++){
+                        int age=people[n].age;
+                        if(tenancies.ContainsKey(a.key)&&moves.TryGetValue(people[n].identity,out var moved)){
+                            people[n].name=moved.name;
+                            movedSlots[moved.id]=n;
+                        }
                         if(Continuing(n))continue;
                         if(people[n].Adult)d.adults.Add(n);
                         else if(age>=6&&age<18){d.children++;a.schoolSeats++;}
                     }
-                    a.residents=occupied;
                 }
                 d.endPerson=personCount;
                 h.homes=d.endPerson-d.firstPerson;h.jobs=d.posts.Count;
                 population+=h.homes;positions+=h.jobs;
             }
+        }
+        void CentralWorkers(){
             // Use unfilled central jobs and accepted outbound offers. These citizens
             // already count towards the core population and retain their IDs.
             for(int i=0;i<district.Length;i++){
@@ -103,6 +117,11 @@ namespace Haven
                 var t=sim.Tiles[i];
                 if(t.lotParent!=0||!t.power||!t.water||!t.connected||t.build!=0)continue;
                 int vacant=Max(0,Catalog.JobCapacity(t)-Catalog.FilledJobs(t));
+                if(vacant>0){
+                    var employer=sim.Report(i);
+                    if(employer.Bankrupt)vacant=0;
+                    else if(employer.ManualHiring)vacant=Min(vacant,offers[offers.Length-district.Length+i]);
+                }
                 if(vacant==0&&t.kind!=Kind.Homes)continue;
                 int at=placeCount;
                 var p=Pos(i%N,i/N)+Vector3.up*.15f;
@@ -114,7 +133,7 @@ namespace Haven
                 if(t.kind!=Kind.Homes)continue;
                 for(int k=0;k<t.people;k++){
                     if(!sim.TryResident(i,k,out var c)||c.RegionalJob==0)continue;
-                    accepted[c.RegionalJob-1]=AddResident(new Resident{key=-c.Id,name=c.Id,age=c.Age,health=c.Health,
+                    accepted[c.RegionalJob-1]=AddResident(new Resident{key=-c.Id,name=c.Id,publicName=c.ParisName,age=c.Age,birthday=c.BirthDay,health=c.Health,
                         home=at,work=-1,trip=-1});
                     hubs[hub].homes++;
                 }

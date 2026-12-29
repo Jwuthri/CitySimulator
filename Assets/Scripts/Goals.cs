@@ -97,7 +97,7 @@ namespace Haven
         bool CityReport(float x,float y){
             Card(R(x,y,716,610));
             Icon(52,x+34,y+32,25,Gold);
-            Txt(R(x+58,y+12,435,38),city+"   /   City report",20,White,true);
+            Txt(R(x+58,y+12,reportTab==1?247:435,38),reportTab==1?city:city+"   /   City report",20,White,true);
             for(int i=0;i<5;i++)Icon(52,x+521+i*27,y+31,22,i<wallet.Stars?Gold:Muted);
             if(Sym(R(x+661,y+13,37,36),24,"Close")){Close();return true;}
             for(int i=0;i<4;i++)if(LotTab(R(x+22+169*i,y+64,163,36),ReportTabs[i],reportTab==i))reportTab=i;
@@ -182,6 +182,8 @@ namespace Haven
         }
 
         void News(float x,float y){
+            if(Button(R(x+293,y-110,182,35),showJournal?"Back to headlines":$"Alert history   ·   {journal.Count}",showJournal))showJournal=!showJournal;
+            if(showJournal){UpdateBulletin();Journal(x,y);return;}
             if(responseNews!=null&&newsAddress>=0&&Grid.Zoned(tiles[newsAddress].kind)){
                 var update=R(x+349,y+403,315,53);
                 Fill(update,Selected,7);
@@ -213,7 +215,7 @@ namespace Haven
                 if(row++<0)continue;
                 if(row>7)break;
                 var r=R(x,y+35+(row-1)*53,308,47);
-                Fill(r,story==i?Selected:r.Contains(mouseUI)?Soft:Recess,6);
+                ListRow(r,story==i);
                 Icon(IssueIcons[i],r.x+20,r.center.y,19,story==i?Mint:Gold);
                 Txt(R(r.x+40,r.y,265,47),Headlines[i],14,White,true);
                 if(Action(r))story=i;
@@ -236,7 +238,7 @@ namespace Haven
             Txt(R(x,y+244,315,24),"WHAT YOU CAN DO",12,Muted,true);
             Txt(R(x,y+274,318,28),advice.fix,13,Mint,true);
             bool response=CityBarVisible&&item.issue>=BuildingIssue.Waste;
-            if(response&&Button(R(x+157,y+338,158,39),"Compare fixes",true)){
+            if(response&&PrimaryButton(R(x+157,y+338,158,39),"Compare fixes")){
                 CompareResponse(item.lot,(Kind)((int)Kind.Waste+(item.issue-BuildingIssue.Waste)));return;
             }
             if(Button(R(x,y+338,response?149:315,39),"Visit building   ›",!response)){
@@ -252,7 +254,7 @@ namespace Haven
                 var r=R(x,y+35+i*59+(i==6?11:0),308,53);
                 int value=scores[i];
                 bool selectedScore=scoreIndex==i;
-                Fill(r,selectedScore?Selected:r.Contains(mouseUI)?Soft:Recess,6);
+                ListRow(r,selectedScore);
                 var tone=i==6?Gold:Mint;
                 Icon(ScoreIcons[i],r.x+22,r.center.y,20,tone);
                 Txt(R(r.x+44,r.y+4,210,25),ScoreNames[i],15,White,true);

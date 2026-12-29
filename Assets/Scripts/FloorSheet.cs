@@ -48,12 +48,19 @@ namespace Haven
         {
             var p=tourPlan;
             float scale=Min((frame.width-20)/p.Width,(frame.height-20)/p.Depth);
-            Vector2 ctr=frame.center;
+            Vector2 ctr=frame.center-new Vector2(p.Bounds.center.x,-p.Bounds.center.y)*scale;
             Rect Box(Rect r)=>R(ctr.x+r.x*scale,ctr.y-r.yMax*scale,r.width*scale,r.height*scale);
             Vector2 Pixel(Vector3 v)=>new Vector2(ctr.x+scale*v.x,ctr.y-scale*v.z);
             Fill(frame,Solid(0x0b1e2b),12);
-            Fill(Box(p.Bounds),Solid(0x233d4d));
-            Fill(Box(p.Lobby),Soft);Fill(Box(p.Hall),Soft);
+            if(p.Surveyed!=null){
+                foreach(var strip in tourFloor==0?p.Surveyed.groundRuns:p.Surveyed.upperRuns){
+                    var bar=Box(strip);bar.height+=.45f;Fill(bar,Solid(0x355365));
+                }
+                Fill(Box(p.Lobby),Gold);
+            }else{
+                Fill(Box(p.Bounds),Solid(0x233d4d));
+                Fill(Box(p.Lobby),Soft);Fill(Box(p.Hall),Soft);
+            }
             if(p.Lift){
                 Fill(Box(p.Landing),Soft);
                 Rect stairs=Box(p.Stairs),lift=Box(p.Elevator);
@@ -61,7 +68,7 @@ namespace Haven
                 for(int i=1;i<7;i++)Fill(R(stairs.x,stairs.y+i*stairs.height/7,stairs.width,1),Ink);
                 if(lift.width>=14)Txt(lift,"E",12,Ink,true,1);
             }
-            for(int i=0;i<p.Rooms.Length;i++){
+            for(int i=0;i<p.RoomCount(tourFloor);i++){
                 var room=p.Rooms[i];
                 Rect rect=Box(room.Bounds);
                 bool chosen=tourRoom==i;
@@ -88,11 +95,12 @@ namespace Haven
             }
         }
 
+        float FloorTop=>CityBarVisible?22:100;
         void FloorSheet()
         {
-            if(NeighborSheet())return;
+            if(residentTab<0&&NeighborSheet())return;
             var plan=tourPlan;
-            float x=W-373,y=100,u=x+21;
+            float x=W-373,y=FloorTop,u=x+21;
             bool browse=!TourJourney;
             var j=wingJourney;
             bool wings=plan.WingCount>1,linked=wingPose.Concourse;
@@ -148,7 +156,9 @@ namespace Haven
                 string destination=j.EndRoom<0?"Street exit":"Floor "+(j.EndFloor+1);
                 Txt(R(u,y+443,309,37),"Next   ·   Wing "+(j.EndPlan.WingIndex+1)+"   ·   "+destination,15,Gold,true);
             }else if(vertical&&tourHasPerson){
-                if(Button(R(u,y+443,149,37),"Stairs",!tourLift)&&tourLift)ChangeVertical(false);
+                if(plan.Stairs.width>0){
+                    if(Button(R(u,y+443,149,37),"Stairs",!tourLift)&&tourLift)ChangeVertical(false);
+                }else Txt(R(u,y+443,149,37),"Lift access",15,Muted,true);
                 if(Button(R(u+160,y+443,149,37),"Elevator",tourLift)&&!tourLift)ChangeVertical(true);
             }else Txt(R(u,y+443,310,37),tourHasPerson?"Level access":"Building cutaway",15,White,true);
             if(tourHasPerson){
@@ -172,7 +182,7 @@ namespace Haven
                     return;
                 }
             }else{
-                if(Button(R(u,y+523,309,41),"Find someone inside",true)){
+                if(PrimaryButton(R(u,y+523,309,41),"Find someone inside")){
                     int lot=plan.Lot;
                     VisitOccupant(lot,plan.WingIndex);
                     return;

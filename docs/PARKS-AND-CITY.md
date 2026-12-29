@@ -2,6 +2,8 @@
 
 [Park editor](images/city-GardenDesigner.jpg) · [Plaza](images/city-PlazaDesigner.jpg) · [Tower roofs](images/city-TowerTops.jpg) · [Model coverage](model-coverage.csv)
 
+Use [Trace park, lane connectors, roundabouts and terrain tools](CIVIL-WORKS.md) for irregular parks and public works.
+
 ## Build a park in Port Azure
 
 1. Choose **Parks** or press **5**, then select **Design park**. Click for the default 32 × 32 m site or drag a rectangle. The editor pauses the clock. The reservation covers the whole rectangle, including areas removed with **Cut border**.
@@ -46,6 +48,7 @@ Run these commands from the project root with the project editor closed.
 ```sh
 bash Tools/mac.sh test
 bash Tools/mac.sh build
+bash Tools/mac.sh works
 bash Tools/mac.sh garden
 python3 Tools/check-city-models.py
 bash Tools/mac.sh junction
@@ -57,4 +60,4 @@ The garden flight uses an isolated diagnostic save folder. Its screenshots and l
 
 ## Further work
 
-A freehand park parcel would require independent land ownership for the trimmed areas. The current tool keeps the site's rectangular reservation. Other remaining work includes per-lane turning connectors, variable-width streets, roundabouts, citywide height editing, drainage and flooding, calibrated noise measurements, full collection tours and school-only transport assignments.
+Remaining work includes variable-width streets, flood damage, calibrated noise measurements, full collection tours and school-only transport assignments.

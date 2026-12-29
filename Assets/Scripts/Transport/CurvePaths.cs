@@ -28,6 +28,11 @@ namespace Haven
                 world=Vector3.Lerp(p0,p1,u)+Vector3.Cross(Vector3.up,heading)*(lane>4?3.85f:lane*.77f)+Vector3.up*.19f;
                 return;
             }
+            if(lane>0&&lane<=4&&LaneConnections.JunctionPath(road)){
+                LaneConnections.Pair(map,tile,incoming,outgoing,stream,out int from,out int to);
+                Connector(map,tile,incoming,outgoing,u,lane,from,to,out world,out heading);
+                return;
+            }
             bool custom=road.lanes!=0&&road.Median==0&&lane>0;
             float requested=lane;
             if(Curved(road))

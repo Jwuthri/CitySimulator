@@ -14,7 +14,7 @@ namespace Haven
         bool RowLots=>rowLots && ChooseType && Zoned((Kind)tool);
         bool Painting=>ChooseType && paintLots && Zoned((Kind)tool);
         bool SingleLot=>ChooseType && !Painting && !RowLots && !FreeLot;
-        void CopyLot(Tile source){
+        void CopyLot(Tile source,bool withPlan=false){
             int kind=(int)source.kind;
             if(!Zoned(source.kind) && !Catalog.Civic(source))return;
             design[kind]=source.design;
@@ -34,7 +34,13 @@ namespace Haven
                 designGarden=copiedGarden!=null;
                 if(designGarden){Notify("Park copied   ·   Place to revise the entrances");return;}
             }
-            if(source.parcel.Active&&ParcelBook.For(tiles).sites.TryGetValue(source.parcel.address,out var p)&&p.painted){
+            bool free=source.parcel.Active&&ParcelBook.For(tiles).sites.TryGetValue(source.parcel.address,out var p)&&p.painted;
+            if(withPlan&&source.wings.site.Active){
+                freeShape=free;brushNext=true;copiedPaint=source.wings;
+                copiedSize=new Vector2Int(source.Width,source.Depth);
+                Notify(free?"Draw a compatible outline to reuse this plan":"Choose a matching lot for the painted plan");return;
+            }
+            if(free){
                 freeShape=brushNext=true;copiedPaint=source.wings;
                 Notify("Draw a compatible outline to reuse this plan");return;
             }
@@ -87,6 +93,8 @@ namespace Haven
             if(radius==0)return;
             int cx=box.X+box.Right,cz=box.Z+box.North;
             int group=ServiceGroup(t,box);
+            bool response=Catalog.Response(t.kind);
+            int district=response?sim.VehicleGroup(t.parcel.Active?t.parcel.street:sim.SiteFront(box)):0;
             for(int z=Max(0,cz/2-radius);z<=Min(N-1,cz/2+radius);z++)
             for(int x=Max(0,cx/2-radius);x<=Min(N-1,cx/2+radius);x++){
                 int i=Index(x,z);
@@ -94,6 +102,7 @@ namespace Haven
                 if(tiles[i].lotParent!=0)continue;
                 if(contextVisible&&CityBarVisible&&Catalog.Response(t.kind)&&tiles[i].kind!=Kind.Empty)continue;
                 bool linked=group!=0 && (t.kind==Kind.Park || tiles[i].group==group);
+                if(linked&&response)linked=district!=0&&sim.VehicleGroup(sim.Frontage(i))==district;
                 var tint=Palette((int)t.kind,(byte)(linked?76:29));
                 if(tiles[i].Area==1)preview[i]=tint;
                 else ShadeSite(Footprint.At(i,tiles[i]),tint);
@@ -124,6 +133,19 @@ namespace Haven
         void PreviewSite(){
             if(AutoSize&&(anchor<0||hover==anchor))fitted=FitSingle();
             var box=previewLot=fitted.Area>0?fitted:FitTerrain(Placement());
+            if(tool==(int)Kind.Park&&designGarden&&copiedGarden?.traced==true&&box.Fits&&
+                box.Width*4==copiedGarden.width&&box.Depth*4==copiedGarden.depth){
+                var copy=RelocateGarden(copiedGarden,box);
+                problem=ParkClear(copy,-1);
+                price=Catalog.Price(box.SizeTile(Choice(),copy.address))*copy.UsedLots/box.Area+copy.price;
+                if(problem==null&&wallet.Money<price)problem="Insufficient funds";
+                for(int n=0;n<box.Area;n++){
+                    int id=box.Cell(n);if(!copy.Includes(id))continue;
+                    if(problem==null)brush.Add(id);
+                    preview[id]=problem==null?Solid(0x2ceac4,194):Solid(0xff5749,110);
+                }
+                return;
+            }
             problem=CheckSite(box);
             if(AutoSize&&fitted.Area>0&&problem=="Clear the entire site first"){
                 problem=tiles[hover].kind==Kind.Road?"Move beside the road":
@@ -150,6 +172,7 @@ namespace Haven
         readonly List<CurveParcel> removePreview=new();
         void ClearSite(int cell){
             int id=Footprint.Owner(tiles,cell);
+            if(tiles[id].district.historic){problem="Remove historic protection first";return;}
             if(!clearing.Add(id))return;
             if(tiles[id].parcel.Active){
                 brush.Add(id);removePreview.Add(ParcelBook.For(tiles).sites[id]);return;
@@ -157,6 +180,7 @@ namespace Haven
             var box=Footprint.At(id,tiles[id]);
             for(int n=0;n<box.Area;n++){
                 int i=box.Cell(n);
+                if(Footprint.Owner(tiles,i)!=id)continue;
                 brush.Add(i);
                 preview[i]=Palette(10,188);
             }
@@ -201,7 +225,7 @@ namespace Haven
                     int i=box.Cell(n);
                     edit.ids.Add(i);edit.before.Add(tiles[i]);
                 }
-                box.Place(tiles,id,plan);
+                box.Place(tiles,id,DistrictPlan.Apply(plan,tiles[id].district,id));
             }
             wallet.Money-=price;
             Record(edit);ApplyEdit(edit);PlayBuild();
@@ -212,7 +236,7 @@ namespace Haven
             int id=box.Address;
             if(!Zoned(plan.kind))preferredSize[tool]=new Vector2Int(box.Width,box.Depth);
             if(remedyLot>=0&&plan.kind==remedyKind)TrackResponse(id);
-            ChargeSite(box,id,plan,amount);
+            ChargeSite(box,id,DistrictPlan.Apply(plan,tiles[id].district,id),amount);
             if(remedyLot>=0)ReturnToIssue();
             noticeEnd=0;
             if(!tiles[id].connected)Notify(plan.kind==Kind.Homes?"Build a street along the edge of the home site":"Build a street within two tiles of the site");
@@ -247,6 +271,7 @@ namespace Haven
             Fill(R(x+2,y,width-4,1),Line);y+=10;
         }
         string Output(Tile t){
+            if(Catalog.Depot(t))return Catalog.DepotSlots(t)+" coach stands";
             if(Catalog.Response(t.kind))return (Catalog.JobCapacity(t)*Catalog.UnitsPerWorker(t.kind)).ToString("N0")+" units  ·  "+Catalog.Radius(t)+" tile radius";
             if(t.level==0 && Zoned(t.kind))t.level=1;
             if(Catalog.Venue(t))return Catalog.JobCapacity(t)+" jobs  ·  "+Catalog.Radius(t)+" tile reach";

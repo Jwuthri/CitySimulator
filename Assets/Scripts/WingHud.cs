@@ -16,7 +16,7 @@ namespace Haven
         }
         void DrawHandles(){
             if(Event.current.type!=EventType.Repaint)return;
-            if(paintSite){if(Placing)AccessMarkers();DrawSiteCursor();return;}
+            if(paintSite){AccessMarkers();DrawSiteCursor();return;}
             if(cam.WorldToScreenPoint(draft.Center).z<=0)return;
             var size=DesignSize;
             var q=DesignRotation;var center=draft.Center;
@@ -106,7 +106,7 @@ namespace Haven
             LotCard(R(x,y,472,460));
             var model=Proposal(draft,out int cost,out string error);
             Icon((int)model.kind,x+27,y+24,20,Palette((int)model.kind));
-            Txt(R(x+48,y+5,255,38),"Site brush    /    "+(model.parcel.Active?model.LandSize:draft.Dimensions+" lot"),17,White,true);
+            Txt(R(x+48,y+5,255,38),(Catalog.Depot(model)?"Bus depot":Names[(int)model.kind])+"   ·   "+(model.parcel.Active?model.LandSize:$"{draft.Width*16} × {draft.Depth*16} m"),17,White,true);
             if(LotTab(R(x+300,y+8,122,33),"Edit wings",false,"Move and resize the building in 3D")){ToggleSite();return;}
             if(Sym(R(x+430,y+8,34,32),24,"Discard plan")){FinishPlan(false);return;}
             x+=16;
@@ -130,12 +130,45 @@ namespace Haven
         void WingSheet(float x,float y){
             if(Placing&&pendingParcel!=null&&Catalog.ServiceSite(placement.kind))
                 ServiceForecast(Proposal(draft,out _,out _));
+            if(draftWings.site.Active){
+                bool service=Placing&&pendingParcel!=null&&Catalog.ServiceSite(placement.kind);
+                ScoreCard(service?390:140,DraftScore(),true,true);
+            }
+            if(Placing && Grid.Zoned(placement.kind)){
+                var candidate=Proposal(draft,out _,out _);
+                var state=sim.SurveyPermit(candidate,draft,out _,out _,out int available,null);
+                LotCard(R(22,353,300,62));
+                bool market=state==Permit.Size||state==Permit.Review;
+                Txt(R(36,360,272,23),market?MarketLine(candidate.kind,CitySim.OpeningSize(candidate),available):PermitHint(state),14,state==Permit.Review?Mint:Gold,true);
+                Txt(R(36,384,272,22),Remedy(state,candidate.kind),13,White);
+            }
             if(Placing && paintSite){PlacementSheet();return;}
+            if(paintSite&&siteTool==SiteUse.Parking&&DraftAccess() is ParkingLot revised){
+                var prior=traffic.Parking.Lot(selected);
+                LotCard(R(22,425,300,137));
+                Txt(R(35,434,275,24),$"Usable bays   {prior?.usable??0} → {revised.usable}",16,Mint,true);
+                int found=0;
+                if(prior!=null)foreach(var visit in prior.searches)if(!visit.Missed)found++;
+                Txt(R(35,462,275,23),$"{prior?.overflow??0} overflow today   ·   {found} parked nearby",13,White);
+                int free=prior!=null&&prior.open?Max(0,prior.usable-prior.Taken(localTime*60)):0;
+                Txt(R(35,488,275,23),$"{free} free now   ·   {prior?.stays.Count??0} scheduled stays",13,White);
+                Txt(R(35,518,275,26),AccessHint(revised)??"Gold drive   ·   Mint walk to door",13,Gold);
+            }
             if(!Placing && !CanEdit(selected)){Close();return;}
+            if(!Placing && DraftParcel?.Envelope(DesignTile)!=null){
+                LotCard(R(22,353,300,66));
+                if(LotTab(R(33,358,134,28),"Keep walls",keepShell))keepShell=true;
+                if(LotTab(R(171,358,140,28),"Redesign",!keepShell))keepShell=false;
+                Txt(R(35,387,275,24),keepShell?"Surface edits keep the roof and door.":"Applying can replace the building form.",13,Gold);
+            }
             DesignerToolbar();
             if(Placing)LotCard(R(x,y,351,687));else Card(R(x,y,351,687));
             Icon((int)DesignTile.kind,x+32,y+30,23,Palette((int)DesignTile.kind));
-            Txt(R(x+53,y+11,133,36),paintSite?"Paint site":"Design wings",18,White,true);
+            if(!Placing&&tiles[selected].wings.site.Active){
+                if(LotTab(R(x+47,y+13,123,33),"Copy plan",false,"Copy the saved wings, surfaces and planting")){
+                    CopyLot(tiles[selected],true);return;
+                }
+            }else Txt(R(x+53,y+11,133,36),paintSite?"Paint site":"Design wings",18,White,true);
             if(Button(R(x+185,y+13,109,33),paintSite?"Edit wings":"Paint site",!paintSite)){ToggleSite();return;}
             if(Sym(R(x+299,y+10,38,38),24,"Discard changes")){
                 if(Placing)FinishPlan(false);else InspectLot(selected);
@@ -159,8 +192,8 @@ namespace Haven
             y+=245;
             for(int i=0;i<draftWings.Count;i++){
                 var tab=R(x+i*37,y,32,32);
-                Fill(tab,i==activeWing?Mint:Soft,8);
-                Txt(tab,WingName(i),14,i==activeWing?Ink:wingColors[i],true,1);
+                SelectionMark(tab,i==activeWing);
+                Txt(tab,WingName(i),14,i==activeWing?Mint:wingColors[i],true,1);
                 if(Action(tab))activeWing=i;
             }
             if(draftWings.Count<WingPlan.Limit){
@@ -211,6 +244,7 @@ namespace Haven
                 mapped?"Replaces all mapped parts at this address.":
                 AccessHint(DraftAccess()) is string warning?warning:
                 waiting?"Preview of the finished building.":
+                paintSite && plantTool!=PlantChoice.Auto?"Grass restores automatic planting.":
                 paintSite && siteTool==SiteUse.Building?"Painted buildings share this floor count.":
                 paintSite && siteTool==SiteUse.Parking?"Keep an aisle clear to the street.":
                 cost>0?"Changes take effect when you apply.":paintSite?"Drag to paint open cells.":"Select a wing to make a change.");
@@ -220,13 +254,13 @@ namespace Haven
                 if(Button(R(x,y+88,100,39),"Cancel")){FinishPlan(false);return;}
                 string place=(Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0");
                 if(error!=null){Fill(apply,Soft,9);Txt(apply,place,14,Muted,true,1);}
-                else if(Button(apply,place,true))FinishPlan(true);
+                else if(PrimaryButton(apply,place))FinishPlan(true);
                 return;
             }
             if(Button(R(x,y+88,100,39),"Lot options")){designMode=false;dragPart=Grip.None;Preview();return;}
             string title=(mapped?"Replace":"Apply")+(cost>0?"   ·   $"+cost.ToString("N0"):" changes");
             if(cost>0 && error==null){
-                if(Button(apply,title,true))ApplyRenovation();
+                if(PrimaryButton(apply,title))ApplyRenovation();
             }else{Fill(apply,Soft,9);Txt(apply,title,14,Muted,true,1);}
         }
     }

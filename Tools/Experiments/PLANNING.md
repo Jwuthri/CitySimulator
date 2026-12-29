@@ -2,6 +2,10 @@
 
 Open [Control center](http://127.0.0.1:8765/control) while [ParisTransit.command](ParisTransit.command) is running. This is a local planning experiment on the regional Python simulator. It reads the deployed timetable and synthetic commute requests. The Unity city, GTFS source and saved commuter choices remain unchanged.
 
+## Forecast tests on Line 14 and RER E
+
+Open [Rail forecast tests](http://127.0.0.1:8765/benchmark) to compare the regional model before and after fitting Line 11, inspect prediction ranges and view daily station counts. The [benchmark guide](BENCHMARK.md) explains the held-out results and the reproducible workflow.
+
 ## Historical check on Line 11
 
 Open [Line 11](http://127.0.0.1:8765/line11) to compare forecasts from a 2023 baseline with observed November 2024 and 2025 ticket counts. The [study guide](LINE11.md) covers the six new stations, spillovers at nearby stations and on buses, forecast errors, and how to reproduce the experiment.

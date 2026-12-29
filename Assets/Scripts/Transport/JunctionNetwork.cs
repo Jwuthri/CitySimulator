@@ -39,13 +39,13 @@ namespace Haven
         }
     }
 
-    internal struct SignalArm
+    internal partial struct SignalArm
     {
         public Vector3 center, approach;
         public float halfWidth, stop;
         public int id, axis, direction, rules;
         public RoadSign sign;
-        public bool mapped, oneWay;
+        public bool mapped, oneWay,circle;
         public int side;
 
         // Every approach at a node shares the same offset. Use the city clock
@@ -60,6 +60,7 @@ namespace Haven
         internal float Phase(float seconds)=>PhaseAt(seconds,Offset,axis);
         public Lamp Light(float seconds)
         {
+            if(program!=null)return Movement(seconds,false);
             float t=Phase(seconds);
             if(t<12f)return Lamp.Green;
             return t<14.2f?Lamp.Amber:Lamp.Red;
@@ -70,11 +71,12 @@ namespace Haven
     {
         public float distance;
         public int arm;
+        internal bool left;
     }
 
     // Built once per road edit. Two local indices let a camera query the poles
     // and a route query its stop bars without scanning a whole city's signals.
-    internal sealed class JunctionNetwork
+    internal sealed partial class JunctionNetwork
     {
         internal readonly List<SignalArm> Arms=new List<SignalArm>(512);
         const int Across=Grid.N/2;
@@ -101,6 +103,12 @@ namespace Haven
                 bool bend=Curves.Curved(tiles[i]);
                 Vector3 center=bend?Curves.Center(tiles,i):Grid.Pos(x,z);
                 center.y=Streets.Surface;
+                ref var t=ref tiles[i];
+                SignalProgram plan=null;
+                if(!t.roundabout&&(t.protectedLeft!=0||t.adaptiveSignal)&&(t.junction==0||(t.junction&Junction.Lights)!=0)){
+                    var a=new SignalArm{id=i,rules=t.junction};
+                    controlled[i]=plan=new SignalProgram(t.protectedLeft,t.adaptiveSignal,a.Offset);
+                }
                 for(int q=0;q<4;q++)
                 {
                     if((mask&(1<<q))==0)continue;
@@ -116,8 +124,10 @@ namespace Haven
                             stop=Clamp(reach-.36f,4.4f,12);
                         }
                     }
-                    Add(new SignalArm{center=center,approach=inbound,halfWidth=3.6f,
-                        stop=stop,id=i,axis=q&1,side=1,direction=q,rules=tiles[i].junction,sign=Junction.Rule(tiles[i].junction,q)});
+                    var approach=tiles[Junction.Neighbour(i,q)];
+                    Add(new SignalArm{program=plan,center=center,approach=inbound,halfWidth=approach.lanes!=0?LaneLayout.Boundary(approach,4):3.6f,
+                        oneWay=approach.lanes!=0&&LaneLayout.Lateral(approach,q^2,1.74f,false,Max(0,LaneConnections.Ports(approach,q^2)-1))<0,
+                        circle=tiles[i].roundabout,stop=stop,id=i,axis=q&1,side=1,direction=q,rules=tiles[i].junction,sign=Junction.Rule(tiles[i].junction,q)});
                 }
             }
             if(RealRegion.Active)Mapped(MappedStreets.For(RealRegion.Current));
@@ -291,7 +301,12 @@ namespace Haven
                         // from a surface road which crosses at the same XZ.
                         if(Abs(at.y)>.12f && arm.center.y+at.y>.01f)continue;
                         float distance=meters[j-1]+t*(meters[j]-meters[j-1]);
-                        Insert(results,new StopMark{arm=i,distance=distance});
+                        bool left=false;
+                        if(arm.program!=null){
+                            RoadMotion.Sample(path,meters,Min(meters[meters.Count-1],distance+14),out _,out var exit);
+                            left=Vector3.Cross(arm.approach,exit).y<-.5f;
+                        }
+                        Insert(results,new StopMark{arm=i,distance=distance,left=left});
                     }
             }
         }

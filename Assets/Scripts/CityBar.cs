@@ -9,7 +9,8 @@ namespace Haven
         // Logical coordinates are shared by IMGUI, hit-testing and the player replay.
         // The minimum canvas is 1440 × 840. Keep room for design and cabin controls.
         bool compactHud=true;
-        bool CityBarVisible=>compactHud&&!InsideView&&!Designing&&tourPlan==null&&!venueActive;
+        bool InteriorBar=>InsideView||tourPlan!=null||venueActive;
+        bool CityBarVisible=>compactHud&&!Designing;
         const int RoadsMenu=1,ZoneMenu=2,ServicesMenu=3,TransitMenu=4,MoreMenu=7;
         const float BarHeight=56;
         float BarTop=>H-BarHeight;
@@ -34,7 +35,7 @@ namespace Haven
         static readonly string[] TransitLabels={"Bus lines","Metro","Atlas rail","Bus depot"};
         static readonly int[] TransitIcons={33,38,40,33};
         static readonly string[] RateLabels={"","1×","3×","8×"};
-        static readonly Color32 DeepHarbor=Solid(0x111c30,249),HoverHarbor=Solid(0x293952),Pearl=Solid(0xcbd5e3);
+        static readonly Color32 DeepHarbor=Solid(0x171c23,249),HoverHarbor=Solid(0x303740),Pearl=Solid(0xc4cbd1);
         readonly int[] lastTool={0,1,2,6,0,5,10,0};
         int demandFocus;
         float menuBegan;
@@ -52,12 +53,12 @@ namespace Haven
             if(!diagnostic)PlayerPrefs.SetInt("HUD.CityBar",compactHud?1:0);
         }
         void Highlight(Rect r,bool on){
-            if(on||r.Contains(mouseUI))Fill(R(r.x+1,r.y+1,r.width-2,r.height-2),on?AccentInk:HoverHarbor,10);
+            SelectionMark(R(r.x+1,r.y+1,r.width-2,r.height-2),on);
         }
         bool BarButton(Rect r,int glyph,string title,bool on,string hint){
             Highlight(r,on);
-            Icon(glyph,r.center.x,r.y+16,21,on?White:Pearl);
-            Txt(R(r.x,r.y+28,r.width,19),title,12,on?White:Pearl,true,1);
+            Icon(glyph,r.center.x,r.y+16,21,on?Mint:Pearl);
+            Txt(R(r.x,r.y+28,r.width,19),title,12,on?Mint:Pearl,true,1);
             return Action(r,hint);
         }
         void ToggleMenu(int index){
@@ -87,7 +88,7 @@ namespace Haven
                 case 7:Open(Panel.Help);break;
                 case 8:UndoEdit();break;
                 case 9:LightMode();break;
-                case 10:Open(Panel.City);break;
+                case 10:Open(Panel.City);citySettings=true;break;
                 case 11:Save();break;
             }
         }
@@ -99,7 +100,7 @@ namespace Haven
         void OpenLine(int line){
             Panel target=line<Passengers.M?Panel.Buses:line<Passengers.S?Panel.Metro:Panel.Rail;
             if(panel!=target)Open(target);else dockMenu=-1;
-            if(target==Panel.Buses){busIndex=line;timetableLine=-1;}
+            if(target==Panel.Buses){busIndex=line;timetableLine=-1;busSettings=false;}
             else if(target==Panel.Metro){ChooseMetro(line-Passengers.M);railExpanded=true;}
             else{networkIndex=line-Passengers.S;railStation=0;railExpanded=true;FocusRail();}
             Preview();
@@ -149,7 +150,7 @@ namespace Haven
             Txt(R(x,y-71,286,23),$"{count} waiting at stop {stop+1}",16,White,true);
             string fee=cost==0?"Preset service":Money(cost)+" / mo";
             Txt(R(x,y-46,315,23),$"{service.fleet} vehicles    ·    {load:N0} / {seats:N0} seats    ·    "+fee,13,Pearl);
-            if(!Button(R(x+318,y-77,114,38),"Visit stop  ›",true))return false;
+            if(!PrimaryButton(R(x+318,y-77,114,38),"Visit stop  ›"))return false;
             VisitQueue(line,stop);return true;
         }
 
@@ -228,7 +229,7 @@ namespace Haven
                 }
                 Txt(R(x+332,y,97,36),riders.ToString("N0"),14,White,true,2);
                 if(Action(R(x+332,y,97,36),"Daily history for this line")){historyLine=line;return;}
-                if(Action(r,"Open stops and line controls")){OpenLine(line);return;}
+                if(Action(R(x,y,waiting>0?259:332,36),"Open stops and line controls")){OpenLine(line);return;}
             }
         }
 
@@ -274,7 +275,10 @@ namespace Haven
         void UpdateMetrics(){
             var s=sim.Stats;
             int d=wallet.Day,minute=(int)(localTime*60);
-            s.Population+=sim.Region?.population??0;
+            if(sim.Region!=null){
+                s.Happiness=sim.Region.CombinedMood(s);
+                s.Population+=sim.Region.population;
+            }
             if(popText==null||barState.pop!=s.Population)popText=s.Population.ToString("N0");
             if(moodText==null||barState.mood!=s.Happiness)moodText="Residents  ·  "+s.Happiness+"%";
             if(timeText==null||barState.day!=d||barState.minute!=minute)
@@ -289,16 +293,17 @@ namespace Haven
             BlockInput(bar);
             Fill(R(0,y-4,W,4),Solid(0x061619,45));Fill(bar,DeepHarbor);
             Fill(R(0,y,W,1),Solid(0xffffff,45));
-            Fill(R(0,H-2,W*(wallet.Day%30+localTime/24f)/30,2),Solid(0x81aaff));
-            if(BarButton(R(5,y+3,55,50),34,"Maps",panel==Panel.Layers||layer!=Layer.Natural,"Minimap and layers   [Tab]"))Open(Panel.Layers);
+            Fill(R(0,H-2,W*(wallet.Day%30+localTime/24f)/30,2),Mint);
+            if(!InteriorBar&&BarButton(R(5,y+3,55,50),34,"Maps",panel==Panel.Layers||layer!=Layer.Natural,"Minimap and layers   [Tab]"))Open(Panel.Layers);
             for(int i=0;i<4;i++){
                 Rect r=RateKey(i);Highlight(r,rate==i);
                 if(i==0)Icon(13,r.center.x,r.center.y,18,White);
-                else Txt(r,RateLabels[i],14,rate==i?White:Pearl,true,1);
+                else Txt(r,RateLabels[i],14,rate==i?Mint:Pearl,true,1);
                 if(Action(r,r.Contains(mouseUI)?SpeedHint(i):null))SetSpeed(i);
             }
+            if(InteriorBar){VisitBar(y);return;}
             Highlight(FastKey,fastDays&&!StreetTime);
-            Txt(FastKey,StreetTime?"Street":"Fast",12,fastDays?White:Pearl,true,1);
+            Txt(FastKey,StreetTime?"Street":"Fast",12,fastDays?Mint:Pearl,true,1);
             if(Action(FastKey,StreetTime?"Leave street time":fastDays?"Restore daily clock":"Fast days   ·   Accelerate construction")){
                 if(StreetTime){following=false;Close();fastDays=false;}else fastDays=!fastDays;
             }
@@ -320,6 +325,7 @@ namespace Haven
                 Txt(R(r.x,y+10,r.width,22),BarNumbers[Clamp(value,0,100)],12,White,true,1);
                 Txt(R(r.x,y+33,r.width,18),name,11,Pearl,true,1);
                 if(Action(r,r.Contains(mouseUI)?name+"   ·   "+value+"% demand"+(pipeline.projects>0?"   /   "+planned+"% at project capacity":"   /   View all groups"):null)){
+                    if(!demandPinned)supplyTab=false;
                     demandPinned=!demandPinned||demandFocus!=i;demandFocus=i;dockMenu=-1;
                     menuBegan=Time.unscaledTime;
                 }
@@ -332,7 +338,7 @@ namespace Haven
                 Txt(R(r.x,y+29,r.width,21),sub,12,ink,false,1);
             }
             UpdateMetrics();
-            Metric(0,popText,moodText,s.Happiness<50?Rose:Pearl);
+            Metric(0,popText,moodText,barState.mood<50?Rose:Pearl);
             var badge=MetricKey(0);
             for(int i=0;i<5;i++)Icon(52,badge.center.x+(i-2)*12,y+7,11,i<wallet.Stars?Gold:Muted);
             Metric(1,city,timeText,Pearl);
@@ -340,7 +346,8 @@ namespace Haven
             if(Action(MetricKey(0),"City scores   [C]     ·     Star goals   [G]"))Open(Panel.Census);
             if(Action(MetricKey(1),MetricKey(1).Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
             if(Action(MetricKey(2),"Treasury, taxes and loans   [T]"))Open(Panel.Budget);
-            if(!midnightPending)IndexProjects();
+            if(!midnightPending){IndexProjects();UpdateBulletin();}
+            if(dockMenu<0&&!demandPinned&&!InteriorBar)Bulletin();
             int n=building.Count+waiting.Count;
             Fill(R(ProjectKey.x-1,y+10,1,36),Line);
             if(BarButton(ProjectKey,35,"Projects",panel==Panel.Projects,ProjectKey.Contains(mouseUI)?$"{building.Count} building   ·   {waiting.Count} waiting   [J]":null))OpenProjects();
@@ -365,8 +372,8 @@ namespace Haven
             if(dockMenu>=0)ToolDrawer(dockMenu);
             else if(demandPinned)DemandDrawer(15,y-482+DrawerShift,true);
             else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9);
-            else if(tool!=0&&panel==Panel.None){
-                string msg=tool==12?(placeDepot?"Place a bus depot beside a road":"Place public parking"):tool==CurveTool?CurveHint:tool==1?RoadHint:
+            else if(tool!=0&&panel==Panel.None&&!ShowingFigures&&!showCodes){
+                string msg=districtBrush&&Grid.Zoned((Kind)tool)?"Drag to paint district rules  ·  Undo reverses a stroke":sculpt?"Drag over open land   ·   Right-click cancels":tracingPark?"Trace a park   ·   Enter to close":GroundBrush?"Drag to plant  ·  Undo restores a stroke":tool==12?(placeDepot?"Place a bus depot beside a road":"Place public parking"):tool==CurveTool?CurveHint:tool==1?RoadHint:
                     FreeLot?"Street edge first  ·  Right-click undoes a corner":RowLots?(followRoad?"Drag along a road  ·  8 sites max  ·  Shift to measure":AutoSize?"Drag to divide a row":"Drag to repeat the same lot"):
                     Painting?"Drag a block to divide it into parcels":brushNext?"Choose a site to paint before buying":SingleLot&&AutoSize?"Click to fit a parcel  ·  Drag for exact size":SingleLot?"Click to place  ·  Drag to resize":Hints[tool];
                 float w=Min(510,8*msg.Length+32);
@@ -378,12 +385,17 @@ namespace Haven
             if(r.Contains(mouseUI))Fill(r,HoverHarbor,5);
             Txt(R(x+4,y,90,30),type==Layer.Power?"Electricity":type==Layer.Water?"Water":"Waste",13,Pearl,true);
             Fill(R(x+95,y+13,85,5),Recess,2);
-            var tint=used>capacity?Rose:used==capacity?Gold:Mint;
+            var tint=used>capacity?Rose:used>0&&(long)used*10>=9L*capacity?Gold:Mint;
             if(used>0)Fill(R(x+95,y+13,85*Clamp01(used/(float)Max(capacity,1)),5),tint,2);
+            if(capacity>0)Fill(R(x+171,y+10,1.4f,11),Gold);
             Txt(R(x+181,y,142,30),$"{used:N0} / {capacity:N0}  ›",13,tint,true,2);
-            if(Action(r,"View coverage on the map")){
+            ReadLimits();
+            int target=bottleneck[(int)type];
+            if(target>=0 && margin[(int)type]<=0)Fill(R(x+80,y+11,8,8),margin[(int)type]<0?Rose:Gold,4);
+            if(Action(r,target>=0?"Go to the network with least spare supply":"View coverage on the map")){
                 if(panel!=Panel.Layers)Open(Panel.Layers);
-                demandPinned=false;layer=type;RefreshMap();
+                demandPinned=false;extraLayers=false;layer=type;RefreshMap();
+                if(target>=0)FocusLimit(target);
             }
         }
     }

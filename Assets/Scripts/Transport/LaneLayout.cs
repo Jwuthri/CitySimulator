@@ -13,6 +13,18 @@ namespace Haven
         internal static int At(int packed,int n)=>(packed>>(n*4))&15;
         internal static ushort Set(int packed,int n,int type)=>(ushort)((packed&~(15<<(n*4)))|(type<<(n*4)));
         internal static float Center(int n)=>3*n-4.5f;
+        internal static float Boundary(in Tile t,int index)=>t.corridor==12?(index==0?-4.5f:index==4?4.5f:3*(index-2)):
+            (index-2)*(t.corridor==20?3.5f:3f);
+        internal static float Middle(in Tile t,int i)=>(Boundary(t,i)+Boundary(t,i+1))*.5f;
+        internal static float Platform(in Tile t)=>t.corridor==12?4.92f:t.corridor==20?8.3f:6.22f;
+        internal static string WidthError(int lanes,int width){
+            if(width!=12)return null;
+            for(int i=0;i<4;i+=3){
+                int edge=At(lanes,i);
+                if(edge!=Walk&&edge!=Bike)return "12 m needs walking or cycling edges";
+            }
+            return null;
+        }
         internal static int Count(int packed,int kind){
             int count=0;
             for(int i=0;i<4;i++)if(At(packed,i)==kind)count++;
@@ -53,13 +65,13 @@ namespace Haven
         internal static float Lateral(in Tile t,int dir,float lane,bool bike,int stream){
             if(t.lanes==0||t.Median!=0||lane<=0)return lane;
             bool forward=SideIndex(t,dir)==3;
-            if(lane>4)return bike&&BikeFor(t,dir)?4.5f:t.furniture!=0?6.38f:6.92f;
+            if(lane>4)return bike&&BikeFor(t,dir)?Middle(t,3):t.RoadWidth*.5f-(t.furniture!=0?1.62f:1.08f);
             int wanted=forward?Up:Down,num=Count(t.lanes,wanted);
             if(num==0)return lane;
             int pick=(stream&int.MaxValue)%num;
             for(int j=0;j<4;j++){
                 int i=forward?3-j:j;
-                if(At(t.lanes,i)==wanted&&pick--==0)return Center(i)*(forward?1:-1);
+                if(At(t.lanes,i)==wanted&&pick--==0)return Middle(t,i)*(forward?1:-1);
             }
             return lane;
         }

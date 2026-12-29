@@ -18,18 +18,21 @@ namespace Haven
         // Only a path that fails its turn check needs a directed search.
         // A node is an incoming edge. Reaching an intersection from another
         // direction is legal and can offer a different set of onward choices.
-        internal static bool Detour(Tile[] map,int a,int b,List<int> path,Dictionary<int,Tile> changes=null){
+        internal static bool Detour(Tile[] map,int a,int b,List<int> path,Dictionary<int,Tile> changes=null,
+            int incoming=-1,int arrivals=15){
             Tile Read(int i)=>changes!=null&&changes.TryGetValue(i,out var road)?road:map[i];
             var parent=new Dictionary<int,int>();
             var visit=new Queue<int>();
             for(int d=0;d<4;d++){
                 int next=Junction.Neighbour(a,d);
-                if(!Curves.Connected(map,a,d)||!Catalog.CanDrive(Read(a),Read(next),d))continue;
+                if(incoming>=0&&((incoming^2)==d||!Allowed(Read(a),incoming,d)))continue;
+                if(!Curves.Connected(map,a,d)||Read(next).kind!=Kind.Road||!Catalog.CanDrive(Read(a),Read(next),d))continue;
                 int key=next*4+d;parent.Add(key,-1);visit.Enqueue(key);
             }
             while(visit.Count>0){
                 int key=visit.Dequeue(),cell=key/4;
                 if(cell==b){
+                    if((arrivals&(1<<(key%4)))==0)continue;
                     if(path!=null){
                         path.Clear();
                         while(key!=-1){path.Add(key/4);key=parent[key];}
@@ -41,7 +44,7 @@ namespace Haven
                 for(int d=0;d<4;d++){
                     if((key%4^2)==d||!Allowed(t,key%4,d)||!Curves.Connected(map,cell,d))continue;
                     int next=Junction.Neighbour(cell,d),to=next*4+d;
-                    if(next==a||parent.ContainsKey(to)||!Catalog.CanDrive(t,Read(next),d))continue;
+                    if(next==a||parent.ContainsKey(to)||Read(next).kind!=Kind.Road||!Catalog.CanDrive(t,Read(next),d))continue;
                     parent.Add(to,key);visit.Enqueue(to);
                 }
             }

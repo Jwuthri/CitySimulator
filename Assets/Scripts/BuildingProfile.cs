@@ -26,11 +26,13 @@ namespace Haven
         static readonly int[] FrameColors={0x30504b,0x28534e,0x824a39,0x354252,0x746049,0x476873};
 
         void ResetProfile(){
+            EndPhoto();
             profile=ProfilePage.Facts;
             finishTurns=0;
             finishLot=-1;compareStyle=false;draftStyle=default;
         }
         void RefreshFinish(){
+            if(photoPart!=null&&(panel!=Panel.Inspect||profile!=ProfilePage.Architecture||detail>=0||selected!=photoPart.tile))EndPhoto();
             if(Editing)return;
             if(!Styling||compareStyle||tiles[selected].style.Key==draftStyle.Key){view.ClearDraft();return;}
             view.ShowStyle(selected,draftStyle);
@@ -74,10 +76,10 @@ namespace Haven
             if(Architecture.CanFinish(t))return t.kind==Kind.Industry?"Loading bays":Catalog.Office(t)?"Office frontage":t.kind==Kind.Homes?"Apartment bays":"Street frontage";
             return LotTitle(id);
         }
-        string DevelopmentText(Tile t){
-            var growth=sim.NextLevel(selected,out int local);
+        string DevelopmentText(int id,Tile t){
+            var growth=sim.NextLevel(id,out int local);
             return growth switch{
-                Growth.Limit=>"At the local limit   ·   Level "+t.level,
+                Growth.Limit=>GrowthReason(id,t),
                 Growth.Age=>"Next growth check in "+(40+25*t.level-t.age)+" days",
                 Growth.Access=>"Restore road and utility connections",
                 Growth.Reserve=>"Add spare power or water capacity",
@@ -107,7 +109,7 @@ namespace Haven
                 }
             }
             string status=t.build>0&&!NeedsStreet(t)?t.build+" construction days remaining":!t.connected?(t.parcel.Active?"Restore the frontage road":t.kind==Kind.Homes?"Build a street along the property edge":"Connect to a road within two lots"):
-                !t.power?"Local power supply is short":!t.water?"Local water supply is short":zoned&&!t.mapped?DevelopmentText(t):"Connected to local services";
+                !t.power?"Local power supply is short":!t.water?"Local water supply is short":zoned&&!t.mapped?DevelopmentText(selected,t):"Connected to local services";
             if(zoned&&t.distress>0){
                 bool easing=t.connected&&t.water&&t.power&&t.mood>=22;
                 string cause=t.declineCause==1?"Access":t.declineCause==2?"Power":t.declineCause==3?"Water":"Mood";
@@ -179,8 +181,9 @@ namespace Haven
 
         bool ProfileSheet(float x,float y){
             if(selected<0||tiles[selected].kind<Kind.Homes)return false;
+            var part=photoPart??view.SurveyBuilding(selected);
             if(!CityBarVisible){
-                if(!CanStyle(tiles[selected]) || !CanEdit(selected))return false;
+                if(part==null&&(!CanStyle(tiles[selected]) || !CanEdit(selected)))return false;
                 if(profile!=ProfilePage.Facts)y+=46;
             }
             var t=tiles[selected];
@@ -202,10 +205,11 @@ namespace Haven
             }
             Tab(ProfilePage.Summary,"Summary",6,103);
             Tab(ProfilePage.Facts,"Facts",113,86);
-            Tab(ProfilePage.Architecture,"Architecture",203,142);
+            Tab(ProfilePage.Architecture,part!=null?"Photo to 3D":"Architecture",203,142);
             if(profile==ProfilePage.Facts)return false;
+            if(profile==ProfilePage.Architecture&&part!=null){PhotoSheet(x,y,part);return true;}
             bool summary=profile==ProfilePage.Summary;
-            LotCard(R(x,y,351,summary?519:Styling?477:230));
+            LotCard(R(x,y,351,summary?548:Styling?477:230));
             if(Styling){
                 Txt(R(x+21,y+10,117,41),"Style editor",17,White,true);
                 Fill(R(x+134,y+13,157,34),Recess,7);
@@ -214,7 +218,13 @@ namespace Haven
             }else Txt(R(x+21,y+10,280,41),ShellName(selected,t),17,White,true);
             if(Sym(R(x+299,y+12,38,37),24,"Close")){Close();return true;}
             Fill(R(x+20,y+59,309,1),Line);x+=22;y+=72;
-            if(summary)SummaryBody(x,y,t);
+            if(summary){
+                SummaryBody(x,y,t);
+                bool comparing=CityBarVisible&&(remedyLot>=0||openIssues!=null);
+                if(!comparing&&Grid.Zoned(t.kind)&&!t.mapped&&t.build==0&&CanEdit(selected))PropertyActions(selected,t);
+                if(CityBarVisible&&CardLot(selected)&&Button(R(x+158,y+433,148,34),"Float card")){openIssues=null;LeaveResponse();cardsOpen=true;}
+                if(!comparing)ScoreCard(140,t.siteScore,false,t.build>0||Grid.Zoned(t.kind)&&t.level==0);
+            }
             else if(!Styling){
                 bool protectedArt=t.mapped||IsLandmark(selected)||Architecture.RegionalHome(t,Bay.World);
                 Txt(R(x,y,306,27),protectedArt?"Local architecture preserved":"Dedicated building model",16,Gold,true);

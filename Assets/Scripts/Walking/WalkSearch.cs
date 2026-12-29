@@ -48,7 +48,7 @@ namespace Haven
             Put(i,last);return first;
         }
 
-        bool Dry(Vector3 p)
+        internal bool Dry(Vector3 p)
         {
             if(p.x< -7.5f||p.z< -7.5f||p.x>N*Size-8.5f||p.z>N*Size-8.5f)return false;
             int id=Index(Cell(p.x),Cell(p.z));

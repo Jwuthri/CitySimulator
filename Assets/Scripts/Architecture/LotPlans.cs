@@ -6,7 +6,7 @@ namespace Haven
 {
     public static partial class Architecture
     {
-        public static bool Outdoor(Tile t)=>t.kind==Kind.Parking || t.kind==Kind.Park ||
+        public static bool Outdoor(Tile t)=>t.kind==Kind.Parking&&!(Catalog.Depot(t)&&t.parcel.Active) || t.kind==Kind.Park ||
             !t.parcel.Active && (Catalog.Response(t.kind)||t.kind==Kind.Power||t.kind==Kind.Water);
         public static bool CustomModel(Tile t)=>(Catalog.NewBuilding(t) || t.wings.Custom || t.Area>1 || t.layout!=0 || t.quality!=0) && t.kind>=Kind.Homes;
         public static Vector3 CoreOffset(Tile t,int yaw){
@@ -38,7 +38,7 @@ namespace Haven
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
             // Offices share the existing commercial kit, including its tower variant.
-            if(t.kind==Kind.Offices && !Catalog.ForSale(t)){
+            if(t.kind==Kind.Offices && !t.parcel.Active && !Catalog.ForSale(t)){
                 t.kind=Kind.Shops;
                 if(t.design==0)t.design=2;
             }
@@ -59,7 +59,7 @@ namespace Haven
                 else site.Station(t,w,d);
                 return;
             }
-            if(t.garden>0&&t.build==0&&streets!=null&&Gardens.For(streets).Get(t.garden) is GardenPlan park){
+            if(t.garden>0&&streets!=null&&Gardens.For(streets).Get(t.garden) is GardenPlan park&&(t.build==0||park.traced)){
                 site.GardenDesign(park);return;
             }
             if(Catalog.Depot(t)){site.BusDepot(t,w,d);return;}

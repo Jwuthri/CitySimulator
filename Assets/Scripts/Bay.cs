@@ -228,6 +228,34 @@ namespace Haven
                 }
                 return true;
             }
+            // Reserve perimeter blocks before shorter rows take the frontage.
+            // In a three-deep city block the fourth corner is often bare land.
+            // Only take that interior cell when all three neighbours agree.
+            for(int i=0;i<Count;i++){
+                var model=map[i];
+                if((model.kind!=Kind.Homes&&model.kind!=Kind.Shops)||model.lotParent!=0||model.Area!=1||
+                   Catalog.Mixed(model)||Architecture.RegionalHome(model,World)||model.design==1)continue;
+                var box=new Footprint(i%N,i/N,2,2);
+                if(!box.Fits||HomeFronts.Street(map,i,box)<0)continue;
+                int gap=-1;
+                for(int n=1;n<4;n++){
+                    int j=box.Cell(n);var cell=map[j];
+                    if(cell.kind!=Kind.Empty)continue;
+                    if(gap>=0||cell.land!=Land.Plain||cell.mapped||cell.walkEdges!=0||cell.groundPlants!=0||
+                       cell.lotParent!=0||cell.parcel.Active||Protected(j)||Curves.Reserved(map,j)||
+                       HomeFronts.Street(map,j,Footprint.At(j,cell))>=0){gap=-2;break;}
+                    gap=j;
+                }
+                if(gap==-2)continue;
+                var original=gap>=0?map[gap]:default;
+                if(gap>=0)map[gap]=new Tile{kind=model.kind,design=model.design,level=model.level,metroMask=original.metroMask};
+                bool valid=FitsBlock(box,model);
+                if(gap>=0)map[gap]=original;
+                if(!valid)continue;
+                model.homeWalk=0;
+                for(int n=1;n<4;n++)model.level=Max(model.level,map[box.Cell(n)].level);
+                box.Place(map,box.Address,model);
+            }
             for(int i=0;i<Count;i++){
                 var model=map[i];
                 if(!Zoned(model.kind)||model.lotParent!=0||model.Area!=1||Catalog.Mixed(model))continue;
@@ -259,13 +287,16 @@ namespace Haven
             bool Ordinary(int id){
                 var t=map[id];
                 return Zoned(t.kind)&&t.Area==1&&t.lotParent==0&&!t.parcel.Active&&!t.wings.Custom&&
-                    !t.mapped&&t.homeWalk==0&&t.turns==0&&t.level>0&&!Protected(id)&&
+                    !t.mapped&&t.homeWalk==0&&t.walkEdges==0&&t.turns==0&&t.level>0&&!Protected(id)&&
                     !Architecture.RegionalHome(t,World)&&!Catalog.Mixed(t)&&!Curves.Reserved(map,id);
             }
-            void Set(int id,CurveParcel p){
+            void Set(int id,CurveParcel p,bool infill=false){
                 var t=map[id];
                 p.Assign(id);
                 int floors=Clamp(Architecture.Storeys(t),1,20);
+                // Deep blocks and corner shops have room for occupied upper floors.
+                if(infill&&t.kind!=Kind.Industry&&t.design!=1)
+                    floors=Max(floors,p.fit.area>=500?4:3);
                 t.rules=LotRules.Preset(floors<3?1:floors<8?2:3);
                 t.rules.minFloors=(byte)Max(1,floors-t.level+1);
                 t.rules.maxFloors=(byte)Min(24,t.rules.minFloors+4);
@@ -289,6 +320,49 @@ namespace Haven
                 var b=CurveParcel.Rectangle(start+along*split,along,normal,32-split,16,street+step);
                 if(a.SurveyShape()!=null||b.SurveyShape()!=null)continue;
                 Set(i,a);Set(j,b);
+            }
+            // Reuse established addresses. A corner lot surrenders a small
+            // triangle to the pavement wherever a second street meets it.
+            for(int i=0;i<Count;i++){
+                var t=map[i];
+                if(!Zoned(t.kind)||t.lotParent!=0||t.mapped||t.parcel.Active||t.wings.Custom||
+                   t.homeWalk!=0||t.walkEdges!=0||t.turns!=0||t.level==0||Protected(i)||Architecture.RegionalHome(t,World)||
+                   t.land!=Land.Plain||Curves.Reserved(map,i))continue;
+                var box=Footprint.At(i,t);
+                int road=HomeFronts.Street(map,i,box);
+                if(road<0||Curves.Curved(map[road]))continue;
+                var back=road/N<box.Z?Vector2Int.up:road/N>box.North?Vector2Int.down:
+                         road%N<box.X?Vector2Int.right:Vector2Int.left;
+                var side=new Vector2Int(back.y,-back.x);
+                int width=(back.x==0?box.Width:box.Depth)*Size;
+                int depth=(back.x==0?box.Depth:box.Width)*Size;
+                var origin=new Vector2Int((box.X+box.Right)*8,(box.Z+box.North)*8)-side*(width/2)-back*(depth/2);
+                var end=origin+side*width;
+                bool Street(Vector2Int v)=>At(map,v.x/Size,v.y/Size)==Kind.Road;
+                bool left=Street(origin+(back-side)*8),right=Street(end+(back+side)*8);
+                // Keep catalogue houses and factories on ordinary rectangular sites.
+                if(!left&&!right&&(depth<24||width<24)&&(t.kind==Kind.Industry||
+                   Architecture.Storeys(t)<=2||Geo.Hash((uint)i)%4!=0))continue;
+                var p=CurveParcel.Rectangle(origin,side,back,width,depth,road);
+                if(left||right){
+                    int cut=Min(width-12,3+(int)(Geo.Hash((uint)i)%3));
+                    if(left&&right)cut=Min(cut,(width-12)/2);
+                    var ring=new System.Collections.Generic.List<Vector2Int>{
+                        (origin+side*(left?cut:0))*100,(end-side*(right?cut:0))*100};
+                    if(right)ring.Add((end+back*cut)*100);
+                    ring.Add(p.ring[2]);ring.Add(p.ring[3]);
+                    if(left)ring.Add((origin+back*cut)*100);
+                    p.streetLot=false;p.ring=ring.ToArray();
+                }
+                if(p.SurveyShape()!=null||!p.cells.Contains(i)||!Curves.AttachShape(map,p)||Curves.Curved(map[p.street]))continue;
+                bool clear=true;
+                foreach(int cell in p.cells)if(!box.Contains(cell)||book.Occupied(cell))clear=false;
+                if(!clear)continue;
+                for(int n=0;n<box.Area;n++){
+                    int j=box.Cell(n);
+                    if(j!=i)map[j]=new Tile{land=map[j].land,metroMask=map[j].metroMask};
+                }
+                Set(i,p,true);
             }
         }
     }

@@ -127,12 +127,14 @@ namespace Haven
                     else if(!service&&j==rows-1&&rows>=3)set=4+Pick(1195,2);
                     else set=j%2==0?alternate:upper;
                     string slot=Slots[set*5+shape];
+                    string requested=slot;
                     var part=kit.Get(slot,g.low);
                     if(part==null||part.triangles.Length<6){
                         // An export can contain a one-triangle placeholder.
                         slot=Slots[(top?roof:service?Min(1,j):0)*5+shape];
                         part=kit.Get(slot);
                     }
+                    g.survey?.Module(name,requested,slot,part,kit,g.low);
                     if(part==null)continue;
                     g.buildingKit??=name;
                     var center=V((i-(nx-1)*.5f)*6,j*unit,(k-(nz-1)*.5f)*6);
@@ -141,7 +143,7 @@ namespace Haven
                         eaves:house&&replaceRoof?eaves:0);
                     if(!replaceRoof||!top)
                         if(kit.sockets.TryGetValue(slot,out var sockets))
-                            Attach(sockets,center,angle,top||house&&!replaceRoof,!windows,entrance,2491+i*41+k*73+j*37);
+                            Attach(sockets,center,angle,top||house&&!replaceRoof,!windows,entrance,t,2491+i*41+k*73+j*37);
                 }
             }
             g.origin=savedOrigin;g.scale=savedScale;

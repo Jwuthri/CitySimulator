@@ -48,7 +48,7 @@ namespace Haven
             float x=(W-784)*.5f,y=(H-583)*.5f;
             Card(R(x,y,784,583),23);
             Icon(11,x+44,y+41,32,Mint);
-            Txt(R(x+73,y+18,218,46),"Choose your city",22,White,true);
+            Txt(R(x+73,y+18,165,46),"Choose a city",21,White,true);
             if(Button(R(x+244,y+21,116,40),"Generate")){Open(Panel.Generate);return;}
             if(Button(R(x+369,y+21,161,40),"Real maps",mappedPicker)&&!mappedPicker){mappedPicker=true;citySelection=12;}
             if(Button(R(x+538,y+21,164,40),"Original cities",!mappedPicker)&&mappedPicker){mappedPicker=false;citySelection=0;}
@@ -68,11 +68,19 @@ namespace Haven
             if(mappedPicker){
                 Entry(12,0,y+32);Entry(13,1,y+32);Entry(14,2,y+32);Entry(10,3,y+32);
                 Entry(8,0,y+223);Entry(11,1,y+223);Entry(9,2,y+223);
-                float u=x+563;
-                Txt(R(u,y+245,160,37),Footprints[citySelection-8].ToString("N0"),25,White,true);
-                Txt(R(u,y+281,162,23),"Building polygons",13,Muted);
-                if(Button(R(u,y+319,153,36),"Map sources"))Open(Panel.Sources);
-                Txt(R(x,y+386,716,21),"OpenFreeMap    © OpenMapTiles    © OpenStreetMap contributors    ·    ODbL 1.0",12,Muted);
+                var liveCard=R(x+555,y+223,175,156);
+                Fill(liveCard,Solid(0x14393f),13);
+                Outline(liveCard,Mint,12);
+                Fill(R(x+570,y+241,9,9),Mint,5);
+                Txt(R(x+587,y+229,138,32),"Live Paris",18,White,true);
+                Txt(R(x+570,y+265,152,22),"Traffic · Flights",14,Mint);
+                Txt(R(x+570,y+287,152,22),"Road incidents",14,Mint);
+                Txt(R(x+567,y+324,151,40),"Explore online  ›",14,White,true,1);
+                if(Action(liveCard,"Explore Live Paris")){
+                    StartCoroutine(LaunchLiveParis());return;
+                }
+                Txt(R(x,y+389,580,20),Footprints[citySelection-8].ToString("N0")+" buildings    ·    OpenFreeMap    © OpenMapTiles    © OpenStreetMap contributors",12,Muted);
+                if(Button(R(x+600,y+384,130,26),"Map sources"))Open(Panel.Sources);
             }else{
                 for(int i=0;i<4;i++)Entry(i+1,i,y+32);
                 Entry(0,0,y+223);Entry(5,1,y+223);Entry(6,2,y+223);Entry(7,3,y+223);
@@ -88,10 +96,10 @@ namespace Haven
             }
             y+=413;
             Fill(R(x,y,729,1),Line);
-            Txt(R(x,y+24,401,38),"Starting a city replaces your unsaved progress.",14,Muted);
+            Txt(R(x,y+24,401,38),mappedPicker?"Live Paris pauses your city. Starting a city replaces it.":"Starting a city replaces your unsaved progress.",14,Muted);
             if(Button(R(x+399,y+21,92,42),"Cancel"))Close();
             string label=citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
-            if(Button(R(x+504,y+21,225,42),"Start "+label,true)){
+            if(PrimaryButton(R(x+504,y+21,225,42),"Start "+label)){
                 int id=citySelection;
                 if(id==15)Begin(false,Crossbay());
                 else if(id>=8)StartCoroutine(LaunchRegion(id-3));
@@ -136,7 +144,7 @@ namespace Haven
             y+=47;
             if(Button(R(x,y,255,38),"OpenFreeMap"))Application.OpenURL("https://openfreemap.org/");
             if(Button(R(x+267,y,261,38),"OpenMapTiles"))Application.OpenURL("https://openmaptiles.org/");
-            if(Button(R(x,y+49,528,41),"Choose a city",true))Open(Panel.New);
+            if(PrimaryButton(R(x,y+49,528,41),"Choose a city"))Open(Panel.New);
         }
     }
 }

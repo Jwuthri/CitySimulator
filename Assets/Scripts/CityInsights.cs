@@ -12,7 +12,8 @@ namespace Haven
 
     public sealed partial class Mayor
     {
-        bool extraLayers;
+        bool extraLayers,wageMap;
+        int continuing,raised,lowered;
         int insightRevision=-1;
         Layer measured;
         readonly Dictionary<int,MetricSample> insights=new();
@@ -23,6 +24,7 @@ namespace Haven
         {
             public long total,extra;
             public int count;
+            public bool wages;
             public int Mean=>(int)(total/Max(1,count));
             public int Score(Layer mode)=>mode switch{
                 Layer.Wealth=>Mean<0?0:Mean<5000?22:Mean<25000?49:Mean<100000?70:100,
@@ -36,12 +38,14 @@ namespace Haven
                 Layer.Wealth=>count+" families   ·   "+Money((int)(extra/count))+" left / mo",
                 Layer.Duration=>count+(t.kind==Kind.Homes?" commutes":" scheduled deliveries"),
                 Layer.Noise=>extra==1?"Main source   ·   Traffic":extra==2?"Main source   ·   Industry":extra==3?"Main source   ·   Rail":"Quiet surroundings",
+                Layer.Mobility when wages=>$"{count} households · {total/100} up · {extra} down",
                 _=>count+" families   ·   "+total/100+" gained assets"
             };
         }
         Color32 InsightColor(int id,Tile t)=>insights.TryGetValue(id,out var sample)?MapColor(LayerScale[BandIndex(sample.Score(layer))],t):default;
         void MeasureInsight(){
             if(insightRevision!=sim.Revision||measured!=layer){
+                continuing=raised=lowered=0;
                 insights.Clear();measured=layer;insightRevision=sim.Revision;
                 void Add(int id,int value,long extra=0){
                     insights.TryGetValue(id,out var s);
@@ -72,9 +76,20 @@ namespace Haven
                         for(int i=0;i<q.Households;i++){
                             var h=sim.Account(q.Start+i);
                             if(layer==Layer.Wealth)Add(id,h.NetAssets,h.Balance);
+                            else if(wageMap){
+                                if(h.Trend.months<3)continue;
+                                int move=h.Trend.Crossing;
+                                Add(id,move>0?100:0,move<0?1:0);
+                            }
                             else if(h.AssetHistory!=0)Add(id,h.NetAssets>h.PriorAssets?100:0);
                         }
-                        if(layer==Layer.Mobility&&insights.TryGetValue(id,out var s)&&s.count<3)insights.Remove(id);
+                        if(layer==Layer.Mobility&&insights.TryGetValue(id,out var s)){
+                            if(s.count<3)insights.Remove(id);
+                            else if(wageMap){
+                                s.wages=true;insights[id]=s;
+                                continuing+=s.count;raised+=(int)(s.total/100);lowered+=(int)s.extra;
+                            }
+                        }
                     }else if(layer==Layer.Noise&&t.kind==Kind.Homes){
                         int roads=0,works=0,railway=0;
                         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++){
@@ -104,7 +119,21 @@ namespace Haven
                 var r=R(x+16+163*(i%2),top+28+48*(i/2),155,40);
                 if(Button(r,Layers[(int)mode],layer==mode)){layer=mode;RefreshMap();}
             }
-            Txt(R(x+17,top+188,315,26),"How to read these layers",15,White,true);
+            if(layer==Layer.Mobility){
+                bool prior=wageMap;
+                if(LotTab(R(x+16,top+182,155,32),"Net assets",!wageMap))wageMap=false;
+                if(LotTab(R(x+179,top+182,155,32),"Wage bands",wageMap))wageMap=true;
+                if(prior!=wageMap){insightRevision=-1;RefreshMap();}
+                if(wageMap){
+                    Txt(R(x+17,top+222,314,24),$"{continuing} households   ·   {raised} up   ·   {lowered} down",14,Mint,true);
+                    Txt(R(x+17,top+251,318,22),"Color shows the share moving up.",13,White);
+                    Txt(R(x+17,top+275,318,22),"Monthly household wages · $3,600 / $6,100",13,White);
+                    Txt(R(x+17,top+299,318,22),"Both recent months must beat month one",13,Pearl);
+                    Txt(R(x+17,top+322,318,22),"or fall below it by at least one band.",13,Pearl);
+                    Txt(R(x+17,top+346,318,22),"Needs 3 continuing households per lot.",13,Muted);
+                    return;
+                }
+            }else Txt(R(x+17,top+188,315,26),"How to read these layers",15,White,true);
             string help=layer switch{
                 Layer.Employment=>"Homes show employed adults aged 18–64. Workplaces show filled posts.",
                 Layer.Productivity=>"Daily crew output divided by positions. Absence and training affect output.",

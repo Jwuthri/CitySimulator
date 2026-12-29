@@ -54,11 +54,12 @@ namespace Haven
             {
                 SampleLeg(leg,leg.arrival,Lane,out point,out forward);
                 point.y=0;
-                point+=Side(forward)*4.5f;
+                var road=tiles[leg.tile];
+                point+=Side(forward)*(road.corridor==0?4.5f:LaneLayout.Platform(road)-LaneLayout.Lateral(road,leg.enter,Lane,false,0));
             }
             else
             {
-                point+=Side(forward)*6.22f;
+                point+=Side(forward)*LaneLayout.Platform(tiles[leg.tile]);
                 if(leg.arrival<.4f) point-=forward*5.93f;
             }
             return new Platform { center=point, heading=forward };
@@ -213,24 +214,15 @@ namespace Haven
             bool valid=Check(index,hover)==null;
             if(valid && line.stops.Length>0)
             {
-                cells.Clear();
-                // Reuse the committed path up to the final stop, then replace
-                // only its closing segment with a detour via the hovered tile.
-                int last=line.stops.Length-1;
-                if(line.Active)
-                {
-                    if(line.route[0].edgeId!=0){
-                        // Preview works in grid cells even when a committed line
-                        // has several measured edges inside one cell.
-                        for(int k=0;k<last;k++)Walk(line.stops[k],line.stops[k+1],cells);
-                    }else foreach(var leg in line.route){
-                        if(leg.stop==last)break;
-                        cells.Add(leg.tile);
-                    }
+                // Check has already traced the proposed loop. A stop turn can
+                // change an earlier approach too, so draw any revised prefix.
+                int start=offsets[line.stops.Length-1];
+                if(line.Active&&line.route[0].edgeId==0){
+                    int common=0,limit=Min(start,line.stopLeg[line.stops.Length-1]);
+                    while(common<limit&&line.route[common].tile==cells[common])common++;
+                    if(common<limit||start!=limit)start=Max(0,common-1);
                 }
-                int start=cells.Count;
-                if(Walk(line.stops[last],hover,cells) && Walk(hover,line.stops[0],cells))
-                    for(int j=start;j<cells.Count;j++) Ribbon(Segment(j,-1),index,true);
+                for(int j=start;j<cells.Count;j++) Ribbon(Segment(j,-1),index,true);
             }
             Marker(hover,valid ? Color(index) : Geo.C(0xf23953),false);
             builder.Write(proposal);

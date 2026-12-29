@@ -10,6 +10,9 @@ namespace Haven
     public partial struct Citizen
     {
         public int Id, Home, Work, School, Park, BirthDay;
+        // A resident's social ID stays fixed when moving between rosters.
+        // Retain the original name and pay seed separately from that ID.
+        public int ParisName,ParisTier,ParisTrip;
         internal int RegionalJob; // One-based timetable booking outside the native tile grid.
         public int Age, Health, Leisure, Happiness;
         // Keep the neighborhood input before the ledger computes the building
@@ -18,7 +21,9 @@ namespace Haven
         public sbyte Outlook;
         public int BaseMood => (LocalMood*6+Health*2+Leisure*2)/10;
         public int TravelPenalty => Commute>20?(Commute-20)/3:0;
-        public int OpportunityPenalty => Age>=18&&Age<65&&Work<0&&RegionalJob==0?16:Age>=6&&Age<18&&School<0?11:0;
+        internal bool HasJob => Work>=0 || RegionalJob!=0;
+        internal bool SeekingWork => Age>=18 && Age<65 && !HasJob;
+        public int OpportunityPenalty => SeekingWork?16:Age>=6&&Age<18&&School<0?11:0;
         public int MoodScore => Unity.Mathematics.math.clamp(BaseMood-OpportunityPenalty-TravelPenalty+Outlook+SocialMood,0,100);
         internal int Booking, OutMinutes, HomeMinutes;
         public int Outbound => OutMinutes>0 ? OutMinutes : Commute;
@@ -67,14 +72,14 @@ namespace Haven
         public int Salary {
             get {
                 int wage=BasePay;
-                uint seed=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)Id,76333u));
+                uint seed=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)(ParisName>0?ParisName:Id),76333u));
                 int experience=Unity.Mathematics.math.clamp(Age-20,0,24);
                 int premium=Employer==Kind.Industry?5:Employer==Kind.Clinic?(Qualified?25:5)+(Shift==0?10:0):0;
-                return Work<0&&RegionalJob==0?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange+Career.CompanyRaise)/10000;
+                return !HasJob?0:wage*(83+(int)(seed%25)+experience+premium+Grade*3)*(100+Career.PayChange+Career.CompanyRaise)/10000;
             }
         }
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";
-        public string Name => Names.FullName(Id>=CitySim.GuestBase?Id%9000+1:Id);
+        public string Name => Names.FullName(ParisName>0?ParisName:Id>=CitySim.GuestBase?Id%9000+1:Id);
         public string Stage => Age < 18 ? "Child" : Age < 65 ? "Adult" : "Senior";
         public string Mode => Travel == TravelMode.Car ? "Car" : Travel == TravelMode.Bus ? "Bus" :
             Travel == TravelMode.Metro ? "Metro" : Travel == TravelMode.Train ? "Train" :
@@ -105,7 +110,7 @@ namespace Haven
         }
 
         public string Need => Health < 55 ? "Healthcare" : Age >= 6 && Age < 18 && School < 0 ? "School" :
-            Age >= 18 && Age < 65 && Work < 0 && RegionalJob==0 ? "A job" : Commute >= 45 ? "Shorter commute" :
+            SeekingWork ? "A job" : Commute >= 45 ? "Shorter commute" :
             Leisure < 55 ? "Recreation" : Happiness < 55 ? "Better housing" : "Content";
 
         internal int ClinicAddress;
@@ -128,7 +133,7 @@ namespace Haven
             float minute=hour*60;
             if(Visit.Emergency && minute>=Visit.Dispatch && minute<Visit.Arrival-Visit.Travel){
                 from=ClinicLot;to=Home;
-                progress=Unity.Mathematics.math.saturate((minute-Visit.Dispatch)/Visit.Travel);
+                progress=Unity.Mathematics.math.saturate((minute-Visit.Dispatch)/Visit.ResponseMinutes);
                 return true;
             }
             return Trip(hour,out from,out to,out progress);
@@ -211,11 +216,11 @@ namespace Haven
     [Serializable]
     public struct CitizenRecord
     {
-        public int Id, Home, BirthDay, Work, Health, Leisure;
+        public int Id, Home, BirthDay, Work, Health, Leisure, ParisName,ParisTier,ParisTrip;
         public Career Career;
         internal CitizenRecord(Citizen person)
         {
-            Career = person.Career;
+            Career = person.Career;ParisName=person.ParisName;ParisTier=person.ParisTier;ParisTrip=person.ParisTrip;
             Id = person.Id;
             Home = person.Home;
             BirthDay = person.BirthDay;

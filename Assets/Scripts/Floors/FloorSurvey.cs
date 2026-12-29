@@ -26,7 +26,7 @@ namespace Haven
         float sourcePitch;
         public int WingCount=>order?.Length??1;
         public int WingIndex{get;private set;}
-        public string PlanLabel=>Schematic?"Adapted fit":"Generated";
+        public string PlanLabel=>Surveyed!=null?"Surveyed":Schematic?"Adapted fit":"Generated";
         public FloorPlan NextWing()=>ForWing((WingIndex+1)%WingCount);
         public FloorPlan ForWing(int index)
         {

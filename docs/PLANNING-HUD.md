@@ -1,5 +1,7 @@
 # Planning in Tidehaven
 
+[Compare monthly trends, save zoning codes, widen a street, edit junctions or revise a bus line](PORT-AZURE-DECISIONS.md)
+
 [Design a park, compare city data, edit turns and manage save branches](PARKS-AND-CITY.md)
 
 Use the **Compact HUD** in the city menu. The controls described here run inside the game. **High contrast**, **Larger text** and **Motion** are independent settings. Larger text uses the available space in each label.
@@ -16,13 +18,15 @@ Use the **Compact HUD** in the city menu. The controls described here run inside
 | [Bench upgrade](images/planning-Furniture.jpg) | Gold shows where the new treatment would remove eight parking spaces, even though the construction quote is $0. |
 | [Brick apartment preview](images/planning-Finishes.jpg) | Clay walls and pine trim keep the modular apartment. Use the arrows under the model to check each side. |
 
+[Compare two addresses, read the new maps and track outcomes](STREET-SURVEY.md)
+
 ## Try a fire alert in Port Azure
 
 1. Pause and click a flame pin. If several alerts share a pin, select the address. **Coverage map** shows where protection falls short. Closing the map takes you back to the issue.
 2. Choose **Compare fixes**. The left panel shows a nearby station when one exists. Check its road network, utility connection, funded staffing and capacity. **Inspect** opens that facility's real controls. Expanding or changing funding is a separate action.
 3. Select a fire post, station or rescue centre. Move the pointer to an open site. The map highlights gains in mint and losses in coral. The footer shows the selected address's current and projected protection. One response unit covers one resident or filled job, with extra demand for some industrial services.
 4. Try other sizes and designs. The estimate assumes an open, staffed and supplied facility. It uses the same order as the daily allocation, including capacity already claimed by nearby properties. The utility figures identify shortages that could prevent this outcome. A disconnected site supplies no new protection.
-5. Click a valid site to buy. Esc before purchase returns to the building. **G → Headlines** follows the most recent response project during this session. Actual service can take several days to arrive.
+5. Click a valid site to buy. Esc before purchase returns to the building. **G → Headlines** follows the most recent response project. **Alert history** keeps up to eight tracked cases across saves. Actual service can take several days to arrive.
 
 Police and waste use the same comparison. Water, power, clinics and schools show their own supply, staffing or capacity information. Service availability can change as people move or the city grows.
 
@@ -44,9 +48,27 @@ Open **Zone → Homes**, leave **Auto parcels** on and select **Fill**. Drag acr
 
 On a straight road, select **Fixed** to set **W** along the curb and **D** away from it. Each axis runs from 12 to 96 m. Click **+** or **−** to change one metre or hold Shift for five. [A 21 × 29 m house site](images/parcels-FixedMetres.jpg) covers 609 m². **Save layout** remembers the setting. Choose **Auto size** to return to variable frontages.
 
-[See the completed buildings on a test street](images/parcels-MetricHomes.jpg). Each site reserves a one-metre perimeter. The available interior determines the floor plate, entrance path and parking layout. Use **Site brush** to paint the interior before paying. Different parcels may touch the same map cell and still have separate addresses. The map still requires a free address within each property.
+[See the completed buildings on a test street](images/neighborhood-MetricHomes.jpg). Generated urban buildings can meet their neighbours at the side boundaries. The street edge determines the front wall and the surveyed polygon clips the roof. The floor cutaway follows the same boundary. Parking bays still use the clear rectangle inside the property. Use **Site brush** to paint the interior before paying. Different parcels may touch the same map cell and still have separate addresses. The map still requires a free address within each property.
 
 For a bend use **Follow**, or use **Free** to draw the corners yourself. Manual sites away from a street and legacy tile presets still use the land grid. Existing buildings and older saves retain their property lines.
+
+## Set district rules
+
+Open a zoning tool and select [**Districts**](images/DistrictBrush.jpg). Choose a local style or pick Parisian, Terrace, Riviera or Modern. Set the floor range and extra setback, then drag over the land. Use **Remove rules** and drag again to release a protected site. Undo reverses a stroke.
+
+For [a shopping street](images/DistrictFront.jpg), try five to seven floors, 40% commercial floor share, continuous façades and a 3 m extra setback. Return to the housing tool and lay out a 36 × 40 m lot along the street. At five storeys, the first two floors are shops. A café needs a sufficiently wide, clear frontage. Look in the courtyard and on the roof for details that depend on the available space.
+
+Parking minimums count reachable bays. Try one bay with underground parking, then inspect the basement. If the preview reports too few spaces, enlarge the lot or reduce the minimum. Underground access uses a lift.
+
+Existing properties keep their use. Historic protection locks eligible buildings against growth, renovation and demolition. Painted footprints, custom wings and mapped architecture retain their designs. Paris keeps its own architecture and transit.
+
+## Grow a perimeter block
+
+Start a fresh Port Azure to see [courtyard blocks and angled corners](images/neighborhood-Courtyard.jpg). Existing saves keep their property boundaries. Generated buildings on eligible surveyed lots use the new façades on reload. Mapped buildings, custom wing layouts, painted plans and the Paris starter architecture stay in place.
+
+1. Zone a row along a straight road or [follow a bend](images/neighborhood-CurveStreet.jpg). Use apartments or shops for a continuous street wall. Smaller detached homes keep space on both sides.
+2. For a courtyard, try a 32 × 36 m apartment plot at medium density. The automatic layout looks for at least 23 m of frontage and depth with 42% or more building coverage. Narrower plots can grow an L-shaped wing or a single terrace.
+3. Leave enough width for parking. Marked bays can pass under the upper floors. On suitable house lots, the rear garden can include a patio or pool. Industrial sites can have a covered loading area and stacked freight.
 
 ## Plan a district along a bend
 
@@ -59,6 +81,22 @@ Choose **Zone → Homes → Follow**. Select a tier, storey limits, building sha
 - A permit needs street access, spare utilities, sufficient demand and a review. A site can be legal to purchase while it waits. Red stripes identify blocked footprints.
 - **Save layout** remembers one design per zone type on this computer. **Use saved** recalls its dimensions, income or market, floor and parking rules and repeat mode. Hand-drawn boundaries remain local to their sites.
 - Switch between land use, value, pollution and traffic or choose **Hide map** to inspect the street in daylight. The active tool has its own overlay.
+
+## Weather and street life
+
+Use **City → Weather** or **Shift + N** to cycle through Auto, Fair, Overcast, Rain and Clearing. The weather override lasts for the session. **N** still cycles the lighting. Auto follows the city clock, so pausing freezes the forecast. Moving rain and cloud shadows remain visible. Clearing gives wet pavement in brighter light. Trees change color over a 365-day cycle.
+
+Compare Port Azure in [daylight](images/StreetLife-Courtyard.jpg), [rain](images/StreetLife-AzureRain.jpg) and [twilight](images/StreetLife-AzureBlueHour.jpg). Zoom down to a mixed-use street. At close range, look for café seats, window reveals, intercoms, letterboxes, planters, chimneys and roof machinery. Outdoor seating and gardens quiet down in the rain. Some pedestrians carry umbrellas or briefcases and some park visitors bring dogs. Near active measured construction sites, crews work during dry daytime hours. These details follow existing activity without adding payroll, trips or new households.
+
+Try Port Azure around 12:15 with the simulation clock running. Follow a person near a school, shop or workplace to see what they’re doing. Shopping trips can fill café seats, staff take staggered breaks and residents can share a courtyard with a family member. Some destinations have no one outside. The local roster depends on who is present, the weather, camera distance and available space. Changing the lighting preview alone will not send people to lunch.
+
+Delivery receivers come from the shop’s shift. A stopped collection truck can have a depot worker beside it. A construction site can borrow an on-duty industrial worker for its visual crew. These assignments do not simulate a second journey or change anyone’s employer. Regional spectators use their own visitor records.
+
+Look for damp masonry near the pavement and weathering on older or distressed properties. High detail displays more rain and moving cloud shadows. Contact shadows fade with distance. When frame times rise the game reduces accessories and the number of additional people at destinations. Distant buildings retain their overall shapes while small fittings disappear. Paris keeps its authored façades and rail networks.
+
+### Resurface a street
+
+Inspect a city road to see its remaining surface condition. Wear increases each day, faster on busy roads. Select the same road design and edge treatment in upgrade mode, then drag over a section at or below 95% condition. Review the price before committing. Resurfacing costs one quarter of the road price per section, rounded down with a minimum charge of $1. Changing the full lane layout also renews the surface. Mapped roads are excluded.
 
 ## Design streets
 

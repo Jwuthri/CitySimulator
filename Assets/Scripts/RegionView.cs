@@ -284,6 +284,7 @@ namespace Haven
                 else ready.Write(m);
             }
             m.UploadMeshData(true);
+            uploads++;
             if(!filters[i]){
                 filters[i]=Create("Map district "+i,FinishFor(lod));
                 districtRenderers[i]=filters[i].GetComponent<MeshRenderer>();
@@ -315,6 +316,7 @@ namespace Haven
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
+            if(facades)Object.Destroy(facades);
             StopWatching();
             DropCopy();
             foreach(var job in workers)if(job!=null)job.cancelled=true;

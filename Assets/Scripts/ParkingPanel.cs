@@ -203,7 +203,7 @@ namespace Haven
             }
             Txt(R(x,y+425,306,23),info,13,lot.overflow>0||lot.usable==0?Gold:Muted);
             if(arrival!=null){
-                if(Button(R(x,y+458,148,38),"Watch arrival",true)){WatchParking(arrival,true);return;}
+                if(PrimaryButton(R(x,y+458,148,38),"Watch arrival")){WatchParking(arrival,true);return;}
                 if(Button(R(x+158,y+458,148,38),"Watch departure")){WatchParking(departure,false);return;}
                 if(R(x,y+458,306,38).Contains(mouseUI))tip="Advance city time and follow this resident";
             }else Txt(R(x,y+458,306,38),"No on-site visits scheduled",14,Muted,true,1);

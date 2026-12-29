@@ -36,7 +36,7 @@ namespace Haven
                 Notify("Select a city-built street");return;
             }
             var t=tiles[hover];
-            draftLanes=LanesOf(t);
+            draftLanes=LanesOf(t);draftWidth=t.corridor;
             if(Curves.Curved(t)){
                 Curves.PavementAxis(t,.5f,out _,out var tangent);
                 if((t.lanes!=0||t.design==Catalog.OneWay)&&Curves.LaneReverse(t,tangent))draftLanes=LaneLayout.Mirror(draftLanes);
@@ -44,13 +44,14 @@ namespace Haven
             copyLanes=false;resurface=true;anchor=-1;Preview();
             Notify("Section copied   ·   Edit a lane and apply the upgrade");
         }
+        byte draftWidth;
         ushort draftLanes=LaneLayout.Default;
         int laneFocus=2;
         static readonly string[] LaneLabels={"","Walk","Car ↓","Car ↑","Bike","Park","Trees"};
         static readonly int[] LaneTones={0,0x4a6065,0x304250,0x304250,0x187362,0x4c5d73,0x466641};
         void LaneEditor(float x,float y){
             if(LotTab(R(x,y+89,86,31),"‹  Presets",false)){editLanes=copyLanes=false;Preview();return;}
-            Txt(R(x+89,y+89,137,31),"4 × 3 m   /   16 m",13,Pearl,true,1);
+            Txt(R(x+89,y+89,137,31),draftWidth==12?"Local   /   12 m":draftWidth==20?"Boulevard   /   20 m":"Standard   /   16 m",13,Pearl,true,1);
             if(LotTab(R(x+229,y+89,117,31),copyLanes?"Cancel copy":"Copy street",copyLanes,"Read the lanes of an existing street")){
                 if(tool!=1)PickTool(1);
                 copyLanes=!copyLanes;Preview();
@@ -82,10 +83,18 @@ namespace Haven
             if(LotTab(R(x,y+385,109,33),"Mirror",false,"Reverse the section and travel directions")){draftLanes=LaneLayout.Mirror(draftLanes);laneFocus=3-laneFocus;Preview();}
             if(LotTab(R(x+118,y+385,109,33),"Reset",false)){draftLanes=LaneLayout.Default;Preview();}
             if(LotTab(R(x+236,y+385,110,33),"Four lanes",false)){draftLanes=0x3322;Preview();}
-            string warning=LaneLayout.Error(draftLanes);
-            int flow=LaneLayout.Flow(draftLanes);
-            Txt(R(x,y+424,346,29),warning??"↑  Along the stroke     ↓  Against the stroke",13,warning==null?Pearl:Rose,true,1);
-            Txt(R(x,y+454,346,33),$"{flow}% flow    ·    ${LaneLayout.Price(draftLanes)} / tile    ·    ${LaneLayout.Upkeep(draftLanes)} / mo",14,Mint,true,1);
+            for(int i=0;i<3;i++){
+                byte w=(byte)(i==0?12:i==1?0:20);
+                if(Button(R(x+117*i,y+425,112,32),i==0?"12 m Local":i==1?"16 m City":"20 m Transit",draftWidth==w)){
+                    draftWidth=w;
+                    if(w==12)draftLanes=LaneLayout.Default;
+                    if(w==20&&draftLanes==LaneLayout.Default)draftLanes=0x3322;
+                    Preview();
+                }
+            }
+            string warning=LaneLayout.Error(draftLanes)??LaneLayout.WidthError(draftLanes,draftWidth);
+            var plan=Choice();
+            Txt(R(x,y+464,346,29),warning??$"{LaneLayout.Flow(draftLanes)}% flow    ·    ${Catalog.Price(plan)} / tile    ·    ${Catalog.FullUpkeep(plan)} / mo",14,warning==null?Mint:Rose,true,1);
         }
         static readonly string[] StreetItems={"Auto","Trees","Parking","Benches","Lamps","Planters","Bike racks","Bins"};
         void StreetPalette(){
@@ -103,8 +112,7 @@ namespace Haven
                 var r=R(x+(i%2)*154,y+73+(i/2)*68,148,61);
                 bool on=singleItem?pickedItem==i:EdgeOptions&&edgeChoice==i;
                 if(singleItem&&i==Streets.Parking){Txt(r,"Parking uses lanes",12,Muted,false,1);continue;}
-                Fill(r,on?Selected:r.Contains(mouseUI)?Soft:Recess,8);
-                if(on)Outline(r,Mint,8);
+                SelectionMark(r,on);
                 if(i==0||i==Streets.Parking)Icon(i==0?1:42,r.x+32,r.center.y,25,Gold);
                 else if(Event.current.type==EventType.Repaint)
                     GUI.DrawTexture(R(r.x+4,r.y+3,56,55),cards.Furniture(i),ScaleMode.ScaleToFit,true);

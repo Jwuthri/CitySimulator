@@ -8,6 +8,46 @@ namespace Haven
     public sealed partial class BusNetwork
     {
 #if UNITY_EDITOR
+        public static void VerifyStopTurns(){
+            void Check(bool ok,string reason){
+                if(!ok)throw new System.InvalidOperationException("Bus stop turn check failed. "+reason);
+            }
+            var map=new Tile[Grid.Count];
+            int b=Grid.Index(22,22),a=b-2,c=b+2;
+            for(int p=a;p<=c;p++)map[p].kind=Kind.Road;
+            var restricted=map[b];
+            restricted.noTurns=(ushort)TurnRules.Bit(3,1);
+            var edit=new System.Collections.Generic.Dictionary<int,Tile>{{b,restricted}};
+            using var sim=new CitySim(map,Grid.N);
+            using var bus=new BusNetwork(sim,null,false,new[]{
+                new BusLine{stops=new[]{a,b,c}},new BusLine{stops=new[]{b,c,a}}});
+            Check(bus.Lines[0].Active&&bus.Lines[1].Active,"unrestricted loop");
+            bool accepted=bus.PreservesLines(edit);
+            map[b]=restricted;bus.Refresh();
+            Debug.Log($"Blocked stop   preview accepted {accepted}, running {bus.Lines[0].Active}, wraparound {bus.Lines[1].Active}");
+            Check(!accepted&&bus.Lines[0].Broken&&bus.Lines[1].Broken,"straight through a blocked stop");
+            int cash=sim.State.Money;
+            Check(bus.Add(2,a)==null&&bus.Add(2,b)==null&&bus.Add(2,c)!=null&&
+                sim.State.Money==cash-2*StopPrice,"charged for an impossible loop");
+            for(int side=-1;side<=1;side+=2){
+                for(int p=a;p<=c;p++)map[p+Grid.N]=default;
+                for(int k=0;k<=2;k++)map[b+Grid.N+k*side].kind=Kind.Road;
+                bus.Refresh();
+                for(int i=0;i<2;i++){
+                    var line=bus.Lines[i];
+                    Check(line.Active,"missed legal detour");
+                    var stop=line.route[line.stopLeg[1-i]];
+                    Check(side<0?stop.enter==2&&stop.exit==1:stop.enter==1&&stop.exit==0,"wrong approach or exit");
+                    foreach(var leg in line.route)Check(TurnRules.Allowed(map[leg.tile],leg.enter,leg.exit),"illegal movement");
+                }
+                var cut=map[b+Grid.N];cut.design=Catalog.Pedestrian;
+                edit.Clear();edit[b+Grid.N]=cut;
+                Check(!bus.PreservesLines(edit),"preview removed the only detour");
+            }
+            using var restored=new BusNetwork(sim,null,false,bus.Capture());
+            Check(restored.Lines[1].Active&&restored.Lines[1].route[0].exit==0,"reload lost detour");
+        }
+
         // Check the actual poses, independently of the scheduler's samples.
         // Port Azure shares a stop at (58,54) before line 1 turns off line 2.
         public void VerifyBusClearance(){

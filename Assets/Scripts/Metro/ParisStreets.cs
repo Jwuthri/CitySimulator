@@ -43,7 +43,9 @@ namespace Haven
             var area=areas[s.hub];
             area.traffic=Max(area.traffic,(int)(100*congestion/(1+congestion)));
         }
+        int outboundMinutes;
         void ScheduleStreets(){
+            outboundMinutes=0;
             for(int j=0;j<streets.Length;j++)streets[j].flow=0;
             for(int i=0;i<personCount;i++){
                 ref var r=ref people[i];
@@ -83,6 +85,8 @@ namespace Haven
                     int work=Min(AccessSeconds(r.work),Max(90,(Start(legs[mid])-End(legs[mid-1]))/2-30));
                     r.leave=start-home;r.arrive=End(legs[mid-1])+work;
                     r.back=Start(legs[mid])-work;r.finish=end+home;
+                    // Only central residents are in the city's worker count.
+                    if(places[r.home].Central)outboundMinutes+=Max(0,(r.arrive-r.leave+59)/60);
                 }else{
                     var join=streets[r.leave];
                     float length=Access(r.home)+Access(r.work)-2*join.length;

@@ -5,6 +5,69 @@ using UnityEngine;
 
 namespace Haven
 {
+    // Controlled turnover in the disposable QA city. Seed one family
+    // spanning the boundary, then let the normal daily simulation settle it.
+    public sealed partial class CitySim
+    {
+        internal void RetireFixture(int id){
+            socialIndex.TryGetValue(id,out int i);
+            var c=residents[i];c.BirthDay=-98*360;residents[i]=c;
+        }
+    }
+    internal sealed partial class ParisRegion
+    {
+        internal (int parent,int partner,int savings,int core,int toCity,int toSuburb) FamilyFixture(){
+            int partner=0,elder=0,parent=0,slot=0;
+            Household h=default,local=default,donor=default;
+            for(int i=0;i<population;i++){
+                var r=people[i];
+                if(r.age<24||r.age>37||r.health<65||!HouseholdAt(i,out h)||h.Savings<1000||h.FirstSlot!=0||
+                    h.Members<2||places[r.home].first!=i||places[r.home].residents<3)continue;
+                parent=r.identity;slot=i;break;
+            }
+            for(int i=0;sim.TryScheduled(i,out var c,out int member);i++){
+                if(c.Age<25||c.Age>37||!sim.TryHousehold(c,out local)||member!=0||!Chat(parent,c.Id))continue;
+                partner=c.Id;break;
+            }
+            for(int i=0;sim.TryScheduled(i,out var c,out int member);i++){
+                if(c.Age<70||member!=1||c.Home==local.Home||!sim.TryHousehold(c,out donor)||donor.Savings<1000)continue;
+                elder=c.Id;break;
+            }
+            if(parent==0||partner==0||elder==0)throw new InvalidOperationException("Family fixture requires two working households");
+            int e=Graph().Find(slot,parent,partner);
+            var edge=bonds[e];edge.Score=100;edge.Partner=edge.Married=true;bonds[e]=edge;
+            relatives.Marry(parent,partner,calendar);
+            var previous=people[slot+1];
+            birthRecords[previous.key%Generation]=((int)(previous.key/Generation),-98*360);
+            sim.RetireFixture(elder);
+            void Child(int from,int to){
+                var old=relatives.Member(from);old.FirstChild=to;relatives.Relatives[from]=old;
+                var adult=relatives.Member(to);adult.Parent=from;relatives.Relatives[to]=adult;
+            }
+            Child(previous.identity,partner);Child(elder,parent);
+            int incoming=FamilyBook.Share(donor,h),outgoing=FamilyBook.Share(h,local);
+            return (parent,partner,h.Savings+incoming-outgoing,local.Savings+outgoing,outgoing,incoming);
+        }
+        internal int MixedCount(){
+            int count=0;
+            foreach(var b in bonds.AsArray())if((b.A>=SuburbId)!=(b.B>=SuburbId))count++;
+            return count;
+        }
+        internal void CheckValues(){
+            int jobs=0,smoke=0,coast=0,parks=0,busy=0;
+            for(int j=surveyCount;j<coreStart;j++){
+                if(places[j].kind!=Kind.Homes)continue;
+                var tile=Building(j);var site=LocalValue(j,ref tile);
+                if(site.WorkDistance<24)jobs++;
+                if(site.Pollution>0)smoke++;
+                if(site.Coast>0)coast++;
+                if(site.Park>0)parks++;
+                if(site.Traffic>0)busy++;
+            }
+            Debug.Log($"Metropolis appraisal nearby jobs {jobs}, pollution {smoke}, waterfront {coast}, parks {parks}, busy streets {busy}, cross-boundary ties {MixedCount()}");
+            if(jobs==0||smoke==0||coast==0||parks==0||busy==0||MixedCount()==0)Debug.LogError("Metropolis failed local appraisal or shared schedules");
+        }
+    }
     public sealed partial class Mayor
     {
         IEnumerator ParisWorldFlight(Func<string,IEnumerator> photo){
@@ -14,7 +77,21 @@ namespace Haven
             Begin(true,null,false,5);SetSpeed(0);Close();cycle=false;clock=11.2f;
             localTime=7.92f;hideUI=false;
             var g=sim.Region;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisMovesQA")>=0){
+                yield return ParisMoveFlight(photo);yield break;
+            }
             Debug.Log($"Metropolis census {g.population} population, {g.employed} workers, {g.positions} jobs, {g.drivers} drivers, {g.walkers} walkers, {g.pupils} pupils, {g.inbound} inbound, {g.outbound} outbound, {g.outer} outer, {g.receipts} tax, {g.maintenance} costs");
+            Debug.Log($"Metropolis household accounts {g.market.Households}, owners {g.market.Owners}, renters {g.market.Renters}, monthly income {g.market.AverageIncome}, bonds {g.BondCount}");
+            Check(g.market.Households>100000&&g.market.Owners>0&&g.market.Renters>0&&g.BondCount>100000,"regional finances and social ties");
+            g.CheckValues();
+            int accounted=0;
+            for(int n=0;n<g.personCount;n++){
+                var who=g.people[n];
+                if(g.places[who.home].Central)continue;
+                if(g.HouseholdAt(n,out var family)&&family.Home==who.home&&family.FirstSlot+g.places[who.home].first==n)
+                    accounted+=family.Members;
+            }
+            Check(accounted==g.population,"one account membership per local resident");
             void Pose(Vector3 p,float zoom){
                 goal=focus=p;distance=goalDistance=zoom;angle=goalAngle=-28;tilt=goalTilt=40;
                 ParisBounds();PlaceCamera();
@@ -75,6 +152,11 @@ namespace Haven
                 yield return photo("ParisFire");
                 LeaveParisRide();
             }else Check(false,"day shift fire engine");
+            int commuteMinutes=0;
+            for(int i=0;i<sim.Stats.Population;i++){
+                if(sim.TryScheduled(i,out var person,out _) && (person.Work>=0||person.School>=0))
+                    commuteMinutes+=person.Commute;
+            }
             int workers=0,railRiders=0,local=-1,visits=0;
             bool consistent=true;
             for(int i=0;i<g.personCount;i++){
@@ -88,6 +170,7 @@ namespace Haven
                 consistent&=home.Open&&job.Open&&ordered;
                 if(r.Employed)workers++;
                 if(r.visit!=Kind.Empty){visits++;consistent&=job.kind==r.visit&&job.filled>0;}
+                if(home.Central)commuteMinutes+=Math.Max(0,(r.arrive-r.leave+59)/60);
                 if(home.Central)consistent&=sim.TryCitizen(r.name,out var paid)&&paid.RegionalJob==r.trip+1&&paid.Work<0&&paid.Salary>0;
                 if(r.trip>=0){
                     railRiders++;
@@ -96,6 +179,8 @@ namespace Haven
                     consistent&=b.home==home.hub&&b.work==job.hub;
                 }else if(local<0&&r.Employed&&r.car&&r.arrive-r.leave>140&&g.hubs[home.hub].name.Contains("Vincennes"))local=i;
             }
+            Check(sim.Stats.AverageCommute==commuteMinutes/Math.Max(1,sim.Stats.Employed+sim.Stats.Students),
+                "Average commute includes outbound regional trips");
             int filled=0;
             for(int i=0;i<g.areas.Length;i++){
                 var area=g.areas[i];
@@ -135,11 +220,27 @@ namespace Haven
                 for(int i=0;i<8;i++)yield return null;
                 Check(floorActive&&parisRoom==driver.home&&tourPlan.Home,"indoor homecoming");
                 yield return photo("ParisInterior");
+                Check(CityBarVisible&&InteriorBar,"compact indoor HUD");
+                yield return Press(W-350,BarTop+27);
+                Check(residentTab==0,"open indoor finances");
+                yield return photo("ParisBudget");
+                yield return Press(W-208,BarTop+27);
+                Check(residentTab==1,"open indoor connections");
+                yield return photo("ParisConnections");
+                if(g.HouseholdAt(local,out var family)&&family.Members>1){
+                    int member=home.first+family.FirstSlot;
+                    if(member==local)member++;
+                    var other=FloorPlan.Regional(g,driver.home,g.Occupant(member),true,g.FamilyKey(member));
+                    Check(other.TargetFloor==tourPlan.TargetFloor&&other.TargetRoom==tourPlan.TargetRoom,"household shares apartment");
+                }
                 LeaveParisRide();Pose(home.point,140);
                 InspectSuburb(new Ray(home.point+Vector3.up*250,Vector3.down),home.point);
                 if(household.Contains(local))inspectRow=household.IndexOf(local);
                 yield return photo("ParisHousehold");
                 LeaveParisRide();
+                Open(Panel.Housing);suburbanMarket=true;
+                yield return photo("ParisMarket");
+                suburbanMarket=false;Close();
             }
             Pose(new Vector3(8181,1,4040),450);
             for(int j=0;j<55;j++)yield return null;
@@ -263,8 +364,24 @@ namespace Haven
             if(built){
                 string temp=Path.Combine(Application.temporaryCachePath,Guid.NewGuid()+".tide");
                 try{
+                    var kin=g.FamilyFixture();
                     var timer=System.Diagnostics.Stopwatch.StartNew();
                     sim.Step();timer.Stop();
+                    int child=sim.Family(kin.parent).FirstChild;
+                    int quote=0;
+                    void VerifyFamily(){
+                        int n=g.PersonById(kin.parent),baby=g.PersonById(child);
+                        Check(baby>=0&&g.people[baby].age==0&&g.people[baby].birthday==1&&g.people[baby].work<0,"newborn identity and age");
+                        Check(sim.Family(child).Parent==kin.parent&&sim.Family(child).OtherParent==kin.partner&&
+                            sim.Family(kin.partner).FirstChild==child,"parents in both areas");
+                        Check(sim.Family(kin.parent).Inherited==kin.toSuburb&&sim.Family(kin.partner).Inherited==kin.toCity,"inheritance both directions");
+                        Check(g.HouseholdAt(n,out var h)&&h.Savings==kin.savings&&sim.TryCitizen(kin.partner,out var c)&&
+                            sim.TryHousehold(c,out var central)&&central.Savings==kin.core,"cash conserved across accounts");
+                        Check(sim.Relation(kin.partner,kin.parent).Married&&sim.Relation(kin.parent,kin.partner).Married,"one reciprocal marriage");
+                        if(quote!=0)Check(g.Quote(g.SitePlace(testCell)).Price==quote,"same property quote");
+                    }
+                    VerifyFamily();
+                    Debug.Log($"Metropolis family child {child}, transfers to centre {kin.toCity}, to suburbs {kin.toSuburb}, births {wallet.Milestones.Births}, deaths {wallet.Milestones.Deaths}");
                     var savedHome=g.places[g.SitePlace(testCell)];
                     int before=savedHome.residents;
                     Check(before>1&&wallet.ParisHealth!=null,"next day growth and district health");
@@ -276,18 +393,90 @@ namespace Haven
                     int handovers=Array.FindAll(wallet.ParisPatients,p=>p.clinic!=0).Length;
                     Check(handovers>0,"patients staying overnight");
                     Debug.Log($"Metropolis {handovers} overnight patients, {records} health records");
+                    int tenant=savedHome.first,guest=tenant+1;
+                    Check(g.Conversation(tenant,guest)&&!g.Conversation(tenant,guest),"one conversation bonus per day");
+                    var friendship=g.Relation(tenant,guest);
+                    Check(friendship.Other!=0&&g.Relation(guest,tenant).Score==friendship.Score,"symmetric relationship");
+                    int buyer=0;
+                    while(buyer<g.population&&(!g.HouseholdAt(buyer,out var loan)||!loan.Owner||loan.Savings<1000||loan.Debt<1000))buyer++;
+                    Check(buyer<g.population,"mortgage to inspect");
+                    int buyerId=g.people[buyer].identity;
+                    g.HouseholdAt(buyer,out var prior);
+                    g.Terms(buyer,HousingChoice.Prepay);
+                    buyer=g.PersonById(buyerId);
+                    g.HouseholdAt(buyer,out var paidLoan);
+                    Check(paidLoan.Savings==prior.Savings-1000&&paidLoan.Debt==prior.Debt-1000,"extra principal payment");
+                    int edges=g.BondCount,books=g.market.Households;
+                    // A prepayment refresh reappraises changed neighbourhoods.
+                    // Compare the exact price at capture with the restored price.
+                    quote=g.Quote(g.SitePlace(testCell)).Price;
+                    Check(quote>0,"appraised home before capture");
                     WriteSave(temp,SnapshotNow());
                     var restored=ReadSave(temp);
                     var old=focus;
                     Begin(false,restored);SetSpeed(0);
                     Check(outskirts.SiteCount==2&&Vector3.Distance(old,focus)<1&&ParisWorld.Outside(focus),"reload outside city");
                     g=sim.Region;
+                    VerifyFamily();
                     Check(sim.State.ParisWaste?.Length==pendingWaste,"restore waste balances");
                     Check(sim.State.ParisPatients?.Length==records,"restore patient records");
                     var restoredHome=g.places[g.SitePlace(testCell)];
                     Check(restoredHome.residents==before&&g.people[restoredHome.first].key==tenantKey,"reload stable people");
+                    tenant=restoredHome.first;guest=tenant+1;
+                    var savedTie=g.Relation(tenant,guest);
+                    Debug.Log($"Metropolis saved {edges} restored {g.BondCount} bonds, accounts {books}/{g.market.Households}, chat {friendship.Score}/{savedTie.Score}, days {friendship.Days}/{savedTie.Days}");
+                    Check(edges==g.BondCount,"same bond count on reload");
+                    Check(books==g.market.Households,"same account count on reload");
+                    Check(savedTie.Score==friendship.Score&&savedTie.Days==friendship.Days,"individual friendship on reload");
+                    Check(!g.Conversation(guest,tenant),"conversation guard on reload");
+                    buyer=g.PersonById(buyerId);
+                    Check(g.HouseholdAt(buyer,out var loanAfter)&&loanAfter.Debt==paidLoan.Debt&&
+                        loanAfter.Savings==paidLoan.Savings&&loanAfter.Balance==paidLoan.Balance,"restore capital and monthly budget");
+                    Debug.Log($"Metropolis restored {books} accounts, {edges} bonds, paid loan {loanAfter.Debt}, savings {loanAfter.Savings}, chat {savedTie.Score}");
                     for(int j=0;j<45;j++)yield return null;
                     yield return photo("VincennesReload");
+                    OpenConnection(kin.parent,true);
+                    for(int j=0;j<22;j++)yield return null;
+                    yield return photo("ParisFamily");
+                    residentTab=2;yield return null;
+                    yield return photo("ParisAppraisal");
+                    Debug.Log($"Metropolis verified both estates and family, saved quote {quote} restored {g.Quote(g.SitePlace(testCell)).Price}");
+                    OpenConnection(kin.partner,true);
+                    Check(personId==kin.partner&&lifeProfile==kin.partner&&familyProfile==kin.partner,"open central family");
+                    for(int j=0;j<22;j++)yield return null;
+                    yield return photo("ParisCentralFamily");
+                    OpenConnection(child,true);
+                    Check(followPerson==g.PersonById(child)&&residentTab==3,"follow child back to suburbs");
+                    for(int j=0;j<22;j++)yield return null;
+                    yield return photo("ParisNewborn");
+                    LeaveParisRide();
+                    // Exercise the real month boundary with the same resident
+                    // and an unmodified read-only refresh immediately after it.
+                    if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisLongLife")>=0){
+                        int previousWeddings=g.Weddings;
+                        for(int i=0;i<18;i++){sim.Step();yield return null;}
+                        Check(g.Weddings>previousWeddings,"persistent relationships lead to weddings");
+                        Debug.Log($"Metropolis after 18 more days {g.BondCount} bonds, {g.Weddings} weddings");
+                        int sample=-1;
+                        for(int n=0;n<g.population&&sample<0;n++)
+                            if(g.people[n].identity!=kin.parent&&g.Relations(n,parisFriends)>0&&parisFriends[0].Married)sample=n;
+                        Check(sample>=0,"spouse is first in contacts");
+                        if(sample>=0){
+                            StartParisRide(-1,g.people[sample].trip,sample);
+                            residentTab=1;
+                            for(int frame=0;frame<22;frame++)yield return null;
+                            yield return photo("ParisMarriage");LeaveParisRide();
+                        }
+                        buyer=g.PersonById(buyerId);
+                        g.HouseholdAt(buyer,out loanAfter);
+                    }
+                    wallet.Day=29;sim.Step();
+                    buyer=g.PersonById(buyerId);
+                    Check(g.HouseholdAt(buyer,out var settled)&&settled.AssetHistory!=0&&
+                        settled.PriorAssets==loanAfter.NetAssets&&settled.Debt<loanAfter.Debt,"monthly mortgage settlement");
+                    sim.Refresh();buyer=g.PersonById(buyerId);
+                    Check(g.HouseholdAt(buyer,out var unchanged)&&unchanged.Debt==settled.Debt&&unchanged.Savings==settled.Savings,"refresh cannot bill twice");
+                    Debug.Log($"Metropolis month end debt {settled.Debt}, savings {settled.Savings}");
                 }finally{File.Delete(temp);}
             }
             Debug.Log("Metropolis finished");

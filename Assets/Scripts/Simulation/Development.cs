@@ -21,7 +21,7 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Active, ActivePrefix;
         public int Day;
         public TaxBands Rates;
-        public bool Advance;
+        public bool Advance, Moved;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
         {
@@ -42,11 +42,12 @@ namespace Haven
                 Site site = Sites[p.Id];
                 Network net = Networks[site.Group];
                 Assess(ref t, site, net, p.Id);
+                if(Advance&&t.kind==Kind.Road&&!t.mapped)t.age=math.min(300,t.age+1+math.clamp(t.traffic,0,100)/32);
                 t.jobs = 0; // The employment pass rebooks all retained workers.
 
                 if (Grid.Zoned(t.kind))
                 {
-                    if (!Advance)
+                    if (!Advance || Moved && t.kind==Kind.Homes && p.Residents!=t.people)
                     {
                         p.Level = math.clamp(t.level, 0, t.rules.Levels);
                         p.Age = math.max(0, t.age);
@@ -55,7 +56,7 @@ namespace Haven
                             math.clamp(t.people, 0, t.mapped ? math.max(Catalog.Capacity(t), t.people) : Catalog.Capacity(t)) : 0;
                     }
                     else if (t.mapped && p.Level > 0) p.Age = t.age + 1;
-                    else if (t.build == 0) Develop(ref p, ref t, net);
+                    else if (t.build == 0) Develop(ref p, ref t, net, site.Openings);
 
                     t.level = p.Level;
                     t.age = p.Age;
@@ -65,12 +66,37 @@ namespace Haven
                 }
                 else
                 {
-                    t.age = t.distress = t.people = 0;
+                    if(t.kind!=Kind.Road)t.age=0;
+                    t.distress=t.people=0;
                 }
                 Map[p.Id] = t;
             }
         }
 
+        internal static int LocationValue(Tile t,Site s,out int park,out int health,out int school,out int work,out int utilities){
+            park = t.park ? 6 + s.Park / 8 : 0;
+            health = t.health ? 4 + s.Clinic / 15 : 0;
+            school = t.education ? 4 + s.School / 15 : 0;
+            work = math.max(0, 10 - s.WorkDistance / 2);
+            utilities = (t.power ? 5 : 0) + (t.water ? 4 : 0);
+            return 22 + math.min(15, s.Retail / 8) + (t.connected ? 6 : 0) + park + health + school + work + s.Coast + utilities
+                        - s.Pollution / 2 - s.Traffic / 6;
+        }
+
+        internal struct MoodParts {
+            internal int greenery,care,school,taxes,traffic,jobs,pollution,utilities,design;
+            internal int Total=>76+greenery+care+school+taxes+traffic+jobs+pollution+utilities+design;
+        }
+        internal static MoodParts Contributions(Tile t,Site s,Network net,int rate,int park,int health,int school){
+            return new MoodParts{
+                greenery=park/2,care=health/2,school=school/2,
+                taxes=math.max(0,20-rate)/2-math.max(0,rate-20)*2,traffic=-s.Traffic/7,
+                jobs=t.kind==Kind.Industry?0:-math.clamp(18-30*net.Jobs/math.max(1,net.Population),0,18),
+                pollution=-s.Pollution/(t.kind==Kind.Industry?10:3),
+                utilities=(t.power?0:-24)+(t.water?0:-26)+(t.connected?0:-18),
+                design=4*t.quality+(t.build==0&&(!Grid.Zoned(t.kind)||t.level>0)?t.siteScore.Mood:0)
+            };
+        }
         void Assess(ref Tile t, Site s, Network net, int id)
         {
             t.group = s.Group;
@@ -86,49 +112,41 @@ namespace Haven
             t.power = outage % 100 < net.PowerCoverage;
             t.water = (outage >> 16) % 100 < net.WaterCoverage;
 
-            int park = t.park ? 6 + s.Park / 8 : 0;
-            int health = t.health ? 4 + s.Clinic / 15 : 0;
-            int school = t.education ? 4 + s.School / 15 : 0;
-            int work = math.max(0, 10 - s.WorkDistance / 2);
-            int utilities = (t.power ? 5 : 0) + (t.water ? 4 : 0);
-            int value = 22 + math.min(15, s.Retail / 8) + (t.connected ? 6 : 0) + park + health + school + work + s.Coast + utilities
-                        - s.Pollution / 2 - s.Traffic / 6;
-            int jobPenalty = math.clamp(18 - 30 * net.Jobs / math.max(1, net.Population), 0, 18);
-            int rate=Rates.For(t);
-            int taxPenalty = math.max(0,rate-20)*2 - math.max(0,20-rate)/2;
-            int mood = 76 + park / 2 + school / 2 + health / 2 - taxPenalty - s.Traffic / 7;
+            int value=LocationValue(t,s,out int park,out int health,out int school,out int work,out int utilities);
+            int mood=Contributions(t,s,net,Rates.For(t),park,health,school).Total;
             if (t.kind == Kind.Industry)
             {
                 // Industry values workforce training and freight access over scenic amenities.
                 value = 54 + school + work + utilities + (t.connected ? 6 : 0) - s.Traffic / 7;
-                mood -= s.Pollution / 10;
             }
-            else mood -= jobPenalty + s.Pollution / 3;
-            if (!t.power) mood -= 24;
-            if (!t.water) mood -= 26;
-            if (!t.connected) mood -= 18;
             value += 5 * t.quality;
-            mood += 4 * t.quality;
+            if(t.build==0 && (!Grid.Zoned(t.kind)||t.level>0)){
+                value+=t.siteScore.Value;
+            }
             t.value = math.clamp(value, 0, 100);
             t.mood = math.clamp(mood, 0, 100);
             t.potential = Grid.Zoned(t.kind) ? (t.mapped ? t.level : DensityLimit(t, s.Retail, id)) : 0;
         }
 
-        static int DensityLimit(Tile t, int retail, int id)
+        static int DensityLimit(Tile t,int retail,int id){
+            if(t.district.historic&&t.level>0)return t.level;
+            DensityInputs(t,retail,id,out int activity,out int value);
+            return math.min(t.rules.Levels,math.max(t.level,math.min(activity,value)));
+        }
+        internal static void DensityInputs(Tile t,int retail,int id,out int limit,out int valueLimit)
         {
             // Retail clusters seed centers while purely residential neighborhoods
             // retain their houses. Variation in each lot's suitability breaks up
             // rings of identical heights and leaves gaps between towers.
             uint lot = math.hash(new uint2((uint)id, 109u));
             int activity = retail + (int)(lot % 45) - 22;
-            int limit = activity < 31 ? 1 : activity < 70 ? 2 : activity < 113 ? 3 : 4;
+            limit = activity < 31 ? 1 : activity < 70 ? 2 : activity < 113 ? 3 : 4;
             if (activity >= 136 && (lot >> 16) % 100 < 32) limit = 5;
             if (t.kind == Kind.Industry) limit = t.education ? 5 : 3;
-            int valueLimit = math.clamp(1 + (t.value - 31) / 12, 1, 5);
-            return math.min(t.rules.Levels,math.max(t.level, math.min(limit, valueLimit)));
+            valueLimit = math.clamp(1 + (t.value - 31) / 12, 1, 5);
         }
 
-        void Develop(ref Parcel p, ref Tile t, Network net)
+        void Develop(ref Parcel p, ref Tile t, Network net,int openings)
         {
             p.Age++;
             int demand = net.Demand.For(t);
@@ -139,7 +157,7 @@ namespace Haven
             if (p.Level == 0)
             {
                 p.Distress = 0;
-                if (CitySim.CheckPermit(t, p.Age, net, demand) != Permit.Ready || roll >= demand * 34) return;
+                if (CitySim.CheckPermit(t, p.Age, net, demand, openings) != Permit.Ready || roll >= demand * 34) return;
                 t.level = p.Level = 1;
                 if(t.kind!=Kind.Homes && t.rules.bands!=0)t.income=t.rules.Tier((uint)p.Id);
                 t.build = Catalog.Duration(t);

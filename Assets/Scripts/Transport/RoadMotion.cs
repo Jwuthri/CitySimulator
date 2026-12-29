@@ -126,6 +126,10 @@ namespace Haven
         internal void Position(List<Vector3> path,List<float> meters)
         {
             Sample(path,meters,progress,out var p,out var f);
+            ApplyPosition(p,f);
+        }
+
+        void ApplyPosition(Vector3 p,Vector3 f){
             if(f.sqrMagnitude>.001f)pose.Forward=f;
             if(offset!=0)p+=MappedStreets.Right(pose.Forward)*offset;
             if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
@@ -216,7 +220,7 @@ namespace Haven
                 float room=mark.distance-Nose(pose)-progress;
                 if(room<horizon && committed!=next){
                     var arm=junctions.Arms[mark.arm];
-                    Lamp light=arm.sign==RoadSign.Lights?arm.Light(seconds):Lamp.Green;
+                    Lamp light=arm.sign==RoadSign.Lights?arm.Movement(seconds,mark.left):Lamp.Green;
                     if(arm.sign!=RoadSign.Lights){
                         if(room<.2f && speed<.1f && wait>=1.2f)stoppedAt=next;
                         bool mustStop=arm.sign==RoadSign.Stop && stoppedAt!=next;
@@ -275,21 +279,26 @@ namespace Haven
             if(delta>limit){delta=limit;speed=Min(speed,delta/dt);}
             // Check the full body after steering, especially the outside
             // corner of a truck and the tail of a bus leaving our lane.
+            bool accepted=false;
+            Vector3 center=default,heading=default;
             if(delta>0||offset!=priorOffset){
                 var proposed=pose;
-                Sample(path,meters,progress+delta,out proposed.Position,out proposed.Forward);
+                Sample(path,meters,progress+delta,out center,out heading);
+                proposed.Position=center;proposed.Forward=heading;
                 proposed.Position+=MappedStreets.Right(proposed.Forward)*(offset-3.48f*SmoothStep(0,1,lane));
                 if(index.Closing(pose,proposed,dt,out var hit)){
                     speed=delta=0;offset=priorOffset;
                     reason=hit;
-                }
+                }else accepted=true;
             }
             progress+=delta;
             if(reason==TrafficHold.None&&response>0)reason=pose.Hold;
             pose.Hold=reason;
             pose.Braking=(old>speed+.001f || reason!=TrafficHold.None&&speed<.55f);
             wait=speed<.15f && reason!=TrafficHold.None?wait+dt:0;
-            Position(path,meters);
+            // Reuse the raw centerline, preserving the separate steering and lane offsets.
+            if(accepted)ApplyPosition(center,heading);
+            else Position(path,meters);
         }
     }
 }

@@ -234,18 +234,19 @@ namespace Haven
             if(path.Count==0 || (path[path.Count-1]-p).sqrMagnitude>.0009f)path.Add(p);
         }
 
-        void LanePoints(List<Vector3> path,int tile,int enter,int exit,float start,float end,float lane,bool ridingBike=false,int stream=0)
+        void LanePoints(List<Vector3> path,int tile,int enter,int exit,float start,float end,float lane,bool ridingBike=false,int stream=0,int previousEnter=-1,int nextExit=-1)
         {
             bool mapped=tiles[tile].mapped;
             int steps=(enter^2)==exit?12:enter!=exit||Curves.Curved(tiles[tile])?6:mapped?3:1;
             if(tiles[tile].lanes!=0 || tiles[tile].Median!=0 || lane>4&&CycleTracks.Active(tiles[tile]))steps=Max(steps,6);
+            if(lane<=4&&LaneConnections.JunctionPath(tiles[tile]))steps=tiles[tile].roundabout?28:12;
             if(steps==1&&lane>4){
                 if(Streets.CurbDirection(tiles,tile)==enter)steps=6;
                 else if(Streets.Intersection(Streets.Links(tiles,tile%N,tile/N)))steps=4;
             }
             for(int k=0;k<=steps;k++)
             {
-                Curves.Sample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading,ridingBike,stream);
+                Curves.RouteSample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading,stream,previousEnter,nextExit,ridingBike);
                 if(mapped&&buses.measured!=null){
                     // Mixed or incomplete imports keep their grid connection,
                     // projecting each sample back onto the local pavement.
@@ -277,9 +278,10 @@ namespace Haven
                 int exit=j+1==cells.Count?enter:CommuteDirection(id,cells[j+1]);
                 // Two adjacent linear cells share a port. Long straight runs
                 // need no intermediate waypoints between the junctions.
-                if(j>0&&j+1<cells.Count&&enter==exit&&tiles[id].lanes==0&&!tiles[id].mapped&&!Curves.Curved(tiles[id])
+                if(j>0&&j+1<cells.Count&&enter==exit&&!LaneConnections.JunctionPath(tiles[id])&&tiles[id].lanes==0&&!tiles[id].mapped&&!Curves.Curved(tiles[id])
                     &&tiles[id].Median==0&&(car||!CycleTracks.Active(tiles[id])&&!Streets.Intersection(Streets.Links(tiles,id%N,id/N))&&Streets.CurbDirection(tiles,id)!=enter))continue;
-                LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:CycleTracks.Offset,ridingBike,source*31+target);
+                LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:CycleTracks.Offset,ridingBike,source*31+target,
+                    j>=2?CommuteDirection(cells[j-2],cells[j-1]):enter,j+2<cells.Count?CommuteDirection(cells[j+1],cells[j+2]):exit);
             }
             return true;
         }

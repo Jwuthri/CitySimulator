@@ -31,7 +31,7 @@ namespace Haven
 
         public static WingJourney Street(FloorPlan plan,bool entering,bool lift,int floor=-1,int room=-1)
         {
-            int f=Level(plan,floor),r=Unit(plan,room);
+            int f=Level(plan,floor),r=Unit(plan,f,room);
             var main=plan.ForWing(0);
             return entering?new WingJourney(main,-1,-1,plan,f,r,lift)
                            :new WingJourney(plan,f,r,main,-1,-1,lift);
@@ -40,13 +40,13 @@ namespace Haven
             FloorPlan to,int toFloor,int toRoom,bool lift)
         {
             if(from.Lot!=to.Lot)throw new System.ArgumentException("Indoor transfers must share one site");
-            return new WingJourney(from,Level(from,fromFloor),Unit(from,fromRoom),
-                to,Level(to,toFloor),Unit(to,toRoom),lift);
+            return new WingJourney(from,Level(from,fromFloor),Unit(from,Level(from,fromFloor),fromRoom),
+                to,Level(to,toFloor),Unit(to,Level(to,toFloor),toRoom),lift);
         }
         public static WingJourney Between(FloorPlan from,FloorPlan to,bool lift)=>
             Between(from,-1,-1,to,-1,-1,lift);
         static int Level(FloorPlan p,int n)=>n<0?p.TargetFloor:Clamp(n,0,p.Floors-1);
-        static int Unit(FloorPlan p,int n)=>n<0?p.TargetRoom:Clamp(n,0,p.Rooms.Length-1);
+        static int Unit(FloorPlan p,int floor,int n)=>Clamp(n<0?p.TargetRoom:n,0,p.RoomCount(floor)-1);
 
         WingJourney(FloorPlan a,int af,int ar,FloorPlan b,int bf,int br,bool lift)
         {

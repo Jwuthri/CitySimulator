@@ -16,6 +16,7 @@ namespace Haven
         public int age, distress; // days at this level and accumulated days of serious service failure
         public byte declineCause;
         public int declineSince;
+        [System.NonSerialized] internal SiteScore siteScore;
         public int value, traffic, pollution, mood; // 0..100
         public bool connected, power, water, health, education, park;
         public int group;
@@ -28,11 +29,18 @@ namespace Haven
         public int busMask, riders, metroMask, jobs;
         public bool metroStop;
         public ushort noTurns;
+        [System.NonSerialized] internal int connections;
+        public bool roundabout,adaptiveSignal;
+        public byte protectedLeft,ringSize;
+        public ushort priorControl;
         public ushort junction; // Two bits per approach, plus a switch retaining signs under lights.
+        public byte corridor; // Full surveyed width in metres. Zero retains the original 16 m.
+        public int RoadWidth=>corridor==12||corridor==20?corridor:16;
         public ushort lanes; // Four editable strips in construction order, zero for preset roads.
         [System.NonSerialized] internal int garden;
         [System.NonSerialized] internal ushort gardenCost;
         [System.NonSerialized] internal byte gardenScore;
+        public uint groundPlants; // 4 × 4 planting brush on open land.
         public uint furniture; // Four independent pavement bays on each side.
         // Each operator owns two lane taper bits and one planting exclusion.
         [System.NonSerialized] internal byte metroWorks;
@@ -44,9 +52,12 @@ namespace Haven
         public int lotParent; // zero for a primary address, otherwise address + 1
         public byte lotWidth, lotDepth, west, south, layout, turns, quality;
         [System.NonSerialized] public byte finish; // Wall, trim and roof. Only explicit choices enter the sparse save table.
+        [System.NonSerialized] internal byte departmentCut;
         public byte serviceCut; // Percent withheld. Saves without this field remain fully funded.
         public LotRules rules;
+        public DistrictPlan district;
         public WingPlan wings;
+        public bool retainShell; // surface-only changes on a surveyed building
         [System.NonSerialized] public byte facade;
         public BuildingStyle style{
             get=>new BuildingStyle{finish=finish,bands=facade};

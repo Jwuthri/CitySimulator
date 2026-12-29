@@ -1,0 +1,35 @@
+using UnityEngine;
+using UnityEngine.Rendering;
+namespace Haven
+{
+    public sealed partial class Transit
+    {
+        // One instanced ground pass. No additional light, depth or reflection camera.
+        readonly Matrix4x4[] contacts=new Matrix4x4[384];
+        Material contactInk;
+        Mesh contactQuad;
+        int contactCount;
+        void Contact(in StreetActor a,in Matrix4x4 basis,float sq){
+            if(sq>145*145||contactCount>=contacts.Length||a.Position.y<-.05f||a.Position.y>.47f||
+               !a.Person&&!a.Vehicle||a.AtEntrance)return;
+            float fade=Mathf.Clamp01((21025-sq)/13500);
+            float w=(a.Person?.45f:1.47f)*fade;
+            float d=(a.Bicycle?1.14f:a.Person?.42f:a.Model>=6?3.48f:2.95f)*fade;
+            var m=basis;
+            m.m00*=w;m.m20*=w;m.m02*=d;m.m22*=d;
+            m.m13=Mathf.Max(.102f,a.Position.y+.021f);
+            contacts[contactCount++]=m;
+        }
+        void DrawContacts(Camera camera){
+            if(contactCount==0||!SystemInfo.supportsInstancing)return;
+            if(!contactInk){
+                contactInk=new Material(Resources.Load<Shader>("ContactShade")){enableInstancing=true};
+                contactQuad=new Mesh{name="Street contacts",vertices=new[]{new Vector3(-1,0,-1),new Vector3(1,0,-1),
+                    new Vector3(1,0,1),new Vector3(-1,0,1)},triangles=new[]{0,2,1,0,3,2}};
+            }
+            var draw=new RenderParams(contactInk){camera=camera,shadowCastingMode=ShadowCastingMode.Off,
+                receiveShadows=false,lightProbeUsage=LightProbeUsage.Off,motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};
+            Graphics.RenderMeshInstanced(draw,contactQuad,0,contacts,contactCount);
+        }
+    }
+}

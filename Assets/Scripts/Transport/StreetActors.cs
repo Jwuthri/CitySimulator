@@ -7,6 +7,17 @@ namespace Haven
     internal struct StreetActor
     {
         public StreetKind Kind;
+        public StreetActivity Activity;
+        public string ActivityName=>Activity switch {
+            StreetActivity.Shopping=>"Browsing shops", StreetActivity.Cafe=>"At a café",
+            StreetActivity.Park=>"Park visit", StreetActivity.School=>"School break",
+            StreetActivity.Break=>"Work break",StreetActivity.Balcony=>"On the balcony",
+            StreetActivity.Garden=>"In the courtyard",StreetActivity.Receiving=>"Unloading stock",
+            StreetActivity.Sanitation=>"Collecting waste",StreetActivity.Construction=>"Site duty",
+            StreetActivity.Sweeping=>"Street cleaning",StreetActivity.Visiting=>"Sightseeing",
+            StreetActivity.Running=>"Park exercise",StreetActivity.Conversation=>"Chatting",
+            StreetActivity.WalkingDog=>"Walking the dog",_=>"On foot"
+        };
         public bool Bicycle,Taxi,Ambulance,Outing,Shopping,Returning,GardenSeat,GardenStop;
         public ResponseKind Response;
         public int Incident;
@@ -46,7 +57,7 @@ namespace Haven
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
         public int Portrait{get{int id=ImportedFleet.Select(this);return id>=0?8+id:Model;}}
         public string VehicleName=>Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
-        public string Caption=>Collecting?"Waste collection":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
+        public string Caption=>Activity!=StreetActivity.None?ActivityName:Collecting?"Waste collection":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
             Kind==StreetKind.Parked?"Parked car":VehicleName;
         public static int Look(Citizen c)=>c.Age<18?6:c.Age>=65?7:(int)(Geo.Hash((uint)c.Id)%6);

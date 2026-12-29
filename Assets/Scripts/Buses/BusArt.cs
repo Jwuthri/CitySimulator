@@ -50,9 +50,9 @@ namespace Haven
             }
         }
 
-        public static void Coach(Geo g,int index,int side=1)
+        public static void Coach(Geo g,int index,int side=1,string display=null,Color32? lineColour=null)
         {
-            var route=BusNetwork.Color(index);
+            var route=lineColour??BusNetwork.Color(index);
             bool doubleDeck=Bay.World==8 || Bay.World==4;
             bool ny=Bay.World==7;
             var paint=doubleDeck?C(0xa42321):ny?C(0xd5d8d7):Color32.Lerp(route,Steel,.35f);
@@ -160,7 +160,8 @@ namespace Haven
             for(int j=-1;j<=1;j++)g.Box(0,.882f+j*.077f,-4.254f,1.317f,.032f,.021f,Dark);
             g.Box(-.435f,.527f,-4.235f,.428f,.131f,.039f,Amber);
             g.Box(side*1.216f,1.89f,1.34f,.047f,.52f,.857f,Board);
-            Number(g,index,new Vector3(side*1.249f,1.89f,1.34f),.176f,true);
+            if(display==null)Number(g,index,new Vector3(side*1.249f,1.89f,1.34f),.176f,true);
+            else RouteDisplay(g,display,new Vector3(side*1.249f,1.89f,1.34f),Vector3.forward*side,.8f);
             g.Box(0,.46f,4.215f,2.27f,.16f,.09f,Dark);
             for(int j=0;j<4;j++){
                 var p=new Vector3(-.529f,.89f+j*.045f,4.234f);
@@ -173,9 +174,10 @@ namespace Haven
             g.Box(0,.74f,4.259f,.283f,.036f,.008f,Steel);
             g.Box(0,1.103f,4.236f,2.26f,.046f,.044f,Silver);
             g.Box(0,2.35f,4.19f,1.92f,.52f,.092f,Board);
-            Number(g,index,new Vector3(-.69f,2.35f,4.236f),.176f,false);
+            if(display==null)Number(g,index,new Vector3(-.69f,2.35f,4.236f),.176f,false);
+            else RouteDisplay(g,display,new Vector3(0,2.35f,4.242f),Vector3.left,1.81f);
             // Local +Z faces the viewer, so lettering advances toward -X.
-            string word=ny?"LOCAL":"CITY";
+            string word=display!=null?"":ny?"LOCAL":"CITY";
             for(int i=0;i<word.Length;i++){
                 int glyph=Lot.SignGlyph(word[i]);
                 for(int p=0;p<15;p++){
@@ -187,7 +189,26 @@ namespace Haven
                 }
             }
             g.Box(.69f,2.19f,-4.19f,.58f,.61f,.09f,Board);
-            Number(g,index,new Vector3(.69f,2.19f,-4.24f),.18f,false);
+            if(display==null)Number(g,index,new Vector3(.69f,2.19f,-4.24f),.18f,false);
+            else RouteDisplay(g,display,new Vector3(.69f,2.19f,-4.245f),Vector3.right,.55f);
+        }
+
+        static void RouteDisplay(Geo g,string code,Vector3 center,Vector3 axis,float width){
+            int n=Mathf.Min(code.Length,6);
+            float step=Mathf.Min(.076f,width/Mathf.Max(1,4*n-1));
+            for(int i=0;i<n;i++){
+                char c=char.ToUpperInvariant(code[i]);
+                int bits=c switch{
+                    '0'=>0x7b6f,'1'=>0x2c97,'2'=>0x73e7,'3'=>0x73cf,'4'=>0x5bc9,
+                    '5'=>0x79cf,'6'=>0x79ef,'7'=>0x7249,'8'=>0x7bef,'9'=>0x7bcf,
+                    _=>Lot.SignGlyph(c)
+                };
+                for(int p=0;p<15;p++)if((bits&(1<<(14-p)))!=0){
+                    var a=center+step*(axis*(4*i+p%3-2*n+1)+Vector3.up*(2.5f-p/3));
+                    var x=axis*(step*.88f);var y=Vector3.down*(step*.88f);
+                    g.Quad(a,a+x,a+x+y,a+y,Amber);
+                }
+            }
         }
 
         // Project each half-row onto a clear pane of the opaque coach. The

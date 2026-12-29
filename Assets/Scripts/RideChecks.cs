@@ -189,13 +189,20 @@ namespace Haven
             localTime=(t.aboard+t.arrive)/120;
             yield return null;yield return null;
             var mid=subject;
+            float savedTime=localTime;
             Save(true);FinishSave();
             LoadCity(true);SetSpeed(0);
-            if(mid.Phase!=RidePhase.Riding||!sim.TryCitizen(id,out var again)||
-                !traffic.AtTime(again,localTime,FastRouteRevision,out var restored)||restored.Id!=id||
+            StreetActor restored=default;
+            bool located=sim.TryCitizen(id,out var again)&&traffic.AtTime(again,localTime,FastRouteRevision,out restored);
+            float drift=(mid.Position-restored.Position).magnitude;
+            if(localTime!=savedTime||!located||mid.Id!=id||mid.Phase!=RidePhase.Riding||
+                restored.Id!=id||restored.Phase!=RidePhase.Riding||
                 restored.SeatNumber!=mid.SeatNumber||restored.VehicleIndex!=mid.VehicleIndex||
-                restored.Network!=mid.Network||(mid.Position-restored.Position).sqrMagnitude>.01f){
-                Debug.LogError("Mid-ride seat restore failed");Close();localTime=prev;yield break;
+                restored.Network!=mid.Network||drift>.1f){
+                string Describe(StreetActor a)=>$"rider {a.Id} {a.Phase}, line {a.Network}, vehicle {a.VehicleIndex}, seat {a.SeatNumber} at {a.Position}";
+                Debug.LogError($"Mid-ride seat restore failed for {id} at {savedTime:R} to {localTime:R}. "+
+                    $"{Describe(mid)} to {Describe(restored)}, moved {drift:F3} m");
+                Close();localTime=prev;yield break;
             }
             Meet(restored);FollowStreet();
             yield return Press(W-277,643);

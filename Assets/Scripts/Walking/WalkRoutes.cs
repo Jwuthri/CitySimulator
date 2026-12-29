@@ -341,7 +341,9 @@ namespace Haven
             Vector3 target=center;
             if(t.parcel.Active){
                 var r=t.wings.Entrance(t.parcel.Width,t.parcel.Depth);
-                target=center+Quaternion.Euler(0,t.parcel.yaw,0)*new Vector3(r.center.x,0,Floor((r.yMin-.96f)*2)*.5f);
+                var door=parcels.sites.TryGetValue(lot,out var plot)&&plot.Envelope(t) is BlockEnvelope block
+                    ?new Vector3(block.doorX,0,block.doorZ-.72f):new Vector3(r.center.x,0,Floor((r.yMin-.96f)*2)*.5f);
+                target=center+Quaternion.Euler(0,t.parcel.yaw,0)*door;
                 if(Free(target,target)){
                     entry=new Entrance{lot=lot,street=access,revision=revision,point=target};
                     return target;

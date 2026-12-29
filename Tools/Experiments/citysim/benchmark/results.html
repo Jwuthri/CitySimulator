@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Paris · Rail forecast tests</title>
+  <link rel="icon" href="data:," />
+  <style>
+    /* theme */
+  </style>
+  <header>
+    <div class="frame row">
+      <a class="brand" href="/control"
+        ><span>↗</span> Tidehaven <em>/</em> Control center</a
+      ><a href="/history">Historical test</a><a href="/tours">Household test</a><a href="/activity">Activity lab</a><a href="/line11">Line 11 study</a
+      ><a href="/calibration">Traffic calibration</a>
+    </div>
+  </header>
+  <main class="frame">
+    <div class="hero row">
+      <div class="grow">
+        <small>Île-de-France &nbsp; / &nbsp; Historical validation</small>
+        <h1>Rail forecast tests</h1>
+        <p>Trained on Line 11 · Tested on Line 14 and RER E</p>
+      </div>
+      <div class="tools">
+        <label>Forecast<select id="model"></select></label>
+        <label
+          >Prediction range<select id="level">
+            <option value="80">80%</option>
+            <option value="95">95%</option>
+          </select></label
+        >
+      </div>
+    </div>
+    <section id="overview" aria-live="polite"></section>
+    <nav id="tabs" aria-label="Study views"></nav>
+    <div id="content"></div>
+    <footer>
+      Daily ticket validations on selected November weekdays · 2023 baseline ·
+      Scheduled service in each test year
+    </footer>
+  </main>
+  <script type="application/json" id="data">
+    <!-- run -->
+  </script>
+  <script>
+    /* code */
+  </script>
+</html>

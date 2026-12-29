@@ -38,6 +38,9 @@ namespace Haven
             var people=new CitizenRecord[24];
             for(int i=0;i<people.Length;i++)
                 people[i]=new CitizenRecord{Home=home,Work=work,Id=i+1,BirthDay=-30*360,Health=90,Leisure=70};
+            // Staff the mixed-use shop through the evening commute.
+            people[0].Work=shop;
+            people[0].Career=new Career{Field=Kind.Shops,Schedule=3};
             tiles[home]=new Tile{kind=Kind.Homes,level=4,mapped=true,people=people.Length};
             tiles[work]=new Tile{kind=Kind.Industry,level=5,mapped=true};
             tiles[shop]=new Tile{kind=Kind.Homes,level=4,design=4,mapped=true};

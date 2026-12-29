@@ -4,6 +4,7 @@ using UnityEngine;
 
 namespace Haven
 {
+    internal enum PlantChoice : byte { Auto, Tree, Shrub, Clear }
     public enum SiteUse : byte { Grass, Building, Parking, Paving }
 
     // Two bits per cell. A grid is a plain value in the same lot-local space
@@ -11,6 +12,15 @@ namespace Haven
     [Serializable]
     public struct SiteGrid
     {
+        // Two bits per cell independent of ground use. Snapshots store only
+        // edited grids. Drafts and undo keep their own value copies.
+        [NonSerialized] internal uint4x4 planting;
+        internal PlantChoice At(int x,int z)=>(PlantChoice)((planting[z>>2][z&3]>>(x*2))&3);
+        internal void PlantAt(int x,int z,PlantChoice item){
+            int shift=x*2;
+            uint row=planting[z>>2][z&3];
+            planting[z>>2][z&3]=(row&~(3u<<shift))|((uint)item<<shift);
+        }
         public uint4 rows0,rows1,rows2,rows3;
         public byte floors,parkingAngle;
         public bool Active=>floors!=0;
@@ -18,22 +28,23 @@ namespace Haven
         public SiteUse this[int x,int z]{
             get=>(SiteUse)((Row(z)>>(x*2))&3u);
             set{
+                if(value!=SiteUse.Grass||this[x,z]!=SiteUse.Grass)PlantAt(x,z,PlantChoice.Auto);
                 int shift=x*2;
                 uint v=Row(z)&~(3u<<shift) | ((uint)value<<shift);
                 if(z<4)rows0[z]=v;else if(z<8)rows1[z-4]=v;else if(z<12)rows2[z-8]=v;else rows3[z-12]=v;
             }
         }
-        public bool Same(SiteGrid other)=>floors==other.floors && parkingAngle==other.parkingAngle && rows0.Equals(other.rows0) &&
+        public bool Same(SiteGrid other)=>planting.Equals(other.planting) && floors==other.floors && parkingAngle==other.parkingAngle && rows0.Equals(other.rows0) &&
             rows1.Equals(other.rows1) && rows2.Equals(other.rows2) && rows3.Equals(other.rows3);
         public int Key=>Active?unchecked((int)math.hash(new uint4(math.hash(rows0),math.hash(rows1),
-            math.hash(rows2),math.hash(rows3)))^floors*100003^parkingAngle*239):0;
+            math.hash(rows2),math.hash(rows3)))^(int)math.hash(planting)^floors*100003^parkingAngle*239):0;
         static int Buildings(uint4 group)=>math.csum(math.countbits((group & ~(group>>1)) & 0x55555555u));
         static bool Parking(uint4 rows)=>math.any((~rows & (rows>>1) & 0x55555555u)!=0u);
         public bool HasParking=>Active && (Parking(rows0)||Parking(rows1)||Parking(rows2)||Parking(rows3));
         public int Units=>Active?floors*(Buildings(rows0)+Buildings(rows1)+Buildings(rows2)+Buildings(rows3)):0;
         public bool Is(int x,int z,SiteUse use)=>(uint)x<16 && (uint)z<16 && this[x,z]==use;
         public void ClearUnder(BuildingWing w){
-            for(int z=w.z;z<w.Back;z++)for(int x=w.x;x<w.Right;x++)this[x,z]=SiteUse.Grass;
+            for(int z=w.z;z<w.Back;z++)for(int x=w.x;x<w.Right;x++){this[x,z]=SiteUse.Grass;PlantAt(x,z,PlantChoice.Auto);}
         }
 
         // Match the previous courtyard's garden patches on the first stroke.

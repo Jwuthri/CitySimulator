@@ -19,8 +19,16 @@ namespace Haven
         int gardenVisitors,gardenHere;
         int GardenPrice{
             get{
-                if(priorGarden==null)return (gardenEdit<0?Catalog.Price(gardenTile):0)+garden.price;
+                if(priorGarden==null)return (gardenEdit<0?Catalog.Price(gardenTile)*(garden.traced?garden.UsedLots:gardenBox.Area)/gardenBox.Area:0)+garden.price;
                 int charge=priorGarden.border!=garden.border?garden.perimeter*3:Max(0,garden.perimeter-priorGarden.perimeter)*3;
+                if(garden.traced){
+                    int added=0;
+                    for(int i=0;i<gardenBox.Area;i++){
+                        int id=gardenBox.Cell(i);
+                        if(garden.Includes(id)&&!priorGarden.Includes(id))added++;
+                    }
+                    charge+=Catalog.Price(gardenTile)*added/gardenBox.Area;
+                }
                 for(int i=0;i<garden.cells.Length;i++){
                     int key=garden.Item(i);
                     if(GardenPlan.IsTree(key)&&key==priorGarden.Item(i)){
@@ -32,17 +40,18 @@ namespace Haven
             }
         }
 
-        void StartGarden(Footprint box,int edit){
-            if(!box.Fits||edit>=0&&(box.Address!=edit||tiles[edit].kind!=Kind.Park||tiles[edit].mapped||
+        void StartGarden(Footprint box,int edit,GardenPlan outline=null){
+            if(!box.Fits||edit>=0&&(box.Address!=edit&&tiles[edit].garden==0||tiles[edit].kind!=Kind.Park||tiles[edit].mapped||
                 tiles[edit].build!=0||Catalog.Venue(tiles[edit])||!CanEdit(edit)||view.fair.Has(edit)))return;
             gardenTile=edit<0?new Tile{kind=Kind.Park,level=1,design=9}:tiles[edit];
             gardenTile.design=9;gardenTile.wings=default;gardenTile.rules=default;
-            gardenTile=box.SizeTile(gardenTile,box.Address);
+            gardenTile=box.SizeTile(gardenTile,edit>=0?edit:outline?.address??box.Address);
             priorGarden=Gardens.For(tiles).Get(gardenTile.garden);
             gardenPan=Vector3.zero;gardenEdit=edit;gardenBox=box;
-            garden=priorGarden==null?GardenPlan.Make(box,0,tiles):CopyGarden(priorGarden);
-            if(edit<0&&copiedGarden!=null&&garden.width==copiedGarden.width&&garden.depth==copiedGarden.depth){
-                garden=CopyGarden(copiedGarden);garden.address=box.Address;
+            garden=outline??(priorGarden==null?GardenPlan.Make(box,0,tiles):CopyGarden(priorGarden));
+            if(outline==null&&edit<0&&copiedGarden!=null&&garden.width==copiedGarden.width&&garden.depth==copiedGarden.depth){
+                garden=RelocateGarden(copiedGarden,box);
+                gardenTile=box.SizeTile(gardenTile,garden.address);
             }
             gardenUndo.Clear();gardenHot=-1;gardenStroke=gardenDrag=false;gardenNote=null;
             gardenVisitors=gardenHere=0;
@@ -54,8 +63,14 @@ namespace Haven
             goal=focus=box.Center-Vector3.right*distance*.142f;
             PlaceCamera();RepaintGarden();
         }
+        static GardenPlan RelocateGarden(GardenPlan plan,Footprint box){
+            var copy=CopyGarden(plan);
+            copy.address=plan.traced?box.Cell(0)+plan.address-plan.origin:box.Address;
+            copy.origin=box.Cell(0);
+            return copy;
+        }
         static GardenPlan CopyGarden(GardenPlan plan){
-            var p=new GardenPlan{width=plan.width,depth=plan.depth,address=plan.address,border=plan.border,reversed=(byte[])plan.reversed?.Clone(),cells=(byte[])plan.cells.Clone()};
+            var p=new GardenPlan{origin=plan.origin,traced=plan.traced,width=plan.width,depth=plan.depth,address=plan.address,border=plan.border,reversed=(byte[])plan.reversed?.Clone(),cells=(byte[])plan.cells.Clone()};
             p.Analyse();return p;
         }
         void GardenStep(){
@@ -74,7 +89,8 @@ namespace Haven
             int cost=GardenPrice;
             if(purchase){
                 string error=garden.Error;
-                if(gardenEdit<0)error??=CheckSite(gardenBox);
+                if(garden.traced)error??=ParkClear(garden,gardenEdit);
+                else if(gardenEdit<0)error??=CheckSite(gardenBox);
                 if(cost>wallet.Money)error="Insufficient funds";
                 if(error!=null){gardenNote=error;return;}
             }
@@ -83,7 +99,8 @@ namespace Haven
             if(purchase){
                 garden.Assign(ref gardenTile,Gardens.For(tiles).Add(garden));
                 if(gardenEdit<0)gardenTile.build=Catalog.Duration(gardenTile);
-                ChargeSite(gardenBox,garden.address,gardenTile,cost);
+                if(garden.traced)ChargeOutline(garden,gardenTile,cost);
+                else ChargeSite(gardenBox,garden.address,gardenTile,cost);
                 Notify(gardenEdit<0?"Park commissioned":"Park layout updated");
             }
             garden=null;priorGarden=null;gardenUndo.Clear();
@@ -153,7 +170,7 @@ namespace Haven
             if(Sym(R(x+298,y,34,34),24,"Cancel")){FinishGarden(false);return;}
             Txt(R(x,y+37,326,24),gardenBox.Width*16+" × "+gardenBox.Depth*16+" m    /    "+(garden.active*16).ToString("N0")+" m² landscaped",14,Muted);
             for(int j=0;j<3;j++)if(Button(R(x+j*112,y+74,106,32),j==0?"Garden":j==1?"Plaza":"Paths only")){
-                GardenStep();garden=GardenPlan.Make(gardenBox,j,tiles);gardenNote=null;RepaintGarden();
+                GardenStep();if(garden.traced)garden.SeedTrail(tiles,j);else garden=GardenPlan.Make(gardenBox,j,tiles);gardenNote=null;RepaintGarden();
             }
             y+=123;
             Txt(R(x,y,329,21),"BOUNDARY    /    ENTRANCES STAY OPEN",12,Gold,true);
@@ -176,8 +193,8 @@ namespace Haven
                 if(k>=limit)break;
                 Rect r=R(x+j%3*112,y+j/3*44,106,39);
                 bool active=k==gardenTool;
-                Fill(r,active?Mint:r.Contains(mouseUI)?Line:Soft,7);
-                Txt(r,GardenPlan.Names[k],13,active?Ink:White,true,1);
+                SelectionMark(r,active);
+                Txt(r,GardenPlan.Names[k],13,active?Mint:White,true,1);
                 if(Action(r)){gardenTool=k;gardenFlip=gardenRotate=false;RepaintGarden();}
             }
             y+=137;

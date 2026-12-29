@@ -57,7 +57,7 @@ namespace Haven
         int Cell(Vector2 p)=>Clamp(RoundToInt((p.x-origin.x)/Step),0,width-1)+
             width*Clamp(RoundToInt((p.y-origin.y)/Step),0,depth-1);
         Vector2 At(int i)=>origin+new Vector2(i%width,i/width)*Step;
-        internal LotPaths(Rect bounds,List<Rect> walls,List<Rect> rows,Vector2 source,bool car){
+        internal LotPaths(Rect bounds,List<Rect> walls,List<Rect> rows,Vector2 source,bool car,BlockEnvelope shape=null){
             start=source;origin=bounds.min;
             width=RoundToInt(bounds.width/Step)+1;depth=RoundToInt(bounds.height/Step)+1;
             parent=new int[width*depth];
@@ -70,6 +70,10 @@ namespace Haven
             }
             foreach(var rect in walls)Block(rect,car?1.18f:.37f);
             foreach(var rect in rows)Block(rect,car?1.05f:.12f);
+            if(shape!=null)for(int i=0;i<parent.Length;i++){
+                var point=At(i);
+                if(parent[i]==0&&shape.Hits(point,point,car?1.18f:.37f))parent[i]=-1;
+            }
             root=Cell(source);
             if(parent[root]!=0)return;
             int[] queue=new int[parent.Length];
@@ -133,20 +137,47 @@ namespace Haven
         internal bool driveway;
         internal int noDrive,noWalk;
         internal readonly CurveParcel boundary;
+        internal readonly BlockEnvelope block;
+        internal readonly bool belowStreet;
+        // The lift descends once the car is entirely inside the opening.
+        // Walking routes use the same lower deck, returning to grade at
+        // their final lobby or pavement connection.
+        static ParkingPath BasementPath(ParkingPath path,bool walking){
+            if(path==null)return null;
+            var output=new ParkingPath();
+            var down=Vector3.down*3.25f;
+            if(walking){
+                foreach(var p in path.points)output.Add(p+down);
+                output.Add(path.Last);
+            }else{
+                float stop=Min(10.25f,path.Length*.82f);
+                float d=0;
+                for(int i=0;i<path.points.Count;i++){
+                    var p=path.points[i];
+                    float next=d+(i==0?0:Vector3.Distance(p,path.points[i-1]));
+                    if(d<stop&&next>=stop){
+                        var lift=path.Point(stop);output.Add(lift);output.Add(lift+down);
+                    }
+                    output.Add(next<stop?p:p+down);d=next;
+                }
+            }
+            return output;
+        }
         readonly List<Rect> roofs=new List<Rect>();
         internal bool ClearAbove(Vector3 eye){
             var p=Quaternion.Inverse(Quaternion.Euler(0,yaw,0))*(eye-center);
+            if(block!=null){var v=new Vector2(p.x,p.z);return !block.Solid(v,v,.9f);}
             foreach(var rect in roofs)
                 if(p.x>rect.xMin-.9f && p.x<rect.xMax+.9f && p.z>rect.yMin-.9f && p.z<rect.yMax+.9f)return false;
             return true;
         }
-        internal bool Matches(int street,int angle,Tile t,CurveParcel parcel=null)=>street==front && yaw==angle && plan.Same(t.wings)
+        internal bool Matches(int street,int angle,Tile t,CurveParcel parcel=null)=>block==parcel?.Envelope(t)&&belowStreet==t.district.basement&&street==front && yaw==angle && plan.Same(t.wings)
             && width==t.SiteWidth(angle) && depth==t.SiteDepth(angle)
             && center==Footprint.At(id,t).Center
             && (parcel?.painted==true?boundary==parcel||boundary!=null&&boundary.SameQuote(parcel):boundary==null);
 
-        internal ParkingLot(int lot,Tile t,int street,int angle,CurveParcel parcel=null){
-            id=lot;front=street;yaw=angle;plan=t.wings;
+        internal ParkingLot(int lot,Tile t,int street,int angle,CurveParcel parcel=null,bool entranceOnly=false){
+            id=lot;front=street;yaw=angle;plan=t.wings;belowStreet=t.district.basement;
             boundary=parcel?.painted==true?parcel:null;
             width=t.SiteWidth(angle);
             depth=t.SiteDepth(angle);
@@ -157,6 +188,8 @@ namespace Haven
             // Designed() puts the door jamb 0.51 m in front of the wing.
             // Stop one pedestrian radius outside it, on a safe grid row.
             var door=new Vector2(entry.center.x,Floor((entry.yMin-.96f)*2)*.5f);
+            block=parcel?.Envelope(t);
+            if(block!=null)door=new Vector2(block.doorX,block.doorZ-.72f);
             entrance=World(door);
             var walls=new List<Rect>();
             var rows=new List<Rect>();
@@ -166,6 +199,7 @@ namespace Haven
             roofs.AddRange(walls);
             float doorWidth=Min(4.3f,entry.width*.7f);
             walls.Add(new Rect(entry.center.x-doorWidth*.5f,entry.yMin-.51f,doorWidth,.51f));
+            if(block!=null)walls.Clear();
             var patches=new SitePatches(plan.site,width,depth);
             while(patches.Next(SiteUse.Parking,out var rect)){
                 var p=new ParkingRows(rect,plan.site.parkingAngle);
@@ -186,7 +220,7 @@ namespace Haven
             }
             if(front<0){noDrive=bays.Count;return;}
             var streetLocal=Quaternion.Inverse(q)*(Grid.Pos(front%Grid.N,front/Grid.N)-center);
-            var gate=t.parcel.Active?new Vector2(entry.center.x,-depth/2-7.4f):new Vector2(streetLocal.x,streetLocal.z);
+            var gate=t.parcel.Active?new Vector2(entry.center.x,-depth/2-(parcel?.frontageWidth>0?parcel.frontageWidth*.5f:7.4f)):new Vector2(streetLocal.x,streetLocal.z);
             var bounds=new Rect(-width/2,-depth/2,width,depth);
             int seed=Grid.StyleSeed(id%Grid.N,id/Grid.N);
             float dx=(width-2)/16,dz=(depth-2)/16;
@@ -194,15 +228,20 @@ namespace Haven
                 if(parcel?.Editable(x,z)==false){
                     walls.Add(new Rect((x-8)*dx,(z-8)*dz,dx,dz));continue;
                 }
-                if(plan.site[x,z]!=SiteUse.Grass || plan.Owner(x,z)>=0 ||
-                   !Lot.YardTree(seed,x,z,dx,dz)&&!(t.parcel.Active&&Lot.GardenTree(plan,seed,x,z,dx,dz)))continue;
+                if(block!=null){
+                    if(plan.site.At(x,z)!=PlantChoice.Tree||!block.Plantable(new Vector2((x-7.5f)*dx,(z-7.5f)*dz)))continue;
+                }else if(plan.site[x,z]!=SiteUse.Grass || plan.Owner(x,z)>=0 ||
+                   !Lot.HasTree(plan,seed,x,z,dx,dz,t.parcel.Active))continue;
                 walls.Add(new Rect((x-7.5f)*dx-.17f,(z-7.5f)*dz-.17f,.34f,.34f));
             }
+            if(block?.GardenTree==true)walls.Add(new Rect(block.garden.x-.17f,block.garden.y-.17f,.34f,.34f));
             // The first step alongside a parked car is inside a parking
             // row, outside the ordinary flood field. Check it independently
             // against the same buildings, tree trunks and door jamb.
+            var shell=block;
             int barriers=walls.Count;
             bool StepClear(Vector2 a,Vector2 b){
+                if(shell!=null&&shell.Hits(a,b,.37f))return false;
                 float x0=Min(a.x,b.x)-.37f,x1=Max(a.x,b.x)+.37f;
                 float z0=Min(a.y,b.y)-.37f,z1=Max(a.y,b.y)+.37f;
                 for(int i=0;i<barriers;i++){
@@ -211,7 +250,6 @@ namespace Haven
                 }
                 return true;
             }
-            var foot=new LotPaths(bounds,walls,rows,door,false);
             // The city-wide walk solver stops outside reserved parcels.
             // Join it at the sidewalk and use the lot solver inside the site.
             Rect apron=bounds;
@@ -225,13 +263,18 @@ namespace Haven
                 crossing.x=Clamp(gate.x,bounds.xMin+.6f,bounds.xMax-.6f);
                 if(gate.y<0)apron.yMin-=1.5f;else apron.yMax+=1.5f;
             }
-            var outside=new LotPaths(apron,walls,rows,crossing,false);
+            if(block!=null){
+                apron.yMin=Min(apron.yMin,door.y-.6f);
+                crossing.y=apron.yMin;
+            }
+            var outside=new LotPaths(apron,walls,rows,crossing,false,block);
             var entryPath=outside.Trace(door);
             if(entryPath!=null){
                 fromStreet=new ParkingPath();
                 for(int j=entryPath.Count-1;j>=0;j--)fromStreet.Add(World(entryPath[j]));
             }
-            if(bays.Count==0)return;
+            if(entranceOnly||bays.Count==0)return;
+            var foot=new LotPaths(block!=null?apron:bounds,walls,rows,door,false,block);
             // Walkers can cross the lawn. Vehicles need a paved driveway,
             // an aisle or a direct connection to the street.
             for(int z=0;z<16;z++)for(int x=0;x<16;x++)
@@ -248,7 +291,7 @@ namespace Haven
                 gate.y-=Sign(gate.y)*2.3f;
                 gate.x=Clamp(gate.x,bounds.xMin,bounds.xMax);
             }
-            var lane=new LotPaths(bounds,walls,rows,gate,true);
+            var lane=new LotPaths(bounds,walls,rows,gate,true,block);
             driveway=lane.Enters(width,depth);
             foreach(var bay in bays){
                 var pos=bay.local;var nose=bay.nose;
@@ -290,6 +333,12 @@ namespace Haven
                     return best;
                 }
                 bay.walk=Footpath(foot);bay.toStreet=Footpath(outside);
+                if(belowStreet){
+                    bay.position-=Vector3.up*3.25f;
+                    bay.drive=BasementPath(bay.drive,false);
+                    bay.walk=BasementPath(bay.walk,true);
+                    bay.toStreet=BasementPath(bay.toStreet,true);
+                }
                 if(bay.Accessible)usable++;else noWalk++;
             }
         }

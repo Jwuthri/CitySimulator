@@ -41,6 +41,7 @@ namespace Haven
             internal int lod,version;
         }
         internal int Loaded=>resident.Count;
+        internal bool Surveyed(Vector3 point)=>!Outside(point)||index.ContainsKey(Section(point));
         internal ParisWorld(CitySim owner){
             source=RealRegion.Current;
             sim=owner;region=owner.Region;

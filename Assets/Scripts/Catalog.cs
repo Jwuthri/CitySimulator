@@ -11,7 +11,7 @@ namespace Haven
         public static int LastDesign(Kind k)=>k==Kind.Road?OneWay:k==Kind.Homes?6:k==Kind.Park?10:k==Kind.Waste?4:
             k==Kind.Offices || k>=Kind.Shops&&k<=Kind.Clinic?5:3;
         public static bool Depot(Tile t)=>t.kind==Kind.Parking&&t.lotParent==0&&t.design==3;
-        public static int DepotSlots(Tile t)=>Depot(t)?t.Area*4:0;
+        public static int DepotSlots(Tile t)=>!Depot(t)?0:t.parcel.Active?new DepotYard(t).count:t.Area*4;
         public static bool Business(Kind k)=>k==Kind.Shops||k==Kind.Industry||k==Kind.Offices;
         // Preserve the two office model IDs already present on older commercial lots.
         public static bool Office(Tile t)=>t.kind==Kind.Offices || t.kind==Kind.Shops&&(t.design==2||t.design==5);
@@ -54,7 +54,7 @@ namespace Haven
             int load=t.people+(Mixed(t)?t.jobs:0);
             return t.kind==Kind.Industry && service!=Kind.Police?2*load:load;
         }
-        public static int Funding(Tile t)=>t.serviceCut>=100?0:100-t.serviceCut;
+        public static int Funding(Tile t)=>Unity.Mathematics.math.max(0,100-Unity.Mathematics.math.max((int)t.serviceCut,t.departmentCut));
         // Even the smallest clinic gains a whole room with each expansion.
         public static int Rooms(Tile t){
             if(t.parcel.Active)return ServiceScale(t,t.design==1?2:t.design==3?10:t.design==4?3:t.design==5?14:5);
@@ -77,7 +77,7 @@ namespace Haven
             if(Venue(t))return ServiceScale(t,t.design==4?10:t.design==7?14:7);
             if(Civic(t))return (Posts(t)*Funding(t)+99)/100;
             if(t.level<=0)return 0;
-            if(Mixed(t))return Space(t,Scale(t,5+t.level));
+            if(Mixed(t))return Space(t,Scale(t,5+t.level))*DistrictPlan.BusinessFloors(t);
             return Business(t.kind)?Capacity(t):0;
         }
         public static int FilledJobs(Tile t)=>Mixed(t)||Civic(t)?t.jobs:Business(t.kind)?t.people:0;
@@ -100,7 +100,7 @@ namespace Haven
                 Unity.Mathematics.math.max(t.quality,units*t.quality/4);
         }
         public static int Price(Tile t){
-            if(Depot(t))return 780+t.Area*180;
+            if(Depot(t))return 780+(t.parcel.Active?(t.parcel.area+255)/256:t.Area)*180;
             if(t.kind==Kind.Parking)return t.Area*(t.decks==1?320:850*t.decks);
             int price=t.parcel.Active?ParcelScale(BasePrice(t),t.parcel.area):Scale(t,BasePrice(t));
             if(t.parcel.Active&&ServiceSite(t.kind))
@@ -109,7 +109,7 @@ namespace Haven
         }
         static int BasePrice(Tile t)
         {
-            if(t.kind==Kind.Road)return t.lanes==0?RoadCost(t.design):LaneLayout.Price(t.lanes);
+            if(t.kind==Kind.Road)return t.lanes==0?RoadCost(t.design):LaneLayout.Price(t.lanes)*t.RoadWidth/16;
             if(Venue(t))return VenueCost(t.design);
             int basePrice=CitySim.Price(t.kind);
             if(Grid.Zoned(t.kind)){
@@ -176,8 +176,8 @@ namespace Haven
         }
         public static int FullUpkeep(Tile t)
         {
-            if(t.kind==Kind.Road)return t.lanes!=0?LaneLayout.Upkeep(t.lanes):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
-            if(Depot(t))return 45+t.Area*12;
+            if(t.kind==Kind.Road)return t.lanes!=0?LaneLayout.Upkeep(t.lanes)+(t.corridor==20?1:0):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
+            if(Depot(t))return 45+(t.parcel.Active?(t.parcel.area+255)/256:t.Area)*12;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(t.garden!=0)return 2+t.gardenCost;
             if(Venue(t))return ServiceScale(t,VenueCost(t.design)/20);

@@ -28,6 +28,7 @@ namespace Haven
     internal sealed partial class CurveParcel
     {
         public int address,street,a,c,b,side,from,to,depth;
+        public byte frontageWidth;
         public Vector2Int[] ring;
         [NonSerialized] internal ParcelFit fit;
         [NonSerialized] internal readonly List<int> cells=new();
@@ -43,7 +44,7 @@ namespace Haven
         }
         // Every strip is convex (checked below). Separating axes permit a
         // common boundary of any length, but never a positive-area overlap.
-        readonly struct Strip
+        internal readonly struct Strip
         {
             readonly Vector2Int p,q,r,s;
             internal Strip(Vector2Int p,Vector2Int q,Vector2Int r,Vector2Int s){
@@ -73,7 +74,7 @@ namespace Haven
             }
             return new Strip(ring[i],ring[i+1],ring[ring.Length-i-2],ring[ring.Length-i-1]);
         }
-        bool Intersects(in Strip t){
+        internal bool Intersects(in Strip t){
             for(int i=0;i<Pieces;i++)if(Band(i).Overlaps(t))return true;
             return false;
         }

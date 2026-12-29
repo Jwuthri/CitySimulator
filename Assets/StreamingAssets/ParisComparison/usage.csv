@@ -1,0 +1,7 @@
+model,uncached_input,cached_input,output,rate_input,rate_cached,rate_output
+Astra,60987,1279521,13404,8,0.4,40
+Sol,36746,424210,20755,2,0.1,10
+Luna,28000,267640,9943,0.1,0.01,0.5
+Opus,8164,0,34721,4,0,20
+Sonnet,8170,0,31371,2,0,10
+Haiku,8166,0,31028,0.1,0,0.5

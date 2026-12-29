@@ -19,7 +19,7 @@ namespace Haven
             Txt(R(35,101,472,29),RegionCode(parisPage)+"    /    "+ParisShort(h.name,34),20,White,true);
             string call=visit.ordinal==t.calls.Length-1?"Arrives "+ClockText(visit.call.arr/60):"Departs "+ClockText(visit.call.dep/60);
             Txt(R(35,134,482,25),call+$"    ·    {visit.Board} boarding    ·    {visit.Exit} leaving",15,Mint,true);
-            if(Button(R(edge-192,95,174,37),"‹   Regional map",true))showDistrict=false;
+            if(Button(R(edge-192,95,174,37),"‹   Regional map"))showDistrict=false;
             if(Button(R(edge-192,141,174,37),nearPlatform?"District view":"Platform view"))nearPlatform=!nearPlatform;
             Card(R(18,H-76,edge-36,58));
             Txt(R(35,H-68,edge-255,41),"Station model    /    "+ParisShort(g.hubs[t.calls[0].hub].name,26)+"   →   "+
@@ -98,7 +98,7 @@ namespace Haven
             var stops=g.lines[parisPage].stops;
             int k=stops.IndexOf(hubId);
             Txt(R(x,y,130,26),$"STOP   {k+1} / {stops.Count}",13,Mint,true);
-            if(Button(R(x+133,y,133,31),"Visit in 3D",true)){TravelTo(hubId);return;}
+            if(PrimaryButton(R(x+133,y,133,31),"Visit in 3D")){TravelTo(hubId);return;}
             if(Button(R(x+277,y,37,31),"‹")){SelectDistrict(stops[(k+stops.Count-1)%stops.Count],true);return;}
             if(Button(R(x+322,y,37,31),"›")){SelectDistrict(stops[(k+1)%stops.Count],true);return;}
             Txt(R(x,y+36,360,34),ParisShort(h.name,29),21,White,true);
@@ -106,7 +106,7 @@ namespace Haven
             Txt(R(x,y+98,360,24),$"{h.homes:N0} residents    /    {h.jobs:N0} jobs in catchment",14,Muted);
             y+=136;
             if(h.city){
-                if(h.tile>=0&&Button(R(x,y,360,36),"Visit in Paris",true)){
+                if(h.tile>=0&&PrimaryButton(R(x,y,360,36),"Visit in Paris")){
                     regionShown=false;GoToLot(h.tile,132);return;
                 }
                 if(h.tile<0)Txt(R(x,y,360,36),"Regional terminal",15,Gold,true);
@@ -152,7 +152,7 @@ namespace Haven
                 var leg=upcoming[i];
                 int t=ParisRegion.ServiceTime(g.Start(leg));
                 var row=R(x,y,360,34);
-                Fill(row,row.Contains(mouseUI)?Soft:Solid(0x1c2933),5);
+                ListRow(row);
                 Txt(R(x+8,y,77,34),ClockText(t/60)+(t+(t<now?86400:0)>=(now/86400+1)*86400?" +1":""),14,Mint,true);
                 Txt(R(x+87,y,214,34),ParisShort(g.hubs[g.Destination(leg)].name,25),14,White,true);
                 Txt(R(x+299,y,53,34),g.trains[leg.train].calls[leg.from].load+"  ›",14,Gold,true,2);
@@ -167,7 +167,7 @@ namespace Haven
             int at=t.At(now);
             int j=at>=0?at:0;
             if(Button(R(x,y,138,34),"‹   Station")){SelectDistrict(hubId,false);return;}
-            if(Button(R(x+241,y,119,34),"3D train",true)){StartParisRide(express);return;}
+            if(PrimaryButton(R(x+241,y,119,34),"3D train")){StartParisRide(express);return;}
             if(at>=0&&Button(R(x+146,y,87,34),"Track",regionTrack)){
                 regionTrack=!regionTrack;
                 if(regionTrack)atlasScale=Max(.065f,atlasScale);
@@ -197,7 +197,7 @@ namespace Haven
             int id=rider.trip;
             var b=g.bookings[id];
             Txt(R(x,y,146,29),ParisShort(rider.Name,15),16,White,true);
-            if(Button(R(x+148,y,115,31),"Follow in 3D",true)){StartParisRide(express,id,person);return;}
+            if(PrimaryButton(R(x+148,y,115,31),"Follow in 3D")){StartParisRide(express,id,person);return;}
             float moment=ParisRegion.Today(rider,now);
             string phase=moment<rider.leave||moment>=rider.finish?"At home":
                 moment<rider.arrive?"To work":moment<rider.back?"At work":"Going home";
@@ -211,7 +211,7 @@ namespace Haven
                     Txt(R(x,y,360,24),(i==0?"OUTBOUND    /    ":"RETURN    /    ")+ParisShort(g.hubs[g.Origin(l)].name,31),12,Muted,true);y+=25;
                 }
                 var row=R(x,y,360,35);
-                Fill(row,l.train==express?Selected:Soft,5);
+                ListRow(row,l.train==express);
                 Txt(R(x+8,y,55,35),RegionCode(g.trains[l.train].line),14,Mint,true);
                 Txt(R(x+65,y,111,35),ClockText(g.Start(l)/60)+" – "+ClockText(g.End(l)/60),13,White,true);
                 Txt(R(x+181,y,172,35),ParisShort(g.hubs[g.Destination(l)].name,21),13,White);
