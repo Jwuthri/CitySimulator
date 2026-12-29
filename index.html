@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c1e1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c1e1e'/%3E%3Cpath d='M2 23h28M6 21V11h6v10m3 0V4h6v17m3 0v-7h4v7M3 27q4-2 7 0t6 0t6 0t7 0' fill='none' stroke='%2398dfc6' stroke-width='1.8'/%3E%3C/svg%3E">
+<title>Tidehaven · Port Azure review</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#98dfc6;--gold:#e6c78e;--dim:#bdd0c9;--line:#324b49}
+body{margin:0;background:#0c1e1e;color:#f7f6ef;font:15px/1.45 system-ui}
+main{width:min(94vw,1420px);margin:0 auto 3em}
+header,nav,section,footer,.switch{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:20px 0 13px;border-bottom:1px solid var(--line)}
+header b{display:flex;gap:11px;align-items:center;font-weight:650;font-size:18px}
+svg{width:29px;stroke:var(--gold);stroke-width:1.8;fill:none}
+small{font-size:11px;font-weight:650;color:var(--gold);text-transform:uppercase;letter-spacing:.17em}
+nav{gap:3px;width:100%;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;padding:5px 4px;scrollbar-width:thin}
+nav button{white-space:nowrap}
+.switch{max-width:100%}
+nav,button,select{font:inherit}
+button,select{color:var(--dim);cursor:pointer;border:none;border-radius:7px;padding:9px 13px;background:transparent}
+button:hover{background:#203c39;color:white}
+button[aria-pressed=true]{color:#102c29;background:var(--mint);font-weight:600}
+select{border:1px solid #4a6966;background:#112e2c;max-width:100%}
+button:focus-visible,select:focus-visible,.frame:focus-within{outline:3px solid var(--gold);outline-offset:4px}
+section{margin:21px 0 14px}
+h1{margin:0;font:400 clamp(26px,2.6vw,38px)/1.2 Georgia,serif}
+p{color:var(--dim);margin:6px 0 0;max-width:70ch}
+.frame{position:relative;background:#152e2e;aspect-ratio:5/3;overflow:hidden;max-height:74vh;margin:auto;border-radius:9px;--cut:38%;isolation:isolate}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#under{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#marker{position:absolute;inset:0 auto 0 var(--cut);width:2px;background:white;box-shadow:0 0 10px #132f32}
+#marker b{position:absolute;display:grid;place-items:center;background:#0c2627;border:2px solid #fbf7ed;color:white;font-size:18px;width:44px;height:44px;border-radius:100%;top:50%;transform:translate(-50%,-50%)}
+#split{opacity:0;cursor:ew-resize;position:absolute;inset:0;margin:0;width:100%;height:100%;touch-action:pan-y}
+#left,#right{position:absolute;top:14px;padding:6px 11px;background:#092321e8;border-radius:6px;color:white;font-size:13px;pointer-events:none}
+#left{left:15px}#right{right:15px}
+footer{margin-top:14px;font-size:14px;color:var(--dim)}
+footer a{color:var(--mint);text-underline-offset:4px}
+#error{padding:28px;text-align:center;color:var(--gold)}
+[hidden]{display:none!important}
+@media(min-width:801px){.frame{width:min(100%,123.333vh)}}
+@media(max-width:800px){main{width:95vw}header,section{gap:14px}nav{justify-content:flex-start}button,select{padding:7px 9px}p{font-size:14px}#left,#right{top:6px;font-size:10px}}
+</style>
+<main>
+  <header>
+    <b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 23h28M6 21V11h6v10m3 0V4h6v17m3 0v-7h4v7M3 27q4-2 7 0t6 0t6 0t7 0"/></svg>Tidehaven <small>City review</small></b>
+    <nav id="groups" aria-label="Scene groups"></nav>
+  </header>
+  <section>
+    <div aria-live="polite"><h1 id="heading"></h1><p id="description"></p></div>
+    <div class="switch">
+      <select id="scene" aria-label="Choose a capture"></select>
+      <button id="compare" aria-pressed="true">Split view</button>
+    </div>
+  </section>
+  <div class="frame" id="frame">
+    <img id="current" alt="">
+    <img id="under" hidden alt="Original Port Azure buildings and lighting">
+    <div id="marker"><b>↔</b></div>
+    <div id="left">Original</div><div id="right"></div>
+    <input type="range" min="0" max="100" value="38" id="split" aria-label="Reveal the original street on the left">
+    <p id="error" hidden>Capture unavailable. Choose another scene or reload this page.</p>
+  </div>
+  <footer>
+    <span id="hint"></span>
+    <a href="#" id="full" target="_blank" rel="noopener">Open full resolution ↗</a>
+  </footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const capture=key=>"./captures/"+key+".jpg"
+const sections={
+  "Explore":[
+    ["ExploreWalk","Walk the streets of Port Azure","Walking tour","Start near a street. Move with WASD and look around with a right drag. Esc restores the map and its previous speed."],
+    ["ExploreBrick","Try a new finish on the same block","Quayside brick","Drag the divider to compare the original block and a brick finish. Protected buildings and hand-painted façades keep their own materials.","ExploreOriginal"],
+    ["ExploreOriginal","Browse local architecture styles","Local styles","Preview a style directly on eligible buildings. Select City originals to remove the pack."],
+    ["ExploreCurve","Lay out a curved street","Street lesson","Place a start, bend and end. The lesson retires when the street is built."],
+    ["ExploreBoundary","Trace a public garden","Park lesson","Mark the corners or drag a boundary, then enter the designer to plan paths and entrances."],
+    ["ExploreLessons","Replay a lesson","Guided lessons","Repeat a task on the map, or turn the tips off. Starting another city keeps your preferences."],
+    ["ExploreKeys","Choose your own controls","Shortcuts","Assigning a key in use swaps two commands. Here the curved street and bus keys have traded places."],
+    ["ExploreAudio","Balance city sounds","Audio","Adjust ambience, construction and interface sounds independently. The player appears when local recordings are available."],
+    ["ExploreSaved","Find the latest save","City menu","The city menu shows when the current branch was last saved."],
+    ["ExploreGuard","Keep unsaved changes","Exit warning","Cancel to keep working, save before leaving or explicitly discard changes."]
+  ],
+  "Connections":[
+    ["ConnectionsPath","Walk from a bus stop through a plaza","Promenade","The path follows paving between the two street gates. Closing either gate sends pedestrians around the block."],
+    ["ConnectionsWalk","Set width, railings and bench spacing","Benches and fencing","A 3.4 m path crosses open lots. The iron railing follows one edge, with a bench every 8 m on the other."],
+    ["ConnectionsGates","Control entrances and protect a planting layout","Garden gates","Green dots mark public gates. The gold dot is a pinned item that survived the reroll."],
+    ["ConnectionsPark","Read a week of visits and returns","Park benefit","The design score stays with the plan. Recent use, reachable homes, seating and season adjust the benefit."],
+    ["ConnectionsBlocked","Find a blocked entrance","Matching park","The same planting and paving score 90. This park reaches no homes, so its benefit has fallen to 40 after a week."],
+    ["ConnectionsFlood","Divert a bus around a flooded street","Storm","A timed spring closed a road at 28 cm. The surface water panel measures how much entered, drained and remains."],
+    ["ConnectionsWaiting","Find the reason for a missed school place","Waiting for school","The closest school lost its operating budget. Other schools are beyond this home’s catchment."],
+    ["ConnectionsTeacher","Fill a funded teaching post","Teacher vacancy","Funding is restored but no teacher has joined. With no jobseekers available, a transfer can fill the post."],
+    ["ConnectionsAssigned","Restore funding and fill a teaching post","Enrollment","The same child now has a place. The mint line links the home to the school that accepted the pupil."],
+    ["ConnectionsGrid","Check shared generation and demand","Utility network","Each local supplier has a share of district output. The inspector shows remaining capacity."],
+    ["ConnectionsWaste","Balance daily pickups against the backlog","Waste rounds","Each load holds up to 60 units. The ledger counts a collection once even while the camera follows a truck."],
+    ["ConnectionsPlant","Inspect water and gas equipment","Plant machinery","The treatment rotors and gas stack respond to plant operation."],
+    ["ConnectionsFire","Inspect the engine bays","Fire station","The fire station has glazed bay doors, protective posts and lighting over the exits."],
+    ["Bicycles","Check both riders across the pedal cycle","Bicycles","The same rigs carry the riders through all 24 crank positions."],
+    ["ImportedFleet","Compare the 13 additional vehicles","Vehicle scale","The front axles steer separately. The bus and refuse truck have wheels embedded in their source meshes."],
+    ["ConnectionsNight","Compare the same windows by day and night","Street lighting","Use the split view to compare the glazing and the light behind it without moving the camera.","ConnectionsDay"],
+    ["ConnectionsFar","Zoom out across the same block","Distant lighting","Window detail fades with distance and viewing angle."]
+  ],
+  "Decisions":[
+    ["DecisionsBudget","Compare the budget with population","Monthly trends","The gold cursor selects one month in both charts. The ledger shows operating cash, debt service and transfers into the reserve."],
+    ["DecisionsCodes","Save a neighborhood code","Zoning codes","Harbour court combines a housing layout with a four to seven floor requirement. Eastbank is an independent copy."],
+    ["DecisionsBlock","Measure a whole residential block","Straight frontage","The card totals opening floor area, homes and jobs across the proposed lots. A bay only counts as usable if the driveway reaches it."],
+    ["DecisionsCurve","Fit the same code to a bend","Curved frontage","The street edge and depth of each parcel determine the buildable footprint. Compare the figures with the straight block."],
+    ["DecisionsWidth","Widen a local street before zoning","Road widths","The lane designer prices a 20 m boulevard and shows the change to monthly upkeep before construction."],
+    ["DecisionsConflict","Protect existing frontages","Widening conflicts","Each outlined property overlaps the proposed boulevard. The old curb, funds and entrance locations stay in place."],
+    ["DecisionsSignals","Protect a left turn","Signal timing","A separate green precedes the through movement. Queue timing can move up to three seconds between the two axes."],
+    ["DecisionsHandles","Connect lanes on the road","Lane handles","Choose a gold incoming lane and a mint outgoing lane. The connecting line follows the vehicle path."],
+    ["DecisionsRing","Measure a school bus on the ring","Coach clearance","The rectangles trace a full-size bus. Clearance measures the closest point on the body to the raised island."],
+    ["DecisionsCircle","Inspect the finished roundabout","Built roundabout","The paved apron gives a long vehicle room around the raised center. The original signal and lane plan survive the conversion."],
+    ["DecisionsRoute","Insert a stop into a running line","Route draft","The gold route previews the proposed loop. Check transfers, trips needing a new stop, fleet demand and retained fares before applying."],
+    ["DecisionsFares","Compare line finances","Bus accounts","The ticket, actual fleet, receipts, cost and balance update when service changes. Open Observations to compare measured performance."]
+  ],
+  "Survey":[
+    ["SurveyCards","Compare two shops","Pinned cards","Pin one address and select the other. Activity compares staffing, customers and goods delivered."],
+    ["SurveyAccess","Which shop is closer to transit?","Transit access","The distance runs directly from the building to a scheduled stop. Choose the stop to open its line."],
+    ["SurveyJobs","Where people work","Employment","The height above each roof shows the share of working adults or filled positions. The top of a full column is 36 metres above its base."],
+    ["SurveySchool","A staffed school","Education","The column measures school staffing. Ground colors show whether a home lies within reach."],
+    ["SurveyNoise","Noise around the park","Noise","The field interpolates exposure at sampled homes. The lot inspector gives the local value."],
+    ["SurveyAir","Air quality along the coast","Pollution","The legend counts measurements used in the field. Empty areas beyond their reach stay uncolored."],
+    ["SurveyFlow","Moving through the junction","Traffic","Direction and speed come from local drivers. The street color describes congestion."],
+    ["SurveyArrows","Reduced motion","Static arrows","With Motion off, the map shows one fixed arrow for each sampled approach."],
+    ["SurveySupply","Supply and funded work","Supply","Select a sector to see current vacancies, capacity in construction and the market target before taxes."],
+    ["SurveyNews","One story near the city name","Story","Select the story to follow the affected sites. The close button mutes the topic for seven city days."],
+    ["SurveyHistory","Check a fire station after opening","Alert history","Of twelve tracked sites, eleven regained coverage and one changed use or demand."],
+    ["SurveyDusk","The last shift","Shop at dusk","The entrance and its sign stay aligned as the light changes. Compare the same storefront earlier in the day.","SurveyRetail"],
+    ["SurveyNight","After the shop closes","Shop at night","The shutters close and the shop loses its pool of light. Compare the same camera in daylight.","SurveyRetail"],
+    ["CurveDusk","Shopfronts on a bend","Bend at dusk","Open shopfronts follow the curb. The upper floors and garage clearances retain the measured block shape.","CurveShops"],
+    ["CurveClosed","The same bend after hours","Bend at night","The closed shops are dark. Street lamps and the approaching car still illuminate the road.","CurveShops"],
+    ["SurveyHomes","Windows after dark","Apartments","Occupied homes, communal entrances and street lights on a multi-lot block."]
+  ],
+  "Collection":[
+    ["ParisLines","Paris Métro","Line 1","Choose a line or select an entrance. Stops outside the playable area appear in grey."],
+    ["ParisRER","Crossing the Seine","RER C","The RER shares the passenger simulation with local transit. The city boundary limits the active sections."],
+    ["ParisTER","Paris Austerlitz","TER","The departures board repeats one weekday from the SNCF timetable. The trains at the platforms are scenic."],
+    ["Bicycles","At street level","Cyclists","Three crank positions with the same riding rigs used in the city."],
+    ["ImportedFleet","Additional vehicles","Fleet inspection","Thirteen vehicle models from the supplied library, displayed together for comparison."],
+    ["ResponseRow","Public services","Station yards","Police and recycling buildings from the supplied kit sit beside the original fire station."],
+    ["CivicRow","School street","Civic buildings","The test block pairs a small clinic and a neighbourhood school with a larger hospital. The entrances line up with the same street."],
+    ["CampusRow","Campus and hospital","Large sites","The larger school has a glazed stair hall, clock and solar roof. A helicopter pad crowns the hospital."],
+    ["TowerRow","Three tower profiles","Skyline","The office towers have different crowns, fins and window rhythms. The apartment roofs have planted terraces."],
+    ["TowerTops","Above the offices","Roof details","The roof equipment sits above the last occupied floor. It adds no residents or jobs."],
+    ["FleetRow","Eight street vehicles","Fleet","A staged line-up of the models used for traffic and parking."],
+    ["FleetDetail","At work","Vehicle detail","The estate car carries a touring case. The van has a ladder rack and the truck has a refrigeration unit."]
+  ],
+  "Compare":[
+    ["AzureStreet","Port Azure","Both changes","Drag the divider across the corner apartment. The street, camera and daylight hour are fixed."],
+    ["LightStreet","Daylight","Lighting only","Original models with the new sun angle, grade, atmospheric haze and glass response."],
+    ["GeometryStreet","Architecture","Buildings only","New façades, window bays and rooftop details under the original daylight."]
+  ],
+  "City controls":[
+    ["AzureBar","Port Azure","City bar","Four demand dials sit alongside the clock, budget, projects and building tools."],
+    ["AzureDemand","Demand by group","Demand","Choose a market to start zoning, or select power or water to see coverage."],
+    ["AzureTransit","Transit lines","Transit","Select a route to open its controls. Stops, queues and regular riders have separate columns."],
+    ["AzureAlerts","Building alerts","Alerts","A pin links to the address, a measured problem and the relevant service."],
+    ["AzureSummary","Building summary","Summary","Review occupancy, service access and the next condition for growth."],
+    ["AzureArchitecture","Style editor","Architecture","The preview combines clay brick, slate trim, ribbon windows and a roof garden."]
+  ],
+  "Street level":[
+    ["AzureGardenHome","Garden house","Garden house","Modular entrances, balconies, hedges and pitched roofs on a low-rise home in Port Azure."],
+    ["AzureMarket","Waterfront café","Shops","A recessed entrance sits between striped awnings. The path to the door stays clear."],
+    ["AzureWorks","Loading bays","Industry","Roller doors, bollards, roof equipment and tall chimneys identify the industrial frontage."],
+    ["AzureStreet","Morning light","10:30","The corner block in daylight."],
+    ["AzureDusk","Long shadows","17:30","A lower sun brings out the depth of window frames and balcony rails."],
+    ["AzureEvening","Evening","20:30","Residential windows reach their evening peak."],
+    ["AzureNight","After hours","22:00","Stores and offices begin to dim while the street lamps stay on."]
+  ],
+  "Frontage":[
+    ["AzureWaterfrontPlan","Port Azure","Waterfront plan","Seven lots along the southwest waterfront. Each mint boundary follows the sidewalk. Gold marks indicate the entrances."],
+    ["AzureWaterfront","Port Azure","Waterfront homes","The same sites after 24 simulated days. Straight walls fit inside the curved boundaries."],
+    ["CurveDiagonal","Inside the bend","Tight curve","Lot depth varies to preserve a buildable area as the rear boundary narrows."],
+    ["AzureFrontage","New Haven","Straight road","Four 2 × 2 sites are priced together. Solid outlines show the land included in the purchase."],
+    ["AzureBend","Following a bend","Curved road","The outside of the bend fits eight homes. The quote covers the actual area inside the solid line."],
+    ["AzureMeasure","Measuring the curve","Measurement","Hold Shift while dragging to measure a strip. Release the mouse in measurement mode to leave the land unchanged."]
+  ],
+  "Development":[
+    ["CurveDistrict","New Haven","Completed district","The simulation built eight homes and six shops on opposite sides of one curve."],
+    ["CurveSale","Waiting for buyers","For sale","The corner posts and colored edges mark the individual boundaries."],
+    ["CurveConstruction","Daily progress","Construction","Buyers start building independently once utilities, demand and permit checks allow it."],
+    ["CurveStreet","Homes on the bend","Street level","Front doors and balcony bays face the street. The individual buildings remain straight."],
+    ["CurveShops","Along the curb","Storefronts","Signs and awnings follow each storefront. Parking and entrances share the same orientation."],
+    ["CurveZones","One address per property","Zoning","The zoning layer follows the purchased shapes, including portions outside the address cell."],
+    ["CurveInspector","Inspect a home","Address","The inspector shows measured area, occupancy, utilities and the next growth check."],
+    ["CurveEvening","New Haven after sunset","Evening","Window lighting follows the property's power and occupancy."]
+  ],
+  "Paris":[
+    ["ParisDrive","Morning traffic","Mapped Paris","Mixed traffic and buses by the park during the street movement test."],
+    ["AzureParis","Original Paris","Original city","The Eiffel Tower and regional housing keep their own models."],
+    ["Map5","Mapped Paris","Surveyed city","The imported street layout, irregular courtyards and monument geometry remain intact."],
+    ["ParisElevated","Elevated Métro","Viaduct","Follow the line toward the tunnel portal beside the mansard roofs."],
+    ["ParisRamp","At the ramp","Ramp","The custom rail profile takes the train down from the viaduct."],
+    ["ParisPortal","Entering the tunnel","Portal","The original rail alignment continues below street level."],
+    ["ParisUnderground","Above the tunnel","Underground section","The line passes below two apartment blocks, keeping the streets and rooftops clear."],
+    ["ParisEntrance","From the sidewalk","Station entrance","Station access stays on its dedicated geometry."]
+  ],
+  "World cities":[
+    ["Map6","San Francisco"],["Map7","New York"],["Map8","London"],["Map9","Tokyo"],["Map10","Barcelona"],["Map11","Dubai"]
+  ]
+}
+let group, comparing=true
+function show(){
+  const [key,title,label,caption,dayView]=sections[group][Number(el("scene").value)]
+  const growth=key==="CurveDistrict"||key==="CurveConstruction"
+  const canCompare=group==="Compare"||growth||Boolean(dayView),on=canCompare&&comparing
+  const previous=dayView||(growth?"CurveSale":"ReferenceStreet")
+  const style=dayView==="ExploreOriginal"
+  const left=style?"City originals":dayView?"Daylight":growth?"Before construction":"Original"
+  el("left").textContent=left
+  if(on)el("under").src=capture(previous)
+  el("under").alt=style?"Port Azure with original finishes":dayView?"The same building in daylight":growth?"The same curve before construction":"Original Port Azure buildings and lighting"
+  el("split").setAttribute("aria-label",style?"Reveal original finishes on the left":dayView?"Reveal daylight on the left":growth?"Reveal vacant lots on the left":"Reveal the original street on the left")
+  el("heading").textContent=title
+  el("description").textContent=dayView?caption:growth&&on?"Compare the same bend before and after development. Only the outer row is zoned in the earlier view.":canCompare&&!on&&!growth?"Turn on Split view to compare this shot with the original street.":caption||"The mapped city keeps its regional architecture, surveyed footprints and transit network."
+  el("current").alt=title+" in Tidehaven"
+  el("error").hidden=true
+  el("current").src=capture(key)
+  el("full").href=el("current").src
+  el("compare").hidden=!canCompare
+  el("compare").setAttribute("aria-pressed",String(on))
+  el("right").textContent=label||title
+  for(const id of ["split","marker","left","right","under"])el(id).hidden=!on
+  el("hint").textContent=on?"Drag or focus the divider and press ← or →.":"Captured in the Mac player at 1600 × 960."
+}
+function select(key,scene){
+  group=key
+  for(const b of el("groups").children)b.setAttribute("aria-pressed",String(b.textContent===key))
+  el("scene").replaceChildren(...sections[key].map((s,i)=>new Option(s[2]||s[1],i)))
+  el("scene").selectedIndex=Math.max(0,sections[key].findIndex(row=>row[0]===scene))
+  show()
+}
+for(const key of Object.keys(sections)){
+  const b=document.createElement("button")
+  b.textContent=key;b.onclick=()=>{location.hash=encodeURIComponent(key)}
+  el("groups").append(b)
+}
+el("current").onerror=()=>{el("error").hidden=false}
+el("scene").onchange=()=>{location.hash=encodeURIComponent(group)+"/"+sections[group][el("scene").selectedIndex][0]}
+el("compare").onclick=()=>{comparing=!comparing;show()}
+el("split").oninput=event=>el("frame").style.setProperty("--cut",event.target.value+"%")
+function openLink(){
+  const [requested,scene]=location.hash.slice(1).split("/")
+  const groupName=Object.keys(sections).find(name=>encodeURIComponent(name)===requested)
+  select(groupName||"Explore",scene)
+  const tab=el("groups").querySelector('[aria-pressed="true"]')
+  if(tab)el("groups").scrollLeft=Math.max(0,tab.offsetLeft-el("groups").offsetLeft-12)
+}
+addEventListener("hashchange",openLink)
+openLink()
+</script>
+</html>
