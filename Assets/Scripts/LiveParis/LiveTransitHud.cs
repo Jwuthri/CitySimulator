@@ -21,7 +21,7 @@ namespace Haven
             Solid(0x0b1d29):Solid(0xffffff);
         void TransitBadge(Rect box,ServiceLine line,bool active){
             var color=ParisTransitView.Tint(line);
-            float round=line.mode==0?box.height/2:6;
+            float round=line.mode==ParisTransit.Metro?box.height/2:6;
             if(active)Fill(R(box.x-2,box.y-2,box.width+4,box.height+4),White,round+2);
             Fill(box,color,round);
             Txt(box,ParisShort(line.name,6),line.name.Length>4?10:13,BadgeText(color),true,1);
@@ -32,39 +32,66 @@ namespace Haven
             s.map=map||!outskirts.Surveyed(v.position);
             if(s.map){
                 atlasCenter=new Vector2(v.position.x,v.position.z);
-                atlasScale=v.Line.mode==1?.083f:.145f;
+                atlasScale=v.Line.Regional?.083f:.145f;
                 return;
             }
             var d=v.path.Tangent(v.metres,10);
             float yaw=Atan2(d.x,d.z)*Rad2Deg;
-            bool bus=v.Line.mode==2;
-            LiveLook(v.position,bus?72:v.Line.mode==1?300:170,yaw+37,bus?49:55);
+            float range=v.Line.mode switch{
+                ParisTransit.Bus=>72,ParisTransit.Tram=>v.Line.name=="T2"?146:105,
+                ParisTransit.Transilien=>223,ParisTransit.Rer=>300,_=>170
+            };
+            LiveLook(v.position,range,yaw+44,range<160?41:51);
+        }
+        void FrameTransit(ParisTransitView board){
+            // Many lines never enter central Paris. Frame all the branches
+            // serving the chosen line instead of leaving the map at the Louvre.
+            var used=new System.Collections.Generic.HashSet<ParisTransit.Path>();
+            var bounds=new Bounds();
+            foreach(var ride in board.network.active){
+                var p=ride.path;
+                if(!board.Accept(p.line)||!used.Add(p))continue;
+                if(used.Count==1)bounds=new Bounds(ride.position,Vector3.zero);
+                foreach(var m in p.at)bounds.Encapsulate(p.Point(m));
+            }
+            if(used.Count==0)return;
+            atlasCenter=new Vector2(bounds.center.x,bounds.center.z);
+            atlasScale=Clamp(Min((W-GreaterParisWidth-95)/Max(1,bounds.size.x),
+                (H-304)/Max(1,bounds.size.z)),.0026f,.15f);
         }
         void TransitBoard(LiveParisSession s,float x,float y){
             var view=s.transit;var data=view.network;
-            void Mode(int mode,string text,float offset,float w){
-                if(Button(R(x+offset,y,w,33),text+" "+data.counts[mode].ToString("N0"),view.mode==mode)){
-                    s.page=0;view.Filter(mode,"");view.busInput=false;
-                    if(s.map)atlasScale=mode==1?.021f:mode==0?.066f:.126f;
+            void Choose(int mode,string line){
+                s.page=0;view.Filter(mode,line);
+                if(mode is ParisTransit.Tram or ParisTransit.Transilien){
+                    if(!s.map)LiveMap(true);
+                    else FrameTransit(view);
+                }else if(s.map){
+                    if(mode!=ParisTransit.Bus)FrameTransit(view);
+                    else atlasScale=.126f;
                 }
             }
-            Mode(0,"Métro",0,114);Mode(1,"RER",120,99);Mode(2,"Bus",225,117);
-            y+=45;
-            if(view.mode<2){
-                int k=1;
-                if(Button(R(x,y,45,28),"All",view.filter=="")){
-                    view.Filter(view.mode,"");s.page=0;
-                }
+            void Mode(int mode,float offset,float w){
+                if(Button(R(x+offset,y,w,33),ParisTransit.Names[mode]+" "+data.counts[mode].ToString("N0"),view.mode==mode))
+                    Choose(mode,"");
+            }
+            Mode(ParisTransit.Metro,0,114);Mode(ParisTransit.Rer,120,99);Mode(ParisTransit.Bus,225,117);
+            y+=38;
+            Mode(ParisTransit.Tram,0,147);Mode(ParisTransit.Transilien,153,189);
+            y+=46;
+            if(view.mode!=ParisTransit.Bus){
+                int k=0,across=view.mode==ParisTransit.Transilien?9:8;
+                float spacing=290f/across;
+                if(Button(R(x,y,45,28),"All",view.filter==""))Choose(view.mode,"");
                 foreach(var line in view.rail){
                     if(line.mode!=view.mode)continue;
-                    float dx=k<9?52+(k-1)*36:52+(k-9)*36;
-                    var box=R(x+dx,y+(k<9?0:35),29,28);
+                    var box=R(x+52+(k%across)*spacing,y+(k/across)*35,spacing-5,28);
                     bool chosen=view.filter==line.name;
                     TransitBadge(box,line,chosen||box.Contains(mouseUI));
-                    if(Action(box)){view.Filter(view.mode,chosen?"":line.name);s.page=0;}
+                    if(Action(box))Choose(view.mode,chosen?"":line.name);
                     k++;
                 }
-                y+=view.mode==0?75:40;
+                y+=5+35*Max(1,(k+across-1)/across);
             }else{
                 var search=R(x,y,258,32);
                 Fill(search,Solid(0x0c1c27),6);Outline(search,view.busInput?Mint:Line,6);
@@ -109,8 +136,10 @@ namespace Haven
             if(v==null){
                 var hint=R(16,H-124,642,52);
                 BlockInput(hint);Fill(hint,LiveSurface,9);
-                Txt(R(33,H-116,612,35),view.mode==2?"Select a bus to follow it   ·   Estimated from scheduled stop times":
-                    "Select a train to follow it   ·   Underground routes shown through the city",14,White,true);
+                string vehicle=view.mode switch{ParisTransit.Bus=>"bus",ParisTransit.Tram=>"tram",_=>"train"};
+                Txt(R(33,H-116,612,35),"Select a "+vehicle+" to follow it   ·   "+
+                    (!s.map&&view.mode is ParisTransit.Metro or ParisTransit.Rer?"Underground routes shown through the city":
+                    "Estimated from scheduled stop times"),14,White,true);
                 return;
             }
             float top=H-215;
@@ -174,14 +203,19 @@ namespace Haven
                     Outline(R(point.x-7,point.y-7,14,14),White,7);
                     TransitBadge(box,v.Line,true);s.pins.Add(box);
                 }
-                for(int rank=0;rank<v.path.at.Length;rank++){
-                    int i=rank==0?v.call:rank<=v.call?rank-1:rank;
+                for(int i=0;i<v.path.at.Length;i++){
                     var p=Project(v.path.Point(v.path.at[i]));
                     if(!Visible(p))continue;
                     bool next=i==v.call;
                     float r=next?7:4;
                     Fill(R(p.x-r-2,p.y-r-2,r*2+4,r*2+4),Ink,r+2);
                     Fill(R(p.x-r,p.y-r,r*2,r*2),next?Mint:White,r);
+                }
+                for(int rank=0;rank<v.path.at.Length;rank++){
+                    int i=rank==0?v.call:rank<=v.call?rank-1:rank;
+                    var p=Project(v.path.Point(v.path.at[i]));
+                    if(!Visible(p))continue;
+                    bool next=i==v.call;
                     string text=ParisShort(v.path.stops[i],24);
                     var box=R(p.x+10,p.y-12,Min(210,text.Length*7.55f+20),24);
                     bool show=box.xMax<right&&Clear(box);

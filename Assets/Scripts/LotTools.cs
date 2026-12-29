@@ -191,6 +191,8 @@ namespace Haven
                 int i=box.Cell(n);
                 edit.ids.Add(i);edit.before.Add(tiles[i]);
             }
+            int source=tiles[id].kind==plan.kind&&plan.quality>tiles[id].quality?id:pinnedFacility;
+            if(source>=0)sim.TrackQueue(source,id,plan,ServiceGroup(plan,box),(int)(localTime*60));
             box.Place(tiles,id,plan);
             wallet.Money-=amount;
             Record(edit);ApplyEdit(edit);PlayBuild();

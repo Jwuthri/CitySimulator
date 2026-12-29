@@ -190,8 +190,8 @@ namespace Haven
             LoadCity(false);rate=0;localTime=9.6f;noticeEnd=0;
             yield return null;yield return null;
             InspectLot(id);yield return null;
-            yield return Press(W-203,636);
-            Test(Editing,"edit button");if(!Editing)BeginRenovation();
+            yield return Press(W-302,636);
+            Test(Editing&&!Designing,"lot options button");if(!Editing)BeginRenovation();
             anchor=Index(50,60);hover=Index(52,61);draft=Expansion();
             anchor=Index(51,60);hover=Index(53,59);
             Test(Expansion().Area==12,"successive expansion drags");
@@ -233,8 +233,8 @@ namespace Haven
             Test(tiles[id].Area==9 && tiles[id].quality==1 && tiles[id].layout==2 &&
                  sim.TryResident(house,0,out after) && after.Id==resident.Id,"full reload");
             InspectLot(id);noticeEnd=0;
-            yield return Press(W-100,636);
-            Test(Designing && draftWings.Count==3 && view.ShowingDraft,"open courtyard in designer");
+            yield return Press(W-198,636);
+            Test(Designing && !paintSite && draftWings.Count==3 && view.ShowingDraft,"open courtyard in designer");
             if(!Designing){Debug.LogError("Lot test failed - unable to enter designer");Application.Quit();yield break;}
             void Settle(){
                 focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;
@@ -358,7 +358,7 @@ namespace Haven
             RecallDesign();yield return Press(W-200,557);
             Test(rectanglePaint && draftWings.Same(painted),"restore after brush");
             Settle();yield return Photo("PaintSite");
-            yield return Press(W-134,130);
+            yield return Press(W-260,130);
             Test(!paintSite,"back to wings");
             BeginGrip(Grip.Body,0,Vector2.zero);
             DragTo(Vector2.left*2);EndGrip(false);
@@ -388,8 +388,16 @@ namespace Haven
                 }
                 EndPreview();
             }else Test(false,"hospital cutaway");
-            InspectLot(id);BeginRenovation();StartDesigner();ToggleSite();
+            InspectLot(id);yield return null;
+            yield return Press(W-94,645+(traffic.Parking.Lot(id)!=null?29:0));
+            Test(Designing&&paintSite,"paint site directly from hospital");
             Test(draftWings.Same(painted) && paintFloors==3,"reopen saved site");
+            yield return Press(W-119,130);
+            Test(paintSite,"active paint tab stays selected");
+            yield return Press(W-201,130);
+            Test(!paintSite,"edit wings beside copy plan");
+            yield return Press(W-119,130);
+            Test(paintSite&&draftWings.Same(painted),"return to saved site without changes");
             siteTool=SiteUse.Grass;Paint(0,0,6,2);
             Test(ParkingRows.Count(draftWings.site,48,48)*2==spaces,"convert parking to grass");
             InspectLot(id);Test(tiles[id].wings.Same(painted),"discard site changes");

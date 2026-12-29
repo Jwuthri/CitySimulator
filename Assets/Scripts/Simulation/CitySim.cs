@@ -428,6 +428,8 @@ namespace Haven
             {
                 State.Day = day;
                 SettleTreasury(day,operating);
+                MeasureTrial(ref State.schoolTrial);MeasureTrial(ref State.clinicTrial);
+                AccrueDepartment();
                 if (day % 30 == 0)
                 {
                     // Copy on append so an in-flight autosave keeps its own immutable series.

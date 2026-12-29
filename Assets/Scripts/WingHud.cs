@@ -145,14 +145,14 @@ namespace Haven
             if(Placing && paintSite){PlacementSheet();return;}
             if(paintSite&&siteTool==SiteUse.Parking&&DraftAccess() is ParkingLot revised){
                 var prior=traffic.Parking.Lot(selected);
-                LotCard(R(22,425,300,137));
+                LotCard(R(22,425,300,216));
                 Txt(R(35,434,275,24),$"Usable bays   {prior?.usable??0} → {revised.usable}",16,Mint,true);
                 int found=0;
                 if(prior!=null)foreach(var visit in prior.searches)if(!visit.Missed)found++;
                 Txt(R(35,462,275,23),$"{prior?.overflow??0} overflow today   ·   {found} parked nearby",13,White);
                 int free=prior!=null&&prior.open?Max(0,prior.usable-prior.Taken(localTime*60)):0;
                 Txt(R(35,488,275,23),$"{free} free now   ·   {prior?.stays.Count??0} scheduled stays",13,White);
-                Txt(R(35,518,275,26),AccessHint(revised)??"Gold drive   ·   Mint walk to door",13,Gold);
+                BaySection(prior,revised);
             }
             if(!Placing && !CanEdit(selected)){Close();return;}
             if(!Placing && DraftParcel?.Envelope(DesignTile)!=null){
@@ -164,12 +164,13 @@ namespace Haven
             DesignerToolbar();
             if(Placing)LotCard(R(x,y,351,687));else Card(R(x,y,351,687));
             Icon((int)DesignTile.kind,x+32,y+30,23,Palette((int)DesignTile.kind));
-            if(!Placing&&tiles[selected].wings.site.Active){
-                if(LotTab(R(x+47,y+13,123,33),"Copy plan",false,"Copy the saved wings, surfaces and planting")){
-                    CopyLot(tiles[selected],true);return;
-                }
-            }else Txt(R(x+53,y+11,133,36),paintSite?"Paint site":"Design wings",18,White,true);
-            if(Button(R(x+185,y+13,109,33),paintSite?"Edit wings":"Paint site",!paintSite)){ToggleSite();return;}
+            bool copy=!Placing&&tiles[selected].wings.site.Active;
+            if(copy&&LotTab(R(x+44,y+13,83,33),"Copy plan",false,"Copy the saved wings, surfaces and planting")){
+                CopyLot(tiles[selected],true);return;
+            }
+            float tabX=x+(copy?130:48),tabWidth=copy?83:124;
+            if(LotTab(R(tabX,y+13,tabWidth,33),"Edit wings",!paintSite,"Resize buildings and change floors")&&paintSite){ToggleSite();return;}
+            if(LotTab(R(tabX+tabWidth,y+13,tabWidth,33),"Paint site",paintSite,"Edit parking, surfaces and planting")&&!paintSite){ToggleSite();return;}
             if(Sym(R(x+299,y+10,38,38),24,"Discard changes")){
                 if(Placing)FinishPlan(false);else InspectLot(selected);
                 return;

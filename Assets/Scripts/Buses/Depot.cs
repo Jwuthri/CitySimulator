@@ -104,7 +104,7 @@ namespace Haven
                 }
                 Txt(R(x,y+46,354,24),"One contracted bus per line. Surveyed depots",13,Muted);
                 Txt(R(x,y+67,354,24),"need a return route to the first stop.",13,Muted);
-                if(t.parcel.Active&&Button(R(x,y+138,354,34),"Remodel yard")){BeginRenovation();StartDesigner();return;}
+                if(t.parcel.Active&&DesignActions(x+24,y+138,t))return;
                 if(Button(R(x,y+96,354,34),"Manage lines"))Open(Panel.Buses);
             }
         }

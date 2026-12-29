@@ -1,0 +1,73 @@
+{
+  "month": "2016-10",
+  "values": {
+    "pass": 73,
+    "prices": 80.8,
+    "rent": 91.5,
+    "food": 74.43,
+    "energy": 60.12,
+    "diesel": 71.29,
+    "petrol": 77.27,
+    "rail": 85.37,
+    "unemployment": 10.1,
+    "wage": 1466.62,
+    "cac": 4509.26
+  },
+  "previous": {
+    "prices": 80.42,
+    "rent": 91.28,
+    "food": 74.58,
+    "energy": 60.58,
+    "diesel": 69.26,
+    "petrol": 76.4,
+    "rail": 85.84,
+    "unemployment": 10.3,
+    "wage": 1457.52,
+    "cac": 4897.66
+  },
+  "sources": {
+    "pass": {
+      "url": "https://www.senat.fr/rap/l16-140-211/l16-140-2111.html"
+    },
+    "prices": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=TOTAL",
+      "sha256": "b48d60954f3a6d7d4197e917e25c76d7e77b5c3ff5a01093024160f994340700"
+    },
+    "rent": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=CP041",
+      "sha256": "914df75c07c89e69445ea9eaf9358ece336a362459047df04ee90a69aebf3f0d"
+    },
+    "food": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=CP01",
+      "sha256": "2cb2c44340417b4305e1b9e227b592c91eb54e039ded14ecb99f62e0f64dc4cd"
+    },
+    "energy": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=CP045",
+      "sha256": "fa8235c8e08fe83e0aab3d1991d34cb659a6e959198769ec023bf04ae8bf9969"
+    },
+    "diesel": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=CP07221",
+      "sha256": "8d0c36c066d180977cfc6d3ddb5b0326207e3f873939c3647ccbcd811e792b72"
+    },
+    "petrol": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=CP07222",
+      "sha256": "2d93a44427cb0f66a19c0341cc6baa0d74d30cdc0166a1faba65416fefa3434a"
+    },
+    "rail": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?geo=FR&unit=I25&coicop18=CP0731",
+      "sha256": "8807f34e82db5d37cc814ab571c9d6ed2b0b2b650108fb8c26282bc7fb00cea8"
+    },
+    "unemployment": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/une_rt_m?geo=FR&sex=T&age=TOTAL&unit=PC_ACT&s_adj=SA",
+      "sha256": "105b5e12a25c960000a6707352de945a0f5eaf88a24c5753936b444994c53ff6"
+    },
+    "wage": {
+      "url": "https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/000879877",
+      "sha256": "d635ce35230d2e228a9d292e4c9bc72fefd402bb5e6796d8631a808bcf53f5ad"
+    },
+    "cac": {
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/%5EFCHI?range=20y&interval=1mo",
+      "sha256": "03ebb963a90f7e0e058ca1658e4524fa249ecbec40b6b3340141844dfc7cfad6"
+    }
+  }
+}

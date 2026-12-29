@@ -69,13 +69,18 @@ namespace Haven
         // Prequalify real tenants once per census. The sale and the buyer's
         // financing are rechecked against the exact property before closing.
         readonly List<int> buyers=new();
+        readonly Dictionary<int,List<int>> nearbyBuyers=new();
         int buyerVersion=-1;
         void BuyerPool(){
             if(buyerVersion==version)return;
-            buyers.Clear();
+            buyers.Clear();nearbyBuyers.Clear();
             void Consider(Household h){
                 if(h.Owner||h.Homeless||h.Arrears>0||h.Savings<4705||h.NetIncome<=h.Essentials+h.Transport)return;
-                if(h.Lead>0)buyers.Add(h.Lead);
+                if(h.Lead<=0)return;
+                buyers.Add(h.Lead);
+                int zone=MarketZone(Residence(h.Lead));
+                if(!nearbyBuyers.TryGetValue(zone,out var local))nearbyBuyers[zone]=local=new List<int>();
+                local.Add(h.Lead);
             }
             for(int i=0;i<sim.Market.Households;i++)Consider(sim.AccountAt(i));
             for(int i=0;i<accountCount;i++)Consider(accounts[i]);
@@ -99,17 +104,25 @@ namespace Haven
             var area=new DistrictHomes{largest=capacity};
             area.homes.Add(new Listing{key=sale.from,beds=capacity,width=capacity,price=sale.oldPrice,rent=seller.Rent});
             var resale=new List<DistrictHomes>{area};
-            int start=(int)(Geo.Hash((uint)(id+calendar))%(uint)Max(1,buyers.Count));
+            uint seed=Geo.Hash((uint)(id+calendar));
+            int start=(int)(seed%(uint)Max(1,buyers.Count));
+            nearbyBuyers.TryGetValue(MarketZone(sale.from),out var nearby);
+            int localCount=Min(128,nearby?.Count??0);
+            int localStart=localCount==0?0:(int)(seed%(uint)nearby.Count);
             int best=int.MinValue,qualified=0;
             MoveChoice winner=default;
             // Tenants compare the offer against their existing housing and
             // commute. Among willing bidders prefer a stronger cash reserve.
-            for(int i=0;i<Min(256,buyers.Count)&&qualified<5;i++){
-                int candidate=buyers[(start+i)%buyers.Count];
+            // Screen the existing catchment first. A random regional sample
+            // alone misses tenants whose job is only reachable from here.
+            for(int i=0;i<localCount+Min(256-localCount,buyers.Count)&&qualified<5;i++){
+                int candidate=i<localCount?nearby[(localStart+i)%nearby.Count]:
+                    buyers[(start+i-localCount)%buyers.Count];
                 if(!Person(candidate,out var c,out var h)||c.Age<18||h.Members>capacity||
                     h.Savings<sale.oldPrice/10+160+45*h.Members)continue;
                 long address=Residence(candidate);
-                if(address==sale.from||address==sale.to||holds.used.Contains(address))continue;
+                if(address==sale.from||address==sale.to||holds.used.Contains(address)||
+                    i>=localCount&&MarketZone(address)==MarketZone(sale.from))continue;
                 if(!FindHome(candidate,false,sale.from<0,true,true,holds,out var bid,out _,false,resale))continue;
                 HoldParty(bid,holds,false);
                 bid.settled.ExtraUnits=seller.ExtraUnits;

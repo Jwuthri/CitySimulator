@@ -63,7 +63,7 @@ namespace Haven
         static string TrendNumber(int k,long v)=>(v<0?"−":"")+(k==0||k>=2&&k<=8?"$":"")+Math.Abs(v).ToString("N0")+(k>=12?"%":"");
         static string CloseLabel(CityMonth m)=>Months[(m.day/30-1)%12]+" "+(2026+(m.day/30-1)/12);
         void AccountsSheet(){
-            float x=(W-1080)/2,y=Max(CityBarVisible?62:130,(H-594)*.43f);
+            float x=Max(CityBarVisible?0:264,(W-1080)/2),y=Max(CityBarVisible?62:130,(H-594)*.43f);
             Card(R(x,y,1080,594));
             if(Button(R(x+21,y+17,137,34),"‹   City budget")){showAccounts=false;return;}
             Txt(R(x+178,y+12,320,42),"Monthly trends",21,White,true);

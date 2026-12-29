@@ -238,6 +238,33 @@ namespace Haven
             if(lot.noWalk>0)return "Clear a path from parking to the door.";
             return null;
         }
+        int pinnedBay=-1;
+        void BaySection(ParkingLot prior,ParkingLot revised){
+            int n=revised.bays.Count;
+            if(n==0){Txt(R(35,518,275,26),"Paint parking to inspect a bay",13,Gold);return;}
+            if(pinnedBay>=n)pinnedBay=-1;
+            int step=LotTab(R(35,517,38,28),"‹",false)?-1:LotTab(R(270,517,38,28),"›",false)?1:0;
+            if(step!=0)pinnedBay=(pinnedBay<0?(step<0?n-1:0):(pinnedBay+n+step)%n);
+            if(LotTab(R(79,517,185,28),pinnedBay<0?"Pin first bay":$"Bay {pinnedBay+1} / {n}  ·  Unpin",pinnedBay>=0))pinnedBay=pinnedBay<0?0:-1;
+            if(pinnedBay<0){Txt(R(35,551,275,26),AccessHint(revised)??"Gold drive   ·   Mint walk to door",13,Gold);return;}
+            var bay=revised.bays[pinnedBay];
+            string status=bay.drive==null?"Drive blocked":bay.walk==null?"Walk blocked":"Connected";
+            if(prior!=null)foreach(var visit in prior.stays)
+                if(visit.bay?.number==bay.number&&visit.Here(localTime*60)){status+="  ·  occupied now";break;}
+            Txt(R(35,547,275,23),status,13,bay.Accessible?Mint:Rose,true);
+            Fill(R(36,573,270,1),Muted);
+            void Profile(ParkingPath path,float start,Color color){
+                if(path==null)return;
+                Vector2 Pt(int i)=>new(start+132f*i/Max(1,path.points.Count-1),575-Clamp(path.points[i].y,-4,0)*6);
+                for(int i=1;i<path.points.Count;i++)DesignLine(Pt(i-1),Pt(i),3,color);
+            }
+            Profile(bay.drive,37,Gold);Profile(bay.walk,169,Mint);
+            string line=bay.drive!=null&&bay.drive.Last.y<0?"Drive below grade   ·   Lift to door":"Drive   ·   Walk to door";
+            if(prior!=null)foreach(var visit in prior.searches)if(!visit.Missed){
+                line=$"Overflow   ·   #{visit.lot.id}   ·   {Money(visit.lot.fee)}";break;
+            }
+            Txt(R(35,606,275,24),line,13,White);
+        }
         void AccessMarkers(){
             var lot=DraftAccess();
             if(lot==null)return;
@@ -258,6 +285,7 @@ namespace Haven
                 float d=(Project(bay.position)-mouseUI).sqrMagnitude;
                 if(d<gap){gap=d;nearest=i;}
             }
+            if(pinnedBay>=0&&pinnedBay<lot.bays.Count)nearest=pinnedBay;
             if(nearest>=0&&siteTool==SiteUse.Parking){
                 var bay=lot.bays[nearest];
                 void Trace(ParkingPath path,Color color){

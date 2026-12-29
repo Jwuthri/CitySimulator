@@ -88,9 +88,12 @@ namespace Haven
                 if(!locked){
                     if(width==previous)width+=3;
                     width=Min(width,end-s);
-                    if(!one&&end-s-width<12)width=end-s;
+                    if(!one&&end-s-width<12){
+                        int remaining=end-s;
+                        width=remaining>=32&&remaining>width+5?remaining/2:remaining;
+                    }
                 }
-                if(width>end-s){frontageStop="End of usable frontage";break;}
+                if(width>end-s){frontageStop=$"Need {width} m · {end-s} m left";break;}
                 CurveParcel site=null;
                 int depth=Min(maxDepth,desired.y);
                 if(locked&&depth!=desired.y){frontageStop="Not enough depth";break;}
@@ -162,7 +165,8 @@ namespace Haven
                         foreach(var p in neighbors){
                             if(!p.RectangleShape)continue;
                             var a=Mark(p.Point(0))-road*Size;var b=Mark(p.Point(1))-road*Size;
-                            if(Dot(a,back)!=8||Dot(b,back)!=8)continue;
+                            int offsetToCurb=tiles[f.road].RoadWidth/2;
+                            if(Dot(a,back)!=offsetToCurb||Dot(b,back)!=offsetToCurb)continue;
                             int l=Min(Dot(a,along),Dot(b,along)),r=Max(Dot(a,along),Dot(b,along));
                             if(offset>=l&&offset<r){problem="Occupied frontage";return;}
                             int candidate=offset>=r?r:l-size.x;

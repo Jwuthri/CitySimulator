@@ -217,7 +217,7 @@ namespace Haven
             Fill(R(x,y+510,306,1),Line);
             if(Button(R(x,y+527,148,38),"Building")){InspectLot(selected);return;}
             if(Button(R(x+158,y+527,148,38),"Edit parking")){
-                InspectLot(selected);BeginRenovation();StartDesigner();ToggleSite();siteTool=SiteUse.Parking;
+                InspectLot(selected);OpenDesigner(true);if(Designing)siteTool=SiteUse.Parking;
             }
         }
     }

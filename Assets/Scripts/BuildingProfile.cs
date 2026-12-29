@@ -220,6 +220,9 @@ namespace Haven
             Fill(R(x+20,y+59,309,1),Line);x+=22;y+=72;
             if(summary){
                 SummaryBody(x,y,t);
+                if(CanEdit(selected)&&!Architecture.Outdoor(t)&&
+                    !(compareLot>=0&&compareLot!=selected&&tiles[compareLot].kind>=Kind.Homes)&&
+                    DesignActions(x,y+383,t))return true;
                 bool comparing=CityBarVisible&&(remedyLot>=0||openIssues!=null);
                 if(!comparing&&Grid.Zoned(t.kind)&&!t.mapped&&t.build==0&&CanEdit(selected))PropertyActions(selected,t);
                 if(CityBarVisible&&CardLot(selected)&&Button(R(x+158,y+433,148,34),"Float card")){openIssues=null;LeaveResponse();cardsOpen=true;}

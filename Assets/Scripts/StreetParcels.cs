@@ -52,7 +52,7 @@ namespace Haven
                             int n=id+offset;
                             if((uint)n>=Count||Abs(n%N-id%N)>1)continue;
                             ref var t=ref map[n];
-                            if(!Same(parent,t)||t.mapped||t.land!=Land.Plain||t.curveTo<=t.curveFrom)continue;
+                            if(!Same(parent,t)||t.corridor!=parent.corridor||t.mapped||t.land!=Land.Plain||t.curveTo<=t.curveFrom)continue;
                             if(step<0?t.curveTo==map[id].curveFrom:t.curveFrom==map[id].curveTo){next=n;break;}
                         }
                         if(next<0)break;
@@ -212,7 +212,7 @@ namespace Haven
             return null;
         }
 
-        void PreviewParcels(Tile plan){
+        void PreviewParcels(Tile plan,bool joined=false){
             var book=ParcelBook.For(tiles);
             int sign=anchor<0||hover>=anchor?1:-1;
             var run=new Curves.FrontRun(tiles,frontage[0],frontage[frontage.Count-1],sign);
@@ -227,10 +227,14 @@ namespace Haven
             int dir=run.direction;
             float requested=run.origin-dir*span*.5f;
             float usable=Min(span,run.Length);
-            float edge=run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
-            for(int j=0;j<(singleBend?1:8);j++){
+            float edge=joined?run.origin:run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
+            for(int j=0;j<(singleBend?1:8)&&frontParcels.Count<8;j++){
                 span=Span(j);
                 float next=Clamp(edge+dir*span,0,run.Length);
+                if(joined&&(next-run.target)*dir>0)next=run.target;
+                if(!AutoSize&&Abs(next-edge)+.01f<span){
+                    frontageStop=$"Need {span:0.#} m · {Abs(next-edge):0.#} m left on bend";break;
+                }
                 if(Abs(next-edge)<11){frontageStop="End of usable frontage";break;}
                 if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;
                 CurveParcel site=null;
@@ -241,6 +245,7 @@ namespace Haven
                     var candidate=run.Slice(tiles,edge,next,depth);
                     frontageStop=candidate==null?"Bend too tight":AllocateParcel(candidate,book);
                     if(frontageStop==null){site=candidate;break;}
+                    if(!AutoSize){frontageStop=$"{span:0.#} × {targetDepth/100} m · "+frontageStop;break;}
                     }
                     if(!AutoSize)break;
                 }
@@ -253,7 +258,8 @@ namespace Haven
                 price+=Catalog.Price(model);
                 edge=next;
             }
-            if(!singleBend)unusedStreet=RoundToInt(Max(0,(run.target-edge)*dir));
+            if(joined||!singleBend)unusedStreet+=RoundToInt(Max(0,(run.target-edge)*dir));
+            if(joined)return;
             if(brush.Count==0)problem=frontageStop??"Try a longer street";
             else if(price>wallet.Money)problem="Insufficient funds";
             else view.ShowPlan(default,plan,pinInk,parcels:frontParcels);

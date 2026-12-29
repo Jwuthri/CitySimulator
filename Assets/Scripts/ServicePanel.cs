@@ -280,8 +280,8 @@ namespace Haven
             bool wings=!Architecture.Outdoor(t);
             if(park&&!view.fair.Has(selected)&&(t.garden!=0||Footprint.At(selected,t).Address==selected)){
                 if(PrimaryButton(R(x,y+125,306,37),t.garden>0?"Edit park & plaza":"Design park & plaza"))StartGarden(Footprint.At(selected,t),selected);
-            }else if(Button(R(x,y+125,wings?155:306,37),"Remodel"))BeginRenovation();
-            if(wings&&Button(R(x+163,y+125,143,37),"Design wings")){BeginRenovation();StartDesigner();}
+            }else if(wings)DesignActions(x,y+125,t);
+            else if(Button(R(x,y+125,306,37),"Remodel"))BeginRenovation();
         }
 
         void LocalSheet(float x,float y)
@@ -360,7 +360,8 @@ namespace Haven
                     GoToLot(selected,235);PickTool(build);
                 }
             }else if(detail==6 && CanEdit(selected)){
-                if(PrimaryButton(R(x,y,306,36),t.mapped?"Redevelop lot":"Improve & expand"))BeginRenovation();
+                if(!Architecture.Outdoor(t))DesignActions(x,y,t);
+                else if(PrimaryButton(R(x,y,306,36),t.mapped?"Redevelop lot":"Improve & expand"))BeginRenovation();
             }else if(Button(R(x,y,306,36),"Open map layers")){Open(Panel.Layers);}
         }
     }

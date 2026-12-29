@@ -12,6 +12,32 @@ namespace Haven
         bool Editing=>panel==Panel.Renovate && selected>=0;
         bool CanEdit(int i)=>i>=0 && tiles[i].kind>=Kind.Homes && !Bay.Protected(i) && !view.fair.Has(i);
 
+        void OpenDesigner(bool paint){
+            BeginRenovation();
+            if(Editing)StartDesigner(paint);
+        }
+        bool DesignButton(Rect box,string label,string hint){
+            Fill(box,box.Contains(mouseUI)?Selected:Soft,7);
+            Txt(box,label,13,White,true,1);
+            return Action(box,hint);
+        }
+        bool DesignActions(float x,float y,Tile t,bool copy=false){
+            float w=copy?77:98;
+            if(DesignButton(R(x,y,w,37),t.mapped?"Redevelop":"Lot options","Change the footprint, layout or upgrades")){
+                BeginRenovation();return true;
+            }
+            if(DesignButton(R(x+w+5,y,w,37),"Edit wings","Move and resize buildings or change floors")){
+                OpenDesigner(false);return true;
+            }
+            float left=2*w+10;
+            if(DesignButton(R(x+left,y,(copy?236:306)-left,37),"Paint site","Paint buildings, parking, grass, paving and trees")){
+                OpenDesigner(true);return true;
+            }
+            if(copy&&DesignButton(R(x+241,y,65,37),"Copy lot","Place another lot with these settings")){
+                CopyLot(t);return true;
+            }
+            return false;
+        }
         void BeginRenovation(){
             if(tiles[selected].district.historic){Notify("Remove historic protection first");return;}
             if(tiles[selected].garden!=0){Notify("Use the park designer to edit this site");return;}
@@ -36,6 +62,7 @@ namespace Haven
             if(Placing){
                 var next=site.SizeTile(placement,selected);
                 next.wings=draftWings;next.turns=draftTurns;
+                if(paintingRow)next.retainShell=keepShell;
                 cost=Catalog.Price(next);
                 error=pendingParcel==null?CheckSite(site):ParcelConflict(tiles,ParcelBook.For(tiles),pendingParcel);
                 if(pendingParcel!=null&&(draftTurns!=0||tiles[selected].kind!=Kind.Empty||
@@ -47,6 +74,7 @@ namespace Haven
                     error="Clear a path from the street to the service entrance";
                 if(error==null&&next.district.Active&&pendingParcel!=null)
                     error=PolicyIssue(selected,pendingParcel,next,pendingParcel.street,pendingParcel.fit.yaw);
+                if(paintingRow&&keepShell&&pendingParcel.Envelope(next)==null)error="Reset surface or choose Redesign";
                 error??=YardIssue(next,pendingParcel,false);
                 if(cost>wallet.Money)error="Insufficient funds";
                 return next;
@@ -159,7 +187,10 @@ namespace Haven
             }
             if(!old.parcel.Active&&Sym(R(x+6,y+148,36,37),26,"Turn building left")){draftTurns=(byte)((draftTurns+3)%4);Preview();}
             if(!old.parcel.Active&&Sym(R(x+269,y+148,36,37),36,"Turn building right")){draftTurns=(byte)((draftTurns+1)%4);Preview();}
-            if(!Architecture.Outdoor(t) && Button(R(x+76,y+151,159,34),"Design wings")){StartDesigner();return;}
+            if(!Architecture.Outdoor(t)){
+                if(DesignButton(R(x+48,y+151,104,34),"Edit wings","Resize buildings and change floors")){StartDesigner(false);return;}
+                if(DesignButton(R(x+158,y+151,105,34),"Paint site","Edit parking, surfaces and planting")){StartDesigner(true);return;}
+            }
             y+=200;
             Txt(R(x,y,102,28),"Footprint",14,Muted,true);
             Txt(R(x+99,y,136,28),t.parcel.Active?t.LandSize:site.Dimensions+" tiles",15,Mint,true);

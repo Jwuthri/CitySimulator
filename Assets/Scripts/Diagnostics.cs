@@ -70,6 +70,9 @@ namespace Haven
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase9QA")>=0){
+                yield return PhaseNineFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase8QA")>=0){
                 yield return PhaseEightFlight(Photo);Application.Quit();yield break;
             }

@@ -42,6 +42,7 @@ namespace Haven
             Txt(R(edge-314,27,88,40),ClockText(now/60),22,White,true,1);
             for(int i=0;i<4;i++)if(Sym(R(edge-212+i*45,29,40,36),13+i,SpeedHint(i),rate==i))SetSpeed(i);
             if(!showDistrict){
+            Card(R(edge-68,92,53,186));
             if(Button(R(edge-62,98,41,39),"+"))atlasScale=Min(.48f,atlasScale*1.65f);
             if(Button(R(edge-62,143,41,39),"−"))atlasScale=Max(.00075f,atlasScale/1.65f);
             if(Button(R(edge-62,188,41,39),"Fit"))FitRegion();

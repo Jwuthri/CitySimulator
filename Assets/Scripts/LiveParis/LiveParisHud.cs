@@ -302,9 +302,11 @@ namespace Haven
                             track=next;
                         }
                     }
+                    var hit=R(p.x-13,p.y-13,26,26);
+                    if(!Clear(hit))continue;
                     PlaneSymbol(p,bearing-(s.map?0:angle));
                     Label(p,a.call,AirBlue);
-                    var hit=R(p.x-13,p.y-13,26,26);BlockInput(hit);
+                    BlockInput(hit);
                     if(Action(hit)){LivePlane(a);return;}
                 }
                 foreach(var report in s.data.reports){

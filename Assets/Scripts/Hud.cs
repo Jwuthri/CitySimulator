@@ -59,7 +59,7 @@ namespace Haven
             hits[hitCount++]=r;
         }
         void Card(Rect r,float round=16){
-            if(auditPage!=null&&Event.current.type==EventType.Repaint)AuditRect(r,"card");
+            if(auditPage!=null&&Event.current.type==EventType.Repaint)AuditCard(r);
             BlockInput(r);
             float radius=Min(10,round*.6f);
             Fill(R(r.x-1,r.y+2,r.width+2,r.height+2),Solid(0x070a10,46),radius+1);
@@ -75,11 +75,16 @@ namespace Haven
             if(Event.current.type!=EventType.Repaint)return;
             label.font=heavy?bold:normal;label.fontSize=RoundToInt(size);
             label.alignment=align==1?TextAnchor.MiddleCenter:align==2?TextAnchor.MiddleRight:TextAnchor.MiddleLeft;
-            if(largerText&&size<20){
+            // Respect wrapped paragraphs. For variable-length values use the largest
+            // fitting size, keeping the full text available on hover for long names.
+            if(!string.IsNullOrEmpty(s)&&!label.wordWrap&&(largerText||s.Length*size>r.width)){
                 measuredLabel.text=s;
-                label.fontSize=RoundToInt(size+2);
+                if(largerText&&size<20)label.fontSize+=2;
                 var fits=label.CalcSize(measuredLabel);
-                if(fits.x>r.width-2||fits.y>r.height)label.fontSize=RoundToInt(size);
+                if(fits.x>r.width-2||fits.y>r.height){
+                    label.fontSize=Max(Min(11,RoundToInt(size)),FloorToInt(label.fontSize*Min((r.width-2)/Max(1,fits.x),r.height/Max(1,fits.y))));
+                    if(r.Contains(mouseUI)&&label.CalcSize(measuredLabel).x>r.width)tip=s;
+                }
             }
             if(highContrast&&c.grayscale>.58f)c=Color.Lerp(c,Color.white,.26f);
             if(auditPage!=null)AuditText(r,s,align);
@@ -262,7 +267,7 @@ namespace Haven
                     StreetNames();
                     if(tokyoProfiling)namesMs+=ProfileElapsed(start);
                 }
-                if(!EditingRoute&&(tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&!OverHud(Input.mousePosition)){
+                if(!reviewingRow&&!EditingRoute&&(tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&!OverHud(Input.mousePosition)){
                     string hint=districtBrush&&Grid.Zoned((Kind)tool)?problem??($"{brush.Count} sites   ·   "+(eraseDistrict?"Remove district rules":"Apply district rules")):subdivision.Count>0&&!FollowRoad?problem??PlotSummary():FreeLot?ShapeHint():FollowRoad||singleBend?FrontHint():SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
                     if(tool==1 && problem==null && brush.Count>0){
                         string count=brush.Count==1?"tile":"tiles";
@@ -301,9 +306,15 @@ namespace Haven
                     }
                 }
                 if(tip!=null){
-                    float w=Clamp(tip.Length*7.65f+32,88,575);
-                    Rect r=R(Clamp(mouseUI.x-w*.5f,12,W-w-12),mouseUI.y<100?93:Min(bar?BarTop-43:dockMenu>=0?H-250:H-153,mouseUI.y-53),w,36);
-                    Fill(r,Ink,10);Txt(r,tip,13,White,true,1);
+                    label.font=bold;label.fontSize=largerText?15:13;
+                    measuredLabel.text=tip;
+                    float w=Clamp(Ceil(label.CalcSize(measuredLabel).x)+32,88,575);
+                    label.wordWrap=true;
+                    float h=Max(36,Ceil(label.CalcHeight(measuredLabel,w-28))+16);
+                    float top=mouseUI.y<h+30?mouseUI.y+20:mouseUI.y-h-17;
+                    var r=R(Clamp(mouseUI.x-w*.5f,12,W-w-12),Clamp(top,12,(bar?BarTop:H)-h-8),w,h);
+                    Fill(r,Ink,10);Txt(R(r.x+14,r.y+6,w-28,h-12),tip,label.fontSize,White,true,1);
+                    label.wordWrap=false;
                 }
                 if(Time.unscaledTime<noticeEnd){
                     float w=Min(W-32,Max(180,notice.Length*8+36));
@@ -319,7 +330,7 @@ namespace Haven
                 }else Modal();
             }
             if(performanceVisible&&!frozen)DrawPerformance();
-            if(MayorVisible)DrawMayorDesk();
+            if(MayorVisible||auditPage=="MayorDesk")DrawMayorDesk();
             GUI.matrix=Matrix4x4.identity;
             if(original!=null)Event.current=original;
         }
@@ -531,7 +542,12 @@ namespace Haven
             }else if(tool!=0){
                 string msg=sculpt?"Drag to sculpt   ·   Release to apply   ·   ⌘Z to undo":tracingPark?"Draw the boundary    /    Enter to close":GroundBrush?"Drag across open land to paint":tool==1?RoadHint:tool==CurveTool?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":RowLots?"Drag along a street to divide the frontage":brushNext?"Choose a site  ·  Paint the plan  ·  Confirm to buy":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
                 float w=Min(680,msg.Length*7.5f+44);
-                var r=R((W-w)/2,y-49,w,38);Fill(r,Ink,10);Txt(r,msg,13,White,true,1);
+                float left=(W-w)/2;
+                if(tool==1||tool==CurveTool){
+                    left=Max(left,RoadX+372);
+                    w=Min(w,W-392-left);
+                }
+                var r=R(left,y-49,w,38);Fill(r,Ink,10);Txt(r,msg,13,White,true,1);
             }
         }
         bool demandPinned;
@@ -973,9 +989,11 @@ namespace Haven
                     float top=y+((venue||clinic||Grid.Zoned(t.kind)||t.build>0)?161:114);
                     bool hasWings=!Architecture.Outdoor(t);
                     bool copy=!t.mapped&&Grid.Zoned(t.kind);
-                    if(PrimaryButton(R(x,top,copy?111:hasWings?168:306,39),t.mapped?"Redevelop lot":copy?"Improve":"Improve & expand"))BeginRenovation();
-                    if(hasWings && Button(R(x+(copy?119:176),top,copy?83:130,39),copy?"Wings":"Design wings")){BeginRenovation();StartDesigner();}
-                    if(copy && Button(R(x+210,top,96,39),"Copy lot"))CopyLot(t);
+                    if(hasWings)DesignActions(x,top,t,copy);
+                    else{
+                        if(PrimaryButton(R(x,top,copy?202:306,39),t.mapped?"Redevelop lot":"Improve & expand"))BeginRenovation();
+                        if(copy && Button(R(x+210,top,96,39),"Copy lot"))CopyLot(t);
+                    }
                 }
                 if(t.kind==Kind.Road){
                     if(approaches!=0&&Button(R(x,y+66,306,38),"Junction control"))junctionFacts=false;

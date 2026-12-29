@@ -141,6 +141,7 @@ namespace Haven
                     worker.Age>=65||worker.ClinicAddress!=0)continue;
                 working++;
                 if(g.Workplace(m2.id)==m2.work)kept++;
+                else Debug.LogError($"Metropolis lost contract {m2.id}, age {worker.Age}, home {m2.home}, trip {m2.trip}, expected {m2.work}, actual {g.Workplace(m2.id)}, tier {worker.ParisTier}, local {worker.Work}, industry {worker.Career.Field}");
             }
             Debug.Log($"Metropolis weekly moves {wallet.ParisLastWeek}, households {wallet.ParisHouseholdMoves}, people {wallet.ParisMovedPeople-before}, at destination {batch}, open jobs kept {kept}/{working}, purchases {wallet.ParisPurchases}, sales {wallet.ParisSales}, full simulation day {timer.ElapsedMilliseconds} ms");
             Check(batch==wallet.ParisMovedPeople-before&&kept==working,"weekly destinations and open jobs");
@@ -209,20 +210,47 @@ namespace Haven
                         Debug.Log($"Metropolis household {a.Id}, members {a.Members}, jobs {a.Workers}, savings {a.Savings}/{offer.settled.Savings}, loan {a.Debt}, rent lock {a.MonthsLeft}, home {offer.to}");
                     }
                     Verify(deal);
+                    void CheckTrade(ParisRegion.MoveChoice sale){
+                        var trade=wallet.ParisTrades[wallet.ParisTrades.Length-1];
+                        var buyer=sale.buyer[0];
+                        Check(trade.seller==sale.id&&trade.buyer==buyer.id&&trade.address==sale.from&&
+                            trade.price==sale.oldPrice&&trade.price-trade.loan-trade.fees==sale.sale&&
+                            g.Residence(buyer.id)==sale.from&&g.Person(buyer.id,out _,out var owner)&&
+                            owner.Owner&&owner.Debt==buyer.settled.Debt&&owner.Savings==buyer.settled.Savings,
+                            "resale funding and buyer ownership");
+                        Debug.Log($"Metropolis resale {trade.seller} to {trade.buyer} price {trade.price}, mortgage paid {trade.loan}, fees {trade.fees}, proceeds {sale.sale}, compared {sale.compared}");
+                    }
+                    CheckTrade(deal);
+                    PropertyQuote PriceTest(int free,int inquiries,int sales){
+                        var job=new HousingJob{Demand=50,Vacancy=9};
+                        var tile=new Tile{kind=Kind.Homes,connected=true,water=true,power=true,level=1,value=55};
+                        PropertyQuote q=default;
+                        job.Appraise(123,tile,1,ref q,10,0,false,0);
+                        q.MarketPressure=ParisRegion.MarketSignal(100,free,inquiries,sales,0);
+                        job.Settle=true;
+                        job.Appraise(123,tile,1,ref q,10,0,false,0);
+                        return q;
+                    }
+                    var tight=PriceTest(1,40,3);var loose=PriceTest(30,1,0);
+                    Check(tight.Price>tight.Prior&&loose.Price<loose.Prior&&tight.Rent>loose.Rent,"supply and demand appraisal");
+                    Debug.Log($"Metropolis controlled pricing {tight.Prior} -> scarce {tight.Price} rent {tight.Rent}, surplus {loose.Price} rent {loose.Rent}");
+                    Open(Panel.Housing);salesOpen=true;saleOffset=0;
+                    for(int j=0;j<10;j++)yield return null;
+                    yield return photo("ParisMoveSales");salesOpen=false;Close();
                     OpenConnection(deal.id,true);
                     for(int j=0;j<16;j++)yield return null;
                     yield return photo("ParisMoveTogether");LeaveParisRide();
                     File.Delete(temp);WriteSave(temp,SnapshotNow());
                     Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
-                    Verify(deal);
+                    Verify(deal);CheckTrade(deal);
                     bool found=g.HouseholdOffer(deal.id,true,false,out var back,out var whyBack);
                     Check(found,"return lease "+whyBack);
                     if(found){
                         Check(g.Relocate(back),"sale and rental");
-                        Verify(back);
+                        Verify(back);CheckTrade(back);
                         File.Delete(temp);WriteSave(temp,SnapshotNow());
                         Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
-                        Verify(back);
+                        Verify(back);CheckTrade(back);
                     }
                 }
             }finally{File.Delete(temp);}

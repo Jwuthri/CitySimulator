@@ -33,6 +33,7 @@ namespace Haven
         }
         bool UsesShelf=>Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool)||tool==12&&placeDepot;
         void Picker(){
+            if(reviewingRow){RowSheet();return;}
             if(sculpt){EarthPalette();return;}
             if(tracingPark){OutlinePalette();return;}
             if(GroundBrush){GroundPalette();return;}
@@ -157,7 +158,9 @@ namespace Haven
                 DistrictSheet(x,y);return;
             }
             Txt(R(x+48,y+29,205,17),placeDepot?"Municipal fleet":Catalog.Choice(k,design[tool]),12,SecondaryInk);
-            if(PlannerButton(R(x+256,y+11,70,31),"3D view",panel==Panel.Study,"Preview construction stages")){ToggleStudy();return;}
+            if(RowLots){
+                if(PlannerButton(R(x+256,y+11,70,31),"Review",holdNextRow,"Hold the row for changes before purchase"))holdNextRow=!holdNextRow;
+            }else if(PlannerButton(R(x+256,y+11,70,31),"3D view",panel==Panel.Study,"Preview construction stages")){ToggleStudy();return;}
             if(PlannerButton(R(x+330,y+11,92,31),"Site brush",brushNext,"Paint a lot before buying it")){
                 if(!zone&&(FreeLot||basic))ToggleServiceShape();
                 else{brushNext=!brushNext;paintLots=rowLots=followRoad=false;Preview();}

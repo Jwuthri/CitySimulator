@@ -303,7 +303,7 @@ namespace Haven
             editLanes=copyLanes=singleItem=streetPalette=false;
             ResetResponse();ResetCards();
             RestoreCodes(data?.codes);
-            pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
+            pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
             wallet.Stars=Mathf.Clamp(wallet.Stars,0,5);
             celebrationEnd=0;newsRevision=story=-1;reportTab=scoreIndex=newsPage=0;
             Array.Clear(storyCount,0,storyCount.Length);
@@ -785,6 +785,7 @@ namespace Haven
         }
         void Close(){editLine=-1;LeaveParisRide();LeaveResponse();regionShown=false;dockMenu=-1;demandPinned=false;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
         void PickTool(int kind){
+            reviewingRow=false;
             pinnedFacility=-1;
             showCodes=false;activeName=null;activeCode=default;
             districtBrush=false;
@@ -974,6 +975,7 @@ namespace Haven
             tilt=Lerp(tilt,goalTilt,a);distance=Lerp(distance,goalDistance,a);
             PlaceCamera();
             if(cameraOnly||ParisPointer(mouse,ui))return;
+            if(reviewingRow)return;
             if(Designing||showCodes){hover=anchor=-1;return;}
             // Plain inspect resolves a precise surface on mouse-down via
             // PickStreet. No hover overlay consumes the approximate roof scan.
@@ -1038,6 +1040,7 @@ namespace Haven
         }
         void Preview(){
             if(view==null)return;
+            if(reviewingRow){ReviewQuote();return;}
             view.HidePlan();
             if(!Editing){pendingParcel=null;placement=default;RefreshFinish();designMode=false;dragPart=Grip.None;}
             unusedStreet=0;brush.Clear();price=0;problem=null;singleBend=straightSurvey=false;
@@ -1161,6 +1164,7 @@ namespace Haven
             view.overlay.SetPixels32(preview);view.overlay.Apply(false);
         }
         void Commit(){
+            if(holdNextRow&&FollowRoad&&frontParcels.Count>0&&!studyingFront){HoldRow();return;}
             if(SamplingRoad){CopyLanes();return;}
             if(PlacingItem){PlaceFurniture();return;}
             if(FreeLot){ClickCorner();return;}

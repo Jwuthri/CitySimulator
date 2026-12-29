@@ -132,7 +132,9 @@ namespace Haven
                 if(show){
                     var at=ride?.position??focus;
                     atlasCenter=new Vector2(at.x,at.z);
-                    atlasScale=ride!=null?.116f:s.transit.mode==1?.023f:.068f;
+                    atlasScale=ride!=null?(ride.Line.Regional?.083f:.145f):s.transit.mode==ParisTransit.Rer?.023f:.068f;
+                    if(ride==null&&s.transit.mode is ParisTransit.Tram or ParisTransit.Transilien)
+                        FrameTransit(s.transit);
                 }else if(ride!=null)TransitFocus(s,ride,false);
                 else{
                     var p=new Vector3(atlasCenter.x,0,atlasCenter.y);

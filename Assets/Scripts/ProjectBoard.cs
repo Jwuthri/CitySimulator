@@ -58,7 +58,7 @@ namespace Haven
         {
             IndexProjects();
             ProblemPins();
-            float x = 22, y = H-201;
+            float x = 22, y = panel==Panel.Layers?Max(660,H-201):H-201;
             if(ChooseType && tool!=12){x=264;y=H-134;}
             var r = R(x,y,176,44);
             if(ChooseType||panel==Panel.Layers)Card(r,13);

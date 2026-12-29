@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using Unity.Profiling;
 using UnityEngine;
@@ -15,6 +16,37 @@ namespace Haven
         double trafficMs,hudMs,namesMs,pinsMs;
         bool profileNoNames,profileNoPins;
         long profileUpdate;
+        // Diagnostic prototype only. The replay does not edit lots or cross
+        // midnight. Check every rejection against the live roof in verifyPins.
+        bool filterTestPins,verifyTestPins;
+        Vector3[] testRoofs;
+        List<(int lot,BuildingIssue issue,int amount)> testCandidates;
+        int pinChecks,pinKept,pinMisses,checkedFrames;
+        List<(int lot,BuildingIssue issue,int amount)> ProfileAlerts(){
+            if(testRoofs==null||testRoofs.Length!=problems.Count){
+                testRoofs=new Vector3[problems.Count];
+                for(int i=0;i<problems.Count;i++)testRoofs[i]=SearchPosition(problems[i].lot);
+            }
+            testCandidates??=new List<(int,BuildingIssue,int)>();
+            testCandidates.Clear();
+            var m=cam.projectionMatrix*cam.worldToCameraMatrix;
+            for(int i=0;i<testRoofs.Length;i++){
+                var p=testRoofs[i];
+                float w=m.m30*p.x+m.m31*p.y+m.m32*p.z+m.m33;
+                // Reject only beyond the side planes with a world-space margin.
+                // Keep the original ordering, projection and grouping for survivors.
+                if(w>=-1&&Mathf.Abs(m.m00*p.x+m.m01*p.y+m.m02*p.z+m.m03)<=w+1&&
+                   Mathf.Abs(m.m10*p.x+m.m11*p.y+m.m12*p.z+m.m13)<=w+1)
+                    testCandidates.Add(problems[i]);
+                else if(verifyTestPins){
+                    var v=cam.WorldToScreenPoint(SearchPosition(problems[i].lot));
+                    float x=v.x/scale,y=H-v.y/scale-22;
+                    if(v.z>0&&x>=24&&x<=W-49&&y>=112&&y<=H-145)pinMisses++;
+                }
+            }
+            checkedFrames++;pinChecks+=testRoofs.Length;pinKept+=testCandidates.Count;
+            return testCandidates;
+        }
         static double ProfileElapsed(long start)=>(ClockTicks.GetTimestamp()-start)*1000.0/ClockTicks.Frequency;
         struct TokyoSample {
             internal float distance;
@@ -35,6 +67,8 @@ namespace Haven
                 "noMSAA","noFinish","noShadowsOrMirrors","uncapped","baseline"};
             if(Array.IndexOf(args,"-paceProbe")>=0)
                 trials=new[]{"baseline","noHUD","noNames","noPins","cap180","cap240","uncapped","uncappedNoHUD","uncappedNoTraffic","baseline"};
+            if(Array.IndexOf(args,"-pinProbe")>=0)
+                trials=new[]{"baseline","filteredPins","verifyPins","filteredPins","baseline"};
             if(Array.IndexOf(args,"-reverseProbe")>=0)Array.Reverse(trials);
             const int n=300;
             var samples=new TokyoSample[n];
@@ -57,6 +91,9 @@ namespace Haven
                 QualitySettings.antiAliasing=mode=="noMSAA"?0:aa;
                 quick=mode=="noFinish";
                 skipLocalTraffic=mode=="noTraffic"||mode=="uncappedNoTraffic";
+                filterTestPins=mode=="filteredPins"||mode=="verifyPins";
+                verifyTestPins=mode=="verifyPins";testRoofs=null;
+                pinChecks=pinKept=pinMisses=checkedFrames=0;
                 view.ProfilePass(mode);
                 localTime=8.25f;
                 ulong last=0;
@@ -98,6 +135,10 @@ namespace Haven
                     csv.WriteLine(FormattableString.Invariant($"{trial},{mode},{i},{s.distance:F2},{s.wall:F4},{s.traffic:F4},{s.stream:F4},{s.gpu:F4},{s.main:F4},{s.render:F4},{s.present:F4},{s.calls},{s.triangles},{s.mirrors},{s.uploads},{s.focused},{s.hud:F4},{s.names:F4},{s.pins:F4},{s.update:F4}"));
                 }
                 csv.Flush();
+                if(filterTestPins){
+                    Debug.Log($"Tokyo pins {mode} {checkedFrames} repaints, {pinChecks} candidates, {pinKept} retained, {pinMisses} missed");
+                    if(pinMisses!=0||checkedFrames<n){Debug.LogError("Invalid pin filter");Application.Quit(1);yield break;}
+                }
                 Debug.Log($"Tokyo trial {trial} {mode} {1000*n/wall:F1} FPS, GPU {gpu/Math.Max(valid,1):F2} ms ({valid}), traffic {traffic/n:F2} ms, streaming {stream/n:F2} ms");
             }
             tokyoProfiling=false;view.profileStream=false;rate=0;

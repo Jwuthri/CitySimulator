@@ -11,9 +11,18 @@ namespace Haven
         string auditPage;
         readonly List<(Rect bounds,string text)> auditLabels=new();
         readonly List<Rect> auditControls=new();
+        readonly List<Rect> auditCards=new();
+        void AuditCard(Rect r){
+            AuditRect(r,"card");
+            foreach(var b in auditCards){
+                if(Min(r.xMax,b.xMax)-Max(r.x,b.x)>4&&Min(r.yMax,b.yMax)-Max(r.y,b.y)>4)
+                    Debug.Log($"Layout panels {auditPage} {b} {r}");
+            }
+            auditCards.Add(r);
+        }
         void AuditStart(string name){
             if(!auditLayout)return;
-            auditLabels.Clear();auditControls.Clear();
+            auditLabels.Clear();auditControls.Clear();auditCards.Clear();
             auditPage=name;
             Debug.Log($"Layout page {name} {W}x{H}");
         }
@@ -30,7 +39,18 @@ namespace Haven
                 Debug.Log($"Layout clip {auditPage} {r} need {ext} {text}");
             float width=Min(ext.x,r.width),height=Min(ext.y,r.height);
             Rect box=R(r.x+align*(r.width-width)/2,r.center.y-height/2,width,height);
+            // World labels may temporarily rotate the GUI around a map point.
+            var matrix=GUI.matrix;
+            if(matrix.m03!=0||matrix.m13!=0){
+                Vector2 center=(Vector2)matrix.MultiplyPoint3x4(box.center)/scale;
+                box.size=new Vector2(Abs(matrix.m00)*width+Abs(matrix.m01)*height,Abs(matrix.m10)*width+Abs(matrix.m11)*height)/scale;
+                box.center=center;
+            }
             AuditRect(box,text);
+            foreach(var b in auditCards){
+                if(b.Contains(box.center)&&(box.x<b.x-1||box.y<b.y-1||box.xMax>b.xMax+1||box.yMax>b.yMax+1))
+                    Debug.Log($"Layout boundary {auditPage} {box} {b} {text}");
+            }
             foreach(var item in auditLabels){
                 Rect b=item.bounds;
                 if(Min(b.xMax,box.xMax)-Max(b.x,box.x)>2&&Min(b.yMax,box.yMax)-Max(b.y,box.y)>3)
@@ -84,7 +104,12 @@ namespace Haven
             }
             OpenBranches();yield return photo("Branches");Close();
             foreach(int menu in new[]{RoadsMenu,ZoneMenu,ServicesMenu,TransitMenu,MoreMenu}){
-                ToggleMenu(menu);yield return photo("Menu"+menu);dockMenu=-1;
+                if(classic&&menu>=DockGroups.Length-1)continue;
+                ToggleMenu(menu);yield return photo("Menu"+menu);
+                if(!classic&&menu==TransitMenu){
+                    historyLine=0;yield return photo("TransitHistory");historyLine=-1;
+                }
+                dockMenu=-1;
             }
             demandPinned=true;yield return photo("Demand");supplyTab=true;yield return photo("Supply");demandPinned=supplyTab=false;
             typing=focusSearch=true;yield return photo("Search");OpenAssistant();yield return photo("Assistant");ResetSearch();
@@ -128,6 +153,11 @@ namespace Haven
                     showCodes=districtBrush=false;ToggleStudy();yield return photo("Study");Close();
                 }
             }
+            PickTool(12);placeDepot=true;preferredSize[12]=new Vector2Int(2,2);Preview();yield return photo("Depot");
+            PickTool(5);groundTool=PlantChoice.Tree;yield return photo("Ground");
+            TracePark();yield return photo("Trace");
+            PickTool(0);yield return photo("MayorDesk");
+            foreach(var e in sim.Events){OpenEvent(e.lot);yield return photo("Event");Close();break;}
             PickTool(0);StartEarth();yield return photo("Terrain");PickTool(0);
             Debug.Log("QA submenus finished");
         }

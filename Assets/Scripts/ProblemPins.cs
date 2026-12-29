@@ -78,7 +78,7 @@ namespace Haven
             if (pinCells.Length < cells) pinCells = new int[cells];
             else System.Array.Clear(pinCells, 0, pinCells.Length);
             int used = 0;
-            foreach (var p in problems)
+            foreach (var p in filterTestPins ? ProfileAlerts() : problems)
             {
                 var v = cam.WorldToScreenPoint(SearchPosition(p.lot));
                 float x = v.x / scale, y = H - v.y / scale - 22;

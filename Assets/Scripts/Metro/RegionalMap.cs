@@ -152,6 +152,11 @@ namespace Haven
             label.font=bold;label.fontSize=highlight?15:13;
             float w=label.CalcSize(new GUIContent(name)).x+20;
             var r=R(Clamp(p.x-w/2,10,W-GreaterParisWidth-w-10),p.y>132?p.y-43:p.y+15,w,26);
+            // Keep selectable station labels clear of the zoom controls.
+            if(r.Overlaps(R(W-GreaterParisWidth-70,90,70,190))){
+                if(!highlight)return;
+                r.x=W-GreaterParisWidth-76-w;
+            }
             if(!highlight){
                 foreach(var a in atlasLabels)if(a.Overlaps(r))return;
             }

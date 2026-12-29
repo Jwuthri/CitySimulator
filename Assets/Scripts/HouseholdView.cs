@@ -300,8 +300,12 @@ namespace Haven
                 if(Button(R(x+158,y+86,148,35),"Market"))Open(Panel.Housing);
                 return;
             }
+            if(sim.Region!=null&&Button(R(x+121,y-60,68,34),salesOpen?"Market":"Sales",salesOpen)){
+                EndHousingLayer();salesOpen=!salesOpen;saleOffset=0;
+            }
+            if(sim.Region!=null&&salesOpen){SalesSheet(x,y);return;}
             bool regional=sim.Region!=null&&suburbanMarket;
-            if(sim.Region!=null&&Button(R(x+173,y-60,98,34),regional?"Suburbs":"Centre",regional)){
+            if(sim.Region!=null&&Button(R(x+193,y-60,81,34),regional?"Suburbs":"Centre",regional)){
                 EndHousingLayer();suburbanMarket=!regional;return;
             }
             var m=regional?sim.Region.market:sim.Market;

@@ -17,7 +17,7 @@ namespace Haven
         }
         IEnumerator LiveShot(string name){
             for(int i=0;i<22;i++)yield return null;
-            yield return new WaitForEndOfFrame();
+            AuditStart(name);yield return new WaitForEndOfFrame();auditPage=null;
             var frame=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
             frame.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);
             frame.Apply();
@@ -67,7 +67,10 @@ namespace Haven
             var testTime=ParisGeo.Local(new DateTimeOffset(network.first.AddDays(1).AddHours(8),TimeSpan.Zero));
             network.Tick(testTime);
             Check(network.counts[0]>40&&network.counts[1]>10&&network.counts[2]>100&&!network.archive,"scheduled morning service");
-            for(int kind=0;kind<3;kind++){
+            Check(network.counts[ParisTransit.Tram]>20&&network.counts[ParisTransit.Transilien]>10,"scheduled tram and train service");
+            Check(Array.FindAll(network.lines,l=>l.mode==ParisTransit.Tram).Length>=15&&
+                Array.FindAll(network.lines,l=>l.mode==ParisTransit.Transilien).Length==9,"regional lines");
+            for(int kind=0;kind<ParisTransit.ModeCount;kind++){
                 var moving=network.active.Find(v=>v.Line.mode==kind&&!v.stopped&&v.remaining>10&&v.metres>25);
                 Check(moving!=null,"scheduled departure "+kind);
                 var before=moving.position;
@@ -81,7 +84,7 @@ namespace Haven
             network.Tick(testTime.AddDays(84));
             Check(network.archive&&network.serviceDate.DayOfWeek==testTime.DayOfWeek&&network.active.Count>0,"archived weekday timetable");
             network.Tick(data.local);
-            Debug.Log($"Live Paris QA · scheduled Métro {network.counts[0]} · RER {network.counts[1]} · bus {network.counts[2]} · {network.lines.Length} routes");
+            Debug.Log($"Live Paris QA · scheduled Métro {network.counts[0]} · RER {network.counts[1]} · bus {network.counts[2]} · tram {network.counts[3]} · Transilien {network.counts[4]} · {network.lines.Length} routes");
             Debug.Log($"Live Paris QA · menu, time, closures, motion and {data.available} offline sections checked");
             yield return null;
             float until=Time.realtimeSinceStartup+27;
@@ -154,6 +157,32 @@ namespace Haven
                     Check(s.transit.matches.Count>0&&s.transit.matches.TrueForAll(v=>v.Line.name==ride.Line.name),"bus line filter");
                     LiveMap(true);
                     yield return LiveShot("bus-map");
+                }
+            }
+            foreach(int kind in new[]{ParisTransit.Tram,ParisTransit.Transilien}){
+                LiveHome();
+                bool tram=kind==ParisTransit.Tram;
+                string label=tram?"tram":"transilien";
+                hudTestClick=new Vector2(W-LiveWidth+(tram?70:240),250);
+                yield return null;yield return null;
+                Check(s.Transit&&s.map&&s.transit.mode==kind,"regional tab "+label);
+                yield return LiveShot(label+"-network");
+                if(s.transit.matches.Count==0)continue;
+                var ride=s.transit.matches.Find(v=>!v.stopped&&v.remaining>15&&!ParisWorld.Outside(v.position))??
+                    s.transit.matches.Find(v=>!v.stopped&&v.remaining>15&&outskirts.Surveyed(v.position))??s.transit.matches[0];
+                var lines=s.transit.rail.FindAll(l=>l.mode==kind);
+                int col=lines.IndexOf(ride.Line),across=tram?8:9;
+                hudTestClick=new Vector2(W-LiveWidth+52+(col%across+.5f)*290/across,294+col/across*35);
+                yield return null;yield return null;
+                Check(s.transit.filter==ride.Line.name&&s.transit.matches.TrueForAll(v=>v.Line==ride.Line),"filter "+label);
+                TransitFocus(s,ride,true);
+                yield return LiveShot(label+"-map");
+                Debug.Log($"Live Paris QA · {ride.Line.Label} to {ride.Destination} · {ride.Stop} at {ParisTransit.Ride.Clock(ride.NextTime)} · Paris {data.local:HH:mm:ss}");
+                if(outskirts.Surveyed(ride.position)){
+                    LiveMap(false);
+                    Check(!s.map&&s.transit.selected==ride&&s.transit.follow,"3D follow "+label);
+                    yield return new WaitForSecondsRealtime(1.5f);
+                    yield return LiveShot(label+"-3d");
                 }
             }
             LiveHome();s.tab=3;

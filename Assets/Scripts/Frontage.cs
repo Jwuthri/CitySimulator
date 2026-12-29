@@ -183,6 +183,7 @@ namespace Haven
                 view.ShowPlan(default,plan,pinInk,study:frontStudy);
                 return;
             }
+            if(FollowRoad&&StreetSizing&&TryJoinedRow(plan))return;
             if(frontage.Count>0&&Curves.Curved(tiles[frontage[0].road])){
                 PreviewParcels(plan);return;
             }

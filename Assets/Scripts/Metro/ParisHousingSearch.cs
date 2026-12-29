@@ -162,12 +162,21 @@ namespace Haven
             ListHomes();
             var groups=resale??(central?innerHomes:outerHomes);
             var holds=round??new MoveRound();
-            int start=(int)(Geo.Hash((uint)id)%(uint)Max(1,groups.Count));
+            // Automatic searches alternate both markets. A player's choice
+            // restricts the shortlist to the requested side of the boundary.
+            uint seed=Geo.Hash((uint)id);
+            int start=(int)(seed%(uint)Max(1,groups.Count));
+            int visits=voluntary?2*Max(innerHomes.Count,outerHomes.Count):groups.Count;
             bool fits=false,reachable=false;
             int best=int.MaxValue,compared=0,neighbourhoods=0;
             var trips=new int[size];
-            for(int k=0;k<groups.Count;k++){
-                var area=groups[(start+k)%groups.Count];
+            for(int k=0;k<visits;k++){
+                DistrictHomes area;
+                if(voluntary){
+                    var side=(k%2==0)==central?innerHomes:outerHomes;
+                    if(k/2>=side.Count)continue;
+                    area=side[(int)((seed+(uint)(k/2))%(uint)side.Count)];
+                }else area=groups[(start+k)%groups.Count];
                 if(area.largest<size)continue;
                 fits=true;
                 int planned=0;
@@ -201,7 +210,7 @@ namespace Haven
                         // in monthly housing costs or secure a first purchase.
                         int monthly=buy?next.Mortgage+next.Price/720:next.Rent;
                         if(voluntary&&!h.Homeless&&(!buy||h.Owner)&&monthly>h.Housing*9/10)continue;
-                        int score=HomeScore(v.key,party,size-adults,monthly,next,id,out int minutes,out bool school);
+                        int score=HomeScore(v.key,party,whole?size-adults:0,monthly,next,id,out int minutes,out bool school);
                         if(seen++==0&&round?.interest!=null)round.interest[MarketZone(v.key)]++;
                         compared++;
                         if(score>=best)continue;

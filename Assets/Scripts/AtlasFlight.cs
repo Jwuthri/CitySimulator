@@ -99,7 +99,7 @@ namespace Haven
             }
             IEnumerator Shot(string key){
                 for(int i=0;i<6;i++)yield return null;
-                yield return new WaitForEndOfFrame();
+                AuditStart(key);yield return new WaitForEndOfFrame();auditPage=null;
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+key+".png",img.EncodeToPNG());Destroy(img);

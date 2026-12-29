@@ -17,9 +17,10 @@ namespace Haven
             DesignTile.parcel.Active?ParcelBook.For(tiles).sites[selected]:null;
         (Vector3 focus,float angle,float tilt,float distance) prePaintView;
         void BeginPlan(CurveParcel shape=null){
+            planSource=pinnedFacility;
             prePaintView=(goal,goalAngle,goalTilt,goalDistance);
             var p=shape??(straightSurvey?frontParcels[0]:null);
-            var t=p==null?Choice():FreePlan(p,Choice());
+            var t=paintingRow?reviewTiles[rowIndex]:p==null?Choice():FreePlan(p,Choice());
             var box=p==null?previewLot:Footprint.At(p.address,t);
             if(p==null&&copiedPaint.Custom&&box.Width==copiedSize.x&&box.Depth==copiedSize.y&&t.rules.Allows(copiedPaint))
                 t.wings=copiedPaint;
@@ -37,6 +38,12 @@ namespace Haven
             if(confirm && error!=null){Notify(error);return;}
             var p=pendingParcel;
             pendingParcel=null;
+            if(paintingRow){
+                if(confirm){reviewTiles[rowIndex]=t;drawnSites.Add(p.address);}
+                paintingRow=false;PickTool((int)t.kind);rowLots=true;followRoad=reviewFollow;
+                (goal,goalAngle,goalTilt,goalDistance)=prePaintView;
+                reviewingRow=true;ReviewQuote();return;
+            }
             PickTool(Catalog.Depot(t)?12:(int)t.kind);
             placeDepot=Catalog.Depot(t);
             if(p!=null&&p.painted)freeShape=brushNext=true;
@@ -45,6 +52,7 @@ namespace Haven
                 if(p!=null&&p.free&&p.painted){corners.Clear();corners.AddRange(p.ring);Preview();}
                 return;
             }
+            pinnedFacility=planSource;
             if(p==null){BuildSite(draft,t,cost);return;}
             var edit=new Edit{price=cost,added=new[]{p}};
             int id=p.address;
@@ -52,6 +60,7 @@ namespace Haven
             t.land=tiles[id].land;t.metroMask=tiles[id].metroMask;
             if(Zoned(t.kind))t.level=0;
             else t.build=Catalog.Duration(t);
+            sim.TrackQueue(pinnedFacility,id,t,ServiceGroup(t,draft),(int)(localTime*60));
             tiles[id]=t;ParcelBook.For(tiles).Add(tiles,p);
             if(remedyLot>=0&&t.kind==remedyKind)TrackResponse(id);
             wallet.Money-=cost;Record(edit);ApplyEdit(edit);PlayBuild();
@@ -78,18 +87,23 @@ namespace Haven
                 planRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
-        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null){
+        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null,IList<Tile> models=null,bool buildings=false){
             EnsurePlan();
-            bool useInk=plots!=null||parcels!=null||t.wings.Custom||front!=null||study!=null;
+            bool useInk=!buildings&&(plots!=null||parcels!=null||t.wings.Custom||front!=null||study!=null);
             planRenderer.sharedMaterial=useInk?ink:material;
             var g=studyGeo;
             g.Clear();g.urbanSurfaces=false;g.low=t.wings.Custom || row!=null;
             int count=study==null&&parcels==null?(row?.Count??1):0;
+            int proposalIndex=0;
             if(parcels!=null)foreach(var p in parcels){
                 int id=p.address;
-                var plan=clearing?map[id]:t.parcel.Active?t:p.DistrictModel(map,t);
+                var plan=models!=null?models[proposalIndex++]:clearing?map[id]:t.parcel.Active?t:p.DistrictModel(map,t);
                 g.origin=p.fit.Center+Vector3.up*.23f;g.yaw=p.fit.yaw;
                 var lot=new Lot(g,StyleSeed(id%N,id/N),1);
+                if(buildings){
+                    plan.level=1;plan.build=0;
+                    lot.ParcelGround(p,plan);lot.ParcelBuilding(plan,p.fit.Width,p.fit.Depth,p);continue;
+                }
                 lot.ParcelGround(p,plan,true,clearing);
                 if(!clearing&&p.Envelope(plan) is BlockEnvelope form)lot.BlockBuilding(form,plan,true);
                 else if(!clearing)lot.Plan(plan.wings,p.fit.Width,p.fit.Depth,false,true,p);

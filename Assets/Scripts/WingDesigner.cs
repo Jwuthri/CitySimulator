@@ -41,14 +41,16 @@ namespace Haven
         static string WingName(int i)=>((char)('A'+i)).ToString();
 
         bool keepShell;
-        void StartDesigner(){
+        void StartDesigner(bool? paint=null){
+            pinnedBay=-1;
             if(!Editing || Architecture.Outdoor(DesignTile))return;
-            keepShell=!Placing&&DraftParcel?.Envelope(DesignTile)!=null;
+            keepShell=(!Placing||paintingRow)&&DraftParcel?.Envelope(DesignTile)!=null;
             var t=Proposal(draft,out _,out _);
             draftWings=WingPlan.From(t);
             if(Placing)draftWings.site=SiteBase(draftWings);
             designMode=true;activeWing=0;planView=Placing;
-            paintSite=Placing||DraftParcel?.painted==true;rectanglePaint=!Placing;plantTool=PlantChoice.Auto;siteTool=SiteUse.Building;
+            paintSite=paint ?? (Placing||DraftParcel?.painted==true);
+            rectanglePaint=!Placing;plantTool=PlantChoice.Auto;siteTool=SiteUse.Building;
             paintFloors=MinStoreys;RefreshPaintHeight();
             anchor=hover=-1;dragPart=Grip.None;wingHint=null;
             originalDesign=Design;
@@ -79,7 +81,7 @@ namespace Haven
             var t=Proposal(draft,out price,out problem);
             if(Placing && paintSite){
                 view.ShowDraft(selected,t,groundOnly:true,outline:pendingParcel);
-                if(pendingParcel?.painted==true)view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel});
+                if(pendingParcel?.painted==true||paintingRow)view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel});
                 else view.ShowPlan(draft,t,pinInk,true);
                 return;
             }

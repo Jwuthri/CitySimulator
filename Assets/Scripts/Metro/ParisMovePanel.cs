@@ -40,11 +40,11 @@ namespace Haven
                 string where=extra==0?ParisShort(g.AddressLabel(choice.to),33):
                     ParisShort(g.AddressLabel(choice.to),21)+"  ·  "+(extra+1)+" units";
                 Txt(R(x,y+172,w,24),where,15,Mint,true);
-                float row=y+199;
+                float row=y+197;
                 void Cost(string label,int amount){
                     Txt(R(x,row,198,20),label,13,Pearl);
                     Txt(R(x+192,row,114,20),Money(amount),13,amount<0?Rose:White,true,2);
-                    row+=21;
+                    row+=18;
                 }
                 if(choice.Whole){
                     var account=choice.settled;
@@ -61,9 +61,11 @@ namespace Haven
                         Cost("Loan and upkeep / mo",account.Mortgage+account.Price/720);
                     }else Cost("Rent / mo",choice.rent);
                     Cost("Savings after move",account.Savings);
-                    int rail=0;
-                    foreach(var member in choice.family)if(member.trip>=0)rail++;
-                    Txt(R(x,y+327,w,21),$"{choice.Count} moving   ·   {account.Workers} jobs kept   ·   {rail} by rail",13,Mint,true);
+                    string travel=account.Workers==0?"No commute":$"{choice.commute} min avg. commute";
+                    Txt(R(x,y+306,w,20),travel+(choice.school?"  ·  School nearby":"  ·  No school nearby"),13,Pearl);
+                    string detail=choice.buyer!=null?"Buyer  ·  "+FamilyName(choice.buyer[0].id):
+                        $"{choice.compared} homes compared  ·  {account.Workers} jobs kept";
+                    Txt(R(x,y+328,w,20),ParisShort(detail,37),13,Mint,true);
                 }else{
                     Cost("Savings share",choice.share);
                     if(choice.oldPrice>0)Cost("Sale less loan and 3% fee",choice.sale);
@@ -71,6 +73,7 @@ namespace Haven
                     Cost("Arrears carried",choice.arrears);
                     if(!choice.Together)Cost("Monthly rent",choice.rent);
                     else Txt(R(x,row,w,22),"Share the existing household account",13,Muted);
+                    if(choice.buyer!=null)Txt(R(x,y+297,w,22),ParisShort("Buyer  ·  "+FamilyName(choice.buyer[0].id),35),13,Mint);
                     Txt(R(x,y+323,w,22),choice.work==0?"No current employer":choice.trip>=0?"Same employer  ·  Rail commute":"Same employer  ·  Local commute",14,Mint,true);
                 }
                 string action=choice.Together?"Move in together":choice.Buy?"Buy and move":"Sign lease and move";

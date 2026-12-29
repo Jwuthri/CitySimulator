@@ -125,6 +125,7 @@ namespace Haven
             buses.Refresh();Record(edit);ApplyEdit(edit);PlayBuild();Preview();
             Notify("Line updated   ·   Connections recalculated");
         }
+        readonly Rect[] routeLabels=new Rect[BusNetwork.MaxStops];
         void RouteOverlay(){
             if(!EditingRoute)return;
             if(routeDraftRevision!=sim.Revision)PriceRoute();
@@ -137,9 +138,17 @@ namespace Haven
                 var a=Pixel(draftLoop[k]);var b=Pixel(draftLoop[(k+1)%draftLoop.Count]);
                 if(a.z>0&&b.z>0)DesignLine(a,b,4,Gold);
             }
-            for(int i=0;i<draftStops.Count;i++){
+            int visible=0;
+            for(int step=0;step<draftStops.Count;step++){
+                int i=(editStop+step)%draftStops.Count;
                 var p=Pixel(draftStops[i]);if(p.z<0)continue;
                 var r=R(p.x-13,p.y-13,26,26);
+                if(r.x<0||r.y<0||r.xMax>W||r.yMax>(CityBarVisible?BarTop:H))continue;
+                if(r.Overlaps(R(W-373,100,351,564)))continue;
+                int j=0;
+                while(j<visible&&!routeLabels[j].Overlaps(r))j++;
+                if(j<visible)continue;
+                routeLabels[visible++]=r;
                 Fill(r,i==editStop?Gold:White,13);Txt(r,(i+1).ToString(),13,Ink,true,1);
                 if(!buses.Lines[editLine].Express&&i==editStop&&anchor>=0&&hover>=0&&dragged)DesignLine(p,Pixel(hover),3,Mint);
             }

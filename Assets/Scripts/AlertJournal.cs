@@ -168,7 +168,8 @@ namespace Haven
         }
         void Journal(float x,float y){
             Txt(R(x,y,314,24),"TRACKED ALERTS   /   RECENT EIGHT",12,Gold,true);
-            Txt(R(x+349,y,310,24),"OBSERVED OUTCOME",12,Mint,true);
+            if(Button(R(x+349,y-5,260,30),resultsOpen?"Back to alerts":"Service outcomes   ›"))resultsOpen=!resultsOpen;
+            if(resultsOpen){TrialSheet(x,y+40);return;}
             if(journal.Count==0){
                 Txt(R(x,y+46,312,34),"Open the story above the city name",14,White,true);
                 Txt(R(x,y+76,312,34),"or choose Compare fixes on an alert.",14,Pearl);

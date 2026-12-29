@@ -19,6 +19,8 @@ namespace Haven
                 bool found=false;
                 for(int i=0;i<sim.Stats.Population;i++){
                     if(!sim.TryScheduled(i,out var c,out var slot)||c.Travel!=mode||c.Work<0||c.ClinicAddress>0)continue;
+                    // The lease test needs a household that qualifies for an available unit.
+                    if(mode==TravelMode.Bicycle&&sim.FindVacancies(c.Id,moveOptions)==0)continue;
                     float time=(c.RoadArrival-c.Outbound*.5f)/60;
                     if(!traffic.AtTime(c,time,FastRouteRevision,out var a)||a.Id!=c.Id)continue;
                     Check(mode==TravelMode.Taxi?a.Taxi&&a.Vehicle&&a.Model==4:a.Bicycle&&a.Person,"wrong vehicle");

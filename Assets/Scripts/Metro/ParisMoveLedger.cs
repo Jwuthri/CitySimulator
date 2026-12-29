@@ -219,10 +219,8 @@ namespace Haven
                 }
                 bool central=Residence(id)>0;
                 bool buy=!h.Homeless&&(h.Owner||(seed&256)!=0);
-                if(Plan(id,false,central,true,buy)||Plan(id,false,!central,true,buy))return;
-                if(buy&&(!h.Owner||h.Insecure)){
-                    if(!Plan(id,false,central,true))Plan(id,false,!central,true);
-                }
+                if(Plan(id,false,central,true,buy))return;
+                if(buy&&(!h.Owner||h.Insecure))Plan(id,false,central,true);
             }
             for(int k=0;k<sim.Market.Households;k++)Consider(sim.AccountAt(k));
             for(int k=0;k<accountCount;k++)Consider(accounts[k]);

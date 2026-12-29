@@ -7,7 +7,7 @@ Live Paris is a spectator mode. It keeps a checkpoint of your current city in me
 ## Explore
 
 - **Traffic** lists nearby directed road sections. Select a row to fly to the street, or click a colored lane to inspect its observation date, volume, occupancy, reported traffic class and estimated speed. Switch **Flow off** for an unobstructed view of the cars.
-- **Transit** shows scheduled Métro, RER and bus movements. Pick a network, then select a line badge or enter a bus line number. Click a vehicle or a row to follow it.
+- **Transit** shows scheduled Métro, RER, bus, tram and Transilien movements. Pick a network, then select a line badge or enter a bus line number. Click a vehicle or a row to follow it.
 - **Incidents** lists reported crashes, hazards, queues, closures and roadworks. Select a pin or a report to see its source, description and active period. Reports outside the street survey open on the regional map.
 - **Flights** lists airborne aircraft by distance from central Paris. Select one to follow it. The camera adjusts for size and turns with the aircraft. Right-drag for a different angle. The small map shows its ground track. Select the map to return to the region. **CDG**, **ORY** and **LBG** mark Charles de Gaulle, Orly and Le Bourget.
 - **Sources & accuracy** explains the age and coverage of each layer. The bottom bar reports the time since each successful download. Individual observation times can be older.
@@ -27,11 +27,13 @@ Live Paris is a spectator mode. It keeps a checkpoint of your current city in me
 
 The line colours, stops, paths and times come from the [Île-de-France Mobilités timetable](https://prim.iledefrance-mobilites.fr/jeux-de-donnees/offre-horaires-tc-gtfs-idfm). The onboard display shows the destination and progress toward the next stop. The countdown changes to departure time during a scheduled stop. The vehicle follows its own trip pattern, including branches, express sections and early termini.
 
-The game estimates positions between scheduled stops. It has no vehicle telemetry or live delays. Rail vehicles are shown through the 3D city so underground routes remain visible. Bus models also appear in close street views. They follow the published route separately from simulated street traffic. Street placement, vehicle lengths and train compositions are approximate.
+The game estimates positions between scheduled stops. It has no vehicle telemetry or live delays. The game draws trains through buildings to keep underground sections visible. Articulated trams and buses also appear in close street views. They follow the published route separately from simulated traffic. Track heights, vehicle lengths, liveries and train compositions are approximate.
+
+Choose **Tram** or **Transilien** for a regional overview. Click a coloured line badge to frame that line’s active branches, then select a vehicle or its destination in the list to follow it. **All** restores the network view. The Tram filter includes T1, T2, T3a, T3b and T4 through T14, including tram-trains. Transilien covers H, J, K, L, N, P, R, U and V. A replacement bus with the same line number appears under **Bus**.
 
 Switch between **City 3D** and **Regional map** with **M**. Following continues on the map outside the 3D survey. Drag the map to pause the camera. **Follow vehicle** resumes tracking, while **Stop following** clears the selection. **Routes** and **Labels** toggle the overlays. For the full bus network, the game draws nearby paths to keep the map legible. Select a line to isolate it.
 
-The included feed covers **29 December 2026 to 27 January 2027**. It includes 16 Métro lines, RER A–E and 1,956 bus routes across Île-de-France. The importer excludes 116 bus trips without shapes and 412 whose stops could not be reliably matched in order. Duplicate bus numbers across operators can match more than one route. Outside the coverage period, the game uses the latest matching weekday and shows **Archive** and its date.
+The included feed covers **29 December 2026 to 27 January 2027**. It includes 16 Métro lines, RER A–E, 15 tram lines, nine Transilien train lines and 1,956 bus routes across Île-de-France. The importer excludes 116 bus trips without shapes and 412 whose stops could not be reliably matched in order. Duplicate bus numbers across operators can match more than one route. Outside the coverage period, the game uses the latest matching weekday and shows **Archive** and its date.
 
 On this Mac, run `./Tools/LiveParis.command --refresh-transit` from the project folder to download a fresh timetable, update the same app and open Live Paris. Normal launches use the bundled timetable offline.
 
@@ -65,8 +67,11 @@ To refresh public transport, run the [transit importer](../Tools/Maps/live_trans
 
 ```sh
 python3 Tools/Maps/live_transit.py
+python3 Tools/Maps/check_live_transit.py
 ./Tools/mac.sh build
 ```
+
+The second command checks each tram and Transilien trip against the downloaded ZIP, including its route geometry, service dates, stops and times. Pass the same ZIP path to both scripts when using a local feed.
 
 The [importer](../Tools/Maps/live_paris.py) regenerates the reference database from the Paris Data API. Use Python 3.9 or later and a Monday in a complete seven-day window with no clock change. Compressed inputs are cached in `Build/inputs/ParisCounts`.
 

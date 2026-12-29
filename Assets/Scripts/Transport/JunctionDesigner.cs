@@ -133,7 +133,7 @@ namespace Haven
                 if(k>0&&(pixel-prev).sqrMagnitude>.001f){
                     DesignLine(prev,pixel,6,Ink);DesignLine(prev,pixel,3,color);
                 }
-                if(k==0||k==32){
+                if(distance>175&&(k==0||k==32)){
                     Fill(R(pixel.x-14,pixel.y-14,28,28),Ink,14);
                     Txt(R(pixel.x-14,pixel.y-14,28,28),((k==0?a:b)+1).ToString(),14,color,true,1);
                 }
