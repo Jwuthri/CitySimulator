@@ -17,10 +17,13 @@ namespace Haven
         bool HasWorkshop=>HasPrevious("Metro");
         [Serializable] struct PlantRecord{
             public int index;
-            public Unity.Mathematics.uint4x4 cells;
+            public Unity.Mathematics.uint4x4 cells,species;
         }
         Snapshot SnapshotNow(){
             int n=0;
+            // Surveyed buildings normally come from the original map. Keep
+            // their collection balances without serializing every whole tile.
+            System.Collections.Generic.List<int> mappedWaste=null;
             bool Changed(int i){
                 ref var t=ref tiles[i];
                 if(t.district.Active||t.groundPlants!=0)return true;
@@ -30,9 +33,17 @@ namespace Haven
                 // moves. Its changed population must still survive reload.
                 return t.mapped?t.kind==Kind.Homes&&t.people!=initial.people:t.kind!=Kind.Empty||initial.mapped;
             }
-            for(int i=0;i<Count;i++)if(Changed(i))n++;
+            for(int i=0;i<Count;i++){
+                if(Changed(i))n++;
+                else if(RealRegion.Active&&tiles[i].mapped&&tiles[i].refuse>0){
+                    mappedWaste??=new System.Collections.Generic.List<int>();
+                    mappedWaste.Add(i);
+                    mappedWaste.Add(tiles[i].refuse);
+                }
+            }
             var data=new Snapshot{codes=localCodes.ToArray(),tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,subway=metro.Capture(),lines=buses.Capture(),city=city,
                 focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,followSun=cycle,localTime=localTime,world=Bay.World,delta=Bay.Delta,landscape=Bay.Generated?.settings??default};
+            data.mappedWaste=mappedWaste?.ToArray();
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
                 data.ids[k]=i;data.tiles[k++]=tiles[i];
             }
@@ -62,13 +73,13 @@ namespace Haven
             for(int j=0;j<n;j++){
                 var grid=data.tiles[j].wings.site;
                 if(grid.Active&&!grid.planting.Equals(default(Unity.Mathematics.uint4x4)))
-                    planting.Add(new PlantRecord{index=j,cells=grid.planting});
+                    planting.Add(new PlantRecord{index=j,cells=grid.planting,species=grid.species});
             }
             if(planting.Count>0)data.planting=planting.ToArray();
             data.photos=CapturePhotos();
-            data.gardens=Gardens.For(tiles).Capture(tiles);
+            data.waste=sim.LastWaste;data.parks=SaveParks();data.gardens=Gardens.For(tiles).Capture(tiles);data.paths=PublicPaths.For(tiles).lines;
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
-            data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();
+            data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
             data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
@@ -77,13 +88,17 @@ namespace Haven
             }
             return data;
         }
-        static void WriteSave(string path,Snapshot data){
+        // Never rotate a known unreadable primary over the copy we recovered.
+        // WriteSave can run on the autosave worker.
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> rejectedSaves=new();
+        void WriteSave(string path,Snapshot data){
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             using(var file=File.Create(path+".tmp"))
             using(var zip=new GZipStream(file,System.IO.Compression.CompressionLevel.Fastest))
             using(var writer=new StreamWriter(zip))writer.Write(JsonUtility.ToJson(data));
-            if(File.Exists(path))File.Replace(path+".tmp",path,path+".bak");
+            if(File.Exists(path))File.Replace(path+".tmp",path,rejectedSaves.ContainsKey(path)?null:path+".bak");
             else File.Move(path+".tmp",path);
+            rejectedSaves.TryRemove(path,out _);
         }
         void Save(bool automatic=false){
             if(!automatic&&panel==Panel.City)Close();
@@ -166,7 +181,10 @@ namespace Haven
                 if(stops==null)return;
                 for(int k=0;k<stops.Length;k++)stops[k]=Lot(stops[k]);
             }
-            foreach(var line in data.lines)Stops(line?.stops);
+            foreach(var line in data.lines){
+                Stops(line?.stops);
+                Stops(line?.localStops);
+            }
             foreach(var line in data.subway)Stops(line?.stops);
             foreach(var line in data.railLines)Stops(line?.stops);
             var homes=data.state.Properties;
@@ -185,6 +203,7 @@ namespace Haven
                 if((uint)row.index>=data.tiles.Length||!data.tiles[row.index].wings.site.Active)
                     throw new InvalidDataException("Invalid planting record");
                 data.tiles[row.index].wings.site.planting=row.cells;
+                data.tiles[row.index].wings.site.species=row.species;
             }
             if(legacy)data.ids=new int[data.tiles.Length];
             var seen=new bool[Count];
@@ -219,6 +238,17 @@ namespace Haven
                     all=data.generated.tiles;
                 }else all=Bay.Generate(false);
                 for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
+                if(data.mappedWaste is {Length:>0} balances){
+                    if(data.source==null||balances.Length>2*Count||balances.Length%2!=0)
+                        throw new InvalidDataException("Invalid waste balances");
+                    for(int j=0;j<balances.Length;j+=2){
+                        int id=balances[j],amount=balances[j+1];
+                        if((uint)id>=Count||seen[id]||!all[id].mapped||amount<=0||amount>100000000)
+                            throw new InvalidDataException("Invalid waste balance");
+                        seen[id]=true;
+                        all[id].refuse=amount;
+                    }
+                }
                 if(data.version==9)RestoreParcels(all,data.parcels);
                 Gardens.Restore(all,data.gardens);
                 RealRegion.Current=data.source;Bay.Generated=data.generated;
@@ -234,6 +264,8 @@ namespace Haven
                     all[id].homeWalk=(byte)dir;
                 }
                 EarthField.For(all).Load(data.grades,data.runoff);
+                EarthField.For(all).RestoreMeter(data.runoffMeter);
+                PublicPaths.For(all).Restore(all,data.paths);
             }finally{
                 Bay.Generated=oldLandscape;
                 RealRegion.Current=oldRegion;
@@ -257,21 +289,26 @@ namespace Haven
             return data;
         }
 
-        Snapshot ReadSlot(bool automatic,string prior,out bool backup,out bool autosave)
+        Snapshot ReadSlot(bool automatic,string prior,out bool backup,out bool autosave,string selectedBranch=null)
         {
             // An import button covers both old slots. Fusion's Load and Restore
             // actions each refer to one explicit slot plus its previous backup.
             Exception last=null;
             for(int slot=0;slot<(prior==null?1:2);slot++){
                 autosave=prior==null?automatic:slot==1;
-                string path=prior==null?FileName(autosave):PreviousPath(prior,autosave);
+                string path=prior==null?BranchFile(selectedBranch??branch,autosave):PreviousPath(prior,autosave);
                 for(int copy=0;copy<2;copy++){
                     backup=copy!=0;
                     string candidate=backup?path+".bak":path;
                     if(!File.Exists(candidate))continue;
-                    try{return ReadSave(candidate);}
+                    try{
+                        var loaded=ReadSave(candidate);
+                        if(!backup)rejectedSaves.TryRemove(path,out _);
+                        return loaded;
+                    }
                     catch(Exception e)when(e is IOException || e is InvalidDataException ||
                         e is UnauthorizedAccessException || e is ArgumentException || e is FormatException){
+                        if(!backup&&prior==null)rejectedSaves[path]=0;
                         last=e;
                     }
                 }

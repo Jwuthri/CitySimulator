@@ -14,6 +14,10 @@ namespace Haven
         internal int[] MetroHeadways { get; } = new int[MetroNetwork.LineCount];
 
         EntityQuery people;
+        NativeList<Pickup> pickups;
+        NativeArray<long> refuse;
+        internal Pickup[] Dispatch { get; private set; }=Array.Empty<Pickup>();
+        internal WasteDay LastWaste;
         NativeArray<int> regionalOffers;
         NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, metroAccess, metroCounts, metroHeadways;
         NativeArray<int> buildings, roads, districts, carCounts, pendingAssignments;
@@ -222,7 +226,7 @@ namespace Haven
         {
             public JobHandle Ledger;
             public int Population, Day;
-            public bool Settle, InitializeHistory;
+            public bool Settle, InitializeHistory,Advanced;
         }
 
         PopulationWork LiveDay(int day, bool advance, bool stable)
@@ -241,10 +245,14 @@ namespace Haven
                 if(!advance||day%30==0)MarketPrices();
             }
             else if(!regionalOffers.IsCreated)regionalOffers=new NativeArray<int>(0,Allocator.Persistent);
+            if(!pickups.IsCreated){
+                pickups=new NativeList<Pickup>(512,Allocator.Persistent);
+                refuse=new NativeArray<long>(4,Allocator.Persistent);
+            }
             var matching = new EmploymentJob
             {
                 Offers=regionalOffers,
-                Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
+                Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
             }.Schedule();
@@ -292,12 +300,14 @@ namespace Haven
                 Tariffs=State.BusTariffs, LandRate = State.LandRate, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
-                Settle=finance.Settle, InitializeHistory=initializeHistory };
+                Advanced=advance, Settle=finance.Settle, InitializeHistory=initializeHistory };
         }
 
         void FinishPopulation(PopulationWork work)
         {
             work.Ledger.Complete();
+            Dispatch=pickups.AsArray().ToArray();
+            if(work.Advanced)LastWaste=new WasteDay{day=work.Day,opening=refuse[0],newWaste=refuse[1],backlog=refuse[2],overflow=refuse[3],loads=Dispatch};
             PublishFinances(work.Day, work.Settle, work.InitializeHistory);
             State.HospitalDeaths+=counts[9];
             State.Milestones=families.Totals[0];
@@ -312,6 +322,8 @@ namespace Haven
 
         void DisposeCitizens()
         {
+            if(pickups.IsCreated)pickups.Dispose();
+            if(refuse.IsCreated)refuse.Dispose();
             if(regionalOffers.IsCreated)regionalOffers.Dispose();
             if(dailyStaff.IsCreated)dailyStaff.Dispose();
             if(reports.IsCreated)reports.Dispose();

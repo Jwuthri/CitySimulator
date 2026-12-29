@@ -5,11 +5,11 @@ namespace Haven
     public sealed partial class Mayor
     {
         int moveProfile;
-        bool moveEveryone;
+        bool moveEveryone,moveBids,viewPurchase;
         string moveReason;
         ParisRegion.MoveChoice parisChoice;
         void ParisMoveMenu(int id,bool everyone=false){
-            SetSpeed(0);moveProfile=id;moveEveryone=everyone;
+            moveBids=viewPurchase=false;SetSpeed(0);moveProfile=id;moveEveryone=everyone;
             parisChoice=default;moveReason=null;
         }
         void ParisMoveOptions(float x,float y,int id){
@@ -21,9 +21,30 @@ namespace Haven
             Txt(R(x,y+26,w,22),ParisShort("From "+g.AddressLabel(g.Residence(id)),37),13,Muted);
             if(Button(R(x,y+55,148,32),"Just me",!moveEveryone))ParisMoveMenu(id);
             if(Button(R(x+156,y+55,150,32),$"Household  ·  {h.Members}",moveEveryone))ParisMoveMenu(id,true);
-            void Search(bool central,bool buy){
-                if(moveEveryone)g.HouseholdOffer(id,central,buy,out parisChoice,out moveReason);
+            void Search(bool central,bool buy,int adjustment=0){
+                if(moveEveryone)g.HouseholdOffer(id,central,buy,out parisChoice,out moveReason,adjustment);
                 else g.Offer(id,false,central,out parisChoice,out moveReason);
+            }
+            if(moveBids&&parisChoice.id==id){
+                var m=parisChoice;
+                bool both=m.Buy&&m.buyer!=null;
+                if(both){
+                    if(Button(R(x,y+51,148,32),"Selling",!viewPurchase))viewPurchase=false;
+                    if(Button(R(x+156,y+51,150,32),"Buying",viewPurchase))viewPurchase=true;
+                }
+                bool selling=m.buyer!=null&&!viewPurchase;
+                OfferBook(x,y+90,selling?m.listing:m.purchase);
+                if(selling&&m.Whole){
+                    void Adjust(int change){
+                        var old=parisChoice;
+                        Search(m.to<0,m.Buy,Mathf.Clamp(m.adjustment+change,-9,9));
+                        if(parisChoice.id==0){parisChoice=old;Notify("No agreement. Previous offer retained.");}
+                    }
+                    if(Button(R(x,y+380,148,28),"Lower ask  3%"))Adjust(-3);
+                    if(Button(R(x+156,y+380,150,28),"Raise ask  3%"))Adjust(3);
+                }
+                if(Button(R(x,y+415,w,32),"Back to move"))moveBids=false;
+                return;
             }
             bool rent=parisChoice.id!=0&&!parisChoice.Together&&!parisChoice.Buy;
             if(Button(R(x,y+94,148,32),"Rent in Paris",rent&&parisChoice.to<0))Search(true,false);
@@ -65,7 +86,12 @@ namespace Haven
                     Txt(R(x,y+306,w,20),travel+(choice.school?"  ·  School nearby":"  ·  No school nearby"),13,Pearl);
                     string detail=choice.buyer!=null?"Buyer  ·  "+FamilyName(choice.buyer[0].id):
                         $"{choice.compared} homes compared  ·  {account.Workers} jobs kept";
-                    Txt(R(x,y+328,w,20),ParisShort(detail,37),13,Mint,true);
+                    if(choice.buyer!=null||choice.Buy){
+                        var d=choice.buyer!=null?choice.listing:choice.purchase;
+                        if(Button(R(x,y+327,w,23),"Ask "+Money(d.ask)+"   ·   Offers ("+d.Count+")  ›")){
+                            moveBids=true;viewPurchase=choice.buyer==null;
+                        }
+                    }else Txt(R(x,y+328,w,20),ParisShort(detail,37),13,Mint,true);
                 }else{
                     Cost("Savings share",choice.share);
                     if(choice.oldPrice>0)Cost("Sale less loan and 3% fee",choice.sale);

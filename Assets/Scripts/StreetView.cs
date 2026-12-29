@@ -461,7 +461,7 @@ namespace Haven
                 bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
                 if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
                 else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
-                else if(a.Collecting)Row("Journey",a.Returning?"Returning to depot":"Collection run",Mint);
+                else if(a.Collecting)Row("Collected",a.FreightCases+" / "+Transit.Payload+(a.Returning?"   ·   Return":"   ·   Next +"+a.FreightArrival),Mint);
                 else Row("Journey", "Through traffic");
                 if(!unloaded)Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
                 if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);

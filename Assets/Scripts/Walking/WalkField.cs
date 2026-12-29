@@ -37,7 +37,7 @@ namespace Haven
         static int Cell(float a)=>Clamp(FloorToInt(a/Size+.5f),0,N-1);
         internal WalkField(Tile[] tiles,RealRegion survey)
         {
-            map=tiles;region=survey;parcels=ParcelBook.For(tiles);
+            map=tiles;region=survey;parcels=ParcelBook.For(tiles);publicPaths=PublicPaths.For(tiles);
             streetHeads=new int[tiles.Length];prepared=new bool[tiles.Length];
             if(region==null)return;
             starts=new int[Count+1];
@@ -200,7 +200,7 @@ namespace Haven
         // Terrain noise and the shoreline are sampled once per visited cell.
         void PrepareGrove(int id,int x,int z,Land land)
         {
-            if(Bay.Protected(id))return;
+            if(Bay.Protected(id)||map[id].publicPath)return;
             uint seed=Geo.Hash((uint)(StyleSeed(x,z)+823));
             float n=PerlinNoise(x*.109f+13,z*.109f+36);
             int trees=land==Land.Ridge?3:n>.61f?5:n>.48f?2:(seed&3)==0?1:0;
@@ -307,7 +307,8 @@ namespace Haven
 
         internal bool Check(Vector3 a,Vector3 b)
         {
-            if(!(a.sqrMagnitude<1e9f&&b.sqrMagnitude<1e9f)||Monument(a,b))return false;
+            if(!(a.sqrMagnitude<1e9f&&b.sqrMagnitude<1e9f)||Monument(a,b)||publicPaths.Crosses(a,b))return false;
+            if(publicPaths.PublicSegment(a,b))return true;
             // Long diagonals visit a narrow strip, not the entire bounding map.
             int divisions=CeilToInt(Max(Abs(a.x-b.x),Abs(a.z-b.z))/32f);
             if(divisions<=1)return FreePiece(a,b);

@@ -27,7 +27,7 @@ namespace Haven
                     if(i!=gate&&p.Item(i)!=P.Gate)stops.Add(i);
                     for(int d=0;d<4;d++){
                         int j=p.Next(i,d);
-                        if(j<0||parent[j]!=-2)continue;
+                        if(j<0||parent[j]!=-2||p.Closed(j))continue;
                         int key=p.Item(j);
                         if(P.Paved(key))queue.Enqueue(j);
                         else if(!P.Seating(key))continue;
@@ -41,7 +41,7 @@ namespace Haven
                 int cell=stops[id%stops.Count];
                 for(int n=0;n<freeAt.Length;n++){
                     int j=(int)(((uint)n+(uint)id)%freeAt.Length);
-                    if(freeAt[j]>visit.start)continue;
+                    if(freeAt[j]>visit.start||parent[plan.rest[j]]==-2)continue;
                     freeAt[j]=visit.end;cell=plan.rest[j];break;
                 }
                 if(!paths.TryGetValue(cell,out var path)){
@@ -107,9 +107,10 @@ namespace Haven
                 int lot=daytime?c.Park:outing.Lot;
                 ref var tile=ref sim.Tiles[lot];
                 if(tile.garden==0||tile.build>0||Catalog.Funding(tile)==0)continue;
+                if(tile.gardenShut)continue;
                 if(!routes.ContainsKey(lot)){
                     var p=book.Get(tile.garden);
-                    if(p==null||p.Error!=null)continue;
+                    if(p==null||p.Error!=null||p.Entry(sim.Tiles,sim.Frontage(lot))<0)continue;
                     routes.Add(lot,new GardenRoutes(p,sim.Tiles,sim.Frontage(lot)));
                 }
                 var visit=new GardenVisit{

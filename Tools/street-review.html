@@ -66,6 +66,25 @@ footer a{color:var(--mint);text-underline-offset:4px}
 <script>
 const el=id=>document.getElementById(id)
 const sections={
+  "Connections":[
+    ["ConnectionsPath","Walk from a bus stop through a plaza","Promenade","The path follows paving between the two street gates. Closing either gate sends pedestrians around the block."],
+    ["ConnectionsWalk","Set width, railings and bench spacing","Benches and fencing","A 3.4 m path crosses open lots. The iron railing follows one edge, with a bench every 8 m on the other."],
+    ["ConnectionsGates","Control entrances and protect a planting layout","Garden gates","Green dots mark public gates. The gold dot is a pinned item that survived the reroll."],
+    ["ConnectionsPark","Read a week of visits and returns","Park benefit","The design score stays with the plan. Recent use, reachable homes, seating and season adjust the benefit."],
+    ["ConnectionsBlocked","Find a blocked entrance","Matching park","The same planting and paving score 90. This park reaches no homes, so its benefit has fallen to 40 after a week."],
+    ["ConnectionsFlood","Divert a bus around a flooded street","Storm","A timed spring closed a road at 28 cm. The surface water panel measures how much entered, drained and remains."],
+    ["ConnectionsWaiting","Find the reason for a missed school place","Waiting for school","The closest school lost its operating budget. Other schools are beyond this home’s catchment."],
+    ["ConnectionsTeacher","Fill a funded teaching post","Teacher vacancy","Funding is restored but no teacher has joined. With no jobseekers available, a transfer can fill the post."],
+    ["ConnectionsAssigned","Restore funding and fill a teaching post","Enrollment","The same child now has a place. The mint line links the home to the school that accepted the pupil."],
+    ["ConnectionsGrid","Check shared generation and demand","Utility network","Each local supplier has a share of district output. The inspector shows remaining capacity."],
+    ["ConnectionsWaste","Balance daily pickups against the backlog","Waste rounds","Each load holds up to 60 units. The ledger counts a collection once even while the camera follows a truck."],
+    ["ConnectionsPlant","Inspect water and gas equipment","Plant machinery","The treatment rotors and gas stack respond to plant operation."],
+    ["ConnectionsFire","Inspect the engine bays","Fire station","The fire station has glazed bay doors, protective posts and lighting over the exits."],
+    ["Bicycles","Check both riders across the pedal cycle","Bicycles","The same rigs carry the riders through all 24 crank positions."],
+    ["ImportedFleet","Compare the 13 additional vehicles","Vehicle scale","The front axles steer separately. The bus and refuse truck have wheels embedded in their source meshes."],
+    ["ConnectionsNight","Compare the same windows by day and night","Street lighting","Use the split view to compare the glazing and the light behind it without moving the camera.","ConnectionsDay"],
+    ["ConnectionsFar","Zoom out across the same block","Distant lighting","Window detail fades with distance and viewing angle."]
+  ],
   "Decisions":[
     ["DecisionsBudget","Compare the budget with population","Monthly trends","The gold cursor selects one month in both charts. The ledger shows operating cash, debt service and transfers into the reserve."],
     ["DecisionsCodes","Save a neighborhood code","Zoning codes","Harbour court combines a housing layout with a four to seven floor requirement. Eastbank is an independent copy."],

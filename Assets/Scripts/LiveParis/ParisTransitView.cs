@@ -11,11 +11,14 @@ namespace Haven
 {
     internal sealed class ParisTransitView : IDisposable
     {
-        internal readonly ParisTransit network;
+        internal readonly ParisTransit localNetwork,mainline;
+        internal bool LongDistance=>mode>=ParisTransit.Tgv;
+        internal ParisTransit network=>LongDistance?mainline:localNetwork;
+        internal int direction; // 0 both, 1 arrivals, 2 departures
         internal int mode;
         internal string filter="";
         internal bool routes=true,markers=true,follow,busInput;
-        internal Ride selected;
+        internal Ride selected,upcoming;
         internal readonly List<Ride> matches=new();
         internal readonly List<Path> paths=new();
         internal readonly List<Line> rail=new();
@@ -31,8 +34,8 @@ namespace Haven
         float traceWidth;
         double sortAgain;
         bool rebuild;
-        internal ParisTransitView(ParisTransit network){
-            this.network=network;
+        internal ParisTransitView(ParisTransit network,ParisTransit trainsTable){
+            localNetwork=network;mainline=trainsTable;
             ink.SetFloat("_Through",.82f);
             trains.SetFloat("_DepthWrite",1);
             trains.SetFloat("_Opacity",1);
@@ -50,14 +53,16 @@ namespace Haven
         internal void Select(Ride ride){
             selected=ride;follow=true;sortAgain=0;
         }
-        internal void Filter(int kind,string route){
-            Clear();mode=kind;filter=route;
+        internal void Filter(int kind,string route,int way=0){
+            Clear();mode=kind;filter=route;direction=way;upcoming=null;
         }
         internal bool Accept(Line line)=>mode==line.mode&&
             (filter.Length==0||string.Equals(filter,line.name,StringComparison.OrdinalIgnoreCase));
+        internal bool Accept(Ride v)=>Accept(v.Line)&&(direction==0||v.path.inbound==(direction==1));
 
         internal void Update(DateTimeOffset local,Vector3 center,bool open){
-            network.Tick(local);
+            localNetwork.Tick(local);
+            mainline?.Tick(local);
             if(!open)return;
             if(selected!=null){
                 selected=network.Continue(selected);
@@ -67,10 +72,11 @@ namespace Haven
             if(now<sortAgain&&(center-origin).sqrMagnitude<150*150)return;
             sortAgain=now+2;origin=center;
             matches.Clear();lines.Clear();
-            foreach(var v in network.active)if(Accept(v.Line)){
+            foreach(var v in network.active)if(Accept(v)){
                 matches.Add(v);lines.Add(v.Line);
             }
             matchedLines=lines.Count;
+            upcoming=LongDistance&&matches.Count==0?network.NextTrain(local.Date,mode,direction):null;
             matches.Sort((a,b)=>(a.position-center).sqrMagnitude.CompareTo((b.position-center).sqrMagnitude));
             // A selected journey always draws its own stop pattern, including
             // express sections and short turns. Background paths share shapes.
@@ -93,7 +99,7 @@ namespace Haven
             geo.Clear();
             var paint=Geo.C(line.colour);
             if(line.mode==ParisTransit.Bus)BusArt.Coach(geo,0,1,line.name,paint);
-            else if(line.mode is ParisTransit.Tram or ParisTransit.Transilien)
+            else if(line.mode>=ParisTransit.Tram)
                 ParisRollingStock.Build(geo,line,cab);
             else{
                 MetroArt.Car(geo,paint,cab);
@@ -113,23 +119,31 @@ namespace Haven
             models.Add((line,cab),item);
             return item;
         }
-        void DrawRide(Camera cam,Material street,Ride v){
+        void DrawRide(Camera cam,Material street,Ride v,bool background=false){
             var line=v.Line;
             bool bus=line.mode==ParisTransit.Bus,tram=line.mode==ParisTransit.Tram;
             var (n,size)=ParisRollingStock.Formation(line);
             float offset=ParisRollingStock.TrackOffset(line);
+            float centerMetres=v.metres;
+            if(line.Mainline){
+                // The published terminal point represents a stop at the
+                // buffer end. Keep the full formation on the platform.
+                float half=n*size*.5f;
+                float gap=v.path.inbound?v.path.at[^1]-v.metres:v.metres;
+                centerMetres+=(v.path.inbound?-1:1)*Max(0,half-.25f*gap);
+            }
             for(int j=0;j<n;j++){
-                float m=v.metres+((n-1)*.5f-j)*size;
+                float m=centerMetres+((n-1)*.5f-j)*size;
                 float at=Clamp(m,0,v.path.length[^1]);
                 var forward=v.path.Tangent(at,size*.38f);
                 if(forward.sqrMagnitude<.4f)continue;
                 var center=v.path.Point(at)+(m-at)*forward+Vector3.up*(bus?.15f:.29f);
                 center+=MappedStreets.Right(forward)*offset;
                 var rotation=Quaternion.LookRotation(j>0&&j==n-1?-forward:forward);
-                var scale=tram||line.mode==ParisTransit.Transilien?Vector3.one:
+                var scale=line.mode>=ParisTransit.Tram?Vector3.one:
                     new Vector3(1,line.mode==ParisTransit.Rer?1.16f:1,size/(bus?8.5f:11.2f));
                 Graphics.DrawMesh(Model(line,j==0||j==n-1),Matrix4x4.TRS(center,rotation,scale),
-                    bus||tram?street:trains,0,cam,0,null,ShadowCastingMode.Off,false);
+                    background||bus||tram&&v!=selected?street:trains,0,cam,0,null,ShadowCastingMode.Off,false);
             }
         }
         internal static Color32 Tint(Line line){
@@ -141,7 +155,7 @@ namespace Haven
             traceCenter=center;traceWidth=width;rebuild=false;geo.Clear();
             foreach(var p in paths){
                 var c=Tint(p.line);c.a=selected==null?(byte)169:(byte)240;
-                bool rails=width<=1.6f&&(p.line.mode is ParisTransit.Tram or ParisTransit.Transilien);
+                bool rails=width<=1.6f&&p.line.mode>=ParisTransit.Tram;
                 int j=Array.BinarySearch(p.length,p.at[0]);
                 j=j<0?~j:j+1;
                 Vector3 a=p.Point(p.at[0])+Vector3.up*.24f;
@@ -164,21 +178,25 @@ namespace Haven
         internal void Draw(Camera cam,Material street,Vector3 center,float distance,bool open){
             if(open&&routes){
                 float width=distance<200?.64f:distance<550?1.6f:distance<1600?3.8f:distance<4400?9:18;
-                // At street level, the guide belongs on the pavement. Only
-                // underground rail needs to remain visible through structures.
+                // The selected tram uses the rail cutaway so that roofs and
+                // trees do not hide it. Other street traffic stays occluded.
                 bool surface=mode is ParisTransit.Bus or ParisTransit.Tram;
                 if(surface&&distance<200)width=.31f;
-                ink.SetFloat("_Through",surface?Lerp(.03f,.65f,InverseLerp(180,1100,distance)):.82f);
+                float through=mode==ParisTransit.Tram&&selected!=null?.38f:.03f;
+                ink.SetFloat("_Through",surface?Lerp(through,.65f,InverseLerp(180,1100,distance)):.82f);
                 if(rebuild||traceWidth!=width||(center-traceCenter).sqrMagnitude>400*400)
                     Trace(center,width,Max(1900,distance*3));
                 if(guides.vertexCount>0)Graphics.DrawMesh(guides,Matrix4x4.identity,ink,0,cam);
             }
             if(distance>1350)return;
             float reach=Min(1650,distance*1.8f+120);
-            foreach(var v in network.active){
+            if(!open&&mainline!=null&&distance<=570)
+                foreach(var v in mainline.active)
+                    if((v.position-center).sqrMagnitude<=reach*reach)DrawRide(cam,street,v,true);
+            foreach(var v in (open?network:localNetwork).active){
                 bool bus=v.Line.mode==ParisTransit.Bus;
                 if(!open&&(v.Line.mode!=ParisTransit.Tram&&!bus||distance>570))continue;
-                if(open&&(!Accept(v.Line)||selected!=null&&selected.Line!=v.Line))continue;
+                if(open&&(!Accept(v)||selected!=null&&selected.Line!=v.Line))continue;
                 if((v.position-center).sqrMagnitude>reach*reach)continue;
                 if(bus&&distance>700&&v!=selected)continue;
                 DrawRide(cam,street,v);

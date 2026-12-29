@@ -53,7 +53,7 @@ namespace Haven
                 garden=RelocateGarden(copiedGarden,box);
                 gardenTile=box.SizeTile(gardenTile,garden.address);
             }
-            gardenUndo.Clear();gardenHot=-1;gardenStroke=gardenDrag=false;gardenNote=null;
+            gardenMode=0;gardenUndo.Clear();gardenHot=-1;gardenStroke=gardenDrag=false;gardenNote=null;
             gardenVisitors=gardenHere=0;
             if(edit>=0)traffic.GardenCount(edit,localTime*60,out gardenVisitors,out gardenHere);
             PickTool(0);panel=Panel.Garden;
@@ -70,7 +70,7 @@ namespace Haven
             return copy;
         }
         static GardenPlan CopyGarden(GardenPlan plan){
-            var p=new GardenPlan{origin=plan.origin,traced=plan.traced,width=plan.width,depth=plan.depth,address=plan.address,border=plan.border,reversed=(byte[])plan.reversed?.Clone(),cells=(byte[])plan.cells.Clone()};
+            var p=new GardenPlan{seed=plan.seed,flags=(byte[])plan.flags?.Clone(),privateGate=plan.privateGate,origin=plan.origin,traced=plan.traced,width=plan.width,depth=plan.depth,address=plan.address,border=plan.border,reversed=(byte[])plan.reversed?.Clone(),cells=(byte[])plan.cells.Clone()};
             p.Analyse();return p;
         }
         void GardenStep(){
@@ -139,7 +139,7 @@ namespace Haven
         void ControlGarden(Vector3 mouse){
             if(!Input.GetMouseButton(0)&&!Input.GetMouseButton(1))gardenStroke=gardenDrag=false;
             var ui=new Vector2(mouse.x,Screen.height-mouse.y)/Max(scale,.1f);
-            if(ui.x<405||ui.y>H-80||ui.y<48){gardenStroke=gardenDrag=false;gardenHot=-1;view.MoveBrush(garden,-1,gardenTool);return;}
+            if(ui.x<405||ui.y>H-80||ui.y<48||GardenControls.Contains(ui)){gardenStroke=gardenDrag=false;gardenHot=-1;view.MoveBrush(garden,-1,gardenTool);return;}
             if(Input.GetMouseButtonDown(0)||Input.GetMouseButtonDown(1))gardenDrag=true;
             float zoom=Input.mouseScrollDelta.y;
             if(zoom!=0)distance=goalDistance=Clamp(distance*Exp(-zoom*.09f),14,230);
@@ -158,6 +158,10 @@ namespace Haven
             int cell=(uint)x<garden.width&&(uint)z<garden.depth?x+z*garden.width:-1;
             int last=gardenHot;
             if(cell!=last){gardenHot=cell;view.MoveBrush(garden,cell,gardenTool);}
+            if(gardenMode!=0){
+                if(cell>=0&&Input.GetMouseButtonDown(0))FlagGarden(cell);
+                return;
+            }
             if(gardenDrag&&cell>=0&&(!gardenStroke||last!=cell))
                 PaintGarden(cell,Input.GetMouseButton(1)?0:gardenTool,gardenRotate,gardenStroke?last:-1);
         }
@@ -165,6 +169,7 @@ namespace Haven
         void GardenHud(){
             const float x=36;
             float y=34;
+            GardenAccessPanel();
             Card(R(18,18,369,741));
             Txt(R(x,y,291,34),"Parks & plazas",22,White,true);
             if(Sym(R(x+298,y,34,34),24,"Cancel")){FinishGarden(false);return;}
@@ -173,7 +178,7 @@ namespace Haven
                 GardenStep();if(garden.traced)garden.SeedTrail(tiles,j);else garden=GardenPlan.Make(gardenBox,j,tiles);gardenNote=null;RepaintGarden();
             }
             y+=123;
-            Txt(R(x,y,329,21),"BOUNDARY    /    ENTRANCES STAY OPEN",12,Gold,true);
+            Txt(R(x,y,329,21),"BOUNDARY    /    EDIT GATES ON THE RIGHT",12,Gold,true);
             for(int n=0;n<2;n++)if(Button(R(x+n*291,y+29,39,34),n==0?"‹":"›")){
                 GardenStep();garden.border=(garden.border+GardenPlan.Edges.Length+(n==0?-1:1))%GardenPlan.Edges.Length;
                 garden.Analyse();RepaintGarden();
@@ -183,7 +188,7 @@ namespace Haven
             for(int j=0;j<GardenGroups.Length;j++){
                 float span=84;
                 if(Button(R(x+(j<4?j:j-4)*span,y+(j<4?0:36),span-5,31),GardenGroups[j],gardenGroup==j)){
-                    gardenGroup=j;gardenPage=0;gardenTool=GardenStarts[j];gardenFlip=gardenRotate=false;RepaintGarden();
+                    gardenMode=0;gardenGroup=j;gardenPage=0;gardenTool=GardenStarts[j];gardenFlip=gardenRotate=false;RepaintGarden();
                 }
             }
             y+=80;
@@ -195,7 +200,7 @@ namespace Haven
                 bool active=k==gardenTool;
                 SelectionMark(r,active);
                 Txt(r,GardenPlan.Names[k],13,active?Mint:White,true,1);
-                if(Action(r)){gardenTool=k;gardenFlip=gardenRotate=false;RepaintGarden();}
+                if(Action(r)){gardenMode=0;gardenTool=k;gardenFlip=gardenRotate=false;RepaintGarden();}
             }
             y+=137;
             if(limit-first>9&&Button(R(x+258,y,72,30),gardenPage==0?"More ›":"‹ Back"))gardenPage=1-gardenPage;

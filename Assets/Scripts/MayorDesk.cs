@@ -133,13 +133,15 @@ namespace Haven
             if(mayorLog.Count>64)mayorLog.RemoveAt(64);
         }
 
+        bool ShowingMayorDesk=>MayorVisible||auditPage=="MayorDesk";
+        Rect MayorBounds=>mayorOpen?MayorBox:R(W-163,98,142,38);
         Rect MayorBox=>R(W-427,98,406,604);
         bool MayorDeskInput(Event e){
             if(!MayorVisible||label==null||scale<=0)return false;
             bool click=e.type==EventType.MouseDown&&e.button==0;
             if(click){
                 mouseUI=e.mousePosition/scale;
-                if(!(mayorOpen?MayorBox:R(W-163,98,142,38)).Contains(mouseUI)){
+                if(!MayorBounds.Contains(mouseUI)){
                     mayorEditing=false;return false;
                 }
             }else if(!mayorEditing||e.type==EventType.Repaint)return false;
@@ -150,7 +152,7 @@ namespace Haven
         }
         void DrawMayorDesk(){
             if(!mayorOpen){
-                Rect tab=R(W-163,98,142,38);
+                Rect tab=MayorBounds;
                 if(Event.current.type==EventType.Repaint)Card(tab);
                 if(PrimaryButton(tab,mandate==null?"AI Mayor":"Mayor · "+mayorMessage))mayorOpen=true;
                 return;

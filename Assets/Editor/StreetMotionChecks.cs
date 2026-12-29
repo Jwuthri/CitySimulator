@@ -33,6 +33,32 @@ public static class StreetMotionChecks
             Require(Abs(bottom)<tolerance,$"{mesh.name} frame {f} sole height {bottom}");
         }
     }
+    // Reconstruct the two animated hand meshes and measure the closest
+    // skin point to each rubber grip for every phase of the crank.
+    static void CheckHandlebars(Mesh mesh,Texture2D rig){
+        var tags=new List<Vector4>();mesh.GetUVs(1,tags);var points=mesh.vertices;
+        var bones=new Matrix4x4[21];float worst=0;
+        for(int f=48;f<72;f++){
+            for(int j=0;j<21;j++){
+                bones[j]=Matrix4x4.identity;
+                for(int r=0;r<3;r++)bones[j].SetRow(r,rig.GetPixel(j*3+r,f));
+            }
+            for(int side=-1;side<=1;side+=2){
+                float nearest=1;
+                var a=new Vector3(.168f*side,1.086f,.393f);var b=new Vector3(.318f*side,1.087f,.347f);
+                for(int i=0;i<points.Length;i++){
+                    var tag=tags[i];int hand=side<0?8:16;
+                    if(tag.x!=hand&&tag.y!=hand)continue;
+                    var p=Vector3.Lerp(bones[(int)tag.x].MultiplyPoint3x4(points[i]),bones[(int)tag.y].MultiplyPoint3x4(points[i]),tag.z);
+                    float u=Vector3.Dot(p-a,b-a)/(b-a).sqrMagnitude;
+                    nearest=Min(nearest,Vector3.Distance(p,Vector3.Lerp(a,b,u)));
+                }
+                worst=Max(worst,nearest);
+            }
+        }
+        Debug.Log($"Rider {mesh.name} maximum hand to grip axis distance {worst*1000:F1} mm");
+        Require(worst<.045f,mesh.name+" rider lost grip");
+    }
     public static void Verify(){
         for(int i=0;i<16;i++){
             string path="StreetModels/"+i.ToString("D2");
@@ -73,6 +99,7 @@ public static class StreetMotionChecks
             var rig=Resources.LoadAll<Texture2D>(path)[0];
             Require(rig.width==64&&rig.height==72,path+" joint palette");
             foreach(var mesh in meshes)CheckContact(mesh,rig);
+            if(i==8||i==10)CheckHandlebars(meshes[0].vertexCount>meshes[1].vertexCount?meshes[0]:meshes[1],rig);
             float min=100,max=-100;
             for(int f=0;f<rig.height;f++)for(int j=0;j<21;j++){
                 var m=Matrix4x4.identity;

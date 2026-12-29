@@ -28,6 +28,7 @@ namespace Haven
         [System.NonSerialized] internal int collectionStop,cleared;
         public int busMask, riders, metroMask, jobs;
         public bool metroStop;
+        [System.NonSerialized] internal bool submergedRoad,publicPath,gardenShut;
         public ushort noTurns;
         [System.NonSerialized] internal int connections;
         public bool roundabout,adaptiveSignal;
@@ -35,7 +36,7 @@ namespace Haven
         public ushort priorControl;
         public ushort junction; // Two bits per approach, plus a switch retaining signs under lights.
         public byte corridor; // Full surveyed width in metres. Zero retains the original 16 m.
-        public int RoadWidth=>corridor==12||corridor==20?corridor:16;
+        public int RoadWidth=>corridor==6||corridor==12||corridor==20?corridor:16;
         public ushort lanes; // Four editable strips in construction order, zero for preset roads.
         [System.NonSerialized] internal int garden;
         [System.NonSerialized] internal ushort gardenCost;
@@ -53,6 +54,7 @@ namespace Haven
         public byte lotWidth, lotDepth, west, south, layout, turns, quality;
         [System.NonSerialized] public byte finish; // Wall, trim and roof. Only explicit choices enter the sparse save table.
         [System.NonSerialized] internal byte departmentCut;
+        public bool privateSchool;
         public byte serviceCut; // Percent withheld. Saves without this field remain fully funded.
         public LotRules rules;
         public DistrictPlan district;

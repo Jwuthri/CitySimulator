@@ -164,7 +164,7 @@ namespace Haven
                 for(int i=0;i<otherCount;i++){
                     ref var b=ref others[i];var j=b.journey;
                     if(j==null)continue;
-                    j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt);
+                    j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt,tick>0);
                     b.actor=j.walk.pose;b.gait=b.actor.RouteMeter*6.4f;
                 }
                 for(int i=0;i<bodyCount;i++){

@@ -8,7 +8,8 @@ namespace Haven
     {
         public StreetKind Kind;
         public StreetActivity Activity;
-        public string ActivityName=>Activity switch {
+        public string ActivityName=>Activity==StreetActivity.Construction&&!GardenStop?(Returning?"Returning from site":"Walking to site"):Activity switch {
+            StreetActivity.Serving=>"Serving a table",StreetActivity.ClinicQueue=>"Waiting for check-in",
             StreetActivity.Shopping=>"Browsing shops", StreetActivity.Cafe=>"At a café",
             StreetActivity.Park=>"Park visit", StreetActivity.School=>"School break",
             StreetActivity.Break=>"Work break",StreetActivity.Balcony=>"On the balcony",
@@ -26,7 +27,7 @@ namespace Haven
         public int TaxiNumber;
         public bool TaxiEmpty;
         public float TaxiPickup,TaxiDispatch;
-        public int FreightFrom, FreightTo, FreightCases, FreightArrival;
+        public int CollectionDepot,FreightFrom, FreightTo, FreightCases, FreightArrival;
         public bool Collecting;
         public bool Freight=>FreightCases>0;
         public float ResumeMinute;
@@ -36,7 +37,7 @@ namespace Haven
         public RidePhase Phase;
         public ParkingPhase Parking;
         public int Bay,ParkingLot,VisitLot;
-        public float Speed,RouteMeter,Grade;
+        public float Lean,Speed,RouteMeter,Grade,Steering;
         public TrafficHold Hold;
         public bool Braking,Passing,ReturningToLane;
         public bool Through=>Kind==StreetKind.Driver && Id< -10000;

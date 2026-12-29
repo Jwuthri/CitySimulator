@@ -25,6 +25,15 @@ namespace Haven
                 for(int s=-1;s<=1;s+=2)g.Box(.328f+s*.218f,.105f,-3.06f,.09f,.21f,.18f,dark);
                 propBudget--;return;
             }
+            if(a.Activity==StreetActivity.Serving){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                g.Box(0,1.03f,.305f,.46f,.032f,.33f,C(0x50352a));
+                for(int k=-1;k<=1;k+=2){
+                    g.Cylinder(new Vector3(k*.11f,1.05f,.31f),.063f,.11f,C(0xfff1d4),8);
+                    g.Cylinder(new Vector3(k*.11f,1.16f,.31f),.052f,.005f,C(0x553225),8);
+                }
+                propBudget--;return;
+            }
             if(a.Activity==StreetActivity.Sweeping||a.Activity==StreetActivity.Sanitation){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 g.Box(0,1.19f,0,.431f,.483f,.29f,C(0xe5862e));
@@ -85,13 +94,10 @@ namespace Haven
             }
             propBudget--;
         }
-        void WorkCrew(int lot,Tile t){
-            if(propBudget<=0||hour<7||hour>=18||Rain>.74f||!SpaceForPerson||
-               !jobSite.TryGetValue(lot,out int index)||!sim.TryScheduled(index,out var c,out int slot)||
-               !c.Working((int)(hour*60))||!Available(ref c,c.Work))return;
+        void WorkCrew(int lot,Citizen c,int slot,Vector3 site){
+            if(propBudget<=0)return;
             int street=Access!=null?Access(lot):sim.Frontage(lot);
             if(street<0)return;
-            var site=sim.Geometry.Doorstep(lot,street);
             var dir=site-Curves.Center(sim.Tiles,street);dir.y=0;
             if(dir.sqrMagnitude<1||(eye-site).sqrMagnitude>95*95||
                !PlacePerson(PersonAt(c,slot,lot,StreetActivity.Construction,site,dir.normalized)))return;
@@ -110,7 +116,6 @@ namespace Haven
             if(!sidewalkMesh){sidewalkMesh=new Mesh{name="Pedestrian accessories"};sidewalkMesh.MarkDynamic();}
             sidewalk.Write(sidewalkMesh);
             Graphics.RenderMesh(new RenderParams(material){camera=camera},sidewalkMesh,0,Matrix4x4.identity);
-            CanReplay=false;
         }
     }
 }

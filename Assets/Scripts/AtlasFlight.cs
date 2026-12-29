@@ -138,7 +138,7 @@ namespace Haven
                 if(layer!=Layer.Natural)Debug.LogError("Layer reset failed");
                 Debug.Log("Layer checks finished");Application.Quit();yield break;
             }
-            yield return PressMenu(MoreMenu,3);
+            yield return PressMenu(MoreMenu,47);
             if(panel!=Panel.New)Open(Panel.New);
             mappedPicker=true;citySelection=12;
             yield return Shot("RealCities");

@@ -112,7 +112,7 @@ namespace Haven
                     (X(ring.Length-i-1)-X(ring.Length-i))*(rt-left)<=0)return false;
             }
             int width=FloorToInt((high-low-.64f)*100),length=FloorToInt((rear-front-.64f)*100);
-            if(width<990||length<990||width>10800||length>10800)return false;
+            if(width<600||length<990||width>10800||length>10800)return false;
             var center=anchor+right*((low+high)*.5f)+back*((front+rear)*.5f);
             fit=new ParcelFit{span=(ushort)width,run=(ushort)length,yaw=(short)yaw,
                 street=street,area=(ushort)RoundToInt((float)shape.Area())};

@@ -54,7 +54,18 @@ namespace Haven
             }
         }
 
-        static void Branch(Geo g,Vector3 hub,Vector3 port,Vector3 tangent,bool junction,int design)
+        // Stop at the actual end of the incoming lane. On a skew street
+        // the tangent through the hub can miss that lane by several metres.
+        internal static void SignalLine(Tile[] map,int id,int q,Vector3 hub,
+            out Vector3 center,out Vector3 inbound,out float stop){
+            Port(map,id,q,new Arc(map[id]),out var port,out var outward);
+            inbound=-outward;
+            float reach=Vector3.Dot(port-hub,outward);
+            center=port+inbound*reach;
+            stop=Max(Junction.Stop,reach-.36f);
+        }
+
+        static void Branch(Geo g,Vector3 hub,Vector3 port,Vector3 tangent,int design)
         {
             float distance=(port-hub).magnitude;
             if(distance<.2f) return;
@@ -74,11 +85,6 @@ namespace Haven
                 else Band(g,a,b,-Edge,Edge,.084f,Streets.SurfaceColor(design));
                 a=b;
             }
-            if(g.low || !junction || design==Catalog.Pedestrian || distance<6.9f) return;
-            Cut c0=new Cut(port-tangent*2.25f,tangent);
-            Cut c1=new Cut(port-tangent*.81f,tangent);
-            for(int j=-5;j<=5;j++)
-                Band(g,c0,c1,j*.61f-.168f,j*.61f+.168f,PaintY+.01f,Mark);
         }
 
         internal static void Draw(Geo g,Tile[] map,int i,int mask)
@@ -93,6 +99,9 @@ namespace Haven
             float begin=t.curveFrom,end=t.curveTo;
             float length=(arc.Point(end)-arc.Point(begin)).magnitude;
             int steps=Max(2,CeilToInt(length/(g.low?5.25f:2.15f)));
+            int crossings=!g.low&&Streets.Intersection(mask)&&t.design!=Catalog.Pedestrian
+                ?mask&~Junction.Interior(map,i,mask):0;
+            int incoming=crossings!=0?Junction.Approaches(map,i):0;
             bool branch=false,prev=false,next=false;
             for(int d=0;d<4;d++)
             {
@@ -102,8 +111,15 @@ namespace Haven
                 else if(type>0)next=true;
                 else
                 {
-                    Branch(g,hub,point,direction,Streets.Intersection(mask),t.design);
+                    Branch(g,hub,point,direction,t.design);
                     branch=true;
+                }
+                if((crossings&(1<<d))!=0){
+                    SignalLine(map,i,d,hub,out var center,out var approach,out float stop);
+                    g.origin=center-approach*(stop-Junction.Stop)+Vector3.up*.012f;
+                    g.yaw=Atan2(-approach.x,-approach.z)*Rad2Deg;
+                    Streets.Crosswalk(g,(incoming&(1<<d))!=0);
+                    g.origin=Vector3.zero;g.yaw=0;
                 }
             }
             if(branch || !prev || !next)

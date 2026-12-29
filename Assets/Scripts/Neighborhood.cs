@@ -10,7 +10,7 @@ namespace Haven
         void QuickMenu(){
             float x=(W-129-482)*.5f;
             void Tab(int number,string title,string hint,Panel tab){
-                Rect r=R(x+7+78*number,18,77,60);
+                Rect r=R(x+7+67*number,18,66,60);
                 bool active=panel==tab || tab==Panel.People&&panel==Panel.Person ||
                     tab==Panel.Housing&&(panel==Panel.Property||panel==Panel.Family);
                 bool over=r.Contains(mouseUI);
@@ -30,10 +30,12 @@ namespace Haven
             Tab(3,"People","Meet a resident  /  P",Panel.People);
             Tab(4,"Housing","Prices and household finances  /  F",Panel.Housing);
             Tab(5,"Cities","Choose a city or a new landscape",Panel.New);
+            if(!Designing&&!InteriorBar&&HudLink(R(x+409,28,67,40),"All tools",Mint))OpenDirectory();
         }
         bool UsesShelf=>Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool)||tool==12&&placeDepot;
         void Picker(){
             if(reviewingRow){RowSheet();return;}
+            if(pathMode&&tool==5){PathPalette();return;}
             if(sculpt){EarthPalette();return;}
             if(tracingPark){OutlinePalette();return;}
             if(GroundBrush){GroundPalette();return;}
@@ -43,7 +45,8 @@ namespace Haven
             if(UsesShelf){LotShelf(k);return;}
             bool leisure=k==Kind.Park;
             int width=leisure?500:440;
-            Card(R(x,y,width+32,Catalog.Response(k)?381:500));
+            Card(R(x,y,width+32,Catalog.Response(k)?381:leisure?550:500));
+            if(leisure&&Bay.World==0&&Button(R(x+16,y+498,500,36),"Promenades & fences    ›")){StartPath();return;}
             Icon(ToolIcon(tool),x+32,y+29,23,Palette(tool));
             Txt(R(x+54,y+11,208,36),leisure?"Parks & venues":Names[tool],19,White,true);
             if(leisure&&Button(R(x+206,y+12,133,34),"Design park",designGarden)){
@@ -154,14 +157,14 @@ namespace Haven
                 Preview();return;
             }
             if(zone&&districtBrush){
-                if(PlannerButton(R(x+271,y+9,147,32),"Named codes",false))OpenCodes();
+                if(PlannerButton(R(x+271,y+9,147,32),"Saved codes",false))OpenCodes();
                 DistrictSheet(x,y);return;
             }
             Txt(R(x+48,y+29,205,17),placeDepot?"Municipal fleet":Catalog.Choice(k,design[tool]),12,SecondaryInk);
-            if(RowLots){
+            if(RowLots||Painting){
                 if(PlannerButton(R(x+256,y+11,70,31),"Review",holdNextRow,"Hold the row for changes before purchase"))holdNextRow=!holdNextRow;
             }else if(PlannerButton(R(x+256,y+11,70,31),"3D view",panel==Panel.Study,"Preview construction stages")){ToggleStudy();return;}
-            if(PlannerButton(R(x+330,y+11,92,31),"Site brush",brushNext,"Paint a lot before buying it")){
+            if(PlannerButton(R(x+330,y+11,92,31),"Paint site",brushNext,"Paint a lot before buying it")){
                 if(!zone&&(FreeLot||basic))ToggleServiceShape();
                 else{brushNext=!brushNext;paintLots=rowLots=followRoad=false;Preview();}
             }
@@ -242,7 +245,7 @@ namespace Haven
                     if(PlannerIcon(R(left+14,y+3,20,24),23,"Decrease by 1 m  ·  Shift for 5 m"))value-=change;
                     Txt(R(left+34,y,36,30),current+"m",12,AccentInk,true,1);
                     if(PlannerIcon(R(left+70,y+3,20,24),22,"Increase by 1 m  ·  Shift for 5 m"))value+=change;
-                    return Clamp(value,12,96);
+                    return Clamp(value,title=="W"&&tool==(int)Kind.Homes?8:12,96);
                 }
                 var next=new Vector2Int(Axis(x+254,"W",size.x),Axis(x+349,"D",size.y));
                 if(next!=size){FixMetres(next);Preview();}
@@ -566,7 +569,11 @@ namespace Haven
             if(Button(R(x+2*w+12,y,w,35),c.ClinicAddress>0?"Clinic":c.Work>=0?"Work":c.School>=0?"School":"Park")&&(dest>=0||c.Work>=0)){roomRequested=false;GoToLot(dest>=0?dest:c.Work);}
             if(indoors&&Button(R(x+234,y,72,35),roomActive?"Outside":"Inside"))roomRequested=!roomActive;
             y+=44;
-            if(c.ClinicLot>=0){
+            if(c.Age>=6&&c.Age<18&&c.School<0&&c.ClinicLot<0){
+                if(PrimaryButton(R(x,y,306,36),"Find a school seat")){
+                    roomRequested=false;InspectLot(c.Home);LocalView(4);pupilId=c.Id;serviceRevision=-1;ReadSource();FrameService();return;
+                }
+            }else if(c.ClinicLot>=0){
                 if(PrimaryButton(R(x,y,306,36),"Patient timeline")){roomRequested=false;selected=c.ClinicLot;OpenCare(1,c.Id);return;}
             }else if(c.Commute>0&&dest>=0){
                 if(Button(R(x,y,148,36),dest==c.Home?"Downstairs":"Follow out")){FollowRoutine(c,false);return;}

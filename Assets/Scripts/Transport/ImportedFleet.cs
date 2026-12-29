@@ -10,6 +10,11 @@ namespace Haven
             "Gorilla","Ambulance","Police","GarbageTruck","Schoolbus","Akio"};
         static readonly float[] lengths={3.91f,4.4f,4.47f,4.41f,4.39f,4.42f,3.87f,5.4f,5.36f,4.5f,5.4f,8.4f,8.4f};
         internal static float Length(int id)=>lengths[id];
+        internal static readonly float[] tireRadius=new float[Count],contactGap=new float[Count];
+        internal static Vector4 WheelState(int id,float meters,bool braking,float steering){
+            float angle=meters/Mathf.Max(.15f,tireRadius[id]);
+            return new Vector4(Mathf.Cos(angle),Mathf.Sin(angle),braking?1:0,steering-1);
+        }
         // Selection follows the car owner across a commute, including parking.
         // Never substitute an ordinary car for a cab or service vehicle.
         internal static int Select(in StreetActor a){
@@ -24,6 +29,43 @@ namespace Haven
             return a.Model==0?((k&2)==0?0:6):1+(int)((k>>3)%5);
         }
 
+        // The bus and refuse truck have tyres welded into the body export.
+        // Collect the connected tyre shells, including faces split at UV seams,
+        // only once while loading the asset. A bumper spanning the centreline
+        // or a raised spare wheel must stay rigid.
+        static Dictionary<int,Bounds> BuiltIn(CityKits.Part body,out Bounds front,out Bounds rear){
+            var vertices=body.vertices;var groups=new int[vertices.Length];
+            var unique=new Dictionary<Vector3,int>();
+            int Root(int i){
+                while(groups[i]!=i){groups[i]=groups[groups[i]];i=groups[i];}
+                return i;
+            }
+            for(int i=0;i<vertices.Length;i++){
+                var v=vertices[i].point;
+                if(!unique.TryGetValue(v,out int start))unique[v]=start=i;
+                groups[i]=start;
+            }
+            var indices=body.triangles;
+            for(int j=0;j<indices.Length;j+=3){
+                int root=Root(indices[j]);
+                groups[Root(indices[j+1])]=root;groups[Root(indices[j+2])]=root;
+            }
+            var bounds=new Dictionary<int,Bounds>();
+            for(int i=0;i<groups.Length;i++){
+                int k=Root(i);
+                if(!bounds.TryGetValue(k,out var box))box=new Bounds(vertices[i].point,Vector3.zero);
+                box.Encapsulate(vertices[i].point);bounds[k]=box;
+            }
+            front=rear=default;var shells=new Dictionary<int,Bounds>();
+            for(int i=0;i<groups.Length;i++){
+                var b=bounds[Root(i)];
+                if(b.min.y>.08f||b.max.y>1.05f||b.size.y<.77f||b.size.z<.75f||b.size.z>1.10f||Mathf.Abs(b.center.x)<.67f)continue;
+                shells.Add(i,b);
+                if(b.center.z>0)front=b;else rear=b;
+            }
+            return shells;
+        }
+
         // The source puts each wheel pair at its own axle. The compiler
         // restores those pivots and this pass binds them to CarMotion.
         internal static Mesh Build(CityKits.Kit kit,int id,bool low){
@@ -35,20 +77,39 @@ namespace Haven
             if(rear!=null)bounds.Encapsulate(rear.bounds);
             float scale=lengths[id]/bounds.size.z;
             float wide=Mathf.Min(scale,(id<7?1.94f:2.41f)/bounds.size.x);
-            Vector3 pivot=new Vector3(bounds.center.x,bounds.min.y,bounds.center.z);
+            var shell=kit.Get("body",low);
+            var f=front?.bounds??default;var r=rear?.bounds??default;
+            Dictionary<int,Bounds> hubs=null;
+            if(front==null||rear==null){
+                hubs=BuiltIn(shell,out var f1,out var r1);
+                if(f1.size.y>0){f=f1;front=null;}
+                if(r1.size.y>0){r=r1;rear=null;}
+            }
+            float contact=Mathf.Min(f.min.y,r.min.y);
+            Vector3 pivot=new Vector3(bounds.center.x,contact,bounds.center.z);
+            if(!low){
+                tireRadius[id]=f.extents.y*scale;
+                contactGap[id]=Mathf.Min(f.size.y,r.size.y)<=0?-1:Mathf.Abs(f.min.y-r.min.y)*scale;
+            }
             var geo=new Geo();
             var tags=new List<Vector4>();
             void Append(CityKits.Part part,bool wheel){
                 if(part==null)return;
                 geo.KitPart(part,-Vector3.Scale(pivot,new Vector3(wide,scale,scale)),new Vector3(wide,scale,scale));
                 var hub=(part.bounds.center-pivot)*scale;
-                foreach(var p in part.vertices){
+                for(int i=0;i<part.vertices.Length;i++){
+                    var p=part.vertices[i];
+                    if(!wheel&&hubs!=null&&hubs.TryGetValue(i,out var axle)){
+                        var c=axle.center-pivot;
+                        tags.Add(new Vector4(c.y*scale,c.z*scale,-Mathf.Abs(c.x*wide),0));
+                        continue;
+                    }
                     float lamp=(p.point.z-pivot.z)*scale;
-                    tags.Add(wheel?new Vector4(hub.y,hub.z,-1,0):
+                    tags.Add(wheel?new Vector4(hub.y,hub.z,-(part.bounds.extents.x*wide-.11f),0):
                         new Vector4(0,0,-1,lamp>lengths[id]*.32f?1:lamp< -lengths[id]*.32f?-1:0));
                 }
             }
-            Append(kit.Get("body",low),false);
+            Append(shell,false);
             Append(front,true);Append(rear,true);
             var mesh=geo.Bake();
             mesh.SetUVs(1,tags);

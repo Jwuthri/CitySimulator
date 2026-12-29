@@ -104,6 +104,13 @@ case "${1:-build}" in
         grep '^Atlas' Build/Fusion-Master/atlas.log
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/atlas.log; then exit 1; fi
         grep -q 'Atlas finished' Build/Fusion-Master/atlas.log ;;
+    connections)
+        shift
+        log="$PWD/Build/Fusion-Master/connections.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -connectionsQA "$@"
+        grep '^Connections ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Connections failed' "$log"; then exit 1; fi
+        grep -q '^Connections finished' "$log" ;;
     decisions)
         shift
         log="$PWD/Build/Fusion-Master/decisions.log"
@@ -129,9 +136,13 @@ case "${1:-build}" in
         shift
         log="$PWD/Build/Fusion-Master/garden.log"
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -gardenQA "$@"
-        grep '^Garden ' "$log"
+        finish='Garden finished'
+        for arg in "$@"; do
+            if [[ "$arg" == -branchQA ]]; then finish='Branch recovery finished'; fi
+        done
+        grep -E '^(Garden |Branch recovery finished)' "$log"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Garden failed' "$log"; then exit 1; fi
-        grep -q '^Garden finished' "$log" ;;
+        grep -Fxq "$finish" "$log" ;;
     planning)
         shift
         log="$PWD/Build/Fusion-Master/planning.log"
@@ -234,6 +245,6 @@ case "${1:-build}" in
         fi
         open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|works|survey|decisions|garden|planning|metropolis|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|works|survey|connections|decisions|garden|planning|metropolis|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

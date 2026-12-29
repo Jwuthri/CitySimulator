@@ -141,6 +141,7 @@ namespace Haven
 
         public static bool Reserved(Tile[] map,int tile)
         {
+            if(map[tile].publicPath)return true;
             int x=tile%N,z=tile/N;
             for(int v=Max(0,z-1);v<=Min(z+1,N-1);v++)
             for(int u=Max(0,x-1);u<=Min(x+1,N-1);u++)
@@ -194,7 +195,7 @@ namespace Haven
             {
                 int i=ids[j];
                 ref Tile t=ref map[i];
-                if(parcels.BlocksRoad(i,start,control,end))
+                if(map[i].publicPath||parcels.BlocksRoad(i,start,control,end))
                 { error="Clear curved parcels first"; return false; }
                 if(!starter && Bay.Protected(i))
                 { error="Protected landmark"; return false; }

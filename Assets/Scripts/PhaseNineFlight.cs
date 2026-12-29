@@ -21,23 +21,72 @@ namespace Haven {
             string path=Application.temporaryCachePath+"/phase9-test.tide";
             void Reload(){WriteSave(path,SnapshotNow());Begin(false,ReadSave(path));Close();SetSpeed(0);}
             if(Screen.width<=1280)largerText=true;
-            Road();int balance=wallet.Money;
+            int balance=0,bank=73;
+            void Corridor(){
+                Begin(true);Close();SetSpeed(0);SetSun(10.5f);sim.Borrow();
+                PickTool(1);design[1]=0;resurface=false;editLanes=true;draftWidth=12;draftLanes=LaneLayout.Default;
+                anchor=Index(43,bank);hover=Index(61,bank);Preview();Commit();anchor=-1;balance=wallet.Money;
+            }
+            Corridor();
             void Follow(int start,int end){
                 PickTool(2);design[2]=2;rowLots=followRoad=true;FixMetres(new Vector2Int(21,29));
-                anchor=Index(start,59);hover=Index(end,59);Preview();
+                anchor=Index(start,bank+1);hover=Index(end,bank+1);Preview();
+            }
+            void Width(byte width,int last){
+                PickTool(1);design[1]=0;resurface=true;editLanes=true;
+                draftLanes=width==20?(ushort)0x3322:LaneLayout.Default;draftWidth=width;
+                anchor=Index(43,bank);hover=Index(last,bank);Preview();Commit();anchor=-1;
+                Check(tiles[Index(48,bank)].RoadWidth==width,"47 road upgrade "+width+" "+problem);
+                balance=wallet.Money;
             }
             foreach(byte width in new byte[]{12,16,20}){
-                for(int i=43;i<=65;i++)tiles[Index(i,58)].corridor=width;
+                if(width!=12)Width(width,61);
                 sim.Refresh();view.Changed(true);Follow(48,53);
-                Check(frontParcels.Count>=3&&frontParcels.TrueForAll(p=>(p.ring[1]-p.ring[0]).magnitude==2100&&(p.ring[2]-p.ring[1]).magnitude==2900),"47 width "+width+" titles "+frontParcels.Count+" "+problem);
+                Check(frontParcels.Count>=3&&frontParcels.TrueForAll(p=>tiles[p.street].RoadWidth==width&&(p.ring[1]-p.ring[0]).magnitude==2100&&(p.ring[2]-p.ring[1]).magnitude==2900),"47 width "+width+" titles "+frontParcels.Count+" "+problem);
             }
-            Pose(195,832,948);yield return photo("Nine47");
-            for(int i=43;i<=53;i++)tiles[Index(i,58)].corridor=12;
+            var streetQuote=frontParcels.ToArray();
+            if(streetQuote.Length>0&&problem==null){
+                Commit();PickTool(0);Reload();
+                Check(ParcelBook.For(tiles).sites[streetQuote[0].address].SameQuote(streetQuote[0]),"47 reload title");
+            }
+            Corridor();Width(20,61);Follow(48,53);
+            frontPress=new Vector3(768,0,1184);frontCursor=new Vector3(787,0,1184);
+            hover=Index(49,bank+1);Preview();
+            Check(frontParcels.Count==0&&problem!=null&&wallet.Money==balance,"47 reject 19m "+problem);
+            Follow(48,53);
+            Pose(195,820,1188);yield return photo("Nine47");
+            Width(12,53);
             sim.Refresh();view.Changed(true);Follow(48,58);
             Check(frontParcels.Exists(p=>tiles[p.street].RoadWidth==12)&&frontParcels.Exists(p=>tiles[p.street].RoadWidth==20),"48 mixed "+frontParcels.Count+" "+problem);
-            Pose(245,864,945);yield return photo("Nine48");
+            Follow(58,48);
+            Check(frontParcels.Exists(p=>tiles[p.street].RoadWidth==12)&&frontParcels.Exists(p=>tiles[p.street].RoadWidth==20),"48 reverse "+frontParcels.Count);
+            Follow(48,58);
+            Pose(245,855,1185);yield return photo("Nine48");
             if(frontParcels.Count>0&&problem==null){
                 int bill=price;Commit();Check(balance-wallet.Money==bill,"48 purchase");UndoEdit();Check(balance==wallet.Money,"48 undo");
+            }
+            // Isolate the fork from the occupied blocks in the starter city.
+            bank=58;Road();
+            PickTool(1);resurface=editLanes=false;anchor=Index(52,55);hover=Index(52,57);Preview();Commit();
+            Check(tiles[Index(52,57)].kind==Kind.Road,"48 built side street");
+            Follow(48,58);
+            Check(frontageStop?.Contains("junction")==true&&frontParcels.Count>0&&frontParcels.TrueForAll(p=>p.street%N<52),"48 fork "+frontageStop);
+            Pose(204,832,932);yield return photo("Nine48Fork");
+            Begin(false);Close();SetSpeed(0);SetSun(10.5f);sim.Borrow();
+            PickTool(CurveTool);design[1]=0;editLanes=false;
+            foreach(int cell in new[]{Index(51,58),Index(57,58),Index(63,62)}){hover=cell;ClickCurve();}
+            PickTool(1);resurface=editLanes=false;anchor=Index(43,58);hover=Index(50,58);Preview();Commit();
+            Follow(47,59);hover=Index(59,61);Preview();
+            Check(frontParcels.Exists(p=>p.free)&&frontParcels.Exists(p=>!p.free),"48 bend "+frontParcels.Count+" "+frontageStop+" "+problem);
+            Pose(239,858,958);yield return photo("Nine48Bend");
+            if(frontParcels.Exists(p=>!p.free)){
+                HoldRow();rowIndex=reviewSites.FindIndex(p=>!p.free);
+                PaintAddress();var shell=PlantingShell();plantTool=PlantChoice.Tree;
+                for(int i=0;i<16;i+=2)for(int j=0;j<16;j+=2)PaintCell(ref draftWings.site,i,j);
+                DisplayDesign();yield return photo("Nine50Bend");
+                Proposal(draft,out _,out string error);
+                Check(keepShell&&shell!=null&&error==null&&PlantingShell()?.doorX==shell.doorX,"50 retained bend "+error);
+                FinishPlan(false);PickTool(0);
             }
             Road();Follow(49,54);holdNextRow=true;balance=wallet.Money;
             if(frontParcels.Count>=2){
@@ -60,7 +109,10 @@ namespace Haven {
                 int title=reviewSites[0].address;var style=reviewTiles[0].style;
                 Check(old==rowBill&&style.Valid,"51 fixed price "+rowError);
                 ApplyRow();Check(wallet.Money==balance-rowBill,"49 final bill");
-                if(!reviewingRow){Reload();Check(tiles[title].style.Key==style.Key,"51 saved style");}
+                if(!reviewingRow){
+                    Reload();Check(tiles[title].style.Key==style.Key,"51 saved style");
+                    Check(tiles[title].retainShell&&ParcelBook.For(tiles).sites[title].Envelope(tiles[title])!=null,"50 shell reload");
+                }
             }else Check(false,"49 short row");
             rowLots=followRoad=false;
             Road();var box=new Footprint(50,59,3,3);int lot=box.Address;
@@ -74,7 +126,7 @@ namespace Haven {
             view.Changed(true);yield return null;yield return null;
             InspectLot(lot);BeginRenovation();StartDesigner();paintSite=true;siteTool=SiteUse.Parking;Pose(145,820,957);
             var access=DraftAccess();pinnedBay=access.bays.FindIndex(bay=>bay.Accessible&&bay.drive.Last.y<0);
-            Check(access.usable>0&&access.fromStreet!=null,"52 usable "+access.usable);
+            Check(pinnedBay>=0&&access.usable>0&&access.fromStreet!=null,"52 usable "+access.usable);
             yield return photo("Nine52");
             var savedPlan=draftWings;
             for(int x=0;x<16;x++)for(int z=0;z<4;z++)draftWings.site[x,z]=z<2?SiteUse.Grass:SiteUse.Parking;
@@ -103,9 +155,12 @@ namespace Haven {
             tiles[school]=new Tile{kind=Kind.School,level=1,design=1,serviceCut=90};tiles[clinic]=new Tile{kind=Kind.Clinic,level=1,design=1};sim.Refresh();
             for(int day=0;day<96;day++){sim.Step();if(day%16==0)yield return null;}
             view.Changed(true);Pose(249,852,927);balance=wallet.Money;
+            InspectLot(clinic);BeginRenovation();improve=true;ApplyRenovation();
+            Check(wallet.clinicTrial.kind==Kind.Clinic&&wallet.clinicTrial.target==clinic,"53 clinic expansion");
             CompareAt(school);hover=Index(51,59);Preview();Commit();
             for(int day=0;day<85;day++){sim.Step();if(day%15==0)yield return null;}
             var trial=wallet.schoolTrial;
+            Check(wallet.clinicTrial.days==30,"53 clinic day 30");
             Check(trial.queue!=null&&trial.days==30&&trial.help+trial.other+trial.waiting+trial.gone==trial.queue.Length,"53 queue "+trial.queue?.Length+" helped "+trial.help+" days "+trial.days);
             Open(Panel.Goals);reportTab=1;showJournal=resultsOpen=true;yield return photo("Nine53");
             PickTool(0);int a=Index(50,59),b=Index(51,59);

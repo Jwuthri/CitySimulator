@@ -10,7 +10,7 @@ namespace Haven
         string branch="",branchDraft="",branchNote;
         readonly List<string> branches=new();
         int branchIndex;
-        bool pauseOnLoad,autosaveEnabled=true;
+        bool pauseOnLoad,branchAuto,autosaveEnabled=true;
         GUIStyle branchField;
         string BranchStem=>liveControl?"Agent":"Fusion";
         string BranchFile(string name,bool automatic=false)=>Path.Combine(SaveFolder,
@@ -24,15 +24,27 @@ namespace Haven
             FinishSave();branches.Clear();branches.Add("");
             string prefix=BranchStem+"--";
             try{
-                if(Directory.Exists(SaveFolder))foreach(var path in Directory.GetFiles(SaveFolder,prefix+"*.tide")){
-                    var key=Path.GetFileNameWithoutExtension(path).Substring(prefix.Length);
-                    if(BranchTitle(key))branches.Add(key);
+                // A previous copy or an autosave may be all that survived.
+                var found=new HashSet<string>(StringComparer.Ordinal);
+                if(Directory.Exists(SaveFolder))foreach(var path in Directory.GetFiles(SaveFolder,prefix+"*.tide*")){
+                    var name=Path.GetFileName(path);
+                    if(name.EndsWith(".bak",StringComparison.Ordinal))name=name[..^4];
+                    if(!name.EndsWith(".tide",StringComparison.Ordinal))continue;
+                    var key=name.Substring(prefix.Length,name.Length-prefix.Length-5);
+                    if(key.EndsWith("-auto",StringComparison.Ordinal))key=key[..^5];
+                    if(BranchTitle(key)&&found.Add(key))branches.Add(key);
                 }
             }catch(IOException e){Notify(e.Message);return;}catch(UnauthorizedAccessException e){Notify(e.Message);return;}
             branches.Sort(StringComparer.OrdinalIgnoreCase);
-            branchIndex=Max(0,branches.IndexOf(branch));
-            branchNote=null;branchDraft="";
-            ReadCard(BranchFile(branches[branchIndex]));Open(Panel.Branches);
+            branchDraft="";
+            SelectBranch(Max(0,branches.IndexOf(branch)));
+            Open(Panel.Branches);
+        }
+        void SelectBranch(int index){
+            branchIndex=index;branchNote=null;
+            string key=branches[index];
+            branchAuto=!HasSlot(BranchFile(key))&&HasSlot(BranchFile(key,true));
+            ReadCard(BranchFile(key,branchAuto));
         }
         void NewBranch(){
             string key=branchDraft.Trim();
@@ -52,18 +64,25 @@ namespace Haven
             Txt(R(x,y+19,325,38),"Save branches",22,White,true);
             if(Sym(R(x+345,y+20,33,33),24,"Back")){Open(Panel.City);return;}
             Txt(R(x,y+59,372,26),"Current save    ·    "+(branch==""?"Main city":branch),14,Muted,true);
-            if(Button(R(x,y+95,41,35),"‹")){branchIndex=(branchIndex+branches.Count-1)%branches.Count;branchNote=null;}
-            if(Button(R(x+337,y+95,41,35),"›")){branchIndex=(branchIndex+1)%branches.Count;branchNote=null;}
+            if(Button(R(x,y+95,41,35),"‹"))SelectBranch((branchIndex+branches.Count-1)%branches.Count);
+            if(Button(R(x+337,y+95,41,35),"›"))SelectBranch((branchIndex+1)%branches.Count);
             string key=branches[branchIndex];
-            string file=BranchFile(key);
+            bool manual=HasSlot(BranchFile(key)),automatic=HasSlot(BranchFile(key,true));
+            if(manual&&automatic&&Button(R(x,y+292,147,39),branchAuto?"View manual":"View autosave")){
+                branchAuto=!branchAuto;branchNote=null;
+            }
+            string file=BranchFile(key,branchAuto);
             if(slotPath!=file)ReadCard(file);
             Txt(R(x+44,y+95,289,35),(key==""?"Main city":key)+"   ·   "+(branchIndex+1)+" / "+branches.Count,15,White,true,1);
             if(slot!=null)SlotCard(x,y+148);
-            else Txt(R(x,y+150,378,127),HasSlot(file)?"No thumbnail available":"No manual save here yet",16,Muted,true,1);
-            if(HasSlot(file)&&Button(R(x,y+292,378,39),"Load this save"+(slot!=null&&slot.version>0?"   ·   v"+slot.version:""))){
+            else Txt(R(x,y+150,378,127),HasSlot(file)?File.Exists(file)?"No thumbnail available":"Previous backup available":"No save here yet",16,Muted,true,1);
+            int inset=manual&&automatic?157:0;
+            if(HasSlot(file)&&Button(R(x+inset,y+292,378-inset,39),branchAuto?"Load autosave":"Load manual save")){
                 try{
-                    var data=ReadSave(file);
-                    Begin(false,data);branch=key;Notify("Loaded "+(key==""?"main city":key));return;
+                    FinishSave();
+                    var data=ReadSlot(branchAuto,null,out bool backup,out _,key);
+                    Begin(false,data);branch=key;
+                    Notify("Loaded "+(key==""?"main city":key)+(backup?" from backup":branchAuto?" from autosave":""));return;
                 }catch(Exception e){branchNote="Could not load this save.";Debug.LogWarning(e.Message);}
             }
             if(Button(R(x,y+349,184,35),pauseOnLoad?"Load paused":"Load running",pauseOnLoad))pauseOnLoad=!pauseOnLoad;

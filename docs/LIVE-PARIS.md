@@ -7,7 +7,7 @@ Live Paris is a spectator mode. It keeps a checkpoint of your current city in me
 ## Explore
 
 - **Traffic** lists nearby directed road sections. Select a row to fly to the street, or click a colored lane to inspect its observation date, volume, occupancy, reported traffic class and estimated speed. Switch **Flow off** for an unobstructed view of the cars.
-- **Transit** shows scheduled Métro, RER, bus, tram and Transilien movements. Pick a network, then select a line badge or enter a bus line number. Click a vehicle or a row to follow it.
+- **Transit** shows scheduled Métro, RER, bus, tram, Transilien, TGV, TER, Intercités and Eurostar movements. Pick a network, then select a line badge or enter a bus line number. Click a vehicle or a row to follow it.
 - **Incidents** lists reported crashes, hazards, queues, closures and roadworks. Select a pin or a report to see its source, description and active period. Reports outside the street survey open on the regional map.
 - **Flights** lists airborne aircraft by distance from central Paris. Select one to follow it. The camera adjusts for size and turns with the aircraft. Right-drag for a different angle. The small map shows its ground track. Select the map to return to the region. **CDG**, **ORY** and **LBG** mark Charles de Gaulle, Orly and Le Bourget.
 - **Sources & accuracy** explains the age and coverage of each layer. The bottom bar reports the time since each successful download. Individual observation times can be older.
@@ -25,15 +25,23 @@ Live Paris is a spectator mode. It keeps a checkpoint of your current city in me
 
 ## Following public transport
 
-The line colours, stops, paths and times come from the [Île-de-France Mobilités timetable](https://prim.iledefrance-mobilites.fr/jeux-de-donnees/offre-horaires-tc-gtfs-idfm). The onboard display shows the destination and progress toward the next stop. The countdown changes to departure time during a scheduled stop. The vehicle follows its own trip pattern, including branches, express sections and early termini.
+For the local networks, the line colours, stops, paths and times come from the [Île-de-France Mobilités timetable](https://prim.iledefrance-mobilites.fr/jeux-de-donnees/offre-horaires-tc-gtfs-idfm). The onboard display shows the destination and progress toward the next stop. The countdown changes to departure time during a scheduled stop. The vehicle follows its own trip pattern, including branches, express sections and early termini.
 
-The game estimates positions between scheduled stops. It has no vehicle telemetry or live delays. The game draws trains through buildings to keep underground sections visible. Articulated trams and buses also appear in close street views. They follow the published route separately from simulated traffic. Track heights, vehicle lengths, liveries and train compositions are approximate.
+The game estimates positions between scheduled stops. It has no vehicle telemetry or live delays. A cutaway view keeps trains and the selected tram visible behind buildings. Articulated trams and buses also appear in close street views. They follow the published route separately from simulated traffic. Track heights, vehicle lengths, liveries and train compositions are approximate.
 
 Choose **Tram** or **Transilien** for a regional overview. Click a coloured line badge to frame that line’s active branches, then select a vehicle or its destination in the list to follow it. **All** restores the network view. The Tram filter includes T1, T2, T3a, T3b and T4 through T14, including tram-trains. Transilien covers H, J, K, L, N, P, R, U and V. A replacement bus with the same line number appears under **Bus**.
 
 Switch between **City 3D** and **Regional map** with **M**. Following continues on the map outside the 3D survey. Drag the map to pause the camera. **Follow vehicle** resumes tracking, while **Stop following** clears the selection. **Routes** and **Labels** toggle the overlays. For the full bus network, the game draws nearby paths to keep the map legible. Select a line to isolate it.
 
-The included feed covers **29 December 2026 to 27 January 2027**. It includes 16 Métro lines, RER A–E, 15 tram lines, nine Transilien train lines and 1,956 bus routes across Île-de-France. The importer excludes 116 bus trips without shapes and 412 whose stops could not be reliably matched in order. Duplicate bus numbers across operators can match more than one route. Outside the coverage period, the game uses the latest matching weekday and shows **Archive** and its date.
+The Île-de-France Mobilités feed covers **29 December 2026 to 27 January 2027**. It includes 16 Métro lines, RER A–E, 15 tram lines, nine Transilien train lines and 1,956 bus routes across Île-de-France. The importer excludes 116 bus trips without shapes and 412 whose stops could not be reliably matched in order. Duplicate bus numbers across operators can match more than one route. Outside the coverage period, the game uses the latest matching weekday and shows **Archive** and its date.
+
+### Trains into and out of Paris
+
+Choose **TGV**, **TER**, **Intercités** or **Eurostar**, then **Arrivals** or **Departures**. **All** shows both directions. Each badge gives the train number. Each row shows the other end of the journey, the Paris station and its scheduled Paris time. Select a train to follow it and see its next scheduled call. All clocks use Paris time, including services to and from London. Between trains the panel shows when the next service is expected to enter the map.
+
+The mainline timetable covers **29 December 2026 through 26 February 2027**. It includes TGV INOUI, Lyria and OUIGO under TGV, regional TER trains, daytime and overnight Intercités, and Eurostar trains using Gare du Nord. It includes journeys that start or end at a Paris terminal. Trains bypassing the city, replacement coaches, ICE and other operators are outside this selection. After the timetable expires the nearest previous matching weekday in the file is labelled **Archive**.
+
+The map shows up to 65 km along the railway from the Paris terminal. Each train enters or leaves the map at that boundary. The next scheduled stop may lie beyond it. The position estimate allows for slower approaches to the terminals, acceleration, braking and scheduled stops. SNCF routes use Train Nomade rail geometry derived from OpenStreetMap. Some express services share another train’s mapped approach. Eurostar publishes its continental routes, and London services use the same LGV Nord approach within this area. The map cannot identify the exact track, platform or train set. Services running together may overlap.
 
 On this Mac, run `./Tools/LiveParis.command --refresh-transit` from the project folder to download a fresh timetable, update the same app and open Live Paris. Normal launches use the bundled timetable offline.
 
@@ -50,6 +58,8 @@ Live Paris requests public data directly from each provider without an account o
 | Layer | Data and timing | Interpretation |
 | --- | --- | --- |
 | [Île-de-France Mobilités GTFS](https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites) | Timetable snapshot bundled with the app. The Paris clock selects active services and calendar exceptions. | Positions follow published shapes. Timing includes previous-day service after midnight. Equal rounded stop times are interpolated. |
+| [SNCF Voyageurs](https://transport.data.gouv.fr/datasets/horaires-sncf) and [Eurostar](https://transport.data.gouv.fr/datasets/eurostar-gtfs-plan-de-transport-et-temps-reel) | Scheduled Paris arrivals and departures, train numbers and intermediate calls. | Estimates based on published times, without live delays or cancellations. |
+| [Train Nomade](https://trainnomade.fr/donnees/traces-ferroviaires/) and Eurostar | Rail paths near Paris. | Inferred routes and shared approaches. Credits and licences are in the bundled notice. |
 | [Ville de Paris permanent traffic counts](https://opendata.paris.fr/explore/assets/comptages-routiers-permanents/) | Same weekday and hour last week in Paris. Retry every 15 minutes if unavailable. | A detector measures hourly volume and occupancy. The game estimates density, speed, routes and individual vehicle motion. The closest 3D vehicles use the game's mapped street network, traffic signals and following rules. Distant traces use the published section shapes. |
 | [Ville de Paris road events](https://opendata.paris.fr/explore/assets/circulation_evenement/) | Every 5 minutes. Expire after 20 minutes without a fresh download. | Reports are filtered by start and end time. Matching directed closures block simulated routes. Nearby works can lower modeled speeds. |
 | [Bison Futé / DGITM](https://transport.data.gouv.fr/datasets/evenements-routiers-sur-le-reseau-routier-national-non-concede) | Every 3 minutes. Non-concession national roads within 60 km. Expire after 15 minutes without an update. | One priority report per situation. Point reports place a marker without guessing which lane to close. Coverage is partial. There is no emergency dispatch feed. |
@@ -63,15 +73,19 @@ The offline traffic reference contains 1,656 directed sections for 7–13 Decemb
 
 ## Development
 
-To refresh public transport, run the [transit importer](../Tools/Maps/live_transit.py) with Python 3.10+, NumPy and Shapely 2, then rebuild the main app. The importer downloads the current IDFM feed, validates coverage and replaces the bundled timetable. To reuse a local feed, add the ZIP path as the first argument.
+To refresh local public transport, run the [transit importer](../Tools/Maps/live_transit.py) with Python 3.10+, NumPy and Shapely 2, then rebuild the main app. The importer downloads the current IDFM feed, validates coverage and replaces the bundled timetable. To reuse a local feed, add the ZIP path as the first argument.
 
 ```sh
 python3 Tools/Maps/live_transit.py
 python3 Tools/Maps/check_live_transit.py
+python3 Tools/Maps/live_trains.py
+python3 Tools/Maps/check_live_trains.py
 ./Tools/mac.sh build
 ```
 
 The second command checks each tram and Transilien trip against the downloaded ZIP, including its route geometry, service dates, stops and times. Pass the same ZIP path to both scripts when using a local feed.
+
+The [mainline importer](../Tools/Maps/live_trains.py) downloads both operators’ GTFS feeds and Train Nomade geometry. Use `--cached` to replay the saved inputs. It collects 60 service days plus the previous day for overnight arrivals. The checker compares the timetable with the original files, including train numbers, service masks, station order, local call times, Paris terminal times and platform distances. A missing corridor fails the import before replacing the bundled database.
 
 The [importer](../Tools/Maps/live_paris.py) regenerates the reference database from the Paris Data API. Use Python 3.9 or later and a Monday in a complete seven-day window with no clock change. Compressed inputs are cached in `Build/inputs/ParisCounts`.
 

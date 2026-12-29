@@ -30,6 +30,9 @@ namespace Haven
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-directoryQA")>=0){
+                yield return DirectoryFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-submenuQA")>=0){
                 yield return SubmenuFlight(Photo);Application.Quit();yield break;
             }
@@ -70,11 +73,23 @@ namespace Haven
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase10QA")>=0){
+                yield return PhaseTenFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase9QA")>=0){
                 yield return PhaseNineFlight(Photo);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase8QA")>=0){
                 yield return PhaseEightFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-connectionsQA")>=0){
+                var suite=ConnectionsFlight(Photo);
+                while(true){
+                    try{if(!suite.MoveNext())break;}
+                    catch(System.Exception e){Debug.LogException(e);break;}
+                    yield return suite.Current;
+                }
+                Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-decisionsQA")>=0){
                 yield return PhaseTwoFlight(Photo);Application.Quit();yield break;
@@ -414,7 +429,7 @@ namespace Haven
                 yield return Photo("MetroRider");
             }
             Close();
-            yield return PressMenu(MoreMenu,2);
+            yield return PressMenu(MoreMenu,3);
             if(panel!=Panel.Housing||sim.Market.Households==0)Debug.LogError("Market button failed");
             bool aid=wallet.HousingAid;
             yield return Press(W-208,464);
@@ -692,7 +707,7 @@ namespace Haven
             // follow a moving subject for a normal-speed street-level pass.
             Close();rate=0;Region();SyncStreet();yield return null;yield return null;
             streetCycle=0;
-            yield return PressMenu(MoreMenu,4);
+            yield return PressMenu(MoreMenu,40);
             if(panel!=Panel.Street||!following||subject.Kind!=StreetKind.Walker)
                 Debug.LogError("Street life shortcut failed");
             else{

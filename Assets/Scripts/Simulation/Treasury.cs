@@ -64,6 +64,18 @@ namespace Haven
 
     public sealed partial class CityState
     {
+        // Direct receipts and refunds can arrive between daily settlements.
+        // Preserve the save format and return only what both accounts can hold.
+        internal int ApplyCash(int amount){
+            long balance=(long)Money+amount;
+            int saved=(int)Math.Clamp(balance-int.MaxValue,0L,(long)int.MaxValue-Reserve);
+            Reserve+=saved;
+            ReserveMovement+=saved;
+            int before=Money;
+            Money=(int)Math.Clamp(balance,int.MinValue,int.MaxValue);
+            return Money-before+saved;
+        }
+
         // Half percentage points relative to the original Tax field. Missing offsets are zero.
         public TaxBands TaxOffsets;
         public bool SplitBusinessTaxes;
@@ -122,17 +134,9 @@ namespace Haven
         // Operating income arrives daily. Service the outstanding principal only at month end.
         void SettleTreasury(int day,CityStats result){
             EmergencyLoan=0;
-            int opening=State.Money;
             long balance=(long)State.BalanceRemainder+result.Net;
-            long cash=opening+balance/30;
             State.BalanceRemainder=(int)(balance%30);
-            // Keep the existing save format. Sweep excess receipts into reserves
-            // before cash can wrap negative and trigger a spurious bankruptcy.
-            int saved=(int)Math.Clamp(cash-int.MaxValue,0L,(long)int.MaxValue-State.Reserve);
-            State.Reserve+=saved;
-            State.ReserveMovement+=saved;
-            State.Money=(int)Math.Clamp(cash,int.MinValue,int.MaxValue);
-            State.SettledOperating+=State.Money-opening+saved;
+            State.SettledOperating+=State.ApplyCash((int)(balance/30));
             bool closing=day%30==0;
             int service=closing?State.DebtService:0;
             if(closing){

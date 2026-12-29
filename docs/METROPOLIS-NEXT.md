@@ -8,7 +8,9 @@
 
 [Phase 2 controls and checks](PORT-AZURE-DECISIONS.md) · [Budget, zoning, roads and bus captures](../Tools/street-review.html#Decisions)
 
-Phase 1 includes the signed supply comparison in item 06. Phase 2 covers items 07 through 11 in Port Azure. The review below records the earlier baseline and the longer roadmap.
+[Phase 3 controls and checks](PORT-AZURE-CONNECTIONS.md) · [Neighborhood and street captures](../Tools/street-review.html#Connections)
+
+Phase 1 includes the signed supply comparison in item 06. Phase 2 covers items 07 through 11 in Port Azure. Phase 3 covers items 12 through 16. The review below records the earlier baseline and the longer roadmap.
 
 ## Start with two shops on one street
 

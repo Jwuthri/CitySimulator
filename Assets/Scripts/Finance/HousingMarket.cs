@@ -59,7 +59,10 @@ namespace Haven
                 for(int k=0;k<h.Members;k++)if(residents[start+k].Age>=18){adult=true;break;}
                 if(!adult)return "A buyer must be an adult";
             }
-            if(!ApplyTerms(ref h,choice,q,Market,State.HousingAid,out string message))return message;
+            string message;
+            if(choice==HousingChoice.Purchase&&Region!=null){
+                if(!Region.BuyLease(-1L-h.Home,residentId,ref h,out message))return message;
+            }else if(!ApplyTerms(ref h,choice,q,Market,State.HousingAid,out message))return message;
             households[index]=h;
             Refresh();
             return message;

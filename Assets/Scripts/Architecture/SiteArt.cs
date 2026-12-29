@@ -105,6 +105,21 @@ namespace Haven
                 if(plan.Owner(i,j)>=0||plan.site[i,j]!=SiteUse.Grass)return false;
             return true;
         }
+        bool Cultivar(SiteGrid site,int x,int z,float px,float pz,float spacing,int tag){
+            int choice=site.Variety(x,z);
+            if(choice==0)return false;
+            if(site.At(x,z)==PlantChoice.Tree){
+                uint bits=Geo.Hash((uint)(seed+tag));
+                uint roll=choice==1?3u:choice==2?83u:97u;
+                bits=(((bits>>8)/100*100+roll)<<8)|(bits&255);
+                MappedArt.Plant(g,new Vector3(px,.07f,pz),Clamp(spacing*2,2.4f,5.5f),bits,PlantingSite.Garden);
+            }else if(site.At(x,z)==PlantChoice.Shrub){
+                float r=Min(1,spacing*.43f);
+                if(choice==1)B(px,.4f,pz,r,.7f,r,Hedge);
+                else g.Blob(V(px,.08f+r*.44f,pz),V(r,r*.79f,r),choice==2?C(0x84997b):C(0xb55c62),(uint)Hash(seed,tag));
+            }else return false;
+            return true;
+        }
         void PaintedYard(Tile t,float width,float depth,float pitch,Color32 wall,Color32 band,CurveParcel parcel){
             var plan=t.wings;
             var style=t.style;
@@ -117,6 +132,7 @@ namespace Haven
                 Top(px,.069f,pz,dx,dz,Pick(tag,4)==0?C(0x99bf66):Lawn);
                 var plant=grid.At(x,z);
                 if(plant==PlantChoice.Clear)continue;
+                if(Cultivar(grid,x,z,px,pz,Min(dx,dz),tag))continue;
                 if(plant==PlantChoice.Tree)Tree(px,pz,Clamp(Min(dx,dz)*1.85f,2.4f,7),tag,.07f);
                 else if(plant==PlantChoice.Shrub){
                     float r=Min(1.25f,Min(dx,dz)*.43f);

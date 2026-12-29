@@ -80,8 +80,17 @@ namespace Haven
             Vector2Int curb=road*Size+back*half;
             var book=ParcelBook.For(tiles);
             bool locked=exact.x>0||MetreSize&&!Painting;
-            int previous=0,occupied=0;
-            for(int s=start;s+12<=end&&frontParcels.Count<limit;){
+            int previous=0,lastEnd=start;
+            string firstObstacle=null;
+            void Gap(int to){
+                if(one||to<=lastEnd)return;
+                unusedStreet+=to-lastEnd;
+                stripGaps.Add((curb+along*lastEnd,curb+along*to,back*Min(maxDepth,StreetSize(Index(road.x,road.y)).y),
+                    firstObstacle??frontageStop??"No complete lot"));
+                firstObstacle=null;
+            }
+            int minimum=locked&&plan.kind==Kind.Homes?8:12;
+            for(int s=start;s+minimum<=end&&frontParcels.Count<limit;){
                 int seed=Index(road.x,road.y)+s*71;
                 var desired=exact.x>0?exact:StreetSize(one?Index(road.x,road.y):seed);
                 int width=desired.x;
@@ -100,7 +109,7 @@ namespace Haven
                 // Shrink automatically around shallow blocks and obstacles.
                 // An exact request must always buy its entire quoted size.
                 int w=width;
-                while(w>=12&&site==null){
+                while(w>=minimum&&site==null){
                     var street=road+along*FloorToInt((s+w*.5f+8)/Size);
                     if(!RoadAt(street)||tiles[Index(street.x,street.y)].RoadWidth!=2*half){frontageStop="End of street";break;}
                     int d=depth;
@@ -121,6 +130,7 @@ namespace Haven
                 }
                 if(site==null){
                     if(!Painting)break;
+                    firstObstacle??=frontageStop;
                     s+=Max(1,16-((s+8)%16+16)%16);continue;
                 }
                 frontageStop=null;
@@ -131,9 +141,9 @@ namespace Haven
                 frontBays+=ParkingRows.Count(model.wings.site,site.fit.Width,site.fit.Depth);
                 price+=Catalog.Price(model);
                 if(one)break;
-                previous=w;occupied+=w;s+=w;
+                Gap(s);previous=w;s+=w;lastEnd=s;
             }
-            if(!one)unusedStreet+=Max(0,end-start-occupied);
+            Gap(end);
         }
 
         void StraightFront(Tile plan,bool single){

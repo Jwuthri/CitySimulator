@@ -194,6 +194,23 @@ namespace Haven
                 B(x,2,front-.08f,pitch-.45f,4,.18f,police?pane:Steel);
                 B(x,2.7f,front-.21f,pitch-.68f,.72f,.1f,police?accent:pane);
                 Top(x-pitch*.48f,.11f,-depth*.32f,.14f,depth*.24f,C(0xffe69e));
+                if(t.kind==Kind.Fire&&Fine&&Bay.World==0){
+                    // Recessed engine bays and an illuminated dispatch strip.
+                    B(x,2.05f,front-.22f,pitch-.51f,4.05f,.16f,C(0x872b24));
+                    for(int k=0;k<8;k++)B(x,.36f+k*.46f,front-.324f,pitch-.66f,.415f,.065f,C(0xc64937));
+                    for(int k=-1;k<=1;k++){
+                        float section=(pitch-.82f)/3;
+                        B(x+k*section,2.55f,front-.38f,section-.06f,.55f,.09f,C(0x263942));
+                        B(x+k*section,2.63f,front-.433f,section-.12f,.22f,.032f,C(0x647884));
+                    }
+                    B(x,4.18f,front-.4f,pitch-.47f,.18f,.74f,Steel);
+                    B(x,4.06f,front-.67f,1.52f,.08f,.08f,C(0xffe2a7,150));
+                    for(int side=-1;side<=1;side+=2){
+                        float guard=x+side*(pitch*.5f-.31f);
+                        g.Cylinder(V(guard,.1f,front-.89f),.085f,.87f,C(0xe5b84c));
+                        g.Cylinder(V(guard,.69f,front-.89f),.09f,.12f,C(0x232d36));
+                    }
+                }
                 if(waste){
                     B(x,.93f,-depth*.34f,pitch-.7f,1.74f,3,accent);
                     B(x,1.87f,-depth*.34f,pitch-.53f,.22f,3.13f,C(i%2==0?0xe4b755:0x5d96ab));

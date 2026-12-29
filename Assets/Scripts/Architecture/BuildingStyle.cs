@@ -13,15 +13,16 @@ namespace Haven
         // second byte holds three 2-bit floor treatments and the hip override.
         internal byte finish,bands;
         public int Key=>finish | bands<<8;
-        public bool Valid=>wall<=Lot.Masonry.Length && trim<=Lot.Joinery.Length && bands<128 &&
+        public bool Valid=>wall<=Lot.Masonry.Length && trim<=Lot.Joinery.Length &&
             ((bands&64)==0 || finish<64);
+        public bool plain{get=>(bands&128)!=0;set=>bands=(byte)(value?bands|128:bands&127);}
         public byte wall{get=>(byte)(finish&7);set=>finish=(byte)(finish&~7 | value);}
         public byte trim{get=>(byte)((finish>>3)&7);set=>finish=(byte)(finish&~56 | value<<3);}
         public RoofStyle roof{
             get=>(bands&64)!=0?RoofStyle.Hip:(RoofStyle)(finish>>6);
             set{
                 finish=(byte)(finish&63 | ((int)value&3)<<6);
-                bands=(byte)(bands&63 | (value==RoofStyle.Hip?64:0));
+                bands=(byte)(bands&191 | (value==RoofStyle.Hip?64:0));
             }
         }
         public Facade ground{get=>(Facade)(bands&3);set=>bands=(byte)(bands&~3 | (int)value);}

@@ -45,8 +45,8 @@ namespace Haven
             for(int i=0;i<Awards.Length;i++){
                 if((wallet.Awards&(1<<i))!=0||!Achieved(i))continue;
                 wallet.Awards|=1<<i;
-                wallet.Money+=Awards[i];
-                Notify(AwardNames[i]+"    +$"+Awards[i].ToString("N0")+" grant   /   G");
+                int granted=wallet.ApplyCash(Awards[i]);
+                Notify(AwardNames[i]+"    +$"+granted.ToString("N0")+" grant   /   G");
                 return;
             }
         }

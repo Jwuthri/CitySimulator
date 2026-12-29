@@ -757,12 +757,19 @@ namespace Haven
             m.m03=pos.x;m.m13=pos.y;m.m23=pos.z;
             int cycle=walk && a.Phase!=RidePhase.Waiting && !a.AtEntrance && a.Hold==TrafficHold.None?(int)(gait*6)%48:-1;
             Vector4 motion=walk?StreetModels.Stride(cycle):Vector4.zero;
-            if(!walk && !a.Ambulance && a.Kind==StreetKind.Driver && detailSq<143*143)
+            if(!walk && (!a.Ambulance||fleet>=0) && a.Kind==StreetKind.Driver && detailSq<143*143)
             {
-                motion=CarMotion.State(a.Model,a.RouteMeter,a.Braking);
+                motion=fleet>=0?ImportedFleet.WheelState(fleet,a.RouteMeter,a.Braking,a.Steering):CarMotion.State(a.Model,a.RouteMeter,a.Braking,a.Steering);
                 if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,a.Model);
             }
             if(a.GardenSeat)motion=new Vector4(0,0,0,-2);
+            else if(a.GardenStop&&a.Person&&detailSq<60*60&&a.Activity!=StreetActivity.None){
+                // A small head turn and weight shift on the shared rig. Sample on
+                // simulation time so gestures stop on pause and survive camera cuts.
+                float phase=hour*3600f+a.Id%113;
+                float turn=a.Activity==StreetActivity.Conversation?.24f:.105f;
+                motion=new Vector4(Sin(phase*1.32f)*turn,Sin(phase*.87f)*.023f,0,-3);
+            }
             if(a.Outing&&!a.GardenStop&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
                 int frame=cycle;
                 Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame));
@@ -773,6 +780,11 @@ namespace Haven
                 prop.m03=grip.x;prop.m13=grip.y;prop.m23=grip.z;
                 int mesh=a.Shopping?TransitModels.Groceries:TransitModels.Flask;
                 instances[mesh][counts[mesh]++]=prop;
+            }
+            Contact(a,m,sq);
+            if(a.Bicycle&&Abs(a.Lean)>.001f&&detailSq<72*72){
+                // Rotate around the wheel contact line, leaving route and clearance untouched.
+                m*=Matrix4x4.Rotate(Quaternion.AngleAxis(-a.Lean*Rad2Deg,Vector3.forward));
             }
             if(fleet>=0){
                 Extra(TransitModels.Fleet+fleet,m,motion);
@@ -797,7 +809,6 @@ namespace Haven
                     actorDispatch.Add(m,style,proxy,motion,a.Id);
                 }
             }
-            Contact(a,m,sq);
             if(a.Outing&&walk&&!a.Shopping&&!a.GardenStop&&!a.Bicycle&&a.Style!=6&&a.Id>0&&HashDog(a.Id))
                 a.Activity=StreetActivity.WalkingDog;
             if(walk||a.Collecting)StreetProps(a,m,cycle,sq);
@@ -829,7 +840,7 @@ namespace Haven
             }
             Prepare();
             GeometryUtility.CalculateFrustumPlanes(camera,planes);
-            poolCount=contactCount=0;
+            poolCount=contactCount=sprayCount=0;
             lampsOn=Shader.GetGlobalFloat("_Night")>.01f || Shader.GetGlobalFloat("_Dusk")>.01f;
             if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
@@ -855,7 +866,7 @@ namespace Haven
             ShowProps(camera);
             SubmitActors(camera);
             DrawMetroRiders(camera);
-            DrawBeams(camera);DrawContacts(camera);
+            DrawBeams(camera);
             boats.Tick(dt,camera);
             var draw=new RenderParams(material){
                 camera=camera, layer=0, shadowCastingMode=ShadowCastingMode.On,
@@ -868,7 +879,7 @@ namespace Haven
                 for(int i=0;i<models.Length;i++)if(platformCounts[i]!=0)
                     Graphics.RenderMeshInstanced(under,models[i],0,platformCrowd[i],platformCounts[i]);
             }
-            CanReplay=Cutaway<0&&detail.Count==0;
+            CanReplay=Cutaway<0;
             // Parked vehicles are independent of the bounded moving-trip
             // pool. Submit in batches even when hundreds share one mesh.
             foreach(var lot in Parking.lots.Values){
@@ -884,6 +895,7 @@ namespace Haven
                     Draw(parked,0,false);
                 }
             }
+            DrawContacts(camera);
             for(int i=0;i<models.Length;i++)if(counts[i]>0)Flush(draw,i);
         }
 
@@ -894,6 +906,10 @@ namespace Haven
             if(ActorGpuActive)actorDispatch.Render(this,camera,false);
             DrawMetroRiders(camera);
             DrawBeams(camera);DrawContacts(camera);
+            // During asynchronous day rollover reuse the submitted geometry
+            // without consulting population data owned by the running jobs.
+            if(detail.Count>0&&shopMotion)Graphics.RenderMesh(new RenderParams(material){camera=camera},shopMotion,0,Matrix4x4.identity);
+            if(sidewalk.Count>0&&sidewalkMesh)Graphics.RenderMesh(new RenderParams(material){camera=camera},sidewalkMesh,0,Matrix4x4.identity);
             boats.Tick(0,camera);
             if(LocalTraffic)lights.Draw(camera,junctions,(float)CitySecond);
             var draw=new RenderParams(material){
@@ -931,6 +947,7 @@ namespace Haven
             if(sidewalkMesh)UnityEngine.Object.Destroy(sidewalkMesh);
             if(shopMotion)UnityEngine.Object.Destroy(shopMotion);
             if(contactInk)UnityEngine.Object.Destroy(contactInk);
+            if(sprayInk)UnityEngine.Object.Destroy(sprayInk);
             if(contactQuad)UnityEngine.Object.Destroy(contactQuad);
             if(beams)UnityEngine.Object.Destroy(beams);
             if(footprint)UnityEngine.Object.Destroy(footprint);

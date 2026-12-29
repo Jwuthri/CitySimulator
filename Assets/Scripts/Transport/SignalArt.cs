@@ -8,8 +8,8 @@ using Object=UnityEngine.Object;
 
 namespace Haven
 {
-    // Local +Z follows the inbound car. Both signal faces therefore look
-    // down the approach (-Z), regardless of the side the pole is mounted on.
+    // Local +Z follows the inbound car. The signal faces down the approach
+    // (-Z), regardless of the side the pole is mounted on.
     internal sealed class SignalArt : IDisposable
     {
         const float Reach=305, HeadHeight=5.55f, Pitch=.598f;
@@ -344,7 +344,6 @@ namespace Haven
                 if(arm.program!=null&&(arm.program.turns&(1<<arm.direction))!=0)
                     Head(camera,overhead+right*(side*lane-.73f),rotation,.82f,arm.Movement(seconds,true));
                 if(dual)Head(camera,overhead-right*(side*lane),rotation,1,phase);
-                if(sq<165*165)Head(camera,foot+Vector3.up*3.05f-dir*.289f,rotation,.622f,phase);
                 if(arm.mapped)
                 {
                     float width=arm.oneWay?half*2:half;

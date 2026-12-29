@@ -191,12 +191,29 @@ namespace Haven
                         names[j]=p.Name;wages[j]=p.Salary;
                     }
                     Check(!g.Offer(kidId,false,true,out _,out _),"minor cannot sign the lease");
-                    Check(deal.sale==(int)((long)old.Price*97/100)-old.Debt&&
+                    Check(deal.listing.appraisal==old.Price&&deal.sale==(int)((long)deal.oldPrice*97/100)-old.Debt&&
                         deal.settled.Savings==old.Savings+deal.sale-deal.fee-deal.paid-deal.settled.DownPayment,"closing arithmetic");
                     OpenConnection(deal.id,true);ParisMoveMenu(deal.id,true);parisChoice=deal;
                     for(int j=0;j<16;j++)yield return null;
                     yield return photo("ParisMovePurchase");moveProfile=0;Close();
+                    var firm=deal.purchase.seller;
+                    var prior=g.Account(firm);
+                    Check(g.Portfolio(firm).vacant>0,"seller has vacant inventory");
+                    Check(g.HouseholdOffer(deal.id,false,true,out var reduced,out _,-3)&&
+                        reduced.listing.ask<deal.listing.ask&&g.Account(firm).sales==prior.sales&&
+                        g.Residence(deal.id)==deal.from,"change asking price without closing");
+                    Debug.Log($"Metropolis revised ask {deal.listing.ask} to {reduced.listing.ask}");
                     Check(g.Relocate(deal)&&!g.Relocate(deal),"whole household purchase once");
+                    void FreeholderCheck(){
+                        var ledger=g.Account(firm);
+                        var t=wallet.ParisTrades[wallet.ParisTrades.Length-2];
+                        Check(firm==ParisRegion.Freeholder(deal.to)&&t.seller==firm&&t.buyer==deal.id&&
+                            t.deal.Count==1&&t.deal.At(0).final==t.price&&t.address==deal.to&&t.price==deal.settled.Price&&ledger.sales==prior.sales+1&&
+                            ledger.proceeds==prior.proceeds+t.price-t.fees&&ledger.unitsSold==prior.unitsSold+1+deal.settled.ExtraUnits,
+                            "vacancy title and seller payment");
+                        Debug.Log($"Metropolis freeholder {ParisRegion.Firm(firm)} ask {t.deal.ask}, received {t.price-t.fees}, balance {ledger.proceeds}");
+                    }
+                    FreeholderCheck();
                     void Verify(ParisRegion.MoveChoice offer){
                         for(int j=0;j<deal.Count;j++){
                             var p=deal.family[j];
@@ -218,6 +235,14 @@ namespace Haven
                             g.Residence(buyer.id)==sale.from&&g.Person(buyer.id,out _,out var owner)&&
                             owner.Owner&&owner.Debt==buyer.settled.Debt&&owner.Savings==buyer.settled.Savings,
                             "resale funding and buyer ownership");
+                        var d=trade.deal;
+                        Check(d.accepted.buyer==trade.buyer&&d.accepted.final==trade.price&&trade.price>=d.reserve,"accepted offer");
+                        for(int k=0;k<d.Count;k++){
+                            var bid=d.At(k);
+                            Check(bid.final>=bid.opening&&bid.final<=trade.price,"best bid");
+                            for(int j=0;j<k;j++)Check(d.At(j).buyer!=bid.buyer,"unique bidders");
+                        }
+                        Debug.Log($"Metropolis negotiation {d.Count} offers, ask {d.ask}, opening {d.accepted.opening}, counter {d.accepted.counter}, final {trade.price}");
                         Debug.Log($"Metropolis resale {trade.seller} to {trade.buyer} price {trade.price}, mortgage paid {trade.loan}, fees {trade.fees}, proceeds {sale.sale}, compared {sale.compared}");
                     }
                     CheckTrade(deal);
@@ -236,13 +261,17 @@ namespace Haven
                     Debug.Log($"Metropolis controlled pricing {tight.Prior} -> scarce {tight.Price} rent {tight.Rent}, surplus {loose.Price} rent {loose.Rent}");
                     Open(Panel.Housing);salesOpen=true;saleOffset=0;
                     for(int j=0;j<10;j++)yield return null;
-                    yield return photo("ParisMoveSales");salesOpen=false;Close();
+                    yield return photo("ParisMoveSales");showBids=true;
+                    for(int j=0;j<4;j++)yield return null;
+                    yield return photo("ParisMoveBids");saleOffset=1;
+                    for(int j=0;j<4;j++)yield return null;
+                    yield return photo("ParisMoveCompany");saleOffset=0;showBids=false;salesOpen=false;Close();
                     OpenConnection(deal.id,true);
                     for(int j=0;j<16;j++)yield return null;
                     yield return photo("ParisMoveTogether");LeaveParisRide();
                     File.Delete(temp);WriteSave(temp,SnapshotNow());
                     Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
-                    Verify(deal);CheckTrade(deal);
+                    Verify(deal);CheckTrade(deal);FreeholderCheck();
                     bool found=g.HouseholdOffer(deal.id,true,false,out var back,out var whyBack);
                     Check(found,"return lease "+whyBack);
                     if(found){

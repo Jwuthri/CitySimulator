@@ -44,7 +44,24 @@ namespace Haven
                 }
                 Debug.Log($"Public life {visitHour:F2}  {people} people, {count} at destinations");
                 peakActivity=Mathf.Max(peakActivity,count);peakPeople=Mathf.Max(peakPeople,people);observed+=count;
-                if(visitHour==12.25f)yield return photo("AzureLunch");
+                if(visitHour==12.25f){
+                    yield return photo("AzureLunch");
+                    for(int j=0;j<index.Count;j++){
+                        var guest=index.Items[j];
+                        if(guest.Activity!=StreetActivity.Cafe&&guest.Activity!=StreetActivity.Conversation)continue;
+                        var street=AccessStreet(guest.Tile);
+                        if(street<0)continue;
+                        var direction=guest.Position-Curves.Center(tiles,street);
+                        if(direction.sqrMagnitude<1)continue;
+                        focus=goal=guest.Position+Vector3.up*1.35f;
+                        angle=goalAngle=Mathf.Atan2(direction.x,direction.z)*Mathf.Rad2Deg;
+                        tilt=goalTilt=13;distance=goalDistance=12;
+                        PlaceCamera();view.Rebuild(true);
+                        for(int tick=0;tick<10;tick++)yield return null;
+                        yield return photo("AzureLunchStreet");
+                        break;
+                    }
+                }
                 if(visitHour>18)yield return photo("AzureEveningCrowd");
             }
             Check(tied&&observed>0&&peakActivity<=peakPeople,"unique activity roster and destinations");
@@ -407,6 +424,10 @@ namespace Haven
             PickTool(1);design[1]=tiles[worn].design;resurface=true;roadStroke.Clear();roadStroke.Add(worn);
             brush.Clear();price=0;problem=null;UpgradePreview(design[1]);
             Check(upgrades.TryGetValue(worn,out var patched)&&patched.age==0&&price>0,"funded road repair");
+            var loading=new ParkingBay();
+            loading.calendar.Add(new ParkingVisit{bay=loading,arrival=726,driveIn=3,departure=735,driveOut=1});
+            Check(!ParkingBook.Available(loading,720,724)&&ParkingBook.Available(loading,736,740),
+                "loading respects reserved curb manoeuvres");
             Debug.Log("Planning finished");
         }
     }

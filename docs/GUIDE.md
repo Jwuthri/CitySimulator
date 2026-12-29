@@ -1,5 +1,7 @@
 # Tidehaven player guide
 
+See [Port Azure neighborhood connections](PORT-AZURE-CONNECTIONS.md) for promenades, gate access, park use, storm closures, school places and waste rounds.
+
 See [Port Azure city decisions](PORT-AZURE-DECISIONS.md) for budget trends, zoning codes, road widths, junction timing and bus fares.
 
 See [Parks, junctions and water](CIVIL-WORKS.md) for traced boundaries, lane connectors, mini roundabouts, terrain brushes and water flow.

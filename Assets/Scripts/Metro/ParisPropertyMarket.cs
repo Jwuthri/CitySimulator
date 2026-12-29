@@ -8,6 +8,7 @@ namespace Haven
     [Serializable] public struct ParisTrade {
         public int day,seller,buyer,price,loan,fees;
         public long address;
+        public ParisDeal deal;
     }
 
     public sealed partial class CityState {
@@ -92,7 +93,7 @@ namespace Haven
             else round.Hold(this,m.trip,add);
         }
         bool SearchMove(int id,bool together,bool central,bool whole,bool buy,MoveRound round,
-            out MoveChoice result,out string reason,bool voluntary=false){
+            out MoveChoice result,out string reason,bool voluntary=false,int adjustment=0){
             if(!FindHome(id,together,central,whole,buy,round,out result,out reason,voluntary))return false;
             if(result.oldPrice<=0)return true;
             var sale=result;
@@ -101,25 +102,25 @@ namespace Haven
             BuyerPool();
             Person(id,out _,out var seller);
             int capacity=seller.Members;
+            int cashNeeded=Max(0,sale.oldDebt+sale.fee+sale.paid+(sale.Buy?sale.settled.DownPayment:0)-sale.share);
+            var listing=ListProperty(sale.from,id,sale.oldPrice,(int)(((long)cashNeeded*100+96)/97),adjustment);
             var area=new DistrictHomes{largest=capacity};
-            area.homes.Add(new Listing{key=sale.from,beds=capacity,width=capacity,price=sale.oldPrice,rent=seller.Rent});
+            area.homes.Add(new Listing{key=sale.from,beds=capacity,width=capacity,price=listing.reserve,rent=seller.Rent});
             var resale=new List<DistrictHomes>{area};
             uint seed=Geo.Hash((uint)(id+calendar));
             int start=(int)(seed%(uint)Max(1,buyers.Count));
             nearbyBuyers.TryGetValue(MarketZone(sale.from),out var nearby);
             int localCount=Min(128,nearby?.Count??0);
             int localStart=localCount==0?0:(int)(seed%(uint)nearby.Count);
-            int best=int.MinValue,qualified=0;
-            MoveChoice winner=default;
-            // Tenants compare the offer against their existing housing and
-            // commute. Among willing bidders prefer a stronger cash reserve.
+            var candidates=new List<MoveChoice>(5);
+            var offers=new List<ParisBid>(5);
             // Screen the existing catchment first. A random regional sample
             // alone misses tenants whose job is only reachable from here.
-            for(int i=0;i<localCount+Min(256-localCount,buyers.Count)&&qualified<5;i++){
+            for(int i=0;i<localCount+Min(256-localCount,buyers.Count)&&offers.Count<5;i++){
                 int candidate=i<localCount?nearby[(localStart+i)%nearby.Count]:
                     buyers[(start+i-localCount)%buyers.Count];
                 if(!Person(candidate,out var c,out var h)||c.Age<18||h.Members>capacity||
-                    h.Savings<sale.oldPrice/10+160+45*h.Members)continue;
+                    h.Savings<listing.reserve/10+160+45*h.Members)continue;
                 long address=Residence(candidate);
                 if(address==sale.from||address==sale.to||holds.used.Contains(address)||
                     i>=localCount&&MarketZone(address)==MarketZone(sale.from))continue;
@@ -129,14 +130,36 @@ namespace Haven
                 int monthly=bid.settled.Mortgage+bid.settled.Price/720;
                 int premium=monthly-h.Housing+10*(bid.commute-c.Commute);
                 if(premium>h.NetIncome/5)continue;
-                qualified++;
-                int strength=Min(5000,bid.settled.Savings/10)-premium;
-                if(strength>best){best=strength;winner=bid;}
+                var budget=bid.settled;
+                budget.Savings+=budget.DownPayment;
+                budget.Tenure=0;
+                budget.Debt=budget.Mortgage=0;
+                // Preserve the household's commute-adjusted monthly ceiling.
+                budget.Transport=Max(budget.Transport,budget.NetIncome-budget.Essentials-
+                    (monthly+h.NetIncome/5-premium));
+                var offer=Bid(listing,sale.from,candidate,budget,-premium/200);
+                if(offer.final<listing.reserve)continue;
+                offers.Add(offer);candidates.Add(bid);
             }
-            if(qualified==0){
+            int pick=Respond(ref listing,offers.ToArray());
+            if(pick<0){
                 HoldParty(sale,holds,false);result=default;
                 reason="No qualified buyer for the current home. Try again next week.";return false;
             }
+            var winner=candidates[pick];
+            ref var account=ref winner.settled;
+            account.Savings+=account.DownPayment;
+            account.Tenure=0;account.Mortgage=account.Debt=0;
+            account.Price=listing.accepted.final;
+            int net=(int)((long)account.Price*97/100)-sale.oldDebt;
+            int delta=net-sale.sale;
+            if(!CitySim.ApplyTerms(ref account,HousingChoice.Purchase,default,default,false,out _)||
+               (long)sale.Cash+delta>int.MaxValue||
+               sale.Whole&&((long)sale.settled.Savings+delta>int.MaxValue||sale.settled.Savings+delta<0)){
+                HoldParty(sale,holds,false);result=default;reason="Financing changed. Search again.";return false;
+            }
+            if(sale.Whole)result.settled.Savings+=delta;
+            result.oldPrice=account.Price;result.sale=net;result.listing=listing;result.adjustment=adjustment;
             HoldParty(winner,holds,true);
             result.buyer=new[]{winner};
             return true;
@@ -145,7 +168,7 @@ namespace Haven
         void RecordTrade(MoveChoice sale,int day){
             var bid=sale.buyer[0];
             closings.Add(new ParisTrade{day=day,seller=sale.id,buyer=bid.id,price=bid.settled.Price,
-                address=sale.from,loan=sale.oldDebt,fees=sale.oldPrice-sale.sale-sale.oldDebt});
+                address=sale.from,deal=sale.listing,loan=sale.oldDebt,fees=sale.oldPrice-sale.sale-sale.oldDebt});
         }
         void PublishTrades(){
             if(closings.Count==0)return;

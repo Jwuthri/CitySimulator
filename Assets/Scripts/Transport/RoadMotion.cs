@@ -126,10 +126,17 @@ namespace Haven
         internal void Position(List<Vector3> path,List<float> meters)
         {
             Sample(path,meters,progress,out var p,out var f);
-            ApplyPosition(p,f);
+            ApplyPosition(p,f,path,meters);
         }
 
-        void ApplyPosition(Vector3 p,Vector3 f){
+        void ApplyPosition(Vector3 p,Vector3 f,List<Vector3> path,List<float> meters){
+            pose.Steering=0;
+            if(pose.Kind==StreetKind.Driver&&meters[^1]-progress>.05f){
+                const float span=2.65f;
+                Sample(path,meters,Min(meters[^1],progress+span),out _,out var nose);
+                float turn=f.z*nose.x-f.x*nose.z;
+                pose.Steering=Clamp(Atan(turn),-.48f,.48f);
+            }
             if(f.sqrMagnitude>.001f)pose.Forward=f;
             if(offset!=0)p+=MappedStreets.Right(pose.Forward)*offset;
             if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
@@ -137,11 +144,40 @@ namespace Haven
             pose.RouteMeter=progress;
         }
 
-        internal static void Sample(List<Vector3> path,List<float> meters,float progress,out Vector3 p,out Vector3 heading){
-            int k=meters.BinarySearch(progress);
+        internal static bool ReferenceSampling,VerifySampling;
+        internal static int LookupChecks,WalkChecks;
+
+        // Match List<float>.BinarySearch including its midpoint on duplicate
+        // distances. Avoid generic comparer dispatch on every path sample.
+        static int Locate(List<float> meters,float d){
+            if(ReferenceSampling)return meters.BinarySearch(d);
+            int lo=0,hi=meters.Count-1;
+            while(lo<=hi){
+                int mid=lo+((hi-lo)>>1);
+                int order=meters[mid].CompareTo(d);
+                if(order<0)lo=mid+1;
+                else if(order>0)hi=mid-1;
+                else return CheckedIndex(meters,d,mid);
+            }
+            return CheckedIndex(meters,d,~lo);
+        }
+        static int CheckedIndex(List<float> meters,float d,int k){
+            if(VerifySampling){
+                LookupChecks++;
+                if(k!=meters.BinarySearch(d))throw new System.InvalidOperationException("Route lookup mismatch");
+            }
+            return k;
+        }
+
+        internal static Vector3 Point(List<Vector3> path,List<float> meters,float progress,out int k){
+            k=Locate(meters,progress);
             k=Clamp(k<0?~k:k,1,path.Count-1);
             float t=InverseLerp(meters[k-1],meters[k],progress);
-            p=Vector3.Lerp(path[k-1],path[k],t);
+            return Vector3.Lerp(path[k-1],path[k],t);
+        }
+
+        internal static void Sample(List<Vector3> path,List<float> meters,float progress,out Vector3 p,out Vector3 heading){
+            p=Point(path,meters,progress,out int k);
             Vector3 forward=(path[k]-path[k-1]).normalized;
             float blend=Min(2.2f,.5f*(meters[k]-meters[k-1]));
             if(blend>.001f){
@@ -258,7 +294,7 @@ namespace Haven
             // eases into a tight turn before changing heading.
             float wanted=cruise;
             if(pose.Through){
-                int corner=meters.BinarySearch(progress+5.5f);
+                int corner=Locate(meters,progress+5.5f);
                 corner=Clamp(corner<0?~corner:corner,1,path.Count-1);
                 float alignment=Vector3.Dot(pose.Forward,(path[corner]-path[corner-1]).normalized);
                 wanted*=Lerp(.57f,1,InverseLerp(.28f,.99f,alignment));
@@ -297,7 +333,7 @@ namespace Haven
             pose.Braking=(old>speed+.001f || reason!=TrafficHold.None&&speed<.55f);
             wait=speed<.15f && reason!=TrafficHold.None?wait+dt:0;
             // Reuse the raw centerline, preserving the separate steering and lane offsets.
-            if(accepted)ApplyPosition(center,heading);
+            if(accepted)ApplyPosition(center,heading,path,meters);
             else Position(path,meters);
         }
     }

@@ -75,7 +75,7 @@ namespace Haven
         }
         internal bool Relocate(MoveChoice choice){
             if(sim.MoveBusy||choice.revision!=version||choice.id<=0||
-                !SearchMove(choice.id,choice.Together,choice.to<0,choice.Whole,choice.Buy,null,out var current,out _)||
+                !SearchMove(choice.id,choice.Together,choice.to<0,choice.Whole,choice.Buy,null,out var current,out _,false,choice.adjustment)||
                 !choice.SameOffer(current))return false;
             choice=current;
             var changes=new List<MoveChoice>{choice};
@@ -138,6 +138,7 @@ namespace Haven
                     Transfer(person,m.work,m.trip);
                 }
                 from.Renumber();if(from!=to)to.Renumber();
+                if(m.purchase.seller<0)PayFreeholder(m.purchase,m.to,1+m.settled.ExtraUnits,moveDay);
                 if(m.buyer!=null)RecordTrade(m,moveDay);
                 void Transfer(Citizen person,long work,int trip){
                     int name=person.ParisName>0?person.ParisName:person.Id;
@@ -174,7 +175,7 @@ namespace Haven
             if(!residentsReady||day%7!=0)return false;
             var choices=new List<MoveChoice>();
             ListHomes();
-            var round=new MoveRound{interest=new int[hubs.Length+1]};
+            var round=new MoveRound{settlementDay=day,interest=new int[hubs.Length+1]};
             bool Plan(int id,bool together,bool central,bool whole=false,bool buy=false){
                 if(id==0||round.used.Contains(Residence(id)))return false;
                 if(!SearchMove(id,together,central,whole,buy,round,out var offer,out _,whole))return false;

@@ -398,6 +398,7 @@ namespace Haven
         bool Leg(List<Vector3> path,int first,int last,Vector3 start,Vector3 end,bool lotA,bool lotB)
         {
             if(!Free(start,start)||!Free(end,end))return false;
+            if(Shortcut(path,first,last,start,end,result))return true;
             int begin=result.Count;
             result.Add(start);
             budget=380;

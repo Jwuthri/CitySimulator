@@ -181,6 +181,21 @@ namespace Haven
 
         // Existing users of each parking site keep priority. The second
         // pass may fill any gap, including between two daytime appointments.
+        // Deliveries may use a legal lay-by only when no reserved manoeuvre
+        // overlaps their full unloading interval. Do not create parking demand.
+        internal bool LoadingSpace(int road,int arrival,Vector3 door,out Vector3 van,out Vector3 heading){
+            van=heading=default;
+            int dir=Streets.CurbDirection(sim.Tiles,road);
+            if(dir<0||railway!=null&&railway.BlocksCurb(road))return false;
+            if(lots.TryGetValue(road,out var site)&&(!site.curb||site.bays.Count==0||
+               !Available(site.bays[0],arrival,arrival+4)))return false;
+            var rot=Quaternion.Euler(0,90*dir,0);
+            var center=Pos(road%N,road/N);
+            if(Vector3.Dot(door-center,rot*Vector3.right)<5.9f)return false;
+            van=center+rot*new Vector3(4.8f,Streets.Surface,0);
+            heading=rot*Vector3.forward;
+            return true;
+        }
         internal static bool Available(ParkingBay bay,float start,float end){
             // A stay may cross midnight at home or at a night shift.
             bool night=start>end;

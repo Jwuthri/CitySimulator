@@ -8,6 +8,9 @@ namespace Haven
         bool paintSite,rectanglePaint;
         SiteUse siteTool;
         PlantChoice plantTool;
+        int plantVariety;
+        static readonly string[] canopy={"Local","Fir","Column","Copper"};
+        static readonly string[] bushes={"Local","Box","Sage","Rose"};
 
         BlockEnvelope PlantingShell(){
             if(DraftParcel==null||plantTool==PlantChoice.Auto&&!keepShell)return null;
@@ -25,15 +28,19 @@ namespace Haven
                     (shell.gardenRadius<1.8f||(pos-shell.garden).magnitude>Min(6,shell.gardenRadius))&&
                     (siteTool!=SiteUse.Parking||pos.y>shell.doorZ||Abs(pos.x-shell.doorX)>1.3f+dx/2);
             }
-            return draftWings.site[x,z]==SiteUse.Grass&&shell.Plantable(new Vector2(
-                (x-7.5f)*(size.x-2)/16,(z-7.5f)*(size.y-2)/16));
+            var center=new Vector2((x-7.5f)*(size.x-2)/16,(z-7.5f)*(size.y-2)/16);
+            if(draftWings.site[x,z]!=SiteUse.Grass||!shell.Plantable(center))return false;
+            if(plantTool!=PlantChoice.Tree||plantVariety==0)return true;
+            float canopyRadius=Clamp(Min(size.x-2,size.y-2)/32,.6f,1.4f);
+            return shell.Clearance(center)>=canopyRadius&&
+                (center.y>shell.doorZ||Abs(center.x-shell.doorX)>1.25f+canopyRadius);
         }
         void PaintCell(ref SiteGrid grid,int x,int z){
             if(DraftParcel?.Editable(x,z)==false)return;
             if(PlantingShell() is BlockEnvelope garden){
                 if(OpenGarden(garden,x,z)){
                     if(plantTool==PlantChoice.Auto)grid[x,z]=siteTool;
-                    else grid.PlantAt(x,z,plantTool);
+                    else grid.PlantAt(x,z,plantTool,plantVariety);
                 }
                 return;
             }
@@ -44,7 +51,7 @@ namespace Haven
                 return;
             }
             if(grid[x,z]!=SiteUse.Grass)return;
-            if(!EntranceWalk(x,z))grid.PlantAt(x,z,plantTool);
+            if(!EntranceWalk(x,z))grid.PlantAt(x,z,plantTool,plantVariety);
         }
         bool EntranceWalk(int x,int z){
             if(plantTool==PlantChoice.Clear)return false;
@@ -158,7 +165,23 @@ namespace Haven
             hi+=Vector2Int.one;
         }
         void DrawSiteCursor(){
-            if(diagnostic && !PaintingSite || Event.current.type!=EventType.Repaint || cam.WorldToScreenPoint(draft.Center).z<=0)return;
+            if(Event.current.type!=EventType.Repaint || cam.WorldToScreenPoint(draft.Center).z<=0)return;
+            if(Placing&&plantTool!=PlantChoice.Auto){
+                var grid=draftWings.site;var rotation=DesignRotation;var extent=DesignSize;
+                for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                    var plant=grid.At(x,z);
+                    if(plant!=PlantChoice.Tree&&plant!=PlantChoice.Shrub)continue;
+                    var root=draft.Center+rotation*new Vector3((x-7.5f)*(extent.x-2)/16,.36f,(z-7.5f)*(extent.y-2)/16);
+                    var pos=Project(root);
+                    float radius=Clamp((Project(root+cam.transform.right*Min(extent.x-2,extent.y-2)/32)-pos).magnitude,3,12);
+                    if(plant==PlantChoice.Shrub)radius*=.65f;
+                    int v=grid.Variety(x,z);
+                    Fill(R(pos.x-radius,pos.y-radius,radius*2,radius*2),Ink,radius);
+                    radius-=1;
+                    Fill(R(pos.x-radius,pos.y-radius,radius*2,radius*2),Solid(v==1?0x338869:v==2?0x96bd58:v==3?0xd68651:0x58ac80),radius);
+                }
+            }
+            if(diagnostic&&!PaintingSite)return;
             var cell=PaintingSite?lastCell:paintDiagram.Contains(mouseUI)?DiagramCell(mouseUI):MapCell(Input.mousePosition);
             if(!OnSite(cell))return;
             CursorBox(cell,out var lo,out var hi);
@@ -220,7 +243,7 @@ namespace Haven
         ParkingLot previewParking;
         ParkingLot DraftAccess(){
             if(PaintingSite)return null;
-            var t=DraftFacingTile();t.wings=draftWings;if(!Placing)t.retainShell=keepShell;
+            var t=DraftFacingTile();t.wings=draftWings;if(!Placing||paintingRow)t.retainShell=keepShell;
             int front=Placing?pendingParcel?.street??(t.kind==Kind.Homes?
                 HomeFronts.Street(tiles,selected,draft):sim.SiteFront(draft)):sim.Frontage(selected);
             var shape=DraftParcel;
@@ -263,7 +286,12 @@ namespace Haven
             if(prior!=null)foreach(var visit in prior.searches)if(!visit.Missed){
                 line=$"Overflow   ·   #{visit.lot.id}   ·   {Money(visit.lot.fee)}";break;
             }
-            Txt(R(35,606,275,24),line,13,White);
+            ParkingVisit next=null;
+            if(prior!=null&&bay.Accessible&&prior.Matches(revised.front,revised.yaw,DesignTile,DraftParcel)&&DesignTile.wings.Same(draftWings))
+                foreach(var visit in prior.stays)
+                    if(visit.bay?.number==bay.number&&visit.arrival>localTime*60&&(next==null||visit.arrival<next.arrival))next=visit;
+            Txt(R(35,606,next==null?275:184,24),line,12,White);
+            if(next!=null&&LotTab(R(222,604,87,27),"Watch"))WatchParking(next,true);
         }
         void AccessMarkers(){
             var lot=DraftAccess();
@@ -364,7 +392,10 @@ namespace Haven
                     plantTool=item;hintUntil=0;
                 }
             }
-            if(plantTool!=PlantChoice.Auto)Txt(R(x,y,width,36),plantTool==PlantChoice.Clear?"Remove plants from grass.":"Paint on grass away from paths.",13,Mint);
+            if(plantTool==PlantChoice.Tree||plantTool==PlantChoice.Shrub){
+                var options=plantTool==PlantChoice.Tree?canopy:bushes;
+                for(int i=0;i<4;i++)if(LotTab(R(x+i*width/4,y+3,width/4-3,30),options[i],plantVariety==i))plantVariety=i;
+            }else if(plantTool==PlantChoice.Clear)Txt(R(x,y,width,36),"Remove plants from grass.",13,Mint);
             else if(siteTool==SiteUse.Building){
                 Txt(R(x,y,width-108,37),"Extension floors",13,White,true);
                 if(Button(R(x+width-110,y+1,34,34),"−"))PaintHeight(-1);

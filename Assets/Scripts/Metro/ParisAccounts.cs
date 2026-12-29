@@ -44,7 +44,9 @@ namespace Haven
                 for(int i=first;i<first+h.Members;i++)buyer|=people[i].age>=18;
                 if(!buyer)return "A buyer must be an adult";
             }
-            if(CitySim.ApplyTerms(ref h,choice,Quote(h.Home),market,sim.State.HousingAid,out var message)){
+            string message;
+            if(choice==HousingChoice.Purchase?BuyLease(places[h.Home].key,people[n].identity,ref h,out message):
+               CitySim.ApplyTerms(ref h,choice,Quote(h.Home),market,sim.State.HousingAid,out message)){
                 accounts[people[n].account]=h;
                 sim.Refresh();
             }

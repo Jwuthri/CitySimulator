@@ -27,6 +27,8 @@ namespace Haven
         // Road turns store outgoing and incoming headings in two bits each
         // (N, E, S, W). Keep side turns open at junctions, including elbows.
         public static bool CanDrive(in Tile from,in Tile to,int dir)=>
+            !from.submergedRoad&&!to.submergedRoad&&DirectionAllows(from,to,dir);
+        public static bool DirectionAllows(in Tile from,in Tile to,int dir)=>
             from.design!=Pedestrian && to.design!=Pedestrian &&
             (from.design!=OneWay || (from.turns>>2)!=(dir^2)) &&
             (to.design!=OneWay || (to.turns&3)!=(dir^2));
@@ -54,7 +56,8 @@ namespace Haven
             int load=t.people+(Mixed(t)?t.jobs:0);
             return t.kind==Kind.Industry && service!=Kind.Police?2*load:load;
         }
-        public static int Funding(Tile t)=>Unity.Mathematics.math.max(0,100-Unity.Mathematics.math.max((int)t.serviceCut,t.departmentCut));
+        public static bool Independent(Tile t)=>t.kind==Kind.School&&t.privateSchool&&t.design!=5&&!t.mapped;
+        public static int Funding(Tile t)=>Independent(t)?100:Unity.Mathematics.math.max(0,100-Unity.Mathematics.math.max((int)t.serviceCut,t.departmentCut));
         // Even the smallest clinic gains a whole room with each expansion.
         public static int Rooms(Tile t){
             if(t.parcel.Active)return ServiceScale(t,t.design==1?2:t.design==3?10:t.design==4?3:t.design==5?14:5);
@@ -176,6 +179,7 @@ namespace Haven
         }
         public static int FullUpkeep(Tile t)
         {
+            if(Independent(t))return 0;
             if(t.kind==Kind.Road)return t.lanes!=0?LaneLayout.Upkeep(t.lanes)+(t.corridor==20?1:0):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
             if(Depot(t))return 45+(t.parcel.Active?(t.parcel.area+255)/256:t.Area)*12;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
@@ -198,7 +202,7 @@ namespace Haven
             return t.kind==Kind.Park?(radius*Funding(t)+99)/100:radius;
         }
         public static int Reach(Tile t,bool outreach){
-            if((!StaffLimited(t) && t.kind!=Kind.Park) || Funding(t)==0)return 0;
+            if((!StaffLimited(t) && t.kind!=Kind.Park) || Funding(t)==0||t.gardenShut)return 0;
             return Radius(t)+(outreach && t.kind!=Kind.Park?5:0);
         }
         // Use doubled coordinates for half-tile centers on even-sized sites.

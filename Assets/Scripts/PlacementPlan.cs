@@ -21,8 +21,8 @@ namespace Haven
             prePaintView=(goal,goalAngle,goalTilt,goalDistance);
             var p=shape??(straightSurvey?frontParcels[0]:null);
             var t=paintingRow?reviewTiles[rowIndex]:p==null?Choice():FreePlan(p,Choice());
-            var box=p==null?previewLot:Footprint.At(p.address,t);
-            if(p==null&&copiedPaint.Custom&&box.Width==copiedSize.x&&box.Depth==copiedSize.y&&t.rules.Allows(copiedPaint))
+            var box=p==null?(paintingRow?reviewBoxes[rowIndex]:previewLot):Footprint.At(p.address,t);
+            if(!paintingRow&&p==null&&copiedPaint.Custom&&box.Width==copiedSize.x&&box.Depth==copiedSize.y&&t.rules.Allows(copiedPaint))
                 t.wings=copiedPaint;
             bool incompatible=copiedPaint.Custom&&!t.wings.Same(copiedPaint);
             PickTool(0);
@@ -39,8 +39,8 @@ namespace Haven
             var p=pendingParcel;
             pendingParcel=null;
             if(paintingRow){
-                if(confirm){reviewTiles[rowIndex]=t;drawnSites.Add(p.address);}
-                paintingRow=false;PickTool((int)t.kind);rowLots=true;followRoad=reviewFollow;
+                if(confirm){reviewTiles[rowIndex]=t;drawnSites.Add(selected);}
+                paintingRow=false;PickTool((int)t.kind);paintLots=reviewFill;rowLots=!reviewFill;followRoad=reviewFollow;
                 (goal,goalAngle,goalTilt,goalDistance)=prePaintView;
                 reviewingRow=true;ReviewQuote();return;
             }
@@ -126,13 +126,15 @@ namespace Haven
             for(int n=0;n<count;n++){
                 if(row!=null){
                     int address=row[n];
+                    if(models!=null)t=models[n];
                     box=plots!=null?plots[n]:new Footprint(address%N-(t.Width-1)/2,address/N-(t.Depth-1)/2,t.Width,t.Depth);
                     if(plots!=null)t=box.SizeTile(t,address);
                 }
                 int id=box.Address,seed=StyleSeed(id%N,id/N);
                 int yaw=LotFacing(id,box.SizeTile(t,id));
                 g.origin=box.Center+Vector3.up*.18f;g.yaw=yaw;
-                if(!t.wings.Custom)Architecture.Draw(g,t,seed,map);
+                if(buildings){t.level=1;t.build=0;Architecture.Draw(g,t,seed,map);}
+                else if(!t.wings.Custom)Architecture.Draw(g,t,seed,map);
                 else if(t.parcel.Active)new Lot(g,seed,1).Plan(t.wings,t.parcel.Width,t.parcel.Depth,editing);
                 else new Lot(g,seed,1).Plan(t.wings,yaw%180==0?box.Width*16:box.Depth*16,
                     yaw%180==0?box.Depth*16:box.Width*16,editing);

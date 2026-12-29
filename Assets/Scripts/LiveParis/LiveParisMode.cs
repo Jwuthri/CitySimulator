@@ -33,6 +33,7 @@ namespace Haven
             internal ParisFlow traffic;
             internal ParisSky sky;
             internal ParisTransitView transit;
+            internal DateTimeOffset? testRailTime;
             internal bool Transit=>tab==4&&transit!=null;
             internal bool map,colors=true,showPins=true,daylight,collapsed,exit,tracking;
             internal int page,tab;
@@ -57,18 +58,21 @@ namespace Haven
             var source=RealRegion.ReadAsync(5);
             string path=Path.Combine(Application.streamingAssetsPath,"Regions","ParisCounts.bin");
             string servicePath=Path.Combine(Application.streamingAssetsPath,"Regions","ParisTransit.bin");
+            string railPath=Path.Combine(Path.GetDirectoryName(servicePath),"ParisMainline.bin");
             var service=Task.Run(()=>new ParisTransit(servicePath));
+            var mainline=Task.Run(()=>new ParisTransit(railPath));
             var counters=Task.Run(()=>{
                 var rows=ParisArc.Read(path,out var monday);
                 return new ParisFeeds(rows,monday);
             });
-            while(!counters.IsCompleted||!source.IsCompleted||!service.IsCompleted)yield return null;
+            while(!counters.IsCompleted||!source.IsCompleted||!service.IsCompleted||!mainline.IsCompleted)yield return null;
             var session=new LiveParisSession{branch=branch,rate=rate,resume=resume,cycle=cycle,fast=fastDays};
             try{
                 session.data=counters.GetAwaiter().GetResult();
                 var region=source.GetAwaiter().GetResult();
+                if(mainline.IsFaulted)Debug.LogWarning("Live Paris · mainline timetable unavailable · "+mainline.Exception.GetBaseException().Message);
                 if(service.IsFaulted)Debug.LogWarning("Live Paris · timetable unavailable · "+service.Exception.GetBaseException().Message);
-                else session.transit=new ParisTransitView(service.Result);
+                else session.transit=new ParisTransitView(service.Result,mainline.IsFaulted?null:mainline.Result);
                 FinishMidnight();FinishSave();
                 session.undo=history.ToArray();
                 session.regional=outskirts?.RegionalUndo();
@@ -133,7 +137,7 @@ namespace Haven
                     var at=ride?.position??focus;
                     atlasCenter=new Vector2(at.x,at.z);
                     atlasScale=ride!=null?(ride.Line.Regional?.083f:.145f):s.transit.mode==ParisTransit.Rer?.023f:.068f;
-                    if(ride==null&&s.transit.mode is ParisTransit.Tram or ParisTransit.Transilien)
+                    if(ride==null&&s.transit.mode>=ParisTransit.Tram)
                         FrameTransit(s.transit);
                 }else if(ride!=null)TransitFocus(s,ride,false);
                 else{
@@ -234,7 +238,7 @@ namespace Haven
             var data=s.data;
             data.Tick(Application.isFocused||liveParisQA||data.airStamp<=0);
             if(s.Transit||!s.map&&!s.tracking&&distance<=570)
-                s.transit?.Update(data.local,s.map?new Vector3(atlasCenter.x,0,atlasCenter.y):focus,s.Transit);
+                s.transit?.Update(s.testRailTime??data.local,s.map?new Vector3(atlasCenter.x,0,atlasCenter.y):focus,s.Transit);
             if(s.incident!=null&&s.Report==null)s.incident=null;
             float dt=Min(.1f,Time.unscaledDeltaTime);
             if(!liveParisQA&&s.Transit&&s.transit.busInput){
@@ -269,7 +273,7 @@ namespace Haven
                     var pos=transit.selected.position;
                     if(!s.map&&!outskirts.Surveyed(pos))LiveMap(true);
                     if(s.map)atlasCenter=new Vector2(pos.x,pos.z);
-                    else{goal=focus=pos;PlaceCamera();}
+                    else FollowTransit(s,transit.selected,dt);
                 }
             }
             if(s.map){cam.cullingMask=0;return;}

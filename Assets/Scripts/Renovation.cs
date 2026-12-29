@@ -115,12 +115,12 @@ namespace Haven
             if(t.level!=old.level)cost+=Max(180,basis/2)*t.level;
             // Landscaping alone should not bill the player for rebuilding wings.
             var original=old.wings;
-            if(!original.site.planting.Equals(t.wings.site.planting)){
+            if(!original.site.planting.Equals(t.wings.site.planting)||!original.site.species.Equals(t.wings.site.species)){
                 for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                     var plant=t.wings.site.At(x,z);
-                    if(plant!=original.site.At(x,z))cost+=plant==PlantChoice.Tree?GardenPlan.Cost(GardenPlan.Tree):plant==PlantChoice.Shrub?2:1;
+                    if(plant!=original.site.At(x,z)||original.site.Variety(x,z)!=t.wings.site.Variety(x,z))cost+=plant==PlantChoice.Tree?GardenPlan.Cost(GardenPlan.Tree):plant==PlantChoice.Shrub?2:1;
                 }
-                original.site.planting=t.wings.site.planting;
+                original.site.planting=t.wings.site.planting;original.site.species=t.wings.site.species;
             }
             bool redesigned=!t.wings.Same(original);
             if(t.layout!=old.layout || t.turns!=old.turns || redesigned)cost+=Max(40,basis/10);

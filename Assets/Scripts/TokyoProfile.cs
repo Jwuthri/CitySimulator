@@ -12,41 +12,12 @@ namespace Haven
     // changes these settings. Each trial traverses the same 300 camera poses.
     public sealed partial class Mayor
     {
-        bool tokyoProfiling,skipLocalTraffic;
+        bool tokyoProfiling,skipLocalTraffic,fixedTrafficProbe;
         double trafficMs,hudMs,namesMs,pinsMs;
         bool profileNoNames,profileNoPins;
         long profileUpdate;
-        // Diagnostic prototype only. The replay does not edit lots or cross
-        // midnight. Check every rejection against the live roof in verifyPins.
-        bool filterTestPins,verifyTestPins;
-        Vector3[] testRoofs;
-        List<(int lot,BuildingIssue issue,int amount)> testCandidates;
+        bool referencePins,verifyTestPins;
         int pinChecks,pinKept,pinMisses,checkedFrames;
-        List<(int lot,BuildingIssue issue,int amount)> ProfileAlerts(){
-            if(testRoofs==null||testRoofs.Length!=problems.Count){
-                testRoofs=new Vector3[problems.Count];
-                for(int i=0;i<problems.Count;i++)testRoofs[i]=SearchPosition(problems[i].lot);
-            }
-            testCandidates??=new List<(int,BuildingIssue,int)>();
-            testCandidates.Clear();
-            var m=cam.projectionMatrix*cam.worldToCameraMatrix;
-            for(int i=0;i<testRoofs.Length;i++){
-                var p=testRoofs[i];
-                float w=m.m30*p.x+m.m31*p.y+m.m32*p.z+m.m33;
-                // Reject only beyond the side planes with a world-space margin.
-                // Keep the original ordering, projection and grouping for survivors.
-                if(w>=-1&&Mathf.Abs(m.m00*p.x+m.m01*p.y+m.m02*p.z+m.m03)<=w+1&&
-                   Mathf.Abs(m.m10*p.x+m.m11*p.y+m.m12*p.z+m.m13)<=w+1)
-                    testCandidates.Add(problems[i]);
-                else if(verifyTestPins){
-                    var v=cam.WorldToScreenPoint(SearchPosition(problems[i].lot));
-                    float x=v.x/scale,y=H-v.y/scale-22;
-                    if(v.z>0&&x>=24&&x<=W-49&&y>=112&&y<=H-145)pinMisses++;
-                }
-            }
-            checkedFrames++;pinChecks+=testRoofs.Length;pinKept+=testCandidates.Count;
-            return testCandidates;
-        }
         static double ProfileElapsed(long start)=>(ClockTicks.GetTimestamp()-start)*1000.0/ClockTicks.Frequency;
         struct TokyoSample {
             internal float distance;
@@ -69,10 +40,17 @@ namespace Haven
                 trials=new[]{"baseline","noHUD","noNames","noPins","cap180","cap240","uncapped","uncappedNoHUD","uncappedNoTraffic","baseline"};
             if(Array.IndexOf(args,"-pinProbe")>=0)
                 trials=new[]{"baseline","filteredPins","verifyPins","filteredPins","baseline"};
+            bool production=Array.IndexOf(args,"-productionProbe")>=0;
+            if(production)trials=new[]{"original","pinsOnly","traffic","optimized","verifyPins","optimized","traffic","pinsOnly","original"};
+            // Isolate lookup cost at medium zoom. A faster real-time frame
+            // would otherwise advance fewer simulated seconds per sample.
+            fixedTrafficProbe=Array.IndexOf(args,"-fixedTrafficProbe")>=0;
+            if(fixedTrafficProbe)trials=new[]{"oldTraffic","newTraffic","newTraffic","oldTraffic","verifyPins"};
             if(Array.IndexOf(args,"-reverseProbe")>=0)Array.Reverse(trials);
             const int n=300;
             var samples=new TokyoSample[n];
-            int cap=Application.targetFrameRate,aa=QualitySettings.antiAliasing;
+            bool paced=paceFrames;
+            int cap=paced?displayLimit:Application.targetFrameRate,aa=QualitySettings.antiAliasing;
             bool timed=FrameTimingManager.IsFeatureEnabled();
             using var calls=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Draw Calls Count");
             using var triangles=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Triangles Count");
@@ -84,15 +62,19 @@ namespace Haven
             // Warm caches and create the renderers before isolating each pass.
             for(int trial=-1;trial<trials.Length;trial++){
                 string mode=trial<0?"warm":trials[trial];
-                Application.targetFrameRate=mode.StartsWith("uncapped",StringComparison.Ordinal)?-1:
+                paceFrames=paced&&(production?(mode=="optimized"||mode=="verifyPins"||trial<0):
+                    !mode.StartsWith("uncapped",StringComparison.Ordinal)&&mode!="cap180"&&mode!="cap240");
+                Application.targetFrameRate=paceFrames||mode.StartsWith("uncapped",StringComparison.Ordinal)?-1:
                     mode=="cap180"?180:mode=="cap240"?240:cap;
                 hideUI=mode=="noHUD"||mode=="uncappedNoHUD";
                 profileNoNames=mode=="noNames";profileNoPins=mode=="noPins";
                 QualitySettings.antiAliasing=mode=="noMSAA"?0:aa;
                 quick=mode=="noFinish";
                 skipLocalTraffic=mode=="noTraffic"||mode=="uncappedNoTraffic";
-                filterTestPins=mode=="filteredPins"||mode=="verifyPins";
-                verifyTestPins=mode=="verifyPins";testRoofs=null;
+                referencePins=mode=="original"||mode=="baseline"&&Array.IndexOf(args,"-pinProbe")>=0;
+                RoadMotion.ReferenceSampling=mode=="original"||mode=="pinsOnly"||mode=="oldTraffic";
+                RoadMotion.VerifySampling=verifyTestPins=mode=="verifyPins";
+                centersDirty=true;
                 pinChecks=pinKept=pinMisses=checkedFrames=0;
                 view.ProfilePass(mode);
                 localTime=8.25f;
@@ -100,7 +82,7 @@ namespace Haven
                 for(int i=-36;i<n;i++){
                     float u=(i+1)*Mathf.PI*2/n;
                     focus=center+new Vector3(Mathf.Sin(u)*365,0,Mathf.Sin(2*u)*108);
-                    distance=395-315*Mathf.Sin(2*u);
+                    distance=395-(fixedTrafficProbe?50:315)*Mathf.Sin(2*u);
                     angle=-27+27*Mathf.Sin(u);
                     int mirrors=view.MirrorPasses,uploads=view.DistrictUploads;
                     hudMs=namesMs=pinsMs=0;
@@ -135,7 +117,8 @@ namespace Haven
                     csv.WriteLine(FormattableString.Invariant($"{trial},{mode},{i},{s.distance:F2},{s.wall:F4},{s.traffic:F4},{s.stream:F4},{s.gpu:F4},{s.main:F4},{s.render:F4},{s.present:F4},{s.calls},{s.triangles},{s.mirrors},{s.uploads},{s.focused},{s.hud:F4},{s.names:F4},{s.pins:F4},{s.update:F4}"));
                 }
                 csv.Flush();
-                if(filterTestPins){
+                if(verifyTestPins)Debug.Log($"Tokyo reference checks {RoadMotion.LookupChecks} lookups, {RoadMotion.WalkChecks} pedestrian poses");
+                if(!referencePins&&!hideUI&&!profileNoPins){
                     Debug.Log($"Tokyo pins {mode} {checkedFrames} repaints, {pinChecks} candidates, {pinKept} retained, {pinMisses} missed");
                     if(pinMisses!=0||checkedFrames<n){Debug.LogError("Invalid pin filter");Application.Quit(1);yield break;}
                 }

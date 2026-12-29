@@ -1,5 +1,9 @@
 # Tidehaven experiment API
 
+Explore [work and travel](http://127.0.0.1:8765/worklife) for the T3b forecast, local household budgets, workplaces, remote work and 2026 income scenarios. See the [results and Python guide](WORKLIFE.md).
+
+Explore [station access and living costs](http://127.0.0.1:8765/access) for the T11 forecast, Line 8 comparison and 2026 price scenarios. See the [data and Python guide](ACCESS.md).
+
 For the pre-pandemic Métro 4 and 12 comparison, open [Historical demand](http://127.0.0.1:8765/history) or read the [reconstruction and behavioral calibration guide](HISTORY.md).
 
 For the €500M multi-project commute search, open the [planning control center](http://127.0.0.1:8765/control) or read the [experiment guide](PLANNING.md).

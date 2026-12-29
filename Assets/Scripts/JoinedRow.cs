@@ -31,12 +31,20 @@ namespace Haven {
                     if(prev<0&&Dot(Coord(n)-Coord(id),Coord(goalRoad)-Coord(id))<=0)continue;
                     next=n;choices++;
                 }
+                if(choices>1&&prev>=0){
+                    // A fork cannot silently turn into a through street on fallback.
+                    rowRoads.RemoveAt(rowRoads.Count-1);
+                    if(rowRoads.Count<2){problem="Choose a side of the junction";return true;}
+                    goalRoad=id=prev;
+                    mixed=true;break;
+                }
                 if(choices!=1||rowRoads.Contains(next))return false;
                 if(!Curves.Curved(tiles[id])&&!Curves.Curved(tiles[next])&&prev>=0&&!Curves.Curved(tiles[prev])&&next-id!=id-prev)return false;
                 mixed|=tiles[id].corridor!=tiles[next].corridor||tiles[id].curveA!=tiles[next].curveA||Curves.Curved(tiles[id])!=Curves.Curved(tiles[next]);
                 prev=id;id=next;
             }
             if(!mixed||id!=goalRoad)return false;
+            bool fork=goalRoad!=rowTarget[0].road;
             var original=frontage.ToArray();
             StartStrip();singleBend=false;
             Vector3 Travel(int i){
@@ -57,7 +65,7 @@ namespace Haven {
                 if(Curves.Curved(road)){
                     int dir=end>i?(tiles[last].curveFrom>road.curveFrom?1:-1):Vector3.Dot(Curves.RowTangent(road,road.curveFrom),forward)>0?1:-1;
                     float from=i==0?first.u:dir>0?road.curveFrom:road.curveTo;
-                    float to=last==goalRoad?rowTarget[0].u:dir>0?tiles[last].curveTo:tiles[last].curveFrom;
+                    float to=!fork&&last==goalRoad?rowTarget[0].u:dir>0?tiles[last].curveTo:tiles[last].curveFrom;
                     frontage.Clear();
                     frontage.Add(new Curves.Front(default,Vector3.Cross(Vector3.up,Curves.RowTangent(road,from))*side*dir,a,from));
                     frontage.Add(new Curves.Front(default,default,last,to));
@@ -66,11 +74,12 @@ namespace Haven {
                     var along=Mark(forward);
                     var back=new Vector2Int(along.y,-along.x)*side;
                     int start=i==0&&frontPress.HasValue?Clamp(Dot(Mark(frontPress.Value)-Coord(a)*Size,along),-8,8):-8;
-                    int stop=(end-i)*Size+(last==goalRoad&&frontCursor.HasValue?Clamp(Dot(Mark(frontCursor.Value)-Coord(last)*Size,along),-8,8):8);
+                    int stop=(end-i)*Size+(!fork&&last==goalRoad&&frontCursor.HasValue?Clamp(Dot(Mark(frontCursor.Value)-Coord(last)*Size,along),-8,8):8);
                     Strip(plan,Coord(a),along,back,start,stop,8,96);
                 }
                 i=end+1;
             }
+            if(fork)frontageStop="Stopped at junction · start another row beyond it";
             frontage.Clear();frontage.AddRange(original);FinishStrip(plan);return true;
         }
     }

@@ -196,7 +196,11 @@ namespace Haven
                             y-=25;
                         }
                         y+=71;
-                        Row("Sale price",Money(h.Price));
+                        if(sim.Region!=null){
+                            var deal=sim.Region.DirectDeal(-1L-h.Home,c.Id,h);
+                            h.Price=deal.accepted.final>0?deal.accepted.final:deal.ask;
+                            Row(deal.accepted.final>0?"Agreed price":"Seller asking price",Money(h.Price));
+                        }else Row("Sale price",Money(h.Price));
                         Row("30 yr loan at 4.8%",Money(h.PurchasePayment)+" / mo");
                         Row("Monthly upkeep",Money(h.Price/720));
                         if(PrimaryButton(R(x,y+5,306,35),"Buy  ·  "+Money(h.DownPayment)+" down"))Offer(HousingChoice.Purchase);
@@ -284,6 +288,11 @@ namespace Haven
                 Row("Price change",DeltaPrice(q.Change));
                 Row("Permanent homes",$"{q.Households-q.Displaced} / {q.Units}");
                 Row("Residents",$"{t.people} / {Catalog.Capacity(t)}");
+                if(sim.Region!=null&&q.Units>q.Households+q.ExtraUnits&&q.Price>0){
+                    var listing=sim.Region.VacancyListing(-1L-propertyId,q.Price);
+                    Row("Vacant units",ParisRegion.Firm(listing.seller),Mint);
+                    Row("Ask per unit",Money(listing.ask));
+                }
                 Row("Ground-floor jobs",Catalog.Mixed(t)?$"{t.jobs} / {Catalog.JobCapacity(t)}":"Residential only",Catalog.Mixed(t)?Mint:Muted);
                 Rule();
                 Row("Land value",t.value+" / 100");
@@ -301,7 +310,7 @@ namespace Haven
                 return;
             }
             if(sim.Region!=null&&Button(R(x+121,y-60,68,34),salesOpen?"Market":"Sales",salesOpen)){
-                EndHousingLayer();salesOpen=!salesOpen;saleOffset=0;
+                EndHousingLayer();salesOpen=!salesOpen;saleOffset=0;showBids=false;
             }
             if(sim.Region!=null&&salesOpen){SalesSheet(x,y);return;}
             bool regional=sim.Region!=null&&suburbanMarket;

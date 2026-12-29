@@ -6,6 +6,7 @@ Properties {
     _Render ("Wall detail", 2D)="gray"{}
     _Kind ("Vehicle, resident, building", Float)=0
     _Height ("Height", Float)=1
+    _HalfTrack ("Front axle half width", Float)=0.8
     _KitLayer ("Fleet atlas", Float)=0
     _Delivery ("Delivery paint", Float)=0
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
@@ -36,7 +37,7 @@ SubShader {
     }
     #endif
     float4 _Stride;
-    float _Height, _Kind, _Studio, _Delivery, _KitLayer;
+    float _Height, _Kind, _Studio, _Delivery, _KitLayer, _HalfTrack;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
     UNITY_DECLARE_TEX2DARRAY(_KitDetails);
     half _HasKitDetails;
@@ -78,6 +79,15 @@ SubShader {
             v.vertex.y=leg*(y+.46-knee)+fold*(.472-.62*z)+body*(y+.48-hip);
             v.vertex.z=z*(1-.65*fold)+(1-thigh)*(hip-knee);
         }
+        else if(state.w==-3){
+            float h=v.vertex.y/max(_Height,1.0);
+            float a=state.x*smoothstep(.68,.88,h);
+            float2x2 twist=float2x2(1-.5*a*a,a,-a,1-.5*a*a);
+            v.vertex.xz=mul(twist,v.vertex.xz);
+            v.normal.xz=mul(twist,v.normal.xz);
+            v.tangent.xz=mul(twist,v.tangent.xz);
+            v.vertex.x+=state.y*smoothstep(.06,.58,h);
+        }
         else if(state.z>0){
             float3x4 skin=jointRows(part.x,state.x);
             UNITY_BRANCH if(part.z>0)skin=lerp(skin,jointRows(part.y,state.x),part.z);
@@ -93,6 +103,16 @@ SubShader {
                 v.vertex.yz=part.xy+mul(spin,v.vertex.yz-part.xy);
                 v.normal.yz=mul(spin,v.normal.yz);
                 v.tangent.yz=mul(spin,v.tangent.yz);
+                // Steer each front wheel about its own kingpin, after rolling.
+                if(part.y>0 && abs(state.w+1)>.0005){
+                    float s,c;
+                    sincos(state.w+1,s,c);
+                    float2x2 steer=float2x2(c,s,-s,c);
+                    float2 center=float2(sign(v.vertex.x)*(_KitLayer>.5?abs(part.z):_HalfTrack),part.y);
+                    v.vertex.xz=center+mul(steer,v.vertex.xz-center);
+                    v.normal.xz=mul(steer,v.normal.xz);
+                    v.tangent.xz=mul(steer,v.tangent.xz);
+                }
             }
             return float2(1,state.z);
         }

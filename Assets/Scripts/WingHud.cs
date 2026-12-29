@@ -107,7 +107,7 @@ namespace Haven
             var model=Proposal(draft,out int cost,out string error);
             Icon((int)model.kind,x+27,y+24,20,Palette((int)model.kind));
             Txt(R(x+48,y+5,255,38),(Catalog.Depot(model)?"Bus depot":Names[(int)model.kind])+"   ·   "+(model.parcel.Active?model.LandSize:$"{draft.Width*16} × {draft.Depth*16} m"),17,White,true);
-            if(LotTab(R(x+300,y+8,122,33),"Edit wings",false,"Move and resize the building in 3D")){ToggleSite();return;}
+            if(LotTab(R(x+300,y+8,122,33),paintingRow&&keepShell?"Redesign":"Edit wings",false,"Move and resize the building in 3D")){if(paintingRow)keepShell=false;ToggleSite();return;}
             if(Sym(R(x+430,y+8,34,32),24,"Discard plan")){FinishPlan(false);return;}
             x+=16;
 
@@ -124,7 +124,7 @@ namespace Haven
             if(LotTab(R(x+200,y+337,80,39),"Cancel")){FinishPlan(false);return;}
             var apply=R(x+286,y+337,154,39);
             Fill(apply,error==null?Gold:Soft,7);
-            Txt(apply,(Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0"),14,error==null?Ink:Muted,true,1);
+            Txt(apply,(paintingRow?"Keep":Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0"),14,error==null?Ink:Muted,true,1);
             if(error==null && Action(apply))FinishPlan(true);
         }
         void WingSheet(float x,float y){
@@ -253,7 +253,7 @@ namespace Haven
             var apply=R(x+110,y+88,201,39);
             if(Placing){
                 if(Button(R(x,y+88,100,39),"Cancel")){FinishPlan(false);return;}
-                string place=(Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0");
+                string place=(paintingRow?"Keep":Grid.Zoned(model.kind)?"Zone":"Build")+"   ·   $"+cost.ToString("N0");
                 if(error!=null){Fill(apply,Soft,9);Txt(apply,place,14,Muted,true,1);}
                 else if(PrimaryButton(apply,place))FinishPlan(true);
                 return;

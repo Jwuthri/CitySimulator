@@ -13,11 +13,12 @@ namespace Haven
         internal static int At(int packed,int n)=>(packed>>(n*4))&15;
         internal static ushort Set(int packed,int n,int type)=>(ushort)((packed&~(15<<(n*4)))|(type<<(n*4)));
         internal static float Center(int n)=>3*n-4.5f;
-        internal static float Boundary(in Tile t,int index)=>t.corridor==12?(index==0?-4.5f:index==4?4.5f:3*(index-2)):
+        internal static float Boundary(in Tile t,int index)=>t.corridor==6?(index-2)*1.5f:t.corridor==12?(index==0?-4.5f:index==4?4.5f:3*(index-2)):
             (index-2)*(t.corridor==20?3.5f:3f);
         internal static float Middle(in Tile t,int i)=>(Boundary(t,i)+Boundary(t,i+1))*.5f;
-        internal static float Platform(in Tile t)=>t.corridor==12?4.92f:t.corridor==20?8.3f:6.22f;
+        internal static float Platform(in Tile t)=>t.corridor==6?2.1f:t.corridor==12?4.92f:t.corridor==20?8.3f:6.22f;
         internal static string WidthError(int lanes,int width){
+            if(width==6)return lanes==0x1111?null:"6 m is for walking only";
             if(width!=12)return null;
             for(int i=0;i<4;i+=3){
                 int edge=At(lanes,i);

@@ -218,12 +218,24 @@ SubShader {
                 half occupied=fraction>0?smoothstep(-.025,.025,fraction-variant):0;
                 i.tint.a=glass*occupied*lerp(.29h,.56h,frac(variant*8.7));
                 #ifdef URBAN_SURFACES
-                half closeness=1-smoothstep(54.,128.,distance(i.wp,_WorldSpaceCameraPos.xyz));
+                // Fade from view-space cell size as well as distance so zoom and
+                // oblique camera views never pop from a room to a flat pane.
+                float2 footprint=fwidth(cells);
+                half closeness=(1-smoothstep(68.,148.,distance(i.wp,_WorldSpaceCameraPos.xyz)))
+                               *(1-smoothstep(.028,.11,max(footprint.x,footprint.y)));
                 if(i.owner>.5 && glass>.03h && closeness>0 && _DataLayer<.5){
                     half insideGlow=i.tint.a;
                     half3 interior=urbanPane(color,half3(frac(cells),7+variant*.49),i.wp,n,insideGlow);
-                    color=lerp(color,interior,glass*closeness*.66h);
-                    i.tint.a=lerp(i.tint.a,insideGlow,closeness);
+                    half2 uv=frac(cells);
+                    half2 inset=min(uv,1-uv);
+                    half reveal=smoothstep(.018h,.095h,min(inset.x,inset.y));
+                    half shade=smoothstep(.32h,.61h,variant);
+                    half blind=smoothstep(.04h,.09h,uv.y-.95h+.49h*shade);
+                    interior*=lerp(.46h,1.h,reveal);
+                    half linen=.77h+.19h*cos(uv.y*86)*saturate(1-footprint.y*24);
+                    interior=lerp(interior,color*.67h+linen*half3(.18,.158,.134)*(1-.91h*_Night),blind*.68h);
+                    color=lerp(color,interior,glass*closeness*.80h);
+                    i.tint.a=occupied>0?lerp(i.tint.a,insideGlow*reveal*(1-.64h*blind),closeness):0;
                 }
                 #endif
             }

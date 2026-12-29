@@ -7,7 +7,7 @@ namespace Haven
     [Serializable]
     public struct CityMonth
     {
-        public int day,people,workers,jobs,traffic,happy,trips,land,receipts,spending,reserve,cash,debt,service,paid,transfer;
+        public int day,people,workers,jobs,traffic,happy,trips,land,receipts,spending,reserve,cash,debt,service,paid,transfer,sales;
         public long gdp;
         public long Value(int k)=>k switch{
             0=>receipts-spending,1=>people,2=>receipts,3=>spending,4=>land,5=>cash,6=>reserve,7=>debt,8=>gdp,
@@ -36,7 +36,7 @@ namespace Haven
             day=day,people=s.Population,workers=s.Employed,jobs=s.Jobs,traffic=s.Traffic,happy=s.Happiness,
             trips=s.TransitRiders,land=s.LandTax,receipts=s.Income,spending=s.Expenses+State.DebtService,
             gdp=s.Gdp,reserve=State.Reserve,cash=State.Money,debt=State.Debt,service=State.DebtService,
-            paid=State.SettledOperating,transfer=State.ReserveMovement
+            sales=State.saleCash,paid=State.SettledOperating,transfer=State.ReserveMovement
         };
         internal CityMonth LiveAccounts=>AccountReading(operating,State.Day);
         void CloseMonth(int day,CityStats result,int service){
@@ -51,7 +51,7 @@ namespace Haven
             if(keep>0)Array.Copy(old,old.Length-keep,next,0,keep);
             next[keep]=month;
             State.MonthlyAccounts=next;
-            State.SettledOperating=State.ReserveMovement=0;
+            State.saleCash=State.SettledOperating=State.ReserveMovement=0;
         }
     }
 
@@ -66,7 +66,8 @@ namespace Haven
             float x=Max(CityBarVisible?0:264,(W-1080)/2),y=Max(CityBarVisible?62:130,(H-594)*.43f);
             Card(R(x,y,1080,594));
             if(Button(R(x+21,y+17,137,34),"‹   City budget")){showAccounts=false;return;}
-            Txt(R(x+178,y+12,320,42),"Monthly trends",21,White,true);
+            Txt(R(x+178,y+12,240,42),"Monthly trends",21,White,true);
+            if(DesignButton(R(x+750,y+16,196,35),"Departments","See service budgets")){showAccounts=false;showDepartments=true;return;}
             if(Sym(R(x+1025,y+14,36,36),24,"Close")){Close();return;}
             var series=wallet.MonthlyAccounts??Array.Empty<CityMonth>();
             for(int i=0;i<3;i++){
@@ -116,7 +117,7 @@ namespace Haven
             if(Button(R(left-9,y+431,90,31),"‹ Earlier"))trendBack+=trendSpan;
             if(Button(R(left+579,y+431,90,31),"Later ›"))trendBack=Max(0,trendBack-trendSpan);
             Txt(R(left+88,y+430,482,32),"Month-end rates   ·   Separate scales   ·   Hover to compare",13,Pearl,false,1);
-            Txt(R(left,y+476,652,24),pick<0?"Current month   /   Cash movements":CloseLabel(at)+"   /   Cash movements",15,White,true);
+            Txt(R(left,y+476,652,24),pick<0?"Current month   /   Cash movements   ·   Land sales "+Money(at.sales):CloseLabel(at)+"   /   Land sales "+Money(at.sales),15,White,true);
             void Flow(float offset,string label,int sum){
                 Txt(R(left+offset,y+511,207,24),label,13,Muted);
                 Txt(R(left+offset,y+536,207,29),Money(sum),16,sum<0?Gold:Mint,true);

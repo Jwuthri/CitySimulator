@@ -13,7 +13,11 @@ namespace Haven
     internal sealed partial class GardenPlan
     {
         public int address,width,depth,border;
-        public byte[] cells,reversed;
+        public byte[] cells,reversed,flags;
+        public bool privateGate;
+        public int seed;
+        internal bool Closed(int i)=>Item(i)==Gate&&(privateGate||(flags!=null&&(flags[i]&2)!=0));
+        internal bool Locked(int i)=>flags!=null&&(flags[i]&1)!=0;
         [NonSerialized] internal int gates,dead,paths,price,score,trees,seats,active,unreachable,perimeter;
         [NonSerialized] internal int[] previous;
         [NonSerialized] internal List<int> rest=new List<int>();
@@ -77,10 +81,10 @@ namespace Haven
         internal int Entry(Tile[] map,int access){
             int best=-1;float score=float.MaxValue;
             Vector3 point=(uint)access<map.Length?Pos(access%N,access/N):Center;
-            for(int i=0;i<cells.Length;i++)if(Item(i)==Gate){
+            for(int i=0;i<cells.Length;i++)if(Item(i)==Gate&&!Closed(i)){
                 int road=Road(i);
                 float rank=(Center+Local(i)-point).sqrMagnitude;
-                if(road<0||map[road].kind!=Kind.Road)rank+=100000;
+                if(road<0||map[road].kind!=Kind.Road||map[road].submergedRoad)rank+=100000;
                 if(rank<score){best=i;score=rank;}
             }
             return best;
@@ -134,7 +138,7 @@ namespace Haven
             return p;
         }
         internal void Analyse(){
-            reversed??=new byte[cells.Length];
+            reversed??=new byte[cells.Length];flags??=new byte[cells.Length];
             gates=dead=paths=price=score=trees=seats=active=unreachable=perimeter=0;
             int total=cells.Length;
             previous=new int[total];Array.Fill(previous,-2);
@@ -209,7 +213,7 @@ namespace Haven
                 ref var t=ref map[p.address];
                 if(t.kind!=Kind.Park||t.design!=9||t.mapped||t.lotParent!=0||t.garden!=0||p.width!=4*t.Width||p.depth!=4*t.Depth||
                     !Footprint.At(p.address,t).Fits||(p.traced?p.origin!=Footprint.At(p.address,t).Cell(0):Footprint.At(p.address,t).Address!=p.address)||p.cells==null||p.cells.Length!=p.width*p.depth||
-                    p.reversed!=null&&p.reversed.Length!=p.cells.Length||(uint)p.border>=GardenPlan.Edges.Length)throw new System.IO.InvalidDataException("Invalid garden dimensions");
+                    p.flags!=null&&p.flags.Length!=p.cells.Length||p.reversed!=null&&p.reversed.Length!=p.cells.Length||(uint)p.border>=GardenPlan.Edges.Length)throw new System.IO.InvalidDataException("Invalid garden dimensions");
                 for(int i=0;i<p.cells.Length;i++)if(p.Item(i)>=GardenPlan.Names.Length||p.Item(i)==GardenPlan.Gate&&(p.Edge(i)<0||p.cells[i]!=GardenPlan.Gate))
                     throw new System.IO.InvalidDataException("Invalid garden item");
                 p.Analyse();

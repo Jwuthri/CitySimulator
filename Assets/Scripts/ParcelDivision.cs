@@ -65,13 +65,14 @@ namespace Haven
         readonly List<(Vector3 point,bool kept)> splitMarks=new();
         // Project cell centres through the street-facing frames. Never duplicate
         // a tree at a seam or let a coarse grid swallow two independent marks.
-        void TransferGround(Tile old,ref ChildSite a,ref ChildSite b){
+        void TransferGround(Tile old,ref ChildSite a,ref ChildSite b,int source=-1){
+            if(source<0)source=revisionId;
             splitKept=splitLoss=0;splitMarks.Clear();
             if(!old.wings.site.Active)return;
-            int yaw=view.LotFacing(revisionId,old);
-            var origin=Footprint.At(revisionId,old).Center;
+            int yaw=view.LotFacing(source,old);
+            var origin=Footprint.At(source,old).Center;
             var rotation=Quaternion.Euler(0,yaw,0);
-            int Put(ref ChildSite c,Vector3 point,SiteUse use,PlantChoice plant){
+            int Put(ref ChildSite c,Vector3 point,SiteUse use,PlantChoice plant,int variety){
                 int angle=view.LotFacing(c.Id,c.plan);
                 var delta=Quaternion.Inverse(Quaternion.Euler(0,angle,0))*(point-Footprint.At(c.Id,c.plan).Center);
                 float dx=(c.plan.SiteWidth(angle)-2)/16,dz=(c.plan.SiteDepth(angle)-2)/16;
@@ -83,14 +84,15 @@ namespace Haven
                 if(shell!=null){
                     if(use==SiteUse.Paving||!shell.Plantable(new Vector2((u-7.5f)*dx,(v-7.5f)*dz)))return -1;
                 }else if(plan.Owner(u,v)>=0)return -1;
-                plan.site[u,v]=use;plan.site.PlantAt(u,v,plant);return 1;
+                plan.site[u,v]=use;plan.site.PlantAt(u,v,plant,variety);return 1;
             }
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 var use=old.wings.site[x,z];var plant=old.wings.site.At(x,z);
                 if(use!=SiteUse.Paving&&(use!=SiteUse.Grass||plant==PlantChoice.Auto))continue;
                 var point=origin+rotation*new Vector3((x-7.5f)*(old.SiteWidth(yaw)-2)/16,0,(z-7.5f)*(old.SiteDepth(yaw)-2)/16);
-                int result=Put(ref a,point,use,plant);
-                if(result==0)result=Put(ref b,point,use,plant);
+                int variety=old.wings.site.Variety(x,z);
+                int result=Put(ref a,point,use,plant,variety);
+                if(result==0)result=Put(ref b,point,use,plant,variety);
                 splitMarks.Add((point,result>0));
                 if(result>0)splitKept++;else splitLoss++;
             }
@@ -232,7 +234,7 @@ namespace Haven
             string issue=DivideSite(old,t,out var a,out var b,out int cost);
             if(splitLoss>0&&!acceptLoss&&issue==null)issue="Confirm clearing paint first";
             if(issue!=null||cost>wallet.Money){Notify(issue??"Insufficient funds");return;}
-            var edit=new Edit{price=cost};var book=ParcelBook.For(tiles);
+            var edit=new Edit{price=cost,divided=revisionId};var book=ParcelBook.For(tiles);
             void Remember(int i){if(!edit.ids.Contains(i)){edit.ids.Add(i);edit.before.Add(tiles[i]);}}
             var parent=Footprint.At(revisionId,old);
             for(int i=0;i<parent.Area;i++)Remember(parent.Cell(i));

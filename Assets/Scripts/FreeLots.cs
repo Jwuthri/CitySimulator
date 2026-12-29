@@ -76,7 +76,7 @@ namespace Haven
             if(!Triangulate())return "Move a corner away from the adjacent edge";
 
             if(streetLot){
-                if(!RectangleShape||FrontMetres<12||RearMetres<12||FrontMetres>96||RearMetres>96||
+                if(!RectangleShape||FrontMetres<8||RearMetres<12||FrontMetres>96||RearMetres>96||
                     System.Array.Exists(ring,v=>v.x%100!=0||v.y%100!=0))return "Invalid street parcel";
                 var axisBack=ring[3]-ring[0];
                 frame=(Point(0)+Point(2))*.5f;
@@ -146,7 +146,7 @@ namespace Haven
                 if(t.kind!=Kind.Road||t.land!=Land.Plain||t.mapped)continue;
                 var delta=Center(map,id)-door;
                 float depth=Vector3.Dot(delta,outside);
-                if(depth<5||depth>22||delta.sqrMagnitude-depth*depth>12*12||delta.sqrMagnitude>=best)continue;
+                if(depth<(t.corridor==6?2.95f:5)||depth>22||delta.sqrMagnitude-depth*depth>12*12||delta.sqrMagnitude>=best)continue;
                 best=delta.sqrMagnitude;
                 p.frontageWidth=t.corridor;
                 p.street=p.fit.street=id;
@@ -157,7 +157,7 @@ namespace Haven
 
         static CurveParcel RestoreShape(CurveParcel saved,Tile[] map){
             if((uint)saved.street>=Count||(uint)saved.address>=Count||
-               saved.frontageWidth!=0&&saved.frontageWidth!=12&&saved.frontageWidth!=20||
+               saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||
                saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
                (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.a==saved.c||saved.b==saved.c)||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
@@ -168,7 +168,7 @@ namespace Haven
             if(road.kind==Kind.Road && (p.Parent(road)||!Curved(road)&&p.a==p.b)){
                 var delta=Center(map,p.street)-p.Portal;
                 float depth=Vector3.Dot(delta,Quaternion.Euler(0,p.fit.yaw,0)*Vector3.back);
-                if(depth<5||depth>22||delta.sqrMagnitude-depth*depth>144)return null;
+                if(depth<(p.frontageWidth==6?2.95f:5)||depth>22||delta.sqrMagnitude-depth*depth>144)return null;
             }
             if(p.painted&&(p.streetLot||!p.PrepareBrush()))return null;
             p.Assign(saved.address);

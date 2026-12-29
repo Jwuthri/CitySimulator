@@ -73,6 +73,8 @@ namespace Haven
             internal long from,to,work;
             internal MemberTrip[] family;
             internal MoveChoice[] buyer;
+            internal ParisDeal listing,purchase;
+            internal int adjustment;
             internal int commute,score,compared;
             internal bool school;
             internal Household settled;
@@ -83,6 +85,9 @@ namespace Haven
             internal bool SameOffer(MoveChoice b){
                 if((buyer==null)!=(b.buyer==null)||buyer!=null&&!buyer[0].SameOffer(b.buyer[0]))return false;
                 var a=this;a.buyer=b.buyer=null;
+                if(a.listing.Count!=b.listing.Count)return false;
+                for(int i=0;i<a.listing.Count;i++)if(!a.listing.At(i).Equals(b.listing.At(i)))return false;
+                a.listing.offers=b.listing.offers=null;
                 if(!Whole)return a.Equals(b);
                 if(!b.Whole||Count!=b.Count)return false;
                 for(int i=0;i<Count;i++)if(!family[i].Equals(b.family[i]))return false;
@@ -131,8 +136,8 @@ namespace Haven
         internal bool Offer(int id,bool together,bool central,out MoveChoice result,out string reason){
             return SearchMove(id,together,central,false,false,null,out result,out reason);
         }
-        internal bool HouseholdOffer(int id,bool central,bool buy,out MoveChoice result,out string reason){
-            return SearchMove(id,false,central,true,buy,null,out result,out reason);
+        internal bool HouseholdOffer(int id,bool central,bool buy,out MoveChoice result,out string reason,int adjustment=0){
+            return SearchMove(id,false,central,true,buy,null,out result,out reason,false,adjustment);
         }
     }
 }

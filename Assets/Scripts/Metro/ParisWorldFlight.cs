@@ -411,8 +411,12 @@ namespace Haven
                     // Compare the exact price at capture with the restored price.
                     quote=g.Quote(g.SitePlace(testCell)).Price;
                     Check(quote>0,"appraised home before capture");
+                    int shop=Array.FindIndex(tiles,t=>t.mapped&&t.kind==Kind.Shops&&!t.district.Active&&t.groundPlants==0);
+                    Check(shop>=0,"surveyed shop for waste recovery");
+                    tiles[shop].refuse=137;
                     WriteSave(temp,SnapshotNow());
                     var restored=ReadSave(temp);
+                    Check(restored.tiles[shop].refuse==137,"mapped shop collection backlog survives reload");
                     var old=focus;
                     Begin(false,restored);SetSpeed(0);
                     Check(outskirts.SiteCount==2&&Vector3.Distance(old,focus)<1&&ParisWorld.Outside(focus),"reload outside city");

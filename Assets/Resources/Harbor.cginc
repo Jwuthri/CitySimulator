@@ -27,7 +27,10 @@ float3 haze(float3 col, float3 p)
     // Sunward haze peaks in the middle distance and rejoins the sky at the horizon.
     half back=saturate(dot(ray,_HarborSun)/max(range,.01));
     back*=back;back*=back;
-    half fog=1-exp(-d*(.29+d*.47));
+    // Rain softens the street canyon below the roofline, with clear overlays.
+    half weather=saturate(_CityWeather.x+.24*_CityWeather.y)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
+    half low=1-smoothstep(8.,87.,p.y);
+    half fog=1-exp(-d*(.29+d*.47)-weather*low*min(.55,max(0.,range-32.)*.0011));
     half scatter=back*back*(1-_Night)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
     half3 air=_Horizon+half3(.31,.15,.035)*scatter*(1-fog);
     return lerp(col,air,fog*(_DataLayer>.5?.38:1));

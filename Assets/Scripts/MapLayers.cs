@@ -164,11 +164,12 @@ namespace Haven
             ReadLimits();
             Card(R(x,y,w,555));
             Icon(21,x+29,y+30,23,Mint);
-            Txt(R(x+51,y+12,182,36),"Map layers",19,White,true);
+            Txt(R(x+49,y+12,100,36),"Map layers",17,White,true);
             if(Sym(R(x+w-48,y+12,35,35),24,"Hide layers   /   Tab")){DismissLayers();return;}
             Fill(R(x+17,y+57,w-34,1),Line);
             float top=y+66;
-            if(Button(R(x+192,y+15,101,30),extraLayers?"City layers":"Insights",extraLayers))extraLayers=!extraLayers;
+            if(LotTab(R(x+156,y+13,55,34),"City",!extraLayers,"Utilities, traffic and service coverage"))extraLayers=false;
+            if(LotTab(R(x+214,y+13,83,34),"Insights",extraLayers,"Employment, mobility, noise and travel time"))extraLayers=true;
             if(extraLayers)InsightSheet(x,top);
             else for(int row=0;row<7;row++){
                 if(row==0||row==2||row==3){

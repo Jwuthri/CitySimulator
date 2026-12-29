@@ -66,6 +66,76 @@ namespace Haven
             }
             auditControls.Add(r);
         }
+        Event testDirectoryKey;
+        IEnumerator DirectoryFlight(Func<string,IEnumerator> photo){
+            rate=0;noticeEnd=0;PickTool(0);compactHud=true;
+            void Check(bool ok,string test){if(!ok)Debug.LogError("Directory failed "+test);}
+            yield return photo("DirectoryBase");
+            yield return Press(BarKey(MoreMenu));
+            Check(dockMenu==MoreMenu,"open");
+            yield return photo("AllTools");
+            foreach(char letter in "taxes"){
+                testDirectoryKey=new Event{type=EventType.KeyDown,character=letter};
+                for(int n=0;n<5&&testDirectoryKey!=null;n++)yield return null;
+            }
+            Check(toolQuery=="taxes","type into search, received "+toolQuery);
+            testDirectoryKey=Event.KeyboardEvent("return");
+            yield return null;yield return null;
+            Check(panel==Panel.Budget,"taxes");
+            yield return PressMenu(MoreMenu,20);
+            Check(panel==Panel.Budget&&showDepartments,"departments from budget");
+            yield return photo("DirectoryDepartments");
+            yield return Press(W-205,138);
+            Check(showAccounts&&!showDepartments,"department to trends");
+            yield return photo("DirectoryTrends");
+            PickTool(0);
+            yield return Press(BarKey(MoreMenu));
+            toolQuery="parking";FilterDirectory();
+            yield return photo("ToolSearch");
+            yield return Press(DirectoryCell(0));
+            Check(tool==12&&!placeDepot,"parking");
+            yield return Press(BarKey(RoadsMenu));
+            yield return photo("RoadLinks");
+            var r=MenuCell(RoadsMenu,0);
+            yield return Press(r.x+41,r.y-22);
+            Check(tool==1&&editLanes,"edit lanes");
+            yield return Press(BarKey(ZoneMenu));
+            yield return photo("ZoneLinks");
+            r=MenuCell(ZoneMenu,0);
+            yield return Press(r.x+46,r.y-24);
+            Check(brushNext&&SingleLot,"paint site");
+            yield return Press(BarKey(ServicesMenu));
+            yield return photo("ServiceLinks");
+            r=MenuCell(ServicesMenu,0);
+            yield return Press(r.x+54,r.y-22);
+            Check(panel==Panel.Budget&&showDepartments,"departments");
+            yield return PressMenu(MoreMenu,35);
+            Check(panel==Panel.Buses,"buses");
+            if(buses.Lines[busIndex].Active&&buses.Lines[busIndex].pattern!=null){
+                yield return Press(W-96,297);
+                Check(timetableLine==busIndex,"timetable");
+                yield return photo("DirectoryTimetable");
+                yield return Press(W-210,238);
+                Check(busSettings&&timetableLine==-1,"service");
+                yield return Press(W-301,297);
+                Check(!busSettings,"live");
+            }
+            yield return PressMenu(MoreMenu,37);
+            Check(panel==Panel.Metro&&railExpanded,"metro");
+            yield return Press(BarKey(MoreMenu));
+            toolQuery="traffic map";FilterDirectory();
+            yield return Press(DirectoryCell(0));
+            Check(panel==Panel.Layers&&layer==Layer.Traffic,"traffic map");
+            yield return photo("DirectoryMaps");
+            PickTool(0);compactHud=false;largerText=highContrast=true;
+            yield return photo("ClassicTools");
+            yield return Press((W-611)*.5f+443,48);
+            Check(dockMenu==MoreMenu,"classic");
+            yield return photo("LargeTools");
+            yield return Press(DirectoryCell(3));
+            Check(panel==Panel.Housing,"housing");
+            Debug.Log("Directory QA finished");
+        }
         IEnumerator SubmenuFlight(Func<string,IEnumerator> photo){
             rate=0;noticeEnd=0;
             bool classic=Array.IndexOf(Environment.GetCommandLineArgs(),"-classicHud")>=0;

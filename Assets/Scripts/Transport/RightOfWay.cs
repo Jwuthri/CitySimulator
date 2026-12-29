@@ -130,7 +130,7 @@ namespace Haven
             if(arm.sign==RoadSign.Stop && (room>.2f||m.wait<1.2f))return;
             if(arm.sign!=RoadSign.Lights&&GiveWay(a,arm,arm.rules))return;
             int index=m.request=requestCount++;
-            var r=new RequestInfo{node=arm.id,id=Identity(a),priority=a.Urgent,
+            var r=new RequestInfo{node=arm.Controller,id=Identity(a),priority=a.Urgent,
                 eta=Max(0,room)/Max(1.4f,m.speed)-Min(2,m.wait*.1f)};
             float reach=room+2*arm.stop+2*RoadMotion.Nose(a)+1.2f;
             var obstacle=Ahead(a,m.speed,path,meters,m.progress,reach);
@@ -139,6 +139,11 @@ namespace Haven
             int start=index*Samples;
             for(int j=0;j<Samples;j++){
                 float at=stop.distance+(reach-room-RoadMotion.Nose(a))*j/(Samples-1);
+                // Only the exit heading participates in turn priority.
+                if(j<Samples-1&&!RoadMotion.ReferenceSampling){
+                    traces[start+j]=RoadMotion.Point(path,meters,at,out _);
+                    continue;
+                }
                 RoadMotion.Sample(path,meters,at,out traces[start+j],out var heading);
                 if(j==Samples-1)r.turn=Vector3.Dot(heading,arm.approach)<.8f;
             }

@@ -433,6 +433,12 @@ namespace Haven
             PickTool(11);rowLots=followRoad=true;paintLots=false;
             preferredSize[11]=new Vector2Int(1,3);lotSettings[11]=LotRules.Preset(2);
             anchor=Index(46,57);hover=Index(53,64);Preview();
+            // Fixed-depth orders must stop before the rear edges converge.
+            Require(problem==null&&frontParcels.Count>=3&&frontParcels.TrueForAll(p=>p.depth==4800),
+                "diagonal fixed depth preserved");
+            Debug.Log($"Metropolis fixed diagonal {frontParcels.Count} lots, {frontageStop}");
+            preferredSize[11]=Vector2Int.zero;
+            Preview();
             Debug.Log($"Metropolis diagonal {frontParcels.Count} lots, {frontArea} m2, {problem} {frontageStop}");
             Require(problem==null&&frontParcels.Count>=3,"diagonal row");
             if(frontParcels.Count>=3&&problem==null){

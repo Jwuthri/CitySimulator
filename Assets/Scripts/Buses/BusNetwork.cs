@@ -164,7 +164,7 @@ namespace Haven
             Refresh();
         }
 
-        bool ValidRoad(int id) => (uint)id<Count && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain && tiles[id].design!=Catalog.Pedestrian;
+        bool ValidRoad(int id) => (uint)id<Count && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain && tiles[id].design!=Catalog.Pedestrian && !tiles[id].submergedRoad;
 
         public string Check(int line,int tile)
         {
@@ -452,9 +452,9 @@ namespace Haven
             return leg;
         }
 
-        // Contracted and legacy rectangular depots keep their old allocation.
-        // A surveyed yard must have a legal outward and return path.
-        readonly List<(int id,int spare)> yards=new();
+        // Municipal coaches must be able to reach the line and return to
+        // the same entrance, including at rectangular depots.
+        readonly List<(int id,int gate,int spare)> yards=new();
         internal readonly Dictionary<int,int[]> yardRoutes=new();
         internal int AssignedAt(int id){
             foreach(var yard in yards)if(yard.id==id)return Catalog.DepotSlots(tiles[id])-yard.spare;
@@ -464,11 +464,11 @@ namespace Haven
             int supplied=0;
             for(int i=0;i<yards.Count&&supplied<needed;i++){
                 var yard=yards[i];
-                int gate=tiles[yard.id].parcel.street;
+                int gate=yard.gate;
                 if(yard.spare==0||gate!=stop&&!TraceLoop(new[]{gate,stop},2))continue;
                 if(!yardRoutes.ContainsKey(yard.id))yardRoutes[yard.id]=gate==stop?new[]{gate}:cells.ToArray();
                 int take=Min(needed-supplied,yard.spare);
-                supplied+=take;yards[i]=(yard.id,yard.spare-take);
+                supplied+=take;yards[i]=(yard.id,gate,yard.spare-take);
             }
             return supplied;
         }
@@ -512,9 +512,7 @@ namespace Haven
             if(sim.State.MunicipalFleet){
                 // One contracted coach per route keeps the timetable usable
                 // after a road closure. Further departures need depot space.
-                int extra=Min(fleet-1,spareCoaches);
-                spareCoaches-=extra;
-                fleet=1+extra+DispatchFromYards(fleet-1-extra,l.stops[0]);
+                fleet=1+DispatchFromYards(fleet-1,l.stops[0]);
             }
             l.poses=new BusLine.CoachPose[fleet];
             bool resume=l.signature==signature && l.vehicles?.Length==fleet &&
@@ -550,13 +548,14 @@ namespace Haven
         // cut in two suspends costs and coverage and restarts when reconnected.
         public void Refresh()
         {
-            DepotCapacity=spareCoaches=0;yards.Clear();yardRoutes.Clear();
+            DepotCapacity=0;yards.Clear();yardRoutes.Clear();
             for(int i=0;i<tiles.Length;i++){
                 tiles[i].busMask=0;
-                if(Catalog.Depot(tiles[i])&&AccessibleDepot(i)){
-                    int slots=Catalog.DepotSlots(tiles[i]);DepotCapacity+=slots;
-                    if(tiles[i].parcel.Active)yards.Add((i,slots));else spareCoaches+=slots;
-                }
+                if(!Catalog.Depot(tiles[i])||tiles[i].build>0)continue;
+                int gate=DepotGate(i,tiles[i]);
+                if(gate<0)continue;
+                int slots=Catalog.DepotSlots(tiles[i]);DepotCapacity+=slots;
+                yards.Add((i,gate,slots));
             }
             streetVersion++;junctions=null;
             sim.State.BusCost=0;

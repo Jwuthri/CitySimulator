@@ -103,9 +103,11 @@ namespace Haven
             public int zone;
             public DistrictPlan district;
             public byte finish,bands;
+            public int[] palette;
             public int width,depth,model,tier,metresX,metresZ;
             public bool follow,row,paint,adaptive;
         }
+        int[] rowPalette;
         readonly ZonePreset[] savedLayouts=new ZonePreset[Names.Length];
         ZonePreset CurrentCode(){
             var size=Preferred(tool);
@@ -114,6 +116,7 @@ namespace Haven
             }
         void StoreLayout(){
             var preset=CurrentCode();
+            if(reviewingRow)preset.palette=reviewTiles.ConvertAll(t=>t.style.Key).ToArray();
             savedLayouts[tool]=preset;
             if(!diagnostic)PlayerPrefs.SetString("Planning.Layout."+tool,JsonUtility.ToJson(preset));
             Notify(Names[tool]+" layout saved");
@@ -141,10 +144,12 @@ namespace Haven
             if(activeCode.Active)policy=activeCode;
             copiedStyle=new BuildingStyle{finish=preset.finish,bands=preset.bands};
             if(!copiedStyle.Valid)copiedStyle=default;
+            rowPalette=preset.palette;
+            if(rowPalette?.Length>0)holdNextRow=true;
             design[tool]=preset.model;tier[tool]=preset.tier;lotSettings[tool]=rule;
             preferredSize[tool]=preset.adaptive?default:new Vector2Int(preset.width,preset.depth);
             fixedMetres[tool]=default;
-            if(!preset.adaptive&&preset.metresX>=12&&preset.metresX<=96&&preset.metresZ>=12&&preset.metresZ<=96)
+            if(!preset.adaptive&&preset.metresX>=(preset.zone==(int)Kind.Homes?8:12)&&preset.metresX<=96&&preset.metresZ>=12&&preset.metresZ<=96)
                 FixMetres(new Vector2Int(preset.metresX,preset.metresZ));
             paintLots=preset.paint;rowLots=!paintLots&&preset.row;followRoad=rowLots&&preset.follow;
             Cancel();Notify(Names[tool]+" layout restored");
@@ -176,6 +181,10 @@ namespace Haven
                 summary=$"{q.sites:N0} {(q.sites==1?"site":"sites")}   ·   {q.area:N0} m²";
                 cost=$"${price:N0}";
                 detail=$"{cap} {unit}   ·   {bays}";
+                if(kind==Kind.Shops&&q.street>=0&&tiles[q.street].design==Catalog.Pedestrian){
+                    int loading=sim.LoadingPoint(q.street,out int steps);
+                    detail=loading<0?"No loading point · supplies blocked":$"{cap} jobs   ·   Loading {Location(loading)}   ·   {steps*Size} m walk";
+                }
                 status=q.review<q.sites?$"{q.review}/{q.sites} ready   ·   "+PermitHint(q.firstBlock):PermitHint(q.firstBlock);
                 if(q.firstBlock==Permit.Size)
                     status=(q.sites>1?$"{q.review}/{q.sites} fit   ·   ":"")+MarketLine(kind,q.need,q.available);

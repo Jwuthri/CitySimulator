@@ -311,6 +311,9 @@ namespace Haven
             else
             {
                 Flat(g,-Edge,-Edge,Edge,Edge,Surface,SurfaceColor(tile.design));
+                int id=Grid.Index(x,z);
+                int crossings=crossing&&!g.low?mask&~Junction.Interior(map,id,mask):0;
+                int incoming=crossings!=0?Junction.Approaches(map,id):0;
                 for(int q=0;q<4;q++)
                 {
                     g.yaw = q * 90;
@@ -322,8 +325,8 @@ namespace Haven
                         if(CycleTracks.Active(tile))CycleTracks.Crossing(g,right&&(mask & (1<<((q+3)&3)))!=0);
                         if(!g.low)
                         {
-                            if(crossing) Crosswalk(g);
-                            else if(tile.design!=1&&tile.design!=Catalog.Avenue&&tile.design!=Catalog.OneWay)
+                            if((crossings&(1<<q))!=0)Crosswalk(g,(incoming&(1<<q))!=0);
+                            else if(!crossing&&tile.design!=1&&tile.design!=Catalog.Avenue&&tile.design!=Catalog.OneWay)
                             {
                                 Flat(g,-.078f,5,.078f,7,Paint,Median);
                                 Flat(g,-.078f,.4f,.078f,2.45f,Paint,Median);
@@ -332,7 +335,10 @@ namespace Haven
                     }
                     if (!g.low)
                     {
-                        if(forward && right) Fillet(g,crossing&&!bridge&&!CycleTracks.Active(tile));
+                        if(forward && right){
+                            int ramps=bridge||CycleTracks.Active(tile)?0:crossings;
+                            Fillet(g,(ramps&(1<<q))!=0,(ramps&(1<<((q+1)&3)))!=0);
+                        }
                         else
                         {
                             if(!right) g.Box(Edge+.12f,.111f,forward?4:Edge*.5f,.24f,.142f,forward?8:Edge,Curb);
@@ -360,7 +366,7 @@ namespace Haven
 
         // A segmented quarter-circle carries the kerb around a corner. The
         // asphalt fan meets the two rectangular arms without overlapping them.
-        static void Fillet(Geo g,bool accessible=false)
+        static void Fillet(Geo g,bool forwardRamp,bool rightRamp)
         {
             const float radius=1.75f;
             const float c=Edge+radius;
@@ -380,33 +386,35 @@ namespace Haven
                 g.Quad(b,t,t+lift,b+lift,Curb);
                 a=p; b=t;
             }
-            if(accessible){
-                // Dropped kerbs meet the stripe ends on both sides of the corner.
-                float yaw=g.yaw;
-                for(int axis=0;axis<2;axis++){
-                    g.yaw=yaw+axis*90;
-                    float z=axis==0?6.28f:-6.28f;
-                    g.Box(Edge+.12f,.066f,z,.24f,.03f,1.91f,Curb);
-                    Flat(g,Edge+.24f,z-.87f,Edge+.82f,z+.87f,.083f,C(0xc29b54));
-                    for(int j=-4;j<=4;j++)Flat(g,Edge+.285f,z+j*.185f-.025f,Edge+.78f,z+j*.185f+.025f,.089f,C(0xe5c481));
-                    g.Box(Edge+.12f,.111f,axis==0?7.62f:-7.62f,.24f,.142f,.76f,Curb);
+            // Drop the kerb only on the sides that have a crossing.
+            float yaw=g.yaw;
+            for(int axis=0;axis<2;axis++){
+                g.yaw=yaw+axis*90;
+                float side=axis==0?1:-1;
+                if(!(axis==0?forwardRamp:rightRamp)){
+                    float length=8-c;
+                    g.Box(Edge+.12f,.111f,side*(8-.5f*length),.24f,.142f,length,Curb);
+                    continue;
                 }
-                g.yaw=yaw;return;
+                float z=side*(Junction.Stop-Junction.CrossingInset);
+                g.Box(Edge+.12f,.066f,z,.24f,.03f,1.91f,Curb);
+                Flat(g,Edge+.24f,z-.87f,Edge+.82f,z+.87f,.083f,C(0xc29b54));
+                for(int j=-4;j<5;j++)Flat(g,Edge+.285f,z+j*.185f-.025f,Edge+.78f,z+j*.185f+.025f,.089f,C(0xe5c481));
+                g.Box(Edge+.12f,.111f,side*7.62f,.24f,.142f,.76f,Curb);
             }
-            float length=8-c;
-            g.Box(Edge+.12f,.111f,8-.5f*length,.24f,.142f,length,Curb);
-            g.Box(8-.5f*length,.111f,Edge+.12f,length,.142f,.24f,Curb);
+            g.yaw=yaw;
         }
 
-        static void Crosswalk(Geo g)
+        internal static void Crosswalk(Geo g,bool incoming)
         {
             // Keep the stop bar in sync with JunctionNetwork. Eight broader
             // stripes read at street level with six fewer triangles per arm.
+            const float center=Junction.Stop-Junction.CrossingInset;
             for(int i=0;i<8;i++){
                 float x=(i-3.5f)*.84f;
-                Flat(g,x-.223f,5.37f,x+.223f,7.16f,Paint,Line);
+                Flat(g,x-.223f,center-.89f,x+.223f,center+.89f,Paint,Line);
             }
-            Flat(g,-3.25f,7.53f,-.10f,7.75f,Paint,Line);
+            if(incoming)Flat(g,-3.25f,Junction.Stop-.11f,-.10f,Junction.Stop+.11f,Paint,Line);
         }
 
         // One source for boulevard decoration and the pedestrian clearance

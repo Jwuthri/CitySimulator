@@ -133,7 +133,7 @@ namespace Haven
         internal bool Undo(){
             if(history.Count==0)return false;
             var before=history.Pop();
-            sim.State.Money+=before.cost;
+            sim.State.ApplyCash(before.cost);
             sim.State.ParisSites=before.buildings;sim.State.ClearedParisBuildings=before.cleared;
             foreach(var c in resident){c.version++;c.lod=0;}
             DisposeSites();RestoreSites();sim.Refresh();

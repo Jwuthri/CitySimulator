@@ -47,6 +47,7 @@ namespace Haven
                     material.EnableKeyword("HAVEN_CAR");
                     if(Architecture.StreetKit&&(index==6||index==7))
                         material.SetFloat("_Delivery",index==6?1:2);
+                    material.SetFloat("_HalfTrack",near.bounds.extents.x*.82f);
                     material.renderQueue=2470;
                     material.SetInt("_Src",(int)BlendMode.SrcAlpha);
                     material.SetInt("_Dst",(int)BlendMode.OneMinusSrcAlpha);

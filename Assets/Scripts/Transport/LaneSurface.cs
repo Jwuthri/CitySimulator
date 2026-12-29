@@ -131,13 +131,14 @@ namespace Haven
                 // Carry the width of each approach to the stop line.
                 g.yaw=0;
                 g.Box(0,.052f,0,12,.05f,12,Streets.SurfaceColor(t.design));
+                int crossings=!g.low&&Streets.Intersection(mask)?mask&~Junction.Interior(map,id,mask):0;
                 for(int j=0;j<4;j++)if((mask&(1<<j))!=0){
                     g.yaw=j*90;
                     var other=map[id+Offsets[j]];
                     float side=other.lanes==0?3.6f:LaneLayout.Boundary(other,4);
                     g.Quad(new Vector3(-6,.079f,5.8f),new Vector3(-side,.079f,8),
                         new Vector3(side,.079f,8),new Vector3(6,.079f,5.8f),Streets.SurfaceColor(t.design));
-                    if(!g.low&&Streets.Intersection(mask))
+                    if((crossings&(1<<j))!=0)
                         for(float u=.32f-side;u<side;u+=.68f)g.Box(u,.102f,6.93f,.36f,.017f,1.27f,Mark);
                 }
             }else{

@@ -26,7 +26,7 @@ namespace Haven
             if(t.style.wall==0)wall=Color32.Lerp(wall,C(0x837867),wear);
             if(t.style.trim==0)trim=Color32.Lerp(trim,C(0x665040),wear);
             var cap=preview?C(0xfffcf1):building?Concrete:t.style.roof==RoofStyle.Garden?Hedge:
-                industrial?C(0x98a3a8):shape.detached||Bay.World==0&&floors<5&&Pick(681,3)==1?C(0xb86348):C(0x676e70);
+                t.style.roof==RoofStyle.Gravel?C(0xb8ada0):t.style.roof==RoofStyle.Solar?C(0x485563):industrial?C(0x98a3a8):shape.detached||Bay.World==0&&floors<5&&Pick(681,3)==1?C(0xb86348):C(0x676e70);
             var paving=shape.forecourt;
             if(!preview)for(int i=0;i<paving.Count;i+=3)
                 g.Tri(AtHeight(paving[i],.063f),AtHeight(paving[i+1],.063f),AtHeight(paving[i+2],.063f),Paving);
@@ -94,7 +94,8 @@ namespace Haven
                 for(int f=0;f<floors;f+=stride){
                     float y=f*pitch;
                     bool shop=retail&&(f==0||f<DistrictPlan.BusinessFloors(t));
-                    bool glass=office||shop;
+                    var treatment=t.style.Floor(f,floors);
+                    bool glass=office||shop||treatment==Facade.Ribbon;
                     bool gate=f==0&&street;
                     float doorAt=Abs(direction.x)>.001f?(shape.doorX-a.x)/direction.x:-1;
                     if(Fine&&street&&f==1&&style==1)Strip(0,length,y-.23f,y+.12f,.089f,Ivory);
@@ -118,7 +119,9 @@ namespace Haven
                             if(door){bottom=glass?.32f:.81f;door=false;}
                         }
                         var pane=door?C(0x213441):Pane(591+i*13+f*29);
-                        if(Fine)Strip(l-.07f,r+.07f,bottom-.09f,top+.09f,.018f,trim);
+                        if(treatment==Facade.Piers)Strip(l-.16f,l-.04f,y+.04f,top+.35f,.04f,trim);
+                        if(treatment==Facade.Frames)Strip(l-.15f,r+.15f,bottom-.16f,top+.16f,.018f,trim);
+                        else if(Fine)Strip(l-.07f,r+.07f,bottom-.09f,top+.09f,.018f,trim);
                         Strip(l,r,bottom,top,.029f,pane);
                         if(Fine&&mesh.urbanSurfaces&&top>bottom&&r>l&&r-l<5&&top-bottom<3.5f)
                             mesh.Glazing(door?8:7+Pick(3561+i*37+f*137+RoundToInt(a.x*9),16)/32f);
@@ -188,10 +191,19 @@ namespace Haven
                 Top(shape.doorX,.19f,shape.doorZ,1.55f,.52f,Gold);return;
             }
             if(building)return;
-            ArcadeDetails(shape,t,style,pitch,height,retail||office,trim);
+            if(!t.style.plain)ArcadeDetails(shape,t,style,pitch,height,retail||office,trim);
             if(Fine)SharedSpaces(shape,t);
-            if(!industrial)RoofLife(shape,height,style);
-            if(!shape.detached){
+            if(t.style.roof==RoofStyle.Solar){
+                // A clearance disc encloses every corner of the panel, including on concave roofs.
+                for(float z=-t.parcel.Depth*.5f+1;z<t.parcel.Depth*.5f;z+=2.1f)
+                for(float x=-t.parcel.Width*.5f+1;x<t.parcel.Width*.5f;x+=3.4f){
+                    var center=new Vector2(x,z);
+                    if(!shape.Inside(center)||shape.Clearance(center)<1.8f)continue;
+                    B(x,height+.06f,z,3,.10f,1.48f,Steel);
+                    for(int j=-1;j<=1;j++)B(x+j*.98f,height+.135f,z,.93f,.06f,1.38f,C(0x203d60));
+                }
+            }else if(!industrial&&!t.style.plain)RoofLife(shape,height,style);
+            if(!shape.detached&&!t.style.plain&&t.style.roof!=RoofStyle.Solar){
                 var roofPoint=new Vector2(shape.doorX,shape.doorZ+2.45f);
                 if(shape.Inside(roofPoint)&&shape.Clearance(roofPoint)>1.25f)
                     Plant(roofPoint.x,height+.02f,roofPoint.y);
@@ -205,6 +217,7 @@ namespace Haven
                 if(plant!=PlantChoice.Tree&&plant!=PlantChoice.Shrub)continue;
                 float px=(x-7.5f)*dx,pz=(z-7.5f)*dz;
                 if(!shape.Plantable(new Vector2(px,pz)))continue;
+                if(Cultivar(t.wings.site,x,z,px,pz,Min(dx,dz),x+z*241))continue;
                 if(plant==PlantChoice.Tree)Tree(px,pz,Clamp(Min(dx,dz)*1.85f,2.4f,7),x+z*241,.07f);
                 else Planter(px,.09f,pz,Min(dx,1.3f),Min(dz,1.3f));
             }

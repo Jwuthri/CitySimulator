@@ -17,12 +17,13 @@ namespace Haven
     {
         public int id;
         public float depth;
-        public int flow;
+        public int flow,remaining;
+        public bool closed;
     }
 
     // Heights and free-surface depths are in metres. A depth of one on a
     // full 16 m square stores 256 cubic metres. Only changed land is saved.
-    internal sealed class EarthField
+    internal sealed partial class EarthField
     {
         static readonly ConditionalWeakTable<Tile[],EarthField> fields=new();
         internal static EarthField For(Tile[] map)=>fields.GetValue(map,t=>new EarthField(t));
@@ -86,14 +87,14 @@ namespace Haven
             var data=new Pool[pools.Count];pools.Values.CopyTo(data,0);return data;
         }
         internal void LoadWater(Pool[] list){
-            pools.Clear();flux.Clear();added=released=0;
+            pools.Clear();flux.Clear();vectors.Clear();added=released=0;
             if(list!=null)foreach(var cell in list){
                 if((uint)cell.id>=Count||!float.IsFinite(cell.depth)||cell.depth<0||cell.depth>10000||cell.flow< -1||cell.flow>1||
-                    pools.ContainsKey(cell.id)||tiles[cell.id].land==Land.Sea||tiles[cell.id].kind!=Kind.Empty||tiles[cell.id].mapped)
+                    cell.remaining<0||cell.remaining>600||pools.ContainsKey(cell.id)||tiles[cell.id].land==Land.Sea||tiles[cell.id].kind!=Kind.Empty&&!RoadBed(cell.id)||tiles[cell.id].mapped)
                     throw new InvalidDataException("Invalid water cell");
                 pools.Add(cell.id,cell);
             }
-            Measure();
+            Measure();initial=volume/(Size*Size);
         }
         internal void Load(Grade[] elevations,Pool[] water){
             if(elevations!=null)foreach(var cell in elevations){
@@ -121,27 +122,45 @@ namespace Haven
         // applying them. The 1/4 depth bound prevents negative volume even
         // when all neighbours are dry. The ocean is an open outflow boundary.
         bool FlowOpen(int id){
-            if(!flowAccess.TryGetValue(id,out var free))flowAccess[id]=free=Open(id);
+            if(!flowAccess.TryGetValue(id,out var free))flowAccess[id]=free=Wettable(id);
             return free;
         }
         internal bool Step(){
             if(pools.Count==0)return false;
-            flux.Clear();flowAccess.Clear();
-            foreach(var p in pools.Values){
+            flux.Clear();flowAccess.Clear();vectors.Clear();
+            // Reproduce the same summation order after a saved storm resumes.
+            ordered.Clear();ordered.AddRange(pools.Keys);ordered.Sort();
+            foreach(int key in ordered){
+                var p=pools[key];
                 int id=p.id;
                 if(!FlowOpen(id)){Change(id,-p.depth);released+=p.depth;continue;}
-                if(p.flow>0&&p.depth<3){float rain=Min(.08f,3-p.depth);Change(id,rain);added+=rain;}
+                if(p.flow>0){
+                    float rain=Clamp(3-p.depth,0,p.remaining>0?.32f:.08f);Change(id,rain);added+=rain;
+                    if(p.remaining>0&&--p.remaining==0)p.flow=0;
+                    pools[key]=p;
+                }
                 if(p.depth<=0)continue;
                 float head=Bed(id)+p.depth;
                 for(int d=0;d<4;d++){
                     int next=Next(id,d);
                     bool sea=next<0||tiles[next].land==Land.Sea;
                     if(!sea&&!FlowOpen(next))continue;
-                    float diff=head-(sea?SeaLevel:Bed(next)+Water(next));
+                    float other=sea?SeaLevel:Bed(next)+Water(next);
+                    // Kerbs slow lateral transfer. Flow along the carriageway
+                    // and into a drain has no lip. Grass verges pass water.
+                    bool crossing=!sea&&(tiles[id].kind==Kind.Road)!=(tiles[next].kind==Kind.Road);
+                    float lip=0;
+                    if(crossing&&PoolAt(next).flow>=0){
+                        var road=tiles[tiles[id].kind==Kind.Road?id:next];
+                        lip=LaneLayout.Count(road.lanes,LaneLayout.Green)>0?.025f:.12f;
+                    }
+                    float diff=head-Max(other,sea?other:Max(Bed(id),Bed(next))+lip);
                     if(diff<=.001f)continue;
                     float move=Min(p.depth*.25f,diff*.19f);
                     if(move<.000001f)continue;
                     Change(id,-move);
+                    vectors.TryGetValue(id,out var v);
+                    v[d]=move;vectors[id]=v;
                     if(sea)released+=move;else Change(next,move);
                 }
             }
@@ -159,9 +178,9 @@ namespace Haven
         }
         internal bool ClearObstructions(ref List<Pool> displaced){
             dry.Clear();
-            foreach(int id in pools.Keys)if(!Open(id))dry.Add(id);
+            foreach(int id in pools.Keys)if(!Wettable(id))dry.Add(id);
             foreach(int id in dry){
-                (displaced??=new List<Pool>()).Add(pools[id]);pools.Remove(id);
+                (displaced??=new List<Pool>()).Add(pools[id]);released+=pools[id].depth;pools.Remove(id);
             }
             if(dry.Count>0)Measure();
             return dry.Count>0;

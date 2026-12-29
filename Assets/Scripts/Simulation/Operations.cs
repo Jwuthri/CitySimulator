@@ -250,7 +250,11 @@ namespace Haven
         // The utility district can cross a foot street or a one-way cut.
         // Allocate each factory's stock only to frontages its trucks can
         // reach and return from, even outside the shortest-path cache.
-        int FreightGroup(int lot)=>Journey.VehicleGroup(Sites[lot].Front,Sites,Map);
+        int FreightGroup(int lot){
+            int street=Sites[lot].Front;
+            if(Map[lot].kind==Kind.Shops)street=Journey.Loading(street,Sites,Map,Size,out _);
+            return Journey.VehicleGroup(street,Sites,Map);
+        }
 
         int municipal;
         int Head(int group)=>group>LotIndex.Length?municipal:LotIndex[group-1];
@@ -292,13 +296,15 @@ namespace Haven
                     int factory=Buildings[id];
                     int blocks=Journey.Distance(factory,lot,Size,Sites,Route);
                     int delay=Journey.QueueMinutes(factory,lot,Size,blocks,480,600,Sites,Route);
-                    FreightLedger.Send(ref r,ref supplier,factory,shipped,Shipments,Day,blocks,delay);
+                    Journey.Loading(Sites[lot].Front,Sites,Map,Size,out int walk);
+                    FreightLedger.Send(ref r,ref supplier,factory,shipped,Shipments,Day,blocks,delay+walk);
                     Staff[id]=supplier;
                     wanted-=shipped;
                     if(supplier.Offered==0){head=supplier.NextSupplier;SetHead(group,head);}
                 }
                 int local=r.LocalCases*5;
-                r.Imported=r.Sourcing==SupplyPolicy.Local?0:r.Requested-local;
+                bool stranded=group==0&&Sites[lot].Front>=0&&Map[Sites[lot].Front].design==Catalog.Pedestrian;
+                r.Imported=r.Sourcing==SupplyPolicy.Local||stranded?0:r.Requested-local;
                 r.Delivered=local+r.Imported;
                 Settle(j,ref r,buyer);
             }

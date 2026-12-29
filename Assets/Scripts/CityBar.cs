@@ -25,13 +25,11 @@ namespace Haven
         Rect BarKey(int index)=>R(RightStart+66*index,BarTop+3,65,50);
         static readonly int[][] BarGroups={new[]{0},new[]{1,CurveTool,12},new[]{2,3,(int)Kind.Offices,4},
             new[]{6,7,8,9,14,15,16},Array.Empty<int>(),new[]{5},new[]{10},Array.Empty<int>()};
-        static readonly string[] BarNames={"Inspect","Roads","Zone","Services","Transit","Parks","Clear","More"};
+        static readonly string[] BarNames={"Inspect","Roads","Zone","Services","Transit","Parks","Clear","All tools"};
         static readonly int[] BarIcons={0,1,21,9,40,5,10,48};
         static readonly string[] BarTips={"Select a building or a traveler   [0]","Roads, curves and parking   ·   Shift for last tool",
             "Housing, shops, offices, industry   ·   Shift for last tool","Utilities and public services   ·   Shift for last tool","Buses, metro and regional trains",
-            "Parks, public squares and events   [5]","Demolish   [B]","City, residents, camera and settings"};
-        static readonly string[] MoreLabels={"Overview","People","Housing","Cities","Street life","Find","Goals","Help","Undo","Daylight","Settings","Save"};
-        static readonly int[] MoreIcons={46,19,39,34,44,47,35,25,26,31,11,28};
+            "Parks, public squares and events   [5]","Demolish   [B]","Find any tool or menu   ·   ⌘ K"};
         static readonly string[] TransitLabels={"Bus lines","Metro","Atlas rail","Bus depot"};
         static readonly int[] TransitIcons={33,38,40,33};
         static readonly string[] RateLabels={"","1×","3×","8×"};
@@ -63,33 +61,36 @@ namespace Haven
         }
         void ToggleMenu(int index){
             if(dockMenu==index){dockMenu=-1;return;}
+            if(index==MoreMenu){OpenDirectory();return;}
             historyLine=-1;historyOffset=0;
             if(typing)ResetSearch();
             dockMenu=index;demandPinned=false;menuBegan=Time.unscaledTime;transitPage=0;
         }
         float DrawerShift=>motion&&!diagnostic?12*Pow(1-Clamp01((Time.unscaledTime-menuBegan)/.19f),3):0;
-        int MenuCount(int menu)=>menu==MoreMenu?MoreLabels.Length:menu==TransitMenu?TransitLabels.Length:BarGroups[menu].Length;
+        int MenuCount(int menu)=>menu==MoreMenu?directoryItems.Length:menu==TransitMenu?TransitLabels.Length:BarGroups[menu].Length;
         Rect MenuCell(int menu,int i){
-            int columns=menu==MoreMenu?4:MenuCount(menu);
-            float w=menu==MoreMenu?109:menu==TransitMenu?114:98;
+            if(menu==MoreMenu)return DirectoryCell(i);
+            int columns=MenuCount(menu);
+            float w=menu==TransitMenu?114:98;
             float left=Min(W-22-w*columns,BarKey(menu).center.x-w*columns*.5f);
             return R(left+(i%columns)*w,BarTop-82-66*((MenuCount(menu)-1)/columns-i/columns)+DrawerShift,w-3,62);
         }
-        void ChooseMore(int id){
-            dockMenu=-1;
-            switch(id){
-                case 0:ShowOverview();break;
-                case 1:Open(Panel.People);break;
-                case 2:Open(Panel.Housing);break;
-                case 3:Open(Panel.New);break;
-                case 4:if(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))WatchJunction();else StreetTour();break;
-                case 5:PickTool(0);typing=focusSearch=true;break;
-                case 6:Open(Panel.Goals);break;
-                case 7:Open(Panel.Help);break;
-                case 8:UndoEdit();break;
-                case 9:LightMode();break;
-                case 10:Open(Panel.City);citySettings=true;break;
-                case 11:Save();break;
+        // Share actions with the directory without coupling them to its display order.
+        static readonly string[][] drawerLinks={
+            Array.Empty<string>(),new[]{"Edit lanes","Street furniture","Upgrade roads"},
+            new[]{"Paint site","Follow a road","District rules","Saved codes"},
+            new[]{"Departments","Map layers","Planting","Trace park","Terrain & water"}
+        };
+        void DrawerLinks(int menu,Rect a,Rect b){
+            var links=drawerLinks[menu];
+            float width=(b.xMax-a.x+3)/links.Length;
+            for(int i=0;i<links.Length;i++){
+                var item=DirectoryEntry(links[i]);
+                string title=item.title switch{
+                    "Street furniture"=>"Furniture","Upgrade roads"=>"Upgrade",
+                    "Follow a road"=>"Follow road","District rules"=>"Districts",_=>item.title
+                };
+                if(DesignButton(R(a.x+width*i,a.y-43,width-4,36),title,item.description)){LaunchDirectoryItem(item);return;}
             }
         }
         int transitPage;
@@ -240,16 +241,17 @@ namespace Haven
                 TransitTable(a);
                 if(dockMenu!=menu)return;
             }
-            LotCard(R(a.x-10,a.y-9,b.xMax-a.x+20,b.yMax-a.y+18));
+            float extra=menu==TransitMenu?0:45;
+            LotCard(R(a.x-10,a.y-9-extra,b.xMax-a.x+20,b.yMax-a.y+18+extra));
+            if(extra>0){DrawerLinks(menu,a,b);if(dockMenu!=menu)return;}
             for(int i=0;i<count;i++){
                 var r=MenuCell(menu,i);
-                if(menu==MoreMenu){
-                    if(BarButton(r,MoreIcons[i],MoreLabels[i],false,i==4?"Shift to watch a junction":MoreLabels[i])){ChooseMore(i);return;}
-                }else if(menu==TransitMenu){
+                if(menu==TransitMenu){
                     if(BarButton(r,TransitIcons[i],i==1&&metro.paris!=null?"Paris rail":TransitLabels[i],panel==(i==0?Panel.Buses:i==1?Panel.Metro:Panel.Rail),
                         i==0?"Edit stops and watch buses   [V]":i==1?"Metro lines   [U]":i==3?"Store and dispatch the municipal fleet":"Subway and regional trains   [Y]")){
-                        if(i==3){PickTool(12);placeDepot=true;preferredSize[12]=new Vector2Int(2,2);Preview();}
-                        else if(i==2)OpenRail();else Open(i==0?Panel.Buses:Panel.Metro);
+                        if(i==3)StartDepot();
+                        else if(i==2){OpenRail();railExpanded=true;}
+                        else {Open(i==0?Panel.Buses:Panel.Metro);if(i==1)railExpanded=true;}
                         return;
                     }
                 }else{
@@ -369,11 +371,12 @@ namespace Haven
                 Fill(info,Ink,6);Txt(info,"© OpenStreetMap  ·  Credits",12,White,false,1);
                 if(Action(info,"Sources and attribution"))Open(Panel.Sources);
             }
+            if(dockMenu==MoreMenu)return;
             if(dockMenu>=0)ToolDrawer(dockMenu);
             else if(demandPinned)DemandDrawer(15,y-482+DrawerShift,true);
             else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9);
-            else if(tool!=0&&panel==Panel.None&&!ShowingFigures&&!showCodes){
-                string msg=districtBrush&&Grid.Zoned((Kind)tool)?"Drag to paint district rules  ·  Undo reverses a stroke":sculpt?"Drag over open land   ·   Right-click cancels":tracingPark?"Trace a park   ·   Enter to close":GroundBrush?"Drag to plant  ·  Undo restores a stroke":tool==12?(placeDepot?"Place a bus depot beside a road":"Place public parking"):tool==CurveTool?CurveHint:tool==1?RoadHint:
+            else if(!reviewingRow&&tool!=0&&panel==Panel.None&&!ShowingFigures&&!showCodes){
+                string msg=districtBrush&&Grid.Zoned((Kind)tool)?"Drag to paint district rules  ·  Undo reverses a stroke":pathMode?PathHint:sculpt?earthTool>=EarthTool.Pour?"Paint land or a road   ·   Unpause to run water":"Drag over open land   ·   Right-click cancels":tracingPark?"Trace a park   ·   Enter to close":GroundBrush?"Drag to plant  ·  Undo restores a stroke":tool==12?(placeDepot?"Place a bus depot beside a road":"Place public parking"):tool==CurveTool?CurveHint:tool==1?RoadHint:
                     FreeLot?"Street edge first  ·  Right-click undoes a corner":RowLots?(followRoad?"Drag along a road  ·  8 sites max  ·  Shift to measure":AutoSize?"Drag to divide a row":"Drag to repeat the same lot"):
                     Painting?"Drag a block to divide it into parcels":brushNext?"Choose a site to paint before buying":SingleLot&&AutoSize?"Click to fit a parcel  ·  Drag for exact size":SingleLot?"Click to place  ·  Drag to resize":Hints[tool];
                 float w=Min(510,8*msg.Length+32);

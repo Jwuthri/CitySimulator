@@ -75,6 +75,7 @@ namespace Haven
                 if(tiles[i].land==Land.Sea)return "Move the lot away from water";
                 if(tiles[i].land==Land.Ridge)return "Move the lot off the slope";
                 if(tiles[i].kind!=Kind.Empty)return "Clear the entire site first";
+                if(tiles[i].publicPath)return "Keep the promenade clear";
                 if(Curves.Reserved(tiles,i))return "Leave space for the curved street";
                 if(metro.Overhead(i)||rail.Overhead(i))return "Leave space for the elevated metro";
             }
@@ -153,6 +154,8 @@ namespace Haven
             }
             if(tool==12 && problem==null && !ParkingRoad(box))problem="Place beside a road";
             var t=Choice();
+            if(problem==null&&Catalog.Depot(t)&&buses.DepotGate(box.Address,box.SizeTile(t,box.Address))<0)
+                problem="The depot entrance needs a street buses can enter and leave";
             price=Catalog.Price(t);
             if(problem==null && wallet.Money<price)problem="Insufficient funds";
             if(problem==null){
@@ -229,6 +232,7 @@ namespace Haven
                 }
                 box.Place(tiles,id,DistrictPlan.Apply(plan,tiles[id].district,id));
             }
+            if(RowLots||Painting)TrackBlock(edit);
             wallet.Money-=price;
             Record(edit);ApplyEdit(edit);PlayBuild();
         }

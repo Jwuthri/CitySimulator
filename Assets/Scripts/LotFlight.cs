@@ -694,13 +694,19 @@ namespace Haven
             // without reading any real city or another test's backup.
             int address=51+59*256;
             var old=new Snapshot{version=3,world=0,state=new CityState(),
+                lines=new[]{new BusLine{stops=new[]{address,address+2,address+3},
+                    localStops=new[]{address,address+1,address+2,address+3}}},
                 ids=new[]{address,address+1,address+2},tiles=new[]{
                     new Tile{kind=Kind.Clinic,lotWidth=2,lotDepth=1},
                     new Tile{kind=Kind.Clinic,lotParent=address+1},
                     new Tile{kind=Kind.Homes,level=1}}};
             string legacy=Path.Combine(Path.GetDirectoryName(FileName()),"LotStride.tide");
             WriteSave(legacy,old);
-            var migrated=ReadSave(legacy).tiles;
+            var imported=ReadSave(legacy);
+            var migrated=imported.tiles;
+            var express=imported.lines[0];
+            Test(express.Express&&express.localStops[1]==id+1&&express.localStops[2]==express.stops[1],
+                "old express line retains local stops at the same addresses");
             Test(Footprint.Owner(migrated,id+1)==id && migrated[id].Area==2 && migrated[id+2].Area==1,"old city stride");
             Debug.Log("QA lot flight finished");
             Application.Quit();

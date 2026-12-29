@@ -352,13 +352,15 @@ namespace Haven
 
         void RememberCensus(){
             standingCensus=stats[0];
-            stableParcels=State.ImportedGrid && counts[8]==1 && counts[3]==0 && standingCensus.Unserved==0;
+            stableParcels=State.ImportedGrid && counts[8]==1 && counts[3]==0 &&
+                (counts[6]&NetworkJob.RotatingOutages)==0 && standingCensus.Unserved==0;
         }
 
         JobHandle EvaluateParcels(int day, bool advance, bool moved)
         {
             var network = new NetworkJob
             {
+                Day=day,
                 Map = map, Sites = sites, Networks = networks, Queue = queue, Size = size, Advance = advance, Rates = State.Rates,
                 Active = active, ActivePrefix = prefix, Counters = counts, Stops = stops, Route = route,
                 Roads = roads, Buildings = buildings, Districts = districts,
@@ -427,6 +429,7 @@ namespace Haven
             if (advance)
             {
                 State.Day = day;
+                SettleBlocks(day);
                 SettleTreasury(day,operating);
                 MeasureTrial(ref State.schoolTrial);MeasureTrial(ref State.clinicTrial);
                 AccrueDepartment();

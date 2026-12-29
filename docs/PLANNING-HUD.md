@@ -90,7 +90,11 @@ Compare Port Azure in [daylight](images/StreetLife-Courtyard.jpg), [rain](images
 
 Try Port Azure around 12:15 with the simulation clock running. Follow a person near a school, shop or workplace to see what they’re doing. Shopping trips can fill café seats, staff take staggered breaks and residents can share a courtyard with a family member. Some destinations have no one outside. The local roster depends on who is present, the weather, camera distance and available space. Changing the lighting preview alone will not send people to lunch.
 
-Delivery receivers come from the shop’s shift. A stopped collection truck can have a depot worker beside it. A construction site can borrow an on-duty industrial worker for its visual crew. These assignments do not simulate a second journey or change anyone’s employer. Regional spectators use their own visitor records.
+Delivery receivers come from the shop’s shift. A stopped collection truck can have a depot worker beside it. Construction sites can dispatch an on-duty industrial worker from a nearby employer. The worker walks to the site and back using the pedestrian route planner. These local work trips do not change payroll, create transit bookings or enter citywide commute totals. The renderer plans only a few routes per frame and skips unavailable paths, long routes and heavy rain.
+
+At occupied café tables, look for an employee with a tray during service. Outpatients can wait near clinic doors before check-in. Delivery vans prefer a legal lay-by on the shop side with no conflicting parking reservation over the entire unloading period. Where there is no suitable bay the usual roadside stop remains. Resurfacing marks eligible straight curbs with temporary cones for 45 simulation minutes. These markers do not close lanes.
+
+Zoom to street level for head turns, shop menus, shelves, lamps and furniture behind the glass. Bicycle lean follows the turn and speed on locally simulated paths. Rain adds tire mist behind moving vehicles. At close range the camera lifts shadow detail while preserving highlights. Regional spectators use their own visitor records.
 
 Look for damp masonry near the pavement and weathering on older or distressed properties. High detail displays more rain and moving cloud shadows. Contact shadows fade with distance. When frame times rise the game reduces accessories and the number of additional people at destinations. Distant buildings retain their overall shapes while small fittings disappear. Paris keeps its authored façades and rail networks.
 

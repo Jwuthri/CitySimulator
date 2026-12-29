@@ -26,6 +26,16 @@ namespace Haven
             internal readonly float origin,target;
             internal float Length=>length[length.Count-1];
             Vector3 Edge(float u)=>arc.Point(u)+Side(arc.Tangent(u))*(side*PropertyOffset(parent.corridor));
+            internal Vector3[] Margin(float from,float depth){
+                int n=CeilToInt(Abs(target-from)/3)+1;
+                var ring=new Vector3[2*n];
+                for(int i=0;i<n;i++){
+                    float u=Station(Lerp(from,target,i/(float)(n-1)))/(float)Stations;
+                    ring[i]=Edge(u)+Vector3.up*.5f;
+                    ring[ring.Length-1-i]=ring[i]+Side(arc.Tangent(u))*(side*depth);
+                }
+                return ring;
+            }
             float Distance(float u){
                 float s=Clamp01((u-start)/(end-start))*(length.Count-1);
                 int i=Min(length.Count-2,(int)s);
@@ -99,6 +109,29 @@ namespace Haven
             }
         }
 
+        internal static bool ResurveyPair(Tile[] map,CurveParcel a,CurveParcel b,int metres,out CurveParcel left,out CurveParcel right){
+            left=right=null;
+            if(a.free||b.free||a.a!=b.a||a.b!=b.b||a.c!=b.c||a.side!=b.side||a.depth!=b.depth||
+                a.frontageWidth!=b.frontageWidth||a.to!=b.from&&a.from!=b.to)return false;
+            bool forward=a.to==b.from;
+            var arc=new Arc(a.a,a.c,a.b);
+            float u=(forward?a.to:a.from)/(float)Stations;
+            int station=RoundToInt(Stations*(u+(forward?1:-1)*metres/arc.Derivative(u).magnitude));
+            CurveParcel Part(CurveParcel old,bool first){
+                var p=new CurveParcel{a=old.a,b=old.b,c=old.c,side=old.side,depth=old.depth,frontageWidth=old.frontageWidth,
+                    from=first?old.from:station,to=first?station:old.to,street=old.street};
+                if(p.from>=p.to)return null;
+                float mid=(p.from+p.to)*.5f/Stations;
+                var pos=arc.Point(mid);int x=RoundToInt(pos.x/Size),z=RoundToInt(pos.z/Size);
+                for(int j=Max(0,z-2);j<=Min(N-1,z+2);j++)for(int i=Max(0,x-2);i<=Min(N-1,x+2);i++){
+                    var t=map[Index(i,j)];
+                    if(!p.Parent(t)||t.corridor!=p.frontageWidth||mid<t.curveFrom||mid>t.curveTo)continue;
+                    p.street=Index(i,j);return Survey(p,old.Last)?p:null;
+                }
+                return null;
+            }
+            left=Part(a,forward);right=Part(b,!forward);return left!=null&&right!=null;
+        }
         static bool Survey(CurveParcel p,int count){
             var arc=new Arc(p.a,p.c,p.b);
             var shape=new FrontageStudy();
@@ -114,7 +147,7 @@ namespace Haven
                 shape.ring.Add(FrontageStudy.Cm(edge));
                 back[i]=FrontageStudy.Cm(edge+normal*(p.depth*.01f));
             }
-            if(length<10||length>96.1f)return false;
+            if(length<7.95f||length>96.1f)return false;
             for(int i=count;i>=0;i--)shape.ring.Add(back[i]);
             return p.Survey(shape);
         }
@@ -144,7 +177,7 @@ namespace Haven
             if(saved!=null&&saved.free)return RestoreShape(saved,map);
             if(saved==null||(uint)saved.address>=Count||(uint)saved.street>=Count||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count||
-               saved.frontageWidth!=0&&saved.frontageWidth!=12&&saved.frontageWidth!=20||saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
+               saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
                (saved.side!=1&&saved.side!=-1)||saved.from<0||saved.to>Stations||saved.from>=saved.to||
                saved.depth<1200||saved.depth>9600||saved.ring==null||saved.ring.Length<10||
                saved.ring.Length>82||saved.ring.Length%4!=2)return null;
@@ -184,9 +217,10 @@ namespace Haven
                     if(owner>=0&&map[owner].mapped)return "Clear mapped buildings first";
                 }
                 if(t.mapped)return "Mapped site";
+                if(map[id].publicPath)return "Keep the promenade clear";
                 if(Ring.Corner(map,id))return "Leave room for the roundabout";
                 if(Curves.InBoulevard(map,id,p))return "Leave room for the wide sidewalk";
-                if(t.kind==Kind.Road&&t.corridor==12&&!Curves.Curved(t)&&!Curves.RoadOverlap(t,id,id,p))continue;
+                if(t.kind==Kind.Road&&(t.corridor==12||t.corridor==6)&&!Curves.Curved(t)&&!Curves.RoadOverlap(t,id,id,p))continue;
                 if(t.kind!=Kind.Empty&&!t.parcel.Active&&!p.Parent(t)&&restoring?.Contains(id)!=true)
                     return "Existing street or building";
                 if(Curves.OtherBend(map,id,p))return "Another curved street";
@@ -235,11 +269,11 @@ namespace Haven
                 if(!AutoSize&&Abs(next-edge)+.01f<span){
                     frontageStop=$"Need {span:0.#} m · {Abs(next-edge):0.#} m left on bend";break;
                 }
-                if(Abs(next-edge)<11){frontageStop="End of usable frontage";break;}
+                if(Abs(next-edge)<(MetreSize&&plan.kind==Kind.Homes?7.99f:11)){frontageStop="End of usable frontage";break;}
                 if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;
                 CurveParcel site=null;
                 int targetDepth=MetreSize?fixedMetres[tool].y*100:AutoSize?LotTarget(seed+j*71).y*1600:plan.Depth*1600;
-                for(float width=Abs(next-edge);width>=11&&site==null;width-=4){
+                for(float width=Abs(next-edge);width>=(MetreSize&&plan.kind==Kind.Homes?7.99f:11)&&site==null;width-=4){
                     next=edge+dir*width;
                     for(int depth=targetDepth;depth>=1200;depth-=200){
                     var candidate=run.Slice(tiles,edge,next,depth);
@@ -258,7 +292,16 @@ namespace Haven
                 price+=Catalog.Price(model);
                 edge=next;
             }
-            if(joined||!singleBend)unusedStreet+=RoundToInt(Max(0,(run.target-edge)*dir));
+            if(joined||!singleBend){
+                int left=RoundToInt(Max(0,(run.target-edge)*dir));
+                unusedStreet+=left;
+                if(left>0){
+                    var ring=run.Margin(edge,MetreSize?fixedMetres[tool].y:AutoSize?LotTarget(seed).y*Size:plan.Depth*Size);
+                    float area=0;
+                    for(int i=0;i<ring.Length;i++)area+=Vector3.Cross(ring[i]-ring[0],ring[(i+1)%ring.Length]-ring[0]).y;
+                    bendGaps.Add((ring,left,Abs(area)*.5f,frontageStop??"End of row"));
+                }
+            }
             if(joined)return;
             if(brush.Count==0)problem=frontageStop??"Try a longer street";
             else if(price>wallet.Money)problem="Insufficient funds";

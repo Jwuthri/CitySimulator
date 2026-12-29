@@ -10,7 +10,11 @@ namespace Haven
         IEnumerator CityLifeFlight(Func<string,IEnumerator> photo)
         {
             void Check(bool ok,string detail){
-                if(!ok)throw new InvalidOperationException("City life check failed: "+detail);
+                if(ok)return;
+                // An exception stops the coroutine before Capture can quit.
+                Debug.LogError("City life check failed: "+detail);
+                Application.Quit(1);
+                throw new InvalidOperationException(detail);
             }
             rate=0;localTime=8.5f;
             Open(Panel.People);
@@ -84,15 +88,16 @@ namespace Haven
             focus=goal=Grid.Pos(55,55);distance=goalDistance=174;PlaceCamera();
             var line=buses.Lines[0];int n=line.stops.Length;
             yield return photo("Local");
-            yield return Press(W-121,298);
+            yield return Press(W-210,297);
             Check(busSettings,"service tab");
             yield return Press(W-150,344);
             Check(line.Express && line.stops.Length<n,"express button");
             yield return Press(W-150,384);
             Check(line.frequency==1,"frequency button");
             yield return photo("Express");
-            yield return Press(W-275,298);
-            yield return Press(W-290,440);
+            yield return Press(W-301,297);
+            Check(!busSettings,"live tab");
+            yield return Press(W-96,297);
             Check(timetableLine==busIndex && line.pattern.ScheduledRuns>0,"departure board");
             yield return photo("Timetable");
             timetableLine=-1;

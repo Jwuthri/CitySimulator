@@ -51,7 +51,7 @@ namespace Haven
         static readonly int[] LaneTones={0,0x4a6065,0x304250,0x304250,0x187362,0x4c5d73,0x466641};
         void LaneEditor(float x,float y){
             if(LotTab(R(x,y+89,86,31),"‹  Presets",false)){editLanes=copyLanes=false;Preview();return;}
-            Txt(R(x+89,y+89,137,31),draftWidth==12?"Local   /   12 m":draftWidth==20?"Boulevard   /   20 m":"Standard   /   16 m",13,Pearl,true,1);
+            Txt(R(x+89,y+89,137,31),draftWidth==6?"Walk   /   6 m":draftWidth==12?"Local   /   12 m":draftWidth==20?"Boulevard   /   20 m":"Standard   /   16 m",13,Pearl,true,1);
             if(LotTab(R(x+229,y+89,117,31),copyLanes?"Cancel copy":"Copy street",copyLanes,"Read the lanes of an existing street")){
                 if(tool!=1)PickTool(1);
                 copyLanes=!copyLanes;Preview();
@@ -83,10 +83,12 @@ namespace Haven
             if(LotTab(R(x,y+385,109,33),"Mirror",false,"Reverse the section and travel directions")){draftLanes=LaneLayout.Mirror(draftLanes);laneFocus=3-laneFocus;Preview();}
             if(LotTab(R(x+118,y+385,109,33),"Reset",false)){draftLanes=LaneLayout.Default;Preview();}
             if(LotTab(R(x+236,y+385,110,33),"Four lanes",false)){draftLanes=0x3322;Preview();}
-            for(int i=0;i<3;i++){
-                byte w=(byte)(i==0?12:i==1?0:20);
-                if(Button(R(x+117*i,y+425,112,32),i==0?"12 m Local":i==1?"16 m City":"20 m Transit",draftWidth==w)){
+            for(int i=0;i<4;i++){
+                byte w=(byte)(i==0?12:i==1?0:i==2?20:6);
+                if(Button(R(x+87*i,y+425,84,32),i==0?"12 m":i==1?"16 m":i==2?"20 m":"6 m Walk",draftWidth==w)){
+                    if(draftWidth==6)draftLanes=LaneLayout.Default;
                     draftWidth=w;
+                    if(w==6)draftLanes=0x1111;
                     if(w==12)draftLanes=LaneLayout.Default;
                     if(w==20&&draftLanes==LaneLayout.Default)draftLanes=0x3322;
                     Preview();

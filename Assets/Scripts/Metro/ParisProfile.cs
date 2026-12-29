@@ -203,7 +203,9 @@ namespace Haven
                     if(Option(0,153,"Ask for 5% off",HousingChoice.AskFive))return;
                     if(Option(161,155,"Ask for 12% off",HousingChoice.AskTwelve))return;
                 }else Txt(R(x,y,316,28),"Lease review in "+h.MonthsLeft+" months",14,Pearl);
-                y+=37;Option(0,316,"Buy   ·   "+Money(h.DownPayment)+" down",HousingChoice.Purchase);
+                var deal=g.DirectDeal(g.places[h.Home].key,g.people[n].identity,h);
+                y+=37;Option(0,316,deal.accepted.final>0?"Buy   ·   "+Money(deal.accepted.final/10)+" down":
+                    "Offer declined   ·   Ask "+Money(deal.ask),HousingChoice.Purchase);
             }
         }
     }

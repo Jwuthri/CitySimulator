@@ -66,8 +66,48 @@ namespace Haven
             Debug.Log($"Traffic red stop, restart, minimum queue spacing {minimum:F2}m, pedestrian clearance {closest:F2}m");
         }
 
+        // The starter bend passes two sides of a single street corner.
+        // Keep the same views across builds for visual regression checks.
+        IEnumerator BendSignals(){
+            var end=new WaitForEndOfFrame();
+            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            string dir=Path.GetFullPath(Path.Combine(Application.dataPath,"../../../SignalChecks"));
+            Directory.CreateDirectory(dir);
+            var net=traffic.Signals(FastRouteRevision);
+            var corner=Grid.Pos(37,54);
+            var target=corner+new Vector3(-6,0,-7);
+            int count=0;
+            for(int i=0;i<net.Arms.Count;i++){
+                var a=net.Arms[i];
+                if((a.center-target).sqrMagnitude>24*24)continue;
+                var foot=SignalArt.Post(net,i,out _);
+                Debug.Log($"Traffic bend {a.id%Grid.N},{a.id/Grid.N} arm {a.direction}   bar {a.center-a.approach*a.stop-corner}   post {foot-corner}");
+                count++;
+            }
+            Debug.Log($"Traffic bend approaches {count}");
+            if(count!=3)Debug.LogError("Traffic failed Port Azure bend approach count");
+            IEnumerator Shot(string name,float yaw,float pitch,float range){
+                angle=goalAngle=yaw;tilt=goalTilt=pitch;distance=goalDistance=range;
+                focus=goal=target;noticeEnd=0;PlaceCamera();
+                for(int f=0;f<64;f++)yield return end;
+                CaptureFrame(image);
+                File.WriteAllBytes(Path.Combine(dir,name+".png"),image.EncodeToPNG());
+            }
+            yield return Shot("Bend",168,49,42);
+            yield return Shot("Layout",180,78,64);
+            hideUI=true;
+            yield return Shot("Overview",153,62,75);
+            hideUI=false;
+            Destroy(image);
+            Debug.Log("Traffic finished");
+            Application.Quit();
+        }
+
         IEnumerator SignalFlight(){
             rate=0;
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bendSignals")>=0){
+                yield return BendSignals();yield break;
+            }
             WatchJunction();
             angle=goalAngle;tilt=goalTilt;distance=goalDistance;focus=goal;
             PlaceCamera();noticeEnd=0;

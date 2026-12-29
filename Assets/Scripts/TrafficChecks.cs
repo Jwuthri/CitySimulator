@@ -42,7 +42,25 @@ namespace Haven
             }
         }
 
+        static void SampleChecks(){
+            // Check endpoints, duplicate marks, out-of-range samples and
+            // reuse of a pedestrian pose across several identical substeps.
+            var route=new List<Vector3>{Vector3.zero,Vector3.right,Vector3.right,new Vector3(1,0,5)};
+            var lengths=new List<float>{0,1,1,6};
+            RoadMotion.VerifySampling=true;
+            try{
+                foreach(float d in new[]{-1f,0f,.75f,1f,1.01f,6f,7f})
+                    RoadMotion.Sample(route,lengths,d,out _,out _);
+                var pedestrian=new WalkSignals();
+                var clear=new TrafficProximity();
+                var goal=new StreetActor{RouteMeter=5,Speed=1};
+                for(int step=0;step<24;step++)
+                    pedestrian.Advance(goal,route,lengths,clear,step*.1f,.1f,step>0);
+            }finally{RoadMotion.VerifySampling=false;}
+        }
+
         public static void Run(){
+            SampleChecks();
             ParkingTurns();
             int i=0;
             while(i<Grid.Count && RoadQueues.Accident(i,17,70)==0)i++;
@@ -152,8 +170,59 @@ namespace Haven
             Check(Junction.Suggested(map,junction,mask)==0x55,"equal roads");
             map[junction+1].design=Catalog.Avenue;
             Check(Junction.Suggested(map,junction,mask)==0xee,"avenue priority");
+            CheckBend(map);
             CheckStreetRules();
             Debug.Log("Traffic checks passed");
+        }
+
+        // Three roads meet around a triangular island on Port Azure's west
+        // bend. There are three graph nodes, but only three inbound lanes.
+        static void CheckBend(Tile[] map){
+            int corner=Grid.Index(37,54),west=corner-1,south=corner-Grid.N;
+            map[corner].kind=map[corner+1].kind=map[west+Grid.N].kind=Kind.Road;
+            Curves.Seed(map);
+            var network=new JunctionNetwork(map);
+            int owner=network.Group(corner);
+            Check(owner!=0&&network.Group(west)==owner&&network.Group(south)==owner,"shared bend controller");
+            int count=0;
+            var path=new List<Vector3>();
+            var meters=new List<float>();
+            var marks=new List<StopMark>();
+            for(int i=0;i<network.Arms.Count;i++){
+                var arm=network.Arms[i];
+                if(arm.Controller!=owner)continue;
+                count++;
+                int q=arm.id==south?2:arm.id==west?0:1;
+                Check(arm.direction==q,"internal stop on bend");
+                int entry=Junction.Neighbour(arm.id,q);
+                var post=SignalArt.Post(network,i,out _);
+                float clearance=float.MaxValue;
+                path.Clear();meters.Clear();
+                void Lane(int tile,int from,int to){
+                    for(int j=path.Count==0?0:1;j<=24;j++){
+                        Curves.Sample(map,tile,from,to,j/24f,1.74f,out var p,out var forward);
+                        var midpoint=p-MappedStreets.Right(forward)*1.74f;
+                        clearance=Mathf.Min(clearance,Vector3.Distance(post,midpoint));
+                        int k=path.Count;
+                        meters.Add(k==0?0:meters[k-1]+Vector3.Distance(p,path[k-1]));
+                        path.Add(p);
+                    }
+                }
+                Lane(entry,q^2,q^2);
+                Lane(arm.id,q^2,arm.id==west?1:arm.id==corner?3:0);
+                if(arm.id==south)Lane(corner,0,1);
+                Check(clearance>arm.halfWidth+.22f,"mast in traffic lane");
+                network.Collect(path,meters,marks);
+                Check(marks.Count==1&&marks[0].arm==i,"missing or repeated stop on bend");
+                RoadMotion.Sample(path,meters,marks[0].distance,out var at,out var heading);
+                var stripe=arm.center-arm.approach*arm.stop+MappedStreets.Right(arm.approach)*1.74f;
+                Check(Vector3.Distance(at,stripe)<.18f&&Vector3.Dot(heading,arm.approach)>.97f,"bar off incoming lane");
+            }
+            Check(count==3,"expected three external signals");
+            map[corner].junction=Junction.AllStop;
+            network=new JunctionNetwork(map);
+            Check(network.Arms.FindAll(a=>a.id==corner&&a.sign==RoadSign.Stop).Count==3,"manual stop signs");
+            Debug.Log("Bend checks passed. Three external signals, clear curbs, one stop per route and manual signs.");
         }
 
         // Recreate two movements sharing the same green. A left-turning coach

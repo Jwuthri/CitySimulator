@@ -25,6 +25,16 @@ namespace Haven
         public int EmployerStart, EmployerCount;
         public int Jobs => Shops + Offices + Industry;
 
+        internal const int RotationDays=4;
+        internal void UtilitiesAt(int address,int day,out bool power,out bool water){
+            // Move each address through all 100 priority ranks. Hashing the
+            // date into the high bits left some blocks dry for months.
+            uint seed=math.hash(new uint2((uint)address,0u));
+            uint window=(uint)(day/RotationDays)%100;
+            power=(seed%100+37*window)%100<PowerCoverage;
+            water=((seed>>16)+43*window)%100<WaterCoverage;
+        }
+
         public int PowerCoverage => Generation == 0 ? 0 : Generation >= PowerLoad ? 100 : 100 * Generation / PowerLoad;
         public int WaterCoverage => Supply == 0 ? 0 : Supply >= WaterLoad ? 100 : 100 * Supply / WaterLoad;
 
@@ -35,7 +45,8 @@ namespace Haven
     {
         public NativeArray<Tile> Map;
         public NativeArray<int> Active, ActivePrefix, Counters, Stops, Roads, Buildings, Districts;
-        public int Supply, Generation;
+        public int Supply, Generation, Day;
+        internal const int RotatingOutages=8; // Counters[6] above the three policy bits.
         public NativeArray<ushort> Route;
         public bool Advance;
         public NativeArray<Site> Sites;
@@ -54,7 +65,9 @@ namespace Haven
         void UpdateNetworks(){
             if (!Advance) RebuildRoads();
             int policies = (TransitPass ? 1 : 0) | (Filters ? 2 : 0) | (Outreach ? 4 : 0);
-            bool rebuild = !Advance || Counters[3] != 0 || Counters[6] != policies;
+            int cached=Counters[6];
+            bool rebuild = !Advance || Counters[3] != 0 || (cached & ~RotatingOutages) != policies ||
+                (cached & RotatingOutages)!=0 && Day%Network.RotationDays==0;
             if (Advance)
             {
                 for (int j = 0; j < Counters[4]; j++)
@@ -99,6 +112,11 @@ namespace Haven
             for(int j=0;j<Counters[5];j++){
                 int id=Districts[j];
                 var district=Networks[id];
+                // Even a day when every home has utilities can be followed by
+                // a different outage pattern, including at civic buildings.
+                if(district.Generation>0 && district.Generation<district.PowerLoad ||
+                    district.Supply>0 && district.Supply<district.WaterLoad)
+                    Counters[6]|=RotatingOutages;
                 district.Demand=district.Measure(Rates);
                 Networks[id]=district;
             }
@@ -140,7 +158,7 @@ namespace Haven
                 }
                 if (!Map[i].mapped) Counters[7] = Counters[7] + Catalog.FullUpkeep(Map[i]);
                 oneWay |= Map[i].design == Catalog.OneWay;
-                pedestrian |= Map[i].design == Catalog.Pedestrian;
+                pedestrian |= Map[i].design == Catalog.Pedestrian || Map[i].submergedRoad;
                 Roads[tail] = i;
                 var s = Sites[i];
                 s.Rank = tail;
@@ -461,8 +479,12 @@ namespace Haven
                 if (g == 0) continue;
                 var net = Networks[g];
                 int radius = Catalog.Reach(Map[i], Outreach);
-                if (radius > 0 && (kind == Kind.Park || math.min(net.PowerCoverage, net.WaterCoverage) >= 60))
-                    Influence(i, kind, radius, 100);
+                if(radius<=0)continue;
+                if(kind!=Kind.Park){
+                    net.UtilitiesAt(i,Day,out bool power,out bool water);
+                    if(!power||!water)continue;
+                }
+                Influence(i,kind,radius,100);
             }
 
             RouteTrips(Kind.Shops, 2);

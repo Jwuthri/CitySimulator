@@ -17,6 +17,7 @@ namespace Haven
             citySim.Refresh();
             using var tickets=new Passengers(citySim,bus,tube,regional);
             tickets.Plan(1);
+            tickets.VerifyDelayedCoach();
             int roundTrips=0;
             for(int i=0;citySim.TryScheduled(i,out var c,out _);i++){
                 if(c.LegCount!=3)continue;

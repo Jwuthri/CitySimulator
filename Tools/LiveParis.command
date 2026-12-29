@@ -8,6 +8,7 @@ if [[ "${1:-}" == "--refresh-transit" ]]; then
         python=Build/ParisImport/env/bin/python
     fi
     "$python" Tools/Maps/live_transit.py
+    "$python" Tools/Maps/live_trains.py
     ./Tools/mac.sh build
 elif [[ ! -x Build/Fusion-Master/Tidehaven.app/Contents/MacOS/Tidehaven ]]; then
     ./Tools/mac.sh build

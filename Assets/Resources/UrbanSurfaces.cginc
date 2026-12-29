@@ -121,7 +121,8 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
     // Intersect the view through the pane with a recessed room. Side
     // walls, ceiling and floor occlude the back wall at oblique angles.
     float2 slope=-shift/max(.16,dot(v,n));
-    float2 hit=(step(0,slope)-uv)/(slope+float2(.00001,.00001));
+    // Parallel rays reach the back wall instead of hitting the opposite side.
+    float2 hit=lerp(uv,1-uv,step(0,slope))/max(abs(slope),.0001);
     float depth=min(.88,min(hit.x,hit.y));
     float2 back=uv+slope*depth;
     half3 plaster=lerp(half3(.38,.34,.30),half3(.24,.31,.34),variant);
@@ -135,6 +136,32 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
         inside*=1-.55h*max(picture,furniture);
     }
     inside*=.52h+.48h*depth;
+    // Furnishings sit on separate depth planes. Reuse pane derivatives
+    // so fine lines fade before they alias at a distance.
+    UNITY_BRANCH if(fine>.18h && depth>.24 && max(pixel.x,pixel.y)<.075h){
+        half aaRoom=max(.012h,max(pixel.x,pixel.y));
+        half2 q=uv+slope*.24;
+        half side=frac(variant*17.7h);
+        if(door){
+            half shelf=1-smoothstep(.035h,.035h+aaRoom*4,abs(frac(q.y*4)-.5h));
+            half2 goods=frac(q*half2(8,4));
+            half jars=step(.18h,goods.x)*step(goods.x,.82h)*step(.53h,goods.y)*step(goods.y,.87h);
+            inside=lerp(inside,lerp(half3(.48,.21,.10),half3(.14,.33,.28),side),jars*.78h);
+            inside*=1-.57h*shelf;
+        }else{
+            half x=lerp(.18h,.82h,step(.5h,side));
+            half2 delta=abs(q-half2(x,.41h));
+            half shade=1-smoothstep(.078h,.078h+aaRoom,max(delta.x+(q.y-.41h)*.28h,delta.y*1.4h));
+            half stem=step(q.y,.38h)*(1-smoothstep(.009h,.009h+aaRoom,delta.x));
+            half2 sofa=abs(q-half2(1-x*.76h,.04h));
+            half seat=1-smoothstep(.165h,.165h+aaRoom,max(sofa.x*.46h,sofa.y));
+            inside=lerp(inside,lerp(half3(.12,.19,.18),half3(.39,.22,.14),side),seat);
+            half lamp=step(.37h,frac(variant*7.13h+.21h));
+            inside=lerp(inside,half3(.47,.36,.22),stem*lamp*.88h);
+            inside+=half3(.79,.49,.21)*shade*lamp*(.19h+saturate(glow*2.4h));
+            glow*=1-.64h*seat-.35h*stem*lamp;
+        }
+    }
     if(door){
         // Backlit vestibule, dark floor and warm timber columns behind glass.
         half light=smoothstep(.06h,.36h,room.y)*(.56h+.44h*room.y);

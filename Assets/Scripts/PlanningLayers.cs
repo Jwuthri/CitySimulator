@@ -14,7 +14,7 @@ namespace Haven
         bool contextVisible=true;
         Layer zoneContext=Layer.Zones;
         Layer SuggestedLayer(){
-            if(!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0||PlacingItem||GroundBrush||tracingPark||sculpt)return Layer.Natural;
+            if(reviewingRow||!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0||PlacingItem||GroundBrush||tracingPark||sculpt||pathMode)return Layer.Natural;
             if(tool==1||tool==CurveTool||tool==12)return Layer.Traffic;
             if(Zoned((Kind)tool))return zoneContext;
             if(Catalog.Response((Kind)tool))return Layer.Waste+((Kind)tool-Kind.Waste);

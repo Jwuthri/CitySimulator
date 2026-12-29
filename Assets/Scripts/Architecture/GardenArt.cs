@@ -51,6 +51,11 @@ namespace Haven
                     if(key==P.Gate){
                         var edge=P.Dir(plan.Edge(i));
                         var side=new Vector3(edge.z,0,-edge.x);
+                        if(plan.Closed(i)){
+                            var bar=p+edge*1.72f+Vector3.up*.55f;
+                            g.Box(bar,V(3.42f,.96f,.14f),Pine,plan.Edge(i)*90);
+                            g.Beam(bar+side*1.56f+Vector3.up*.5f,bar-side*1.56f+Vector3.up*.5f,.08f,C(0xdf8757));
+                        }
                         for(int s=-1;s<=1;s+=2){
                             var pole=p+edge*1.72f+side*(s*1.72f);
                             g.Box(pole+Vector3.up*.53f,V(.27f,1.06f,.27f),Pine);

@@ -11,7 +11,7 @@ SubShader {
     sampler2D _MainTex;
     UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     float4 _MainTex_TexelSize;
-    float _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan;
+    float _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
     float z(float2 uv) { return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture,uv)); }
     float occ(float d,float a,float b,float rad)
     {
@@ -77,6 +77,9 @@ SubShader {
         col=(col-.43h)*1.04h+.43h;
         half3 curve=col*(1-col)*(col-.49h);
         col+=natural*(curve*.57h+lerp(half3(.002,.009,.022),half3(.022,.009,-.009),y));
+        // Lift shaded midtones on approach without clipping lamps or pale stone.
+        half exposure=_StreetExposure*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
+        col+=exposure*saturate(col)*(1-saturate(col));
         col*=1-.206*dot(p,p);
         return half4(col,1);
     }

@@ -59,7 +59,7 @@ namespace Haven
         }
         void UndoRail(Edit edit)
         {
-            wallet.Money+=edit.price;rail.Restore(edit.railBefore);
+            wallet.ApplyCash(edit.price);rail.Restore(edit.railBefore);
             InvalidateDailyRoutes();sim.Refresh();view.Changed();RefreshMap();
             railStation=0;
             Notify("Rail change undone");

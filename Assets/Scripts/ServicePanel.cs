@@ -20,7 +20,7 @@ namespace Haven
         bool fromSummary;
         int detail=-1,sourceLot=-1,serviceRevision=-1;
         bool showLotStats,settingBudget;
-        int proposedFunding;
+        int proposedFunding,pupilId=-1;
         Layer priorLayer;
         static bool Covered(Tile t,int n)=>n switch{
             0=>t.connected,1=>t.power,2=>t.water,3=>t.park,4=>t.education,5=>t.health,_=>false
@@ -38,7 +38,7 @@ namespace Haven
                 fromSummary=profile==ProfilePage.Summary;
                 priorLayer=layer;
             }
-            layer=Coverage[index];detail=index;
+            layer=Coverage[index];detail=index;pupilId=-1;providerPage=0;
             serviceRevision=-1;
             ReadSource();
             RefreshMap();
@@ -49,7 +49,7 @@ namespace Haven
         {
             if(serviceRevision==sim.Revision)return;
             sourceLot=detail<6?sim.Provider(selected,ServiceKinds[detail]):-1;
-            serviceRevision=sim.Revision;
+            AssignProvider();serviceRevision=sim.Revision;
         }
 
         void FrameService()
@@ -84,7 +84,15 @@ namespace Haven
                 Fill(R(x-50,cy-14,100,28),Ink,9);
                 Txt(R(x-50,cy-14,100,28),label,13,color,true,1);
             }
-            if(sourceLot>=0&&sourceLot!=selected)Mark(sourceLot,LocalViews[detail],Gold);
+            if(assigned&&sourceLot>=0&&sourceLot!=selected){
+                var a=Footprint.At(selected,tiles[selected]).Center+Vector3.up*(view.heights[selected]+.6f);
+                var b=Footprint.At(sourceLot,tiles[sourceLot]).Center+Vector3.up*(view.heights[sourceLot]+.6f);
+                if(cam.WorldToScreenPoint(a).z>0&&cam.WorldToScreenPoint(b).z>0){
+                    DesignLine(Project(a),Project(b),5,Ink);DesignLine(Project(a),Project(b),2,Mint);
+                }
+            }
+            if(detail==1||detail==2){foreach(int id in providers)if(id!=selected)Mark(id,"+"+Catalog.Supply(tiles[id]),Gold);}
+            else if(sourceLot>=0&&sourceLot!=selected)Mark(sourceLot,assigned?"Assigned":LocalViews[detail],Gold);
             Mark(selected,"This lot",Mint);
         }
 
@@ -169,14 +177,20 @@ namespace Haven
                 summary=capacity+" of "+Catalog.Rooms(t)+" rooms staffed   ·   "+waiting+" waiting";
             }else if(park){
                 label="Park reach";
-                served=t.connected?Catalog.Radius(t):0;capacity=Catalog.Radius(full);
-                summary="Coverage in tiles at the current budget";
+                served=t.connected?Catalog.Reach(t,false):0;capacity=Catalog.Radius(full);
+                summary=t.gardenShut?"No public entrance connected":"Coverage in tiles at the current budget";
             }else{
                 label="Network load";
                 sim.CapacityAt(selected,t.kind,out served,out capacity);
                 summary="This plant supplies "+Catalog.Supply(t).ToString("N0")+" units";
             }
             if(response && t.jobs==0)summary="Awaiting staff   ·   Check hiring and vacancies";
+            if(t.kind==Kind.Waste)PickupReport(selected);
+            if(school&&t.design!=5){
+                LotCard(R(22,555,354,88));
+                Txt(R(39,563,321,21),Catalog.Independent(t)?"Tuition paid by middle & high income families":"Public funding   ·   All income levels",13,Pearl);
+                if(Button(R(39,592,320,34),Catalog.Independent(t)?"Make public":"Switch to private tuition")){EditSchool(selected,true);return;}
+            }
             if(school||clinic){
                 CapacityOptions(t,served,school?report.TurnedAway:queue,capacity);
                 if(selected<0)return;
@@ -202,7 +216,7 @@ namespace Haven
 
             // Preview the cap while dragging. Changing jobs is a single edit on release.
             var track=R(x,y+162,306,28);
-            if(Action(track,"Cutting funded posts releases staff. Zero closes the service."))settingBudget=true;
+            if(!Catalog.Independent(t)&&Action(track,"Cutting funded posts releases staff. Zero closes the service."))settingBudget=true;
             if(settingBudget){
                 if(Input.GetMouseButton(0)||Event.current.type==EventType.Used)
                     proposedFunding=10*RoundToInt(10*Clamp01((mouseUI.x-x-7)/292));
@@ -226,9 +240,9 @@ namespace Haven
                 ListOccupants(true);hiring=vacancies;return;
             }
             Txt(R(x,y+134,150,29),Catalog.StaffLimited(t)?"Staff budget":"Operating budget",15,White,true);
-            Txt(R(x+128,y+134,178,29),plan.departmentCut>0?$"{100-plan.serviceCut}% local · {100-plan.departmentCut}% cap":funding+"%",14,Mint,true,2);
+            Txt(R(x+128,y+134,178,29),Catalog.Independent(plan)?"Tuition funded":plan.departmentCut>0?$"{100-plan.serviceCut}% local · {100-plan.departmentCut}% cap":funding+"%",14,Mint,true,2);
             Fill(R(x+7,y+173,292,6),Soft,3);
-            float portion=(100-plan.serviceCut)*2.92f;
+            float portion=(Catalog.Independent(plan)?100:100-plan.serviceCut)*2.92f;
             if(portion>0)Fill(R(x+7,y+173,portion,6),Muted,3);
             if(funding>0)Fill(R(x+7,y+173,funding*2.92f,6),Mint,3);
             Fill(R(x+portion,y+168,15,16),White,8);
@@ -241,8 +255,9 @@ namespace Haven
             Fill(R(x,y+226,306,1),Line);
 
             if(t.garden!=0&&Gardens.For(tiles).Get(t.garden) is GardenPlan design){
-                Txt(R(x,y+237,306,24),"Design score   "+design.score+"/100      ·      "+design.seats+" seating areas",14,White,true);
+                Txt(R(x,y+237,306,24),"Design score   "+design.score+"    ·    Benefit   "+t.gardenScore+" / 100",14,White,true);
                 Txt(R(x,y+270,306,39),design.paths+" path cells     ·     "+design.gates+" gates     ·     "+design.trees+" trees",14,Muted);
+                GardenReport(x,y,design);
             }else{
             var next=full;
             bool max=t.quality>=3;
@@ -286,7 +301,7 @@ namespace Haven
 
         void LocalSheet(float x,float y)
         {
-            ReadSource();
+            ReadSource();ProviderPanel();if(detail<0)return;
             var t=tiles[selected];
             Card(R(x,y,351,551));
             Icon(detail<6?(int)ServiceKinds[detail]:21,x+32,y+32,24,Mint);
@@ -301,11 +316,11 @@ namespace Haven
             Pair("Selected lot",Location(selected),Mint);
             float start=y;
             if(detail<6){
-                bool served=Covered(t,detail);
+                bool served=detail==4&&servicePerson.Id>0?assigned:Covered(t,detail);
                 bool utility=detail==1||detail==2;
                 var kind=ServiceKinds[detail];
                 Pair("Coverage",served?"Connected":"No coverage",served?Mint:Gold);
-                Pair(detail==0?"Street access":utility?"Nearest supplier":"Facility",sourceLot>=0?Location(sourceLot):served?(utility?"Regional grid":"Area coverage"):"None",Gold);
+                Pair(detail==0?"Street access":utility?"Nearest plant":assigned?"Assigned to":detail==4&&servicePerson.Id>0?"School place":"Catchment",sourceLot>=0?Location(sourceLot):served?(utility?"Regional grid":"Area coverage"):"None",Gold);
                 if(utility){
                     sim.CapacityAt(selected,kind,out int used,out int supply);
                     Pair("Network load",used.ToString("N0")+" / "+supply.ToString("N0"),used>supply?Gold:Mint);
@@ -317,7 +332,7 @@ namespace Haven
                         Pair("Service radius",sourceLot>=0?Catalog.Reach(tiles[sourceLot],wallet.Outreach)*Size+" m":"—");
                     }
                 }
-                string info=!served?FixService[detail]:detail==0?"Green streets have lighter traffic.":utility?"Suppliers share the same network.":"Green lots have access to this service.";
+                string info=assigned?servicePerson.Name+"   ·   Assigned":!served?FixService[detail]:detail==0?"Green streets have lighter traffic.":utility?"Suppliers share the same network.":"Green lots have access to this service.";
                 Txt(R(x,y+5,306,30),info,14,served?Muted:Gold);
             }else{
                 Pair("Use",t.kind==Kind.Empty?"Unoccupied":Names[(int)t.kind]);

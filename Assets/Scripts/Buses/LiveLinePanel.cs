@@ -85,7 +85,9 @@ namespace Haven
         void StopTimetable(float x,float y,BusLine line){
             var service=line.pattern;
             int n=line.stops.Length;
-            if(Button(R(x,y,306,34),"‹   Back to line "+(busIndex+1))){timetableLine=-1;return;}
+            if(LotTab(R(x,y,86,34),"Live")){timetableLine=-1;busSettings=false;return;}
+            if(LotTab(R(x+88,y,110,34),"Service")){timetableLine=-1;busSettings=true;return;}
+            LotTab(R(x+200,y,106,34),"Timetable",true);
             y+=44;
             int stop=Mathf.Clamp(timetableStop,0,n-1);
             if(Button(R(x,y,42,34),"‹"))stop=(stop+n-1)%n;
@@ -158,10 +160,11 @@ namespace Haven
             y+=58;
             bool settings=busSettings||!l.Active;
             if(l.Active){
-                if(HudLink(R(x,y,153,36),"Live",settings?Muted:Mint))busSettings=false;
-                if(HudLink(R(x+153,y,153,36),"Service",settings?Mint:Muted))busSettings=true;
-                Fill(R(x,y+36,306,1),Line);
-                Fill(R(x+(settings?153:0),y+35,153,2),Mint);
+                if(LotTab(R(x,y,86,36),"Live",!settings,"See buses and riders"))busSettings=false;
+                if(LotTab(R(x+88,y,110,36),"Service",settings,"Edit stops, fares and frequency"))busSettings=true;
+                if(l.pattern!=null&&LotTab(R(x+200,y,106,36),"Timetable",false,"Departures by stop")){
+                    timetableLine=busIndex;timetableStop=0;return;
+                }
             }
             y+=44;
             if(settings){BusServicePanel(x,y,l);return;}

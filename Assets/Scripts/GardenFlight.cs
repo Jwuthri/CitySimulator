@@ -7,12 +7,59 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
+        IEnumerator BranchRecoveryFlight(Func<string,IEnumerator> photo,Action<bool,string> Check){
+            OpenBranches();yield return photo("SaveBranches");
+            Check(panel==Panel.Branches&&slot!=null&&slot.version>0&&BranchTitle("Park study")&&!BranchTitle("../outside"),"branch previews");
+            Check(BranchFile("Park")!=FileName()&&BranchFile("Park",true)!=FileName(true),"separate branch paths");
+            string baseSave=FileName();
+            branchDraft="Park "+Guid.NewGuid().ToString("N").Substring(0,8);
+            string scratchBranch=BranchFile(branchDraft);
+            NewBranch();
+            Check(branch==branchDraft&&FileName()==scratchBranch&&System.IO.File.Exists(baseSave)&&
+                ReadSave(scratchBranch).state.Money==wallet.Money,"create and reload separate save");
+            if(diagnostic&&branch==branchDraft){
+                string key=branch,auto=BranchFile(key,true);
+                branch="";
+                try{
+                    System.IO.File.Move(scratchBranch,scratchBranch+".bak");
+                    OpenBranches();
+                    Check(branches.Contains(key),"discover a branch with only its backup");
+                    var recovered=ReadSlot(false,null,out bool backup,out _,key);
+                    Check(backup&&recovered.state.Money==wallet.Money,"recover missing branch primary");
+                    WriteSave(scratchBranch,new Snapshot{version=999,state=new CityState(),tiles=Array.Empty<Tile>()});
+                    recovered=ReadSlot(false,null,out backup,out _,key);
+                    Check(backup&&recovered.state.Money==wallet.Money,"recover unreadable branch primary");
+                    WriteSave(scratchBranch,SnapshotNow());
+                    Check(ReadSave(scratchBranch+".bak").state.Money==wallet.Money,
+                        "saving after recovery preserves the good backup");
+                    System.IO.File.Delete(scratchBranch);
+                    System.IO.File.Move(scratchBranch+".bak",auto+".bak");
+                    OpenBranches();
+                    Check(branches.FindAll(k=>k==key).Count==1,"discover autosave-only branch once");
+                    SelectBranch(branches.IndexOf(key));
+                    recovered=ReadSlot(branchAuto,null,out backup,out bool automatic,key);
+                    Check(automatic&&backup&&recovered.state.Money==wallet.Money&&FileName()==baseSave,
+                        "read named autosave backup without switching active save");
+                }finally{
+                    foreach(string file in new[]{scratchBranch,auto})
+                        foreach(string suffix in new[]{"",".preview",".bak",".tmp"})System.IO.File.Delete(file+suffix);
+                }
+            }
+            Close();
+        }
+
         IEnumerator GardenFlight(Func<string,IEnumerator> photo){
             void Check(bool ok,string label){
                 if(ok)Debug.Log("Garden passed "+label);
                 else Debug.LogError("Garden failed "+label);
             }
             PickTool(0);SetSpeed(0);cycle=false;clock=12;noticeEnd=0;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-branchQA")>=0){
+                Save();FinishSave();
+                yield return BranchRecoveryFlight(photo,Check);
+                Debug.Log("Branch recovery finished");
+                yield break;
+            }
             int money=wallet.Money;
             PickTool(5);yield return Press(299,128);
             Check(designGarden,"parks palette");
@@ -114,8 +161,8 @@ namespace Haven
             // Exercise the production selectors at both distances instead
             // of merely checking a list of strings against the archive.
             var families=new System.Collections.Generic.HashSet<string>();
-            void Family(Kind kind,int design,int floors,int tier=0){
-                var t=new Tile{kind=kind,design=(byte)design,level=2,income=(byte)tier,decks=1};
+            void Family(Kind kind,int design,int floors,int tier=0,bool independent=false){
+                var t=new Tile{kind=kind,design=(byte)design,level=2,income=(byte)tier,decks=1,privateSchool=independent};
                 for(int seed=1;seed<=160;seed++){
                     var lot=new Lot(geo,seed,2,design,tier);
                     string candidate=lot.KitName(t,floors);
@@ -138,6 +185,7 @@ namespace Haven
             }
             Family(Kind.Shops,1,3);Family(Kind.Offices,2,10);Family(Kind.Industry,1,3);
             foreach(int design in new[]{1,2,5})Family(Kind.School,design,2);
+            foreach(int design in new[]{1,2})Family(Kind.School,design,2,independent:true);
             Family(Kind.Clinic,1,3);Family(Kind.Water,1,1);Family(Kind.Power,5,2);
             Family(Kind.Police,1,2);Family(Kind.Waste,2,1);Family(Kind.Waste,4,1);Family(Kind.Parking,3,1);
             Check(families.Count==39,"building families "+families.Count);
@@ -190,20 +238,7 @@ namespace Haven
                 Check(tiles[node].noTurns==0,"restore turns");
                 editTurns=false;Close();
             }
-            OpenBranches();yield return photo("SaveBranches");
-            Check(panel==Panel.Branches&&slot!=null&&slot.version>0&&BranchTitle("Park study")&&!BranchTitle("../outside"),"branch previews");
-            Check(BranchFile("Park")!=FileName()&&BranchFile("Park",true)!=FileName(true),"separate branch paths");
-            string baseSave=FileName();
-            branchDraft="Park "+Guid.NewGuid().ToString("N").Substring(0,8);
-            string scratchBranch=BranchFile(branchDraft);
-            NewBranch();
-            Check(branch==branchDraft&&FileName()==scratchBranch&&System.IO.File.Exists(baseSave)&&
-                ReadSave(scratchBranch).state.Money==wallet.Money,"create and reload separate save");
-            if(diagnostic&&branch==branchDraft){
-                branch="";
-                System.IO.File.Delete(scratchBranch);System.IO.File.Delete(scratchBranch+".preview");
-            }
-            Close();
+            yield return BranchRecoveryFlight(photo,Check);
             long waiting=sim.Pipeline.backlog;
             for(int j=0;j<31;j++){sim.Step();if(j%5==4)yield return null;}
             Check(sim.Pipeline.backlog>waiting,"unserved waste carries forward");

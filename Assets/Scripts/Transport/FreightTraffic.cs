@@ -5,11 +5,14 @@ using static UnityEngine.Mathf;
 
 namespace Haven
 {
+    public sealed partial class CitySim {
+        internal int LoadingPoint(int front,out int steps)=>Journey.Loading(front,sites,map,size,out steps);
+    }
     public sealed partial class Mayor
     {
         bool BuildFreightRoute(int factory,int shop,List<Vector3> path)
         {
-            int a=AccessStreet(factory),b=AccessStreet(shop);
+            int a=AccessStreet(factory),b=sim.LoadingPoint(AccessStreet(shop),out _);
             return a>=0 && b>=0 && a!=b && RoadLeg(path,a,b,true) && path.Count>1;
         }
 

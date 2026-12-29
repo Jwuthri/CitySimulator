@@ -27,7 +27,7 @@ namespace Haven
             foreach(var site in traffic.Parking.facilities)
                 foreach(var stay in site.stays)
                     if(stay.arrival>=wallet.parkingThrough && stay.arrival<end)paid+=site.fee;
-            wallet.Money+=paid;wallet.parkingIncome+=paid;
+            wallet.parkingIncome+=wallet.ApplyCash(paid);
             wallet.parkingThrough=end;
         }
 

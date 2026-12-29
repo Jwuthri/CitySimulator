@@ -186,6 +186,18 @@ namespace Haven
                     closed.service==150 && settled.ReserveMovement==0 &&
                     monthEnd.EmergencyLoan==(reserve>0?0:10000),"Month-end emergency funding recorded in wrong month");
             }
+            // A parcel sale posts outside the daily operating settlement.
+            // It must still credit the reserve when cash reaches its limit.
+            var lots=new Tile[256];
+            lots[87]=new Tile{kind=Kind.Homes,mapped=true,level=1};
+            var sale=new BlockSale{kind=Kind.Homes,lots=new[]{87},fees=new[]{100}};
+            using(var rich=new CitySim(lots,16,new CityState{Money=int.MaxValue-10,rows=new[]{sale}})){
+                rich.Step();
+                var s=rich.State;
+                Check(s.saleCash==100 && s.rows[0].now.receipts==100 && s.Reserve>=90 &&
+                    (long)s.Money+s.Reserve==int.MaxValue+90L+s.SettledOperating && !s.Insolvent,
+                    "Direct payment lost at cash limit");
+            }
             var legacy=JsonUtility.FromJson<CityState>("{\"Money\":12345,\"Tax\":13}");
             Check(legacy.Rates.Total==9*26 && legacy.Debt==0 && legacy.Money==12345,"Pre-loan city");
             using var sim=new CitySim(new Tile[256],16,CityState.Founded());

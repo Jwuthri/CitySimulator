@@ -144,8 +144,8 @@ namespace Haven
             Row(245,"Loan interest",-state.Interest);
             Row(275,"Principal repayment",-state.Principal);
             Fill(R(b,y+314,337,1),Line);
-            if(Button(R(b,y+319,159,28),"Trends & reserves"))showAccounts=true;
-            if(Button(R(b+164,y+319,173,28),"Departments   ›"))showDepartments=true;
+            if(DesignButton(R(b,y+319,159,28),"Trends & reserves","Review receipts, costs and savings"))showAccounts=true;
+            if(DesignButton(R(b+164,y+319,173,28),"Departments","Set service budgets"))showDepartments=true;
             Row(349,"Event tickets this month",state.gateReceipts);
             Fill(R(b,y+379,337,1),Line);
             void Policy(int top,string name,string desc,int cost,ref bool funded){

@@ -51,7 +51,7 @@ namespace Haven
                         var at=a+d*(da/(da-db))-arm.center;
                         float along=-Vector3.Dot(at,arm.approach);
                         if(Abs(at.y)>.65f||along<1.2f||along>arm.stop+4)continue;
-                        float score=Abs(along-(arm.stop-1.38f));
+                        float score=Abs(along-(arm.stop-Junction.CrossingInset));
                         if(score<best){pick=k;best=score;sign=Sign(db-da);}
                     }
                     if(pick<0)continue;
@@ -63,7 +63,7 @@ namespace Haven
                     while(left>first&&Offset(left)>-width)left--;
                     while(rightIndex<last&&Offset(rightIndex)<width)rightIndex++;
                     if(Offset(left)>-signal.halfWidth||Offset(rightIndex)<signal.halfWidth)continue;
-                    var middle=signal.center-signal.approach*(signal.stop-1.38f);
+                    var middle=signal.center-signal.approach*(signal.stop-Junction.CrossingInset);
                     var from=middle-side*width;var to=middle+side*width;
                     from.y=path[left].y;to.y=path[rightIndex].y;
                     if(signal.mapped||!field.Check(path[left],from)||!field.Check(from,to)||!field.Check(to,path[rightIndex])){
@@ -104,7 +104,7 @@ namespace Haven
             stamp=frame;lastGoal=goal.RouteMeter;
         }
 
-        internal void Advance(in StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt){
+        internal void Advance(in StreetActor goal,List<Vector3> path,List<float> meters,TrafficProximity index,float seconds,float dt,bool sameFrame=false){
             // A new local journey can first be sampled halfway into a
             // blocked crossing. Join the queue on the near side instead.
             if(initial){
@@ -136,7 +136,18 @@ namespace Haven
                 }
             }
             // Use the exact pose checked for clearance, including its heading.
-            RoadMotion.Sample(path,meters,before,out var position,out var heading);
+            // The route is immutable during this frame's substeps. The last
+            // accepted pose is exactly the start of the next clearance test.
+            var position=pose.Position;var heading=pose.Forward;
+            if(!sameFrame||RoadMotion.ReferenceSampling||RoadMotion.VerifySampling){
+                RoadMotion.Sample(path,meters,before,out var p,out var f);
+                if(sameFrame&&RoadMotion.VerifySampling){
+                    RoadMotion.WalkChecks++;
+                    if(!p.Equals(position)||!f.Equals(heading))
+                        throw new System.InvalidOperationException("Pedestrian pose mismatch");
+                }
+                position=p;heading=f;
+            }
             if(target>before){
                 RoadMotion.Sample(path,meters,target,out var there,out var forward);
                 if(index.FootClearance(position,there,dt)){
@@ -148,6 +159,13 @@ namespace Haven
             if(progress>.01f&&progress<meters[meters.Count-1]-.02f)pose.ResumeMinute=0;
             pose.Speed=dt>0?(progress-before)/dt:0;
             pose.Position=position;pose.Forward=heading;
+            if(pose.Bicycle&&pose.Speed>.5f){
+                float reach=Clamp(pose.Speed*.38f,.65f,2.5f);
+                RoadMotion.Sample(path,meters,Max(0,progress-reach),out _,out var behind);
+                RoadMotion.Sample(path,meters,Min(meters[meters.Count-1],progress+reach),out _,out var ahead);
+                float curvature=Vector3.Cross(behind,ahead).y/(2*reach);
+                pose.Lean=Clamp(Atan(curvature*pose.Speed*pose.Speed/9.81f),-.29f,.29f);
+            }
             pose.Tile=MappedStreets.TileAt(pose.Position);
         }
     }

@@ -8,9 +8,9 @@ namespace Haven
         public static float Radius(int model)=>radii[model];
         // Route progress is signed during manoeuvres. A stopped vehicle
         // retains its wheel angle, independent of simulation and frame rates.
-        public static Vector4 State(int model,float meters,bool braking){
+        public static Vector4 State(int model,float meters,bool braking,float steer=0){
             float angle=meters/radii[model];
-            return new Vector4(Mathf.Cos(angle),Mathf.Sin(angle),braking?1:0,-1);
+            return new Vector4(Mathf.Cos(angle),Mathf.Sin(angle),braking?1:0,steer-1);
         }
     }
 }

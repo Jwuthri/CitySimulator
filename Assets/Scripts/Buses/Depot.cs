@@ -11,7 +11,6 @@ namespace Haven
     public sealed partial class BusNetwork
     {
         public int DepotCapacity { get; private set; }
-        int spareCoaches;
         internal bool YardAccess(int street){
             if(!ValidRoad(street)||tiles[street].roundabout)return false;
             for(int dir=0;dir<4;dir++){
@@ -20,12 +19,12 @@ namespace Haven
             }
             return false;
         }
-        internal bool AccessibleDepot(int id){
-            if(tiles[id].parcel.Active)return YardAccess(tiles[id].parcel.street);
-            var box=Footprint.At(id,tiles[id]);
-            for(int side=0;side<4;side++)if(Deck.Front(tiles,box,side*90)>=0)return true;
-            return false;
+        internal int DepotGate(int id,Tile t){
+            int gate=t.parcel.Active?t.parcel.street:
+                Deck.Front(tiles,Footprint.At(id,t),HarborView.SiteFacing(tiles,id,t));
+            return YardAccess(gate)?gate:-1;
         }
+        internal bool AccessibleDepot(int id)=>DepotGate(id,tiles[id])>=0;
     }
     internal readonly partial struct Lot
     {
@@ -85,7 +84,7 @@ namespace Haven
                 Stat("Construction",Money(Catalog.Price(t)),Gold);
                 Txt(R(x,y+7,355,30),"Place next to a road, then inspect to assign buses.",14,White,true);
             }else{
-                if(Event.current.type==EventType.Repaint&&buses.yardRoutes.TryGetValue(id,out var path)){
+                if(t.parcel.Active&&Event.current.type==EventType.Repaint&&buses.yardRoutes.TryGetValue(id,out var path)){
                     var yard=new DepotYard(t);
                     var gate=t.parcel.Center+Quaternion.Euler(0,t.parcel.yaw,0)*new Vector3(yard.gate,0,-t.parcel.Depth*.5f+6);
                     var last=cam.WorldToScreenPoint(gate);
@@ -97,12 +96,12 @@ namespace Haven
                     }
                 }
                 bool linked=buses.AccessibleDepot(id);
-                Stat("Street access",linked?t.parcel.Active?$"{buses.AssignedAt(id)} dispatched":"Connected":"Missing",linked?Mint:Rose);
+                Stat("Street access",linked?$"{buses.AssignedAt(id)} dispatched":"Missing",linked?Mint:Rose);
                 if(Button(R(x,y+6,354,37),wallet.MunicipalFleet?"Municipal fleet   ·   Switch to contracted":"Contracted fleet   ·   Use depots",wallet.MunicipalFleet)){
                     wallet.MunicipalFleet=!wallet.MunicipalFleet;
                     buses.Refresh();InvalidateDailyRoutes();sim.Refresh();traffic.Refresh();RefreshMap();
                 }
-                Txt(R(x,y+46,354,24),"One contracted bus per line. Surveyed depots",13,Muted);
+                Txt(R(x,y+46,354,24),"One contracted bus per line. All depots",13,Muted);
                 Txt(R(x,y+67,354,24),"need a return route to the first stop.",13,Muted);
                 if(t.parcel.Active&&DesignActions(x+24,y+138,t))return;
                 if(Button(R(x,y+96,354,34),"Manage lines"))Open(Panel.Buses);

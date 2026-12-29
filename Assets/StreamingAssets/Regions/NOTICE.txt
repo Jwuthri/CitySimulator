@@ -89,6 +89,19 @@ Tools/Maps/live_transit.py projects stops onto their trip shapes and
 retains service calendars and stop times. Vehicle positions, speeds,
 models and the underground overlay are estimates for the game.
 
+ParisMainline.bin is a derived database under ODbL 1.0.
+https://opendatacommons.org/licenses/odbl/1-0/
+SNCF Voyageurs, TGV, Intercités et TER timetable, ODbL, retrieved 29 December 2026
+https://transport.data.gouv.fr/datasets/horaires-sncf
+Tracés ferroviaires : Train Nomade, d'après © les contributeurs OpenStreetMap et les horaires SNCF Voyageurs
+https://trainnomade.fr/donnees/traces-ferroviaires/
+https://www.openstreetmap.org/copyright
+Eurostar, Réseau européen Eurostar, Licence Ouverte 2.0, retrieved 29 December 2026
+https://transport.data.gouv.fr/datasets/eurostar-gtfs-plan-de-transport-et-temps-reel
+Tools/Maps/live_trains.py combines these sources for the first or last
+65 km of trains serving Paris. Track assignments, animation and vehicle
+positions are estimates. There is no live train location or delay feed.
+
 The optional online mode also reads the following public feeds. Source
 observations remain subject to their respective licenses.
 

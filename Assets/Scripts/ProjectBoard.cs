@@ -124,6 +124,7 @@ namespace Haven
                     Icon(37,px,py-14,20,tiles[watchLot].build>0?Gold:Mint);
                 }
             }
+            if(watchLot<0)BlockSheet();
             if(watchLot>=0 && revisionId==watchLot){RevisionSheet(x,y);return;}
             Card(R(x,y,351,566));
             Icon(35,x+32,y+32,24,Gold);

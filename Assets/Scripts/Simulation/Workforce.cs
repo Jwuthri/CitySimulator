@@ -82,6 +82,10 @@ namespace Haven
         internal int SatisfactionFor(int salary,int fatigue) => math.clamp(76+math.clamp((salary-BasePay)*50/BasePay,-25,10)
             +Career.PayChange-fatigue/2-(Night?8:0)+(Career.Lessons>0?7:0),0,100);
         public int QuitRisk => Work<0?0:RiskFor(Satisfaction);
+        internal bool PlansResignation(int day){
+            int risk=QuitRisk;
+            return risk>0&&Age<65&&math.hash(new uint3((uint)Id,(uint)day,947u))%100<risk;
+        }
         internal static int RiskFor(int satisfaction) => math.clamp((48-satisfaction+2)/3,0,15);
         public int MoraleLoss => MoraleLossFor(Satisfaction);
         internal static int MoraleLossFor(int satisfaction) => math.max(0,60-satisfaction)/3;

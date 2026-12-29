@@ -22,6 +22,44 @@ namespace Haven
             for(int i=Cut-1;i<=Cut+1;i++)map[i+N].kind=Kind.Road;
         }
 
+        public static void RotatingOutages(){
+            const int clinic=Home+1,school=Home+2;
+            foreach(bool power in new[]{true,false}){
+                var map=new Tile[N*N];
+                for(int x=4;x<20;x++)map[10*N+x]=new Tile{kind=Kind.Road,mapped=true};
+                map[Home]=new Tile{kind=Kind.Homes,level=4,people=20,mapped=true};
+                map[clinic]=new Tile{kind=Kind.Clinic,mapped=true};
+                map[school]=new Tile{kind=Kind.School,mapped=true};
+                int load=0;
+                foreach(int id in new[]{Home,clinic,school})
+                    load+=power?Catalog.PowerLoad(map[id]):Catalog.WaterLoad(map[id]);
+                int supply=load*3/4;
+                using var sim=new CitySim(map,N,new CityState{ImportedGrid=true,Money=1000000,
+                    InheritedPower=power?supply:1000,InheritedWater=power?1000:supply});
+                int clinicDays=0,schoolDays=0;
+                bool care=false,education=false;
+                for(int day=0;day<400;day++){
+                    if(day>0)sim.Step();
+                    bool clinicOpen=map[clinic].power&&map[clinic].water;
+                    bool schoolOpen=map[school].power&&map[school].water;
+                    if(day%4==0){care=clinicOpen;education=schoolOpen;}
+                    Check(care==clinicOpen&&education==schoolOpen,"outage changed mid-rotation");
+                    if(care)clinicDays++;
+                    if(education)schoolDays++;
+                    Check(map[Home].health==care && sim.Provider(Home,Kind.Clinic)==(care?clinic:-1) &&
+                        sim.Stats.HealthCoverage==(care?100:0),"clinic outage coverage on day "+day);
+                    Check(map[Home].education==education && sim.Provider(Home,Kind.School)==(education?school:-1) &&
+                        sim.Stats.EducationCoverage==(education?100:0),"school outage coverage on day "+day);
+                }
+                int expected=4*(100*supply/load);
+                Check(clinicDays==expected&&schoolDays==expected,
+                    $"unbalanced outages ({power} power) {clinicDays}/{schoolDays} days, expected {expected}");
+                sim.State.InheritedPower=sim.State.InheritedWater=1000;sim.Refresh();
+                Check(map[Home].health&&map[Home].education,"coverage did not recover after utility repair");
+            }
+            Debug.Log("Rotating outage checks passed for schools and clinics.");
+        }
+
         public static void Vehicles(){
             var map=Streets(80);
             int depot=Home+4;

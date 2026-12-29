@@ -70,7 +70,7 @@ namespace Haven
             Check(network.counts[ParisTransit.Tram]>20&&network.counts[ParisTransit.Transilien]>10,"scheduled tram and train service");
             Check(Array.FindAll(network.lines,l=>l.mode==ParisTransit.Tram).Length>=15&&
                 Array.FindAll(network.lines,l=>l.mode==ParisTransit.Transilien).Length==9,"regional lines");
-            for(int kind=0;kind<ParisTransit.ModeCount;kind++){
+            for(int kind=0;kind<ParisTransit.Tgv;kind++){
                 var moving=network.active.Find(v=>v.Line.mode==kind&&!v.stopped&&v.remaining>10&&v.metres>25);
                 Check(moving!=null,"scheduled departure "+kind);
                 var before=moving.position;
@@ -172,7 +172,7 @@ namespace Haven
                     s.transit.matches.Find(v=>!v.stopped&&v.remaining>15&&outskirts.Surveyed(v.position))??s.transit.matches[0];
                 var lines=s.transit.rail.FindAll(l=>l.mode==kind);
                 int col=lines.IndexOf(ride.Line),across=tram?8:9;
-                hudTestClick=new Vector2(W-LiveWidth+52+(col%across+.5f)*290/across,294+col/across*35);
+                hudTestClick=new Vector2(W-LiveWidth+52+(col%across+.5f)*290/across,332+col/across*35);
                 yield return null;yield return null;
                 Check(s.transit.filter==ride.Line.name&&s.transit.matches.TrueForAll(v=>v.Line==ride.Line),"filter "+label);
                 TransitFocus(s,ride,true);
@@ -185,6 +185,70 @@ namespace Haven
                     yield return LiveShot(label+"-3d");
                 }
             }
+            var rail=s.transit.mainline;
+            Check(rail!=null,"SNCF and Eurostar import");
+            var morning=ParisGeo.Local(new DateTimeOffset(rail.first.AddDays(1).AddHours(5),TimeSpan.Zero));
+            var labels=new[]{"tgv","ter","intercites","eurostar"};
+            LiveHome();s.transit.Filter(ParisTransit.Eurostar,"");LiveMap(true);
+            s.testRailTime=morning.AddHours(-3);
+            yield return null;yield return null;
+            Check(s.transit.matches.Count==0&&s.transit.upcoming!=null,"next Eurostar during service gap");
+            yield return LiveShot("eurostar-next");
+            for(int idx=0;idx<4;idx++){
+                int kind=ParisTransit.Tgv+idx;
+                string label=labels[idx];
+                LiveHome();
+                // Find real journeys in both directions even if QA runs at night.
+                bool arrived=false,departed=false;
+                DateTimeOffset? sample=null;
+                bool Candidate(ParisTransit.Ride v)=>v.path.inbound==(idx%2==1)&&
+                    (kind!=ParisTransit.Eurostar||v.path.origin=="London St Pancras")&&
+                    !v.stopped&&v.remaining>30&&v.metres>430&&v.path.at[^1]-v.metres>430&&
+                    !ParisWorld.Outside(v.position)&&outskirts.Surveyed(v.position);
+                rail.Tick(morning);
+                var arrival=rail.NextTrain(morning.Date,kind,1);
+                Check(arrival!=null,"next Paris arrival "+label);
+                arrival.Move(arrival.end);
+                Check(arrival.stopped&&arrival.Stop==arrival.path.Hall&&arrival.NextTime==arrival.ParisTime&&
+                    Vector3.Distance(arrival.position,arrival.path.points[^1])<.3f,"terminal arrival "+label);
+                for(int minute=0;minute<960;minute+=2){
+                    var instant=morning.AddMinutes(minute);
+                    rail.Tick(instant);
+                    foreach(var train in rail.active){
+                        if(train.Line.mode!=kind)continue;
+                        Check(train.number>0&&train.metres>=0&&train.metres<=65001&&train.path.Hall!=null,"approach limits "+label);
+                        if(train.path.inbound)arrived=true;else departed=true;
+                        if(Candidate(train))sample=instant;
+                    }
+                    if(sample.HasValue&&arrived&&departed)break;
+                }
+                Check(arrived&&departed&&sample.HasValue,"mainline service "+label);
+                s.testRailTime=sample;
+                yield return null;yield return null;
+                hudTestClick=new Vector2(W-LiveWidth+new[]{33,101,184,290}[idx],288);
+                yield return null;yield return null;
+                Check(s.Transit&&s.map&&s.transit.mode==kind,"mainline tab "+label);
+                yield return LiveShot(label+"-network");
+                var ride=s.transit.matches.Find(Candidate);
+                Check(ride!=null,"mainline vehicle "+label);
+                bool incoming=ride.path.inbound;
+                hudTestClick=new Vector2(W-LiveWidth+(incoming?120:260),332);
+                yield return null;yield return null;
+                Check(s.transit.direction==(incoming?1:2)&&s.transit.matches.Contains(ride)&&
+                    s.transit.matches.TrueForAll(v=>v.path.inbound==incoming),"mainline direction "+label);
+                TransitFocus(s,ride,true);
+                yield return LiveShot(label+"-map");
+                var from=ride.position;
+                s.testRailTime=sample.Value.AddSeconds(5);
+                yield return null;yield return null;
+                Check(Vector3.Distance(from,ride.position)>1&&s.transit.selected==ride,"train movement "+label);
+                LiveMap(false);
+                Check(!s.map&&s.transit.follow,"3D train "+label);
+                yield return new WaitForSecondsRealtime(1.5f);
+                yield return LiveShot(label+"-3d");
+                Debug.Log($"Live Paris QA · {ride.Line.Label} {ride.number} · {ride.path.origin} to {ride.Destination} · Paris {ParisTransit.Ride.Clock(ride.ParisTime)} · {Vector3.Distance(from,ride.position):F0} m in 5 s");
+            }
+            s.testRailTime=null;
             LiveHome();s.tab=3;
             yield return LiveShot("sources");
             string prior=s.previous.city;int day=s.previous.state.Day, money=s.previous.state.Money;

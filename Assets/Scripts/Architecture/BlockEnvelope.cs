@@ -16,7 +16,7 @@ namespace Haven
         internal BlockEnvelope Envelope(Tile t){
             if(painted||!Grid.Zoned(t.kind)||t.mapped||!t.rules.Planned||!t.wings.Custom||
                Bay.World==1||Architecture.RegionalHome(t,Bay.World))return null;
-            bool detached=!t.district.continuous&&t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.design!=5&&t.wings.Tallest<=2;
+            bool detached=fit.Width>=9.9f&&!t.district.continuous&&t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.design!=5&&t.wings.Tallest<=2;
             if(RectangleShape&&!t.district.Active&&(detached||t.kind==Kind.Industry))return null;
             int key=(int)t.kind+32*t.design+256*t.rules.building+65536*t.rules.parking;
             key=HashCode.Combine(key,t.retainShell,t.district.setback,t.district.continuous,t.district.Active,t.district.shops);
@@ -26,7 +26,7 @@ namespace Haven
                 for(int i=0;i<expected.Count&&i<t.wings.Count;i++){
                     var w=expected[i];w.floors=t.wings[i].floors;expected[i]=w;
                 }
-                expected.site.planting=t.wings.site.planting;
+                expected.site.planting=t.wings.site.planting;expected.site.species=t.wings.site.species;
                 var basis=t;
                 if(t.retainShell&&t.wings.site.Units==0){
                     // Garage cutouts belong to the original structural footprint.

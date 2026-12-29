@@ -13,6 +13,7 @@ namespace Haven
         sealed class MoveRound {
             internal readonly HashSet<long> used=new();
             internal int[] interest;
+            internal int settlementDay;
             internal readonly HashSet<int> trips=new();
             internal readonly Dictionary<(int,int),int> seats=new();
             internal void Hold(ParisRegion city,int trip,bool add){
@@ -62,12 +63,19 @@ namespace Haven
         void ListHomes(){
             if(listingVersion==version)return;
             innerHomes.Clear();outerHomes.Clear();
+            Array.Clear(vacancies,0,vacancies.Length);Array.Clear(leased,0,leased.Length);
             supply=new int[hubs.Length+1];stock=new int[supply.Length];
             var districts=new Dictionary<(int,int),DistrictHomes>();
             void Add(long key,int group,int free,int width,PropertyQuote q){
                 // A large family can lease adjacent vacant units together.
                 // Never count the spare beds on an occupied lease.
                 int available=Max(0,q.Units-q.Households-q.ExtraUnits);
+                int owner=-1-Freeholder(key);
+                vacancies[owner]+=available;
+                for(int k=q.Start;k<q.Start+q.Households;k++){
+                    var tenant=key<0?sim.AccountAt(k):accounts[k];
+                    if(!tenant.Owner&&!tenant.Homeless)leased[owner]+=1+tenant.ExtraUnits;
+                }
                 int zone=MarketZone(key);
                 stock[zone]+=q.Units;
                 supply[zone]+=Min(available,Max(0,free));
@@ -117,6 +125,11 @@ namespace Haven
                 if(!whole&&member!=id)continue;
                 if(person.ClinicAddress>0){reason="Wait for everyone moving to leave the clinic.";return false;}
                 if(round!=null&&moves.TryGetValue(member,out var previous)&&previous.day>=0&&calendar-previous.day<30)return false;
+                // DailyLife processes resignations after the weekly market.
+                // Defer the move until the household has its revised income.
+                if(from<0&&round!=null&&round.settlementDay>0&&person.PlansResignation(round.settlementDay)){
+                    reason="A worker is leaving their job.";return false;
+                }
                 long work=Workplace(member);
                 if(work!=0)workers++;
                 party[whole?k:0]=new MemberTrip{id=member,work=work,trip=-1};
@@ -199,7 +212,13 @@ namespace Haven
                         next.Price=v.price*units;next.Rent=v.rent*units;next.Id=whole?h.Id:id;
                         next.Trend=whole?h.Trend:default;
                         next.AssetHistory=whole?h.AssetHistory:(byte)0;next.PriorAssets=whole?h.PriorAssets:0;
+                        ParisDeal purchase=default;
                         if(buy){
+                            if(resale==null){
+                                purchase=DirectDeal(v.key,id,next);
+                                if(purchase.accepted.final<=0)continue;
+                                next.Price=purchase.accepted.final;
+                            }
                             if(!CitySim.ApplyTerms(ref next,HousingChoice.Purchase,default,default,false,out _))continue;
                         }else{
                             int aid=sim.State.HousingAid&&next.NetIncome<5000?Clamp(next.Rent-next.NetIncome*3/10,0,450):0;
@@ -215,7 +234,7 @@ namespace Haven
                         compared++;
                         if(score>=best)continue;
                         best=score;
-                        choice.score=score;choice.commute=minutes;choice.school=school;
+                        choice.purchase=purchase;choice.score=score;choice.commute=minutes;choice.school=school;
                         choice.to=v.key;choice.rent=next.Rent;choice.settled=next;
                         for(int n=0;n<size;n++)trips[n]=party[n].trip;
                     }

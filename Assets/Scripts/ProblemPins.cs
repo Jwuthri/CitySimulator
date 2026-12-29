@@ -31,6 +31,7 @@ namespace Haven
 
         void ReadAlerts(){
             if(!problemsDirty || midnightPending)return;
+            centersDirty=true;
             sim.ReadProblems(problems, traffic.Parking.missedByAddress);
             if(openIssues!=null&&remedyLot<0){
                 // Keep a list open across days but refresh the actual needs.
@@ -45,6 +46,47 @@ namespace Haven
                 if(same<0)openIssues=null;else issueIndex=same;
             }
             problemsDirty=false;
+        }
+
+        // Footprints change on edits and day transitions. Mesh uploads can
+        // change height independently, so always read that part live.
+        bool centersDirty=true;
+        int centerRevision;
+        Vector3[] alertCenters=System.Array.Empty<Vector3>();
+        readonly List<(int lot,BuildingIssue issue,int amount)> visibleAlerts=new();
+        List<(int lot,BuildingIssue issue,int amount)> VisibleAlerts(){
+            if(centersDirty||centerRevision!=view.FootprintRevision){
+                if(alertCenters.Length<problems.Count)alertCenters=new Vector3[problems.Count];
+                for(int i=0;i<problems.Count;i++){
+                    int lot=problems[i].lot;
+                    alertCenters[i]=Footprint.At(lot,tiles[lot]).Center;
+                }
+                centerRevision=view.FootprintRevision;
+                centersDirty=false;
+            }
+            visibleAlerts.Clear();
+            var m=cam.projectionMatrix*cam.worldToCameraMatrix;
+            for(int i=0;i<problems.Count;i++){
+                var issue=problems[i];
+                var p=alertCenters[i];
+                p.y+=view.heights[issue.lot]+1;
+                if(verifyTestPins&&!p.Equals(SearchPosition(issue.lot)))pinMisses++;
+                float w=m.m30*p.x+m.m31*p.y+m.m32*p.z+m.m33;
+                // Reject only beyond the side planes with a world-space margin.
+                // Keep the original ordering, projection and grouping for survivors.
+                if(w>=-1&&Mathf.Abs(m.m00*p.x+m.m01*p.y+m.m02*p.z+m.m03)<=w+1&&
+                   Mathf.Abs(m.m10*p.x+m.m11*p.y+m.m12*p.z+m.m13)<=w+1)
+                    visibleAlerts.Add(issue);
+                else if(verifyTestPins){
+                    var v=cam.WorldToScreenPoint(SearchPosition(problems[i].lot));
+                    float x=v.x/scale,y=H-v.y/scale-22;
+                    if(v.z>0&&x>=24&&x<=W-49&&y>=112&&y<=H-145)pinMisses++;
+                }
+            }
+            if(tokyoProfiling){
+                checkedFrames++;pinChecks+=problems.Count;pinKept+=visibleAlerts.Count;
+            }
+            return visibleAlerts;
         }
 
         void ProblemPins()
@@ -78,7 +120,7 @@ namespace Haven
             if (pinCells.Length < cells) pinCells = new int[cells];
             else System.Array.Clear(pinCells, 0, pinCells.Length);
             int used = 0;
-            foreach (var p in filterTestPins ? ProfileAlerts() : problems)
+            foreach (var p in referencePins ? problems : VisibleAlerts())
             {
                 var v = cam.WorldToScreenPoint(SearchPosition(p.lot));
                 float x = v.x / scale, y = H - v.y / scale - 22;
@@ -127,6 +169,7 @@ namespace Haven
                 var color = IssueColor(pin.primary);
                 float extra = pin.count == 1 ? 0 : pin.count < 10 ? 17 : pin.count < 100 ? 23 : 32;
                 var r = R(x-16,y-16,32+extra,32);
+                if (ShowingMayorDesk && R(r.x,r.y,r.width,42).Overlaps(MayorBounds)) continue;
                 bool over = r.Contains(mouseUI);
                 BlockInput(r);
                 if (over) hovered = pin;

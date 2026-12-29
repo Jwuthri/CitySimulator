@@ -13,14 +13,17 @@ namespace Haven
     internal sealed class ParisTransit
     {
         // Persisted indices shared with Tools/Maps/live_transit.py.
-        internal const int Metro=0,Rer=1,Bus=2,Tram=3,Transilien=4,ModeCount=5;
-        internal static readonly string[] Names={"Métro","RER","Bus","Tram","Transilien"};
+        internal const int Metro=0,Rer=1,Bus=2,Tram=3,Transilien=4,Tgv=5,Ter=6,Intercites=7,Eurostar=8,ModeCount=9;
+        internal static readonly string[] Names={"Métro","RER","Bus","Tram","Transilien","TGV","TER","Intercités","Eurostar"};
         internal sealed class Line
         {
             internal int mode,colour;
             internal string name;
-            internal string Label=>Names[mode]+" "+name;
-            internal bool Regional=>mode is Rer or Transilien;
+            internal bool Mainline=>mode>=Tgv;
+            internal string Label=>Mainline?name switch{
+                "Nuit"=>"Intercités de nuit","IC"=>"Intercités","Lyria"=>"TGV Lyria",_=>name
+            }:Names[mode]+" "+name;
+            internal bool Regional=>Mainline||mode is Rer or Transilien;
             internal bool TramTrain=>mode==Tram&&name is "T4" or "T11" or "T12" or "T13" or "T14";
             internal int active;
         }
@@ -30,6 +33,33 @@ namespace Haven
             internal Vector3[] points;
             internal float[] length,at;
             internal string[] stops;
+            internal string origin,destination;
+            internal bool inbound;
+            internal string Hall=>inbound?destination:origin;
+            // Running-time profile shared with live_trains.py. The first few
+            // kilometres through a terminus are much slower than open line.
+            static readonly float[] breaks={0,1500,6000,13000,22000,65000};
+            static readonly float[] conventional={45,80,105,130,145},fast={45,90,120,155,280};
+            float Profile(float x,bool inverse){
+                var speeds=line.mode is Tgv or Eurostar?fast:conventional;
+                float k=0;
+                for(int j=0;j<speeds.Length;j++){
+                    float slope=speeds[j]/3.6f;
+                    float width=breaks[j+1]-breaks[j];
+                    if(inverse){
+                        if(x<=k+width/slope)return breaks[j]+(x-k)*slope;
+                    }else if(x<=breaks[j+1])return k+(x-breaks[j])/slope;
+                    k+=width/slope;
+                }
+                return inverse?breaks[^1]:k;
+            }
+            internal float Run(float from,float to,float fraction){
+                if(!line.Mainline)return Lerp(from,to,fraction);
+                float len=at[^1];
+                float a=Profile(inbound?len-from:from,false),b=Profile(inbound?len-to:to,false);
+                float m=Profile(Lerp(a,b,fraction),true);
+                return inbound?len-m:m;
+            }
             internal Vector3 Point(float m){
                 int j=Array.BinarySearch(length,m);
                 if(j>=0)return points[j];
@@ -50,6 +80,12 @@ namespace Haven
                 days=reader.ReadUInt64();
                 start=reader.ReadInt32();
                 duration=reader.ReadUInt16();
+                if(path.line.Mainline){
+                    reader.ReadInt32(); // train number
+                    int entry=reader.ReadUInt16(),exit=reader.ReadUInt16();
+                    start+=entry;duration-=entry+exit;
+                    if(duration<=0)throw new InvalidDataException("Invalid rail approach");
+                }
                 times=(int)reader.BaseStream.Position;
                 reader.BaseStream.Position+=4*(path.at.Length-2);
             }
@@ -58,7 +94,11 @@ namespace Haven
         {
             internal Path path;
             internal Line Line=>path.line;
-            internal string Destination=>path.stops[^1];
+            internal string Destination=>path.destination??path.stops[^1];
+            internal int number,entry,exit;
+            internal int ParisTime=>scheduled+(path.inbound?RoundToInt(arrival[^1]):0);
+            internal string OtherEnd=>path.inbound?path.origin:Destination;
+            internal bool VisibleStop(int i)=>!(i==0&&entry>0||i==arrival.Length-1&&exit>0);
             internal string Stop=>path.stops[call];
             internal Vector3 position;
             internal int call;
@@ -77,13 +117,16 @@ namespace Haven
                 remaining=Max(0,(stopped?departure[call]:arrival[call])-elapsed);
                 if(stopped)metres=path.at[call];
                 else{
-                    float duration=arrival[call]-departure[call-1];
-                    float t=Clamp01(1-remaining/duration);
+                    bool entering=call==1&&entry>0, leaving=call==arrival.Length-1&&exit>0;
+                    float from=entering?entry:departure[call-1];
+                    float duration=arrival[call]-(leaving?exit:0)-from;
+                    float t=Clamp01((elapsed-from)/duration);
                     // Trapezoidal speed profile with short acceleration and
                     // braking windows. Always reach the actual stop on time.
-                    float ramp=Min(.32f,(Line.mode switch{Bus=>5f,Tram=>7f,Transilien=>18f,_=>12f})/duration);
-                    float u=t<ramp?t*t/(2*ramp):t>1-ramp?1-ramp-(1-t)*(1-t)/(2*ramp):t-ramp*.5f;
-                    metres=Lerp(path.at[call-1],path.at[call],u/(1-ramp));
+                    float ramp=Min(.32f,(Line.mode switch{Bus=>5f,Tram=>7f,Transilien=>18f,>=Tgv=>30f,_=>12f})/duration);
+                    float up=entering?0:ramp,down=leaving?0:ramp,area=1-(up+down)*.5f;
+                    float u=t<up?t*t/(2*up):t>1-down?area-(1-t)*(1-t)/(2*down):t-up*.5f;
+                    metres=path.Run(path.at[call-1],path.at[call],u/area);
                 }
                 position=path.Point(metres);
             }
@@ -120,13 +163,15 @@ namespace Haven
                 if(gz.ReadByte()!=-1)throw new InvalidDataException("Unexpected timetable length");
             }
             using var r=new BinaryReader(new MemoryStream(raw,false));
-            if(r.ReadInt32()!=0x3154504c)throw new InvalidDataException("Invalid timetable version");
+            int version=r.ReadInt32();
+            bool mainline=version==0x3254504c;
+            if(!mainline&&version!=0x3154504c)throw new InvalidDataException("Invalid timetable version");
             epoch=DateTime.ParseExact(r.ReadInt32().ToString(),"yyyyMMdd",CultureInfo.InvariantCulture);
             first=epoch.AddDays(r.ReadByte());last=epoch.AddDays(r.ReadByte());
             lines=new Line[r.ReadUInt16()];
             for(int i=0;i<lines.Length;i++){
                 int mode=r.ReadByte();
-                if(mode>=ModeCount)throw new InvalidDataException("Unknown transit mode");
+                if(mode>=ModeCount||mainline!=(mode>=Tgv))throw new InvalidDataException("Unknown transit mode");
                 lines[i]=new Line{mode=mode,colour=r.ReadInt32(),name=Text(r)};
             }
             int paths=r.ReadInt32(),k=0;
@@ -135,6 +180,7 @@ namespace Haven
             for(int i=0;i<paths;i++){
                 var p=new Path{line=lines[r.ReadUInt16()]};
                 int n=r.ReadUInt16(),calls=r.ReadUInt16();
+                if(mainline){p.inbound=r.ReadBoolean();p.origin=Text(r);p.destination=Text(r);}
                 p.points=new Vector3[n];p.length=new float[n];
                 for(int j=0;j<n;j++){
                     p.points[j]=new Vector3(r.ReadSingle(),0,r.ReadSingle());
@@ -190,11 +236,17 @@ namespace Haven
             int n=t.path.at.Length;
             var v=new Ride{path=t.path,scheduled=t.start,start=start,end=start+t.duration,
                 arrival=new float[n],departure=new float[n]};
+            if(t.path.line.Mainline){
+                v.number=BitConverter.ToInt32(raw,t.times-8);
+                v.entry=BitConverter.ToUInt16(raw,t.times-4);
+                v.exit=BitConverter.ToUInt16(raw,t.times-2);
+                v.scheduled-=v.entry;v.start-=v.entry;
+            }
             for(int i=1,j=t.times;i<n-1;i++,j+=4){
                 v.arrival[i]=BitConverter.ToUInt16(raw,j);
                 v.departure[i]=BitConverter.ToUInt16(raw,j+2);
             }
-            v.arrival[^1]=v.departure[^1]=t.duration;
+            v.arrival[^1]=v.departure[^1]=t.duration+v.entry+v.exit;
             // Some operators round several adjacent calls to the same minute.
             // Distribute interior calls over the surrounding timed interval.
             for(int i=0;i<n-1;i++){
@@ -232,8 +284,28 @@ namespace Haven
             if(ride==null||ride.end<=previous)return null;
             // Rebind the selection to the same trip after the hourly reindex.
             if(ride.start>previous)return null;
-            foreach(var v in active)if(v.path==ride.path&&v.start==ride.start)return v;
+            foreach(var v in active)if(v.path==ride.path&&v.start==ride.start&&v.number==ride.number)return v;
             return null;
+        }
+        // Sparse services may have no train in the Paris window for hours.
+        // Preview the next entry without adding it to the active simulation.
+        internal Ride NextTrain(DateTime day,int mode,int direction){
+            int pick=-1;
+            double next=double.MaxValue;
+            for(int d=-1;d<=1;d++){
+                int bit=(serviceDate.AddDays(d)-epoch).Days;
+                if(bit<0||bit>=64)continue;
+                double anchor=Anchor(day.AddDays(d));
+                ulong key=1UL<<bit;
+                for(int i=0;i<trips.Length;i++){
+                    ref readonly var t=ref trips[i];
+                    if((key&t.days)==0||t.path.line.mode!=mode||
+                        direction!=0&&t.path.inbound!=(direction==1))continue;
+                    double time=anchor+t.start;
+                    if(time>previous&&time<next){next=time;pick=i;}
+                }
+            }
+            return pick<0?null:Begin(pick,next);
         }
     }
 }

@@ -7,7 +7,7 @@ using static Haven.Geo;
 namespace Haven
 {
     internal enum StreetActivity : byte {
-        None, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
+        None, Serving, ClinicQueue, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
         Construction, Sweeping, Visiting, Running, Conversation, WalkingDog
     }
 
@@ -24,12 +24,61 @@ namespace Haven
         readonly Dictionary<int,int> firstVisit=new();
         readonly Dictionary<int,int> jobSite=new();
         readonly List<int> contractors=new(),gardenCandidates=new();
+        readonly Dictionary<int,int> crewSite=new();
+        sealed class SiteTrip {
+            internal readonly List<Vector3> points=new();
+            internal readonly List<float> meters=new();
+            internal float length;
+        }
+        readonly Dictionary<int,SiteTrip> routesToSites=new();
+        readonly Stack<SiteTrip> spareTrips=new();
+        int routeBudget;
+        void DrawSiteTrips(Vector3 target){
+            if(OutingRoute==null||hour<7||hour>=18||Rain>.74f)return;
+            routeBudget=frameCost>.026f?1:3;
+            float minute=hour*60;
+            foreach(var pair in jobSite){
+                if(!SpaceForPerson)break;
+                int site=pair.Key;
+                if(site==Draft||(Pos(site%N,site/N)-target).sqrMagnitude>700*700||
+                   !sim.TryScheduled(pair.Value,out var c,out int slot))continue;
+                float start=Max(420,c.ShiftStart)+10+c.Id%17;
+                float end=Min(1080,c.ShiftStart+480)-10;
+                if(minute<start||minute>=end||!c.Working((int)minute)||!Available(ref c,c.Work))continue;
+                if(!routesToSites.TryGetValue(site,out var trip)){
+                    if(routeBudget==0)continue;
+                    routeBudget--;
+                    trip=spareTrips.Count>0?spareTrips.Pop():new SiteTrip();
+                    trip.points.Clear();trip.meters.Clear();trip.length=0;
+                    routesToSites.Add(site,trip);
+                    if(!OutingRoute(c.Work,site,trip.points)||trip.points.Count<2)continue;
+                    trip.meters.Add(0);
+                    for(int i=1;i<trip.points.Count;i++){
+                        trip.length+=Vector3.Distance(trip.points[i-1],trip.points[i]);
+                        trip.meters.Add(trip.length);
+                    }
+                }
+                if(trip.length<.1f||trip.length>720||trip.length*2>(end-start)*75)continue;
+                bool back=minute-start>end-minute;
+                float d=Min(minute-start,end-minute)*75;
+                if(d>=trip.length){
+                    WorkCrew(site,c,slot,trip.points[^1]);
+                    continue;
+                }
+                RoadMotion.Sample(trip.points,trip.meters,d,out var p,out var f);
+                var walker=PersonAt(c,slot,site,StreetActivity.Construction,p,back?-f:f);
+                walker.GardenStop=false;walker.Speed=1.25f;walker.Returning=back;
+                walker.RouteMeter=back?trip.length-d:d;
+                PlacePerson(walker,walker.RouteMeter*6.4f);
+            }
+        }
         readonly HashSet<int> onScreen=new();
         internal System.Func<int,int> Access;
         internal int ExtraPeople {get;private set;}
         int extraLimit;
         bool SpaceForPerson=>ExtraPeople<extraLimit&&occupancy<DrawCapacity-4&&Street.Count<DrawCapacity-4;
         void Reserve(int lot,int person,int start,int end,StreetActivity activity){
+            start=Max(0,start);end=Min(1440,end);
             if(lot<0||end<=start)return;
             firstVisit.TryGetValue(lot,out int last);
             visits.Add(new Appointment{person=person,start=(ushort)start,end=(ushort)end,activity=activity,previous=last});
@@ -45,7 +94,14 @@ namespace Haven
                 int lot=c.Daytime;
                 if((c.Park>=0&&lot==c.Park&&sim.Tiles[lot].garden!=0)||
                    (park.Valid&&sim.Tiles[park.Lot].garden!=0))gardenCandidates.Add(i);
-                if(lot<0||lot==c.Home||c.Absent||c.ClinicAddress>0)continue;
+                if(lot<0||lot==c.Home)continue;
+                if(c.ClinicAddress>0){
+                    var visit=c.Visit;
+                    if(!visit.Inpatient&&visit.Arrival>=0&&visit.Arrival<1440)
+                        Reserve(lot,i,visit.Arrival,Min(visit.Arrival+8,visit.Start),StreetActivity.ClinicQueue);
+                    continue;
+                }
+                if(c.Absent)continue;
                 if(lot==c.Work){
                     if(c.Employer==Kind.Industry&&c.Age>=18)contractors.Add(i);
                     if(c.Employer==Kind.Clinic||c.Employer==Kind.Police||c.Employer==Kind.Fire)continue;
@@ -62,9 +118,25 @@ namespace Haven
             // A contractor has one site for the day. Keep the home employer,
             // shift, wages and attendance unchanged.
             int next=0;
+            foreach(var trip in routesToSites.Values)spareTrips.Push(trip);
+            routesToSites.Clear();crewSite.Clear();
             for(int i=0;i<sim.BuildingCount&&next<contractors.Count;i++){
                 int id=sim.BuildingId(i);
-                if(sim.Tiles[id].build>0)jobSite[id]=contractors[next++];
+                if(jobSite.Count>=128)break;
+                if(sim.Tiles[id].build==0)continue;
+                int best=-1,dist=33;
+                int available=contractors.Count-next;
+                int offset=(int)(Geo.Hash((uint)id)%(uint)available);
+                for(int k=0;k<Min(48,available);k++){
+                    int j=next+(offset+k)%available;
+                    if(!sim.TryScheduled(contractors[j],out var worker,out _)||worker.ShiftStart>=1000)continue;
+                    int blocks=Abs(id%N-worker.Work%N)+Abs(id/N-worker.Work/N);
+                    if(blocks<dist){dist=blocks;best=j;}
+                }
+                if(best<0)continue;
+                int assigned=contractors[best];
+                contractors[best]=contractors[next++];
+                jobSite[id]=assigned;crewSite[assigned]=id;
             }
         }
         bool Available(ref Citizen c,int lot){
@@ -99,7 +171,7 @@ namespace Haven
             for(int i=0,n=Street.Count;i<n&&SpaceForPerson;i++){
                 var truck=Street.Items[i];
                 if(!truck.Collecting||truck.Returning||truck.Speed>.2f||(eye-truck.Position).sqrMagnitude>52*52)continue;
-                if(!OnDuty(truck.FreightFrom,out var c,out int slot))continue;
+                if(!OnDuty(truck.CollectionDepot,out var c,out int slot))continue;
                 var f=truck.Forward;
                 var right=new Vector3(f.z,0,-f.x);
                 var foot=truck.Position-f*3.36f+right*.94f;
@@ -141,6 +213,9 @@ namespace Haven
                     if(role==StreetActivity.School&&minute>v.start+10&&minute<v.end-10&&
                         (minute<720||minute>=770))continue;
                     if(!sim.TravelPlan(v.person,out var c,out int slot))continue;
+                    if(role==StreetActivity.Break&&Rain<=.74f&&crewSite.TryGetValue(v.person,out int assignment)&&
+                       routesToSites.TryGetValue(assignment,out var duty)&&duty.length>=.1f&&duty.length<=720&&
+                       minute>=Max(420,c.ShiftStart)+10+c.Id%17&&minute<Min(1080,c.ShiftStart+480)-10)continue;
                     if(role==StreetActivity.Visiting){
                         if(!c.match.Active(minute)||c.match.lot!=lot||onScreen.Contains(c.Id))continue;
                     }else if(!Available(ref c,lot))continue;
@@ -166,7 +241,19 @@ namespace Haven
                         var center=t.parcel.Center+rot*new Vector3(shell.cafe.x+.89f*sign,.072f,shell.cafe.y);
                         var guest=PersonAt(c,slot,lot,StreetActivity.Cafe,center,rot*Vector3.left*sign);
                         guest.GardenSeat=true;
-                        if(PlacePerson(guest)){seats++;shown++;continue;}
+                        if(PlacePerson(guest)){
+                            seats++;shown++;
+                            // Only serve an occupied table. The same employee cannot
+                            // also receive freight or appear on a break.
+                            if(seats==1&&SpaceForPerson&&Repeat(minute+lot%9,9)<4&&
+                               OnDuty(lot,out var staff,out int workerSlot)){
+                                var table=t.parcel.Center+rot*new Vector3(shell.cafe.x,.072f,shell.cafe.y);
+                                var aisle=table+rot*Vector3.forward*.94f;
+                                if(geometry.Dry(aisle)&&geometry.Check(entry,aisle)&&
+                                    PlacePerson(PersonAt(staff,workerSlot,lot,StreetActivity.Serving,aisle,rot*Vector3.back)))shown++;
+                            }
+                            continue;
+                        }
                     }
                     if(role==StreetActivity.Break&&t.kind==Kind.Waste){
                         if(shown>0||Rain>.3f)continue;
@@ -178,8 +265,16 @@ namespace Haven
                     float progress=PingPong(phase,4);
                     float side=(station%4<2?1:-1);
                     float offset=side*(1.18f+(station/4*2+station%2)*1.07f);
-                    var pos=entry+along*offset+outward*(.27f+.24f*(station%3));
+                    // Stagger pairs along the frontage without changing places every frame.
+                    float stagger=(Geo.Hash((uint)c.Id)%97)/97f;
+                    var pos=entry+along*(offset+.21f*(stagger-.5f))+outward*(.22f+.69f*stagger);
                     var facing=station%2==0?along*side:-along*side;
+                    facing=(facing+outward*(.48f-stagger)).normalized;
+                    if(role==StreetActivity.ClinicQueue){
+                        if(Rain>.35f||station>=4)break;
+                        pos=entry+along*(1.02f+station*.96f)+outward*.5f;
+                        facing=-along;
+                    }
                     float gait=0;
                     if(moving){
                         var end=pos+along*side*4.8f;

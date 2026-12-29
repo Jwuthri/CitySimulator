@@ -184,8 +184,8 @@ namespace Haven
             // Passive re-paints use yesterday's managed snapshot. Any click
             // must see the published day before inspecting or changing it.
             if(midnightPending && (evt.type==EventType.MouseDown || !PassiveCity))FinishMidnight();
-            if(liveParis==null&&MayorDeskInput(evt))return;
-            if(panel!=Panel.Generate&&evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
+            if(liveParis==null&&dockMenu!=MoreMenu&&MayorDeskInput(evt))return;
+            if(dockMenu!=MoreMenu&&panel!=Panel.Generate&&evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
                 &&!(diagnostic&&hudTestClick.HasValue&&evt.type==EventType.Layout)){
                 if(typing&&SearchAvailable){
                     GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
@@ -202,7 +202,9 @@ namespace Haven
             scale=Min(2.5f,scale);
             W=Screen.width/scale;H=Screen.height/scale;
             Event original=null;
-            if(diagnostic && hudTestClick.HasValue && Event.current.type==EventType.Layout){
+            if(diagnostic&&testDirectoryKey!=null&&Event.current.type==EventType.Layout){
+                original=new Event(Event.current);Event.current=testDirectoryKey;testDirectoryKey=null;
+            }else if(diagnostic && hudTestClick.HasValue && Event.current.type==EventType.Layout){
                 original=new Event(Event.current);
                 Event.current=new Event{type=EventType.MouseDown,button=0,mousePosition=hudTestClick.Value*scale};
                 hudTestClick=null;
@@ -223,6 +225,12 @@ namespace Haven
             }
             if(RegionActive){
                 RegionHud();
+                GUI.matrix=Matrix4x4.identity;
+                if(original!=null)Event.current=original;
+                return;
+            }
+            if(!frozen&&dockMenu==MoreMenu){
+                ToolDirectory();
                 GUI.matrix=Matrix4x4.identity;
                 if(original!=null)Event.current=original;
                 return;
@@ -330,7 +338,7 @@ namespace Haven
                 }else Modal();
             }
             if(performanceVisible&&!frozen)DrawPerformance();
-            if(MayorVisible||auditPage=="MayorDesk")DrawMayorDesk();
+            if(ShowingMayorDesk)DrawMayorDesk();
             GUI.matrix=Matrix4x4.identity;
             if(original!=null)Event.current=original;
         }
@@ -506,6 +514,7 @@ namespace Haven
         }
 
         void Dock(){
+            if(dockMenu==MoreMenu)return;
             float x=W/2-290,y=H-82;
             Card(R(x-6,y,592,60),16);
             for(int g=0;g<DockGroups.Length;g++){
@@ -540,7 +549,7 @@ namespace Haven
             if(layer!=Layer.Natural && tool==0 && housingLayer==0 && detail<0){
                 LayerLegend(y);
             }else if(tool!=0){
-                string msg=sculpt?"Drag to sculpt   ·   Release to apply   ·   ⌘Z to undo":tracingPark?"Draw the boundary    /    Enter to close":GroundBrush?"Drag across open land to paint":tool==1?RoadHint:tool==CurveTool?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":RowLots?"Drag along a street to divide the frontage":brushNext?"Choose a site  ·  Paint the plan  ·  Confirm to buy":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
+                string msg=pathMode?PathHint:sculpt?"Drag to sculpt   ·   Release to apply   ·   ⌘Z to undo":tracingPark?"Draw the boundary    /    Enter to close":GroundBrush?"Drag across open land to paint":tool==1?RoadHint:tool==CurveTool?CurveHint+"     /     Right-click to restart":tool==12?"Place a public parking lot or garage":RowLots?"Drag along a street to divide the frontage":brushNext?"Choose a site  ·  Paint the plan  ·  Confirm to buy":SingleLot?"Click to place  ·  Drag corners to size one building  ·  Up to 6 × 6":Hints[tool];
                 float w=Min(680,msg.Length*7.5f+44);
                 float left=(W-w)/2;
                 if(tool==1||tool==CurveTool){
@@ -669,7 +678,7 @@ namespace Haven
             if(Sym(R(x+4,top+4+row,37,row-1),21,"Map layers  /  Tab",panel==Panel.Layers||layer!=Layer.Natural))Open(Panel.Layers);
             if(Sym(R(x+4,top+4+2*row,37,row-1),26,"Undo construction  /  Ctrl or Cmd + Z"))UndoEdit();
             if(UsesShelf || streetPalette&&(tool==1||tool==CurveTool) || panel!=Panel.None && panel!=Panel.Layers)return;
-            x=W-69;y=H-340;
+            x=(ShowingMayorDesk&&mayorOpen?MayorBox.x:W)-69;y=H-340;
             Card(R(x,y,47,191),17);
             var pivot=new Vector3(x+23.5f,y+28,0);
             GUI.matrix=GUI.matrix * Matrix4x4.Translate(pivot)*Matrix4x4.Rotate(Quaternion.Euler(0,0,-angle))*Matrix4x4.Translate(-pivot);
@@ -691,7 +700,7 @@ namespace Haven
             Card(R(x,y,420,46),14);
             Icon(40,x+23,y+23,23,White);
             foreach(int offset in RailDividers)Fill(R(x+offset,y+13,1,20),Line);
-            Txt(R(x+50,y,103,46),atlasRail?"Atlas Rail":"Streets Metro",14,White,true,1);
+            Txt(R(x+50,y,103,46),atlasRail?"Rail controls":"Metro controls",14,White,true,1);
             Icon(12,x+162,y+23,19,White);
             if(Action(R(x,y,179,46),"Expand line controls"))railExpanded=true;
             Txt(R(x+179,y,77,46),atlasRail?(networkIndex<4?"$1,400":"$2,400"):"$3,500",14,White,true,1);
@@ -717,6 +726,7 @@ namespace Haven
             if(signalEditor){GeometrySheet(x,y,road,mask);return;}
             int code=road.junction;
             bool lights=code==0||(code&Junction.Lights)!=0;
+            int inner=Junction.Interior(tiles,selected,Streets.Links(tiles,selected%Grid.N,selected/Grid.N));
             int suggested=Junction.Suggested(tiles,selected,mask);
             LotCard(R(x,y,351,road.mapped?471:517));
             x+=16;
@@ -746,8 +756,9 @@ namespace Haven
                 Txt(R(x,top,57,32),name,14,White,true);
                 if(editTurns)TurnRow(x,top,q,road);
                 else if(road.roundabout)Txt(R(x+70,top,180,32),"Yield on entry",14,Gold,true);
+                else if((inner&(1<<q))!=0)Txt(R(x+70,top,180,32),"Inside junction",14,Muted);
                 else if(lights){
-                    var arm=new SignalArm{id=selected,axis=q&1,rules=code,direction=q,program=buses.Signals.Timing(selected)};
+                    var arm=new SignalArm{id=selected,group=buses.Signals.Group(selected),axis=q&1,rules=code,direction=q,program=buses.Signals.Timing(selected)};
                     var lamp=arm.Light((float)traffic.CitySecond);
                     Fill(R(x+70,top+11,10,10),lamp==Lamp.Red?Rose:lamp==Lamp.Amber?Gold:Mint,5);
                     bool arrow=(road.protectedLeft&(1<<q))!=0&&arm.Movement((float)traffic.CitySecond,true)==Lamp.Green;
@@ -1067,6 +1078,9 @@ namespace Haven
             if(Sym(R(x+width-58,y+24,37,37),24,"Close")){Close();return;}
             Fill(R(x+27,y+83,width-54,1),Line);
             x+=28;y+=104;width-=56;
+            if((menu||help)&&DesignButton(R(x+width-174,y-80,142,36),"All tools   ⌘ K","Find a tool or menu")){
+                Close();OpenDirectory();return;
+            }
             if(menu){
                 y-=13;
                 if(HudTab(R(x,y,width/2,36),"City",!citySettings))citySettings=false;

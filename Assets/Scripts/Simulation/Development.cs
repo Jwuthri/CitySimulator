@@ -108,9 +108,7 @@ namespace Haven
             t.traffic = s.Traffic;
 
             // Under a shortage each neighborhood experiences deterministic rotating outages.
-            uint outage = math.hash(new uint2((uint)id, (uint)(Day / 4)));
-            t.power = outage % 100 < net.PowerCoverage;
-            t.water = (outage >> 16) % 100 < net.WaterCoverage;
+            net.UtilitiesAt(id,Day,out t.power,out t.water);
 
             int value=LocationValue(t,s,out int park,out int health,out int school,out int work,out int utilities);
             int mood=Contributions(t,s,net,Rates.For(t),park,health,school).Total;

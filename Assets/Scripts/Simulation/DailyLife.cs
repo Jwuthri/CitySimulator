@@ -15,11 +15,40 @@ namespace Haven
 
         // A utility district may contain several separate road networks.
         // A nonzero vehicle group guarantees a way out and a way back.
+        internal static int HouseholdTier(in Citizen c,in Tile home){
+            return c.ParisTier>0?c.ParisTier:home.income>0?home.income:home.rules.Tier(math.hash(new uint2((uint)c.Id,293u))>>4);
+        }
         internal static int VehicleGroup(int front,NativeArray<Site> sites,NativeArray<Tile> map)
         {
-            if((uint)front>=map.Length||map[front].kind!=Kind.Road||map[front].design==Catalog.Pedestrian)return 0;
+            if((uint)front>=map.Length||map[front].kind!=Kind.Road||map[front].submergedRoad||map[front].design==Catalog.Pedestrian)return 0;
             var road=sites[front];
             return road.DriveGroup!=0?road.DriveGroup:road.Group;
+        }
+
+        // Search walking links only. Stop at the nearest two-way loading point.
+        internal static int Loading(int front,NativeArray<Site> sites,NativeArray<Tile> map,int size,out int steps){
+            steps=0;
+            if((uint)front>=map.Length||map[front].kind!=Kind.Road||map[front].submergedRoad)return -1;
+            if(map[front].design!=Catalog.Pedestrian)return front;
+            FixedList512Bytes<int> queue=default;queue.Add(front);
+            int head=0;
+            for(steps=1;steps<=6;steps++){
+                int end=queue.Length;
+                while(head<end){
+                    int cell=queue[head++];
+                    for(int d=0;d<4;d++){
+                        int next=cell+(d==0?size:d==1?1:d==2?-size:-1);
+                        if((uint)next>=map.Length||Blocks(cell,next,size)!=1||map[next].kind!=Kind.Road||map[next].submergedRoad)continue;
+                        if(map[next].design!=Catalog.Pedestrian){
+                            if(VehicleGroup(next,sites,map)!=0&&map[next].design!=Catalog.OneWay)return next;
+                            continue;
+                        }
+                        bool seen=false;for(int k=0;k<queue.Length;k++)if(queue[k]==next){seen=true;break;}
+                        if(!seen)queue.Add(next);
+                    }
+                }
+            }
+            return -1;
         }
 
         // Doubled coordinates keep the same building centre and radius as
@@ -96,6 +125,8 @@ namespace Haven
         [ReadOnly] public NativeArray<ushort> Route;
         public NativeArray<Network> Networks;
         public NativeArray<int> Employers, Counters, HiringLimits, Pending, Offers;
+        public NativeList<Pickup> Pickups;
+        public NativeArray<long> Waste;
         [ReadOnly] public NativeArray<int> Buildings;
         public int OldCount, Day, Size;
         public bool Outreach;
@@ -158,10 +189,9 @@ namespace Haven
                     {
                         c = Old[previous++];
                         if(Advance){
-                            int risk=c.QuitRisk;
+                            bool leaving=c.PlansResignation(Day);
                             c.Career.Complete(c);
-                            if(risk>0 && c.Age<65 &&
-                                math.hash(new uint3((uint)c.Id,(uint)Day,947u))%100<risk && !Closed(c.Work) &&
+                            if(leaving && !Closed(c.Work) &&
                                 Reports.TryGetValue(c.Work,out var employer)){
                                 employer.Resignations++;
                                 Reports[c.Work]=employer;
@@ -306,7 +336,7 @@ namespace Haven
                 var c=Plans[i];
                 if(c.Age>=6 && c.Age<18){
                     int school=Sites[c.Home].SchoolId;
-                    if(school>=0 && Employers[school]<Map[school].jobs*Catalog.PupilsPerTeacher){
+                    if(school>=0&&(!Catalog.Independent(Map[school])||Journey.HouseholdTier(c,Map[c.Home])>=2)&&Employers[school]<Map[school].jobs*Catalog.PupilsPerTeacher){
                         c.School=school;Employers[school]++;
                     }else if(school>=0)Pending[waiting++]=i;
                 }
@@ -332,17 +362,19 @@ namespace Haven
                     HiringLimits[count++]=id;
             }
             // Siblings and neighbours share a search until a school fills.
-            int home=-1,best=-1;
+            int home=-1,best=-1;bool eligible=false;
             for(int k=0;k<waiting&&count>0;k++){
                 int index=Pending[k];
                 var c=Plans[index];
-                if(c.Home!=home){
+                bool tuition=Journey.HouseholdTier(c,Map[c.Home])>=2;
+                if(c.Home!=home||eligible!=tuition){
+                    eligible=tuition;
                     home=c.Home;best=-1;
                     int distance=int.MaxValue;
                     for(int j=0;j<count;j++){
                         int id=HiringLimits[j];
                         var school=Map[id];
-                        if(school.group!=Map[home].group)continue;
+                        if(school.group!=Map[home].group||!eligible&&Catalog.Independent(school))continue;
                         int d=Journey.ServiceDistance(home,id,school,Size,Outreach);
                         if(d<distance||d==distance&&id<best){distance=d;best=id;}
                     }
@@ -363,9 +395,12 @@ namespace Haven
         // can fill a shortfall but can't bill the same household twice.
         void AllocateServices()
         {
+            Pickups.Clear();Waste[0]=Waste[1]=Waste[2]=Waste[3]=0;
             for(int j=0;j<Counters[4];j++){
                 int id=Buildings[j];
-                Tile lot=Map[id];lot.coverage=default;lot.collectionStop=lot.cleared=0;Map[id]=lot;
+                Tile lot=Map[id];
+                if(Grid.Zoned(lot.kind)){Waste[0]+=lot.refuse;Waste[1]+=Catalog.ServiceDemand(lot,Kind.Waste);}
+                lot.coverage=default;lot.collectionStop=lot.cleared=0;Map[id]=lot;
             }
             // Recruitment and school placement have released this scratch
             // array. Keep a compact list of staffed clinics for emergency calls.
@@ -386,7 +421,10 @@ namespace Haven
                     if(lot.group!=station.group)continue;
                     int take=math.min(left,Catalog.ServiceDemand(lot,station.kind)-lot.coverage[channel]);
                     if(take<=0||VehicleGroup(target)!=district)continue;
-                    if(channel==0&&(Day+target)%++stops==0)station.collectionStop=target+1;
+                    if(channel==0){
+                        if((Day+target)%++stops==0)station.collectionStop=target+1;
+                        Pickups.Add(new Pickup{depot=id,lot=target,units=take});
+                    }
                     lot.coverage[channel]+=take;
                     station.coverage[channel]+=take;
                     Map[target]=lot;
@@ -412,6 +450,7 @@ namespace Haven
                     int take=math.min(left,lot.refuse);
                     lot.refuse-=take;Map[target]=lot;
                     station.cleared+=take;left-=take;
+                    Pickups.Add(new Pickup{depot=id,lot=target,units=take,arrears=true});
                     if(station.collectionStop==0)station.collectionStop=target+1;
                 }
                 station.processed=station.coverage.x+station.cleared;
@@ -423,9 +462,13 @@ namespace Haven
                 Tile lot=Map[id];
                 if(!Grid.Zoned(lot.kind))continue;
                 int missed=Catalog.ServiceDemand(lot,Kind.Waste)-lot.coverage.x;
-                if(missed<=0)continue;
-                lot.refuse=math.min(100000000,lot.refuse+missed);
-                Map[id]=lot;
+                if(missed>0){
+                    long after=(long)lot.refuse+missed;
+                    lot.refuse=(int)math.min(100000000L,after);
+                    Waste[3]+=after-lot.refuse;
+                    Map[id]=lot;
+                }
+                Waste[2]+=lot.refuse;
             }
         }
         public bool TransitPass;
@@ -545,7 +588,7 @@ namespace Haven
             uint seed = math.hash(new uint2((uint)c.Id, 293u));
             var home = Map[c.Home];
             var site = Sites[c.Home];
-            c.IncomeTier = c.ParisTier>0?c.ParisTier:home.income > 0 ? home.income : home.rules.Tier(seed >> 4);
+            c.IncomeTier = Journey.HouseholdTier(c,home);
 
             // Ticketed venues are scheduled separately from drop-in parks.
             c.Park = c.RegionalJob!=0||site.ParkId>=0&&Catalog.Venue(Map[site.ParkId])?-1:site.ParkId;

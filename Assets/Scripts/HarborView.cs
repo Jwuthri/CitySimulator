@@ -229,7 +229,9 @@ namespace Haven
             return new Color32(first,last,0,(byte)(1+32*use+lit));
         }
 
+        internal int FootprintRevision { get; private set; }
         internal void DirtyParcels(IList<CurveParcel> parcels){
+            FootprintRevision++;
             if(parcels==null)return;
             foreach(var p in parcels)foreach(int cell in p.cells)InvalidateBlock(BlockId(cell));
             lastMirror=-1;
@@ -237,6 +239,7 @@ namespace Haven
 
         public void Changed(bool all=false,CitySim daily=null)
         {
+            FootprintRevision++;
             if(all)for(int i=0;i<Chunks;i++)InvalidateBlock(i);
             bool roads=all,energy=all,gardens=all,roomLights=false;
             // Edits scan all parcels to detect demolition. A daily update can
@@ -284,6 +287,8 @@ namespace Haven
                 if(t.kind==Kind.Road)sig^=Streets.Driveways(map,i%N,i/N)<<27;
                 if(t.kind==Kind.Road)sig^=(t.Median<<22) | (t.turns<<16) | ((t.layout&3)<<20) | ((t.layout>>2)<<25);
                 if(t.kind==Kind.Road)unchecked{sig^=t.lanes*61987^(int)(t.furniture*2654435761u);}
+                // Choosing explicit controls can move the boundary of a shared junction.
+                if(t.kind==Kind.Road&&(t.junction!=0||t.protectedLeft!=0||t.adaptiveSignal))sig^=0x4318c2a7;
                 if(t.lotParent!=0)sig=~t.lotParent;
                 else if(t.kind>=Kind.Homes){
                     sig|=t.Width | t.Depth<<3 | t.layout<<6 | t.turns<<10 | t.quality<<14 | t.west<<25 | t.south<<28;
@@ -295,6 +300,7 @@ namespace Haven
                 sig^=t.walkEdges*7919;
                 if(t.kind==Kind.Empty)sig^=(int)t.groundPlants;
                 sig^=unchecked(t.garden*13579);
+                if(Catalog.Independent(t))sig^=0x1F13175;
                 if(!t.mapped&&Grid.Zoned(t.kind))sig^=Min(5,t.distress/15)*27691;
                 if(Catalog.Landfill(t))sig^=(t.refuse*5/Catalog.Storage(t))*71513;
                 if(code==cached[i]&&sig==signatures[i])continue;
@@ -546,7 +552,7 @@ namespace Haven
                 // cost of a detail transition even within a single dense block.
                 if(timed && (nextCell&3)==0 && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
                 int cell=nextCell++,x=x0+cell%Block,z=z0+cell/Block;
-                stagedHeights[cell]=-1;
+                stagedHeights[cell]=-1;blockOutlets[cell]=null;
                 int index=Index(x,z);
                 ref var t=ref map[index];
                 if(t.mapped || temporaryLot>=0 && temporarySite.Contains(index)&&(draftGarden==null||draftGarden.Includes(index)))continue;
@@ -567,7 +573,7 @@ namespace Haven
                     if(t.walkEdges!=0)HomeFronts.Pave(g,t);
                     else if((region==null||t.groundPlants!=0)&&(!low||t.land!=Land.Sea)&&!parcels.Occupied(index)&&
                             !Curves.Reserved(map,index)&&temporaryOutline?.cells.Contains(index)!=true){
-                        if(region==null&&!earth.grades.ContainsKey(index)&&!submerged.Contains(index))Wild(g,x,z,t.land,t.groundPlants);
+                        if(region==null&&!t.publicPath&&!earth.grades.ContainsKey(index)&&!submerged.Contains(index))Wild(g,x,z,t.land,t.groundPlants);
                         if(t.groundPlants!=0&&!submerged.Contains(index))DrawPlanting(g,index,t.groundPlants);
                     }
                 }
@@ -577,7 +583,7 @@ namespace Haven
                     int start=g.Count;g.exteriorTop=0;
                     var model=VisibleDecks(index,t);
                     if(index==paintedLot)model.style=previewStyle;
-                    Architecture.Draw(g,model,StyleSeed(x,z),map);
+                    g.outlet=null;Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
                     g.MarkParcel(start,index);
                     stagedHeights[cell]=Max(g.exteriorTop,g.TopSince(start));
                 }
@@ -604,6 +610,11 @@ namespace Haven
                 if(stagedHeights[j]<0)continue;
                 int index=Index(x0+j%Block,z0+j/Block);
                 heights[index]=stagedHeights[j];
+                if(blockOutlets[j].HasValue){
+                    int facing=LotFacing(index,map[index]);
+                    var spacing=Vector3.right*(2.32f*(map[index].layout==0?1:.8f));
+                    equipment[index]=(blockOutlets[j].Value,Quaternion.Euler(0,facing,0)*spacing);
+                }else if(equipment.Count!=0)equipment.Remove(index);
                 if(map[index].Area<=1)continue;
                 var box=Footprint.At(index,map[index]);
                 for(int cell=0;cell<box.Area;cell++)if(Footprint.Owner(map,box.Cell(cell))==index)heights[box.Cell(cell)]=heights[index];
@@ -913,6 +924,8 @@ namespace Haven
             float fogRange=region!=null ? 585+distance*.76f:420+distance*.54f;
             fogRange*=1-.41f*rainfall;
             RainCurtain(distance,inCabin);
+            float streetRange=1-SmoothStep(0,1,InverseLerp(9,91,distance));
+            Shader.SetGlobalFloat("_StreetExposure",inCabin?0:streetRange*(.105f+.072f*overcast+.13f*night));
             Shader.SetGlobalFloat("_FogBase",fogStart);
             Shader.SetGlobalFloat("_FogScale",1/fogRange);
             // Harbor.cginc leaves under 0.12% scene colour at 3.5 fog ranges.
@@ -939,6 +952,7 @@ namespace Haven
             fairPhase=(fairPhase+seconds*6.6f)%360;fair.Animate(material,cam,fairPhase);
             phase=(phase+seconds*44)%360;
             Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
+            if(!inCabin)RunEquipment(seconds);
             for(int i=0;i<turbines.Count;i++)
                 Graphics.DrawMesh(blades,turbines[i]*spin,material,0,cam);
             float reflection=quality&&!inCabin?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
@@ -1007,6 +1021,7 @@ namespace Haven
             if(root){root.SetActive(false);Object.Destroy(root);}
             foreach(var m in blocks)if(m)Object.Destroy(m);
             foreach(var m in alternate)if(m)Object.Destroy(m);
+            if(vapor)Object.Destroy(vapor);
             foreach(var m in statics)Object.Destroy(m);
             if(urbanSurfaces)Object.Destroy(urbanSurfaces);
             if(cuts)Object.Destroy(cuts);if(runoff)Object.Destroy(runoff);

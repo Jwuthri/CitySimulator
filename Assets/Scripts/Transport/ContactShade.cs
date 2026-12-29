@@ -8,8 +8,25 @@ namespace Haven
         readonly Matrix4x4[] contacts=new Matrix4x4[384];
         Material contactInk;
         Mesh contactQuad;
-        int contactCount;
+        int contactCount,sprayCount;
+        Material sprayInk;
+        readonly Matrix4x4[] spray=new Matrix4x4[96];
+        void TireMist(in StreetActor a,float sq){
+            if(Rain<.16f||a.Kind!=StreetKind.Driver||sq>72*72||a.Speed<2||
+               a.Position.y<-.1f||sprayCount+2>spray.Length||Cutaway>=0)return;
+            float strength=Rain*Mathf.InverseLerp(2,11,a.Speed);
+            if(strength<.04f)return;
+            var f=a.Forward;
+            var right=new Vector3(f.z,0,-f.x);
+            var rear=a.Position-f*(a.Model>=6?2.5f:1.67f);
+            var rot=Quaternion.LookRotation(f);
+            for(int i=-1;i<=1;i+=2){
+                var at=rear+right*(i*.78f)-f*(.41f+strength);
+                spray[sprayCount++]=Matrix4x4.TRS(at,rot,new Vector3(.14f+.35f*strength,strength,.48f+strength));
+            }
+        }
         void Contact(in StreetActor a,in Matrix4x4 basis,float sq){
+            TireMist(a,sq);
             if(sq>145*145||contactCount>=contacts.Length||a.Position.y<-.05f||a.Position.y>.47f||
                !a.Person&&!a.Vehicle||a.AtEntrance)return;
             float fade=Mathf.Clamp01((21025-sq)/13500);
@@ -30,6 +47,11 @@ namespace Haven
             var draw=new RenderParams(contactInk){camera=camera,shadowCastingMode=ShadowCastingMode.Off,
                 receiveShadows=false,lightProbeUsage=LightProbeUsage.Off,motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};
             Graphics.RenderMeshInstanced(draw,contactQuad,0,contacts,contactCount);
+            if(sprayCount>0){
+                if(!sprayInk)sprayInk=new Material(Resources.Load<Shader>("TireMist")){enableInstancing=true};
+                draw.material=sprayInk;
+                Graphics.RenderMeshInstanced(draw,contactQuad,0,spray,sprayCount);
+            }
         }
     }
 }

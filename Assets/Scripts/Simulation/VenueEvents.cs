@@ -169,7 +169,7 @@ namespace Haven
             int paid=0;
             foreach(var e in Events)paid+=(e.Entered(through)-e.Entered(State.gateThrough))*e.price;
             State.gateThrough=through;
-            State.Money+=paid;State.gateToday+=paid;State.gateReceipts+=paid;
+            paid=State.ApplyCash(paid);State.gateToday+=paid;State.gateReceipts+=paid;
         }
         void EndEventDay(){
             CollectTickets(1440);

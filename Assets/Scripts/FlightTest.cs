@@ -376,6 +376,40 @@ namespace Haven
 
     internal sealed partial class Passengers
     {
+#if UNITY_EDITOR
+        internal void VerifyDelayedCoach(){
+            for(int i=0;i<Count;i++){
+                var trip=Get(i);
+                if(trip.seat<0||trip.network>=M||trip.exit>1390)continue;
+                float clock=(trip.aboard+trip.arrive)*.5f,minute=trip.exit+36;
+                Dispatch(minute,1);
+                busMinutes[trip.network*BusNetwork.MaxFleet+trip.vehicle]=clock;
+                PublishDispatch(minute);
+                int aboard=0,waitingCount=0,boarded=0;
+                for(int j=0;j<Count;j++){
+                    var t=Get(j);
+                    if(t.seat<0||t.network!=trip.network||t.queue>minute)continue;
+                    float at=t.vehicle==trip.vehicle?clock:minute;
+                    if(at<t.aboard)waitingCount++;
+                    else{
+                        boarded++;
+                        if(t.vehicle==trip.vehicle&&at<t.exit)aboard++;
+                    }
+                }
+                var line=lines[trip.network];
+                var passengers=new System.Collections.Generic.List<Ticket>();
+                VisitOnboard(trip.network,trip.vehicle,passengers);
+                int queued=0;
+                foreach(int n in line.waiting)queued+=n;
+                if(line.load[trip.vehicle]!=aboard||line.boarded!=boarded||queued!=waitingCount||
+                    passengers.Count!=aboard||!RiderOn(trip.network,trip.vehicle,out _))
+                    throw new InvalidOperationException($"Delayed bus load {line.load[trip.vehicle]}/{aboard}, waiting {queued}/{waitingCount}, boarded {line.boarded}/{boarded}, onboard list {passengers.Count}");
+                Debug.Log("Delayed coach manifest checks passed.");
+                return;
+            }
+            throw new InvalidOperationException("No bus passengers in delay test");
+        }
+#endif
         // Independent managed reference for the Burst dispatch pass. Reuse
         // one set of counters for the full sweep, including backward jumps.
         internal void CheckManifest(float minute,ServicePattern[] expected)

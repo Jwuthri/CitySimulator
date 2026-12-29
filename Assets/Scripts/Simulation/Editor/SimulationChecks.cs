@@ -13,6 +13,7 @@ namespace Haven
             RegionalEmployment();
             WorkforceChecks();
             ServiceBudgets();
+            ServiceAccessChecks.RotatingOutages();
             ServiceAccessChecks.Vehicles();
             ServiceAccessChecks.Ambulances();
             ServiceAccessChecks.Schools();

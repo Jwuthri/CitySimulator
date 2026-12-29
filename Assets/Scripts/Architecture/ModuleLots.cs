@@ -33,7 +33,7 @@ namespace Haven
             if(t.kind==Kind.School){
                 if(t.design==5)return School[4];
                 int upper=t.design==3||t.design==2||t.design==0&&Pick(1192,2)==1?2:0;
-                return School[upper+Pick(1193,2)];
+                return School[upper+(Catalog.Independent(t)?1:0)];
             }
             if(t.kind==Kind.Clinic)return "Hospital SetA";
             if(t.kind==Kind.Power)return t.design==5?"Gas SetA":null;
@@ -214,6 +214,7 @@ namespace Haven
             if(KitName(t,1)==null)return false;
             Yard(Concrete);
             if(!Modules(t,0,.87f,12.6f,10.7f,1,6,true))return false;
+            ProcessYard(t);
             Path(0,-6.24f,3.2f,3.5f);
             if(Fine)for(int s=-1;s<=1;s+=2){
                 g.Prop("fence/CleanGrillWall",V(s*4.72f,.06f,-7.48f),90,.21f,1.48f,5.74f);

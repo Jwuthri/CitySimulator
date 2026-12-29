@@ -28,8 +28,9 @@ namespace Haven
             Fill(R(42,41,10,10),Mint,6);
             Txt(R(71,21,143,45),"Live Paris",23,White,true);
             Fill(R(204,29,1,32),Line);
-            Txt(R(222,23,105,25),data.local.ToString("HH:mm:ss"),19,White,true);
-            Txt(R(222,47,165,18),data.local.ToString("ddd d MMM · ",CultureInfo.InvariantCulture)+(data.local.Offset.Hours==2?"CEST":"CET"),12,LiveMuted);
+            var displayTime=s.testRailTime??data.local;
+            Txt(R(222,23,105,25),displayTime.ToString("HH:mm:ss"),19,White,true);
+            Txt(R(222,47,165,18),displayTime.ToString("ddd d MMM · ",CultureInfo.InvariantCulture)+(displayTime.Offset.Hours==2?"CEST":"CET"),12,LiveMuted);
             if(Button(R(376,27,105,36),"City   3D",!s.map)&&s.map){if(s.Transit)LiveMap(false);else LiveHome();}
             if(Button(R(488,27,149,36),"Regional map   M",s.map))LiveMap(!s.map);
             if(s.Transit){
@@ -96,7 +97,9 @@ namespace Haven
                     Txt(R(x,y,342,h),detail,13,White);y+=h+12;
                 }
                 Row("Traffic   /   Paris Data · ODbL","Same weekday and hour last week, Paris time.\nMissing counts use the same hour in the archive.\nVehicles and speeds are simulated.",59);
-                if(s.transit!=null)Row("Transit   /   Île-de-France Mobilités","GTFS estimates   ·   Licence Mobilité\n"+TransitDates(s.transit.network)+"   ·   No live delays.",40);
+                if(s.transit!=null)Row("Transit   /   Île-de-France Mobilités","GTFS estimates   ·   Licence Mobilité\n"+TransitDates(s.transit.localNetwork)+"   ·   No live delays.",40);
+                if(s.transit?.mainline!=null)Row("SNCF   /   Eurostar   /   Train Nomade",
+                    TransitDates(s.transit.mainline)+"   ·   Scheduled\n65 km approaches   ·   OSM   ·   ODbL / LO 2.0",40);
                 Row("Paris road events   /   ODbL","Updates every 5 minutes. Reports cover works,\nclosures and restrictions. Pins may coincide.",40);
                 string edition=data.bulletin==default?"Waiting for bulletin":"Bulletin "+ParisGeo.Local(data.bulletin).ToString("HH:mm");
                 Row("Bison Futé   /   Licence Ouverte 2.0","National roads within 60 km, checked every 3 min.\n"+edition+"   ·   No dispatch data.",40);

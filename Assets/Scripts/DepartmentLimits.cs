@@ -78,7 +78,9 @@ namespace Haven {
             Card(R(x,y,784,523));x+=24;y+=20;
             if(pendingDepartment!=Kind.Empty){CutSheet(x,y);return;}
             if(Button(R(x,y,146,35),"‹   City budget")){showDepartments=false;return;}
-            Txt(R(x+168,y,454,35),"Department budgets",21,White,true);
+            Txt(R(x+168,y,310,35),"Department budgets",21,White,true);
+            if(DesignButton(R(x+500,y,175,35),"Trends & reserves","See city accounts")){showDepartments=false;showAccounts=true;return;}
+            if(Sym(R(x+696,y,36,35),24,"Close")){Close();return;}
             Txt(R(x,y+59,724,25),"Each site uses the lower of its local budget and department limit.",16,Pearl);
             Txt(R(x,y+87,720,25),"Lowering a limit can release staff. Restoring it opens posts for hiring.",14,Muted);
             void Row(Kind k,string title,ref byte cut){

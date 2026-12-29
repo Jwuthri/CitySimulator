@@ -14,10 +14,13 @@ namespace Haven
     {
         // Two bits per cell independent of ground use. Snapshots store only
         // edited grids. Drafts and undo keep their own value copies.
-        [NonSerialized] internal uint4x4 planting;
+        [NonSerialized] internal uint4x4 planting,species;
+        internal int Variety(int x,int z)=>(int)((species[z>>2][z&3]>>(x*2))&3);
         internal PlantChoice At(int x,int z)=>(PlantChoice)((planting[z>>2][z&3]>>(x*2))&3);
-        internal void PlantAt(int x,int z,PlantChoice item){
+        internal void PlantAt(int x,int z,PlantChoice item,int variety=0){
             int shift=x*2;
+            uint detail=species[z>>2][z&3];
+            species[z>>2][z&3]=(detail&~(3u<<shift))|((uint)(item==PlantChoice.Tree||item==PlantChoice.Shrub?variety&3:0)<<shift);
             uint row=planting[z>>2][z&3];
             planting[z>>2][z&3]=(row&~(3u<<shift))|((uint)item<<shift);
         }
@@ -34,10 +37,10 @@ namespace Haven
                 if(z<4)rows0[z]=v;else if(z<8)rows1[z-4]=v;else if(z<12)rows2[z-8]=v;else rows3[z-12]=v;
             }
         }
-        public bool Same(SiteGrid other)=>planting.Equals(other.planting) && floors==other.floors && parkingAngle==other.parkingAngle && rows0.Equals(other.rows0) &&
+        public bool Same(SiteGrid other)=>species.Equals(other.species)&&planting.Equals(other.planting) && floors==other.floors && parkingAngle==other.parkingAngle && rows0.Equals(other.rows0) &&
             rows1.Equals(other.rows1) && rows2.Equals(other.rows2) && rows3.Equals(other.rows3);
         public int Key=>Active?unchecked((int)math.hash(new uint4(math.hash(rows0),math.hash(rows1),
-            math.hash(rows2),math.hash(rows3)))^(int)math.hash(planting)^floors*100003^parkingAngle*239):0;
+            math.hash(rows2),math.hash(rows3)))^(int)math.hash(species)*31^(int)math.hash(planting)^floors*100003^parkingAngle*239):0;
         static int Buildings(uint4 group)=>math.csum(math.countbits((group & ~(group>>1)) & 0x55555555u));
         static bool Parking(uint4 rows)=>math.any((~rows & (rows>>1) & 0x55555555u)!=0u);
         public bool HasParking=>Active && (Parking(rows0)||Parking(rows1)||Parking(rows2)||Parking(rows3));

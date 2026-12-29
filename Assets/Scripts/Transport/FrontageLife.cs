@@ -22,12 +22,40 @@ namespace Haven
             float from=shift.firstShift*.25f,to=shift.lastShift*.25f;
             return Max(1-InverseLerp(from-.25f,from,lightHour),InverseLerp(to-.25f,to,lightHour));
         }
+        readonly List<(int road,float end)> repairs=new();
+        internal void MarkResurfaced(int road,float time){
+            if(repairs.Count>=512)repairs.RemoveAt(0);
+            repairs.Add((road,sim.State.Day*24+time+.75f));
+        }
+        void RepairMarkers(Vector3 target){
+            float now=sim.State.Day*24+hour;
+            int drawn=0;
+            for(int j=repairs.Count-1;j>=0;j--){
+                var (road,end)=repairs[j];
+                if(now>=end||now<end-.75f||sim.Tiles[road].kind!=Kind.Road||sim.Tiles[road].age>1){
+                    repairs.RemoveAt(j);continue;
+                }
+                var center=Pos(road%N,road/N);
+                if(drawn>=12||(target-center).sqrMagnitude>95*95)continue;
+                int dir=Streets.CurbDirection(sim.Tiles,road);
+                if(dir<0||!GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*18)))continue;
+                detail.origin=center;detail.yaw=90*dir;
+                for(int i=-1;i<=1;i++){
+                    var p=new Vector3(5.94f,.12f,i*3.8f);
+                    detail.Box(p,new Vector3(.31f,.055f,.31f),C(0x343437));
+                    detail.Cylinder(p,.143f,.47f,C(0xfe6425),7,.028f);
+                    detail.Cylinder(p+Vector3.up*.23f,.094f,.067f,C(0xfff2df),7,.078f);
+                }
+                drawn++;
+            }
+        }
         void ScheduleFronts(){
             IndexVisits();unloading.Clear();
             for(int i=0;i<sim.DeliveryCount;i++){
                 var d=sim.DeliveryAt(i);
                 if(d.Cases>0)unloading.Add(d);
             }
+            unloading.Sort((a,b)=>a.Arrival!=b.Arrival?a.Arrival.CompareTo(b.Arrival):a.Shop.CompareTo(b.Shop));
         }
         // Eight-metre bins cover the two-metre door sensor with at most four
         // lookups. Wrapped cells are safe because the final test is in world space.
@@ -58,6 +86,7 @@ namespace Haven
             if(material==null)return;
             var plots=ParcelBook.For(sim.Tiles);
             float minute=hour*60;
+            DrawSiteTrips(target);
             int added=0;
             bool Near(int lot)=>lot!=Draft&&plots.sites.ContainsKey(lot)&&
                 (sim.Tiles[lot].parcel.Center-target).sqrMagnitude<145*145&&
@@ -69,7 +98,7 @@ namespace Haven
             for(int x=left;x<=right&&added<limit;x++){
                 int lot=Index(x,z);
                 ref var t=ref sim.Tiles[lot];
-                if(t.build>0&&lot!=Draft){WorkCrew(lot,t);continue;}
+                if(t.build>0)continue;
                 if(!Near(lot))continue;
                 if(hour<6||hour>=22)continue;
                 int companion=0;
@@ -139,12 +168,30 @@ namespace Haven
                     detail.Box(leaf,1.36f,-.16f,.69f,1.74f,.04f,C(lit?0x946f49:0x354857,(byte)(lit?104:0)));
                     detail.Box(leaf-sign*.28f,1.08f,-.202f,.045f,.49f,.057f,C(0xd8b879));
                 }
+                if(shop&&blind<.1f&&(eye-door).sqrMagnitude<52*52){
+                    // A lit menu or shop-hours plaque stays fixed beside the sliding leaves.
+                    int trim=shape.hasCafe?0xa15432:lot%3==0?0x47715e:lot%3==1?0x354f6a:0x805145;
+                    detail.Box(1.62f,1.46f,-.107f,.423f,.634f,.065f,C(trim));
+                    detail.Box(1.62f,1.46f,-.145f,.367f,.574f,.021f,C(0x1d2c31));
+                    detail.Box(1.62f,1.68f,-.164f,.278f,.041f,.018f,C(0xecc996,64));
+                    for(int i=0;i<4;i++){
+                        float w=.17f+.031f*((lot+i*3)%4);
+                        detail.Box(1.49f+w*.5f,1.56f-i*.085f,-.164f,w,.018f,.018f,C(0xebdfca));
+                    }
+                }
                 if(blind>.01f&&open<.1f&&!Catalog.Mixed(t)){
                     detail.Box(0,2.47f-blind*1.21f,-.24f,1.83f,blind*2.42f,.061f,C(0x434c56));
                     for(float y=0;y<blind*2.39f;y+=.26f)detail.Box(0,2.44f-y,-.284f,1.82f,.034f,.04f,C(0x899095));
                 }
             }
-            foreach(var d in unloading){
+            RepairMarkers(target);
+            int lo=0,hi=unloading.Count;
+            while(lo<hi){
+                int m=(lo+hi)/2;
+                if(unloading[m].Arrival<=minute-4)lo=m+1;else hi=m;
+            }
+            for(int i=lo;i<unloading.Count&&unloading[i].Arrival<=minute;i++){
+                var d=unloading[i];
                 float dt=minute-d.Arrival;
                 if(dt<0||dt>=4||!SpaceForPerson||d.Shop==Draft||d.Shop<0||
                    (Pos(d.Shop%N,d.Shop/N)-eye).sqrMagnitude>150*150)continue;
@@ -152,24 +199,33 @@ namespace Haven
                 int access=Access!=null?Access(d.Shop):sim.Frontage(d.Shop);
                 if(access<0||t.build!=0||!OnDuty(d.Shop,out var receiver,out int slot))continue;
                 var door=sim.Geometry.Doorstep(d.Shop,access);
+                if(sim.Tiles[access].design==Catalog.Pedestrian){
+                    access=sim.LoadingPoint(access,out _);
+                    if(access<0)continue;
+                }
                 var road=Curves.Center(sim.Tiles,access);
                 var inward=door-road;inward.y=0;
                 if(inward.sqrMagnitude<16)continue;
                 var q=Quaternion.LookRotation(inward);
-                var van=road+q*new Vector3(-1.5f,.1f,2.2f);
+                bool bay=Parking.LoadingSpace(access,d.Arrival,door,out var van,out var heading);
+                if(!bay){van=road+q*new Vector3(-1.5f,.1f,2.2f);heading=q*Vector3.right;}
+                var rear=bay?van-heading*3.05f+q*Vector3.forward*.86f:van+q*Vector3.forward*1.21f;
+                if(!sim.Geometry.Dry(rear)||!sim.Geometry.Check(rear,door))continue;
                 int priorCount=Street.Count;
                 Submit(new StreetActor{Id=-84000000-d.Shop,Key=-84000000-d.Shop,Kind=StreetKind.Driver,Model=6,
-                    Position=van,Forward=q*Vector3.right,Tile=d.Shop,Home=-1,Slot=-1,Network=-1,
+                    Position=van,Forward=heading,Tile=d.Shop,Home=-1,Slot=-1,Network=-1,
                     FreightFrom=d.Factory,FreightTo=d.Shop,FreightArrival=d.Arrival,FreightCases=d.Cases},0,false,true);
                 if(Street.Count==priorCount)continue;
                 float progress=PingPong(dt*4,1);
-                var rear=van+q*Vector3.forward*1.21f;
+                // Keep the walking cycle proportional to the actual setback.
+                float distance=Vector3.Distance(rear,door);
                 var position=Vector3.Lerp(rear,door,progress);
                 bool loaded=Repeat(dt*4,2)<1;
                 var forward=(loaded?door-rear:rear-door).normalized;
                 var courier=PersonAt(receiver,slot,d.Shop,StreetActivity.Receiving,position,forward);
                 courier.GardenStop=false;
-                if(!PlacePerson(courier,progress*28))continue;
+                courier.Speed=distance/15;
+                if(!PlacePerson(courier,progress*distance*6.4f))continue;
                 if(!loaded)continue;
                 detail.origin=position+forward*.39f;detail.yaw=Atan2(forward.x,forward.z)*Rad2Deg;
                 detail.Box(0,1,0,.54f,.42f,.41f,C(0xc98b56));
@@ -179,7 +235,6 @@ namespace Haven
             if(!shopMotion){shopMotion=new Mesh{name="Street doors and freight"};shopMotion.MarkDynamic();}
             detail.Write(shopMotion);
             Graphics.RenderMesh(new RenderParams(material){camera=camera},shopMotion,0,Matrix4x4.identity);
-            CanReplay=false;
         }
     }
 }

@@ -11,17 +11,47 @@ namespace Haven
     internal static class Junction
     {
         internal const int Lights=256,AllStop=0x55;
+        internal const float Stop=Grid.Size*.5f-.36f, CrossingInset=1.38f;
         internal static RoadSign Rule(int code,int arm)=>code==0||(code&Lights)!=0
             ? RoadSign.Lights : (RoadSign)((code>>(2*arm))&3);
         internal static int Set(int code,int arm,RoadSign sign)=>
             (code&~(3<<(arm*2)))|((int)sign<<(arm*2));
 
         internal static int Neighbour(int id,int q)=>id+(q==0?Grid.N:q==1?1:q==2?-Grid.N:-1);
+        static bool Automatic(in Tile t)=>t.kind==Kind.Road && !t.mapped && t.design!=Catalog.Pedestrian &&
+            !t.roundabout && t.junction==0 && t.protectedLeft==0 && !t.adaptiveSignal;
+        internal static bool Node(Tile[] map,int id)=>Automatic(map[id]) &&
+            Streets.Intersection(Streets.Links(map,id%Grid.N,id/Grid.N));
+
+        // Adjacent junction tiles leave only 72 cm between opposing stop bars.
+        // Treat their shared road as part of the box. A bend can also close
+        // the fourth corner of a 2x2 block without itself being a junction.
+        // Keep the routing links intact, including access to turn editing.
+        internal static int Interior(Tile[] map,int id,int links){
+            if(!Automatic(map[id])||!Streets.Intersection(links))return 0;
+            int adjacent=0;
+            for(int q=0;q<4;q++)
+                if((links&(1<<q))!=0&&Node(map,Neighbour(id,q)))adjacent|=1<<q;
+            if(adjacent==0)return 0;
+            int inner=adjacent;
+            for(int q=0;q<4;q++){
+                if(((links&~inner)&(1<<q))==0)continue;
+                int elbow=Neighbour(id,q);
+                if(!Automatic(map[elbow]))continue;
+                int exits=Streets.Links(map,elbow%Grid.N,elbow/Grid.N);
+                for(int side=(q+1)&1;side<4;side+=2){
+                    if((adjacent&(1<<side))==0||exits!=((1<<(q^2))|(1<<side)))continue;
+                    if(Node(map,Neighbour(elbow,side)))inner|=1<<q;
+                }
+            }
+            return inner;
+        }
+
         internal static int Approaches(Tile[] map,int id){
             int mask=Streets.Links(map,id%Grid.N,id/Grid.N);
             if(!Streets.Intersection(mask)||map[id].design==Catalog.Pedestrian)return 0;
             for(int q=0;q<4;q++)
-                if((mask&(1<<q))!=0&&!Catalog.CanDrive(map[Neighbour(id,q)],map[id],q^2))mask&=~(1<<q);
+                if((mask&(1<<q))!=0&&!Catalog.DirectionAllows(map[Neighbour(id,q)],map[id],q^2))mask&=~(1<<q);
             return mask;
         }
         internal static int Suggested(Tile[] map,int id,int mask){
@@ -47,10 +77,12 @@ namespace Haven
         public RoadSign sign;
         public bool mapped, oneWay,circle;
         public int side;
+        internal int group;
+        internal int Controller=>group==0?id:group;
 
         // Every approach at a node shares the same offset. Use the city clock
         // directly so time compression, pause and reload preserve the phase.
-        internal float Offset=>Repeat((Geo.Hash((uint)id^0xe3b98e17u)&65535u)*(32f/65536f)+4*((rules>>9)&7),32f);
+        internal float Offset=>Repeat((Geo.Hash((uint)Controller^0xe3b98e17u)&65535u)*(32f/65536f)+4*((rules>>9)&7),32f);
         internal static float PhaseAt(float seconds,float offset,int axis)
         {
             float t=seconds-32*Unity.Mathematics.math.floor(seconds/32);
@@ -92,17 +124,38 @@ namespace Haven
         int Bucket(Vector3 p)=>Bucket(CellOf(p.x),CellOf(p.z));
         static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.z*b.z;
 
+        // Keep the physical tile id for buses and road edits. Only the
+        // phase clock and right-of-way arbitration belong to the whole box.
+        readonly Dictionary<int,int> groups=new();
+        internal int Group(int id)=>groups.TryGetValue(id,out int owner)?owner:0;
+        void Join(Tile[] tiles,int id,List<int> queue){
+            queue.Clear();queue.Add(id);groups.Add(id,id);
+            for(int i=0;i<queue.Count;i++){
+                int tile=queue[i],links=Streets.Links(tiles,tile%Grid.N,tile/Grid.N);
+                for(int q=0;q<4;q++){
+                    if((links&(1<<q))==0)continue;
+                    int other=Junction.Neighbour(tile,q);
+                    if(groups.ContainsKey(other)||!Junction.Node(tiles,other))continue;
+                    groups.Add(other,id);queue.Add(other);
+                }
+            }
+        }
+
         internal JunctionNetwork(Tile[] tiles)
         {
+            var queue=new List<int>();
             for(int i=0;i<tiles.Length;i++)
             {
                 if(tiles[i].kind!=Kind.Road || tiles[i].mapped || tiles[i].design==Catalog.Pedestrian)continue;
                 int x=i%Grid.N,z=i/Grid.N;
                 int mask=Junction.Approaches(tiles,i);
                 if(mask==0)continue;
+                int inner=Junction.Interior(tiles,i,Streets.Links(tiles,x,z));
+                if(inner!=0&&!groups.ContainsKey(i))Join(tiles,i,queue);
+                mask&=~inner;
+                if(mask==0)continue;
                 bool bend=Curves.Curved(tiles[i]);
-                Vector3 center=bend?Curves.Center(tiles,i):Grid.Pos(x,z);
-                center.y=Streets.Surface;
+                Vector3 hub=bend?Curves.Center(tiles,i):Grid.Pos(x,z);
                 ref var t=ref tiles[i];
                 SignalProgram plan=null;
                 if(!t.roundabout&&(t.protectedLeft!=0||t.adaptiveSignal)&&(t.junction==0||(t.junction&Junction.Lights)!=0)){
@@ -113,19 +166,12 @@ namespace Haven
                 {
                     if((mask&(1<<q))==0)continue;
                     Vector3 inbound=q==0?Vector3.back:q==1?Vector3.left:q==2?Vector3.forward:Vector3.right;
-                    float stop=7.64f; // centre of Streets.Crosswalk's 7.53–7.75 stripe
-                    if(bend)
-                    {
-                        Curves.Sample(tiles,i,q^2,q^2,0,0,out var port,out var heading);
-                        float reach=Dot(center-port,heading);
-                        if(reach>3.5f)
-                        {
-                            inbound=heading;
-                            stop=Clamp(reach-.36f,4.4f,12);
-                        }
-                    }
+                    float stop=Junction.Stop;
+                    Vector3 center=hub;
+                    if(bend)Curves.SignalLine(tiles,i,q,hub,out center,out inbound,out stop);
+                    center.y=Streets.Surface;
                     var approach=tiles[Junction.Neighbour(i,q)];
-                    Add(new SignalArm{program=plan,center=center,approach=inbound,halfWidth=approach.lanes!=0?LaneLayout.Boundary(approach,4):3.6f,
+                    Add(new SignalArm{program=plan,group=Group(i),center=center,approach=inbound,halfWidth=approach.lanes!=0?LaneLayout.Boundary(approach,4):3.6f,
                         oneWay=approach.lanes!=0&&LaneLayout.Lateral(approach,q^2,1.74f,false,Max(0,LaneConnections.Ports(approach,q^2)-1))<0,
                         circle=tiles[i].roundabout,stop=stop,id=i,axis=q&1,side=1,direction=q,rules=tiles[i].junction,sign=Junction.Rule(tiles[i].junction,q)});
                 }

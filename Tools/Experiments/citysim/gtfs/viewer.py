@@ -210,6 +210,16 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path == "/worklife":
+                    from ..worklife.report import dashboard
+
+                    body = dashboard(root / "worklife" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/access":
+                    from ..access.report import dashboard
+
+                    body = dashboard(root / "access" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
                 elif url.path == "/history":
                     from ..history.report import dashboard
 

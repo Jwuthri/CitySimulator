@@ -24,10 +24,37 @@ namespace Haven
                 Bay.Delta=false;
                 CheckStarter();
                 CheckService();
+                CheckMunicipalDepots();
                 BusNetwork.VerifyStopTurns();
                 Debug.Log("Bus checks passed. Verified service, bridge cuts, fares, curves and reload.");
             }
             finally { Bay.Delta=wasDelta; }
+        }
+
+        static void CheckMunicipalDepots()
+        {
+            var tiles=new Tile[Count];
+            int first=Index(12,20),last=first+23,gate=first-6,depot=gate+N;
+            tiles[depot]=new Tile{kind=Kind.Parking,level=1,design=3,decks=1};
+            for(int i=gate;i<=last;i++)tiles[i].kind=Kind.Road;
+            using var sim=new CitySim(tiles,N,new CityState{MunicipalFleet=true});
+            using var bus=new BusNetwork(sim,null,false);
+            Check(bus.Add(0,first)==null&&bus.Add(0,last)==null,"Depot route setup");
+            var line=bus.Lines[0];
+            int served=line.Fleet,bill=sim.State.BusCost;
+            Check(served>1&&served<=5,"Connected depot never sent coaches");
+            int cut=gate+3;
+            tiles[cut]=default;bus.Refresh();
+            Check(line.Active&&line.Fleet==1&&sim.State.BusCost<bill,"Disconnected depot supplied a bus line");
+            tiles[cut]=new Tile{kind=Kind.Road,design=Catalog.OneWay,turns=5};bus.Refresh();
+            Check(line.Fleet==1,"Depot dispatched without a return route");
+            tiles[cut]=new Tile{kind=Kind.Road};bus.Refresh();
+            Check(line.Fleet==served&&sim.State.BusCost==bill,"Fleet failed to recover after reconnection");
+            tiles[gate].design=Catalog.Pedestrian;bus.Refresh();
+            Check(bus.DepotCapacity==0&&line.Fleet==1,"Coaches used a pedestrian entrance");
+            sim.State.MunicipalFleet=false;bus.Refresh();
+            Check(line.Fleet==line.Requested,"Contracted buses depend on a municipal depot");
+            Debug.Log("Depot routing checks passed.");
         }
 
         static void CheckStarter()

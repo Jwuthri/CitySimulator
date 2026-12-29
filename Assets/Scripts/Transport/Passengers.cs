@@ -31,8 +31,8 @@ namespace Haven
     }
 
     // A deterministic timetable means a pause, camera jump or save/load can't
-    // move one passenger to another vehicle. Only the current time bucket
-    // contributes live queues and manifests; daily demand remains separate.
+    // move one passenger to another vehicle. Live queues follow city time
+    // while the onboard manifest follows each coach's actual progress.
     internal sealed partial class Passengers : IDisposable
     {
         internal const int M=BusNetwork.LineCount,S=M+MetroNetwork.LineCount,R=S+RailNetwork.Modes,Services=S+RailNetwork.LineCount;
@@ -139,10 +139,14 @@ namespace Haven
             sim.ScanStreets(job);
         }
 
+        int VehicleBucket(int network,int vehicle)=>
+            (uint)network<M&&(uint)vehicle<BusNetwork.MaxFleet
+                ?Bucket(busMinutes[network*BusNetwork.MaxFleet+vehicle]):Bucket(now);
+
         internal void VisitOnboard(int network,int vehicle,List<Ticket> result)
         {
             result.Clear();
-            int b=Bucket(now);
+            int b=VehicleBucket(network,vehicle);
             for(int p=offsets[b];p<offsets[b+1];p++){
                 var r=tickets[activity[p]];
                 if(r.network==network&&r.vehicle==vehicle&&r.Phase(RideMinute(r,now))==RidePhase.Riding)result.Add(r);
@@ -479,19 +483,30 @@ namespace Haven
             public NativeArray<Manifest> manifest;
             public NativeArray<int> waiting;
             public NativeArray<int2> lines;
-            public int first,end,bucket;
+            [ReadOnly] public NativeArray<int> offsets;
+            [ReadOnly] public NativeArray<ushort> windows;
+            public int bucket;
             public float minute;
 
             public void Execute(){
-                int next=0;
+                int next=0,earliest=bucket;
                 for(int i=0;i<Services;i++){
+                    if(i<M)for(int j=0;j<services[i].fleet;j++)
+                        earliest=math.min(earliest,Bucket(busMinutes[i*BusNetwork.MaxFleet+j])+1);
                     lines[i]=new int2(next,0);
                     next+=services[i].fleet;
                 }
                 for(int i=0;i<manifest.Length;i++)manifest[i]=default;
                 for(int i=0;i<waiting.Length;i++)waiting[i]=0;
-                for(int p=first;p<end;p++){
-                    var t=tickets[activity[p]];
+                // A bus ticket already extends one bucket beyond its stop.
+                // For longer delays also visit expired tickets, once each at
+                // their final indexed bucket, without replaying rail service.
+                for(int scan=earliest;scan<=bucket;scan++)
+                for(int p=offsets[scan];p<offsets[scan+1];p++){
+                    int id=activity[p];
+                    if(scan!=bucket&&(windows[id]>>8)!=scan)continue;
+                    var t=tickets[id];
+                    if(scan!=bucket&&t.network>=M)continue;
                     if(minute<t.queue)continue;
                     var l=services[t.network];
                     int2 line=lines[t.network];
@@ -524,7 +539,6 @@ namespace Haven
         {
             Plan(routes);
             if(minute==now)return;
-            int bucket=Bucket(minute);
             if(manifest.Length==0){now=minute;return;}
             for(int i=0;i<M;i++){
                 var line=lines[i];if(line==null)continue;
@@ -533,7 +547,13 @@ namespace Haven
                     busMinutes[key]=buses.AdvanceCoach(i,line,k,busMinutes[key],minute-now,minute);
                 }
             }
-            new DispatchJob{busMinutes=busMinutes,first=offsets[bucket],end=offsets[bucket+1],bucket=bucket,minute=minute,
+            PublishDispatch(minute);
+        }
+
+        void PublishDispatch(float minute)
+        {
+            int bucket=Bucket(minute);
+            new DispatchJob{busMinutes=busMinutes,offsets=offsets,windows=windows.AsArray(),bucket=bucket,minute=minute,
                 tickets=tickets,activity=activity.AsArray(),services=services,calls=calls.AsArray(),
                 manifest=manifest.AsArray(),waiting=waiting.AsArray(),lines=dispatchLines}.Run();
             for(int i=0;i<Services;i++){
@@ -556,7 +576,7 @@ namespace Haven
 
         internal bool RiderOn(int network,int vehicle,out Ticket rider)
         {
-            int b=Bucket(now);
+            int b=VehicleBucket(network,vehicle);
             for(int p=offsets[b];p<offsets[b+1];p++){
                 var r=tickets[activity[p]];
                 if(r.network==network&&r.vehicle==vehicle&&r.Phase(RideMinute(r,now))==RidePhase.Riding){rider=r;return true;}

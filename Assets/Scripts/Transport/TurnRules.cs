@@ -13,7 +13,7 @@ namespace Haven
         internal static bool Allowed(Tile t,int heading,int exit)=>(t.noTurns&Bit(heading^2,exit))==0;
         internal static int Heading(int delta)=>delta==N?0:delta==1?1:delta==-N?2:3;
         internal static bool Exit(Tile[] map,int id,int dir)=>Curves.Connected(map,id,dir)&&
-            Catalog.CanDrive(map[id],map[Junction.Neighbour(id,dir)],dir);
+            Catalog.DirectionAllows(map[id],map[Junction.Neighbour(id,dir)],dir);
 
         // Only a path that fails its turn check needs a directed search.
         // A node is an incoming edge. Reaching an intersection from another
