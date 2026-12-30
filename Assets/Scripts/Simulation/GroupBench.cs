@@ -1,0 +1,86 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using Unity.Collections.LowLevel.Unsafe;
+using UnityEngine;
+using Debug=UnityEngine.Debug;
+
+namespace Haven
+{
+    // Headless economy benchmark on the Eastbank stress city.
+    // ./Tools/mac.sh bench 1000000 32
+    // Timings cover the whole synchronous day. A second, separate run of days
+    // joins every stage to attribute the cost, which removes job overlap.
+    public static class GroupBench
+    {
+        static int Arg(string name,int fallback){
+            var args=Environment.GetCommandLineArgs();
+            int at=Array.IndexOf(args,name);
+            return at<0?fallback:int.Parse(args[at+1],CultureInfo.InvariantCulture);
+        }
+        static double At(List<double> sorted,double q)=>sorted[Math.Min(sorted.Count-1,(int)Math.Ceiling(sorted.Count*q)-1)];
+
+        public static void Run(){
+            int people=Arg("-people",250000),days=Arg("-days",40);
+            Bay.World=0;Bay.Delta=true;
+            try{
+                long before=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+                var map=DenseScenario.Create(out var lines,out _,people);
+                var clock=Stopwatch.StartNew();
+                using var sim=new CitySim(map,Grid.N,new CityState{Filters=true});
+                using var buses=new BusNetwork(sim,null,false,lines);
+                using var metro=new MetroNetwork(sim,null,true);
+                sim.Refresh();
+                Debug.Log(FormattableString.Invariant($"Group bench open people={sim.Stats.Population} ms={clock.ElapsedMilliseconds} citizen={UnsafeUtility.SizeOf<Citizen>()} household={UnsafeUtility.SizeOf<Household>()} load={LoadAverage()}"));
+                Report(sim);
+                for(int i=0;i<3;i++)sim.Step();
+                var times=new List<double>();var months=new List<double>();
+                int collections=GC.CollectionCount(0);
+                for(int i=0;i<days;i++){
+                    clock.Restart();sim.Step();
+                    double ms=clock.Elapsed.TotalMilliseconds;
+                    times.Add(ms);if(sim.State.Day%30==1)months.Add(ms);
+                }
+                times.Sort();
+                long bytes=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()-before;
+                Debug.Log(FormattableString.Invariant($"Group bench days people={sim.Stats.Population} n={days} mean={times.Average():F1} median={At(times,.5):F1} p95={At(times,.95):F1} max={times[^1]:F1} settlement={(months.Count==0?0:months.Average()):F1} native={bytes>>20}MiB managed={GC.GetTotalMemory(false)>>20}MiB gc={GC.CollectionCount(0)-collections} load={LoadAverage()}"));
+                Report(sim);
+                Stages(sim);
+            }finally{Bay.Delta=false;MidnightProbe.Stages=false;}
+        }
+
+        static void Stages(CitySim sim){
+            var total=new Dictionary<string,double>();
+            const int n=8;
+            MidnightProbe.Stages=true;
+            for(int i=0;i<n;i++){
+                MidnightProbe.Begin();sim.Step();
+                foreach(var part in MidnightProbe.End().Split(' ',StringSplitOptions.RemoveEmptyEntries)){
+                    var pair=part.Split('=');
+                    total.TryGetValue(pair[0],out double sum);
+                    total[pair[0]]=sum+double.Parse(pair[1],CultureInfo.CurrentCulture);
+                }
+            }
+            MidnightProbe.Stages=false;
+            Debug.Log("Group bench stages people="+sim.Stats.Population+" "+string.Join(" ",total.OrderByDescending(p=>p.Value)
+                .Select(p=>FormattableString.Invariant($"{p.Key}={p.Value/n:F1}"))));
+        }
+
+        static void Report(CitySim sim){
+            var s=sim.Stats;
+            Debug.Log($"Group bench economy day={sim.State.Day} pop={s.Population} adults={s.Adults} employed={s.Employed} jobless={s.seekingToday} jobs={s.Jobs} car={s.Drivers} bus={s.BusRiders} metro={s.MetroRiders} walk={s.Walkers} bike={s.Cyclists} commute={s.AverageCommute} traffic={s.Traffic} groups={s.Groups.Count} spending={s.Groups.Spending} income={sim.Market.AverageIncome} rent={sim.Market.AverageRent} burden={sim.Market.AverageBurden} net={s.Net} zones={sim.ZoneCount}");
+            sim.AuditGrowth();
+        }
+
+        static string LoadAverage(){
+            try{
+                using var p=Process.Start(new ProcessStartInfo("/usr/sbin/sysctl","-n vm.loadavg"){RedirectStandardOutput=true,UseShellExecute=false});
+                return p.StandardOutput.ReadToEnd().Trim().Replace(' ','/');
+            }catch(Exception){return "unknown";}
+        }
+    }
+}
+#endif

@@ -73,6 +73,7 @@ namespace Haven
             var saved=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
             var groups=city.Stats.Groups;
             Check(groups.People==72 && groups.Count==6 && saved.Markets.Length==groups.Count,"Opening roster totals");
+            Check(city.ZoneFor(home)==city.ZoneFor(second) && city.ZoneAt(city.ZoneFor(home)).People==72,"One municipal zone");
             int errands=0;
             for(int i=0;city.TryScheduled(i,out var c,out _);i++)if(c.Shopping.Valid)errands++;
             Check(errands<=groups.Count,"One shopping delegate per group");
@@ -101,6 +102,10 @@ namespace Haven
             using var rich=new CitySim((Tile[])map.Clone(),n,state);
             Check(rich.Report(shop).Demand>poor.Report(shop).Demand &&
                 rich.Report(second+1).Demand==poor.Report(second+1).Demand,"Isolated district orders");
+            // The missing street tile splits the local map into two networks.
+            int near=rich.ZoneFor(home),far=rich.ZoneFor(second);
+            Check(rich.ZoneCount==2 && near!=far && rich.ZoneAt(near).People==36 && rich.ZoneFor(shop)==near &&
+                rich.ZoneMinutes(near,near)>0 && rich.ZoneMinutes(near,far)==0,"Zones follow street networks");
             int orders=rich.Report(shop).Demand;
             rich.Tiles[home]=default;rich.Refresh();
             Check(rich.Stats.Groups.People==36,"Removed homes stop ordering");

@@ -255,13 +255,16 @@ namespace Haven
                 pickups=new NativeList<Pickup>(512,Allocator.Persistent);
                 refuse=new NativeArray<long>(4,Allocator.Persistent);
             }
+            MidnightProbe.Mark("parcels");
+            var zoning=MidnightProbe.Lap(PlanZones(),"zones");
             var matching = new EmploymentJob
             {
                 Offers=regionalOffers,
                 Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
-            }.Schedule();
+            }.Schedule(zoning);
+            matching=MidnightProbe.Lap(matching,"employment");
             var routines = new RoutineJob
             {
                 Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
@@ -275,7 +278,9 @@ namespace Haven
                 HasChanges = hasInterchanges, Nodes = transitNodes, Changes = changes,
                 Access = walkLinks.AsArray(), Ranges = walkRanges
             }.ScheduleParallel(people, matching);
+            routines=MidnightProbe.Lap(routines,"routines");
             var care = new CareJob { Map = map, People = residents, Count = population }.Schedule(routines);
+            care=MidnightProbe.Lap(care,"care");
             // Payroll sees today's absences and closures. Schedule shoppers
             // against those shifts, including the first day after a reload.
             var operations = new OperationsJob {
@@ -284,22 +289,29 @@ namespace Haven
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(care);
+            operations=MidnightProbe.Lap(operations,"operations");
             var outings = ScheduleOutings(day, population, stable, buildingCount, operations);
+            outings=MidnightProbe.Lap(outings,"outings");
 
             // None of these passes consumes today's happiness, road
             // traffic, or stop boardings. They share a read-only city snapshot
             // and write independent account, business and relationship tables.
             var flows = traffic.Batches == 0 ? outings : traffic.Schedule(traffic.Batches, 1, outings);
+            flows=MidnightProbe.Lap(flows,"roadFlows");
             var social = MatchNeighbors(day, advance, population, matching, outings, out var estates);
+            social=MidnightProbe.Lap(social,"social");
             var accounts = finance.Schedule(JobHandle.CombineDependencies(outings,estates));
+            accounts=MidnightProbe.Lap(accounts,"finance");
             var summary = new TravelSummaryJob {
                 People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts, Riders=pendingAssignments,
                 StopOrder=stopOrder, BusTrips=busTrips, MetroCounts=metroCounts, TransitPass=State.TransitPass,
                 Stations=stations, RailFlows=railFlows, Fares=fares,Tariffs=State.BusTariffs
             }.Schedule(outings);
+            summary=MidnightProbe.Lap(summary,"travel");
             var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, summary),
                 JobHandle.CombineDependencies(social, flows));
             var moods = ScheduleMood(buildingCount, readers, advance && State.civic.PollDue(day));
+            moods=MidnightProbe.Lap(moods,"mood");
             var ledger = new LedgerJob
             {
                 Map = map, Sites = sites, Results = stats, Counters = counts,
@@ -308,6 +320,7 @@ namespace Haven
                 Rates = State.Rates, Staff = dailyStaff,
                 Tariffs=State.BusTariffs, LandRate = State.LandRate, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
+            ledger=MidnightProbe.Lap(ledger,"ledger");
             // Both the household ledger and final travel plans must be ready.
             // Chain this work into the day job so there is no render-thread census scan.
             if(population>0)ledger=new DutyJob{
@@ -315,6 +328,7 @@ namespace Haven
                 buildings=buildings,count=buildingCount,size=size,population=population,
                 relatives=families.Relatives,totals=stats
             }.Schedule(ledger);
+            ledger=MidnightProbe.Lap(ledger,"duty");
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Advanced=advance, Settle=finance.Settle, InitializeHistory=initializeHistory };
         }
@@ -346,6 +360,7 @@ namespace Haven
             if(reports.IsCreated)reports.Dispose();
             if(deliveries.IsCreated)deliveries.Dispose();
             DisposeSocial();
+            DisposeZones();
             families.Dispose();
             DisposeOutings();
             DisposeInterchanges();
