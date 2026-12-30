@@ -115,9 +115,9 @@ namespace Haven
                 "travel modes differ from the city statistics");
         }
 
-        // The zone table copies the residents' rules. Compare person by person
-        // so a change in RoutineJob cannot leave the table behind.
-        static void Rules(CitySim sim,int slack){
+        // Zone times against each resident's own minutes, for the way they
+        // really travel. Habit and taste may differ, elapsed time may not.
+        static void Rules(CitySim sim,int slack,bool oneService=true){
             var rules=sim.TripRules;
             long real=0,zone=0;
             int compared=0,seen=0;
@@ -130,7 +130,10 @@ namespace Haven
                     c.Travel==TravelMode.Bicycle?TripTimes.Cycle(blocks):
                     c.Travel==TravelMode.Car?rules.Car(c.Home,work,blocks,c.StartMinute,c.EndMinute):
                     c.UsesTransit?rules.Transit(c.Home,work,blocks,out _):c.Commute;
-                Check(math.abs(minutes-c.Commute)<=(c.UsesTransit?slack:0),
+                // Zones take the fastest service. A resident may prefer another,
+                // but must never beat it.
+                float off=minutes-c.Commute;
+                Check(off<=(c.UsesTransit?slack:0)&&(c.UsesTransit&&!oneService||off>=(c.UsesTransit?-slack:0)),
                     $"{c.Travel} takes {c.Commute} min for a resident and {minutes} in the zone rules");
                 seen|=1<<(int)c.Travel;
                 var t=Travel(sim,c.Home,work);
@@ -170,6 +173,11 @@ namespace Haven
                 Check(b.Transit<a.Transit&&b.Car==a.Car,"more buses did not shorten the trip");
             }
             Metro(home,work);
+            using(var sim=Town(true))
+            using(var metro=new MetroNetwork(sim,null,false,new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+82}}})){
+                sim.Refresh();Totals(sim);Rules(sim,2,false);
+                Check(sim.Stats.BusRiders>0&&sim.Stats.MetroRiders>0,"nobody chooses between the bus and the metro");
+            }
             Crowding(home,work);
             Reload();
             using(var sim=Town(true)){for(int i=0;i<4;i++)sim.Step();first=Record(sim);}

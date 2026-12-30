@@ -42,8 +42,9 @@ namespace Haven
         public int Delay; // Mean extra wait there, in 1/64 minute.
     }
 
-    // Door-to-door minutes with the rules that residents use in RoutineJob.
-    // Commute. ZoneTripChecks compares the two, so a change there fails the suite.
+    // Door-to-door minutes for each way of travelling. The minutes come from
+    // Journey, as in RoutineJob.Commute. Residents then add habit and taste,
+    // which these times leave out.
     internal struct TripTimes
     {
         internal const int Unit=64,MaxDelay=60;
@@ -66,15 +67,13 @@ namespace Haven
         int Fare(int service)=>TransitPass?0:TicketPrice.For(service,Tariffs);
 
         public int Blocks(int home,int work)=>Journey.Distance(home,work,Size,Sites,Route);
-        public int Walk(int home,int blocks)=>math.max(2,Sites[home].Group==Map.Length+1?(blocks+3)/4:blocks*3);
-        public static int Cycle(int blocks)=>blocks<5||blocks>30?0:2+(blocks*4+4)/5;
+        public int Walk(int home,int blocks)=>math.max(2,Journey.OnFoot(blocks,Sites[home].Group==Map.Length+1));
+        public static int Cycle(int blocks)=>blocks<5||blocks>30?0:Journey.Ride(blocks);
 
         public int Car(int home,int work,int blocks,int start=Leave,int end=Return){
             int from=Sites[home].Front,to=Sites[work].Front;
-            if(from>=0&&to>=0&&(Map[from].design==Catalog.Pedestrian||Map[to].design==Catalog.Pedestrian||
-                Sites[from].DriveGroup!=Sites[to].DriveGroup||
-                from!=to&&Sites[to].RouteBase>=0&&Route[Sites[to].RouteBase+Sites[from].Rank]==0))return 0;
-            int minutes=math.min(150,4+blocks*(45+Map[home].traffic)/100+
+            if(!Journey.Drivable(from,to,Map,Sites,Route))return 0;
+            int minutes=math.min(150,Journey.Drive(blocks,Map[home].traffic)+
                 Journey.QueueMinutes(home,work,Size,blocks,start,end,Sites,Route));
             // Seconds per block that yesterday's cars lost beyond the forecast.
             int late=Delays[Passengers.Services+Cell(home,Size)]+Delays[Passengers.Services+Cell(work,Size)];
@@ -92,7 +91,7 @@ namespace Haven
                 int walk=Journey.Blocks(home,start,Size)+Journey.Blocks(work,end,Size);
                 if(walk>=blocks)continue;
                 // Residents allow five minutes, which is a bus every four.
-                float minutes=math.min(130,3+(regional?walk/4+blocks/3:walk*2+blocks/2)+
+                float minutes=math.min(130,Journey.Bus(walk,blocks,0,regional)+
                     (Headways[line]>0?Headways[line]*.5f:2))+Crowding(line);
                 if(minutes<best){best=minutes;fare=Fare(line);}
             }
@@ -106,8 +105,7 @@ namespace Haven
                 int walk=Journey.Blocks(home,start,Size)+Journey.Blocks(work,end,Size);
                 if(walk>=blocks)continue;
                 int ride=math.abs((int)((uint)from>>19)-(int)((uint)to>>19));
-                float minutes=1+math.max(1,(MetroHeadways[line]+1)/2)+
-                    (regional?(walk+3)/4+(ride+7)/8:walk+(ride+5)/6)+Crowding(Passengers.M+line);
+                float minutes=Journey.Metro(walk,ride,math.max(1,(MetroHeadways[line]+1)/2),regional)+Crowding(Passengers.M+line);
                 if(minutes<best){best=minutes;fare=Fare(Passengers.M+line);}
             }
             ulong origins=RailAccess[home],ends=RailAccess[work];
@@ -118,9 +116,7 @@ namespace Haven
                 RailStop start=Stations[r*16+a],end=Stations[r*16+b];
                 int walk=Journey.Blocks(home,start.Tile,Size)+Journey.Blocks(work,end.Tile,Size);
                 if(walk>=blocks)continue;
-                int speed=regional?(r<4?8:12):(r<4?4:7);
-                float minutes=2+(regional?(walk+3)/4:walk)+(start.Headway+1)/2+math.abs(a-b)+
-                    math.abs(start.Distance-end.Distance)/speed+Crowding(Passengers.S+r);
+                float minutes=Journey.Rail(r,walk,(start.Headway+1)/2,start,end,math.abs(a-b),regional)+Crowding(Passengers.S+r);
                 if(minutes<best){best=minutes;fare=Fare(Passengers.S+r);}
             }
             if(HasChanges&&blocks>=10){

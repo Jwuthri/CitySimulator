@@ -13,6 +13,26 @@ namespace Haven
         public static int Blocks(int a, int b, int size) =>
             math.abs(a % size - b % size) + math.abs(a / size - b / size);
 
+        // Elapsed minutes of one trip. Residents and the zone travel times
+        // share these. Regional means a mapped city, where a block is shorter
+        // on foot. Walk counts the blocks to the first stop and from the last.
+        internal static int OnFoot(int blocks,bool regional)=>regional?(blocks+3)/4:blocks*3;
+        internal static int Ride(int blocks)=>2+(blocks*4+4)/5;
+        internal static int Drive(int blocks,int traffic)=>4+blocks*(45+traffic)/100;
+        internal static int Bus(int walk,int blocks,int wait,bool regional)=>
+            math.min(130,3+wait+(regional?walk/4+blocks/3:walk*2+blocks/2));
+        internal static int Metro(int walk,int ride,int wait,bool regional)=>
+            1+wait+(regional?(walk+3)/4+(ride+7)/8:walk+(ride+5)/6);
+        // Trains move more slowly in the compact scenario maps.
+        internal static int Rail(int line,int walk,int wait,in RailStop from,in RailStop to,int stops,bool regional)=>
+            2+(regional?(walk+3)/4:walk)+wait+stops+math.abs(from.Distance-to.Distance)/
+                (regional?(line<4?8:12):(line<4?4:7));
+
+        internal static bool Drivable(int from,int to,NativeArray<Tile> map,NativeArray<Site> sites,NativeArray<ushort> route)=>
+            from<0||to<0||map[from].design!=Catalog.Pedestrian&&map[to].design!=Catalog.Pedestrian&&
+            sites[from].DriveGroup==sites[to].DriveGroup&&
+            (from==to||sites[to].RouteBase<0||route[sites[to].RouteBase+sites[from].Rank]!=0);
+
         // A utility district may contain several separate road networks.
         // A nonzero vehicle group guarantees a way out and a way back.
         internal static int HouseholdTier(in Citizen c,in Tile home){
@@ -884,7 +904,7 @@ namespace Haven
         {
             bool regional = Sites[c.Home].Group == Map.Length + 1;
             int blocks = Journey.Distance(c.Home, destination, Size, Sites, Route);
-            int onFoot = math.clamp(regional ? (blocks + 3) / 4 : blocks * 3, 2, 75);
+            int onFoot = math.clamp(Journey.OnFoot(blocks,regional), 2, 75);
             if (c.Work < 0 && c.School < 0)
             {
                 c.Travel = TravelMode.Walk;
@@ -925,7 +945,7 @@ namespace Haven
             if(Advance){
                 // Traffic already counts as time. Remember only a trip that
                 // takes half as long again as it would on clear streets.
-                int free=4+blocks*45/100,late=drive-free;
+                int free=Journey.Drive(blocks,0),late=drive-free;
                 if(c.MotorTrip&&trip.Mode==c.Travel&&late>=10&&2*late>=free)
                     c.Memory.Record(math.min(80,2*late),TripTrouble.SlowRoad);
             }else if(c.Memory.Cause==TripTrouble.SlowRoad!=c.MotorTrip)c.Memory.Record(0,TripTrouble.None);
@@ -935,17 +955,14 @@ namespace Haven
         int OfferStreet(ref TripChoice trips,in Citizen c,int destination,uint seed,int blocks,int traffic,uint taste)
         {
             int origin=Sites[c.Home].Front, goal=Sites[destination].Front;
-            if(origin>=0 && goal>=0 &&
-                (Map[origin].design==Catalog.Pedestrian || Map[goal].design==Catalog.Pedestrian ||
-                 Sites[origin].DriveGroup!=Sites[goal].DriveGroup ||
-                 origin!=goal && Sites[goal].RouteBase>=0 && Route[Sites[goal].RouteBase+Sites[origin].Rank]==0))return 0;
+            if(!Journey.Drivable(origin,goal,Map,Sites,Route))return 0;
             uint draw=math.hash(new uint2(seed,(uint)c.Id+72193u));
             // Some residents own a bicycle, and some have no car to hand.
             bool track=Track(origin)||Track(goal);
             int owners=18-c.IncomeTier*3+(track?18:0);
             bool cycles=blocks<=30 && c.Age>=13 && c.Age<=66 && c.Health>=35 && (c.Age<18 || draw%100<owners);
             if(cycles){
-                int ride=2+(blocks*4+4)/5;
+                int ride=Journey.Ride(blocks);
                 trips.Offer(new TripOption{Code=CommuteMemory.Bike,Mode=TravelMode.Bicycle,Minutes=ride,
                     Cost=60+11*ride+Taste(taste,2)});
             }
@@ -954,7 +971,7 @@ namespace Haven
             // Parking, or the fare, weighs more on a low income.
             int cost=(taxi?135:120)-15*(c.IncomeTier-2)+Taste(taste,1)+10*pickup;
             int code=taxi?CommuteMemory.Taxi:CommuteMemory.Car;
-            int drive=4+blocks*(45+traffic)/100;
+            int drive=Journey.Drive(blocks,traffic);
             // Trace the queues only while the clear trip could still matter.
             if(cycles||cost+10*drive<trips.Best.Cost||trips.Memory.Habit==code)
                 drive+=Journey.QueueMinutes(c.Home,destination,Size,blocks,c.StartMinute,c.EndMinute,Sites,Route);
@@ -997,7 +1014,7 @@ namespace Haven
                 if (start < 0 || end < 0 || start == end) continue;
                 int walk = Journey.Blocks(c.Home, start, Size) + Journey.Blocks(destination, end, Size);
                 if (walk >= blocks) continue;
-                int minutes = math.min(130, regional ? 5 + walk / 4 + blocks / 3 : 5 + walk * 2 + blocks / 2);
+                int minutes = Journey.Bus(walk,blocks,2,regional);
                 trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+line),Mode=TravelMode.Bus,Minutes=minutes,
                     Cost=10*minutes+ticket+OnFoot(walk,regional)*effort/10,
                     Line=line+1,Board=start,Alight=end});
@@ -1017,7 +1034,7 @@ namespace Haven
                     if (walk >= blocks) continue;
                     int ride = math.abs((int)((uint)from >> 19) - (int)((uint)to >> 19));
                     int wait = math.max(1, (MetroHeadways[line] + 1) / 2);
-                    int minutes = 1 + wait + (regional ? (walk + 3) / 4 + (ride + 7) / 8 : walk + (ride + 5) / 6);
+                    int minutes = Journey.Metro(walk,ride,wait,regional);
                     trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+Passengers.M+line),Mode=TravelMode.Metro,Minutes=minutes,
                         Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
                         Line=line+1,Board=start,Alight=end});
@@ -1033,13 +1050,8 @@ namespace Haven
                 RailStop start = Stations[r * 16 + a], end = Stations[r * 16 + b];
                 int walk = Journey.Blocks(c.Home, start.Tile, Size) + Journey.Blocks(destination, end.Tile, Size);
                 if (walk >= blocks) continue;
-                int travel = math.abs(start.Distance - end.Distance);
-                // Approximately 64 m/min walking the access legs. Account
-                // for slower train movement in the compact scenario maps.
-                int access = regional ? (walk + 3) / 4 : walk;
-                int speed = regional ? (r < 4 ? 8 : 12) : (r < 4 ? 4 : 7);
                 int wait = (start.Headway + 1) / 2;
-                int minutes = 2 + access + wait + math.abs(a - b) + travel / speed;
+                int minutes = Journey.Rail(r,walk,wait,start,end,math.abs(a - b),regional);
                 trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+Passengers.S+r),Atlas=true,
                     Mode=r < 4 ? TravelMode.Metro : TravelMode.Train,Minutes=minutes,
                     Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
