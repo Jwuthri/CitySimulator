@@ -172,6 +172,7 @@ namespace Haven
             Develop(day);
             Invest(day);
             Chart(day);
+            sim.RecordNeighborhoods(day);
         }
         const int Months=60;
         void Chart(int day){

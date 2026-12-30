@@ -190,7 +190,7 @@ namespace Haven
             foreach(int i in arrived.AsArray())if((State.HousingFounded&1)!=0)Arrive(i,day);
             if((State.HousingFounded&2)!=0)Market.ForArrived(i=>Arrive(i,day));
             closed.Clear();arrived.Clear();
-            if(opening)Found(day);
+            if(opening){Found(day);if(whole)sim.RecordNeighborhoods(day);}
             if(advance){
                 foreach(int id in passed)Bequeath(id,day);
                 if(day%30==0)SettleMonth(day);
@@ -424,8 +424,10 @@ namespace Haven
             state.HousingProjects=projects.ToArray();
             state.HousingPresales=presales.ToArray();
             state.HousingWorks=works.ToArray();
+            CitySim.PackNeighborhoods(state);
         }
         void Load(){
+            CitySim.UnpackNeighborhoods(State);
             owed=State.HousingDue;State.HousingDue=0;
             if(State.HousingCredits is long[] pending){
                 if((pending.Length&1)!=0)throw new InvalidDataException("Incomplete owner credit");
