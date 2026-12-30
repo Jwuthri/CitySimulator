@@ -9,12 +9,25 @@ namespace Haven
     {
         internal sealed class Dwelling {
             internal Household account;
-            internal readonly List<Citizen> members;
-            // Most families have at most three members. A record is large, so an
-            // empty list would grow straight to four.
-            internal Dwelling(int size=3){members=new List<Citizen>(size);}
+            List<Citizen> list;
+            // A home in the grid stays in the roster until someone moves in
+            // or out. Most homes in an affected building never change.
+            readonly CitySim city;
+            internal readonly int first;
+            readonly int size;
+            internal Dwelling(int room){list=new List<Citizen>(room);}
+            internal Dwelling(CitySim sim,int at,int count){city=sim;first=at;size=count;}
+            internal bool Untouched=>list==null;
+            internal List<Citizen> members{get{
+                if(list!=null)return list;
+                list=new List<Citizen>(size);
+                foreach(ref readonly var c in city.Roster(first,size))list.Add(c);
+                return list;
+            }}
+            internal int Count=>list?.Count??size;
+            internal int IdAt(int k)=>list!=null?list[k].Id:city.Roster(first,size)[k].Id;
             internal int Find(int id){
-                for(int k=0;k<members.Count;k++)if(members[k].Id==id)return k;
+                for(int k=0,n=Count;k<n;k++)if(IdAt(k)==id)return k;
                 return -1;
             }
         }
@@ -22,7 +35,7 @@ namespace Haven
             internal int lot;
             internal long key;
             internal readonly List<Dwelling> units=new();
-            internal int Count {get{int n=0;foreach(var u in units)n+=u.members.Count;return n;}}
+            internal int Count {get{int n=0;foreach(var u in units)n+=u.Count;return n;}}
             internal Dwelling With(int id){
                 foreach(var u in units)if(u.Find(id)>=0)return u;
                 return null;
@@ -31,8 +44,8 @@ namespace Haven
                 int slot=0;
                 foreach(var u in units){
                     var h=u.account;
-                    h.Home=lot;h.FirstSlot=slot;h.Members=h.FixedMembers=u.members.Count;
-                    h.Lead=u.members[0].Id;h.Second=h.Members>1?u.members[1].Id:0;
+                    h.Home=lot;h.FirstSlot=slot;h.Members=h.FixedMembers=u.Count;
+                    h.Lead=u.IdAt(0);h.Second=h.Members>1?u.IdAt(1):0;
                     u.account=h;slot+=h.Members;
                 }
             }
@@ -139,10 +152,16 @@ namespace Haven
             var round=new MoveRound{settlementDay=day,interest=new int[Zones]};
             var active=AdvanceListings(day,round,choices,out bool boughtLease);
             if(day%7!=0)return FinishMarket(day,active,choices,boughtLease);
-            bool Plan(int id,bool together,bool central,bool whole=false,bool buy=false){
+            // Addresses with new promises since the current batch of searches.
+            var changed=new HashSet<long>();
+            bool Plan(int id,bool together,bool central,bool whole=false,bool buy=false,EarlySearch early=default){
                 if(id==0||round.used.Contains(FlatOf(id)))return false;
-                if(!SearchMove(id,together,central,whole,buy,round,out var offer,out _,whole))return false;
-                Take(round,offer);
+                var offer=early.offer;
+                if(early.view!=null&&StillTrue(early.view,round,changed)){
+                    foreach(int zone in early.view.viewed)round.interest[zone]++;
+                    if(!early.ok)return false;
+                }else if(!SearchMove(id,together,central,whole,buy,round,out offer,out _,whole))return false;
+                Take(round,offer);changed.Add(offer.to);
                 if(offer.Buy||offer.oldPrice>0){
                     HoldParty(offer,round,false);active.Add(Post(offer,day,false));
                 }else choices.Add(offer);
@@ -173,32 +192,55 @@ namespace Haven
             // Stagger routine housing searches by household, independently
             // of family events. Displaced households can search every week.
             uint week=Geo.Hash((uint)(day/7)^0x5e11u);
-            void Consider(in Household h){
+            bool Searches(in Household h)=>h.Homeless||h.Members>=2&&Geo.Hash((uint)h.Id)%156==day/7%156;
+            // Whoever looks for the household, or zero.
+            int Seeker(in Household h,out bool buy){
+                buy=!h.Homeless&&(h.Owner||(Geo.Hash((uint)h.Id)&256)!=0);
+                if(!Searches(h)||!Person(h.Lead,out var lead,out _))return 0;
+                if(lead.Age>=18)return h.Lead;
+                long address=Residence(h.Lead);
+                for(int i=1;i<h.Members;i++){
+                    int other=Member(address,h.FirstSlot+i);
+                    if(Person(other,out var adult,out _)&&adult.Age>=18)return other;
+                }
+                return 0;
+            }
+            void Consider(in Household h,int id,bool buy,in EarlySearch first,in EarlySearch second){
                 // Six tenant families in a thousand ask their landlord to sell
                 // each week. No empty home is needed for that.
                 if(!h.Owner&&Geo.Hash((uint)h.Lead^week)%1000<6&&BuyOwn(h.Lead,h,round,day,active))return;
-                if(h.Members<2&&!h.Homeless)return;
-                uint seed=Geo.Hash((uint)h.Id);
-                if(!h.Homeless&&seed%156!=day/7%156)return;
-                int id=h.Lead;
-                if(!Person(id,out var lead,out _)||round.used.Contains(FlatOf(id)))return;
-                if(lead.Age<18){
-                    long address=Residence(id);id=0;
-                    for(int i=1;i<h.Members;i++){
-                        int other=Member(address,h.FirstSlot+i);
-                        if(Person(other,out var adult,out _)&&adult.Age>=18){id=other;break;}
-                    }
-                    if(id==0)return;
-                }
+                if(id==0||round.used.Contains(FlatOf(h.Lead)))return;
                 bool central=Residence(id)>0;
-                bool buy=!h.Homeless&&(h.Owner||(seed&256)!=0);
-                if(Plan(id,false,central,true,buy))return;
-                if(buy&&(!h.Owner||h.Insecure))Plan(id,false,central,true);
+                if(Plan(id,false,central,true,buy,first))return;
+                if(buy&&(!h.Owner||h.Insecure))Plan(id,false,central,true,false,second);
             }
-            // Most of the city does not move this week. Read those accounts in
-            // place instead of copying each one.
-            var core=Core;
-            for(int k=0,all=Households;k<all;k++)if(k<core.Length)Consider(core[k]);else Consider(At(k));
+            // Most of the city does not move this week. Pick out the others
+            // first. Nothing changes an account until the market closes.
+            var rows=Scan((in Household h)=>!h.Owner&&Geo.Hash((uint)h.Lead^week)%1000<6||Searches(h));
+            // Search in batches on every core, then decide in ledger order.
+            // Riders in Paris compete for seats, so they search one by one.
+            const int batch=64;
+            var seekers=new (int id,bool buy,EarlySearch first,EarlySearch second)[batch];
+            for(int from=0;from<rows.Count;from+=batch){
+                int start=from,count=Min(batch,rows.Count-from);
+                changed.Clear();
+                System.Threading.Tasks.Parallel.For(0,count,i=>{
+                    var h=At(rows[start+i]);
+                    int id=Seeker(h,out bool buy);
+                    EarlySearch Early(bool purchase){
+                        var e=new EarlySearch{view=new MoveRound(round)};
+                        e.ok=SearchMove(id,false,Residence(id)>0,true,purchase,e.view,out e.offer,out _,true);
+                        return e;
+                    }
+                    EarlySearch first=default,second=default;
+                    if(id!=0&&sim.Region==null&&!Plain){
+                        first=Early(buy);
+                        if(!first.ok&&buy&&(!h.Owner||h.Insecure))second=Early(false);
+                    }
+                    seekers[i]=(id,buy,first,second);
+                });
+                for(int i=0;i<count;i++)Consider(At(rows[from+i]),seekers[i].id,seekers[i].buy,seekers[i].first,seekers[i].second);
+            }
             return FinishMarket(day,active,choices,boughtLease,round);
         }
     }
@@ -206,8 +248,17 @@ namespace Haven
     public sealed partial class CitySim
     {
         internal bool MoveBusy=>dayQueued;
+        internal int RosterStart(int lot)=>sites[lot].Start;
+        internal ReadOnlySpan<Citizen> Roster(int at,int count)=>residents.AsReadOnlySpan().Slice(at,count);
         internal Household AccountAt(int i)=>households[i];
         internal ReadOnlySpan<Household> Ledger=>households.AsReadOnlySpan().Slice(0,ledgerCount);
+        static void CopyRanges<T>(NativeArray<T> from,NativeArray<T> to,List<(int from,int to,int count)> ranges) where T:unmanaged{
+            const int most=16384;
+            var parts=new List<(int from,int to,int count)>();
+            foreach(var r in ranges)for(int k=0;k<r.count;k+=most)parts.Add((r.from+k,r.to+k,Math.Min(most,r.count-k)));
+            System.Threading.Tasks.Parallel.ForEach(parts,p=>
+                from.AsReadOnlySpan().Slice(p.from,p.count).CopyTo(to.AsSpan().Slice(p.to,p.count)));
+        }
         internal void Rehouse(List<HousingMarket.House> edits){
             // Rebuild the two sorted arrays in one pass using the idle job
             // buffers. Each untouched range is copied once per moving day.
@@ -219,11 +270,11 @@ namespace Haven
             }
             EnsureRoom(count);EnsureBudgets(units);
             int read=0,write=0,oldUnit=0,newUnit=0;
+            var people=new List<(int from,int to,int count)>();var accounts=new List<(int from,int to,int count)>();
             foreach(var house in edits){
                 int lot=house.lot,at=sites[lot].Start;
                 var q=propertyQuotes[lot];
-                residents.AsSpan().Slice(read,at-read).CopyTo(plans.AsSpan().Slice(write));
-                households.AsSpan().Slice(oldUnit,q.Start-oldUnit).CopyTo(priorHouseholds.AsSpan().Slice(newUnit));
+                people.Add((read,write,at-read));accounts.Add((oldUnit,newUnit,q.Start-oldUnit));
                 write+=at-read;newUnit+=q.Start-oldUnit;
                 read=at+Tiles[lot].people;oldUnit=q.Start+q.Households;
                 var t=Tiles[lot];t.people=house.Count;ChangeHome(lot,t);
@@ -231,11 +282,18 @@ namespace Haven
                 propertyQuotes[lot]=q;
                 foreach(var unit in house.units){
                     priorHouseholds[newUnit++]=unit.account;
-                    foreach(var c in unit.members)plans[write++]=c;
+                    if(unit.Untouched){
+                        // Join neighbours into one copy.
+                        var last=people[people.Count-1];
+                        if(last.from+last.count==unit.first&&last.to+last.count==write)
+                            people[people.Count-1]=(last.from,last.to,last.count+unit.Count);
+                        else people.Add((unit.first,write,unit.Count));
+                        write+=unit.Count;
+                    }else foreach(var c in unit.members)plans[write++]=c;
                 }
             }
-            residents.AsSpan().Slice(read,living-read).CopyTo(plans.AsSpan().Slice(write));
-            households.AsSpan().Slice(oldUnit,ledgerCount-oldUnit).CopyTo(priorHouseholds.AsSpan().Slice(newUnit));
+            people.Add((read,write,living-read));accounts.Add((oldUnit,newUnit,ledgerCount-oldUnit));
+            CopyRanges(residents,plans,people);CopyRanges(households,priorHouseholds,accounts);
             (residents,plans)=(plans,residents);
             (households,priorHouseholds)=(priorHouseholds,households);
             living=count;ledgerCount=units;
