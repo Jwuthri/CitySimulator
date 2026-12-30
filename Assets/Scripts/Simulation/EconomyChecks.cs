@@ -1,0 +1,217 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Unity.Jobs.LowLevel.Unsafe;
+using UnityEngine;
+
+namespace Haven
+{
+    // Job seekers, shoppers and firms that weigh their choices.
+    public static class EconomyChecks
+    {
+        const int n=64,home=7*n+5;
+        static void Check(bool ok,string reason){
+            if(!ok)throw new InvalidOperationException("Economy check failed. "+reason);
+        }
+        // One street with a home at its west end. Each worker array entry is
+        // an employer's address, or -1 for someone who starts looking on day 1.
+        static CitySim Town(int[] work,params (int lot,Kind kind,int level)[] firms){
+            var map=new Tile[n*n];
+            for(int x=2;x<n-2;x++)map[8*n+x].kind=Kind.Road;
+            map[home]=new Tile{kind=Kind.Homes,level=5,people=work.Length,mapped=true};
+            foreach(var f in firms)map[f.lot]=new Tile{kind=f.kind,level=f.level,mapped=true};
+            map[home+2*n].kind=Kind.Power;map[home+2*n+1].kind=Kind.Water;
+            var people=new CitizenRecord[work.Length];
+            for(int i=0;i<people.Length;i++)people[i]=new CitizenRecord{
+                Id=i+1,Home=home,Work=work[i],BirthDay=-28*360,Health=92,Leisure=80,
+                Career=new Career{Field=Kind.Shops,Practice=200,SearchDay=1}};
+            return new CitySim(map,n,new CityState{Citizens=people,Filters=true,Money=5000000});
+        }
+        static int[] Staff(params (int lot,int count)[] teams)=>
+            teams.SelectMany(t=>Enumerable.Repeat(t.lot,t.count)).ToArray();
+        static CityState Copy(CitySim sim)=>JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState()));
+        static Tile[] Map(CitySim sim)=>(Tile[])sim.Tiles.Clone();
+
+        static void Jobs(){
+            for(int id=1;id<=2000;id++){
+                var c=new Citizen{Id=id,Career=new Career{Field=Kind.Shops}};
+                Check(JobChoice.Cost(c,900,Kind.Shops,15,6)<JobChoice.Cost(c,901,Kind.Shops,0,5),"15% more pay lost to one block");
+                Check(JobChoice.Cost(c,900,Kind.Shops,30,45)>JobChoice.Cost(c,901,Kind.Shops,0,5),"40 more blocks won for 30% more pay");
+            }
+            int Hired(int near,int paid,int raise){
+                using var sim=Town(Staff((-1,40)),(near,Kind.Shops,4),(paid,Kind.Shops,4));
+                Check(sim.Report(near).Crew.Hired==0&&sim.SetBusinessTerms(paid,SupplyPolicy.Automatic,raise),"job fair setup");
+                sim.Step();
+                Check(sim.Report(near).Crew.Hired+sim.Report(paid).Crew.Hired==40,"job seekers left out");
+                return sim.Report(paid).Crew.Hired;
+            }
+            // Four draws from two shops leave about one seeker in eight with
+            // a single option.
+            int close=Hired(home+3,home+4,15),far=Hired(home+3,home+48,30);
+            Debug.Log($"Economy jobs   {close} of 40 took 15% more pay a block further, {far} took 30% more pay 45 blocks further");
+            Check(close>=32,"better pay lost to a slightly shorter walk");
+            Check(far<=8,"better pay won over a much longer commute");
+        }
+
+        static void Shops(){
+            int good=home+3,poor=home+4;
+            var team=Staff((good,20),(poor,3)).Concat(Staff((-1,40))).ToArray();
+            using var sim=Town(team,(good,Kind.Shops,2),(poor,Kind.Shops,2));
+            Check(sim.SetHiring(good,true)&&sim.SetHiring(poor,true),"shop setup");
+            int a=sim.Report(good).Demand,b=sim.Report(poor).Demand;
+            Check(Math.Abs(a-b)<=1,"twin shops started apart");
+            for(int i=0;i<70;i++)sim.Step();
+            var state=Copy(sim);
+            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
+            using var even=new CitySim(Map(sim),n,state);
+            var best=sim.Report(good);var worst=sim.Report(poor);
+            int total=best.Demand+worst.Demand,before=even.Report(good).Demand+even.Report(poor).Demand;
+            Debug.Log($"Economy shops  {best.Demand} orders at the good shop, {worst.Demand} at the poor one, {total} together, {before} without preferences");
+            Check(best.Demand>even.Report(good).Demand*11/10&&worst.Demand<even.Report(poor).Demand*9/10,"sales ignored the better shop");
+            Check(Math.Abs(total-before)<=2,"preferences changed total spending");
+        }
+
+        static void Port(){
+            using var sim=new CitySim(Bay.Generate(true),Grid.N);
+            var jobs=new Dictionary<int,int>();var moves=new Dictionary<int,int>();
+            int workers=0;
+            for(int d=0;d<=60;d++){
+                if(d>0)sim.Step();
+                workers=0;
+                for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                    if(c.Work>=0)workers++;
+                    if(jobs.TryGetValue(c.Id,out int old)&&old>=0&&c.Work>=0&&c.Work!=old&&c.LastMove.Length>0)
+                        moves[c.Id]=moves.GetValueOrDefault(c.Id)+1;
+                    jobs[c.Id]=c.Work;
+                }
+            }
+            Debug.Log($"Economy movers {moves.Count} of {workers} workers changed jobs in 60 days, at most {moves.Values.DefaultIfEmpty(0).Max()} times each");
+            Check(moves.Count>0&&moves.Count*10<workers&&moves.Values.Max()==1,"job hopping");
+
+            // Same people and shops, without anyone's preferences.
+            var state=Copy(sim);
+            var totals=new Dictionary<(int,Kind),(int with,int without,int shops)>();
+            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
+            using(var even=new CitySim(Map(sim),Grid.N,state)){
+                int liked=0,shunned=0;
+                for(int i=0;i<Grid.Count;i++){
+                    var r=sim.Report(i);
+                    if(!Catalog.Business(r.Kind)||r.Bankrupt)continue;
+                    var key=(sim.Tiles[i].group,r.Kind);
+                    var t=totals.GetValueOrDefault(key);
+                    totals[key]=(t.with+r.Demand,t.without+even.Report(i).Demand,t.shops+1);
+                    if(r.Appeal>=10)liked++;else if(r.Appeal<=-10)shunned++;
+                }
+                Debug.Log($"Economy area   {liked} preferred shops, {shunned} avoided, retail orders "+
+                    $"{totals.Where(t=>t.Key.Item2==Kind.Shops).Sum(t=>t.Value.with)} with and {totals.Where(t=>t.Key.Item2==Kind.Shops).Sum(t=>t.Value.without)} without preferences");
+                Check(liked>0&&shunned>0,"every shop looks the same");
+                foreach(var t in totals)Check(Math.Abs(t.Value.with-t.Value.without)<=t.Value.shops,$"{t.Key} spending changed");
+            }
+            Reload(sim);
+        }
+
+        // Run to a review day, over three company reviews, from one save. The
+        // first copy loses its tile state like a surveyed shop in a real city.
+        static void Reload(CitySim sim){
+            var state=Copy(sim);var held=Map(sim);int closed=0;
+            for(int i=0;i<held.Length;i++){closed+=held[i].condition.suspended;held[i].condition.suspended=0;}
+            Check(closed>0,"no firm closed a post before the save");
+            using var loaded=new CitySim(held,Grid.N,state);
+            using var queued=new CitySim(Map(sim),Grid.N,Copy(sim));
+            int threads=JobsUtility.JobWorkerCount;
+            for(int d=0;d<17;d++){
+                sim.Step();
+                try{JobsUtility.JobWorkerCount=0;loaded.Step();}
+                finally{JobsUtility.JobWorkerCount=threads;}
+                queued.QueueDay();queued.FinishDay();
+                string expected=Accounts(sim);
+                Check(expected==Accounts(loaded),$"day {sim.State.Day} differs after a reload on one thread");
+                Check(expected==Accounts(queued),$"day {sim.State.Day} differs in the background");
+            }
+            // Traffic can move by one on a refresh, so compare decisions only.
+            string settled=Decisions(sim);
+            sim.Refresh();sim.Refresh();
+            Check(sim.State.Day%CitySim.ReviewEvery==0&&settled==Decisions(sim),"a refresh decided twice");
+            Debug.Log($"Economy reload identical to day {sim.State.Day} with {threads} and no worker threads, {closed} closed posts kept");
+        }
+        static string Decisions(CitySim sim){
+            var s=sim.CaptureState();
+            return string.Join(";",s.Businesses.Select(r=>$"{r.Lot} {r.Appeal} {r.WagePremium} {r.Held} {r.ShortWeeks} {r.LossWeeks} {r.FullWeeks} {r.MoveDay} {r.Resignations} {r.redundancies}"))+
+                string.Join(";",s.Citizens.Select(c=>c.Work));
+        }
+        [Serializable] class Ledger {public Operations[] firms;public CitizenRecord[] people;}
+        static string Accounts(CitySim sim){
+            var s=sim.CaptureState();
+            return JsonUtility.ToJson(new Ledger{firms=s.Businesses,people=s.Citizens});
+        }
+
+        static void Pay(){
+            int shop=home+3,rival=home+4;
+            (int pay,int hired,int raises,string why) Year(bool manual){
+                using var sim=Town(Staff((shop,4),(rival,70)),(shop,Kind.Shops,3),(rival,Kind.Offices,5));
+                if(manual)Check(sim.SetBusinessTerms(shop,SupplyPolicy.Automatic,0,true),"manual pay");
+                int raises=0,last=0;string why="";
+                for(int d=0;d<360;d++){
+                    sim.Step();
+                    var r=sim.Report(shop);
+                    if(r.WagePremium>last){raises++;why=r.Decision;Check(r.WagePremium==last+5,"pay jumped");}
+                    last=r.WagePremium;
+                }
+                var end=sim.Report(shop);
+                return (end.WagePremium,end.Crew.Hired,raises,why);
+            }
+            var free=Year(false);var own=Year(true);
+            Debug.Log($"Economy pay    {free.hired} staff at +{free.pay}% on company pay, {own.hired} on the player's base pay. {free.why}");
+            Check(free.raises>0&&free.pay<=30&&free.why.StartsWith("Raised pay 5% after"),"short of staff without a raise");
+            Check(free.hired>own.hired,"raises filled no posts");
+            Check(own.pay==0,"review overwrote the player's pay");
+        }
+
+        static void Losses(){
+            int office=home+3;
+            (int broke,int firstCut,int worst) Run(bool manual){
+                using var sim=Town(Staff((office,60)),(office,Kind.Offices,4));
+                Check(sim.SetBusinessTerms(office,SupplyPolicy.Automatic,10,true),"office pay");
+                if(manual)Check(sim.SetHiring(office,true),"office hiring");
+                else Check(sim.SetAutomaticPay(office),"hand pay back");
+                int cut=0,worst=0,staff=sim.Report(office).Crew.Hired;
+                for(int d=1;d<=720;d++){
+                    sim.Step();
+                    var r=sim.Report(office);
+                    if(r.Failures>0)return (d,cut,worst);
+                    if(cut==0&&(r.WagePremium<10||r.Move==FirmMove.Trimmed))cut=d;
+                    worst=Math.Max(worst,staff-r.Crew.Hired);staff=r.Crew.Hired;
+                    if(manual)Check(r.WagePremium==10&&sim.Tiles[office].condition.suspended==0,"review overwrote the player");
+                }
+                return (721,cut,worst);
+            }
+            var own=Run(true);var free=Run(false);
+            Debug.Log($"Economy losses first cut on day {free.firstCut}, bankrupt on day {free.broke}, day {own.broke} without cuts, at most {free.worst} posts lost a day");
+            Check(free.firstCut>0&&free.firstCut<own.broke&&free.broke>own.broke,"no cuts before bankruptcy");
+            Check(free.worst<=7,"mass layoff");
+        }
+
+        static void OldSave(){
+            using var sim=new CitySim(Bay.Generate(true),Grid.N);
+            int shop=Enumerable.Range(0,Grid.Count).First(i=>sim.Report(i).Kind==Kind.Shops&&!sim.Report(i).Bankrupt);
+            Check(sim.SetBusinessTerms(shop,SupplyPolicy.Automatic,10),"old raise");
+            string json=JsonUtility.ToJson(sim.CaptureState());
+            string old=Regex.Replace(json,"\"(ManualTerms|Appeal|ReviewDay|ReviewCapital|ShortWeeks|LossWeeks|FullWeeks|Move|MoveDay|MoveSize|MoveWeeks|MoveHired|Held)\":[^,}]*,?","").Replace(",}","}");
+            Check(old.Length<json.Length&&!old.Contains("MoveHired"),"old format");
+            using var loaded=new CitySim(Map(sim),Grid.N,JsonUtility.FromJson<CityState>(old));
+            Check(loaded.Report(shop).ManualTerms&&loaded.State.Businesses==null,"the player's raise lost its owner");
+            for(int d=0;d<30;d++)loaded.Step();
+            Check(loaded.Report(shop).WagePremium==10||loaded.Report(shop).Failures>0,"old raise overwritten");
+            Check(Enumerable.Range(0,Grid.Count).Any(i=>loaded.Report(i).ReviewDay>0&&!loaded.Report(i).ManualTerms),"old firms never review");
+            Debug.Log("Economy old save loaded, the player's raise kept");
+        }
+
+        public static void Verify(){
+            Jobs();Shops();Pay();Losses();OldSave();Port();
+            Debug.Log("Economy checks passed");
+        }
+    }
+}
+#endif

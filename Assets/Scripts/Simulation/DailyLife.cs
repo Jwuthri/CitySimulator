@@ -109,12 +109,13 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> Old;
         public FamilyBook Families;
         public NativeHashMap<int,Operations> Reports;
-        bool Closed(int lot)=>Closed(lot,out _);
-        bool Closed(int lot,out int premium){
-            premium=0;
+        bool Closed(int lot)=>Closed(lot,out _,out _);
+        bool Closed(int lot,out int premium,out int appeal){
+            premium=appeal=0;
             if(!Reports.TryGetValue(lot,out var r))return false;
             if(!Catalog.Business(r.Kind))return false;
             if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
+            appeal=r.Appeal;
             if(r.Bankrupt)return r.ClosedUntil>Day;
             premium=r.WagePremium;
             return Advance && r.Capital+r.Today.Profit<0;
@@ -136,7 +137,7 @@ namespace Haven
         public void Execute()
         {
             Counters[9]=0;
-            int previous = 0, count = 0, pending = 0, next = Counters[2];
+            int previous = 0, count = 0, pending = 0, next = Counters[2], movers = Pending.Length;
             if (Stable)
             {
                 // The municipal district is the sole employer pool on these days.
@@ -167,15 +168,15 @@ namespace Haven
                 if(lot.kind==Kind.Clinic)ClinicQueue[address]=0;
                 bool business = Catalog.Business(lot.kind) || Catalog.Mixed(lot);
                 // Reuse the vacant-job list as a wage lookup until recruitment.
-                int premium=0;
-                HiringLimits[address] = business && Closed(address,out premium) ? -1 :
+                int premium=0,appeal=0;
+                HiringLimits[address] = business && Closed(address,out premium,out appeal) ? -1 :
                     business || Catalog.Civic(lot) ? Catalog.JobCapacity(lot) : 0;
                 // Use the same closure decision as hiring, including today's
                 // bankruptcies and reopenings. A closed shop cannot take a
                 // share of its neighbours' customers.
                 if(business&&HiringLimits[address]>0&&lot.group!=0&&lot.build==0&&lot.power&&lot.water){
                     var district=Networks[lot.group];
-                    int weight=HiringLimits[address]*district.OrderWeight(lot);
+                    int weight=district.SalesWeight(lot,HiringLimits[address],appeal);
                     if(lot.kind==Kind.Industry)district.trading.y+=weight;
                     else if(lot.kind==Kind.Offices)district.trading.z+=weight;
                     else district.trading.x+=weight;
@@ -207,11 +208,7 @@ namespace Haven
                                 Reports.TryGetValue(c.Work,out var employer)){
                                 employer.Resignations++;
                                 Reports[c.Work]=employer;
-                                if(Stable){
-                                    Tile job=Map[c.Work];
-                                    if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
-                                    Map[c.Work]=job;
-                                }
+                                if(Stable)Leave(c.Work);
                                 c.Work=-1;
                                 c.Career.SearchDay=Day+3;
                             }
@@ -305,6 +302,10 @@ namespace Haven
                     else if(c.SeekingWork && Day>=c.Career.SearchDay &&
                         !(c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)))
                         Pending[pending++]=count;
+                    // Everyone without a job chooses first. Browsers wait at the far end.
+                    else if(Advance && c.Work>=0 && JobChoice.Looks(c,Day) &&
+                        (Catalog.Business(Map[c.Work].kind)||Catalog.Mixed(Map[c.Work])))
+                        Pending[--movers]=count;
                     Plans[count++] = c;
                 }
             }
@@ -314,14 +315,20 @@ namespace Haven
             {
                 int i = Buildings[j];
                 Tile t = Map[i];
-                if (!Available(i,t) || Reports.TryGetValue(i,out var employer) &&
-                    employer.Kind==(Catalog.Mixed(t)?Kind.Shops:t.kind) && employer.ManualHiring) continue;
+                if (!Available(i,t)) continue;
+                Kind trade=Catalog.Mixed(t)?Kind.Shops:t.kind;
+                int raise=0;
+                if(Reports.TryGetValue(i,out var employer) && employer.Kind==trade){
+                    if(employer.ManualHiring)continue;
+                    // New owners reopen at base pay, before their report says so.
+                    if(!employer.Bankrupt && Catalog.Business(trade))raise=employer.WagePremium;
+                }
                 var net = Networks[t.group];
-                Employers[net.EmployerStart + net.EmployerCount++] = i;
+                Employers[net.EmployerStart + net.EmployerCount++] = JobChoice.Pack(i,trade,raise);
                 Networks[t.group] = net;
             }
 
-            // Each applicant samples local vacancies and favors shorter commutes.
+            // Each applicant samples local vacancies and weighs pay, commute and shift.
             // Swap removal keeps selection constant time as the labor market fills.
             int seats=0;
             for (int j = 0; j < pending; j++)
@@ -334,29 +341,35 @@ namespace Haven
                 int group = Map[c.Home].group;
                 var net = Networks[group];
                 if (net.EmployerCount == 0) continue;
-                int best = -1, shortest = int.MaxValue;
-                for (int k = 0; k < math.min(group == Map.Length + 1 ? 8 : 4, net.EmployerCount); k++)
-                {
-                    uint draw = math.hash(new uint2((uint)c.Id, (uint)k + 113u));
-                    int selection = net.EmployerStart + (int)(draw % net.EmployerCount);
-                    int distance = Journey.Distance(c.Home, Employers[selection], Size, Sites, Route) + (int)(draw >> 29);
-                    if (distance >= shortest) continue;
-                    best = selection;
-                    shortest = distance;
-                }
-                int work = Employers[best];
-                if (!Hire(work, group)) continue;
-                c.Work = work;
+                int best = BestOffer(c,group,net,0,-1,out _,out _);
+                if (!Engage(ref c,best,group,ref net)) continue;
                 c.Career.LayoffDay=c.Career.FormerJob=0;
-                Closed(work,out int raise);
-                c.Career.CompanyRaise=raise;
-                if(Map[work].kind==Kind.Clinic)Pending[seats++]=i;
+                if(Map[c.Work].kind==Kind.Clinic)Pending[seats++]=i;
                 Plans[i] = c;
-                if (!Available(work,Map[work]))
-                {
-                    Employers[best] = Employers[net.EmployerStart + --net.EmployerCount];
-                    Networks[group] = net;
-                }
+            }
+            // A few people in work compare what is left. Seats grow behind
+            // this read position, as each mover adds at most one entry.
+            for (int j = movers; j < Pending.Length; j++)
+            {
+                int i=Pending[j];
+                var c = Plans[i];
+                int group = Map[c.Home].group, old = c.Work;
+                var net = Networks[group];
+                if (net.EmployerCount == 0) continue;
+                int best = BestOffer(c,group,net,(uint)Day,old,out int cost,out int blocks);
+                if(best<0)continue;
+                var place=Map[old];
+                Kind trade=Catalog.Mixed(place)?Kind.Shops:place.kind;
+                int pay=JobChoice.Pay(c,trade,c.Career.CompanyRaise);
+                int current=Journey.Distance(c.Home,old,Size,Sites,Route);
+                if(cost+JobChoice.ClearlyBetter>JobChoice.Cost(c,old,trade,c.Career.CompanyRaise,current))continue;
+                int gain=JobChoice.Pay(c,JobChoice.Trade(Employers[best]),JobChoice.Raise(Employers[best]))-pay;
+                if (!Engage(ref c,best,group,ref net)) continue;
+                Leave(old);
+                if(Reports.TryGetValue(old,out var former)){former.Resignations++;Reports[old]=former;}
+                c.Career.FormerJob=JobChoice.Reason(c,old,gain,current-blocks);
+                if(Map[c.Work].kind==Kind.Clinic)Pending[seats++]=i;
+                Plans[i] = c;
             }
             // The vacancy scratch array is free after recruitment.
             for(int j=0;j<Counters[4];j++)Employers[Buildings[j]]=0;
@@ -508,6 +521,46 @@ namespace Haven
         bool Available(int address, Tile t) => t.lotParent == 0 &&
             (Catalog.Business(t.kind) || Catalog.Mixed(t) || Catalog.Civic(t))
             && t.power && t.water && t.build == 0 && t.group != 0 && Catalog.FilledJobs(t) < HiringLimits[address];
+
+        // The best of a few random vacancies, as an index into the open list.
+        int BestOffer(in Citizen c,int group,in Network net,uint salt,int avoid,out int cost,out int blocks)
+        {
+            int best=-1;cost=int.MaxValue;blocks=0;
+            for (int k = 0; k < math.min(group == Map.Length + 1 ? 8 : 4, net.EmployerCount); k++)
+            {
+                uint draw = math.hash(new uint3((uint)c.Id, (uint)k + 113u, salt));
+                int selection = net.EmployerStart + (int)(draw % net.EmployerCount);
+                int offer = Employers[selection], lot = JobChoice.Lot(offer);
+                if(lot==avoid)continue;
+                int distance = Journey.Distance(c.Home, lot, Size, Sites, Route);
+                int value = JobChoice.Cost(c,lot,JobChoice.Trade(offer),JobChoice.Raise(offer),distance);
+                if (value >= cost) continue;
+                best = selection;cost = value;blocks = distance;
+            }
+            return best;
+        }
+
+        // Fill the vacancy and drop a full employer from the open list.
+        bool Engage(ref Citizen c,int best,int group,ref Network net)
+        {
+            int offer=Employers[best],work=JobChoice.Lot(offer);
+            if (!Hire(work, group)) return false;
+            c.Work = work;
+            c.Career.CompanyRaise=JobChoice.Raise(offer);
+            if (!Available(work,Map[work]))
+            {
+                Employers[best] = Employers[net.EmployerStart + --net.EmployerCount];
+                Networks[group] = net;
+            }
+            return true;
+        }
+
+        void Leave(int work)
+        {
+            var job=Map[work];
+            if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
+            Map[work]=job;
+        }
 
         bool Hire(int work, int group)
         {

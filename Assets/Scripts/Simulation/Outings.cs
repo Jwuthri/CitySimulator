@@ -67,11 +67,12 @@ namespace Haven
     public sealed partial class CitySim
     {
         NativeArray<int4> nearbyOutings;
-        NativeArray<int> shoppingOrders;
+        NativeArray<int> shoppingOrders,favorites;
         void DisposeOutings(){
             if(nearbyOutings.IsCreated)nearbyOutings.Dispose();
             if(shoppingOrders.IsCreated)shoppingOrders.Dispose();
             if(viewings.IsCreated)viewings.Dispose();
+            if(favorites.IsCreated)favorites.Dispose();
         }
         // Bidders walk to the flat the day after their first offer, before the
         // final round. Read from saved listings, so a reload keeps the trip.
@@ -105,12 +106,17 @@ namespace Haven
                 if(shoppingOrders.IsCreated)shoppingOrders.Dispose();
                 shoppingOrders=new NativeArray<int>(residents.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             }
+            if(!favorites.IsCreated||favorites.Length<markets.Length){
+                if(favorites.IsCreated)favorites.Dispose();
+                favorites=new NativeArray<int>(math.max(64,markets.Length*5/4),Allocator.Persistent);
+            }
             // On fixed maps the parks stay put but shops can reopen, lose
             // their last employee or change shifts without any map edit.
             var nearby=new NearbyJob{
                 Map=map,Sites=sites,Buildings=buildings,Size=size,Options=nearbyOutings,
-                Reports=reports,Stable=stable,Day=day,Groups=markets.AsArray(),People=residents,Orders=shoppingOrders
+                Shelves=shelves,Favorites=favorites,Stable=stable,Day=day,Groups=markets.AsArray(),People=residents,Orders=shoppingOrders
             }.Schedule(buildingCount,64,operations);
+            nearby=new PatronJob{Groups=markets.AsArray(),Favorites=favorites,Patrons=patrons}.Schedule(nearby);
             return new OutingJob{Orders=shoppingOrders,Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,Viewings=viewings,
                 Route=route,Reports=reports}.Schedule(population,128,nearby);
         }
@@ -126,7 +132,9 @@ namespace Haven
         // Building addresses are unique. Perform one bounded search per
         // residential building, even when hundreds of families live there.
         [NativeDisableParallelForRestriction] public NativeArray<int4> Options;
-        [ReadOnly] public NativeHashMap<int,Operations> Reports;
+        [ReadOnly] public NativeArray<int> Shelves;
+        // Every market group belongs to one building. -1 has no shop in reach.
+        [NativeDisableParallelForRestriction,WriteOnly] public NativeArray<int> Favorites;
         public bool Stable;
         public int Day;
         [ReadOnly] public NativeArray<MarketGroup> Groups;
@@ -143,16 +151,26 @@ namespace Haven
             int group=Sites[home].Group;
             int4 options=new int4(-1);
             if(Stable)options.zw=Options[home].zw;
+            // Lot, walk plus the shop's flaws, and price band of every choice.
+            var shops=new FixedList512Bytes<int3>();
             if(group>0){
-                int x=home%Size,y=home/Size;
+                int x=home%Size,y=home/Size,last=14;
                 for(int r=1;r<=14;r++){
                     for(int dy=-r;dy<=r;dy++){
                         int dx=r-math.abs(dy);
-                        Probe(x-dx,y+dy,group,ref options);
-                        if(dx>0)Probe(x+dx,y+dy,group,ref options);
+                        Probe(x-dx,y+dy,group,r,last,ref options,ref shops);
+                        if(dx>0)Probe(x+dx,y+dy,group,r,last,ref options,ref shops);
                     }
-                    if(options.y>=0 && (Stable||options.w>=0))break;
+                    // A better shop is worth a few more streets, not a tour.
+                    if(shops.Length>0)last=math.min(last,r+Detour);
+                    if(r>=last && (Stable||options.w>=0))break;
                 }
+            }
+            int first=int.MaxValue,second=int.MaxValue;
+            for(int i=0;i<shops.Length;i++){
+                var s=shops[i];
+                if(s.y<first){second=first;options.y=options.x;first=s.y;options.x=s.x;}
+                else if(s.y<second){second=s.y;options.y=s.x;}
             }
             Options[home]=options;
             var site=Sites[home];
@@ -161,24 +179,26 @@ namespace Haven
                 var g=Groups[site.FirstMarket+i];
                 int n=math.min(g.Members,tile.people-g.First);
                 if(n<=0)break;
-                int first=site.Start+g.First;
-                for(int k=0;k<n;k++)Orders[first+k]=-1;
+                int start=site.Start+g.First;
+                for(int k=0;k<n;k++)Orders[start+k]=-1;
+                Favorites[site.FirstMarket+i]=-1;
                 if(options.x<0)continue;
+                int store=-1,lowest=int.MaxValue;
+                for(int k=0;k<shops.Length;k++){
+                    var s=shops[k];
+                    int cost=s.y+Operations.Mismatch(s.z,g.Band)+
+                        (int)(math.hash(new uint3((uint)home,(uint)g.First,(uint)s.x))&15);
+                    if(cost<lowest){lowest=cost;store=s.x;}
+                }
+                Favorites[site.FirstMarket+i]=store;
                 // Rotate a single errand among eligible members. The group's
-                // purchases are already in store demand, so a visit adds no sale.
+                // purchases are already in store demand, so a visit adds no
+                // sale. The weekly review shares that demand by preference.
                 uint draw=math.hash(new uint3(g.Roster,(uint)Day,(uint)home));
                 if(draw%10000>=54*n*g.Spending)continue;
-                int store=options.x;
-                if(options.y>=0){
-                    int a=ZoneDemand.Market(Map[store]),b=ZoneDemand.Market(Map[options.y]);
-                    int preferred=g.Band==0?1:g.Band==2?2:0;
-                    if(a!=b && (a==preferred || b==preferred)){
-                        if(b==preferred)store=options.y;
-                    }else if((draw&65536)!=0)store=options.y;
-                }
                 int offset=(int)((draw>>17)%(uint)n);
                 for(int k=0;k<n;k++){
-                    int at=first+(offset+k)%n;
+                    int at=start+(offset+k)%n;
                     var c=People[at];
                     if(c.RegionalJob!=0 || c.Age<14 || c.ClinicAddress!=0 || c.RecoveryDay || c.Work==store)continue;
                     Orders[at]=store+1;
@@ -187,10 +207,13 @@ namespace Haven
             }
         }
 
-        void Probe(int x,int y,int group,ref int4 result)
+        const int Detour=5;
+        void Probe(int x,int y,int group,int blocks,int last,ref int4 result,ref FixedList512Bytes<int3> shops)
         {
             if((uint)x>=Size||(uint)y>=Size)return;
             int lot=x+y*Size;
+            bool shop=Shelves[lot]>=0&&blocks<=last&&shops.Length<shops.Capacity;
+            if(!shop&&(Stable||result.w>=0))return;
             var t=Map[lot];
             if(t.kind!=Kind.Park&&t.kind!=Kind.Shops&&!Catalog.Mixed(t))return;
             if(t.build>0||t.lotParent!=0||Sites[lot].Group!=group||Catalog.Venue(t))return;
@@ -198,11 +221,20 @@ namespace Haven
                 if(Stable||Catalog.Funding(t)==0)return;
                 if(result.z<0)result.z=lot;
                 else if(result.w<0)result.w=lot;
-            }else if(result.y<0&&t.level>0&&t.power&&t.water){
-                if(!Reports.TryGetValue(lot,out var shop)||shop.Bankrupt||shop.ClosingMinute<=shop.OpeningMinute)return;
-                if(result.x<0)result.x=lot;
-                else if(result.y<0)result.y=lot;
-            }
+            }else if(shop)shops.Add(new int3(lot,blocks*4+Shelves[lot],ZoneDemand.Market(t)));
+        }
+    }
+
+    // One writer, so shops keep the same totals with any number of workers.
+    [BurstCompile(CompileSynchronously=true)]
+    internal struct PatronJob:IJob
+    {
+        [ReadOnly] public NativeArray<MarketGroup> Groups;
+        [ReadOnly] public NativeArray<int> Favorites;
+        public NativeArray<int> Patrons;
+        public void Execute(){
+            for(int i=0;i<Groups.Length;i++)
+                if(Favorites[i]>=0)Patrons[Favorites[i]]+=Groups[i].Members*Groups[i].Spending;
         }
     }
 
