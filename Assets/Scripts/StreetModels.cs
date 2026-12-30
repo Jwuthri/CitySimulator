@@ -117,6 +117,12 @@ namespace Haven
         }
 
         readonly Model[] models=new Model[CastEnd+6];
+        // Building a model on its first appearance held up that frame for
+        // 4 to 9 ms. Build them all while the city loads.
+        internal void Preload(){
+            for(int i=0;i<CastEnd+4;i++)_=this[i];
+            if(CityKits.Active)for(int i=0;i<ImportedFleet.Count;i++)Fleet(i);
+        }
         internal void Emergency(RenderParams draw,bool fire,Matrix4x4[] cars,int count,Vector4[] state){
             var model=models[CastEnd+(fire?4:5)]??=new Model(this[fire?6:7],fire);
             BatchVehicles(draw,model,cars,count,state);

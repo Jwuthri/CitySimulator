@@ -16,7 +16,8 @@ has a record, a home, a job and a day you can inspect.
 | 250,000 and 1 million residents | done |
 | 5 million residents | runs, slow days take over 4 seconds |
 | 10 million residents | not possible on today's map |
-| Frame rate and panels in the Mac app | not checked yet |
+| Panels and old saves in the Mac app | done |
+| Frame rate in the Mac app | only a paused 250,000 city measured |
 
 ## The three levels
 
@@ -95,6 +96,15 @@ Longer runs of the new version:
 | Slow day (95th percentile) | 102 ms | 495 ms | 4,187 ms |
 | Native memory | 1.1 GiB | 2.5 GiB | 12.3 GiB |
 
+**Frame rate.** In the Mac app at 1600x960 and High quality, with a still camera, a
+paused city of 250,000 ran at 120 FPS, the app's cap. The slowest of 601 frames took
+9.1 ms. The morning rush at normal speed also reached 120 FPS, but another program
+was busy during that run, so it needs a repeat. Frame times when a day ends, on Fast
+quality and at 1 million were not measured, because the Mac was never quiet enough.
+
+**Old saves.** Copies of six existing saves opened in the app and ran 30
+more days without errors.
+
 ## Checks
 
 `./Tools/mac.sh test` runs them all. `./Tools/mac.sh bench 1000000 90` runs a
@@ -131,8 +141,10 @@ housing book throws an error if a dollar appears or disappears.
 
 ## Next steps
 
-1. Look at the commute map, labor figures and new permit reasons in the Mac app,
-   and measure the frame rate at 1 million.
+1. Measure whether the end of a day makes the picture stutter. On a quiet Mac, start
+   the app with `-havenDense -haven250 -standing`, then with `-haven1000`. Results are
+   the "Standing" lines in the player log. The day-end part of this test has not run
+   yet, so check that it finishes.
 2. Shorten the slow days at 5 million. They fall on the weekly moving day.
 3. Run 5 million for a year to see whether unemployment settles.
 4. For 10 million, first make the map larger or allow taller buildings. Today it
