@@ -35,12 +35,44 @@ or `codex` CLI on PATH. The launcher looks in Homebrew, ~/.local/bin and nvm as 
 
 3. Select **Start AI Mayor** in Inspect mode. A run handles one goal for up to
    five minutes, including time paused. The chosen CLI uses its own login and
-   model allowance. The provider receives the goal and any requested city data.
+   model allowance. The provider receives the goal, the mayor's notes on this city
+   and any requested city data.
    The runner starts a dedicated local MCP server for this player. No global MCP
    registration is needed for the dashboard.
 4. Compare traffic, drivers and monthly net against the starting values. Recent
    actions are game-confirmed tool calls. The closing sentence is the model's
    summary. Completed metrics stay frozen until the next run.
+5. Open **Memory** to read the current plan and how the city changed since the last
+   move. Hover over shortened text to read all of it.
+
+### What the mayor remembers
+
+Each run starts with the notes from earlier runs in the same city. The mayor reviews
+its last move first, then continues, adjusts or reverses it with the tools you allowed.
+It cannot demolish. It ends with an updated plan and one lesson. The next run still
+starts only when you press Start.
+
+- **Stored:** the plan (up to 240 characters) and the last six runs that made a change
+  or left a lesson. A run holds its goal, day, up to 12 changes the game applied, how it
+  ended, a lesson (up to 160 characters) and city figures before and after. The figures
+  are traffic, drivers, monthly net, population, happiness, transit riders and commute.
+- **Where:** inside the city's own `.tide` save, in the `mayor` field. There is no other
+  file. A new city starts empty. A branch keeps a copy of its city's memory. Loading an
+  earlier save brings back the memory of that date. Unsaved runs are lost with the
+  unsaved city. Saves from before this feature load with an empty memory.
+- **Measured by the game:** the game compares figures from just before the first change
+  of a run with today, or with the start of the next move. Until results are due it says
+  "too early to tell". They are due 7 days after a policy, tax or rail change, 7 days
+  after construction ends, and 30 days after zoning homes, shops, offices or industry.
+  "Changed since" does not mean "caused by". Better and worse are fixed directions: less
+  traffic, fewer drivers and shorter commutes are better, more of the others is better.
+  Changes under about 2% are ignored.
+- **Sent to the provider:** the plan, goals, changes, measurements and lessons above, as
+  quoted text of at most 6,000 characters. The plan and lessons are the model's own
+  words. They are notes only. The game and runner still set the tools, permissions,
+  construction limit and goal for each run.
+- **Clear memory** in the Memory tab (click twice) erases the notes of the open city.
+  Save the city to make that permanent. Older saves and backups keep their own copy.
 
 **Pause** holds new game actions. The simulation clock, model processing and
 five-minute deadline can continue. **Stop** revokes the run's ability to act.

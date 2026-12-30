@@ -43,6 +43,7 @@ namespace Haven
                     clock.Restart();sim.Step();
                     double ms=clock.Elapsed.TotalMilliseconds;
                     times.Add(ms);if(sim.State.Day%30==1)months.Add(ms);
+                    if(sim.State.Day%30==0){var c=sim.Stats;Debug.Log($"Group bench month day={sim.State.Day} pop={c.Population} employed={c.Employed} jobless={c.seekingToday} jobs={c.Jobs} commute={c.AverageCommute} income={sim.Market.AverageIncome} phase={sim.State.economy.phase} orders={sim.State.economy.Orders} frozen={sim.State.frozenJobs} held={Held(sim)}");}
                 }
                 times.Sort();
                 long bytes=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()-before;
@@ -100,6 +101,12 @@ namespace Haven
                 var q=sim.ServiceCrowd(s);
                 return FormattableString.Invariant($"{ServiceId.Mode(s)}{ServiceId.Line(s)}={q.Wanted}/{q.HourlySeats}+{sim.CommuteDelay(s)/64f:F1}>{q.Delay/64f:F1}");
             }))+FormattableString.Invariant($" road={Enumerable.Range(Passengers.Services,sim.RoadCells).Max(i=>sim.CommuteDelay(i))/64f:F2}s"));
+        }
+
+        static int Held(CitySim sim){
+            int sum=0;
+            for(int i=0;i<sim.BuildingCount;i++)sum+=sim.Tiles[sim.BuildingId(i)].condition.suspended;
+            return sum;
         }
 
         static string LoadAverage(){

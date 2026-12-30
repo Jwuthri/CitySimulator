@@ -103,6 +103,7 @@ namespace Haven
     {
         public int Positions, Hired, Absent, TrainingLoss, FatigueLoss, PayLoss, Output;
         public int Night, Day, Evening, SatisfactionSum, AtRisk, MoraleLoss, CourseLoss;
+        internal int Contracts; // Terms the player agreed by hand. Counted again with every payroll.
         public int Satisfaction => Hired==0?0:SatisfactionSum/Hired;
         public int Vacancies => math.max(0,Positions-Hired);
         public int Efficiency => Positions==0?0:(Output+Positions/2)/Positions;
@@ -114,6 +115,7 @@ namespace Haven
         internal void Include(Citizen c,int salary,int fatigue)
         {
             Hired++;
+            if(c.Career.PlayerContract)Contracts++;
             int satisfaction=c.SatisfactionFor(salary,fatigue);
             SatisfactionSum+=satisfaction;
             if(c.Work>=0&&Citizen.RiskFor(satisfaction)>0)AtRisk++;

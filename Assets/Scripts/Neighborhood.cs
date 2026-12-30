@@ -568,6 +568,8 @@ namespace Haven
             else Row("Commute",c.Commute==0?"None":(c.UsesTransit&&c.OutMinutes==0?"Walk":CommuteService(c))+"   ·   "+c.Outbound+" min");
             if(c.ClinicLot>=0)Row("Care status",c.Visit.Status((int)(localTime*60)),Gold);
             else Row("Out  /  Return",dest<0?"At home":ClockText(c.RoadArrival-c.Outbound)+"  /  "+ClockText(c.RoadDeparture));
+            string change=CommuteNote(c);
+            if(change!=null){Txt(R(x,y-3,306,20),change,12,Mint);y+=13;}
             y+=7;
             bool indoors=CanViewRoom(c,localTime);
             float w=indoors?72:98;

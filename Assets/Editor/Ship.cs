@@ -15,6 +15,7 @@ public static class Ship
         SocialChecks.Run();
         FamilyChecks.Run();
         BusinessChecks.Verify();
+        EconomyChecks.Verify();
         CivicChecks.Verify();
         OutingChecks.Run();
         SearchChecks.Run();
@@ -28,6 +29,7 @@ public static class Ship
         StreetMotionChecks.Verify();
         TrafficChecks.Run();
         Mayor.VerifyTaxiDispatch();
+        Mayor.VerifyMayorMemory();
         FreightChecks.Verify();
         CycleTracks.Verify();
         StreetChecks.Run();
