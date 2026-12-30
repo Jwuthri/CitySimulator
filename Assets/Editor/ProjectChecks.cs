@@ -190,6 +190,9 @@ namespace Haven
                 using var buses=new BusNetwork(city,null,false,routes);
                 city.Refresh();
                 Check(city.Stats.Population==100000&&center==DenseScenario.Center,"Eastbank census");
+                int largest=0;
+                foreach(var t in DenseScenario.Create(out _,out _,5000000))if(t.kind==Kind.Homes)largest+=t.people;
+                Check(largest==5000000,"Eastbank holds five million");
                 for(int i=0;i<routes.Length;i++)Check(routes[i].Active,"Eastbank route "+i);
                 Debug.Log($"Haven Eastbank {city.Stats.Population} residents, {city.Stats.Jobs} jobs, {city.Stats.BusRiders} bus riders, {city.Stats.Disconnected} disconnected");
             }finally{Bay.Delta=previous;}
