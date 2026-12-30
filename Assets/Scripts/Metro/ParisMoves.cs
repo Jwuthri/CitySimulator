@@ -36,7 +36,7 @@ namespace Haven
             int j=AddressIndex(key);return j>=0?places[j].hub:-1;
         }
         internal override long Residence(int id){
-            if(sim.TryCitizen(id,out var c))return -1L-c.Home;
+            if(sim.HomeOf(id,out int home))return -1L-home;
             int n=LocalPerson(id);return n<0?0:places[people[n].home].key;
         }
         internal override long Workplace(int id){

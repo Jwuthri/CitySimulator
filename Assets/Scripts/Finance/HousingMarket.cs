@@ -29,6 +29,22 @@ namespace Haven
             if (person.Id <= 0 || (uint)person.Home >= (uint)map.Length) return false;
             var q = Property(person.Home);
             int at = sites[person.Home].Start;
+            // Most callers just found this resident by ID. Accounts follow the
+            // order of the slots, so search a tower by slot, not by name.
+            int index = lastLookup, slot = index - at;
+            if (!HousingMarket.Plain && slot >= 0 && slot < map[person.Home].people && residents[index].Id == person.Id)
+            {
+                int low = q.Start, high = q.Start + q.Households - 1;
+                var ledger = households.AsReadOnlySpan();
+                while (low <= high)
+                {
+                    int mid = (low + high) / 2;
+                    ref readonly var h = ref ledger[mid];
+                    if (slot < h.FirstSlot) high = mid - 1;
+                    else if (slot >= h.FirstSlot + h.Members) low = mid + 1;
+                    else { household = h; return true; }
+                }
+            }
             for (int k = 0; k < q.Households; k++)
             {
                 var group = households[q.Start + k];

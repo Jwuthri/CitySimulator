@@ -34,6 +34,8 @@ namespace Haven
         }
         protected sealed class DistrictHomes {
             internal int largest;
+            // The lowest asking price of a single flat.
+            internal int cheapest;
             internal readonly List<Listing> homes=new();
         }
         // A census revision has a single set of serviced, vacant dwellings.
@@ -49,7 +51,7 @@ namespace Haven
             int index=innerHomes.Count+outerHomes.Count;
             if(index==rentalBuckets.Count)rentalBuckets.Add(new DistrictHomes());
             var bucket=rentalBuckets[index];
-            bucket.largest=0;bucket.homes.Clear();
+            bucket.largest=0;bucket.cheapest=int.MaxValue;bucket.homes.Clear();
             return bucket;
         }
         readonly bool[] taken=new bool[Flat.Room];
@@ -67,13 +69,14 @@ namespace Haven
                 var q=QuoteAt(key);
                 int units=Min(q.Units,Flat.Room);
                 Array.Clear(taken,0,units);
-                for(int k=q.Start;k<q.Start+q.Households;k++){
-                    var h=At(k);
+                void Occupy(in Household h){
                     for(int u=Max(0,h.Unit-1);u<Min(units,h.Unit+h.ExtraUnits);u++)taken[u]=true;
-                    if(h.Tenure!=0||h.Unit==0)continue;
+                    if(h.Tenure!=0||h.Unit==0)return;
                     int landlord=Book.Landlord(Flat.Key(key,h.Unit-1));
                     if(landlord<0)leased[-1-landlord]+=1+h.ExtraUnits;
                 }
+                if(key<0&&!Plain)foreach(ref readonly var h in sim.Ledger.Slice(q.Start,q.Households))Occupy(h);
+                else for(int k=q.Start;k<q.Start+q.Households;k++)Occupy(At(k));
                 int zone=MarketZone(key);
                 stock[zone]+=q.Units;
                 // A large family can lease adjacent vacant units together.
@@ -101,8 +104,9 @@ namespace Haven
                         }
                         area.largest=Max(area.largest,beds);
                     }
-                    area.homes.Add(forRent[flat]=new Listing{key=key,unit=u,run=run,owner=owner,beds=Min(beds,width*run),
-                        width=width,rent=q.Rent,price=q.Price,quality=Flat.Quality(flat,Book.RenovatedDay(flat),Today)});
+                    var home=forRent[flat]=new Listing{key=key,unit=u,run=run,owner=owner,beds=Min(beds,width*run),
+                        width=width,rent=q.Rent,price=q.Price,quality=Flat.Quality(flat,Book.RenovatedDay(flat),Today)};
+                    area.homes.Add(home);area.cheapest=Min(area.cheapest,home.Price(1));
                 }
             }
             for(int i=0;i<sim.BuildingCount;i++){
@@ -125,6 +129,15 @@ namespace Haven
             return true;
         }
 
+        bool CanHost(int partner,long from,MoveRound round,out long target,out Household host){
+            host=default;target=Residence(partner);
+            if(target==0||!Serviced(target,out int capacity,out int width))return false;
+            if(round!=null&&round.beds.TryGetValue(target,out int held))capacity-=held;
+            return (target==from||capacity>0)&&Person(partner,out _,out host)&&
+                host.Members<width&&!host.Homeless&&host.Unit!=0&&
+                (round==null||!round.used.Contains(Flat.Key(target,host.Unit-1)));
+        }
+
         protected bool FindHome(int id,bool together,bool central,bool whole,bool buy,MoveRound round,
             out MoveChoice result,out string reason,bool voluntary,List<DistrictHomes> resale=null,int salePrice=0,bool manual=false){
             result=default;reason="This resident is unavailable.";
@@ -134,6 +147,12 @@ namespace Haven
             if(from==0||round!=null&&h.Unit>0&&round.used.Contains(Flat.Key(from,h.Unit-1)))return false;
             int partner=together?Apart(id):0;
             if(together&&partner==0){reason="No partner living elsewhere.";return false;}
+            long target=0;
+            Household host=default;
+            bool hosted=together&&CanHost(partner,from,round,out target,out host);
+            // Most couples who live apart have no spare bed on either side.
+            // The weekly market needs no reason, so stop before the budget.
+            if(together&&!hosted&&round!=null&&!Plain)return false;
             int size=whole?h.Members:1;
             var party=new MemberTrip[size];
             int adults=0,earners=0,tax=0,workers=0;
@@ -178,14 +197,8 @@ namespace Haven
             budget.Arrears=arrears-choice.paid;
             if(buy&&budget.Arrears>0){reason="Clear overdue bills before buying.";return false;}
             if(together){
-                long target=Residence(partner);
                 reason="No free bed or return commute at the partner’s home.";
-                if(target==0||!Person(partner,out _,out var host)||host.Homeless||host.Unit==0||
-                   round!=null&&round.used.Contains(Flat.Key(target,host.Unit-1))||
-                   (long)host.Savings+available>int.MaxValue||(long)host.Arrears+arrears>int.MaxValue)return false;
-                if(!Serviced(target,out int capacity,out int width))return false;
-                if(round!=null&&round.beds.TryGetValue(target,out int held))capacity-=held;
-                if(host.Members>=width||target!=from&&capacity<=0)return false;
+                if(!hosted||(long)host.Savings+available>int.MaxValue||(long)host.Arrears+arrears>int.MaxValue)return false;
                 int n=target==from?BookedTrip(id):-1;
                 choice.trip=n>=0?n:Itinerary(target,choice.work,round);
                 if(choice.trip==-2)return false;
@@ -214,6 +227,8 @@ namespace Haven
                 }else area=groups[(start+k)%groups.Count];
                 if(area.largest<size)continue;
                 fits=true;
+                // Nothing here is within reach. Only a player reads the reason.
+                if(buy&&resale==null&&round!=null&&!Plain&&area.cheapest*9L/10>most)continue;
                 int planned=0;
                 for(;planned<size;planned++){
                     ref var p=ref party[planned];

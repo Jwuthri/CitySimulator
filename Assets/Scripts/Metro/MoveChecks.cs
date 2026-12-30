@@ -4,6 +4,36 @@ using UnityEngine;
 
 namespace Haven
 {
+    public sealed partial class CitySim
+    {
+        public static void CheckMoves()=>HousingBook.CheckMoves();
+    }
+    internal sealed partial class HousingBook
+    {
+        // The same town for half a year, first by the plain rule and then with
+        // every shortcut of the weekly market. Not one account may differ.
+        internal static void CheckMoves(){
+            var seen=new System.Collections.Generic.List<string>();
+            int moves=0,couples=0,sales=0;
+            try{
+                foreach(bool plain in new[]{true,false}){
+                    HousingMarket.Plain=plain;
+                    var map=Town(60,out var people);
+                    using var city=new CitySim(map,Size,new CityState{Day=3,Citizens=people});
+                    for(int day=0,at=0;day<182;day++){
+                        city.Step();
+                        if(day%7!=4)continue;
+                        string now=city.Homes.Digest();
+                        if(plain)seen.Add(now);
+                        else Check(seen[at++]==now,$"weekly moves differ from the plain rule on day {city.State.Day}\n{seen[at-1]}\n{now}");
+                    }
+                    moves=city.State.ParisMoveCount;couples=city.State.ParisCouples;sales=city.State.ParisPurchases;
+                }
+            }finally{HousingMarket.Plain=false;}
+            Check(moves>0&&couples>0&&sales>0,$"the town moves {moves}, reunites {couples} and buys {sales}");
+            Debug.Log($"Weekly move checks passed. {moves} moves, {couples} couples and {sales} purchases match the plain rule.");
+        }
+    }
     internal partial class HousingMarket
     {
         [Serializable] struct Deals { public ParisListing[] listings; public ParisTrade[] trades; }
