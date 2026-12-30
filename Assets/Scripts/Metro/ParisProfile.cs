@@ -50,12 +50,14 @@ namespace Haven
             bool has=g.HouseholdAt(n,out var h);
             bool central=g.places[p.home].Central;
             float x=18,y=22;
+            if(TalkOpen){TalkSheet(x,y);return;}
             Card(R(x,y,350,residentTab==0?657:residentTab==1?466:residentTab==3?610:558));
             x+=17;y+=13;
             Portrait(x,y,44,StreetActor.Look(c),c.Id);
             Txt(R(x+56,y,220,25),ParisShort(p.Name,22),17,White,true);
             Txt(R(x+56,y+24,225,22),$"Age {p.age}   ·   {c.Happiness}% happy",14,Mint);
             if(Button(R(x+282,y,34,32),"×")){residentTab=-1;return;}
+            if(HudLink(R(x+238,y+27,78,28),"Talk  ›",Mint)){OpenTalk(p.identity);return;}
             y+=57;
             if(Button(R(x,y,76,34),"Budget",residentTab==0))residentTab=0;
             if(Button(R(x+81,y,79,34),"Friends",residentTab==1))residentTab=1;

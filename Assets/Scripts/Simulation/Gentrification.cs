@@ -37,7 +37,7 @@ namespace Haven
 
     // All that a conversation or a building project needs to know about a place.
     internal struct NeighborhoodStory {
-        internal string name,stage,identity,demand; // The demand is null without a protest.
+        internal string name,stage,identity,demand; // Null until known, and no demand without a protest.
         internal int zone,protesters,opposition,rise,displaced;
         internal ProtestAnswer answer;
     }
@@ -56,11 +56,11 @@ namespace Haven
         // How hard residents near a lot would fight a building project, 0 to 100.
         internal int Opposition(int lot)=>OppositionIn(NeighborhoodOf(lot));
         internal int OppositionIn(int zone)=>Clamp(Life(zone).anger/2+(ProtestIn(zone,out var p)?25+Min(25,Turnout(p)*2):0),0,100);
-        internal NeighborhoodStory StoryOf(int lot){
-            int zone=NeighborhoodOf(lot);
+        internal NeighborhoodStory StoryOf(int lot)=>StoryIn(NeighborhoodOf(lot));
+        internal NeighborhoodStory StoryIn(int zone){
             var life=Life(zone);
             bool protest=ProtestIn(zone,out var p);
-            return new NeighborhoodStory{zone=zone,name=NeighborhoodName(zone),stage=StageName(life.stage),identity=IdentityText(life.identity),
+            return new NeighborhoodStory{zone=zone,name=NeighborhoodName(zone),stage=life.stage==NeighborhoodStage.New?null:StageName(life.stage),identity=life.identity==0?null:IdentityText(life.identity),
                 demand=protest?DemandText(p.demand):null,protesters=p.size,answer=p.answer,opposition=OppositionIn(zone),
                 rise=life.rise,displaced=DisplacedFrom(zone,360).Total};
         }

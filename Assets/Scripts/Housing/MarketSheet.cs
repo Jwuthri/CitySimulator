@@ -127,7 +127,7 @@ namespace Haven
         bool marketMenu,marketFocus,wantFocus;
         readonly Stack<(int page,long flat,int owner,int row)> marketTrail=new();
         int MarketPage=>salesOpen?SalesPage:marketPage;
-        bool MarketTyping=>panel==Panel.Housing&&MarketPage==SearchPage&&marketFocus;
+        bool MarketTyping=>TalkTyping||panel==Panel.Housing&&MarketPage==SearchPage&&marketFocus;
         void ShowMarket(int page){
             if(panel!=Panel.Housing)Open(Panel.Housing);
             marketMenu=marketFocus=false;marketTrail.Clear();marketRow=0;GUI.FocusControl(null);

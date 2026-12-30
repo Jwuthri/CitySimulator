@@ -571,7 +571,7 @@ namespace Haven
                 else if(panel==Panel.Styles)StyleKeys();
                 else if(!mayorEditing&&!FinderKeys()&&!DirectoryKeys()){if(!SearchKeys()&&!MarketTyping)Keys();Control(dt);}
             }
-            PollLiveSearch();
+            PollLiveSearch();PollTalk();
             TrackLiveCitizen();
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
@@ -873,6 +873,7 @@ namespace Haven
                 if(Designing && dragPart!=Grip.None){EndGrip(true);return;}
                 if(hideUI)hideUI=false;
                 else if(tourPlan!=null)EndPreview();
+                else if(TalkOpen)CloseTalk();
                 else if(lifeProfile!=0)lifeProfile=0;
                 else if(cabinActive)preferCabin=false;
                 else if(venueActive)LeaveVenue();
