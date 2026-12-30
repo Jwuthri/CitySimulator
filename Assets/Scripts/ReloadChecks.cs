@@ -26,7 +26,12 @@ namespace Haven
             void Check(bool valid,string text){if(!valid)throw new InvalidOperationException("Reload check failed in "+name+". "+text);}
             using var city=new CitySim(map,N,state);
             var buses=new BusNetwork(city,null,false,lines);var metro=new MetroNetwork(city,null,!RealRegion.Active);
-            city.Refresh();
+            // A failed job is only logged, so listen for it.
+            string failure=null;
+            Application.LogCallback listen=(text,_,type)=>{if(type==LogType.Exception||type==LogType.Error)failure??=text;};
+            Application.logMessageReceivedThreaded+=listen;
+            try{city.Refresh();}finally{Application.logMessageReceivedThreaded-=listen;}
+            Check(failure==null,"Opening the city failed. "+failure);
             for(int d=0;d<days;d++)city.Step();
             var file=Reopen(city,buses,metro);
             using var loaded=Resume(file);

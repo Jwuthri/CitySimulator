@@ -135,7 +135,10 @@ namespace Haven
                 // Settle both sides of an estate against the prior ledgers,
                 // before either housing pass can bill the next month.
                 restored.Complete();
+                bool held=bonds.Length>0;
                 Region.PrepareHouseholds(day,advance,population,families,bonds);
+                // Paris takes over every friendship when it opens.
+                if(held&&bonds.Length==0)contacts.AsSpan().Clear();
                 estates=restored;
                 State.SocialStarted=true;
                 return outings;
