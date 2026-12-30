@@ -37,7 +37,7 @@ namespace Haven
                 job.buildings[0]=19;
                 job.homes[0]=new Household{Home=8,Members=2};
                 job.relatives.Add(2,new FamilyMember{Id=2,Parent=1});
-                job.Run();
+                job.Plan(default).Complete();
                 var adult=job.people[0];var crew=job.people[2];
                 var s=job.totals[0];
                 bool Leg(Citizen c,int a,int b,float minute){
@@ -52,36 +52,36 @@ namespace Haven
                    crew.Destination(10)!=19||crew.Destination(15)!=23||crew.Work!=23||!Leg(crew,9,23,475))return false;
                 parent.parkVisit=new Outing(15,1080,30,6,false);
                 job.people[0]=parent;job.people[1]=child;job.people[2]=worker;
-                job.Run();
+                job.Plan(default).Complete();
                 if(job.totals[0].FamilyOutings!=1||job.people[0].ParkPartner!=2||job.people[1].ParkPartner!=-1||
                    !Leg(job.people[1],8,15,1077)||!Leg(job.people[0],15,8,1113))return false;
                 parent.parkVisit=new Outing(15,600,30,6,false);
                 job.people[0]=parent;job.people[1]=child;job.people[2]=worker;
-                job.Run();
+                job.Plan(default).Complete();
                 if(job.totals[0].FamilyOutings!=0)return false;
                 parent.parkVisit=default;
                 parent.shopVisit=new Outing(14,483,12,4,true);
                 job.market[0]=new MarketReport{Households=1};
                 job.people[0]=parent;job.people[1]=child;job.people[2]=worker;
                 job.sites[19]=new Site{Group=2};
-                job.Run();
+                job.Plan(default).Complete();
                 if(job.totals[0].ExtraWalkingLegs!=0)return false;
                 parent.shopVisit=default;parent.Health=88;child.Age=14;child.Travel=TravelMode.Bicycle;
                 job.people[0]=parent;job.people[1]=child;job.people[2]=worker;
-                job.Run();
+                job.Plan(default).Complete();
                 s=job.totals[0];
                 bool cycle=s.SchoolEscorts==1&&s.BikeEscorts==1&&s.ExtraWalkingLegs==0&&s.DutyWalkMinutes==0&&
                     s.DutyCycleMinutes==12&&job.people[0].BikeEscort&&Leg(job.people[0],8,12,482)&&Leg(job.people[0],12,8,491);
                 child.Age=10;child.Travel=TravelMode.Car;
                 job.people[0]=parent;job.people[1]=child;job.people[2]=worker;
-                job.Run();
+                job.Plan(default).Complete();
                 adult=job.people[0];s=job.totals[0];
                 if(!cycle||s.CarEscorts!=1||s.ExtraWalkingLegs!=0||s.DutyDriveMinutes!=24||
                     !adult.CarEscort||!job.people[1].RidingToSchool||!Leg(adult,8,12,482)||!Leg(adult,12,8,491)||
                     !Leg(adult,8,12,859)||!Leg(adult,12,8,868))return false;
                 parent.shopVisit=new Outing(14,862,15,4,true);
                 job.people[0]=parent;job.people[1]=child;job.people[2]=worker;
-                job.Run();
+                job.Plan(default).Complete();
                 return job.totals[0].CarEscorts==0;
             }finally{
                 job.people.Dispose();job.sites.Dispose();job.map.Dispose();job.buildings.Dispose();

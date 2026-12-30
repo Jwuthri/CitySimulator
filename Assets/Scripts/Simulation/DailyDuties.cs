@@ -47,25 +47,32 @@ namespace Haven
         public int ExtraWalkingLegs=>2*(SiteCommutes+SchoolEscorts-BikeEscorts-CarEscorts);
     }
 
-    [BurstCompile]
-    internal struct DutyJob:IJob
+    // Escorts and shared outings stay inside one household, so blocks of
+    // households are planned side by side.
+    internal struct DutyTally
     {
-        public NativeArray<Citizen> people;
+        public int escorts,bikes,cars,walk,cycle,drive,parks,sample;
+        public bool active;
+    }
+
+    [BurstCompile]
+    internal struct FamilyDutyJob:IJobParallelFor
+    {
+        [NativeDisableParallelForRestriction] public NativeArray<Citizen> people;
         [ReadOnly] public NativeArray<Household> homes;
         [ReadOnly] public NativeArray<Site> sites;
         [ReadOnly] public NativeArray<Tile> map;
         [ReadOnly] public NativeArray<int> buildings;
         [ReadOnly] public NativeHashMap<int,FamilyMember> relatives;
         [ReadOnly] public NativeArray<MarketReport> market;
-        public int count,size,population;
-        public bool festival;
-        public NativeArray<CityStats> totals;
-        public void Execute(){
-            var stats=totals[0];
-            stats.FamilyOutings=0;stats.SiteCommutes=stats.SchoolEscorts=stats.DutyWalkMinutes=0;
-            stats.CarEscorts=stats.DutyDriveMinutes=stats.sampleEscort=stats.sampleCrew=stats.BikeEscorts=stats.DutyCycleMinutes=0;
-            int houseCount=market[0].Households;
-            for(int i=0;i<houseCount;i++){
+        public NativeArray<DutyTally> tallies;
+        public int count,population;
+        public void Execute(int block){
+            DutyTally stats=default;
+            for(int i=DutyJob.Part(count,block);i<DutyJob.Part(count,block+1);i++)
+                if(map[buildings[i]].build>0||map[buildings[i]].condition.daysLeft>0){stats.active=true;break;}
+            int houseCount=market[0].Households,from=DutyJob.Part(houseCount,block),last=DutyJob.Part(houseCount,block+1);
+            for(int i=from;i<last;i++){
                 var h=homes[i];
                 if(h.Members<2)continue;
                 int first=sites[h.Home].Start+h.FirstSlot;
@@ -91,11 +98,11 @@ namespace Haven
                     escort.CarEscort=car;escort.Pickup=pickup;escort.BikeEscort=bike;escort.Duty=trip;escort.Companion=j-sites[h.Home].Start+1;
                     child.Companion=-(adult-sites[h.Home].Start+1);
                     people[adult]=escort;people[j]=child;
-                    if(stats.SchoolEscorts==0||!bike&&!car&&stats.BikeEscorts+stats.CarEscorts==stats.SchoolEscorts)stats.sampleEscort=adult;
-                    stats.SchoolEscorts++;
-                    if(car){stats.CarEscorts++;stats.DutyDriveMinutes+=2*(trip.Walk+pickup.Walk);}
-                    else if(bike){stats.BikeEscorts++;stats.DutyCycleMinutes+=trip.Walk*2;}
-                    else stats.DutyWalkMinutes+=trip.Walk*2;
+                    if(stats.escorts==0||!bike&&!car&&stats.bikes+stats.cars==stats.escorts)stats.sample=adult;
+                    stats.escorts++;
+                    if(car){stats.cars++;stats.drive+=2*(trip.Walk+pickup.Walk);}
+                    else if(bike){stats.bikes++;stats.cycle+=trip.Walk*2;}
+                    else stats.walk+=trip.Walk*2;
                 }
                 // Share an existing trip only after school and clinic schedules settle.
                 for(int j=first;j<first+h.Members&&j<population;j++){
@@ -106,21 +113,95 @@ namespace Haven
                     for(int k=first;k<first+h.Members&&k<population;k++){
                         var adult=people[k];
                         if(kin.ParentIs(adult.Id)!=(pass==0)||!child.JoinPark(ref adult))continue;
-                        people[k]=adult;people[j]=child;stats.FamilyOutings++;break;
+                        people[k]=adult;people[j]=child;stats.parks++;break;
                     }
                 }
             }
-            // Build the local employer index only on days with active sites.
+            tallies[block]=stats;
+        }
+    }
+
+    // Who could visit a building site today, as workplace plus one, and how
+    // many people are out for the festival.
+    [BurstCompile]
+    internal struct CrewDutyJob:IJobParallelFor
+    {
+        [ReadOnly] public NativeArray<Citizen> people;
+        [NativeDisableParallelForRestriction,WriteOnly] public NativeArray<int> crew;
+        [ReadOnly] public NativeArray<DutyTally> tallies;
+        public NativeArray<int> guests;
+        public int population;
+        public bool festival;
+        public void Execute(int block){
             bool active=false;
-            for(int i=0;i<count;i++)if(map[buildings[i]].build>0||map[buildings[i]].condition.daysLeft>0){active=true;break;}
+            for(int i=0;i<DutyJob.Blocks;i++)active|=tallies[i].active;
+            if(!active&&!festival)return;
+            int seen=0;
+            for(int i=DutyJob.Part(population,block);i<DutyJob.Part(population,block+1);i++){
+                var c=people[i];
+                crew[i]=!c.SiteProfessional||c.Work<0||c.Daytime!=c.Work||c.Age<18||c.Absent||
+                    c.RegionalJob!=0||c.Duty.Valid||c.match.mode!=0||c.ShiftStart>940||c.ShiftStart+480<540?0:c.Work+1;
+                if(!festival)continue;
+                var trip=c.LeisureTrip;
+                if(c.Viewing||!trip.Valid)continue;
+                if((trip.Start<=720&&trip.End>720)||(trip.Start<=1130&&trip.End>1130))seen++;
+            }
+            guests[block]=seen;
+        }
+    }
+
+    [BurstCompile]
+    internal struct DutyJob:IJob
+    {
+        internal const int Blocks=64;
+        internal static int Part(int count,int block)=>(int)((long)count*block/Blocks);
+        public NativeArray<Citizen> people;
+        [ReadOnly] public NativeArray<Household> homes;
+        [ReadOnly] public NativeArray<Site> sites;
+        [ReadOnly] public NativeArray<Tile> map;
+        [ReadOnly] public NativeArray<int> buildings;
+        [ReadOnly] public NativeHashMap<int,FamilyMember> relatives;
+        [ReadOnly] public NativeArray<MarketReport> market;
+        public int count,size,population;
+        public bool festival;
+        public NativeArray<CityStats> totals;
+        [ReadOnly] NativeArray<DutyTally> tallies;
+        [ReadOnly] NativeArray<int> guests;
+        NativeArray<int> crew;
+        internal JobHandle Plan(JobHandle after){
+            var parts=tallies=new NativeArray<DutyTally>(Blocks,Allocator.Persistent);
+            guests=new NativeArray<int>(Blocks,Allocator.Persistent);
+            crew=new NativeArray<int>(population,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            after=new FamilyDutyJob{people=people,homes=homes,sites=sites,map=map,buildings=buildings,relatives=relatives,
+                market=market,tallies=parts,count=count,population=population}.Schedule(Blocks,1,after);
+            after=new CrewDutyJob{people=people,crew=crew,tallies=parts,guests=guests,population=population,
+                festival=festival}.Schedule(Blocks,1,after);
+            after=this.Schedule(after);
+            return JobHandle.CombineDependencies(tallies.Dispose(after),guests.Dispose(after),crew.Dispose(after));
+        }
+        public void Execute(){
+            var stats=totals[0];
+            stats.FamilyOutings=0;stats.SiteCommutes=stats.SchoolEscorts=stats.DutyWalkMinutes=0;
+            stats.CarEscorts=stats.DutyDriveMinutes=stats.sampleEscort=stats.sampleCrew=stats.BikeEscorts=stats.DutyCycleMinutes=0;
+            stats.FestivalGuests=0;
+            bool active=false;
+            for(int b=0;b<Blocks;b++){
+                var t=tallies[b];
+                active|=t.active;
+                // Show the first child who walks, or the first of any.
+                if(t.escorts>0&&(stats.SchoolEscorts==0||t.bikes+t.cars<t.escorts&&stats.BikeEscorts+stats.CarEscorts==stats.SchoolEscorts))
+                    stats.sampleEscort=t.sample;
+                stats.SchoolEscorts+=t.escorts;stats.BikeEscorts+=t.bikes;stats.CarEscorts+=t.cars;
+                stats.DutyWalkMinutes+=t.walk;stats.DutyCycleMinutes+=t.cycle;stats.DutyDriveMinutes+=t.drive;
+                stats.FamilyOutings+=t.parks;stats.FestivalGuests+=guests[b];
+            }
+            // Build the local employer index only on days with active sites.
             if(active){
                 var head=new NativeArray<int>(map.Length,Allocator.Temp);
-                var next=new NativeArray<int>(population,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
                 for(int i=0;i<population;i++){
-                    var c=people[i];
-                    if(!c.SiteProfessional||c.Work<0||c.Daytime!=c.Work||c.Age<18||c.Absent||
-                       c.RegionalJob!=0||c.Duty.Valid||c.match.mode!=0||c.ShiftStart>940||c.ShiftStart+480<540)continue;
-                    next[i]=head[c.Work];head[c.Work]=i+1;
+                    int work=crew[i]-1;
+                    if(work<0)continue;
+                    crew[i]=head[work];head[work]=i+1;
                 }
                 for(int i=0;i<count;i++){
                     int lot=buildings[i],group=sites[lot].Group;
@@ -136,7 +217,7 @@ namespace Haven
                         }
                     }
                     if(work<0)continue;
-                    int index=head[work]-1;head[work]=next[index];
+                    int index=head[work]-1;head[work]=crew[index];
                     var worker=people[index];
                     int walk=1+(blocks*sizeScale+59)/60;
                     int start=math.max(420,worker.ShiftStart)+12+worker.Id%13+walk;
@@ -146,16 +227,7 @@ namespace Haven
                     people[index]=worker;
                     if(stats.SiteCommutes++==0)stats.sampleCrew=index;stats.DutyWalkMinutes+=2*walk;
                 }
-                next.Dispose();head.Dispose();
-            }
-            stats.FestivalGuests=0;
-            if(festival){
-                for(int i=0;i<population;i++){
-                    var guest=people[i];
-                    var trip=guest.LeisureTrip;
-                    if(guest.Viewing||!trip.Valid)continue;
-                    if((trip.Start<=720&&trip.End>720)||(trip.Start<=1130&&trip.End>1130))stats.FestivalGuests++;
-                }
+                head.Dispose();
             }
             totals[0]=stats;
         }

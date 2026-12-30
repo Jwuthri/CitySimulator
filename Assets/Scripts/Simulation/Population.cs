@@ -346,7 +346,7 @@ namespace Haven
                 people=residents,homes=finance.Next,market=marketTotals,sites=sites,map=map,
                 buildings=buildings,count=buildingCount,size=size,population=population,
                 relatives=families.Relatives,totals=stats
-            }.Schedule(ledger);
+            }.Plan(ledger);
             ledger=MidnightProbe.Lap(ledger,"duty");
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Advanced=advance, Settle=finance.Settle, InitializeHistory=initializeHistory };
