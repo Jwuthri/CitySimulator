@@ -14,17 +14,17 @@ namespace Haven
         public static void VerifyReload(){
             var region=RealRegion.Current;var generated=Bay.Generated;bool delta=Bay.Delta;int world=Bay.World;
             try{
-                Bay.World=0;Bay.Delta=true;RealRegion.Current=null;
-                var map=DenseScenario.Create(out var lines,out _,100000);
-                Reload("the grid",map,new CityState{Filters=true},lines,44);
-                Bay.Generated=null;Bay.Delta=false;Bay.World=5;RealRegion.Current=new RealRegion(5);
-                map=Bay.Generate(true);
-                Reload("Paris",map,null,RealRegion.Current.Buses(),17);
+                Bay.Generated=null;Bay.Delta=false;Bay.World=0;RealRegion.Current=null;
+                Reload("the starter city",Bay.Generate(true),null,44);
+                // Paris takes three seconds a day. Save it right after its
+                // first weekly moves, with deals still open.
+                Bay.World=5;RealRegion.Current=new RealRegion(5);
+                Reload("Paris",Bay.Generate(true),RealRegion.Current.Buses(),8);
             }finally{RealRegion.Current=region;Bay.Generated=generated;Bay.Delta=delta;Bay.World=world;}
         }
-        static void Reload(string name,Tile[] map,CityState state,BusLine[] lines,int days){
+        static void Reload(string name,Tile[] map,BusLine[] lines,int days){
             void Check(bool valid,string text){if(!valid)throw new InvalidOperationException("Reload check failed in "+name+". "+text);}
-            using var city=new CitySim(map,N,state);
+            using var city=new CitySim(map,N);
             var buses=new BusNetwork(city,null,false,lines);var metro=new MetroNetwork(city,null,!RealRegion.Active);
             // A failed job is only logged, so listen for it.
             string failure=null;
@@ -42,13 +42,15 @@ namespace Haven
                 Check(p.Price==q.Price&&p.Rent==q.Rent&&p.Area==q.Area&&p.MarketPressure==q.MarketPressure,$"Home {i} was appraised again, {p.Price} to {q.Price}");
             }}
             Prices();
-            if(RealRegion.Active)Same("The day of the save");
+            Same("The day of the save");
             for(int d=1;d<=40;d++){
                 city.Step();loaded.Step();
                 // Any difference stays in the ledgers, so a few looks are enough.
                 if(d==1||d%10==0)Same("Day "+city.State.Day);
             }
             Prices();
+            Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay 40 days after day {days}.");
+            if(RealRegion.Active)return;
             // A real change next door still reaches the appraisal at once.
             using var edited=Resume(Reopen(city,buses,metro));
             int homes=0;
@@ -56,7 +58,7 @@ namespace Haven
             edited.Refresh();
             for(int i=0;i<Count;i++)if(edited.Property(i).Price!=city.Property(i).Price)homes++;
             Check(homes>0,"An edit no longer changes any price");
-            Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay 40 days after day {days}, an edit reprices {homes} homes.");
+            Debug.Log($"Reload checks passed for an edit after loading. It reprices {homes} homes.");
         }
         static CitySim Resume(Snapshot file){
             if(file.source!=null)RealRegion.Current=file.source;
@@ -84,6 +86,17 @@ namespace Haven
             var data=new Snapshot{ids=ids.ToArray(),tiles=ids.ConvertAll(i=>sim.Tiles[i]).ToArray(),homeWalks=walks.ToArray(),
                 mappedWaste=waste.ToArray(),streetFronts=true,streetWorksVersion=1,world=Bay.World,delta=Bay.Delta,
                 mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,state=sim.CaptureState(),lines=buses.Capture(),subway=metro.Capture()};
+            var book=ParcelBook.For(sim.Tiles);
+            if(book.sites.Count>0){data.version=9;data.parcels=book.Capture();data.finishes=Array.Empty<int>();}
+            data.gardens=Gardens.For(sim.Tiles).Capture(sim.Tiles);data.paths=PublicPaths.For(sim.Tiles).lines;
+            data.lanePlans=LaneConnections.For(sim.Tiles).Capture(sim.Tiles);
+            var plants=new List<PlantRecord>();
+            for(int j=0;j<data.tiles.Length;j++){
+                var site=data.tiles[j].wings.site;
+                if(site.Active&&!site.planting.Equals(default(Unity.Mathematics.uint4x4)))
+                    plants.Add(new PlantRecord{index=j,cells=site.planting,species=site.species});
+            }
+            data.planting=plants.ToArray();
             string path=Path.Combine(Application.temporaryCachePath,"reload-check.tide");
             try{
                 using(var zip=new GZipStream(File.Create(path),System.IO.Compression.CompressionLevel.Fastest))

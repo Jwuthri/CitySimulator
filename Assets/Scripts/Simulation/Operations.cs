@@ -40,6 +40,7 @@ namespace Haven
         [NonSerialized] internal int FreightHead;
         // First arrival and final departure in quarter-hours. Rebuilt at payroll.
         [NonSerialized] internal byte firstShift,lastShift;
+        [NonSerialized] internal bool loaded;
         public int OpeningMinute=>firstShift*15;
         public int ClosingMinute=>lastShift*15;
         public int Shortfall=>math.max(0,Requested-Delivered);
@@ -96,9 +97,19 @@ namespace Haven
                     // Before firms reviewed their own pay, every raise came from the player.
                     if(r.WagePremium>0&&r.Move==FirmMove.None)saved.ManualTerms=true;
                     if(r.Held>0)Tiles[r.Lot].condition.suspended=r.Held;
+                    saved.loaded=saved.Kind==r.Kind&&r.Today.Days!=0;
                     reports[r.Lot]=saved;
                 }
             State.Businesses=null;
+        }
+        // The first edit or new day after loading works out its own results.
+        // Saves without the day's traffic cannot repeat it, so they start over.
+        bool booked=true;
+        void ReopenReports(){
+            if(!booked||opening&&resumed)return;
+            booked=false;
+            using var lots=reports.GetKeyArray(Allocator.Temp);
+            foreach(int lot in lots){var r=reports[lot];r.loaded=false;reports[lot]=r;}
         }
         void SaveReports(CityState snapshot){
             var result=new System.Collections.Generic.List<Operations>();
@@ -196,6 +207,11 @@ namespace Haven
                     Staff[index]=r;
                 }
             }
+            // A loaded day is already in the books. Its customers were counted
+            // before the day's growth, so counting again gives other results.
+            var books=new NativeList<Operations>(Allocator.Temp);
+            for(int j=0;!Advance&&j<Counters[4];j++)
+                if(Reports.TryGetValue(Buildings[j],out var book)&&book.loaded)books.Add(book);
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];var t=Map[lot];
                 Kind kind=Catalog.Mixed(t)?Kind.Shops:t.kind;
@@ -267,6 +283,18 @@ namespace Haven
                 Reports[lot]=r;
             }
             Exchange();
+            for(int j=0,k=0;k<books.Length;j++){
+                var book=books[k];
+                if(Buildings[j]!=book.Lot)continue;
+                k++;
+                if(!Reports.TryGetValue(book.Lot,out var r)||r.Kind!=book.Kind)continue;
+                // Shifts and deliveries are not in the save.
+                book.firstShift=r.firstShift;book.lastShift=r.lastShift;book.FreightHead=r.FreightHead;
+                Reports[book.Lot]=book;
+                if(Shelves[book.Lot]>=0)Shelves[book.Lot]=Operations.Flaws(book);
+                if(!Catalog.Business(book.Kind))continue;
+                var team=Staff[j];team.OperatingProfit=book.Today.Profit;Staff[j]=team;
+            }
         }
 
         // The utility district can cross a foot street or a one-way cut.

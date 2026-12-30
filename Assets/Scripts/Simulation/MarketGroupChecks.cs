@@ -94,6 +94,9 @@ namespace Haven
                 if(state.Markets[i].Home!=home)continue;
                 state.Markets[i].Strength=0;state.Markets[i].Spending=70;
             }
+            // Loading keeps the results in the save. Clear them to count the
+            // orders of these edited groups.
+            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Today=default;
             using var poor=new CitySim((Tile[])map.Clone(),n,state);
             for(int i=0;i<state.Markets.Length;i++){
                 if(state.Markets[i].Home!=home)continue;

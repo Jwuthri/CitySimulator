@@ -66,7 +66,7 @@ namespace Haven
             Check(Math.Abs(a-b)<=1,"twin shops started apart");
             for(int i=0;i<70;i++)sim.Step();
             var state=Copy(sim);
-            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
+            for(int i=0;i<state.Businesses.Length;i++){state.Businesses[i].Appeal=0;state.Businesses[i].Today=default;}
             using var even=new CitySim(Map(sim),n,state);
             var best=sim.Report(good);var worst=sim.Report(poor);
             int total=best.Demand+worst.Demand,before=even.Report(good).Demand+even.Report(poor).Demand;
@@ -95,7 +95,7 @@ namespace Haven
             // Same people and shops, without anyone's preferences.
             var state=Copy(sim);
             var totals=new Dictionary<(int,Kind),(int with,int without,int shops)>();
-            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
+            for(int i=0;i<state.Businesses.Length;i++){state.Businesses[i].Appeal=0;state.Businesses[i].Today=default;}
             using(var even=new CitySim(Map(sim),Grid.N,state)){
                 int liked=0,shunned=0;
                 for(int i=0;i<Grid.Count;i++){
