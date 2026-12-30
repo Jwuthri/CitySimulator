@@ -134,6 +134,7 @@ namespace Haven
         int last=-1;
         internal MapHistory(int lots){now=new int[lots];seen=new ulong[lots];pen=new BinaryWriter(shapes);}
 
+        internal bool Differs(Tile[] map,int lot)=>Look(in map[lot],lot)!=seen[lot];
         internal void Note(Tile[] map,int lot,int day){
             ulong h=Look(in map[lot],lot);
             if(h==seen[lot])return;
@@ -248,12 +249,21 @@ namespace Haven
     public sealed partial class CitySim
     {
         internal MapHistory Past{get;private set;}
+        bool[] fresh=Array.Empty<bool>();
         void OpenPast(){Past=MapHistory.Open(State.MapLog,Tiles.Length);State.MapLog=null;}
         // Edits and loading can touch any lot. A day only changes structures
         // and the lots that growth reports.
         void RecordMap(bool advance){
             if(!advance){Past.NoteAll(Tiles,State.Day);return;}
-            for(int i=0;i<BuildingCount;i++)Past.Note(Tiles,BuildingId(i),State.Day);
+            // Paris has over ten thousand buildings, and few change in a day.
+            // Every core looks for those. One thread then writes them in order.
+            int n=BuildingCount;
+            const int part=512;
+            if(fresh.Length<n)fresh=new bool[n];
+            System.Threading.Tasks.Parallel.For(0,(n+part-1)/part,k=>{
+                for(int i=k*part;i<Math.Min(n,(k+1)*part);i++)fresh[i]=Past.Differs(Tiles,BuildingId(i));
+            });
+            for(int i=0;i<n;i++)if(fresh[i])Past.Note(Tiles,BuildingId(i),State.Day);
             foreach(int lot in land)Past.Note(Tiles,lot,State.Day);
         }
     }
