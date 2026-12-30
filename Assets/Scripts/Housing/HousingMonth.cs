@@ -508,8 +508,10 @@ namespace Haven
                     if(!p.finished){
                         // Work stops until another developer takes on the site
                         // together with its loan.
-                        p.developer=Developers-(k+1)%DeveloperCount;p.done+=45;p.failed=true;
-                        Market.Delay(p.address,45);projects[i]=p;continue;
+                        p.developer=Developers-(k+1)%DeveloperCount;p.failed=true;
+                        // Homes completed today have people in them already.
+                        if(Market.Building(p.address,out _)){p.done+=45;Market.Delay(p.address,45);}
+                        projects[i]=p;continue;
                     }
                     var unsold=new List<long>();
                     Occupancy(p.address,out int units);
