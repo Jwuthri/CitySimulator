@@ -58,6 +58,7 @@ namespace Haven
             try{
                 int all=0,floors=0,premises=0;
                 var text="";var tally=new int[Enum.GetValues(typeof(Permit)).Length];
+                var today=new int[tally.Length];
                 for(int day=1;day<=120;day++){
                     if(day==45)twin=Load(sim);
                     var bare=new Dictionary<int,Permit>();
@@ -65,7 +66,13 @@ namespace Haven
                         bare[lot]=sim.WaitingOn(lot,out _);
                     }
                     sim.Step();twin?.Step();
-                    foreach(var b in bare)if(sim.Tiles[b.Key].level>0){all++;tally[(int)b.Value]++;}
+                    foreach(var b in bare)if(sim.Tiles[b.Key].level>0){
+                        all++;tally[(int)b.Value]++;
+                        // Ask again for the bare lot, with the numbers builders had this morning.
+                        var t=sim.Tiles[b.Key];
+                        var plan=t;plan.level=plan.build=0;plan.age=CitySim.ReviewDays;
+                        sim.Tiles[b.Key]=plan;today[(int)sim.WaitingOn(b.Key,out _)]++;sim.Tiles[b.Key]=t;
+                    }
                     int people=0;
                     for(int lot=0;lot<n*n;lot++){
                         var t=sim.Tiles[lot];
@@ -90,10 +97,11 @@ namespace Haven
                     Check(all*10>=before*8&&all*10<=before*14,$"{all} buildings after {day} days, not about {before}");
                 }
                 Debug.Log($"New buildings started{text} the evening before {string.Join(", ",tally.Select((c,i)=>(Permit)i+" "+c).Where(t=>!t.EndsWith(" 0")))}, {floors} upgraded homes and {premises} premises financed at once, {sim.Stats.Population} residents");
-                // Overnight the market makes room for more, and returns near the
-                // line move across it. No other answer changes.
+                // Openings are used up by the evening. Nothing else may differ.
+                Check(today[(int)Permit.Ready]+today[(int)Permit.Size]==all,"Builders start what the inspector refuses "+string.Join(" ",today));
+                // Overnight, lots near the line can still move across it.
                 int fits=tally[(int)Permit.Ready]+tally[(int)Permit.Review]+tally[(int)Permit.Size];
-                Check(fits+tally[(int)Permit.Costs]==all&&fits*10>=all*9,"Builders start what the inspector refuses "+string.Join(" ",tally));
+                Check(fits*10>=all*9,"The inspector could not see builders coming "+string.Join(" ",tally));
                 Check(floors>0&&premises>0,"Nobody borrowed for floors or premises "+floors+" "+premises);
             }finally{twin?.Dispose();sim.Dispose();}
             return kept;
