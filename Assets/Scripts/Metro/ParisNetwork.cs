@@ -243,7 +243,7 @@ namespace Haven
                     if(Grid.Zoned(a.kind)!=(pass==1)||!a.connected)continue;
                     a.powered=a.watts==0||service[j].power!=0;
                     a.wet=a.water==0||service[j].water!=0;
-                    if(!a.Open){d.unserved++;continue;}
+                    if(!a.Open){if(!a.rising)d.unserved++;continue;}
                     for(int k=0;k<a.posts;k++)d.posts.Add(j);
                 }
                 d.vacant=d.posts.Count;

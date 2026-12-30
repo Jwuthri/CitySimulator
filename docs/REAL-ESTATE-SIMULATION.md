@@ -71,6 +71,9 @@ names predate the other cities.
   stays empty for 30 days.
 - **Purchase**: the developer buys the plot, pays the fee and draws the loan on
   approval.
+- **Paris suburbs**: new homes follow the same rules. They need a permit, then
+  7 to 16 days of work, and residents move in the day after. Lots built in older
+  saves stay open.
 - **Measured effect**: two generated cities, each with 150 newly zoned plots, ran
   for a year. Compared with approving every plan, refusing every plan made
   existing homes 2 to 3% dearer to buy and 5 to 6% dearer to rent. The building
@@ -113,8 +116,9 @@ A simulated day, with the daily audit on:
 
 - A family in a temporary flat still starts its daily trips from its own door.
   The flat, the rent and the dates are real, but the walk is not.
-- Permits cover homes on the street grid. Shops, offices and industry start
-  without one, and so do new homes in the Paris suburbs.
+- Permits cover homes only. Shops, offices and industry start without one.
+- Refusals slow down builders on the street grid. In the Paris suburbs, builders
+  apply for every lot the player zones, whatever the building pace.
 - A permit cannot limit the height of a building. Use the lot rules for that.
 - Only resident investors buy off plan.
 - A bidder walks to a second viewing when the flat is within walking distance in

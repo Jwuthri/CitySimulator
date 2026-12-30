@@ -654,16 +654,16 @@ namespace Haven
             y+=30;
             if(at<0){Txt(R(x,y,306,24),"This plan has been settled.",14,Muted);return;}
             var p=book.projects[at];
-            var t=sim.Tiles[(int)(-1-p.address)];
+            var near=sim.Homes.Nearby(p.address);
             if(MarketLink(x,y,"Builder",HousingBook.Name(p.developer),"See the finances of this company")){OpenOwner(p.developer);return;}
             y+=30;
             MarketPair(x,y,"New homes","Price of each",p.units.ToString("N0"),Money(p.price),Gold);y+=70;
             void Row(string label,string value,Color? c=null){MarketStat(x,y,label,value,c);y+=24;}
-            var m=sim.Market;
+            var m=sim.Homes.LocalMarket(p.address);
             int empty=100*Max(0,m.Units-m.Households)/Max(1,m.Units);
-            Row("Empty homes in the city",empty+"%",empty<4?Rose:White);
-            Row("Street traffic",t.traffic+"%",t.traffic>60?Rose:White);
-            Row("School and clinic",(t.education?"School":"No school")+" / "+(t.health?"clinic":"no clinic"),t.education&&t.health?White:Rose);
+            Row(p.address<0?"Empty homes in the city":"Empty homes in the suburbs",empty+"%",empty<4?Rose:White);
+            Row("Street traffic",near.traffic+"%",near.traffic>60?Rose:White);
+            Row("School and clinic",(near.school?"School":"No school")+" / "+(near.clinic?"clinic":"no clinic"),near.school&&near.clinic?White:Rose);
             Row("Building cost",Millions(p.cost));
             y+=8;
             Txt(R(x,y,306,22),"Your terms",13,Muted,true);y+=25;
