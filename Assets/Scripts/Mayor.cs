@@ -362,7 +362,7 @@ namespace Haven
             while(stages.MoveNext()){}
         }
         IEnumerator BuildCity(bool starter,Snapshot data,bool delta,int world,RealRegion loadedRegion){
-            FinishMidnight();FinishSave();
+            LeaveHistory();FinishMidnight();FinishSave();
             EndMandate("City changed");mayorReport=false;
             heldSeconds=0;trackedCitizen=0;liveHistory.Clear();
             int nextWorld=data?.world??world;
@@ -542,6 +542,7 @@ namespace Haven
             }
             if(placeRequest!=null){VisitRequestedPlace();return;}
             if(liveParis!=null){UpdateLiveParis();return;}
+            if(UpdateHistory())return;
             if(tokyoProfiling)profileUpdate=System.Diagnostics.Stopwatch.GetTimestamp();
             SamplePerformance();
             cam.cullingMask=worldMask;

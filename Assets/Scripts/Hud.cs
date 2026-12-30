@@ -227,6 +227,12 @@ namespace Haven
                 if(original!=null)Event.current=original;
                 return;
             }
+            if(leaveAction==null&&(rewind!=null||returning)){
+                HistoryHud();
+                GUI.matrix=Matrix4x4.identity;
+                if(original!=null)Event.current=original;
+                return;
+            }
             if(leaveAction!=null||onFoot||panel==Panel.GraphicsOptions||panel==Panel.Styles||panel==Panel.Preferences){
                 if(leaveAction!=null){Fill(R(0,0,W,H),Solid(0x051624,151));LeaveSheet();}
                 else if(onFoot)WalkHud();
@@ -386,6 +392,8 @@ namespace Haven
             int d=wallet.Day;
             Txt(R(84,48,130,21),$"{1+d%30:00} {Months[d/30%12]} {2026+d/360}",12,Muted);
             Icon(12,217,48,15,Muted);
+            Icon(70,190,58,15,Muted);
+            if(Action(R(179,47,22,22),"City history   ·   Rewind the map")){OpenHistory();return;}
             if(Action(R(22,18,210,60),"City menu  /  Esc"))Open(Panel.City);
             Fill(R(236,33,1,30),Line);
             for(int i=0;i<=3;i++){
