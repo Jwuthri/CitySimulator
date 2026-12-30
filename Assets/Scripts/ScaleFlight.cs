@@ -203,9 +203,18 @@ namespace Haven
                 }
                 return value;
             }
-            (int day,long cash,int pop,long roster) Stamp()=>(wallet.Day,wallet.Money,sim.Stats.Population,Roster());
+            // Loading must not appraise homes again in the middle of a month.
+            long Homes(){
+                long value=0;
+                for(int i=0;i<tiles.Length;i++){
+                    var p=sim.Property(i);
+                    value=unchecked((value*1000003+p.Price)*1000003+p.Rent);
+                }
+                return value;
+            }
+            (int day,long cash,int pop,long roster,long homes) Stamp()=>(wallet.Day,wallet.Money,sim.Stats.Population,Roster(),Homes());
             var timer=new System.Diagnostics.Stopwatch();
-            void Restore(string path,(int day,long cash,int pop,long roster) stamp){
+            void Restore(string path,(int day,long cash,int pop,long roster,long homes) stamp){
                 if(!File.Exists(path+".preview"))throw new InvalidOperationException("Missing save card");
                 timer.Restart();
                 Begin(false,ReadSave(path));rate=0;
