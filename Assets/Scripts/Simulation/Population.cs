@@ -155,7 +155,8 @@ namespace Haven
                 residents[i] = new Citizen
                 {
                     Id = saved.Id, ParisName=saved.ParisName,ParisTier=saved.ParisTier,ParisTrip=saved.ParisTrip,BirthDay = saved.BirthDay, Home = saved.Home, Career = saved.Career,
-                    Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure
+                    Work = saved.Work, Health = saved.Health, Leisure = saved.Leisure,
+                    Memory = new CommuteMemory{Low=saved.Trips,High=saved.Trouble}
                 };
                 if(saved.Id<ParisRegion.SuburbId)next = math.max(next, saved.Id + 1);
             }

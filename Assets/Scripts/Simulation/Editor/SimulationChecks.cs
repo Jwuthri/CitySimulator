@@ -33,6 +33,7 @@ namespace Haven
             JointServices();
             Transfers();
             TransferChecks.Run();
+            CommuteChecks.Run();
             MixedRetirement();
             StarterCity();
             if (System.IO.File.Exists(Region(5)) && System.IO.File.Exists(Region(9))) MappedRegions();
@@ -436,6 +437,9 @@ namespace Haven
             Check(Drivers(city,"inbound only")==0,"Workers drove against a one-way street.");
             map[middle]=new Tile{kind=Kind.Road};
             city.Refresh();
+            // Residents settle into another routine during a closure. They
+            // review it over the following days, not on the day of the repair.
+            for(int day=0;day<8;day++)city.Step();
             Check(Drivers(city,"restored")>0,"Drivers did not resume after repair.");
         }
 
