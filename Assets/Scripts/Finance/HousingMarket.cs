@@ -212,6 +212,18 @@ namespace Haven
             h=new Household{Tenure=2,Income=2200,Housing=200,Members=2};
             HousingJob.SettleAccount(ref h,q.Rent,false);
             Check(!h.Homeless && h.Savings==400 && h.MonthsLeft==6,"return to permanent housing");
+            // The asking rent is 1600. At 45% of income they save for two months.
+            var back=new Household{Tenure=2,Income=1800,Essentials=900,Housing=200,Members=2};
+            HousingJob.SettleAccount(ref back,q.Rent,false);
+            Check(back.Homeless && back.Savings==700,"no home before the first month is saved");
+            HousingJob.SettleAccount(ref back,q.Rent,false);
+            Check(!back.Homeless && back.AgreedRent==810 && back.Savings==590,"return at a rent they can carry");
+            var sitting=back;sitting.Deposit=810;
+            new HousingJob().Renew(ref back,810,q.Rent);new HousingJob().Renew(ref sitting,810,q.Rent);
+            Check(back.Rent==810 && sitting.Rent==1205,"renewal after lodging");
+            back=new Household{Tenure=2,Income=1800,Essentials=1200,Housing=200,Members=2,Savings=5000};
+            HousingJob.SettleAccount(ref back,q.Rent,false);
+            Check(back.Homeless,"no home below 40% of the asking rent");
             q.RentGrowth=10;
             Check(q.Gentrifying && !Choose(HousingChoice.AskFive),"rising rent and active lease");
             h.MonthsLeft=0; h.AgreedRent=0;

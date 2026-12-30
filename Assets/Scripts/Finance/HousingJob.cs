@@ -323,8 +323,13 @@ namespace Haven
 
         // A landlord trades part of an increase for a reliable tenant. The
         // rent cap, when the city sets one, binds sitting tenants only.
-        void Renew(ref Household h,int old,int asking){
+        internal void Renew(ref Household h,int old,int asking){
             int rent=asking;
+            // Without a deposit, as after lodging, the rent stays within the budget.
+            if(h.Deposit==0){
+                int carried=Carried(h,asking,HousingAid);
+                if(carried>0)rent=carried;
+            }
             if(rent>old&&RentCap>0)rent=math.min(rent,old+(int)((long)old*RentCap/100));
             if(rent>old&&h.Arrears==0&&rent*100L>h.NetIncome*45L)rent=(rent+old)/2;
             h.AgreedRent=h.Rent=rent;h.MonthsLeft=12;
@@ -536,7 +541,8 @@ namespace Haven
                 math.max(0,h.Housing-unpaid));
             if(h.Homeless)
             {
-                if(!CanLease(h,asking,assistance))return false;
+                asking=Carried(h,asking,assistance);
+                if(asking==0||!CanLease(h,asking,assistance))return false;
                 h.Tenure=0;
                 h.Savings-=asking;h.Paid+=asking;
                 h.AgreedRent=h.Rent=asking;
@@ -580,6 +586,17 @@ namespace Haven
                 return true;
             }
             return false;
+        }
+
+        // Nobody else can rent a flat while its former tenants are registered there,
+        // so a lower rent beats none. If the asking rent is too much, the landlord
+        // takes what their budget carries, down to the 40% that public homes ask.
+        static int Carried(in Household h,int asking,bool assistance){
+            int room=h.NetIncome-h.Essentials-h.Transport;
+            if(assistance&&h.NetIncome<5000&&room>=h.NetIncome*3/10)room+=450;
+            if(room>=asking)return asking;
+            int rent=math.min(room,(int)(h.NetIncome*45L/100));
+            return rent*5L<asking*2L?0:rent;
         }
 
         internal static bool CanLease(Household h,int rent,bool assistance)
