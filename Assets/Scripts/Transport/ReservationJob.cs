@@ -112,6 +112,21 @@ namespace Haven
         const int Width=ServiceId.Slots;
         internal const int SpanCount=Passengers.Services*Width*Width*2;
         public NativeArray<int2> soldOut;
+        // What went wrong on the journey being booked.
+        bool refused,packed;
+        float waited;
+
+        // Replace, never add. A refresh books the same day again, and
+        // tomorrow's plan reads the last answer once.
+        void Remember(ref Citizen c)
+        {
+            int late=math.max(c.OutMinutes,c.HomeMinutes)-c.Commute;
+            if(c.OutMinutes==0||c.HomeMinutes==0)c.Memory.Record(120,refused?TripTrouble.LeftBehind:TripTrouble.LongWait);
+            else if(refused&&late>0)c.Memory.Record(math.min(80,16+2*late),TripTrouble.LeftBehind);
+            else if(late>=10&&2*late>=c.Commute)
+                c.Memory.Record(math.min(80,2*late),2*waited>=late?TripTrouble.LongWait:TripTrouble.SlowRoad);
+            else c.Memory.Record(packed?16:0,TripTrouble.Packed);
+        }
 
         internal JobHandle ScheduleSearch(JobHandle timetable){
             if(scanAll||count==0||searches.Length<count)return timetable;
@@ -252,6 +267,7 @@ namespace Haven
                 // Jump across [x,y) only after Reserve rejected every run for
                 // this exact stop pair. Never cache a timing or transfer miss.
                 if(run>=full.x&&run<full.y){
+                    refused=true;
                     run=back?full.y-1:full.x;
                     continue;
                 }
@@ -269,6 +285,7 @@ namespace Haven
                 if(arrival<door+a.dwell)continue;
                 int seat=Reserve(line,run,from,to,!connection);
                 if(seat<0){
+                    refused=true;
                     if(run==full.y)full.y++;
                     else if(run+1==full.x)full.x--;
                     else full=new int2(run,run+1);
@@ -285,6 +302,8 @@ namespace Haven
                 t.start=back?anchor:math.max(0,math.floor(door-first-.28f-(c.Id%9)*.12f));
                 t.queue=t.start+first;
                 t.finish=back?math.ceil(t.clear+last):anchor;
+                packed|=10*seat>=9*line.Slots(run);
+                waited=math.max(waited,back?t.doors-anchor-ready:anchor-last-t.clear);
                 break;
             }
             return t;
@@ -393,6 +412,7 @@ namespace Haven
                     if(c.Booking!=0)c.Booking=c.OutMinutes=c.HomeMinutes=0;
                     continue;
                 }
+                refused=packed=false;waited=0;
                 int member=index-sites[c.Home].Start;
                 c.Booking=tickets.Length+1;
                 if(c.Transfer){
@@ -414,6 +434,7 @@ namespace Haven
                     c.HomeMinutes=home.seat>=0?(int)home.finish-c.EndMinute:0;
                     tickets.Add(outward);tickets.Add(home);
                 }
+                Remember(ref c);
             }
         }
     }

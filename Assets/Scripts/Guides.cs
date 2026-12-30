@@ -335,6 +335,13 @@ namespace Haven
             for(int i=1;i<c.LegCount;i++)lines+=" → "+LineCode(c.ServiceAt(i));
             return lines;
         }
+        // Why this resident last changed their routine, for about a month.
+        internal static string CommuteNote(Citizen c)
+        {
+            int option=c.Memory.Habit;
+            return c.Commute==0?null:c.Memory.Explain(option>=CommuteMemory.Transit?LineCode(option-CommuteMemory.Transit):
+                option==CommuteMemory.Walk?"walking":option==CommuteMemory.Bike?"cycling":option==CommuteMemory.Taxi?"taxis":"driving");
+        }
         static bool UsesMode(Citizen c,TravelMode mode)
         {
             for(int i=0;i<c.LegCount;i++)if(ServiceId.Mode(c.ServiceAt(i))==mode)return true;
