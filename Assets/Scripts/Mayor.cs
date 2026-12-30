@@ -298,7 +298,7 @@ namespace Haven
             bool timed=Array.IndexOf(options,"-havenSync")<0;
             int hz=RoundToInt((float)Screen.currentResolution.refreshRateRatio.value);
             QualitySettings.vSyncCount=timed?0:1;
-            displayLimit=timed?(hz>0?Clamp(hz,30,120):60):-1;
+            displayLimit=timed?(hz>0?Clamp(hz,30,144):60):-1;
             Application.targetFrameRate=-1;
             paceFrames=timed&&Array.IndexOf(options,"-plantQA")<0;
             if(paceFrames)StartCoroutine(PaceDisplay());
@@ -328,6 +328,15 @@ namespace Haven
             }
             SceneDetail.value=diagnostic?SceneDetail.Default:PlayerPrefs.GetInt(SceneDetail.Key,SceneDetail.Default);
             InitHud();
+#if !UNITY_EDITOR
+            // Start before the city loads, so this ends while the player still waits.
+            MethodWarmup.Start(
+                typeof(Mayor),typeof(Transit),typeof(HarborView),typeof(CitySim),typeof(Passengers),
+                typeof(BusNetwork),typeof(MetroNetwork),typeof(ParkingBook),typeof(ModelCards),typeof(Lot),
+                typeof(Architecture),typeof(Curves),typeof(Streets),typeof(RailNetwork),typeof(ParcelBook),
+                typeof(HousingMarket),typeof(HousingBook),typeof(BuildingNames),typeof(LaneConnections),typeof(ThroughTraffic),
+                typeof(SignalArt),typeof(ImportedFleet),typeof(CarDoors),typeof(EventView),typeof(Watercraft));
+#endif
             StartLiveSearch();
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenStats")>=0)StartCounting();
             LoadControls();
@@ -438,6 +447,7 @@ namespace Haven
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
             traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){Routing=rail,BusLanes=buses.Traffic,Access=AccessStreet,OutingRoute=BuildOutingRoute,SchoolRoute=SchoolRoute,TaxiApproach=TaxiPickupRoute,FreightRoute=BuildFreightRoute,ReservedFreightRoute=(factory,bay,path)=>RoadLeg(path,AccessStreet(factory),bay,true),CallRoute=(source,incident,path)=>RoadLeg(path,sim.Frontage(source),incident,true),EnginePath=(order,path)=>RoadLeg(path,order[0],order[^1],true,false,order)};
             traffic.dressView=view;
+            view.streetLibrary.Preload();
             buses.Street=traffic.Street;
             cards=new ModelCards(view.material,view.streetLibrary);
             freeShape=false;corners.Clear();frontPress=frontCursor=null;
@@ -561,7 +571,7 @@ namespace Haven
                 else if(panel==Panel.Styles)StyleKeys();
                 else if(!mayorEditing&&!FinderKeys()&&!DirectoryKeys()){if(!SearchKeys()&&!MarketTyping)Keys();Control(dt);}
             }
-            PollLiveSearch();
+            PollLiveSearch();PollTalk();
             TrackLiveCitizen();
             // Indoor playback synchronizes with the city at the doorstep.
             float beforeClock=localTime;
@@ -863,6 +873,7 @@ namespace Haven
                 if(Designing && dragPart!=Grip.None){EndGrip(true);return;}
                 if(hideUI)hideUI=false;
                 else if(tourPlan!=null)EndPreview();
+                else if(TalkOpen)CloseTalk();
                 else if(lifeProfile!=0)lifeProfile=0;
                 else if(cabinActive)preferCabin=false;
                 else if(venueActive)LeaveVenue();

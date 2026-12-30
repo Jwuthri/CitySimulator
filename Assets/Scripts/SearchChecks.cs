@@ -67,7 +67,7 @@ namespace Haven
             }
             foreach(SearchBackend backend in Enum.GetValues(typeof(SearchBackend))){
                 if(backend>=SearchBackend.Codex)continue;
-                using var req=SearchProvider.RequestFor(backend,"test","example","https://example.org/v1","question");
+                using var req=SearchProvider.RequestFor(backend,"test","example","https://example.org/v1","system",new ChatTurn{role="user",content="question"});
                 Check(req.RequestUri.AbsolutePath.EndsWith(backend==SearchBackend.Claude?"/messages":"/chat/completions"),"endpoint");
                 Check(backend==SearchBackend.Claude?req.Headers.Contains("x-api-key"):req.Headers.Authorization.Parameter=="example","auth");
             }

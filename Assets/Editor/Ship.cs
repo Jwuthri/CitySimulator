@@ -25,6 +25,7 @@ public static class Ship
         FinanceChecks.Run();
         NeighborhoodChecks.Run();
         FirmChecks.Run();
+        TalkChecks.Run();
         CitySim.CheckHousingBook();
         CitySim.CheckMoves();
         Mayor.VerifyReload();
