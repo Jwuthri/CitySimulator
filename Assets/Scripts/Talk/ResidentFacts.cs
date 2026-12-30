@@ -20,7 +20,7 @@ namespace Haven
         internal string name,temper,doing,clock,job,workplace,home,landlord,commute,change,area,areaChange,party;
         internal Citizen person;
         internal Household house;
-        internal bool housed,works,parent;
+        internal bool housed,works,parent,suburb;
         internal Tile place;
         internal int marketRent,tax,ticket,rentCap,evictAfter,propertyTax,people,areaRent;
         internal readonly List<(string role,string name,int age)> family=new(),friends=new();
@@ -49,9 +49,14 @@ namespace Haven
             ref var h=ref f.house;
             long address=market.Residence(id);
             var quote=market.QuoteAt(address);
-            f.place=address<0?sim.Tiles[(int)(-1-address)]:sim.Region?.Building(c.Home)??default;
+            f.suburb=address>0;
+            f.place=address<0?sim.Tiles[(int)(-1-address)]:default;
+            if(f.suburb&&sim.Region is {} g){
+                f.place=g.Building(c.Home);
+                f.place.park=g.Connected(c.Home,Kind.Park)>=0;f.place.health=g.Connected(c.Home,Kind.Clinic)>=0;f.place.education=g.Connected(c.Home,Kind.School)>=0;
+            }
             f.home=Title(sim,address);
-            f.zone=market.MarketZone(address);f.area=sim.NeighborhoodName(f.zone);
+            f.zone=market.MarketZone(address);f.area=sim.Region!=null?market.AddressLabel(address):sim.NeighborhoodName(f.zone);
             f.marketRent=quote.Rent*(1+h.ExtraUnits);
             f.job=c.Occupation;f.pay=c.Salary;
             f.workplace=c.HasJob?Title(sim,market.Workplace(id)):null;
@@ -60,7 +65,7 @@ namespace Haven
                 int owner=sim.Book.Landlord(Flat.Key(address,h.Unit-1));
                 f.landlord=owner<0?HousingBook.Name(owner):owner>0?sim.NameOf(owner):null;
             }
-            f.commute=c.Commute==0?null:c.UsesTransit?Mayor.CommuteService(c)+(c.Travel==TravelMode.Bus?"":" "+c.Mode.ToLowerInvariant()):
+            f.commute=c.Commute==0||!c.HasJob&&c.School<0?null:c.UsesTransit?c.LegCount==0?"the "+c.Mode.ToLowerInvariant():Mayor.CommuteService(c)+(c.Travel==TravelMode.Bus||Mayor.CommuteService(c).StartsWith("Bus")?"":" "+c.Mode.ToLowerInvariant()):
                 c.Travel==TravelMode.Walk?"on foot":c.Travel==TravelMode.Bicycle?(c.Mode=="Bicycle"?"by bicycle":"by e-scooter"):"by "+c.Mode.ToLowerInvariant();
             f.change=Mayor.CommuteNote(c);
             f.tax=state.Rates.For(f.place);f.rentCap=rules.rentCap;f.evictAfter=sim.Book.EvictAfter;f.propertyTax=rules.propertyTax;
@@ -71,7 +76,9 @@ namespace Haven
             return f;
         }
         static string Title(CitySim sim,long address)=>address==0?null:address>0?sim.Homes.AddressLabel(address):
-            Mayor.SearchTitle((int)(-1-address),sim.Tiles[(int)(-1-address)]);
+            // A building without a name on the Paris map only has its use.
+            Mayor.SearchTitle((int)(-1-address),sim.Tiles[(int)(-1-address)]) switch{
+                "Apartments"=>"an apartment building","Shops"=>"a shop","Workshops"=>"a workshop",var name=>name};
 
         void ReadPeople(CitySim sim){
             var kin=sim.Family(id);
@@ -208,8 +215,9 @@ namespace Haven
             Line("Neighborhood",area+(people>0?", "+Of(people,"resident")+(Minor?"":", average rent "+Money(areaRent)):""));
             Line("Neighborhood change",areaChange);
             Line("Missing near home",missing.Count>0?string.Join(", ",missing):"nothing, there is a park, a clinic and a school");
-            Line("Air near home",place.pollution>22?"dirty":"fine");
-            Line("Traffic near home",place.traffic>36?"heavy":"fine");
+            // The suburbs are not measured street by street.
+            if(!suburb)Line("Air near home",place.pollution>22?"dirty":"fine");
+            if(!suburb)Line("Traffic near home",place.traffic>36?"heavy":"fine");
             foreach(string item in news)Line("Gazette",item);
             if(!Minor){
                 Line("City taxes",tax+"% income tax"+(KnowsMoney?", "+Money(h.Tax)+" a month for this household":"")+
