@@ -17,7 +17,7 @@ namespace Haven
     internal sealed class ResidentFacts
     {
         internal int id,day,age,zone,pay,pension,score;
-        internal string name,temper,doing,clock,job,workplace,home,landlord,commute,change,area,areaChange,party,note;
+        internal string name,temper,doing,clock,job,workplace,home,landlord,commute,change,area,areaChange,party;
         internal Citizen person;
         internal Household house;
         internal bool housed,works,parent;
@@ -222,7 +222,6 @@ namespace Haven
             Line("Biggest worry",w==Worry.None?"none":Subject(w));
             Line("View of the mayor",View);
             foreach(string line in Recall(via))Line("Remembers",line);
-            Line("Note",note);
             return s.ToString();
         }
         internal string View=>Is(Worry.Homeless)||Is(Worry.Arrears)||score<45?"disappointed":Worst==Worry.None&&score>=65?"satisfied":"mixed";

@@ -209,7 +209,7 @@ namespace Haven
                 case Topic.Health:
                     return Join(f.person.Health<55?null:f.person.Health<85?"My health is all right.":"I’m in good health.",issue,w==Worry.Health&&f.Is(Worry.Clinic)?"And there is no clinic close to home.":null);
                 case Topic.Area:
-                    return Join("I live in "+f.area+".",f.areaChange==null?null:"A lot changed "+f.areaChange+".",f.note,
+                    return Join("I live in "+f.area+".",f.areaChange==null?null:"A lot changed "+f.areaChange+".",
                         issue??(f.missing.Count==0?"There’s a park, a clinic and a school. Nothing is missing.":null),
                         f.missing.Count>1?"In all, this place needs "+string.Join(", ",f.missing.Take(f.missing.Count-1))+" and "+f.missing[^1]+".":null);
                 case Topic.Mayor:
