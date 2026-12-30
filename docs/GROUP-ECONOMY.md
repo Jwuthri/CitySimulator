@@ -1,0 +1,139 @@
+# Group-based economy
+
+How Tidehaven simulates work, commuting, housing and growth for millions of
+residents. Decisions are made for groups and neighborhoods. Every resident still
+has a record, a home, a job and a day you can inspect.
+
+## Status
+
+| Work | State |
+|---|---|
+| Workforce and hiring between neighborhoods | done |
+| Commuting flows with crowding | done |
+| Growth from local demand, rents and company books | done |
+| Repairs, loans and new buildings by private owners | done |
+| Pay, benefits, rents and moves | done, see limits |
+| 250,000 and 1 million residents | done |
+| 5 million residents | runs, slow days take over 4 seconds |
+| 10 million residents | not possible on today's map |
+| Frame rate and panels in the Mac app | not checked yet |
+
+## The three levels
+
+| Level | Size | Decides |
+|---|---|---|
+| Resident | one person | Inspection, daily trips, family, health |
+| Household group | about 12 people at one address (`MarketGroups.cs`) | Shopping, spending power |
+| Neighborhood zone | 16 by 16 lots on one street network (`Zones.cs`) | Hiring, commuting, demand, growth |
+
+At 1 million residents there are 86,000 groups and 147 zones. Zones and groups are
+rebuilt from the city, so saves do not store them and cannot disagree with them.
+
+## The growth loop
+
+1. **People → workers.** `LaborMarket.cs` counts every adult once as employed,
+   looking for work or unable to start.
+2. **Workers → jobs.** Open posts are matched between zones by pay, trade and
+   travel time. Nobody takes a job at base pay more than two hours away. Laid-off
+   people are choosy at first and settle for less each week.
+3. **Jobs → trips.** `CommuteFlows.cs` adds up who travels where on foot, by bike,
+   car or transit. Full services and slow streets make tomorrow's trips longer, so
+   a new line widens the area people can work in.
+4. **Wages → spending → business results.** Firms hire, cut posts, raise pay or
+   fail on their own books (`FirmReview.cs`, `Operations.cs`). Staff can be
+   promoted into better-paid posts (`Promotions.cs`).
+5. **Results → demand.** `ZoneEconomy.cs` and `ZoneShares.cs` divide the city's
+   demand between neighborhoods by the work, workers and customers in reach.
+6. **Demand → building.** New buildings (`NewBuildings.cs`), added floors and
+   repairs (`Upgrades.cs`) compete for the same crews and bank loans. Each must
+   earn more than it costs. The best returns go first.
+7. **Buildings → people.** New homes fill, rents move, and the loop starts again.
+
+There are no growth timers. Zoning, height limits and historic protection still
+apply, and the inspector gives the same answer as the builders.
+
+## Housing rules added in this work
+
+- **Search:** tenants who pay over 30% of income or missed a bill look for a
+  cheaper home.
+- **Rent pressure:** follows what viewers can pay, not how many came.
+- **Contested homes:** go to the highest offer, up to 10% above the asking rent.
+- **Benefits:** the city tops up homes without a wage or pension to cover food and
+  travel. At 1 million this costs under 1% of the monthly surplus.
+- **Newcomers:** in homes with mixed pay levels, they get a level that can carry
+  the rent. A level set by the player stays.
+- **After an eviction:** the landlord accepts what the family can pay, down to 40%
+  of the asking rent, once old debts are repaid.
+
+## Measured results
+
+Stress city, Apple M5 Pro, 48 GB, no graphics. "Before" is commit `24d43f6`, the
+first one with this benchmark. Both versions ran one after the other on
+30 December 2026 with a one-minute load of 16 to 25.
+
+| | 250k, 210 days: before | after | 1M, 32 days: before | after |
+|---|---|---|---|---|
+| Average day | 213 ms | 68 ms | 1,181 ms | 274 ms |
+| Median day | 125 ms | 60 ms | 733 ms | 222 ms |
+| Slow day (95th percentile) | 651 ms | 104 ms | 4,571 ms | 529 ms |
+| Native memory | 0.8 GiB | 1.1 GiB | 2.0 GiB | 2.5 GiB |
+| Garbage collections | 12 | 5 | 13 | 4 |
+| Average commute at the end | 39 min | 28 min | 83 min | 25 min |
+| Unemployed at the end | 202 | 729 | 4,034 | 25,001 |
+
+Unemployment at 1 million is higher because people no longer accept trips of more
+than two hours to work at base pay. Before, the average commute there was 83 minutes.
+
+Longer runs of the new version:
+
+| | 250k, day 720 | 1M, day 90 | 5M, day 30 |
+|---|---|---|---|
+| Population | 270,062 | 1,045,597 | 5,093,418 |
+| Unemployed | 110 | 31,205 | 197,611 |
+| Empty jobs | 0.7% | 1.3% | 8.0% |
+| Average day | 68 ms | 256 ms | 1,559 ms |
+| Slow day (95th percentile) | 102 ms | 495 ms | 4,187 ms |
+| Native memory | 1.1 GiB | 2.5 GiB | 12.3 GiB |
+
+## Checks
+
+`./Tools/mac.sh test` runs them all. `./Tools/mac.sh bench 1000000 90` runs a
+stress city.
+
+| Topic | Check |
+|---|---|
+| Workers, posts and pay add up; matching; same result on any thread count | `LaborChecks` |
+| Commuter flows add up; full services; separate street networks | `ZoneTripChecks`, `MarketGroupChecks` |
+| Pay, layoffs, shopping and closures | `EconomyChecks` |
+| Affordability, moves and careers over two years | `FortuneChecks`, `FinanceChecks` |
+| Growth follows jobs, transit and credit | `ZoneGrowthChecks` |
+| New buildings, loans, repairs and failed lots | `NewBuildingChecks` |
+| Two towns stay stable for five years | `StabilityChecks` |
+
+Most of these also save, reload and replay, and must end with the same city. The
+housing book throws an error if a dollar appears or disappears.
+
+## Known limits
+
+- **Memory grows with residents.** Each one still has a record, about 2.5 GiB per
+  million. Only the decisions are grouped.
+- **Homelessness.** About 3,400 households at 250,000 after two years. Between 5%
+  and 17% of families who get a home again lose it within a year.
+- **Improved neighborhoods.** Rents rise and poorer tenants leave, but the people
+  moving in still earn less than those moving to the other neighborhood.
+- **Burnt buildings with a failed business** stay burnt until a new tenant or the
+  player acts. There was 1 at 250,000 after two years.
+- **Loading a save** can show slightly different household and market totals on
+  the day of loading in the starter city. They match again the next day.
+- **Detached houses** never add floors, because a level gives them no more homes.
+- **The stress city has no empty lots**, so new buildings are only tested in the
+  smaller towns.
+
+## Next steps
+
+1. Look at the commute map, labor figures and new permit reasons in the Mac app,
+   and measure the frame rate at 1 million.
+2. Shorten the slow days at 5 million. They fall on the weekly moving day.
+3. Run 5 million for a year to see whether unemployment settles.
+4. For 10 million, first make the map larger or allow taller buildings. Today it
+   holds about 5.2 million.
