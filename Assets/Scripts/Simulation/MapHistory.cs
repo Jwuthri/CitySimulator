@@ -255,7 +255,7 @@ namespace Haven
         // and the lots that growth reports.
         void RecordMap(bool advance){
             if(!advance){Past.NoteAll(Tiles,State.Day);return;}
-            // Paris has over ten thousand buildings, and few change in a day.
+            // Paris has sixty thousand buildings, and few change in a day.
             // Every core looks for those. One thread then writes them in order.
             int n=BuildingCount;
             const int part=512;

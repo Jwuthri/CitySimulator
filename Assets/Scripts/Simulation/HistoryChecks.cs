@@ -143,6 +143,45 @@ namespace Haven
             Check(CitySim.At(h,95,out var at)&&at.day==90&&!CitySim.At(h,29,out _),"The close in force");
         }
 
+        // Far busier than any real city: every day some lots are cleared, others
+        // start building and others open or gain a floor, for forty years.
+        // Unity ... -executeMethod Haven.HistoryChecks.Churn
+        public static void Churn(){
+            foreach(int perDay in new[]{3,10,30}){
+                const int w=Grid.N;
+                var map=new Tile[w*w];var random=new System.Random(7);var past=new MapHistory(map.Length);
+                var lots=Enumerable.Range(0,20000).Select(_=>random.Next(map.Length)).Distinct().ToArray();
+                Tile Plan(int lot){
+                    var t=new Tile{kind=(Kind)new[]{Kind.Homes,Kind.Homes,Kind.Shops,Kind.Offices}[random.Next(4)],level=random.Next(1,6),design=random.Next(4),
+                        finish=(byte)random.Next(6),lotWidth=(byte)random.Next(1,3),lotDepth=(byte)random.Next(1,3),rules=LotRules.Preset(random.Next(1,4))};
+                    t.wings=t.rules.Layout(1+random.Next(6),t.design,random.Next(2)==0);return t;
+                }
+                foreach(int lot in lots)map[lot]=Plan(lot);
+                past.NoteAll(map,0);
+                for(int day=1;day<=40*360;day++)for(int k=0;k<perDay;k++){
+                    int lot=lots[random.Next(lots.Length)];
+                    if(map[lot].kind==Kind.Empty){map[lot]=Plan(lot);map[lot].build=30;}
+                    else if(map[lot].build>0)map[lot].build=0;
+                    else if(random.Next(3)==0)map[lot]=default;
+                    else map[lot].level=random.Next(1,6);
+                    past.Note(map,lot,day);
+                }
+                var clock=Stopwatch.StartNew();string packed=past.Pack();double pack=clock.Elapsed.TotalMilliseconds;
+                clock.Restart();var opened=MapHistory.Open(packed,map.Length);double open=clock.Elapsed.TotalMilliseconds;
+                Check(opened.Pack()==packed,"A busy record survives a reload");
+                Debug.Log(FormattableString.Invariant($"History measure churn={perDay} a day, buildings={lots.Length}, 40 years: changes={past.Changes().Length} looks={past.Looks} save={packed.Length/1048576f:F2}MB pack={pack:F0}ms open={open:F0}ms"));
+            }
+            var region=RealRegion.Current;int world=Bay.World;
+            try{
+                Bay.World=5;RealRegion.Current=new RealRegion(5);
+                using var paris=new CitySim(Bay.Generate(true),Grid.N);paris.Refresh();
+                Debug.Log(FormattableString.Invariant($"History measure Paris at the start: buildings={paris.BuildingCount} changes={paris.Past.Changes().Length} looks={paris.Past.Looks} save={paris.Past.Pack().Length/1048576f:F2}MB tile={System.Runtime.InteropServices.MemoryMarshal.AsBytes(paris.Tiles.AsSpan(0,1)).Length}B"));
+                MidnightProbe.Stages=true;
+                for(int i=0;i<3;i++){MidnightProbe.Begin();paris.Step();string all=MidnightProbe.End();
+                    Debug.Log("History measure Paris day "+string.Join(" ",all.Split(' ').Where(p=>p.StartsWith("history")||p.StartsWith("moves"))));}
+            }finally{MidnightProbe.Stages=false;RealRegion.Current=region;Bay.World=world;}
+        }
+
         // Storage and daily cost of a busy city over forty years. Not part of the suite.
         // Unity ... -executeMethod Haven.HistoryChecks.Measure -people 100000 -years 40
         public static void Measure(){
