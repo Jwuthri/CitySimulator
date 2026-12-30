@@ -35,6 +35,13 @@ namespace Haven
                     material.SetVector("_Windscreen",CarDoors.Screen(bounds,index,kit));
                 if(!kit&&index==4)material.SetVector("_Boot",new Vector4(.98f,bounds.min.z*.702f,0,0));
             }
+            internal Model(Model chassis,bool fire){
+                near=chassis.near;far=chassis.far;
+                material=new Material(chassis.material){name=fire?"Rescue engine":"Medical response"};
+                material.SetFloat("_Delivery",0);
+                material.SetFloat("_Response",fire?1:2);
+                material.SetTexture("_Livery",Resources.Load<Texture2D>(fire?"FireLivery":"MedicLivery"));
+            }
             internal Model(int index){
                 string path="StreetModels/"+index.ToString("D2");
                 foreach(var mesh in Resources.LoadAll<Mesh>(path)){
@@ -67,6 +74,15 @@ namespace Haven
                     material.SetInt("_Src",(int)BlendMode.SrcAlpha);
                     material.SetInt("_Dst",(int)BlendMode.OneMinusSrcAlpha);
                 }else if(Person(index)){
+                    // Bind-space palm centre and elbow width, normalized by height.
+                    material.SetVector("_ArmFit",index switch{
+                        39=>new Vector4(.11f,.458f,.049f,.114f),
+                        49 or 67=>new Vector4(.156f,.46f,.006f,.131f),
+                        59=>new Vector4(.142f,.459f,.021f,.124f),
+                        81=>new Vector4(.158f,.451f,-.014f,.143f),
+                        51 or 83=>new Vector4(.177f,.46f,.015f,.15f),
+                        _=>new Vector4(.14f,.47f,.01f,.14f)
+                    });
                     material.EnableKeyword("HAVEN_RIG");
                     // Hem, cuff, trouser cuff and outfit number in bind height.
                     material.SetVector("_Garment",index switch{
@@ -100,11 +116,18 @@ namespace Haven
             }
         }
 
-        readonly Model[] models=new Model[CastEnd+4];
+        readonly Model[] models=new Model[CastEnd+6];
+        internal void Emergency(RenderParams draw,bool fire,Matrix4x4[] cars,int count,Vector4[] state){
+            var model=models[CastEnd+(fire?4:5)]??=new Model(this[fire?6:7],fire);
+            BatchVehicles(draw,model,cars,count,state);
+        }
         readonly Model[] extra=new Model[ImportedFleet.Count];
         internal Model Fleet(int id)=>extra[id]??=new Model(id,CityKits.Find("vehicle/"+ImportedFleet.Names[id]));
         internal void FleetBatch(RenderParams draw,int id,Matrix4x4[] cars,int count,Vector4[] motion){
             var model=id>=ImportedFleet.Count?this[CastEnd+id-ImportedFleet.Count]:Fleet(id);
+            BatchVehicles(draw,model,cars,count,motion);
+        }
+        void BatchVehicles(RenderParams draw,Model model,Matrix4x4[] cars,int count,Vector4[] motion){
             var eye=draw.camera.transform.position;
             int close=0,far=0;
             for(int j=0;j<count;j++){

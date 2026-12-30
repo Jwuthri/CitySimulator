@@ -26,6 +26,14 @@ namespace Haven
             Check(index.Find("Union Square",7,localOnly:true)[0].city.id==7,"New York namesake");
             Check(index.Find("lot 123",6,localOnly:true).Count==0,"lot filter");
             Check(index.Find("sf union square",5)[0].kind==7,"cross-city finder");
+            // Shops read as shops and apartment buildings as homes.
+            for(int seed=0;seed<200;seed++){
+                string shop=BuildingNames.Title(new Tile{kind=Kind.Shops,level=2},seed),flats=BuildingNames.Title(new Tile{kind=Kind.Homes,design=2,level=3},seed);
+                Check(shop==BuildingNames.Shop(seed)&&flats.EndsWith(" Apartments")&&BuildingNames.Sign(shop)?.Length<=20,"building names "+shop+" / "+flats);
+            }
+            Check(BuildingNames.Sign("Café de Flore")=="CAFE DE FLORE"&&BuildingNames.Sign("すし")==null,"sign letters");
+            Check(RealRegion.Title(new MapFeature{shops=new[]{"Le Bain"}},new Tile{kind=Kind.Homes})=="Le Bain & Apartments"&&
+                RealRegion.Title(null,new Tile{kind=Kind.Homes})=="Apartments","surveyed names");
             Check(new CityQuery("engineers at work").Present(c,10,new Tile[3],2,false),"shift");
             var tiles=new Tile[32];
             int lot=3;

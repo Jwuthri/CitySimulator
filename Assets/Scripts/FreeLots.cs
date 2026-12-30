@@ -161,7 +161,7 @@ namespace Haven
                saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
                (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.b==saved.c)||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
-            var p=new CurveParcel{free=true,frontageWidth=saved.frontageWidth,painted=saved.painted,streetLot=saved.streetLot,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
+            var p=new CurveParcel{free=true,frontageWidth=saved.frontageWidth,painted=saved.painted,streetLot=saved.streetLot,compactDrive=saved.compactDrive,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
             if(p.SurveyShape()!=null||!p.cells.Contains(saved.address)||
                (p.Portal-GridPoint(p.street)).sqrMagnitude>42*42)return null;
             var road=map[p.street];
@@ -211,7 +211,7 @@ namespace Haven
             if(Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt))return Cm(p);
             if(SnapBoundary(p,out var target))return target;
             float Snap(float x){
-                float edge=Round((x+8)/16)*16-8;
+                float edge=Zoned((Kind)tool)?Round(x/ZoneStep)*ZoneStep:Round((x+8)/16)*16-8;
                 return Abs(edge-x)<=1?edge:x;
             }
             p.x=Snap(p.x);p.z=Snap(p.z);

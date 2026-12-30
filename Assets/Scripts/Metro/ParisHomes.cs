@@ -134,7 +134,7 @@ namespace Haven
             var q=Quote(j);
             for(int k=q.Start;k<q.Start+q.Households;k++){
                 var h=accounts[k];
-                var u=new Dwelling{account=h};house.units.Add(u);
+                var u=new Dwelling(h.Members){account=h};house.units.Add(u);
                 for(int m=h.FirstSlot;m<h.FirstSlot+h.Members;m++){
                     int n=places[j].first+m;
                     var c=Occupant(n);c.ParisName=people[n].name;c.Id=people[n].identity;

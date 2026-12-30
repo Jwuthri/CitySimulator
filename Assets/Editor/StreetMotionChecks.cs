@@ -122,6 +122,8 @@ public static class StreetMotionChecks
                 part.GetUVs(1,labels);
                 Require(labels.Count==part.vertexCount,path+" missing animation stream");
                 if(i>=85){
+                    if(i==87)Require(labels.Exists(v=>v.x==-1&&v.y>0&&v.z==2)&&
+                        labels.Exists(v=>v.x==-1&&v.y<0&&v.z==2),path+" twin brush shafts");
                     Require(labels.Exists(v=>v.x>0&&v.y>0)&&labels.Exists(v=>v.x>0&&v.y<0),path+" wheel hubs");
                 }else{
                     Require(labels.TrueForAll(v=>v.x>=0&&v.x<21&&v.y>=0&&v.y<21&&v.z>=0&&v.z<=1),path+" joints");
@@ -137,6 +139,7 @@ public static class StreetMotionChecks
                 Require(Abs(matrix.determinant-1)<.006f,path+" rigid skinning");
             }
         }
+        Haven.CleaningChecks.Run();
         Debug.Log("Motion checks passed for 56 rigs and 12 street vehicles");
     }
 }

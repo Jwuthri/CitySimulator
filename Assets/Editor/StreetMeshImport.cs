@@ -4,7 +4,7 @@ using UnityEditor.AssetImporters;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
-[ScriptedImporter(15,"citymesh")]
+[ScriptedImporter(19,"citymesh")]
 public sealed class StreetMeshImport : ScriptedImporter
 {
     public override void OnImportAsset(AssetImportContext context){
@@ -41,6 +41,11 @@ public sealed class StreetMeshImport : ScriptedImporter
                     float x=Abs(point.x);
                     bool rim=(model==87?x>.69f:x<.083f)&&
                         new Vector2(point.y-r,point.z-hub).sqrMagnitude<r*r*1.005f;
+                    // The two circular brushes turn about separate vertical shafts.
+                    if(model==87&&point.z>1.49f&&point.y<.37f){
+                        tags.Add(new Vector4(-1,Sign(point.x)*.731f,2,0));
+                        continue;
+                    }
                     tags.Add(rim?new Vector4(r,hub,-1,0):new Vector4(0,0,-1,
                         point.y>.44f&&point.y<1.22f&&Abs(point.z)>mesh.bounds.extents.z*.91f?Sign(point.z):0));
                 }

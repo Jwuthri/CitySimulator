@@ -95,7 +95,7 @@ namespace Haven
                 case Permit.Both: return "Needs power and water";
                 case Permit.Demand: return $"Local demand is {demand}%";
                 case Permit.Size: return MarketLine(tiles[id].kind,CitySim.OpeningSize(tiles[id]),sim.Openings(id));
-                case Permit.Review: return "Newly zoned";
+                case Permit.Review: return tiles[id].age<0?"Plans rejected   ·   "+DaysLeft(CitySim.ReviewDays-tiles[id].age):"Newly zoned";
                 default: return $"Ready   ·   {demand}% local demand";
             }
         }
@@ -109,7 +109,7 @@ namespace Haven
                 case Permit.Both: return "Connect both utilities to these streets.";
                 case Permit.Demand: return k==Kind.Homes?"Add jobs nearby or reduce taxes.":"Add nearby homes or reduce taxes.";
                 case Permit.Size: return "Lower minimum floors or split the lot.";
-                case Permit.Review: return "New lots need two days for review.";
+                case Permit.Review: return "Builders can apply once the wait ends.";
                 default: return "A developer can start on any new day.";
             }
         }
@@ -273,7 +273,10 @@ namespace Haven
                 }
             }
             if(planned && LotTab(R(x+189,y-92,118,33),"Copy lot")){CopyLot(t);return;}
-            if(!planned && copy && Button(R(x+158,y+61,149,34),"Copy lot")){CopyLot(t);return;}
+            if(!planned && sim.Book.PlanAt(-1L-id)>=0){
+                if(PrimaryButton(R(x+158,y+61,149,34),"Review plans")){OpenPlan(-1L-id);return;}
+            }
+            else if(!planned && copy && Button(R(x+158,y+61,149,34),"Copy lot")){CopyLot(t);return;}
             DayButtons(x,y+114);
         }
     }

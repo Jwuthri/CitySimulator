@@ -29,6 +29,24 @@ namespace Haven
             if (person.Id <= 0 || (uint)person.Home >= (uint)map.Length) return false;
             var q = Property(person.Home);
             int at = sites[person.Home].Start;
+            // A whole block may have hundreds of residents. The housing
+            // ledger partitions the same roster into sorted, contiguous units.
+            // Prefer the lookup that prompted this query, but validate it
+            // because moves can replace the roster before its index refreshes.
+            int index=lastLookup;
+            if(!HousingMarket.Plain && q.Households>0 && ((uint)index<(uint)living&&residents[index].Id==person.Id ||
+                socialIndex.IsCreated&&socialIndex.TryGetValue(person.Id,out index)) &&
+                (uint)index<(uint)living&&residents[index].Id==person.Id&&residents[index].Home==person.Home){
+                int slot=index-at,lo=q.Start,hi=lo+q.Households;
+                var ledger=households.AsReadOnlySpan();
+                while(lo<hi){
+                    int mid=lo+(hi-lo)/2;
+                    ref readonly var h=ref ledger[mid];
+                    if(slot<h.FirstSlot)hi=mid;
+                    else if(slot>=h.FirstSlot+h.Members)lo=mid+1;
+                    else{household=h;return true;}
+                }
+            }
             for (int k = 0; k < q.Households; k++)
             {
                 var group = households[q.Start + k];

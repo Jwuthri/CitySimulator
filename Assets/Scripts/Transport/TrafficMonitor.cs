@@ -38,7 +38,12 @@ namespace Haven
         readonly List<int> measured=new();
         int last=-1,lastForecast=-1,day=-1,revision=-1;
         internal int Count=>alerts.Count;
-        internal Junction At(int index)=>alerts[index%alerts.Count];
+        bool ranked;
+        internal Junction At(int index){
+            // Rank on demand. Only the open traffic map reads the list.
+            if(!ranked){ranked=true;alerts.Sort(Rank);}
+            return alerts[index%alerts.Count];
+        }
         internal Junction Alert(int tile)=>history.TryGetValue(tile,out var j)&&j.issue!=Issue.None?j:null;
         internal int Cost(int tile)=>Max(forecast[tile],live[tile]);
         internal bool Busy(int tile)=>Cost(tile)>=12;
@@ -109,10 +114,10 @@ namespace Haven
                     j.recurring?Issue.BothPeaks:Issue.None;
                 if(j.issue!=Issue.None)alerts.Add(j);
             }
-            if(alerts.Count>1)alerts.Sort(Rank);
+            ranked=false;
         }
         static int Rank(Junction a,Junction b){
-            int diff=b.issue.CompareTo(a.issue);
+            int diff=(int)b.issue-(int)a.issue;
             if(diff==0)diff=b.wait.CompareTo(a.wait);
             return diff==0?a.id.CompareTo(b.id):diff;
         }

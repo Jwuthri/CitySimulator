@@ -33,6 +33,20 @@ def sunlight(i):
           for t,l,m,u,d,f,g in zip(h['time'],*(h[k] for k in keys)) if None not in (l,m,u,d,f,g)]
     return dict(source='Open-Meteo',rows=rows)
 
+def swell(i):
+    # Representative open water, not a prediction inside a harbour or river.
+    pos={6:(37.77,-122.53),7:(40.55,-73.98),9:(35.49,139.86),10:(41.36,2.26),11:(25.25,55.20)}
+    if i not in pos:return None
+    lat,lon=pos[i]
+    keys=['wave_height','wave_direction','wave_period','ocean_current_velocity','ocean_current_direction','swell_wave_height']
+    h=get('https://marine-api.open-meteo.com/v1/marine',latitude=lat,longitude=lon,hourly=','.join(keys),
+        past_days=7,forecast_days=2,timeformat='unixtime')['hourly']
+    return dict(source='Open-Meteo Marine',rows=[dict(at=t,value=v,direction=d,period=p,current=(c or 0)/3.6,
+                heading=y or 0,swell=s or 0) for t,v,d,p,c,y,s in zip(h['time'],*(h[k] for k in keys))
+                if None not in (v,d,p) and 0<=v<30 and 0<p<50])
+def strand(i):
+    from detail_local import beaches
+    return dict(source='Generalitat de Catalunya',rows=sorted(beaches(),key=lambda r:r['at']))
 def water(i):
     if i==5:
         src='Austerlitz · gauge'
@@ -81,7 +95,8 @@ def barcelona(i):
 
 def run(i,folder):
     jobs=[('sunlight',sunlight,3600),('service',service,55),('agenda',events,10800),('atmosphere',air,10800),('level',water,600 if i<=8 else 3600)]
-    if i==10:jobs.append(('roadstate',barcelona,260))
+    if i in (6,7,9,10,11):jobs.append(('swell',swell,3600))
+    if i==10:jobs.extend([('roadstate',barcelona,260),('beaches',strand,1800)])
     with ThreadPoolExecutor(4) as pool:
         tasks=[pool.submit(refresh,i,folder,*job) for job in jobs]
         for task in tasks:task.result()

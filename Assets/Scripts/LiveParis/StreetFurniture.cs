@@ -11,10 +11,10 @@ namespace Haven
             map??=GeometryRegion;
             return map!=null&&(planting??=new Planting()).InBuilding(p,map,RealRegion.Chunk(TileAt(p)));
         }
-        internal static void SurveyTree(Geo g,Vector3 p,int family,int lod){
+        internal static void SurveyTree(Geo g,Vector3 p,int family,int lod,int dbh=0){
             uint seed=Hash((uint)(p.x*8177+p.z));
             if(lod>1||lod==1&&seed%3!=0||GeometryRegion?.metroClearance[TileAt(p)]==true)return;
-            float h=5.5f+(seed%38)*.1f;
+            float h=dbh>0?Clamp(3.2f+Sqrt(dbh)*1.35f,4,15):5.5f+(seed%38)*.1f;
             if(family==2){Palm(g,p,h,seed,lod);return;}
             if(family==3||family==4){
                 g.Cylinder(p,.16f,h*.57f,Bark,6,.1f);
@@ -82,6 +82,7 @@ namespace Haven
             var white=C(0xe7e7d7);var steel=C(0x43535a);var blue=C(0x166ba0);var amber=C(0xf8b039);
             foreach(var s in district[tile]){
                 var p=s.p;
+                if(s.kind==8&&inventory.Contains(TileAt(p)))continue;
                 if(s.kind is 8 or 39){MappedArt.SurveyTree(g,p,s.kind==39?s.a:1,lod);continue;}
                 if(lod!=0)continue;
                 if(s.kind is 34 or 35){

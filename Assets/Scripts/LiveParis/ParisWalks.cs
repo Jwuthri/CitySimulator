@@ -134,6 +134,10 @@ namespace Haven
                         float d=(st.point-p).sqrMagnitude;
                         if(d<330*330)density+=.000029f*st.hours[h]*Exp(-d/18500);
                     }
+                    if(pulse.atlas?.life is DistrictLife climate&&climate.warm>0){
+                        float warmth=climate.warm*Clamp01(.55f+climate.Heat(p)*.09f);
+                        density*=1+warmth*(climate.HasTree(p)||climate.Cover(p)==10?.55f:-.35f);
+                    }
                     float expected=Min(.21f,density)*(1-.33f*rain)*span.length;
                     var rng=new System.Random(unchecked(j*7919+1013));
                     for(int n=FloorToInt(expected+(float)rng.NextDouble());n>0;n--)Route(2*j+rng.Next(2),rng);
@@ -183,6 +187,7 @@ namespace Haven
                     while(i<path.Count-1&&d>map.spans[path[i]>>1].length)d-=map.spans[path[i++]>>1].length;
                     map.Sample(i>0?path[i-1]:-1,path[i],i+1<path.Count?path[i+1]:-1,d,true,w.lane,out var pos,out var dir);
                     if((pos-center).sqrMagnitude>180*180||dir.sqrMagnitude<.01f)continue;
+                    pulse.atlas?.life?.Sidewalk(ref pos,dir,w.lane);
                     if(RealRegion.Current?.unionSquare==true)MappedArt.UnionWalk(ref pos);
                     motion[count]=StreetModels.Resident(waiting?0:(int)(steps/1.48%1*48),RoundToInt(w.phase*100000));
                     batch[count++]=Matrix4x4.TRS(pos,Quaternion.LookRotation(reverse?-dir:dir),Vector3.one);

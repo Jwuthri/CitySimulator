@@ -74,9 +74,9 @@ namespace Haven
             var right=Side(pose.forward);
             var curb=right*(measured?.side??1);
             seat=Clamp(seat,0,Seats-1);
-            bool upper=(Bay.World==8||Bay.World==4)&&seat>=26;
-            int row=(Bay.World==8||Bay.World==4)?seat%26:seat;
-            float z=(Bay.World==8||Bay.World==4)?2.55f-(row/4)*.94f:2.75f-(row/4)*.49f;
+            bool upper=(Bay.World==8||Bay.World==4)&&seat>=Seats/2;
+            int row=(Bay.World==8||Bay.World==4)?seat%(Seats/2):seat;
+            float z=(Bay.World==8||Bay.World==4)?2.55f-(row/4)*.86f:2.75f-(row/4)*.45f;
             var center=pose.position+pose.forward*z+right*((row%4-1.5f)*.49f)+Vector3.up*(upper?2.55f:.49f);
             var door=pose.position+curb*1.34f+pose.forward*BusArt.FrontDoor+Vector3.up*.34f;
             var platform=pose.position+curb*3.85f+pose.forward*BusArt.FrontDoor;

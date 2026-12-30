@@ -269,6 +269,7 @@ namespace Haven
                 source="ADS-B   ·   "+ParisFeed.Age(age)+(age>30?"   ·   Frozen":"   ·   Estimated");
                 desc=FlightText(plane)+"   ·   "+RoundToInt(plane.climb).ToString("+#;-#;0")+" ft/min";
                 extra=s.place.Coordinates(p)+"    ·    "+ParisGeo.Km(p).ToString("F1")+" km from centre";
+                if(plane.runway!=null)extra=(plane.climb>100?"Likely departure · ":"Likely approach · ")+plane.runway;
                 if(s.tracking)FlightInset(plane,p);
             }else if(report!=null){
                 title=report.kind+"   /   "+report.road;color=ReportColor(report);source=report.provider;
@@ -375,6 +376,14 @@ namespace Haven
             }
             if(!s.map&&distance<155&&s.showPins&&s.pulse.atlas?.life is DistrictLife life){
                 int shown=0;
+                foreach(var shop in s.pulse.street.shops){
+                    if((shop.p-focus).sqrMagnitude>62*62)continue;
+                    var pos=Project(shop.p+Vector3.up*3.05f);
+                    if(!InView(pos))continue;
+                    Label(pos,shop.name+(shop.kind==56?$" · {shop.a}%":""),shop.kind>=55||life.Serving(shop)?Mint:LiveMuted);
+                    if(++shown==5)break;
+                }
+                shown=0;
                 foreach(var sign in s.pulse.street.signs){
                     var p=life.SignBase(sign)+Vector3.up*3.6f;
                     if((p-focus).sqrMagnitude>85*85)continue;

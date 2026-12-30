@@ -90,26 +90,13 @@ namespace Haven
         // The ambulance shares only the chassis and cab with the delivery
         // truck. Keep the treatment module, markings and light bar separate.
         static void Paramedic(Geo g){
-            Vehicle(g,6,false,true);
-            var red=C(0xcf4237);
-            var blue=C(0x309aff,245);
-            var flash=C(0xff3042,245);
-            g.Box(0,1.56f,-.86f,2.1f,1.78f,3.54f,White);
-            g.Box(0,1.1f,-.86f,2.13f,.22f,3.57f,red);
-            g.Box(0,2.46f,-.86f,.36f,.05f,1.5f,red);
-            g.Box(0,2.46f,-.86f,1.5f,.05f,.36f,red);
-            g.Box(0,2.13f,1.55f,1.79f,.08f,.4f,Tyre);
+            ResponseBar(g,2.32f,.72f);
             for(int s=-1;s<=1;s+=2){
-                var beacon=s<0?flash:blue;
-                g.Box(s*.46f,2.24f,1.55f,.81f,.15f,.38f,beacon);
-                g.Box(s*1.059f,1.79f,-.43f,.03f,.85f,.24f,red);
-                g.Box(s*1.059f,1.79f,-.43f,.03f,.24f,.85f,red);
-                g.Box(s*1.059f,1.81f,-1.91f,.032f,.58f,.79f,Glass);
-                g.Box(s*.45f,1.59f,-2.643f,.856f,1.56f,.046f,Alloy);
-                g.Box(s*.45f,1.86f,-2.67f,.72f,.65f,.038f,Glass);
-                g.Box(s*.92f,2.33f,-2.654f,.21f,.16f,.093f,beacon);
-                g.Box(s*1.08f,1.67f,1.98f,.15f,.27f,.127f,Tyre);
+                g.Box(.63f*s,2.18f,-2.395f,.285f,.087f,.18f,Tyre);
+                g.Box(.63f*s,2.251f,-2.395f,.268f,.082f,.17f,C(0x127eee,172));
             }
+            g.Box(0,.392f,-2.68f,1.372f,.078f,.216f,Tyre);
+            g.Box(0,.44f,-2.691f,1.356f,.022f,.195f,Alloy);
         }
 
         static void DeliveryBody(Geo g,int variant,float w,bool tagged,Color32 paint){

@@ -74,7 +74,7 @@ namespace Haven
         internal static void Verify(){
             var clock=Stopwatch.StartNew();
             long last=0;
-            foreach(var part in new Action[]{Credit,Deals,CheckRentAndResale,Hardship,Response,Living}){
+            foreach(var part in new Action[]{Credit,Deals,CheckRentAndResale,Hardship,Response,Permits,Living}){
                 part();
                 UnityEngine.Debug.Log($"Housing {part.Method.Name} took {clock.ElapsedMilliseconds-last} ms");last=clock.ElapsedMilliseconds;
             }
@@ -309,6 +309,138 @@ namespace Haven
                 }else if(!Equals(p,q)&&(f.FieldType.IsPrimitive||f.FieldType==typeof(string)))text.Append($"\n{f.Name} {p}/{q}");
             }
             return text.Length>6000?text.ToString(0,6000):text.ToString();
+        }
+
+        // The same growing town under five planning offices.
+        static void Permits(){
+            const int Ignore=0,Approve=1,Refuse=2,Terms=3,Greedy=4;
+            var note=new System.Text.StringBuilder();
+            var result=new (int built,int price,int rent,int pace,long fees,int homes)[5];
+            for(int office=0;office<5;office++){
+                var map=Town(40,out var people);
+                var plots=new List<int>();var old=new List<long>();
+                // No spare homes, so every new building counts.
+                for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Homes){if(map[i].people==0)map[i]=default;else old.Add(-1L-i);}
+                foreach(int y in new[]{7,11,15,19})for(int x=6;x<20;x++){
+                    int lot=Lot(x,y);map[lot]=new Tile{kind=Kind.Homes,design=2,income=2};plots.Add(lot);
+                }
+                var city=new CitySim(map,Size,new CityState{Day=2,Citizens=people,Money=5000000});
+                CitySim twin=null;int reloads=0,since=0;
+                try{
+                    var empty=new Dictionary<int,int>();
+                    int quick=0,answered=0,publicHomes=0;
+                    for(int day=0;day<300;day++){
+                        var before=city.Book.projects.ToArray();
+                        foreach(var p in before){
+                            if(p.plan!=PlanState.Waiting)continue;
+                            Check(p.debt==0&&p.paid==0,"no loan or work before the permit");
+                            if(office==Ignore)continue;
+                            int social=office==Terms?Math.Max(1,p.units/10):office==Greedy?p.units:0,levy=office>=Terms?5:0;
+                            Check(office!=Greedy||!city.Book.Accepts(p,social,levy),"a builder cannot give every home away");
+                            Check(city.Book.Decide(p.address,office!=Refuse,social,levy),"answer a waiting plan");answered++;
+                            Check(twin==null||twin.Book.Decide(p.address,office!=Refuse,social,levy),"the reloaded city has the same plan");
+                        }
+                        // The answer has to survive a save made before it counts.
+                        if(twin==null&&reloads<4&&day%60>20&&city.Book.projects.Exists(p=>p.plan==PlanState.Approved||p.plan==PlanState.Refused)){
+                            reloads++;since=day;
+                            city.Refresh();
+                            twin=new CitySim((Tile[])city.Tiles.Clone(),Size,Copy(city));
+                        }
+                        before=city.Book.projects.ToArray();
+                        city.Step();
+                        if(twin!=null){
+                            twin.Step();
+                            Check(city.Book.Worth()==twin.Book.Worth()&&city.State.Money==twin.State.Money&&
+                                city.State.HousingRefused==twin.State.HousingRefused,"replay of a decision."+Difference(city,twin));
+                            if(day-since==8){twin.Dispose();twin=null;}
+                        }
+                        foreach(var p in before){
+                            int lot=(int)(-1-p.address);
+                            if(p.plan==PlanState.Approved&&office==Approve){
+                                Check(map[lot].build<=Catalog.Duration(map[lot]),"a quick answer starts work at once");quick++;
+                            }
+                            if(p.plan==PlanState.Refused||p.plan==PlanState.Approved&&office==Greedy){
+                                Check(map[lot].level==0&&map[lot].build==0&&Catalog.ForSale(map[lot]),"a rejected plot is open land");
+                                empty[lot]=city.State.Day+(office==Refuse?RefusedDays:WithdrawnDays);
+                            }
+                        }
+                        // A map edit must not cut the wait short.
+                        if(day%50==25){city.Refresh();twin?.Refresh();}
+                        foreach(var wait in empty)if(city.State.Day<wait.Value)
+                            Check(map[wait.Key].level==0&&city.WaitingOn(wait.Key,out _)!=Permit.Ready,"a rejected plot stays empty");
+                    }
+                    Check(office==Ignore||reloads>0,"a save between the answer and its effect");
+                    var s=city.State;
+                    foreach(int lot in plots)if(map[lot].level>0&&map[lot].build==0)
+                        for(int u=0;u<city.Homes.Units(-1L-lot);u++)if(city.Book.Landlord(Flat.Key(-1L-lot,u))==Authority&&
+                            city.Book.buildings.ContainsKey(-1L-lot))publicHomes++;
+                    long price=0,rent=0;foreach(long lot in old){var q=city.Homes.QuoteAt(lot);price+=q.Price;rent+=q.Rent;}
+                    result[office]=(s.HousingBuilt,(int)(price/old.Count),(int)(rent/old.Count),city.Book.Appetite,s.housingFlows.permits,publicHomes);
+                    note.Append($"\n{new[]{"ignored","approved","refused","terms","greedy"}[office]}: {s.HousingBuilt} homes built, price {result[office].price}, "+
+                        $"rent {result[office].rent}, pace {city.Book.Appetite}%, permit income {s.housingFlows.permits}, public homes {publicHomes}, "+
+                        $"{s.HousingApproved}/{s.HousingRefused}/{s.HousingWithdrawn} approved, refused, withdrawn");
+                    if(office==Approve)Check(quick>0,"quick approvals");
+                }finally{twin?.Dispose();city.Dispose();}
+            }
+            UnityEngine.Debug.Log("Housing permit results."+note);
+            Check(result[Ignore].built>0&&result[Approve].built>0,"unanswered plans pass");
+            Check(result[Refuse].built==0&&result[Greedy].built==0,"rejected homes are never built");
+            Check(result[Refuse].pace<result[Approve].pace,"refusals slow builders down");
+            Check(result[Terms].homes>0&&result[Terms].fees>result[Approve].fees,"permit terms pay the city");
+            Scarcity();
+            Holding();
+            UnityEngine.Debug.Log("Housing permit checks passed.");
+        }
+        // The town above has many empty flats, so refusals barely move its
+        // prices. Two busy cities with fresh land show what they cost.
+        static void Scarcity(){
+            int world=Bay.World;var text=new System.Text.StringBuilder();
+            (double price,double rent,int built,int people,int pace) Year(int bay,bool approve){
+                Bay.Generated=null;Bay.World=bay;
+                var tiles=Bay.Generate(true);var old=new List<long>();
+                for(int i=0;i<tiles.Length;i++)if(tiles[i].kind==Kind.Homes&&tiles[i].level>0)old.Add(-1L-i);
+                using var city=new CitySim(tiles,512,null);
+                var plan=new Tile{kind=Kind.Homes,design=2,income=2};
+                for(int i=0,zoned=0;i<tiles.Length&&zoned<150;i++)
+                    if(tiles[i].kind==Kind.Empty&&tiles[i].land==Land.Plain&&tiles[i].lotParent==0&&
+                        city.SurveyPermit(plan,Footprint.At(i,plan),out _,out _)!=Permit.Road){plan.land=tiles[i].land;tiles[i]=plan;zoned++;}
+                city.Refresh();
+                for(int d=0;d<360;d++){
+                    foreach(var p in city.Book.projects.ToArray())if(p.plan==PlanState.Waiting)city.Book.Decide(p.address,approve);
+                    city.Step();
+                }
+                double price=0,rent=0;
+                foreach(long lot in old){var q=city.Homes.QuoteAt(lot);price+=q.Price;rent+=q.Rent;}
+                return (price/old.Count,rent/old.Count,city.State.HousingBuilt,city.Stats.Population,city.Book.Appetite);
+            }
+            try{
+                foreach(int bay in new[]{0,1}){
+                    var open=Year(bay,true);var shut=Year(bay,false);
+                    text.Append($"\ncity {bay}: approved {open.built} homes, {open.people} people, existing homes {open.price:F0} to buy, {open.rent:F0} to rent, pace {open.pace}%. "+
+                        $"Refused {shut.built} homes, {shut.people} people, {shut.price:F0}, {shut.rent:F0}, pace {shut.pace}%");
+                    Check(open.built>0&&shut.built==0&&shut.people<open.people,"refusals hold the city back."+text);
+                    Check(shut.price>open.price&&shut.rent>open.rent,"fewer homes cost more."+text);
+                    Check(shut.pace<open.pace,"refusals slow builders down."+text);
+                }
+            }finally{Bay.Generated=null;Bay.World=world;}
+            UnityEngine.Debug.Log("Housing scarcity results."+text);
+        }
+        // A held plan waits for the player, then the builder gives up.
+        static void Holding(){
+            var map=Town(40,out var people);
+            for(int x=6;x<20;x++)map[Lot(x,7)]=new Tile{kind=Kind.Homes,design=2,income=2};
+            using var city=new CitySim(map,Size,new CityState{Day=2,Citizens=people,HousingRules=new HousingPolicy{holdPlans=2}});
+            int longest=0;
+            for(int day=0;day<200;day++){
+                city.Step();
+                foreach(var p in city.Book.projects){
+                    Check(p.plan==PlanState.Waiting,"no held plan passes alone");
+                    int lot=(int)(-1-p.address);
+                    Check(map[lot].build>=Catalog.Duration(map[lot]),"no work on a held plan");
+                    longest=Math.Max(longest,city.State.Day-p.filed);
+                }
+            }
+            Check(longest==HoldDays-1&&city.State.HousingWithdrawn>0&&city.State.HousingBuilt==0,"builders withdraw after "+longest+" days");
         }
 
         // Two years of ordinary life, with a developer, a policy change and a

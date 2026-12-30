@@ -118,7 +118,7 @@ namespace Haven
             float u=(forward?a.to:a.from)/(float)Stations;
             int station=RoundToInt(Stations*(u+(forward?1:-1)*metres/arc.Derivative(u).magnitude));
             CurveParcel Part(CurveParcel old,bool first){
-                var p=new CurveParcel{a=old.a,b=old.b,c=old.c,side=old.side,depth=old.depth,frontageWidth=old.frontageWidth,
+                var p=new CurveParcel{compactDrive=old.compactDrive,a=old.a,b=old.b,c=old.c,side=old.side,depth=old.depth,frontageWidth=old.frontageWidth,
                     from=first?old.from:station,to=first?station:old.to,street=old.street};
                 if(p.from>=p.to)return null;
                 float mid=(p.from+p.to)*.5f/Stations;
@@ -181,7 +181,7 @@ namespace Haven
                (saved.side!=1&&saved.side!=-1)||saved.from<0||saved.to>Stations||saved.from>=saved.to||
                saved.depth<1200||saved.depth>9600||saved.ring==null||saved.ring.Length<10||
                saved.ring.Length>82||saved.ring.Length%4!=2)return null;
-            var p=new CurveParcel{a=saved.a,c=saved.c,b=saved.b,from=saved.from,to=saved.to,
+            var p=new CurveParcel{compactDrive=saved.compactDrive,a=saved.a,c=saved.c,b=saved.b,from=saved.from,to=saved.to,
                 frontageWidth=saved.frontageWidth,side=saved.side,street=saved.street,depth=saved.depth,address=saved.address};
             var arc=new Arc(p.a,p.c,p.b);
             float mid=(p.from+p.to)*.5f/Stations;
@@ -243,7 +243,7 @@ namespace Haven
                 if(d<score){best=id;score=d;}
             }
             // Only reassign a tentative address. Never move a purchased title.
-            if(best<0&&!fittingGap&&FollowRoad&&frontParcels.Count==brush.Count){
+            if(best<0&&!fittingGap&&(FollowRoad||SmallPlots)&&frontParcels.Count==brush.Count){
                 var seen=new HashSet<int>();
                 bool Move(CurveParcel plot){
                     foreach(int cell in plot.cells){
@@ -277,9 +277,12 @@ namespace Haven
             float Span(int j){
                 if(MetreSize)return fixedMetres[tool].x;
                 if(!AutoSize)return plan.Width*Size;
+                if(SmallPlots)return SmallStreetSize(seed+j*71).x;
                 int hash=(int)(Geo.Hash((uint)(seed+j*71))%5);
                 return Clamp(LotTarget(seed+j*71).x*Size+2*(hash-2),12,48);
             }
+            int Depth(int j)=>MetreSize?fixedMetres[tool].y:SmallPlots?SmallStreetSize(seed+j*71).y:
+                AutoSize?LotTarget(seed+j*71).y*Size:plan.Depth*Size;
             float span=Span(0);
             int dir=run.direction;
             float requested=run.origin-dir*span*.5f;
@@ -295,7 +298,7 @@ namespace Haven
                 if(Abs(next-edge)<(MetreSize&&plan.kind==Kind.Homes?7.99f:11)){frontageStop="End of usable frontage";break;}
                 if(j>0&&(run.target-(edge+next)*.5f)*dir<-.42f*span)break;
                 CurveParcel site=null;
-                int targetDepth=MetreSize?fixedMetres[tool].y*100:AutoSize?LotTarget(seed+j*71).y*1600:plan.Depth*1600;
+                int targetDepth=Depth(j)*100;
                 for(float width=Abs(next-edge);width>=(MetreSize&&plan.kind==Kind.Homes?7.99f:11)&&site==null;width-=4){
                     next=edge+dir*width;
                     for(int depth=targetDepth;depth>=1200;depth-=200){
@@ -307,6 +310,7 @@ namespace Haven
                     if(!AutoSize)break;
                 }
                 if(site==null)break;
+                site.compactDrive=SmallPlots;
                 frontParcels.Add(site);brush.Add(site.address);
                 frontArea+=site.fit.area;
                 var model=site.DistrictModel(tiles,plan);
@@ -320,7 +324,7 @@ namespace Haven
                 unusedStreet+=left;
                 if(left>0){
                     if(frontParcels.Count>=FollowLimit)frontageStop=$"{FollowLimit} lots · Continue at gold edge";
-                    var ring=run.Margin(edge,MetreSize?fixedMetres[tool].y:AutoSize?LotTarget(seed).y*Size:plan.Depth*Size);
+                    var ring=run.Margin(edge,Depth(0));
                     float area=0;
                     for(int i=0;i<ring.Length;i++)area+=Vector3.Cross(ring[i]-ring[0],ring[(i+1)%ring.Length]-ring[0]).y;
                     bendGaps.Add((ring,left,Abs(area)*.5f,frontageStop??"End of row",run,edge));

@@ -17,7 +17,7 @@ namespace Haven
             internal ushort[] values;
         }
         readonly List<Entry>[] district=new List<Entry>[RealRegion.Chunks];
-        readonly List<Entry>[] category=new List<Entry>[41];
+        readonly List<Entry>[] category=new List<Entry>[57];
         readonly Dictionary<int,Entry> roadTags=new();
         readonly HashSet<int> trees=new(),controlled=new();
         readonly Dictionary<int,List<Entry>> sweeping=new();
@@ -77,14 +77,14 @@ namespace Haven
                 if(row.kind>=category.Length||size>512)throw new InvalidDataException("Street feature");
                 row.name=System.Text.Encoding.UTF8.GetString(r.ReadBytes(size));
                 int m=r.ReadUInt16();
-                if(m>336||row.kind==33&&m!=168)throw new InvalidDataException("Activity profile");
+                if(row.kind==52?(row.a<3||2*row.a>m||(m-2*row.a)%3!=0):m>336||row.kind==33&&m!=168)throw new InvalidDataException("Activity profile");
                 if(m==0)continue;
                 row.values=new ushort[m];
                 for(int j=0;j<m;j++)row.values[j]=r.ReadUInt16();
             }
             foreach(var s in rows){
                 (category[s.kind]??=new()).Add(s);
-                if(s.kind>=31)localRows++;
+                if(s.kind>=31&&s.kind<=40)localRows++;
                 if(s.kind==11){roadTags[s.a]=s;if((s.b&7)!=0)materials++;}
             }
         }
@@ -148,6 +148,8 @@ namespace Haven
         internal bool Serving(Entry s){
             if(s.kind==31)return (s.a==0||summer)&&hour>=9&&hour<23;
             if(s.values?.Length==42)return (s.values[slot>>3]&(1<<(slot&7)))!=0;
+            if(s.kind==53)return s.a==1?hour>=17&&hour<24:hour>=10&&hour<18;
+            if(s.kind is 41 or 49)return s.a switch {1=>hour>=7&&hour<20,2=>hour>=11&&hour<23,5=>hour>=9&&hour<22,_=>hour>=9&&hour<19};
             return (s.a&4)!=0?hour>=7&&hour<19:(s.a&8)!=0?hour>=16||hour<1:hour>=11&&hour<23;
         }
         void Calendar(DateTimeOffset t){
@@ -197,6 +199,11 @@ namespace Haven
             return false;
         }
         void Activity(DateTimeOffset t){
+            foreach(var s in destinations){
+                if(!Serving(s))continue;
+                float w=s.kind==53?.55f:.024f;
+                blocks[Cell(s.p)].visits+=w;
+            }
             var khda=Example(40);
             foreach(int k in new[]{1,2,3,4,6,31,33,38}){
                 if(category[k]==null)continue;

@@ -74,6 +74,7 @@ namespace Haven
             var s=sim.Stats;
             Debug.Log($"Group bench economy day={sim.State.Day} pop={s.Population} adults={s.Adults} employed={s.Employed} jobless={s.seekingToday} jobs={s.Jobs} car={s.Drivers} bus={s.BusRiders} metro={s.MetroRiders} walk={s.Walkers} bike={s.Cyclists} commute={s.AverageCommute} traffic={s.Traffic} groups={s.Groups.Count} spending={s.Groups.Spending} income={sim.Market.AverageIncome} rent={sim.Market.AverageRent} burden={sim.Market.AverageBurden} net={s.Net} zones={sim.ZoneCount}");
             sim.AuditGrowth();
+            Debug.Log($"Group bench digest day={sim.State.Day} moves={sim.State.ParisMoveCount} {sim.Homes.Digest()}");
             Commutes(sim);
         }
 

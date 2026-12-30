@@ -16,7 +16,7 @@ namespace Haven
         readonly Matrix4x4[] crowd=new Matrix4x4[128];
         readonly Vector4[] pose=new Vector4[128];
         readonly List<Entry> features=new(),exits=new();
-        internal readonly List<Entry> signs=new();
+        internal readonly List<Entry> signs=new(),shops=new(),doors=new();
         readonly List<(Vector3 p,bool lake)> habitat=new();
         readonly List<(double at,Entry exit,int size)> waves=new();
         sealed class Route {
@@ -28,6 +28,8 @@ namespace Haven
         MappedStreets map;
         Vector3 origin;
         int revision=-1;
+        readonly Matrix4x4[] diners=new Matrix4x4[48];
+        readonly Vector4[] dining=new Vector4[48],brushMotion=new Vector4[256];
         long lastCall;
         internal int tables,flock,vehicles,passengers;
         internal string species;
@@ -57,6 +59,13 @@ namespace Haven
         }
         void Scan(DistrictLife d,Vector3 center,Tile[] tiles,DateTimeOffset time){
             origin=center;revision=d.revision;lastCall=0;
+            shops.Clear();doors.Clear();
+            foreach(var s in d.DetailNear(center)){
+                if((s.p-center).sqrMagnitude>160*160)continue;
+                if(s.kind is 41 or 49 or 53 or 55 or 56)shops.Add(s);
+                if(s.kind==42&&s.a<6&&s.a!=2&&s.edge>=0)doors.Add(s);
+            }
+            shops.Sort((a,b)=>(a.p-center).sqrMagnitude.CompareTo((b.p-center).sqrMagnitude));
             features.Clear();exits.Clear();habitat.Clear();signs.Clear();services.Clear();
             foreach(var s in d.Nearby(center)){
                 float range=(s.p-center).sqrMagnitude;
@@ -69,7 +78,7 @@ namespace Haven
                 }
             }
             features.Sort((a,b)=>(a.p-center).sqrMagnitude.CompareTo((b.p-center).sqrMagnitude));
-            int parcels=0,trash=0,clean=0;
+            int parcels=0,trash=0;
             foreach(var s in d.Nearby(center)){
                 if((s.p-center).sqrMagnitude>190*190)continue;
                 int seed=TileAt(s.p);
@@ -78,9 +87,6 @@ namespace Haven
                 }
                 if(s.kind is 5 or 2&&trash<2&&d.hour>=5&&d.hour<11&&(seed+time.DayOfYear)%3==0){
                     RouteFrom(d,s,Refuse);trash++;
-                }
-                if(d.Count(32)==0&&s.kind==12&&clean<1&&d.hour>=3&&d.hour<7){
-                    RouteFrom(d,s,Sweeper);clean++;
                 }
             }
             int waters=0,parks=0;
@@ -176,7 +182,7 @@ namespace Haven
             }
         }
         internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float range,DateTimeOffset t,
-            Tile[] tiles,CityPulse pulse,ParisTransit transit,bool walkers){
+            Tile[] tiles,CityPulse pulse,ParisTransit transit,bool walkers,CleaningBook cleaning){
             species=null;
             var d=pulse.atlas?.life;
             tables=flock=vehicles=passengers=0;
@@ -190,6 +196,37 @@ namespace Haven
                 motionVectorMode=MotionVectorGenerationMode.ForceNoMotion,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
             if(walkers){Calls(transit,d,seconds);Passengers(d,models,draw,seconds);}
             Service(seconds);Birds(d,clock);
+            foreach(var s in shops)if(s.kind is 41 or 49&&d.Serving(s))Show(23,s.p,s.q);
+            if(walkers&&range<145){
+                int n=0;
+                foreach(var s in doors){
+                    float phase=Repeat(clock+(int)(s.p.x*913+s.p.z*373),d.hour<6?260:54);
+                    if(phase>2.6f||(s.p-center).sqrMagnitude>80*80)continue;
+                    bool entering=((int)s.p.x&1)==1;
+                    var p=s.p+s.q*(entering?2.8f-phase:.2f+phase);
+                    dining[n]=StreetModels.Resident((int)(phase/1.48f%1*48),(int)s.p.x);
+                    diners[n++]=Matrix4x4.TRS(p,Quaternion.LookRotation(entering?-s.q:s.q),Vector3.one*Clamp01(Min(phase,2.6f-phase)*5));
+                    if(n>=diners.Length)break;
+                }
+                if(n>0)models.Actors(draw,TransitModels.PersonDetail,diners,n,dining);
+            }
+            // Replay uses the displayed local time. Surveyed curb restrictions
+            // take precedence where the city supplies a sweeping calendar.
+            int seated=0;
+            if(d.Count(32)==0){
+                float now=(float)t.TimeOfDay.TotalSeconds;
+                for(int j=0;j<cleaning.CountRuns;j++){
+                    var run=cleaning.Route(j);
+                    if(run.edges.Count==0||now<run.start||now>=run.end)continue;
+                    int step=run.Step((int)now),edge=run.edges[step];
+                    ref var span=ref map.spans[edge>>1];
+                    if((span.origin-center).sqrMagnitude>220*220)continue;
+                    int prev=step==0?-1:run.edges[step-1],next=step+1==run.edges.Count?-1:run.edges[step+1];
+                    if(!d.Permitted(edge,prev))continue;
+                    map.Sample(prev,edge,next,span.length*((now-run.start)/CleaningBook.Seconds-step),false,0,out var point,out var dir);
+                    Show(Sweeper,point,dir);
+                }
+            }
             foreach(var s in features){
                 if((s.p-center).sqrMagnitude>172*172)continue;
                 if(s.kind==32){
@@ -211,14 +248,35 @@ namespace Haven
                     uint seed=Geo.Hash((uint)(TileAt(s.p)*53+i));
                     var p=s.p+axis*((i-(n-1)*.5f)*2.23f);
                     bool busy=walkers&&seed%100<72*(1-pulse.exposure);
-                    Show(busy?Guest:Bistro,p,axis,s.kind==31&&s.q.z is >0 and <1?.8f:1);
+                    bool near=busy&&seated+2<=diners.Length&&(cam.transform.position-p).sqrMagnitude<48*48;
+                    float scale=s.kind==31&&s.q.z is >0 and <1?.8f:1;
+                    Show(busy&&!near?Guest:Bistro,p,axis,scale);
+                    if(near){
+                        // Estimated terrace guests in Live mode have no household records.
+                        int first=1+(int)(seed&0x1fffffff);
+                        for(int side=-1;side<=1;side+=2){
+                            int guest=side<0?first:first+1;
+                            var beat=Vector4.zero;
+                            Transit.Conversation(guest,side<0?first+1:first,seconds,ref beat);
+                            diners[seated]=Matrix4x4.TRS(p+axis*(side*.68f*scale),Quaternion.LookRotation(-axis*side),Vector3.one*scale);
+                            dining[seated++]=StreetModels.Dress(new Vector4(beat.x,beat.z,Abs(beat.y),-2),guest);
+                        }
+                    }
                     if(shade&&i%2==0)Show(Awning,p,axis);
                     tables++;
                 }
             }
+            if(seated>0)models.Actors(draw,TransitModels.PersonDetail,diners,seated,dining);
             for(int id=0;id<mesh.Length;id++){
                 if(counts[id]==0)continue;
-                if(id>=Bird)flock+=counts[id];else if(id>=Sweeper)vehicles+=counts[id];
+                if(id>=Bird&&id<23)flock+=counts[id];else if(id>=Sweeper&&id<Bird)vehicles+=counts[id];
+                if(id==Sweeper){
+                    float spin=clock*1.68f/.454f;
+                    var state=new Vector4(Cos(spin),Sin(spin),0,-1);
+                    for(int j=0;j<counts[id];j++)brushMotion[j]=state;
+                    models.FleetBatch(draw,ImportedFleet.Count+2,batches[id],counts[id],brushMotion);
+                    continue;
+                }
                 if(!mesh[id])mesh[id]=Model(id);
                 if(SystemInfo.supportsInstancing&&material.enableInstancing)Graphics.RenderMeshInstanced(draw,mesh[id],0,batches[id],counts[id]);
                 else for(int j=0;j<counts[id];j++)Graphics.DrawMesh(mesh[id],batches[id][j],material,0,cam);

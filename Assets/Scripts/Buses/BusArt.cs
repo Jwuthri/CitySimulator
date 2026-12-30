@@ -238,24 +238,24 @@ namespace Haven
 
         // Project each half-row onto a clear pane of the opaque coach. The
         // curb-side gaps accommodate both sliding doors and the route board.
-        static readonly float[] StreetRows={3.04f,2.53f,1.906f,1.422f,.801f,.32f,-.30f,-.782f,-1.411f,-1.89f,-2.49f,-2.98f,-3.613f};
-        static readonly float[] CurbRows={2.40f,1.97f,.753f,.489f,.222f,-.204f,-.397f,-.584f,-2.434f,-2.764f,-3.089f,-3.52f,-3.77f};
-        static readonly float[] StreetLower={2.745f,1.65f,.55f,-.55f,-1.65f,-2.75f,-3.625f};
-        static readonly float[] CurbLower={2.40f,1.975f,.55f,-.406f,-2.455f,-3.059f,-3.65f};
+        static readonly float[] StreetRows={3.04f,2.56f,2.09f,1.62f,1.14f,.67f,.19f,-.28f,-.76f,-1.23f,-1.71f,-2.18f,-2.66f,-3.13f,-3.613f};
+        static readonly float[] CurbRows={2.40f,2.17f,1.94f,.98f,.753f,.489f,.222f,-.204f,-.397f,-.584f,-2.434f,-2.764f,-3.089f,-3.52f,-3.77f};
+        static readonly float[] StreetLower={2.745f,1.85f,.95f,.05f,-.85f,-1.75f,-2.68f,-3.625f};
+        static readonly float[] CurbLower={2.40f,1.975f,.70f,.15f,-.406f,-2.455f,-3.059f,-3.65f};
 
         public static Matrix4x4 WindowSeat(int seat,int curb,out int column)
         {
             // Same four-across seating and deck split as PassengerPose.
             bool decks=Bay.World==8||Bay.World==4;
-            bool upper=decks&&seat>=26;
-            int index=upper?seat-26:seat;
+            bool upper=decks&&seat>=BusNetwork.Seats/2;
+            int index=upper?seat-BusNetwork.Seats/2:seat;
             column=index%4;
             int side=column<2?-1:1;
             bool aisle=column==1||column==2;
             int row=index/4;
             bool narrow=side==curb&&!upper;
             float z;
-            if(upper)z=2.535f-row*1.014f;
+            if(upper)z=2.535f-row*.87f;
             else if(decks)z=(narrow?CurbLower:StreetLower)[row];
             else z=(narrow?CurbRows:StreetRows)[row];
             float width=narrow?(row==0?.56f:decks?.82f:.68f):.96f;

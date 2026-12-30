@@ -124,7 +124,7 @@ namespace Haven
     }
 
     [BurstCompile(CompileSynchronously = true)]
-    internal struct EmploymentJob : IJob
+    internal partial struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
         public FamilyBook Families;
@@ -153,11 +153,11 @@ namespace Haven
         public bool Outreach;
         [ReadOnly] public NativeArray<int> Roads;
         public bool Stable, Advance;
+        public bool Opening; // First pass. It only settles who can employ people today.
 
-        public void Execute()
+        void OpenLots()
         {
             Counters[9]=0;
-            int previous = 0, count = 0, pending = 0, next = Counters[2], movers = Pending.Length;
             if (Stable)
             {
                 // The municipal district is the sole employer pool on these days.
@@ -186,6 +186,7 @@ namespace Haven
                     Map[address] = lot;
                 }
                 if(lot.kind==Kind.Clinic)ClinicQueue[address]=0;
+                Crews[address]=0;
                 bool business = Catalog.Business(lot.kind) || Catalog.Mixed(lot);
                 // Reuse the vacant-job list as a wage lookup until recruitment.
                 int premium=0,appeal=0;
@@ -206,17 +207,27 @@ namespace Haven
                     HiringLimits[address]=math.max(0,HiringLimits[address]-Offers[Offers.Length-Map.Length+address]);
                 Employers[address]=premium;
             }
-            // Both snapshots are sorted by address. A linear merge retains individual
-            // histories and job slots as families grow or leave a neighborhood.
+        }
+
+        public void Execute()
+        {
+            if(Opening){OpenLots();return;}
+            int count = 0, next = Counters[2];
+            if(!Stable)KeepCrews();
+            // Both snapshots are sorted by address, which retains individual histories
+            // and job slots as families grow or leave a neighborhood. Almost everyone
+            // is settled already. Only their exceptions need this serial pass.
             for (int j = 0; j < Counters[4]; j++)
             {
                 int home = Buildings[j];
                 var building = Map[home];
                 if (building.kind != Kind.Homes || building.people == 0) continue;
-                while (previous < OldCount && Old[previous].Home < home) previous++;
-                int householdStart=previous;
+                if(Next(count,count+building.people,RetainJob.Late)<0){count+=building.people;continue;}
+                int householdStart=RetainJob.FirstResident(Old.AsReadOnlySpan(),OldCount,home);
                 for (int slot = 0; slot < building.people; slot++)
                 {
+                    if((Duties[count]&RetainJob.Late)==0){count++;continue;}
+                    int previous=householdStart+slot;
                     Citizen c;
                     if (previous < OldCount && Old[previous].Home == home)
                     {
@@ -314,102 +325,15 @@ namespace Haven
                         ClinicQueue[c.ClinicLot]++;
                     c.lodging=c.evacuatingUntil=c.rescueUntil=0;
                     c.School=-1;
-                    // Keep only appointments that require a seat or a new job.
-                    // Complement non-applicants so recruitment can bypass them
-                    // without fetching an entire plan. Preserve resident order.
-                    if(c.Age>=6 && c.Age<18 || c.Work>=0 && Map[c.Work].kind==Kind.Clinic)
-                        Pending[pending++]=~count;
-                    else if(c.SeekingWork && Day>=c.Career.SearchDay &&
-                        !(c.ClinicAddress>0 && (c.Visit.Call<0 || Advance)))
-                        Pending[pending++]=count;
-                    // Everyone without a job chooses first. Browsers wait at the far end.
-                    else if(Advance && c.Work>=0 && JobChoice.Looks(c,Day) &&
-                        (Catalog.Business(Map[c.Work].kind)||Catalog.Mixed(Map[c.Work])))
-                        Pending[--movers]=count;
+                    Duties[count]=RetainJob.Duty(c,home,building,Map,Sites,Day,Advance);
                     Plans[count++] = c;
                 }
             }
             Counters[2] = next;
 
-            for (int j = 0; j < Counters[4]; j++)
-            {
-                int i = Buildings[j];
-                Tile t = Map[i];
-                if (!Available(i,t)) continue;
-                Kind trade=Catalog.Mixed(t)?Kind.Shops:t.kind;
-                int raise=0;
-                if(Reports.TryGetValue(i,out var employer) && employer.Kind==trade){
-                    if(employer.ManualHiring)continue;
-                    // New owners reopen at base pay, before their report says so.
-                    if(!employer.Bankrupt && Catalog.Business(trade))raise=employer.WagePremium;
-                }
-                var net = Networks[t.group];
-                Employers[net.EmployerStart + net.EmployerCount++] = JobChoice.Pack(i,trade,raise);
-                Networks[t.group] = net;
-            }
-
-            // Each applicant samples local vacancies and weighs pay, commute and shift.
-            // Swap removal keeps selection constant time as the labor market fills.
-            int seats=0;
-            for (int j = 0; j < pending; j++)
-            {
-                int i=Pending[j];
-                // Compact in-place. Only students and clinicians need the
-                // final seat pass after school staffing levels are known.
-                if(i<0){ Pending[seats++]=~i; continue; }
-                var c = Plans[i];
-                int group = Map[c.Home].group;
-                var net = Networks[group];
-                if (net.EmployerCount == 0) continue;
-                int best = BestOffer(c,group,net,0,-1,out _,out _);
-                if (!Engage(ref c,best,group,ref net)) continue;
-                c.Career.LayoffDay=c.Career.FormerJob=0;
-                if(Map[c.Work].kind==Kind.Clinic)Pending[seats++]=i;
-                Plans[i] = c;
-            }
-            // A few people in work compare what is left. Seats grow behind
-            // this read position, as each mover adds at most one entry.
-            for (int j = movers; j < Pending.Length; j++)
-            {
-                int i=Pending[j];
-                var c = Plans[i];
-                int group = Map[c.Home].group, old = c.Work;
-                var net = Networks[group];
-                if (net.EmployerCount == 0) continue;
-                int best = BestOffer(c,group,net,(uint)Day,old,out int cost,out int blocks);
-                if(best<0)continue;
-                var place=Map[old];
-                Kind trade=Catalog.Mixed(place)?Kind.Shops:place.kind;
-                int pay=JobChoice.Pay(c,trade,c.Career.CompanyRaise);
-                int current=Journey.Distance(c.Home,old,Size,Sites,Route);
-                if(cost+JobChoice.ClearlyBetter>JobChoice.Cost(c,old,trade,c.Career.CompanyRaise,current))continue;
-                int gain=JobChoice.Pay(c,JobChoice.Trade(Employers[best]),JobChoice.Raise(Employers[best]))-pay;
-                if (!Engage(ref c,best,group,ref net)) continue;
-                Leave(old);
-                if(Reports.TryGetValue(old,out var former)){former.Resignations++;Reports[old]=former;}
-                c.Career.FormerJob=JobChoice.Reason(c,old,gain,current-blocks);
-                if(Map[c.Work].kind==Kind.Clinic)Pending[seats++]=i;
-                Plans[i] = c;
-            }
-            // The vacancy scratch array is free after recruitment.
-            for(int j=0;j<Counters[4];j++)Employers[Buildings[j]]=0;
-            int waiting=0;
-            for(int j=0;j<seats;j++){
-                int i=Pending[j];
-                var c=Plans[i];
-                if(c.Age>=6 && c.Age<18){
-                    int school=Sites[c.Home].SchoolId;
-                    if(school>=0&&(!Catalog.Independent(Map[school])||Journey.HouseholdTier(c,Map[c.Home])>=2)&&Employers[school]<Map[school].jobs*Catalog.PupilsPerTeacher){
-                        c.School=school;Employers[school]++;
-                    }else if(school>=0)Pending[waiting++]=i;
-                }
-                if(c.Work>=0 && Map[c.Work].kind==Kind.Clinic){
-                    int seat=Employers[c.Work]++;
-                    c.Shift=c.Career.Schedule==0?(seat+1)%3:c.Career.Schedule-1;c.ClinicalRoom=seat/3;
-                }
-                Plans[i]=c;
-            }
-            if(waiting>0)PlaceWaitingPupils(waiting);
+            MatchZones();
+            if(Advance)ChangeJobs();
+            PlacePupils();
             AllocateServices();
         }
 
@@ -428,11 +352,11 @@ namespace Haven
             int home=-1,best=-1;bool eligible=false;
             for(int k=0;k<waiting&&count>0;k++){
                 int index=Pending[k];
-                var c=Plans[index];
-                bool tuition=Journey.HouseholdTier(c,Map[c.Home])>=2;
-                if(c.Home!=home||eligible!=tuition){
+                int address=~Workplaces[index];
+                bool tuition=(Duties[index]&RetainJob.Fees)!=0;
+                if(address!=home||eligible!=tuition){
                     eligible=tuition;
-                    home=c.Home;best=-1;
+                    home=address;best=-1;
                     int distance=int.MaxValue;
                     for(int j=0;j<count;j++){
                         int id=HiringLimits[j];
@@ -443,7 +367,7 @@ namespace Haven
                     }
                 }
                 if(best<0)continue;
-                c.School=best;Plans[index]=c;
+                Workplaces[index]=best;
                 if(++Employers[best]<Map[best].jobs*Catalog.PupilsPerTeacher)continue;
                 for(int j=0;j<count;j++)if(HiringLimits[j]==best){
                     HiringLimits[j]=HiringLimits[--count];break;
@@ -743,13 +667,16 @@ namespace Haven
                     c.Age>=18 && c.Work<0 && chance<190?Acuity.Routine:Acuity.None;
                 if(c.RegionalJob==0 && site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
                     c.ClinicAddress=site.ClinicAddress;
-                    // Route only new walk-ins. Never move a waiting patient,
-                    // change an ambulance assignment or extend service reach.
+                    // A staffed clinic can still run out of ward beds.
+                    // Refer new urgent inpatients early. Keep waiting patients
+                    // in place. Redirect new emergency calls before dispatch only.
                     int waiting=ClinicQueue[c.ClinicLot];
-                    if(priority!=Acuity.Critical&&waiting>math.max(2,Map[c.ClinicLot].jobs)){
+                    bool ward=priority==Acuity.Critical||priority==Acuity.Urgent&&((draw>>25)%3)==0;
+                    int threshold=ward?1:math.max(2,Map[c.ClinicLot].jobs);
+                    if(waiting>=threshold){
                         int district=Journey.VehicleGroup(site.Front,Sites,Map);
                         if(district!=0){
-                            int alternate=ReachableClinic(c.Home,district,waiting);
+                            int alternate=ReachableClinic(c.Home,district,waiting,ward);
                             if(alternate>=0)c.ClinicAddress=alternate+1;
                         }
                     }
@@ -796,15 +723,22 @@ namespace Haven
         int MedicalMinutes(int from,int to,int traffic) =>
             math.min(90,4+Journey.Distance(from,to,Size,Sites,Route)*(45+traffic)/100);
 
-        int ReachableClinic(int home,int district,int below=int.MaxValue)
+        int ReachableClinic(int home,int district,int below=int.MaxValue,bool referral=false)
         {
             int nearest=-1,distance=int.MaxValue;
             for(int i=1;i<=Clinics[0];i++){
                 int id=Clinics[i];
-                if(ClinicQueue[id]>=below)continue;
+                if(ClinicQueue[id]>=below||referral&&Map[id].jobs==0)continue;
                 var clinic=Map[id];
                 if(clinic.group!=Map[home].group||Journey.VehicleGroup(Sites[id].Front,Sites,Map)!=district)continue;
                 int d=Journey.ServiceDistance(home,id,clinic,Size,Outreach);
+                if(referral){
+                    // A referral may cross a catchment boundary on the same
+                    // road network. It cannot create coverage for an unserved home.
+                    int blocks=Journey.Blocks(home,id,Size);
+                    if(blocks>2*Catalog.Reach(clinic,Outreach))continue;
+                    d=blocks+ClinicQueue[id]*6;
+                }
                 if(d<distance){nearest=id;distance=d;}
             }
             return nearest;

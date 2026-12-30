@@ -23,6 +23,7 @@ public static class Ship
         BusChecks.Run();
         FinanceChecks.Run();
         CitySim.CheckHousingBook();
+        CitySim.CheckMoves();
         CitySim.CheckHousingCities();
         MixedChecks.Run();
         MetroChecks.Run();RailChecks.Run();

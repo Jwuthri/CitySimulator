@@ -126,6 +126,7 @@ namespace Haven
         }
         internal void DrawProps(Geo g,int tile,int lod){
             Buildings(g,tile);
+            DrawDetail(g,tile,lod);
             DrawStreet(g,tile,lod);
             if(lod>2||props[tile]==null)return;
             var metal=C(0x47545c);var white=C(0xe6e4d8);var wood=C(0xad784b);
@@ -141,6 +142,7 @@ namespace Haven
                         for(int j=-1;j<2;j+=2)Box(.64f*j,.3f,0,.11f,.5f,.36f,metal);
                         break;
                     case 2:
+                        if(city==5&&Count(50)>0)break;
                         Box(0,2.94f,0,.092f,5.8f,.092f,metal);
                         Box(0,5.91f,0,.42f,.26f,.33f,C(0xffe2a8,234));break;
                     case 3:case 6:

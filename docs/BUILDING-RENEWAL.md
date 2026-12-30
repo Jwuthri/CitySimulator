@@ -43,6 +43,27 @@ Open **Activity → Trace** on a workplace or public building.
 
 Commute times refer to one simulated journey in today's schedule, including transit tickets or a parking stay when available. They are not city averages or a permanent trip history. Missing and unfinished journeys display **No completed trip**. Following a journey can advance the city clock.
 
+## Follow street cleaning
+
+Inspect a drivable road and look at **Cleanliness** for its condition and today's pass time. Click the row while its route is active to follow the sweeper. Hover a road with the **Waste** overlay open for the same time. An individual waste yard's report shows its own routes and the number of street sections scheduled citywide.
+
+Public works operates a basic rotation. Powered, connected waste facilities with water, workers and available capacity add routes from their street access. Bus and metro stops, traffic, pollution and passenger counts increase daily buildup. Dirtier streets take priority, so a quiet road can go several days between visits. Submerged roads and pedestrian streets are excluded. Resurfacing still repairs pavement damage. The sweeper only clears loose dirt.
+
+Each pass removes about seven eighths of a section's accumulated dirt. The simulation uses scheduled pass times even if a visible truck is delayed in traffic. Overlapping routes count once per section per day. The morning balance is saved and the route timetable is rebuilt on load. The day closes even when you never visit a street.
+
+At a school gate, watch for a guardian and pupil greeting each other. At a park, the child and adult take turns throwing and catching. A cashier passes a bag near the end of an eligible visit. These scenes follow residents' plans. Terrace diners in Live mode are estimated.
+
+### Check the street simulation on Mac
+
+Run `./Tools/mac.sh motion` for rig, brush, road closure, depot, daily balance and paired gesture tests. To replay all 13 city setups in the built player, run the following from the project root.
+
+```sh
+mkdir -p Build/Sweep
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Sweep/streets.log" -havenQA -cleaningQA
+```
+
+The flight writes `AzureSweep.png` and `ParisSweep.png` beside the log. Check for `Sweeping finished` and a successful exit. The Port Azure test uses a temporary save file and removes it after replay.
+
 ## Where the update applies
 
 All editable cities share street comparisons, renewal and activity tools, walking tours, optional local styles and passenger-car paint variations. The compact HUD keeps its small-screen switch for two addresses. The original city layouts, regional houses, hand-designed plans, protected buildings and mapped structures keep their own architecture. Original Paris retains its custom frontage rules. New eligible construction uses the current models where it fits. Live Paris retains its separate viewing controls and transport feeds.

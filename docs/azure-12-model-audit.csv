@@ -1,0 +1,122 @@
+﻿Set,Archive,Mesh slots,Fittings,Azure primary lots,Azure lots with slot,Paris primary lots,Fleet state records,Evidence,Next check
+building/AI Any SetA,4,68,23,0,0,0,,Outside samples,Check loading and workforce on an industrial parcel
+building/AO Any SetA,4,68,27,1,1,6,,Azure primary,Test an accessible entrance on a tapered corner
+building/AO Any SetB,4,68,42,2,2,4,,Azure primary,Test an accessible entrance on a tapered corner
+building/AR Any SetA,4,68,66,6,6,9,,Azure primary,Test an accessible entrance on a tapered corner
+building/AR Any SetB,4,68,60,6,6,9,,Azure primary,Test an accessible entrance on a tapered corner
+building/BI Any SetB,4,68,44,0,0,0,,Outside samples,Check loading and workforce on an industrial parcel
+building/BI Any SetC,4,68,27,0,0,0,,Outside samples,Check loading and workforce on an industrial parcel
+building/BO Any SetA,4,68,25,0,0,4,,Paris primary,Test an accessible entrance on a tapered corner
+building/BR Any SetA,4,68,63,2,2,5,,Azure primary,Test an accessible entrance on a tapered corner
+building/BR Any SetB,4,68,74,6,6,6,,Azure primary,Test an accessible entrance on a tapered corner
+building/Depot SetA,5,17,6,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/Elementary SetA 1,5,17,11,0,0,1,,Paris primary,"Match design and show active, idle and interrupted service"
+building/Gas SetA,5,17,2,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/HighSchool SetA,5,17,7,2,2,1,,Azure primary,"Match design and show active, idle and interrupted service"
+building/Hospital SetA,5,17,6,2,2,2,,Azure primary,"Match design and show active, idle and interrupted service"
+building/LC House SetA,2,60,59,12,12,0,,Azure primary,Compare attached walls with pitched roof filters
+building/LC MidRise SetA,2,68,56,12,23,0,,Azure primary,Audit exposed walls and end bays around bends
+building/LC MidRise SetB,2,68,39,0,14,0,,Azure part,Audit exposed walls and end bays around bends
+building/LC MidRise SetC,2,68,71,12,24,0,,Azure primary,Audit exposed walls and end bays around bends
+building/Landfill SetA,1,17,0,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/MC HighRise SetA,3,68,49,0,0,0,,Outside samples,Grow a powered tower through ordinary demand
+building/MC HighRise SetB,3,68,80,0,0,0,,Outside samples,Grow a powered tower through ordinary demand
+building/MC House SetA,3,30,47,9,9,17,,Azure primary,Compare attached walls with pitched roof filters
+building/MC MidRise SetA,3,68,46,8,25,0,,Azure primary,Audit exposed walls and end bays around bends
+building/MC MidRise SetB,3,68,32,1,1,0,,Azure primary,Audit exposed walls and end bays around bends
+building/MC MidRise SetC,3,68,32,9,15,0,,Azure primary,Audit exposed walls and end bays around bends
+building/Police SetA,5,17,10,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/PrivateElementary SetA,5,34,16,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/PrivateHighSchool SetA,5,34,21,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/Pump SetA,5,17,0,2,2,0,,Azure primary,"Match design and show active, idle and interrupted service"
+building/Recycling SetA,5,17,5,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+building/UC HighRise SetA_Redo,2,68,49,0,0,4,,Paris primary,Grow a powered tower through ordinary demand
+building/UC HighRise SetB,2,68,68,0,0,2,,Paris primary,Grow a powered tower through ordinary demand
+building/UC House SetA,2,30,38,7,7,5,,Azure primary,Compare attached walls with pitched roof filters
+building/UC House SetB,2,30,30,6,6,10,,Azure primary,Compare attached walls with pitched roof filters
+building/UC MidRise SetA,2,68,27,0,0,0,,Outside samples,Audit exposed walls and end bays around bends
+building/UC MidRise SetB,2,68,32,0,0,0,,Outside samples,Audit exposed walls and end bays around bends
+building/UC MidRise SetC,2,68,51,14,27,0,,Azure primary,Audit exposed walls and end bays around bends
+building/University SetA,5,17,5,0,0,0,,Outside samples,"Match design and show active, idle and interrupted service"
+fence/BeigeOldWall,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/CleanGrillWall,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/GrillNewWall,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/NewWood,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/NewWoodOnBricks,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/Path_150cm,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/Path_300cm,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/Path_Wooden,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/RoundHedge,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/SimplePicket,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/Stone,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/TallHedge,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+fence/Wallard,1,1,0,,,,,Catalogue only,"Record placements, rejected gates and distance visibility"
+prop/AtlasVaseSmallBall,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Bac_Short,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Back_Shrub,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/BambooSquare,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Bench,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/CementBushCorner,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/CementBushDouble,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/CementBushRect,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/CementBushRound,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/ConcreteBench,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/EuroLight_Prop0,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_MidA,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_MidB,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_MidC,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_MidD,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsA,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsB,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsC,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsD,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsE,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsF,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsG,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsH,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsI,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Filler_PlantsJ,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/FlowerBed_Marigold,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/FlowerBed_Meadow,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/FlowerBed_Mixed,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/FlowerBed_Round,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/FlowerBed_Stone,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_Chalice,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_RoseVase,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_Square,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_Tiered,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_Tropical,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_Venus,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Fountain_Wall,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Garden Folly Oneironauticus,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/GazeboA,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Light_Normal,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/LongConcretePotUltra,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Mausoleum Oneironauticus,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Obelisk Oneironauticus,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/PergolaC,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/PicnicTable,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Playground,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Portal Oneironauticus,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Pot_Orange,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/PurpleVase,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/RoseVase,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Rosier_A,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/SmallSlide,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Sophocles Silas Merlin,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Stone Circle Oneironauticus,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/Tropical,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+prop/VenusBlendered,1,1,0,,,,,Catalogue only,"Count world placements, then inspect paths and occlusion"
+vehicle/Akio,1,3,0,,,,0,Outside samples,Test a scheduled coach and passenger doors
+vehicle/Ambulance,1,4,0,,,,0,Outside samples,Keep animated municipal doors and patient transfer
+vehicle/Deceiver,1,4,0,,,,6,Fleet sample,"Check assigned class, wheels and paint through parking"
+vehicle/DiSavoia_Coupe,1,4,0,,,,0,Outside samples,"Check assigned class, wheels and paint through parking"
+vehicle/GarbageTruck,1,3,0,,,,0,Outside samples,Observe actual collection
+vehicle/Gorilla,1,4,0,,,,0,Outside samples,Follow one load through unloading
+vehicle/Martian,1,4,0,,,,2,Fleet sample,"Check assigned class, wheels and paint through parking"
+vehicle/Optimium,1,4,0,,,,16,Fleet sample,"Check assigned class, wheels and paint through parking"
+vehicle/Police,1,4,0,,,,0,Outside samples,Observe a dispatched patrol
+vehicle/Schoolbus,1,2,0,,,,0,Outside samples,Verify the school service and boarding
+vehicle/Southpole,1,4,0,,,,0,Outside samples,"Check assigned class, wheels and paint through parking"
+vehicle/Techno,1,4,0,,,,12,Fleet sample,"Check assigned class, wheels and paint through parking"
+vehicle/Uranus,1,4,0,,,,7,Fleet sample,"Check assigned class, wheels and paint through parking"

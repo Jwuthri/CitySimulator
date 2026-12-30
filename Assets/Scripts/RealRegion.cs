@@ -61,7 +61,7 @@ namespace Haven
             string path=PathFor(id);
             return Task.Run(()=>new RealRegion(id,true,path,unionSquare));
         }
-        internal static RealRegion ReadLiveSurvey(string folder)=>new RealRegion(5,true,Path.Combine(folder,"5.city")){liveSurvey=folder};
+        internal static RealRegion ReadLiveSurvey(string folder,string installed)=>new RealRegion(5,true,Path.Combine(folder,"5.city"),labels:installed){liveSurvey=folder};
         ref struct RegionReader {
             ReadOnlySpan<byte> bytes;
             public RegionReader(byte[] file){bytes=file;}
@@ -89,7 +89,7 @@ namespace Haven
             }
         }
         public RealRegion(int id,bool mixedUse=true,bool unionSquare=false):this(id,mixedUse,PathFor(id),unionSquare){}
-        RealRegion(int id,bool mixedUse,string path,bool unionSquare=false){
+        RealRegion(int id,bool mixedUse,string path,bool unionSquare=false,string labels=null){
             this.unionSquare=id==6&&unionSquare;
             world=id;
             this.mixedUse=mixedUse;
@@ -119,11 +119,11 @@ namespace Haven
                 for(int i=0;i<Count;i++)centers[i]=new Vector2(r.ReadSingle(),r.ReadSingle());
             }
             int names=r.ReadInt32();
-            var labels=new HashSet<string>(StringComparer.Ordinal);
+            var streetLabels=new HashSet<string>(StringComparer.Ordinal);
             for(int i=0;i<names;i++){
                 int tile=r.ReadInt32();
                 string label=System.Text.Encoding.UTF8.GetString(r.Take(r.ReadByte()));
-                if(!labels.TryGetValue(label,out string shared))labels.Add(shared=label);
+                if(!streetLabels.TryGetValue(label,out string shared))streetLabels.Add(shared=label);
                 streets[tile]=shared;
             }
             int n=r.ReadInt32();
@@ -179,7 +179,42 @@ namespace Haven
                     }
                 }
             }
+            NameBuildings(buildings,labels??Path.GetDirectoryName(path));
         }
+        static float FootprintArea(MapFeature f)=>Abs(PhotoFacade.Area(f,0,PhotoFacade.Faces(f)));
+        // Prefer a principal face looking at a nearby surveyed road,
+        // never an inner courtyard or a party wall simply due to length.
+        int Frontage(MapFeature f,float minimum){
+            int n=PhotoFacade.Faces(f),face=-1;
+            float area=PhotoFacade.Area(f,0,n);
+            float score=float.NegativeInfinity;
+            for(int i=0;i<n;i++){
+                var a=f.points[i];
+                var b=f.points[i+1==n?0:i+1];
+                var edge=b-a;
+                float width=edge.magnitude;
+                if(width<minimum)continue;
+                var normal=new Vector2(edge.z,-edge.x)*(area<0?-1/width:1/width);
+                var origin=new Vector2((a.x+b.x)*.5f,(a.z+b.z)*.5f);
+                var target=origin+normal*13;
+                int x=RoundToInt(target.x/Size),z=RoundToInt(target.y/Size);
+                for(int v=z-1;v<=z+1;v++)for(int u=x-1;u<=x+1;u++){
+                    if(!Inside(u,v))continue;
+                    int id=Index(u,v);
+                    if(template[id].kind!=Kind.Road)continue;
+                    var delta=centers[id]-origin;
+                    float outward=Vector2.Dot(delta,normal);
+                    if(outward<2.4f || outward>25)continue;
+                    float cross=Abs(normal.x*delta.y-normal.y*delta.x);
+                    if(cross>outward+.25f*width)continue;
+                    float rank=Min(18,width)*.38f-outward-cross*.76f;
+                    if(rank<=score)continue;
+                    score=rank;face=i;
+                }
+            }
+            return face;
+        }
+
         void Site(MapFeature f,Vector3 mid)
         {
             var bounds=new Bounds(mid,Vector3.zero);
@@ -198,41 +233,8 @@ namespace Haven
             bool candidate=mixedUse && t.kind==Kind.Homes && t.design==1 && t.people>0 && t.level>0
                 && f.height>=6.4f && roll%6==0 && !Protected(f.tile);
             if(t.kind!=Kind.Shops&&!candidate)return;
-            int n=f.rings.Length>1?f.rings[1]:f.points.Length;
-            float area=0;
-            for(int i=0;i<n;i++){
-                var a=f.points[i]-mid;
-                var b=f.points[i+1==n?0:i+1]-mid;
-                area+=a.x*b.z-b.x*a.z;
-            }
-            if(Abs(area)<72)return;
-            // Prefer a principal face looking at a nearby surveyed road,
-            // never an inner courtyard or a party wall simply due to length.
-            float score=float.NegativeInfinity;
-            for(int i=0;i<n;i++){
-                var a=f.points[i];
-                var b=f.points[i+1==n?0:i+1];
-                var edge=b-a;
-                float width=edge.magnitude;
-                if(width<9.2f)continue;
-                var normal=new Vector2(edge.z,-edge.x)*(area<0?-1/width:1/width);
-                var origin=new Vector2((a.x+b.x)*.5f,(a.z+b.z)*.5f);
-                var target=origin+normal*13;
-                int x=RoundToInt(target.x/Size),z=RoundToInt(target.y/Size);
-                for(int v=z-1;v<=z+1;v++)for(int u=x-1;u<=x+1;u++){
-                    if(!Inside(u,v))continue;
-                    int id=Index(u,v);
-                    if(template[id].kind!=Kind.Road)continue;
-                    var delta=centers[id]-origin;
-                    float outward=Vector2.Dot(delta,normal);
-                    if(outward<2.4f || outward>25)continue;
-                    float cross=Abs(normal.x*delta.y-normal.y*delta.x);
-                    if(cross>outward+.25f*width)continue;
-                    float rank=Min(18,width)*.38f-outward-cross*.76f;
-                    if(rank<=score)continue;
-                    score=rank;f.frontage=i;
-                }
-            }
+            if(FootprintArea(f)<72)return;
+            f.frontage=Frontage(f,9.2f);
             if(f.frontage<0)return;
             f.storefront=true;
             if(!candidate)return;

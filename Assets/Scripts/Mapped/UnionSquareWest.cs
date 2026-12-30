@@ -264,8 +264,8 @@ namespace Haven
                                 }
                                 Block(wing,h-.96f,span,1.01f,2.78f,2.8f,trim);
                                 Block(wing+span*.36f,4.1f,span*.28f,.45f,4.3f,4.32f,C(0xa12d3a));
-                                UnionLetters(g,"MACY'S",P(wing*.22f,h-4.8f,.46f),dir,outward,wing*.56f,2.53f,Dark);
-                                UnionLetters(g,"MACY'S",P(wing+.35f*span,h-4.6f,2.78f),dir,outward,span*.30f,2.65f,Trim);
+                                Letters(g,"MACY'S",P(wing*.22f,h-4.8f,.46f),dir,outward,wing*.56f,2.53f,Dark);
+                                Letters(g,"MACY'S",P(wing+.35f*span,h-4.6f,2.78f),dir,outward,span*.30f,2.65f,Trim);
                             }
                             else if(localNormal.x<-.83f)
                             {

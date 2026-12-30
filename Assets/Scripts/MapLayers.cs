@@ -270,9 +270,10 @@ namespace Haven
             if(hover<0 || layer==Layer.Natural || Event.current.type!=EventType.Repaint || OverHud(Input.mousePosition))return;
             var t=tiles[hover];
             if(t.kind==Kind.Empty || layer==Layer.Traffic && t.kind!=Kind.Road ||
-                layer!=Layer.Traffic && layer!=Layer.Zones && t.kind==Kind.Road)return;
+                layer!=Layer.Traffic && layer!=Layer.Zones && layer!=Layer.Waste && t.kind==Kind.Road)return;
             int left=layer==Layer.Traffic?sim.CrashMinutes(hover,localTime*60):0;
             string value=layer switch{
+                Layer.Waste when t.kind==Kind.Road=>(100-sim.Cleaning.Current(hover,localTime))+"% clean",
                 Layer.Waste or Layer.Police or Layer.Fire=>t.kind==LayerService?Catalog.ReadyCapacity(t)+" capacity":
                     Catalog.ServiceDemand(t,LayerService)==0?"No demand":t.coverage[layer-Layer.Waste]+" / "+Catalog.ServiceDemand(t,LayerService),
                 Layer.Value=>t.value+" / 100",Layer.Pollution=>t.pollution+"%",
@@ -300,7 +301,7 @@ namespace Haven
                     }
                 }
             }else if(layer>=Layer.Waste){
-                source=t.kind==LayerService?$"{t.jobs} staff   ·   {t.coverage[layer-Layer.Waste]:N0} units served":
+                source=t.kind==Kind.Road?CleaningTime(hover):t.kind==LayerService?$"{t.jobs} staff   ·   {t.coverage[layer-Layer.Waste]:N0} units served":
                     layer==Layer.Waste?$"Missed   {Shortfall(t,LayerService):N0}   ·   Waiting   {t.refuse:N0}":
                     $"Shortfall   ·   {Shortfall(t,LayerService):N0} units";
             }else if(layer==Layer.Zones&&Zoned(t.kind)){

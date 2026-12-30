@@ -171,6 +171,7 @@ namespace Haven
         }
 
         void OnGUI(){
+            if(meshStudy!=null){StudyHud();return;}
             if(!tokyoProfiling){DrawMayorHud();return;}
             long start=System.Diagnostics.Stopwatch.GetTimestamp();
             DrawMayorHud();
@@ -882,11 +883,20 @@ namespace Haven
                 string heading=IsLandmark(selected)?LandmarkName: view.fair.Has(Max(selected,0))?"Fairground":Catalog.Venue(t)?Catalog.Choice(t.kind,t.design):t.kind!=Kind.Empty?Names[(int)t.kind]:t.land==Land.Plain?"Vacant land":t.land==Land.Sea?"Waterfront":"Highlands";
                 if(inspect && CanEdit(selected) && !t.mapped && t.design>0)heading=Catalog.Choice(t.kind,t.design);
                 if(inspect&&t.kind==Kind.Road&&!t.mapped)heading=Catalog.Choice(t.kind,t.design);
-                if(inspect&&CityPlaces.DiningLot(selected,t))heading=CityPlaces.Restaurant;
+                if(inspect&&t.kind>=Kind.Homes&&!Catalog.Venue(t)&&!Catalog.ForSale(t)&&!view.fair.Has(selected)&&!IsLandmark(selected)){
+                    // A mapped lot can hold several footprints. Name the one the player clicked.
+                    var part=t.mapped?view.SurveyBuilding(selected):null;
+                    heading=part!=null&&(part.name??part.shops?[0])!=null?RealRegion.Title(part,t):LotTitle(selected);
+                }
                 int icon=ToolIcon((int)t.kind);
                 Icon(icon,x+32,y+32,24,inspect?Palette((int)t.kind):Mint);
                 bool floor=inspect&&CanOpenFloor();
-                Txt(R(x+54,y+15,floor?136:233,34),heading,floor?Clamp(230f/Max(heading.Length,1),12,19):19,White,true);
+                // Long real names take two lines next to the floor plan button.
+                int split=floor&&heading.Length>17?heading.LastIndexOf(' ',Min(heading.Length-1,20)):-1;
+                if(split>0){
+                    Txt(R(x+54,y+13,136,20),heading[..split],14,White,true);
+                    Txt(R(x+54,y+31,136,20),heading[(split+1)..],14,White,true);
+                }else Txt(R(x+54,y+15,floor?136:233,34),heading,floor?Clamp(230f/Max(heading.Length,1),12,19):19,White,true);
                 if(floor&&FloorShortcut(x,y))return;
                 if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
                 Fill(R(x+21,y+61,309,1),Line);
@@ -985,6 +995,9 @@ namespace Haven
                     rosterJobs=t.kind!=Kind.Homes;
                     ReadRoster();
                     Row(rosterJobs?"Worker happiness":"Resident happiness",occupants.Count==0?"—":rosterAverage+"%",MoodColor(rosterAverage));
+                }else if(t.kind==Kind.Road&&t.design!=Catalog.Pedestrian){
+                    int clean=100-sim.Cleaning.Current(selected,localTime);
+                    Row("Cleanliness",clean+"%   ·   "+CleaningTime(selected),clean<40?Gold:Mint);
                 }else if(t.kind!=Kind.Empty)Row("Local mood",t.mood+"%");
                 Rule();
                 if(clicked!=null){
@@ -1006,6 +1019,7 @@ namespace Haven
                         case "Output":LocalView(t.kind==Kind.Power?1:2);break;
                         case "Monthly upkeep":Open(Panel.Budget);break;
                         case "Land value":LocalView(7);break;
+                        case "Cleanliness":WatchSweep(selected);break;
                         case "Traffic":LocalView(8);break;
                         case "Pollution":LocalView(9);break;
                         case "Local mood":LocalView(10);break;

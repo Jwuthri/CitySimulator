@@ -293,6 +293,28 @@ namespace Haven
                         Check(Mathf.Abs(cam.WorldToViewportPoint(focus).y-.5f)<.035f,"terrace framing");
                     }
                 }
+                hudTestClick=new Vector2(254,402);yield return null;yield return null;
+                Check(detailCard&&d.ShopCount>0&&d.Count(48)>0&&d.Count(45)>0&&d.Count(44)>0&&d.Count(45+s.place.id)>0,"detail surveys");
+                Check(d.cover!=null&&d.thermal!=null&&d.sceneDate>20220000,"thermal data");
+                var testStrip=d.Example(48);
+                var axis=(testStrip.q-testStrip.p).normalized;
+                float yaw=Mathf.Atan2(axis.x,axis.z)*Mathf.Rad2Deg;
+                var testPlane=new ParisFlight{knots=135,climb=-700};
+                var fix=testStrip.p-axis*650+Vector3.up*(Mathf.Max(0,testStrip.a-(s.Paris?40:0))+46);
+                var observed=d.Approach(testPlane,fix,ref yaw,Vector2.zero,0);
+                Check(testPlane.runway!=null&&observed==fix,"observed runway position preserved");
+                var estimated=d.Approach(testPlane,fix,ref yaw,Vector2.zero,15);
+                Check(estimated.y<fix.y&&estimated.y>0,"estimated approach");
+                testPlane.climb=1200;
+                var takeoff=Vector3.Lerp(testStrip.p,testStrip.q,.7f)+Vector3.up*(Mathf.Max(0,testStrip.a-(s.Paris?40:0))+4);
+                Check(d.Approach(testPlane,takeoff,ref yaw,Vector2.zero,15).y>takeoff.y,"estimated departure");
+                for(int j=0;j<4;j++){
+                    hudTestClick=j==3?new Vector2(254,402):new Vector2(70+105*j,560);
+                    yield return null;yield return null;
+                    yield return LiveShot("detail"+s.place.id+"-"+j);
+                    Check(j==3?indoorPlan||s.place.id==9:localSite!=null,"detail visit "+j);
+                }
+                Debug.Log($"Detail QA · {s.place.name} · {d.ShopCount} destinations · {d.Count(42)} access · {d.roofs.Count} roofs · {d.fixtures.Count} fixtures · {d.Count(45+s.place.id)} local · {d.Count(48)} runways · scene {d.sceneDate}");
                 d.Update(new DateTimeOffset(2026,1,1,8,15,0,data.local.Offset),s.pulse.atlas);
                 Check(!d.schoolDay&&d.holiday&&d.schoolRush==0,"holiday closure");
                 d.Update(new DateTimeOffset(2026,9,15,s.place.id==11?7:8,25,0,data.local.Offset),s.pulse.atlas);

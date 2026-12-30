@@ -229,10 +229,15 @@ namespace Haven
             if(FreeLot){
                 Txt(R(x+255,y,95,30),corners.Count+" corners",13,AccentInk,true,1);
                 if(PlannerButton(R(x+350,y,90,30),"Undo point",false,"Right-click to undo the last corner"))UndoCorner();
-            }else if(Painting)Txt(R(x+252,y,188,30),"Auto sizing",13,SecondaryInk,false,1);
-            else if(zone&&AutoSize){
-                Txt(R(x+255,y,112,30),"Auto size",13,SecondaryInk,false,1);
-                if(PlannerButton(R(x+371,y,69,30),"Set size",false,"Set a repeating width and depth")){
+            }else if(zone&&(AutoSize||Painting)){
+                float tab=Painting?92:57;
+                if(PlannerButton(R(x+254,y,tab,30),"Small",SmallPlots,"Smaller plots  ·  4 m planning grid")){
+                    largePlots[tool]=false;Preview();
+                }
+                if(PlannerButton(R(x+255+tab,y,tab,30),"Large",!SmallPlots,"Original automatic lot sizes")){
+                    largePlots[tool]=true;Preview();
+                }
+                if(!Painting&&PlannerButton(R(x+371,y,69,30),"Set size",false,"Set a repeating width and depth in metres")){
                     FixMetres(StreetSize(0));Preview();
                 }
             }else if(zone&&MetreSize){

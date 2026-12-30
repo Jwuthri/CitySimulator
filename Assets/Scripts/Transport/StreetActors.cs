@@ -48,7 +48,7 @@ namespace Haven
         public float TaxiPickup,TaxiDispatch;
         public int CollectionDepot,FreightFrom, FreightTo, FreightCases, FreightArrival;
         public bool Collecting;
-        public bool Freight=>FreightCases>0;
+        public bool Freight=>!Collecting&&FreightCases>0;
         public float ResumeMinute;
         public readonly bool AtEntrance=>ResumeMinute>0;
         public int Key, Id, Home, Slot, Style, Model, Line, Load, Tile;

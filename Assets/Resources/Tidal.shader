@@ -15,6 +15,7 @@ SubShader {
         #include "Harbor.cginc"
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; float4 screen:TEXCOORD1; SHADOW_COORDS(2) };
         float _Cinema;
+        float4 _LiveWave,_LiveCurrent;
         float4x4 _MirrorVP;
         v2f vert(appdata_base v){
             v2f o;
@@ -54,11 +55,20 @@ SubShader {
             d=lerp(max(0,d),48,smoothstep(.499,.501,edge));
             float bank=smoothstep(.08,2.7,d);
             float t=_Time.y;
+            float waveStrength=saturate(_LiveWave.z*.58)*smoothstep(2,24,d);
+            if(_LiveWave.w>0){
+                t=_LiveCurrent.w;
+                p-=_LiveCurrent.xy*t*smoothstep(1,18,d)*.3;
+            }
             float2 flow=float2(dot(p,float2(.92,-.392)),dot(p,float2(.392,.92)));
             float footprint=max(length(ddx(p)),length(ddy(p)));
             float fine=1-smoothstep(.14,.86,footprint);
             float mid=1-smoothstep(.62,3.25,footprint);
             float swell=wave(flow*.046+float2(t*.04,t*.025))*2-1;
+            float period=max(1.0,_LiveWave.w);
+            float phase=dot(p,_LiveWave.xy)/max(3,1.56*period*period)-t/period;
+            swell+=waveStrength*sin(6.283185*phase)*(.7+.35*saturate(_LiveCurrent.z));
+            flow+=_LiveWave.xy*t*min(.15,_LiveWave.z*.12);
             // Neighbouring water pixels have similar footprints. Skip whole
             // noise octaves once their analytic filter reaches zero.
             float a=0,b=0,c=0;

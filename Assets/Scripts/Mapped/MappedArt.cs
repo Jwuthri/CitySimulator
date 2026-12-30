@@ -53,7 +53,7 @@ namespace Haven
             Light=C(0xffe8a6,217);
 
         static readonly int[] Facades={
-            0xffe6bf,0xf1cb99,0xffebce,0xe5b587,0xffefd7,0xd69975,0xf4c398,0xebd7bd,
+            0xefe2c8,0xe4d3b4,0xf1e8d4,0xdcc8a6,0xf3ead8,0xd2b994,0xe8d6b6,0xe3dac6,
             0x72cbb5,0xffdda6,0x7fc5e2,0x6887b1,0xf6bb53,0xe47862,0xc6a1d4,0xf3ac99,
             0x9f6151,0xc78763,0xae6a51,0xca9e77,0xd2b18e,0x96594a,0xb9a697,0xc8b095,
             0xb8674c,0xb88360,0x9e5949,0xc79768,0xaf6b50,0xd4ae78,0xd7b1a1,0xc78c68,
@@ -208,6 +208,10 @@ namespace Haven
             if(!station&&world==9&&GeometryRegion?.atlas?.models.TryGetValue(f,out var measuredMesh)==true){
                 measuredMesh.Draw(g,wall,lid);return;
             }
+            // The shader reads the lowest bit of blue as "shops at street level".
+            wall.b&=254;
+            var frontWall=wall;
+            if(f.storefront&&bottom<.3f)frontWall.b|=1;
             bool mansard=style==Paris && roof==Zinc && size>50 && h>10;
             bool pitched=(roof==Zinc || roof==Clay && world!=10) && convex && size>22 && size<860 && h>5;
             if(!station && survey.shape!=0){
@@ -216,12 +220,39 @@ namespace Haven
             }
             // On complex Haussmann blocks the mansard uses the surveyed
             // perimeter. Only shrink convex roofs (keep all courtyards open).
-            bool garden=survey.roof==0 && !station && !pitched && !mansard && size>240 && h>7 && bottom<1 &&
+            var detail=GeometryRegion?.atlas?.life;
+            DistrictLife.Entry record=null;
+            if(!station)detail?.roofs.TryGetValue(f,out record);
+            int shape=(record?.a??0)&7;
+            if(record!=null){
+                if(shape>0){
+                    mansard=shape==4&&h>7;
+                    pitched=shape>1&&convex&&h>4;
+                }
+                int tint=record.name switch{
+                    "slate"=>0x535863,"copper"=>0x639586,"metal" or "zinc"=>0x868f98,
+                    "roof_tiles" or "tiles" or "tile"=>0xb96b51,"concrete"=>0xa8a59e,
+                    "gravel"=>0x878279,"tar_paper"=>0x49494b,_=>0};
+                if(tint!=0)lid=Surface(tint,roof);
+            }
+            bool garden=record==null && survey.roof==0 && !station && !pitched && !mansard && size>240 && h>7 && bottom<1 &&
                         (seed>>22)%100<(world==9?16:world==10?14:world==5?5:11);
             if(garden)lid=Surface((seed&1)==0?0x6f9b56:0x55915e,Lawn);
             float rise=mansard ? Min(h*.22f,3.36f) : pitched ? Min(Min(h*.22f,3.64f),Sqrt(size)*.177f) : 0;
+            if(rise>0&&record!=null&&record.a>=8)
+                rise=Clamp(Tan((record.a>>3)*Deg2Rad)*Sqrt(size)*.32f,.46f,Min(6,h*.38f));
             float eave=top-rise;
-            float inset=style==Paris ? .79f : .36f;
+            float inset=shape==5?.03f:shape==7?.55f:style==Paris ? .79f : .36f;
+            var ridge=record!=null&&record.b>=0?new Vector3(Cos(record.b*Deg2Rad),0,-Sin(record.b*Deg2Rad))
+                :(p[(corner+1)%n]-p[corner]).normalized;
+            Vector3 Upper(Vector3 v){
+                if(shape!=2&&shape!=3&&shape!=6)return At(center+(v-center)*inset,top);
+                var along=ridge*Vector3.Dot(v-center,ridge);
+                var slope=v-center-along;
+                var shift=shape==6?-Right(ridge)*Sqrt(size)*.19f:Vector3.zero;
+                return At(center+along*(shape==3?.54f:.89f)+slope*.075f+shift,top);
+            }
+            if(lod==Close)detail?.Equipment(g,f,top,record);
             bool refine=world==6 && GeometryRegion?.unionSquare==true && lod!=Far &&
                 !pitched && !mansard && !garden && f.parts==null && bottom<.3f && h>=9 && size>110;
             bool exact=lod==Close || (lod==Mid && top>36);
@@ -245,8 +276,9 @@ namespace Haven
                     if((a-b).sqrMagnitude<.0001f) continue;
                     var l=At(a,bottom);var r=At(b,bottom);
                     var u=At(a,eave);var v=At(b,eave);
-                    if(exact && wall.a!=0) Patch(g,l,u,v,r,wall);
-                    else g.Quad(l,u,v,r,wall);
+                    var face=k==0?frontWall:wall;
+                    if(exact && wall.a!=0) Patch(g,l,u,v,r,face);
+                    else g.Quad(l,u,v,r,face);
                     if(k==0 && h>18 && top>(lod==Far ? 66:34) && (u-v).sqrMagnitude>65)
                         TowerFace(g,u,v,h,seed,lod);
                     if(mansard)
@@ -267,8 +299,8 @@ namespace Haven
                     if(refine && k==0 && h<=34 && style==Painted)
                         UnionCornice(g,u,v,h,lod,seed);
                     if(!pitched) continue;
-                    var x=At(center+(a-center)*inset,top);
-                    var y=At(center+(b-center)*inset,top);
+                    var x=Upper(a);
+                    var y=Upper(b);
                     g.Quad(u,x,y,v,lid);
                     g.Tri(At(center,top),y,x,lid);
                 }
@@ -298,7 +330,7 @@ namespace Haven
                 float width=(right-left).magnitude;
                 var along=(right-left)/width;
                 Front(g,At((left+right)*.5f,bottom),along,Right(along),width,
-                    eave-bottom,style,seed,f.storefront,f.apartments);
+                    eave-bottom,style,seed,f.storefront,f.apartments,f.shops);
             }
             if(lod==Mid && h>5 && bottom<.3f && length>7 && (style==Paris || style==Barcelona || seed%3==0))
                 Canopy(g,At((a0+a1)*.5f,bottom),dir,outwards,Min(length*.85f,13),seed);

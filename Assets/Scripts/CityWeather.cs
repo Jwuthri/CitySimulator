@@ -77,6 +77,7 @@ namespace Haven
                 Shader.SetGlobalVector("_Season",new Vector4(spring*climate,summer,freeze,freeze*wet));
             }
             Shader.SetGlobalVector("_ParisWind",wind);
+            Shader.SetGlobalFloat("_SweepSeconds",localTime*3600);
             view.Weather(rain,cloud,wet,autumn,winter,mist,hour);
             if(traffic!=null){traffic.Rain=rain;traffic.Snow=freeze*rain;}
         }
@@ -87,14 +88,15 @@ namespace Haven
         Mesh shower;
         Material drops;
         readonly System.Collections.Generic.List<int> asphalt=new();
-        readonly byte[] condition=new byte[Count*2];
+        readonly byte[] condition=new byte[Count*4];
         bool finishDirty;
         // Average wear of the flats on each lot, and lots behind a scaffold.
         internal static readonly byte[] HomeWear=new byte[Count];
         internal static readonly System.Collections.Generic.HashSet<int> HomeWorks=new();
         // Update projected wear without invalidating the district mesh on birthdays.
         void FinishAge(int id,in Tile tile){
-            int i=id*2+1;
+            if(tile.kind==Kind.Road)return;
+            int i=id*4+1;
             byte age=tile.kind>=Kind.Homes&&tile.level>0&&tile.build==0?
                 (byte)Clamp((tile.kind==Kind.Homes&&!tile.mapped&&HomeWear[id]>0?HomeWear[id]:(tile.age/30)*8)+Min(110,tile.distress),0,255):(byte)0;
             // Refurbished facades start clean. Vacancy and structural damage
@@ -111,16 +113,22 @@ namespace Haven
         void RoadCondition(bool scan){
             if(scan){
                 asphalt.Clear();
-                for(int j=0;j<condition.Length;j+=2)condition[j]=0;
+                for(int j=0;j<condition.Length;j+=4)condition[j]=condition[j+2]=condition[j+3]=0;
                 for(int i=0;i<Count;i++)if(map[i].kind==Kind.Road)asphalt.Add(i);
             }
             bool dirty=scan||finishDirty;finishDirty=false;
             foreach(int id in asphalt){
                 byte value=(byte)(Wear(map[id])*255/100);
-                if(condition[id*2]!=value){condition[id*2]=value;dirty=true;}
+                int k=id*4;
+                var book=staffReports?.Cleaning;
+                int due=book?.Due?[id]??0;
+                byte grit=book?.Dirt?[id]??0;
+                if(condition[k]==value&&condition[k+1]==grit&&condition[k+2]==(byte)due&&condition[k+3]==due>>8)continue;
+                condition[k]=value;condition[k+1]=grit;
+                condition[k+2]=(byte)due;condition[k+3]=(byte)(due>>8);dirty=true;
             }
             if(!dirty)return;
-            if(!roadCondition)roadCondition=new Texture2D(N,N,TextureFormat.RG16,false,true){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+            if(!roadCondition)roadCondition=new Texture2D(N,N,TextureFormat.RGBA32,false,true){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
             roadCondition.LoadRawTextureData(condition);roadCondition.Apply(false);
             Shader.SetGlobalTexture("_RoadWearMap",roadCondition);
         }

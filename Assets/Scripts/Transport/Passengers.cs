@@ -132,11 +132,11 @@ namespace Haven
             return true;
         }
 
-        internal void ScanStreets(StreetCandidatesJob job){
+        internal void ScanStreets(StreetCandidatesJob job,NativeList<int2> candidates,int limit){
             job.tickets=booked.AsArray();
             job.services=services;
             job.calls=calls.AsArray();
-            sim.ScanStreets(job);
+            sim.ScanStreets(job,candidates,limit);
         }
 
         int VehicleBucket(int network,int vehicle)=>

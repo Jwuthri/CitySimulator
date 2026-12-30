@@ -101,11 +101,18 @@ namespace Haven
                 legacy|=!extended;
                 if(extended)ReadActivity(r);
             }
-            foreach(string key in new[]{"StreetLocal","Almanac"}){
+            foreach(string key in new[]{"StreetLocal","Almanac","Access","Fronts","Locale","Runways"}){
                 try{using var r=Open(key,"ACT1",true);ReadActivity(r);}
                 catch(Exception ex){Debug.LogWarning(key+" · "+ex.Message);}
             }
+            try{
+                using var r=Open("Climate","ENV1",true);
+                sceneDate=r.ReadInt32();
+                var c=r.ReadBytes(262144);var h=r.ReadBytes(65536);
+                if(h.Length==65536){cover=c;thermal=h;}
+            }catch(Exception ex){Debug.LogWarning("Climate · "+ex.Message);}
             IndexActivity(region);
+            IndexDetail(region);
             foreach(var road in rules){
                 if(road.way>0)matched++;
                 if(road.limit>0)limitCount++;

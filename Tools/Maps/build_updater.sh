@@ -22,7 +22,7 @@ fi
 "$work/env/bin/python" -m PyInstaller --noconfirm --clean --onefile --name ParisData \
     --distpath "$work/bin" --workpath "$work/obj" --specpath "$work" \
     --add-data "$PWD/Tools/Maps/taxi_zones.json:." --add-data "$PWD/Tools/Maps/toei_stations.json:." --add-data "$tracks:." --add-data "$PWD/Tools/Maps/paris_corridors.json:." \
-    --collect-submodules osmium --collect-all holidays --collect-all rasterio --collect-data pyproj --exclude-module tkinter --exclude-module pytest \
+    --hidden-import pyarrow._s3fs --hidden-import pyarrow._parquet --collect-submodules osmium --collect-all holidays --collect-all rasterio --collect-data pyproj --exclude-module tkinter --exclude-module pytest \
     "$PWD/Tools/Maps/live_update.py"
 "$work/bin/ParisData" --help >/dev/null
 echo "$signature" > "$work/built"

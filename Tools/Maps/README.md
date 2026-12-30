@@ -126,6 +126,18 @@ The first job caches processed grids in `Build/inputs/LiveAtlas/atlas<ID>.npz`. 
 
 The normal Mac build packages [live_pulse.py](live_pulse.py) and the [Toei station lookup](toei_stations.json) with ParisData. The lookup contains public ODPT Toei station identifiers and latitude/longitude inside the map. The helper accepts `<history folder> <installed Regions folder> --pulse <5–11>`. It checks only the selected city's due feeds and keeps working data separate from the normal map and timetable updater. No build is needed to fetch a new observation.
 
+### Street detail in the seven live cities
+
+Read the [player and source guide](../../Assets/Scripts/LiveParis/README.md#street-detail) for layers, editions, licences, limits and refresh intervals. The Mac build packages these modules into ParisData. Players need no Python installation. Background district refresh writes to the city's District cache. Reload the city to pick up new geometry. Marine observations and beach reports update during play.
+
+- [detail_osm.py](detail_osm.py) reads two Overpass extracts and the shared roads and shops responses. Access contains ACT1 classes 42–47 and 49.
+- [detail_places.py](detail_places.py) selects Overture row groups by geographic bounds. Fronts uses class 41. Use the pinned updater requirements including PyArrow. Reads on each Parquet reader are sequential.
+- [detail_local.py](detail_local.py) produces Runways class 48 and Locale classes 50–56 from the seven local sources. NYC polygons store paired eighth-metre coordinates followed by triangle indices.
+- [detail_ground.py](detail_ground.py) writes gzip ENV1 with a little-endian YYYYMMDD integer, 512 × 512 class bytes and 256 × 256 relative thermal bytes. Subtract 128 and divide by 8 to recover °C relative to the scene median. Rows run south to north.
+- [live_pulse.py](live_pulse.py) handles the smaller rolling JSON files. [city_survey.py](city_survey.py) manages the five heavier binaries per city, per-source retry stamps, coverage checks and atomic replacement.
+
+Run `Build/inputs/ParisUpdater/env/bin/python -B Tools/check-live-district.py` after building the Mac player to test all seven seed sets offline. For a visual pass launch `./Tools/mac.sh play --no-build --foreground -liveParisQA -streetLifeQA -liveMapTest 5` and repeat for IDs 6 through 11.
+
 ### District data
 
 [Live cities data guide](../../Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity) covers sources, feature behaviour, gaps and update intervals. In the Mac build, `ParisData <district-cache> <installed-Regions> --district <ID>` checks age and keeps good files after a failed download. This cache is separate from transit, replay and short-lived observations. Use a separate scratch directory when testing. The live helper handles Barcelona reports through `--pulse 10`.

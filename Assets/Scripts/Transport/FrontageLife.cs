@@ -261,7 +261,7 @@ namespace Haven
         }
         void ShopDisplay(int lot,bool office){
             var g=detail;
-            string trade=Lot.TradeName(sim.Tiles[lot],StyleSeed(lot%N,lot/N));
+            string trade=BuildingNames.TradeWord(StyleSeed(lot%N,lot/N));
             int type=office?1:trade switch{
                 "FLORA"=>4,"BOOKS"=>5,"MARKET" or "DELI" or "BAKERY"=>3,
                 "SALON"=>2,_=>0

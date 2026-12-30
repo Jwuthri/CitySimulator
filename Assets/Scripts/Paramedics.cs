@@ -1,12 +1,67 @@
 using UnityEngine;
 using static UnityEngine.Mathf;
 using static Haven.Geo;
+using static Haven.RescueHardware;
 
 namespace Haven
 {
     public sealed partial class Mayor
     {
-        MaterialPropertyBlock medicPose;
+        // Rounded vinyl pads, with a rolled seam between the upper and lower halves.
+        static void Pad(Geo g,Vector3 center,Vector3 f,Vector3 r,float width,float length,float height,Color32 color){
+            float Power(float x)=>Sign(x)*Pow(Abs(x),.38f);
+            Vector3 Surface(int i,int j){
+                float lat=PI*(j/8f-.5f),lon=PI*i/12;
+                return center+Vector3.up*(Power(Sin(lat))*height)
+                    +(r*(Power(Sin(lon))*width)+f*(Power(Cos(lon))*length))*Power(Max(0,Cos(lat)));
+            }
+            for(int i=0;i<24;i++){
+                var a=Surface(i,0);var b=Surface(i+1,0);
+                for(int j=1;j<=8;j++){
+                    var c=Surface(i+1,j);var d=Surface(i,j);
+                    g.Quad(a,b,c,d,color);a=d;b=c;
+                }
+            }
+        }
+
+        // Taper the quilt around the shins. Each strip shares the same
+        // pleated cross section as the two retaining straps.
+        static void Quilt(Geo g,Vector3 bed,Vector3 f,Vector3 right){
+            Vector3 Sew(float a,float t,float offset){
+                float fold=.008f*Sin(21*a+5*t)+.006f*Sin(33*t-3*a);
+                return bed+f*(.164f-t*1.018f)+right*(Sin(a)*(.297f-.048f*t+offset))
+                    +Vector3.up*(.271f+Cos(a)*(.246f-.044f*t+offset+fold));
+            }
+            for(int i=0;i<16;i++){
+                float a=(i-8)*.245f,b=a+.245f;
+                for(int j=0;j<20;j++){
+                    float u=j*.05f,v=u+.05f;
+                    var c=j==0||j==19?C(0x97cada):C(0x4288a2);
+                    g.Quad(Sew(a,u,0),Sew(b,u,0),Sew(b,v,0),Sew(a,v,0),c);
+                }
+                for(int j=0;j<2;j++){
+                    float t=.133f+j*.588f;
+                    g.Quad(Sew(a,t,.009f),Sew(b,t,.009f),Sew(b,t+.068f,.009f),Sew(a,t+.068f,.009f),C(0x152635));
+                }
+            }
+        }
+
+        Vector3 LitterDestination(StreetActor unit,Citizen person,Vector3 apron,Vector3 r,bool bay){
+            var destination=sim.Geometry.Doorstep(unit.VisitLot,sim.Frontage(unit.VisitLot));
+            if(!bay&&wallet.civic.rescue.Today(wallet.Day)&&person.Id==wallet.civic.rescue.resident)
+                RescuePoints(person.Home,out _,out _,out _,out destination);
+            else{
+                destination.y=.142f;
+                if((destination-apron).sqrMagnitude<9)destination=apron+r*5.3f;
+                if(bay){
+                    var entrance=Footprint.At(unit.VisitLot,tiles[unit.VisitLot]).Center-r*4.6f;
+                    entrance.y=destination.y;
+                    if(Vector3.Dot(entrance-destination,r)>0)destination=entrance;
+                }
+            }
+            return destination;
+        }
+
         void Paramedics(Geo g,StreetActor unit,Citizen person,float minute){
             var v=person.Visit;
             bool bay=minute>=v.AtBay;
@@ -21,41 +76,37 @@ namespace Haven
             float doors=Phase(t,5,6.3f)*(1-Phase(t,12,13)+Phase(13-left,0,1.4f));
             doors=Clamp01(doors)*(1-Phase(6-left,0,1.3f));
             if(bay)doors=Phase(t,5,6.3f)*(1-Phase(t,14,16));
-            if(doors>0)g.Box(rear+up*1.51f,new Vector3(1.76f,1.56f,.07f),dark,yaw);
+            if(doors>0){
+                g.Box(rear+up*1.308f,new Vector3(1.545f,1.526f,.048f),C(0x0e151e),yaw);
+                g.Box(rear+up*.924f-f*.039f,new Vector3(1.509f,.078f,.117f),C(0x8f9ead),yaw);
+            }
             for(int s=-1;s<=1;s+=2){
                 if(cab>0){
-                    var hinge=unit.Position+f*2.33f+r*(s*.975f);
+                    var hinge=unit.Position+f*1.769f+r*(s*.88f);
                     float swing=-s*70*cab;
-                    var door=hinge-Quaternion.AngleAxis(swing,up)*f*.63f;
-                    g.Box(door+up*.956f,new Vector3(.075f,.81f,1.24f),white,yaw+swing);
-                    g.Box(door+up*1.098f,new Vector3(.086f,.19f,1.25f),orange,yaw+swing);
-                    g.Box(door+up*1.66f,new Vector3(.061f,.594f,1.24f),C(0x284358),yaw+swing);
+                    var door=hinge-Quaternion.AngleAxis(swing,up)*f*.472f;
+                    CabDoor(g,door,yaw+swing,false);
+                    g.Box(unit.Position+f*1.246f+r*(s*.878f)+up*1.126f,new Vector3(.024f,1.2f,.876f),dark,yaw);
                 }
                 if(doors>0){
-                    var hinge=rear+r*(.89f*s);
+                    var hinge=rear+r*(.782f*s);
                     float swing=-s*106*doors;
-                    var door=hinge-Quaternion.AngleAxis(swing,up)*r*(s*.435f);
-                    g.Box(door+up*1.51f,new Vector3(.87f,1.55f,.052f),white,yaw+swing);
-                    g.Box(door+up*1.86f,new Vector3(.69f,.61f,.065f),dark,yaw+swing);
-                    g.Box(door+up*1.11f,new Vector3(.87f,.21f,.064f),orange,yaw+swing);
+                    var wide=Quaternion.AngleAxis(swing,up)*r*s;
+                    var door=hinge-wide*.39f;
+                    g.Box(door+up*1.298f,new Vector3(.779f,1.526f,.067f),white,yaw+swing);
+                    g.Box(door+up*1.627f,new Vector3(.666f,.64f,.071f),dark,yaw+swing);
+                    g.Box(door+up*1.627f,new Vector3(.594f,.571f,.074f),C(0x465766),yaw+swing);
+                    g.Box(door+up*.897f,new Vector3(.779f,.418f,.072f),orange,yaw+swing);
+                    for(int j=-1;j<=1;j+=2)
+                        g.Box(door+wide*(j*.195f)+up*(.897f+j*.104f),new Vector3(.39f,.208f,.076f),C(0xefff53),yaw+swing);
+                    g.Box(door-wide*.244f+up*1.213f,new Vector3(.174f,.054f,.109f),dark,yaw+swing);
                 }
             }
 
             // Both bearers share the litter transform. Its legs fold only
             // after the front rollers have reached the loading rail.
             var apron=rear-f*1.52f;
-            var destination=sim.Geometry.Doorstep(unit.VisitLot,sim.Frontage(unit.VisitLot));
-            if(!bay&&wallet.civic.rescue.Today(wallet.Day)&&person.Id==wallet.civic.rescue.resident)
-                RescuePoints(person.Home,out _,out _,out _,out destination);
-            else{
-                destination.y=.142f;
-                if((destination-apron).sqrMagnitude<9)destination=apron+r*5.3f;
-                if(bay){
-                    var entrance=Footprint.At(unit.VisitLot,tiles[unit.VisitLot]).Center-r*4.6f;
-                    entrance.y=destination.y;
-                    if(Vector3.Dot(entrance-destination,r)>0)destination=entrance;
-                }
-            }
+            var destination=LitterDestination(unit,person,apron,r,bay);
             float depart=bay?0:Phase(36-left,0,22);
             float approach=Phase(t,12,bay?54:32);
             float reach=approach-depart;
@@ -66,29 +117,30 @@ namespace Haven
             bool loaded=bay||t>=35;
             float bedHeight=Lerp(.972f,.81f,deploy)-.48f*reach*(1-lift);
             var bed=cart+up*bedHeight;
-            int patientStyle=StreetActor.Look(person);
             if(!bay&&!loaded)Casualty(g,destination+up*(.342f*lift),f,person);
             if(deploy>0&&left>0){
                 var alloy=C(0xa9bfc8);var yellow=C(0xf4b933);
-                g.Box(bed,new Vector3(.688f,.108f,2.03f),yellow,yaw);
-                g.Box(bed+up*.094f,new Vector3(.63f,.103f,1.964f),C(0xe9f5f7),yaw);
-                g.Box(bed+up*.174f+f*.727f,new Vector3(.47f,.089f,.368f),C(0xc2dce5),yaw);
+                Pad(g,bed,f,r,.345f,1.016f,.047f,yellow);
+                Pad(g,bed+up*.091f,f,r,.316f,.983f,.068f,C(0xe9f5f7));
+                Pad(g,bed+up*.169f+f*.727f,f,r,.226f,.208f,.08f,C(0xc2dce5));
                 for(int s=-1;s<=1;s+=2){
                     var side=bed+r*(s*.326f);
-                    g.Beam(side-f*1.164f,side+f*1.164f,.055f,alloy);
-                    g.Beam(side+up*.26f-f*.44f,side+up*.26f+f*.44f,.047f,yellow);
+                    Tube(g,side-f*1.164f,side+f*1.164f,.025f,alloy);
+                    Tube(g,side+up*.26f-f*.44f,side+up*.26f+f*.44f,.023f,yellow);
                     for(int j=-1;j<=1;j+=2){
                         var joint=side+f*(j*.437f);
-                        g.Beam(joint,joint+up*.26f,.043f,alloy);
-                        var wheel=side+f*(j*.715f)-up*((bedHeight-.109f)*deploy);
-                        g.Beam(side-f*(j*.589f),wheel,.047f,yellow);
-                        g.Box(wheel,new Vector3(.073f,.163f,.151f),C(0x1a2634),yaw);
+                        Tube(g,joint,joint+up*.26f,.021f,alloy);
+                        Tube(g,side+f*(j*.97f),side+f*(j*1.158f),.029f,dark);
+                        var wheel=side+f*(j*.715f)-up*((bedHeight-.089f)*deploy);
+                        Tube(g,side-f*(j*.589f),wheel,.024f,yellow);
+                        Tube(g,wheel-r*.027f,wheel+r*.027f,.085f,C(0x16202c),16);
+                        Tube(g,wheel-r*.031f,wheel+r*.031f,.047f,alloy);
+                        Tube(g,wheel-r*.039f,wheel+r*.039f,.024f,dark);
                     }
                 }
                 if(loaded){
                     Casualty(g,bed+up*.153f,f,person);
-                    g.Box(bed+up*.35f-f*.361f,new Vector3(.528f,.271f,1.02f),C(0x69b5c4),yaw);
-                    g.Box(bed+up*.486f-f*.324f,new Vector3(.538f,.035f,.105f),dark,yaw);
+                    Quilt(g,bed,f,r);
                 }
             }
             // During the scheduled on-site interval the pair work alongside
@@ -130,47 +182,16 @@ namespace Haven
                 float stride=Sin((move+3*s)*7.7f)*Max(Sin(PI*round),Max(Sin(PI*reach),Sin(PI*carry)));
                 float kneel=reach*(1-lift)+tend*(.11f+.09f*Sin(t*1.45f+s));
                 var grip=Vector3.Lerp(bed+f*(s*1.09f),bed+up*(.38f+.046f*Sin(t*2.4f))+f*(s*.326f),tend);
-                // Use the textured responder on foot. Keep the two-hand
-                // contact solver while kneeling and lifting the stretcher.
-                if(carry<.01f&&step>.99f&&face.sqrMagnitude>.9f&&
-                   (cam.transform.position-pose).sqrMagnitude<44*44){
-                    var crew=view.streetLibrary[84];
-                    int frame=round>.01f&&round<.99f?FloorToInt(Repeat(move*42+s*12,48)):-1;
-                    medicPose??=new MaterialPropertyBlock();
-                    medicPose.SetVector("_Stride",StreetModels.OnShift(StreetModels.Stride(frame),person.Id,84));
-                    Graphics.DrawMesh(crew.near,Matrix4x4.TRS(pose,Quaternion.LookRotation(face),Vector3.one),
-                        crew.material,0,cam,0,medicPose);
-                }else Medic(g,pose,face,stride,kneel,grip,carry,patientStyle+s);
-            }
-        }
-
-        static void Medic(Geo g,Vector3 feet,Vector3 f,float stride,float crouch,Vector3 grip,float carry,int style){
-            var up=Vector3.up;var r=Vector3.Cross(up,f);
-            float yaw=Heading(f);
-            var navy=C(0x163748);var coat=C(0x00a29a);var band=C(0xe8f4ae,40);
-            var gloves=C(0x6adefa);var black=C(0x13202a);
-            var hip=feet+up*(.855f-.394f*crouch+.04f*Abs(stride));
-            var chest=hip+up*.31f+f*(.044f+.165f*crouch);
-            g.Box(chest,new Vector3(.462f,.607f,.316f),coat,yaw);
-            g.Box(chest-up*.238f,new Vector3(.474f,.092f,.331f),navy,yaw);
-            g.Box(chest+up*.015f,new Vector3(.474f,.066f,.326f),band,yaw);
-            g.Box(chest+up*.183f-f*.162f,new Vector3(.19f,.055f,.013f),C(0xffffff),yaw);
-            g.Box(chest+up*.183f-f*.162f,new Vector3(.055f,.19f,.013f),C(0xffffff),yaw);
-            var head=chest+up*.478f;
-            PatientHead(g,head,style&7,yaw);
-            g.Box(head+f*.132f-up*.047f,new Vector3(.23f,.116f,.034f),C(0xc7edf0),yaw);
-            for(int s=-1;s<=1;s+=2){
-                var boot=feet+r*(s*.154f)+f*(s*.31f*stride)+up*(.084f+Max(0,s*stride)*.13f);
-                var knee=(hip+boot)*.5f+f*(.108f+.261f*crouch)+r*(s*.095f);
-                g.Box(boot,new Vector3(.175f,.177f,.318f),black,yaw);
-                g.Beam(hip+r*(s*.11f),knee,.18f,navy);g.Beam(knee,boot,.16f,navy);
-                g.Beam(Vector3.Lerp(knee,boot,.52f),Vector3.Lerp(knee,boot,.692f),.175f,band);
-                var shoulder=chest+up*.192f+r*(s*.235f);
-                var handle=Vector3.ClampMagnitude(grip+r*(s*.261f)-shoulder,.673f);
-                var hand=shoulder+Vector3.Lerp(-up*.54f-f*(s*stride*.25f),handle,carry);
-                var elbow=(shoulder+hand)*.5f+f*.065f-up*.093f;
-                g.Beam(shoulder,elbow,.148f,coat);g.Beam(elbow,hand,.114f,navy);
-                g.Box(hand,Vector3.one*.132f,gloves,yaw);
+                var side=Vector3.Cross(up,face);
+                var handle=Vector3.Lerp(cart+r*(s*.325f)+up*bedHeight,grip,Phase(reach,0,.54f));
+                handle=Vector3.Lerp(handle,grip,tend);
+                Vector3 Hand(int j){
+                    var spacing=Vector3.Lerp(f*(j*.205f),r*(j*.306f*(Vector3.Dot(side,r)<0?-1:1)),Phase(reach,0,.54f));
+                    var rest=pose+up*.856f+side*(j*.284f)-face*(j*stride*.251f);
+                    return Vector3.Lerp(rest,handle+spacing,carry);
+                }
+                Responder(g,false,pose,face,stride,.033f+.374f*kneel,4+32*kneel,
+                    Hand(-1),Hand(1),partner:s<0);
             }
         }
     }

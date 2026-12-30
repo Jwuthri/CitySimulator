@@ -116,7 +116,7 @@ namespace Haven
                 if(traveling)return false;
                 if(place.Count==1&&place[0]=="home"){if(lot!=c.Home)return false;}
                 else if(place.Count==1&&place[0]=="work"){if(lot!=c.Work||!c.Working((int)(hour*60)))return false;}
-                else if(!Lot(lot,Mayor.SearchTitle(lot,tiles[lot]),tiles[lot].kind.ToString(),true))return false;
+                else if(!Lot(lot,Mayor.SearchTitle(lot,tiles[lot]),BuildingNames.Category(tiles[lot]),true))return false;
             }
             switch(activity){
                 case "eating":return CityPlaces.Dining(c,hour,tiles)||!traveling&&lot==c.Home&&c.Activity(hour).StartsWith("Having ",StringComparison.Ordinal);

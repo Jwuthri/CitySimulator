@@ -20,7 +20,7 @@ namespace Haven
                    (uint)t.from>=line.stops.Length||(uint)t.to>=line.stops.Length||t.from==t.to||
                    !(0<=t.start&&t.start<t.queue&&t.queue<t.doors&&t.doors<t.enter&&t.enter<t.aboard&&
                      t.aboard<t.arrive&&t.arrive<t.exit&&t.exit<t.clear&&(t.more?t.clear==t.finish:t.clear<t.finish)&&t.finish<=1440)){
-                    Debug.LogError($"Invalid booking in {city}, ticket {k}, resident {t.id}");
+                    Debug.LogError($"Invalid booking in {city}, ticket {k}, resident {t.id} line {t.network} run {t.run} back {t.back} seat {t.seat} times {t.start}/{t.queue}/{t.doors}/{t.enter}/{t.aboard}/{t.arrive}/{t.exit}/{t.clear}/{t.finish}");
                     return false;
                 }
                 if(t.second!=(t.leg>0)||t.leg>=RideSpan.Limit){

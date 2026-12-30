@@ -266,3 +266,24 @@ Holidays contributors (MIT) · https://github.com/vacanza/holidays
 GBIF.org occurrence API and contributing publishers, aggregated species counts for January, April, July and October · https://www.gbif.org/terms
 Cloud layers, solar radiation and gusts by Open-Meteo · https://open-meteo.com/ · CC BY 4.0 · hosted free API for non-commercial use
 https://creativecommons.org/licenses/by/4.0/
+
+Live city street detail
+Access · adapted from © OpenStreetMap contributors, ODbL 1.0 · https://www.openstreetmap.org/copyright
+Fronts · selected, projected and shortened place names and classifications
+© Overture Maps Foundation · https://docs.overturemaps.org/attribution/#places
+Meta, Microsoft, PinMeTo, Krick, RenderSEO, DAC, BrightQuery, Birdeye, Uberall and OpenTravel Alliance · CDLA Permissive 2.0 https://cdla.dev/permissive-2-0/
+Foursquare Labs, Inc. Copyright 2024. All rights reserved. Apache 2.0 · https://opensource.foursquare.com/places-notice-txt/
+AllThePlaces · CC0 1.0 · https://creativecommons.org/publicdomain/zero/1.0/
+Climate · contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium · CC BY 4.0 · https://doi.org/10.5281/zenodo.7254221
+Landsat Collection 2 surface temperature courtesy of the US Geological Survey, projected and converted to relative values via Microsoft Planetary Computer.
+Runways · adapted from OurAirports public domain releases · https://ourairports.com/data/
+Marine data via Open-Meteo · https://open-meteo.com/en/docs/marine-weather-api
+Météo-France MFWAM and SMOC generated using E.U. Copernicus Marine Service Information, ECMWF, NOAA NCEP and DWD. CC BY 4.0. Hosted free tier for non-commercial use.
+Local extracts, clipped, reprojected and simplified
+Ville de Paris · Éclairage public · https://opendata.paris.fr/explore/dataset/eclairage-public/
+San Francisco Public Works · Street Tree List · https://data.sfgov.org/d/tkzw-k3nq
+City of New York · NYC Planimetric Database, Sidewalk · https://data.cityofnewyork.us/d/52n9-sdep
+Greater London Authority · Cultural Infrastructure Map · https://data.london.gov.uk/dataset/cultural-infrastructure-data-2025-and-2026-2rj5o
+MLIT Japan · Tokyo Station indoor maps processed via https://github.com/shiwaku/mlit-tokyo-indoor-3dmap-on-maplibre
+Generalitat de Catalunya · beach status · https://analisi.transparenciacatalunya.cat/d/4baz-cjv2
+Dubai Land Department projects via DataDubai · https://github.com/datadubai/dubai-real-estate-dld

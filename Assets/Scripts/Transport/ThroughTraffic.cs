@@ -327,7 +327,6 @@ namespace Haven
                 // through trip. Only the body and wheel contact points change.
                 uint body=Geo.Hash((uint)key+1941u)%32;
                 if(a.Model<6&&body<4)a.Special=(byte)(1+body%2);
-                if(a.Model>=6&&body<3)a.Special=3;
                 if(a.Model>=6){trip.cruise*=.61f;a.Speed=trip.cruise*.7f;}
                 m.Start(network,trip.points,trip.meters,a,start);
                 // Do not materialize on the wrong side of a stop line.

@@ -15,6 +15,8 @@ namespace Haven
         // Percent limits on sitting tenants' increases, and months of notice.
         public int rentCap,notice;
         public int firstBuyerAid,renovationGrant,developerAid,affordableShare,publicHomes;
+        // Plans that wait for the player: 0 none, 1 large ones, 2 all.
+        public int holdPlans;
         public bool rightToBuy;
     }
     public sealed partial class CityState {
@@ -161,7 +163,10 @@ namespace Haven
             // Builders start fewer homes when credit is dear or flats sit empty.
             int empty=m.Units>0?100*Max(0,m.Units-m.Households)/m.Units:0;
             int appetite=100-(State.HousingRate-Loan.Legacy)/4+Clamp(m.Change*4,-25,25)-Max(0,empty-12)*2+
-                Policy.developerAid*3-Policy.affordableShare/2-Max(0,Policy.transferTax)*2;
+                Policy.developerAid*3-Policy.affordableShare/2-Max(0,Policy.transferTax)*2-
+                // Refused plans make builders look elsewhere for a while.
+                (int)(60L*State.HousingDoubt/Max(400,State.HousingDecided));
+            State.HousingDecided=State.HousingDecided*3/4;State.HousingDoubt=State.HousingDoubt*3/4;
             State.HousingAppetite=Clamp(appetite,20,170);
         }
         internal int Appetite=>State.HousingAppetite>0?State.HousingAppetite:100;

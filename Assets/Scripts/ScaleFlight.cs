@@ -56,17 +56,35 @@ namespace Haven
                 sales[g]+=r.Today.Revenue;bills[g]+=r.GoodsBill;costs[g]+=r.DailyCosts;
             }
             int waiting=0,patients=0,visits=0,carry=0,delayed=0;
+            int overdue=0,routine=0,urgent=0,critical=0,unstaffed=0,maxWait=0;
+            var backlog=new System.Collections.Generic.Dictionary<int,int>();
             for(int i=0;i<living;i++){
                 var c=residents[i];
                 if(c.ClinicAddress>0){
                     visits++;
                     if(c.Visit.Call<0)carry++;
-                    if(c.Visit.Start==Visit.Pending)delayed++;
+                    if(c.Visit.Start==Visit.Pending){
+                        delayed++;
+                        if(c.Visit.Call<0){
+                            if(c.Visit.Call<=-1440)overdue++;
+                            maxWait=Math.Max(maxWait,-c.Visit.Call);
+                            if(c.Visit.Emergency)critical++;
+                            else if(c.Visit.Priority==Acuity.Urgent)urgent++;
+                            else routine++;
+                            if(Tiles[c.ClinicLot].jobs==0)unstaffed++;
+                            backlog.TryGetValue(c.ClinicLot,out int size);
+                            backlog[c.ClinicLot]=size+1;
+                        }
+                    }
                 }
                 if(!c.SeekingWork)continue;
                 if(c.Career.SearchDay>State.Day)waiting++;
                 else if(c.ClinicAddress>0)patients++;
             }
+            int worst=-1,worstSize=0;
+            foreach(var pair in backlog)if(pair.Value>worstSize){worst=pair.Key;worstSize=pair.Value;}
+            Debug.Log($"Care day={State.Day} routine={routine} urgent={urgent} critical={critical} overdue={overdue} oldestMin={maxWait} unstaffed={unstaffed} clinics={backlog.Count} worst={worst} size={worstSize} staff={(worst>=0?Tiles[worst].jobs:0)}");
+            Debug.Log($"Finances day={State.Day} treasury={State.Money} reserve={State.Reserve} debt={State.Debt} rent={Market.AverageRent} price={Market.AveragePrice} income={Market.AverageIncome} savings={Market.AverageSavings} equity={Market.AverageEquity} burdened={Market.Burdened} households={Market.Households} homeless={Market.Homeless}");
             var market=Stats.Groups;
             Debug.Log($"Market day={State.Day} groups={market.Count} residents={market.People} low={market.Residents.x} middle={market.Residents.y} high={market.Residents.z} spending={market.Spending}%");
             Debug.Log($"Economy day={State.Day} pop={Stats.Population} employed={Stats.Employed} jobless={Stats.seekingToday} jobs={Stats.Jobs} homes={homes} unserved={unserved} mood={moodSum/(double)Math.Max(1,homes):F1} stress={stressSum/(double)Math.Max(1,homes):F1} moodGap={lowMood} stressGap={pressure} firms={open} losses={loss} shut={closed} frozen={State.frozenJobs} orders={State.economy.Orders} searchWait={waiting} clinic={patients} visits={visits} carry={carry} pending={delayed}");
@@ -210,8 +228,12 @@ namespace Haven
                 var second=Stamp();
                 if(second.day!=first.day+1)throw new InvalidOperationException("Autosave overlap");
                 timer.Restart();
-                if(!Save())throw new InvalidOperationException("Manual save");
-                Debug.Log($"Scale manual save ms={timer.ElapsedMilliseconds}");
+                if(!Save(false,true)||saveCapture==null)throw new InvalidOperationException("Streamed manual save");
+                long foreground=timer.ElapsedMilliseconds;
+                while(midnightPending||saveTask!=null&&!saveTask.IsCompleted)yield return null;
+                FinishSave();
+                if(lastAutomatic)throw new InvalidOperationException("Manual slot marked automatic");
+                Debug.Log($"Scale manual save main={foreground} ms total={timer.ElapsedMilliseconds} ms");
                 Begin(false,Crossbay());rate=0;
                 yield return null;
                 if(sim.Stats.Population==second.pop)throw new InvalidOperationException("City switch");
@@ -308,10 +330,26 @@ namespace Haven
                     string trace=MidnightProbe.End();
                     double duration=(Time.realtimeSinceStartupAsDouble-since)*1000;
                     elapsed+=duration;max=Math.Max(max,peak);over+=slow;
-                    Debug.Log($"Night day={wallet.Day} peak={peak:F1} over={slow} frames={replayedFrames-visible} total={duration:F1} pop={sim.Stats.Population} jobs={sim.Stats.Employed} cash={wallet.Money} tickets={passengers.Count}"+trace);
+                    Debug.Log($"Night day={wallet.Day} peak={peak:F1} over={slow} frames={replayedFrames-visible} total={duration:F1} pop={sim.Stats.Population} jobs={sim.Stats.Employed} cash={wallet.Money} tickets={passengers.Count} missed={passengers.Unassigned}"+trace);
                     if(wallet.Day!=begin+1||cityHours!=2||midnightRequested||streamedDays-priorDays!=i+1||wallet.Insolvent)
                         throw new InvalidOperationException("Midnight clock or solvency failure");
-                    if(wallet.Day<=5||wallet.Day%5==0||wallet.Day==31)sim.AuditGrowth();
+                    if(wallet.Day<=5||wallet.Day%(days>365?30:5)==0||wallet.Day==31||i==days-1){
+                        sim.AuditGrowth();
+                        for(int k=0;k<passengers.lines.Length;k++){
+                            var line=passengers.lines[k];
+                            if(line==null)continue;
+                            int missed=passengers.unassignedLine[k];
+                            if(missed==0&&wallet.Day!=1)continue;
+                            int outbound=0,returning=0,connections=0;
+                            for(int t=0;t<passengers.Count;t++){
+                                var trip=passengers.Get(t);
+                                if(trip.network!=k||trip.seat>=0)continue;
+                                if(trip.back)returning++;else outbound++;
+                                if(trip.more||trip.second)connections++;
+                            }
+                            Debug.Log($"Capacity day={wallet.Day} line={k} fleet={line.fleet} seats={line.seats} missed={missed} outbound={outbound} return={returning} transfer={connections}");
+                        }
+                    }
                     if(wallet.Day%30==0){
                         CheckMonthlyRolls();
                         if(wallet.charter.Running&&wallet.charter.stamp!=wallet.Day)throw new InvalidOperationException("Skipped review");

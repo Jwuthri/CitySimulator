@@ -236,25 +236,8 @@ namespace Haven
             Lettering(V(x,y,z),Local(face,1,0,0),Local(face,0,0,1),word,pixel);
         }
         void Lettering(Vector3 origin,Vector3 along,Vector3 normal,string word,float pixel){
-            var up=Vector3.up*pixel;
-            for(int i=0;i<word.Length;i++)
-            {
-                int glyph=SignGlyph(word[i]);
-                for(int row=0;row<5;row++)
-                {
-                    int bits=(glyph>>(3*row))&7;
-                    for(int j=0;j<3;j++)
-                    {
-                        if((bits&(4>>j))==0)continue;
-                        int left=j;
-                        while(j<2&&(bits&(2>>j))!=0)j++;
-                        float u=4*(i-(word.Length-1)*.5f)+(left+j)*.5f-1;
-                        var advance=along*((j-left+1)*pixel);
-                        var p=origin+normal*.01f+along*(u*pixel)+up*(row-2.5f)-advance*.5f;
-                        g.Quad(p,p+up,p+up+advance,p+advance,Light);
-                    }
-                }
-            }
+            float width=(word.Length*4-1)*pixel;
+            MappedArt.Letters(g,word,origin-along*(width*.5f)-Vector3.up*(pixel*2.5f)+normal*.01f,along,normal,width,pixel*5,Light);
         }
     }
 }

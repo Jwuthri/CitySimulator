@@ -17,19 +17,26 @@ namespace Haven
         }
         // Clinic shifts have dedicated counters. For all other employers use
         // the same people, contracts and absences as the staff roster.
-        int onShiftRevision=-1,onShiftMinute=-1;
-        readonly Dictionary<int,int> presentByLot=new();
+        // Only civic sites are asked about, so index those once per revision.
+        int onShiftRevision=-1;
+        readonly Dictionary<int,List<Vector2Int>> civicShifts=new();
+        readonly bool[] civicLots=new bool[Grid.Count];
         internal int PresentAt(int id,int minute){
             if(Tiles[id].kind==Kind.Clinic)return Report(id).Crew.OnDuty(minute);
-            if(onShiftRevision!=Revision||onShiftMinute!=minute){
-                onShiftRevision=Revision;onShiftMinute=minute;presentByLot.Clear();
-                for(int i=0;i<living;i++){
-                    var c=residents[i];
-                    if(c.Work<0||c.Absent||c.StartMinute>minute||minute>=c.EndMinute)continue;
-                    presentByLot[c.Work]=presentByLot.GetValueOrDefault(c.Work)+1;
+            if(onShiftRevision!=Revision){
+                onShiftRevision=Revision;civicShifts.Clear();
+                Array.Clear(civicLots,0,civicLots.Length);
+                for(int j=0;j<BuildingCount;j++)civicLots[BuildingId(j)]=Catalog.StaffLimited(Tiles[BuildingId(j)].kind);
+                foreach(ref var c in residents.AsSpan().Slice(0,living)){
+                    if((uint)c.Work>=(uint)civicLots.Length||!civicLots[c.Work]||c.Absent)continue;
+                    if(!civicShifts.TryGetValue(c.Work,out var crew))civicShifts[c.Work]=crew=new();
+                    crew.Add(new Vector2Int(c.StartMinute,c.EndMinute));
                 }
             }
-            return presentByLot.GetValueOrDefault(id);
+            int present=0;
+            if(civicShifts.TryGetValue(id,out var shifts))
+                foreach(var s in shifts)if(s.x<=minute&&minute<s.y)present++;
+            return present;
         }
         internal bool StaffedStation(int id,int minute){
             var t=Tiles[id];

@@ -7,6 +7,8 @@ namespace Haven
         public Vector3[] points;
         public int[] triangles,rings;
         public string name;
+        // Real businesses at street level, ordered along the frontage.
+        internal string[] shops;
         // Bounds include rooftop equipment, awnings and projected balconies.
         public Bounds pickBounds;
         public MapFeature[] parts;

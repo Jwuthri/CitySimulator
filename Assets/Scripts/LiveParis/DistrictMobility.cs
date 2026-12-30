@@ -127,7 +127,7 @@ namespace Haven
                     uint key=Geo.Hash((uint)(e*83+j));
                     if(Geo.Hash(key+(uint)(slot/2))%1000>chance*1000)continue;
                     var p=graph.Origin(e)+dir*(6.5f+j*6)+MappedStreets.Right(dir)*(graph.side*(s.half-1));
-                    if(NoParking(k,p))continue;
+                    if(bays.Contains(MappedStreets.TileAt(p))||NoParking(k,p))continue;
                     p.y=s.y+.01f;
                     parked.Add(Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one));
                 }

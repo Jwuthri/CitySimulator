@@ -26,7 +26,7 @@ namespace Haven
             return heat!=null&&(uint)zone<heat.Length?heat[zone]:0;
         }
 
-        int HomeScore(long key,MemberTrip[] party,int children,int monthly,Household next,int id,
+        int HomeScore(long key,ReadOnlySpan<MemberTrip> party,int children,int monthly,Household next,int id,
             out int minutes,out bool school){
             var home=DoorOf(key);
             int total=0,workers=0,longest=0;
@@ -65,20 +65,22 @@ namespace Haven
         // Prequalify real tenants once per census. The sale and the buyer's
         // financing are rechecked against the exact property before closing.
         readonly List<int> buyers=new();
-        readonly Dictionary<int,List<int>> nearbyBuyers=new();
+        List<int>[] nearbyBuyers=Array.Empty<List<int>>();
         int buyerVersion=-1;
         void BuyerPool(){
             if(buyerVersion==Edition)return;
-            buyers.Clear();nearbyBuyers.Clear();
-            void Consider(Household h){
+            buyers.Clear();
+            if(nearbyBuyers.Length!=Zones)nearbyBuyers=new List<int>[Zones];
+            foreach(var pool in nearbyBuyers)pool?.Clear();
+            void Consider(in Household h,long address){
                 if(h.Owner||h.Homeless||h.Arrears>0||h.Savings<2350||h.NetIncome<=h.Essentials+h.Transport)return;
                 if(h.Lead<=0)return;
                 buyers.Add(h.Lead);
-                int zone=MarketZone(Residence(h.Lead));
-                if(!nearbyBuyers.TryGetValue(zone,out var local))nearbyBuyers[zone]=local=new List<int>();
-                local.Add(h.Lead);
+                (nearbyBuyers[MarketZone(address)]??=new List<int>()).Add(h.Lead);
             }
-            for(int i=0;i<Households;i++)Consider(At(i));
+            var core=Core;
+            for(int i=0;i<core.Length;i++)Consider(core[i],-1L-core[i].Home);
+            for(int i=core.Length;i<Households;i++)Consider(At(i),AddressOf(i));
             buyerVersion=Edition;
         }
         void HoldParty(MoveChoice m,MoveRound round,bool add){

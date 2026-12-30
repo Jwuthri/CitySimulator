@@ -110,7 +110,7 @@ namespace Haven
                 PhotoFacade.Facing(f,f.frontage,out var mid,out var normal);
                 street=map.NearbyStreet(mid+normal*5);
             }else street=f!=null?map.NearbyStreet(f.pickBounds.center):map.Street(selected);
-            return street==null?"Mapped parcel   /   "+city:"Near "+street;
+            return KindName(t.kind)+(street==null?"   ·   "+city:" near "+street);
         }
 
         struct Caption {

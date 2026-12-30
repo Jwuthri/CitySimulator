@@ -65,14 +65,13 @@ namespace Haven
         internal static readonly Color32[] Masonry={C(0xe1d5bf),C(0xab7058),C(0xbbb9aa),C(0xd6b88f),C(0x95897f),C(0xd6dbd6)};
         internal static readonly Color32[] Joinery={C(0x28534e),C(0x824a39),C(0x354252),C(0x746049),C(0x476873)};
         static readonly Color32[] RoofDecks={C(0x686969),C(0x8e8980),C(0x697d78)};
-        static readonly string[] StreetSigns={"CAFE","MARKET","BOOKS","BAKERY","DELI","FLORA","BEAN","BENTO","PIZZA","PASTA","TEA","SALON"};
         static readonly Color32[] FasciaPaint={C(0x185556),C(0x903e34),C(0x2d425b),C(0x465939),C(0x704050),C(0x83512c)};
         string TradeName(Tile t)=>TradeName(t,seed);
         internal static string TradeName(Tile t,int addressSeed)=>t.kind switch{
             Kind.Clinic=>"CLINIC",Kind.School=>"SCHOOL",Kind.Police=>"POLICE",Kind.Waste=>"DEPOT",
             Kind.Industry=>"INDUSTRY",Kind.Offices=>"OFFICE",
-            Kind.Shops when !Catalog.Office(t)=>StreetSigns[Hash(addressSeed,853)%StreetSigns.Length],
-            Kind.Homes when Catalog.Mixed(t)=>StreetSigns[Hash(addressSeed,853)%StreetSigns.Length],
+            Kind.Shops when t.design==3=>"HOTEL",
+            Kind.Shops or Kind.Homes when BuildingNames.Retail(t)=>BuildingNames.Sign(BuildingNames.Shop(addressSeed)),
             Kind.Parking=>"DEPOT",Kind.Fire=>"FIRE",Kind.Power=>"POWER",Kind.Water=>"WATER",
             _=>"OFFICE"
         };
@@ -194,7 +193,7 @@ namespace Haven
             Panel(o,0,0,head-.045f,1.024f,door*.76f,.045f,Light);
             if(!office&&!home){
                 B(0,head+.45f,front-.16f,4.24f,.61f,.32f,frame);
-                string trade=restaurant?"CAFE":StreetSigns[Pick(853,StreetSigns.Length)];
+                string trade=restaurant?"CAFE":BuildingNames.TradeWord(seed);
                 StoreSign(0,head+.45f,front-.329f,trade,.092f);
                 if(width>5.4f&&ground==Facade.Auto){
                     float display=(width+door)*.25f;

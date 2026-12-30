@@ -17,6 +17,11 @@ namespace Haven
 
         public bool PlayerContract;
         public int LayoffDay,FormerJob;
+        // Day of the last search that found no post worth the trip, plus one.
+        // Negative when nothing was open and others changed jobs afterwards.
+        public int Looked;
+        // Search once a day. A reload or an edit does not repeat a failed search.
+        internal bool Searching(int day,bool advance)=>day>=SearchDay&&(advance||math.abs(Looked)!=day+1);
 
         internal void EndContract(){
             PlayerContract=false;

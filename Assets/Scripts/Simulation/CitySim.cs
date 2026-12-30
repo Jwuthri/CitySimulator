@@ -564,6 +564,7 @@ namespace Haven
             operating.PopulationChange = State.PopulationChange;
             CheckLodging(advance);
             if(!advance&&State.civic.fireDay>0)CountLosses(ref State.civic);
+            PublishCleaning(day,advance);
             Revision++;
         }
 

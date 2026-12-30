@@ -34,6 +34,8 @@ Shader "Haven/AtlasGeometry"
             #include "../../../Resources/Ground.cginc"
             #endif
 
+            sampler2D _LiveHeat;
+            float _LiveWarm;
             struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float lot:TEXCOORD1; };
             struct v2f
             {
@@ -43,6 +45,7 @@ Shader "Haven/AtlasGeometry"
                 SHADOW_COORDS(2)
                 float3 tag:TEXCOORD3;
                 float lot:TEXCOORD4;
+                float2 wallMetres:TEXCOORD5;
                 half4 tint:COLOR;
             };
             v2f vert(app v)
@@ -51,8 +54,16 @@ Shader "Haven/AtlasGeometry"
                 o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
                 o.lot=v.lot;
                 o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
-            o.radiance=liveLights(o.wp);
+                o.radiance=liveLights(o.wp);
+                if(_LiveWarm>0){
+                    float hot=saturate((tex2Dlod(_LiveHeat,float4((o.wp.xz+8)/8192,0,0)).r-.50)*4);
+                    o.pos.x+=hot*_LiveWarm*smoothstep(85,310,o.pos.w)*sin(o.wp.y*.9+_Time.y*3.3)*o.pos.w*.00035;
+                }
                 o.norm=UnityObjectToWorldNormal(v.normal);
+                // Project once at full precision. A quantised interpolated
+                // normal multiplied by kilometre coordinates can skip bays.
+                float3 axis=UnityObjectToWorldNormal(v.normal);
+                o.wallMetres=float2(dot(o.wp.xz,float2(-axis.z,axis.x)),o.wp.y);
                 float payload=floor(v.color.a*255+.5);
                 float code=floor(payload*.25);
                 float uv=payload-code*4;
@@ -79,14 +90,65 @@ Shader "Haven/AtlasGeometry"
                 return saturate((radius-abs(distanceFromCenter))/max(.0001,pixelWidth)+.5);
             }
 
-            void facade(float3 wp,half3 n,float2 uv,float style,
+            // Glazed bays between stone piers, with a stall riser, transom and a
+            // painted timber front for each business. Every measure is in metres.
+            half3 shopfront(float3 wp,half3 n,float2 meters,float2 raw,half3 stone,float key,
+                            out half glazing,out half glow)
+            {
+                const float width=3.4;
+                float bay=meters.x/width,unit=floor(bay*.5);
+                float x=(frac(bay)-.5)*width,y=meters.y;
+                float trade=salt(float2(unit,key));
+                bool entry=frac(bay*.5)<.5;
+                half3 timber=trade<.15?half3(.12,.24,.20):trade<.30?half3(.14,.19,.28):trade<.43?half3(.33,.13,.14):
+                    trade<.57?half3(.15,.155,.165):trade<.70?half3(.40,.29,.18):trade<.82?half3(.20,.31,.33):
+                    trade<.91?half3(.71,.66,.55):half3(.45,.23,.15);
+                timber*=1.18;
+                half crisp=1-smoothstep(.16,.62,max(raw.x,raw.y));
+                half leaf=entry?rule(x,.56,raw.x):0;
+                half display=rule(x,1.45,raw.x)*rule(y-1.56,1.0,raw.y);
+                half opening=max(display,leaf*rule(y-1.33,1.23,raw.y));
+                half frame=rule(y-2.18,.035,raw.y);
+                frame=max(frame,entry?rule(abs(x)-.56,.045,raw.x):rule(x,.03,raw.x));
+                frame=max(frame,leaf*rule(y-.98,.03,raw.y));
+                half pane=opening*(1-frame*crisp);
+                half3 glass=half3(.17,.23,.25);
+                half light=.3;
+                #ifdef URBAN_SURFACES
+                if(opening>.01 && crisp>.05)
+                    glass=urbanPane(glass,half3(x/2.9+.5,(y-.1)/2.46,8.02+trade*.47),wp,n,light);
+                #endif
+                // Sunk panels on the stall riser and a shadow below the fascia.
+                half panel=rule(abs(abs(x)-.98)-.3,.022,raw.x)*rule(y-.3,.17,raw.y);
+                half3 paint=timber*(1-.24*panel*crisp);
+                paint=lerp(paint,timber*1.22,rule(y-2.94,.25,raw.y)*.8);
+                half party=rule(abs(frac(bay*.5+.5)-.5)*2*width,.2,raw.x);
+                paint=lerp(paint,stone,party);
+                pane*=1-party;
+                // Shops keep their lights on by day.
+                paint=lerp(paint,glass*1.5+half3(.05,.036,.018),pane);
+                paint*=1-.34*rule(y-2.6,.075,raw.y)*crisp;
+                paint=lerp(paint,stone*1.05,rule(y-3.26,.07,raw.y));
+                glazing=pane;
+                glow=pane*(.24+.5*light);
+                return paint;
+            }
+
+            void facade(float3 wp,half3 n,float2 meters,float2 uv,float style,
                         inout half3 paint,out half glazing,out half glow)
             {
-                float2 meters=float2(dot(wp.xz,float2(-n.z,n.x)),wp.y);
+                // Derivatives only filter edges. Rounding a ratio of screen
+                // derivatives per pixel used to alternate window counts on
+                // one face when the estimated width was near a half bay.
                 float2 raw=fwidth(meters);
+                // Close walls carry 0..1 across the face. Recover its size in
+                // metres to dress the corners and the top of the wall.
                 float2 coverage=fwidth(uv);
-                // Near walls carry exact 0..1 coordinates. Fit a whole number
-                // of bays between their corners without passing extra UV data.
+                float2 face=coverage.y>.0000001 ? raw/max(coverage,.0000001) : 0;
+                // The lowest bit of blue marks a wall with shops at street level.
+                float blue=floor(paint.b*255+.5);
+                bool shops=frac(blue*.5)>.25;
+                blue=floor(blue*.5)*2;
                 float2 pitch=float2(2.78,3.12);
                 float2 aperture=float2(.272,.301);
                 half3 lining=half3(.94,.882,.775);
@@ -101,13 +163,11 @@ Shader "Haven/AtlasGeometry"
                 else if(style==10) { pitch=float2(3.21,3.75); aperture=float2(.321,.342); }
                 else { pitch=float2(3.11,5.59); aperture=float2(.401,.157); }
                 // A material family shares its bay rhythm around corners.
-                float scheme=floor(salt(floor(paint.rb*255+.5)+style)*5);
+                float scheme=floor(salt(float2(floor(paint.r*255+.5),blue)+style)*5);
                 pitch.x*=scheme==0?.79:scheme==1?1.21:scheme==2?.91:1;
                 aperture.x=min(.436,aperture.x*(scheme==1?1.18:scheme==3?.83:1));
-                float2 cells=clamp(floor(raw/max(coverage,.000001)/pitch+.5),1,1024);
-                float2 hasUV=step(.000001,coverage);
-                float2 coord=lerp(meters/pitch,uv*cells,hasUV);
-                float2 pixel=max(lerp(raw/pitch,coverage*cells,hasUV),.0001);
+                float2 coord=meters/pitch;
+                float2 pixel=max(raw/pitch,.0001);
                 float2 st=frac(coord)-.5;
                 float room=salt(floor(coord)+floor(n.xz*59.38)+floor(paint.rg*153));
                 half fine=1-smoothstep(.38,1.42,min(max(pixel.x,pixel.y),pixel.y*1.4));
@@ -120,15 +180,18 @@ Shader "Haven/AtlasGeometry"
                 half mullion=rule(st.x,.014,pixel.x);
                 half head=rule(st.y-.202,.013,pixel.y);
                 half sill=rule(st.y+aperture.y+.028,.036,pixel.y);
+                float key=floor(paint.g*153)+floor(n.x*59.38)*3+floor(n.z*59.38)*7;
                 half3 glass=lerp(half3(.104,.204,.258),half3(.36,.508,.54),room);
                 if(style==8)glass=paint*lerp(.66,1.065,room);
+                half3 stone=paint;
                 #ifdef URBAN_SURFACES
                 // Keep surveyed bay widths and each city's wall palette.
                 if(style!=8 && style!=2){
                     bool brickStyle=(style==3 || style==4 || style==11);
                     half3 finish=urbanFinish(paint,wp,n,brickStyle?5:6);
                     if(brickStyle)finish*=paint*half3(1.42,1.98,2.19);
-                    paint=lerp(paint,finish,.70h);
+                    // Dressed stone stays clean and pale. Brick keeps its full texture.
+                    paint=lerp(paint,finish,brickStyle?.70h:.34h);
                 }
                 if(pane>.01 && fine>.1){
                     half light=0;
@@ -169,7 +232,19 @@ Shader "Haven/AtlasGeometry"
                         lining=half3(.61,.68,.707);
                         glass=lerp(glass,lerp(half3(.16,.315,.368),masonry*.69,.31),.64);
                     }
+                    stone=masonry;
+                    // Persiennes folded back against the wall.
+                    half shutters=style==6 ? step(.3,variant) : style==1 ? step(.72,variant) : style==2 ? step(.8,variant) : 0;
                     paint=lerp(masonry,lining,saturate(surround-pane+sill*wx)*fine);
+                    if(shutters>0){
+                        half3 enamel=variant<.5?half3(.25,.36,.31):variant<.78?half3(.43,.33,.25):half3(.66,.68,.66);
+                        half fold=rule(abs(st.x)-aperture.x-.07,.054,pixel.x)*rule(st.y,aperture.y+.012,pixel.y);
+                        half louvre=rule(frac(meters.y*9)-.5,.2,raw.y*9)*(1-smoothstep(.02,.07,raw.y));
+                        paint=lerp(paint,enamel*(1-.3*louvre),fold*fine);
+                    }
+                    // Openings sit back from the wall. Sills throw a shadow.
+                    glass*=1-.46*fine*saturate(rule(st.y-aperture.y+.035,.035,pixel.y)+rule(st.x+aperture.x-.022,.022,pixel.x));
+                    paint*=1-.2*fine*wx*rule(st.y+aperture.y+.098,.03,pixel.y);
                     half divided=(style==8 || style==9) ? 0 : saturate(mullion+.78*head);
                     glazing=lerp(cover,pane*(1-divided),fine);
                     paint=lerp(paint,glass,glazing);
@@ -177,7 +252,9 @@ Shader "Haven/AtlasGeometry"
                     paint=lerp(paint,lining,ledge*.69);
                     if(style==1 || style==5 || style==6 || style==7)
                     {
-                        half projecting=style==1 ? step(.5,frac(floor(coord.y)*.5)) : 1;
+                        // Continuous balconies follow the second and fifth floors in Paris.
+                        float storey=floor(coord.y);
+                        half projecting=style==1 ? (storey==2 || storey==5) : storey>0;
                         half rail=rule(st.y+.188,.021,pixel.y);
                         half picket=rule(frac(st.x*10)-.5,.06,pixel.x*10)*rule(st.y+.28,.094,pixel.y);
                         half3 enamel=(style==5 || style==7) ? lining : half3(.16,.23,.26);
@@ -214,15 +291,43 @@ Shader "Haven/AtlasGeometry"
                 half solid=fine*(1-glazing);
                 paint*=1-solid*(scheme==1 || scheme==3 ? .38*reveal : .21*pairBand);
                 paint=lerp(paint,scheme==2?half3(.22,.259,.26):lining,accent*solid*.53);
-                // Painted shop fascias and the slightly recessed lower floor
-                // continue around street corners beyond the near mesh.
-                float street=1-smoothstep(2.86,3.14,wp.y);
-                half3 sign=variant<.26 ? half3(.084,.35,.323) : variant<.48 ?
-                           half3(.76,.201,.129) : variant<.68 ? half3(.163,.279,.385) : half3(.91,.558,.153);
-                half fascia=rule(wp.y-2.65,.32,raw.y);
-                paint=lerp(paint,sign,street*saturate(.77*(1-glazing)+fascia));
-                glow+=street*glazing*.35;
-                paint*=lerp(.78,1,saturate(wp.y*.14));
+                // Dressed stone at the corners and below the roof line.
+                half wall=1-saturate(glazing*2);
+                if(style!=8 && face.y>6.5){
+                    float drop=(1-uv.y)*face.y;
+                    half close=1-smoothstep(.12,.5,raw.y);
+                    paint=lerp(paint,lining,.62*rule(drop-.3,.3,raw.y)*(1-glazing));
+                    paint*=1-.27*close*wall*rule(drop-.7,.1,raw.y);
+                    half dentil=rule(frac(meters.x*2.4)-.5,.24,raw.x*2.4)*rule(drop-.5,.09,raw.y);
+                    paint*=1-.22*close*dentil*(style==1 || style==4 || style==3 || style==10);
+                    if((style==1 || style==3 || style==4 || style==10) && variant<.62 && face.x>7){
+                        float side=min(uv.x,1-uv.x)*face.x;
+                        float course=meters.y/.46;
+                        half block=rule(side,frac(floor(course)*.5)>.25?.62:.4,raw.x);
+                        half gap=rule(frac(course)-.5,.45,raw.y/.46);
+                        paint=lerp(paint,lining*lerp(.8,1,gap),block*wall*close*.72);
+                    }
+                }
+                // Street level continues around corners beyond the near mesh.
+                if(meters.y<3.5){
+                    half street=rule(meters.y,3.32,raw.y);
+                    if(shops){
+                        half pane2,light;
+                        half3 front=shopfront(wp,n,meters,raw,stone,key+blue,pane2,light);
+                        paint=lerp(paint,front,street);
+                        glazing=lerp(glazing,pane2,street);
+                        glow=lerp(glow,light,street);
+                    }else if(style!=8){
+                        // Channelled stone base, plinth and string course.
+                        half close=1-smoothstep(.05,.24,raw.y);
+                        half3 base=lerp(stone,lining,.24)*.93;
+                        half joint=rule(frac(meters.y/.44)-.5,.045,raw.y/.44);
+                        paint=lerp(paint,base*(1-.3*joint*close),street*wall*.8);
+                        paint*=1-.27*wall*rule(meters.y,.48,raw.y);
+                        paint=lerp(paint,lining,.7*wall*rule(meters.y-3.24,.08,raw.y));
+                    }
+                }
+                paint*=lerp(.86,1,saturate(wp.y*.14));
                 half aerial=saturate(wp.y*.0028);
                 paint=lerp(paint,half3(.72,.862,.925),aerial*.063);
             }
@@ -338,7 +443,7 @@ Shader "Haven/AtlasGeometry"
                     glazing=code==27?.66h:0;
                     glow=glazing*(.11+.78*step(.56,salt(floor(i.wp.xz*.26)+floor(i.wp.y*.33))));
                 }
-                else if(code>=1 && code<=11) facade(i.wp,n,i.tag.xy,code,paint,glazing,glow);
+                else if(code>=1 && code<=11) facade(i.wp,n,i.wallMetres,i.tag.xy,code,paint,glazing,glow);
                 else if(code>=12 && code<=16) paint=roof(i.wp,paint,code);
                 else if(code==23)
                 {
@@ -378,7 +483,7 @@ Shader "Haven/AtlasGeometry"
                     float2 wall=float2(dot(i.wp.xz,float2(-n.z,n.x)),i.wp.y);
                     half streak=tex2D(_Aggregate,wall*float2(.21,.026)).g;
                     half rain=saturate((streak-.41h)*3);
-                    if(code!=8)mineralWall(paint,n,i.wp,(code==3||code==4||code==11)?1:0,1-saturate(glazing*2));
+                    if(code!=8)mineralWall(paint,n,i.wp,(code==3||code==4||code==11)?1:0,.5h*(1-saturate(glazing*2)));
                     paint*=1-.13h*rain-.18h*(1-smoothstep(.12,1.55,i.wp.y));
                 }
                 if(code==22 || (code>=17 && code<=20))
@@ -407,7 +512,7 @@ Shader "Haven/AtlasGeometry"
                     half rim=1-saturate(dot(v,n));
                     half band=smoothstep(-.53,.69,reflected.y+saturate(i.wp.y*.006)*.48);
                     half3 skyTint=lerp(half3(.14,.28,.39),half3(.812,.923,.987),band);
-                    color=lerp(color,skyTint,glazing*(.071+.172*rim*rim+.101*band)*(1-_Night));
+                    color=lerp(color,skyTint,glazing*((code<=11?.15:.071)+.172*rim*rim+.101*band)*(1-_Night));
                     half sheen=pow(saturate(dot(reflected,_WorldSpaceLightPos0.xyz)),36);
                     color+=half3(1,.89,.66)*sheen*glazing*.39*shadow*(1-_Night);
                 }
@@ -418,7 +523,7 @@ Shader "Haven/AtlasGeometry"
                 if(code>=17 && code<=20)
                     color+=half3(.43,.218,.062)*(_Night+_Dusk*.25)*(.47+.44*cos((i.wp.x+i.wp.z)*.23));
                 #ifdef URBAN_SURFACES
-                if((code==22 || (code>=17 && code<=20)) && n.y>.7)color=rainedStreet(color,i.wp,n,code==22?3:2);
+                if((code==22 || (code>=17 && code<=20)) && n.y>.7)color=rainedStreet(color,i.wp,n,code==22?3:1);
                 #endif
                 color=planningLot(coastalGrade(color),i.wp,i.lot);
                 return half4(haze(color,i.wp),1);

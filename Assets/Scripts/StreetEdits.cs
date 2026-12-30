@@ -7,7 +7,7 @@ namespace Haven {
         bool fittingGap;
         int[] savedGround;
         int[] GroundMarks(Tile t){
-            var original=reviewSites[rowIndex]?.DistrictModel(tiles,rowBase).wings.site??default;
+            var original=reviewSites[rowIndex]==null?default:RefitTitle(reviewSites[rowIndex],rowIndex).wings.site;
             var marks=new System.Collections.Generic.List<int>();
             var grid=t.wings.site;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
@@ -82,15 +82,14 @@ namespace Haven {
                        ParcelConflict(tiles,ParcelBook.For(tiles),p)!=null){ok=false;break;}
                     for(int k=0;k<reviewSites.Count;k++)if((k<first||k>b)&&p.Overlaps(reviewSites[k]))ok=false;
                     foreach(int id in p.cells)if(metro.Overhead(id)||rail.Overhead(id)||tiles[id].metroStop)ok=false;
-                    p.Assign(old.address);var t=p.DistrictModel(tiles,rowBase);
-                    if(PolicyIssue(p.address,p,t,p.street,p.fit.yaw)!=null||
-                       new ParkingLot(p.address,t,p.street,p.fit.yaw,p,entranceOnly:true).fromStreet==null)ok=false;
+                    p.Assign(old.address);
+                    if(BoundaryIssue(p,RefitTitle(p,first+j))!=null)ok=false;
                     replacements[j]=p;
                 }
                 if(!ok)continue;
                 RememberStreet();heldGaps.RemoveAt(index);
                 for(int j=0;j<count;j++){
-                    var p=replacements[j];var t=p.DistrictModel(tiles,rowBase);t.style=reviewTiles[first+j].style;
+                    var p=replacements[j];var t=RefitTitle(p,first+j);
                     reviewSites[first+j]=p;reviewTiles[first+j]=t;
                 }
                 break;
@@ -167,7 +166,8 @@ namespace Haven {
         }
         bool ShareTerrace(){
             int i=rowIndex;
-            if(gridReview||rowBase.kind!=Kind.Homes||!seamUnlocked)return false;
+            var source=reviewTiles[i];
+            if(gridReview||source.kind!=Kind.Homes||!seamUnlocked)return false;
             var a=reviewSites[i];
             if(!a.RectangleShape||a.FrontMetres>16||FixedTitle(i))return false;
             var b=i+1<reviewSites.Count?reviewSites[i+1]:null;
@@ -180,6 +180,9 @@ namespace Haven {
             }else{
                 if(b==null||!b.RectangleShape||b.FrontMetres>16||a.ring[1]!=b.ring[0]||a.ring[2]!=b.ring[3]||
                     FixedTitle(i+1))return false;
+                var otherPlan=reviewTiles[i+1];
+                if(otherPlan.kind!=source.kind||otherPlan.design!=source.design||!otherPlan.rules.Equals(source.rules)||
+                    !otherPlan.district.Equals(source.district)||!otherPlan.style.Equals(source.style))return false;
                 ring[1]=b.ring[1];ring[2]=b.ring[2];
             }
             var joint=new CurveParcel{free=true,streetLot=true,ring=ring};
@@ -188,7 +191,7 @@ namespace Haven {
             foreach(var other in reviewSites)if(other!=a&&(gap>=0||other!=b)&&joint.Overlaps(other))return false;
             foreach(int id in joint.cells)if(metro.Overhead(id)||rail.Overhead(id)||tiles[id].metroStop)return false;
             joint.Assign(a.address);
-            var t=joint.DistrictModel(tiles,rowBase);t.blockForm=4;t.style=reviewTiles[i].style;
+            var t=RefitTitle(joint,i);t.blockForm=4;
             if(t.rules.parking!=0||joint.Envelope(t)==null||PolicyIssue(a.address,joint,t,joint.street,joint.fit.yaw)!=null||
                 new ParkingLot(a.address,t,joint.street,joint.fit.yaw,joint,entranceOnly:true).fromStreet==null)return false;
             RememberStreet();
