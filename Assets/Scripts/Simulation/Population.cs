@@ -317,7 +317,7 @@ namespace Haven
             flows=MidnightProbe.Lap(flows,"roadFlows");
             var social = MatchNeighbors(day, advance, population, matching, outings, out var estates);
             social=MidnightProbe.Lap(social,"social");
-            var accounts = finance.Schedule(JobHandle.CombineDependencies(outings,estates));
+            var accounts = finance.Schedule(marketTotals,Book.closed,Book.arrived,JobHandle.CombineDependencies(outings,estates));
             accounts=MidnightProbe.Lap(accounts,"finance");
             var summary = new TravelSummaryJob {
                 People=residents, Results=stats, Boardings=queue, Roads=roads, Counters=counts, Riders=pendingAssignments,
@@ -346,10 +346,10 @@ namespace Haven
             // Chain this work into the day job so there is no render-thread census scan.
             if(population>0)ledger=new DutyJob{
                 festival=State.compact.Active&&State.compact.holiday==day,
-                people=residents,homes=finance.Next,market=finance.Totals,sites=sites,map=map,
+                people=residents,homes=finance.Next,market=marketTotals,sites=sites,map=map,
                 buildings=buildings,count=buildingCount,size=size,population=population,
                 relatives=families.Relatives,totals=stats
-            }.Schedule(ledger);
+            }.Plan(ledger);
             ledger=MidnightProbe.Lap(ledger,"duty");
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Advanced=advance, Settle=finance.Settle, InitializeHistory=initializeHistory };

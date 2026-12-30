@@ -8,8 +8,9 @@ namespace Haven
     // Accounts use the same sorted addresses and stable slots as EmploymentJob.
     // A pair of native buffers lets the merge retain capital across migration
     // without a dictionary lookup or an allocation for every household.
-    [BurstCompile(CompileSynchronously = true)]
-    internal struct HousingJob : IJob
+    // Each building is billed by itself: count its households, give every
+    // building its place in the new ledger, settle them all, then add up.
+    internal struct HousingJob
     {
         [ReadOnly] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
@@ -17,13 +18,9 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Active, Stops;
         [ReadOnly] public NativeArray<ulong> RailAccess;
         [ReadOnly] public NativeArray<Household> Previous;
-        public NativeArray<Household> Next;
+        [NativeDisableParallelForRestriction] public NativeArray<Household> Next;
         [ReadOnly] public NativeHashSet<long> Promised;
-        // Accounts that end today. Their homes, loans and deposits still exist.
-        public NativeList<Household> Closed;
-        public NativeList<int> Arrived;
-        [WriteOnly] public NativeArray<MarketReport> Totals;
-        public NativeArray<PropertyQuote> Properties;
+        [NativeDisableParallelForRestriction] public NativeArray<PropertyQuote> Properties;
         public int Count, PreviousCount, Demand, Vacancy;
         public TaxBands Rates;
         public bool Settle, HousingAid, Edit, Restored, Pass;
@@ -42,124 +39,226 @@ namespace Haven
 
         internal static int UnitSize(int home,Tile tile)=>tile.design==1 ? math.max(4,3+tile.level) : 2+(home%5<3?1:0);
 
-        public void Execute()
+        // One building's part of the report. Prior is its first old account,
+        // Start its first new one.
+        internal struct Bill
         {
-            MarketReport report = default;
-            int cursor = 0;
-            var taken=new NativeArray<ulong>(Flat.Room/64,Allocator.Temp);
-            long price = 0, prior = 0, rent = 0, gross = 0, balance = 0;
-            long savings = 0, equity = 0, burden = 0, possibleAid = 0;
-            if(Edit && !Restored)
-                for (int i=0; i<Map.Length; i++)
-                    if (Map[i].kind != Kind.Homes && Properties[i].Anchor!=0) Properties[i]=default;
+            public MarketReport Report;
+            public int Prior, Start, Arrived;
+            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid;
+        }
 
-            for(int j=0;j<Count;j++)
+        // Accounts that end today go to closed. Their homes, loans and
+        // deposits still exist.
+        internal JobHandle Schedule(NativeArray<MarketReport> totals,NativeList<Household> closed,NativeList<int> arrived,JobHandle after)
+        {
+            var bills=new NativeArray<Bill>(Count,Allocator.Persistent);
+            var kept=new NativeArray<byte>(PreviousCount,Allocator.Persistent);
+            after=new CountHouseholds{Rule=this,Bills=bills}.Schedule(Count,32,after);
+            after=new PlaceHouseholds{Rule=this,Bills=bills}.Schedule(after);
+            after=new BillHouseholds{Rule=this,Bills=bills,Kept=kept}.Schedule(Count,16,after);
+            after=new SumHouseholds{Rule=this,Bills=bills,Kept=kept,Totals=totals,Closed=closed,Arrived=arrived}.Schedule(after);
+            return JobHandle.CombineDependencies(bills.Dispose(after),kept.Dispose(after));
+        }
+
+        // How many people the next household holds. A cursor inside this
+        // building's old accounts moves by one with every household.
+        int Size(int home,int cursor,int first,int slots,int people)
+        {
+            int size=cursor<PreviousCount&&Previous[cursor].Home==home&&Previous[cursor].FirstSlot==first?
+                Previous[cursor].FixedMembers:0;
+            return math.min(size>0?size:slots,people-first);
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct CountHouseholds : IJobParallelFor
+        {
+            [ReadOnly] public HousingJob Rule;
+            public NativeArray<Bill> Bills;
+            public void Execute(int j)
             {
-                int home=Active[j];
-                var tile=Map[home];
-                if(tile.kind!=Kind.Homes)continue;
-                var q=Properties[home];
-                // A larger house site can hold multiple households. Enlarging
-                // the site must not merge existing accounts into a single family.
-                int slots=UnitSize(home,tile);
-                int form=tile.design*8+tile.income;
-                if(Edit || Settle || q.Anchor<=0 || q.Form!=form)
-                    Revalue(home,tile,form,ref q);
-                var open=tile.build==0 && tile.level>0;
-                var estimate=tile;
-                if(tile.level<=0)estimate.level=1;
-                // A surveyed building can house more people than its procedural
-                // counterpart. Include those occupied units in the price index.
-                int capacity=math.max(Catalog.Capacity(estimate),tile.people);
-                q.Units=(capacity+slots-1)/slots;
-                q.Start=report.Households;
-                q.ExtraUnits=q.Stress=q.Households=q.Displaced=0;
-                if(!open)
+                int home=Rule.Active[j];
+                var tile=Rule.Map[home];
+                Bill bill=default;
+                if(tile.kind==Kind.Homes&&tile.build==0&&tile.level>0)
                 {
-                    Properties[home]=q;
-                    continue;
-                }
-                if(q.Gentrifying)report.GentrifyingLots++;
-                report.Units+=q.Units;
-                price+=(long)q.Price*q.Units;
-                prior+=(long)q.Prior*q.Units;
-                rent+=(long)q.Rent*q.Units;
-                int at=Sites[home].Start;
-                while(cursor<PreviousCount && Previous[cursor].Home<home)Closed.Add(Previous[cursor++]);
-                for(int first=0,n; first<tile.people; first+=n)
-                {
-                    int fixedSize=cursor<PreviousCount&&Previous[cursor].Home==home&&Previous[cursor].FirstSlot==first?
-                        Previous[cursor].FixedMembers:0;
-                    n=math.min(fixedSize>0?fixedSize:slots,tile.people-first);
-                    var h=new Household {
-                        Home=home, FirstSlot=first, Members=n, Price=q.Price, Rent=q.Rent,
-                        Lead=People[at+first].Id, Second=n>1?People[at+first+1].Id:0
-                    };
-                    // A household can outlive its original first member. Require
-                    // continuity of a second occupant before passing on the deed.
-                    bool retained=false;
-                    if(cursor<PreviousCount && Previous[cursor].Home==home)
+                    int from=0,to=Rule.PreviousCount;
+                    while(from<to)
                     {
-                        var account=Previous[cursor++];
-                        if(account.FirstSlot==first && (account.Lead==h.Lead || h.Second>0 && h.Second==account.Second))
-                        {
-                            Retain(ref h,account);
-                            retained=true;
-                        }
-                        else Closed.Add(account);
+                        int mid=(from+to)/2;
+                        if(Rule.Previous[mid].Home<home)from=mid+1;else to=mid;
                     }
-                    if(!retained){h.Event=HousingEvent.Arrived;Arrived.Add(report.Households);}
-                    Next[report.Households++]=h;
-                    q.Households++;
+                    bill.Prior=from;
+                    int slots=UnitSize(home,tile);
+                    for(int first=0;first<tile.people;bill.Report.Households++)
+                    {
+                        first+=Rule.Size(home,from,first,slots,tile.people);
+                        if(from<Rule.PreviousCount&&Rule.Previous[from].Home==home)from++;
+                    }
                 }
-                Flat.Assign(Next.AsSpan().Slice(q.Start,q.Households),q.Units,-1L-home,taken.AsSpan(),Promised);
-                for(int u=q.Start;u<q.Start+q.Households;u++)
-                {
-                    var h=Next[u];
-                    int first=h.FirstSlot,n=h.Members;
-                    bool retained=h.Event!=HousingEvent.Arrived;
-                    // A new earner joining the household isn't a raise for prior members.
-                    uint members=2166136261u;
-                    for(int k=0;k<n;k++)members=unchecked((members^(uint)People[at+first+k].Id)*16777619u);
-                    if(h.Trend.members!=members)h.Trend=new EarningsHistory{members=members};
-                    int adults=Budget(at+first,ref h);
-                    int aid=PriceAccount(-1L-home,tile,adults,ref h,q,retained);
-                    if(Settle)h.Trend.Settle(h.Earnings,h.Savings);
-                    if(h.Insecure)report.Insecure++;
-                    if(h.Homeless){report.Homeless++;q.Displaced++;}
-                    if(h.AgreedRent>0&&h.AgreedRent<q.Rent)report.Negotiated++;
-                    possibleAid+=aid;
-                    if(aid>0) report.Assisted++;
-                    if(h.Burden>30)report.Burdened++;
-                    if(h.Owner)report.Owners++;
-                    gross+=h.Income;
-                    balance+=h.Balance;
-                    savings+=h.Savings;
-                    equity+=h.Equity;
-                    burden+=h.Burden;
-                    q.Stress+=h.Stress;
-                    q.ExtraUnits+=h.ExtraUnits;
-                    Next[u]=h;
-                }
-                // CivicLedger combines this with the health/work component
-                // after all readers of the day's routines finish.
-                q.Stress/=math.max(1,q.Households);
-                Properties[home]=q;
+                Bills[j]=bill;
             }
-            while(cursor<PreviousCount)Closed.Add(Previous[cursor++]);
-            int units=math.max(1,report.Units),occupied=math.max(1,report.Households);
-            report.Renters=report.Households-report.Owners-report.Homeless;
-            report.AveragePrice=(int)(price/units);
-            report.AverageRent=(int)(rent/units);
-            report.Change=PercentChange(price,prior);
-            report.AverageIncome=(int)(gross/occupied);
-            report.AverageSavings=(int)(savings/occupied);
-            report.AverageBalance=(int)(balance/occupied);
-            report.AverageEquity=(int)(equity/math.max(1,report.Owners));
-            report.AverageBurden=(int)(burden/occupied);
-            report.AidCost=(int)((possibleAid+249)/250);
-            report.AidPaid=HousingAid?report.AidCost:0;
-            Totals[0]=report;
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct PlaceHouseholds : IJob
+        {
+            public HousingJob Rule;
+            public NativeArray<Bill> Bills;
+            public void Execute()
+            {
+                int start=0;
+                for(int j=0;j<Bills.Length;j++)
+                {
+                    var bill=Bills[j];
+                    bill.Start=start;start+=bill.Report.Households;
+                    Bills[j]=bill;
+                }
+                if(Rule.Edit && !Rule.Restored)
+                    for (int i=0; i<Rule.Map.Length; i++)
+                        if (Rule.Map[i].kind != Kind.Homes && Rule.Properties[i].Anchor!=0) Rule.Properties[i]=default;
+            }
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct BillHouseholds : IJobParallelFor
+        {
+            public HousingJob Rule;
+            public NativeArray<Bill> Bills;
+            [NativeDisableParallelForRestriction] public NativeArray<byte> Kept;
+            public void Execute(int j){var bill=Bills[j];Rule.BillBuilding(Rule.Active[j],ref bill,Kept);Bills[j]=bill;}
+        }
+
+        void BillBuilding(int home,ref Bill bill,NativeArray<byte> kept)
+        {
+            var tile=Map[home];
+            if(tile.kind!=Kind.Homes)return;
+            var q=Properties[home];
+            // A larger house site can hold multiple households. Enlarging
+            // the site must not merge existing accounts into a single family.
+            int slots=UnitSize(home,tile);
+            int form=tile.design*8+tile.income;
+            if(Edit || Settle || q.Anchor<=0 || q.Form!=form)
+                Revalue(home,tile,form,ref q);
+            var open=tile.build==0 && tile.level>0;
+            var estimate=tile;
+            if(tile.level<=0)estimate.level=1;
+            // A surveyed building can house more people than its procedural
+            // counterpart. Include those occupied units in the price index.
+            int capacity=math.max(Catalog.Capacity(estimate),tile.people);
+            q.Units=(capacity+slots-1)/slots;
+            q.Start=bill.Start;
+            q.ExtraUnits=q.Stress=q.Households=q.Displaced=0;
+            if(!open)
+            {
+                Properties[home]=q;
+                return;
+            }
+            if(q.Gentrifying)bill.Report.GentrifyingLots++;
+            bill.Report.Units=q.Units;
+            bill.Price=(long)q.Price*q.Units;
+            bill.Before=(long)q.Prior*q.Units;
+            bill.Rent=(long)q.Rent*q.Units;
+            int at=Sites[home].Start,cursor=bill.Prior;
+            for(int first=0,n; first<tile.people; first+=n)
+            {
+                n=Size(home,cursor,first,slots,tile.people);
+                var h=new Household {
+                    Home=home, FirstSlot=first, Members=n, Price=q.Price, Rent=q.Rent,
+                    Lead=People[at+first].Id, Second=n>1?People[at+first+1].Id:0
+                };
+                // A household can outlive its original first member. Require
+                // continuity of a second occupant before passing on the deed.
+                bool retained=false;
+                if(cursor<PreviousCount && Previous[cursor].Home==home)
+                {
+                    var account=Previous[cursor];
+                    if(account.FirstSlot==first && (account.Lead==h.Lead || h.Second>0 && h.Second==account.Second))
+                    {
+                        Retain(ref h,account);
+                        retained=true;
+                        kept[cursor]=1;
+                    }
+                    cursor++;
+                }
+                if(!retained){h.Event=HousingEvent.Arrived;bill.Arrived++;}
+                Next[q.Start+q.Households++]=h;
+            }
+            System.Span<ulong> taken=stackalloc ulong[Flat.Room/64];
+            Flat.Assign(Next.AsSpan().Slice(q.Start,q.Households),q.Units,-1L-home,taken,Promised);
+            for(int u=q.Start;u<q.Start+q.Households;u++)
+            {
+                var h=Next[u];
+                int first=h.FirstSlot,n=h.Members;
+                bool retained=h.Event!=HousingEvent.Arrived;
+                // A new earner joining the household isn't a raise for prior members.
+                uint members=2166136261u;
+                for(int k=0;k<n;k++)members=unchecked((members^(uint)People[at+first+k].Id)*16777619u);
+                if(h.Trend.members!=members)h.Trend=new EarningsHistory{members=members};
+                int adults=Budget(at+first,ref h);
+                int aid=PriceAccount(-1L-home,tile,adults,ref h,q,retained);
+                if(Settle)h.Trend.Settle(h.Earnings,h.Savings);
+                if(h.Insecure)bill.Report.Insecure++;
+                if(h.Homeless){bill.Report.Homeless++;q.Displaced++;}
+                if(h.AgreedRent>0&&h.AgreedRent<q.Rent)bill.Report.Negotiated++;
+                bill.Aid+=aid;
+                if(aid>0) bill.Report.Assisted++;
+                if(h.Burden>30)bill.Report.Burdened++;
+                if(h.Owner)bill.Report.Owners++;
+                bill.Gross+=h.Income;
+                bill.Balance+=h.Balance;
+                bill.Savings+=h.Savings;
+                bill.Equity+=h.Equity;
+                bill.Burden+=h.Burden;
+                q.Stress+=h.Stress;
+                q.ExtraUnits+=h.ExtraUnits;
+                Next[u]=h;
+            }
+            // CivicLedger combines this with the health/work component
+            // after all readers of the day's routines finish.
+            q.Stress/=math.max(1,q.Households);
+            Properties[home]=q;
+        }
+
+        [BurstCompile(CompileSynchronously = true)]
+        struct SumHouseholds : IJob
+        {
+            [ReadOnly] public HousingJob Rule;
+            [ReadOnly] public NativeArray<Bill> Bills;
+            [ReadOnly] public NativeArray<byte> Kept;
+            [WriteOnly] public NativeArray<MarketReport> Totals;
+            public NativeList<Household> Closed;
+            public NativeList<int> Arrived;
+            public void Execute()
+            {
+                Bill sum=default;
+                ref var report=ref sum.Report;
+                for(int j=0;j<Bills.Length;j++)
+                {
+                    var b=Bills[j];
+                    report.Units+=b.Report.Units;report.Households+=b.Report.Households;report.Owners+=b.Report.Owners;
+                    report.Burdened+=b.Report.Burdened;report.Assisted+=b.Report.Assisted;report.Insecure+=b.Report.Insecure;
+                    report.Homeless+=b.Report.Homeless;report.GentrifyingLots+=b.Report.GentrifyingLots;report.Negotiated+=b.Report.Negotiated;
+                    sum.Price+=b.Price;sum.Before+=b.Before;sum.Rent+=b.Rent;sum.Gross+=b.Gross;sum.Balance+=b.Balance;
+                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;
+                    for(int u=b.Start;b.Arrived>0;u++)
+                        if(Rule.Next[u].Event==HousingEvent.Arrived){Arrived.Add(u);b.Arrived--;}
+                }
+                for(int i=0;i<Kept.Length;i++)if(Kept[i]==0)Closed.Add(Rule.Previous[i]);
+                int units=math.max(1,report.Units),occupied=math.max(1,report.Households);
+                report.Renters=report.Households-report.Owners-report.Homeless;
+                report.AveragePrice=(int)(sum.Price/units);
+                report.AverageRent=(int)(sum.Rent/units);
+                report.Change=PercentChange(sum.Price,sum.Before);
+                report.AverageIncome=(int)(sum.Gross/occupied);
+                report.AverageSavings=(int)(sum.Savings/occupied);
+                report.AverageBalance=(int)(sum.Balance/occupied);
+                report.AverageEquity=(int)(sum.Equity/math.max(1,report.Owners));
+                report.AverageBurden=(int)(sum.Burden/occupied);
+                report.AidCost=(int)((sum.Aid+249)/250);
+                report.AidPaid=Rule.HousingAid?report.AidCost:0;
+                Totals[0]=report;
+            }
         }
 
         internal void Retain(ref Household h,Household account)

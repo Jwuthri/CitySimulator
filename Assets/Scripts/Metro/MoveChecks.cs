@@ -34,6 +34,15 @@ namespace Haven
             Debug.Log($"Weekly move checks passed. {moves} moves, {couples} couples and {sales} purchases match the plain rule.");
         }
     }
+    public sealed partial class CitySim
+    {
+        internal ulong PeopleDigest(){
+            ulong hash=14695981039346656037;
+            foreach(int word in residents.GetSubArray(0,living).Reinterpret<int>(Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<Citizen>()))
+                hash=(hash^(uint)word)*1099511628211;
+            return hash;
+        }
+    }
     internal partial class HousingMarket
     {
         [Serializable] struct Deals { public ParisListing[] listings; public ParisTrade[] trades; }
@@ -49,11 +58,17 @@ namespace Haven
                     h.AgreedRent,h.Mortgage,h.Tenure,h.Missed,h.MonthsLeft,h.Unit,h.ExtraUnits,h.Loan,h.Deposit,h.Escrow,h.Renewed,h.Credit})
                     Add(ref accounts,value);
             }
+            // Everything about each resident's day, their friends and the city's totals.
+            ulong ties=14695981039346656037;
+            foreach(var b in Bonds.AsArray()){
+                Add(ref ties,b.A);Add(ref ties,b.B);Add(ref ties,b.LastDay);Add(ref ties,b.Days);Add(ref ties,b.Score);Add(ref ties,(int)b.Place);
+                Add(ref ties,(b.Partner?1:0)|(b.Spoken?2:0)|(b.Married?4:0));
+            }
             var state=new CityState();
             Book.Capture(state);
             string deals=JsonUtility.ToJson(new Deals{listings=sim.State.ParisListings,trades=sim.State.ParisTrades});
             string Hash(string text)=>Hash128.Compute(text).ToString();
-            return $"homes={homes:x} accounts={accounts:x} titles={Hash(state.HousingTitles)} orgs={Hash(JsonUtility.ToJson(state))} deals={Hash(deals)}";
+            return $"people={sim.PeopleDigest():x} ties={ties:x} market={Hash(JsonUtility.ToJson(sim.Market)+JsonUtility.ToJson(sim.Stats))} homes={homes:x} accounts={accounts:x} titles={Hash(state.HousingTitles)} orgs={Hash(JsonUtility.ToJson(state))} deals={Hash(deals)}";
         }
     }
 }

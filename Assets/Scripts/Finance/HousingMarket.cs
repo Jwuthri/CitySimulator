@@ -226,7 +226,9 @@ namespace Haven
         {
             if (households.IsCreated && households.Length >= wanted) return;
             int n = math.ceilpow2(math.max(256, wanted));
-            var next = new NativeArray<Household>(n, Allocator.Persistent);
+            // Room for one household per person, of which about half is used.
+            // Clearing it would make the system hold the unused part too.
+            var next = new NativeArray<Household>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             if (households.IsCreated)
             {
                 NativeArray<Household>.Copy(households, next, ledgerCount);
@@ -234,7 +236,7 @@ namespace Haven
                 priorHouseholds.Dispose();
             }
             households = next;
-            priorHouseholds = new NativeArray<Household>(n, Allocator.Persistent);
+            priorHouseholds = new NativeArray<Household>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
         }
 
         void InitFinances(int capacity)
@@ -277,9 +279,8 @@ namespace Haven
             bool settle = advance && day % 30 == 0;
             var result = stats[0];
             var job=new HousingJob {
-                Closed=Book.closed, Arrived=Book.arrived,
                 Map=map, Sites=sites, People=residents, Active=buildings, RailAccess=railAccess, Stops=stops, Previous=old,
-                Next=households, Properties=propertyQuotes, Totals=marketTotals,
+                Next=households, Properties=propertyQuotes,
                 Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
                 Pass=State.TransitPass, Tariffs=State.BusTariffs, Settle=settle, Edit=!advance, Restored=restored,
                 LeaseWard=State.compact.Active&&State.compact.funded>=day&&day>0?State.compact.ward+1:0,
