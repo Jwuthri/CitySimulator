@@ -19,7 +19,7 @@ namespace Haven
         public long Wages;     // Monthly pay earned here, including regional jobs.
         internal long floor;
         public int Posts, Open; // Employers inside this zone. Zero for a household group.
-        // Monthly pay that makes a job next door worth taking.
+        // Monthly pay that makes a job next door worth taking, in a group or zone.
         public int LowestPay=>Adults==0?0:(int)(floor/Adults);
 
         internal void Include(in Citizen c,int strength,int day){
@@ -573,6 +573,9 @@ namespace Haven
                 if(zone<0)continue;
                 var total=Totals[zone];total.Add(h);Totals[zone]=total;
             }
+            // Income groups are rated again tonight, so a reload would show
+            // another city average. Only groups and zones keep it.
+            city.floor=0;
             Totals[Zones.Length]=city;
         }
     }

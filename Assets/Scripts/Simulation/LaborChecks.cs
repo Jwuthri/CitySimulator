@@ -107,8 +107,6 @@ namespace Haven
                     left[i].ClinicalRoom==right[i].ClinicalRoom&&(opening||left[i].Commute==right[i].Commute)&&left[i].Salary==right[i].Salary&&
                     left[i].Career.Equals(right[i].Career),"Resident differs "+when+"\n"+Describe(left[i])+"\n"+Describe(right[i]));
             var x=a.Stats.Labor;var y=b.Stats.Labor;
-            // The save already holds tonight's income groups, which set tomorrow's lowest acceptable pay.
-            if(opening)x.floor=y.floor=0;
             Check(x.Equals(y),"Totals differ "+when+"\n"+JsonUtility.ToJson(a.Stats.Labor)+"\n"+JsonUtility.ToJson(b.Stats.Labor));
         }
         static string Describe(in Citizen c)=>$"{c.Id} home {c.Home} work {c.Work} school {c.School} shift {c.Shift} room {c.ClinicalRoom} "+
