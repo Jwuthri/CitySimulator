@@ -256,8 +256,10 @@ namespace Haven
                 value=Max(value,debt*105/100);
                 parts.Add((flat,width,value));price+=value;
             }
-            return t.level<=2||empty*2>=flats||wear<55*flats;
+            return CanMove(families)&&(t.level<=2||empty*2>=flats||wear<55*flats);
         }
+        // Tenants of a full city have nowhere to go, so no company tries.
+        bool CanMove(int families)=>families==0||sim.Market.Units-sim.Market.Households-closedFlats.Count>=families*4;
 
         // ---- The weekly search -------------------------------------------
         // ponytail: a few hundred lots a week, drawn by the date. Look at them all
@@ -480,7 +482,7 @@ namespace Haven
             Count(ref p);
             if(p.tries>2)return GiveUp(ref p,day);
             // Without a plan that pays, the company waits for a better month.
-            if(!Bid(p.developer,Lot(p.address),p.land*9L/10,false,p,out var plan,out _)){p.tries++;p.start=day+30;return true;}
+            if(!CanMove(p.families)||!Bid(p.developer,Lot(p.address),p.land*9L/10,false,p,out var plan,out _)){p.tries++;p.start=day+30;return true;}
             plan.land=p.land;plan.loan=p.loan;plan.debt=p.debt;plan.tries=p.tries;plan.was=p.was;
             plan.stage=SiteStage.Proposed;plan.plan=PlanState.Waiting;plan.filed=day;plan.start=day+AnswerDays;
             p=plan;

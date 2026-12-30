@@ -26,7 +26,7 @@ namespace Haven
                 using var buses=new BusNetwork(city,null,false,lines);
                 using var metro=new MetroNetwork(city,null,true);
                 city.Refresh();
-                Grow("a dense city",city,75,5,false); // Its bus lines live outside the save.
+                Check(Grow("a dense city",city,200,5,false)>0,"No tenants moved out for a new building"); // Its bus lines live outside the save.
             }finally{HousingBook.Proof=false;Bay.World=world;Bay.Delta=delta;}
             Debug.Log("Developer checks passed. Companies buy sites and propose different buildings in different places. Ignored and refused proposals change nothing, "+
                 "approved ones move the tenants first, fewer floors are built as agreed, greedy terms end the project, the books balance, and a reload lives the same days.");
@@ -77,9 +77,10 @@ namespace Haven
             }
         }
         // Lives a while, answers most proposals and reloads on the way.
-        static void Grow(string name,CitySim sim,int days,int kinds,bool reload){
+        static int Grow(string name,CitySim sim,int days,int kinds,bool reload){
             var seen=new Dictionary<int,HousingProject>();var filed=new HashSet<(long,int)>();
-            CitySim twin=null;int reloads=0,followed=0;
+            CitySim twin=null;int reloads=0,followed=0,emptied=0;
+            var clock=System.Diagnostics.Stopwatch.StartNew();
             try{
                 for(int d=0;d<days;d++){
                     if(reload&&twin==null&&reloads<1&&sim.Book.projects.Exists(p=>p.stage is SiteStage.Proposed or SiteStage.Clearing)&&sim.State.Day%5==0){twin=Load(sim);reloads++;}
@@ -90,11 +91,14 @@ namespace Haven
                         if(followed==30){twin.Dispose();twin=null;}
                     }
                     foreach(var p in sim.Book.projects.ToArray()){
+                        if(p.stage==SiteStage.None&&p.start==sim.State.Day&&p.was==Kind.Homes&&!p.finished){
+                            Check(sim.Tiles[Lot(p)].people==0&&sim.Tiles[Lot(p)].build>0,"Tenants live on the new building site "+Lot(p));emptied++;
+                        }
                         if(!Waiting(p))continue;
                         if(filed.Add((p.address,p.filed)))Debug.Log("Developers in "+name+": "+Line(sim,p));
                         seen[p.developer]=p;
                         // One in four gets no answer, one in four a refusal.
-                        uint order=Geo.Hash((uint)p.address)%4;
+                        uint order=p.families>0?2:Geo.Hash((uint)p.address)%4;
                         if(order==0||sim.State.Day-p.filed!=10)continue;
                         Check(sim.Book.Decide(p.address,order!=1,p.offerSocial,p.offerLevy),"No answer accepted");
                         twin?.Book.Decide(p.address,order!=1,p.offerSocial,p.offerLevy);
@@ -104,10 +108,11 @@ namespace Haven
             var past=Enumerable.Range(0,HousingBook.DeveloperCount).Select(k=>sim.Book.RecordOf(HousingBook.Developers-k)).ToArray();
             Debug.Log($"Developers in {name} after {sim.State.Day} days: {sim.Stats.Population} residents, {past.Sum(r=>r.bought)} sites bought, {past.Sum(r=>r.outbid)} lost to a higher offer, "+
                 $"{past.Sum(r=>r.sold)} sold on, {past.Sum(r=>r.proposed)} proposals by {seen.Count} companies, {past.Sum(r=>r.finished)} finished, {past.Sum(r=>r.late)} late, {past.Sum(r=>r.failed)} failed, "+
-                $"{sim.State.HousingBankruptcies} bankruptcies");
+                $"{sim.State.HousingBankruptcies} bankruptcies, {emptied} buildings emptied for a new one, {clock.Elapsed.TotalSeconds:F0} s");
             Check(seen.Count>=kinds,$"Only {seen.Count} kinds of proposal in {name}");
             Check(seen.Values.Select(p=>(p.kind,p.design)).Distinct().Count()==seen.Count,"Two companies build the same");
             Check(!reload||followed>=30,"No reload in "+name);
+            return emptied;
         }
         static void Same(CitySim a,CitySim b,string name){
             string when=$" differs after a reload in {name}, day {a.State.Day}";
@@ -123,15 +128,15 @@ namespace Haven
 
         // The same proposal gets every possible answer, each in its own copy of the city.
         static void Answers(CitySim sim){
-            bool lived=false,open=false;
-            for(int d=0;d<400&&!(lived&&open);d++){
+            bool used=false,open=false;
+            for(int d=0;d<400&&!(used&&open);d++){
                 sim.Step();Rules(sim);
                 foreach(var p in sim.Book.projects.ToArray())if(Waiting(p)&&p.filed==sim.State.Day){
-                    if(p.families>0&&!lived){lived=true;Every(sim,p);}
+                    if(p.was!=Kind.Empty&&!used){used=true;Every(sim,p);}
                     else if(p.was==Kind.Empty&&p.top>1&&!open){open=true;Every(sim,p);}
                 }
             }
-            Check(lived,"Nobody wanted to replace a building with tenants");Check(open,"Nobody wanted open land");
+            Check(used,"Nobody wanted to replace a building");Check(open,"Nobody wanted open land");
         }
         static void Every(CitySim sim,HousingProject p){
             Debug.Log("Developers answer: "+Line(sim,p));
@@ -187,13 +192,17 @@ namespace Haven
             }
             var tenants=new List<int>();
             if(p.was==Kind.Homes)for(int i=0;i<city.Homes.Households;i++)if(city.Homes.AddressOf(i)==p.address)tenants.Add(city.Homes.At(i).Lead);
-            int approved=city.State.HousingApproved,done=city.Book.RecordOf(p.developer).finished;
+            int approved=city.State.HousingApproved,done=city.Book.RecordOf(p.developer).finished,failed=city.Book.RecordOf(p.developer).failed;
             city.Book.Decide(p.address,true,social,levy,level);
             int start=0,end=0;
             for(int d=1;d<=400&&end==0;d++){
                 int people=city.Tiles[lot].people;
                 city.Step();Rules(city);
                 var t=city.Tiles[lot];
+                if(start==0&&tenants.Count>0&&city.Book.RecordOf(p.developer).failed>failed){
+                    Check(t.kind==p.was&&t.people>0,"Tenants without another home had to leave");
+                    Debug.Log($"Developers drop lot {lot} after {d} days. The tenants found no other home and stay");return;
+                }
                 if(d==1)Check(city.State.HousingApproved>approved,"An approval was not recorded");
                 if(start==0&&t.build>0){
                     start=d;
