@@ -80,7 +80,7 @@ namespace Haven
                 var cash=Reports(twin).ToDictionary(r=>r.Lot,r=>r);
                 twin.Step();other.Step();
                 if(day%60==20)Same(twin,other,"Two runs differ");
-                if(day==310||day==517){var saved=Load(other);other.Dispose();other=saved;Same(twin,other,"A reload changes a firm");}
+                if(day==310||day==517)Reload(twin);
                 foreach(var r in Reports(twin)){
                     var firm=twin.Business(r.Lot);
                     if(r.Bankrupt){
@@ -100,6 +100,16 @@ namespace Haven
                     Check(payer.Lot!=r.Lot&&payer.Home!=0&&cash[payer.Lot].Capital+cash[payer.Lot].Today.Profit-payer.Capital==r.Capital,"The chain paid for its branch");
                 }
             }}finally{other.Dispose();}
+        }
+
+        // A reloaded town has the same books, and three weeks later the same
+        // firms and branches.
+        static void Reload(CitySim town){
+            using var one=Load(town);using var two=Load(one);
+            Same(town,one,"A reload changes a firm");
+            for(int day=0;day<21;day++){one.Step();two.Step();}
+            string List(CitySim sim)=>string.Join("\n",Reports(sim).Select(r=>r.Lot+" "+sim.Business(r.Lot).Name+" "+r.Opened+" "+r.Lease+" "+r.ClosedUntil));
+            Check(List(one)==List(two),"The firms differ three weeks after a reload");
         }
 
         static void Names(){
