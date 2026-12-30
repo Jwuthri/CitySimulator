@@ -48,7 +48,7 @@ namespace Haven
         }
         void LoadingSheet(){
             if(Event.current.type!=EventType.Repaint)return;
-            label??=new GUIStyle{clipping=TextClipping.Clip,richText=false};
+            if(label==null)CreateLabel();
             scale=Min(2.5f,Min(Screen.width/1440f,Screen.height/840f));
             W=Screen.width/scale;H=Screen.height/scale;
             var saved=GUI.matrix;

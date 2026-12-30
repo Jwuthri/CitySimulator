@@ -90,6 +90,16 @@ namespace Haven
             if(auditPage!=null)AuditText(r,s,align);
             label.normal.textColor=c;GUI.Label(r,s,label);
         }
+        // Drawing a character for the first time can take 6 to 10 ms, for
+        // example when the clock reaches a new digit. Prepare them all at once.
+        // One font size is enough, because the sizes share their letter shapes.
+        void CreateLabel(){
+            label=new GUIStyle{clipping=TextClipping.Clip,richText=false};
+            string letters="·–—…›éèêàâçîôûö°";
+            for(char c=' ';c<='~';c++)letters+=c;
+            measuredLabel.text=letters;
+            foreach(var font in new[]{normal,bold}){label.font=font;label.CalcSize(measuredLabel);}
+        }
         void Icon(int icon,float cx,float cy,float d,Color c){
             if(Event.current.type==EventType.Repaint)GUI.DrawTexture(R(cx-d/2,cy-d/2,d,d),Glyphs.Get(icon),ScaleMode.StretchToFill,true,0,c,0,0);
         }
@@ -199,7 +209,7 @@ namespace Haven
             DrawCabin();DrawRoom();DrawFloor();
             if(venueActive&&Event.current.type==EventType.Repaint)venueStudio?.Draw();
             if(sim==null||hideUI)return;
-            if(label==null)label=new GUIStyle{clipping=TextClipping.Clip,richText=false};
+            if(label==null)CreateLabel();
             scale=Min(Screen.width/1440f,Screen.height/840f);
             scale=Min(2.5f,scale);
             W=Screen.width/scale;H=Screen.height/scale;

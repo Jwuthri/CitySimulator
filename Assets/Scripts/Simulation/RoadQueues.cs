@@ -95,10 +95,12 @@ namespace Haven
         internal int Congestion(int tile, float minute,bool accidents=true)
         {
             if ((uint)tile >= Tiles.Length || Tiles[tile].kind != Kind.Road || !sites.IsCreated) return 0;
-            var q = sites[tile].Queues;
-            return math.min(100,RoadQueues.At(minute, q.Morning, q.Evening) + EventPressure(tile,minute)
-                + (accidents?RoadQueues.Delay(q.CrashStart,minute):0));
+            return Congestion(sites[tile].Queues,tile,minute,accidents);
         }
+
+        int Congestion(RoadQueues q, int tile, float minute, bool accidents=true) =>
+            math.min(100,RoadQueues.At(minute, q.Morning, q.Evening) + EventPressure(tile,minute)
+                + (accidents?RoadQueues.Delay(q.CrashStart,minute):0));
 
         // Additional city seconds for crossing this tile, excluding signal dwell.
         internal float QueueSeconds(int tile, float minute) => RoadQueues.Seconds(Congestion(tile, minute))
