@@ -108,6 +108,26 @@ namespace Haven
                     Set(b+2,foot);Set(b+3,foot);
                 }
             }
+            // Keep the pelvis as the support point while the spine leans,
+            // the legs fold, and the head turns independently.
+            public void Supported(StreetModels.Model source,Vector3 hip,Quaternion facing,float scale,float lean,float turn){
+                float height=source.material.GetFloat("_Height");
+                var pivot=new Vector3(0,.516f,-.022f)*height;
+                Begin(source,3,hip-facing*pivot*scale,facing,0,lean,scale);
+                var neck=new Vector3(0,.859f,0)*h;
+                var head=body*Map(neck,neck,Quaternion.Euler(lean*.22f,turn,-turn*.21f));
+                Set(3,head);Set(4,head);
+            }
+            public void FoldLeg(int s,float thigh,float shin,float spread){
+                int b=s<0?9:17;
+                var hip=new Vector3(s*.055f,.516f,-.022f)*h;
+                var knee=new Vector3(s*.071f,.274f,-.014f)*h;
+                var ankle=new Vector3(s*.078f,.063f,-.019f)*h;
+                var upper=Map(hip,hip,Quaternion.Euler(-thigh,0,s*spread));
+                var lower=Map(knee,upper.MultiplyPoint3x4(knee),Quaternion.Euler(-shin,0,s*spread*.34f));
+                var boot=Map(ankle,lower.MultiplyPoint3x4(ankle),Quaternion.Euler(-shin*.75f,0,0));
+                Set(b,upper);Set(b+1,lower);Set(b+2,boot);Set(b+3,boot);
+            }
             public void Hand(int s,Vector3 grip){
                 float x=s*(uniform==2?.173f:uniform==1||uniform==5?.166f:.142f);
                 Limb(s<0?6:14,new Vector3(x*.78f,.804f,-.019f)*h,
@@ -123,6 +143,9 @@ namespace Haven
                 block??=new MaterialPropertyBlock();
                 block.SetVector("_Stride",resident==0?new Vector4(0,0,1,0):StreetModels.Dress(new Vector4(0,0,1,0),resident));
                 block.SetFloat("_RescuePose",uniform);
+                // A responder between the camera and the ambulance is part
+                // of the tracked action. Do not fade their limbs like scenery.
+                block.SetVector(followRay,Vector4.zero);
                 block.SetVectorArray("_RescueRows",rows);
                 if(uniform==2&&!bearer)bearer=FreeHands(model.near);
                 Graphics.DrawMesh(uniform==2?bearer:model.near,world,model.material,0,cam,0,block);
@@ -130,17 +153,25 @@ namespace Haven
         }
 
         readonly RescuePose rescuePose=new();
+        MaterialPropertyBlock rescueEquipment;
+        void DrawRescueEquipment(Mesh mesh){
+            rescueEquipment??=new MaterialPropertyBlock();
+            rescueEquipment.SetVector(followRay,Vector4.zero);
+            Graphics.DrawMesh(mesh,Matrix4x4.identity,view.material,0,cam,0,rescueEquipment);
+        }
 
         void Responder(Geo g,bool fire,Vector3 feet,Vector3 face,float stride,float sink,float lean,
-                       Vector3 left,Vector3 right,float spread=0,float climb=0,bool partner=false){
+                       Vector3 left,Vector3 right,float spread=0,bool partner=false,
+                       Vector3? leftBoot=null,Vector3? rightBoot=null,bool ladder=false){
             if(face.sqrMagnitude<.1f)face=Vector3.forward;
             var rotation=Quaternion.LookRotation(face);
             var p=rescuePose;
             p.Begin(view.streetLibrary[fire||partner?79:84],fire?1:partner?5:2,feet,rotation,sink,lean);
             for(int s=-1;s<=1;s+=2){
                 float step=s*stride;
-                p.Foot(s,feet+rotation*new Vector3(s*(.133f+.055f*spread),
-                    Max(0,step)*Lerp(.124f,.312f,climb),Lerp(step*.265f+s*.18f*spread,.215f,climb)));
+                var sole=s<0?leftBoot:rightBoot;
+                p.Foot(s,sole??(feet+rotation*new Vector3(s*(.133f+.055f*spread),
+                    Max(0,step)*.124f,step*.265f+s*.18f*spread)));
                 p.Hand(s,s<0?left:right);
             }
             p.Draw(cam);
@@ -159,6 +190,15 @@ namespace Haven
             g.Cylinder(head+up*.047f,.14f,.017f,tape,20,.136f);
             Tube(g,head+face*.11f+up*.079f,head+face*.141f+up*.079f,.042f,black);
             Tube(g,head+face*.141f+up*.079f,head+face*.144f+up*.079f,.029f,tape);
+            // The ladder rescuer wears a low-profile rescue harness.
+            if(ladder){
+                for(int s=-1;s<=1;s+=2){
+                    var shoulder=p.Torso(new Vector3(s*.135f,1.487f,-.063f));
+                    Tube(g,shoulder,p.Torso(new Vector3(s*.147f,1.025f,-.162f)),.035f,black);
+                    Tube(g,shoulder,p.Torso(new Vector3(s*.118f,1.25f,.132f)),.032f,black);
+                }
+                return;
+            }
             // Air cylinder with valve, webbing and regulator line.
             Vector3 Tank(float y)=>p.Torso(new Vector3(0,y,-.261f));
             Tube(g,Tank(.978f),Tank(1.46f),.099f,C(0xe3e4d7),16);

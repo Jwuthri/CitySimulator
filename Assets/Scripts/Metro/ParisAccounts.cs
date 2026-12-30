@@ -113,8 +113,11 @@ namespace Haven
                     }
                     q.Start=accountCount;q.ExtraUnits=q.Households=q.Displaced=q.Stress=0;
                     q.Units=(Max(a.homes,a.residents)+size-1)/size;
-                    market.Units+=q.Units;
-                    price+=(long)q.Price*q.Units;prior+=(long)q.Prior*q.Units;rents+=(long)q.Rent*q.Units;
+                    // Homes under construction have a price but are not on the market.
+                    if(!a.rising){
+                        market.Units+=q.Units;
+                        price+=(long)q.Price*q.Units;prior+=(long)q.Prior*q.Units;rents+=(long)q.Rent*q.Units;
+                    }
                     if(q.Gentrifying)market.GentrifyingLots++;
                     for(int first=0,members;first<a.residents;first+=members){
                         int width=q.Households<old.Households?oldAccounts[old.Start+q.Households].FixedMembers:0;

@@ -28,6 +28,20 @@ namespace Haven
             2+(regional?(walk+3)/4:walk)+wait+stops+math.abs(from.Distance-to.Distance)/
                 (regional?(line<4?8:12):(line<4?4:7));
 
+        // A pedestrian shop may be reached via a garage at its vehicle
+        // gateway. ParkingBook still decides whether this driver gets in.
+        internal static bool Gateway(ref int front,int lot,NativeArray<Tile> map,NativeArray<Site> sites,int size){
+            if(front<0||map[front].design!=Catalog.Pedestrian||map[lot].kind!=Kind.Shops)return true;
+            int gateway=Loading(front,sites,map,size,out _);
+            if(gateway<0)return false;
+            for(int side=0;side<4;side++){
+                int id=gateway+(side==0?1:side==1?-1:side==2?size:-size);
+                if((uint)id<map.Length&&Blocks(id,gateway,size)==1&&map[id].kind==Kind.Parking&&
+                    map[id].build==0&&sites[id].Front==gateway){front=gateway;break;}
+            }
+            return true;
+        }
+
         internal static bool Drivable(int from,int to,NativeArray<Tile> map,NativeArray<Site> sites,NativeArray<ushort> route)=>
             from<0||to<0||map[from].design!=Catalog.Pedestrian&&map[to].design!=Catalog.Pedestrian&&
             sites[from].DriveGroup==sites[to].DriveGroup&&
@@ -889,7 +903,7 @@ namespace Haven
         int OfferStreet(ref TripChoice trips,in Citizen c,int destination,uint seed,int blocks,int traffic,uint taste)
         {
             int origin=Sites[c.Home].Front, goal=Sites[destination].Front;
-            if(!Journey.Drivable(origin,goal,Map,Sites,Route))return 0;
+            if(!Journey.Gateway(ref goal,destination,Map,Sites,Size)||!Journey.Drivable(origin,goal,Map,Sites,Route))return 0;
             uint draw=math.hash(new uint2(seed,(uint)c.Id+72193u));
             // Some residents own a bicycle, and some have no car to hand.
             bool track=Track(origin)||Track(goal);
@@ -991,7 +1005,7 @@ namespace Haven
                     Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
                     Line=r % 4 + 1,Board=start.Tile,Alight=end.Tile,From=(byte)a,To=(byte)b});
             }
-            if (!HasChanges || blocks < 10 || !FindTransfer(c,destination,preferShortWalks,ref transfer)) return;
+            if (!HasChanges || blocks < 10 || !FindTransfer(c,destination,preferShortWalks,trips.Memory.Detour,ref transfer)) return;
             // ponytail: a journey with changes is remembered by its first
             // service. Remember each leg if riders blame the wrong line.
             int first=transfer.Start/ServiceId.Slots;
@@ -1004,7 +1018,7 @@ namespace Haven
                 From=(byte)(transfer.Start%ServiceId.Slots),To=path.Exit});
         }
 
-        bool FindTransfer(in Citizen c, int destination, bool preferShortWalks,ref TransferChoice transfer)
+        bool FindTransfer(in Citizen c, int destination, bool preferShortWalks,byte detour,ref TransferChoice transfer)
         {
             var from = Ranges[c.Home];
             var to = Ranges[destination];
@@ -1013,8 +1027,8 @@ namespace Haven
             int penalty = preferShortWalks ? ServiceId.WalkPenalty : 0;
             int key=preferShortWalks?~destination:destination+1;
             int matrix=preferShortWalks?ServiceId.Pairs:0;
-            if(transfer.Destination!=key||transfer.Home!=c.Home){
-                transfer=new TransferChoice{Home=c.Home,Destination=key,Score=ushort.MaxValue};
+            if(transfer.Destination!=key||transfer.Home!=c.Home||transfer.Detour!=detour){
+                transfer=new TransferChoice{Home=c.Home,Destination=key,Detour=detour,Score=ushort.MaxValue};
                 for (int i = from.x; i < from.y; i++)
                 {
                     var a = Access[i];
@@ -1026,6 +1040,10 @@ namespace Haven
                         if (path.Time == 0) continue;
                         int time = a.Time + b.Time + path.Time;
                         int score = time + (a.Time + b.Time + path.Walk) * penalty;
+                        // Price an unreliable connection as an extra 18-minute
+                        // wait. Never add fictional minutes to the timetable.
+                        if(detour!=0&&(a.Node/ServiceId.Slots+1==detour||path.Via==detour||
+                            b.Node/ServiceId.Slots+1==detour))score+=180;
                         if (score >= transfer.Score || time > 1500) continue;
                         transfer.Start = a.Node;
                         transfer.End = b.Node;

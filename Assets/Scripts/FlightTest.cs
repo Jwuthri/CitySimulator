@@ -314,8 +314,9 @@ namespace Haven
                 }
                 yield break;
             }
-            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-havenCalendar")>=0){
-                var replay=CalendarFlight();
+            bool compact=Array.IndexOf(Environment.GetCommandLineArgs(),"-havenCompact")>=0;
+            if(compact||Array.IndexOf(Environment.GetCommandLineArgs(),"-havenCalendar")>=0){
+                var replay=compact?CompactFlight():CalendarFlight();
                 while(true){
                     try{if(!replay.MoveNext())break;}
                     catch(Exception e){Debug.LogException(e);Application.Quit(1);break;}

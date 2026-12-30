@@ -28,8 +28,8 @@ namespace Haven
             internal int watts,water,supply,cost;
             internal long key;
             internal Kind kind;
-            internal bool built,connected,powered,wet;
-            internal bool Open=>connected&&powered&&wet;
+            internal bool built,connected,powered,wet,rising;
+            internal bool Open=>connected&&powered&&wet&&!rising;
             internal bool Central=>key<0;
         }
         internal struct Resident
@@ -154,7 +154,7 @@ namespace Haven
             if(placeCount==places.Length)Array.Resize(ref places,placeCount+32768);
             places[placeCount++]=a;
         }
-        void Layout(){
+        void Layout(int today){
             var state=sim.State;
             if(layoutReady&&previousLevels==state.Suburbs&&previousSites==state.ParisSites&&previousCleared==state.ClearedParisBuildings)return;
             previousLevels=state.Suburbs;previousSites=state.ParisSites;previousCleared=state.ClearedParisBuildings;
@@ -188,8 +188,14 @@ namespace Haven
                     if(s.hub!=i)continue;
                     var t=s.building;
                     siteIndex[s.Cell]=placeCount;
+                    // A refused plot keeps its address, with nothing on it.
+                    if(s.empty>0){
+                        AddPlace(new Address{source=j,point=ParisWorld.Point(s.Cell)+Vector3.up*.21f,node=links[j],hub=i,
+                            key=SiteKey(s.Cell),kind=t.kind,connected=links[j]>=0,built=true,rising=true});
+                        continue;
+                    }
                     AddPlace(new Address{source=j,point=ParisWorld.Point(s.Cell)+Vector3.up*.21f,node=links[j],hub=i,
-                        key=SiteKey(s.Cell),kind=t.kind,connected=links[j]>=0,built=true,
+                        key=SiteKey(s.Cell),kind=t.kind,connected=links[j]>=0,built=true,rising=s.Rising(today),
                         homes=s.Residents,posts=s.Jobs,watts=Catalog.PowerLoad(t),water=Catalog.WaterLoad(t),
                         supply=Catalog.Supply(t),cost=Catalog.FullUpkeep(t)});
                 }

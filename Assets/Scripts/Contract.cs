@@ -37,6 +37,7 @@ namespace Haven
         public short benchCut; // original grade in centimetres at the rear retaining wall
         public int spanRoot; // deck owner + 1, independent of the surface street
         public RaisedSpan raised;
+        public int serviceCurb; // receiving road + 1, zero uses the nearest loading point
         public int loadingMate; // other road address + 1, zero for normal parking
         public byte loadingStart,loadingEnd,loadingSide;
         public byte slip; // one plus branch direction, add four for an exit

@@ -45,7 +45,7 @@ namespace Haven
         internal void OpenJobs(ref NativeArray<int> scratch){
             if(areas==null)ReadLife();
             LoadMoves();
-            Layout();
+            Layout(sim.State.Day);
             if(offersChanged)PlanContracts();
             if(moves.Count>0)sim.RefreshCommuters(this);
             if(!scratch.IsCreated||scratch.Length!=offers.Length){
@@ -56,6 +56,7 @@ namespace Haven
         }
         void Census(int day,bool advance){
             if(advance&&nextHealth!=null){sim.State.ParisOccupancy=nextDensity;sim.State.ParisHealth=nextHealth;}
+            OpenSites(day);
             PrepareCare(advance);PrepareWaste(advance);
             Array.Fill(accepted,-1);
             version++;placeCount=coreStart;
@@ -74,10 +75,10 @@ namespace Haven
                 if(d.posts.Count>d.vacant)d.posts.RemoveRange(d.vacant,d.posts.Count-d.vacant);
                 for(int j=d.first;j<d.end;j++){
                     ref var a=ref places[j];
-                    d.capacity+=a.homes;
+                    if(!a.rising)d.capacity+=a.homes;
                     if(!a.Open||a.homes==0)continue;
                     a.first=personCount;
-                    int occupied=a.built?Min(a.homes,Max(1,1+(day-previousSites[a.source].day)*3)):
+                    int occupied=a.built?Min(a.homes,Max(1,1+(day-Max(previousSites[a.source].day,previousSites[a.source].ready))*3)):
                         a.key>=300000000L?a.homes:(a.homes*density+(int)(Geo.Hash((uint)a.key)%1000))/1000;
                     // Round vacancy in dwellings, not isolated beds across
                     // unrelated homes. Existing saves keep their old roster.
@@ -171,7 +172,7 @@ namespace Haven
                     int rate=a.kind==Kind.Industry?rates.Industry:a.kind==Kind.Offices?rates.Offices:rates.Shops;
                     int band=a.built?rates.For(previousSites[a.source].building):rates.Homes;
                     int tax=(a.residents*band+(Zoned(a.kind)?2*a.filled*rate:0))/20;
-                    if(a.built){receipts+=tax;maintenance+=a.cost;}
+                    if(a.built){receipts+=tax;if(!a.rising)maintenance+=a.cost;}
                     else{income+=tax;cost+=a.cost;}
                     if(!a.Open)continue;
                     if(a.kind==Kind.Shops&&a.filled>0)d.shops.Add(j);

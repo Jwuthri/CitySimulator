@@ -29,8 +29,14 @@ namespace Haven
             int migration=Growth(s.Population,priorPopulation);
             int outages=Share(s.Unserved,s.Population);
             int losses=Min(10,damaged*100/Max(50,s.Homes+s.Jobs));
-            pressure=Clamp(5+jobGrowth+Clamp(purchasingPower,-8,8)+migration/2+
-                (s.Happiness-65)/4-unemployment-burden/4-credit-outages/2-losses,-40,24);
+            // A job loss also changes next month's household spending,
+            // earned income, rent burden and hiring. Limit the extra confidence
+            // shock when we have data on actual household purchasing power.
+            bool observed=s.Groups.People>0;
+            int confidence=observed?Clamp(s.Groups.Spending-100,-10,10)/2:0;
+            int slack=observed?Min(10,(unemployment+1)/2):unemployment;
+            pressure=Clamp(5+confidence+jobGrowth+Clamp(purchasingPower,-8,8)+migration/2+
+                (s.Happiness-65)/4-slack-burden/4-credit-outages/2-losses,-40,24);
             if(s.Population==0)pressure=0;
             // Price momentum attracts buyers until vacancy, dear credit or
             // loss of purchasing power unwinds the premium.
@@ -40,7 +46,7 @@ namespace Haven
             if(heat>=18&&(vacancy>=12||pressure<0||burden>=35)){
                 heat=-8;pressure=Min(pressure,-25);
             }
-            int next=Clamp((Orders*2+100+pressure)/3,65,120);
+            int next=Clamp((Orders*2+100+pressure+1)/3,65,120);
             int previous=phase;
             phase=next<=90||previous==2&&next<95?2:
                 (previous==2||previous==3)&&next<100?3:heat>=16&&next>100?1:0;

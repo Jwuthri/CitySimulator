@@ -199,6 +199,8 @@ namespace Haven
                 if(day%7==0)Presell(day);
                 if(!background)PayTreasury();
             }
+            // A lot that was cleared takes its unanswered plans with it.
+            else if(whole)projects.RemoveAll(p=>p.plan!=PlanState.Settled&&Market.Units(p.address)==0&&!Market.Building(p.address,out _));
             if(whole)Post();passed.Clear();
             if(Proof&&!opening&&whole)Prove(before,"Day "+day);
             if(background){

@@ -22,7 +22,9 @@ namespace Haven {
             var q=Project(lot.entrance);
             if(q.x<16||q.x>W-16||q.y<74||q.y>H-84)return;
             Fill(R(q.x-6,q.y-6,12,12),Gold,6);
-            var label=R(q.x-83,q.y+10,166,26);
+            float left=q.x<W-204?q.x+25:q.x-191;
+            var label=R(left,q.y+21,166,26);
+            DesignLine(q,new Vector2(left+83,label.y),2,Gold);
             Fill(label,Ink,6);
             Txt(label,(lot.fromStreet==null?"Blocked":"Door")+"   ·   "+lot.usable+"/"+lot.bays.Count+" bays",13,White,true,1);
         }

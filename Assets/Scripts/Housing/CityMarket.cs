@@ -109,10 +109,16 @@ namespace Haven
         internal virtual int Permit(long address,int days,int units){
             int lot=(int)(-1-address);
             if(address>=0||days<Catalog.Duration(sim.Tiles[lot]))return 0;
-            int wait=2+Min(4,units/12)+(int)(Geo.Hash((uint)lot)%3);
+            int wait=Review(units,(uint)lot);
             sim.Delay(lot,wait);
             return wait;
         }
+        protected static int Review(int units,uint seed)=>2+Min(4,units/12)+(int)(Geo.Hash(seed)%3);
+        // What the plans page shows about the area around a site.
+        internal virtual (bool school,bool clinic,int traffic) Nearby(long address){
+            ref var t=ref sim.Tiles[(int)(-1-address)];return (t.education,t.health,t.traffic);
+        }
+        internal virtual MarketReport LocalMarket(long address)=>sim.Market;
         internal void Relist()=>listingVersion=-1;
         // An empty company flat in the same area that fits the family.
         internal bool Spare(long flat,int beds,out long stay,out int rent){
@@ -135,7 +141,7 @@ namespace Haven
             for(int k=first;k<first+count;k++){var h=At(k);if(h.Unit-1<=unit&&unit<h.Unit+h.ExtraUnits)return true;}
             return false;
         }
-        internal void Vacate(long address,int days){if(address<0)sim.Vacate((int)(-1-address),days);}
+        internal virtual void Vacate(long address,int days){if(address<0)sim.Vacate((int)(-1-address),days);}
         internal virtual void Delay(long address,int days){if(address<0)sim.Delay((int)(-1-address),days);}
         // Recount the report after the book changed accounts, so a reloaded
         // city publishes exactly the same figures.

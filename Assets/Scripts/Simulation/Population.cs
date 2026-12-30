@@ -286,7 +286,7 @@ namespace Haven
                 Rescue=State.civic.rescue,
                 Clinics = queue, ClinicQueue=clinicQueue, Outreach = State.Outreach,
                 Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
-                Forecast=Mayor.DayForecast(day),Tomorrow=Mayor.Forecast(day*4+4),
+                Forecast=Mayor.DayForecast(day,State.compact),Tomorrow=State.compact.Weather(day*4+4,Mayor.Forecast(day*4+4)),
                 Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
                 RailAccess = railAccess, Stations = stations, RailEnabled = railEnabled, Stable = stable,
                 HasChanges = hasInterchanges, Nodes = transitNodes, Changes = changes,
@@ -298,7 +298,7 @@ namespace Haven
             // Payroll sees today's absences and closures. Schedule shoppers
             // against those shifts, including the first day after a reload.
             var operations = new OperationsJob {
-                OrderIndex=State.economy.activeOrders,
+                OrderIndex=State.compact.Orders(State.economy.activeOrders,day),
                 LotIndex=employers, Staff=dailyStaff, Shelves=shelves, Patrons=patrons, Shipments=deliveries, Route=route, Size=size,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
@@ -342,6 +342,7 @@ namespace Haven
             // Both the household ledger and final travel plans must be ready.
             // Chain this work into the day job so there is no render-thread census scan.
             if(population>0)ledger=new DutyJob{
+                festival=State.compact.Active&&State.compact.holiday==day,
                 people=residents,homes=finance.Next,market=finance.Totals,sites=sites,map=map,
                 buildings=buildings,count=buildingCount,size=size,population=population,
                 relatives=families.Relatives,totals=stats

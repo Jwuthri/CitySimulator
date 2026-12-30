@@ -15,9 +15,10 @@ namespace Haven
             Notify("Weather  ·  "+Skies[skyMode]);
         }
         internal static float Forecast(int key)=>((Geo.Hash(unchecked((uint)(key+Bay.World*739+94)))>>8)&65535)/65535f;
-        internal static Unity.Mathematics.float4 DayForecast(int day){
+        internal static Unity.Mathematics.float4 DayForecast(int day,RegionalCompact plan=default){
             int p=day*4;
-            return new Unity.Mathematics.float4(Forecast(p),Forecast(p+1),Forecast(p+2),Forecast(p+3));
+            return new Unity.Mathematics.float4(plan.Weather(p,Forecast(p)),plan.Weather(p+1,Forecast(p+1)),
+                plan.Weather(p+2,Forecast(p+2)),plan.Weather(p+3,Forecast(p+3)));
         }
         // The HUD calendar has twelve 30-day months. Cache a daily solar offset,
         // using a milder range for subtropical and Pacific coast cities.
@@ -30,7 +31,8 @@ namespace Haven
             float hour=localTime;
             int day=wallet.Day;
             int period=day*4+FloorToInt(hour/6);
-            float storm=Lerp(Forecast(period),Forecast(period+1),SmoothStep(0,1,Repeat(hour,6)/6));
+            var plan=liveParis==null?wallet.compact:default;
+            float storm=Lerp(plan.Weather(period,Forecast(period)),plan.Weather(period+1,Forecast(period+1)),SmoothStep(0,1,Repeat(hour,6)/6));
             float rain=SmoothStep(0,1,InverseLerp(.71f,.93f,storm));
             float cloud=SmoothStep(0,1,InverseLerp(.24f,.8f,storm));
             float wet=Max(rain,.74f*InverseLerp(.76f,.95f,Forecast(period))*(1-Repeat(hour,6)/6));
@@ -47,6 +49,10 @@ namespace Haven
             float climate=Bay.World==11?.08f:Bay.World==2||Bay.World==6||Bay.World==10?.4f:1;
             float cold=Bay.World==3||Bay.World==7?1:Bay.World==1||Bay.World==5||Bay.World==4||Bay.World==8?.62f:Bay.World==9?.38f:0;
             float freeze=skyMode==5?1:skyMode==0?SmoothStep(0,1,InverseLerp(.24f,.66f,winter*cold)) : 0;
+            if(skyMode==0&&plan.WeatherKind(day)!=0){
+                freeze=0;
+                if(plan.WeatherKind(day)==2||plan.WeatherKind(day)==3){summer=1;winter=0;}
+            }
             autumn*=climate;winter*=climate;
             if(liveParis?.pulse?.atlas?.life is DistrictLife life){
                 float leaf=InverseLerp(.055f,.54f,life.Green(focus,season));

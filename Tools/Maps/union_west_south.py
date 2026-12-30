@@ -67,15 +67,33 @@ def build(g):
             g.tube(p(t,z-.48,.08),p(t,z-.05,1.35),.035,.035,bronze,6)
 
     def display(p, box, face, u, bottom, width, height, seed):
-        # Glazed shop window with a dark interior, lit plinths and merchandise.
+        # Recessed display with low plinths and shaped leather goods.
         face(u-width/2,bottom,-.48,width,height,dark)
-        for q in range(3):
-            uu = u-width/2+(q+.5)*width/3
-            c = [0x806f59,0x9a886d,0x685f50][(q+seed)%3]
-            box(uu,bottom+.18,-.33,width/4,.25,.18,bronze)
-            # Display silhouettes stand behind the glazing frame.
-            box(uu,bottom+.55,-.28,width*.16,.52,.18,c)
-            box(uu,bottom+.99,-.28,width*.09,.35,.16,c)
+        face(u-width/2+.08,bottom+.07,-.47,width-.16,height-.18,0x34464b)
+        face(u-width/2+.11,bottom+height-.20,-.43,width-.22,.055,0xb09a72)
+        for q in range(2):
+            uu=u+width*(q-.5)*.48
+            c=[0x997a59,0x80645a,0xb19a79,0x69594b][(q+seed)%4]
+            z=bottom+.25+q*.27
+            box(uu,(bottom+z)/2,-.32,width*.37,z-bottom,.27,0x827563)
+            box(uu,z,-.32,width*.39,.10,.28,0xa49376)
+            # Trapezoidal bag body with a folded side gusset.
+            w=min(.66,width*.26)
+            low=z+.09
+            high=low+w*.60
+            a,b=p(uu-w/2,low,-.21),p(uu+w/2,low,-.21)
+            c1,d=p(uu+w*.39,high,-.21),p(uu-w*.39,high,-.21)
+            g.quad(a,b,c1,d,c)
+            g.quad(b,p(uu+w/2,low,-.34),p(uu+w*.39,high,-.34),c1,0x695649)
+            g.quad(d,c1,p(uu+w*.39,high,-.34),p(uu-w*.39,high,-.34),0xb59d80)
+            face(uu-w*.32,high-w*.20,-.199,w*.64,.025,0x665043)
+            face(uu-.035,high-w*.26,-.192,.07,.07,0xc6a66c)
+            for j in range(8):
+                def handle(i,r):
+                    t=math.pi*i/8
+                    return p(uu+r*math.cos(t),high+r*math.sin(t),-.255)
+                g.quad(handle(j,w*.22),handle(j+1,w*.22),
+                       handle(j+1,w*.17),handle(j,w*.17),bronze)
         # A restrained reflected sky band and diagonal reflection facets.
         face(u-width/2,bottom+height*.72,-.19,width,height*.18,0x435b65)
         g.tri(p(u-width/2,bottom+height*.40,-.18),
@@ -86,6 +104,61 @@ def build(g):
         for z in (bottom,bottom+height):
             box(u,z,-.04,width+.10,.12,.32,bronze)
         box(u,bottom+height*.58,-.035,width,.075,.30,bronze)
+
+    def portal(side, plane, u, width, label):
+        def p(t,z,d):
+            return (plane+d,t,z) if side=='W' else (t,plane+d,z)
+        def box(t,z,d,w,h,depth,col):
+            x,y,z=p(t,z,d)
+            g.box(x,y,z,depth if side=='W' else w,
+                  w if side=='W' else depth,h,col)
+        def face(t,z,d,w,h,col):
+            g.quad(p(t,z,d),p(t+w,z,d),p(t+w,z+h,d),p(t,z+h,d),col)
+        # Limestone vestibule, bronze double doors, transom and door pulls.
+        box(u,2.92,.17,width,5.65,.38,pale)
+        door=min(3.25,width-.9)
+        face(u-door/2,.61,.37,door,4.58,0x344b54)
+        face(u-door/2,4.25,.38,door,.75,0x4f626a)
+        if width>5:
+            for a,b in ((u-width/2+.53,u-door/2-.08),
+                        (u+door/2+.08,u+width/2-.53)):
+                if b>a:
+                    face(a,.72,.37,b-a,4.22,0x415963)
+                    box((a+b)/2,3.87,.45,b-a,.09,.18,bronze)
+        for t in (u-door/2,u,u+door/2):
+            box(t,2.89,.45,.12,4.57,.20,bronze)
+        for z in (.64,4.18,5.19):
+            box(u,z,.45,door+.12,.13,.20,bronze)
+        for t in (u-.22,u+.22):
+            g.tube(p(t,1.72,.65),p(t,2.48,.65),.045,.045,0xc1a16a,8)
+            for z in (1.77,2.43):
+                g.tube(p(t,z,.45),p(t,z,.65),.035,.035,bronze,6)
+        for t in (u-width/2+.22,u+width/2-.22):
+            box(t,2.95,.20,.44,5.9,.73,edge)
+            box(t,.46,.25,.61,.55,.86,stone)
+            box(t,5.53,.25,.62,.30,.85,edge)
+        box(u,5.72,.24,width+.28,.39,.89,edge)
+        # A shallow segmental glass canopy with bronze ribs and suspension rods.
+        span=width+.65
+        reach=5.1 if side=='S' else 2.65
+        def roof(t,d,under=0):
+            h=6.12+.28*math.cos((t-u)*math.pi/span)-.12*d-under
+            return p(t,h,d)
+        for i in range(12):
+            a=u-span/2+span*i/12
+            b=u-span/2+span*(i+1)/12
+            g.quad(roof(a,.14),roof(b,.14),roof(b,reach),roof(a,reach),0x556b70)
+            g.quad(roof(a,reach),roof(b,reach),roof(b,reach,.18),
+                   roof(a,reach,.18),bronze)
+            if i%2==0:
+                g.tube(roof(a,.14),roof(a,reach),.035,.035,bronze,6)
+        for t in (u-span/2,u+span/2):
+            g.tube(roof(t,.14),roof(t,reach),.065,.065,bronze,8)
+        for t in (u-span*.40,u+span*.40):
+            g.tube(p(t,7.75,.10),roof(t,reach-.10),.045,.045,bronze,8)
+        box(u,5.63,.71,min(width,6.4),.48,.24,dark)
+        x,y,z=p(u,5.63,.85)
+        g.text(label,x,y,z,min(width-.3,6.0),.36,0xe9d9b9,side=side)
 
     def hotel(lo, hi, plane, top, entrance=False, recessed=False):
         p, box, face, text = facade('W',plane,lo,hi,top)
@@ -121,14 +194,7 @@ def build(g):
         box((lo+hi)/2,6.18,.04,length,.22,.92,edge)
         if entrance:
             u=(lo+hi)/2
-            box(u,2.85,-.03,2.05,4.15,.32,bronze)
-            face(u-.88,.74,.15,1.76,3.85,glass[0])
-            box(u,2.65,.21,.075,3.8,.12,bronze)
-            for t in (u-.22,u+.22):
-                box(t,2.3,.30,.06,.60,.13,edge)
-            awning(p,box,u,5.03,min(8.4,length-.5),red)
-            box(u,4.89,1.43,min(8.4,length-.5),.62,.18,red)
-            text('WESTIN ST FRANCIS',u,4.9,1.54,min(7.6,length-.9),.43,0xf5dfad)
+            portal('W',plane,u,min(7.6,length-.8),'WESTIN ST FRANCIS')
         rows=max(1,round((top-base-2.0)/4.15))
         pitch=(top-base-2.0)/rows
         bays=max(2,round(length/3.35))
@@ -206,6 +272,28 @@ def build(g):
 
     for y,sign in ((-26.4,1),(-15.7,-1),(.1,1),(10.2,-1)):
         return_wall(y,sign)
+
+    # Remove scan fragments projecting into the light courts and over the
+    # sidewalk. The replacement paving follows the uphill Powell Street grade.
+    for lo,hi,plane in ((-41.4,-26.4,-83.25),(-26.4,-15.7,-99.35),
+                        (-15.7,.1,-83.10),(.1,10.2,-99.80),
+                        (10.2,42.8,-82.90)):
+        court=plane < -95
+        cuts.append((plane-.08,-80.0,lo,hi,-1.7,18.0 if court else 9.0))
+        def paving(x,y):
+            return (x,y,.018*y-.04)
+        for j in range(max(1,round((hi-lo)/1.7))):
+            n=max(1,round((hi-lo)/1.7))
+            a,b=lo+(hi-lo)*j/n,lo+(hi-lo)*(j+1)/n
+            g.quad(paving(plane-.06,a),paving(-80,a),paving(-80,b),
+                   paving(plane-.06,b),0xb4ac9a if j%3 else 0xbab09c)
+            ca,cb=paving(-80.18,a),paving(-80.18,b)
+            da,db=paving(-80,a),paving(-80,b)
+            g.quad((ca[0],ca[1],ca[2]+.08),(da[0],da[1],da[2]+.08),
+                   (db[0],db[1],db[2]+.08),(cb[0],cb[1],cb[2]+.08),0xcac0ae)
+            g.quad(da,db,(db[0],db[1],db[2]+.08),(da[0],da[1],da[2]+.08),0x918a7c)
+        if court:
+            portal('W',plane,(lo+hi)/2,min(6.5,hi-lo-1.0),'ST FRANCIS')
 
     def star(p, u, z, d, radius, col):
         points=[]
@@ -352,4 +440,46 @@ def build(g):
     macys_glass(0.0,20.0,-62.75,34.7)
     historic_shop(-61.0,-39.0,-62.20,26.0)
     historic_shop(-111.3,-81.9,-62.25,32.1)
+    # Glazed returns close the deep central bay of the flagship.
+    for x,sign in ((-15,1),(0,-1)):
+        a,b=sorted((x-sign*1.0,x+sign*.64))
+        cuts.append((a,b,-65.55,-62.72,-1.7,34.85))
+        def rp(y,z,d): return (x+sign*d,y,z)
+        g.box(x-sign*.48,(-65.55-62.72)/2,16.5,.95,2.83,36.4,0x667176)
+        for row in range(6):
+            z=6.4+row*(34.7-9.7)/6
+            for k in range(2):
+                y=-65.55+k*2.83/2
+                g.quad(rp(y+.06,z+.48,.01),rp(y+1.35,z+.48,.01),
+                       rp(y+1.35,z+3.98,.01),rp(y+.06,z+3.98,.01),
+                       glass[(row+k)%5])
+            g.box(x+sign*.02,(-65.55-62.72)/2,z+.22,.23,2.83,.40,0x81868a)
+        for y in (-65.55,-64.135,-62.72):
+            g.box(x+sign*.02,y,20.4,.20,.10,27.9,0x788287)
+    # Clear scan cars, poles and the fused canopy along the Geary sidewalk.
+    # Each cut meets the backed façade above and is closed by graded paving.
+    for lo,hi,plane in ((-111.3,-81.9,-62.25),(-61,-39,-62.20),
+                         (-39,-15,-62.85),(-15,0,-65.55),
+                         (0,20,-62.75),(20,63,-62.20)):
+        cuts.append((lo,hi,plane-.08,-58.5,-1.7,9.0))
+        n=max(1,round((hi-lo)/1.8))
+        def pavement(x,y):
+            return (x,y,.47+.0038*x-.018*(y+62))
+        for j in range(n):
+            a,b=lo+(hi-lo)*j/n,lo+(hi-lo)*(j+1)/n
+            g.quad(pavement(a,plane-.06),pavement(b,plane-.06),
+                   pavement(b,-58.5),pavement(a,-58.5),
+                   0xb4ad9e if j%3 else 0xbab2a2)
+            ca,cb=pavement(a,-58.67),pavement(b,-58.67)
+            da,db=pavement(a,-58.5),pavement(b,-58.5)
+            g.quad((ca[0],ca[1],ca[2]+.08),(cb[0],cb[1],cb[2]+.08),
+                   (db[0],db[1],db[2]+.08),(da[0],da[1],da[2]+.08),0xcac0ae)
+            g.quad(da,db,(db[0],db[1],db[2]+.08),(da[0],da[1],da[2]+.08),0x918a7c)
+    # The captured marquee protrudes above the center bay and its jambs.
+    cuts.append((-15.02,.02,-65.75,-59.8,7.3,34.8))
+    for x in (-15,0):
+        g.box(x,-64.35,17.35,.24,3.2,34.7,0x65727a)
+        for floor in range(7):
+            g.box(x,-64.27,6.47+floor*4.14,.31,3.25,.18,0x8a9290)
+    portal('S',-65.55,-7.5,9.1,"MACY'S")
     return cuts

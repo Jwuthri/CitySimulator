@@ -38,7 +38,7 @@ namespace Haven
             internal ParisWeather weather;
             internal CityPulse pulse;
             internal ParisWalks walks;
-            internal bool conditions,openedNetwork;
+            internal bool conditions,openedNetwork,weatherHistory;
             internal int poiKind;
             internal Vector3 lastLocation=new(-5000,0,0);
             internal readonly List<ParisWalks.Place> nearby=new();

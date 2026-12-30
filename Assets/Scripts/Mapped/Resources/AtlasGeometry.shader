@@ -246,6 +246,8 @@ Shader "Haven/AtlasGeometry"
                     glass*=1-.46*fine*saturate(rule(st.y-aperture.y+.035,.035,pixel.y)+rule(st.x+aperture.x-.022,.022,pixel.x));
                     paint*=1-.2*fine*wx*rule(st.y+aperture.y+.098,.03,pixel.y);
                     half divided=(style==8 || style==9) ? 0 : saturate(mullion+.78*head);
+                    // Bars and transoms are painted joinery, not the wall behind them.
+                    paint=lerp(paint,lining*.88,pane*fine);
                     glazing=lerp(cover,pane*(1-divided),fine);
                     paint=lerp(paint,glass,glazing);
                     half ledge=rule(st.y+.469,.032,pixel.y)*fine;

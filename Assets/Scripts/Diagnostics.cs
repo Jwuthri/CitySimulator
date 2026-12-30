@@ -179,8 +179,13 @@ namespace Haven
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase17QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Phase17/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return CornerFlight(Photo);Application.Quit();yield break;
+            }
             if(SixteenQA){
-                dir=Path.GetFullPath(Path.Combine(dir,"../Phase16/"+Screen.width))+"/";
+                dir=Path.GetFullPath(Path.Combine(dir,(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-cornerReplay")>=0?"../Phase17/Replay/":"../Phase16/")+Screen.width))+"/";
                 Directory.CreateDirectory(dir);
                 yield return PhaseFourteenFlight(Photo,true);Application.Quit();yield break;
             }

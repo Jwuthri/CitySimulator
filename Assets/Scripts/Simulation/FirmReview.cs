@@ -49,8 +49,13 @@ namespace Haven
         // Shared by the sum over all sellers and by each seller's own share,
         // so preferences move a fixed budget around. Posts a firm holds back
         // still leave it with its floor space and its customers.
-        internal int SalesWeight(Tile t,int posts,int appeal)=>
-            (int)((long)(posts+t.condition.suspended)*OrderWeight(t)*(100+appeal)/100);
+        internal int SalesWeight(Tile t,int posts,int appeal){
+            // Routine purchases follow floor space. Only the discretionary
+            // half shifts between sellers with income and store preference.
+            // Both the district total and each firm's share use this weight.
+            int preference=OrderWeight(t)*(100+appeal);
+            return (int)((long)(posts+t.condition.suspended)*(10000+preference)/200);
+        }
     }
 
     public sealed partial class CitySim
@@ -66,28 +71,49 @@ namespace Haven
             int day=State.Day+1;
             if(day%ReviewEvery!=0)return;
             var areas=new Dictionary<int,(long spent,long size)>();
+            // Posts each district can close before its job seekers run short
+            // of openings. Keep two vacancies for each of them, and one post
+            // in a hundred open. Beyond that, layoffs only cut spending.
+            var spare=new Dictionary<int,int>();
             for(int i=0;i<BuildingCount;i++){
-                int id=BuildingId(i);
+                int id=BuildingId(i),group=map[id].group;
+                var r=Report(id);
+                spare.TryGetValue(group,out int open);
+                if(Catalog.Business(r.Kind)&&!r.Bankrupt&&!r.ManualHiring)open+=r.Crew.Vacancies*100-r.Crew.Positions;
+                spare[group]=open-dailyStaff[i].SeekingWork*200;
                 if(shelves[id]<0)continue;
-                areas.TryGetValue(map[id].group,out var a);
-                areas[map[id].group]=(a.spent+patrons[id],a.size+Pull(id));
+                areas.TryGetValue(group,out var a);
+                areas[group]=(a.spent+patrons[id],a.size+Pull(id));
             }
+            foreach(int group in new List<int>(spare.Keys))spare[group]/=100;
             bool downturn=State.economy.phase==2||State.frozenJobs>0;
+            // Start elsewhere each week, so the same firms don't always go first.
+            int start=BuildingCount==0?0:(int)(math.hash(new int2(day,911))%(uint)BuildingCount);
             for(int i=0;i<BuildingCount;i++){
-                int id=BuildingId(i);
+                int id=BuildingId((i+start)%BuildingCount);
                 if(!Catalog.Business(map[id].kind)&&!Catalog.Mixed(map[id]))continue;
                 if(!reports.TryGetValue(id,out var r)||!Catalog.Business(r.Kind)||r.Bankrupt||
                     r.Today.Days==0||r.Capital+r.Today.Profit<0)continue;
+                bool steady=r.ReviewDay==day-ReviewEvery;
+                long earned=(long)r.Capital-r.ReviewCapital;
                 if(shelves[id]>=0&&areas.TryGetValue(map[id].group,out var area)&&area.spent>0){
                     double fair=patrons[id]*(double)area.size/(area.spent*(double)Pull(id));
-                    int target=Math.Clamp((int)(200*fair/(1+fair))-100,-40,50);
+                    // Half of this reaches a shop's sales, and many shops keep
+                    // only a tenth of those. A wider swing sinks whole streets
+                    // while the favorites are sold out.
+                    int target=Math.Clamp((int)(200*fair/(1+fair))-100,-20,30);
+                    // Close to break-even a shop discounts to keep its
+                    // customers. The margin is a tenth of the week's wages.
+                    if(steady&&earned*300<r.Payroll*(long)ReviewEvery)target=Math.Max(0,target);
                     int gap=target-r.Appeal;
                     r.Appeal+=gap/4+Math.Sign(gap%4);
                 }
-                bool steady=r.ReviewDay==day-ReviewEvery;
-                long earned=(long)r.Capital-r.ReviewCapital;
                 r.ReviewDay=day;r.ReviewCapital=r.Capital;
-                if(steady)Decide(id,day,earned,downturn,ref r);
+                if(steady){
+                    int room=spare[map[id].group];
+                    Decide(id,day,earned,downturn,ref room,ref r);
+                    spare[map[id].group]=room;
+                }
                 else r.ShortWeeks=r.LossWeeks=r.FullWeeks=0;
                 reports[id]=r;
             }
@@ -96,7 +122,7 @@ namespace Haven
         // A bigger shop is expected to draw more, but not in proportion.
         long Pull(int id)=>(long)Math.Round(100*Math.Sqrt(Catalog.JobCapacity(map[id])+map[id].condition.suspended));
 
-        void Decide(int id,int day,long earned,bool downturn,ref Operations r){
+        void Decide(int id,int day,long earned,bool downturn,ref int room,ref Operations r){
             var crew=r.Crew;
             int held=map[id].condition.suspended,posts=crew.Positions,full=posts+held;
             // Missing staff only matter when they cost the firm orders.
@@ -140,21 +166,34 @@ namespace Haven
             }
             if(losing){
                 if(downturn||r.ManualHiring)return;
-                // Close empty posts first, then at most a tenth of the team a
-                // week. Keep half the floor and enough hands for the orders.
+                // Close empty posts first. When cash runs short, let go of at
+                // most a tenth of the team a week. Keep half the floor and
+                // enough hands for the orders.
                 int staff=crew.Hired;
-                if(!vacant&&crew.Contracts==0&&staff>crew.Absent){
+                if(urgent&&!vacant&&crew.Contracts==0&&staff>crew.Absent){
                     int perWorker=Math.Max(1,r.ServiceLimit/staff);
                     int needed=busy?0:(int)Math.Min(full,(r.Demand*115L/100+perWorker-1)/perWorker);
                     staff=Math.Max(needed,staff-Math.Max(1,posts/10));
                 }
-                int keep=Math.Max((full+1)/2,staff);
+                // An empty post costs the district one opening. A layoff also
+                // adds a seeker, who needs two more.
+                int empty=Math.Min(crew.Vacancies,Math.Max(0,room));
+                int cut=staff<crew.Hired?Math.Min(crew.Hired-staff,Math.Max(0,room-crew.Vacancies)/2):0;
+                int keep=Math.Max((full+1)/2,posts-empty-cut);
                 if(keep>=posts)return;
+                room-=posts-keep+Math.Max(0,crew.Hired-keep);
                 Hold(id,full-keep,day,keep<crew.Hired);
                 Record(ref r,FirmMove.Trimmed,day,posts-keep,r.LossWeeks);
-            }else if(earned>0&&!vacant&&held>0&&r.ShortWeeks>=2&&!downturn&&(settled||r.Move!=FirmMove.Trimmed)){
-                int open=Math.Min(held,Math.Max(1,full/10));
-                Hold(id,held-open,day,false);
+            }else if(earned>0&&!vacant&&held>0&&!downturn&&!r.ManualHiring&&
+                     (r.ShortWeeks>=2&&(settled||r.Move!=FirmMove.Trimmed)||settled&&r.FullWeeks>=4)){
+                // A fully staffed team can trial a few extra posts once the
+                // weekly margin pays for them. A service queue is stronger
+                // evidence and still warrants the faster expansion rate.
+                int pace=r.ShortWeeks>=2?10:20;
+                int affordable=(int)Math.Min(int.MaxValue,earned/Math.Max(1,r.DailyCosts*7L/Math.Max(1,posts)));
+                int open=Math.Min(held,Math.Max(1,full/pace));
+                if(pace==20&&affordable<open)return;
+                Hold(id,held-open,day,false);room+=open;
                 Record(ref r,FirmMove.Reopened,day,open,r.ShortWeeks);
             }else if(r.FullWeeks>=12&&!r.ManualTerms&&r.WagePremium>0&&settled){
                 r.WagePremium-=5;
@@ -173,6 +212,9 @@ namespace Haven
             t.condition.suspended=posts;
             t.condition.review=layoffs?day:0;
             Tiles[id]=map[id]=t;
+            // Traffic forecasts use effective job capacity. Invalidate the
+            // network before the census, just as reloading the map would.
+            counts[3]=1;
             stableParcels=false;
         }
 

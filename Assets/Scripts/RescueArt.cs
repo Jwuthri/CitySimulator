@@ -58,7 +58,7 @@ namespace Haven
             }
             if(g.Count==0)return;
             g.Write(rescueMesh);
-            Graphics.DrawMesh(rescueMesh,Matrix4x4.identity,view.material,0,cam);
+            DrawRescueEquipment(rescueMesh);
         }
 
         void RescuePoints(int home,out Vector3 bottom,out Vector3 top,out Vector3 along,out Vector3 safe){
@@ -124,52 +124,118 @@ namespace Haven
                     g.Beam(rung-cross*.415f,rung+cross*.415f,.062f,steel);
                 }
             }
-            float ascend=Phase(t,28,46),descend=Phase(t,51,73);
-            float height=ascend-descend;
-            var basePose=Vector3.Lerp(stance,foot-face*.26f,Phase(t,17,23));
-            float travel=Max(0,span.magnitude-.84f/Max(.3f,ray.y))*height;
-            var climb=basePose+ray*travel;
-            var ground=Vector3.Lerp(foot-face*.26f,safe+face*.58f,Phase(t,73,78));
-            if(t>73)climb=Vector3.Lerp(ground,stance,Phase(t,81,91));
-            float stride=Sin(travel*PI/.315f);
-            float onRungs=Phase(t,26,29)*(1-Phase(t,72,74));
-            float sink=.045f+.314f*Sin(PI*Phase(t,76,82));
-            var chest=climb+up*(1.19f-sink);
-            Vector3 Reach(int s){
-                var rest=chest+face*.23f-up*.279f;
-                // Hands alternate in two-rung increments. Keep the lower hand
-                // planted while its partner reaches for the next rung.
-                float step=(travel+1.07f)/.315f;
-                float start=Floor((step-(s+1)*.5f)*.5f)*2+(s+1)*.5f;
-                float rung=start+2*Phase(step-start,.68f,1.87f);
-                var contact=foot+ray*(.28f+.315f*rung);
-                return Vector3.Lerp(rest,contact,onRungs)-along*(s*.246f);
+            // Each step moves one boot past the planted one. Evaluate the
+            // contacts from the incident clock so scrubbing time is reversible.
+            float run=span.magnitude;
+            int steps=Max(2,FloorToInt((run-.89f)/.315f));
+            float progress=Clamp01((t-28)/16f)-Clamp01((t-52)/21f);
+            float step=progress*(steps+1);
+            float on=Phase(t,26,28)*(1-Phase(t,73,74));
+            float take=Phase(t,44,51),sit=Phase(t,76,79.4f),lay=Phase(t,79.3f,82);
+            float turn=Phase(t,73,76);
+            var heading=Quaternion.AngleAxis(90*turn*(1-Phase(t,82,86)),up)*face;
+            var right=Vector3.Cross(up,heading);
+            float Run(int index)=>index<=0?0:.28f+(Min(steps,index)-1)*.315f;
+            Vector3 Contact(int s,bool hand){
+                // Opposite hand and foot move as a pair. Lift the toe out
+                // from the ladder before setting the arch down on the bar.
+                float clock=Clamp(step+(hand?.19f:0),0,steps+1);
+                int parity=(s>0)^hand?1:0;
+                int start=FloorToInt((clock-parity)*.5f)*2+parity;
+                float phase=Phase(clock-start,.04f,.94f);
+                float a=Run(start-1),b=Run(start+1);
+
+                float lift=Sin(PI*phase)*Clamp01((b-a)*8);
+                float at=Lerp(a,b,phase);
+                if(hand)at=Min(.28f+Floor((length-.28f)/.315f)*.315f,
+                    at+1.26f-.035f*(1-Phase(at,0,.28f)));
+                return foot+ray*at-along*(s*(hand?.279f:.141f))
+                    -face*((hand?.018f:.054f)+lift*.107f)+up*(hand?0:.029f+lift*.073f);
             }
-            Responder(g,true,climb,face,stride,sink,8+sink*39+onRungs*18,Reach(-1),Reach(1),0,onRungs);
-            if(t<48)WindowResident(g,r,c,t);
-            else{
-                var carry=Vector3.Lerp(top+up*.44f,chest-face*.24f+up*.306f,Phase(t,48,51));
-                float lower=Phase(t,76,81);
-                Casualty(g,Vector3.Lerp(carry,safe,lower),along,c,1-lower);
+            var l=Contact(-1,false);var rightFoot=Contact(1,false);
+            var mean=(l+rightFoot)*.5f;
+            float shift=Clamp((l.y-rightFoot.y)*.187f,-.071f,.071f);
+            var startPoint=Vector3.Lerp(stance,foot-face*.31f,Phase(t,17,25));
+            var ground=Vector3.Lerp(foot-face*.31f,safe-along*.48f,turn);
+            if(t>=73)startPoint=Vector3.Lerp(ground,stance,Phase(t,82,90));
+            var hips=Vector3.Lerp(startPoint,mean-face*.282f-along*shift,on);
+            float crouch=sit*(1-Phase(t,81,83));
+            float walk=t<28?Phase(t,17,25):t<81?turn:Phase(t,82,90);
+            float stride=Sin(walk*PI*6)*Sin(walk*PI);
+            float sink=.055f+on*(.138f+.41f*Abs(l.y-rightFoot.y))+.414f*crouch+.09f*Sin(take*PI);
+            float lean=9+on*17+13*crouch;
+            Vector3 Boot(int s)=>Vector3.Lerp(hips+right*(s*.154f)+heading*(s*(stride*.24f+.125f*crouch))
+                +up*(.113f*Max(0,s*stride)),s<0?l:rightFoot,on);
+            Vector3 Reach(int s){
+                var rest=hips+right*(s*.276f)+up*(.891f-sink)+heading*(.173f-s*.18f*stride);
+                var hand=Vector3.Lerp(rest,Contact(s,true),on);
+                float help=Phase(t,43,46)*(1-Phase(t,48,51));
+                if(s>0)hand=Vector3.Lerp(hand,hips+up*1.13f+right*.428f+face*.185f,help);
+                return Vector3.Lerp(hand,hips+up*(.94f-sink)-heading*.24f+right*(s*.29f),
+                    Phase(t,73,74)*(1-Phase(t,79,81)));
+            }
+            Responder(g,true,hips,heading,stride,sink,lean,Reach(-1),Reach(1),
+                leftBoot:Boot(-1),rightBoot:Boot(1),ladder:true);
+            if(t<44)WindowResident(g,r,c,t);
+            else if(t>=82)Casualty(g,safe,along,c);
+            else {
+                // Anchor the seat and both shoulder holds to the same moving
+                // torso. The passenger clears the outside rail during transfer.
+                var back=rescuePose.Torso(new Vector3(0,1.067f,-.389f));
+                var shoulderL=rescuePose.Torso(new Vector3(-.159f,1.431f,.074f));
+                var shoulderR=rescuePose.Torso(new Vector3(.159f,1.431f,.074f));
+                var resident=view.streetLibrary.Citizen(StreetActor.Look(c),c.Id);
+                float scale=c.Age<12?.73f:1;
+                float h=resident.material.GetFloat("_Height")*scale;
+                float sideArc=Sin(PI*take);
+                var sill=top-face*.258f+up*(.091f*h-.217f);
+                var pickup=Vector3.Lerp(sill,back,take)+right*(.716f*sideArc)+up*(.162f*sideArc);
+                var seat=Vector3.Lerp(pickup,safe+up*(.169f*scale),sit);
+                float hold=take*(1-sit);
+                float swing=Sin(step*PI+.55f)*on;
+                var sitRotation=Quaternion.LookRotation(heading,up)*Quaternion.Euler(-90*lay,180*(1-take),0);
+                rescuePose.Supported(resident,seat,sitRotation,scale,6+hold*(18+2*swing)-6*lay,hold*(24+4*swing));
+                for(int s=-1;s<=1;s+=2){
+                    float thigh=Lerp(56+8*s*swing,83,sit)*(1-lay);
+                    float calf=Lerp(-11+6*s*swing,85,Phase(sit,0,.77f))*(1-lay);
+                    rescuePose.FoldLeg(s,thigh,calf,hold*11);
+                    var lowered=seat+sitRotation*new Vector3(s*.229f,-.025f,.128f)*scale;
+                    var support=s<0?shoulderL:shoulderR;
+                    var reach=Vector3.Lerp(sill+along*(s*.27f)+up*(s<0?.04f:.83f)-face*.19f,
+                        support,Phase(t,44,49.8f));
+                    rescuePose.Hand(s,Vector3.Lerp(reach,lowered,Phase(t,76.8f,79.7f)));
+                }
+                if(t>=48.2f&&t<79.5f){
+                    var webbing=C(0xee6722);
+                    var middle=rescuePose.Torso(new Vector3(0,.641f,-.132f)*(h/scale));
+                    for(int s=-1;s<=1;s+=2){
+                        var seam=rescuePose.Torso(new Vector3(s*.072f,.739f,-.12f)*(h/scale));
+                        var strap=rescuePose.Torso(new Vector3(s*.095f,.567f,-.104f)*(h/scale));
+                        g.Beam(middle,seam,.039f,webbing);
+                        g.Beam(middle,strap,.039f,webbing);
+                        var belt=seat+right*(s*.196f*scale)-heading*.107f;
+                        var anchor=s<0?shoulderL:shoulderR;
+                        g.Beam(strap,belt,.048f,webbing);
+                        g.Beam(belt,anchor,.052f,webbing);
+                        g.Beam(belt,seat-up*.127f,.052f,webbing);
+                    }
+                }
+                rescuePose.Draw(cam,c.Id);
             }
         }
 
-        // Origin at the mattress, or on the ground before the litter arrives.
-        void Casualty(Geo g,Vector3 origin,Vector3 axis,Citizen patient,float overShoulder=0){
+        // The ground and mattress use the same resting pose as the end of
+        // the ladder handoff, so there is no flip on the final frame.
+        void Casualty(Geo g,Vector3 origin,Vector3 axis,Citizen patient){
             var body=view.streetLibrary.Citizen(StreetActor.Look(patient),patient.Id);
             float size=patient.Age<12?.73f:1;
-            float h=body.material.GetFloat("_Height")*size;
-            var rotation=Quaternion.AngleAxis(180*overShoulder,axis)*Quaternion.LookRotation(Vector3.up,axis);
-            var feet=origin+Vector3.up*(.163f*size)-axis*(h*.51f);
-            rescuePose.Begin(body,3,feet,rotation,0,14*overShoulder,size);
-            for(int s=-1;s<=1;s+=2){
-                var hand=Vector3.Lerp(new Vector3(.235f*s,.49f,.12f),
-                    new Vector3(.228f*s,.738f,.399f),overShoulder);
-                rescuePose.Hand(s,feet+rotation*Vector3.Scale(hand,new Vector3(size,h,size)));
-                if(overShoulder>0)rescuePose.Foot(s,feet+rotation*new Vector3(s*.127f,
-                    .163f*overShoulder,.43f*overShoulder)*size);
-            }
+            var hip=origin+Vector3.up*(.169f*size);
+            var rotation=Quaternion.LookRotation(Vector3.up,axis);
+            rescuePose.Supported(body,hip,rotation,size,0,0);
+            for(int s=-1;s<=1;s+=2)
+                rescuePose.Hand(s,hip+rotation*new Vector3(.229f*s,-.025f,.128f)*size);
             rescuePose.Draw(cam,patient.Id);
         }
+
     }
 }

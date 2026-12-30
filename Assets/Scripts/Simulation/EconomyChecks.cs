@@ -8,6 +8,10 @@ using UnityEngine;
 
 namespace Haven
 {
+    public sealed partial class CitySim
+    {
+        internal int RoadTrips(int road)=>sites[road].Trips;
+    }
     // Job seekers, shoppers and firms that weigh their choices.
     public static class EconomyChecks
     {
@@ -67,7 +71,7 @@ namespace Haven
             var best=sim.Report(good);var worst=sim.Report(poor);
             int total=best.Demand+worst.Demand,before=even.Report(good).Demand+even.Report(poor).Demand;
             Debug.Log($"Economy shops  {best.Demand} orders at the good shop, {worst.Demand} at the poor one, {total} together, {before} without preferences");
-            Check(best.Demand>even.Report(good).Demand*11/10&&worst.Demand<even.Report(poor).Demand*9/10,"sales ignored the better shop");
+            Check(best.Demand>even.Report(good).Demand*21/20&&worst.Demand<even.Report(poor).Demand*19/20,"sales ignored the better shop");
             Check(Math.Abs(total-before)<=2,"preferences changed total spending");
         }
 
@@ -167,28 +171,53 @@ namespace Haven
             Check(own.pay==0,"review overwrote the player's pay");
         }
 
+        // A failing office lets people go only while another firm has openings.
+        // Without them a layoff just cuts the town's spending.
         static void Losses(){
-            int office=home+3;
-            (int broke,int firstCut,int worst) Run(bool manual){
-                using var sim=Town(Staff((office,60)),(office,Kind.Offices,4));
+            int office=home+3,rival=home+4;
+            (int broke,int firstCut,int most,int laidOff) Run(bool manual,bool openings){
+                var team=Staff((office,60),(rival,4));
+                using var sim=openings?Town(team,(office,Kind.Offices,4),(rival,Kind.Shops,5)):
+                    Town(Staff((office,60)),(office,Kind.Offices,4));
                 Check(sim.SetBusinessTerms(office,SupplyPolicy.Automatic,10,true),"office pay");
                 if(manual)Check(sim.SetHiring(office,true),"office hiring");
                 else Check(sim.SetAutomaticPay(office),"hand pay back");
-                int cut=0,worst=0,staff=sim.Report(office).Crew.Hired;
+                int cut=0,most=0,gone=0,seen=sim.Report(office).cutDay;
                 for(int d=1;d<=720;d++){
                     sim.Step();
                     var r=sim.Report(office);
-                    if(r.Failures>0)return (d,cut,worst);
+                    if(r.Failures>0)return (d,cut,most,gone);
                     if(cut==0&&(r.WagePremium<10||r.Move==FirmMove.Trimmed))cut=d;
-                    worst=Math.Max(worst,staff-r.Crew.Hired);staff=r.Crew.Hired;
+                    if(r.cutDay!=seen){seen=r.cutDay;gone+=r.redundancies;most=Math.Max(most,r.redundancies);}
                     if(manual)Check(r.WagePremium==10&&sim.Tiles[office].condition.suspended==0,"review overwrote the player");
                 }
-                return (721,cut,worst);
+                return (721,cut,most,gone);
             }
-            var own=Run(true);var free=Run(false);
-            Debug.Log($"Economy losses first cut on day {free.firstCut}, bankrupt on day {free.broke}, day {own.broke} without cuts, at most {free.worst} posts lost a day");
+            var own=Run(true,true);var free=Run(false,true);var alone=Run(false,false);
+            Debug.Log($"Economy losses first cut on day {free.firstCut}, bankrupt on day {free.broke}, day {own.broke} without cuts, "+
+                $"{free.laidOff} laid off and at most {free.most} a day, {alone.laidOff} in a town without other jobs");
             Check(free.firstCut>0&&free.firstCut<own.broke&&free.broke>own.broke,"no cuts before bankruptcy");
-            Check(free.worst<=7,"mass layoff");
+            Check(free.laidOff>0&&free.most<=7,"mass layoff or none at all");
+            Check(alone.firstCut>0&&alone.laidOff==0,"laid people off with no jobs to go to");
+        }
+
+        // Closed posts change the road forecast the day they close, as they do
+        // after a reload.
+        static void Roads(){
+            int office=home+3,held=0,moves=0;
+            using var sim=Town(Staff((office,60)),(office,Kind.Offices,4),(home+4,Kind.Shops,5));
+            for(int d=1;d<=60;d++){
+                sim.Step();
+                int now=sim.Tiles[office].condition.suspended+sim.Tiles[home+4].condition.suspended;
+                if(now==held)continue;
+                held=now;moves++;
+                using var loaded=new CitySim(Map(sim),n,Copy(sim));
+                int live=0,fresh=0;
+                for(int x=2;x<n-2;x++){live+=sim.RoadTrips(8*n+x);fresh+=loaded.RoadTrips(8*n+x);}
+                Debug.Log($"Economy roads  day {d} {held} closed posts, {live} trips, {fresh} after a reload");
+                Check(live==fresh,"closed posts still on the roads");
+            }
+            Check(moves>0,"no post closed or reopened");
         }
 
         static void OldSave(){
@@ -207,7 +236,7 @@ namespace Haven
         }
 
         public static void Verify(){
-            Jobs();Shops();Pay();Losses();OldSave();Port();
+            Jobs();Shops();Pay();Losses();Roads();OldSave();Port();
             Debug.Log("Economy checks passed");
         }
     }

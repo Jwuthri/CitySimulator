@@ -94,9 +94,14 @@ namespace Haven
             }else if(streetTask==1&&tiles[selected].spanRoot==0&&spanDraft.Fits(selected)){
                 var p=spanDraft;
                 string issue=SpanIssue(selected,p,out int conflict);
+                Vector3 Guide(int j,int side){
+                    var at=p.Position(selected,j,side);
+                    if(p.tunnel)at.y=.5f;
+                    return at;
+                }
                 for(int j=-p.radius;j<p.radius;j++){
-                    for(int side=-1;side<=1;side+=2)Draw(p.Position(selected,j,side*2),p.Position(selected,j+1,side*2),Mint);
-                    if(issue!=null&&j==conflict)Draw(p.Position(selected,j,-2),p.Position(selected,j,2),Gold,5);
+                    for(int side=-1;side<=1;side+=2)Draw(Guide(j,side*2),Guide(j+1,side*2),Mint);
+                    if(issue!=null&&j==conflict)Draw(Guide(j,-2),Guide(j,2),Gold,5);
                 }
                 if(issue!=null&&conflict==p.radius)Draw(p.Position(selected,p.radius,-2),p.Position(selected,p.radius,2),Gold,5);
             }else if(streetTask==0&&CurbQuote(selected,out int mate,out int heading)==null){
@@ -113,7 +118,7 @@ namespace Haven
             if(selectedStreet!=selected||streetWorld!=sim)ResetStreetTask();
             float x=22,y=BarTop-64;
             Card(R(x,y,466,48));
-            for(int i=0;i<3;i++)if(LotTab(R(x+7+151*i,y+6,148,35),i==0?"Loading hours":i==1?"Raised span":"Terraced row",streetTask==i)){
+            for(int i=0;i<3;i++)if(LotTab(R(x+7+151*i,y+6,148,35),i==0?"Loading hours":i==1?"Span / tunnel":"Terraced row",streetTask==i)){
                 streetTask=streetTask==i?-1:i;return;
             }
             if(streetTask<0)return;
@@ -145,16 +150,21 @@ namespace Haven
             if(sim.VehicleGroup(id)==0||sim.VehicleGroup(id)!=sim.VehicleGroup(mate))return "Restore two-way vehicle access first";
             return null;
         }
-        void ApplyCurb(bool remove){
+        void ApplyCurb(bool remove,int shop=-1){
             int mate=tiles[selected].loadingMate-1,side=0;
             if(!remove){
                 var error=CurbQuote(selected,out mate,out side);
                 if(error!=null||curbStart<0||curbEnd>24||curbStart>=curbEnd){Notify(error??"Invalid hours");return;}
             }
-            int cost=remove?0:tiles[selected].loadingMate>0?35:CurbWindow.Price;
+            bool link=shop>=0&&tiles[selected].loadingMate>0;
+            int cost=remove||link?0:tiles[selected].loadingMate>0?35:CurbWindow.Price;
             if(cost>wallet.Money){Notify("Insufficient funds");return;}
             var edit=new Edit{street=true,price=cost};
-            foreach(int at in new[]{selected,mate}){
+            if(shop>=0){
+                edit.ids.Add(shop);edit.before.Add(tiles[shop]);
+                tiles[shop].serviceCurb=selected+1;
+            }
+            if(!link)foreach(int at in new[]{selected,mate}){
                 if((uint)at>=Count||remove&&at!=selected&&tiles[at].loadingMate!=selected+1)continue;
                 edit.ids.Add(at);edit.before.Add(tiles[at]);
                 tiles[at].loadingMate=remove?0:1+(at==selected?mate:selected);

@@ -848,6 +848,9 @@ namespace Haven
             }
             bool walk=a.Person;
             if(walk&&curbEngine.FireRun)a.Position=BypassEngine(a);
+            // Distant traffic and newly sampled arrivals can skip the local
+            // queue simulation on a clock jump. Reserve the same footprint.
+            if(!walk&&(entering||!LocalTraffic||a.Kind==StreetKind.Parked)&&InLoadingArea(a))return;
             Vector3 pos=a.Position;
             float sq=(eye-pos).sqrMagnitude;
             float reach=RealRegion.Active ? (walk?780:1900) : (walk?360:1100);
@@ -915,6 +918,8 @@ namespace Haven
             if(model==TransitModels.Fire||model==TransitModels.Ambulance){
                 int chassis=model==TransitModels.Fire?6:7;
                 motion=CarMotion.State(chassis,a.RouteMeter,a.Braking,a.Steering);
+                // The upper bits normally encode a fleet paint index.
+                if(a.RearOpen)motion.z+=2;
                 emergencyMotion[chassis-6][counts[model]]=motion;
                 if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,chassis);
             }

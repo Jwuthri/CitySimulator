@@ -64,7 +64,9 @@ namespace Haven
             float x=UsesShelf?22:W-356,y=100;
             bool response=mode>=Layer.Waste;
             int height=!ContextVisible?55:zone?133:99;
-            PlannerSheet(R(x,y,334,height));
+            bool singleReview=zone&&SingleLot&&!brushNext&&!districtBrush;
+            PlannerSheet(R(x,y,singleReview?408:334,height));
+            if(singleReview)ReviewToggle(x+326,y+11);
             bool survey=zone&&!districtBrush;
             if(survey){
                 if(PlannerButton(R(x+10,y+11,79,31),"Plan",!view.zoneBuildings,"Show surveyed footprints and entrances   ·   Z to switch")){

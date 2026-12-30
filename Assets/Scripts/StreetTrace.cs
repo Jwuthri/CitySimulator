@@ -19,6 +19,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         static readonly string[] traceTabs={"Staff","Goods","Visits","Gate"};
+        int traceReturn=-1,traceCitizen;
         int traceRevision=-1,traceId=-1,traceIndex,traceKind,traceMember,traceApplicants;
         bool traceFound;
         Citizen tracePerson;
@@ -30,10 +31,8 @@ namespace Haven
             float start=c.RoadArrival-c.Outbound,end=c.RoadArrival;
             if(c.MotorTrip){
                 var visit=traffic.Parking.Stay(c.Id,false);
-                if(visit!=null&&visit.destination.id==c.Work){
-                    if(visit.Missed)return "No completed trip";
-                    end=visit.Inside;
-                }
+                if(visit==null||visit.destination.id!=c.Work||visit.Missed)return "No completed trip";
+                end=visit.Inside;
             }
             if(c.UsesTransit){
                 for(int l=0;l<c.LegCount;l++){
@@ -64,7 +63,7 @@ namespace Haven
         }
         void TraceCard(float x,float y,int lot,Tile t,Operations report,bool workplace=false){
             for(int i=0;i<4;i++)if(LotTab(R(x+i*76,y+56,73,30),traceTabs[i],traceMode==i)){
-                traceMode=i;traceSlot=0;
+                traceMode=i;traceSlot=0;receivingShop=-1;
             }
             if(traceRevision!=sim.Revision||traceId!=lot||traceIndex!=traceSlot||traceKind!=traceMode){
                 traceRevision=sim.Revision;traceId=lot;traceIndex=traceSlot;traceKind=traceMode;
@@ -78,20 +77,24 @@ namespace Haven
                 Txt(R(x,y+91+row*26,304,25),value,13,warn?Gold:row==0?Mint:White,row==0);
             }
             int front=sim.Frontage(lot);
-            int bay=sim.LoadingPoint(front,out int walk);
+            int bay=sim.ReceivingPoint(lot,out int walk);
+            if(traceMode==1&&report.Kind==Kind.Shops&&front>=0){
+                if(receivingShop==lot){ReceivingCard(x,y,lot);return;}
+                if(Button(R(x,y+244,304,29),"Choose service curb"))BrowseCurb(lot);
+            }
             bool route=bay>=0&&sim.VehicleGroup(bay)!=0;
             if(traceMode==1){
                 int next=NextFreight(report,localTime*60);
                 int shipment=next>=0?next:report.FreightHead-1;
                 Text(0,!t.connected?"Street disconnected":front>=0&&tiles[front].submergedRoad?"Loading road flooded":
-                    !route?"No truck access":walk>0?"Loading bay   ·   "+walk+" links away":"Loading bay connected",!route);
+                    !route?"No truck access":t.serviceCurb>0&&bay+1!=t.serviceCurb?"Side curb blocked · nearest access":walk>0?"Loading bay   ·   "+walk+" links away":"Loading bay connected",!route);
                 if(report.Kind==Kind.Shops||t.kind==Kind.Industry){
                     Text(1,$"Goods   {report.Delivered} / {report.Requested}   ·   Imports {report.Imported}",report.Shortfall>0);
                     if((uint)shipment<sim.DeliveryCount){
                         var d=sim.DeliveryAt(shipment);
                         Text(2,$"{d.Cases} cases    {ClockText(d.Departure)} → {ClockText(d.Arrival)}");
                         bool late=report.Kind==Kind.Shops&&d.Arrival>=report.ClosingMinute;
-                        Text(3,late?"After closing   ·   Next day stock":next<0?"Last delivery today":d.OnRoad(localTime*60)?"Truck en route":"Scheduled consignment",late);
+                        Text(3,d.Bay>0?$"Bay {Location(d.Bay-1)}  ·  {d.Items} items at {ClockText(d.Arrival)}":late?"After closing   ·   Next day stock":next<0?"Last delivery today":d.OnRoad(localTime*60)?"Truck en route":"Scheduled consignment",late);
                         if(next>=0&&Button(R(x,y+203,144,37),"Follow freight")){WatchFreight(lot);return;}
                     }else{
                         Text(2,report.Shortfall>0?"Unfilled order   ·   "+report.Shortfall+" items":"No local consignment",report.Shortfall>0);
@@ -123,15 +126,32 @@ namespace Haven
                     Text(1,c.Name+"   ·   "+(staff?c.Absent?"Absent":c.Travel.ToString():pupil?"Pupil":"Shopper"));
                     int line=-1,stop=-1;
                     if(staff){
-                        Text(2,WorkJourney(c,out line,out stop));
+                        var trip=WorkJourney(c,out line,out stop);
+                        var stay=c.MotorTrip?traffic.Parking.Stay(c.Id,false):null;
+                        if(c.MotorTrip&&!c.Absent){
+                            bool missing=stay==null||stay.destination.id!=lot;
+                            bool missed=missing?traffic.Parking.missedDrivers.Contains(c.Id):stay.Missed;
+                            Text(2,missed?"Missed   ·   No parking":missing?"Scheduled   ·   Parking unknown":
+                                trip=="No completed trip"?"Scheduled   ·   "+ClockText((int)stay.Inside):(stay.Here(localTime*60)?"Parked   ·   ":"Booked   ·   ")+trip);
+                            if(!missing&&!missed&&stay.Walk!=null){
+                                var points=stay.Walk.points;
+                                for(int j=1;j<points.Count;j++)DesignLine(Project(points[j-1]),Project(points[j]),4,Mint);
+                            }
+                            Text(3,missed?"No walk to door":missing?"No matching stay":
+                                $"Bay {stay.bay.number}   ·   {Fee(stay.lot.fee)}   ·   {RoundToInt(stay.Walk.Length)} m to door");
+                        }else{
+                        Text(2,trip);
                         Text(3,c.Transfer?LineCode(c.ServiceAt(0))+" → "+LineCode(c.ServiceAt(1))+(c.LegCount==3?" → "+LineCode(c.ServiceAt(2)):""):
                             c.UsesTransit?"Service   "+LineCode(c.ServiceAt(0)):"Today   ·   One worker’s schedule");
+                        }
                     }else{
                         Text(2,pupil?"Classes   "+ClockText(c.StartMinute)+" – "+ClockText(c.EndMinute):
                             "Visit   "+ClockText(c.Shopping.Start)+" – "+ClockText(c.Shopping.End));
                         Text(3,"Home   ·   "+Location(c.Home));
                     }
-                    if(Button(R(x,y+203,144,37),"View person")){ShowPerson(staff?lot:c.Home,traceMember,staff);return;}
+                    if(Button(R(x,y+203,144,37),"View person")){
+                        traceReturn=workplace?lot:-1;traceCitizen=c.Id;
+                        ShowPerson(staff?lot:c.Home,traceMember,staff);return;}
                     if(line>=0&&stop>=0){
                         if(Button(R(x+151,y+203,151,37),"View line")){VisitQueue(line,stop);return;}
                     }else if((staff||pupil)&&c.Commute>0&&!c.Absent&&Button(R(x+151,y+203,151,37),"Follow trip")){

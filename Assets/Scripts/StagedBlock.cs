@@ -87,17 +87,11 @@ namespace Haven {
             int later=0;foreach(var d in skipped)later+=Catalog.Price(d.plan);
             int paid=resumedFrom>0?Summarize(resumedFrom).paid:frontageEdit?.price??0;
             Txt(R(x,y+30,300,24),$"{count} now   ·   {skipped.Count} optional   {Money(later)}",14,AccentInk,true);
-            int residents=0,posts=0;
-            foreach(var plan in reviewTiles){
-                var live=plan;live.level=1;
-                if(live.kind==Kind.Homes)residents+=Catalog.Capacity(live);
-                posts+=Catalog.JobCapacity(live);
-            }
-            Txt(R(x,y+56,300,24),$"{residents} residents  ·  {posts} jobs  ·  {afterCount} eligible",13,TypeInk);
+            Txt(R(x,y+56,300,24),$"{likelyStarts} now  ·  {committedCount} funded  ·  {afterCount} with works",13,TypeInk);
             Txt(R(x,y+83,300,24),$"Due {Money(rowBill+(works.active?orderQuote.price:0))}   ·   Paid {Money(paid)}",15,TypeInk,true);
             if(PlannerButton(R(x,y+116,48,33),"‹")){rowIndex=(rowIndex+count-1)%count;ReviewQuote();}
             if(PlannerButton(R(x+252,y+116,48,33),"›")){rowIndex=(rowIndex+1)%count;ReviewQuote();}
-            Txt(R(x+48,y+116,204,33),$"{rowIndex+1}  {Names[(int)reviewTiles[rowIndex].kind]}  ·  {afterPermit[rowIndex]}",14,TypeInk,true,1);
+            Txt(R(x+48,y+116,204,33),$"{rowIndex+1}  {Names[(int)reviewTiles[rowIndex].kind]}  ·  {QuotePermit(rowIndex)}",14,TypeInk,true,1);
             var t=reviewTiles[rowIndex];
             Txt(R(x,y+154,300,24),rowDetail,13,TypeInk);
             Txt(R(x,y+181,300,24),$"Minimum {t.rules.minFloors} floors   ·   {CitySim.OpeningSize(t)} places",14,TypeInk);
