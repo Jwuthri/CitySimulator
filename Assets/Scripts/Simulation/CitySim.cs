@@ -280,7 +280,7 @@ namespace Haven
             queuedPassengers=passengers;queuedRoutes=routes;
             prepareStreet=street;
             if(StreamHousing){
-                SettleFire();OpenMarket();
+                SettleFire();OpenMarket();ReviewFirms();
                 dayQueued=true;
                 moves=Task.Run(()=>Homes.MoveWeek(State.Day+1));
             }else StartCensus(null);
@@ -394,7 +394,7 @@ namespace Haven
             if (!map.IsCreated) throw new ObjectDisposedException(nameof(CitySim));
             // Reconcile moving households in the pending census. A second
             // full population pass would rebook a million schedules twice.
-            if(advance&&!settled.HasValue){SettleFire();OpenMarket();}
+            if(advance&&!settled.HasValue){SettleFire();OpenMarket();ReviewFirms();}
             bool moved=settled??(advance&&Homes.MoveWeek(State.Day+1));MidnightProbe.Mark("moves");
             State.Tax = math.clamp(State.Tax, 0, 20);
             int day = State.Day + (advance ? 1 : 0);

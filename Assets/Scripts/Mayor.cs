@@ -30,6 +30,7 @@ namespace Haven
             public int streetWorksVersion;
             public ZonePreset[] codes;
             public AlertCase[] alerts;
+            public MayorMemory mayor;
             public StreetReading[] streetReadings;
             public int[] mutedAlerts;
             public GardenPlan[] gardens;
@@ -440,7 +441,7 @@ namespace Haven
             passengers.Dispatch(localTime*60,FastRouteRevision);
             RestoreStreet(data?.streetReadings);
             archiveLine=-1;passengers.RestoreStops(data?.stopArchive);passengers.RestoreHours(data?.stopHours);fleetRevision=-1;stopReport=false;pickedHour=-1;
-            RestoreLineDays(data?.transitDays);RestoreAlerts(data?.alerts,data?.mutedAlerts);
+            RestoreLineDays(data?.transitDays);RestoreAlerts(data?.alerts,data?.mutedAlerts);RestoreMayorMemory(data?.mayor);
             panel=Panel.None;layer=Layer.Natural;demandPinned=false;dockMenu=-1;
             copiedStyle=default;
             if(data==null)branch=source?.unionSquare==true?NewUnionBranch():"";

@@ -9,7 +9,7 @@ player="$app/Contents/MacOS/Tidehaven"
 # These commands share the Unity project, updater staging area and build logs.
 # shlock also detects a stale PID after a terminated build.
 case "${1:-build}" in
-    build|test|scale|motion|shaders)
+    build|test|scale|bench|motion|shaders)
         lock="$PWD/Build/.tidehaven-editor.lock"
         if ! /usr/bin/shlock -p "$$" -f "$lock"; then
             echo "Waiting for the active Tidehaven build or editor test..." >&2
@@ -67,6 +67,10 @@ case "${1:-build}" in
     scale)
         run_editor scale Haven.ScaleChecks.Run --burst-force-sync-compilation
         grep 'Haven scale' Build/scale.log ;;
+    bench)
+        # Daily cost and economy of the stress city: bench [residents] [days].
+        run_editor "bench-${2:-250000}" Haven.GroupBench.Run --burst-force-sync-compilation -people "${2:-250000}" -days "${3:-32}"
+        grep -E '^(Group bench|Economy day|Market day|Sector day)' "Build/bench-${2:-250000}.log" ;;
     build)
         build_player ;;
     shaders)

@@ -176,6 +176,7 @@ namespace Haven
             if(r.Kind==Kind.Shops&&r.ClosingMinute<=r.OpeningMinute)
                 return ("Shop closed today",r.Crew.Hired>0?"All staff are absent":"Hire staff to open the shop",Layer.Employment);
             if(r.TurnedAway>0)return ($"{r.TurnedAway} pupils without seats","Check teacher cover or add places",Layer.Education);
+            if(t.condition.suspended>0&&r.Move==FirmMove.Trimmed&&sim.State.frozenJobs==0)return ($"{t.condition.suspended} posts closed to stop losses","Posts reopen as orders recover",Layer.Employment);
             if(t.condition.suspended>0)return ($"{t.condition.suspended} jobs frozen in downturn","Posts reopen as business demand recovers",Layer.Employment);
             if(r.Crew.Vacancies>0)return ($"{r.Crew.Hired} of {r.Crew.Positions} jobs filled",r.ManualHiring?"Review manual hiring in the staff roster":"Check local labor supply and pay",Layer.Employment);
             if(r.Shortfall>0&&r.Kind==Kind.Shops)return ($"{r.Delivered} of {r.Requested} goods supplied","Check sourcing and delivery routes",Layer.Duration);

@@ -42,6 +42,8 @@ namespace Haven
         public int Headway => !Active ? 0 : operated
             ? Max(2,CeilToInt(2*(Metres/500f+.30f*stops.Length)/Fleet))
             : Interval(service);
+        internal const int ShortTrain=54;
+        internal int Seats=>track.Length<41?ShortTrain:162;
         [NonSerialized] internal bool operated;
         [NonSerialized] internal ParisRail.Segment[] alignment;
         public int Cost => Active && !operated ? 72*Fleet + 16*stops.Length + (Metres+7)/8 + (Linked?Contract:0) : 0;
@@ -266,6 +268,7 @@ namespace Haven
                 }
                 sim.State.MetroCost+=l.Cost;
                 sim.MetroHeadways[index]=l.Headway;
+                sim.MetroSeats[index]=l.Seats;
                 Reach(index);
                 sim.SetMetroStops(index,l.stops);
             }

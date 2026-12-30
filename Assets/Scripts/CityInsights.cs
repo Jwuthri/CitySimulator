@@ -125,12 +125,13 @@ namespace Haven
                     Txt(R(x+17,top+346,318,22),"Needs 3 continuing households per lot.",13,Muted);
                     return;
                 }
-            }else Txt(R(x+17,top+188,315,26),"How to read these layers",15,White,true);
+            }else if((layer==Layer.Employment||layer==Layer.Duration)&&CommuteList(x,top))return;
+            else Txt(R(x+17,top+188,315,26),"How to read these layers",15,White,true);
             string help=layer switch{
-                Layer.Employment=>"Homes show employed adults aged 18–64. Workplaces show filled posts.",
+                Layer.Employment=>"Homes show employed adults aged 18–64. Workplaces show filled posts. Point at a lot to see where people there live or work.",
                 Layer.Productivity=>"Daily crew output divided by positions. Absence and training affect output.",
                 Layer.Wealth=>"Mean savings plus home equity less arrears per household. Hover for the monthly balance.",
-                Layer.Duration=>"Homes show mean planned commute minutes per leg. Shops show scheduled delivery times.",
+                Layer.Duration=>"Homes show mean planned commute minutes per leg. Shops show scheduled delivery times. Point at a lot to see where people there live or work.",
                 Layer.Noise=>"An estimate based on nearby traffic, industry and rail access. Values are relative, in points.",
                 Layer.Mobility=>"Families with rising net assets since the last settlement. Requires three continuing households.",
                 _=>"Choose a layer to see the pattern across the city. Hover over any colored lot for figures."

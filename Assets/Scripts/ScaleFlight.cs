@@ -10,6 +10,12 @@ namespace Haven
     static class MidnightProbe
     {
         internal static bool Active;
+        // Join every simulation stage to attribute its cost. Benchmarks only.
+        internal static bool Stages;
+        internal static Unity.Jobs.JobHandle Lap(Unity.Jobs.JobHandle work,string part){
+            if(Stages){work.Complete();Mark(part);}
+            return work;
+        }
         static double prior;
         static readonly System.Text.StringBuilder parts=new System.Text.StringBuilder();
         internal static void Begin(){

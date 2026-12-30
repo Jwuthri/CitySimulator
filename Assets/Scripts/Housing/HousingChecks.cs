@@ -182,10 +182,11 @@ namespace Haven
                 if(save.Accounts[i].Tenure==0&&tenant<0)tenant=i;
             }
             Check(owner>=0&&tenant>=0,"one owner and one tenant");
-            // Ensure the next payment exceeds even the gross earnings of this seed.
+            // Ensure the next payment exceeds even the gross earnings of this
+            // seed, including anyone who moves in or changes jobs meanwhile.
             save.Accounts[owner].Savings=0;save.Accounts[owner].Missed(5);
             var borrower=draft.Homes.At(draft.Homes.Locate(save.Accounts[owner].Lead));
-            int flood=Math.Max(save.Accounts[owner].Debt*2,(int)Math.Ceiling(Math.Max(15000,borrower.Income+1000)/Loan.Factor(save.Accounts[owner].Loan)));
+            int flood=Math.Max(save.Accounts[owner].Debt*2,(int)Math.Ceiling(Math.Max(15000,borrower.Income*2)/Loan.Factor(save.Accounts[owner].Loan)));
             save.HousingBanks[Loan.Bank(save.Accounts[owner].Loan)].loans+=flood-save.Accounts[owner].Debt;
             save.Accounts[owner].Debt=flood;save.Accounts[owner].Mortgage=Loan.Payment(flood,save.Accounts[owner].Loan);
             save.Accounts[owner].Loan=Loan.Restructure(save.Accounts[owner].Loan);
