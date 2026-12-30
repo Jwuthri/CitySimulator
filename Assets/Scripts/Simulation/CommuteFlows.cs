@@ -43,7 +43,7 @@ namespace Haven
     }
 
     // Door-to-door minutes with the rules that residents use in RoutineJob.
-    // Commute. CommuteChecks compares the two, so a change there fails the suite.
+    // Commute. ZoneTripChecks compares the two, so a change there fails the suite.
     internal struct TripTimes
     {
         internal const int Unit=64,MaxDelay=60;

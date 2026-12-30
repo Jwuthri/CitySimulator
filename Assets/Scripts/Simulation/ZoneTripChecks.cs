@@ -8,13 +8,13 @@ namespace Haven
 {
     // Two towns on separate streets. Homes stand in the west of the large one
     // and shops in the east, so nearly everyone needs the long street between.
-    public static class CommuteChecks
+    public static class ZoneTripChecks
     {
         const int N=96,Street=48,Other=10;
         static readonly int[] Stops={6,13,20,70,76,82,88};
 
         static void Check(bool ok,string message){
-            if(!ok)throw new InvalidOperationException("Commute check failed. "+message);
+            if(!ok)throw new InvalidOperationException("Zone trip check failed. "+message);
         }
 
         static Tile[] Map(bool bus){
@@ -167,7 +167,7 @@ namespace Haven
             Reload();
             using(var sim=Town(true)){for(int i=0;i<4;i++)sim.Step();first=Fingerprint(sim);}
             using(var sim=Town(true)){for(int i=0;i<4;i++)sim.Step();Check(Fingerprint(sim)==first,"two runs of the same town differ");}
-            Debug.Log("Commute checks passed.");
+            Debug.Log("Zone trip checks passed.");
         }
 
         // A faster line shortens the affected pairs and commuters move to it.
