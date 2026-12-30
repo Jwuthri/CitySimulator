@@ -217,6 +217,8 @@ namespace Haven
             int demand=Demand(lot,t);
             Reports.TryGetValue(lot,out var past);
             var offer=Builders.Ask(t,demand,ZoneOf[lot]==0?default:Economies[ZoneOf[lot]-1],Networks[t.group],past,out earns);
+            // Nobody starts new homes where the city has frozen rents.
+            if(t.kind==Kind.Homes&&Quotes[lot].Frozen)offer=Permit.Costs;
             // The compact fills mature frontage first.
             if(Infill&&t.kind==Kind.Homes)
                 earns=earns*DevelopmentJob.FrontagePace(Sites[lot].Retail,t.park,t.traffic,t.pollution)/100;

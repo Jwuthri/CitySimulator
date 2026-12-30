@@ -104,7 +104,8 @@ namespace Haven
             new("Home builders","Developers and building sites","",m=>m.ShowMarket(BuildersPage),"construction housing"),
             new("Building permits","Approve or refuse new homes","",m=>m.ShowMarket(PlansPage),"planning plans refuse developers construction housing"),
             new("Housing policy","Property taxes, rent limits and grants","",m=>m.ShowMarket(PolicyPage),"rules subsidy"),
-            new("Housing maps","Owners, empty homes and condition","",m=>m.ShowMarket(MapsPage),"overlay vacancy")
+            new("Housing maps","Owners, empty homes and condition","",m=>m.ShowMarket(MapsPage),"overlay vacancy"),
+            new("Neighborhoods","Stages, displacement and protests","",m=>m.ShowMarket(PlacesPage),"gentrification rent protest districts displacement")
         };
         static DirectoryItem DirectoryEntry(string title){
             foreach(var entry in directoryItems)if(entry.title==title)return entry;

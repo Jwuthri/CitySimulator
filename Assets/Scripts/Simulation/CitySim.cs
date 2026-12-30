@@ -424,6 +424,7 @@ namespace Haven
             long policy = (State.Filters ? 1 : 0) | (State.Outreach ? 2 : 0) | (State.TransitPass ? 4 : 0);
             var rates=State.Rates;
             for(int i=0;i<9;i++)policy=policy*41+rates[i];
+            policy=policy*31+Mark(day);
             bool stable = advance && !moved && stableParcels && policy == censusPolicy && day%30!=1 && (markets.Length>0 || ledgerCount==0);
             if (stable) stats[0] = standingCensus;
             else
@@ -499,7 +500,7 @@ namespace Haven
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
                 ZoneOf = zoneOf, Shares = shares.AsDeferredJobArray(), Economies = economies.AsDeferredJobArray(),
                 Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates,
-                Stress = stress, Active = active, ActivePrefix = prefix, Counters = counts, Land = land.AsParallelWriter()
+                Unrest = unrest, Stress = stress, Active = active, ActivePrefix = prefix, Counters = counts, Land = land.AsParallelWriter()
             }.ScheduleParallel(parcels, network);
             if(advance)growth=Upgrade(day,growth);
             return new CensusJob

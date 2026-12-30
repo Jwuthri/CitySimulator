@@ -282,6 +282,10 @@ namespace Haven
                 yield return HousingFlight(Photo);
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-neighborhoodsQA")>=0){
+                yield return NeighborhoodFlight(Photo);
+                Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metropolisQA")>=0){
                 yield return MetropolisFlight(Photo);
                 Application.Quit();yield break;

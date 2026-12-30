@@ -35,7 +35,7 @@ namespace Haven
             return new Operations{Lot=lot,Kind=map[lot].kind,Capital=500000000};
         }
         // Two neighborhoods of flats on either side of a business street.
-        static CitySim Town(int firms,out List<int> homes){
+        internal static CitySim Town(int firms,out List<int> homes){
             var map=new Tile[n*n];var people=new List<CitizenRecord>();homes=new List<int>();
             for(int x=2;x<94;x++)for(int y=8;y<=28;y+=4)map[Lot(x,y)].kind=Kind.Road;
             for(int y=8;y<=28;y++)map[Lot(47,y)].kind=Kind.Road;
@@ -183,6 +183,7 @@ namespace Haven
             Debug.Log($"Upgrade: {raised} of {leases} new leases went above the asking rent, at most {most:F2} of it");
             Check(raised>0&&most<=1.11,"contested homes did not go to a higher offer");
             Check(last[1]/first[1]>last[0]/first[0],"the better neighborhood did not get dearer than the other");
+            Check(Mean(net[1])>Mean(net[0]),"people who move to the better neighborhood earn less than those who move to the other");
             Check(gone[1].Count*Poor(false)>gone[0].Count*Poor(true),"low incomes did not leave the better neighborhood more often");
         }
 

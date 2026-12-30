@@ -91,6 +91,7 @@ namespace Haven
         Builders Trade=>new Builders{Rate=State.HousingRate>0?State.HousingRate:Loan.Legacy,
             Aid=State.HousingRules.developerAid,Social=State.HousingRules.affordableShare,Day=State.Day,Credit=Book.Lendable};
         internal Permit Offer(int lot,Tile plan,int group,in Network net,int demand){
+            if(plan.kind==Kind.Homes&&propertyQuotes[lot].Frozen)return Permit.Costs;
             reports.TryGetValue(lot,out var past);
             int zone=ZoneNear(lot,group);
             return Trade.Ask(plan,demand,zone<0||zone>=economies.Length?default:economies[zone],net,past,out _);

@@ -149,7 +149,7 @@ namespace Haven
         internal virtual void Retotal(int day)=>sim.Retotal(RecountCore(),day);
         struct Tally {
             internal int owners,insecure,homeless,burdened,assisted,negotiated;
-            internal long gross,balance,savings,equity,burden,support,benefits;
+            internal long gross,balance,savings,equity,burden,support,granted,benefits;
         }
         // Accounts are only read here, so ranges of them are counted side by
         // side. This can run on a background thread, where no job can start.
@@ -169,14 +169,14 @@ namespace Haven
                     if(aid>0)t.assisted++;
                     if(h.Burden>30)t.burdened++;
                     if(h.Owner)t.owners++;
-                    t.support+=aid;t.benefits+=h.Benefit;t.gross+=h.Income;t.balance+=h.Balance;t.savings+=h.Savings;t.equity+=h.Equity;t.burden+=h.Burden;
+                    t.support+=aid;t.granted+=h.Aid;t.benefits+=h.Benefit;t.gross+=h.Income;t.balance+=h.Balance;t.savings+=h.Savings;t.equity+=h.Equity;t.burden+=h.Burden;
                 }
                 return t;
             },t=>{lock(gate){
                 sum.owners+=t.owners;sum.insecure+=t.insecure;sum.homeless+=t.homeless;
                 sum.burdened+=t.burdened;sum.assisted+=t.assisted;sum.negotiated+=t.negotiated;
                 sum.gross+=t.gross;sum.balance+=t.balance;sum.savings+=t.savings;
-                sum.equity+=t.equity;sum.burden+=t.burden;sum.support+=t.support;sum.benefits+=t.benefits;
+                sum.equity+=t.equity;sum.burden+=t.burden;sum.support+=t.support;sum.granted+=t.granted;sum.benefits+=t.benefits;
             }});
             m.Owners=sum.owners;m.Insecure=sum.insecure;m.Homeless=sum.homeless;
             m.Burdened=sum.burdened;m.Assisted=sum.assisted;m.Negotiated=sum.negotiated;
@@ -185,7 +185,7 @@ namespace Haven
             m.AverageIncome=(int)(sum.gross/occupied);m.AverageSavings=(int)(sum.savings/occupied);
             m.AverageBalance=(int)(sum.balance/occupied);m.AverageEquity=(int)(sum.equity/Max(1,m.Owners));
             m.AverageBurden=(int)(sum.burden/occupied);
-            m.AidCost=(int)((sum.support+249)/250);m.AidPaid=job.HousingAid?m.AidCost:0;
+            m.AidCost=(int)((sum.support+249)/250);m.AidPaid=(int)((sum.granted+249)/250);
             m.Benefits=(int)((sum.benefits+249)/250);
             return m;
         }

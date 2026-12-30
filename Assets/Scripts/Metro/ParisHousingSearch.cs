@@ -181,7 +181,7 @@ namespace Haven
         }
 
         // Rent above 30% of income, or a bill already missed.
-        static bool Strained(in Household h)=>!h.Owner&&!h.Homeless&&(h.Insecure||h.Arrears>0||h.Burden>30);
+        internal static bool Strained(in Household h)=>!h.Owner&&!h.Homeless&&(h.Insecure||h.Arrears>0||h.Burden>30);
 
         bool CanHost(int partner,long from,MoveRound round,out long target,out Household host){
             host=default;target=Residence(partner);
@@ -283,6 +283,8 @@ namespace Haven
             bool relief=voluntary&&whole&&!buy&&Strained(h);
             if(relief)affordable=Max(affordable,budget.NetIncome*45/100+(sim.State.HousingAid&&budget.NetIncome<5000?450:0));
             int best=int.MaxValue,lost=int.MaxValue,compared=0,neighbourhoods=0;
+            // What the family has around its home today.
+            int around=voluntary?PlaceValue(Setting(from,out _,out _)):0;
             Span<int> trips=size<=16?stackalloc int[size]:new int[size];
             for(int k=0;k<visits;k++){
                 DistrictHomes area;
@@ -335,6 +337,10 @@ namespace Haven
                             int aid=sim.State.HousingAid&&next.NetIncome<5000?Clamp(next.Rent-next.NetIncome*3/10,0,450):0;
                             if(next.NetIncome+aid<next.Essentials+next.Transport+next.Rent&&
                                (!relief||(next.Rent-aid)*100L>next.NetIncome*45L))continue;
+                            // Where homes are dearer than in the rest of the city,
+                            // landlords pick tenants who earn four times the rent.
+                            if(!relief&&!manual&&v.owner!=HousingBook.Authority&&
+                               v.rent*100L>sim.Market.AverageRent*105L&&next.Rent*4L>next.NetIncome)continue;
                             next.AgreedRent=next.Rent;next.MonthsLeft=12;
                             // One month up front, as far as savings allow. A
                             // person leaving a shared home finds a guarantor.
@@ -344,7 +350,10 @@ namespace Haven
                         // Voluntary transfers must save at least ten percent
                         // in monthly housing costs or secure a first purchase.
                         int monthly=buy?next.Mortgage+next.Price/720:next.Rent;
-                        if(voluntary&&!h.Homeless&&(!buy||h.Owner)&&monthly>h.Housing*9/10)continue;
+                        // Families with money to spare also move up to a better
+                        // place, for up to a fifth of their income.
+                        if(voluntary&&!h.Homeless&&(!buy||h.Owner)&&monthly>h.Housing*9/10&&
+                            (monthly*5L>next.NetIncome||PlaceValue(Setting(v.key,out _,out _))<around+Better))continue;
                         int score=HomeScore(v.key,party,whole?size-adults:0,monthly+Flat.Energy(v.Key,next.Renewed,Today)*units,next,id,out int minutes,out bool school)-
                             (resale==null?3*v.quality:0);
                         if(let){

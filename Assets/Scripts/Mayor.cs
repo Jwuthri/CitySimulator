@@ -787,7 +787,7 @@ namespace Haven
             if(wallet.Day%30==0 && sim.Stats.PopulationChange!=0)
                 Notify("Monthly census   "+Signed(sim.Stats.PopulationChange)+" residents");
             if(wallet.Insolvent){SetSpeed(0);PickTool(0);return;}
-            PlanNotice();
+            PlanNotice();ProtestNotice();
             CheckAwards();
             if(wallet.civic.terms>0&&wallet.civic.due==wallet.Day+360)
                 Notify(CivicLife.Party(wallet.civic.party)+" wins the election   ·   Gazette");

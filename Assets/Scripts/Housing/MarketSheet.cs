@@ -118,7 +118,10 @@ namespace Haven
             ("Sales","Live bids and completed sales"),("Trends","Prices, supply, credit and districts"),
             ("Banks","Lending, capital and foreclosures"),("Owners","Landlords, funds and public homes"),
             ("Builders","Developers and building sites"),("Permits","Approve or refuse new homes"),("Policy","Taxes, tenant rules and grants"),
-            ("Maps","Color the city by housing data")};
+            ("Maps","Color the city by housing data"),("Neighborhoods","How each one changes, and its protests")};
+        // The last entries come after the pages for one flat, owner or plan.
+        static int MenuPage(int row)=>row<=MapsPage?row:row+PlacesPage-MapsPage-1;
+        static int MenuRow(int page)=>page<=MapsPage?page:page>=PlacesPage?page-PlacesPage+MapsPage+1:0;
         int marketPage,marketOwner,marketRow;
         long marketFlat;
         bool marketMenu,marketFocus,wantFocus;
@@ -188,16 +191,16 @@ namespace Haven
         bool MarketHeader(float x,float y){
             int page=MarketPage;
             if(marketTrail.Count>0){if(Button(R(x+121,y-60,68,34),"‹ Back")){MarketBack();return true;}}
-            else if(Button(R(x+111,y-60,82,34),(marketMenu?"Close":page<marketPages.Length?marketPages[page].name:"Market")+"  ›",marketMenu))marketMenu=!marketMenu;
+            else if(Button(R(x+111,y-60,82,34),(marketMenu?"Close":MenuRow(page)<marketPages.Length?marketPages[MenuRow(page)].name:"Market")+"  ›",marketMenu))marketMenu=!marketMenu;
             if(!marketMenu)return false;
             for(int i=0;i<marketPages.Length;i++){
                 var r=R(x,y+i*PageRow,306,46);
-                ListRow(r,i==page);
+                ListRow(r,MenuPage(i)==page);
                 Txt(R(x+12,r.y+3,280,22),marketPages[i].name,15,White,true);
                 Txt(R(x+12,r.y+24,280,19),marketPages[i].detail,12,Muted);
                 int open=i==PlansPage?WaitingPlans():0;
                 if(open>0)Txt(R(x+180,r.y,114,46),open.ToString("N0")+" waiting",13,Gold,true,2);
-                if(Action(r)){ShowMarket(i);return true;}
+                if(Action(r)){ShowMarket(MenuPage(i));return true;}
             }
             return true;
         }
@@ -216,6 +219,8 @@ namespace Haven
                 case FlatPage:FlatSheet(x,y);break;
                 case BuildingPage:BuildingSheet(x,y);break;
                 case OwnerPage:OwnerSheet(x,y);break;
+                case PlacesPage:PlacesSheet(x,y);break;
+                case PlacePage:PlaceSheet(x,y);break;
             }
         }
 
@@ -745,7 +750,7 @@ namespace Haven
         // ---- Maps ------------------------------------------------------
         static readonly (string name,string low,string high)[] housingMaps={("None","",""),
             ("Prices","Low","High"),("Rents","Low","High"),("Budget stress","Calm","Severe"),("Empty homes","Full","Empty"),
-            ("Owners","",""),("Housing cost","Light","Heavy"),("Condition","Good","Poor"),("Building work","","")};
+            ("Owners","",""),("Housing cost","Light","Heavy"),("Condition","Good","Poor"),("Building work","",""),("Neighborhood stage","","")};
         static readonly Color32 OwnBlue=Solid(0x5aa9ff,193),OwnMint=Solid(0x31edc5,193),OwnGold=Solid(0xffca51,190),OwnRose=Solid(0xf35581,205);
         static readonly (string name,Color32 tint)[] ownerLegend={("Residents",OwnMint),("Private landlords",OwnGold),("Companies",OwnRose),("Public",OwnBlue)},
             workLegend={("Building site",OwnGold),("New this year",OwnMint),("Repairs",OwnBlue)};
@@ -760,12 +765,12 @@ namespace Haven
                 Txt(R(x+14,r.y,270,42),housingMaps[i].name,15,housingLayer==i?Mint:White,true);
                 if(Action(r)){housingLayer=housingLayer==i?0:i;RefreshMap();}
             }
-            HousingLegend(x,y+364);
-            if(sim.Region!=null)Txt(R(x,y+416,306,38),"Maps color central Paris. Suburbs are in\nTrends › Districts.",12,Muted);
+            HousingLegend(x,y+406);
+            if(sim.Region!=null)Txt(R(x,y+470,306,38),"Maps color central Paris. Suburbs are in\nTrends › Districts.",12,Muted);
         }
         void HousingLegend(float x,float y){
             if(housingLayer==0){Txt(R(x,y,307,23),"Select an overlay or click a home.",13,Muted,false,1);return;}
-            var keys=housingLayer==5?ownerLegend:housingLayer==8?workLegend:null;
+            var keys=housingLayer==5?ownerLegend:housingLayer==8?workLegend:housingLayer==StageLayer?stageLegend:null;
             if(keys!=null){
                 for(int k=0;k<keys.Length;k++){
                     float at=x+k%2*156,top=y+k/2*20;
@@ -788,6 +793,7 @@ namespace Haven
             Color32 quiet=Solid(0x193043,131);
             if(housingLayer==8&&t.kind==Kind.Homes&&t.build>0)tint=OwnGold;
             else if(t.kind!=Kind.Homes||t.level==0||t.build>0)tint=quiet;
+            else if(housingLayer==StageLayer)tint=StageColor(sim.LifeOf(sim.NeighborhoodOf(id)).stage,193);
             else if(housingLayer==5)tint=ownerLegend[sim.Book.OwnerKind(address)].tint;
             else{
                 var q=sim.Property(id);

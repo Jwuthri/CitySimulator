@@ -193,6 +193,7 @@ namespace Haven
             if(opening){Found(day);if(whole)sim.RecordNeighborhoods(day);}
             if(advance){
                 foreach(int id in passed)Bequeath(id,day);
+                sim.ApplyAnswers(day);
                 if(day%30==0)SettleMonth(day);
                 Works(day);
                 Projects(day);
@@ -202,6 +203,7 @@ namespace Haven
             }
             // A lot that was cleared takes its unanswered plans with it.
             else if(whole)projects.RemoveAll(p=>p.plan!=PlanState.Settled&&Market.Units(p.address)==0&&!Market.Building(p.address,out _));
+            sim.PostDisplaced(day);
             if(whole)Post();passed.Clear();
             if(Proof&&!opening&&whole)Prove(before,"Day "+day);
             if(background){
@@ -284,6 +286,10 @@ namespace Haven
                 // The household leaves. Its landlord may keep unpaid rent.
                 int kept=Min(h.Deposit,h.Arrears);
                 if(kept>0){Credit(Landlord(flat),kept);external+=kept;}
+                // Nobody here died, and the building stands. They gave up on the rent.
+                bool gone(int id)=>id==0||!heirs.ContainsKey(id)&&!Market.HasResident(id);
+                if(HousingMarket.Strained(h)&&!h.Homeless&&Market.Units(address)>0&&gone(h.Lead)&&gone(h.Second))
+                    sim.Displaced(Market.MarketZone(address),left:1);
                 return;
             }
             if(Market.Units(address)==0){

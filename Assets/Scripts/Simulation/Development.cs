@@ -18,6 +18,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<Network> Networks;
         [ReadOnly] public NativeArray<int> Stress, ZoneOf;
+        [ReadOnly] public NativeArray<byte> Unrest;
         [ReadOnly] public NativeArray<ZoneDemand> Shares;
         [ReadOnly] public NativeArray<ZoneEconomy> Economies;
         [ReadOnly] public NativeArray<int> Active, ActivePrefix, Counters;
@@ -109,11 +110,11 @@ namespace Haven
         }
 
         internal struct MoodParts {
-            internal int greenery,care,school,taxes,traffic,jobs,pollution,utilities,design;
-            internal int Total=>76+greenery+care+school+taxes+traffic+jobs+pollution+utilities+design;
+            internal int greenery,care,school,taxes,traffic,jobs,pollution,utilities,design,protest;
+            internal int Total=>76+greenery+care+school+taxes+traffic+jobs+pollution+utilities+design+protest;
         }
-        internal static MoodParts Contributions(Tile t,Site s,Network net,int rate,int park,int health,int school){
-            return new MoodParts{
+        internal static MoodParts Contributions(Tile t,Site s,Network net,int rate,int park,int health,int school,int unrest){
+            return new MoodParts{protest=-unrest,
                 greenery=park/2,care=health/2,school=school/2,
                 taxes=math.max(0,20-rate)/2-math.max(0,rate-20)*2,traffic=-s.Traffic/7,
                 jobs=t.kind==Kind.Industry?0:-math.clamp(18-30*net.Jobs/math.max(1,net.Population),0,18),
@@ -137,7 +138,7 @@ namespace Haven
 
             int work=ZoneOf[id]==0?NearWork(s):Economies[ZoneOf[id]-1].WorkValue;
             int value=LocationValue(t,s,out int park,out int health,out int school,work,out int utilities);
-            int mood=Contributions(t,s,net,Rates.For(t),park,health,school).Total;
+            int mood=Contributions(t,s,net,Rates.For(t),park,health,school,Unrest[id]).Total;
             if (t.kind == Kind.Industry)
             {
                 // Industry values workforce training and freight access over scenic amenities.
