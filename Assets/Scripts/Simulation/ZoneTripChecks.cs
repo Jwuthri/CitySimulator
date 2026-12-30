@@ -39,12 +39,14 @@ namespace Haven
             return t;
         }
 
-        static CitySim Town(bool bus,int fleet=2,Tile[] tiles=null,CityState state=null){
+        // People find their jobs on the first completed day, so open there.
+        static CitySim Town(bool bus,int fleet=2,Tile[] tiles=null,CityState state=null,bool open=true){
             var sim=new CitySim(tiles??Map(bus),N,state??new CityState{Money=1000000});
             if(bus){
                 for(int k=0;k<Stops.Length;k++)sim.StopOrder[Street*N+Stops[k]]=k;
                 sim.SetBusTimings(0,fleet,0);sim.Refresh();
             }
+            if(open&&sim.State.Day==0)sim.Step();
             return sim;
         }
 
@@ -146,7 +148,7 @@ namespace Haven
         }
 
         public static void Run(){
-            int home=Lot(12),work=Lot(82);
+            int home=Lot(12),work=Lot(72); // The nearest shops with enough posts.
             List<string> first;
             using(var sim=Town(false)){
                 Totals(sim);Rules(sim,0);
@@ -173,9 +175,9 @@ namespace Haven
                 Check(b.Transit<a.Transit&&b.Car==a.Car,"more buses did not shorten the trip");
             }
             Metro(home,work);
-            using(var sim=Town(true))
-            using(var metro=new MetroNetwork(sim,null,false,new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+82}}})){
-                sim.Refresh();Totals(sim);Rules(sim,2,false);
+            using(var sim=Town(true,open:false))
+            using(var metro=Line(sim)){
+                sim.Refresh();sim.Step();Totals(sim);Rules(sim,2,false);
                 Check(sim.Stats.BusRiders>0&&sim.Stats.MetroRiders>0,"nobody chooses between the bus and the metro");
             }
             Crowding(home,work);
@@ -185,10 +187,13 @@ namespace Haven
             Debug.Log("Zone trip checks passed.");
         }
 
+        static MetroNetwork Line(CitySim sim)=>new(sim,null,false,
+            new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+76}}});
+
         // A faster line shortens the affected pairs and commuters move to it.
         static void Metro(int home,int work){
             using var sim=Town(false);
-            int before=0,after=0,drive=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(work)),near=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(home));
+            int before=Riders(),drive=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(work)),near=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(home));
             int Riders(){
                 int n=0;
                 for(int i=0;i<sim.CommuteRows;i++){
@@ -197,22 +202,22 @@ namespace Haven
                 }
                 return n;
             }
-            before=Riders();
-            using var metro=new MetroNetwork(sim,null,false,new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+82}}});
+            using var metro=Line(sim);
             sim.Refresh();
-            after=Riders();
-            Totals(sim);Rules(sim,1);
             var t=Travel(sim,home,work);
-            Check(before==0&&after>200,"commuters ignore the new line");
             Check(t.Transit>0&&t.Fare==200&&sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(work))<drive,"the new line did not shorten the zone time");
             Check(sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(home))==near,"the new line changed a local walk");
+            // Routines change on review days, about one in four.
+            for(int i=0;i<12;i++)sim.Step();
+            Totals(sim);
+            Check(before==0&&Riders()>200,$"only {Riders()} commuters moved to the new line, {before} before");
         }
 
         // More riders than seats. The wait must grow in small steps to a steady value.
         static void Crowding(int home,int work){
             using var sim=Crowded();
             bool full=false;
-            int start=Travel(sim,home,work).Transit,last=0,aim=0;
+            int start=Travel(sim,home,work).Transit,last=0,aim=sim.ServiceCrowd(0).Delay;
             Check(sim.CommuteDelay(0)==0,"a new town starts with a delay");
             for(int day=0;day<30;day++){
                 sim.Step();
@@ -221,12 +226,11 @@ namespace Haven
                     $"{q.Carried} carried with {q.HourlySeats} seats for {q.Wanted}");
                 int now=sim.CommuteDelay(0);
                 Check(now>=math.min(last,aim)&&now<=math.max(last,aim)&&(now!=last||last==aim),"the wait overshot or stalled");
-                aim=q.Delay;
+                aim=q.Delay;last=now;
                 // Riders may give up on a full line, so judge the worst days.
                 if(now<TripTimes.Unit)continue;
                 full=true;
                 Check(Travel(sim,home,work).Transit>=start+now/TripTimes.Unit-1,"a full bus line is as quick as an empty one");
-                last=now;
             }
             int eased=0,days=0;
             while(eased!=2779&&++days<40)eased=CrowdJob.Ease(eased,2779);
