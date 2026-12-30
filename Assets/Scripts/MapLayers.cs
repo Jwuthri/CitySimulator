@@ -163,10 +163,12 @@ namespace Haven
 
         float savedLayerTilt=40;
         void LayerSheet(){
-            if(returnBlock>0&&layer==Layer.Mobility&&Button(R(388,100,204,36),"Return to block "+returnBlock)){
+            if(returnBlock>0&&(layer==Layer.Mobility||layer==Layer.Employment)&&Button(R(388,100,204,36),"Return to block "+returnBlock)){
                 int number=returnBlock;returnBlock=0;
-                DismissLayers();OpenProjects();accountTab=2;
+                bool employer=layer==Layer.Employment;int lot=workplaceAddress;
+                DismissLayers();OpenProjects();accountTab=2;streetFocus=employer;
                 blockPage=Mathf.Max(0,System.Array.FindIndex(wallet.rows,r=>r.number==number));
+                if(employer)blockTitle=Mathf.Max(0,System.Array.IndexOf(wallet.rows[blockPage].lots,lot));
                 return;
             }
             const float x=22,y=100,w=350;
@@ -304,7 +306,7 @@ namespace Haven
             }else if(layer==Layer.Zones&&Zoned(t.kind)){
                 sim.WaitingOn(hover,out int demand);
                 source=Location(hover)+"   ·   "+demand+"% local demand";
-            }else if(layer==Layer.Traffic)source=(t.lanes==0?Catalog.Choice(Kind.Road,t.design):"Custom · "+LaneLayout.Cars(t.lanes)+" motor lanes")+"   ·   "+Catalog.RoadSpeed(t.design)+" km/h";
+            }else if(layer==Layer.Traffic)source=traffic.Conditions.Alert(hover)?.Label??(t.lanes==0?Catalog.Choice(Kind.Road,t.design):"Custom · "+LaneLayout.Cars(t.lanes)+" motor lanes")+"   ·   "+Catalog.RoadSpeed(t.design)+" km/h";
             float x=mouseUI.x+290>W?mouseUI.x-286:mouseUI.x+18,y=Clamp(mouseUI.y+18,93,H-226);
             Fill(R(x,y,268,Utility(layer)?90:65),Solid(0x0d2232,249),10);
             if(Utility(layer)){

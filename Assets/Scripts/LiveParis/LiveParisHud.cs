@@ -373,6 +373,17 @@ namespace Haven
                 if(!Clear(r))return;
                 Fill(r,LiveSurface,5);Txt(r,text,12,color,true,1);
             }
+            if(!s.map&&distance<155&&s.showPins&&s.pulse.atlas?.life is DistrictLife life){
+                int shown=0;
+                foreach(var sign in s.pulse.street.signs){
+                    var p=life.SignBase(sign)+Vector3.up*3.6f;
+                    if((p-focus).sqrMagnitude>85*85)continue;
+                    var pos=Project(p);
+                    if(!InView(pos))continue;
+                    Label(pos,sign.name.Length==0?"Tunnel":sign.name,AirBlue);
+                    if(++shown==3)break;
+                }
+            }
             if(s.map&&s.Paris){
                 void Airport(double lat,double lon,string text){
                     var p=Project(ParisGeo.World(lat,lon));

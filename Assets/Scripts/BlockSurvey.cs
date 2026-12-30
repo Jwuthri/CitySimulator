@@ -45,13 +45,14 @@ namespace Haven {
             int i=rowIndex;
             if(FixedTitle(i))return false;
             var site=reviewSites[i];
-            if(!site.RectangleShape)return false;
+            if(!site.free||site.ring.Length!=4)return false;
             var along=(site.Point(1)-site.Point(0)).normalized;
-            var dir=(site.Point(3)-site.Point(0)).normalized;
-            if(Abs(Vector3.Dot(normal,dir))<.999f)return false;
+            // Only the shared seam must align. The other two sides may taper.
             for(int end=0;end<2;end++){
                 var edge=site.Point(end);
-                int j=reviewSites.FindIndex(p=>p!=site&&p.RectangleShape&&p.ring[1-end]==site.ring[end]&&p.ring[2+end]==site.ring[3-end]);
+                var dir=(site.Point(3-end)-edge).normalized;
+                if(Abs(Vector3.Dot(normal,dir))<.999f||Abs(Vector3.Dot(dir,along))>.001f)continue;
+                int j=reviewSites.FindIndex(p=>p!=null&&p!=site&&p.free&&p.ring.Length==4&&p.ring[1-end]==site.ring[end]&&p.ring[2+end]==site.ring[3-end]);
                 if(j<0||FixedTitle(j))continue;
                 float offset=Vector3.Dot(Promenade.World(Promenade.Snap(edge))-edge,along);
                 var start=edge+along*offset;
@@ -76,7 +77,7 @@ namespace Haven {
                     var ring=(Vector2Int[])old.ring.Clone();
                     var delta=Vector2Int.RoundToInt(new Vector2(along.x,along.z)*(100*(offset+(k==0?2:-2))));
                     ring[k]+=delta;ring[3-k]+=delta;
-                    var p=new CurveParcel{free=true,streetLot=true,ring=ring,street=old.street};
+                    var p=new CurveParcel{free=true,streetLot=old.streetLot,ring=ring,street=old.street};
                     if(p.SurveyShape()!=null||!Curves.AttachShape(tiles,p)||ParcelConflict(tiles,ParcelBook.For(tiles),p)!=null)return null;
                     int id=p.cells.Find(cell=>tiles[cell].kind==Kind.Empty&&!reviewSites.Exists(s=>s!=old&&s.address==cell));
                     if(id==0||p.cells.Exists(cell=>metro.Overhead(cell)||rail.Overhead(cell)||tiles[cell].metroStop))return null;
@@ -85,7 +86,8 @@ namespace Haven {
                 var a=Trim(site,end);var b=Trim(reviewSites[j],1-end);
                 if(a==null||b==null||a.address==b.address)continue;
                 bool Fits(CurveParcel p,int index,out Tile t){
-                    t=p.DistrictModel(tiles,rowBase);t.style=reviewTiles[index].style;
+                    var prior=reviewTiles[index];prior.parcel=default;
+                    t=p.DistrictModel(tiles,prior);t.style=prior.style;
                     var lot=new ParkingLot(p.address,t,p.street,p.fit.yaw,p);
                     return t.wings.Valid()&&lot.fromStreet!=null&&lot.usable==lot.bays.Count&&t.rules.Allows(t.wings);
                 }

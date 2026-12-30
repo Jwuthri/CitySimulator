@@ -69,11 +69,12 @@ namespace Haven
         }
         bool ShowingFigures=>Zoned((Kind)tool)&&!showCodes&&!districtBrush&&panel!=Panel.Study&&
             (activeName!=null||quote.sites>1||quote.policyErrors>0);
-        Rect FigureBounds=>R(ShelfX-303,ShelfY+ShelfHeight-250,290,250);
+        float FigureHeight=>activeName!=null?250:quote.policyErrors>0?182:151;
+        Rect FigureBounds=>R(ShelfX-303,ShelfY+ShelfHeight-FigureHeight,290,FigureHeight);
         void BlockFigures(){
             var card=FigureBounds;
             LotCard(card);float x=card.x+15,y=card.y;
-            Txt(R(x,y+10,260,26),activeName??"Block preview",17,White,true);
+            Txt(R(x,y+10,260,26),activeName??"At opening",17,White,true);
             var q=quote;
             void Figure(int dy,string label,string value,Color ink){
                 Txt(R(x,y+dy,140,23),label,13,Pearl);
@@ -85,7 +86,9 @@ namespace Haven
             Figure(120,"Unused frontage",unusedStreet+" m",unusedStreet>0?Gold:White);
             string status=q.policyErrors>0?q.policyErrors+" conflicts   ·   "+q.bayDeficit+" bays short":
                 q.sites==0?"Move onto a street to measure.":q.sites+" sites at opening height";
+            if(activeName==null&&q.policyErrors==0)return;
             Txt(R(x,y+153,260,24),status,13,q.policyErrors>0?Rose:Pearl,true);
+            if(activeName==null)return;
             Txt(R(x,y+179,260,22),activeCode.Active?characters[activeCode.style]+"   ·   "+activeCode.min+"–"+activeCode.max+" floors":"Uses fitted lots and entrances",13,Muted);
             if(activeName!=null&&LotTab(R(x,y+207,258,30),"Clear active code",true)){
                 activeName=null;activeCode=default;Preview();

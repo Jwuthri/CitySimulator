@@ -33,7 +33,7 @@ namespace Haven {
             var left=new Dictionary<int,ZoneDemand>();
             var ids=(int[])row.lots.Clone();System.Array.Sort(ids);
             foreach(int id in ids){
-                if((uint)id>=Count||!Catalog.ForSale(tiles[id])||tiles[id].kind!=row.kind||
+                if((uint)id>=Count||!Catalog.ForSale(tiles[id])||tiles[id].kind!=row.Use(System.Array.IndexOf(row.lots,id))||
                     row.fees[System.Array.IndexOf(row.lots,id)]==-1||sim.WaitingOn(id,out _)!=Permit.Size)continue;
                 total++;
                 var t=tiles[id];
@@ -66,16 +66,24 @@ namespace Haven {
             blockTitle=(Mathf.Clamp(blockTitle,0,n-1)+step+n)%n;
             Txt(R(x+44,y+46,218,34),$"Block {row.number}  ·  Lot {blockTitle+1} / {n}",16,White,true,1);
             int id=row.lots[blockTitle];
-            if((uint)id>=Count||row.fees[blockTitle]==-1||tiles[id].kind!=row.kind){
+            if((uint)id>=Count||row.fees[blockTitle]==-1||tiles[id].kind!=row.Use(blockTitle)){
                 Txt(R(x,y+102,302,25),"Title retired",15,Pearl);return;
             }
             var t=tiles[id];var book=ParcelBook.For(tiles);
             book.sites.TryGetValue(id,out var parcel);
             TraceDoor(id,t,parcel);
             bool vacant=Catalog.ForSale(t);
+            if(vacant){
+                if(Button(R(x+140,y,124,32),choiceLot==id?"Close options":"Compare uses"))choiceLot=choiceLot==id?-1:id;
+                if(choiceLot==id){
+                    Card(R(x-15,y+231,338,291));CompareUses(x,y+240,id,t,parcel,false);
+                }
+            }
+            if((Catalog.Business(t.kind)||Catalog.Mixed(t))&&!vacant&&t.build==0)
+                WorkplaceCard(x,y+235,id,t,row.number);
             var offer=vacant?SmallerListings(row,id):default;
             string status=t.build>0?"Building   ·   "+DaysLeft(t.build):vacant?sim.WaitingOn(id,out _)==Permit.Size?"For sale   ·   Too large":"For sale   ·   "+sim.WaitingOn(id,out _):
-                (t.kind==Kind.Homes?t.people+" residents":t.jobs+" jobs filled");
+                StreetOccupancy(t);
             Txt(R(x,y+88,305,26),status,16,Mint,true);
             Txt(R(x,y+116,307,26),offer.total>0?$"Lower minimums could unlock {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Remedy(sim.WaitingOn(id,out _),t.kind):Location(id),13,Pearl);
             if(Button(R(x,y+152,117,34),"Find door"))GoToLot(id,142);

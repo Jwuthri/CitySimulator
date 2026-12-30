@@ -64,21 +64,37 @@ namespace Haven
             (int)math.round(residents*RetailRatio+OutsideRetail),
             (int)math.round(residents*OfficeRatio+OutsideOffices),
             (int)math.round(residents*IndustryRatio+OutsideIndustry));
-        int Housing(float people,int rate){
+        int Housing(float people,int rate,int band){
             float workers=people*3*WorkforceShare;
-            return AfterTax(50+90*(Jobs+OutsideJobs-workers)/(115+workers),rate);
+            // The permitted mix describes existing supply. The group budget
+            // describes the kind of home residents can afford to look for.
+            float pressure=25f*(3f*Groups.Residents[band]-Groups.People)/(Population+48f);
+            return AfterTax(50+90*(Jobs+OutsideJobs-workers)/(115+workers)+pressure,rate);
         }
+        // The outside market and new arrivals spend at par. Existing
+        // residents contribute once, weighted by their group's order index.
+        internal float OrderBase=>Population+(Groups.purchases-100f*Groups.People)*.01f;
+        internal float MarketTilt=>Groups.People==0?(residents.z-residents.x)*.5f:
+            (Groups.Residents.z-Groups.Residents.x)*.35f;
+        // Use the same weights in the numerator and the sum of open
+        // positions. Preferences redistribute a fixed budget between sellers.
+        internal int OrderWeight(Tile t){
+            if(Groups.Count==0)return 100;
+            int market=ZoneDemand.Market(t);
+            int tilt=35*(Groups.Residents.z-Groups.Residents.x)/Groups.People;
+            return market==1?100-tilt:market==2?100+tilt:100;
+        }
+
         // Each segment competes only with its own supply. Normalize each half
         // to the former city scale and retain a small outside market for new towns.
         int2 BusinessDemand(int jobs,float advanced,int rate,int highRate,float target,float external,float baseSize,float local,float response){
-            float mix=(residents.z-residents.x)*.5f;
-            float2 people=new float2(Population-mix,Population+mix);
+            float2 people=new float2(OrderBase-MarketTilt,OrderBase+MarketTilt);
             float2 supply=2*new float2(jobs-advanced,advanced);
             float2 demand=44+response*(people*target+external-supply)/(baseSize+supply+people*local);
             return new int2(AfterTax(demand.x,rate),AfterTax(demand.y,highRate));
         }
         public ZoneDemand Measure(TaxBands rates)=>new ZoneDemand{
-            Homes=new int3(Housing(residents.x,rates.Low),Housing(residents.y,rates.Middle),Housing(residents.z,rates.High)),
+            Homes=new int3(Housing(residents.x,rates.Low,0),Housing(residents.y,rates.Middle,1),Housing(residents.z,rates.High,2)),
             Shops=BusinessDemand(Shops,advancedShops,rates.Shops,rates.AdvancedShops,RetailRatio,OutsideRetail,35,.11f,100),
             Offices=BusinessDemand(Offices,advancedOffices,rates.Offices,rates.AdvancedOffices,OfficeRatio,OutsideOffices,40,.16f,55),
             Industry=BusinessDemand(Industry,advancedIndustry,rates.Industry,rates.AdvancedIndustry,IndustryRatio,OutsideIndustry,60,.16f,100)

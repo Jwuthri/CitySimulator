@@ -14,8 +14,9 @@ namespace Haven
             int n=p.ring.Length,last=p.Last;
             var block=clearing?null:p.Envelope(t);
             bool vacant=Catalog.ForSale(t);
-            var stripe=clearing?C(0xff6049):preview?C(0x8dffdc):SaleColour(t.kind);
-            var grass=clearing?C(0xe58061):preview?C(0x438679):vacant?C(0x96b56d):C(0x82975d);
+            bool survey=preview&&!clearing&&Grid.Zoned(t.kind);
+            var stripe=clearing?C(0xff6049):survey?C(0xc5e6de):preview?C(0x8dffdc):SaleColour(t.kind);
+            var grass=clearing?C(0xe58061):survey?C(0x294c48,220):preview?C(0x438679):vacant?C(0x96b56d):C(0x82975d);
             Vector3 lift=Vector3.up*(preview?.19f:.016f);
             if(p.free){
                 foreach(var f in p.triangles)g.Tri(p.Point(f.x)+lift,p.Point(f.z)+lift,p.Point(f.y)+lift,grass);
@@ -31,7 +32,7 @@ namespace Haven
                 var middle=(a+b)*.5f;
                 if(p.free?p.winding<0:Vector3.Dot(p.fit.Center-middle,inward)<0)inward=-inward;
                 var angle=Atan2(dir.x,dir.z)*Rad2Deg;
-                float w=preview?.41f:vacant?.26f:.15f;
+                float w=survey?.13f:preview?.41f:vacant?.26f:.15f;
                 g.Box(middle+inward*w*.5f+Vector3.up*(preview?.44f:.075f),
                     new Vector3(w,preview?.16f:.13f,dir.magnitude),preview||vacant?stripe:Stone,angle);
                 if(preview)continue;

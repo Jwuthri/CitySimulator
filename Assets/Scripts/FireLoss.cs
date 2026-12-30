@@ -52,7 +52,12 @@ namespace Haven
         }
         // Advance in event order, including when the clock jumps across the
         // whole incident. A published array may belong to an autosave.
-        void SettleFire()=>AdvanceFire(1440);
+        void SettleFire(){
+            // A whole-day jump must book a newly rescued patient before the
+            // overnight handover rolls today's visits into tomorrow.
+            if(AdvanceFire(1440)&&State.civic.rescue.Today(State.Day)&&State.civic.rescue.arrival>0)
+                Refresh();
+        }
         internal bool AdvanceFire(int minute){
             ref var v=ref State.civic;
             if(dayQueued||v.fireDay<=0||v.fireDay!=State.Day||minute<600||
@@ -65,9 +70,10 @@ namespace Haven
                (Tiles[v.fireLot].condition.fireCall!=State.Day||!Exposed(v.fireLot,Tiles[v.fireLot]))){
                 v.lossDay=State.Day;return false;
             }
+            bool awaiting=v.rescue.Today(State.Day)&&v.engine>=0&&v.order.arrival==0;
             RunOrder(ref v,minute);
             int day=State.Day,end=v.FireEnd;
-            bool changed=false;
+            bool changed=awaiting&&v.engine<0;
             if(v.fronts==null||v.fronts.Length==0){
                 int id=v.fireLot;
                 var t=Tiles[id];
@@ -80,7 +86,8 @@ namespace Haven
                 changed=true;
                 v.nextSpread=600+(v.hydrant?15:9);
             }
-            int stop=v.engine<0?end:Min(end,600+v.minutes+(v.hydrant?0:6));
+            // A spread check at the precise minute of arrival precedes deployment.
+            float stop=v.engine<0?end:Min(end,600+v.minutes+(v.hydrant?CivicLife.DeploySeconds/60f:6));
             while(v.nextSpread>0&&v.nextSpread<=minute&&v.nextSpread<stop&&v.fronts.Length<6){
                 int at=v.nextSpread;
                 v.nextSpread+=v.hydrant?15:9;
@@ -104,6 +111,15 @@ namespace Haven
                 CivicLife.Add(ref v.paper,day,$"Fire spreads at {at/60:00}:{at%60:00}",
                     $"Building {next.Length}   ·   {loss}% damage   ·   Inspect the repair quote",to);
                 changed=true;
+            }
+            if(StartRescue(ref v))changed=true;
+            ref var rescue=ref v.rescue;
+            if(rescue.Today(day)&&rescue.arrival>0&&!rescue.rescued&&rescue.Seconds(minute)>=FireRescue.ReachGround){
+                rescue.rescued=true;
+                string name=Names.FullName(rescue.resident);
+                string result=name+" reached safety"+(rescue.clinic>=0?" · Emergency care requested":" · Temporary shelter arranged");
+                CivicLife.Add(ref v.paper,day,"Firefighters bring a resident down by ladder",result,rescue.home);
+                if(v.tracked==rescue.resident)CivicLife.Add(ref v.album,day,"Rescued from a fire",result,rescue.home);
             }
             if(minute>=end){
                 v.lossDay=day;
@@ -139,7 +155,10 @@ namespace Haven
             t.condition=loss;
             Tiles[id]=map[id]=t;
             stableParcels=false;
-            if(t.kind==Kind.Homes&&t.people>0)Evacuate(id,minute);
+            if(t.kind==Kind.Homes&&t.people>0){
+                AwaitLadder(id,minute);
+                Evacuate(id,minute);
+            }
             ref var v=ref State.civic;
             if(v.tracked>0&&(v.home==id||v.employer==id))
                 CivicLife.Add(ref v.album,State.Day,v.name+(v.home==id?" faced a home fire":" faced a workplace fire"),

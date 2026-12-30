@@ -40,7 +40,14 @@ namespace Haven
                 burden+=h.Burden;
             }
             LotCard(R(22,y,300,143));
+            var groups=sim.AddressMarket(id);
             Txt(R(37,y+9,270,24),"Household earnings",16,White,true);
+            if(groups.Count>0){
+                var badge=R(192,y+9,115,24);
+                Txt(badge,$"Spend {groups.Spending}%",13,groups.Spending>=100?Mint:Gold,true,2);
+                if(badge.Contains(mouseUI))
+                    tip=$"{groups.Count} buying groups   ·   {groups.People} residents   ·   Low {groups.Residents.x}  /  Middle {groups.Residents.y}  /  High {groups.Residents.z}";
+            }
             Txt(R(37,y+35,270,21),$"{count} continuing   ·   {newcomers} new   ·   {q.Households-count-newcomers} pending",13,Muted);
             if(count<3){
                 Txt(R(37,y+67,270,23),"Needs 3 continuing households",14,Gold,true);

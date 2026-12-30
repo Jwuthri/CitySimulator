@@ -12,10 +12,30 @@ namespace Haven
         int propBudget;
         static readonly Color32[] canopy={C(0xd85739),C(0xdbae45),C(0x2e495d),C(0x227370),C(0x78364d)};
         static bool HashDog(int id)=>Hash((uint)id)%5==0;
+        float Sip(int id){
+            float phase=Repeat((float)(CitySecond%3600)+id%23,9);
+            return SmoothStep(0,1,Min(phase,2.7f-phase)*1.4f);
+        }
         void StreetProps(in StreetActor a,Matrix4x4 frame,int step,float sq){
             if(propBudget<=0||sq>72*72||a.Position.y<-.3f||Cutaway>=0||a.Stroller||a.Bicycle||a.AtEntrance)return;
             var g=sidewalk;
             var key=Hash((uint)a.Id);
+            if(a.Activity==StreetActivity.Validate||a.Activity==StreetActivity.Coffee){
+                if(sq>38*38)return;
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                if(a.Activity==StreetActivity.Validate){
+                    var card=Vector3.Lerp(streetLibrary.Grip(a.Style,step,a.Id),new Vector3(.229f,1.13f,.37f),a.PickupProgress);
+                    g.Box(card,new Vector3(.091f,.054f,.01f),C(0x3fa293));
+                    g.Box(card+Vector3.forward*.006f,new Vector3(.089f,.012f,.004f),C(0xf3e8cb,56));
+                }else{
+                    float sip=Sip(a.Id);
+                    var cup=new Vector3(.226f-.136f*sip,1.074f+.357f*sip,.389f-.179f*sip);
+                    g.Cylinder(cup,.038f,.126f,C(0xefdec8),10,.046f);
+                    g.Cylinder(cup+Vector3.up*.032f,.044f,.054f,C(0x9f6442),10);
+                    g.Cylinder(cup+Vector3.up*.124f,.049f,.016f,C(0x343b41),10);
+                }
+                propBudget--;return;
+            }
             if(a.Activity==StreetActivity.Photograph){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 g.Box(0,1.455f,.33f,.172f,.091f,.017f,C(0x202427));
@@ -34,6 +54,8 @@ namespace Haven
             if(a.Activity==StreetActivity.Cashier){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 var paper=C(0xc99d66);
+                float slide=SmoothStep(0,1,InverseLerp(.28f,.72f,a.PickupProgress));
+                g.origin+=a.Forward*(.306f*slide);
                 g.Box(0,1.036f,.395f,.3f,.25f,.17f,paper);
                 g.Box(0,1.06f,.395f,.305f,.055f,.176f,canopy[key%canopy.Length]);
                 for(int j=-1;j<=1;j+=2)g.Box(.076f*j,1.203f,.395f,.014f,.09f,.016f,paper);
@@ -53,13 +75,44 @@ namespace Haven
                 }
                 propBudget--;return;
             }
-            if(a.Collecting&&a.Speed<.2f&&sq<48*48){
+            if(a.Activity==StreetActivity.Checkout&&sq<36*36){
+                // Side basket beside the customer, clear of the clerk's hands.
+                Vector3 side=new Vector3(a.Forward.z,0,-a.Forward.x);
+                g.origin=a.Position+side*.71f;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                var steel=C(0x89979b);
+                g.Box(0,.476f,0,.436f,.034f,.66f,steel);
+                for(int s=-1;s<=1;s+=2){
+                    g.Beam(new Vector3(.202f*s,.13f,.24f),new Vector3(.202f*s,.938f,-.45f),.028f,steel);
+                    for(int z=-1;z<=1;z+=2){
+                        g.Box(.204f*s,.092f,.239f*z,.051f,.136f,.135f,C(0x25303c));
+                        g.Box(.204f*s,.298f,.239f*z,.027f,.318f,.029f,steel);
+                    }
+                    for(int k=0;k<4;k++){
+                        g.Box(.21f*s,.526f+.091f*k,0,.017f,.019f,.653f,steel);
+                        g.Box(0,.526f+.091f*k,.32f*s,.424f,.019f,.018f,steel);
+                    }
+                    g.Box(.096f*s,.639f,.025f*s,.172f,.309f,.384f,C(s>0?0xba894d:0x8ca05e));
+                }
+                g.Box(0,.939f,-.451f,.469f,.042f,.044f,C(0xba382f));
+                propBudget--;return;
+            }
+            if(a.Collecting&&a.PickupProgress>0&&!a.Returning&&a.Speed<.2f&&sq<48*48){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 // Rear loader and a wheeled collection bin while stopped.
                 var dark=C(0x263744);
-                g.Box(.328f,.48f,-2.9f,.52f,.76f,.47f,C(0x315c55));
-                g.Box(.328f,.9f,-2.9f,.57f,.09f,.52f,dark);
-                for(int s=-1;s<=1;s+=2)g.Box(.328f+s*.218f,.105f,-3.06f,.09f,.21f,.18f,dark);
+                float phase=Min(a.PickupProgress,1-a.PickupProgress)*2;
+                float lift=SmoothStep(0,1,phase*1.64f);
+                float angle=2.17f*SmoothStep(0,1,InverseLerp(.54f,.89f,phase));
+                var axis=new Vector3(0,Cos(angle),Sin(angle));
+                var pivot=new Vector3(.328f,.818f+lift*1.05f,-3.22f);
+                var center=pivot-axis*.34f;
+                g.Beam(center-axis*.38f,center+axis*.38f,.483f,C(0x315c55));
+                g.Beam(pivot+axis*.039f,pivot+axis*.114f,.52f,dark);
+                for(int s=-1;s<=1;s+=2){
+                    var offset=Vector3.right*(s*.218f);
+                    g.Box(center+offset-axis*.366f,new Vector3(.09f,.193f,.18f),dark);
+                    g.Beam(new Vector3(.328f,.78f,-2.64f)+offset,pivot+offset,.063f,C(0xf0b248));
+                }
                 propBudget--;return;
             }
             if(a.Activity==StreetActivity.Eating||a.Activity==StreetActivity.Takeaway||
@@ -92,8 +145,7 @@ namespace Haven
             }
             if(a.Activity==StreetActivity.Sweeping||a.Activity==StreetActivity.Sanitation){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
-                g.Box(0,1.19f,0,.431f,.483f,.29f,C(0xe5862e));
-                g.Box(0,1.14f,0,.439f,.064f,.302f,C(0xeeeecc,33));
+
                 if(a.Activity==StreetActivity.Sweeping){
                     float shift=Sin(hour*3600*3.4f)*.34f;
                     var broom=new Vector3(shift,.064f,.56f);
@@ -132,7 +184,7 @@ namespace Haven
             }
             if(!umbrella&&!dog&&!caseBag&&!cane&&!luggage)return;
             g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
-            var grip=frame.MultiplyPoint3x4(streetLibrary.Grip(a.Style,step));
+            var grip=frame.MultiplyPoint3x4(streetLibrary.Grip(a.Style,step,a.Id));
             var hand=Quaternion.Euler(0,-g.yaw,0)*(grip-a.Position);
             var cloth=canopy[key%canopy.Length];
             var black=C(0x273036);
@@ -188,7 +240,7 @@ namespace Haven
             var g=sidewalk;g.origin=site;g.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
             float turn=(float)(CitySecond%3600)+lot%51;
             var vest=C(0xf19d33);var navy=C(0x26394a);
-            g.Cylinder(Vector3.up*1.73f,.182f,.108f,vest,8,.13f);
+
             if(c.Employer==Kind.Offices){
                 // Architects carry a drawing board on a short inspection.
                 g.Box(new Vector3(0,1.03f,.29f),new Vector3(.49f,.035f,.33f),navy);

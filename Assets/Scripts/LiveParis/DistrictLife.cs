@@ -53,14 +53,21 @@ namespace Haven
             city=region.world;
             graph=MappedStreets.For(region);
             rules=new Rule[graph.spans.Length];
-            bool changes=false;
+            bool changes=false,extended=false;
             BinaryReader Open(string key,string magic,bool zipped=false){
                 string name=key+city+".bin",path=Path.Combine(root,name);
-                var raw=File.ReadAllBytes(File.Exists(path)?path:Path.Combine(seed,name));
+                string shipped=Path.Combine(seed,name);
+                if(key=="Life"&&File.Exists(path)&&File.Exists(shipped)){
+                    using var file=File.OpenRead(path);
+                    using var probe=new BinaryReader(new GZipStream(file,CompressionMode.Decompress));
+                    if(new string(probe.ReadChars(4))!="LIF3"){legacy=true;path=shipped;}
+                }
+                var raw=File.ReadAllBytes(File.Exists(path)?path:shipped);
                 var stream=new MemoryStream(raw);
                 var r=new BinaryReader(zipped?(Stream)new GZipStream(stream,CompressionMode.Decompress):stream);
                 string header=new string(r.ReadChars(4));
-                if(zipped&&header=="LIF2")changes=true;
+                if(key=="Life"&&header=="LIF3")changes=extended=true;
+                else if(key=="Life"&&header=="LIF2")changes=true;
                 else if(header!=magic)throw new InvalidDataException(name);
                 return r;
             }
@@ -91,7 +98,14 @@ namespace Haven
                 }
                 for(int i=r.ReadInt32();i>0;i--)hours.Add((Point(r),r.ReadBytes(42)));
                 if(changes)ReadChanges(r);
+                legacy|=!extended;
+                if(extended)ReadActivity(r);
             }
+            foreach(string key in new[]{"StreetLocal","Almanac"}){
+                try{using var r=Open(key,"ACT1",true);ReadActivity(r);}
+                catch(Exception ex){Debug.LogWarning(key+" · "+ex.Message);}
+            }
+            IndexActivity(region);
             foreach(var road in rules){
                 if(road.way>0)matched++;
                 if(road.limit>0)limitCount++;

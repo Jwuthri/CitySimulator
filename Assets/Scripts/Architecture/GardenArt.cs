@@ -139,26 +139,36 @@ namespace Haven
             }
             geo.Write(gardenCursor);brushPreview.enabled=true;
         }
+        void BeginPreviewPlants(Geo geo,int lod){
+            // Share the planted district's species, density and turf shading.
+            if(foliage){
+                if(!gardenPlants){
+                    gardenPlants=new Mesh{name="Preview planting"};gardenPlants.MarkDynamic();statics.Add(gardenPlants);
+                    botanicalPreview=Materialize(gardenPlants,foliage,"Preview planting").GetComponent<MeshRenderer>();
+                    // Only existing vegetation is cleared for a survey.
+                    var properties=new MaterialPropertyBlock();
+                    properties.SetFloat("_SurveyActive",0);
+                    botanicalPreview.SetPropertyBlock(properties);
+                }
+                parkBatch??=new PlantBatch();
+                parkBatch.Reset();parkBatch.Lod=lod;geo.plants=parkBatch;
+            }
+        }
+        void UploadPreviewPlants(){
+            if(botanicalPreview){
+                botanicalPreview.enabled=parkBatch.Triangles>0;
+                if(botanicalPreview.enabled)parkBatch.Upload(gardenPlants);
+            }
+        }
         internal void GardenPreview(Footprint box,Tile t,P plan,int hot,int brush){
             ShowDraft(plan.address,box.SizeTile(t,plan.address),true);draftGarden=plan;
             EnsurePlan();
             var geo=studyGeo;geo.Clear();geo.low=false;geo.origin=box.Center;geo.yaw=0;
             geo.urbanSurfaces=false;geo.scale=Vector3.one;
-            // Share the planted district's species, density and turf shading.
-            if(foliage){
-                if(!gardenPlants){
-                    gardenPlants=new Mesh{name="Garden planting"};gardenPlants.MarkDynamic();statics.Add(gardenPlants);
-                    botanicalPreview=Materialize(gardenPlants,foliage,"Garden planting").GetComponent<MeshRenderer>();
-                }
-                parkBatch??=new PlantBatch();
-                parkBatch.Reset();parkBatch.Lod=0;geo.plants=parkBatch;
-            }
+            BeginPreviewPlants(geo,0);
             try{new Lot(geo,plan.address,1).GardenDesign(plan,true);}
             finally{geo.plants=null;}
-            if(botanicalPreview){
-                botanicalPreview.enabled=parkBatch.Triangles>0;
-                if(botanicalPreview.enabled)parkBatch.Upload(gardenPlants);
-            }
+            UploadPreviewPlants();
             geo.Write(planMesh);
             planRenderer.sharedMaterial=material;planRenderer.enabled=true;
             MoveBrush(plan,hot,brush);

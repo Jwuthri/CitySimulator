@@ -174,6 +174,7 @@ namespace Haven
             if(l.surveyed)return "Surveyed route is read-only";
             if(!ValidRoad(tile)) return "Choose a street on land that allows buses";
             if(tiles[tile].slip!=0||tiles[tile].roundabout)return "Place the stop outside the junction";
+            if(tiles[tile].loadingMate>0||tiles[tile].spanRoot>0)return "Keep stops outside loading spaces and raised spans";
             if(tiles[tile].furniture!=0)return "Move the individual sidewalk items first";
             if(Array.IndexOf(l.stops,tile)>=0) return "This stop already serves the line";
             if(l.stops.Length>=MaxStops) return "This line has reached 24 stops";

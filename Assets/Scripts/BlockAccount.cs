@@ -54,7 +54,7 @@ namespace Haven {
     public sealed partial class Mayor {
         int accountTab,linkBlock,returnBlock;
         void AccountEdit(Edit edit,bool undo){
-            if(wallet.rows==null||edit.ids.Count==0||edit.saleNumber!=0)return;
+            if(wallet.rows==null||edit.ids.Count==0||edit.saleNumber!=0&&(!undo||edit.retired==null))return;
             int page=-1;
             if(!undo){
                 bool infrastructure=edit.street;
@@ -114,8 +114,15 @@ namespace Haven {
                 if(Button(R(x,y+385,380,34),linkBlock==r.number?"Cancel next shared purchase":"Link next road, power or water edit",linkBlock==r.number))
                     linkBlock=linkBlock==r.number?0:r.number;
             }else{
-                if(f.sampled==0&&r.kind==Kind.Homes){Txt(R(x,y+104,370,27),"First household reading at month end",15,Pearl);return;}
-                if(r.kind!=Kind.Homes){Txt(R(x,y+110,360,30),"Select a residential block for household data.",14,Pearl);return;}
+                if(!r.HasHomes){
+                    int k=Array.FindIndex(r.lots,id=>(uint)id<Count&&Catalog.Business(tiles[id].kind)&&r.fees[Array.IndexOf(r.lots,id)]!=-1);
+                    if(k>=0){
+                        int id=r.lots[k];WorkplaceCard(x+37,y+82,id,tiles[id],r.number);
+                        if(Button(R(x,y+382,380,35),"View workplaces on street")){blockTitle=k;streetFocus=true;}
+                    }else Txt(R(x,y+106,347,24),"No active workplaces",14,Pearl);
+                    return;
+                }
+                if(f.sampled==0&&r.HasHomes){Txt(R(x,y+104,370,27),"First household reading at month end",15,Pearl);return;}
                 LineAt(0,"Monthly sample","Day "+f.sampled);
                 LineAt(1,"Residents working",$"{f.employed} / {f.workingAge}");
                 LineAt(2,"School attendance",$"{f.attending} / {f.children}");

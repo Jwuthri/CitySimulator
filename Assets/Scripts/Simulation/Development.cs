@@ -125,7 +125,16 @@ namespace Haven
             }
             t.value = math.clamp(value-t.condition.damage/2, 0, 100);
             t.mood = math.clamp(mood, 0, 100);
-            t.potential = Grid.Zoned(t.kind) ? (t.mapped ? t.level : DensityLimit(t, s.Retail, id)) : 0;
+            t.potential = Grid.Zoned(t.kind) ? (t.mapped ? t.level : DensityLimit(t, GrowthActivity(t,s,net), id)) : 0;
+        }
+
+        // Group demand can sustain more floors on an active frontage. A
+        // weak market delays expansion without evicting existing occupants.
+        internal static int GrowthActivity(Tile t,Site site,Network net){
+            if(net.Groups.Count==0 || t.kind==Kind.Industry)return site.Retail;
+            int local=t.kind==Kind.Homes && site.Groups.Count>0 ? site.Groups.Spending : net.Groups.Spending;
+            int support=(local-100+net.Demand.For(t)-50)/4;
+            return math.max(0,site.Retail+math.clamp(support,-16,16));
         }
 
         static int DensityLimit(Tile t,int retail,int id){
@@ -226,6 +235,7 @@ namespace Haven
         public NativeArray<Tile> Map;
         public NativeArray<Network> Networks;
         [WriteOnly] public NativeArray<CityStats> Results;
+        [ReadOnly] public NativeList<MarketGroup> Markets;
         [ReadOnly] public NativeArray<int> Buildings, Districts;
         public NativeArray<int> Counters;
         public int Supply, Generation;
@@ -280,11 +290,20 @@ namespace Haven
                 if (t.kind == Kind.Homes)
                 {
                     Site site = Sites[i];
+                    // A declining property may have lost its last households
+                    // during development. Only complete groups still have orders.
+                    while(site.Groups.Count>0){
+                        var last=Markets[site.FirstMarket+site.Groups.Count-1];
+                        if(last.First+last.Members<=t.people)break;
+                        site.Groups.Remove(last);
+                        if(t.group!=0)net.Groups.Remove(last);
+                    }
                     site.Start = stats.Population;
                     site.BaseMood = t.mood;
                     Sites[i] = site;
                     stats.Population += t.people;
                     city.AddHomes(t);
+                    city.Groups.Add(site.Groups);
                     stats.Homes += math.max(capacity, t.people);
                     if (t.health) stats.HealthCoverage += t.people;
                     if (t.park) stats.ParkCoverage += t.people;
@@ -321,6 +340,7 @@ namespace Haven
             stats.TransitCost = 135 + stats.Population / 6;
             stats.Policies = (TransitPass ? stats.TransitCost : 0) + (Filters ? stats.FilterCost : 0) + (Outreach ? stats.OutreachCost : 0);
             stats.Expenses += stats.Policies;
+            stats.Groups=city.Groups;
             stats.Demand=city.Measure(Rates);
             stats.ResidentialDemand=math.csum(stats.Demand.Homes)/3;
             stats.CommercialDemand=math.csum(stats.Demand.Shops)/2;

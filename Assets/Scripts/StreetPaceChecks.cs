@@ -10,6 +10,33 @@ namespace Haven
         bool paceTest;
         const float TestStep=1f/30;
 
+        // Household moves can leave an individual rush-hour minute without a
+        // resident behind the wheel. Sample the morning until both modes are
+        // present. Keep through traffic out of the resident speed measurements.
+        IEnumerator MixedCommute(){
+            var end=new WaitForEndOfFrame();
+            var index=traffic.Street;
+            for(int sample=0;sample<31;sample++){
+                if(sample>0){
+                    localTime=7.92f+(sample%2==1?1:-1)*((sample+1)/2)*.05f;
+                    for(int j=0;j<4;j++)yield return end;
+                }
+                for(int i=0;i<index.Count;i++){
+                    var a=index.Items[i];
+                    if(a.Id<=0||a.Kind!=StreetKind.Driver||a.Speed<=.1f)continue;
+                    for(int k=0;k<index.Count;k++){
+                        var b=index.Items[k];
+                        if(b.Id>0&&b.Kind==StreetKind.Walker&&!b.Bicycle&&b.Speed>.1f&&
+                           (a.Position-b.Position).sqrMagnitude<55*55){
+                            Debug.Log($"Mixed commute {city} {localTime:F2} driver {a.Id} walker {b.Id}");
+                            yield break;
+                        }
+                    }
+                }
+            }
+            Debug.LogError($"Mixed commute failed in {city}");
+        }
+
         // Measure displacement of the actual submitted meshes. The fixed
         // step also allows optional frames to play back at exactly 30 fps.
         IEnumerator StreetPaceFlight()
@@ -35,26 +62,29 @@ namespace Haven
                 else {focus=scenario==1?new Vector3(1793,0,4207):new Vector3(1553,0,4309);distance=410;}
                 PlaceCamera();
                 for(int j=0;j<55;j++)yield return end;
+                if(scenario==0)yield return MixedCommute();
                 var index=traffic.Street;
                 var center=focus;
                 int best=-1;
-                bool Mobile(StreetActor a)=>a.Speed>.004f && (a.Kind==StreetKind.Walker||a.Kind==StreetKind.Driver);
+                bool Mobile(StreetActor a)=>a.Id>0&&a.Speed>.004f && (a.Kind==StreetKind.Walker||a.Kind==StreetKind.Driver);
                 for(int i=0;i<index.Count;i++){
                     var a=index.Items[i];if(!Mobile(a))continue;
                     int drivers=0,walkers=0;
                     for(int k=0;k<index.Count;k++){
                         var b=index.Items[k];
-                        if(!Mobile(b)||(b.Position-a.Position).sqrMagnitude>33*33)continue;
+                        if(!Mobile(b)||(b.Position-a.Position).sqrMagnitude>(scenario==0?55*55:33*33))continue;
                         if(b.Person)walkers++;else drivers++;
                     }
                     int score=3*Mathf.Min(walkers,drivers)+Mathf.Min(6,drivers)+Mathf.Min(8,walkers);
+                    if(scenario==0&&drivers>0&&walkers>0)score+=100;
                     // Choose a pedestrian for the walking fixture. Bicycles
                     // use the same street kind and have a separate speed test.
                     if(scenario==1&&a.Kind==StreetKind.Walker&&!a.Bicycle&&a.Id>0)score+=100;
                     if(score>best){center=a.Position;best=score;}
                 }
                 focus=scenario==0||scenario==1&&best>=100?center:focus;distance=115;tilt=46;
-                if(scenario==0){focus=new Vector3(888,1,865);distance=61;tilt=38;angle=-29;}
+                // Keep the mixed-traffic center selected above as households and routes change.
+                if(scenario==0){distance=119;tilt=42;angle=-29;}
                 PlaceCamera();
                 for(int j=0;j<15;j++)yield return end;
                 Debug.Log($"Pace {city} center {center} score {best} actors {index.Count} target {StreetClock}");

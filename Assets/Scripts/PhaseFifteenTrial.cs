@@ -31,6 +31,10 @@ namespace Haven {
                     rowIndex=0;ReviewQuote();
                     if(rowError!=null){check(false,"102 works "+rowError);continue;}
                     eligible=afterCount;quoted+=rowBill+orderQuote.price;
+                    if(SixteenQA){
+                        frontageEdit=RecentFrontage();
+                        check(frontageEdit!=null&&frontageEdit.price==quoted-rowBill-orderQuote.price,"103 frontage "+frontageEdit?.price);
+                    }
                     if(branch==2){
                         Pose();streetStudy=true;ReviewQuote();blockTab=6;
                         yield return photo("Fifteen101First");
@@ -52,6 +56,7 @@ namespace Haven {
                         }
                     }
                     sim.Step();low=Math.Min(low,wallet.Money);
+                    if(SixteenQA&&branch==2&&d==90)WriteSave(source+".decision",SnapshotNow());
                     if(d==45){WriteSave(reload,SnapshotNow());Begin(false,ReadSave(reload));Close();SetSpeed(0);}
                     if(d%16==0)yield return null;
                     if(branch>0&&online==0&&tiles[wallet.rows[0].lots[0]].power&&tiles[wallet.rows[0].lots[0]].water)online=d;
@@ -81,6 +86,11 @@ namespace Haven {
                     streetFocus=true;blockTitle=0;goalTilt=tilt=24;goal=focus=Footprint.At(wallet.rows[0].lots[0],tiles[wallet.rows[0].lots[0]]).Center;
                     goalDistance=distance=113;PlaceCamera();view.Rebuild(true);
                     yield return photo("Fifteen102Street");streetFocus=false;
+                    if(SixteenQA){
+                        var totals=Summarize(wallet.rows[0].number);
+                        check(totals.count==2&&totals.paid==quoted,"103 stages "+totals.count+" paid "+totals.paid);
+                        Pose();accountTab=3;yield return photo("Sixteen103");accountTab=1;
+                    }
                 }
                 Close();
             }

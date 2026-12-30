@@ -58,7 +58,7 @@ namespace Haven
             Fill(R(x,y+292,306,1),Line);
             string Change(int a,int b)=>a==b?a+"%":a+"%  →  "+b+"%";
             Row(301,"Satisfaction",Change(c.Satisfaction,draft.Satisfaction),Mint);
-            Row(328,"Quit risk / day",Change(c.QuitRisk,draft.QuitRisk),draft.QuitRisk>0?Gold:White);
+            Row(328,"Quit risk / day",c.QuitRisk==draft.QuitRisk?$"{c.QuitRisk:F1}%":$"{c.QuitRisk:F1}%  →  {draft.QuitRisk:F1}%",draft.QuitRisk>0?Gold:White);
             Row(355,"Shift efficiency",Change(c.Productivity,draft.Productivity),White);
             var crew=report.Crew;
             int before=crew.Efficiency;
@@ -82,7 +82,7 @@ namespace Haven
                 if(index<0){candidateId=0;return;}
                 var person=applicants[index];
                 var offer=sim.Offer(selected,person);
-                Portrait(x,y,50,StreetActor.Look(person));
+                Portrait(x,y,50,StreetActor.Look(person),person.Id);
                 Txt(R(x+62,y,242,27),person.Name,18,White,true);
                 Txt(R(x+62,y+27,242,23),transfers?"Transfer from "+Location(person.Work):"Available to hire",14,Mint);
                 void Pair(int dy,string label,string value){
@@ -125,7 +125,7 @@ namespace Haven
                 var c=applicants[candidatePage*size+k];
                 Rect r=R(x,y+84+60*k,306,54);
                 ListRow(r);
-                Portrait(x+7,r.y+7,40,StreetActor.Look(c));
+                Portrait(x+7,r.y+7,40,StreetActor.Look(c),c.Id);
                 Txt(R(x+58,r.y+4,224,23),c.Name,15,White,true);
                 Txt(R(x+58,r.y+26,240,22),sim.Offer(selected,c).GradeName+"   ·   "+(transfers?c.Occupation:"Available"),13,Muted);
                 if(Action(r,"Review offer"))candidateId=c.Id;

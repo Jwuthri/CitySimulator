@@ -139,7 +139,7 @@ namespace Haven
                 long flat=Flat.Key(tower,h.Unit-1),before=book.Open();
                 int trades=book.deeds.Count;
                 // Use the same settlement path as investors, including private seller credits.
-                book.Sell(flat,h,Institutions,default,3);
+                book.Sell(flat,h.Price,Institutions,default,3);
                 book.Prove(before,"Sale of one flat");
                 Check(book.Landlord(flat)==Institutions&&book.deeds.Count==trades+1&&market.At(i).Lead==h.Lead,"tenant stays after a sale");
             }
@@ -207,6 +207,10 @@ namespace Haven
             for(int i=0;i<200&&!resold;i++){
                 city.Step();
                 foreach(var d in book.deeds)resold|=d.flat==flat&&IsBank(d.seller);
+                if(city.State.Day%30==0 && book.titles.TryGetValue(flat,out var heldTitle)){
+                    var quote=city.Homes.QuoteAt(Flat.Address(flat));
+                    log.Append($" month {city.State.Day/30} held since {heldTitle.since}, busy {city.Homes.BusyFlat(flat)}, closed {book.Closed(flat)}, rent {quote.Rent}, price {quote.Price}, rate {book.FixedRate};");
+                }
                 if(i%9!=0||log.Length>2500)continue;
                 int held=0,let=0,ads=0,bids=0;long ask=0;
                 foreach(var t in book.titles)if(IsBank(t.Value.owner)){held++;if(book.Occupant(t.Key,out _))let++;}
@@ -221,7 +225,9 @@ namespace Haven
         // owners with dear loans refinance.
         static void Hardship(){
             var map=Town(40,out var people);
-            using var draft=new CitySim(map,Size,new CityState{Day=5,Citizens=people});
+            // Start the notice on the eve of settlement. During a full
+            // search week the tenant can move and avoid the third missed bill.
+            using var draft=new CitySim(map,Size,new CityState{Day=29,Citizens=people});
             var save=Copy(draft);
             int late=0,broke=0,loans=0;
             for(int i=0;i<save.Accounts.Length;i++){

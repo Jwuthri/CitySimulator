@@ -40,14 +40,28 @@ namespace Haven
         // All homes in one bucket have the same rail and road reachability.
         int listingVersion=-1;
         protected readonly List<DistrictHomes> innerHomes=new(),outerHomes=new();
+        // A city can rebuild tens of thousands of rental offers every day.
+        // Reuse only the backing storage. Bucket order and every offer still
+        // come from the current census, including the updated free beds.
+        readonly List<DistrictHomes> rentalBuckets=new();
+        readonly Dictionary<(int,int),DistrictHomes> rentalIndex=new();
+        DistrictHomes NextRentalBucket(){
+            int index=innerHomes.Count+outerHomes.Count;
+            if(index==rentalBuckets.Count)rentalBuckets.Add(new DistrictHomes());
+            var bucket=rentalBuckets[index];
+            bucket.largest=0;bucket.homes.Clear();
+            return bucket;
+        }
         readonly bool[] taken=new bool[Flat.Room];
         readonly int[] owners=new int[Flat.Room];
         protected void ListHomes(){
             if(listingVersion==Edition)return;
             innerHomes.Clear();outerHomes.Clear();forRent.Clear();
             Array.Clear(vacancies,0,vacancies.Length);Array.Clear(leased,0,leased.Length);
-            supply=new int[Zones];stock=new int[supply.Length];
-            var districts=new Dictionary<(int,int),DistrictHomes>();
+            if(supply==null||supply.Length!=Zones){supply=new int[Zones];stock=new int[supply.Length];}
+            else{Array.Clear(supply,0,supply.Length);Array.Clear(stock,0,stock.Length);}
+            var districts=rentalIndex;
+            districts.Clear();
             void Add(long key,int group){
                 if(!Serviced(key,out int free,out int width))return;
                 var q=QuoteAt(key);
@@ -82,7 +96,7 @@ namespace Haven
                         // Road groups are scoped to their market zone.
                         var bucket=(zone,group);
                         if(!districts.TryGetValue(bucket,out area)){
-                            districts.Add(bucket,area=new DistrictHomes());
+                            districts.Add(bucket,area=NextRentalBucket());
                             (key<0?innerHomes:outerHomes).Add(area);
                         }
                         area.largest=Max(area.largest,beds);

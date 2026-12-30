@@ -7,7 +7,7 @@ namespace Haven {
         byte[] rowForms;
         int rowIndex,rowBill,reviewDoors,reviewArea;
         string rowDetail,rowStatus,rowError;
-        int rowProblem,loadingStreet,walkSteps;
+        int rowProblem,loadingStreet,loadingMetres;
         bool walkShop;
         string customerAccess,fireAccess,marketLine;
         ParkingPath customerWalk;
@@ -38,7 +38,7 @@ namespace Haven {
         int RowId(int i)=>reviewSites[i]?.address??reviewBoxes[i].Address;
         readonly List<(Vector3[] points,int length,float area,string reason,Curves.FrontRun run,float edge)> bendGaps=new(),heldBends=new();
         void HoldRow(){
-            resumedFrom=0;
+            resumedFrom=0;frontageEdit=null;
             rowStop=frontageStop;finishesOpen=choosingForm=false;
             seamUnlocked=AutoSize||Painting;reviewFill=Painting;gridReview=!(FollowRoad||singleBend)||frontParcels.Count==0;
             initialGaps.Clear();initialGaps.AddRange(stripGaps);
@@ -104,13 +104,19 @@ namespace Haven {
                 var lot=SurveyAccessForRow(id,t,road,yaw,p);
                 if(lot.fromStreet!=null)reviewDoors++;
                 if(i!=rowIndex)continue;
-                walkShop=t.kind==Kind.Shops&&road>=0&&tiles[road].design==Catalog.Pedestrian;
+                walkShop=t.kind==Kind.Shops&&!Catalog.Office(t)&&road>=0;
                 if(walkShop){
-                    loadingStreet=sim.LoadingPoint(road,out walkSteps);
+                    loadingStreet=sim.LoadingPoint(road,out _);
                     fireAccess="Estimate · "+FireAccess(id,sim.LoadingPoint(road,out _));customerWalk=null;
                     supplyWalk.Clear();
-                    if(loadingStreet>=0&&lot.fromStreet!=null)
-                        AppendWalk(supplyWalk,-1,-1,loadingStreet,road,Curves.Center(tiles,loadingStreet),lot.fromStreet.First);
+                    loadingMetres=-1;
+                    if(loadingStreet>=0&&lot.fromStreet!=null&&
+                        AppendWalk(supplyWalk,-1,-1,loadingStreet,road,Curves.Center(tiles,loadingStreet),lot.fromStreet.First)){
+                        supplyWalk.AddRange(lot.fromStreet.points);
+                        float length=0;
+                        for(int j=1;j<supplyWalk.Count;j++)length+=Vector3.Distance(supplyWalk[j-1],supplyWalk[j]);
+                        loadingMetres=Mathf.RoundToInt(length);
+                    }else supplyWalk.Clear();
                     customerAccess="No open public bay within 160 m";
                     float best=160;
                     foreach(var park in traffic.Parking.facilities){
@@ -287,11 +293,15 @@ namespace Haven {
                 }
             }
             if(walkShop){
-                PlannerSheet(R(22,100,295,116));
-                Txt(R(36,109,270,26),"Pedestrian shop",16,TypeInk,true);
-                Txt(R(36,138,270,24),loadingStreet<0?"No loading within 96 m":$"Unload at {Location(loadingStreet)} · walk {walkSteps*Size} m",14,loadingStreet<0?ErrorInk:AccentInk);
+                PlannerSheet(R(22,100,295,145));
+                Txt(R(36,109,270,26),"Shop access",16,TypeInk,true);
+                Txt(R(36,138,270,24),loadingStreet<0?"No loading within 96 m":loadingMetres<0?"No walk to door":$"Unload at {Location(loadingStreet)} · walk {loadingMetres} m",14,loadingMetres<0?ErrorInk:AccentInk);
                 Txt(R(36,165,270,23),fireAccess,13,SecondaryInk);
                 Txt(R(36,186,270,22),customerAccess,13,SecondaryInk);
+                var site=reviewSites[rowIndex];int id=RowId(rowIndex);var model=reviewTiles[rowIndex];
+                int front=site?.street??sim.SiteFront(Footprint.At(id,model));
+                var access=SurveyAccessForRow(id,model,front,site?.fit.yaw??view.LotFacing(id,model),site);
+                Txt(R(36,211,270,23),(access.fromStreet==null?"Door blocked":"Door connected")+"   ·   "+access.usable+" on-site bays",13,TypeInk,true);
                 if(customerWalk!=null)for(int k=1;k<customerWalk.points.Count;k++)
                     DesignLine(Project(customerWalk.points[k-1]),Project(customerWalk.points[k]),3,Mint);
                 if(loadingStreet>=0){

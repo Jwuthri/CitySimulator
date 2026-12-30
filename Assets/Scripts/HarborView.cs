@@ -253,9 +253,11 @@ namespace Haven
             // Edits scan all parcels to detect demolition. A daily update can
             // only change an existing structure, including construction sites.
             int n=daily==null?Count:daily.BuildingCount;
+            if(daily==null)spans.Clear();
             for(int active=0;active<n;active++){
                 int i=daily==null?active:daily.BuildingId(active);
                 ref var t=ref map[i];
+                if(daily==null&&t.raised.Active&&t.spanRoot==i+1)spans.Add(i);
                 FinishAge(i,t);
                 if(t.kind!=Kind.Road){
                     var shift=staffReports!=null&&t.lotParent==0&&!t.mapped&&
@@ -304,6 +306,7 @@ namespace Haven
                     sig^=t.wings.Key ^ t.decks*37651 ^ t.style.Key*71237;
                 }
                 if(t.curveTo>0)unchecked{sig^=t.curveA*73856093^t.curveC*19349663^t.curveB*83492791^int.MinValue;}
+                unchecked{sig^=t.spanRoot*17291^t.loadingMate*7171^t.loadingStart*3181^t.loadingEnd*619;}
                 if(t.slip!=0)sig^=t.slip*853741;
                 if(t.roundabout)sig^=0x18ef1974;
                 sig^=t.walkEdges*7919;
@@ -411,6 +414,12 @@ namespace Haven
                 float leave=Min(tx,tz);
                 if(Inside(x,z)){
                     int cell=Index(x,z);
+                    if(map[cell].spanRoot!=0&&o.y+leave*d.y<=17){
+                        probe.Clear();
+                        if(SpanCell(probe,cell,out int anchor)&&probe.Nearest(ray,ref limit)){
+                            lastSurfaceHit=default;ground=anchor;stop=Min(stop,limit);actor=default;
+                        }
+                    }
                     if(book.At(cell,out var found))foreach(var site in found){
                         int lot=site.address;
                         if(o.y+leave*d.y>Max(heights[lot],4)+.4f||!probedParcels.Add(lot))continue;
@@ -573,6 +582,7 @@ namespace Haven
                 g.origin=Pos(x,z);g.yaw=0;
                 if(t.lotParent!=0)continue;
                 stagedHeights[cell]=0;
+                if(t.spanRoot>0)SpanCell(g,index,out _);
                 if(region==null&&Bay.Protected(index)){
                     if(t.kind==Kind.Road)DrawStreet(g,x,z,index);
                     if(index==WorldCities.Landmark(Bay.World)){
@@ -599,6 +609,15 @@ namespace Haven
                     if(index==paintedLot)model.style=previewStyle;
                     if(HomeWorks.Contains(index)&&!model.mapped)model.condition.daysLeft=1; // Scaffold.
                     g.outlet=null;Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
+                    if(t.benchCut!=0&&!t.mapped&&!t.retainShell&&!t.wings.Custom&&!Architecture.RegionalHome(t,Bay.World)){
+                        g.origin=Pos(x,z);g.yaw=LotFacing(index,t);
+                        float edge=Min(1.6f,Abs(t.benchCut)*.01f);
+                        for(int step=0;step<4;step++){
+                            float height=.18f+edge*(step+1)/4;
+                            g.Box(-5.85f+step*3.9f,height*.5f,7.68f,3.9f,height,.43f,Geo.C(0x938878));
+                            g.Box(-5.85f+step*3.9f,height,7.68f,3.9f,.11f,.55f,Geo.C(0xc2b9a6));
+                        }
+                    }
                     g.MarkParcel(start,index);
                     stagedHeights[cell]=Max(g.exteriorTop,g.TopSince(start));
                 }
@@ -923,6 +942,8 @@ namespace Haven
             sun.transform.rotation=Quaternion.Euler(altitude,bearing+74*Sin(phaseOfDay),0);
             Color daylight=Color.Lerp(new Color(1.15f,.555f,.265f),new Color(1.01f,.888f,.741f),elevation);
             daylight=Color.Lerp(daylight,new Color(.52f,.59f,.67f),overcast*.76f);
+            float direct=Shader.GetGlobalVector("_LiveClouds").w;
+            if(direct>=1)daylight*=Lerp(.77f,1.08f,direct-1);
             Shader.SetGlobalVector("_Daylight",daylight);
             Shader.SetGlobalFloat("_CoastalLight",coastal?1:0);
             Shader.SetGlobalVector("_WindowUse",new Vector4(.055f+.225f*Evening(hour,20.5f,6),

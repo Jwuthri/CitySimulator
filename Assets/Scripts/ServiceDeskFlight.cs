@@ -85,7 +85,7 @@ namespace Haven
             for(int option=1;option<4;option++)check(exposure.Scenario(option)<exposure.Scenario(0),"local improvement "+option);
             check(new ExposureReading(cells,n,a,false).Scenario(0)==distant.Scenario(0)&&cells[home].pollution==baseLine.unfiltered,"distance and no economic write");
         }
-        IEnumerator ServiceDeskFlight(Func<string,IEnumerator> photo){
+        IEnumerator ServiceDeskFlight(Func<string,IEnumerator> photo,bool hoseQA){
             int failures=0;
             void Check(bool ok,string name){
                 if(!ok){Debug.LogError("Services FAIL "+name);failures++;}
@@ -126,6 +126,125 @@ namespace Haven
             Check(yardReport.remaining+tiles[Cell(77)].refuse==Catalog.Storage(tiles[Cell(77)])&&
                 yardReport.diverted+yardReport.left==yardReport.delivered,"storage and diversion");
             localTime=10;SetSpeed(0);
+            if(hoseQA){
+                Close();hideUI=true;
+                wallet.civic=new CivicLife{fireDay=wallet.Day,fireLot=home,engine=fire,hydrant=true};
+                tiles[home].condition.fireCall=wallet.Day;
+                sim.AdvanceFire(600);sim.Refresh();
+                var dispatch=wallet.civic.order;
+                Check(dispatch.Active&&dispatch.lines==Math.Clamp(sim.PresentAt(fire,600),1,2),"staffed hose count "+dispatch.lines);
+                var single=wallet.civic;single.order.lines=1;
+                var pair=single;pair.order.lines=2;
+                var weak=pair;weak.hydrant=false;
+                Check(pair.FireEnd<single.FireEnd&&weak.FireEnd>pair.FireEnd,"crew and pressure affect suppression");
+                wallet.civic=pair;
+                if(sim.AdvanceFire(dispatch.eta))sim.Refresh();
+                var rescue=wallet.civic.rescue;
+                Debug.Log($"Rescue day {wallet.Day} home {home} people {tiles[home].people} patient {rescue.resident} clinic {rescue.clinic} staff {sim.PresentAt(Cell(74),600)} eta {dispatch.eta}");
+                Check(rescue.Today(wallet.Day)&&rescue.arrival==dispatch.eta,"resident selected at burning home");
+                void At(float seconds){
+                    localTime=(dispatch.eta+seconds/60)/60;
+                    fireTime=seconds;
+                }
+                At(1.55f);
+                Aim(home,36);FollowOrder(wallet.civic.order);hideUI=true;
+                focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
+                yield return photo("Dismount");
+                Check(sprayLines==0&&turnout&&turnout.vertexCount>0,"dismount before water");
+                void FollowAt(float seconds){
+                    At(seconds);UpdateStreetCamera(.016f);
+                    focus=goal;angle=goalAngle;tilt=goalTilt;distance=goalDistance;PlaceCamera();
+                }
+                FollowAt(4);yield return photo("Deploy");
+                FollowAt(15);yield return photo("Hoses");
+                Check(following&&framedCrew,"follow engine through deployment");
+                Check(sprayLines==2&&impacts[1].flow>0&&sprayMaterial.shader.isSupported,"two active water jets");
+                int parked=0;
+                for(int j=0;j<traffic.Street.Count;j++){
+                    var a=traffic.Street.Items[j];
+                    if(a.FireRun&&a.orderId==dispatch.id)parked++;
+                }
+                Check(parked==1,"one parked engine "+parked);
+                hideUI=false;yield return photo("WatchCrew");hideUI=true;
+                FollowAt(37);yield return photo("Ladder");
+                FollowAt(60);yield return photo("Rescue");
+                Check(sprayLines==1,"one hose remains while partner rescues");
+                RescuePoints(home,out var basePoint,out var sill,out var along,out _);
+                goal=focus=Vector3.Lerp(basePoint,sill,.61f)+Vector3.up*1.14f;
+                angle=goalAngle=Heading(along)+51;tilt=goalTilt=11;distance=goalDistance=12;PlaceCamera();
+                yield return photo("Descent");
+                Check(sim.TryCitizen(rescue.resident,out var patient)&&patient.Visit.Emergency&&patient.Visit.Unit>0,
+                    "injured resident assigned to ambulance");
+                Check(patient.Destination(localTime)==home&&patient.Activity(localTime)=="Ladder rescue",
+                    "patient remains at home during descent");
+                At(410);FollowOrder(wallet.civic.order);hideUI=true;FollowAt(410);yield return photo("Steam");
+                Check(wallet.civic.rescue.rescued&&patient.Destination(localTime)==home,"safe at pickup before transport");
+                wallet.civic.order.lines=1;wallet.civic.hydrant=false;
+                At(420);yield return photo("LowPressure");
+                Check(sprayLines==1&&impacts[0].flow>0&&impacts[0].flow<1,"single low pressure line");
+                wallet.civic.hydrant=true;wallet.civic.order.lines=2;
+                if(traffic.EngineOnSite(out var truck)){
+                    focus=goal=truck.Position+truck.Forward*3+Vector3.Cross(Vector3.up,truck.Forward)*3.5f+Vector3.up*1.36f;
+                    angle=goalAngle=148;distance=goalDistance=10;tilt=goalTilt=13;PlaceCamera();
+                    yield return photo("Nozzle");
+                    bool clear=true;
+                    for(int j=0;j<traffic.Street.Count;j++){
+                        var actor=traffic.Street.Items[j];
+                        if(!actor.Person)continue;
+                        var offset=actor.Position-truck.Position;
+                        if(Math.Abs(offset.y)<1.4f&&Math.Abs(Vector3.Dot(offset,truck.Forward))<2.9f&&
+                            Math.Abs(Vector3.Dot(offset,Vector3.Cross(Vector3.up,truck.Forward)))<1.25f)clear=false;
+                    }
+                    Check(clear,"walkers clear of engine");
+                }
+                if(patient.Visit.Unit>0){
+                    var v=patient.Visit;
+                    var snapshot=JsonUtility.FromJson<CivicLife>(JsonUtility.ToJson(wallet.civic));
+                    int before=patient.Health;
+                    sim.AdvanceFire(dispatch.eta);sim.Refresh();
+                    Check(snapshot.rescue.resident==patient.Id&&sim.TryCitizen(patient.Id,out var booked)&&
+                        booked.Health==before&&booked.Visit.Arrival==v.Arrival&&booked.Visit.Unit==v.Unit,
+                        "refresh preserves casualty and booking without repeat injury");
+                    Debug.Log($"Rescue dispatch {v.Dispatch} scene {v.AtScene} transport {v.LeaveScene} hospital {v.Arrival} bed {v.Bed}");
+                    void MedicalPhoto(float minute){
+                        At((minute-dispatch.eta)*60);
+                        if(!traffic.MedicalStop(patient,minute,out var ambulance))return;
+                        var side=Vector3.Cross(Vector3.up,ambulance.Forward);
+                        focus=goal=ambulance.Position-ambulance.Forward*2+side*2.3f+Vector3.up*1.14f;
+                        angle=goalAngle=Heading(ambulance.Forward)+(minute<v.AtBay?74:54);tilt=goalTilt=minute<v.AtBay?30:22;
+                        distance=goalDistance=16;PlaceCamera();view.Rebuild(true);
+                    }
+                    MedicalPhoto(v.AtScene+.03f);yield return photo("Ambulance");
+                    MedicalPhoto(v.AtScene+1);yield return photo("FirstAid");
+                    FollowAmbulance(patient);
+                    Check(subject.Id==patient.Id&&subject.Ambulance&&following,"follow ambulance selects the casualty");
+                    hideUI=true;
+                    At((wallet.civic.FireEnd-dispatch.eta)*60-3);yield return photo("Reboard");
+                    Check(sprayLines==0,"hose shut off before departure");
+                    sim.AdvanceFire(wallet.civic.FireEnd);
+                    Check(wallet.civic.order.Returning&&!traffic.EngineOnSite(out _),"crew leaves with returning engine");
+                    MedicalPhoto(v.LeaveScene-.392f);yield return photo("Stretcher");
+                    Check(traffic.medicalStops.Exists(a=>a.Id==patient.Id&&a.VisitLot==home),"stretcher pickup");
+                    MedicalPhoto(v.LeaveScene-.17f);yield return photo("Load");
+                    At(((v.LeaveScene+v.AtBay)*.5f-dispatch.eta)*60);
+                    yield return null;
+                    Check(traffic.AtTime(patient,localTime,FastRouteRevision,out var ride)&&ride.Ambulance&&ride.Id==patient.Id,
+                        "same resident transported on road");
+                    if(ride.Ambulance){
+                        goal=focus=ride.Center;goalDistance=distance=16;
+                        goalAngle=angle=Heading(ride.Forward)-32;goalTilt=tilt=22;
+                        PlaceCamera();view.Rebuild(true);yield return photo("Transfer");
+                    }
+                    MedicalPhoto(v.AtBay+.52f);yield return photo("Hospital");
+                    MedicalPhoto(v.AtBay+.76f);yield return photo("Admissions");
+                    Check(traffic.medicalStops.Exists(a=>a.Id==patient.Id&&a.VisitLot==patient.ClinicLot)&&v.Bed>0&&v.Start>=v.Arrival,
+                        "hospital transfer and admission");
+                    At((v.Arrival-dispatch.eta)*60+1);yield return null;yield return null;
+                    Check(!traffic.medicalStops.Exists(a=>a.Id==patient.Id),"stretcher clears at admissions");
+                }
+                Debug.Log("Hose QA finished failures="+failures);
+                yield break;
+            }
             Aim(Cell(71),152);InspectLot(Cell(71));Check(HasServiceDesk&&serviceTab==0,"plant opens network");
             yield return photo("Network");
             motion=false;lossPreview=true;yield return photo("Outage");motion=true;

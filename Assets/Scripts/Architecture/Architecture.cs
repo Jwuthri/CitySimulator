@@ -9,7 +9,7 @@ namespace Haven
     /// </summary>
     public static partial class Architecture
     {
-        static int ModelLevel(Tile tile)
+        internal static int ModelLevel(Tile tile)
         {
             if(tile.kind==Kind.Offices){tile.kind=Kind.Shops;if(tile.design==0)tile.design=2;}
             int level = Mathf.Clamp(tile.level, 1, 5);

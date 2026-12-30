@@ -255,6 +255,7 @@ namespace Haven
             }
             if(!frozen){
                 TraceOverlay();
+                if(CityBarVisible&&!InteriorBar&&dockMenu<0&&!demandPinned&&!Designing)StreetWorkOutlines();
                 if(EditingRoute)RouteOverlay();
                 if((tool==1||tool==CurveTool)&&roadConflicts.Count>0)ConflictOutlines();
                 if(Designing)DrawHandles();else if(!InsideView){ServicePins();StreetLabel();}
@@ -295,7 +296,7 @@ namespace Haven
                     StreetNames();
                     if(tokyoProfiling)namesMs+=ProfileElapsed(start);
                 }
-                if(bar&&!InteriorBar&&!drawer&&!Designing){StreetContext();ServiceDesk();}
+                if(bar&&!InteriorBar&&!drawer&&!Designing){StreetContext();ServiceDesk();StreetTasks();}
                 if(!reviewingRow&&!EditingRoute&&(tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&(!OverHud(Input.mousePosition)||diagnostic&&SingleLot&&earth.grades.ContainsKey(hover))){
                     string hint=districtBrush&&Grid.Zoned((Kind)tool)?problem??($"{brush.Count} sites   ·   "+(eraseDistrict?"Remove district rules":"Apply district rules")):subdivision.Count>0&&!FollowRoad?problem??PlotSummary():FreeLot?ShapeHint():FollowRoad||singleBend?FrontHint():SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
                     if(tool==1 && problem==null && brush.Count>0){
@@ -624,7 +625,11 @@ namespace Haven
             if(interactive&&LotTab(R(x+174,y+10,71,30),supplyTab?"Groups":"Supply",supplyTab))supplyTab=!supplyTab;
             if(LotTab(R(x+245,y+10,97,30),"City stats")){Open(Panel.Census);return;}
             if(interactive&&supplyTab){SupplyComparison(x,y,sim.Pipeline);return;}
-            Txt(R(x+16,y+43,182,22),"Citywide",12,Muted,true);
+            var groups=s.Groups;
+            var summary=R(x+16,y+43,193,22);
+            Txt(summary,groups.Count==0?"Citywide":$"{groups.Count:N0} groups  ·  Spend {groups.Spending}%",12,Muted,true);
+            if(groups.Count>0 && summary.Contains(mouseUI))
+                tip=$"Opening budgets   ·   {groups.People:N0} residents   ·   Low {groups.Residents.x:N0}   /   Middle {groups.Residents.y:N0}   /   High {groups.Residents.z:N0}   ·   100% is normal spending";
             Txt(R(x+181,y+43,84,22),"Demand",12,Muted,true,2);
             Txt(R(x+263,y+43,79,22),"Daily Δ",12,Muted,true,2);
             var now=s.Demand;var was=sim.PreviousDemand;var pipeline=sim.Pipeline;int segment=0;

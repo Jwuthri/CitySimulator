@@ -17,7 +17,7 @@ namespace Haven
     public partial struct Citizen
     {
         // Home remains the legal lease, family and employment lookup key.
-        internal int lodging,evacuatingUntil;
+        internal int lodging,evacuatingUntil,rescueUntil;
         public int Overnight=>lodging==0?Home:lodging-1;
     }
     public sealed partial class CitySim
@@ -47,7 +47,7 @@ namespace Haven
         // During that evacuation reservations can only take beds away. Scan
         // the city once, then recheck each vacancy before promising it.
         readonly List<(int distance,int order,int id)> lodgingOptions=new();
-        int FindLodging(int home){
+        int FindLodging(int home,bool rechecking=false){
             lodgingOptions.Clear();
             int refuge=-1,distance=int.MaxValue;
             for(int i=0;i<BuildingCount;i++){
@@ -58,7 +58,10 @@ namespace Haven
                 if(t.group!=Tiles[home].group)d+=size*2;
                 if(t.kind==Kind.School||t.kind==Kind.Park){
                     if(d<distance){refuge=id;distance=d;}
-                }else if(t.kind==Kind.Homes&&LodgingAvailable(id,1,out _))
+                // During a recheck a later household can release its host.
+                // Keep those addresses in rank order too. PlaceFamily always
+                // checks live availability immediately before reserving.
+                }else if(t.kind==Kind.Homes&&(rechecking&&t.condition.guestBeds>0||LodgingAvailable(id,1,out _)))
                     lodgingOptions.Add((d,i,id));
             }
             lodgingOptions.Sort();
@@ -99,6 +102,7 @@ namespace Haven
             if(prior==null||prior.Length==0)return;
             var next=new List<Evacuation>(prior.Length);
             int people=0,sheltered=0,back=0,address=-1;
+            int rankedHome=-1,refuge=-1;
             foreach(var previous in prior){
                 var s=previous;
                 var q=Property(s.home);
@@ -123,7 +127,13 @@ namespace Haven
                 if(!s.shelter&&LodgingAvailable(s.host,s.members,out int beds)){
                     s.beds=beds;ReserveBeds(s.host,beds);
                 }else if(!s.shelter||morning||s.host<0||Tiles[s.host].kind==Kind.Empty||
-                    Tiles[s.host].kind!=Kind.Road&&(!Tiles[s.host].power||!Tiles[s.host].water))PlaceFamily(ref s,FindLodging(s.home));
+                    Tiles[s.host].kind!=Kind.Road&&(!Tiles[s.host].power||!Tiles[s.host].water)){
+                    if(rankedHome!=s.home){
+                        refuge=FindLodging(s.home,true);
+                        rankedHome=s.home;
+                    }
+                    PlaceFamily(ref s,refuge);
+                }
                 if(s.host<0)s.host=s.home;
                 if(s.shelter)sheltered+=s.members;
                 for(int i=0;i<h.Members;i++){
@@ -131,6 +141,9 @@ namespace Haven
                     var c=residents[index];
                     c.lodging=s.host+1;
                     c.evacuatingUntil=State.Day==s.day?s.minute+12:0;
+                    var rescue=State.civic.rescue;
+                    if(rescue.Today(State.Day)&&State.civic.engine>=0&&rescue.resident==c.Id)
+                        c.rescueUntil=rescue.arrival>0?rescue.arrival*60+FireRescue.ReachGround:Visit.Pending;
                     residents[index]=c;
                     if(c.Id==State.civic.tracked&&(previous.host!=s.host||State.Day==s.day&&morning))
                         CivicLife.Add(ref State.civic.album,State.Day,c.Name+" found temporary lodging",s.shelter?"Municipal shelter":"A vacant home",s.host);
@@ -171,7 +184,9 @@ namespace Haven
                 var along=new UnityEngine.Vector3(outwards.z,0,-outwards.x);
                 for(int j=0;j<s.members&&SpaceForPerson;j++){
                     int slot=s.slot+j;
+                    var rescue=sim.State.civic.rescue;
                     if(!sim.TryResident(s.home,slot,out var c)||onScreen.Contains(c.Id)||c.Destination(hour)!=s.host||
+                        rescue.Today(sim.State.Day)&&rescue.resident==c.Id&&(rescue.arrival>0||sim.State.civic.engine>=0)||
                         c.RegionalJob!=0||StreetTrip(ref c,hour,out _,out _,out _,out _))continue;
                     float t=UnityEngine.Mathf.Clamp01(((leaving?elapsed:elapsed-12)-j*.22f)/2.4f);
                     float offset=(slot%2==0?-1:1)*(1.1f+.95f*((slot/2)%6));

@@ -33,6 +33,7 @@ namespace Haven
         {
             if (panel != Panel.Projects) OpenProjects();
             revisionId=-1;
+            choiceLot=-1;
             watchLot = id;
             showWaiting = Catalog.ForSale(tiles[id]);
             if (!focusSite) return;
@@ -136,7 +137,20 @@ namespace Haven
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);
             x+=22;y+=76;
-            if (watchLot>=0){ProjectDetail(x,y);return;}
+            if (watchLot>=0){
+                int id=watchLot;
+                if(Catalog.ForSale(tiles[id])){
+                    if(Button(R(x+132,y-61,135,34),choiceLot==id?"‹  Progress":"Compare uses"))choiceLot=choiceLot==id?-1:id;
+                    if(choiceLot==id){
+                        ParcelBook.For(tiles).sites.TryGetValue(id,out var shape);
+                        Txt(R(x,y,303,32),ProjectName(tiles[id])+"   ·   "+Location(id),16,White,true);
+                        CompareUses(x,y+45,id,tiles[id],shape,false);
+                        Txt(R(x,y+326,305,26),"Choose a use to review the change.",14,Pearl);
+                        return;
+                    }
+                }
+                ProjectDetail(x,y);return;
+            }
 
             if(Button(R(x,y,149,35),$"Building  {building.Count:N0}",!showWaiting)){showWaiting=false;projectPage=0;}
             if(Button(R(x+158,y,149,35),$"Waiting  {waiting.Count:N0}",showWaiting)){showWaiting=true;projectPage=0;}

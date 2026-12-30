@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/Build/Midnight"
+case "${1:-all}" in year|saves|phase21) out="$PWD/Build/Phase21" ;; esac
 mkdir -p "$out/Paris"
 codesign --verify Build/Fusion-Master/Tidehaven.app
 
@@ -16,7 +17,7 @@ measure() {
         return 1
     fi
     [[ $status == 0 ]] || return "$status"
-    grep -E '^Night (summary|verified|daylight)|^Paris perf|^Calendar ' "$log"
+    grep -E '^Night (summary|verified|daylight)|^Paris perf|^Calendar |^Scale (auto|manual|reload|saves)' "$log"
     grep -q "^$done_line" "$log"
 }
 run_city() {
@@ -31,10 +32,19 @@ run_paris() {
     [[ $(grep -c '^Paris perf scene=' "$out/Paris/perf.log") == 7 ]]
 }
 case "${1:-all}" in
+    phase21)
+        run_city year 365 -throughDay
+        run_city saves 3 -throughDay -scaleSaves
+        grep -q '^Scale saves passed' "$out/saves-3.log"
+        measure calendar 'Calendar finished' -havenDense -havenCalendar
+        run_paris ;;
+    year) run_city year 365 -throughDay ;;
+    saves) run_city saves 3 -throughDay -scaleSaves
+        grep -q '^Scale saves passed' "$out/saves-3.log" ;;
     all) run_city city "${2:-120}" -throughDay; run_paris ;;
     city) run_city city "${2:-120}" -throughDay ;;
     nights) run_city nights "${2:-35}" ;;
     calendar) measure calendar 'Calendar finished' -havenDense -havenCalendar ;;
     paris) run_paris ;;
-    *) echo "Usage: $0 [all|city|nights|calendar|paris] [days]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [all|city|nights|calendar|paris|year|saves|phase21] [days]" >&2; exit 2 ;;
 esac

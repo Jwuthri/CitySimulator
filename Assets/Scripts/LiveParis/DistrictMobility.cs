@@ -8,10 +8,11 @@ namespace Haven
     internal sealed partial class DistrictLife
     {
         sealed class Block {
-            internal float parking,charge,cabs,delivery,twoWheel,retail,visits,meter,toll,commute;
+            internal float parking,charge,cabs,delivery,twoWheel,retail,visits,meter,toll,commute,orders;
             internal Vector3 taxi;
         }
         readonly Block[] blocks=new Block[16384];
+        internal bool Orders(Vector3 p)=>blocks[Cell(p)].orders>.1f;
         internal float Foot(Vector3 p)=>blocks[Cell(p)].visits;
         internal float Capacity(int e){
             ref var s=ref graph.spans[e>>1];
@@ -22,7 +23,7 @@ namespace Haven
             var p=graph.Origin(e);
             var b=blocks[Cell(p)];
             float state=State(e) switch {1=>.8f,3=>1.28f,4=>1.65f,5=>2,6=>0,_=>1};
-            return state*Clamp(1+.34f*b.visits+.12f*b.parking+.14f*b.cabs+b.toll,.6f,2.4f);
+            return state*(holiday?.78f:1)*Clamp(1+.34f*b.visits+.12f*b.parking+.14f*b.cabs+b.toll,.6f,2.4f);
         }
         static void Spread(Vector3 p,int radius,Action<int,float> put){
             int n=Cell(p),u=n%128,v=n/128;
@@ -57,11 +58,12 @@ namespace Haven
             int weekday=((int)t.DayOfWeek+6)%7;
             int h=t.Hour;
             slot=weekday*48+h*2+t.Minute/30;
-            morning=weekday<5&&h>=6&&h<=10;evening=weekday<5&&h>=16&&h<=20;
+            Calendar(t);
+            morning=!holiday&&!holiday&&weekday<5&&h>=6&&h<=10;evening=!holiday&&weekday<5&&h>=16&&h<=20;
             day=h>=8&&h<19;
             open=0;revision++;
             for(int i=0;i<blocks.Length;i++){
-                var b=blocks[i];b.retail=b.toll=0;
+                var b=blocks[i];b.orders=b.retail=b.toll=0;
                 if(city==7){b.cabs=0;b.taxi=Vector3.zero;}
                 var p=new Vector3(i%128*64+24,0,i/128*64+24);
                 float residents=Clamp01(atlas.People(p)/27000f);
@@ -69,6 +71,7 @@ namespace Haven
                 b.commute=morning?work-residents:evening?residents-work:0;
                 b.visits=day&&weekday<5?.68f*work:.22f*residents;
             }
+            Activity(t);
             foreach(var shop in hours)if((shop.mask[slot>>3]&(1<<(slot&7)))!=0){
                 open++;
                 Spread(shop.p,2,(i,w)=>blocks[i].retail+=.075f*w);
@@ -94,11 +97,11 @@ namespace Haven
         internal int Fleet(Vector3 p,int id,out bool scooter){
             var b=blocks[Cell(p)];
             float v=Geo.Hash((uint)id+81)%10000*.0001f;
-            scooter=v<.012f+.078f*Clamp01(b.twoWheel);
+            scooter=v<.012f+.09f*Clamp01(b.orders)+.078f*Clamp01(b.twoWheel);
             if(scooter)return 0;
             if((v-=(city==7?.058f:.032f)+.19f*Clamp01(b.cabs))<0)return 4;
             if((v-=.028f+.12f*Clamp01(b.charge))<0)return 5;
-            if(day&&(v-=.045f+.06f*Clamp01(b.delivery))<0)return 6;
+            if(day&&(v-=.045f+.06f*Clamp01(b.delivery+b.orders))<0)return 6;
             if(v<.04f+(day?.08f:0)+.08f*Clamp01(b.retail))return 7;
             return StreetVehicles.PrivateModel(id);
         }
@@ -107,7 +110,7 @@ namespace Haven
             var b=blocks[Cell(p+dir*155)];
             float preference=.55f*b.commute+.08f*Min(2,b.parking);
             if(model==4)preference+=1.2f*Vector3.Dot(dir,blocks[Cell(p)].taxi.normalized);
-            if(model>=6)preference+=.3f*Min(2,b.retail+b.delivery);
+            if(model>=6)preference+=.3f*Min(2,b.retail+b.delivery+b.orders);
             return preference;
         }
         internal readonly List<Matrix4x4> parked=new();
@@ -124,6 +127,7 @@ namespace Haven
                     uint key=Geo.Hash((uint)(e*83+j));
                     if(Geo.Hash(key+(uint)(slot/2))%1000>chance*1000)continue;
                     var p=graph.Origin(e)+dir*(6.5f+j*6)+MappedStreets.Right(dir)*(graph.side*(s.half-1));
+                    if(NoParking(k,p))continue;
                     p.y=s.y+.01f;
                     parked.Add(Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one));
                 }

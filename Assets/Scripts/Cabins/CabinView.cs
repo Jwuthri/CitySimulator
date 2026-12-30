@@ -56,7 +56,7 @@ namespace Haven
         // Borrow the same two LODs and joint palette as street rendering.
         // The property block belongs to this studio, never to the shared material.
         void ResidentModel(MeshRenderer render,MeshFilter filter,int style,int id,Vector4 motion,bool near){
-            var model=peopleLibrary[8+style];
+            var model=peopleLibrary.Citizen(style,id);
             var mesh=near?model.near:model.far;
             if(filter.sharedMesh!=mesh)filter.sharedMesh=mesh;
             if(render.sharedMaterial!=model.material)render.sharedMaterial=model.material;

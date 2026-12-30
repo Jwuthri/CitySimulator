@@ -72,7 +72,7 @@ namespace Haven
                 var c=occupants[index];
                 Rect r=R(x,y+58*k,306,53);
                 ListRow(r);
-                Portrait(x+6,r.y+5,43,StreetActor.Look(c));
+                Portrait(x+6,r.y+5,43,StreetActor.Look(c),c.Id);
                 Txt(R(x+59,r.y+4,181,23),c.Name,15,White,true);
                 Txt(R(x+59,r.y+26,183,23),c.Age+"   ·   "+ActivityAt(c),12,Muted);
                 Txt(R(x+238,r.y,57,53),c.Happiness+"%",15,MoodColor(c.Happiness),true,2);
@@ -189,7 +189,7 @@ namespace Haven
                 if(Button(R(x,y+373,306,34),"Operations & history   ›"))OpenReports();
             }else if(chart.Id!=0){
                 var v=chart.Visit;
-                Portrait(x,y,44,StreetActor.Look(chart));
+                Portrait(x,y,44,StreetActor.Look(chart),chart.Id);
                 Txt(R(x+56,y,245,23),chart.Name,17,White,true);
                 Txt(R(x+56,y+23,245,22),v.Service+"  ·  "+v.Priority+"  ·  "+v.Status(now),13,v.Emergency?Rose:Mint,true);
                 int loss=v.Loss(now);
@@ -204,7 +204,9 @@ namespace Haven
                 LineItem(322,v.Specialist?"Specialist":"Clinician",v.Provider==0?"Pending":Haven.Names.FullName(v.Provider),Muted);
                 LineItem(351,v.Emergency?"Mortality risk":"Care benefit",v.Emergency?v.Risk(chart.Health,now)+"%":"+"+v.Benefit+" on discharge",v.Emergency?Rose:Mint);
                 if(Button(R(x,y+385,147,32),"‹  Patients"))chartId=0;
-                if(PrimaryButton(R(x+155,y+385,151,32),"Profile")){
+                if(v.Emergency&&now>=v.Dispatch&&now<v.Arrival&&!RealRegion.Active){
+                    if(PrimaryButton(R(x+155,y+385,151,32),"Ambulance"))FollowAmbulance(chart);
+                }else if(PrimaryButton(R(x+155,y+385,151,32),"Profile")){
                     for(int slot=0;sim.TryResident(chart.Home,slot,out var person);slot++)
                         if(person.Id==chart.Id){ShowPerson(chart.Home,slot);return;}
                 }

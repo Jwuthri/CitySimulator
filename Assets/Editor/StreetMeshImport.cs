@@ -2,8 +2,9 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
+using static UnityEngine.Mathf;
 
-[ScriptedImporter(13,"citymesh")]
+[ScriptedImporter(15,"citymesh")]
 public sealed class StreetMeshImport : ScriptedImporter
 {
     public override void OnImportAsset(AssetImportContext context){
@@ -26,16 +27,42 @@ public sealed class StreetMeshImport : ScriptedImporter
                 mesh.RecalculateTangents();
                 mesh.Optimize();
             }
+            if(model>=85&&model<=88){
+                var layout=model switch{
+                    85=>new Vector4(-.575f,.689f,.234f,.234f),
+                    86=>new Vector4(-.677f,.7f,.315f,.31f),
+                    87=>new Vector4(-1.26f,1.22f,.454f,.455f),
+                    _=>new Vector4(-.808f,.827f,.275f,.255f)
+                };
+                var tags=new System.Collections.Generic.List<Vector4>();
+                foreach(var point in mesh.vertices){
+                    bool front=point.z>0;
+                    float hub=front?layout.y:layout.x,r=front?layout.w:layout.z;
+                    float x=Abs(point.x);
+                    bool rim=(model==87?x>.69f:x<.083f)&&
+                        new Vector2(point.y-r,point.z-hub).sqrMagnitude<r*r*1.005f;
+                    tags.Add(rim?new Vector4(r,hub,-1,0):new Vector4(0,0,-1,
+                        point.y>.44f&&point.y<1.22f&&Abs(point.z)>mesh.bounds.extents.z*.91f?Sign(point.z):0));
+                }
+                mesh.SetUVs(1,tags);
+            }
             var bounds=mesh.bounds;
-            if(model is >=8 and <16){
+            if(model is >=8 and <16 or >=37 and <=84){
                 if(rig==null){
-                    rig=new ResidentRig(model,p,bounds.max.y);
+                    // The additional scans have neutral stances. Keep the pocket,
+                    // handbag and crossed-foot fits specific to their original scans.
+                    int fit=model<37?model:model switch{
+                        51 or 75 or 77 or 78 or 79 or 83 or 84=>12,
+                        44 or 52 or 60 or 68 or 76=>15,
+                        _=>8
+                    };
+                    rig=new ResidentRig(fit,p,bounds.max.y,model);
                     context.AddObjectToAsset("Skeleton",rig.Bake());
                 }
                 rig.Bind(mesh);
                 bounds.Expand(new Vector3(.14f,.1f,.85f));
                 mesh.bounds=bounds;
-                if(lod==0)ResidentWardrobe.Bind(mesh,model-8);
+                if(lod==0)ResidentWardrobe.Bind(mesh,model<16?model-8:(model-37)%8,model>=37);
             }
             context.AddObjectToAsset(name,mesh);
             if(lod==0)context.SetMainObject(mesh);

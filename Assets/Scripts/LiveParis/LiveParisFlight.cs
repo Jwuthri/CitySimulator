@@ -71,6 +71,8 @@ namespace Haven
             check(atlas!=null&&atlas.trees>1000&&atlas.facades.Count>50,"satellite and building data");
             var district=atlas.life;
             check(district!=null&&district.matched>500&&district.Businesses>50&&district.sites>200,"district survey");
+            check(!district.legacy&&district.materials>0&&district.localRows>0&&district.Count(23)>0&&district.Count(3)>0,"street activity");
+            check(district.Count(1)>0&&district.Count(12)>0&&district.Count(6)>0,"cafes, crossings and stations");
             check(district.limitCount>0&&district.Restrictions>0&&district.Signals>0,"road controls");
             check(s.place.id==9?atlas.models.Count>100:district.samples.Count>0,"local observations");
             Debug.Log($"District QA · {s.place.name} · {district.matched} road matches · {district.limitCount} signed limits · {district.Signals} signals · {district.open}/{district.Businesses} open · {district.sites} features · {district.construction.Count} works · {district.samples.Count} profiles · {atlas.models.Count} PLATEAU");
@@ -150,6 +152,18 @@ namespace Haven
             Debug.Log($"City pulse {s.place.name} · air {s.pulse.air?.value} · level {s.pulse.water?.value} · events {s.pulse.shows.Count} · transit logs {s.history.Log("service").Count}");
             string weather=s.weather.current?.station??"gap";
             int visible=s.walks.visible;
+            var cafe=district.Visit(s.Paris?31:1,district.Count(s.Paris?31:1)/2);
+            check(cafe!=null,"terrace matched");
+            if(cafe!=null){
+                StreetLook(district,cafe);
+                s.conditions=true;s.pulse.district=streetInfo=true;
+                yield return LiveShot("cafe"+s.place.id);
+                var street=s.pulse.street;
+                Debug.Log($"Street QA · {s.place.name} · {district.localRows} local rows · {district.materials} surfaces · {street.tables} tables · {street.flock} birds · {street.vehicles} services · solar {s.pulse.solar?.direct}");
+                check(street.tables>0&&street.flock>0,"street rendering");
+                check(s.pulse.solar==null||s.pulse.solar.at<=data.ViewNow,"solar replay");
+                s.conditions=s.pulse.district=streetInfo=false;
+            }
             h.Seek(data.now-.01,data.now);
             s.tab=6;s.velib.showDocks=true;LiveMap(true);
             yield return LiveShot("recorded"+s.place.id);
@@ -181,12 +195,17 @@ namespace Haven
                 for(int i=0;i<n;i++){
                     if(s.testRailTime.HasValue)s.testRailTime=rush.AddSeconds(Now()-preview);
                     if(pan){
+                        MidnightProbe.Begin();
                         float a=(i+1)*Mathf.PI*2/n;
                         LiveLook(center+new Vector3(Mathf.Sin(a)*710,0,Mathf.Sin(2*a)*320),
                             690+350*Mathf.Cos(a),15+32*Mathf.Sin(a),41);
                     }
                     yield return null;
                     double now=Now(),ms=(now-prior)*1000;prior=now;
+                    if(pan){
+                        MidnightProbe.Mark("present");string parts=MidnightProbe.End();
+                        if(ms>30)Debug.Log($"Paris pan frame={i} ms={ms:F1} distance={distance:F0}"+parts);
+                    }
                     frames[i]=ms;if(ms>=100)longFrames++;
                     people=Math.Max(people,s.walks.visible);cars=Math.Max(cars,s.traffic.CarCount);
                     if(s.Transit)runs=Math.Max(runs,s.transit.matches.Count);
@@ -254,6 +273,34 @@ namespace Haven
                 ExitLiveParis();
                 Check(city==s.previous.city&&tiles==s.previous.tiles&&destination==null,"restore game");
                 Debug.Log("Place QA finished");Application.Quit();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-streetLifeQA")>=0){
+                yield return null;
+                var d=s.pulse.atlas.life;
+                s.history.Seek(data.now-(data.local.TimeOfDay.TotalSeconds+43200)%86400,data.now);
+                yield return null;yield return null;
+                LiveHome();s.tab=0;s.conditions=true;s.pulse.district=true;
+                yield return null;
+                hudTestClick=new Vector2(252,552);yield return null;yield return null;
+                Check(streetInfo,"street detail button");
+                for(int j=0;j<3;j++){
+                    hudTestClick=new Vector2(70+105*j,560);
+                    yield return null;yield return null;
+                    yield return LiveShot("visit"+s.place.id+"-"+j);
+                    Check(Mathf.Abs(distance-(j==0?17:j==1?25:92))<.1f&&!s.map,"street visit "+j);
+                    if(j==0){
+                        Check(s.pulse.street.tables>0,"noon terrace");
+                        Check(Mathf.Abs(cam.WorldToViewportPoint(focus).y-.5f)<.035f,"terrace framing");
+                    }
+                }
+                d.Update(new DateTimeOffset(2026,1,1,8,15,0,data.local.Offset),s.pulse.atlas);
+                Check(!d.schoolDay&&d.holiday&&d.schoolRush==0,"holiday closure");
+                d.Update(new DateTimeOffset(2026,9,15,s.place.id==11?7:8,25,0,data.local.Offset),s.pulse.atlas);
+                Check(d.schoolDay&&d.schoolRush>.7f,"school peak");
+                if(s.place.id==6)Check(d.collection>0,"SF sweeping schedule");
+                ExitLiveParis();
+                Debug.Log("Street visits passed · "+s.place.name);
+                Application.Quit();yield break;
             }
             if(s.Paris&&Array.IndexOf(Environment.GetCommandLineArgs(),"-parisPerf")>=0){
                 yield return ParisPerformance(s);yield break;

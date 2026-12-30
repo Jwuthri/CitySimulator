@@ -68,7 +68,17 @@ namespace Haven
                 yield return photo(o.Shopping?"ShopWalk":"ParkWalk");
                 localTime=(o.Start+.15f)/60;
                 yield return null;yield return null;
-                Test(guest.Destination(localTime)==o.Lot&&personId==guest.Id&&panel==Panel.Person,"at venue");
+                // A visit on a terrace or in a park can remain in street view.
+                // Check the actual activity and lot before returning to the daily plan.
+                if(panel==Panel.Street){
+                    Debug.Log($"QA active visit {subject.Id} at {subject.VisitLot} doing {subject.Activity}");
+                    Test(following&&subjectVisible&&subject.Id==guest.Id&&subject.VisitLot==o.Lot&&
+                        subject.Tile==o.Lot&&(subject.Activity!=StreetActivity.None||!o.Shopping&&subject.Outing&&tiles[o.Lot].garden!=0),
+                        "followed visitor on site");
+                    Open(Panel.Person);
+                }
+                Test(guest.Destination(localTime)==o.Lot&&!guest.OutingTrip(localTime,out _,out _,out _)&&
+                    personId==guest.Id&&panel==Panel.Person,$"at venue {o.Lot} actual {guest.Destination(localTime)} {personId} {panel}");
                 if(o.Shopping&&tourPlan!=null){
                     Test(tourPlan.Lot==o.Lot&&tourOwner==guest.Id,"retail entrance");
                     CompleteIndoor();yield return null;yield return null;

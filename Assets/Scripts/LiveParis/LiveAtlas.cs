@@ -43,6 +43,7 @@ namespace Haven
             if(map.world==9){
                 if(File.Exists(Path.Combine(local,"Chiyoda.bin")))LoadTokyo(local);
                 if(tokyo==null)LoadTokyo(folder);
+                LoadTokyo(File.Exists(Path.Combine(local,"TokyoWards.bin"))?local:folder,"TokyoWards.bin");
             }
             int n=input.ReadInt32();
             if(n<1||n>300000)throw new InvalidDataException("Bad canopy size");
@@ -84,11 +85,15 @@ namespace Haven
                     if(best<1)facades.Add(f,match);
                 }
             }
+            tokyo=null;
         }
     }
     public static partial class MappedArt
     {
-        internal static void Canopy(Geo g,RealRegion map,int chunk,int lod){
+        internal static void Canopy(Geo g,RealRegion map,int chunk,int level){
+            // The district streamer reserves zero for an unloaded chunk. MappedArt
+            // instead uses zero for close detail. Keep distant foliage culled.
+            int lod=level==1?Close:level==2?Mid:level;
             map.atlas?.life?.DrawProps(g,chunk,lod);
             var crowns=map.atlas?.crowns[chunk];
             if(crowns==null||lod>2)return;
@@ -97,7 +102,7 @@ namespace Haven
             foreach(var point in crowns){
                 Vector3 p=new(point.x,.08f,point.z);
                 if(map.unionSquare && InUnionSquare(p))continue;
-                if(!site.Free(p)||site.InBuilding(p,map,chunk))continue;
+                if(map.atlas.life?.HasTree(p)==true||!site.Free(p)||site.InBuilding(p,map,chunk))continue;
                 uint seed=Geo.Hash((uint)((p.x+8)*8192+p.z+8));
                 Tree(g,p,point.y,seed,lod);
             }

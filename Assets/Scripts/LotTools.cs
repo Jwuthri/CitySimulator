@@ -182,6 +182,8 @@ namespace Haven
         readonly List<CurveParcel> removePreview=new();
         void ClearSite(int cell){
             int id=Footprint.Owner(tiles,cell);
+            if(tiles[id].loadingMate!=0){problem="Restore curb parking first";return;}
+            if(tiles[id].spanRoot!=0){problem="Remove the raised span first";return;}
             if(tiles[id].district.historic){problem="Remove historic protection first";return;}
             if(!clearing.Add(id))return;
             if(tiles[id].parcel.Active){

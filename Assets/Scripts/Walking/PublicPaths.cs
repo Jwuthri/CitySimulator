@@ -155,7 +155,10 @@ namespace Haven
                 if(backwards)(a,b)=(b,a);
                 float approach=Vector3.Distance(start,a),departure=Vector3.Distance(end,b);
                 float total=approach+link.length+departure;
-                if(Max(approach,departure)>64||total>best+.25f||!Free(start,a)||!Free(b,end))continue;
+                // An exact endpoint already passed the promenade survey. There
+                // is no approach segment to test against a nearby parcel.
+                if(Max(approach,departure)>64||total>best+.25f||
+                    approach>.001f&&!Free(start,a)||departure>.001f&&!Free(b,end))continue;
                 bool legal=true;
                 for(int i=1;i<link.trace.Length;i++)if(publicPaths.Crosses(link.trace[i-1],link.trace[i])){legal=false;break;}
                 if(!legal)continue;

@@ -37,10 +37,18 @@ namespace Haven
         public bool Fatal(int id,int health,int day) =>
             math.hash(new uint2((uint)id,(uint)(day*1440+Call)))%100 < Risk(health,1440);
         public const int PickupMinutes=6;
+        public int LeaveScene=>Arrival-Travel;
+        public int AtScene=>LeaveScene-PickupMinutes;
+        // The last minute of transport covers wheeling the patient from the
+        // ambulance bay to admissions. The triage clock starts at Arrival.
+        public int AtBay=>Arrival-1;
+        internal bool Parked(float minute)=>Emergency&&Unit>0&&minute>=AtScene&&minute<Arrival&&
+            (minute<LeaveScene||minute>=AtBay);
         public int ResponseMinutes => math.max(1,Arrival-Travel-PickupMinutes-Dispatch);
         public string Status(int now) => now<Call?"Expected":Emergency&&Travel==0?"No road route":
             now<Dispatch?"Awaiting unit":
-            now<Arrival-Travel?"Responding":now<Arrival?"En route":now<Start?"Waiting":
+            Emergency&&now<AtScene?"Responding":Emergency&&now<LeaveScene?"At scene":
+            Emergency&&now>=AtBay&&now<Arrival?"Hospital handoff":now<Arrival?"En route":now<Start?"Waiting":
             now<Finish?"In treatment":now<Leave?"Recovering":"Discharged";
 
         public void Roll()

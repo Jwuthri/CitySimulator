@@ -14,7 +14,8 @@ namespace Haven {
         public BlockBudget budget;
         public CashBasis basis;
         public DeferredTitle[] deferred;
-        public int parentBlock;
+        public int parentBlock,paidFrontage;
+        public bool replacement;
         public BlockFamilies families;
         public ListingChange[] changes;
         public int day,cost,opening,forecast,number;
@@ -22,6 +23,9 @@ namespace Haven {
         public long operating,interest,landSales,tax;
         public bool tracked;
         public Kind kind;
+        public Kind[] uses;
+        public Kind Use(int index)=>uses!=null&&(uint)index<uses.Length?uses[index]:kind;
+        public bool HasHomes=>kind==Kind.Homes||uses!=null&&Array.IndexOf(uses,Kind.Homes)>=0;
         public int[] lots,fees;
         public Permit[] expected;
         public int[] saleDays;
@@ -50,7 +54,7 @@ namespace Haven {
                 for(int k=0;k<r.lots.Length;k++){
                     int id=r.lots[k];if((uint)id>=Tiles.Length)continue;
                     var t=Tiles[id];
-                    if(t.kind!=r.kind||t.lotParent!=0||r.fees[k]==-1){
+                    if(t.kind!=r.Use(k)||t.lotParent!=0||r.fees[k]==-1){
                         reading.missing++;
                         if(r.fees[k]!=-1){
                             if(!changed)r.fees=(int[])r.fees.Clone();
@@ -90,7 +94,7 @@ namespace Haven {
                 }
                 if(updates!=null)r.changes=updates.ToArray();
                 r.now=reading;
-                if(day%30==0&&r.kind==Kind.Homes)r.families=ReadFamilies(r,day);
+                if(day%30==0&&r.HasHomes)r.families=ReadFamilies(r,day);
                 if(age==30)r.month=reading;
                 if(age==90)r.quarter=reading;
             }
@@ -130,6 +134,18 @@ namespace Haven {
                 }
             }
             wallet.rows=rows;
+            // The change fee belongs to the original order. Follow new titles
+            // separately, without a second land recovery or upfront charge.
+            if(!undo&&edit.retired!=null&&edit.saleNumber==0&&edit.block>0&&
+                (edit.divided>=0||edit.ids.Exists(id=>removed.Contains(id)&&Catalog.ForSale(tiles[id])))){
+                var next=new Edit{ids=edit.ids};
+                TrackBlock(next);
+                if(next.saleNumber!=0){
+                    edit.saleNumber=next.saleNumber;
+                    wallet.rows[0].parentBlock=edit.block;
+                    wallet.rows[0].replacement=true;
+                }
+            }
         }
         void TrackBlock(Edit edit,bool proposal=false){
             var ids=edit.ids.FindAll(id=>Zoned(tiles[id].kind)&&tiles[id].lotParent==0&&tiles[id].level==0);
@@ -138,6 +154,8 @@ namespace Haven {
                 tracked=true,operating=wallet.paidOperations,interest=wallet.paidInterest,tax=wallet.accruedTax,
                 debt=wallet.Debt,reserve=wallet.Reserve,landSales=wallet.landProceeds,
                 number=++wallet.rowNumber,lots=ids.ToArray(),fees=new int[ids.Count]};
+            Kind first=r.kind;
+            if(ids.Exists(id=>tiles[id].kind!=first))r.uses=ids.ConvertAll(id=>tiles[id].kind).ToArray();
             r.changes=new ListingChange[ids.Count];r.expected=new Permit[ids.Count];r.saleDays=new int[ids.Count];
             r.construction=wallet.editSpend+edit.price;
             var order=new System.Collections.Generic.List<int>();
@@ -159,7 +177,11 @@ namespace Haven {
                 if(r.fees[i]==0)r.fees[i]=-2; // Pending sale with no recovery
             }
             if(proposal){
-                r.parentBlock=resumedFrom;r.deferred=DeferredLots();
+                r.parentBlock=resumedFrom;
+                if(frontageEdit!=null&&frontageEdit==RecentFrontage()){
+                    r.paidFrontage=frontageEdit.price;frontageEdit.block=r.number;
+                }
+                r.deferred=DeferredLots();
                 var estimate=EstimateStage(works.active?4:stageChoice);
                 int basis=works.active?4:estimate.unavailable?0:stageChoice;
                 if(estimate.unavailable)estimate=EstimateStage(0);
@@ -174,6 +196,7 @@ namespace Haven {
         }
         void ReverseBlock(int number){
             if(number==0||wallet.rows==null)return;
+            foreach(var previous in history)if(previous.block==number&&!previous.common&&previous.street)previous.block=0;
             foreach(var row in wallet.rows)if(row.number==number){
                 wallet.landProceeds-=row.now.receipts;wallet.Money-=row.now.receipts;wallet.saleCash-=row.now.receipts;break;
             }
@@ -189,11 +212,12 @@ namespace Haven {
             if(Button(R(x+296,y,38,31),"‹")&&blockPage>0)blockPage--;
             if(Button(R(x+340,y,38,31),"›")&&blockPage+1<rows.Length)blockPage++;
             var r=rows[blockPage];int age=wallet.Day-r.day;
-            Txt(R(x,y,212,32),$"Block {r.number}  ·  {r.kind}  ·  Day {age}",15,White,true);
+            Txt(R(x,y,212,32),$"Block {r.number}  ·  {(r.uses==null?r.kind.ToString():"Mixed")}  ·  Day {age}",15,White,true);
             if(Button(R(x+215,y,75,31),"Street")){streetFocus=true;return;}
-            for(int tab=0;tab<3;tab++)
-                if(Button(R(x+tab*128,y+34,124,29),tab==0?"Sales":tab==1?"Ledger":"Households",tab==accountTab))accountTab=tab;
+            for(int tab=0;tab<4;tab++)
+                if(Button(R(x+tab*96,y+34,93,29),tab==0?"Sales":tab==1?"Ledger":tab==3?"All stages":"People",tab==accountTab))accountTab=tab;
             if(HasStage(r)&&Button(R(x,y+448,380,35),"Review "+r.deferred.Length+" deferred lots  ›")){ResumeStage(r);return;}
+            if(accountTab==3){StreetTotals(x,y,r);return;}
             if(accountTab!=0){AccountPage(x,y,r);return;}
             Txt(R(x,y+64,380,24),$"{r.lots.Length} lots  ·  Forecast {r.starts} starts / {r.forecast} capacity  ·  {Money(r.cost)} paid",14,Pearl);
             Txt(R(x,y+90,380,23),"Day          Sold       Building       In use      People / jobs",13,Muted);
@@ -228,7 +252,7 @@ namespace Haven {
             if(Button(R(x,y+383,38,33),"‹"))blockTitle=(blockTitle+n-1)%n;
             if(Button(R(x+342,y+383,38,33),"›"))blockTitle=(blockTitle+1)%n;
             int k=blockTitle,id=r.lots[k];
-            bool pending=(r.fees[k]>0||r.fees[k]==-2)&&(uint)id<tiles.Length&&tiles[id].kind==r.kind&&tiles[id].level==0;
+            bool pending=(r.fees[k]>0||r.fees[k]==-2)&&(uint)id<tiles.Length&&tiles[id].kind==r.Use(k)&&tiles[id].level==0;
             string then=r.expected==null||r.expected.Length!=n?"Forecast unavailable":
                 $"Expected {r.starts} starts · Lot {k+1}/{n} · "+(r.expected[k]==Permit.Both?"Power + water":r.expected[k].ToString());
             if(r.changes!=null&&r.changes.Length>0){

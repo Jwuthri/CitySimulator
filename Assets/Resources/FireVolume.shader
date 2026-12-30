@@ -12,7 +12,7 @@ SubShader {
   #include "UnityCG.cginc"
   UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
   sampler3D _Noise;
-  float4 _Fire, _Axis;
+  float4 _Fire, _Axis, _Water;
   float _Night;
   float3 _HarborSun;
   struct vary {float4 pos:SV_POSITION; float3 local:TEXCOORD0; float4 screen:TEXCOORD1;};
@@ -118,10 +118,26 @@ SubShader {
             float aura=exp2(-.64*dot(base,base)-.22*(h-1.55)*(h-1.55));
             emission+=float3(.14,.031,.003)*aura*heat;
         }
-        float density=soot+flame*1.92;
+        float steam=0.;
+        if(_Water.w>0.){
+            // Steam rolls out from the wet roof into the same turbulent updraft.
+            float rise=h-_Water.y;
+            float2 wet=q-_Water.xz+swirl.zy*.57+n.yz*.28;
+            float width=.97+.28*max(0.,rise);
+            float reach=length(wet)/width;
+            float impact=saturate(_Water.w*.81);
+            float cooled=impact*exp2(-.88*reach*reach-.23*rise*rise);
+            flame*=1.-cooled;
+            emission*=1.-cooled;
+            steam=impact*smoothstep(-.54,.7,rise)*(1.-smoothstep(1.1,6.8,rise));
+            steam*=smoothstep(-.32,.7,1.1-reach-.36*f-.23*swirl.x)*.68;
+            soot*=1.-saturate(steam*.78);
+        }
+        float3 vapor=lerp(float3(.61,.67,.74),float3(.92,.94,.95),light)*(1.-_Night*.58);
+        float density=soot+flame*1.92+steam;
         float absorb=exp2(-1.443*density*stepLen);
         float weight=density>.001?(1.-absorb)/density:stepLen;
-        rgb+=transmit*weight*(ash*soot+emission);
+        rgb+=transmit*weight*(ash*soot+emission+vapor*steam);
         transmit*=absorb;
     }
     rgb+=transmit*bounce*float3(1.,.32,.05);

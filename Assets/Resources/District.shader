@@ -205,7 +205,7 @@ SubShader {
             half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
             #ifdef URBAN_SURFACES
             half id=i.surface.z;
-            half roughness=id==10?.82h:(id==-1 || (id>=1 && id<=6))?surfaceRoughness(id,i.tint.rgb):0;
+            half roughness=id==10?.62h:(id==-1 || (id>=1 && id<=6))?surfaceRoughness(id,i.tint.rgb):0;
             color+=reflectedSun(i.wp,n,roughness,sun);
             #endif
             // Cool glazing picks up a moving sky band above the neighboring roofline.
@@ -334,6 +334,11 @@ SubShader {
                         half variant=frac((i.surface.z-7)*32*.618h+.14h);
                         half on=smoothstep(variant-.035h,variant+.035h,chance);
                         half intensity=lerp(.48h,.78h,frac(variant*3.19h));
+                        // Distant panes share a two-storey lighting zone. Keep
+                        // the same occupancy and opening-hour ceiling at every LOD.
+                        half groupMix=smoothstep(105.,245.,distance(i.wp,_WorldSpaceCameraPos.xyz));
+                        half zone=frac(dot(floor(float3(i.wp.x/9.,i.wp.y/6.6,i.wp.z/9.)),float3(.371,.613,.427)));
+                        on=lerp(on,smoothstep(zone-.12h,zone+.12h,chance),groupMix*.78h);
                         half2 edge=min(i.surface.xy,1-i.surface.xy);
                         half mask=smoothstep(.02h,.055h,min(edge.x,edge.y));
                         // Light the recessed room through the same glazing,
@@ -385,6 +390,8 @@ SubShader {
                 color=lerp(color,frost,snowCover*.78);
             }
             color=planningLot(coastalGrade(color),i.wp,i.owner);
+            if(i.wp.y<5.7 && _ShopCount>0)
+                color+=shopBounce(i.wp,n)*(.16+min(color,.48))*(1+.48*_CityWeather.z);
             return half4(haze(color,i.wp),1);
         }
         ENDCG

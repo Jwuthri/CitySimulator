@@ -176,7 +176,7 @@ namespace Haven
                     if(f<=0){person.enabled=false;continue;}
                     float z=Lerp(-1.1f,-3.3f-(k*13%18)*.24f,f);
                     x+=f*(((k*7)%11)-5)*.42f;
-                    var m=models[8+(i+id)%8];
+                    var m=models.Citizen((i+id)%8,id*131+i);
                     person.GetComponent<MeshFilter>().sharedMesh=m.near;
                     person.sharedMaterial=m.material;
                     person.transform.SetPositionAndRotation(site.transform.position+new Vector3(x,1.08f,z),

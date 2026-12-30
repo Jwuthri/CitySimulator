@@ -32,6 +32,12 @@ namespace Haven {
                     if(p.free&&p.ring.Length!=4)continue;
                     var l=p.Point(p.ring.Length-1);var r=p.Point(p.Last+1);
                     var dir=((l+r)-(p.Point(0)+p.Point(p.Last))).normalized;
+                    if(option==2&&p.free&&!p.RectangleShape){
+                        // The rear midpoint of a tapered property is off axis.
+                        // Project along the passage so the back row stays clear.
+                        var edge=p.Point(1)-p.Point(0);
+                        dir=Vector3.ProjectOnPlane(dir,edge).normalized;
+                    }
                     float dot=Vector3.Dot(normal,dir);
                     if(Abs(dot)<.65f)continue;
                     float curb=road.RoadWidth*.5f+(Curves.Curved(road)?.2f:0);
@@ -130,7 +136,7 @@ namespace Haven {
             int n=reviewSites.Count;
             PlannerSheet(R(x,y,328,foldBlock?70:545));
             x+=14;
-            Txt(R(x,y+6,251,25),$"{n} lots   ·   {Money(rowBill)}   ·   {likelyStarts} likely starts",16,TypeInk,true);
+            Txt(R(x,y+6,251,25),$"{n} lots   ·   {Money(rowBill+(works.active?orderQuote.price:0))}   ·   {likelyStarts} eligible now",16,TypeInk,true);
             Txt(R(x,y+32,266,25),$"Capacity {reviewCapacity}    ·    {reviewDoors} doors    ·    {Money(reviewUpkeep)}/mo",13,SecondaryInk);
             if(PlannerButton(R(x+252,y+13,48,35),foldBlock?"Open":"Hide"))foldBlock=!foldBlock;
             if(foldBlock)return true;
@@ -169,6 +175,7 @@ namespace Haven {
             }else if(blockTab==2)SupplySheet(x,y);
             else if(blockTab==5)LandSheet(x,y);
             else if(blockTab==6)StageSheet(x,y);
+            else if(blockTab==7)CompareUses(x,y,RowId(rowIndex),reviewTiles[rowIndex],reviewSites[rowIndex],true);
             else if(blockTab==4)WorksSheet(x,y);
             else CostSheet(x,y);
             if(rowError!=null&&blockTab!=4)Txt(R(x,y+364,300,24),rowError,13,ErrorInk);

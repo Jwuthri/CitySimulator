@@ -9,7 +9,8 @@ namespace Haven
     // so zero is always the unconnected network, even if the corner is a road.
     internal struct Site
     {
-        public int Openings;
+        public int Openings, FirstMarket;
+        public GroupMarket Groups;
         public int Group, DriveGroup, Front, Depth, Park, Clinic, School, Pollution, Coast, Retail;
         public int Parent, Trips, Flow, WorkDistance, Traffic;
         public int Rank, RouteBase, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
@@ -21,7 +22,11 @@ namespace Haven
     {
         public int Generation, Supply, PowerLoad, WaterLoad;
         public int Population, Shops, Offices, Industry;
+        // Preference-weighted retail, factory and office positions taking orders today.
+        // Permanent zoned capacity still drives planning and permits.
+        internal int3 trading;
         public ZoneDemand Demand;
+        public GroupMarket Groups;
         public int EmployerStart, EmployerCount;
         public int Jobs => Shops + Offices + Industry;
 
@@ -59,6 +64,7 @@ namespace Haven
         public void Execute()
         {
             UpdateNetworks();
+            PriceGroups();
             AllocateOpenings();
         }
 
@@ -91,8 +97,7 @@ namespace Haven
             {
                 int g = Districts[j];
                 Network net = rebuild ? default : Networks[g];
-                net.EmployerCount = 0;
-                if(!rebuild)net.Demand=net.Measure(Rates);
+                net.EmployerCount = 0;net.trading=default;
                 Networks[g] = net;
             }
             if (!rebuild) return;
@@ -120,8 +125,6 @@ namespace Haven
                 if(district.Generation>0 && district.Generation<district.PowerLoad ||
                     district.Supply>0 && district.Supply<district.WaterLoad)
                     Counters[6]|=RotatingOutages;
-                district.Demand=district.Measure(Rates);
-                Networks[id]=district;
             }
         }
 

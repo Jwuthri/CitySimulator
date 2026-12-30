@@ -25,15 +25,15 @@ namespace Haven
                 int i=k-1;
                 var d=sim.DeliveryAt(i);
                 k=report.Kind==Kind.Industry?d.NextFactory:d.NextShop;
-                if(d.Arrival<=minute || d.Departure>=first)continue;
+                if(d.Unload<=minute || d.Departure>=first)continue;
                 first=d.Departure;best=i;
             }
             return best;
         }
 
-        bool WatchFreight(int lot)
+        bool WatchFreight(int lot,int shipment=-1)
         {
-            int i=NextFreight(sim.Report(lot),localTime*60);
+            int i=shipment>=0?shipment:NextFreight(sim.Report(lot),localTime*60);
             if(i<0){Notify("No further shipments today");return false;}
             var d=sim.DeliveryAt(i);
             float minute=Max(localTime*60,d.Departure+.02f);
@@ -61,7 +61,7 @@ namespace Haven
         readonly Truck[] trucks=new Truck[TruckCount];
         int freightVersion=-1,freightCursor;
         float freightMinute=-1;
-        int freightSerial;
+
 
         void ResetFreight(float minute)
         {
@@ -86,10 +86,10 @@ namespace Haven
                 trip.meters.Add(trip.length);
             }
             if(trip.length<3)return null;
-            int key=-100000001-(freightSerial++&0x1fffffff);
+            int key=d.TruckId;
             var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=6,Network=-1,
                 FreightFrom=d.Factory,FreightTo=d.Shop,FreightCases=d.Cases,FreightArrival=d.Arrival};
-            float position=trip.length*InverseLerp(d.Departure,d.Arrival,minute);
+            float position=trip.length*InverseLerp(d.Departure,d.Unload,minute);
             trip.motion.Start(junctions,trip.points,trip.meters,a,position);
             trip.motion.Position(trip.points,trip.meters);
             truck.shipment=index;
@@ -154,8 +154,8 @@ namespace Haven
                 if(truck==null||truck.shipment<0)continue;
                 var d=sim.DeliveryAt(truck.shipment);
                 var trip=truck.trip;
-                float targetDistance=trip.length*InverseLerp(d.Departure,d.Arrival,minute);
-                float scheduled=trip.length/(60*(d.Arrival-d.Departure));
+                float targetDistance=trip.length*InverseLerp(d.Departure,d.Unload,minute);
+                float scheduled=trip.length/(60*(d.Unload-d.Departure));
                 float catchup=Max(0,targetDistance-trip.motion.progress)*.48f;
                 moving[bodyCount++]=new Body{driver=trip.motion,path=trip.points,meters=trip.meters,
                     cruise=Clamp(scheduled+catchup,.35f,5.2f),goal=targetDistance,selected=trip.motion.pose.Id==selected};

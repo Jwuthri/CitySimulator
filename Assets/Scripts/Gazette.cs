@@ -177,7 +177,15 @@ namespace Haven
                     Row(0,"Last fire",known?"Day "+v.fireDay+"   ·   "+Location(v.fireLot):"Awaiting first call");
                     Row(1,"Engine arrival estimate",!known?"—":v.order.id==v.fireDay&&v.order.blocked>0?v.order.Stage:v.engine<0?"No staffed station":v.minutes+" min");
                     var calls=wallet.responses;
-                    if(calls!=null&&calls.Length>0){
+                    var rescue=v.rescue;
+                    Citizen patient=default;
+                    bool assisting=rescue.Today(day)&&v.engine>=0&&sim.TryCitizen(rescue.resident,out patient);
+                    if(assisting){
+                        Row(2,patient.Name,rescue.Stage(localTime*60));
+                        Row(3,"Emergency care",patient.Visit.Emergency?
+                            patient.Visit.Status((int)(localTime*60))+"   ·   "+Location(patient.ClinicLot):
+                            rescue.arrival==0?"Waiting for engine":"No reachable staffed hospital");
+                    }else if(calls!=null&&calls.Length>0){
                         var e=calls[0];Row(2,"Last ambulance",Location(e.home));
                         Row(3,"Call to scheduled arrival",(e.arrival-e.call)+" min");
                     }
@@ -192,8 +200,12 @@ namespace Haven
                         $"Inspect {Location(repair)}   ·   {tiles[repair].condition.damage}% damage   ·   Review repairs")){
                         InspectDamage(repair);return;
                     }
-                    if(known&&Link(0,burning?"Latest fire front":"Visit fire site"))OpenOrder(burning&&fronts>0?v.fronts[fronts-1].lot:v.fireLot);
-                    if(Link(1,"Fire station"))PickTool((int)Kind.Fire);
+                    if(burning&&v.order.OnScene){
+                        if(Link(0,"Watch crew")){FollowOrder(v.order);return;}
+                    }else if(known&&Link(0,burning?"Latest fire front":"Visit fire site"))OpenOrder(burning&&fronts>0?v.fronts[fronts-1].lot:v.fireLot);
+                    if(assisting&&patient.Visit.Emergency&&localTime*60>=patient.Visit.Dispatch){
+                        if(Link(1,localTime*60<patient.Visit.Arrival?"Follow ambulance":"Hospital chart"))FollowAmbulance(patient);
+                    }else if(Link(1,"Fire station"))PickTool((int)Kind.Fire);
                     if(Link(2,"Police station"))PickTool((int)Kind.Police);
                     break;
                 case 5:

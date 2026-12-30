@@ -46,6 +46,10 @@ namespace Haven
             internal readonly List<Vector3> points=new List<Vector3>(196);
             internal readonly List<float> meters=new List<float>(196);
             internal float cruise,length;
+            internal readonly List<int> cells=new(56);
+            internal readonly List<float> entries=new(56);
+            internal int heading,exit,stream;
+            internal float review;
             internal void Point(Vector3 p){
                 if(points.Count!=0){
                     float d=Vector3.Distance(p,points[points.Count-1]);
@@ -60,7 +64,8 @@ namespace Haven
         readonly Tile[] tiles;
         readonly MappedStreets mapped;
         Vector3 seedCenter;
-        int sequence,cursor,seeding,streetCapacity;
+        int sequence,cursor,seeding,streetCapacity,reviewCursor;
+        readonly List<int> alternate=new(80);
         uint hash;
         static readonly int[] Delta={N,1,-N,-1};
         internal ThroughTraffic(Tile[] map){
@@ -123,15 +128,69 @@ namespace Haven
                 System.Array.Copy(routeCells,i+3,routeCells,i+1,count-i-1);
                 System.Array.Copy(routeTurns,i+3,routeTurns,i+1,count-i-1);
             }
-            for(int i=0;i<count;i++){
-                cell=routeCells[i];int turn=routeTurns[i];incoming=i==0?heading:routeTurns[i-1];
+            trip.cells.Clear();
+            if(count==0)return;
+            for(int i=0;i<count;i++)trip.cells.Add(routeCells[i]);
+            trip.heading=heading;trip.exit=routeTurns[count-1];trip.stream=sequence;
+            SampleGrid(trip);
+        }
+
+        internal void SampleGrid(Trip trip){
+            var cells=trip.cells;
+            trip.points.Clear();trip.meters.Clear();trip.entries.Clear();trip.length=0;
+            int Heading(int i)=>i<0?trip.heading:i+1>=cells.Count?trip.exit:TurnRules.Heading(cells[i+1]-cells[i]);
+            for(int i=0;i<cells.Count;i++){
+                trip.entries.Add(trip.length);
+                int cell=cells[i],turn=Heading(i),incoming=Heading(i-1);
+                int stream=LaneConnections.SelectStream(tiles,cells,i,trip.stream);
+                int prior=LaneConnections.SelectStream(tiles,cells,i-1,trip.stream);
+                int following=LaneConnections.SelectStream(tiles,cells,i+1,trip.stream);
                 int steps=tiles[cell].roundabout?28:tiles[cell].connections!=0?12:turn==incoming&&!Curves.Curved(tiles[cell])&&tiles[cell].Median==0&&tiles[cell].lanes==0?1:8;
                 for(int j=i==0?0:1;j<=steps;j++){
-                    Curves.RouteSample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _,sequence,
-                        i>=2?routeTurns[i-2]:heading,i+1<count?routeTurns[i+1]:turn);
+                    Curves.RouteSample(tiles,cell,incoming,turn,(float)j/steps,1.74f,out var point,out _,stream,
+                        Heading(i-2),Heading(i+1),false,prior,following);
                     trip.Point(point);
                 }
             }
+        }
+
+        int Cost(List<int> route,int start,TrafficMonitor conditions){
+            int cost=0;
+            for(int i=start+1;i<route.Count;i++){
+                int id=route[i];
+                cost+=300/Catalog.RoadSpeed(tiles[id].design)+conditions.Cost(id);
+                if(i>=2&&id-route[i-1]!=route[i-1]-route[i-2])cost+=2;
+            }
+            return cost;
+        }
+
+        // Keep the travelled prefix, current lane, stop cursor and exit.
+        // Reconsider only a turn far enough ahead to signal and change lanes.
+        internal bool Reroute(Trip trip,JunctionNetwork net,RailNetwork routing,TrafficMonitor conditions){
+            var m=trip.motion;var cells=trip.cells;
+            if(m.entering||m.pose.Passing||m.AtJunction(net)||cells.Count<5)return false;
+            int start=1;
+            while(start<cells.Count&&trip.entries[start]<m.progress+48)start++;
+            if(start+2>=cells.Count)return false;
+            bool busy=false;
+            for(int i=start+1;i<cells.Count-1;i++){
+                if(tiles[cells[i]].mapped)return false;
+                if(conditions.Busy(cells[i]))busy=true;
+            }
+            if(!busy)return false;
+            alternate.Clear();
+            for(int i=0;i<=start;i++)alternate.Add(cells[i]);
+            if(!routing.RoadPath(cells[start],cells[^1],alternate,conditions:conditions)||alternate.Count>80)return false;
+            int incoming=TurnRules.Heading(alternate[^1]-alternate[^2]);
+            if((incoming^2)==trip.exit||!TurnRules.Allowed(tiles[cells[^1]],incoming,trip.exit))return false;
+            for(int i=start+1;i<alternate.Count;i++)if(tiles[alternate[i]].mapped)return false;
+            if(Cost(alternate,start,conditions)+10>=Cost(cells,start,conditions))return false;
+            cells.Clear();cells.AddRange(alternate);
+            SampleGrid(trip);
+            net.Collect(trip.points,trip.meters,m.stops);
+            m.next=0;
+            while(m.next<m.stops.Count&&m.stops[m.next].distance<m.progress+RoadMotion.Nose(m.pose)-.05f)m.next++;
+            return true;
         }
 
         void RegionalRoute(Trip trip,int edge)
@@ -161,10 +220,22 @@ namespace Haven
             }
         }
 
+        internal void Review(JunctionNetwork network,RailNetwork routing,TrafficMonitor conditions,float now){
+            // Spread searches over frames and avoid route oscillation.
+            for(int i=0;i<Limit;i++){
+                var t=trips[reviewCursor];reviewCursor=(reviewCursor+1)%Limit;
+                if(!t.motion.live||t.cells.Count==0||t.review>now&&t.review-now<30)continue;
+                t.review=now+12;
+                Reroute(t,network,routing,conditions);
+                break;
+            }
+        }
+
         internal void Populate(JunctionNetwork network,Vector3 target,float hour,CitySim sim,int selected,bool running,StreetIndex street,Transit local=null)
         {
             int population=sim.Stats.Population;
             if(population<30&&sequence==0)return;
+            if(running&&local?.Routing!=null)Review(network,local.Routing,local.Conditions,hour*3600);
             int active=0;
             foreach(var t in trips){
                 if(!t.motion.live)continue;
@@ -225,6 +296,7 @@ namespace Haven
                 while(trips[cursor].motion.live)cursor=(cursor+1)%Limit;
                 var trip=trips[cursor];
                 trip.points.Clear();trip.meters.Clear();trip.length=0;
+                trip.cells.Clear();trip.review=hour*3600+3;
                 if(edge<0)GridRoute(trip,cell,dir);
                 else RegionalRoute(trip,edge);
                 built++;
@@ -251,6 +323,11 @@ namespace Haven
                 trip.cruise=4.35f*(.85f+RandomInt(33)*.01f);
                 var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=StreetVehicles.PassingModel(key),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
+                // Retain the lane reservation, headway and signals of the
+                // through trip. Only the body and wheel contact points change.
+                uint body=Geo.Hash((uint)key+1941u)%32;
+                if(a.Model<6&&body<4)a.Special=(byte)(1+body%2);
+                if(a.Model>=6&&body<3)a.Special=3;
                 if(a.Model>=6){trip.cruise*=.61f;a.Speed=trip.cruise*.7f;}
                 m.Start(network,trip.points,trip.meters,a,start);
                 // Do not materialize on the wrong side of a stop line.

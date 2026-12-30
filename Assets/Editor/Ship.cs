@@ -40,6 +40,14 @@ public static class Ship
             Debug.Log("FIRST YEAR "+JsonUtility.ToJson(sim.Stats));
         }
     }
+    // Only a development player can record pipeline states.
+    public static void TracePlayer(){
+        var build=BuildPipeline.BuildPlayer(new BuildPlayerOptions{
+            scenes=new[]{"Assets/Scenes/Port Azure.unity"},
+            locationPathName="Build/ShaderTrace/Trace.app", target=BuildTarget.StandaloneOSX, options=BuildOptions.Development
+        });
+        if(build.summary.result!=BuildResult.Succeeded)throw new Exception(build.summary.result.ToString());
+    }
     [MenuItem("Tidehaven/Build Mac player")]
     public static void Mac()
     {

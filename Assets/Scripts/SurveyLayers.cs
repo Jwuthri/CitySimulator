@@ -181,6 +181,7 @@ namespace Haven
             }
             return best;
         }
+        int trafficAlert;
         void ObservationLegend(float x,float y,float width){
             if(WatchOpen||!LayerExtras||housingLayer!=0||detail>=0||panel!=Panel.None&&panel!=Panel.Layers)return;
             string mode=FieldLayer?"Heat field":layer==Layer.Traffic?"Flow":"Columns";
@@ -189,6 +190,17 @@ namespace Haven
             if(Button(R(x+6,y-41,108,31),on?mode:"Lots only",on)){
                 plainLayer[(int)layer]=on;RebuildObservations();return;
             }
+            if(layer==Layer.Traffic&&traffic.Conditions.Count>0){
+                var conditions=traffic.Conditions;
+                var alert=conditions.At(trafficAlert);
+                Txt(R(x+122,y-42,width-242,33),alert.Label,12,alert.wait>0?Gold:Pearl,true);
+                if(Button(R(x+width-117,y-41,111,31),$"Find {trafficAlert%conditions.Count+1}/{conditions.Count}  ›")){
+                    FocusLimit(alert.id);
+                    trafficAlert=(trafficAlert+1)%conditions.Count;
+                }
+                return;
+            }
+            trafficAlert=0;
             string text=!on?"Show "+mode.ToLowerInvariant()+" with the lot colors":
                 FieldLayer?$"{fieldCount:N0} samples   ·   Smoothed within 55 m":
                 layer==Layer.Traffic?!traffic.LocalTraffic?(fastDays?"Turn off Fast days for measured traffic":"Zoom closer for measured traffic"):

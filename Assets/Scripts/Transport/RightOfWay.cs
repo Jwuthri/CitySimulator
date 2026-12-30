@@ -59,7 +59,7 @@ namespace Haven
             if(urgentCount==0)return 0;
             var f=a.Forward;var right=MappedStreets.Right(f)*drivingSide;
             var home=a.Position-offset*drivingSide*right;
-            float reach=a.Urgent?60:32;
+            float reach=a.Urgent?60:44;
             var p=home+f*(a.Urgent?-10:10);
             var q=home+f*(a.Urgent?reach:-reach);
             bool makeRoom=false;
@@ -148,7 +148,9 @@ namespace Haven
             if(next>=m.stops.Count||requestCount>=Slots)return;
             var stop=m.stops[next];
             float room=stop.distance-m.progress-nose;
-            if(room>9)return;
+            // Reserve intersecting movements up to four seconds ahead of
+            // a responder. A red signal, blocked exit or walker still wins.
+            if(room>(a.Urgent?Clamp(m.speed*4,9,26):9))return;
             var arm=network.Arms[stop.arm];
             if(CoachTurning(arm.id))return;
             // Amber changes braking eligibility, never right of way. Keep
@@ -214,7 +216,7 @@ namespace Haven
                 }
                 // No waiting for somebody a full crossing time away. Ties
                 // break by service, straight ahead, then stable actor ID.
-                if(b.eta>a.eta+2.2f)continue;
+                if(b.eta>a.eta+(b.priority?4.1f:2.2f))continue;
                 if(a.priority!=b.priority){if(a.priority)continue;}
                 else if(Max(a.age,b.age)>=12&&a.age!=b.age){if(a.age>b.age)continue;}
                 else if(a.turn!=b.turn){if(!a.turn)continue;}

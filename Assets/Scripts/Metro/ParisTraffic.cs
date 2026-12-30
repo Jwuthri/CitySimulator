@@ -152,6 +152,8 @@ namespace Haven
                         nearbyTraffic.Add(b.Pose,b.motor.speed);
                 if(k==steps)break;
                 float now=time-(steps-k-1)*dt;
+                region.signals.SampleQueues(now);
+                foreach(var b in moving)if(b.Car&&!b.motor.entering)region.signals.Waiting(b.motor,now);
                 foreach(var b in moving){
                     if(!b.Car)b.walk.Advance(b.goal,b.path,b.meters,nearbyTraffic,now,dt);
                     else if(!b.motor.entering)nearbyTraffic.Request(b.motor,b.path,b.meters,region.signals,now);

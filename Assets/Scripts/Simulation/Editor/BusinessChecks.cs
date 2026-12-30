@@ -51,6 +51,8 @@ namespace Haven
             using var affected=new CitySim((Tile[])map.Clone(),n,state);
             affected.Step();
             var redirected=Shopping(affected);
+            Check(affected.Report(third).Demand>late.Demand,
+                "Closed shops still claimed a share of local demand");
             Debug.Log($"Retail bankrupt pair  {redirected.total} visits, {redirected.closed} to closed shops");
             Check(sim.SetBusinessTerms(shop,SupplyPolicy.Imports,20)&&sim.SetHiring(shop,true),"shop policy setup");
             var old=map[shop];

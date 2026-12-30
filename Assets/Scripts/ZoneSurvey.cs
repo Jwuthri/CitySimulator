@@ -30,6 +30,7 @@ namespace Haven
         }
         readonly System.Collections.Generic.List<(Footprint box,CurveParcel parcel)> surveyOrder=new();
         void SurveyZoning(){
+            if(guideMode==3)guideMode=0;
             surveyOrder.Clear();
             surveyMarkets.Clear();
             quote=new ZoneQuote{lo=100,street=-1};
@@ -46,6 +47,7 @@ namespace Haven
                 var box=new Footprint(address%N-(plan.Width-1)/2,address/N-(plan.Depth-1)/2,plan.Width,plan.Depth);
                 if(box.Fits)surveyOrder.Add((box,null));
             }
+            if(problem==null)view.SurveyPlants(surveyOrder);
             // Match the permit queue even when dragging backwards or around bends.
             surveyOrder.Sort((a,b)=>a.box.Address.CompareTo(b.box.Address));
             foreach(var (box,parcel) in surveyOrder)

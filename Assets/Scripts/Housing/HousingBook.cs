@@ -171,11 +171,11 @@ namespace Haven
 
         // Runs after both ledgers are published, on refreshes as well as days.
         MarketReport? settledReport;
-        internal void PublishDaily(int day){
-            PayTreasury();
+        internal void PublishDaily(int day,bool advance){
+            if(advance)PayTreasury();
             if(settledReport.HasValue)sim.Retotal(settledReport.Value,day);
             settledReport=null;
-            if(day%7==0)Look(day);
+            if(!advance||day%7==0)Look(day);
         }
         internal void Daily(int day,bool advance,bool background=false){
             foreach(var pair in sim.TakeHeirs()){heirs[pair.x]=(pair.y,pair.z);if(holdings.ContainsKey(pair.x))passed.Add(pair.x);}

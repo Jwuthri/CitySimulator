@@ -198,7 +198,8 @@ namespace Haven
         void ResidentialRoof(float x,float z,float w,float d,float top,Color32 wall,Color32 trim){
             float rise=Min(Min(w,d)*.26f,2.85f);
             var tile=Pick(315,3)==0?C(0x904f3c):Pick(933,2)==0?C(0x514e49):C(0x53616b);
-            if(Pick(24,3)==0)Hip(x,top,z,w-.28f,d-.28f,rise,tile);
+            bool hip=Pick(24,3)==0;
+            if(hip)Hip(x,top,z,w-.28f,d-.28f,rise,tile);
             else{
                 bool across=Pick(25,2)==0;
                 Gable(x,top,z,w-.22f,d-.22f,rise,tile,wall,across);
@@ -209,9 +210,30 @@ namespace Haven
                     for(int i=0;i<4;i++)Panel(o,0,0,rise*(.21f+i*.064f),d*.5f+.044f,w*.13f,.051f,Stone);
                 }
             }
-            if(Fine&&w>=6&&Pick(54,4)!=0){
+            if(Fine&&w>=6&&d>=5){
+                // Downspout elbows turn back from the projecting eaves.
+                bool across=hip||Pick(25,2)==0;
+                for(int j=-1;j<=1;j+=2){
+                    float u=x+j*(w*.5f+(across?-.2f:.09f));
+                    float v=z+j*(d*.5f+(across?.09f:-.2f));
+                    var elbow=V(u,top-.42f,v);
+                    g.Beam(V(u,.19f,v),elbow,.099f,Lead);
+                    g.Beam(elbow,elbow+V(across?0:j*.124f,.26f,across?j*.124f:0),.099f,Lead);
+                    for(float k=.61f;k<top-.48f;k+=2.65f)B(u,k,v,.136f,.062f,.136f,Steel);
+                }
+            }
+            if(w>=6&&Pick(54,4)!=0){
                 B(x+w*.26f,top+rise*.71f,z+d*.11f,.62f,rise+.85f,.72f,wall);
-                B(x+w*.26f,top+rise*1.21f+.44f,z+d*.11f,.82f,.16f,.91f,Dark);
+                float h=top+rise*1.21f+.44f;
+                B(x+w*.26f,h,z+d*.11f,.82f,.16f,.91f,Dark);
+                if(Fine){
+                    B(x+w*.26f,h-.2f,z+d*.11f,.718f,.11f,.814f,Stone);
+                    for(int j=-1;j<=1;j+=2){
+                        var basePoint=V(x+w*.26f,h+.08f,z+d*.11f+j*.19f);
+                        g.Cylinder(basePoint,.14f,.244f,C(0x996048),8,.12f);
+                        g.Cylinder(basePoint+Vector3.up*.24f,.146f,.063f,Lead,8);
+                    }
+                }
             }
         }
     }

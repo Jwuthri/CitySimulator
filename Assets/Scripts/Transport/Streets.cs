@@ -131,6 +131,8 @@ namespace Haven
             if(mask!=(N|S) && mask!=(E|W))return -1;
             int drives=Driveways(map,x,z);
             int heading=(mask==(N|S)?0:1)+((x+z)&1)*2;
+            if(t.loadingMate>0&&(uint)(t.loadingMate-1)<map.Length&&CurbWindow.Pair(tile,t,t.loadingMate-1,map[t.loadingMate-1],Grid.N)
+               &&(t.loadingSide&1)==(heading&1))heading=t.loadingSide;
             if((drives & (1<<((heading+1)&3)))!=0)heading^=2;
             return (drives & (1<<((heading+1)&3)))==0?heading:-1;
         }
@@ -267,6 +269,16 @@ namespace Haven
                 if(CycleTracks.Active(tile))CycleTracks.Straight(g,drives!=0);
                 int curb=CurbDirection(map,Grid.Index(x,z));
                 if(curb>=0){
+                    var market=map[Grid.Index(x,z)];
+                    if(market.loadingMate>0&&!g.low){
+                        float prior=g.yaw;g.yaw=curb*90;
+                        for(int k=-4;k<=4;k++)g.Box(5.96f,.115f,k*1.24f,.135f,.037f,.82f,C(0xf6b547));
+                        g.Cylinder(new Vector3(6.36f,.1f,-5.42f),.055f,2.45f,Metal,7);
+                        g.Box(6.36f,2.42f,-5.42f,.66f,.68f,.08f,C(0x225f83));
+                        g.Box(6.36f,2.46f,-5.42f,.41f,.23f,.09f,Line);
+                        for(int i=-1;i<=1;i+=2)g.Box(6.36f+i*.14f,2.32f,-5.42f,.09f,.09f,.1f,Metal);
+                        g.yaw=prior;
+                    }
                     // The lay-by is cut into the pavement. Reserve the
                     // pedestrian strip outside it and move street furniture.
                     drives|=1<<((curb+1)&3);

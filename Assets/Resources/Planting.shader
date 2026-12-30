@@ -5,7 +5,13 @@ SubShader {
  Cull Off
  CGINCLUDE
  #include "UnityCG.cginc"
- sampler2D _BarkTex,_LeafTex,_Grass,_Hedge;
+ sampler2D _BarkTex,_LeafTex,_Grass,_Hedge,_SurveyMask;
+ float _SurveyActive;
+ float4 _SurveyMask_TexelSize;
+ void surveyClear(float2 xz){
+     UNITY_BRANCH if(_SurveyActive>.5)
+         clip(.5-tex2D(_SurveyMask,(xz/16+.5)*_SurveyMask_TexelSize.xy).r);
+ }
  struct app {float4 vertex:POSITION; float3 normal:NORMAL; float3 uv:TEXCOORD0; half4 tint:COLOR;};
  // Signed cross-frond coordinate and distance along the central rib.
  half palm(float2 uv){
@@ -20,7 +26,11 @@ SubShader {
  }
  float4 wind(app v) {
      float4 p=v.vertex;
-     if((v.uv.z>.5 && v.uv.z<1.5) || v.uv.z>3.5) p.xz+=float2(.015,.008)*sin(dot(p.xz,float2(.36,.58))+_Time.y*1.65)*v.uv.y;
+     if((v.uv.z>.5 && v.uv.z<1.5) || v.uv.z>3.5){
+         float gust=sin(dot(p.xz,float2(.17,.24))+_Time.y*.87);
+         float ripple=sin(dot(p.xz,float2(.36,.58))+_Time.y*1.65);
+         p.xz+=float2(.015,.008)*(ripple+gust*(v.uv.z<1.5?2.4:1))*saturate(v.uv.y);
+     }
      return p;
  }
  ENDCG
@@ -45,6 +55,7 @@ SubShader {
       return o;
   }
   half4 frag(vary i):SV_Target{
+      surveyClear(i.wp.xz);
       FollowCutout(i.wp,i.pos.xy);
       half3 base;
       half translucency=1;
@@ -112,13 +123,15 @@ SubShader {
   #pragma vertex vert
   #pragma fragment frag
   #pragma multi_compile_shadowcaster
-  struct vary {V2F_SHADOW_CASTER; float3 uv:TEXCOORD1;};
+  struct vary {V2F_SHADOW_CASTER; float3 uv:TEXCOORD1; float2 xz:TEXCOORD2;};
   vary vert(app v){
       vary o; v.vertex=wind(v); o.uv=v.uv;
+      o.xz=mul(unity_ObjectToWorld,v.vertex).xz;
       TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
       return o;
   }
   half4 frag(vary i):SV_Target{
+      surveyClear(i.xz);
       if(i.uv.z>.5 && i.uv.z<1.5)clip(tex2D(_LeafTex,i.uv.xy).a-.42);
       if(i.uv.z>4.5)palm(i.uv.xy);
       SHADOW_CASTER_FRAGMENT(i)

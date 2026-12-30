@@ -60,18 +60,19 @@ namespace Haven {
                 Txt(R(x,y+at,186,23),key,13,Pearl);
                 Txt(R(x+154,y+at,148,23),value,14,color,true,2);
             }
-            Entry(251,fundCase==0?"No transfer":fundCase==1?"Deposit now":"Repay now",Dollars(fundCase==0?0:fundCase==1?save:pay),Gold);
-            Entry(276,"Cash at end",Dollars(a.cash),a.cash<0?Rose:Mint);
-            Entry(301,"Lowest before draws",Dollars(a.low),a.low<=0?Rose:White);
-            Entry(326,"Debt left",Dollars(a.debt),White);
-            Entry(351,"Reserve earnings",Dollars(a.income),Mint);
-            Entry(376,"Cash and reserve",Dollars(a.liquid),White);
-            Entry(401,"In today’s prices",Dollars(a.real),Mint);
+            Entry(249,"Before debt / mo",Dollars(sim.Stats.Net+wallet.DebtService-extra),White);
+            Entry(273,fundCase==0?"No transfer":fundCase==1?"Deposit now":"Repay now",Dollars(fundCase==0?0:fundCase==1?save:pay),Gold);
+            Entry(298,"Cash at end",Dollars(a.cash),a.cash<0?Rose:Mint);
+            Entry(323,"Lowest before draws",Dollars(a.low),a.low<=0?Rose:White);
+            Entry(348,"Debt left",Dollars(a.debt),White);
+            Entry(373,"Reserve earnings",Dollars(a.income),Mint);
+            Entry(398,"Cash and reserve",Dollars(a.liquid),White);
+            Entry(423,"In today’s prices",Dollars(a.real),Mint);
             string risk=a.draw>0?"Draw day +"+a.draw:"No draw";
-            Txt(R(x,y+431,310,25),risk+(a.shortfall>0?"   ·   Credit needed +"+a.shortfall:"   ·   No new credit needed"),14,a.shortfall>0?Gold:Mint,true);
-            Txt(R(x,y+462,308,22),"0.20% fund yield per month, paid monthly.",13,Pearl);
-            Txt(R(x,y+485,308,22),"Works prices +0.25%/mo in this estimate.",13,Pearl);
-            Txt(R(x,y+508,308,22),"Steady operations. No sales or new loans.",13,Pearl);
+            Txt(R(x,y+447,310,25),risk+(a.shortfall>0?"   ·   Credit needed +"+a.shortfall:"   ·   No new credit needed"),14,a.shortfall>0?Gold:Mint,true);
+            Txt(R(x,y+473,308,22),"0.20% fund yield per month, paid monthly.",13,Pearl);
+            Txt(R(x,y+495,308,22),"Works prices +0.25%/mo in this estimate.",13,Pearl);
+            Txt(R(x,y+517,308,22),"Steady operations. No sales or new loans.",13,Pearl);
         }
     }
 }

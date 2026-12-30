@@ -27,7 +27,8 @@ namespace Haven
             if(underway)building[k]+=posts;
             else{supply[k]+=posts;occupied[k]+=Catalog.FilledJobs(t);}
         }
-        internal void Balance(int population){
+        internal void Balance(int population,GroupMarket groups=default){
+            population+=(groups.purchases-100*groups.People)/100;
             int jobs=math.csum(supply.yzw);
             target=Network.SupplyTarget(population,jobs);
             plannedTarget=Network.SupplyTarget(population+building.x,jobs+math.csum(building.yzw));
@@ -62,11 +63,14 @@ namespace Haven
                         pipeline.projects++;
                         if(t.kind==Kind.Homes)t.people=Catalog.Capacity(t);
                     }
-                    if(t.kind==Kind.Homes)network.AddHomes(t);
+                    if(t.kind==Kind.Homes){
+                        network.AddHomes(t);
+                        if(!building)network.Groups.Add(sites[BuildingId(j)].Groups);
+                    }
                     if((building||t.power&&t.water)&&(t.kind!=Kind.Homes||Catalog.Mixed(t)))
                         network.AddJobs(t,Catalog.JobCapacity(t));
                 }
-                pipeline.Balance(Stats.Population);
+                pipeline.Balance(Stats.Population,network.Groups);
                 pipeline.demandAtCapacity=pipeline.projects==0?Stats.Demand:network.Measure(State.Rates);
                 pipelineRevision=Revision;
                 return pipeline;

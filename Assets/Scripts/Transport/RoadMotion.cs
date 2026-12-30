@@ -31,7 +31,8 @@ namespace Haven
             for(float d=0;d<length+Grid.Size;d+=Grid.Size){
                 int i=MappedStreets.TileAt(a.Position+a.Forward*d);
                 ref var t=ref map[i];
-                if(t.kind!=Kind.Road||t.mapped||t.lanes!=0||t.land==Land.Sea||Curves.Curved(t)||!yielding&&t.busMask!=0||t.design==Catalog.Avenue||
+                if(t.kind!=Kind.Road||t.mapped||t.lanes!=0||t.land==Land.Sea||Curves.Curved(t)||t.Median!=0||
+                    !yielding&&(t.busMask!=0||t.design==Catalog.Avenue)||
                     Streets.Links(map,i%Grid.N,i/Grid.N)!=mask)return false;
             }
             return true;
@@ -152,6 +153,14 @@ namespace Haven
             if(f.sqrMagnitude>.001f)pose.Forward=f;
             if(offset!=0)p+=MappedStreets.Right(pose.Forward)*offset;
             if(lane>0)p-=MappedStreets.Right(pose.Forward)*(3.48f*SmoothStep(0,1,lane));
+            // Steering stays horizontal. Pitch the body from the actual wheelbase
+            // so a lorry follows both the rising and falling halves of a deck.
+            if(p.y>Streets.Surface+.002f&&pose.Bay==0&&path.Count>1){
+                float half=pose.Freight?1.92f:1.34f;
+                var front=Point(path,meters,Min(meters[^1],progress+half),out _);
+                var back=Point(path,meters,Max(0,progress-half),out _);
+                pose.Grade=Clamp((front-back).normalized.y,-.15f,.15f);
+            }else if(pose.Bay==0)pose.Grade=0;
             pose.Position=p;pose.Tile=MappedStreets.TileAt(p);pose.Speed=speed;
             pose.RouteMeter=progress;
         }
@@ -238,7 +247,10 @@ namespace Haven
             float dt,float seconds,float cruise,float goal,Tile[] map=null,float laneSpace=0,float rain=0)
         {
             if(dt<=0)return;
-            const float accel=1.14f;
+            // A loaded van pulls away more slowly. Taper acceleration
+            // close to cruise speed without weakening emergency braking.
+            bool heavy=pose.Heavy||pose.Model>=6;
+            float accel=(pose.Urgent?1.95f:heavy?1.05f:1.55f)*Lerp(1,.65f,InverseLerp(.60f,1,speed/Max(1,cruise)));
             float brake=Braking(rain);
             float horizon=Clamp(speed*speed/(2*brake)+12,22,46);
             float gap=float.PositiveInfinity,leader=0;
@@ -304,9 +316,6 @@ namespace Haven
                 reason=obstacle.pedestrian?TrafficHold.Crossing:TrafficHold.Queue;
                 blocker=obstacle.id;
             }
-            // Allow for reaction time and the braking distance of the leader.
-            // Read the next few metres of lane so through traffic also
-            // eases into a tight turn before changing heading.
             // Read direction ahead on the actual route, including while queued.
             pose.Indicator=0;
             if(pose.Passing)pose.Indicator=(sbyte)(pose.ReturningToLane?1:-1);
@@ -316,13 +325,26 @@ namespace Haven
                 var turnVector=path[ahead]-path[ahead-1];
                 float cross=pose.Forward.z*turnVector.x-pose.Forward.x*turnVector.z;
                 if(cross*cross>.42f*turnVector.sqrMagnitude)pose.Indicator=(sbyte)(cross>0?1:-1);
+                else if(map!=null&&(uint)pose.Tile<map.Length&&map[pose.Tile].lanes!=0&&
+                        !Curves.Curved(map[pose.Tile])&&!AtJunction(junctions)){
+                    var axis=Abs(pose.Forward.x)>.7f?Vector3.right*Sign(pose.Forward.x):Vector3.forward*Sign(pose.Forward.z);
+                    var target=Point(path,meters,progress+10,out _);
+                    float shift=Vector3.Dot(target-pose.Position,MappedStreets.Right(axis));
+                    if(Abs(shift)>1.25f&&Vector3.Dot(target-pose.Position,axis)>8){
+                        pose.Indicator=(sbyte)Sign(shift);
+                        if(index.MergeBusy(pose,axis,shift))cruise=Min(cruise,1.25f);
+                    }
+                }
             }
             float wanted=cruise;
-            if(pose.Through){
-                int corner=Locate(meters,progress+5.5f);
+            if(pose.Kind==StreetKind.Driver&&path.Count>1){
+                int corner=Locate(meters,progress+Clamp(speed*1.45f,4,10));
                 corner=Clamp(corner<0?~corner:corner,1,path.Count-1);
                 float alignment=Vector3.Dot(pose.Forward,(path[corner]-path[corner-1]).normalized);
-                wanted*=Lerp(.57f,1,InverseLerp(.28f,.99f,alignment));
+                // Slow for the bend before the front axle enters the turn.
+                // Tight corners on fast roads also need an absolute limit.
+                float bend=InverseLerp(.99f,.30f,alignment);
+                wanted=Lerp(cruise,Min(cruise*.72f,heavy?2.1f:2.8f),bend);
             }
             if(reason!=TrafficHold.None){
                 float safe=Sqrt(leader*leader+2*brake*Max(0,gap-(.38f+.27f*rain)*speed));
@@ -364,6 +386,15 @@ namespace Haven
             // Reuse the raw centerline, preserving the separate steering and lane offsets.
             if(accepted)ApplyPosition(center,heading,path,meters);
             else Position(path,meters);
+            // Suspension settles on simulation time, including after a stop.
+            // Preserve path and clearance in the reservation solver.
+            if(pose.Kind==StreetKind.Driver&&dt>0){
+                float acceleration=Clamp((speed-old)/dt,-4,3);
+                float lateral=Clamp(pose.Steering*speed*speed/2.64f,-5,5);
+                float blend=dt/(.13f+dt);
+                pose.Pitch+=(-acceleration*.216f-pose.Pitch)*blend;
+                pose.Roll+=(lateral*.31f-pose.Roll)*blend;
+            }
         }
     }
 }

@@ -31,7 +31,7 @@ namespace Haven
     // and opposing cranks rotate with distance, with no per-rider mesh edits.
     internal static class CycleModel
     {
-        internal static void Build(Geo g,int frame)
+        internal static void Build(Geo g,int frame,bool separateRider=false)
         {
             float phase=2*PI*frame/TransitModels.Pedals;
             Color32 dark=C(0x162833),alloy=C(0xb9cbd0),paint=C(0x35cfbb),coat=C(0xf06439),skin=C(0xd9956e);
@@ -50,6 +50,10 @@ namespace Haven
                 float p=phase+(side<0?PI:0);
                 var pedal=crank+new Vector3(.12f*side,.155f*Sin(p),.155f*Cos(p));
                 g.Beam(crank,pedal,.035f,alloy);
+                if(separateRider){
+                    g.Beam(bar,bar+Vector3.right*(side*.26f),.031f,dark);
+                    continue;
+                }
                 g.Box(pedal+Vector3.up*.048f,new Vector3(.10f,.08f,.22f),dark);
                 var hip=seat+new Vector3(.10f*side,.075f,0);
                 var knee=new Vector3(.115f*side,.64f+.10f*Sin(p),.145f+.075f*Cos(p));
@@ -62,6 +66,11 @@ namespace Haven
             g.Beam(crank,fork,.054f,paint);g.Beam(fork,bar,.044f,dark);
             g.Beam(seat,crank,.05f,alloy);g.Beam(fork,new Vector3(0,.66f,-.15f),.038f,paint);
             g.Box(seat,new Vector3(.19f,.06f,.23f),dark);
+            if(separateRider){
+                g.Box(-.143f,.578f,-.588f,.114f,.26f,.235f,C(0x254459));
+                g.Box(0,.82f,-.31f,.079f,.05f,.04f,C(0xff3d22,190));
+                return;
+            }
             g.Beam(seat+Vector3.up*.05f,new Vector3(0,1.46f,.005f),.326f,coat);
             g.Beam(new Vector3(0,1.02f,-.38f),new Vector3(0,1.4f,-.208f),.225f,C(0x184963));
             g.Cylinder(new Vector3(0,1.455f,.07f),.129f,.246f,skin,8);

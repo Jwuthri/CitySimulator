@@ -161,7 +161,11 @@ namespace Haven
             PickTool(0);InspectLot(mid);int mask=Junction.Approaches(tiles,mid);
             Test(mask==15,"four-way junction");Pose(mid,56);
             if(mask==15){
-                OpenGeometry(mask);ToggleAdaptive();ToggleArrow(0);
+                OpenGeometry(mask);
+                Test(buses.Signals.Timing(mid)?.adaptive==true,"queue timing by default");
+                ToggleAdaptive();
+                Test(buses.Signals.Timing(mid)==null,"manual timing override");
+                ToggleAdaptive();ToggleArrow(0);
                 var timing=buses.Signals.Timing(mid);
                 Test(timing!=null&&timing.period==41,"protected left adds one phase");
                 if(timing!=null){

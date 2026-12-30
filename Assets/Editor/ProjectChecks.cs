@@ -93,6 +93,8 @@ namespace Haven
         public static void Run()
         {
             Planting();Geo.CheckKitPlacement();
+            var states=Resources.Load<UnityEngine.Experimental.Rendering.GraphicsStateCollection>("ShaderStates");
+            Check(states&&states.variantCount>0,"recorded shader states");
             OfficeMarket();
             ServiceCoverage();
             var mesh=new Geo();

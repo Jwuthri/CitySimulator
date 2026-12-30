@@ -97,7 +97,7 @@ namespace Haven
         public int first,words;
         public float hour;
         public float2 focus;
-        public bool parking,local;
+        public bool parking,local,regionActive;
         public int cutaway;
 
         public static int Band(float dx,float dz)=>math.min(47,(int)(math.sqrt(dx*dx+dz*dz)/28));
@@ -111,7 +111,7 @@ namespace Haven
             for(ulong bits=masks[first+word];bits!=0;bits&=bits-1){
                 int index=word*64+math.tzcnt(bits);
                 var c=people[index];
-                if(!Transit.StreetTrip(ref c,hour,out int a,out int b,out float t,out var outing))continue;
+                if(!Transit.StreetTrip(ref c,hour,out int a,out int b,out float t,out var outing,regionActive))continue;
                 float dx=(a%N+(b%N-a%N)*t)*Size-focus.x;
                 float dz=(a/N+(b/N-a/N)*t)*Size-focus.y;
                 if(!outing.Valid&&c.Booking!=0&&Passengers.FindAt(tickets,c,b==c.Home,minute,out var ride)){
@@ -173,11 +173,15 @@ namespace Haven
 
         // Transit bookings and parking stay attached to the commute. An
         // additional excursion is a separate journey, always on foot.
-        internal static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing)
+        internal static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing) =>
+            StreetTrip(ref c,hour,out from,out to,out progress,out outing,RealRegion.Active);
+
+        // Burst jobs receive the map mode as data from the main thread.
+        internal static bool StreetTrip(ref Citizen c,float hour,out int from,out int to,out float progress,out Outing outing,bool regionActive)
         {
             outing=default;
             c=c.ForTrip(hour);
-            if(c.RoadTrip(hour,out from,out to,out progress))return !c.RidingToSchool&&c.Daytime!=c.Home;
+            if(c.RoadTrip(hour,out from,out to,out progress))return (regionActive||!c.Visit.Parked(hour*60))&&!c.RidingToSchool&&c.Daytime!=c.Home;
             if(!c.OutingTrip(hour,out from,out to,out progress))return false;
             outing=c.CurrentOuting(hour);
             return outing.Valid&&from!=to;
@@ -444,6 +448,7 @@ namespace Haven
                 int first=phase==RidePhase.LastWalk?alight:phase==RidePhase.Transfer?rides[index-1].alight:0;
                 int last=phase==RidePhase.ToStop||phase==RidePhase.Transfer?board:path.Count-1;
                 Vector3 dir=Heading(k,d,drive?2.3f:.38f,first,last);
+                float tap=0;
                 bool riding=phase==RidePhase.Riding;
                 if(phase==RidePhase.Waiting){
                     p=platform;dir=door-p;speed=0;
@@ -451,6 +456,7 @@ namespace Haven
                     // Walk along the curb before turning into the bus. Keep rail
                     // platform paths and all reservation timings unchanged.
                     float fraction=InverseLerp(ticket.enter,ticket.aboard,rideMinute);
+                    if(ticket.network<Passengers.M)tap=SmoothStep(0,1,InverseLerp(.62f,.94f,fraction));
                     Vector3 bend=platform;
                     if(ticket.network<Passengers.M){
                         var bus=riders.Pose(ticket,ticket.aboard);
@@ -488,7 +494,7 @@ namespace Haven
                     TaxiNumber=fare.Number,TaxiEmpty=fare.Number>0&&minute<fare.Pickup,
                     TaxiPickup=fare.Pickup,TaxiDispatch=fare.Dispatched,
                     Ambulance=c.Visit.Emergency && minute<c.StartMinute,
-                    Model=!c.SchoolDrive(outing)&&c.Travel==TravelMode.Taxi?4:StreetVehicles.PrivateModel(id,c.IncomeTier),
+                    Model=c.Visit.Emergency&&minute<c.StartMinute?6:!c.SchoolDrive(outing)&&c.Travel==TravelMode.Taxi?4:StreetVehicles.PrivateModel(id,c.IncomeTier),
                     Tile=Index(Clamp(RoundToInt(p.x/Size),0,N-1),Clamp(RoundToInt(p.z/Size),0,N-1)),
                     Phase=phase,Network=booked?ticket.network:-1,SeatNumber=booked?ticket.seat+1:0,
                     VehicleIndex=booked?ticket.vehicle:-1,Load=riding?riders.lines[ticket.network].load[ticket.vehicle]:fare.Number>0&&minute>=fare.Pickup?1:0,
@@ -499,8 +505,17 @@ namespace Haven
                     actor.Stroller=c.ParkPartner<0?c.Age<=4:sim.ScheduledById(c.ParkPartner,out var little,out _)&&little.Age<=4;
                     actor.FamilyOffset();
                 }
+                if(tap>0){actor.Activity=StreetActivity.Validate;actor.PickupProgress=tap;}
                 if(actor.TaxiEmpty&&actor.Speed<.01f&&minute>=fare.Pickup-.12f&&minute<fare.Pickup)
-                    actor.DoorFraction=SmoothStep(0,1,Min(fare.Pickup-minute,minute-fare.Pickup+.12f)/.028f);
+                {
+                    float wait=minute-fare.Pickup+.12f;
+                    bool luggage=Geo.Hash((uint)c.Id)%5==0;
+                    actor.Boot=luggage&&wait<.053f;
+                    actor.RearDoor=!actor.Boot;
+                    float pickupPhase=actor.Boot?wait/.053f:luggage?(wait-.053f)/.067f:wait/.12f;
+                    float side=Bay.World is 4 or 8 or 9?-1:1;
+                    actor.DoorFraction=side*SmoothStep(0,1,Min(pickupPhase,1-pickupPhase)*4);
+                }
                 bool sharedRide=c.SchoolDrive(outing)&&returning==(outing.Start==c.Pickup.Start);
                 if(c.SchoolDrive(outing))actor.Load=sharedRide?2:1;
                 if((sharedRide||escort&&!c.CarEscort&&!returning||accompanied)&&sim.TryResident(home,Abs(c.Companion)-1,out var companion))
@@ -588,7 +603,7 @@ namespace Haven
             if(periodWords==0)candidates.Clear();
             else passengers.ScanStreets(new StreetCandidatesJob{
                 hour=hour,focus=new float2(target.x,target.z),parking=Parking.lots.Count!=0,
-                local=LocalTraffic,cutaway=Cutaway,
+                local=LocalTraffic,cutaway=Cutaway,regionActive=RealRegion.Active,
                 masks=periodMasks,first=period*periodWords,words=periodWords,
                 candidates=candidates
             });
@@ -659,6 +674,7 @@ namespace Haven
         }
 
         internal bool AtTime(Citizen c,float time,int routes,out StreetActor actor){
+            if(c.Visit.Parked(time*60)&&!RealRegion.Active)return MedicalStop(c,time*60,out actor);
             if(c.RidingToSchool&&c.Trip(time,out _,out _,out _)&&
                sim.TryResident(c.Home,-c.Companion-1,out var driver)&&driver.CarEscort)c=driver;
             if(time==hour && routes==network && revision==sim.Revision && PhysicalPose(c.Id,out actor))return true;
@@ -682,6 +698,9 @@ namespace Haven
 
         internal bool Track(ref StreetActor actor)
         {
+            if(actor.FireRun&&EngineOnSite(out var engine)&&actor.orderId==engine.orderId){
+                actor=engine;return true;
+            }
             if(actor.Through){
                 if(!PhysicalPose(actor.Id,out var car))return false;
                 actor=car;return true;
@@ -754,8 +773,9 @@ namespace Haven
         }
 
         readonly Vector4[][] actorStates=new Vector4[16][];
-        readonly Vector4[][] extraMotion=new Vector4[8+ImportedFleet.Count][];
+        readonly Vector4[][] extraMotion=new Vector4[TransitModels.Count-TransitModels.Riders][];
         void Extra(int slot,Matrix4x4 transform,Vector4 state){
+            if(counts[slot]>=DrawCapacity)return;
             int i=slot-TransitModels.Riders;
             extraMotion[i]??=new Vector4[DrawCapacity+1];
             extraMotion[i][counts[slot]]=state;
@@ -793,8 +813,9 @@ namespace Haven
                 if(!sim.Geometry.Dry(side)||!sim.Geometry.Check(a.Position,side))side=a.Position-offset;
                 if(sim.Geometry.Dry(side)&&sim.Geometry.Check(a.Position,side))a.Position=side;
             }
-            Vector3 pos=a.Position;
             bool walk=a.Person;
+            if(walk&&curbEngine.FireRun)a.Position=BypassEngine(a);
+            Vector3 pos=a.Position;
             float sq=(eye-pos).sqrMagnitude;
             float reach=RealRegion.Active ? (walk?780:1900) : (walk?360:1100);
             if(walk&&!priority)reach*=SceneDetail.Crowds;
@@ -830,6 +851,8 @@ namespace Haven
                 uint habit=Geo.Hash((uint)a.Id)%7;
                 if(habit<3)a.Activity=habit==0?StreetActivity.Reading:StreetActivity.Phone;
             }
+            if(a.Activity==StreetActivity.Break&&a.GardenStop&&!a.GardenSeat&&
+               sq<42*42&&propBudget>0&&a.Style!=6&&Geo.Hash((uint)a.Id)%3==0)a.Activity=StreetActivity.Coffee;
             int pedal=0,fleet=ImportedFleet.Select(a);
             if(a.Bicycle){
                 pedal=FloorToInt(Repeat(a.RouteMeter/4.42f,1)*TransitModels.Pedals)%TransitModels.Pedals;
@@ -861,10 +884,16 @@ namespace Haven
                 motion=fleet>=0?ImportedFleet.WheelState(fleet,a.RouteMeter,a.Braking,a.Steering):CarMotion.State(a.Model,a.RouteMeter,a.Braking,a.Steering);
                 if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,a.Model);
             }
-            if(cabinBudget>0&&a.Kind==StreetKind.Driver&&fleet<0&&(uint)a.Model<6&&!a.Urgent&&
+            if(!walk&&sq<75*75&&(a.Roll!=0||a.Pitch!=0)){
+                float fade=1-SmoothStep(0,1,InverseLerp(42*42,75*75,sq));
+                m*=Matrix4x4.Rotate(Quaternion.Euler(a.Pitch*fade,0,a.Roll*fade));
+            }
+            if(cabinBudget>0&&a.Special==0&&a.Kind==StreetKind.Driver&&fleet<0&&(uint)a.Model<6&&!a.Urgent&&
                 a.Response==ResponseKind.None&&sq<24*24&&eye.y-pos.y<9)VehicleSeats(a,m);
             if(!walk&&a.DoorFraction!=0&&detailSq<47*47)
-                motion=a.Freight?new Vector4(a.DoorFraction,0,0,4):CarDoors.Motion(a.DoorFraction);
+                motion=a.Boot?new Vector4(Cos(Abs(a.DoorFraction)*1.1f),Sin(Abs(a.DoorFraction)*1.1f),0,7):
+                    a.Freight?new Vector4(a.DoorFraction,0,0,4):CarDoors.Motion(a.DoorFraction,
+                        a.RearDoor&&CarDoors.Rear(fleet>=0?fleet:a.Model,fleet>=0));
             if(a.Stroller&&walk&&!platform&&detailSq<94*94){
                 model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
                 if(a.Style==6){
@@ -872,6 +901,12 @@ namespace Haven
                     motion=new Vector4(0,-.05f,.54f,-2);
                     m*=Matrix4x4.TRS(Vector3.up*.095f,Quaternion.identity,Vector3.one*.79f);
                 }else motion=cycle<0?new Vector4(0,.8f,0,-3):new Vector4(motion.x,0,1,2);
+            }else if(walk&&!platform&&!a.Bicycle&&a.Activity==StreetActivity.FamilyWalk&&
+                     a.Partner>0&&cycle>=0&&detailSq<48*48){
+                // Match the two inside hands at the midpoint of FamilyOffset.
+                motion=new Vector4(motion.x,a.Style==6?-1:1,1,3);
+            }else if(walk&&a.Activity==StreetActivity.Validate&&detailSq<38*38){
+                motion=new Vector4(motion.x,a.PickupProgress,1,4);
             }else if((a.DoorFraction>0||a.Sill>0)&&walk&&detailSq<47*47){
                 model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
                 motion=new Vector4(a.Sill,-.85f*a.DoorFraction,.21f*a.DoorFraction,-5);
@@ -901,7 +936,9 @@ namespace Haven
                 float gesture=a.Activity switch {
                     StreetActivity.Listening=>.12f+.11f*Sin(phase*3),
                     StreetActivity.Applauding=>1.62f+.38f*Sin(phase*10),
-                    StreetActivity.Cashier=>1,StreetActivity.Checkout=>-.96f,
+                    StreetActivity.Cashier=>1-.65f*SmoothStep(0,1,InverseLerp(.53f,.78f,a.PickupProgress)),
+                    StreetActivity.Checkout=>-SmoothStep(.32f,1,InverseLerp(.23f,.52f,a.PickupProgress)),
+                    StreetActivity.Coffee=>-1-.78f*Sip(a.Id),
                     StreetActivity.Phone=>-1, StreetActivity.Reading=>1,
                     StreetActivity.Serving or StreetActivity.TakingOrder or StreetActivity.Clearing or StreetActivity.Takeaway=>1,
                     StreetActivity.Construction or StreetActivity.Sweeping=>.94f+.14f*Sin(phase*3.1f),
@@ -920,7 +957,7 @@ namespace Haven
             }
             if(a.Outing&&a.Activity==StreetActivity.None&&!a.GardenStop&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
                 int frame=cycle;
-                Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame));
+                Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame,a.Id));
                 // Keep the bag inside the silhouette of a normal stride.
                 float scale=StreetPeople.BodyScale(a.Style)*(a.Shopping?.86f:1);
                 var prop=m;
@@ -931,19 +968,47 @@ namespace Haven
             }
             if(a.Vehicle||a.Bicycle)FleetAudit.current?.Observe(a,fleet,Sqrt(sq));
             Contact(a,m,sq);
-            if(a.Bicycle&&Abs(a.Lean)>.001f&&detailSq<72*72){
+            if(a.Bicycle&&Abs(a.Lean)>.001f){
                 // Rotate around the wheel contact line, leaving route and clearance untouched.
-                m*=Matrix4x4.Rotate(Quaternion.AngleAxis(-a.Lean*Rad2Deg,Vector3.forward));
+                m*=Matrix4x4.Rotate(Quaternion.AngleAxis(-a.Lean*Rad2Deg*SmoothStep(0,1,Clamp01(a.Speed/1.5f)),Vector3.forward));
             }
             if(a.Activity==StreetActivity.Running&&a.Speed>2&&cycle>=0)motion.w=1;
-            if(walk&&!a.Bicycle&&a.Id>0)
-                motion=StreetModels.Dress(motion,a.Id);
-            if(fleet>=0){
+            if(walk&&!a.Bicycle&&a.Id>0){
+                bool female=a.Style is 1 or 2 or 5;
+                int uniform=a.Activity switch{
+                    StreetActivity.Construction when a.GardenStop=>female?78:77,
+                    StreetActivity.Sanitation or StreetActivity.Sweeping=>79,
+                    StreetActivity.Serving or StreetActivity.TakingOrder or StreetActivity.Clearing when female=>80,
+                    StreetActivity.Cashier=>81,
+                    StreetActivity.Running or StreetActivity.Stretch when a.Style<6=>female?82:83,
+                    _=>0
+                };
+                motion=StreetModels.OnShift(motion,a.Id,uniform);
+            }
+            if(a.Special!=0||a.CargoCycle){
+                int special=a.CargoCycle?3:a.Special-1;
+                float radius=special switch{0=>.234f,1=>.315f,2=>.454f,_=>.265f};
+                float angle=a.RouteMeter/radius;
+                if(special<2)m*=Matrix4x4.Rotate(Quaternion.Euler(0,0,-Clamp(a.Steering*a.Speed*5,-12,12)));
+                Extra(TransitModels.Special+special,m,new Vector4(Cos(angle),Sin(angle),a.Braking?1:0,a.Steering-1));
+                if(special!=2){
+                    int fit=a.CargoCycle?a.Style:(int)(Geo.Hash((uint)a.Id)%6);
+                    var seated=StreetModels.RiderFit(m,special);
+                    var stride=StreetModels.Resident(a.CargoCycle?48+pedal:48,a.Id);
+                    if(!a.CargoCycle)stride.w+=5;
+                    stride.y=a.Speed<.15f?1:0;
+                    if(counts[TransitModels.Riders+fit]<DrawCapacity)Extra(TransitModels.Riders+fit,seated,stride);
+                }
+            }else if(fleet>=0){
                 motion.z+=2*(dressView?.PackAt(a.Tile)?.Paint(a.CarOwner,fleet)??ImportedFleet.Paint(a.CarOwner,fleet));
                 Extra(TransitModels.Fleet+fleet,m,motion);
             }else if(platform){
                 platformCrowd[model]??=new Matrix4x4[Capacity+1];
                 platformCrowd[model][platformCounts[model]++]=m;
+            }else if(walk&&!a.Bicycle&&a.Id>0&&model>=TransitModels.PersonDetail&&
+                     sq*StreetModels.DistanceFactor<94*94&&counts[TransitModels.Riders+a.Style]<DrawCapacity){
+                // This batch survives indirect culling of the distant crowd.
+                Extra(TransitModels.Riders+a.Style,m,motion);
             }else{
                 // Group all walk phases of a style together. Keep the legacy
                 // platform mesh slots intact for the underground cutaway.
@@ -958,8 +1023,13 @@ namespace Haven
                     rider.m13+=.166f;
                     Extra(TransitModels.Riders+Clamp(a.Style,0,7),rider,
                         StreetModels.Dress(new Vector4(0,.86f,.04f,-4),a.Id));
-                }else if(a.Bicycle&&model<TransitModels.FarCycle)
-                    Extra(TransitModels.Riders+Clamp(a.Style,0,7),m,StreetModels.Resident(48+pedal,a.Id));
+                }else if(a.Bicycle){
+                    // Keep the same resident, paint and matching crank at both distances.
+                    int frame=model<TransitModels.FarCycle?pedal:pedal/3*3;
+                    var riding=StreetModels.Resident(48+frame,a.Id);
+                    riding.y=a.Hold==TrafficHold.None?0:1;
+                    Extra(TransitModels.Riders+Clamp(a.Style,0,7),m,riding);
+                }
                 instances[model][counts[model]++]=m;
                 if(actorDispatch!=null && a.Kind!=StreetKind.Parked && !a.Urgent && !a.Bicycle){
                     int style=walk?8+a.Style:a.Model;
@@ -978,6 +1048,8 @@ namespace Haven
         internal void Tick(float simSeconds,Camera camera,float time,int routes,int selected)
         {
             hour=time;
+            Shader.SetGlobalFloat("_StreetSeconds",(float)(CitySecond%3600));
+            UpdateConditions(routes);
             cabinBudget=frameCost>.03f?3:frameCost>.019f?7:14;
             sidewalk.Clear();propBudget=frameCost>.032f?12:40;
             EnsureDay(routes);
@@ -1004,8 +1076,12 @@ namespace Haven
             if(actorDispatch!=null)actorDispatch.count=0;
             Array.Clear(counts,0,counts.Length);Array.Clear(platformCounts,0,counts.Length);occupied.Clear();occupancy=0;trackedDepth=0;
             arrivalCount=0;
+            EngineOnSite(out curbEngine);
+            PrepareMedicalStops();
             if(LocalTraffic)TrafficFrame(camera,target,selected,routes);
             else{
+                if(curbEngine.FireRun)Submit(curbEngine,0,true,false);
+                foreach(var unit in medicalStops)Submit(unit,0,true,false);
                 lastSecond=-1;
                 // The stop lines depend only on the planned path and road
                 // geometry. Spread their intersection tests over the approach
@@ -1022,6 +1098,7 @@ namespace Haven
                     if(j.id!=0&&j.id!=selected&&j.Sample(sim,hour,out var a,out float step))Draw(a,step,false);
                 AdmitArrivals();
             }
+            activeShops=0;
             DrawGardens(selected);
             if(Cutaway<0&&eye.y<180){
                 onScreen.Clear();ExtraPeople=0;
@@ -1033,6 +1110,11 @@ namespace Haven
                 Streetside(camera,target);
                 DrawVisits(target);
             }else{detail.Clear();ExtraPeople=0;}
+            Shader.SetGlobalInteger(glowCount,activeShops);
+            if(activeShops!=0){
+                Shader.SetGlobalVectorArray(glowPositions,shopLights);
+                Shader.SetGlobalVectorArray(glowNormals,shopNormals);
+            }
             ShowProps(camera);
             SubmitActors(camera);
             DrawMetroRiders(camera);
@@ -1114,6 +1196,7 @@ namespace Haven
 
         public void Dispose()
         {
+            Shader.SetGlobalInteger(glowCount,0);
             actorDispatch?.Dispose();
             if(sidewalkMesh)UnityEngine.Object.Destroy(sidewalkMesh);
             if(shopMotion)UnityEngine.Object.Destroy(shopMotion);

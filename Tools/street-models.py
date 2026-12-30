@@ -47,7 +47,7 @@ def read(path):
 def bake(index, name, dimensions):
     p, normal, uv, faces, images = read(source / (name + '.glb'))
     # Actors face +Z, lot fronts -Z. The truck was authored facing backwards.
-    handedness = [-1, 1, 1] if index < 16 and index != 6 else [1, 1, -1]
+    handedness = [-1, 1, 1] if (index < 16 or index >= 37) and index != 6 else [1, 1, -1]
     p *= handedness
     normal *= handedness
     faces = np.ascontiguousarray(faces[:, ::-1], dtype=np.uint32)
@@ -59,6 +59,12 @@ def bake(index, name, dimensions):
     p *= scale
     normal /= scale
     normal /= np.maximum(.00001, np.linalg.norm(normal, axis=1, keepdims=True))
+    if index == 88:
+        # The cargo bike is supplied parked on its centre stand. Retract
+        # the stand and align both wheel contact patches with the road.
+        parked = (np.abs(p[:, 2]) < .44) & (p[:, 1] < .208)
+        faces = np.ascontiguousarray(faces[~np.any(parked[faces], axis=1)])
+        p[:, 1] -= .055 - .028 * p[:, 2]
     verts = np.column_stack((p, normal, uv)).astype('<f4')
     stem = target / f'{index:02}'
     with stem.with_suffix('.citymesh').open('wb') as out:
@@ -73,10 +79,10 @@ def bake(index, name, dimensions):
         count = meshoptimizer.simplify(reduced, faces.ravel(), p, target_index_count=6000, target_error=.023)
         write(reduced[:count])
     albedo, orm, nm = images
-    pixels = 1024 if index < 16 else 2048
+    pixels = 768 if index >= 37 else 1024 if index < 16 else 2048
     albedo.resize((pixels, pixels), Image.Resampling.LANCZOS).save(stem.with_name(stem.name + 'Color.jpg'), quality=95, subsampling=0)
     # Remap channels into a single linear sampler. Reconstruct tangent Z in the shader.
-    side = 512 if index < 16 else 1024
+    side = 384 if index >= 37 else 512 if index < 16 else 1024
     r, g, _ = nm.resize((side, side), Image.Resampling.LANCZOS).split()
     _, rough, metal = orm.resize((side, side), Image.Resampling.LANCZOS).split()
     Image.merge('RGBA', (r, g, rough, metal)).save(stem.with_name(stem.name + 'Surface.png'))
@@ -86,4 +92,6 @@ def bake(index, name, dimensions):
 for row in Path('STREET-MODELS.md').read_text().splitlines():
     if row.startswith('| ') and row[2].isdigit():
         index, link, size = [value.strip() for value in row.strip('|').split('|')]
+        if len(sys.argv)>2 and int(index)<int(sys.argv[2]):
+            continue
         bake(int(index), link.split(']')[0][1:], np.array(list(map(float, size.split()))))

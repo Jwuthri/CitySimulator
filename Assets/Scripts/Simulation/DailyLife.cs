@@ -124,7 +124,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<ushort> Route;
         public NativeArray<Network> Networks;
-        public NativeArray<int> Employers, Counters, HiringLimits, Pending, Offers;
+        public NativeArray<int> Employers, Counters, HiringLimits, Pending, Offers, ClinicQueue;
         public NativeList<Pickup> Pickups;
         public NativeArray<long> Waste;
         [ReadOnly] public NativeArray<int> Buildings;
@@ -141,7 +141,7 @@ namespace Haven
             {
                 // The municipal district is the sole employer pool on these days.
                 var municipal = Networks[Map.Length + 1];
-                municipal.EmployerCount = 0;
+                municipal.EmployerCount = 0;municipal.trading=default;
                 Networks[Map.Length + 1] = municipal;
                 for (int j = 0; j < Counters[1]; j++)
                 {
@@ -164,11 +164,23 @@ namespace Haven
                     lot.age++;
                     Map[address] = lot;
                 }
+                if(lot.kind==Kind.Clinic)ClinicQueue[address]=0;
                 bool business = Catalog.Business(lot.kind) || Catalog.Mixed(lot);
                 // Reuse the vacant-job list as a wage lookup until recruitment.
                 int premium=0;
                 HiringLimits[address] = business && Closed(address,out premium) ? -1 :
                     business || Catalog.Civic(lot) ? Catalog.JobCapacity(lot) : 0;
+                // Use the same closure decision as hiring, including today's
+                // bankruptcies and reopenings. A closed shop cannot take a
+                // share of its neighbours' customers.
+                if(business&&HiringLimits[address]>0&&lot.group!=0&&lot.build==0&&lot.power&&lot.water){
+                    var district=Networks[lot.group];
+                    int weight=HiringLimits[address]*district.OrderWeight(lot);
+                    if(lot.kind==Kind.Industry)district.trading.y+=weight;
+                    else if(lot.kind==Kind.Offices)district.trading.z+=weight;
+                    else district.trading.x+=weight;
+                    Networks[lot.group]=district;
+                }
                 if(Offers.Length>Map.Length&&HiringLimits[address]>0)
                     HiringLimits[address]=math.max(0,HiringLimits[address]-Offers[Offers.Length-Map.Length+address]);
                 Employers[address]=premium;
@@ -279,7 +291,11 @@ namespace Haven
                     }
                     if(c.Work>=0)c.Career.CompanyRaise=Employers[c.Work];
                     else if(c.ParisTrip==0)c.Career.EndContract();
-                    c.lodging=c.evacuatingUntil=0;
+                    // Count only patients waiting at opening time. This is
+                    // also reproducible when reloading today's appointments.
+                    if(c.ClinicAddress>0&&c.Visit.Arrival<0&&c.Visit.Start>=0&&(uint)c.ClinicLot<Map.Length)
+                        ClinicQueue[c.ClinicLot]++;
+                    c.lodging=c.evacuatingUntil=c.rescueUntil=0;
                     c.School=-1;
                     // Keep only appointments that require a seat or a new job.
                     // Complement non-applicants so recruitment can bypass them
@@ -525,7 +541,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> Plans;
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<Tile> Map;
-        [ReadOnly] public NativeArray<int> Stops, Metro, MetroHeadways, Clinics;
+        [ReadOnly] public NativeArray<int> Stops, Metro, MetroHeadways, Clinics, ClinicQueue;
         public bool Outreach;
         [ReadOnly] public NativeArray<ulong> RailAccess;
         [ReadOnly] public NativeArray<RailStop> Stations;
@@ -539,6 +555,7 @@ namespace Haven
         public float4 Forecast;
         public float Tomorrow;
         public int Day, Size, Population;
+        public FireRescue Rescue;
         public bool TransitPass, Advance;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
@@ -632,15 +649,33 @@ namespace Haven
             c.Booking=c.OutMinutes=c.HomeMinutes=0;
             bool carry=c.ClinicAddress>0 && c.Visit.Call<0 && (uint)c.ClinicLot<Map.Length
                 && Map[c.ClinicLot].kind==Kind.Clinic && Map[c.ClinicLot].lotParent==0;
-            if(!carry){
+            if(!carry&&Rescue.day==Day&&Rescue.arrival>0&&Rescue.resident==c.Id&&
+                (uint)Rescue.clinic<Map.Length&&Map[Rescue.clinic].kind==Kind.Clinic){
+                c.ClinicAddress=Rescue.clinic+1;
+                c.Visit=new Visit{Priority=Acuity.Critical,Service=Department.Trauma,
+                    Call=Rescue.arrival,Travel=MedicalMinutes(c.Home,Rescue.clinic,home.traffic),
+                    Dispatch=Visit.Pending,Arrival=Visit.Pending,Start=Visit.Pending,Finish=Visit.Pending,Leave=Visit.Pending};
+            }else if(!carry){
                 c.ClinicAddress=0;c.Visit=default;
                 uint draw=math.hash(new uint2((uint)c.Id,(uint)Day+7001u));
-                int chance=(int)(draw%1000);
+                // Daily incidence per 10,000 people. The same case carries
+                // across days until discharge, including an overnight queue.
+                int chance=(int)(draw%10000);
                 Acuity priority=chance<(c.Age>=65?14:4)?Acuity.Critical:
                     chance<(c.Age>=65?55:18)?Acuity.Urgent:
                     c.Age>=18 && c.Work<0 && chance<190?Acuity.Routine:Acuity.None;
                 if(c.RegionalJob==0 && site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
                     c.ClinicAddress=site.ClinicAddress;
+                    // Route only new walk-ins. Never move a waiting patient,
+                    // change an ambulance assignment or extend service reach.
+                    int waiting=ClinicQueue[c.ClinicLot];
+                    if(priority!=Acuity.Critical&&waiting>math.max(2,Map[c.ClinicLot].jobs)){
+                        int district=Journey.VehicleGroup(site.Front,Sites,Map);
+                        if(district!=0){
+                            int alternate=ReachableClinic(c.Home,district,waiting);
+                            if(alternate>=0)c.ClinicAddress=alternate+1;
+                        }
+                    }
                     int travel=MedicalMinutes(c.Home,c.ClinicLot,home.traffic);
                     int call=priority==Acuity.Routine?420+(int)((draw>>10)%780):(int)((draw>>10)%1440);
                     Department service=priority==Acuity.Critical?Department.Trauma:c.Age<18?Department.Pediatrics:
@@ -694,11 +729,12 @@ namespace Haven
         int MedicalMinutes(int from,int to,int traffic) =>
             math.min(90,4+Journey.Distance(from,to,Size,Sites,Route)*(45+traffic)/100);
 
-        int EmergencyClinic(int home,int district)
+        int ReachableClinic(int home,int district,int below=int.MaxValue)
         {
             int nearest=-1,distance=int.MaxValue;
             for(int i=1;i<=Clinics[0];i++){
                 int id=Clinics[i];
+                if(ClinicQueue[id]>=below)continue;
                 var clinic=Map[id];
                 if(clinic.group!=Map[home].group||Journey.VehicleGroup(Sites[id].Front,Sites,Map)!=district)continue;
                 int d=Journey.ServiceDistance(home,id,clinic,Size,Outreach);
@@ -725,7 +761,7 @@ namespace Haven
             // across closures and overnight so waiting still affects health.
             if(c.Visit.Emergency&&c.Visit.Dispatch==Visit.Pending){
                 if(district!=0&&(!reachable||Map[c.ClinicLot].jobs==0)){
-                    int alternative=EmergencyClinic(c.Home,district);
+                    int alternative=ReachableClinic(c.Home,district);
                     if(alternative>=0){
                         c.ClinicAddress=alternative+1;
                         c.Visit.Travel=MedicalMinutes(c.Home,alternative,traffic);

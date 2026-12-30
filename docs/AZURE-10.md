@@ -22,6 +22,12 @@ Choose a service under **30 days**. Grey means unobserved, mint means clear and 
 
 Open **Fire log** from a building or visit the latest fire through the Gazette's **Dispatch** page. The incident number, destination and route version follow one engine. Arrival and return estimates are separate from recorded times. **Follow engine** works while the vehicle is travelling. If it is outside the active traffic view, the camera can still visit the site.
 
+On arrival **Follow engine** changes to **Watch crew**. If you already follow the engine, the camera shows the cab door, then pulls back to frame the firefighters and roof. The crew connects one hose per on-duty firefighter, up to two. A single line takes 20 city minutes to contain the fire. Two lines take 14 minutes. Low pressure adds six minutes. The crew shuts off the water, retrieves the hoses and boards before the engine returns.
+
+A crew can assist one trapped resident per incident. Only residents who were home at ignition are eligible. One firefighter lays down their hose, extends the ladder and carries the resident to the pavement. A solo crew pauses spraying during the rescue and takes an extra minute to contain the fire. The family retains its temporary accommodation.
+
+**Dispatch → Follow ambulance** tracks the injured resident from pickup to the hospital. The same action appears on an active patient's hospital chart. Paramedics unload a wheeled stretcher, treat the patient, load the ambulance and wheel the patient to admissions. A staffed hospital with a round trip by road must be available. The hospital's ambulance queue, clinical team and beds determine when treatment can begin.
+
 The simulation owns dispatch, work and return, including while fast-forwarding. A changed road can alter the route or block the response. Changing the camera cannot release the crew or put out the fire. The log shows the latest order. The Gazette retains the stories and repair options.
 
 ## Read a civic frontage

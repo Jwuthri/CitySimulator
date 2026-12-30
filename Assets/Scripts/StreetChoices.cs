@@ -1,0 +1,119 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static Haven.Grid;
+
+namespace Haven {
+    public sealed partial class Mayor {
+        static readonly Kind[] streetUses={Kind.Homes,Kind.Shops,Kind.Offices,Kind.Industry};
+        int choiceLot=-1,applicantRevision=-1,applicantGroup=-1,applicantCount;
+        CitySim applicantCity;
+        int AvailableApplicants(int group){
+            if(group<=0)return 0;
+            if(applicantCity!=sim||sim.Revision!=applicantRevision||applicantGroup!=group){
+                applicantCity=sim;applicantRevision=sim.Revision;applicantGroup=group;
+                applicantCount=sim.LocalApplicants(group);
+            }
+            return applicantCount;
+        }
+        Tile Alternative(Tile old,Kind use,CurveParcel p){
+            var t=old;
+            if(t.kind!=use){
+                t.kind=use;t.design=use==Kind.Homes&&t.district.shops>0?4:0;
+                t.style=default;t.blockForm=0;t.income=0;
+                if(old.kind==Kind.Homes||use==Kind.Homes)t.rules.bands=0;
+                if(!t.wings.Custom)t.wings=t.rules.Layout(t.rules.minFloors,t.design);
+                else FitFloors(ref t,t.rules.minFloors);
+            }else if(use==Kind.Homes&&t.rules.minFloors>Mathf.Max(1,(int)t.district.min)){
+                t.rules.minFloors--;FitFloors(ref t,t.rules.minFloors);
+            }
+            return p==null?t:p.Measure(t);
+        }
+        string UseIssue(int id,Tile t,CurveParcel p){
+            if(t.district.historic||t.mapped||Bay.Protected(id)||tiles[id].kind!=Kind.Empty&&!CanEdit(id))return "Protected";
+            if(!t.wings.Valid()||!t.rules.Allows(t.wings)||p!=null&&!p.FitsPlan(t.wings))return "Plan does not fit";
+            int road=p?.street??sim.SiteFront(Footprint.At(id,t));
+            if(road<0)return "No street";
+            return PolicyIssue(id,p,t,road,p?.fit.yaw??view.LotFacing(id,t));
+        }
+        int ApplicantRoom(int group,int id){
+            int left=AvailableApplicants(group);
+            for(int i=0;i<reviewTiles.Count;i++){
+                if(RowId(i)>=id||PlanGrid(i)!=group||!Eligible(permitList[i]))continue;
+                var t=reviewTiles[i];t.level=1;
+                left=Mathf.Max(0,left-Catalog.JobCapacity(t));
+            }
+            return left;
+        }
+        void CompareUses(float x,float y,int id,Tile old,CurveParcel p,bool draft){
+            int group=draft?PlanGrid(rowIndex):old.group;
+            int available=draft?ApplicantRoom(group,id):AvailableApplicants(group);
+            var ink=draft?TypeInk:White;var accent=draft?AccentInk:Mint;
+            Txt(R(x,y,302,23),"Local applicants   "+available+"   ·   before hiring",14,accent,true);
+            Txt(R(x,y+24,302,22),"City demand   /   local fit   /   opening size",13,ink);
+            var prior=new Dictionary<int,ZoneDemand>();
+            if(draft){
+                var order=new List<int>();
+                for(int j=0;j<reviewTiles.Count;j++)if(RowId(j)<id)order.Add(j);
+                order.Sort((a,b)=>RowId(a).CompareTo(RowId(b)));
+                foreach(int j in order)sim.SurveyPermit(reviewTiles[j],Footprint.At(RowId(j),reviewTiles[j]),out _,out _,out _,prior);
+            }
+            for(int k=0;k<streetUses.Length;k++){
+                var use=streetUses[k];var t=Alternative(old,use,p);int fits;
+                var permit=draft?sim.SurveyPermit(t,Footprint.At(id,t),out _,out _,out fits,new Dictionary<int,ZoneDemand>(prior)):
+                    sim.Replacement(id,id,group,t,out fits);
+                string issue=draft&&FixedTitle(rowIndex)?"Pinned or painted":UseIssue(id,t,p);
+                int need=CitySim.OpeningSize(t);
+                if(!t.rules.Planned)issue??="Set floor rules first";
+                var live=t;live.level=1;
+                int jobs=Catalog.JobCapacity(live);
+                float top=y+51+55*k;
+                var box=R(x,top,92,39);
+                string label=Names[(int)use];
+                bool select=draft?PlannerButton(box,label):Button(box,label);
+                Txt(R(x+101,top,198,22),$"{sim.Stats.Demand.For(t)}%   /   {fits}   /   {need}",14,ink,true);
+                string reason=issue??(permit switch{
+                    Permit.Both=>"No utilities",Permit.Power=>"No power",Permit.Water=>"No water",
+                    Permit.Demand=>"Low demand",Permit.Size=>"Too large",Permit.Road=>"No access",_=>permit.ToString()});
+                if(issue==null&&jobs>0&&Eligible(permit))reason+=" · "+Mathf.Min(available,jobs)+"/"+jobs+" staff possible";
+                Txt(R(x+101,top+22,199,22),reason,12,issue==null&&Eligible(permit)?accent:ink);
+                if(!select)continue;
+                if(issue!=null){Notify(issue);return;}
+                if(draft){ChangeDraftUse(use);return;}
+                Revise(id);revisionUse=use;revisionRules=t.rules;choiceLot=-1;return;
+            }
+            if(!draft)return;
+            Txt(R(x,y+274,300,23),rowDetail,13,ink);
+            if(PlannerButton(R(x,y+305,145,35),"‹  Stage"))blockTab=6;
+            if(PlannerButton(R(x+151,y+305,149,35),"Divide in two"))DivideDraft();
+        }
+        void ChangeDraftUse(Kind use){
+            if(FixedTitle(rowIndex)){Notify("Keep pinned and painted plans");return;}
+            var p=reviewSites[rowIndex];
+            var next=Alternative(reviewTiles[rowIndex],use,p);
+            string error=UseIssue(RowId(rowIndex),next,p);
+            if(error!=null){Notify(error);return;}
+            RememberStreet();reviewTiles[rowIndex]=next;ReviewQuote();blockTab=6;
+        }
+        void DivideDraft(){
+            if(FixedTitle(rowIndex)){Notify("Keep pinned and painted plans");return;}
+            var t=reviewTiles[rowIndex];var p=reviewSites[rowIndex];
+            if(t.district.historic){Notify("Protected");return;}
+            int old=revisionId,pct=division;revisionId=RowId(rowIndex);division=50;
+            ChildSite a=default,b=default;string error;
+            try{
+                error=ChildPlan(t,t,p,false,-1,out a)??ChildPlan(t,t,p,true,a.Id,out b);
+            }finally{revisionId=old;division=pct;}
+            if(error==null&&p!=null&&(a.shape.Overlaps(b.shape)||Mathf.Abs(a.shape.fit.area+b.shape.fit.area-p.fit.area)>2))error="Move the seam first";
+            if(error==null&&skipped.Exists(s=>{int id=s.site?.address??s.box.Address;return id==a.Id||id==b.Id;}))error="Address used by deferred lot";
+            if(error==null)for(int i=0;i<reviewTiles.Count;i++)
+                if(i!=rowIndex&&(RowId(i)==a.Id||RowId(i)==b.Id))error="Both addresses must be free";
+            if(error!=null){Notify(error);return;}
+            RememberStreet();
+            if(gridReview){reviewBoxes[rowIndex]=a.box;reviewBoxes.Insert(rowIndex+1,b.box);}
+            reviewSites[rowIndex]=a.shape;reviewSites.Insert(rowIndex+1,b.shape);
+            reviewTiles[rowIndex]=a.plan;reviewTiles.Insert(rowIndex+1,b.plan);
+            ReviewQuote();blockTab=6;
+            if(rowError!=null){string reason=rowError;undoStreet();Notify(reason);}
+        }
+    }
+}

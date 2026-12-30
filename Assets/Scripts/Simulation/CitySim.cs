@@ -168,6 +168,7 @@ namespace Haven
                 stats = new NativeArray<CityStats>(1, Allocator.Persistent);
                 InitRail();
                 InitCitizens();
+                InitGroups();
                 gridMarket=new HousingMarket(this);gridMarket.LoadRecent();
                 Book=new HousingBook(this);
                 ImportUtilities();
@@ -222,6 +223,8 @@ namespace Haven
             DisposeFinances();
             DisposeRail();
             DisposeCitizens();
+            if(markets.IsCreated)markets.Dispose();
+            if(previousMarkets.IsCreated)previousMarkets.Dispose();
             if (map.IsCreated) map.Dispose();
             if (sites.IsCreated) sites.Dispose();
             if (networks.IsCreated) networks.Dispose();
@@ -283,6 +286,16 @@ namespace Haven
             }else StartCensus(null);
         }
 
+        // Fire damage updates the native map in place. No parcel was edited,
+        // so the established frontages, site scores and route topology stand.
+        // Recompute the same-day census without settling another day's bills.
+        internal void QueueIncident(Passengers passengers,int routes,Action street){
+            if(dayQueued)throw new InvalidOperationException("Refresh already queued");
+            queuedPassengers=passengers;queuedRoutes=routes;prepareStreet=street;
+            Evaluate(false,true);
+            JobHandle.ScheduleBatchedJobs();
+        }
+
         void StartCensus(bool? moved){
             Evaluate(true,true,moved);
             if(parcelPhase)JobHandle.ScheduleBatchedJobs();
@@ -302,7 +315,7 @@ namespace Haven
         void StartRoutines(){
             queuedDay.Ledger.Complete();MidnightProbe.Mark("census");
             RememberCensus();
-            queuedDay=LiveDay(queuedDay.Day,true,false);
+            queuedDay=LiveDay(queuedDay.Day,queuedDay.Advanced,false);
             parcelPhase=false;
             StreamedCensuses++;
             QueueBookings(queuedPassengers,queuedRoutes);MidnightProbe.Mark("schedule");
@@ -335,10 +348,10 @@ namespace Haven
                 publishedTiles+=batch;
                 if(publishedTiles<map.Length&&System.Diagnostics.Stopwatch.GetTimestamp()>=until)return false;
             }
-            BeginPublication(queuedDay.Day,true);
+            BeginPublication(queuedDay.Day,queuedDay.Advanced);
             publishedTiles=-1;
             accounts=Task.Run(()=>{
-                Book.Daily(queuedDay.Day,true,true);
+                Book.Daily(queuedDay.Day,queuedDay.Advanced,true);
                 prepareStreet?.Invoke();
             });
             return false;
@@ -360,19 +373,19 @@ namespace Haven
                 MidnightProbe.Mark("accountsWait");
                 PublishHomes();
                 dayQueued=false;
-                Book.PublishDaily(queuedDay.Day);
-                EndPublication(queuedDay.Day,true);
+                Book.PublishDaily(queuedDay.Day,queuedDay.Advanced);
+                EndPublication(queuedDay.Day,queuedDay.Advanced);
             }else{
                 if(parcelPhase)StartRoutines();
                 // Input or shutdown during the copy must not settle twice.
                 if(publishedTiles<0)FinishPopulation(queuedDay);
                 publishedTiles=-1;MidnightProbe.Mark("simulationWait");
                 dayQueued=false;
-                PublishDay(queuedDay.Day,true);
+                PublishDay(queuedDay.Day,queuedDay.Advanced);
             }
             prepareStreet=null;queuedPassengers=null;
             if(venueHandle.IsAllocated)PublishVenues();
-            else ScheduleEvents(true);
+            else ScheduleEvents(queuedDay.Advanced);
         }
 
         void Evaluate(bool advance, bool background=false,bool? settled=null)
@@ -385,7 +398,7 @@ namespace Haven
             bool moved=settled??(advance&&Homes.MoveWeek(State.Day+1));MidnightProbe.Mark("moves");
             State.Tax = math.clamp(State.Tax, 0, 20);
             int day = State.Day + (advance ? 1 : 0);
-            if (!advance)
+            if (!advance && !background)
             {
                 // An emptied lot, a replacement road or a parcel child will
                 // disappear from the building list when the network rebuilds.
@@ -407,14 +420,14 @@ namespace Haven
             long policy = (State.Filters ? 1 : 0) | (State.Outreach ? 2 : 0) | (State.TransitPass ? 4 : 0);
             var rates=State.Rates;
             for(int i=0;i<9;i++)policy=policy*41+rates[i];
-            bool stable = advance && !moved && stableParcels && policy == censusPolicy;
+            bool stable = advance && !moved && stableParcels && policy == censusPolicy && day%30!=1 && (markets.Length>0 || ledgerCount==0);
             if (stable) stats[0] = standingCensus;
             else
             {
-                var census=EvaluateParcels(day, advance, moved);
+                var census=EvaluateParcels(day, advance, moved,background);
                 censusPolicy=policy;
                 if(background){
-                    queuedDay=new PopulationWork{Ledger=census,Day=day};
+                    queuedDay=new PopulationWork{Ledger=census,Day=day,Advanced=advance};
                     parcelPhase=dayQueued=true;
                     return;
                 }
@@ -438,20 +451,21 @@ namespace Haven
                 (counts[6]&NetworkJob.RotatingOutages)==0 && standingCensus.Unserved==0;
         }
 
-        JobHandle EvaluateParcels(int day, bool advance, bool moved)
+        JobHandle EvaluateParcels(int day, bool advance, bool moved,bool background)
         {
+            var groups=PlanGroups(day,advance);
             var network = new NetworkJob
             {
-                Day=day,UtilityTunnels=UtilityTunnels,
+                Day=day,Markets=markets,UtilityTunnels=UtilityTunnels,
                 Map = map, Sites = sites, Networks = networks, Queue = queue, Size = size, Advance = advance, Rates = State.Rates,
                 Active = active, ActivePrefix = prefix, Counters = counts, Stops = stops, Route = route,
                 Roads = roads, Buildings = buildings, Districts = districts,
                 Supply = State.InheritedWater, Generation = State.InheritedPower,
                 TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach
-            }.Schedule();
+            }.Schedule(groups);
             // Edits and loads rebuild frontage. Reuse the result on daily
             // ticks and solve the pedestrian route only for changed designs.
-            if(!advance && size==Grid.N){
+            if(!advance && !background && size==Grid.N){
                 network.Complete();
                 for(int j=0;j<counts[4];j++){
                     int id=buildings[j];
@@ -482,7 +496,7 @@ namespace Haven
             }.ScheduleParallel(parcels, network);
             return new CensusJob
             {
-                Map = map, Networks = networks, Results = stats, Rates = State.Rates,
+                Map = map, Networks = networks, Results = stats, Rates = State.Rates, Markets=markets,
                 Buildings = buildings, Districts = districts, Counters = counts, Sites = sites,
                 Supply = State.InheritedWater, Generation = State.InheritedPower,
                 TransitPass = State.TransitPass, Filters = State.Filters, Outreach = State.Outreach

@@ -251,3 +251,18 @@ https://www.mlit.go.jp/plateau/ · https://www.geospatial.jp/ckan/dataset/platea
 Ajuntament de Barcelona, Open Data BCN, traffic sections and traffic state · https://opendata-ajuntament.barcelona.cat/
 Salik 2025 Annual Report, regular pricing periods · https://ar2025.salik.ae/en/strategic-review/operational-review
 Local behaviour and vehicle placement are Tidehaven estimates. Providers do not endorse the simulation.
+
+Street life · projected, aggregated and simplified for the game
+OpenStreetMap contributors · ODbL · https://www.openstreetmap.org/copyright
+Ville de Paris · Autorisations de terrasses · https://opendata.paris.fr/explore/assets/terrasses-autorisations/explore/
+San Francisco Public Works · Street Sweeping Schedule · https://data.sfgov.org/d/yhqp-riqs
+Metropolitan Transportation Authority · MTA Subway Hourly Ridership, Beginning 2025 · https://data.ny.gov/d/5wq4-mkjj
+Contains Transport for London data, Cycling Infrastructure Database · https://cycling.data.tfl.gov.uk/
+MLIT Japan · National Land Numerical Information S12 (2024), CC BY 4.0 · https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html
+Project PLATEAU, MLIT Japan · adapted LOD2 portions of Chuo, Minato, Shinjuku, Bunkyo, Taito, Sumida, Koto and Shibuya · https://www.mlit.go.jp/plateau/
+Ajuntament de Barcelona, Open Data BCN · Arbrat viari, CC BY 4.0 · https://opendata-ajuntament.barcelona.cat/ · seed via https://github.com/ariannabalducci/barcelona-heat-relief-kg
+Dubai KHDA · 2025/26 private education statistics and September-start school calendar · https://web.khda.gov.ae/
+Holidays contributors (MIT) · https://github.com/vacanza/holidays
+GBIF.org occurrence API and contributing publishers, aggregated species counts for January, April, July and October · https://www.gbif.org/terms
+Cloud layers, solar radiation and gusts by Open-Meteo · https://open-meteo.com/ · CC BY 4.0 · hosted free API for non-commercial use
+https://creativecommons.org/licenses/by/4.0/

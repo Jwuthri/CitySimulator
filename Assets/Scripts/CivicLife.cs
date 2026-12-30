@@ -20,7 +20,30 @@ namespace Haven
         public int fireDay,fireLot,fireStreet,engine,minutes,nextSpread;
         public FireFront[] fronts;
         public FireOrder order;
-        internal int FireEnd=>Min(1439,600+(engine<0?90:minutes+20));
+        public FireRescue rescue;
+        // Older dispatches have no crew snapshot. Keep their original deadline.
+        int AttackMinutes=>order.id!=fireDay||order.lines==0?20:
+            (order.Crew==2?14:20)+(hydrant?0:6)+(order.Crew==1&&rescue.Today(fireDay)?1:0);
+        internal int FireEnd=>Min(1439,600+(engine<0?90:minutes+AttackMinutes));
+        internal const float DeploySeconds=8,PackSeconds=12;
+        internal float CrewSeconds(float minute)=>(minute-order.arrival)*60;
+        internal float RemainingSeconds(float minute)=>(FireEnd-minute)*60;
+        internal float Suppression(float minute){
+            if(!order.OnScene)return 0;
+            float work=CrewSeconds(minute)-DeploySeconds;
+            float total=(FireEnd-order.arrival)*60-DeploySeconds-PackSeconds;
+            if(rescue.Today(fireDay)&&rescue.arrival>0){
+                // One line is down while its operator is carrying the resident.
+                float interval=FireRescue.ClearLadder-FireRescue.Begin;
+                work-=Clamp(rescue.Seconds(minute)-FireRescue.Begin,0,interval)/order.Crew;
+                total-=interval/order.Crew;
+            }
+            return Clamp(work/Max(1,total),0,1);
+        }
+        internal string CrewStage(float minute)=>CrewSeconds(minute)<DeploySeconds?"Deploying hoses":
+            rescue.Today(fireDay)&&rescue.arrival>0&&rescue.Seconds(minute)>=17&&rescue.Seconds(minute)<FireRescue.ClearLadder?
+                rescue.Stage(minute):RemainingSeconds(minute)<=PackSeconds?"Packing up":
+            $"{order.Crew} {(order.Crew==1?"hose":"hoses")}   ·   {(int)(Suppression(minute)*100)}% contained";
         public bool lost,hydrant;
         public int lossDay,loss,damagedBuildings,damagedSpace,worst;
         // Accumulate occupied resident-weeks. A new village no longer

@@ -25,11 +25,12 @@ namespace Haven
         // Selection follows the car owner across a commute, including parking.
         // Never substitute an ordinary car for a cab or service vehicle.
         internal static int Select(in StreetActor a){
-            if(!CityKits.Active||!a.Vehicle||a.Bicycle||a.Taxi)return -1;
+            if(a.Special!=0||!CityKits.Active||!a.Vehicle||a.Bicycle||a.Taxi)return -1;
             if(a.Collecting)return 10;
             if(a.Response==ResponseKind.Fire)return -1;
             if(a.Response==ResponseKind.Police)return 9;
-            if(a.Ambulance)return 8;
+            // The medical crew animates the doors of the municipal ambulance.
+            if(a.Ambulance)return a.Id>0?-1:8;
             uint k=Geo.Hash((uint)a.CarOwner+27619u);
             if(a.Freight)return (k&1)==0?7:-1;
             // Alternate meshes must stay in the chosen class. In particular

@@ -292,6 +292,21 @@ Shader "Haven/AtlasGeometry"
                 half polish=(1-smoothstep(.012,.056,track))*(1-smoothstep(.015,.09,w));
                 tar*=1-.109h*polish+.058h*smoothstep(.36,.46,abs(x));
                 #endif
+                if(payload.r<.998 && payload.b>.94){
+                    float materialId=floor(payload.b*255+.5)-240;
+                    float2 stone=wp.xz*(materialId==4?.32:materialId==3?4.5:2.8);
+                    float fade=1-smoothstep(.1,.7,max(fwidth(stone.x),fwidth(stone.y)));
+                    if(materialId!=4)stone.x+=.5*fmod(floor(stone.y),2);
+                    float2 joint=abs(frac(stone)-.5);
+                    float gaps=smoothstep(.425,.5,max(joint.x,joint.y));
+                    half grain=salt(floor(stone));
+                    if(materialId==1)tar*=.91;
+                    else if(materialId==5)tar=lerp(tar,half3(.61,.53,.414),.74)*(1+fade*.28*(grain-.5));
+                    else {
+                        half3 tint=materialId==4?half3(.62,.619,.59):materialId==3?half3(.44,.435,.414):half3(.578,.469,.413);
+                        tar=lerp(tar,tint,.73)*(1+fade*(.22*(grain-.5)-.34*gaps));
+                    }
+                }
                 half curb=rule(abs(x)-.478,.02,w);
                 half paint=rule(abs(x)-.432,.015,w);
                 half stripe=rule(frac(phase)-.5,.228,dy);

@@ -39,6 +39,15 @@ namespace Haven
         readonly Other[] others=new Other[Capacity+1];
         readonly TrafficProximity nearby=new TrafficProximity();
         internal JunctionNetwork junctions;
+        internal readonly TrafficMonitor Conditions=new();
+        internal RailNetwork Routing;
+        void UpdateConditions(int routes){
+            int second=(int)CitySecond;
+            if(!Conditions.Begin(sim,routes,second))return;
+            if(LocalTraffic&&junctions!=null&&signalRevision==routes&&CitySecond-lastSecond>=0&&CitySecond-lastSecond<=2)
+                for(int i=0;i<bodyCount;i++)Conditions.Observe(moving[i].driver,junctions,second);
+            Conditions.Publish(second);
+        }
         ThroughTraffic through;
         SignalArt lights;
         int frame,bodyCount,otherCount;
@@ -99,6 +108,7 @@ namespace Haven
                 a.Speed=m.speed;a.Tile=m.pose.Tile;a.Hold=m.pose.Hold;
                 a.Braking=m.pose.Braking;a.Indicator=m.pose.Indicator;
             }
+            a.Roll=m.pose.Roll;a.Pitch=m.pose.Pitch;
             m.pose=a;
             float cruise=4.1f;
             if(a.Ambulance)cruise*=1.45f;
@@ -124,6 +134,8 @@ namespace Haven
         {
             Signals(routes);
             lights.Begin();
+            if(curbEngine.FireRun)Submit(curbEngine,0,true,false);
+            foreach(var unit in medicalStops)Submit(unit,0,true,false);
             double elapsed=CitySecond-lastSecond;
             if(lastSecond<0||elapsed<0||elapsed>2){
                 frame++;through.Reset();elapsed=0;
@@ -181,6 +193,8 @@ namespace Haven
                     if(reuse)nearby.RestoreCoaches();
                     else{nearby.Clear();passengers.IndexBuses(nearby);}
                 }
+                if(curbEngine.FireRun)nearby.Add(curbEngine,0);
+                foreach(var unit in medicalStops)nearby.Add(unit,0);
                 for(int i=0;i<otherCount;i++)nearby.Add(others[i].actor,others[i].actor.Speed);
                 for(int i=0;i<bodyCount;i++){
                     var m=moving[i].driver;
@@ -201,6 +215,7 @@ namespace Haven
                 if(tick==steps)break;
                 float now=(float)(CitySecond-(steps-1-tick)*dt);
                 junctions.SampleQueues(now);
+                for(int i=0;i<bodyCount;i++)junctions.Waiting(moving[i].driver,now);
                 for(int i=0;i<otherCount;i++){
                     ref var b=ref others[i];var j=b.journey;
                     if(j==null)continue;
@@ -209,7 +224,6 @@ namespace Haven
                 }
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
-                    junctions.Waiting(b.driver,now);
                     nearby.Request(b.driver,b.path,b.meters,junctions,now,Rain);
                 }
                 AdvanceJob.city=this;
@@ -224,7 +238,18 @@ namespace Haven
             for(int pass=0;pass<2;pass++){
                 for(int i=0;i<otherCount;i++){
                     ref var b=ref others[i];
-                    if(b.selected==(pass==0))Draw(b.actor,b.gait,b.selected);
+                    if(b.selected!=(pass==0))continue;
+                    var a=b.actor;
+                    if(a.Person&&a.Speed>.15f&&!a.Bicycle&&!a.Stroller&&a.Partner==0&&
+                       a.Phase==RidePhase.None&&a.Parking==ParkingPhase.None&&a.Hold==TrafficHold.None&&
+                       a.Position.y>=0&&(a.Position-eye).sqrMagnitude<46*46){
+                        float clearance=nearby.WalkingClearance(a);
+                        if(Abs(clearance)>.014f){
+                            var sidestep=a.Position+new Vector3(a.Forward.z,0,-a.Forward.x)*clearance;
+                            if(sim.Geometry.Dry(sidestep)&&sim.Geometry.Check(a.Position,sidestep))a.Position=sidestep;
+                        }
+                    }
+                    Draw(a,b.gait,b.selected);
                 }
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];

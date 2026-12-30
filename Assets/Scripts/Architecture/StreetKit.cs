@@ -280,13 +280,19 @@ namespace Haven
         void StreetRoof(Tile t,Vector3 o,float w,float d,float top,Color32 wall,Color32 frame){
             int style=Crown(t);
             float x=o.x,z=o.z;
-            Top(x,top+.021f,z,w,d,RoofDecks[style]);
+            bool lowRise=top<=10.6f&&AutomaticLowRise(t);
+            var deck=lowRise?Ballast(RoofDecks[style]):RoofDecks[style];
+            Top(x,top+.021f,z,w,d,deck);
             if(Min(w,d)<2.2f)return;
             float lip=style==2?.62f:.39f;
             var trim=style==1?Shade(wall,.81f):frame;
             for(int f=0;f<4;f++){
                 float span=f%2==0?w:d,edge=(f%2==0?d:w)*.5f;
-                if(Fine)Trim(o,f,0,top+lip*.5f,edge-.041f,span,lip,.18f,trim);
+                if(Fine&&lowRise){
+                    Trim(o,f,0,top+lip*.5f,edge-.086f,span,lip,.21f,wall);
+                    Trim(o,f,0,top+lip,edge-.09f,span,.092f,.288f,Stone);
+                    Panel(o,f,0,top+lip-.132f,edge+.026f,span,.061f,trim);
+                }else if(Fine)Trim(o,f,0,top+lip*.5f,edge-.041f,span,lip,.18f,trim);
                 else Panel(o,f,0,top+lip*.5f,edge+.032f,span,lip,trim);
             }
             if(w<5||d<4)return;
@@ -296,6 +302,15 @@ namespace Haven
             float rise=style==2?2.18f:style==1?1.19f:1.74f;
             B(cx,top+rise*.5f,cz,core,rise,thick,Shade(wall,.91f));
             B(cx,top+rise,cz,core+.18f,.16f,thick+.18f,trim);
+            if(lowRise&&Fine){
+                B(cx,top+.126f,cz,core+.23f,.23f,thick+.2f,Lead);
+                Top(cx,top+rise+.085f,cz,core-.12f,thick-.12f,deck);
+                for(int side=-1;side<=1;side+=2){
+                    float face=cz+side*thick*.5f;
+                    B(cx,top+rise-.52f,face,core*.72f,.52f,.048f,Ink);
+                    for(int j=0;j<4;j++)B(cx,top+rise-.71f+j*.126f,face+side*.039f,core*.72f,.055f,.079f,Steel);
+                }
+            }
             if(!Fine||w<8||d<6)return;
             if(w>=10&&d>=10)RoofServices(x-w*.26f*sign,top+.04f,z+d*.14f,style);
             else Plant(x-w*.26f*sign,top+.04f,z+d*.14f);

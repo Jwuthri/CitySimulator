@@ -526,7 +526,7 @@ namespace Haven
                 if(PrimaryButton(R(x,y+12,306,38),"Meet a neighbor"))Browse();
                 return;
             }
-            Portrait(x,y,55,StreetActor.Look(c));
+            Portrait(x,y,55,StreetActor.Look(c),c.Id);
             if(c.Work>=0){
                 var employment=R(x+61,y,245,55);
                 if(employment.Contains(mouseUI))Fill(employment,Soft,7);

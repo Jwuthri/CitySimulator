@@ -22,7 +22,7 @@ namespace Haven
         readonly ParisFeeds feeds;
         readonly ParisArc[] sensor;
         readonly Material ink;
-        Mesh scooterMesh;
+        Mesh scooterMesh,courierMesh;
         readonly Mesh overlay=new(){name="Paris • measured sections"};
         readonly Mesh sparks=new(){name="Paris • distant flows"};
         readonly Geo traces=new();
@@ -323,6 +323,10 @@ namespace Haven
                 arriving=null;
             }
             while(cars.Count<wanted&&tries++<(dt==0?480:10))Seed(Choose());
+            if(dt>0){
+                signals.SampleQueues(seconds);
+                foreach(var c in cars)signals.Waiting(c.motor,seconds);
+            }
             foreach(var c in cars)nearby.Request(c.motor,c.path,c.meters,signals,seconds);
             queued=0;
             foreach(var c in cars){
@@ -359,7 +363,13 @@ namespace Haven
             }
             if(riders>0){
                 if(!scooterMesh){var geo=new Geo();RoadBicycle.Scooter(geo);scooterMesh=geo.Bake();}
-                for(int j=0;j<riders;j++)Graphics.DrawMesh(scooterMesh,batch[j],material,0,cam);
+                if(!courierMesh){
+                    var geo=new Geo();RoadBicycle.Scooter(geo);
+                    geo.Box(0,1.09f,-.65f,.52f,.47f,.44f,Geo.C(0xe2932e));
+                    geo.Box(0,1.24f,-.65f,.53f,.039f,.45f,Geo.C(0xffeac3));
+                    courierMesh=geo.Bake();
+                }
+                for(int j=0;j<riders;j++)Graphics.DrawMesh(life!=null&&life.Orders(batch[j].GetColumn(3))&&j%3!=2?courierMesh:scooterMesh,batch[j],material,0,cam);
                 for(int j=0;j<riders;j++){
                     batch[j].m13+=.166f;
                     state[j]=StreetModels.Dress(new Vector4(0,.86f,.04f,-4),j);
@@ -414,6 +424,7 @@ namespace Haven
             }
         }
         public void Dispose(){
+            if(courierMesh)UnityEngine.Object.Destroy(courierMesh);
             if(scooterMesh)UnityEngine.Object.Destroy(scooterMesh);
             lights.Dispose();UnityEngine.Object.Destroy(ink);
             UnityEngine.Object.Destroy(overlay);UnityEngine.Object.Destroy(sparks);

@@ -112,6 +112,31 @@ public static class StreetMotionChecks
             }
             Require(max-min>.35f,path+" ankle travel");
         }
-        Debug.Log("Motion checks passed for eight rigs and eight vehicles");
+        for(int i=37;i<=88;i++){
+            string path="StreetModels/"+i;
+            var pair=Resources.LoadAll<Mesh>(path);
+            Require(pair.Length==2&&pair[0].vertexCount!=pair[1].vertexCount,path+" two distinct LODs");
+            Require(Resources.Load<Texture2D>(path+"Color")&&Resources.Load<Texture2D>(path+"Surface"),path+" maps");
+            foreach(var part in pair){
+                var labels=new List<Vector4>();
+                part.GetUVs(1,labels);
+                Require(labels.Count==part.vertexCount,path+" missing animation stream");
+                if(i>=85){
+                    Require(labels.Exists(v=>v.x>0&&v.y>0)&&labels.Exists(v=>v.x>0&&v.y<0),path+" wheel hubs");
+                }else{
+                    Require(labels.TrueForAll(v=>v.x>=0&&v.x<21&&v.y>=0&&v.y<21&&v.z>=0&&v.z<=1),path+" joints");
+                    Require(labels.Exists(v=>v.x==11)&&labels.Exists(v=>v.x==19),path+" leg binding");
+                }
+            }
+            if(i>=85)continue;
+            var poses=Resources.LoadAll<Texture2D>(path);
+            Require(poses.Length==1&&poses[0].width==64&&poses[0].height==72,path+" pose table");
+            for(int frame=0;frame<72;frame++)for(int bone=0;bone<21;bone++){
+                var matrix=Matrix4x4.identity;
+                for(int r=0;r<3;r++)matrix.SetRow(r,poses[0].GetPixel(bone*3+r,frame));
+                Require(Abs(matrix.determinant-1)<.006f,path+" rigid skinning");
+            }
+        }
+        Debug.Log("Motion checks passed for 56 rigs and 12 street vehicles");
     }
 }

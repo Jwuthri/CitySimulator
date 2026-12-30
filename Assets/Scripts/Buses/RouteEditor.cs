@@ -63,6 +63,7 @@ namespace Haven
                 if(!ValidRoad(stop)||tiles[stop].slip!=0||tiles[stop].roundabout)return "Stop "+(i+1)+" needs a through street";
                 if(plan.IndexOf(stop)!=i)return "Choose a different street for each stop";
                 if(Array.IndexOf(l.stops,stop)>=0)continue;
+                if(tiles[stop].loadingMate>0||tiles[stop].spanRoot>0)return "Keep stops outside loading spaces and raised spans";
                 if(tiles[stop].furniture!=0)return "Clear the pavement at stop "+(i+1);
                 charge+=StopPrice;
             }

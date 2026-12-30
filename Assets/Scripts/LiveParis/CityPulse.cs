@@ -13,7 +13,7 @@ namespace Haven
     {
         [Serializable] internal sealed class Row {
             public long at,until;
-            public float value,dust,optical,coarse;
+            public float value,dust,optical,coarse,low,mid,high,direct,diffuse,gust;
             public string text,source;
             public double lat,lon;
             public int delay,day,train;
@@ -53,10 +53,11 @@ namespace Haven
         Process worker;
         double refresh,read,districtCheck;
         bool waiting;
-        Sheet atmosphere,level,agenda,live,recorded;
+        Sheet sunlight,atmosphere,level,agenda,live,recorded;
         long replayStamp;
         internal Sheet service;
-        internal Row air,water;
+        internal Row air,water,solar;
+        internal readonly StreetScene street=new();
         internal string Datum=>level?.source;
         internal float roadFactor=1,exposure,stage;
         internal bool raining;
@@ -85,7 +86,8 @@ namespace Haven
                 return !File.Exists(path)||(DateTime.UtcNow-File.GetLastWriteTimeUtc(path)).TotalDays>=days;
             }
             int id=city.id;
-            return Due($"Life{id}.bin",30)||Due($"Season{id}.bin",28)||Due($"Relief{id}.bin",365)
+            return atlas?.life?.legacy==true||Due($"StreetLocal{id}.bin",id==7?14:30)||Due($"Almanac{id}.bin",90)
+                ||id==9&&Due("TokyoWards.bin",90)||Due($"Life{id}.bin",30)||Due($"Season{id}.bin",28)||Due($"Relief{id}.bin",365)
                 ||id==9&&Due("Chiyoda.bin",90)
                 ||id is 5 or 6 or 7 or 8 or 10&&Due($"Profile{id}.bin",id switch {5 or 6=>7,8=>90,_=>30});
         }
@@ -137,7 +139,7 @@ namespace Haven
                 read=now+2;
                 Load("atmosphere",ref atmosphere);Load("level",ref level);
                 if(city.id==10)Load("roadstate",ref roads);
-                Load("agenda",ref agenda);Load("service",ref live);
+                Load("sunlight",ref sunlight);Load("agenda",ref agenda);Load("service",ref live);
             }
             waiting=loading;
             if(city.id==10&&atlas?.life!=null){
@@ -161,6 +163,11 @@ namespace Haven
                 catch(Exception){history.failed=true;}
             }
             service=data.Replay?recorded:live!=null&&now>=live.received&&now-live.received<=180?live:null;
+            solar=sunlight?.Sample(clock,5400);
+            var wind=weather.current?.Drift??Vector2.zero;
+            Shader.SetGlobalVector("_LiveClouds",solar==null?Vector4.zero:new Vector4(
+                solar.low*.01f,solar.mid*.01f,solar.high*.01f,1+solar.direct/(solar.direct+solar.diffuse+1)));
+            Shader.SetGlobalVector("_LiveDrift",new Vector4(wind.x,wind.y,solar?.gust??0,(float)(clock%86400)));
             air=atmosphere?.Sample(clock,5400);
             water=level?.Sample(clock,city.id>=9?5400:7200);
             float haze=air==null?0:Clamp01((air.value-4)/85+air.optical*.32f+air.coarse*.001f);
@@ -194,6 +201,9 @@ namespace Haven
         }
         public void Dispose(){
             worker?.Dispose();
+            street.Dispose();
+            Shader.SetGlobalVector("_LiveClouds",Vector4.zero);
+            Shader.SetGlobalVector("_LiveDrift",Vector4.zero);
             Shader.SetGlobalFloat("_ReliefScale",0);
             Shader.SetGlobalTexture("_LiveRelief",Texture2D.blackTexture);
             if(relief!=null)UnityEngine.Object.Destroy(relief);

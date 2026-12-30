@@ -8,9 +8,9 @@ namespace Haven
     {
         // Exercise the actual visible and pickable actors, not the estimates
         // returned by the scheduled-trip scan. Use a repeatable rush hour orbit.
-        IEnumerator StreetLoadFlight()
+        IEnumerator StreetLoadFlight(float rushHour=7.92f)
         {
-            rate=1;fastDays=false;localTime=7.92f;tilt=49;angle=-25;distance=175;
+            rate=1;fastDays=false;localTime=rushHour;tilt=49;angle=-25;distance=175;
             var origin=focus;
             const int n=240;
             var trace=cam.gameObject.AddComponent<CameraHitchTrace>();

@@ -128,7 +128,8 @@ namespace Haven
                     else set=j%2==0?alternate:upper;
                     string slot=Slots[set*5+shape];
                     string requested=slot;
-                    var part=kit.Get(slot,g.low);
+                    // Keep the same crown outline while simplifying the wall panels.
+                    var part=kit.Get(slot,g.low&&!top);
                     if(part==null||part.triangles.Length<6){
                         // An export can contain a one-triangle placeholder.
                         slot=Slots[(top?roof:service?Min(1,j):0)*5+shape];

@@ -80,7 +80,9 @@ Choose **Zone → Homes → Follow**. Select a tier, storey limits, building sha
 - **Development outlook** counts actual sites and measured land area. Capacity runs from the opening level to the design limit. Future occupancy and upgrades depend on access, utility headroom and demand.
 - A permit needs street access, spare utilities, sufficient demand and a review. A site can be legal to purchase while it waits. Red stripes identify blocked footprints.
 - **Save layout** remembers one design per zone type on this computer. **Use saved** recalls its dimensions, income or market, floor and parking rules and repeat mode. Hand-drawn boundaries remain local to their sites.
-- Switch between land use, value, pollution and traffic or choose **Hide map** to inspect the street in daylight. The active tool has its own overlay.
+- **Plan** shows the proposed footprint in the zone color. Cyan rings trace nearby curbs. White stakes mark the surveyed lots, and gold marks the entrance.
+- Press **Z** while dragging to switch to **Buildings** and see the proposed opening height, façades and yards. Press **Z** again to return to the plan. Switching views keeps the same lots and price. Press **Esc** before releasing the mouse to cancel the drag.
+- Choose **Show map** for land use, value, pollution or traffic. **Hide map** restores the street lighting and colors.
 
 ## Weather and street life
 
@@ -152,3 +154,14 @@ The rolling 30-day record follows the line slot. Boardings count separate legs. 
 ## Verification
 
 Run `bash Tools/mac.sh test`, then `bash Tools/mac.sh build`. Use `bash Tools/mac.sh planning` for the isolated placement, staffing, model, budget and reload checks. The `metropolis` and `lots` suites cover both Paris variants, curved frontage, buildings, renovations and transit.
+
+
+## How household budgets shape the street
+
+Open a demand dial and hover over the group count. The three counts show residents by purchasing power. On a finished home, the household earnings card shows spending for that address. An index of 100% means typical spending. A 90% reading means the same number of residents support about a tenth fewer orders before outside demand.
+
+The first overnight update groups whole households at the same address, aiming for 12 residents. A small house can be one group. The group uses money left after taxes, housing, transport and essentials, plus a limited contribution from savings less arrears. New groups start at their current means. Continuing groups can change their spending before their housing band changes at a monthly review. Each group can send one eligible member to shop. A visible trip never creates a second sale.
+
+Street connections determine which businesses compete for orders. More purchasing power favors advanced services. Lower budgets increase demand for affordable housing. Existing housing supply still follows the permitted bands. Group spending and local demand can support more floors on an active frontage. Building rules, land value, utilities, occupancy and historic protections still apply. A change in spending alone cannot evict tenants or remove existing floors.
+
+The group count covers the opening budgets in the playable city. New arrivals enter the next budget round. Individual wages, jobs, commutes, household accounts and scheduled transit seats remain available for inspection.

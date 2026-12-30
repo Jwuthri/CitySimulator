@@ -40,6 +40,47 @@ namespace Haven
     }
     public sealed partial class Transit
     {
+        StreetActor curbEngine;
+        // Bend the visible path of walkers around the pump and open door.
+        // Preserve their journey clock, including for people leaving the fire.
+        Vector3 BypassEngine(StreetActor walker){
+            var p=walker.Position;
+            var offset=p-curbEngine.Position;
+            if(offset.sqrMagnitude>64||Abs(offset.y)>1.4f)return p;
+            var forward=curbEngine.Forward;
+            var right=Vector3.Cross(Vector3.up,forward);
+            float along=Vector3.Dot(offset,forward),side=Vector3.Dot(offset,right);
+            if(Abs(Vector3.Dot(walker.Forward,right))>.7f){
+                float margin=SmoothStep(1,0,(Abs(side-.4f)-2.35f)/1.72f);
+                return p+forward*(Sign(along)*Max(0,3.42f-Abs(along))*margin);
+            }
+            float blend=SmoothStep(1,0,(Abs(along)-3.15f)/2.74f);
+            if(side< -1.5f||side>3.1f)return p;
+            return p+right*((3.1f-side)*blend);
+        }
+
+        // Share one pose between traffic, the pump connections and the crew.
+        internal bool EngineOnSite(out StreetActor engine){
+            engine=default;
+            var fire=sim.State.civic;
+            var o=fire.order;
+            int road=fire.fireStreet;
+            if(!o.OnScene||o.id!=sim.State.Day||(uint)road>=sim.Tiles.Length||
+                (uint)o.destination>=sim.Tiles.Length)return false;
+            var curb=Curves.Center(sim.Tiles,road);
+            var toward=Footprint.At(o.destination,sim.Tiles[o.destination]).Center-curb;
+            toward.y=0;toward.Normalize();
+            if(toward.sqrMagnitude<.5f)return false;
+            var forward=Vector3.Cross(toward,Vector3.up);
+            curb.y=Streets.Surface;
+            int key=-910000000-o.id;
+            engine=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Network=-1,Kind=StreetKind.Driver,
+                FireRun=true,Incident=road,Tile=road,orderId=o.id,routeVersion=o.revision,callDestination=o.destination,
+                ResponseBase=o.station+1,Model=6,Response=ResponseKind.Fire,
+                Position=curb+toward*2.15f-forward*3.6f,Forward=forward};
+            return true;
+        }
+
         // A handful of visible responders share the physical traffic solver.
         // The incident ledger owns clearance. Camera and vehicle motion cannot change it.
         internal Func<int,int,List<Vector3>,bool> CallRoute;

@@ -19,7 +19,7 @@ namespace Haven
         internal Pickup[] Dispatch { get; private set; }=Array.Empty<Pickup>();
         internal WasteDay LastWaste;
         NativeArray<int> regionalOffers;
-        NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, metroAccess, metroCounts, metroHeadways;
+        NativeArray<int> active, prefix, counts, stress, stops, stopOrder, busTrips, employers, clinicQueue, metroAccess, metroCounts, metroHeadways;
         NativeArray<int> buildings, roads, districts, carCounts, pendingAssignments;
         NativeArray<ushort> route;
         NativeArray<Citizen> residents, plans;
@@ -111,6 +111,7 @@ namespace Haven
             CaptureFamilies(snapshot);
             SaveReports(snapshot);
             CaptureFinances(snapshot);
+            snapshot.Markets=markets.AsArray().ToArray();
             Region?.CaptureResidents(snapshot);
             return snapshot;
         }
@@ -134,6 +135,7 @@ namespace Haven
             districts = new NativeArray<int>(n + 1, Allocator.Persistent);
             stress = new NativeArray<int>(n, Allocator.Persistent);
             employers = new NativeArray<int>(n, Allocator.Persistent);
+            clinicQueue = new NativeArray<int>(n, Allocator.Persistent);
             stops = new NativeArray<int>(n * LineCount, Allocator.Persistent);
             StopOrder = new int[n * LineCount];
             BusTrips = new int[LineCount * LineLength * LineLength];
@@ -257,14 +259,15 @@ namespace Haven
             {
                 Offers=regionalOffers,
                 Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
-                Employers = employers, HiringLimits = queue, Networks = networks, Day = day, Size = size,
+                Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
             }.Schedule();
             var routines = new RoutineJob
             {
                 Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
-                Clinics = queue, Outreach = State.Outreach,
+                Rescue=State.civic.rescue,
+                Clinics = queue, ClinicQueue=clinicQueue, Outreach = State.Outreach,
                 Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
                 Forecast=Mayor.DayForecast(day),Tomorrow=Mayor.Forecast(day*4+4),
                 Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
@@ -365,6 +368,7 @@ namespace Haven
             if (busTrips.IsCreated) busTrips.Dispose();
             if (route.IsCreated) route.Dispose();
             if (employers.IsCreated) employers.Dispose();
+            if (clinicQueue.IsCreated) clinicQueue.Dispose();
         }
     }
 }

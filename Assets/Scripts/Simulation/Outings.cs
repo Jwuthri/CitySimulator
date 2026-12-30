@@ -67,7 +67,12 @@ namespace Haven
     public sealed partial class CitySim
     {
         NativeArray<int4> nearbyOutings;
-        void DisposeOutings(){if(nearbyOutings.IsCreated)nearbyOutings.Dispose();if(viewings.IsCreated)viewings.Dispose();}
+        NativeArray<int> shoppingOrders;
+        void DisposeOutings(){
+            if(nearbyOutings.IsCreated)nearbyOutings.Dispose();
+            if(shoppingOrders.IsCreated)shoppingOrders.Dispose();
+            if(viewings.IsCreated)viewings.Dispose();
+        }
         // Bidders walk to the flat the day after their first offer, before the
         // final round. Read from saved listings, so a reload keeps the trip.
         // ponytail: walking distance in the core city only. Add rail bookings
@@ -96,13 +101,17 @@ namespace Haven
             }
             PlanViewings(day);
             if(population==0)return operations;
+            if(!shoppingOrders.IsCreated || shoppingOrders.Length<population){
+                if(shoppingOrders.IsCreated)shoppingOrders.Dispose();
+                shoppingOrders=new NativeArray<int>(residents.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            }
             // On fixed maps the parks stay put but shops can reopen, lose
             // their last employee or change shifts without any map edit.
             var nearby=new NearbyJob{
                 Map=map,Sites=sites,Buildings=buildings,Size=size,Options=nearbyOutings,
-                Reports=reports,Stable=stable
+                Reports=reports,Stable=stable,Day=day,Groups=markets.AsArray(),People=residents,Orders=shoppingOrders
             }.Schedule(buildingCount,64,operations);
-            return new OutingJob{Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,Viewings=viewings,
+            return new OutingJob{Orders=shoppingOrders,Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,Viewings=viewings,
                 Route=route,Reports=reports}.Schedule(population,128,nearby);
         }
     }
@@ -119,6 +128,12 @@ namespace Haven
         [NativeDisableParallelForRestriction] public NativeArray<int4> Options;
         [ReadOnly] public NativeHashMap<int,Operations> Reports;
         public bool Stable;
+        public int Day;
+        [ReadOnly] public NativeArray<MarketGroup> Groups;
+        [ReadOnly] public NativeArray<Citizen> People;
+        // A building owns a disjoint range in the completed census. Positive
+        // orders hold a shop address + 1, zero waits for a group, -1 stays home.
+        [NativeDisableParallelForRestriction] public NativeArray<int> Orders;
 
         public void Execute(int index)
         {
@@ -140,6 +155,36 @@ namespace Haven
                 }
             }
             Options[home]=options;
+            var site=Sites[home];
+            for(int i=0;i<tile.people;i++)Orders[site.Start+i]=0;
+            for(int i=0;i<site.Groups.Count;i++){
+                var g=Groups[site.FirstMarket+i];
+                int n=math.min(g.Members,tile.people-g.First);
+                if(n<=0)break;
+                int first=site.Start+g.First;
+                for(int k=0;k<n;k++)Orders[first+k]=-1;
+                if(options.x<0)continue;
+                // Rotate a single errand among eligible members. The group's
+                // purchases are already in store demand, so a visit adds no sale.
+                uint draw=math.hash(new uint3(g.Roster,(uint)Day,(uint)home));
+                if(draw%10000>=54*n*g.Spending)continue;
+                int store=options.x;
+                if(options.y>=0){
+                    int a=ZoneDemand.Market(Map[store]),b=ZoneDemand.Market(Map[options.y]);
+                    int preferred=g.Band==0?1:g.Band==2?2:0;
+                    if(a!=b && (a==preferred || b==preferred)){
+                        if(b==preferred)store=options.y;
+                    }else if((draw&65536)!=0)store=options.y;
+                }
+                int offset=(int)((draw>>17)%(uint)n);
+                for(int k=0;k<n;k++){
+                    int at=first+(offset+k)%n;
+                    var c=People[at];
+                    if(c.RegionalJob!=0 || c.Age<14 || c.ClinicAddress!=0 || c.RecoveryDay || c.Work==store)continue;
+                    Orders[at]=store+1;
+                    break;
+                }
+            }
         }
 
         void Probe(int x,int y,int group,ref int4 result)
@@ -167,6 +212,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<ushort> Route;
         [ReadOnly] public NativeArray<int4> Options;
+        [ReadOnly] public NativeArray<int> Orders;
         [ReadOnly] public NativeHashMap<int,Operations> Reports;
         [ReadOnly] public NativeHashMap<int,int> Viewings;
         public NativeArray<Citizen> People;
@@ -180,9 +226,9 @@ namespace Haven
             if(c.RegionalJob==0&&c.Age>=14&&c.ClinicAddress==0&&!c.RecoveryDay){
                 var places=Options[c.Home];
                 uint seed=math.hash(new uint3((uint)c.Id,(uint)Day,1387u));
-                int shop=Choose(places.x,places.y,c.Work,seed);
+                int shop=Orders[index]==0?Choose(places.x,places.y,c.Work,seed):Orders[index]-1;
                 int park=Choose(places.z,places.w,c.Work,seed>>1);
-                bool shopping=shop>=0 && (seed>>3)%100<54;
+                bool shopping=shop>=0 && (Orders[index]>0 || (seed>>3)%100<54);
                 // A primary daytime park visit already provides recreation.
                 bool leisure=park>=0 && (c.Work>=0||c.School>=0||c.Park<0) &&
                     (seed>>12)%100<(c.Leisure<55?75:48);

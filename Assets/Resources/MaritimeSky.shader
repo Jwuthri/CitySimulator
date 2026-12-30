@@ -10,7 +10,7 @@ SubShader {
         #include "UnityCG.cginc"
         float3 _Horizon, _HarborSun;
         half _Night,_Dusk,_AO;
-        float4 _CityWeather;
+        float4 _CityWeather,_LiveClouds,_LiveDrift;
         struct v2f {float4 pos:SV_POSITION; float3 dir:TEXCOORD0;};
         v2f vert(appdata_base v){
             v2f o;
@@ -37,12 +37,19 @@ SubShader {
             half3 sky=lerp(_Horizon,zenith,saturate(sqrt(h)*1.12));
             float alignment=saturate(dot(dir,_HarborSun));
             half3 glow=lerp(half3(1,.94,.82),half3(1,.65,.27),_Dusk)*(1-_Night);
-            sky+=glow*(.21*pow(alignment,13)+.37*pow(alignment,240)+.72*smoothstep(.99990,.99995,alignment));
-            UNITY_BRANCH if(_AO>.5 && h>.025){
+            sky+=glow*(_LiveClouds.w>0 ? .14+.86*(_LiveClouds.w-1) : 1)*(.21*pow(alignment,13)+.37*pow(alignment,240)+.72*smoothstep(.99990,.99995,alignment));
+            UNITY_BRANCH if((_AO>.5 || _LiveClouds.w>0) && h>.025){
                 float2 p=dir.xz/(h+.045)*float2(.96,1.51)+_Time.y*float2(.004,.002);
+                float2 drift=_LiveDrift.xy*(1+min(1,_LiveDrift.z/70)*.23)*.00029;
+                if(_LiveClouds.w>0)p=dir.xz/(h+.045)*float2(.96,1.51)-drift*_LiveDrift.w;
                 float a=vapor(p);
                 float b=vapor(p*3.27+float2(2.14,3.61));
                 float cover=smoothstep(.46,.73,a*.65+b*.35)*smoothstep(.025,.17,h);
+                if(_LiveClouds.w>0){
+                    float high=vapor(p*float2(1.4,5.3)+drift*_LiveDrift.w*.71);
+                    float3 layers=smoothstep(.87,1.15,float3(.68*a+.32*b,b,high)+_LiveClouds.xyz);
+                    cover=(1-(1-layers.x)*(1-.8*layers.y)*(1-.48*layers.z))*smoothstep(.025,.17,h);
+                }
                 half3 cloud=lerp(half3(.98,.99,1),half3(.99,.69,.58),_Dusk);
                 cloud=lerp(cloud,half3(.16,.20,.30),_Night);
                 // Backlit rims and a cool, denser base reuse both cloud octaves.
@@ -51,7 +58,7 @@ SubShader {
                 sky=lerp(sky,cloud,cover*.83)+glow*(edge*.11*alignment*alignment);
             }
             half cloud=_CityWeather.y;
-            sky=lerp(sky,_Horizon*(.96-.27*h+.045*vapor(dir.xz*5+_Time.y*.013)),cloud*.91);
+            sky=lerp(sky,_Horizon*(.96-.27*h+.045*vapor(dir.xz*5+_Time.y*.013)),cloud*(_LiveClouds.w>0?.52:.91));
             sky+=half3(.112,.054,.018)*_Night*pow(1-h,6);
             return half4(sky,1);
         }

@@ -196,7 +196,7 @@ namespace Haven
         public static int FullUpkeep(Tile t)
         {
             if(Independent(t))return 0;
-            if(t.kind==Kind.Road)return RoadShare(t,t.lanes!=0?LaneLayout.Upkeep(t.lanes)+(t.corridor==20?1:0):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1);
+            if(t.kind==Kind.Road)return t.raised.Upkeep+RoadShare(t,t.lanes!=0?LaneLayout.Upkeep(t.lanes)+(t.corridor==20?1:0):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1);
             if(Depot(t))return 45+(t.parcel.Active?(t.parcel.area+255)/256:t.Area)*12;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(t.garden!=0)return 2+t.gardenCost;

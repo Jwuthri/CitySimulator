@@ -262,10 +262,70 @@ namespace Haven
             return first;
         }
 
+        void FollowAmbulance(Citizen patient){
+            if(traffic.AtTime(patient,localTime,FastRouteRevision,out var a)&&a.Ambulance){
+                Close();Meet(a);FollowStreet();
+            }else if(patient.ClinicLot>=0){
+                Close();GoToLot(patient.ClinicLot,60);InspectLot(patient.ClinicLot);OpenCare(1,patient.Id);
+            }
+        }
+
+        bool framedCrew,framedLadder;
+        int framedAmbulance;
+        bool FollowMedics(){
+            if(!subject.Ambulance||subject.Id<=0||!sim.TryCitizen(subject.Id,out var c)||
+                !traffic.MedicalStop(c,localTime*60,out var unit)){
+                if(framedAmbulance!=0){framedAmbulance=0;goalDistance=13;goalTilt=18;}
+                return false;
+            }
+            if(framedAmbulance==unit.VisitLot+1)return true;
+            framedAmbulance=unit.VisitLot+1;
+            goal=streetGoal=unit.Position-unit.Forward*2+Vector3.Cross(Vector3.up,unit.Forward)*2.3f+Vector3.up*1.14f;
+            goalDistance=16;goalTilt=localTime*60<c.Visit.AtBay?30:22;
+            goalAngle=angle+DeltaAngle(angle,Heading(unit.Forward)+(localTime*60<c.Visit.AtBay?74:54));
+            return true;
+        }
+
+        bool FollowFireCrew(){
+            var call=wallet.civic;
+            if(!subject.FireRun||call.order.id!=subject.orderId||!traffic.EngineOnSite(out var engine)){
+                if(framedCrew){goalDistance=12;goalTilt=18;framedCrew=false;}
+                return false;
+            }
+            var rescue=call.rescue;
+            float seconds=rescue.Seconds(localTime*60);
+            if(rescue.Today(wallet.Day)&&rescue.arrival>0&&seconds>=17&&seconds<81){
+                if(!framedLadder){
+                    RescuePoints(rescue.home,out var foot,out var sill,out var along,out _);
+                    goal=streetGoal=Vector3.Lerp(foot,sill,.61f)+Vector3.up*1.14f;
+                    goalAngle=angle+DeltaAngle(angle,Heading(along)+51);
+                    goalTilt=11;goalDistance=Max(12,1.62f*sill.y);
+                    framedLadder=true;framedCrew=false;
+                }
+                return true;
+            }
+            framedLadder=false;
+            if(framedCrew)return true;
+            // Start on the open side of the cab. Pull back as the hose pays out,
+            // then leave the player free to orbit and zoom during suppression.
+            float reveal=SmoothStep(0,1,(call.CrewSeconds(localTime*60)-2.9f)/4.8f);
+            var roof=FirePoint(engine.callDestination,out _);
+            var cab=engine.Position+Vector3.Cross(Vector3.up,engine.Forward)*1.8f+engine.Forward+Vector3.up*1.15f;
+            goal=streetGoal=Vector3.Lerp(cab,Vector3.Lerp(engine.Position,roof,.51f)+Vector3.up,reveal);
+            goalDistance=Lerp(9,Clamp(23+roof.y*.75f,26,100),reveal);
+            goalTilt=Lerp(13,19,reveal);
+            float heading=Atan2(engine.Forward.x,engine.Forward.z)*Rad2Deg;
+            goalAngle=angle+DeltaAngle(angle,heading+Lerp(-38,36,reveal));
+            framedCrew=reveal>=1;
+            return true;
+        }
+
         void FollowStreet()
         {
             following=true;
             if(subject.Id>0||subject.Through)fastDays=false;
+            framedCrew=framedLadder=false;framedAmbulance=0;
+            if(FollowFireCrew()||FollowMedics())return;
             goal=streetGoal=subject.Center;
             if(subject.Parking!=ParkingPhase.None){ParkingCamera();return;}
             if(TransitCamera())return;
@@ -285,7 +345,7 @@ namespace Haven
             // departure jump that frame can be hours old. Use the latched
             // subject until the current frame's Tick refreshes the index.
             if(!subjectVisible||goal!=streetGoal)following=false;
-            if(!following)return;
+            if(!following||FollowFireCrew()||FollowMedics())return;
             goal=streetGoal=subject.Center;
             if(subject.Parking!=ParkingPhase.None || subject.Phase>=RidePhase.Waiting&&subject.Phase<=RidePhase.Alighting)return;
             if(!orbit&&!Input.GetKey(KeyCode.Q)&&!Input.GetKey(KeyCode.E)){
@@ -392,11 +452,11 @@ namespace Haven
         static Color32 MoodColor(int mood)=>mood<45?Rose:mood<65?Gold:Mint;
         static string MoodName(int mood)=>mood<35?"Unhappy":mood<55?"Struggling":mood<65?"Okay":mood<80?"Happy":"Thriving";
 
-        void Portrait(float x,float y,float size,int style)
+        void Portrait(float x,float y,float size,int style,int id=0)
         {
             if(Event.current.type!=EventType.Repaint)return;
             Fill(R(x,y,size,size),Solid(0x355668),11);
-            GUI.DrawTexture(R(x,y,size,size),cards.StreetIcon(style),ScaleMode.ScaleToFit,true);
+            GUI.DrawTexture(R(x,y,size,size),cards.StreetIcon(style,false,id),ScaleMode.ScaleToFit,true);
         }
 
         string VisitorCity(int gateway){
@@ -431,7 +491,7 @@ namespace Haven
                 var now=localTime*60;
                 bool train=visitPlan.mode==TravelMode.Train;
                 string origin=VisitorCity(guest.Home);
-                Portrait(x,y,58,StreetActor.Look(guest));
+                Portrait(x,y,58,StreetActor.Look(guest),guest.Id);
                 Txt(R(x+71,y,232,28),guest.Name,17,White,true);
                 Txt(R(x+71,y+29,232,23),"From "+origin,14,Muted);
                 y+=70;
@@ -460,7 +520,7 @@ namespace Haven
             if(a.Through){
                 bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
                 if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
-                else if(a.FireRun)Row("Fire "+a.orderId,(a.Returning?"Returning":"En route")+"   ·   Route "+a.routeVersion,Gold);
+                else if(a.FireRun)Row("Fire "+a.orderId,wallet.civic.order.OnScene?wallet.civic.CrewStage(localTime*60):(a.Returning?"Returning":"En route")+"   ·   Route "+a.routeVersion,Gold);
                 else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
                 else if(a.Collecting)Row("Collected",a.FreightCases+" / "+Transit.Payload+(a.Returning?"   ·   Return":"   ·   Next +"+a.FreightArrival),Mint);
                 else Row("Journey", "Through traffic");
@@ -479,7 +539,12 @@ namespace Haven
                     if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Driver);
                 }
                 if(a.FireRun){
-                    if(Button(R(x,y+44,306,36),"Incident log"))OpenOrder(a.callDestination);
+                    var r=wallet.civic.rescue;
+                    if(r.Today(wallet.Day)&&sim.TryCitizen(r.resident,out var hurt)&&hurt.Visit.Emergency&&
+                        localTime*60>=hurt.Visit.Dispatch&&localTime*60<hurt.Visit.Arrival){
+                        if(Button(R(x,y+44,148,36),"Incident log"))OpenOrder(a.callDestination);
+                        if(Button(R(x+155,y+44,151,36),"Ambulance"))FollowAmbulance(hurt);
+                    }else if(Button(R(x,y+44,306,36),"Incident log"))OpenOrder(a.callDestination);
                 }else if(a.Freight){
                     if(Button(R(x,y+44,147,36),"Factory")){InspectLot(a.FreightFrom);GoToLot(a.FreightFrom);}
                     if(Button(R(x+155,y+44,151,36),"Receiving shop")){InspectLot(a.FreightTo);GoToLot(a.FreightTo);}
@@ -546,7 +611,7 @@ namespace Haven
             if(!sim.TryCitizen(a.Id,out var c)){
                 Row("Resident","Moved away");if(Button(R(x,y+16,306,37),"Meet someone else"))StreetTour();return;
             }
-            Portrait(x,y,76,a.Style);
+            Portrait(x,y,76,a.Style,a.Id);
             Txt(R(x+90,y,216,29),c.Name,c.Name.Length>18?16:19,White,true);
             Txt(R(x+90,y+29,218,22),c.Age+" years   ·   "+c.Occupation,13,Muted);
             Txt(R(x+90,y+53,218,20),MoodName(c.Happiness)+"   ·   "+c.Happiness+"% happy",14,MoodColor(c.Happiness),true);
@@ -618,6 +683,10 @@ namespace Haven
                     int seconds=CeilToInt(Max(0,a.TaxiPickup-localTime*60)*60);
                     motion="Pickup in "+seconds/60+"m "+(seconds%60)+"s";
                 }
+            }
+            if(a.Ambulance&&c.Visit.Emergency&&localTime*60<c.Visit.Arrival){
+                status=c.Visit.Status((int)(localTime*60));
+                motion="Unit "+c.Visit.Unit+"   ·   Hospital "+ClockText(c.Visit.Arrival);
             }
             Txt(R(left,y+9,trip?282:187,24),status,15,White,true);
             Txt(R(left,y+35,trip?282:188,22),motion,13,Mint,true);

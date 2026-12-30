@@ -201,6 +201,15 @@ namespace Haven
                 t.roadStartCm=station.start;t.roadCm=station.length;
             }
         }
+        static int ArcCentimetres(Tile road){
+            float length=0;
+            var p=Curves.Position(road.curveA,road.curveC,road.curveB,road.curveFrom);
+            for(int n=1;n<=4;n++){
+                var q=Curves.Position(road.curveA,road.curveC,road.curveB,Lerp(road.curveFrom,road.curveTo,n*.25f));
+                length+=Vector3.Distance(p,q);p=q;
+            }
+            return Max(1,RoundToInt(length*100));
+        }
         void MeasureRoadOrder(){
             roadLengths.Clear();
             if(problem!=null||brush.Count==0||(tool!=1&&tool!=CurveTool)||SamplingRoad||PlacingItem)return;
@@ -217,13 +226,7 @@ namespace Haven
                     int cm=Size*100;
                     if(arc){
                         var road=spec;Curves.SurveyInterval(ref road,j,StrokeStart,StrokeHandle,hover);
-                        float length=0;
-                        var p=Curves.Position(StrokeStart,StrokeHandle,hover,road.curveFrom);
-                        for(int n=1;n<=4;n++){
-                            var q=Curves.Position(StrokeStart,StrokeHandle,hover,Lerp(road.curveFrom,road.curveTo,n*.25f));
-                            length+=Vector3.Distance(p,q);p=q;
-                        }
-                        cm=Max(1,RoundToInt(length*100));
+                        cm=ArcCentimetres(road);
                     }else if(route.Count>1&&(j==0||j==route.Count-1))cm/=2;
                     roadLengths[id]=(station,cm);station+=cm;
                     total+=(long)cm*Catalog.Price(spec)*(tiles[id].land==Land.Sea?5:1);

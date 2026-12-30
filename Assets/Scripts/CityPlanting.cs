@@ -11,6 +11,31 @@ namespace Haven
         readonly Mesh[] plantMeshes=new Mesh[Chunks],sparePlants=new Mesh[Chunks];
         readonly byte[] levels=new byte[Chunks],savedLevels=new byte[Chunks];
 
+        // Mirror the cells that Wild() will omit on purchase, without
+        // invalidating entire district meshes on every metre of a drag.
+        Texture2D surveyMask;
+        byte[] surveyCells;
+        internal void ClearSurveyPlants(){
+            if(surveyMask)foliage.SetFloat("_SurveyActive",0);
+        }
+        internal void SurveyPlants(System.Collections.Generic.List<(Footprint box,CurveParcel parcel)> lots){
+            if(!foliage||lots.Count==0||lots.Count>128)return;
+            if(!surveyMask){
+                surveyCells=new byte[Grid.Count];
+                surveyMask=new Texture2D(Grid.N,Grid.N,TextureFormat.R8,false,true){
+                    filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+                foliage.SetTexture("_SurveyMask",surveyMask);
+            }
+            System.Array.Clear(surveyCells,0,surveyCells.Length);
+            foreach(var (box,parcel) in lots){
+                if(parcel!=null){
+                    foreach(int id in parcel.cells)if(map[id].kind==Kind.Empty)surveyCells[id]=255;
+                }else for(int i=0;i<box.Area;i++)surveyCells[box.Cell(i)]=255;
+            }
+            surveyMask.SetPixelData(surveyCells,0);surveyMask.Apply(false);
+            foliage.SetFloat("_SurveyActive",1);
+        }
+
         void InitPlanting(){
             plants=new PlantBatch();
             foliage=new Material(Resources.Load<Shader>("Planting"));
@@ -91,6 +116,7 @@ namespace Haven
             if(plants==null)return;
             foreach(var m in plantMeshes)if(m)Object.Destroy(m);
             foreach(var m in sparePlants)if(m)Object.Destroy(m);
+            if(surveyMask)Object.Destroy(surveyMask);
             Object.Destroy(foliage);Object.Destroy(turf);
         }
     }

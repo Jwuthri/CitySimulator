@@ -26,9 +26,16 @@ namespace Haven
             if(Cargo(model,kit))return new Vector4(0,0,f.x,f.y);
             return new Vector4(b.extents.x*.913f,f.z,0,0);
         }
-        internal static Vector4 Motion(float travel){
+        // Coupe bodies have one long door. On four-door models use the
+        // actual rear quarter and keep the lower edge clear of the arch.
+        internal static bool Rear(int model,bool kit)=>model!=1&&!Cargo(model,kit);
+        internal static Vector4 Screen(Bounds b,int model,bool kit){
+            var f=Profile(b,model,kit);
+            return new Vector4(f.x,f.y,f.z,f.w);
+        }
+        internal static Vector4 Motion(float travel,bool rear=false){
             float turn=travel*.94f;
-            return new Vector4(Cos(turn),Sin(turn),0,travel>0?2:3);
+            return new Vector4(Cos(turn),Sin(turn),0,(travel>0?2:3)+(rear?3:0));
         }
         public static void Bake(Mesh mesh,int model,bool kit){
             var box=mesh.bounds;
@@ -45,7 +52,18 @@ namespace Haven
             // to the next plane. Retain the original opaque/glass order.
             int[] src=new int[14],inside=new int[14],outside=new int[14];
             var moved=new Dictionary<int,int>();
+            int section=0;
+            float trunk=box.min.z*.702f;
             float Distance(int plane,Vector3 v,int side){
+                if(section==2)return plane switch{
+                    0=>trunk-v.z,1=>v.y-f.x*.776f,2=>f.x*1.09f-v.y,
+                    3=>box.extents.x*.627f-v.x,_=>box.extents.x*.627f+v.x
+                };
+                if(section==1)return plane switch{
+                    0=>side*v.x-edge,1=>v.y-bottom,2=>f.y-v.y,
+                    3=>back-v.z,4=>v.z+box.size.z*.268f,
+                    _=>v.z+.66f+(v.y-bottom)*.86f
+                };
                 if(cargo)return plane switch{
                     0=>f.z-v.z,1=>v.y-f.x,2=>f.y-v.y,3=>f.w-v.x,_=>f.w+v.x
                 };
@@ -66,16 +84,23 @@ namespace Haven
                     output.Add(poly[0]);output.Add(poly[k-1]);output.Add(poly[k]);
                 }
             }
+            int passes=!kit&&model==4?3:Rear(model,kit)?2:1;
+            for(section=0;section<passes;section++){
+            if(section>0){
+                tri=output.ToArray();output.Clear();moved.Clear();
+            }
             for(int i=0;i<tri.Length;i+=3){
                 int a=tri[i],b=tri[i+1],c=tri[i+2];
                 int side=p[a].x+p[b].x+p[c].x>0?1:-1;
                 int size=3;src[0]=a;src[1]=b;src[2]=c;
                 if(tags[a].x!=0||tags[b].x!=0||tags[c].x!=0||
-                   (cargo?Min(p[a].z,Min(p[b].z,p[c].z))>f.z:
+                   (section>0&&(tags[a].y!=0||tags[b].y!=0||tags[c].y!=0))||
+                   (section==2?Min(p[a].z,Min(p[b].z,p[c].z))>trunk:
+                   cargo?Min(p[a].z,Min(p[b].z,p[c].z))>f.z:
                    Max(p[a].x*side,Max(p[b].x*side,p[c].x*side))<edge)){
                     Fan(src,size);continue;
                 }
-                for(int plane=0;plane<(cargo?5:6)&&size>=3;plane++){
+                for(int plane=0;plane<(cargo||section==2?5:6)&&size>=3;plane++){
                     int v=src[size-1],yes=0,no=0;
                     float d=Distance(plane,p[v],side);
                     for(int j=0;j<size;j++){
@@ -96,18 +121,19 @@ namespace Haven
                 for(int j=0;j<size;j++){
                     int v=src[j];
                     if(!moved.TryGetValue(v,out int k)){
-                        var tag=tags[v];tag.y=cargo?8:side*4;
+                        var tag=tags[v];tag.y=cargo?8:section==2?9:side*(section==1?5:4);
                         k=Add(p[v],n[v],uv[v],tag);moved.Add(v,k);
                     }
                     src[j]=k;
                 }
                 Fan(src,size);
             }
+            }
             // Inward-facing upholstery and latch. The cabin recess stays
             // on the chassis. Negative x tags select the existing seat finish.
             for(int s=-1;s<=1;s+=2){
                 float x=box.extents.x*s,span=f.z-back,mid=(back+f.z)*.5f;
-                void Slab(float width,float y,float z,float depth,float h,float length,float tone,bool hinge){
+                void Slab(float width,float y,float z,float depth,float h,float length,float tone,bool hinge,bool rear=false){
                     var center=new Vector3(x*width,y,z);
                     var dims=new Vector3(depth,h,length);
                     for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2){
@@ -116,7 +142,7 @@ namespace Haven
                         for(int j=0;j<4;j++){
                             var pt=normal+u*(j==0||j==3?-1:1)+v*(j<2?-1:1);
                             src[j]=Add(center+Vector3.Scale(dims,pt)*.5f,normal,new Vector2(j==0||j==3?0:1,j<2?0:1),
-                                new Vector4(-tone,hinge?s*4:0,-1,0));
+                                new Vector4(-tone,hinge?s*(rear?5:4):0,-1,0));
                         }
                         Fan(src,4);
                     }
@@ -144,6 +170,16 @@ namespace Haven
                 Slab(lining-.043f,bottom+height*.57f,mid,.073f,.064f,span*.6f,.162f,true);
                 Slab(lining-.045f,bottom+height*.78f,mid+.12f,.038f,.037f,.168f,.52f,true);
                 Slab(lining,bottom+height*.32f,back+.031f,.043f,.048f,.021f,.41f,true);
+                if(Rear(model,kit)){
+                    Slab(.68f,bottom+height*.51f,-.474f,.035f,height-.091f,.313f,.094f,true,true);
+                    Slab(.51f,bottom+.17f,-.653f,.365f,.16f,.48f,.126f,false);
+                    Slab(.51f,bottom+.397f,-.878f,.354f,.52f,.098f,.102f,false);
+                }
+                if(!kit&&model==4&&s>0){
+                    Slab(0,f.x*.75f,trunk-.27f,1.08f,.055f,.63f,.065f,false);
+                    Slab(0,f.x*.89f,trunk+.03f,1.08f,.37f,.07f,.054f,false);
+                    Slab(.15f,f.x*.849f,trunk-.247f,.655f,.16f,.423f,.24f,false);
+                }
                 Slab(.48f,bottom+.154f,mid,.38f,.175f,.51f,.126f,false);
                 Slab(.51f,bottom+.36f,back+.044f,.39f,.59f,.108f,.102f,false);
                 Slab(.64f,bottom-.015f,mid,.42f,.058f,span,.08f,false);

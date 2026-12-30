@@ -278,6 +278,7 @@ namespace Haven
                     Emit(geometry,f,lod);
                     geometry.MarkFeature(f);
                 }
+                MappedArt.Canopy(geometry,source,i,lod);
                 ready=geometry;
             }
             var solidUpload=job==null?ready.PrepareDistrict():job.solidUpload;

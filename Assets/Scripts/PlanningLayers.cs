@@ -11,7 +11,8 @@ namespace Haven
         Color32[] contextColors;
         int contextRevision=-1,contextMinute=-1;
         Layer cachedContext;
-        bool contextVisible=true;
+        bool contextVisible=true,zoneMap;
+        bool ContextVisible=>Zoned((Kind)tool)&&!districtBrush?zoneMap:contextVisible;
         Layer zoneContext=Layer.Zones;
         Layer SuggestedLayer(){
             if(reviewingRow||!CityBarVisible||tool==0||tool==10||Editing||housingLayer!=0||PlacingItem||GroundBrush||tracingPark||sculpt||pathMode)return Layer.Natural;
@@ -25,7 +26,7 @@ namespace Haven
         }
 
         Color32[] PlanningSurface(){
-            var mode=contextVisible?SuggestedLayer():Layer.Natural;
+            var mode=ContextVisible?SuggestedLayer():Layer.Natural;
             Shader.SetGlobalFloat("_DataLayer",mode!=Layer.Natural?(int)mode:housingLayer==0&&tool==0?(int)layer:0);
             if(mode==Layer.Natural)return tool==0||!CityBarVisible?surface:ClearContext();
             int minute=mode==Layer.Traffic?(int)(cityHours*12):-1;
@@ -62,14 +63,27 @@ namespace Haven
             bool zone=Zoned((Kind)tool);
             float x=UsesShelf?22:W-356,y=100;
             bool response=mode>=Layer.Waste;
-            int height=!contextVisible?55:zone?133:99;
+            int height=!ContextVisible?55:zone?133:99;
             PlannerSheet(R(x,y,334,height));
-            Icon(LayerIcons[(int)mode],x+28,y+27,19,AccentInk);
-            Txt(R(x+49,y+10,177,33),Layers[(int)mode]+" map",16,TypeInk,true);
-            if(PlannerButton(R(x+228,y+11,92,31),contextVisible?"Hide map":"Show map",false)){
-                contextVisible=!contextVisible;Preview();return;
+            bool survey=zone&&!districtBrush;
+            if(survey){
+                if(PlannerButton(R(x+10,y+11,79,31),"Plan",!view.zoneBuildings,"Show surveyed footprints and entrances   ·   Z to switch")){
+                    view.zoneBuildings=false;Preview();return;
+                }
+                if(PlannerButton(R(x+91,y+11,114,31),"Buildings",view.zoneBuildings,"Preview opening buildings   ·   Z to switch while dragging")){
+                    view.zoneBuildings=true;Preview();return;
+                }
+                Fill(R(x+215,y+14,1,25),RuleInk);
+            }else{
+                Icon(LayerIcons[(int)mode],x+28,y+27,19,AccentInk);
+                Txt(R(x+49,y+10,177,33),Layers[(int)mode]+" map",16,TypeInk,true);
             }
-            if(!contextVisible)return;
+            if(PlannerButton(R(x+228,y+11,92,31),ContextVisible?"Hide map":"Show map",false)){
+                if(survey)zoneMap=!zoneMap;
+                else contextVisible=!contextVisible;
+                Preview();return;
+            }
+            if(!ContextVisible)return;
             if(zone){
                 if(quote.sites>0 && quote.street>=0 && problem==null)
                     NetworkCard(x,y+146,quote.street,true);

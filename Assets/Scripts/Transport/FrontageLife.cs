@@ -13,6 +13,26 @@ namespace Haven
         readonly List<Delivery> unloading=new();
         readonly List<Vector3> courierPoints=new();
         readonly Geo detail=new();
+        // Local spill from the nearest powered shop doors, including their
+        // orientation. Restrict light to the public side of the facade.
+        readonly Vector4[] shopLights=new Vector4[6],shopNormals=new Vector4[6];
+        static readonly int glowCount=Shader.PropertyToID("_ShopCount"),
+            glowPositions=Shader.PropertyToID("_ShopLights"),glowNormals=Shader.PropertyToID("_ShopNormals");
+        int activeShops;
+        void ShopLight(Vector3 door,Vector3 outside,float intensity,bool cafe){
+            float distance=(eye-door).sqrMagnitude;
+            if(distance>45*45||intensity<=.01f)return;
+            int limit=frameCost>.022f?3:shopLights.Length;
+            int i=Min(activeShops,limit);
+            while(i>0&&distance<shopNormals[i-1].w){
+                if(i<limit){shopLights[i]=shopLights[i-1];shopNormals[i]=shopNormals[i-1];}
+                --i;
+            }
+            if(i>=limit)return;
+            shopLights[i]=new Vector4(door.x,door.y+1.68f,door.z,intensity*(1-InverseLerp(27*27,45*45,distance)));
+            shopNormals[i]=new Vector4(outside.x,outside.z,cafe?1:0,distance);
+            activeShops=Min(activeShops+1,limit);
+        }
         Mesh shopMotion;
         internal float Rain,Snow;
         // Only the door lighting and blinds follow the daylight preview.
@@ -114,7 +134,7 @@ namespace Haven
                 var d=sim.DeliveryAt(i);
                 if(d.Cases>0)unloading.Add(d);
             }
-            unloading.Sort((a,b)=>a.Arrival!=b.Arrival?a.Arrival.CompareTo(b.Arrival):a.Shop.CompareTo(b.Shop));
+            unloading.Sort((a,b)=>a.Unload!=b.Unload?a.Unload.CompareTo(b.Unload):a.Shop.CompareTo(b.Shop));
         }
         // Eight-metre bins cover the two-metre door sensor with at most four
         // lookups. Wrapped cells are safe because the final test is in world space.
@@ -397,6 +417,8 @@ namespace Haven
                 bool shop=t.kind==Kind.Shops||Catalog.Mixed(t);
                 float blind=shop?Shutter(t,sim.Report(lot),FrontLightHour):0;
                 bool lit=shop&&blind<.99f;
+                if(lit&&lampsOn)ShopLight(door,Quaternion.Euler(0,detail.yaw,0)*Vector3.back,
+                    (1-blind)*(.62f+.38f*open),shape.hasCafe);
                 for(int sign=-1;sign<=1;sign+=2){
                     float leaf=sign*(.4f+.59f*open);
                     detail.Box(leaf,1.19f,-.123f,.792f,2.32f,.047f,C(0x294252));
@@ -428,28 +450,49 @@ namespace Haven
             int lo=0,hi=unloading.Count;
             while(lo<hi){
                 int m=(lo+hi)/2;
-                if(unloading[m].Arrival<=minute-4)lo=m+1;else hi=m;
+                if(unloading[m].Unload<=minute-4)lo=m+1;else hi=m;
             }
-            for(int i=lo;i<unloading.Count&&unloading[i].Arrival<=minute;i++){
+            for(int i=lo;i<unloading.Count&&unloading[i].Unload<=minute;i++){
                 var d=unloading[i];
-                float dt=minute-d.Arrival;
-                if(dt<0||dt>=4||!SpaceForPerson||d.Shop==Draft||d.Shop<0||
+                float dt=minute-d.Unload;
+                if(dt<0||dt>=4||occupancy>=DrawCapacity-4||d.Shop==Draft||d.Shop<0||
                    (Pos(d.Shop%N,d.Shop/N)-eye).sqrMagnitude>150*150)continue;
                 ref var t=ref sim.Tiles[d.Shop];
-                int access=Access!=null?Access(d.Shop):sim.Frontage(d.Shop);
-                if(access<0||t.build!=0||!OnDuty(d.Shop,out var receiver,out int slot))continue;
+                int access=d.Bay>0?d.Bay-1:Access!=null?Access(d.Shop):sim.Frontage(d.Shop);
+                if(access<0||t.build!=0)continue;
+                bool staffed=OnDuty(d.Shop,out var receiver,out int slot);
                 var door=sim.Geometry.Doorstep(d.Shop,access);
                 if(sim.Tiles[access].design==Catalog.Pedestrian){
                     access=sim.LoadingPoint(access,out _);
                     if(access<0)continue;
                 }
+                if(d.Bay==0&&CurbWindow.Blocks(sim.Tiles,access,d.Unload,d.Unload+4))continue;
                 var road=Curves.Center(sim.Tiles,access);
                 var inward=door-road;inward.y=0;
-                if(inward.sqrMagnitude<16)continue;
+                Vector3 van,heading;
+                bool bay;
+                if(d.Bay>0){
+                    // The ledger owns both stalls for this interval. Running the
+                    // ordinary parking search here can reject the truck's own bay.
+                    if(!CurbWindow.Blocks(sim.Tiles,access,d.Unload,d.Arrival))continue;
+                    var rotation=Quaternion.Euler(0,90*sim.Tiles[access].loadingSide,0);
+                    van=road+rotation*new Vector3(4.8f,Streets.Surface,0);
+                    heading=rotation*Vector3.forward;bay=true;
+                    inward=rotation*Vector3.right;
+                }else{
+                    if(inward.sqrMagnitude<16)continue;
+                    bay=Parking.LoadingSpace(access,d.Unload,door,out van,out heading);
+                }
                 var q=Quaternion.LookRotation(inward);
-                bool bay=Parking.LoadingSpace(access,d.Arrival,door,out var van,out var heading);
                 if(!bay){van=road+q*new Vector3(-1.5f,.1f,2.2f);heading=q*Vector3.right;}
-                var rear=bay?van-heading*3.05f+q*Vector3.forward*.86f:van+q*Vector3.forward*1.21f;
+                int priorCount=Street.Count;
+                Submit(new StreetActor{Id=d.TruckId,Key=d.TruckId,Kind=StreetKind.Driver,Model=6,
+                    Position=van,Forward=heading,Tile=d.Shop,Home=-1,Slot=-1,Network=-1,
+                    DoorFraction=SmoothStep(0,1,Min(dt,4-dt)/.092f),
+                    FreightFrom=d.Factory,FreightTo=d.Shop,FreightArrival=d.Arrival,FreightCases=d.Cases},0,false,d.Bay==0);
+                if(Street.Count==priorCount)continue;
+                if(!SpaceForPerson)continue;
+                var rear=bay?van-heading*3.05f+q*Vector3.forward*1.13f:van+q*Vector3.forward*1.21f;
                 if(!sim.Geometry.Dry(rear))continue;
                 ParkingPath carry=null;
                 if(!sim.Geometry.Check(rear,door)){
@@ -458,22 +501,26 @@ namespace Haven
                     foreach(var point in courierPoints)carry.Add(point);
                     if(carry.Length<=0)continue;
                 }
-                int priorCount=Street.Count;
-                Submit(new StreetActor{Id=-84000000-d.Shop,Key=-84000000-d.Shop,Kind=StreetKind.Driver,Model=6,
-                    Position=van,Forward=heading,Tile=d.Shop,Home=-1,Slot=-1,Network=-1,
-                    DoorFraction=SmoothStep(0,1,Min(dt,4-dt)/.092f),
-                    FreightFrom=d.Factory,FreightTo=d.Shop,FreightArrival=d.Arrival,FreightCases=d.Cases},0,false,true);
-                if(Street.Count==priorCount)continue;
+                // The person at the door belongs to the shift. The freight driver
+                // stays with this shipment even when nobody is there to receive it.
+                var waiting=door+q*Vector3.right*.92f;
+                if(staffed&&sim.Geometry.Dry(waiting)&&sim.Geometry.Check(door,waiting))
+                    PlacePerson(PersonAt(receiver,slot,d.Shop,StreetActivity.Receiving,waiting,(rear-waiting).normalized));
                 float progress=PingPong(dt*4,1);
                 // Keep the walking cycle proportional to the actual setback.
                 float distance=carry?.Length??Vector3.Distance(rear,door);
                 var position=carry?.Point(progress*distance)??Vector3.Lerp(rear,door,progress);
                 bool loaded=Repeat(dt*4,2)<1;
                 var forward=(loaded?1:-1)*(carry?.Direction(progress*distance,.4f)??(door-rear).normalized);
-                var courier=PersonAt(receiver,slot,d.Shop,StreetActivity.Receiving,position,forward);
-                courier.GardenStop=false;
-                courier.Speed=distance/15;
-                if(!PlacePerson(courier,progress*distance*6.4f))continue;
+                if(!SpaceForPerson)continue;
+                int key=d.TruckId-20000000;
+                var courier=new StreetActor{Id=key,Key=key,Kind=StreetKind.Walker,Home=-1,Slot=-1,
+                    Tile=d.Shop,VisitLot=d.Shop,Position=position,Forward=forward,Network=-1,Line=-1,
+                    Style=(int)(Geo.Hash((uint)d.TruckId)%6),Activity=StreetActivity.Receiving,Speed=distance/15};
+                priorCount=Street.Count;
+                Submit(courier,progress*distance*6.4f,false,true);
+                if(Street.Count==priorCount)continue;
+                ExtraPeople++;
                 if(!loaded)continue;
                 detail.origin=position+forward*.39f;detail.yaw=Atan2(forward.x,forward.z)*Rad2Deg;
                 detail.Box(0,1,0,.54f,.42f,.41f,C(0xc98b56));

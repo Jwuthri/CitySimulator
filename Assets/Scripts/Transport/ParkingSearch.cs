@@ -236,7 +236,9 @@ namespace Haven
                     float cruise=.08f+option.drive.Length/219;
                     float enter=Min(1,incoming*.425f/(walk+drive+cruise));
                     float leave=Min(1,outgoing*.425f/(walk+drive));
-                    if(!Available(bay,start-(walk+drive)*enter,end+(walk+drive)*leave))continue;
+                    float approach=start-(walk+drive)*enter,clear=end+(walk+drive)*leave;
+                    if(host.curb&&CurbWindow.Blocks(sim.Tiles,host.id,approach,clear))continue;
+                    if(!Available(bay,approach,clear))continue;
                     visit.lot=host;visit.bay=bay;visit.search=option.drive;
                     visit.cruising=cruise*enter;
                     visit.walkIn=walk*enter;visit.walkOut=walk*leave;

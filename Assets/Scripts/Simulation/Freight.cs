@@ -8,9 +8,12 @@ namespace Haven
     public struct Delivery
     {
         public int Factory,Shop,Cases,Departure,Arrival;
+        public int Bay,Wait,Serial; // Bay is one-based. Arrival is the shelf handoff.
+        public int Unload=>Bay>0?Arrival-4:Arrival;
+        public int TruckId=>-100000001-Serial;
         internal int NextFactory,NextShop; // one-based links
         public int Items=>Cases*5;
-        public bool OnRoad(float minute)=>minute>=Departure && minute<Arrival;
+        public bool OnRoad(float minute)=>minute>=Departure && minute<Unload;
     }
 
     public sealed partial class CitySim
@@ -52,11 +55,11 @@ namespace Haven
         }
         // Customers can only buy while the counter is staffed. A truck
         // arriving after closing leaves its entire load for tomorrow.
-        static int DemandAt(int demand,int minute,int open,int close)=>
+        internal static int DemandAt(int demand,int minute,int open,int close)=>
             close<=open?0:(int)((long)demand*math.clamp(minute-open,0,close-open)/(close-open));
 
         internal static void Send(ref Operations shop,ref DailyStaff plant,int factory,int cases,
-            NativeList<Delivery> shipments,int day,int blocks,int delay)
+            NativeList<Delivery> shipments,int day,int blocks,int delay,int bay=-1,int opens=0,int closes=0,int free=0)
         {
             // Each plant loads a box truck in batches. Conservative clearance
             // time includes the destination approach and morning queue delay.
@@ -65,8 +68,15 @@ namespace Haven
             int prior=shop.FreightHead>0?shipments[shop.FreightHead-1].Arrival:0;
             while(cases>0){
                 int load=math.min(cases,80);
-                int end=math.max(prior,start+duration);
-                var d=new Delivery{Factory=factory,Shop=shop.Lot,Cases=load,Departure=end-duration,
+                int requested=math.max(prior,start+duration);
+                // Hold at the factory. A slot occupies both marked spaces until
+                // the handoff. Outside the window use ordinary receiving access.
+                int dock=math.max(requested,math.max(free,opens));
+                bool booked=bay>=0&&requested<closes&&dock+4<=closes;
+                int end=booked?dock+4:bay>=0?math.max(requested,closes):requested;
+                if(booked)free=end;
+                var d=new Delivery{Factory=factory,Shop=shop.Lot,Cases=load,Departure=end-duration-(booked?4:0),
+                    Serial=shipments.Length,Bay=booked?bay+1:0,Wait=end-requested-(booked?4:0),
                     Arrival=end,NextShop=shop.FreightHead,NextFactory=plant.FreightHead};
                 shipments.Add(d);
                 shop.FreightHead=plant.FreightHead=shipments.Length;

@@ -121,18 +121,19 @@ namespace Haven
             LoanButton(a+184,false,Min(CitySim.LoanSize,Min(state.Money,state.Debt)));
             Txt(R(a,y+549,360,24),"At $0, borrow up to $10,000 or face insolvency.",12,Muted);
 
-            Txt(R(b,y+86,184,26),"Monthly balance",17,White,true);
+            Txt(R(b,y+86,184,26),"After debt / mo",17,White,true);
             Txt(R(b+180,y+86,157,26),(s.Net>0?"+":"")+Money(s.Net),18,s.Net>=0?Mint:Rose,true,2);
             void Row(int offset,string name,int amount){
                 Txt(R(b,y+offset,203,24),name,14,Muted);
                 Txt(R(b+201,y+offset,136,24),(amount>0?"+":"")+Money(amount),14,amount>0?Mint:amount<0?Rose:White,true,2);
             }
-            Row(125,"Taxes incl. land",s.Taxes.Total+s.LandTax);
-            Row(155,"Transit fares",s.BusRevenue+s.MetroRevenue+s.RailRevenue);
-            Row(185,"Networks & services",-(s.Expenses-s.Policies-state.DebtService));
-            Row(215,"Policies & housing aid",-s.Policies);
-            Row(245,"Loan interest",-state.Interest);
-            Row(275,"Principal repayment",-state.Principal);
+            Row(119,"Taxes incl. land",s.Taxes.Total+s.LandTax);
+            Row(146,"Transit fares",s.BusRevenue+s.MetroRevenue+s.RailRevenue);
+            Row(173,"Networks & services",-(s.Expenses-s.Policies-state.DebtService));
+            Row(200,"Policies & housing aid",-s.Policies);
+            Row(227,"Before debt / mo",s.Net+state.DebtService);
+            Row(254,"Loan interest",-state.Interest);
+            Row(281,"Principal repayment",-state.Principal);
             Fill(R(b,y+314,337,1),Line);
             if(DesignButton(R(b,y+319,159,28),"Trends & reserves","Review receipts, costs and savings"))showAccounts=true;
             if(DesignButton(R(b+164,y+319,173,28),"Departments","Set service budgets"))showDepartments=true;

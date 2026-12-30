@@ -6,6 +6,8 @@ half3 membraneRoof(half3 paint,float2 p){
     float2 uv=float2(.8*p.x+.6*p.y,.8*p.y-.6*p.x);
     half dust=tex2D(_Aggregate,uv*.059).g;
     half grit=tex2D(_Concrete,p*.28).r;
+    // Fine ballast fades through the texture mips at neighbourhood scale.
+    half grain=tex2D(_Aggregate,uv*.39).r-tex2Dbias(_Aggregate,float4(uv*.39,0,3)).r;
     half weather=saturate(.45h+(dust-.44h)*3.2h+(grit-.48h)*1.25h);
     float2 tile=p/float2(3.2,6.4);
     float2 dp=max(fwidth(tile),.0002);
@@ -16,7 +18,7 @@ half3 membraneRoof(half3 paint,float2 p){
     // Water pools in low, clean recesses. Windblown snow collects at seams.
     half wet=_CityWeather.z*(1-_Season.z)*smoothstep(.46h,.91h,weather);
     half snow=_Season.w*saturate(.39h+weather*.53h+seam*.18h);
-    return lerp(base*(.82h+.35h*weather-.18h*seam)*(1-.21h*wet),
+    return lerp(base*(.80h+.41h*weather-.13h*seam+clamp(grain*1.15h,-.23h,.23h))*(1-.21h*wet),
                 half3(.83,.87,.90),snow);
 }
 
@@ -317,6 +319,17 @@ half3 facadePatina(half3 color,float3 p,half3 n,float owner){
             half detail=age*(1-smoothstep(4096.,14400.,dot(ray,ray)));
             half algae=detail*(1-smoothstep(.1,2.2,p.y))*saturate(.9h-exposure+.35h*_CityWeather.z);
             color=lerp(color,color*half3(.56,.74,.51),algae*smoothstep(.29h,.51h,mottling));
+            // Hairline cracks follow aged masonry. Gate by projected pixel
+            // width so fine cracks fade before they shimmer at grazing angles.
+            UNITY_BRANCH if(age>.31 && dot(ray,ray)<1156.){
+                float2 q=uv*float2(.82,.47);
+                float split=frac(dot(floor(q),float2(.413,.731))+.521);
+                float2 v=frac(q);
+                float edge=abs(v.x-.24-.42*split-(v.y-.5)*.27-.14*(mottling-.4)-.075*(streak-.4));
+                float aa=clamp(fwidth(edge),.004,.067);
+                half fissure=(1-smoothstep(.002,.003+aa,edge))*saturate(.011/aa);
+                color*=1-fissure*detail*smoothstep(.64,.95,split)*saturate(6*v.y*(1-v.y))*.73;
+            }
             half peel=smoothstep(.64h,.72h,mottling+.22h*streak)*detail;
             color=lerp(color,half3(.51,.47,.41),peel*.47h*(1-smoothstep(3.5,6.5,p.y)));
         }
@@ -353,6 +366,13 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
             half rim=1-saturate(sight.y);
             half3 reflection=streetReflection(ray,p.y,.027);
             reflection=lerp(reflection,_Horizon,.34+.29*ray.y)*(1-.65*_Night);
+            // Warm reflected window bands break up wet asphalt after dusk.
+            if(_Night>.01 && pool>.04 && d2<1600){
+                float2 projected=p.xz+ray.xz*min(9.,2.8/max(.25,ray.y));
+                half2 bar=abs(frac(projected*float2(.36,.29))-.5);
+                half streak=1-smoothstep(.08,.27,min(bar.x,bar.y)+.14*(pattern-.4));
+                reflection+=half3(.48,.29,.13)*_Night*streak*pool*rim;
+            }
             half highlight=pow(saturate(dot(ray,_HarborSun)),92)*(1-_Night)*(1-_CityWeather.y);
             half weight=wet*(.037+.23*pool+.24*rim*rim);
             color=lerp(color*(1-.28*wet),reflection,weight)+highlight*weight;

@@ -16,6 +16,8 @@ namespace Haven
         {
             internal int day;
             internal HomeFixture fixture;
+            internal float through;
+            internal GateBooking[] priorBookings;
             internal int[] metroAccess;
             internal List<int> lots,previous;
         }
@@ -31,7 +33,7 @@ namespace Haven
 
             public void Execute(){
                 var next=(VenuePlan)GCHandle.FromIntPtr(destination).Target;
-                next.Schedule(map,reservations.sites,next.lots,next.day,reservations.count,next.fixture,0,null);
+                next.Schedule(map,reservations.sites,next.lots,next.day,reservations.count,next.fixture,next.through,next.priorBookings);
                 next.BookFans(reservations,map,next.previous,next.metroAccess);
             }
         }
@@ -43,6 +45,8 @@ namespace Haven
             var next=nextVenues??=new VenuePlan();
             next.day=queuedDay.Day;
             next.fixture=State.fixture;
+            next.through=queuedDay.Advanced?0:State.gateThrough;
+            next.priorBookings=queuedDay.Advanced?null:State.eventBookings;
             next.metroAccess=MetroAccess;
             next.previous=activeVenues.matchIndices;
             next.lots=eventLots;

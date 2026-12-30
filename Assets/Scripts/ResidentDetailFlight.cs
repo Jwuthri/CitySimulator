@@ -65,6 +65,23 @@ namespace Haven
                     }
                     Capture("Wardrobe"+k,1.73f);
                 }
+                for(int group=1;group<=6;group++){
+                    for(int j=0;j<8;j++){
+                        int model=37+(group-1)*8+j;
+                        var m=library[model];
+                        if(!m.skeleton||m.near.vertexCount<=m.far.vertexCount)
+                            throw new InvalidOperationException("Missing resident rig "+model);
+                        Place(m,StreetModels.Resident(-1,model),new Vector3((j-3.5f)*.84f,-.91f,0),178);
+                    }
+                    Capture("Cast"+group,1.84f);
+                }
+                for(int row=0;row<2;row++){
+                    for(int j=0;j<8;j++){
+                        int index=row==0?37+j:53+j;
+                        Place(library[index],StreetModels.Resident(j*6,index),new Vector3((j-3.5f)*.84f,-.91f,0),138);
+                    }
+                    Capture("Walk"+row,1.84f);
+                }
                 for(int range=0;range<2;range++){
                     if(range==1&&!CityKits.Active)continue;
                     for(int k=0;k<3;k++){
@@ -80,6 +97,25 @@ namespace Haven
                         Capture("Doors"+range+"-"+k,4.99f);
                     }
                 }
+                for(int j=0;j<4;j++){
+                    var model=j==2?library.Fleet(3):library[j==3?2:4];
+                    Vector4 pose=j==0?new Vector4(Mathf.Cos(1.1f),Mathf.Sin(1.1f),0,7):CarDoors.Motion(1,true);
+                    Place(model,pose,new Vector3((j%2-.5f)*5.35f,.61f-2.8f*(j/2),0),j==0?-22:117);
+                    var go=display[display.Count-1];
+                    go.transform.localRotation=Quaternion.Euler(-15,0,0)*go.transform.localRotation;
+                }
+                Capture("Pickup",3.2f);
+                for(int j=0;j<4;j++){
+                    var here=new Vector3((j%2-.5f)*5.14f,.36f-(j/2)*3.21f,0);
+                    var facing=99f;
+                    Place(library[85+j],new Vector4(1,0,0,-1),here,facing);
+                    if(j==2)continue;
+                    var seat=StreetModels.RiderFit(Matrix4x4.TRS(here,Quaternion.Euler(0,facing,0),Vector3.one),j);
+                    var rider=StreetModels.Resident(48,131+j);
+                    if(j<2)rider.w+=5;
+                    Place(library.Citizen(j,131+j),rider,seat.GetColumn(3),facing);
+                }
+                Capture("TwoWheels",3.27f);
                 Debug.Log("Detail finished");
             }finally{
                 lens.targetTexture=null;RenderTexture.active=old;

@@ -79,7 +79,7 @@ namespace Haven
             }
             if(profile&&GuestAt(floorGuests[active].Index,out var resident,out int slot)){
                 int room=floorGuests[active].Room;
-                Portrait(x+16,y+16,48,StreetActor.Look(resident));
+                Portrait(x+16,y+16,48,StreetActor.Look(resident),resident.Id);
                 Txt(R(x+77,y+13,191,27),GuestName(resident),16,White,true);
                 Txt(R(x+77,y+40,205,23),resident.Age+"   ·   "+resident.Occupation,13,Muted);
                 if(Sym(R(x+270,y+12,32,32),24,"Close visitor")){neighborPick=0;return true;}
@@ -129,7 +129,7 @@ namespace Haven
                 bool over=row.Contains(mouseUI);
                 if(over)neighborHighlight=guest.Id;
                 ListRow(row);
-                Portrait(x+20,y+5,40,StreetActor.Look(guest));
+                Portrait(x+20,y+5,40,StreetActor.Look(guest),guest.Id);
                 Txt(R(x+71,y+4,168,22),GuestName(guest),14,White,true);
                 int visitor=NeighborIndex(e.Id);
                 bool chatting=visitor>=0&&neighbors[visitor].Partner>0;

@@ -20,6 +20,18 @@ class PulseTest(unittest.TestCase):
         with patch.object(pulse,'now',return_value=4),patch.object(pulse,'get',return_value={
                 'hourly':{'time':[1,2,3],'sea_level_height_msl':[-.64,None,0]}}):
             self.assertEqual([x['value'] for x in pulse.water(11)['rows']],[-.64,0])
+    def test_sunlight_hours(self):
+        hourly=dict(time=[100,200,300],cloud_cover_low=[1,None,0],cloud_cover_mid=[2,3,0],
+                    cloud_cover_high=[4,5,0],direct_radiation=[150,130,0],diffuse_radiation=[12,22,0],
+                    wind_gusts_10m=[27,17,0])
+        with patch.object(pulse,'get',return_value=dict(hourly=hourly)) as request:
+            for city in pulse.regions:
+                result=pulse.sunlight(city)['rows']
+                self.assertEqual([r['at'] for r in result],[100,300])
+                self.assertEqual(result[0],dict(at=100,low=1,mid=2,high=4,direct=150,diffuse=12,gust=27))
+                self.assertEqual(result[1]['direct'],0)
+                self.assertEqual(request.call_args.kwargs['past_days'],7)
+                self.assertEqual(request.call_args.kwargs['timeformat'],'unixtime')
     def test_local_calendar(self):
         with patch.dict(os.environ,{},clear=True),patch.object(pulse,'get',side_effect=ConnectionError()):
             for i in pulse.regions:

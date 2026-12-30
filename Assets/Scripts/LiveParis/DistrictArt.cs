@@ -25,11 +25,11 @@ namespace Haven
         }
         internal readonly Dictionary<MapFeature,RoofSurvey> models=new();
         Dictionary<int,List<RoofSurvey>> tokyo;
-        void LoadTokyo(string folder){
+        void LoadTokyo(string folder,string filename="Chiyoda.bin"){
             try{
-                using var r=new BinaryReader(File.OpenRead(Path.Combine(folder,"Chiyoda.bin")));
+                using var r=new BinaryReader(File.OpenRead(Path.Combine(folder,filename)));
                 if(r.ReadInt32()!=0x31494843)throw new InvalidDataException("PLATEAU");
-                tokyo=new();
+                tokyo??=new();
                 for(int i=r.ReadInt32();i>0;i--){
                     int n=r.ReadInt32(),k=r.ReadInt32();
                     if(n<3||n>65535||k%3!=0||k>2000000)throw new InvalidDataException("Building size");
@@ -45,7 +45,7 @@ namespace Haven
                     if(!tokyo.TryGetValue(key,out var rows))tokyo[key]=rows=new();
                     rows.Add(row);
                 }
-            }catch(Exception e){tokyo=null;Debug.LogWarning("Tokyo · "+e.Message);}
+            }catch(Exception e){if(tokyo?.Count==0)tokyo=null;Debug.LogWarning("Tokyo · "+e.Message);}
         }
         void MatchTokyo(MapFeature f,Vector3 c,Vector3 d,int key){
             float best=Clamp(.29f*Min(d.x,d.z),2.2f,7);
@@ -126,6 +126,7 @@ namespace Haven
         }
         internal void DrawProps(Geo g,int tile,int lod){
             Buildings(g,tile);
+            DrawStreet(g,tile,lod);
             if(lod>2||props[tile]==null)return;
             var metal=C(0x47545c);var white=C(0xe6e4d8);var wood=C(0xad784b);
             var yellow=C(0xfbb135);var blue=C(0x2375a4);
@@ -156,6 +157,7 @@ namespace Haven
                         for(int j=-1;j<=1;j+=2)Box(j*1.45f,1.3f,-.41f,.1f,2.49f,.1f,metal);
                         Box(0,.55f,0,2.6f,.14f,.43f,wood);break;
                     case 9:
+                        if(Count(12)>0)break;
                         int index=MappedStreets.TileAt(p);float dist=49,yaw=0,h=0;
                         for(int j=graph.streets[index];j>=0;j=graph.spans[j].link){
                             ref var s=ref graph.spans[j];if(s.path||s.underpass)continue;

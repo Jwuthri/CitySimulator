@@ -164,7 +164,7 @@ namespace Haven
                     Vector3 p=t.train.Point(d);
                     var lateral=Vector3.Cross(Vector3.up,(t.train.Point(d+1)-p).normalized);
                     var pos=p+Vector3.up*.1f+lateral*(1.6f+gap*(.85f+(i%3)*.72f));
-                    var m=models[8+(i+t.hub)%8];
+                    var m=models.Citizen((i+t.hub)%8,t.hub*131+i);
                     stride.SetVector("_Stride",StreetModels.Resident(gap<1?(now*5+i)%24:-1,t.hub*131+i));
                     Graphics.DrawMesh(m.near,Matrix4x4.TRS(pos,Quaternion.LookRotation(leaving?lateral:-lateral),Vector3.one),
                         m.material,0,camera,0,stride);

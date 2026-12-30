@@ -135,6 +135,11 @@ namespace Haven
         public bool RoadTrip(float hour,out int from,out int to,out float progress)
         {
             float minute=hour*60;
+            if(Visit.Emergency&&Visit.Unit>0&&minute>=Visit.LeaveScene&&minute<Visit.Arrival){
+                from=Home;to=ClinicLot;
+                progress=Unity.Mathematics.math.saturate((minute-Visit.LeaveScene)/Unity.Mathematics.math.max(1,Visit.Travel-1));
+                return true;
+            }
             if(Visit.Emergency && minute>=Visit.Dispatch && minute<Visit.Arrival-Visit.Travel){
                 from=ClinicLot;to=Home;
                 progress=Unity.Mathematics.math.saturate((minute-Visit.Dispatch)/Visit.ResponseMinutes);
@@ -169,6 +174,7 @@ namespace Haven
         public int Destination(float hour)
         {
             int minute = Minute(hour);
+            if(rescueUntil>0&&(hour*3600<rescueUntil||Visit.Emergency&&minute<Visit.LeaveScene))return Home;
             if(match.Active(minute))return minute<match.leave?match.lot:Home;
             var outing=OutingAt(minute);
             if(outing.Valid)return minute<outing.End?outing.Lot:DepartureLot(outing);
@@ -178,6 +184,12 @@ namespace Haven
         public string Activity(float hour)
         {
             int minute = Minute(hour);
+            if(rescueUntil>0&&hour*3600<rescueUntil)
+                return rescueUntil-hour*3600>FireRescue.ReachGround?"Waiting for ladder rescue":"Ladder rescue";
+            if(Visit.Emergency&&minute>=Visit.Call&&minute<Visit.Arrival){
+                if(rescueUntil>0&&minute<Visit.AtScene)return "Waiting for paramedics";
+                return Visit.Status(minute);
+            }
             if(lodging>0&&RegionalJob==0&&Destination(hour)==Overnight&&!Trip(hour,out _,out _,out _)&&!OutingTrip(hour,out _,out _,out _))
                 return minute<evacuatingUntil?"Evacuating after a fire":"In temporary housing";
             if(RegionalJob!=0)return (minute<StartMinute?minute+1440:minute)<EndMinute?"Regional commute and work":"At home";

@@ -10,6 +10,9 @@ namespace Haven
     public struct FireOrder
     {
         public int id,station,destination,revision,dispatch,eta,arrival,worked,returnDue,returned,blocked;
+        public int lines;
+        internal int Crew=>Clamp(lines,1,2);
+        internal bool OnScene=>id>0&&arrival>0&&worked==0;
         public int[] outbound,inbound;
         internal bool Active=>id>0&&dispatch>0&&blocked==0&&returned==0;
         internal bool Returning=>Active&&worked>0;
@@ -54,8 +57,13 @@ namespace Haven
                 o=new FireOrder{id=v.fireDay,station=v.engine,destination=v.fireLot,revision=1};
                 if(v.engine<0)return;
                 o.dispatch=600;
+                o.lines=(uint)v.engine<Tiles.Length?Clamp(PresentAt(v.engine,600),1,2):1;
             }
-            if(!o.Active)return;
+            // Losing the route home cannot strand the crew on screen after containment.
+            if(!o.Active){
+                if(o.OnScene&&minute>=v.FireEnd)o.worked=v.FireEnd;
+                return;
+            }
             if(start||dispatchCheck!=Revision){
                 dispatchCheck=Revision;
                 int street=Frontage(o.destination),baseRoad=Frontage(o.station);
@@ -63,6 +71,7 @@ namespace Haven
                    !EngineRoute(baseRoad,street,out var there)||!EngineRoute(street,baseRoad,out var back)){
                     o.blocked=start?600:minute;o.revision++;
                     if(o.arrival==0){v.engine=-1;v.minutes=0;}
+                    else if(o.worked==0&&minute>=v.FireEnd)o.worked=v.FireEnd;
                     return;
                 }
                 v.fireStreet=street;

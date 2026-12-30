@@ -43,6 +43,9 @@ namespace Haven
         public int OpeningMinute=>firstShift*15;
         public int ClosingMinute=>lastShift*15;
         public int Shortfall=>math.max(0,Requested-Delivered);
+        // Retail receipts include the shop margin over local/import costs.
+        // At six sales per post this leaves $192–216 for payroll and overhead.
+        internal const int RetailBasket=46;
         public int DailyCosts=>Payroll/30+Crew.Positions*12;
         public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
         public bool Bankrupt=>ClosedUntil!=0;
@@ -224,9 +227,10 @@ namespace Haven
                 var net=Networks[t.group];
                 int capacity=r.Crew.Positions,workers=r.Today.Staff-r.Today.Absent;
                 bool factory=r.Kind==Kind.Industry;
-                int market=math.max(1,factory?net.Industry:r.Kind==Kind.Offices?net.Offices:net.Shops);
+                int market=factory?net.trading.y:r.Kind==Kind.Offices?net.trading.z:net.trading.x;
                 r.Damage=t.condition.damage;
-                r.Demand=t.connected?(int)((long)(net.Population+20)*capacity*3*(OrderIndex>0?OrderIndex:100)/(market*100L)):0;
+                r.Demand=t.connected&&t.power&&t.water&&market>0?
+                    (int)((long)(math.round(net.OrderBase)+20)*capacity*net.OrderWeight(t)*3*(OrderIndex>0?OrderIndex:100)/(market*100L)):0;
                 if(r.Kind==Kind.Offices){
                     // A staffed office sells services directly, without warehouse stock.
                     r.Today.Customers=t.power&&t.water?math.min(r.Demand,r.ServiceLimit):0;
@@ -273,6 +277,7 @@ namespace Haven
         // the order. Rotate the first buyer daily to share scarce local stock.
         void Exchange(){
             int count=Counters[4];
+            var dockTimes=new NativeHashMap<int,int>(8,Allocator.Temp);
             municipal=0;
             for(int j=0;j<count;j++){
                 var supplier=Staff[j];
@@ -302,8 +307,19 @@ namespace Haven
                     int factory=Buildings[id];
                     int blocks=Journey.Distance(factory,lot,Size,Sites,Route);
                     int delay=Journey.QueueMinutes(factory,lot,Size,blocks,480,600,Sites,Route);
-                    Journey.Loading(Sites[lot].Front,Sites,Map,Size,out int walk);
-                    FreightLedger.Send(ref r,ref supplier,factory,shipped,Shipments,Day,blocks,delay+walk);
+                    int street=Journey.Loading(Sites[lot].Front,Sites,Map,Size,out int walk);
+                    int bay=-1,opens=0,closes=0,key=0,free=0;
+                    if(street>=0&&Map[street].loadingMate>0){
+                        var road=Map[street];int mate=road.loadingMate-1;
+                        if((uint)mate<Map.Length&&CurbWindow.Pair(street,road,mate,Map[mate],Size)&&
+                            Journey.VehicleGroup(mate,Sites,Map)==group&&CurbWindow.Serves(street,road.loadingSide,lot,Size)){
+                            bay=street;key=math.min(street,mate);
+                            opens=road.loadingStart*60;closes=road.loadingEnd*60;
+                            dockTimes.TryGetValue(key,out free);
+                        }
+                    }
+                    FreightLedger.Send(ref r,ref supplier,factory,shipped,Shipments,Day,blocks,delay+walk,bay,opens,closes,free);
+                    if(bay>=0)dockTimes[key]=Shipments[r.FreightHead-1].Arrival;
                     Staff[id]=supplier;
                     wanted-=shipped;
                     if(supplier.Offered==0){head=supplier.NextSupplier;SetHead(group,head);}
@@ -314,6 +330,7 @@ namespace Haven
                 r.Delivered=local+r.Imported;
                 Settle(j,ref r,buyer);
             }
+            dockTimes.Dispose();
             for(int j=0;j<count;j++){
                 var supplier=Staff[j];
                 if(supplier.Trade!=Kind.Industry)continue;
@@ -330,7 +347,7 @@ namespace Haven
             int sold=math.min(math.min(stock,r.ServiceLimit),math.max(priority,r.Demand));
             if(!factory && r.FreightHead!=0)FreightLedger.Stock(r,Shipments,1440,out sold);
             r.Today.Customers=sold;r.ClosingStock=stock-sold;
-            r.Today.Revenue=priority*50+(sold-priority)*(factory?52:36);
+            r.Today.Revenue=priority*50+(sold-priority)*(factory?52:Operations.RetailBasket);
             r.Today.Profit=r.Today.Revenue-r.GoodsBill-r.DailyCosts;
             team.OperatingProfit=r.Today.Profit;
             Staff[index]=team;

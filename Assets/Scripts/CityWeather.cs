@@ -63,9 +63,15 @@ namespace Haven
                 var report=weather.current;
                 // Do not inherit the player's simulated rain, winter snow or sky override.
                 rain=report?.rain??0;mist=report?.mist??0;cloud=report?.cloud??.22f;
+                var sun=liveParis.pulse?.solar;
+                if(sun!=null){
+                    float layers=1-(1-sun.low*.01f)*(1-sun.mid*.008f)*(1-sun.high*.004f);
+                    cloud=Lerp(cloud,layers,report==null?1:.58f);
+                }
                 freeze=report?.snow??0;wet=report==null?0:weather.wet;
                 if(report!=null){
                     var drift=report.Drift;
+                    if(sun!=null)drift*=1+Clamp01((sun.gust-report.wind)/45)*(.32f+.29f*Sin((float)(liveParis.data.ViewNow%3600)*.43f));
                     wind=new Vector4(drift.x,drift.y,1,(float)(liveParis.data.ViewNow%3600));
                 }
                 Shader.SetGlobalVector("_Season",new Vector4(spring*climate,summer,freeze,freeze*wet));

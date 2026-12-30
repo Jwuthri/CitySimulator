@@ -103,9 +103,16 @@ namespace Haven
             var atlas=Task.Run(async ()=>new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
             var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"]):null);
             var bicycles=Task.Run(()=>new ParisVelib(place.Paris?paths["bikes"]:folder,place));
-            var service=Task.Run(()=>new ParisTransit(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
-                Path.Combine(folder,$"World{world}.bin"),place));
-            var mainline=Task.Run(()=>place.Paris?new ParisTransit(Path.Combine(paths["trains"],"ParisMainline.bin")):null);
+            // Build the first timetable window on the loader threads. The
+            // first approach to street scale must not index every GTFS trip.
+            ParisTransit ReadService(string path){
+                var timetable=new ParisTransit(path,place);
+                timetable.Tick(place.Local(DateTimeOffset.UtcNow));
+                return timetable;
+            }
+            var service=Task.Run(()=>ReadService(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
+                Path.Combine(folder,$"World{world}.bin")));
+            var mainline=Task.Run(()=>place.Paris?ReadService(Path.Combine(paths["trains"],"ParisMainline.bin")):null);
             var walks=Task.Run(()=>place.Paris?ParisWalks.Load(paths["footfall"]):null);
             var pois=Task.Run(()=>place.Paris?null:ParisWalks.Places(folder,world));
             var counters=Task.Run(()=>{
@@ -155,6 +162,7 @@ namespace Haven
                 Begin(true,null,false,world,region);
                 session.walks=new ParisWalks{places=Optional(pois),pulse=session.pulse};
                 session.walks.Set(Optional(walks));
+                if(session.pulse.atlas?.life is DistrictLife area)area.vacation=session.walks.profiles?.vacation;
                 session.traffic=new ParisFlow(session.data,sim,passengers,view.material);
                 session.sky=new ParisSky(place.Paris?sim.Region:null);
                 liveParis=session;
@@ -459,17 +467,26 @@ namespace Haven
             if(s.daylight){clock=12;night=dusk=0;}
             if(!s.tracking){
                 var surface=focus;surface.y=0;
+                MidnightProbe.Mark("inputs");
                 outskirts?.Stream(cam,surface,distance,view.material);
                 float motion=data.Replay?s.history.playing?Min(.25f,dt*s.history.speed):0:dt;
+                MidnightProbe.Mark("outskirts");
                 s.walks.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,s.pulse.exposure);
+                s.pulse.street.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,
+                    s.pulse,s.transit?.localNetwork,s.walks.enabled);
+                MidnightProbe.Mark("walks");
                 s.traffic.Draw(cam,view.streetLibrary,view.material,surface,distance,motion,
                     (float)data.local.TimeOfDay.TotalSeconds,!s.Transit&&!s.Boats&&!s.Bikes&&s.colors);
+                MidnightProbe.Mark("cars");
                 s.velib?.Neighbourhood(s.pulse.atlas?.life,s.DisplayTime,surface,distance);
                 s.velib?.Draw(cam,view.streetLibrary,view.material,surface,distance,s.Bikes);
+                MidnightProbe.Mark("bikes");
                 s.seine?.Draw(cam,surface,distance,s.Boats);
                 s.transit?.Draw(cam,view.material,surface,distance,s.Transit);
             }
+            MidnightProbe.Mark("transit");
             view.Rebuild();
+            MidnightProbe.Mark("rebuild");
             UpdateSky();view.Render(distance,night,dusk,dt,clock,s.tracking);
             // The street renderer sets a short fog-based far plane. A plane
             // can be 12 km above the map even with the camera right behind it.
@@ -478,6 +495,7 @@ namespace Haven
                 cam.farClipPlane=116000;
                 s.sky.Aerial(cam);
             }
+            MidnightProbe.Mark("render");
             s.sky.Draw(cam,data);
             UpdateSound();
         }

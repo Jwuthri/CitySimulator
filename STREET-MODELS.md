@@ -43,8 +43,64 @@ The project includes converted geometry and texture maps. To regenerate them, do
 | 34 | [fast-food-restaurant](https://mint.gg/free-3d-models/fast-food-restaurant) | 11.8 6.1 9.3 |
 | 35 | [apartment-tower-block](https://mint.gg/free-3d-models/apartment-tower-block) | 13 39 11.5 |
 | 36 | [modern-office-skyscraper](https://mint.gg/free-3d-models/modern-office-skyscraper) | 13.2 62 12 |
+| 37 | [chinese-man-in-casual-clothes](https://mint.gg/free-3d-models/chinese-man-in-casual-clothes) | 1.79 |
+| 38 | [woman-in-business-suit](https://mint.gg/free-3d-models/woman-in-business-suit) | 1.71 |
+| 39 | [woman-in-cardigan](https://mint.gg/free-3d-models/woman-in-cardigan) | 1.66 |
+| 40 | [man-in-gray-suit](https://mint.gg/free-3d-models/man-in-gray-suit) | 1.83 |
+| 41 | [man-in-polo-shirt](https://mint.gg/free-3d-models/man-in-polo-shirt) | 1.78 |
+| 42 | [woman-in-jeans](https://mint.gg/free-3d-models/woman-in-jeans) | 1.70 |
+| 43 | [teenage-girl-character](https://mint.gg/free-3d-models/teenage-girl-character) | 1.43 |
+| 44 | [elderly-asian-woman](https://mint.gg/free-3d-models/elderly-asian-woman) | 1.61 |
+| 45 | [man-in-flannel-shirt](https://mint.gg/free-3d-models/man-in-flannel-shirt) | 1.77 |
+| 46 | [woman-in-leather-jacket](https://mint.gg/free-3d-models/woman-in-leather-jacket) | 1.69 |
+| 47 | [korean-woman-in-casual-clothes](https://mint.gg/free-3d-models/korean-woman-in-casual-clothes) | 1.68 |
+| 48 | [man-in-black-suit](https://mint.gg/free-3d-models/man-in-black-suit) | 1.85 |
+| 49 | [young-man-in-white-t-shirt](https://mint.gg/free-3d-models/young-man-in-white-t-shirt) | 1.81 |
+| 50 | [woman-in-streetwear](https://mint.gg/free-3d-models/woman-in-streetwear) | 1.73 |
+| 51 | [black-boy-character](https://mint.gg/free-3d-models/black-boy-character) | 1.34 |
+| 52 | [elderly-man-character](https://mint.gg/free-3d-models/elderly-man-character) | 1.72 |
+| 53 | [man-in-bomber-jacket](https://mint.gg/free-3d-models/man-in-bomber-jacket) | 1.82 |
+| 54 | [female-office-worker](https://mint.gg/free-3d-models/female-office-worker) | 1.73 |
+| 55 | [japanese-woman-in-casual-clothes](https://mint.gg/free-3d-models/japanese-woman-in-casual-clothes) | 1.64 |
+| 56 | [man-in-shirt-and-tie](https://mint.gg/free-3d-models/man-in-shirt-and-tie) | 1.81 |
+| 57 | [man-in-cargo-pants](https://mint.gg/free-3d-models/man-in-cargo-pants) | 1.76 |
+| 58 | [young-woman-in-white-t-shirt](https://mint.gg/free-3d-models/young-woman-in-white-t-shirt) | 1.67 |
+| 59 | [young-girl-character](https://mint.gg/free-3d-models/young-girl-character) | 1.29 |
+| 60 | [elderly-black-woman](https://mint.gg/free-3d-models/elderly-black-woman) | 1.66 |
+| 61 | [korean-man-in-casual-clothes](https://mint.gg/free-3d-models/korean-man-in-casual-clothes) | 1.78 |
+| 62 | [woman-in-denim-overalls](https://mint.gg/free-3d-models/woman-in-denim-overalls) | 1.71 |
+| 63 | [chinese-woman-in-casual-clothes](https://mint.gg/free-3d-models/chinese-woman-in-casual-clothes) | 1.67 |
+| 64 | [man-in-turtleneck](https://mint.gg/free-3d-models/man-in-turtleneck) | 1.82 |
+| 65 | [man-in-streetwear](https://mint.gg/free-3d-models/man-in-streetwear) | 1.80 |
+| 66 | [woman-in-casual-clothes](https://mint.gg/free-3d-models/woman-in-casual-clothes) | 1.72 |
+| 67 | [indian-boy-character](https://mint.gg/free-3d-models/indian-boy-character) | 1.41 |
+| 68 | [elderly-asian-man](https://mint.gg/free-3d-models/elderly-asian-man) | 1.69 |
+| 69 | [man-in-winter-jacket](https://mint.gg/free-3d-models/man-in-winter-jacket) | 1.80 |
+| 70 | [woman-in-puffer-jacket](https://mint.gg/free-3d-models/woman-in-puffer-jacket) | 1.72 |
+| 71 | [woman-in-winter-coat](https://mint.gg/free-3d-models/woman-in-winter-coat) | 1.66 |
+| 72 | [man-in-winter-coat](https://mint.gg/free-3d-models/man-in-winter-coat) | 1.84 |
+| 73 | [man-in-raincoat](https://mint.gg/free-3d-models/man-in-raincoat) | 1.78 |
+| 74 | [woman-in-raincoat](https://mint.gg/free-3d-models/woman-in-raincoat) | 1.70 |
+| 75 | [child-in-yellow-raincoat](https://mint.gg/free-3d-models/child-in-yellow-raincoat) | 1.37 |
+| 76 | [elderly-woman-character](https://mint.gg/free-3d-models/elderly-woman-character) | 1.64 |
+| 77 | [construction-worker-character](https://mint.gg/free-3d-models/construction-worker-character) | 1.81 |
+| 78 | [female-construction-worker](https://mint.gg/free-3d-models/female-construction-worker) | 1.73 |
+| 79 | [garbage-collector-worker](https://mint.gg/free-3d-models/garbage-collector-worker) | 1.78 |
+| 80 | [female-bartender](https://mint.gg/free-3d-models/female-bartender) | 1.71 |
+| 81 | [cashier-character](https://mint.gg/free-3d-models/cashier-character) | 1.68 |
+| 82 | [female-runner-athlete](https://mint.gg/free-3d-models/female-runner-athlete) | 1.69 |
+| 83 | [male-athlete-character](https://mint.gg/free-3d-models/male-athlete-character) | 1.83 |
+| 84 | [paramedic-character](https://mint.gg/free-3d-models/paramedic-character) | 1.79 |
+| 85 | [mint-green-retro-scooter](https://mint.gg/free-3d-models/mint-green-retro-scooter) | 0.79 1.22 1.86 |
+| 86 | [red-commuter-motorcycle](https://mint.gg/free-3d-models/red-commuter-motorcycle) | 0.84 1.25 2.04 |
+| 87 | [street-sweeper-truck](https://mint.gg/free-3d-models/street-sweeper-truck) | 2.2 2.58 4.8 |
+| 88 | [cargo-bike](https://mint.gg/free-3d-models/cargo-bike) | 0.74 1.1 2.31 |
 
 ## Scope and verification
+
+The original eight resident meshes occupy slots 8–15. Slots 37–76 add forty civilian outfits and 77–84 add job and activity outfits. Slots 85–88 hold the scooter, motorcycle, sweeper and cargo bicycle. The building atlas retains its original slots. The civilian mesh and dye selection use the resident ID across the sidewalk, cabin, platform and profile. Work and exercise poses may switch the whole mesh for the duration of an activity. The underlying eight style categories still drive distant proxies.
+
+Run `python3 Tools/street-models.py PATH_TO_GLBS 37` to regenerate the expansion alone. The optional number sets the first model to bake. The new models use smaller color and surface maps to limit texture memory.
 
 The high-detail street view uses the imported figures for walking and standing residents and the imported vehicles for traffic and parking. Both vehicle meshes carry rigid fittings baked by the importer. Eight distinct silhouettes continue into the distant traffic renderer. The street kit builds generic homes, businesses, schools and clinics from procedural geometry. The textured house and shop meshes remain available to the classic renderer. The [City Collection](docs/CITY-COLLECTION.md) describes model selection, regional exceptions and verification.
 
@@ -52,17 +108,31 @@ The high-detail street view uses the imported figures for walking and standing r
 
 The source GLBs are static. The citymesh importer fits a 21-joint body rig to each figure and splits welded garment seams. The pelvis, spine, shoulders, arms, hands, neck, head, legs, feet and toes use a custom skeletal animation system. It does not require a Unity Animator on each resident. ResidentRig.cs solves the knees from hip and ankle positions, counter-rotates the torso and articulates the feet. The authored walk is procedural. Hand and foot placements are approximate, particularly for figures originally posed with crossed legs, loose clothing or hands in pockets.
 
-Each rig bakes a 48-sample cycle into a 64 × 48 half-float joint palette shared by both mesh levels. The last texel in each row tracks the hand for carried items. The route advances the cycle once per 1.25 metres scaled by the resident's stride. The motion data is shared between color and shadow passes. Standing and distant street proxies, specialized indoor scenes and the platform cutaway retain their separate poses.
+Each rig bakes 48 walking frames and 24 cycling frames into a 64 × 72 half-float joint palette shared by both mesh levels. The last texel in each row tracks the hand for carried items. The route advances the cycle once per 1.25 metres scaled by the resident's stride. The motion data is shared between color and shadow passes. Standing and distant street proxies, specialized indoor scenes and the platform cutaway retain their separate poses.
 
 CarParts.cs separates wheel faces from the body at import. Near vehicles use the original wheels rotating about measured axles. Tinted windows blend over simplified seats and dashboard panels. Glass is drawn last within the car mesh, so overlapping vehicles can show sorting artifacts. The skyline reflection is approximate. The detailed traffic models use running, brake and headlight emission. At dusk and night, up to 128 nearby vehicles share an additive batch for road illumination. These beams are flat projections without dynamic shadows. Parked cars keep their lights off. Moving cars use the detailed mesh within approximately 48 metres. Walkers use the detailed mesh within approximately 32 metres. Beyond those distances the lighter car mesh drops the cabin and rotating wheels, and the lighter pedestrian mesh uses the same skeleton. Cars keep the reduced mesh of the same textured model at longer distances, including in the indirect renderer. Pedestrians switch to simple proxies beyond roughly 94 metres. The indirect renderer staggers detail changes slightly per actor. Model selection uses the same lot seed and rotation for drawing and picking.
 
-Run Unity in batch mode with `-executeMethod StreetMotionChecks.Verify` to check both mesh levels, joint transforms, ankle travel, wheel groups and light masks. Run the built player with `-batchmode -havenDense -havenRender -havenStreetLoad` for a full-resolution rush-hour check. Add `-cpuActors` to exercise the fallback path.
+Run `./Tools/mac.sh motion` to check both mesh levels, joint transforms, ankle travel, wheel groups and light masks. Run the built player with `-batchmode -havenDense -havenRender -havenStreetLoad` for a full-resolution rush-hour check. Add `-cpuActors` to exercise the fallback path.
+
+To compare Port Azure and Eastbank in the same player, run each test separately. Port Azure samples the morning for a resident driving near a pedestrian. Eastbank uses a fixed rush hour. Each log reports the moving camera separately from stationary High and Cinematic views.
+
+```sh
+mkdir -p Build/StreetLife
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -havenQA -havenStreetLoad -logFile "$PWD/Build/StreetLife/azure.log"
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -havenDense -havenStreetLoad -logFile "$PWD/Build/StreetLife/eastbank.log"
+```
 
 After building on macOS, run the following from the project root to load both mesh levels and textures, capture in-game views and check residential picking. This uses a GPU render texture and requires graphics support.
 
 ```sh
-cd Build/Fusion-Master
-./Tidehaven.app/Contents/MacOS/Tidehaven -batchmode -havenQA -streetModels -logFile "$PWD/street-models.log"
+./Tools/mac.sh play --no-build --foreground -batchmode -havenQA -streetModels -logFile "$PWD/Build/Fusion-Master/street-models.log"
 ```
 
-The capture writes Walker.png, Driver.png and Residence.png alongside the app. Look for `Street models finished` in the log.
+For the cast, vehicle door and rider fit captures, use a separate test log folder. The camera renders the production models, joint textures and shaders.
+
+```sh
+mkdir -p Build/StreetLife
+./Tools/mac.sh play --no-build --foreground -havenQA -planningQA -residentDetailQA -logFile "$PWD/Build/StreetLife/detail.log"
+```
+
+The `-streetModels` capture writes Walker.png, Driver.png and Residence.png alongside the app. Look for `Street models finished` in the log.

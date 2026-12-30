@@ -13,7 +13,7 @@ namespace Haven
         // every frame without re-running the path search or rebuilding a mesh.
         readonly Geo guideArt=new Geo();
         Mesh guideRibbon,guidePin;
-        Material guideInk,pinInk;
+        Material guideInk,pinInk,surveyInk;
         int guideMode,guideStart,guideBend,guideEnd,guideSize;
         bool guideError;
         static readonly Color32 GuideNavy=Geo.C(0x103043,245);
@@ -29,6 +29,8 @@ namespace Haven
             guideInk=new Material(shader);
             pinInk=new Material(shader){renderQueue=3050};
             pinInk.SetFloat("_Through",1);
+            surveyInk=new Material(shader){renderQueue=3055};
+            surveyInk.SetFloat("_Through",.65f);
             guideRibbon=new Mesh {name="Planning guide"};
             guideRibbon.MarkDynamic();
             guideArt.Clear();
@@ -54,6 +56,7 @@ namespace Haven
             if(guidePin)Destroy(guidePin);
             if(guideInk)Destroy(guideInk);
             if(pinInk)Destroy(pinInk);
+            if(surveyInk)Destroy(surveyInk);
             guideMode=0;
             InvalidateDailyRoutes();
             routePoints.Clear();
@@ -161,7 +164,7 @@ namespace Haven
         // reuse the same search but drive on the other side of the street.
         struct RoadPair
         {
-            public int a,b,revision;
+            public int a,b,revision,window;
             public List<int> cells;
         }
         readonly RoadPair[] dailyRoads=new RoadPair[1024],walkRoads=new RoadPair[256],cycleRoads=new RoadPair[256];
@@ -181,12 +184,17 @@ namespace Haven
             int key=(int)(Geo.Hash(unchecked((uint)a*2654435761u^(uint)b))&1023);
             var cache=bike?cycleRoads:walk?walkRoads:dailyRoads;
             ref var pair=ref cache[key&(cache.Length-1)];
-            if(pair.revision==FastRouteRevision && pair.a==a && pair.b==b)return pair.cells;
+            // Stagger rechecks so a queue does not divert the entire city at once.
+            // Existing journeys own their geometry until their next trip.
+            int window=bike||walk?0:FloorToInt((localTime*3600+key%30)/30);
+            if(pair.revision==FastRouteRevision && pair.a==a && pair.b==b&&pair.window==window)return pair.cells;
             roadScratch.Clear();
             roadScratch.Add(a);
-            if(a!=b && !rail.RoadPath(a,b,roadScratch,bike,walk)){
+            if(a!=b && !rail.RoadPath(a,b,roadScratch,bike,walk,traffic?.Conditions)){
                 if(bike)return DailyRoads(source,target,false,true);
-                roadScratch.Clear();
+                // A different incoming heading may be needed to reach a
+                // restricted turn. Bound the initial search on disconnected maps.
+                if(walk||!rail.RoadPath(a,b,roadScratch))roadScratch.Clear();
             }
             if(!bike&&!walk)for(int i=1;i+1<roadScratch.Count;i++){
                 int cell=roadScratch[i];
@@ -196,7 +204,7 @@ namespace Haven
             }
             // Keep memory bounded even on very long coastal detours.
             if(roadScratch.Count>512)return roadScratch;
-            pair.a=a;pair.b=b;pair.revision=FastRouteRevision;
+            pair.a=a;pair.b=b;pair.revision=FastRouteRevision;pair.window=window;
             pair.cells??=new List<int>(64);
             pair.cells.Clear();
             pair.cells.AddRange(roadScratch);
@@ -236,7 +244,7 @@ namespace Haven
             if(path.Count==0 || (path[path.Count-1]-p).sqrMagnitude>.0009f)path.Add(p);
         }
 
-        void LanePoints(List<Vector3> path,int tile,int enter,int exit,float start,float end,float lane,bool ridingBike=false,int stream=0,int previousEnter=-1,int nextExit=-1)
+        void LanePoints(List<Vector3> path,int tile,int enter,int exit,float start,float end,float lane,bool ridingBike=false,int stream=0,int previousEnter=-1,int nextExit=-1,int? priorLane=null,int? nextLane=null)
         {
             bool mapped=tiles[tile].mapped;
             int steps=(enter^2)==exit?12:enter!=exit||Curves.Curved(tiles[tile])?6:mapped?3:1;
@@ -248,7 +256,7 @@ namespace Haven
             }
             for(int k=0;k<=steps;k++)
             {
-                Curves.RouteSample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading,stream,previousEnter,nextExit,ridingBike);
+                Curves.RouteSample(tiles,tile,enter,exit,Lerp(start,end,k/(float)steps),lane,out var p,out var heading,stream,previousEnter,nextExit,ridingBike,priorLane,nextLane);
                 if(mapped&&buses.measured!=null){
                     // Mixed or incomplete imports keep their grid connection,
                     // projecting each sample back onto the local pavement.
@@ -266,6 +274,10 @@ namespace Haven
             if(ordered==null&&buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
                 && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path))return true;
             IReadOnlyList<int> cells=ordered!=null?ordered:DailyRoads(source,target,ridingBike,!car);
+            if(ordered==null&&car&&!ridingBike&&view!=null&&view.spans.Count!=0&&cells!=null&&cells.Count>11){
+                cells=new List<int>(cells);
+                if(SpanLeg(path,source,target,cells.Count-1))return true;
+            }
             if(cells==null||cells.Count==0)return false;
             if(source==target)
             {
@@ -282,8 +294,9 @@ namespace Haven
                 // need no intermediate waypoints between the junctions.
                 if(j>0&&j+1<cells.Count&&enter==exit&&!LaneConnections.JunctionPath(tiles[id])&&tiles[id].lanes==0&&!tiles[id].mapped&&!Curves.Curved(tiles[id])
                     &&tiles[id].Median==0&&(car||!CycleTracks.Active(tiles[id])&&!Streets.Intersection(Streets.Links(tiles,id%N,id/N))&&Streets.CurbDirection(tiles,id)!=enter))continue;
-                LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:CycleTracks.Offset,ridingBike,source*31+target,
-                    j>=2?CommuteDirection(cells[j-2],cells[j-1]):enter,j+2<cells.Count?CommuteDirection(cells[j+1],cells[j+2]):exit);
+                int Lane(int at)=>car?LaneConnections.SelectStream(tiles,cells,at,source*31+target):0;
+                LanePoints(path,id,enter,exit,j==0?.5f:0,j+1==cells.Count?.5f:1,car?1.74f:CycleTracks.Offset,ridingBike,Lane(j),
+                    j>=2?CommuteDirection(cells[j-2],cells[j-1]):enter,j+2<cells.Count?CommuteDirection(cells[j+1],cells[j+2]):exit,Lane(j-1),Lane(j+1));
             }
             return true;
         }
@@ -708,6 +721,12 @@ namespace Haven
         {
             if(hideUI || guideInk==null)return;
             int size=Clamp(RoundToInt(distance*.0115f),2,20);
+            if(Zoned((Kind)tool)&&!districtBrush&&!reviewingRow&&!Editing&&hover>=0&&panel==Panel.None){
+                ShowSurvey();
+                if(guideRibbon.vertexCount>0)
+                    Graphics.DrawMesh(guideRibbon,Matrix4x4.identity,surveyInk,0,cam,0,null,ShadowCastingMode.Off,false);
+                return;
+            }
             if(panel==Panel.Person && sim.TryCitizen(personId,out var person))
             {
                 Vector3 pin=PersonPosition(person,out bool traveling);

@@ -9,7 +9,7 @@ player="$app/Contents/MacOS/Tidehaven"
 # These commands share the Unity project, updater staging area and build logs.
 # shlock also detects a stale PID after a terminated build.
 case "${1:-build}" in
-    build|test|scale)
+    build|test|scale|motion|shaders)
         lock="$PWD/Build/.tidehaven-editor.lock"
         if ! /usr/bin/shlock -p "$$" -f "$lock"; then
             echo "Waiting for the active Tidehaven build or editor test..." >&2
@@ -61,11 +61,28 @@ case "${1:-build}" in
     test)
         run_editor checks Ship.Verify
         grep 'Haven ECS\|checks passed' Build/checks.log ;;
+    motion)
+        run_editor motion StreetMotionChecks.Verify
+        grep -F 'Motion checks passed' Build/motion.log ;;
     scale)
         run_editor scale Haven.ScaleChecks.Run --burst-force-sync-compilation
         grep 'Haven scale' Build/scale.log ;;
     build)
         build_player ;;
+    shaders)
+        # Record the pipelines that the game compiles while its city loads.
+        trace="$PWD/Build/ShaderTrace"
+        trap 'rm -rf -- "$trace"; rm -f "$lock"' EXIT
+        run_editor trace Ship.TracePlayer
+        for flight in '-havenDense -havenStreetLoad' '-havenDense -havenStreetLoad -gpuActors' '-havenDense -havenPan' \
+            '-havenDense -havenSkyline' -streetQA -havenWings -havenQA '-havenQA -metroQA'; do
+            echo "Recording $flight"
+            # shellcheck disable=SC2086
+            "$trace"/Trace.app/Contents/MacOS/* -screen-fullscreen 0 -screen-width 1600 -screen-height 960 \
+                -logFile "$trace/flight.log" -traceShaders "$trace/ShaderStates.graphicsstate" $flight
+            grep '^Shader states saved True' "$trace/flight.log"
+        done
+        cp "$trace/ShaderStates.graphicsstate" Assets/Resources/ ;;
     wings)
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Fusion-Master/wings.log" -havenWings
         grep -E 'QA |Wing test failed' Build/Fusion-Master/wings.log
@@ -295,6 +312,6 @@ case "${1:-build}" in
         fi
         open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

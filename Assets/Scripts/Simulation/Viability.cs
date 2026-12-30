@@ -37,10 +37,13 @@ namespace Haven
             int full=Catalog.PhysicalCapacity(t);
             // Low demand by itself is normal in a fully occupied district.
             v.demandDays=sample&&demand<CitySim.DemandFloor&&t.people*10<full*7?math.min(3650,v.demandDays+1):0;
-            if(v.Weak>=90){
+            // Review structural vacancies at the third and fourth month.
+            // A job changing hands between reviews must not permanently
+            // shrink the employer. Ignore normal turnover below 10%.
+            if((v.Weak==90||v.Weak==120)&&t.people*10<=full*9){
                 // Withdraw only vacant space from the next letting or hiring
                 // round. Existing jobs, families and mortgages keep their slots.
-                int limit=v.Weak>=120?full/2:full/4;
+                int limit=v.Weak==120?full/2:full/4;
                 v.closed=math.max(0,math.min(full-t.people,limit));
             }
             if(v.closed>0&&v.Weak==0&&sample){

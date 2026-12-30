@@ -85,18 +85,21 @@ def tokyo(directory):
     togeo=Transformer.from_crs(4978,4979,always_xy=True)
     _,lat,lon,*_=regions[9]
     records=[]
-    for path in sorted(directory.glob('*.b3dm')):
+    for path in sorted([*directory.rglob('*.b3dm'),*directory.rglob('*.glb')]):
         raw=path.read_bytes()
-        off=28+sum(struct.unpack_from('<4I',raw,12))
+        modern=raw[:4]==b'glTF'
+        off=0 if modern else 28+sum(struct.unpack_from('<4I',raw,12))
         n=struct.unpack_from('<I',raw,off+12)[0]
         gltf=json.loads(raw[off+20:off+20+n])
-        center=gltf['extensions']['CESIUM_RTC']['center']
+        if modern:
+            u,v,w=gltf['nodes'][0]['translation'];center=[u,-w,v]
+        else:center=gltf['extensions']['CESIUM_RTC']['center']
         for part in gltf['meshes'][0]['primitives']:
             ext=part['extensions']['KHR_draco_mesh_compression']
             v=gltf['bufferViews'][ext['bufferView']]
             start=off+28+n+v.get('byteOffset',0)
             mesh=DracoPy.decode(raw[start:start+v['byteLength']])
-            batch=next(a['data'].flatten() for a in mesh.attributes if a['unique_id']==ext['attributes']['_BATCHID'])
+            batch=next(a['data'].flatten() for a in mesh.attributes if a['unique_id']==ext['attributes']['_FEATURE_ID_0' if modern else '_BATCHID'])
             # glTF Y-up to ECEF Z-up.
             x,z,h=togeo.transform(*(mesh.points[:,[0,2,1]]*[1,-1,1]+center).T)
             x=4088+np.radians(x-lon)*6378137*math.cos(math.radians(lat))

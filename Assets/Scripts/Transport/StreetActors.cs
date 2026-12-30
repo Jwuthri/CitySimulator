@@ -11,7 +11,7 @@ namespace Haven
         public int Partner;
         public string ActivityName=>Activity==StreetActivity.Construction&&!GardenStop?(Returning?"Returning from site":"Walking to site"):Activity switch {
             StreetActivity.Escort=>Kind==StreetKind.Driver?(Returning?(Partner>0?"Driving child home":"Returning from drop-off"):Partner>0?"Driving to school":"School pickup"):GardenStop?"School drop-off":Returning?"Returning from school":Bicycle?"Cycling to school together":"Walking child to school",
-            StreetActivity.Pupil=>Bicycle?"Cycling with family":"Walking with family",StreetActivity.Ordering=>"Ordering food",StreetActivity.Eating=>"Eating at a café",
+            StreetActivity.Validate=>"Validating transit pass",StreetActivity.Coffee=>"Coffee break",StreetActivity.Pupil=>Bicycle?"Cycling with family":"Walking with family",StreetActivity.Ordering=>"Ordering food",StreetActivity.Eating=>"Eating at a café",
             StreetActivity.Paying=>"Paying the bill",StreetActivity.TakingOrder=>"Taking an order",
             StreetActivity.Clearing=>"Settling the bill",StreetActivity.Takeaway=>"Collecting a meal",
             StreetActivity.Serving=>"Serving a meal",StreetActivity.ClinicQueue=>"Waiting for check-in",
@@ -55,7 +55,10 @@ namespace Haven
         public int Network,VehicleIndex,SeatNumber;
         public RidePhase Phase;
         public ParkingPhase Parking;
-        public float DoorFraction,Sill;
+        public float DoorFraction,Sill,Pitch,Roll,PickupProgress;
+        public bool RearDoor,Boot;
+        public byte Special;
+        public readonly bool CargoCycle=>Bicycle&&!Scooter&&Style<6&&Activity==StreetActivity.None&&Geo.Hash((uint)Id+347)%8==0;
         public int Owner;
         public readonly int CarOwner=>Owner>0?Owner:Id;
         public int Bay,ParkingLot,VisitLot;
@@ -79,9 +82,9 @@ namespace Haven
         public bool Movable=>Kind==StreetKind.Driver||Kind==StreetKind.Walker||Kind==StreetKind.Passenger||Kind==StreetKind.Bus;
         public readonly float Height=>Person?(Style==6?1.35f:1.8f):Kind==StreetKind.Train?3.53f:Kind==StreetKind.Bus?3.1f:Kind==StreetKind.Boat?5f:Model>=6?2.32f:1.54f;
         public Vector3 Center=>Position+Vector3.up*(Height*.5f);
-        public int Portrait{get{int id=ImportedFleet.Select(this);return id>=0?8+id:Model;}}
-        public string VehicleName=>Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
-        public string Caption=>Patrol?"Police patrol":Activity!=StreetActivity.None?ActivityName:Collecting?"Waste collection":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Scooter?"E-scooter rider":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
+        public int Portrait{get{if(Special>0)return 8+ImportedFleet.Count+Special-1;int id=ImportedFleet.Select(this);return id>=0?8+id:Model;}}
+        public string VehicleName=>Special==1?"Motor scooter":Special==2?"Commuter motorcycle":Special==3?"Street sweeper":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Ambulance?"Ambulance":Portrait>=8&&Portrait<8+ImportedFleet.Count?ImportedFleet.Names[Portrait-8].Replace('_',' '):StreetVehicles.Name(Model);
+        public string Caption=>Patrol?"Police patrol":Activity!=StreetActivity.None?ActivityName:Collecting?"Waste collection":Response==ResponseKind.Fire?"Fire engine":Response==ResponseKind.Police?"Police cruiser":Freight?"Delivery truck":Scooter?"E-scooter rider":CargoCycle?"Cargo cyclist":Bicycle?"Cyclist":Taxi?"Taxi":Outing?(Shopping?"Shopper":"Park visitor"):Ambulance?"Ambulance":Kind==StreetKind.Walker?"Pedestrian":Kind==StreetKind.Passenger?"Transit rider":
             Kind==StreetKind.Bus?"Bus "+(Line+1):Kind==StreetKind.Boat?"Harbor tour":
             Kind==StreetKind.Parked?"Parked car":VehicleName;
         public static int Look(Citizen c)=>c.Age<18?6:c.Age>=65?7:(int)(Geo.Hash((uint)c.Id)%6);

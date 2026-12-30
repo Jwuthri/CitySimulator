@@ -124,7 +124,10 @@ namespace Haven
             int red=0,walker=0,queue=0,most=0,best=0;
             StreetActor inspect=default;
             Debug.Log($"Traffic watching {focus} tilt {tilt} angle {angle}, {net.Arms.Count} signals");
-            for(int frame=0;frame<900;frame++){
+            // The head of the queue may be a scheduled bus for a whole
+            // cycle. Observe three cycles before judging driver behaviour.
+            int frames=movie?900:Mathf.CeilToInt(3*(arm.program?.period??32)/(StreetClock*TestStep));
+            for(int frame=0;frame<frames;frame++){
                 yield return end;
                 int r=0,q=0,w=0,cars=0;
                 var index=traffic.Street;

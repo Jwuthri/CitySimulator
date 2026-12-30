@@ -128,7 +128,10 @@ namespace Haven
                     float speed=Max(1.05f,pace);
                     if(!m.Walk(seconds,speed))reason=TrafficHold.Signal;
                     else if(!index.SafeToWalk(m.from,m.to,speed))reason=TrafficHold.Crossing;
-                    else crossing=true;
+                    else{
+                        crossing=true;
+                        m.arm.program?.Crossing(seconds,(m.end-m.start)/speed);
+                    }
                     if(!crossing)target=m.start;
                 }
                 if(crossing){

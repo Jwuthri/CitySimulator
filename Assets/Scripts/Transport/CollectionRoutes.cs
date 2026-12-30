@@ -84,6 +84,9 @@ namespace Haven
                     trip.motion.Position(trip.points,trip.meters);
                 }
                 if(trip.length<3||!trip.motion.live)continue;
+                // Only service the scheduled address, never a red light or queue.
+                trip.motion.pose.PickupProgress=!back&&trip.motion.progress>=trip.length-.35f?
+                    InverseLerp(.91f,1,leg-shift):0;
                 float distance=trip.length*t;
                 moving[bodyCount++]=new Body{driver=trip.motion,path=trip.points,meters=trip.meters,
                     cruise=Clamp(trip.length*(run.lots.Count+1)/35380+.48f*Max(0,distance-trip.motion.progress),.35f,4.7f),

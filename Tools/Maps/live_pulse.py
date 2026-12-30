@@ -24,6 +24,15 @@ def air(i):
           hourly='pm2_5,pm10,dust,aerosol_optical_depth',past_days=7,forecast_days=2,timeformat='unixtime')['hourly']
     return dict(source='CAMS · Open-Meteo',rows=[dict(at=t,value=p,dust=d or 0,optical=o or 0,coarse=c or 0)
             for t,p,c,d,o in zip(*(h[k] for k in ('time','pm2_5','pm10','dust','aerosol_optical_depth'))) if p is not None and 0<=p<3000])
+def sunlight(i):
+    _,lat,lon,*_=regions[i]
+    keys=['cloud_cover_low','cloud_cover_mid','cloud_cover_high','direct_radiation','diffuse_radiation','wind_gusts_10m']
+    h=get('https://api.open-meteo.com/v1/forecast',latitude=lat,longitude=lon,hourly=','.join(keys),
+          past_days=7,forecast_days=2,timeformat='unixtime')['hourly']
+    rows=[dict(at=t,low=l,mid=m,high=u,direct=d,diffuse=f,gust=g)
+          for t,l,m,u,d,f,g in zip(h['time'],*(h[k] for k in keys)) if None not in (l,m,u,d,f,g)]
+    return dict(source='Open-Meteo',rows=rows)
+
 def water(i):
     if i==5:
         src='Austerlitz · gauge'
@@ -71,7 +80,7 @@ def barcelona(i):
     return dict(source='Ajuntament de Barcelona',rows=rows)
 
 def run(i,folder):
-    jobs=[('service',service,55),('agenda',events,10800),('atmosphere',air,10800),('level',water,600 if i<=8 else 3600)]
+    jobs=[('sunlight',sunlight,3600),('service',service,55),('agenda',events,10800),('atmosphere',air,10800),('level',water,600 if i<=8 else 3600)]
     if i==10:jobs.append(('roadstate',barcelona,260))
     with ThreadPoolExecutor(4) as pool:
         tasks=[pool.submit(refresh,i,folder,*job) for job in jobs]

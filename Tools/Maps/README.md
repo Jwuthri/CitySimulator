@@ -135,6 +135,8 @@ The game reads the installed files immediately and checks for replacements in th
 ```sh
 py=Build/inputs/ParisUpdater/env/bin/python
 "$py" -B Tools/Maps/city_survey.py
+"$py" -B Tools/Maps/street_sources.py
+"$py" -B Tools/Maps/street_almanac.py
 "$py" -B Tools/Maps/city_seasons.py
 "$py" -B Tools/Maps/city_profiles.py
 "$py" -B Tools/Maps/city_relief.py
@@ -142,14 +144,44 @@ py=Build/inputs/ParisUpdater/env/bin/python
 "$py" -B Tools/check-live-district.py
 ```
 
-The street importer reuses downloaded Overpass JSON in `Build/inputs/CityLife` and waits between requests. Only the first three commands accept trailing city IDs. Profiles exist for IDs 5, 6, 7, 8 and 10. Local TfL workbooks named MON, TWT, FRI, SAT and SUN in this scratch folder take precedence during manual preparation. Automatic downloads use the player's cache. The bundled `taxi_zones.json` contains representative latitudes and longitudes for TLC polygons transformed from EPSG:2263, clipped to the central survey. The helper has no need for raw trip files.
+The street importer reuses downloaded Overpass JSON in `Build/inputs/CityLife` and waits between requests. The survey, street, almanac, season and profile commands accept trailing city IDs. For manual local imports, named raw inputs in `Build/inputs/PublicLife` take priority. The packaged updater queries publishers directly. Profiles exist for IDs 5, 6, 7, 8 and 10. Local TfL workbooks named MON, TWT, FRI, SAT and SUN in this scratch folder take precedence during manual preparation. Automatic downloads use the player's cache. The bundled `taxi_zones.json` contains representative latitudes and longitudes for TLC polygons transformed from EPSG:2263, clipped to the central survey. The helper has no need for raw trip files.
 
 | Signature | Little-endian layout |
 | --- | --- |
-| LIF2 | Gzip, then five counted groups of road polylines, turns, mapped objects, business locations with a 42-byte weekly bitset, and dated triangulated footprints. LIF1 lacks footprints. |
+| LIF3 | Gzip. Five counted groups of road polylines, turns, mapped objects, business locations with a 42-byte weekly bitset and dated triangulated footprints. The sixth group is the counted activity block below. LIF2 lacks activity and LIF1 also lacks footprints. |
+| ACT1 | Gzip. StreetLocal and Almanac each carry one counted activity block. |
 | RLF1 | 128² normalized non-residential bytes and 256² unsigned 16-bit centimetre elevations. |
 | SAT1 | Five 128² byte grids for local brightness, then January, April, July and October greenness. |
 | PRF1 | Counted location, identifier, destination and unsigned 16-bit time bins. The local adapter supplies the bin meanings. |
 | CHI1 | Counted meshes, signed centimetre coordinates and unsigned 16-bit triangle indices from PLATEAU. |
+
+An activity block starts with an int32 record count. Each row is Python struct `<BffffiiH` for kind, projected X and Z, secondary X and Z or dimensions, two integer attributes and UTF-8 byte count. Name bytes follow, then a uint16 count and that many uint16 values. [street_extract.py](street_extract.py) assigns 1–8 to places, 11 to a road way and 12 to crossing details. Road indices are internal to one LIF3 snapshot. [street_almanac.py](street_almanac.py) assigns 20–23 to holidays, closures and quarterly bird profiles. [street_sources.py](street_sources.py) assigns 31–40 to city-specific rows. [StreetActivity.cs](../../Assets/Scripts/LiveParis/StreetActivity.cs) decodes these records. [StreetScene.cs](../../Assets/Scripts/LiveParis/StreetScene.cs) batches nearby actors, while [StreetFurniture.cs](../../Assets/Scripts/LiveParis/StreetFurniture.cs) streams static geometry.
+
+The eight additional Tokyo wards use `ward_tiles.build(folder,current)`. To refresh the bundled data explicitly run this in the project root. The catalogue check avoids downloading unchanged tiles.
+
+```sh
+PYTHONPATH=Tools/Maps "$py" -B - <<'WARD'
+import json, ward_tiles
+from regions import out, cache
+work = cache / "PublicLife"
+work.mkdir(exist_ok=True, parents=True)
+data, urls = ward_tiles.build(work, out / "TokyoWards.bin")
+(out / "TokyoWards.bin").write_bytes(data)
+(out / "wards.json").write_text(json.dumps(urls))
+WARD
+```
+
+Test the packaged updater using `Build/inputs/ParisUpdater/bin/ParisData "$scratch" "$PWD/Assets/StreamingAssets/Regions" --pulse 5` with a disposable, writable absolute scratch path. Inspect `sunlight.json` for timestamped hourly rows. Repeat with `--district 5` for due survey groups. The Mac app schedules both automatically. The [street guide](../../Assets/Scripts/LiveParis/README.md#street-life) explains refresh intervals, licenses and approximations. The player logs a Street QA summary and writes a café screenshot during the city test.
+
+For a shorter smoke test, run the following after a build. It clicks the three shortcuts, saves a screenshot of each, checks a holiday and a school morning and verifies a scheduled San Francisco sweep. Inspect the logs for `Street visits passed`. Review the screenshots for visual obstructions that data tests cannot detect.
+
+```sh
+folder="$PWD/Build/LiveParis/visits"
+mkdir -p "$folder"
+for id in 5 6 7 8 9 10 11
+do
+    ./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -liveParisQA -streetLifeQA -liveMapTest "$id" -logFile "$folder/city$id.log" || break
+done
+```
 
 Read [DistrictLife.cs](../../Assets/Scripts/LiveParis/DistrictLife.cs) for the loader and road matching, [DistrictMobility.cs](../../Assets/Scripts/LiveParis/DistrictMobility.cs) for demand, and [DistrictArt.cs](../../Assets/Scripts/LiveParis/DistrictArt.cs) for streamed objects. Use `./Tools/mac.sh build` for the single player and `./Tools/mac.sh play --no-build --foreground -liveParisQA -liveMapTest 7` to exercise New York. Change the ID to test the other cities. The log includes a District QA summary.

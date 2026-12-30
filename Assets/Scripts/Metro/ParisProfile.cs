@@ -52,7 +52,7 @@ namespace Haven
             float x=18,y=22;
             Card(R(x,y,350,residentTab==0?657:residentTab==1?466:residentTab==3?610:558));
             x+=17;y+=13;
-            Portrait(x,y,44,StreetActor.Look(c));
+            Portrait(x,y,44,StreetActor.Look(c),c.Id);
             Txt(R(x+56,y,220,25),ParisShort(p.Name,22),17,White,true);
             Txt(R(x+56,y+24,225,22),$"Age {p.age}   ·   {c.Happiness}% happy",14,Mint);
             if(Button(R(x+282,y,34,32),"×")){residentTab=-1;return;}

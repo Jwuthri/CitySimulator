@@ -76,11 +76,19 @@ namespace Haven
             foreach(var center in new[]{Grid.Pos(56,54),Grid.Pos(37,54),Grid.Pos(48,47),Grid.Pos(44,58),
                 Grid.Pos(57,62),Grid.Pos(73,58),Grid.Pos(41,66),Grid.Pos(78,65),Grid.Pos(64,59),
                 Grid.Pos(53,66),Grid.Pos(49,58),Grid.Pos(59,50)}){
+                net=new JunctionNetwork(map);
                 var flow=new ThroughTraffic(map);
+                var conditions=new TrafficMonitor();
+                using var routing=new RailNetwork(sim,null,false);
                 float worst=0;int peak=0,passed=0;
                 for(int k=0;k<8000;k++){
                     float now=28800+k*.1f;
-                    flow.Populate(net,center,8,sim,0,true,street);
+                    if(conditions.Begin(sim,1,(int)now)){
+                        foreach(var t in flow.trips)conditions.Observe(t.motion,net,(int)now);
+                        conditions.Publish((int)now);
+                    }
+                    flow.Review(net,routing,conditions,now);
+                    flow.Populate(net,center,now/3600,sim,0,true,street);
                     index.Clear();int moving=0;
                     foreach(var t in flow.trips){
                         var d=t.motion;
@@ -93,6 +101,8 @@ namespace Haven
                         if(d.Enter(index,t.points,t.meters))index.Add(d.pose,d.speed);
                     }
                     peak=Mathf.Max(peak,moving);
+                    net.SampleQueues(now);
+                    foreach(var t in flow.trips)if(t.motion.live&&!t.motion.entering)net.Waiting(t.motion,now);
                     foreach(var t in flow.trips)if(t.motion.live&&!t.motion.entering)
                         index.Request(t.motion,t.points,t.meters,net,now);
                     foreach(var t in flow.trips){
@@ -136,7 +146,72 @@ namespace Haven
             Debug.Log("Traffic passing fleet per 10000 by model: "+string.Join(", ",passing));
         }
 
+        static void CheckNetworkTraffic(){
+            var timing=new SignalProgram(0,true,0);
+            for(int i=0;i<6;i++)timing.Observe(2,1,true);
+            timing.Observe(31,0,false);
+            timing.Observe(32,0,false);
+            Check(timing.split==-3,"early queue missed by signal controller");
+            timing.Observe(38,0,false,true);
+            Check(timing.split==3,"responding vehicle lost its green");
+            for(int t=0;t<320;t++){
+                var a=new SignalArm{program=timing};
+                var b=new SignalArm{program=timing,direction=1,axis=1};
+                Check(a.Light(t*.1f)==Lamp.Red||b.Light(t*.1f)==Lamp.Red,"overlapping signal windows");
+            }
+            var protect=new SignalProgram(0,true,0);
+            protect.Observe(1,1,false,true);
+            Check(protect.split==-3,"eastbound response not prioritised");
+            protect.Observe(32,0,false);
+            protect.Crossing(35,11);
+            protect.Observe(36,1,false,true);
+            Check(protect.split==0,"response cut short a pedestrian crossing");
+            var map=new Tile[Grid.Count];
+            int a0=Grid.Index(21,21),b0=a0+6;
+            for(int i=-4;i<=11;i++)map[a0+i]=new Tile{kind=Kind.Road,design=Catalog.Avenue};
+            for(int i=0;i<=6;i++)map[a0+2*Grid.N+i]=new Tile{kind=Kind.Road,design=Catalog.Avenue};
+            map[a0+Grid.N].kind=map[b0+Grid.N].kind=Kind.Road;
+            var net=new JunctionNetwork(map);
+            var east=net.Arms.Find(a=>a.id==a0&&a.direction==3);
+            var next=net.Arms.Find(a=>a.id==b0&&a.direction==3);
+            float travel=6*Grid.Size/(4.1f*50/30);
+            Check(east.program!=null&&next.program!=null&&Mathf.Abs(east.Phase(100)-next.Phase(100+travel))<.01f,
+                "avenue progression disagrees with speed");
+            var conditions=new TrafficMonitor();
+            conditions.Record(a0,49);conditions.Record(a0,20);conditions.Publish(50);
+            Check(conditions.Alert(a0)?.issue==TrafficMonitor.Issue.Gridlock,"persistent queue not reported");
+            using var sim=new CitySim(map,Grid.N);
+            using var rail=new RailNetwork(sim,null,false);
+            conditions.Begin(sim,1,100);
+            conditions.Forecast(a0+3,100,true,false);
+            var flow=new ThroughTraffic(map);
+            var trip=flow.trips[0];
+            trip.heading=trip.exit=1;
+            for(int i=-4;i<=11;i++)trip.cells.Add(a0+i);
+            flow.SampleGrid(trip);
+            var driver=trip.motion;
+            driver.Start(net,trip.points,trip.meters,new StreetActor{Id=-15003,Kind=StreetKind.Driver},2);
+            driver.entering=false;driver.Position(trip.points,trip.meters);
+            var position=driver.pose.Position;
+            Check(flow.Reroute(trip,net,rail,conditions)&&!trip.cells.Contains(a0+3)&&
+                trip.cells[^1]==a0+11,"crash detour lost destination");
+            driver.Position(trip.points,trip.meters);
+            Check((position-driver.pose.Position).sqrMagnitude<.0001f,"detour moved car");
+            conditions.Record(a0,27);conditions.Publish(100);
+            conditions.Begin(sim,1,101);conditions.Publish(101);
+            Check(conditions.Alert(a0)==null,"stale queue after cars cleared");
+            conditions.Begin(sim,1,160);conditions.Record(a0,28);conditions.Publish(160);
+            conditions.Begin(sim,1,161);conditions.Publish(161);
+            Check(conditions.Alert(a0)?.issue==TrafficMonitor.Issue.Recurring,"missed repeat queue");
+
+            map[a0-1].lanes=0x3322;map[a0-1].turns=1;
+            Check(LaneConnections.SelectStream(map,new[]{a0-1,a0,a0+Grid.N},0,0)==1&&
+                LaneConnections.SelectStream(map,new[]{a0-1,a0,a0-Grid.N},0,1)==0,"turn lane choice");
+            Debug.Log("Traffic adaptive timing, progression, live detour, lane choice and queue monitoring passed");
+        }
+
         public static void Run(){
+            CheckNetworkTraffic();
             CheckFleet();
             SampleChecks();
             ParkingTurns();
@@ -372,6 +447,11 @@ namespace Haven
             var car=new StreetActor{Id=25,Kind=StreetKind.Driver,Model=1,Forward=Vector3.forward,Speed=3};
             var bus=new StreetActor{Kind=StreetKind.Bus,Key=7,Forward=Vector3.right,
                 Position=new Vector3(4.9f,0,4)};
+            var merging=car;merging.Id=83;merging.Position=new Vector3(3,0,-4);
+            index.Add(merging,5);
+            Check(index.MergeBusy(car,Vector3.forward,2.8f)&&!index.MergeBusy(car,Vector3.forward,-2.8f),
+                "merge ignored a closing car or blocked the empty lane");
+            index.Clear();
             var next=car;next.Position=Vector3.forward*.55f;
             index.Add(bus,0);
             Check(index.Closing(car,next,.1f,out _),"outside corner against bus tail");
@@ -423,6 +503,20 @@ namespace Haven
                 if(i==1)index.Request(turning,bend,curve,network,green);
                 Check(index.Denied(turning,out _)&&!index.Denied(straight,out _),"turn gives way regardless of iteration order");
             }
+
+            var emergency=Driver(503,true,out var response,out var route);
+            emergency.pose.Response=ResponseKind.Fire;
+            index.Clear();index.Request(emergency,response,route,network,green);
+            index.Request(straight,road,length,network,green);
+            Check(!index.Denied(emergency,out _)&&index.Denied(straight,out var reason)&&reason==TrafficHold.Response,
+                "oncoming traffic must yield to emergency turn");
+            index.Clear();
+            var walker=new StreetActor{Id=805,Kind=StreetKind.Walker,Position=response[1],Forward=Vector3.right};
+            index.Add(walker,0);index.Request(emergency,response,route,network,green);
+            Check(index.Denied(emergency,out var stop)&&stop==TrafficHold.Crossing,"emergency priority displaced a pedestrian");
+            index.Clear();index.Request(emergency,response,route,network,green+16);
+            emergency.Advance(network,index,response,route,.1f,green+16,5,39,map);
+            Check(emergency.pose.Hold==TrafficHold.Signal,"emergency ran a red light");
 
             // When green ends while both drivers are inside their braking
             // distance, the left turn must still yield to the through car.

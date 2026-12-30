@@ -76,6 +76,36 @@ namespace Haven
             heads[bucket]=count;
         }
 
+        // Predict the closest approach on the pavement using the published
+        // traffic snapshot. Opposing walkers each yield to their own right.
+        // This changes the silhouette and pick position, never the trip clock.
+        internal float WalkingClearance(in StreetActor a){
+            var p=a.Position;
+            var f=a.Forward;
+            var right=new Vector3(f.z,0,-f.x);
+            int x0=FloorToInt((p.x-2.25f)/Cell),x1=FloorToInt((p.x+2.25f)/Cell);
+            int z0=FloorToInt((p.z-2.25f)/Cell),z1=FloorToInt((p.z+2.25f)/Cell);
+            float offset=0;
+            for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)
+            for(int i=heads[Bucket(x,z)];i!=0;i=entries[i].next){
+                ref var b=ref entries[i];
+                if(!b.walker||b.x!=x||b.z!=z||b.id==a.Id||b.id==a.Partner)continue;
+                var d=b.p-p;
+                if(Abs(d.y)>.54f||d.sqrMagnitude>5.0625f)continue;
+                float along=Vector3.Dot(f,d);
+                if(along<-.83f)continue;
+                var relative=b.f*b.speed-f*a.Speed;
+                float at=Clamp(-Vector3.Dot(relative,d)/Max(.01f,relative.sqrMagnitude),0,.67f);
+                float side=Vector3.Dot(d+relative*at,right);
+                if(Abs(side)>.72f)continue;
+                float weight=(1-SmoothStep(0,1,Abs(side)/.72f))*
+                    (1-SmoothStep(0,1,Abs(along)/(along<0?.83f:2.25f)));
+                float sign=Abs(side)>.13f?-Sign(side):Vector3.Dot(f,b.f)<-.45f||a.Id<b.id?1:-1;
+                offset+=sign*weight*.314f;
+            }
+            return Clamp(offset,-.33f,.33f);
+        }
+
         // Check the same frame snapshot as car following. A driver inside the
         // box clears first. Ties on equal approaches go to the N/S axis.
         internal bool GiveWay(in StreetActor car,SignalArm arm,int code){
@@ -102,6 +132,29 @@ namespace Haven
                 var rank=Junction.Rule(code,other);
                 if(!e.bus && (rank<arm.sign || rank==arm.sign&&arm.axis==0))continue;
                 if(along-e.half<=Max(10,4*e.speed+3) && (e.speed>.2f||!e.bus&&along-e.half<8))return true;
+            }
+            return false;
+        }
+
+        // Open a gap before the two paths overlap. A car already in the
+        // destination lane has priority, including one closing from behind.
+        internal bool MergeBusy(in StreetActor car,Vector3 axis,float shift){
+            var right=MappedStreets.Right(axis)*Sign(shift);
+            int cx=FloorToInt(car.Position.x/Cell),cz=FloorToInt(car.Position.z/Cell);
+            for(int z=cz-1;z<=cz+1;z++)
+            for(int x=cx-1;x<=cx+1;x++)
+            for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
+                ref readonly var e=ref entries[k];
+                if(e.x!=x||e.z!=z||e.walker||e.id==Identity(car)||Vector3.Dot(e.f,axis)<.95f)continue;
+                var delta=e.p-car.Position;
+                float lateral=Vector3.Dot(delta,right),lead=Vector3.Dot(delta,axis);
+                if(Abs(delta.y)>1.45f||lateral<1.8f||lateral>Abs(shift)+1.85f)continue;
+                float clearance=HalfLength(car)+e.half+1.4f;
+                if(lead>clearance||lead< -clearance-Min(7,Max(0,e.speed-car.Speed)*1.5f))continue;
+                // If both streams converge, let the front car in first.
+                if(Vector3.Dot(e.f,right)<-.04f&&(lead<-.25f||Abs(lead)<=.25f&&Identity(car)<e.id))continue;
+                if(lead<0&&e.speed<.2f&&!e.bus)continue;
+                return true;
             }
             return false;
         }

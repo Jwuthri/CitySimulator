@@ -82,7 +82,7 @@ namespace Haven
 
         // Every approach at a node shares the same offset. Use the city clock
         // directly so time compression, pause and reload preserve the phase.
-        internal float Offset=>Repeat((Geo.Hash((uint)Controller^0xe3b98e17u)&65535u)*(32f/65536f)+4*((rules>>9)&7),32f);
+        internal float Offset=>program?.offset??Repeat((Geo.Hash((uint)Controller^0xe3b98e17u)&65535u)*(32f/65536f)+4*((rules>>9)&7),32f);
         internal static float PhaseAt(float seconds,float offset,int axis)
         {
             float t=seconds-32*Unity.Mathematics.math.floor(seconds/32);
@@ -177,9 +177,12 @@ namespace Haven
                 Vector3 hub=bend?Curves.Center(tiles,i):Grid.Pos(x,z);
                 ref var t=ref tiles[i];
                 SignalProgram plan=null;
-                if(!t.roundabout&&(t.protectedLeft!=0||t.adaptiveSignal)&&(t.junction==0||(t.junction&Junction.Lights)!=0)){
-                    var a=new SignalArm{id=i,rules=t.junction};
-                    controlled[i]=plan=new SignalProgram(t.protectedLeft,t.adaptiveSignal,a.Offset);
+                if(!t.roundabout&&(t.junction==0||((t.junction&Junction.Lights)!=0&&(t.adaptiveSignal||t.protectedLeft!=0)))){
+                    var a=new SignalArm{id=i,group=Group(i),rules=t.junction};
+                    if(!controlled.TryGetValue(a.Controller,out plan)){
+                        float offset=t.junction==0&&a.group==0?CorridorOffset(tiles,i,mask,a.Offset):a.Offset;
+                        controlled[a.Controller]=plan=new SignalProgram(t.protectedLeft,t.junction==0||t.adaptiveSignal,offset);
+                    }
                 }
                 for(int q=0;q<4;q++)
                 {
@@ -200,6 +203,13 @@ namespace Haven
 
         internal void Add(SignalArm arm)
         {
+            if(arm.mapped&&arm.sign==RoadSign.Lights&&arm.program==null){
+                // Surveyed roads have arbitrary bearings. Window uses the
+                // local signal axis, not a compass heading.
+                arm.direction=arm.axis;
+                if(!controlled.TryGetValue(arm.id,out arm.program))
+                    controlled[arm.id]=arm.program=new SignalProgram(0,true,arm.Offset);
+            }
             int origin=Bucket(arm.center),line=Bucket(arm.center-arm.stop*arm.approach);
             nextCenter.Add(centers[origin]);
             nextBar.Add(bars[line]);

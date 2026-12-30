@@ -8,7 +8,18 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        Task saveTask;
+        Task saveTask,saveCapture;
+
+        // During the roster copy the simulation is read-only. Rendering uses
+        // the same cached scene as a pending census. The disk writer keeps
+        // its own snapshot and need not finish before the clock resumes.
+        void JoinCapture(){
+            var reader=saveCapture;
+            saveCapture=null;
+            midnightPending=false;
+            try{reader.GetAwaiter().GetResult();}
+            catch(Exception){FinishSave();} // Observe and report via the normal save failure path.
+        }
         string PreviousPath(string key,bool auto)=>Path.Combine(Path.GetDirectoryName(FileName()),key+(auto?"-auto":"")+".tide");
         string WorkshopPath(bool automatic)=>PreviousPath("Metro",automatic);
         static bool HasSlot(string path)=>File.Exists(path)||File.Exists(path+".bak");
@@ -19,14 +30,14 @@ namespace Haven
             public int index;
             public Unity.Mathematics.uint4x4 cells,species;
         }
-        Snapshot SnapshotNow(){
+        Snapshot SnapshotNow(bool deferState=false){
             int n=0;
             // Surveyed buildings normally come from the original map. Keep
             // their collection balances without serializing every whole tile.
             System.Collections.Generic.List<int> mappedWaste=null;
             bool Changed(int i){
                 ref var t=ref tiles[i];
-                if(t.district.Active||t.groundPlants!=0)return true;
+                if(t.spanRoot>0||t.district.Active||t.groundPlants!=0)return true;
                 if(!RealRegion.Active)return t.kind!=Kind.Empty;
                 ref var initial=ref RealRegion.Current.template[i];
                 // A surveyed home keeps its original model when someone
@@ -41,7 +52,7 @@ namespace Haven
                     mappedWaste.Add(tiles[i].refuse);
                 }
             }
-            var data=new Snapshot{stylePack=activePack,codes=localCodes.ToArray(),tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,unionSquare=RealRegion.Active&&RealRegion.Current.unionSquare,subway=metro.Capture(),lines=buses.Capture(),city=city,
+            var data=new Snapshot{stylePack=activePack,codes=localCodes.ToArray(),tiles=new Tile[n],ids=new int[n],state=deferState?wallet:sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,unionSquare=RealRegion.Active&&RealRegion.Current.unionSquare,subway=metro.Capture(),lines=buses.Capture(),city=city,
                 focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,followSun=cycle,localTime=localTime,world=Bay.World,delta=Bay.Delta,landscape=Bay.Generated?.settings??default};
             data.mappedWaste=mappedWaste?.ToArray();
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
@@ -81,7 +92,7 @@ namespace Haven
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
             data.streetReadings=CaptureStreet();
-            data.stopHours=passengers.SaveHours();data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
+            data.streetWorksVersion=1;data.stopHours=passengers.SaveHours();data.stopArchive=passengers.CompletedStops();data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
                 data.version=9;data.parcels=book.Capture();
@@ -101,17 +112,30 @@ namespace Haven
             else File.Move(path+".tmp",path);
             rejectedSaves.TryRemove(path,out _);
         }
-        bool Save(bool automatic=false){
+        bool Save(bool automatic=false,bool allowReplay=false){
             if(!automatic&&panel==Panel.City)Close();
             try{
                 string path=FileName(automatic);
                 if(saveTask!=null){if(automatic&&!saveTask.IsCompleted)return false;FinishSave();}
-                var data=SnapshotNow();
+                bool stream=automatic&&allowReplay&&CanStreamSnapshot;
+                var data=SnapshotNow(stream);
                 var card=DescribeSave(data);
                 slotPath=null;
                 void Store(){WriteSave(path,data);StoreCard(path,card);}
                 var mark=new CityMark(this);
-                if(automatic){writing=mark;saveTask=Task.Run(Store);}
+                if(stream){
+                    IndexProjects();
+                    var owner=sim;
+                    writing=mark;
+                    saveCapture=Task.Run(()=>{data.state=owner.CaptureState();});
+                    midnightPending=true;
+                    async Task WriteAfterCapture(Task reader){
+                        await reader.ConfigureAwait(false);
+                        await Task.Run(Store).ConfigureAwait(false);
+                    }
+                    saveTask=WriteAfterCapture(saveCapture);
+                }
+                else if(automatic){writing=mark;saveTask=Task.Run(Store);}
                 else{Store();Saved(mark,DateTime.Now,false);Notify(city+" saved");}
                 return true;
             } catch(Exception e){Debug.LogWarning(e.Message);Notify("Could not save the city. Check free space.");return false;}
@@ -192,6 +216,8 @@ namespace Haven
             foreach(var line in data.railLines)Stops(line?.stops);
             var homes=data.state.Properties;
             if(homes!=null)for(int k=0;k<homes.Length;k++)homes[k].Home=Lot(homes[k].Home);
+            var markets=data.state.Markets;
+            if(markets!=null)for(int k=0;k<markets.Length;k++)markets[k].Home=Lot(markets[k].Home);
             var accounts=data.state.Accounts;
             if(accounts!=null)for(int k=0;k<accounts.Length;k++)accounts[k].Home=Lot(accounts[k].Home);
             var records=data.state.Citizens;
@@ -208,6 +234,7 @@ namespace Haven
                 data.tiles[row.index].wings.site.planting=row.cells;
                 data.tiles[row.index].wings.site.species=row.species;
             }
+            if((uint)data.streetWorksVersion>1)throw new InvalidDataException("Unsupported street works version");
             if(legacy)data.ids=new int[data.tiles.Length];
             var seen=new bool[Count];
             for(int j=0;j<data.tiles.Length;j++){
@@ -216,6 +243,11 @@ namespace Haven
                 // Secondary cells store the address plus one. Migrate their
                 // row stride just like a home, workplace or transit stop.
                 if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
+                if(t.loadingMate!=0)t.loadingMate=Lot(t.loadingMate-1)+1;
+                if(t.spanRoot!=0)t.spanRoot=Lot(t.spanRoot-1)+1;
+                if(t.raised.radius!=0&&(t.kind!=Kind.Road||t.spanRoot!=i+1||!t.raised.Fits(i)||
+                    t.raised.Grade>10.001f||t.raised.Clearance<5.1f))
+                    throw new InvalidDataException("Invalid raised span");
                 if(!t.district.Valid||seen[i] || t.kind>Kind.Offices && !Catalog.Response(t.kind) || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
                     t.kind==Kind.Offices && !Catalog.Offered(t.kind,t.design) ||
                     (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>255)throw new InvalidDataException("Invalid parcel");
@@ -241,6 +273,19 @@ namespace Haven
                     all=data.generated.tiles;
                 }else all=Bay.Generate(false);
                 for(int j=0;j<data.tiles.Length;j++)all[data.ids[j]]=data.tiles[j];
+                if(data.streetWorksVersion>0)foreach(int id in data.ids){
+                    ref var t=ref all[id];
+                    if(t.loadingMate>0&&all[t.loadingMate-1].loadingMate!=id+1){
+                        t.loadingMate=0;t.loadingStart=t.loadingEnd=t.loadingSide=0;
+                    }
+                    if(t.spanRoot<=0)continue;
+                    int root=t.spanRoot-1;
+                    var deck=all[root].raised;
+                    if(!deck.Fits(root)||(id-root)%deck.Step!=0||System.Math.Abs(id-root)>deck.radius*deck.Step)
+                        throw new InvalidDataException("Invalid span reservation");
+                    if(id==root)for(int j=-deck.radius;j<=deck.radius;j++)
+                        if(all[root+j*deck.Step].spanRoot!=root+1)throw new InvalidDataException("Incomplete span");
+                }
                 if(data.mappedWaste is {Length:>0} balances){
                     if(data.source==null||balances.Length>2*Count||balances.Length%2!=0)
                         throw new InvalidDataException("Invalid waste balances");

@@ -68,6 +68,15 @@ namespace Haven {
                                 for(int k=1;k<trace.Length;k++)walk&=Ways.PublicSegment(trace[k-1],trace[k]);
                             }
                             Check(walk,"99 public segments after reload");
+                            if(SixteenQA&&walk){
+                                var link=Ways.lines[0];var a=link.trace[0];var b=link.trace[^1];
+                                var detour=new System.Collections.Generic.List<Vector3>{a,a+Vector3.right*180,b};
+                                var route=new System.Collections.Generic.List<Vector3>();
+                                Check(sim.Geometry.Shortcut(detour,0,2,a,b,route)&&route.Count>1,"108 walk across paid strip "+route.Count);
+                                link.open=false;route.Clear();
+                                Check(!sim.Geometry.Shortcut(detour,0,2,a,b,route),"108 closed strip detour");
+                                link.open=true;
+                            }
                             continue;
                         }
                     }
@@ -77,6 +86,23 @@ namespace Haven {
             }
             Road();PickTool(1);anchor=Index(44,63);hover=Index(60,63);Preview();Commit();PickTool(0);
             Lots(48,55,30,30);Commit();rowIndex=1;
+            if(SixteenQA){
+                var untapered=reviewSites[1];
+                var taper=new CurveParcel{free=true,street=untapered.street,ring=(Vector2Int[])untapered.ring.Clone()};
+                taper.ring[2]+=Vector2Int.RoundToInt(((Vector2)(untapered.ring[0]-untapered.ring[1])).normalized*300);
+                bool cut=false;
+                if(taper.SurveyShape()==null&&Curves.AttachShape(tiles,taper)){
+                    taper.Assign(untapered.address);reviewSites[1]=taper;
+                    cut=OppositeFront(Index(52,63),2);
+                    if(cut){
+                        Check(rowError==null&&!reviewSites[1].RectangleShape,"108 taper retained "+rowError);
+                        Pose(227,849,967);blockTab=5;yield return photo("Sixteen108Taper");blockTab=0;
+                        undoStreet();
+                    }
+                    reviewSites[1]=untapered;ReviewQuote();
+                }
+                Check(cut,"108 passage along tapered lot");
+            }
             bool ok=OppositeFront(Index(52,63),2);
             Check(ok&&rowError==null&&crossing!=null,"88 recut "+reviewSites.Count+" "+rowError);
             if(ok){
@@ -140,6 +166,30 @@ namespace Haven {
                 blockTab=4;rowIndex=0;ReviewQuote();Pose(241,809,913);
                 Check(orderQuote.error==null&&orderQuote.road.Count==4&&orderQuote.price==120,"97 existing endpoints "+orderQuote.price+" "+orderQuote.error);
                 yield return photo("Fifteen97");
+                if(SixteenQA){
+                    works.end=Index(48,53);ReviewQuote();
+                    Check(rowError==null&&orderQuote.length>0,"107 diagonal "+orderQuote.price+" "+rowError);
+                    works.handle=Index(43,54);ReviewQuote();
+                    Check(orderQuote.error!=null,"107 reject overlapping approach");
+                    works.end=Index(46,53);works.handle=Index(44,56);ReviewQuote();
+                    Check(rowError==null&&orderQuote.length>0,"107 curve "+orderQuote.price+" "+rowError);
+                    yield return photo("Sixteen107");
+                    if(rowError==null){
+                        int beforeLink=wallet.Money,charge=rowBill+orderQuote.price;
+                        int firstId=RowId(0),expectedOpen=afterCount;
+                        int middle=orderQuote.road[orderQuote.road.Count/2];
+                        ApplyRow();
+                        Check(Curves.Curved(tiles[middle])&&beforeLink-wallet.Money==charge,"107 paid bend "+charge);
+                        int linked=0;
+                        foreach(int site in wallet.rows[0].lots)if(Eligible(sim.WaitingOn(site,out _)))linked++;
+                        Check(linked==expectedOpen&&tiles[firstId].power&&tiles[firstId].water,"107 openings "+linked+" vs "+expectedOpen);
+                        UndoEdit();UndoEdit();
+                        Check(wallet.Money==beforeLink&&tiles[middle].kind==Kind.Empty,"107 undo bend");
+                        Lots(48,54,25,34);Commit();
+                    }
+                    works=new WorkPlan{start=Index(44,58),end=Index(44,53),active=true};
+                    blockTab=4;rowIndex=0;ReviewQuote();
+                }
                 int predicted=afterCount,priceBefore=wallet.Money-rowBill-orderQuote.price;
                 var expected=(Permit[])afterPermit.Clone();
                 ApplyRow();
@@ -172,6 +222,13 @@ namespace Haven {
             blockTab=2;Pose(234,832,924);yield return photo("Fourteen90Linked");PickTool(0);
             if(nextPhase){
                 Road();Lots(48,54,25,34);Commit();
+                if(SixteenQA){
+                    int count=reviewTiles.Count,priorBill=rowBill;
+                    rowIndex=1;DivideDraft();
+                    Check(reviewTiles.Count==count+1&&rowError==null,"106 draft division "+notice+" "+rowError);
+                    if(reviewTiles.Count>count)undoStreet();
+                    Check(reviewTiles.Count==count&&rowBill==priorBill,"106 undo division");
+                }
                 rowIndex=3;int deferredId=RowId(3);SkipLot();
                 rowIndex=2;SkipLot();blockTab=6;Pose(209,805,947);
                 yield return photo("Fifteen100");
@@ -186,7 +243,9 @@ namespace Haven {
                     Check(wallet.Money==stageCash-cost&&!HasStage(stage)&&tiles[deferredId].kind==Kind.Homes,"100 resume once");
                     UndoEdit();Check(HasStage(stage),"100 undo restores draft");
                     tiles[deferredId]=new Tile{kind=Kind.Park,level=1};
-                    Check(!ResumeStage(stage)&&wallet.Money==stageCash,"100 reject occupied site");
+                    bool partialStage=ResumeStage(stage);
+                    Check(partialStage&&reviewSites.Count==1&&RowId(0)!=deferredId&&wallet.Money==stageCash,"100 reject occupied site");
+                    if(partialStage)PickTool(0);
                 }
             }
             Road();Lots(48,54,25,34);Commit();
@@ -196,7 +255,8 @@ namespace Haven {
             Check(wallet.rows[0].budget.shared==0,"92 undo linked purchase");
             Buy(Kind.Park,45,59);Check(wallet.rows[0].budget.shared==0&&wallet.rows[0].budget.direct==0,"92 unrelated park");
             Revise(lotId);revisionUse=Kind.Shops;ConfirmRevision();Close();sim.Step();Reload();
-            Check(wallet.rows[0].fees[0]==-1&&wallet.landProceeds==0,"92 rezone without resale");
+            Check(System.Array.Find(wallet.rows,r=>r.number==number).fees[0]==-1&&wallet.landProceeds==0&&
+                wallet.rows[0].parentBlock==number&&wallet.rows[0].fees[0]==-2,"92 rezone without resale");
             var sample=new BlockFamilies();
             sample.Count(new EarningsHistory{months=3,first=3100,second=5000,last=4600});
             sample.Count(new EarningsHistory{months=3,first=4000,second=6500,last=4350});
@@ -242,6 +302,12 @@ namespace Haven {
             var savedShape=ParcelBook.For(tiles).sites[address];
             int SchoolBays()=>new ParkingLot(address,tiles[address],savedShape.street,savedShape.fit.yaw,savedShape).usable;
             Check(SchoolBays()==access.usable,"88 finished access "+SchoolBays());
+            if(SixteenQA){
+                var reopened=new ParkingLot(address,tiles[address],savedShape.street,savedShape.fit.yaw,savedShape);
+                var turning=reopened.bays.Find(b=>b.Accessible&&b.drive.points.Count>3&&
+                    Vector3.Dot(b.drive.Direction(0,1),b.drive.Direction(b.drive.Length-1,1))<.65f);
+                Check(turning!=null&&Vector3.Distance(turning.drive.Last,turning.position)<.1f,"108 turn to school bay "+turning?.number);
+            }
             var schoolSave=path+".school";var secondSave=path+".district";
             tiles[Index(43,59)]=new Tile{kind=Kind.Homes,level=2,people=8};
             tiles[Index(44,59)]=new Tile{kind=Kind.Shops,level=1,design=1};
@@ -317,6 +383,13 @@ namespace Haven {
                         Check(blockTitle==pick&&watchLot<0&&goal==oldCamera,"101 return to listing");
                     }
                     yield return photo("Fifteen101");streetFocus=false;
+                    if(SixteenQA&&pick>=0){
+                        int id=Row().lots[pick],beforeOptions=wallet.Money;
+                        Watch(id,false);choiceLot=id;
+                        yield return photo("Sixteen105Listing");
+                        Check(watchLot==id&&wallet.Money==beforeOptions,"105 waiting sign keeps address and cash");
+                        choiceLot=watchLot=-1;
+                    }
                     WriteSave(secondSave,SnapshotNow());
                 }
                 if(mode==1){
@@ -354,7 +427,14 @@ namespace Haven {
             if(nextPhase){
                 if(System.IO.File.Exists(secondSave))yield return SecondBlockTrial(secondSave,address,photo,Check);
                 Open(Panel.Budget);outlookMonths=12;fundCase=1;
-                yield return photo("Fifteen96");Close();
+                yield return photo("Fifteen96");
+                if(SixteenQA){
+                    var s=sim.Stats;
+                    int core=s.Net+wallet.DebtService;
+                    Check(core==s.Income-(s.Expenses-wallet.DebtService),"104 before debt "+core+" after "+s.Net+" debt payments "+wallet.DebtService);
+                    yield return photo("Sixteen104");
+                }
+                Close();
                 Begin(false);Close();SetSpeed(0);sim.Borrow();
                 for(int d=1;d<29;d++)sim.Step();
                 long before=wallet.fundIncome;
@@ -370,6 +450,20 @@ namespace Haven {
                 wallet.Reserve=0;wallet.Money=-500;sim.Step();
                 Check(wallet.Insolvent&&sim.EmergencyLoan==0,"96 credit ceiling");
             }
+            if(SixteenQA){
+                // Post both local and suburban entries to a throwaway ledger.
+                Begin(false);Close();SetSpeed(0);
+                for(int d=0;d<14;d++)sim.Step();
+                var cashStart=CashBasis.At(wallet);
+                sim.Book.Tax(-1,123,1);sim.Book.Tax(-1,321,2);sim.Book.Grant(-1,42);
+                sim.Book.Tax(1,1234,1);sim.Book.Grant(1,245);
+                Reload();sim.Step();
+                var flows=wallet.housingFlows;
+                Check(flows.permits==135&&flows.transfers==321&&flows.aid==45&&cashStart.Unexplained(wallet)==0,
+                    $"104 midmonth permit {flows.permits} transfers {flows.transfers} grants {flows.aid} gap {cashStart.Unexplained(wallet)}");
+            }
+            if(SixteenQA)yield return ShopAccessFlight(photo,Check,Pose,Reload);
+            if(SixteenQA)yield return PhaseSixteenTrial(secondSave,address,photo,Check);
             Debug.Log("Fourteen finished");
         }
     }

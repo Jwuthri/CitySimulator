@@ -7,8 +7,47 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        int workIndex;
+        int workIndex,streetIndex;
+        void StreetLook(DistrictLife d,DistrictLife.Entry target){
+            LiveHome();liveParis.tab=0;
+            float range=target.kind==3?92:target.kind is 4 or 6?25:17;
+            // Apply the destination relief before computing the new eye position.
+            liveParis.pulse.Terrain(range);
+            if(target.kind==3)LiveLook(target.p,range,34,44);
+            else{
+                float bearing=d.Approach(target,range,out float pitch);
+                LiveLook(target.p+Vector3.up*.86f,range,bearing,pitch);
+            }
+        }
+        bool streetInfo;
+        void StreetCard(LiveParisSession s,DistrictLife d){
+            if(Button(R(29,388,311,28),"‹   District data"))streetInfo=false;
+            string source=s.place.id switch {
+                5=>"Paris terrace permits",6=>"SF sweeping segments",7=>"MTA station profiles",
+                8=>"TfL cycle features",9=>"MLIT station counts",10=>"BCN street trees",_=>"KHDA private schools"};
+            int count=s.place.id==11?d.Example(40)?.b??0:d.localRows;
+            Txt(R(30,418,310,21),$"{count:N0} {source}",13,Mint,true);
+            string school=d.holidayName??(d.schoolDay?d.schoolRush>.1f?"School rush":"School day":"Schools off");
+            Txt(R(30,439,310,21),$"{d.Count(3):N0} campuses · {school}",12,White,true);
+            Txt(R(30,460,310,22),$"{d.materials:N0} surfaces · {d.Count(12):N0} crossings / signals",12,LiveMuted);
+            var solar=s.pulse.solar;
+            Txt(R(30,481,310,21),solar==null?"Weather station sky · no solar sample":$"Sun {solar.direct+solar.diffuse:0} W/m² · Gust {solar.gust:0} km/h · Model",12,AirBlue);
+            var scene=s.pulse.street;
+            string bird=(!s.map&&distance<405?scene.species:null)??(d.seasonBirds.Count>0?d.seasonBirds[0].name:"—");
+            Txt(R(30,503,310,21),"Seasonal birds · "+bird,12,LiveMuted);
+            Txt(R(30,524,310,21),s.map||distance>405?"Zoom into a street in 3D for local estimates":$"Nearby estimates · {scene.tables} tables · {scene.vehicles} vans / trucks",12,LiveMuted);
+            void Visit(int column,int k,string title){
+                if(d.Count(k)==0||!Button(R(29+column*105,548,101,28),title+"   ›"))return;
+                var target=d.Visit(k,streetIndex++*71+d.Count(k)/2);
+                if(target==null)return;
+                StreetLook(d,target);
+            }
+            Visit(0,d.Count(31)>0?31:1,"Café");
+            Visit(1,d.Count(4)>0?4:6,"Station");
+            Visit(2,3,"School");
+        }
         void DistrictCard(LiveParisSession s,DistrictLife d,Vector3 center){
+            if(streetInfo){StreetCard(s,d);return;}
             if(Button(R(29,388,311,28),"‹   Conditions and services"))s.pulse.district=false;
             string source=s.place.id switch {
                 5=>$"{d.samples.Count} cycle counters · typical hour",
@@ -26,7 +65,8 @@ namespace Haven
                 $"Relief {d.Height(center):0} m  ·  Work {d.Work(center):P0}  ·  NDVI {d.Green(center,(s.DisplayTime.DayOfYear-1)/365f):0.00}";
             Txt(R(30,508,310,21),terrain,12,AirBlue,true);
             if(R(30,508,310,21).Contains(mouseUI))tip="Height above local datum · Relative non-residential surface · Seasonal vegetation index";
-            if(d.construction.Count>0&&Button(R(30,538,310,34),$"Visit construction   ·   {d.construction.Count:N0} sites   ›")){
+            if(Button(R(198,538,142,34),"Street life   ›"))streetInfo=true;
+            if(d.construction.Count>0&&Button(R(30,538,162,34),$"Works · {d.construction.Count:N0} sites   ›")){
                 var target=d.construction[workIndex++%d.construction.Count];
                 LiveHome();s.tab=0;LiveLook(target,115,36,49);
             }

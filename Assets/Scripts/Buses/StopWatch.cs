@@ -7,7 +7,7 @@ namespace Haven
 {
     [Serializable] internal struct StopHour
     {
-        public int day,line,stop,hour,route,calls,boarded,left,person,home,member,gaps;
+        public int tile,transfers,trip,day,line,stop,hour,route,calls,boarded,left,person,home,member,gaps;
         public float delay,longest,last;
         public long vehicles;
         internal int Seen {
@@ -36,10 +36,10 @@ namespace Haven
                 if((uint)h.line>=M||(uint)h.stop>=BusNetwork.MaxStops||(uint)h.hour>=24||h.calls<=0||
                     h.day!=sim.State.Day||h.route!=buses.Lines[h.line].signature||!float.IsFinite(h.last)||
                     (int)(h.last/60)!=h.hour||h.vehicles<=0||!float.IsFinite(h.longest)||!float.IsFinite(h.delay))continue;
-                hours[HourSlot(h.line,h.stop,h.hour)]=h;
+                hours[HourSlot(h.line,h.stop,h.hour)]=h;ArchiveStop(h);
             }
         }
-        internal void NoteCall(int line,int stop,int coach,float minute,float delay,int aboard,int missed,Ticket example){
+        internal void NoteCall(int line,int stop,int coach,float minute,float delay,int aboard,int missed,Ticket example,int transfers=0){
             int hour=Clamp((int)(minute/60),0,23);
             var h=Hour(line,stop,hour);
             if(h.calls==0)h=new StopHour{line=line,stop=stop,day=sim.State.Day,route=buses.Lines[line].signature,hour=hour};
@@ -50,8 +50,10 @@ namespace Haven
             }
             h.calls++;h.delay+=Max(0,delay);h.vehicles|=1L<<coach;
             h.last=minute;h.boarded+=aboard;h.left+=missed;
-            if(example.id>0){h.person=example.id;h.home=example.home;h.member=example.member;}
-            hours[HourSlot(line,stop,hour)]=h;
+            if((uint)stop<buses.Lines[line].stops.Length)h.tile=buses.Lines[line].stops[stop];
+            h.transfers+=transfers;
+            if(example.id>0){h.trip=example.run;h.person=example.id;h.home=example.home;h.member=example.member;}
+            hours[HourSlot(line,stop,hour)]=h;ArchiveStop(h);
         }
         void StopDeparture(int i,int k,BusLine.CoachPose priorPose,float minute,float previousClock){
             var line=buses.Lines[i];int stop=priorPose.stop;
@@ -60,7 +62,7 @@ namespace Haven
             float close=previousClock+priorPose.remaining;
             if(busMinutes[i*BusNetwork.MaxFleet+k]<close-.001f)return;
             float at=Lerp(now,minute,InverseLerp(previousClock,busMinutes[i*BusNetwork.MaxFleet+k],close));
-            int board=0,left=0,bucket=Bucket(at);Ticket sample=default;
+            int board=0,left=0,transfers=0,bucket=Bucket(at);Ticket sample=default;
             // Count unique tickets at this call. A missed departure is a
             // queue event, not another fare or an estimate of unmet demand.
             for(int p=offsets[bucket];p<offsets[bucket+1];p++){
@@ -68,10 +70,10 @@ namespace Haven
                 if(t.network!=i||t.from!=stop||t.seat<0||t.queue>at)continue;
                 if(t.vehicle==k&&Abs(t.doors+priorPose.dwell-close)<.003f)board++;
                 else if(t.queue<=at-priorPose.dwell&&t.aboard>busMinutes[i*BusNetwork.MaxFleet+t.vehicle]){
-                    left++;if(sample.id==0||t.second)sample=t;
+                    left++;if(t.second)transfers++;if(sample.id==0||t.second)sample=t;
                 }
             }
-            NoteCall(i,stop,k,at,priorPose.delay,board,left,sample);
+            NoteCall(i,stop,k,at,priorPose.delay,board,left,sample,transfers);
         }
     }
 
@@ -93,6 +95,7 @@ namespace Haven
         void PeakSheet(float x,float y,BusLine line,int stop){
             int hour=pickedHour<0?Clamp((int)localTime,0,23):pickedHour;
             var h=passengers.Hour(busIndex,stop,hour);
+            HistoryStrip(line,stop,hour);
             Txt(R(x,y,192,26),"Boardings by hour",15,White,true);
             if(Button(R(x+208,y,98,27),"Now"))pickedHour=-1;
             int peak=1;

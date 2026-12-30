@@ -14,7 +14,7 @@ namespace Haven {
     }
     public sealed partial class Mayor {
         readonly HashSet<CurveParcel> nearbyPlots=new();
-        void Boundaries(int x0,int z0,int x1,int z1,System.Action<Vector3,Vector3,string> edge){
+        void Boundaries(int x0,int z0,int x1,int z1,System.Action<Vector3,Vector3,string> edge,bool drawing=false){
             nearbyPlots.Clear();
             var book=ParcelBook.For(tiles);
             for(int z=Max(0,z0-1);z<=Min(N-1,z1+1);z++)
@@ -22,7 +22,7 @@ namespace Haven {
                 int id=Index(x,z);
                 if(book.At(id,out var list))foreach(var plot in list)if(nearbyPlots.Add(plot))
                     for(int j=0;j<plot.ring.Length;j++)edge(plot.Point(j),plot.Point((j+1)%plot.ring.Length),"Property");
-                if(tiles[id].kind!=Kind.Road)continue;
+                if(tiles[id].kind!=Kind.Road||drawing&&(tiles[id].mapped||tiles[id].land!=Land.Plain))continue;
                 if(Curves.Curved(tiles[id])){
                     for(int sign=-1;sign<=1;sign+=2){
                         var a=Curves.CurbPoint(tiles[id],sign,0);

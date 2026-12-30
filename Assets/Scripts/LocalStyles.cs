@@ -65,7 +65,7 @@ namespace Haven
             localStyle=pack;exampleBlock=block;
             for(int id=0;id<map.Length;id++){
                 if(previous>=0&&block>=0&&BlockId(id)!=previous&&BlockId(id)!=block)continue;
-                if(LocalStyle.Eligible(map[id],map)||streets&&LocalStyle.Street(map[id]))InvalidateBlock(BlockId(id),false);
+                if(LocalStyle.Eligible(map[id],map)||streets&&(LocalStyle.Street(map[id])||map[id].spanRoot>0))InvalidateBlock(BlockId(id),false);
             }
         }
     }
@@ -107,6 +107,13 @@ namespace Haven
                 styleLots++;
                 float range=(Pos(id%N,id/N)-focus).sqrMagnitude;
                 if(range<nearest){nearest=range;styleBlock=view.Example(id);}
+            }
+            if(pack.issue==null&&pack.BridgeFinish){
+                foreach(int id in view.spans){
+                    if(!LocalStyle.Street(tiles[id]))continue;
+                    float range=(Pos(id%N,id/N)-focus).sqrMagnitude;
+                    if(range<nearest||styleBlock<0){nearest=range;styleBlock=view.Example(id);}
+                }
             }
             if(index==0||styleBlock<0)oneStyleBlock=false;
             view.ShowLocalStyle(index==0||pack.issue!=null?null:pack,oneStyleBlock?styleBlock:-1);
@@ -167,7 +174,7 @@ namespace Haven
                 Txt(R(x+48,y+476,238,29),$"Page {packPage+1} of {pages}",14,Pearl,true,1);
                 if(Button(R(x+287,y+476,47,29),"›"))packPage=(packPage+1)%pages;
             }
-            string support=selectedPack.version==2?"Cities   ·   "+string.Join(", ",selectedPack.cities??Array.Empty<string>()):"Coastal, delta and generated cities";
+            string support=selectedPack.BridgeFinish?"Bridge "+selectedPack.bridges+"   ·   "+view.spans.Count+" installed spans":selectedPack.version==2?"Cities   ·   "+string.Join(", ",selectedPack.cities??Array.Empty<string>()):"Coastal, delta and generated cities";
             Txt(R(x,y+509,337,23),selectedPack.issue??(skippedPacks>0?$"Skipped {skippedPacks} invalid or duplicate files.":support),13,selectedPack.issue!=null||skippedPacks>0?Gold:Muted);
             if(Button(R(x,y+550,143,43),"Cancel"))FinishStyle(false);
             if(selectedPack.issue==null&&PrimaryButton(R(x+153,y+550,181,43),previewPack==0?"Use originals":"Apply style"))FinishStyle(true);

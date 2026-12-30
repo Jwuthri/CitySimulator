@@ -8,7 +8,7 @@ namespace Haven
     internal static partial class TransitModels
     {
         public const int Pedestrian = 8;
-        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Police=Ambulance+1, Fire=Police+1, Groceries=Fire+1, Flask=Groceries+1, Cycle=Flask+1, Pedals=24, FarCycle=Cycle+Pedals, Scooter=FarCycle+8, Pushchair=Scooter+1, Riders=Pushchair+1, Fleet=Riders+8, Count=Fleet+ImportedFleet.Count;
+        public const int CarDetail = Pedestrian + 16, PersonDetail=CarDetail+8, WalkFrames=StreetPeople.WalkFrames, Standing=PersonDetail+8*WalkFrames, Ambulance=Standing+8, Police=Ambulance+1, Fire=Police+1, Groceries=Fire+1, Flask=Groceries+1, Cycle=Flask+1, Pedals=24, FarCycle=Cycle+Pedals, Scooter=FarCycle+8, Pushchair=Scooter+1, Riders=Pushchair+1, Fleet=Riders+8, Special=Fleet+ImportedFleet.Count, Count=Special+4;
 
         static readonly int[] Paint = {
             0x397299, 0x96332d, 0x687882, 0x2a333a, 0xe9a023, 0x28445d,
@@ -31,7 +31,7 @@ namespace Haven
                 if(i>=Riders)continue; // These batches use textured street-library meshes.
                 if(i==Pushchair)RoadBicycle.Stroller(g);
                 else if(i==Scooter)RoadBicycle.Scooter(g);
-                else if(i>=FarCycle)CycleModel.Build(g,(i-FarCycle)*3);
+                else if(i>=FarCycle)CycleModel.Build(g,(i-FarCycle)*3,true);
                 else if(i>=Cycle)RoadBicycle.Build(g,i-Cycle);
                 else if(i==Groceries)MarketBag(g);
                 else if(i==Flask)TrailBottle(g);
@@ -187,6 +187,8 @@ namespace Haven
             }
         }
 
+        internal static Color32 Jacket(int style)=>C(Shirts[style]);
+        internal static Color32 Complexion(int style)=>C(Skin[style]);
         static readonly int[] Shirts={0x987246,0x934742,0x43675f,0x27364a,0xb5b5aa,0x694756,0x528177,0x865744};
         static readonly int[] Skin={0xda8e62,0x99593e,0xffc59a,0xd89467,0x8b4f38,0xeda27c,0xbf754d,0xf2bb8a};
         // Preserve the actual vehicle silhouette at district distance.

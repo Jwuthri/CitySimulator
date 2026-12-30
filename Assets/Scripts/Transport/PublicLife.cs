@@ -8,7 +8,7 @@ namespace Haven
 {
     internal enum StreetActivity : byte {
         None, Escort, Pupil, Ordering, Eating, Paying, TakingOrder, Clearing, Takeaway, Serving, ClinicQueue, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
-        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch
+        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate
     }
 
     public sealed partial class Transit
@@ -60,12 +60,14 @@ namespace Haven
             preparedVisits=sim.Revision+1;
         }
         void CollectVisits(){
+            emergencyVisits.Clear();
             duties.Clear();
             visits.Clear();firstVisit.Clear();firstListener.Clear();gardenCandidates.Clear();tables.Clear();
             var plots=ParcelBook.For(sim.Tiles);
             int population=sim.Stats.Population;
             for(int i=0;i<population;i++){
                 if(!sim.TryScheduled(i,out var c,out _))continue;
+                if(c.Visit.Emergency&&c.Visit.Unit>0)emergencyVisits.Add(i);
                 if(c.Duty.Valid)duties.Add(i);
                 if(c.ShowBonus>0&&c.ParkPartner==0)Reserve(c.ShowLot,i,c.ShowStart,c.ListenEnd,StreetActivity.Listening);
                 var shop=c.Shopping;var park=c.LeisureTrip;
@@ -150,7 +152,7 @@ namespace Haven
         void ServiceCrews(){
             for(int i=0,n=Street.Count;i<n&&SpaceForPerson;i++){
                 var truck=Street.Items[i];
-                if(!truck.Collecting||truck.Returning||truck.Speed>.2f||(eye-truck.Position).sqrMagnitude>52*52)continue;
+                if(!truck.Collecting||truck.PickupProgress<=0||truck.Returning||truck.Speed>.2f||(eye-truck.Position).sqrMagnitude>52*52)continue;
                 if(!OnDuty(truck.CollectionDepot,out var c,out int slot))continue;
                 var f=truck.Forward;
                 var right=new Vector3(f.z,0,-f.x);
@@ -338,7 +340,7 @@ namespace Haven
                                         float dwell=Min(minute-v.start,v.end-minute);
                                         float open=SmoothStep(0,1,Min(dwell,.19f-dwell)/.036f);
                                         Submit(new StreetActor{Kind=StreetKind.Parked,Key=key,Id=key,Owner=c.Id,
-                                            DoorFraction=curbSide*open,Tile=curb,Home=-1,Slot=-1,
+                                            RearDoor=true,DoorFraction=curbSide*open,Tile=curb,Home=-1,Slot=-1,
                                             VisitLot=lot,Model=StreetVehicles.PrivateModel(c.Id,c.IncomeTier),Position=car,Forward=direction,Network=-1,Line=-1},0,false,true);
                                         curbUsed=true;
                                     }
@@ -392,7 +394,9 @@ namespace Haven
                         var pickup=till+outward*.98f;
                         if(geometry.Dry(pickup)&&geometry.Dry(till)&&geometry.Check(entry,till)&&geometry.Check(till,pickup)){
                             var seller=PersonAt(clerk,clerkSlot,lot,StreetActivity.Cashier,till,outward);
+                            seller.PickupProgress=InverseLerp(3,0,v.end-minute);
                             var customer=PersonAt(c,slot,lot,StreetActivity.Checkout,pickup,-outward);
+                            customer.PickupProgress=seller.PickupProgress;
                             if(PlacePerson(seller)){
                                 int idx=Street.Count-1;
                                 servers++;shown++;station=2;

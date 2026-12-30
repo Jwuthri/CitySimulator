@@ -6,8 +6,9 @@ namespace Haven
 {
     public sealed partial class CitySim
     {
+        internal GroupMarket AddressMarket(int id)=>sites[id].Groups;
         internal void DensityInputs(int id,Tile t,out int local,out int value)=>
-            DevelopmentJob.DensityInputs(t,sites[id].Retail,id,out local,out value);
+            DevelopmentJob.DensityInputs(t,DevelopmentJob.GrowthActivity(t,sites[id],networks[sites[id].Group]),id,out local,out value);
 
         // Replay just this network in the same priority and address order as
         // NetworkJob. Omit the property being replaced, even if it held a place.
@@ -204,10 +205,11 @@ namespace Haven
                     if(index<0||index>=order.expected.Length||order.fees[index]==-1)continue;
                     comparison=$"At purchase · {order.expected[index]}   →   Revised · {state}";break;
                 }
+                if(Catalog.Business(t.kind))comparison=$"City {sim.Stats.Demand.For(t)}%   ·   {AvailableApplicants(t.group)} local applicants";
                 Txt(R(x,y+117,310,23),comparison,13,Pearl);
             }else{
                 Txt(R(x,y,310,27),$"Legal cap   {old.rules.maxFloors} → {t.rules.maxFloors} floors",16,Mint,true);
-                Txt(R(x,y+35,310,25),$"{old.people} occupants   ·   {old.jobs} staff",14,White);
+                Txt(R(x,y+35,310,25),StreetOccupancy(old),14,White);
                 Txt(R(x,y+67,310,25),"Existing floors and leases stay in place.",13,Pearl);
             }
             if(cost>wallet.Money)error="Insufficient funds";
@@ -228,7 +230,7 @@ namespace Haven
             if(t.level>=t.rules.Levels)return "Permitted floor limit reached";
             sim.DensityInputs(id,t,out int local,out int value);
             if(value<=t.level)return $"Land value {t.value} · needs {31+12*t.level}";
-            if(local<=t.level)return t.kind==Kind.Industry?"Needs school coverage":"Local retail activity limits growth";
+            if(local<=t.level)return t.kind==Kind.Industry?"Needs school coverage":"Retail and spending limit growth";
             return t.potential<=t.level?"Local growth limit":DevelopmentText(id,t);
         }
         void PropertyActions(int id,Tile t){

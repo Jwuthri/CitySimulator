@@ -35,7 +35,7 @@ namespace Haven
             // A slow market or census must not turn into a blocking wait
             // just because it has crossed a wall-clock threshold.
             StartDaySample(false);
-            bool ready=sim.PollDay();
+            bool ready=saveCapture!=null?saveCapture.IsCompleted:sim.PollDay();
             EndDaySample(false);
             if(ready)return false;
             // A press can start editing or inspecting. Always finish before

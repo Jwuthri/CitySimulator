@@ -7,13 +7,31 @@ half _CoastalLight;
 float4 _LiveConditions;
 sampler2D _LiveRadiance;
 half liveLights(float3 p){
+    half radiance=1.0h;
     UNITY_BRANCH if(_LiveConditions.w>.5 && _Night+_Dusk>.01){
         float2 uv=(p.xz+8.)/8192.;
-        if(all(uv>=0)&&all(uv<=1))return .59h+.86h*tex2Dlod(_LiveRadiance,float4(uv,0,0)).r;
+        if(all(uv>=0)&&all(uv<=1))radiance=.59h+.86h*tex2Dlod(_LiveRadiance,float4(uv,0,0)).r;
     }
-    return 1;
+    return radiance;
 }
 float4 _CityWeather, _Foliage, _Season;
+float4 _ShopLights[6],_ShopNormals[6];
+int _ShopCount;
+half3 shopBounce(float3 p,half3 n){
+    half3 flux=0;
+    UNITY_BRANCH if(_ShopCount>0 && _Night+_Dusk>.01 && _DataLayer+_TransitPlan+_HousingView<.5){
+        [loop]for(int k=0;k<_ShopCount;k++){
+            float3 d=_ShopLights[k].xyz-p;
+            float d2=dot(d,d);
+            float outwards=dot(-d.xz,_ShopNormals[k].xy);
+            half spill=saturate(1-d2*.042)*saturate(outwards*2);
+            half facing=saturate(dot(n,d)*rsqrt(d2+.25));
+            half3 tint=lerp(half3(.47,.49,.45),half3(.86,.49,.22),_ShopNormals[k].z);
+            flux+=tint*spill*spill*(.09+.63*facing)*_ShopLights[k].w;
+        }
+    }
+    return flux*(_Night+.48*_Dusk);
+}
 half cloudLight(float3 p){
     float shade=.34h*_CityWeather.y;
     UNITY_BRANCH if(_CityWeather.w>=.5 && _Night<=.96){

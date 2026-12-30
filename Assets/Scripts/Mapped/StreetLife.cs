@@ -516,6 +516,11 @@ namespace Haven
                     // use evenly repeating whole periods. Green carries the
                     // accumulated dash offset through a turn.
                     int periods=RoundToInt(length/6);
+                    // Short strips derive dash repeats from red. Use spare blue for mapped surfacing.
+                    if(!rail&&length<127){
+                        int surface=GeometryRegion?.atlas?.life?.Surface((a+b)*.5f)??0;
+                        if(surface>0)periods=240+surface;
+                    }
                     var packed=new Color32((byte)Clamp(RoundToInt(length*2),1,255),
                         (byte)RoundToInt(Repeat(travelled/6f,1)*255),(byte)Clamp(periods,1,255),(byte)(code*4));
                     Patch(g,al,bl,br,ar,packed);

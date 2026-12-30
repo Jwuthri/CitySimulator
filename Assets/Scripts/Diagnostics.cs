@@ -18,6 +18,14 @@ namespace Haven
         }
         IEnumerator Capture()
         {
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-havenStreetLoad")>=0){
+                // Run the same measured orbit as Eastbank over the starter district.
+                focus=goal=Grid.Pos(55,55);
+                rate=0;localTime=7.92f;distance=300;tilt=48;angle=-24;PlaceCamera();
+                for(int j=0;j<55;j++)yield return null;
+                yield return MixedCommute();
+                yield return StreetLoadFlight(localTime);yield break;
+            }
             rate=1;
             string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
             Debug.Log("QA writing to "+dir);
@@ -30,10 +38,16 @@ namespace Haven
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
-            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-serviceDeskQA")>=0){
-                dir=Path.GetFullPath(Path.Combine(dir,"../Azure10/"+Screen.width))+"/";
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-worksDeskQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Azure11-12/"+Screen.width))+"/";
                 Directory.CreateDirectory(dir);
-                yield return ServiceDeskFlight(Photo);Application.Quit();yield break;
+                yield return WorksDeskFlight(Photo);Application.Quit();yield break;
+            }
+            bool hoseQA=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-hoseQA")>=0;
+            if(hoseQA||System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-serviceDeskQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,hoseQA?"../Response/":"../Azure10/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return ServiceDeskFlight(Photo,hoseQA);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-charterQA")>=0){
                 dir=Path.GetFullPath(Path.Combine(dir,"../Charter/"+Screen.width))+"/";
@@ -161,6 +175,11 @@ namespace Haven
                 Close();compactHud=false;Open(Panel.People);yield return Photo("HudClassic");
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
+            }
+            if(SixteenQA){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Phase16/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return PhaseFourteenFlight(Photo,true);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase15QA")>=0){
                 dir=Path.GetFullPath(Path.Combine(dir,"../Phase15/"+Screen.width))+"/";

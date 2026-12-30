@@ -9,8 +9,8 @@ namespace Haven
     {
         // Commuters share the indexed search buffers with the rail tool. All calls
         // finish on the main thread and each search starts a new visitation epoch.
-        internal bool RoadPath(int source,int target,List<int> cells,bool bike=false,bool walk=false)
-            => search.Connect(source,target,cells,true,bike,walk);
+        internal bool RoadPath(int source,int target,List<int> cells,bool bike=false,bool walk=false,TrafficMonitor conditions=null)
+            => search.Connect(source,target,cells,true,bike,walk,conditions);
 
 #if UNITY_EDITOR
         internal static void CheckCycleRoute(Tile[] map,int origin){
@@ -61,7 +61,7 @@ namespace Haven
                 heap[j]=last;slot[last]=j;
                 return first;
             }
-            internal bool Connect(int a,int b,List<int> route,bool commuter=false,bool bike=false,bool walk=false)
+            internal bool Connect(int a,int b,List<int> route,bool commuter=false,bool bike=false,bool walk=false,TrafficMonitor conditions=null)
             {
                 if(a==b)return false;
                 if(++token==int.MaxValue){System.Array.Clear(state,0,Count);token=1;}
@@ -94,6 +94,11 @@ namespace Haven
                         // Keep the same bounded search and heap. Cyclists accept
                         // short detours to spend less time in mixed traffic.
                         if(bike&&!LaneLayout.BikeFor(map[next],d))g+=4;
+                        if(driving&&conditions!=null){
+                            int from=tile==a?(route.Count>1?route[^2]:-1):previous[tile];
+                            if(from>=0&&!TurnRules.Allowed(map[tile],TurnRules.Heading(tile-from),d))continue;
+                            g+=conditions.Cost(next);
+                        }
                         if(state[next]==token && distance[next]<=g)continue;
                         distance[next]=g;
                         previous[next]=tile;

@@ -23,14 +23,22 @@ internal sealed class ResidentRig
         new(.14f,.477f,.005f),new(.139f,.476f,0),new(.135f,.47f,0),new(-.135f,.47f,.01f),
         new(.175f,.49f,0),new(-.06f,.55f,.115f),new(.119f,.557f,.046f),new(-.133f,.471f,0)
     };
-    bool Pocket(int side)=>style==6 || side<0&&(style==1 || style==5) || side>0&&style==3;
+    readonly int scan;
+    bool Pocket(int side)=>scan switch{
+        // Joined or folded arms follow the rib cage. Driving these vertices
+        // as free wrists can pull a scan apart across a jacket or a handbag.
+        38 or 43 or 44 or 45 or 46 or 48 or 53 or 60 or 62 or 65 or 76 or 80=>true,
+        40 or 41=>side>0,
+        52=>side<0,
+        _=>style==6 || side<0&&(style==1 || style==5) || side>0&&style==3};
     int Side(Vector3 p){
         // The walking woman's leading foot crosses the model centreline.
         if(style==5 && p.y<.47f)
             return p.x< Lerp(.009f+p.z,.0f,InverseLerp(.285f,.44f,p.y))?-1:1;
         return p.x < (style==1?.023f:style==2?.018f:0)?-1:1;
     }
-    public ResidentRig(int index,Vector3[] points,float height){
+    public ResidentRig(int index,Vector3[] points,float height,int source){
+        scan=source;
         style=index-8;h=height;
         var hip=new Vector3(0,.516f,hipDepth[style]);
         joint[0]=hip; joint[1]=hip+Vector3.up*.095f;

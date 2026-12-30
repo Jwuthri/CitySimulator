@@ -7,7 +7,7 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        static readonly string[] serviceTabs={"Network","30 days","On site","Local effects","Fire log"};
+        static readonly string[] serviceTabs={"Network","30 days","On site","Local effects","Fire log","Deliveries"};
         int contributorPage,serviceTab=-1,deskLot=-1,deskRevision=-1,trendIssue=1,scenario;
         bool traceWater,lossPreview,oneAddress;
         float traceStart;
@@ -31,7 +31,7 @@ namespace Haven
             liveParis==null;
         void StartDesk(int id){
             placedDesk=movingDesk=false;
-            deskLot=id;deskRevision=-1;deskCity=sim;trace=null;series=null;environment=null;
+            loadIndex=0;deskLot=id;deskRevision=-1;deskCity=sim;trace=null;series=null;environment=null;
             serviceTab=-1;lossPreview=oneAddress=false;scenario=contributorPage=0;traceStart=Time.unscaledTime;
             if((uint)id>=Count||liveParis!=null)return;
             var t=tiles[id];
@@ -95,10 +95,11 @@ namespace Haven
             bool works=Catalog.ServiceSite(tiles[selected].kind)||DepotDesk;
             float x=W/2-310,y=BarTop-(DepotDesk?53:121)-(layer==Layer.Natural?0:99);
             Card(R(x,y,620,44));
-            int n=2+(works?1:0)+(home?1:0)+1;
+            bool trade=tiles[selected].kind==Kind.Industry||tiles[selected].kind==Kind.Shops&&!Catalog.Office(tiles[selected]);
+            int n=3+(works?1:0)+(home?1:0)+(trade?1:0);
             float step=608f/n,left=x+6;
-            for(int i=0;i<5;i++){
-                if(i==2&&!works||i==3&&!home)continue;
+            for(int i=0;i<serviceTabs.Length;i++){
+                if(i==2&&!works||i==3&&!home||i==5&&!trade)continue;
                 if(LotTab(R(left,y+5,step-3,34),serviceTabs[i],serviceTab==i)){
                     serviceTab=serviceTab==i?-1:i;traceStart=Time.unscaledTime;
                     if(serviceTab==1&&!Zoned(tiles[selected].kind)){oneAddress=false;series=null;}
@@ -134,6 +135,7 @@ namespace Haven
                 float w=582f/count;
                 return LotTab(R(x+w*pos,y+276,w-4,34),text,on);
             }
+            if(serviceTab==5){FreightDesk(x,y);return;}
             if(serviceTab==0){
                 var r=trace;
                 Title((traceWater?"Water":"Power")+"   /   "+r.status);
@@ -193,12 +195,13 @@ namespace Haven
                 Row(0,"Destination",Location(o.destination)+"   ·   Route "+o.revision);
                 Row(1,"Dispatched",o.station<0?"No available engine":Location(o.station)+"   ·   "+When(o.dispatch));
                 Row(2,"Arrival",When(o.arrival)+"    /    Estimate "+When(o.eta));
-                Row(3,"Work complete",When(o.worked));
+                if(o.OnScene)Row(3,"Fire crew",wallet.civic.CrewStage(localTime*60));
+                else Row(3,"Work complete",When(o.worked));
                 Row(4,o.blocked>0?"Blocked":"Back at station",o.blocked>0?When(o.blocked):When(o.returned)+"    /    Estimate "+When(o.returnDue),o.blocked>0);
                 Note("Times are simulation milestones. The vehicle may be out of view.");
                 if(ChoiceAt(0,3,"Fire site",false)){OpenOrder(o.destination);return;}
                 if(o.station>=0&&ChoiceAt(1,3,"Station",false)){OpenOrder(o.station);return;}
-                if(ChoiceAt(2,3,"Follow engine",false))FollowOrder(o);
+                if(ChoiceAt(2,3,o.OnScene?"Watch crew":"Follow engine",false))FollowOrder(o);
             }else{
                 SiteOperations(x,y,Title,Row,Footer);
             }
@@ -208,6 +211,9 @@ namespace Haven
             if(CardLot(lot)){StreetCard(lot);serviceTab=4;}
         }
         void FollowOrder(FireOrder order){
+            if(order.OnScene&&traffic.EngineOnSite(out var engine)){
+                Close();Meet(engine);FollowStreet();return;
+            }
             if(order.Active)traffic.PlanCalls(FastRouteRevision,localTime*60);
             for(int i=0;i<traffic.CallCount;i++){
                 var a=traffic.CallAt(i);

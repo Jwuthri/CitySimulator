@@ -38,7 +38,7 @@ namespace Haven
         }
         sealed class Walker {
             internal int style;
-            internal float lane,speed,phase,length;
+            internal float lane,speed,phase,length,waitAt,hold;
             internal readonly List<int> edges=new();
         }
         readonly List<Walker> routes=new();
@@ -74,6 +74,9 @@ namespace Haven
             while(e>=0&&w.edges.Count<35&&w.length<160){
                 w.edges.Add(e);
                 w.length+=map.spans[e>>1].length;
+                if(w.waitAt==0&&w.length>6&&pulse.atlas?.life?.Crossing(map.Origin(e^1))==true){
+                    w.waitAt=w.length-2.8f;w.hold=(9+18*w.phase)*w.speed;
+                }
                 int next=-1;float best=-1;
                 for(int k=map.first[e];k>=0;k=map.next[k]){
                     if((k>>1)==(e>>1)||!Walkable(k>>1)||Abs(map.spans[k>>1].y-map.spans[e>>1].y)>.35f)continue;
@@ -170,16 +173,19 @@ namespace Haven
                 foreach(var w in routes){
                     if(w.style!=style)continue;
                     double steps=(time+time%3600*RoundToInt(rain*3)*.047)*w.speed+w.phase*w.length*2;
-                    float travel=(float)(steps%(2*w.length));
-                    float d=Min(travel,2*w.length-travel);
+                    float leg=w.length+w.hold,travel=(float)(steps%(2*leg));
+                    bool reverse=travel>leg;
+                    float along=Min(travel,2*leg-travel);
+                    bool waiting=w.hold>0&&along>=w.waitAt&&along<w.waitAt+w.hold;
+                    float d=along-Clamp(along-w.waitAt,0,w.hold);
                     var path=w.edges;
                     int i=0;
                     while(i<path.Count-1&&d>map.spans[path[i]>>1].length)d-=map.spans[path[i++]>>1].length;
                     map.Sample(i>0?path[i-1]:-1,path[i],i+1<path.Count?path[i+1]:-1,d,true,w.lane,out var pos,out var dir);
                     if((pos-center).sqrMagnitude>180*180||dir.sqrMagnitude<.01f)continue;
                     if(RealRegion.Current?.unionSquare==true)MappedArt.UnionWalk(ref pos);
-                    motion[count]=StreetModels.Resident((int)(steps/1.48%1*48),RoundToInt(w.phase*100000));
-                    batch[count++]=Matrix4x4.TRS(pos,Quaternion.LookRotation(travel>w.length?-dir:dir),Vector3.one);
+                    motion[count]=StreetModels.Resident(waiting?0:(int)(steps/1.48%1*48),RoundToInt(w.phase*100000));
+                    batch[count++]=Matrix4x4.TRS(pos,Quaternion.LookRotation(reverse?-dir:dir),Vector3.one);
                     if(pulse.raining && w.phase<.78f && (pos-center).sqrMagnitude<110*110)rainBatch[covered++]=batch[count-1];
                 }
                 if(covered>0&&SystemInfo.supportsInstancing){

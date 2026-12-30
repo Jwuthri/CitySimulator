@@ -106,18 +106,35 @@ namespace Haven
             return target;
         }
 
-        public Texture StreetIcon(int style,bool vehicle=false)
+        // Bounded, least-recently-used portrait cache. Retain the actual outfit
+        // in the residents panel without allocating one texture per citizen.
+        readonly int[] portraits=new int[128],stamp=new int[128];
+        int PortraitSlot(int look){
+            int oldest=0;
+            for(int i=0;i<portraits.Length;i++){
+                if(stamp[i]==0||portraits[i]==look){stamp[i]=Time.frameCount+1;return i;}
+                if(stamp[i]<stamp[oldest])oldest=i;
+            }
+            stamp[oldest]=Time.frameCount+1;
+            return oldest;
+        }
+        public Texture StreetIcon(int style,bool vehicle=false,int id=0)
         {
-            int key=(vehicle?0x610000:0x600000)+style;
+            int look=style*4097+(id==0?0:(int)(Geo.Hash((uint)id+5923u)&4095)+1);
+            int slot=vehicle?0:PortraitSlot(look);
+            int key=vehicle?0x610000+style:0x600000+slot;
             if(!cache.TryGetValue(key,out var target)){
-                target=new RenderTexture(Width,Height,24,RenderTextureFormat.ARGB32){
+                target=new RenderTexture(vehicle?Width:Width/2,vehicle?Height:Height/2,24,RenderTextureFormat.ARGB32){
                     name=vehicle?"Vehicle portrait":"Resident portrait",useMipMap=true,
                     autoGenerateMips=true,filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
                 cache.Add(key,target);
             }
-            if(target.IsCreated())return target;
-            target.Create();
-            var asset=vehicle&&style>=8?streetLibrary.Fleet(style-8):streetLibrary[(vehicle?0:8)+style];
+            if(target.IsCreated()&&(vehicle||portraits[slot]==look))return target;
+            if(!vehicle)portraits[slot]=look;
+            if(!target.IsCreated())target.Create();
+            var asset=!vehicle?streetLibrary.Citizen(style,id):
+                style>=8+ImportedFleet.Count?streetLibrary[StreetModels.CastEnd+style-8-ImportedFleet.Count]:
+                style>=8?streetLibrary.Fleet(style-8):streetLibrary[style];
             float height=asset.near.bounds.max.y;
             var pose=Quaternion.Euler(vehicle?19:6,vehicle?141:162,0);
             lens.orthographicSize=vehicle?(style>=6?2.7f:2.29f):height*.229f;
@@ -128,6 +145,7 @@ namespace Haven
             try{
                 filter.sharedMesh=asset.near;
                 model.sharedMaterial=asset.material;
+                studioProperties.SetVector("_Stride",!vehicle&&id!=0?StreetModels.Resident(-1,id):Vector4.zero);
                 model.SetPropertyBlock(studioProperties);
                 Render(target);
             }finally{

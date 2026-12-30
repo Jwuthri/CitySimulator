@@ -137,6 +137,8 @@ All game launchers use [Build/Fusion-Master/Tidehaven.app](Build/Fusion-Master/T
 | Hide the interface | <kbd>F2</kbd> | Save or load | <kbd>⌘</kbd> <kbd>S</kbd> or <kbd>F9</kbd> |
 | In-game guide | <kbd>F1</kbd> | Pause | <kbd>Space</kbd> |
 
+While zoning, press <kbd>Z</kbd> to switch between **Plan** and **Buildings** without releasing a drag. Choose **Show map** for land use, value, pollution or traffic.
+
 Press **F3** to see frame times, memory, the traffic renderer and the last day’s main-thread cost. The bottom row shows the worst frame and counts frames of at least 100 ms since opening the panel. See the [0.19.5 Mac camera results](FUSION-0195.md), [0.19.4 camera and traffic tests](FUSION-0194.md) and [0.19.3 midnight replays](FUSION-0193.md).
 
 The [player guide](docs/GUIDE.md) covers every tool, panel and simulation rule. It also explains [saves and imports](docs/GUIDE.md#saves-and-imports) from earlier editions.
@@ -166,6 +168,7 @@ Run these from the project root. `check-fusion.sh` makes its own build. The play
 | `./Tools/mac.sh maps` | The seven real cities |
 | `./Tools/mac.sh maps -photoQA` | Street labels, photo building preview, undo and save round trip |
 | `./Tools/mac.sh lots` | Building design, parking and construction |
+| `./Tools/mac.sh planning -zoningQA` | Zoning on bends, night markers, building previews, purchase and undo |
 | `./Tools/mac.sh flow` | Rush hour and bus timing |
 | `./Tools/mac.sh crowd` | Dense traffic, visible actors and selection |
 | `./Tools/mac.sh camera` | Two camera passes each over Eastbank and Tokyo |
@@ -198,3 +201,5 @@ Building heights can be estimates, and the passenger networks are simulated. The
 ### Live district data
 
 Choose **Weather → Streets** in any of the seven Live cities. The [data guide](Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity) covers elevation, road rules, businesses, commuting, street objects, vegetation, night lighting, parking, vehicles, changing buildings and each city’s local sources. The Mac app checks for updates automatically.
+
+Select **Weather → Streets → Street life** to visit a café, station or school. Look for outdoor tables at noon, crowds after train arrivals, delivery scooters, sweepers and seasonal birds. Road materials, signs, crossings and street trees appear as you zoom in. These scenes combine mapped objects, schedules and estimated activity. Cloud and sunlight data refresh in the background. Reopen a city to load refreshed surveys. The [street life guide](Assets/Scripts/LiveParis/README.md#street-life) covers sources, coverage, local clocks and offline behavior.

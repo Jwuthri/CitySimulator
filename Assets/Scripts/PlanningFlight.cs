@@ -20,6 +20,45 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-lowRiseQA")>=0){
+                yield return LowRiseFlight(photo,Check);yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-zoningQA")>=0){
+                PickTool(2);rowLots=followRoad=true;paintLots=false;
+                lotSettings[2]=LotRules.Preset(1);design[2]=1;preferredSize[2]=default;
+                anchor=Index(44,47);hover=Index(37,48);Preview();
+                Pose(Index(43,48),49,188);
+                Check(quote.sites>1&&quote.area==frontArea&&problem==null,"bend survey");
+                yield return photo("SurveyBend");
+                Begin(false);Close();SetSpeed(0);PickTool(1);design[1]=0;
+                anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
+                PickTool(3);design[3]=1;lotSettings[3]=LotRules.Preset(1);
+                rowLots=followRoad=paintLots=false;FixMetres(new Vector2Int(28,36));
+                hover=Index(50,59);Preview();Pose(Index(51,59),44,104);
+                clock=localTime=21.5f;
+                yield return photo("ZoningNight");
+                Check(guideMode==3&&guideRibbon.vertexCount>0&&frontArea==28*36,"night markers and dimensions");
+                PickTool(2);preferredSize[2]=default;design[2]=2;lotSettings[2]=LotRules.Preset(2);
+                rowLots=followRoad=true;anchor=Index(46,59);hover=Index(53,59);
+                clock=localTime=10.5f;Preview();Pose(Index(52,59),38,205);
+                int sites=quote.sites,area=quote.area,total=price,funds=wallet.Money;
+                Check(problem==null&&sites>1&&area>0&&total>0,"row quote");
+                yield return photo("SurveyPlan");
+                yield return Press(170,126);
+                Check(view.zoneBuildings&&quote.sites==sites&&quote.area==area&&price==total&&wallet.Money==funds,"opening preview preserves quote");
+                yield return photo("SurveyBuildings");
+                yield return Press(290,126);
+                Check(zoneMap&&price==total,"optional map preserves price");
+                yield return Press(290,126);
+                yield return Press(70,126);
+                Check(!view.zoneBuildings&&quote.area==area&&price==total,"return to plan");
+                yield return Press(170,126);
+                Commit();
+                Check(!zoneMap&&wallet.Money==funds-total&&ParcelBook.For(tiles).sites.Count==sites,"buy from buildings view");
+                UndoEdit();
+                Check(wallet.Money==funds&&ParcelBook.For(tiles).sites.Count==0,"undo building preview purchase");
+                Debug.Log("Planning finished");yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-residentDetailQA")>=0){
                 yield return null;
                 ResidentDetailFlight();
@@ -436,9 +475,9 @@ namespace Haven
             yield return photo("LotDetails");
             yield return Press(details);
             Check(!lotDetails&&price==current,"collapse lot controls");
-            contextVisible=false;Preview();
-            Check(quote.sites==amount&&price==current,"zoning layer off preserves quote");
-            contextVisible=true;Preview();
+            zoneMap=true;Preview();
+            Check(quote.sites==amount&&price==current,"zoning layer preserves quote");
+            zoneMap=false;Preview();
             Commit();PickTool(0);
             Check(current>0&&wallet.Money==cash-current&&ParcelBook.For(tiles).sites.Count>=amount+starterTitles,"measured purchase");
             UndoEdit();Check(wallet.Money==cash,"row refund");

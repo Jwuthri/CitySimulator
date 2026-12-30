@@ -89,6 +89,24 @@ namespace Haven
                 throw new System.IO.InvalidDataException("Invalid roundabout");
         }
 
+        // Slots are numbered from the curb. Pick the turn lane before the
+        // junction, leaving any explicit lane connectors authoritative.
+        internal static int SelectStream(Tile[] map,IReadOnlyList<int> cells,int i,int stream){
+            if(i<0||i+1>=cells.Count||map[cells[i]].lanes==0||JunctionPath(map[cells[i]]))return stream;
+            int dir=TurnRules.Heading(cells[i+1]-cells[i]);
+            int ports=Ports(map[cells[i]],dir);
+            if(ports<2)return stream;
+            for(int j=i+1;j<=i+2&&j+1<cells.Count;j++){
+                int turn=TurnRules.Heading(cells[j+1]-cells[j]);
+                if(JunctionPath(map[cells[j]])){
+                    Pair(map,cells[j],dir,turn,stream,out int slot,out _);
+                    return slot;
+                }
+                if(turn!=dir)return ((turn-dir)&3)==1?0:ports-1;
+            }
+            return stream;
+        }
+
         internal static void Pair(Tile[] map,int id,int heading,int exit,int stream,out int from,out int to){
             int mask=map[id].connections==0?0:For(map).Read(map[id],heading^2,exit);
             from=to=stream;
@@ -146,14 +164,25 @@ namespace Haven
         }
         // The surrounding half-blocks taper to the exact selected ports. This
         // keeps lane changes out of the intersection and closes both seams.
-        internal static void RouteSample(Tile[] map,int id,int enter,int exit,float t,float lane,out Vector3 p,out Vector3 f,int stream,int previousEnter,int nextExit,bool bike=false){
+        internal static void RouteSample(Tile[] map,int id,int enter,int exit,float t,float lane,out Vector3 p,out Vector3 f,int stream,int previousEnter,int nextExit,bool bike=false,int? priorLane=null,int? nextLane=null){
             Sample(map,id,enter,exit,t,lane,out p,out f,bike,stream);
             if(lane<=0||lane>4||LaneConnections.JunctionPath(map[id])||map[id].lanes==0||map[id].Median!=0)return;
             bool first=t<.5f;
             int dir=first?enter:exit;
             int neighbour=id+(first?-1:1)*Offsets[dir];
-            if((uint)neighbour>=map.Length||!LaneConnections.JunctionPath(map[neighbour]))return;
-            PairForEdge(map,neighbour,first?previousEnter:exit,first?enter:nextExit,stream,first,out int slot);
+            if((uint)neighbour>=map.Length)return;
+            int adjacent=(first?priorLane:nextLane)??stream;
+            if(!LaneConnections.JunctionPath(map[neighbour])){
+                // Share the midpoint of the two chosen lanes at the seam,
+                // spreading a merge across both halves of the block.
+                if(adjacent!=stream&&map[neighbour].lanes!=0&&map[neighbour].Median==0){
+                    float delta=LaneLayout.Lateral(map[neighbour],dir,lane,false,adjacent)-
+                                LaneLayout.Lateral(map[neighbour],dir,lane,false,stream);
+                    p+=Side(f)*(.5f*delta*SmoothStep(1,0,Min(t,1-t)*2));
+                }
+                return;
+            }
+            PairForEdge(map,neighbour,first?previousEnter:exit,first?enter:nextExit,adjacent,first,out int slot);
             float target=LaneLayout.Lateral(map[id],dir,lane,false,slot);
             float original=lane;
             if(map[neighbour].lanes!=0)original=(LaneLayout.Lateral(map[id],dir,lane,false,stream)+LaneLayout.Lateral(map[neighbour],dir,lane,false,stream))*.5f;

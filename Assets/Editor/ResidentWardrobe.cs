@@ -10,7 +10,7 @@ internal static class ResidentWardrobe
     static readonly float[] eyeLevel={.923f,.922f,.922f,.925f,.924f,.922f,.907f,.918f};
     static readonly float[] lens={.125f,.078f,.134f,.132f,.116f,.099f,.122f,.112f};
     static readonly float[] radius={.098f,.116f,.115f,.102f,.1f,.128f,.087f,.106f};
-    internal static void Bind(Mesh mesh,int style){
+    internal static void Bind(Mesh mesh,int style,bool helmetOnly){
         var bounds=mesh.bounds;
         var p=new List<Vector3>();var n=new List<Vector3>();var uv=new List<Vector2>();
         var t=new List<Vector4>();var bones=new List<Vector4>();var indices=new List<int>();
@@ -43,6 +43,17 @@ internal static class ResidentWardrobe
                 }
             }
         }
+        // A fitted helmet follows the head joint on powered two-wheelers.
+        float back=1,fore=-1;
+        foreach(var pt in p){
+            if(pt.y<.904f*h||Abs(pt.x)>.066f)continue;
+            back=Min(back,pt.z);fore=Max(fore,pt.z);
+        }
+        float middle=back<fore?(back+fore)*.5f:z;
+        float shell=Clamp((fore-back)*.5f+.018f,.13f,.171f);
+        Oval(new Vector3(0,h*.947f,middle),.141f,.142f,shell,56,14,7);
+        Oval(new Vector3(0,h*.924f,middle+.067f),.136f,.067f,shell*.73f,57,14,6);
+        if(!helmetOnly){
         // Woven cap, curved visor and contrasting piping.
         Oval(new Vector3(0,y+.019f,z),rx+.007f,.086f,rz,11,16);
         Oval(new Vector3(0,y,z+.121f),.091f,.009f,.075f,12);
@@ -63,6 +74,7 @@ internal static class ResidentWardrobe
         Oval(new Vector3(0,y-.009f,z-.107f),.056f,.051f,.072f,45);
         Oval(new Vector3(0,y+.009f,z-.148f),.048f,.049f,.019f,42,10,4);
         Oval(new Vector3(0,y+.017f,z-.179f),.067f,.061f,.056f,45);
+        }
         mesh.SetVertices(p);mesh.SetNormals(n);mesh.SetUVs(0,uv);mesh.SetUVs(1,bones);
         mesh.SetTangents(t);mesh.SetTriangles(indices,0,false);
         bounds.Encapsulate(new Vector3(0,y+.184f,z));mesh.bounds=bounds;

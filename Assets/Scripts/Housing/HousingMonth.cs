@@ -466,19 +466,39 @@ namespace Haven
         // to the buyer and nobody moves.
         void Invest(int day){
             int month=day/30;
-            var stock=new List<(uint order,long flat,Household h)>();
+            var stock=new List<(uint order,long flat,int lead,int price,int rent)>();
             foreach(int id in Sellers()){
                 if(!byOwner.TryGetValue(id,out var list))continue;
                 // A family in lodging keeps only its address, so a bank can sell
                 // the flat it repossessed from them with vacant possession.
-                foreach(long flat in list)if(Occupant(flat,out var h)&&!h.Owner&&(!h.Homeless||IsBank(id))&&h.ExtraUnits==0&&!Market.BusyFlat(flat))
-                    stock.Add((Geo.Hash(Flat.Hash(flat)^(uint)month),flat,h));
+                foreach(long flat in list){
+                    uint order=Geo.Hash(Flat.Hash(flat)^(uint)month);
+                    if(Occupant(flat,out var h)){
+                        if(!h.Owner&&(!h.Homeless||IsBank(id))&&h.ExtraUnits==0&&!Market.BusyFlat(flat))
+                            stock.Add((order,flat,h.Lead,h.Price,h.Rent));
+                        continue;
+                    }
+                    // A repossession used to disappear from the investor market
+                    // when the displaced family moved. Give owner-occupiers the
+                    // first month and never interrupt a listing or renovation.
+                    if(!IsBank(id)||!titles.TryGetValue(flat,out var title)||day-title.since<30||
+                       Closed(flat)||Market.BusyFlat(flat))continue;
+                    var q=Market.QuoteAt(Flat.Address(flat));
+                    if(Flat.Unit(flat)>=q.Units||q.Price<=0||q.Rent<=0)continue;
+                    // Underwrite a vacant flat with a tenth of rent lost to vacancy.
+                    int rent=q.Rent*9/10;
+                    // Price the vacant asset from expected rent at the fund's
+                    // required yield. Banks keep a floor of 80% of appraisal.
+                    int reserve=q.Price*4/5;
+                    int bid=(int)Min(q.Price,rent*12000L/Max(1,FixedRate/12));
+                    stock.Add((order,flat,0,Max(reserve,bid),rent));
+                }
             }
             stock.Sort((a,b)=>a.order!=b.order?a.order.CompareTo(b.order):a.flat.CompareTo(b.flat));
             int at=0;
             // The housing office first, then residents who can invest.
-            while(at<stock.Count&&Org(Authority).cash>stock[at].h.Price+500000L&&Policy.publicHomes>0){
-                var s=stock[at++];Sell(s.flat,s.h,Authority,default,day);
+            while(at<stock.Count&&Org(Authority).cash>stock[at].price+500000L&&Policy.publicHomes>0){
+                var s=stock[at++];Sell(s.flat,s.price,Authority,default,day);
             }
             for(int i=0;i<Market.Households&&at<stock.Count;i++){
                 var h=Market.At(i);
@@ -486,20 +506,20 @@ namespace Haven
                    Geo.Hash((uint)h.Lead^(uint)month*31u)%24!=0)continue;
                 // The market must yield more than the loan costs.
                 var s=stock[at];
-                int price=s.h.Price,down=price*35/100;
-                if(h.Savings<down+15000||h.Lead==s.h.Lead||!Offer(h,price-down,out int bank,out int rate,out _))continue;
+                int price=s.price,down=price*35/100;
+                if(h.Savings<down+15000||h.Lead==s.lead||!Offer(h,price-down,out int bank,out int rate,out _))continue;
                 int loan=Loan.Pack(bank,rate+45,25,false),payment=Loan.Payment(price-down,loan);
-                if(s.h.Rent-price/1200<payment*8/10)continue;
+                if(s.rent-price/1200<payment*8/10)continue;
                 at++;
                 h.Savings-=down;Touch(i,h);
-                Sell(s.flat,s.h,h.Lead,new Household{Debt=price-down,Loan=loan,Mortgage=payment},day);
+                Sell(s.flat,s.price,h.Lead,new Household{Debt=price-down,Loan=loan,Mortgage=payment},day);
             }
             // Funds absorb what is left while the yield beats their cost.
             while(at<stock.Count){
                 var s=stock[at++];
                 int fund=Institutions-(int)(s.order%3);
-                if(Org(fund).cash<s.h.Price*2L||s.h.Rent*12L*1000<(long)s.h.Price*(FixedRate/12))continue;
-                Sell(s.flat,s.h,fund,default,day);
+                if(Org(fund).cash<s.price*2L||s.rent*12L*1000<(long)s.price*(FixedRate/12))continue;
+                Sell(s.flat,s.price,fund,default,day);
             }
         }
         // Banks, estates, developers and struggling private landlords sell.
@@ -532,8 +552,8 @@ namespace Haven
             foreach(var list in byOwner.Values)list.Sort();
             return new List<int>(byOwner.Keys);
         }
-        void Sell(long flat,Household tenant,int buyer,Household loan,int day){
-            int seller=Landlord(flat),price=tenant.Price,fees=price-(int)((long)price*97/100);
+        void Sell(long flat,int price,int buyer,Household loan,int day){
+            int seller=Landlord(flat),fees=price-(int)((long)price*97/100);
             titles.TryGetValue(flat,out var old);
             int net=Transfer(flat,1,seller,buyer,price,loan,old.debt,old.loan,fees,day,DeedKind.Investment,false);
             if(seller>0)Credit(seller,net);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 using UnityEngine;
 
 namespace Haven
@@ -22,6 +23,50 @@ namespace Haven
         internal static string End(){Active=false;return parts.ToString();}
     }
 
+    public sealed partial class CitySim
+    {
+        internal void AuditGrowth(){
+            int homes=0,lowMood=0,pressure=0,unserved=0,closed=0,open=0,loss=0;
+            long stressSum=0,moodSum=0;
+            var groups=new[]{Kind.Shops,Kind.Industry,Kind.Offices};
+            var jobs=new int[3];var filled=new int[3];var shut=new int[3];var sales=new long[3];var bills=new long[3];var costs=new long[3];
+            for(int j=0;j<BuildingCount;j++){
+                int i=BuildingId(j);ref var t=ref Tiles[i];
+                if(t.kind==Kind.Homes){
+                    int cap=Catalog.Capacity(t);
+                    homes+=cap;
+                    moodSum+=sites[i].BaseMood*(long)cap;stressSum+=stress[i]*(long)cap;
+                    int baseFill=Math.Clamp(sites[i].BaseMood+25,0,100);
+                    lowMood+=cap*(100-baseFill)/100;
+                    pressure+=cap*(baseFill-Math.Clamp(sites[i].BaseMood+25-stress[i],0,100))/100;
+                    if(!t.power||!t.water||!t.connected)unserved+=cap;
+                }
+                var r=Report(i);
+                int g=Array.IndexOf(groups,r.Kind);
+                if(g<0)continue;
+                jobs[g]+=r.Crew.Positions;filled[g]+=r.Crew.Hired;
+                if(r.Bankrupt){shut[g]+=r.Crew.Positions;closed++;continue;}
+                open++;if(r.Today.Profit<0)loss++;
+                sales[g]+=r.Today.Revenue;bills[g]+=r.GoodsBill;costs[g]+=r.DailyCosts;
+            }
+            int waiting=0,patients=0,visits=0,carry=0,delayed=0;
+            for(int i=0;i<living;i++){
+                var c=residents[i];
+                if(c.ClinicAddress>0){
+                    visits++;
+                    if(c.Visit.Call<0)carry++;
+                    if(c.Visit.Start==Visit.Pending)delayed++;
+                }
+                if(!c.SeekingWork)continue;
+                if(c.Career.SearchDay>State.Day)waiting++;
+                else if(c.ClinicAddress>0)patients++;
+            }
+            var market=Stats.Groups;
+            Debug.Log($"Market day={State.Day} groups={market.Count} residents={market.People} low={market.Residents.x} middle={market.Residents.y} high={market.Residents.z} spending={market.Spending}%");
+            Debug.Log($"Economy day={State.Day} pop={Stats.Population} employed={Stats.Employed} jobless={Stats.seekingToday} jobs={Stats.Jobs} homes={homes} unserved={unserved} mood={moodSum/(double)Math.Max(1,homes):F1} stress={stressSum/(double)Math.Max(1,homes):F1} moodGap={lowMood} stressGap={pressure} firms={open} losses={loss} shut={closed} frozen={State.frozenJobs} orders={State.economy.Orders} searchWait={waiting} clinic={patients} visits={visits} carry={carry} pending={delayed}");
+            for(int g=0;g<3;g++)Debug.Log($"Sector day={State.Day} kind={groups[g]} posts={jobs[g]} filled={filled[g]} closed={shut[g]} sales={sales[g]} stock={bills[g]} costs={costs[g]} profit={sales[g]-bills[g]-costs[g]}");
+        }
+    }
     public sealed partial class Mayor
     {
         static int ScaleTarget
@@ -109,6 +154,77 @@ namespace Haven
                 throw new InvalidOperationException("Monthly tax or poll mismatch");
         }
 
+        IEnumerator ScaleSaves(){
+            if(!diagnostic)throw new InvalidOperationException("QA saves only");
+            FinishSave();FinishMidnight();
+            string prior=branch;
+            branch="Scale"+Guid.NewGuid().ToString("N");
+            string manual=FileName(),automatic=FileName(true);
+            // Include resident identities and addresses, independently of account totals.
+            long Roster(){
+                long value=0;
+                for(int i=0;i<tiles.Length;i++){
+                    if(tiles[i].kind!=Kind.Homes||tiles[i].lotParent!=0)continue;
+                    for(int j=0;j<tiles[i].people;j++){
+                        if(!sim.TryResident(i,j,out var c))throw new InvalidOperationException("Missing resident");
+                        value=unchecked(value*1000003+c.Id*31L+i);
+                    }
+                }
+                return value;
+            }
+            (int day,long cash,int pop,long roster) Stamp()=>(wallet.Day,wallet.Money,sim.Stats.Population,Roster());
+            var timer=new System.Diagnostics.Stopwatch();
+            void Restore(string path,(int day,long cash,int pop,long roster) stamp){
+                if(!File.Exists(path+".preview"))throw new InvalidOperationException("Missing save card");
+                timer.Restart();
+                Begin(false,ReadSave(path));rate=0;
+                long ms=timer.ElapsedMilliseconds;
+                var actual=Stamp();
+                Debug.Log($"Scale reload day={wallet.Day} bytes={new FileInfo(path).Length} ms={ms} pop={sim.Stats.Population} workers={sim.Stats.Employed} tickets={passengers.Count}");
+                if(actual!=stamp)throw new InvalidOperationException($"Save state {actual} expected {stamp}");
+                CheckScaleCensus();
+                if(passengers.Count<=0||!CheckRideSeats())throw new InvalidOperationException("Restored seats");
+            }
+            try{
+                var first=Stamp();
+                timer.Restart();
+                if(!Save(true,true)||saveCapture==null)throw new InvalidOperationException("Streamed autosave start");
+                long start=timer.ElapsedMilliseconds,peak=start;
+                int frames=0;
+                while(midnightPending){
+                    long before=timer.ElapsedMilliseconds;
+                    yield return null;
+                    frames++;peak=Math.Max(peak,timer.ElapsedMilliseconds-before);
+                }
+                Debug.Log($"Scale autosave capture main={start} ms total={timer.ElapsedMilliseconds} ms frames={frames} peak={peak} ms");
+                localTime=23;rate=3;TickClock(1f/64,true);rate=0;
+                do{yield return null;}while(midnightPending||saveTask!=null&&!saveTask.IsCompleted);
+                FinishSave();
+                Debug.Log($"Scale autosave complete ms={timer.ElapsedMilliseconds}");
+                var second=Stamp();
+                if(second.day!=first.day+1)throw new InvalidOperationException("Autosave overlap");
+                timer.Restart();
+                if(!Save())throw new InvalidOperationException("Manual save");
+                Debug.Log($"Scale manual save ms={timer.ElapsedMilliseconds}");
+                Begin(false,Crossbay());rate=0;
+                yield return null;
+                if(sim.Stats.Population==second.pop)throw new InvalidOperationException("City switch");
+                Restore(automatic,first);
+                yield return null;
+                Restore(manual,second);
+                yield return null;
+                fastDays=true;localTime=23;rate=3;TickClock(1f/64,true);rate=0;
+                do{yield return null;}while(midnightPending);
+                CheckScaleCensus();
+                if(wallet.Day!=second.day+1||!CheckRideSeats())throw new InvalidOperationException("Restored clock");
+                Debug.Log($"Scale saves passed day={wallet.Day}");
+            }finally{
+                FinishSave();branch=prior;
+                foreach(var path in new[]{manual,automatic})
+                    foreach(var suffix in new[]{"",".preview",".tmp",".bak"})File.Delete(path+suffix);
+            }
+        }
+
         IEnumerator RunScale(int target)
         {
             rate=0;fastDays=false;quick=true;view.quality=false;QualitySettings.antiAliasing=2;
@@ -137,6 +253,7 @@ namespace Haven
                 int days=int.Parse(args[soak+1]);
                 if(days<1||!streamDays||!monthly)throw new InvalidOperationException("Soak needs charter and streaming");
                 rate=0;fastDays=true;FinishMidnight();
+                sim.AuditGrowth();
                 int firstDay=wallet.Day,priorDays=streamedDays;
                 var samplesMs=new System.Collections.Generic.List<double>();
                 bool throughDay=Array.IndexOf(args,"-throughDay")>=0;
@@ -151,13 +268,21 @@ namespace Haven
                         // routes and transit at seven times between nights.
                         cycle=true;
                         for(int j=0;j<7;j++){
+                            MidnightProbe.Begin();
                             double prior=Time.realtimeSinceStartupAsDouble;
                             rate=3;TickClock(1f/64,true);rate=0;
                             float pan=(i*7+j)*.018f;
                             focus=center+new Vector3(Mathf.Sin(pan)*215,0,Mathf.Cos(pan)*182);
                             angle=-27+33*Mathf.Sin(pan);PlaceCamera();
-                            yield return null;
-                            daylight.Add((Time.realtimeSinceStartupAsDouble-prior)*1000);
+                            double step=0;
+                            do{
+                                yield return null;
+                                double now=Time.realtimeSinceStartupAsDouble;
+                                double interval=(now-prior)*1000;
+                                daylight.Add(interval);step=Math.Max(step,interval);prior=now;
+                            }while(midnightPending);
+                            string details=MidnightProbe.End();
+                            if(step>60)Debug.Log($"Daylight day={wallet.Day} hour={cityHours} ms={step:F1}"+details);
                         }
                         if(cityHours!=23||midnightPending)throw new InvalidOperationException("Daylight clock drift");
                     }
@@ -180,6 +305,7 @@ namespace Haven
                     Debug.Log($"Night day={wallet.Day} peak={peak:F1} over={slow} frames={replayedFrames-visible} total={duration:F1} pop={sim.Stats.Population} jobs={sim.Stats.Employed} cash={wallet.Money} tickets={passengers.Count}"+trace);
                     if(wallet.Day!=begin+1||cityHours!=2||midnightRequested||streamedDays-priorDays!=i+1||wallet.Insolvent)
                         throw new InvalidOperationException("Midnight clock or solvency failure");
+                    if(wallet.Day<=5||wallet.Day%5==0||wallet.Day==31)sim.AuditGrowth();
                     if(wallet.Day%30==0){
                         CheckMonthlyRolls();
                         if(wallet.charter.Running&&wallet.charter.stamp!=wallet.Day)throw new InvalidOperationException("Skipped review");
@@ -196,6 +322,10 @@ namespace Haven
                 }
                 samplesMs.Sort();int length=samplesMs.Count;
                 Debug.Log($"Night summary start {firstDay} days {days} mean {elapsed/days:F1} ms intervals {length} p95 {samplesMs[(int)Math.Ceiling(length*.95)-1]:F1} p99 {samplesMs[(int)Math.Ceiling(length*.99)-1]:F1} max {max:F1} over100 {over}");
+                if(Array.IndexOf(args,"-scaleSaves")>=0){
+                    var check=ScaleSaves();
+                    while(check.MoveNext())yield return check.Current;
+                }
                 Debug.Log("Scale finished");Application.Quit();yield break;
             }
             const int n=240;

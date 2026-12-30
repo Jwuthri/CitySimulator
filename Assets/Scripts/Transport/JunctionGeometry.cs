@@ -64,12 +64,13 @@ namespace Haven
             if(LaneConnections.Available(tiles,selected,arm,exit)==0||!TurnRules.Allowed(t,arm^2,exit)){
                 Notify("Open the left turn in Turns first");return;
             }
+            if(t.junction==0)t.adaptiveSignal=true;
             t.protectedLeft^=(byte)(1<<arm);t.junction|=Junction.Lights;UpdateJunction(t);
         }
         void ToggleAdaptive(){
             var t=tiles[selected];
             if(t.roundabout||!LaneConnections.Supported(tiles,selected))return;
-            t.adaptiveSignal=!t.adaptiveSignal;t.junction|=Junction.Lights;UpdateJunction(t);
+            t.adaptiveSignal=!(buses.Signals.Timing(selected)?.adaptive??false);t.junction|=Junction.Lights;UpdateJunction(t);
         }
         string RingPlan(int id,int size,out int price,out int conflicts){
             var road=tiles[id];conflicts=0;
@@ -152,10 +153,10 @@ namespace Haven
                     if(Button(R(x,y+130,318,39),"Switch from signs to signals"))SetJunction(t.junction|Junction.Lights);
                     return;
                 }
-                if(Button(R(x,y+117,318,38),t.adaptiveSignal?"Queue timing on":"Use queue timing",t.adaptiveSignal)){ToggleAdaptive();return;}
+                if(Button(R(x,y+117,318,38),plan?.adaptive==true?"Queue timing on":"Use queue timing",plan?.adaptive==true)){ToggleAdaptive();return;}
                 int split=plan?.split??0;
                 Txt(R(x,y+169,318,27),$"Through green     N/S {12+split} s     E/W {12-split} s",15,White,true);
-                Txt(R(x,y+198,318,23),$"Stopped cars     N/S {plan?.ns??0}     E/W {plan?.ew??0}",13,Muted);
+                Txt(R(x,y+198,318,23),$"Peak queue     N/S {plan?.ns??0}     E/W {plan?.ew??0}",13,Muted);
                 Txt(R(x,y+223,318,23),"Reallocates up to 3 s at each cycle boundary.",13,Muted);
                 Txt(R(x,y+264,318,26),"PROTECTED LEFT   /   5 S GREEN",12,Gold,true);
                 for(int q=0;q<4;q++){

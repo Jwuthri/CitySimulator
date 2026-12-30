@@ -111,7 +111,7 @@ namespace Haven
             draftPlan.turns=0;
             if(parent==null){
                 var box=Footprint.At(source,original);
-                int front=sim.Frontage(source);
+                int front=tiles[source].kind==Kind.Empty?sim.SiteFront(box):sim.Frontage(source);
                 if(front<0)return "Connect the parent to a street.";
                 bool across=front/N<box.Z||front/N>box.North;
                 int length=across?box.Width:box.Depth;

@@ -10,6 +10,7 @@ namespace Haven
         [MenuItem("Tidehaven/Verify simulation")]
         public static void Run()
         {
+            MarketGroupChecks.Run();
             RegionalEmployment();
             WorkforceChecks();
             ServiceBudgets();
@@ -165,7 +166,7 @@ namespace Haven
             Check(loaded.SetHiring(work,false) && !loaded.Report(work).ManualHiring,"Automatic recruitment");
 
             // Select a deterministic day with a resignation draw of zero.
-            while(Unity.Mathematics.math.hash(new Unity.Mathematics.uint3(1u,(uint)saved.Day+1u,947u))%100!=0)saved.Day++;
+            while(Unity.Mathematics.math.hash(new Unity.Mathematics.uint3(1u,(uint)saved.Day+1u,947u))%Citizen.QuitDrawRange!=0)saved.Day++;
             using var quitting=new CitySim((Tile[])map.Clone(),n,saved);
             Check(quitting.SetContract(work,1,-30,2,false) && quitting.TryCitizen(1,out var unhappy) &&
                 unhappy.QuitRisk>0,"Resignation fixture");
@@ -247,7 +248,34 @@ namespace Haven
             var people = new CitizenRecord[192];
             for (int i=0; i<people.Length; i++)
                 people[i] = new CitizenRecord { Id=i+1, Home=home, Work=i==0?clinic:-1, BirthDay=(i==0?-30:-70)*360 };
-            using var sim = new CitySim(map,n,new CityState { Citizens=people });
+            // Overload a single shift deliberately. The test must remain
+            // saturated even if the normal frequency of new cases changes.
+            var queue=new Handover[36];
+            for(int i=0;i<queue.Length;i++){
+                queue[i]=new Handover{Slot=i+1,Id=i+2,Address=clinic+1,
+                    Visit=new Visit{Priority=Acuity.Routine,Service=Department.General,
+                        Call=-40+i,Dispatch=-40+i,Travel=5,Arrival=-35+i,
+                        Start=Visit.Pending,Finish=Visit.Pending,Leave=Visit.Pending}};
+            }
+            // One patient requests a new routine visit on day zero. Keep
+            // yesterday's queue at the first clinic and route only that
+            // new appointment to an equally accessible, staffed alternative.
+            var network=(Tile[])map.Clone();
+            const int extra=clinic+2;
+            network[extra]=network[clinic];
+            var roster=(CitizenRecord[])people.Clone();
+            roster[37].Work=extra;roster[37].BirthDay=-30*360;
+            int id=200;
+            for(;;id++){
+                uint draw=Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)id,7001u))%10000;
+                if(draw>=55&&draw<190)break;
+            }
+            roster[38].Id=id;
+            using(var district=new CitySim(network,n,new CityState{Citizens=roster,HospitalCases=queue})){
+                Check(district.TryCitizen(id,out var walkIn)&&walkIn.ClinicLot==extra,"Relieve the overloaded clinic");
+                Check(district.TryCitizen(2,out var queued)&&queued.ClinicLot==clinic,"Keep the existing queue");
+            }
+            using var sim = new CitySim(map,n,new CityState { Citizens=people,HospitalCases=queue });
             Check(map[clinic].jobs==1 && Catalog.Rooms(map[clinic])==2 && sim.TryWorker(clinic,0,out var worker)
                 && worker.StartMinute==480 && worker.EndMinute==960,"Clinic shift");
             Check(sim.TryWorker(clinic,0,out var simWorker),"Assigned clinician");

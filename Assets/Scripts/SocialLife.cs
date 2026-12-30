@@ -191,7 +191,7 @@ namespace Haven
             }
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=74;
-            Portrait(x,y,49,StreetActor.Look(c));
+            Portrait(x,y,49,StreetActor.Look(c),c.Id);
             Txt(R(x+61,y,245,26),c.Name,17,White,true);
             Txt(R(x+61,y+25,244,22),ClockText((int)(localTime*60))+"   ·   "+ActivityAt(c),13,Mint);
             y+=61;
@@ -214,7 +214,7 @@ namespace Haven
                 float top=y+i*56;
                 var rect=R(x,top,307,51);
                 ListRow(rect);
-                Portrait(x+7,top+6,39,StreetActor.Look(friend));
+                Portrait(x+7,top+6,39,StreetActor.Look(friend),friend.Id);
                 var color=tie.Partner?Gold:Mint;
                 Txt(R(x+55,top+4,185,22),friend.Name,14,White,true);
                 Txt(R(x+55,top+25,188,20),tie.Label+"   ·   "+tie.Where,12,color);

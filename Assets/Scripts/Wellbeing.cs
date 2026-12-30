@@ -49,7 +49,7 @@ namespace Haven
             Txt(R(x+55,y+13,235,36),"Happiness",19,White,true);
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             Fill(R(x+21,y+61,309,1),Line);x+=22;y+=76;
-            Portrait(x,y,64,StreetActor.Look(c));
+            Portrait(x,y,64,StreetActor.Look(c),c.Id);
             Txt(R(x+78,y+2,217,26),c.Name,17,White,true);
             Txt(R(x+78,y+29,226,30),MoodName(c.Happiness)+"   ·   "+c.Happiness+"%",18,MoodColor(c.Happiness),true);
             y+=80;

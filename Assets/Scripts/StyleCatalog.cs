@@ -6,7 +6,7 @@ namespace Haven
 {
     internal sealed partial class LocalStyle
     {
-        public string buildings,frontage,props,roads,vehicles;
+        public string buildings,frontage,props,roads,vehicles,bridges;
         public string[] cities;
         [NonSerialized] internal string issue;
         internal static string CurrentCity=>Bay.World!=0||RealRegion.Active?"protected":
@@ -21,6 +21,7 @@ namespace Haven
             if(buildings!="street@1"&&buildings!="homes@1"&&buildings!="business@1")return "Missing building group";
             if(frontage!="masonry@1"&&frontage!="stone@1"&&frontage!="brick@1")return "Missing frontage material";
             if(props!="original@1"&&props!="promenade@1"&&props!="garden@1")return "Missing furniture collection";
+            if(!string.IsNullOrEmpty(bridges)&&bridges!="original@1"&&bridges!="oxide@1"&&bridges!="navy@1")return "Missing bridge finish";
             if(roads!="original@1"&&roads!="slate@1"&&roads!="sand@1")return "Missing road finish";
             if(vehicles!="original@1"&&vehicles!="coast@1"&&vehicles!="warm@1")return "Missing vehicle palette";
             if(!Architecture.StreetKit)return "Building kit disabled";
@@ -28,7 +29,8 @@ namespace Haven
             if(vehicles!="original@1"&&!CityKits.Active)return "Missing installed fleet";
             return null;
         }
-        internal bool Streets=>version==2&&(roads!="original@1"||props!="original@1");
+        internal bool BridgeFinish=>version==2&&(bridges=="oxide@1"||bridges=="navy@1");
+        internal bool Streets=>version==2&&(roads!="original@1"||props!="original@1"||BridgeFinish);
         internal string Seat=>props=="promenade@1"?"prop/ConcreteBench":"prop/Bench";
         internal string Lamp=>props=="garden@1"?"prop/EuroLight_Prop0":"prop/Light_Normal";
         internal byte Wall=>version==2&&frontage=="brick@1"?(byte)2:version==2&&frontage=="stone@1"?(byte)1:(byte)wall;

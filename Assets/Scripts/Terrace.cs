@@ -27,7 +27,7 @@ namespace Haven
             internal float height,bank;
             internal int cost,volume,edges;
         }
-        string Terrace(Footprint box,Tile plan,out TerraceSection section){
+        string Terrace(Footprint box,Tile plan,out TerraceSection section,bool row=false){
             section=default;
             int id=box.Address;
             if(!box.Fits||box.Area!=1||!Zoned(plan.kind)||plan.parcel.Active||!earth.grades.TryGetValue(id,out var g))
@@ -40,7 +40,7 @@ namespace Haven
                 if(Abs(EarthField.Natural(x+i*.5f,z+j*.5f))>.001f)return "Foundation needs a level natural base";
             int front=sim.TerraceFront(id);
             if(front<0||Abs(front%N-x)+Abs(front/N-z)!=1||tiles[front].slip!=0||tiles[front].submergedRoad||
-               tiles[front].land!=Land.Plain||tiles[front].build>0||Curves.Curved(tiles[front])||
+               tiles[front].land!=Land.Plain||tiles[front].build>0||!row&&Curves.Curved(tiles[front])||
                sim.VehicleGroup(front)==0)return "Needs direct access to a dry through street";
             for(int d=0;d<4;d++){
                 int adj=EarthField.Next(id,d);

@@ -3,6 +3,76 @@ using UnityEngine;
 using static Haven.Grid;
 namespace Haven {
     public sealed partial class Mayor {
+        IEnumerator ShopAccessFlight(System.Func<string,IEnumerator> photo,System.Action<bool,string> Check,
+            System.Action<float,float,float> Pose,System.Action Reload){
+            Begin(false);Close();SetSpeed(0);SetSun(10.5f);sim.Borrow();
+            PickTool(1);editLanes=true;draftWidth=6;draftLanes=0x1111;design[1]=0;resurface=false;
+            anchor=Index(47,58);hover=Index(59,58);Preview();int cost=price;
+            Pose(224,850,929);yield return photo("Eleven68Walk");Commit();PickTool(0);Reload();
+            int front=Index(50,58);
+            Check(tiles[front].RoadWidth==6&&tiles[front].design==Catalog.Pedestrian&&cost>0,"68 street "+tiles[front].RoadWidth+" cost "+cost);
+            Check(sim.LoadingPoint(front,out _)<0,"68 isolated");
+            PickTool(1);editLanes=resurface=false;design[1]=0;anchor=Index(46,55);hover=Index(46,60);Preview();Commit();PickTool(0);
+            int unload=sim.LoadingPoint(front,out int walk);
+            Check(unload==Index(46,58)&&walk==4,"68 unloading "+unload+" steps "+walk);
+            int garage=Index(45,58);
+            tiles[garage]=new Tile{kind=Kind.Parking,level=1,design=1,decks=1,parkingFee=2};
+            sim.Refresh();traffic.Refresh();view.Changed(true);yield return null;yield return null;
+            PickTool(3);design[3]=1;freeShape=paintLots=false;rowLots=followRoad=holdNextRow=true;
+            lotSettings[3]=LotRules.Preset(2);lotSettings[3].parking=0;
+            FixMetres(new Vector2Int(18,32));anchor=Index(48,59);hover=Index(52,59);Preview();Commit();
+            Check(reviewingRow&&walkShop&&loadingStreet>=0,"68 shop "+problem);
+            Pose(196,792,935);yield return photo(SixteenQA?"Sixteen108":"Eleven68");
+            if(reviewingRow){
+                ApplyRow();PickTool(1);resurface=editLanes=true;draftLanes=LaneLayout.Default;draftWidth=12;
+                anchor=Index(47,58);hover=Index(59,58);Preview();
+                Check(problem!=null,"68 widening conflicts "+problem);
+            }
+            PickTool(0);
+            if(reviewSites.Count>0&&tiles[reviewSites[0].address].kind==Kind.Shops){
+                int shop=reviewSites[0].address;
+                tiles[shop].level=1;tiles[shop].build=0;
+                tiles[Index(45,56)]=new Tile{kind=Kind.Power,level=1};
+                tiles[Index(45,57)]=new Tile{kind=Kind.Water,level=1};
+                tiles[Index(45,60)]=new Tile{kind=Kind.Industry,level=2,design=1};
+                for(int j=47;j<=56;j++)tiles[Index(j,57)]=new Tile{kind=Kind.Homes,level=2,people=18,design=2};
+                sim.Refresh();
+                if(SixteenQA)Reload();
+                var book=traffic.Parking;
+                int house=Index(45,59);
+                tiles[house]=new Tile{kind=Kind.Homes,design=1,level=1};sim.Refresh();
+                var driver=new Citizen{Id=8811,Travel=TravelMode.Car,Home=house,Work=shop,StartMinute=720,EndMinute=780,Commute=20};
+                book.Begin();book.Request(driver,0,true);book.Finish();
+                var paid=book.Stay(driver.Id,false);
+                Check(paid!=null&&!paid.Missed&&paid.lot.id==garage&&paid.Walk.Length>16,
+                    "68 paid visit "+paid?.Walk?.Length+" route "+ParkingRoute(driver)+" garage "+book.facilities.Count);
+                if(paid!=null&&!paid.Missed){
+                    int money=wallet.Money;wallet.parkingThrough=paid.arrival-.01f;
+                    CollectParking(paid.arrival+.01f);CollectParking(paid.arrival+.01f);
+                    Check(wallet.Money==money+2,"68 one fee");
+                    book.Begin();foreach(var bay in book.Lot(garage).bays)bay.calendar.Add(new ParkingVisit{arrival=0,departure=1440});
+                    book.Request(driver,0,true);book.Finish();
+                    Check(book.Stay(driver.Id,false)==null&&book.missedByAddress.ContainsKey(shop),"68 no phantom bay");
+                }
+                int goods=0,local=0;
+                for(int day=0;day<18;day++){
+                    sim.Step();goods+=sim.Report(shop).Delivered;local+=sim.Report(shop).LocalCases;
+                }
+                if(SixteenQA){
+                    int row=System.Array.FindIndex(wallet.rows,r=>System.Array.IndexOf(r.lots,shop)>=0);
+                    if(row>=0){
+                        OpenProjects();streetFocus=true;blockPage=row;blockTitle=System.Array.IndexOf(wallet.rows[row].lots,shop);
+                        Pose(143,798,947);yield return photo("Sixteen108Shop");
+                        detailAddress=shop;traceMode=1;yield return photo("Sixteen108Goods");
+                        detailAddress=-1;streetFocus=false;Close();
+                    }
+                }
+                Check(goods>0,"68 stocked "+goods+" local cases "+local+" staff "+Catalog.FilledJobs(tiles[shop]));
+                var cut=Index(47,58);var road=tiles[cut];tiles[cut]=default;sim.Refresh();sim.Step();
+                Check(sim.LoadingPoint(front,out _)<0&&sim.Report(shop).Delivered==0,"68 closure");
+                tiles[cut]=road;sim.Refresh();Check(sim.LoadingPoint(front,out _)>=0,"68 restored");
+            }
+        }
         IEnumerator PhaseElevenFlight(System.Func<string,IEnumerator> photo){
             void Check(bool ok,string label)=>Debug.Log("Eleven "+(ok?"PASS ":"FAIL ")+label);
             void Pose(float range,float x=828,float z=944){
@@ -71,61 +141,7 @@ namespace Haven {
             Lots(46,55,10,28);anchor=Index(46,61);hover=Index(55,61);Preview();Commit();
             Check(reviewingRow&&frontParcels.Count>8,"63 bend "+frontParcels.Count+" "+problem);
             Pose(221,860,973);yield return photo("Eleven63Bend");
-            Begin(false);Close();SetSpeed(0);SetSun(10.5f);sim.Borrow();
-            PickTool(1);editLanes=true;draftWidth=6;draftLanes=0x1111;design[1]=0;resurface=false;
-            anchor=Index(47,58);hover=Index(59,58);Preview();cost=price;
-            Pose(224,850,929);yield return photo("Eleven68Walk");Commit();PickTool(0);Reload();
-            int front=Index(50,58);
-            Check(tiles[front].RoadWidth==6&&tiles[front].design==Catalog.Pedestrian&&cost>0,"68 street "+tiles[front].RoadWidth+" cost "+cost);
-            Check(sim.LoadingPoint(front,out _)<0,"68 isolated");
-            PickTool(1);editLanes=resurface=false;design[1]=0;anchor=Index(46,55);hover=Index(46,60);Preview();Commit();PickTool(0);
-            int unload=sim.LoadingPoint(front,out int walk);
-            Check(unload==Index(46,58)&&walk==4,"68 unloading "+unload+" steps "+walk);
-            int garage=Index(45,58);
-            tiles[garage]=new Tile{kind=Kind.Parking,level=1,design=1,decks=1,parkingFee=2};
-            sim.Refresh();traffic.Refresh();view.Changed(true);yield return null;yield return null;
-            Lots(48,52,18,32,3);Commit();
-            Check(reviewingRow&&walkShop&&loadingStreet>=0,"68 shop "+problem);
-            Pose(196,792,935);yield return photo("Eleven68");
-            if(reviewingRow){
-                ApplyRow();PickTool(1);resurface=editLanes=true;draftLanes=LaneLayout.Default;draftWidth=12;
-                anchor=Index(47,58);hover=Index(59,58);Preview();
-                Check(problem!=null,"68 widening conflicts "+problem);
-            }
-            PickTool(0);
-            if(reviewSites.Count>0&&tiles[reviewSites[0].address].kind==Kind.Shops){
-                int shop=reviewSites[0].address;
-                tiles[shop].level=1;tiles[shop].build=0;
-                tiles[Index(45,56)]=new Tile{kind=Kind.Power,level=1};
-                tiles[Index(45,57)]=new Tile{kind=Kind.Water,level=1};
-                tiles[Index(45,60)]=new Tile{kind=Kind.Industry,level=2,design=1};
-                for(int j=47;j<=56;j++)tiles[Index(j,57)]=new Tile{kind=Kind.Homes,level=2,people=18,design=2};
-                sim.Refresh();
-                var book=traffic.Parking;
-                int house=Index(45,59);
-                tiles[house]=new Tile{kind=Kind.Homes,design=1,level=1};sim.Refresh();
-                var driver=new Citizen{Id=8811,Travel=TravelMode.Car,Home=house,Work=shop,StartMinute=720,EndMinute=780,Commute=20};
-                book.Begin();book.Request(driver,0,true);book.Finish();
-                var paid=book.Stay(driver.Id,false);
-                Check(paid!=null&&!paid.Missed&&paid.lot.id==garage&&paid.Walk.Length>16,
-                    "68 paid visit "+paid?.Walk?.Length+" route "+ParkingRoute(driver)+" garage "+book.facilities.Count);
-                if(paid!=null&&!paid.Missed){
-                    int money=wallet.Money;wallet.parkingThrough=paid.arrival-.01f;
-                    CollectParking(paid.arrival+.01f);CollectParking(paid.arrival+.01f);
-                    Check(wallet.Money==money+2,"68 one fee");
-                    book.Begin();foreach(var bay in book.Lot(garage).bays)bay.calendar.Add(new ParkingVisit{arrival=0,departure=1440});
-                    book.Request(driver,0,true);book.Finish();
-                    Check(book.Stay(driver.Id,false)==null&&book.missedByAddress.ContainsKey(shop),"68 no phantom bay");
-                }
-                int goods=0,local=0;
-                for(int day=0;day<18;day++){
-                    sim.Step();goods+=sim.Report(shop).Delivered;local+=sim.Report(shop).LocalCases;
-                }
-                Check(goods>0,"68 stocked "+goods+" local cases "+local+" staff "+Catalog.FilledJobs(tiles[shop]));
-                var cut=Index(47,58);var road=tiles[cut];tiles[cut]=default;sim.Refresh();sim.Step();
-                Check(sim.LoadingPoint(front,out _)<0&&sim.Report(shop).Delivered==0,"68 closure");
-                tiles[cut]=road;sim.Refresh();Check(sim.LoadingPoint(front,out _)>=0,"68 restored");
-            }
+            yield return ShopAccessFlight(photo,Check,Pose,Reload);
             Road();Lots(48,54,25,34);Commit();
             if(reviewingRow){
                 StyleRow(true);

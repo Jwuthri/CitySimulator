@@ -62,7 +62,7 @@ namespace Haven
             }
             actor=default;return false;
         }
-        void TraceCard(float x,float y,int lot,Tile t,Operations report){
+        void TraceCard(float x,float y,int lot,Tile t,Operations report,bool workplace=false){
             for(int i=0;i<4;i++)if(LotTab(R(x+i*76,y+56,73,30),traceTabs[i],traceMode==i)){
                 traceMode=i;traceSlot=0;
             }
@@ -146,7 +146,7 @@ namespace Haven
                     if(Button(R(x,y+244,304,29),reason+"   ›")){if(selected!=lot)InspectLot(lot);ListOccupants(true);return;}
                 }
             }
-            if(Button(R(x,y+277,104,33),"Back"))streetPageLot=-1;
+            if(Button(R(x,y+277,104,33),"Back")){if(workplace)detailAddress=-1;else streetPageLot=-1;}
             if(traceMode==0||traceMode==2){
                 if(Button(R(x+111,y+277,94,33),"Previous"))traceSlot=Max(0,traceSlot-1);
                 if(Button(R(x+212,y+277,90,33),traceFound?"Next":"First"))traceSlot=traceFound?traceSlot+1:0;

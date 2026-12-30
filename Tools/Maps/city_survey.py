@@ -15,6 +15,7 @@ def survey(i,folder):
     import gc
     years='|'.join(str(y) for y in range(date.today().year-3,date.today().year+1))
     for name,filters,out in [
+        ('life',['node["railway"="subway_entrance"]','node["railway"="station"]','node["public_transport"="station"]','nwr["amenity"~"^(school|kindergarten|college|university|waste_disposal|recycling|waste_transfer_station|loading_dock|post_office)$"]','nwr["outdoor_seating"]["outdoor_seating"!="no"]','nwr["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bar|pub)$"]','nwr["shop"~"^(supermarket|convenience|bakery)$"]','node["natural"="tree"]["genus"]'],'out center;'),
         ('change',[f'way["building"]["start_date"~"^({years})"]','way["demolished:building"]','way["building"="demolished"]'], 'out geom;'),
         ('fleet',['nwr["amenity"~"^(charging_station|taxi|motorcycle_parking|loading_dock)$"]','nwr["building"~"^(demolished|ruins)$"]','nwr["demolished:building"]','nwr["landuse"="brownfield"]'],'out center;'),
         ('rules',['relation["type"="restriction"]','node["barrier"="bollard"]','node["highway"="bus_stop"]','node["highway"="toll_gantry"]','node["barrier"="toll_booth"]'], 'out;'),
@@ -127,7 +128,10 @@ def compile_city(i,folder):
         if len(triangles)<3:continue
         changed.append(struct.pack('<5fi',(lo+hi)/2,(bot+top)/2,hi-lo,top-bot,-1 if gone else min(250,max(3,h)),len(p)-1)+b''.join(struct.pack('<ff',*xy) for xy in p[:-1])+struct.pack('<i',len(triangles))+triangles.astype('<i4').tobytes())
     print('building changes',i,len(changed),flush=True)
-    return gzip.compress(b'LIF2'+b''.join(struct.pack('<i',len(g))+b''.join(g) for g in (roads,turns,spots,shops,changed)),compresslevel=3)
+    from street_extract import extras
+    public=list(extras(i,ways,items,schedule))
+    print('public',i,len(public),flush=True)
+    return gzip.compress(b'LIF3'+b''.join(struct.pack('<i',len(g))+b''.join(g) for g in (roads,turns,spots,shops,changed,public)),compresslevel=3)
 
 def update(i,folder,seed):
     import city_profiles
@@ -150,16 +154,29 @@ def update(i,folder,seed):
         return data
     jobs.append(('Relief',365,terrain))
     if i==9:jobs.append(('Chiyoda',90,buildings))
+    import street_sources,street_almanac
+    jobs.extend([('StreetLocal',14 if i==7 else 30,lambda:street_sources.generate(i,keep_existing=installed.exists())),('Almanac',90,lambda:street_almanac.almanac(i))])
+    def wards():
+        import ward_tiles
+        data,urls=ward_tiles.build(folder,installed)
+        (folder/'wards.next').write_text(json.dumps(urls))
+        return data
+    if i==9:jobs.append(('TokyoWards',90,wards))
     for key,days,fetch in jobs:
-        path=folder/('Chiyoda.bin' if key=='Chiyoda' else f'{key}{i}.bin')
+        path=folder/(key+'.bin' if key in ('Chiyoda','TokyoWards') else f'{key}{i}.bin')
         installed=path if path.exists() else seed/path.name
-        if installed.exists() and time.time()-installed.stat().st_mtime<days*86400:continue
+        legacy=False
+        if key=='Life' and path.exists():
+            try:
+                with gzip.open(path) as life:legacy=life.read(4)!=b'LIF3'
+            except (OSError,EOFError):legacy=True
+        if not legacy and installed.exists() and time.time()-installed.stat().st_mtime<days*86400:continue
         retry=folder/(key+'.attempt')
         if retry.exists() and time.time()-retry.stat().st_mtime<86400:continue
         retry.touch()
         try:
             if key=='Life':
-                for group in ['rules','street','shops','roads','fleet','change']:
+                for group in ['rules','street','shops','roads','fleet','change','life']:
                     raw=folder/f'{group}{i}.gz'
                     if raw.exists() and time.time()-raw.stat().st_mtime>7*86400:raw.unlink()
             data=fetch()
@@ -167,6 +184,7 @@ def update(i,folder,seed):
             staging=path.with_suffix('.part')
             staging.write_bytes(data)
             os.replace(staging,path)
+            if key=='TokyoWards':os.replace(folder/'wards.next',folder/'wards.json')
             if key=='Chiyoda':os.replace(folder/'plateau-next',folder/'plateau-url')
         except Exception as exc:print(i,key,str(exc)[:110],flush=True)
 

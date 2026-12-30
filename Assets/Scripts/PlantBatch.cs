@@ -142,12 +142,14 @@ namespace Haven
             int roll=(int)((seed>>8)%100);
             bool street=site==PlantingSite.Avenue;
             bool fir=!street&&roll<9;
+            bool weeping=!street&&roll>=14&&roll<23;
+            bool spreading=roll>=53&&roll<66;
             bool narrow=roll>=79 && roll<(street?96:90);
             // Stable growth and asymmetry across every foliage LOD. Preserve
             // street trunk clearance and the placement used by the simulation.
             float maturity=.91f+((seed>>12)%19)*.012f;
             h*=maturity;
-            float w=h*(fir?.283f:narrow?.219f:street?.362f:.398f);
+            float w=h*(fir?.283f:narrow?.219f:weeping?.361f:spreading?.424f:street?.362f:.398f);
             float baseY=street?Max(.39f,2.21f/h):fir?.107f:.266f;
             var up=Vector3.up;
             float phase=(seed%359)*Deg2Rad;
@@ -157,6 +159,8 @@ namespace Haven
             var tint=Color32.Lerp(C(0x82ad92),C(0xd3cd80),((seed>>19)%17)/16f);
             if(narrow)tint=Color32.Lerp(tint,C(0x97b49e),.52f);
             if(fir)tint=C(0x629b91);
+            if(weeping)tint=Color32.Lerp(tint,C(0xaec173),.69f);
+            if(spreading)tint=Color32.Lerp(tint,C(0x6da485),.53f);
             if(roll>=96)tint=C(0xd99058);
             if(Lod==2){
                 Wood(p,leader,h*.032f,h*.009f,3);
@@ -180,7 +184,7 @@ namespace Haven
                     var basePoint=Vector3.Lerp(fork,leader,t*.94f);
                     float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.72f+((s>>5)%23)*.023f);
                     var joint=basePoint+radial*span*.32f+up*h*(fir?.007f:.073f);
-                    var end=basePoint+radial*span*.805f+up*h*(fir?-.033f:.134f);
+                    var end=basePoint+radial*span*.805f+up*h*(fir?-.033f:spreading?.081f:.134f);
                     if(near){
                         Wood(basePoint,joint,h*.012f,h*.007f,4);
                         Wood(joint,end,h*.007f,h*.002f,3);
@@ -201,6 +205,11 @@ namespace Haven
                         side=side*twist.x+face*twist.z;
                         var root=Vector3.Lerp(joint,end,i%2==0?.19f:.54f);
                         var target=root+axis*span*(size*1.45f)+up*(fir?0:h*.041f);
+                        if(weeping){
+                            root=Vector3.Lerp(root,end,.49f);
+                            target=Vector3.Lerp(target,end,.52f)-up*h*(.085f+.023f*i);
+                            target.y=Max(target.y,p.y+h*.088f);
+                        }
                         // Vary spray width and growth tips within the original crown.
                         // The same seed supplies both levels of detail.
                         float vigor=((s>>(i*3))&7)/7f;
@@ -294,6 +303,19 @@ namespace Haven
                 var x=Vector3.Cross(d,Vector3.up)*(.055f*h);
                 var a=root+d*h*.16f;
                 var tip=root+(Vector3.up*(.63f+.046f*i)+d*(.31f+.13f*(i%4)))*h;
+                if(i<3&&Lod==0&&(seed%7)==1){
+                    // Small radial wildflower heads share the grass batch.
+                    Color32 petal=(seed&8)==0?C(0xffe6a1):C(0xd5b8ed);
+                    int j=pos.Count;
+                    for(int l=0;l<5;l++){
+                        var direction=Dir(1.256637f*l);
+                        var side=Vector3.Cross(direction,Vector3.up)*.027f;
+                        var edge=tip+direction*.063f+Vector3.up*.017f;
+                        pos.Add(tip);pos.Add(edge+side);pos.Add(edge-side);
+                        color.Add(C(0xd49837));color.Add(petal);color.Add(petal);
+                    }
+                    for(int l=0;l<15;l++){normal.Add(Vector3.up);uv.Add(new Vector3(0,1,4));indices.Add(j+l);}
+                }
                 var k=pos.Count;
                 pos.Add(a-x);pos.Add(a+x);pos.Add(tip);
                 color.Add(C(0x344e27));color.Add(C(0x506132));color.Add(i%2==0?C(0xb9c97a):C(0x8da650));

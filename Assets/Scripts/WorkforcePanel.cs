@@ -122,7 +122,7 @@ namespace Haven
             if(choosing){CandidatesPanel(x,y,report);return;}
             if(employeeId!=0){
                 var c=occupants[slot];
-                Portrait(x,y,50,StreetActor.Look(c));
+                Portrait(x,y,50,StreetActor.Look(c),c.Id);
                 Txt(R(x+62,y,240,26),c.Name,18,White,true);
                 Txt(R(x+62,y+26,240,23),c.Occupation+"   ·   "+WorkStatus(c,minute),14,c.Absent?Gold:Mint);
                 if(workTab==3){EditEmployee(x,y,c,report);return;}
@@ -247,7 +247,7 @@ namespace Haven
                     var c=occupants[staffMatches[rosterPage*size+k]];
                     Rect r=R(x,y+132+k*65,306,58);
                     ListRow(r);
-                    Portrait(x+8,r.y+8,42,StreetActor.Look(c));
+                    Portrait(x+8,r.y+8,42,StreetActor.Look(c),c.Id);
                     Txt(R(x+60,r.y+5,161,24),c.Name,15,White,true);
                     Txt(R(x+202,r.y+5,93,24),WorkStatus(c,minute),12,c.Absent?Gold:c.Working(minute)?Mint:Muted,true,2);
                     Txt(R(x+60,r.y+29,237,23),c.GradeName+"   ·   "+Hours(c),13,Muted);

@@ -141,7 +141,7 @@ namespace Haven
 
         public static bool Reserved(Tile[] map,int tile)
         {
-            if(map[tile].publicPath)return true;
+            if(map[tile].publicPath||map[tile].spanRoot>0&&map[tile].kind==Kind.Empty)return true;
             int x=tile%N,z=tile/N;
             for(int v=Max(0,z-1);v<=Min(z+1,N-1);v++)
             for(int u=Max(0,x-1);u<=Min(x+1,N-1);u++)

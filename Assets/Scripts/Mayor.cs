@@ -26,7 +26,8 @@ namespace Haven
             public CurveParcel[] parcels;
             public byte[] floorStyles;
             public LineDay[] transitDays;
-            public StopHour[] stopHours;
+            public StopHour[] stopHours,stopArchive;
+            public int streetWorksVersion;
             public ZonePreset[] codes;
             public AlertCase[] alerts;
             public StreetReading[] streetReadings;
@@ -134,7 +135,7 @@ namespace Haven
             }
         }
 
-        bool streamDays, midnightPending;
+        bool streamDays, midnightPending, incidentPending;
         double nextMorning;
         int streamedDays;
         // Only the passive HUD uses the managed snapshot exclusively. The
@@ -142,11 +143,22 @@ namespace Haven
         bool PassiveCity => !frozen && panel==Panel.None && tool==0 && !InsideView &&
             tourPlan==null && !Designing && !typing && query==null && pointed.Id<=0;
 
+        bool CanStreamSnapshot=>streamDays&&deferUntilReady&&PassiveCity&&traffic.CanReplay&&
+            !Editing&&vessel<0&&!midnightRequested&&!midnightPending&&sim.StreamHousing;
+
         void FinishMidnight(){
             if(!midnightPending)return;
+            if(saveCapture!=null){JoinCapture();return;}
             StartDaySample(false);
             sim.FinishDay();MidnightProbe.Mark("sim");
             midnightPending=false;
+            if(incidentPending){
+                incidentPending=false;
+                passengers.Plan(FastRouteRevision);
+                view.Changed(false,sim);RefreshMap(false);
+                EndDaySample(true);
+                return;
+            }
             cityHours=nextMorning;
             PublishCityDay();
             MidnightProbe.Mark("city");streamedDays++;
@@ -267,6 +279,7 @@ namespace Haven
             cam.fieldOfView=37;
             QualitySettings.antiAliasing=4;
             var options=Environment.GetCommandLineArgs();
+            WarmShaders(options);
             Architecture.StreetKit=Array.IndexOf(options,"-classicBuildings")<0;
             if(Array.IndexOf(options,"-localModels")<0)CityKits.Load();
             Architecture.CoastalLight=Array.IndexOf(options,"-classicLighting")<0;
@@ -415,7 +428,7 @@ namespace Haven
             yield return "Preparing the camera and city view";
             sim.Refresh();view.Changed();view.Rebuild(true);PlaceCamera();
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
-            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){BusLanes=buses.Traffic,Access=AccessStreet,OutingRoute=BuildOutingRoute,SchoolRoute=SchoolRoute,TaxiApproach=TaxiPickupRoute,FreightRoute=BuildFreightRoute,CallRoute=(source,incident,path)=>RoadLeg(path,sim.Frontage(source),incident,true),EnginePath=(order,path)=>RoadLeg(path,order[0],order[^1],true,false,order)};
+            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){Routing=rail,BusLanes=buses.Traffic,Access=AccessStreet,OutingRoute=BuildOutingRoute,SchoolRoute=SchoolRoute,TaxiApproach=TaxiPickupRoute,FreightRoute=BuildFreightRoute,CallRoute=(source,incident,path)=>RoadLeg(path,sim.Frontage(source),incident,true),EnginePath=(order,path)=>RoadLeg(path,order[0],order[^1],true,false,order)};
             traffic.dressView=view;
             buses.Street=traffic.Street;
             cards=new ModelCards(view.material,view.streetLibrary);
@@ -424,7 +437,7 @@ namespace Haven
             SetupGuides();InvalidateDailyRoutes();
             passengers.Dispatch(localTime*60,FastRouteRevision);
             RestoreStreet(data?.streetReadings);
-            passengers.RestoreHours(data?.stopHours);fleetRevision=-1;stopReport=false;pickedHour=-1;
+            archiveLine=-1;passengers.RestoreStops(data?.stopArchive);passengers.RestoreHours(data?.stopHours);fleetRevision=-1;stopReport=false;pickedHour=-1;
             RestoreLineDays(data?.transitDays);RestoreAlerts(data?.alerts,data?.mutedAlerts);
             panel=Panel.None;layer=Layer.Natural;demandPinned=false;dockMenu=-1;
             copiedStyle=default;
@@ -467,6 +480,7 @@ namespace Haven
         }
         void OnDestroy(){
             // Join the roster reader before releasing traffic and seat buffers.
+            if(saveCapture!=null)JoinCapture();
             if(midnightPending)sim.FinishDay();
             ReleaseSeason();
             Application.wantsToQuit-=WantsQuit;
@@ -504,7 +518,7 @@ namespace Haven
             if(quick||!finish)Graphics.Blit(src,dst);
             else Graphics.Blit(src,dst,finish);
         }
-        bool midnightRequested;
+        bool midnightRequested,autosaveRequested;
         void Update(){
             if(sim==null||loadStage!=null)return;
             if(placeRequest!=null){VisitRequestedPlace();return;}
@@ -535,11 +549,24 @@ namespace Haven
             if(!TourJourney)TickClock(Min(.1f,dt+heldSeconds),streamDays);
             heldSeconds=0;
             if(sim.AdvanceFire((int)(localTime*60))){
-                sim.Refresh();view.Changed(false,sim);RefreshMap(false);
                 var sites=wallet.civic.fronts;
-                Notify((sites.Length==1?"Fire at ":"Fire spreads to ")+Location(sites[sites.Length-1].lot)+"   ·   Gazette / Dispatch");
+                var rescue=wallet.civic.rescue;
+                if(rescue.Today(wallet.Day)&&rescue.arrival==(int)(localTime*60))
+                    Notify("Ladder rescue at "+Location(rescue.home)+"   ·   Gazette / Dispatch");
+                else Notify((sites.Length==1?"Fire at ":"Fire spreads to ")+Location(sites[sites.Length-1].lot)+"   ·   Gazette / Dispatch");
+                if(CanStreamSnapshot){
+                    StartDaySample(true);
+                    IndexProjects();
+                    sim.QueueIncident(passengers,FastRouteRevision,PrepareMorning);
+                    incidentPending=midnightPending=true;
+                    EndDaySample(false);
+                    if(ReplayMidnight(0))return;
+                    FinishMidnight();
+                }else{
+                    sim.Refresh();view.Changed(false,sim);RefreshMap(false);
+                }
             }
-            JourneyCamera();
+            MidnightProbe.Mark("incidents");JourneyCamera();
             if(sim.Events.Count>0)traffic.EnsureDay(FastRouteRevision);
             sim.CollectTickets(localTime*60);
             if(layer==Layer.Traffic && housingLayer==0 && trafficMinute!=(int)(cityHours*12) && Time.unscaledTime>=nextTrafficPaint){
@@ -547,8 +574,10 @@ namespace Haven
                 minimap.SetPixels32(overview);minimap.Apply(false);Preview();
             }
             if(cycle)clock=localTime;
-            if(!diagnostic && autosaveEnabled && Time.unscaledTime>=autoTime && !frozen && rate!=0){
-                Save(true);autoTime=Time.unscaledTime+180;
+            if(!diagnostic&&autosaveEnabled&&Time.unscaledTime>=autoTime&&!frozen&&rate!=0&&!midnightRequested){
+                if(CanStreamSnapshot)autosaveRequested=true;
+                else Save(true);
+                autoTime=Time.unscaledTime+180;
             }
             RefreshFinish();
             int cut=-1,floor=0;
@@ -682,6 +711,8 @@ namespace Haven
         }
 
         void LateUpdate(){
+            // Finish parking and all other mutations before the roster copy.
+            if(autosaveRequested){autosaveRequested=false;Save(true,true);}
             if(midnightRequested)StartMidnight();
             if(replayTarget)cam.Render();
         }
@@ -811,6 +842,10 @@ namespace Haven
             }
             if(frozen)return;
             bool mod=Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightCommand);
+            if(!mod&&Input.GetKeyDown(KeyCode.Z)&&Zoned((Kind)tool)&&panel==Panel.None&&!districtBrush&&!reviewingRow){
+                view.zoneBuildings=!view.zoneBuildings;
+                Preview();
+            }
             if(mod && Input.GetKeyDown(KeyCode.Z)){
                 if(tracingPark&&outlinePoints.Count>0){outlinePoints.RemoveAt(outlinePoints.Count-1);outlineIssue=null;}
                 else if(FreeLot&&corners.Count>0)UndoCorner();else if(Designing)RecallDesign(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));else UndoEdit();
@@ -1392,6 +1427,10 @@ namespace Haven
             if(edit.railBefore!=null){UndoRail(edit);return;}
             if(edit.added!=null)foreach(var p in edit.added)ParcelBook.For(tiles).Remove(p.address);
             for(int j=0;j<edit.ids.Count;j++)tiles[edit.ids[j]]=edit.before[j];
+            if(edit.oldGrades!=null){
+                foreach(var grade in edit.oldGrades)earth.Set(grade);
+                view.Regrade(edit.ids);
+            }
             if(edit.foundation.HasValue){
                 earth.Set(edit.foundation.Value);
                 view.Regrade(edit.ids);

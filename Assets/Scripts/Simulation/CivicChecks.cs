@@ -6,6 +6,19 @@ namespace Haven {
         [Serializable] class FrontList {public FireFront[] items;}
         public static void Verify(){
             void Check(bool ok,string label){if(!ok)throw new InvalidOperationException("Gazette failed "+label);}
+            var storefront=new Tile{kind=Kind.Shops,level=5,age=90,connected=true,water=true,power=true,mood=60};
+            int posts=Catalog.PhysicalCapacity(storefront);
+            storefront.people=posts-1;
+            for(int i=1;i<=90;i++)Viability.Advance(ref storefront,50);
+            Check(storefront.condition.closed==0,"one vacancy is ordinary turnover");
+            storefront.people=posts/2;
+            for(int i=91;i<120;i++)Viability.Advance(ref storefront,50);
+            Check(storefront.condition.closed==0,"no daily capacity ratchet");
+            Viability.Advance(ref storefront,50);
+            Check(storefront.condition.closed==posts/2,"fourth month vacancy review");
+            storefront.value=90;
+            for(int i=0;i<30;i++)Viability.Advance(ref storefront,50);
+            Check(storefront.condition.closed==0,"capacity recovery");
             Vector2Int[] ring={new(0,0),new(600,800),new(-800,600)};
             Vector2Int[] side={new(300,400),new(600,800),new(850,200)};
             Check(CitySim.SharedBoundary(ring,side),"partial angled party wall");
@@ -30,6 +43,20 @@ namespace Haven {
             for(int i=7;i<14&&low.phase==2;i++)low.Close(i*30,census,good,380,0,100,0);
             Check(low.phase==3,"recovery");
             Check(CitySim.FireSeverity(1,4,true,false)<CitySim.FireSeverity(-1,0,false,false),"water and response");
+            var response=new CivicLife{fireDay=1,minutes=5,engine=10,hydrant=true,
+                order=new FireOrder{id=1,dispatch=600,arrival=605,lines=2}};
+            Check(response.order.OnScene&&response.Suppression(605)==0&&response.Suppression(605.1f)==0,"crew deployment");
+            Check(response.Suppression(612)>.45f&&response.Suppression(612)<.55f&&
+                response.Suppression(response.FireEnd-.1f)==1,"hose application and pickup");
+            var loadedCrew=JsonUtility.FromJson<CivicLife>(JsonUtility.ToJson(response));
+            Check(loadedCrew.order.Crew==2&&loadedCrew.Suppression(612)==response.Suppression(612),"reload during suppression");
+            int twoLines=response.FireEnd;
+            response.hydrant=false;
+            Check(response.FireEnd>twoLines,"weak pressure slows knockdown");
+            response.hydrant=true;response.order.lines=1;
+            Check(response.FireEnd>twoLines,"second hose shortens response");
+            response.order.lines=0;response.hydrant=false;
+            Check(response.order.Crew==1&&response.FireEnd==625,"legacy dispatch clock");
             using(var city=new CitySim(Bay.Generate(true),Grid.N)){
                 Check(city.TryScheduled(0,out var person,out _),"resident");
                 city.TrackLine(person);

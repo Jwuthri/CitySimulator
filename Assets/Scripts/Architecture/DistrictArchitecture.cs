@@ -164,7 +164,7 @@ namespace Haven
         }
         static Color32 OakTable=>C(0xb98151);
 
-        void ArcadeDetails(BlockEnvelope block,Tile t,int style,float pitch,float height,bool retail,Color32 trim,bool boutique=false){
+        void ArcadeDetails(BlockEnvelope block,Tile t,int style,float pitch,float height,bool retail,Color32 trim,bool boutique=false,bool flatBlock=false){
             int counter=0;
             foreach(var e in block.walls){
                 var delta=e.b-e.a;
@@ -174,7 +174,7 @@ namespace Haven
                 var normal=new Vector2(dir.y,-dir.x);
                 float angle=Atan2(-dir.y,dir.x)*Rad2Deg;
                 var mid=(e.a+e.b)*.5f;
-                if(style==1||style==2){
+                if(!flatBlock&&(style==1||style==2)){
                     float rise=style==1?1.44f:.49f;
                     float inset=style==1?.78f:.28f;
                     var a=e.a-normal*.06f;var b=e.b-normal*.06f;
@@ -207,10 +207,10 @@ namespace Haven
                         float width=2.14f;
                         if(block.garageRight>block.garageLeft)
                             width=Min(width,2*(Max(block.garageLeft-p.x,p.x-block.garageRight)-.08f));
-                        if(width>=1.64f)Fascia(AtHeight(p+normal*.28f,3.01f),AtHeight(normal,0),TradeName(t),width,.52f);
+                        if(width>=1.64f)Fascia(AtHeight(p+normal*(flatBlock?.665f:.28f),3.01f),AtHeight(normal,0),TradeName(t),width,.52f);
                     }
                 }
-                if(boutique||!retail||length<3.6f)continue;
+                if(boutique||!retail||length<3.6f||flatBlock&&(t.kind==Kind.Offices||Catalog.Office(t)))continue;
                 for(float x=2;x<length-1.75f;x+=4.5f){
                     var p=e.a+dir*x;
                     if(p.x>block.garageLeft-1.6f&&p.x<block.garageRight+1.6f||Abs(p.x-block.doorX)<2.6f)continue;
