@@ -341,7 +341,7 @@ namespace Haven
                             Check(twin==null||twin.Book.Decide(p.address,office!=Refuse,social,levy),"the reloaded city has the same plan");
                         }
                         // The answer has to survive a save made before it counts.
-                        if(twin==null&&reloads<4&&day%60>20&&city.Book.projects.Exists(p=>p.plan==PlanState.Approved||p.plan==PlanState.Refused)){
+                        if(twin==null&&reloads<4&&day%60>10&&city.Book.projects.Exists(p=>p.plan==PlanState.Approved||p.plan==PlanState.Refused)){
                             reloads++;since=day;
                             city.Refresh();
                             twin=new CitySim((Tile[])city.Tiles.Clone(),Size,Copy(city));
