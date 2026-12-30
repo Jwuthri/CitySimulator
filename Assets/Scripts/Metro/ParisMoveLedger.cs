@@ -158,7 +158,7 @@ namespace Haven
                 if(id==0||round.used.Contains(FlatOf(id)))return false;
                 var offer=early.offer;
                 if(early.view!=null&&StillTrue(early.view,round,changed)){
-                    foreach(int zone in early.view.viewed)round.interest[zone]++;
+                    foreach(var (zone,means) in early.view.viewed)round.interest[zone]+=means;
                     if(!early.ok)return false;
                 }else if(!SearchMove(id,together,central,whole,buy,round,out offer,out _,whole))return false;
                 Take(round,offer);changed.Add(offer.to);

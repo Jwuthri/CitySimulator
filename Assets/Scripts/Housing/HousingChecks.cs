@@ -108,6 +108,7 @@ namespace Haven
             Check(book.MaxPrice(aided,int.MaxValue)>book.MaxPrice(unaided,int.MaxValue),"first purchase help");
             city.State.HousingRules=default;
             Check(HousingMarket.MarketSignal(100,3,40,4,0)>HousingMarket.MarketSignal(100,30,40,4,0),"extra supply cools prices");
+            Check(HousingMarket.Means(4500,1000)==5&&HousingMarket.Means(2300,1000)==2&&HousingMarket.Means(90000,1000)==10,"viewers count by what they can pay");
             UnityEngine.Debug.Log($"Housing credit checks passed. Buyer limit {before} at 4.8%, {dear} at 7.5%.");
         }
 

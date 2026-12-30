@@ -24,7 +24,7 @@ namespace Haven
             // keeps the homes it compared. Promises only grow, so its result
             // holds for as long as all of those are still free.
             internal readonly List<(Listing home,int size,int units)> seen;
-            internal readonly List<int> viewed;
+            internal readonly List<(int zone,int means)> viewed;
             internal MoveRound(MoveRound today){
                 used=today.used;beds=today.beds;settlementDay=today.settlementDay;seen=new();viewed=new();
             }
@@ -342,8 +342,9 @@ namespace Haven
                         int score=HomeScore(v.key,party,whole?size-adults:0,monthly+Flat.Energy(v.Key,next.Renewed,Today)*units,next,id,out int minutes,out bool school)-
                             (resale==null?3*v.quality:0);
                         if(seen++==0){
-                            if(round?.interest!=null)round.interest[MarketZone(v.key)]++;
-                            round?.viewed?.Add(MarketZone(v.key));
+                            int means=Means(budget.NetIncome,Flat.Worth(v.rent*units,v.quality));
+                            if(round?.interest!=null)round.interest[MarketZone(v.key)]+=means;
+                            round?.viewed?.Add((MarketZone(v.key),means));
                         }
                         round?.seen?.Add((v,size,units));
                         compared++;

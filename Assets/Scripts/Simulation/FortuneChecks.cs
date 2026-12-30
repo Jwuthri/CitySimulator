@@ -20,6 +20,7 @@ namespace Haven
 
         public static void Verify(){
             Rents(28);Rents(18);
+            Upgrade();
             Mobility();
             Debug.Log("Fortune checks passed");
         }
@@ -141,6 +142,39 @@ namespace Haven
             Check(strained[0]>strained[1],"rising rents did not put more tenants under strain");
             Check(relieved[0]>0,"no strained tenant found a cheaper home");
             Check(share[0,0]>share[1,0]+3&&share[0,0]>share[0,2]*2,"rising rents did not weigh most on low incomes");
+        }
+
+        // Two equal neighborhoods without parks, schools or clinics. The west gets them.
+        static void Upgrade(){
+            using var plain=Town(28,out var homes);
+            var map=(Tile[])plain.Tiles.Clone();
+            for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Park||map[i].kind==Kind.School||map[i].kind==Kind.Clinic)map[i]=new Tile{};
+            using var draft=new CitySim(map,n,Copy(plain));
+            for(int d=0;d<60;d++)draft.Step();
+            var better=(Tile[])draft.Tiles.Clone();
+            for(int i=0;i<better.Length;i++)if(West(i)&&better[i].kind==0&&plain.Tiles[i].kind!=0)better[i]=plain.Tiles[i];
+            using var sim=new CitySim(better,n,Copy(draft));
+            double Asking(bool west)=>homes.Where(l=>West(l)==west).Average(l=>sim.Homes.QuoteAt(-1L-l).Rent);
+            var first=new[]{Asking(false),Asking(true)};
+            var home=Homes(sim).ToDictionary(h=>h.Id,h=>h.Home);
+            var poor=new HashSet<int>(Homes(sim).Where(h=>!h.Owner&&!h.Homeless).OrderBy(h=>h.NetIncome).ThenBy(h=>h.Id).Take(home.Count/3).Select(h=>h.Id));
+            var start=home.Where(h=>poor.Contains(h.Key)).ToDictionary(h=>h.Key,h=>h.Value);
+            var net=new[]{new List<int>(),new List<int>()};var gone=new[]{new HashSet<int>(),new HashSet<int>()};
+            for(int d=0;d<days;d++){
+                sim.Step();
+                foreach(var h in Homes(sim)){
+                    bool moved=!home.TryGetValue(h.Id,out int was)||was!=h.Home;
+                    if(moved&&(was==0||West(was)!=West(h.Home)))net[West(h.Home)?1:0].Add(h.NetIncome);
+                    home[h.Id]=h.Home;
+                    if(start.TryGetValue(h.Id,out int s)&&(h.Homeless||h.Home!=s))gone[West(s)?1:0].Add(h.Id);
+                }
+            }
+            var last=new[]{Asking(false),Asking(true)};
+            int Poor(bool west)=>start.Count(h=>West(h.Value)==west);
+            Debug.Log($"Upgrade: west rent {first[1]:F0} to {last[1]:F0}, east {first[0]:F0} to {last[0]:F0}; {net[1].Count} moved west on {Mean(net[1]):F0} net, {net[0].Count} east on {Mean(net[0]):F0}; "+
+                $"of {Poor(true)} low incomes in the west {gone[1].Count} left, of {Poor(false)} in the east {gone[0].Count}; pressure {sim.State.ParisPressure.Max()} at most");
+            Check(last[1]/first[1]>last[0]/first[0],"the better neighborhood did not get dearer than the other");
+            Check(gone[1].Count*Poor(false)>gone[0].Count*Poor(true),"low incomes did not leave the better neighborhood more often");
         }
 
         static readonly string[] causes={"jobs","promotions","experience","company raises","age and trade"};
