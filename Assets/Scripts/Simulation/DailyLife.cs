@@ -50,7 +50,7 @@ namespace Haven
         // A utility district may contain several separate road networks.
         // A nonzero vehicle group guarantees a way out and a way back.
         internal static int HouseholdTier(in Citizen c,in Tile home){
-            return c.ParisTier>0?c.ParisTier:home.income>0?home.income:home.rules.Tier(math.hash(new uint2((uint)c.Id,293u))>>4);
+            return c.Career.Level>0?c.Career.Level:c.ParisTier>0?c.ParisTier:home.income>0?home.income:home.rules.Tier(math.hash(new uint2((uint)c.Id,293u))>>4);
         }
         internal static int VehicleGroup(int front,NativeArray<Site> sites,NativeArray<Tile> map)
         {
@@ -610,6 +610,8 @@ namespace Haven
                 resident.Person.Memory=incoming.Memory;
                 if(Advance)resident.Person.Memory.EndDay();
                 if(resident.Person.Memory.Affected||Reviews(incoming.Id))unchanged=false;
+                // A promotion changes the pay, so the day is planned again.
+                if(incoming.Career.Level!=0&&resident.Person.IncomeTier!=incoming.Career.Level)unchanged=false;
                 resident.Person.Career=incoming.Career;
                 resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;

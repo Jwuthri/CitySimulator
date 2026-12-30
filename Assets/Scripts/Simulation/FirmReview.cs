@@ -117,6 +117,7 @@ namespace Haven
                 else r.ShortWeeks=r.LossWeeks=r.FullWeeks=0;
                 reports[id]=r;
             }
+            Promote(downturn);
         }
 
         // A bigger shop is expected to draw more, but not in proportion.

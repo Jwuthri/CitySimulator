@@ -16,6 +16,9 @@ namespace Haven
         public int PayChange, Schedule, Lessons, SearchDay, CompanyRaise;
 
         public bool PlayerContract;
+        // Pay level this adult has reached, 1 to 3. Newcomers take the level of
+        // their first home; from then on it only rises with a promotion.
+        public byte Level;
         public int LayoffDay,FormerJob;
         // Day of the last search that found no post worth the trip, plus one.
         // Negative when nothing was open and others changed jobs afterwards.
@@ -43,6 +46,7 @@ namespace Haven
         {
             if(worker.Age>=6&&worker.Age<18&&worker.School>=0&&worker.ClinicLot<0)
                 SchoolDays=math.min(4320,SchoolDays+1);
+            else if(Level==0&&worker.Age>=18)Level=(byte)worker.IncomeTier;
             bool hired=worker.HasJob;
             Days=((Days<<1)|(hired?1:0))&0x1fffffff;
             Missed=((Missed<<1)|(worker.Absent?1:0))&0x1fffffff;

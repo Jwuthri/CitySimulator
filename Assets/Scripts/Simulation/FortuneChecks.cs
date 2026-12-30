@@ -143,7 +143,7 @@ namespace Haven
             Check(share[0,0]>share[1,0]+3&&share[0,0]>share[0,2]*2,"rising rents did not weigh most on low incomes");
         }
 
-        static readonly string[] causes={"jobs","pay tier of the home","experience","company raises","age and trade"};
+        static readonly string[] causes={"jobs","promotions","experience","company raises","age and trade"};
         // What moved one resident's pay, one change at a time.
         static int[] Causes(Citizen a,Citizen b){
             var by=new int[5];
@@ -162,8 +162,12 @@ namespace Haven
             using var draft=Town(14,out _);
             for(int d=0;d<30;d++)draft.Step();
             var before=Families(draft);
-            (int up,int down,string digest) Run(bool open){
+            var past=before.Values.SelectMany(f=>f.people).ToDictionary(c=>c.Id);
+            bool Graduate(Citizen c)=>c.Age>=18&&c.Age<30;
+            (int up,int down,int raised,int schooled,int unschooled,string digest) Run(bool open){
                 var map=(Tile[])draft.Tiles.Clone();var save=Copy(draft);
+                // Half of the young adults, by number, went to school for twelve years.
+                for(int i=0;i<save.Citizens.Length;i++)if(save.Citizens[i].Id%2==1&&Graduate(past[save.Citizens[i].Id]))save.Citizens[i].Career.SchoolDays=4320;
                 if(open)save.Businesses=save.Businesses.Concat(Plots().Skip(14).Take(14).Select(l=>Open(map,l))).ToArray();
                 using var sim=new CitySim(map,n,save);
                 for(int d=0;d<days;d++)sim.Step();
@@ -180,15 +184,27 @@ namespace Haven
                     why[change>0?0:1,Array.IndexOf(by,change>0?by.Max():by.Min())]++;
                 }
                 var workers=after.Values.SelectMany(f=>f.people).Where(c=>c.HasJob).ToList();
-                int schooled=workers.Count(c=>{var plain=c;plain.Career.Practice-=c.Career.SchoolCredit;return plain.Salary<c.Salary;});
+                int raised=0,lost=0;var graduates=new int[2];
+                foreach(var c in workers)if(past.TryGetValue(c.Id,out var was)&&was.HasJob){
+                    if(c.IncomeTier<was.IncomeTier)lost++;
+                    if(c.IncomeTier<=was.IncomeTier)continue;
+                    raised++;if(Graduate(was))graduates[was.Id%2]++;
+                }
+                Check(lost==0,lost+" workers lost pay level by moving home");
+                // Every raise is on some firm's payroll.
+                long wages=workers.Where(c=>c.Work>=0).Sum(c=>(long)c.Salary);
+                long payroll=workers.Where(c=>c.Work>=0).Select(c=>c.Work).Distinct().Sum(l=>(long)sim.Report(l).Payroll);
+                Check(wages==payroll,$"workers earn {wages} but firms pay {payroll}");
                 string Reasons(int k)=>string.Join(", ",causes.Select((c,i)=>why[k,i]+" "+c));
                 Debug.Log($"Mobility {sim.Stats.Jobs} jobs, {sim.Stats.seekingToday} jobless (from {draft.Stats.seekingToday}): of {same} households with the same members, {up} up ({Reasons(0)}), {down} down ({Reasons(1)}); "+
-                    $"{workers.Count(c=>c.Career.SchoolCredit>0)} of {workers.Count} workers hold school credit, {schooled} are paid more for it");
-                return(up,down,Digest(sim));
+$"{raised} of {workers.Count} workers promoted, {graduates[1]} young adults with full schooling and {graduates[0]} without");
+                return(up,down,raised,graduates[1],graduates[0],Digest(sim));
             }
             var few=Run(false);var many=Run(true);var again=Run(true);
             Check(many.digest==again.digest,"the same start gave another result");
             Check(few.up>0&&few.down>0,"nobody moved up or down");
+            Check(few.raised>0&&many.raised>0,"nobody was promoted");
+            Check(many.schooled>many.unschooled,"schooling did not help young adults up");
             Check(many.up>few.up,"more jobs in reach did not lift more households");
         }
     }
