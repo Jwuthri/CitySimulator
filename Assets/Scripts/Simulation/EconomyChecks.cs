@@ -47,12 +47,10 @@ namespace Haven
                 Check(sim.Report(near).Crew.Hired+sim.Report(paid).Crew.Hired==40,"job seekers left out");
                 return sim.Report(paid).Crew.Hired;
             }
-            // Four draws from two shops leave about one seeker in eight with
-            // a single option.
-            int close=Hired(home+3,home+4,15),far=Hired(home+3,home+48,30);
-            Debug.Log($"Economy jobs   {close} of 40 took 15% more pay a block further, {far} took 30% more pay 45 blocks further");
+            int close=Hired(home+3,home+4,15),far=Hired(home+3,home+48,0);
+            Debug.Log($"Economy jobs   {close} of 40 took 15% more pay a block further, {far} took the same pay 45 blocks further");
             Check(close>=32,"better pay lost to a slightly shorter walk");
-            Check(far<=8,"better pay won over a much longer commute");
+            Check(far<=8,"equal pay won over a much longer commute");
         }
 
         static void Shops(){

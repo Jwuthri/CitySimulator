@@ -125,7 +125,7 @@ namespace Haven
                     Row(0,"Business demand",e.Orders+"% of baseline");
                     Row(1,"Speculation index",e.premium.ToString("+0;-0;0")+" points");
                     int labor=s.Employed+s.seekingToday;
-                    Row(2,"Job seekers today",labor==0?"No workforce":$"{s.seekingToday:N0}   /   {100f*s.seekingToday/labor:0.0}%");
+                    Row(2,"Job seekers today",labor==0?"No workforce":$"{s.seekingToday:N0}   /   {100f*s.seekingToday/labor:0.0}%"+(s.Labor.OutOfReach>0?$"  ·  {s.Labor.OutOfReach:N0} too far away":""));
                     Row(3,"Average home",Money(sim.Market.AveragePrice));
                     Row(4,"Average rent",Money(sim.Market.AverageRent));
                     if(wallet.reviewDay>0&&(wallet.frozenJobs>0||wallet.restoredJobs>0)){

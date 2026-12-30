@@ -12,6 +12,7 @@ namespace Haven
         {
             MarketGroupChecks.Run();
             ZoneTripChecks.Run();
+            LaborChecks.Run();
             RegionalEmployment();
             WorkforceChecks();
             ServiceBudgets();

@@ -117,11 +117,11 @@ namespace Haven
                 return true;
             }
             var s=sim.Stats;
-            float right=x+350;
+            float right=x+350,step=34;
             void Entry(string title,string value){
                 Txt(R(right,y,160,30),title,14,Muted);
                 Txt(R(right+131,y,181,30),value,15,White,true,2);
-                y+=34;
+                y+=step;
             }
             if(sim.Region is ParisRegion region){
                 Entry("Greater Paris",(s.Population+region.population).ToString("N0"));
@@ -139,6 +139,8 @@ namespace Haven
                 if(Button(R(right,y+12,312,38),"Open budget"))Open(Panel.Budget);
                 return false;
             }
+            step=27;
+            var labor=s.Labor;
             Entry("Annual GDP","$"+s.Gdp.ToString("N0"));
             Entry("GDP per resident",s.Population>0?"$"+(s.Gdp/s.Population).ToString("N0"):"—");
             Entry("Debt",Money(wallet.Debt));
@@ -146,6 +148,9 @@ namespace Haven
             Entry("Households",sim.Market.Households.ToString("N0"));
             Entry("Children",s.Children.ToString("N0"));
             Entry("Working age",s.Adults.ToString("N0"));
+            Entry("Looking for work",s.seekingToday.ToString("N0"));
+            Entry("Open jobs",labor.Open.ToString("N0"));
+            Entry("Average pay",labor.Employed>0?Money((int)(labor.Wages/labor.Employed)):"—");
             Entry("Seniors",s.Seniors.ToString("N0"));
             Entry("Students",s.Students.ToString("N0"));
             Entry("Mean commute",s.AverageCommute+" min");
