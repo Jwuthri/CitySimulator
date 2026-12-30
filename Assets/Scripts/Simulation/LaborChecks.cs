@@ -208,7 +208,8 @@ namespace Haven
             Utilities(map,n,8);
             int home=Put(map,n,8,Kind.Homes,8),shop=Put(map,n,240,Kind.Shops);
             CityState state;
-            using(var city=Town(map,n,Adults(home,8))){
+            Career LaidOff(int i)=>new Career{SearchDay=-1}; // They started looking yesterday.
+            using(var city=Town(map,n,Adults(home,8,LaidOff))){
                 var labor=city.Stats.Labor;
                 Check(city.Tiles[home].group==city.Tiles[shop].group&&city.ZoneMinutes(city.ZoneFor(home),city.ZoneFor(shop))>80,"One long street");
                 Check(labor.Employed==0&&labor.Seekers==8&&labor.OutOfReach==8&&Hired(city,shop)==0&&
@@ -216,10 +217,31 @@ namespace Haven
                     labor.Employed+" "+labor.Seekers+" "+labor.OutOfReach+" "+labor.Open);
                 city.Step();Audit(city,"with poor access");
                 labor=city.Stats.Labor;
-                Check(labor.Employed==0&&labor.Seekers>0&&labor.OutOfReach==labor.Seekers,"Still out of reach the next day "+JsonUtility.ToJson(labor));
+                Check(labor.Seekers==8&&labor.OutOfReach==8,"Still out of reach the next day "+JsonUtility.ToJson(labor));
                 state=Saved(city);
                 using var replay=new CitySim((Tile[])city.Tiles.Clone(),n,state);
                 Same(city,replay,"with poor access",true);
+            }
+            // A first job is worth a long trip at once. Someone laid off holds
+            // out for a while, then takes it, also after a reload.
+            map=Street(n);
+            Utilities(map,n,8);
+            home=Put(map,n,8,Kind.Homes,8);shop=Put(map,n,240,Kind.Shops);
+            using(var city=Town(map,n,Adults(home,8)))
+                Check(city.Stats.Labor.Employed==8,"A long trip beats having no job");
+            using(var city=Town(map,n,Adults(home,8,LaidOff))){
+                for(int day=0;day<6;day++)city.Step();
+                Check(city.Stats.Labor.Seekers==8&&city.Stats.Labor.OutOfReach==8,"They hold out for a week, newcomers do not");
+                using var replay=new CitySim((Tile[])city.Tiles.Clone(),n,Saved(city));
+                string Jobs(CitySim sim)=>string.Join(" ",Roster(sim).FindAll(c=>c.Id<=8).ConvertAll(c=>c.Work));
+                int waited=0;
+                for(;waited<50&&Roster(city).Exists(c=>c.Id<=8&&c.Work<0);waited++){
+                    city.Step();replay.Step();
+                    Check(Jobs(city)==Jobs(replay),"A reload changed who settles for less, day "+waited);
+                }
+                Debug.Log("Laid-off residents settled after "+(waited+6)+" more days");
+                Audit(city,"after settling for less");
+                Check(waited>0&&waited<50&&Roster(city).Exists(c=>c.Id<=8),"They settle for a long trip "+waited);
             }
             // The same shop, a short ride away.
             map=Street(n);

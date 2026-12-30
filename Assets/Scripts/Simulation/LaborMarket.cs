@@ -49,7 +49,7 @@ namespace Haven
     // What a trip and a job are worth, in percent of a home's normal pay.
     internal static class LaborRules
     {
-        internal const int Levels=256;
+        internal const int Levels=512;
         // The best raise, a trained clinician and a senior in their own trade.
         const int TopBonus=72;
 
@@ -62,6 +62,10 @@ namespace Haven
 
         // Households with money to spare turn down more. Tight ones cannot.
         internal static int Reserve(int strength)=>50+strength/20*5;
+        // Someone who lost a job is choosy at first and settles for 25 points
+        // less after each week of looking. A first job is worth any trip.
+        internal static int Reserve(int strength,in Career career,int day)=>career.SearchDay==0?0:
+            math.max(0,Reserve(strength)-25*(math.max(0,day-career.SearchDay)/7));
 
         // Two minutes each way cost one percent of pay in time and fares, so
         // a level is a trip in minutes to the best possible job. Low is good.
@@ -266,17 +270,23 @@ namespace Haven
         void MatchZones(){
             int pending=0;
             for(int i=Next(0,Population,RetainJob.Applicant);i>=0;i=Next(i+1,Population,RetainJob.Applicant))Pending[pending++]=i;
+            if(pending==0)return;
+            var blocks=new NativeList<SeekerBlock>(256,Allocator.Temp);
+            var seekers=Seekers(pending,ref blocks);
+            if(blocks.Length==0)return;
             var pools=new NativeList<PostPool>(256,Allocator.Temp);
-            var posts=OpenPosts(ref pools,out var zonePools);
-            if(pools.Length>0&&pending>0){
-                var blocks=new NativeList<SeekerBlock>(256,Allocator.Temp);
-                var seekers=Seekers(pending,ref blocks);
-                var rows=new NativeList<int3>(1024,Allocator.Temp);
-                var order=new NativeList<int3>(1024,Allocator.Temp);
-                var starts=new NativeArray<int>(LaborRules.Levels+1,Allocator.Temp);
-                // Rotate daily so that no neighborhood always chooses first.
-                int first=blocks.Length==0?0:(int)(math.hash(new uint2((uint)Day,611u))%(uint)blocks.Length);
-                for(bool again=blocks.Length>0;again;){
+            var rows=new NativeList<int3>(1024,Allocator.Temp);
+            var order=new NativeList<int3>(1024,Allocator.Temp);
+            var starts=new NativeArray<int>(LaborRules.Levels+1,Allocator.Temp);
+            var shares=Shares(blocks);
+            // Rotate daily so that no neighborhood always chooses first.
+            int first=(int)(math.hash(new uint2((uint)Day,611u))%(uint)blocks.Length);
+            // When posts are nearly all needed, every firm gets a crew first.
+            // Otherwise those near homes fill up and the far ones open with
+            // nobody. With posts to spare, people simply take what they like.
+            for(int round=0;round<2;round++){
+                var posts=OpenPosts(ref pools,out var zonePools,shares,round==0);
+                for(bool again=pools.Length>0;again;){
                     rows.Clear();
                     for(int n=0;n<blocks.Length;n++){
                         int b=first+n;if(b>=blocks.Length)b-=blocks.Length;
@@ -287,20 +297,47 @@ namespace Haven
                     again=false;
                     for(int b=0;b<blocks.Length;b++)again|=blocks[b].Left>0&&blocks[b].More;
                 }
-                Unplaced(blocks,pools,seekers);
             }
+            Unplaced(blocks,pools,seekers);
         }
 
-        // Group vacancies by zone, trade and raise. Lots keep their address order.
-        NativeArray<int> OpenPosts(ref NativeList<PostPool> pools,out NativeArray<int> zonePools){
+        // For each network, the crew and seekers there are for the posts of
+        // firms that still have room.
+        NativeHashMap<int,int2> Shares(in NativeList<SeekerBlock> blocks){
+            var shares=new NativeHashMap<int,int2>(16,Allocator.Temp);
+            for(int j=0;j<Counters[4];j++){
+                int lot=Buildings[j];
+                var t=Map[lot];
+                if(!Available(lot,t))continue;
+                shares.TryGetValue(t.group,out var share);
+                share.x+=Catalog.FilledJobs(t);share.y+=HiringLimits[lot];
+                shares[t.group]=share;
+            }
+            for(int b=0;b<blocks.Length;b++){
+                int group=Zones[blocks[b].Zone].Group;
+                if(!shares.TryGetValue(group,out var share))continue;
+                share.x+=blocks[b].Count;shares[group]=share;
+            }
+            return shares;
+        }
+
+        // Group vacancies by zone, trade and raise. Lots keep their address order
+        // and the number of people they still take this round.
+        NativeArray<int2> OpenPosts(ref NativeList<PostPool> pools,out NativeArray<int> zonePools,NativeHashMap<int,int2> shares,bool even){
             zonePools=new NativeArray<int>(Zones.Length,Allocator.Temp);
-            var lots=new NativeList<int2>(256,Allocator.Temp);
+            pools.Clear();
+            var lots=new NativeList<int3>(256,Allocator.Temp);
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];
                 var t=Map[lot];
                 if(!Available(lot,t)||ZoneOf[lot]==0)continue;
                 Kind trade=Catalog.Mixed(t)?Kind.Shops:t.kind;
                 if(!Recruiting(lot,trade,out int raise))continue;
+                int limit=HiringLimits[lot];
+                if(even&&shares.TryGetValue(t.group,out var share)&&share.x<share.y)
+                    limit=(int)((long)limit*share.x/share.y*share.x/share.y);
+                int room=limit-Catalog.FilledJobs(t);
+                if(room<=0)continue;
                 int zone=ZoneOf[lot]-1,at=zonePools[zone];
                 while(at!=0&&(pools[at-1].Trade!=trade||pools[at-1].Raise!=raise))at=pools[at-1].Next;
                 if(at==0){
@@ -308,18 +345,18 @@ namespace Haven
                     zonePools[zone]=at=pools.Length;
                 }
                 var p=pools[at-1];
-                p.Lots++;p.Posts+=HiringLimits[lot]-Catalog.FilledJobs(t);
+                p.Lots++;p.Posts+=room;
                 pools[at-1]=p;
-                lots.Add(new int2(at-1,lot));
+                lots.Add(new int3(at-1,lot,room));
             }
             int first=0;
             for(int k=0;k<pools.Length;k++){
                 var p=pools[k];p.First=first;first+=p.Lots;p.Lots=0;pools[k]=p;
             }
-            var posts=new NativeArray<int>(lots.Length,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
+            var posts=new NativeArray<int2>(lots.Length,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
             for(int k=0;k<lots.Length;k++){
                 var p=pools[lots[k].x];
-                posts[p.First+p.Lots++]=lots[k].y;
+                posts[p.First+p.Lots++]=lots[k].yz;
                 pools[lots[k].x]=p;
             }
             return posts;
@@ -338,7 +375,7 @@ namespace Haven
                 int slot=i-Sites[home].Start;
                 while(market<Markets.Length&&Markets[market].Home==home&&Markets[market].First+Markets[market].Members<=slot)market++;
                 bool known=market<Markets.Length&&Markets[market].Home==home&&Markets[market].First<=slot;
-                int reserve=LaborRules.Reserve(known?Markets[market].Strength:50);
+                int reserve=LaborRules.Reserve(known?Markets[market].Strength:50,c.Career,Day);
                 Kind field=c.Career.Field;
                 int grade=field==Kind.Empty?0:c.Grade;
                 var key=new int4(zone,(int)field,grade,reserve);
@@ -406,7 +443,7 @@ namespace Haven
             for(int k=0;k<rows.Length;k++)result[starts[rows[k].x]++]=rows[k];
         }
 
-        void Fill(int b,int k,ref NativeList<SeekerBlock> blocks,ref NativeList<PostPool> pools,NativeArray<int> posts,NativeArray<int> seekers){
+        void Fill(int b,int k,ref NativeList<SeekerBlock> blocks,ref NativeList<PostPool> pools,NativeArray<int2> posts,NativeArray<int> seekers){
             var block=blocks[b];var pool=pools[k];
             int count=math.min(block.Left,pool.Posts);
             if(count<=0)return;
@@ -416,7 +453,7 @@ namespace Haven
             for(int n=0;n<count;n++){
                 int i=seekers[block.First+(int)((turn+block.Placed)%block.Count)];
                 ref var c=ref plans[i];
-                int at=PickLot(c,pool,posts),work=posts[at];
+                int at=PickLot(c,pool,posts),work=posts[at].x;
                 // The open list and these totals come from the same tiles, so this cannot fail.
                 if(!Hire(work,group))break;
                 block.Placed++;pool.Posts--;
@@ -424,18 +461,19 @@ namespace Haven
                 Duties[i]=pool.Trade==Kind.Clinic?RetainJob.Clinician:(byte)0;
                 c.Career.LayoffDay=c.Career.FormerJob=c.Career.Looked=0;
                 c.Career.CompanyRaise=pool.Raise;
-                if(!Available(work,Map[work]))posts[at]=posts[pool.First+--pool.Lots];
+                if(posts[at].y>1)posts[at]=new int2(work,posts[at].y-1);
+                else posts[at]=posts[pool.First+--pool.Lots];
             }
             blocks[b]=block;pools[k]=pool;
         }
 
         // Compare a few addresses in the chosen zone by personal taste.
-        int PickLot(in Citizen c,in PostPool pool,NativeArray<int> posts){
+        int PickLot(in Citizen c,in PostPool pool,NativeArray<int2> posts){
             int best=pool.First,cost=int.MaxValue;
             for(int k=0;k<math.min(8,pool.Lots);k++){
                 uint draw=math.hash(new uint2((uint)c.Id,(uint)k+113u));
                 int at=pool.First+(pool.Lots<=8?k:(int)(draw%(uint)pool.Lots));
-                int value=JobChoice.Cost(c,posts[at],pool.Trade,pool.Raise,Journey.Distance(c.Home,posts[at],Size,Sites,Route));
+                int value=JobChoice.Cost(c,posts[at].x,pool.Trade,pool.Raise,Journey.Distance(c.Home,posts[at].x,Size,Sites,Route));
                 if(value<cost){cost=value;best=at;}
             }
             return best;
