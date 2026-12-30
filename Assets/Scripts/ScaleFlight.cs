@@ -347,6 +347,10 @@ namespace Haven
                 Debug.Log("Lodging checks passed");
                 Application.Quit(0);yield break;
             }
+            if(Array.IndexOf(args,"-standing")>=0){
+                yield return Standing(target);
+                Application.Quit();yield break;
+            }
             int soak=Array.IndexOf(args,"-midnightDays");
             if(soak>=0){
                 int days=int.Parse(args[soak+1]);

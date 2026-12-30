@@ -262,6 +262,11 @@ namespace Haven
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-waterfrontQA")>=0){
                 yield return WaterfrontFlight(Photo);Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-growthQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Growth/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return GrowthFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-renewalQA")>=0){
                 yield return RenewalFlight(Photo);Application.Quit();yield break;
             }
