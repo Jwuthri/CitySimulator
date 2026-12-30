@@ -518,6 +518,12 @@ Shader "Haven/AtlasGeometry"
                     half sheen=pow(saturate(dot(reflected,_WorldSpaceLightPos0.xyz)),36);
                     color+=half3(1,.89,.66)*sheen*glazing*.39*shadow*(1-_Night);
                 }
+                #ifdef URBAN_SURFACES
+                UNITY_BRANCH if(glazing>.03 && i.lot>.5 && code<=11){
+                    float2 uv=frac(float2(i.wallMetres.x/2.55,(i.wp.y-.18)/3.15));
+                    {half4 activity=roomLife(color,glow,i.wp,n,i.lot,uv,glazing);color=activity.rgb;glow=activity.a;}
+                }
+                #endif
                 half3 lamp=half3(1,.736,.401);
                 if(code>=1 && code<=11)
                     lamp=lerp(half3(1,.55,.205),half3(.857,.915,1),saturate((i.tint.b-i.tint.r)*2+.31));

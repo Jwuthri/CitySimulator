@@ -187,6 +187,36 @@ namespace Haven
             }
         }
 
+        // Candidate search never edits the map. A utility district can contain several
+        // vehicle networks. Require a return route and replay actual capacity order.
+        int SuggestedStation(int target,Kind kind,int model){
+            var lot=tiles[target];
+            int route=sim.VehicleGroup(sim.Frontage(target));
+            if(route==0)return -1;
+            var plan=new Tile{kind=kind,design=model,level=1,connected=true,power=true,water=true,
+                group=lot.group,departmentCut=wallet.DepartmentCut(kind)};
+            plan.jobs=Catalog.JobCapacity(plan);
+            sim.SiteSupply(lot.group,out int power,out int water);
+            if(power<Catalog.PowerLoad(plan)||water<Catalog.WaterLoad(plan))return -1;
+            int radius=Catalog.Reach(plan,wallet.Outreach),best=-1,bestGain=0;
+            var supply=new int[Count];
+            for(int r=1;r<=radius;r++)
+            for(int z=-r;z<=r;z++)
+            for(int x=-r;x<=r;x++){
+                if(Max(Abs(x),Abs(z))!=r||x*x+z*z>radius*radius)continue;
+                var b=new Footprint(target%N+x,target/N+z,1,1);
+                if(CheckSite(b)!=null||sim.SiteGroup(b)!=lot.group)continue;
+                int front=sim.SiteFront(b);
+                if(sim.VehicleGroup(front)!=route||earth.grades.ContainsKey(b.Address))continue;
+                sim.ProjectCoverage(b.Address,plan,supply,wallet.Outreach,front);
+                int gain=supply[target]-lot.coverage[kind-Kind.Waste];
+                if(gain<=bestGain)continue;
+                bestGain=gain;best=b.Address;
+                if(gain>=Shortfall(lot,kind))return best;
+            }
+            return best;
+        }
+
         void CoverageCard(){
             float x=40,y=514;
             LotCard(R(x-18,y-16,472,remedyLot>=0?211:167));
@@ -210,7 +240,17 @@ namespace Haven
             var target=tiles[remedyLot];
             int need=Catalog.ServiceDemand(target,remedyKind);
             string covered=hasCoverage?$"{target.coverage[remedyKind-Kind.Waste]} → {coverageAtLot} / {need}":"Check this address";
-            Txt(R(x,y+150,290,31),Location(remedyLot)+"    ·    "+covered,15,Gold,true);
+            Txt(R(x,y+150,179,31),Location(remedyLot)+"  ·  "+covered,13,Gold,true);
+            if(Button(R(x+180,y+148,115,34),"Find site")){
+                int site=SuggestedStation(remedyLot,remedyKind,design[tool]);
+                if(site<0)Notify(sim.VehicleGroup(sim.Frontage(remedyLot))==0?
+                    "Restore vehicle access at "+Location(remedyLot):"No improving site with spare utilities in range");
+                else{
+                    preferredSize[tool]=Vector2Int.one;GoToLot(site,108);
+                    Notify("Suggested site "+Location(site)+"   ·   Check the staffed forecast before buying");
+                }
+                return;
+            }
             if(Button(R(x+301,y+148,138,34),"Compare fixes")){
                 int id=remedyLot;var kind=remedyKind;CompareResponse(id,kind);
             }

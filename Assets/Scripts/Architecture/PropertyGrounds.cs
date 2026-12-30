@@ -29,10 +29,10 @@ namespace Haven
             for(int i=0;i<8;i++)B(x,.48f+i*.21f,pad.yMax-.19f,pad.width,.139f,.081f,wood);
         }
 
-        void StreetGarden(WingPlan plan,float width,float depth,Color32 trim){
+        void StreetGarden(WingPlan plan,float width,float depth,Color32 trim,bool crafted){
             var entry=plan.Entrance(width,depth);
             float x=entry.center.x,z=entry.yMin,front=-depth*.5f;
-            float walk=Min(4.3f,entry.width*.7f)+.36f;
+            float walk=crafted?1.85f:Min(4.3f,entry.width*.7f)+.36f;
             if(z-front<2.65f)return;
             if(Fine&&walk>=2.8f){
                 B(x,.123f,z-.58f,walk,.125f,1.17f,Concrete);
@@ -90,7 +90,7 @@ namespace Haven
 
         // Look for a continuous, unoccupied rectangle behind the house.
         // Keep existing planted cells, parking aisles and custom paint intact.
-        void PropertyGrounds(Tile t,float width,float depth,CurveParcel p,Color32 stone,Color32 trim){
+        void PropertyGrounds(Tile t,float width,float depth,CurveParcel p,Color32 stone,Color32 trim,bool crafted){
             if(p==null||p.painted||!p.RectangleShape||Bay.World==1||!t.rules.Planned||
                t.mapped||Architecture.RegionalHome(t,Bay.World))return;
             bool depot=t.kind==Kind.Industry;
@@ -100,7 +100,7 @@ namespace Haven
             t.rules.SetHeight(ref generated,t.level);
             if(!generated.Same(plan))return;
             bool cottage=!depot&&plan.Tallest<=2&&AutomaticLowRise(t)&&!Catalog.Mixed(t);
-            if(cottage)StreetGarden(plan,width,depth,trim);
+            if(cottage)StreetGarden(plan,width,depth,trim,crafted);
             var patches=new SitePatches(plan.site,width,depth);
             while(patches.Next(SiteUse.Parking,out var pad)){
                 float x=pad.center.x,z=pad.center.y;

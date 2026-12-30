@@ -37,6 +37,15 @@ namespace Haven
             float wear=Min(5,t.distress/15)*.078f;
             if(t.style.wall==0)wall=Color32.Lerp(wall,C(0x837867),wear);
             if(t.style.trim==0)trim=Color32.Lerp(trim,C(0x665040),wear);
+            // Reserve the actual wall finish for the masonry. Trim, lintels
+            // and painted custom styles keep their own material channels.
+            if(automatic&&g.urbanSurfaces&&!preview&&!building&&Bay.World!=1&&!t.mapped&&
+               t.style.wall==0&&t.finish==0&&!t.district.historic){
+                if(family==0||family==3){
+                    wall=Color32.Lerp(wall,C(family==0?0x9d5641:0x69443a),.83f);
+                    wall.a=25;
+                }else wall.a=22;
+            }
             var cap=preview?PlanRoof(t.kind):building?Concrete:t.style.roof==RoofStyle.Garden?Hedge:
                 t.style.roof==RoofStyle.Gravel?C(0xb8ada0):t.style.roof==RoofStyle.Solar?C(0x485563):industrial?C(0x98a3a8):shape.detached||Bay.World==0&&floors<5&&Pick(681,3)==1?C(0xb86348):C(0x676e70);
             if(automatic&&t.style.roof==RoofStyle.Auto&&!preview&&!building){
@@ -48,7 +57,7 @@ namespace Haven
             if(lowRise)cap=Ballast(cap);
             var paving=shape.forecourt;
             for(int i=0;i<paving.Count;i+=3)
-                g.Tri(AtHeight(paving[i],.063f),AtHeight(paving[i+1],.063f),AtHeight(paving[i+2],.063f),preview?C(0x9ea99d):Paving);
+                g.Tri(AtHeight(paving[i],.063f),AtHeight(paving[i+1],.063f),AtHeight(paving[i+2],.063f),preview?C(0x626873):Paving);
             // Tag only finished, opaque flat roof faces on detailed blocks.
             if(g.urbanSurfaces&&!preview&&!building&&t.style.roof!=RoofStyle.Garden)cap.a=19;
             // A garage can pass underneath an upper wing. Draw that
@@ -134,9 +143,11 @@ namespace Haven
                     mesh.Quad(AtHeight(p,bottom),AtHeight(p,top),AtHeight(q,top),AtHeight(q,bottom),color);
                 }
                 if(preview){
-                    var rim=normal*.19f;
-                    g.Quad(AtHeight(e.a-rim,height),AtHeight(e.a+rim,height),
-                        AtHeight(e.b+rim,height),AtHeight(e.b-rim,height),C(0x243844));
+                    // Carry the outline through corners without drawing roof triangulation.
+                    var rim=normal*.21f;
+                    var start=e.a-direction*.16f;var end=e.b+direction*.16f;
+                    g.Quad(AtHeight(start-rim,height),AtHeight(start+rim,height),
+                        AtHeight(end+rim,height),AtHeight(end-rim,height),SurveyOutline);
                     continue;
                 }
                 if(building){
@@ -167,7 +178,7 @@ namespace Haven
                 if(e.front&&r0-l0>1.2f){
                     Strip(l0,r0,pitch-.33f,pitch,.03f,Lead);
                     Strip(l0,r0,pitch-.34f,pitch-.25f,.05f,Gold);
-                    if(flatBlock&&r0-l0>2.45f){
+                    if(!industrial&&r0-l0>2.45f){
                         float bearing=Atan2(-direction.y,direction.x)*Rad2Deg;
                         var mid=a+direction*((l0+r0)*.5f);
                         mesh.Box(AtHeight(mid+normal*.115f,pitch-.15f),V(r0-l0,.32f,.41f),Lead,bearing);
@@ -175,13 +186,30 @@ namespace Haven
                             mesh.Box(AtHeight(mid+normal*.326f,pitch-.237f),V(r0-l0,.052f,.019f),Gold,bearing);
                             mesh.Box(AtHeight(mid+normal*.115f,pitch-.324f),V(1.45f,.04f,.14f),Light,bearing);
                         }
+                        if(Fine){
+                            // Deep beam behind the lintel and downlights over the approach.
+                            mesh.Box(AtHeight(mid-normal*.41f,pitch-.103f),V(r0-l0,.19f,.91f),Concrete,bearing);
+                            int lamps=Max(1,FloorToInt((r0-l0)/3));
+                            for(int i=0;i<lamps;i++){
+                                var spot=a+direction*Lerp(l0,r0,(i+.5f)/lamps)-normal*.52f;
+                                mesh.Box(AtHeight(spot,pitch-.211f),V(.77f,.043f,.136f),Light,bearing);
+                            }
+                        }
                         // The survey reserves 25 cm outside either parking edge.
                         // Place columns in the solid wall or the side setback.
                         for(int side=-1;side<=1;side+=2){
                             float edge=side<0?l0:r0;
-                            var pier=a+direction*Clamp(edge+side*.18f,.235f,length-.235f);
-                            if(Abs(pier.x-shape.doorX)<1.35f||
-                                pier.x>shape.garageLeft+.025f&&pier.x<shape.garageRight-.025f)continue;
+                            var pier=a+direction*Clamp(edge+side*.18f,.183f,length-.183f);
+                            if(Abs(pier.x-shape.doorX)<1.35f)continue;
+                            if(pier.x>shape.garageLeft+.025f&&pier.x<shape.garageRight-.025f){
+                                // At an open corner the post must sit in the margin
+                                // of the surveyed bay, clear of the vehicle path.
+                                if(direction.x<.98f)continue;
+                                float limit=side<0?shape.garageLeft:shape.garageRight;
+                                float at=(limit-a.x)/direction.x;
+                                if(at<-.17f||at>length+.17f)continue;
+                                pier=a+direction*at;
+                            }
                             mesh.Box(AtHeight(pier,pitch*.5f),V(.302f,pitch,.319f),wall,bearing);
                             if(!Fine)continue;
                             mesh.Box(AtHeight(pier,.335f),V(.358f,.59f,.358f),Lead,bearing);
@@ -313,7 +341,7 @@ namespace Haven
                         float top=y+pitch*Min(stride,floors-f)-.48f;
                         float l=x-half,r=x+half;
                         bool display=boutique&&shop&&gate;
-                        if(display)mesh.survey?.Attempt("Display");
+                        if(display)mesh.survey?.Attempt("Display","shopfront");
                         if(display&&!Fine)mesh.survey?.Reject("Display","detail level");
                         if(Fine&&gate){
                             // The actual threshold and the bay midpoint often
@@ -439,7 +467,8 @@ namespace Haven
                                 if(Pick(4201+i+f*53,4)==0&&r-l>1){
                                     var trough=a+direction*x+normal*.31f;
                                     mesh.Box(AtHeight(trough,bottom+.02f),V(.83f,.29f,.3f),C(0x975737),angle);
-                                    mesh.Box(AtHeight(trough,bottom+.21f),V(.89f,.19f,.34f),Hedge,angle);
+                                    for(int k=-1;k<=1;k++)
+                                        MappedArt.Tuft(mesh,AtHeight(trough+direction*(k*.248f),bottom+.156f),.34f,(uint)Hash(seed,2108+i+f*53+k),true);
                                 }
                             }else Strip(l,r,bottom-.11f,bottom+.39f,.5f,trim);
                             Strip(l,r,bottom+.4f,bottom+.45f,.52f,Stone);
@@ -487,7 +516,7 @@ namespace Haven
                 }
             }
             if(preview){
-                Top(shape.doorX,.19f,shape.doorZ,1.55f,.52f,Gold);
+                Top(shape.doorX,.19f,shape.doorZ,1.55f,.52f,PlanEntry(t.kind));
                 float sx=(t.parcel.Width-2)/16,sz=(t.parcel.Depth-2)/16;
                 var grid=t.wings.site;
                 for(int row=0;row<16;row++)for(int col=0;col<16;col++){

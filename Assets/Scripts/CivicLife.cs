@@ -6,6 +6,7 @@ namespace Haven
 {
     [Serializable] public struct CityStory {
         public int day,location;
+        [NonSerialized] public int reviewKey;
         public string title,body;
     }
     [Serializable] public struct CivicLife {

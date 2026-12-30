@@ -29,8 +29,7 @@ namespace Haven
             guideInk=new Material(shader);
             pinInk=new Material(shader){renderQueue=3050};
             pinInk.SetFloat("_Through",1);
-            surveyInk=new Material(shader){renderQueue=3055};
-            surveyInk.SetFloat("_Through",.65f);
+            surveyInk=new Material(Resources.Load<Shader>("SurveyInk")){renderQueue=3055};
             guideRibbon=new Mesh {name="Planning guide"};
             guideRibbon.MarkDynamic();
             guideArt.Clear();
@@ -728,7 +727,8 @@ namespace Haven
         {
             if(hideUI || guideInk==null)return;
             int size=Clamp(RoundToInt(distance*.0115f),2,20);
-            if(Zoned((Kind)tool)&&!districtBrush&&!reviewingRow&&!Editing&&hover>=0&&panel==Panel.None){
+            if(Zoned((Kind)tool)&&!districtBrush&&!Editing&&panel==Panel.None){
+                if(showCodes||(HasBatch?streetStudy:view.zoneBuildings)||distance>680)return;
                 ShowSurvey();
                 if(guideRibbon.vertexCount>0)
                     Graphics.DrawMesh(guideRibbon,Matrix4x4.identity,surveyInk,0,cam,0,null,ShadowCastingMode.Off,false);

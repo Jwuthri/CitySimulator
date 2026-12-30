@@ -81,6 +81,7 @@ namespace Haven
                     var hand=Vector3.Lerp(start,new Vector3(.012f,1.21f,.447f),meet);
                     return GripPose(Vector3.Lerp(hand,new Vector3(.288f+.094f*Sin(time*9),pupil?1.38f:1.66f,.26f),wave),false);
                 }
+                case StreetActivity.LockingBike:return GripPose(new Vector3(.126f,.74f+.12f*a.PickupProgress,.445f));
                 case StreetActivity.Serving:return GripPose(new Vector3(.202f,1.01f,.305f));
                 case StreetActivity.TakingOrder:case StreetActivity.Clearing:return GripPose(new Vector3(.171f,1.103f,.277f),false);
                 case StreetActivity.Phone:return GripPose(new Vector3(.211f,1.19f,.369f),false);

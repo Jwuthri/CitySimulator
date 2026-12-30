@@ -90,17 +90,7 @@ namespace Haven
 
         static void Same(CitySim a,CitySim b,string stage)
         {
-            if(!a.Stats.Equals(b.Stats)){
-                var details="";
-                foreach(var field in typeof(CityStats).GetFields()){
-                    var x=field.GetValue(a.Stats);var y=field.GetValue(b.Stats);
-                    if(Equals(x,y))continue;
-                    if(x is Labor left&&y is Labor right)
-                        details+=$" Labor floor {left.floor}/{right.floor} {JsonUtility.ToJson(left)}/{JsonUtility.ToJson(right)}";
-                    else details+=$" {field.Name} {x}/{y}";
-                }
-                throw new InvalidOperationException("Commute check failed. "+stage+" changed the city totals"+details);
-            }
+            Check(a.Stats.Equals(b.Stats),stage+" changed the city totals");
             for(int i=0;i<a.Stats.Population;i++){
                 a.TryScheduled(i,out var p,out _);b.TryScheduled(i,out var q,out _);
                 Check(new CitizenRecord(p).Equals(new CitizenRecord(q))&&p.Travel==q.Travel&&p.Commute==q.Commute&&

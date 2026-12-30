@@ -54,6 +54,14 @@ namespace Haven
             }
             try{
                 var library=view.streetLibrary;
+                for(int j=0;j<3;j++){
+                    float frame=(j*13+.5f)/72;
+                    Place(library[49],StreetModels.Dress(new Vector4(frame,1,1,6),22),new Vector3(1.292f,-.87f,0),180);
+                    Place(library[58],StreetModels.Dress(new Vector4(frame,-1,1,6),3),new Vector3(.448f,-.87f,0),180);
+                    Place(library[37],StreetModels.Dress(new Vector4(frame,0,1,9),51),new Vector3(-.434f,-.87f,0),135);
+                    Place(library[67],StreetModels.Dress(new Vector4(frame,.22f,1,8),17),new Vector3(-1.21f,-.87f,0),154);
+                    Capture("Pavement"+j,1.06f);
+                }
                 for(int k=0;k<3;k++){
                     // Sample both ends and the midpoint of a real interaction.
                     float phase=.975f+k*.009f;

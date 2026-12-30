@@ -52,7 +52,9 @@ namespace Haven
                             g.Cylinder(V(x+k*.85f,y+rise+.44f,z),.46f,.066f,Ink,12);
                         }
                     }
-                    break;
+                    if(!Fine)break;
+                    fitted++;
+                    continue;
                 }
                 if(!Fine){
                     // Keep the silhouette of the large monitor or stair enclosure.

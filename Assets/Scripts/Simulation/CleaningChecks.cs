@@ -55,6 +55,15 @@ namespace Haven
             Check((Transit.CatchBall(0,1.4f)-Transit.CatchBall(3,1.4f)).sqrMagnitude<.00001f,"return catch");
             Check(Transit.CatchBall(1.2f,1.4f).y>1.3f,"flight");
             Check(Mathf.Abs(Transit.ParcelGrip(.984f).z-.49f)<.001f,"exchange at midpoint");
+            Check(Transit.BinApproach(0)==0&&Transit.BinApproach(.5f)==1&&Transit.BinApproach(1)==0,"bin round trip");
+            Check(Transit.BinRise(.23f)==0&&Transit.BinRise(.5f)==1&&Transit.BinRise(.9f)==0,"lift while docked");
+            Check(Transit.StopBoard(19,4)&&!Transit.StopBoard(19,12)&&Transit.StopBoard(19,28),"roadwork release");
+            Check(Transit.CanopyOpen(0,125)==0&&Transit.CanopyOpen(1,125)>.01f,"rain response");
+            float quality=1;int recovery=0;
+            for(int i=0;i<48;i++)quality=Transit.Budget(quality,.03f,ref recovery);
+            Check(quality>=.48f&&quality<.5f,"performance floor");
+            for(int i=0;i<130;i++)quality=Transit.Budget(quality,.01f,ref recovery);
+            Check(quality==1,"performance recovery");
             Debug.Log("Street cleaning checks passed. Depot availability, turns, flood, refresh, replay, daily balance and paired gestures.");
         }
     }

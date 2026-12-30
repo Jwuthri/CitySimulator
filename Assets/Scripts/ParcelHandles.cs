@@ -128,11 +128,11 @@ namespace Haven
             }
         }
         void OnApplicationFocus(bool focused){
-            if(!focused&&parcelDrag!=null)EndParcelDrag(true);
+            if(!focused&&zoneSliding)FinishZoneSlider(true);else if(!focused&&parcelDrag!=null)EndParcelDrag(true);
         }
 
         bool GripArea(float right,Vector2 pt)=>pt.x>14&&pt.x<right-14&&pt.y>93&&pt.y<H-94&&
-            !(walkShop&&R(22,100,295,145).Contains(pt));
+            (ZoneCompact?!DockBounds.Contains(pt):!(walkShop&&R(22,100,295,145).Contains(pt)));
         int GripHit(float right,out int index){
             index=rowIndex;
             if(!GripArea(right,mouseUI))return -1;
@@ -176,11 +176,14 @@ namespace Haven
             if(!ShowGrips||e.type!=EventType.MouseDown||e.button!=0)return;
             int edge=GripHit(right,out int i);if(edge<0)return;
             e.Use();
+            StartBoundary(i,edge,Pointer());
+        }
+        void StartBoundary(int i,int edge,Vector3 start){
             int j=AdjacentParcel(i,edge);
             if(j>=0&&!CanResize(j)){Notify("The adjacent lot is fixed");return;}
             if(i!=rowIndex){rowIndex=i;ReviewQuote();}
             ParcelGrip(i,edge,out var axis);
-            parcelDrag=new ParcelDrag{index=i,neighbor=j,edge=edge,axis=axis,start=Pointer(),previous=undoStreet,
+            parcelDrag=new ParcelDrag{index=i,neighbor=j,edge=edge,axis=axis,start=start,previous=undoStreet,
                 original=reviewSites[i],adjacent=j>=0?reviewSites[j]:null,plan=reviewTiles[i],other=j>=0?reviewTiles[j]:default};
             RememberStreet();
         }
@@ -211,6 +214,7 @@ namespace Haven
             }
             if(CanResize(rowIndex))for(int edge=0;edge<3;edge++)Draw(rowIndex,edge);
             if(hovered!=rowIndex&&hot>=0)Draw(hovered,hot);
+            if(ZoneCompact)return;
             int index=hot>=0?hovered:rowIndex;
             var p=reviewSites[index];
             string label=$"Lot {index+1}    {StreetWidth(p)} × {StreetDepth(p)} m   ·   {p.fit.area} m²";

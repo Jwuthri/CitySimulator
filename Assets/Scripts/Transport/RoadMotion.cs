@@ -4,7 +4,7 @@ using static UnityEngine.Mathf;
 
 namespace Haven
 {
-    internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction, Sign, Response }
+    internal enum TrafficHold : byte { None, Signal, Crossing, Queue, Junction, Sign, Response, Marshal }
 
     // Index every vehicle before movement so pool order never assigns priority.
     internal sealed class RoadMotion

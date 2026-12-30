@@ -18,6 +18,9 @@ namespace Haven
         }
         IEnumerator Capture()
         {
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-neighbourhoodQA")>=0){
+                yield return NeighbourhoodFlight();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-cleaningQA")>=0){
                 yield return CleaningFlight();yield break;
             }
@@ -40,6 +43,12 @@ namespace Haven
                 var img=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure13QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Azure13/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return AzureReviewFlight(Photo,dir);
+                Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-worksDeskQA")>=0){
                 dir=Path.GetFullPath(Path.Combine(dir,"../Azure11-12/"+Screen.width))+"/";
@@ -179,13 +188,18 @@ namespace Haven
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase18QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Phase18/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return CornerFlight(Photo,true);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase17QA")>=0){
                 dir=Path.GetFullPath(Path.Combine(dir,"../Phase17/"+Screen.width))+"/";
                 Directory.CreateDirectory(dir);
                 yield return CornerFlight(Photo);Application.Quit();yield break;
             }
             if(SixteenQA){
-                dir=Path.GetFullPath(Path.Combine(dir,(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-cornerReplay")>=0?"../Phase17/Replay/":"../Phase16/")+Screen.width))+"/";
+                dir=Path.GetFullPath(Path.Combine(dir,(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-openingReplay")>=0?"../Phase18/Replay/":System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-cornerReplay")>=0?"../Phase17/Replay/":"../Phase16/")+Screen.width))+"/";
                 Directory.CreateDirectory(dir);
                 yield return PhaseFourteenFlight(Photo,true);Application.Quit();yield break;
             }
@@ -277,6 +291,9 @@ namespace Haven
                 Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metroQA")>=0){
+                if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure13Metro")>=0){
+                    dir=Path.GetFullPath(Path.Combine(dir,"../Azure13/metro"))+"/";Directory.CreateDirectory(dir);
+                }
                 yield return MetroFlight(Photo);
                 Application.Quit();yield break;
             }
@@ -767,9 +784,9 @@ namespace Haven
             yield return Photo("Venues");
             PickTool(0);
             yield return Press(BarKey(ZoneMenu));
-            ok &= dockMenu==2;
+            ok &= ZoneCompact&&FollowRoad;
             yield return Photo("Zoning");
-            yield return Press(MenuCell(ZoneMenu,0));
+            yield return Press(DockX+122,DockY+190);
             ok &= tool==2 && dockMenu<0;
             yield return Press(BarKey(ServicesMenu));
             yield return Press(MenuCell(ServicesMenu,2));

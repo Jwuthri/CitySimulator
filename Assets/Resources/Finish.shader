@@ -13,6 +13,7 @@ SubShader {
     float4 _MainTex_TexelSize;
     float _PlumeCount;
     float4 _Plumes[6];
+    float _FogBase, _FogScale;
     float _Cinema, _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
     float z(float2 uv) { return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture,uv)); }
     float occ(float d,float a,float b,float rad)
@@ -74,7 +75,11 @@ SubShader {
             }
             ignition*=smoothstep(.08,.48,col.r-col.b);
         }
-        col*=1-(1-ignition)*min(.47,(ao*(.078+.036*natural)+micro*.104*natural)*_AO);
+        // Occlusion belongs to the surface beneath the aerial haze.
+        // Without transmission, distant trees leave dark outlines in the fog.
+        float air=max(0.,(d-_FogBase)*_FogScale);
+        half transmission=exp(-air*(.29+air*.47));
+        col*=1-transmission*(1-ignition)*min(.47,(ao*(.078+.036*natural)+micro*.104*natural)*_AO);
         // Depth-limited colour bleed and soft highlight diffusion at rest.
         UNITY_BRANCH if(_Cinema>.5 && natural>.01 && d<650){
             half3 bounce=0, halo=0;
@@ -115,7 +120,7 @@ SubShader {
                         tex2D(_MainTex,uv+float2(-px.x,px.y)).rgb)*.25;
             half3 source=tex2D(_MainTex,uv).rgb;
             half edge=dot(source-blur,half3(.25,.64,.11));
-            col+=natural*(clamp(edge,-.065h,.065h)*.32h+
+            col+=natural*(clamp(edge,-.065h,.065h)*.32h*transmission+
                           smoothstep(.69h,1.h,blur)*.018h);
         }
         half y=dot(col,half3(.25,.64,.11));

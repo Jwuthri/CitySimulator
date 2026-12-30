@@ -80,6 +80,7 @@ namespace Haven
             pigments.Apply(false,true);
             Shader.SetGlobalTexture("_BodyMasks",pigments);
         }
+        internal static IEnumerable<Kit> Installed=>library.Values;
         internal static bool Active=>library!=null&&Architecture.StreetKit;
         internal static Kit Find(string name)=>Active&&library.TryGetValue(name,out var kit)?kit:null;
         internal static void Load(){
@@ -272,11 +273,13 @@ namespace Haven
             return over<=0?x:Mathf.Sign(x)*(3+limit*over/(limit+over));
         }
         internal bool Prop(string key,Vector3 center,float angle,float width,float height,float depth){
+            string requested=key;
             if(streetDress!=null&&streetDress.props!="original@1"){
                 if(key=="prop/Bench")key=streetDress.Seat;
                 if(key=="prop/Light_Normal")key=streetDress.Lamp;
             }
             var part=CityKits.Find(key)?.Get("0");
+            survey?.Prop(requested,key,part!=null);
             if(part==null)return false;
             var bounds=part.bounds;
             float Ratio(float goal,float span)=>span<.0001f?1:Mathf.Max(.0001f,goal)/span;

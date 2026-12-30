@@ -4,7 +4,7 @@ using UnityEditor.AssetImporters;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
-[ScriptedImporter(19,"citymesh")]
+[ScriptedImporter(21,"citymesh")]
 public sealed class StreetMeshImport : ScriptedImporter
 {
     public override void OnImportAsset(AssetImportContext context){

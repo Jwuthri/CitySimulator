@@ -85,12 +85,12 @@ internal sealed class ResidentRig
             // Separate the hanging sleeve from the hip, apron or coat. Keep
             // the scanner and the bag on the original side of asymmetric poses.
             float wrist=scan switch{
-                37=>.117f, 39=>.115f, 42=>.098f, 49 or 67=>.119f, 59=>.115f,
+                37=>.117f, 39=>.115f, 42=>.098f, 49 or 67=>.119f, 58=>.123f, 59=>.115f,
                 51 or 83=>.135f, 79=>.13f, 81=>.14f, 82=>.106f, _=>style==4?.129f:.11f};
-            float pit=scan switch{39=>.088f,59=>.083f,81=>.103f,_=>.093f};
-            edge=Lerp(wrist,pit,InverseLerp(.525f,scan==81?.635f:.666f,p.y));
+            float pit=scan switch{39=>.088f,59=>.083f,81=>.103f,58=>.084f,_=>.093f};
+            edge=Lerp(wrist,pit,InverseLerp(.525f,scan==81||scan==67?.635f:scan==49?.714f:scan==58?.65f:.666f,p.y));
         }
-        if(p.y>(scan==39?.443f:scan==59?.367f:scan>=37?.39f:.398f) && p.y<.85f && Abs(p.x)>edge && !Pocket(side))return 2*side;
+        if(p.y>(scan==39?.443f:scan==59||scan==67||scan==51?.362f:scan>=37?.39f:.398f) && p.y<.85f && Abs(p.x)>edge && !Pocket(side))return 2*side;
         return side;
     }
     Vector4 Weights(Vector3 p,int region){
@@ -106,11 +106,16 @@ internal sealed class ResidentRig
         if(scan>=37&&y>.58f&&y<.786f&&!Pocket(side)){
             // Do not assign the same triangle to the moving elbow and the
             // stationary torso. Rejoin the two shells at the shoulder.
-            float w=SmoothStep(0,1,InverseLerp(.65f,.782f,y));
-            float shoulder=SmoothStep(0,1,InverseLerp(.071f,.117f,x));
+            // Stop the cut where the sleeve and torso become one surface.
+            // Above the armpit both sides must get identical weights, even
+            // on duplicate vertices across texture islands.
+            float join=scan switch{49=>.685f,58=>.665f,67=>.672f,37=>.675f,_=>.716f};
+            float w=SmoothStep(0,1,InverseLerp(.64f,join,y));
+            float shoulder=SmoothStep(0,1,InverseLerp(.074f,.121f,x));
+            if(y>=join)return new Vector4(2,b+1,shoulder,0);
             if(Abs(region)!=2)return new Vector4(2,b+1,shoulder*w,0);
-            if(y>.65f)return new Vector4(2,b+1,Lerp(1,shoulder,w),0);
-            return Blend(b+2,b+1,.615f,.035f);
+            if(y>.64f)return new Vector4(2,b+1,Lerp(1,shoulder,w),0);
+            return Blend(b+2,b+1,.6125f,.0275f);
         }
         if(y>.62f && y<.836f && !Pocket(side)){
             // A continuous shoulder envelope over the unsplit upper sleeve.
@@ -206,16 +211,20 @@ internal sealed class ResidentRig
                 if(mid.y<.355f||mid.y>.78f||Abs(mid.x)<.056f)continue;
                 float side=Sign(mid.x);
                 bool sleeve=Arm(weights[a])+Arm(weights[b])>1;
-                // Keep a single centre in each shell. Per-edge centres
-                // separate under rotation and leave cracks between faces.
+                // Close each side against its own centreline. Follow both
+                // ends of the edge so a flexing wrist cannot stretch to the elbow.
                 float x=sleeve?(scan==39||scan==59?.117f:armWidth[style]):.085f;
-                var plug=new Vector3(side*x,sleeve?.638f:.594f,0)*h;
-                var w=Weights(plug,(int)side*(sleeve?2:1));
-                int k=v.Count;
-                v.Add(plug);uv.Add(uv[a]);tan.Add(tan[a]);
-                n.Add((n[a]+n[b]).normalized);weights.Add(w);
-                faces.Add(b);faces.Add(a);faces.Add(k);
-                faces.Add(a);faces.Add(b);faces.Add(k);
+                int Lining(int i){
+                    int idx=v.Count;
+                    v.Add(new Vector3(side*x*h,v[i].y,0));
+                    uv.Add(uv[i]);tan.Add(tan[i]);n.Add(n[i]);weights.Add(weights[i]);
+                    return idx;
+                }
+                int innerA=Lining(a),innerB=Lining(b);
+                faces.Add(b);faces.Add(a);faces.Add(innerA);
+                faces.Add(b);faces.Add(innerA);faces.Add(innerB);
+                faces.Add(a);faces.Add(b);faces.Add(innerA);
+                faces.Add(innerA);faces.Add(b);faces.Add(innerB);
             }
         }
         var next=new Dictionary<int,List<int>>();

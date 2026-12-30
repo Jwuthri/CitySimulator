@@ -248,6 +248,7 @@ namespace Haven
                 if(a.Id!=0 && (a.Kind==StreetKind.Driver || a.Kind==StreetKind.Walker))
                     visibleLastFrame[a.Id]=(a.Kind,a.Position);
             }
+            PreparePedestrians();
             Street.Count=0;Street.Traffic=null;
         }
 
@@ -443,7 +444,7 @@ namespace Haven
                     float stop=driveCost[pickup]/total;
                     bool empty=minute<fare.Pickup;
                     float begin=empty?fare.Dispatched:fare.Pickup;
-                    float end=empty?Max(begin+.01f,fare.Pickup-.12f):fare.Arrival;
+                    float end=empty?Max(begin+.01f,fare.Pickup-.12f):Max(begin+.01f,fare.Arrival-.12f);
                     float fraction=InverseLerp(begin,end,minute);
                     float a=empty?0:stop,b=empty?stop:1;
                     d=length*Lerp(a,b,fraction);
@@ -539,13 +540,15 @@ namespace Haven
                     actor.FamilyOffset();
                 }
                 if(tap>0){actor.Activity=StreetActivity.Validate;actor.PickupProgress=tap;}
-                if(actor.TaxiEmpty&&actor.Speed<.01f&&minute>=fare.Pickup-.12f&&minute<fare.Pickup)
+                float curbTime=actor.TaxiEmpty?fare.Pickup:fare.Arrival;
+                if(actor.Taxi&&fare.Number>0&&actor.Speed<.01f&&minute>=curbTime-.12f&&minute<curbTime)
                 {
-                    float wait=minute-fare.Pickup+.12f;
+                    float wait=actor.TaxiEmpty?minute-curbTime+.12f:curbTime-minute;
                     bool luggage=Geo.Hash((uint)c.Id)%5==0;
                     actor.Boot=luggage&&wait<.053f;
                     actor.RearDoor=!actor.Boot;
                     float pickupPhase=actor.Boot?wait/.053f:luggage?(wait-.053f)/.067f:wait/.12f;
+                    actor.PickupProgress=actor.TaxiEmpty?pickupPhase:1-pickupPhase;
                     float side=Bay.World is 4 or 8 or 9?-1:1;
                     actor.DoorFraction=side*SmoothStep(0,1,Min(pickupPhase,1-pickupPhase)*4);
                 }
@@ -832,7 +835,7 @@ namespace Haven
             int key=a.Taxi?a.TaxiNumber+91321:a.Id;
             int look=a.Taxi||a.Id<=0?(int)(Geo.Hash((uint)key)%6):Clamp(a.Style,0,7);
             Place(look,key,driver,fit,Clamp(a.Steering,-.21f,.21f));
-            if(a.Taxi&&!a.TaxiEmpty&&a.Id>0)Place(Clamp(a.Style,0,7),a.Id,-driver,fit,0);
+            if(a.Taxi&&!a.TaxiEmpty&&a.DoorFraction==0&&a.Id>0)Place(Clamp(a.Style,0,7),a.Id,-driver,fit,0);
             else if(a.Activity==StreetActivity.Escort&&a.Load==2&&a.Partner>0)
                 Place(6,a.Partner,-driver,fit*.89f,0);
         }
@@ -876,6 +879,9 @@ namespace Haven
             if(platform && a.Network!=Cutaway)return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.
+            if(walk&&!platform&&!priority&&sq<44*44&&occupancy>0){
+                PassingSpace(ref a);pos=a.Position;
+            }
             if(a.Kind!=StreetKind.Parked && Blocked(pos,!walk,entering))return;
             int model=a.Model;
             // Match the baked length of two steps to the size of the figure.
@@ -1003,6 +1009,8 @@ namespace Haven
                 // Send the pose through the instanced rig on the CPU fallback too.
                 if(!platform)model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
             }
+            if(walk&&!platform&&!a.Bicycle&&detailSq<44*44&&sq<48*48)
+                PavementPose(a,cycle,ref motion);
             if(a.Outing&&a.Activity==StreetActivity.None&&!a.GardenStop&&walk&&sq<84*84&&(!a.Shopping||a.Returning)){
                 int frame=cycle;
                 Vector3 grip=m.MultiplyPoint3x4(streetLibrary.Grip(a.Style,frame,a.Id));
@@ -1087,6 +1095,7 @@ namespace Haven
             }
             if(a.Outing&&a.Activity==StreetActivity.None&&walk&&!a.Shopping&&!a.GardenStop&&!a.Bicycle&&a.Style!=6&&a.Id>0&&HashDog(a.Id))
                 a.Activity=StreetActivity.WalkingDog;
+            if(a.Taxi&&!walk)TaxiAtKerb(a,sq);
             if(walk||a.Collecting||a.Special==3)StreetProps(a,m,cycle,sq);
             Street.Add(a);
             if(LocalTraffic&&a.Urgent)lights.Beacon(a);
@@ -1108,6 +1117,7 @@ namespace Haven
             // Expand only at street scale. Filter over many frames and adjust
             // in steps so one slow upload cannot evict an entire crowd.
             frameCost=Lerp(frameCost,Min(.05f,Time.unscaledDeltaTime),.045f);
+            LocalConditions(target);
             bool close=LocalTraffic&&(target-eye).sqrMagnitude<305*305;
             int desired=close?BaseCapacity+RoundToInt((Capacity-BaseCapacity)*InverseLerp(.032f,.018f,frameCost)):BaseCapacity;
             bool resize=Abs(desired-budget)>=48||desired==BaseCapacity&&budget!=BaseCapacity;
@@ -1163,6 +1173,7 @@ namespace Haven
                 Shader.SetGlobalVectorArray(glowPositions,shopLights);
                 Shader.SetGlobalVectorArray(glowNormals,shopNormals);
             }
+            PublishBrushes();
             ShowProps(camera);
             SubmitActors(camera);
             DrawMetroRiders(camera);
@@ -1250,6 +1261,9 @@ namespace Haven
         public void Dispose()
         {
             Shader.SetGlobalInteger(glowCount,0);
+            Shader.SetGlobalInteger(sweepCount,0);
+            Shader.SetGlobalVector(roomArea,Vector4.zero);
+            if(roomMap)UnityEngine.Object.Destroy(roomMap);
             actorDispatch?.Dispose();
             if(sidewalkMesh)UnityEngine.Object.Destroy(sidewalkMesh);
             if(shopMotion)UnityEngine.Object.Destroy(shopMotion);

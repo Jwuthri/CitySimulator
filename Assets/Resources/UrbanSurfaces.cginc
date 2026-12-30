@@ -264,6 +264,51 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
 }
 
 sampler2D _RoadWearMap;
+Texture2D<float4> _RoomAtlas;
+float4 _RoomArea,_StreetAir,_SweepPose;
+int _SweepCount;
+half4 localRoom(float owner){
+    float id=floor(owner+.5)-1;
+    float2 at=float2(fmod(id,_Lots),floor(id/_Lots))-_RoomArea.xy;
+    float2 uv=(at+.5)*_RoomArea.w;
+    half4 data=_RoomAtlas.Load(int3(clamp(at,0,max(0,_RoomArea.z-1)),0));
+    data.r=round(data.r*255);
+    return all(uv>0)&&all(uv<1)?data:0;
+}
+// Separate the activity plane from the existing furnishings. Keep silhouette
+// and light coverage together so curtains occlude people behind the glass.
+half4 roomLife(half3 color,half glow,float3 p,half3 n,float owner,float2 uv,half glass){
+    float3 look=_WorldSpaceCameraPos.xyz-p;
+    float d2=dot(look,look);
+    half4 usage=localRoom(owner);
+    float use=usage.r==7?(p.y<3.55?3:1):usage.r;
+    half nearWeight=saturate(1-d2*.00008/max(.2,_StreetAir.y));
+    half mask=glass*nearWeight*step(.5,use)*step(use,7)*step(_DataLayer+_TransitPlan+_HousingView,.01);
+    half active=usage.a*saturate(usage.g*2);
+    float seed=frac(owner*.347+floor(p.y/3.15)*.619);
+    float2 q=uv-float2(dot(look.xz,float2(-n.z,n.x)),look.y)*.164/max(.5,dot(look,n));
+    half edge=min(uv.x,1-uv.x);
+    half cover=mask*saturate(11*min(edge,min(uv.y,1-uv.y))-.41);
+    half home=use==1||use==4?1:0;
+    half curtain=home*(1-smoothstep(.06,.13,edge-.12*seed-.13*(1-active)));
+    half2 panel=abs(q-half2(.54,.51));
+    half screen=1-smoothstep(.10,.14,max(panel.x*.59,panel.y));
+    half desk=1-smoothstep(.016,.033,abs(q.y-.349));
+    half office=use==2||use==5?1:0;
+    half stock=step(.56,frac(q.y*4))*step(.21,frac(q.x*10))*(1-office-home);
+    color=lerp(color,half3(.37,.22,.126),stock*cover*.38);
+    color*=1-office*cover*.71*max(screen,desk);
+    half cut=frac(floor(_StreetAir.x*.31+seed)*.643);
+    color+=lerp(half3(.032,.122,.25),half3(.184,.116,.065),cut)*screen*active*cover*(office+home*_Night*step(.38,seed));
+    float2 body=q-float2(.5+.67*sin(_StreetAir.x*.331+seed*69),.613+.012*sin(_StreetAir.x*7.2));
+    half head=1-smoothstep(.003,.006,dot(body,body));
+    half bust=(1-smoothstep(.1,.136,abs(body.x)))*(1-smoothstep(-.11,-.065,body.y))*smoothstep(-.56,-.33,body.y);
+    half figure=saturate(head+bust)*active*cover*step(seed,.13+.62*usage.g)*saturate(1-d2*.00025);
+    color=lerp(color*(1-.64*figure),half3(.33,.28,.247)*(1-.81*_Night),curtain*cover*.76);
+    glow*=saturate(1-.86*figure-.74*curtain*cover-.52*office*desk*cover);
+    glow*=1-mask*home*(1-active);
+    return half4(color,glow);
+}
 float _SweepSeconds;
 // Relief in wall space keeps the material scale independent of lot size.
 // Sample the same grain on either side of a shallow ridge. Fade before
@@ -306,6 +351,14 @@ half3 facadePatina(half3 color,float3 p,half3 n,float owner){
     UNITY_BRANCH if(owner>.5 && nearFade>0 && abs(n.y)<.25 && _DataLayer<.5){
         float id=floor(owner+.5)-1;
         half age=tex2D(_RoadWearMap,(float2(fmod(id,_Lots),floor(id/_Lots))+.5)/_Lots).g;
+        UNITY_BRANCH if(dot(ray,ray)<11500){
+            half4 street=localRoom(owner);
+            if(street.r>.5){
+                half proximity=1-smoothstep(4356.,11500.,dot(ray,ray));
+                age=saturate(age+(0.49-street.b)*.33*proximity);
+                if(street.r==5)color*=1-.12*proximity*(1-smoothstep(.12,2.3,p.y));
+            }
+        }
         float2 uv=float2(dot(p.xz,float2(-n.z,n.x)),p.y);
         half streak=tex2D(_Aggregate,uv*float2(.34,.048)).g;
         half splash=(1-smoothstep(.03,1.9,p.y))*(.22+_CityWeather.z*.26);
@@ -348,6 +401,18 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
             // Timetable shares the wear lookup. A clock jump needs no texture upload.
             float sweptAt=dot(round(pavement.ba*255.),float2(1.,256.));
             half dirt=pavement.g*2.55*(sweptAt>0 && _SweepSeconds>=sweptAt ? .125 : 1.);
+            // Counter-rotating brushes sweep a 2.2 m swath. Gradually
+            // rejoin the daily section value beyond the visible vehicle.
+            half trail=0;
+            UNITY_BRANCH if(_SweepCount>0 && d2<6724){
+                float2 delta=p.xz-_SweepPose.xy;
+                float2 f=_SweepPose.zw;
+                float behind=-dot(delta,f);
+                float edge=abs(dot(delta,float2(-f.y,f.x)));
+                trail=(1-smoothstep(.93,1.12,edge))*(1-smoothstep(12.,18.,behind))*smoothstep(-.15,.12,behind);
+                dirt=lerp(dirt,pavement.g*.31875,trail);
+                color*=1-.085*trail;
+            }
             if(dirt>.04 && d2<6400){
                 float2 q=p.xz*2.06;
                 float seed=frac(dot(floor(q),float2(.3167,.8171)));
@@ -360,11 +425,37 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
             half grit=tex2D(_Aggregate,p.xz*.42).g;
             half seam=smoothstep(.42,.49,abs(frac(dot(p.xz,float2(.14,.27))+grit*.21)-.5));
             color*=lerp(1.05-.14*seam,.74+grit*.68-.37*seam,wear*fade);
+            // Repaired rectangles with a fine bitumen rim. Reuse road grain.
+            UNITY_BRANCH if(wear>.27 && d2<3600){
+                float2 cell=p.xz*float2(.38,.231);
+                float key=frac(dot(floor(cell),float2(.631,.279)));
+                float2 offset=abs(frac(cell)-.5);
+                half patch=max(offset.x,offset.y*1.27)+grit*.087;
+                half weight=smoothstep(.27,.89,wear)*step(.83,key)*(1-smoothstep(1444.,3600.,d2));
+                color*=1-weight*(.24*(1-smoothstep(.278,.303,patch))+.23*(1-smoothstep(.007,.022,abs(patch-.28))));
+            }
+        }
+        // Wind deposits leaves in loose pockets, thinning toward the road.
+        UNITY_BRANCH if(_Foliage.x>.14 && d2<1764 && id>=1.5){
+            float2 uv=p.xz*2.24;
+            float seed=frac(dot(floor(uv),float2(.5777,.31731)));
+            float bank=frac(dot(floor(p.xz*.34),float2(.2761,.5711)));
+            float2 q=frac(uv)-.22-.55*frac(seed*float2(31.03,49.37));
+            q.x+=q.y*(seed-.5)*2.8;
+            half blade=1-smoothstep(.007,.019,dot(q*q,float2(1,3.6)));
+            half drift=step(1-.38*_Foliage.x*bank,seed)*blade*(1-smoothstep(400.,1764.,d2));
+            color=lerp(color,half3(.46,.183,.044)*(.46+bank)*(1-.84*_Night),drift);
         }
         UNITY_BRANCH if(_CityWeather.z>.01){
             half wet=_CityWeather.z*fade*(1-.78*_Season.z);
             half pattern=tex2D(_Aggregate,p.xz*.095).g;
-            half pool=smoothstep(.23,.37,pattern)*smoothstep(.44,1.,wet);
+            // Puddles retreat to low spots as the existing ground wetness
+            // dries. The visible edge moves without scrolling the pavement.
+            half pool=smoothstep(.61-.33*wet,.73-.33*wet,pattern)*smoothstep(.21,.92,wet);
+            if(id>=1.5 && d2<2116){
+                float2 hollow=frac(p.xz/6.)*6.-3.;
+                pool=max(pool,(1-smoothstep(.23,1.28,dot(hollow,hollow)+.37*pattern))*wet);
+            }
             // A single expanding rain ring per cell. No particle emitters or extra passes.
             UNITY_BRANCH if(_Season.z<.25 && _CityWeather.x>.08 && _CityWeather.w>.5 && d2<900 && pool>.025){
                 float2 cell=p.xz*2.6;

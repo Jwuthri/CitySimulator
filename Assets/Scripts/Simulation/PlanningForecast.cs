@@ -66,6 +66,8 @@ namespace Haven
             return CheckPermit(plan,0,district,demand,openings);
         }
 
+        internal int SiteCustomers(int group)=>group<=0?0:networks[group].Population;
+
         internal void SiteSupply(int group,out int power,out int water){
             var district=networks[group];
             power=district.Generation-district.PowerLoad;

@@ -69,3 +69,25 @@ The flight writes `AzureSweep.png` and `ParisSweep.png` beside the log. Check fo
 All editable cities share street comparisons, renewal and activity tools, walking tours, optional local styles and passenger-car paint variations. The compact HUD keeps its small-screen switch for two addresses. The original city layouts, regional houses, hand-designed plans, protected buildings and mapped structures keep their own architecture. Original Paris retains its custom frontage rules. New eligible construction uses the current models where it fits. Live Paris retains its separate viewing controls and transport feeds.
 
 The Mac checks use the single player. Run `./Tools/mac.sh renewal` for the playtest and `./Tools/mac.sh renewal -cityRollout` for the city selection checks. Use `./Tools/mac.sh survey -otherStreets` to check generated terrain and the Paris architecture boundaries.
+
+## Neighbourhood life at street level
+
+In an editable city, follow a resident to a park or watch a taxi stop at the kerb. Park companions need an existing relationship and overlapping visits. Only a subset of fares carry luggage. Cyclists leave bikes at eligible workplaces or schools during their scheduled stay. During rain, watch for umbrellas and walkers stepping around puddles. Passing offsets affect the visible pose and preserve the crossing reservation. Street repairs and police at crashes can hold approaching local drivers. They do not recalculate routes across the city.
+
+At dusk, compare an occupied apartment with a workplace after closing. Window scenes use a moving 24 × 24 grid of parcel roots. Each home samples up to eight scheduled residents. Workplaces use staffing and shutter times. Lighting depends on power. The silhouettes and furnishings are visual representations of activity. The renderer refreshes up to 32 eligible addresses per frame, falling to 12 under load. At high altitude it skips this work. The nearest sweeper within 82 metres shows the fresh brush track. The cleaning timetable remains authoritative for each road.
+
+The same street simulation runs in Port Azure, Eastbank and the editable city maps. Live Paris uses its own viewing clock and estimated activity. Neither the window pass nor the street behaviours replace mapped architecture, stations, service lines or live transit data.
+
+### Checking the player
+
+Run the following commands from the project root after a successful build.
+
+```sh
+./Tools/mac.sh motion
+mkdir -p Build/Neighbourhood
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Neighbourhood/areas.log" -havenQA -neighbourhoodQA
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Neighbourhood/Azure.log" -havenQA -havenStreetLoad
+./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Neighbourhood/Eastbank.log" -havenDense -havenStreetLoad
+```
+
+Inspect the day and dusk screenshots for missing ground, facades, or broken materials in both Paris views as well as Port Azure and Eastbank. The neighbourhood check tests for schedule samples and magenta error pixels. It cannot detect all incorrect materials. The load checks measure a moving camera, then stationary High and Cinematic views, and test picking a driver and a pedestrian.

@@ -146,7 +146,7 @@ namespace Haven
             var r=Vector3.Lerp((a+b)*.5f,(c+e)*.5f,inset)+Vector3.up*rise;
             var s=Vector3.Lerp((c+e)*.5f,(a+b)*.5f,inset)+Vector3.up*rise;
             var surface=tile;
-            if(g.urbanSurfaces)surface.a=12;
+            if(g.urbanSurfaces&&surface.a!=23)surface.a=12;
             var shade=Shade(surface,.76f);
             g.Quad(a,r,s,e,shade,surface,surface,shade);
             g.Quad(b,c,s,r,shade,shade,surface,surface);

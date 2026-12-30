@@ -42,7 +42,7 @@ namespace Haven
             if(history.Count>priorEdits)UndoEdit();
             Test(tiles[streetTile].design==0 && wallet.Money==balance,"undo arterial");
             design[1]=0;
-            PickTool(2);yield return Press(ShelfX+425,ShelfY+75);
+            PickTool(2);yield return Press(DockX+488,DockY-33);yield return Press(ShelfX+425,ShelfY+75);
             Test(design[2]==6,"high-rise selection");
             yield return Photo("HomePalette");
             yield return Press(ShelfX+240,ShelfY+168);

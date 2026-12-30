@@ -100,6 +100,8 @@ namespace Haven
             yield return Press(r.x+41,r.y-22);
             Check(tool==1&&editLanes,"edit lanes");
             yield return Press(BarKey(ZoneMenu));
+            Check(ZoneCompact&&FollowRoad,"open zoning directly");
+            yield return Press(BarKey(ZoneMenu));
             yield return photo("ZoneLinks");
             r=MenuCell(ZoneMenu,0);
             yield return Press(r.x+46,r.y-24);

@@ -39,8 +39,11 @@ namespace Haven
             var p=pendingParcel;
             pendingParcel=null;
             if(paintingRow){
-                if(confirm){reviewTiles[rowIndex]=t;drawnSites.Add(selected);}
-                paintingRow=false;PickTool((int)t.kind);paintLots=reviewFill;rowLots=!reviewFill;followRoad=reviewFollow;
+                if(confirm){RememberStreet();reviewTiles[rowIndex]=t;drawnSites.Add(selected);}
+                bool compact=dockBrush>=0;
+                paintingRow=false;PickTool(compact?beforeBrush.kind:(int)t.kind);
+                if(compact){rowLots=beforeBrush.row;followRoad=beforeBrush.follow;paintLots=beforeBrush.fill;freeShape=beforeBrush.draw;}
+                else{paintLots=reviewFill;rowLots=!reviewFill;followRoad=reviewFollow;zoneAdvanced=true;}
                 (goal,goalAngle,goalTilt,goalDistance)=prePaintView;
                 reviewingRow=true;ReviewQuote();return;
             }
@@ -93,13 +96,14 @@ namespace Haven
                 planRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
-        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null,IList<Tile> models=null,bool buildings=false){
+        internal void ShowPlan(Footprint box,Tile t,Material ink,bool editing=false,List<int> row=null,List<Curves.Front> front=null,int through=-1,FrontageStudy study=null,IList<CurveParcel> parcels=null,bool clearing=false,List<Footprint> plots=null,IList<Tile> models=null,bool buildings=false,HashSet<int> outlines=null){
             EnsurePlan();
             ClearSurveyPlants();
             if(botanicalPreview)botanicalPreview.enabled=false;
             bool live=(models==null?zoneBuildings:buildings)&&Zoned(t.kind)&&!editing&&!clearing&&study==null;
             buildings|=live;
-            bool useInk=!buildings&&(plots!=null||parcels!=null||t.wings.Custom||front!=null||study!=null);
+            bool paper=!buildings&&!editing&&!clearing&&Zoned(t.kind);
+            bool useInk=!buildings&&(paper||plots!=null||parcels!=null||t.wings.Custom||front!=null||study!=null);
             planRenderer.shadowCastingMode=live?UnityEngine.Rendering.ShadowCastingMode.On:UnityEngine.Rendering.ShadowCastingMode.Off;
             var finish=live&&urbanSurfaces&&!pilotOnly?urbanSurfaces:material;
             planRenderer.sharedMaterial=useInk?ink:finish;
@@ -114,6 +118,9 @@ namespace Haven
                 var plan=models!=null?models[proposalIndex++]:clearing?map[id]:t.parcel.Active?t:p.DistrictModel(map,t);
                 g.origin=p.fit.Center+Vector3.up*(live?.035f:.23f);g.yaw=p.fit.yaw;
                 var lot=new Lot(g,StyleSeed(id%N,id/N),Architecture.ModelLevel(plan),plan.design,plan.income);
+                if(outlines?.Contains(id)==true){
+                    lot.ParcelGround(p,plan,true);continue;
+                }
                 if(buildings){
                     plan.level=1;plan.build=0;
                     lot.ParcelGround(p,plan);lot.ParcelBuilding(plan,p.fit.Width,p.fit.Depth,p);continue;
@@ -147,16 +154,19 @@ namespace Haven
                 int id=box.Address,seed=StyleSeed(id%N,id/N);
                 int yaw=LotFacing(id,box.SizeTile(t,id));
                 g.origin=box.Center+Vector3.up*(live?.035f:.18f);g.yaw=yaw;
+                if(outlines?.Contains(id)==true){
+                    g.Box(Vector3.zero,new Vector3(box.Width*16-.4f,.09f,box.Depth*16-.4f),Geo.C(0x486e61));continue;
+                }
                 if(buildings){
                     var opening=box.SizeTile(t,id);opening.level=1;opening.build=0;
                     Architecture.Draw(g,opening,seed,map);
                 }
-                else if(!t.wings.Custom)Architecture.Draw(g,t,seed,map);
+                else if(!t.wings.Custom&&!paper)Architecture.Draw(g,t,seed,map);
                 else if(t.parcel.Active)new Lot(g,seed,1).Plan(t.wings,t.parcel.Width,t.parcel.Depth,editing);
-                else new Lot(g,seed,1).Plan(t.wings,yaw%180==0?box.Width*16:box.Depth*16,
+                else new Lot(g,seed,1).Plan(WingPlan.From(t),yaw%180==0?box.Width*16:box.Depth*16,
                     yaw%180==0?box.Depth*16:box.Width*16,editing,kind:t.kind);
             }
-            if(!buildings&&(front!=null||plots!=null)){
+            if(!buildings&&!paper&&(front!=null||plots!=null)){
                 g.origin=Vector3.zero;g.yaw=0;
                 for(int i=0;i<row.Count;i++){
                     int address=row[i];
@@ -195,7 +205,14 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
+        // The plan is drawn over the map in unlit ink. Keep the surface dark,
+        // and use a small frontage tab for the use of each lot in a mixed batch.
+        static readonly Color32 SurveyLot=C(0x34383e,229),SurveyOutline=C(0x0d1523);
         static Color32 PlanRoof(Kind kind)=>kind switch{
+            Kind.Homes=>C(0x698bc2),Kind.Shops=>C(0x5684b4),
+            Kind.Offices=>C(0x828ec7),Kind.Industry=>C(0x758aa2),_=>C(0xfffcf1)
+        };
+        static Color32 PlanEntry(Kind kind)=>kind switch{
             Kind.Homes=>C(0x65bc9c),Kind.Shops=>C(0x639dda),
             Kind.Offices=>C(0xc2adff),Kind.Industry=>C(0xf6be70),_=>C(0xfffcf1)
         };
@@ -203,10 +220,10 @@ namespace Haven
             bool survey=!editing&&Grid.Zoned(kind);
             var grid=SiteGrid.Start(plan,width,depth);
             if(!irregular){
-                Top(0,0,0,width-.10f,depth-.10f,C(0x7af0c8));
-                Top(0,.025f,0,width-.64f,depth-.64f,C(0x25554e));
+                Top(0,0,0,width-.10f,depth-.10f,survey?SurveyLot:C(0x7af0c8));
+                if(!survey)Top(0,.025f,0,width-.64f,depth-.64f,C(0x25554e));
             }
-            if(parcel?.painted!=true)Top(0,.05f,0,width-1,depth-1,survey?C(0x406357,208):C(0x98bd78));
+            if(!survey&&parcel?.painted!=true)Top(0,.05f,0,width-1,depth-1,C(0x98bd78));
             var areas=new SitePatches(grid,width,depth);
             while(areas.Next(SiteUse.Parking,out var park))MotorCourt(park,grid.parkingAngle);
             areas=new SitePatches(grid,width,depth);
@@ -221,15 +238,15 @@ namespace Haven
                 areas=new SitePatches(grid,width,depth);
                 float border=pass==0?(survey?.63f:.36f):0;
                 while(areas.Next(SiteUse.Building,out var r))
-                    Top(r.center.x,.11f+pass*.03f,r.center.y,r.width+border,r.height+border,pass==0?C(0x243844):survey?PlanRoof(kind):C(0xfffcf1));
+                    Top(r.center.x,.11f+pass*.03f,r.center.y,r.width+border,r.height+border,pass==0?(survey?SurveyOutline:C(0x243844)):survey?PlanRoof(kind):C(0xfffcf1));
             }
             var door=plan.Entrance(width,depth);
-            Top(door.center.x,.17f,door.yMin,Mathf.Min(4,door.width*.7f),.68f,survey?Gold:C(0x13756a));
+            Top(door.center.x,.17f,door.yMin,Mathf.Min(4,door.width*.7f),.68f,survey?PlanEntry(kind):C(0x13756a));
             float dx=(width-2)/16,dz=(depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 if(parcel?.painted==true){
                     if(!parcel.Editable(x,z))continue;
-                    if(grid[x,z]==SiteUse.Grass)Top((x-7.5f)*dx,.05f,(z-7.5f)*dz,dx,dz,survey?C(0x406357):C(0x98bd78));
+                    if(grid[x,z]==SiteUse.Grass)Top((x-7.5f)*dx,.05f,(z-7.5f)*dz,dx,dz,survey?C(0x363b42):C(0x98bd78));
                 }
                 bool shrub=grid.At(x,z)==PlantChoice.Shrub;
                 bool garden=grid.At(x,z)==PlantChoice.Auto&&irregular&&GardenTree(plan,seed,x,z,dx,dz);

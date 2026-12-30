@@ -85,7 +85,10 @@ namespace Haven
             }
             if(t.level==0){
                 if(conversion||t.rules.bands!=ZoneDemand.Bands(old))t.income=0;
-                if(!t.wings.Custom)t.wings=t.rules.Layout(t.rules.minFloors,t.design);
+                if(t.rules.building!=old.rules.building){
+                    ParcelBook.For(tiles).sites.TryGetValue(revisionId,out var boundary);
+                    t=ResizePlate(t,boundary);
+                }else if(!t.wings.Custom)t.wings=t.rules.Layout(t.rules.minFloors,t.design);
                 if(conversion||!old.rules.Planned||old.rules.minFloors!=t.rules.minFloors)
                     FitFloors(ref t,t.rules.minFloors);
                 else if(t.rules.maxFloors<t.wings.Tallest)FitFloors(ref t,t.rules.maxFloors);
@@ -206,6 +209,7 @@ namespace Haven
                     comparison=$"At purchase · {order.expected[index]}   →   Revised · {state}";break;
                 }
                 if(Catalog.Business(t.kind))comparison=$"City {sim.Stats.Demand.For(t)}%   ·   {AvailableApplicants(t.group)} local applicants";
+                if(old.rules.building!=t.rules.building)comparison=$"Building share {old.rules.building}% → {t.rules.building}% · Parking {t.rules.parking}%";
                 Txt(R(x,y+117,310,23),comparison,13,Pearl);
             }else{
                 Txt(R(x,y,310,27),$"Legal cap   {old.rules.maxFloors} → {t.rules.maxFloors} floors",16,Mint,true);

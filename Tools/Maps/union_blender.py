@@ -94,13 +94,21 @@ elif phase=='finish':
     repair.data.transform(repair.matrix_world)
     repair.matrix_world.identity()
     repair.data.update()
+    from union_materials import materials as project_materials,road_materials
+    with np.load(root/'elevations.npz') as maps:
+        source={s:maps[s] for s in 'NSEW'}
+        ppm=int(maps['ppm'])
     repairs=[repair]
     cuts=[]
     for name,part in [('Post Street',union_post),('Stockton Street',union_east),
                       ('Powell and Geary',union_west_south),('Plaza gardens',union_park),
                       ('Terrace café',union_cafe),('Streets and sidewalks',union_streets)]:
         g=Geometry()
-        cuts.extend(part.build(g))
+        post=root/'post-street.npz' if part==union_post and (root/'post-street.npz').is_file() else None
+        cuts.extend(part.build(g,street_view=True) if post else part.build(g))
+        if part in (union_post,union_east,union_west_south):
+            repairs.extend(project_materials(g,name,source,ppm,post))
+        if part==union_streets:repairs.extend(road_materials(g))
         repairs.extend(g.bake(name))
     items.extend(repairs)
     del g
@@ -190,7 +198,7 @@ elif phase=='finish':
     assert pos==len(clean) and removed==194
     print('Original crown triangles replaced',removed,'new faces',len(repair.data.loop_triangles))
     setup()
-    bpy.context.scene['processing']='LUNA • four street elevations • palms and gardens • terrace café • Dewey Monument • source UVs retained elsewhere'
+    bpy.context.scene['processing']='LUNA • Earth textures on fitted elevations • palms and gardens • terrace café • Dewey Monument • source UVs retained elsewhere'
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'UnionSquare-LUNA.blend'),compress=True)
     os.replace(root/'square.tmp',root/'square.usq')
     print('Exported',len(items),'tiles',pos,'positions',tris,'triangles')

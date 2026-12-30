@@ -177,8 +177,9 @@ namespace Haven
             }
             Begin(false);Close();SetSpeed(0);
             PickTool(1);anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
-            yield return PressMenu(ZoneMenu,0);
-            yield return Press(ShelfX+149,ShelfY+131);
+            yield return Press(BarKey(ZoneMenu));
+            if(tool!=2)yield return Press(DockX+122,DockY+190);
+            yield return Press(DockX+30,DockY+31);
             Require(FollowRoad,"follow button");
             preferredSize[2]=new Vector2Int(2,2);
             lotSettings[2]=LotRules.Preset(2);design[2]=2;tier[2]=2;

@@ -60,7 +60,7 @@ namespace Haven
             check(count==11&&Footprint.ValidMap(tiles),"low-rise titles and near/far bounds");
             PickTool(0);hideUI=true;view.Changed(true);
             IEnumerator Shot(string name,float x,float z,float bearing,float pitch,float range,float hour){
-                focus=goal=new Vector3(x*Size,3,z*Size);
+                focus=goal=new Vector3(x*Size,name=="Towers"||name=="Twilight"?24:3,z*Size);
                 angle=goalAngle=bearing;tilt=goalTilt=pitch;distance=goalDistance=range;
                 clock=localTime=hour;PlaceCamera();view.Rebuild(true);
                 for(int i=0;i<6;i++)yield return null;
@@ -75,6 +75,43 @@ namespace Haven
             yield return Shot("Corner",51.2f,59.2f,-56,18,60,9.4f);
             yield return Shot("House",54,59.08f,29,14,36,9.6f);
             yield return Shot("Light",50.4f,58.7f,49,22,76,16.2f);
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-architectureQA")>=0){
+                // Standard 16 m frontage, alongside the surveyed parcels above.
+                // The office row matches the addresses used in StreetSurveyFlight.
+                // Use the player’s separate vegetation batch. Tree crowns
+                // can overhang the sidewalk, but the structure must fit.
+                var planting=new PlantBatch();
+                for(int x=87;x<=98;x++){
+                    for(int row=0;row<3;row++){
+                        // The ridge north of the apartments rises above the
+                        // test lots. Place the cottages on the flat south side.
+                        int z=row==2?53:59+row*6;
+                        // Keep the camera side of this isolated test street open.
+                        for(int dz=2;dz<=4;dz++)tiles[Index(x,z-dz)]=default;
+                        tiles[Index(x,z-1)]=new Tile{kind=Kind.Road,level=1};
+                        var tile=row==0?new Tile{kind=Kind.Offices,design=2,level=4+x%2}:
+                            row==1?new Tile{kind=Kind.Homes,design=2,level=4}:
+                            new Tile{kind=Kind.Homes,design=1,level=x%2==0?3:1};
+                        tiles[Index(x,z)]=tile;
+                        for(int pass=0;pass<2;pass++){
+                            planting.Reset();
+                            var geo=new Geo{low=pass!=0,urbanSurfaces=pass==0,origin=Pos(x,z),plants=planting};
+                            Architecture.Draw(geo,tile,StyleSeed(x,z),tiles);
+                            var mesh=geo.Bake();var bounds=mesh.bounds;bounds.center-=Pos(x,z);Destroy(mesh);
+                            if(bounds.max.y<2||bounds.min.x< -8.1f||bounds.max.x>8.1f||
+                               bounds.min.z< -8.1f||bounds.max.z>8.1f)
+                                check(false,"street plate "+x+" / "+z+" / "+pass+" "+bounds);
+                        }
+                    }
+                }
+                sim.Refresh();view.Changed(true);
+                yield return Shot("Cottages",92,53,24,21,31,10);
+                yield return Shot("Flats",93,65,32,18,46,10.6f);
+                yield return Shot("Towers",93,59,-19,27,125,12);
+                yield return Shot("Lobby",93,59,15,14,27,10.2f);
+                yield return Shot("Twilight",93,59,-29,27,148,18.9f);
+                yield return Shot("Skyline",93,60,30,31,358,12);
+            }
             Debug.Log("Planning finished");
         }
     }

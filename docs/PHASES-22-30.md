@@ -2,6 +2,20 @@
 
 Open the city report with **G**, then choose **City Hall**. You can inspect transit before signing. Signing starts a second campaign in the current save, alongside the city charter. It also enables severe weather, repair bills and economic disruption. Save your city first if you want to keep the original starting point.
 
+## What each phase adds
+
+| Phase | Where to try it | Scope |
+|---|---|---|
+| 22 · Stability | Run an established city, then save with **F5** or **⌘S** | Staffed referrals, larger buses, employer recovery and faster placement of displaced families. Large passive cities can write a save in the background. |
+| 23 · Transportation | Transit and the road inspector | Failed connections affect future route choices. Raised roads and tunnels support cars and freight. Live diversions and a full interchange designer remain open. |
+| 24 · Resident life | Families | Schedule a park holiday around residents’ existing commitments. |
+| 25 · Regional economy | Region | Two neighboring markets compete for jobs and trade. Only the home city has a playable map. |
+| 26 · Government | Council | Call a ward vote, fund housing support and audit contracts. This is a referendum system without an independent party simulation. |
+| 27 · Climate | Climate | Forecast hazards and prepare shelters. Climate displacement is estimated. Building fires relocate individual households. |
+| 28 · Visuals | Street view after dark | Look for lighting differences by building use and occupancy. |
+| 29 · Live cities | Live Paris history | Compare recorded weather at the same station. Coverage depends on available observations. This update adds no new city. |
+| 30 · Campaign | Campaign | Five objectives, in-game guidance and configurable local rules. Broader mod support and release certification remain open. |
+
 ## Five chapters
 
 Complete these objectives in order. Earlier actions still affect the city, but an objective only counts while that chapter is active.
@@ -37,8 +51,10 @@ Use the single installed player. Build with `./Tools/mac.sh build` and run the e
 ```sh
 mkdir -p Build/Phase22
 ./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$PWD/Build/Phase22/compact.log" -havenDense -havenCompact
+./Tools/check-midnight.sh lodging
 ./Tools/check-midnight.sh decade
-python3 Tools/decade-report.py Build/Phase22/decade-3650.log
 ```
 
-The report checks the opening population, every date, monthly census and seat audit markers, the final audit and agreement between the daily and monthly economy totals. Use `--progress` during a run for read-only monitoring. The CSV is produced only after the final checks pass. Use a fresh log filename for a separate comparison run.
+The lodging check places families from 180 damaged buildings in a fresh city. It compares each household and every reserved bed with the original search, then repeats the comparison after repairs.
+
+The decade run checks the opening population, every date, monthly census and seat totals, the final audit and agreement between daily and monthly economy totals. For read-only monitoring run `python3 Tools/decade-report.py Build/Phase22/decade-3650.log --progress`. The CSV requires complete simulation records. Metal rendering failures are reported separately and fail the check. The benchmark reuses its log name, so retain results you want to compare under a different name.

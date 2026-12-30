@@ -12,16 +12,10 @@ def build(g):
     def cut(y0,y1,x,top,base=.90):
         cuts.append((x-.12,x+3.0,y0-.04,y1+.04,base,top+.20))
     def glazing(y0,y1,x,z0,z1,seed):
-        colors=(0x44565d,0x4b5e65,0x53666b,0x405158,0x59686c)
+        colors=(0x4b585c,0x505d61,0x48565a,0x4d595c,0x536064)
         face(y0,y1,x,z0,z1,colors[seed%5])
-        w,h=y1-y0,z1-z0
-        if seed%4:
-            c=(0x627277,0x5a6c73,0x66747a)[seed%3]
-            g.quad((x-.009,y0+w*.10,z1-h*.31),
-                   (x-.009,y0+w*.28,z1-h*.31),
-                   (x-.009,y0+w*.67,z1-h*.03),
-                   (x-.009,y0+w*.49,z1-h*.03),c)
-        face(y0,y1,x-.013,z0,z0+h*.07,0x364348)
+        face(y0,y1,x-.008,z0,z0+(z1-z0)*.035,0x424c4e)
+
     def window(y0,y1,x,z0,z1,stone,seed,ornate):
         rim=min(.16,(y1-y0)*.10)
         box(y0-rim,y0,x-.19,.31,z0-rim,z1+rim,stone)
@@ -37,73 +31,47 @@ def build(g):
     def tube(a,b,r0,r1,c,n=8):
         g.tube(a,b,r0,r1,c,sides=n)
 
-    def merchandise(y,x,z,i):
-        # Tiered display blocks with shaped leather goods and metal accents.
-        box(y-.37,y+.37,x-.06,.36,z,z+.13,0x968469)
-        box(y-.30,y+.30,x-.02,.28,z+.13,z+.18,0x665a47)
-        col=(0x845e4a,0x665e50,0x977c60)[i%3]
-        box(y-.21,y+.21,x-.035,.23,z+.18,z+.47,col)
-        box(y-.18,y+.18,x-.045,.25,z+.47,z+.50,0xb0956e)
-        for dy in (-.12,.12):
-            tube((x+.07,y+dy,z+.49),(x+.07,y+dy,z+.61),.018,.018,0xad9768,6)
-        tube((x+.07,y-.12,z+.61),(x+.07,y+.12,z+.61),.018,.018,0xad9768,6)
-        box(y-.055,y+.055,x-.055,.03,z+.32,z+.37,0xc0a36e)
-
     def ground(y0,y1,x,top,stone,sign,n):
-        box(y0,y1,x+.55,.17,.08,top,0x51483d)
-        box(y0,y1,x-.13,.85,.10,.49,0x777368)
-        box(y0,y1,x-.08,.80,top-.92,top,0x50483d)
+        # Metal storefronts are shallow recesses with quiet neutral interiors.
+        box(y0,y1,x+.86,.16,.08,top,0x514c44)
+        box(y0,y1,x-.10,1.1,.10,.43,0x77736a)
         bay=(y1-y0)/n
         for i in range(n+1):
             y=y0+i*bay
-            box(max(y0,y-.19),min(y1,y+.19),x-.18,.90,.49,top-.9,stone)
-            box(max(y0,y-.23),min(y1,y+.23),x-.23,.94,.49,.72,stone)
+            box(max(y0,y-.21),min(y1,y+.21),x-.13,1.12,.43,top-.55,stone)
         for i in range(n):
             a=y0+i*bay+.22
             b=y0+(i+1)*bay-.22
             mid=(a+b)/2
-            face(a,b,x+.53,.52,top-.94,0x28393e if i%2 else 0x2b3a44)
-            face(a+.11,b-.11,x+.515,.85,top-1.13,0x344e59 if i%2 else 0x3c5057)
-            w=b-a
-            face(a+.11,b-.11,x+.445,top-1.85,top-1.40,0x58717d)
-            g.quad((x+.4,a+.09,1.7),(x+.4,a+w*.2,1.7),
-                   (x+.4,a+w*.67,top-1.28),(x+.4,a+w*.5,top-1.28),0x52686e)
-            box(a,b,x-.08,.63,.49,.62,0x94826a)
-            box(a,b,x-.08,.64,top-1.10,top-.93,0x8e7a5f)
-            for k in range(3):
-                y=a+(b-a)*(.17+k*.33)
-                box(y-.09,y+.09,x+.13,.20,top-1.13,top-1.10,0xe4cfa2)
+            face(a,b,x+.82,.44,top-.58,0x4b4942)
+            face(a+.10,b-.10,x+.80,.65,top-.72,0x545047)
+            box(a,b,x-.04,.92,.43,.55,0x80786a)
+            box(a,b,x-.04,.92,top-.68,top-.54,0x686156)
             for y in (a,b-.07):
-                box(y,y+.07,x-.19,.29,.62,top-.93,0x60523e)
-            box(a,b,x-.19,.29,.61,.72,0x60523e)
-            box(a,b,x-.19,.29,top-1.27,top-1.17,0x60523e)
+                box(y,y+.07,x-.15,.22,.50,top-.55,0x50493e)
+            box(a,b,x-.15,.22,.49,.58,0x50493e)
+            box(a,b,x-.15,.22,top-.65,top-.55,0x50493e)
             if i==n//2:
-                box(mid-.045,mid+.045,x-.20,.30,.65,top-1.17,0x60523e)
-                for y in (mid-.15,mid+.15):
-                    tube((x-.25,y,1.36),(x-.25,y,1.90),.026,.026,0xb49b6f,6)
-                box(a,b,x-.26,.35,.49,.56,0xaaa08a)
+                box(mid-.045,mid+.045,x-.16,.21,.54,top-.59,0x50493e)
+                for y in (mid-.13,mid+.13):
+                    tube((x-.20,y,1.13),(x-.20,y,1.58),.018,.018,0x9b8c71,8)
             else:
-                box(a+.18,b-.18,x+.02,.48,.63,.89,0x8e826d)
-                merchandise(mid-(b-a)*.20,x+.08,.90,i)
-                merchandise(mid+(b-a)*.20,x+.08,.90,i+1)
-            # A narrow reflected strip runs along the upper transom.
-            face(a+.08,b-.08,x-.025,top-1.16,top-.97,0x697577)
-            g.quad((x-.03,a+.10,top-1.15),(x-.03,a+(b-a)*.26,top-1.15),
-                   (x-.03,a+(b-a)*.39,top-.98),(x-.03,a+(b-a)*.25,top-.98),0x87908b)
-        box(y0,y1,x-.29,.91,top-.84,top,0x50483d)
-        if sign:
-            g.text(sign,x-.305,(y0+y1)/2,top-.43,min(y1-y0-1,len(sign)*.48),
-                   .42,0xe1d4b6,side='E')
-        box(y0-.08,y1+.08,x-.39,1.05,top,top+.19,stone)
+                # Display glazing and a low ledge, with no repeated props.
+                inset=(b-a)*.10
+                box(a+inset,b-inset,x+.24,.45,.55,.89,0x6c6254)
+                box(a+inset-.025,b-inset+.025,x+.21,.50,.89,.95,0x8d8171)
+                box(a+inset,b-inset,x+.22,.48,1.20,1.24,0x827867)
+                for y in (a+inset,b-inset-.035):
+                    box(y,y+.035,x+.22,.47,.95,1.22,0x655c4d)
+                face(a+inset+.05,b-inset-.05,x+.69,.95,1.20,0x5c584e)
+        box(y0,y1,x-.20,1.20,top-.55,top,0x534b40)
+        box(y0-.07,y1+.07,x-.26,1.28,top,top+.12,stone)
         if sign=='240 STOCKTON':
-            # Bronze arched entrance moulding under the stone canopy.
-            r=min(bay*.40,1.45)
-            for k in range(14):
-                a=math.pi*k/14
-                b=math.pi*(k+1)/14
-                def arc(t,r):
-                    return (x-.225,mid+r*math.cos(t),top-1.73+.48*r*math.sin(t))
-                g.quad(arc(a,r),arc(b,r),arc(b,r+.09),arc(a,r+.09),0xa38d64)
+            # Gucci's dark canopy and small wordmark at the corner.
+            mid=(y0+y1)/2
+            box(mid-2.8,mid+2.8,x-.70,1.70,top-.61,top-.46,0x3d3932)
+            g.text('GUCCI',x-.715,mid,top-.52,2.2,.31,0xd0c5ad,side='E')
+
     def facade(y0,y1,x,top,stone,trim,groundtop,floors,bays,sign=None,style='stone',base=0):
         box(y0,y1,x,.55,groundtop if base==0 else base,top,stone)
         if base==0:
@@ -152,7 +120,7 @@ def build(g):
                 a=y0+(y1-y0)*j/ny
                 b=y0+(y1-y0)*(j+1)/ny
                 z=28*k/nz
-                face(a+.008,b-.008,x-.012,z+.008,28*(k+1)/nz-.008,0xa66c57)
+                face(a+.008,b-.008,x-.012,z+.008,28*(k+1)/nz-.008,0x9c6453)
     # The curved entrance reads as a faceted curtain wall.
     ga,gb=-76.2,-63.35
     for i in range(10):
@@ -165,33 +133,14 @@ def build(g):
         box(a-.035,a+.035,px-.07,.13,.40,21.2,0x796653)
     for z in (.45,3.90,7.35,10.8,14.25,17.7,21.1):
         box(ga,gb,x-.32,.4,z,z+.095,0x796653)
-    # Warm display niches at the rotunda base, behind bronze jambs.
-    for i in range(7):
-        a=ga+(gb-ga)*i/7+.09
-        b=ga+(gb-ga)*(i+1)/7-.09
-        mid=(a+b)/2
-        px=x-.31
-        face(a,b,px,.62,3.77,0x655745)
-        face(a+.08,b-.08,px-.012,.91,3.54,0x75644c)
-        box(a,b,px-.13,.26,.55,.72,0x8e7b5d)
-        box(a,b,px-.13,.26,3.57,3.72,0x79674e)
-        for y in (a,b-.055):
-            box(y,y+.055,px-.14,.23,.65,3.68,0x766349)
-        box(mid-.15,mid+.15,px-.13,.17,3.51,3.54,0xe4c998)
-        if i==3:
-            box(mid-.035,mid+.035,px-.16,.21,.70,3.55,0x78644a)
-            for y in (mid-.13,mid+.13):
-                tube((px-.18,y,1.31),(px-.18,y,1.88),.023,.023,0xb49b6f,6)
-        else:
-            box(a+.16,b-.16,px-.07,.19,.73,1.02,0x9a886c)
-            # Sculpted handbag on its upholstered pedestal.
-            box(mid-.24,mid+.24,px-.11,.16,1.02,1.37,
-                (0x956d50,0xb19873,0x6d554a)[i%3])
-            tube((px-.05,mid-.16,1.37),(px-.05,mid-.12,1.52),.019,.019,0xbaa06f,6)
-            tube((px-.05,mid-.12,1.52),(px-.05,mid+.12,1.52),.019,.019,0xbaa06f,6)
-            tube((px-.05,mid+.12,1.52),(px-.05,mid+.16,1.37),.019,.019,0xbaa06f,6)
-            box(mid-.05,mid+.05,px-.12,.025,1.17,1.23,0xc1a572)
-        face(a+.08,b-.08,px-.025,3.36,3.52,0x707b79)
+    # Bronze-framed doors at the foot of the glazed rotunda.
+    mid=(ga+gb)/2
+    face(mid-1.35,mid+1.35,x-.32,.48,3.75,0x4c514c)
+    for y in (mid-1.35,mid,mid+1.28):
+        box(y,y+.07,x-.39,.20,.45,3.77,0x6c6050)
+    box(mid-1.35,mid+1.35,x-.39,.20,3.65,3.77,0x6c6050)
+    for y in (mid-.14,mid+.14):
+        tube((x-.43,y,1.15),(x-.43,y,1.58),.018,.018,0x9b8c71,8)
     box(y0,y1,x-.17,.8,27.75,28.0,0xb67b62)
     g.text('NEIMAN MARCUS',x-.34,(ga+gb)/2,23.15,10,.63,0xe6d4b5,side='E')
     box(y0,y1,x-.25,3.3,28,28.20,0xb67b62)

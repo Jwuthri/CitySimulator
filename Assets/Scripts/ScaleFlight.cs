@@ -31,6 +31,56 @@ namespace Haven
 
     public sealed partial class CitySim
     {
+        // A destructive fixture, only on an unsaved, newly generated scale city.
+        internal void AuditLodging(){
+            var people=new System.Collections.Generic.List<Evacuation>();
+            int affected=0;
+            for(int j=0;j<BuildingCount&&affected<180;j++){
+                int id=BuildingId(j);
+                if(Tiles[id].kind!=Kind.Homes||Tiles[id].people==0)continue;
+                var q=Property(id);
+                if(q.Households==0)continue;
+                var t=Tiles[id];t.condition.damage=50;Tiles[id]=map[id]=t;
+                affected++;
+                for(int k=0;k<q.Households;k++){
+                    var h=households[q.Start+k];
+                    people.Add(new Evacuation{home=id,household=h.Id,shelter=true,host=id,members=h.Members});
+                }
+            }
+            if(affected!=180)throw new InvalidOperationException("Not enough occupied homes");
+            State.evacuees=people.ToArray();
+            var beds=new int[Tiles.Length];
+            for(int pass=0;pass<2;pass++){
+                var before=State.evacuees;
+                for(int i=0;i<Tiles.Length;i++)beds[i]=Tiles[i].condition.guestBeds;
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                CheckLodging(true,true);
+                long plain=clock.ElapsedMilliseconds;
+                var expected=State.evacuees;
+                var held=new int[Tiles.Length];
+                for(int i=0;i<Tiles.Length;i++){
+                    held[i]=Tiles[i].condition.guestBeds;
+                    if(held[i]==beds[i])continue;
+                    var t=Tiles[i];t.condition.guestBeds=beds[i];Tiles[i]=map[i]=t;
+                }
+                State.evacuees=before;
+                clock.Restart();
+                CheckLodging(true);
+                long fast=clock.ElapsedMilliseconds;
+                if(expected.Length!=State.evacuees.Length)throw new InvalidOperationException("Missing evacuees");
+                for(int i=0;i<expected.Length;i++)
+                    if(!expected[i].Equals(State.evacuees[i]))throw new InvalidOperationException("Different host at "+i);
+                for(int i=0;i<Tiles.Length;i++)
+                    if(Tiles[i].condition.guestBeds!=held[i])throw new InvalidOperationException("Guest bed count at "+i);
+                Debug.Log($"Lodging pass={pass} displaced={State.displacedPeople} families={expected.Length} sheltered={State.sheltered} referenceMs={plain} indexedMs={fast}");
+                // Some buildings are repaired. The rest can take the beds
+                // their former neighbors release during the very same pass.
+                if(pass==0)foreach(var stay in expected)if((stay.home&1)==0){
+                    var t=Tiles[stay.home];t.condition.damage=0;Tiles[stay.home]=map[stay.home]=t;
+                }
+            }
+        }
+
         internal void AuditGrowth(){
             int homes=0,lowMood=0,pressure=0,unserved=0,closed=0,open=0,loss=0;
             long stressSum=0,moodSum=0;
@@ -292,6 +342,11 @@ namespace Haven
             tilt=43;angle=-27;distance=395;PlaceCamera();
             for(int i=0;i<40;i++)yield return null;
             var args=Environment.GetCommandLineArgs();
+            if(Array.IndexOf(args,"-lodgingQA")>=0){
+                sim.AuditLodging();
+                Debug.Log("Lodging checks passed");
+                Application.Quit(0);yield break;
+            }
             int soak=Array.IndexOf(args,"-midnightDays");
             if(soak>=0){
                 int days=int.Parse(args[soak+1]);

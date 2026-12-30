@@ -27,7 +27,7 @@ namespace Haven
             int featured=0;
             for(int i=0;i<fittings.Length;i++){
                 var a=fittings[i];
-                g.survey?.Attempt(a.kind);
+                g.survey?.Attempt(a.kind,roof?"roof-classified":keepGlass?"wall":"window band");
                 Vector3 p=rotation*a.at;
                 float turn=angle+a.turn;
                 if(a.kind=="Roof"){

@@ -13,7 +13,7 @@ namespace Haven
             internal List<Vector3> path;
             internal List<float> meters;
             internal float goal,cruise;
-            internal bool selected;
+            internal bool selected,controlled;
         }
         struct Other
         {
@@ -108,6 +108,7 @@ namespace Haven
                 a.Speed=m.speed;a.Tile=m.pose.Tile;a.Hold=m.pose.Hold;
                 a.Braking=m.pose.Braking;a.Indicator=m.pose.Indicator;
             }
+            if(a.Taxi&&(lag>.53f||a.Speed>.2f))a.DoorFraction=0;
             a.Roll=m.pose.Roll;a.Pitch=m.pose.Pitch;
             m.pose=a;
             float cruise=4.1f;
@@ -170,6 +171,8 @@ namespace Haven
                     ref var road=ref sim.Tiles[tile];
                     if(road.kind==Kind.Road&&!road.mapped)b.cruise*=Catalog.RoadSpeed(road.design)/30f;
                 }
+                if(workWindows.Count!=0)WorkTraffic(tile,ref b,a);
+                if(calls.Count!=0)ControlIncidents(ref b,a);
                 float lost=sim.QueueSeconds(tile,hour*60);
                 if(!a.Urgent)b.cruise*=1-.16f*Rain;
                 // A forecast describes the approach queue. Once at the bar,
@@ -253,7 +256,11 @@ namespace Haven
                 }
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
-                    if(b.selected==(pass==0))Draw(b.driver.pose,0,b.selected);
+                    if(b.selected==(pass==0)){
+                        var car=b.driver.pose;
+                        if(b.controlled&&car.Speed<.14f&&car.Hold==TrafficHold.None)car.Hold=TrafficHold.Marshal;
+                        Draw(car,0,b.selected);
+                    }
                 }
             }
             AdmitArrivals();

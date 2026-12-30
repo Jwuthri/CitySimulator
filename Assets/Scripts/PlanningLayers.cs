@@ -58,6 +58,7 @@ namespace Haven
         }
 
         void ContextKey(){
+            if(ZoneCompact)return;
             var mode=SuggestedLayer();
             if(mode==Layer.Natural||panel!=Panel.None)return;
             bool zone=Zoned((Kind)tool);

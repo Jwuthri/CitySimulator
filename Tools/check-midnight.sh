@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/Build/Midnight"
-case "${1:-all}" in decade) out="$PWD/Build/Phase22" ;; year|saves|phase21) out="$PWD/Build/Phase21" ;; esac
+case "${1:-all}" in decade|lodging) out="$PWD/Build/Phase22" ;; year|saves|phase21) out="$PWD/Build/Phase21" ;; esac
 mkdir -p "$out/Paris"
 codesign --verify Build/Fusion-Master/Tidehaven.app
 
@@ -13,11 +13,11 @@ measure() {
     local status=0
     ./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 \
         -screen-width 1600 -screen-height 960 -logFile "$log" "$@" >/dev/null || status=$?
-    if grep -E 'Exception:|Native Crash Reporting|Shader error|ERROR:|Live Paris QA failed' "$log"; then
+    if grep -E 'Exception:|Native Crash Reporting|Shader error|Metal: Error|ERROR:|Live Paris QA failed' "$log"; then
         return 1
     fi
     [[ $status == 0 ]] || return "$status"
-    grep -E '^Night (summary|verified|daylight)|^Paris perf|^Calendar |^Scale (auto|manual|reload|saves)' "$log"
+    grep -E '^Night (summary|verified|daylight)|^Paris perf|^Calendar |^Scale (auto|manual|reload|saves)|^Lodging ' "$log"
     grep -q "^$done_line" "$log"
 }
 run_city() {
@@ -38,7 +38,9 @@ case "${1:-all}" in
         grep -q '^Scale saves passed' "$out/saves-3.log"
         measure calendar 'Calendar finished' -havenDense -havenCalendar
         run_paris ;;
-    decade) run_city decade 3650 -throughDay ;;
+    decade) run_city decade 3650 -throughDay
+        python3 Tools/decade-report.py "$out/decade-3650.log" ;;
+    lodging) measure lodging 'Lodging checks passed' -havenDense -haven1000 -charterScale -lodgingQA ;;
     year) run_city year 365 -throughDay ;;
     saves) run_city saves 3 -throughDay -scaleSaves
         grep -q '^Scale saves passed' "$out/saves-3.log" ;;
@@ -47,5 +49,5 @@ case "${1:-all}" in
     nights) run_city nights "${2:-35}" ;;
     calendar) measure calendar 'Calendar finished' -havenDense -havenCalendar ;;
     paris) run_paris ;;
-    *) echo "Usage: $0 [all|city|nights|calendar|paris|year|saves|phase21|decade] [days]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [all|city|nights|calendar|paris|year|saves|phase21|decade|lodging] [days]" >&2; exit 2 ;;
 esac

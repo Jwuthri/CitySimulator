@@ -15,8 +15,8 @@ namespace Haven
             var block=clearing?null:p.Envelope(t);
             bool vacant=Catalog.ForSale(t);
             bool survey=preview&&!clearing&&Grid.Zoned(t.kind);
-            var stripe=clearing?C(0xff6049):survey?C(0xc5e6de):preview?C(0x8dffdc):SaleColour(t.kind);
-            var grass=clearing?C(0xe58061):survey?C(0x294c48,220):preview?C(0x438679):vacant?C(0x96b56d):C(0x82975d);
+            var stripe=clearing?C(0xff6049):survey?C(0xf2f6fc):preview?C(0x8dffdc):SaleColour(t.kind);
+            var grass=clearing?C(0xe58061):survey?SurveyLot:preview?C(0x438679):vacant?C(0x96b56d):C(0x82975d);
             Vector3 lift=Vector3.up*(preview?.19f:.016f);
             if(p.free){
                 foreach(var f in p.triangles)g.Tri(p.Point(f.x)+lift,p.Point(f.z)+lift,p.Point(f.y)+lift,grass);
@@ -61,7 +61,7 @@ namespace Haven
             g.origin=saved;g.yaw=savedYaw;
             if(vacant&&!preview)return;
             if(block!=null){
-                Top(block.doorX,preview?.21f:.052f,block.doorZ-.36f,1.6f,.72f,preview?Gold:Paving);
+                Top(block.doorX,preview?.21f:.052f,block.doorZ-.36f,1.6f,.72f,survey?PlanEntry(t.kind):preview?Gold:Paving);
                 return;
             }
             // Continue the entrance paving to the actual curb at the door's
@@ -78,8 +78,8 @@ namespace Haven
                     Top(x,preview?.18f:.056f,edge+(len+1)*.5f,6,len+1.2f,Lead);
                     continue;
                 }
-                if(len>0)Top(x,preview?.18f:.043f,edge+len*.5f,Min(2.3f,entry.width*.6f),len+.1f,preview?Gold:Paving);
-                if(preview)B(x,.28f,edge,1.45f,.26f,.64f,Gold);
+                if(len>0)Top(x,preview?.18f:.043f,edge+len*.5f,Min(2.3f,entry.width*.6f),len+.1f,survey?PlanEntry(t.kind):preview?Gold:Paving);
+                if(preview)B(x,.28f,edge,1.45f,.26f,.64f,survey?PlanEntry(t.kind):Gold);
                 break;
             }
         }

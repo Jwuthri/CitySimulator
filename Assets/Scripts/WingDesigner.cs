@@ -81,7 +81,7 @@ namespace Haven
             var t=Proposal(draft,out price,out problem);
             if(Placing && paintSite){
                 view.ShowDraft(selected,t,groundOnly:true,outline:pendingParcel);
-                if(pendingParcel?.painted==true||paintingRow)view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel});
+                if(pendingParcel!=null&&(pendingParcel.painted||paintingRow))view.ShowPlan(draft,t,pinInk,true,parcels:new[]{pendingParcel});
                 else view.ShowPlan(draft,t,pinInk,true);
                 return;
             }

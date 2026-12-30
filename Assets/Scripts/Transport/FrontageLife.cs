@@ -45,8 +45,13 @@ namespace Haven
         }
         readonly List<(int road,float end)> repairs=new();
         internal void MarkResurfaced(int road,float time){
-            if(repairs.Count>=512)repairs.RemoveAt(0);
-            repairs.Add((road,sim.State.Day*24+time+.75f));
+            if(repairs.Count>=512){
+                var old=repairs[0];
+                if(workWindows.TryGetValue(old.road,out var until)&&until==old.end)workWindows.Remove(old.road);
+                repairs.RemoveAt(0);
+            }
+            float end=sim.State.Day*24+time+.75f;
+            workWindows[road]=end;repairs.Add((road,end));
         }
         void ParkingGates(float minute){
             int budget=frameCost>.026f?3:9;
@@ -93,8 +98,10 @@ namespace Haven
             for(int j=repairs.Count-1;j>=0;j--){
                 var (road,end)=repairs[j];
                 if(now>=end||now<end-.75f||sim.Tiles[road].kind!=Kind.Road||sim.Tiles[road].age>1){
+                    if(workWindows.TryGetValue(road,out var stamp)&&stamp==end)workWindows.Remove(road);
                     repairs.RemoveAt(j);continue;
                 }
+                if(!workWindows.TryGetValue(road,out var current)||current!=end)continue;
                 var center=Pos(road%N,road/N);
                 if(drawn>=12||(target-center).sqrMagnitude>95*95)continue;
                 int dir=Streets.CurbDirection(sim.Tiles,road);
@@ -125,6 +132,8 @@ namespace Haven
                         detail.Cylinder(new Vector3(6.17f,.955f,z),.081f,.13f,flash?C(0xffb233,128):C(0xa64a18),8);
                     }
                 }
+                var rot=Quaternion.Euler(0,dir*90,0);
+                DrawTrafficMarshal(center+rot*new Vector3(4.82f,.13f,-4.19f),rot*Vector3.back,StopBoard(road,hour*3600),road,false);
                 drawn++;
             }
         }
@@ -197,6 +206,13 @@ namespace Haven
                 g.origin=center+q*new Vector3(-1.13f,.085f,-5.48f);
                 g.yaw=yaw+18;
                 SignalCrew(g,phase,stage);
+            }
+            if(stage==1&&width>9&&depth>9&&(center-eye).sqrMagnitude<54*54){
+                var pos=center+q*new Vector3(-width*.28f,.13f,-depth*.5f+.98f);
+                if(!parcel||ParcelBook.For(sim.Tiles).sites.TryGetValue(lot,out var work)&&
+                    WithinSite(work,pos-q*Vector3.forward*.72f)&&WithinSite(work,pos+q*Vector3.right*.58f)){
+                    g.origin=pos;g.yaw=yaw+27;Mixer(g,phase);
+                }
             }
             if(stage==0&&parcel){
                 // Mini excavator on the excavated slab. Two linked, fixed-length
@@ -354,6 +370,19 @@ namespace Haven
                     if(machines>0&&lot!=Draft&&t.lotParent==0&&!t.mapped&&SitePlant(lot,t))machines--;
                     continue;
                 }
+                if(t.kind==Kind.Shops&&t.design==4&&t.lotParent==0&&lot!=Draft&&displays>0&&
+                   (Pos(x,z)-eye).sqrMagnitude<56*56&&GeometryUtility.TestPlanesAABB(planes,new Bounds(Pos(x,z),Vector3.one*27))){
+                    int street=Access!=null?Access(lot):sim.Frontage(lot);
+                    if(street>=0){
+                        var entry=sim.Geometry.Doorstep(lot,street);
+                        var facing=Curves.Center(sim.Tiles,street)-entry;facing.y=0;
+                        if(facing.sqrMagnitude>2){
+                            facing.Normalize();
+                            MarketStand(lot,entry,new Vector3(-facing.z,0,facing.x),facing,1-Shutter(t,sim.Report(lot),hour));
+                            displays--;
+                        }
+                    }
+                }
                 if(!Near(lot)||t.people==0)continue;
                 if(hour<6||hour>=22)continue;
                 var shape=plots.sites[lot].Envelope(t);
@@ -445,6 +474,7 @@ namespace Haven
                     for(float y=0;y<blind*2.39f;y+=.26f)detail.Box(0,2.44f-y,-.284f,1.82f,.034f,.04f,C(0x899095));
                 }
             }
+            PoliceAtCrash();
             RepairMarkers(target);
             ParkingGates(minute);
             int lo=0,hi=unloading.Count;
@@ -516,7 +546,7 @@ namespace Haven
                 int key=d.TruckId-20000000;
                 var courier=new StreetActor{Id=key,Key=key,Kind=StreetKind.Walker,Home=-1,Slot=-1,
                     Tile=d.Shop,VisitLot=d.Shop,Position=position,Forward=forward,Network=-1,Line=-1,
-                    Style=(int)(Geo.Hash((uint)d.TruckId)%6),Activity=StreetActivity.Receiving,Speed=distance/15};
+                    Style=(int)(Geo.Hash((uint)d.TruckId)%6),Activity=StreetActivity.Receiving,PickupProgress=loaded?1:0,Speed=distance/15};
                 priorCount=Street.Count;
                 Submit(courier,progress*distance*6.4f,false,true);
                 if(Street.Count==priorCount)continue;

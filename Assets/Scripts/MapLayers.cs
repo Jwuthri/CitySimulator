@@ -31,7 +31,7 @@ namespace Haven
                 Footprint.Owner(tiles,saved.lot)==saved.lot&&tiles[saved.lot].kind!=Kind.Empty){
                 InspectLot(saved.lot);
                 if(panel==Panel.Inspect){
-                    profile=saved.tab;cardsOpen=returnToCards;
+                    profile=saved.tab;cardsOpen=returnToCards;if(cardsOpen&&!showReports)serviceTab=-1;
                     if(returnToCards)ResumeCardCamera();
                     if(issueOrigin==selected&&profile==ProfilePage.Summary)RestoreIssue(selected);
                     if(profile==ProfilePage.Architecture){finishLot=selected;draftStyle=saved.draft;compareStyle=saved.savedView;RefreshFinish();}
@@ -206,6 +206,7 @@ namespace Haven
                 }
                 top+=45;
             }
+            if(layer==Layer.Value)ValueControls();
             if(Utility(layer)&&bottleneck[(int)layer]>=0)NetworkCard(W-338,y,bottleneck[(int)layer],false);
             if(Care(layer))OutcomeCard(W-338,y,bottleneck[(int)layer]);
             Fill(R(x+17,y+459,w-34,1),Line);
@@ -232,13 +233,18 @@ namespace Haven
             if(WatchOpen&&watchMode!=2){StreetLegend(bottom);return;}
             var colors=LayerScale;
             var labels=layer>=Layer.Employment?InsightLabels:colors==CareScale?CareLabels:colors==ResponseScale?ResponseLabels:layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
+            if(layer==Layer.Value){
+                if(holdNoise){colors=PollutionScale;labels=ScoreLabels;}
+                else if(valueMode!=0)labels=valueMode==1?RankLabels:ChangeLabels;
+            }
             float width=layer==Layer.Zones?576:488,x=(W-width)/2,y=bottom-93;
             ObservationLegend(x,y,width);
             Card(R(x,y,width,82),14);
             Icon(LayerIcons[(int)layer],x+25,y+22,18,Mint);
-            Txt(R(x+42,y+6,135,30),Layers[(int)layer],15,White,true);
+            Txt(R(x+42,y+6,135,30),layer==Layer.Value?holdNoise?"Noise":valueModes[valueMode]:Layers[(int)layer],15,White,true);
             string summary=layer==Layer.Traffic?$"{slowRoads*100f/Max(1,trafficRoads.Count):0.#}% congested  ·  {accidents} accidents":
                 layerSummary??"Hover over a lot to see its use";
+            if(layer==Layer.Value)summary=holdNoise?"Hold · estimated points at homes":ValueSummary();
             Txt(R(x+164,y+7,width-213,28),summary,13,Muted,true,2);
             if(Sym(R(x+width-40,y+6,30,29),24,"Clear layer   /   Esc")){
                 watchMap=false;layer=Layer.Natural;RefreshMap();return;
@@ -276,13 +282,13 @@ namespace Haven
                 Layer.Waste when t.kind==Kind.Road=>(100-sim.Cleaning.Current(hover,localTime))+"% clean",
                 Layer.Waste or Layer.Police or Layer.Fire=>t.kind==LayerService?Catalog.ReadyCapacity(t)+" capacity":
                     Catalog.ServiceDemand(t,LayerService)==0?"No demand":t.coverage[layer-Layer.Waste]+" / "+Catalog.ServiceDemand(t,LayerService),
-                Layer.Value=>t.value+" / 100",Layer.Pollution=>t.pollution+"%",
+                Layer.Value=>ValueReading(hover,t),Layer.Pollution=>t.pollution+"%",
                 Layer.Traffic=>left>0
                     ? $"Crash · {left} min" : sim.Congestion(hover,localTime*60)+"%",
                 Layer.Zones=>t.kind==Kind.Parking?"Parking":Names[(int)t.kind],
                 _=>Covered(t)?"Covered":"Not covered"
             };
-            string source=Location(hover);
+            string source=layer==Layer.Value?ValueSource(hover,t):Location(hover);
             if(layer>=Layer.Employment){
                 if(!insights.TryGetValue(hover,out var metric))return;
                 value=metric.Value(layer);source=metric.Note(layer,t);
@@ -316,7 +322,7 @@ namespace Haven
             }
             var swatch=surface[hover];swatch.a=255;
             Fill(R(x+13,y+13,12,12),swatch,4);
-            Txt(R(x+34,y,104,38),Layers[(int)layer],13,Muted,true);
+            Txt(R(x+34,y,104,38),layer==Layer.Value&&holdNoise?"Noise":Layers[(int)layer],13,Muted,true);
             Txt(R(x+131,y,124,38),value,14,White,true,2);
             Txt(R(x+14,y+32,245,25),source,13,Mint,true);
         }

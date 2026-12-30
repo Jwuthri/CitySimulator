@@ -27,6 +27,12 @@ namespace Haven
             if(t.kind!=Kind.Homes)return;
             t.condition.guestBeds=Max(0,t.condition.guestBeds+delta);
             Tiles[lot]=map[lot]=t;stableParcels=false;
+            if(lodgingPrepared){
+                LodgingAvailable(lot,1,out int beds);
+                // A release can make an earlier address eligible again.
+                if(beds>freeBeds[lot]&&hostOrigin>=0)Array.Clear(firstDistance,0,firstDistance.Length);
+                freeBeds[lot]=beds;
+            }
         }
         bool LodgingAvailable(int id,int members,out int beds){
             beds=0;
@@ -76,6 +82,73 @@ namespace Haven
             }
             stay.shelter=true;stay.host=refuge;stay.beds=0;
         }
+        // All rechecks share a single inventory. During this pass only
+        // reservations can change, so a currently full host can become free
+        // only if it already had guests when we built the inventory.
+        bool lodgingPrepared;
+        int[] freeBeds,firstHost,nextHost;
+        int hostOrigin;
+        readonly int[] firstDistance=new int[16];
+        readonly List<int> hosts=new(),refuges=new();
+        void PrepareLodging(){
+            freeBeds??=new int[Tiles.Length];
+            hosts.Clear();refuges.Clear();
+            hostOrigin=-1;
+            firstHost??=new int[4*size];
+            for(int j=0;j<BuildingCount;j++){
+                int id=BuildingId(j);
+                ref var t=ref Tiles[id];
+                if(t.build!=0||t.lotParent!=0||!t.connected||!t.power||!t.water||t.condition.damage>0)continue;
+                if(t.kind==Kind.School||t.kind==Kind.Park)refuges.Add(id);
+                else if(t.kind==Kind.Homes){
+                    LodgingAvailable(id,1,out int beds);
+                    if(beds==0&&t.condition.guestBeds==0)continue;
+                    hosts.Add(id);freeBeds[id]=beds;
+                }
+            }
+            if(nextHost==null||nextHost.Length<hosts.Count)nextHost=new int[hosts.Count];
+            lodgingPrepared=true;
+        }
+
+        int LodgingDistance(int home,int id)=>Abs(id%size-home%size)+Abs(id/size-home/size)
+            +(Tiles[id].group==Tiles[home].group?0:2*size);
+
+        int NearestRefuge(int home){
+            int best=-1,distance=int.MaxValue;
+            foreach(int id in refuges){
+                int d=LodgingDistance(home,id);
+                if(d<distance){best=id;distance=d;}
+            }
+            return best;
+        }
+
+        int NearestHost(int home,int members){
+            if(hostOrigin!=home){
+                // Distances are integers below 4 * map width. Build one
+                // chain per distance in reverse to keep building-order ties.
+                Array.Fill(firstHost,-1);
+                Array.Clear(firstDistance,0,firstDistance.Length);
+                for(int i=hosts.Count-1;i>=0;i--){
+                    int d=LodgingDistance(home,hosts[i]);
+                    nextHost[i]=firstHost[d];firstHost[d]=i;
+                }
+                hostOrigin=home;
+            }
+            // For each household size, closer distances stay exhausted
+            // until another family gives up a reservation.
+            int start=members<firstDistance.Length?firstDistance[members]:0;
+            for(int d=start;d<firstHost.Length;d++){
+                for(int j=firstHost[d];j>=0;j=nextHost[j]){
+                    int id=hosts[j];
+                    if(freeBeds[id]<members)continue;
+                    if(members<firstDistance.Length)firstDistance[members]=d;
+                    return id;
+                }
+            }
+            if(members<firstDistance.Length)firstDistance[members]=firstHost.Length;
+            return -1;
+        }
+
         void Evacuate(int home,int minute){
             var q=Property(home);
             if(q.Households==0)return;
@@ -97,7 +170,7 @@ namespace Haven
 
         // Recheck the current roster after repairs, moves, edits and reloads.
         // Assign whole households, never duplicate residents or transfer deeds.
-        void CheckLodging(bool morning){
+        void CheckLodging(bool morning,bool reference=false){
             var prior=State.evacuees;
             if(prior==null||prior.Length==0)return;
             var next=new List<Evacuation>(prior.Length);
@@ -128,11 +201,21 @@ namespace Haven
                     s.beds=beds;ReserveBeds(s.host,beds);
                 }else if(!s.shelter||morning||s.host<0||Tiles[s.host].kind==Kind.Empty||
                     Tiles[s.host].kind!=Kind.Road&&(!Tiles[s.host].power||!Tiles[s.host].water)){
-                    if(rankedHome!=s.home){
-                        refuge=FindLodging(s.home,true);
-                        rankedHome=s.home;
+                    if(reference){
+                        if(rankedHome!=s.home)refuge=FindLodging(s.home,true);
+                        PlaceFamily(ref s,refuge);
+                    }else{
+                        if(!lodgingPrepared)PrepareLodging();
+                        int host=NearestHost(s.home,s.members);
+                        if(host>=0){
+                            s.host=host;s.beds=freeBeds[host];s.shelter=false;
+                            ReserveBeds(host,s.beds);
+                        }else{
+                            if(rankedHome!=s.home)refuge=NearestRefuge(s.home);
+                            s.host=refuge>=0?refuge:Frontage(s.home);s.beds=0;s.shelter=true;
+                        }
                     }
-                    PlaceFamily(ref s,refuge);
+                    if(reference||s.shelter)rankedHome=s.home;
                 }
                 if(s.host<0)s.host=s.home;
                 if(s.shelter)sheltered+=s.members;
@@ -150,6 +233,7 @@ namespace Haven
                 }
                 next.Add(s);people+=s.members;
             }
+            lodgingPrepared=false;
             if(back>0)CivicLife.Add(ref State.civic.paper,State.Day,"Families return after repairs",
                 back+" residents cleared to return home",address);
             State.displacedPeople=people;State.sheltered=sheltered;State.evacuees=next.ToArray();

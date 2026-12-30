@@ -11,7 +11,7 @@ namespace Haven
         public int Partner;
         public string ActivityName=>Activity==StreetActivity.Construction&&!GardenStop?(Returning?"Returning from site":"Walking to site"):Activity switch {
             StreetActivity.Escort=>Kind==StreetKind.Driver?(Returning?(Partner>0?"Driving child home":"Returning from drop-off"):Partner>0?"Driving to school":"School pickup"):GardenStop?"School drop-off":Returning?"Returning from school":Bicycle?"Cycling to school together":"Walking child to school",
-            StreetActivity.Validate=>"Validating transit pass",StreetActivity.Coffee=>"Coffee break",StreetActivity.Pupil=>Bicycle?"Cycling with family":"Walking with family",StreetActivity.Ordering=>"Ordering food",StreetActivity.Eating=>"Eating at a café",
+            StreetActivity.LockingBike=>"At the bike rack",StreetActivity.Validate=>"Validating transit pass",StreetActivity.Coffee=>"Coffee break",StreetActivity.Pupil=>Bicycle?"Cycling with family":"Walking with family",StreetActivity.Ordering=>"Ordering food",StreetActivity.Eating=>"Eating at a café",
             StreetActivity.Paying=>"Paying the bill",StreetActivity.TakingOrder=>"Taking an order",
             StreetActivity.Clearing=>"Settling the bill",StreetActivity.Takeaway=>"Collecting a meal",
             StreetActivity.Serving=>"Serving a meal",StreetActivity.ClinicQueue=>"Waiting for check-in",
@@ -68,6 +68,7 @@ namespace Haven
         public bool Braking,Passing,ReturningToLane;
         public readonly bool Through=>Kind==StreetKind.Driver && Id< -10000;
         public string TrafficStatus=>Hold switch {
+            TrafficHold.Marshal=>"Waiting for traffic control",
             TrafficHold.Response=>"Yielding to emergency vehicle",
             TrafficHold.Signal=>Person?"Waiting for walk signal":"Traffic light",
             TrafficHold.Crossing=>Person?"Waiting for traffic":"Pedestrian crossing",

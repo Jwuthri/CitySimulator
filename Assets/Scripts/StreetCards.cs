@@ -7,7 +7,8 @@ namespace Haven
     public sealed partial class Mayor
     {
         const float AddressWidth=332,AddressHeight=323;
-        bool cardsOpen,returnToCards;
+        bool cardsOpen,returnToCards,showReports;
+        bool SimpleCard=>ShowingCards&&addressTab==0&&openIssues==null&&!showReports&&serviceTab<0&&expandedLot<0&&!CanRetrace;
         int addressTab,dragCard=-1;
         Vector2 dragOffset;
         Rect addressRosterKey;
@@ -17,14 +18,20 @@ namespace Haven
         bool CardLot(int id)=>(uint)id<Count&&tiles[id].kind>=Kind.Homes&&tiles[id].kind!=Kind.Parking&&tiles[id].lotParent==0&&!Catalog.ForSale(tiles[id]);
         bool ShowingCards=>cardsOpen&&CityBarVisible&&panel==Panel.Inspect&&detail<0&&CardLot(selected);
         void StreetCard(int id){
-            streetPageLot=-1;
+            streetPageLot=-1;showReports=false;if(!CardLot(compareLot))addressTab=0;
             showPinned=false;
             InspectLot(id);
+            permitCard=CityBarVisible&&panel==Panel.Projects&&watchLot>=0&&Catalog.ForSale(tiles[watchLot]);
             cardsOpen=CityBarVisible&&panel==Panel.Inspect&&CardLot(selected);
+            if(cardsOpen){
+                serviceTab=-1;
+                // Keep the provider and Back shortcuts visible on a monitored warning.
+                foreach(var c in journal)if(!c.closed&&System.Array.IndexOf(c.lots,selected)>=0){showReports=true;break;}
+            }
             openIssues=null;
         }
         void ResetCards(){
-            trail.Clear();sourceRevision=expandedLot=-1;
+            showReports=false;trail.Clear();sourceRevision=expandedLot=-1;
             placedDesk=movingDesk=false;serviceTab=deskLot=-1;deskCity=null;trace=null;environment=null;series=null;
             streetPageLot=traceRevision=-1;
             cardsOpen=returnToCards=placedCard[0]=placedCard[1]=false;
@@ -222,7 +229,7 @@ namespace Haven
                 return;
             }
             int tabWidth=76;
-            for(int j=0;j<addressTabs.Length;j++)if(LotTab(R(x+j*tabWidth,y+56,tabWidth-4,30),addressTabs[j],addressTab==j))addressTab=j;
+            for(int j=0;j<addressTabs.Length;j++)if(LotTab(R(x+j*tabWidth,y+56,tabWidth-4,30),addressTabs[j],addressTab==j)){addressTab=j;serviceTab=-1;expandedLot=-1;}
             void Row(int n,string title,string value,bool warn=false){
                 float top=y+90+n*25;
                 Txt(R(x,top,146,25),title,13,Pearl);
@@ -261,9 +268,19 @@ namespace Haven
                 Row(3,"Service gaps",gaps+"   ·   "+StageLabel(t),gaps>0||t.distress>0||t.condition.Warning);
             }else if(addressTab==0){
                 if(RosterRow(!home,home?"Residents":"Staff"))return;
-                Row(1,"Land value",t.value+" / 100");
-                Row(2,"Height",RoundToInt(view.heights[lot])+" m");
-                Row(3,"Building",t.mapped?"Surveyed":Architecture.RegionalHome(t,Bay.World)?"Regional":t.parcel.Active?"Parcel":"Level "+t.level);
+                Row(1,"Day "+wallet.Day,home?sim.Property(lot).Households+" households":report.Today.Absent+" absent today");
+                Fill(R(x,y+141,302,1),Line);
+                if(shop&&!Catalog.Office(t)&&!home){
+                    int minute=FloorToInt(localTime*60),stock=sim.ShopStock(lot,minute);
+                    Row(2,"Stock · "+ClockText(minute),stock+" items",stock==0);
+                    Row(3,"Supply today",report.Delivered+" / "+report.Requested+" items",report.Shortfall>0);
+                }else if(home){
+                    Row(2,"Services today",StreetGaps(t)+" gaps",StreetGaps(t)>0);
+                    Row(3,"Land value",t.value+" / 100");
+                }else{
+                    Row(2,"Services today",StreetGaps(t)+" gaps",StreetGaps(t)>0);
+                    Row(3,"Available capacity",Catalog.ReadyCapacity(t)+" today");
+                }
             }else if(addressTab==1){
                 if(home&&!Catalog.Mixed(t)){
                     Row(0,"Homes occupied",sim.Property(lot).Households.ToString()+" households");
@@ -321,8 +338,16 @@ namespace Haven
             }
             if(addressTab==1){
                 if(Button(R(x,y+268,87,37),"Trace")){streetPageLot=lot;traceSlot=traceMode=0;return;}
+            }else if(addressTab==0&&lot==selected){
+                if(Button(R(x,y+268,87,37),showReports?"Hide":"Reports",showReports)){
+                    showReports=!showReports;serviceTab=-1;expandedLot=-1;return;
+                }
             }else if(Button(R(x,y+268,87,37),"Locate"))GoToLot(lot,Max(96,view.heights[lot]*3));
-            if(Button(R(x+93,y+268,120,37),"Employment")){CardLayer(Layer.Employment);return;}
+            if(addressTab==0&&decisions.Exists(d=>d.lot==lot&&d.retired<0)){
+                if(Button(R(x+93,y+268,120,37),"Follow-up")){
+                    decisionIndex=decisions.FindIndex(d=>d.lot==lot&&d.retired<0);Gazette(6);return;
+                }
+            }else if(Button(R(x+93,y+268,120,37),"Employment")){CardLayer(Layer.Employment);return;}
             if(Button(R(x+219,y+268,83,37),"Details")){
                 if(lot!=selected)InspectLot(lot);
                 cardsOpen=false;profile=ProfilePage.Summary;

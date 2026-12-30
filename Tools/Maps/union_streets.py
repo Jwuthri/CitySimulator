@@ -3,6 +3,40 @@ import math,random
 from union_detail import shade
 from union_cars import car
 
+def post_lamp(g,p,u,v):
+    '''Paired lanterns on an iron standard at the Post Street curb.'''
+    iron=0x26262a
+    brass=0x8a7146
+    def turn(x,z,h,r,s,col=iron):
+        g.tube(p(x,v,z),p(x,v,h),r,s,col,14)
+    turn(u,.16,.26,.35,.35)
+    turn(u,.26,.52,.31,.28)
+    turn(u,.52,.70,.28,.16)
+    turn(u,.70,4.32,.15,.098)
+    for h,r in ((.29,.34),(.56,.29),(.74,.18),(1.05,.17),(4.16,.16),(4.28,.18)):
+        turn(u,h,h+.06,r,r,brass)
+    turn(u,4.32,4.73,.14,.09)
+    turn(u,4.73,4.87,.12,.01,brass)
+    for sign in (-1,1):
+        x=u+.51*sign
+        for h in (4.27,4.48):
+            g.tube(p(u,v,h),p(x,v,h+.07),.045,.038,iron)
+        turn(x,4.17,4.58,.043,.084)
+        turn(x,4.56,4.70,.08,.18)
+        turn(x,4.7,4.74,.18,.18,brass)
+        turn(x,4.74,4.93,.115,.20,0xd4d0bf)
+        turn(x,4.93,5.13,.20,.151,0xe8e6d8)
+        for j in range(6):
+            a=math.pi*j/3
+            def rim(r,h):
+                return p(x+math.cos(a)*r,v+math.sin(a)*r,h)
+            for l,r in ((rim(.12,4.74),rim(.2,4.93)),(rim(.2,4.93),rim(.16,5.13))):
+                g.tube(l,r,.012,.012,iron,5)
+        turn(x,5.13,5.18,.20,.19)
+        turn(x,5.18,5.25,.185,.043,brass)
+        turn(x,5.25,5.33,.04,.01)
+
+
 def build(g):
     cuts=[]
     rng=random.Random(1612)
@@ -68,7 +102,11 @@ def build(g):
                 strip(u,u+3.2,near+i+.06,near+i+.60,.05,paint)
         # Fluted green street lights with globe luminaires, brass collars and
         # transverse arms. Keep the central storefront sightlines open.
-        for u in range(lo+7,hi-4,23):
+        lamps=(-57,-38,-16,16,37,57) if side=='N' else range(lo+7,hi-4,23)
+        for u in lamps:
+            if side=='N':
+                post_lamp(g,p,u,far+.56)
+                continue
             v=far+.56
             def pipe(h,k,a,b,c):
                 g.tube(p(u,v,h),p(u,v,k),a,b,c,12)

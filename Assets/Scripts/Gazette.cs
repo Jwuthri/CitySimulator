@@ -71,7 +71,12 @@ namespace Haven
                     Txt(R(x+11,top+6,80,23),"Day "+entry.day,12,Gold,true);
                     Txt(R(x+92,top+5,459,25),entry.title,16,White,true);
                     Txt(R(x+92,top+31,470,23),entry.body,13,Pearl);
-                    if((uint)(entry.location-1)<Count&&Button(R(x+563,top+13,88,36),"Visit")){
+                    if(entry.reviewKey>0){
+                        if(Button(R(x+563,top+13,88,36),"Review")){
+                            decisionIndex=Max(0,decisions.FindIndex(d=>d.key==entry.reviewKey&&d.lot==entry.location-1));
+                            Gazette(6);return;
+                        }
+                    }else if((uint)(entry.location-1)<Count&&Button(R(x+563,top+13,88,36),"Visit")){
                         Close();GoToLot(entry.location-1,70);if(CardLot(entry.location-1))StreetCard(entry.location-1);return;
                     }
                 }
@@ -86,7 +91,7 @@ namespace Haven
                 case 0:
                     Heading(city+" Gazette",$"Day {day}    /    {s.Population:N0} residents    /    {wallet.economy.Label}");
                     if(Button(R(x+507,y,155,32),"Resident letters")){OpenCharter(1);return;}
-                    Stories(v.paper,4,"First edition follows the next recorded event or monthly census.");
+                    Stories(DecisionNews(v.paper),4,"First edition follows the next recorded event or monthly census.");
                     break;
                 case 1:
                     Heading(CivicLife.Party(v.party)+"   /   "+v.approval+"% approval",
@@ -208,7 +213,13 @@ namespace Haven
                     }else if(Link(1,"Fire station"))PickTool((int)Kind.Fire);
                     if(Link(2,"Police station"))PickTool((int)Kind.Police);
                     break;
+                case 6:
+                    DecisionSheet(x,y);
+                    break;
                 case 5:
+                    if(Button(R(x+468,y+3,193,32),"Follow-ups  ·  "+decisions.Count)){
+                        gazetteSection=6;decisionIndex=0;return;
+                    }
                     Heading("Street works","Follow a bend with housing, shape a corner by hand or draw a public path.");
                     if(Button(R(x,y+86,211,43),"Curved row")){PickTool(2);rowLots=followRoad=true;paintLots=false;Preview();}
                     if(Button(R(x+224,y+86,211,43),"Free plot")){PickTool(2);paintLots=rowLots=followRoad=false;freeShape=true;Preview();}

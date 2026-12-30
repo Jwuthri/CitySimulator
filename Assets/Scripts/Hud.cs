@@ -256,6 +256,7 @@ namespace Haven
             }
             if(!frozen){
                 TraceOverlay();
+                if(layer==Layer.Value&&!WatchOpen&&housingLayer==0&&tool==0)HatchValues();
                 if(CityBarVisible&&!InteriorBar&&dockMenu<0&&!demandPinned&&!Designing)StreetWorkOutlines();
                 if(EditingRoute)RouteOverlay();
                 if((tool==1||tool==CurveTool)&&roadConflicts.Count>0)ConflictOutlines();
@@ -297,8 +298,8 @@ namespace Haven
                     StreetNames();
                     if(tokyoProfiling)namesMs+=ProfileElapsed(start);
                 }
-                if(bar&&!InteriorBar&&!drawer&&!Designing){StreetContext();ServiceDesk();StreetTasks();}
-                if(!reviewingRow&&!EditingRoute&&(tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&(!OverHud(Input.mousePosition)||diagnostic&&SingleLot&&earth.grades.ContainsKey(hover))){
+                if(bar&&!InteriorBar&&!drawer&&!Designing){if(!SimpleCard){StreetContext();ServiceDesk();}StreetTasks();}
+                if(!ZoneCompact&&!reviewingRow&&!EditingRoute&&(tool!=0||panel==Panel.Buses||panel==Panel.Metro&&!ParisOpen)&&hover>=0&&(!OverHud(Input.mousePosition)||diagnostic&&SingleLot&&earth.grades.ContainsKey(hover))){
                     string hint=districtBrush&&Grid.Zoned((Kind)tool)?problem??($"{brush.Count} sites   ·   "+(eraseDistrict?"Remove district rules":"Apply district rules")):subdivision.Count>0&&!FollowRoad?problem??PlotSummary():FreeLot?ShapeHint():FollowRoad||singleBend?FrontHint():SingleLot?SizeHint():problem??(panel==Panel.Metro?RailHint():panel==Panel.Buses?(Array.IndexOf(buses.Lines[busIndex].stops,hover)>=0?"Remove stop":"Add stop   $250"):tool==CurveTool&&bend<0?CurveHint:tool==10?"Clear "+brush.Count+" lots":("$"+price.ToString("N0")+(brush.Count>1?"   /   "+brush.Count+" lots":"")));
                     if(tool==1 && problem==null && brush.Count>0){
                         string count=streetQuote.count==1?"tile":"tiles";
@@ -621,7 +622,8 @@ namespace Haven
         void DemandDrawer(float x,float y,bool interactive){
             var s=sim.Stats;
             var kinds=DockGroups[2];
-            LotCard(R(x,y,360,interactive?455:378));
+            if(interactive&&finderKind!=0&&!supplyTab){SiteResults(x,y);return;}
+            LotCard(R(x,y,interactive&&!supplyTab?445:360,interactive?455:378));
             Txt(R(x+16,y+10,interactive?159:214,31),interactive&&supplyTab?"Supply gap":"Demand by group",17,White,true);
             if(interactive&&LotTab(R(x+174,y+10,71,30),supplyTab?"Groups":"Supply",supplyTab))supplyTab=!supplyTab;
             if(LotTab(R(x+245,y+10,97,30),"City stats")){Open(Panel.Census);return;}
@@ -638,11 +640,16 @@ namespace Haven
             void Group(int index,string name,int value,int previous,bool first=false){
                 var tint=ZoneTints[index];
                 if(interactive){
+                    int group=index==0?(name=="Low"?1:name=="Middle"?2:3):name=="Basic"?0:3;
+                    if(LotTab(R(x+354,row+1,81,28),"Find sites",false)){
+                        FindSites(kinds[index],group,name);
+                        return;
+                    }
                     var r=R(x+10,row,340,30);
                     if(r.Contains(mouseUI)||index==demandFocus)Fill(r,r.Contains(mouseUI)?HoverHarbor:Selected,5);
                     if(Action(r,"Zone "+Names[kinds[index]]+"   ·   "+name)){
                         int id=kinds[index];
-                        tier[id]=index==0?(name=="Low"?1:name=="Middle"?2:3):name=="Basic"?0:3;
+                        tier[id]=group;
                         lotSettings[id].bands=(byte)(tier[id]==0?3:0);
                         PickTool(id);
                     }

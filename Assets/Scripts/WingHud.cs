@@ -134,6 +134,7 @@ namespace Haven
             if(error==null && Action(apply))FinishPlan(true);
         }
         void WingSheet(float x,float y){
+            if(ZonePainting){ZonePaintDock();return;}
             if(Placing&&pendingParcel!=null&&Catalog.ServiceSite(placement.kind))
                 ServiceForecast(Proposal(draft,out _,out _));
             if(draftWings.site.Active){

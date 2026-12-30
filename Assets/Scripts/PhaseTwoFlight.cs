@@ -110,6 +110,7 @@ namespace Haven
             Test(tiles[approach].kind==Kind.Road&&tiles[mid-N].kind==Kind.Road&&tiles[a].group==tiles[approach].group,"extension connected to North Port Azure");
             PickTool(2);design[2]=2;lotSettings[2]=LotRules.Preset(2);FixMetres(new Vector2Int(32,36));
             rowLots=followRoad=true;paintLots=false;
+            yield return Press(DockX+488,DockY-33);
             yield return Press(ShelfX+202,ShelfY+25);
             Test(districtBrush&&FollowRoad,"districts retain the follow tool");
             policy=new DistrictPlan{min=4,max=7,continuous=true,style=3};

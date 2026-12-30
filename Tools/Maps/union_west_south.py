@@ -17,9 +17,8 @@ def build(g):
     bronze = 0x75644e
     metal = 0x514d43
     glass = [0x344b56, 0x3d535c, 0x405863, 0x314752, 0x465b62]
-    red = 0x84333b
-    redhi = 0xa7464b
-    fabricshade = 0x622a30
+    red = 0x78343a
+    fabricshade = 0x56272d
     dark = 0x27383d
 
     # u runs along each street, d points out toward the square.
@@ -52,58 +51,42 @@ def build(g):
         return p, box, face, text
 
     def awning(p, box, u, z, width, col=red):
-        # Sloping canvas, valance, stitched ribs and brackets.
-        a, b = u-width/2, u+width/2
-        g.quad(p(a,z+.62,.03),p(b,z+.62,.03),
-               p(b,z,1.42),p(a,z,1.42),col)
-        g.quad(p(a,z,1.42),p(b,z,1.42),p(b,z-.28,1.42),
-               p(a,z-.28,1.42),fabricshade)
-        for q in range(1, max(2, round(width/.65))):
-            t = a+width*q/max(2,round(width/.65))
-            g.quad(p(t,z+.63,.03),p(t+.025,z+.63,.03),
-                   p(t+.025,z+.015,1.42),p(t,z+.015,1.42),redhi)
+        # Plain oxblood canvas, a shallow valance and discreet iron stays.
+        a,b=u-width/2,u+width/2
+        g.quad(p(a,z+.58,.04),p(b,z+.58,.04),
+               p(b,z,1.18),p(a,z,1.18),col)
+        g.quad(p(a,z,1.18),p(b,z,1.18),p(b,z-.19,1.18),
+               p(a,z-.19,1.18),fabricshade)
         for t in (a,b):
-            g.tri(p(t,z-.45,.05),p(t,z,1.42),p(t,z+.62,.03),fabricshade)
-            g.tube(p(t,z-.48,.08),p(t,z-.05,1.35),.035,.035,bronze,6)
+            g.tri(p(t,z-.33,.06),p(t,z,1.18),p(t,z+.58,.04),fabricshade)
+            g.tube(p(t,z-.38,.06),p(t,z-.03,1.15),.023,.023,metal,6)
 
     def display(p, box, face, u, bottom, width, height, seed):
-        # Recessed display with low plinths and shaped leather goods.
-        face(u-width/2,bottom,-.48,width,height,dark)
-        face(u-width/2+.08,bottom+.07,-.47,width-.16,height-.18,0x34464b)
-        face(u-width/2+.11,bottom+height-.20,-.43,width-.22,.055,0xb09a72)
+        # Bronze-framed plate glass with a dim, warm interior behind it.
+        # Broad tonal fields suggest the shop interior without painted decals.
+        face(u-width/2,bottom,-.48,width,height,0x303735)
+        if seed%3!=1:
+            face(u-width*.39,bottom+.14,-.46,width*.31,height*.82,
+                 (0x45433b,0x49473e)[seed%2])
+            face(u+width*.05,bottom+.14,-.46,width*.31,height*.82,0x3b3e39)
+        else:
+            face(u-width*.42,bottom+height*.55,-.46,width*.84,height*.38,0x40443e)
+        face(u-width*.42,bottom+height*.94,-.43,width*.84,.045,0x877a60)
+        # Low display shelving with quiet, varied stacks of folded fabric.
         for q in range(2):
-            uu=u+width*(q-.5)*.48
-            c=[0x997a59,0x80645a,0xb19a79,0x69594b][(q+seed)%4]
-            z=bottom+.25+q*.27
-            box(uu,(bottom+z)/2,-.32,width*.37,z-bottom,.27,0x827563)
-            box(uu,z,-.32,width*.39,.10,.28,0xa49376)
-            # Trapezoidal bag body with a folded side gusset.
-            w=min(.66,width*.26)
-            low=z+.09
-            high=low+w*.60
-            a,b=p(uu-w/2,low,-.21),p(uu+w/2,low,-.21)
-            c1,d=p(uu+w*.39,high,-.21),p(uu-w*.39,high,-.21)
-            g.quad(a,b,c1,d,c)
-            g.quad(b,p(uu+w/2,low,-.34),p(uu+w*.39,high,-.34),c1,0x695649)
-            g.quad(d,c1,p(uu+w*.39,high,-.34),p(uu-w*.39,high,-.34),0xb59d80)
-            face(uu-w*.32,high-w*.20,-.199,w*.64,.025,0x665043)
-            face(uu-.035,high-w*.26,-.192,.07,.07,0xc6a66c)
-            for j in range(8):
-                def handle(i,r):
-                    t=math.pi*i/8
-                    return p(uu+r*math.cos(t),high+r*math.sin(t),-.255)
-                g.quad(handle(j,w*.22),handle(j+1,w*.22),
-                       handle(j+1,w*.17),handle(j,w*.17),bronze)
-        # A restrained reflected sky band and diagonal reflection facets.
-        face(u-width/2,bottom+height*.72,-.19,width,height*.18,0x435b65)
-        g.tri(p(u-width/2,bottom+height*.40,-.18),
-              p(u-width/2+width*.45,bottom+height*.90,-.18),
-              p(u-width/2+width*.20,bottom+height*.40,-.18),0x4b626a)
+            t=u+width*(q-.5)*.44
+            shelf=bottom+.32+(.17 if (seed+q)%2 else .0)
+            box(t,shelf,-.33,width*.36,.09,.23,0x60584c)
+            for k in range(1+(seed+q)%3):
+                face(t-width*.12,shelf+.06+k*.10,-.24,width*.24,.077,
+                     (0x655f51,0x736b5d,0x57564d)[(seed+k+q)%3])
+        # A subtle reflected strip is confined to the upper glass.
+        face(u-width/2,bottom+height*.86,-.20,width,height*.065,0x424b48)
         for t in (u-width/2,u+width/2):
-            box(t,bottom+height/2,-.04,.10,height+.16,.32,bronze)
+            box(t,bottom+height/2,-.05,.075,height+.12,.29,bronze)
         for z in (bottom,bottom+height):
-            box(u,z,-.04,width+.10,.12,.32,bronze)
-        box(u,bottom+height*.58,-.035,width,.075,.30,bronze)
+            box(u,z,-.05,width+.08,.085,.29,bronze)
+        box(u,bottom+height*.72,-.055,width,.055,.26,bronze)
 
     def portal(side, plane, u, width, label):
         def p(t,z,d):
@@ -114,51 +97,72 @@ def build(g):
                   w if side=='W' else depth,h,col)
         def face(t,z,d,w,h,col):
             g.quad(p(t,z,d),p(t+w,z,d),p(t+w,z+h,d),p(t,z+h,d),col)
-        # Limestone vestibule, bronze double doors, transom and door pulls.
-        box(u,2.92,.17,width,5.65,.38,pale)
-        door=min(3.25,width-.9)
-        face(u-door/2,.61,.37,door,4.58,0x344b54)
-        face(u-door/2,4.25,.38,door,.75,0x4f626a)
-        if width>5:
-            for a,b in ((u-width/2+.53,u-door/2-.08),
-                        (u+door/2+.08,u+width/2-.53)):
+        limestone=0xb8ad9b if side=='W' else 0x676961
+        frame=0x554b3d if side=='W' else 0x393c38
+        # A deep, dark entrance with glazed sidelights and restrained metalwork.
+        box(u,2.95,.12,width,5.7,.32,limestone)
+        face(u-width/2+.38,.54,.29,width-.76,4.77,0x303a39)
+        face(u-width/2+.45,4.52,.30,width-.90,.69,0x424b47)
+        for t in (u-width/2+.35,u+width/2-.35):
+            box(t,2.9,.35,.16,4.9,.25,frame)
+        for z in (.58,4.45,5.26):
+            box(u,z,.36,width-.52,.14,.27,frame)
+        door=min(3.35,width-1.1)
+        if side=='W' and width>5:
+            # Curved glazing and bronze ribs of a revolving door.
+            r=.87
+            for i in range(12):
+                a,b=math.pi*i/12,math.pi*(i+1)/12
+                def arc(t,z):
+                    return p(u+r*math.cos(t),z,.42+r*math.sin(t))
+                g.quad(arc(a,.67),arc(b,.67),arc(b,4.20),arc(a,4.20),
+                       (0x35413e,0x3b4540,0x39423c)[i//4])
+                g.quad(arc(a,4.20),arc(b,4.20),arc(b,4.36),arc(a,4.36),frame)
+                if i in (0,4,8,11):
+                    g.tube(arc(a,.67),arc(a,4.20),.035,.035,frame,6)
+            for a,b in ((u-width/2+.50,u-1.0),(u+1.0,u+width/2-.50)):
                 if b>a:
-                    face(a,.72,.37,b-a,4.22,0x415963)
-                    box((a+b)/2,3.87,.45,b-a,.09,.18,bronze)
-        for t in (u-door/2,u,u+door/2):
-            box(t,2.89,.45,.12,4.57,.20,bronze)
-        for z in (.64,4.18,5.19):
-            box(u,z,.45,door+.12,.13,.20,bronze)
-        for t in (u-.22,u+.22):
-            g.tube(p(t,1.72,.65),p(t,2.48,.65),.045,.045,0xc1a16a,8)
-            for z in (1.77,2.43):
-                g.tube(p(t,z,.45),p(t,z,.65),.035,.035,bronze,6)
-        for t in (u-width/2+.22,u+width/2-.22):
-            box(t,2.95,.20,.44,5.9,.73,edge)
-            box(t,.46,.25,.61,.55,.86,stone)
-            box(t,5.53,.25,.62,.30,.85,edge)
-        box(u,5.72,.24,width+.28,.39,.89,edge)
-        # A shallow segmental glass canopy with bronze ribs and suspension rods.
-        span=width+.65
-        reach=5.1 if side=='S' else 2.65
-        def roof(t,d,under=0):
-            h=6.12+.28*math.cos((t-u)*math.pi/span)-.12*d-under
-            return p(t,h,d)
-        for i in range(12):
-            a=u-span/2+span*i/12
-            b=u-span/2+span*(i+1)/12
-            g.quad(roof(a,.14),roof(b,.14),roof(b,reach),roof(a,reach),0x556b70)
-            g.quad(roof(a,reach),roof(b,reach),roof(b,reach,.18),
-                   roof(a,reach,.18),bronze)
-            if i%2==0:
-                g.tube(roof(a,.14),roof(a,reach),.035,.035,bronze,6)
-        for t in (u-span/2,u+span/2):
-            g.tube(roof(t,.14),roof(t,reach),.065,.065,bronze,8)
-        for t in (u-span*.40,u+span*.40):
-            g.tube(p(t,7.75,.10),roof(t,reach-.10),.045,.045,bronze,8)
-        box(u,5.63,.71,min(width,6.4),.48,.24,dark)
-        x,y,z=p(u,5.63,.85)
-        g.text(label,x,y,z,min(width-.3,6.0),.36,0xe9d9b9,side=side)
+                    face(a,.69,.31,b-a,3.65,0x39413b)
+                    box((a+b)/2,2.4,.36,.055,3.55,.18,frame)
+        else:
+            face(u-door/2,.66,.32,door,3.65,0x343e3b)
+            for t in (u-width/2+.5,u-door/2,u,u+door/2,u+width/2-.5):
+                box(t,2.48,.38,.085,3.72,.20,frame)
+            for t in (u-.18,u+.18):
+                g.tube(p(t,1.63,.55),p(t,2.38,.55),.025,.025,0x9d8d70,8)
+        if side=='W':
+            # Four stone columns carry the hotel entrance's red canvas canopy.
+            for t in (u-width*.43,u-width*.29,u+width*.29,u+width*.43):
+                box(t,.69,1.03,.55,.34,.55,limestone)
+                g.tube(p(t,.86,1.03),p(t,4.78,1.03),.19,.16,limestone,14)
+                box(t,4.86,1.03,.48,.24,.48,limestone)
+            box(u,5.05,.57,width,.31,1.45,limestone)
+            reach=2.45
+            g.quad(p(u-width/2,5.93,.06),p(u+width/2,5.93,.06),
+                   p(u+width/2,5.43,reach),p(u-width/2,5.43,reach),0x74323a)
+            g.quad(p(u-width/2,5.43,reach),p(u+width/2,5.43,reach),
+                   p(u+width/2,5.03,reach),p(u-width/2,5.03,reach),0x642c32)
+            for t in (u-width/2,u+width/2):
+                g.tri(p(t,5.93,.06),p(t,5.43,reach),p(t,5.03,reach),0x642c32)
+            x,y,z=p(u,5.22,reach+.015)
+            g.text('THE WESTIN ST FRANCIS',x,y,z,width*.87,.27,0xe5d6b9,side=side)
+        else:
+            # Dark curved projecting canopy, with a rounded leading edge.
+            span=width+.45
+            def roof(t,front,drop=0):
+                f=math.cos((t-u)*math.pi/span)
+                d=3.10+1.25*f if front else .06
+                z=5.82+.28*f-.10*d-drop
+                return p(t,z,d)
+            for i in range(16):
+                a=u-span/2+span*i/16
+                b=u-span/2+span*(i+1)/16
+                g.quad(roof(a,False),roof(b,False),roof(b,True),roof(a,True),0x292d2d)
+                g.quad(roof(a,True),roof(b,True),roof(b,True,.32),roof(a,True,.32),0x242727)
+            for t in (u-span*.41,u+span*.41):
+                g.tube(p(t,7.20,.05),roof(t,True),.032,.032,0x50514b,8)
+            x,y,z=p(u,4.91,.37)
+            g.text(label,x,y,z,min(3.55,width*.57),.43,0xd7d1c5,side=side)
 
     def hotel(lo, hi, plane, top, entrance=False, recessed=False):
         p, box, face, text = facade('W',plane,lo,hi,top)
@@ -187,8 +191,10 @@ def build(g):
             # Horizontal joints in the stone piers.
             for z in (1.3,2.4,3.5,4.6,5.7):
                 face(lo+k*step-(step-w)*.39,z,.19,(step-w)*.78,.045,mortar)
-            if not recessed and not (entrance and abs(u-(lo+hi)/2)<2.8):
-                awning(p,box,u,4.95,step*.91,red if k%3 else redhi)
+            if not recessed and k%3==0 and k+1<n:
+                center=u+step*.5
+                if not entrance or abs(center-(lo+hi)/2)>step*1.6:
+                    awning(p,box,center,4.95,step*1.86,red)
         box(hi,3.1,-.16,.24,6.2,.68,pale)
         box((lo+hi)/2,5.84,-.02,length,.42,.78,pale)
         box((lo+hi)/2,6.18,.04,length,.22,.92,edge)
@@ -293,7 +299,16 @@ def build(g):
                    (db[0],db[1],db[2]+.08),(cb[0],cb[1],cb[2]+.08),0xcac0ae)
             g.quad(da,db,(db[0],db[1],db[2]+.08),(da[0],da[1],da[2]+.08),0x918a7c)
         if court:
-            portal('W',plane,(lo+hi)/2,min(6.5,hi-lo-1.0),'ST FRANCIS')
+            # Unbranded recessed service/shop entrance in the light court.
+            u=(lo+hi)/2
+            g.box(plane+.12,u,2.70,.35,2.55,4.75,0x655a48)
+            for v in (u-.59,u+.59):
+                g.quad((plane+.30,v-.52,.57),(plane+.30,v+.52,.57),
+                       (plane+.30,v+.52,4.83),(plane+.30,v-.52,4.83),0x35403a)
+            g.box(plane+.32,u,2.70,.16,.075,4.75,0x655a48)
+            for v in (u-.18,u+.18):
+                g.tube((plane+.46,v,1.72),(plane+.46,v,2.34),
+                       .025,.025,0x94816a,8)
 
     def star(p, u, z, d, radius, col):
         points=[]
@@ -307,22 +322,26 @@ def build(g):
     def shop_base(p, box, face, text, lo, hi, label=None, modern=False):
         n=max(2,round((hi-lo)/4.8))
         cell=(hi-lo)/n
-        box((lo+hi)/2,.13,-.12,hi-lo,.52,.78,shade)
+        box((lo+hi)/2,.13,-.12,hi-lo,.52,.78,0x68665c if modern else shade)
         for k in range(n):
             u=lo+(k+.5)*cell
-            ww=cell-.63
-            display(p,box,face,u,.66,ww,4.55,k+2)
-            box(lo+k*cell,3.1,-.15,.55,6.2,.73,pale)
             if modern:
-                # Stainless steel transom and recessed double-door leaves.
-                face(u-ww/2,5.28,-.09,ww,.68,0x45555a)
-                box(u,2.8,-.005,.09,4.3,.28,bronze)
-                for t in (u-.19,u+.19):
-                    box(t,2.0,.08,.045,.67,.15,edge)
+                # Dark anodized glazing frames and softly lit shop interiors.
+                ww=cell-.20
+                face(u-ww/2,.56,-.47,ww,5.20,0x303835)
+                face(u-ww*.40,.76,-.45,ww*.25,4.34,0x393d36)
+                face(u-ww*.04,4.92,-.43,ww*.40,.05,0x746b55)
+                face(u-ww/2,5.30,-.18,ww,.42,0x454b46)
+                box(lo+k*cell,3.1,-.15,.20,6.2,.73,0x53564f)
+                box(u,5.22,-.08,ww,.10,.36,0x50544c)
             else:
+                ww=cell-.63
+                display(p,box,face,u,.66,ww,4.55,k+2)
+                box(lo+k*cell,3.1,-.15,.55,6.2,.73,0xbdb3a3)
                 face(u-ww/2,5.3,-.10,ww,.54,0x4e5654)
-        box(hi,3.1,-.15,.28,6.2,.73,pale)
-        box((lo+hi)/2,6.05,-.03,hi-lo,.52,.83,pale)
+        box(hi,3.1,-.15,.20 if modern else .28,6.2,.73,
+            0x53564f if modern else 0xbdb3a3)
+        box((lo+hi)/2,6.05,-.03,hi-lo,.52,.83,0x64665c if modern else 0xbdb3a3)
         if label:
             u=(lo+hi)/2
             box(u,5.69,.20,min(10,hi-lo-.8),.60,.34,dark)
@@ -366,7 +385,7 @@ def build(g):
         # A vertical blade sign on the outside corner.
         if hi-lo>18:
             u=hi-.70
-            box(u,17.4,.24,1.24,13.3,.55,0x343e46)
+            box(u,17.4,.24,1.24,13.3,.55,0x303333)
             for j,ch in enumerate("MACY'S"):
                 text(ch,u,22.7-j*2.12,.54,.79,1.28,0xe4d9cb)
 
@@ -389,10 +408,6 @@ def build(g):
                 h=pitch-.57
                 face(u-cell*.5,z+.51,-.42,cell,h,c)
                 face(u-cell*.5+.04,z+.51+h*.71,-.40,cell-.08,h*.13,0x4c616b)
-                if (k+row*3)%5==0:
-                    g.tri(p(u-cell*.43,z+.58,-.39),
-                          p(u+cell*.36,z+.51+h*.70,-.39),
-                          p(u+cell*.05,z+.58,-.39),0x475d67)
                 box(lo+k*cell,z+.51+h/2,-.19,.075,h,.47,0x68767a)
                 if k%3==0:
                     box(u-cell/2,z+.51+h/2,-.06,.15,h,.62,0x788287)

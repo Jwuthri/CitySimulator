@@ -72,7 +72,7 @@ namespace Haven
             g.origin+=Quaternion.Euler(0,yaw,0)*V(area.center.x,0,area.center.y);
             if(parking.sideways)g.yaw+=90;
             float w=parking.width,d=parking.depth;
-            Top(0,.078f,0,w,d,C(0x525f6b));
+            Top(0,.078f,0,w,d,C(0x56606a));
             if(parking.columns>0 && parking.rows>0){
                 float step=parking.Step;
                 float edge=step*parking.columns*.5f;
@@ -144,7 +144,23 @@ namespace Haven
                     MappedArt.Tuft(g,V(px,.07f,pz),Min(.52f,Min(dx,dz)*.41f),(uint)Hash(seed,tag+93),true);
             }
             var fields=new SitePatches(grid,width,depth);
-            while(fields.Next(SiteUse.Parking,out var area))MotorCourt(area,grid.parkingAngle);
+            while(fields.Next(SiteUse.Parking,out var area)){
+                if(t.kind!=Kind.Homes||t.wings.Tallest>2||Catalog.Mixed(t)||!AutomaticLowRise(t)||area.width>6.5f){
+                    MotorCourt(area,grid.parkingAngle);
+                    continue;
+                }
+                // Private drives keep their simulated spaces. The finish is
+                // poured in slabs with edge restraints instead of stall paint.
+                float cx=area.center.x,cz=area.center.y;
+                Top(cx,.078f,cz,area.width,area.height,C(0xcac5b5));
+                if(!Fine)continue;
+                for(int side=-1;side<=1;side+=2){
+                    Top(cx+side*(area.width*.5f-.079f),.087f,cz,.152f,area.height,C(0x726e63));
+                    if(area.width>2.45f)Top(cx+side*.79f,.081f,cz,.39f,area.height,C(0xb7b3a8,4));
+                }
+                for(float at=area.yMin+2.3f;at<area.yMax-.14f;at+=2.3f)
+                    Top(cx,.092f,at,area.width-.27f,.029f,C(0x716e67));
+            }
             if(grid.Units==0)return;
             // Merge roof plates, then glaze only the exposed perimeter. A
             // painted L or courtyard has continuous walls and no internal trim.

@@ -566,7 +566,9 @@ namespace Haven
                 }
             }
             operating.PopulationChange = State.PopulationChange;
+            MidnightProbe.Mark("services");
             CheckLodging(advance);
+            MidnightProbe.Mark("lodging");
             if(!advance&&State.civic.fireDay>0)CountLosses(ref State.civic);
             PublishCleaning(day,advance);
             Revision++;

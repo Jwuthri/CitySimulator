@@ -507,6 +507,14 @@ namespace Haven
                     MappedArt.TreeBed(g,new Vector3(6.85f,.073f,offset),4.3f+(k%19)*.119f,4.57f,k>>1);
                 }
                 if(g.low) continue;
+                // Recessed slots are batched with the existing curb geometry.
+                // No raised mesh for pedestrians or cycles to collide with.
+                if((k&3)==1){
+                    float z=Sign(offset)*4.79f;
+                    Flat(g,3.73f,z-.397f,4.06f,z+.397f,.062f,C(0x454b50));
+                    for(int bar=-3;bar<=3;bar++)
+                        Flat(g,3.758f,z+.104f*bar-.027f,4.032f,z+.104f*bar+.027f,.064f,C(0x20292b));
+                }
                 var at=new Vector3(6.64f,.055f,-offset);
                 if(edge>=Benches&&(props.bench||props.planter))StreetItem(g,edge,at,k);
                 else if(props.bench)MappedArt.ParkSeat(g,at,Vector3.forward,Vector3.right);

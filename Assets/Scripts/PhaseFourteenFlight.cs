@@ -28,7 +28,7 @@ namespace Haven {
             void Reload(){WriteSave(path,SnapshotNow());Begin(false,ReadSave(path));Close();SetSpeed(0);}
             if(Screen.width<=1280)largerText=true;
             void Lots(int start,int end,int width=21,int depth=29,int kind=2,bool follow=true){
-                PickTool(kind);freeShape=false;design[kind]=2;paintLots=false;rowLots=true;followRoad=follow;holdNextRow=true;
+                PickTool(kind);zoneAdvanced=true;freeShape=false;design[kind]=2;paintLots=false;rowLots=true;followRoad=follow;holdNextRow=true;
                 lotSettings[kind]=LotRules.Preset(2);lotSettings[kind].parking=0;
                 FixMetres(new Vector2Int(width,depth));anchor=Index(start,59);hover=Index(end,59);Preview();
             }
@@ -116,7 +116,7 @@ namespace Haven {
                 Pose(348,880,948);
                 float x=W-336,y=Mathf.Clamp(H-640,58,98);
                 yield return Press(x+86,y+77);
-                Check(blockTab==1&&matchingTitles.Count==24,"89 issues "+matchingTitles.Count);
+                Check(blockTab==1&&matchingTitles.Count==24,"89 inspector issues "+matchingTitles.Count);
                 for(int page=0;page<5;page++){
                     if(page==0||page==2||page==4){
                         int at=page==0?0:page==2?2:3;
@@ -126,7 +126,7 @@ namespace Haven {
                     }
                     if(page<4)yield return Press(x+274,y+354);
                 }
-                int id=RowId(rowIndex);PaintAddress();FinishPlan(false);
+                int id=RowId(rowIndex);PaintAddress();FinishPlan(false);zoneAdvanced=true;
                 Check(reviewingRow&&RowId(rowIndex)==id,"89 paint return");
                 SkipLot();ReturnLot(0);Check(reviewSites.Count==24,"89 restore");
                 yield return Press(x+151,y+77);

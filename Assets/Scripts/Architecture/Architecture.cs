@@ -311,7 +311,7 @@ namespace Haven
                 var c = o + Local(f,0,rise+.12f,-run-.32f);
                 var e = o + Local(f,0,rise+.12f,run+.32f);
                 var surface=tile;
-                if(g.urbanSurfaces)surface.a=12;
+                if(g.urbanSurfaces&&surface.a!=23)surface.a=12;
                 var eave=Shade(surface,.79f);
                 g.Quad(a,b,c,e,eave,eave,surface,surface);
                 if (Fine)

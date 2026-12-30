@@ -11,8 +11,8 @@ namespace Haven
             internal static readonly string[] Names=System.Array.ConvertAll(MidRise,name=>"building/"+name);
         }
         static string[] PanelFamilies=>PanelPaths.Names;
-        // Walk the same palette for every chord and both LODs. A missing
-        // accent falls back to the first complete family, never half a wall.
+        // Rotate window details within a single architectural family.
+        // Every chord and both LODs use the same brick, scale and cornice.
         bool Panel(Tile t,int role,out string name,out string slot,out CityKits.Kit kit){
             int start=(Clamp(t.income==0?1+Pick(5111,3):t.income,1,3)-1)*3+Pick(5112,3);
             int stride=Pick(5114,2)==0?2:5;
@@ -23,15 +23,14 @@ namespace Haven
                 var candidate=CityKits.Find(PanelFamilies[index]);
                 if(candidate==null)continue;
                 for(int j=0;j<4;j++){
-                    string key=Slots[(2+(Pick(5113+k*29,4)+j)%4)*5+3];
+                    string key=Slots[(2+(Pick(5113+k*29,4)+role+j)%4)*5+3];
                     if(!IsWall(candidate.Get(key))||!IsWall(candidate.Get(key,true)))continue;
-                    if(kit==null||role==0){name=family;slot=key;kit=candidate;}
-                    if(role--==0)return true;
-                    break;
+                    name=family;slot=key;kit=candidate;
+                    return true;
                 }
             }
-            if(kit==null)g.survey?.Reject("Wall","missing part");
-            return kit!=null;
+            g.survey?.Reject("Wall","missing part");
+            return false;
         }
 
         void BayDetails(CityKits.Socket[] sockets,Vector3 origin,Vector3 scale,float yaw,float span,Vector3 outward,int seed,bool portal,float clearance){
@@ -42,7 +41,7 @@ namespace Haven
             for(int i=0;i<sockets.Length;i++){
                 var a=sockets[i];
                 string kind=a.kind;
-                mesh.survey?.Attempt(kind);
+                mesh.survey?.Attempt(kind,"fitted wall");
                 if(!Fine){mesh.survey?.Reject(kind,"detail level");continue;}
                 if(kind=="Roof"){mesh.survey?.Reject(kind,"roof filter");continue;}
                 var n=rotation*SocketNormal(a.at,a.turn);
@@ -72,11 +71,14 @@ namespace Haven
                 }
                 placed++;mesh.survey?.Placed(kind);
                 // Secondary anchor on the new sill or rail, not a kit socket.
-                mesh.survey?.Attempt("Planter");
+                mesh.survey?.Attempt("Planter",balcony?"balcony":"sill");
                 if(Pick(7207+seed+i,3)!=0){mesh.survey?.Reject("Planter","density");continue;}
                 float h=balcony?.84f:.16f,z=balcony?.32f:.13f;
                 Piece(0,h,z,1.04f,.205f,.24f,ClayPot);
-                for(int j=-1;j<=1;j++)Piece(j*.31f,h+.16f,z,.36f,j==0?.25f:.17f,.29f,j==0?Hedge:Color32.Lerp(Hedge,Ink,.14f));
+                for(int j=-1;j<=1;j++){
+                    var root=point+right*(j*.31f)+Vector3.up*(h+.1f)+outward*(z*projection);
+                    MappedArt.Tuft(mesh,root,.31f+.068f*Pick(seed+i+j+8802,3),(uint)Hash(this.seed,seed+i+j),true);
+                }
                 mesh.survey?.Placed("Planter");
             }
         }

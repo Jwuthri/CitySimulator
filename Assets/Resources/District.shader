@@ -30,7 +30,9 @@ SubShader {
         #include "LaneWear.cginc"
         #endif
         UNITY_DECLARE_TEX2DARRAY(_CityKits);
-        UNITY_DECLARE_TEX2DARRAY(_KitDetails);
+        // Both kit arrays use repeat/trilinear filtering. Share a sampler
+        // to leave room for the city illumination maps on Metal.
+        UNITY_DECLARE_TEX2DARRAY_NOSAMPLER(_KitDetails);
         half _HasKitDetails;
         sampler2D _LawnMap;
         sampler2D _StreetLight;
@@ -63,12 +65,8 @@ SubShader {
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; float3 kit:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half radiance:TEXCOORD7; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; float3 kit:TEXCOORD6; SHADOW_COORDS(2)
-            #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
-            half finish:TEXCOORD4;
-            #endif
-            #ifdef URBAN_SURFACES
+            // Keep one Metal varying layout for instanced streets and district surfaces.
             half3 surface:TEXCOORD3;
-            #endif
         };
         v2f vert(app v){
             UNITY_SETUP_INSTANCE_ID(v);
@@ -100,16 +98,18 @@ SubShader {
                 o.tint.rgb*=lerp(.035h,1.h,sunlit);
                 o.tint.a*=lerp(.085h,1.h,sunlit);
             }
+            o.surface=0;
             #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
             half finish=round(v.color.a*255);
-            o.finish=(finish==2 || finish==3)?finish:0;
-            if(o.finish>0)o.tint.a=0;
+            if(finish==2 || finish==3){o.surface.z=-finish;o.tint.a=0;}
             #endif
             #ifdef URBAN_SURFACES
             // Unpack the block's color stream once per vertex. No extra mesh channel.
             half tag=round(v.color.a*255);
-            o.surface=0;
-            if(tag==19){
+            if(tag>=21&&tag<=25){
+                o.surface.z=tag==25?11:tag-9;
+                o.tint.a=0;
+            }else if(tag==19){
                 o.surface.z=10;
                 o.tint.a=0;
             }else if(tag>=15 && tag<=18 && abs(v.color.r*255-86)<.25 && abs(v.color.b*255-106)<.25){
@@ -136,6 +136,9 @@ SubShader {
             TRANSFER_SHADOW(o)
             return o;
         }
+        #ifdef URBAN_SURFACES
+        #include "BuiltFabric.cginc"
+        #endif
         #include "ParisCut.cginc"
         half4 frag (v2f i):SV_Target{
             if(i.wp.y<.1 && i.wp.y>-.4)ParisGround(i.wp);
@@ -147,7 +150,8 @@ SubShader {
             if(i.surface.z==0 && n.y>.97 && i.wp.y<.15 && i.kit.z<.5 &&
                i.tint.g>i.tint.r+.045 && i.tint.r>i.tint.b+.06 && i.tint.g>.45)
                 i.tint.rgb=meadow(_LawnMap,i.wp,i.tint.rgb);
-            if(i.surface.z==10)i.tint.rgb=membraneRoof(i.tint.rgb,i.wp.xz);
+            if(i.surface.z>=11)builtFinish(i.tint.rgb,n,i.wp,i.surface.z);
+            else if(i.surface.z==10)i.tint.rgb=membraneRoof(i.tint.rgb,i.wp.xz);
             else if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
             if(i.surface.z>=4.5 && i.surface.z<6.5)i.tint.rgb=facadePatina(i.tint.rgb,i.wp,n,i.owner);
             if(i.surface.z>=4.5 && i.surface.z<6.5)
@@ -169,13 +173,13 @@ SubShader {
                 i.tint.rgb=lerp(tex.rgb,i.tint.rgb*(1.32h*luma),coat*.82h);
                 polish=tex.a;
                 #ifdef URBAN_SURFACES
-                mineralWall(i.tint.rgb,n,i.wp,0,.46*(1-smoothstep(.16,.42,polish)));
+                mineralWall(i.tint.rgb,n,i.wp,0,.115*(1-smoothstep(.16,.42,polish)));
                 #endif
                 // Build the tangent basis only for close textured surfaces. Mirrored
                 // UV islands and scaled wings use the derivatives of the final mesh.
                 float viewDist=distance(i.wp,_WorldSpaceCameraPos.xyz);
                 UNITY_BRANCH if(_HasKitDetails>.5 && viewDist<325 && _DataLayer<.5){
-                    half4 surface=UNITY_SAMPLE_TEX2DARRAY(_KitDetails,float3(i.kit.xy,i.kit.z-1));
+                    half4 surface=UNITY_SAMPLE_TEX2DARRAY_SAMPLER(_KitDetails,_CityKits,float3(i.kit.xy,i.kit.z-1));
                     float3 u=cross(ddy(i.wp),n),v=cross(n,ddx(i.wp));
                     float2 dx=ddx(i.kit.xy),dy=ddy(i.kit.xy);
                     float3 t=u*dx.x+v*dy.x,b=u*dx.y+v*dy.y;
@@ -211,6 +215,8 @@ SubShader {
             // Cool glazing picks up a moving sky band above the neighboring roofline.
             half pane=saturate((i.tint.b-i.tint.r-.07)*7)*saturate((i.tint.g-i.tint.r)*8)
                          *saturate(1-abs(n.y)*3)*saturate((i.wp.y-2)*.23);
+            half roomMask=0;
+            float2 roomUV=0;
             half3 roomLamp=half3(1,.72,.36);
             if(i.kit.z>.5){
                 half glass=smoothstep(.45h,.9h,polish)*saturate(1-abs(n.y)*3)*(1-kitMetal);
@@ -258,6 +264,7 @@ SubShader {
                 half closeness=(1-smoothstep(95.,228.,distance(i.wp,_WorldSpaceCameraPos.xyz)))
                                *(1-smoothstep(.028,.11,max(footprint.x,footprint.y)));
                 if(i.owner>.5 && glass>.03h && closeness>0 && _DataLayer<.5){
+                    roomMask=glass*closeness;roomUV=frac(cells);
                     half insideGlow=i.tint.a;
                     half3 interior=urbanPane(color,half3(frac(cells),7+variant*.49),i.wp,n,insideGlow);
                     half2 uv=frac(cells);
@@ -291,11 +298,7 @@ SubShader {
             }
 
             #if defined(UNITY_INSTANCING_ENABLED) || defined(URBAN_SURFACES)
-            #ifdef URBAN_SURFACES
             half finish=-i.surface.z;
-            #else
-            half finish=i.finish;
-            #endif
             UNITY_BRANCH if(finish>1.5h){
                 float3 view=normalize(_WorldSpaceCameraPos.xyz-i.wp);
                 float3 ray=reflect(-view,n);
@@ -384,6 +387,11 @@ SubShader {
                     color+=half3(.64,.325,.095)*streak*light.b*_CityWeather.z*(_Night+.44*_Dusk);
                 }
             }
+            #ifdef URBAN_SURFACES
+            if(i.surface.z>=7 && i.surface.z<8.5){roomUV=i.surface.xy;roomMask=1;}
+            UNITY_BRANCH if(roomMask>.03 && i.owner>.5)
+                {half4 activity=roomLife(color,glow,i.wp,n,i.owner,roomUV,roomMask);color=activity.rgb;glow=activity.a;}
+            #endif
             color+=glow*i.radiance*(_Night+_Dusk*.19)*roomLamp*1.02;
             if(_Floodlight>0){
                 float strength=saturate(.63+.31*n.y+.12*n.x);

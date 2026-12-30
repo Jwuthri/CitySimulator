@@ -252,7 +252,7 @@ namespace Haven
                 yield return Press(MetricKey(1).center.x+171,BarTop-29);
                 Check(quietUntil[topic]==wallet.Day+7&&(bulletin<0||(int)problems[bulletin].issue!=topic),"mute duplicate stories");
             }
-            int fire=problems.FindIndex(p=>p.issue==BuildingIssue.Fire);
+            int fire=problems.FindIndex(p=>p.issue==BuildingIssue.Fire&&sim.VehicleGroup(sim.Frontage(p.lot))!=0);
             Check(fire>=0,"fire coverage gap");
             if(fire>=0){
                 int id=problems[fire].lot;TrackStreet(id);
@@ -311,18 +311,11 @@ namespace Haven
                 for(int k=0;k<first.lots.Length;k++)tiles[first.lots[k]].coverage[2]=original[k];
                 CompareResponse(id,Kind.Fire);
                 yield return Press(180,428);
-                int place=-1;
-                for(int r=1;r<=10&&place<0;r++)
-                for(int z=-r;z<=r&&place<0;z++)
-                for(int x=-r;x<=r;x++){
-                    if(Max(Abs(x),Abs(z))!=r)continue;
-                    var site=new Footprint(id%N+x,id/N+z,1,1);
-                    if(CheckSite(site)!=null||sim.SiteGroup(site)!=tiles[id].group)continue;
-                    place=site.Address;break;
-                }
+                int place=SuggestedStation(id,Kind.Fire,design[tool]);
+                Debug.Log($"Survey station suggestion {place} for {id} design {design[tool]} vehicle network {sim.VehicleGroup(sim.Frontage(id))}");
                 Check(place>=0&&tool==(int)Kind.Fire,"connected fire station site");
                 if(place>=0&&tool==(int)Kind.Fire){
-                    hover=place;Preview();Commit();Close();
+                    hover=place;Preview();Check(hasCoverage&&coverageAtLot>tiles[id].coverage[2],"station forecast improves target");Commit();Close();
                     Check(tiles[place].kind==Kind.Fire&&outcome.station==place&&outcome.projected>=0&&!outcome.closed,"order records forecast and keeps unmet demand open");
                     PickTool(0);StreetCard(id);compareLot=home;
                     var here=focus;
@@ -337,13 +330,40 @@ namespace Haven
                     }
                     Close();compareLot=-1;
                     for(int j=0;j<15;j++)AdvanceCityDay();
-                    try{WriteSave(path,SnapshotNow());restored=ReadSave(path);}
+                    Snapshot recruiting;
+                    try{WriteSave(path,SnapshotNow());restored=ReadSave(path);recruiting=ReadSave(path);}
                     finally{if(System.IO.File.Exists(path))System.IO.File.Delete(path);}
                     Begin(false,restored);SetSpeed(0);Close();outcome=journal[0];
                     Check(watchIndex>=0&&Watched(id)>=0&&streetReadings.Count==trackedCount&&
                         wallet.Day-streetReadings[Watched(id)].day==15&&outcome.station==place,"day 15 reload preserves baseline and station");
                     for(int j=0;j<15;j++)AdvanceCityDay();
+                    Debug.Log($"Survey station {place} route {sim.ServiceRoute(place,id)} jobs {tiles[place].jobs} limit {StationLimit(place,id)} forecast gap {outcome.projected}");
                     Debug.Log($"Survey with station day {wallet.Day} lot {id} missing fire {Shortfall(tiles[id],Kind.Fire)}, gaps {StreetGaps(tiles[id])}");
+                    bool MatchesReview(){
+                        var review=decisions.Find(d=>d.lot==id&&d.provider==place+1);
+                        return review!=null&&review.week.date==8&&review.month.date==31&&
+                            review.month.crew==$"{tiles[place].jobs}/{Catalog.JobCapacity(tiles[place])} staff"&&
+                            review.month.gaps==MissingServices(tiles[id]);
+                    }
+                    Check(MatchesReview()&&(Shortfall(tiles[id],Kind.Fire)==0||!outcome.closed&&outcome.current>0),
+                        "automatic hiring follow-up reflects actual staff and gaps, independent of forecast");
+
+                    // Same day-15 save with the player's Hire and Transfer actions.
+                    // Avoid pulling staff from services or the addresses being measured.
+                    Begin(false,recruiting);SetSpeed(0);Close();outcome=journal[0];
+                    var people=new List<Citizen>();
+                    for(int k=0;k<Catalog.JobCapacity(tiles[place]);k++){
+                        sim.Candidates(place,false,people);
+                        if(people.Count==0){
+                            sim.Candidates(place,true,people);
+                            people.RemoveAll(c=>!Catalog.Business(tiles[c.Work].kind)||Array.IndexOf(outcome.lots,c.Work)>=0);
+                        }
+                        if(people.Count==0||!sim.Recruit(place,people[0].Id,people[0].Work))break;
+                    }
+                    Debug.Log($"Survey recruited day {wallet.Day} fire staff {tiles[place].jobs} of {Catalog.JobCapacity(tiles[place])}");
+                    for(int j=0;j<15;j++)AdvanceCityDay();
+                    Debug.Log($"Survey staffed day {wallet.Day} fire staff {tiles[place].jobs}, missing fire {Shortfall(tiles[id],Kind.Fire)}");
+                    Check(MatchesReview()&&tiles[place].jobs>0,"staffed follow-up matches roster and actual coverage");
                     Check(SameSite(streetReadings[Watched(id)])&&Shortfall(tiles[id],Kind.Fire)<untreated,"same address improves against untouched city");
                     int total=0;
                     foreach(int lot in outcome.lots)

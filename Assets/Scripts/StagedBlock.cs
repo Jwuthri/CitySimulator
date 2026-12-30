@@ -86,21 +86,26 @@ namespace Haven {
             var prior=RecentFrontage();
             int later=0;foreach(var d in skipped)later+=Catalog.Price(d.plan);
             int paid=resumedFrom>0?Summarize(resumedFrom).paid:frontageEdit?.price??0;
-            Txt(R(x,y+30,300,24),$"{count} now   ·   {skipped.Count} optional   {Money(later)}",14,AccentInk,true);
-            Txt(R(x,y+56,300,24),$"{likelyStarts} now  ·  {committedCount} funded  ·  {afterCount} with works",13,TypeInk);
-            Txt(R(x,y+83,300,24),$"Due {Money(rowBill+(works.active?orderQuote.price:0))}   ·   Paid {Money(paid)}",15,TypeInk,true);
+            int ready=0,review=0;
+            for(int i=0;i<count;i++){
+                if(QuotePermit(i)==Permit.Ready)ready++;
+                if(QuotePermit(i)==Permit.Review)review++;
+            }
+            Txt(R(x,y+30,300,24),$"{ready} ready  ·  {review} under review  ·  {count-ready-review} blocked",14,AccentInk,true);
+            Txt(R(x,y+56,300,24),$"{skipped.Count} deferred  {Money(later)}   ·   Paid {Money(paid)}",13,TypeInk);
+            Txt(R(x,y+83,300,24),$"Walk {Money(crossing?.Price??0)}   ·   Works {Money(works.active?orderQuote.price:0)}",14,TypeInk,true);
             if(PlannerButton(R(x,y+116,48,33),"‹")){rowIndex=(rowIndex+count-1)%count;ReviewQuote();}
             if(PlannerButton(R(x+252,y+116,48,33),"›")){rowIndex=(rowIndex+1)%count;ReviewQuote();}
             Txt(R(x+48,y+116,204,33),$"{rowIndex+1}  {Names[(int)reviewTiles[rowIndex].kind]}  ·  {QuotePermit(rowIndex)}",14,TypeInk,true,1);
             var t=reviewTiles[rowIndex];
             Txt(R(x,y+154,300,24),rowDetail,13,TypeInk);
-            Txt(R(x,y+181,300,24),$"Minimum {t.rules.minFloors} floors   ·   {CitySim.OpeningSize(t)} places",14,TypeInk);
+            Txt(R(x,y+181,300,24),$"{Catalog.AllowedTiers(t)} · {CitySim.OpeningSize(t)} need / {selectedRoom} open",14,TypeInk);
             if(PlannerButton(R(x,y+213,148,33),"Defer lot"))SkipLot();
-            if(PlannerButton(R(x+153,y+213,147,33),"Lower minimum"))LowerStage();
-            if(PlannerButton(R(x,y+251,148,33),"Restore last")&&skipped.Count>0)ReturnLot(skipped.Count-1);
+            if(PlannerButton(R(x+153,y+213,147,33),QuotePermit(rowIndex)==Permit.Size?"Try smaller":"Lower minimum")){if(QuotePermit(rowIndex)==Permit.Size)blockTab=8;else LowerStage();}
+            if(PlannerButton(R(x,y+251,148,33),"Stage options"))blockTab=8;
             if(PlannerButton(R(x+153,y+251,147,33),"Undo")&&undoStreet!=null)undoStreet();
             if(PlannerButton(R(x,y+291,146,33),"Compare uses"))blockTab=7;
-            if(PlannerButton(R(x+153,y+291,147,33),streetStudy?(showFuture?"Painted plan":"All stages"):"First stage")){
+            if(PlannerButton(R(x+153,y+291,147,33),streetStudy?(showFuture?"Painted plan":"Full build-out"):"First openings")){
                 if(streetStudy&&!showFuture)showFuture=true;
                 else{streetStudy=!streetStudy;showFuture=false;}
                 ReviewQuote();

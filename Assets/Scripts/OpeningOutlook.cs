@@ -66,7 +66,8 @@ namespace Haven {
                         n=sim.ForecastGrid(combine?o.groups:new HashSet<int>{group},combine?o.p:0,combine?o.w:0);
                     if(pass==1&&j==rowIndex)selectedMarket=n;
                     var t=reviewTiles[j];t.level=1;
-                    var permit=PlannedPermit(ref n,t,RowId(j),out _);
+                    var permit=PlannedPermit(ref n,t,RowId(j),out int room);
+                    if(pass==1&&IncludesWorks&&j==rowIndex)selectedRoom=room;
                     if(pass==0){if(Eligible(permit))committedCount++;}
                     else{
                         afterPermit[j]=permit;

@@ -15,7 +15,13 @@ daily, audits, samples = {}, {}, {}
 summary = ""
 finished = False
 opening = 0
+seats = None
+metal_errors = 0
 for line in args.log.read_text(errors="replace").splitlines():
+    # Some native Metal diagnostics leave this prefix on the next Unity line.
+    line = line.removeprefix("(null)")
+    if "Metal: Error" in line:
+        metal_errors += 1
     if re.search(r"Exception:|Native Crash Reporting|Shader error|ERROR:|Invalid booking|Seat overlap", line):
         raise SystemExit(line)
     if line.startswith("Scale start "):
@@ -24,11 +30,19 @@ for line in args.log.read_text(errors="replace").splitlines():
         summary = line
     if line.startswith("Scale finished"):
         finished = True
+    checked = re.match(r"QA .* checked (\d+) seat reservations without overlap, (\d+) unassigned", line)
+    if checked:
+        seats = tuple(map(int, checked.groups()))
     if line.startswith("Night verified "):
         parts = line.split()
         day = int(parts[3])
         if day in audits:
             raise SystemExit(f"Duplicate audit on day {day}")
+        if day != len(daily) or seats is None:
+            raise SystemExit(f"Missing day or seat check at day {day}")
+        if sum(seats) != int(daily[day]["tickets"]) or seats[1] != int(daily[day]["missed"]):
+            raise SystemExit(f"Inconsistent reservation counts at day {day}")
+        seats = None
         audits[day] = dict(approval=int(parts[5]), memoryMiB=int(parts[7]))
     if not line.startswith(("Night day=", "Care day=", "Economy day=", "Finances day=")):
         continue
@@ -37,6 +51,8 @@ for line in args.log.read_text(errors="replace").splitlines():
     if line.startswith("Night"):
         if day != len(daily)+1:
             raise SystemExit(f"Nonconsecutive date {day}")
+        if int(values["missed"]) > int(values["tickets"]):
+            raise SystemExit(f"Impossible missed-leg count at day {day}")
         daily[day] = values
     else:
         # 'jobs' on the economy record means positions, on the frame log it means workers.
@@ -60,6 +76,9 @@ for day, audit in audits.items():
         raise SystemExit(f"Day {day} economy, population or treasury mismatch")
     row.update(snapshot)
     row.update(audit)
+    missing = set(fields) - row.keys()
+    if missing:
+        raise SystemExit(f"Missing fields at day {day}: {sorted(missing)}")
     rows.append({key: row[key] for key in fields})
 if not args.progress:
     with args.log.with_suffix(".csv").open("w", newline="") as output:
@@ -67,7 +86,7 @@ if not args.progress:
         writer.writeheader()
         writer.writerows(rows)
 print(f"{end} days, {len(rows)} audits, {sum(int(d['missed']) for d in daily.values()) / max(1,sum(int(d['tickets']) for d in daily.values())):.2%} missed legs")
-for field in ("pop", "jobs", "total", "peak", "moves", "accountsWait"):
+for field in ("pop", "jobs", "total", "peak", "moves", "accountsWait", "lodging"):
     values = [(float(d[field]), day) for day, d in daily.items() if field in d]
     if not values:
         continue
@@ -78,3 +97,5 @@ if rows:
     print(rows[-1])
 if summary:
     print(summary)
+if metal_errors:
+    raise SystemExit(f"{metal_errors} Metal errors. Rendering failed independently of simulation checks.")

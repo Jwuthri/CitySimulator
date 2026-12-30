@@ -15,7 +15,7 @@ namespace Haven
             internal Layer overlay;
             internal ProfilePage page;
             internal ProblemPin issues;
-            internal bool cards,pinned,fast;
+            internal bool cards,pinned,fast,reports;
             internal Edit cleared,pinCleared;
             internal (Vector3,Vector3,float,float,float,float,float,float) camera;
         }
@@ -32,7 +32,7 @@ namespace Haven
             trail.Push(new StreetReturn{lot=selected,use=tiles[selected].kind,pin=compareLot,
                 pinUse=CardLot(compareLot)?tiles[compareLot].kind:Kind.Empty,tab=addressTab,
                 speed=rate,resume=resume,fast=fastDays,overlay=layer,page=profile,issues=openIssues,index=issueIndex,
-                cards=cardsOpen,pinned=showPinned,camera=cardCamera,destination=destination});
+                reports=showReports,cards=cardsOpen,pinned=showPinned,camera=cardCamera,destination=destination});
             expandedLot=-1;
         }
         void StreetTool(int kind){
@@ -63,6 +63,7 @@ namespace Haven
                 Notify("Site replaced   ·   "+Location(step.lot));trail.Clear();
             }else{
                 InspectLot(step.lot);
+                showReports=step.reports;if(step.cards&&!showReports)serviceTab=-1;
                 addressTab=step.tab;profile=step.page;cardsOpen=step.cards;showPinned=step.pinned&&compareLot>=0;
                 openIssues=step.issues;issueIndex=step.index;
                 if(openIssues!=null)problemsDirty=true;

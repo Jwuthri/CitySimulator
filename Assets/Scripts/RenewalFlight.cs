@@ -67,6 +67,11 @@ namespace Haven
                         InspectLot(address);serviceTab=0;ReadDesk();
                         Check(HasServiceDesk&&trace!=null&&trace.available==trace.local+trace.imports-trace.exports,name+" service desk");
                     }else Check(liveParis==null&&CityBarVisible,name+" shared city HUD");
+                    RecordValues();valueMode=1;RankValues();
+                    FindSites((int)Kind.Homes,2,"Middle");
+                    Check(valueDay==wallet.Day&&offers.Count<=8&&offers.TrueForAll(o=>CheckSite(o.box)==null)&&
+                        (address<0||deskCity==sim)&&decisions.Count==0,name+" Azure13 survey, baseline and clean journal");
+                    finderKind=0;valueMode=0;
                     Debug.Log($"Renewal city {name} · {sim.BuildingCount} sites · {protectedCount} mapped or regional");
                     yield return null;
                 }
@@ -76,6 +81,17 @@ namespace Haven
                 Begin(false,null,true);yield return City(city);
                 Begin(false,Crossbay());yield return City("Crossbay");
                 Begin(false,Eastbank());yield return City("Eastbank");
+                if(Array.IndexOf(Environment.GetCommandLineArgs(),"-generatedQA")>=0){
+                    var land=new Landscape{version=1,layout=3,seed=3278,water=25,forest=25,ridges=10};
+                    var generated=new GeneratedMap(land);
+                    for(int j=-4;j<=4;j++){
+                        generated.tiles[generated.center+j]=new Tile{kind=Kind.Homes,level=2,people=18,design=2};
+                        generated.tiles[generated.center+j-N]=new Tile{kind=Kind.Road};
+                    }
+                    Begin(false,new Snapshot{generated=generated,landscape=land,tiles=generated.tiles,city="Inlet",
+                        focus=Pos(generated.center%N,generated.center/N),distance=300,angle=-15,tilt=55,clock=10.5f,localTime=7.92f});
+                    yield return City("Generated Inlet");
+                }
                 for(int i=0;i<Regions.Length;i++){
                     Begin(true,null,false,i+5);yield return City("Mapped "+Regions[i]);
                 }

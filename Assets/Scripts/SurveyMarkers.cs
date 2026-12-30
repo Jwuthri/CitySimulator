@@ -5,167 +5,187 @@ using static UnityEngine.Mathf;
 
 namespace Haven
 {
+    public sealed partial class Geo
+    {
+        // Only the survey material reads these local coordinates. Four vertices
+        // per ring keep dense streets inexpensive and the curves smooth at zoom.
+        internal void SurveyMark(Vector3 center,Vector3 across,Vector3 along,Color32 color,bool post){
+            kitUv??=new List<Vector3>();
+            while(kitUv.Count<Count)kitUv.Add(default);
+            Quad(center-across-along,center+across-along,center+across+along,center-across+along,color);
+            float h=post?2.25f:1,mode=post?2:1;
+            kitUv.Add(new Vector3(-1,-h,mode));kitUv.Add(new Vector3(1,-h,mode));
+            kitUv.Add(new Vector3(1,h,mode));kitUv.Add(new Vector3(-1,h,mode));
+        }
+    }
+
     public sealed partial class Mayor
     {
+        static readonly Color32 curbInk=Geo.C(0xb7edff,253),titleInk=Geo.C(0xf9fcff,255);
+        static readonly Color32 surveyBase=Geo.C(0x101925,189);
         readonly Dictionary<Vector2Int,Vector3> surveyPins=new();
-        static readonly Color32 curbInk=Geo.C(0x71dafa,255),titleInk=Geo.C(0xf1faf5,255);
-        static readonly Color32 surveyBase=Geo.C(0x102332,227);
-        float pinRadius;
+        readonly List<(Vector3 point,Color32 color,float radius,bool stake)> surveyMarks=new();
+        float pinRadius,pinSpacing;
+        int markStep,surveyHeading,surveyPitch;
         bool fineSurvey;
-        // Fine marks are drawn on the plan only. Buildings and distant rows
-        // keep a clean silhouette, with just the lot corners at wide zoom.
+        Vector3 surveyCenter;
+        int streetMarks,parcelMarks,activeStakes;
+
         void GridLine(Vector3 a,Vector3 b){
             a.y=b.y=.48f;
             var n=GuideSide((b-a).normalized)*pinRadius;
-            GuideBand(a,b,n,n,-.112f,.112f,Geo.C(0xe0f9fb,93));
+            GuideBand(a,b,n,n,-.08f,.08f,Geo.C(0xe0f9fb,65));
         }
 
-        void PlotGrid(Vector3 origin,Vector3 across,Vector3 back){
-            float width=across.magnitude,depth=back.magnitude;
-            for(int u=ZoneStep;u<width-.5f;u+=ZoneStep){
-                var p=origin+across*(u/width);
-                GridLine(p,p+back);
-            }
-            for(int v=ZoneStep;v<depth-.5f;v+=ZoneStep){
-                var p=origin+back*(v/depth);
-                GridLine(p,p+across);
-            }
-        }
-
-        void PlotGrid(CurveParcel p){
-            if(p.RectangleShape){
-                PlotGrid(p.Point(0),p.Point(1)-p.Point(0),p.Point(3)-p.Point(0));
-                return;
-            }
-            if(p.free)return;
-            // Interpolate the paired edges of each surveyed bend strip. Lines
-            // follow the actual curb and never escape the title at the rear.
-            float along=0,depth=p.depth*.01f;
-            int next=ZoneStep,last=p.ring.Length-1;
-            for(int i=0;i<p.Last;i++){
-                var a=p.Point(i);var b=p.Point(i+1);
-                var c=p.Point(last-i);var d=p.Point(last-i-1);
-                float length=Vector3.Distance(a,b);
-                for(int v=ZoneStep;v<depth-.5f;v+=ZoneStep)
-                    GridLine(Vector3.Lerp(a,c,v/depth),Vector3.Lerp(b,d,v/depth));
-                while(next<=along+length){
-                    float f=(next-along)/length;
-                    GridLine(Vector3.Lerp(a,b,f),Vector3.Lerp(c,d,f));
-                    next+=ZoneStep;
-                }
-                along+=length;
-            }
-        }
-        Vector3 surveyCenter;
-        // Reuse the snapping geometry and the quoted polygons. The guides
-        // never participate in hit testing or round the purchased dimensions.
+        // Use a single set of marks for road edges, existing property, the
+        // pending batch and the current stroke. Earlier entries win at seams.
         void ShowSurvey(){
-            int size=Clamp(RoundToInt(distance/24),2,22);
-            if(guideMode==3&&guideSize==size&&guideEnd==hover)return;
-            guideMode=3;guideSize=size;guideEnd=hover;
-            guideArt.Clear();surveyPins.Clear();
-            surveyInk.SetFloat("_Through",view.zoneBuildings?0:.9f);
-            fineSurvey=size<=11&&!view.zoneBuildings&&surveyOrder.Count<=24;
-            pinRadius=Clamp(size*.091f,.32f,1.12f);
-            surveyCenter=frontCursor??Pos(hover%N,hover/N);
-            int x=hover%N,z=hover/N;
-            if(FreeLot&&fineSurvey){
-                // Show the same grid used by free corners before the polygon
-                // closes. Keep this local so it never covers the whole city.
-                var center=Pos(x,z);
+            int size=Clamp(RoundToInt(distance/10),3,70);
+            int center=reviewingRow||hover<0?Index(Clamp(RoundToInt(focus.x/Size),0,N-1),Clamp(RoundToInt(focus.z/Size),0,N-1)):hover;
+            int heading=RoundToInt(angle/3),pitch=RoundToInt(tilt/4);
+            if(guideMode==3&&guideSize==size&&guideEnd==center&&surveyHeading==heading&&surveyPitch==pitch)return;
+            guideMode=3;guideSize=size;guideEnd=center;surveyHeading=heading;surveyPitch=pitch;
+            guideArt.Clear();surveyPins.Clear();surveyMarks.Clear();
+            streetMarks=parcelMarks=activeStakes=0;
+            pinRadius=Clamp(size*.048f,.20f,1.85f);
+            fineSurvey=size<=24;
+            markStep=ZoneStep*(fineSurvey?1:size<44?2:4);
+            pinSpacing=markStep*.72f;
+            int x=center%N,z=center/N;
+            surveyCenter=Pos(x,z);
+            if(FreeLot&&!reviewingRow&&fineSurvey&&hover>=0){
                 var extent=ZoneStep*7;
                 for(int i=-6;i<=6;i++){
-                    var a=center+Vector3.right*(i*ZoneStep);
-                    var b=center+Vector3.forward*(i*ZoneStep);
+                    var a=surveyCenter+Vector3.right*(i*ZoneStep);
+                    var b=surveyCenter+Vector3.forward*(i*ZoneStep);
                     GridLine(a-Vector3.forward*extent,a+Vector3.forward*extent);
                     GridLine(b-Vector3.right*extent,b+Vector3.right*extent);
                 }
             }
-            if(distance<520)Boundaries(x-6,z-6,x+6,z+6,NearbyEdge,true);
-            surveyPins.Clear();
-            if(surveyOrder.Count<=128){
-                bool sparse=!fineSurvey||surveyOrder.Count>12;
-                foreach(var (box,parcel) in surveyOrder){
-                    if(parcel!=null){
-                        if(fineSurvey&&!FreeLot)PlotGrid(parcel);
-                        int n=parcel.ring.Length;
-                        for(int i=0;i<n;i++){
-                            bool corner=parcel.free||i==0||i==parcel.Last||i==parcel.Last+1||i==n-1;
-                            SurveyEdge(parcel.Point(i),parcel.Point((i+1)%n),i<parcel.Last,
-                                i<=parcel.Last,corner,sparse);
-                        }
-                    }else{
-                        var a=Pos(box.X,box.Z)-new Vector3(8,0,8);
-                        var across=Vector3.right*(box.Width*Size);
-                        var deep=Vector3.forward*(box.Depth*Size);
-                        if(fineSurvey)PlotGrid(a,across,deep);
-                        SurveyEdge(a,a+across,false,false,true,sparse);
-                        SurveyEdge(a+across,a+across+deep,false,false,true,sparse);
-                        SurveyEdge(a+across+deep,a+deep,false,false,true,sparse);
-                        SurveyEdge(a+deep,a,false,false,true,sparse);
+            // Subdivide the actual surveyed perimeter, including both arcs of a
+            // curved property. The small planning grid never crosses a roof.
+            if(!reviewingRow&&hover>=0){
+                int active=0;
+                if(surveyOrder.Count>1){
+                    float nearest=float.MaxValue;
+                    var cursor=frontCursor??surveyCenter;
+                    for(int i=0;i<surveyOrder.Count;i++){
+                        var (box,p)=surveyOrder[i];
+                        float d=((p?.fit.Center??box.Center)-cursor).sqrMagnitude;
+                        if(d<nearest){active=i;nearest=d;}
                     }
                 }
+                for(int j=0;j<surveyOrder.Count;j++){
+                    int i=(j+active)%surveyOrder.Count;
+                    var (box,p)=surveyOrder[i];PlotMarks(p,box,j==0,problem!=null);
+                }
+                if(FreeLot&&surveyOrder.Count==0){
+                    var ring=outline.ring;
+                    for(int i=0;i+1<ring.Count;i++)
+                        MarkSide(FrontageStudy.Position(ring[i]),FrontageStudy.Position(ring[i+1]),i==0,true,false);
+                    if(ring.Count>0)SurveyPin(FrontageStudy.Position(ring[ring.Count-1]),titleInk,true);
+                }
+            }
+            if(HasBatch)for(int j=0;j<reviewSites.Count;j++){
+                int i=(rowIndex+j)%reviewSites.Count;
+                PlotMarks(reviewSites[i],gridReview?reviewBoxes[i]:default,reviewingRow&&j==0,
+                    i==rowProblem||reviewingRow&&j==0&&parcelDrag?.issue!=null);
+            }
+            parcelMarks=surveyMarks.Count;
+            if(size<=49){
+                int span=Clamp(CeilToInt(distance*.82f/Size),6,19);
+                Boundaries(x-span,z-span,x+span,z+span,NearbyEdge,true);
+            }
+            foreach(var m in surveyMarks)
+                guideArt.SurveyMark(m.point,Vector3.right*m.radius,Vector3.forward*m.radius,m.color,false);
+            // Upright pegs are reserved for the parcel currently being edited.
+            // Tilt them slightly toward the screen even in a top-down view.
+            var up=Vector3.Lerp(Vector3.up,cam.transform.up,.36f).normalized;
+            foreach(var m in surveyMarks)if(m.stake){
+                float r=m.radius*.51f;
+                guideArt.SurveyMark(m.point+up*(r*1.9f),cam.transform.right*r,up*(r*2.25f),
+                    m.color.Equals(GuideRed)?GuideRed:titleInk,true);
             }
             guideArt.Write(guideRibbon);
         }
 
-        bool NewPin(Vector3 point,float spacing){
-            var key=Vector2Int.FloorToInt(new Vector2(point.x,point.z)/spacing);
+        void PlotMarks(CurveParcel p,Footprint box,bool active,bool invalid){
+            if(p==null){
+                var a=Pos(box.X,box.Z)-new Vector3(8,0,8);
+                var w=Vector3.right*(box.Width*Size);var d=Vector3.forward*(box.Depth*Size);
+                MarkSide(a,a+w,false,active,invalid);MarkSide(a+w,a+w+d,false,active,invalid);
+                MarkSide(a+w+d,a+d,false,active,invalid);MarkSide(a+d,a,false,active,invalid);
+                return;
+            }
+            if(p.free){
+                for(int i=0;i<p.ring.Length;i++)MarkSide(p.Point(i),p.Point((i+1)%p.ring.Length),i==0,active,invalid);
+                return;
+            }
+            int last=p.Last,end=p.ring.Length-1;
+            MarkArc(p,0,last,true,active,invalid);
+            MarkArc(p,last+1,end,false,active,invalid);
+            MarkSide(p.Point(last),p.Point(last+1),false,active,invalid);
+            MarkSide(p.Point(end),p.Point(0),false,active,invalid);
+        }
+
+        void MarkArc(CurveParcel p,int start,int end,bool curb,bool active,bool invalid){
+            float length=0;
+            for(int i=start;i<end;i++)length+=Vector3.Distance(p.Point(i),p.Point(i+1));
+            int steps=Max(1,RoundToInt(length/markStep));
+            float offset=0;int k=0;
+            for(int i=start;i<end;i++){
+                var a=p.Point(i);var b=p.Point(i+1);
+                var ink=EdgeLine(a,b,curb,active,invalid);
+                float segment=Vector3.Distance(a,b);
+                while(k<steps&&k*length/steps<offset+segment){
+                    SurveyPin(Vector3.Lerp(a,b,(k*length/steps-offset)/segment),ink,active);k++;
+                }
+                offset+=segment;
+            }
+        }
+
+        Color32 EdgeLine(Vector3 a,Vector3 b,bool curb,bool active,bool invalid){
+            a.y=b.y=.52f;
+            var ink=invalid?GuideRed:curb?curbInk:titleInk;
+            var n=GuideSide((b-a).normalized)*pinRadius;
+            float width=active?.152f:.09f;
+            GuideBand(a,b,n,n,-width-.09f,width+.09f,surveyBase);
+            GuideBand(a,b,n,n,-width,width,ink);
+            return ink;
+        }
+        void MarkSide(Vector3 a,Vector3 b,bool curb,bool active,bool invalid){
+            var ink=EdgeLine(a,b,curb,active,invalid);
+            int steps=Max(1,RoundToInt(Vector3.Distance(a,b)/markStep));
+            for(int i=0;i<steps;i++)SurveyPin(Vector3.Lerp(a,b,i/(float)steps),ink,active);
+        }
+        void SurveyPin(Vector3 point,Color32 ink,bool active,bool nearby=false){
+            point.y=.52f;
+            var key=Vector2Int.FloorToInt(new Vector2(point.x,point.z)/pinSpacing);
             for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
                 if(surveyPins.TryGetValue(key+new Vector2Int(x,z),out var other)&&
-                    (point-other).sqrMagnitude<spacing*spacing)return false;
+                    (point-other).sqrMagnitude<pinSpacing*pinSpacing)return;
             surveyPins[key]=point;
-            return true;
+            bool post=active&&guideSize<36;
+            if(post)activeStakes++;
+            if(nearby)streetMarks++;
+            surveyMarks.Add((point,ink,pinRadius*(active?1.24f:nearby?.94f:1.03f),post));
         }
 
         void NearbyEdge(Vector3 a,Vector3 b,string label){
-            var delta=b-a;
-            if(((a+b)*.5f-surveyCenter).sqrMagnitude>108*108)return;
+            float range=Clamp(guideSize*8.2f,82,300);
+            if(((a+b)*.5f-surveyCenter).sqrMagnitude>range*range)return;
             bool property=label=="Property";
+            a.y=b.y=.33f;
             if(property){
-                var side=GuideSide(delta.normalized)*pinRadius;
-                GuideBand(a,b,side,side,-.11f,.11f,Geo.C(0xe3f5f5,165));
+                var n=GuideSide((b-a).normalized)*pinRadius;
+                GuideBand(a,b,n,n,-.084f,.084f,Geo.C(0xeeeff5,190));
             }
-            // Bend samples are much denser than the straight street stations.
-            int steps=Max(1,RoundToInt(delta.magnitude/(fineSurvey?ZoneStep:8)));
-            for(int i=0;i<steps;i++){
-                var point=a+delta*(i/(float)steps);
-                if((point-surveyCenter).sqrMagnitude>105*105)continue;
-                if(!NewPin(point,fineSurvey?ZoneStep*.82f:6.4f))continue;
-                PinRing(point+Vector3.up*.24f,pinRadius*.74f,property?titleInk:curbInk);
+            int steps=Max(1,RoundToInt(Vector3.Distance(a,b)/markStep));
+            for(int i=0;i<=steps;i++){
+                var point=Vector3.Lerp(a,b,i/(float)steps);
+                if((point-surveyCenter).sqrMagnitude>range*range)continue;
+                SurveyPin(point,property?titleInk:curbInk,false,true);
             }
-        }
-
-        void PinRing(Vector3 point,float radius,Color32 ink){
-            GuideDisk(point,radius,surveyBase,false,12);
-            GuideDisk(point,.82f*radius,ink,false,12);
-            GuideDisk(point,.51f*radius,surveyBase,false,12);
-        }
-
-        void SurveyEdge(Vector3 a,Vector3 b,bool frontage,bool curbEnd,bool corner,bool sparse){
-            a.y=b.y=.56f;
-            var delta=b-a;
-            var side=GuideSide(delta.normalized)*pinRadius;
-            var color=problem!=null?GuideRed:frontage?curbInk:titleInk;
-            GuideBand(a,b,side,side,-.36f,.36f,surveyBase);
-            float line=frontage?.23f:.135f;
-            GuideBand(a,b,side,side,-line,line,color);
-            if(corner)SurveyStake(a,curbEnd&&problem==null?curbInk:color);
-            if(sparse)return;
-            float length=delta.magnitude;
-            for(int j=ZoneStep;j<length-1;j+=ZoneStep){
-                var mark=a+delta*(j/length);
-                if(NewPin(mark,pinRadius*1.3f))PinRing(mark,pinRadius*.64f,color);
-            }
-        }
-
-        void SurveyStake(Vector3 point,Color32 color){
-            if(!NewPin(point,pinRadius*1.25f))return;
-            float r=pinRadius*1.09f;
-            PinRing(point,r,color);
-            if(view.zoneBuildings)return;
-            guideArt.Cylinder(point,r*.38f,r*1.83f,titleInk,6);
-            guideArt.Cylinder(point+Vector3.up*(r*1.83f),r*.38f,r*.32f,color,6,.23f*r);
         }
     }
 }

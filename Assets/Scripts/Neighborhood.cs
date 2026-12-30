@@ -144,6 +144,8 @@ namespace Haven
         void LotShelf(Kind k){
             if(dockMenu>=0)return;
             bool zone=Zoned(k);
+            if(ZoneCompact){ZoneDock();return;}
+            if(zone&&zoneAdvanced&&!districtBrush&&!showCodes&&DockReturn(ShelfX,ShelfY-41))return;
             float x=ShelfX,y=ShelfY;
             PlannerSheet(ShelfBounds);
             Icon(ToolIcon(tool),x+28,y+26,23,AccentInk);

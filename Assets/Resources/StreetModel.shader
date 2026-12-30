@@ -253,6 +253,12 @@ SubShader {
         }
         else if(state.w==-3){
             float h=v.vertex.y/max(_Height,1.0);
+            // Chin and lower lip movement follows speaking beats, leaving
+            // the eyes and upper skull on the original head turn.
+            if(state.y<-.26 && h>.83 && h<.935 && v.vertex.z>0){
+                float jaw=smoothstep(.84,.881,h)*(1-smoothstep(.883,.914,h))*smoothstep(.008,.054,v.vertex.z);
+                v.vertex.y-=jaw*.008*saturate(-state.y)*(.5+.5*sin(_StreetSeconds*18.5+code));
+            }
             float a=state.x*smoothstep(.68,.88,h);
             float2x2 twist=float2x2(1-.5*a*a,a,-a,1-.5*a*a);
             v.vertex.xz=mul(twist,v.vertex.xz);
@@ -274,8 +280,32 @@ SubShader {
                 float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
                 if(weights.y>.001)armPitch(v,_Height*float2(.626,-.011),1.13*weights.y);
             }
+            bool waiting=state.w==8&&state.x<0;
+            if(waiting)state.x=0;
             float3x4 skin=jointRows(part.x,state.x);
             UNITY_BRANCH if(part.z>0)skin=lerp(skin,jointRows(part.y,state.x),part.z);
+            UNITY_BRANCH if(state.w>=6){
+                float3x4 still=float3x4(1,0,0,0,0,1,0,0,0,0,1,0);
+                if(waiting)skin=still;
+                bool pair=state.w==6||state.w==7;
+                float turn=pair?state.y*(.24+.19*sin(_StreetSeconds*1.86)):state.y;
+                float neck=smoothstep(.77,.89,torso);
+                if(neck>.001 && state.w!=9){
+                    float c,s;sincos(turn*neck,s,c);
+                    float2x2 swivel=float2x2(c,s,-s,c);
+                    v.vertex.xz=mul(swivel,v.vertex.xz);
+                    v.normal.xz=mul(swivel,v.normal.xz);
+                    v.tangent.xz=mul(swivel,v.tangent.xz);
+                }
+                float side=sign(v.vertex.x);
+                float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
+                if(weights.x>.001&&((state.w==6&&state.y==side)||(state.w==8&&side>0)||state.w==9)){
+                    float3 goal=state.w==6?float3(side*.422,.986,.067):
+                        state.w==8?float3(.193,_Height*.723,.278):float3(side*.271,.978,.35);
+                    reachHand(v,weights,side,goal);
+                    skin=lerp(skin,still,weights.x);
+                }
+            }
             UNITY_BRANCH if(state.w==3||state.w==4){
                 float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
                 float side=state.w==4?1:state.y;
@@ -318,7 +348,7 @@ SubShader {
             v.normal=normalize(mul((float3x3)skin,v.normal));
             v.tangent.xyz=normalize(mul((float3x3)skin,v.tangent.xyz));
         }
-        if(identity>0&&state.w>-6&&state.w!=-2&&state.w!=-5&&state.w!=3&&state.w!=4&&state.x<.667)
+        if(identity>0&&state.w>-6&&state.w!=-2&&state.w!=-5&&state.w!=3&&state.w!=4&&state.w<6&&state.x<.667)
             v.vertex.y*=1+(floor(code/1024)-1.5)*.022;
         return float2(dye,cloth);
         #else

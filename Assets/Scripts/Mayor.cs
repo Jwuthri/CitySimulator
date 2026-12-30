@@ -32,6 +32,8 @@ namespace Haven
             public AlertCase[] alerts;
             public MayorMemory mayor;
             public StreetReading[] streetReadings;
+            public ValueBase values;
+            public Decision[] decisions;
             public int[] mutedAlerts;
             public GardenPlan[] gardens;
             public Promenade[] paths;
@@ -71,6 +73,9 @@ namespace Haven
             public int price,saleNumber,rescueDay=-1;
             public int block,recurring;
             public bool common;
+            public int reviewId,valueDate;
+            public List<Decision> retiredReviews;
+            public List<int> lostValues;
             public List<(StreetReading at,StreetReading prior)> watchBefore;
             public int divided=-1;
             public List<(int row,int index,int fee)> retired;
@@ -384,7 +389,7 @@ namespace Haven
             editLanes=copyLanes=singleItem=streetPalette=false;
             ResetResponse();ResetCards();
             RestoreCodes(data?.codes);
-            traceReturn=receivingShop=-1;showCash=previousMonth=false;accountTab=linkBlock=returnBlock=0;pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
+            dockBrush=queuedBrush=-1;zoneSlider=0;addingLots=zoneAdvanced=false;parcelDrag=null;traceReturn=receivingShop=-1;showCash=previousMonth=false;accountTab=linkBlock=returnBlock=0;pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
             wallet.Stars=Mathf.Clamp(wallet.Stars,0,5);
             celebrationEnd=0;newsRevision=story=-1;reportTab=scoreIndex=newsPage=0;
             Array.Clear(storyCount,0,storyCount.Length);
@@ -440,6 +445,7 @@ namespace Haven
             SetupGuides();InvalidateDailyRoutes();
             passengers.Dispatch(localTime*60,FastRouteRevision);
             RestoreStreet(data?.streetReadings);
+            RestoreReview(data);
             archiveLine=-1;passengers.RestoreStops(data?.stopArchive);passengers.RestoreHours(data?.stopHours);fleetRevision=-1;stopReport=false;pickedHour=-1;
             RestoreLineDays(data?.transitDays);RestoreAlerts(data?.alerts,data?.mutedAlerts);RestoreMayorMemory(data?.mayor);
             panel=Panel.None;layer=Layer.Natural;demandPinned=false;dockMenu=-1;
@@ -526,6 +532,9 @@ namespace Haven
         void Update(){
             if(sim==null||loadStage!=null)return;
             if(meshStudy!=null){UpdateStudy();return;}
+            if(holdNoise&&(panel!=Panel.Layers||layer!=Layer.Value||!Input.GetMouseButton(0)||WatchOpen||hideUI)){
+                holdNoise=false;if(layer==Layer.Value)RefreshMap();
+            }
             if(RealRegion.Current?.unionSquare==true&&liveParis==null&&panel==Panel.None&&
                !typing&&!findingPlace&&!onFoot&&(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))&&
                Input.GetKeyDown(KeyCode.B)&&File.Exists(StudyPath())){
@@ -768,7 +777,7 @@ namespace Haven
         }
 
         void PublishCityDay(){
-            RecordStreetClose();
+            UpdateDecisions();RecordStreetClose();
             PrepareParks(true);
             MidnightProbe.Mark("parks");passengers.Plan(FastRouteRevision);MidnightProbe.Mark("seats");
             dayUnseen=true;
@@ -808,6 +817,12 @@ namespace Haven
         int roomOwner,worldMask;
         float insideOrbit;
         void Keys(){
+            if(zoneSlider!=0){
+                if(Input.GetKeyDown(KeyCode.Escape))FinishZoneSlider(true);
+                return;
+            }
+            if(addingLots&&Input.GetKeyDown(KeyCode.Escape)){ResumeBatch();return;}
+            if(reviewingRow&&ZoneCompact&&(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter))&&parcelDrag==null){BuyBatch();return;}
             if(parcelDrag!=null){
                 if(Input.GetKeyDown(KeyCode.Escape))EndParcelDrag(true);
                 return;
@@ -874,7 +889,7 @@ namespace Haven
                 Preview();
             }
             if(mod && Input.GetKeyDown(KeyCode.Z)){
-                if(reviewingRow&&!Designing){undoStreet?.Invoke();return;}
+                if(HasBatch&&!Designing){if(ZoneCompact)UndoBatch();else undoStreet?.Invoke();return;}
                 if(tracingPark&&outlinePoints.Count>0){outlinePoints.RemoveAt(outlinePoints.Count-1);outlineIssue=null;}
                 else if(FreeLot&&corners.Count>0)UndoCorner();else if(Designing)RecallDesign(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));else UndoEdit();
             }
@@ -990,7 +1005,7 @@ namespace Haven
             editLine=-1;LeaveParisRide();LeaveResponse();regionShown=false;dockMenu=-1;demandPinned=false;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
         void PickTool(int kind){
             StreetTool(kind);
-            parcelDrag=null;reviewingRow=false;rowPalette=null;rowForms=null;savedGround=null;
+            dockBrush=queuedBrush=-1;zoneSlider=0;addingLots=zoneAdvanced=false;parcelDrag=null;reviewingRow=false;rowPalette=null;rowForms=null;savedGround=null;
             pinnedFacility=-1;
             showCodes=false;activeName=null;activeCode=default;
             districtBrush=false;
@@ -1112,6 +1127,8 @@ namespace Haven
             if(panel==Panel.Garden){ControlGarden(mouse);return;}
             if(frozen){orbit=moving=false;return;}
             if((dockMenu>=0||CityBarVisible&&demandPinned)&&!ui&&(Input.GetMouseButtonDown(0)||Input.GetMouseButtonDown(1))){dockMenu=-1;demandPinned=false;ui=true;}
+            if(zoneSlider!=0)return;
+            if(addingLots&&Input.GetMouseButtonDown(1)&&corners.Count==0){ResumeBatch();return;}
             if(parcelDrag!=null){
                 if(Input.GetMouseButtonDown(1))EndParcelDrag(true);
                 return;
@@ -1380,6 +1397,7 @@ namespace Haven
                 if(message!=null)problem=message;
             }
             SurveyZoning();
+            if(addingLots)PreviewBatch();
             MeasureRoadOrder();
             SurveyStreet();
             CheckObliqueJoin();
@@ -1392,13 +1410,17 @@ namespace Haven
             view.overlay.SetPixels32(preview);view.overlay.Apply(false);
         }
         void Commit(bool fromMap=false){
-            bool reviewPlacement=fromMap&&!quickZone&&Zoned((Kind)tool)&&!FreeLot&&!brushNext;
+            if(fromMap&&addingLots){AppendStroke();return;}
+            bool reviewPlacement=fromMap&&(!quickZone||ZoneCompact)&&Zoned((Kind)tool)&&!FreeLot&&!brushNext;
             bool reviewSingle=SingleLot&&(singleBend?frontParcels.Count>0:
                 problem==null&&previewLot.Area>0&&!earth.grades.ContainsKey(previewLot.Address));
             if(hover>=0&&brush.Count>0&&!studyingFront&&!districtBrush&&
                 (holdNextRow&&(RowLots||Painting)||reviewPlacement&&(RowLots||Painting||reviewSingle))){
                 HoldRow();
-                if(reviewPlacement)seamUnlocked=true;
+                if(reviewPlacement){
+                    seamUnlocked=true;batchAll=reviewSites.Count>1;
+                    if(queuedBrush>=0)BeginBrush(queuedBrush);
+                }
                 return;
             }
             if(SamplingRoad){CopyLanes();return;}
@@ -1493,6 +1515,7 @@ namespace Haven
             wallet.editSpend+=undo?-edit.price:edit.price;
             AccountEdit(edit,undo);
             UpdateTitles(edit,undo);
+            ReviewDecision(edit,undo);
             if(edit.street){buses.Refresh();metro.Refresh();rail.Refresh();}
             else for(int i=0;i<edit.ids.Count;i++)if(Catalog.Depot(edit.before[i])||Catalog.Depot(tiles[edit.ids[i]])){buses.Refresh();break;}
             if(undo&&edit.displacedWater!=null){
@@ -1504,7 +1527,8 @@ namespace Haven
             PrepareParks();
             routeId=-1;InvalidateDailyRoutes();
             view.DirtyParcels(edit.added);view.DirtyParcels(edit.removed);
-            sim.Refresh();view.Changed();if(edit.street||edit.bus>=0)traffic.Refresh();RefreshMap();
+            sim.Refresh();if(!undo&&edit.reviewId>0)ReadPermitStart(edit.reviewId);
+            view.Changed();if(edit.street||edit.bus>=0)traffic.Refresh();RefreshMap();
         }
         readonly List<int> trafficRoads=new List<int>();
         int trafficMinute,slowRoads,accidents;
@@ -1533,6 +1557,7 @@ namespace Haven
         // It cannot change a footprint, road layout or land use. Edits and
         // layer switches always go through the complete redraw below.
         void RefreshDailyMap(){
+            if(layer==Layer.Value&&housingLayer==0&&!WatchOpen){RefreshMap();return;}
             if(WatchOpen&&watchMode!=2){PaintStreet();Preview();return;}
             if(housingLayer==0 && (layer==Layer.Natural||layer==Layer.Zones)){
                 if(tool!=0||selected>=0)Preview();
@@ -1561,6 +1586,7 @@ namespace Haven
         void RefreshMap(bool force=true){
             if(!force){RefreshDailyMap();return;}
             SummarizeLayer();RebuildObservations();
+            if(layer==Layer.Value&&!WatchOpen)RankValues();
             trafficRoads.Clear();
             for(int i=0;i<Count;i++){
                 int owner=Footprint.Owner(tiles,i);
@@ -1579,7 +1605,7 @@ namespace Haven
                     else surface[i]=default;
                     continue;
                 }
-                surface[i]=layer>=Layer.Employment?InsightColor(owner,t):ServiceColor(t);
+                surface[i]=layer==Layer.Value&&!WatchOpen?ValueInk(owner,t):layer>=Layer.Employment?InsightColor(owner,t):ServiceColor(t);
             }
             PaintStreet();
             if(layer==Layer.Traffic && housingLayer==0)PaintTraffic();

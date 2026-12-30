@@ -243,11 +243,12 @@ namespace Haven
         string AllocateParcel(CurveParcel p,ParcelBook book){
             string obstacle=ParcelConflict(tiles,book,p);
             if(obstacle!=null)return obstacle;
+            if(addingLots&&ReservedGround(p))return "Already in the plan";
             foreach(var neighbor in fittingGap?reviewSites:frontParcels)if(p.Overlaps(neighbor))return "Overlapping lots";
             int best=-1;float score=float.MaxValue;
             foreach(int id in p.cells){
                 if(metro.Overhead(id)||rail.Overhead(id)||tiles[id].metroStop)return "Transit clearance";
-                if(tiles[id].kind!=Kind.Empty||(fittingGap?reviewSites.Exists(site=>site.address==id):brush.Contains(id)))continue;
+                if(ReservedAddress(id)||tiles[id].kind!=Kind.Empty||(fittingGap?reviewSites.Exists(site=>site.address==id):brush.Contains(id)))continue;
                 float d=(p.frame-Pos(id%N,id/N)).sqrMagnitude;
                 if(d<score){best=id;score=d;}
             }
@@ -256,7 +257,7 @@ namespace Haven
                 var seen=new HashSet<int>();
                 bool Move(CurveParcel plot){
                     foreach(int cell in plot.cells){
-                        if(tiles[cell].kind!=Kind.Empty||!seen.Add(cell))continue;
+                        if(ReservedAddress(cell)||tiles[cell].kind!=Kind.Empty||!seen.Add(cell))continue;
                         int index=brush.IndexOf(cell);
                         if(index>=0){
                             var prior=frontParcels[index];

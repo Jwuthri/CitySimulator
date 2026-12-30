@@ -144,13 +144,13 @@ namespace Haven {
             if(crossing!=null)Txt(R(x,y+168,300,28),$"{crossing.Breadth} m walk · {passageArea} m² reserved · {Money(crossing.Price)}",14,TypeInk);
             if(heldGaps.Count>0){
                 int i=heldGaps.Count-1;
-                Txt(R(x,y+204,300,24),$"{(heldGaps[i].a-heldGaps[i].b).magnitude:0} m remaining along curb",14,TypeInk,true);
+                Txt(R(x,y+204,300,24),$"{(heldGaps[i].a-heldGaps[i].b).magnitude:0} m · {heldGaps[i].reason}",14,TypeInk,true);
                 if(PlannerButton(R(x,y+237,300,33),"Fit a narrow title")){seamUnlocked=true;FitGap(i);}
                 if(!paired&&PlannerButton(R(x,y+276,300,33),"Spread across unlocked widths")){
                     seamUnlocked=true;if(!SpreadGap(i))Notify("Keep two unpainted neighbors clear");
                 }
             }
-            if(PlannerButton(R(x,y+320,300,33),"Keep layout  ·  Return to lots"))blockTab=0;
+            if(PlannerButton(R(x,y+320,300,33),heldGaps.Count>0?"Keep gap open  ·  Return":"Keep layout  ·  Return to lots"))blockTab=0;
         }
         int TitleArea(){
             int area=0;
@@ -168,14 +168,14 @@ namespace Haven {
             int n=reviewSites.Count;
             PlannerSheet(R(x,y,328,foldBlock?104:545));
             x+=14;
-            Txt(R(x,y+6,251,25),$"{n} {(n==1?"lot":"lots")}   ·   {Money(rowBill+(works.active?orderQuote.price:0))}   ·   {QuoteStarts} {(IncludesWorks?"after works":"eligible now")}",16,TypeInk,true);
+            Txt(R(x,y+6,251,25),$"Buying {n}   ·   {Money(rowBill+(works.active?orderQuote.price:0))}",16,TypeInk,true);
             int people=0,jobs=0;
             foreach(var plan in reviewTiles){
                 var live=plan;live.level=1;
                 if(live.kind==Kind.Homes)people+=Catalog.Capacity(live);
                 jobs+=Catalog.JobCapacity(live);
             }
-            Txt(R(x,y+32,268,25),$"{people} residents · {jobs} jobs · {Money(reviewUpkeep+(works.active?orderQuote.monthly:0))}/mo",13,SecondaryInk);
+            Txt(R(x,y+32,268,25),$"Capacity  {people} residents · {jobs} jobs · {Money(reviewUpkeep+(works.active?orderQuote.monthly:0))}/mo",13,SecondaryInk);
             if(PlannerButton(R(x+252,y+13,48,35),foldBlock?"Open":"Hide"))foldBlock=!foldBlock;
             if(foldBlock){
                 if(PlannerButton(R(x,y+61,300,32),rowError==null?"Review purchase":"Resolve · "+rowError)){
@@ -217,6 +217,7 @@ namespace Haven {
                 Txt(R(x,y+331,300,25),rowDetail,14,TypeInk);
             }else if(blockTab==2)SupplySheet(x,y);
             else if(blockTab==5)LandSheet(x,y);
+            else if(blockTab==8)FitSheet(x,y);
             else if(blockTab==6)StageSheet(x,y);
             else if(blockTab==7)CompareUses(x,y,RowId(rowIndex),reviewTiles[rowIndex],reviewSites[rowIndex],true);
             else if(blockTab==4)WorksSheet(x,y);

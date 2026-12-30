@@ -148,10 +148,13 @@ namespace Haven
             Top(x,.046f,z,w+.67f,d+.63f,C(0x7b7961));
             // The caller already applies the lot's vertical growth scale.
             const float pitch=3.04f;
-            Wing(t,x,z,w,d,level,pitch,wall,trim,true,0,w,Min(4.3f,w*.7f));
-            if(KitName(t,level)==null||Min(w,d)<4.3f)FrontDoor(t,body,pitch,trim);
             float front=body.yMin;
-            B(x,.14f,front-.65f,2.57f,.24f,1.25f,Stone);
+            bool crafted=Dwelling(t,body,level,pitch,front+8,Min(8-Abs(x)-w*.5f,8-body.yMax));
+            if(!crafted){
+                Wing(t,x,z,w,d,level,pitch,wall,trim,true,0,w,Min(4.3f,w*.7f));
+                if(KitName(t,level)==null||Min(w,d)<4.3f)FrontDoor(t,body,pitch,trim);
+                B(x,.14f,front-.65f,2.57f,.24f,1.25f,Stone);
+            }
             Tree(-5.88f,-5.76f,4.62f+Pick(7,3),17);
             if(Pick(8,4)>0)Tree(6.26f,6.02f,4.71f+Pick(79,3),98);
             if(!Fine)return;
@@ -159,6 +162,7 @@ namespace Haven
             var o=V(x,0,z);
             for(int j=-1;j<=1;j+=2){
                 float u=j*(w-1.35f)*.5f;
+                if(crafted)continue;
                 if(Pick(451,2)==0)Planter(x+u,.055f,front-.7f,1.23f,.66f);
                 Trim(o,0,j*(w*.5f-.18f),level*pitch*.5f,d*.5f+.088f,.1f,level*pitch,.13f,Lead);
             }

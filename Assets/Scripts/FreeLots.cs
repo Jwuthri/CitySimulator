@@ -241,7 +241,9 @@ namespace Haven
             Preview();
             if(problem!=null||frontParcels.Count!=1){Notify(problem??"Check the outline");return;}
             corners.Clear();
-            if(brushNext||Catalog.ServiceSite((Kind)tool))BeginPlan(frontParcels[0]);
+            if(addingLots)AppendStroke();
+            else if(ZoneCompact){HoldRow();seamUnlocked=true;batchAll=false;if(queuedBrush>=0)BeginBrush(queuedBrush);}
+            else if(brushNext||Catalog.ServiceSite((Kind)tool))BeginPlan(frontParcels[0]);
             else BuildRow();
         }
 

@@ -94,7 +94,11 @@ namespace Haven
                         var d=sim.DeliveryAt(shipment);
                         Text(2,$"{d.Cases} cases    {ClockText(d.Departure)} → {ClockText(d.Arrival)}");
                         bool late=report.Kind==Kind.Shops&&d.Arrival>=report.ClosingMinute;
-                        Text(3,d.Bay>0?$"Bay {Location(d.Bay-1)}  ·  {d.Items} items at {ClockText(d.Arrival)}":late?"After closing   ·   Next day stock":next<0?"Last delivery today":d.OnRoad(localTime*60)?"Truck en route":"Scheduled consignment",late);
+                        float minute=localTime*60;
+                        bool blocked=d.Bay>0&&t.serviceCurb==d.Bay&&bay!=d.Bay-1;
+                        Text(3,blocked?"Reserved curb unavailable":d.Bay>0?
+                            (minute<d.Departure?"Reserved":minute<d.Unload?"En route":minute<d.Arrival?"Unloading":"Handoff due "+ClockText(d.Arrival))+
+                            $" · {Location(d.Bay-1)} · {d.Items} items":late?"After closing   ·   Next day stock":next<0?"Last delivery today":d.OnRoad(localTime*60)?"Truck en route":"Scheduled consignment",late||blocked);
                         if(next>=0&&Button(R(x,y+203,144,37),"Follow freight")){WatchFreight(lot);return;}
                     }else{
                         Text(2,report.Shortfall>0?"Unfilled order   ·   "+report.Shortfall+" items":"No local consignment",report.Shortfall>0);
@@ -132,7 +136,7 @@ namespace Haven
                             bool missing=stay==null||stay.destination.id!=lot;
                             bool missed=missing?traffic.Parking.missedDrivers.Contains(c.Id):stay.Missed;
                             Text(2,missed?"Missed   ·   No parking":missing?"Scheduled   ·   Parking unknown":
-                                trip=="No completed trip"?"Scheduled   ·   "+ClockText((int)stay.Inside):(stay.Here(localTime*60)?"Parked   ·   ":"Booked   ·   ")+trip);
+                                trip=="No completed trip"?"Reserved   ·   "+ClockText((int)stay.Inside):(stay.Here(localTime*60)?"Parked   ·   ":"Booked   ·   ")+trip);
                             if(!missing&&!missed&&stay.Walk!=null){
                                 var points=stay.Walk.points;
                                 for(int j=1;j<points.Count;j++)DesignLine(Project(points[j-1]),Project(points[j]),4,Mint);

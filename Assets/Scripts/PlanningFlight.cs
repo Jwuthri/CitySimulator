@@ -20,6 +20,9 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-zoneDockQA")>=0){
+                yield return ZoneDockFlight(photo,Check);yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parcelDragQA")>=0){
                 yield return ParcelDragFlight(photo,Check);yield break;
             }
@@ -48,6 +51,7 @@ namespace Haven
                 Check(problem==null&&sites>1&&area>0&&total>0,"row quote");
                 yield return photo("SurveyPlan");
                 Check(SmallPlots&&sites>=6&&frontParcels.TrueForAll(p=>p.FrontMetres<=24),"compact apartment plots");
+                yield return Press(DockX+488,DockY-33);
                 yield return Press(ShelfX+356,ShelfY+134);
                 Debug.Log($"Small plots {sites} vs {quote.sites} large on the same 128 m frontage");
                 Check(!SmallPlots&&quote.sites<sites&&problem==null,"large size toggle");
@@ -509,6 +513,7 @@ namespace Haven
             Check(quote.sites>1&&quote.sites==frontParcels.Count&&quote.area==frontArea&&quote.initial>0&&quote.limit>=quote.initial,"measured parcel quote");
             Pose(Index(43,48),59,232);yield return photo("ParcelReview");
             int current=price,amount=quote.sites;
+            yield return Press(DockX+488,DockY-33);
             var details=R(ShelfX+16,ShelfBounds.yMax-201,156,32);
             yield return Press(details);
             Check(lotDetails&&quote.sites==amount&&price==current,"expanded controls preserve estimate");

@@ -22,15 +22,17 @@ namespace Haven
         }
         void OpenProjects()
         {
-            streetFocus=false;
+            listingOrder=0;streetFocus=false;
             IndexProjects();
             watchLot = -1;
             projectPage = 0;
             showWaiting = building.Count == 0 && waiting.Count > 0;
             Open(Panel.Projects);
         }
+        bool permitCard;
         void Watch(int id,bool focusSite=true)
         {
+            permitCard=false;
             if (panel != Panel.Projects) OpenProjects();
             revisionId=-1;
             choiceLot=-1;
@@ -113,10 +115,33 @@ namespace Haven
                 default: return "A developer can start on any new day.";
             }
         }
+        void PermitSummary(int id){
+            var t=tiles[id];
+            var box=AddressRect(0,id);box.height=273;
+            AddressAnchor(box,id,Gold);LotCard(box);
+            float x=box.x+15,y=box.y+12;
+            var permit=sim.WaitingOn(id,out int local);
+            Txt(R(x,y,251,25),Names[(int)t.kind]+"   /   "+Location(id),17,White,true);
+            if(Sym(R(x+268,y,32,32),24,"Close")){Close();return;}
+            Txt(R(x,y+26,300,21),"FOR SALE   ·   DAY "+wallet.Day,12,Gold,true);
+            Txt(R(x,y+55,300,23),"Can it open?",13,Mint,true);
+            Txt(R(x,y+77,302,25),Issue(permit,local,id),14,White,true);
+            Txt(R(x,y+101,302,24),Remedy(permit,t.kind),12,Pearl);
+            Fill(R(x,y+133,301,1),Line);
+            Txt(R(x,y+139,300,23),"Who would move in?",13,Mint,true);
+            Txt(R(x,y+161,300,25),Catalog.AllowedTiers(t)+"   ·   "+local+"% local demand",14,White,true);
+            Txt(R(x,y+186,300,21),MarketLine(t.kind,CitySim.OpeningSize(t),sim.Openings(id)),13,Pearl);
+            if(Button(R(x,y+216,98,34),"Locate"))GoToLot(id,99);
+            if(Button(R(x+103,y+216,94,34),"Details"))permitCard=false;
+            if(PrimaryButton(R(x+202,y+216,100,34),"Revise")){permitCard=false;Revise(id);}
+        }
         void ProjectSheet(float x,float y)
         {
             IndexProjects();
             if (watchLot>=0 && (int)tiles[watchLot].kind<2) BackToProjects();
+            if(permitCard&&watchLot>=0&&Catalog.ForSale(tiles[watchLot])&&revisionId<0){
+                PermitSummary(watchLot);return;
+            }
             if(watchLot>=0){
                 var pos=Footprint.At(watchLot,tiles[watchLot]).Center+Vector3.up*(view.heights[watchLot]+1.4f);
                 var pixel=cam.WorldToScreenPoint(pos);
@@ -263,13 +288,22 @@ namespace Haven
                 Open(Panel.Inspect);selected=id;Preview();return;
             }
             if(planned){
-                bool resize=sim.WaitingOn(id,out _)==Permit.Size&&t.rules.minFloors>1;
-                if(PrimaryButton(R(x+158,y+61,149,34),resize?"Try fewer floors":"Revise plan")){
+                ParcelBook.For(tiles).sites.TryGetValue(id,out var site);
+                Tile offer=t;
+                bool resize=sim.WaitingOn(id,out _)==Permit.Size&&SmallerPlan(id,t,site,sim.Openings(id),out offer,out _);
+                if(PrimaryButton(R(x+158,y+61,149,34),resize?"Try smaller":"Revise plan")){
                     Revise(id);
-                    if(resize){
-                        while(revisionRules.minFloors>1&&CitySim.OpeningSize(RevisedPlan(t))>sim.Openings(id))revisionRules.minFloors--;
-                    }
+                    if(resize)revisionRules=offer.rules;
                     return;
+                }
+            }
+            if(planned&&wallet.rows!=null){
+                int page=System.Array.FindIndex(wallet.rows,r=>{
+                    int k=System.Array.IndexOf(r.lots,id);return k>=0&&r.fees[k]!=-1&&r.Use(k)==t.kind;
+                });
+                if(page>=0&&LotTab(R(x+189,y-127,118,33),"Street")){
+                    blockTitle=System.Array.IndexOf(wallet.rows[page].lots,id);
+                    ReviewStreet(page);return;
                 }
             }
             if(planned && LotTab(R(x+189,y-92,118,33),"Copy lot")){CopyLot(t);return;}

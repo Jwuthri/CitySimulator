@@ -77,7 +77,7 @@ namespace Haven
             float yaw=Atan2(-tangent.x,-tangent.y)*Rad2Deg;
             int rows=Min(6,floors/2);
             int rhythm=Pick(5140,3);
-            var paint=Color32.Lerp(Geo.C(0xffffff),wall,.49f);
+            var paint=Color32.Lerp(Geo.C(0xffffff),wall,.77f);
             float lip=0;
             for(int i=0;i<count;i++){
                 var center=origin+tangent*(margin+step*(i+.5f));
@@ -101,7 +101,7 @@ namespace Haven
                 for(int row=0;row<rows;row++){
                     float y=start+2*row*pitch;
                     var anchor=AtHeight(center+normal*(reveal-3*depth),y+.035f);
-                    g.KitPart(part,anchor,size,yaw,portal?Color32.Lerp(paint,trim,.18f):paint);
+                    g.KitPart(part,anchor,size,yaw,paint);
                     g.survey?.Module(name,slot,slot,part,kit,g.low);
                     if(g.survey!=null)g.survey.bays++;
                     if(kit.sockets.TryGetValue(slot,out var sockets))

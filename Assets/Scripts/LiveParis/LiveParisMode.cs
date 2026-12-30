@@ -468,6 +468,7 @@ namespace Haven
             if(s.daylight){clock=12;night=dusk=0;}
             if(!s.tracking){
                 var surface=focus;surface.y=0;
+                traffic?.LiveConditions(cam,surface,localTime);
                 MidnightProbe.Mark("inputs");
                 outskirts?.Stream(cam,surface,distance,view.material);
                 float motion=data.Replay?s.history.playing?Min(.25f,dt*s.history.speed):0:dt;

@@ -43,6 +43,7 @@ namespace Haven
                 else trim=Frame(t);
             }
             t.style.Colours(ref stone,ref trim);
+            bool crafted=false;
             int roof=0;
             for(int i=1;i<plan.Count;i++)
                 if(plan[i].floors>plan[roof].floors)roof=i;
@@ -51,6 +52,10 @@ namespace Haven
                 var r=wing.Rect(width,depth);
                 bool entrance=r==plan.Entrance(width,depth);
                 float gap=entrance&&Architecture.CanFinish(t)?Min(4.3f,r.width*.7f):0;
+                if(entrance&&plan.Count==1&&Dwelling(t,r,wing.floors,pitch,r.yMin+depth*.5f,
+                    Min(width*.5f-Abs(r.center.x)-r.width*.5f,depth*.5f-r.yMax))){
+                    crafted=true;continue;
+                }
                 Wing(t,r.center.x,r.center.y,r.width-.08f,r.height-.08f,wing.floors,pitch,
                     i%2==0?stone:Shade(stone,.935f),trim,true,0,r.width-.08f,gap,i==roof);
                 if(t.build>0)for(float x=r.xMin+.3f;x<r.xMax;x+=3)
@@ -59,10 +64,10 @@ namespace Haven
             var entry=plan.Entrance(width,depth);
             float cx=entry.center.x,z=entry.yMin,door=Min(4.3f,entry.width*.7f);
             float length=depth*.5f+z;
-            Path(cx,z-length*.5f,door+.36f,length);
-            if(Architecture.CanFinish(t)&&Grid.Zoned(t.kind))FrontDoor(t,entry,pitch,trim);
+            Path(cx,z-length*.5f,crafted?1.85f:door+.36f,length);
+            if(!crafted&&Architecture.CanFinish(t)&&Grid.Zoned(t.kind))FrontDoor(t,entry,pitch,trim);
             else if(Architecture.CanFinish(t)&&Architecture.Civic(t))CivicDoor(t,cx,z,door,pitch,trim);
-            else{
+            else if(!crafted){
                 B(cx,1.4f,z-.15f,door,2.8f,.39f,Ink);
                 B(cx,1.32f,z-.37f,door*.82f,2.62f,.12f,Glass);
                 B(cx,1.32f,z-.46f,.14f,2.62f,.1f,White);
@@ -75,7 +80,7 @@ namespace Haven
             }
             if(plan.site.Active){
                 PaintedYard(t,width,depth,pitch,stone,trim,parcel);
-                PropertyGrounds(t,width,depth,parcel,stone,trim);
+                PropertyGrounds(t,width,depth,parcel,stone,trim,crafted);
                 return;
             }
             // Leave the entrance walk and occupied areas clear of landscaping.

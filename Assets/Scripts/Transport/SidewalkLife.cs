@@ -107,17 +107,17 @@ namespace Haven
                 // Rear loader and a wheeled collection bin while stopped.
                 var dark=C(0x263744);
                 float phase=Min(a.PickupProgress,1-a.PickupProgress)*2;
-                float lift=SmoothStep(0,1,phase*1.64f);
-                float angle=2.17f*SmoothStep(0,1,InverseLerp(.54f,.89f,phase));
+                float lift=BinRise(a.PickupProgress);
+                float angle=2.17f*SmoothStep(0,1,InverseLerp(.683f,.965f,phase));
                 var axis=new Vector3(0,Cos(angle),Sin(angle));
-                var pivot=new Vector3(.328f,.818f+lift*1.05f,-3.22f);
+                var pivot=BinBase(a.PickupProgress)+Vector3.up*(.818f+lift*1.05f);
                 var center=pivot-axis*.34f;
                 g.Beam(center-axis*.38f,center+axis*.38f,.483f,C(0x315c55));
                 g.Beam(pivot+axis*.039f,pivot+axis*.114f,.52f,dark);
                 for(int s=-1;s<=1;s+=2){
                     var offset=Vector3.right*(s*.218f);
                     g.Box(center+offset-axis*.366f,new Vector3(.09f,.193f,.18f),dark);
-                    g.Beam(new Vector3(.328f,.78f,-2.64f)+offset,pivot+offset,.063f,C(0xf0b248));
+                    if(phase>.575f)g.Beam(new Vector3(.328f,.78f,-2.64f)+offset,pivot+offset,.063f,C(0xf0b248));
                 }
                 propBudget--;return;
             }
@@ -167,7 +167,7 @@ namespace Haven
             }
             if(!a.Person||a.Id<=0||a.GardenSeat||a.GardenStop)return;
             bool child=a.Style==6;
-            bool umbrella=Rain>.17f&&(key%100)<Rain*86;
+            bool umbrella=Umbrella(a);
             bool dog=a.Activity==StreetActivity.WalkingDog;
             bool backpack=child&&!a.Outing&&a.Phase!=RidePhase.Riding;
             bool cane=a.Style==7&&key%4==0&&step>=0;
@@ -195,11 +195,19 @@ namespace Haven
             var black=C(0x273036);
             if(umbrella){
                 float y=child?1.54f:2.06f;
+                float open=CanopyOpen(Rain,a.Id);
                 var top=new Vector3(.08f,y,.06f);
-                g.Beam(hand,top,.023f,black);
-                g.Cylinder(top-Vector3.up*.18f,child?.428f:.566f,.161f,cloth,10,.24f);
-                g.Cylinder(top-Vector3.up*.019f,.241f,.065f,cloth,10,.013f);
-                g.Cylinder(top,.018f,.08f,black,5);
+                var gripPoint=new Vector3(.193f,(child?1.35f:1.8f)*.723f,.278f);
+                g.Beam(gripPoint,top,.023f,black);
+                float radius=(child?.428f:.566f)*Lerp(.16f,1,open);
+                float rise=Lerp(.52f,.18f,open);
+                g.Cylinder(top-Vector3.up*rise,radius,rise*.81f,cloth,10,radius*.51f);
+                g.Cylinder(top-Vector3.up*(rise*.19f),radius*.51f,rise*.19f,cloth,10,.013f);
+                g.Cylinder(top,.018f,.066f,black,5);
+                if(sq<22*22&&streetQuality>.65f)for(int j=0;j<10;j++){
+                    float angle=j*PI*.2f;
+                    g.Beam(top-Vector3.up*.067f,top+new Vector3(radius*Cos(angle),-rise,radius*Sin(angle)),.01f,black);
+                }
             }else if(luggage){
                 var basePoint=new Vector3(hand.x,.28f,-.46f);
                 g.Beam(hand,basePoint+Vector3.up*.18f,.024f,black);

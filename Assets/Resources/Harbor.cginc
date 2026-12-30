@@ -61,7 +61,17 @@ float3 haze(float3 col, float3 p)
     // Rain softens the street canyon below the roofline, with clear overlays.
     half weather=saturate(_CityWeather.x+.24*_CityWeather.y+.83*_Foliage.z)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
     half low=1-smoothstep(8.,87.,p.y);
-    half fog=1-exp(-d*(.29+d*.47)-weather*low*min(.55,max(0.,range-32.)*.0011));
+    // Integrate a shallow layer along the sightline instead of tinting
+    // the distant skyline as strongly as the street at dawn.
+    half dawn=(1-smoothstep(0.,2.7,abs(_Foliage.w-6.65)))*_Foliage.z;
+    half groundMist=0;
+    UNITY_BRANCH if(dawn>.003 && _DataLayer+_TransitPlan+_HousingView<.5){
+        float h=max(0.,min(p.y,_WorldSpaceCameraPos.y));
+        float height=abs(ray.y)*.112;
+        float column=exp(-h*.112)*(1-exp(-max(.001,height)))/max(.001,height);
+        groundMist=dawn*column*min(1.5,max(0.,range-22.)*.0022);
+    }
+    half fog=1-exp(-d*(.29+d*.47)-weather*low*min(.55,max(0.,range-32.)*.0011)-groundMist);
     half scatter=back*back*(1-_Night)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
     half3 air=_Horizon+half3(.31,.15,.035)*scatter*(1-fog);
     half aerosol=(1-exp(-max(0.,range-65.)*.00052*(_LiveConditions.x+.45*_LiveConditions.y)))*(1-saturate(_DataLayer+_TransitPlan+_HousingView));

@@ -4,13 +4,13 @@ using UnityEngine;
 using static Haven.Grid;
 namespace Haven {
     public sealed partial class Mayor {
-        IEnumerator CornerFlight(Func<string,IEnumerator> photo){
+        IEnumerator CornerFlight(Func<string,IEnumerator> photo,bool wave=false){
             void Check(bool ok,string label)=>Debug.Log("Corner "+(ok?"PASS ":"FAIL ")+label);
             void Pose(float x=852,float z=968,float range=245,float hour=10.5f){
                 goal=focus=new Vector3(x,0,z);tilt=goalTilt=51;angle=goalAngle=-16;distance=goalDistance=range;
                 SetSun(hour);PlaceCamera();view.Changed();view.Rebuild(true);noticeEnd=0;
             }
-            string save=Application.temporaryCachePath+"/turn-"+Screen.width+".tide";
+            string save=Application.temporaryCachePath+(wave?"/wave-":"/turn-")+Screen.width+".tide";
             void Reload(){WriteSave(save,SnapshotNow());Begin(false,ReadSave(save));Close();SetSpeed(0);}
             if(Screen.width<=1280)largerText=true;
             void Road(int a,int b,int c,int d){
@@ -28,6 +28,7 @@ namespace Haven {
                 design[2]=2;lotSettings[2]=LotRules.Preset(2);lotSettings[2].parking=0;
                 FixMetres(new Vector2Int(30,30));anchor=Index(reverse?55:48,59);hover=Index(reverse?48:55,59);Preview();Commit();
                 seamUnlocked=true;
+                if(wave)zoneAdvanced=true;
             }
             StartTown();Road(43,53,56,53);
             tiles[Index(46,52)]=new Tile{kind=Kind.Power,level=1};
@@ -110,14 +111,19 @@ namespace Haven {
                 if(problem!=null||target<0){Check(false,"113 side alignment "+problem);continue;}
                 ClickCurve();PickTool(0);Road(43,58,56,58);Row(drag==1);
                 int firstCount=reviewSites.Count;
-                bool turn=reviewingRow&&firstCount>0&&TurnRow(target);
+                bool turn=reviewingRow&&firstCount>0&&TurnRow(target,wave);
                 Check(turn&&reviewSites.Count>firstCount,"113 curved "+bendCase+" drag "+drag+" lots "+reviewSites.Count+" "+problem+" "+rowError);
-                if(turn&&drag==0){Pose(860,990,300);yield return photo("Seventeen113Curve"+bendCase);}
+                if(turn&&drag==0){Pose(860,990,300);yield return photo(wave?"Eighteen121Curve"+bendCase:"Seventeen113Curve"+bendCase);}
+                PickTool(0);
+            }
+            if(wave){
+                StartTown();Road(65,58,65,68);Road(56,68,65,68);Road(56,60,56,68);
+                Row();Check(reviewingRow&&!TurnRow(Index(56,65),true),"121 reject detached arm");
                 PickTool(0);
             }
             Debug.Log("Corner geometry finished");
             bool driverSeen=false,customerSeen=false,truckSeen=false;
-            for(int start=0;start<2;start++){
+            for(int start=0;start<(wave?3:2);start++){
                 Begin(false);Close();SetSpeed(0);if(start==0)sim.Borrow();
                 Road(56,45,56,68);Road(44,64,56,64);
                 PickTool(1);editLanes=true;draftWidth=6;draftLanes=0x1111;design[1]=0;resurface=false;
@@ -128,14 +134,33 @@ namespace Haven {
                 tiles[Index(57,54)]=new Tile{kind=Kind.Water,level=1};
                 tiles[Index(57,51)]=new Tile{kind=Kind.Industry,level=2,design=1};
                 for(int j=46;j<=55;j++)tiles[j<51?Index(55,j):Index(j,57)]=new Tile{kind=Kind.Homes,level=2,people=18,design=2};
+                if(start==2){
+                    PickTool(CurveTool);editLanes=resurface=false;design[1]=0;
+                    firstPoint=Index(57,48);bend=firstPoint;hover=Index(64,55);Preview();
+                    Check(problem==null,"126 diagonal "+problem);
+                    if(problem==null){
+                        var arm=brush.ToArray();ClickCurve();PickTool(0);
+                        int houses=0;
+                        foreach(int cell in arm)if(tiles[cell+1].kind==Kind.Empty){
+                            tiles[cell+1]=new Tile{kind=Kind.Homes,level=2,people=9,design=1};houses++;
+                        }
+                        Check(houses>0,"126 occupied diagonal neighbours "+houses);
+                    }
+                }
                 sim.Refresh();traffic.Refresh();
                 for(int d=0;d<30;d++){sim.Step();if(d%15==0)yield return null;}
                 WriteSave(save,SnapshotNow());
-                for(int mode=0;mode<=3;mode++){
+                for(int mode=0;mode<=(wave?4:3);mode++){
                     Begin(false,ReadSave(save));Close();SetSpeed(0);SetSun(10.5f);
                     var basis=CashBasis.At(wallet);var before=new System.Collections.Generic.Dictionary<int,int>();
                     for(int i=0;sim.TryScheduled(i,out var c,out _);i++)before[c.Id]=c.Work;
-                    int corner=-1,slot=-1;
+                    int corner=-1,slot=-1,parkingBase=wallet.parkingIncome;
+                    bool capture=start==0&&mode==(wave?1:3);
+                    int tripCount=0,bookings=0,waitingDays=0,walkers=0;
+                    int Sales(){
+                        int sales=0;if(mode>0)foreach(var b in wallet.rows)sales+=b.now.sold;
+                        return sales;
+                    }
                     if(mode>0){
                         Row();int n=reviewSites.Count;
                         if(!reviewingRow||n<3){Check(false,"118 first arm "+problem+" "+notice);break;}
@@ -146,16 +171,49 @@ namespace Haven {
                         rowIndex=n-2;ReviewQuote();
                         bool alley=OppositeFront(Index(51,64),2);
                         Check(alley,"118 walk "+notice+" "+rowError);
-                        if(mode==1){crossing=null;passageArea=0;}
+                        if(!wave&&mode==1){crossing=null;passageArea=0;}
                         slot=reviewSites.FindIndex(p=>p.address==corner);
                         if(slot<0)slot=n-1;
                         rowIndex=slot;corner=RowId(slot);ReviewQuote();
                         if(reviewTiles[slot].kind!=Kind.Shops||rowError!=null){
                             Check(false,"118 proposal "+reviewTiles[slot].kind+" "+rowError+" "+notice);break;
                         }
-                        if(start==0&&mode==3){
-                            streetStudy=true;blockTab=6;ReviewQuote();Pose(866,961,156);yield return photo("Seventeen117Plan");
+                        if(wave){
+                            blockTab=6;ReviewQuote();Pose();
+                            if(capture){
+                                Check(reviewSites.Count==9&&QuoteStarts==1&&Eligible(QuotePermit(slot)),"119 nine lots one application");
+                                yield return photo("Eighteen119");
+                                int home=reviewTiles.FindIndex(t=>CitySim.OpeningSize(t)==93);
+                                if(home<0)home=reviewTiles.FindIndex(t=>t.kind==Kind.Homes);
+                                rowIndex=home;ReviewQuote();int oldBill=rowBill;
+                                var original=reviewTiles[home];
+                                bool smaller=DraftFit(out var offer,out var why);
+                                Check(SmallerPlan(RowId(home),original,reviewSites[home],45,out var fixedRoom,out _)&&CitySim.OpeningSize(fixedRoom)<=45,"120 controlled 93 / 45 -> "+CitySim.OpeningSize(fixedRoom));
+                                Check(smaller&&CitySim.OpeningSize(offer)<=selectedRoom&&offer.rules.maxFloors==original.rules.maxFloors,
+                                    $"120 {CitySim.OpeningSize(original)} / {selectedRoom} -> {CitySim.OpeningSize(offer)} {why}");
+                                blockTab=8;yield return photo("Eighteen120");
+                                Check(rowBill==oldBill&&reviewTiles[home].Equals(original),"120 cancel unchanged");
+                                rowIndex=slot;blockTab=6;ReviewQuote();
+                            }
+                            if(mode==2||mode==3){
+                                pinnedLots.Add(corner);int titles=reviewSites.Count;
+                                NarrowHomes();Check(reviewSites.Count>titles&&crossing!=null&&rowError==null,"121 narrow "+reviewSites.Count+" "+notice);
+                                slot=reviewSites.FindIndex(p=>p.address==corner);rowIndex=slot;ReviewQuote();
+                                if(start==0&&mode==2){streetStudy=showFuture=true;ReviewQuote();Pose();yield return photo("Eighteen121");}
+                                if(mode==3){
+                                    FirstStage();slot=reviewSites.FindIndex(p=>p.address==corner);
+                                    Check(skipped.Count>0&&slot>=0&&crossing!=null,"122 stage "+reviewSites.Count+" deferred "+skipped.Count);
+                                    rowIndex=slot;ReviewQuote();
+                                    if(start==0){streetStudy=true;showFuture=false;ReviewQuote();Pose();yield return photo("Eighteen122");}
+                                }
+                            }
+                        }
+                        if(capture){
+                            streetStudy=true;showFuture=!wave;blockTab=6;ReviewQuote();Pose(866,961,156);yield return photo("Seventeen117Plan");
                             Pose();yield return photo("Seventeen117DistrictPlan");
+                            if(wave){
+                                yield return photo("Eighteen124");showFuture=true;ReviewQuote();yield return photo("Eighteen124Full");
+                            }
                             foreach(bool models in new[]{false,true}){
                                 streetStudy=models;ReviewQuote();var times=new double[48];
                                 for(int i=-8;i<times.Length;i++){
@@ -166,8 +224,10 @@ namespace Haven {
                                 Array.Sort(times);Debug.Log($"Corner frames buildings {models} median {times[24]:F2} p95 {times[45]:F2}");
                             }
                         }
+                        int expectedBill=rowBill,startingFunds=wallet.Money;
                         ApplyRow();if(reviewingRow){Check(false,"118 buy "+notice);break;}
-                        if(mode==3){
+                        if(wave)Check(startingFunds-wallet.Money==expectedBill&&Ways.lines.Length==1,"122 paid "+expectedBill);
+                        if(mode==3||wave){
                             BrowseCurb(corner);
                             Check(receivingOptions.Count>0,"115 pairs "+receivingOptions.Count+" front "+sim.Frontage(corner));
                             if(receivingOptions.Count>0){
@@ -191,21 +251,71 @@ namespace Haven {
                     int low=wallet.Money,failed=0,deliveries=0,visits=0,late=0,booked=0;
                     bool construction=false,opening=false;long spend=wallet.editSpend;
                     for(int d=1;d<=360;d++){
+                        if(wave){
+                            if(mode==3&&d==61){
+                                if(start==0){
+                                    var row=wallet.rows[0];
+                                    if(row.deferred?.Length>1){
+                                        int id=row.deferred[0].id;var blank=tiles[id];
+                                        tiles[id]=new Tile{kind=Kind.Homes,level=1,people=3};sim.Refresh();
+                                        bool rest=ResumeStage(row);
+                                        Check(rest&&stageConflicts.Count>0&&reviewSites.TrueForAll(p=>p.address!=id),"122 skip independently occupied site");
+                                        if(rest){Pose();yield return photo("Eighteen122Conflict");PickTool(0);}
+                                        tiles[id]=blank;sim.Refresh();
+                                    }
+                                }
+                                bool carry=ResumeStage(wallet.rows[0]);
+                                Check(carry&&crossing==null,"122 resume "+rowError);
+                                if(carry){
+                                    int billNow=rowBill,funds=wallet.Money;ApplyRow();
+                                    Check(wallet.Money==funds-billNow&&Ways.lines.Length==1,"122 second debit "+billNow);
+                                }
+                            }
+                            if(mode==4&&d==91){
+                                OpenProjects();blockTitle=0;ReviewStreet(0);Pose();
+                                Check(changesToReview.Count>0,"123 shared plans "+changesToReview.Count);
+                                if(changesToReview.Count>0){
+                                    int site=changesToReview[0].id;
+                                    blockTitle=Array.IndexOf(wallet.rows[0].lots,site);
+                                    if(start==0)yield return photo("Eighteen123");
+                                    Check(ApplyListings(wallet.rows[0]),"123 confirm at day 90");
+                                }
+                                listingOrder=0;streetFocus=false;Close();
+                            }
+                            traffic.EnsureDay(FastRouteRevision);
+                            CollectParking(1440);wallet.parkingThrough=0;
+                        }
                         sim.Step();low=Math.Min(low,wallet.Money);if(d%24==0)yield return null;
                         if(d==270)spend=wallet.editSpend;
                         if(corner>=0){
                             var report=sim.Report(corner);
                             deliveries+=report.Delivered;visits+=report.Today.Customers;failed+=Math.Max(0,report.Demand-report.Today.Customers);
-                            if(d==270)late=wallet.rows[0].now.sold;
+                            if(d==270)late=Sales();
+                            if(wave){
+                                traffic.EnsureDay(FastRouteRevision);
+                                for(int i=0;sim.TryWorker(corner,i,out var c);i++){
+                                    var v=traffic.Parking.Stay(c.Id,false);
+                                    if(c.Travel==TravelMode.Walk&&!c.Absent&&c.Daytime==corner&&
+                                        traffic.AtTime(c,(c.RoadArrival-.01f)/60,FastRouteRevision,out var pedestrian)&&pedestrian.Person)walkers++;
+                                    if(v==null||v.Missed||v.destination.id!=corner)continue;
+                                    bookings++;
+                                    if(v.Inside>v.Approach&&v.Inside<1440&&v.Walk!=null&&
+                                       traffic.AtTime(c,(v.Inside-.001f)/60,FastRouteRevision,out var arrival)&&arrival.Person&&
+                                       Vector3.Distance(arrival.Position,v.Walk.Last)<1)tripCount++;
+                                }
+                                foreach(var b in wallet.rows)for(int i=0;i<b.lots.Length;i++)
+                                    if(b.fees[i]!=-1&&Catalog.ForSale(tiles[b.lots[i]]))waitingDays++;
+                            }
                             int k=report.FreightHead-1;
                             bool shipment=k>=0&&sim.DeliveryAt(k).Bay>0;
                             if(shipment)booked++;
-                            if(start==0&&mode==3){
+                            if(capture){
                                 void Inspect(int tab){
                                     OpenProjects();streetFocus=true;blockPage=0;blockTitle=slot;detailAddress=corner;
                                     traceMode=tab;traceSlot=0;traceRevision=-1;Pose(870,934,184);
                                 }
                                 void Leave(){receivingShop=detailAddress=-1;streetFocus=false;Close();}
+                                if(wave&&d==1){Pose(866,961,156);yield return photo("Eighteen124Sale");Pose();yield return photo("Eighteen124SaleDistrict");}
                                 if(!construction&&tiles[corner].build>0){
                                     construction=true;Pose(866,961,156);yield return photo("Seventeen117Build");
                                     Pose();yield return photo("Seventeen117DistrictBuild");
@@ -220,6 +330,18 @@ namespace Haven {
                                     Check(load.Bay==tiles[corner].serviceCurb&&load.Unload>=360&&load.Arrival<=780,"115 timed unloading "+load.Arrival);
                                     Inspect(1);localTime=load.Departure/60f;yield return photo("Seventeen116Goods");
                                     truckSeen=traffic.PreviewFreight(k,load.Departure+.02f,FastRouteRevision,out _);
+                                    if(wave){
+                                        bool Seen(int id){
+                                            for(int j=0;j<traffic.Street.Count;j++)if(traffic.Street.Items[j].Id==id)return true;
+                                            return false;
+                                        }
+                                        var gate=Curves.Center(tiles,load.Bay-1);
+                                        Pose(gate.x,gate.z,86);localTime=(load.Unload+.24f)/60;
+                                        yield return photo("Eighteen125Curb");
+                                        bool atBay=Seen(load.TruckId),carrier=Seen(load.TruckId-20000000);
+                                        localTime=(load.Arrival+.08f)/60;yield return null;yield return null;
+                                        Debug.Log($"Corner observed truck {load.TruckId} bay {atBay} courier {carrier} cleared {!Seen(load.TruckId)} cases {load.Cases} stock {report.Delivered}");
+                                    }
                                     Leave();
                                 }
                                 if(!customerSeen&&sim.StreetVisitor(corner,0,false,out _,out _)){
@@ -229,15 +351,27 @@ namespace Haven {
                                     var book=traffic.Parking;
                                     for(int i=0;i<report.Crew.Hired;i++){
                                         if(!sim.TryWorker(corner,i,out var worker)||!worker.MotorTrip||worker.Absent)continue;
-                                        book.Begin();book.Request(worker,i,true);book.Finish();
+                                        if(!wave){book.Begin();book.Request(worker,i,true);book.Finish();}
                                         var parked=book.Stay(worker.Id,false);if(parked==null||parked.Missed)continue;
                                         driverSeen=true;Inspect(0);traceSlot=i;localTime=parked.Inside/60+.1f;
-                                        yield return photo("Seventeen116");Leave();
+                                        yield return photo(wave?"Eighteen125":"Seventeen116");Leave();
+                                        if(wave){
+                                            var gate=book.Lot(corner)??parked.destination;
+                                            SurveyParking(corner,gate,localTime*60);
+                                            Debug.Log($"Corner booking {worker.Id} at {localTime} {customerAccess} paid {parked.lot.fee} actual {parked.Walk.Length}");
+                                        }
                                         Check(parked.Walk.Length>0&&parked.lot.id==garage,"116 booked walk "+parked.Walk.Length+" fee "+parked.lot.fee);
+                                        if(wave){
+                                            int money=wallet.parkingIncome,owed=0;
+                                            foreach(var park in book.facilities)foreach(var v in park.stays)
+                                                if(v.arrival>=wallet.parkingThrough&&v.arrival<1440)owed+=park.fee;
+                                            CollectParking(1440);int once=wallet.parkingIncome;
+                                            CollectParking(1440);Check(once==money+owed&&once==wallet.parkingIncome,"125 parking collected once "+(once-money));
+                                        }
                                         book.Begin();foreach(var bay in book.Lot(garage).bays)bay.calendar.Add(new ParkingVisit{arrival=0,departure=1440});
                                         book.Request(worker,i,true);book.Finish();
                                         Check(book.missedDrivers.Contains(worker.Id)&&WorkJourney(worker,out _,out _)=="No completed trip","116 full garage");
-                                        traffic.Refresh();
+                                        traffic.Refresh();traffic.EnsureDay(FastRouteRevision);
                                         break;
                                     }
                                 }
@@ -251,17 +385,69 @@ namespace Haven {
                         var month=wallet.MonthlyAccounts[wallet.MonthlyAccounts.Length-1];
                         var sum=mode==0?default:Summarize(wallet.rows[0].number);
                         long gap=basis.Unexplained(wallet);
-                        Debug.Log($"Corner trial {start} mode {mode} day {d} paid {wallet.editSpend-basis.edits} lots {sum.lots} occupied {sum.occupied} people {sum.residents} hires {hires} transfers {transfers} visits {visits} unmet {failed} goods {deliveries} slots {booked} ops {month.paid} net {month.paid-month.service} housing {wallet.HousingRevenue-wallet.HousingSpending-basis.housing} low {low} cash {wallet.Money} sold {(mode==0?0:wallet.rows[0].now.sold)} residual {gap} late {(d==360&&mode!=0?wallet.rows[0].now.sold-late:0)}");
+                        int empty=0,used=0,area=0,capacity=0,starts=0;
+                        if(wave&&mode>0)foreach(var order in wallet.rows)for(int i=0;i<order.lots.Length;i++){
+                            int id=order.lots[i];var t=tiles[id];
+                            if(order.fees[i]==-1||t.kind!=order.Use(i))continue;
+                            var site=ParcelBook.For(tiles).sites[id];
+                            int length=Mathf.RoundToInt(site.FrontMetres);
+                            if(t.build==0&&t.people+t.jobs>0)used+=length;else empty+=length;
+                            if(t.level>0||t.build>0)starts++;
+                            area+=WingPlan.From(t).Area(t);capacity+=CitySim.OpeningSize(t);
+                        }
+                        Debug.Log($"Corner trial {start} mode {mode} day {d} paid {wallet.editSpend-basis.edits} lots {sum.lots} occupied {sum.occupied} people {sum.residents} hires {hires} transfers {transfers} visits {visits} unmet {failed} goods {deliveries} slots {booked} ops {month.paid} net {month.paid-month.service} housing {wallet.HousingRevenue-wallet.HousingSpending-basis.housing} low {low} cash {wallet.Money} sold {Sales()} residual {gap} late {(d==360?Sales()-late:0)} started {starts} staff {sum.jobs} empty {empty} used {used} area {area} capacity {capacity} waiting {waitingDays} parking {wallet.parkingIncome-parkingBase} recovery {wallet.landProceeds-basis.sales} stays {bookings} arrivals {tripCount} walkers {walkers}");
                         Check(gap==0&&(d!=360||wallet.editSpend==spend),"118 cash "+start+" "+mode+" "+d);
                     }
-                    if(start==0&&mode==3){
+                    if(wave&&mode==3&&Ways.lines.Length==1){
+                        var path=new System.Collections.Generic.List<Vector3>();
+                        var walk=Ways.lines[0];int changed=0,same=0;
+                        float Distance(int home,bool open){
+                            walk.open=open;path.Clear();
+                            if(!AppendWalk(path,home,corner,AccessStreet(home),AccessStreet(corner),default,default))return -1;
+                            float total=0;
+                            for(int i=1;i<path.Count;i++)total+=Vector3.Distance(path[i-1],path[i]);
+                            return total;
+                        }
+                        bool wasOpen=walk.open;
+                        for(int j=0;sim.TryScheduled(j,out var person,out _);j++){
+                            if(!(person.Shopping.Valid&&person.Shopping.Lot==corner||person.Daytime==corner&&person.Travel==TravelMode.Walk))continue;
+                            float open=Distance(person.Home,true);if(open<0)continue;
+                            float closed=Distance(person.Home,false);
+                            if(Math.Abs(open-closed)<.1f){same++;continue;}
+                            if(changed++==0)Debug.Log($"Corner resident {person.Id} open {open:F1}m closed {closed:F1}m");
+                        }
+                        walk.open=wasOpen;Debug.Log($"Corner passage {start} changed {changed} unchanged {same}");
+                    }
+                    if(wave&&mode==1&&start==1){
+                        OpenProjects();blockTitle=0;ReviewStreet(0);
+                        int waiting=0;
+                        foreach(int id in wallet.rows[0].lots)if(Catalog.ForSale(tiles[id])){
+                            waiting++;
+                            if(CitySim.OpeningSize(tiles[id])==93)blockTitle=Array.IndexOf(wallet.rows[0].lots,id);
+                        }
+                        Pose();yield return photo("Eighteen123Year");
+                        if(changesToReview.Count>0){
+                            int site=changesToReview[0].id;var old=tiles[site];
+                            int oldCash=wallet.Money;
+                            bool revised=ApplyListings(wallet.rows[0]);
+                            if(revised)UndoEdit();
+                            Check(revised&&tiles[site].wings.Same(old.wings)&&wallet.Money==oldCash,
+                                  $"123 undo applied {revised} delta {wallet.Money-oldCash} restored {tiles[site].wings.Same(old.wings)}");
+                            ReviewStreet(0);
+                        }
+                        sim.Step();
+                        Check(!ApplyListings(wallet.rows[0]),"123 require new quote after day change · "+waiting+" waiting");
+                        listingOrder=0;streetFocus=false;Close();
+                    }
+                    if(capture){
                         Pose(866,961,156,18.8f);yield return photo("Seventeen117Dusk");
                         Pose(852,968,245,18.8f);yield return photo("Seventeen117DistrictDusk");
-                        OpenProjects();accountTab=3;blockPage=0;streetFocus=false;Pose();yield return photo("Seventeen118");Close();
+                        OpenProjects();accountTab=3;blockPage=0;streetFocus=false;Pose();yield return photo(wave?"Eighteen126":"Seventeen118");Close();
                     }
                 }
             }
             Check(driverSeen&&truckSeen&&customerSeen,"116 driver "+driverSeen+" truck "+truckSeen+" customer "+customerSeen);
+            if(wave)Debug.Log("Opening trials with booking receipts");
             Begin(true);Close();SetSpeed(0);
             foreach(var kind in new[]{Kind.Homes,Kind.Industry}){
                 int best=-1,value=-1;

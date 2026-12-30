@@ -24,14 +24,15 @@ namespace Haven {
             Fill(R(q.x-6,q.y-6,12,12),Gold,6);
             float left=q.x<W-204?q.x+25:q.x-191;
             var label=R(left,q.y+21,166,26);
+            if(reviewingRow&&(label.xMax>W-351||walkShop&&label.Overlaps(R(22,100,295,145))))return;
             DesignLine(q,new Vector2(left+83,label.y),2,Gold);
             Fill(label,Ink,6);
             Txt(label,(lot.fromStreet==null?"Blocked":"Door")+"   ·   "+lot.usable+"/"+lot.bays.Count+" bays",13,White,true,1);
         }
         // Size-blocked titles consumed no openings in the daily allocation.
         // Share what remains across smaller alternatives in address order.
-        (int total,int fit,int floors) SmallerListings(BlockSale row,int selectedId){
-            int total=0,fit=0,floors=0;
+        (int total,int fit,Tile plan) SmallerListings(BlockSale row,int selectedId,List<(int id,Tile plan)> batch=null,HashSet<int> exclude=null){
+            int total=0,fit=0;Tile plan=default;
             var left=new Dictionary<int,ZoneDemand>();
             var ids=(int[])row.lots.Clone();System.Array.Sort(ids);
             foreach(int id in ids){
@@ -39,24 +40,20 @@ namespace Haven {
                     row.fees[System.Array.IndexOf(row.lots,id)]==-1||sim.WaitingOn(id,out _)!=Permit.Size)continue;
                 total++;
                 var t=tiles[id];
-                if(!CanEdit(id)||!t.rules.Planned||t.district.historic||t.mapped||t.build>0)continue;
+                if(exclude?.Contains(id)==true||!CanEdit(id)||!t.rules.Planned||t.district.historic||t.mapped||t.build>0)continue;
                 ParcelBook.For(tiles).sites.TryGetValue(id,out var p);
                 if(!left.TryGetValue(t.group,out var pool))pool=sim.RemainingDemand(t.group);
-                while(t.rules.minFloors>(t.district.Active?Mathf.Max(1,(int)t.district.min):1)){
-                    t.rules.minFloors--;FitFloors(ref t,t.rules.minFloors);
-                    if(!t.wings.Valid()||!t.rules.Allows(t.wings)||p!=null&&!p.FitsPlan(t.wings))continue;
-                    if(p!=null)t=p.Measure(t);
-                    if(t.district.Active&&PolicyIssue(id,p,t,sim.Frontage(id),view.LotFacing(id,t))!=null)continue;
-                    if(pool.Reserve(t,id,false)<CitySim.OpeningSize(t))continue;
-                    left[t.group]=pool;fit++;
-                    if(id==selectedId)floors=t.rules.minFloors;
-                    break;
-                }
+                var probe=pool;int room=probe.Reserve(t,id,false);
+                if(!SmallerPlan(id,t,p,room,out var next,out _))continue;
+                pool.Reserve(next,id,false);
+                left[t.group]=pool;fit++;batch?.Add((id,next));
+                if(id==selectedId)plan=next;
             }
-            return(total,fit,floors);
+            return(total,fit,plan);
         }
         void StreetCard(){
             var row=wallet.rows[blockPage];
+            if(listingOrder==row.number){ListingCard(row);return;}
             int n=row.lots.Length;
             float x=22,y=94;
             Card(R(x,y,338,242));x+=15;y+=13;
@@ -87,26 +84,32 @@ namespace Haven {
             string status=t.build>0?"Building   ·   "+DaysLeft(t.build):vacant?sim.WaitingOn(id,out _)==Permit.Size?"For sale   ·   Too large":"For sale   ·   "+sim.WaitingOn(id,out _):
                 StreetOccupancy(t);
             Txt(R(x,y+88,305,26),status,16,Mint,true);
-            Txt(R(x,y+116,307,26),offer.total>0?$"Lower minimums could unlock {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Remedy(sim.WaitingOn(id,out _),t.kind):Location(id),13,Pearl);
+            Txt(R(x,y+116,307,26),offer.total>0?$"Smaller plans fit {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Remedy(sim.WaitingOn(id,out _),t.kind):Location(id),13,Pearl);
             if(Button(R(x,y+152,117,34),"Find door"))GoToLot(id,142);
-            if(Button(R(x+125,y+152,180,34),offer.floors>0?"Try "+offer.floors+(offer.floors==1?" floor":" floors"):vacant?"Revise listing":"Inspect lot")){
-                if(vacant){Revise(id);if(offer.floors>0)revisionRules.minFloors=(byte)offer.floors;}
+            if(Button(R(x+125,y+152,180,34),offer.plan.rules.Planned?"Review smaller":vacant?"Revise listing":"Inspect lot")){
+                if(vacant){Revise(id);if(offer.plan.rules.Planned)revisionRules=offer.plan.rules;}
                 else{Open(Panel.Inspect);selected=id;Preview();}
             }
-            Txt(R(x,y+193,304,22),"[  ]   Previous / next lot",13,Muted);
+            if(vacant){
+                if(Button(R(x,y+193,305,31),"Review waiting lots"))ReviewStreet(blockPage);
+            }else Txt(R(x,y+193,304,22),"[  ]   Previous / next lot",13,Muted);
         }
         void ShowAllStages(){
+            var outlines=new HashSet<int>();
+            if(!showFuture)for(int i=0;i<reviewTiles.Count;i++)
+                if(!Eligible(QuotePermit(i)))outlines.Add(RowId(i));
             var plans=new List<Tile>(reviewTiles);
             var all=new List<CurveParcel>(reviewSites);
             var plots=new List<Footprint>(reviewBoxes);
             var ids=new List<int>(gridOwners);
             foreach(var hole in skipped){
+                if(!showFuture)outlines.Add(hole.site?.address??hole.box.Address);
                 plans.Add(hole.plan);
                 if(gridReview){plots.Add(hole.box);ids.Add(hole.box.Address);}
                 else all.Add(hole.site);
             }
             view.ShowPlan(default,plans[0],pinInk,row:gridReview?ids:null,plots:gridReview?plots:null,
-                parcels:gridReview?null:all,models:plans,buildings:true);
+                parcels:gridReview?null:all,models:plans,buildings:true,outlines:outlines);
         }
     }
 }

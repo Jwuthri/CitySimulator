@@ -274,6 +274,17 @@ namespace Haven
                     float spin=clock*1.68f/.454f;
                     var state=new Vector4(Cos(spin),Sin(spin),0,-1);
                     for(int j=0;j<counts[id];j++)brushMotion[j]=state;
+                    float nearest=82*82;
+                    Vector4 brush=default;
+                    for(int j=0;j<counts[id];j++){
+                        var m=batches[id][j];
+                        float distance=(cam.transform.position-new Vector3(m.m03,m.m13,m.m23)).sqrMagnitude;
+                        if(distance>=nearest)continue;
+                        nearest=distance;
+                        brush=new Vector4(m.m03+m.m02*2,m.m23+m.m22*2,m.m02,m.m22);
+                    }
+                    Shader.SetGlobalInteger("_SweepCount",nearest<82*82?1:0);
+                    if(nearest<82*82)Shader.SetGlobalVector("_SweepPose",brush);
                     models.FleetBatch(draw,ImportedFleet.Count+2,batches[id],counts[id],brushMotion);
                     continue;
                 }

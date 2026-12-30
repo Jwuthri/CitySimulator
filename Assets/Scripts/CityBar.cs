@@ -28,7 +28,7 @@ namespace Haven
         static readonly string[] BarNames={"Inspect","Roads","Zone","Services","Transit","Parks","Clear","All tools"};
         static readonly int[] BarIcons={0,1,21,9,40,5,10,48};
         static readonly string[] BarTips={"Select a building or a traveler   [0]","Roads, curves and parking   ·   Shift for last tool",
-            "Housing, shops, offices, industry   ·   Shift for last tool","Utilities and public services   ·   Shift for last tool","Buses, metro and regional trains",
+            "Draw lots   ·   Shift for more tools","Utilities and public services   ·   Shift for last tool","Buses, metro and regional trains",
             "Parks, public squares and events   [5]","Demolish   [B]","Find any tool or menu   ·   ⌘ K"};
         static readonly string[] TransitLabels={"Bus lines","Metro","Atlas rail","Bus depot"};
         static readonly int[] TransitIcons={33,38,40,33};
@@ -260,7 +260,9 @@ namespace Haven
                     if(id==lastTool[menu])Fill(R(r.x+27,r.yMax-5,r.width-54,2),tint,1);
                     if(BarButton(r,ToolIcon(id),id==1?"Straight":Names[id],id==tool,
                         id==12?"Public parking and garages":id==CurveTool?"Draw a curve   [R]":Hints[id])){
-                        PickTool(id);return;
+                        PickTool(id);
+                        if(menu==ZoneMenu)ZoneMode(0);
+                        return;
                     }
                     if(menu==ZoneMenu)Fill(R(r.x+24,r.y+1,r.width-48,2),tint,1);
                 }
@@ -327,7 +329,7 @@ namespace Haven
                 Txt(R(r.x,y+10,r.width,22),BarNumbers[Clamp(value,0,100)],12,White,true,1);
                 Txt(R(r.x,y+33,r.width,18),name,11,Pearl,true,1);
                 if(Action(r,r.Contains(mouseUI)?name+"   ·   "+value+"% demand"+(pipeline.projects>0?"   /   "+planned+"% at project capacity":"   /   View all groups"):null)){
-                    if(!demandPinned)supplyTab=false;
+                    finderKind=0;if(!demandPinned)supplyTab=false;
                     demandPinned=!demandPinned||demandFocus!=i;demandFocus=i;dockMenu=-1;
                     menuBegan=Time.unscaledTime;
                 }
@@ -358,7 +360,10 @@ namespace Haven
                 bool current=i==TransitMenu?panel==Panel.Buses||panel==Panel.Metro||panel==Panel.Rail:
                     Array.IndexOf(BarGroups[i],tool)>=0&&(tool!=0||panel==Panel.None);
                 if(!BarButton(BarKey(i),BarIcons[i],BarNames[i],dockMenu<0?current:dockMenu==i,BarTips[i]))continue;
-                if(i>=RoadsMenu&&i<=ServicesMenu&&Event.current.shift)PickTool(lastTool[i]);
+                if(i==ZoneMenu&&!current&&!Event.current.shift){
+                    PickTool(lastTool[ZoneMenu]);ZoneMode(0);
+                }else if(i==ZoneMenu)ToggleMenu(i);
+                else if(i>=RoadsMenu&&i<=ServicesMenu&&Event.current.shift)PickTool(lastTool[i]);
                 else if(BarGroups[i].Length==1)PickTool(current?0:BarGroups[i][0]);
                 else ToggleMenu(i);
             }
@@ -375,7 +380,7 @@ namespace Haven
             if(dockMenu>=0)ToolDrawer(dockMenu);
             else if(demandPinned)DemandDrawer(15,y-482+DrawerShift,true);
             else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9-(StreetInspector?68:0));
-            else if(!reviewingRow&&tool!=0&&panel==Panel.None&&!ShowingFigures&&!showCodes){
+            else if(!ZoneCompact&&!reviewingRow&&tool!=0&&panel==Panel.None&&!ShowingFigures&&!showCodes){
                 string msg=districtBrush&&Grid.Zoned((Kind)tool)?"Drag to paint district rules  ·  Undo reverses a stroke":pathMode?PathHint:sculpt?earthTool>=EarthTool.Pour?"Paint land or a road   ·   Unpause to run water":"Drag over open land   ·   Right-click cancels":tracingPark?"Trace a park   ·   Enter to close":GroundBrush?"Drag to plant  ·  Undo restores a stroke":tool==12?(placeDepot?"Place a bus depot beside a road":"Place public parking"):tool==CurveTool?CurveHint:tool==1?RoadHint:
                     FreeLot?"Street edge first  ·  Right-click undoes a corner":RowLots?(followRoad?"Drag along a road  ·  24 sites max  ·  Shift to measure":AutoSize?"Drag to divide a row":"Drag to repeat the same lot"):
                     Painting?"Drag a block to divide it into parcels":brushNext?"Choose a site to paint before buying":SingleLot&&AutoSize?"Click to fit a parcel  ·  Drag for exact size":SingleLot?"Click to place  ·  Drag to resize":Hints[tool];

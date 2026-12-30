@@ -101,7 +101,9 @@ namespace Haven
             Yard(Paving);
             Top(0,.045f,p.z,p.width+.57f,p.depth+.62f,C(0x817e73));
             var o=V(0,0,p.z);
-            if(Modules(t,0,p.z,p.width,p.depth,p.floors,p.pitch,true)){
+            if(CityElevation(t,p,home,office,restaurant)){
+                // The entrance is built into the street-facing podium.
+            }else if(Modules(t,0,p.z,p.width,p.depth,p.floors,p.pitch,true)){
                 // Keep the path to the simulated street door in the same place.
                 if(Fine){
                     Lobby(0,front-.24f,.07f,office?2.41f:1.79f,frame);
@@ -154,8 +156,8 @@ namespace Haven
                 int sign=Pick(831,2)==0?-1:1;
                 float side=sign*(p.width*.5f-1.1f),z=front-walk*.60f;
                 B(side,.31f,z,1.68f,.53f,.79f,Concrete);
-                B(side,.62f,z,1.49f,.23f,.66f,Pine);
-                for(int j=0;j<3;j++)B(side+(j-1)*.46f,.78f,z,.51f,.24f+.09f*Pick(j+821,3),.55f,Hedge);
+                B(side,.583f,z,1.52f,.038f,.65f,C(0x544633));
+                for(int j=0;j<5;j++)MappedArt.Tuft(g,V(side+(j-2)*.29f,.6f,z),.42f+.11f*Pick(j+821,3),(uint)Hash(seed,j+638),true);
                 if(Pick(832,3)==0)GardenLamp(-side,z);
                 else if(walk>2.8f)Bench(V(-side,.06f,z),0);
             }

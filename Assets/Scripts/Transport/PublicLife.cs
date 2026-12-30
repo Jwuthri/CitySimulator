@@ -8,7 +8,7 @@ namespace Haven
 {
     internal enum StreetActivity : byte {
         None, Escort, Pupil, Ordering, Eating, Paying, TakingOrder, Clearing, Takeaway, Serving, ClinicQueue, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
-        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate
+        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike
     }
 
     public sealed partial class Transit
@@ -89,6 +89,8 @@ namespace Haven
                     continue;
                 }
                 if(c.Absent)continue;
+                if(c.Travel==TravelMode.Bicycle&&!c.Scooter&&(lot==c.Work||lot==c.School))
+                    Reserve(lot,i,c.StartMinute,c.EndMinute,StreetActivity.LockingBike);
                 if(lot==c.Work){
 
                     if(c.Employer==Kind.Clinic||c.Employer==Kind.Police||c.Employer==Kind.Fire)continue;
@@ -156,8 +158,12 @@ namespace Haven
                 if(!OnDuty(truck.CollectionDepot,out var c,out int slot))continue;
                 var f=truck.Forward;
                 var right=new Vector3(f.z,0,-f.x);
-                var foot=truck.Position-f*3.36f+right*.94f;
-                PlacePerson(PersonAt(c,slot,truck.FreightTo,StreetActivity.Sanitation,foot,(f-right).normalized));
+                var bin=BinBase(truck.PickupProgress);
+                var foot=truck.Position+f*bin.z+right*(bin.x+.61f);
+                if(!sim.Geometry.Dry(foot))continue;
+                var worker=PersonAt(c,slot,truck.FreightTo,StreetActivity.Sanitation,foot,-right);
+                worker.PickupProgress=BinRise(truck.PickupProgress);
+                PlacePerson(worker);
             }
         }
 
@@ -207,9 +213,10 @@ namespace Haven
                 var one=PersonAt(c,slot,lot,role,first,direction);
                 var two=PersonAt(friend,member,lot,role,second,-direction);
                 one.Partner=friend.Id;two.Partner=c.Id;
-                if(!PlacePerson(one))return false;
+                Promenade(ref one,ref two,out float stroll);
+                if(!PlacePerson(one,stroll))return false;
                 int index=Street.Count-1;
-                if(!PlacePerson(two)){Street.Items[index].Partner=0;Street.Items[index].Activity=StreetActivity.Park;}
+                if(!PlacePerson(two,stroll)){Street.Items[index].Partner=0;Street.Items[index].Activity=StreetActivity.Park;}
                 return true;
             }
             return false;
@@ -234,13 +241,14 @@ namespace Haven
                 ref var t=ref sim.Tiles[lot];
                 if(!GeometryUtility.TestPlanesAABB(planes,new Bounds(Pos(x,z),Vector3.one*72)))continue;
                 int shown=0,inspected=0,servers=0,station=0,handoffs=0,breakPartner=-1,breakPose=-1;
-                bool ready=false,curbUsed=false;
+                bool ready=false,curbUsed=false,bikeHere=false;
                 Vector3 entry=default,along=default,outward=default;
                 BlockEnvelope shell=null;
                 while(cursor!=0&&shown<8&&SpaceForPerson&&inspected++<96){
                     var v=visits[cursor-1];cursor=v.previous;
                     if(minute<v.start||minute>=v.end)continue;
                     var role=v.activity;
+                    if(role==StreetActivity.LockingBike&&(bikeHere||(eye-Pos(x,z)).sqrMagnitude>80*80))continue;
                     if(t.build>0||role==StreetActivity.Construction){
                         if(role==StreetActivity.Construction&&Rain<.75f&&sim.TryScheduled(v.person,out var worker,out int member)&&
                            worker.Working((int)minute)&&Available(ref worker,lot)){
@@ -275,6 +283,13 @@ namespace Haven
                         along=new Vector3(-outward.z,0,outward.x);
                         if(t.parcel.Active&&plots.sites.TryGetValue(lot,out var p))shell=p.Envelope(t);
                         ready=true;
+                    }
+                    if(role==StreetActivity.LockingBike){
+                        if(!bikeHere&&CycleStop(c,slot,lot,entry,along,outward,minute)){
+                            bikeHere=true;
+                            if(onScreen.Contains(c.Id))shown++;
+                        }
+                        continue;
                     }
                     if(role==StreetActivity.Park&&c.ParkPartner!=0&&outing.Valid&&outing.Lot==lot){
                         if(c.ParkPartner<0||shown>6||ExtraPeople+2>extraLimit||station>=6)continue;
