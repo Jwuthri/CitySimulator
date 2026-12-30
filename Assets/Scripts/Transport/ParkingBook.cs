@@ -267,6 +267,7 @@ namespace Haven
         readonly Func<Citizen,bool> reachable;
         readonly RailNetwork railway;
         internal readonly Dictionary<int,ParkingLot> lots=new Dictionary<int,ParkingLot>();
+        internal readonly HashSet<int> missedDrivers=new();
         internal readonly Dictionary<int,int> missedByAddress=new Dictionary<int,int>();
         readonly Dictionary<int,ParkingVisit> visits=new Dictionary<int,ParkingVisit>();
         readonly List<int> removed=new List<int>();
@@ -320,7 +321,7 @@ namespace Haven
             int elapsed=sim.State.Day-lastDay;
             bool calendar=lastRevision>=0 && elapsed>0 && sim.Revision-lastRevision==elapsed;
             lastRevision=sim.Revision;lastDay=sim.State.Day;
-            destinations.Clear();facilities.Clear();missedByAddress.Clear();
+            destinations.Clear();facilities.Clear();missedByAddress.Clear();missedDrivers.Clear();
             visits.Clear();removed.Clear();requests.Clear();members.Clear();
             // The reachability delegate tests the road connection in both
             // directions. Bound its history as residents change workplaces.

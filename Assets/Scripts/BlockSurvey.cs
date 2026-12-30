@@ -45,14 +45,21 @@ namespace Haven {
             int i=rowIndex;
             if(FixedTitle(i))return false;
             var site=reviewSites[i];
-            if(!site.free||site.ring.Length!=4)return false;
+            if(!site.free)return false;
             var along=(site.Point(1)-site.Point(0)).normalized;
             // Only the shared seam must align. The other two sides may taper.
             for(int end=0;end<2;end++){
                 var edge=site.Point(end);
-                var dir=(site.Point(3-end)-edge).normalized;
+                int rear=end==0?site.ring.Length-1:2;
+                var dir=(site.Point(rear)-edge).normalized;
                 if(Abs(Vector3.Dot(normal,dir))<.999f||Abs(Vector3.Dot(dir,along))>.001f)continue;
-                int j=reviewSites.FindIndex(p=>p!=null&&p!=site&&p.free&&p.ring.Length==4&&p.ring[1-end]==site.ring[end]&&p.ring[2+end]==site.ring[3-end]);
+                // A chamfer can shorten the shared edge. Require a common
+                // curb endpoint and a collinear stretch, not equal rear depths.
+                int j=reviewSites.FindIndex(p=>{
+                    if(p==null||p==site||!p.free||p.ring[1-end]!=site.ring[end])return false;
+                    var other=p.Point(end==0?2:p.ring.Length-1)-edge;
+                    return Vector3.Dot(other,dir)>=12&&Vector3.Cross(other,dir).magnitude<.025f;
+                });
                 if(j<0||FixedTitle(j))continue;
                 float offset=Vector3.Dot(Promenade.World(Promenade.Snap(edge))-edge,along);
                 var start=edge+along*offset;
@@ -65,6 +72,10 @@ namespace Haven {
                 var points=new List<Vector2Int>();
                 JoinPath(tiles,points,Promenade.Snap(start-dir*2));
                 JoinPath(tiles,points,Promenade.Snap(start+dir*(length+2)));
+                // A narrow street fits two snapped path stations inside a
+                // single tile. Only the station nearest the curb may remain.
+                while(points.Count>1&&Promenade.Owner(points[0])==Promenade.Owner(points[1])&&
+                    Promenade.Owner(points[0])>=0&&tiles[Promenade.Owner(points[0])].kind==Kind.Road)points.RemoveAt(0);
                 if(curve){
                     while(points.Count>1&&tiles[Promenade.Owner(points[^2])].kind==Kind.Road)points.RemoveAt(points.Count-1);
                     for(int step=0;step<3&&tiles[Promenade.Owner(points[^1])].kind!=Kind.Road;step++)
@@ -76,10 +87,10 @@ namespace Haven {
                 CurveParcel Trim(CurveParcel old,int k){
                     var ring=(Vector2Int[])old.ring.Clone();
                     var delta=Vector2Int.RoundToInt(new Vector2(along.x,along.z)*(100*(offset+(k==0?2:-2))));
-                    ring[k]+=delta;ring[3-k]+=delta;
+                    ring[k]+=delta;ring[k==0?ring.Length-1:2]+=delta;
                     var p=new CurveParcel{free=true,streetLot=old.streetLot,ring=ring,street=old.street};
                     if(p.SurveyShape()!=null||!Curves.AttachShape(tiles,p)||ParcelConflict(tiles,ParcelBook.For(tiles),p)!=null)return null;
-                    int id=p.cells.Find(cell=>tiles[cell].kind==Kind.Empty&&!reviewSites.Exists(s=>s!=old&&s.address==cell));
+                    int id=p.cells.Contains(old.address)?old.address:p.cells.Find(cell=>tiles[cell].kind==Kind.Empty&&!reviewSites.Exists(s=>s!=old&&s.address==cell));
                     if(id==0||p.cells.Exists(cell=>metro.Overhead(cell)||rail.Overhead(cell)||tiles[cell].metroStop))return null;
                     p.Assign(id);return p;
                 }
@@ -87,7 +98,8 @@ namespace Haven {
                 if(a==null||b==null||a.address==b.address)continue;
                 bool Fits(CurveParcel p,int index,out Tile t){
                     var prior=reviewTiles[index];prior.parcel=default;
-                    t=p.DistrictModel(tiles,prior);t.style=prior.style;
+                    t=p.Measure(p.Plan(prior));
+                    if(BoundaryIssue(p,t)!=null)return false;
                     var lot=new ParkingLot(p.address,t,p.street,p.fit.yaw,p);
                     return t.wings.Valid()&&lot.fromStreet!=null&&lot.usable==lot.bays.Count&&t.rules.Allows(t.wings);
                 }

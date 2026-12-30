@@ -58,19 +58,23 @@ namespace Haven
             count=coachCount;urgentCount=coachUrgent;requestCount=0;
         }
 
-        internal void Add(in StreetActor a,float speed)
+        internal void Add(in StreetActor a,float speed,float rearClearance=0)
         {
             bool walker=a.Kind==StreetKind.Walker,bus=a.Kind==StreetKind.Bus;
             if(count>=Capacity || (!walker && !bus && a.Kind!=StreetKind.Driver) || a.AtEntrance ||
                (walker && a.Phase==RidePhase.Waiting))return;
-            int x=FloorToInt(a.Position.x/Cell),z=FloorToInt(a.Position.z/Cell);
+            // Extend only the rear of a stationary loading area. Include the
+            // shifted centre in the spatial hash for queue and merge queries.
+            float shift=.5f*rearClearance;
+            var center=a.Position-a.Forward*shift;
+            int x=FloorToInt(center.x/Cell),z=FloorToInt(center.z/Cell);
             int bucket=Bucket(x,z);
             Vector3 f=a.Forward;
             f.y=0;
             if(a.Urgent)urgentCount++;
             entries[++count]=new Entry{
-                x=x,z=z,next=heads[bucket],id=Identity(a),p=a.Position,f=f.normalized,
-                half=HalfLength(a),width=HalfWidth(a),speed=Max(0,speed),
+                x=x,z=z,next=heads[bucket],id=Identity(a),p=center,f=f.normalized,
+                half=HalfLength(a)+shift,width=HalfWidth(a),speed=Max(0,speed),
                 walker=walker,bus=bus,queued=a.Hold==TrafficHold.Queue,urgent=a.Urgent,passing=a.Passing,freight=a.Through&&a.Model>=6
             };
             heads[bucket]=count;

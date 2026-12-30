@@ -101,9 +101,21 @@ def build(g):
             if b<=a: continue
             mid=(a+b)/2
             # Shallow warm back panels, a floor and a lit ceiling in each bay.
-            back=0x695b49 if i%3 else 0x5a5147
+            back=0x24343e if i%3 else 0x2a373e
             face(a,b,y+.53,.52,ztop-.95,back)
-            face(a+.10,b-.10,y+.515,1.03,ztop-1.12,0x736451 if i%2 else 0x665948)
+            face(a+.10,b-.10,y+.515,1.03,ztop-1.12,0x344c56 if i%2 else 0x384d54)
+            # High light on the glass and inset showcase, behind the dressing.
+            w=b-a
+            face(a+.10,b-.10,y+.48,ztop-1.91,ztop-1.47,0x546974)
+            g.quad((a+.05,y+.42,1.65),(a+w*.13,y+.42,1.65),
+                   (a+w*.58,y+.42,ztop-1.30),(a+w*.46,y+.42,ztop-1.30),0x536871)
+            if sign=='TIFFANY & CO.' and i!=count//2:
+                face(a+.22,b-.22,y+.395,.84,2.31,0x89b2ac)
+                face(a+.26,b-.26,y+.39,.89,2.25,0x527b7b)
+                box(a+.16,b-.16,y+.03,.40,2.29,2.36,0xe2cda6)
+                for f in (.35,.65):
+                    x=a+w*f
+                    box(x-.015,x+.015,y-.025,.36,.85,2.29,0xb49e7d)
             box(a,b,y-.08,.66,.49,.61,0x8b806b)
             box(a,b,y-.08,.65,ztop-1.06,ztop-.94,0x9a896d)
             for j in range(3):
@@ -251,30 +263,43 @@ def build(g):
     # Apple Union Square. Tall sliding glass doors, a steel perimeter and a
     # two-level interior suggested through the reflective glass.
     x0,x1,y,top=27.08,60.85,61.33,13.30
-    box(x0,x1,y,.80,.08,top,0x707b7c)
-    face(x0+.18,x1-.18,y-.015,.35,top-.42,0x3c5058)
+    # Set the interior wall behind the full-height sliding glass portals.
+    box(x0,x1,y+.64,.12,.08,top,0x38494d)
+    box(x0,x1,y-.02,.79,.08,.38,0x92918a)
+    box(x0,x1,y-.02,.79,top-.55,top,0xa7aaa4)
     bay=(x1-x0-.5)/10
     for i in range(10):
         a=x0+.25+i*bay
         b=a+bay
-        pane(a+.045,b-.045,y-.045,.47,top-.48,i+3)
-        # Interior floor line and warm display tables seen through the glass.
-        face(a+.05,b-.05,y-.065,5.70,6.04,0x8b8980)
-        face(a+.05,b-.05,y-.067,6.04,6.17,0x4b5555)
+        face(a+.04,b-.04,y+.615,.40,top-.55,0x465b61 if i%3 else 0x536469)
+        # Back wall panels, ceiling rails and a mezzanine.
+        face(a+.16,b-.16,y+.60,6.48,top-.8,0x50646a if i%2 else 0x58696b)
+        box(a+.05,b-.05,y+.03,.65,5.78,6.10,0x9b9c91)
+        box(a+.05,b-.05,y+.05,.64,5.68,5.78,0x606e6d)
+        for z in (5.64,top-.61):
+            box(a+.28,b-.28,y+.20,.33,z,z+.035,0xd9d4b8)
         if i not in (4,5):
-            box(a+.35,b-.35,y-.115,.08,1.45,1.61,0xbba079)
-            for t in (.25,.75):
-                x=a+bay*t
-                box(x-.035,x+.035,y-.12,.07,.77,1.44,0x777e79)
-            box(a+.65,b-.65,y-.125,.05,1.62,1.75,0x626969)
-        # Vertical stainless-steel glazing joints.
-        box(a-.035,a+.035,y-.16,.19,.30,top-.30,0x87918e)
+            # Oak display tables and angled screens sit behind the front frame.
+            mid=(a+b)/2
+            for level in (0,1):
+                z=.42 if level==0 else 6.18
+                box(mid-1.05,mid+1.05,y+.10,.43,z+.86,z+.98,0xb99a69)
+                for dx in (-.77,.77):
+                    box(mid+dx-.045,mid+dx+.045,y+.19,.24,z,z+.86,0x888d84)
+                for dx in (-.56,0,.56):
+                    x=mid+dx
+                    box(x-.17,x+.17,y+.15,.30,z+.98,z+1.015,0x858c87)
+                    box(x-.15,x+.15,y+.32,.045,z+1.015,z+1.24,0x687a81)
+                    face(x-.123,x+.123,y+.312,z+1.04,z+1.21,0x7b9499)
+        # Slender glass reflections are confined to the upper panes.
+        g.quad((a+.12,y-.015,top-.84),(a+bay*.23,y-.015,top-.84),
+               (a+bay*.56,y-.015,top-1.46),(a+bay*.43,y-.015,top-1.46),0x708084)
+        box(a-.035,a+.035,y-.16,.22,.30,top-.30,0x87918e)
     for z in (.30,6.15,top-.42):
         box(x0,x1,y-.19,.27,z,z+.12,0x89928e)
     box(x0-.10,x1+.10,y-.26,3.25,top-.30,top,0xb0b3ac)
     for x in (x0,x1-.13):
         box(x,x+.13,y-.13,3.15,.09,top-.30,0x8e9691)
-    # Tall door handles on the two central sliding panels.
     for x in (x0+4.82*bay,x0+5.18*bay):
         box(x-.035,x+.035,y-.25,.08,1.35,2.15,0xb7b8aa)
     cuts.append((x0-.04,x1+.04,y-.10,y+2.9,.90,top+.20))

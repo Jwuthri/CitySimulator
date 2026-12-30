@@ -29,6 +29,16 @@ namespace Haven
         public bool Settle, HousingAid, Edit, Restored, Pass;
         public int Tariffs;
         public int Premium,Day,FixedRate,EvictAfter,RentCap;
+        public int LeaseWard,CenterX,CenterZ,MapSide;
+        internal bool TryWardLease(ref Household h,int asking){
+            if(!h.Homeless||LeaseWard==0||MapSide<=0||h.Unit<=0||asking<2)return false;
+            int ward=(h.Home%MapSide>=CenterX?1:0)+(h.Home/MapSide>=CenterZ?2:0);
+            int shared=asking*2/3;
+            if(ward+1!=LeaseWard||!CanLease(h,shared,HousingAid))return false;
+            h.Savings-=shared;h.Paid+=shared;
+            h.AgreedRent=h.Rent=shared;h.MonthsLeft=12;h.Tenure=0;
+            return true;
+        }
 
         internal static int UnitSize(int home,Tile tile)=>tile.design==1 ? math.max(4,3+tile.level) : 2+(home%5<3?1:0);
 
@@ -195,6 +205,9 @@ namespace Haven
                 // Bill the expiring contract once. Publish the upcoming
                 // month at its new terms so reopening a save agrees.
                 bool changed=SettleAccount(ref h,q.Rent,HousingAid,owner?6:math.max(3,EvictAfter));
+                // District staff broker the existing shared lease, only
+                // after the ordinary lease attempt and arrears settlement.
+                if(!changed&&LeaseWard!=0&&address<0)changed=TryWardLease(ref h,q.Rent);
                 h.Credit=(byte)(h.Event==HousingEvent.Foreclosed||h.Event==HousingEvent.Evicted?20:
                     h.Missed>0?math.max(20,h.Credit-12):math.min(99,h.Credit+1));
                 if(h.Tenure==0&&h.AgreedRent==0){Renew(ref h,owner?q.Rent:rent,q.Rent);changed=true;}

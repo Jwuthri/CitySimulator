@@ -49,8 +49,13 @@ namespace Haven
         // Shared by the sum over all sellers and by each seller's own share,
         // so preferences move a fixed budget around. Posts a firm holds back
         // still leave it with its floor space and its customers.
-        internal int SalesWeight(Tile t,int posts,int appeal)=>
-            (int)((long)(posts+t.condition.suspended)*OrderWeight(t)*(100+appeal)/100);
+        internal int SalesWeight(Tile t,int posts,int appeal){
+            // Routine purchases follow floor space. Only the discretionary
+            // half shifts between sellers with income and store preference.
+            // Both the district total and each firm's share use this weight.
+            int preference=OrderWeight(t)*(100+appeal);
+            return (int)((long)(posts+t.condition.suspended)*(10000+preference)/200);
+        }
     }
 
     public sealed partial class CitySim
@@ -152,8 +157,15 @@ namespace Haven
                 if(keep>=posts)return;
                 Hold(id,full-keep,day,keep<crew.Hired);
                 Record(ref r,FirmMove.Trimmed,day,posts-keep,r.LossWeeks);
-            }else if(earned>0&&!vacant&&held>0&&r.ShortWeeks>=2&&!downturn&&(settled||r.Move!=FirmMove.Trimmed)){
-                int open=Math.Min(held,Math.Max(1,full/10));
+            }else if(earned>0&&!vacant&&held>0&&!downturn&&!r.ManualHiring&&
+                     (r.ShortWeeks>=2&&(settled||r.Move!=FirmMove.Trimmed)||settled&&r.FullWeeks>=4)){
+                // A fully staffed team can trial a few extra posts once the
+                // weekly margin pays for them. A service queue is stronger
+                // evidence and still warrants the faster expansion rate.
+                int pace=r.ShortWeeks>=2?10:20;
+                int affordable=(int)Math.Min(int.MaxValue,earned/Math.Max(1,r.DailyCosts*7L/Math.Max(1,posts)));
+                int open=Math.Min(held,Math.Max(1,full/pace));
+                if(pace==20&&affordable<open)return;
                 Hold(id,held-open,day,false);
                 Record(ref r,FirmMove.Reopened,day,open,r.ShortWeeks);
             }else if(r.FullWeeks>=12&&!r.ManualTerms&&r.WagePremium>0&&settled){
@@ -173,6 +185,9 @@ namespace Haven
             t.condition.suspended=posts;
             t.condition.review=layoffs?day:0;
             Tiles[id]=map[id]=t;
+            // Traffic forecasts use effective job capacity. Invalidate the
+            // network before the census, just as reloading the map would.
+            counts[3]=1;
             stableParcels=false;
         }
 

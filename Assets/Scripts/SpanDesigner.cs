@@ -28,7 +28,7 @@ namespace Haven
             conflict=0;
             if(!p.Fits(root))return "Keep both approaches inside the map";
             if(p.Grade>10.001f)return "Approach exceeds 10%   ·   Extend the run";
-            if(p.Clearance<5.1f)return "Raise the deck for 5.1 m vehicle clearance";
+            if(p.Clearance<5.1f)return p.tunnel?"Deepen the tunnel for 5.1 m clearance":"Raise the deck for 5.1 m vehicle clearance";
             int lower=Streets.Links(tiles,root%N,root/N);
             if(lower!=(p.axis==0?10:5)||Curves.Curved(tiles[root])||tiles[root].RoadWidth>16)
                 return "Pick a straight surface street to cross";
@@ -104,11 +104,14 @@ namespace Haven
             var p=installed?tiles[root].raised:spanDraft;
             int conflict=0;
             string issue=installed?null:SpanIssue(root,p,out conflict);
-            Txt(R(x,y,386,31),installed?"Express deck   /   Level 1":"Raised shortcut   /   Prototype",18,White,true);
-            Txt(R(x,y+33,435,27),issue??"Cars and trucks above   ·   No turn or utility join below",14,issue!=null?Gold:Mint);
-            Vector2 Profile(float u)=>new Vector2(x+216+197*u/Max(1,(int)p.radius),y+143-p.Elevation(u)*7.7f);
-            Fill(R(x+3,y+141,426,2),Muted);
-            Fill(R(x+202,y+124,28,16),Soft,3);
+            Txt(R(x,y,250,31),p.tunnel?"Road tunnel":"Raised shortcut",18,White,true);
+            if(!installed&&Button(R(x+260,y,170,31),p.tunnel?"Use raised deck":"Use tunnel")){
+                spanDraft.tunnel=!p.tunnel;return;
+            }
+            Txt(R(x,y+33,435,27),issue??(p.tunnel?"Covered portals   ·   Surface road stays open":"Cars and trucks above   ·   No turn or utility join below"),14,issue!=null?Gold:Mint);
+            Vector2 Profile(float u)=>new Vector2(x+216+197*u/Max(1,(int)p.radius),y+(p.tunnel?68:143)-p.Elevation(u)*7.7f);
+            Fill(R(x+3,y+(p.tunnel?66:141),426,2),Muted);
+            Fill(R(x+202,y+(p.tunnel?69:124),28,16),Soft,3);
             for(int j=-p.radius;j<p.radius;j++)DesignLine(Profile(j),Profile(j+1),4,Mint);
             if(issue!=null&&p.radius>0){
                 var at=Profile(conflict);Fill(R(at.x-5,at.y-5,10,10),Gold,5);
@@ -123,14 +126,14 @@ namespace Haven
                     return Clamp(value,low,high);
                 }
                 spanDraft.radius=(byte)Stepper(0,"Half run   "+p.radius+" lots",p.radius,5,9);
-                spanDraft.height=(byte)Stepper(1,$"Deck   {p.height*.5f:0.0} m",p.height,10,20);
+                spanDraft.height=(byte)Stepper(1,(p.tunnel?"Depth":"Deck")+$"   {p.height*.5f:0.0} m",p.height,10,20);
                 spanDraft.start=(byte)Stepper(2,$"Start   {p.start*.5f:0.0} m",p.start,0,4);
                 spanDraft.end=(byte)Stepper(3,$"End   {p.end*.5f:0.0} m",p.end,0,4);
             }else{
                 Txt(R(x,y+185,435,27),"Surface buses and utilities keep their own alignment.",14,Pearl);
                 Txt(R(x,y+215,435,27),"Portal access requires the at-grade detour to remain open.",13,Pearl);
             }
-            Txt(R(x,y+254,438,26),$"Deck ${p.DeckCost}   ·   Piers ${p.PierCost}   ·   Retaining ${p.Walls}",14,Pearl);
+            Txt(R(x,y+254,438,26),p.tunnel?$"Bore ${p.DeckCost}   ·   Lining ${p.PierCost}   ·   Portals ${p.Walls}":$"Deck ${p.DeckCost}   ·   Piers ${p.PierCost}   ·   Retaining ${p.Walls}",14,Pearl);
             int found=0;
             if(!installed)for(int delta=1;delta<6&&found<2;delta++)for(int side=-1;side<=1&&found<2;side+=2){
                 int other=selected+side*delta*(p.axis==0?1:N);
@@ -140,7 +143,7 @@ namespace Haven
             }
             if(!installed&&found==0)Txt(R(x,y+283,431,26),"No matching span nearby. End roads at both abutments.",13,Muted);
             if(installed||issue==null){
-                if(PrimaryButton(R(x,y+329,435,35),installed?"Remove upper deck":"Build shortcut   $"+p.Cost))CommitSpan(root,p,installed);
+                if(PrimaryButton(R(x,y+329,435,35),installed?(p.tunnel?"Remove tunnel":"Remove upper deck"):"Build shortcut   $"+p.Cost))CommitSpan(root,p,installed);
             }else if(Button(R(x,y+329,435,35),"Locate conflict")){
                 int at=root+conflict*p.Step;if((uint)at<Count)GoToLot(at,156);
             }

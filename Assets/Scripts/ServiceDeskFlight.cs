@@ -173,6 +173,22 @@ namespace Haven
                 goal=focus=Vector3.Lerp(basePoint,sill,.61f)+Vector3.up*1.14f;
                 angle=goalAngle=Heading(along)+51;tilt=goalTilt=11;distance=goalDistance=12;PlaceCamera();
                 yield return photo("Descent");
+                bool motionReview=Array.IndexOf(Environment.GetCommandLineArgs(),"-rescueMotionQA")>=0;
+                distance=goalDistance=8.47f;tilt=goalTilt=11;angle=goalAngle=Heading(along)+52;
+                void ClimbFrame(float seconds){
+                    At(seconds);
+                    float progress=1-Mathf.Clamp01((seconds-52)/21);
+                    focus=goal=Vector3.Lerp(basePoint,sill,.76f*progress)+Vector3.up*1.05f;
+                    PlaceCamera();
+                }
+                if(motionReview){
+                    for(int frame=0;frame<168;frame++){
+                        ClimbFrame(52+frame/8f);yield return photo($"Climb{frame:D3}");
+                    }
+                }
+                ClimbFrame(46.6f);yield return photo("Sill");
+                ClimbFrame(53.1f);yield return photo("Harness");
+                ClimbFrame(60);yield return photo("Rungs");
                 Check(sim.TryCitizen(rescue.resident,out var patient)&&patient.Visit.Emergency&&patient.Visit.Unit>0,
                     "injured resident assigned to ambulance");
                 Check(patient.Destination(localTime)==home&&patient.Activity(localTime)=="Ladder rescue",
@@ -225,7 +241,21 @@ namespace Haven
                     Check(wallet.civic.order.Returning&&!traffic.EngineOnSite(out _),"crew leaves with returning engine");
                     MedicalPhoto(v.LeaveScene-.392f);yield return photo("Stretcher");
                     Check(traffic.medicalStops.Exists(a=>a.Id==patient.Id&&a.VisitLot==home),"stretcher pickup");
-                    MedicalPhoto(v.LeaveScene-.17f);yield return photo("Load");
+                    if(traffic.MedicalStop(patient,v.LeaveScene-.17f,out var loading)){
+                        focus=goal=loading.Position-loading.Forward*3.49f+Vector3.up*1.1f;
+                        angle=goalAngle=Heading(loading.Forward)-42;tilt=goalTilt=12;
+                        distance=goalDistance=6.65f;PlaceCamera();view.Rebuild(true);
+                        void LoadFrame(float left)=>At((v.LeaveScene-dispatch.eta)*60-left);
+                        if(motionReview){
+                            for(int frame=0;frame<=144;frame++){
+                                LoadFrame(16.25f-frame/12f);yield return photo($"Dock{frame:D3}");
+                            }
+                        }
+                        LoadFrame(12.4f);yield return photo("Align");
+                        LoadFrame(10.2f);yield return photo("Load");
+                        LoadFrame(8.49f);yield return photo("Rails");
+                        LoadFrame(6.65f);yield return photo("Latch");
+                    }
                     At(((v.LeaveScene+v.AtBay)*.5f-dispatch.eta)*60);
                     yield return null;
                     Check(traffic.AtTime(patient,localTime,FastRouteRevision,out var ride)&&ride.Ambulance&&ride.Id==patient.Id,

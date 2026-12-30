@@ -39,19 +39,36 @@ namespace Haven
             return t;
         }
 
-        // People find their jobs on the first completed day, so open there.
-        static CitySim Town(bool bus,int fleet=2,Tile[] tiles=null,CityState state=null,bool open=true){
+        static CitySim Town(bool bus,int fleet=2,Tile[] tiles=null,CityState state=null){
             var sim=new CitySim(tiles??Map(bus),N,state??new CityState{Money=1000000});
             if(bus){
                 for(int k=0;k<Stops.Length;k++)sim.StopOrder[Street*N+Stops[k]]=k;
                 sim.SetBusTimings(0,fleet,0);sim.Refresh();
             }
-            if(open&&sim.State.Day==0)sim.Step();
             return sim;
         }
 
         // Free tickets fill the only bus beyond its seats.
-        static CitySim Crowded()=>Town(true,1,null,new CityState{Money=1000000,TransitPass=true});
+        static CitySim Crowded()=>Corridor(true);
+
+        // A ride-choice experiment needs existing long commutes. New applicants
+        // may now reject distant offers, or fill only the nearest shops. Seed
+        // incumbent workers along this corridor without assigning travel modes.
+        static CitySim Corridor(bool bus){
+            var tiles=Map(bus);
+            var people=new List<CitizenRecord>();
+            for(int home=0;home<tiles.Length;home++){
+                if(tiles[home].kind!=Kind.Homes)continue;
+                // Keep both a walkable job and a distant job in the fixture.
+                int work=home/N==Other-1||home/N==Other+1?home+49:home%N==23?home+1:home+64;
+                int jobs=Catalog.JobCapacity(tiles[work]);
+                for(int i=0;i<tiles[home].people;i++){
+                    people.Add(new CitizenRecord{Id=people.Count+1,Home=home,Work=i<jobs?work:-1,
+                        BirthDay=-30*360,Health=95,Leisure=90});
+                }
+            }
+            return Town(bus,1,tiles,new CityState{Money=1000000,TransitPass=bus,Citizens=people.ToArray()});
+        }
         static int Lot(int x,int side=1)=>(Street+side)*N+x;
         static ZoneTrip Travel(CitySim sim,int home,int work)=>sim.ZoneTravel(sim.ZoneFor(home),sim.ZoneFor(work));
 
@@ -148,7 +165,7 @@ namespace Haven
         }
 
         public static void Run(){
-            int home=Lot(12),work=Lot(72); // The nearest shops with enough posts.
+            int home=Lot(12),work=Lot(82);
             List<string> first;
             using(var sim=Town(false)){
                 Totals(sim);Rules(sim,0);
@@ -156,15 +173,37 @@ namespace Haven
                 Check(sim.ZoneFor(far)>=0&&sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(far))==0&&
                     sim.ZoneMinutes(sim.ZoneFor(far),sim.ZoneFor(home))==0,"separate towns have a travel time");
                 var t=Travel(sim,home,work);
-                // The map panel reads both directions of the same flows.
-                var places=new List<KeyValuePair<int,int>>();
-                int From(int lot,bool arriving){
-                    int all=sim.Commuters(lot,arriving,places,out var ways),listed=0;
-                    foreach(var p in places)listed+=p.Value;
-                    Check(all>0&&listed==all&&math.csum(ways)>0,"the commute list does not add up");
-                    return places.Find(p=>p.Key==sim.ZoneFor(arriving?home:work)).Value;
+                // Hiring can fill the nearer shops first. Reconstruct all
+                // occupied zone pairs from workers, independently of the map
+                // lists, including their inbound and outbound directions.
+                var pairs=new Dictionary<(int from,int to),int>();
+                var lots=new Dictionary<int,int>();
+                for(int i=0;i<sim.Stats.Population;i++){
+                    sim.TryScheduled(i,out var c,out _);
+                    if(!c.HasJob||c.Work<0)continue;
+                    int from=sim.ZoneFor(c.Home),to=sim.ZoneFor(c.Work);
+                    lots[from]=c.Home;lots[to]=c.Work;
+                    pairs.TryGetValue((from,to),out int prior);
+                    pairs[(from,to)]=prior+1;
                 }
-                Check(From(work,true)>0&&From(work,true)==From(home,false),"homes and workplaces list different commuters");
+                Check(pairs.Count>0,"no employment flows to check");
+                var places=new List<KeyValuePair<int,int>>();
+                for(int direction=0;direction<2;direction++){
+                    bool arriving=direction==1;
+                    int listed=0;
+                    foreach(var lot in lots){
+                        int all=sim.Commuters(lot.Value,arriving,places,out var ways),count=0;
+                        foreach(var item in places){
+                            var pair=arriving?(item.Key,lot.Key):(lot.Key,item.Key);
+                            Check(pairs.TryGetValue(pair,out int expected)&&expected==item.Value,
+                                $"incorrect commuter count for {pair}");
+                            count+=item.Value;
+                        }
+                        Check(count==all&&(all==0||math.csum(ways)>0),"the commute list does not add up");
+                        listed+=count;
+                    }
+                    Check(listed==sim.Stats.Employed,"commute list omitted workers");
+                }
                 Check(t.Walk>t.Car&&t.Car>0&&t.Transit==0&&t.Served==0&&t.Fare==0,"a town without transit offers a service");
             }
             using(var slow=Town(true,1))
@@ -175,7 +214,7 @@ namespace Haven
                 Check(b.Transit<a.Transit&&b.Car==a.Car,"more buses did not shorten the trip");
             }
             Metro(home,work);
-            using(var sim=Town(true,open:false))
+            using(var sim=Corridor(true))
             using(var metro=Line(sim)){
                 sim.Refresh();sim.Step();Totals(sim);Rules(sim,2,false);
                 Check(sim.Stats.BusRiders>0&&sim.Stats.MetroRiders>0,"nobody chooses between the bus and the metro");
@@ -188,12 +227,12 @@ namespace Haven
         }
 
         static MetroNetwork Line(CitySim sim)=>new(sim,null,false,
-            new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+76}}});
+            new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+82}}});
 
         // A faster line shortens the affected pairs and commuters move to it.
         static void Metro(int home,int work){
-            using var sim=Town(false);
-            int before=Riders(),drive=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(work)),near=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(home));
+            using var sim=Corridor(false);
+            int before=0,after=0,drive=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(work)),near=sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(home));
             int Riders(){
                 int n=0;
                 for(int i=0;i<sim.CommuteRows;i++){
@@ -202,22 +241,22 @@ namespace Haven
                 }
                 return n;
             }
+            before=Riders();
             using var metro=Line(sim);
             sim.Refresh();
+            after=Riders();
+            Totals(sim);Rules(sim,1);
             var t=Travel(sim,home,work);
+            Check(before==0&&after>200,$"commuters ignore the new line ({before} to {after} of {sim.Stats.Employed})");
             Check(t.Transit>0&&t.Fare==200&&sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(work))<drive,"the new line did not shorten the zone time");
             Check(sim.ZoneMinutes(sim.ZoneFor(home),sim.ZoneFor(home))==near,"the new line changed a local walk");
-            // Routines change on review days, about one in four.
-            for(int i=0;i<12;i++)sim.Step();
-            Totals(sim);
-            Check(before==0&&Riders()>200,$"only {Riders()} commuters moved to the new line, {before} before");
         }
 
         // More riders than seats. The wait must grow in small steps to a steady value.
         static void Crowding(int home,int work){
             using var sim=Crowded();
             bool full=false;
-            int start=Travel(sim,home,work).Transit,last=0,aim=sim.ServiceCrowd(0).Delay;
+            int start=Travel(sim,home,work).Transit,last=0,aim=0;
             Check(sim.CommuteDelay(0)==0,"a new town starts with a delay");
             for(int day=0;day<30;day++){
                 sim.Step();

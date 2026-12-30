@@ -72,7 +72,7 @@ namespace Haven
 
         public int Car(int home,int work,int blocks,int start=Leave,int end=Return){
             int from=Sites[home].Front,to=Sites[work].Front;
-            if(!Journey.Drivable(from,to,Map,Sites,Route))return 0;
+            if(!Journey.Gateway(ref to,work,Map,Sites,Size)||!Journey.Drivable(from,to,Map,Sites,Route))return 0;
             int minutes=math.min(150,Journey.Drive(blocks,Map[home].traffic)+
                 Journey.QueueMinutes(home,work,Size,blocks,start,end,Sites,Route));
             // Seconds per block that yesterday's cars lost beyond the forecast.

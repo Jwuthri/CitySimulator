@@ -40,11 +40,24 @@ namespace Haven {
             }
             return s;
         }
+        int StreetTax(int number){
+            var basis=new TaxBands();int root=StreetRoot(number);
+            var seen=new System.Collections.Generic.HashSet<int>();
+            foreach(var row in wallet.rows)if(StreetRoot(row.number)==root)
+                for(int k=0;k<row.lots.Length;k++){
+                    int id=row.lots[k];
+                    if(row.fees[k]==-1||(uint)id>=tiles.Length||!seen.Add(id))continue;
+                    Tile t=tiles[id];
+                    if(Catalog.Business(t.kind)||Catalog.Mixed(t))
+                        basis.AddBusiness(t,Catalog.FilledJobs(t)*(Catalog.Mixed(t)?Catalog.ShopTaxYield(t):Catalog.TaxYield(t)));
+                }
+            return basis.Collect(wallet.Rates).Total;
+        }
         void StreetTotals(float x,float y,BlockSale r){
             var s=Summarize(r.number);
             void Pair(int i,string title,string value){
-                Txt(R(x,y+78+i*30,206,25),title,14,Pearl);
-                Txt(R(x+181,y+78+i*30,197,25),value,15,Mint,true,2);
+                Txt(R(x,y+76+i*22,206,25),title,14,Pearl);
+                Txt(R(x+181,y+76+i*22,197,25),value,15,Mint,true,2);
             }
             Pair(0,"Street age",$"{wallet.Day-s.first} days   ·   {s.count} stages");
             Pair(1,"Occupied lots",$"{s.occupied} / {s.lots}");
@@ -56,7 +69,16 @@ namespace Haven {
             Pair(7,"Public sale receipts",Money(s.sales));
             Pair(8,"Net spending",Money(s.paid-s.sales));
             Pair(9,"Optional lots",Money(s.optional));
-            if(Button(R(x,y+390,380,34),"Next stage on this street")){
+            Pair(10,"Est. business tax / mo",Money(StreetTax(r.number)));
+            var history=wallet.MonthlyAccounts;
+            for(int k=0;k<3;k++){
+                int at=(history?.Length??0)-1-k;
+                if(at<0){if(k==0)Pair(11,"City totals","No settled month");break;}
+                var m=history[at];
+                Pair(11+k,$"D{m.day} city · ops / debt / net",Money(m.paid)+" / "+Money(-m.service)+" / "+Money(m.paid-m.service));
+            }
+            if(Button(R(x,y+390,184,34),"City cash details"))showCash=true;
+            if(Button(R(x+192,y+390,188,34),"Next linked stage")){
                 for(int i=1;i<wallet.rows.Length;i++){
                     int at=(blockPage+i)%wallet.rows.Length;
                     if(StreetRoot(wallet.rows[at].number)==s.root){blockPage=at;blockTitle=0;break;}

@@ -443,7 +443,7 @@ SubShader {
             #endif
             #elif defined(HAVEN_CAR)
             o.screenPos=v.vertex.xyz;
-            o.pigment=_BodyLayer>.5?floor(motion.y*.5):0;
+            o.pigment=(_BodyLayer>.5 || _Response==2)?floor(motion.y*.5):0;
             o.proxy=half4(v.texcoord1.zw,min(0,v.texcoord1.x),motion.x+motion.y-2*floor(motion.y*.5));
             #elif defined(HAVEN_RIG)
             o.proxy=half4(motion,v.texcoord1.w,v.texcoord1.y);
@@ -533,6 +533,8 @@ SubShader {
             UNITY_BRANCH if(_Response>0){
                 float3 p=i.screenPos;
                 bool fire=_Response==1;
+                if(!fire && i.pigment>.5 && p.z< -2.27 && abs(p.x)<.764 && p.y>.544 && p.y<2.043)
+                    discard;
                 float x=abs(p.x);
                 float2 uv=float2(2.75+p.z,p.y);
                 // Lettering reads left to right on both sides. Mirror only the

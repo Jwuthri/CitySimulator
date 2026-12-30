@@ -384,7 +384,7 @@ namespace Haven
             editLanes=copyLanes=singleItem=streetPalette=false;
             ResetResponse();ResetCards();
             RestoreCodes(data?.codes);
-            showCash=previousMonth=false;accountTab=linkBlock=returnBlock=0;pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
+            traceReturn=receivingShop=-1;showCash=previousMonth=false;accountTab=linkBlock=returnBlock=0;pendingDepartment=Kind.Empty;resultsOpen=false;reviewingRow=paintingRow=holdNextRow=false;pinnedFacility=-1;editLine=-1;showDepartments=false;showAccounts=false;contextRevision=budgetRevision=-1;utilityMask=watchedStress=-1;insightRevision=-1;extraLayers=false;wageMap=compareBuses=false;
             wallet.Stars=Mathf.Clamp(wallet.Stars,0,5);
             celebrationEnd=0;newsRevision=story=-1;reportTab=scoreIndex=newsPage=0;
             Array.Clear(storyCount,0,storyCount.Length);
@@ -431,7 +431,7 @@ namespace Haven
             yield return "Preparing the camera and city view";
             sim.Refresh();view.Changed();view.Rebuild(true);PlaceCamera();
             passengers=new Passengers(sim,buses,metro,rail){SafePlatform=SafePlatform};
-            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){Routing=rail,BusLanes=buses.Traffic,Access=AccessStreet,OutingRoute=BuildOutingRoute,SchoolRoute=SchoolRoute,TaxiApproach=TaxiPickupRoute,FreightRoute=BuildFreightRoute,CallRoute=(source,incident,path)=>RoadLeg(path,sim.Frontage(source),incident,true),EnginePath=(order,path)=>RoadLeg(path,order[0],order[^1],true,false,order)};
+            traffic=new Transit(sim,view.material,view.streetLibrary,BuildDailyRoute,passengers,new ParkingBook(sim,view.LotFacing,ParkingRoute,ParkingWalk,rail)){Routing=rail,BusLanes=buses.Traffic,Access=AccessStreet,OutingRoute=BuildOutingRoute,SchoolRoute=SchoolRoute,TaxiApproach=TaxiPickupRoute,FreightRoute=BuildFreightRoute,ReservedFreightRoute=(factory,bay,path)=>RoadLeg(path,AccessStreet(factory),bay,true),CallRoute=(source,incident,path)=>RoadLeg(path,sim.Frontage(source),incident,true),EnginePath=(order,path)=>RoadLeg(path,order[0],order[^1],true,false,order)};
             traffic.dressView=view;
             buses.Street=traffic.Street;
             cards=new ModelCards(view.material,view.streetLibrary);
@@ -808,6 +808,10 @@ namespace Haven
         int roomOwner,worldMask;
         float insideOrbit;
         void Keys(){
+            if(parcelDrag!=null){
+                if(Input.GetKeyDown(KeyCode.Escape))EndParcelDrag(true);
+                return;
+            }
             if(showCodes){if(Input.GetKeyDown(KeyCode.Escape))showCodes=false;return;}
             if(panel==Panel.Branches){if(Input.GetKeyDown(KeyCode.Escape)){if(compareMode&&compareSite>=0)compareSite=-1;else if(compareMode)compareMode=false;else Open(Panel.City);}return;}
             if(panel==Panel.Garden){GardenKeys();return;}
@@ -870,6 +874,7 @@ namespace Haven
                 Preview();
             }
             if(mod && Input.GetKeyDown(KeyCode.Z)){
+                if(reviewingRow&&!Designing){undoStreet?.Invoke();return;}
                 if(tracingPark&&outlinePoints.Count>0){outlinePoints.RemoveAt(outlinePoints.Count-1);outlineIssue=null;}
                 else if(FreeLot&&corners.Count>0)UndoCorner();else if(Designing)RecallDesign(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));else UndoEdit();
             }
@@ -985,7 +990,7 @@ namespace Haven
             editLine=-1;LeaveParisRide();LeaveResponse();regionShown=false;dockMenu=-1;demandPinned=false;lifeProfile=0;ExitDetail();EndHousingLayer();panel=Panel.None;selected=-1;Cancel();}
         void PickTool(int kind){
             StreetTool(kind);
-            reviewingRow=false;rowPalette=null;rowForms=null;savedGround=null;
+            parcelDrag=null;reviewingRow=false;rowPalette=null;rowForms=null;savedGround=null;
             pinnedFacility=-1;
             showCodes=false;activeName=null;activeCode=default;
             districtBrush=false;
@@ -1107,6 +1112,10 @@ namespace Haven
             if(panel==Panel.Garden){ControlGarden(mouse);return;}
             if(frozen){orbit=moving=false;return;}
             if((dockMenu>=0||CityBarVisible&&demandPinned)&&!ui&&(Input.GetMouseButtonDown(0)||Input.GetMouseButtonDown(1))){dockMenu=-1;demandPinned=false;ui=true;}
+            if(parcelDrag!=null){
+                if(Input.GetMouseButtonDown(1))EndParcelDrag(true);
+                return;
+            }
             if(Designing && ControlDesigner(mouse,ui))return;
             if(Input.GetMouseButtonDown(1)&&!ui){
                 if(anchor>=0)Cancel();else {orbit=true;clickPosition=mouse;dragged=false;}
@@ -1240,7 +1249,7 @@ namespace Haven
                         int id=Footprint.Owner(tiles,hover);
                         PickTool(0);InspectLot(id);
                     }
-                    else if(tool!=0)Commit();
+                    else if(tool!=0)Commit(true);
                 }
                 pressedTrain=-1;pressed=default;pressedLot=-1;anchor=-1;Preview();
             }
@@ -1382,8 +1391,16 @@ namespace Haven
             }
             view.overlay.SetPixels32(preview);view.overlay.Apply(false);
         }
-        void Commit(){
-            if(holdNextRow&&(RowLots||Painting)&&hover>=0&&brush.Count>0&&!studyingFront&&!districtBrush){HoldRow();return;}
+        void Commit(bool fromMap=false){
+            bool reviewPlacement=fromMap&&!quickZone&&Zoned((Kind)tool)&&!FreeLot&&!brushNext;
+            bool reviewSingle=SingleLot&&(singleBend?frontParcels.Count>0:
+                problem==null&&previewLot.Area>0&&!earth.grades.ContainsKey(previewLot.Address));
+            if(hover>=0&&brush.Count>0&&!studyingFront&&!districtBrush&&
+                (holdNextRow&&(RowLots||Painting)||reviewPlacement&&(RowLots||Painting||reviewSingle))){
+                HoldRow();
+                if(reviewPlacement)seamUnlocked=true;
+                return;
+            }
             if(SamplingRoad){CopyLanes();return;}
             if(PlacingItem){PlaceFurniture();return;}
             if(FreeLot){ClickCorner();return;}

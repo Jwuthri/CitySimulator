@@ -173,7 +173,7 @@ namespace Haven
                     jobless+=roll.seeking+roll.both;
                     workers+=roll.employed+roll.seeking+roll.both;
                     pop[q]+=roll.Count;
-                    vote[q]+=roll.Vote(local);
+                    vote[q]+=roll.Vote(local+State.compact.WardEffect(day,q));
                 }
                 long total=0;
                 for(int i=0;i<4;i++){total+=vote[i];vote[i]/=Max(1,pop[i]);}

@@ -35,6 +35,7 @@ namespace Haven
             int homes=0,lowMood=0,pressure=0,unserved=0,closed=0,open=0,loss=0;
             long stressSum=0,moodSum=0;
             var groups=new[]{Kind.Shops,Kind.Industry,Kind.Offices};
+            int suspended=0,viable=0,popular=0,unpopular=0;
             var jobs=new int[3];var filled=new int[3];var shut=new int[3];var sales=new long[3];var bills=new long[3];var costs=new long[3];
             for(int j=0;j<BuildingCount;j++){
                 int i=BuildingId(j);ref var t=ref Tiles[i];
@@ -50,6 +51,11 @@ namespace Haven
                 var r=Report(i);
                 int g=Array.IndexOf(groups,r.Kind);
                 if(g<0)continue;
+                int held=t.condition.suspended;
+                suspended+=held;
+                if(r.LastMonth.Profit>0&&!r.Bankrupt)viable+=held;
+                if(r.Appeal>=20)popular+=held;
+                if(r.Appeal<=-20)unpopular+=held;
                 jobs[g]+=r.Crew.Positions;filled[g]+=r.Crew.Hired;
                 if(r.Bankrupt){shut[g]+=r.Crew.Positions;closed++;continue;}
                 open++;if(r.Today.Profit<0)loss++;
@@ -87,6 +93,7 @@ namespace Haven
             Debug.Log($"Finances day={State.Day} treasury={State.Money} reserve={State.Reserve} debt={State.Debt} rent={Market.AverageRent} price={Market.AveragePrice} income={Market.AverageIncome} savings={Market.AverageSavings} equity={Market.AverageEquity} burdened={Market.Burdened} households={Market.Households} homeless={Market.Homeless}");
             var market=Stats.Groups;
             Debug.Log($"Market day={State.Day} groups={market.Count} residents={market.People} low={market.Residents.x} middle={market.Residents.y} high={market.Residents.z} spending={market.Spending}%");
+            Debug.Log($"Hiring day={State.Day} suspended={suspended} profitable={viable} highAppeal={popular} lowAppeal={unpopular}");
             Debug.Log($"Economy day={State.Day} pop={Stats.Population} employed={Stats.Employed} jobless={Stats.seekingToday} jobs={Stats.Jobs} homes={homes} unserved={unserved} mood={moodSum/(double)Math.Max(1,homes):F1} stress={stressSum/(double)Math.Max(1,homes):F1} moodGap={lowMood} stressGap={pressure} firms={open} losses={loss} shut={closed} frozen={State.frozenJobs} orders={State.economy.Orders} searchWait={waiting} clinic={patients} visits={visits} carry={carry} pending={delayed}");
             for(int g=0;g<3;g++)Debug.Log($"Sector day={State.Day} kind={groups[g]} posts={jobs[g]} filled={filled[g]} closed={shut[g]} sales={sales[g]} stock={bills[g]} costs={costs[g]} profit={sales[g]-bills[g]-costs[g]}");
         }
@@ -158,7 +165,7 @@ namespace Haven
                 ref var t=ref tiles[id];
                 if(t.kind!=Kind.Homes||t.lotParent!=0||t.people==0)continue;
                 int ward=(id%Grid.N>=v.centerX?1:0)+(id/Grid.N>=v.centerZ?2:0);
-                int local=(stats.Happiness+t.mood)/2+(t.park?3:-3)-penalty[ward]-t.condition.damage/4-(t.power&&t.water?0:15);
+                int local=wallet.compact.WardEffect(wallet.Day,ward)+(stats.Happiness+t.mood)/2+(t.park?3:-3)-penalty[ward]-t.condition.damage/4-(t.power&&t.water?0:15);
                 for(int i=0;i<t.people;i++){
                     if(!sim.TryResident(id,i,out var c))throw new InvalidOperationException("Missing voter");
                     if(c.SeekingWork)jobless++;

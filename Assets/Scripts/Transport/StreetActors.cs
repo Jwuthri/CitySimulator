@@ -32,7 +32,7 @@ namespace Haven
             StreetActivity.Running=>"Park exercise",StreetActivity.Conversation=>"Chatting",
             StreetActivity.WalkingDog=>"Walking the dog",_=>"On foot"
         };
-        public bool Patrol,FireRun;
+        public bool Patrol,FireRun,RearOpen;
         public void FamilyOffset(){
             // Preserve the pedestrian clearance radius for both members.
             var axis=Stroller?Forward:new Vector3(Forward.z,0,-Forward.x);

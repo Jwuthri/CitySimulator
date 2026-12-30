@@ -114,12 +114,14 @@ namespace Haven
         public NativeArray<int2> soldOut;
         // What went wrong on the journey being booked.
         bool refused,packed;
+        byte failedLeg;
         float waited;
 
         // Replace, never add. A refresh books the same day again, and
         // tomorrow's plan reads the last answer once.
         void Remember(ref Citizen c)
         {
+            c.Memory.FailedLeg=failedLeg;
             int late=math.max(c.OutMinutes,c.HomeMinutes)-c.Commute;
             if(c.OutMinutes==0||c.HomeMinutes==0)c.Memory.Record(120,refused?TripTrouble.LeftBehind:TripTrouble.LongWait);
             else if(refused&&late>0)c.Memory.Record(math.min(80,16+2*late),TripTrouble.LeftBehind);
@@ -372,6 +374,7 @@ namespace Haven
                 t.leg=(byte)leg;
                 t.more=leg+1<n;
                 tickets[root+leg]=t;
+                if(valid&&t.seat<0&&failedLeg==0)failedLeg=(byte)(network+1);
                 valid&=t.seat>=0;
                 anchor=back?t.clear:t.doors-.33f;
                 after=before;
@@ -412,7 +415,7 @@ namespace Haven
                     if(c.Booking!=0)c.Booking=c.OutMinutes=c.HomeMinutes=0;
                     continue;
                 }
-                refused=packed=false;waited=0;
+                refused=packed=false;waited=0;failedLeg=0;
                 int member=index-sites[c.Home].Start;
                 c.Booking=tickets.Length+1;
                 if(c.Transfer){

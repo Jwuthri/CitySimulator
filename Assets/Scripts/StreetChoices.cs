@@ -5,15 +5,16 @@ using static Haven.Grid;
 namespace Haven {
     public sealed partial class Mayor {
         static readonly Kind[] streetUses={Kind.Homes,Kind.Shops,Kind.Offices,Kind.Industry};
-        int choiceLot=-1,applicantRevision=-1,applicantGroup=-1,applicantCount;
+        int choiceLot=-1,applicantRevision=-1;
+        readonly Dictionary<int,int> applicantsByGroup=new();
         CitySim applicantCity;
         int AvailableApplicants(int group){
             if(group<=0)return 0;
-            if(applicantCity!=sim||sim.Revision!=applicantRevision||applicantGroup!=group){
-                applicantCity=sim;applicantRevision=sim.Revision;applicantGroup=group;
-                applicantCount=sim.LocalApplicants(group);
+            if(applicantCity!=sim||sim.Revision!=applicantRevision){
+                applicantCity=sim;applicantRevision=sim.Revision;applicantsByGroup.Clear();
             }
-            return applicantCount;
+            if(!applicantsByGroup.TryGetValue(group,out int count))applicantsByGroup[group]=count=sim.LocalApplicants(group);
+            return count;
         }
         Tile Alternative(Tile old,Kind use,CurveParcel p){
             var t=old;
@@ -36,9 +37,12 @@ namespace Haven {
             return PolicyIssue(id,p,t,road,p?.fit.yaw??view.LotFacing(id,t));
         }
         int ApplicantRoom(int group,int id){
-            int left=AvailableApplicants(group);
+            bool linked=IncludesWorks&&orderQuote.groups.Contains(group);
+            int left=linked?0:AvailableApplicants(group);
+            if(linked)foreach(int g in orderQuote.groups)left+=AvailableApplicants(g);
             for(int i=0;i<reviewTiles.Count;i++){
-                if(RowId(i)>=id||PlanGrid(i)!=group||!Eligible(permitList[i]))continue;
+                if(RowId(i)>=id||!Eligible(QuotePermit(i)))continue;
+                if(linked?!orderQuote.groups.Contains(PlanGrid(i)):PlanGrid(i)!=group)continue;
                 var t=reviewTiles[i];t.level=1;
                 left=Mathf.Max(0,left-Catalog.JobCapacity(t));
             }
@@ -48,10 +52,10 @@ namespace Haven {
             int group=draft?PlanGrid(rowIndex):old.group;
             int available=draft?ApplicantRoom(group,id):AvailableApplicants(group);
             var ink=draft?TypeInk:White;var accent=draft?AccentInk:Mint;
-            Txt(R(x,y,302,23),"Local applicants   "+available+"   ·   before hiring",14,accent,true);
+            Txt(R(x,y,302,23),(draft&&IncludesWorks?"After works":"Local")+" · "+available+" applicants · estimate",14,accent,true);
             Txt(R(x,y+24,302,22),"City demand   /   local fit   /   opening size",13,ink);
             var prior=new Dictionary<int,ZoneDemand>();
-            if(draft){
+            if(draft&&!IncludesWorks){
                 var order=new List<int>();
                 for(int j=0;j<reviewTiles.Count;j++)if(RowId(j)<id)order.Add(j);
                 order.Sort((a,b)=>RowId(a).CompareTo(RowId(b)));
@@ -59,7 +63,8 @@ namespace Haven {
             }
             for(int k=0;k<streetUses.Length;k++){
                 var use=streetUses[k];var t=Alternative(old,use,p);int fits;
-                var permit=draft?sim.SurveyPermit(t,Footprint.At(id,t),out _,out _,out fits,new Dictionary<int,ZoneDemand>(prior)):
+                var market=selectedMarket;
+                var permit=draft&&IncludesWorks&&group>0?PlannedPermit(ref market,t,id,out fits):draft?sim.SurveyPermit(t,Footprint.At(id,t),out _,out _,out fits,new Dictionary<int,ZoneDemand>(prior)):
                     sim.Replacement(id,id,group,t,out fits);
                 string issue=draft&&FixedTitle(rowIndex)?"Pinned or painted":UseIssue(id,t,p);
                 int need=CitySim.OpeningSize(t);
@@ -70,11 +75,12 @@ namespace Haven {
                 var box=R(x,top,92,39);
                 string label=Names[(int)use];
                 bool select=draft?PlannerButton(box,label):Button(box,label);
-                Txt(R(x+101,top,198,22),$"{sim.Stats.Demand.For(t)}%   /   {fits}   /   {need}",14,ink,true);
+                int demand=draft&&IncludesWorks&&group>0?market.Demand.For(t):sim.Stats.Demand.For(t);
+                Txt(R(x+101,top,198,22),$"{demand}%   /   {fits}   /   {need}",14,ink,true);
                 string reason=issue??(permit switch{
                     Permit.Both=>"No utilities",Permit.Power=>"No power",Permit.Water=>"No water",
                     Permit.Demand=>"Low demand",Permit.Size=>"Too large",Permit.Road=>"No access",_=>permit.ToString()});
-                if(issue==null&&jobs>0&&Eligible(permit))reason+=" · "+Mathf.Min(available,jobs)+"/"+jobs+" staff possible";
+                if(issue==null&&jobs>0&&Eligible(permit))reason+=!draft&&sim.Report(id).ManualHiring?" · manual hiring":" · "+Mathf.Min(available,jobs)+"/"+jobs+" staff possible";
                 Txt(R(x+101,top+22,199,22),reason,12,issue==null&&Eligible(permit)?accent:ink);
                 if(!select)continue;
                 if(issue!=null){Notify(issue);return;}
@@ -82,7 +88,10 @@ namespace Haven {
                 Revise(id);revisionUse=use;revisionRules=t.rules;choiceLot=-1;return;
             }
             if(!draft)return;
-            Txt(R(x,y+274,300,23),rowDetail,13,ink);
+            var state=QuotePermit(rowIndex);
+            if(state==Permit.Power||state==Permit.Water||state==Permit.Both||state==Permit.Road){
+                if(PlannerButton(R(x,y+272,300,29),"Check connections  ›"))blockTab=4;
+            }else Txt(R(x,y+274,300,23),rowDetail,13,ink);
             if(PlannerButton(R(x,y+305,145,35),"‹  Stage"))blockTab=6;
             if(PlannerButton(R(x+151,y+305,149,35),"Divide in two"))DivideDraft();
         }

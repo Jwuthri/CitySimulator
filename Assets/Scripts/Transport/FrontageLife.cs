@@ -461,7 +461,7 @@ namespace Haven
                 int access=d.Bay>0?d.Bay-1:Access!=null?Access(d.Shop):sim.Frontage(d.Shop);
                 if(access<0||t.build!=0)continue;
                 bool staffed=OnDuty(d.Shop,out var receiver,out int slot);
-                var door=sim.Geometry.Doorstep(d.Shop,access);
+                var door=sim.Geometry.Doorstep(d.Shop,t.serviceCurb!=0?sim.Frontage(d.Shop):access);
                 if(sim.Tiles[access].design==Catalog.Pedestrian){
                     access=sim.LoadingPoint(access,out _);
                     if(access<0)continue;

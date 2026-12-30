@@ -6,6 +6,7 @@ using static UnityEngine.Mathf;
 namespace Haven
 {
     public sealed partial class CitySim {
+        internal int ReceivingPoint(int lot,out int steps)=>ShopAccess.Receive(lot,Frontage(lot),sites,map,size,out steps);
         internal int LoadingPoint(int front,out int steps)=>Journey.Loading(front,sites,map,size,out steps);
     }
     public sealed partial class Mayor
@@ -49,7 +50,7 @@ namespace Haven
 
     public sealed partial class Transit
     {
-        internal Func<int,int,List<Vector3>,bool> FreightRoute;
+        internal Func<int,int,List<Vector3>,bool> FreightRoute,ReservedFreightRoute;
         // Share the existing local traffic budget. Only these paths and
         // motions are materialized. The simulation owns all cargo and ETAs.
         const int TruckCount=5;
@@ -79,7 +80,9 @@ namespace Haven
             truck.shipment=-1;
             var d=sim.DeliveryAt(index);
             trip.points.Clear();trip.meters.Clear();
-            if(!FreightRoute(d.Factory,d.Shop,trip.points))return null;
+            if(d.Bay>0&&sim.Tiles[d.Shop].serviceCurb==d.Bay&&ReservedFreightRoute!=null){
+                if(sim.ReceivingPoint(d.Shop,out _)!=d.Bay-1||!ReservedFreightRoute(d.Factory,d.Bay-1,trip.points))return null;
+            }else if(!FreightRoute(d.Factory,d.Shop,trip.points))return null;
             trip.length=0;trip.meters.Add(0);
             for(int j=1;j<trip.points.Count;j++){
                 trip.length+=Vector3.Distance(trip.points[j-1],trip.points[j]);

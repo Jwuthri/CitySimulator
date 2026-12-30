@@ -42,6 +42,18 @@ namespace Haven
                 }
             }
         }
+        // Compare one station only. Never substitute a later observation
+        // or bridge an outage with a report from a different airport.
+        internal static Report Prior(List<Report> sorted,string station,double time){
+            int lo=0,hi=sorted.Count;
+            while(lo<hi){
+                int mid=(lo+hi)/2;
+                if(sorted[mid].at<=time)lo=mid+1;else hi=mid;
+            }
+            for(int i=lo-1;i>=0&&time-sorted[i].at<=5400;i--)
+                if(sorted[i].station==station)return sorted[i];
+            return null;
+        }
         internal Report current;
         internal float wet;
         internal List<Report> readings=new();

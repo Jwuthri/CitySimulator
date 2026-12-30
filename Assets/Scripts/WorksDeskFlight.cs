@@ -194,6 +194,14 @@ namespace Haven
             yield return photo("Section");
             if(issue==null){
                 var before=wallet.Money;
+                var tunnel=p;tunnel.tunnel=true;
+                Check(SpanIssue(root,tunnel,out _)==null&&tunnel.Cost>p.Cost,"tunnel feasibility");
+                CommitSpan(root,tunnel,false);
+                var bore=new List<Vector3>();
+                Check(tiles[root].raised.tunnel&&before-wallet.Money==tunnel.Cost&&
+                    RoadLeg(bore,a,b,true)&&bore.Exists(v=>v.y< -5),"vehicle uses road tunnel");
+                Check(tiles[root].kind==Kind.Road&&sim.StreetGrid(a)!=sim.StreetGrid(root),"tunnel crossing isolation");
+                UndoEdit();Check(tiles[root+N].spanRoot==0&&before==wallet.Money,"undo tunnel");
                 CommitSpan(root,p,false);Check(tiles[root].raised.Active&&before-wallet.Money==p.Cost,"purchase");
                 UndoEdit();Check(tiles[root+N].spanRoot==0&&before==wallet.Money,"undo");
                 CommitSpan(root,p,false);

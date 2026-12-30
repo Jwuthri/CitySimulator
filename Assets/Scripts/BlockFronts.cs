@@ -29,8 +29,21 @@ namespace Haven {
             try{
                 for(int i=0;i<original;i++){
                     var p=reviewSites[i];
-                    if(p.free&&p.ring.Length!=4)continue;
                     var l=p.Point(p.ring.Length-1);var r=p.Point(p.Last+1);
+                    if(p.free&&p.ring.Length>4){
+                        // Project the deepest usable rear segment, excluding
+                        // chamfers and side edges at the corner.
+                        var front=(p.Point(1)-p.Point(0)).normalized;
+                        var into=Vector3.ProjectOnPlane(p.frame-p.Portal,front).normalized;
+                        float best=0;
+                        for(int k=2;k<p.ring.Length-1;k++){
+                            var u=p.Point(k);var v=p.Point(k+1);
+                            float depth=Min(Vector3.Dot(u-p.Portal,into),Vector3.Dot(v-p.Portal,into));
+                            if(depth<=best||Vector3.Dot(u-v,front)<12)continue;
+                            best=depth;r=u;l=v;
+                        }
+                        if(best==0)continue;
+                    }
                     var dir=((l+r)-(p.Point(0)+p.Point(p.Last))).normalized;
                     if(option==2&&p.free&&!p.RectangleShape){
                         // The rear midpoint of a tapered property is off axis.
@@ -45,6 +58,25 @@ namespace Haven {
                     var a=ProjectEnd(l);var b=ProjectEnd(r);
                     if(curved&&(!CurbHit(road,l,dir,out a)||!CurbHit(road,r,dir,out b)))continue;
                     if(Min(Vector3.Dot(a-l,dir),Vector3.Dot(b-r,dir))<12)continue;
+                    // A return row may already own part of this strip.
+                    // Clip its projection along the adjoining title boundary.
+                    var across=(r-l).normalized;
+                    for(int k=0;k<original;k++){
+                        if(k==i)continue;
+                        var neighbor=reviewSites[k];
+                        float lo=float.MaxValue,hi=float.MinValue,near=float.MaxValue,far=float.MinValue;
+                        foreach(var point in neighbor.ring){
+                            var v=new Vector3(point.x*.01f,0,point.y*.01f)-l;
+                            float along=Vector3.Dot(v,across),deep=Vector3.Dot(v,dir);
+                            lo=Min(lo,along);hi=Max(hi,along);near=Min(near,deep);far=Max(far,deep);
+                        }
+                        float span=(r-l).magnitude;
+                        if(far<.1f||near>Vector3.Distance(a,l)||hi<=.01f||lo>=span-.01f)continue;
+                        if(lo<=.01f&&hi>=span-.01f){l=r;break;}
+                        if(lo<=.01f){float t=Clamp01(hi/span);l=Vector3.Lerp(l,r,t);a=Vector3.Lerp(a,b,t);}
+                        else if(hi>=span-.01f){float t=Clamp01(lo/span);r=Vector3.Lerp(l,r,t);b=Vector3.Lerp(a,b,t);}
+                    }
+                    if((l-r).sqrMagnitude<.01f)continue;
                     surveyLand+=RoundToInt((Vector3.Cross(a-l,r-l).magnitude+Vector3.Cross(r-b,a-b).magnitude)*.5f);
                     if(option==3&&i==rowIndex){
                         if(FixedTitle(i)||curved)continue;
@@ -60,7 +92,7 @@ namespace Haven {
                         Vector2Int Cut(Vector3 u,Vector3 v,int k)=>FrontageStudy.Cm(Vector3.Lerp(u,v,k/(float)parts));
                         var ring=new[]{Cut(a,b,j+1),Cut(a,b,j),Cut(l,r,j),Cut(l,r,j+1)};
                         var lot=new CurveParcel{free=true,ring=ring};
-                        if(!EndFits(lot,rowBase))continue;
+                        if(!EndFits(lot,rowBase)||crossing!=null&&crossing.Overlaps(lot))continue;
                         var attached=tiles[lot.street];
                         if(Curves.Curved(road)?!lot.Parent(road):Curves.Curved(attached)||
                            Abs(Vector3.Dot(Curves.Center(tiles,lot.street)-origin,normal))>.1f)continue;
@@ -109,7 +141,7 @@ namespace Haven {
             Amount(1,"Private titles",land);Amount(2,"Public passage",passageArea);
             Amount(3,"Protected gaps",reserved);
             Amount(4,"Unused (estimate)",Max(0,total-land-passageArea-reserved));
-            if(crossing!=null)Txt(R(x,y+168,300,28),$"Walk {crossing.Breadth} m  ·  {Money(crossing.Price)} incl. in row",14,TypeInk);
+            if(crossing!=null)Txt(R(x,y+168,300,28),$"{crossing.Breadth} m walk · {passageArea} m² reserved · {Money(crossing.Price)}",14,TypeInk);
             if(heldGaps.Count>0){
                 int i=heldGaps.Count-1;
                 Txt(R(x,y+204,300,24),$"{(heldGaps[i].a-heldGaps[i].b).magnitude:0} m remaining along curb",14,TypeInk,true);
@@ -128,18 +160,29 @@ namespace Haven {
         bool issueList;
         int issuePage,issueGroup,reviewUpkeep;
         readonly List<int> matchingTitles=new();
-        int TitleState(int i)=>i==rowProblem?2:permitList[i] switch{
+        int TitleState(int i)=>i==rowProblem?2:QuotePermit(i) switch{
             Permit.Ready or Permit.Review=>0,Permit.Demand or Permit.Size=>1,_=>2};
         int blockTab;
         bool foldBlock;
         bool BlockInspector(float x,float y){
             int n=reviewSites.Count;
-            PlannerSheet(R(x,y,328,foldBlock?70:545));
+            PlannerSheet(R(x,y,328,foldBlock?104:545));
             x+=14;
-            Txt(R(x,y+6,251,25),$"{n} lots   ·   {Money(rowBill+(works.active?orderQuote.price:0))}   ·   {likelyStarts} eligible now",16,TypeInk,true);
-            Txt(R(x,y+32,266,25),$"Capacity {reviewCapacity}    ·    {reviewDoors} doors    ·    {Money(reviewUpkeep)}/mo",13,SecondaryInk);
+            Txt(R(x,y+6,251,25),$"{n} {(n==1?"lot":"lots")}   ·   {Money(rowBill+(works.active?orderQuote.price:0))}   ·   {QuoteStarts} {(IncludesWorks?"after works":"eligible now")}",16,TypeInk,true);
+            int people=0,jobs=0;
+            foreach(var plan in reviewTiles){
+                var live=plan;live.level=1;
+                if(live.kind==Kind.Homes)people+=Catalog.Capacity(live);
+                jobs+=Catalog.JobCapacity(live);
+            }
+            Txt(R(x,y+32,268,25),$"{people} residents · {jobs} jobs · {Money(reviewUpkeep+(works.active?orderQuote.monthly:0))}/mo",13,SecondaryInk);
             if(PlannerButton(R(x+252,y+13,48,35),foldBlock?"Open":"Hide"))foldBlock=!foldBlock;
-            if(foldBlock)return true;
+            if(foldBlock){
+                if(PlannerButton(R(x,y+61,300,32),rowError==null?"Review purchase":"Resolve · "+rowError)){
+                    foldBlock=false;blockTab=rowError==null?6:1;issueGroup=2;issuePage=0;
+                }
+                return true;
+            }
             if(PlannerButton(R(x+240,y+61,60,31),"Stage",blockTab==6)){blockTab=6;works.pick=0;}
             for(int k=0;k<4;k++)
                 if(PlannerButton(R(x+k*60,y+61,59,31),k==0?"Lots":k==1?"Issues":k==2?"Supply":"Costs",blockTab==k)){
@@ -161,7 +204,7 @@ namespace Haven {
                 issuePage=Clamp(issuePage,0,pages-1);
                 for(int k=0;k<5&&issuePage*5+k<matchingTitles.Count;k++){
                     int i=matchingTitles[issuePage*5+k];
-                    string name=i==rowProblem?"Check site":permitList[i]==Permit.Both?"Power and water":permitList[i].ToString();
+                    string name=i==rowProblem?"Check site":QuotePermit(i)==Permit.Both?"Power and water":QuotePermit(i).ToString();
                     if(PlannerButton(R(x,y+45+38*k,300,35),$"Lot {i+1}    ·    {name}",i==rowIndex)){
                         rowIndex=i;ReviewQuote();
                     }
@@ -180,7 +223,7 @@ namespace Haven {
             else CostSheet(x,y);
             if(rowError!=null&&blockTab!=4)Txt(R(x,y+364,300,24),rowError,13,ErrorInk);
             if(PlannerButton(R(x,y+392,146,35),"Cancel"))PickTool(0);
-            if(PlannerButton(R(x+152,y+392,148,35),works.active?"Buy both":"Buy row",rowError==null))ApplyRow();
+            if(PlannerButton(R(x+152,y+392,148,35),works.active?"Buy both":n==1?"Buy lot":"Buy row",rowError==null))ApplyRow();
             return true;
         }
         void FindProposal(){

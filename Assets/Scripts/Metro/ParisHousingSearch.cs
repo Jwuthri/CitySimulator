@@ -35,7 +35,7 @@ namespace Haven
         protected sealed class DistrictHomes {
             internal int largest;
             // The lowest asking price of a single flat.
-            internal int cheapest;
+            internal int cheapest,minimumRent;
             internal readonly List<Listing> homes=new();
         }
         // A census revision has a single set of serviced, vacant dwellings.
@@ -51,7 +51,7 @@ namespace Haven
             int index=innerHomes.Count+outerHomes.Count;
             if(index==rentalBuckets.Count)rentalBuckets.Add(new DistrictHomes());
             var bucket=rentalBuckets[index];
-            bucket.largest=0;bucket.cheapest=int.MaxValue;bucket.homes.Clear();
+            bucket.largest=0;bucket.cheapest=bucket.minimumRent=int.MaxValue;bucket.homes.Clear();
             return bucket;
         }
         readonly bool[] taken=new bool[Flat.Room];
@@ -107,6 +107,9 @@ namespace Haven
                     var home=forRent[flat]=new Listing{key=key,unit=u,run=run,owner=owner,beds=Min(beds,width*run),
                         width=width,rent=q.Rent,price=q.Price,quality=Flat.Quality(flat,Book.RenovatedDay(flat),Today)};
                     area.homes.Add(home);area.cheapest=Min(area.cheapest,home.Price(1));
+                    // A single unit at the lowest social rent is a lower
+                    // bound for every household, including larger families.
+                    area.minimumRent=Min(area.minimumRent,home.Rent(1,0));
                 }
             }
             for(int i=0;i<sim.BuildingCount;i++){
@@ -220,6 +223,9 @@ namespace Haven
             int visits=voluntary?2*Max(innerHomes.Count,outerHomes.Count):groups.Count;
             bool fits=false,reachable=false;
             int most=buy&&resale==null?Book.MaxPrice(budget,int.MaxValue):0;
+            int affordable=budget.NetIncome-budget.Essentials-budget.Transport;
+            // Aid only pays the part above 30% of income, capped at $450.
+            if(sim.State.HousingAid&&budget.NetIncome<5000&&affordable>=budget.NetIncome*3/10)affordable+=450;
             int best=int.MaxValue,compared=0,neighbourhoods=0;
             Span<int> trips=size<=16?stackalloc int[size]:new int[size];
             for(int k=0;k<visits;k++){
@@ -232,7 +238,8 @@ namespace Haven
                 if(area.largest<size)continue;
                 fits=true;
                 // Nothing here is within reach. Only a player reads the reason.
-                if(buy&&resale==null&&round!=null&&!Plain&&area.cheapest*9L/10>most)continue;
+                if(resale==null&&round!=null&&!Plain&&
+                    (buy?area.cheapest*9L/10>most:area.minimumRent>affordable))continue;
                 int planned=0;
                 for(;planned<size;planned++){
                     ref var p=ref party[planned];

@@ -105,12 +105,12 @@ namespace Haven
             for(int i=0;i<left.Count;i++)
                 Check(left[i].Id==right[i].Id&&left[i].Work==right[i].Work&&left[i].School==right[i].School&&left[i].Shift==right[i].Shift&&
                     left[i].ClinicalRoom==right[i].ClinicalRoom&&(opening||left[i].Commute==right[i].Commute)&&left[i].Salary==right[i].Salary&&
-                    left[i].Career.Equals(right[i].Career),"Resident differs "+when+"\n"+Describe(left[i])+"\n"+Describe(right[i]));
+                    left[i].Career.Equals(right[i].Career),"Resident differs "+when+"\n"+Describe(left[i])+" traffic "+a.Tiles[left[i].Home].traffic+"\n"+Describe(right[i])+" traffic "+b.Tiles[right[i].Home].traffic);
             var x=a.Stats.Labor;var y=b.Stats.Labor;
             Check(x.Equals(y),"Totals differ "+when+"\n"+JsonUtility.ToJson(a.Stats.Labor)+"\n"+JsonUtility.ToJson(b.Stats.Labor));
         }
         static string Describe(in Citizen c)=>$"{c.Id} home {c.Home} work {c.Work} school {c.School} shift {c.Shift} room {c.ClinicalRoom} "+
-            $"commute {c.Commute} pay {c.Salary} clinic {c.ClinicAddress} "+JsonUtility.ToJson(c.Career);
+            $"commute {c.Commute} {c.Travel} pay {c.Salary} clinic {c.ClinicAddress} "+JsonUtility.ToJson(c.Career);
         static CityState Saved(CitySim city)=>JsonUtility.FromJson<CityState>(JsonUtility.ToJson(city.CaptureState()));
 
         static void Conservation(){

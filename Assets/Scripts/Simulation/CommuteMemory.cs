@@ -5,7 +5,7 @@ namespace Haven
 {
     internal enum TripTrouble : byte { None, LeftBehind, Packed, LongWait, SlowRoad, BetterTrip, Closed }
 
-    // What a resident remembers of the main trip, in 13 bytes. Penalties are
+    // What a resident remembers of the main trip, in 16 bytes. Penalties are
     // perceived quarter-minutes, so one byte holds up to an hour.
     [StructLayout(LayoutKind.Explicit,Size=16)]
     internal struct CommuteMemory
@@ -31,7 +31,13 @@ namespace Haven
         [FieldOffset(11)] internal byte Count;
         [FieldOffset(12)] internal byte Notice; // Days left to show the reason.
 
-        internal bool Affected=>OptionA!=0||OptionB!=0;
+        // Service index plus one. A refresh replaces today's failed leg,
+        // but cannot change the detour being used for today's route search.
+        [FieldOffset(13)] internal byte FailedLeg;
+        [FieldOffset(14)] internal byte Detour;
+        [FieldOffset(15)] internal byte DetourDays;
+
+        internal bool Affected=>OptionA!=0||OptionB!=0||Detour!=0;
         internal int Penalty(int option)=>option==OptionA?GrudgeA:option==OptionB?GrudgeB:0;
 
         // Exactly once per completed day. The latest trip has 35% weight on
@@ -39,6 +45,9 @@ namespace Haven
         // a day, so their riders can return.
         internal void EndDay()
         {
+            if(FailedLeg!=0){Detour=FailedLeg;DetourDays=4;}
+            else if(DetourDays>0&&--DetourDays==0)Detour=0;
+            FailedLeg=0;
             int bad=Today;
             var cause=Cause;
             Today=0;Cause=TripTrouble.None;
