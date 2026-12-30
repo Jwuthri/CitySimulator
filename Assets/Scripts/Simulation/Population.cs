@@ -253,7 +253,10 @@ namespace Haven
 
         PopulationWork LiveDay(int day, bool advance, bool stable)
         {
-            if (!advance) BuildInterchanges();
+            // Growth has planned today's zones and trips already, unless no
+            // lot could change or a fire refresh kept the routes it had.
+            bool zoned=zonesPlanned;zonesPlanned=false;
+            if (!advance&&!zoned) BuildInterchanges();
             int population = stats[0].Population;
             EnsureRoom(population);
             // Snapshot census values and reserve both finance buffers before
@@ -270,7 +273,7 @@ namespace Haven
                 refuse=new NativeArray<long>(4,Allocator.Persistent);
             }
             MidnightProbe.Mark("parcels");
-            var zoning=MidnightProbe.Lap(PlanZones(advance),"zones");
+            var zoning=zoned?default:MidnightProbe.Lap(PlanZones(advance),"zones");
             var matching = ScheduleHiring(new EmploymentJob
             {
                 Offers=regionalOffers,

@@ -37,13 +37,15 @@ namespace Haven
                 Debug.Log(FormattableString.Invariant($"Group bench open people={sim.Stats.Population} ms={clock.ElapsedMilliseconds} citizen={UnsafeUtility.SizeOf<Citizen>()} household={UnsafeUtility.SizeOf<Household>()} load={LoadAverage()}"));
                 Report(sim);
                 for(int i=0;i<3;i++)sim.Step();
+                var works=new Works(sim);
                 var times=new List<double>();var months=new List<double>();
                 int collections=GC.CollectionCount(0);
                 for(int i=0;i<days;i++){
                     clock.Restart();sim.Step();
                     double ms=clock.Elapsed.TotalMilliseconds;
                     times.Add(ms);if(sim.State.Day%30==1)months.Add(ms);
-                    if(sim.State.Day%30==0){var c=sim.Stats;Debug.Log($"Group bench month day={sim.State.Day} pop={c.Population} employed={c.Employed} jobless={c.seekingToday} jobs={c.Jobs} commute={c.AverageCommute} income={sim.Market.AverageIncome} phase={sim.State.economy.phase} orders={sim.State.economy.Orders} frozen={sim.State.frozenJobs} held={Held(sim)} {Firms(sim)}");}
+                    works.Count(sim);
+                    if(sim.State.Day%30==0){var c=sim.Stats;Debug.Log($"Group bench month day={sim.State.Day} pop={c.Population} employed={c.Employed} jobless={c.seekingToday} jobs={c.Jobs} commute={c.AverageCommute} income={sim.Market.AverageIncome} phase={sim.State.economy.phase} orders={sim.State.economy.Orders} frozen={sim.State.frozenJobs} held={Held(sim)} {Firms(sim)} {works.Month(sim)}");}
                 }
                 times.Sort();
                 long bytes=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()-before;
@@ -121,6 +123,45 @@ namespace Haven
             int sum=0;
             for(int i=0;i<sim.BuildingCount;i++)sum+=sim.Tiles[sim.BuildingId(i)].condition.suspended;
             return sum;
+        }
+
+        // Building work since the last monthly line, seen from outside the simulation.
+        sealed class Works{
+            readonly Dictionary<int,int> last=new();
+            int starts,upgrades,downgrades;
+            internal Works(CitySim sim){Count(sim);starts=upgrades=downgrades=0;}
+            internal void Count(CitySim sim){
+                for(int i=0;i<sim.BuildingCount;i++){
+                    int id=sim.BuildingId(i);var t=sim.Tiles[id];
+                    if(!Grid.Zoned(t.kind))continue;
+                    last.TryGetValue(id,out var old);
+                    if(old==0&&t.level>0)starts++;
+                    else if(t.level>old)upgrades++;
+                    else if(t.level<old)downgrades++;
+                    last[id]=t.level;
+                }
+            }
+            internal string Month(CitySim sim){
+                long homes=0,empty=0,posts=0,open=0;
+                var pay=new List<double>();var worth=new List<double>();
+                var value=new Dictionary<int,(long sum,int lots)>();
+                for(int i=0;i<sim.BuildingCount;i++){
+                    int id=sim.BuildingId(i);var t=sim.Tiles[id];
+                    if(!Grid.Zoned(t.kind)||t.level==0||sim.ZoneFor(id)<0)continue;
+                    value.TryGetValue(sim.ZoneFor(id),out var v);value[sim.ZoneFor(id)]=(v.sum+t.value,v.lots+1);
+                }
+                foreach(var v in value.Values)worth.Add(v.sum/(double)v.lots);
+                for(int z=0;z<sim.ZoneCount;z++){
+                    var e=sim.EconomyAt(z);
+                    homes+=e.Homes;empty+=e.VacantHomes;posts+=e.Posts;open+=e.Openings;
+                    if(e.Residents>=100)pay.Add(e.Wages);
+                }
+                pay.Sort();worth.Sort();
+                string Spread(List<double> all)=>all.Count==0?"-":FormattableString.Invariant($"{At(all,.1):F0}/{At(all,.5):F0}/{At(all,.9):F0}");
+                string line=FormattableString.Invariant($"starts={starts} upgrades={upgrades} downgrades={downgrades} emptyhomes={100.0*empty/Math.Max(1,homes):F1}% emptyposts={100.0*open/Math.Max(1,posts):F1}% zoneincome={Spread(pay)} zonevalue={Spread(worth)}");
+                starts=upgrades=downgrades=0;
+                return line;
+            }
         }
 
         static string LoadAverage(){

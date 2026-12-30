@@ -491,6 +491,7 @@ namespace Haven
                     map[id]=t;
                 }
             }
+            network=PlanGrowth(network,advance,background);
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),

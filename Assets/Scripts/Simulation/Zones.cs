@@ -43,10 +43,12 @@ namespace Haven
                 int lot=Buildings[j];
                 var t=Map[lot];
                 int group=Sites[lot].Group;
-                if(group==0||t.build>0)continue;
-                int people=t.kind==Kind.Homes?t.people:0;
-                int posts=Catalog.Business(t.kind)||Catalog.Mixed(t)||Catalog.Civic(t)?Catalog.JobCapacity(t):0;
-                if(people+posts==0)continue;
+                if(group==0)continue;
+                int people=t.build==0&&t.kind==Kind.Homes?t.people:0;
+                int posts=t.build==0&&(Catalog.Business(t.kind)||Catalog.Mixed(t)||Catalog.Civic(t))?Catalog.JobCapacity(t):0;
+                // Plots for sale count too. Builders ask what their block can reach.
+                bool plot=people+posts==0;
+                if(plot&&!Grid.Zoned(t.kind))continue;
                 int cell=lot%Size/Zone.Side+lot/Size/Zone.Side*wide;
                 int at=cells[cell];
                 while(at!=0&&Zones[at-1].Group!=group)at=Zones[at-1].Next;
@@ -56,8 +58,13 @@ namespace Haven
                     cells[cell]=at=Zones.Length;
                 }
                 var z=Zones[at-1];
+                if(plot){
+                    if(z.People+z.Posts==0&&OffCentre(lot)<OffCentre(z.Anchor))z.Anchor=lot;
+                    Zones[at-1]=z;ZoneOf[lot]=at;
+                    continue;
+                }
+                if(z.People+z.Posts==0||OffCentre(lot)<OffCentre(z.Anchor))z.Anchor=lot;
                 z.People+=people;z.Posts+=posts;
-                if(OffCentre(lot)<OffCentre(z.Anchor))z.Anchor=lot;
                 var key=keys[at-1];
                 if(people>0)Sample(ref z.Homes,ref key.c0,lot,Catalog.Capacity(t));
                 if(posts>0)Sample(ref z.Jobs,ref key.c1,lot,posts);
@@ -67,6 +74,7 @@ namespace Haven
             }
             for(int i=0;i<Zones.Length;i++){
                 var z=Zones[i];
+                if(z.Homes[0]<0&&z.Jobs[0]<0)z.Homes=z.Jobs=z.Anchor;
                 if(z.Homes[0]<0)z.Homes=z.Jobs;
                 if(z.Jobs[0]<0)z.Jobs=z.Homes;
                 for(int k=1;k<4;k++){
@@ -148,7 +156,7 @@ namespace Haven
         internal int ZoneFor(int lot)=>zoneOf[lot]-1;
         internal int ZoneMinutes(int from,int to)=>skim[from*zones.Length+to];
 
-        JobHandle PlanZones(bool advance){
+        JobHandle PlanZones(bool advance,JobHandle after=default){
             var times=PlanTrips(advance);
             if(!zoneOf.IsCreated){
                 zoneOf=new NativeArray<int>(map.Length,Allocator.Persistent);
@@ -157,7 +165,7 @@ namespace Haven
                 zoneTrips=new NativeList<ZoneTrip>(Allocator.Persistent);
             }
             var plan=new ZoneJob{Map=map,Sites=sites,Buildings=buildings,Counters=counts,ZoneOf=zoneOf,Zones=zones,
-                Skim=skim,Trips=zoneTrips,Size=size}.Schedule();
+                Skim=skim,Trips=zoneTrips,Size=size}.Schedule(after);
             return new SkimJob{Zones=zones.AsDeferredJobArray(),Skim=skim.AsDeferredJobArray(),
                 Trips=zoneTrips.AsDeferredJobArray(),Times=times}.Schedule(zones,1,plan);
         }
@@ -165,6 +173,7 @@ namespace Haven
         void DisposeZones(){
             if(!zoneOf.IsCreated)return;
             zoneOf.Dispose();zones.Dispose();skim.Dispose();zoneTrips.Dispose();
+            if(economies.IsCreated){economies.Dispose();homeEconomy.Dispose();}
         }
     }
 }

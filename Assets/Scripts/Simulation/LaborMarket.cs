@@ -604,6 +604,7 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Buildings,ZoneOf;
         [ReadOnly] public NativeArray<Labor> Homes;
         [ReadOnly] public NativeArray<Zone> Zones;
+        [WriteOnly] public NativeArray<int2> Residences; // Job seekers and monthly pay at every home.
         public NativeList<Labor> Totals; // One for every zone, then the whole city.
         public int Count;
 
@@ -613,6 +614,7 @@ namespace Haven
             Labor city=default;
             for(int j=0;j<Count;j++){
                 var h=Homes[j];
+                Residences[Buildings[j]]=new int2(h.Seekers,(int)math.min(h.Wages,int.MaxValue));
                 if(h.Adults+h.Posts==0)continue;
                 city.Add(h);
                 int zone=ZoneOf[Buildings[j]]-1;
@@ -673,7 +675,7 @@ namespace Haven
             var groups=new GroupLaborJob{Buildings=buildings,Map=map,Sites=sites,People=residents,Markets=markets.AsArray(),
                 Reports=reports,Groups=groupLabor,Homes=homeLabor,Day=day}.Schedule(buildingCount,16,after);
             return new ZoneLaborJob{Buildings=buildings,ZoneOf=zoneOf,Homes=homeLabor,Zones=zones.AsDeferredJobArray(),
-                Totals=zoneLabor,Count=buildingCount}.Schedule(groups);
+                Totals=zoneLabor,Residences=homeEconomy,Count=buildingCount}.Schedule(groups);
         }
 
         void PublishLabor(){
