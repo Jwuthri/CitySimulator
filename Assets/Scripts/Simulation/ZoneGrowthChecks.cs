@@ -173,7 +173,7 @@ namespace Haven
                         }
                         // Demand moves a little overnight.
                         if(done>0)Check(least>=95&&first>=best-10,$"Builders chose works that return {least} to {first}, not {best}");
-                        Check(done<=UpgradeJob.Crews(sim.Stats.Population,170),"More works than builders "+done);
+                        Check(done<=UpgradeJob.Crews(UpgradeJob.Local(sim.Stats.Population),170),"More works than builders "+done);
                     }
                 }
                 for(int lot=0;lot<n*n;lot++)Check(loaded.Tiles[lot].level==cheap.Tiles[lot].level&&loaded.Tiles[lot].people==cheap.Tiles[lot].people,"Works differ at "+lot+" after a reload");
@@ -209,7 +209,7 @@ namespace Haven
             firm.Crew.Positions=firm.Crew.Hired=posts;firm.Crew.Output=100*posts;
             firm.LastMonth=new OperatingTotals{Days=30,Profit=30L*40*posts,Missed=30*18*posts};
             var zone=new ZoneEconomy{ReachJobs=2000,ReachSeekers=400,ReachOpenings=20};
-            int Gain(Operations f,ZoneEconomy z)=>UpgradeCase.Of(1,lot,default,f,z,60,300).Return;
+            int Gain(Operations f,ZoneEconomy z)=>UpgradeCase.Of(1,lot,default,f,z,60,300,400).Return;
             int good=Gain(firm,zone);
             var calm=firm;calm.LastMonth.Missed=0;
             var shortStaffed=firm;shortStaffed.Crew.Hired=posts*7/10;shortStaffed.Crew.Output=70*posts;
@@ -296,6 +296,11 @@ namespace Haven
             for(int z=0;z<sim.ZoneCount;z++){
                 var e=sim.EconomyAt(z);
                 residents+=e.Residents;posts+=e.Posts;open+=e.Openings;homes+=e.Homes;
+            }
+            // Neighborhoods also count the posts still under construction.
+            for(int j=0;j<sim.BuildingCount;j++){
+                var t=sim.Tiles[sim.BuildingId(j)];
+                if(t.build>0&&t.level>0&&t.group!=0&&Catalog.Business(t.kind)){posts-=Catalog.JobCapacity(t);open-=Catalog.JobCapacity(t);}
             }
             var s=sim.Stats;
             Check(residents==s.Population&&homes==s.Homes,"Residents and homes "+residents+" "+s.Population+" "+homes+" "+s.Homes);

@@ -56,10 +56,10 @@ namespace Haven
         internal int DemandFor(Tile t,ZoneDemand share)=>Demand.Scaled(share.Within(t)).For(t);
 
         // Work underway keeps its place. Others need demand and utilities.
-        internal bool Admit(ulong rank,Tile t,ZoneDemand share,out int room){
+        internal bool Admit(ulong rank,Tile t,ZoneDemand share,Permit offer,out int room){
             bool committed=rank>>48==0;
             room=0;
-            if(!committed && !CanReserve(DemandFor(t,share)))return false;
+            if(!committed && (offer!=Permit.Ready || !CanReserve(DemandFor(t,share))))return false;
             room=openings.Reserve(t,(int)(uint)rank,committed);
             return true;
         }
@@ -75,6 +75,8 @@ namespace Haven
         public NativeArray<Site> Sites;
         public NativeArray<Network> Networks;
         public NativeList<ZoneDemand> Shares;
+        [ReadOnly] public NativeHashMap<int,Operations> Reports;
+        public Builders Builders;
 
         public void Execute(){
             Split();
@@ -201,7 +203,12 @@ namespace Haven
             for(int j=0;j<queue.Length;j++){
                 int id=(int)(uint)queue[j];
                 var site=Sites[id];var net=Networks[site.Group];
-                if(!net.Admit(queue[j],Map[id],ShareOf(id),out int room))continue;
+                var offer=Permit.Ready;
+                if(Map[id].build==0){
+                    Reports.TryGetValue(id,out var past);
+                    offer=Builders.Ask(Map[id],net.DemandFor(Map[id],ShareOf(id)),ZoneOf[id]==0?default:Economies[ZoneOf[id]-1],net,past,out _);
+                }
+                if(!net.Admit(queue[j],Map[id],ShareOf(id),offer,out int room))continue;
                 site.Openings=room;
                 Sites[id]=site;
                 Networks[site.Group]=net;
@@ -227,15 +234,19 @@ namespace Haven
             if(!shares.IsCreated)shares=new NativeList<ZoneDemand>(1024,Allocator.Persistent);
             return MidnightProbe.Lap(new ZoneShareJob{Buildings=buildings,Counters=counts,Districts=districts,ZoneOf=zoneOf,
                 Map=map,Zones=zones.AsDeferredJobArray(),Economies=economies.AsDeferredJobArray(),
-                Sites=sites,Networks=networks,Shares=shares}.Schedule(economy),"zoneDemand");
+                Sites=sites,Networks=networks,Shares=shares,Reports=reports,Builders=Trade}.Schedule(economy),"zoneDemand");
         }
 
         // A plot that is not on the market yet belongs to the zone in its own
         // cell, or the nearest one on the street network it would join.
         internal ZoneDemand ShareAt(int lot,int group){
-            if(group==0||!shares.IsCreated)return ZoneDemand.Even;
+            int zone=ZoneNear(lot,group);
+            return zone<0?ZoneDemand.Even:shares[zone];
+        }
+        int ZoneNear(int lot,int group){
+            if(group==0||!shares.IsCreated)return -1;
             int count=math.min(shares.Length,zones.Length),zone=zoneOf[lot]-1;
-            if(zone>=0&&zone<count&&zones[zone].Group==group)return shares[zone];
+            if(zone>=0&&zone<count&&zones[zone].Group==group)return zone;
             int best=int.MaxValue,cell=TripTimes.Cell(lot,size);
             zone=-1;
             for(int z=0;z<count;z++){
@@ -243,7 +254,7 @@ namespace Haven
                 int away=TripTimes.Cell(zones[z].Anchor,size)==cell?-1:Journey.Blocks(lot,zones[z].Anchor,size);
                 if(away<best){best=away;zone=z;}
             }
-            return zone<0?ZoneDemand.Even:shares[zone];
+            return zone;
         }
         internal ZoneDemand ShareOfZone(int zone)=>shares[zone];
         internal Network NetworkAt(int group)=>networks[group];

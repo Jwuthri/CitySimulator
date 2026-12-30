@@ -38,9 +38,16 @@ namespace Haven
         }
         // Workers for half of these posts, if every workplace in reach filled the
         // same part of its own, and for a shop also the customers.
-        internal bool Supports(Kind trade,int posts)=>
-            2L*(ReachJobs-ReachOpenings+ReachSeekers)>=(long)ReachJobs+posts&&
-            (trade!=Kind.Shops||(long)OrdersEach*ReachOrders>=SalesPerPost*(ReachShops+posts/2L));
+        internal bool Supports(Kind trade,int posts)=>Manned(posts)&&(trade!=Kind.Shops||Visited(posts));
+        internal bool Manned(int posts)=>2L*(ReachJobs-ReachOpenings+ReachSeekers)>=(long)ReachJobs+posts;
+        internal bool Visited(int posts)=>(long)OrdersEach*ReachOrders>=SalesPerPost*(ReachShops+posts/2L);
+        // The part of these posts, in percent, that would find a worker and, in
+        // a shop, enough orders, if every firm in reach had the same chance.
+        internal int Useful(Kind trade,int posts){
+            long part=100L*(ReachJobs-ReachOpenings+ReachSeekers)/math.max(1,ReachJobs+posts);
+            if(trade==Kind.Shops)part=math.min(part,100L*OrdersEach*ReachOrders/math.max(1,SalesPerPost*(ReachShops+(long)posts)));
+            return (int)math.clamp(part,0,100);
+        }
         // Daily orders of a resident, and the sales that pay for one post.
         const int OrdersEach=3,SalesPerPost=6;
         // Of this many more posts, those that would find a worker once every
@@ -76,14 +83,23 @@ namespace Haven
                 int lot=Buildings[j],zone=ZoneOf[lot]-1;
                 if(zone<0)continue;
                 var t=Map[lot];
-                if(t.build>0||Grid.Zoned(t.kind)&&t.level==0)continue;
+                if(Grid.Zoned(t.kind)&&t.level==0)continue;
                 var e=Economies[zone];
+                if(t.build>0){
+                    // Builders count the posts that others are building already.
+                    if(Catalog.Business(t.kind)){
+                        int coming=Catalog.JobCapacity(t);
+                        e.Posts+=coming;e.Openings+=coming;e.Crews[ZoneEconomy.Sector(t.kind)]+=coming;
+                        Economies[zone]=e;
+                    }
+                    continue;
+                }
                 if(t.kind==Kind.Homes){
                     e.Residents+=t.people;e.Homes+=math.max(t.people,Catalog.Capacity(t));
                     seeking[zone]+=math.min(Residences[lot].x,t.people);
                     wages[zone]+=Residences[lot].y;
                 }
-                bool known=Reports.TryGetValue(lot,out var firm);
+                bool known=Reports.TryGetValue(lot,out var firm)&&!firm.Cleared;
                 if((Catalog.Business(t.kind)||Catalog.Mixed(t)||Catalog.Civic(t))&&!(known&&firm.Bankrupt)){
                     int posts=Catalog.JobCapacity(t);
                     e.Posts+=posts;e.Openings+=math.max(0,posts-Catalog.FilledJobs(t));

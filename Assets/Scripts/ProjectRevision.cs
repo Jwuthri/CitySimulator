@@ -28,7 +28,8 @@ namespace Haven
             proposal.power=net.PowerCoverage==100;proposal.water=net.WaterCoverage==100;
             var share=ShareAt(address,group);
             int demand=net.DemandFor(proposal,share);
-            if(group!=0 && net.CanReserve(demand)){
+            var offer=Offer(address,proposal,group,net,demand);
+            if(group!=0 && offer==Permit.Ready && net.CanReserve(demand)){
                 net.ResetOpenings();
                 var queue=Applicants(g=>g==group,old);
                 if(other>=0){
@@ -40,11 +41,12 @@ namespace Haven
                 foreach(ulong key in queue){
                     if(key>=turn)break;
                     int id=(int)(uint)key;
-                    net.Admit(key,id==other?sibling:Tiles[id],ShareAt(id,group),out _);
+                    var lot=id==other?sibling:Tiles[id];
+                    net.Admit(key,lot,ShareAt(id,group),OfferFor(id,lot,group,net),out _);
                 }
                 available=net.openings.Reserve(proposal,address,false);
             }
-            return CheckPermit(proposal,proposal.age,net,demand,available);
+            return CheckPermit(proposal,proposal.age,net,demand,available,offer);
         }
     }
 

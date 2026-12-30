@@ -10,6 +10,8 @@ namespace Haven
     public struct UpgradeCase
     {
         public long Income,Cost;
+        internal long Works;       // What the builders are paid.
+        internal int First,Homes,Posts; // The new flats or posts.
         // Percent of its yearly cost that the new space earns.
         public int Return=>Cost<=0?0:(int)math.clamp(Income*100/Cost,-9999,9999);
         internal bool Pays=>Income>=Cost;
@@ -19,28 +21,32 @@ namespace Haven
         // New space wears out over forty years.
         const int Wear=250;
         // Square metres of work space behind one post.
-        const int PostArea=25;
+        internal const int PostArea=25;
         // Building a square metre costs more with every level it stands on.
         internal static int FloorCost(int level)=>1000+125*level;
+        internal static long Yearly(long works,int rate)=>works*(rate+BuilderSpread+Wear)/10000;
 
-        internal static UpgradeCase Of(int lot,Tile t,in PropertyQuote q,in Operations firm,in ZoneEconomy zone,int demand,int rate){
+        internal static UpgradeCase Of(int lot,Tile t,in PropertyQuote q,in Operations firm,in ZoneEconomy zone,int demand,int rate,int day){
             var next=t;next.level++;
             if(next.rules.Planned)next.rules.SetHeight(ref next.wings,next.level);
             long metres,income=0;
+            var plan=new UpgradeCase();
             if(t.kind==Kind.Homes){
                 // ponytail: a shophouse is judged on its homes alone.
                 int Units(Tile b)=>(Catalog.PhysicalCapacity(b)+HousingJob.UnitSize(lot,b)-1)/HousingJob.UnitSize(lot,b);
-                long units=math.max(0,Units(next)-Units(t));
+                plan.First=Units(t);
+                long units=plan.Homes=math.max(0,Units(next)-plan.First);
                 metres=units*HousingJob.HomeArea(lot,next);
                 // A quarter of the rent goes on running the building. Below par
                 // demand the new homes stand partly empty.
                 income=units*q.Rent*9*math.min(100,50+demand)/100;
             }else{
-                long posts=math.max(0,Catalog.JobCapacity(next)-Catalog.JobCapacity(t));
+                long posts=plan.Posts=math.max(0,Catalog.JobCapacity(next)-Catalog.JobCapacity(t));
                 int days=firm.LastMonth.Days+firm.Month.Days;
                 metres=posts*PostArea;
-                // Without a month's books nobody lends.
-                if(days>=30&&!firm.Bankrupt){
+                // Without a month's books nobody lends, nor for floors where two
+                // firms have failed.
+                if(days>=30&&!firm.Bankrupt&&!firm.Barred(next.level,day)){
                     double profit=(firm.LastMonth.Profit+firm.Month.Profit)/(double)days/math.max(1,Catalog.JobCapacity(t));
                     // Only posts that find a worker and orders bring anything in.
                     // The firm's own empty posts are filled first, and take the
@@ -55,12 +61,15 @@ namespace Haven
                     income=(long)(useful*360*math.max(0,Operations.Overhead+(profit<0?profit:profit/20)));
                 }
             }
-            return new UpgradeCase{Income=income,Cost=metres*FloorCost(next.level)*(rate+BuilderSpread+Wear)/10000};
+            plan.Works=metres*FloorCost(next.level);
+            plan.Income=income;plan.Cost=Yearly(plan.Works,rate);
+            return plan;
         }
     }
 
-    // Owners who would gain from another level bid for the city's builders.
-    // The best returns go first, until every crew has work.
+    // Bare lots and owners who would gain from another level bid for the city's
+    // builders. The best returns go first, until every crew has work or the
+    // banks have lent what they can.
     [BurstCompile(CompileSynchronously=true)]
     internal struct UpgradeJob:IJob
     {
@@ -71,18 +80,30 @@ namespace Haven
         [ReadOnly] public NativeArray<PropertyQuote> Quotes;
         public NativeHashMap<int,Operations> Reports;
         public NativeArray<Tile> Map;
+        [ReadOnly] public NativeArray<Site> Sites;
+        public NativeList<Commission> Started;
+        public Builders Builders;
         // Percent of the usual work that lenders will back.
         public int Rate,Appetite,Day;
+        public bool Infill;
 
-        internal static int Crews(int residents,int appetite)=>(int)((2L+residents/4000)*(appetite>0?appetite:100)+99)/100;
+        // A city has a crew for every four thousand residents. Below that, firms
+        // from the region fill in.
+        const int Region=48;
+        internal static int Local(int residents)=>2+residents/4000;
+        internal static int Crews(int crews,int appetite)=>(int)(((long)crews*(appetite>0?appetite:100)+99)/100);
 
         public void Execute(){
             var bids=new NativeList<ulong>(256,Allocator.Temp);
-            int residents=0,busy=0;
+            int residents=0,busy=0,adding=0;
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];
                 var t=Map[lot];
-                if(!Grid.Zoned(t.kind)||t.level==0)continue;
+                if(!Grid.Zoned(t.kind))continue;
+                if(t.level==0){
+                    if(Bare(lot,t,out int earns))bids.Add((ulong)(10000-earns)<<32|(uint)lot);
+                    continue;
+                }
                 Operations firm=default;
                 if(Catalog.Business(t.kind)||Catalog.Mixed(t)){
                     Reports.TryGetValue(lot,out firm);
@@ -91,26 +112,65 @@ namespace Haven
                 if(t.mapped)continue;
                 if(t.kind==Kind.Homes)residents+=t.people;
                 // A crew stays until its last job is finished.
-                if(t.build>0||t.level>1&&t.age<Catalog.Duration(t)){busy++;continue;}
+                // Plans under review keep nobody busy.
+                if(t.build>0){if(t.build<=Catalog.Duration(t))busy++;continue;}
+                if(t.level>1&&t.age<Catalog.Duration(t)){busy++;adding++;continue;}
                 if(t.level>=t.potential)continue;
                 var net=Networks[t.group];
                 int demand=Demand(lot,t);
                 bool supplied=t.connected&&t.power&&t.water,room=net.Generation>net.PowerLoad&&net.Supply>net.WaterLoad;
                 // Today's shifts are not filled yet. Go by yesterday's team.
                 if(t.kind!=Kind.Homes)t.people=firm.Crew.Hired;
-                var plan=UpgradeCase.Of(lot,t,Quotes[lot],firm,ZoneOf[lot]==0?default:Economies[ZoneOf[lot]-1],demand,Rate);
+                var plan=UpgradeCase.Of(lot,t,Quotes[lot],firm,ZoneOf[lot]==0?default:Economies[ZoneOf[lot]-1],demand,Rate,Day);
                 if(CitySim.GrowthCheck(t,t.level,supplied,room,demand,plan.Pays)!=Growth.Eligible)continue;
                 bids.Add((ulong)(10000-plan.Return)<<32|(uint)lot);
             }
             bids.Sort();
-            int free=math.min(bids.Length,Crews(residents,Appetite)-busy);
-            for(int j=0;j<free;j++){
+            // Outside firms only come for whole buildings.
+            int free=Crews(math.max(Region,Local(residents)),Appetite)-busy,floors=Crews(Local(residents),Appetite)-adding;
+            long credit=Builders.Credit;
+            Started.Clear();
+            for(int j=0;j<bids.Length&&free>0;j++){
                 int lot=(int)(uint)bids[j];
                 var t=Map[lot];
+                var work=Price(lot,t);
+                long loan=Builders.Loan(work.Cost);
+                if(t.level>0&&floors<=0||credit<(t.kind==Kind.Homes&&t.level==0?1:loan))continue;
+                credit-=loan;free--;if(t.level>0)floors--;
+                if(t.level==0){
+                    if(t.kind!=Kind.Homes&&t.rules.bands!=0)t.income=t.rules.Tier((uint)lot);
+                    t.build=Catalog.Duration(t);
+                }
                 t.level++;t.age=0;
-                if(t.rules.Planned)t.rules.SetHeight(ref t.wings,t.level);
+                if(t.rules.Planned&&t.level>1)t.rules.SetHeight(ref t.wings,t.level);
                 Map[lot]=t;
+                // The book follows new homes from their plans to the last sale.
+                if(work.Homes+work.Posts>0)Started.Add(work);
             }
+        }
+
+        bool Bare(int lot,in Tile t,out int earns){
+            earns=0;
+            if(t.build>0)return false;
+            int demand=Demand(lot,t);
+            Reports.TryGetValue(lot,out var past);
+            var offer=Builders.Ask(t,demand,ZoneOf[lot]==0?default:Economies[ZoneOf[lot]-1],Networks[t.group],past,out earns);
+            // The compact fills mature frontage first.
+            if(Infill&&t.kind==Kind.Homes)
+                earns=earns*DevelopmentJob.FrontagePace(Sites[lot].Retail,t.park,t.traffic,t.pollution)/100;
+            return CitySim.CheckPermit(t,t.age,Networks[t.group],demand,Sites[lot].Openings,offer)==Permit.Ready;
+        }
+
+        Commission Price(int lot,Tile t){
+            if(t.level>0){
+                // Cost, homes and posts do not depend on the books or demand.
+                var plan=UpgradeCase.Of(lot,t,Quotes[lot],default,default,0,Rate,Day);
+                return new Commission{Lot=lot,First=plan.First,Homes=plan.Homes,Posts=plan.Posts,Cost=plan.Works};
+            }
+            if(t.kind==Kind.Homes)return new Commission{Lot=lot,
+                Cost=(long)math.max(1,Quotes[lot].Units)*math.max(60000,Quotes[lot].Price)*(Builders.WorksShare+Builders.LandShare)/100};
+            int posts=CitySim.OpeningSize(t);
+            return new Commission{Lot=lot,Posts=posts,Cost=Builders.Works(posts)};
         }
 
         int Demand(int lot,in Tile t)=>Networks[t.group].DemandFor(t,ZoneOf[lot]==0?ZoneDemand.Even:Shares[ZoneOf[lot]-1]);
@@ -120,7 +180,7 @@ namespace Haven
         // reach. Where two firms in a year have failed, nobody takes as many
         // floors again. Meanwhile the building stands empty and declines.
         void Relet(int lot,ref Tile t,ref Operations firm){
-            bool taken=(!firm.FailedAgain||firm.FailedLevel!=t.level||Viability.Protected(t))&&
+            bool taken=(!firm.Barred(t.level,Day)||Viability.Protected(t))&&
                 t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&Demand(lot,t)>=30&&
                 Economies[ZoneOf[lot]-1].Supports(firm.Kind,Catalog.JobCapacity(t));
             if(taken){
@@ -136,13 +196,17 @@ namespace Haven
 
     public sealed partial class CitySim
     {
-        JobHandle Upgrade(int day,JobHandle after)=>MidnightProbe.Lap(new UpgradeJob{Buildings=buildings,Counters=counts,ZoneOf=zoneOf,
+        JobHandle Upgrade(int day,JobHandle after){
+            if(!commissions.IsCreated)commissions=new NativeList<Commission>(64,Allocator.Persistent);
+            return MidnightProbe.Lap(new UpgradeJob{Sites=sites,Started=commissions,Builders=Trade,Infill=State.charter.Running,
+            Buildings=buildings,Counters=counts,ZoneOf=zoneOf,
             Networks=networks,Shares=shares.AsDeferredJobArray(),Economies=economies.AsDeferredJobArray(),Quotes=propertyQuotes,Reports=reports,Map=map,
-            Day=day,Rate=Book.FixedRate,Appetite=State.HousingAppetite}.Schedule(after),"upgrades");
+            Day=day,Rate=Book.FixedRate,Appetite=State.compact.Housing(State.HousingAppetite,day)}.Schedule(after),"upgrades");
+        }
 
         internal UpgradeCase UpgradeFor(int id,int demand){
             reports.TryGetValue(id,out var firm);
-            return UpgradeCase.Of(id,Tiles[id],propertyQuotes.IsCreated?propertyQuotes[id]:default,firm,zoneOf[id]==0?default:economies[zoneOf[id]-1],demand,Book.FixedRate);
+            return UpgradeCase.Of(id,Tiles[id],propertyQuotes.IsCreated?propertyQuotes[id]:default,firm,zoneOf[id]==0?default:economies[zoneOf[id]-1],demand,Book.FixedRate,State.Day);
         }
     }
 }

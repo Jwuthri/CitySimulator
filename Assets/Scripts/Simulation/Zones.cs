@@ -174,6 +174,7 @@ namespace Haven
             if(!zoneOf.IsCreated)return;
             zoneOf.Dispose();zones.Dispose();skim.Dispose();zoneTrips.Dispose();
             if(economies.IsCreated){economies.Dispose();homeEconomy.Dispose();shares.Dispose();}
+            if(commissions.IsCreated)commissions.Dispose();
         }
     }
 }

@@ -196,6 +196,7 @@ namespace Haven
                 if(day%30==0)SettleMonth(day);
                 Works(day);
                 Projects(day);
+                Commission(day);
                 if(day%7==0)Presell(day);
                 if(!background)PayTreasury();
             }

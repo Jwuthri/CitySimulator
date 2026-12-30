@@ -410,7 +410,7 @@ namespace Haven
                 for(int j=0;j<counts[4];j++){
                     int lot=buildings[j];
                     ref var t=ref Tiles[lot];
-                    if(t.kind==Kind.Empty||t.kind==Kind.Road||t.lotParent!=0)reports.Remove(lot);
+                    if(t.kind==Kind.Empty||t.kind==Kind.Road||t.lotParent!=0)Clear(lot,day);
                 }
                 // Derived once per city edit so Burst jobs and inspector quotes share the limit.
                 for(int i=0;i<Tiles.Length;i++)if(Catalog.StaffLimited(Tiles[i]))
@@ -497,7 +497,7 @@ namespace Haven
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
                 ZoneOf = zoneOf, Shares = shares.AsDeferredJobArray(), Economies = economies.AsDeferredJobArray(),
-                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates, Appetite = State.compact.Housing(State.HousingAppetite,day), Infill = State.charter.Running,
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);
             if(advance)growth=Upgrade(day,growth);

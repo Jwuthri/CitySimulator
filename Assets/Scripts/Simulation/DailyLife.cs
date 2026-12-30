@@ -150,7 +150,7 @@ namespace Haven
             if(!Catalog.Business(r.Kind))return false;
             if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
             appeal=r.Appeal;
-            if(r.Bankrupt)return r.ClosedUntil>Day;
+            if(r.Bankrupt)return r.ClosedUntil>Day&&!r.Cleared;
             premium=r.WagePremium;
             return Advance && r.Capital+r.Today.Profit<0;
         }

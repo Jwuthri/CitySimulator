@@ -4,7 +4,7 @@ namespace Haven
 {
     // The simulation and the construction inspector use the same permit conditions.
     public enum Growth { Eligible, Limit, Access, Reserve, Mood, Demand, Occupancy, Return, Renewal }
-    public enum Permit { Ready, Road, Both, Power, Water, Demand, Review, Size }
+    public enum Permit { Ready, Road, Both, Power, Water, Demand, Review, Size, Staff, Customers, Costs, Failures, Credit }
     public enum BuildingIssue { Road, Both, Power, Water, School, Clinic, Parking, Jobs, Staff, Waste, Police, Fire }
 
     public sealed partial class CitySim
@@ -33,7 +33,7 @@ namespace Haven
                 n.Generation>n.PowerLoad&&n.Supply>n.WaterLoad,demand,UpgradeFor(id,demand).Pays,after);
         }
 
-        internal static Permit CheckPermit(Tile lot, int age, Network district, int demand, int openings)
+        internal static Permit CheckPermit(Tile lot, int age, Network district, int demand, int openings, Permit offer)
         {
             if (!lot.connected) return Permit.Road;
             bool power = lot.power && district.Generation > district.PowerLoad;
@@ -42,6 +42,7 @@ namespace Haven
             if (!power) return Permit.Power;
             if (!water) return Permit.Water;
             if (demand < DemandFloor) return Permit.Demand;
+            if (offer!=Permit.Ready) return offer;
             if (OpeningSize(lot)>openings) return Permit.Size;
             return age < ReviewDays ? Permit.Review : Permit.Ready;
         }
@@ -51,7 +52,7 @@ namespace Haven
             Tile t = Tiles[id];
             Network district = networks[t.group];
             demand = DemandAt(id,t.group,t);
-            return CheckPermit(t, t.age, district, demand, Openings(id));
+            return CheckPermit(t, t.age, district, demand, Openings(id), Offer(id,t,t.group,district,demand));
         }
 
         internal int JobSeekersAt(int address){

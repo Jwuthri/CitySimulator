@@ -40,7 +40,7 @@ namespace Haven {
             n.Demand=n.Measure(State.Rates);n.ResetOpenings();
             foreach(ulong key in Applicants(groups.Contains)){
                 int id=(int)(uint)key;
-                n.Admit(key,Tiles[id],ShareAt(id,Tiles[id].group),out _);
+                n.Admit(key,Tiles[id],ShareAt(id,Tiles[id].group),OfferFor(id,Tiles[id],Tiles[id].group,n),out _);
             }
             return n;
         }
@@ -52,12 +52,13 @@ namespace Haven {
         bool IncludesWorks=>works.active&&orderQuote.error==null&&orderQuote.price>0;
         int QuoteStarts=>IncludesWorks?afterCount:likelyStarts;
         Permit QuotePermit(int i)=>IncludesWorks?afterPermit[i]:permitList[i];
-        static Permit PlannedPermit(ref Haven.Network n,ZoneDemand share,Tile t,int id,out int room){
+        Permit PlannedPermit(ref Haven.Network n,ZoneDemand share,Tile t,int id,out int room){
             t.connected=true;t.level=1;
             t.power=n.PowerCoverage==100;t.water=n.WaterCoverage==100;
             int demand=n.DemandFor(t,share);
-            room=n.CanReserve(demand)?n.openings.Reserve(t,id,false):0;
-            return CitySim.CheckPermit(t,0,n,demand,room);
+            var offer=sim.Offer(id,t,ServiceGroup(t,Footprint.At(id,t)),n,demand);
+            room=offer==Permit.Ready&&n.CanReserve(demand)?n.openings.Reserve(t,id,false):0;
+            return CitySim.CheckPermit(t,0,n,demand,room,offer);
         }
         static bool Eligible(Permit p)=>p==Permit.Ready||p==Permit.Review;
         void ForecastWorks(List<int> order){
@@ -94,7 +95,7 @@ namespace Haven {
             Txt(R(x,y,300,23),$"Power {pAfter:+#;-#;0}   ·   Water {wAfter:+#;-#;0}   after build",13,pAfter<0||wAfter<0?ErrorInk:TypeInk,true);
             Txt(R(x,y+25,300,23),$"Eligible   {likelyStarts} now   /   {committedCount} funded   /   {afterCount} with works",13,AccentInk,true);
             string reason=QuotePermit(rowIndex) switch{
-                Permit.Review=>"2-day review",Permit.Size=>"Too large",Permit.Both=>"No utilities",_=>QuotePermit(rowIndex).ToString()};
+                Permit.Review=>"2-day review",Permit.Size=>"Too large",Permit.Both=>"No utilities",_=>Short(QuotePermit(rowIndex))};
             Txt(R(x,y+50,300,23),$"Lot {rowIndex+1} · {reason}   ·   Works {orderQuote.delay} days",13,TypeInk);
         }
     }

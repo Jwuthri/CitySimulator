@@ -590,7 +590,7 @@ namespace Haven
                 for(;slot<t.people;slot++)home.Include(people[start+slot],50,Day);
             }
             if(t.build==0&&t.power&&t.water&&t.group!=0&&(Catalog.Business(t.kind)||Catalog.Mixed(t)||Catalog.Civic(t))&&
-                !(Reports.TryGetValue(lot,out var firm)&&firm.Bankrupt&&firm.ClosedUntil>Day)){
+                !(Reports.TryGetValue(lot,out var firm)&&firm.Bankrupt&&firm.ClosedUntil>Day&&!firm.Cleared)){
                 home.Posts=Catalog.JobCapacity(t);
                 home.Open=math.max(0,home.Posts-Catalog.FilledJobs(t));
             }

@@ -57,13 +57,14 @@ namespace Haven
             plan.water=district.WaterCoverage==100;
             demand=plan.connected?DemandAt(box.Address,access.Group,plan):0;
             openings=0;
-            if(plan.connected && district.CanReserve(demand)){
+            var offer=Offer(box.Address,plan,access.Group,district,demand);
+            if(offer==Permit.Ready && plan.connected && district.CanReserve(demand)){
                 var pool=district.openings;
                 if(row!=null && row.TryGetValue(access.Group,out var remaining))pool=remaining;
                 openings=pool.Reserve(plan,box.Address,false);
                 if(row!=null)row[access.Group]=pool;
             }
-            return CheckPermit(plan,0,district,demand,openings);
+            return CheckPermit(plan,0,district,demand,openings,offer);
         }
 
         internal void SiteSupply(int group,out int power,out int water){

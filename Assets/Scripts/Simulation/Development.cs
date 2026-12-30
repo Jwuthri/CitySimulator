@@ -22,10 +22,8 @@ namespace Haven
         [ReadOnly] public NativeArray<ZoneEconomy> Economies;
         [ReadOnly] public NativeArray<int> Active, ActivePrefix;
         public int Day;
-        // Percent of normal building starts, from credit, vacancies and policy.
-        public int Appetite;
         public TaxBands Rates;
-        public bool Advance, Moved, Infill;
+        public bool Advance, Moved;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
         {
@@ -56,8 +54,8 @@ namespace Haven
 
                 if (Grid.Zoned(t.kind))
                 {
-                    // The builders finished another level after the last review.
-                    if(Advance&&p.Level>0&&t.level>p.Level){p.Level=t.level;p.Age=t.age;}
+                    // The builders started or finished a level after the last review.
+                    if(Advance&&t.level>p.Level){p.Level=t.level;p.Age=t.age;}
                     // The housing office can clear a site after its plans fail.
                     if (!Advance || Moved && t.kind==Kind.Homes && p.Residents!=t.people || t.level==0 && p.Level>0)
                     {
@@ -69,7 +67,7 @@ namespace Haven
                             math.clamp(t.people, 0, t.mapped ? math.max(Catalog.Capacity(t), t.people) : Catalog.Capacity(t)) : 0;
                     }
                     else if (t.mapped && p.Level > 0) p.Age = t.age + 1;
-                    else if (t.build == 0) Develop(ref p, ref t, net, site.Openings);
+                    else if (t.build == 0) Develop(ref p, ref t, net);
 
                     t.level = p.Level;
                     t.age = p.Age;
@@ -174,14 +172,7 @@ namespace Haven
         internal static int FrontagePace(int retail,bool park,int traffic,int pollution){
             return math.clamp(85+math.min(30,retail*3)+(park?10:0)-traffic/5-pollution/4,55,125);
         }
-        int Starts(in Tile t,int id){
-            if(t.kind!=Kind.Homes)return 100;
-            int pace=Appetite>0?Appetite:100;
-            if(!Infill)return pace;
-            return pace*FrontagePace(Sites[id].Retail,t.park,t.traffic,t.pollution)/100;
-        }
-
-        void Develop(ref Parcel p, ref Tile t, Network net,int openings)
+        void Develop(ref Parcel p, ref Tile t, Network net)
         {
             p.Age++;
             int demand = net.Demand.For(t);
@@ -190,12 +181,8 @@ namespace Haven
             uint roll = math.hash(new uint2((uint)p.Id, (uint)Day)) % 10000;
             if (p.Level == 0)
             {
+                // Builders bid for bare lots after this review.
                 p.Distress = 0;
-                if (CitySim.CheckPermit(t, p.Age, net, demand, openings) != Permit.Ready || roll >= demand * 34 * Starts(t,p.Id) / 100) return;
-                t.level = p.Level = 1;
-                if(t.kind!=Kind.Homes && t.rules.bands!=0)t.income=t.rules.Tier((uint)p.Id);
-                t.build = Catalog.Duration(t);
-                p.Age = 0;
                 return;
             }
             else

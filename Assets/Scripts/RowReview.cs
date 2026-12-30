@@ -134,7 +134,7 @@ namespace Haven {
                 rowDetail=$"{area} m²   ·   {lot.usable}/{lot.bays.Count} bays   ·   {Money(cost)}";
                 string reason=permit switch{
                     Permit.Both=>"Power + water",Permit.Size=>"Too large",Permit.Review=>"In review",Permit.Demand=>"Low demand",
-                    Permit.Road=>"No road",Permit.Power=>"Needs power",Permit.Water=>"Needs water",_=>"Ready"};
+                    Permit.Road=>"No road",Permit.Power=>"Needs power",Permit.Water=>"Needs water",_=>Short(permit)};
                 marketLine=$"{Catalog.AllowedTiers(t)} · {demand}% · {CitySim.OpeningSize(t)} needed / {available} open";
                 rowStatus=$"{reason}  ·  "+(lot.fromStreet==null?"No walk":"Door linked");
             }
@@ -391,7 +391,7 @@ namespace Haven {
                     if(pos!=origin)DesignLine(origin,pos,1,Gold);
                     badgePoints.Add(pos);
                     var badge=R(pos.x-15,pos.y-15,30,30);
-                    Fill(badge,i==rowProblem?Rose:i==rowIndex?Mint:QuotePermit(i)==Permit.Size||QuotePermit(i)==Permit.Demand?Solid(0x985431):QuotePermit(i)==Permit.Review||QuotePermit(i)==Permit.Ready?Solid(0x176758):Solid(0x893e4c),15);Txt(badge,repeat>1?"×"+repeat:(i+1).ToString()+(i==rowProblem?"!":QuotePermit(i)==Permit.Size||QuotePermit(i)==Permit.Demand?"~":QuotePermit(i)==Permit.Ready||QuotePermit(i)==Permit.Review?"✓":"!"),12,i==rowIndex?Ink:White,true,1);
+                    Fill(badge,i==rowProblem?Rose:i==rowIndex?Mint:NoMarket(QuotePermit(i))?Solid(0x985431):QuotePermit(i)==Permit.Review||QuotePermit(i)==Permit.Ready?Solid(0x176758):Solid(0x893e4c),15);Txt(badge,repeat>1?"×"+repeat:(i+1).ToString()+(i==rowProblem?"!":NoMarket(QuotePermit(i))?"~":QuotePermit(i)==Permit.Ready||QuotePermit(i)==Permit.Review?"✓":"!"),12,i==rowIndex?Ink:White,true,1);
                     if(Action(badge,"Select title "+(i+1)+" · "+QuotePermit(i))){rowIndex=i;ReviewQuote();return;}
                 }
             }

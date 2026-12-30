@@ -1,0 +1,106 @@
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    // What builders ask of a bare lot before they put up its first floor. The
+    // same answer decides permits, openings, forecasts and the inspector.
+    internal struct Builders
+    {
+        // The book pays these percents of a new home's price for the works and
+        // the land.
+        internal const int WorksShare=62,LandShare=14;
+        internal int Rate,Aid,Social,Day;
+        internal long Credit; // What the banks can still lend.
+        internal static long Works(int posts)=>(long)posts*UpgradeCase.PostArea*UpgradeCase.FloorCost(1);
+        // Developers make up what a bank cannot lend them for homes. Firms borrow
+        // their full share.
+        internal static long Loan(long cost)=>cost*65/100;
+
+        // Everything a developer pays for new homes, with half a year of interest.
+        internal static long Spend(long cost,long land,int levy,int aid,int rate){
+            long spend=cost+land+cost*(1+levy-math.min(10,aid))/100;
+            return spend+spend*65/100*(rate+150)/20000;
+        }
+        // Percent of its cost that the building earns.
+        internal Permit Ask(Tile t,int demand,in ZoneEconomy zone,in Network net,in Operations past,out int earns){
+            if(t.kind==Kind.Homes){
+                // Homes sell at the local price. Below par demand part of them
+                // stays unsold, and the housing office takes its share.
+                const long Price=1000000;
+                earns=(int)(Price*math.min(100,50+demand)*(100-Social)/100/Spend(Price*WorksShare/100,Price*LandShare/100,0,Aid,Rate));
+                return earns<100?Permit.Costs:Credit<=0?Permit.Credit:Permit.Ready;
+            }
+            earns=0;
+            bool failed=past.Kind==t.kind&&past.Failed(Day);
+            if(failed&&past.Barred(1,Day))return Permit.Failures;
+            int posts=CitySim.OpeningSize(t),useful=100;
+            // Orders from outside carry the first firms of a new town.
+            if(failed||!net.Outside(t.kind)){
+                if(!zone.Manned(posts))return Permit.Staff;
+                if(t.kind==Kind.Shops&&!zone.Visited(posts))return Permit.Customers;
+                useful=zone.Useful(t.kind,posts);
+            }
+            earns=(int)(useful*360L*Operations.Overhead/UpgradeCase.Yearly(UpgradeCase.PostArea*UpgradeCase.FloorCost(1),Rate));
+            return earns<100?Permit.Costs:Loan(Works(posts))>Credit?Permit.Credit:Permit.Ready;
+        }
+    }
+
+    // Work that started this morning. The book pays for it in the evening.
+    internal struct Commission
+    {
+        internal int Lot,First,Homes,Posts;
+        internal long Cost;
+    }
+
+    internal partial struct Network
+    {
+        internal bool Outside(Kind trade)=>trade==Kind.Shops?Shops<OutsideRetail:
+            trade==Kind.Offices?Offices<OutsideOffices:Industry<OutsideIndustry;
+    }
+
+    public partial struct Operations
+    {
+        // Failures count against a lot for a year. While no firm is open there,
+        // the record keeps only them.
+        internal const int Memory=360;
+        const int NoFirm=int.MaxValue;
+        internal bool Cleared=>ClosedUntil==NoFirm;
+        internal bool Failed(int day)=>FailedLevel>0&&day-FailedDay<Memory;
+        internal bool Barred(int level,int day)=>FailedAgain&&level>=FailedLevel&&day-FailedDay<Memory;
+        internal Operations After(in Operations past){
+            var r=this;
+            if(past.Kind==Kind){r.Failures=past.Failures;r.FailedDay=past.FailedDay;r.FailedLevel=past.FailedLevel;r.FailedAgain=past.FailedAgain;}
+            return r;
+        }
+        internal static void Clear(NativeHashMap<int,Operations> reports,int lot,Kind kind,int day){
+            if(!reports.TryGetValue(lot,out var r))return;
+            if(r.Kind==kind&&Catalog.Business(kind)&&r.Failed(day))
+                reports[lot]=new Operations{Kind=kind,Lot=lot,ClosedUntil=NoFirm}.After(r);
+            else reports.Remove(lot);
+        }
+    }
+
+    public sealed partial class CitySim
+    {
+        NativeList<Commission> commissions;
+        internal NativeArray<Commission> Commissions=>commissions.IsCreated?commissions.AsArray():default;
+        internal void Commissioned()=>commissions.Clear();
+
+        Builders Trade=>new Builders{Rate=State.HousingRate>0?State.HousingRate:Loan.Legacy,
+            Aid=State.HousingRules.developerAid,Social=State.HousingRules.affordableShare,Day=State.Day,Credit=Book.Lendable};
+        internal Permit Offer(int lot,Tile plan,int group,in Network net,int demand){
+            reports.TryGetValue(lot,out var past);
+            int zone=ZoneNear(lot,group);
+            return Trade.Ask(plan,demand,zone<0||zone>=economies.Length?default:economies[zone],net,past,out _);
+        }
+        Permit OfferFor(int lot,Tile plan,int group,in Network net)=>
+            plan.build>0?Permit.Ready:Offer(lot,plan,group,net,net.DemandFor(plan,ShareAt(lot,group)));
+        // The player's bulldozer does not wipe the lot's record either.
+        void Clear(int lot,int day){
+            reports.TryGetValue(lot,out var past);
+            Operations.Clear(reports,lot,Tiles[lot].kind==Kind.Empty&&Tiles[lot].lotParent==0?past.Kind:Kind.Empty,day);
+        }
+    }
+}

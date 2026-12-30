@@ -80,7 +80,7 @@ namespace Haven
             dailyStaff=new NativeArray<DailyStaff>(math.ceilpow2(math.max(256,buildingCount)),
                 Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
         }
-        public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)?r:default;
+        public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)&&!r.Cleared?r:default;
         // A new raise, or any click on the pay buttons, puts pay under player control.
         public bool SetBusinessTerms(int lot,SupplyPolicy policy,int premium,bool pay=false){
             if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||premium<0||premium>30||premium%5!=0||
@@ -121,11 +121,14 @@ namespace Haven
         void SaveReports(CityState snapshot){
             var result=new System.Collections.Generic.List<Operations>();
             for(int j=0;j<counts[4];j++){
-                var r=Report(buildings[j]);
-                if(r.Kind==Kind.Empty)continue;
+                if(!reports.TryGetValue(buildings[j],out var r)||r.Kind==Kind.Empty)continue;
                 r.Held=Tiles[r.Lot].condition.suspended;
                 result.Add(r);
             }
+            // Bulldozed land remembers its failures as well.
+            using var lots=reports.GetKeyArray(Allocator.Temp);
+            lots.Sort();
+            foreach(int lot in lots)if(reports[lot].Cleared&&Tiles[lot].kind==Kind.Empty&&reports[lot].Failed(State.Day))result.Add(reports[lot]);
             snapshot.Businesses=result.ToArray();
         }
     }
@@ -223,9 +226,9 @@ namespace Haven
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];var t=Map[lot];
                 Kind kind=Catalog.Mixed(t)?Kind.Shops:t.kind;
-                if(kind<Kind.Shops || t.build>0 || Grid.Zoned(t.kind)&&t.level==0){Reports.Remove(lot);continue;}
+                if(kind<Kind.Shops || t.build>0 || Grid.Zoned(t.kind)&&t.level==0){Operations.Clear(Reports,lot,kind,Day);continue;}
                 Reports.TryGetValue(lot,out var r);
-                if(r.Kind!=kind)r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700};
+                if(r.Kind!=kind||r.Cleared)r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700}.After(r);
                 if(Advance && r.Today.Days!=0){
                     if(r.Kind==Kind.Park || r.Kind==Kind.Power || r.Kind==Kind.Water)r.MaintenanceCarry=r.PendingWork;
                     r.Yesterday=r.Today;r.Month.Add(r.Today);r.Year.Add(r.Today);
@@ -236,7 +239,7 @@ namespace Haven
                         r.Capital=(int)math.clamp((long)r.Capital+r.Today.Profit,-1000000000L,1000000000L);
                         if(r.Capital<0 && !r.Bankrupt){
                             r.ClosedUntil=Day+14;r.Failures++;r.OpeningStock=0;
-                            r.FailedAgain=r.FailedLevel==t.level&&Day-r.FailedDay<360;
+                            r.FailedAgain=t.level<=r.FailedLevel&&Day-r.FailedDay<Operations.Memory;
                             r.FailedDay=Day;r.FailedLevel=t.level;
                             r.LastLayoffs=r.Crew.Hired;
                         }

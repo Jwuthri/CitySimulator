@@ -79,7 +79,7 @@ namespace Haven {
                 Txt(R(x+101,top,198,22),$"{demand}%   /   {fits}   /   {need}",14,ink,true);
                 string reason=issue??(permit switch{
                     Permit.Both=>"No utilities",Permit.Power=>"No power",Permit.Water=>"No water",
-                    Permit.Demand=>"Low demand",Permit.Size=>"Too large",Permit.Road=>"No access",_=>permit.ToString()});
+                    Permit.Demand=>"Low demand",Permit.Size=>"Too large",Permit.Road=>"No access",_=>Short(permit)});
                 if(issue==null&&jobs>0&&Eligible(permit))reason+=!draft&&sim.Report(id).ManualHiring?" · manual hiring":" · "+Mathf.Min(available,jobs)+"/"+jobs+" staff possible";
                 Txt(R(x+101,top+22,199,22),reason,12,issue==null&&Eligible(permit)?accent:ink);
                 if(!select)continue;
