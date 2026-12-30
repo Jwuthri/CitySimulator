@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
@@ -20,22 +24,24 @@ namespace Haven
         // Only civic sites are asked about, so index those once per revision.
         int onShiftRevision=-1;
         readonly Dictionary<int,List<Vector2Int>> civicShifts=new();
-        readonly bool[] civicLots=new bool[Grid.Count];
         internal int PresentAt(int id,int minute){
             if(Tiles[id].kind==Kind.Clinic)return Report(id).Crew.OnDuty(minute);
             if(onShiftRevision!=Revision){
                 onShiftRevision=Revision;civicShifts.Clear();
-                Array.Clear(civicLots,0,civicLots.Length);
-                for(int j=0;j<BuildingCount;j++)civicLots[BuildingId(j)]=Catalog.StaffLimited(Tiles[BuildingId(j)].kind);
-                foreach(ref var c in residents.AsSpan().Slice(0,living)){
-                    if((uint)c.Work>=(uint)civicLots.Length||!civicLots[c.Work]||c.Absent)continue;
-                    if(!civicShifts.TryGetValue(c.Work,out var crew))civicShifts[c.Work]=crew=new();
-                    crew.Add(new Vector2Int(c.StartMinute,c.EndMinute));
+                using var civic=new NativeArray<bool>(Grid.Count,Allocator.TempJob);
+                var lots=civic;
+                for(int j=0;j<BuildingCount;j++)lots[BuildingId(j)]=Catalog.StaffLimited(Tiles[BuildingId(j)].kind);
+                using var found=new NativeStream(math.max(1,(living+CivicShiftsJob.Batch-1)/CivicShiftsJob.Batch),Allocator.TempJob);
+                new CivicShiftsJob{people=residents,civic=civic,living=living,found=found.AsWriter()}.Schedule(found.ForEachCount,1).Complete();
+                using var shifts=found.ToNativeArray<int3>(Allocator.Temp);
+                foreach(var s in shifts){
+                    if(!civicShifts.TryGetValue(s.x,out var crew))civicShifts[s.x]=crew=new();
+                    crew.Add(new Vector2Int(s.y,s.z));
                 }
             }
             int present=0;
-            if(civicShifts.TryGetValue(id,out var shifts))
-                foreach(var s in shifts)if(s.x<=minute&&minute<s.y)present++;
+            if(civicShifts.TryGetValue(id,out var hours))
+                foreach(var s in hours)if(s.x<=minute&&minute<s.y)present++;
             return present;
         }
         internal bool StaffedStation(int id,int minute){
@@ -43,6 +49,25 @@ namespace Haven
             return (t.kind==Kind.Fire||t.kind==Kind.Police||t.kind==Kind.Clinic)&&!t.mapped&&
                 t.build==0&&t.connected&&t.power&&t.water&&Catalog.Funding(t)>0&&
                 PresentAt(id,minute)>0&&VehicleGroup(Frontage(id))!=0;
+        }
+    }
+    // Lists the workplace, start and end of every civic shift worked today.
+    [BurstCompile]
+    struct CivicShiftsJob : IJobParallelFor
+    {
+        internal const int Batch=16384;
+        [ReadOnly] public NativeArray<Citizen> people;
+        [ReadOnly] public NativeArray<bool> civic;
+        [WriteOnly] public NativeStream.Writer found;
+        public int living;
+        public void Execute(int batch){
+            found.BeginForEachIndex(batch);
+            for(int i=batch*Batch,end=math.min(living,i+Batch);i<end;i++){
+                var c=people[i];
+                if((uint)c.Work<(uint)civic.Length&&civic[c.Work]&&!c.Absent)
+                    found.Write(new int3(c.Work,c.StartMinute,c.EndMinute));
+            }
+            found.EndForEachIndex();
         }
     }
     public sealed partial class Transit
