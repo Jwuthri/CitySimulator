@@ -46,7 +46,7 @@ namespace Haven
             var r=Report(lot);
             c.Career.EndContract();
             c.Career.Assign(r.Kind,c.Age,c.Id);
-            c.Career.PlayerContract=true;
+            c.Career.PlayerContract=true;c.Career.FormerJob=0;
             c.Work=lot;c.Employer=r.Kind;
             c.Career.CompanyRaise=r.WagePremium;
             if(r.Kind==Kind.Clinic)c.Shift=DefaultShift(c);

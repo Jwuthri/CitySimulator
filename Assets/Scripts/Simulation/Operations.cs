@@ -22,7 +22,7 @@ namespace Haven
     public enum SupplyPolicy : byte { Automatic, Local, Imports }
 
     [Serializable]
-    public struct Operations
+    public partial struct Operations
     {
         public int Lot;
         public Kind Kind;
@@ -73,10 +73,12 @@ namespace Haven
                 Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
         }
         public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)?r:default;
-        public bool SetBusinessTerms(int lot,SupplyPolicy policy,int premium){
+        // A new raise, or any click on the pay buttons, puts pay under player control.
+        public bool SetBusinessTerms(int lot,SupplyPolicy policy,int premium,bool pay=false){
             if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||premium<0||premium>30||premium%5!=0||
                 (byte)policy>(byte)SupplyPolicy.Imports || !Catalog.Business(r.Kind) ||
                 r.Kind!=Kind.Shops&&policy!=SupplyPolicy.Automatic)return false;
+            if(pay||premium!=r.WagePremium)r.ManualTerms=true;
             r.Sourcing=policy;r.WagePremium=premium;
             reports[lot]=r;
             Refresh();
@@ -91,6 +93,9 @@ namespace Haven
                     if(r.Kind==Kind.Shops && Tiles[r.Lot].kind==Kind.Offices){
                         saved.Kind=Kind.Offices;saved.Sourcing=SupplyPolicy.Automatic;
                     }
+                    // Before firms reviewed their own pay, every raise came from the player.
+                    if(r.WagePremium>0&&r.Move==FirmMove.None)saved.ManualTerms=true;
+                    if(r.Held>0)Tiles[r.Lot].condition.suspended=r.Held;
                     reports[r.Lot]=saved;
                 }
             State.Businesses=null;
@@ -99,7 +104,9 @@ namespace Haven
             var result=new System.Collections.Generic.List<Operations>();
             for(int j=0;j<counts[4];j++){
                 var r=Report(buildings[j]);
-                if(r.Kind!=Kind.Empty)result.Add(r);
+                if(r.Kind==Kind.Empty)continue;
+                r.Held=Tiles[r.Lot].condition.suspended;
+                result.Add(r);
             }
             snapshot.Businesses=result.ToArray();
         }
@@ -129,6 +136,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Site> Sites;
         public NativeArray<int> LotIndex;
         public NativeArray<DailyStaff> Staff;
+        public NativeArray<int> Shelves,Patrons;
         public bool Advance;
         public int Count,Day,Size,OrderIndex;
         public NativeList<Delivery> Shipments;
@@ -136,10 +144,13 @@ namespace Haven
 
         public void Execute(){
             Shipments.Clear();
+            // An edit can remove a shop from the building list altogether.
+            if(!Advance)for(int i=0;i<Shelves.Length;i++)Shelves[i]=-1;
             // Employment has finished. Its scratch array now maps lot IDs to
             // compact building indices, including all school and clinic roots.
             for(int j=0;j<Counters[4];j++){
                 LotIndex[Buildings[j]]=j;
+                Shelves[Buildings[j]]=-1;Patrons[Buildings[j]]=0;
                 Staff[j]=default;
             }
             for(int i=0;i<Count;i++){
@@ -206,6 +217,7 @@ namespace Haven
                         if(r.Bankrupt && r.ClosedUntil<=Day){
                             r.ClosedUntil=0;r.Capital=math.max(1,Catalog.JobCapacity(t))*1700;
                             r.Sourcing=SupplyPolicy.Automatic;r.WagePremium=0;
+                            r.ManualTerms=false;r.Move=FirmMove.None;
                         }
                     }
                 }
@@ -230,7 +242,7 @@ namespace Haven
                 int market=factory?net.trading.y:r.Kind==Kind.Offices?net.trading.z:net.trading.x;
                 r.Damage=t.condition.damage;
                 r.Demand=t.connected&&t.power&&t.water&&market>0?
-                    (int)((long)(math.round(net.OrderBase)+20)*capacity*net.OrderWeight(t)*3*(OrderIndex>0?OrderIndex:100)/(market*100L)):0;
+                    (int)((long)(math.round(net.OrderBase)+20)*net.SalesWeight(t,capacity,r.Appeal)*3*(OrderIndex>0?OrderIndex:100)/(market*100L)):0;
                 if(r.Kind==Kind.Offices){
                     // A staffed office sells services directly, without warehouse stock.
                     r.Today.Customers=t.power&&t.water?math.min(r.Demand,r.ServiceLimit):0;
@@ -349,6 +361,7 @@ namespace Haven
             r.Today.Customers=sold;r.ClosingStock=stock-sold;
             r.Today.Revenue=priority*50+(sold-priority)*(factory?52:Operations.RetailBasket);
             r.Today.Profit=r.Today.Revenue-r.GoodsBill-r.DailyCosts;
+            if(!factory&&Map[r.Lot].power&&Map[r.Lot].water&&r.ClosingMinute>r.OpeningMinute)Shelves[r.Lot]=Operations.Flaws(r);
             team.OperatingProfit=r.Today.Profit;
             Staff[index]=team;
             Reports[r.Lot]=r;

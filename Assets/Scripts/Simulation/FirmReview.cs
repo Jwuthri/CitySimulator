@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Mathematics;
+
+namespace Haven
+{
+    public enum FirmMove : byte { None, Raised, Lowered, Eased, Trimmed, Reopened, Automatic }
+
+    public partial struct Operations
+    {
+        // Pay the player set by hand. The firm never edits it.
+        public bool ManualTerms;
+        // Shoppers' preference in percent around the area's average of zero.
+        public int Appeal;
+        public int ReviewDay, ReviewCapital, ShortWeeks, LossWeeks, FullWeeks;
+        public FirmMove Move;
+        public int MoveDay, MoveSize, MoveWeeks, MoveHired;
+        // Closed posts, filled in for saves only. A real city's save leaves
+        // out the tiles of its surveyed shops and offices.
+        public int Held;
+
+        static readonly string[] Few={"no","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve"};
+        string Weeks=>(MoveWeeks<Few.Length?Few[MoveWeeks]:MoveWeeks.ToString())+(MoveWeeks==1?" week":" weeks");
+        string Posts=>MoveSize==1?"1 post":MoveSize+" posts";
+        public string Decision=>Move switch{
+            FirmMove.Raised=>$"Raised pay {MoveSize}% after {Weeks} short of staff",
+            FirmMove.Lowered=>$"Lowered pay {MoveSize}% after {Weeks} of losses",
+            FirmMove.Eased=>$"Lowered pay {MoveSize}% after {Weeks} fully staffed",
+            FirmMove.Trimmed=>$"Closed {Posts} after {Weeks} of losses",
+            FirmMove.Reopened=>$"Reopened {Posts} to meet demand",
+            FirmMove.Automatic=>"Pay is back under company control",
+            _=>""};
+
+        // How much a shop puts shoppers off, in quarter blocks of walking.
+        // Empty shelves or a short team, short opening hours, a small range.
+        internal static int Flaws(in Operations r){
+            int missed=math.max(0,r.Demand-r.Today.Customers);
+            return math.max(0,28+(r.Demand>0?missed*25/r.Demand:0)+
+                math.max(0,720-(r.ClosingMinute-r.OpeningMinute))/30-3*math.floorlog2(math.max(1,r.Crew.Positions)));
+        }
+        // Price bands run from budget to premium. Zero suits everyone.
+        internal static int Mismatch(int market,int band)=>market==0?4:band==1?market*4:
+            band==0?market==1?0:24:market==2?0:16;
+    }
+
+    internal partial struct Network
+    {
+        // Shared by the sum over all sellers and by each seller's own share,
+        // so preferences move a fixed budget around. Posts a firm holds back
+        // still leave it with its floor space and its customers.
+        internal int SalesWeight(Tile t,int posts,int appeal)=>
+            (int)((long)(posts+t.condition.suspended)*OrderWeight(t)*(100+appeal)/100);
+    }
+
+    public sealed partial class CitySim
+    {
+        internal const int ReviewEvery=7;
+        // Rebuilt by every census: a shop's flaws, or -1 when nobody can shop
+        // there, and the spending of the households that prefer it.
+        NativeArray<int> shelves,patrons;
+
+        // Companies decide once a week from finished days only, before the next
+        // census opens. The map, payroll and hiring then all see one decision.
+        void ReviewFirms(){
+            int day=State.Day+1;
+            if(day%ReviewEvery!=0)return;
+            var areas=new Dictionary<int,(long spent,long size)>();
+            for(int i=0;i<BuildingCount;i++){
+                int id=BuildingId(i);
+                if(shelves[id]<0)continue;
+                areas.TryGetValue(map[id].group,out var a);
+                areas[map[id].group]=(a.spent+patrons[id],a.size+Pull(id));
+            }
+            bool downturn=State.economy.phase==2||State.frozenJobs>0;
+            for(int i=0;i<BuildingCount;i++){
+                int id=BuildingId(i);
+                if(!Catalog.Business(map[id].kind)&&!Catalog.Mixed(map[id]))continue;
+                if(!reports.TryGetValue(id,out var r)||!Catalog.Business(r.Kind)||r.Bankrupt||
+                    r.Today.Days==0||r.Capital+r.Today.Profit<0)continue;
+                if(shelves[id]>=0&&areas.TryGetValue(map[id].group,out var area)&&area.spent>0){
+                    double fair=patrons[id]*(double)area.size/(area.spent*(double)Pull(id));
+                    int target=Math.Clamp((int)(200*fair/(1+fair))-100,-40,50);
+                    int gap=target-r.Appeal;
+                    r.Appeal+=gap/4+Math.Sign(gap%4);
+                }
+                bool steady=r.ReviewDay==day-ReviewEvery;
+                long earned=(long)r.Capital-r.ReviewCapital;
+                r.ReviewDay=day;r.ReviewCapital=r.Capital;
+                if(steady)Decide(id,day,earned,downturn,ref r);
+                else r.ShortWeeks=r.LossWeeks=r.FullWeeks=0;
+                reports[id]=r;
+            }
+        }
+
+        // A bigger shop is expected to draw more, but not in proportion.
+        long Pull(int id)=>(long)Math.Round(100*Math.Sqrt(Catalog.JobCapacity(map[id])+map[id].condition.suspended));
+
+        void Decide(int id,int day,long earned,bool downturn,ref Operations r){
+            var crew=r.Crew;
+            int held=map[id].condition.suspended,posts=crew.Positions,full=posts+held;
+            // Missing staff only matter when they cost the firm orders.
+            bool busy=r.Demand*10L>r.ServiceLimit*9L;
+            bool vacant=crew.Vacancies*10>=posts&&crew.Vacancies>0;
+            r.ShortWeeks=busy&&!r.ManualHiring&&(vacant||held>0)?r.ShortWeeks+1:0;
+            r.LossWeeks=earned<0?r.LossWeeks+1:0;
+            r.FullWeeks=crew.Vacancies==0&&earned>=0?r.FullWeeks+1:0;
+            // Wait eight weeks before turning the last decision around.
+            bool settled=r.Move==FirmMove.None||r.Move==FirmMove.Automatic||day-r.MoveDay>=56;
+            // With under eight weeks of cash left, act on the first bad week
+            // and take more than one step.
+            bool urgent=r.Capital<=-earned*8;
+            bool losing=r.LossWeeks>=2||r.LossWeeks>0&&urgent;
+            bool reserves=r.Capital>-earned*12;
+
+            // The player runs this team, or new owners took over. Give back
+            // any post held earlier.
+            if((r.ManualHiring||r.Move==FirmMove.None)&&held>0&&!downturn)Hold(id,0,day,false);
+
+            if(vacant&&r.ShortWeeks>=3&&!r.ManualTerms&&r.WagePremium<30){
+                // Afford the raise twice over from the week's profit. A firm
+                // losing money on empty posts may spend its reserves instead.
+                long bill=r.Payroll*5L*ReviewEvery/3000;
+                bool empty=crew.Hired*2<posts;
+                bool afford=earned>2*bill||earned<0&&empty&&r.Capital>(bill-earned)*12;
+                // Give up after two raises that brought nobody in, unless most
+                // posts stand empty. A district without spare labor gets no pay race.
+                bool worked=r.WagePremium<10||crew.Hired>r.MoveHired||empty&&settled;
+                if(afford&&(r.Move==FirmMove.Raised?worked:settled)){
+                    r.WagePremium+=5;
+                    Record(ref r,FirmMove.Raised,day,5,r.ShortWeeks);
+                    return;
+                }
+            }
+            // Lower pay saves nothing when empty posts cause the loss.
+            if(losing&&!r.ManualTerms&&r.WagePremium>0&&crew.Hired>0&&!(busy&&vacant&&reserves)){
+                r.WagePremium-=5;
+                Record(ref r,FirmMove.Lowered,day,5,r.LossWeeks);
+                if(!urgent)return;
+            }
+            if(losing){
+                if(downturn||r.ManualHiring)return;
+                // Close empty posts first, then at most a tenth of the team a
+                // week. Keep half the floor and enough hands for the orders.
+                int staff=crew.Hired;
+                if(!vacant&&crew.Contracts==0&&staff>crew.Absent){
+                    int perWorker=Math.Max(1,r.ServiceLimit/staff);
+                    int needed=busy?0:(int)Math.Min(full,(r.Demand*115L/100+perWorker-1)/perWorker);
+                    staff=Math.Max(needed,staff-Math.Max(1,posts/10));
+                }
+                int keep=Math.Max((full+1)/2,staff);
+                if(keep>=posts)return;
+                Hold(id,full-keep,day,keep<crew.Hired);
+                Record(ref r,FirmMove.Trimmed,day,posts-keep,r.LossWeeks);
+            }else if(earned>0&&!vacant&&held>0&&r.ShortWeeks>=2&&!downturn&&(settled||r.Move!=FirmMove.Trimmed)){
+                int open=Math.Min(held,Math.Max(1,full/10));
+                Hold(id,held-open,day,false);
+                Record(ref r,FirmMove.Reopened,day,open,r.ShortWeeks);
+            }else if(r.FullWeeks>=12&&!r.ManualTerms&&r.WagePremium>0&&settled){
+                r.WagePremium-=5;
+                Record(ref r,FirmMove.Eased,day,5,r.FullWeeks);
+            }
+        }
+
+        static void Record(ref Operations r,FirmMove move,int day,int size,int weeks){
+            r.Move=move;r.MoveDay=day;r.MoveSize=size;r.MoveWeeks=weeks;r.MoveHired=r.Crew.Hired;
+            r.ShortWeeks=r.FullWeeks=0;
+        }
+
+        // Same held-back posts and redundancy round as the monthly downturn.
+        void Hold(int id,int posts,int day,bool layoffs){
+            var t=Tiles[id];
+            t.condition.suspended=posts;
+            t.condition.review=layoffs?day:0;
+            Tiles[id]=map[id]=t;
+            stableParcels=false;
+        }
+
+        // Hand pay back to the company. It keeps today's level as its start.
+        public bool SetAutomaticPay(int lot){
+            if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||!Catalog.Business(r.Kind))return false;
+            r.ManualTerms=false;
+            r.Move=FirmMove.Automatic;r.MoveDay=State.Day;
+            r.ShortWeeks=r.LossWeeks=r.FullWeeks=0;
+            reports[lot]=r;
+            return true;
+        }
+    }
+}
