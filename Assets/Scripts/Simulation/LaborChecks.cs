@@ -157,6 +157,13 @@ namespace Haven
 
         static void Choices(){
             const int n=64;
+            // Zones and single offers must agree on what a job pays.
+            foreach(Kind field in new[]{Kind.Shops,Kind.Offices,Kind.Industry,Kind.Clinic})
+                foreach(Kind trade in new[]{Kind.Shops,Kind.Offices,Kind.Industry,Kind.Clinic})
+                    foreach(int practice in new[]{0,60,200}){
+                        var c=new Citizen{Career=new Career{Field=field,Practice=practice}};
+                        Check(LaborRules.Bonus(field,c.Grade,trade,10)==JobChoice.Pay(c,trade,10)+(field==trade?c.Grade*5:0),"Two pay rules");
+                    }
             // A shop on either side of a home, each with room for everybody.
             CitySim Pair(int near,int far,int raiseNear=0,int raiseFar=0){
                 var map=Street(n);

@@ -109,12 +109,13 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> Old;
         public FamilyBook Families;
         public NativeHashMap<int,Operations> Reports;
-        bool Closed(int lot)=>Closed(lot,out _);
-        bool Closed(int lot,out int premium){
-            premium=0;
+        bool Closed(int lot)=>Closed(lot,out _,out _);
+        bool Closed(int lot,out int premium,out int appeal){
+            premium=appeal=0;
             if(!Reports.TryGetValue(lot,out var r))return false;
             if(!Catalog.Business(r.Kind))return false;
             if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
+            appeal=r.Appeal;
             if(r.Bankrupt)return r.ClosedUntil>Day;
             premium=r.WagePremium;
             return Advance && r.Capital+r.Today.Profit<0;
@@ -168,15 +169,15 @@ namespace Haven
                 Crews[address]=0;
                 bool business = Catalog.Business(lot.kind) || Catalog.Mixed(lot);
                 // Reuse the vacant-job list as a wage lookup until recruitment.
-                int premium=0;
-                HiringLimits[address] = business && Closed(address,out premium) ? -1 :
+                int premium=0,appeal=0;
+                HiringLimits[address] = business && Closed(address,out premium,out appeal) ? -1 :
                     business || Catalog.Civic(lot) ? Catalog.JobCapacity(lot) : 0;
                 // Use the same closure decision as hiring, including today's
                 // bankruptcies and reopenings. A closed shop cannot take a
                 // share of its neighbours' customers.
                 if(business&&HiringLimits[address]>0&&lot.group!=0&&lot.build==0&&lot.power&&lot.water){
                     var district=Networks[lot.group];
-                    int weight=HiringLimits[address]*district.OrderWeight(lot);
+                    int weight=district.SalesWeight(lot,HiringLimits[address],appeal);
                     if(lot.kind==Kind.Industry)district.trading.y+=weight;
                     else if(lot.kind==Kind.Offices)district.trading.z+=weight;
                     else district.trading.x+=weight;
@@ -218,11 +219,7 @@ namespace Haven
                                 Reports.TryGetValue(c.Work,out var employer)){
                                 employer.Resignations++;
                                 Reports[c.Work]=employer;
-                                if(Stable){
-                                    Tile job=Map[c.Work];
-                                    if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
-                                    Map[c.Work]=job;
-                                }
+                                if(Stable)Leave(c.Work);
                                 c.Work=-1;
                                 c.Career.SearchDay=Day+3;
                             }
@@ -315,6 +312,7 @@ namespace Haven
             Counters[2] = next;
 
             MatchZones();
+            if(Advance)ChangeJobs();
             PlacePupils();
             AllocateServices();
         }
@@ -447,6 +445,46 @@ namespace Haven
         bool Available(int address, Tile t) => t.lotParent == 0 &&
             (Catalog.Business(t.kind) || Catalog.Mixed(t) || Catalog.Civic(t))
             && t.power && t.water && t.build == 0 && t.group != 0 && Catalog.FilledJobs(t) < HiringLimits[address];
+
+        // The best of a few random vacancies, as an index into the open list.
+        int BestOffer(in Citizen c,int group,in Network net,uint salt,int avoid,out int cost,out int blocks)
+        {
+            int best=-1;cost=int.MaxValue;blocks=0;
+            for (int k = 0; k < math.min(group == Map.Length + 1 ? 8 : 4, net.EmployerCount); k++)
+            {
+                uint draw = math.hash(new uint3((uint)c.Id, (uint)k + 113u, salt));
+                int selection = net.EmployerStart + (int)(draw % net.EmployerCount);
+                int offer = Employers[selection], lot = JobChoice.Lot(offer);
+                if(lot==avoid)continue;
+                int distance = Journey.Distance(c.Home, lot, Size, Sites, Route);
+                int value = JobChoice.Cost(c,lot,JobChoice.Trade(offer),JobChoice.Raise(offer),distance);
+                if (value >= cost) continue;
+                best = selection;cost = value;blocks = distance;
+            }
+            return best;
+        }
+
+        // Fill the vacancy and drop a full employer from the open list.
+        bool Engage(ref Citizen c,int best,int group,ref Network net)
+        {
+            int offer=Employers[best],work=JobChoice.Lot(offer);
+            if (!Hire(work, group)) return false;
+            c.Work = work;
+            c.Career.CompanyRaise=JobChoice.Raise(offer);
+            if (!Available(work,Map[work]))
+            {
+                Employers[best] = Employers[net.EmployerStart + --net.EmployerCount];
+                Networks[group] = net;
+            }
+            return true;
+        }
+
+        void Leave(int work)
+        {
+            var job=Map[work];
+            if(Catalog.Civic(job)||Catalog.Mixed(job))job.jobs--;else job.people--;
+            Map[work]=job;
+        }
 
         bool Hire(int work, int group)
         {

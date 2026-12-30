@@ -55,8 +55,8 @@ namespace Haven
 
         internal static int Trade(Kind field)=>field==Kind.Empty?-1:field==Kind.Shops?0:field==Kind.Industry?1:field==Kind.Offices?2:3;
 
-        // Pay on offer above base pay, by the rules of Citizen.Salary. Skilled
-        // people also hold out for their own trade, where training still counts.
+        // Pay on offer above base pay, as JobChoice.Pay has it for one person.
+        // Skilled people also hold out for their own trade.
         internal static int Bonus(Kind field,int grade,Kind trade,int raise)=>raise+
             (field==trade?grade*8:0)+(trade==Kind.Industry?5:trade==Kind.Clinic?(field==trade&&grade>0?25:5):0);
 
@@ -91,7 +91,7 @@ namespace Haven
     [BurstCompile(CompileSynchronously=true)]
     internal struct RetainJob:IJobParallelFor
     {
-        internal const byte Late=1,Applicant=2,Clinician=4,Pupil=8,Fees=16;
+        internal const byte Late=1,Applicant=2,Clinician=4,Pupil=8,Fees=16,Browser=32;
         [ReadOnly] public NativeArray<Citizen> Old;
         [ReadOnly] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
@@ -167,7 +167,11 @@ namespace Haven
         internal static byte Duty(in Citizen c,int home,in Tile building,NativeArray<Tile> map,NativeArray<Site> sites,int day,bool advance){
             if(c.Age>=6 && c.Age<18)return sites[home].SchoolId<0?(byte)0:
                 Journey.HouseholdTier(c,building)>=2?(byte)(Pupil|Fees):Pupil;
-            if(c.Work>=0)return map[c.Work].kind==Kind.Clinic?Clinician:(byte)0;
+            if(c.Work>=0){
+                var place=map[c.Work];
+                return place.kind==Kind.Clinic?Clinician:
+                    advance && JobChoice.Looks(c,day) && (Catalog.Business(place.kind)||Catalog.Mixed(place))?Browser:(byte)0;
+            }
             return c.SeekingWork && c.Career.Searching(day,advance) &&
                 !(c.ClinicAddress>0 && (c.Visit.Call<0 || advance))?Applicant:(byte)0;
         }
@@ -296,12 +300,7 @@ namespace Haven
                 var t=Map[lot];
                 if(!Available(lot,t)||ZoneOf[lot]==0)continue;
                 Kind trade=Catalog.Mixed(t)?Kind.Shops:t.kind;
-                int raise=0;
-                if(Reports.TryGetValue(lot,out var employer)&&employer.Kind==trade){
-                    if(employer.ManualHiring)continue;
-                    // New owners reopen at base pay, before their report says so.
-                    if(!employer.Bankrupt&&Catalog.Business(trade))raise=employer.WagePremium;
-                }
+                if(!Recruiting(lot,trade,out int raise))continue;
                 int zone=ZoneOf[lot]-1,at=zonePools[zone];
                 while(at!=0&&(pools[at-1].Trade!=trade||pools[at-1].Raise!=raise))at=pools[at-1].Next;
                 if(at==0){
@@ -430,16 +429,68 @@ namespace Haven
             blocks[b]=block;pools[k]=pool;
         }
 
-        // Compare a few addresses in the chosen zone and favor the shorter walk.
+        // Compare a few addresses in the chosen zone by personal taste.
         int PickLot(in Citizen c,in PostPool pool,NativeArray<int> posts){
-            int best=pool.First,shortest=int.MaxValue;
+            int best=pool.First,cost=int.MaxValue;
             for(int k=0;k<math.min(8,pool.Lots);k++){
                 uint draw=math.hash(new uint2((uint)c.Id,(uint)k+113u));
                 int at=pool.First+(pool.Lots<=8?k:(int)(draw%(uint)pool.Lots));
-                int distance=Journey.Distance(c.Home,posts[at],Size,Sites,Route)+(int)(draw>>29);
-                if(distance<shortest){shortest=distance;best=at;}
+                int value=JobChoice.Cost(c,posts[at],pool.Trade,pool.Raise,Journey.Distance(c.Home,posts[at],Size,Sites,Route));
+                if(value<cost){cost=value;best=at;}
             }
             return best;
+        }
+
+        // A few people in work compare a handful of the posts that are left.
+        void ChangeJobs(){
+            int first=Next(0,Population,RetainJob.Browser);
+            if(first<0)return;
+            for(int j=0;j<Counters[4];j++){
+                int lot=Buildings[j];
+                var t=Map[lot];
+                if(!Available(lot,t))continue;
+                Kind trade=Catalog.Mixed(t)?Kind.Shops:t.kind;
+                if(!Recruiting(lot,trade,out int raise))continue;
+                var net=Networks[t.group];
+                Employers[net.EmployerStart+net.EmployerCount++]=JobChoice.Pack(lot,trade,raise);
+                Networks[t.group]=net;
+            }
+            var plans=Plans.AsSpan();
+            var left=new NativeHashSet<int>(16,Allocator.Temp);
+            for(int i=first;i>=0;i=Next(i+1,Population,RetainJob.Browser)){
+                ref var c=ref plans[i];
+                int group=Map[c.Home].group,old=c.Work;
+                var net=Networks[group];
+                if(net.EmployerCount==0)continue;
+                int best=BestOffer(c,group,net,(uint)Day,old,out int cost,out int blocks);
+                if(best<0)continue;
+                var place=Map[old];
+                Kind trade=Catalog.Mixed(place)?Kind.Shops:place.kind;
+                int pay=JobChoice.Pay(c,trade,c.Career.CompanyRaise);
+                int current=Journey.Distance(c.Home,old,Size,Sites,Route);
+                if(cost+JobChoice.ClearlyBetter>JobChoice.Cost(c,old,trade,c.Career.CompanyRaise,current))continue;
+                int gain=JobChoice.Pay(c,JobChoice.Trade(Employers[best]),JobChoice.Raise(Employers[best]))-pay;
+                if(!Engage(ref c,best,group,ref net))continue;
+                Leave(old);
+                if(Reports.TryGetValue(old,out var former)){former.Resignations++;Reports[old]=former;}
+                c.Career.FormerJob=JobChoice.Reason(c,old,gain,current-blocks);
+                Duties[i]=Map[c.Work].kind==Kind.Clinic?RetainJob.Clinician:(byte)0;
+                left.Add(group);
+            }
+            // The posts they left are advertised tomorrow, also after a reload.
+            if(left.Count>0)for(int i=Next(0,Population,RetainJob.Applicant);i>=0;i=Next(i+1,Population,RetainJob.Applicant)){
+                ref var c=ref plans[i];
+                if(c.Career.Looked!=Day+1&&left.Contains(Map[c.Home].group))c.Career.Looked=-Day-1;
+            }
+        }
+
+        // Employers the player staffs by hand do not advertise.
+        bool Recruiting(int lot,Kind trade,out int raise){
+            raise=0;
+            if(!Reports.TryGetValue(lot,out var employer)||employer.Kind!=trade)return true;
+            // New owners reopen at base pay, before their report says so.
+            if(!employer.Bankrupt&&Catalog.Business(trade))raise=employer.WagePremium;
+            return !employer.ManualHiring;
         }
 
         // Posts stayed open and none was worth the trip. These people look again

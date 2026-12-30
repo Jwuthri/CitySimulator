@@ -135,6 +135,8 @@ namespace Haven
             districts = new NativeArray<int>(n + 1, Allocator.Persistent);
             stress = new NativeArray<int>(n, Allocator.Persistent);
             employers = new NativeArray<int>(n, Allocator.Persistent);
+            shelves = new NativeArray<int>(n, Allocator.Persistent);
+            patrons = new NativeArray<int>(n, Allocator.Persistent);
             clinicQueue = new NativeArray<int>(n, Allocator.Persistent);
             stops = new NativeArray<int>(n * LineCount, Allocator.Persistent);
             StopOrder = new int[n * LineCount];
@@ -285,7 +287,7 @@ namespace Haven
             // against those shifts, including the first day after a reload.
             var operations = new OperationsJob {
                 OrderIndex=State.economy.activeOrders,
-                LotIndex=employers, Staff=dailyStaff, Shipments=deliveries, Route=route, Size=size,
+                LotIndex=employers, Staff=dailyStaff, Shelves=shelves, Patrons=patrons, Shipments=deliveries, Route=route, Size=size,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(care);
@@ -387,6 +389,8 @@ namespace Haven
             if (busTrips.IsCreated) busTrips.Dispose();
             if (route.IsCreated) route.Dispose();
             if (employers.IsCreated) employers.Dispose();
+            if (shelves.IsCreated) shelves.Dispose();
+            if (patrons.IsCreated) patrons.Dispose();
             if (clinicQueue.IsCreated) clinicQueue.Dispose();
         }
     }

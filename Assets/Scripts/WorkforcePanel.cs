@@ -21,9 +21,9 @@ namespace Haven
                 Txt(R(x,y+dy,172,26),label,14,Muted);
                 Txt(R(x+157,y+dy,149,26),value,14,tint??White,true,2);
             }
-            void Terms(SupplyPolicy policy,int raise){
-                if(raise==report.WagePremium&&report.Sourcing==policy)return;
-                if(sim.SetBusinessTerms(selected,policy,raise)){
+            void Terms(SupplyPolicy policy,int raise,bool pay=false){
+                if(raise==report.WagePremium&&report.Sourcing==policy&&(!pay||report.ManualTerms))return;
+                if(sim.SetBusinessTerms(selected,policy,raise,pay)){
                     view.Changed();RefreshMap();
                 }
             }
@@ -76,10 +76,11 @@ namespace Haven
             if(!report.Bankrupt){
                 Pair(228,"Profit today","$"+report.Today.Profit.ToString("N0"),report.Today.Profit<0?Rose:Mint);
                 int raise=report.WagePremium;
-                Pair(263,"Company raise","+"+raise+"%");
-                if(Button(R(x,y+297,77,33),"−5%")){Terms(report.Sourcing,Max(0,raise-5));return;}
-                if(Button(R(x+84,y+297,138,33),"Base pay")){Terms(report.Sourcing,0);return;}
-                if(Button(R(x+229,y+297,77,33),"+5%")){Terms(report.Sourcing,Min(30,raise+5));return;}
+                Pair(263,report.ManualTerms?"Company raise · yours":"Company raise · auto","+"+raise+"%");
+                if(Button(R(x,y+297,62,33),"−5%")){Terms(report.Sourcing,Max(0,raise-5),true);return;}
+                if(Button(R(x+68,y+297,88,33),"Base pay")){Terms(report.Sourcing,0,true);return;}
+                if(Button(R(x+162,y+297,62,33),"+5%")){Terms(report.Sourcing,Min(30,raise+5),true);return;}
+                if(Button(R(x+230,y+297,76,33),"Auto",!report.ManualTerms)&&report.ManualTerms){sim.SetAutomaticPay(selected);view.Changed();return;}
                 Pair(341,"Monthly payroll","$"+report.Payroll.ToString("N0"));
                 bool loss=report.Capital+report.Today.Profit<0;
                 string info="Raises add to individual contracts.";
@@ -88,6 +89,8 @@ namespace Haven
                     string shipment=next>=0?"Delivery "+ClockText(sim.DeliveryAt(next).Arrival):"Routes clear";
                     info=factory?shipment:sim.ShopStock(selected,(int)(localTime*60))+" in stock   ·   "+shipment;
                 }
+                // The company's latest decision takes this line for a month.
+                if(report.Move!=FirmMove.None&&sim.State.Day-report.MoveDay<30)info=report.Decision;
                 Txt(R(x,y+372,306,22),loss?"Bankruptcy expected at midnight":info,13,loss?Rose:Muted);
             }
             if(Button(R(x,y+407,147,38),"Building"))panel=Panel.Inspect;
@@ -140,6 +143,7 @@ namespace Haven
                     Row(333,"Satisfaction",c.Satisfaction+"%",c.QuitRisk>0?Gold:Mint);
                     Rule(370);
                     Row(379,"Missed · 30 days",c.MissedDays+" / "+c.ScheduledDays+" shifts");
+                    if(c.LastMove!="")Row(409,"Last job",c.LastMove);
 
                 }else if(workTab==1){
                     Row(117,"Last 30 days",c.MissedDays+" missed");
