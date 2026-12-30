@@ -63,9 +63,12 @@ namespace Haven
         // Households with money to spare turn down more. Tight ones cannot.
         internal static int Reserve(int strength)=>50+strength/20*5;
         // Someone who lost a job is choosy at first and settles for 25 points
-        // less after each week of looking. A first job is worth any trip.
-        internal static int Reserve(int strength,in Career career,int day)=>career.SearchDay==0?0:
-            math.max(0,Reserve(strength)-25*(math.max(0,day-career.SearchDay)/7));
+        // less after each week of looking. For a first job people take what
+        // they can get. Nobody goes below the floor, which is two hours each
+        // way at base pay. Better pay still draws people from further.
+        const int Floor=40;
+        internal static int Reserve(int strength,in Career career,int day)=>career.SearchDay==0?Floor:
+            math.max(Floor,Reserve(strength)-25*(math.max(0,day-career.SearchDay)/7));
 
         // Two minutes each way cost one percent of pay in time and fares, so
         // a level is a trip in minutes to the best possible job. Low is good.

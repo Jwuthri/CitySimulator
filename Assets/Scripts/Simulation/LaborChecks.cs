@@ -222,16 +222,16 @@ namespace Haven
                 using var replay=new CitySim((Tile[])city.Tiles.Clone(),n,state);
                 Same(city,replay,"with poor access",true);
             }
-            // A first job is worth a long trip at once. Someone laid off holds
+            // A first job is worth almost two hours at once. Someone laid off holds
             // out for a while, then takes it, also after a reload.
             map=Street(n);
             Utilities(map,n,8);
-            home=Put(map,n,8,Kind.Homes,8);shop=Put(map,n,240,Kind.Shops);
+            home=Put(map,n,8,Kind.Homes,8);shop=Put(map,n,200,Kind.Shops);
             using(var city=Town(map,n,Adults(home,8)))
                 Check(city.Stats.Labor.Employed==8,"A long trip beats having no job");
             using(var city=Town(map,n,Adults(home,8,LaidOff))){
-                for(int day=0;day<6;day++)city.Step();
-                Check(city.Stats.Labor.Seekers==8&&city.Stats.Labor.OutOfReach==8,"They hold out for a week, newcomers do not");
+                for(int day=0;day<5;day++)city.Step();
+                Check(city.Stats.Labor.Seekers==8&&city.Stats.Labor.OutOfReach==8,"They hold out for a week, newcomers do not "+JsonUtility.ToJson(city.Stats.Labor));
                 using var replay=new CitySim((Tile[])city.Tiles.Clone(),n,Saved(city));
                 string Jobs(CitySim sim)=>string.Join(" ",Roster(sim).FindAll(c=>c.Id<=8).ConvertAll(c=>c.Work));
                 int waited=0;
@@ -239,10 +239,26 @@ namespace Haven
                     city.Step();replay.Step();
                     Check(Jobs(city)==Jobs(replay),"A reload changed who settles for less, day "+waited);
                 }
-                Debug.Log("Laid-off residents settled after "+(waited+6)+" more days");
+                Debug.Log("Laid-off residents settled after "+(waited+5)+" more days");
                 Audit(city,"after settling for less");
                 Check(waited>0&&waited<50&&Roster(city).Exists(c=>c.Id<=8),"They settle for a long trip "+waited);
             }
+            // More than two hours away is too far, for a first job and after
+            // two months without one.
+            const int wide=512;
+            map=Street(wide);
+            Utilities(map,wide,8);
+            home=Put(map,wide,8,Kind.Homes,8);shop=Put(map,wide,360,Kind.Shops);
+            foreach(int since in new[]{0,-60})
+                using(var city=Town(map,wide,Adults(home,8,i=>new Career{SearchDay=since}))){
+                    int minutes=city.ZoneMinutes(city.ZoneFor(home),city.ZoneFor(shop));
+                    Check(minutes>120,"A street longer than two hours "+minutes);
+                    for(int day=0;day<2;day++){
+                        var labor=city.Stats.Labor;
+                        Check(Hired(city,shop)==0&&labor.Seekers>=8&&labor.OutOfReach==labor.Seekers&&labor.Open>0,"Nobody travels more than two hours for base pay "+since+" "+JsonUtility.ToJson(labor));
+                        city.Step();
+                    }
+                }
             // The same shop, a short ride away.
             map=Street(n);
             Utilities(map,n,8);

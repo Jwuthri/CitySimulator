@@ -81,7 +81,7 @@ namespace Haven
         // Residents' own planned minutes next to the zone table for the same trips.
         static void Commutes(CitySim sim){
             var people=new long[8];var real=new long[8];var zone=new long[8];
-            long all=0,hiring=0,commuters=0;
+            long all=0,hiring=0,commuters=0;var over=new int[4];
             for(int i=0;i<sim.Stats.Population;i++){
                 if(!sim.TryScheduled(i,out var c,out _)||c.ClinicAddress>0||c.RecoveryDay)continue;
                 int work=c.Work>=0?c.Work:c.School;
@@ -89,13 +89,14 @@ namespace Haven
                 var t=sim.ZoneTravel(sim.ZoneFor(c.Home),sim.ZoneFor(work));
                 int m=(int)c.Travel,minutes=c.Travel==TravelMode.Walk?t.Walk:c.Travel==TravelMode.Bicycle?t.Cycle:c.MotorTrip?t.Car:t.Transit;
                 commuters++;all+=c.Commute;hiring+=sim.ZoneMinutes(sim.ZoneFor(c.Home),sim.ZoneFor(work));
+                for(int k=0;k<4;k++)if(c.Work>=0&&c.Commute>60+30*k)over[k]++;
                 if(minutes==0)continue;
                 people[m]++;real[m]+=c.Commute;zone[m]+=minutes;
             }
             if(commuters==0)return;
             int flows=0;
             for(int i=0;i<sim.CommuteRows;i++)flows+=sim.CommuteRow(i).Count;
-            Debug.Log(FormattableString.Invariant($"Group bench commutes day={sim.State.Day} commuters={commuters} flows={flows} mean={all/(double)commuters:F1} zone={hiring/(double)commuters:F1} ")+
+            Debug.Log(FormattableString.Invariant($"Group bench commutes day={sim.State.Day} commuters={commuters} flows={flows} mean={all/(double)commuters:F1} zone={hiring/(double)commuters:F1} over60={over[0]} over90={over[1]} over120={over[2]} over150={over[3]} outofreach={sim.Stats.Labor.OutOfReach} open={sim.Stats.Labor.Open} ")+
                 string.Join(" ",Enumerable.Range(1,7).Where(m=>people[m]>0).Select(m=>
                     FormattableString.Invariant($"{(TravelMode)m}={people[m]}:{real[m]/(double)people[m]:F1}/{zone[m]/(double)people[m]:F1}"))));
             Debug.Log("Group bench services "+string.Join(" ",Enumerable.Range(0,Passengers.Services).Where(s=>sim.ServiceHeadway(s)>0).Select(s=>{
