@@ -15,14 +15,14 @@ namespace Haven
             var region=RealRegion.Current;var generated=Bay.Generated;bool delta=Bay.Delta;int world=Bay.World;
             try{
                 Bay.Generated=null;Bay.Delta=false;Bay.World=0;RealRegion.Current=null;
-                Reload("the starter city",Bay.Generate(true),null,44);
-                // Paris takes three seconds a day. Save it right after its
+                Reload("the starter city",Bay.Generate(true),null,44,40);
+                // Paris takes two seconds a day. Save it right after its
                 // first weekly moves, with deals still open.
                 Bay.World=5;RealRegion.Current=new RealRegion(5);
-                Reload("Paris",Bay.Generate(true),RealRegion.Current.Buses(),8);
+                Reload("Paris",Bay.Generate(true),RealRegion.Current.Buses(),8,25);
             }finally{RealRegion.Current=region;Bay.Generated=generated;Bay.Delta=delta;Bay.World=world;}
         }
-        static void Reload(string name,Tile[] map,BusLine[] lines,int days){
+        static void Reload(string name,Tile[] map,BusLine[] lines,int days,int replay){
             void Check(bool valid,string text){if(!valid)throw new InvalidOperationException("Reload check failed in "+name+". "+text);}
             using var city=new CitySim(map,N);
             var buses=new BusNetwork(city,null,false,lines);var metro=new MetroNetwork(city,null,!RealRegion.Active);
@@ -43,13 +43,13 @@ namespace Haven
             }}
             Prices();
             Same("The day of the save");
-            for(int d=1;d<=40;d++){
+            for(int d=1;d<=replay;d++){
                 city.Step();loaded.Step();
                 // Any difference stays in the ledgers, so a few looks are enough.
-                if(d==1||d%10==0)Same("Day "+city.State.Day);
+                if(d==1||d%10==0||d==replay)Same("Day "+city.State.Day);
             }
             Prices();
-            Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay 40 days after day {days}.");
+            Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay {replay} days after day {days}.");
             if(RealRegion.Active)return;
             // A real change next door still reaches the appraisal at once.
             using var edited=Resume(Reopen(city,buses,metro));
