@@ -28,6 +28,7 @@ public static class Ship
         StreetMotionChecks.Verify();
         TrafficChecks.Run();
         Mayor.VerifyTaxiDispatch();
+        Mayor.VerifyMayorMemory();
         FreightChecks.Verify();
         CycleTracks.Verify();
         StreetChecks.Run();

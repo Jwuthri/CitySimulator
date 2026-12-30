@@ -9,10 +9,10 @@ namespace Haven
     public sealed partial class Mayor
     {
         [Serializable] sealed class Mandate {
-            public string token,provider,goal,access;
+            public string token,provider,goal,access,memory;
             public int budget;
         }
-        [Serializable] sealed class Outcome { public bool ok; public string summary; }
+        [Serializable] sealed class Outcome { public bool ok; public string summary,plan,lesson; }
 
         static string MayorArg(string name){
             string[] args=Environment.GetCommandLineArgs();
@@ -39,7 +39,9 @@ namespace Haven
             if(mandate!=null||!SearchAvailable||string.IsNullOrWhiteSpace(mayorGoal))return;
             ResetSearch();mayorEditing=false;
             mandate=new Mandate{token=Guid.NewGuid().ToString("N"),provider=mayorClaude?"Claude Code":"Codex",
-                goal=mayorGoal.Trim(),access=mayorAccess[mayorMode],budget=mayorMode==2?mayorBudgets[mayorBudget]:0};
+                goal=mayorGoal.Trim(),access=mayorAccess[mayorMode],budget=mayorMode==2?mayorBudgets[mayorBudget]:0,
+                memory=mayorMemory.Notes(FiguresNow())};
+            mayorMemory.Begin(mandate.goal,wallet.Day);mayorNotes=mayorForget=false;
             mayorLog.Clear();mayorSpent=0;mayorReport=true;mayorSummary="";
             mayorBefore=mayorAfter=sim.Stats;mayorMessage="Connecting";
             try{
@@ -51,8 +53,9 @@ namespace Haven
                 mayorProcess=Process.Start(start);
             }catch(Exception e){Debug.LogWarning(e.Message);EndMandate("Launch failed");mayorSummary="Open the game with Tools/PlayAgent.command.";}
         }
-        void EndMandate(string message){
+        void EndMandate(string message,Outcome outcome=null){
             if(mandate==null)return;
+            mayorMemory.Finish(message,outcome?.plan,outcome?.lesson,wallet.Day);cityEdits++;
             try{
                 foreach(string suffix in new[]{".job",".pause",".done"})File.Delete(MayorFile(suffix));
             }catch(IOException e){Debug.LogWarning(e.Message);}
@@ -78,8 +81,8 @@ namespace Haven
             if(!mayorProcess.HasExited)return;
             try{
                 var outcome=JsonUtility.FromJson<Outcome>(File.ReadAllText(MayorFile(".done")));
-                mayorSummary=outcome.summary;
-                EndMandate(outcome.ok?"Complete":"Failed");
+                mayorSummary=MayorMemory.Clean(outcome.summary,240);
+                EndMandate(outcome.ok?"Complete":"Failed",outcome.ok?outcome:null);
             }catch(Exception e){Debug.LogWarning(e.Message);EndMandate("Runner exited");mayorSummary="Check the Python launcher and CLI login.";}
         }
         void TakeOver(){
@@ -99,9 +102,9 @@ namespace Haven
                 case "status":case "economy":case "events":case "person":case "building":case "area":
                 case "rail":case "search":case "clear":case "current":case "focus":case "follow":return;
                 case "policy":case "speed":case "tax":case "headway":
-                    CheckLive(mandate.access!="Observe","Observe only.");return;
+                    CheckLive(mandate.access!="Observe","Observe only.");WatchMayorChange(r);return;
                 case "station":case "build":
-                    CheckLive(mandate.access=="Build","Construction disabled.");return;
+                    CheckLive(mandate.access=="Build","Construction disabled.");WatchMayorChange(r);return;
                 default:throw new ArgumentException("Action outside the mayor's permissions.");
             }
         }
@@ -128,6 +131,7 @@ namespace Haven
                 case "person":action="Inspected resident #"+r.id;break;
                 default:action="Checked "+r.action;break;
             }
+            RememberMayorChange(r,reply,action);
             mayorAfter=sim.Stats;mayorMessage="Active";
             mayorLog.Insert(0,reply.at+"   "+action);
             if(mayorLog.Count>64)mayorLog.RemoveAt(64);
@@ -149,6 +153,14 @@ namespace Haven
             DrawMayorDesk();
             GUI.matrix=Matrix4x4.identity;
             return true;
+        }
+        // Model text can run long. Shorten it to fit and keep the rest on hover.
+        void MayorNote(Rect r,string text){
+            if(mayorResultStyle==null)mayorResultStyle=new GUIStyle(mayorStyle){fontSize=13,padding=new RectOffset(7,7,4,4)};
+            var note=new GUIContent(text);
+            for(int n=text.Length;n>0&&mayorResultStyle.CalcHeight(note,r.width)>r.height;)note.text=text.Substring(0,--n)+"…";
+            if(note.text!=text&&r.Contains(mouseUI))tip=text;
+            GUI.Label(r,note,mayorResultStyle);
         }
         void DrawMayorDesk(){
             if(!mayorOpen){
@@ -212,10 +224,24 @@ namespace Haven
             Metric(119,"DRIVERS",before.Drivers,after.Drivers);
             Metric(240,"NET / MONTH",before.Net,after.Net,true);
             Fill(B(0,360,370,1),Line);
-            Txt(B(0,368,370,23),mayorReport?"RECENT ACTIONS    /    "+Money(mayorSpent)+" spent":"BEFORE YOU START",12,Mint,true);
-            if(!mayorReport){
+            // A stray click elsewhere withdraws the request to clear.
+            if(click&&!B(236,365,134,26).Contains(mouseUI))mayorForget=false;
+            if(mayorMemory.Empty)mayorNotes=false;
+            if(HudTab(B(0,365,146,26),mayorReport?"Actions · "+Money(mayorSpent):"Before you start",!mayorNotes))mayorNotes=false;
+            if(!mayorMemory.Empty){
+                if(HudTab(B(150,365,82,26),"Memory",mayorNotes))mayorNotes=true;
+                if(mayorNotes&&!running&&HudLink(B(236,365,134,26),mayorForget?"Clear for good?":"Clear memory",mayorForget?Rose:Muted)){
+                    if(mayorForget)ForgetMayorMemory();else mayorForget=true;
+                }
+            }
+            if(mayorNotes){
+                var last=mayorMemory.LastMove;
+                MayorNote(B(0,396,370,76),last==null?"No changes made yet.":
+                    "Last move, day "+last.day+": "+MayorMemory.Moves(last,1)+".\n"+MayorMemory.Verdict(last,FiguresNow()));
+                MayorNote(B(0,474,370,59),mayorMemory.plan==""?"No plan yet.":"Plan: "+mayorMemory.plan);
+            }else if(!mayorReport){
                 Txt(B(0,401,370),"Uses your signed-in CLI and its model allowance.",14,White);
-                Txt(B(0,430,370),"Your goal and requested city data go to the provider.",14,Muted);
+                Txt(B(0,430,370),"Goal, mayor memory and city data go to the provider.",14,Muted);
                 Txt(B(0,459,370),"Each run handles one goal. No time jumps or saves.",14,Muted);
                 Txt(B(0,488,370),"Take over to stop the agent and pause the city.",14,Muted);
             }else{
@@ -223,15 +249,7 @@ namespace Haven
                 for(int i=0;i<Math.Min(rows,mayorLog.Count);i++)
                     Txt(B(0,394+25*i,370,24),mayorLog[i],14,i==0?White:Muted,i==0);
                 if(mayorLog.Count==0&&running)Txt(B(0,394,370),"Waiting for "+mandate.provider+"…",14,Muted);
-                if(rows==3){
-                    if(mayorResultStyle==null)mayorResultStyle=new GUIStyle(mayorStyle){fontSize=13,padding=new RectOffset(7,7,4,4)};
-                    var summary=new GUIContent(mayorSummary);
-                    if(mayorResultStyle.CalcHeight(summary,370)>61){
-                        int n=mayorSummary.Length;
-                        do{summary.text=mayorSummary.Substring(0,--n)+"…";}while(n>0&&mayorResultStyle.CalcHeight(summary,370)>61);
-                    }
-                    GUI.Label(B(0,470,370,61),summary,mayorResultStyle);
-                }
+                if(rows==3)MayorNote(B(0,470,370,61),mayorSummary);
             }
             if(!running){
                 if(SearchAvailable&&!string.IsNullOrWhiteSpace(mayorGoal)){
