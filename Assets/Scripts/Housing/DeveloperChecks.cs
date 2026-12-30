@@ -133,7 +133,7 @@ namespace Haven
                 sim.Step();Rules(sim);
                 foreach(var p in sim.Book.projects.ToArray())if(Waiting(p)&&p.filed==sim.State.Day){
                     if(p.was!=Kind.Empty&&!used){used=true;Every(sim,p);}
-                    else if(p.was==Kind.Empty&&p.top>1&&!open){open=true;Every(sim,p);}
+                    else if(p.was==Kind.Empty&&p.top>1&&p.units>0&&!open){open=true;Every(sim,p);}
                 }
             }
             Check(used,"Nobody wanted to replace a building");Check(open,"Nobody wanted open land");
@@ -206,11 +206,12 @@ namespace Haven
                 if(d==1)Check(city.State.HousingApproved>approved,"An approval was not recorded");
                 if(start==0&&t.build>0){
                     start=d;
-                    Check(people==0,"Work began with people in the building");
+                    Check(people==0||p.was!=Kind.Homes,"Work began with tenants in the building");
                     var now=Site(city,p.address);
                     Check(t.kind==p.kind&&t.design==p.design&&t.level==level&&now?.level==level&&now?.levy==levy,$"The approved plan was level {level}, the building has level {t.level}");
                     foreach(int lead in tenants)Check(city.Homes.Locate(lead)<0||city.Homes.AddressOf(city.Homes.Locate(lead))!=p.address,"A tenant still lives in a demolished building");
                 }
+                if(start>0&&d==start+1)foreach(var c in city.Roster(0,city.Stats.Population))Check(c.Work!=lot,"Somebody still works in a demolished building");
                 if(start>0&&city.Book.RecordOf(p.developer).finished>done&&t.build==0)end=d;
             }
             Check(end>0,start>0?"The building was never finished":"Work never began on lot "+lot);
