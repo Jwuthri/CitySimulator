@@ -122,7 +122,7 @@ namespace Haven
                             if(rent!=h.AgreedRent){h.AgreedRent=h.Rent=rent;Touch(i,h);}
                         }
                     }else if(i>=0){waiting++;income=h.Paid;}
-                    if(h.Event==HousingEvent.Evicted){State.HousingEvictions++;sim.Displaced(Market.MarketZone(address),evicted:1);}
+                    if(h.Event==HousingEvent.Evicted){State.HousingEvictions++;if(h.Homeless)sim.Displaced(Market.MarketZone(address),evicted:1);}
                     // Emergency lodging is paid to the shelter, not the owner.
                     int host=i>=0&&h.Homeless&&h.Event!=HousingEvent.Evicted?Authority:owner;
                     external+=income;Owe(host,income);

@@ -135,11 +135,16 @@ namespace Haven
                 ref var life=ref lives[z];
                 var a=past[z];var b=now[z];
                 if(b.households<Crowd){life=new NeighborhoodLife{freeze=life.freeze,support=life.support};continue;}
+                // A place that is still filling up has no past to compare with.
+                if(a.households*10L<b.households*7L)a=default;
                 int rent=HousingJob.PercentChange(b.rent,a.rent),income=HousingJob.PercentChange(b.income,a.income);
                 life.lost=lost[z];life.rise=a.day==0?0:rent-Max(0,income);
                 int squeezed=100*b.burdened/b.households-(a.day==0?100*b.burdened/b.households:100*a.burdened/Max(1,a.households));
-                life.anger=a.day==0?0:Clamp((life.freeze>day?0:3*Max(0,life.rise-2))+lost[z]*800/b.households+2*Max(0,squeezed),0,100);
-                var stage=a.day==0?NeighborhoodStage.New:Judge(life.stage,rent,life.rise,
+                // Hardship turns into anger where rents ran ahead of pay. Poverty
+                // alone, or a wave of layoffs, sends nobody into the street.
+                int cause=life.freeze>day?0:Clamp(life.rise,0,6);
+                life.anger=Clamp(3*Max(0,cause==0?0:life.rise-2)+(lost[z]*800/b.households+2*Max(0,squeezed))*cause/6,0,100);
+                var stage=a.day==0?life.stage:Judge(life.stage,rent,life.rise,
                     a.people>0?HousingJob.PercentChange(b.people,a.people):0,b.rent*100/Max(1,cityRent),b.income*100/Max(1,cityPay));
                 if(stage==life.stage)life.held=0;
                 else{

@@ -72,7 +72,7 @@ namespace Haven
             var now=placeHistory[placeHistory.Count-1];
             Txt(R(x,y,186,26),ParisShort(sim.NeighborhoodName(zone),21),17,White,true);
             Txt(R(x+176,y,130,26),CitySim.StageName(life.stage),14,StageColor(life.stage),true,2);
-            if(R(x+176,y,130,26).Contains(mouseUI))tip=life.since>0?"Since day "+(life.since+1):"Judged once there are six months of figures";
+            if(R(x+176,y,130,26).Contains(mouseUI))tip=life.since>0?"Since day "+(life.since+1):"Judged once people have settled here for six months";
             Txt(R(x,y+27,306,38),CitySim.IdentityText(life.identity),13,Pearl);
             y+=66;
             if(life.was>0&&wallet.Day-life.changed<720){
