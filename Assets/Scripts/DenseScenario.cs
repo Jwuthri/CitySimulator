@@ -10,6 +10,11 @@ namespace Haven
     public static class DenseScenario
     {
         const int OriginalPopulation = 100000;
+        // Delta Reach repeats its first 256 by 256 lots in the other three
+        // quarters. One quarter holds the million, and all four hold this city.
+        // The ceiling is the street frontage, near 5.2 million at the present
+        // mix of level five homes and workplaces. More needs a larger map.
+        const int Metropolis = 5000000;
         public static int Center => Index(101, 80);
         static readonly int[] Steps = { 1, -1, N, -N };
 
@@ -17,35 +22,56 @@ namespace Haven
         {
             if (!Bay.Delta || Bay.World != 0)
                 throw new InvalidOperationException("The dense scenario uses Delta Reach.");
-            if (population != OriginalPopulation && population != 250000 && population != 500000 && population != 1000000)
+            if (population != OriginalPopulation && population != 250000 && population != 500000 && population != 1000000 && population != Metropolis)
                 throw new ArgumentOutOfRangeException(nameof(population));
             bool expanded = population != OriginalPopulation;
-            bool million = population == 1000000;
+            bool metropolis = population == Metropolis;
+            bool million = population == 1000000 || metropolis;
             int left = million ? 20 : population == 500000 ? 50 : 60;
             int right = million ? 236 : population == 500000 ? 189 : 170;
             int north = million ? 225 : population == 500000 ? 175 : expanded ? 150 : 142;
             var map = Bay.Generate(false);
             focusTile = Center;
-            Streets(map, focusTile, expanded, million, left, right, north);
+            Streets(map, focusTile, expanded, million, metropolis, left, right, north);
             lines = Routes(map);
+            if (metropolis)
+            {
+                // The city runs eight bus lines at most. Give each quarter two.
+                for (int i = 2; i < lines.Length; i++) lines[i] = Across(map, lines[i % 2], i / 2);
+                right = N - 1 - left;
+                north = N - 1 - 45;
+            }
             var plots = new List<int>();
-            for (int z = 41; z <= north + 6; z++)
-            for (int x = left - 6; x <= right + 8; x++)
+            for (int z = 41; z <= north + (metropolis ? 4 : 6); z++)
+            for (int x = left - 6; x <= right + (metropolis ? 6 : 8); x++)
             {
                 int i = Index(x, z);
                 if (map[i].land != Land.Plain || map[i].kind != Kind.Empty ||
                     !Frontage(map, i) || Curves.Reserved(map, i)) continue;
                 plots.Add(i);
-                map[i] = Develop(x, z, million);
+                map[i] = Develop(x, z, million, metropolis);
             }
             if (expanded) GrowCenters(map, plots, population);
-            Services(map, plots, left, right, north);
+            Services(map, plots, left, right, north, metropolis);
             MoveIn(map, plots, population);
             HomeFronts.RetainHomes(map);
             return map;
         }
 
-        static void Streets(Tile[] map, int hub, bool expanded, bool million, int left, int right, int north)
+        // The matching coordinate in the first quarter, and a lot of the
+        // first quarter in quarter q.
+        static int Fold(int x) => x > 255 ? N - 1 - x : x;
+        static int Mirror(int i, int q) => Index((q & 1) == 0 ? i % N : N - 1 - i % N, (q & 2) == 0 ? i / N : N - 1 - i / N);
+        static BusLine Across(Tile[] map, BusLine line, int q)
+        {
+            var stops = Array.ConvertAll(line.stops, i => Mirror(i, q));
+            foreach (int i in stops)
+                if (map[i].kind != Kind.Road || map[i].land != Land.Plain)
+                    throw new InvalidOperationException("Dense bus line has no dry stops.");
+            return new BusLine { stops = stops };
+        }
+
+        static void Streets(Tile[] map, int hub, bool expanded, bool million, bool metropolis, int left, int right, int north)
         {
             // Two-lot setbacks on the minor streets. Only trunk roads cross
             // waterways. The outer districts get their own bridge approaches.
@@ -74,6 +100,29 @@ namespace Haven
                 t.level = 1;
             }
 
+            if (metropolis)
+            {
+                for (int z = 45; z <= north; z++)
+                for (int x = left; x <= right; x++)
+                {
+                    int i = Index(x, z);
+                    if (map[i].kind != Kind.Road) continue;
+                    for (int q = 1; q < 4; q++) map[Mirror(i, q)] = map[i];
+                }
+                // Bridges join the quarters over the two sounds between them.
+                void Bridge(int x, int z, int step)
+                {
+                    int a = Index(x, z), b = Mirror(a, step == 1 ? 1 : 2);
+                    if (map[a].kind != Kind.Road) return;
+                    for (int i = a; i <= b; i += step)
+                        if (map[i].land == Land.Ridge) return;
+                    for (int i = a; i <= b; i += step) { map[i].kind = Kind.Road; map[i].level = 1; }
+                }
+                foreach (int z in new[] { 60, 80, 110, 130, 150, 180, 210 })
+                    { Bridge(right, z, 1); Bridge(right, N - 1 - z, 1); }
+                foreach (int x in new[] { 50, 80, 101, 122, 146, 175, 203 })
+                    { Bridge(x, north, N); Bridge(N - 1 - x, north, N); }
+            }
             var arc = new List<int>();
             void Ring(int x, int z, int cx, int cz, int ex, int ez)
             {
@@ -83,11 +132,16 @@ namespace Haven
                 foreach (int i in arc) if (map[i].land != Land.Plain) return;
                 Curves.Apply(map, arc, a, c, b);
             }
-            Ring(80, 55, 78, 46, 91, 55);
-            Ring(140, 60, 150, 48, 153, 65);
-            Ring(161, 75, 176, 77, 161, 90);
-            Ring(66, 95, 60, 100, 66, 110);
-            Ring(101, 135, 114, 150, 122, 135);
+            for (int q = 0; q < (metropolis ? 4 : 1); q++)
+            {
+                int X(int x) => (q & 1) == 0 ? x : N - 1 - x;
+                int Z(int z) => (q & 2) == 0 ? z : N - 1 - z;
+                Ring(X(80), Z(55), X(78), Z(46), X(91), Z(55));
+                Ring(X(140), Z(60), X(150), Z(48), X(153), Z(65));
+                Ring(X(161), Z(75), X(176), Z(77), X(161), Z(90));
+                Ring(X(66), Z(95), X(60), Z(100), X(66), Z(110));
+                Ring(X(101), Z(135), X(114), Z(150), X(122), Z(135));
+            }
 
             // Remove street fragments left on the far side of a tidal creek.
             var reached = new bool[Count];
@@ -117,9 +171,10 @@ namespace Haven
             return false;
         }
 
-        static Tile Develop(int x, int z, bool million)
+        static Tile Develop(int x, int z, bool million, bool metropolis)
         {
             uint r = Geo.Hash((uint)(x + z * 256));
+            if (metropolis) { x = Fold(x); z = Fold(z); }
             float Distance(int a, int b) => Sqrt((x-a)*(x-a) + (z-b)*(z-b));
             float core = Min(Distance(99, 80), Distance(127, 91) + 3);
             core = Min(core, Distance(87, 108) + 5);
@@ -130,7 +185,7 @@ namespace Haven
                 return new Tile { kind = Kind.Park, design = 2, level = 1 };
             if (x >= 102 && z >= 74 && z <= 82 && x <= 106)
                 return new Tile { kind = Kind.Park, design = 1, level = 1 };
-            if (r % 100 >= (core < 13 ? 92 : 85)) return default;
+            if (r % 100 >= (core < 13 || metropolis ? 92 : 85)) return default;
             if (r % 100 < 6)
                 return new Tile { kind = Kind.Park, design = (r & 16) == 0 ? 1 : 3, level = 1 };
 
@@ -139,7 +194,7 @@ namespace Haven
                 return new Tile { kind = Kind.Industry, design = 1 + (int)(r >> 8) % 3,
                     level = 1 + (int)(r >> 16) % 3, income = tier };
 
-            bool shop = (r >> 9) % 100 < (core < 8 ? 60 : 37);
+            bool shop = (r >> 9) % 100 < (core < 8 ? 60 : metropolis ? 42 : 37);
             int level = Clamp(FloorToInt(5.45f - Min(4.6f, core * .1f) + ((r >> 16) % 170) * .01f - .85f), 1, 5);
             int design = 0;
             if (level == 1 && (r & 8) == 0) design = 1;
@@ -199,7 +254,7 @@ namespace Haven
             }
         }
 
-        static void Services(Tile[] map, List<int> plots, int left, int right, int north)
+        static void Services(Tile[] map, List<int> plots, int left, int right, int north, bool metropolis)
         {
             // Fill vacant frontage first to avoid replacing homes or jobs.
             var vacant = new List<int>(plots.Count / 6);
@@ -241,6 +296,7 @@ namespace Haven
                 {
                     int x = j % 2 == 0 ? 157 : 68;
                     int z = j % 2 == 0 ? 66 + (j % 8) * 3 : 95 + j % 20;
+                    if (metropolis) { int at = Mirror(Index(x, z), j / 2 % 4); x = at % N; z = at / N; }
                     int design = kind == Kind.Power && j % 4 == 0 ? 2 : 3;
                     if (!Place(x, z, kind, design, 150))
                         throw new InvalidOperationException("Dense city ran out of utility sites.");
