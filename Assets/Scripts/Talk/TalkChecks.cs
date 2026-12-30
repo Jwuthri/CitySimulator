@@ -43,12 +43,18 @@ namespace Haven
                 }
             });
             var all=Everyone(sim).ToArray();
+            // Rent and arrears belong to the household. A partner or child
+            // shares the same facts and should not be the comparison case.
+            var leads=new HashSet<int>{late,lost};
             int Find(Func<Citizen,bool> which,string what){
-                foreach(var c in all)if(c.Id!=late&&c.Id!=lost&&which(c))return c.Id;
+                foreach(var c in all)if(which(c)&&sim.TryHousehold(c,out var family)&&leads.Add(family.Lead))return c.Id;
                 throw new InvalidOperationException("Talk check failed. No "+what+" in the test town");
             }
             var cast=new Dictionary<string,int>{
-                ["worker"]=Find(c=>c.HasJob&&c.Age<60,"worker"),["pensioner"]=Find(c=>c.Age>=65,"pensioner"),
+                // A second earner can share the late tenant's debt and answers.
+                // Pick the comparison worker from a household current on bills.
+                ["worker"]=Find(c=>c.HasJob&&c.Age<60&&sim.TryHousehold(c,out var h)&&!h.Homeless&&h.Arrears==0,"worker"),
+                ["pensioner"]=Find(c=>c.Age>=65,"pensioner"),
                 ["child"]=Find(c=>c.Age>=7&&c.Age<17,"child"),["late tenant"]=late,["homeless resident"]=lost};
             var answers=new Dictionary<string,string[]>();
             foreach(var (who,id) in cast){

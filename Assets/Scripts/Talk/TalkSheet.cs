@@ -156,6 +156,7 @@ namespace Haven
         void UseTool(Worry w){
             long address=sim.Homes.Residence(talkId);
             CloseTalk();
+            if(RidingParis)LeaveParisRide();
             int home=address<0?(int)(-1-address):-1;
             switch(w){
                 case Worry.Homeless:case Worry.Arrears:case Worry.Rent:case Worry.Mortgage:ShowMarket(PolicyPage);return;
