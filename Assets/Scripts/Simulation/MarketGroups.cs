@@ -131,6 +131,7 @@ namespace Haven
         }
 
         JobHandle PlanGroups(int day,bool advance){
+            ReopenDay(advance);
             if(!advance)return default;
             // Yesterday's closed accounts are still intact before PrepareFinances
             // swaps buffers. A same-day edit or reload only replays the orders.

@@ -56,7 +56,8 @@ namespace Haven
         internal bool Closed(long flat)=>closedFlats.Contains(flat);
         // Nobody moves into a flat that is shut.
         void Shut(long flat){closedFlats.Add(flat);promised.Add(flat);}
-        void Reopen(long flat){if(closedFlats.Remove(flat))promised.Remove(flat);}
+        // A reopened flat may still be under contract.
+        void Reopen(long flat){if(closedFlats.Remove(flat)){promised.Remove(flat);Market.Unindex();}}
         internal void Hold(){foreach(long flat in closedFlats)promised.Add(flat);}
 
         // Public homes go to those who cannot pay for the market, at a

@@ -114,16 +114,24 @@ namespace Haven
             Check(left<whole,"A cut street keeps the value of the jobs beyond it "+left+" "+whole);
         }
 
-        // Save every evening and live the next day twice.
+        // Save every evening and live the next day twice. Then let one of two
+        // equal cities look through the housing market every day.
         static void Reloads(){
             using var sim=new CitySim(Bay.Generate(true),Grid.N);
+            CitySim Load()=>new CitySim((Tile[])sim.Tiles.Clone(),Grid.N,JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState())));
+            string Books(CitySim c){var s=c.CaptureState();return s.Money+s.HousingTitles+string.Join("",s.Accounts.Select(r=>JsonUtility.ToJson(r)))+
+                string.Join("",s.Businesses.Select(r=>JsonUtility.ToJson(r)))+string.Join("",s.Citizens.Select(r=>JsonUtility.ToJson(r)));}
             while(sim.State.Day<50)sim.Step();
-            string Books(CitySim c){var s=c.CaptureState();return s.Money+string.Join("",s.Businesses.Select(r=>JsonUtility.ToJson(r)))+string.Join("",s.Citizens.Select(r=>JsonUtility.ToJson(r)));}
-            for(int k=0;k<12;k++){
-                using var loaded=new CitySim((Tile[])sim.Tiles.Clone(),Grid.N,JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState())));
-                sim.Step();loaded.Step();
-                Check(Books(sim)==Books(loaded),$"Day {sim.State.Day} differs after a reload");
+            using var watched=Load();
+            int held=0;
+            for(int k=0;k<40;k++){
+                using var loaded=k<12?Load():null;
+                watched.Homes.BusyFlat(0);held=Math.Max(held,watched.Book.promised.Count);
+                sim.Step();loaded?.Step();watched.Step();
+                Check(loaded==null||Books(sim)==Books(loaded),$"Day {sim.State.Day} differs after a reload");
+                if(k%8==7)Check(Books(sim)==Books(watched),$"Looking at the market changed day {sim.State.Day}");
             }
+            Check(held>0,"No flat was under contract");
         }
         static int Levels(CitySim sim,int from,int to){int sum=0;for(int x=from;x<to;x++)sum+=sim.Tiles[At(x)].level;return sum;}
 

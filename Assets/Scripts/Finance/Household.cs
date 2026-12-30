@@ -98,7 +98,7 @@ namespace Haven
     [Serializable]
     public struct PropertyRecord
     {
-        public int Home, Anchor, Baseline, Prior, Form, Price, Rent, OpeningRent;
+        public int Home, Anchor, Baseline, Prior, Form, Price, Rent, OpeningRent, Area, Pressure;
     }
 
     public sealed partial class CityState
@@ -107,5 +107,12 @@ namespace Haven
         public HouseholdRecord[] Accounts;
         public PropertyRecord[] Properties;
         public MarketReport[] HousingHistory;
+        // Today's traffic on each road in map order. Empty in older saves.
+        public string RoadTraffic;
+        // Residents with a job outside the map: slot, booking, start and end minute.
+        public int[] RegionalCommuters;
+        // Shifts still held by people who no longer work at a clinic here:
+        // slot, shift and room. Regional clinic pay depends on the shift.
+        public int[] FormerShifts;
     }
 }

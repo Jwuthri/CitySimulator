@@ -60,8 +60,9 @@ namespace Haven
         }
         void CaptureFamilies(CityState state){
             var result=new System.Collections.Generic.List<FamilyMember>(families.Relatives.Count);
-            foreach(var entry in families.Relatives)
-                if(Region!=null?Region.HasPerson(entry.Key):socialIndex.TryGetValue(entry.Key,out _))result.Add(entry.Value);
+            // Departed relatives still decide who can marry or have a child,
+            // until the quarterly review removes them.
+            foreach(var entry in families.Relatives)result.Add(entry.Value);
             result.Sort((a,b)=>a.Id.CompareTo(b.Id));
             state.Families=result.ToArray();
         }

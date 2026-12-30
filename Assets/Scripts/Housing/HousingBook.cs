@@ -393,19 +393,21 @@ namespace Haven
 
         // ---- Persistence -----------------------------------------------
         const int Version=1;
+        static T[] Sorted<T>(ICollection<T> keys){var list=new T[keys.Count];keys.CopyTo(list,0);Array.Sort(list);return list;}
         internal void Capture(CityState state){
             using var output=new MemoryStream();
             using(var zip=new DeflateStream(output,CompressionLevel.Fastest,true))
             using(var w=new BinaryWriter(new BufferedStream(zip,65536))){
                 w.Write(Version);
                 w.Write(titles.Count);
-                foreach(var p in titles){
-                    var t=p.Value;
-                    w.Write(p.Key);w.Write(t.owner);w.Write(t.debt);w.Write(t.loan);w.Write(t.payment);w.Write(t.basis);w.Write(t.since);
+                // Sorted, so equal books give equal saves.
+                foreach(long flat in Sorted(titles.Keys)){
+                    var t=titles[flat];
+                    w.Write(flat);w.Write(t.owner);w.Write(t.debt);w.Write(t.loan);w.Write(t.payment);w.Write(t.basis);w.Write(t.since);
                 }
-                w.Write(renovated.Count);foreach(var p in renovated){w.Write(p.Key);w.Write(p.Value);}
-                w.Write(buildings.Count);foreach(var p in buildings){w.Write(p.Key);w.Write(p.Value.owner);w.Write(p.Value.built);}
-                w.Write(heirs.Count);foreach(var p in heirs){w.Write(p.Key);w.Write(p.Value.first);w.Write(p.Value.second);}
+                w.Write(renovated.Count);foreach(long flat in Sorted(renovated.Keys)){w.Write(flat);w.Write(renovated[flat]);}
+                w.Write(buildings.Count);foreach(long site in Sorted(buildings.Keys)){w.Write(site);w.Write(buildings[site].owner);w.Write(buildings[site].built);}
+                w.Write(heirs.Count);foreach(int id in Sorted(heirs.Keys)){w.Write(id);w.Write(heirs[id].first);w.Write(heirs[id].second);}
                 w.Write(deeds.Count);
                 foreach(var d in deeds){w.Write(d.flat);w.Write(d.day);w.Write(d.price);w.Write(d.seller);w.Write(d.buyer);w.Write((byte)d.kind);}
             }

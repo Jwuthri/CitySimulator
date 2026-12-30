@@ -62,6 +62,7 @@ namespace Haven
             Import(saved);
             if(saved==null && starter)Seed();
             Refresh();
+            sim.Attaching=true;
         }
 
         void Import(RailLine[] saved)

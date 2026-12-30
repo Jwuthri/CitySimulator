@@ -136,7 +136,7 @@ namespace Haven
                 economies=new NativeList<ZoneEconomy>(1024,Allocator.Persistent);
                 homeEconomy=new NativeArray<int2>(map.Length,Allocator.Persistent);
             }
-            if(!advance&&!background){network.Complete();if(opening)KeepTraffic();BuildInterchanges();}
+            if(!advance&&!background){network.Complete();if(opening)HoldDay();BuildInterchanges();}
             network=MidnightProbe.Lap(network,"network");
             var zoning=MidnightProbe.Lap(PlanZones(advance,network),"zones");
             zonesPlanned=true;

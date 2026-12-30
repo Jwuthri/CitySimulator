@@ -1,41 +1,41 @@
+using System.Collections.Generic;
 using Unity.Collections;
 
 namespace Haven
 {
-    // A loaded city must live the next day exactly as the running one would.
+    // Loading plans the saved day again, after the evening's moves. Its height
+    // limits, street noise and company books are closed, so keep them.
     public sealed partial class CitySim
     {
-        bool opening;
-        // The saved day ran on that morning's traffic.
-        void KeepTraffic(){
-            for(int i=0;i<Tiles.Length;i++){
+        readonly List<(int lot,int limit)> savedLimits=new();
+        readonly List<Operations> savedBooks=new();
+
+        // Before the lots are reviewed again.
+        void HoldDay(){
+            savedLimits.Clear();savedBooks.Clear();
+            for(int i=0;i<map.Length;i++){
+                var t=map[i];
+                // Saves leave out unchanged surveyed buildings.
+                if(t.kind==Kind.Road||t.level==0||t.mapped)continue;
                 var s=sites[i];
-                if(s.Front<0||Tiles[i].kind==Kind.Road||Tiles[i].level==0)continue;
-                s.Traffic=Tiles[i].traffic;sites[i]=s;
+                if(s.Front>=0){s.Traffic=t.traffic;sites[i]=s;}
+                if(t.potential>0&&Grid.Zoned(t.kind))savedLimits.Add((i,t.potential));
             }
+            using var books=reports.GetValueArray(Allocator.Temp);
+            foreach(var r in books)if(r.Today.Days!=0)savedBooks.Add(r);
         }
-        // Loading reviews every lot with tonight's figures. The morning after must
-        // find the height limits that the last review of the saved day set.
-        void KeepDay(System.Action refresh){
-            var kept=new System.Collections.Generic.List<(int lot,int limit)>();
-            for(int i=0;i<Tiles.Length;i++){
-                ref var t=ref Tiles[i];
-                if(t.potential>0&&t.level>0&&!t.mapped&&Grid.Zoned(t.kind))kept.Add((i,t.potential));
-            }
-            // The books of the saved day are closed. Counting it again after the
-            // evening's moves would change last night's sales and shifts.
-            var books=reports.GetValueArray(Allocator.Temp);
-            opening=State.Day>0;
-            try{refresh();}finally{opening=false;}
-            // Tonight's moves reach the streets tomorrow.
-            counts[3]=1;
-            foreach(var r in books)
-                if(r.Today.Days!=0&&reports.TryGetValue(r.Lot,out var now)&&now.Kind==r.Kind)reports[r.Lot]=r;
-            foreach(var (lot,limit) in kept){
+        void RestoreDay(){
+            if(savedLimits.Count==0&&savedBooks.Count==0)return;
+            foreach(var r in savedBooks)
+                if(reports.TryGetValue(r.Lot,out var now)&&now.Kind==r.Kind)reports[r.Lot]=r;
+            foreach(var (lot,limit) in savedLimits){
                 var t=map[lot];
                 if(t.level==0||t.level>limit)continue;
-                t.potential=limit;map[lot]=t;Tiles[lot].potential=limit;
+                t.potential=limit;map[lot]=t;
             }
+            savedLimits.Clear();savedBooks.Clear();
+            // Tonight's moves reach the streets tomorrow.
+            counts[3]=1;
         }
     }
 }

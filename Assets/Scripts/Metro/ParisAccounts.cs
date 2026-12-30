@@ -156,7 +156,7 @@ namespace Haven
                         if(settle)h.Trend.Settle(h.Earnings,h.Savings);
                         if(h.Insecure)market.Insecure++;
                         if(h.Homeless){market.Homeless++;q.Displaced++;}
-                        if(h.AgreedRent>0&&h.AgreedRent<q.Rent)market.Negotiated++;
+                        if(h.AgreedRent>0&&h.AgreedRent<q.Rent*(1+h.ExtraUnits))market.Negotiated++;
                         if(support>0)market.Assisted++;
                         if(h.Burden>30)market.Burdened++;
                         if(h.Owner)market.Owners++;

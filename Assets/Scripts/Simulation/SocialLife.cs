@@ -135,14 +135,17 @@ namespace Haven
                 // Settle both sides of an estate against the prior ledgers,
                 // before either housing pass can bill the next month.
                 restored.Complete();
+                bool held=bonds.Length>0;
                 Region.PrepareHouseholds(day,advance,population,families,bonds);
+                // Paris takes over every friendship when it opens.
+                if(held&&bonds.Length==0)contacts.AsSpan().Clear();
                 estates=restored;
                 State.SocialStarted=true;
                 return outings;
             }
             estates=new EstateJob{
                 Book=families,Index=socialIndex,Plans=plans,Sites=sites,Quotes=propertyQuotes,
-                Accounts=priorHouseholds,Prune=string.IsNullOrEmpty(State.ParisLedger)&&(!advance||day%90==0)
+                Accounts=priorHouseholds,Prune=string.IsNullOrEmpty(State.ParisLedger)&&(!advance&&!opening||day%90==0)
             }.Schedule(restored);
             var ready=JobHandle.CombineDependencies(estates,outings);
             if(State.SocialStarted&&!advance)return ready;

@@ -162,6 +162,7 @@ namespace Haven
             // A null material runs the same timetable and routing headlessly.
             if(material!=null) InitRendering(material);
             Refresh();
+            sim.Attaching=true;
         }
 
         bool ValidRoad(int id) => (uint)id<Count && tiles[id].kind==Kind.Road && tiles[id].land==Land.Plain && tiles[id].design!=Catalog.Pedestrian && !tiles[id].submergedRoad;

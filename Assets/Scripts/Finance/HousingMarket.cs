@@ -251,8 +251,11 @@ namespace Haven
                 {
                     if ((uint)p.Home >= (uint)map.Length) continue;
                     propertyQuotes[p.Home] = new PropertyQuote {
-                        Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent, OpeningRent=p.OpeningRent
+                        Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent, OpeningRent=p.OpeningRent,
+                        Area=p.Area, MarketPressure=p.Pressure
                     };
+                    // Older saves have neither the area nor the pressure.
+                    unpriced |= p.Area == 0;
                 }
             }
             for (int i = 0; i < n; i++) households[i] = State.Accounts[i].Restore();
@@ -264,6 +267,68 @@ namespace Haven
             State.HousingHistory = null;
         }
 
+        // The constructor of each transit network sets this while a city loads.
+        internal bool Attaching;
+        internal bool opening, resumed;
+        bool unpriced;
+        // Today's traffic on each road from the save. Planning the day again
+        // after its growth would measure a different one, and tomorrow's trips
+        // and land values start from it.
+        byte[] savedTraffic;
+
+        // Loading evaluates the saved day twice, before and after transit is
+        // connected. Both keep the saved prices, jobs and traffic. Any later
+        // refresh is an edit and appraises homes as usual.
+        void ReopenDay(bool advance)
+        {
+            bool restored = !propertyQuotes.IsCreated && State.Properties != null, attaching = Attaching;
+            Attaching = false;
+            opening = !advance && (restored || opening && attaching);
+            if (restored) savedTraffic = LoadTraffic();
+            if (!opening) savedTraffic = null;
+            KeepTraffic();
+        }
+
+        byte[] LoadTraffic()
+        {
+            var all = new byte[map.Length];
+            resumed = !string.IsNullOrEmpty(State.RoadTraffic);
+            var saved = !resumed ? null : System.Convert.FromBase64String(State.RoadTraffic);
+            State.RoadTraffic = null;
+            int next = 0;
+            for (int i = 0; i < map.Length; i++)
+            {
+                // Saves leave out unchanged surveyed buildings. They only aged.
+                if (map[i].mapped && map[i].age == 0 && map[i].level > 0 && map[i].lotParent == 0 && Grid.Zoned(map[i].kind))
+                {
+                    var t = map[i];
+                    t.age = (int)(math.hash(new uint2((uint)i, 47u)) % 180) + State.Day;
+                    map[i] = t;
+                }
+                if (map[i].kind == Kind.Road)
+                {
+                    // Older saves only have the roads that the player built.
+                    all[i] = saved != null && next < saved.Length ? saved[next] : (byte)math.clamp(map[i].traffic, 0, 100);
+                    next++;
+                }
+            }
+            return all;
+        }
+
+        void KeepTraffic()
+        {
+            if (savedTraffic == null) return;
+            for (int i = 0; i < map.Length; i++)
+                if (map[i].kind == Kind.Road) { var t = map[i]; t.traffic = savedTraffic[i]; map[i] = t; }
+        }
+
+        string SaveTraffic()
+        {
+            var roads = new System.Collections.Generic.List<byte>();
+            for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) roads.Add((byte)math.clamp(map[i].traffic, 0, 100));
+            return System.Convert.ToBase64String(roads.ToArray());
+        }
+
         HousingJob PrepareFinances(int day, bool advance, int population, out bool initializeHistory)
         {
             // Moves can leave a household of one in any flat.
@@ -271,8 +336,12 @@ namespace Haven
             bool first = !propertyQuotes.IsCreated;
             bool restored = first && State.Properties != null;
             initializeHistory = first && !restored;
+            restored = opening && !advance;
             if (first) InitFinances(capacity);
             else EnsureBudgets(capacity);
+            // Flats under contract follow from the listings alone, whether or not
+            // anyone looked at the market. Read them before the accounts turn over.
+            Homes.Promise();
             var old = households;
             households = priorHouseholds;
             priorHouseholds = old;
@@ -288,14 +357,14 @@ namespace Haven
                 Premium=State.economy.activePremium,Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)
             };
-            // A loaded city holds the same agreed flats from its first day.
-            Homes.Promise();
             Book.Configure(ref job,day);
             return job;
         }
 
         void PublishFinances(int day, bool settle, bool initializeHistory)
         {
+            KeepTraffic();
+            RestoreDay();
             var result = stats[0];
             Market = marketTotals[0];
             ledgerCount = Market.Households;
@@ -315,6 +384,7 @@ namespace Haven
         {
             snapshot.HousingHistory=(MarketReport[])history.Clone();
             Book.Capture(snapshot);gridMarket.SaveRecent(snapshot);
+            snapshot.RoadTraffic=SaveTraffic();
             snapshot.Accounts=new HouseholdRecord[ledgerCount];
             for (int j=0;j<ledgerCount;j++) snapshot.Accounts[j]=new HouseholdRecord(households[j]);
             int n=0;
@@ -327,7 +397,8 @@ namespace Haven
                 if(map[i].kind!=Kind.Homes)continue;
                 var p=propertyQuotes[i];
                 snapshot.Properties[index++]=new PropertyRecord {
-                    Home=i, Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent, OpeningRent=p.OpeningRent
+                    Home=i, Anchor=p.Anchor, Baseline=p.Baseline, Prior=p.Prior, Form=p.Form, Price=p.Price, Rent=p.Rent, OpeningRent=p.OpeningRent,
+                    Area=p.Area, Pressure=p.MarketPressure
                 };
             }
         }
