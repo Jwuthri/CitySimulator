@@ -15,6 +15,7 @@ public static class Ship
         SocialChecks.Run();
         FamilyChecks.Run();
         BusinessChecks.Verify();
+        EconomyChecks.Verify();
         CivicChecks.Verify();
         OutingChecks.Run();
         SearchChecks.Run();
