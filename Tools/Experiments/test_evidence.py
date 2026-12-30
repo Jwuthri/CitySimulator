@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from citysim.evidence import REFERENCE, effects, openings, panel, registry, study
+from citysim.evidence import REFERENCE, effects, openings, panel, registry, response, study
 
 
 class Openings(unittest.TestCase):
@@ -30,6 +30,50 @@ class Openings(unittest.TestCase):
         rows[0]["taps"] *= 50
         first = next(r for r in openings.crossed(rows) if r["group"] == "A0")
         self.assertAlmostEqual(first["pred"]["direct"] * 50 / rows[0]["taps"], 1, places=6)
+
+
+class Response(unittest.TestCase):
+    def agents(self, options):
+        n = len(options)
+        p = {
+            "origin": np.zeros((n, 2)), "dest": np.full((n, 2), 3000.0), "time": np.full(n, 30000),
+            "kind": np.zeros(n, int), "mode": np.arange(n) % 5, "region": np.arange(n) % 3,
+        }
+        x = np.array(options, "f4")
+        drawn = [(np.arange(n), np.ones(n))]
+        return response.Agents(p, drawn, [{"a": x}], (np.arange(n), x), [["a", "a"]])
+
+    def test_longer_headway_and_repeated_departures(self):
+        def option(line, headway, found=1):
+            return [5, 0, 0, 20, 0, found, line, headway]
+
+        w = (0.6, 0, 0.8, 17, 29)
+        often = self.agents([[option(1, 5), option(0, 10)]] * 30)
+        rarely = self.agents([[option(1, 30), option(0, 10)]] * 30)
+        copies = self.agents([[option(1, 5), option(0, 10), option(1, 5), option(1, 5)]] * 30)
+        self.assertGreater(often.riders(w)[0, 0], 1.3 * rarely.riders(w)[0, 0])
+        self.assertAlmostEqual(often.riders(w)[0, 0], copies.riders(w)[0, 0], places=4)
+        gone = self.agents([[option(1, 5, 0), option(0, 10)]] * 30)
+        self.assertEqual(gone.riders(w)[0, 0], 0)
+
+    def test_headway_counts_a_double_published_trip_once(self):
+        graph = np.zeros((8, 8), "i4")
+        graph[:, 0] = [30000, 30000, 30600, 31200, 31800, 30000, 40000, 50000]
+        graph[5:, 5] = 1
+        h = response.headways(graph)
+        self.assertEqual(h[0], h[1])
+        self.assertAlmostEqual(float(h[0]), 60 / 3, places=4)
+        self.assertEqual(float(h[6]), 60)
+
+    def test_lock_separates_fitting_from_checking(self):
+        d = response.study()
+        record = d["run"]
+        self.assertEqual(response.code(), record["code"])
+        train = {r["group"] for r in record["rows"] if r["train"]}
+        self.assertFalse(train & {r["group"] for r in record["rows"] if not r["train"]})
+        self.assertFalse({r["group"] for r in record["rows"]} & openings.LINES.keys())
+        self.assertTrue(all("taps" not in r and "observed" not in r for r in record["lines"] + record["prospective"]))
+        self.assertEqual(record["primary"], min(d["buses"], key=d["buses"].get))
 
 
 class Evidence(unittest.TestCase):

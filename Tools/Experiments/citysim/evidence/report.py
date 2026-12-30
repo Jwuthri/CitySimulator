@@ -2,7 +2,7 @@
 
 import json
 
-from . import HERE, REFERENCE, openings
+from . import HERE, REFERENCE, openings, response
 from .register import entries
 from .study import MODELS, PRIMARY, study
 
@@ -24,6 +24,16 @@ def lines():
             {**{k: r[k] for k in ("line", "month", "runs", "pred")}, "taps": (r["observed"] or {}).get("taps")}
             for r in d["rows"]
         ],
+    }
+
+
+def refit():
+    """Refitted agents: error on routes held out, and on the lines opened before the refit."""
+    d = response.study()
+    return {
+        "sha": d["sha"], "primary": d["run"]["primary"], "models": d["run"]["models"], "elasticity": d["run"]["elasticity"],
+        **{k: d[k] for k in ("buses", "trams", "opened")},
+        "cable": next(r["pred"]["agents"] for r in d["run"]["lines"] if "Cable" in r["line"]),
     }
 
 
@@ -51,6 +61,7 @@ def data(folder=REFERENCE):
         },
         "registry": entries(folder),
         "openings": lines(),
+        "refit": refit(),
     }
 
 

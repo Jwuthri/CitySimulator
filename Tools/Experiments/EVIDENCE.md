@@ -47,7 +47,7 @@ Disconnected: capacity, learning, congestion and disruption modules run in demos
 
 Leakage risks: the years study read November counts for all groups. The line list holds only lines still active today, so withdrawn routes are missing.
 
-Highest-impact next steps: outcomes with less noise (stop-level rail validations, whole-corridor totals), detection of split and replaced lines, and a stronger response to frequency in the agents.
+Highest-impact next steps: outcomes with less noise (stop-level rail validations, whole-corridor totals), detection of split and replaced lines, and agents that overestimate suburban trams. An earlier version asked for a stronger response to frequency. That was wrong, see Refitted agents.
 
 ## Method
 
@@ -97,7 +97,7 @@ The same record holds forecasts for 77 changes between June and September 2026, 
 
 The typical factor is the exponential of the mean absolute log error. The 80% range held for two lines of four, the 95% range for three. T12 fell outside both.
 
-- **Why it failed.** The agents overestimate lines with few runs: 3.7 times on T12 (178 runs a day) and 3.4 on T13 (122), but under 1 on most lines above 400. The rank correlation between their error and runs is −0.84 over 13 lines. It was already −0.69 on the nine existing trams, so the choice of main model missed a visible warning. Adding a frequency term after the fact cuts the agents' error from 2.15 to 1.51, still behind the simple fit. That check used opened results and is not a validation.
+- **Where it failed.** The agents overestimate lines with few runs: 3.7 times on T12 (178 runs a day) and 3.4 on T13 (122), but under 1 on most lines above 400. The rank correlation between their error and runs is −0.84 over 13 lines. It was already −0.69 on the nine existing trams, so the choice of main model missed a visible warning. Adding a frequency term after the fact cuts the agents' error from 2.15 to 1.51, still behind the simple fit. That check used opened results and is not a validation. Low frequency turned out to go with the error rather than cause it, see Refitted agents.
 - **Growth after opening.** T12 reached 11,203 taps in June 2025 and T10 19,422 in June 2026. Part of the overestimate is that new lines take time to fill.
 - **C1 could not be scored.** No published ticket file names the cable car. The agents forecast 8,374 taps a day and the converted official projection is 5,579. Models based on tram runs do not apply to its ten-seat cabins.
 - **Buses near T10 and T12.** Nine routes lost 28 points on average and the forecast said 8. Its error was 24 points against 28 for no change. This part is not blind: the earlier study had loaded those counts. The bus response was fitted on few routes close to a new line.
@@ -113,6 +113,29 @@ Limits:
 - After the lock, `openings.py score` stored the counts and then failed to print them. The file is unchanged because its hash is in the lock. Use the command under Replay to see the results.
 
 These four lines are now opened and must never be called unseen again.
+
+## Refitted agents
+
+**The refitted agents are better on routes held out from fitting, but they still overestimate T12 and T13 about three times. For a new line, use runs, catchment and agents together, not the agents alone.**
+
+| Typical factor | 300 bus routes held out | Nine existing trams, each left out | T9, T10, T12, T13 (already opened) |
+|---|---|---|---|
+| Runs and catchment | 1.54 | 1.41 | 1.26 |
+| Frozen agents | 1.97 | 1.33 | 2.32 |
+| Refitted agents | 1.71 | 1.29 | 2.07 |
+| **Main: runs, catchment and refitted agents** | **1.49** | **1.29** | **1.44** |
+
+Adding the agents to runs and catchment cuts the log error on held-out buses by 0.031 [0.015, 0.047]. On the four new trams it made the forecast worse. Those lines were open before this work and motivated it, so that column is not a test.
+
+- **The first diagnosis was wrong.** Agents do not ignore frequency. On 57 past frequency changes, riders rose about 3.7% for 10% more runs [1.8, 5.8]. The frozen agents gave 7.1%. The refitted agents give 7.4%, so this part is not fixed. For frequency changes keep the fitted service elasticity.
+- **What was missing.** Agents did not know whether a traveller lives in Paris, the inner ring or the outer ring, which decides much of car use. They also left at one exact minute and took whichever vehicle came next, so riders followed departures whatever the waiting penalty was.
+- **What changed.** Transit use now depends on home region, fitted on the travel survey. Travellers may leave 15 minutes earlier or later. A line is compared with the best option without it. Five weights were fitted on half the bus groups and half the past changes: a service slope of 0.63, 0.81 minutes per minute of headway, 17 minutes per change, 29 minutes of spread between options, and almost nothing for leaving early or late.
+- **Route changes.** With the new agents the error on 217 development changes with moved stops is 19.6 points instead of 20.4, a gain of 0.8 [0.0, 1.5]. On the 37 changes already opened it stays at 12.3.
+- **Cost.** The transit choices of the travel survey are matched slightly worse by the weights fitted on tickets (Brier score 0.157 against 0.142 with the old weights and home region).
+
+The weights came from training routes only, but the shape of the model was chosen after looking at some held-out scores. The trams set the scale of the agents, so they are a weaker check than the buses. New lines also need time to fill, which no model here represents.
+
+**Locked and unseen** (`b0e77387ee60`): 9,218 taps a day on the C1 cable car in June 2026 from the agents alone, and the 77 changes between June and September 2026. On 29 December 2026 the counts for July to September 2026 were not published. `citysim.evidence.response.later` scores them.
 
 ## Not done
 
@@ -142,6 +165,12 @@ Show the new-line results:
 
 ```sh
 python3 -m citysim.evidence.register openings
+```
+
+Rebuild the refitted agents (about 6 minutes) into a new folder:
+
+```sh
+python3 -m citysim.evidence.response forecast /tmp/response-replay
 ```
 
 The reference forecast starts with 46f8b2c70ac4. The test routes are now opened, so they must never be called unseen again.

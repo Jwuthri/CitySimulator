@@ -86,6 +86,9 @@
     <section class="box"><h2>New rail lines</h2><p id="newlead"></p>
       <div class="scroll"><table class="still"><thead><tr id="newhead"></tr></thead><tbody id="newrows"></tbody></table></div>
       <p class="muted" id="newnote"></p></section>
+    <section class="box"><h2>Refitted agents</h2><p id="fitlead"></p>
+      <div class="scroll"><table class="still"><thead><tr><th>Typical factor</th><th>Bus routes held out</th><th>Existing trams, each left out</th><th>Four new trams, already opened</th></tr></thead><tbody id="fitrows"></tbody></table></div>
+      <p class="muted" id="fitnote"></p></section>
     <section class="box"><h2>What each test has already used</h2><div class="muted" id="ledger"></div>
       <div class="filters" style="margin-top: 10px"><input id="find" placeholder="Line, operator or study" aria-label="Search the registry" /><select id="status" aria-label="Status"></select></div>
       <div class="scroll" style="margin-top: 10px"><table><thead><tr><th>Line</th><th>Status</th><th>Study</th><th>Change</th><th>Between</th></tr></thead><tbody id="registry"></tbody></table></div></section>
@@ -195,6 +198,10 @@
       return `<tr><td>${esc(r.line)}</td><td>${month(r.month)}</td><td><b>${r.taps ? whole(r.taps) : "Not published"}</b></td>${cols.map((k) => `<td>${cable && !["agents", "official"].includes(k) ? "—" : whole(r.pred[k])}</td>`).join("")}<td>${cable ? "—" : `${whole(r.pred[N.primary] * Math.exp(-N.half))} to ${whole(r.pred[N.primary] * Math.exp(N.half))}`}</td></tr>`;
     }).join("") + `<tr><td>Typical factor</td><td></td><td></td>${cols.map((k) => `<td><b>${times(N.error[k])}</b></td>`).join("")}<td></td></tr>`;
     $("newnote").textContent = `Forecast ${N.sha.slice(0, 12)}, locked before the counts were read. Taps are ticket validations, not passengers. The cable car has no published counts, and models based on tram runs do not apply to it.`;
+    const A = D.refit, factor = (v) => v.toFixed(2) + "×";
+    $("fitlead").textContent = `The agents now know the home region and may leave earlier or later. On bus routes held out from fitting, their error fell from ${factor(A.buses.frozen)} to ${factor(A.buses.agents)}. On the four new trams they still miss by ${factor(A.opened.agents)}, so do not use them alone for new lines.`;
+    $("fitrows").innerHTML = Object.entries(A.models).map(([k, t]) => `<tr><td>${esc(t)}${k === A.primary ? " (main)" : ""}</td>${["buses", "trams", "opened"].map((g) => `<td>${factor(A[g][k])}</td>`).join("")}</tr>`).join("");
+    $("fitnote").textContent = `Forecast ${A.sha.slice(0, 12)}. The new trams motivated this refit, so that column is not a test. When runs rise 10%, riders rose about ${pts(100 * (1.1 ** A.elasticity.observed - 1))}% on past changes and ${pts(100 * (1.1 ** A.elasticity.agents - 1))}% in the agents. New unseen forecast for the cable car: ${whole(A.cable)} taps a day.`;
     $("find").oninput = $("status").onchange = registry;
     const V = D.variants, dev = D.summary.development;
     $("method").innerHTML = `<p>${esc(D.protocol)}</p><p>The estimator was tested on ${D.placebo.n.toLocaleString("en-US")} route-years with no service change. It should find nothing there, and it misses by ${pts(D.placebo.mae)} points on average (median ${pts(D.placebo.median)}).</p><p>The integrated model multiplies the log change in service by ${D.fits.integrated[0].toFixed(2)}. Where stops moved, it adds ${D.fits.integrated[1].toFixed(2)} times the log change in simulated riders.</p><p>Sampling more likely riders changed little. On development routes with moved stops the error was ${pts(V[1].stops)}, ${pts(V[2].stops)} and ${pts(V[3].stops)} points with one, two and three itineraries, against ${pts(dev.stops.models.integrated.mae)} for the simpler simulator kept here.</p><p class="muted">Forecast ${D.sha.slice(0, 12)}. To replay: <code>python3 -m unittest test_evidence</code></p>`;
