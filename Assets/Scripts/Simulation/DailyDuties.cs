@@ -42,7 +42,7 @@ namespace Haven
 
     public partial struct CityStats
     {
-        public int FamilyOutings,SiteCommutes,SchoolEscorts,DutyWalkMinutes,BikeEscorts,DutyCycleMinutes,CarEscorts,DutyDriveMinutes;
+        public int FestivalGuests,FamilyOutings,SiteCommutes,SchoolEscorts,DutyWalkMinutes,BikeEscorts,DutyCycleMinutes,CarEscorts,DutyDriveMinutes;
         internal int sampleEscort,sampleCrew;
         public int ExtraWalkingLegs=>2*(SiteCommutes+SchoolEscorts-BikeEscorts-CarEscorts);
     }
@@ -58,6 +58,7 @@ namespace Haven
         [ReadOnly] public NativeHashMap<int,FamilyMember> relatives;
         [ReadOnly] public NativeArray<MarketReport> market;
         public int count,size,population;
+        public bool festival;
         public NativeArray<CityStats> totals;
         public void Execute(){
             var stats=totals[0];
@@ -146,6 +147,15 @@ namespace Haven
                     if(stats.SiteCommutes++==0)stats.sampleCrew=index;stats.DutyWalkMinutes+=2*walk;
                 }
                 next.Dispose();head.Dispose();
+            }
+            stats.FestivalGuests=0;
+            if(festival){
+                for(int i=0;i<population;i++){
+                    var guest=people[i];
+                    var trip=guest.LeisureTrip;
+                    if(guest.Viewing||!trip.Valid)continue;
+                    if((trip.Start<=720&&trip.End>720)||(trip.Start<=1130&&trip.End>1130))stats.FestivalGuests++;
+                }
             }
             totals[0]=stats;
         }

@@ -97,10 +97,14 @@ namespace Haven
         bool CityReport(float x,float y){
             Card(R(x,y,716,610));
             Icon(52,x+34,y+32,25,Gold);
-            Txt(R(x+58,y+12,reportTab==1?247:316,38),reportTab==1?city:city+"   /   City report",20,White,true);
+            Txt(R(x+58,y+12,202,38),reportTab==7?"City Hall":city,20,White,true);
+            if(Button(R(x+268,y+14,106,34),reportTab==7?"Report":"City Hall",reportTab==7)){
+                if(reportTab==7)reportTab=0;else OpenHall();
+            }
             if(Button(R(x+382,y+14,118,34),"Charter",reportTab==6))OpenCharter();
             for(int i=0;i<5;i++)Icon(52,x+521+i*27,y+31,22,i<wallet.Stars?Gold:Muted);
             if(Sym(R(x+661,y+13,37,36),24,"Close")){Close();return true;}
+            if(reportTab==7){Hall(x,y);return true;}
             for(int i=0;i<ReportTabs.Length;i++)
                 if(LotTab(R(x+22+112*i,y+64,108,36),ReportTabs[i],reportTab==i)){reportTab=i;reviewBack=0;}
             if(reportTab==6){CharterSheet(x+24,y+113);return true;}

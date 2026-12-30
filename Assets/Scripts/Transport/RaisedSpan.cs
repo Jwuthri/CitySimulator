@@ -11,19 +11,20 @@ namespace Haven
     public struct RaisedSpan
     {
         public byte radius,axis,height,start,end;
+        public bool tunnel;
         internal bool Active=>radius>=5&&radius<=9&&axis<2&&height>=10&&height<=20&&start<=4&&end<=4;
         internal int Step=>axis==0?N:1;
-        internal int Upkeep=>Active?radius*4+height/2:0;
-        internal int DeckCost=>radius*2*240;
-        internal int PierCost=>(radius-2)*2*(90+height*6);
-        internal int Walls=>420+80*(start+end);
+        internal int Upkeep=>Active?radius*(tunnel?8:4)+height/2:0;
+        internal int DeckCost=>radius*2*(tunnel?420:240);
+        internal int PierCost=>(radius-2)*2*((tunnel?180:90)+height*6);
+        internal int Walls=>(tunnel?1150:420)+80*(start+end);
         internal int Cost=>DeckCost+PierCost+Walls;
         internal float Grade=>100*Max(Max(start,end)*.5f/16,(height-Min(start,end))*.5f/(16*(radius-2)));
         internal float Clearance=>height*.5f-1;
         internal float Elevation(float at){
             float span=Abs(at),foot=at<0?start:end;
-            if(span>=radius-1)return .5f*foot*Clamp01(radius-span);
-            return .5f*Lerp(height,foot,(span-1)/(radius-2));
+            float rise=span>=radius-1?foot*Clamp01(radius-span):Lerp(height,foot,(span-1)/(radius-2));
+            return (tunnel?-.5f:.5f)*rise;
         }
         internal Vector3 Position(int root,float at,int direction){
             var along=axis==0?Vector3.forward:Vector3.right;
@@ -38,6 +39,34 @@ namespace Haven
             var girder=C(pack?.bridges=="oxide@1"?0x904739:pack?.bridges=="navy@1"?0x29475d:0x576b72);
             var pavement=Streets.SurfaceColor(0);
             float yaw=g.yaw;g.yaw=axis*90;
+            // Covered portals meet the existing road at grade. The descending
+            // bore is hidden below the ground mesh. Keep the crossing intact.
+            if(tunnel){
+                int segment=radius-Abs(offset);
+                float sign=offset<0?-1:1;
+                if(segment==0){
+                    g.Box(0,.095f,-4*sign,9.4f,.055f,8,pavement);
+                    g.Box(0,.14f,-1.9f*sign,.12f,.02f,3.7f,C(0xf4ce78));
+                    g.Box(0,5.85f,-4*sign,10.8f,.65f,8,concrete);
+                    g.Box(0,2.7f,-7.9f*sign,9.65f,5.6f,.12f,C(0x17232a));
+                    for(int side=-1;side<=1;side+=2){
+                        g.Box(side*5.04f,2.75f,-4*sign,.72f,5.6f,8,concrete);
+                        g.Box(side*4.5f,.33f,-4*sign,.34f,.51f,8,edge);
+                        g.Box(side*2.13f,5.59f,.04f*sign,1.65f,.46f,.17f,girder);
+                        g.Box(side*2.13f,5.59f,.16f*sign,.39f,.21f,.08f,C(side==sign?0x71e3c0:0xff8d58,132));
+                        if(!g.low)for(int lamp=1;lamp<=3;lamp++)
+                            g.Box(side*3.8f,5.47f,-lamp*2*sign,.24f,.12f,1.2f,C(0xffedbc,118));
+                    }
+                }else if(segment>0&&offset!=0){
+                    float top=6.2f+Elevation(offset);
+                    if(top>.08f){
+                        float h=Min(6.2f,top+1);
+                        g.Box(0,top-h*.5f,0,10.8f,h,16,concrete);
+                        if(!g.low)for(int j=-1;j<=1;j++)g.Box(0,top+.05f,j*4,6,.12f,1.4f,girder);
+                    }
+                }
+                g.yaw=yaw;return;
+            }
             float a=Max(-radius,offset-.5f),b=Min(radius,offset+.5f);
             var span=this;
             Vector3 P(float x,float u,float h=0)=>new Vector3(x,span.Elevation(u)+Streets.Surface+h,(u-offset)*16);

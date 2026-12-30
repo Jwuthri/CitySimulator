@@ -248,6 +248,7 @@ namespace Haven
                 // Secondary cells store the address plus one. Migrate their
                 // row stride just like a home, workplace or transit stop.
                 if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
+                if(t.serviceCurb!=0)t.serviceCurb=Lot(t.serviceCurb-1)+1;
                 if(t.loadingMate!=0)t.loadingMate=Lot(t.loadingMate-1)+1;
                 if(t.spanRoot!=0)t.spanRoot=Lot(t.spanRoot-1)+1;
                 if(t.raised.radius!=0&&(t.kind!=Kind.Road||t.spanRoot!=i+1||!t.raised.Fits(i)||

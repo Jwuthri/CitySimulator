@@ -117,7 +117,7 @@ namespace Haven
                 Shelves=shelves,Favorites=favorites,Stable=stable,Day=day,Groups=markets.AsArray(),People=residents,Orders=shoppingOrders
             }.Schedule(buildingCount,64,operations);
             nearby=new PatronJob{Groups=markets.AsArray(),Favorites=favorites,Patrons=patrons}.Schedule(nearby);
-            return new OutingJob{Orders=shoppingOrders,Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,Viewings=viewings,
+            return new OutingJob{Festival=State.compact.Active&&State.compact.holiday==day,Orders=shoppingOrders,Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,Viewings=viewings,
                 Route=route,Reports=reports}.Schedule(population,128,nearby);
         }
     }
@@ -248,6 +248,7 @@ namespace Haven
         [ReadOnly] public NativeHashMap<int,Operations> Reports;
         [ReadOnly] public NativeHashMap<int,int> Viewings;
         public NativeArray<Citizen> People;
+        public bool Festival;
         [WriteOnly] public NativeArray<SocialSchedule> Schedules;
         public int Day,Size;
 
@@ -263,7 +264,7 @@ namespace Haven
                 bool shopping=shop>=0 && (Orders[index]>0 || (seed>>3)%100<54);
                 // A primary daytime park visit already provides recreation.
                 bool leisure=park>=0 && (c.Work>=0||c.School>=0||c.Park<0) &&
-                    (seed>>12)%100<(c.Leisure<55?75:48);
+                    (Festival||(seed>>12)%100<(c.Leisure<55?75:48));
                 if(shopping){
                     uint draw=math.hash(new uint2(seed,7));
                     c.shopVisit=Plan(c,shop,true,draw,default);
@@ -313,6 +314,9 @@ namespace Haven
             int best=-1,score=int.MaxValue;
             // Neighbors tend to meet in the same evening or midday windows.
             int preferred=(c.Work<0&&c.School<0?660:shop?1080:1120)+(int)((seed>>10)%151)-75;
+            // Two advertised park gatherings. Aim to arrive together,
+            // honoring shift, walking, appointment and shopping constraints.
+            if(Festival&&!shop)preferred=(c.Work<0&&c.School<0?720:1130)-walk;
             for(int i=0;i<4;i++){
                 int lo=(i&1)==0?math.max(open,back):open;
                 int hi=(i&1)==0?close:math.min(close,leave);

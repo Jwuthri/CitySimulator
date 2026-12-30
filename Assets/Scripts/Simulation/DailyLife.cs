@@ -869,6 +869,17 @@ namespace Haven
         int OfferStreet(ref TripChoice trips,in Citizen c,int destination,uint seed,int blocks,int traffic,uint taste)
         {
             int origin=Sites[c.Home].Front, goal=Sites[destination].Front;
+            // A pedestrian shop may be reached via a garage at its vehicle
+            // gateway. ParkingBook still decides whether this driver gets in.
+            if(goal>=0&&Map[goal].design==Catalog.Pedestrian&&Map[destination].kind==Kind.Shops){
+                int gateway=Journey.Loading(goal,Sites,Map,Size,out _);
+                if(gateway<0)return 0;
+                for(int side=0;side<4;side++){
+                    int id=gateway+(side==0?1:side==1?-1:side==2?Size:-Size);
+                    if((uint)id<Map.Length&&Journey.Blocks(id,gateway,Size)==1&&Map[id].kind==Kind.Parking&&
+                        Map[id].build==0&&Sites[id].Front==gateway){goal=gateway;break;}
+                }
+            }
             if(origin>=0 && goal>=0 &&
                 (Map[origin].design==Catalog.Pedestrian || Map[goal].design==Catalog.Pedestrian ||
                  Sites[origin].DriveGroup!=Sites[goal].DriveGroup ||
@@ -979,7 +990,7 @@ namespace Haven
                     Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
                     Line=r % 4 + 1,Board=start.Tile,Alight=end.Tile,From=(byte)a,To=(byte)b});
             }
-            if (!HasChanges || blocks < 10 || !FindTransfer(c,destination,preferShortWalks,ref transfer)) return;
+            if (!HasChanges || blocks < 10 || !FindTransfer(c,destination,preferShortWalks,trips.Memory.Detour,ref transfer)) return;
             // ponytail: a journey with changes is remembered by its first
             // service. Remember each leg if riders blame the wrong line.
             int first=transfer.Start/ServiceId.Slots;
@@ -992,7 +1003,7 @@ namespace Haven
                 From=(byte)(transfer.Start%ServiceId.Slots),To=path.Exit});
         }
 
-        bool FindTransfer(in Citizen c, int destination, bool preferShortWalks,ref TransferChoice transfer)
+        bool FindTransfer(in Citizen c, int destination, bool preferShortWalks,byte detour,ref TransferChoice transfer)
         {
             var from = Ranges[c.Home];
             var to = Ranges[destination];
@@ -1001,8 +1012,8 @@ namespace Haven
             int penalty = preferShortWalks ? ServiceId.WalkPenalty : 0;
             int key=preferShortWalks?~destination:destination+1;
             int matrix=preferShortWalks?ServiceId.Pairs:0;
-            if(transfer.Destination!=key||transfer.Home!=c.Home){
-                transfer=new TransferChoice{Home=c.Home,Destination=key,Score=ushort.MaxValue};
+            if(transfer.Destination!=key||transfer.Home!=c.Home||transfer.Detour!=detour){
+                transfer=new TransferChoice{Home=c.Home,Destination=key,Detour=detour,Score=ushort.MaxValue};
                 for (int i = from.x; i < from.y; i++)
                 {
                     var a = Access[i];
@@ -1014,6 +1025,10 @@ namespace Haven
                         if (path.Time == 0) continue;
                         int time = a.Time + b.Time + path.Time;
                         int score = time + (a.Time + b.Time + path.Walk) * penalty;
+                        // Price an unreliable connection as an extra 18-minute
+                        // wait. Never add fictional minutes to the timetable.
+                        if(detour!=0&&(a.Node/ServiceId.Slots+1==detour||path.Via==detour||
+                            b.Node/ServiceId.Slots+1==detour))score+=180;
                         if (score >= transfer.Score || time > 1500) continue;
                         transfer.Start = a.Node;
                         transfer.End = b.Node;

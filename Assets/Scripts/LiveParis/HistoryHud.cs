@@ -26,7 +26,8 @@ namespace Haven
             Txt(R(31,163,311,23),w==null?"NOAA   /   Airport weather observations":
                 $"Cloud {w.cloud:P0}   ·   Visibility {w.visibility:0.#} km   ·   Wet {s.weather.wet:P0}",13,LiveMuted);
             if(Button(R(30,195,146,33),s.daylight?"Day preview   N":"Local sun   N",s.daylight))s.daylight=!s.daylight;
-            if(Button(R(182,195,157,33),"NOAA · METAR"))Application.OpenURL("https://aviationweather.gov/data/metar/?id="+s.place.stations);
+            if(Button(R(182,195,157,33),s.weatherHistory?"Street activity":"Past weather",s.weatherHistory))s.weatherHistory=!s.weatherHistory;
+            if(s.weatherHistory){WeatherArchive(s);return;}
             Fill(R(31,239,307,1),Line);
             var walk=s.walks;
             bool street=!s.map&&distance<=360&&!ParisWorld.Outside(focus);
@@ -51,6 +52,29 @@ namespace Haven
                 }
                 LiveLook(at,85,25,45);
             }
+        }
+
+        void WeatherArchive(LiveParisSession s){
+            var data=s.data;
+            var current=s.weather.current;
+            string station=current?.station;
+            Txt(R(31,232,224,23),station==null?"No station at this time":station+"    /    past 24 h intervals",13,White,true);
+            if(Button(R(250,231,89,25),"NOAA"))Application.OpenURL("https://aviationweather.gov/data/metar/?id="+s.place.stations);
+            for(int i=1;i<=6;i++){
+                double target=data.ViewNow-86400*i;
+                var prior=station==null?null:ParisWeather.Prior(s.weather.readings,station,target);
+                float x=30+(i-1)%3*104,y=260+(i-1)/3*37;
+                Rect cell=R(x,y,100,33);
+                if(prior==null||prior.at<data.now-ParisHistory.Window){
+                    Txt(cell,$"−{i} d   —",13,LiveMuted,false,1);continue;
+                }
+                if(Button(cell,$"−{i} d  {prior.temperature:0}°"))s.history.Seek(prior.at,data.now);
+                if(cell.Contains(mouseUI)){
+                    string at=s.place.Local(DateTimeOffset.FromUnixTimeSeconds(prior.at)).ToString("d MMM HH:mm zzz",CultureInfo.InvariantCulture);
+                    tip=$"{station}   {at}   {prior.condition}   {prior.wind:0} km/h";
+                }
+            }
+            Txt(R(31,335,307,26),"Select a report to replay. A dash means no data.",12,LiveMuted);
         }
 
         void ReplayBar(LiveParisSession s){

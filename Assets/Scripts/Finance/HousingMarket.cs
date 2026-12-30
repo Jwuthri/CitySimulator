@@ -282,6 +282,8 @@ namespace Haven
                 Next=households, Properties=propertyQuotes, Totals=marketTotals,
                 Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
                 Pass=State.TransitPass, Tariffs=State.BusTariffs, Settle=settle, Edit=!advance, Restored=restored,
+                LeaseWard=State.compact.Active&&State.compact.funded>=day&&day>0?State.compact.ward+1:0,
+                MapSide=size,CenterX=State.civic.centerX,CenterZ=State.civic.centerZ,
                 Premium=State.economy.activePremium,Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)
             };

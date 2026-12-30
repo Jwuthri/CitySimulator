@@ -194,7 +194,7 @@ namespace Haven
                     else{nearby.Clear();passengers.IndexBuses(nearby);}
                 }
                 if(curbEngine.FireRun)nearby.Add(curbEngine,0);
-                foreach(var unit in medicalStops)nearby.Add(unit,0);
+                foreach(var unit in medicalStops)nearby.Add(unit,0,LoadingClearance);
                 for(int i=0;i<otherCount;i++)nearby.Add(others[i].actor,others[i].actor.Speed);
                 for(int i=0;i<bodyCount;i++){
                     var m=moving[i].driver;

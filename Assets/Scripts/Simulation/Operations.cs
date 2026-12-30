@@ -274,7 +274,7 @@ namespace Haven
         // reach and return from, even outside the shortest-path cache.
         int FreightGroup(int lot){
             int street=Sites[lot].Front;
-            if(Map[lot].kind==Kind.Shops)street=Journey.Loading(street,Sites,Map,Size,out _);
+            if(Map[lot].kind==Kind.Shops)street=ShopAccess.Receive(lot,street,Sites,Map,Size,out _);
             return Journey.VehicleGroup(street,Sites,Map);
         }
 
@@ -319,7 +319,7 @@ namespace Haven
                     int factory=Buildings[id];
                     int blocks=Journey.Distance(factory,lot,Size,Sites,Route);
                     int delay=Journey.QueueMinutes(factory,lot,Size,blocks,480,600,Sites,Route);
-                    int street=Journey.Loading(Sites[lot].Front,Sites,Map,Size,out int walk);
+                    int street=ShopAccess.Receive(lot,Sites[lot].Front,Sites,Map,Size,out int walk);
                     int bay=-1,opens=0,closes=0,key=0,free=0;
                     if(street>=0&&Map[street].loadingMate>0){
                         var road=Map[street];int mate=road.loadingMate-1;

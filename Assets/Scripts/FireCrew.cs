@@ -117,7 +117,7 @@ namespace Haven
                 Graphics.DrawMesh(spray,matrix,sprayMaterial,0,cam,0,jet,ShadowCastingMode.Off,false);
             }
             g.Write(turnout);
-            if(turnout.vertexCount>0)Graphics.DrawMesh(turnout,Matrix4x4.identity,view.material,0,cam);
+            if(turnout.vertexCount>0)DrawRescueEquipment(turnout);
         }
 
         static void CabDoor(Geo g,Vector3 center,float yaw,bool fire){

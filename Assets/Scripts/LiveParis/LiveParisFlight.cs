@@ -63,6 +63,11 @@ namespace Haven
         IEnumerator CheckHistory(LiveParisSession s,Action<bool,string> check){
             LiveHome();s.tab=0;s.collapsed=false;s.conditions=false;
             var data=s.data;var h=s.history;
+            var weatherSamples=new System.Collections.Generic.List<ParisWeather.Report>{
+                new ParisWeather.Report{station="A",at=100},new ParisWeather.Report{station="B",at=200},
+                new ParisWeather.Report{station="A",at=300}};
+            check(ParisWeather.Prior(weatherSamples,"A",250)==weatherSamples[0]&&ParisWeather.Prior(weatherSamples,"A",300)==weatherSamples[2]&&
+                ParisWeather.Prior(weatherSamples,"A",99)==null&&ParisWeather.Prior(weatherSamples,"B",5601)==null,"weather replay boundaries");
             yield return null;
             float until=Time.realtimeSinceStartup+23;
             while((s.pulse.Loading||s.weather.Fetching||data.city.Busy||data.air.Busy||s.velib?.feed.Busy==true)&&Time.realtimeSinceStartup<until)yield return null;
@@ -83,8 +88,8 @@ namespace Haven
             check(s.Paris?s.walks.profiles?.stations.Length>200:s.walks.places?.Length>1000,"activity anchors");
             check((s.place.World(s.place.lat,s.place.lon)-ParisGeo.Centre).magnitude<.1f,"local projection");
             if(s.place.id==8){
-                var sample="<ArrayOfRoadDisruption xmlns='urn:test'><RoadDisruption><Id>mock</Id><Point>[-0.11,51.51]</Point><Category>Works</Category></RoadDisruption></ArrayOfRoadDisruption>";
-                check(s.place.Events(sample,DateTimeOffset.UtcNow).Count==1,"London XML feed");
+                var londonXml="<ArrayOfRoadDisruption xmlns='urn:test'><RoadDisruption><Id>mock</Id><Point>[-0.11,51.51]</Point><Category>Works</Category></RoadDisruption></ArrayOfRoadDisruption>";
+                check(s.place.Events(londonXml,DateTimeOffset.UtcNow).Count==1,"London XML feed");
                 check(s.place.Events(@"[{""id"":""mock"",""point"":""[-0.11,51.51]""}]",DateTimeOffset.UtcNow).Count==1,"London JSON feed");
             }
             if(s.place.id==9){

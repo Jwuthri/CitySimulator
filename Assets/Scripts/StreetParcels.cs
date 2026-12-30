@@ -111,26 +111,35 @@ namespace Haven
 
         internal static bool ResurveyPair(Tile[] map,CurveParcel a,CurveParcel b,int metres,out CurveParcel left,out CurveParcel right){
             left=right=null;
-            if(a.free||b.free||a.a!=b.a||a.b!=b.b||a.c!=b.c||a.side!=b.side||a.depth!=b.depth||
+            if(a.free||b.free||a.a!=b.a||a.b!=b.b||a.c!=b.c||a.side!=b.side||
                 a.frontageWidth!=b.frontageWidth||a.to!=b.from&&a.from!=b.to)return false;
             bool forward=a.to==b.from;
-            var arc=new Arc(a.a,a.c,a.b);
-            float u=(forward?a.to:a.from)/(float)Stations;
-            int station=RoundToInt(Stations*(u+(forward?1:-1)*metres/arc.Derivative(u).magnitude));
-            CurveParcel Part(CurveParcel old,bool first){
-                var p=new CurveParcel{compactDrive=old.compactDrive,a=old.a,b=old.b,c=old.c,side=old.side,depth=old.depth,frontageWidth=old.frontageWidth,
-                    from=first?old.from:station,to=first?station:old.to,street=old.street};
-                if(p.from>=p.to)return null;
-                float mid=(p.from+p.to)*.5f/Stations;
-                var pos=arc.Point(mid);int x=RoundToInt(pos.x/Size),z=RoundToInt(pos.z/Size);
-                for(int j=Max(0,z-2);j<=Min(N-1,z+2);j++)for(int i=Max(0,x-2);i<=Min(N-1,x+2);i++){
-                    var t=map[Index(i,j)];
-                    if(!p.Parent(t)||t.corridor!=p.frontageWidth||mid<t.curveFrom||mid>t.curveTo)continue;
-                    p.street=Index(i,j);return Survey(p,old.Last)?p:null;
-                }
-                return null;
+            int offset=forward?metres:-metres;
+            left=ResizeBend(map,a,forward?1:0,offset);
+            right=ResizeBend(map,b,forward?0:1,offset);
+            return left!=null&&right!=null;
+        }
+
+        internal static CurveParcel ResizeBend(Tile[] map,CurveParcel old,int edge,int metres){
+            var p=new CurveParcel{compactDrive=old.compactDrive,a=old.a,b=old.b,c=old.c,side=old.side,depth=old.depth,
+                frontageWidth=old.frontageWidth,from=old.from,to=old.to,street=old.street};
+            if(edge==2){
+                p.depth+=100*metres;
+                return p.depth>=1200&&p.depth<=9600&&Survey(p,old.Last)?p:null;
             }
-            left=Part(a,forward);right=Part(b,!forward);return left!=null&&right!=null;
+            var arc=new Arc(p.a,p.c,p.b);
+            float u=(edge==0?p.from:p.to)/(float)Stations;
+            int station=RoundToInt(Stations*(u+metres/arc.Derivative(u).magnitude));
+            if(edge==0)p.from=station;else p.to=station;
+            if(p.from<0||p.to>Stations||p.from>=p.to)return null;
+            float mid=(p.from+p.to)*.5f/Stations;
+            var pos=arc.Point(mid);int x=RoundToInt(pos.x/Size),z=RoundToInt(pos.z/Size);
+            for(int j=Max(0,z-2);j<=Min(N-1,z+2);j++)for(int i=Max(0,x-2);i<=Min(N-1,x+2);i++){
+                var t=map[Index(i,j)];
+                if(!p.Parent(t)||t.corridor!=p.frontageWidth||mid<t.curveFrom||mid>t.curveTo)continue;
+                p.street=Index(i,j);return Survey(p,old.Last)?p:null;
+            }
+            return null;
         }
         static bool Survey(CurveParcel p,int count){
             var arc=new Arc(p.a,p.c,p.b);

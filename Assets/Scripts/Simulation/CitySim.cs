@@ -396,6 +396,9 @@ namespace Haven
             // full population pass would rebook a million schedules twice.
             if(advance&&!settled.HasValue){SettleFire();OpenMarket();ReviewFirms();}
             bool moved=settled??(advance&&Homes.MoveWeek(State.Day+1));MidnightProbe.Mark("moves");
+            // Moves change trip origins before the network job, even when
+            // the previous census was clean (especially on the first day after load).
+            if(moved)counts[3]=1;
             State.Tax = math.clamp(State.Tax, 0, 20);
             int day = State.Day + (advance ? 1 : 0);
             if (!advance && !background)
@@ -491,7 +494,7 @@ namespace Haven
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
-                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates, Appetite = State.HousingAppetite, Infill = State.charter.Running,
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates, Appetite = State.compact.Housing(State.HousingAppetite,day), Infill = State.charter.Running,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);
             return new CensusJob
@@ -542,6 +545,7 @@ namespace Haven
             {
                 State.Day = day;
                 CloseServices(day);
+                State.compact.Close(State,operating);
                 CivicDay();
                 SettleBlocks(day);
                 SettleTreasury(day,operating);

@@ -48,6 +48,7 @@ namespace Haven
     {
         public int Home, Destination;
         public ushort Start, End, Minutes, Score;
+        public byte Detour;
     }
 
     internal struct WalkLink

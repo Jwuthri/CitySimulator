@@ -20,6 +20,9 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parcelDragQA")>=0){
+                yield return ParcelDragFlight(photo,Check);yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-lowRiseQA")>=0){
                 yield return LowRiseFlight(photo,Check);yield break;
             }

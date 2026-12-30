@@ -321,6 +321,15 @@ SubShader {
                 if(i.owner>.5 && light.b<.17 && light.a>0){
                     half chance=windowFraction(light,i.wp.y);
                     float use=floor((round(light.a*255)-1)/32);
+                    // A common strip of cool office lighting per floor, warmer
+                    // storefronts below mixed-use homes and neutral ward lamps.
+                    // Keep occupancy, blinds and opening hours as the light mask.
+                    if(use==2 || use==5){
+                        half floorTone=frac(floor(i.wp.y/3.15)*.38197+i.owner*.137);
+                        roomLamp=lerp(half3(1,.87,.68),half3(.72,.88,1),use==5?.44h:.36h+.56h*floorTone);
+                    }else if(use==1 || (use==7 && i.wp.y<3.55)){
+                        roomLamp=half3(1,.77,.51);
+                    }
                     // Shop window spill stays on the hardscape of the lit
                     // address and leaves roads and neighboring parcels alone.
                     if((use==1 || use==7) && chance>0 && n.y>.72 && i.wp.y<.55){

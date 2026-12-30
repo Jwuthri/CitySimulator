@@ -38,6 +38,17 @@ namespace Haven {
     public sealed partial class Mayor {
         int committedCount,afterCount,pAfter,wAfter;
         Permit[] afterPermit;
+        Haven.Network selectedMarket;
+        bool IncludesWorks=>works.active&&orderQuote.error==null&&orderQuote.price>0;
+        int QuoteStarts=>IncludesWorks?afterCount:likelyStarts;
+        Permit QuotePermit(int i)=>IncludesWorks?afterPermit[i]:permitList[i];
+        static Permit PlannedPermit(ref Haven.Network n,Tile t,int id,out int room){
+            t.connected=true;t.level=1;
+            t.power=n.PowerCoverage==100;t.water=n.WaterCoverage==100;
+            int demand=n.Demand.For(t);
+            room=n.CanReserve(demand)?n.openings.Reserve(t,id,false):0;
+            return CitySim.CheckPermit(t,0,n,demand,room);
+        }
         static bool Eligible(Permit p)=>p==Permit.Ready||p==Permit.Review;
         void ForecastWorks(List<int> order){
             var o=orderQuote;
@@ -53,11 +64,9 @@ namespace Haven {
                     int key=combine?selectedGrid:group;
                     if(!models.TryGetValue(key,out var n))
                         n=sim.ForecastGrid(combine?o.groups:new HashSet<int>{group},combine?o.p:0,combine?o.w:0);
-                    var t=reviewTiles[j];t.connected=true;t.level=1;
-                    t.power=n.PowerCoverage==100;t.water=n.WaterCoverage==100;
-                    int demand=n.Demand.For(t);
-                    int room=n.CanReserve(demand)?n.openings.Reserve(t,RowId(j),false):0;
-                    var permit=CitySim.CheckPermit(t,0,n,demand,room);
+                    if(pass==1&&j==rowIndex)selectedMarket=n;
+                    var t=reviewTiles[j];t.level=1;
+                    var permit=PlannedPermit(ref n,t,RowId(j),out _);
                     if(pass==0){if(Eligible(permit))committedCount++;}
                     else{
                         afterPermit[j]=permit;
@@ -73,9 +82,9 @@ namespace Haven {
         }
         void WorksForecast(float x,float y){
             Txt(R(x,y,300,23),$"Power {pAfter:+#;-#;0}   ·   Water {wAfter:+#;-#;0}   after build",13,pAfter<0||wAfter<0?ErrorInk:TypeInk,true);
-            Txt(R(x,y+25,300,23),$"Eligible   {likelyStarts} now   /   {committedCount} queued   /   {afterCount} planned",13,AccentInk,true);
-            string reason=afterPermit[rowIndex] switch{
-                Permit.Review=>"2-day review",Permit.Size=>"Too large",Permit.Both=>"No utilities",_=>afterPermit[rowIndex].ToString()};
+            Txt(R(x,y+25,300,23),$"Eligible   {likelyStarts} now   /   {committedCount} funded   /   {afterCount} with works",13,AccentInk,true);
+            string reason=QuotePermit(rowIndex) switch{
+                Permit.Review=>"2-day review",Permit.Size=>"Too large",Permit.Both=>"No utilities",_=>QuotePermit(rowIndex).ToString()};
             Txt(R(x,y+50,300,23),$"Lot {rowIndex+1} · {reason}   ·   Works {orderQuote.delay} days",13,TypeInk);
         }
     }

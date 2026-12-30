@@ -164,7 +164,9 @@ namespace Haven {
             surveyMarkets.Clear();
             foreach(int i in order){
                 var t=tiles[ids[i]];
-                r.expected[i]=sim.SurveyPermit(t,Footprint.At(ids[i],t),out _,out _,out _,surveyMarkets);
+                int index=-1;
+                if(proposal)for(int j=0;j<reviewTiles.Count;j++)if(RowId(j)==ids[i]){index=j;break;}
+                r.expected[i]=index>=0?QuotePermit(index):sim.SurveyPermit(t,Footprint.At(ids[i],t),out _,out _,out _,surveyMarkets);
                 r.changes[i]=new ListingChange{title=i,permit=r.expected[i],capacity=CitySim.OpeningSize(t)};
                 if(r.expected[i]==Permit.Ready||r.expected[i]==Permit.Review)r.starts++;
             }
@@ -186,7 +188,7 @@ namespace Haven {
                 int basis=works.active?4:estimate.unavailable?0:stageChoice;
                 if(estimate.unavailable)estimate=EstimateStage(0);
                 r.budget=new BlockBudget{known=true,scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
-                    plannedStarts=works.active?afterCount:likelyStarts,supplied=servedTitles,places=servedPlaces,upkeep=reviewUpkeep,housing=wallet.HousingRevenue-wallet.HousingSpending};
+                    plannedStarts=QuoteStarts,supplied=servedTitles,places=servedPlaces,upkeep=reviewUpkeep,housing=wallet.HousingRevenue-wallet.HousingSpending};
             }
             edit.saleNumber=r.number;
             var prior=wallet.rows;

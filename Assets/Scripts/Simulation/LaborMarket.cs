@@ -337,7 +337,8 @@ namespace Haven
                 if(zone<0)continue;
                 int slot=i-Sites[home].Start;
                 while(market<Markets.Length&&Markets[market].Home==home&&Markets[market].First+Markets[market].Members<=slot)market++;
-                bool known=market<Markets.Length&&Markets[market].Home==home&&Markets[market].First<=slot;
+                bool known=market<Markets.Length&&Markets[market].Home==home&&Markets[market].First<=slot&&
+                    Markets[market].First+Markets[market].Members<=Map[home].people;
                 int reserve=LaborRules.Reserve(known?Markets[market].Strength:50);
                 Kind field=c.Career.Field;
                 int grade=field==Kind.Empty?0:c.Grade;
@@ -534,6 +535,10 @@ namespace Haven
                 int start=Sites[lot].Start,slot=0;
                 for(int k=Sites[lot].FirstMarket;k<Markets.Length&&Markets[k].Home==lot;k++){
                     var g=Markets[k];
+                    // A partial group has no valid income profile. The price
+                    // and load paths already exclude it. Count its remaining
+                    // residents at the neutral floor below until regrouping.
+                    if(g.First+g.Members>t.people){Groups[k]=default;continue;}
                     // Newcomers form a group when their first accounts close.
                     for(;slot<math.min(g.First,t.people);slot++)home.Include(people[start+slot],50,Day);
                     Labor labor=default;

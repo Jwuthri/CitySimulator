@@ -162,7 +162,7 @@ namespace Haven
             }
             Txt(R(x+48,y+29,205,17),placeDepot?"Municipal fleet":Catalog.Choice(k,design[tool]),12,SecondaryInk);
             if(RowLots||Painting){
-                if(PlannerButton(R(x+256,y+11,70,31),"Review",holdNextRow,"Hold the row for changes before purchase"))holdNextRow=!holdNextRow;
+                ReviewToggle(x+256,y+11);
             }else if(PlannerButton(R(x+256,y+11,70,31),"3D view",panel==Panel.Study,"Preview construction stages")){ToggleStudy();return;}
             if(PlannerButton(R(x+330,y+11,92,31),"Paint site",brushNext,"Paint a lot before buying it")){
                 if(!zone&&(FreeLot||basic))ToggleServiceShape();
@@ -596,7 +596,14 @@ namespace Haven
             }else Txt(R(x,y,306,36),dest==c.Home?"Works in this building":"No commute scheduled",14,Muted,false,1);
             }
             y+=46;
-            if(Button(R(x,y,148,35),"Next person")){
+            if(traceReturn>=0&&c.Id==traceCitizen&&wallet.rows!=null){
+                if(Button(R(x,y,148,35),"Back to street")){
+                    int at=System.Array.FindIndex(wallet.rows,r=>System.Array.IndexOf(r.lots,traceReturn)>=0);
+                    if(at<0){traceReturn=-1;Notify("Address changed");return;}
+                    OpenProjects();blockPage=at;blockTitle=System.Array.IndexOf(wallet.rows[at].lots,traceReturn);
+                    streetFocus=true;detailAddress=traceReturn;GoToLot(traceReturn,112);traceReturn=-1;return;
+                }
+            }else if(Button(R(x,y,148,35),"Next person")){
                 if(personSlot+1<(workerProfile?Catalog.FilledJobs(tiles[personLot]):tiles[personLot].people))ShowPerson(personLot,personSlot+1,workerProfile);else Browse();
             }
             if(Button(R(x+158,y,148,35),"Household"))Open(Panel.Family);

@@ -97,7 +97,7 @@ namespace Haven
             EnsurePlan();
             ClearSurveyPlants();
             if(botanicalPreview)botanicalPreview.enabled=false;
-            bool live=zoneBuildings&&Zoned(t.kind)&&!editing&&!clearing&&study==null&&models==null;
+            bool live=(models==null?zoneBuildings:buildings)&&Zoned(t.kind)&&!editing&&!clearing&&study==null;
             buildings|=live;
             bool useInk=!buildings&&(plots!=null||parcels!=null||t.wings.Custom||front!=null||study!=null);
             planRenderer.shadowCastingMode=live?UnityEngine.Rendering.ShadowCastingMode.On:UnityEngine.Rendering.ShadowCastingMode.Off;

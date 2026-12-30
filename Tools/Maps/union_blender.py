@@ -71,7 +71,7 @@ elif phase=='finish':
     # Keep the raw project immutable. Both models use the same UV islands.
     import struct
     from union_detail import Geometry,trim
-    import union_post,union_west_south,union_east,union_park,union_cafe
+    import union_post,union_west_south,union_east,union_park,union_cafe,union_streets
     from union_crown import make_crown
     bpy.ops.wm.open_mainfile(filepath=str(raw),load_ui=False,use_scripts=False)
     orig=np.load(root/'mesh.npz')['vertices']
@@ -98,7 +98,7 @@ elif phase=='finish':
     cuts=[]
     for name,part in [('Post Street',union_post),('Stockton Street',union_east),
                       ('Powell and Geary',union_west_south),('Plaza gardens',union_park),
-                      ('Terrace café',union_cafe)]:
+                      ('Terrace café',union_cafe),('Streets and sidewalks',union_streets)]:
         g=Geometry()
         cuts.extend(part.build(g))
         repairs.extend(g.bake(name))
