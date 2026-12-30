@@ -647,6 +647,10 @@ namespace Haven
                 // Rain changes the daily choice between driving, taxi and cycling.
                 // Reusing yesterday's mode here made a reload change commute costs.
                 if(resident.Person.CanCycleToWork)unchanged=false;
+                // The ledger holds yesterday's bookings. Fold them in once.
+                resident.Person.Memory=incoming.Memory;
+                if(Advance)resident.Person.Memory.EndDay();
+                if(resident.Person.Memory.Affected||Reviews(incoming.Id))unchanged=false;
                 resident.Person.Career=incoming.Career;
                 resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;
@@ -741,28 +745,18 @@ namespace Haven
             if(c.ClinicAddress>0){
                 PlanCare(ref c,home.traffic);
             }else if (c.Daytime >= 0) {
-                Commute(ref c, c.Daytime, seed, home.traffic,ref transfer);
-                if(c.Travel==TravelMode.Car){
+                int drive=Commute(ref c, c.Daytime, seed, home.traffic,ref transfer);
+                if(c.MotorTrip){
                     int blocks=Journey.Distance(c.Home,c.Daytime,Size,Sites,Route);
                     int startRoad=Sites[c.Home].Front,endRoad=Sites[c.Daytime].Front;
-                    bool track=((uint)startRoad<Map.Length&&CycleTracks.Active(Map[startRoad]))||
-                               ((uint)endRoad<Map.Length&&CycleTracks.Active(Map[endRoad]));
-                    int baseMinutes=c.Commute;
-                    // Use the saved day, never a player's lighting preview. Sample
-                    // the same six-hour forecast as the sky without per-trip hashing.
-                    int departure=math.clamp(c.StartMinute-baseMinutes,0,1439);
-                    int period=departure/360;
-                    float front=math.lerp(Forecast[period],period==3?Tomorrow:Forecast[period+1],
-                        math.smoothstep(0f,360f,departure%360));
-                    StreetChoice.Choose(ref c,blocks,home.traffic,seed,track,math.smoothstep(.71f,.93f,front));
                     // A one-way detour can make the trip home much longer.
                     // Reuse the departure estimate when either route is uncached.
-                    if(c.MotorTrip && startRoad>=0 && endRoad>=0 && startRoad!=endRoad &&
+                    if(startRoad>=0 && endRoad>=0 && startRoad!=endRoad &&
                        Sites[startRoad].DriveGroup!=0 && Sites[startRoad].RouteBase>=0 && Sites[endRoad].RouteBase>=0){
                         int back=Journey.Distance(c.Daytime,c.Home,Size,Sites,Route);
                         if(back!=blocks){
                             int delay=Journey.QueueMinutes(c.Daytime,c.Home,Size,back,c.EndMinute,c.StartMinute,Sites,Route);
-                            int pickup=c.Commute-baseMinutes;
+                            int pickup=c.Commute-drive;
                             c.HomeMinutes=math.min(150,4+back*(45+home.traffic)/100+delay)+pickup;
                         }
                     }
@@ -869,69 +863,154 @@ namespace Haven
             c.Happiness = c.MoodScore;
         }
 
-        void Commute(ref Citizen c, int destination, uint seed, int traffic,ref TransferChoice transfer)
+        // About a quarter of residents reconsider their routine on any day.
+        bool Reviews(int id)=>(math.hash(new uint2((uint)id,(uint)Day+90021u))&3)==0;
+
+        // Stable preferences within 12 perceived minutes, for one of four
+        // kinds of travel. A small change in service moves only some people.
+        static int Taste(uint draw,int kind)
+        {
+            uint bits=draw>>(8*kind);
+            return ((int)(bits&15)+(int)(bits>>4&15)-15)*8;
+        }
+
+        // Walking in tenths of a minute, on the scale of the transfer graph.
+        static int OnFoot(int blocks,bool regional)=>regional?(blocks*5+1)/2:(blocks*28+2)/5;
+
+        // Compare every trip this resident could really make. The constants
+        // were tuned to keep mode shares in the default cities sensible, not
+        // to a travel survey. Returns the drive time without a taxi pickup.
+        int Commute(ref Citizen c, int destination, uint seed, int traffic,ref TransferChoice transfer)
         {
             bool regional = Sites[c.Home].Group == Map.Length + 1;
             int blocks = Journey.Distance(c.Home, destination, Size, Sites, Route);
-            if (blocks <= 4 + (int)((seed >> 8) % 4) || (c.Work < 0 && c.School < 0))
+            int onFoot = math.clamp(regional ? (blocks + 3) / 4 : blocks * 3, 2, 75);
+            if (c.Work < 0 && c.School < 0)
             {
                 c.Travel = TravelMode.Walk;
-                c.Commute = math.clamp(regional ? (blocks + 3) / 4 : blocks * 3, 2, 75);
-                return;
+                c.Commute = onFoot;
+                return 0;
             }
-            int chance = (TransitPass ? 88 : 64) + (2 - c.IncomeTier) * 10;
-            c.Travel = TravelMode.Car;
-            // A direct bus always replaces the car estimate. Only trace the
-            // road queues if no bus was chosen, including overnight shifts.
-            bool overnight=c.Employer==Kind.Clinic && (c.StartMinute==0 || c.EndMinute==1440);
-            if (!overnight && (seed >> 10) % 100 < chance)
-            {
-                int best = int.MaxValue;
-                for (int line = 0; line < 8; line++)
-                {
-                    int start = Stops[c.Home * 8 + line] - 1, end = Stops[destination * 8 + line] - 1;
-                    if (start < 0 || end < 0 || start == end) continue;
-                    int walk = Journey.Blocks(c.Home, start, Size) + Journey.Blocks(destination, end, Size);
-                    if (walk >= best || walk >= blocks) continue;
-                    best = walk;
-                    c.Line = line + 1;
-                    c.Board = start;
-                    c.Alight = end;
-                }
-                if (c.Line > 0)
-                {
-                    c.Travel = TravelMode.Bus;
-                    c.Commute = regional ? math.min(130, 5 + best / 4 + blocks / 3) :
-                        math.min(130, 5 + best * 2 + blocks / 2);
-                }
+            byte place=(byte)math.hash(new uint2((uint)c.Home,(uint)destination));
+            var trips=TripChoice.Start(c.Memory.Place==place?c.Memory:new CommuteMemory{Place=place});
+            uint taste=math.hash(new uint2((uint)c.Id,60913u));
+            // Mapped cities time a stroll at street scale but a drive at the
+            // compact scale. Judge a whole walking trip on the driving scale.
+            if(blocks<=25)trips.Offer(new TripOption{Code=CommuteMemory.Walk,Mode=TravelMode.Walk,
+                Minutes=onFoot,Cost=30*blocks+Taste(taste,0)/2});
+            int drive=0;
+            if(blocks>4){
+                bool overnight=c.Employer==Kind.Clinic && (c.StartMinute==0 || c.EndMinute==1440);
+                if(!overnight)OfferTransit(ref trips,c,destination,seed,blocks,regional,taste,ref transfer);
+                drive=OfferStreet(ref trips,c,destination,seed,blocks,traffic,taste);
             }
+            // Nothing else reaches this address.
+            if(trips.Best.Cost==TripChoice.Never)trips.Offer(new TripOption{
+                Code=CommuteMemory.Walk,Mode=TravelMode.Walk,Minutes=onFoot,Cost=30*blocks});
+            var trip=trips.Decide(Advance,Reviews(c.Id));
+            if(Advance)c.Memory=trips.Memory;
+            c.Travel=trip.Mode;
+            c.Commute=trip.Minutes;
+            if(c.UsesTransit){
+                c.Line=trip.Line;
+                c.Board=trip.Board;
+                c.Alight=trip.Alight;
+                c.AtlasRail=trip.Atlas;
+                c.RailFrom=trip.From;
+                c.RailTo=trip.To;
+                if(trip.Changes)Connect(ref c,transfer);
+            }
+            c.CanCycleToWork=trip.Mode==TravelMode.Bicycle;
+            if(c.CanCycleToWork)WaitOutRain(ref c,destination,seed,blocks,drive);
+            if(Advance){
+                // Traffic already counts as time. Remember only a trip that
+                // takes half as long again as it would on clear streets.
+                int free=4+blocks*45/100,late=drive-free;
+                if(c.MotorTrip&&trip.Mode==c.Travel&&late>=10&&2*late>=free)
+                    c.Memory.Record(math.min(80,2*late),TripTrouble.SlowRoad);
+            }else if(c.Memory.Cause==TripTrouble.SlowRoad!=c.MotorTrip)c.Memory.Record(0,TripTrouble.None);
+            return drive;
+        }
+
+        int OfferStreet(ref TripChoice trips,in Citizen c,int destination,uint seed,int blocks,int traffic,uint taste)
+        {
             int origin=Sites[c.Home].Front, goal=Sites[destination].Front;
-            if(c.Travel==TravelMode.Car && origin>=0 && goal>=0 &&
+            if(origin>=0 && goal>=0 &&
                 (Map[origin].design==Catalog.Pedestrian || Map[goal].design==Catalog.Pedestrian ||
                  Sites[origin].DriveGroup!=Sites[goal].DriveGroup ||
-                 origin!=goal && Sites[goal].RouteBase>=0 && Route[Sites[goal].RouteBase+Sites[origin].Rank]==0)){
-                c.Travel=TravelMode.Walk;
-                c.Commute=math.clamp(blocks*3,2,75);
+                 origin!=goal && Sites[goal].RouteBase>=0 && Route[Sites[goal].RouteBase+Sites[origin].Rank]==0))return 0;
+            uint draw=math.hash(new uint2(seed,(uint)c.Id+72193u));
+            // Some residents own a bicycle, and some have no car to hand.
+            bool track=Track(origin)||Track(goal);
+            int owners=18-c.IncomeTier*3+(track?18:0);
+            bool cycles=blocks<=30 && c.Age>=13 && c.Age<=66 && c.Health>=35 && (c.Age<18 || draw%100<owners);
+            if(cycles){
+                int ride=2+(blocks*4+4)/5;
+                trips.Offer(new TripOption{Code=CommuteMemory.Bike,Mode=TravelMode.Bicycle,Minutes=ride,
+                    Cost=60+11*ride+Taste(taste,2)});
             }
-            if(c.Travel==TravelMode.Car){
-                int delay = Journey.QueueMinutes(c.Home, destination, Size, blocks, c.StartMinute, c.EndMinute, Sites, Route);
-                c.Commute = math.min(150, 4 + blocks * (45 + traffic) / 100 + delay);
-                if(overnight)return;
+            bool taxi=c.Age>=13 && (c.Age<18 || draw%1000>=1000-(c.StartMinute<390||c.EndMinute>=1260?160:c.IncomeTier>=2?85:35));
+            int pickup=taxi?2+(int)((draw>>12)%4)+traffic/35:0;
+            // Parking, or the fare, weighs more on a low income.
+            int cost=(taxi?135:120)-15*(c.IncomeTier-2)+Taste(taste,1)+10*pickup;
+            int code=taxi?CommuteMemory.Taxi:CommuteMemory.Car;
+            int drive=4+blocks*(45+traffic)/100;
+            // Trace the queues only while the clear trip could still matter.
+            if(cycles||cost+10*drive<trips.Best.Cost||trips.Memory.Habit==code)
+                drive+=Journey.QueueMinutes(c.Home,destination,Size,blocks,c.StartMinute,c.EndMinute,Sites,Route);
+            drive=math.min(150,drive);
+            trips.Offer(new TripOption{Code=(byte)code,Mode=taxi?TravelMode.Taxi:TravelMode.Car,
+                Minutes=math.min(150,drive+pickup),Cost=cost+10*drive});
+            return drive;
+        }
+
+        bool Track(int road)=>(uint)road<Map.Length&&CycleTracks.Active(Map[road]);
+
+        // Some cyclists take a car or taxi on a wet day. The routine stays.
+        void WaitOutRain(ref Citizen c,int destination,uint seed,int blocks,int drive)
+        {
+            if(drive==0)return;
+            // Use the saved day, never a player's lighting preview. Sample
+            // the same six-hour forecast as the sky without per-trip hashing.
+            int departure=math.clamp(c.StartMinute-drive,0,1439);
+            int period=departure/360;
+            float front=math.lerp(Forecast[period],period==3?Tomorrow:Forecast[period+1],
+                math.smoothstep(0f,360f,departure%360));
+            float rain=math.smoothstep(.71f,.93f,front);
+            bool track=Track(Sites[c.Home].Front)||Track(Sites[destination].Front);
+            uint draw=math.hash(new uint2(seed,(uint)c.Id+31847u));
+            if(draw%100>=rain*(track?27:58))return;
+            bool taxi=c.Age<18;
+            c.Travel=taxi?TravelMode.Taxi:TravelMode.Car;
+            c.Commute=math.min(150,drive+(taxi?2+(int)((draw>>12)%4):0));
+        }
+
+        void OfferTransit(ref TripChoice trips,in Citizen c,int destination,uint seed,int blocks,bool regional,uint taste,ref TransferChoice transfer)
+        {
+            // Some residents strongly dislike a long approach on foot.
+            bool preferShortWalks=(seed >> 19) % 5 == 0;
+            int effort=preferShortWalks?15:5;
+            int ticket=Taste(taste,3)+12*(c.IncomeTier-2)-(TransitPass?60:0);
+            for (int line = 0; line < 8; line++)
+            {
+                int start = Stops[c.Home * 8 + line] - 1, end = Stops[destination * 8 + line] - 1;
+                if (start < 0 || end < 0 || start == end) continue;
+                int walk = Journey.Blocks(c.Home, start, Size) + Journey.Blocks(destination, end, Size);
+                if (walk >= blocks) continue;
+                int minutes = math.min(130, regional ? 5 + walk / 4 + blocks / 3 : 5 + walk * 2 + blocks / 2);
+                trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+line),Mode=TravelMode.Bus,Minutes=minutes,
+                    Cost=10*minutes+ticket+OnFoot(walk,regional)*effort/10,
+                    Line=line+1,Board=start,Alight=end});
             }
-            // Compare access walks, average platform wait, station dwells and
-            // in-vehicle time against the current car or bus itinerary.
-            int bestTime = c.Commute + (c.Travel == TravelMode.Car ? 8 : 2) + (TransitPass ? 5 : 0);
-            // Apply one transit preference, then compare both networks on elapsed time.
-            int willingness = (TransitPass ? 97 : 81) + (2 - c.IncomeTier) * 6;
-            if ((seed >> 16) % 100 >= willingness) return;
             int available = Map[c.Home].metroMask & Map[destination].metroMask;
             if (available != 0 && blocks >= 8)
             {
+                int stride=Metro.Length/Map.Length;
                 for (int line = 0; line < MetroNetwork.LineCount; line++)
                 {
                     if ((available & 1 << line) == 0) continue;
-                    int from = Metro[c.Home * (Metro.Length/Map.Length) + line];
-                    int to = Metro[destination * (Metro.Length/Map.Length) + line];
+                    int from = Metro[c.Home * stride + line];
+                    int to = Metro[destination * stride + line];
                     int start = (from & 524287) - 1, end = (to & 524287) - 1;
                     if (start < 0 || end < 0 || start == end) continue;
                     int walk = Journey.Blocks(c.Home, start, Size) + Journey.Blocks(destination, end, Size);
@@ -939,13 +1018,9 @@ namespace Haven
                     int ride = math.abs((int)((uint)from >> 19) - (int)((uint)to >> 19));
                     int wait = math.max(1, (MetroHeadways[line] + 1) / 2);
                     int minutes = 1 + wait + (regional ? (walk + 3) / 4 + (ride + 7) / 8 : walk + (ride + 5) / 6);
-                    if (minutes >= bestTime) continue;
-                    bestTime = minutes;
-                    c.Travel = TravelMode.Metro;
-                    c.Commute = minutes;
-                    c.Line = line + 1;
-                    c.Board = start;
-                    c.Alight = end;
+                    trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+Passengers.M+line),Mode=TravelMode.Metro,Minutes=minutes,
+                        Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
+                        Line=line+1,Board=start,Alight=end});
                 }
             }
             ulong origins = RailAccess[c.Home], destinations = RailAccess[destination];
@@ -963,36 +1038,33 @@ namespace Haven
                 // for slower train movement in the compact scenario maps.
                 int access = regional ? (walk + 3) / 4 : walk;
                 int speed = regional ? (r < 4 ? 8 : 12) : (r < 4 ? 4 : 7);
-                int minutes = 2 + access + (start.Headway + 1) / 2 + math.abs(a - b) + travel / speed;
-                if (minutes >= bestTime) continue;
-                bestTime = minutes;
-                c.AtlasRail = true;
-                c.Travel = r < 4 ? TravelMode.Metro : TravelMode.Train;
-                c.Board = start.Tile;
-                c.Alight = end.Tile;
-                c.Line = r % 4 + 1;
-                c.RailFrom = (byte)a;
-                c.RailTo = (byte)b;
-                c.Commute = minutes;
+                int wait = (start.Headway + 1) / 2;
+                int minutes = 2 + access + wait + math.abs(a - b) + travel / speed;
+                trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+Passengers.S+r),Atlas=true,
+                    Mode=r < 4 ? TravelMode.Metro : TravelMode.Train,Minutes=minutes,
+                    Cost=10*minutes+5*wait+ticket+OnFoot(walk,regional)*effort/10,
+                    Line=r % 4 + 1,Board=start.Tile,Alight=end.Tile,From=(byte)a,To=(byte)b});
             }
-            if (HasChanges && blocks >= 10) TryChange(ref c, destination, regional, (seed >> 19) % 5 == 0,ref transfer);
+            if (!HasChanges || blocks < 10 || !FindTransfer(c,destination,preferShortWalks,ref transfer)) return;
+            // ponytail: a journey with changes is remembered by its first
+            // service. Remember each leg if riders blame the wrong line.
+            int first=transfer.Start/ServiceId.Slots;
+            var path=Changes[transfer.Start*ServiceId.Nodes+(preferShortWalks?ServiceId.Pairs:0)+transfer.End];
+            int approach=Journey.Blocks(c.Home,Nodes[transfer.Start].Tile,Size)+Journey.Blocks(destination,Nodes[transfer.End].Tile,Size);
+            trips.Offer(new TripOption{Code=(byte)(CommuteMemory.Transit+first),Changes=true,Mode=ServiceId.Mode(first),
+                Atlas=first>=Passengers.S,Minutes=transfer.Minutes,Line=ServiceId.Line(first),
+                Cost=10*transfer.Minutes+(path.Via!=0?60:30)+ticket+(OnFoot(approach,regional)+path.Walk)*effort/10,
+                Board=Nodes[transfer.Start].Tile,Alight=Nodes[first*ServiceId.Slots+path.Exit].Tile,
+                From=(byte)(transfer.Start%ServiceId.Slots),To=path.Exit});
         }
 
-        void TryChange(ref Citizen c, int destination, bool regional, bool preferShortWalks,ref TransferChoice transfer)
+        bool FindTransfer(in Citizen c, int destination, bool preferShortWalks,ref TransferChoice transfer)
         {
             var from = Ranges[c.Home];
             var to = Ranges[destination];
-            if (from.x == from.y || to.x == to.y) return;
-            // Keep a direct service unless changing saves more than a minute.
-            int limit = (c.Travel == TravelMode.Car ? c.Commute + 8 + (TransitPass ? 5 : 0) : c.Commute - 1) * 10;
-            // Some residents prefer a feeder service to a long approach on foot.
-            // Route ranking reflects that preference; reported time stays physical.
+            if (from.x == from.y || to.x == to.y) return false;
+            // Route ranking reflects a dislike of walking; reported time stays physical.
             int penalty = preferShortWalks ? ServiceId.WalkPenalty : 0;
-            if (penalty != 0 && c.UsesTransit)
-            {
-                int walk = Journey.Blocks(c.Home, c.Board, Size) + Journey.Blocks(destination, c.Alight, Size);
-                limit += penalty * (10 + (regional ? (walk*5+1)/2 : (walk*28+2)/5));
-            }
             int key=preferShortWalks?~destination:destination+1;
             int matrix=preferShortWalks?ServiceId.Pairs:0;
             if(transfer.Destination!=key||transfer.Home!=c.Home){
@@ -1016,18 +1088,15 @@ namespace Haven
                     }
                 }
             }
-            // Recheck the live direct fare/time comparison even on a hit.
-            if(transfer.Score>=limit||transfer.Score==ushort.MaxValue)return;
-            int start=transfer.Start,end=transfer.End,minutes=transfer.Minutes;
-            var best=Changes[start*ServiceId.Nodes+matrix+end];
-            int first = start / ServiceId.Slots, last = end / ServiceId.Slots;
-            c.Travel = ServiceId.Mode(first);
-            c.AtlasRail = first >= Passengers.S;
-            c.Line = ServiceId.Line(first);
-            c.Board = Nodes[start].Tile;
-            c.Alight = Nodes[first * ServiceId.Slots + best.Exit].Tile;
-            c.RailFrom = (byte)(start % ServiceId.Slots);
-            c.RailTo = best.Exit;
+            return transfer.Score!=ushort.MaxValue;
+        }
+
+        // The first leg is already set. Add the changes.
+        void Connect(ref Citizen c,TransferChoice transfer)
+        {
+            int start=transfer.Start,end=transfer.End;
+            var best=Changes[start*ServiceId.Nodes+(transfer.Destination<0?ServiceId.Pairs:0)+end];
+            int last = end / ServiceId.Slots;
             int finalBoard = Nodes[last * ServiceId.Slots + best.Entry].Tile;
             byte finalTo = (byte)(end % ServiceId.Slots);
             if (best.Via != 0)
@@ -1052,7 +1121,6 @@ namespace Haven
                 c.SecondFrom = best.Entry;
                 c.SecondTo = finalTo;
             }
-            c.Commute = minutes;
         }
     }
 }

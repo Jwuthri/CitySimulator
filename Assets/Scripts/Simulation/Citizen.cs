@@ -19,6 +19,7 @@ namespace Haven
         // average. These derived values are regenerated when a city is loaded.
         public byte LocalMood;
         internal bool CanCycleToWork; // Derived with the route and refreshed on a new itinerary.
+        internal CommuteMemory Memory;
         public sbyte Outlook;
         public int BaseMood => (LocalMood*6+Health*2+Leisure*2)/10;
         public int TravelPenalty => Commute>20?(Commute-20)/3:0;
@@ -251,8 +252,10 @@ namespace Haven
     {
         public int Id, Home, BirthDay, Work, Health, Leisure, ParisName,ParisTier,ParisTrip;
         public Career Career;
+        public long Trips,Trouble; // CommuteMemory. Zero in saves from before it existed.
         internal CitizenRecord(Citizen person)
         {
+            Trips=person.Memory.Low;Trouble=person.Memory.High;
             Career = person.Career;ParisName=person.ParisName;ParisTier=person.ParisTier;ParisTrip=person.ParisTrip;
             Id = person.Id;
             Home = person.Home;
