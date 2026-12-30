@@ -155,7 +155,7 @@ namespace Haven
                 uint seed=Geo.Hash((uint)(flat+day));
                 uint week=Geo.Hash((uint)(day/7));
                 int zone=MarketZone(key);
-                nearbyBuyers.TryGetValue(zone,out var local);
+                var local=nearbyBuyers[zone];
                 int nearby=Min(96,local?.Count??0);
                 for(int i=0;i<nearby+Min(128,buyers.Count);i++){
                     bool here=i<nearby;

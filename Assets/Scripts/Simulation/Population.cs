@@ -81,6 +81,15 @@ namespace Haven
             return true;
         }
 
+        // The address alone, without a copy of the whole record.
+        internal bool HomeOf(int id, out int home)
+        {
+            home = 0;
+            if (id <= 0 || !socialIndex.IsCreated || !socialIndex.TryGetValue(id, out int index)) return false;
+            home = residents.AsReadOnlySpan()[index].Home;
+            return true;
+        }
+
         public bool TryWorker(int workTile, int slot, out Citizen citizen)
         {
             citizen = default;

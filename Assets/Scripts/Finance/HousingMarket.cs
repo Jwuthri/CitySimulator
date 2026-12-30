@@ -34,13 +34,14 @@ namespace Haven
             // Prefer the lookup that prompted this query, but validate it
             // because moves can replace the roster before its index refreshes.
             int index=lastLookup;
-            if(q.Households>0 && ((uint)index<(uint)living&&residents[index].Id==person.Id ||
+            if(!HousingMarket.Plain && q.Households>0 && ((uint)index<(uint)living&&residents[index].Id==person.Id ||
                 socialIndex.IsCreated&&socialIndex.TryGetValue(person.Id,out index)) &&
                 (uint)index<(uint)living&&residents[index].Id==person.Id&&residents[index].Home==person.Home){
                 int slot=index-at,lo=q.Start,hi=lo+q.Households;
+                var ledger=households.AsReadOnlySpan();
                 while(lo<hi){
                     int mid=lo+(hi-lo)/2;
-                    var h=households[mid];
+                    ref readonly var h=ref ledger[mid];
                     if(slot<h.FirstSlot)hi=mid;
                     else if(slot>=h.FirstSlot+h.Members)lo=mid+1;
                     else{household=h;return true;}

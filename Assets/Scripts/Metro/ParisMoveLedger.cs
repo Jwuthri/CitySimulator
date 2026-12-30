@@ -9,13 +9,24 @@ namespace Haven
     {
         internal sealed class Dwelling {
             internal Household account;
-            internal readonly List<Citizen> members=new();
+            internal readonly List<Citizen> members;
+            // Most families have at most three members. A record is large, so an
+            // empty list would grow straight to four.
+            internal Dwelling(int size=3){members=new List<Citizen>(size);}
+            internal int Find(int id){
+                for(int k=0;k<members.Count;k++)if(members[k].Id==id)return k;
+                return -1;
+            }
         }
         internal sealed class House {
             internal int lot;
             internal long key;
             internal readonly List<Dwelling> units=new();
             internal int Count {get{int n=0;foreach(var u in units)n+=u.members.Count;return n;}}
+            internal Dwelling With(int id){
+                foreach(var u in units)if(u.Find(id)>=0)return u;
+                return null;
+            }
             internal void Renumber(){
                 int slot=0;
                 foreach(var u in units){
@@ -51,20 +62,20 @@ namespace Haven
             foreach(var m in choices){
                 Book.MovingBill(m.FromFlat,m.id,m.fee,m.paid);
                 var from=Edit(m.from);var to=Edit(m.to);
-                var src=from.units.Find(u=>u.members.Exists(p=>p.Id==m.id));
+                var src=from.With(m.id);
                 Dwelling dst;
                 if(m.Whole){
                     // The deed, loan and lease belong to the dwelling. Replace
                     // them once and keep the members in their original order.
                     from.units.Remove(src);
-                    dst=new Dwelling{account=m.settled};
+                    dst=new Dwelling(m.Count){account=m.settled};
                     to.units.Add(dst);
                     for(int k=0;k<m.family.Length;k++){
                         var leg=m.family[k];
                         Transfer(src.members[k],leg.work,leg.trip);
                     }
                 }else{
-                    int pos=src.members.FindIndex(p=>p.Id==m.id);
+                    int pos=src.Find(m.id);
                     var person=src.members[pos];src.members.RemoveAt(pos);
                     if(src.members.Count==0)from.units.Remove(src);
                     else{
@@ -72,18 +83,17 @@ namespace Haven
                         if(src.account.Id==person.Id)src.account.Id=src.members[0].Id;
                     }
                     if(m.Together){
-                        dst=to.units.Find(u=>u.members.Exists(p=>p.Id==m.partner));
+                        dst=to.With(m.partner);
                         KeepColleague(dst,m.partner,m.to,moveDay);
                     }
                     else{
-                        dst=new Dwelling{account=new Household{Id=m.id,AgreedRent=m.rent,MonthsLeft=12,
+                        dst=new Dwelling(1){account=new Household{Id=m.id,AgreedRent=m.rent,MonthsLeft=12,
                             Unit=m.toUnit,Credit=m.settled.Credit,Renewed=m.settled.Renewed}};
                         to.units.Add(dst);
                     }
                     dst.account.Savings+=m.Cash;dst.account.Arrears+=m.arrears;
                     Transfer(person,m.work,m.trip);
                 }
-                from.Renumber();if(from!=to)to.Renumber();
                 if(m.purchase.seller!=0)PayFreeholder(m.purchase,m.to,m.settled,moveDay);
                 if(m.buyer!=null)RecordTrade(m,moveDay);
                 void Transfer(Citizen person,long work,int trip){
@@ -102,12 +112,18 @@ namespace Haven
                 else if(!m.Whole&&Kin.Member(m.id).Parent>0)state.ParisDepartures++;
                 if((m.from<0)!=(m.to<0))state.ParisCrossings++;
             }
+            // Slots depend only on the final roster, so number each house once.
+            foreach(var h in edits.Values)h.Renumber();
             PublishTrades();
             foreach(var h in edits.Values)if(h.key<0)core.Add(h);else WriteOutside(h);
             if(core.Count>0)sim.Rehouse(core);
             Moved();
         }
 
+        // Checks compare every shortcut below with the rule it stands for.
+        internal static bool Plain;
+        // Accounts of the grid, read in place. The rest go through At.
+        ReadOnlySpan<Household> Core=>Plain?default:sim.Ledger;
         internal bool MoveWeek(int day){
             if(!Ready)return false;
             long before=Book.Open();
@@ -132,12 +148,15 @@ namespace Haven
                 }else choices.Add(offer);
                 return true;
             }
+            int Next(int at,int count)=>at+1<count?at+1:0;
             using var keys=Kin.Relatives.GetKeyArray(Allocator.Persistent);
             keys.Sort();
-            for(int i=0;i<keys.Length;i++){
-                int id=keys[(int)(((long)day*103+i)%keys.Length)];
+            for(int i=0,at=keys.Length>0?(int)((long)day*103%keys.Length):0;i<keys.Length;i++,at=Next(at,keys.Length)){
+                int id=keys[at];
                 var f=Kin.Member(id);
-                if(f.Spouse>id&&Apart(id)>0){
+                if(f.Spouse>id){
+                    if(!Plain&&!CanHost(f.Spouse,Residence(id),round,out _,out _)&&
+                       !CanHost(id,Residence(f.Spouse),round,out _,out _)||Apart(id)==0)continue;
                     if(!Plan(id,true,false))Plan(f.Spouse,true,false);
                 }else if(f.Parent>0&&Partner(id)==0&&Person(id,out var c,out _)&&c.Age>=18&&
                          (ShareHome(id,f.Parent)||ShareHome(id,f.OtherParent))){
@@ -145,18 +164,19 @@ namespace Haven
                     if(!Plan(id,false,central))Plan(id,false,!central);
                 }
             }
-            var ties=Bonds.AsArray();
-            for(int i=0;i<ties.Length;i++){
-                var b=ties[(int)(((long)day*7919+i)%ties.Length)];
+            var ties=Bonds.AsArray().AsReadOnlySpan();
+            for(int i=0,at=ties.Length>0?(int)((long)day*7919%ties.Length):0;i<ties.Length;i++,at=Next(at,ties.Length)){
+                ref readonly var b=ref ties[at];
                 if(!b.Partner||b.Married||b.Days<12||ShareHome(b.A,b.B))continue;
                 if(!Plan(b.A,true,false))Plan(b.B,true,false);
             }
             // Stagger routine housing searches by household, independently
             // of family events. Displaced households can search every week.
-            void Consider(Household h){
+            uint week=Geo.Hash((uint)(day/7)^0x5e11u);
+            void Consider(in Household h){
                 // Six tenant families in a thousand ask their landlord to sell
                 // each week. No empty home is needed for that.
-                if(!h.Owner&&Geo.Hash((uint)h.Lead^Geo.Hash((uint)(day/7)^0x5e11u))%1000<6&&BuyOwn(h.Lead,h,round,day,active))return;
+                if(!h.Owner&&Geo.Hash((uint)h.Lead^week)%1000<6&&BuyOwn(h.Lead,h,round,day,active))return;
                 if(h.Members<2&&!h.Homeless)return;
                 uint seed=Geo.Hash((uint)h.Id);
                 if(!h.Homeless&&seed%156!=day/7%156)return;
@@ -175,7 +195,10 @@ namespace Haven
                 if(Plan(id,false,central,true,buy))return;
                 if(buy&&(!h.Owner||h.Insecure))Plan(id,false,central,true);
             }
-            for(int k=0;k<Households;k++)Consider(At(k));
+            // Most of the city does not move this week. Read those accounts in
+            // place instead of copying each one.
+            var core=Core;
+            for(int k=0,all=Households;k<all;k++)if(k<core.Length)Consider(core[k]);else Consider(At(k));
             return FinishMarket(day,active,choices,boughtLease,round);
         }
     }
@@ -184,6 +207,7 @@ namespace Haven
     {
         internal bool MoveBusy=>dayQueued;
         internal Household AccountAt(int i)=>households[i];
+        internal ReadOnlySpan<Household> Ledger=>households.AsReadOnlySpan().Slice(0,ledgerCount);
         internal void Rehouse(List<HousingMarket.House> edits){
             // Rebuild the two sorted arrays in one pass using the idle job
             // buffers. Each untouched range is copied once per moving day.
