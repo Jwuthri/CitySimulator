@@ -124,7 +124,8 @@ namespace Haven
             if(!Curves.Curved(tiles[frontage[0].road])){
                 if(!StreetSizing||tiles[first].kind==Kind.Road)return false;
                 if(tiles[first].parcel.Active&&(!press.HasValue||ParcelBook.For(tiles).sites.TryGetValue(first,out var own)&&(!own.free||own.Contains(press.Value))))return false;
-                if(drag&&Abs(Vector3.Dot((frontCursor??press.Value)-press.Value,Vector3.Cross(Vector3.up,frontage[0].outward)))<12)return false;
+                if(drag&&Abs(Vector3.Dot((frontCursor??press.Value)-press.Value,Vector3.Cross(Vector3.up,frontage[0].outward)))<
+                    (tool==(int)Kind.Homes?8:12))return false;
                 StraightFront(Choice(),true);return true;
             }
             if(drag||tiles[first].kind>=Kind.Homes)return false;
@@ -176,7 +177,7 @@ namespace Haven
                 // placement preview can survive a mouse-up in measure mode.
                 int start=anchor>=0?anchor:hover;
                 if(frontage.Count<2){problem="Drag along a road to measure a strip";return;}
-                float depth=16*plan.Depth;
+                float depth=SmallPlots?SmallStreetSize(frontage[0].road).y:16*plan.Depth;
                 if(!frontStudy.Measure(start,frontage,frontage.Count-1,depth)){
                     problem="Try a shorter or shallower strip";return;
                 }

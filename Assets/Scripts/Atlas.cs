@@ -103,7 +103,7 @@ namespace Haven
             }
             y+=413;
             Fill(R(x,y,729,1),Line);
-            Txt(R(x,y+24,401,38),citySelection==UnionCity?"Starting creates a new save branch.":mappedPicker?"Live mode pauses your city. Starting a city replaces it.":"Starting a city replaces your unsaved progress.",14,Muted);
+            Txt(R(x,y+24,401,38),citySelection==UnionCity?(System.IO.File.Exists(StudyPath())?"Separate save   ·   Shift + B for local mesh review":"Starting creates a new save branch."):mappedPicker?"Live mode pauses your city. Starting a city replaces it.":"Starting a city replaces your unsaved progress.",14,Muted);
             if(Button(R(x+399,y+21,92,42),"Cancel"))Close();
             string label=citySelection==UnionCity?"Union Square":citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
             if(PrimaryButton(R(x+504,y+21,225,42),"Start "+label)){

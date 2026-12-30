@@ -16,6 +16,11 @@ namespace Haven
         // Frontage and depth in street coordinates. Stable per location, even
         // when a paused player changes overlays or extends a stroke.
         Vector2Int LotTarget(int id){
+            if(SmallPlots){
+                // Off-street fallback only supports whole address cells.
+                var size=SmallStreetSize(id);
+                return new Vector2Int(RoundToInt(size.x/(float)Size),RoundToInt(size.y/(float)Size));
+            }
             var k=(Kind)tool;
             int d=design[tool],floors=lotSettings[tool].minFloors;
             int v=(int)(Geo.Hash((uint)(id+tool*947))%6);
@@ -75,7 +80,7 @@ namespace Haven
         // or any part of the next site. The final plot absorbs a short remainder.
         bool PackPlot(Tile t,int x,int z,int dx,int dz,int nx,int nz,int span,int depth){
             var size=LotTarget(Index(x,z));
-            if(Painting&&depth==1)size.x=Max(size.x,2);
+            if(!SmallPlots&&Painting&&depth==1)size.x=Max(size.x,2);
             if(Painting&&t.kind==Kind.Homes){
                 // Avoid creating a second row of unsellable rear houses. On
                 // opposing streets leave the rear frontage for the other side.
@@ -85,9 +90,9 @@ namespace Haven
                     if(!RoadSide(col,row))continue;
                     length=n==1?1:(n+1)/2;break;
                 }
-                size.y=Min(length,Max(size.y,Min(3,length)));
+                size.y=SmallPlots?Min(length,size.y):Min(length,Max(size.y,Min(3,length)));
             }
-            if(subdivision.Count>0){
+            if(!SmallPlots&&subdivision.Count>0){
                 var previous=subdivision[^1];
                 int lastWidth=nx==0?previous.Width:previous.Depth;
                 int lastDepth=nx==0?previous.Depth:previous.Width;
@@ -99,7 +104,7 @@ namespace Haven
                     else size.y=2;
                 }
             }
-            if(span==size.x+1&&depth==1&&size.x<4)size.x++;
+            if(!SmallPlots&&span==size.x+1&&depth==1&&size.x<4)size.x++;
             Footprint best=default;
             for(int w=Min(size.x,span);w>=1;w--)
             for(int d=Min(size.y,depth);d>=1;d--){

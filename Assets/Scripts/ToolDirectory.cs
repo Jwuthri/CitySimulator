@@ -101,6 +101,7 @@ namespace Haven
             new("Banks","Mortgage lending and foreclosures","",m=>m.ShowMarket(BanksPage),"loans rates housing"),
             new("Property owners","Landlords, funds and public homes","",m=>m.ShowMarket(OwnersPage),"housing investors"),
             new("Home builders","Developers and building sites","",m=>m.ShowMarket(BuildersPage),"construction housing"),
+            new("Building permits","Approve or refuse new homes","",m=>m.ShowMarket(PlansPage),"planning plans refuse developers construction housing"),
             new("Housing policy","Property taxes, rent limits and grants","",m=>m.ShowMarket(PolicyPage),"rules subsidy"),
             new("Housing maps","Owners, empty homes and condition","",m=>m.ShowMarket(MapsPage),"overlay vacancy")
         };

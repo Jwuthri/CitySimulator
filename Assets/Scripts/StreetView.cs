@@ -522,12 +522,14 @@ namespace Haven
                 if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
                 else if(a.FireRun)Row("Fire "+a.orderId,wallet.civic.order.OnScene?wallet.civic.CrewStage(localTime*60):(a.Returning?"Returning":"En route")+"   ·   Route "+a.routeVersion,Gold);
                 else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
+                else if(a.Special==3)Row("Sweeping",RoundToInt(a.PickupProgress*100)+"% of route",Mint);
                 else if(a.Collecting)Row("Collected",a.FreightCases+" / "+Transit.Payload+(a.Returning?"   ·   Return":"   ·   Next +"+a.FreightArrival),Mint);
                 else Row("Journey", "Through traffic");
                 if(!unloaded)Row("Road",!subjectVisible?"Out of view":sim.CrashMinutes(a.Tile,localTime*60)>0?"Accident ahead":a.TrafficStatus,a.Hold==TrafficHold.None?Mint:Gold);
                 if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);
                 Row("Movement",unloaded?"Unloaded":!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
-                if(a.Freight||a.Collecting)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
+                if(a.Special==3)Row("Crew",a.CollectionDepot>=0?Location(a.CollectionDepot):"Public works");
+                else if(a.Freight||a.Collecting)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
                 else if(a.FireRun)Row("Destination",Location(a.Returning?a.ResponseBase-1:a.callDestination));
                 else Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
                 y+=9;

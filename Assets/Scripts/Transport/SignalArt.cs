@@ -207,11 +207,11 @@ namespace Haven
                 float side=beat<5?-1:1;
                 bool fire=a.Response==ResponseKind.Fire;
                 var right=MappedStreets.Right(a.Forward);
-                var center=a.Position+scale*(Vector3.up*(fire?2.51f:a.Ambulance?2.55f:1.57f)+
-                    a.Forward*(fire?1.68f:a.Ambulance?.95f:-.17f)+right*(side*.49f));
-                var lamp=side<0?red:blue;
+                var center=a.Position+scale*(Vector3.up*(fire?2.21f:a.Ambulance?2.39f:1.57f)+
+                    a.Forward*(fire?1.82f:a.Ambulance?.72f:-.17f)+right*(side*.49f));
+                var lamp=side<0&&!fire&&!a.Ambulance?red:blue;
                 lamp.Add(camera,Matrix4x4.TRS(center,rotation,new Vector3(1.14f,.72f,1)*scale));
-                var grille=a.Position+scale*(Vector3.up*.86f+a.Forward*(a.Heavy?2.74f:2.32f)-right*(side*.32f));
+                var grille=a.Position+scale*(Vector3.up*.86f+a.Forward*(fire||a.Ambulance?2.693f:a.Heavy?2.74f:2.32f)-right*(side*.32f));
                 lamp.Add(camera,Matrix4x4.TRS(grille,rotation,Vector3.one*(scale*.47f)));
             }
         }

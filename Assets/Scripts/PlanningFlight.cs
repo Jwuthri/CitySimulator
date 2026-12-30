@@ -44,6 +44,13 @@ namespace Haven
                 int sites=quote.sites,area=quote.area,total=price,funds=wallet.Money;
                 Check(problem==null&&sites>1&&area>0&&total>0,"row quote");
                 yield return photo("SurveyPlan");
+                Check(SmallPlots&&sites>=6&&frontParcels.TrueForAll(p=>p.FrontMetres<=24),"compact apartment plots");
+                yield return Press(ShelfX+356,ShelfY+134);
+                Debug.Log($"Small plots {sites} vs {quote.sites} large on the same 128 m frontage");
+                Check(!SmallPlots&&quote.sites<sites&&problem==null,"large size toggle");
+                yield return photo("LargePlots");
+                yield return Press(ShelfX+298,ShelfY+134);
+                Check(SmallPlots&&quote.sites==sites&&quote.area==area&&price==total,"restore smaller lots");
                 yield return Press(170,126);
                 Check(view.zoneBuildings&&quote.sites==sites&&quote.area==area&&price==total&&wallet.Money==funds,"opening preview preserves quote");
                 yield return photo("SurveyBuildings");
@@ -57,6 +64,36 @@ namespace Haven
                 Check(!zoneMap&&wallet.Money==funds-total&&ParcelBook.For(tiles).sites.Count==sites,"buy from buildings view");
                 UndoEdit();
                 Check(wallet.Money==funds&&ParcelBook.For(tiles).sites.Count==0,"undo building preview purchase");
+                PickTool(2);view.zoneBuildings=false;design[2]=1;lotSettings[2]=LotRules.Preset(1);
+                rowLots=followRoad=true;anchor=Index(46,59);hover=Index(53,59);
+                Preview();Pose(Index(51,59),45,157);
+                int houses=quote.sites;
+                Debug.Log($"Small plots {houses} houses, {frontArea} m², {unusedStreet} m unused, {frontageStop}");
+                Check(problem==null&&houses>=8&&unusedStreet==0,"small home frontages");
+                Debug.Log($"Small plots parking {quote.usable}/{quote.parking}");
+                Check(quote.usable>=houses,"small home driveways");
+                bool restores=true;
+                foreach(var p in frontParcels){
+                    var saved=JsonUtility.FromJson<CurveParcel>(JsonUtility.ToJson(p));
+                    var restored=Curves.Restore(saved,tiles);
+                    restores&=restored!=null&&restored.SameQuote(p)&&restored.Plan(Choice()).wings.Same(p.Plan(Choice()).wings);
+                }
+                Check(restores,"compact titles and driveways survive serialization");
+                yield return photo("SmallHomes");
+                Commit();
+                Check(Footprint.ValidMap(tiles)&&ParcelBook.For(tiles).sites.Count==houses,"small parcels have distinct addresses");
+                UndoEdit();
+                PickTool(2);rowLots=followRoad=paintLots=false;hover=Index(50,59);Preview();Pose(hover,51,86);
+                Check(problem==null&&frontParcels.Count==1&&frontArea<=16*24,"small single lot");
+                yield return photo("SmallSingle");
+                anchor=Index(50,59);hover=Index(51,60);
+                frontPress=Pos(50,59);frontCursor=frontPress.Value+new Vector3(8,0,12);Preview();
+                Check(problem==null&&frontArea==8*20,"exact narrow home drag");
+                frontPress=frontCursor=null;anchor=Index(46,59);hover=Index(53,59);
+                rowLots=followRoad=false;paintLots=true;Preview();
+                Check(problem==null&&quote.sites==8&&frontArea==128*16,"one cell deep fill");
+                paintLots=false;rowLots=true;Preview();
+                Check(problem==null&&quote.sites==houses,"row and follow match");
                 Debug.Log("Planning finished");yield break;
             }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-residentDetailQA")>=0){

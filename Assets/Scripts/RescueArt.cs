@@ -90,22 +90,14 @@ namespace Haven
                 g.Box(sill+Vector3.up*.52f+along*s*.573f,new Vector3(.077f,1.56f,.225f),C(0xd8cdb9),yaw);
             g.Box(sill+Vector3.up*1.3f,new Vector3(1.22f,.076f,.235f),C(0xd8cdb9),yaw);
             g.Box(sill-Vector3.up*.24f,new Vector3(1.35f,.12f,.49f),C(0xb9aca0),yaw);
-            var chest=top+outwards*.24f+Vector3.up*.36f;
-            int style=StreetActor.Look(c);
-            var coat=TransitModels.Jacket(style);
-            g.Box(chest,new Vector3(.42f,.64f,.3f),coat,yaw);
-            PatientHead(g,chest+Vector3.up*.42f,style,yaw);
-            for(int s=-1;s<=1;s+=2){
-                var shoulder=chest+along*(s*.23f)+Vector3.up*.19f;
-                var hand=shoulder+outwards*.27f+Vector3.up*(s<0?-.47f:.44f)+along*(s<0?0:.22f*Sin(time*4));
-                g.Beam(shoulder,hand,.128f,coat);
-                g.Box(hand,Vector3.one*.13f,TransitModels.Complexion(style),yaw);
-            }
-        }
-
-        static void PatientHead(Geo g,Vector3 head,int style,float yaw){
-            g.Box(head,new Vector3(.252f,.29f,.255f),TransitModels.Complexion(style),yaw);
-            g.Box(head+Vector3.up*.122f,new Vector3(.268f,.103f,.27f),style==7?C(0xc6c6bb):C(0x42302b),yaw);
+            var body=view.streetLibrary.Citizen(StreetActor.Look(c),c.Id);
+            float h=body.material.GetFloat("_Height");
+            var feet=sill+outwards*.218f-Vector3.up*(.425f*h+.217f);
+            var rotation=Quaternion.LookRotation(outwards);
+            rescuePose.Begin(body,4,feet,rotation,0,6);
+            rescuePose.Hand(-1,feet+rotation*new Vector3(-.26f,.51f*h,.29f));
+            rescuePose.Hand(1,feet+rotation*new Vector3(.32f+.16f*Sin(time*4),h*1.077f,.226f));
+            rescuePose.Draw(cam,c.Id);
         }
 
         void LadderRescue(Geo g,FireRescue r,Citizen c,float t,Vector3 stance){
@@ -113,7 +105,6 @@ namespace Haven
             var up=Vector3.up;
             var face=Vector3.Cross(up,along);
             var steel=C(0xd3dee3);var black=C(0x18202a);
-            var navy=C(0x233344);var band=C(0xe3f747,46);
             // Nested fly section extends above the sill before the climb.
             float extend=Phase(t,19,28)*(1-Phase(t,81,89));
             var span=top-foot;
@@ -136,62 +127,49 @@ namespace Haven
             float ascend=Phase(t,28,46),descend=Phase(t,51,73);
             float height=ascend-descend;
             var basePose=Vector3.Lerp(stance,foot-face*.26f,Phase(t,17,23));
-            var climb=Vector3.Lerp(basePose,top-up*.84f-face*.39f,height);
+            float travel=Max(0,span.magnitude-.84f/Max(.3f,ray.y))*height;
+            var climb=basePose+ray*travel;
             var ground=Vector3.Lerp(foot-face*.26f,safe+face*.58f,Phase(t,73,78));
             if(t>73)climb=Vector3.Lerp(ground,stance,Phase(t,81,91));
-            float stride=Sin(height*Max(3,span.magnitude-.8f)*PI/.315f);
-            float yaw=Heading(face);
-            var chest=climb+up*(1.19f-.24f*Sin(PI*Phase(t,76,82)));
-            g.Box(chest,new Vector3(.49f,.64f,.35f),navy,yaw);
-            g.Box(chest-up*.215f,new Vector3(.506f,.077f,.362f),band,yaw);
-            g.Box(chest+up*.1f,new Vector3(.506f,.058f,.362f),band,yaw);
-            g.Cylinder(chest+up*.306f,.149f,.3f,black,10);
-            g.Cylinder(chest+up*.51f,.231f,.048f,C(0xffbd28,32),12);
-            g.Cylinder(chest+up*.555f,.186f,.153f,C(0xffbd28,32),12,.112f);
+            float stride=Sin(travel*PI/.315f);
             float onRungs=Phase(t,26,29)*(1-Phase(t,72,74));
-            for(int s=-1;s<=1;s+=2){
-                var boot=climb+along*(s*.148f)+up*(.094f+.285f*Max(0,stride*s))+face*(.21f*onRungs);
-                var hip=chest-up*.3f+along*(s*.13f);
-                var knee=Vector3.Lerp(hip,boot,.53f)+face*.205f;
-                g.Box(boot,new Vector3(.184f,.177f,.32f),black,yaw);
-                g.Beam(hip,knee,.182f,navy);g.Beam(knee,boot,.165f,navy);
-                g.Beam(Vector3.Lerp(knee,boot,.51f),Vector3.Lerp(knee,boot,.68f),.178f,band);
-                var shoulder=chest+up*.22f+along*(s*.224f);
-                var hand=shoulder+face*(.32f+.22f*onRungs)+up*Lerp(-.35f,.093f-.18f*stride*s,onRungs);
-                var elbow=Vector3.Lerp(shoulder,hand,.46f)-up*.16f+along*(s*.077f);
-                g.Beam(shoulder,elbow,.144f,navy);g.Beam(elbow,hand,.13f,navy);
-                g.Box(hand,Vector3.one*.157f,black,yaw);
+            float sink=.045f+.314f*Sin(PI*Phase(t,76,82));
+            var chest=climb+up*(1.19f-sink);
+            Vector3 Reach(int s){
+                var rest=chest+face*.23f-up*.279f;
+                // Hands alternate in two-rung increments. Keep the lower hand
+                // planted while its partner reaches for the next rung.
+                float step=(travel+1.07f)/.315f;
+                float start=Floor((step-(s+1)*.5f)*.5f)*2+(s+1)*.5f;
+                float rung=start+2*Phase(step-start,.68f,1.87f);
+                var contact=foot+ray*(.28f+.315f*rung);
+                return Vector3.Lerp(rest,contact,onRungs)-along*(s*.246f);
             }
+            Responder(g,true,climb,face,stride,sink,8+sink*39+onRungs*18,Reach(-1),Reach(1),0,onRungs);
             if(t<48)WindowResident(g,r,c,t);
             else{
-                var carry=Vector3.Lerp(top+up*.44f,chest-face*.41f+up*.17f,Phase(t,48,51));
+                var carry=Vector3.Lerp(top+up*.44f,chest-face*.24f+up*.306f,Phase(t,48,51));
                 float lower=Phase(t,76,81);
                 Casualty(g,Vector3.Lerp(carry,safe,lower),along,c,1-lower);
             }
         }
 
         // Origin at the mattress, or on the ground before the litter arrives.
-        static void Casualty(Geo g,Vector3 origin,Vector3 axis,Citizen patient,float overShoulder=0){
-            int style=StreetActor.Look(patient);
-            float yaw=Heading(axis);
-            var side=Vector3.Cross(Vector3.up,axis);
-            var coat=TransitModels.Jacket(style);
-            float h=patient.Age<12?.73f:1;
-            var p=origin+Vector3.up*.156f;
-            var bend=Vector3.down*overShoulder*h;
-            PatientHead(g,p+axis*(.696f*h)+Vector3.up*.027f+bend*.13f,style,yaw);
-            g.Box(p+axis*(.225f*h)+bend*.043f,new Vector3(.403f,.294f,.636f*h),coat,yaw);
+        void Casualty(Geo g,Vector3 origin,Vector3 axis,Citizen patient,float overShoulder=0){
+            var body=view.streetLibrary.Citizen(StreetActor.Look(patient),patient.Id);
+            float size=patient.Age<12?.73f:1;
+            float h=body.material.GetFloat("_Height")*size;
+            var rotation=Quaternion.AngleAxis(180*overShoulder,axis)*Quaternion.LookRotation(Vector3.up,axis);
+            var feet=origin+Vector3.up*(.163f*size)-axis*(h*.51f);
+            rescuePose.Begin(body,3,feet,rotation,0,14*overShoulder,size);
             for(int s=-1;s<=1;s+=2){
-                var arm=p+side*(s*.228f)+axis*.43f*h;
-                var hand=p+side*(s*.249f)-axis*.142f*h+overShoulder*axis*.69f*h+bend*.61f;
-                g.Beam(arm,hand,.124f,coat);
-                g.Box(hand,Vector3.one*.13f,TransitModels.Complexion(style),yaw);
-                var ankle=p+side*(s*.103f)-axis*((.765f-.12f*overShoulder)*h)+bend*.42f;
-                var knee=p+side*(s*.109f)-axis*.393f*h+bend*.06f;
-                g.Beam(p+side*(s*.109f),knee,.181f,C(0x33475a));
-                g.Beam(knee,ankle,.164f,C(0x33475a));
-                g.Box(ankle+Vector3.up*.048f,new Vector3(.167f,.261f,.16f),C(0x212b32),yaw);
+                var hand=Vector3.Lerp(new Vector3(.235f*s,.49f,.12f),
+                    new Vector3(.228f*s,.738f,.399f),overShoulder);
+                rescuePose.Hand(s,feet+rotation*Vector3.Scale(hand,new Vector3(size,h,size)));
+                if(overShoulder>0)rescuePose.Foot(s,feet+rotation*new Vector3(s*.127f,
+                    .163f*overShoulder,.43f*overShoulder)*size);
             }
+            rescuePose.Draw(cam,patient.Id);
         }
     }
 }

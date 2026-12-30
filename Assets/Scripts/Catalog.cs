@@ -40,7 +40,8 @@ namespace Haven
         public static bool Civic(Tile t)=>t.kind>=Kind.Park && t.kind<=Kind.Clinic || Response(t.kind);
         public static bool ServiceSite(Kind k)=>k==Kind.School||k==Kind.Clinic||k==Kind.Power||k==Kind.Water||Response(k);
         public const int PupilsPerTeacher=24;
-        public static bool StaffLimited(Tile t)=>t.kind==Kind.School || t.kind==Kind.Clinic || Response(t.kind);
+        public static bool StaffLimited(Tile t)=>StaffLimited(t.kind);
+        public static bool StaffLimited(Kind k)=>k==Kind.School || k==Kind.Clinic || Response(k);
         public static bool Response(Kind kind)=>kind>=Kind.Waste && kind<=Kind.Fire;
         public static int UnitsPerWorker(Kind kind)=>kind==Kind.Waste?120:kind==Kind.Police?90:75;
         public static bool Landfill(Tile t)=>t.kind==Kind.Waste&&t.design==4;
@@ -68,7 +69,8 @@ namespace Haven
         public static int Posts(Tile t)=>Response(t.kind)?ServiceScale(t,t.design==1?4:t.design==3?12:8):
             t.kind==Kind.Clinic?Rooms(t)*3:
             ServiceSpace(t,t.kind==Kind.Park?2:t.kind==Kind.School?(t.design==4?6:t.design==5?18:10):6);
-        public static int Beds(Tile t)=>Rooms(t)*2;
+        // Hospitals and health campuses have dedicated three-bed wards.
+        public static int Beds(Tile t)=>Rooms(t)*(t.design==2||t.design==5?3:2);
         public static int Ambulances(Tile t)=>1+Rooms(t)/5;
         // Fill day, evening and night in turn so small teams cover peak demand first.
         public static int OnDuty(Tile t,int minute)=> (t.jobs+(minute<480?0:minute<960?2:1))/3;

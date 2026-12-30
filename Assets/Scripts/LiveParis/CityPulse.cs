@@ -13,6 +13,7 @@ namespace Haven
     {
         [Serializable] internal sealed class Row {
             public long at,until;
+            public float direction,period,current,heading,swell;
             public float value,dust,optical,coarse,low,mid,high,direct,diffuse,gust;
             public string text,source;
             public double lat,lon;
@@ -39,7 +40,7 @@ namespace Haven
         readonly ParisHistory history;
         readonly LiveLocation city;
         readonly string seed;
-        readonly Texture2D texture,relief;
+        readonly Texture2D texture,relief,heat;
         Sheet roads,pastRoads,lastRoads;
         long roadStamp;
         internal bool district;
@@ -53,6 +54,9 @@ namespace Haven
         Process worker;
         double refresh,read,districtCheck;
         bool waiting;
+        Sheet sea,beaches;
+        internal Row waves;
+        internal Vector4 waveState;
         Sheet sunlight,atmosphere,level,agenda,live,recorded;
         long replayStamp;
         internal Sheet service;
@@ -73,6 +77,11 @@ namespace Haven
                 relief=new Texture2D(256,256,TextureFormat.R16,false,true){wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
                 relief.LoadRawTextureData(atlas.life.dem);relief.Apply(false,true);
                 Shader.SetGlobalTexture("_LiveRelief",relief);
+                if(atlas.life.thermal!=null){
+                    heat=new Texture2D(256,256,TextureFormat.R8,false,true){wrapMode=TextureWrapMode.Clamp};
+                    heat.LoadRawTextureData(atlas.life.thermal);heat.Apply(false,true);
+                    Shader.SetGlobalTexture("_LiveHeat",heat);
+                }
             }
             texture=new Texture2D(128,128,TextureFormat.R8,false,true){
                 name="VIIRS · neighbourhood light",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
@@ -86,6 +95,8 @@ namespace Haven
                 return !File.Exists(path)||(DateTime.UtcNow-File.GetLastWriteTimeUtc(path)).TotalDays>=days;
             }
             int id=city.id;
+            if(Due($"Access{id}.bin",30)||Due($"Fronts{id}.bin",30)||Due($"Locale{id}.bin",30)
+               ||Due($"Climate{id}.bin",90)||Due($"Runways{id}.bin",90))return true;
             return atlas?.life?.legacy==true||Due($"StreetLocal{id}.bin",id==7?14:30)||Due($"Almanac{id}.bin",90)
                 ||id==9&&Due("TokyoWards.bin",90)||Due($"Life{id}.bin",30)||Due($"Season{id}.bin",28)||Due($"Relief{id}.bin",365)
                 ||id==9&&Due("Chiyoda.bin",90)
@@ -138,7 +149,8 @@ namespace Haven
             if(now>=read||waiting&&!loading){
                 read=now+2;
                 Load("atmosphere",ref atmosphere);Load("level",ref level);
-                if(city.id==10)Load("roadstate",ref roads);
+                if(city.id==10){Load("roadstate",ref roads);Load("beaches",ref beaches);}
+                if(city.id is 6 or 7 or 9 or 10 or 11)Load("swell",ref sea);
                 Load("sunlight",ref sunlight);Load("agenda",ref agenda);Load("service",ref live);
             }
             waiting=loading;
@@ -175,6 +187,20 @@ namespace Haven
             stage=water==null?0:.32f*(float)Math.Tanh((water.value-(city.Paris?1.2f:0))*(city.id==8?.35f:city.id==10?2:.9f));
             Shader.SetGlobalVector("_LiveConditions",new Vector4(haze,dust,stage,texture!=null?1:0));
             var w=weather.current;
+            waves=sea?.Sample(clock,5400);
+            float theta=(waves?.direction??w?.direction??0)*Deg2Rad;
+            float flow=(waves?.heading??0)*Deg2Rad;
+            float drift=waves?.current??0;
+            float height=waves==null?.035f+wind.magnitude*.012f:Clamp(waves.value,.04f,5);
+            waveState=new Vector4(-Sin(theta),-Cos(theta),height,waves?.period??3.2f);
+            Shader.SetGlobalVector("_LiveWave",waveState);
+            Shader.SetGlobalVector("_LiveCurrent",new Vector4(Sin(flow)*drift,Cos(flow)*drift,waves?.swell??0,(float)(clock%86400)));
+            if(atlas?.life!=null){
+                atlas.life.warm=InverseLerp(21,34,w?.temperature??0)*Clamp01((solar?.direct??250)/490);
+                Shader.SetGlobalFloat("_LiveWarm",heat==null?0:atlas.life.warm);
+            }
+            data.runwaySurvey=atlas?.life;
+            data.runwayWind=wind;
             raining=w!=null && w.rain>0 && w.snow==0 && w.wind<50;
             exposure=w==null?0:Clamp01(w.rain*.8f+w.snow*.23f+Max(0,w.wind-25)*.009f);
             roadFactor=w==null?1:Clamp(1-.14f*w.rain-.15f*w.snow-.07f*weather.wet-.2f*w.mist-.12f*Clamp01((3-w.visibility)/3),.55f,1);
@@ -191,6 +217,11 @@ namespace Haven
                 activity.Add((q.point,q.value*gain));
             }
         }
+        internal Row Beach(string name,double clock){
+            if(beaches!=null)foreach(var r in beaches.rows)
+                if(r.text==name&&r.at<=clock&&clock-r.at<10800)return r;
+            return null;
+        }
         internal float Demand(Vector3 p){
             float v=0;
             foreach(var e in activity){
@@ -204,6 +235,11 @@ namespace Haven
             street.Dispose();
             Shader.SetGlobalVector("_LiveClouds",Vector4.zero);
             Shader.SetGlobalVector("_LiveDrift",Vector4.zero);
+            Shader.SetGlobalVector("_LiveWave",Vector4.zero);
+            Shader.SetGlobalVector("_LiveCurrent",Vector4.zero);
+            Shader.SetGlobalTexture("_LiveHeat",Texture2D.blackTexture);
+            Shader.SetGlobalFloat("_LiveWarm",0);
+            if(heat!=null)UnityEngine.Object.Destroy(heat);
             Shader.SetGlobalFloat("_ReliefScale",0);
             Shader.SetGlobalTexture("_LiveRelief",Texture2D.blackTexture);
             if(relief!=null)UnityEngine.Object.Destroy(relief);

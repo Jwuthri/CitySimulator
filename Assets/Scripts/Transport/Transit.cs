@@ -14,9 +14,12 @@ namespace Haven
 {
     public sealed partial class CitySim
     {
-        internal void ScanStreets(StreetCandidatesJob job){
+        internal void ScanStreets(StreetCandidatesJob job,NativeList<int2> candidates,int limit){
             job.people=residents;
-            job.Run();
+            using var found=new NativeStream((job.words+StreetCandidatesJob.Batch-1)/StreetCandidatesJob.Batch,Allocator.TempJob);
+            job.found=found.AsWriter();
+            var scan=job.Schedule(found.ForEachCount,1);
+            new StreetBandsJob{found=found.AsReader(),candidates=candidates,limit=limit}.Schedule(scan).Complete();
         }
 
         // Reservation can change the length of a commute. Index only the
@@ -86,14 +89,15 @@ namespace Haven
     // crossing back into managed code. Preserve the original population
     // order for ties and leave garage choreography to the parking model.
     [BurstCompile(CompileSynchronously=true)]
-    internal struct StreetCandidatesJob : IJob
+    internal struct StreetCandidatesJob : IJobParallelFor
     {
+        internal const int Batch=128;
         [ReadOnly] public NativeArray<Citizen> people;
         [ReadOnly] public NativeArray<Ticket> tickets;
         [ReadOnly] public NativeArray<RunInfo> services;
         [ReadOnly] public NativeArray<TimetableEntry> calls;
         [ReadOnly] public NativeArray<ulong> masks;
-        public NativeList<int2> candidates;
+        [WriteOnly] public NativeStream.Writer found;
         public int first,words;
         public float hour;
         public float2 focus;
@@ -102,12 +106,12 @@ namespace Haven
 
         public static int Band(float dx,float dz)=>math.min(47,(int)(math.sqrt(dx*dx+dz*dz)/28));
 
-        public void Execute(){
-            candidates.Clear();
+        public void Execute(int batch){
+            found.BeginForEachIndex(batch);
             float minute=hour*60;
             // Ascending words and low bits preserve the original population
             // order even when workers completed in a different order.
-            for(int word=0;word<words;word++)
+            for(int word=batch*Batch,limit=math.min(words,word+Batch);word<limit;word++)
             for(ulong bits=masks[first+word];bits!=0;bits&=bits-1){
                 int index=word*64+math.tzcnt(bits);
                 var c=people[index];
@@ -139,8 +143,37 @@ namespace Haven
                 }
                 int band=Band(dx,dz);
                 if(parking&&!outing.Valid&&c.Travel==TravelMode.Car)band=~band;
-                candidates.Add(new int2(index,band));
+                found.Write(new int2(index,band));
             }
+            found.EndForEachIndex();
+        }
+    }
+
+    // Join the batches in population order. The pool holds a limited number
+    // of trips, so drop those beyond the band where the nearest ones fill it.
+    // Garage choreography can move a driver to another band. Keep them all.
+    [BurstCompile(CompileSynchronously=true)]
+    internal struct StreetBandsJob : IJob
+    {
+        internal const int Bands=48;
+        public NativeStream.Reader found;
+        public NativeList<int2> candidates;
+        public int limit;
+        public void Execute(){
+            candidates.Clear();
+            var totals=new NativeArray<int>(Bands,Allocator.Temp);
+            for(int batch=0;batch<found.ForEachCount;batch++)
+                for(int left=found.BeginForEachIndex(batch);left>0;left--){
+                    var entry=found.Read<int2>();
+                    if(entry.y>=0)totals[entry.y]++;
+                }
+            int last=0;
+            for(int sum=totals[0];sum<limit&&last<Bands-1;)sum+=totals[++last];
+            for(int batch=0;batch<found.ForEachCount;batch++)
+                for(int left=found.BeginForEachIndex(batch);left>0;left--){
+                    var entry=found.Read<int2>();
+                    if(entry.y<=last)candidates.Add(entry);
+                }
         }
     }
 
@@ -528,7 +561,7 @@ namespace Haven
             }
         }
 
-        readonly List<int>[] bands=new List<int>[48];
+        readonly List<int>[] bands=new List<int>[StreetBandsJob.Bands];
         NativeArray<ulong> periodMasks;
         int periodWords;
         NativeList<int2> candidates=new NativeList<int2>(Allocator.Persistent);
@@ -595,7 +628,7 @@ namespace Haven
 
         // Cheap broad phase, then a bounded number of real route searches.
         // The nearest candidates retain their cached geometry from the last pass.
-        void Nearby(Vector3 target)
+        void Nearby(Vector3 target,bool everyone=false)
         {
             center=target;scannedHour=hour;nextScan=Time.unscaledTime+.38f;lastCutaway=Cutaway;
             foreach(var group in bands)group.Clear();
@@ -604,9 +637,8 @@ namespace Haven
             else passengers.ScanStreets(new StreetCandidatesJob{
                 hour=hour,focus=new float2(target.x,target.z),parking=Parking.lots.Count!=0,
                 local=LocalTraffic,cutaway=Cutaway,regionActive=RealRegion.Active,
-                masks=periodMasks,first=period*periodWords,words=periodWords,
-                candidates=candidates
-            });
+                masks=periodMasks,first=period*periodWords,words=periodWords
+            },candidates,everyone?int.MaxValue:budget);
             sim.AddGuestCandidates(candidates,hour,target,passengers);
             foreach(var entry in candidates){
                 int index=entry.x,band=entry.y;
@@ -723,7 +755,7 @@ namespace Haven
             if(chosen.Id>0)return true;
             // At regional zoom the pool may contain just one travel mode.
             // On an explicit tour request, also search today's trips by mode.
-            Nearby(focus);
+            Nearby(focus,true);
             int tries=0;
             foreach(var group in bands)
                 foreach(var index in group){
@@ -772,6 +804,7 @@ namespace Haven
             arrivalCount=0;
         }
 
+        readonly Vector4[][] emergencyMotion={new Vector4[DrawCapacity+1],new Vector4[DrawCapacity+1]};
         readonly Vector4[][] actorStates=new Vector4[16][];
         readonly Vector4[][] extraMotion=new Vector4[TransitModels.Count-TransitModels.Riders][];
         void Extra(int slot,Matrix4x4 transform,Vector4 state){
@@ -879,7 +912,13 @@ namespace Haven
             m.m03=pos.x;m.m13=pos.y;m.m23=pos.z;
             int cycle=walk && a.Phase!=RidePhase.Waiting && !a.AtEntrance && a.Hold==TrafficHold.None?(int)(gait*6)%48:-1;
             Vector4 motion=walk?StreetModels.Stride(cycle):Vector4.zero;
-            if(!walk && (!a.Ambulance||fleet>=0) && a.Kind==StreetKind.Driver)
+            if(model==TransitModels.Fire||model==TransitModels.Ambulance){
+                int chassis=model==TransitModels.Fire?6:7;
+                motion=CarMotion.State(chassis,a.RouteMeter,a.Braking,a.Steering);
+                emergencyMotion[chassis-6][counts[model]]=motion;
+                if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,chassis);
+            }
+            else if(!walk && a.Kind==StreetKind.Driver)
             {
                 motion=fleet>=0?ImportedFleet.WheelState(fleet,a.RouteMeter,a.Braking,a.Steering):CarMotion.State(a.Model,a.RouteMeter,a.Braking,a.Steering);
                 if(lampsOn && sq<96*96 && a.Bay==0)CollectBeam(m,a.Model);
@@ -952,6 +991,10 @@ namespace Haven
                     _=>0
                 };
                 motion=new Vector4(Sin(phase*1.32f)*turn,gesture,bow*(.7f+.3f*Sin(phase*2.4f)),-3);
+                if(detailSq<42*42){
+                    motion=a.Activity==StreetActivity.Coffee?GripPose(Drink(Sip(a.Id))+Vector3.up*.06f,false):
+                        Interaction(a,CitySecond,motion);
+                }
                 // Send the pose through the instanced rig on the CPU fallback too.
                 if(!platform)model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
             }
@@ -1039,7 +1082,7 @@ namespace Haven
             }
             if(a.Outing&&a.Activity==StreetActivity.None&&walk&&!a.Shopping&&!a.GardenStop&&!a.Bicycle&&a.Style!=6&&a.Id>0&&HashDog(a.Id))
                 a.Activity=StreetActivity.WalkingDog;
-            if(walk||a.Collecting)StreetProps(a,m,cycle,sq);
+            if(walk||a.Collecting||a.Special==3)StreetProps(a,m,cycle,sq);
             Street.Add(a);
             if(LocalTraffic&&a.Urgent)lights.Beacon(a);
             if(LocalTraffic&&(a.Braking||a.Indicator!=0&&sq<104*104)&&a.Kind==StreetKind.Driver)lights.Brake(a);
@@ -1175,6 +1218,11 @@ namespace Haven
 
         void Flush(RenderParams draw,int i)
         {
+            // The second draw carries the light bar, pump and roof hardware.
+            if(i==TransitModels.Fire||i==TransitModels.Ambulance){
+                bool fire=i==TransitModels.Fire;
+                streetLibrary.Emergency(draw,fire,instances[i],counts[i],emergencyMotion[fire?0:1]);
+            }
             if(i>=TransitModels.Fleet)
                 streetLibrary.FleetBatch(draw,i-TransitModels.Fleet,instances[i],counts[i],extraMotion[i-TransitModels.Riders]);
             else if(i>=TransitModels.Riders){

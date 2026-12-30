@@ -153,7 +153,7 @@ namespace Haven
                             float sy=kind==4?ground-.91f:h-1.92f;
                             float size=kind==4?.82f:1.9f;
                             Box(.01f,sy,len-.02f,size,.65f,.65f,kind==4?dark:trim);
-                            UnionLetters(g,sign,P(len*.09f,sy+.12f,.68f),dir,outwards,len*.82f,size-.22f,kind==4?Trim:C(0x342f2d));
+                            Letters(g,sign,P(len*.09f,sy+.12f,.68f),dir,outwards,len*.82f,size-.22f,kind==4?Trim:C(0x342f2d));
                         }
                     }
                 }
@@ -252,11 +252,11 @@ namespace Haven
                 case '6':return "EGGUHHE";case '7':return "V124888";
                 case '8':return "EHHEHHE";
                 case '9':return "EHHF11E";case '&':return "CIA4LID";
-                case '.':return "0000066";case '\'':return "4420000";default:return "0000000";
+                case '.':return "0000066";case '-':return "000E000";case '·':return "0004000";case '\'':return "4420000";default:return "0000000";
             }
         }
 
-        static void UnionLetters(Geo g,string text,Vector3 origin,Vector3 along,Vector3 front,float width,float height,Color32 color)
+        internal static void Letters(Geo g,string text,Vector3 origin,Vector3 along,Vector3 front,float width,float height,Color32 color)
         {
             float cell=Min(width/(text.Length*6-1),height/7);
             float left=(width-cell*(text.Length*6-1))*.5f;
@@ -326,7 +326,7 @@ namespace Haven
                     (Vector3.Dot(front, -UnionEast)>.8f || Vector3.Dot(front,UnionNorthDir)>.8f)){
                     float sw=Min(len*.8f,17);
                     Vector3 at=P((len-sw)*.5f,Min(h-1.2f,5.4f),.06f);
-                    UnionLetters(g,"NEIMAN MARCUS",at,dir,front,sw,.92f,C(0xe6d7b9));
+                    Letters(g,"NEIMAN MARCUS",at,dir,front,sw,.92f,C(0xe6d7b9));
                 }
             }
             g.SurveyCap(f,h,C(0x827a6d),false);

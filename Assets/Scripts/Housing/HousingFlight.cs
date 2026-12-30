@@ -30,7 +30,7 @@ namespace Haven
             IEnumerator Page(int page,string name){
                 yield return Press(W-373+22+152,100+74-60+17);
                 Check(marketMenu,"page menu before "+name);
-                yield return Press(W-373+22+150,100+74+page*54+25);
+                yield return Press(W-373+22+150,100+74+page*PageRow+23);
                 Check(MarketPage==page&&!marketMenu,"open "+name);
                 yield return null;yield return null;
             }
@@ -127,6 +127,50 @@ namespace Haven
                     localTime=clock=11.2f;Close();
                 }
             }
+            // Three plans for open land, answered with real clicks.
+            IEnumerator Permits(){
+                var plots=new System.Collections.Generic.List<int>();
+                var plan=new Tile{kind=Kind.Homes,design=2,income=2,level=1};
+                plan.build=Catalog.Duration(plan)+1;
+                for(int i=0;i<tiles.Length&&plots.Count<3;i++)
+                    if(tiles[i].kind==Kind.Empty&&tiles[i].land==Land.Plain&&tiles[i].lotParent==0&&!tiles[i].submergedRoad&&
+                        sim.SurveyPermit(plan,Footprint.At(i,plan),out _,out _)!=Permit.Road)plots.Add(i);
+                Check(plots.Count==3,"open land for new homes");
+                foreach(int lot in plots){plan.land=tiles[lot].land;tiles[lot]=plan;}
+                sim.Refresh();view.Changed();yield return Live(1);
+                foreach(int lot in plots)Check(sim.Book.PlanAt(-1L-lot)>=0,"plans filed for lot "+lot);
+                Check(WaitingPlans()>=3,"plans waiting");
+                long Address(int k)=>-1L-plots[k];
+                Open(Panel.Housing);ShowMarket(0);
+                yield return Press(W-373+22+152,131);noticeEnd=0;yield return photo("HousingPermitMenu");yield return Press(W-373+22+152,131);
+                yield return Page(PlansPage,"permits");noticeEnd=0;yield return photo("HousingPermits");
+                yield return Press(W-351+100,174+70+68+30+20);
+                Check(marketPage==PlanPage,"open the first plan");
+                // Demand terms, approve them, and read the plan back.
+                long first=marketFlat;
+                for(int n=0;n<30;n++)yield return null;
+                yield return Press(W-351+291,174+30+30+70+96+8+25+33+14);
+                Check(planLevy==HousingBook.LevyStep,"ask for a payment");
+                noticeEnd=0;yield return photo("HousingPlan");
+                float buttons=174+30+30+70+96+8+25+66+24+32+30+19;
+                yield return Press(W-351+74,buttons);
+                var asked=sim.Book.projects[sim.Book.PlanAt(first)];
+                Check(asked.plan==PlanState.Approved&&asked.levy==HousingBook.LevyStep,"approve with terms");
+                yield return photo("HousingPlanApproved");
+                long second=0;for(int k=0;k<3;k++)if(Address(k)!=first)second=Address(k);
+                MarketBack();OpenPlan(second);yield return null;
+                yield return Press(W-351+231,buttons);
+                Check(sim.Book.projects[sim.Book.PlanAt(second)].plan==PlanState.Refused,"refuse a plan");
+                long fees=wallet.housingFlows.permits;
+                yield return photo("HousingPlanRefused");
+                yield return Live(1);
+                int cleared=(int)(-1-second),started=(int)(-1-first);
+                Check(tiles[cleared].level==0&&sim.WaitingOn(cleared,out _)!=Permit.Ready,"the refused plot is open land");
+                Check(sim.Book.PlanAt(first)<0&&tiles[started].build>0&&tiles[started].build<=Catalog.Duration(tiles[started]),"work starts after approval");
+                Check(wallet.housingFlows.permits>fees,"the builder pays the city");
+                Check(Issue(Permit.Review,0,cleared).StartsWith("Plans rejected"),"the plot says why it is empty");
+                Close();
+            }
             cycle=false;clock=11.2f;localTime=11.2f;
             yield return Live(100);
             Check(wallet.HousingPoints?.Length>=3&&wallet.ParisPurchases>0,"a market after 100 days in "+city);
@@ -146,6 +190,7 @@ namespace Haven
             tilt=goalTilt=20;angle=goalAngle=view.LotFacing(repaired,tiles[repaired])-22;distance=goalDistance=48;
             PlaceCamera();view.Rebuild(true);noticeEnd=0;hideUI=true;
             yield return photo("HousingScaffold");hideUI=false;
+            yield return Permits();
             // A failed developer adds 45 days to a site. The save must still open.
             var site=tiles[repaired];tiles[repaired].build=61;
             var path=System.IO.Path.Combine(Application.temporaryCachePath,"housing-delay.tide");

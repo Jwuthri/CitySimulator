@@ -190,7 +190,24 @@ namespace Haven {
                 undoStreet=null;ReviewQuote();
             };
         }
+        // A row can contain different uses, market bands and floor rules.
+        // The row template only describes land that has no individual plan yet.
+        Tile RefitTitle(CurveParcel p,int i){
+            var t=reviewTiles[i];t.parcel=default;
+            return p.Measure(p.Plan(t));
+        }
+        string BoundaryIssue(CurveParcel p,Tile t){
+            if(!t.wings.Valid()||!t.rules.Allows(t.wings)||!p.FitsPlan(t.wings))return "Building no longer fits";
+            if(crossing!=null&&crossing.Overlaps(p))return "Keep the passage clear";
+            var issue=PolicyIssue(p.address,p,t,p.street,p.fit.yaw);
+            if(issue!=null)return issue;
+            var lot=new ParkingLot(p.address,t,p.street,p.fit.yaw,p);
+            if(lot.fromStreet==null)return "Keep a walk to the entrance";
+            return lot.usable<t.district.bays?"Keep the required parking bays":null;
+        }
+        string seamReason;
         bool MoveSeam(int metres){
+            seamReason=null;
             int i=rowIndex;if(gridReview||i+1>=reviewSites.Count||pinnedLots.Contains(RowId(i))||pinnedLots.Contains(RowId(i+1)))return false;
             var a=reviewSites[i];var b=reviewSites[i+1];
             if(reviewTiles[i].blockForm!=0||reviewTiles[i+1].blockForm!=0)return false;
@@ -216,17 +233,19 @@ namespace Haven {
             }
             if(!Legal(left,a.address)||!Legal(right,b.address)||left.Overlaps(right))return false;
             ChildSite Model(CurveParcel p,int j){
-                var t=p.DistrictModel(tiles,rowBase);t.style=reviewTiles[j].style;
+                var t=RefitTitle(p,j);
                 return new ChildSite{shape=p,plan=t};
             }
             var l=Model(left,i);var r=Model(right,i+1);
             for(int j=i;j<=i+1;j++){
                 if(!drawnSites.Contains(RowId(j)))continue;
-                var old=reviewTiles[j];var generated=reviewSites[j].DistrictModel(tiles,rowBase);
-                if(old.wings.site.Units>0||!SurfacesOnly(old,generated))return false;
+                var old=reviewTiles[j];var generated=RefitTitle(reviewSites[j],j);
+                if(old.wings.site.Units>0||!SurfacesOnly(old,generated)){seamReason="Keep painted buildings and parking intact";return false;}
                 TransferGround(old,ref l,ref r,RowId(j));
-                if(splitLoss>0){Notify($"{splitLoss} surface marks would be lost. Boundary unchanged.");return false;}
+                if(splitLoss>0){seamReason=$"{splitLoss} surface marks would be lost. Boundary unchanged.";return false;}
             }
+            seamReason=BoundaryIssue(left,l.plan)??BoundaryIssue(right,r.plan);
+            if(seamReason!=null)return false;
             RememberStreet();
             reviewSites[i]=left;reviewSites[i+1]=right;reviewTiles[i]=l.plan;reviewTiles[i+1]=r.plan;
             ReviewQuote();return true;
@@ -380,7 +399,7 @@ namespace Haven {
             if(!gridReview&&!seamUnlocked){if(PlannerButton(R(x,y+98,298,32),"Unlock fixed widths"))seamUnlocked=true;}
             else if(!gridReview){
             int move=Pair(0,98,"Seam −1 m")?-1:Pair(1,98,"Seam +1 m")?1:0;
-            if(move!=0&&!MoveSeam(move))Notify("Select adjoining lots with a movable boundary");
+            if(move!=0&&!MoveSeam(move))Notify(seamReason??"Select adjoining lots with a movable boundary");
             }else Txt(R(x,y+98,298,32),"Grid lots · fixed shared edges",13,SecondaryInk);
             if(Pair(0,138,"Paint site")){PaintAddress();return;}
             if(Pair(1,138,"Skip")&&n>1){SkipLot();return;}
@@ -442,7 +461,7 @@ namespace Haven {
                         }
                     }
                     if(tile.kind==Kind.Homes&&reviewSites[rowIndex].RectangleShape&&reviewSites[rowIndex].FrontMetres<=16){
-                        if(Pair(1,259,"Share title")&&!ShareTerrace())Notify("Unlock two narrow unpainted fronts with no private parking");
+                        if(Pair(1,259,"Share title")&&!ShareTerrace())Notify("Use matching home plans and finishes without parking");
                     }else if(Pair(1,259,"Copy ground"))CopyGround(false);
                 }else if(tile.blockForm==4)Txt(R(x,y+258,298,30),"2 doors · 1 sale · Rebuild together",14,Gold,true);
                 else if(Pair(0,259,"Copy ground"))CopyGround(false);

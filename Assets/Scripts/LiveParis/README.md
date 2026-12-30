@@ -8,6 +8,41 @@ All seven maps use the same spectator clock, weather, ADS-B, walking, timetable,
 
 Open the weather card to inspect the atmospheric model, water level, estimated residents per km², relative night brightness and road speed multiplier. The last three values refer to the camera location or citywide weather. Click a notice to cycle through notices. Hover for details. The chevrons page through arrivals and events. Select a geolocated report or event to visit it. Mint transit labels on the regional map indicate operator reports. Gold rings mark active venues and events starting within an hour.
 
+### Street detail
+
+Open **Weather → Streets → Street life → Street detail**. **Shop** visits a business, **Parking** visits a mapped bay or curb, and **Local** cycles through the city's own survey. Turn on pins and zoom in to see business names. **Indoor routes** visits a mapped link and opens a north-up plan. Pan the city to move the plan, use **− / +** to change floors and select **Close floor plan** to return. White dots show simulated movement on individual segments. Some buildings have only a single mapped floor or no indoor survey.
+
+The ten layers below apply to the selected city within the existing 8.192 km square. Aircraft use a wider region. See the [source notice](../../StreamingAssets/Regions/NOTICE.txt) for credits and licence links.
+
+| Layer | Download and use | Limits |
+| --- | --- | --- |
+| 1. Businesses | [Overture Places](https://docs.overturemaps.org/guides/places/) via STAC, anonymous S3 Parquet range reads and OpenStreetMap (OSM) named shops. The importer filters categories, skips closure flags and requires Overture confidence ≥ 0.62. The player matches walls within 16 m and prefers OSM records in the same 5 m cell. | Labels, panels, lit windows and estimated demand. Only recognized OSM weekly hours use the local half-hour clock. Other hours use category defaults. Matching can pick a neighbouring unit. |
+| 2. Access | [OSM](https://www.openstreetmap.org/copyright) Overpass JSON for doors, main and service entrances, garages, lifts and kerbs. Doors match nearby ground-level walls. | Simulated arrivals and departures, no person tracking. Private access tags are excluded. |
+| 3. Roofs | OSM shape, pitch, bearing, material, solar, chimney and roof window tags are matched against building polygons. | Simple geometry approximates roof forms. Complex buildings keep safer caps and custom landmark meshes take precedence. Unmapped equipment is unknown. |
+| 4. Sidewalks | Mapped footways and widths, stair treads and ramp tags guide paving and nearby walkers. New York adds surveyed polygons. | Missing widths default to 1.85 m. Steps and ramps are visual cues. No accessible-routing guarantee. |
+| 5. Indoor routes | OSM corridors, underground paths, stairs, conveyors and Tokyo station maps feed the floor viewer. | Segment animation estimates movement. Floor outlines do not carry walkers. Links without a level use ground or B1 for tunnels. |
+| 6. Parking | OSM spaces, accessible bays and side-specific parallel, diagonal and perpendicular curb tags replace nearby generic parking. | Vehicle occupancy is seeded by time of day. Nearby restrictions and sweeping windows suppress parked cars. |
+| 7. Land cover | [ESA WorldCover 2021](https://worldcover2021.esa.int/) via Planetary Computer, 10 m classes sampled every 16 m. Shrubs, grass and wetland patches use these classes. | A dated land classification independent of the existing seasonal greenness feed. |
+| 8. Surface heat | [USGS Landsat Collection 2](https://www.usgs.gov/landsat-missions/landsat-collection-2-surface-temperature) via Planetary Computer. Select a clear April–October scene, mask poor QA pixels, fill holes from neighbours and smooth the difference from the city median on a 32 m grid. | A historical spatial pattern in °C, distinct from current air temperature. Warm sunny weather increases shimmer and the probability of pedestrians near shade. |
+| 9. Water | [Open-Meteo Marine](https://open-meteo.com/en/docs/marine-weather-api) hourly model JSON at one open-water point near SF, NYC, Tokyo, Barcelona and Dubai. Waves, swell, period and current affect shading. Paris and London use wind. Seine boats use sheltered wave motion. | Samples expire after 90 minutes. The model supplies a rolling week for replay. Offshore conditions are illustrative inside harbours. The free hosted service is for non-commercial use. |
+| 10. Runways | [OurAirports](https://ourairports.com/data/) CSV supplies open runway endpoints and elevations within about 95 km. The aerial view adds strips and lights. The game compares heading, lateral distance, height, climb and local wind. | A likely runway is inferred. Only the short extrapolation of a low ADS-B track is blended toward the centreline and climb or descent profile. The 30 s freeze still applies. No ATC clearance, fabricated flight or taxi route. |
+
+#### City-specific detail
+
+These are input record counts in the shipped snapshot. Some points have no matching building. A single site may span many records. Scene dates are the original Landsat acquisitions.
+
+| City | Overture records | Thermal scene | Local source and effect |
+| --- | ---: | --- | --- |
+| Paris | 55,042 | 2025-04-07 | [Ville de Paris lighting](https://opendata.paris.fr/explore/dataset/eclairage-public/) CSV, 73,424 points. Pole height, lamp colour, output and lighting regime inform night fixtures. |
+| San Francisco | 13,585 | 2026-10-13 | [Public Works Street Tree List](https://data.sfgov.org/d/tkzw-k3nq) CSV, 69,759 points. Species family and trunk diameter inform canopy shape and size. |
+| New York | 48,355 | 2026-05-12 | [NYC planimetric sidewalks](https://data.cityofnewyork.us/d/52n9-sdep) JSON, 4,177 clipped and triangulated polygons including holes. |
+| London | 34,992 | 2026-07-29 | [GLA Cultural Infrastructure Map](https://data.london.gov.uk/dataset/cultural-infrastructure-data-2025-and-2026-2rj5o) 2026 workbook, 557 destinations. Evening attractions receive later visitor estimates. |
+| Tokyo | 74,775 | 2025-04-27 | [MLIT indoor maps via shiwaku](https://github.com/shiwaku/mlit-tokyo-indoor-3dmap-on-maplibre) GeoJSON, 8,145 link and B1 perimeter segments around Tokyo Station. |
+| Barcelona | 27,407 | 2026-09-03 | [Generalitat beach reports](https://analisi.transparenciacatalunya.cat/d/4baz-cjv2) JSON, 10 sites. Local displays flag, sea state and jellyfish only for reports within three hours of the displayed time. Coverage is seasonal. |
+| Dubai | 4,472 | 2026-10-10 | [Dubai Land Department via DataDubai](https://github.com/datadubai/dubai-real-estate-dld) CSV, 21 geolocated projects. Local shows published completion. Active projects also appear on the works tour. |
+
+The public GIS downloads require internet access and no user key. Planetary Computer issues temporary read tokens automatically. The Mac helper includes PyArrow, Rasterio and projection libraries. London, Tokyo and WorldCover check specific editions, so checking for updates cannot discover a new publication URL. Overture, MLIT and DLD coverage depends on their publishers and mirrors. Inspect [distribution terms](https://docs.overturemaps.org/attribution/) before shipping a public or commercial edition.
+
 ### Street life
 
 Choose **Weather → Streets → Street life** in 3D. **Café**, **Station** and **School** move the camera through surveyed locations. Look close to the ground. Try a dry noon for outdoor tables or a weekday morning for school traffic. Closed terraces can be empty. The displayed counts describe the central survey unless marked nearby. Nearby totals count objects sent to the renderer, including those behind buildings.
@@ -23,7 +58,7 @@ The player reads compact local files first. A bundled background helper requests
 | Deliveries | Open shops, restaurants, takeaway and delivery tags raise the local likelihood of scooters with boxes and delivery vehicles. Parcel vans pause and follow connected roads near pickup points. Packages, stops and assignments are simulated. |
 | Passengers | The active local timetable supplies recent non-bus arrivals. Groups emerge near mapped entrances or station points, then walk toward and along a nearby sidewalk. Where a mapped exit is inside a solid building, the renderer searches up to 18 m for a visible outdoor position. Local demand scales the group. Airport, intercity and street bus crowds have no separate arrival model. |
 | Signs | Lane arrows, bus strips, destination and height-limit labels use matched road tags. Turn options are grouped by road. Missing destinations fall back to a tunnel label where mapped. Close 3D labels follow the pins toggle. Curb prohibitions conservatively exclude parking along the matched span. |
-| Cleaning | Mapped recycling and waste sites add containers. Morning refuse runs near sites and businesses are estimated on rotating days. Outside San Francisco, sweepers follow estimated early-morning routes. No live sanitation vehicle feed is involved. |
+| Cleaning | Mapped recycling and waste sites add containers. Morning refuse runs near sites and businesses are estimated on rotating days. Outside San Francisco, sweepers follow simulated cleaning routes on measured street segments at the displayed local time. No live sanitation vehicle feed is involved. |
 | Light and clouds | [Open-Meteo](https://open-meteo.com/en/docs) hourly low, middle and high cloud cover, direct and diffuse radiation and 10 m gusts drive cloud layers, sunlight and wind. The helper checks hourly and asks for seven previous days plus two forecast days. Samples expire after 90 minutes. In gaps the game retains its usual airport weather or neutral fallback. These are model estimates. The [free hosted API](https://open-meteo.com/en/terms) is for non-commercial use. |
 | Wildlife | [GBIF occurrence API](https://techdocs.gbif.org/en/openapi/v1/occurrence) species facets for birds near each centre, limited to CC0 and CC BY records. January, April, July and October are proxies for four seasons. Observation counts affect group sizes. The game picks local species and animates grouped bird models by water, trees, parks and in the air. Counts reflect reporting effort. No individual sightings or live positions are stored. |
 
@@ -92,6 +127,9 @@ The packaged **ParisData** helper checks the selected city on entry and daily wh
 
 | Files in StreamingAssets/Regions or the district cache | Interval |
 | --- | --- |
+| Access, Fronts and Locale followed by the city ID and .bin | 30 days for street geometry, businesses and the local survey |
+| Climate and Runways followed by the city ID and .bin | 90 days for cover, thermal patterns and airfields |
+| swell.json and beaches.json in the city history folder | Hourly offshore model and 30-minute Barcelona report checks, reloaded during play |
 | Life5.bin through Life11.bin | 30 days for OSM objects, rules, road finishes, hours, street activity and changes |
 | StreetLocal5.bin through StreetLocal11.bin | 14 days in New York and 30 days elsewhere, including a check of the fixed KHDA publication and MLIT station edition |
 | Almanac5.bin through Almanac11.bin | 90 days for GBIF, the public holiday year range and packaged school rules |

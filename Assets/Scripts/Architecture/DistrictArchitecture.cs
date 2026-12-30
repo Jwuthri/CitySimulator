@@ -218,7 +218,8 @@ namespace Haven
                     g.Box(AtHeight(p+normal*.16f,pitch-.41f),V(3.32f,.63f,.29f),color,angle);
                     var saved=g.origin;var yaw=g.yaw;
                     g.origin=saved+Quaternion.Euler(0,yaw,0)*AtHeight(p,0);g.yaw=yaw+angle;
-                    StoreSign(0,pitch-.4f,-.327f,TradeName(t),.076f);
+                    string shop=TradeName(t);
+                    StoreSign(0,pitch-.4f,-.327f,shop,Min(.076f,3.1f/(shop.Length*4)));
                     for(int j=-4;j<=4;j++)B(j*.35f,pitch-.82f,-.41f,.35f,.13f,.81f,(j&1)==0?color:Ivory);
                     g.origin=saved;g.yaw=yaw;
                     counter++;

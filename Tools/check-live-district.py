@@ -18,6 +18,27 @@ class DistrictTest(unittest.TestCase):
         self.assertFalse(opened(m,6,4))
         self.assertEqual(survey.schedule('24/7'),bytes([255])*42)
         self.assertIsNone(survey.schedule('PH 08:00-10:00'))
+    def test_street_detail(self):
+        for i in regions:
+            with self.subTest(city=i):
+                for file,expected in [('Access',{42,43,44,45,46,49}),('Fronts',{41}),('Locale',{i+45}),('Runways',{48})]:
+                    with gzip.open(out/f'{file}{i}.bin') as f:
+                        self.assertEqual(f.read(4),b'ACT1')
+                        self.activity(f,expected)
+                raster=gzip.decompress((out/f'Climate{i}.bin').read_bytes())
+                self.assertEqual((raster[:4],len(raster)),(b'ENV1',8+262144+65536))
+                self.assertTrue(set(raster[8:-65536])<={0,10,20,30,40,50,60,70,80,90,95,100})
+                self.assertGreater(len(set(raster[-65536:])),32)
+    def test_marine(self):
+        with patch.object(live_pulse,'get') as get:
+            get.return_value={'hourly':dict(time=[7,8],wave_height=[1,None],wave_direction=[10,0],
+                wave_period=[5,0],ocean_current_velocity=[3.6,0],ocean_current_direction=[180,0],swell_wave_height=[.4,0])}
+            self.assertIsNone(live_pulse.swell(5))
+            self.assertIsNone(live_pulse.swell(8))
+            for city in (6,7,9,10,11):
+                rows=live_pulse.swell(city)['rows']
+                self.assertEqual(len(rows),1)
+                self.assertEqual(rows[0]['current'],1)
     def test_installed(self):
         for i in regions:
             with self.subTest(city=i):
@@ -69,7 +90,13 @@ class DistrictTest(unittest.TestCase):
             f.read(n)
             m=struct.unpack('<H',f.read(2))[0]
             if kind==33:self.assertEqual(m,168)
-            if kind in [1,2]:self.assertIn(m,(0,42))
+            if kind==52:
+                self.assertGreaterEqual(a,3)
+                self.assertEqual((m-2*a)%3,0)
+                mesh=struct.unpack(f'<{m}H',f.read(2*m))
+                self.assertLess(max(mesh[2*a:]),a)
+                continue
+            if kind in [1,2,49]:self.assertIn(m,(0,42))
             f.read(2*m)
         self.assertTrue(expected<=kinds,expected-kinds)
         self.assertEqual(f.read(1),b'')

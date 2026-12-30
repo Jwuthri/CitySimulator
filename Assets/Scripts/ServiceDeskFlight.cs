@@ -237,6 +237,14 @@ namespace Haven
                     }
                     MedicalPhoto(v.AtBay+.52f);yield return photo("Hospital");
                     MedicalPhoto(v.AtBay+.76f);yield return photo("Admissions");
+                    if(traffic.MedicalStop(patient,v.AtBay+.76f,out var handoff)){
+                        var right=Vector3.Cross(Vector3.up,handoff.Forward);
+                        var apron=handoff.Position-handoff.Forward*4.21f;
+                        var entrance=LitterDestination(handoff,patient,apron,right,true);
+                        focus=goal=Vector3.Lerp(apron,entrance,Phase(.76f*60,12,54))+Vector3.up*1.02f;
+                        angle=goalAngle=Heading(handoff.Forward)+72;tilt=goalTilt=12;
+                        distance=goalDistance=5.75f;PlaceCamera();yield return photo("Paramedics");
+                    }
                     Check(traffic.medicalStops.Exists(a=>a.Id==patient.Id&&a.VisitLot==patient.ClinicLot)&&v.Bed>0&&v.Start>=v.Arrival,
                         "hospital transfer and admission");
                     At((v.Arrival-dispatch.eta)*60+1);yield return null;yield return null;

@@ -26,7 +26,7 @@ namespace Haven
             return heat!=null&&(uint)zone<heat.Length?heat[zone]:0;
         }
 
-        int HomeScore(long key,MemberTrip[] party,int children,int monthly,Household next,int id,
+        int HomeScore(long key,ReadOnlySpan<MemberTrip> party,int children,int monthly,Household next,int id,
             out int minutes,out bool school){
             var home=DoorOf(key);
             int total=0,workers=0,longest=0;

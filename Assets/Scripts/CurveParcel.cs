@@ -29,6 +29,8 @@ namespace Haven
     {
         public int address,street,a,c,b,side,from,to,depth;
         public byte frontageWidth;
+        // Keep the generated parking layout stable when reopening older titles.
+        public bool compactDrive;
         public Vector2Int[] ring;
         [NonSerialized] internal ParcelFit fit;
         [NonSerialized] internal readonly List<int> cells=new();
@@ -37,7 +39,7 @@ namespace Haven
         internal Vector3 Portal=>free?(Point(0)+Point(1))*.5f:Point(Last/2);
         internal bool Parent(in Tile t)=>Curves.Curved(t)&&t.curveA==a&&t.curveC==c&&t.curveB==b;
         internal bool SameQuote(CurveParcel p){
-            if(free!=p.free||address!=p.address||street!=p.street||a!=p.a||b!=p.b||c!=p.c||side!=p.side||
+            if(free!=p.free||compactDrive!=p.compactDrive||address!=p.address||street!=p.street||a!=p.a||b!=p.b||c!=p.c||side!=p.side||
                from!=p.from||to!=p.to||depth!=p.depth||ring.Length!=p.ring.Length)return false;
             for(int i=0;i<ring.Length;i++)if(ring[i]!=p.ring[i])return false;
             return true;
@@ -138,7 +140,7 @@ namespace Haven
             t.parcel=fit;t.curveA=a;t.curveC=c;t.curveB=b;
             if(!t.rules.Planned)t.rules=LotRules.Preset(t.design==1?1:t.design==3?3:2);
             t.wings=painted?InitialPlan(t.rules,t.design,((address%N+address/N)&1)!=0):
-                t.rules.Layout(t.rules.minFloors,t.design,((address%N+address/N)&1)!=0,fit.span,fit.run);
+                t.rules.Layout(t.rules.minFloors,t.design,((address%N+address/N)&1)!=0,fit.span,fit.run,compactDrive);
             return t;
         }
     }

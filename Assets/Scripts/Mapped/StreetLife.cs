@@ -8,7 +8,7 @@ namespace Haven
     {
         static readonly int[] Awnings={0xd96143,0x235e60,0x367d91,0xe49f3e,0x3d6950,0xc2503b};
 
-        static void Front(Geo g,Vector3 p,Vector3 along,Vector3 outwards,float width,float height,int style,uint seed,bool shop,bool apartments)
+        static void Front(Geo g,Vector3 p,Vector3 along,Vector3 outwards,float width,float height,int style,uint seed,bool shop,bool apartments,string[] names)
         {
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
             // Set-back entrance glazing, projecting canopy and shopfront.
@@ -41,14 +41,22 @@ namespace Haven
             Panel(g,door+vertical*1.395f,along,.1f,2.79f,Dark);
             Panel(g,door+vertical*2.26f,along,w,.083f,Dark);
             Panel(g,door+vertical*.19f,along,w,.16f,Metal);
-            g.Box(p+vertical*2.83f+outwards*.59f,new Vector3(w+.65f,.22f,1.34f),cap,yaw);
+            if(!shop)g.Box(p+vertical*2.83f+outwards*.59f,new Vector3(w+.65f,.22f,1.34f),cap,yaw);
             if(shop)
             {
-                // Lit, legible fascia with the family apartments upstairs.
-                var band=p+vertical*2.861f+outwards*1.283f;
-                Panel(g,band,along,w+.65f,.668f,Dark);
-                Sign(g,band+outwards*.029f,along,seed);
-                Panel(g,band+vertical*.309f+outwards*.022f,along,w+.65f,.052f,accent);
+                // One painted fascia for each business, with its real name when
+                // the survey has it.
+                int units=Max(1,names?.Length??0);
+                float run=Min(width*.94f,units*6.2f),unit=run/units;
+                for(int k=0;k<units;k++){
+                    string word=BuildingNames.Sign(names?[k])??StockSign(seed+(uint)k);
+                    uint tint=Hash(seed+(uint)k*31+7);
+                    var middle=p+along*((k-(units-1)*.5f)*unit)+vertical*2.98f;
+                    g.Box(middle+outwards*.13f,new Vector3(unit-.1f,.6f,.26f),C(ShopPaints[tint%(uint)ShopPaints.Length]),yaw);
+                    g.Box(middle+vertical*.335f+outwards*.18f,new Vector3(unit-.02f,.08f,.38f),Stone,yaw);
+                    float size=Min(.34f,(unit-.4f)*7/(word.Length*6-1)),line=size*(word.Length*6-1)/7;
+                    Letters(g,word,middle-along*(line*.5f)-vertical*(size*.5f)+outwards*.265f,along,outwards,line,size,Light);
+                }
                 Panel(g,door+vertical*2.5f,along,w-.23f,.26f,Light);
                 for(int side=-1;side<=1;side+=2)
                 {
@@ -95,7 +103,8 @@ namespace Haven
             if((apartments || style==Paris || style==Barcelona || style==Painted) && height>(apartments?4.62f:8.4f))
             {
                 int rows=height>13.4f ? 2:1;
-                for(int j=0;j<rows;j++)
+                // A slab above the shops would hide their names from the street.
+                for(int j=shop?1:0;j<rows;j++)
                 {
                     float y=j==0 ? 3.29f : height-3.17f;
                     var center=p+outwards*.43f+Vector3.up*y;
@@ -126,32 +135,8 @@ namespace Haven
             g.Quad(center-right-up,center-right+up,center+right+up,center+right-up,c);
         }
 
-        // Merge adjacent strokes into quads, with no textures, materials,
-        // managed objects or per-store calls outside the close mesh build.
-        static void Sign(Geo g,Vector3 center,Vector3 along,uint seed)
-        {
-            string word=(seed%6) switch {0=>"CAFE",1=>"DELI",2=>"BAKE",3=>"TEA",4=>"BAR",_=>"FOOD"};
-            const float px=.101f;
-            for(int i=0;i<word.Length;i++){
-                int bits=word[i] switch {
-                    'A'=>0b010_101_111_101_101, 'B'=>0b110_101_110_101_110,
-                    'C'=>0b111_100_100_100_111, 'D'=>0b110_101_101_101_110,
-                    'E'=>0b111_100_110_100_111, 'F'=>0b111_100_110_100_100,
-                    'I'=>0b111_010_010_010_111, 'K'=>0b101_101_110_101_101,
-                    'L'=>0b100_100_100_100_111, 'O'=>0b111_101_101_101_111,
-                    'R'=>0b110_101_110_101_101, 'T'=>0b111_010_010_010_010,
-                    _=>0
-                };
-                for(int row=0;row<5;row++,bits>>=3)
-                for(int j=0;j<3;j++){
-                    if((bits&(4>>j))==0)continue;
-                    int first=j;
-                    while(j<2 && (bits&(2>>j))!=0)j++;
-                    float x=4*(i-(word.Length-1)*.5f)+(first+j)*.5f-1;
-                    Panel(g,center+along*(x*px)+Vector3.up*((row-2)*px),along,(j-first+1)*px,px,Light);
-                }
-            }
-        }
+        static readonly int[] ShopPaints={0x1f3d34,0x23324a,0x5a2328,0x26282b,0x6a4a2c,0x2f4f57,0x4b3a52,0x7a3b26};
+        static string StockSign(uint seed)=>(seed%6) switch {0=>"CAFE",1=>"DELI",2=>"BAKERY",3=>"TEA",4=>"BAR",_=>"MARKET"};
 
         static void WaterTank(Geo g,Vector3 p,int lod)
         {

@@ -9,6 +9,8 @@ Properties {
     _HalfTrack ("Front axle half width", Float)=0.8
     _KitLayer ("Fleet atlas", Float)=0
     _BodyLayer ("Body pigment", Float)=0
+    _Livery ("Emergency vehicle markings",2D)="white"{}
+    _Response ("Emergency vehicle",Float)=0
     _Delivery ("Delivery paint", Float)=0
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
     _Bones ("Joint palette",2D)="black"{}
@@ -39,7 +41,11 @@ SubShader {
     }
     #endif
     float4 _Stride;
-    float4 _DoorPivot, _Garment, _Windscreen, _Boot;
+    float _RescuePose, _Response;
+    #ifdef HAVEN_RIG
+    float4 _RescueRows[63];
+    #endif
+    float4 _DoorPivot, _Garment, _Windscreen, _Boot, _ArmFit;
     float _StreetSeconds;
     float _Height, _Kind, _Studio, _Delivery, _KitLayer, _HalfTrack;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
@@ -56,10 +62,20 @@ SubShader {
     UNITY_INSTANCING_BUFFER_END(StreetMotion)
     #endif
     float3x4 jointRows(float bone,float frame){
-        float u=(3*bone+.5)/64;
-        return float3x4(tex2Dlod(_Bones,float4(u,frame,0,0)),
-                        tex2Dlod(_Bones,float4(u+1./64,frame,0,0)),
-                        tex2Dlod(_Bones,float4(u+2./64,frame,0,0)));
+        float3x4 rows=float3x4(1,0,0,0,0,1,0,0,0,0,1,0);
+        #ifdef HAVEN_RIG
+        UNITY_BRANCH if(_RescuePose>0){
+            int i=clamp(int(bone),0,20)*3;
+            rows=float3x4(_RescueRows[i],_RescueRows[i+1],_RescueRows[i+2]);
+        }else
+        #endif
+        {
+            float u=(3*bone+.5)/64;
+            rows=float3x4(tex2Dlod(_Bones,float4(u,frame,0,0)),
+                          tex2Dlod(_Bones,float4(u+1./64,frame,0,0)),
+                          tex2Dlod(_Bones,float4(u+2./64,frame,0,0)));
+        }
+        return rows;
     }
     // Joint indices follow ResidentRig. Rotate forearm about the elbow,
     // then transport that point with the upper arm about the shoulder.
@@ -73,6 +89,37 @@ SubShader {
         v.vertex.yz=mul(r,v.vertex.yz-pivot)+pivot;
         v.normal.yz=mul(r,v.normal.yz);
         v.tangent.yz=mul(r,v.tangent.yz);
+    }
+    // Rotate a limb from the scan's rest direction into the solved direction.
+    // The elbow pole points slightly outwards, away from the rib cage.
+    float3 swingLimb(float3 p,float3 rest,float3 solved){
+        float3 axis=cross(rest,solved);
+        float3 v=cross(axis,p);
+        return p+v+cross(axis,v)/max(.02,1+dot(rest,solved));
+    }
+    void reachHand(inout appdata_full v,float2 w,float side,float3 target){
+        float h=max(1.,_Height);
+        float3 shoulder=float3(side*.111,.806,-.006)*h;
+        float3 elbow=float3(side*_ArmFit.w,.626,-.011)*h;
+        float3 palm=float3(side*_ArmFit.x,_ArmFit.yz)*h;
+        float upper=length(elbow-shoulder),lower=length(palm-elbow);
+        float3 ray=target-shoulder;
+        float dist=max(.001,length(ray));
+        ray/=dist;
+        dist=clamp(dist,.08,upper+lower-.002);
+        float along=(upper*upper-lower*lower+dist*dist)/(2*dist);
+        float3 pole=float3(.48*side,-1.,-.38);
+        pole=normalize(pole-dot(pole,ray)*ray);
+        float3 hinge=shoulder+along*ray+sqrt(max(0.,upper*upper-along*along))*pole;
+        float3 u=normalize(elbow-shoulder),b=normalize(palm-elbow);
+        float3 a=normalize(hinge-shoulder),f=normalize(shoulder+dist*ray-hinge);
+        float3 p=v.vertex.xyz;
+        float3 up=shoulder+swingLimb(p-shoulder,u,a);
+        float3 lo=hinge+swingLimb(p-elbow,b,f);
+        v.vertex.xyz=p+(up-p)*w.x+(lo-up)*w.y;
+        float3 n=v.normal,t=v.tangent.xyz;
+        v.normal=normalize(n*(1-w.x)+swingLimb(n,u,a)*(w.x-w.y)+swingLimb(n,b,f)*w.y);
+        v.tangent.xyz=normalize(t*(1-w.x)+swingLimb(t,u,a)*(w.x-w.y)+swingLimb(t,b,f)*w.y);
     }
     // Both the color and shadow passes use the same bone transforms.
     float2 pose(inout appdata_full v){
@@ -133,6 +180,24 @@ SubShader {
         }
         v.texcoord1.w=part.w;
         v.texcoord1.y=identity>0?floor(code/512):0;
+        // The interaction batches carry a local grip target in metres. -6
+        // mirrors it across both palms, -7 drives only the right arm, and
+        // -8 puts the second grip farther down a moving broom handle.
+        UNITY_BRANCH if(state.w<=-6){
+            float2 w=lerp(sleeve(part.x),sleeve(part.y),part.z);
+            float side=v.vertex.x<0?-1:1;
+            float3 grip=state.xyz;
+            if(state.w==-6)grip.x*=side;
+            if(state.w==-8&&side<0)grip=lerp(float3(.264,1.42,.094),grip,.32);
+            UNITY_BRANCH if(w.x>.001 && (side>0||state.w!=-7)){
+                if(state.w==-8&&side>0)grip=lerp(float3(.264,1.42,.094),grip,.097);
+                reachHand(v,w,side,grip);
+            }
+            // Look toward the hands. Both shoes remain on the ground.
+            float tilt=clamp((_Height*.76-state.y)*.31,-.08,.19);
+            float bend=smoothstep(.75,.89,torso)*tilt;
+            armPitch(v,float2(.79*_Height,0),-bend);
+        }
         UNITY_BRANCH if(state.w==-4){
             // Stagger both feet on the narrow deck. Hold the bars with the
             // same two-arm solver as the other upright gestures.
@@ -202,7 +267,7 @@ SubShader {
             v.vertex.z+=bow*max(0,v.vertex.y-.47*_Height);
             v.vertex.y-=bow*v.vertex.z;
         }
-        else if(state.z>0){
+        else if(state.z>0 && state.w> -6){
             UNITY_BRANCH if(state.w==1){
                 // Flex the elbow in bind space before transporting the arm
                 // with its normal gait, preserving the shoulder pivot.
@@ -215,12 +280,9 @@ SubShader {
                 float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
                 float side=state.w==4?1:state.y;
                 if(weights.x>0&&side*v.vertex.x>0){
-                    float3 shoulder=float3(side*.11,.804,-.006)*_Height;
-                    float3 hand=float3(side*.14,.468,.008)*_Height;
-                    float3 goal=state.w==3?float3(side*.409,.82,.068):float3(.229,1.13,.37);
+                    float3 goal=state.w==3?float3(side*.409,.93,.068):float3(.229,1.13,.37);
                     float amount=state.w==3?1:state.y;
-                    float reach=saturate((shoulder.y-v.vertex.y)/max(.08,shoulder.y-hand.y));
-                    v.vertex.xyz+=(goal-hand)*amount*reach;
+                    reachHand(v,weights*amount,side,goal);
                     skin=lerp(skin,float3x4(1,0,0,0,0,1,0,0,0,0,1,0),weights.x*amount);
                 }
             }
@@ -256,10 +318,12 @@ SubShader {
             v.normal=normalize(mul((float3x3)skin,v.normal));
             v.tangent.xyz=normalize(mul((float3x3)skin,v.tangent.xyz));
         }
-        if(identity>0&&state.w!=-2&&state.w!=-5&&state.x<.667)
+        if(identity>0&&state.w>-6&&state.w!=-2&&state.w!=-5&&state.w!=3&&state.w!=4&&state.x<.667)
             v.vertex.y*=1+(floor(code/1024)-1.5)*.022;
         return float2(dye,cloth);
         #else
+        // Suppress rigid delivery racks and refrigeration fittings only.
+        if(_Response>0 && part.x<0 && v.vertex.y>2.13)v.vertex.xyz=float3(0,1,0);
         // Parked placements carry bounding extents in this stream (w=0).
         // y = +/-4 is reserved for door surfaces, including the glass
         // and interior. The signed angle is computed once per instance.
@@ -280,8 +344,18 @@ SubShader {
             v.normal.xz=mul(hinge,v.normal.xz);
             v.tangent.xz=mul(hinge,v.tangent.xz);
         }
+        // Brush pivots share UV1 with cabin and glazing masks. Consume the
+        // pivot here and let the material sample the original fibre texture.
+        bool brush=part.x==-1 && part.z==2;
+        if(brush)v.texcoord1.xyz=float3(0,0,-1);
         if(state.w<0){
-            if(part.x>0){
+            if(brush){
+                float s=state.y*sign(part.y);
+                float2x2 spin=float2x2(state.x,-s,s,state.x);
+                v.vertex.xz=part.yz+mul(spin,v.vertex.xz-part.yz);
+                v.normal.xz=mul(spin,v.normal.xz);
+                v.tangent.xz=mul(spin,v.tangent.xz);
+            }else if(part.x>0){
                 float2x2 spin=float2x2(state.x,-state.y,state.y,state.x);
                 v.vertex.yz=part.xy+mul(spin,v.vertex.yz-part.xy);
                 v.normal.yz=mul(spin,v.normal.yz);
@@ -323,6 +397,7 @@ SubShader {
         #include "AutoLight.cginc"
         #include "Follow.cginc"
         #include "StreetReflection.cginc"
+        sampler2D _Livery;
         sampler2D _BaseMap, _SurfaceMap, _Masonry, _Render;
         #ifdef HAVEN_PROXY
         half4 _ProxyPalette[48];
@@ -337,6 +412,9 @@ SubShader {
             float height:TEXCOORD5;
             nointerpolation half lot:TEXCOORD6;
             half4 proxy:TEXCOORD7;
+            #ifdef HAVEN_RIG
+            half3 bindPos:TEXCOORD8;
+            #endif
             #ifdef HAVEN_CAR
             nointerpolation half pigment:TEXCOORD8;
             half3 screenPos:TEXCOORD9;
@@ -344,8 +422,11 @@ SubShader {
         };
         v2f vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
-            float2 motion=pose(v);
             v2f o;
+            #ifdef HAVEN_RIG
+            o.bindPos=v.vertex.xyz;
+            #endif
+            float2 motion=pose(v);
             o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
@@ -393,6 +474,33 @@ SubShader {
             #else
             half3 base=tex2D(_BaseMap,i.uv).rgb;
             #ifdef HAVEN_RIG
+            // Paint in bind space so tape follows sleeves and trouser legs.
+            UNITY_BRANCH if(_RescuePose>0){
+                half3 p=i.bindPos;
+                half x=abs(p.x), y=p.y/_Height;
+                if(_RescuePose==4)clip(y-.425);
+                if((_RescuePose==1||_RescuePose==5) && y<.856){
+                    half l=dot(base,half3(.57,.33,.1));
+                    half3 coat=half3(.048,.082,.136)*(.34+1.85*l);
+                    bool arm=x>.212 && y>.395;
+                    half dist=arm?abs(y-.586):y<.38?abs(y-.167):min(abs(y-.519),abs(y-.684));
+                    if(y<.103 || (arm && y<.508))coat=half3(.029,.034,.043)*(.5+2*l);
+                    if(dist<.022)coat=(dist<.009?half3(.88,.94,.91):half3(.86,1,.038))*(.61+l);
+                    if(!arm && y>.437 && y<.82 && x<.006)coat*=.36;
+                    if(_RescuePose==5 && y>.103){
+                        coat=(y>.48?half3(.025,.35,.40):half3(.018,.141,.13))*(.36+1.7*l);
+                        if(dist<.022)coat=half3(.71,.84,.84)*(.58+l);
+                        if(arm && y<.509)coat=half3(.031,.27,.52);
+                    }
+                    base=coat;
+                }
+                if(_RescuePose==2){
+                    if(x>.211 && y>.41 && y<.516)
+                        base=half3(.036,.41,.68)*(.48+base.r);
+                    else if(y<.836 && base.g>base.r*1.12)
+                        base*=half3(.51,1.48,1.83);
+                }
+            }
             if(i.proxy.x>0&&_Garment.w!=9){
                 half seed=i.proxy.x-1;
                 half luminance=dot(base,half3(.2126,.7152,.0722));
@@ -422,6 +530,31 @@ SubShader {
             }
             #endif
             #ifdef HAVEN_CAR
+            UNITY_BRANCH if(_Response>0){
+                float3 p=i.screenPos;
+                bool fire=_Response==1;
+                float x=abs(p.x);
+                float2 uv=float2(2.75+p.z,p.y);
+                // Lettering reads left to right on both sides. Mirror only the
+                // print around its own centre, leaving the cab and badge fixed.
+                if(p.x<0){
+                    if(fire && p.y>2.09 && p.y<2.44 && uv.x<3.62)uv.x=3.78-uv.x;
+                    if(!fire && p.y>1.34 && p.y<1.923 && uv.x>1.09 && uv.x<3.61)uv.x=4.70-uv.x;
+                    float number=fire?4.34:4.123;
+                    if(abs(uv.x-number)<.214 && p.y>1.085 && p.y<1.46)uv.x=2*number-uv.x;
+                }
+                if(p.z< -2.49 && x<.876)uv.x=6.75+p.x;
+                else if(p.z>(fire?2.32:1.86) && x<.733)
+                    uv=float2(2.75-p.x,3.5+(fire?p.y-1.14:p.z-2.224));
+                else if(!fire && p.y>2.143 && x<.59 && abs(p.z+.68)<.59)
+                    uv=float2(6.75+p.x,(p.z+.68)*.84+3.5);
+                half3 paint=tex2D(_Livery,uv*float2(.125,.25)).rgb;
+                half bright=min(base.r,min(base.g,base.b));
+                float axle=p.z>0?(fire?1.75:1.8):(fire?-1.25:-1.66);
+                half mask=smoothstep(.14,.51,bright)*step(.387,p.y);
+                if(length(p.yz-float2(.36,axle))<.373)mask=0;
+                base=lerp(base,paint*(.48+.72*bright),mask);
+            }
             // A fixed livery per delivery model, consistent on both meshes.
             // Keep lights, tyres and dark glazing clear.
             if(_Delivery>.5 && _Studio<.5){

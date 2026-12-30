@@ -49,10 +49,12 @@ namespace Haven
 
                 if (Grid.Zoned(t.kind))
                 {
-                    if (!Advance || Moved && t.kind==Kind.Homes && p.Residents!=t.people)
+                    // The housing office can clear a site after its plans fail.
+                    if (!Advance || Moved && t.kind==Kind.Homes && p.Residents!=t.people || t.level==0 && p.Level>0)
                     {
                         p.Level = math.clamp(t.level, 0, t.rules.Levels);
-                        p.Age = math.max(0, t.age);
+                        // Below zero, a refused plot waits for new plans.
+                        p.Age = t.level==0 ? t.age : math.max(0, t.age);
                         p.Distress = math.max(0, t.distress);
                         p.Residents = t.kind == Kind.Homes && t.build == 0 ?
                             math.clamp(t.people, 0, t.mapped ? math.max(Catalog.Capacity(t), t.people) : Catalog.Capacity(t)) : 0;

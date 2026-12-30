@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/Build/Midnight"
-case "${1:-all}" in year|saves|phase21) out="$PWD/Build/Phase21" ;; esac
+case "${1:-all}" in decade) out="$PWD/Build/Phase22" ;; year|saves|phase21) out="$PWD/Build/Phase21" ;; esac
 mkdir -p "$out/Paris"
 codesign --verify Build/Fusion-Master/Tidehaven.app
 
@@ -38,6 +38,7 @@ case "${1:-all}" in
         grep -q '^Scale saves passed' "$out/saves-3.log"
         measure calendar 'Calendar finished' -havenDense -havenCalendar
         run_paris ;;
+    decade) run_city decade 3650 -throughDay ;;
     year) run_city year 365 -throughDay ;;
     saves) run_city saves 3 -throughDay -scaleSaves
         grep -q '^Scale saves passed' "$out/saves-3.log" ;;
@@ -46,5 +47,5 @@ case "${1:-all}" in
     nights) run_city nights "${2:-35}" ;;
     calendar) measure calendar 'Calendar finished' -havenDense -havenCalendar ;;
     paris) run_paris ;;
-    *) echo "Usage: $0 [all|city|nights|calendar|paris|year|saves|phase21] [days]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [all|city|nights|calendar|paris|year|saves|phase21|decade] [days]" >&2; exit 2 ;;
 esac

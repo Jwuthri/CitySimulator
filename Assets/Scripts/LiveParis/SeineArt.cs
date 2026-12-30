@@ -236,7 +236,8 @@ namespace Haven
                 }
             }
         }
-        internal float levelOffset;
+        internal Vector4 wave;
+        internal float levelOffset,waveClock;
         internal void Draw(Camera cam,Vector3 center,float distance,bool open){
             if(distance>5200)return;
             void Render(Mesh mesh,Matrix4x4 pose,Material mat)=>
@@ -249,9 +250,10 @@ namespace Haven
             foam.Clear();
             foreach(var v in active){
                 if((center-v.position).sqrMagnitude>Pow(distance*2.5f+450,2))continue;
-                float t=Time.unscaledTime+v.departure;
-                var turn=Quaternion.LookRotation(v.forward)*Quaternion.Euler(.19f*Sin(t*1.4f),0,.46f*Sin(t));
-                Render(hulls[v.line],Matrix4x4.TRS(v.position+Vector3.up*(.035f*Sin(t)),turn,Vector3.one),fleet);
+                float t=wave.w>0?2*PI*(waveClock/Max(1,wave.w)-(v.position.x*wave.x+v.position.z*wave.y)/Max(6,1.56f*wave.w*wave.w)):Time.unscaledTime+v.departure;
+                float motion=Clamp(wave.z*8,.31f,2.6f);
+                var turn=Quaternion.LookRotation(v.forward)*Quaternion.Euler(.19f*motion*Sin(t*1.4f),0,.46f*motion*Sin(t));
+                Render(hulls[v.line],Matrix4x4.TRS(v.position+Vector3.up*(.035f*motion*Sin(t)),turn,Vector3.one),fleet);
                 if(distance<1150)Trail(v);
             }
             if(foam.Count==0)return;

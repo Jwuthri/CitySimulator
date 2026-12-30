@@ -28,7 +28,8 @@ internal sealed class ResidentRig
         // Joined or folded arms follow the rib cage. Driving these vertices
         // as free wrists can pull a scan apart across a jacket or a handbag.
         38 or 43 or 44 or 45 or 46 or 48 or 53 or 60 or 62 or 65 or 76 or 80=>true,
-        40 or 41=>side>0,
+        40 or 41 or 81=>side>0,
+        39 or 59=>side<0,
         52=>side<0,
         _=>style==6 || side<0&&(style==1 || style==5) || side>0&&style==3};
     int Side(Vector3 p){
@@ -80,7 +81,16 @@ internal sealed class ResidentRig
             style==1?.105f:style==2?.111f:style==3?.108f:.113f;
         // Sleeves turn inwards from the elbows to the shoulders.
         edge=Lerp(edge,style==4?.09f:.084f,InverseLerp(.525f,.716f,p.y));
-        if(p.y>.398f && p.y<.85f && Abs(p.x)>edge && !Pocket(side))return 2*side;
+        if(scan>=37){
+            // Separate the hanging sleeve from the hip, apron or coat. Keep
+            // the scanner and the bag on the original side of asymmetric poses.
+            float wrist=scan switch{
+                37=>.117f, 39=>.115f, 42=>.098f, 49 or 67=>.119f, 59=>.115f,
+                51 or 83=>.135f, 79=>.13f, 81=>.14f, 82=>.106f, _=>style==4?.129f:.11f};
+            float pit=scan switch{39=>.088f,59=>.083f,81=>.103f,_=>.093f};
+            edge=Lerp(wrist,pit,InverseLerp(.525f,scan==81?.635f:.666f,p.y));
+        }
+        if(p.y>(scan==39?.443f:scan==59?.367f:scan>=37?.39f:.398f) && p.y<.85f && Abs(p.x)>edge && !Pocket(side))return 2*side;
         return side;
     }
     Vector4 Weights(Vector3 p,int region){
@@ -93,6 +103,15 @@ internal sealed class ResidentRig
             return new Vector4(lo,w==0?lo:hi,w,0);
         }
         if(style==5 && region==2 && y<.45f)return new Vector4(16,16,0,0);
+        if(scan>=37&&y>.58f&&y<.786f&&!Pocket(side)){
+            // Do not assign the same triangle to the moving elbow and the
+            // stationary torso. Rejoin the two shells at the shoulder.
+            float w=SmoothStep(0,1,InverseLerp(.65f,.782f,y));
+            float shoulder=SmoothStep(0,1,InverseLerp(.071f,.117f,x));
+            if(Abs(region)!=2)return new Vector4(2,b+1,shoulder*w,0);
+            if(y>.65f)return new Vector4(2,b+1,Lerp(1,shoulder,w),0);
+            return Blend(b+2,b+1,.615f,.035f);
+        }
         if(y>.62f && y<.836f && !Pocket(side)){
             // A continuous shoulder envelope over the unsplit upper sleeve.
             float armpit=Lerp(style==4?.127f:.098f,.074f,InverseLerp(.626f,.754f,y));
@@ -143,12 +162,13 @@ internal sealed class ResidentRig
         foreach(var p in v)weights.Add(Weights(p,Region(p/h)));
         for(int j=0;j<tri.Length;j+=3){
             var center=(v[tri[j]]+v[tri[j+1]]+v[tri[j+2]])/(3*h);
-            if(center.y>.62f || style==4 || style==7)continue;
+            float seam=scan>=37?.76f:.62f;
+            if(center.y>seam || scan<37&&(style==4||style==7))continue;
             int region=Region(center);
             for(int k=0;k<3;k++){
                 int old=tri[j+k];
                 var p=v[old];
-                if(p.y>.62f*h || Region(p/h)==region)continue;
+                if(p.y>seam*h || Region(p/h)==region)continue;
                 if(!split.TryGetValue((old,region),out int index)){
                     index=v.Count;split[(old,region)]=index;
                     v.Add(p);n.Add(n[old]);uv.Add(uv[old]);tan.Add(tan[old]);
@@ -173,6 +193,31 @@ internal sealed class ResidentRig
             if(!open.Remove((vertex[b],vertex[a])))open[(vertex[a],vertex[b])]=(a,b);
         }
         var faces=new List<int>(tri);
+        if(scan>=37){
+            // A seam can form one closed loop through the shoulder, down
+            // the chest and back up the sleeve. Close the two surfaces
+            // independently so a rotating forearm never pulls the torso.
+            float Arm(Vector4 w){
+                float Part(float bone)=>bone>=6&&bone<=8||bone>=14&&bone<=16?1:0;
+                return Lerp(Part(w.x),Part(w.y),w.z);
+            }
+            foreach(var (a,b) in open.Values){
+                var mid=(v[a]+v[b])/(2*h);
+                if(mid.y<.355f||mid.y>.78f||Abs(mid.x)<.056f)continue;
+                float side=Sign(mid.x);
+                bool sleeve=Arm(weights[a])+Arm(weights[b])>1;
+                // Keep a single centre in each shell. Per-edge centres
+                // separate under rotation and leave cracks between faces.
+                float x=sleeve?(scan==39||scan==59?.117f:armWidth[style]):.085f;
+                var plug=new Vector3(side*x,sleeve?.638f:.594f,0)*h;
+                var w=Weights(plug,(int)side*(sleeve?2:1));
+                int k=v.Count;
+                v.Add(plug);uv.Add(uv[a]);tan.Add(tan[a]);
+                n.Add((n[a]+n[b]).normalized);weights.Add(w);
+                faces.Add(b);faces.Add(a);faces.Add(k);
+                faces.Add(a);faces.Add(b);faces.Add(k);
+            }
+        }
         var next=new Dictionary<int,List<int>>();
         foreach(var pair in open){
             int start=pair.Key.Item1;
@@ -193,7 +238,7 @@ internal sealed class ResidentRig
                 }while(at!=start);
                 if(loop.Count<3||at!=start)continue;
                 center/=loop.Count;
-                if(center.y>h*.69f)continue;
+                if(center.y>h*.69f||scan>=37&&center.y>h*.34f)continue;
                 // Keep a common pivot and common weights around each loop.
                 // Each triangle samples the adjacent fabric on its own UV island.
                 var w=weights[loop[0].Item1];

@@ -9,6 +9,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         Task saveTask,saveCapture;
+        bool writingManual;
 
         // During the roster copy the simulation is read-only. Rendering uses
         // the same cached scene as a pending census. The disk writer keeps
@@ -88,7 +89,7 @@ namespace Haven
             }
             if(planting.Count>0)data.planting=planting.ToArray();
             data.photos=CapturePhotos();
-            data.waste=sim.LastWaste;data.parks=SaveParks();data.gardens=Gardens.For(tiles).Capture(tiles);data.paths=PublicPaths.For(tiles).lines;
+            data.waste=sim.LastWaste;data.streetDirt=sim.Cleaning.Save();data.parks=SaveParks();data.gardens=Gardens.For(tiles).Capture(tiles);data.paths=PublicPaths.For(tiles).lines;
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
             data.streetReadings=CaptureStreet();
@@ -117,7 +118,7 @@ namespace Haven
             try{
                 string path=FileName(automatic);
                 if(saveTask!=null){if(automatic&&!saveTask.IsCompleted)return false;FinishSave();}
-                bool stream=automatic&&allowReplay&&CanStreamSnapshot;
+                bool stream=allowReplay&&CanStreamSnapshot;
                 var data=SnapshotNow(stream);
                 var card=DescribeSave(data);
                 slotPath=null;
@@ -126,7 +127,7 @@ namespace Haven
                 if(stream){
                     IndexProjects();
                     var owner=sim;
-                    writing=mark;
+                    writing=mark;writingManual=!automatic;
                     saveCapture=Task.Run(()=>{data.state=owner.CaptureState();});
                     midnightPending=true;
                     async Task WriteAfterCapture(Task reader){
@@ -142,9 +143,13 @@ namespace Haven
         }
         void FinishSave(){
             if(saveTask==null)return;
-            try{saveTask.GetAwaiter().GetResult();Saved(writing,DateTime.Now,true);}
-            catch(Exception e){Debug.LogWarning(e.Message);Notify("Autosave failed. Check free space.");}
-            finally{saveTask=null;writing=default;}
+            try{
+                saveTask.GetAwaiter().GetResult();
+                Saved(writing,DateTime.Now,!writingManual);
+                if(writingManual)Notify(city+" saved");
+            }
+            catch(Exception e){Debug.LogWarning(e.Message);Notify(writingManual?"Save failed. Check free space.":"Autosave failed. Check free space.");}
+            finally{saveTask=null;writing=default;writingManual=false;}
         }
         // Streets and Atlas both wrote version 3. A missing JSON array may
         // deserialize as null or an empty array, even when no lines were built.

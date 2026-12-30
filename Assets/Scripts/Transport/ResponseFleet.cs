@@ -1,6 +1,7 @@
 using UnityEngine;
 using static UnityEngine.Mathf;
 using static Haven.Geo;
+using static Haven.RescueHardware;
 
 namespace Haven
 {
@@ -22,34 +23,43 @@ namespace Haven
             Bar(g,1.47f,-.17f);
         }
 
-        static void FireEngine(Geo g){
-            var crimson=C(0xc42022);var yellow=C(0xfce253);var rail=C(0x66717c);
-            Vehicle(g,6,false,true);
-            g.Box(0,.73f,0,2.16f,.64f,5.35f,crimson);
-            g.Box(0,1.62f,-.91f,2.14f,1.68f,3.52f,crimson);
-            g.Box(0,1.45f,1.19f,2.10f,1.3f,1.11f,crimson);
-            g.Box(0,2.19f,1.61f,2.13f,.24f,1.91f,crimson);
-            g.Box(0,1.67f,2.37f,1.96f,.87f,.089f,Glass);
-            g.Box(0,1.67f,2.43f,.044f,.87f,.05f,Tyre);
-            g.Box(0,1.14f,2.45f,2.15f,.23f,.41f,crimson);
-            g.Box(0,.76f,2.70f,1.14f,.44f,.055f,Tyre);
-            for(int j=0;j<4;j++)g.Box(0,.6f+j*.10f,2.736f,1.06f,.035f,.02f,Alloy);
+        static void ResponseBar(Geo g,float y,float z){
+            g.Box(0,y-.068f,z,1.374f,.069f,.277f,Tyre);
+            g.Box(0,y,z,1.394f,.108f,.253f,White);
             for(int s=-1;s<=1;s+=2){
-                g.Box(s*1.067f,1.52f,-.95f,.065f,1.18f,3.03f,rail);
-                for(int j=0;j<9;j++)g.Box(s*1.101f,1.04f+j*.127f,-.95f,.014f,.111f,3,Alloy);
-                g.Box(s*1.119f,1.53f,-.73f,.042f,1.23f,.13f,crimson);
-                g.Box(s*1.075f,1.68f,1.56f,.042f,.71f,1.39f,Glass);
-                g.Box(s*1.089f,1.7f,1.36f,.05f,.83f,.087f,crimson);
-                g.Box(s*1.083f,.91f,.01f,.06f,.13f,5.29f,yellow);
-                g.Box(s*.36f,2.58f,-.85f,.087f,.18f,3.61f,Alloy);
-                g.Box(s*.86f,.75f,2.71f,.34f,.19f,.055f,Headlamp);
-                g.Box(s*.96f,2.23f,-2.69f,.14f,.21f,.05f,Tail);
-                for(int j=0;j<5;j++)
-                    g.Beam(new Vector3(0,1.16f+j*.22f,-2.69f),
-                        new Vector3(s*.84f,.82f+j*.22f,-2.69f),.10f,yellow);
+                for(int i=0;i<5;i++)g.Box(s*(.31f+i*.084f),y,z,.081f,.114f,.259f,
+                    i==2?C(0x8edfff,216):C(0x0866dd,166));
+                g.Cylinder(new Vector3(s*.67f,y-.056f,z),.126f,.113f,C(0x0962de,166),16);
             }
-            for(int k=0;k<11;k++)g.Box(0,2.58f,-2.51f+k*.33f,.72f,.076f,.065f,rail);
-            Bar(g,2.445f,1.68f);
+        }
+
+        static void FireEngine(Geo g){
+            var red=C(0xb51b22);var rail=C(0x66717c);
+            ResponseBar(g,2.128f,1.82f);
+            // Slatted roller shutters, hose outlets and telescoping roof ladder.
+            for(int s=-1;s<=1;s+=2){
+                for(int k=0;k<3;k++){
+                    float z=-2.006f+1.145f*k;
+                    g.Box(s*.977f,1.598f,z,.042f,1.073f,1.086f,Tyre);
+                    for(int j=0;j<16;j++)
+                        g.Box(s*1.001f,1.135f+.062f*j,z,.016f,.058f,1.025f,Alloy);
+                    g.Box(s*1.022f,1.165f,z,.043f,.046f,.39f,rail);
+                }
+                for(int j=0;j<2;j++){
+                    var socket=new Vector3(.947f*s,.756f,-1.72f+j*.72f);
+                    Tube(g,socket,socket+Vector3.right*(s*.136f),.114f,Tyre);
+                    Tube(g,socket+Vector3.right*(s*.121f),socket+Vector3.right*(s*.171f),.097f,Alloy);
+                    Tube(g,socket+Vector3.right*(s*.171f),socket+Vector3.right*(s*.19f),.072f,red);
+                }
+                g.Box(s*.827f,2.655f,-.78f,.061f,.137f,3.53f,rail);
+                g.Box(s*.347f,2.756f,-.62f,.075f,.139f,3.781f,Alloy);
+                g.Box(s*.347f,2.756f,1.208f,.082f,.145f,.188f,red);
+                g.Box(s*.67f,.728f,2.661f,.28f,.139f,.042f,Headlamp);
+                g.Box(s*.877f,2.55f,-2.617f,.142f,.148f,.149f,C(0x1475e8,172));
+            }
+            for(int k=0;k<12;k++)g.Box(0,2.761f,-2.41f+k*.316f,.72f,.045f,.062f,rail);
+            g.Box(0,.811f,2.647f,.998f,.396f,.058f,Tyre);
+            for(int j=0;j<5;j++)g.Box(0,.659f+j*.072f,2.684f,.951f,.017f,.027f,Alloy);
         }
     }
 }

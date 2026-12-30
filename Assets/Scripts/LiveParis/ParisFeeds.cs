@@ -250,7 +250,14 @@ namespace Haven
             sample.Sort((a,b)=>ParisGeo.Km(a.position).CompareTo(ParisGeo.Km(b.position)));
             livePlanes=sample;
         }
-        internal Vector3 Locate(ParisFlight p,out float bearing)=>p.At(ViewNow,out bearing);
+        internal DistrictLife runwaySurvey;
+        internal Vector2 runwayWind;
+        internal Vector3 Locate(ParisFlight p,out float bearing){
+            var point=p.At(ViewNow,out bearing);
+            p.runway=null;
+            if(runwaySurvey==null||point.y>1150||p.knots>275)return point;
+            return runwaySurvey.Approach(p,point,ref bearing,runwayWind,(float)(ViewNow-p.timestamp));
+        }
         internal void ReplaceArchive(List<ParisArc> updated,DateTime first){
             monday=first;arcs.Clear();arcs.AddRange(updated);
             var utc=ViewUtc;

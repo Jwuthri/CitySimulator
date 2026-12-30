@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using static UnityEngine.Mathf;
 using static Haven.Geo;
+using static Haven.RescueHardware;
 
 namespace Haven
 {
@@ -15,6 +16,7 @@ namespace Haven
         int sprayLines;
 
         void ReleaseCrew(){
+            rescuePose.Release();
             if(turnout)Destroy(turnout);
             if(spray)Destroy(spray);
             if(sprayMaterial)Destroy(sprayMaterial);
@@ -40,12 +42,10 @@ namespace Haven
             float open=SmoothStep(0,1,stage/.65f)*SmoothStep(1,0,stage-2.6f-(crew-1)*2);
             if(open>0){
                 float swing=open*76;
-                var hinge=new Vector3(1.11f,0,2.25f);
-                var mid=hinge+Quaternion.Euler(0,-swing,0)*Vector3.back*.66f;
-                g.Box(mid+Vector3.up*.97f,new Vector3(.086f,.71f,1.31f),C(0xbc2424),-swing);
-                g.Box(mid+Vector3.up*1.68f,new Vector3(.05f,.71f,1.31f),C(0x30485a),-swing);
-                g.Box(mid+Vector3.up*.91f,new Vector3(.094f,.13f,1.31f),C(0xffdc36),-swing);
-                g.Box(1.11f,1.4f,1.56f,.06f,1.2f,1.23f,C(0x161d26));
+                var hinge=new Vector3(.871f,0,2.202f);
+                var mid=hinge+Quaternion.Euler(0,-swing,0)*Vector3.back*.476f;
+                CabDoor(g,mid,-swing,true);
+                g.Box(.875f,1.37f,1.726f,.025f,.987f,.914f,C(0x161d26));
             }
             var right=Vector3.Cross(Vector3.up,engine.Forward);
             var exit=g.WorldPoint(new Vector3(1.86f,.07f,1.26f));
@@ -120,50 +120,38 @@ namespace Haven
             if(turnout.vertexCount>0)Graphics.DrawMesh(turnout,Matrix4x4.identity,view.material,0,cam);
         }
 
-        static void Firefighter(Geo g,Vector3 foot,Vector3 front,Vector3 grip,Vector3 aim,float gait,float brace){
-            var up=Vector3.up;
-            var side=Vector3.Cross(up,front);
-            float yaw=Atan2(front.x,front.z)*Rad2Deg;
-            var navy=C(0x1d2836);var black=C(0x111823);var band=C(0xe5fa4e,46);
-            var steel=C(0xbdced1);var gold=C(0xffb51c,32);
-            var hip=foot+up*(.87f-.14f*brace+.04f*Abs(gait));
-            var chest=hip+up*.37f+front*.075f;
-            var head=chest+up*.355f+front*.049f;
-            g.Box(chest-up*.083f,new Vector3(.48f,.63f,.337f),navy,yaw);
-            g.Box(hip+up*.075f,new Vector3(.49f,.087f,.35f),black,yaw);
-            for(int j=0;j<2;j++)
-                g.Box(hip+up*(.316f*j-.012f)+front*.07f,new Vector3(.49f,.06f,.35f),band,yaw);
-            // Harness, air bottle, collar, face shield and helmet.
-            var pack=chest-front*.264f;
-            g.Box(pack,new Vector3(.32f,.46f,.19f),black,yaw);
-            var tank=pack-front*.104f-up*.24f;
-            g.Cylinder(tank,.099f,.45f,steel,10);
-            g.Cylinder(tank+up*.45f,.099f,.066f,steel,10,.052f);
-            g.Cylinder(tank+up*.196f,.104f,.092f,black);
-            g.Cylinder(chest+up*.21f,.152f,.29f,black,10);
-            g.Box(head+front*.13f,new Vector3(.23f,.165f,.089f),C(0x557484),yaw);
-            g.Box(head+front*.173f-up*.081f,new Vector3(.134f,.091f,.073f),black,yaw);
-            g.Cylinder(head+up*.086f,.237f,.042f,gold,12,.215f);
-            g.Cylinder(head+up*.124f,.193f,.121f,gold,12,.139f);
-            g.Cylinder(head+up*.244f,.139f,.044f,gold,12,.074f);
-            g.Box(head+up*.175f+front*.181f,new Vector3(.088f,.096f,.035f),steel,yaw);
-            for(int s=-1;s<=1;s+=2){
-                var leg=hip+side*(s*.123f);
-                var boot=foot+side*(s*(.142f+.09f*brace))+front*(s*(gait*.36f-.21f*brace))+up*(.099f+.17f*Max(0,s*gait));
-                var knee=(leg+boot)*.5f+front*(.119f+brace*.11f);
-                g.Box(boot+front*.042f,new Vector3(.185f,.18f,.327f),black,yaw);
-                g.Beam(leg,knee,.196f,navy);g.Beam(knee,boot,.17f,navy);
-                g.Beam(Vector3.Lerp(knee,boot,.43f),Vector3.Lerp(knee,boot,.65f),.18f,band);
-                var shoulder=chest+side*(s*.236f)+up*.096f;
-                var elbow=shoulder+side*(s*.114f)-up*.278f+front*(s<0?.246f:.012f);
-                var hand=grip+aim*(s<0?.23f:-.108f);
-                g.Beam(shoulder,elbow,.16f,navy);g.Beam(elbow,hand,.144f,navy);
-                g.Beam(Vector3.Lerp(elbow,hand,.54f),Vector3.Lerp(elbow,hand,.73f),.157f,band);
-                g.Box(hand,Vector3.one*.16f,black,yaw);
+        static void CabDoor(Geo g,Vector3 center,float yaw,bool fire){
+            var paint=fire?C(0xd42126):C(0xf4f5ef);
+            var trim=C(0x1d242e);
+            var z=Quaternion.AngleAxis(yaw,Vector3.up)*Vector3.forward;
+            float y=fire?.846f:.49f;
+            void Leaf(float bottom,float top,float thickness,float length,Color32 c,float offset=0){
+                g.Box(center+Vector3.up*((bottom+top)*.5f)+z*offset,
+                    new Vector3(thickness,top-bottom,length),c,yaw);
             }
-            g.Beam(grip-aim*.18f,grip+aim*.58f,.093f,black);
-            g.Beam(grip+aim*.29f,grip+aim*.44f,.121f,C(0xdd4221));
-            g.Beam(grip+aim*.46f,grip+aim*.58f,.135f,steel);
+            Leaf(y,1.914f,.057f,.946f,paint);
+            Leaf(1.341f,1.879f,.067f,.87f,trim);
+            Leaf(1.371f,1.847f,.069f,.805f,C(0x364554));
+            Leaf(.87f,1.028f,.072f,.947f,C(0xecf945));
+            if(!fire){
+                Leaf(.742f,1.219f,.07f,.95f,C(0xff4f23));
+                Leaf(.742f,.982f,.073f,.461f,C(0xefff53),-.236f);
+                Leaf(.982f,1.219f,.073f,.465f,C(0xefff53),.235f);
+                Leaf(.54f,.669f,.073f,.948f,trim);
+            }
+            Leaf(1.255f,1.302f,.106f,.169f,trim,-.266f);
+        }
+
+        void Firefighter(Geo g,Vector3 foot,Vector3 front,Vector3 grip,Vector3 aim,float gait,float brace){
+            var side=Vector3.Cross(Vector3.up,front);
+            var black=C(0x171e27);
+            var handle=grip-aim*.071f;
+            Responder(g,true,foot,front,gait,.047f+.105f*brace,8+brace*6,
+                grip+aim*.228f-side*.04f,handle-Vector3.up*.056f,brace);
+            Tube(g,handle,handle-Vector3.up*.16f,.031f,black);
+            Tube(g,grip-aim*.18f,grip+aim*.58f,.049f,black);
+            Tube(g,grip+aim*.29f,grip+aim*.44f,.061f,C(0xdd4221));
+            Tube(g,grip+aim*.46f,grip+aim*.579f,.068f,C(0xbdced1));
         }
 
         static Vector3 Bend(Vector3 a,Vector3 b,Vector3 c,Vector3 d,float t){

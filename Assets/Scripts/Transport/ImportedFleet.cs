@@ -30,7 +30,7 @@ namespace Haven
             if(a.Response==ResponseKind.Fire)return -1;
             if(a.Response==ResponseKind.Police)return 9;
             // The medical crew animates the doors of the municipal ambulance.
-            if(a.Ambulance)return a.Id>0?-1:8;
+            if(a.Ambulance)return -1;
             uint k=Geo.Hash((uint)a.CarOwner+27619u);
             if(a.Freight)return (k&1)==0?7:-1;
             // Alternate meshes must stay in the chosen class. In particular

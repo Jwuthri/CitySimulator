@@ -17,6 +17,7 @@ namespace Haven
         static readonly int[] Livery={0x103762,0x6f213e,0x10484e,0x152855};
         static readonly int[] Stripe={0x1fc6bd,0xff905b,0x77d6a1,0x5795fb};
         readonly Mesh ground;
+        readonly Material strip=new(Resources.Load<Shader>("LiveRunway"));
         readonly Material atlas=new(Resources.Load<Shader>("LiveTerrain"));
         readonly Material paint=new(Resources.Load<Shader>("LiveAircraft"));
         readonly ParisRegion region;
@@ -49,6 +50,15 @@ namespace Haven
                 new Vector3(460000,1,460000)),atlas,Layer,cam);
         }
         internal void Draw(Camera cam,ParisFeeds data){
+            if(loaded&&data.runwaySurvey?.Strips!=null)
+                foreach(var r in data.runwaySurvey.Strips){
+                    var mid=(r.p+r.q)*.5f;
+                    if((mid-cam.transform.position).sqrMagnitude>18000*18000)continue;
+                    var dir=r.q-r.p;
+                    mid.y=Max(.12f,(r.a+r.b)*.5f-(Bay.World==5?40:0));
+                    Graphics.DrawMesh(ground,Matrix4x4.TRS(mid,Quaternion.LookRotation(dir),
+                        new Vector3(dir.magnitude>1900?23:15,1,dir.magnitude*.5f)),strip,Layer,cam);
+                }
             foreach(var a in data.planes){
                 Vector3 p=data.Locate(a,out float yaw);
                 if((cam.transform.position-p).sqrMagnitude>15000*15000)continue;
@@ -85,7 +95,7 @@ namespace Haven
         }
         public void Dispose(){
             foreach(var t in terrain)if(t)Object.Destroy(t);
-            Object.Destroy(ground);Object.Destroy(atlas);Object.Destroy(paint);
+            Object.Destroy(strip);Object.Destroy(ground);Object.Destroy(atlas);Object.Destroy(paint);
             foreach(var mesh in fleet)if(mesh)Object.Destroy(mesh);
             Object.Destroy(blades);Object.Destroy(gear);
         }

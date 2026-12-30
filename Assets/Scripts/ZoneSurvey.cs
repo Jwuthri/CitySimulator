@@ -110,13 +110,13 @@ namespace Haven
             public int[] palette,ground;
             public byte[] forms;
             public int width,depth,model,tier,metresX,metresZ;
-            public bool follow,row,paint,adaptive;
+            public bool follow,row,paint,adaptive,smallPlots;
         }
         int[] rowPalette;
         readonly ZonePreset[] savedLayouts=new ZonePreset[Names.Length];
         ZonePreset CurrentCode(){
             var size=Preferred(tool);
-            return new ZonePreset{zone=tool,district=districtBrush?policy:activeCode,finish=copiedStyle.finish,bands=copiedStyle.bands,rules=lotSettings[tool],width=size.x,depth=size.y,model=design[tool],
+            return new ZonePreset{zone=tool,smallPlots=!largePlots[tool],district=districtBrush?policy:activeCode,finish=copiedStyle.finish,bands=copiedStyle.bands,rules=lotSettings[tool],width=size.x,depth=size.y,model=design[tool],
                 metresX=MetreSize?fixedMetres[tool].x:0,metresZ=MetreSize?fixedMetres[tool].y:0,tier=tier[tool],follow=FollowRoad,row=RowLots,paint=Painting,adaptive=AutoSize};
             }
         void StoreLayout(){
@@ -156,6 +156,8 @@ namespace Haven
             rowPalette=preset.palette;savedGround=preset.ground;rowForms=preset.forms;
             if(rowPalette?.Length>0)holdNextRow=true;
             design[tool]=preset.model;tier[tool]=preset.tier;lotSettings[tool]=rule;
+            // Presets saved before small plots retain their original dimensions.
+            largePlots[tool]=!preset.smallPlots;
             preferredSize[tool]=preset.adaptive?default:new Vector2Int(preset.width,preset.depth);
             fixedMetres[tool]=default;
             if(!preset.adaptive&&preset.metresX>=(preset.zone==(int)Kind.Homes?8:12)&&preset.metresX<=96&&preset.metresZ>=12&&preset.metresZ<=96)

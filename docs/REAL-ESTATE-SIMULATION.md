@@ -57,8 +57,25 @@ names predate the other cities.
 
 ## How building and repair work
 
-- **Planning**: a developer buys the plot, pays a permit fee and waits 2 to 8
-  days for approval. Nothing is built or billed before that.
+- **Permits**: a developer files plans, then waits 2 to 8 days. The player can
+  approve, refuse or set terms in Housing > Permits. The answer takes effect the
+  next day. A quick approval starts the work at once.
+- **No answer**: the plans pass when the wait ends. The player can choose to hold
+  plans with 10 homes or more, or all plans. A builder withdraws a held plan
+  after 60 days.
+- **Refusal**: the plot becomes open land, and nobody can apply for 90 days.
+  Refused plans pay no fee. Refusals also lower the building pace for some months.
+- **Terms**: homes for the housing office, and a payment of up to 20% of the
+  building cost. Each builder needs a certain profit, and takes less in a rising
+  market. If the terms leave too little, the builder withdraws and the plot
+  stays empty for 30 days.
+- **Purchase**: the developer buys the plot, pays the fee and draws the loan on
+  approval.
+- **Measured effect**: two generated cities, each with 150 newly zoned plots, ran
+  for a year. Compared with approving every plan, refusing every plan made
+  existing homes 2 to 3% dearer to buy and 5 to 6% dearer to rent. The building
+  pace fell to about 40%, and the cities ended with 19 to 33% fewer people. In a
+  town with a quarter of its homes empty, refusals did not raise prices.
 - **Off-plan sales**: from the halfway point, resident investors can reserve up
   to half the flats for a 10% deposit. They complete, lapse or get a refund.
 - **Heavy repairs**: when an occupied flat is badly worn, whoever pays for the
@@ -96,7 +113,9 @@ A simulated day, with the daily audit on:
 
 - A family in a temporary flat still starts its daily trips from its own door.
   The flat, the rent and the dates are real, but the walk is not.
-- The city never refuses a building plan. It only takes time and a fee.
+- Permits cover homes on the street grid. Shops, offices and industry start
+  without one, and so do new homes in the Paris suburbs.
+- A permit cannot limit the height of a building. Use the lot rules for that.
 - Only resident investors buy off plan.
 - A bidder walks to a second viewing when the flat is within walking distance in
   a street grid city or central Paris. Other viewings are only counted.

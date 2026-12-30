@@ -137,7 +137,7 @@ namespace Haven
 
     internal sealed class ParisFlight
     {
-        internal string key,call,type;
+        internal string key,call,type,runway;
         internal float bearing,knots,feet,climb,roll;
         internal Vector3 position,velocity;
         internal double timestamp;

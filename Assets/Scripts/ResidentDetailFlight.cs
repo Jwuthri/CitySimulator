@@ -55,6 +55,22 @@ namespace Haven
             try{
                 var library=view.streetLibrary;
                 for(int k=0;k<3;k++){
+                    // Sample both ends and the midpoint of a real interaction.
+                    float phase=.975f+k*.009f;
+                    for(int side=0;side<2;side++){
+                        int dir=side==0?1:-1;
+                        var cashier=new StreetActor{Id=11+side,Partner=12-side,PickupProgress=phase,
+                            Activity=side==0?StreetActivity.Cashier:StreetActivity.Checkout};
+                        var parent=new StreetActor{Id=51+side,Partner=52-side,GardenStop=true,PickupProgress=k==1?2:k==0?1:4,
+                            Activity=side==0?StreetActivity.Escort:StreetActivity.School};
+                        var pose=Transit.Interaction(cashier,0,default);
+                        Place(library[side==0?81:37],StreetModels.Dress(pose,side==0?0:12),new Vector3(-.94f-dir*.49f,-.87f,0),dir*90);
+                        pose=Transit.Interaction(parent,0,new Vector4(0,0,0,-3));
+                        Place(library[side==0?39:59],StreetModels.Dress(pose,51+side),new Vector3(.94f-dir*.45f,-.87f,0),dir*90);
+                    }
+                    Capture("Exchange"+k,1.06f);
+                }
+                for(int k=0;k<3;k++){
                     for(int j=0;j<8;j++){
                         int id=k*8+j+1;
                         var m=library[8+j];

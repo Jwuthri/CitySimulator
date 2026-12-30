@@ -110,13 +110,14 @@ namespace Haven
 
     public sealed partial class Mayor
     {
-        const int SearchPage=1,SalesPage=2,TrendsPage=3,BanksPage=4,OwnersPage=5,BuildersPage=6,PolicyPage=7,MapsPage=8,
-            FlatPage=9,BuildingPage=10,OwnerPage=11;
+        const int SearchPage=1,SalesPage=2,TrendsPage=3,BanksPage=4,OwnersPage=5,BuildersPage=6,PlansPage=7,PolicyPage=8,MapsPage=9,
+            FlatPage=10,BuildingPage=11,OwnerPage=12,PlanPage=13;
+        const float PageRow=49;
         static readonly (string name,string detail)[] marketPages={
             ("Market","Average prices, rents and hardship"),("Homes","Search every home for sale or rent"),
             ("Sales","Live bids and completed sales"),("Trends","Prices, supply, credit and districts"),
             ("Banks","Lending, capital and foreclosures"),("Owners","Landlords, funds and public homes"),
-            ("Builders","Developers and building sites"),("Policy","Taxes, tenant rules and grants"),
+            ("Builders","Developers and building sites"),("Permits","Approve or refuse new homes"),("Policy","Taxes, tenant rules and grants"),
             ("Maps","Color the city by housing data")};
         int marketPage,marketOwner,marketRow;
         long marketFlat;
@@ -190,10 +191,12 @@ namespace Haven
             else if(Button(R(x+111,y-60,82,34),(marketMenu?"Close":page<marketPages.Length?marketPages[page].name:"Market")+"  ›",marketMenu))marketMenu=!marketMenu;
             if(!marketMenu)return false;
             for(int i=0;i<marketPages.Length;i++){
-                var r=R(x,y+i*54,306,50);
+                var r=R(x,y+i*PageRow,306,46);
                 ListRow(r,i==page);
-                Txt(R(x+12,r.y+5,280,22),marketPages[i].name,15,White,true);
-                Txt(R(x+12,r.y+26,280,19),marketPages[i].detail,12,Muted);
+                Txt(R(x+12,r.y+3,280,22),marketPages[i].name,15,White,true);
+                Txt(R(x+12,r.y+24,280,19),marketPages[i].detail,12,Muted);
+                int open=i==PlansPage?WaitingPlans():0;
+                if(open>0)Txt(R(x+180,r.y,114,46),open.ToString("N0")+" waiting",13,Gold,true,2);
                 if(Action(r)){ShowMarket(i);return true;}
             }
             return true;
@@ -206,6 +209,8 @@ namespace Haven
                 case BanksPage:BankSheet(x,y);break;
                 case OwnersPage:OwnerList(x,y);break;
                 case BuildersPage:BuilderSheet(x,y);break;
+                case PlansPage:PlansSheet(x,y);break;
+                case PlanPage:PlanSheet(x,y);break;
                 case PolicyPage:PolicySheet(x,y);break;
                 case MapsPage:MapSheet(x,y);break;
                 case FlatPage:FlatSheet(x,y);break;
@@ -590,8 +595,117 @@ namespace Haven
                 int done=p.finished?100:Clamp((int)(100L*p.paid/Max(1,p.cost)),0,99);
                 Txt(R(x+6,r.y+17,200,16),ParisShort(HousingBook.Name(p.developer),24)+(p.failed?"  ·  Rescued":""),11,Muted);
                 Txt(R(x+186,r.y+17,114,16),p.finished?"Selling":p.Planning(wallet.Day)?$"Planning, {p.start-wallet.Day}d":done+"% of "+Millions(p.cost),11,p.finished?Mint:Gold,false,2);
-                if(Action(r,p.debt>0?Millions(p.debt)+" loan from "+HousingBook.Name(HousingBook.Lenders-Max(0,Loan.Bank(p.loan)))+", land "+Millions(p.land):"No loan left"))LocateHome(p.address);
+                if(Action(r,p.debt>0?Millions(p.debt)+" loan from "+HousingBook.Name(HousingBook.Lenders-Max(0,Loan.Bank(p.loan)))+", land "+Millions(p.land):p.plan!=PlanState.Settled?"Review the plans":"No loan left")){
+                    LocateHome(p.address);if(p.plan!=PlanState.Settled)OpenPlan(p.address);
+                    return;
+                }
             }
+        }
+
+        // ---- Permits ---------------------------------------------------
+        int planSocial,planLevy;
+        int WaitingPlans(){int n=0;foreach(var p in sim.Book.projects)if(p.plan==PlanState.Waiting)n++;return n;}
+        void OpenPlan(long address){
+            int i=sim.Book.PlanAt(address);
+            if(i<0)return;
+            planSocial=sim.Book.projects[i].social;planLevy=sim.Book.projects[i].levy;
+            Drill(PlanPage,address,0);
+        }
+        string PlanStatus(HousingProject p)=>p.plan==PlanState.Approved?"Approved":p.plan==PlanState.Refused?"Refused":
+            sim.Book.Held(p)?$"On hold, {p.filed+HousingBook.HoldDays-wallet.Day}d":$"Passes in {Max(1,p.start-wallet.Day)}d";
+        static string HomeCount(int n)=>n.ToString("N0")+(n==1?" home":" homes");
+        void PlansSheet(float x,float y){
+            var book=sim.Book;ref var policy=ref book.Policy;
+            var plans=book.projects.FindAll(p=>p.plan!=PlanState.Settled);
+            plans.Sort((a,b)=>a.start!=b.start?a.start.CompareTo(b.start):a.address.CompareTo(b.address));
+            MarketPair(x,y,"Waiting","Building pace",WaitingPlans().ToString("N0"),book.Appetite+"%",book.Appetite<80?Rose:Mint);
+            if(R(x+158,y,148,62).Contains(mouseUI))tip="Refusing plans makes builders start fewer homes for months";
+            y+=70;
+            Txt(R(x,y,306,22),"Plans you do not answer",13,Muted,true);
+            string[] rules={"Pass","Hold "+HousingBook.LargePlan+"+","Hold all"};
+            for(int i=0;i<3;i++){
+                var r=R(x+i*103,y+25,100,30);
+                if(r.Contains(mouseUI))tip=i==0?"They pass when their time is up":
+                    (i==1?$"Plans with {HousingBook.LargePlan} homes or more":"All plans")+$" wait for you. Builders give up after {HousingBook.HoldDays} days";
+                if(Button(r,rules[i],policy.holdPlans==i))policy.holdPlans=i;
+            }
+            y+=68;
+            Txt(R(x,y,306,22),$"{wallet.HousingApproved:N0} approved  ·  {wallet.HousingRefused:N0} refused  ·  {wallet.HousingWithdrawn:N0} withdrawn",13,Mint);
+            y+=30;
+            if(plans.Count==0){Txt(R(x,y,306,48),"No plans to review. Zone land for homes\nand builders will apply.",13,Muted);return;}
+            const int rows=6;
+            for(int i=0;i<rows&&marketRow*rows+i<plans.Count;i++){
+                var p=plans[marketRow*rows+i];
+                var r=R(x,y+i*43,306,41);ListRow(r);
+                Txt(R(x+8,r.y+2,190,20),ParisShort(sim.Homes.AddressLabel(p.address),26),13,White,true);
+                Txt(R(x+198,r.y+2,100,20),HomeCount(p.units),13,Pearl,true,2);
+                Txt(R(x+8,r.y+21,180,18),ParisShort(HousingBook.Name(p.developer),25),12,Muted);
+                Txt(R(x+178,r.y+21,120,18),PlanStatus(p),12,p.plan==PlanState.Approved?Mint:p.plan==PlanState.Refused?Rose:Gold,true,2);
+                if(Action(r,"Review these plans")){OpenPlan(p.address);LocateHome(p.address);return;}
+            }
+            y+=rows*43+6;
+            Pager(x,y,plans.Count,rows);
+            if(WaitingPlans()>0&&Button(R(x,y+40,306,32),"Approve all waiting plans"))
+                foreach(var p in plans)if(p.plan==PlanState.Waiting)book.Decide(p.address,true);
+        }
+        void PlanSheet(float x,float y){
+            var book=sim.Book;int at=book.PlanAt(marketFlat);
+            Txt(R(x,y,306,26),ParisShort(sim.Homes.AddressLabel(marketFlat),32),17,White,true);
+            y+=30;
+            if(at<0){Txt(R(x,y,306,24),"This plan has been settled.",14,Muted);return;}
+            var p=book.projects[at];
+            var t=sim.Tiles[(int)(-1-p.address)];
+            if(MarketLink(x,y,"Builder",HousingBook.Name(p.developer),"See the finances of this company")){OpenOwner(p.developer);return;}
+            y+=30;
+            MarketPair(x,y,"New homes","Price of each",p.units.ToString("N0"),Money(p.price),Gold);y+=70;
+            void Row(string label,string value,Color? c=null){MarketStat(x,y,label,value,c);y+=24;}
+            var m=sim.Market;
+            int empty=100*Max(0,m.Units-m.Households)/Max(1,m.Units);
+            Row("Empty homes in the city",empty+"%",empty<4?Rose:White);
+            Row("Street traffic",t.traffic+"%",t.traffic>60?Rose:White);
+            Row("School and clinic",(t.education?"School":"No school")+" / "+(t.health?"clinic":"no clinic"),t.education&&t.health?White:Rose);
+            Row("Building cost",Millions(p.cost));
+            y+=8;
+            Txt(R(x,y,306,22),"Your terms",13,Muted,true);y+=25;
+            void Term(string name,ref int value,int least,int step,int most,string show,string effect){
+                Txt(R(x,y,150,30),name,13,Pearl);
+                if(R(x,y,150,30).Contains(mouseUI))tip=effect;
+                if(value>least&&Button(R(x+150,y,29,28),"−"))value=Max(least,value-step);
+                Txt(R(x+179,y,98,29),show,13,value==0?Muted:Mint,true,1);
+                if(value<most&&Button(R(x+277,y,29,28),"+"))value=Min(most,value+step);
+                y+=33;
+            }
+            // The city rule on affordable homes is the lowest a permit can ask.
+            var plain=p;plain.social=0;int rule=book.Social(plain);
+            planSocial=Max(planSocial,rule);
+            Term("Homes for the public",ref planSocial,rule,1,p.units,planSocial==0?"None":planSocial+" of "+p.units,"The housing office gets these homes for free");
+            Term("Payment to the city",ref planLevy,0,HousingBook.LevyStep,HousingBook.MostLevy,planLevy==0?"None":Millions((long)p.cost*planLevy/100),"A one-time share of the building cost");
+            int asked=planSocial>rule?planSocial:0;
+            int margin=book.Margin(p,planSocial,planLevy),need=book.Hurdle(p.address);
+            bool agrees=book.Accepts(p,asked,planLevy);
+            Row("Builder’s profit",margin+"%",agrees?Mint:Rose);
+            Txt(R(x,y,306,22),agrees?asked==0&&planLevy==0?"No terms. The builder will start.":$"The builder accepts {need}% or more.":$"The builder needs {need}% and would walk away.",13,agrees?Muted:Rose);
+            y+=32;
+            if(p.plan!=PlanState.Waiting){
+                bool yes=p.plan==PlanState.Approved;
+                Txt(R(x,y,306,22),yes?book.Accepts(p,p.social,p.levy)?"Approved. Work starts tomorrow.":"Approved. The builder will walk away.":"Refused. The plot clears tomorrow.",14,yes?Mint:Rose,true);
+            }else Txt(R(x,y,306,22),book.Held(p)?$"On hold. The builder waits {p.filed+HousingBook.HoldDays-wallet.Day} more days.":
+                p.start-wallet.Day<=1?"Passes tomorrow without an answer.":$"Passes in {p.start-wallet.Day} days without an answer.",13,Gold,true);
+            y+=30;
+            if(PrimaryButton(R(x,y,149,38),"Approve"))book.Decide(p.address,true,asked,planLevy);
+            var no=R(x+157,y,149,38);
+            if(no.Contains(mouseUI))tip=$"The plot stays empty for {HousingBook.RefusedDays} days";
+            if(Button(no,"Refuse"))book.Decide(p.address,false);
+        }
+        // Small plans pass quietly. Large or held ones get a notice.
+        void PlanNotice(){
+            int homes=0,count=0;long first=0;
+            foreach(var p in sim.Book.projects){
+                if(p.plan!=PlanState.Waiting||p.filed!=wallet.Day||p.units<HousingBook.LargePlan&&!sim.Book.Held(p))continue;
+                if(count++==0)first=p.address;
+                homes+=p.units;
+            }
+            if(count>0)Notify(HomeCount(homes)+" planned"+(count==1?" at "+sim.Homes.AddressLabel(first):$" on {count} sites")+"   ·   Housing / Permits");
         }
 
         // ---- Policy ----------------------------------------------------

@@ -1,6 +1,9 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace Haven
@@ -9,6 +12,58 @@ namespace Haven
     {
         static void Check(bool ok,string why){
             if(!ok)throw new InvalidOperationException("Traffic check failed: "+why);
+        }
+
+        // Every dropped trip must have enough nearer ones to fill the pool.
+        static void NearestTrips(){
+            using var found=new NativeStream(4,Allocator.TempJob);
+            var writer=found.AsWriter();
+            var all=new List<int2>();
+            for(int batch=0;batch<4;batch++){
+                writer.BeginForEachIndex(batch);
+                for(int i=0;i<60;i++){
+                    int band=(int)(Geo.Hash((uint)all.Count)%StreetBandsJob.Bands);
+                    all.Add(new int2(all.Count,i%7==0?~band:band));
+                    writer.Write(all[^1]);
+                }
+                writer.EndForEachIndex();
+            }
+            using var kept=new NativeList<int2>(Allocator.TempJob);
+            foreach(int limit in new[]{1,60,int.MaxValue}){
+                new StreetBandsJob{found=found.AsReader(),candidates=kept,limit=limit}.Run();
+                int next=0;
+                foreach(var trip in all){
+                    if(next<kept.Length&&kept[next].Equals(trip)){next++;continue;}
+                    int nearer=0;
+                    foreach(var k in kept)if(k.y>=0&&k.y<trip.y)nearer++;
+                    Check(trip.y>=0&&nearer>=limit,"dropped a trip the street has room for");
+                }
+                Check(next==kept.Length,"trip order");
+            }
+        }
+
+        static void CivicShifts(){
+            const int n=16,home=7*n+4;
+            var lots=new Tile[n*n];
+            for(int x=2;x<13;x++)lots[8*n+x].kind=Kind.Road;
+            lots[home]=new Tile{kind=Kind.Homes,level=4,people=80};
+            lots[home+2*n].kind=Kind.Power;lots[home+1+2*n].kind=Kind.Water;
+            lots[home+1]=new Tile{kind=Kind.School,level=1,design=1};
+            lots[home+2]=new Tile{kind=Kind.Fire,level=1,design=1};
+            using var city=new CitySim(lots,n);
+            int seen=0;
+            for(int day=0;day<2;day++,city.Step())
+            foreach(int lot in new[]{home+1,home+2}){
+                var crew=new List<Citizen>();
+                city.Roster(lot,true,crew);
+                for(int minute=0;minute<1440;minute+=20){
+                    int on=0;
+                    foreach(var c in crew)if(!c.Absent&&c.StartMinute<=minute&&minute<c.EndMinute)on++;
+                    Check(city.PresentAt(lot,minute)==on,"civic staff on shift");
+                    seen+=on;
+                }
+            }
+            Check(seen>0,"civic sites have staff");
         }
 
         static void ParkingTurns(){
@@ -215,6 +270,8 @@ namespace Haven
             CheckFleet();
             SampleChecks();
             ParkingTurns();
+            NearestTrips();
+            CivicShifts();
             int i=0;
             while(i<Grid.Count && RoadQueues.Accident(i,17,70)==0)i++;
             Check(i<Grid.Count && RoadQueues.Accident(i,17,0)==0,"risk follows road demand");

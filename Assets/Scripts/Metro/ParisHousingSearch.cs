@@ -135,7 +135,9 @@ namespace Haven
             int partner=together?Apart(id):0;
             if(together&&partner==0){reason="No partner living elsewhere.";return false;}
             int size=whole?h.Members:1;
-            var party=new MemberTrip[size];
+            // Most offers are rejected. Only a successful whole-household
+            // move needs to retain the itinerary after the search.
+            Span<MemberTrip> party=size<=16?stackalloc MemberTrip[size]:new MemberTrip[size];
             int adults=0,earners=0,tax=0,workers=0;
             var budget=new Household{Members=size};
             var job=new HousingJob{Rates=sim.State.Rates,Pass=sim.State.TransitPass};
@@ -171,7 +173,7 @@ namespace Haven
             var choice=new MoveChoice{id=id,partner=partner,from=from,work=Workplace(id),share=share,arrears=arrears,
                 fee=fee,sale=proceeds,revision=Edition,oldPrice=sells?h.Price:0,oldDebt=sells?h.Debt:0,oldLoan=h.Loan,
                 fromUnit=h.Unit,motive=!whole?MoveMotive.LeavingHome:Motive(h,c,adults),
-                family=whole?party:null,paid=whole?Min(arrears,(int)available):0};
+                paid=whole?Min(arrears,(int)available):0};
             budget.Credit=h.Credit;budget.Lead=whole?h.Lead:id;budget.Id=whole?h.Id:id;
             budget.FirstHome=!h.Owner;
             budget.Savings=(int)available-choice.paid;
@@ -191,7 +193,9 @@ namespace Haven
                 if(choice.trip==-2)return false;
                 if(target!=from&&round!=null)HoldSeats(round,choice.trip,true);
                 choice.motive=MoveMotive.Partner;
-                choice.to=target;choice.toUnit=host.Unit;result=choice;reason=null;return true;
+                choice.to=target;choice.toUnit=host.Unit;
+                if(whole)choice.family=party.ToArray();
+                result=choice;reason=null;return true;
             }
             ListHomes();
             var groups=resale??(central?innerHomes:outerHomes);
@@ -204,7 +208,7 @@ namespace Haven
             bool fits=false,reachable=false;
             int most=buy&&resale==null?Book.MaxPrice(budget,int.MaxValue):0;
             int best=int.MaxValue,compared=0,neighbourhoods=0;
-            var trips=new int[size];
+            Span<int> trips=size<=16?stackalloc int[size]:new int[size];
             for(int k=0;k<visits;k++){
                 DistrictHomes area;
                 if(voluntary){
@@ -281,6 +285,7 @@ namespace Haven
                     if(party[i].id==id)choice.trip=trips[i];
                     if(round!=null)HoldSeats(round,trips[i],true);
                 }
+                if(whole)choice.family=party.ToArray();
                 choice.compared=compared;result=choice;reason=null;return true;
             }
             reason=!fits?"No serviced vacancy fits everyone.":!reachable?"No vacancy has a return commute for every worker.":

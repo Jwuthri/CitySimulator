@@ -33,6 +33,8 @@ Each time you enter Live Paris, the Mac app checks timetables daily, boat schedu
 
 ## Explore
 
+For close-up exploration select **Weather → Streets → Street life → Street detail**. Try **Shop** with pins enabled, **Local** for a city-specific site, or **Indoor routes** for a floor plan with simulated walkers. The [street detail guide](../Assets/Scripts/LiveParis/README.md#street-detail) describes the input surveys and how estimates are made.
+
 For a source-by-source explanation of polling, bundled files, estimates, prerequisites and refresh commands, see the [Live Paris data guide](../Assets/Scripts/LiveParis/README.md).
 
 - **Traffic** lists nearby directed road sections. Select a row to fly to the street, or click a colored lane to inspect its observation date, volume, occupancy, reported traffic class and estimated speed. Switch **Flow off** for an unobstructed view of the cars.

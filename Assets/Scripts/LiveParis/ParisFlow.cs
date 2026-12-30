@@ -184,7 +184,7 @@ namespace Haven
         // Expected vehicles on an edge = vehicles/second × crossing time.
         // A cap keeps impossible single-lane densities out of the close view.
         void LocalSources(Vector3 center){
-            life?.parked.Clear();sources.Clear();mass=0;anchor=center;
+            life?.parked.Clear();life?.DetailParking(center);sources.Clear();mass=0;anchor=center;
             float intensity=1;
             if(feeds.volumes!=null){
                 float weight=0,total=0;

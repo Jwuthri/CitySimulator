@@ -21,7 +21,8 @@ namespace Haven
         }
         bool streetInfo;
         void StreetCard(LiveParisSession s,DistrictLife d){
-            if(Button(R(29,388,311,28),"‹   District data"))streetInfo=false;
+            if(Button(R(29,388,149,28),"‹   District data"))streetInfo=false;
+            if(Button(R(183,388,157,28),"Street detail   ›"))detailCard=true;
             string source=s.place.id switch {
                 5=>"Paris terrace permits",6=>"SF sweeping segments",7=>"MTA station profiles",
                 8=>"TfL cycle features",9=>"MLIT station counts",10=>"BCN street trees",_=>"KHDA private schools"};
@@ -47,6 +48,7 @@ namespace Haven
             Visit(2,3,"School");
         }
         void DistrictCard(LiveParisSession s,DistrictLife d,Vector3 center){
+            if(streetInfo&&detailCard){MoreStreets(s,d,center);return;}
             if(streetInfo){StreetCard(s,d);return;}
             if(Button(R(29,388,311,28),"‹   Conditions and services"))s.pulse.district=false;
             string source=s.place.id switch {

@@ -61,7 +61,7 @@ namespace Haven
                     var t=tiles[lot];
                     if(t.kind<Kind.Homes||t.lotParent!=0||Grid.Zoned(t.kind)&&t.level==0)continue;
                     string title=Mayor.SearchTitle(lot,t);
-                    if(query.Lot(lot,title,t.kind.ToString()))
+                    if(query.Lot(lot,title,BuildingNames.Category(t)))
                         matches.Add(opt.limit,new Hit{type="building",name=title,lot=lot});
                 }
             }

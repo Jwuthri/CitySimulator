@@ -36,6 +36,11 @@ namespace Haven
         internal void Delay(int lot,int days){
             var t=map[lot];t.build+=days;ChangeHome(lot,t);
         }
+        // Plans that fail leave open land. The negative age counts the days
+        // until another builder may apply.
+        internal void Vacate(int lot,int days){
+            var t=map[lot];t.level=t.build=t.people=t.distress=0;t.age=-days;ChangeHome(lot,t);
+        }
         internal FamilyBook Relatives=>families;
         internal NativeList<SocialBond> Ties=>bonds;
         internal int PartnerOf(int id){
@@ -130,6 +135,7 @@ namespace Haven
             for(int k=first;k<first+count;k++){var h=At(k);if(h.Unit-1<=unit&&unit<h.Unit+h.ExtraUnits)return true;}
             return false;
         }
+        internal void Vacate(long address,int days){if(address<0)sim.Vacate((int)(-1-address),days);}
         internal virtual void Delay(long address,int days){if(address<0)sim.Delay((int)(-1-address),days);}
         // Recount the report after the book changed accounts, so a reloaded
         // city publishes exactly the same figures.

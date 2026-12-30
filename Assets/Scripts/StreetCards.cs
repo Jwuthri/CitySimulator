@@ -200,9 +200,7 @@ namespace Haven
             var ink=pinned?Gold:Mint;
             LotCard(box);
             Fill(R(x,y+17,7,7),ink,4);
-            bool retail=t.kind==Kind.Shops&&t.level>0&&t.build==0&&!t.mapped&&!CityPlaces.DiningLot(lot,t)&&
-                !Catalog.Office(t)&&(t.parcel.Active||t.design==0&&!Architecture.CustomModel(t));
-            string title=retail?Lot.TradeName(t,StyleSeed(lot%N,lot/N))+"   /   Shops":LotTitle(lot);
+            string title=LotTitle(lot);
             Txt(R(x+15,y+4,197,28),title,16,White,true);
             Txt(R(x,y+29,208,20),(pinned?"PINNED":"SELECTED")+"    /    "+Location(lot),11,ink,true);
             if(Action(R(x-8,y,211,51),"Drag to move this card")){

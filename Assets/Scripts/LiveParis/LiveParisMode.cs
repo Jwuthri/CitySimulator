@@ -99,7 +99,7 @@ namespace Haven
             }
             var paths=updates.loaded;
             string root=Path.Combine(Application.persistentDataPath,"LiveParis","History",world.ToString());
-            var source=place.Paris?Task.Run(()=>RealRegion.ReadLiveSurvey(paths["map"])):RealRegion.ReadAsync(world,unionSquare);
+            var source=place.Paris?Task.Run(()=>RealRegion.ReadLiveSurvey(paths["map"],updates.seed)):RealRegion.ReadAsync(world,unionSquare);
             var atlas=Task.Run(async ()=>new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
             var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"]):null);
             var bicycles=Task.Run(()=>new ParisVelib(place.Paris?paths["bikes"]:folder,place));
@@ -190,6 +190,7 @@ namespace Haven
             cam.cullingMask=worldMask;
             hideUI=moving=orbit=false;
             liveParis=null;
+            displayedDistrict=null;localSite=null;detailCard=indoorPlan=streetInfo=false;
             s.Dispose();
             Begin(false,s.previous);
             history.AddRange(s.undo);
@@ -371,7 +372,7 @@ namespace Haven
                 s.transit.localNetwork.Observe(observations);
                 s.transit.mainline?.Observe(observations);
             }
-            if(s.seine!=null)s.seine.levelOffset=s.pulse.stage;
+            if(s.seine!=null){s.seine.levelOffset=s.pulse.stage;s.seine.wave=s.pulse.waveState;s.seine.waveClock=(float)(data.ViewNow%86400);}
             if(!s.Boats)s.riverPreview=false;
             if(!s.Paris&&s.transit!=null&&!s.openedNetwork){
                 var network=s.transit.localNetwork;network.Tick(data.local);
@@ -473,7 +474,7 @@ namespace Haven
                 MidnightProbe.Mark("outskirts");
                 s.walks.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,s.pulse.exposure);
                 s.pulse.street.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,
-                    s.pulse,s.transit?.localNetwork,s.walks.enabled);
+                    s.pulse,s.transit?.localNetwork,s.walks.enabled,sim.Cleaning);
                 MidnightProbe.Mark("walks");
                 s.traffic.Draw(cam,view.streetLibrary,view.material,surface,distance,motion,
                     (float)data.local.TimeOfDay.TotalSeconds,!s.Transit&&!s.Boats&&!s.Bikes&&s.colors);

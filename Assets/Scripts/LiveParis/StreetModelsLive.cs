@@ -11,7 +11,13 @@ namespace Haven
             var g=new Geo();
             var iron=C(0x263844);var timber=C(0xac6739);var cream=C(0xffedc2);
             var red=C(0xbf422e);var gold=C(0xffb32e);var blue=C(0x305b79);
-            if(id==Bistro||id==Guest){
+            if(id==23){
+                g.Box(0,2.57f,.331f,3.36f,.054f,.05f,C(0xffde99,246));
+                for(int side=-1;side<=1;side+=2){
+                    g.Box(side*.85f,1.33f,.132f,1.46f,1.84f,.015f,C(0x98704a,137));
+                    g.Box(side*.85f,1.25f,.15f,1.46f,.067f,.032f,iron);
+                }
+            }else if(id==Bistro||id==Guest){
                 g.Cylinder(Vector3.zero,.21f,.07f,iron);
                 g.Cylinder(Vector3.zero,.044f,.73f,iron);
                 g.Cylinder(Vector3.up*.73f,.37f,.066f,timber,12);

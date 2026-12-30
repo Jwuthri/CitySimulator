@@ -20,6 +20,13 @@ namespace Haven
             if(propBudget<=0||sq>72*72||a.Position.y<-.3f||Cutaway>=0||a.Stroller||a.Bicycle||a.AtEntrance)return;
             var g=sidewalk;
             var key=Hash((uint)a.Id);
+            if(a.Special==3){
+                if(sq>45*45)return;
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                var orange=C(0xf99028,Sin((float)(CitySecond%60)*8)>0?(byte)205:(byte)72);
+                g.Cylinder(new Vector3(0,2.5f,.18f),.087f,.15f,orange,8);
+                propBudget--;return;
+            }
             if(a.Activity==StreetActivity.Validate||a.Activity==StreetActivity.Coffee){
                 if(sq>38*38)return;
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
@@ -29,7 +36,7 @@ namespace Haven
                     g.Box(card+Vector3.forward*.006f,new Vector3(.089f,.012f,.004f),C(0xf3e8cb,56));
                 }else{
                     float sip=Sip(a.Id);
-                    var cup=new Vector3(.226f-.136f*sip,1.074f+.357f*sip,.389f-.179f*sip);
+                    var cup=Drink(sip);
                     g.Cylinder(cup,.038f,.126f,C(0xefdec8),10,.046f);
                     g.Cylinder(cup+Vector3.up*.032f,.044f,.054f,C(0x9f6442),10);
                     g.Cylinder(cup+Vector3.up*.124f,.049f,.016f,C(0x343b41),10);
@@ -45,17 +52,16 @@ namespace Haven
             }
             if(a.Activity==StreetActivity.Play){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
-                float t=Repeat((float)(CitySecond%3600)+a.Id%17,1.6f)/1.6f;
-                float u=PingPong(2*t,1);
-                var ball=new Vector3(.09f,.115f+1.34f*u*(1-u),.22f+.84f*u);
+                if(a.Partner<=0||a.PickupProgress<1)return;
+                var ball=CatchBall(PairClock(a.Id,a.Partner,CitySecond),a.PickupProgress);
                 g.Blob(ball,Vector3.one*.114f,C(0xffa335),17u);
                 propBudget--;return;
             }
             if(a.Activity==StreetActivity.Cashier){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 var paper=C(0xc99d66);
-                float slide=SmoothStep(0,1,InverseLerp(.28f,.72f,a.PickupProgress));
-                g.origin+=a.Forward*(.306f*slide);
+                var parcel=ParcelGrip(a.PickupProgress);
+                g.origin+=a.Forward*(parcel.z-.395f)+Vector3.up*(parcel.y-1.248f);
                 g.Box(0,1.036f,.395f,.3f,.25f,.17f,paper);
                 g.Box(0,1.06f,.395f,.305f,.055f,.176f,canopy[key%canopy.Length]);
                 for(int j=-1;j<=1;j+=2)g.Box(.076f*j,1.203f,.395f,.014f,.09f,.016f,paper);
@@ -147,8 +153,7 @@ namespace Haven
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
 
                 if(a.Activity==StreetActivity.Sweeping){
-                    float shift=Sin(hour*3600*3.4f)*.34f;
-                    var broom=new Vector3(shift,.064f,.56f);
+                    var broom=Brush((float)(CitySecond%3600));
                     g.Beam(new Vector3(.264f,1.42f,.094f),broom,.032f,C(0xb28859));
                     g.Box(broom,new Vector3(.47f,.116f,.126f),C(0x463934));
                 }

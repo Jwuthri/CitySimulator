@@ -99,7 +99,7 @@ namespace Haven
     /// </summary>
     public sealed partial class BusNetwork : IDisposable
     {
-        public const int LineCount = 8, StopPrice = 250, MaxStops = 24, Seats = 52;
+        public const int LineCount = 8, StopPrice = 250, MaxStops = 24, Seats = 60;
         const float Lane = 1.74f;
         public const int MaxFleet = 40;
         public readonly BusLine[] Lines = new BusLine[LineCount];

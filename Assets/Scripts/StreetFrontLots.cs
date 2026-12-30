@@ -26,6 +26,11 @@ namespace Haven
     public sealed partial class Mayor
     {
         readonly Vector2Int[] fixedMetres=new Vector2Int[Names.Length];
+        // Size the legal plots independently of the simulation's 16 m addresses.
+        // Explicit metre dimensions still take precedence over either automatic mode.
+        const int ZoneStep=4;
+        readonly bool[] largePlots=new bool[Names.Length];
+        bool SmallPlots=>Zoned((Kind)tool)&&!largePlots[tool]&&(Painting||AutoSize);
         bool MetreSize=>Zoned((Kind)tool)&&!AutoSize&&fixedMetres[tool].x>0;
         bool StreetSizing=>AutoSize||MetreSize;
         const int FollowLimit=24;
@@ -35,8 +40,25 @@ namespace Haven
             preferredSize[tool]=new Vector2Int(CeilToInt(size.x/(float)Size),CeilToInt(size.y/(float)Size));
         }
 
+        Vector2Int SmallStreetSize(int seed){
+            var kind=(Kind)tool;
+            int model=design[tool],floors=lotSettings[tool].minFloors;
+            bool low=floors<3&&(model==0||model==1)&&(kind==Kind.Homes||kind==Kind.Shops);
+            bool tall=floors>=8||kind==Kind.Industry||(kind==Kind.Homes?model==6:model==5);
+            bool factory=kind==Kind.Industry&&(model==3||model==5);
+            int width=factory?7:tall?5:low?3:4;
+            uint h=Geo.Hash((uint)seed+731u);
+            if((h&1)!=0)width++;
+            // A narrow title spans a second address row. This lets adjacent
+            // 12 m frontages coexist without competing for one city address.
+            int depth=factory?9:tall?6:low&&width>=4?4:5;
+            if((h&2)!=0)depth++;
+            return new Vector2Int(width*ZoneStep,depth*ZoneStep);
+        }
+
         Vector2Int StreetSize(int seed){
             if(!Painting&&MetreSize)return fixedMetres[tool];
+            if(SmallPlots)return SmallStreetSize(seed);
             var baseSize=LotTarget(seed);
             uint h=Geo.Hash((uint)seed+731u);
             return new Vector2Int(Max(13,baseSize.x*Size+(int)(h%11)-5),
@@ -96,7 +118,14 @@ namespace Haven
                 var desired=exact.x>0?exact:StreetSize(one?Index(road.x,road.y):seed);
                 int width=desired.x;
                 if(!locked){
-                    if(width==previous)width+=3;
+                    if(SmallPlots){
+                        if(maxDepth<=Size)width=Max(width,Size);
+                        // Split a short tail between the last two lots. Never
+                        // turn a 16 m request into a 27 m corner property.
+                        int left=end-s;
+                        if(left>width&&left-width<12&&left>=24)
+                            width=Clamp(RoundToInt(left/(2f*ZoneStep))*ZoneStep,12,left-12);
+                    }else if(width==previous)width+=3;
                     width=Min(width,end-s);
                     if(!one&&end-s-width<12){
                         int remaining=end-s;
@@ -124,10 +153,11 @@ namespace Haven
                         }
                         frontageStop=issue;
                         if(locked||d==12)break;
-                        d=Max(12,((d-1)/Size)*Size);
+                        int step=SmallPlots?ZoneStep:Size;
+                        d=Max(12,((d-1)/step)*step);
                     }
                     if(site!=null||locked||w==12)break;
-                    w=Max(12,FloorToInt((s+w+7)/16f)*16-8-s);
+                    w=SmallPlots?Max(12,w-ZoneStep):Max(12,FloorToInt((s+w+7)/16f)*16-8-s);
                 }
                 if(site==null){
                     if(!Painting)break;
@@ -135,6 +165,7 @@ namespace Haven
                     s+=Max(1,16-((s+8)%16+16)%16);continue;
                 }
                 frontageStop=null;
+                site.compactDrive=SmallPlots;
                 site.frontageWidth=tiles[site.street].corridor;
                 frontParcels.Add(site);brush.Add(site.address);frontArea+=site.fit.area;
                 var model=site.DistrictModel(tiles,plan);
@@ -161,15 +192,17 @@ namespace Haven
             int offset=Dot(from-road*Size,along);
             if(single||frontage.Count==1){
                 var size=StreetSize(f.road);
-                bool drag=single&&frontPress.HasValue&&anchor>=0&&Abs(Dot(to-from,along))>=12;
+                int minWidth=plan.kind==Kind.Homes?8:12;
+                bool drag=single&&frontPress.HasValue&&anchor>=0&&Abs(Dot(to-from,along))>=minWidth;
                 int start=offset-size.x/2;
                 if(drag){
                     start=Min(offset,Dot(to-road*Size,along));
                     size=new Vector2Int(Abs(Dot(to-from,along)),Max(Dot(from-road*Size,back),Dot(to-road*Size,back))-tiles[f.road].RoadWidth/2);
-                    if(size.y<12||size.x>96||size.y>96){problem="Choose a frontage and depth of 12–96 m";return;}
+                    if(size.y<12||size.x>96||size.y>96){problem=$"Frontage {minWidth}–96 m  ·  Depth 12–96 m";return;}
                 }else{
                     // Snap the nearest edge to the end of an existing frontage.
-                    int best=9;
+                    if(SmallPlots)start=RoundToInt(start/(float)ZoneStep)*ZoneStep;
+                    int best=SmallPlots?5:9;
                     var book=ParcelBook.For(tiles);
                     for(int i=-4;i<=4;i++){
                         var cell=road+back+along*i;

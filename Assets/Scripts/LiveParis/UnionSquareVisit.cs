@@ -22,7 +22,15 @@ namespace Haven
             rate=0;
             hideUI=true;
             Debug.Log(city+" · Union Square playable · "+branch);
-            if(!capture)yield break;
+            if(!capture){
+                var opts=System.Environment.GetCommandLineArgs();
+                if(System.Array.IndexOf(opts,"-meshReview")>=0){
+                    bool test=System.Array.IndexOf(opts,"-meshQA")>=0;
+                    diagnostic|=test;
+                    BeginMeshStudy(test);
+                }
+                yield break;
+            }
             var pilot=RealRegion.Current;
             yield return LiveShot("reconstruction");
             hideUI=false;

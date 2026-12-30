@@ -38,7 +38,7 @@ namespace Haven
 
         // Pack a contiguous motor court along one edge. Choose the closest
         // floor plate on the existing 16 x 16 site, preferring compact wings.
-        public WingPlan Layout(int floors,int style,bool mirror=false,int widthCm=0,int depthCm=0){
+        public WingPlan Layout(int floors,int style,bool mirror=false,int widthCm=0,int depthCm=0,bool compact=false){
             var plan=new WingPlan();
             int bays=(parking*256+50)/100;
             int strip=bays==0?0:math.max(3,(bays+15)/16);
@@ -54,7 +54,20 @@ namespace Haven
                 // A single sideways row needs a clear lane beside the parked cars.
                 // Widen the court, keeping the same painted area and building share.
                 int drive=(1040*16+widthCm-201)/(widthCm-200);
-                if(strip*(widthCm-200)>=460*16 && drive<=spare && drive<=bays/2){
+                if(compact&&widthCm<=2400&&depthCm<=2800){
+                    // A long driveway can generate two rows facing a central
+                    // aisle with no route to the road. Use one street-facing
+                    // row and keep the requested number of parking cells.
+                    for(int columns=strip;columns<=spare;columns++){
+                        int lane=columns*(widthCm-200)/16;
+                        int length=(bays/columns)*(depthCm-200)/16;
+                        if(lane<350||length<520||length>1100)continue;
+                        strip=columns;
+                        plan.site.parkingAngle=1;
+                        break;
+                    }
+                }
+                if(plan.site.parkingAngle==0&&strip*(widthCm-200)>=460*16 && drive<=spare && drive<=bays/2){
                     strip=math.max(strip,drive);
                     // Point bays across the lane. A packed transverse row
                     // across the street end would seal off the whole aisle.

@@ -162,6 +162,14 @@ def update(i,folder,seed):
         (folder/'wards.next').write_text(json.dumps(urls))
         return data
     if i==9:jobs.append(('TokyoWards',90,wards))
+    import detail_osm,detail_local,detail_ground
+    def stores():
+        import detail_places
+        return detail_places.generate(i)
+    jobs.extend([('Locale',30,lambda:detail_local.generate(i)),
+                 ('Runways',90,lambda:detail_local.runways(i)),
+                 ('Climate',90,lambda:detail_ground.ground(i)),
+                 ('Access',30,lambda:detail_osm.generate(i,folder)),('Fronts',30,stores)])
     for key,days,fetch in jobs:
         path=folder/(key+'.bin' if key in ('Chiyoda','TokyoWards') else f'{key}{i}.bin')
         installed=path if path.exists() else seed/path.name
@@ -180,7 +188,7 @@ def update(i,folder,seed):
                     raw=folder/f'{group}{i}.gz'
                     if raw.exists() and time.time()-raw.stat().st_mtime>7*86400:raw.unlink()
             data=fetch()
-            if path.exists() and len(data)<path.stat().st_size*.35:raise ValueError('Unexpected drop in coverage')
+            if installed.exists() and len(data)<installed.stat().st_size*.35:raise ValueError('Unexpected drop in coverage')
             staging=path.with_suffix('.part')
             staging.write_bytes(data)
             os.replace(staging,path)

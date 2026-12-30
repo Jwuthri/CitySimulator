@@ -18,9 +18,17 @@ namespace Haven
         public int developer,units,cost,paid,loan,debt,start,done;
         public bool finished,failed;
         public int land;
+        // What the city decides about the plans. Old saves read as settled.
+        public PlanState plan;
+        // Homes the builder must hand to the housing office, and the share of
+        // the works, in percent, that the builder pays to the city.
+        public int social,levy;
+        public int filed,price;
         // Construction starts once the city approves the plans.
         internal bool Planning(int day)=>!finished&&day<start;
     }
+    // The player's answer takes effect when the next day starts.
+    public enum PlanState { Settled, Waiting, Approved, Refused }
     // A flat reserved before it is built. The builder already holds the deposit.
     [Serializable] public struct HousingPresale { public long flat; public int buyer,price,deposit,day; }
     // One point of every chart. Counts are running totals.
@@ -33,6 +41,9 @@ namespace Haven
         public HousingProject[] HousingProjects;
         public HousingPresale[] HousingPresales;
         public int HousingPresold,HousingLapsed;
+        public int HousingApproved,HousingRefused,HousingWithdrawn;
+        // Recent decisions and how much they put builders off. Both fade.
+        public int HousingDecided,HousingDoubt;
         public int HousingRenovated,HousingBuilt,HousingBankruptcies,HousingClaims,HousingStays;
     }
 
@@ -308,22 +319,12 @@ namespace Haven
                 }
                 int units=Max(1,Market.Units(address)),price=Max(60000,Market.QuoteAt(address).Price);
                 int cost=(int)Min(1500000000L,(long)units*price*62/100);
-                // The plot comes from the company that held it, and the city
-                // charges one percent of the works for the permit.
-                int land=(int)Min(400000000L,(long)units*price*14/100),permit=cost/100;
-                int debt=(int)((cost+(long)land)*65/100),bank=0;
-                for(int b=1;b<Banks;b++)if(Room(b)>Room(bank))bank=b;
-                if(Room(bank)<debt)debt=(int)Max(0,Room(bank));
-                int loan=Loan.Pack(bank,Min(1500,FixedRate+150),2,true);
-                if(debt>0){Lend(loan,debt);Org(developer).cash+=debt;}
-                Pay(developer,HousingMarket.Freeholder(address),land);Org(developer).spent+=land+permit;
-                Org(developer).cash-=permit;Tax(address,permit,1);
-                // The builder grant is paid once, when work starts.
-                int aid=(int)((long)cost*Min(10,Policy.developerAid)/100);
-                Grant(address,aid);Org(developer).cash+=aid;
+                int land=(int)Min(400000000L,(long)units*price*14/100);
                 int wait=Market.Permit(address,days,units);
-                projects.Add(new HousingProject{address=address,developer=developer,units=units,cost=cost,land=land,loan=loan,
-                    debt=debt,start=day+wait,done=day+wait+days});
+                var filed=new HousingProject{address=address,developer=developer,units=units,cost=cost,land=land,price=price,
+                    filed=day,start=day+wait,done=day+wait+days,plan=wait>0?PlanState.Waiting:PlanState.Settled};
+                if(wait==0)Fund(ref filed);
+                projects.Add(filed);
                 seen=true;
             }
             for(int i=projects.Count-1;i>=0;i--){
@@ -334,6 +335,10 @@ namespace Haven
                     // The site was cleared. The loan is still due.
                     if(p.debt>0){Pay(p.developer,0,p.debt);Discharge(p.loan,p.debt);}
                     Settle(p,0,day);projects.RemoveAt(i);continue;
+                }
+                if(p.plan!=PlanState.Settled){
+                    if(!Judge(ref p,day)){projects.RemoveAt(i);continue;}
+                    projects[i]=p;
                 }
                 int left=Market.Building(p.address,out int days)?days:0;
                 if(left>0&&p.Planning(day))continue;
@@ -347,7 +352,7 @@ namespace Haven
                     buildings[p.address]=(p.developer,day);
                     for(int u=0;u<Min(p.units,Flat.Room);u++){
                         long flat=Flat.Key(p.address,u);
-                        bool social=u*100<p.units*Policy.affordableShare;
+                        bool social=u<Social(p);
                         if(social)SetTitle(flat,new Title{owner=Authority,since=day});
                         Record(flat,day,(p.cost+p.land)/p.units,0,social?Authority:p.developer,DeedKind.Development);
                     }
@@ -356,6 +361,74 @@ namespace Haven
                 projects[i]=p;
             }
             if(seen)projects.Sort((a,b)=>a.address.CompareTo(b.address));
+        }
+        // The builder buys the plot from the company that held it and draws the
+        // loan once the plans pass.
+        void Fund(ref HousingProject p){
+            int debt=(int)((p.cost+(long)p.land)*65/100),bank=0;
+            for(int b=1;b<Banks;b++)if(Room(b)>Room(bank))bank=b;
+            if(Room(bank)<debt)debt=(int)Max(0,Room(bank));
+            p.loan=Loan.Pack(bank,Min(1500,FixedRate+150),2,true);p.debt=debt;
+            if(debt>0){Lend(p.loan,debt);Org(p.developer).cash+=debt;}
+            Pay(p.developer,HousingMarket.Freeholder(p.address),p.land);
+            // The city charges one percent of the works for a permit, plus what
+            // this one asks. Refused plans pay nothing, so refusing earns nothing.
+            int fee=(int)((long)p.cost*(1+p.levy)/100);
+            Org(p.developer).cash-=fee;Tax(p.address,fee,1);
+            Org(p.developer).spent+=p.land+fee;
+            // The builder grant is paid once, when work starts.
+            int aid=(int)((long)p.cost*Min(10,Policy.developerAid)/100);
+            Grant(p.address,aid);Org(p.developer).cash+=aid;
+        }
+        // ---- Permits ---------------------------------------------------
+        internal const int RefusedDays=90,WithdrawnDays=30,HoldDays=60,LargePlan=10,LevyStep=5,MostLevy=20;
+        // Homes for the housing office, from the city rule or this permit.
+        internal int Social(in HousingProject p)=>Min(p.units,Max(p.social,(p.units*Policy.affordableShare+99)/100));
+        // A plan nobody answers passes when its time is up, unless the city
+        // chose to hold it.
+        internal bool Held(in HousingProject p)=>Policy.holdPlans==2||Policy.holdPlans==1&&p.units>=LargePlan;
+        // What the builder earns on every dollar spent, in percent.
+        // ponytail: assumes the homes sell at today's price within half a year.
+        internal int Margin(HousingProject p,int social,int levy){
+            p.social=social;
+            long spend=p.cost+(long)p.land+(long)p.cost*(1+levy-Min(10,Policy.developerAid))/100;
+            spend+=spend*65/100*(FixedRate+150)/20000;
+            return (int)(((long)(p.units-Social(p))*p.price-spend)*100/Max(1,spend));
+        }
+        // Builders differ, and all of them take less in a rising market.
+        internal int Hurdle(long address)=>8+(int)(Geo.Hash((uint)address^0x9du)%7)-Clamp(sim.Market.Change,-5,5);
+        internal bool Accepts(in HousingProject p,int social,int levy)=>social==0&&levy==0||Margin(p,social,levy)>=Hurdle(p.address);
+        internal int PlanAt(long address)=>projects.FindIndex(p=>p.address==address&&p.plan!=PlanState.Settled);
+        internal bool Decide(long address,bool approve,int social=0,int levy=0){
+            int i=PlanAt(address);
+            if(i<0)return false;
+            var p=projects[i];
+            p.plan=approve?PlanState.Approved:PlanState.Refused;
+            p.social=approve?Clamp(social,0,p.units):0;p.levy=approve?Clamp(levy,0,MostLevy):0;
+            projects[i]=p;return true;
+        }
+        // False when the plans are dead and the plot is open land again.
+        bool Judge(ref HousingProject p,int day){
+            if(p.plan==PlanState.Waiting){
+                if(day<p.start)return true;
+                if(!Held(p))p.plan=PlanState.Approved;
+                else if(day-p.filed<HoldDays){p.start++;p.done++;Market.Delay(p.address,1);return true;}
+            }
+            State.HousingDecided+=100;
+            if(p.plan!=PlanState.Approved||!Accepts(p,p.social,p.levy)){
+                bool refused=p.plan==PlanState.Refused;
+                if(refused)State.HousingRefused++;else State.HousingWithdrawn++;
+                State.HousingDoubt+=100;
+                Market.Vacate(p.address,refused?RefusedDays:WithdrawnDays);
+                return false;
+            }
+            State.HousingApproved++;
+            if(p.social>0||p.levy>0)State.HousingDoubt+=30;
+            // A quick answer lets the builders start at once.
+            int early=p.start-day;
+            if(early>0){Market.Delay(p.address,-early);p.start=day;p.done-=early;}
+            p.plan=PlanState.Settled;Fund(ref p);
+            return true;
         }
         // ---- Sales before completion -----------------------------------
         // From halfway through the work, residents who invest can reserve up to half
@@ -368,7 +441,7 @@ namespace Haven
                 foreach(var s in presales)if(Flat.Address(s.flat)==p.address)held++;
                 for(int k=held;k<p.units/2;k++){
                     int u=p.units-1-k;
-                    if(u<Flat.Room&&u*100>=p.units*Policy.affordableShare)open.Add((Flat.Key(p.address,u),price));
+                    if(u<Flat.Room&&u>=Social(p))open.Add((Flat.Key(p.address,u),price));
                 }
             }
             for(int i=0,at=0;i<Market.Households&&at<open.Count;i++){

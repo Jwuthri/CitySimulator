@@ -670,13 +670,16 @@ namespace Haven
                     c.Age>=18 && c.Work<0 && chance<190?Acuity.Routine:Acuity.None;
                 if(c.RegionalJob==0 && site.ClinicAddress>0 && priority!=Acuity.None && c.Employer!=Kind.Clinic){
                     c.ClinicAddress=site.ClinicAddress;
-                    // Route only new walk-ins. Never move a waiting patient,
-                    // change an ambulance assignment or extend service reach.
+                    // A staffed clinic can still run out of ward beds.
+                    // Refer new urgent inpatients early. Keep waiting patients
+                    // in place. Redirect new emergency calls before dispatch only.
                     int waiting=ClinicQueue[c.ClinicLot];
-                    if(priority!=Acuity.Critical&&waiting>math.max(2,Map[c.ClinicLot].jobs)){
+                    bool ward=priority==Acuity.Critical||priority==Acuity.Urgent&&((draw>>25)%3)==0;
+                    int threshold=ward?1:math.max(2,Map[c.ClinicLot].jobs);
+                    if(waiting>=threshold){
                         int district=Journey.VehicleGroup(site.Front,Sites,Map);
                         if(district!=0){
-                            int alternate=ReachableClinic(c.Home,district,waiting);
+                            int alternate=ReachableClinic(c.Home,district,waiting,ward);
                             if(alternate>=0)c.ClinicAddress=alternate+1;
                         }
                     }
@@ -723,15 +726,22 @@ namespace Haven
         int MedicalMinutes(int from,int to,int traffic) =>
             math.min(90,4+Journey.Distance(from,to,Size,Sites,Route)*(45+traffic)/100);
 
-        int ReachableClinic(int home,int district,int below=int.MaxValue)
+        int ReachableClinic(int home,int district,int below=int.MaxValue,bool referral=false)
         {
             int nearest=-1,distance=int.MaxValue;
             for(int i=1;i<=Clinics[0];i++){
                 int id=Clinics[i];
-                if(ClinicQueue[id]>=below)continue;
+                if(ClinicQueue[id]>=below||referral&&Map[id].jobs==0)continue;
                 var clinic=Map[id];
                 if(clinic.group!=Map[home].group||Journey.VehicleGroup(Sites[id].Front,Sites,Map)!=district)continue;
                 int d=Journey.ServiceDistance(home,id,clinic,Size,Outreach);
+                if(referral){
+                    // A referral may cross a catchment boundary on the same
+                    // road network. It cannot create coverage for an unserved home.
+                    int blocks=Journey.Blocks(home,id,Size);
+                    if(blocks>2*Catalog.Reach(clinic,Outreach))continue;
+                    d=blocks+ClinicQueue[id]*6;
+                }
                 if(d<distance){nearest=id;distance=d;}
             }
             return nearest;

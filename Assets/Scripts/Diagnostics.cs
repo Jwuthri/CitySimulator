@@ -18,6 +18,9 @@ namespace Haven
         }
         IEnumerator Capture()
         {
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-cleaningQA")>=0){
+                yield return CleaningFlight();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-havenStreetLoad")>=0){
                 // Run the same measured orbit as Eastbank over the starter district.
                 focus=goal=Grid.Pos(55,55);

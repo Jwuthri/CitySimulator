@@ -264,6 +264,7 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
 }
 
 sampler2D _RoadWearMap;
+float _SweepSeconds;
 // Relief in wall space keeps the material scale independent of lot size.
 // Sample the same grain on either side of a shallow ridge. Fade before
 // the joints fall below a pixel, including glancing views down a street.
@@ -342,7 +343,20 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
     UNITY_BRANCH if(d2<57600 && _DataLayer<.5 && _TransitPlan<.5 && _HousingView<.5){
         half fade=1-smoothstep(6400.,57600.,d2);
         if(id<1.5){
-            half wear=tex2D(_RoadWearMap,(p.xz/16+.5)/_Lots).r;
+            float4 pavement=tex2D(_RoadWearMap,(p.xz/16+.5)/_Lots);
+            half wear=pavement.r;
+            // Timetable shares the wear lookup. A clock jump needs no texture upload.
+            float sweptAt=dot(round(pavement.ba*255.),float2(1.,256.));
+            half dirt=pavement.g*2.55*(sweptAt>0 && _SweepSeconds>=sweptAt ? .125 : 1.);
+            if(dirt>.04 && d2<6400){
+                float2 q=p.xz*2.06;
+                float seed=frac(dot(floor(q),float2(.3167,.8171)));
+                float2 paper=abs(frac(q)-.25-.5*frac(seed*float2(71.,43.)));
+                half fleck=step(1.-.26*dirt,seed)*(1-smoothstep(.055,.125,max(paper.x,paper.y*1.8)));
+                half close=1-smoothstep(289.,1600.,d2);
+                color=lerp(color,half3(.28,.19,.101),dirt*.13*(1-smoothstep(1600.,6400.,d2)));
+                color=lerp(color,lerp(half3(.29,.12,.03),half3(.79,.76,.62),step(.5,frac(seed*27))),fleck*close);
+            }
             half grit=tex2D(_Aggregate,p.xz*.42).g;
             half seam=smoothstep(.42,.49,abs(frac(dot(p.xz,float2(.14,.27))+grit*.21)-.5));
             color*=lerp(1.05-.14*seam,.74+grit*.68-.37*seam,wear*fade);

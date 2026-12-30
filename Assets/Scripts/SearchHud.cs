@@ -36,9 +36,10 @@ namespace Haven
         Rect SearchBar=>SearchExpanded?R(22,136,354,44):CityBarVisible?R(18,16,106,38):R(30+ClockWidth,88,106,38);
 
         internal static string SearchTitle(int lot,Tile t){
+            var region=t.mapped&&RealRegion.Active?RealRegion.Current:null;
+            if(region!=null&&region.named.ContainsKey(lot))return region.Title(lot,t);
             if(CityPlaces.DiningLot(lot,t))return CityPlaces.Restaurant;
-            if(t.kind==Kind.Parking||t.design>0)return Catalog.Choice(t.kind,t.design);
-            return Names[(int)t.kind];
+            return region!=null?region.Title(lot,t):BuildingNames.Title(t,Grid.StyleSeed(lot%Grid.N,lot/Grid.N));
         }
         string LotTitle(int lot)=>IsLandmark(lot)?LandmarkName:view.fair.Has(lot)?"Fairground":SearchTitle(lot,tiles[lot]);
 
@@ -89,7 +90,7 @@ namespace Haven
                     for(int lot=0;lot<tiles.Length;lot++){
                         var t=tiles[lot];
                         if(t.kind<Kind.Homes||t.lotParent!=0||Grid.Zoned(t.kind)&&t.level==0)continue;
-                        if(query.Lot(lot,LotTitle(lot),Names[t.kind==Kind.Parking?12:(int)t.kind]))
+                        if(query.Lot(lot,LotTitle(lot),BuildingNames.Category(t)))
                             lotResults.Add(new SearchHit{lot=lot,position=SearchPosition(lot)});
                     }
                 }

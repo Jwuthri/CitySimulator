@@ -166,8 +166,14 @@ namespace Haven
         }
         void PickupReport(int id){
             var log=sim.LastWaste;const float x=40,y=123;
-            LotCard(R(x-18,y-12,344,305));
+            LotCard(R(x-18,y-12,344,352));
             Txt(R(x,y,308,28),"Waste   /   Last completed day",17,White,true);
+            var book=sim.Cleaning;
+            int runs=0;
+            for(int j=0;j<book.CountRuns;j++)if(book.Route(j).depot==id)runs++;
+            Fill(R(x,y+271,306,1),Line);
+            Txt(R(x,y+281,306,21),$"Sweeping today   ·   {runs} yard routes",14,White,true);
+            Txt(R(x,y+304,306,21),$"Citywide   ·   {book.Planned:N0} sections scheduled",13,Muted);
             if(log?.loads==null){Txt(R(x,y+55,308,34),"Run one full day to record collections.",14,Muted);return;}
             long here=0,old=0;int stops=0;
             foreach(var stop in log.loads)if(stop.depot==id){here+=stop.units;if(stop.arrears)old+=stop.units;stops++;}

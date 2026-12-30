@@ -233,7 +233,7 @@ namespace Haven
                 if(lot==Draft||!firstVisit.TryGetValue(lot,out int cursor))continue;
                 ref var t=ref sim.Tiles[lot];
                 if(!GeometryUtility.TestPlanesAABB(planes,new Bounds(Pos(x,z),Vector3.one*72)))continue;
-                int shown=0,inspected=0,servers=0,station=0,handoffs=0,breakPartner=-1;
+                int shown=0,inspected=0,servers=0,station=0,handoffs=0,breakPartner=-1,breakPose=-1;
                 bool ready=false,curbUsed=false;
                 Vector3 entry=default,along=default,outward=default;
                 BlockEnvelope shell=null;
@@ -312,6 +312,7 @@ namespace Haven
                         var adult=PersonAt(c,slot,lot,StreetActivity.Supervising,far,facingChild);
                         var child=PersonAt(kid,childSlot,lot,hop?StreetActivity.Hopscotch:StreetActivity.Play,near,-facingChild);
                         adult.Partner=kid.Id;child.Partner=c.Id;
+                        if(!hop)adult.PickupProgress=child.PickupProgress=Vector3.Distance(near,far);
                         if(PlacePerson(adult)){shown++;station+=2;if(PlacePerson(child))shown++;}
                         continue;
                     }
@@ -323,6 +324,7 @@ namespace Haven
                             var spot=entry+along*sideSign*(1.5f+handoffs/2*2.1f)+outward*.46f;
                             var guardian=PersonAt(c,slot,lot,role,spot,-along*sideSign);
                             guardian.Partner=pupil.Id;
+                            guardian.PickupProgress=Max(0,(minute-v.start)*60);
                             var childSpot=spot-along*(sideSign*.9f);
                             handoffs++;
                             if(geometry.Dry(childSpot)&&geometry.Check(entry,childSpot)&&
@@ -330,7 +332,8 @@ namespace Haven
                                geometry.Dry(spot)&&geometry.Check(entry,spot)&&PlacePerson(guardian)){
                                 shown++;
                                 var student=PersonAt(pupil,c.Companion-1,lot,StreetActivity.School,childSpot,along*sideSign);
-                                student.Partner=c.Id;if(PlacePerson(student))shown++;
+                                student.Partner=c.Id;student.PickupProgress=guardian.PickupProgress;
+                                if(PlacePerson(student))shown++;
                                 if(c.CarEscort&&!curbUsed&&Street.Count<DrawCapacity-4){
                                     int curb=Access!=null?Access(lot):sim.Frontage(lot);
                                     if(curb>=0&&Parking.LoadingSpace(curb,v.start,entry,out var car,out var direction)&&
@@ -392,8 +395,10 @@ namespace Haven
                        Shutter(t,sim.Report(lot),hour)<.15f&&OnDuty(lot,out var clerk,out int clerkSlot)){
                         var till=entry+along*1.16f+outward*.33f;
                         var pickup=till+outward*.98f;
-                        if(geometry.Dry(pickup)&&geometry.Dry(till)&&geometry.Check(entry,till)&&geometry.Check(till,pickup)){
+                        if(geometry.Dry(pickup)&&geometry.Dry(till)&&geometry.Check(entry,till)&&geometry.Check(till,pickup)&&
+                           !Blocked(pickup,false,true,false)&&GeometryUtility.TestPlanesAABB(planes,new Bounds(pickup,Vector3.one*4))){
                             var seller=PersonAt(clerk,clerkSlot,lot,StreetActivity.Cashier,till,outward);
+                            seller.Partner=c.Id;
                             seller.PickupProgress=InverseLerp(3,0,v.end-minute);
                             var customer=PersonAt(c,slot,lot,StreetActivity.Checkout,pickup,-outward);
                             customer.PickupProgress=seller.PickupProgress;
@@ -402,8 +407,9 @@ namespace Haven
                                 servers++;shown++;station=2;
                                 customer.Partner=clerk.Id;
                                 if(PlacePerson(customer)){
-                                    Street.Items[idx].Partner=c.Id;shown++;continue;
+                                    shown++;continue;
                                 }
+                                Street.Items[idx].Partner=0;
                             }
                         }
                     }
@@ -481,14 +487,31 @@ namespace Haven
                         visitor.Partner=Street.Items[breakPartner].Id;
                         visitor.Forward=(Street.Items[breakPartner].Position-pos).normalized;
                     }
+                    int batch=TransitModels.Riders+visitor.Style;
+                    int firstSlot=counts[batch];
                     if(PlacePerson(visitor,gait)){
                         shown++;
                         if(chatting){
                             ref var colleague=ref Street.Items[breakPartner];
                             colleague.Partner=c.Id;
                             colleague.Activity=StreetActivity.Conversation;
+                            // The first worker has already been batched. Turn the actual
+                            // instance and update its pose before the crowd is drawn.
+                            if(breakPose>=0){
+                                colleague.Forward=-visitor.Forward;
+                                int slotId=TransitModels.Riders+colleague.Style;
+                                ref var body=ref instances[slotId][breakPose];
+                                float scale=body.m11;
+                                body.m00=body.m22=scale*colleague.Forward.z;
+                                body.m02=scale*colleague.Forward.x;body.m20=-body.m02;
+                                var pose=new Vector4(0,0,0,-3);
+                                Conversation(colleague.Id,c.Id,CitySecond,ref pose);
+                                extraMotion[slotId-TransitModels.Riders][breakPose]=StreetModels.Dress(pose,colleague.Id);
+                            }
                         }
-                        breakPartner=role==StreetActivity.Break&&station%2==1?Street.Count-1:-1;
+                        breakPartner=role==StreetActivity.Break&&station%2==1&&
+                            Street.Items[Street.Count-1].Activity==StreetActivity.Break?Street.Count-1:-1;
+                        breakPose=breakPartner>=0&&firstSlot<counts[batch]&&(eye-pos).sqrMagnitude<42*42?firstSlot:-1;
                     }else breakPartner=-1;
                 }
             }

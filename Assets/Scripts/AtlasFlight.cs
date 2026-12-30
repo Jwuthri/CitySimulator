@@ -89,6 +89,65 @@ namespace Haven
             PlaceCamera();
         }
 
+        // Real names and street fronts in each surveyed city.
+        IEnumerator FacadeFlight(Func<string,IEnumerator> shot){
+            Begin(true);rate=0;cycle=false;clock=12;
+            for(int i=0;i<30;i++)yield return null;
+            foreach(var (key,fits) in new (string,Func<Tile,bool>)[]{("Store",t=>t.kind==Kind.Shops&&BuildingNames.Retail(t)),
+                ("Flats",t=>t.kind==Kind.Homes&&t.level>2&&!Catalog.Mixed(t)),("Mixed",Catalog.Mixed)}){
+                int lot=Array.FindIndex(tiles,t=>!t.mapped&&t.people>0&&t.build==0&&fits(t));
+                if(lot<0){Debug.Log("Atlas has no "+key+" lot");continue;}
+                InspectLot(lot);
+                Debug.Log($"Atlas {key}: {SearchTitle(lot,tiles[lot])}");
+                var center=Footprint.At(lot,tiles[lot]).Center;int road=sim.Frontage(lot);
+                var toward=road<0?Vector3.forward:center-Footprint.At(road,tiles[road]).Center;
+                focus=goal=center+Vector3.up*4;
+                angle=goalAngle=Mathf.Atan2(toward.x,toward.z)*Mathf.Rad2Deg+12;distance=goalDistance=34;tilt=goalTilt=14;PlaceCamera();noticeEnd=0;
+                for(int i=0;i<60;i++)yield return null;
+                yield return shot("City"+key);
+                Close();
+            }
+            foreach(int id in new[]{5,6,7,8,9,10,11}){
+                yield return LaunchRegion(id);
+                rate=0;noticeEnd=0;
+                var map=RealRegion.Current;
+                Debug.Log($"Atlas names in {city}: {map.named.Count} addresses, {map.shopfronts} shopfronts");
+                if(map.named.Count==0||map.shopfronts==0)Debug.LogError("Atlas building names missing in "+city);
+                // Three streets for each city, in case a tree hides one.
+                var fronts=new System.Collections.Generic.List<MapFeature>();
+                bool tower=false;
+                foreach(var district in map.regions){
+                    if(district==null)continue;
+                    foreach(var f in district){
+                        if(f.type!=1)continue;
+                        tower|=f.name=="Salesforce Tower";
+                        if(f.frontage>=0&&f.minHeight<.3f&&f.height>11&&f.height<32&&f.parts==null&&
+                            f.shops?.Length>1&&BuildingNames.Sign(f.shops[0])!=null)fronts.Add(f);
+                    }
+                }
+                if(id==6&&!tower)Debug.LogError("Atlas lost the name of Salesforce Tower");
+                if(fronts.Count==0){Debug.LogError("Atlas found no named shop in "+city);continue;}
+                float Rank(MapFeature f)=>(f.pickBounds.center-map.focal).sqrMagnitude;
+                fronts.Sort((a,b)=>Rank(a).CompareTo(Rank(b)));
+                cycle=false;clock=12;
+                for(int k=0;k<3;k++){
+                    var f=fronts[Mathf.Min(k*9,fronts.Count-1)];
+                    Debug.Log($"Atlas front {id}.{k}: {SearchTitle(f.tile,tiles[f.tile])}, signs {string.Join(" / ",f.shops)}");
+                    FrameMappedFront(f);
+                    if(k==0){for(int i=0;i<30;i++)yield return null;yield return shot("Panel"+id);}
+                    Close();hideUI=true;noticeEnd=0;
+                    distance=goalDistance=17;tilt=goalTilt=6;PlaceCamera();
+                    for(int i=0;i<60;i++)yield return null;
+                    yield return shot($"Front{id}-{k}");
+                    if(k==2){clock=21;yield return shot("Evening"+id);clock=12;}
+                    distance=goalDistance=70;tilt=goalTilt=36;PlaceCamera();
+                    for(int i=0;i<60;i++)yield return null;
+                    yield return shot($"Block{id}-{k}");
+                    hideUI=false;
+                }
+            }
+        }
+
         IEnumerator AtlasFlight(){
             string dir=Path.GetDirectoryName(Application.dataPath)+"/../";
             bool comparison=Array.IndexOf(Environment.GetCommandLineArgs(),"-parisComparison")>=0;
@@ -134,6 +193,11 @@ namespace Haven
                     }
                     Debug.Log("Atlas search found and pinned "+name);
                 }
+                Debug.Log("Atlas finished");Application.Quit();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-facadeQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
+                yield return FacadeFlight(Shot);
                 Debug.Log("Atlas finished");Application.Quit();yield break;
             }
             if(comparison){
