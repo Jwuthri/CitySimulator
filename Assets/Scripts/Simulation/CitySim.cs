@@ -411,6 +411,7 @@ namespace Haven
                     int lot=buildings[j];
                     ref var t=ref Tiles[lot];
                     if(t.kind==Kind.Empty||t.kind==Kind.Road||t.lotParent!=0)Clear(lot,day);
+                    t.brand=reports.TryGetValue(lot,out var firm)&&!firm.Cleared?firm.Brand:0;
                 }
                 // Derived once per city edit so Burst jobs and inspector quotes share the limit.
                 for(int i=0;i<Tiles.Length;i++)if(Catalog.StaffLimited(Tiles[i]))
@@ -547,9 +548,11 @@ namespace Haven
             operating.Gdp=operating.Gdp*(450+operating.Scores.Productivity)/500;
             State.RecordReview(advance,counts[10]!=0);
             counts[10]=0;
+            if(!advance)PublishFirms(day);
             if (advance)
             {
                 State.Day = day;
+                PublishFirms(day);NotePatrons(day);
                 CloseServices(day);
                 State.compact.Close(State,operating);
                 CivicDay();

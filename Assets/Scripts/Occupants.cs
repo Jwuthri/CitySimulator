@@ -248,7 +248,12 @@ namespace Haven
             bool medical=r.Kind==Kind.Clinic,school=r.Kind==Kind.School;
             bool shop=Catalog.Business(r.Kind);
             Card(R(x,y,351,580));
-            Txt(R(x+22,y+13,265,37),medical?"Hospital operations":school?"School operations":shop?"Business operations":"Workforce",18,White,true);
+            Txt(R(x+22,y+13,265,37),medical?"Hospital operations":school?"School operations":shop?"":"Workforce",18,White,true);
+            if(shop){
+                string firm=(r.Bankrupt?"Premises to let":FirmNames.Name(selected,tiles[selected],r.Brand))+"  ›";
+                Txt(R(x+22,y+13,184,37),firm,Fit(firm,184,18),White,true);
+                if(Action(R(x+18,y+13,190,37),"About this business")){ShowBusiness(selected);return;}
+            }
             if(Sym(R(x+299,y+13,38,38),24,"Close")){Close();return;}
             if(shop&&Button(R(x+211,y+15,81,34),r.Kind==Kind.Offices?"Terms":"Supply",reportPeriod==4))reportPeriod=4;
             x+=22;y+=63;
@@ -303,7 +308,7 @@ namespace Haven
                             Stat("Stock after sales",r.ClosingStock.ToString("N0"));
                             Stat("Inventory delivered",r.Delivered.ToString("N0"));
                         }
-                        Stat(r.Bankrupt?"Bankrupt until":"Cash balance",r.Bankrupt?"Day "+r.ClosedUntil:"$"+r.Capital.ToString("N0"),r.Bankrupt?Rose:Mint);
+                        Stat(r.Bankrupt?"To let from":"Cash balance",r.Bankrupt?"Day "+r.ClosedUntil:"$"+r.Capital.ToString("N0"),r.Bankrupt?Rose:Mint);
                     }
                     Stat(r.Kind==Kind.Shops?"Customers":r.Kind==Kind.Offices?"Clients":"Orders filled",a.Customers.ToString("N0"));
                     Stat("Revenue","$"+a.Revenue.ToString("N0"));

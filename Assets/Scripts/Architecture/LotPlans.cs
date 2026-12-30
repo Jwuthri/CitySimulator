@@ -51,7 +51,7 @@ namespace Haven
             // A stored finish may predate growth into a regional block. Protect
             // its silhouette even when this lot came from a painted save.
             if(!StreetKit||t.mapped||RegionalHome(t,Bay.World))t.style=default;
-            var site=new Lot(g,seed,ModelLevel(t),t.design,t.income);
+            var site=new Lot(g,seed,ModelLevel(t),t.design,t.income,t.brand);
             if(t.parcel.Active){
                 CurveParcel parcel=null;
                 if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out parcel))

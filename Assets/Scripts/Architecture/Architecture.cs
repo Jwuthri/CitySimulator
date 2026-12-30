@@ -30,7 +30,7 @@ namespace Haven
         internal static void DrawModel(Geo g, Tile tile, int seed)
         {
             int level=ModelLevel(tile);
-            var lot = new Lot(g, seed, level, tile.design, tile.income);
+            var lot = new Lot(g, seed, level, tile.design, tile.income, tile.brand);
             if(tile.build>0){lot.Site(tile);return;}
             if(Catalog.Mixed(tile)){lot.MixedUse(tile);return;}
             if((tile.kind==Kind.Power||tile.kind==Kind.Water)&&lot.UtilityModules(tile))return;
@@ -98,15 +98,16 @@ namespace Haven
         };
 
         readonly Geo g;
-        readonly int seed, level, design, income;
+        readonly int seed, level, design, income, brand;
         readonly Color32 plaster, roof, accent;
         bool Fine => !g.low;
 
-        public Lot(Geo geo, int seed, int level,int design=0,int income=0)
+        public Lot(Geo geo, int seed, int level,int design=0,int income=0,int brand=0)
         {
             this.g = geo;
             this.seed = seed;
             this.level = level;this.design=design;this.income=income;
+            this.brand=brand==0?seed:brand; // The firm inside, for its signs.
             plaster = Plasters[Hash(seed, 2) % Plasters.Length];
             roof = Roofs[Hash(seed, 5) % Roofs.Length];
             accent = Accents[Hash(seed, 9) % Accents.Length];

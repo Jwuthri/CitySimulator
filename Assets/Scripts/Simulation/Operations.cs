@@ -95,6 +95,7 @@ namespace Haven
         void RestoreReports(){
             reports=new NativeHashMap<int,Operations>(256,Allocator.Persistent);
             deliveries=new NativeList<Delivery>(256,Allocator.Persistent);
+            firmNews=new NativeList<int>(256,Allocator.Persistent);
             if(State.Businesses!=null)foreach(var r in State.Businesses)
                 if((uint)r.Lot<map.Length){
                     var saved=r;
@@ -104,6 +105,9 @@ namespace Haven
                     // Before firms reviewed their own pay, every raise came from the player.
                     if(r.WagePremium>0&&r.Move==FirmMove.None)saved.ManualTerms=true;
                     if(r.Held>0)Tiles[r.Lot].condition.suspended=r.Held;
+                    // Firms from older saves take the name on their sign.
+                    if(r.Home==0&&!r.Cleared&&Catalog.Business(saved.Kind))saved.Home=r.Lot+1;
+                    if(!r.Cleared)Tiles[r.Lot].brand=saved.Brand;
                     saved.loaded=saved.Kind==r.Kind&&r.Today.Days!=0;
                     reports[r.Lot]=saved;
                 }
@@ -147,7 +151,7 @@ namespace Haven
     }
 
     [BurstCompile]
-    internal struct OperationsJob:IJob
+    internal partial struct OperationsJob:IJob
     {
         public NativeHashMap<int,Operations> Reports;
         [ReadOnly] public NativeArray<Citizen> People;
@@ -228,25 +232,28 @@ namespace Haven
                 Kind kind=Catalog.Mixed(t)?Kind.Shops:t.kind;
                 if(kind<Kind.Shops || t.build>0 || Grid.Zoned(t.kind)&&t.level==0){Operations.Clear(Reports,lot,kind,Day);continue;}
                 Reports.TryGetValue(lot,out var r);
-                if(r.Kind!=kind||r.Cleared)r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700}.After(r);
+                if(r.Kind!=kind||r.Cleared){
+                    r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700}.After(r);
+                    if(Catalog.Business(kind))Found(ref r);
+                }
                 if(Advance && r.Today.Days!=0){
                     if(r.Kind==Kind.Park || r.Kind==Kind.Power || r.Kind==Kind.Water)r.MaintenanceCarry=r.PendingWork;
                     r.Yesterday=r.Today;r.Month.Add(r.Today);r.Year.Add(r.Today);
-                    if(Day%30==0){r.LastMonth=r.Month;r.Month=default;}
+                    if(Day%30==0){r.RevenueBefore=r.LastMonth.Revenue;r.LastMonth=r.Month;r.Month=default;}
                     if(Day%360==0){r.LastYear=r.Year;r.Year=default;}
                     if(Catalog.Business(r.Kind)){
                         r.OpeningStock=r.ClosingStock;
                         r.Capital=(int)math.clamp((long)r.Capital+r.Today.Profit,-1000000000L,1000000000L);
                         if(r.Capital<0 && !r.Bankrupt){
-                            r.ClosedUntil=Day+14;r.Failures++;r.OpeningStock=0;
-                            r.FailedAgain=t.level<=r.FailedLevel&&Day-r.FailedDay<Operations.Memory;
-                            r.FailedDay=Day;r.FailedLevel=t.level;
-                            r.LastLayoffs=r.Crew.Hired;
+                            r.Fail(Day,t.level);
+                            r.Remember(FirmEvent.Failed,Day,r.LastLayoffs);
+                            News.Add(lot);
                         }
                         if(r.Bankrupt && r.ClosedUntil<=Day){
-                            r.ClosedUntil=0;r.Capital=math.max(1,Catalog.JobCapacity(t))*1700;
-                            r.Sourcing=SupplyPolicy.Automatic;r.WagePremium=0;
-                            r.ManualTerms=false;r.Move=FirmMove.None;
+                            // A different firm, with its own books and terms.
+                            r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700,
+                                LastLayoffs=r.LastLayoffs,cutDay=r.cutDay,redundancies=r.redundancies}.After(r);
+                            Found(ref r);
                         }
                     }
                 }

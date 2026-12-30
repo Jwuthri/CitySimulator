@@ -212,7 +212,7 @@ namespace Haven
         void RetailFront(float width,bool cafe)
         {
             int style=Pick(526,5);
-            string shop=BuildingNames.Sign(BuildingNames.Shop(seed));
+            string shop=BuildingNames.Sign(BuildingNames.Shop(brand));
             B(0,3.55f,-3.624f,width-.2f,.8f,.07f,Shade(accent,.58f));
             StoreSign(0,3.55f,-3.682f,shop,UnityEngine.Mathf.Min(.132f,(width-.5f)/(shop.Length*4)));
             // Projecting enamel sign with pictograms on both walking approaches.

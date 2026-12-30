@@ -314,6 +314,7 @@ namespace Haven
                 sig^=unchecked(t.garden*13579);
                 if(Catalog.Independent(t))sig^=0x1F13175;
                 if(!t.mapped&&Grid.Zoned(t.kind))sig^=Geo.Patina(t)*792491^(t.condition.closed>0?32177:0)^Min(5,t.distress/15)*27691^(t.condition.daysLeft>0||HomeWorks.Contains(i)?0x136852:0);
+                if(t.brand!=0)sig^=unchecked(t.brand*40503); // A new firm hangs a new sign.
                 if(Catalog.Landfill(t))sig^=(t.refuse*5/Catalog.Storage(t))*71513;
                 if(code==cached[i]&&sig==signatures[i])continue;
                 pending=true;signatures[i]=sig;

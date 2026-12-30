@@ -19,6 +19,7 @@ namespace Haven
         public Viability condition;
         [System.NonSerialized] internal bool protectedSite;
         [System.NonSerialized] internal SiteScore siteScore;
+        [System.NonSerialized] internal int brand; // Names the firm inside. Zero before the first one opens.
         public int value, traffic, pollution, mood; // 0..100
         public bool connected, power, water, health, education, park;
         public int group;

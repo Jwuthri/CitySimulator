@@ -252,7 +252,7 @@ namespace Haven
             string word=t.kind==Kind.Industry&&design>=4?(design==4?"PRESS":"TECH"):
                 medical&&design==4?"URGENT":medical?(t.design==1?"CLINIC":"HOSPITAL"):t.kind==Kind.School?
                 (design==3?"CAMPUS":"SCHOOL"):t.kind==Kind.Industry?"DEPOT":
-                BuildingNames.Sign(BuildingNames.Retail(t)?BuildingNames.Shop(seed):BuildingNames.Title(t,seed),24);
+                BuildingNames.Sign(BuildingNames.Retail(t)?BuildingNames.Shop(brand):BuildingNames.Title(t,seed),24);
             StoreSign(x,fascia.y,fascia.z-.041f,word,Min(.083f,(w+.35f)/(word.Length*4)));
             Top(x,.064f,front-awning*.5f,w-.4f,awning,Concrete);
         }

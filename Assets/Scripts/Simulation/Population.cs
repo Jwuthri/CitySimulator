@@ -330,7 +330,7 @@ namespace Haven
             // against those shifts, including the first day after a reload.
             var operations = new OperationsJob {
                 OrderIndex=State.compact.Orders(State.economy.activeOrders,day),
-                LotIndex=employers, Staff=dailyStaff, Shelves=shelves, Patrons=patrons, Shipments=deliveries, Route=route, Size=size,
+                LotIndex=employers, Staff=dailyStaff, Shelves=shelves, Patrons=patrons, Shipments=deliveries, News=firmNews, Route=route, Size=size,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
             }.Schedule(care);
@@ -411,6 +411,7 @@ namespace Haven
             if(homeRoll.IsCreated)homeRoll.Dispose();
             if(reports.IsCreated)reports.Dispose();
             if(deliveries.IsCreated)deliveries.Dispose();
+            if(firmNews.IsCreated)firmNews.Dispose();
             DisposeSocial();
             DisposeZones();
             DisposeCommutes();

@@ -71,12 +71,13 @@ namespace Haven
         internal bool Barred(int level,int day)=>FailedAgain&&level>=FailedLevel&&day-FailedDay<Memory;
         internal Operations After(in Operations past){
             var r=this;
-            if(past.Kind==Kind){r.Failures=past.Failures;r.FailedDay=past.FailedDay;r.FailedLevel=past.FailedLevel;r.FailedAgain=past.FailedAgain;}
+            r.Former=past.Home==0?past.Former:past.Brand;
+            if(past.Kind==Kind){r.Lease=past.Lease;r.Failures=past.Failures;r.FailedDay=past.FailedDay;r.FailedLevel=past.FailedLevel;r.FailedAgain=past.FailedAgain;}
             return r;
         }
         internal static void Clear(NativeHashMap<int,Operations> reports,int lot,Kind kind,int day){
             if(!reports.TryGetValue(lot,out var r))return;
-            if(r.Kind==kind&&Catalog.Business(kind)&&r.Failed(day))
+            if(r.Kind==kind&&Catalog.Business(kind)&&(r.Failed(day)||r.Lease!=0))
                 reports[lot]=new Operations{Kind=kind,Lot=lot,ClosedUntil=NoFirm}.After(r);
             else reports.Remove(lot);
         }
@@ -99,7 +100,7 @@ namespace Haven
             plan.build>0?Permit.Ready:Offer(lot,plan,group,net,net.DemandFor(plan,ShareAt(lot,group)));
         // The player's bulldozer does not wipe the lot's record either.
         void Clear(int lot,int day){
-            reports.TryGetValue(lot,out var past);
+            if(reports.TryGetValue(lot,out var past)&&past.Lease!=0){past.Lease=0;reports[lot]=past;}
             Operations.Clear(reports,lot,Tiles[lot].kind==Kind.Empty&&Tiles[lot].lotParent==0?past.Kind:Kind.Empty,day);
         }
     }

@@ -65,6 +65,17 @@ namespace Haven
         // there, and the spending of the households that prefer it.
         NativeArray<int> shelves,patrons;
 
+        // Kept with the books the evening before a review, so a city that is
+        // saved that night decides the same.
+        void NotePatrons(int day){
+            if((day+1)%ReviewEvery!=0)return;
+            for(int i=0;i<BuildingCount;i++){
+                int id=BuildingId(i);
+                if(!reports.TryGetValue(id,out var r)||r.Shelf==shelves[id]+1&&r.Patrons==patrons[id])continue;
+                r.Shelf=shelves[id]+1;r.Patrons=patrons[id];reports[id]=r;
+            }
+        }
+
         // Companies decide once a week from finished days only, before the next
         // census opens. The map, payroll and hiring then all see one decision.
         void ReviewFirms(){
@@ -75,15 +86,17 @@ namespace Haven
             // of openings. Keep two vacancies for each of them, and one post
             // in a hundred open. Beyond that, layoffs only cut spending.
             var spare=new Dictionary<int,int>();
+            var orders=new long[Homes.Zones*3];
             for(int i=0;i<BuildingCount;i++){
                 int id=BuildingId(i),group=map[id].group;
                 var r=Report(id);
+                if(Catalog.Business(r.Kind))orders[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)]+=r.Demand;
                 spare.TryGetValue(group,out int open);
                 if(Catalog.Business(r.Kind)&&!r.Bankrupt&&!r.ManualHiring)open+=r.Crew.Vacancies*100-r.Crew.Positions;
                 spare[group]=open-dailyStaff[i].SeekingWork*200;
-                if(shelves[id]<0)continue;
+                if(r.Shelf==0)continue;
                 areas.TryGetValue(group,out var a);
-                areas[group]=(a.spent+patrons[id],a.size+Pull(id));
+                areas[group]=(a.spent+r.Patrons,a.size+Pull(id));
             }
             foreach(int group in new List<int>(spare.Keys))spare[group]/=100;
             bool downturn=State.economy.phase==2||State.frozenJobs>0;
@@ -96,8 +109,8 @@ namespace Haven
                     r.Today.Days==0||r.Capital+r.Today.Profit<0)continue;
                 bool steady=r.ReviewDay==day-ReviewEvery;
                 long earned=(long)r.Capital-r.ReviewCapital;
-                if(shelves[id]>=0&&areas.TryGetValue(map[id].group,out var area)&&area.spent>0){
-                    double fair=patrons[id]*(double)area.size/(area.spent*(double)Pull(id));
+                if(r.Shelf>0&&areas.TryGetValue(map[id].group,out var area)&&area.spent>0){
+                    double fair=r.Patrons*(double)area.size/(area.spent*(double)Pull(id));
                     // Half of this reaches a shop's sales, and many shops keep
                     // only a tenth of those. A wider swing sinks whole streets
                     // while the favorites are sold out.
@@ -109,6 +122,9 @@ namespace Haven
                     r.Appeal+=gap/4+Math.Sign(gap%4);
                 }
                 r.ReviewDay=day;r.ReviewCapital=r.Capital;
+                r.Weekly=steady?(int)Math.Clamp(earned,int.MinValue,int.MaxValue):0;
+                r.Share=(int)(r.Demand*100000L/Math.Max(1,orders[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)]));
+                if(day%28==0){r.ShareBefore=r.ShareMark;r.ShareMark=r.Share;}
                 if(steady){
                     int room=spare[map[id].group];
                     Decide(id,day,earned,downturn,ref room,ref r);
@@ -118,6 +134,8 @@ namespace Haven
                 reports[id]=r;
             }
             Promote(downturn);
+            if(day%56==0&&!downturn)GiveUp(day);
+            ReviewChains(day);
         }
 
         // A bigger shop is expected to draw more, but not in proportion.
@@ -204,6 +222,7 @@ namespace Haven
 
         static void Record(ref Operations r,FirmMove move,int day,int size,int weeks){
             r.Move=move;r.MoveDay=day;r.MoveSize=size;r.MoveWeeks=weeks;r.MoveHired=r.Crew.Hired;
+            r.Remember((FirmEvent)(7+(int)move),day,size);
             r.ShortWeeks=r.FullWeeks=0;
         }
 

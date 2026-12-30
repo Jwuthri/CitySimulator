@@ -10,37 +10,31 @@ using static UnityEngine.Mathf;
 namespace Haven
 {
     // Titles for the inspector, search and street signs. Names in a player's
-    // city follow the address, so they need no save data. Surveyed cities use
-    // the names in the installed map files and never invent one.
+    // city follow the address, or the firm inside, so they need no save data.
+    // Surveyed cities use the names in the installed map files. They only
+    // invent one for a firm that moves in after another has failed.
     internal static class BuildingNames
     {
-        // Short enough for a 2 m fascia.
-        static readonly string[] ShopWords={"Luna","Olive","Otter","Pearl","Nova","Rosa","Finch","Tilda","Maple","Coral","Ember","Fern",
-            "Hazel","Iris","Juno","Lark","Mila","Nori","Opal","Piper","Quinn","Robin","Sage","Wren"};
-        static readonly string[] HouseWords={"Alder","Ashby","Aspen","Beacon","Birch","Bramble","Briar","Cedar","Clover","Copper","Dover","Elm",
-            "Fairview","Garnet","Glen","Harbor","Hawthorn","Heron","Juniper","Kestrel","Larch","Laurel","Linden","Marlow",
-            "Meridian","Mill","Myrtle","Northgate","Orchard","Quarry","Ridge","Rowan","Sterling","Tamarind","Thistle","Willow"};
-        static readonly string[] Trades={"CAFE","MARKET","BOOKS","BAKERY","DELI","FLORA","BEAN","BENTO","PIZZA","PASTA","TEA","SALON"};
-        static readonly string[] TradeTitles={"Café","Market","Books","Bakery","Deli","Flowers","Coffee","Bento","Pizza","Pasta","Tea","Salon"};
-
-        static int Trade(int seed)=>Lot.Hash(seed,853)%Trades.Length;
         // The stock and hanging sign depend on this word.
-        internal static string TradeWord(int seed)=>Trades[Trade(seed)];
+        internal static string TradeWord(int brand)=>FirmNames.Sign(brand) switch{"Flowers"=>"FLORA","Coffee"=>"BEAN",string trade=>Sign(trade)};
         internal static bool Retail(Tile t)=>Catalog.Mixed(t)||t.kind==Kind.Shops&&!Catalog.Office(t)&&t.design!=3;
-        internal static string Shop(int seed)=>ShopWords[Lot.Hash(seed,1867)%ShopWords.Length]+" "+TradeTitles[Trade(seed)];
+        internal static string Shop(int brand)=>FirmNames.Shop(brand);
 
         internal static string Title(Tile t,int seed){
             if(!Zoned(t.kind)||Catalog.ForSale(t))
                 return t.kind==Kind.Parking||t.design>0?Catalog.Choice(t.kind,t.design):Mayor.KindName(t.kind);
-            string word=HouseWords[Lot.Hash(seed,1871)%HouseWords.Length]+" ";
+            // Offices and homes keep the building's name. A shop or works has its firm's.
+            int brand=t.brand==0?seed:t.brand;
+            string word=FirmNames.Houses[Lot.Hash(Retail(t)||t.kind==Kind.Industry||t.design==3?brand:seed,1871)%FirmNames.Houses.Length]+" ";
             int pick=Lot.Hash(seed,1873);
-            if(Catalog.Mixed(t))return Shop(seed)+" & Apartments";
+            if(Catalog.Mixed(t))return Shop(brand)+" & Apartments";
             if(t.kind==Kind.Homes)return word+t.design switch{
                 1=>"House",2=>"Apartments",3=>"Condos",5=>"Row Houses",6=>"Tower",
                 _=>t.level<=2?"House":t.level>=5?"Tower":(pick%3) switch{0=>"Apartments",1=>"Residences",_=>"Court"}
             };
             if(Catalog.Office(t))return word+(t.design==5||t.level>=5?"Office Tower":(pick%3) switch{0=>"Offices",1=>"Business Center",_=>"Exchange"});
-            if(t.kind==Kind.Shops)return t.design==3?word+"Hotel":Shop(seed);
+            if(t.kind==Kind.Shops)return t.design==3?word+"Hotel":Shop(brand);
+            if(brand>=FirmNames.Fresh)return FirmNames.Works(t,brand);
             return word+(t.design>0?Catalog.Choice(t.kind,t.design):"Works");
         }
 

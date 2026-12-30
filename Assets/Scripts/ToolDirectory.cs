@@ -89,6 +89,7 @@ namespace Haven
             new("Live Paris","Open the real maps picker","",m=>{m.mappedPicker=true;m.citySelection=8;m.Open(Panel.New);},"flights incidents"),
             new("Census","Population and city totals","",m=>m.DirectoryReport(3)),
             new("Headlines","Read the city news","",m=>m.DirectoryReport(1)),
+            new("Businesses","Largest, growing and failing firms","",m=>m.OpenBusinesses(),"business directory companies shops chains bankrupt rivals jobs"),
             new("Bus timetable","Departures on the active line","",m=>m.DirectoryBus(true),"schedule times"),
             new("Bus service","Fares and frequency","",m=>m.DirectoryBus(false),"routes ticket"),
             new("Browse homes","Inspect an occupied property","",m=>m.VisitNextHome(false),"household budget"),

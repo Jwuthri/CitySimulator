@@ -37,9 +37,11 @@ namespace Haven
 
         internal static string SearchTitle(int lot,Tile t){
             var region=t.mapped&&RealRegion.Active?RealRegion.Current:null;
-            if(region!=null&&region.named.ContainsKey(lot))return region.Title(lot,t);
+            bool replaced=t.brand>=FirmNames.Fresh&&(BuildingNames.Retail(t)||t.kind==Kind.Industry);
+            // A named building keeps its name when the shop inside changes.
+            if(region!=null&&region.named.TryGetValue(lot,out var place)&&(place.name!=null||!replaced))return region.Title(lot,t);
             if(CityPlaces.DiningLot(lot,t))return CityPlaces.Restaurant;
-            return region!=null?region.Title(lot,t):BuildingNames.Title(t,Grid.StyleSeed(lot%Grid.N,lot/Grid.N));
+            return region!=null&&!replaced?region.Title(lot,t):BuildingNames.Title(t,Grid.StyleSeed(lot%Grid.N,lot/Grid.N));
         }
         string LotTitle(int lot)=>IsLandmark(lot)?LandmarkName:view.fair.Has(lot)?"Fairground":SearchTitle(lot,tiles[lot]);
 

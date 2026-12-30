@@ -13,7 +13,9 @@ namespace Haven
     {
         internal const string Restaurant="McDonald's";
         internal static bool DiningLot(int lot,Tile t)=>t.kind==Kind.Shops && t.design<=1 &&
-            t.level>0 && t.build==0 && t.lotParent==0 && unchecked((uint)lot*2654435761u)<0x30000000;
+            t.level>0 && t.build==0 && t.lotParent==0 && unchecked((uint)lot*2654435761u)<0x30000000 &&
+            // The next tenant brings its own trade.
+            (t.brand==0 || t.brand==Grid.StyleSeed(lot%Grid.N,lot/Grid.N));
         internal static bool Dining(Citizen c,float hour,Tile[] tiles){
             var visit=c.CurrentOuting(hour);
             int minute=((int)(hour*60)+1440)%1440;

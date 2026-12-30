@@ -28,13 +28,14 @@ namespace Haven
                 }
             }
             if(report.Bankrupt){
-                Txt(R(x,y+10,306,32),"In bankruptcy",19,Rose,true);
-                Pair(66,"Last layoffs",report.LastLayoffs.ToString());
-                Pair(101,"Failures",report.Failures.ToString());
+                string failed=FirmNames.Name(selected,tiles[selected],report.Brand)+" has closed";
+                Txt(R(x,y+10,306,32),failed,Fit(failed,306,19),Rose,true);
+                Pair(66,"Jobs lost",report.LastLayoffs.ToString());
+                Pair(101,"Failures here",report.Failures.ToString());
                 Pair(136,"Closing balance","$"+report.Capital.ToString("N0"),Rose);
-                Pair(171,"New management","Day "+report.ClosedUntil,Mint);
+                Pair(171,"A new firm can open","Day "+report.ClosedUntil,Mint);
                 Txt(R(x,y+225,306,23),"Laid-off workers can apply for new jobs",14,Muted);
-                Txt(R(x,y+250,306,23),"after two days. Orders stop until reopening.",14,Muted);
+                Txt(R(x,y+250,306,23),"after two days. The premises are to let.",14,Muted);
             }else if(report.Kind==Kind.Offices){
                 Txt(R(x,y,306,24),"Office   ·   client services",15,Mint,true);
                 Pair(35,"Clients today",report.Today.Customers.ToString("N0"));

@@ -1,0 +1,150 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace Haven
+{
+    // Two years in a small town. Firms fail and others replace them, good ones
+    // grow into chains, and a new rival takes customers.
+    // Unity -batchmode -quit -projectPath . -executeMethod Haven.FirmChecks.Run
+    public static class FirmChecks
+    {
+        const int n=64;
+        static void Check(bool ok,string detail){
+            if(!ok)throw new InvalidOperationException("Firm check failed. "+detail);
+        }
+        static CitySim Load(CitySim from,Action<CityState> change=null){
+            var save=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(from.CaptureState()));
+            change?.Invoke(save);
+            return new CitySim((Tile[])from.Tiles.Clone(),n,save);
+        }
+        static IEnumerable<Operations> Reports(CitySim sim){
+            for(int i=0;i<sim.BuildingCount;i++){
+                var r=sim.Report(sim.BuildingId(i));
+                if(Catalog.Business(r.Kind))yield return r;
+            }
+        }
+        static string Books(CitySim sim)=>sim.State.Money+" "+sim.Stats.Population+"\n"+string.Join("\n",Reports(sim).Select(r=>
+            $"{r.Lot} {sim.Business(r.Lot).Name} {r.Home} {r.Since} {r.Opened} {r.Former} {r.Lease} {r.Capital} {r.ClosedUntil} {r.Share} {r.ShareBefore} {r.Weekly} {r.Past} {r.Older}"))+
+            "\n"+JsonUtility.ToJson(new CityState{ClosedFirms=sim.State.ClosedFirms,FirmStory=sim.State.FirmStory});
+        static void Same(CitySim a,CitySim b,string what){
+            string[] x=Books(a).Split('\n'),y=Books(b).Split('\n');
+            for(int i=0;i<Math.Max(x.Length,y.Length);i++)
+                Check(i<x.Length&&i<y.Length&&x[i]==y[i],what+" on day "+a.State.Day+"\n"+(i<x.Length?x[i]:"-")+"\n"+(i<y.Length?y[i]:"-"));
+        }
+
+        public static void Run(){
+            Names();Rival();
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            using var town=new CitySim(NewBuildingChecks.Plots(),n,new CityState{Money=50000000});
+            CitySim twin=null;
+            try{
+                // Drain some firms' cash, as a bad year would. Everything after
+                // that is up to the town.
+                var failed=new Dictionary<int,(string name,int day)>();
+                int replaced=0,trades=0;long wait=0;
+                for(int day=1;day<=720;day++){
+                    if(day==200){
+                        int cut=0;
+                        using var weak=Load(town,s=>{
+                            for(int i=0;i<s.Businesses.Length&&cut<6;i+=9)if(Catalog.Business(s.Businesses[i].Kind)&&s.Businesses[i].ClosedUntil==0){s.Businesses[i].Capital=-200000;cut++;}
+                        });
+                        Check(cut==6,cut+" firms to drain");
+                        twin=Load(weak);
+                        Replay(twin,failed,ref replaced,ref trades,ref wait);
+                        break;
+                    }
+                    town.Step();
+                }
+                var firms=twin.Firms();
+                int chains=firms.Count(f=>f.Sites>1),largest=firms.Max(f=>f.Sites);
+                Check(replaced>=3,replaced+" of "+failed.Count+" failed firms replaced");
+                Check(trades>0,"Every replacement has the same trade");
+                Check(chains>0&&largest<=12,chains+" chains, the largest with "+largest+" addresses");
+                Check(twin.State.ClosedFirms?.Length>=failed.Count,"Closures on record");
+                foreach(var f in firms.Where(f=>f.Sites>1)){
+                    var sites=new List<int>();twin.Branches(f.Lot,sites);
+                    Check(sites.Count==f.Sites&&sites.Select(id=>twin.Business(id).Name).Distinct().Count()==1,"A chain shares its name");
+                }
+                Debug.Log($"Firm checks passed. {failed.Count} firms failed, {replaced} replaced after {wait/Math.Max(1,replaced)} days on average, {trades} by another trade. {chains} chains of {firms.Count} firms, the largest has {largest} addresses. {clock.Elapsed.TotalSeconds:F0} s.");
+            }finally{twin?.Dispose();}
+        }
+
+        // The same town twice, one of them saved and loaded on the way.
+        static void Replay(CitySim twin,Dictionary<int,(string name,int day)> failed,ref int replaced,ref int trades,ref long wait){
+            var trade=new Dictionary<int,string>();
+            var other=Load(twin);
+            try{for(int day=201;day<=720;day++){
+                var cash=Reports(twin).ToDictionary(r=>r.Lot,r=>r);
+                twin.Step();other.Step();
+                if(day%60==20)Same(twin,other,"Two runs differ");
+                if(day==310||day==517){var saved=Load(other);other.Dispose();other=saved;Same(twin,other,"A reload changes a firm");}
+                foreach(var r in Reports(twin)){
+                    var firm=twin.Business(r.Lot);
+                    if(r.Bankrupt){
+                        Check(firm.State==FirmState.ToLet&&(r.Crew.Hired==0||r.FailedDay==day),"A closed firm keeps its team");
+                        if(!failed.ContainsKey(r.Lot)){failed[r.Lot]=(firm.Name,day);trade[r.Lot]=firm.Trade;}
+                        continue;
+                    }
+                    if(cash.TryGetValue(r.Lot,out var before)&&before.SameFirm(r)&&!before.Bankrupt)continue;
+                    if(failed.TryGetValue(r.Lot,out var old)&&r.Opened==day){
+                        Check(firm.Name!=old.name&&r.Former!=0,"The failed firm came back, "+old.name);
+                        replaced++;wait+=day-old.day;if(firm.Trade!=trade[r.Lot])trades++;
+                        failed.Remove(r.Lot);failed[-1-r.Lot]=old;
+                    }
+                    if(!r.Branch||r.Opened!=day)continue;
+                    // The branch opened with cash that came from the chain.
+                    var payer=Reports(twin).FirstOrDefault(p=>p.SameFirm(r)&&p.Recall(0)==(day,FirmEvent.OpenedBranch,0));
+                    Check(payer.Lot!=r.Lot&&payer.Home!=0&&cash[payer.Lot].Capital+cash[payer.Lot].Today.Profit-payer.Capital==r.Capital,"The chain paid for its branch");
+                }
+            }}finally{other.Dispose();}
+        }
+
+        static void Names(){
+            var seen=new HashSet<string>();
+            var shop=new Tile{kind=Kind.Shops,level=1};
+            for(int i=0;i<2000;i++){
+                int brand=FirmNames.Brand(i*13,1+i%700);
+                string name=FirmNames.Shop(brand);seen.Add(name);
+                Check(brand>=FirmNames.Fresh&&BuildingNames.Sign(name)?.Length<=20,"Sign for "+name);
+                shop.brand=brand;
+                Check(BuildingNames.Title(shop,7)==name&&Lot.TradeName(shop,7)==BuildingNames.Sign(name),"Title and sign agree on "+name);
+            }
+            Check(FirmNames.Counted,"Word lists changed length");
+            Check(seen.Count>600,seen.Count+" shop names");
+            // The first firm at an address keeps the name its sign always had.
+            shop.brand=FirmNames.Brand(20*Grid.N+20,0);
+            Check(BuildingNames.Title(shop,Grid.StyleSeed(20,20))==FirmNames.Shop(Grid.StyleSeed(20,20)),"First shop");
+        }
+
+        // One street with shops, before and after a rival opens next door.
+        static void Rival(){
+            var map=NewBuildingChecks.Plots();
+            using var sim=new CitySim(map,n,new CityState{Money=50000000});
+            for(int day=0;day<140;day++)sim.Step();
+            var shop=Reports(sim).Where(r=>r.Kind==Kind.Shops&&!r.Bankrupt).OrderByDescending(r=>r.Share).First();
+            int zone=sim.NeighborhoodOf(shop.Lot);
+            int bare=Enumerable.Range(0,n*n).First(id=>sim.NeighborhoodOf(id)==zone&&sim.Tiles[id].kind==Kind.Homes&&sim.Tiles[id].connected&&sim.Tiles[id].level>0&&sim.Tiles[id].build==0);
+            using var with=Load(sim);
+            with.Tiles[bare]=new Tile{kind=Kind.Shops,level=2};with.Refresh();
+            for(int day=0;day<21;day++){sim.Step();with.Step();}
+            var alone=sim.Report(shop.Lot);var pressed=with.Report(shop.Lot);var rival=with.Report(bare);
+            Check(rival.Demand>0&&pressed.Demand<alone.Demand&&pressed.Share<alone.Share,
+                $"A rival took nothing. Orders {alone.Demand} to {pressed.Demand}, share {alone.Share} to {pressed.Share}, rival {rival.Demand}");
+            Debug.Log($"Firm rival: orders {alone.Demand} to {pressed.Demand}, share {alone.Share/1000f:F1}% to {pressed.Share/1000f:F1}%, rival {rival.Share/1000f:F1}%");
+            // A save from before firms had names.
+            using var old=Load(sim,s=>{
+                for(int i=0;i<s.Businesses.Length;i++){
+                    ref var r=ref s.Businesses[i];
+                    r.Home=r.Since=r.Opened=r.Former=r.Lease=0;r.Past=r.Older=default;
+                }
+            });
+            var first=old.Business(shop.Lot);
+            Check(first.Name==sim.Business(shop.Lot).Name&&first.Age==-1,"An old save names its firms");
+            for(int day=0;day<30;day++)old.Step();
+        }
+    }
+}
+#endif

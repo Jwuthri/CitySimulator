@@ -179,7 +179,7 @@ namespace Haven
                 if(sim.LoadingPoint(front,out _)<0)
                     return ("No loading route","Restore a two-way truck connection",Layer.Traffic);
             }
-            if(r.Bankrupt)return ("Business closed",t.declineCause==Viability.NoTenant?"No new tenant for this size, staff and custom":"New management on day "+r.ClosedUntil,Layer.Employment);
+            if(r.Bankrupt)return ("Premises to let",r.Lease!=0?"A branch opens on day "+r.ClosedUntil:t.declineCause==Viability.NoTenant?"No new tenant for this size, staff and custom":"A new firm can open on day "+r.ClosedUntil,Layer.Employment);
             if(r.Kind==Kind.Shops&&r.ClosingMinute<=r.OpeningMinute)
                 return ("Shop closed today",r.Crew.Hired>0?"All staff are absent":"Hire staff to open the shop",Layer.Employment);
             if(r.TurnedAway>0)return ($"{r.TurnedAway} pupils without seats","Check teacher cover or add places",Layer.Education);

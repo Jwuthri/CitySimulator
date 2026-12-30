@@ -71,7 +71,7 @@ namespace Haven
             Kind.Clinic=>"CLINIC",Kind.School=>"SCHOOL",Kind.Police=>"POLICE",Kind.Waste=>"DEPOT",
             Kind.Industry=>"INDUSTRY",Kind.Offices=>"OFFICE",
             Kind.Shops when t.design==3=>"HOTEL",
-            Kind.Shops or Kind.Homes when BuildingNames.Retail(t)=>BuildingNames.Sign(BuildingNames.Shop(addressSeed)),
+            Kind.Shops or Kind.Homes when BuildingNames.Retail(t)=>BuildingNames.Sign(BuildingNames.Shop(t.brand==0?addressSeed:t.brand)),
             Kind.Parking=>"DEPOT",Kind.Fire=>"FIRE",Kind.Power=>"POWER",Kind.Water=>"WATER",
             _=>"OFFICE"
         };
@@ -195,7 +195,7 @@ namespace Haven
             Panel(o,0,0,head-.045f,1.024f,door*.76f,.045f,Light);
             if(!office&&!home){
                 B(0,head+.45f,front-.16f,4.24f,.61f,.32f,frame);
-                string trade=restaurant?"CAFE":BuildingNames.TradeWord(seed);
+                string trade=restaurant?"CAFE":BuildingNames.TradeWord(brand);
                 StoreSign(0,head+.45f,front-.329f,trade,.092f);
                 if(width>5.4f&&ground==Facade.Auto){
                     float display=(width+door)*.25f;
