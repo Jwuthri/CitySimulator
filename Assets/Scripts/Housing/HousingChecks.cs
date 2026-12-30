@@ -176,9 +176,12 @@ namespace Haven
             using var draft=new CitySim(map,Size,new CityState{Day=5,Citizens=people});
             var save=Copy(draft);
             int owner=-1,tenant=-1;
+            // The town has far more homes than households. A dear one can wait
+            // a year for its buyer, so the bank gets the cheapest.
+            int Price(int i)=>draft.Homes.QuoteAt(Flat.Address(draft.Homes.FlatOf(save.Accounts[i].Lead))).Price;
             for(int i=0;i<save.Accounts.Length;i++){
-                if(save.Accounts[i].Tenure==1&&owner<0&&save.Accounts[i].Debt>0&&
-                   draft.Book.Holdings(save.Accounts[i].Lead).Count==0)owner=i;
+                if(save.Accounts[i].Tenure==1&&save.Accounts[i].Debt>0&&
+                   draft.Book.Holdings(save.Accounts[i].Lead).Count==0&&(owner<0||Price(i)<Price(owner)))owner=i;
                 if(save.Accounts[i].Tenure==0&&tenant<0)tenant=i;
             }
             Check(owner>=0&&tenant>=0,"one owner and one tenant");
