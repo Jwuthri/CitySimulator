@@ -226,7 +226,9 @@ namespace Haven
         {
             if (households.IsCreated && households.Length >= wanted) return;
             int n = math.ceilpow2(math.max(256, wanted));
-            var next = new NativeArray<Household>(n, Allocator.Persistent);
+            // Room for one household per person, of which about half is used.
+            // Clearing it would make the system hold the unused part too.
+            var next = new NativeArray<Household>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
             if (households.IsCreated)
             {
                 NativeArray<Household>.Copy(households, next, ledgerCount);
@@ -234,7 +236,7 @@ namespace Haven
                 priorHouseholds.Dispose();
             }
             households = next;
-            priorHouseholds = new NativeArray<Household>(n, Allocator.Persistent);
+            priorHouseholds = new NativeArray<Household>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
         }
 
         void InitFinances(int capacity)
