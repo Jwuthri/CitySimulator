@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Collections;
 using static System.Math;
 
@@ -152,6 +153,15 @@ namespace Haven
             var round=new MoveRound{settlementDay=day,interest=new int[Zones]};
             var active=AdvanceListings(day,round,choices,out bool boughtLease);
             if(day%7!=0)return FinishMarket(day,active,choices,boughtLease);
+            // Whoever wanted a home that just went drives its rent up to their
+            // own offer. Offers stop at 10% above the asking rent.
+            void Outbid(MoveRound view){
+                if(view.wanted==0)return;
+                var lease=round.leases[view.wanted];
+                var won=choices[lease.choice];
+                int rent=Min(lease.most,Min(lease.asking*11/10,view.bid));
+                if(rent>won.rent){won.rent=won.settled.Rent=won.settled.AgreedRent=rent;choices[lease.choice]=won;}
+            }
             // Addresses with new promises since the current batch of searches.
             var changed=new HashSet<long>();
             bool Plan(int id,bool together,bool central,bool whole=false,bool buy=false,EarlySearch early=default){
@@ -159,12 +169,22 @@ namespace Haven
                 var offer=early.offer;
                 if(early.view!=null&&StillTrue(early.view,round,changed)){
                     foreach(var (zone,means) in early.view.viewed)round.interest[zone]+=means;
+                    Outbid(early.view);
                     if(!early.ok)return false;
-                }else if(!SearchMove(id,together,central,whole,buy,round,out offer,out _,whole))return false;
+                }else{
+                    bool found=SearchMove(id,together,central,whole,buy,round,out offer,out _,whole);
+                    Outbid(round);
+                    if(!found)return false;
+                }
                 Take(round,offer);changed.Add(offer.to);
                 if(offer.Buy||offer.oldPrice>0){
                     HoldParty(offer,round,false);active.Add(Post(offer,day,false));
-                }else choices.Add(offer);
+                }else{
+                    // A tenant moves to save a tenth, and gives up no more of that.
+                    if(whole&&Person(id,out _,out var was))round.leases[offer.ToFlat]=(choices.Count,offer.rent,
+                        Min(Means(offer.settled),was.Homeless?int.MaxValue:was.Housing*9/10));
+                    choices.Add(offer);
+                }
                 return true;
             }
             int Next(int at,int count)=>at+1<count?at+1:0;
@@ -225,7 +245,14 @@ namespace Haven
             // Most of the city does not move this week. Pick out the others
             // first. Nothing changes an account until the market closes.
             var rows=Scan((in Household h)=>!h.Owner&&Geo.Hash((uint)h.Lead^week)%1000<6||Searches(h));
-            // Search in batches on every core, then decide in ledger order.
+            // The highest offer chooses first, so it wins any home that others want
+            // too. Whoever could pay 10% above the average rent is equal, and
+            // equal offers keep ledger order.
+            int top=sim.Market.AverageRent*11/10;
+            var offers=new int[rows.Count];
+            for(int i=0;i<offers.Length;i++)offers[i]=-Min(top,Means(At(rows[i])));
+            rows=Enumerable.Range(0,offers.Length).OrderBy(i=>offers[i]).Select(i=>rows[i]).ToList();
+            // Search in batches on every core, then decide in that order.
             // Riders in Paris compete for seats, so they search one by one.
             const int batch=64;
             var seekers=new (int id,bool buy,EarlySearch first,EarlySearch second)[batch];

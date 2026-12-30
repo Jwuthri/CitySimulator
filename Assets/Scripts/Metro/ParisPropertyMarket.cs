@@ -141,6 +141,8 @@ namespace Haven
         // net income can go to rent. Someone who needs half of that is one
         // viewer, or five points. Nobody counts for more than two.
         internal static int Means(int net,int rent)=>(int)Clamp(net*9L/(8L*Max(1,rent)),0,10);
+        // The most a household gives for rent, the limit landlords use at renewal.
+        static int Means(in Household h)=>(int)(h.NetIncome*45L/100);
         internal static int MarketSignal(int stock,int supply,int interest,int sales,int old){
             if(stock<=0)return 0;
             int vacancy=100*supply/stock;

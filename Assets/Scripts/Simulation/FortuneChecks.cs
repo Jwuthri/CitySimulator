@@ -160,11 +160,17 @@ namespace Haven
             var poor=new HashSet<int>(Homes(sim).Where(h=>!h.Owner&&!h.Homeless).OrderBy(h=>h.NetIncome).ThenBy(h=>h.Id).Take(home.Count/3).Select(h=>h.Id));
             var start=home.Where(h=>poor.Contains(h.Key)).ToDictionary(h=>h.Key,h=>h.Value);
             var net=new[]{new List<int>(),new List<int>()};var gone=new[]{new HashSet<int>(),new HashSet<int>()};
+            int leases=0,raised=0;double most=0;
             for(int d=0;d<days;d++){
                 sim.Step();
                 foreach(var h in Homes(sim)){
                     bool moved=!home.TryGetValue(h.Id,out int was)||was!=h.Home;
                     if(moved&&(was==0||West(was)!=West(h.Home)))net[West(h.Home)?1:0].Add(h.NetIncome);
+                    if(moved&&h.Tenure==0&&h.MonthsLeft==12&&sim.State.Day%30!=0){
+                        int asking=Flat.Worth(sim.Homes.QuoteAt(-1L-h.Home).Rent*(1+h.ExtraUnits),Flat.Quality(Flat.Key(-1L-h.Home,h.Unit-1),h.Renewed,sim.State.Day));
+                        leases++;most=Math.Max(most,h.Rent/(double)asking);
+                        if(h.Rent>asking){raised++;Check(h.Rent*100L<=h.NetIncome*45L,"an offer above what the tenant can pay");}
+                    }
                     home[h.Id]=h.Home;
                     if(start.TryGetValue(h.Id,out int s)&&(h.Homeless||h.Home!=s))gone[West(s)?1:0].Add(h.Id);
                 }
@@ -173,6 +179,8 @@ namespace Haven
             int Poor(bool west)=>start.Count(h=>West(h.Value)==west);
             Debug.Log($"Upgrade: west rent {first[1]:F0} to {last[1]:F0}, east {first[0]:F0} to {last[0]:F0}; {net[1].Count} moved west on {Mean(net[1]):F0} net, {net[0].Count} east on {Mean(net[0]):F0}; "+
                 $"of {Poor(true)} low incomes in the west {gone[1].Count} left, of {Poor(false)} in the east {gone[0].Count}; pressure {sim.State.ParisPressure.Max()} at most");
+            Debug.Log($"Upgrade: {raised} of {leases} new leases went above the asking rent, at most {most:F2} of it");
+            Check(raised>0&&most<=1.11,"contested homes did not go to a higher offer");
             Check(last[1]/first[1]>last[0]/first[0],"the better neighborhood did not get dearer than the other");
             Check(gone[1].Count*Poor(false)>gone[0].Count*Poor(true),"low incomes did not leave the better neighborhood more often");
         }
