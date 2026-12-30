@@ -38,8 +38,9 @@ namespace Haven
             if(InsideView||onFoot||Designing||RegionActive||liveParis!=null||preparing!=0||tourPlan!=null){Notify("Return to the city map to open its history");return;}
             FinishMidnight();
             if(sim.Past.Opening>=wallet.Day){Notify("City history starts today. Come back once some time has passed.");return;}
+            CloseTalk();Close();
             var (showing,housing)=(layer,housingLayer);
-            PickTool(0);trackedCitizen=0;following=false;vessel=-1;layer=Layer.Natural;housingLayer=0;RefreshMap();
+            hideUI=false;PickTool(0);trackedCitizen=0;following=false;vessel=-1;layer=Layer.Natural;housingLayer=0;RefreshMap();
             returning=false;
             rewind=new Rewind{city=new PastCity(sim),day=wallet.Day,layer=showing,housing=housing};
             int span=rewind.city.Last-rewind.city.First;

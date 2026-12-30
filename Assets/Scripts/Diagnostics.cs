@@ -283,6 +283,10 @@ namespace Haven
                 yield return PlanningFlight(Photo);
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-talkQA")>=0){
+                yield return TalkFlight(Photo);
+                Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-housingQA")>=0){
                 yield return HousingFlight(Photo);
                 Application.Quit();yield break;

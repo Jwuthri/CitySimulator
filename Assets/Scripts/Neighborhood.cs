@@ -446,6 +446,7 @@ namespace Haven
             var active=panel;
             bool transit=active==Panel.Buses,person=active==Panel.Person;
             var s=sim.Stats;
+            if(person&&TalkOpen){TalkSheet(x,y);return;}
             if(person&&lifeProfile==personId&&sim.TryCitizen(personId,out var current)){
                 LifeSheet(x,y,current);return;
             }
@@ -613,7 +614,8 @@ namespace Haven
                 if(Button(R(x,y+43,148,33),"Watch boarding"))WatchBoarding(c);
                 if(Button(R(x+158,y+43,148,33),"Happiness"))explainMood=true;
             }else if(Button(R(x,y+43,306,33),"What affects happiness?"))explainMood=true;
-            if(PrimaryButton(R(x,y+84,306,36),"Friends & plans")){
+            if(PrimaryButton(R(x,y+84,148,36),"Talk")){OpenTalk(c.Id);return;}
+            if(Button(R(x+158,y+84,148,36),"Friends & plans")){
                 roomRequested=false;lifeProfile=c.Id;
             }
         }
