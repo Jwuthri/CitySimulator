@@ -21,10 +21,11 @@ namespace Haven
                 town=Early();
                 Memory(town);
                 Credit(town);
+                Repairs(town);
                 Lonely();
             }finally{HousingBook.Proof=false;town?.Dispose();}
             Debug.Log("New building checks passed. An empty town grows at its old pace, builders start what the inspector calls ready, money and loans add up, "+
-                "cleared lots remember their failures, broke banks stop new work until they have new owners, shops need staff, and a reload changes nothing.");
+                "cleared lots remember their failures, broke banks stop new work until they have new owners, owners repair burnt homes when the rent pays for it, shops need staff, and a reload changes nothing.");
         }
 
         // Five streets of bare lots with power and water.
@@ -162,6 +163,66 @@ namespace Haven
                 if(!broke)started+=built;
             }
             Check(refused>0&&started>0,$"Credit stopped {refused} plans, and {started} buildings started later");
+        }
+
+        // One home burns in four copies of the town.
+        static void Repairs(CitySim town){
+            int lot=Array.FindIndex(town.Tiles,t=>t.kind==Kind.Homes&&t.level==1&&t.build==0&&t.people>0&&t.power&&t.water);
+            CitySim Burnt(Action<Tile[],CityState> change=null)=>Load(town,(tiles,save)=>{
+                tiles[lot].condition.fireCall=save.Day;
+                save.civic=new CivicLife{fireDay=save.Day,fireLot=lot,engine=-1,hydrant=true};
+                change?.Invoke(tiles,save);
+            });
+            int Loans(CitySim sim)=>sim.Book.projects.Count(p=>p.address==-1L-lot&&p.addition&&p.units==0&&p.posts==0);
+            using(var sim=Burnt())using(var twin=Burnt()){
+                int start=0,done=0,first=0,away=0;
+                for(int day=1;day<=60&&done==0;day++){
+                    sim.Step();twin.Step();
+                    var c=sim.Tiles[lot].condition;
+                    if(day==1){
+                        first=c.damage;away=sim.State.displacedPeople;
+                        Check(first>0&&away>0,"The home did not burn");
+                    }
+                    Check(c.Equals(twin.Tiles[lot].condition)&&sim.Book.Worth()==twin.Book.Worth(),"Two copies repair differently on day "+day);
+                    if(start==0&&c.daysLeft>0){start=day;Check(Loans(sim)==1,"The owner has no loan for the repair");}
+                    if(start>0&&c.damage==0)done=day;
+                }
+                Check(start>=UpgradeJob.RepairQuotes&&start<=30,"The owner ordered the repair on day "+start);
+                Check(done==start+Viability.RepairDays(first),$"Work from day {start} ended on day {done}");
+                Check(sim.Tiles[lot].condition.repaired&&(sim.State.evacuees??Array.Empty<Evacuation>()).All(e=>e.home!=lot),"The families did not return");
+                Debug.Log($"Owner repair from day {start} to {done} after {first}% damage, {away} people away");
+            }
+            // The city's order comes first, and the owner pays nothing.
+            using(var sim=Burnt()){
+                sim.Step();
+                sim.Tiles[lot].condition.work=1;sim.Tiles[lot].condition.daysLeft=20;sim.Refresh();
+                for(int day=0;day<25;day++)sim.Step();
+                Check(sim.Tiles[lot].condition.damage==0&&Loans(sim)==0,"The owner paid for the city's repair");
+            }
+            using(var sim=Burnt((_,save)=>{
+                int at=Array.FindIndex(save.Properties,p=>p.Home==lot);
+                ref var p=ref save.Properties[at];
+                p.Anchor/=50;p.Prior=p.Price=p.Anchor;p.Rent/=50;p.OpeningRent=0;
+            })){
+                for(int day=0;day<60;day++){
+                    sim.Step();
+                    var t=sim.Tiles[lot];
+                    var plan=UpgradeCase.Repair(lot,t,sim.Property(lot),100,sim.Book.FixedRate);
+                    Check(!plan.Pays,$"A repair for {plan.Cost} a year pays with {plan.Income} of rent on day {day}");
+                    Check(t.condition.damage>0&&t.condition.daysLeft==0&&Loans(sim)==0,"The owner repaired at a loss on day "+day);
+                }
+            }
+            using(var sim=Burnt((_,save)=>{for(int b=0;b<save.HousingBanks.Length;b++)save.HousingBanks[b].cash-=200000000;})){
+                int waited=0,start=0;
+                for(int day=1;day<=75&&start==0;day++){
+                    bool broke=sim.Book.Lendable==0;
+                    sim.Step();
+                    if(sim.Tiles[lot].condition.daysLeft==0){if(broke&&day>UpgradeJob.RepairQuotes)waited++;continue;}
+                    Check(!broke,"The repair started without credit");
+                    start=day;
+                }
+                Check(waited>0&&start>0,$"The owner waited {waited} days for credit and started on day {start}");
+            }
         }
 
         // Shops and works stand on a street where nobody lives.

@@ -16,6 +16,7 @@ namespace Haven
         internal bool Active=>damage>0||Warning||closed>0||daysLeft>0;
         // A cause of decline, after access, power, water and mood.
         public const byte NoTenant=5;
+        internal static int RepairDays(int damage)=>14+damage/4;
         internal static int Floor(int level)=>31+12*(level-1);
         internal static bool Protected(in Tile t)=>t.mapped||t.district.historic||t.protectedSite||t.retainShell;
         internal static void Advance(ref Tile t,int demand){

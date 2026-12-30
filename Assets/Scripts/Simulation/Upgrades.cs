@@ -65,10 +65,21 @@ namespace Haven
             plan.Income=income;plan.Cost=Yearly(plan.Works,rate);
             return plan;
         }
+        // Nobody may live in a burnt building, so all of its rent depends on the
+        // repair. Families who kept their lease come back. The other homes let
+        // like new ones. Rebuilding the burnt share costs what a floor does.
+        internal static UpgradeCase Repair(int lot,Tile t,in PropertyQuote q,int demand,int rate){
+            int size=HousingJob.UnitSize(lot,t);
+            long units=(Catalog.PhysicalCapacity(t)+size-1)/size,let=math.min(units,q.Households+q.ExtraUnits);
+            var plan=new UpgradeCase{Works=units*HousingJob.HomeArea(lot,t)*FloorCost(t.level)*t.condition.damage/100,
+                Income=q.Rent*9L*(let*100+(units-let)*math.clamp(50+demand,0,100))/100};
+            plan.Cost=Yearly(plan.Works,rate);
+            return plan;
+        }
     }
 
-    // Bare lots and owners who would gain from another level bid for the city's
-    // builders. The best returns go first, until every crew has work or the
+    // Bare lots, burnt homes and owners who would gain from another level bid for
+    // the city's builders. The best returns go first, until every crew has work or the
     // banks have lent what they can.
     [BurstCompile(CompileSynchronously=true)]
     internal struct UpgradeJob:IJob
@@ -90,6 +101,9 @@ namespace Haven
         // A city has a crew for every four thousand residents. Below that, firms
         // from the region fill in.
         const int Region=48;
+        // The owner needs a week for quotes and a loan. Until then only the city
+        // can order the repair.
+        internal const int RepairQuotes=7;
         internal static int Local(int residents)=>2+residents/4000;
         internal static int Crews(int crews,int appetite)=>(int)(((long)crews*(appetite>0?appetite:100)+99)/100);
 
@@ -114,7 +128,15 @@ namespace Haven
                 // A crew stays until its last job is finished.
                 // Plans under review keep nobody busy.
                 if(t.build>0){if(t.build<=Catalog.Duration(t))busy++;continue;}
-                if(t.level>1&&t.age<Catalog.Duration(t)){busy++;adding++;continue;}
+                if(t.condition.daysLeft>0||t.level>1&&t.age<Catalog.Duration(t)){busy++;adding++;continue;}
+                if(t.condition.damage>0){
+                    // ponytail: homes only. A burnt firm stays open at reduced
+                    // strength and its books cannot tell yet what a repair earns.
+                    if(t.kind!=Kind.Homes||!t.connected||!t.power||!t.water||Day-t.condition.fireCall<RepairQuotes)continue;
+                    var fix=UpgradeCase.Repair(lot,t,Quotes[lot],Demand(lot,t),Rate);
+                    if(fix.Pays)bids.Add((ulong)(10000-fix.Return)<<32|(uint)lot);
+                    continue;
+                }
                 if(t.level>=t.potential)continue;
                 var net=Networks[t.group];
                 int demand=Demand(lot,t);
@@ -137,6 +159,11 @@ namespace Haven
                 long loan=Builders.Loan(work.Cost);
                 if(t.level>0&&floors<=0||credit<(t.kind==Kind.Homes&&t.level==0?1:loan))continue;
                 credit-=loan;free--;if(t.level>0)floors--;
+                if(t.condition.damage>0){
+                    t.condition.work=1;t.condition.daysLeft=Viability.RepairDays(t.condition.damage);
+                    Map[lot]=t;Started.Add(work);
+                    continue;
+                }
                 if(t.level==0){
                     if(t.kind!=Kind.Homes&&t.rules.bands!=0)t.income=t.rules.Tier((uint)lot);
                     t.build=Catalog.Duration(t);
@@ -162,6 +189,8 @@ namespace Haven
         }
 
         Commission Price(int lot,Tile t){
+            // The company that owns the land pays. No new homes or posts come of it.
+            if(t.condition.damage>0)return new Commission{Lot=lot,Cost=UpgradeCase.Repair(lot,t,Quotes[lot],0,Rate).Works};
             if(t.level>0){
                 // Cost, homes and posts do not depend on the books or demand.
                 var plan=UpgradeCase.Of(lot,t,Quotes[lot],default,default,0,Rate,Day);

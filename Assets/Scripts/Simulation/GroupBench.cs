@@ -45,7 +45,7 @@ namespace Haven
                     double ms=clock.Elapsed.TotalMilliseconds;
                     times.Add(ms);if(sim.State.Day%30==1)months.Add(ms);
                     works.Count(sim);
-                    if(sim.State.Day%30==0){var c=sim.Stats;Debug.Log($"Group bench month day={sim.State.Day} pop={c.Population} employed={c.Employed} jobless={c.seekingToday} jobs={c.Jobs} commute={c.AverageCommute} income={sim.Market.AverageIncome} phase={sim.State.economy.phase} orders={sim.State.economy.Orders} frozen={sim.State.frozenJobs} held={Held(sim)} {Firms(sim)} {works.Month(sim)}");}
+                    if(sim.State.Day%30==0){var c=sim.Stats;Debug.Log($"Group bench month day={sim.State.Day} pop={c.Population} employed={c.Employed} jobless={c.seekingToday} jobs={c.Jobs} commute={c.AverageCommute} income={sim.Market.AverageIncome} phase={sim.State.economy.phase} orders={sim.State.economy.Orders} frozen={sim.State.frozenJobs} held={Held(sim)} {Burnt(sim)} {Firms(sim)} {works.Month(sim)}");}
                 }
                 times.Sort();
                 long bytes=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()-before;
@@ -53,6 +53,17 @@ namespace Haven
                 Report(sim);
                 Stages(sim);
             }finally{Bay.Delta=false;MidnightProbe.Stages=false;}
+        }
+
+        static string Burnt(CitySim sim){
+            int homes=0,firms=0,works=0,beds=0;
+            foreach(var t in sim.Tiles){
+                beds+=t.condition.guestBeds;
+                if(t.condition.damage==0)continue;
+                if(t.kind==Kind.Homes)homes++;else firms++;
+                if(t.condition.daysLeft>0)works++;
+            }
+            return $"burntHomes={homes} burntFirms={firms} repairs={works} guestBeds={beds} displaced={sim.State.displacedPeople}";
         }
 
         static void Stages(CitySim sim){
