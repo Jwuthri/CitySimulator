@@ -183,7 +183,7 @@ namespace Haven
                         if (t.age == 0) t.age = (int)(math.hash(new uint2((uint)i, 47u)) % 180);
                     }
                 }
-                Refresh();
+                KeepDay(Refresh);
                 ReviewZones();
                 if (state == null) State.MonthStartPopulation = Stats.Population;
             }

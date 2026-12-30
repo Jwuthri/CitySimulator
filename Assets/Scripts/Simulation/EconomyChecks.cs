@@ -68,6 +68,8 @@ namespace Haven
             var state=Copy(sim);
             for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
             using var even=new CitySim(Map(sim),n,state);
+            // Loading keeps the day's sales. Count them again.
+            even.Refresh();
             var best=sim.Report(good);var worst=sim.Report(poor);
             int total=best.Demand+worst.Demand,before=even.Report(good).Demand+even.Report(poor).Demand;
             Debug.Log($"Economy shops  {best.Demand} orders at the good shop, {worst.Demand} at the poor one, {total} together, {before} without preferences");
@@ -97,6 +99,8 @@ namespace Haven
             var totals=new Dictionary<(int,Kind),(int with,int without,int shops)>();
             for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
             using(var even=new CitySim(Map(sim),Grid.N,state)){
+                // Loading keeps the day's sales. Count them again.
+                even.Refresh();
                 int liked=0,shunned=0;
                 for(int i=0;i<Grid.Count;i++){
                     var r=sim.Report(i);

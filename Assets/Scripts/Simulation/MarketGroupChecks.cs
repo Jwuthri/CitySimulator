@@ -100,6 +100,8 @@ namespace Haven
                 state.Markets[i].Strength=100;state.Markets[i].Spending=130;
             }
             using var rich=new CitySim((Tile[])map.Clone(),n,state);
+            // Loading keeps the day's sales. Count them again.
+            poor.Refresh();rich.Refresh();
             Check(rich.Report(shop).Demand>poor.Report(shop).Demand &&
                 rich.Report(second+1).Demand==poor.Report(second+1).Demand,"Isolated district orders");
             // The missing street tile splits the local map into two networks.

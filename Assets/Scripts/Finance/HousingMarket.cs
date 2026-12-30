@@ -288,6 +288,8 @@ namespace Haven
                 Premium=State.economy.activePremium,Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)
             };
+            // A loaded city holds the same agreed flats from its first day.
+            Homes.Promise();
             Book.Configure(ref job,day);
             return job;
         }
