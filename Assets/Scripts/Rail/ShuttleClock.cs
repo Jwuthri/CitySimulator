@@ -86,7 +86,7 @@ namespace Haven
             var l=Lines[line];
             clocked[line]=false;
             return services[line]=l.Active?ShuttleClock.Create(l.stops,l.Fleet,
-                l.track.Length<41?54:162,l.Headway,l.track.Station):null;
+                l.Seats,l.Headway,l.track.Station):null;
         }
 
         internal void Dispatch(int line,ServicePattern table,float minute)
@@ -143,7 +143,7 @@ namespace Haven
             var l=Lines[line];
             clocked[line]=false;
             return services[line]=l.Active?ShuttleClock.Create(l.stops,l.Fleet,
-                line<Modes?162:244,l.minutes,paths[line].station):null;
+                Seats(line),l.minutes,paths[line].station):null;
         }
 
         internal void Dispatch(int line,ServicePattern table,float minute)

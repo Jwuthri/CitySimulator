@@ -108,6 +108,8 @@ namespace Haven
             }
         }
 
+        internal static int Seats(int line)=>line<Modes?162:244;
+
         void Advance(int index,float dt)
         {
             var l=Lines[index];
@@ -115,7 +117,7 @@ namespace Haven
             l.Riders=sim.RailRiders[index];
             int n=l.stops.Length;
             int[] od=Trips(index);
-            int seats=index<Modes?162:244;
+            int seats=Seats(index);
             float fraction=dt/cycle[index]*Min(1,seats*l.Fleet/(float)Max(1,l.Riders));
             for(int i=0;i<l.queue.Length;i++)
             {

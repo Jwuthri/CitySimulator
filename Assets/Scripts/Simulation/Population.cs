@@ -113,6 +113,7 @@ namespace Haven
             CaptureFinances(snapshot);
             snapshot.Markets=markets.AsArray().ToArray();
             Region?.CaptureResidents(snapshot);
+            snapshot.CommuteDelays=delays.ToArray();
             return snapshot;
         }
 
@@ -121,6 +122,7 @@ namespace Haven
             RestoreReports();
             InitFamilies();
             InitInterchanges();
+            InitCommutes();
             people = world.EntityManager.CreateEntityQuery(ComponentType.ReadWrite<Resident>());
             int n = map.Length;
             MetroStride = n==Grid.N*Grid.N && ParisRail.Enabled ? MetroNetwork.LineCount : MetroNetwork.Editable;
@@ -256,7 +258,7 @@ namespace Haven
                 refuse=new NativeArray<long>(4,Allocator.Persistent);
             }
             MidnightProbe.Mark("parcels");
-            var zoning=MidnightProbe.Lap(PlanZones(),"zones");
+            var zoning=MidnightProbe.Lap(PlanZones(advance),"zones");
             var matching = new EmploymentJob
             {
                 Offers=regionalOffers,
@@ -308,8 +310,9 @@ namespace Haven
                 Stations=stations, RailFlows=railFlows, Fares=fares,Tariffs=State.BusTariffs
             }.Schedule(outings);
             summary=MidnightProbe.Lap(summary,"travel");
+            var commuting = MidnightProbe.Lap(CountCommutes(outings),"commutes");
             var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, summary),
-                JobHandle.CombineDependencies(social, flows));
+                JobHandle.CombineDependencies(social, flows, commuting));
             var moods = ScheduleMood(buildingCount, readers, advance && State.civic.PollDue(day));
             moods=MidnightProbe.Lap(moods,"mood");
             var ledger = new LedgerJob
@@ -321,6 +324,7 @@ namespace Haven
                 Tariffs=State.BusTariffs, LandRate = State.LandRate, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
             ledger=MidnightProbe.Lap(ledger,"ledger");
+            ledger=MidnightProbe.Lap(MeasureRoads(ledger),"roadDelay");
             // Both the household ledger and final travel plans must be ready.
             // Chain this work into the day job so there is no render-thread census scan.
             if(population>0)ledger=new DutyJob{
@@ -361,6 +365,7 @@ namespace Haven
             if(deliveries.IsCreated)deliveries.Dispose();
             DisposeSocial();
             DisposeZones();
+            DisposeCommutes();
             families.Dispose();
             DisposeOutings();
             DisposeInterchanges();

@@ -73,6 +73,33 @@ namespace Haven
             var s=sim.Stats;
             Debug.Log($"Group bench economy day={sim.State.Day} pop={s.Population} adults={s.Adults} employed={s.Employed} jobless={s.seekingToday} jobs={s.Jobs} car={s.Drivers} bus={s.BusRiders} metro={s.MetroRiders} walk={s.Walkers} bike={s.Cyclists} commute={s.AverageCommute} traffic={s.Traffic} groups={s.Groups.Count} spending={s.Groups.Spending} income={sim.Market.AverageIncome} rent={sim.Market.AverageRent} burden={sim.Market.AverageBurden} net={s.Net} zones={sim.ZoneCount}");
             sim.AuditGrowth();
+            Commutes(sim);
+        }
+
+        // Residents' own planned minutes next to the zone table for the same trips.
+        static void Commutes(CitySim sim){
+            var people=new long[8];var real=new long[8];var zone=new long[8];
+            long all=0,hiring=0,commuters=0;
+            for(int i=0;i<sim.Stats.Population;i++){
+                if(!sim.TryScheduled(i,out var c,out _)||c.ClinicAddress>0||c.RecoveryDay)continue;
+                int work=c.Work>=0?c.Work:c.School;
+                if(work<0||sim.ZoneFor(c.Home)<0||sim.ZoneFor(work)<0)continue;
+                var t=sim.ZoneTravel(sim.ZoneFor(c.Home),sim.ZoneFor(work));
+                int m=(int)c.Travel,minutes=c.Travel==TravelMode.Walk?t.Walk:c.Travel==TravelMode.Bicycle?t.Cycle:c.MotorTrip?t.Car:t.Transit;
+                commuters++;all+=c.Commute;hiring+=sim.ZoneMinutes(sim.ZoneFor(c.Home),sim.ZoneFor(work));
+                if(minutes==0)continue;
+                people[m]++;real[m]+=c.Commute;zone[m]+=minutes;
+            }
+            if(commuters==0)return;
+            int flows=0;
+            for(int i=0;i<sim.CommuteRows;i++)flows+=sim.CommuteRow(i).Count;
+            Debug.Log(FormattableString.Invariant($"Group bench commutes day={sim.State.Day} commuters={commuters} flows={flows} mean={all/(double)commuters:F1} zone={hiring/(double)commuters:F1} ")+
+                string.Join(" ",Enumerable.Range(1,7).Where(m=>people[m]>0).Select(m=>
+                    FormattableString.Invariant($"{(TravelMode)m}={people[m]}:{real[m]/(double)people[m]:F1}/{zone[m]/(double)people[m]:F1}"))));
+            Debug.Log("Group bench services "+string.Join(" ",Enumerable.Range(0,Passengers.Services).Where(s=>sim.ServiceHeadway(s)>0).Select(s=>{
+                var q=sim.ServiceCrowd(s);
+                return FormattableString.Invariant($"{ServiceId.Mode(s)}{ServiceId.Line(s)}={q.Wanted}/{q.HourlySeats}+{sim.CommuteDelay(s)/64f:F1}>{q.Delay/64f:F1}");
+            }))+FormattableString.Invariant($" road={Enumerable.Range(Passengers.Services,sim.RoadCells).Max(i=>sim.CommuteDelay(i))/64f:F2}s"));
         }
 
         static string LoadAverage(){

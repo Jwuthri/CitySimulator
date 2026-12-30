@@ -252,6 +252,13 @@ namespace Haven
 
         int Walking(int blocks) => 5+(Imported?(blocks*5+1)/2:(blocks*28+2)/5);
 
+        // Minutes for one bus to complete its loop.
+        internal static float BusCycle(int circuit,int stops,int2 timing)
+        {
+            float dwell=.15f+.48f*stops, minutes=dwell+math.max(circuit*16,timing.y)/122f;
+            return timing.x>0?math.max(dwell,math.clamp(minutes,2.1f*timing.x,6f*timing.x)):minutes;
+        }
+
         // Shuttle services reverse at each end. A bus returning along a loop
         // travels the remainder of the circuit, even across the final stop.
         void EstimateRides(int line)
@@ -272,8 +279,7 @@ namespace Haven
                 circuit+=math.max(1,Journey.Blocks(Nodes[first+n-1].Tile,Nodes[first].Tile,Size));
                 var timing=BusTimings[line];
                 int fleet=math.max(1,timing.x);
-                float minutes=.15f+.48f*n+math.max(circuit*16,timing.y)/122f;
-                if (timing.x>0) minutes=math.max(.15f+.48f*n,math.clamp(minutes,2.1f*fleet,6f*fleet));
+                float minutes=BusCycle(circuit,n,timing);
                 wait=timing.x>0?minutes/(2*fleet):2;
                 scale=(minutes-.36f*n)/circuit;
             }
