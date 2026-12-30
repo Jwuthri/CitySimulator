@@ -159,8 +159,10 @@ namespace Haven
                 "Factory closure and replacement imports");
             Check(!copy.SetBusinessTerms(plant,SupplyPolicy.Automatic,10),"Closed employer accepted a contract");
             for(int i=0;i<14;i++)copy.Step();
-            Check(!copy.Report(plant).Bankrupt&&copy.Report(plant).Failures==1,"New ownership after bankruptcy");
-            Debug.Log("Business checks passed. Wholesale balance, supplier loss, imports, wages, layoffs, reload and reopening.");
+            // The shops took on its two workers. ZoneGrowthChecks reopens one that can hire.
+            Check(copy.Report(plant).Bankrupt&&copy.Report(plant).Failures==1&&copy.Tiles[plant].declineCause==Viability.NoTenant,
+                "A factory reopened without anyone to hire");
+            Debug.Log("Business checks passed. Wholesale balance, supplier loss, imports, wages, layoffs, reload and empty premises.");
         }
     }
 }

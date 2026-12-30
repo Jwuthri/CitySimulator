@@ -145,10 +145,10 @@ namespace Haven
                         wait==Permit.Water?Layer.Water:wait==Permit.Road?Layer.Traffic:Layer.Zones);
                 }
                 if(t.distress>0){
-                    bool easing=t.connected&&t.power&&t.water&&t.mood>=22;
-                    string source=!t.connected?"Road":!t.power?"Power":!t.water?"Water":"Mood";
+                    bool vacant=t.declineCause==Viability.NoTenant,easing=t.connected&&t.power&&t.water&&t.mood>=22&&!vacant;
+                    string source=!t.connected?"Road":!t.power?"Power":!t.water?"Water":t.mood<22?"Mood":"No tenant";
                     return (easing?"Recovering   ·   "+((t.distress+1)/2)+" good days left":source+"   ·   Decline risk "+t.distress+" / 75",
-                        easing?"Services restored and mood stable":"Check access, utilities and mood",
+                        easing?"Services restored and mood stable":vacant?"Too few workers or customers, or two failures in a year":"Check access, utilities and mood",
                         !t.connected?Layer.Traffic:!t.power?Layer.Power:!t.water?Layer.Water:Layer.Noise);
                 }
             }
@@ -172,7 +172,7 @@ namespace Haven
                 if(sim.LoadingPoint(front,out _)<0)
                     return ("No loading route","Restore a two-way truck connection",Layer.Traffic);
             }
-            if(r.Bankrupt)return ("Business closed","New management on day "+r.ClosedUntil,Layer.Employment);
+            if(r.Bankrupt)return ("Business closed",t.declineCause==Viability.NoTenant?"No new tenant for this size, staff and custom":"New management on day "+r.ClosedUntil,Layer.Employment);
             if(r.Kind==Kind.Shops&&r.ClosingMinute<=r.OpeningMinute)
                 return ("Shop closed today",r.Crew.Hired>0?"All staff are absent":"Hire staff to open the shop",Layer.Employment);
             if(r.TurnedAway>0)return ($"{r.TurnedAway} pupils without seats","Check teacher cover or add places",Layer.Education);

@@ -21,9 +21,11 @@ namespace Haven
             Transit();
             Upgrades();
             PassOn();
+            Expansion();
+            Closures();
             Reloads();
             Debug.Log("Zone growth checks passed. Neighborhood totals add up, reach follows the streets, demand is split without changing its total, "+
-                "builders prefer the busy neighborhood, a transit line raises land value, demand and the return on new floors while it runs, builders take the works that pay best and leave protected buildings alone, full neighborhoods pass their demand on, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
+                "builders prefer the busy neighborhood, a transit line raises land value, demand and the return on new floors while it runs, builders take the works that pay best and leave protected buildings alone, full neighborhoods pass their demand on, firms add only posts they can fill and sell from, empty premises wait for staff and customers, shrink when firms keep failing there and reopen after a passing trouble, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
         }
 
         static int At(int x,int side=-1)=>(Road+side)*n+x;
@@ -140,18 +142,22 @@ namespace Haven
         static void Upgrades(){
             CitySim Build(int rate){
                 var map=Town();
-                for(int x=16;x<30;x++)map[At(x)].level=map[At(x)].kind==Kind.Homes?1:2;
-                for(int x=16;x<24;x++)map[At(x)].people=8;
+                for(int x=16;x<24;x++){map[At(x)].level=1;map[At(x)].people=8;if(x%2==0)map[At(x,1)]=new Tile{kind=Kind.Shops,level=2};}
+                for(int x=27;x<30;x++)map[At(x)].level=1;
+                // Everyone lives within walking distance of the work.
+                for(int x=112;x<120;x++){map[At(x-72)]=map[At(x)];map[At(x)]=default;}
                 for(int x=32;x<40;x+=2)map[At(x,1)]=new Tile{kind=x<36?Kind.School:Kind.Clinic};
                 map[At(21)].protectedSite=true;map[At(22)].district.historic=true;
                 return new CitySim(map,n,new CityState{Money=1000000,HousingRate=rate});
             }
-            using var cheap=Build(300);using var dear=Build(800);
-            CitySim loaded=null;
+            using var cheap=Build(300);using var dear=Build(1500);
+            CitySim loaded=null;int lent=0,spared=0;
             try{
                 for(int day=0;day<60;day++){
                     if(day==25)loaded=new CitySim((Tile[])cheap.Tiles.Clone(),n,JsonUtility.FromJson<CityState>(JsonUtility.ToJson(cheap.CaptureState())));
                     loaded?.Step();
+                    // The bank rate is reviewed after a month.
+                    if(day==28){lent=Levels(cheap,16,24);spared=Levels(dear,16,24);}
                     foreach(var sim in new[]{cheap,dear}){
                         var old=new (int level,int gain)[n*n];int best=0;
                         for(int lot=0;lot<n*n;lot++){
@@ -172,7 +178,6 @@ namespace Haven
                 }
                 for(int lot=0;lot<n*n;lot++)Check(loaded.Tiles[lot].level==cheap.Tiles[lot].level&&loaded.Tiles[lot].people==cheap.Tiles[lot].people,"Works differ at "+lot+" after a reload");
             }finally{loaded?.Dispose();}
-            int lent=Levels(cheap,16,24),spared=Levels(dear,16,24);
             Debug.Log($"Zone growth upgrades cheap {lent} dear {spared}, firms {Levels(cheap,24,30)} {Levels(dear,24,30)}");
             Check(lent>spared&&spared==8,"Homes grew although the rent cannot repay dear credit "+lent+" "+spared);
             Check(cheap.Tiles[At(21)].level==1&&cheap.Tiles[At(22)].level==1,"A protected building grew");
@@ -194,6 +199,70 @@ namespace Haven
             int whole=full.NetworkAt(full.Tiles[far].group).Demand.For(full.Tiles[far]);
             Check(full.ShareAt(near,full.Tiles[near].group).Homes.y>full.ShareAt(far,full.Tiles[far].group).Homes.y,"Work no longer attracts homes");
             Check(Want(full)>=whole&&Want(full)>Want(open),"A full neighborhood keeps demand it cannot use "+Want(full)+" "+Want(open)+" of "+whole);
+        }
+
+        // One full office that turns orders away, then the same with one thing missing.
+        static void Expansion(){
+            var lot=new Tile{kind=Kind.Offices,level=2,build=0};
+            int posts=Catalog.JobCapacity(lot);
+            var firm=new Operations{Kind=Kind.Offices};
+            firm.Crew.Positions=firm.Crew.Hired=posts;firm.Crew.Output=100*posts;
+            firm.LastMonth=new OperatingTotals{Days=30,Profit=30L*40*posts,Missed=30*18*posts};
+            var zone=new ZoneEconomy{ReachJobs=2000,ReachSeekers=400,ReachOpenings=20};
+            int Gain(Operations f,ZoneEconomy z)=>UpgradeCase.Of(1,lot,default,f,z,60,300).Return;
+            int good=Gain(firm,zone);
+            var calm=firm;calm.LastMonth.Missed=0;
+            var shortStaffed=firm;shortStaffed.Crew.Hired=posts*7/10;shortStaffed.Crew.Output=70*posts;
+            var tight=zone;tight.ReachSeekers=20;tight.ReachOpenings=400;
+            Check(good>=100,"A full, profitable office with orders to spare does not grow "+good);
+            Check(Gain(calm,zone)==0,"An office grows without more orders");
+            Check(Gain(firm,tight)<100&&Gain(shortStaffed,tight)==0,"An office grows without anyone to hire "+Gain(firm,tight)+" "+Gain(shortStaffed,tight));
+        }
+
+        // A busy shop and a lonely one both run out of money. Then the busy one
+        // fails again within the year.
+        static void Closures(){
+            CitySim Load(CitySim from,params int[] broke){
+                var save=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(from.CaptureState()));
+                foreach(int lot in broke)save.Businesses[Array.FindIndex(save.Businesses,r=>r.Lot==lot)].Capital=-10000000;
+                return new CitySim((Tile[])from.Tiles.Clone(),n,save);
+            }
+            int busy=At(25),lonely=At(60);
+            var map=Town(50);
+            for(int x=112;x<120;x++)map[At(x)]=default;
+            map[lonely]=new Tile{kind=Kind.Shops,level=2};
+            using var start=new CitySim(map,n);
+            for(int day=0;day<40;day++)start.Step();
+            using var sim=Load(start,busy,lonely);
+            sim.Step();
+            Check(sim.Report(busy).Bankrupt&&sim.Report(lonely).Bankrupt,"Neither shop failed");
+            int back=0,level=sim.Tiles[lonely].level;
+            for(int day=0;day<60;day++){
+                sim.Step();
+                if(back==0&&!sim.Report(busy).Bankrupt)back=day;
+                Check(sim.Report(lonely).Bankrupt||sim.Tiles[lonely].level<level,"A shop without staff or customers reopened on day "+day);
+            }
+            Check(sim.Tiles[busy].condition.damage==0&&sim.Tiles[lonely].condition.damage==0,"A fire interrupted the closures");
+            Check(back>0&&back<=21,"A shop near homes and work did not recover "+back);
+            using var again=Load(sim,busy);
+            CitySim loaded=null;
+            try{
+                int floors=again.Tiles[busy].level,least=floors,gone=0;
+                bool open=false;
+                for(int day=0;day<240;day++){
+                    if(day==100)loaded=Load(again);
+                    again.Step();loaded?.Step();
+                    var t=again.Tiles[busy];
+                    if(t.level==floors)Check(again.Report(busy).Bankrupt||day==0,"Failing twice in a year changed nothing on day "+day);
+                    least=Math.Min(least,t.level);open|=t.level==floors-1&&!again.Report(busy).Bankrupt&&again.Report(busy).Crew.Hired>0;
+                    if(again.Tiles[lonely].level<level)gone++;
+                }
+                Debug.Log($"Zone growth closures reopened after {back} days, second failure left {least} of {floors} levels, lonely shop smaller for {gone} days");
+                Check(least<floors&&open,"The smaller shop never opened "+least+" of "+floors);
+                Check(gone>0,"The lonely shop never shrank");
+                for(int lot=0;lot<n*n;lot++)Check(loaded.Tiles[lot].level==again.Tiles[lot].level&&loaded.Tiles[lot].distress==again.Tiles[lot].distress&&
+                    loaded.Report(lot).Capital==again.Report(lot).Capital,"Closures differ at "+lot+" after a reload");
+            }finally{loaded?.Dispose();}
         }
 
         // Every lot's own figure, summed, is the network's figure times its lots.

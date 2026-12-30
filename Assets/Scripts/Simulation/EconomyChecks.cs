@@ -64,7 +64,8 @@ namespace Haven
             Check(sim.SetHiring(good,true)&&sim.SetHiring(poor,true),"shop setup");
             int a=sim.Report(good).Demand,b=sim.Report(poor).Demand;
             Check(Math.Abs(a-b)<=1,"twin shops started apart");
-            for(int i=0;i<70;i++)sim.Step();
+            // Its large team ruins the good shop after eight weeks.
+            for(int i=0;i<49;i++)sim.Step();
             var state=Copy(sim);
             for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
             using var even=new CitySim(Map(sim),n,state);

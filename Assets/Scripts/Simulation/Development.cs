@@ -201,19 +201,23 @@ namespace Haven
             else
             {
                 Viability.Advance(ref t,demand);
-                bool distressed = !supplied || t.mood < 22;
+                bool vacant = t.declineCause==Viability.NoTenant;
+                bool distressed = !supplied || t.mood < 22 || vacant;
                 if(distressed){
                     if(p.Distress==0)t.declineSince=Day;
-                    t.declineCause=(byte)(!t.connected?1:!t.power?2:!t.water?3:4);
+                    if(!vacant)t.declineCause=(byte)(!t.connected?1:!t.power?2:!t.water?3:4);
                 }
                 p.Distress = distressed ? p.Distress + 1 : math.max(0, p.Distress - 2);
                 if(p.Distress==0){t.declineCause=0;t.declineSince=0;}
                 if(t.condition.damage>0)return;
                 if (!Viability.Protected(t)&&p.Distress >= 75 && roll < 320 && t.condition.daysLeft==0)
                 {
-                    t.condition=default;
                     p.Level--;
                     p.Distress = p.Age = 0;
+                    t.condition=default;
+                    if(p.Level==0)t.declineCause=0;
+                    // No crew works here, but the next review still waits a month.
+                    else{p.Age=Catalog.Duration(t);t.condition.relief=30;}
                 }
             }
 

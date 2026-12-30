@@ -125,13 +125,14 @@ namespace Haven
         // Businesses, how many are closed after a bankruptcy, and every
         // bankruptcy so far.
         static string Firms(CitySim sim){
-            int firms=0,closed=0,failed=0;
+            int firms=0,closed=0,failed=0,empty=0;
             for(int i=0;i<sim.BuildingCount;i++){
                 var r=sim.Report(sim.BuildingId(i));
                 if(!Catalog.Business(r.Kind))continue;
                 firms++;failed+=r.Failures;if(r.Bankrupt)closed++;
+                if(sim.Tiles[r.Lot].declineCause==Viability.NoTenant)empty++;
             }
-            return $"firms={firms} closed={closed} failed={failed}";
+            return $"firms={firms} closed={closed} notenant={empty} failed={failed}";
         }
 
         static int Held(CitySim sim){
@@ -143,6 +144,8 @@ namespace Haven
         // Building work since the last monthly line, seen from outside the simulation.
         sealed class Works{
             readonly Dictionary<int,int> last=new();
+            // Failures by lot, also across a new building, and the last count seen.
+            readonly Dictionary<int,(int all,int seen)> fails=new();
             int starts,upgrades,downgrades;
             internal Works(CitySim sim){Count(sim);starts=upgrades=downgrades=0;}
             internal void Count(CitySim sim){
@@ -154,14 +157,19 @@ namespace Haven
                     else if(t.level>old)upgrades++;
                     else if(t.level<old)downgrades++;
                     last[id]=t.level;
+                    int now=sim.Report(id).Failures;
+                    fails.TryGetValue(id,out var f);
+                    if(now!=f.seen)fails[id]=(f.all+Math.Max(0,now-f.seen),now);
                 }
             }
             internal string Month(CitySim sim){
                 long homes=0,empty=0,posts=0,open=0;
                 var pay=new List<double>();var want=new List<double>();var worth=new List<double>();var work=new List<double>();
                 var value=new Dictionary<int,(long sum,int lots)>();
+                var bare=new SortedDictionary<string,int>(); // Lots without a building, by what they wait for.
                 for(int i=0;i<sim.BuildingCount;i++){
                     int id=sim.BuildingId(i);var t=sim.Tiles[id];
+                    if(Grid.Zoned(t.kind)&&t.level==0){string why=$"{t.kind}-{sim.WaitingOn(id,out _)}";bare[why]=bare.GetValueOrDefault(why)+1;}
                     if(!Grid.Zoned(t.kind)||t.level==0||sim.ZoneFor(id)<0)continue;
                     value.TryGetValue(sim.ZoneFor(id),out var v);value[sim.ZoneFor(id)]=(v.sum+t.value,v.lots+1);
                 }
@@ -173,7 +181,7 @@ namespace Haven
                 }
                 pay.Sort();worth.Sort();want.Sort();work.Sort();
                 string Spread(List<double> all)=>all.Count==0?"-":FormattableString.Invariant($"{At(all,.1):F0}/{At(all,.5):F0}/{At(all,.9):F0}");
-                string line=FormattableString.Invariant($"starts={starts} upgrades={upgrades} downgrades={downgrades} emptyhomes={100.0*empty/Math.Max(1,homes):F1}% emptyposts={100.0*open/Math.Max(1,posts):F1}% zoneincome={Spread(pay)} zonevalue={Spread(worth)} homeshare={Spread(want)} zonework={Spread(work)}");
+                string line=FormattableString.Invariant($"starts={starts} upgrades={upgrades} downgrades={downgrades} faillots={fails.Values.Count(f=>f.all>0)} repeat={fails.Values.Count(f=>f.all>1)} emptyhomes={100.0*empty/Math.Max(1,homes):F1}% emptyposts={100.0*open/Math.Max(1,posts):F1}% zoneincome={Spread(pay)} zonevalue={Spread(worth)} homeshare={Spread(want)} zonework={Spread(work)} bare={string.Join(",",bare.Select(b=>b.Key+":"+b.Value))}");
                 starts=upgrades=downgrades=0;
                 return line;
             }

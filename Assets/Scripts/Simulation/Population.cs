@@ -390,6 +390,7 @@ namespace Haven
             PublishLabor();
             State.HospitalDeaths+=counts[9];
             State.Milestones=families.Totals[0];
+            if(counts[8]==0)stableParcels=false;
             living = work.Population;
             State.NextCitizen = counts[2];
             State.BusFares = stats[0].BusRevenue;

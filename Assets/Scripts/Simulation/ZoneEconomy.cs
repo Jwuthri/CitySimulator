@@ -36,6 +36,17 @@ namespace Haven
             long needed=(long)PerResident*math.clamp(residents,1,Metropolis);
             return (int)math.min(10,(1000L*jobs+needed/2)/needed);
         }
+        // Workers for half of these posts, if every workplace in reach filled the
+        // same part of its own, and for a shop also the customers.
+        internal bool Supports(Kind trade,int posts)=>
+            2L*(ReachJobs-ReachOpenings+ReachSeekers)>=(long)ReachJobs+posts&&
+            (trade!=Kind.Shops||(long)OrdersEach*ReachOrders>=SalesPerPost*(ReachShops+posts/2L));
+        // Daily orders of a resident, and the sales that pay for one post.
+        const int OrdersEach=3,SalesPerPost=6;
+        // Of this many more posts, those that would find a worker once every
+        // opening in reach, and the firm's own, had the same chance.
+        internal int Staffed(int posts,int vacant)=>
+            (int)math.clamp((long)ReachSeekers*(vacant+posts)/math.max(1,ReachOpenings+posts)-vacant,0,posts);
         internal static int Sector(Kind kind)=>kind==Kind.Industry?1:kind==Kind.Offices?2:0;
     }
 
@@ -77,7 +88,7 @@ namespace Haven
                     int posts=Catalog.JobCapacity(t);
                     e.Posts+=posts;e.Openings+=math.max(0,posts-Catalog.FilledJobs(t));
                 }
-                if(known&&(Catalog.Business(t.kind)||Catalog.Mixed(t))){
+                if(known&&!firm.Bankrupt&&(Catalog.Business(t.kind)||Catalog.Mixed(t))){
                     int k=ZoneEconomy.Sector(firm.Kind);
                     // A month of books, so one slow day does not move builders.
                     long days=firm.LastMonth.Days+firm.Month.Days;
