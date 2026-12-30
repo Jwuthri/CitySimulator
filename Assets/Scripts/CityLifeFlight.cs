@@ -110,6 +110,19 @@ namespace Haven
             }finally{File.Delete(path);}
             UndoEdit();UndoEdit();
             Check(!buses.Lines[0].Express && buses.Lines[0].frequency==0 && buses.Lines[0].stops.Length==n,"undo service");
+            // Run until someone gives up on a trip after several bad days.
+            bool explained=false;
+            for(int day=0;day<90&&!explained;day++){
+                sim.Step();passengers.Plan(FastRouteRevision);
+                for(int i=0;i<sim.Stats.Population&&!explained;i++){
+                    if(!sim.TryScheduled(i,out var c,out var slot)||c.Memory.Notice==0||c.Memory.Count<2||c.Work<0||c.Commute==0)continue;
+                    ShowPerson(c.Home,slot);
+                    explained=panel==Panel.Person&&personId==c.Id;
+                    Debug.Log("Commute note for "+c.Name+": "+CommuteNote(c));
+                }
+            }
+            Check(explained,"commute reason");
+            yield return photo("CommuteReason");
             Debug.Log("City life flight finished");
         }
     }
