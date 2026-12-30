@@ -276,9 +276,9 @@ namespace Haven
         // and land values start from it.
         byte[] savedTraffic;
         // The morning and evening queues that drivers expected on each road,
-        // and the traffic beside each building. Null in older saves.
+        // then the traffic, land value and mood of each lot, and whether the
+        // streets are due for a new measurement. Null in older saves.
         byte[] savedForecast;
-        bool Beside(int i)=>map[i].kind!=Kind.Empty&&map[i].kind!=Kind.Road&&map[i].lotParent==0;
 
         // Loading evaluates the saved day twice, before and after transit is
         // connected. Both keep the saved prices, jobs and traffic. Any later
@@ -317,8 +317,8 @@ namespace Haven
                 }
             }
             int lots = 0;
-            for (int i = 0; i < map.Length; i++) if (Beside(i)) lots++;
-            savedForecast = saved != null && next > 0 && saved.Length == 3 * next + lots ? saved[next..] : null;
+            for (int i = 0; i < map.Length; i++) if (map[i].lotParent == 0) lots++;
+            savedForecast = saved != null && saved.Length == 3 * next + 3 * lots + 1 ? saved[next..] : null;
             return all;
         }
 
@@ -330,13 +330,21 @@ namespace Haven
             for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road)
             {
                 var s = sites[i];
-                // Tonight's changes reach the streets tomorrow, as they would have.
-                if (s.Queues.ExpectedAM != savedForecast[next] || s.Queues.ExpectedPM != savedForecast[next + 1])
-                    { counts[3] = 1; stableParcels = false; }
                 s.Queues.ExpectedAM = savedForecast[next++]; s.Queues.ExpectedPM = savedForecast[next++];
                 sites[i] = s;
             }
-            for (int i = 0; i < map.Length; i++) if (Beside(i)) { var t = map[i]; t.traffic = savedForecast[next++]; map[i] = t; }
+            for (int i = 0; i < map.Length; i++) if (map[i].lotParent == 0)
+            {
+                var t = map[i];
+                int traffic = savedForecast[next++], value = savedForecast[next++], mood = savedForecast[next++];
+                // KeepTraffic has the traffic on the roads themselves.
+                if (t.kind == Kind.Road) traffic = t.traffic;
+                if (t.traffic == traffic && t.value == value && t.mood == mood) continue;
+                t.traffic = traffic; t.value = value; t.mood = mood; map[i] = t;
+            }
+            // Tonight's changes reach the streets when they would have.
+            counts[3] = savedForecast[next] & 1;
+            stableParcels = (savedForecast[next] & 2) != 0;
         }
 
         void KeepTraffic()
@@ -351,7 +359,14 @@ namespace Haven
             var roads = new System.Collections.Generic.List<byte>();
             for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) roads.Add((byte)math.clamp(map[i].traffic, 0, 100));
             for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) { roads.Add(sites[i].Queues.ExpectedAM); roads.Add(sites[i].Queues.ExpectedPM); }
-            for (int i = 0; i < map.Length; i++) if (Beside(i)) roads.Add((byte)math.clamp(map[i].traffic, 0, 100));
+            for (int i = 0; i < map.Length; i++) if (map[i].lotParent == 0)
+            {
+                var t = map[i];
+                roads.Add((byte)math.clamp(t.traffic, 0, 100)); roads.Add((byte)t.value); roads.Add((byte)t.mood);
+            }
+            bool due = counts[3] != 0;
+            for (int j = 0; j < counts[4] && !due; j++) due = sites[buildings[j]].Basis != Site.Fingerprint(map[buildings[j]]);
+            roads.Add((byte)((due ? 1 : 0) | (stableParcels ? 2 : 0)));
             return System.Convert.ToBase64String(roads.ToArray());
         }
 
