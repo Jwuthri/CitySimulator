@@ -269,6 +269,7 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Seats,Delays;
         [NativeDisableParallelForRestriction] public NativeArray<int> Next;
         public NativeArray<Crowd> Crowds;
+        public bool Advance;
 
         // Move a quarter of the way each day. Small gaps still close exactly.
         internal static int Ease(int now,int seen){
@@ -280,7 +281,10 @@ namespace Haven
             var riders=new NativeArray<int>(FlowJob.Cells,Allocator.Temp);
             for(int at=service*FlowJob.Cells;at<Load.Length;at+=FlowJob.Stride)
             for(int i=0;i<FlowJob.Cells;i++){riders[i]+=Load[at+i];Load[at+i]=0;}
-            Crowds[service]=default;Next[service]=0;
+            Crowds[service]=default;
+            // A closed line forgets its queue at midnight, not on a refresh. A
+            // loading city is refreshed once before its lines are attached.
+            if(Advance)Next[service]=0;
             if(Headways[service]<=0)return;
             int seats=math.max(1,(int)(60*Seats[service]/Headways[service]));
             var worst=new Crowd{HourlySeats=seats};
@@ -302,7 +306,7 @@ namespace Haven
                 }
             }
             Crowds[service]=worst;
-            Next[service]=Ease(Delays[service],worst.Delay);
+            if(Advance)Next[service]=Ease(Delays[service],worst.Delay);
         }
     }
 
@@ -334,8 +338,9 @@ namespace Haven
 
     public sealed partial class CityState
     {
-        // Extra minutes that today's trips were planned with. Services come
-        // first, then road cells. Older saves start without delays.
+        // Extra minutes for services, then road cells. The first half is what
+        // today was planned with, the second what tomorrow will use. Older
+        // saves start without delays.
         public int[] CommuteDelays;
     }
 
@@ -399,9 +404,9 @@ namespace Haven
             flowRows=new NativeList<FlowRow>(Allocator.Persistent);
             flowLots=new NativeList<int>(Allocator.Persistent);
             commutes=new NativeList<Flow>(Allocator.Persistent);
-            if(State.CommuteDelays?.Length==n){
-                delays.CopyFrom(State.CommuteDelays);
-                for(int i=0;i<n;i++)delays[i]=math.clamp(delays[i],0,TripTimes.MaxDelay*TripTimes.Unit);
+            if(State.CommuteDelays?.Length==2*n)for(int i=0;i<n;i++){
+                delays[i]=math.clamp(State.CommuteDelays[i],0,TripTimes.MaxDelay*TripTimes.Unit);
+                nextDelays[i]=math.clamp(State.CommuteDelays[n+i],0,TripTimes.MaxDelay*TripTimes.Unit);
             }
             State.CommuteDelays=null;
         }
@@ -412,8 +417,16 @@ namespace Haven
             serviceLoad.Dispose();flowRows.Dispose();flowLots.Dispose();commutes.Dispose();
         }
 
-        // Yesterday's crowding becomes today's planning input exactly once, so
-        // a refresh or a reload of the same day works from the same numbers.
+        int[] SaveDelays(){
+            var all=new int[2*delays.Length];
+            NativeArray<int>.Copy(delays,all,delays.Length);
+            NativeArray<int>.Copy(nextDelays,0,all,delays.Length,delays.Length);
+            return all;
+        }
+
+        // Yesterday's crowding becomes today's planning input exactly once. Only
+        // a completed day sets tomorrow's, because a refresh or a reload plans
+        // the streets again after the day's growth and would measure another day.
         internal TripTimes TripRules { get; private set; }
         TripTimes PlanTrips(bool advance){
             if(advance)delays.CopyFrom(nextDelays);
@@ -439,17 +452,17 @@ namespace Haven
                 TransitPass=State.TransitPass,Size=size,Tariffs=State.BusTariffs};
         }
 
-        JobHandle CountCommutes(JobHandle planned){
+        JobHandle CountCommutes(JobHandle planned,bool advance){
             var plan=new FlowPlanJob{Map=map,Buildings=buildings,Counters=counts,ZoneOf=zoneOf,Zones=zones,
                 Rows=flowRows,Lots=flowLots,Flows=commutes}.Schedule(planned);
             var count=new FlowJob{People=residents,Map=map,Sites=sites,ZoneOf=zoneOf,StopOrder=stopOrder,
                 Lots=flowLots.AsDeferredJobArray(),Nodes=transitNodes,Rows=flowRows.AsDeferredJobArray(),
                 Flows=commutes.AsDeferredJobArray(),Load=serviceLoad}.Schedule(flowRows,1,plan);
             return new CrowdJob{Load=serviceLoad,Headways=serviceHeadways,Seats=serviceSeats,Delays=delays,
-                Next=nextDelays,Crowds=crowds}.Schedule(Passengers.Services,4,count);
+                Next=nextDelays,Crowds=crowds,Advance=advance}.Schedule(Passengers.Services,4,count);
         }
 
-        JobHandle MeasureRoads(JobHandle ledger)=>new RoadDelayJob{Sites=sites,Roads=roads,Counters=counts,
+        JobHandle MeasureRoads(JobHandle ledger,bool advance)=>!advance?ledger:new RoadDelayJob{Sites=sites,Roads=roads,Counters=counts,
             Delays=delays,Next=nextDelays,Size=size}.Schedule(ledger);
     }
 }
