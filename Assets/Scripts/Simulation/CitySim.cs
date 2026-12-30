@@ -493,12 +493,13 @@ namespace Haven
                 }
             }
             network=PlanGrowth(network,advance,background);
+            land.Clear();
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
                 ZoneOf = zoneOf, Shares = shares.AsDeferredJobArray(), Economies = economies.AsDeferredJobArray(),
                 Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates,
-                Stress = stress, Active = active, ActivePrefix = prefix
+                Stress = stress, Active = active, ActivePrefix = prefix, Counters = counts, Land = land.AsParallelWriter()
             }.ScheduleParallel(parcels, network);
             if(advance)growth=Upgrade(day,growth);
             return new CensusJob
@@ -529,6 +530,7 @@ namespace Haven
                     int i = active[k];
                     Tiles[i] = map[i];
                 }
+                foreach(int i in land)Tiles[i]=map[i];
             }
             else if(publishedTiles!=map.Length)map.CopyTo(Tiles);
             if(advance)PreviousDemand=operating.Demand;

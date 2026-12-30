@@ -16,6 +16,8 @@ namespace Haven
             try{
                 Bay.Generated=null;Bay.Delta=false;Bay.World=0;RealRegion.Current=null;
                 Reload("the starter city",Bay.Generate(true),null,44,40);
+                // An evening whose moves would shift the noise of a few streets.
+                Reload("the starter city",Bay.Generate(true),null,45,12);
                 // Paris takes two seconds a day. Save it right after its
                 // first weekly moves, with deals still open.
                 Bay.World=5;RealRegion.Current=new RealRegion(5);
@@ -41,12 +43,19 @@ namespace Haven
                 var p=city.Property(i);var q=loaded.Property(i);
                 Check(p.Price==q.Price&&p.Rent==q.Rent&&p.Area==q.Area&&p.MarketPressure==q.MarketPressure,$"Home {i} was appraised again, {p.Price} to {q.Price}");
             }}
-            Prices();
+            // Empty land too. The land value and pollution maps show it.
+            void Lots(string when){for(int i=0;i<Count;i++){
+                ref var a=ref city.Tiles[i];ref var b=ref loaded.Tiles[i];
+                Check(a.pollution==b.pollution&&a.value==b.value&&a.mood==b.mood,
+                    $"{when} differs at {i%N},{i/N} ({a.kind}). Pollution {a.pollution} to {b.pollution}, value {a.value} to {b.value}, mood {a.mood} to {b.mood}");
+            }}
+            Prices();Lots("The day of the save");
             Same("The day of the save");
             for(int d=1;d<=replay;d++){
                 city.Step();loaded.Step();
                 // Any difference stays in the ledgers, so a few looks are enough.
                 if(d==1||d%10==0||d==replay)Same("Day "+city.State.Day);
+                Lots("Day "+city.State.Day);
             }
             Prices();
             Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay {replay} days after day {days}.");

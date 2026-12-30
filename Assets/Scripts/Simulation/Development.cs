@@ -20,7 +20,9 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Stress, ZoneOf;
         [ReadOnly] public NativeArray<ZoneDemand> Shares;
         [ReadOnly] public NativeArray<ZoneEconomy> Economies;
-        [ReadOnly] public NativeArray<int> Active, ActivePrefix;
+        [ReadOnly] public NativeArray<int> Active, ActivePrefix, Counters;
+        // Empty lots that changed today.
+        public NativeList<int>.ParallelWriter Land;
         public int Day;
         public TaxBands Rates;
         public bool Advance, Moved;
@@ -31,7 +33,9 @@ namespace Haven
             // Parcel entities are created in map order and never migrate archetypes.
             // Skip vacant chunks and jump directly to the occupied cells on daily ticks.
             int first = parcels[0].Id;
-            bool sparse = Advance && parcels[chunk.Count - 1].Id == first + chunk.Count - 1;
+            // Empty land only changes with its neighbors.
+            bool land = Counters[11] != 0;
+            bool sparse = Advance && !land && parcels[chunk.Count - 1].Id == first + chunk.Count - 1;
             int begin = sparse ? ActivePrefix[first] : 0;
             int end = sparse ? ActivePrefix[first + chunk.Count] : chunk.Count;
             for (int ordinal = begin; ordinal < end; ordinal++)
@@ -39,7 +43,7 @@ namespace Haven
                 int i = sparse ? Active[ordinal] - first : ordinal;
                 Parcel p = parcels[i];
                 Tile t = Map[p.Id];
-                if (t.lotParent != 0 || Advance && t.kind == Kind.Empty) continue;
+                if (t.lotParent != 0 || Advance && !land && t.kind == Kind.Empty) continue;
                 if (t.kind == Kind.Road) t.riders = 0;
                 Site site = Sites[p.Id];
                 Network net = Networks[site.Group];
@@ -47,7 +51,15 @@ namespace Haven
                 var demand=net.Demand;
                 var share=ZoneOf[p.Id]==0?ZoneDemand.Even:Shares[ZoneOf[p.Id]-1];
                 net.Demand=demand.Scaled(share);
+                var before=t;
                 Assess(ref t, site, net, p.Id);
+                if(Advance&&t.kind==Kind.Empty){
+                    if(t.pollution!=before.pollution||t.value!=before.value||t.mood!=before.mood||t.park!=before.park||
+                        t.health!=before.health||t.education!=before.education||t.power!=before.power||t.water!=before.water){
+                        Map[p.Id]=t;Land.AddNoResize(p.Id);
+                    }
+                    continue;
+                }
                 net.Demand=demand.Scaled(share.Within(t));
                 if(Advance&&t.kind==Kind.Road&&!t.mapped)t.age=math.min(300,t.age+1+math.clamp(t.traffic,0,100)/32);
                 t.jobs = 0; // The employment pass rebooks all retained workers.

@@ -101,14 +101,24 @@ namespace Haven
                 net.EmployerCount = 0;net.trading=default;
                 Networks[g] = net;
             }
+            Counters[11] = rebuild ? 1 : 0;
             if (!rebuild) return;
             Counters[3] = 0;
             Counters[6] = policies;
             Networks[Map.Length + 1] = new Network { Generation = Generation, Supply = Supply };
-            for (int j = 0; j < Counters[0]; j++)
+            for (int i = 0, next = 0; i < Map.Length; i++)
             {
-                int i = Active[j];
                 Site old = Sites[i];
+                if (next == Counters[0] || Active[next] != i)
+                {
+                    // Smoke, shops and services would add up on empty land.
+                    if ((old.Pollution | old.Retail | old.Park | old.Clinic | old.School) == 0) continue;
+                    old.Pollution = old.Retail = old.Park = old.Clinic = old.School = old.ClinicAddress = 0;
+                    old.SchoolId = old.ParkId = -1;
+                    Sites[i] = old;
+                    continue;
+                }
+                next++;
                 Sites[i] = new Site
                 {
                     Group = old.Group, DriveGroup = old.DriveGroup, Front = old.Front, Depth = old.Depth, Coast = old.Coast,

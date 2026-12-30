@@ -15,6 +15,7 @@ namespace Haven
 
         EntityQuery people;
         NativeList<Pickup> pickups;
+        NativeList<int> land; // Empty lots that changed today.
         NativeArray<long> refuse;
         internal Pickup[] Dispatch { get; private set; }=Array.Empty<Pickup>();
         internal WasteDay LastWaste;
@@ -147,6 +148,7 @@ namespace Haven
             metroCounts = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
             active = new NativeArray<int>(n, Allocator.Persistent);
             prefix = new NativeArray<int>(n + 1, Allocator.Persistent);
+            land = new NativeList<int>(n, Allocator.Persistent);
             counts = new NativeArray<int>(CounterCount, Allocator.Persistent);
             buildings = new NativeArray<int>(n, Allocator.Persistent);
             roads = new NativeArray<int>(n, Allocator.Persistent);
@@ -424,6 +426,7 @@ namespace Haven
             if (residents.IsCreated) residents.Dispose();
             if (active.IsCreated) active.Dispose();
             if (prefix.IsCreated) prefix.Dispose();
+            if (land.IsCreated) land.Dispose();
             if (counts.IsCreated) counts.Dispose();
             if (buildings.IsCreated) buildings.Dispose();
             if (roads.IsCreated) roads.Dispose();

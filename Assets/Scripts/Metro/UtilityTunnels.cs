@@ -12,7 +12,7 @@ namespace Haven
         internal int LocalTunnels;
         // The network counters survive cached days. The last twelve slots
         // hold signed readings for the six editable lines, in station order.
-        internal const int MeterStart=11,CounterCount=MeterStart+2*MetroNetwork.Editable;
+        internal const int MeterStart=12,CounterCount=MeterStart+2*MetroNetwork.Editable;
         internal int2 TunnelFlow(int index){
             int slot=MeterStart+2*index;
             return new int2(counts[slot],counts[slot+1]);
