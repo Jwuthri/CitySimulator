@@ -275,6 +275,10 @@ namespace Haven
         // after its growth would measure a different one, and tomorrow's trips
         // and land values start from it.
         byte[] savedTraffic;
+        // The morning and evening queues that drivers expected on each road,
+        // and the traffic beside each building. Null in older saves.
+        byte[] savedForecast;
+        bool Beside(int i)=>map[i].kind!=Kind.Empty&&map[i].kind!=Kind.Road&&map[i].lotParent==0;
 
         // Loading evaluates the saved day twice, before and after transit is
         // connected. Both keep the saved prices, jobs and traffic. Any later
@@ -312,7 +316,27 @@ namespace Haven
                     next++;
                 }
             }
+            int lots = 0;
+            for (int i = 0; i < map.Length; i++) if (Beside(i)) lots++;
+            savedForecast = saved != null && next > 0 && saved.Length == 3 * next + lots ? saved[next..] : null;
             return all;
+        }
+
+        // After the streets are measured and before anyone plans a trip.
+        void KeepForecast()
+        {
+            if (savedTraffic == null || savedForecast == null) return;
+            int next = 0;
+            for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road)
+            {
+                var s = sites[i];
+                // Tonight's changes reach the streets tomorrow, as they would have.
+                if (s.Queues.ExpectedAM != savedForecast[next] || s.Queues.ExpectedPM != savedForecast[next + 1])
+                    { counts[3] = 1; stableParcels = false; }
+                s.Queues.ExpectedAM = savedForecast[next++]; s.Queues.ExpectedPM = savedForecast[next++];
+                sites[i] = s;
+            }
+            for (int i = 0; i < map.Length; i++) if (Beside(i)) { var t = map[i]; t.traffic = savedForecast[next++]; map[i] = t; }
         }
 
         void KeepTraffic()
@@ -326,6 +350,8 @@ namespace Haven
         {
             var roads = new System.Collections.Generic.List<byte>();
             for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) roads.Add((byte)math.clamp(map[i].traffic, 0, 100));
+            for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) { roads.Add(sites[i].Queues.ExpectedAM); roads.Add(sites[i].Queues.ExpectedPM); }
+            for (int i = 0; i < map.Length; i++) if (Beside(i)) roads.Add((byte)math.clamp(map[i].traffic, 0, 100));
             return System.Convert.ToBase64String(roads.ToArray());
         }
 
@@ -337,6 +363,7 @@ namespace Haven
             bool restored = first && State.Properties != null;
             initializeHistory = first && !restored;
             restored = opening && !advance;
+            if (restored) KeepForecast();
             if (first) InitFinances(capacity);
             else EnsureBudgets(capacity);
             // Flats under contract follow from the listings alone, whether or not
