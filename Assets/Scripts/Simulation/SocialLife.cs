@@ -130,7 +130,7 @@ namespace Haven
             var restored=new RestoreBondsJob {
                 Plans=plans,Index=socialIndex,Bonds=bonds,Contacts=contacts,Families=families,
                 Day=day,Count=population,Advance=advance
-            }.Schedule(employment);
+            }.Plan(employment);
             if(Region!=null){
                 // Settle both sides of an estate against the prior ledgers,
                 // before either housing pass can bill the next month.
@@ -218,8 +218,7 @@ namespace Haven
         }
     }
 
-    [BurstCompile]
-    internal struct RestoreBondsJob : IJob
+    internal struct RestoreBondsJob
     {
         [ReadOnly] public NativeArray<Citizen> Plans;
         public SocialIndex Index;
@@ -229,46 +228,137 @@ namespace Haven
         public int Day,Count;
         public bool Advance;
 
-        bool Eligible(int i,int j,NativeArray<SocialSchedule> regional){
+        static bool Eligible(int day,int i,int j,NativeArray<Citizen> plans,NativeArray<SocialSchedule> regional){
             if(regional.IsCreated){
                 var x=regional[i];var y=regional[j];
                 // Partners may have moved in since their first meeting.
-                return SocialJob.Eligible(Day,x.Age,y.Age,0,1,x.BirthDay,y.BirthDay);
+                return SocialJob.Eligible(day,x.Age,y.Age,0,1,x.BirthDay,y.BirthDay);
             }
-            var a=Plans[i];var b=Plans[j];
-            return SocialJob.Eligible(Day,a.Age,b.Age,a.Home,b.Home,a.BirthDay,b.BirthDay);
+            var a=plans[i];var b=plans[j];
+            return SocialJob.Eligible(day,a.Age,b.Age,a.Home,b.Home,a.BirthDay,b.BirthDay);
         }
 
-        public void Execute()=>Rebuild(default);
+        // Looking up a pair needs nothing from the other pairs, so the pairs
+        // are read side by side. Only handing out the four places that each
+        // resident has for friends follows the saved order.
+        internal JobHandle Plan(JobHandle after){
+            var ids=new NativeArray<int>(Count,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            var ends=new NativeArray<int3>(Bonds.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            after=new ReadIds{Plans=Plans,Ids=ids}.Schedule(Count,1024,after);
+            after=new IndexIds{Ids=ids,Index=Index}.Schedule(after);
+            after=new ReadBonds{Plans=Plans,Index=Index,Families=Families,Bonds=Bonds.AsArray(),Ends=ends,
+                Day=Day,Advance=Advance}.Schedule(ends.Length,1024,after);
+            after=new LinkBonds{Bonds=Bonds,Contacts=Contacts,Ends=ends,Count=Count}.Schedule(after);
+            return JobHandle.CombineDependencies(ids.Dispose(after),ends.Dispose(after));
+        }
+
+        [BurstCompile]
+        struct ReadIds : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<Citizen> Plans;
+            [WriteOnly] public NativeArray<int> Ids;
+            public void Execute(int i)=>Ids[i]=Plans[i].Id;
+        }
+
+        [BurstCompile]
+        struct IndexIds : IJob
+        {
+            [ReadOnly] public NativeArray<int> Ids;
+            public SocialIndex Index;
+            public void Execute(){
+                Index.Clear();
+                for(int i=0;i<Ids.Length;i++)Index.Add(Ids[i],i);
+            }
+        }
+
+        [BurstCompile]
+        struct ReadBonds : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<Citizen> Plans;
+            [ReadOnly] public SocialIndex Index;
+            [ReadOnly] public FamilyBook Families;
+            public NativeArray<SocialBond> Bonds;
+            [WriteOnly] public NativeArray<int3> Ends;
+            public int Day;
+            public bool Advance;
+            public void Execute(int e){
+                var b=Bonds[e];
+                Ends[e]=Read(ref b,Index,Families,Plans,default,Day,Advance);
+                Bonds[e]=b;
+            }
+        }
+
+        [BurstCompile]
+        struct LinkBonds : IJob
+        {
+            public NativeList<SocialBond> Bonds;
+            public NativeArray<int4> Contacts;
+            [ReadOnly] public NativeArray<int3> Ends;
+            public int Count;
+            public void Execute()=>Link(Bonds,Contacts,Ends,Count);
+        }
+
+        // The slots of both people plus one, or zero when the pair is over.
+        // The last value tells whether a couple may stay together.
+        static int3 Read(ref SocialBond b,in SocialIndex index,in FamilyBook families,NativeArray<Citizen> plans,
+            NativeArray<SocialSchedule> regional,int day,bool advance){
+            if(b.A==b.B||b.A<=0||b.B<=0||b.Score==0||b.LastDay>day||
+                !index.TryGetValue(b.A,out int i)||!index.TryGetValue(b.B,out int j))return default;
+            if(advance){
+                b.Spoken=false;
+                // A week of missed meetings is harmless. Long separations
+                // erode trust and can end a partnership or friendship.
+                if(!b.Married&&day-b.LastDay>7){
+                    b.Score--;
+                    if(b.Score==0)return default;
+                }
+            }
+            bool fits=!b.Partner||(b.Married ? families.Member(b.A).Spouse==b.B&&families.Member(b.B).Spouse==b.A :
+                b.Score>=40&&Eligible(day,i,j,plans,regional));
+            return new int3(i+1,j+1,fits?1:0);
+        }
+
+        static void Link(NativeList<SocialBond> bonds,NativeArray<int4> contacts,NativeArray<int3> ends,int count){
+            // The first column has friends by slot, to find a repeated pair
+            // without its record. The second has the pair, as in contacts.
+            var places=new NativeArray<int4x2>(count,Allocator.Temp);
+            bool Taken(int4 links){
+                for(int k=0;k<4&&links[k]!=0;k++)if(bonds[links[k]-1].Partner)return true;
+                return false;
+            }
+            int kept=0;
+            for(int e=0;e<ends.Length;e++){
+                var end=ends[e];
+                if(end.x==0)continue;
+                int i=end.x-1,j=end.y-1;
+                var x=places[i];
+                if(x.c0.w!=0||math.any(x.c0==end.y))continue;
+                var y=places[j];
+                if(y.c0.w!=0)continue;
+                var b=bonds[e];
+                if(b.Partner&&(end.z==0||Taken(x.c1)||Taken(y.c1)))b.Partner=b.Married=false;
+                bonds[kept++]=b;
+                int u=math.csum((int4)(x.c0!=0)),v=math.csum((int4)(y.c0!=0));
+                x.c0[u]=end.y;x.c1[u]=kept;
+                y.c0[v]=end.x;y.c1[v]=kept;
+                places[i]=x;places[j]=y;
+            }
+            for(int i=0;i<count;i++)contacts[i]=places[i].c1;
+            bonds.ResizeUninitialized(kept);
+            places.Dispose();
+        }
 
         internal void Rebuild(NativeArray<SocialSchedule> regional){
             Index.Clear();
-            for(int i=0;i<Count;i++){
-                Index.Add(regional.IsCreated?regional[i].Id:Plans[i].Id,i);
-                Contacts[i]=default;
-            }
-            var graph=new SocialJob{Contacts=Contacts,Bonds=Bonds};
-            int kept=0;
-            for(int e=0;e<Bonds.Length;e++){
+            for(int i=0;i<Count;i++)Index.Add(regional[i].Id,i);
+            var ends=new NativeArray<int3>(Bonds.Length,Allocator.Temp,NativeArrayOptions.UninitializedMemory);
+            for(int e=0;e<ends.Length;e++){
                 var b=Bonds[e];
-                if(b.A==b.B||b.A<=0||b.B<=0||b.Score==0||b.LastDay>Day||
-                    !Index.TryGetValue(b.A,out int i)||!Index.TryGetValue(b.B,out int j))continue;
-                if(Advance){
-                    b.Spoken=false;
-                    // A week of missed meetings is harmless. Long separations
-                    // erode trust and can end a partnership or friendship.
-                    if(!b.Married&&Day-b.LastDay>7){
-                        b.Score--;
-                        if(b.Score==0)continue;
-                    }
-                }
-                if(graph.Find(i,b.A,b.B)>=0||!graph.Link(i,j,kept,4))continue;
-                if(b.Partner && (graph.Taken(i,kept)||graph.Taken(j,kept)||
-                    (b.Married ? Families.Member(b.A).Spouse!=b.B||Families.Member(b.B).Spouse!=b.A :
-                    b.Score<40||!Eligible(i,j,regional))))b.Partner=b.Married=false;
-                Bonds[kept++]=b;
+                ends[e]=Read(ref b,Index,Families,Plans,regional,Day,Advance);
+                Bonds[e]=b;
             }
-            Bonds.ResizeUninitialized(kept);
+            Link(Bonds,Contacts,ends,Count);
+            ends.Dispose();
         }
     }
 
