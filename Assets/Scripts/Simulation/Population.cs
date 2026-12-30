@@ -257,13 +257,13 @@ namespace Haven
             }
             MidnightProbe.Mark("parcels");
             var zoning=MidnightProbe.Lap(PlanZones(),"zones");
-            var matching = new EmploymentJob
+            var matching = ScheduleHiring(new EmploymentJob
             {
                 Offers=regionalOffers,
                 Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
-                Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size,
+                Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size, Population = population,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
-            }.Schedule(zoning);
+            },buildingCount,zoning);
             matching=MidnightProbe.Lap(matching,"employment");
             var routines = new RoutineJob
             {
@@ -308,6 +308,8 @@ namespace Haven
                 Stations=stations, RailFlows=railFlows, Fares=fares,Tariffs=State.BusTariffs
             }.Schedule(outings);
             summary=MidnightProbe.Lap(summary,"travel");
+            var labor=MidnightProbe.Lap(SumLabor(day,buildingCount,outings),"labor");
+            social=JobHandle.CombineDependencies(social,labor);
             var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, summary),
                 JobHandle.CombineDependencies(social, flows));
             var moods = ScheduleMood(buildingCount, readers, advance && State.civic.PollDue(day));
@@ -339,6 +341,7 @@ namespace Haven
             Dispatch=pickups.AsArray().ToArray();
             if(work.Advanced)LastWaste=new WasteDay{day=work.Day,opening=refuse[0],newWaste=refuse[1],backlog=refuse[2],overflow=refuse[3],loads=Dispatch};
             PublishFinances(work.Day, work.Settle, work.InitializeHistory);
+            PublishLabor();
             State.HospitalDeaths+=counts[9];
             State.Milestones=families.Totals[0];
             living = work.Population;
@@ -361,6 +364,7 @@ namespace Haven
             if(deliveries.IsCreated)deliveries.Dispose();
             DisposeSocial();
             DisposeZones();
+            DisposeLabor();
             families.Dispose();
             DisposeOutings();
             DisposeInterchanges();
