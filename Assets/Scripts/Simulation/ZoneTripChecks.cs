@@ -10,7 +10,8 @@ namespace Haven
     // and shops in the east, so nearly everyone needs the long street between.
     public static class ZoneTripChecks
     {
-        const int N=96,Street=48,Other=10;
+        internal const int N=96,Street=48;
+        const int Other=10;
         static readonly int[] Stops={6,13,20,70,76,82,88};
 
         static void Check(bool ok,string message){
@@ -54,8 +55,8 @@ namespace Haven
         // A ride-choice experiment needs existing long commutes. New applicants
         // may now reject distant offers, or fill only the nearest shops. Seed
         // incumbent workers along this corridor without assigning travel modes.
-        static CitySim Corridor(bool bus){
-            var tiles=Map(bus);
+        internal static CitySim Corridor(bool bus,System.Action<Tile[]> edit=null){
+            var tiles=Map(bus);edit?.Invoke(tiles);
             var people=new List<CitizenRecord>();
             for(int home=0;home<tiles.Length;home++){
                 if(tiles[home].kind!=Kind.Homes)continue;
@@ -226,7 +227,7 @@ namespace Haven
             Debug.Log("Zone trip checks passed.");
         }
 
-        static MetroNetwork Line(CitySim sim)=>new(sim,null,false,
+        internal static MetroNetwork Line(CitySim sim)=>new(sim,null,false,
             new[]{new MetroLine{stops=new[]{Street*N+12,Street*N+48,Street*N+82}}});
 
         // A faster line shortens the affected pairs and commuters move to it.

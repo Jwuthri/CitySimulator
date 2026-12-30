@@ -143,7 +143,7 @@ namespace Haven
             }
             internal string Month(CitySim sim){
                 long homes=0,empty=0,posts=0,open=0;
-                var pay=new List<double>();var want=new List<double>();var worth=new List<double>();
+                var pay=new List<double>();var want=new List<double>();var worth=new List<double>();var work=new List<double>();
                 var value=new Dictionary<int,(long sum,int lots)>();
                 for(int i=0;i<sim.BuildingCount;i++){
                     int id=sim.BuildingId(i);var t=sim.Tiles[id];
@@ -154,11 +154,11 @@ namespace Haven
                 for(int z=0;z<sim.ZoneCount;z++){
                     var e=sim.EconomyAt(z);
                     homes+=e.Homes;empty+=e.VacantHomes;posts+=e.Posts;open+=e.Openings;
-                    if(e.Residents>=100){pay.Add(e.Wages);want.Add(sim.ShareOfZone(z).Homes.y*100.0/ZoneDemand.Par);}
+                    if(e.Residents>=100){pay.Add(e.Wages);want.Add(sim.ShareOfZone(z).Homes.y*100.0/ZoneDemand.Par);work.Add(e.WorkValue);}
                 }
-                pay.Sort();worth.Sort();want.Sort();
+                pay.Sort();worth.Sort();want.Sort();work.Sort();
                 string Spread(List<double> all)=>all.Count==0?"-":FormattableString.Invariant($"{At(all,.1):F0}/{At(all,.5):F0}/{At(all,.9):F0}");
-                string line=FormattableString.Invariant($"starts={starts} upgrades={upgrades} downgrades={downgrades} emptyhomes={100.0*empty/Math.Max(1,homes):F1}% emptyposts={100.0*open/Math.Max(1,posts):F1}% zoneincome={Spread(pay)} zonevalue={Spread(worth)} homeshare={Spread(want)}");
+                string line=FormattableString.Invariant($"starts={starts} upgrades={upgrades} downgrades={downgrades} emptyhomes={100.0*empty/Math.Max(1,homes):F1}% emptyposts={100.0*open/Math.Max(1,posts):F1}% zoneincome={Spread(pay)} zonevalue={Spread(worth)} homeshare={Spread(want)} zonework={Spread(work)}");
                 starts=upgrades=downgrades=0;
                 return line;
             }

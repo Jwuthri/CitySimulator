@@ -22,11 +22,20 @@ namespace Haven
         public int Strength, Spending;         // As in MarketGroup, averaged over grouped residents.
         public int Wages;                      // Monthly pay per resident.
         public int3 Crews, Profit;             // Private posts and daily profit in shops, industry and offices.
+        public int WorkValue;                  // Reachable jobs per resident, 0 to 10, as land value counts them.
         public int VacantHomes=>math.max(0,Homes-Residents);
 
         // What a post, person or purchase is worth this many minutes away, in
         // 256ths. Nothing past two hours, where hiring stops at base pay.
         internal static int Reach(int minutes)=>minutes<=0||minutes>=120?0:(120-minutes)*(120-minutes)*256/14400;
+        // Ten points once each resident here has PerResident percent of a post in
+        // reach. Nobody can use all of a very large city, so past Metropolis
+        // residents the same number of jobs earns the same points.
+        internal const int PerResident=20,Metropolis=200000;
+        internal static int Work(int jobs,int residents){
+            long needed=(long)PerResident*math.clamp(residents,1,Metropolis);
+            return (int)math.min(10,(1000L*jobs+needed/2)/needed);
+        }
         internal static int Sector(Kind kind)=>kind==Kind.Industry?1:kind==Kind.Offices?2:0;
     }
 
@@ -51,6 +60,7 @@ namespace Haven
             var wages=new NativeArray<long>(n,Allocator.Temp);
             var grouped=new NativeArray<int>(n,Allocator.Temp);
             var seeking=new NativeArray<int>(n,Allocator.Temp);
+            var residents=new NativeHashMap<int,int>(16,Allocator.Temp);
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j],zone=ZoneOf[lot]-1;
                 if(zone<0)continue;
@@ -90,6 +100,8 @@ namespace Haven
                 e.Strength=grouped[z]==0?50:(int)(strength[z]/grouped[z]);
                 e.Spending=grouped[z]==0?100:(int)(orders[z]/grouped[z]);
                 Economies[z]=e;
+                residents.TryGetValue(Zones[z].Group,out int others);
+                residents[Zones[z].Group]=others+e.Residents;
             }
             for(int z=0;z<n;z++){
                 long jobs=0,open=0,seekers=0,buyers=0,shops=0;
@@ -104,6 +116,7 @@ namespace Haven
                 var e=Economies[z];
                 e.ReachJobs=(int)(jobs>>8);e.ReachOpenings=(int)(open>>8);
                 e.ReachSeekers=(int)(seekers>>8);e.ReachOrders=(int)(buyers/25600);e.ReachShops=(int)(shops>>8);
+                e.WorkValue=ZoneEconomy.Work(e.ReachJobs,residents[Zones[z].Group]);
                 Economies[z]=e;
             }
         }

@@ -496,7 +496,7 @@ namespace Haven
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
-                ZoneOf = zoneOf, Shares = shares.AsDeferredJobArray(),
+                ZoneOf = zoneOf, Shares = shares.AsDeferredJobArray(), Economies = economies.AsDeferredJobArray(),
                 Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates, Appetite = State.compact.Housing(State.HousingAppetite,day), Infill = State.charter.Running,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);

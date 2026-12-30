@@ -17,8 +17,9 @@ namespace Haven
         public static void Run(){
             Economy();
             Demand();
+            Transit();
             Debug.Log("Zone growth checks passed. Neighborhood totals add up, reach follows the streets, demand is split without changing its total, "+
-                "builders prefer the busy neighborhood, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
+                "builders prefer the busy neighborhood, a transit line raises land value and demand while it runs, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
         }
 
         static int At(int x,int side=-1)=>(Road+side)*n+x;
@@ -83,6 +84,30 @@ namespace Haven
             for(int x=17;x<31;x++)if(sim.Tiles[At(x)].level>0)quiet++;
             Debug.Log($"Zone growth near work {busy}, far {quiet}, shares {near} {far}");
             Check(busy>quiet,"Builders start near work first "+busy+" "+quiet);
+        }
+
+        // The same crowded town twice, with plots for sale beside the homes far
+        // from work. One gets a metro line, then loses it again.
+        static void Transit(){
+            const int side=ZoneTripChecks.N,row=(ZoneTripChecks.Street-1)*side,home=row+12;
+            void Plots(Tile[] t){for(int x=26;x<34;x++)if(t[row+x].kind==Kind.Empty)t[row+x]=new Tile{kind=Kind.Homes};}
+            using var plain=ZoneTripChecks.Corridor(false,Plots);
+            using var served=ZoneTripChecks.Corridor(false,Plots);
+            (int value,int reach,int wanted) Look(CitySim sim){
+                sim.Refresh();
+                return (sim.Tiles[home].value,sim.EconomyAt(sim.ZoneFor(home)).ReachJobs,sim.ShareAt(home,sim.Tiles[home].group).Homes.y);
+            }
+            var before=Look(plain);
+            using var metro=ZoneTripChecks.Line(served);
+            var after=Look(served);
+            Check(after.reach>before.reach&&after.value>before.value&&after.wanted>before.wanted,"A new line leaves the homes it serves unchanged "+before+" "+after);
+            foreach(int stop in (int[])metro.Lines[0].stops.Clone())Check(metro.Remove(0,stop)==null,"The line cannot be closed");
+            var closed=Look(served);
+            Check(closed==before,"Closing the line does not undo its effect "+before+" "+closed);
+            // Without the street they lose the far jobs. It is also quieter, so compare the part work adds.
+            using var cut=ZoneTripChecks.Corridor(false,t=>{Plots(t);t[ZoneTripChecks.Street*side+50]=default;});
+            int whole=Around(plain,home).WorkValue,left=Around(cut,home).WorkValue;
+            Check(left<whole,"A cut street keeps the value of the jobs beyond it "+left+" "+whole);
         }
 
         // Every lot's own figure, summed, is the network's figure times its lots.

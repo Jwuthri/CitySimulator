@@ -19,6 +19,7 @@ namespace Haven
         [ReadOnly] public NativeArray<Network> Networks;
         [ReadOnly] public NativeArray<int> Stress, ZoneOf;
         [ReadOnly] public NativeArray<ZoneDemand> Shares;
+        [ReadOnly] public NativeArray<ZoneEconomy> Economies;
         [ReadOnly] public NativeArray<int> Active, ActivePrefix;
         public int Day;
         // Percent of normal building starts, from credit, vacancies and policy.
@@ -80,11 +81,13 @@ namespace Haven
             }
         }
 
-        internal static int LocationValue(Tile t,Site s,out int park,out int health,out int school,out int work,out int utilities){
+        // Without a neighborhood to measure, the nearest workplace stands in for
+        // the jobs within reach.
+        internal static int NearWork(Site s)=>math.max(0,10-s.WorkDistance/2);
+        internal static int LocationValue(Tile t,Site s,out int park,out int health,out int school,int work,out int utilities){
             park = t.park ? 6 + s.Park / 8 : 0;
             health = t.health ? 4 + s.Clinic / 15 : 0;
             school = t.education ? 4 + s.School / 15 : 0;
-            work = math.max(0, 10 - s.WorkDistance / 2);
             utilities = (t.power ? 5 : 0) + (t.water ? 4 : 0);
             return 22 + math.min(15, s.Retail / 8) + (t.connected ? 6 : 0) + park + health + school + work + s.Coast + utilities
                         - s.Pollution / 2 - s.Traffic / 6;
@@ -117,7 +120,8 @@ namespace Haven
             // Under a shortage each neighborhood experiences deterministic rotating outages.
             net.UtilitiesAt(id,Day,out t.power,out t.water);
 
-            int value=LocationValue(t,s,out int park,out int health,out int school,out int work,out int utilities);
+            int work=ZoneOf[id]==0?NearWork(s):Economies[ZoneOf[id]-1].WorkValue;
+            int value=LocationValue(t,s,out int park,out int health,out int school,work,out int utilities);
             int mood=Contributions(t,s,net,Rates.For(t),park,health,school).Total;
             if (t.kind == Kind.Industry)
             {
