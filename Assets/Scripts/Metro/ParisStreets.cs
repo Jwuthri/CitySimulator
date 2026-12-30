@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using static System.Math;
 using static Haven.Grid;
@@ -74,9 +75,9 @@ namespace Haven
             for(int j=streetCount-1;j>=0;j--)Flow(j);
             for(int j=0;j<streetCount;j++)Delay(j);
             foreach(int j in extra)Delay(j);
-            for(int i=0;i<personCount;i++){
+            Parallel.For(0,personCount,i=>{
                 ref var r=ref people[i];
-                if(r.work<0)continue;
+                if(r.work<0)return;
                 if(r.trip>=0){
                     var legs=bookings[r.trip].legs;
                     int mid=legs.Length/2;
@@ -86,7 +87,7 @@ namespace Haven
                     r.leave=start-home;r.arrive=End(legs[mid-1])+work;
                     r.back=Start(legs[mid])-work;r.finish=end+home;
                     // Only central residents are in the city's worker count.
-                    if(places[r.home].Central)outboundMinutes+=Max(0,(r.arrive-r.leave+59)/60);
+                    if(places[r.home].Central)System.Threading.Interlocked.Add(ref outboundMinutes,Max(0,(r.arrive-r.leave+59)/60));
                 }else{
                     var join=streets[r.leave];
                     float length=Access(r.home)+Access(r.work)-2*join.length;
@@ -99,7 +100,7 @@ namespace Haven
                     r.back=r.arrive+(r.visit!=Kind.Empty?1800:r.Adult?28800:25200)+(int)(seed%1800);
                     r.finish=r.back+duration;
                 }
-            }
+            });
         }
         internal static float Today(in Resident r,float time){
             if(r.visit==Kind.Clinic)return time%86400;

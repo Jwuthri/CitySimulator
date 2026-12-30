@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.IO;
 using UnityEngine;
 using static System.Math;
@@ -22,9 +23,13 @@ namespace Haven
         internal struct Shell {internal float width,depth,height;}
         internal Shell[] shells;
         int[] cross,head,edges,firstDoor,anotherDoor;
-        int[] mark,via,heap,slot;
+        int[] mark,via,slot;
         float[] cost,rank;
-        int epoch,heapSize;
+        int epoch;
+        // An area's streets belong to it alone, so areas can search the shared
+        // node arrays at the same time. Each thread needs its own queue.
+        sealed class Search{internal int[] heap;internal int size,epoch;}
+        ThreadLocal<Search> searches;
         internal int Degree(int node)=>head[node+1]-head[node];
         internal Tile Building(int id){
             ref var a=ref places[id];
@@ -50,7 +55,7 @@ namespace Haven
             int n=streets.Length;
             if(head==null||head.Length!=n+1){
                 head=new int[n+1];firstDoor=new int[n];mark=new int[n];via=new int[n];
-                slot=new int[n];heap=new int[n+1];cost=new float[n];rank=new float[n];
+                slot=new int[n];searches=new ThreadLocal<Search>(()=>new Search{heap=new int[n+1]});cost=new float[n];rank=new float[n];
             }
             Array.Fill(firstDoor,-1);Array.Clear(head,0,head.Length);
             Array.Resize(ref anotherDoor,coreStart);
@@ -114,48 +119,55 @@ namespace Haven
 
         // Shared scratch for bounded service searches and individual A* trips.
         // Each node enters the heap once, with decrease-key on a shorter path.
-        void QueueNode(int v,int previous,float distance,int target){
-            int at=mark[v]==epoch?slot[v]:++heapSize;
-            mark[v]=epoch;cost[v]=distance;via[v]=previous;
+        void QueueNode(Search q,int v,int previous,float distance,int target){
+            int at=mark[v]==q.epoch?slot[v]:++q.size;
+            var heap=q.heap;
+            mark[v]=q.epoch;cost[v]=distance;via[v]=previous;
             rank[v]=target<0?distance:distance+Vector3.Distance(streets[v].point,streets[target].point);
             while(at>1&&rank[heap[at/2]]>rank[v]){
                 heap[at]=heap[at/2];slot[heap[at]]=at;at/=2;
             }
             heap[at]=v;slot[v]=at;
         }
-        int PopNode(){
-            int top=heap[1],last=heap[heapSize--],at=1;
-            while(at*2<=heapSize){
+        int PopNode(Search q){
+            var heap=q.heap;
+            int top=heap[1],last=heap[q.size--],at=1;
+            while(at*2<=q.size){
                 int child=at*2;
-                if(child<heapSize&&rank[heap[child+1]]<rank[heap[child]])child++;
+                if(child<q.size&&rank[heap[child+1]]<rank[heap[child]])child++;
                 if(rank[last]<=rank[heap[child]])break;
                 heap[at]=heap[child];slot[heap[at]]=at;at=child;
             }
             heap[at]=last;slot[last]=at;slot[top]=0;
             return top;
         }
-        void BeginSearch(int source,int target){
-            if(++epoch==int.MaxValue){Array.Clear(mark,0,mark.Length);epoch=1;}
-            heapSize=0;QueueNode(source,-1,0,target);
+        Search NewSearch(){
+            var q=searches.Value;
+            q.size=0;q.epoch=Interlocked.Increment(ref epoch);
+            return q;
         }
-        void Expand(int v,int target,float radius,bool districtOnly){
+        Search BeginSearch(int source,int target){
+            var q=NewSearch();QueueNode(q,source,-1,0,target);
+            return q;
+        }
+        void Expand(Search q,int v,int target,float radius,bool districtOnly){
             for(int k=head[v];k<head[v+1];k++){
                 int w=edges[k];
                 if(districtOnly&&streets[w].hub!=streets[v].hub)continue;
                 float next=cost[v]+Max(.1f,Vector3.Distance(streets[v].point,streets[w].point));
-                if(next>radius||mark[w]==epoch&&(slot[w]==0||cost[w]<=next))continue;
-                QueueNode(w,v,next,target);
+                if(next>radius||mark[w]==q.epoch&&(slot[w]==0||cost[w]<=next))continue;
+                QueueNode(q,w,v,next,target);
             }
         }
         internal bool RoadPath(int a,int b,List<int> path){
-            path.Clear();BeginSearch(a,b);
-            while(heapSize>0){
-                int v=PopNode();
+            path.Clear();var q=BeginSearch(a,b);
+            while(q.size>0){
+                int v=PopNode(q);
                 if(v==b){
                     for(;v>=0;v=via[v])path.Add(v);
                     path.Reverse();return true;
                 }
-                Expand(v,b,float.MaxValue,true);
+                Expand(q,v,b,float.MaxValue,true);
             }
             return false;
         }
@@ -187,9 +199,9 @@ namespace Haven
         // Synthetic feeder IDs are negative, with -1 reserved for no supply.
         int Serve(int source,int start,Kind kind,int capacity,float range,bool utility,bool civicOnly=false){
             int left=capacity,covered=0;
-            BeginSearch(start,-1);
-            while(heapSize>0&&left>0){
-                int node=PopNode();
+            var q=BeginSearch(start,-1);
+            while(q.size>0&&left>0){
+                int node=PopNode(q);
                 for(int j=firstDoor[node];j>=0&&left>0;j=anotherDoor[j]){
                     ref var a=ref places[j];
                     if(Connected(j,kind)!=-1||!utility&&!a.Open||civicOnly&&Grid.Zoned(a.kind))continue;
@@ -202,7 +214,7 @@ namespace Haven
                     left-=demand;Assign(j,kind,source);
                     covered+=kind==Kind.Clinic||kind==Kind.Park?a.residents:a.residents+a.filled;
                 }
-                Expand(node,-1,range,true);
+                Expand(q,node,-1,range,true);
             }
             if(source>=0){service[source].capacity=capacity;service[source].load+=capacity-left;}
             return utility?capacity-left:covered;

@@ -177,7 +177,11 @@ namespace Haven
                     if(!a.Open)continue;
                     if(a.kind==Kind.Shops&&a.filled>0)d.shops.Add(j);
                 }
-                LocalServices(d);Collection(d);
+            }
+            System.Threading.Tasks.Parallel.ForEach(areas,LocalServices);
+            for(int i=0;i<hubs.Length;i++){
+                var d=areas[i];
+                Collection(d);
                 for(int n=d.firstPerson;n<d.endPerson;n++){
                     ref var r=ref people[n];
                     int school=Connected(r.home,Kind.School);

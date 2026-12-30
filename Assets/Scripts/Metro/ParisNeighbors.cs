@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
@@ -130,7 +131,11 @@ namespace Haven
             // Include suburban satisfaction in the population-weighted HUD.
             // The central census and local service reports retain their scope.
             happinessTotal=0;
-            for(int n=0;n<population;n++)happinessTotal+=Occupant(n).Happiness;
+            const int block=8192;
+            Parallel.For(0,(population+block-1)/block,()=>0L,(k,_,sum)=>{
+                for(int n=k*block,end=Min(population,n+block);n<end;n++)sum+=Occupant(n).Happiness;
+                return sum;
+            },sum=>System.Threading.Interlocked.Add(ref happinessTotal,sum));
             if(cityCount>0)stats.Happiness=sim.ApplyParisMood(contacts,bonds,population,cityCount);
             sim.State.Milestones=relatives.Totals[0];
             EndOldContracts();
