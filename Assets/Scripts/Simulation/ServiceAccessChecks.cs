@@ -66,6 +66,12 @@ namespace Haven
             for(int i=0;i<3;i++)map[depot+i]=new Tile{kind=(Kind)((int)Kind.Waste+i),level=1};
             using var sim=new CitySim(map,N);
             var forecast=new int[map.Length];
+            for(int minute=0;minute<1440;minute+=180)for(int i=1;i<3;i++){
+                int crew=0;
+                for(int slot=0;slot<map[Home].people;slot++)
+                    if(sim.TryResident(Home,slot,out var c)&&c.Work==depot+i&&!c.Absent&&c.StartMinute<=minute&&minute<c.EndMinute)crew++;
+                Check(sim.PresentAt(depot+i,minute)==crew,map[depot+i].kind+" crew at minute "+minute);
+            }
             void Coverage(bool connected){
                 for(int i=0;i<3;i++){
                     int id=depot+i;

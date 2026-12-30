@@ -11,7 +11,7 @@ namespace Haven
             for(int i=0;i<counts[1];i++){
                 int tile=roads[i];
                 var q=sites[tile].Queues;
-                report.Forecast(tile,Congestion(tile,minute),CrashMinutes(tile,minute)>0,
+                report.Forecast(tile,Congestion(q,tile,minute),RoadQueues.Remaining(q.CrashStart,minute)>0,
                     q.Morning>=65&&q.Evening>=65);
             }
         }
