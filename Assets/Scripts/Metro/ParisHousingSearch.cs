@@ -176,6 +176,9 @@ namespace Haven
             return true;
         }
 
+        // Rent above 30% of income, or a bill already missed.
+        static bool Strained(in Household h)=>!h.Owner&&!h.Homeless&&(h.Insecure||h.Arrears>0||h.Burden>30);
+
         bool CanHost(int partner,long from,MoveRound round,out long target,out Household host){
             host=default;target=Residence(partner);
             if(target==0||!Serviced(target,out int capacity,out int width))return false;
@@ -270,6 +273,10 @@ namespace Haven
             int affordable=budget.NetIncome-budget.Essentials-budget.Transport;
             // Aid only pays the part above 30% of income, capped at $450.
             if(sim.State.HousingAid&&budget.NetIncome<5000&&affordable>=budget.NetIncome*3/10)affordable+=450;
+            // A tenant already short of money still gains from a cheaper lease,
+            // so the landlord looks at the rent alone, as at a renewal.
+            bool relief=voluntary&&whole&&!buy&&Strained(h);
+            if(relief)affordable=Max(affordable,budget.NetIncome*45/100+(sim.State.HousingAid&&budget.NetIncome<5000?450:0));
             int best=int.MaxValue,compared=0,neighbourhoods=0;
             Span<int> trips=size<=16?stackalloc int[size]:new int[size];
             for(int k=0;k<visits;k++){
@@ -320,7 +327,8 @@ namespace Haven
                                !CitySim.ApplyTerms(ref next,HousingChoice.Purchase,default,default,false,out _))continue;
                         }else{
                             int aid=sim.State.HousingAid&&next.NetIncome<5000?Clamp(next.Rent-next.NetIncome*3/10,0,450):0;
-                            if(next.NetIncome+aid<next.Essentials+next.Transport+next.Rent)continue;
+                            if(next.NetIncome+aid<next.Essentials+next.Transport+next.Rent&&
+                               (!relief||(next.Rent-aid)*100L>next.NetIncome*45L))continue;
                             next.AgreedRent=next.Rent;next.MonthsLeft=12;
                             // One month up front, as far as savings allow. A
                             // person leaving a shared home finds a guarantor.

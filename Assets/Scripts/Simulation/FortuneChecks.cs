@@ -79,7 +79,7 @@ namespace Haven
         static void Rents(int firms){
             using var draft=Town(firms,out var homes);
             for(int d=0;d<60;d++)draft.Step();
-            var share=new double[2,3];var rents=new double[2,2];var low=new int[2,3];string town="";
+            var share=new double[2,3];var rents=new double[2,2];var low=new int[2,3];string town="";var strained=new int[2];var relieved=new int[2];
             for(int run=0;run<2;run++){
                 var save=Copy(draft);
                 for(int i=0;i<save.Properties.Length;i++)if(West(save.Properties[i].Home)){
@@ -96,6 +96,9 @@ namespace Haven
                 var inside=Homes(sim).Where(h=>West(h.Home)).Select(h=>h.Id).ToHashSet();
                 var arrived=new List<int>();var left=new List<int>();
                 var behind=new HashSet<int>();var homeless=new HashSet<int>();
+                // Tenants in the west whose rent passed 30% of income or who missed a bill, and where they stood then.
+                var watch=tenants.Select(h=>h.Id).ToHashSet();
+                var pressed=new Dictionary<int,(int home,int rent,int size)>();var eased=new Dictionary<int,int>();
                 double Asking(bool west)=>homes.Where(l=>West(l)==west).Average(l=>sim.Homes.QuoteAt(-1L-l).Rent);
                 rents[run,0]=Asking(true);
                 for(int d=0;d<days;d++){
@@ -103,10 +106,19 @@ namespace Haven
                     foreach(var h in Homes(sim)){
                         if(h.Arrears>0)behind.Add(h.Id);
                         if(h.Homeless)homeless.Add(h.Id);
+                        if(!h.Owner&&!h.Homeless&&watch.Contains(h.Id)){
+                            if(pressed.TryGetValue(h.Id,out var then)){
+                                if(h.Home!=then.home&&h.Rent<=then.rent*9/10&&!homeless.Contains(h.Id))eased[h.Id]=h.Members;
+                            }
+                            // Follow the rent they pay now while they stay put.
+                            if(West(h.Home)&&(h.Burden>30||h.Arrears>0||h.Missed>0)||pressed.TryGetValue(h.Id,out then)&&then.home==h.Home)
+                                pressed[h.Id]=(h.Home,h.Rent,h.Members);
+                        }
                         if(West(h.Home)?inside.Add(h.Id):inside.Remove(h.Id))(West(h.Home)?arrived:left).Add(h.NetIncome);
                     }
                 }
-                rents[run,1]=Asking(true);
+                rents[run,1]=Asking(true);strained[run]=pressed.Count;relieved[run]=eased.Count;
+                Debug.Log($"{name}: {pressed.Count} tenants came under strain, {eased.Count} of them left for a rent at least a tenth lower, {eased.Values.Count(m=>m==1)} living alone");
                 Audit(draft,sim);
                 var end=Homes(sim).ToDictionary(h=>h.Id);
                 Debug.Log($"{name}: west asking {rents[run,0]:F0} to {rents[run,1]:F0}, east {Asking(false):F0}; {arrived.Count} moved in on {Mean(arrived):F0} net, {left.Count} moved out on {Mean(left):F0}; {sim.State.HousingEvictions} evictions");
@@ -126,6 +138,8 @@ namespace Haven
             }
             Debug.Log($"{town}: among the low third the rent rise added {low[0,0]-low[1,0]} behind on bills, {low[0,1]-low[1,1]} without a home, {low[0,2]-low[1,2]} moves to a cheaper rent");
             Check(rents[0,1]>rents[0,0]*1.3,"rents below the market did not catch up");
+            Check(strained[0]>strained[1],"rising rents did not put more tenants under strain");
+            Check(relieved[0]>0,"no strained tenant found a cheaper home");
             Check(share[0,0]>share[1,0]+3&&share[0,0]>share[0,2]*2,"rising rents did not weigh most on low incomes");
         }
 

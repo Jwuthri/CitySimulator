@@ -192,10 +192,18 @@ namespace Haven
             // Stagger routine housing searches by household, independently
             // of family events. Displaced households can search every week.
             uint week=Geo.Hash((uint)(day/7)^0x5e11u);
-            bool Searches(in Household h)=>h.Homeless||h.Members>=2&&Geo.Hash((uint)h.Id)%156==day/7%156;
+            bool Routine(in Household h)=>h.Homeless||h.Members>=2&&Geo.Hash((uint)h.Id)%156==day/7%156;
+            // Rent above 30% of income, or a missed bill, sends any tenant
+            // looking for a cheaper lease. Once a year, as leases run out, or
+            // once a month for those who may soon lose their home.
+            bool Relief(in Household h){
+                int every=h.Insecure||h.Arrears>0?4:52;
+                return Strained(h)&&Geo.Hash((uint)h.Id)%every==day/7%every;
+            }
+            bool Searches(in Household h)=>Routine(h)||Relief(h);
             // Whoever looks for the household, or zero.
             int Seeker(in Household h,out bool buy){
-                buy=!h.Homeless&&(h.Owner||(Geo.Hash((uint)h.Id)&256)!=0);
+                buy=!h.Homeless&&Routine(h)&&(h.Owner||(Geo.Hash((uint)h.Id)&256)!=0);
                 if(!Searches(h)||!Person(h.Lead,out var lead,out _))return 0;
                 if(lead.Age>=18)return h.Lead;
                 long address=Residence(h.Lead);

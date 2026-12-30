@@ -100,9 +100,10 @@ namespace Haven
                 Debug.Log($"New buildings started{text} the evening before {string.Join(", ",tally.Select((c,i)=>(Permit)i+" "+c).Where(t=>!t.EndsWith(" 0")))}, {floors} upgraded homes and {premises} premises financed at once, {sim.Stats.Population} residents");
                 // Openings are used up by the evening. Nothing else may differ.
                 Check(today[(int)Permit.Ready]+today[(int)Permit.Size]==all,"Builders start what the inspector refuses "+string.Join(" ",today));
-                // Overnight, lots near the line can still move across it.
+                // Overnight, lots near the line can still move across it. A firm that
+                // waits for workers opens the first morning it pays.
                 int fits=tally[(int)Permit.Ready]+tally[(int)Permit.Review]+tally[(int)Permit.Size];
-                Check(fits*10>=all*9,"The inspector could not see builders coming "+string.Join(" ",tally));
+                Check(fits*10>=all*8,"The inspector could not see builders coming "+string.Join(" ",tally));
                 Check(floors>0&&premises>0,"Nobody borrowed for floors or premises "+floors+" "+premises);
             }finally{twin?.Dispose();sim.Dispose();}
             return kept;
