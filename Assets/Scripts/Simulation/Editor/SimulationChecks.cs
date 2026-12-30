@@ -15,6 +15,7 @@ namespace Haven
             LaborChecks.Run();
             ZoneGrowthChecks.Run();
             NewBuildingChecks.Run();
+            StabilityChecks.Run();
             RegionalEmployment();
             WorkforceChecks();
             ServiceBudgets();

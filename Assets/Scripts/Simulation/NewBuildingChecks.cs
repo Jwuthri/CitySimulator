@@ -29,7 +29,7 @@ namespace Haven
         }
 
         // Five streets of bare lots with power and water.
-        static Tile[] Plots(){
+        internal static Tile[] Plots(){
             var map=new Tile[n*n];
             for(int row=8;row<=40;row+=8){
                 for(int x=2;x<60;x++)map[row*n+x].kind=Kind.Road;
