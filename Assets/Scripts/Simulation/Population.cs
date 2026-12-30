@@ -303,7 +303,7 @@ namespace Haven
             var zoning=zoned?default:MidnightProbe.Lap(PlanZones(advance),"zones");
             var matching = ScheduleHiring(new EmploymentJob
             {
-                Offers=regionalOffers,
+                Offers=regionalOffers,Quotes=propertyQuotes,
                 Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size, Population = population,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach,

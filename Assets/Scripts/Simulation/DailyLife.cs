@@ -141,6 +141,7 @@ namespace Haven
     internal partial struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
+        [ReadOnly] public NativeArray<PropertyQuote> Quotes;
         public FamilyBook Families;
         public NativeHashMap<int,Operations> Reports;
         bool Closed(int lot)=>Closed(lot,out _,out _);
@@ -537,13 +538,27 @@ namespace Haven
             bool born=Advance && Families.Birth(id,home,slot,Day,start,OldCount,Old,tile);
             uint seed = math.hash(new uint2((uint)id, 5423u));
             int ageDays = born ? 0 : (int)(seed % (78 * 360));
+            var career=new Career();
+            // Mixed homes draw from the pay levels that can carry the rent.
+            // A level the player has set stays, and so does the highest one allowed.
+            if(!born&&ageDays>=18*360&&tile.income==0){
+                var rules=tile.rules;
+                if(rules.bands==0)rules.bands=7;
+                int slots=HousingJob.UnitSize(home,tile);
+                for(int level=1;level<3;level++)
+                    if(rules.bands>>level!=0&&!Carries(level,slots,Quotes[home].Rent))rules.bands&=(byte)~(1<<level-1);
+                career.Level=(byte)rules.Tier(math.hash(new uint2((uint)id,293u))>>4);
+            }
             return new Citizen
             {
                 Id = id, Home = home, Work = -1, School = -1, Park = -1,
                 BirthDay = Day - ageDays, Age = ageDays / 360,
-                Health = 70 + (int)((seed >> 16) % 20), Leisure = 56 + (int)((seed >> 21) % 30)
+                Health = 70 + (int)((seed >> 16) % 20), Leisure = 56 + (int)((seed >> 21) % 30), Career = career
             };
         }
+
+        // Three in five members work. Rent may take 45% of their pay, as at a renewal.
+        internal static bool Carries(int level,int slots,int rent)=>rent*100L<=27L*Citizen.PayOf(level)*slots;
     }
 
     [BurstCompile(CompileSynchronously = true)]

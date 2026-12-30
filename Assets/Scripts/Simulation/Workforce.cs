@@ -83,7 +83,8 @@ namespace Haven
         public int Grade => Career.Practice>=180?2:Qualified?1:0;
         public string GradeName => Grade==2?"Senior":Grade==1?"Trained":"Trainee";
         public int Fatigue => math.clamp(Career.Strain+Commute/2+(100-Health)/2+(Night?15:0),0,100);
-        public int BasePay => IncomeTier==1?2650:IncomeTier==3?7650:4480;
+        public int BasePay => PayOf(IncomeTier);
+        internal static int PayOf(int level)=>level==1?2650:level==3?7650:4480;
         public int TrainingLoss => Grade==2?0:Grade==1?5:15;
         public int PayLoss => PayLossFor(Salary);
         internal int PayLossFor(int salary) => math.clamp((BasePay-salary)*50/BasePay,0,10);

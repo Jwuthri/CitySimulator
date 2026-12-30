@@ -21,6 +21,7 @@ namespace Haven
         public static void Verify(){
             Rents(28);Rents(18);
             Upgrade();
+            Newcomers();
             Mobility();
             Debug.Log("Fortune checks passed");
         }
@@ -183,6 +184,32 @@ namespace Haven
             Check(raised>0&&most<=1.11,"contested homes did not go to a higher offer");
             Check(last[1]/first[1]>last[0]/first[0],"the better neighborhood did not get dearer than the other");
             Check(gone[1].Count*Poor(false)>gone[0].Count*Poor(true),"low incomes did not leave the better neighborhood more often");
+        }
+
+        // The west asks three times the rent. Every tenth resident dies of old
+        // age overnight, and a newcomer takes the place.
+        static void Newcomers(){
+            using var draft=Town(28,out var homes);
+            draft.Step();
+            var save=Copy(draft);var map=(Tile[])draft.Tiles.Clone();
+            foreach(int l in homes)if(l%n%4==0)map[l].rules.bands=1;
+            for(int i=0;i<save.Properties.Length;i++)if(West(save.Properties[i].Home)){
+                ref var p=ref save.Properties[i];p.Anchor*=3;p.Prior=p.Price=p.Anchor;p.Rent*=3;
+            }
+            for(int i=0;i<save.Citizens.Length;i+=10)save.Citizens[i].BirthDay=save.Day-100*360;
+            var known=save.Citizens.Select(c=>c.Id).ToHashSet();
+            using var sim=new CitySim(map,n,save);
+            var rent=homes.ToDictionary(l=>l,l=>sim.Property(l).Rent);
+            sim.Step();
+            var low=new int[2];var all=new int[2];int set=0;
+            for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                if(c.Age<18||known.Contains(c.Id))continue;
+                if(map[c.Home].rules.bands==1){set++;Check(c.IncomeTier==1,"a newcomer ignored the pay level set for the home");continue;}
+                int side=West(c.Home)?1:0;all[side]++;if(c.IncomeTier==1)low[side]++;
+                Check(c.IncomeTier==3||EmploymentJob.Carries(c.IncomeTier,HousingJob.UnitSize(c.Home,map[c.Home]),rent[c.Home]),"a newcomer cannot carry the rent");
+            }
+            Debug.Log($"Newcomers: {low[1]} of {all[1]} on low pay at three times the rent, {low[0]} of {all[0]} at the usual rent, {set} where the player set low pay");
+            Check(set>0&&all[1]>0&&low[1]==0&&low[0]>0,"dear homes did not draw better-paid newcomers");
         }
 
         static readonly string[] causes={"jobs","promotions","experience","company raises","age and trade"};
