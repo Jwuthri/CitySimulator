@@ -125,7 +125,7 @@ namespace Haven
                 Plans=empty,Index=index,Bonds=bonds,Contacts=contacts,Families=relatives,
                 Count=population+cityCount,Day=day,Advance=advance}}.Schedule();
             var done=advance||firstBook&&!restoredBook?Graph().Schedule(restoredBonds):restoredBonds;
-            try{Finances(day,advance,demand,restoredBook);}
+            try{Finances(day,advance,demand,sim.opening);}
             finally{done.Complete();}
             // Include suburban satisfaction in the population-weighted HUD.
             // The central census and local service reports retain their scope.
@@ -134,7 +134,7 @@ namespace Haven
             if(cityCount>0)stats.Happiness=sim.ApplyParisMood(contacts,bonds,population,cityCount);
             sim.State.Milestones=relatives.Totals[0];
             EndOldContracts();
-            if(!advance||day%90==0){
+            if(!advance&&!sim.opening||day%90==0){
                 using var keys=relatives.Relatives.GetKeyArray(Allocator.Temp);
                 foreach(int id in keys){
                     if(!HasPerson(id)){relatives.Relatives.Remove(id);continue;}

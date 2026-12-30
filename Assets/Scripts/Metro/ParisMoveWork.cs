@@ -46,7 +46,8 @@ namespace Haven
             }
             // All riders sharing a service itinerary occupy a contiguous
             // range in its manifest, including partners who commute together.
-            contracts.Sort((x,y)=>x.trip.CompareTo(y.trip));
+            // Ties go by resident, so a reload seats everyone the same way.
+            contracts.Sort((x,y)=>x.trip!=y.trip?x.trip.CompareTo(y.trip):x.id.CompareTo(y.id));
             PrepareOffers();
             foreach(var m in moves.Values)
                 if(m.home>0&&m.work<0&&ContractOpen(m))

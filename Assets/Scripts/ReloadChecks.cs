@@ -1,0 +1,91 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using UnityEngine;
+using static Haven.Grid;
+
+namespace Haven
+{
+    // A loaded city must live exactly the days of the one that kept running.
+    public sealed partial class Mayor
+    {
+        public static void VerifyReload(){
+            var region=RealRegion.Current;var generated=Bay.Generated;bool delta=Bay.Delta;int world=Bay.World;
+            try{
+                Bay.World=0;Bay.Delta=true;RealRegion.Current=null;
+                var map=DenseScenario.Create(out var lines,out _,100000);
+                Reload("the grid",map,new CityState{Filters=true},lines,44);
+                Bay.Generated=null;Bay.Delta=false;Bay.World=5;RealRegion.Current=new RealRegion(5);
+                map=Bay.Generate(true);
+                Reload("Paris",map,null,RealRegion.Current.Buses(),17);
+            }finally{RealRegion.Current=region;Bay.Generated=generated;Bay.Delta=delta;Bay.World=world;}
+        }
+        static void Reload(string name,Tile[] map,CityState state,BusLine[] lines,int days){
+            void Check(bool valid,string text){if(!valid)throw new InvalidOperationException("Reload check failed in "+name+". "+text);}
+            using var city=new CitySim(map,N,state);
+            var buses=new BusNetwork(city,null,false,lines);var metro=new MetroNetwork(city,null,!RealRegion.Active);
+            city.Refresh();
+            for(int d=0;d<days;d++)city.Step();
+            var file=Reopen(city,buses,metro);
+            using var loaded=Resume(file);
+            string Digest(CitySim c)=>c.Homes.Digest();
+            void Same(string when){string a=Digest(city),b=Digest(loaded);Check(a==b,when+" differs after a reload\n"+a+"\n"+b);}
+            void Prices(){for(int i=0;i<Count;i++){
+                var p=city.Property(i);var q=loaded.Property(i);
+                Check(p.Price==q.Price&&p.Rent==q.Rent&&p.Area==q.Area&&p.MarketPressure==q.MarketPressure,$"Home {i} was appraised again, {p.Price} to {q.Price}");
+            }}
+            Prices();
+            if(RealRegion.Active)Same("The day of the save");
+            for(int d=1;d<=40;d++){
+                city.Step();loaded.Step();
+                // Any difference stays in the ledgers, so a few looks are enough.
+                if(d==1||d%10==0)Same("Day "+city.State.Day);
+            }
+            Prices();
+            // A real change next door still reaches the appraisal at once.
+            using var edited=Resume(Reopen(city,buses,metro));
+            int homes=0;
+            for(int i=0;i<Count;i++)if(edited.Tiles[i].kind==Kind.Park&&edited.Tiles[i].lotParent==0)edited.Tiles[i]=default;
+            edited.Refresh();
+            for(int i=0;i<Count;i++)if(edited.Property(i).Price!=city.Property(i).Price)homes++;
+            Check(homes>0,"An edit no longer changes any price");
+            Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay 40 days after day {days}, an edit reprices {homes} homes.");
+        }
+        static CitySim Resume(Snapshot file){
+            if(file.source!=null)RealRegion.Current=file.source;
+            var sim=new CitySim(file.tiles,N,file.state);
+            new BusNetwork(sim,null,false,file.lines);new MetroNetwork(sim,null,false,file.subway);
+            sim.Refresh();
+            return sim;
+        }
+        // Through a real save file, with the parts of the map that the game stores.
+        static Snapshot Reopen(CitySim sim,BusNetwork buses,MetroNetwork metro){
+            var ids=new List<int>();var walks=new List<int>();var waste=new List<int>();
+            for(int i=0;i<Count;i++){
+                ref var t=ref sim.Tiles[i];
+                bool keep=t.kind!=Kind.Empty;
+                if(RealRegion.Active){
+                    ref var first=ref RealRegion.Current.template[i];
+                    keep=t.spanRoot>0||t.district.Active||t.groundPlants!=0||
+                        (t.mapped?t.kind==Kind.Homes&&t.people!=first.people:t.kind!=Kind.Empty||first.mapped);
+                    if(!keep&&t.mapped&&t.refuse>0){waste.Add(i);waste.Add(t.refuse);}
+                }
+                if(!keep)continue;
+                ids.Add(i);
+                if(t.kind==Kind.Homes&&t.homeWalk>0)walks.Add(i<<3|t.homeWalk);
+            }
+            var data=new Snapshot{ids=ids.ToArray(),tiles=ids.ConvertAll(i=>sim.Tiles[i]).ToArray(),homeWalks=walks.ToArray(),
+                mappedWaste=waste.ToArray(),streetFronts=true,streetWorksVersion=1,world=Bay.World,delta=Bay.Delta,
+                mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,state=sim.CaptureState(),lines=buses.Capture(),subway=metro.Capture()};
+            string path=Path.Combine(Application.temporaryCachePath,"reload-check.tide");
+            try{
+                using(var zip=new GZipStream(File.Create(path),System.IO.Compression.CompressionLevel.Fastest))
+                using(var text=new StreamWriter(zip))text.Write(JsonUtility.ToJson(data));
+                return ReadSave(path);
+            }finally{File.Delete(path);}
+        }
+    }
+}
+#endif

@@ -167,6 +167,7 @@ namespace Haven
         public bool Outreach;
         [ReadOnly] public NativeArray<int> Roads;
         public bool Stable, Advance;
+        public bool Keep; // A loaded day has already hired. Everyone keeps the saved job.
         public bool Opening; // First pass. It only settles who can employ people today.
 
         void OpenLots()
@@ -291,9 +292,9 @@ namespace Haven
                     if((uint)c.Work<(uint)Map.Length && HiringLimits[c.Work]==-1 &&
                         c.Age>=18 && c.Age<65 && Closed(c.Work))c.Career.SearchDay=Day+2;
                     if(c.Age>=65)c.ParisTrip=0;
-                    c.RegionalJob=c.ParisTrip;
+                    if(!Keep)c.RegionalJob=c.ParisTrip;
                     if(c.RegionalJob!=0)c.Work=-1;
-                    if(c.ParisTier==0&&Offers.Length>0 && c.Age>=18 && c.Age<65 && c.Id%12==0 && Day>=c.Career.SearchDay &&
+                    if(!Keep&&c.ParisTier==0&&Offers.Length>0 && c.Age>=18 && c.Age<65 && c.Id%12==0 && Day>=c.Career.SearchDay &&
                         c.ClinicAddress==0 && (c.Work<0 || !c.Career.PlayerContract && Catalog.Business(Map[c.Work].kind))){
                         int head=Offers[home];
                         if(head!=0 && Offers[head]!=0){
@@ -339,7 +340,7 @@ namespace Haven
                         ClinicQueue[c.ClinicLot]++;
                     c.lodging=c.evacuatingUntil=c.rescueUntil=0;
                     c.School=-1;
-                    Duties[count]=RetainJob.Duty(c,home,building,Map,Sites,Day,Advance);
+                    Duties[count]=RetainJob.Duty(c,home,building,Map,Sites,Day,Advance,Keep);
                     Plans[count++] = c;
                 }
             }

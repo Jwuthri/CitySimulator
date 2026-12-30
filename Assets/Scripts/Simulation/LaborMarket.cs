@@ -107,7 +107,7 @@ namespace Haven
         [NativeDisableParallelForRestriction] public NativeArray<int> Workplaces,Crews;
         [NativeDisableParallelForRestriction] public NativeArray<byte> Duties;
         public int OldCount,Day;
-        public bool Stable,Advance;
+        public bool Stable,Advance,Keep;
 
         internal static int FirstResident(ReadOnlySpan<Citizen> people,int count,int home){
             int first=0;
@@ -136,7 +136,7 @@ namespace Haven
                 c=old[previous++];
                 bool settled=Settle(ref c,home,building.group);
                 Workplaces[i]=c.Work;
-                Duties[i]=settled?Duty(c,home,building,Map,Sites,Day,Advance):Late;
+                Duties[i]=settled?Duty(c,home,building,Map,Sites,Day,Advance,Keep):Late;
                 // Counting is exact on any number of threads. Order matters
                 // only for an overfull employer, whose crew goes serial.
                 if(settled&&c.Work>=0)System.Threading.Interlocked.Increment(ref crews[c.Work]);
@@ -150,9 +150,9 @@ namespace Haven
             c.Age=math.max(0,days)/360;
             if(c.Age>=81)return false;
             if(c.Age>=65)c.ParisTrip=0;
-            c.RegionalJob=c.ParisTrip;
+            if(!Keep)c.RegionalJob=c.ParisTrip;
             if(c.RegionalJob!=0)c.Work=-1;
-            if(Offers.Length>0 && c.ParisTier==0 && c.Id%12==0 && Offers[home]!=0)return false;
+            if(!Keep && Offers.Length>0 && c.ParisTier==0 && c.Id%12==0 && Offers[home]!=0)return false;
             if(c.Work>=0){
                 if(c.Work>=Map.Length || c.Age<18 || c.Age>=65 || HiringLimits[c.Work]<0 || !Stable && !Open(c.Work,group))return false;
                 c.Career.CompanyRaise=Raises[c.Work];
@@ -171,7 +171,7 @@ namespace Haven
         }
 
         // What this person still needs today: a job, a school seat or a shift.
-        internal static byte Duty(in Citizen c,int home,in Tile building,NativeArray<Tile> map,NativeArray<Site> sites,int day,bool advance){
+        internal static byte Duty(in Citizen c,int home,in Tile building,NativeArray<Tile> map,NativeArray<Site> sites,int day,bool advance,bool keep){
             if(c.Age>=6 && c.Age<18)return sites[home].SchoolId<0?(byte)0:
                 Journey.HouseholdTier(c,building)>=2?(byte)(Pupil|Fees):Pupil;
             if(c.Work>=0){
@@ -179,7 +179,7 @@ namespace Haven
                 return place.kind==Kind.Clinic?Clinician:
                     advance && JobChoice.Looks(c,day) && (Catalog.Business(place.kind)||Catalog.Mixed(place))?Browser:(byte)0;
             }
-            return c.SeekingWork && c.Career.Searching(day,advance) &&
+            return !keep && c.SeekingWork && c.Career.Searching(day,advance) &&
                 !(c.ClinicAddress>0 && (c.Visit.Call<0 || advance))?Applicant:(byte)0;
         }
     }
@@ -658,7 +658,7 @@ namespace Haven
             var retained=new RetainJob{
                 Old=residents,Plans=plans,Map=map,Sites=sites,Buildings=buildings,HiringLimits=queue,Raises=employers,
                 Offers=regionalOffers,Workplaces=workplaces,Crews=crews,Duties=duties,OldCount=living,Day=hiring.Day,
-                Stable=hiring.Stable,Advance=hiring.Advance
+                Stable=hiring.Stable,Advance=hiring.Advance,Keep=hiring.Keep
             }.Schedule(buildingCount,16,open);
             retained=MidnightProbe.Lap(retained,"retain");
             hiring.Opening=false;

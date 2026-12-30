@@ -200,7 +200,7 @@ namespace Haven
                 if(Settle)h.Trend.Settle(h.Earnings,h.Savings);
                 if(h.Insecure)bill.Report.Insecure++;
                 if(h.Homeless){bill.Report.Homeless++;q.Displaced++;}
-                if(h.AgreedRent>0&&h.AgreedRent<q.Rent)bill.Report.Negotiated++;
+                if(h.AgreedRent>0&&h.AgreedRent<q.Rent*(1+h.ExtraUnits))bill.Report.Negotiated++;
                 bill.Aid+=aid;
                 if(aid>0) bill.Report.Assisted++;
                 if(h.Burden>30)bill.Report.Burdened++;
@@ -367,8 +367,9 @@ namespace Haven
             int grade=tile.income==0?2:tile.income;
             int area=tile.design==1?117:tile.design==3?90:tile.design==4?68:
                 tile.design==0&&tile.level<=1?102:73;
-            q.Area=area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
-            if(Restored && q.Anchor>0 && q.Form==form){
+            bool keep=Restored && q.Anchor>0 && q.Form==form;
+            if(!keep||q.Area==0)q.Area=area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
+            if(keep){
                 if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
                 q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
                 q.Change=PercentChange(q.Price,q.Prior);

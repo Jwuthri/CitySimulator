@@ -93,6 +93,7 @@ namespace Haven
             if(sim.MetroStride>Editable) InstallParis();
             if(material!=null) InitView(material);
             Refresh();
+            sim.Attaching=true;
         }
 
         internal bool Overhead(int tile){

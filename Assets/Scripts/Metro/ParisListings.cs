@@ -43,6 +43,7 @@ namespace Haven
             }
         }
         internal void Promise()=>IndexListings();
+        internal bool PromisesCurrent=>indexed==sim.State.ParisListings;
         internal bool BusyFlat(long flat){IndexListings();return pendingHomes.Contains(flat);}
         internal static ParisDeal Unpriced(ParisDeal d){d.accepted=default;d.offers=null;d.agreedDay=0;return d;}
         ParisListing Post(MoveChoice m,int day,bool manual){

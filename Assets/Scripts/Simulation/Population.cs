@@ -109,13 +109,20 @@ namespace Haven
             var snapshot = State.Copy();
             snapshot.Citizens = new CitizenRecord[living];
             var cases=new System.Collections.Generic.List<Handover>();
+            var commuters=new System.Collections.Generic.List<int>();
+            var shifts=new System.Collections.Generic.List<int>();
             for(int i=0;i<living;i++){
                 var c=residents[i];
                 snapshot.Citizens[i]=new CitizenRecord(c);
+                if(c.RegionalJob!=0)commuters.AddRange(new[]{i,c.RegionalJob,c.StartMinute,c.EndMinute});
+                // Clinics here assign their own shifts again. Anyone else keeps the last one.
+                if((c.Shift|c.ClinicalRoom)!=0&&(c.Work<0||c.Employer!=Kind.Clinic))shifts.AddRange(new[]{i,c.Shift,c.ClinicalRoom});
                 if(c.ClinicAddress>0 && c.Visit.Call<0)
                     cases.Add(new Handover{Slot=i,Id=c.Id,Address=c.ClinicAddress,Visit=c.Visit});
             }
             snapshot.HospitalCases=cases.ToArray();
+            snapshot.RegionalCommuters=commuters.ToArray();
+            snapshot.FormerShifts=shifts.ToArray();
             CaptureSocial(snapshot);
             CaptureFamilies(snapshot);
             SaveReports(snapshot);
@@ -178,6 +185,22 @@ namespace Haven
                 c.ClinicAddress=h.Address;c.Visit=h.Visit;residents[h.Slot]=c;
             }
             State.HospitalCases=null;
+            for(int k=0;k+3<State.RegionalCommuters?.Length;k+=4){
+                int i=State.RegionalCommuters[k];
+                if((uint)i>=living)continue;
+                var c=residents[i];
+                c.RegionalJob=State.RegionalCommuters[k+1];c.StartMinute=State.RegionalCommuters[k+2];c.EndMinute=State.RegionalCommuters[k+3];
+                residents[i]=c;
+            }
+            State.RegionalCommuters=null;
+            for(int k=0;k+2<State.FormerShifts?.Length;k+=3){
+                int i=State.FormerShifts[k];
+                if((uint)i>=living)continue;
+                var c=residents[i];
+                c.Shift=State.FormerShifts[k+1];c.ClinicalRoom=State.FormerShifts[k+2];
+                residents[i]=c;
+            }
+            State.FormerShifts=null;
             State.Citizens = null;
             counts[2] = next;
         }
@@ -253,6 +276,8 @@ namespace Haven
 
         PopulationWork LiveDay(int day, bool advance, bool stable)
         {
+            // A quiet day skips the parcels, so loading ends here as well.
+            if (advance) { opening = false; savedTraffic = null; }
             if (!advance) BuildInterchanges();
             int population = stats[0].Population;
             EnsureRoom(population);
@@ -262,7 +287,7 @@ namespace Haven
             EnsureStaffRoom(buildingCount);
             var finance = PrepareFinances(day, advance, population, out bool initializeHistory);
             var traffic = PrepareRoadFlows(population);
-            if(!advance||day%30==0)MarketPrices();
+            if(!advance&&(!opening||unpriced)||day%30==0)MarketPrices();
             if(Region!=null)Region.OpenJobs(ref regionalOffers);
             else if(!regionalOffers.IsCreated)regionalOffers=new NativeArray<int>(0,Allocator.Persistent);
             if(!pickups.IsCreated){
@@ -276,7 +301,8 @@ namespace Haven
                 Offers=regionalOffers,
                 Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size, Population = population,
-                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach
+                Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach,
+                Keep = opening && resumed
             },buildingCount,zoning);
             matching=MidnightProbe.Lap(matching,"employment");
             var routines = new RoutineJob

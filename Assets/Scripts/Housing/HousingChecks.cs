@@ -479,10 +479,8 @@ namespace Haven
                     // Reload at a different stage of the bidding every time.
                     stages++;
                     twin?.Dispose();
-                    // Loading times every commute against today's traffic, while a
-                    // running city keeps older timings. Align those plans, which
-                    // are not housing state, so any gap below is a lost record.
-                    city.Refresh();
+                    // Half of the saves follow an edit on the same day.
+                    if(stages%2==0)city.Refresh();
                     twin=new CitySim((Tile[])city.Tiles.Clone(),Size,Copy(city));
                     Check(twin.Book.Worth()==city.Book.Worth(),"cash after reload on day "+day);
                     for(int k=0;k<8&&day<719;k++,day++){

@@ -19,6 +19,10 @@ namespace Haven
         public string HousingTitles;
         // A save can fall between a deed and the daily posting to the treasury.
         public long HousingDue;
+        // Flats held back from newcomers, and whether that list is up to date
+        // with the listings. It is refreshed only when somebody asks for a flat.
+        public long[] HousingPromised;
+        public bool HousingPromisesCurrent;
         public long[] HousingCredits;
         public HousingOrg[] HousingOrgs;
         public int HousingFounded,HousingClosedAccounts,HousingInherited;
@@ -164,8 +168,14 @@ namespace Haven
         }
 
         // ---- Census events ---------------------------------------------
+        long[] heldFlats;
+        bool heldCurrent;
         internal void Configure(ref HousingJob job,int day){
             job.Day=day;job.FixedRate=FixedRate;job.EvictAfter=EvictAfter;job.RentCap=Policy.rentCap;
+            if(sim.opening&&sim.resumed&&heldFlats!=null){
+                if(heldCurrent)Market.Promise();
+                promised.Clear();foreach(long flat in heldFlats)promised.Add(flat);
+            }else heldFlats=null;
             job.Promised=promised;
         }
 
@@ -393,24 +403,28 @@ namespace Haven
 
         // ---- Persistence -----------------------------------------------
         const int Version=1;
+        static T[] Sorted<T>(ICollection<T> keys){var list=new T[keys.Count];keys.CopyTo(list,0);Array.Sort(list);return list;}
         internal void Capture(CityState state){
             using var output=new MemoryStream();
             using(var zip=new DeflateStream(output,CompressionLevel.Fastest,true))
             using(var w=new BinaryWriter(new BufferedStream(zip,65536))){
                 w.Write(Version);
                 w.Write(titles.Count);
-                foreach(var p in titles){
-                    var t=p.Value;
-                    w.Write(p.Key);w.Write(t.owner);w.Write(t.debt);w.Write(t.loan);w.Write(t.payment);w.Write(t.basis);w.Write(t.since);
+                // Sorted, so equal books give equal saves.
+                foreach(long flat in Sorted(titles.Keys)){
+                    var t=titles[flat];
+                    w.Write(flat);w.Write(t.owner);w.Write(t.debt);w.Write(t.loan);w.Write(t.payment);w.Write(t.basis);w.Write(t.since);
                 }
-                w.Write(renovated.Count);foreach(var p in renovated){w.Write(p.Key);w.Write(p.Value);}
-                w.Write(buildings.Count);foreach(var p in buildings){w.Write(p.Key);w.Write(p.Value.owner);w.Write(p.Value.built);}
-                w.Write(heirs.Count);foreach(var p in heirs){w.Write(p.Key);w.Write(p.Value.first);w.Write(p.Value.second);}
+                w.Write(renovated.Count);foreach(long flat in Sorted(renovated.Keys)){w.Write(flat);w.Write(renovated[flat]);}
+                w.Write(buildings.Count);foreach(long site in Sorted(buildings.Keys)){w.Write(site);w.Write(buildings[site].owner);w.Write(buildings[site].built);}
+                w.Write(heirs.Count);foreach(int id in Sorted(heirs.Keys)){w.Write(id);w.Write(heirs[id].first);w.Write(heirs[id].second);}
                 w.Write(deeds.Count);
                 foreach(var d in deeds){w.Write(d.flat);w.Write(d.day);w.Write(d.price);w.Write(d.seller);w.Write(d.buyer);w.Write((byte)d.kind);}
             }
             state.HousingTitles=Convert.ToBase64String(output.GetBuffer(),0,(int)output.Length);
             state.HousingDue=owed;
+            using(var held=promised.ToNativeArray(Allocator.Temp)){state.HousingPromised=held.ToArray();Array.Sort(state.HousingPromised);}
+            state.HousingPromisesCurrent=Market.PromisesCurrent;
             state.HousingCredits=new long[credits.Count*2];
             for(int i=0;i<credits.Count;i++){
                 state.HousingCredits[2*i]=credits[i].owner;
@@ -424,6 +438,7 @@ namespace Haven
         }
         void Load(){
             owed=State.HousingDue;State.HousingDue=0;
+            heldFlats=State.HousingPromised;heldCurrent=State.HousingPromisesCurrent;State.HousingPromised=null;
             if(State.HousingCredits is long[] pending){
                 if((pending.Length&1)!=0)throw new InvalidDataException("Incomplete owner credit");
                 for(int i=0;i<pending.Length;i+=2){

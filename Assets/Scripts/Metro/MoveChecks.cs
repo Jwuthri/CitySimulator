@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using Unity.Collections;
 using UnityEngine;
 
 namespace Haven
@@ -38,7 +39,11 @@ namespace Haven
     {
         internal ulong PeopleDigest(){
             ulong hash=14695981039346656037;
-            foreach(int word in residents.GetSubArray(0,living).Reinterpret<int>(Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<Citizen>()))
+            var list=residents.GetSubArray(0,living).ToArray();
+            // Only a clinic assigns or reads these. Others may keep old ones.
+            for(int i=0;i<list.Length;i++)if(list[i].Employer!=Kind.Clinic)list[i].Shift=list[i].ClinicalRoom=0;
+            using var clean=new NativeArray<Citizen>(list,Allocator.Temp);
+            foreach(int word in clean.Reinterpret<int>(Unity.Collections.LowLevel.Unsafe.UnsafeUtility.SizeOf<Citizen>()))
                 hash=(hash^(uint)word)*1099511628211;
             return hash;
         }

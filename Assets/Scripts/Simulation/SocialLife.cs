@@ -142,7 +142,7 @@ namespace Haven
             }
             estates=new EstateJob{
                 Book=families,Index=socialIndex,Plans=plans,Sites=sites,Quotes=propertyQuotes,
-                Accounts=priorHouseholds,Prune=string.IsNullOrEmpty(State.ParisLedger)&&(!advance||day%90==0)
+                Accounts=priorHouseholds,Prune=string.IsNullOrEmpty(State.ParisLedger)&&(!advance&&!opening||day%90==0)
             }.Schedule(restored);
             var ready=JobHandle.CombineDependencies(estates,outings);
             if(State.SocialStarted&&!advance)return ready;
