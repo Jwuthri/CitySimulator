@@ -31,7 +31,7 @@ namespace Haven
         void TransitFocus(LiveParisSession s,Run v,bool map){
             s.transit.Select(v);s.transit.busInput=false;
             s.tab=4;s.tracking=false;s.road=null;s.flight=s.incident=null;s.pan=false;
-            s.map=map||!outskirts.Surveyed(v.position);
+            s.map=map||!LiveSurveyed(v.position);
             if(s.map){
                 atlasCenter=new Vector2(v.position.x,v.position.z);
                 atlasScale=v.Line.Regional?.083f:.145f;
@@ -103,11 +103,19 @@ namespace Haven
                 }
             }
             void Mode(int mode,float offset,float w){
-                string label=ParisTransit.Names[mode];
+                string label=!s.Paris&&mode==1?"Ferry":!s.Paris&&mode==4?"Rail":ParisTransit.Names[mode];
                 if(mode<ParisTransit.Tgv)label+=" "+view.localNetwork.counts[mode].ToString("N0");
                 if(Button(R(x+offset,y,w,33),label,view.mode==mode))
                     Choose(mode,"");
             }
+            if(!s.Paris){
+                int index=0;
+                for(int m=0;m<5;m++){
+                    if(!Array.Exists(view.localNetwork.lines,l=>l.mode==m))continue;
+                    Mode(m,(index%3)*115,112);index++;
+                    if(index==3&&Array.Exists(view.localNetwork.lines,l=>l.mode>m))y+=38;
+                }
+            }else{
             Mode(ParisTransit.Metro,0,114);Mode(ParisTransit.Rer,120,99);Mode(ParisTransit.Bus,225,117);
             y+=38;
             Mode(ParisTransit.Tram,0,147);Mode(ParisTransit.Transilien,153,189);
@@ -115,6 +123,7 @@ namespace Haven
                 y+=38;
                 Mode(ParisTransit.Tgv,0,66);Mode(ParisTransit.Ter,72,64);
                 Mode(ParisTransit.Intercites,142,96);Mode(ParisTransit.Eurostar,244,98);
+            }
             }
             y+=46;
             if(view.LongDistance){
@@ -127,7 +136,7 @@ namespace Haven
                 float spacing=290f/across;
                 if(Button(R(x,y,45,28),"All",view.filter==""))Choose(view.mode,"");
                 foreach(var line in view.rail){
-                    if(line.mode!=view.mode)continue;
+                    if(line.mode!=view.mode||!s.Paris&&k>=across*3)continue;
                     var box=R(x+52+(k%across)*spacing,y+(k/across)*35,spacing-5,28);
                     bool chosen=view.filter==line.name;
                     TransitBadge(box,line,chosen||box.Contains(mouseUI));
@@ -194,9 +203,9 @@ namespace Haven
             if(v==null){
                 var hint=R(16,H-124,642,52);
                 BlockInput(hint);Fill(hint,LiveSurface,9);
-                string vehicle=view.mode switch{ParisTransit.Bus=>"bus",ParisTransit.Tram=>"tram",_=>"train"};
+                string vehicle=!s.Paris&&view.mode==1?"ferry":view.mode switch{ParisTransit.Bus=>"bus",ParisTransit.Tram=>"tram",_=>"train"};
                 Txt(R(33,H-116,612,35),"Select a "+vehicle+" to follow it   ·   "+
-                    (!s.map&&view.mode is ParisTransit.Metro or ParisTransit.Rer?"Underground routes shown through the city":
+                    (!s.map&&(view.mode==0||s.Paris&&view.mode==1)?"Underground routes shown through the city":
                     "Estimated from scheduled stop times"),14,White,true);
                 return;
             }
@@ -206,7 +215,7 @@ namespace Haven
             TransitBadge(R(33,top+16,train?63:46,30),v.Line,false,v.number);
             string title=(train?v.path.origin:v.Line.Label)+"  →  "+v.Destination;
             Txt(R(train?108:92,top+8,397,39),ParisShort(title,42),train?15:17,White,true);
-            Txt(R(493,top+12,203,29),view.network.archive?"Archive estimate":"Schedule estimate",13,view.network.archive?Gold:Mint,true,2);
+            Txt(R(493,top+12,203,29),view.network.archive?"Archive estimate":v.delay!=0?$"Adjusted · {v.delay:+0;-0} s":"Schedule estimate",13,view.network.archive?Gold:Mint,true,2);
             int i=v.call;
             float left=37,right=492;
             float fraction=v.stopped?1:InverseLerp(v.path.at[i-1],v.path.at[i],v.metres);
@@ -230,7 +239,7 @@ namespace Haven
             float right=s.collapsed?W-18:W-LiveWidth-38;
             Vector2 Project(Vector3 p){
                 if(s.map)return AtlasPoint(new Vector2(p.x,p.z));
-                var pt=cam.WorldToScreenPoint(p);
+                var pt=cam.WorldToScreenPoint(liveParis?.pulse?.atlas?.life?.Raised(p)??p);
                 return pt.z<=0||pt.z>cam.farClipPlane?new Vector2(-200,-200):new Vector2(pt.x/scale,H-pt.y/scale);
             }
             bool Visible(Vector2 p)=>p.x>30&&p.x<right-18&&p.y>103&&p.y<H-89&&
@@ -253,6 +262,25 @@ namespace Haven
                         }
                         if(end)break;
                     }
+                }
+            }
+            // Operator reports stay visually separate from scheduled trains.
+            if(v==null && view.markers && s.map && s.pulse.service!=null && view.mode!=ParisTransit.Bus){
+                int used=0;
+                foreach(var q in s.pulse.service.rows){
+                    if(q.lat==0||q.at+180<s.data.ViewNow)continue;
+                    var p=Project(q.point);
+                    if(!Visible(p))continue;
+                    var box=R(p.x-81,p.y-35,162,26);
+                    if(box.x<18||box.xMax>=right||box.y<82||!Clear(box))continue;
+                    Fill(box,LiveSurface,6);
+                    string suffix=s.place.id is 9 or 10 or 11?"report":s.place.Local(DateTimeOffset.FromUnixTimeSeconds(q.at)).ToString("HH:mm");
+                    Txt(box,ParisShort(q.text,13)+" · "+suffix,12,Mint,true,1);
+                    Fill(R(p.x-1,p.y-10,2,10),Mint);
+                    Outline(R(p.x-4,p.y-4,8,8),Mint,4);
+                    if(box.Contains(mouseUI))tip=s.pulse.service.source+" · "+q.text;
+                    if(Action(box)){LiveHome();s.tab=0;LiveLook(q.point,136,25,46);return;}
+                    if(++used==8)break;
                 }
             }
             // Reserve the followed vehicle's badge before laying out stops.

@@ -70,7 +70,15 @@ namespace Haven
         public int Units{
             get{int n=site.Units;for(int i=0;i<Count;i++){var r=this[i];n+=r.w*r.d*r.floors;}return n;}
         }
-        public int Area(Tile t)=>RoundToInt(Units*((t.SiteWidth(0)-2)*(t.SiteDepth(0)-2)/256f));
+        public int Area(Tile t){
+            if(t.shellPlate>0&&t.parcel.Active&&Custom){
+                // Weight unequal wings by their footprints. Mixed uses share this plate.
+                int cells=0;
+                for(int i=0;i<Count;i++)cells+=this[i].w*this[i].d;
+                if(cells>0)return Max(1,(int)(((long)t.shellPlate*Units+cells/2)/cells)-t.garageArea);
+            }
+            return RoundToInt(Units*((t.SiteWidth(0)-2)*(t.SiteDepth(0)-2)/256f));
+        }
         public static float Pitch(Kind k)=>k==Kind.Industry?4.5f:3.22f;
 
         public static WingPlan From(Tile t){

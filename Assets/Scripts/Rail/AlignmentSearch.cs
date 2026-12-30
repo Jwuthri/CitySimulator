@@ -85,6 +85,7 @@ namespace Haven
                         if(!Curves.Connected(map,tile,d))continue;
                         int next=tile+Step[d];
                         if(state[next]==-token || !commuter && Bay.Protected(next))continue;
+                        if((walk||bike)&&(map[next].slip!=0||map[tile].slip!=0))continue;
                         bool driving=commuter&&!walk&&!bike;
                         if(driving&&!Catalog.CanDrive(map[tile],map[next],d))continue;
                         int change=tile!=a && next-tile!=tile-previous[tile] ? (commuter?2:26):0;

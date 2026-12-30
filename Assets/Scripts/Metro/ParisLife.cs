@@ -78,7 +78,7 @@ namespace Haven
         bool layoutReady;
 
         void ReadLife(){
-            string folder=System.IO.Path.Combine(Application.streamingAssetsPath,"Regions");
+            string folder=RealRegion.SurveyFolder;
             using var file=new BinaryReader(new MemoryStream(File.ReadAllBytes(System.IO.Path.Combine(folder,"ParisLife.bin"))));
             if(file.ReadInt32()!=0x504c4631||file.ReadInt32()!=new FileInfo(System.IO.Path.Combine(folder,"ParisWorld.bin")).Length||
                 file.ReadInt32()!=hubs.Length)throw new InvalidDataException("Rebuild the Paris street index");

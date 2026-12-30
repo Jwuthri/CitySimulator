@@ -69,7 +69,9 @@ namespace Haven
                 if(selected==null)Clear();
             }
             double now=local.ToUnixTimeMilliseconds()*.001;
-            if(now<sortAgain&&(center-origin).sqrMagnitude<150*150)return;
+            // A history seek can move back before the last sort. Refresh
+            // the list with the reindexed services on that very frame.
+            if(now>=sortAgain-2&&now<sortAgain&&(center-origin).sqrMagnitude<150*150)return;
             sortAgain=now+2;origin=center;
             matches.Clear();lines.Clear();
             foreach(var v in network.active)if(Accept(v)){
@@ -121,6 +123,13 @@ namespace Haven
         }
         void DrawRide(Camera cam,Material street,Ride v,bool background=false){
             var line=v.Line;
+            if(line.ferry){
+                if(!models.TryGetValue((line,true),out var hull))
+                    models[(line,true)]=hull=ParisSeine.Vessel(0);
+                var dir=v.path.Tangent(v.metres,8);
+                if(dir.sqrMagnitude>.01f)Graphics.DrawMesh(hull,v.position,Quaternion.LookRotation(dir),street,0,cam);
+                return;
+            }
             bool bus=line.mode==ParisTransit.Bus,tram=line.mode==ParisTransit.Tram;
             var (n,size)=ParisRollingStock.Formation(line);
             float offset=ParisRollingStock.TrackOffset(line);
@@ -195,7 +204,7 @@ namespace Haven
                     if((v.position-center).sqrMagnitude<=reach*reach)DrawRide(cam,street,v,true);
             foreach(var v in (open?network:localNetwork).active){
                 bool bus=v.Line.mode==ParisTransit.Bus;
-                if(!open&&(v.Line.mode!=ParisTransit.Tram&&!bus||distance>570))continue;
+                if(!open&&(v.Line.mode!=ParisTransit.Tram&&!bus&&!v.Line.ferry||distance>570))continue;
                 if(open&&(!Accept(v)||selected!=null&&selected.Line!=v.Line))continue;
                 if((v.position-center).sqrMagnitude>reach*reach)continue;
                 if(bus&&distance>700&&v!=selected)continue;

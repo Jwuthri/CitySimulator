@@ -26,6 +26,7 @@ namespace Haven
 
         byte PlantLevel(int i,float squareDistance,bool low){
             if(plants==null||low)return 2;
+            squareDistance/=SceneDetail.Trees*SceneDetail.Trees;
             // Overlap thresholds so a camera near an edge does not keep rebuilding.
             float close=levels[i]==0?152:132,medium=levels[i]==2?292:322;
             return (byte)(quality && squareDistance<close*close?0:squareDistance<medium*medium?1:2);

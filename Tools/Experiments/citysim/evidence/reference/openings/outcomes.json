@@ -1,0 +1,148 @@
+{
+ "forecast": "79a9d4ae7de85afc94b0698d44e0b2ba38699a14ca2f00c5088443644ff0fe1b",
+ "taps": {
+  "202306": {
+   "A02371": {
+    "taps": 60248.5
+   },
+   "A02373": {
+    "taps": 5878.1,
+    "stops": {
+     "saintcyrt13": 886.1333,
+     "saintgermainenlayet13": 1599.5,
+     "saintnomlabretchefortdemarlyt13": 480.1,
+     "campdeslogest13": 327.4667,
+     "lisirepereiret13": 585.2333,
+     "alleroyalet13": 54.1333,
+     "letanglessablonst13": 178.2,
+     "lesportesdesaintcyrt13": 60.6,
+     "noisyleroit13": 370.2667,
+     "fourqueuxbelairt13": 945.6,
+     "mareilmarlyt13": 390.8667
+    },
+    "missing": 1
+   }
+  },
+  "202406": {
+   "A02527": {
+    "taps": 16779.3667
+   },
+   "A02708": {
+    "taps": 8499.299900000002,
+    "stops": {
+     "chillymaz": 636.1,
+     "gravignybal": 458.4333,
+     "longjumeau": 435.6333,
+     "petitvaux": 163.3,
+     "massypal": 7260.7333,
+     "traitederome": 136.0,
+     "parcduchat": 391.7667,
+     "massyeurope": 482.3,
+     "epinay": 1325.9667,
+     "fermeneuve": 655.7,
+     "coteauxorge": 294.3,
+     "evrycour": 1592.6,
+     "champlan": 49.1667,
+     "boissteutrope": 58.8333,
+     "amedeecordini": 614.1,
+     "boisbriard": 91.2333
+    },
+    "missing": 0,
+    "shared": 6146.8667
+   },
+   "A02373": {
+    "taps": 3581.7000000000003,
+    "stops": {
+     "saintcyrt13": 220.3667,
+     "saintgermainenlayet13": 168.3333,
+     "saintnomlabretchefortdemarlyt13": 177.6,
+     "campdeslogest13": 269.3667,
+     "lisirepereiret13": 566.6,
+     "alleroyalet13": 72.5333,
+     "letanglessablonst13": 164.2,
+     "lesportesdesaintcyrt13": 52.1,
+     "noisyleroit13": 399.6333,
+     "fourqueuxbelairt13": 1094.0667,
+     "mareilmarlyt13": 396.9
+    },
+    "missing": 1
+   }
+  },
+  "202506": {
+   "A02371": {
+    "taps": 67594.1333
+   },
+   "A02527": {
+    "taps": 18056.8667
+   },
+   "A02708": {
+    "taps": 11202.800000000003,
+    "stops": {
+     "chillymaz": 773.2667,
+     "gravignybal": 546.2667,
+     "longjumeau": 543.4667,
+     "petitvaux": 201.0667,
+     "massypal": 8025.3333,
+     "traitederome": 212.9333,
+     "parcduchat": 507.8667,
+     "massyeurope": 729.4,
+     "epinay": 1833.3333,
+     "fermeneuve": 768.5333,
+     "coteauxorge": 536.8667,
+     "evrycour": 1579.2,
+     "champlan": 69.2,
+     "boissteutrope": 101.9333,
+     "amedeecordini": 800.8667,
+     "boisbriard": 120.1333
+    },
+    "missing": 0,
+    "shared": 6146.8667
+   },
+   "A02373": {
+    "taps": 4291.3333999999995,
+    "stops": {
+     "saintcyrt13": 222.2667,
+     "saintgermainenlayet13": 240.6,
+     "saintnomlabretecheforetdemarlyt13": 170.0667,
+     "campdeslogest13": 321.0,
+     "lisierepereiret13": 639.0667,
+     "alleeroyalet13": 72.6,
+     "baillyt13": 436.8,
+     "letanglessablonst13": 172.9333,
+     "lesportesdesaintcyrt13": 67.7333,
+     "noisyleroit13": 455.0667,
+     "belairfourqueuxt13": 1054.0,
+     "mareilmarlyt13": 439.2
+    },
+    "missing": 0
+   }
+  },
+  "202606": {
+   "A02371": {
+    "taps": 67337.2667
+   },
+   "A02527": {
+    "taps": 19422.0333
+   },
+   "A02708": {
+    "taps": 2043.5333,
+    "stops": {
+     "massypal": 8190.4
+    },
+    "missing": 15,
+    "shared": 6146.8667
+   },
+   "A02373": {
+    "taps": 0,
+    "stops": {},
+    "missing": 12
+   }
+  }
+ },
+ "before": {
+  "chillymazarin": 594.8,
+  "gravignybalizy": 580.8667,
+  "longjumeau": 456.5,
+  "petitvaux": 292.5
+ }
+}

@@ -60,9 +60,10 @@ namespace Haven
                 if(!adult)return "A buyer must be an adult";
             }
             string message;
-            if(choice==HousingChoice.Purchase&&Region!=null){
-                if(!Region.BuyLease(-1L-h.Home,residentId,ref h,out message))return message;
+            if(choice==HousingChoice.Purchase){
+                if(!Homes.BuyLease(-1L-h.Home,residentId,ref h,out message))return message;
             }else if(!ApplyTerms(ref h,choice,q,Market,State.HousingAid,out message))return message;
+            if(choice==HousingChoice.Prepay&&households[index].Debt>h.Debt)Book.Discharge(h.Loan,households[index].Debt-h.Debt);
             households[index]=h;
             Refresh();
             return message;
@@ -80,7 +81,7 @@ namespace Haven
                 if(h.Savings<amount){message="Not enough savings";return false;}
                 h.Debt-=amount;
                 h.Savings-=amount;
-                h.Mortgage=math.min(h.Mortgage,h.Debt+h.Debt/250);
+                h.Mortgage=math.min(h.Mortgage,h.Debt+Loan.Interest(h.Debt,h.Loan));
                 message=h.Debt==0?"Mortgage paid off":"Extra principal paid";
                 return true;
             }
@@ -102,7 +103,7 @@ namespace Haven
             if(choice==HousingChoice.Purchase)
             {
                 if(h.Arrears>0){message="Clear overdue bills first";return false;}
-                if(h.Savings<h.DownPayment){message="Save a 10% down payment first";return false;}
+                if(h.Savings<h.DownPayment){message="Save the down payment first";return false;}
                 int cost=h.PurchasePayment+h.Price/720;
                 if(cost>h.NetIncome*4/10 || cost+h.Essentials+h.Transport>h.NetIncome){
                     message="Mortgage exceeds the household budget";
@@ -116,17 +117,20 @@ namespace Haven
                 message="Home purchased with a fixed mortgage";
                 return true;
             }
-            if(h.MonthsLeft>0 || (choice!=HousingChoice.AskFive && choice!=HousingChoice.AskTwelve))return false;
+            // A signed lease can be reopened in its last two months.
+            bool ending=h.AgreedRent>0&&h.MonthsLeft<=2;
+            if(h.MonthsLeft>0&&!ending || (choice!=HousingChoice.AskFive && choice!=HousingChoice.AskTwelve))return false;
             int discount=choice==HousingChoice.AskFive?5:12;
             // More vacant homes increase leverage. The landlord values a
             // reliable payment history and resists discounts in rising areas.
             int vacancy=100*math.max(0,market.Units-market.Households+market.Homeless)/math.max(1,market.Units);
             int limit=math.min(13,vacancy/2)+(h.Arrears==0?5:2)-(q.Gentrifying?3:0);
             if(discount>limit){
-                h.MonthsLeft=1;
+                if(!ending)h.MonthsLeft=1;
                 message="Offer declined. Try again next month";
             }else{
-                h.AgreedRent=q.Rent*(100-discount)/100;
+                int asking=ending?h.AgreedRent:q.Rent;
+                h.AgreedRent=math.min(asking,q.Rent)*(100-discount)/100;
                 h.MonthsLeft=6;
                 message="Lower rent secured for six months";
             }
@@ -242,9 +246,8 @@ namespace Haven
 
         HousingJob PrepareFinances(int day, bool advance, int population, out bool initializeHistory)
         {
-            // Groups have at least two slots, except for a partially filled last
-            // unit per address. This bound also covers one resident per house.
-            int capacity = Region!=null||State.ParisMoves!=null?population:math.min(population, (population + counts[4]) / 2);
+            // Moves can leave a household of one in any flat.
+            int capacity = population;
             bool first = !propertyQuotes.IsCreated;
             bool restored = first && State.Properties != null;
             initializeHistory = first && !restored;
@@ -255,14 +258,17 @@ namespace Haven
             priorHouseholds = old;
             bool settle = advance && day % 30 == 0;
             var result = stats[0];
-            return new HousingJob {
+            var job=new HousingJob {
+                Closed=Book.closed, Arrived=Book.arrived,
                 Map=map, Sites=sites, People=residents, Active=buildings, RailAccess=railAccess, Stops=stops, Previous=old,
                 Next=households, Properties=propertyQuotes, Totals=marketTotals,
                 Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
                 Pass=State.TransitPass, Tariffs=State.BusTariffs, Settle=settle, Edit=!advance, Restored=restored,
-                Demand=result.ResidentialDemand,
+                Premium=State.economy.activePremium,Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)
             };
+            Book.Configure(ref job,day);
+            return job;
         }
 
         void PublishFinances(int day, bool settle, bool initializeHistory)
@@ -285,6 +291,7 @@ namespace Haven
         void CaptureFinances(CityState snapshot)
         {
             snapshot.HousingHistory=(MarketReport[])history.Clone();
+            Book.Capture(snapshot);gridMarket.SaveRecent(snapshot);
             snapshot.Accounts=new HouseholdRecord[ledgerCount];
             for (int j=0;j<ledgerCount;j++) snapshot.Accounts[j]=new HouseholdRecord(households[j]);
             int n=0;
@@ -304,6 +311,7 @@ namespace Haven
 
         void DisposeFinances()
         {
+            Book?.Dispose();
             if (propertyQuotes.IsCreated) propertyQuotes.Dispose();
             if (marketTotals.IsCreated) marketTotals.Dispose();
             if (priorHouseholds.IsCreated) priorHouseholds.Dispose();

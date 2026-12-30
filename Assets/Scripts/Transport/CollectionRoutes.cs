@@ -53,6 +53,7 @@ namespace Haven
             int built=0,count=0;
             for(int i=0;i<collections.Count;i++){
                 var run=collections[i];
+                if(sim.Tiles[run.depot].kind!=Kind.Waste||Catalog.ReadyCapacity(sim.Tiles[run.depot])<=0)continue;
                 int key=-800000000-i;
                 if(bodyCount>=moving.Length)break;
                 if(count>=12&&selected!=key)continue;

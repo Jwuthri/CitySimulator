@@ -76,7 +76,7 @@ namespace Haven
 
         static float ViewRange(float distance)=>Min(12500,Max(2050,distance*1.16f+1800));
         static int TargetLevel(float b2,bool high,int current)=>
-            high&&b2<Square(current==1?470:410)?1:b2<Square((current==2?1600:1460)*(high?1:.78f))?2:3;
+            high&&b2<Square((current==1?470:410)*SceneDetail.Facades)?1:b2<Square((current==2?1600:1460)*(high?1:.78f)*SceneDetail.Facades)?2:3;
 
         void PredictCamera(Vector3 eye,Vector3 focus,bool high,bool initial){
             var delta=eye-lastEye;var shift=focus-lastFocus;

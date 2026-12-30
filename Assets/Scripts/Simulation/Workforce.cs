@@ -16,6 +16,7 @@ namespace Haven
         public int PayChange, Schedule, Lessons, SearchDay, CompanyRaise;
 
         public bool PlayerContract;
+        public int LayoffDay,FormerJob;
 
         internal void EndContract(){
             PlayerContract=false;

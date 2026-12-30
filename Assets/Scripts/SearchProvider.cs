@@ -27,7 +27,9 @@ Omit unused filters, brackets and filler words. Preserve names. Ages inclusive, 
 Activities: eating, shopping, walking, sleeping, working. Places: work, home, school, park, clinic, shops, macdo.
 Jobs include engineer, barista, teacher, baker, clinician, designer, accountant, technician, retired, student.
 Buildings include house, apartment, school, hospital, park, office, factory, hotel, shops, macdo (McDonald's).
+For named places, streets and landmarks, use building followed by the original name.
 Examples:
+Union Square -> SEARCH: building Union Square
 les ingénieurs qui mangent au McDo maintenant -> SEARCH: resident engineer eating at macdo
 show all McDonald's locations -> SEARCH: building macdo
 teachers younger than 35 -> SEARCH: resident teacher age:0-34
@@ -41,7 +43,7 @@ Request: ";
 
         internal static string Parse(string output){
             var match=Regex.Match((output??"").Trim(),@"\ASEARCH:\s*([\p{L}\p{M}\d #'.’:\-]{1,150})\z",RegexOptions.IgnoreCase);
-            if(!match.Success)throw new InvalidDataException("No usable translation. Try a simpler question.");
+            if(!match.Success)throw new InvalidDataException("Couldn’t interpret that search. Try simpler wording.");
             string expression=match.Groups[1].Value.Trim();
             if(expression.Length==0||!CityQuery.ValidAge(expression))
                 throw new InvalidDataException("Invalid filter. Try a simpler question.");

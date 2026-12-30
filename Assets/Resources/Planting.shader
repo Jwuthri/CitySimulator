@@ -34,11 +34,12 @@ SubShader {
   #include "AutoLight.cginc"
   #pragma multi_compile_local_fragment _ HAVEN_FOLLOW
   #include "Harbor.cginc"
+  float _Cinema;
   #include "Ground.cginc"
   #include "Follow.cginc"
   struct vary {float4 pos:SV_POSITION;float3 wp:TEXCOORD0;float3 uv:TEXCOORD1;half3 n:TEXCOORD2;half4 tint:COLOR; SHADOW_COORDS(3)};
   vary vert(app v){
-      vary o;v.vertex=wind(v);o.pos=UnityObjectToClipPos(v.vertex);
+      vary o;v.vertex=wind(v);o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
       o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;o.uv=v.uv;o.n=UnityObjectToWorldNormal(v.normal);o.tint=v.tint;
       TRANSFER_SHADOW(o)
       return o;
@@ -46,12 +47,23 @@ SubShader {
   half4 frag(vary i):SV_Target{
       FollowCutout(i.wp,i.pos.xy);
       half3 base;
+      half translucency=1;
       if(i.uv.z<.5)base=tex2D(_BarkTex,i.uv.xy).rgb*i.tint.rgb*1.33;
       else if(i.uv.z<1.5){
           half4 leaf=tex2D(_LeafTex,i.uv.xy);
           clip(leaf.a-.38);
           base=leaf.rgb*i.tint.rgb*half3(1.06,1.04,1.15);
-          base=lerp(base,dot(base,half3(.28,.59,.13)).xxx,.23);
+          // The photo is yellow-green. Keep its veins and blades while
+          // separating shaded olive foliage from fresh sun-facing shoots.
+          half fresh=smoothstep(.31,.78,leaf.g);
+          half tip=saturate(i.uv.y);
+          half curl=i.uv.x*2-1;
+          half3 across=half3(-i.n.z,0,i.n.x);
+          i.n=normalize(i.n+across*(curl*.43+(fresh-.5)*.32)
+                      +half3(0,(tip-.39)*.41,0));
+          translucency=.53+.59*fresh+.21*tip;
+          base=lerp(base,dot(base,half3(.28,.59,.13)).xxx,.18);
+          base*=lerp(half3(.69,.87,.97),half3(1.06,1.14,.93),.64*fresh+.36*tip);
       }else if(i.uv.z<2.5){
           base=tex2D(_Hedge,i.uv.xy).rgb*i.tint.rgb*half3(1.01,1.14,1.09);
       }else if(i.uv.z<3.5){
@@ -76,9 +88,19 @@ SubShader {
       half deciduous=leafMask*step(i.uv.z,3.5);
       half3 amber=half3(1.72,.89,.56)*base.g;
       base=lerp(base,amber,_Foliage.x*deciduous*.84);
+
+      base*=lerp(half3(1,1,1),half3(1.13,1.22,.94),_Season.x*deciduous);
+
       base*=1-.34*_Foliage.y*deciduous;
+      base=lerp(base,half3(.72,.78,.84),_Season.w*saturate(i.n.y)*(.63*deciduous));
       base*=cloudLight(i.wp);
-      light+=_Daylight*half3(.78,.84,.39)*through;
+      // Thin leaves scatter sunlight toward the viewer. Branches on
+      // the shaded side still receive skylight through gaps in the crown.
+      half back=saturate(dot(normalize(i.wp-_WorldSpaceCameraPos.xyz),_HarborSun));
+      half rim=back*back*back*back;
+      light+=_Daylight*half3(.98,.93,.43)*through*translucency*(1+rim*.52);
+      light+=leafMask*(half3(.123,.125,.078)+sun*half3(.115,.082,.025));
+      light+=_Cinema*leafMask*(1-sun)*saturate(-i.n.y+.26)*half3(.082,.068,.036);
       base*=lerp(light,half3(.121,.187,.269),_Night);
       return half4(haze(planningLot(base,i.wp,-1),i.wp),1);
   }

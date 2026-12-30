@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Door to door · Tidehaven</title>
+  <style>
+    /* style */
+    main.frame {
+      max-width: 1020px;
+      padding-bottom: 70px;
+    }
+    h1 {
+      font-size: clamp(30px, 5vw, 46px);
+      margin: 22px 0 4px;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      margin: 24px 0 10px;
+      font-size: 18px;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin: 20px 0 12px;
+    }
+    .cards div,
+    details,
+    .note {
+      background: white;
+      border: 1px solid var(--rule);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .cards b {
+      display: block;
+      font-size: clamp(18px, 3vw, 32px);
+      letter-spacing: -0.03em;
+    }
+    .cards div:nth-child(2) {
+      background: var(--mint);
+      color: var(--teal);
+    }
+    details {
+      margin-bottom: 7px;
+      padding: 0;
+      overflow: hidden;
+    }
+    summary,
+    .titles {
+      display: grid;
+      grid-template-columns: 2fr repeat(3, 1fr);
+      padding: 14px;
+      cursor: pointer;
+      align-items: center;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary:hover,
+    details[open] summary {
+      background: #e6f4f1;
+    }
+    summary span,
+    .titles span {
+      text-align: right;
+    }
+    small,
+    .titles {
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .titles {
+      cursor: auto;
+      padding-bottom: 7px;
+    }
+    .note,
+    article {
+      line-height: 1.65;
+    }
+    article {
+      padding: 16px;
+    }
+    #filters {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 15px;
+    }
+    select {
+      font: inherit;
+      border: 1px solid var(--rule);
+      padding: 10px;
+      border-radius: 9px;
+      background: white;
+      color: var(--ink);
+    }
+    @media (max-width: 600px) {
+      main.frame {
+        padding: 0 12px 40px;
+      }
+      .cards {
+        gap: 5px;
+      }
+      .cards div {
+        padding: 9px;
+        font-size: 11px;
+      }
+      .cards b {
+        font-size: 16px;
+      }
+      .titles,
+      summary {
+        font-size: 12px;
+        padding: 11px 8px;
+      }
+      header .frame {
+        padding: 0 12px;
+        gap: 12px;
+      }
+      .brand {
+        font-size: 14px;
+      }
+    }
+  </style>
+  <header>
+    <div class="frame row">
+      <a class="brand" href="/control"><span>↗</span>Tidehaven</a
+      ><a href="/full-day">24-hour demand</a><a href="/years">History</a>
+    </div>
+  </header>
+  <main class="frame">
+    <h1>Door to door</h1>
+    <p>Île-de-France · Scheduled morning commutes · June 2023 – June 2026</p>
+    <div id="filters">
+      <select aria-label="Sample" id="scope">
+        <option value="all">All scored changes</option>
+        <option value="persistent">Persistent service</option>
+        <option value="covered">Sampled riders on line</option>
+      </select>
+      <select aria-label="Model" id="fit">
+        <option value="Fit">Calibrated response</option>
+        <option value="">Raw response</option>
+      </select>
+    </div>
+    <div id="view"></div>
+  </main>
+  <script type="application/json" id="data">
+    <!-- data -->
+  </script>
+  <script>
+    /* code */
+  </script>
+</html>

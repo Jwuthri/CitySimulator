@@ -79,6 +79,8 @@ namespace Haven
         static void Emit(Geo g,MapFeature f,int world,int lod)
         {
             if(f?.points==null || f.points.Length<2) return;
+            if(world==6 && GeometryRegion?.unionSquare==true && (f.type==3 || f.type==5) &&
+                (f.points[0]-UnionCenter).sqrMagnitude<100*100 && UnionGround(g,f,lod))return;
             uint seed=Hash((uint)f.seed+637u);
             switch(f.type)
             {
@@ -148,14 +150,24 @@ namespace Haven
                 case ComparisonModel.Sonnet: SonnetLavirotte(g,f,lod);return;
                 case ComparisonModel.Opus: OpusLavirotte(g,f,lod);return;
             }
+            if(GeometryRegion?.atlas?.life?.removed.Contains(f)==true)return;
             var photo=f.photo;
             if(photo!=null){PhotoBuilding(g,f,photo,lod);return;}
+            if(world==6 && GeometryRegion?.unionSquare==true && (f.points[0]-UnionCenter).sqrMagnitude<320*320 && UnionBuilding(g,f,lod))return;
             Vector3[] p=f.points;
             int[] rings=f.rings;
             int nr=rings?.Length??0;
             int n=nr>1 ? rings[1] : p.Length;
             if(n<3 || f.height<=0) return;
             float bottom=Max(0,f.minHeight),top=f.height;
+            LiveAtlas.Survey survey=default;
+            GeometryRegion?.atlas?.facades.TryGetValue(f,out survey);
+            // Preserve landmarks and tall or multi-part silhouettes. Only refine
+            // low-rise buildings with a compatible survey height.
+            if(bottom==0 && top<40 && f.parts==null){
+                float measured=survey.h>0?survey.h:survey.floors*3.13f;
+                if(measured>3 && Abs(measured-top)<Min(4,top*.32f))top=measured;
+            }
             if(top<=bottom+.04f) return;
             float h=top-bottom;
             // A local reference keeps the winding test precise at map edges.
@@ -184,22 +196,34 @@ namespace Haven
             if(size<.06f || longest<.01f) return;
             int style=WallType(world,top,h,size,seed);
             bool station=world==9 && StationFront(center,top);
+            if(survey.style>0)style=survey.style;
             if(station)style=Brownstone;
             int roof=RoofType(world,style,h,seed>>7);
             Color32 wall=Surface(Facades[(style-1)*8+(int)((seed>>13)&7)],style);
             if(h<2.46f) wall.a=0;
             var lid=Surface(Roofs[(roof-Zinc)*8+(int)((seed>>17)&7)],roof);
+            if(survey.wall>0)wall=Surface(survey.wall,style);
+            if(survey.roof>0)lid=Surface(survey.roof,roof);
             if(station){wall=Surface(0xbf563c,Brownstone);lid=Surface(0x344a5e,Zinc);}
+            if(!station&&world==9&&GeometryRegion?.atlas?.models.TryGetValue(f,out var measuredMesh)==true){
+                measuredMesh.Draw(g,wall,lid);return;
+            }
             bool mansard=style==Paris && roof==Zinc && size>50 && h>10;
             bool pitched=(roof==Zinc || roof==Clay && world!=10) && convex && size>22 && size<860 && h>5;
+            if(!station && survey.shape!=0){
+                mansard=survey.shape==3 && h>7;
+                pitched=survey.shape>=2 && convex && h>4;
+            }
             // On complex Haussmann blocks the mansard uses the surveyed
             // perimeter. Only shrink convex roofs (keep all courtyards open).
-            bool garden=!station && !pitched && !mansard && size>240 && h>7 && bottom<1 &&
+            bool garden=survey.roof==0 && !station && !pitched && !mansard && size>240 && h>7 && bottom<1 &&
                         (seed>>22)%100<(world==9?16:world==10?14:world==5?5:11);
             if(garden)lid=Surface((seed&1)==0?0x6f9b56:0x55915e,Lawn);
             float rise=mansard ? Min(h*.22f,3.36f) : pitched ? Min(Min(h*.22f,3.64f),Sqrt(size)*.177f) : 0;
             float eave=top-rise;
             float inset=style==Paris ? .79f : .36f;
+            bool refine=world==6 && GeometryRegion?.unionSquare==true && lod!=Far &&
+                !pitched && !mansard && !garden && f.parts==null && bottom<.3f && h>=9 && size>110;
             bool exact=lod==Close || (lod==Mid && top>36);
 
             for(int k=0;k<Max(1,nr);k++)
@@ -240,6 +264,8 @@ namespace Haven
                         g.Quad(u+lip,u,v,v+lip,Trim);
                         g.Quad(u+lip-Vector3.up*.34f,u+lip,v+lip,v+lip-Vector3.up*.34f,Stone);
                     }
+                    if(refine && k==0 && h<=34 && style==Painted)
+                        UnionCornice(g,u,v,h,lod,seed);
                     if(!pitched) continue;
                     var x=At(center+(a-center)*inset,top);
                     var y=At(center+(b-center)*inset,top);
@@ -312,7 +338,9 @@ namespace Haven
                 if(top==36 && room>=9)StationLantern(g,At(seat,top));
                 return;
             }
-            if(garden && room>3.85f)
+            if(refine && room>3 && top<=50)
+                UnionSquareArt.UnionRoofPlant(g,At(seat,top),dir,outwards,room,lod,seed);
+            else if(garden && room>3.85f)
                 RoofTerrace(g,At(seat,top),dir,outwards,room,lod,seed);
             else if(world==7 && room>2.2f && top>17 && top<85 && seed%5==1 && lod!=Far)
                 WaterTank(g,At(seat,top),lod);

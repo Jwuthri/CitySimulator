@@ -97,16 +97,58 @@ namespace Haven
 
     internal sealed class ParisFeeds : IDisposable
     {
-        internal readonly ParisFeed city=new("Paris"),national=new("Bison Futé"),air=new("ADS-B"),counts=new("Counters");
+        internal readonly ParisFeed cycleWorks=new("Paris cycle works");
+        internal readonly ParisFeed city,national=new("Bison Futé"),air=new("ADS-B"),counts=new("Counters");
         internal readonly List<ParisArc> arcs;
-        internal readonly DateTime monday;
+        internal DateTime monday;
         internal readonly List<ParisIncident> reports=new();
-        internal List<ParisFlight> planes=new();
+        internal readonly LiveLocation place;
+        [Serializable] internal sealed class Volume {
+            public int x,z,daily;
+            public int[] hours;
+            public string name;
+            internal Vector3 Position=>new(x,0,z);
+            internal int Rate(int hour)=>hours?.Length==24?hours[hour]:daily;
+        }
+        [Serializable] internal sealed class Counts {
+            public string source;
+            public Volume[] sites;
+            internal static Counts Read(string folder,int world)=>world is 7 or 8?JsonUtility.FromJson<Counts>(
+                File.ReadAllText(Path.Combine(folder,$"Counts{world}.json"))):null;
+        }
+        internal Counts volumes;
+        internal ParisHistory history;
+        internal bool Replay=>history?.Replay==true;
+        internal double ViewNow=>Replay?history.cursor:now;
+        internal DateTimeOffset ViewUtc=>DateTimeOffset.FromUnixTimeMilliseconds((long)(ViewNow*1000));
+        internal List<ParisFlight> planes=>Replay?pastPlanes:livePlanes;
+        List<ParisFlight> livePlanes=new(),pastPlanes=new();
+        readonly ParisHistory.Channel oldCity=new(),oldRoad=new(),oldCycle=new();
+        long oldSky;
+        int lastSeek;
+        internal bool HasSky=>oldSky>0;
+        internal bool HasEvents=>oldCity.stamp+oldRoad.stamp+oldCycle.stamp>0;
+        void Playback(){
+            if(history==null)return;
+            if(lastSeek!=history.seek){dirty=true;lastSeek=history.seek;}
+            dirty|=oldCity.Load(history,"city",place.Expiry);
+            dirty|=oldRoad.Load(history,"road",900);
+            dirty|=oldCycle.Load(history,"cycle",7200);
+            long stamp=history.Find("air",100);
+            if(stamp!=oldSky){
+                oldSky=stamp;pastPlanes.Clear();
+                if(stamp>0)try{
+                    pastPlanes=ParisData.Flights(history.Read("air",stamp),stamp,out _,place);
+                    pastPlanes.Sort((a,b)=>ParisGeo.Km(a.position).CompareTo(ParisGeo.Km(b.position)));
+                }catch(Exception){history.failed=true;}
+            }
+            for(int j=pastPlanes.Count-1;j>=0;j--)if(ViewNow-pastPlanes[j].timestamp>100)pastPlanes.RemoveAt(j);
+        }
         internal DateTimeOffset end,bulletin;
         internal int revision,measured,available;
         internal double now,airStamp;
         internal DateTimeOffset local;
-        List<ParisIncident> cityRows=new(),nationalRows=new();
+        List<ParisIncident> cityRows=new(),nationalRows=new(),cycleRows=new();
         Dictionary<int,ParisReading> readings=new();
         DateTimeOffset? requestEnd;
         DateTimeOffset validUntil;
@@ -114,46 +156,60 @@ namespace Haven
         double nextCheck;
         const string Credits="LiveParis.AirCredits";
         const string BudgetDay="LiveParis.AirDay";
-        internal ParisFeeds(List<ParisArc> arcs,DateTime monday){
+        internal ParisFeeds(List<ParisArc> arcs,DateTime monday,LiveLocation cityMap=null){
+            place=cityMap??LiveLocation.Cities[0];
+            city=new ParisFeed(place.Provider);
             this.arcs=arcs;this.monday=monday;
             // Publish the archive on its own before the first network tick.
             var utc=DateTimeOffset.UtcNow;
-            now=Epoch(utc);local=ParisGeo.Local(utc);
+            now=Epoch(utc);local=place.Local(utc);
             Publish(utc,ParisGeo.LastWeekEnd(utc));
         }
         static double Epoch(DateTimeOffset t)=>t.ToUnixTimeMilliseconds()*.001;
         internal void Tick(bool foreground){
             var utc=DateTimeOffset.UtcNow;
             now=Epoch(utc);
-            local=ParisGeo.Local(utc);
-            var wanted=ParisGeo.LastWeekEnd(utc);
+            history?.Advance(now,Time.unscaledDeltaTime);
+            utc=ViewUtc;
+            local=place.Local(utc);
+            Playback();
+            var wanted=place.Paris?ParisGeo.LastWeekEnd(utc):DateTimeOffset.FromUnixTimeSeconds(utc.ToUnixTimeSeconds()/3600*3600);
+            cycleWorks.Poll(now);
+            if(place.Paris&&foreground&&cycleWorks.Due(now))cycleWorks.Begin(ParisData.CycleURL,now,1800,raw=>{
+                var sample=ParisData.CycleWorks(raw);
+                var record=ParisHistory.Pack(sample);
+                return ()=>{history?.Record("cycle",now,record);cycleRows=sample;dirty=true;};
+            });
             counts.Poll(now);city.Poll(now);national.Poll(now);air.Poll(now);
             if(requestEnd!=wanted){
-                requestEnd=wanted;counts.next=0;dirty=true;
+                requestEnd=wanted;counts.next=Replay?now+.5:0;dirty=true;
             }
-            if(wanted is DateTimeOffset countEnd&&counts.Due(now)&&end!=countEnd){
+            if(place.Paris&&wanted is DateTimeOffset countEnd&&counts.Due(now)&&end!=countEnd){
                 counts.Begin(ParisData.CountURL(countEnd),now,900,raw=>{
                     var sample=ParisData.Traffic(raw,countEnd);
                     return ()=>{end=countEnd;readings=sample;dirty=true;};
                 });
             }
-            if(city.Due(now))city.Begin(ParisData.CityURL,now,300,raw=>{
-                var sample=ParisData.City(raw);
-                return ()=>{cityRows=sample;dirty=true;};
+            if(city.Due(now)&&(place.Paris||place.EventsUrl!=null))city.Begin(place.Paris?ParisData.CityURL:place.EventsUrl,now,place.Interval,raw=>{
+                var sample=place.Paris?ParisData.City(raw):place.Events(raw,DateTimeOffset.UtcNow);
+                var record=ParisHistory.Pack(sample);
+                return ()=>{history?.Record("city",now,record);cityRows=sample;dirty=true;};
             });
-            if(national.Due(now))national.Begin(ParisData.RoadURL,now,180,raw=>{
+            if(place.Paris&&national.Due(now))national.Begin(ParisData.RoadURL,now,180,raw=>{
                 var sample=ParisData.Roads(raw,DateTimeOffset.UtcNow,out var stamp);
-                return ()=>{nationalRows=sample;bulletin=stamp;dirty=true;};
+                var record=ParisHistory.Pack(sample);
+                return ()=>{history?.Record("road",now,record);nationalRows=sample;bulletin=stamp;dirty=true;};
             });
             if(air.Due(now)&&foreground)PollSky();
-            for(int i=planes.Count-1;i>=0;i--)
-                if(now-planes[i].timestamp>100)planes.RemoveAt(i);
+            for(int i=livePlanes.Count-1;i>=0;i--)
+                if(now-livePlanes[i].timestamp>100)livePlanes.RemoveAt(i);
             if(now>=nextCheck){
                 nextCheck=now+5;
-                if(now-city.last>1200&&cityRows.Count>0){cityRows.Clear();dirty=true;}
+                if(now-cycleWorks.last>7200&&cycleRows.Count>0){cycleRows.Clear();dirty=true;}
+                if(now-city.last>place.Expiry&&cityRows.Count>0){cityRows.Clear();dirty=true;}
                 if(now-national.last>900&&nationalRows.Count>0){nationalRows.Clear();dirty=true;}
-                if(utc>=validUntil)dirty=true;
             }
+            if(utc>=validUntil)dirty=true;
             if(dirty)Publish(utc,wanted);
         }
 
@@ -165,15 +221,16 @@ namespace Haven
             if(used>=480){air.issue="Daily limit";air.next=(day+1)*86400.0;return;}
             PlayerPrefs.SetInt(BudgetDay,day);PlayerPrefs.SetInt(Credits,used+1);
             int period=used<360?20:Max(30,CeilToInt((float)(((day+1)*86400.0-now)/(480-used))));
-            air.Begin(ParisData.AirURL,now,period,raw=>{
-                var sample=ParisData.Flights(raw,Epoch(DateTimeOffset.UtcNow),out var stamp);
-                return ()=>AcceptFlights(sample,stamp);
+            air.Begin(place.Air,now,period,raw=>{
+                var sample=ParisData.Flights(raw,Epoch(DateTimeOffset.UtcNow),out var stamp,place);
+                var record=ParisHistory.Pack(raw);
+                return ()=>{if(stamp>=airStamp)history?.Record("air",now,record);AcceptFlights(sample,stamp);};
             });
         }
         internal void AcceptFlights(List<ParisFlight> sample,double stamp){
             if(stamp<airStamp)return;
             var old=new Dictionary<string,ParisFlight>();
-            foreach(var p in planes)old[p.key]=p;
+            foreach(var p in livePlanes)old[p.key]=p;
             for(int i=0;i<sample.Count;i++){
                 var p=sample[i];
                 if(!old.TryGetValue(p.key,out var prev))continue;
@@ -191,9 +248,14 @@ namespace Haven
             }
             airStamp=stamp;
             sample.Sort((a,b)=>ParisGeo.Km(a.position).CompareTo(ParisGeo.Km(b.position)));
-            planes=sample;
+            livePlanes=sample;
         }
-        internal Vector3 Locate(ParisFlight p,out float bearing)=>p.At(now,out bearing);
+        internal Vector3 Locate(ParisFlight p,out float bearing)=>p.At(ViewNow,out bearing);
+        internal void ReplaceArchive(List<ParisArc> updated,DateTime first){
+            monday=first;arcs.Clear();arcs.AddRange(updated);
+            var utc=ViewUtc;
+            Publish(utc,ParisGeo.LastWeekEnd(utc));
+        }
         void Publish(DateTimeOffset utc,DateTimeOffset? wanted){
             dirty=false;revision++;
             reports.Clear();
@@ -206,7 +268,8 @@ namespace Haven
                     reports.Add(r);
                 }
             }
-            Include(cityRows);Include(nationalRows);
+            if(Replay){Include(oldCity.rows);Include(oldRoad.rows);Include(oldCycle.rows);}
+            else{Include(cityRows);Include(nationalRows);Include(cycleRows);}
             reports.Sort((a,b)=>a.Rank!=b.Rank?a.Rank.CompareTo(b.Rank):b.from.CompareTo(a.from));
             int h=ParisGeo.Hour(local);
             measured=available=0;
@@ -237,6 +300,6 @@ namespace Haven
             }
             return false;
         }
-        public void Dispose(){city.Dispose();national.Dispose();air.Dispose();counts.Dispose();}
+        public void Dispose(){cycleWorks.Dispose();city.Dispose();national.Dispose();air.Dispose();counts.Dispose();}
     }
 }

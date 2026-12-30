@@ -96,7 +96,7 @@ namespace Haven
             }
             string warning=LaneLayout.Error(draftLanes)??LaneLayout.WidthError(draftLanes,draftWidth);
             var plan=Choice();
-            Txt(R(x,y+464,346,29),warning??$"{LaneLayout.Flow(draftLanes)}% flow    ·    ${Catalog.Price(plan)} / tile    ·    ${Catalog.FullUpkeep(plan)} / mo",14,warning==null?Mint:Rose,true,1);
+            Txt(R(x,y+464,346,29),warning??$"{LaneLayout.Flow(draftLanes)}% flow    ·    ${Catalog.Price(plan)} / 16 m    ·    ${Catalog.FullUpkeep(plan)} / mo",14,warning==null?Mint:Rose,true,1);
         }
         static readonly string[] StreetItems={"Auto","Trees","Parking","Benches","Lamps","Planters","Bike racks","Bins"};
         void StreetPalette(){
@@ -167,12 +167,13 @@ namespace Haven
                     if(median)Band(-mid,mid,"●",0x49744c,0,"Remove median");
                 }
             }
-            Txt(R(x,y+50,346,22),$"{Size} m wide   ·   {Catalog.RoadSpeed(d)} km/h   ·   ${Catalog.RoadCost(d)} / tile   ·   ${Catalog.FullUpkeep(Choice())} / mo",13,Pearl,true,1);
+            Txt(R(x,y+50,346,22),$"{Size} m wide   ·   {Catalog.RoadSpeed(d)} km/h   ·   ${Catalog.RoadCost(d)} / 16 m   ·   ${Catalog.FullUpkeep(Choice())} / mo",13,Pearl,true,1);
         }
 
         void PreviewLanePlan(){
             var road=Choice();
-            if(tool==CurveTool){
+            if(tool==CurveTool||diagonal){
+                int firstPoint=StrokeStart,bend=StrokeHandle;
                 if(bend<0||firstPoint<0||brush.Count<2)return;
                 road.curveA=firstPoint;road.curveC=bend;road.curveB=hover;road.curveTo=1;
                 // This is the full stroke, including both tangents. Use a
@@ -194,19 +195,59 @@ namespace Haven
             internal int count,metres,upkeep,bridges,lost,gained,drives,stops;
         }
         StreetQuote streetQuote;
+        readonly System.Collections.Generic.Dictionary<int,(int start,int length)> roadLengths=new();
+        void SetRoadLength(ref Tile t,int id){
+            if(roadLengths.TryGetValue(id,out var station)){
+                t.roadStartCm=station.start;t.roadCm=station.length;
+            }
+        }
+        void MeasureRoadOrder(){
+            roadLengths.Clear();
+            if(problem!=null||brush.Count==0||(tool!=1&&tool!=CurveTool)||SamplingRoad||PlacingItem)return;
+            if(!resurface){
+                bool arc=tool==CurveTool||diagonal;
+                var route=arc?brush:roadStroke;
+                if(arc&&!Curves.CurveForSurvey(brush,StrokeStart,StrokeHandle,hover)){
+                    problem="Check the street alignment";return;
+                }
+                int station=0;long total=0;
+                var spec=Choice();
+                for(int j=0;j<route.Count;j++){
+                    int id=route[j];if(tiles[id].kind!=Kind.Empty)continue;
+                    int cm=Size*100;
+                    if(arc){
+                        var road=spec;Curves.SurveyInterval(ref road,j,StrokeStart,StrokeHandle,hover);
+                        float length=0;
+                        var p=Curves.Position(StrokeStart,StrokeHandle,hover,road.curveFrom);
+                        for(int n=1;n<=4;n++){
+                            var q=Curves.Position(StrokeStart,StrokeHandle,hover,Lerp(road.curveFrom,road.curveTo,n*.25f));
+                            length+=Vector3.Distance(p,q);p=q;
+                        }
+                        cm=Max(1,RoundToInt(length*100));
+                    }else if(route.Count>1&&(j==0||j==route.Count-1))cm/=2;
+                    roadLengths[id]=(station,cm);station+=cm;
+                    total+=(long)cm*Catalog.Price(spec)*(tiles[id].land==Land.Sea?5:1);
+                }
+                price=(int)((total+800)/1600);
+            }
+            if(price>wallet.Money)problem="Insufficient funds";
+        }
         void SurveyStreet(){
             streetQuote=default;
             if((tool!=1&&tool!=CurveTool)||hover<0||brush.Count==0)return;
-            bool curve=tool==CurveTool;
+            bool curve=tool==CurveTool||diagonal;
+            int firstPoint=StrokeStart,bend=StrokeHandle;
             var choice=Choice();
+            int cm=0;
             foreach(int id in brush){
                 ref var old=ref tiles[id];
                 if(curve&&old.kind!=Kind.Empty)continue;
                 var road=resurface&&upgrades.TryGetValue(id,out var planned)?planned:choice;
+                if(!resurface)SetRoadLength(ref road,id);
+                cm+=road.roadCm>0?road.roadCm:Size*100;
                 streetQuote.count++;
                 streetQuote.upkeep+=Catalog.FullUpkeep(road);
                 if(old.land==Land.Sea)streetQuote.bridges++;
-                if(!curve)streetQuote.metres+=Curves.Curved(old)?Curves.Length(old):Size;
                 if(Streets.Driveways(tiles,id%N,id/N)!=0)streetQuote.drives++;
                 if(old.busMask!=0||old.metroStop)streetQuote.stops++;
                 if(!resurface)continue;
@@ -216,7 +257,7 @@ namespace Haven
                 if(before&&!after){streetQuote.lost++;if(problem==null)preview[id]=Gold;}
                 if(!before&&after)streetQuote.gained++;
             }
-            if(curve&&firstPoint>=0&&bend>=0)streetQuote.metres=Curves.SurveyLength(firstPoint,bend,hover);
+            streetQuote.metres=RoundToInt(cm*.01f);
         }
 
         void StreetEstimate(float x,float y){
@@ -237,8 +278,10 @@ namespace Haven
             Txt(R(x,y,195,24),$"{q.metres:N0} m   ·   {q.count} tiles",15,White,true);
             Txt(R(x+181,y,142,24),$"${price:N0}",16,Gold,true,2);
             Txt(R(x,y+25,325,21),$"Upkeep {q.upkeep:+#,0;-#,0;0} / mo    ·    ${wallet.Money-price:N0} left",13,Mint,true);
-            string detail=resurface?$"Curb bays +{q.gained} / −{q.lost}   ·   {q.stops} stop tiles":
+            string detail=diagonal?$"{(Atan2(hover%N-anchor%N,hover/N-anchor/N)*Rad2Deg+360)%360:0}°   ·   "+(tiles[hover].kind==Kind.Road?"Join street":"Grid endpoint"):resurface?$"Curb bays +{q.gained} / −{q.lost}   ·   {q.stops} stop tiles":
                 $"{q.bridges} bridge tiles   ·   {q.drives} driveway frontages";
+            if(hover==snapEnd&&snapSource>=0&&anchor>=0)
+                detail=$"Snap {Vector2Int.Distance(Coord(snapSource),Coord(snapEnd))*Size:0} m · {(Atan2(hover%N-anchor%N,hover/N-anchor/N)*Rad2Deg+360)%360:0}° · {q.drives} drives · Option off";
             Txt(R(x,y+47,326,21),detail,12,q.lost>0?Gold:Pearl);
         }
     }

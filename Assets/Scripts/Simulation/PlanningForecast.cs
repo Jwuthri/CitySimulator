@@ -43,6 +43,11 @@ namespace Haven
         internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front,out int openings,
             System.Collections.Generic.Dictionary<int,ZoneDemand> row){
             var access=plan.parcel.Active?sites[plan.parcel.street]:SiteAccess(box);
+            if(!plan.parcel.Active&&box.Area==1&&Tiles[box.Address].land==Land.Ridge&&
+                EarthField.For(Tiles).grades.ContainsKey(box.Address)){
+                int street=TerraceFront(box.Address);
+                if(street>=0)access=new Site{Front=street,Depth=1,Group=sites[street].Group};
+            }
             if(plan.kind==Kind.Homes&&!plan.parcel.Active&&!plan.mapped&&access.Depth!=1)
                 access=new Site{Front=-1};
             front=plan.parcel.Active?plan.parcel.street:access.Front;

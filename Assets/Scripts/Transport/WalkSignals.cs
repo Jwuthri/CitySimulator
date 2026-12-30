@@ -159,6 +159,8 @@ namespace Haven
             if(progress>.01f&&progress<meters[meters.Count-1]-.02f)pose.ResumeMinute=0;
             pose.Speed=dt>0?(progress-before)/dt:0;
             pose.Position=position;pose.Forward=heading;
+            if(pose.Activity==StreetActivity.FamilyWalk)
+                pose.FamilyOffset();
             if(pose.Bicycle&&pose.Speed>.5f){
                 float reach=Clamp(pose.Speed*.38f,.65f,2.5f);
                 RoadMotion.Sample(path,meters,Max(0,progress-reach),out _,out var behind);

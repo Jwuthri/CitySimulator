@@ -107,52 +107,87 @@ namespace Haven
             return false;
         }
 
-        const int Samples=10;
+        const int Samples=24;
         struct RequestInfo {
-            internal int node,id;
-            internal float eta;
-            internal bool priority,turn;
+            internal int node,id,arm;
+            internal float eta,age;
+            internal bool priority,turn,inside,committed;
+            internal float span;
+            internal Vector3 midpoint;
+            internal int samples;
             internal TrafficHold blocked;
         }
-        readonly RequestInfo[] requests=new RequestInfo[Transit.DrawCapacity+1];
-        readonly Vector3[] traces=new Vector3[(Transit.DrawCapacity+1)*Samples];
+        // A short block can have a clearing tail and a new approach at once.
+        const int Slots=2*(Transit.DrawCapacity+1);
+        readonly RequestInfo[] requests=new RequestInfo[Slots];
+        readonly Vector3[] traces=new Vector3[Slots*Samples];
         int requestCount;
 
-        internal void Request(RoadMotion m,List<Vector3> path,List<float> meters,JunctionNetwork network,float seconds){
+        internal void Request(RoadMotion m,List<Vector3> path,List<float> meters,JunctionNetwork network,float seconds,float rain=0){
             m.request=-1;
-            if(m.next>=m.stops.Count||requestCount>=requests.Length)return;
-            var stop=m.stops[m.next];var a=m.pose;
-            float room=stop.distance-m.progress-RoadMotion.Nose(a);
-            if(room>9||room<-.05f)return;
+            var a=m.pose;
+            float nose=RoadMotion.Nose(a);
+            int next=m.next;
+            // Request runs before Advance updates the stop cursor. Reserve
+            // the remaining swept path from the rear bumper, including on
+            // the first tick across the line and during a phase change.
+            while(next<m.stops.Count&&m.stops[next].distance<m.progress+nose-.05f)next++;
+            if(next>0&&requestCount<Slots){
+                var last=m.stops[next-1];
+                var prior=network.Arms[last.arm];
+                float rear=m.progress-nose,end=last.distance+Max(2*prior.stop,last.groupSpan);
+                if(rear<end){
+                    int slot=requestCount++;
+                    int count=Clamp(CeilToInt((end-rear)/2)+1,2,Samples);
+                    requests[slot]=new RequestInfo{inside=true,node=prior.Controller,arm=last.arm,id=Identity(a),samples=count,
+                        span=last.groupSpan,midpoint=last.groupSpan>0?RoadMotion.Point(path,meters,last.distance+last.groupSpan*.5f,out _):default};
+                    for(int j=0;j<count;j++)
+                        traces[slot*Samples+j]=RoadMotion.Point(path,meters,Lerp(rear,end,j/(count-1f)),out _);
+                }
+            }
+            if(next>=m.stops.Count||requestCount>=Slots)return;
+            var stop=m.stops[next];
+            float room=stop.distance-m.progress-nose;
+            if(room>9)return;
             var arm=network.Arms[stop.arm];
             if(CoachTurning(arm.id))return;
-            if(arm.sign==RoadSign.Lights && arm.Movement(seconds,stop.left)!=Lamp.Green)return;
+            // Amber changes braking eligibility, never right of way. Keep
+            // drivers who cannot stop in the same snapshot as their opponents.
+            if(arm.sign==RoadSign.Lights && m.committed!=next){
+                var light=arm.Movement(seconds,stop.left);
+                if(light!=Lamp.Green && !(light==Lamp.Amber&&m.ClearAmber(room,rain)))return;
+            }
             if(arm.sign==RoadSign.Stop && (room>.2f||m.wait<1.2f))return;
             if(arm.sign!=RoadSign.Lights&&GiveWay(a,arm,arm.rules))return;
             int index=m.request=requestCount++;
-            var r=new RequestInfo{node=arm.Controller,id=Identity(a),priority=a.Urgent,
+            var r=new RequestInfo{node=arm.Controller,id=Identity(a),arm=stop.arm,priority=a.Urgent,
+                span=stop.groupSpan,midpoint=stop.groupSpan>0?RoadMotion.Point(path,meters,stop.distance+stop.groupSpan*.5f,out _):default,
+                committed=m.committed==next,age=room<.3f?m.wait:0,
                 eta=Max(0,room)/Max(1.4f,m.speed)-Min(2,m.wait*.1f)};
-            float reach=room+2*arm.stop+2*RoadMotion.Nose(a)+1.2f;
+            float reach=room+Max(2*arm.stop,stop.groupSpan)+2*nose+1.2f;
             var obstacle=Ahead(a,m.speed,path,meters,m.progress,reach);
-            if(obstacle.gap<reach&&obstacle.gap>=room-.05f&&(obstacle.speed<.8f||obstacle.pedestrian))
+            // Traffic behind the head of a queue cannot claim the junction.
+            if(!r.committed&&obstacle.gap<reach&&(obstacle.gap<room-.05f||obstacle.speed<.8f||obstacle.pedestrian))
                 r.blocked=obstacle.pedestrian?TrafficHold.Crossing:TrafficHold.Junction;
             int start=index*Samples;
-            for(int j=0;j<Samples;j++){
-                float at=stop.distance+(reach-room-RoadMotion.Nose(a))*j/(Samples-1);
+            float span=reach-room-nose;
+            r.samples=Clamp(CeilToInt(span/2)+1,2,Samples);
+            for(int j=0;j<r.samples;j++){
+                float at=stop.distance+span*j/(r.samples-1);
                 // Only the exit heading participates in turn priority.
-                if(j<Samples-1&&!RoadMotion.ReferenceSampling){
+                if(j<r.samples-1&&!RoadMotion.ReferenceSampling){
                     traces[start+j]=RoadMotion.Point(path,meters,at,out _);
                     continue;
                 }
                 RoadMotion.Sample(path,meters,at,out traces[start+j],out var heading);
-                if(j==Samples-1)r.turn=Vector3.Dot(heading,arm.approach)<.8f;
+                if(j==r.samples-1)r.turn=Vector3.Dot(heading,arm.approach)<.8f;
             }
             requests[index]=r;
         }
 
         bool Intersects(int a,int b){
-            for(int i=a*Samples;i<(a+1)*Samples;i++)
-            for(int j=b*Samples;j<(b+1)*Samples;j++)
+            for(int i=a*Samples;i<a*Samples+requests[a].samples;i++)
+            for(int j=b*Samples;j<b*Samples+requests[b].samples;j++)
                 if((traces[i]-traces[j]).sqrMagnitude<2.72f*2.72f)return true;
             return false;
         }
@@ -166,11 +201,22 @@ namespace Haven
             if(a.blocked!=TrafficHold.None){reason=a.blocked;return true;}
             for(int i=0;i<requestCount;i++){
                 ref readonly var b=ref requests[i];
-                if(i==slot||a.node!=b.node||b.blocked!=TrafficHold.None)continue;
+                if(a.node!=b.node||a.id==b.id||b.blocked!=TrafficHold.None)continue;
+                if(b.inside||b.committed){
+                    // Two paths from the same stop can split around an island
+                    // and merge again. Only a true follower can rely on spacing.
+                    if(a.arm==b.arm && (a.span==0&&b.span==0 ||
+                       Abs(a.span-b.span)<2 && (a.midpoint-b.midpoint).sqrMagnitude<4 &&
+                       (traces[slot*Samples+a.samples-1]-traces[i*Samples+b.samples-1]).sqrMagnitude<25))continue;
+                    if(!Intersects(slot,i))continue;
+                    reason=TrafficHold.Junction;
+                    return true;
+                }
                 // No waiting for somebody a full crossing time away. Ties
                 // break by service, straight ahead, then stable actor ID.
                 if(b.eta>a.eta+2.2f)continue;
                 if(a.priority!=b.priority){if(a.priority)continue;}
+                else if(Max(a.age,b.age)>=12&&a.age!=b.age){if(a.age>b.age)continue;}
                 else if(a.turn!=b.turn){if(!a.turn)continue;}
                 else if(a.eta<b.eta||a.eta==b.eta&&a.id<b.id)continue;
                 if(!Intersects(slot,i))continue;

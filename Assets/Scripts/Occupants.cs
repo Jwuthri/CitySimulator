@@ -143,6 +143,7 @@ namespace Haven
                 if(v.Finish>now)busy++;
                 if(v.Bed>0 && v.Leave>now)beds++;
             }
+            ResponseHistory(chart.Id);
             int staff=sim.Report(selected).Crew.OnDuty(now);
             Card(R(x,y,351,580));
             Icon((int)Kind.Clinic,x+32,y+32,22,Rose);

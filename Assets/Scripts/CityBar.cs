@@ -343,7 +343,7 @@ namespace Haven
             Metric(0,popText,moodText,barState.mood<50?Rose:Pearl);
             var badge=MetricKey(0);
             for(int i=0;i<5;i++)Icon(52,badge.center.x+(i-2)*12,y+7,11,i<wallet.Stars?Gold:Muted);
-            Metric(1,city,timeText,Pearl);
+            Metric(1,city==UnionCityName?"SF - Google Earth":city,timeText,Pearl);
             Metric(2,fundText,netText,s.Net>=0?Mint:Rose);
             if(Action(MetricKey(0),"City scores   [C]     ·     Star goals   [G]"))Open(Panel.Census);
             if(Action(MetricKey(1),MetricKey(1).Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
@@ -374,13 +374,13 @@ namespace Haven
             if(dockMenu==MoreMenu)return;
             if(dockMenu>=0)ToolDrawer(dockMenu);
             else if(demandPinned)DemandDrawer(15,y-482+DrawerShift,true);
-            else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9);
+            else if(layer!=Layer.Natural&&tool==0&&housingLayer==0&&detail<0)LayerLegend(y-9-(StreetInspector?68:0));
             else if(!reviewingRow&&tool!=0&&panel==Panel.None&&!ShowingFigures&&!showCodes){
                 string msg=districtBrush&&Grid.Zoned((Kind)tool)?"Drag to paint district rules  ·  Undo reverses a stroke":pathMode?PathHint:sculpt?earthTool>=EarthTool.Pour?"Paint land or a road   ·   Unpause to run water":"Drag over open land   ·   Right-click cancels":tracingPark?"Trace a park   ·   Enter to close":GroundBrush?"Drag to plant  ·  Undo restores a stroke":tool==12?(placeDepot?"Place a bus depot beside a road":"Place public parking"):tool==CurveTool?CurveHint:tool==1?RoadHint:
                     FreeLot?"Street edge first  ·  Right-click undoes a corner":RowLots?(followRoad?"Drag along a road  ·  8 sites max  ·  Shift to measure":AutoSize?"Drag to divide a row":"Drag to repeat the same lot"):
                     Painting?"Drag a block to divide it into parcels":brushNext?"Choose a site to paint before buying":SingleLot&&AutoSize?"Click to fit a parcel  ·  Drag for exact size":SingleLot?"Click to place  ·  Drag to resize":Hints[tool];
                 float w=Min(510,8*msg.Length+32);
-                var hint=R(Min(W/2-w/2,UsesShelf?ShelfX-12-w:W-w-12),y-46,w,33);Fill(hint,DeepHarbor,16);Txt(hint,msg,13,White,true,1);
+                var hint=R(Min(W/2-w/2,UsesShelf?ShelfX-12-w:W-w-12),y-46-(RoadPreview?66:0),w,33);Fill(hint,DeepHarbor,16);Txt(hint,msg,13,White,true,1);
             }
         }
         void GridUsage(float x,float y,Layer type,int used,int capacity){

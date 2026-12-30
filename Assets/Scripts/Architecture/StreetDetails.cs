@@ -38,6 +38,18 @@ namespace Haven
             }else Panel(o,face,u,sill-.041f,outer,w+.24f,.09f,Stone);
             Panel(o,face,u,mid,r+.075f,.075f,h,Ivory);
             Panel(o,face,u,top-.42f,r+.078f,w,.057f,White);
+            // Keep a consistent joinery pattern across a whole frontage.
+            int framing=Pick(6103,6);
+            if(sill>3&&w>1.1f&&h>1.3f){
+                if(framing==1||framing==3)
+                    Panel(o,face,u,mid-.26f,r+.081f,w,.051f,framing==1?Lead:Ivory);
+                if(framing==2)
+                    Trim(o,face,u,top+.16f,r+.166f,w+.23f,.09f,.34f,Lead);
+                if(framing==4&&Pick(4191+tag,3)==0){
+                    Trim(o,face,u,sill+.04f,r+.211f,w*.76f,.21f,.26f,C(0x95563c));
+                    Trim(o,face,u,sill+.19f,r+.22f,w*.79f,.14f,.285f,Hedge);
+                }
+            }
             int blind=Pick(621+tag,6);
             if(blind<3)
             {

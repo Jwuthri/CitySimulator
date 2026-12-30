@@ -8,6 +8,7 @@ Properties {
     _Height ("Height", Float)=1
     _HalfTrack ("Front axle half width", Float)=0.8
     _KitLayer ("Fleet atlas", Float)=0
+    _BodyLayer ("Body pigment", Float)=0
     _Delivery ("Delivery paint", Float)=0
     _Stride ("Step, lift phase, moving, stride length", Vector)=(0,0,0,0)
     _Bones ("Joint palette",2D)="black"{}
@@ -37,9 +38,12 @@ SubShader {
     }
     #endif
     float4 _Stride;
+    float4 _DoorPivot, _Garment;
     float _Height, _Kind, _Studio, _Delivery, _KitLayer, _HalfTrack;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
     UNITY_DECLARE_TEX2DARRAY(_KitDetails);
+    UNITY_DECLARE_TEX2DARRAY(_BodyMasks);
+    float _BodyLayer;
     half _HasKitDetails;
 
     #if defined(HAVEN_RIG) || defined(HAVEN_CAR)
@@ -55,19 +59,98 @@ SubShader {
                         tex2Dlod(_Bones,float4(u+1./64,frame,0,0)),
                         tex2Dlod(_Bones,float4(u+2./64,frame,0,0)));
     }
+    // Joint indices follow ResidentRig. Rotate forearm about the elbow,
+    // then transport that point with the upper arm about the shoulder.
+    float2 sleeve(float b){
+        float k=b>=13?b-8:b;
+        return float2(k>=6 && k<=8 ? 1:0,k>=7 && k<=8 ? 1:0);
+    }
+    void armPitch(inout appdata_full v,float2 pivot,float angle){
+        float s,c; sincos(angle,s,c);
+        float2x2 r=float2x2(c,s,-s,c);
+        v.vertex.yz=mul(r,v.vertex.yz-pivot)+pivot;
+        v.normal.yz=mul(r,v.normal.yz);
+        v.tangent.yz=mul(r,v.tangent.yz);
+    }
     // Both the color and shadow passes use the same bone transforms.
     float2 pose(inout appdata_full v){
         #ifdef UNITY_PROCEDURAL_INSTANCING_ENABLED
         float4 state=actorStride;
         #else
         float4 state=UNITY_ACCESS_INSTANCED_PROP(StreetMotion,_ActorMotion);
-        if(_Stride.z>0)state=_Stride;
+        if(_Stride.z>0||_Stride.w!=0)state=_Stride;
         #endif
         float4 part=v.texcoord1;
         #ifdef HAVEN_RIG
+        // The integral channel identifies a pose. Transit packs a stable
+        // resident palette in the fractional part for both batching paths.
+        float mode=round(state.w);
+        float identity=round((state.w-mode)*16384);
+        float code=max(0,identity-1);
+        float dye=identity==0?0:fmod(code,16)+1;
+        float headwear=fmod(floor(code/16),8);
+        float build=fmod(floor(code/128),4)-1.5;
+        // Keep the source texture and bind rig. Fitted pieces have
+        // their own finish code and follow the head in every animation.
+        UNITY_BRANCH if(part.w>0){
+            float piece=floor(part.w*.1+.01);
+            bool active=(piece==1&&(headwear==1||headwear==6))||
+                (piece==2&&headwear==2)||(piece==3&&(headwear==3||headwear==6))||
+                (piece==4&&headwear==4);
+            if(_Garment.w==7 && piece!=3)active=false;
+            if(!active)v.vertex.xyz=float3(0,.92*_Height,0);
+            else if(piece==3){
+                v.vertex.x*=.89;
+                v.vertex.y+=_Garment.w==6?.022:.011;
+            }else if(piece<3)v.vertex.y=.955*_Height+(v.vertex.y-.955*_Height)*.83;
+        }
+        state.w=mode;
+        float joint=part.x>=13?part.x-8:part.x;
+        float torso=v.vertex.y/max(_Height,1);
+        bool arm=joint>=5&&joint<=8;
+        float hem=arm?_Garment.y:_Garment.x;
+        float cloth=smoothstep(hem-.009,hem+.012,torso)*(1-smoothstep(.81,.853,torso));
+        if(arm&&joint==8)cloth=0;
+        if(!arm&&torso<hem)
+            cloth=-smoothstep(_Garment.z,_Garment.z+.025,torso)*(1-smoothstep(hem-.024,hem,torso));
+        if(identity>0){
+            // Slight independent changes to waist, shoulder span and stature.
+            // Leave feet fixed and preserve the grips of riders.
+            float width=smoothstep(.28,.55,torso)*(1-smoothstep(.76,.87,torso));
+            v.vertex.x*=1+width*build*.054;
+            v.vertex.z*=1+width*build*.065;
+        }
+        v.texcoord1.w=part.w;
+        v.texcoord1.y=identity>0?floor(code/512):0;
+        UNITY_BRANCH if(state.w==-4){
+            // Stagger both feet on the narrow deck. Hold the bars with the
+            // same two-arm solver as the other upright gestures.
+            float plant=1-smoothstep(.14,.50,torso);
+            v.vertex.z+=sign(v.vertex.x)*.129*plant;
+            v.vertex.x*=1-.68*plant;
+            state.w=-3;
+        }
+        UNITY_BRANCH if(state.w==-2 || state.w==-3 || state.w==-5){
+            float gesture=state.w==-2?state.z:state.y;
+            float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
+            float side=v.vertex.x<0?-1:1;
+            if(gesture<0&&side<0)gesture=0;
+            if(state.w==-2&&side>0)gesture=min(gesture,.68);
+            UNITY_BRANCH if(weights.x>0 && abs(gesture)>.001){
+                float h=max(1.,_Height);
+                float reach=saturate(abs(gesture));
+                float bite=saturate(gesture-1);
+                armPitch(v,h*float2(.626,-.011),weights.y*(1.13*reach+.37*bite));
+                armPitch(v,h*float2(.806,-.006),weights.x*(.43*reach+.62*bite));
+                // Bring the eating hand inward as the elbow rises.
+                v.vertex.x-=side*h*.105*bite*weights.y;
+            }
+        }
         // The rig's neutral mesh faces +Z. Fold the thigh forward and
         // keep the shins vertical, with the hips just above the bench.
-        UNITY_BRANCH if(state.w==-2){
+        UNITY_BRANCH if(state.w==-2 || state.w==-5){
+            bool carSeat=state.w==-5;
+            float3 start=v.vertex.xyz;
             float height=max(_Height,1.0);
             float knee=.267*height,hip=.506*height;
             float y=v.vertex.y;
@@ -76,8 +159,21 @@ SubShader {
             float leg=1-smoothstep(knee-.04*height,knee+.025*height,y);
             float fold=1-body-leg;
             float z=v.vertex.z;
+            float lean=(carSeat?.24:state.y)*body;
+            float yaw=(carSeat?0:state.x)*smoothstep(.66,.91,y/height);
+            float2x2 seatedTurn=float2x2(1-.5*yaw*yaw,yaw,-yaw,1-.5*yaw*yaw);
+            v.vertex.xz=mul(seatedTurn,v.vertex.xz);
+            v.normal.xz=mul(seatedTurn,v.normal.xz);
+            v.tangent.xz=mul(seatedTurn,v.tangent.xz);
+            z=v.vertex.z+lean*(y-hip);
+            y-=lean*v.vertex.z;
             v.vertex.y=leg*(y+.46-knee)+fold*(.472-.62*z)+body*(y+.48-hip);
             v.vertex.z=z*(1-.65*fold)+(1-thigh)*(hip-knee);
+            if(carSeat){
+                v.vertex.y-=.092*body;
+                start.z+=state.z*max(0,start.y-hip);
+                v.vertex.xyz=lerp(start,v.vertex.xyz,state.x);
+            }
         }
         else if(state.w==-3){
             float h=v.vertex.y/max(_Height,1.0);
@@ -86,17 +182,58 @@ SubShader {
             v.vertex.xz=mul(twist,v.vertex.xz);
             v.normal.xz=mul(twist,v.normal.xz);
             v.tangent.xz=mul(twist,v.tangent.xz);
-            v.vertex.x+=state.y*smoothstep(.06,.58,h);
+            float sway=state.x*.105;
+            float hips=smoothstep(.045,.52,h);
+            v.vertex.x+=sway*hips;
+            v.vertex.y-=abs(sway)*.51*hips;
+            v.vertex.z+=abs(sway)*.72*sin(saturate(h/.52)*3.14159);
+            float bow=state.z*smoothstep(.46,.82,h);
+            v.vertex.z+=bow*max(0,v.vertex.y-.47*_Height);
+            v.vertex.y-=bow*v.vertex.z;
         }
         else if(state.z>0){
+            UNITY_BRANCH if(state.w==1){
+                // Flex the elbow in bind space before transporting the arm
+                // with its normal gait, preserving the shoulder pivot.
+                float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
+                if(weights.y>.001)armPitch(v,_Height*float2(.626,-.011),1.13*weights.y);
+            }
             float3x4 skin=jointRows(part.x,state.x);
             UNITY_BRANCH if(part.z>0)skin=lerp(skin,jointRows(part.y,state.x),part.z);
+            UNITY_BRANCH if(state.w==2){
+                // Hold the pushchair while hips, legs and spine keep walking.
+                float2 w=lerp(sleeve(part.x),sleeve(part.y),part.z);
+                if(w.x>.001){
+                    armPitch(v,_Height*float2(.626,-.011),.88*w.y);
+                    armPitch(v,_Height*float2(.806,-.006),.34*w.x);
+                    skin=lerp(skin,float3x4(1,0,0,0,0,1,0,0,0,0,1,0),w.x);
+                }
+            }
             v.vertex.xyz=mul(skin,v.vertex);
+            if(state.w==1){
+                v.vertex.z+=.14*max(0,v.vertex.y-.48*_Height);
+                v.vertex.y+=.066*abs(sin(state.x*9.42478));
+            }
             v.normal=normalize(mul((float3x3)skin,v.normal));
             v.tangent.xyz=normalize(mul((float3x3)skin,v.tangent.xyz));
         }
+        if(identity>0&&state.w!=-2&&state.w!=-5&&state.x<.667)
+            v.vertex.y*=1+(floor(code/1024)-1.5)*.022;
+        return float2(dye,cloth);
         #else
         // Parked placements carry bounding extents in this stream (w=0).
+        // y = +/-4 is reserved for door surfaces, including the glass
+        // and interior. The signed angle is computed once per instance.
+        if(state.w==4 && part.y==8){
+            v.vertex.y=min(_DoorPivot.w,v.vertex.y+state.x*(_DoorPivot.w-_DoorPivot.z));
+        }
+        UNITY_BRANCH if(state.w>=2 && state.w<=3 && part.y==(state.w==2?4:-4)){
+            float2 anchor=float2(sign(part.y)*_DoorPivot.x,_DoorPivot.y);
+            float2x2 hinge=float2x2(state.x,-state.y,state.y,state.x);
+            v.vertex.xz=anchor+mul(hinge,v.vertex.xz-anchor);
+            v.normal.xz=mul(hinge,v.normal.xz);
+            v.tangent.xz=mul(hinge,v.tangent.xz);
+        }
         if(state.w<0){
             if(part.x>0){
                 float2x2 spin=float2x2(state.x,-state.y,state.y,state.x);
@@ -116,6 +253,7 @@ SubShader {
             }
             return float2(1,state.z);
         }
+        if(_KitLayer>.5)return float2(0,state.z);
         #endif
         return 0;
     }
@@ -154,12 +292,15 @@ SubShader {
             float height:TEXCOORD5;
             nointerpolation half lot:TEXCOORD6;
             half4 proxy:TEXCOORD7;
+            #ifdef HAVEN_CAR
+            nointerpolation half pigment:TEXCOORD8;
+            #endif
         };
         v2f vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
             float2 motion=pose(v);
             v2f o;
-            o.pos=UnityObjectToClipPos(v.vertex);
+            o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             o.uv=v.texcoord.xy;
             o.height=v.vertex.y;
@@ -174,7 +315,10 @@ SubShader {
             }
             #endif
             #elif defined(HAVEN_CAR)
-            o.proxy=half4(v.texcoord1.zw,min(0,v.texcoord1.x),motion.x+motion.y);
+            o.pigment=_BodyLayer>.5?floor(motion.y*.5):0;
+            o.proxy=half4(v.texcoord1.zw,min(0,v.texcoord1.x),motion.x+motion.y-2*floor(motion.y*.5));
+            #elif defined(HAVEN_RIG)
+            o.proxy=half4(motion,v.texcoord1.w,v.texcoord1.y);
             #else
             o.proxy=v.color;
             #endif
@@ -201,6 +345,34 @@ SubShader {
             }
             #else
             half3 base=tex2D(_BaseMap,i.uv).rgb;
+            #ifdef HAVEN_RIG
+            if(i.proxy.x>0){
+                half seed=i.proxy.x-1;
+                half luminance=dot(base,half3(.2126,.7152,.0722));
+                // Separate jacket and trouser palettes, preserving source
+                // patterns, cuffs, highlights and exposed skin.
+                half t=frac(seed*.3125h);
+                half3 tint=lerp(half3(.22,.42,.71),half3(.83,.29,.18),saturate(t*4));
+                tint=lerp(tint,half3(.18,.53,.36),saturate(t*4-1));
+                tint=lerp(tint,half3(.83,.63,.29),saturate(t*4-2));
+                tint=lerp(tint,half3(.55,.30,.64),saturate(t*4-3));
+                half3 trousers=lerp(half3(.20,.31,.47),half3(.56,.41,.29),i.proxy.w/7);
+                half3 pigment=i.proxy.y<0?trousers:tint;
+                half lightness=luminance*(seed<5?.95h:seed<10?1.47h:2.03h);
+                half skin=smoothstep(.013h,.048h,base.r-base.g)*smoothstep(.002h,.028h,base.g-base.b);
+                half fabric=abs(i.proxy.y)*smoothstep(.002,.038,luminance);
+                // Keep collar, exposed forearms, hair and white shirt inserts.
+                fabric*=1-skin*(_Garment.w==7?.27h:1.h);
+                if(_Garment.w==0||_Garment.w==3)fabric*=1-smoothstep(.36,.68,luminance);
+                base=lerp(base,pigment*lightness,fabric*(i.proxy.y<0?.43h:.66h));
+                if(i.proxy.z>0){
+                    half finish=fmod(i.proxy.z,10);
+                    base=finish<1.5?tint*.56:finish<2.5?tint*.27:
+                        finish<3.5?half3(.029,.025,.021):finish<4.5?half3(.049,.089,.105):
+                        lerp(half3(.047,.026,.019),half3(.23,.104,.052),t);
+                }
+            }
+            #endif
             #ifdef HAVEN_CAR
             // A fixed livery per delivery model, consistent on both meshes.
             // Keep lights, tyres and dark glazing clear.
@@ -219,6 +391,15 @@ SubShader {
             UNITY_BRANCH if(_KitLayer>.5){
                 half4 kit=UNITY_SAMPLE_TEX2DARRAY(_CityKits,float3(i.uv,_KitLayer-1));
                 base=kit.rgb;
+                UNITY_BRANCH if(i.pigment>.5){
+                    half4 panel=UNITY_SAMPLE_TEX2DARRAY(_BodyMasks,float3(i.uv,_BodyLayer-1));
+                    half3 enamel=i.pigment<1.5?half3(.79,.83,.86):
+                        i.pigment<2.5?half3(.045,.065,.096):
+                        i.pigment<3.5?half3(.39,.44,.48):
+                        i.pigment<4.5?half3(.026,.16,.195):
+                        i.pigment<5.5?half3(.47,.061,.044):half3(.66,.49,.29);
+                    base=lerp(base,panel.rgb*enamel,panel.a);
+                }
                 i.proxy.y*=saturate(kit.a*3);
                 packed=half4(.5,.5,.32,.17);
                 if(_HasKitDetails>.5){
@@ -226,6 +407,9 @@ SubShader {
                     packed=half4(detail.ra,1-detail.g,detail.b);
                 }
             }
+            #endif
+            #ifdef HAVEN_RIG
+            if(i.proxy.z>0)packed=half4(.5,.5,i.proxy.z==34?.21:.74,0);
             #endif
             half2 xy=(packed.rg*2-1)*.82h;
             half3 n=normalize(i.n*sqrt(saturate(1-dot(xy,xy)))+i.t.xyz*xy.x+cross(i.n,i.t.xyz)*i.t.w*xy.y);
@@ -252,7 +436,12 @@ SubShader {
             const bool car=false,wall=true;
             #endif
             if(car){
-                shine=max(.36h,shine);
+                // A wet roof and bonnet have a smoother clear coat. Reuse
+                // the existing reflection and sun samples.
+                half water=_Studio>.5?0:_CityWeather.z*saturate(n.y+.13h)*(1-_Season.z);
+                rough=lerp(rough,.145h,.62h*water);
+                shine=max(.36h,1-rough);
+                color*=1-.085h*water;
                 // Preserve the pigment under the clear coat.
                 color*=.92h;
                 metal*=.58h;

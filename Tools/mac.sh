@@ -6,6 +6,17 @@ version="$(awk '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.tx
 editor="${UNITY_EDITOR:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/MacOS/Unity}"
 app="Build/Fusion-Master/Tidehaven.app"
 player="$app/Contents/MacOS/Tidehaven"
+# These commands share the Unity project, updater staging area and build logs.
+# shlock also detects a stale PID after a terminated build.
+case "${1:-build}" in
+    build|test|scale)
+        lock="$PWD/Build/.tidehaven-editor.lock"
+        if ! /usr/bin/shlock -p "$$" -f "$lock"; then
+            echo "Waiting for the active Tidehaven build or editor test..." >&2
+            until /usr/bin/shlock -p "$$" -f "$lock"; do sleep 2; done
+        fi
+        trap 'rm -f "$lock"' EXIT ;;
+esac
 run_editor() {
     local log="$PWD/Build/$1.log"
     if ! "$editor" -batchmode -quit -nographics -projectPath "$PWD" -executeMethod "$2" "${@:3}" -logFile "$log"; then
@@ -16,9 +27,14 @@ run_editor() {
 }
 build_player() {
     # Ship.Mac updates the same bundle in place. Only retire old exports after success.
+    ./Tools/Maps/build_updater.sh
     run_editor unity Ship.Mac
     grep -F 'Build Finished, Result: Success' Build/unity.log
     [[ -x "$player" ]]
+    # Install the local data helper before the final ad-hoc signature.
+    mkdir -p "$app/Contents/Helpers"
+    install -m 755 Build/inputs/ParisUpdater/bin/ParisData "$app/Contents/Helpers/ParisData"
+    codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$app"
     codesign --verify "$app"
     # Unity can update the contents without changing the bundle's modification time.
     touch "$app"
@@ -104,6 +120,13 @@ case "${1:-build}" in
         grep '^Atlas' Build/Fusion-Master/atlas.log
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|failed|unsupported' Build/Fusion-Master/atlas.log; then exit 1; fi
         grep -q 'Atlas finished' Build/Fusion-Master/atlas.log ;;
+    explore)
+        shift
+        log="$PWD/Build/Fusion-Master/explore.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -exploreQA "$@"
+        grep '^Explore ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Explore failed' "$log"; then exit 1; fi
+        grep -q '^Explore finished' "$log" ;;
     connections)
         shift
         log="$PWD/Build/Fusion-Master/connections.log"
@@ -118,6 +141,27 @@ case "${1:-build}" in
         grep '^Decisions ' "$log"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Decisions failed' "$log"; then exit 1; fi
         grep -q '^Decisions finished' "$log" ;;
+    annual)
+        shift
+        log="$PWD/Build/Fusion-Master/annual.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -annualQA "$@"
+        grep '^Review ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Review failed' "$log"; then exit 1; fi
+        grep -q '^Review finished 0 errors' "$log" ;;
+    waterfront)
+        shift
+        log="$PWD/Build/Fusion-Master/waterfront.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -waterfrontQA "$@"
+        grep '^Waterfront ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Waterfront failed' "$log"; then exit 1; fi
+        grep -q '^Waterfront finished 0 errors' "$log" ;;
+    renewal)
+        shift
+        log="$PWD/Build/Fusion-Master/renewal.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -renewalQA "$@"
+        grep '^Renewal ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Renewal failed' "$log"; then exit 1; fi
+        grep -q '^Renewal finished 0 errors' "$log" ;;
     survey)
         shift
         log="$PWD/Build/Fusion-Master/survey.log"
@@ -150,6 +194,12 @@ case "${1:-build}" in
         grep '^Planning ' "$log"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Planning failed' "$log"; then exit 1; fi
         grep -q '^Planning finished' "$log" ;;
+    housing)
+        log="$PWD/Build/ParisMoves/housing-player.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -housingQA "${@:2}"
+        grep '^Housing ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Housing failed|^Layout ' "$log" | grep -v 'Layout page'; then exit 1; fi
+        grep -q '^Housing finished' "$log" ;;
     metropolis)
         shift
         log="$PWD/Build/Fusion-Master/metropolis.log"
@@ -245,6 +295,6 @@ case "${1:-build}" in
         fi
         open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|works|survey|connections|decisions|garden|planning|metropolis|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|build|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

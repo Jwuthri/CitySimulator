@@ -16,6 +16,8 @@ namespace Haven
         public int age, distress; // days at this level and accumulated days of serious service failure
         public byte declineCause;
         public int declineSince;
+        public Viability condition;
+        [System.NonSerialized] internal bool protectedSite;
         [System.NonSerialized] internal SiteScore siteScore;
         public int value, traffic, pollution, mood; // 0..100
         public bool connected, power, water, health, education, park;
@@ -32,11 +34,14 @@ namespace Haven
         public ushort noTurns;
         [System.NonSerialized] internal int connections;
         public bool roundabout,adaptiveSignal;
+        public byte slip; // one plus branch direction, add four for an exit
         public byte protectedLeft,ringSize;
         public ushort priorControl;
         public ushort junction; // Two bits per approach, plus a switch retaining signs under lights.
         public byte corridor; // Full surveyed width in metres. Zero retains the original 16 m.
-        public int RoadWidth=>corridor==6||corridor==12||corridor==20?corridor:16;
+        // Zero length retains the historical per-cell tariff on old saves.
+        public int roadStartCm,roadCm;
+        public readonly int RoadWidth=>corridor==6||corridor==12||corridor==20?corridor:16;
         public ushort lanes; // Four editable strips in construction order, zero for preset roads.
         [System.NonSerialized] internal int garden;
         [System.NonSerialized] internal ushort gardenCost;
@@ -45,7 +50,7 @@ namespace Haven
         public uint furniture; // Four independent pavement bays on each side.
         // Each operator owns two lane taper bits and one planting exclusion.
         [System.NonSerialized] internal byte metroWorks;
-        internal int Median=>(metroWorks|metroWorks>>2)&3;
+        internal readonly int Median=>(metroWorks|metroWorks>>2)&3;
         [System.NonSerialized] internal byte homeWalk,walkEdges;
         public bool mapped; // OSM parcel and infrastructure
         public int design, income, build; // catalog choice, housing tier, remaining construction days
@@ -59,17 +64,21 @@ namespace Haven
         public LotRules rules;
         public DistrictPlan district;
         public WingPlan wings;
+        // Square metres of generated shell and its ground-floor garage. Zero keeps legacy allocations.
+        public int shellPlate,garageArea;
+        public byte blockForm; // 0 automatic, 1 street bar, 2 L, 3 court, 4 shared terrace
         public bool retainShell; // surface-only changes on a surveyed building
         [System.NonSerialized] public byte facade;
+        [System.NonSerialized] internal byte packStyle;
         public BuildingStyle style{
-            get=>new BuildingStyle{finish=finish,bands=facade};
-            set{finish=value.finish;facade=value.bands;}
+            get=>new BuildingStyle{finish=finish,bands=facade,fromPack=packStyle};
+            set{finish=value.finish;facade=value.bands;packStyle=value.fromPack;}
         }
         public byte decks,parkingFee;
         // Raw zeroes on imported addresses denote the original single tile.
-        public int Width=>Unity.Mathematics.math.max(1,(int)lotWidth);
-        public int Depth=>Unity.Mathematics.math.max(1,(int)lotDepth);
-        public int Area=>Width*Depth;
+        public readonly int Width=>Unity.Mathematics.math.max(1,(int)lotWidth);
+        public readonly int Depth=>Unity.Mathematics.math.max(1,(int)lotDepth);
+        public readonly int Area=>Width*Depth;
         internal float SiteWidth(int yaw)=>parcel.Active?parcel.Width:(yaw%180==0?Width:Depth)*Grid.Size;
         internal float SiteDepth(int yaw)=>parcel.Active?parcel.Depth:(yaw%180==0?Depth:Width)*Grid.Size;
         internal string LandSize=>parcel.Active?parcel.area.ToString("N0")+" m²":Width+" × "+Depth;

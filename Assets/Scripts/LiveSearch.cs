@@ -112,7 +112,9 @@ namespace Haven
             reply.paused=Pace==0;reply.query=searchText;reply.total=results.Count;
             for(int i=0;i<Math.Min(request.limit,results.Count);i++){
                 var hit=results[i];
-                if(hit.id==0){
+                if(hit.place!=null){
+                    reply.results.Add(new ResearchSearch.Hit{type="place",name=hit.place.name,lot=hit.lot});
+                }else if(hit.id==0){
                     reply.results.Add(new ResearchSearch.Hit{type="building",name=LotTitle(hit.lot),lot=hit.lot});
                 }else if(sim.TryCitizen(hit.id,out var c)){
                     bool traveling=c.OutingTrip(localTime,out _,out _,out _)||c.Trip(localTime,out _,out _,out _);

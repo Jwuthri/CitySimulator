@@ -143,14 +143,19 @@ namespace Haven
             bool street=site==PlantingSite.Avenue;
             bool fir=!street&&roll<9;
             bool narrow=roll>=79 && roll<(street?96:90);
-            float w=h*(fir?.258f:narrow?.181f:street?.302f:.348f);
+            // Stable growth and asymmetry across every foliage LOD. Preserve
+            // street trunk clearance and the placement used by the simulation.
+            float maturity=.91f+((seed>>12)%19)*.012f;
+            h*=maturity;
+            float w=h*(fir?.283f:narrow?.219f:street?.362f:.398f);
             float baseY=street?Max(.39f,2.21f/h):fir?.107f:.266f;
             var up=Vector3.up;
             float phase=(seed%359)*Deg2Rad;
             var bend=Dir(phase)*w*(.09f+.013f*((seed>>11)%12));
             var fork=p+up*h*baseY+bend*.37f;
             var leader=p+up*h*.82f+bend;
-            var tint=Color32.Lerp(C(0x8bb696),C(0xcddd81),((seed>>19)%17)/16f);
+            var tint=Color32.Lerp(C(0x82ad92),C(0xd3cd80),((seed>>19)%17)/16f);
+            if(narrow)tint=Color32.Lerp(tint,C(0x97b49e),.52f);
             if(fir)tint=C(0x629b91);
             if(roll>=96)tint=C(0xd99058);
             if(Lod==2){
@@ -165,6 +170,7 @@ namespace Haven
                 Wood(p,knee,h*.037f,h*.025f,near?7:4);
                 Wood(knee,fork,h*.025f,h*.019f,near?7:4);
                 Wood(fork,leader,h*.02f,h*.005f,near?5:3);
+                // Preserve the tree footprint while filling gaps between the boughs.
                 int limbs=near?12:6;
                 for(int j=0;j<limbs;j++){
                     uint s=Hash(seed+73u*(uint)(j+1));
@@ -172,7 +178,7 @@ namespace Haven
                     float a=phase+j*2.39996f+(s%23)*.014f;
                     var radial=Dir(a);var tangent=Dir(a+PI*.5f);
                     var basePoint=Vector3.Lerp(fork,leader,t*.94f);
-                    float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.79f+((s>>5)%23)*.016f);
+                    float span=w*(fir?1-.74f*t:1-.56f*t*t)*(.72f+((s>>5)%23)*.023f);
                     var joint=basePoint+radial*span*.32f+up*h*(fir?.007f:.073f);
                     var end=basePoint+radial*span*.805f+up*h*(fir?-.033f:.134f);
                     if(near){
@@ -183,7 +189,7 @@ namespace Haven
                     // Bake inner-canopy occlusion and sun-exposed tips into the
                     // existing color stream. Each branch keeps its tint at both LODs.
                     var tone=Color32.Lerp(C(0x41543a),tint,.61f+.25f*t+((s>>13)%15)*.01f);
-                    float size=near?.52f:.74f;
+                    float size=near?.65f:.88f;
                     int first=(int)(s%31)*7;
                     for(int i=0;i<(near?7:4);i++){
                         var fan=fans[first+i];
@@ -195,7 +201,12 @@ namespace Haven
                         side=side*twist.x+face*twist.z;
                         var root=Vector3.Lerp(joint,end,i%2==0?.19f:.54f);
                         var target=root+axis*span*(size*1.45f)+up*(fir?0:h*.041f);
-                        Spray(root,target,side*span*size*.879f,(outward+up*.57f).normalized,tone);
+                        // Vary spray width and growth tips within the original crown.
+                        // The same seed supplies both levels of detail.
+                        float vigor=((s>>(i*3))&7)/7f;
+                        var shoot=Color32.Lerp(tone,C(0xd7df95),vigor*(.08f+.18f*t));
+                        Spray(root,target,side*span*size*(.72f+.29f*vigor),
+                            (outward+up*(.38f+.44f*vigor)).normalized,shoot);
                     }
                 }
                 for(int j=0;j<(near?7:4);j++){

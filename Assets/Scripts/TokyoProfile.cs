@@ -26,6 +26,22 @@ namespace Haven
             internal int mirrors,uploads,focused;
         }
 
+        // Capture the actual player output after streaming and shadow refinement.
+        IEnumerator DaylightShot(string label,Vector3 at,float yaw,float pitch,float range,float hour){
+            var args=Environment.GetCommandLineArgs();
+            string path=args[Array.IndexOf(args,"-logFile")+1]+"-"+label+".png";
+            rate=0;cycle=false;hideUI=true;skyMode=1;localTime=clock=hour;
+            focus=goal=at;angle=goalAngle=yaw;tilt=goalTilt=pitch;distance=goalDistance=range;
+            PlaceCamera();view.Rebuild(true);
+            for(int i=0;i<65;i++)yield return null;
+            yield return new WaitForEndOfFrame();
+            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0);image.Apply();
+            File.WriteAllBytes(path,image.EncodeToPNG());Destroy(image);
+            Debug.Log($"Daylight {label} {focus} {angle} {tilt} {distance} {clock}");
+            hideUI=false;
+        }
+
         IEnumerator TokyoProfile(){
             yield return LaunchRegion(9);yield return null;
             var center=focus;
@@ -40,6 +56,13 @@ namespace Haven
                 trials=new[]{"baseline","noHUD","noNames","noPins","cap180","cap240","uncapped","uncappedNoHUD","uncappedNoTraffic","baseline"};
             if(Array.IndexOf(args,"-pinProbe")>=0)
                 trials=new[]{"baseline","filteredPins","verifyPins","filteredPins","baseline"};
+            if(Array.IndexOf(args,"-daylightQA")>=0){
+                trials=new[]{"daylight","daylight","daylight","checkStops"};
+                yield return DaylightShot("district",center,-27,36,245,15.5f);
+                yield return DaylightShot("blocks",center+new Vector3(220,0,90),-14,31,170,11);
+                tilt=43;angle=-27;distance=395;focus=center;PlaceCamera();
+                rate=1;clock=10.5f;localTime=8.25f;skyMode=0;
+            }
             bool production=Array.IndexOf(args,"-productionProbe")>=0;
             if(production)trials=new[]{"original","pinsOnly","traffic","optimized","verifyPins","optimized","traffic","pinsOnly","original"};
             // Isolate lookup cost at medium zoom. A faster real-time frame
@@ -62,6 +85,7 @@ namespace Haven
             // Warm caches and create the renderers before isolating each pass.
             for(int trial=-1;trial<trials.Length;trial++){
                 string mode=trial<0?"warm":trials[trial];
+                this.traffic.verifyStops=mode=="checkStops";
                 paceFrames=paced&&(production?(mode=="optimized"||mode=="verifyPins"||trial<0):
                     !mode.StartsWith("uncapped",StringComparison.Ordinal)&&mode!="cap180"&&mode!="cap240");
                 Application.targetFrameRate=paceFrames||mode.StartsWith("uncapped",StringComparison.Ordinal)?-1:
@@ -109,6 +133,7 @@ namespace Haven
                     samples[i]=s;
                 }
                 if(trial<0)continue;
+                if(this.traffic.verifyStops)Debug.Log($"Tokyo verified {this.traffic.checkedRoutes} prepared stop lists");
                 double wall=0,gpu=0,traffic=0,stream=0;int valid=0;
                 for(int i=0;i<n;i++){
                     var s=samples[i];

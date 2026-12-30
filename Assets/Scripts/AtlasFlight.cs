@@ -107,6 +107,35 @@ namespace Haven
             const int subway=0,train=RailNetwork.Modes;
             Debug.Log("Atlas QA starts");
             rate=0;yield return null;yield return null;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-searchQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
+                yield return LaunchRegion(6);
+                rate=0;noticeEnd=0;
+                RefreshSearch();
+                foreach(string name in new[]{"Union Square","Salesforce Tower"}){
+                    typing=focusSearch=true;
+                    yield return null;
+                    foreach(char c in name.ToLowerInvariant()){
+                        testDirectoryKey=new Event{type=EventType.KeyDown,character=c};
+                        for(int i=0;i<5&&testDirectoryKey!=null;i++)yield return null;
+                    }
+                    float until=Time.realtimeSinceStartup+15;
+                    while(waitingForPlaces&&Time.realtimeSinceStartup<until){RefreshSearch();yield return null;}
+                    yield return Shot(name+" results");
+                    if(results.Count==0||results[0].place?.name!=name||results[0].place.city.id!=6){
+                        Debug.LogError("Atlas search failed for "+name+" query "+searchText);Application.Quit(1);yield break;
+                    }
+                    var target=results[0].place;
+                    if(name=="Union Square")yield return Press(144,248);
+                    else testDirectoryKey=Event.KeyboardEvent("return");
+                    yield return Shot(name+" pin");
+                    if(destination!=target||SearchExpanded||Vector3.Distance(goal,target.point)>1||liveParis!=null){
+                        Debug.LogError("Atlas search navigation failed for "+name);Application.Quit(1);yield break;
+                    }
+                    Debug.Log("Atlas search found and pinned "+name);
+                }
+                Debug.Log("Atlas finished");Application.Quit();yield break;
+            }
             if(comparison){
                 yield return ParisComparison(dir,Shot);
                 Debug.Log("Atlas finished");Application.Quit();yield break;

@@ -1,14 +1,27 @@
+#include "LiveRelief.cginc"
 float _TransitPlan, _Night, _Dusk, _FogBase, _FogScale;
 float3 _Horizon, _HarborSun;
 half3 _Daylight;
 float _DataLayer, _HousingView;
 half _CoastalLight;
-float4 _CityWeather, _Foliage;
+float4 _LiveConditions;
+sampler2D _LiveRadiance;
+half liveLights(float3 p){
+    UNITY_BRANCH if(_LiveConditions.w>.5 && _Night+_Dusk>.01){
+        float2 uv=(p.xz+8.)/8192.;
+        if(all(uv>=0)&&all(uv<=1))return .59h+.86h*tex2Dlod(_LiveRadiance,float4(uv,0,0)).r;
+    }
+    return 1;
+}
+float4 _CityWeather, _Foliage, _Season;
 half cloudLight(float3 p){
-    UNITY_BRANCH if(_CityWeather.w<.5 || _Night>.96)return 1-.34*_CityWeather.y*(1-_Night);
-    float2 drift=p.xz*.006+_Time.y*float2(.015,.008);
-    float pattern=sin(drift.x+drift.y*.38)+sin(drift.y*1.51-drift.x*.43);
-    return 1-(.16h*smoothstep(-.35,1.25,pattern)+.34h*_CityWeather.y)*(1-_Night);
+    float shade=.34h*_CityWeather.y;
+    UNITY_BRANCH if(_CityWeather.w>=.5 && _Night<=.96){
+        float2 drift=p.xz*.006+_Time.y*float2(.015,.008);
+        float pattern=sin(drift.x+drift.y*.38)+sin(drift.y*1.51-drift.x*.43);
+        shade+=.16h*smoothstep(-.35,1.25,pattern);
+    }
+    return 1-shade*(1-_Night);
 }
 // The light response rolls off pale highlights without dimming guides, glass
 // emission or data overlays. Keep all material families in the same air.
@@ -28,11 +41,13 @@ float3 haze(float3 col, float3 p)
     half back=saturate(dot(ray,_HarborSun)/max(range,.01));
     back*=back;back*=back;
     // Rain softens the street canyon below the roofline, with clear overlays.
-    half weather=saturate(_CityWeather.x+.24*_CityWeather.y)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
+    half weather=saturate(_CityWeather.x+.24*_CityWeather.y+.83*_Foliage.z)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
     half low=1-smoothstep(8.,87.,p.y);
     half fog=1-exp(-d*(.29+d*.47)-weather*low*min(.55,max(0.,range-32.)*.0011));
     half scatter=back*back*(1-_Night)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
     half3 air=_Horizon+half3(.31,.15,.035)*scatter*(1-fog);
+    half aerosol=(1-exp(-max(0.,range-65.)*.00052*(_LiveConditions.x+.45*_LiveConditions.y)))*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
+    col=lerp(col,lerp(air,half3(.82,.62,.42)*(1-.78*_Night),_LiveConditions.y),aerosol);
     return lerp(col,air,fog*(_DataLayer>.5?.38:1));
 }
 sampler2D _Overlay, _NeighborhoodField;

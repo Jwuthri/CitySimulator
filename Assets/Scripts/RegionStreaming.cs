@@ -208,6 +208,7 @@ namespace Haven
                         g.MarkFeature(f);
                     }
                     if(!job.cancelled){
+                        MappedArt.Canopy(g,job.map,job.index,job.lod);
                         job.walls=job.lod==3?null:g.GatherWalls();
                         job.solidUpload=g.PrepareDistrict();
                         job.plantUpload=g.plants==null?default:g.plants.PrepareDistrict();

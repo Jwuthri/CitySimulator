@@ -44,6 +44,7 @@ namespace Haven
             families=new FamilyBook{
                 Relatives=new NativeHashMap<int,FamilyMember>(128,Allocator.Persistent),
                 Deaths=new NativeList<int3>(16,Allocator.Persistent),
+                Heirs=new NativeList<int3>(16,Allocator.Persistent),
                 Totals=new NativeArray<FamilyTotals>(1,Allocator.Persistent)
             };
             families.Totals[0]=State.Milestones;
@@ -53,6 +54,10 @@ namespace Haven
             }
         }
 
+        // Everyone who died today, with up to two surviving heirs.
+        internal int3[] TakeHeirs(){
+            var list=families.Heirs.AsArray().ToArray();families.Heirs.Clear();return list;
+        }
         void CaptureFamilies(CityState state){
             var result=new System.Collections.Generic.List<FamilyMember>(families.Relatives.Count);
             foreach(var entry in families.Relatives)
@@ -65,12 +70,13 @@ namespace Haven
     internal struct FamilyBook
     {
         public NativeHashMap<int,FamilyMember> Relatives;
-        public NativeList<int3> Deaths;
+        public NativeList<int3> Deaths,Heirs;
         public NativeArray<FamilyTotals> Totals;
 
         public void Dispose(){
             if(Relatives.IsCreated)Relatives.Dispose();
             if(Deaths.IsCreated)Deaths.Dispose();
+            if(Heirs.IsCreated)Heirs.Dispose();
             if(Totals.IsCreated)Totals.Dispose();
         }
 
@@ -123,6 +129,9 @@ namespace Haven
             var t=Totals[0];t.Births++;t.LatestBirth=id;Totals[0]=t;
             return true;
         }
+        // A surviving partner inherits the homes, then the children in equal parts.
+        public void Leave(FamilyMember f,bool spouse,bool first,bool second)=>Heirs.Add(spouse?new int3(f.Id,f.Spouse,0):
+            new int3(f.Id,first?f.FirstChild:second?f.SecondChild:0,first&&second?f.SecondChild:0));
         public void RecordTransfer(int id,int source,int share){
             var recipient=Member(id);
             recipient.Benefactor=source;
@@ -160,6 +169,7 @@ namespace Haven
 
         void Settle(int3 death){
             var f=Book.Member(death.x);
+            Book.Leave(f,Index.TryGetValue(f.Spouse,out _),Index.TryGetValue(f.FirstChild,out _),Index.TryGetValue(f.SecondChild,out _));
             if(f.Spouse>0){
                 var survivor=Book.Member(f.Spouse);
                 if(survivor.Spouse==f.Id){

@@ -8,12 +8,48 @@ namespace Haven
     public sealed partial class Mayor
     {
         IEnumerator LiveParisMenuTest(){
-            Open(Panel.New);mappedPicker=true;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-placeQA")>=0){
+                yield return PlaceFlight();yield break;
+            }
+            Open(Panel.New);mappedPicker=true;citySelection=8;
+            var args=Environment.GetCommandLineArgs();
+            int i=Array.IndexOf(args,"-liveMapTest");
+            if(i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int id)&&id is >=6 and <=11)citySelection=id+3;
             yield return LiveShot("picker");
             hudTestClick=new Vector2((W-784)/2+667,(H-583)/2+423);
             float until=Time.realtimeSinceStartup+45;
             while(liveParis==null&&Time.realtimeSinceStartup<until)yield return null;
             if(liveParis==null){Debug.LogError("Live Paris QA failed · menu entry");Application.Quit(1);}
+        }
+        IEnumerator PlaceFlight(){
+            void Fail(string reason){Debug.LogError("Place QA failed · "+reason);Application.Quit(1);}
+            rate=0;
+            yield return LiveShot("place-start");
+            yield return Press(PlaceButton);
+            if(!findingPlace){Fail("opening finder");yield break;}
+            yield return null;
+            foreach(char c in "sf union square"){
+                testDirectoryKey=new Event{type=EventType.KeyDown,character=c};
+                for(int i=0;i<5&&testDirectoryKey!=null;i++)yield return null;
+            }
+            float until=Time.realtimeSinceStartup+15;
+            while(!placeIndex.IsCompleted&&Time.realtimeSinceStartup<until)yield return null;
+            yield return LiveShot("place-results");
+            if(placeText!="sf union square"||suggestions.Count==0||suggestions[0].name!="Union Square"||
+               suggestions[0].city.id!=6||suggestions[0].kind!=7){Fail("ranking or typing · "+placeText);yield break;}
+            var index=placeIndex.Result;
+            foreach(var (input,id) in new[]{("Union Square, S.F.",6),("nyc times square",7),("paris eiffel tower",5),
+                ("london big ben",8),("tokyo tower",9),("bcn sagrada familia",10),("Dubai Burj Khalifa",11),
+                ("37.78793, -122.4075",6),("sf market street",6)}){
+                var rows=index.Find(input,5);
+                if(rows.Count==0||rows[0].city.id!=id){Fail(input);yield break;}
+                Debug.Log($"Place QA · {input} → {rows[0].name} · {rows[0].Category}");
+            }
+            if(index.Find("nonexistentplace",6).Count!=0||index.Find("0, 0",6).Count!=0){Fail("no match");yield break;}
+            testDirectoryKey=Event.KeyboardEvent("return");
+            until=Time.realtimeSinceStartup+60;
+            while(liveParis==null&&Time.realtimeSinceStartup<until)yield return null;
+            if(liveParis==null){Fail("entering SF");yield break;}
         }
         IEnumerator LiveShot(string name){
             for(int i=0;i<22;i++)yield return null;
@@ -24,11 +60,213 @@ namespace Haven
             File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(Application.consoleLogPath),"live-"+name+".png"),frame.EncodeToPNG());
             Destroy(frame);
         }
+        IEnumerator CheckHistory(LiveParisSession s,Action<bool,string> check){
+            LiveHome();s.tab=0;s.collapsed=false;s.conditions=false;
+            var data=s.data;var h=s.history;
+            yield return null;
+            float until=Time.realtimeSinceStartup+23;
+            while((s.pulse.Loading||s.weather.Fetching||data.city.Busy||data.air.Busy||s.velib?.feed.Busy==true)&&Time.realtimeSinceStartup<until)yield return null;
+            yield return null;
+            var atlas=s.pulse.atlas;
+            check(atlas!=null&&atlas.trees>1000&&atlas.facades.Count>50,"satellite and building data");
+            var district=atlas.life;
+            check(district!=null&&district.matched>500&&district.Businesses>50&&district.sites>200,"district survey");
+            check(district.limitCount>0&&district.Restrictions>0&&district.Signals>0,"road controls");
+            check(s.place.id==9?atlas.models.Count>100:district.samples.Count>0,"local observations");
+            Debug.Log($"District QA · {s.place.name} · {district.matched} road matches · {district.limitCount} signed limits · {district.Signals} signals · {district.open}/{district.Businesses} open · {district.sites} features · {district.construction.Count} works · {district.samples.Count} profiles · {atlas.models.Count} PLATEAU");
+            h.Seek(data.now-9*86400,data.now);
+            check(Math.Abs(h.cursor-data.now+7*86400)<.001,"seven day limit");h.Seek(0,data.now);
+            Debug.Log($"City atlas {s.place.name} · {atlas?.trees} crowns · {atlas?.facades.Count} building matches");
+            check(s.velib!=null&&s.transit!=null,"city networks");
+            check(s.Paris?s.walks.profiles?.stations.Length>200:s.walks.places?.Length>1000,"activity anchors");
+            check((s.place.World(s.place.lat,s.place.lon)-ParisGeo.Centre).magnitude<.1f,"local projection");
+            if(s.place.id==8){
+                var sample="<ArrayOfRoadDisruption xmlns='urn:test'><RoadDisruption><Id>mock</Id><Point>[-0.11,51.51]</Point><Category>Works</Category></RoadDisruption></ArrayOfRoadDisruption>";
+                check(s.place.Events(sample,DateTimeOffset.UtcNow).Count==1,"London XML feed");
+                check(s.place.Events(@"[{""id"":""mock"",""point"":""[-0.11,51.51]""}]",DateTimeOffset.UtcNow).Count==1,"London JSON feed");
+            }
+            if(s.place.id==9){
+                string report=@"{""features"":[{""id"":""sample"",""geometry"":{""coordinates"":[[139.73,35.66]]},""properties"":{""常時観測点コード"":1,""時間コード"":202612300840,""上り・小型交通量"":23,""下り・大型交通量"":12,""下り・欠測"":""0""}}]}";
+                var test=s.place.Events(report,new DateTimeOffset(2026,12,30,9,0,0,TimeSpan.FromHours(9)));
+                check(test.Count==1&&test[0].kind=="35 veh","MLIT field mapping");
+            }
+            var metar=s.weather.Parse("[{\"icaoId\":\""+s.place.stations[..4]+"\",\"obsTime\":1000,\"temp\":2,\"wxString\":\"-SN\",\"cover\":\"OVC\",\"wdir\":90,\"wspd\":10,\"visib\":0.5}]")[0];
+            check(metar.snow==1&&metar.rain>0&&metar.mist>0&&metar.Drift.x<0&&metar.cloud==1,"weather mapping");
+            if(!s.Paris){
+                if(s.place.id is 7 or 8)check(data.volumes?.sites.Length>10,"road count coverage");
+                if(s.place.EventsUrl!=null){
+                    s.tab=1;LiveMap(true);atlasScale=.019f;
+                    yield return LiveShot("reports"+s.place.id);
+                    LiveHome();s.tab=0;
+                }
+            }
+            s.tab=4;LiveMap(true);
+            s.conditions=true;
+            yield return LiveShot("pulse"+s.place.id);
+            s.pulse.district=true;
+            yield return LiveShot("district"+s.place.id);
+            s.pulse.district=false;
+            s.conditions=false;LiveHome();s.tab=0;
+            var local=data.local;
+            double noon=data.now-(local.TimeOfDay.TotalSeconds+43200)%86400;
+            hudTestClick=new Vector2(955,45);yield return null;yield return null;
+            check(h.Replay&&!h.playing,"time controls");
+            h.Seek(data.now-6*86400,data.now);
+            yield return null;yield return null;
+            Debug.Log($"Week replay {s.place.name} · {s.weather.readings.Count} weather observations · day 6 {s.weather.current?.station} · air {s.pulse.air?.value} · level {s.pulse.water?.value}");
+            check(s.pulse.service==null||s.pulse.service.received<=data.ViewNow,"no future transit service");
+            check(s.pulse.water==null||s.pulse.water.at<=data.ViewNow,"no future water observation");
+            check(s.pulse.air==null||s.pulse.air.at<=data.ViewNow,"no future pollution report");
+            h.Seek(noon,data.now);
+            s.tab=4;LiveMap(true);
+            yield return null;
+            if(!s.Paris){
+                var network=s.transit.network;
+                for(int mode=0;mode<5;mode++)if(network.counts[mode]>0){s.transit.Filter(mode,"");break;}
+            }
+            yield return LiveShot("network"+s.place.id);
+            check(s.transit.network.active.Count>0,"noon timetable");
+            var paused=s.DisplayTime;
+            yield return null;
+            check(s.DisplayTime==paused&&(s.weather.current==null||s.weather.current.at<=data.ViewNow),"pause and no future weather");
+            hudTestClick=new Vector2(62,H-38);yield return null;yield return null;
+            check(h.playing,"resume");
+            yield return new WaitForSecondsRealtime(.25f);
+            check(s.DisplayTime>paused,"replay advances");
+            h.Seek(noon,data.now);
+            if(!s.Paris){
+                yield return null;yield return null;
+                foreach(var v in s.transit.network.active){
+                    if(ParisWorld.Outside(v.position)||v.stopped)continue;
+                    TransitFocus(s,v,false);break;
+                }
+                yield return LiveShot("vehicle"+s.place.id);
+                LiveHome();s.tab=0;
+            }
+            hudTestClick=new Vector2(167,110);yield return null;yield return null;
+            hudTestClick=new Vector2(264,330);yield return null;yield return null;
+            yield return LiveShot("walk"+s.place.id);
+            check(s.walks.visible>0,"mapped walkers");
+            Debug.Log($"City pulse {s.place.name} · air {s.pulse.air?.value} · level {s.pulse.water?.value} · events {s.pulse.shows.Count} · transit logs {s.history.Log("service").Count}");
+            string weather=s.weather.current?.station??"gap";
+            int visible=s.walks.visible;
+            h.Seek(data.now-.01,data.now);
+            s.tab=6;s.velib.showDocks=true;LiveMap(true);
+            yield return LiveShot("recorded"+s.place.id);
+            check(!s.velib.replay&&s.velib.Historical,"local bike history");
+            if(h.Find("bikes",195)>0)check(s.velib.Counts!=null,"recorded inventory");
+            check(!h.failed,"recording integrity");
+            hudTestClick=new Vector2(W-91,H-36);yield return null;yield return null;
+            check(!h.Replay&&!s.velib.Historical,"return to live");
+            Debug.Log($"World QA · {s.place.name} · {visible} walkers · noon METAR {weather} · now {s.weather.current?.station} · {s.transit.network.lines.Length} lines · {s.velib.live?.count} stations · {data.planes.Count} aircraft · {data.reports.Count} events");
+            s.conditions=false;s.tab=0;LiveHome();
+        }
+        // Measure continuous wall-clock intervals, including feed refreshes.
+        // Exclude menu launch, camera warmup and screenshot encoding.
+        IEnumerator ParisPerformance(LiveParisSession s){
+            var data=s.data;
+            double Now()=>Time.realtimeSinceStartupAsDouble;
+            long Memory()=>UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()/1048576;
+            double started=Now();
+            Debug.Log($"Paris perf ready at {started:F2}s {cam.pixelWidth}x{cam.pixelHeight} quick={quick} memory={Memory()} MiB");
+            const int n=600;
+            DateTimeOffset rush=default;double preview=0;
+            void Fail(string reason){Debug.LogError("Live Paris QA failed · "+reason);Application.Quit(1);}
+            IEnumerator Sample(string scene,bool pan=false){
+                for(int i=0;i<45;i++)yield return null;
+                var frames=new double[n];
+                int longFrames=0,people=0,cars=0,runs=0;
+                var center=focus;
+                double first=Now(),prior=first;
+                for(int i=0;i<n;i++){
+                    if(s.testRailTime.HasValue)s.testRailTime=rush.AddSeconds(Now()-preview);
+                    if(pan){
+                        float a=(i+1)*Mathf.PI*2/n;
+                        LiveLook(center+new Vector3(Mathf.Sin(a)*710,0,Mathf.Sin(2*a)*320),
+                            690+350*Mathf.Cos(a),15+32*Mathf.Sin(a),41);
+                    }
+                    yield return null;
+                    double now=Now(),ms=(now-prior)*1000;prior=now;
+                    frames[i]=ms;if(ms>=100)longFrames++;
+                    people=Math.Max(people,s.walks.visible);cars=Math.Max(cars,s.traffic.CarCount);
+                    if(s.Transit)runs=Math.Max(runs,s.transit.matches.Count);
+                }
+                Array.Sort(frames);
+                Debug.Log($"Paris perf scene={scene} n={n} fps={n/(prior-first):F1} median={frames[299]:F1} p95={frames[569]:F1} p99={frames[593]:F1} max={frames[^1]:F1} over100={longFrames} cars={cars} walkers={people} services={runs} memory={Memory()}");
+            }
+            LiveHome();s.tab=0;
+            yield return Sample("overview");
+            yield return Sample("pan",true);
+            LiveHome();
+            var arc=data.arcs.Find(a=>a.current.Valid&&a.lane.HasValue&&a.name.Contains("Gesvres"))??
+                data.arcs.Find(a=>a.current.Valid&&!ParisWorld.Outside(a.center));
+            if(arc==null||s.transit==null||data.available<700){Fail("Missing Paris benchmark layers");yield break;}
+            LiveStreet(arc,true);
+            float before=s.traffic.Traveled;
+            yield return Sample("street");
+            if(s.traffic.Traveled<=before){Fail("No street motion");yield break;}
+            LiveHome();s.tab=4;s.transit.Filter(0,"");LiveMap(true);
+            yield return Sample("transit-map");
+            // The live local clock can fall in a service gap. Measure a
+            // second, explicitly scheduled weekday rush from the loaded GTFS.
+            var weekday=s.transit.network.first;
+            while(weekday.DayOfWeek==DayOfWeek.Saturday||weekday.DayOfWeek==DayOfWeek.Sunday)weekday=weekday.AddDays(1);
+            rush=ParisGeo.Local(new DateTimeOffset(weekday.AddHours(7),TimeSpan.Zero));
+            preview=Now();
+            s.testRailTime=rush;
+            Debug.Log($"Paris perf scheduled preview {rush:yyyy-MM-dd HH:mm}");
+            yield return Sample("timetable-rush");
+            if(s.transit.matches.Count==0){Fail("Empty weekday timetable");yield break;}
+            s.testRailTime=null;
+            LiveHome();s.tab=6;LiveMap(true);
+            yield return Sample("bike-map");
+            LiveHome();s.tab=0;
+            yield return Sample("overview-return");
+            Debug.Log($"Paris perf data local={data.local:yyyy-MM-dd HH:mm} arcs={data.available} measured={data.measured} planes={data.planes.Count} incidents={data.reports.Count} routes={s.transit.network.lines.Length} stations={s.velib?.live?.count} city={data.city.Status(data.now)} air={data.air.Status(data.now)} counts={data.counts.Status(data.now)}");
+            int day=s.previous.state.Day,money=s.previous.state.Money;
+            ExitLiveParis();
+            if(liveParis!=null||city!=s.previous.city||wallet.Day!=day||wallet.Money!=money||tiles!=s.previous.tiles||
+                history.Count!=s.undo.Length||branch!=s.branch){Fail("Paris return failed");yield break;}
+            Debug.Log($"Paris perf finished in {Now()-started:F1}s, city restored");
+            Application.Quit();
+        }
+
         IEnumerator LiveParisFlight(){
             var s=liveParis;var data=s.data;
             void Check(bool ok,string msg){
                 if(!ok){Debug.LogError("Live Paris QA failed · "+msg);Application.Quit(1);}
             }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-placeQA")>=0){
+                yield return LiveShot("place-pin");
+                Check(destination?.name=="Union Square"&&s.place.id==6&&
+                    (focus-new Vector3(4447.2f,0,4425.6f)).magnitude<1,"Union Square camera");
+                yield return Press(555,45);
+                yield return LiveShot("place-map");
+                Check(s.map&&(atlasCenter-new Vector2(4447.2f,4425.6f)).magnitude<1,"map center");
+                yield return Press(425,45);
+                Check(!s.map&&destination!=null,"return to 3D");
+                yield return Press(PlaceButton);
+                placeText="sf ferry building";yield return null;yield return null;
+                yield return Press(W/2,Mathf.Max(85,(H-490)*.34f)+130);
+                Check(destination?.name=="Ferry Building"&&!findingPlace,"click another result");
+                yield return Press(PlaceButton.xMax+307,PlaceButton.center.y);
+                Check(destination==null,"clear pin");
+                ExitLiveParis();
+                Check(city==s.previous.city&&tiles==s.previous.tiles&&destination==null,"restore game");
+                Debug.Log("Place QA finished");Application.Quit();yield break;
+            }
+            if(s.Paris&&Array.IndexOf(Environment.GetCommandLineArgs(),"-parisPerf")>=0){
+                yield return ParisPerformance(s);yield break;
+            }
+            if(!s.Paris){
+                yield return CheckHistory(s,Check);
+                string priorCity=s.previous.city;
+                ExitLiveParis();
+                Check(city==priorCity,"world city restored");
+                Debug.Log("World QA passed · "+s.place.name);Application.Quit();yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-otherStreets")>=0)
+                yield return SurveyMapped("Live");
             foreach(Airframe.Family kind in Enum.GetValues(typeof(Airframe.Family))){
                 var model=Airframe.Build(kind);
                 Check(model.vertexCount>500&&model.bounds.size.z>6,"aircraft geometry "+kind);
@@ -140,7 +378,7 @@ namespace Haven
                 }
             }
             LiveHome();s.tab=0;
-            hudTestClick=new Vector2(W-LiveWidth+115,165);
+            hudTestClick=new Vector2(W-LiveWidth+84,165);
             yield return null;yield return null;
             Check(s.Transit,"transit tab");
             yield return LiveShot("metro");
@@ -248,9 +486,88 @@ namespace Haven
                 yield return LiveShot(label+"-3d");
                 Debug.Log($"Live Paris QA · {ride.Line.Label} {ride.number} · {ride.path.origin} to {ride.Destination} · Paris {ParisTransit.Ride.Clock(ride.ParisTime)} · {Vector3.Distance(from,ride.position):F0} m in 5 s");
             }
+            s.testRailTime=ParisGeo.Local(Utc(12,29,13)).AddMinutes(20);
+            hudTestClick=new Vector2(W-LiveWidth+151,165);
+            yield return null;yield return null;
+            Check(s.Boats&&s.map,"Seine activity tab");
+            var river=s.seine;
+            Check(river.matches.Count>=6&&river.routes[0].calls.Length==10,"Seine daytime service");
+            Check(ParisSeine.ParseBoard("<li class='info-traffic__station--closed' data-station='concorde'>Escale fermée</li>")==null,"closed pier");
+            const string sampleBoard="<li data-station='concorde'>23 min 49 min</li><li data-station='hotel'>2 min 28 min</li>"+
+                "<li data-station='louvre'><span>13</span>&nbsp;min 39 min</li>";
+            var parsed=ParisSeine.ParseBoard(sampleBoard);
+            Check(parsed!=null&&parsed[7][0]==13&&parsed[8][1]==49,"Seine departure board");
+            // Replay the public HTML format offline. Suppress live HTTP while
+            // checking alignment, disappearing forecasts and unchanged pages.
+            var sampleTime=ParisGeo.Local(Utc(12,29,9)).AddMinutes(5);
+            const string fixture="<li data-station='invalides'>7 min 33 min</li><li data-station='orsay'>15 min 41 min</li>"+
+                "<li data-station='saint-germain'>22 min 48 min</li>";
+            river.board.next=double.PositiveInfinity;
+            river.ReadBoard(ParisSeine.ParseBoard(fixture),1000);
+            river.Tick(sampleTime,1000,true,.05f);
+            Check(river.CanUseBoard&&river.active[0].forecast&&river.active[0].adjustment>0,"Batobus countdown alignment");
+            river.ReadBoard(ParisSeine.ParseBoard(fixture),1090);
+            river.Tick(sampleTime.AddSeconds(166),1166,true,.05f);
+            Check(!river.CanUseBoard&&!river.active[0].forecast&&river.active[0].adjustment==0,"Batobus stale estimate");
+            river.ReadBoard(null,1166);river.board.next=0;
+            river.Tick(s.DisplayTime,data.now,false,.05f);
+            var reading=ParisSeine.ReadGauge("{\"data\":[{\"code_station\":\"F700000103\",\"date_obs\":\"2026-12-29T21:20:00Z\",\"grandeur_hydro\":\"H\",\"resultat_obs\":954},{\"code_station\":\"F700000103\",\"date_obs\":\"2026-12-29T21:20:00Z\",\"grandeur_hydro\":\"Q\",\"resultat_obs\":211000}]}");
+            Check(Math.Abs(reading.height-.954)<.0001&&reading.flow==211,"Seine gauge units");
+            while(river.gauge.Busy)yield return null;
+            Debug.Log("Live Paris QA · Hub’Eau · "+river.GaugeText(data.now));
+            yield return LiveShot("seine-map");
+            for(int boatLine=0;boatLine<3;boatLine++){
+                int kind=boatLine;
+                if(boatLine==2){
+                    s.testRailTime=ParisGeo.Local(Utc(12,29,20)).AddMinutes(18);
+                    yield return null;yield return null;
+                }
+                var boat=river.matches.Find(v=>v.line==kind&&v.speed>1);
+                Check(boat!=null,"Seine sailing "+boatLine);
+                var boatStart=boat.position;
+                if(boatLine==0){
+                    hudTestClick=new Vector2(W-LiveWidth+110,358);
+                    yield return null;yield return null;
+                    Check(river.selected==boat&&!s.map,"Select Batobus from the board");
+                }else BoatFocus(s,boat,false);
+                s.daylight=boatLine!=2;
+                s.testRailTime=s.testRailTime.Value.AddSeconds(5);
+                yield return null;yield return null;
+                float moved=Vector3.Distance(boatStart,boat.position);
+                Check(river.selected==boat&&river.follow&&!s.map&&moved>2&&moved<42,"Seine movement "+boatLine);
+                Debug.Log($"Live Paris QA · {ParisSeine.Names[boatLine]} · {ParisSeine.Clock(boat.departure)} · {boat.position} · {moved:F1} m in 5 s");
+                yield return new WaitForSecondsRealtime(1.35f);
+                yield return LiveShot("seine-"+ParisSeine.Badges[boatLine]);
+            }
+            river.Filter(0);
+            s.testRailTime=ParisGeo.Local(Utc(12,29,9)).AddMinutes(12.5);
+            yield return null;yield return null;
+            Check(river.matches.Count==1&&river.matches[0].stopped&&river.matches[0].Next=="Invalides"&&
+                river.matches[0].speed==0,"Batobus dwell");
+            BoatFocus(s,river.matches[0],false);
+            yield return new WaitForSecondsRealtime(.86f);
+            yield return LiveShot("seine-invalides");
+            s.testRailTime=s.testRailTime.Value.AddMinutes(1);
+            yield return null;yield return null;
+            Check(river.matches[0].Next=="Musée d’Orsay"&&river.matches[0].speed>0,"Batobus departure");
+            river.Filter(-1);LiveMap(true);
+            s.testRailTime=ParisGeo.Local(Utc(12,29,22)).AddMinutes(45);
+            yield return null;yield return null;
+            Check(river.matches.Count==0&&river.selected==null,"Seine after service");
+            hudTestClick=new Vector2(W-LiveWidth+72,H-103);
+            yield return null;yield return null;
+            Check(s.riverPreview&&s.DisplayTime.Hour==14&&river.matches.Count>4,"Seine afternoon preview");
+            s.riverPreview=false;
             s.testRailTime=null;
+            yield return CheckVelib(s,Check);
+            yield return CheckLayers(s,Check);
+            yield return CheckHistory(s,Check);
             LiveHome();s.tab=3;
             yield return LiveShot("sources");
+            hudTestClick=new Vector2(W-LiveWidth+78,113);
+            yield return null;yield return null;
+            Check(s.tab==8&&s.updates.Ready&&s.updates.loaded.Count==ParisUpdates.Groups.Length&&s.updates.problem==null,"automatic updates panel");
+            yield return LiveShot("updates");
             string prior=s.previous.city;int day=s.previous.state.Day, money=s.previous.state.Money;
             hudTestClick=new Vector2(W-143,45);
             yield return null;

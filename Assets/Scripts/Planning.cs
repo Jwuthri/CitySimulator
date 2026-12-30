@@ -10,7 +10,7 @@ namespace Haven
         void Record(Edit edit){
             if(edit.street)ReconcileJunctions(edit);
             if(history.Count>=20)history.RemoveAt(0);
-            history.Add(edit);
+            history.Add(edit);cityEdits++;
         }
         string CurveHint=>firstPoint<0?"1 / 3    Choose the start":bend<0?"2 / 3    Place the bend handle":"3 / 3    Choose the end";
         readonly List<int> roadStroke=new List<int>();
@@ -55,10 +55,10 @@ namespace Haven
                 if(t.design==design&&t.lanes==specification.lanes&&t.corridor==specification.corridor){
                     if(t.layout==edge && (design!=Catalog.OneWay&&!editLanes||turns==t.turns)){
                         if(HarborView.Wear(t)<5)continue;
-                        price+=Mathf.Max(1,Catalog.Price(specification)/4);
+                        price+=Catalog.RoadShare(t,Mathf.Max(1,Catalog.Price(specification)/4));
                         t.age=0;upgrades.Add(i,t);brush.Add(i);preview[i]=Mint;continue;
                     }
-                }else {price+=Catalog.Price(specification)*(t.land==Land.Sea?5:1);t.age=0;}
+                }else {price+=Catalog.RoadShare(t,Catalog.Price(specification)*(t.land==Land.Sea?5:1));t.age=0;}
                 t.lanes=specification.lanes;t.corridor=specification.corridor;
                 t.design=design;t.turns=turns;t.layout=edge;
                 if(t.furniture!=0&&!Pavement.Fits(tiles,i,t)){
@@ -79,6 +79,69 @@ namespace Haven
                 if(hover==firstPoint)problem="Move the bend away from the start";
                 return;
             }
+            TraceStreet(firstPoint,bend);
+        }
+        bool diagonal;
+        int StrokeStart=>diagonal?anchor:firstPoint;
+        int StrokeHandle=>diagonal?anchor:bend;
+        // A two-by-two square of connected cells beside a diagonal makes
+        // several junctions where the player intended a single turn.
+        readonly HashSet<int> plannedRoad=new();
+        int snapSource=-1,snapEnd=-1;
+        readonly List<(int score,int id)> snapChoices=new();
+        void SnapStreet(int raw){
+            snapSource=snapEnd=-1;
+            if(raw<0||anchor<0||raw==anchor||resurface||PlacingItem||SamplingRoad||
+                Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt)||Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift))return;
+            var start=Coord(anchor);var end=Coord(raw);
+            if((end-start).sqrMagnitude<9)return;
+            if(tiles[raw].kind==Kind.Road&&problem==null)return;
+            // Only widen the search when the pointer is already beside a road.
+            // Try the shortest displacements first and break ties at street ends.
+            snapChoices.Clear();
+            bool nearby=tiles[raw].kind==Kind.Road;
+            for(int radius=1;radius<=3;radius++){
+                if(radius>1&&!nearby)break;
+                for(int dz=-radius;dz<=radius;dz++)for(int dx=-radius;dx<=radius;dx++){
+                    if(Math.Max(Math.Abs(dx),Math.Abs(dz))!=radius)continue;
+                    var point=end+new Vector2Int(dx,dz);
+                    if(!Inside(point.x,point.y))continue;
+                    int id=Index(point.x,point.y);
+                    if(id==anchor)continue;
+                    bool road=tiles[id].kind==Kind.Road;
+                    if(!road&&(radius>1||point.x!=start.x&&point.y!=start.y))continue;
+                    nearby|=road;
+                    int links=road?Streets.Links(tiles,point.x,point.y):0;
+                    snapChoices.Add(((dx*dx+dz*dz)*2+(road?((links&(links-1))==0?0:1):50),id));
+                }
+            }
+            if(snapChoices.Count==0)return;
+            snapChoices.Sort();
+            foreach(var candidate in snapChoices){
+                hover=candidate.id;
+                Preview(true);
+                if(problem!=null||brush.Count==0)continue;
+                snapSource=raw;snapEnd=hover;break;
+            }
+            hover=snapEnd>=0?snapEnd:raw;
+            Preview();
+        }
+        void CheckObliqueJoin(){
+            if(tool!=1||resurface||SamplingRoad||PlacingItem||problem!=null)return;
+            plannedRoad.Clear();plannedRoad.UnionWith(diagonal?brush:roadStroke);
+            bool Road(int i)=>tiles[i].kind==Kind.Road||plannedRoad.Contains(i);
+            bool Chord(int i)=>Curves.Curved(tiles[i])&&tiles[i].curveA==tiles[i].curveC;
+            foreach(int id in brush){
+                if(tiles[id].kind!=Kind.Empty)continue;
+                for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2){
+                    if((uint)(id%N+x)>=N||(uint)(id/N+z)>=N)continue;
+                    int a=id+x,b=id+z*N,c=b+x;
+                    if(!Road(a)||!Road(b)||!Road(c)||!diagonal&&!Chord(a)&&!Chord(b)&&!Chord(c))continue;
+                    problem="Overlapping turns · approach at a wider angle";preview[id]=Rose;return;
+                }
+            }
+        }
+        void TraceStreet(int firstPoint,int bend){
             if(Curves.Plan(tiles,firstPoint,bend,hover,brush,out problem)){
                 var choice=Choice();
                 foreach(int id in brush)if(tiles[id].kind==Kind.Empty)price+=Catalog.Price(choice)*(tiles[id].land==Land.Sea?5:1);
@@ -88,7 +151,7 @@ namespace Haven
                     if(owner>=0&&tiles[owner].mapped&&tiles[i].kind!=Kind.Road)problem="Clear mapped buildings first";
                     if(tiles[i].mapped&&i!=firstPoint&&i!=hover)problem="End the curve at the mapped street";
                 }
-                if(price>wallet.Money)problem="Insufficient funds";
+
             }
         }
         void ClickCurve(){
@@ -98,6 +161,13 @@ namespace Haven
             if(firstPoint<0)firstPoint=hover;
             else if(bend<0)bend=hover;
             else{
+                LayArc(firstPoint,bend);
+                firstPoint=bend=-1;
+                RetireLesson(BendLesson);
+            }
+            Preview();
+        }
+        void LayArc(int firstPoint,int bend){
                 var edit=new Edit{price=price,street=true};
                 foreach(int i in brush){edit.ids.Add(i);edit.before.Add(tiles[i]);}
                 Curves.Apply(tiles,brush,firstPoint,bend,hover);
@@ -106,13 +176,11 @@ namespace Haven
                     if(edit.before[j].kind==Kind.Empty){
                         ref Tile road=ref tiles[edit.ids[j]];
                         road.design=choice.design;road.lanes=choice.lanes;road.corridor=choice.corridor;
-                        road.layout=RoadEdge;
+                        road.layout=RoadEdge;SetRoadLength(ref road,edit.ids[j]);
                         if(road.design==Catalog.OneWay||editLanes)road.turns=RoadTurns(brush,j);
                     }
-                firstPoint=bend=-1;wallet.Money-=price;
+                wallet.Money-=price;
                 Record(edit);ApplyEdit(edit);PlayBuild();
-            }
-            Preview();
         }
         void ChangeStop(int tile){
             if(buses.Lines[busIndex].surveyed){Notify("Surveyed route is read-only");return;}

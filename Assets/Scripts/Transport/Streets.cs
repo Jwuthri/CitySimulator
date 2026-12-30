@@ -102,6 +102,7 @@ namespace Haven
         // Same direction bits as Links. A painted parking frontage needs a
         // dropped curb and a clear apron, including on secondary lot cells.
         internal static int Driveways(Tile[] map,int x,int z){
+            if(!Grid.Inside(x,z)||map[Grid.Index(x,z)].slip!=0)return 0;
             bool Access(int u,int v){
                 if(!Grid.Inside(u,v))return false;
                 int i=Footprint.Owner(map,Grid.Index(u,v));
@@ -200,6 +201,7 @@ namespace Haven
         {
             int mask = Links(map,x,z);
             ref Tile tile=ref map[Grid.Index(x,z)];
+            if(tile.slip!=0){Taper(g,tile);return;}
             if(tile.roundabout){Circle(g,map,Grid.Index(x,z),mask);return;}
             if(Curves.Curved(tile))
             {
@@ -284,6 +286,15 @@ namespace Haven
                 }
                 if (!g.low)
                 {
+                    if(!bridge&&tile.design!=1&&tile.design!=Catalog.Avenue&&seed%5==0){
+                        var p=new Vector3((seed&8)==0?1.72f:-1.72f,Surface+.007f,2.48f);
+                        g.Cylinder(p,.381f,.009f,C(0x363d3f),12);
+                        g.Cylinder(p+Vector3.up*.01f,.325f,.006f,C(0x525657),12);
+                        for(int k=-2;k<=2;k++){
+                            float r=.274f-Abs(k)*.044f;
+                            Flat(g,p.x-r,p.z+k*.102f,p.x+r,p.z+k*.102f+.022f,Surface+.026f,Metal);
+                        }
+                    }
                     if(tile.design==4){
                         for(int sign=-1;sign<=1;sign+=2)
                             Flat(g,.16f*sign-.06f,-8,.16f*sign+.06f,8,Paint,Median);
@@ -299,6 +310,13 @@ namespace Haven
                         if(!bridge)
                         {
                             Flat(g,5.85f*s-.055f,-8,5.85f*s+.055f,8,.071f,Curb);
+                            if(tile.design!=1&&(seed&3)==(s<0?1u:2u)){
+                                // Inlet flush with the asphalt, inside the kerb.
+                                float u=s*(Edge-.126f);
+                                Flat(g,u-.108f,3.1f,u+.108f,3.92f,.085f,Metal);
+                                for(int k=0;k<6;k++)
+                                    Flat(g,u-.092f,3.16f+k*.124f,u+.092f,3.21f+k*.124f,.09f,C(0x172328));
+                            }
                             // Expansion joints in the sandstone paving.
                             for(int j=-6;j<8;j+=4)
                                 Flat(g,5.3f*s-1.44f,j,5.3f*s+1.44f,j+.04f,.063f,C(0xbab6aa));
@@ -465,6 +483,15 @@ namespace Haven
                 if(props.bed)
                 {
                     Flat(g,5.99f,offset-2.36f,7.78f,offset+2.36f,.073f,C(0x91b764));
+                    if(!g.low&&(k&3)==1){
+                        var iron=C(0x394443);
+                        for(int rail=-1;rail<=1;rail+=2){
+                            float x=6.85f+.76f*rail;
+                            for(int post=-1;post<=1;post+=2)
+                                g.Box(new Vector3(x,.31f,offset+post*2.12f),new Vector3(.075f,.49f,.075f),iron);
+                            g.Box(new Vector3(x,.53f,offset),new Vector3(.064f,.068f,4.31f),iron);
+                        }
+                    }
                     MappedArt.TreeBed(g,new Vector3(6.85f,.073f,offset),4.3f+(k%19)*.119f,4.57f,k>>1);
                 }
                 if(g.low) continue;
@@ -475,9 +502,13 @@ namespace Haven
                 else if(props.planter&&(k>>12)%3==0)CycleStand(g,at);
                 else if(props.planter&&(k>>12)%3==1)SortingBins(g,at);
                 else if(props.planter){
-                    g.Box(at+Vector3.up*.2f,new Vector3(.91f,.4f,2.26f),Metal);
-                    g.Box(at+Vector3.up*.405f,new Vector3(.97f,.06f,2.32f),C(0x515953));
-                    MappedArt.HedgeRow(g,at+Vector3.up*.435f,.83f,.62f,2.17f,k);
+                    bool utility=(k>>17)%4==0;
+                    if(utility)MappedArt.ServiceBox(g,at-Vector3.forward*.72f,Vector3.forward,k);
+                    var center=utility?at+Vector3.forward*.45f:at;
+                    float span=utility?1.36f:2.26f;
+                    g.Box(center+Vector3.up*.2f,new Vector3(.91f,.4f,span),Metal);
+                    g.Box(center+Vector3.up*.405f,new Vector3(.97f,.06f,span+.06f),C(0x515953));
+                    MappedArt.HedgeRow(g,center+Vector3.up*.435f,.83f,.62f,span-.09f,k);
                 }
                 if((k&7)==1){
                     Flat(g,3.19f,-.58f,3.56f,.58f,Surface+.008f,Metal);

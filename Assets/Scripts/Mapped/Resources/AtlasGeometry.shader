@@ -38,7 +38,7 @@ Shader "Haven/AtlasGeometry"
             struct v2f
             {
                 float4 pos:SV_POSITION;
-                float3 wp:TEXCOORD0;
+                float3 wp:TEXCOORD0; half radiance:TEXCOORD7;
                 half3 norm:TEXCOORD1;
                 SHADOW_COORDS(2)
                 float3 tag:TEXCOORD3;
@@ -48,9 +48,10 @@ Shader "Haven/AtlasGeometry"
             v2f vert(app v)
             {
                 v2f o;
-                o.pos=UnityObjectToClipPos(v.vertex);
+                o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
                 o.lot=v.lot;
                 o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+            o.radiance=liveLights(o.wp);
                 o.norm=UnityObjectToWorldNormal(v.normal);
                 float payload=floor(v.color.a*255+.5);
                 float code=floor(payload*.25);
@@ -99,6 +100,10 @@ Shader "Haven/AtlasGeometry"
                 else if(style==9) { pitch=float2(3.26,3.96); aperture=float2(.383,.331); }
                 else if(style==10) { pitch=float2(3.21,3.75); aperture=float2(.321,.342); }
                 else { pitch=float2(3.11,5.59); aperture=float2(.401,.157); }
+                // A material family shares its bay rhythm around corners.
+                float scheme=floor(salt(floor(paint.rb*255+.5)+style)*5);
+                pitch.x*=scheme==0?.79:scheme==1?1.21:scheme==2?.91:1;
+                aperture.x=min(.436,aperture.x*(scheme==1?1.18:scheme==3?.83:1));
                 float2 cells=clamp(floor(raw/max(coverage,.000001)/pitch+.5),1,1024);
                 float2 hasUV=step(.000001,coverage);
                 float2 coord=lerp(meters/pitch,uv*cells,hasUV);
@@ -198,6 +203,17 @@ Shader "Haven/AtlasGeometry"
                     glow*=1-trim;
                     glazing*=1-trim;
                 }
+                // Fluted piers, paired window surrounds, or projecting lintels.
+                // Filter at bay scale and keep the glass and lighting intact.
+                half pairBand=rule(frac(coord.x*.5+.5)-.5,.076,pixel.x*.5);
+                half edge=rule(abs(st.x)-.466,.029,pixel.x);
+                half hood=rule(st.y-aperture.y-.054,.035,pixel.y);
+                half reveal=rule(st.y-aperture.y-.013,.033,pixel.y);
+                half accent=scheme==0?pairBand:scheme==1?hood*wx:scheme==2?edge:
+                            scheme==3?hood:0;
+                half solid=fine*(1-glazing);
+                paint*=1-solid*(scheme==1 || scheme==3 ? .38*reveal : .21*pairBand);
+                paint=lerp(paint,scheme==2?half3(.22,.259,.26):lining,accent*solid*.53);
                 // Painted shop fascias and the slightly recessed lower floor
                 // continue around street corners beyond the near mesh.
                 float street=1-smoothstep(2.86,3.14,wp.y);
@@ -245,6 +261,9 @@ Shader "Haven/AtlasGeometry"
                     paint*=lerp(half3(1,1,1),lawn*half3(1.85,2.05,2.25),.83*close);
                     #endif
                 }
+                #ifdef URBAN_SURFACES
+                if(code==14 || code==15)paint=membraneRoof(paint,p);
+                #endif
                 half grain=salt(floor(p*2.21));
                 return paint*(1+(grain-.5)*.085*close);
             }
@@ -266,6 +285,12 @@ Shader "Haven/AtlasGeometry"
                 half3 tar=code==17 ? half3(.417,.438,.456) : half3(.335,.382,.42);
                 #ifdef URBAN_SURFACES
                 tar=urbanFinish(tar,wp,half3(0,1,0),1)*(code==17?1.12h:1.0h);
+                // Wheel wear follows the surveyed road ribbon. Filter out
+                // subpixel tyre bands before the district changes detail.
+                float lane=abs(x)*(code>=19?2:1);
+                float track=abs(abs(frac(lane)-.25)-.074);
+                half polish=(1-smoothstep(.012,.056,track))*(1-smoothstep(.015,.09,w));
+                tar*=1-.109h*polish+.058h*smoothstep(.36,.46,abs(x));
                 #endif
                 half curb=rule(abs(x)-.478,.02,w);
                 half paint=rule(abs(x)-.432,.015,w);
@@ -334,15 +359,22 @@ Shader "Haven/AtlasGeometry"
 
                 #ifdef URBAN_SURFACES
                 if(code>=1&&code<=11&&glazing<.05)paint=facadePatina(paint,i.wp,n,i.lot);
+                if(code>=1 && code<=11 && glazing<.5){
+                    float2 wall=float2(dot(i.wp.xz,float2(-n.z,n.x)),i.wp.y);
+                    half streak=tex2D(_Aggregate,wall*float2(.21,.026)).g;
+                    half rain=saturate((streak-.41h)*3);
+                    if(code!=8)mineralWall(paint,n,i.wp,(code==3||code==4||code==11)?1:0,1-saturate(glazing*2));
+                    paint*=1-.13h*rain-.18h*(1-smoothstep(.12,1.55,i.wp.y));
+                }
                 if(code==22 || (code>=17 && code<=20))
                     n=pavementNormal(i.wp,n,code==22?3:1);
                 #endif
                 half shadow=SHADOW_ATTENUATION(i)*cloudLight(i.wp);
                 half sky=saturate(.51+n.y*.48+n.x*.055-n.z*.05);
                 half ao=lerp(.86,1,saturate(i.wp.y*.32+.40*n.y));
-                half3 indirect=lerp(half3(.368,.384,.477),half3(.681,.728,.821),sky)*ao;
+                half3 indirect=lerp(half3(.324,.314,.361),half3(.568,.637,.733),sky)*ao;
                 half sun=saturate(dot(n,_WorldSpaceLightPos0.xyz))*shadow;
-                half3 direct=_Daylight*half3(.89,.86,.81)*sun;
+                half3 direct=_Daylight*half3(.99,.97,.94)*sun;
                 half3 lit=indirect*lerp(1,half3(.81,.67,.72),_Dusk)+direct;
                 // Roll off the brightest stone and metal before display clipping.
                 lit=min(lit,1.0)+max(lit-1,0)*.42;
@@ -367,7 +399,7 @@ Shader "Haven/AtlasGeometry"
                 half3 lamp=half3(1,.736,.401);
                 if(code>=1 && code<=11)
                     lamp=lerp(half3(1,.55,.205),half3(.857,.915,1),saturate((i.tint.b-i.tint.r)*2+.31));
-                color+=glow*(_Night+_Dusk*.16)*lamp;
+                color+=glow*i.radiance*(_Night+_Dusk*.16)*lamp;
                 if(code>=17 && code<=20)
                     color+=half3(.43,.218,.062)*(_Night+_Dusk*.25)*(.47+.44*cos((i.wp.x+i.wp.z)*.23));
                 #ifdef URBAN_SURFACES

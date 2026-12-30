@@ -47,6 +47,32 @@ namespace Haven
                 return site;
             }
 
+            public void IndexDistrict(RealRegion map,int id){
+                if(world!=map.world||chunk!=id)Index(map,id);
+            }
+            public bool InBuilding(Vector3 p,RealRegion map,int id){
+                int cx=id%RealRegion.Across,cz=id/RealRegion.Across;
+                for(int z=Max(0,cz-1);z<=Min(RealRegion.Across-1,cz+1);z++)
+                for(int x=Max(0,cx-1);x<=Min(RealRegion.Across-1,cx+1);x++){
+                    var district=map.regions[z*RealRegion.Across+x];
+                    if(district==null)continue;
+                    foreach(var f in district){
+                        if(f.type!=1||f.minHeight>5)continue;
+                        var bounds=f.pickBounds;
+                        if(Abs(bounds.center.x-p.x)>bounds.extents.x||Abs(bounds.center.z-p.z)>bounds.extents.z)continue;
+                        bool inside=false;
+                        for(int k=0;k<f.rings.Length;k++){
+                            int start=f.rings[k],end=k+1<f.rings.Length?f.rings[k+1]:f.points.Length;
+                            for(int i=start,j=end-1;i<end;j=i++){
+                                var a=f.points[j];var b=f.points[i];
+                                if((a.z>p.z)!=(b.z>p.z)&&p.x<a.x+(b.x-a.x)*(p.z-a.z)/(b.z-a.z))inside=!inside;
+                            }
+                        }
+                        if(inside)return true;
+                    }
+                }
+                return false;
+            }
             void Index(RealRegion map,int id)
             {
                 world=map.world;

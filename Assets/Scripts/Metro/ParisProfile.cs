@@ -18,7 +18,7 @@ namespace Haven
                 Txt(R(x+15,y+5,width-20,24),value,16,White,true);
                 Txt(R(x+15,y+29,width-20,20),label,12,ink);
             }
-            Datum(201,170,city,timeText,Pearl);
+            Datum(201,170,city==UnionCityName?"SF - Google Earth":city,timeText,Pearl);
             Datum(371,166,popText,moodText,Pearl);
             Datum(537,173,fundText,netText,sim.Stats.Net<0?Rose:Mint);
             string heading=venueActive?"Venue":cabinActive?"On board":roomActive?"Room view":"Floor plan";
@@ -203,8 +203,8 @@ namespace Haven
                     if(Option(0,153,"Ask for 5% off",HousingChoice.AskFive))return;
                     if(Option(161,155,"Ask for 12% off",HousingChoice.AskTwelve))return;
                 }else Txt(R(x,y,316,28),"Lease review in "+h.MonthsLeft+" months",14,Pearl);
-                var deal=g.DirectDeal(g.places[h.Home].key,g.people[n].identity,h);
-                y+=37;Option(0,316,deal.accepted.final>0?"Buy   ·   "+Money(deal.accepted.final/10)+" down":
+                var deal=g.DirectDeal(central?p.name:p.identity,h);
+                y+=37;Option(0,316,deal.accepted.final>0?"Offer   ·   up to "+Money(deal.accepted.final):
                     "Offer declined   ·   Ask "+Money(deal.ask),HousingChoice.Purchase);
             }
         }

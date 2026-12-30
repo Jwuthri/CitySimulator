@@ -33,7 +33,7 @@ Shader "Haven/TrafficLamps"
             {
                 UNITY_SETUP_INSTANCE_ID(v);
                 v2f o;
-                o.pos=UnityObjectToClipPos(v.vertex);
+                o.pos=liveClip(mul(unity_ObjectToWorld,v.vertex).xyz);
                 o.uv=v.uv;
                 o.tint=v.tint;
                 return o;

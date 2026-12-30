@@ -112,7 +112,13 @@ namespace Haven
             x+=16;
 
             AccessStrip(x,y+48);y+=68;
-            PaintSheet(x,y+49);
+            PaintSheet(x,y+49);GardenTools();
+            if(paintingRow){
+                LotCard(R(22,160,300,64));
+                Txt(R(34,165,276,24),$"Lot {rowIndex+1} of {reviewTiles.Count}  ·  {likelyStarts} starts before edits",14,White,true);
+                int sum=rowBill-Catalog.Price(reviewTiles[rowIndex])+cost;
+                Txt(R(34,190,276,26),$"Draft {Money(sum)}  ·  Capacity {reviewCapacity-CitySim.OpeningSize(reviewTiles[rowIndex])+CitySim.OpeningSize(model)}",14,Mint);
+            }
             Fill(R(x,y+257,440,1),Line);
             DesignerToolbar();
             string hint=Time.unscaledTime<hintUntil && wingHint!=null?wingHint:
@@ -176,7 +182,7 @@ namespace Haven
                 return;
             }
             x+=20;y+=58;
-            if(paintSite)PaintSheet(x,y);else WingControls(x,y);
+            if(paintSite){PaintSheet(x,y);GardenTools();}else WingControls(x,y);
             DesignFooter(x,y+483);
         }
         void WingControls(float x,float y){

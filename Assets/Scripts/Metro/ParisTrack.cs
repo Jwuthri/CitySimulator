@@ -209,7 +209,7 @@ namespace Haven
         }
         void Person(Camera cam,StreetModels people,Vector3 p,Vector3 direction,int seed,int frame){
             var model=people[8+(seed&7)];
-            stride.SetVector("_Stride",StreetModels.Stride(frame));
+            stride.SetVector("_Stride",StreetModels.Resident(frame,seed));
             Graphics.DrawMesh(model.near,Matrix4x4.TRS(p,Quaternion.LookRotation(direction),Vector3.one),
                 model.material,0,cam,0,stride);
         }

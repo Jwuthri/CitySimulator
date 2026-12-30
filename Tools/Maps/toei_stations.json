@@ -1,0 +1,222 @@
+{
+ "odpt.Station:Toei.Arakawa.Gakushuinshita": [
+  35.716347,
+  139.712529
+ ],
+ "odpt.Station:Toei.Arakawa.Omokagebashi": [
+  35.713012,
+  139.714199
+ ],
+ "odpt.Station:Toei.Arakawa.Waseda": [
+  35.71176,
+  139.719003
+ ],
+ "odpt.Station:Toei.Asakusa.Asakusa": [
+  35.70892,
+  139.796542
+ ],
+ "odpt.Station:Toei.Asakusa.Asakusabashi": [
+  35.697494,
+  139.786335
+ ],
+ "odpt.Station:Toei.Asakusa.Daimon": [
+  35.65687,
+  139.754679
+ ],
+ "odpt.Station:Toei.Asakusa.HigashiGinza": [
+  35.669915,
+  139.76735
+ ],
+ "odpt.Station:Toei.Asakusa.HigashiNihombashi": [
+  35.692123,
+  139.784886
+ ],
+ "odpt.Station:Toei.Asakusa.Kuramae": [
+  35.703128,
+  139.790858
+ ],
+ "odpt.Station:Toei.Asakusa.Mita": [
+  35.646749,
+  139.746877
+ ],
+ "odpt.Station:Toei.Asakusa.Nihombashi": [
+  35.681796,
+  139.775814
+ ],
+ "odpt.Station:Toei.Asakusa.Ningyocho": [
+  35.686345,
+  139.782276
+ ],
+ "odpt.Station:Toei.Asakusa.Shimbashi": [
+  35.665386,
+  139.759338
+ ],
+ "odpt.Station:Toei.Asakusa.Takaracho": [
+  35.675606,
+  139.771966
+ ],
+ "odpt.Station:Toei.Mita.Hibiya": [
+  35.676585,
+  139.760274
+ ],
+ "odpt.Station:Toei.Mita.Jimbocho": [
+  35.695331,
+  139.758213
+ ],
+ "odpt.Station:Toei.Mita.Kasuga": [
+  35.709532,
+  139.753287
+ ],
+ "odpt.Station:Toei.Mita.Mita": [
+  35.64865,
+  139.748998
+ ],
+ "odpt.Station:Toei.Mita.Onarimon": [
+  35.660774,
+  139.751366
+ ],
+ "odpt.Station:Toei.Mita.Otemachi": [
+  35.684093,
+  139.762798
+ ],
+ "odpt.Station:Toei.Mita.Shibakoen": [
+  35.654186,
+  139.74985
+ ],
+ "odpt.Station:Toei.Mita.Suidobashi": [
+  35.70346,
+  139.755147
+ ],
+ "odpt.Station:Toei.Mita.Uchisaiwaicho": [
+  35.669344,
+  139.75533
+ ],
+ "odpt.Station:Toei.Oedo.Akabanebashi": [
+  35.654985,
+  139.743989
+ ],
+ "odpt.Station:Toei.Oedo.AoyamaItchome": [
+  35.673067,
+  139.723925
+ ],
+ "odpt.Station:Toei.Oedo.AzabuJuban": [
+  35.656448,
+  139.73633
+ ],
+ "odpt.Station:Toei.Oedo.Daimon": [
+  35.656671,
+  139.755696
+ ],
+ "odpt.Station:Toei.Oedo.HongoSanchome": [
+  35.70751,
+  139.760524
+ ],
+ "odpt.Station:Toei.Oedo.Iidabashi": [
+  35.702952,
+  139.745257
+ ],
+ "odpt.Station:Toei.Oedo.Kachidoki": [
+  35.658934,
+  139.777138
+ ],
+ "odpt.Station:Toei.Oedo.Kasuga": [
+  35.708493,
+  139.752487
+ ],
+ "odpt.Station:Toei.Oedo.KiyosumiShirakawa": [
+  35.682355,
+  139.798758
+ ],
+ "odpt.Station:Toei.Oedo.KokuritsuKyogijo": [
+  35.679896,
+  139.714667
+ ],
+ "odpt.Station:Toei.Oedo.Kuramae": [
+  35.705587,
+  139.792244
+ ],
+ "odpt.Station:Toei.Oedo.MonzenNakacho": [
+  35.672772,
+  139.795124
+ ],
+ "odpt.Station:Toei.Oedo.Morishita": [
+  35.687926,
+  139.798251
+ ],
+ "odpt.Station:Toei.Oedo.Roppongi": [
+  35.664106,
+  139.731354
+ ],
+ "odpt.Station:Toei.Oedo.Ryogoku": [
+  35.696807,
+  139.797469
+ ],
+ "odpt.Station:Toei.Oedo.ShinOkachimachi": [
+  35.707009,
+  139.782166
+ ],
+ "odpt.Station:Toei.Oedo.Shiodome": [
+  35.663193,
+  139.760225
+ ],
+ "odpt.Station:Toei.Oedo.Tsukijishijo": [
+  35.664919,
+  139.766929
+ ],
+ "odpt.Station:Toei.Oedo.Tsukishima": [
+  35.663757,
+  139.783912
+ ],
+ "odpt.Station:Toei.Oedo.UenoOkachimachi": [
+  35.707949,
+  139.773351
+ ],
+ "odpt.Station:Toei.Oedo.UshigomeKagurazaka": [
+  35.700911,
+  139.735894
+ ],
+ "odpt.Station:Toei.Oedo.UshigomeYanagicho": [
+  35.699501,
+  139.72504
+ ],
+ "odpt.Station:Toei.Oedo.WakamatsuKawada": [
+  35.699188,
+  139.718043
+ ],
+ "odpt.Station:Toei.Shinjuku.Akebonobashi": [
+  35.692402,
+  139.722317
+ ],
+ "odpt.Station:Toei.Shinjuku.BakuroYokoyama": [
+  35.69193,
+  139.783006
+ ],
+ "odpt.Station:Toei.Shinjuku.Hamacho": [
+  35.688601,
+  139.787725
+ ],
+ "odpt.Station:Toei.Shinjuku.Ichigaya": [
+  35.69153,
+  139.737588
+ ],
+ "odpt.Station:Toei.Shinjuku.Iwamotocho": [
+  35.695607,
+  139.775115
+ ],
+ "odpt.Station:Toei.Shinjuku.Jimbocho": [
+  35.695972,
+  139.757981
+ ],
+ "odpt.Station:Toei.Shinjuku.Kudanshita": [
+  35.695546,
+  139.751738
+ ],
+ "odpt.Station:Toei.Shinjuku.Morishita": [
+  35.687982,
+  139.796623
+ ],
+ "odpt.Station:Toei.Shinjuku.Ogawamachi": [
+  35.695005,
+  139.766449
+ ]
+}

@@ -13,14 +13,9 @@ namespace Haven
         // Two digits per station, households first. Copy on write for async saves.
         public int[] Suburbs;
     }
-    public sealed partial class CitySim
-    {
-        internal ParisRegion Region;
-    }
-
     // Outside the street grid a district has its own pool of households and jobs.
     // A commuter owns seats for a complete itinerary or stays at home.
-    internal sealed partial class ParisRegion
+    internal sealed partial class ParisRegion : HousingMarket
     {
         internal sealed class Hub
         {
@@ -82,9 +77,7 @@ namespace Haven
         internal static int ServiceTime(int seconds)=>seconds<10800?seconds+86400:seconds;
         internal static int Seconds(float hour)=>ServiceTime(Mathf.FloorToInt(hour*3600));
         readonly int[] district=new int[N*N];
-        readonly CitySim sim;
-        internal ParisRegion(CitySim sim,MetroNetwork network){
-            this.sim=sim;
+        internal ParisRegion(CitySim sim,MetroNetwork network):base(sim){
             using var file=new BinaryReader(new MemoryStream(File.ReadAllBytes(
                 System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","ParisRegion.bin"))));
             if(file.ReadInt32()!=0x50525331)throw new InvalidDataException("Paris region version");
@@ -232,7 +225,7 @@ namespace Haven
             CentralWorkers();
             Reserve();
             DailyLife(day);RestorePosts();
-            Households(day,advance,stats.ResidentialDemand,ref stats);
+            AdvanceRegionalHouseholds(day,advance,stats.ResidentialDemand,ref stats);
             // Same municipal share as the inherited regional tax base.
             int support=AidShare(market.AidPaid);
             stats.Policies+=support;maintenance+=support;

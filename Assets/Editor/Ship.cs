@@ -15,11 +15,14 @@ public static class Ship
         SocialChecks.Run();
         FamilyChecks.Run();
         BusinessChecks.Verify();
+        CivicChecks.Verify();
         OutingChecks.Run();
         SearchChecks.Run();
         ProjectChecks.Run();
         BusChecks.Run();
         FinanceChecks.Run();
+        CitySim.CheckHousingBook();
+        CitySim.CheckHousingCities();
         MixedChecks.Run();
         MetroChecks.Run();RailChecks.Run();
         StreetMotionChecks.Verify();

@@ -35,11 +35,11 @@ namespace Haven
             if(key<0)return district[(int)(-key-1)]-1;
             int j=AddressIndex(key);return j>=0?places[j].hub:-1;
         }
-        internal long Residence(int id){
+        internal override long Residence(int id){
             if(sim.TryCitizen(id,out var c))return -1L-c.Home;
             int n=LocalPerson(id);return n<0?0:places[people[n].home].key;
         }
-        internal long Workplace(int id){
+        internal override long Workplace(int id){
             if(sim.TryCitizen(id,out var c)&&c.Work>=0)return -1L-c.Work;
             int n=PersonById(id);
             return n>=0&&people[n].Employed?places[people[n].work].key:0;
@@ -68,52 +68,23 @@ namespace Haven
             offersChanged=true;
         }
 
-        internal struct MoveChoice {
-            internal int id,partner,trip,share,arrears,sale,fee,rent,revision;
-            internal long from,to,work;
-            internal MemberTrip[] family;
-            internal MoveChoice[] buyer;
-            internal ParisDeal listing,purchase;
-            internal int adjustment;
-            internal int commute,score,compared;
-            internal bool school;
-            internal Household settled;
-            internal int paid,oldPrice,oldDebt;
-            internal bool Whole=>family!=null;
-            internal bool Buy=>Whole&&settled.Owner;
-            internal int Count=>family?.Length??1;
-            internal bool SameOffer(MoveChoice b){
-                if((buyer==null)!=(b.buyer==null)||buyer!=null&&!buyer[0].SameOffer(b.buyer[0]))return false;
-                var a=this;a.buyer=b.buyer=null;
-                if(a.listing.Count!=b.listing.Count)return false;
-                for(int i=0;i<a.listing.Count;i++)if(!a.listing.At(i).Equals(b.listing.At(i)))return false;
-                a.listing.offers=b.listing.offers=null;
-                if(!Whole)return a.Equals(b);
-                if(!b.Whole||Count!=b.Count)return false;
-                for(int i=0;i<Count;i++)if(!family[i].Equals(b.family[i]))return false;
-                a.family=b.family=null;
-                return a.Equals(b);
-            }
-            internal bool Together=>partner>0;
-            internal int Cash=>share+sale-fee;
-        }
-        internal string AddressLabel(long key){
+        internal override string AddressLabel(long key){
             int hub=HubFor(key);
             return key<0?"Paris"+(hub<0?"":" · "+hubs[hub].name):hub<0?"Suburbs":hubs[hub].name;
         }
-        internal bool Person(int id,out Citizen c,out Household h){
+        internal override bool Person(int id,out Citizen c,out Household h){
             h=default;
             if(sim.TryCitizen(id,out c))return sim.TryHousehold(c,out h);
             int n=LocalPerson(id);
             if(n<0||!HouseholdAt(n,out h))return false;
             c=Occupant(n);return true;
         }
-        int Member(long key,int slot){
+        protected override int Member(long key,int slot){
             if(key<0)return sim.TryResident((int)(-1-key),slot,out var c)?c.Id:0;
             int j=AddressIndex(key);
             return j<0||slot>=places[j].residents?0:people[places[j].first+slot].identity;
         }
-        int Partner(int id){
+        protected override int Partner(int id){
             var f=relatives.Member(id);
             if(f.Spouse!=0)return f.Spouse;
             if(index.TryGetValue(id,out int n)){
@@ -124,20 +95,6 @@ namespace Haven
                 }
             }
             return 0;
-        }
-        internal bool ShareHome(int id,int other){
-            return other>0&&Residence(id)==Residence(other)&&Person(id,out _,out var a)&&
-                Person(other,out _,out var b)&&a.FirstSlot==b.FirstSlot;
-        }
-        internal int Apart(int id){
-            int partner=Partner(id);
-            return partner!=0&&!ShareHome(id,partner)?partner:0;
-        }
-        internal bool Offer(int id,bool together,bool central,out MoveChoice result,out string reason){
-            return SearchMove(id,together,central,false,false,null,out result,out reason);
-        }
-        internal bool HouseholdOffer(int id,bool central,bool buy,out MoveChoice result,out string reason,int adjustment=0){
-            return SearchMove(id,false,central,true,buy,null,out result,out reason,false,adjustment);
         }
     }
 }

@@ -19,6 +19,7 @@ namespace Haven
         public readonly int world,buildingCount,roadCount;
         internal readonly MappedArt.Corners corners=new MappedArt.Corners();
         public readonly bool mixedUse;
+        internal readonly bool unionSquare;
         public readonly Vector3 focal;
         public readonly Vector3 pinnacle;
         public readonly float angle,tilt,distance,lat,lon;
@@ -52,10 +53,15 @@ namespace Haven
         }
         // Decode the selected map from one buffer. Only the caller on Unity's
         // thread may resolve streamingAssetsPath or publish Current.
-        internal static Task<RealRegion> ReadAsync(int id){
+        // A spectator survey belongs to this exact region instance. Restoring
+        // a saved city also restores its own original street and hub database.
+        internal string liveSurvey;
+        internal static string SurveyFolder=>Current?.liveSurvey??Path.Combine(Application.streamingAssetsPath,"Regions");
+        internal static Task<RealRegion> ReadAsync(int id,bool unionSquare=false){
             string path=PathFor(id);
-            return Task.Run(()=>new RealRegion(id,true,path));
+            return Task.Run(()=>new RealRegion(id,true,path,unionSquare));
         }
+        internal static RealRegion ReadLiveSurvey(string folder)=>new RealRegion(5,true,Path.Combine(folder,"5.city")){liveSurvey=folder};
         ref struct RegionReader {
             ReadOnlySpan<byte> bytes;
             public RegionReader(byte[] file){bytes=file;}
@@ -82,8 +88,9 @@ namespace Haven
                 return result;
             }
         }
-        public RealRegion(int id,bool mixedUse=true):this(id,mixedUse,PathFor(id)){}
-        RealRegion(int id,bool mixedUse,string path){
+        public RealRegion(int id,bool mixedUse=true,bool unionSquare=false):this(id,mixedUse,PathFor(id),unionSquare){}
+        RealRegion(int id,bool mixedUse,string path,bool unionSquare=false){
+            this.unionSquare=id==6&&unionSquare;
             world=id;
             this.mixedUse=mixedUse;
             var r=new RegionReader(File.ReadAllBytes(path));
@@ -93,6 +100,7 @@ namespace Haven
             angle=r.ReadSingle();tilt=r.ReadSingle();distance=r.ReadSingle();
             float elevation=id==5?118:id==11?315:id==7?169:id==9?37:id==10?54:36;
             focal=new Vector3(x,elevation,z);
+            if(this.unionSquare){focal=new Vector3(4446.8f,3,4425.6f);distance=210;angle=9;tilt=54;}
             if(id==9){distance=1350;angle=54;tilt=40;}
             if(id==5){distance=890;angle=26;tilt=31;}
             if(id==11){distance=2025;angle=-22;tilt=26;}

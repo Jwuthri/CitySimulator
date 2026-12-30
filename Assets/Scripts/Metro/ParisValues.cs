@@ -14,12 +14,12 @@ namespace Haven
         }
         Amenities[] access;
         bool locationDirty=true,filters,outreach;
-        static HashSet<Vector2Int> shores;
+        HashSet<Vector2Int> shores;
         // Trace all water rings once, independently of rendered chunks. The
         // coordinates are the same 16 m grid used for the centre's coast bonus.
         static HashSet<Vector2Int> Shoreline(){
             var result=new HashSet<Vector2Int>();
-            using var f=new BinaryReader(File.OpenRead(System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","ParisWorld.bin")));
+            using var f=new BinaryReader(File.OpenRead(System.IO.Path.Combine(RealRegion.SurveyFolder,"ParisWorld.bin")));
             if(f.ReadInt32()!=0x57504d31)throw new InvalidDataException("Paris survey version");
             var chunks=new (int x,int z,int size)[f.ReadInt32()];
             for(int i=0;i<chunks.Length;i++)chunks[i]=(f.ReadInt32(),f.ReadInt32(),f.ReadInt32());

@@ -11,7 +11,9 @@ SubShader {
     sampler2D _MainTex;
     UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     float4 _MainTex_TexelSize;
-    float _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
+    float _PlumeCount;
+    float4 _Plumes[6];
+    float _Cinema, _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
     float z(float2 uv) { return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture,uv)); }
     float occ(float d,float a,float b,float rad)
     {
@@ -55,7 +57,41 @@ SubShader {
             }
             ao*=1.5;
         }
-        col*=1-ao*.078*_AO;
+        // A second, tighter radius grounds feet, kerbs and roof fittings
+        // without spreading the broad occlusion across distant silhouettes.
+        half natural=(1-saturate(_DataLayer+_TransitPlan+_HousingView))*(1-_Night);
+        float2 axis=px*max(1.35,scale*.28);
+        float tight=max(.065,rad*.42);
+        float micro=occ(d,z(duv+float2(axis.x,0)),z(duv-float2(axis.x,0)),tight)
+                   +occ(d,z(duv+float2(0,axis.y)),z(duv-float2(0,axis.y)),tight);
+        // The opaque depth behind the fire still contains leaf silhouettes.
+        // Avoid projecting their contact shadows onto the luminous gas.
+        half ignition=0;
+        UNITY_BRANCH if(_PlumeCount>0 && col.r>col.b+.08){
+            [loop] for(int k=0;k<_PlumeCount;k++){
+                float2 q=(uv-_Plumes[k].xy)*_Plumes[k].zw;
+                ignition=max(ignition,saturate(1.45-dot(q,q)));
+            }
+            ignition*=smoothstep(.08,.48,col.r-col.b);
+        }
+        col*=1-(1-ignition)*min(.47,(ao*(.078+.036*natural)+micro*.104*natural)*_AO);
+        // Depth-limited colour bleed and soft highlight diffusion at rest.
+        UNITY_BRANCH if(_Cinema>.5 && natural>.01 && d<650){
+            half3 bounce=0, halo=0;
+            float2 flip=float2(1,1);
+            #if UNITY_UV_STARTS_AT_TOP
+            if (_MainTex_TexelSize.y<0) flip.y=-1;
+            #endif
+            // Six spiral taps keep the same ring extent and total energy.
+            [unroll] for(int j=0;j<6;j++){
+                float2 v=float2(cos(j*2.4),sin(j*2.4))*px*scale*(.53+j*.32);
+                float delta=d-z(duv+v*flip);
+                half3 c=tex2D(_MainTex,uv+v).rgb;
+                bounce+=c*saturate(delta/rad)*saturate(1-abs(delta)/(rad*5));
+                halo+=c*smoothstep(.72,1.,dot(c,half3(.25,.64,.11)));
+            }
+            col+=natural*(1-saturate(col))*(bounce*.026+halo*.012);
+        }
         float2 p=uv-.5;
         UNITY_BRANCH if(_Night>0){
             half3 bloom=0;
@@ -67,20 +103,33 @@ SubShader {
                 [unroll] for(int j=0;j<16;j++)
                     bloom+=glowSample(uv,px,j*2.4,1.2+j*.63);
             }
-            col+=bloom*(_Night*.061);
+            col+=bloom*(_Night*.061)*(1.-.43*ignition);
         }
         // Work in display space, as the built-in player uses Gamma.
         // Preserve planning palette values and keep night lights emissive.
-        half natural=(1-saturate(_DataLayer+_TransitPlan))*(1-_Night);
+        // Keep the colour transform out of the analytical overlays.
+        // Recover fine relief with a bounded, luminance-only local contrast pass.
+        UNITY_BRANCH if(natural>.01){
+            half3 blur=(tex2D(_MainTex,uv+px).rgb+tex2D(_MainTex,uv-px).rgb+
+                        tex2D(_MainTex,uv+float2(px.x,-px.y)).rgb+
+                        tex2D(_MainTex,uv+float2(-px.x,px.y)).rgb)*.25;
+            half3 source=tex2D(_MainTex,uv).rgb;
+            half edge=dot(source-blur,half3(.25,.64,.11));
+            col+=natural*(clamp(edge,-.065h,.065h)*.32h+
+                          smoothstep(.69h,1.h,blur)*.018h);
+        }
         half y=dot(col,half3(.25,.64,.11));
-        col=lerp(y.xxx,col,1.04h-.125h*natural);
+        col=lerp(y.xxx,col,1.04h-.216h*natural);
         col=(col-.43h)*1.04h+.43h;
         half3 curve=col*(1-col)*(col-.49h);
-        col+=natural*(curve*.57h+lerp(half3(.002,.009,.022),half3(.022,.009,-.009),y));
+        col+=natural*(curve*.46h+lerp(half3(.015,.017,.026),half3(.034,.015,-.006),y)
+                     -.046h*smoothstep(.77h,1.h,col));
         // Lift shaded midtones on approach without clipping lamps or pale stone.
         half exposure=_StreetExposure*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
         col+=exposure*saturate(col)*(1-saturate(col));
-        col*=1-.206*dot(p,p);
+        // Thin atmospheric veil over distant blocks before the sky fog.
+        col=lerp(col,half3(.72,.77,.82),natural*.075*smoothstep(140.,790.,d));
+        col*=1-.172*dot(p,p);
         return half4(col,1);
     }
     ENDCG

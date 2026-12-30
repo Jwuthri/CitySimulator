@@ -21,7 +21,7 @@ namespace Haven
         static readonly ConditionalWeakTable<Tile[],LaneConnections> cities=new();
         internal static LaneConnections For(Tile[] map)=>cities.GetValue(map,_=>new LaneConnections());
         readonly List<LanePlan> plans=new(){null};
-        internal static bool JunctionPath(in Tile t)=>t.connections!=0||t.roundabout;
+        internal static bool JunctionPath(in Tile t)=>t.connections!=0||t.roundabout||t.slip!=0;
         internal static int Ports(in Tile arm,int heading){
             if(arm.kind!=Kind.Road||arm.design==Catalog.Pedestrian)return 0;
             if(arm.lanes==0||arm.Median!=0)return 1;
@@ -51,6 +51,7 @@ namespace Haven
             return Put(id,next);
         }
         internal void Reconcile(Tile[] map,int id,ref Tile t){
+            if(t.slip!=0&&SlipRoad.Shape(map,id)!=t.slip)SlipRoad.Restore(ref t);
             if(!Supported(map,id)){
                 if(t.roundabout)t.junction=t.priorControl;
                 t.roundabout=false;t.priorControl=0;t.connections=0;t.ringSize=t.protectedLeft=0;t.adaptiveSignal=false;
@@ -81,6 +82,9 @@ namespace Haven
                     throw new System.IO.InvalidDataException("Lane connection outside road");
                 map[p.id].connections=links.Put(p.id,p.pairs);
             }
+            for(int i=0;i<map.Length;i++)if(map[i].slip!=0&&
+                (SlipRoad.Shape(map,i)!=map[i].slip||map[i].junction!=SlipRoad.Signs(map[i].slip)||map[i].noTurns!=SlipRoad.Bans(map[i].slip)))
+                throw new System.IO.InvalidDataException("Invalid slip road");
             for(int i=0;i<map.Length;i++)if(map[i].roundabout&&(map[i].junction!=0xaa||!Supported(map,i)))
                 throw new System.IO.InvalidDataException("Invalid roundabout");
         }

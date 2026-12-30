@@ -13,7 +13,7 @@ namespace Haven
             parisChoice=default;moveReason=null;
         }
         void ParisMoveOptions(float x,float y,int id){
-            var g=sim.Region;
+            var g=sim.Homes;bool paris=sim.Region!=null;
             if(!g.Person(id,out _,out var h)){moveProfile=0;return;}
             int partner=g.Apart(id);
             const float w=306;
@@ -27,13 +27,13 @@ namespace Haven
             }
             if(moveBids&&parisChoice.id==id){
                 var m=parisChoice;
-                bool both=m.Buy&&m.buyer!=null;
+                bool both=m.Buy&&m.oldPrice>0;
                 if(both){
                     if(Button(R(x,y+51,148,32),"Selling",!viewPurchase))viewPurchase=false;
                     if(Button(R(x+156,y+51,150,32),"Buying",viewPurchase))viewPurchase=true;
                 }
-                bool selling=m.buyer!=null&&!viewPurchase;
-                OfferBook(x,y+90,selling?m.listing:m.purchase);
+                bool selling=m.oldPrice>0&&!viewPurchase;
+                OfferBook(x,y+90,selling?m.listing:ParisRegion.Unpriced(m.purchase));
                 if(selling&&m.Whole){
                     void Adjust(int change){
                         var old=parisChoice;
@@ -47,12 +47,16 @@ namespace Haven
                 return;
             }
             bool rent=parisChoice.id!=0&&!parisChoice.Together&&!parisChoice.Buy;
-            if(Button(R(x,y+94,148,32),"Rent in Paris",rent&&parisChoice.to<0))Search(true,false);
-            if(Button(R(x+156,y+94,150,32),"Rent in suburbs",rent&&parisChoice.to>0))Search(false,false);
-            if(moveEveryone){
+            if(!paris){
+                if(Button(R(x,y+94,moveEveryone?148:w,32),"Rent a home",rent))Search(true,false);
+                if(moveEveryone&&Button(R(x+156,y+94,150,32),"Buy a home",parisChoice.Buy))Search(true,true);
+            }
+            if(paris&&Button(R(x,y+94,148,32),"Rent in Paris",rent&&parisChoice.to<0))Search(true,false);
+            if(paris&&Button(R(x+156,y+94,150,32),"Rent in suburbs",rent&&parisChoice.to>0))Search(false,false);
+            if(moveEveryone&&paris){
                 if(Button(R(x,y+132,148,32),"Buy in Paris",parisChoice.Buy&&parisChoice.to<0))Search(true,true);
                 if(Button(R(x+156,y+132,150,32),"Buy in suburbs",parisChoice.Buy&&parisChoice.to>0))Search(false,true);
-            }else if(partner!=0&&Button(R(x,y+132,w,32),ParisShort("Join "+FamilyName(partner),32),parisChoice.Together)){
+            }else if(!moveEveryone&&partner!=0&&Button(R(x,y+132,w,32),ParisShort("Join "+FamilyName(partner),32),parisChoice.Together)){
                 g.Offer(id,true,false,out parisChoice,out moveReason);
             }
             if(parisChoice.id==id){
@@ -70,44 +74,48 @@ namespace Haven
                 if(choice.Whole){
                     var account=choice.settled;
                     if(choice.oldPrice>0){
-                        Cost("Sale less loan and 3% fee",choice.sale);
+                        Cost("Est. net after loan and fee",choice.sale);
                         if(R(x,row-21,w,21).Contains(mouseUI))
                             tip=Money(choice.oldPrice)+" sale   ·   "+Money(choice.oldDebt)+" loan payoff";
                     }
                     Cost(choice.paid>0?"Move and overdue bills":"Moving cost",-choice.fee-choice.paid);
                     if(account.Arrears>0)Cost("Bills carried",account.Arrears);
                     if(choice.Buy){
-                        Cost("Purchase price",account.Price);
-                        Cost("Down payment  ·  10%",-account.DownPayment);
+                        Cost("Estimated purchase",account.Price);
+                        Cost("Down payment  ·  "+Mathf.RoundToInt(100f*account.DownPayment/Mathf.Max(1,account.Price))+"%",-account.DownPayment);
                         Cost("Loan and upkeep / mo",account.Mortgage+account.Price/720);
                     }else Cost("Rent / mo",choice.rent);
-                    Cost("Savings after move",account.Savings);
+                    Cost("Projected savings",account.Savings);
                     string travel=account.Workers==0?"No commute":$"{choice.commute} min avg. commute";
                     Txt(R(x,y+306,w,20),travel+(choice.school?"  ·  School nearby":"  ·  No school nearby"),13,Pearl);
-                    string detail=choice.buyer!=null?"Buyer  ·  "+FamilyName(choice.buyer[0].id):
-                        $"{choice.compared} homes compared  ·  {account.Workers} jobs kept";
-                    if(choice.buyer!=null||choice.Buy){
-                        var d=choice.buyer!=null?choice.listing:choice.purchase;
-                        if(Button(R(x,y+327,w,23),"Ask "+Money(d.ask)+"   ·   Offers ("+d.Count+")  ›")){
-                            moveBids=true;viewPurchase=choice.buyer==null;
+                    string detail=$"{choice.compared} homes compared  ·  {account.Workers} jobs kept";
+                    if(choice.oldPrice>0||choice.Buy){
+                        var d=choice.oldPrice>0?choice.listing:choice.purchase;
+                        if(Button(R(x,y+327,w,23),"Ask "+Money(d.ask)+"   ·   Review terms  ›")){
+                            moveBids=true;viewPurchase=choice.oldPrice==0;
                         }
                     }else Txt(R(x,y+328,w,20),ParisShort(detail,37),13,Mint,true);
                 }else{
                     Cost("Savings share",choice.share);
-                    if(choice.oldPrice>0)Cost("Sale less loan and 3% fee",choice.sale);
+                    if(choice.oldPrice>0)Cost("Est. net after loan and fee",choice.sale);
                     Cost("Moving cost",-choice.fee);
                     Cost("Arrears carried",choice.arrears);
                     if(!choice.Together)Cost("Monthly rent",choice.rent);
                     else Txt(R(x,row,w,22),"Share the existing household account",13,Muted);
-                    if(choice.buyer!=null)Txt(R(x,y+297,w,22),ParisShort("Buyer  ·  "+FamilyName(choice.buyer[0].id),35),13,Mint);
+                    if(choice.oldPrice>0)Txt(R(x,y+297,w,22),"Asking "+Money(choice.listing.ask),13,Mint);
                     Txt(R(x,y+323,w,22),choice.work==0?"No current employer":choice.trip>=0?"Same employer  ·  Rail commute":"Same employer  ·  Local commute",14,Mint,true);
                 }
                 string action=choice.Together?"Move in together":choice.Buy?"Buy and move":"Sign lease and move";
-                if(choice.oldPrice>0)action=choice.Buy?"Sell, buy and move":"Sell and move";
+                bool pending=choice.oldPrice>0||choice.Buy;
+                if(pending)action=choice.oldPrice>0?"List home for sale":"Submit offer";
                 if(PrimaryButton(R(x,y+354,w,36),action)){
                     if(!g.Relocate(choice)){parisChoice=default;moveReason="The offer has changed. Please search again.";return;}
                     moveProfile=0;following=false;
                     Close();StopTour();InvalidateDailyRoutes();traffic.Refresh();view.Changed();RefreshMap();
+                    if(pending){
+                        Open(Panel.Housing);salesOpen=showListings=true;listingGroup=3;bidPage=0;showLinked=false;trackedListing=id;
+                        Notify("Listed. Resume time to receive offers.");return;
+                    }
                     OpenConnection(id,true);Notify("Moved to "+g.AddressLabel(choice.to));return;
                 }
             }else{
@@ -115,7 +123,7 @@ namespace Haven
                     "Everyone on this account moves together. The new home must fit the household and every worker’s commute.":
                     "Choose a rental or join a partner. Use Household to move everyone or buy a home."),14,moveReason==null?Pearl:Gold);
                 Txt(R(x,y+249,w,73),moveEveryone?
-                    "Selling pays off the old loan after a 3% fee. Buying requires 10% down. Loan payments and upkeep must fit 40% of net income.":
+                    "Selling pays off the old loan after a 3% fee. Down payments depend on credit history. Loan payments and upkeep must fit 40% of net income.":
                     "Savings and bills are split by household size. The mortgage stays with anyone remaining at home.",13,Muted);
                 Txt(R(x,y+332,w,23),$"{wallet.ParisLastWeek:N0} moves last week",14,Mint,true);
                 Txt(R(x,y+358,w,23),$"{wallet.ParisPurchases:N0} purchases   ·   {wallet.ParisSales:N0} sales on moves",13,Muted);

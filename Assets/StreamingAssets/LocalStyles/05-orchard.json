@@ -1,0 +1,7 @@
+{
+  "version": 2, "id": "orchard", "title": "Orchard houses",
+  "cities": ["coastal", "generated", "delta"],
+  "buildings": "homes@1", "frontage": "stone@1",
+  "props": "garden@1", "roads": "sand@1", "vehicles": "warm@1",
+  "wall": 1, "trim": 4, "roof": 4, "ground": 3, "middle": 2, "top": 3
+}

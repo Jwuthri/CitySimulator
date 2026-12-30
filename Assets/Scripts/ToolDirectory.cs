@@ -71,6 +71,10 @@ namespace Haven
             new("How to play","Controls and shortcuts","F1",m=>m.Open(Panel.Help),"help guide")
         };
         static readonly DirectoryItem[] directoryExtras={
+            new("City charter","Seven-chapter campaign","",m=>m.OpenCharter(),"goals mayor"),
+            new("Resident letters","Service requests and follow-up","",m=>m.OpenCharter(1),"complaints newspaper"),
+            new("Family assets","Household wealth and inheritance","",m=>m.OpenCharter(2),"generations dynasty"),
+            new("Visit construction","Find nearby active work","",m=>m.VisitWorks(),"construction equipment"),
             new("Upgrade roads","Resurface existing streets","",m=>m.StartStreetTool(3)),
             new("Planting","Brush trees and shrubs","",m=>{m.PickTool(5);m.designGarden=false;m.groundTool=PlantChoice.Tree;m.Cancel();}),
             new("Trace park","Draw a custom park boundary","",m=>m.TracePark(),"garden plaza"),
@@ -81,7 +85,7 @@ namespace Haven
             new("Harbor tour","Follow a boat","K",m=>m.FollowVessel(),"ship"),
             new("Downtown","Center the camera","H",m=>m.Home()),
             new("Weather","Change the sky","Shift N",m=>m.NextSky()),
-            new("Live Paris","Open the real maps picker","",m=>{m.mappedPicker=true;m.citySelection=12;m.Open(Panel.New);},"flights incidents"),
+            new("Live Paris","Open the real maps picker","",m=>{m.mappedPicker=true;m.citySelection=8;m.Open(Panel.New);},"flights incidents"),
             new("Census","Population and city totals","",m=>m.DirectoryReport(3)),
             new("Headlines","Read the city news","",m=>m.DirectoryReport(1)),
             new("Bus timetable","Departures on the active line","",m=>m.DirectoryBus(true),"schedule times"),
@@ -90,7 +94,15 @@ namespace Haven
             new("Mixed-use homes","Find apartments with shops","",m=>m.VisitNextHome(true)),
             new("Home prices map","Compare property values","",m=>m.DirectoryHousing(1),"housing sales"),
             new("Rents map","Compare monthly rents","",m=>m.DirectoryHousing(2),"housing"),
-            new("Housing stress map","Find households under pressure","",m=>m.DirectoryHousing(3),"housing affordability")
+            new("Housing stress map","Find households under pressure","",m=>m.DirectoryHousing(3),"housing affordability"),
+            new("Search homes","Filter homes for sale or rent","",m=>m.ShowMarket(SearchPage),"housing property listings buy apartments"),
+            new("Property sales","Review bids and sales","",m=>m.ShowMarket(SalesPage),"housing offers"),
+            new("Housing trends","Prices, supply, credit and districts","",m=>m.ShowMarket(TrendsPage),"charts affordability vacancy"),
+            new("Banks","Mortgage lending and foreclosures","",m=>m.ShowMarket(BanksPage),"loans rates housing"),
+            new("Property owners","Landlords, funds and public homes","",m=>m.ShowMarket(OwnersPage),"housing investors"),
+            new("Home builders","Developers and building sites","",m=>m.ShowMarket(BuildersPage),"construction housing"),
+            new("Housing policy","Property taxes, rent limits and grants","",m=>m.ShowMarket(PolicyPage),"rules subsidy"),
+            new("Housing maps","Owners, empty homes and condition","",m=>m.ShowMarket(MapsPage),"overlay vacancy")
         };
         static DirectoryItem DirectoryEntry(string title){
             foreach(var entry in directoryItems)if(entry.title==title)return entry;
@@ -99,7 +111,7 @@ namespace Haven
         }
         void DirectoryHousing(int overlay){
             DirectoryPanel(Panel.Housing);
-            salesOpen=suburbanMarket=false;housingLayer=overlay;RefreshMap();
+            ShowMarket(0);suburbanMarket=false;housingLayer=overlay;RefreshMap();
         }
         void DirectoryPanel(Panel target){
             if(panel!=target)Open(target);
@@ -186,11 +198,15 @@ namespace Haven
             }
             foreach(var item in directoryItems)Match(item);
             foreach(var item in directoryExtras)Match(item);
+            Match(new DirectoryItem("Shortcuts & audio","Keys, lessons and volume","",m=>m.OpenPreferences(),"controls music help hints"));
+            {
+                Match(new DirectoryItem("Walking tour","Explore the streets on foot","",m=>m.StartWalk(),"walk camera"));
+                Match(new DirectoryItem("Local styles","Preview building finishes","",m=>m.OpenStyles(),"style packs architecture"));
+            }
             if(sim.Region!=null){
                 Match(new DirectoryItem("Suburban housing","Explore the regional market","",m=>{m.DirectoryHousing(0);m.suburbanMarket=true;}));
-                Match(new DirectoryItem("Property sales","Review bids and sales","",m=>{m.DirectoryHousing(0);m.salesOpen=true;m.saleOffset=0;m.showBids=false;}));
             }
-            if(Bay.World==0)Match(new DirectoryItem("Promenades & fences","Draw public paths around parks","",m=>m.StartPath(),"walkways trails"));
+            Match(new DirectoryItem("Promenades & fences","Draw public paths around parks","",m=>m.StartPath(),"walkways trails"));
             for(int i=1;i<Layers.Length;i++){
                 var mode=(Layer)i;
                 Match(new DirectoryItem(Layers[i]+" map",mode>=Layer.Employment?"View in map insights":"View city coverage","",m=>m.DirectoryMap(mode),"layers "+LayerHelp[i]));
@@ -255,14 +271,15 @@ namespace Haven
                 bool over=r.Contains(mouseUI),focused=i==directoryFocus;
                 if(over||focused)Fill(r,over?Soft:Selected,7);
                 if(focused)Fill(R(r.x,r.y+7,3,37),Mint,2);
-                float keys=item.shortcut.Length==0?0:52;
+                string shortcut=Shortcut(item.shortcut);
+                float keys=shortcut.Length==0?0:52;
                 if(filtering&&count<=DirectoryRows){
                     Txt(R(r.x+18,r.y+3,278,45),item.title,16,focused?Mint:White,true);
                     Txt(R(r.x+310,r.y+3,760,45),item.description,15,Pearl);
-                    Txt(R(r.xMax-128,r.y+3,104,45),item.shortcut,14,Muted,true,2);
+                    Txt(R(r.xMax-128,r.y+3,104,45),shortcut,14,Muted,true,2);
                 }else{
                     Txt(R(r.x+12,r.y+3,r.width-22-keys,23),item.title,15,focused?Mint:White,true);
-                    if(keys>0)Txt(R(r.xMax-62,r.y+3,50,23),item.shortcut,12,Pearl,true,2);
+                    if(keys>0)Txt(R(r.xMax-62,r.y+3,50,23),shortcut,12,Pearl,true,2);
                     Txt(R(r.x+12,r.y+26,r.width-22,21),item.description,13,Muted);
                 }
                 if(Action(r)||enter&&focused){LaunchDirectoryItem(item);return;}

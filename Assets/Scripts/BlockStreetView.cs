@@ -1,0 +1,102 @@
+using UnityEngine;
+using System.Collections.Generic;
+using static Haven.Grid;
+namespace Haven {
+    public sealed partial class Mayor {
+        bool streetFocus,showFuture;
+        static int TitleKey(){
+            var e=Event.current;
+            if(e.type!=EventType.KeyDown||e.alt||e.control||e.command||e.shift||GUIUtility.keyboardControl!=0)return 0;
+            int step=e.keyCode==KeyCode.LeftBracket?-1:e.keyCode==KeyCode.RightBracket?1:0;
+            if(step!=0)e.Use();
+            return step;
+        }
+        void TraceDoor(int id,Tile t,CurveParcel p){
+            int road=p?.street??sim.SiteFront(Footprint.At(id,t));
+            if(road<0)return;
+            var lot=SurveyAccessForRow(id,t,road,p?.fit.yaw??view.LotFacing(id,t),p);
+            if(lot.fromStreet!=null){
+                var walk=lot.fromStreet.points;
+                for(int i=1;i<walk.Count;i++)DesignLine(Project(walk[i-1]),Project(walk[i]),4,Mint);
+            }
+            var q=Project(lot.entrance);
+            if(q.x<16||q.x>W-16||q.y<74||q.y>H-84)return;
+            Fill(R(q.x-6,q.y-6,12,12),Gold,6);
+            var label=R(q.x-83,q.y+10,166,26);
+            Fill(label,Ink,6);
+            Txt(label,(lot.fromStreet==null?"Blocked":"Door")+"   ·   "+lot.usable+"/"+lot.bays.Count+" bays",13,White,true,1);
+        }
+        // Size-blocked titles consumed no openings in the daily allocation.
+        // Share what remains across smaller alternatives in address order.
+        (int total,int fit,int floors) SmallerListings(BlockSale row,int selectedId){
+            int total=0,fit=0,floors=0;
+            var left=new Dictionary<int,ZoneDemand>();
+            var ids=(int[])row.lots.Clone();System.Array.Sort(ids);
+            foreach(int id in ids){
+                if((uint)id>=Count||!Catalog.ForSale(tiles[id])||tiles[id].kind!=row.kind||
+                    row.fees[System.Array.IndexOf(row.lots,id)]==-1||sim.WaitingOn(id,out _)!=Permit.Size)continue;
+                total++;
+                var t=tiles[id];
+                if(!CanEdit(id)||!t.rules.Planned||t.district.historic||t.mapped||t.build>0)continue;
+                ParcelBook.For(tiles).sites.TryGetValue(id,out var p);
+                if(!left.TryGetValue(t.group,out var pool))pool=sim.RemainingDemand(t.group);
+                while(t.rules.minFloors>(t.district.Active?Mathf.Max(1,(int)t.district.min):1)){
+                    t.rules.minFloors--;FitFloors(ref t,t.rules.minFloors);
+                    if(!t.wings.Valid()||!t.rules.Allows(t.wings)||p!=null&&!p.FitsPlan(t.wings))continue;
+                    if(p!=null)t=p.Measure(t);
+                    if(t.district.Active&&PolicyIssue(id,p,t,sim.Frontage(id),view.LotFacing(id,t))!=null)continue;
+                    if(pool.Reserve(t,id,false)<CitySim.OpeningSize(t))continue;
+                    left[t.group]=pool;fit++;
+                    if(id==selectedId)floors=t.rules.minFloors;
+                    break;
+                }
+            }
+            return(total,fit,floors);
+        }
+        void StreetCard(){
+            var row=wallet.rows[blockPage];
+            int n=row.lots.Length;
+            float x=22,y=94;
+            Card(R(x,y,338,242));x+=15;y+=13;
+            if(Button(R(x,y,135,32),"‹  Block report")){streetFocus=false;accountTab=0;return;}
+            if(Sym(R(x+269,y,38,32),24,"Close")){streetFocus=false;Close();return;}
+            int step=TitleKey();
+            if(Button(R(x,y+46,42,34),"‹"))step=-1;
+            if(Button(R(x+264,y+46,42,34),"›"))step=1;
+            blockTitle=(Mathf.Clamp(blockTitle,0,n-1)+step+n)%n;
+            Txt(R(x+44,y+46,218,34),$"Block {row.number}  ·  Lot {blockTitle+1} / {n}",16,White,true,1);
+            int id=row.lots[blockTitle];
+            if((uint)id>=Count||row.fees[blockTitle]==-1||tiles[id].kind!=row.kind){
+                Txt(R(x,y+102,302,25),"Title retired",15,Pearl);return;
+            }
+            var t=tiles[id];var book=ParcelBook.For(tiles);
+            book.sites.TryGetValue(id,out var parcel);
+            TraceDoor(id,t,parcel);
+            bool vacant=Catalog.ForSale(t);
+            var offer=vacant?SmallerListings(row,id):default;
+            string status=t.build>0?"Building   ·   "+DaysLeft(t.build):vacant?sim.WaitingOn(id,out _)==Permit.Size?"For sale   ·   Too large":"For sale   ·   "+sim.WaitingOn(id,out _):
+                (t.kind==Kind.Homes?t.people+" residents":t.jobs+" jobs filled");
+            Txt(R(x,y+88,305,26),status,16,Mint,true);
+            Txt(R(x,y+116,307,26),offer.total>0?$"Lower minimums could unlock {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Remedy(sim.WaitingOn(id,out _),t.kind):Location(id),13,Pearl);
+            if(Button(R(x,y+152,117,34),"Find door"))GoToLot(id,142);
+            if(Button(R(x+125,y+152,180,34),offer.floors>0?"Try "+offer.floors+(offer.floors==1?" floor":" floors"):vacant?"Revise listing":"Inspect lot")){
+                if(vacant){Revise(id);if(offer.floors>0)revisionRules.minFloors=(byte)offer.floors;}
+                else{Open(Panel.Inspect);selected=id;Preview();}
+            }
+            Txt(R(x,y+193,304,22),"[  ]   Previous / next lot",13,Muted);
+        }
+        void ShowAllStages(){
+            var plans=new List<Tile>(reviewTiles);
+            var all=new List<CurveParcel>(reviewSites);
+            var plots=new List<Footprint>(reviewBoxes);
+            var ids=new List<int>(gridOwners);
+            foreach(var hole in skipped){
+                plans.Add(hole.plan);
+                if(gridReview){plots.Add(hole.box);ids.Add(hole.box.Address);}
+                else all.Add(hole.site);
+            }
+            view.ShowPlan(default,plans[0],pinInk,row:gridReview?ids:null,plots:gridReview?plots:null,
+                parcels:gridReview?null:all,models:plans,buildings:true);
+        }
+    }
+}

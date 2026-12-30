@@ -136,10 +136,16 @@ namespace Haven
             EmergencyLoan=0;
             long balance=(long)State.BalanceRemainder+result.Net;
             State.BalanceRemainder=(int)(balance%30);
-            State.SettledOperating+=State.ApplyCash((int)(balance/30));
+            int settled=State.ApplyCash((int)(balance/30));
+            State.SettledOperating+=settled;
+            State.paidOperations+=settled;
+            State.accruedTax+=(long)result.Taxes.Total+result.LandTax;
             bool closing=day%30==0;
+            int earnings=CityState.AccrueFund(State.Reserve,ref State.reserveDays,closing);
+            if(earnings>0)State.fundIncome+=State.ApplyCash(earnings);
             int service=closing?State.DebtService:0;
             if(closing){
+                State.paidInterest+=service-State.Principal;
                 State.Money-=service;
                 State.Debt-=State.Principal;
             }

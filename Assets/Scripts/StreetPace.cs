@@ -26,6 +26,7 @@ namespace Haven
 
         double PlaybackSeconds(float dt)
         {
+            if(onFoot)return 1;
             double normal=1440.0/dayMinutes;
             if(!StreetTime && !NearStreet){
                 streetSeconds=0;

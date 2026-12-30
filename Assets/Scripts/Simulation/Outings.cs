@@ -33,6 +33,8 @@ namespace Haven
     public partial struct Citizen
     {
         internal Outing shopVisit,parkVisit;
+        // The leisure trip goes to a flat this resident has bid on.
+        internal bool Viewing;
         // Transit bookings can replace estimated commutes with longer walks
         // and waits. Drop a conflicting outing rather than double-book anyone.
         bool Fits(Outing visit)
@@ -45,7 +47,7 @@ namespace Haven
         }
         public Outing Shopping=>Fits(shopVisit)?shopVisit:default;
         public Outing LeisureTrip=>Fits(parkVisit)?parkVisit:default;
-        Outing OutingAt(int minute)=>shopVisit.Includes(minute)?Shopping:parkVisit.Includes(minute)?LeisureTrip:default;
+        Outing OutingAt(int minute)=>Duty.Includes(minute)?Duty:Pickup.Includes(minute)?Pickup:shopVisit.Includes(minute)?Shopping:parkVisit.Includes(minute)?LeisureTrip:default;
         public Outing CurrentOuting(float hour)=>OutingAt(Minute(hour));
         public bool OutingTrip(float hour,out int from,out int to,out float progress)
         {
@@ -53,6 +55,7 @@ namespace Haven
             var visit=OutingAt((int)now);
             from=to=Home;progress=0;
             if(!visit.Valid)return false;
+            from=to=DepartureLot(visit);
             if(now<visit.Start){
                 to=visit.Lot;progress=(now-visit.Depart)/visit.Walk;return true;
             }
@@ -64,7 +67,24 @@ namespace Haven
     public sealed partial class CitySim
     {
         NativeArray<int4> nearbyOutings;
-        void DisposeOutings(){if(nearbyOutings.IsCreated)nearbyOutings.Dispose();}
+        void DisposeOutings(){if(nearbyOutings.IsCreated)nearbyOutings.Dispose();if(viewings.IsCreated)viewings.Dispose();}
+        // Bidders walk to the flat the day after their first offer, before the
+        // final round. Read from saved listings, so a reload keeps the trip.
+        // ponytail: walking distance in the core city only. Add rail bookings
+        // here if suburban buyers should travel too.
+        NativeHashMap<int,int> viewings;
+        void PlanViewings(int day){
+            if(!viewings.IsCreated)viewings=new NativeHashMap<int,int>(64,Allocator.Persistent);
+            viewings.Clear();
+            foreach(var a in State.ParisListings??System.Array.Empty<ParisListing>()){
+                if(a.start+2!=day||a.lease)continue;
+                void Tour(ParisDeal d,long address){
+                    if(address>=0||d.offers==null)return;
+                    foreach(var b in d.offers)viewings.TryAdd(b.buyer,(int)(-1-address));
+                }
+                Tour(a.purchase,a.to);Tour(a.sale,a.from);
+            }
+        }
 
         JobHandle ScheduleOutings(int day, int population, bool stable, int buildingCount,
             JobHandle operations)
@@ -74,6 +94,7 @@ namespace Haven
                 if(socialSchedules.IsCreated)socialSchedules.Dispose();
                 socialSchedules=new NativeArray<SocialSchedule>(residents.Length,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             }
+            PlanViewings(day);
             if(population==0)return operations;
             // On fixed maps the parks stay put but shops can reopen, lose
             // their last employee or change shifts without any map edit.
@@ -81,7 +102,7 @@ namespace Haven
                 Map=map,Sites=sites,Buildings=buildings,Size=size,Options=nearbyOutings,
                 Reports=reports,Stable=stable
             }.Schedule(buildingCount,64,operations);
-            return new OutingJob{Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,
+            return new OutingJob{Schedules=socialSchedules,Options=nearbyOutings,People=residents,Day=day,Size=size,Sites=sites,Viewings=viewings,
                 Route=route,Reports=reports}.Schedule(population,128,nearby);
         }
     }
@@ -147,6 +168,7 @@ namespace Haven
         [ReadOnly] public NativeArray<ushort> Route;
         [ReadOnly] public NativeArray<int4> Options;
         [ReadOnly] public NativeHashMap<int,Operations> Reports;
+        [ReadOnly] public NativeHashMap<int,int> Viewings;
         public NativeArray<Citizen> People;
         [WriteOnly] public NativeArray<SocialSchedule> Schedules;
         public int Day,Size;
@@ -154,7 +176,7 @@ namespace Haven
         public void Execute(int index)
         {
             var c=People[index];
-            c.match=default;c.shopVisit=c.parkVisit=default;
+            c.ShowBonus=0;c.ParkPartner=0;c.match=default;c.shopVisit=c.parkVisit=c.Duty=default;c.Companion=0;c.BikeEscort=c.CarEscort=c.Viewing=false;c.Pickup=default;
             if(c.RegionalJob==0&&c.Age>=14&&c.ClinicAddress==0&&!c.RecoveryDay){
                 var places=Options[c.Home];
                 uint seed=math.hash(new uint3((uint)c.Id,(uint)Day,1387u));
@@ -172,6 +194,10 @@ namespace Haven
                         c.shopVisit=Plan(c,other,true,draw,default);
                 }
                 if(leisure)c.parkVisit=Plan(c,park,false,math.hash(new uint2(seed,11)),c.shopVisit);
+                if(Viewings.TryGetValue(c.Id,out int flat)&&flat!=c.Home&&flat!=c.Work){
+                    var tour=Plan(c,flat,false,math.hash(new uint2(seed,13)),c.shopVisit);
+                    if(tour.Valid){c.parkVisit=tour;c.Viewing=true;}
+                }
             }
             People[index]=c;
             Schedules[index]=new SocialSchedule(c);

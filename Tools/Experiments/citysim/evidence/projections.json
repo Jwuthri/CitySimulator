@@ -1,0 +1,12 @@
+{
+ "note": "Published before opening. Per-day figures; only T10 says weekday. Existing trams: passengers in 2023 in millions, from line pages citing OMNIL, divided by the 290 days a year used in the T10 impact study.",
+ "projected": {
+  "A02371": {"perDay": 75000, "range": [70000, 80000], "source": "https://www.ville-thiais.fr/tramway-t9-le-projet-de-tout-un-territoire/"},
+  "A02373": {"perDay": 21000, "source": "https://www.iledefrance.fr/actes/deliberations/CP16-325RAP.pdf"},
+  "A02527": {"perDay": 25000, "source": "https://www.ville-antony.fr/images/Actualite/2023/Juin/Evenements/Tram-T10_Lettre-d-Information-n21-Juin-2023.pdf"},
+  "A02708": {"perDay": 40000, "source": "https://www.iledefrance.fr/toutes-les-actualites/essonne-le-nouveau-tramway-t12-est-sur-les-rails"},
+  "A02710": {"perDay": 11000, "source": "https://www.val-de-marne.gouv.fr/contenu/telechargement/15915/111594/"}
+ },
+ "days": 290,
+ "existing": {"T1": 50, "T2": 60, "T3a": 66, "T3b": 69, "T5": 20, "T6": 20, "T7": 11, "T8": 17, "T11": 10.7}
+}

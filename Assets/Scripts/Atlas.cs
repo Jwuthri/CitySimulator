@@ -40,7 +40,9 @@ namespace Haven
             }finally{Bay.World=world;Bay.Delta=delta;}
         }
 
-        int citySelection=12;
+        const int UnionCity=16;
+        const string UnionCityName="San Francisco - Google Earth";
+        int citySelection=8;
         int eastbankPopulation=100000;
         static readonly int[] EastbankSizes={100000,250000,500000,1000000};
         bool mappedPicker=true;
@@ -50,11 +52,12 @@ namespace Haven
             Icon(11,x+44,y+41,32,Mint);
             Txt(R(x+73,y+18,165,46),"Choose a city",21,White,true);
             if(Button(R(x+244,y+21,116,40),"Generate")){Open(Panel.Generate);return;}
-            if(Button(R(x+369,y+21,161,40),"Real maps",mappedPicker)&&!mappedPicker){mappedPicker=true;citySelection=12;}
+            if(Button(R(x+369,y+21,161,40),"Real maps",mappedPicker)&&!mappedPicker){mappedPicker=true;citySelection=8;}
             if(Button(R(x+538,y+21,164,40),"Original cities",!mappedPicker)&&mappedPicker){mappedPicker=false;citySelection=0;}
             if(Sym(R(x+721,y+23,38,38),24,"Cancel")){Close();return;}
             x+=27;y+=82;
             Txt(R(x,y,713,22),mappedPicker?"CITY CENTERS    /    8.2 × 8.2 km     ·     Offline street and building data":"TIDEHAVEN    /    Starter cities, landmarks and empty landscapes",13,Mint,true);
+            if(mappedPicker&&Button(R(x+558,y-3,170,28),"Find a place   ⌘G"))OpenFinder();
             void Entry(int id,int slot,float top){
                 bool chosen=id==citySelection;
                 Rect r=R(x+slot*185,top,175,156);
@@ -68,18 +71,22 @@ namespace Haven
             if(mappedPicker){
                 Entry(12,0,y+32);Entry(13,1,y+32);Entry(14,2,y+32);Entry(10,3,y+32);
                 Entry(8,0,y+223);Entry(11,1,y+223);Entry(9,2,y+223);
+                if(Button(R(x,y+191,730,29),UnionCityName+"     ·     Union Square reconstruction     ·     Separate save",citySelection==UnionCity))citySelection=UnionCity;
+                bool union=citySelection==UnionCity;
+                int region=union?1:citySelection-8;
                 var liveCard=R(x+555,y+223,175,156);
                 Fill(liveCard,Solid(0x14393f),13);
                 Outline(liveCard,Mint,12);
                 Fill(R(x+570,y+241,9,9),Mint,5);
-                Txt(R(x+587,y+229,138,32),"Live Paris",18,White,true);
-                Txt(R(x+570,y+265,152,22),"Traffic · Flights",14,Mint);
-                Txt(R(x+570,y+287,152,22),"Road incidents",14,Mint);
+                var liveName=union?"Live Union Square":"Live "+Regions[region];
+                Txt(R(x+587,y+229,141,32),liveName,liveName.Length>13?14:18,White,true);
+                Txt(R(x+570,y+265,152,22),"Weather · Flights",14,Mint);
+                Txt(R(x+570,y+287,152,22),"Transit · Bikes · 7 d",14,Mint);
                 Txt(R(x+567,y+324,151,40),"Explore online  ›",14,White,true,1);
-                if(Action(liveCard,"Explore Live Paris")){
-                    StartCoroutine(LaunchLiveParis());return;
+                if(Action(liveCard,"Explore "+liveName)){
+                    StartCoroutine(LaunchLiveParis(region+5,unionSquare:union));return;
                 }
-                Txt(R(x,y+389,580,20),Footprints[citySelection-8].ToString("N0")+" buildings    ·    OpenFreeMap    © OpenMapTiles    © OpenStreetMap contributors",12,Muted);
+                Txt(R(x,y+389,580,20),Footprints[region].ToString("N0")+" buildings    ·    OpenFreeMap    © OpenMapTiles    © OpenStreetMap contributors",12,Muted);
                 if(Button(R(x+600,y+384,130,26),"Map sources"))Open(Panel.Sources);
             }else{
                 for(int i=0;i<4;i++)Entry(i+1,i,y+32);
@@ -96,31 +103,31 @@ namespace Haven
             }
             y+=413;
             Fill(R(x,y,729,1),Line);
-            Txt(R(x,y+24,401,38),mappedPicker?"Live Paris pauses your city. Starting a city replaces it.":"Starting a city replaces your unsaved progress.",14,Muted);
+            Txt(R(x,y+24,401,38),citySelection==UnionCity?"Starting creates a new save branch.":mappedPicker?"Live mode pauses your city. Starting a city replaces it.":"Starting a city replaces your unsaved progress.",14,Muted);
             if(Button(R(x+399,y+21,92,42),"Cancel"))Close();
-            string label=citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
+            string label=citySelection==UnionCity?"Union Square":citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
             if(PrimaryButton(R(x+504,y+21,225,42),"Start "+label)){
                 int id=citySelection;
-                if(id==15)Begin(false,Crossbay());
-                else if(id>=8)StartCoroutine(LaunchRegion(id-3));
-                else if(id==7)Begin(false,Eastbank(eastbankPopulation));
-                else Begin(id<=4,null,id==6,id>0&&id<5?id:0);
+                LeaveCity("Start",()=>{
+                    if(id==UnionCity)StartCoroutine(LaunchRegion(6,true));
+                    else if(id>=8&&id<15)StartCoroutine(LaunchRegion(id-3));
+                    else StartCoroutine(StageCity(label,id<=4,()=>id==15?Crossbay():id==7?Eastbank(eastbankPopulation):null,id==6,id>0&&id<5?id:0));
+                });
             }
         }
         int preparing;
-        System.Collections.IEnumerator LaunchRegion(int world){
+        System.Collections.IEnumerator LaunchRegion(int world,bool unionSquare=false){
             if(preparing!=0)yield break;
             preparing=world;
             var watch=System.Diagnostics.Stopwatch.StartNew();
-            var load=RealRegion.ReadAsync(world);
+            var load=RealRegion.ReadAsync(world,unionSquare);
             while(!load.IsCompleted)yield return null;
             try{
                 long decoded=watch.ElapsedMilliseconds;
-                Begin(true,null,false,world,load.GetAwaiter().GetResult());
+                if(load.IsCanceled||load.IsFaulted){Notify("Could not read this region");Close();yield break;}
+                yield return StageCity(load.Result.unionSquare?UnionCityName:Regions[world-5],true,null,false,world,load.Result);
                 Debug.Log($"Atlas load {world}, decode {decoded} ms, total {watch.ElapsedMilliseconds} ms");
-            }
-            catch(System.Exception ex){Debug.LogException(ex);Close();Notify("Failed to load the region");}
-            finally{preparing=0;}
+            }finally{preparing=0;}
         }
         void Sources(){
             float x=(W-584)*.5f,y=(H-436)*.5f;

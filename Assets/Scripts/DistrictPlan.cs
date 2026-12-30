@@ -37,7 +37,7 @@ namespace Haven
     {
         internal Tile DistrictModel(Tile[] map,Tile t){
             var code=map[address].district;
-            return Plan(!painted&&code.Active?DistrictPlan.Apply(t,code,address):t);
+            return Measure(Plan(!painted&&code.Active?DistrictPlan.Apply(t,code,address):t));
         }
     }
 

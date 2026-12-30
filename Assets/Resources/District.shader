@@ -38,6 +38,7 @@ SubShader {
         // The fourth value is the displayed hour, synchronized with the city
         // clock during play and with the selected light in a time preview.
         half windowFraction(float4 data,float height){
+            if(data.b>0 && height>round(data.b*255)*3.15+.18)return 0;
             float code=round(data.a*255)-1;
             float kind=floor(code/32);
             half share=saturate((code-kind*32)/31);
@@ -61,7 +62,7 @@ SubShader {
         #include "Follow.cginc"
         struct app { float4 vertex:POSITION; float3 normal:NORMAL; float4 color:COLOR; float owner:TEXCOORD1; float3 kit:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID
         };
-        struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; float3 kit:TEXCOORD6; SHADOW_COORDS(2)
+        struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; half radiance:TEXCOORD7; half4 tint:COLOR; half3 norm:TEXCOORD1; float owner:TEXCOORD5; float3 kit:TEXCOORD6; SHADOW_COORDS(2)
             #if defined(UNITY_INSTANCING_ENABLED) && !defined(URBAN_SURFACES)
             half finish:TEXCOORD4;
             #endif
@@ -73,6 +74,7 @@ SubShader {
             UNITY_SETUP_INSTANCE_ID(v);
             v2f o;
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
+            o.radiance=liveLights(o.wp);
             // Use the same world-space gust for neighbouring crowns. Fade it
             // out well before switching to the distant district mesh.
             if(abs(v.color.a*255-1)<.25){
@@ -85,7 +87,7 @@ SubShader {
                 }
                 v.color.a=0;
             }
-            o.pos=mul(UNITY_MATRIX_VP,float4(o.wp,1));
+            o.pos=liveClip(o.wp);
             o.norm=UnityObjectToWorldNormal(v.normal);
             o.tint=v.color;
             o.owner=v.owner;
@@ -107,7 +109,10 @@ SubShader {
             // Unpack the block's color stream once per vertex. No extra mesh channel.
             half tag=round(v.color.a*255);
             o.surface=0;
-            if(tag>=15 && tag<=18 && abs(v.color.r*255-86)<.25 && abs(v.color.b*255-106)<.25){
+            if(tag==19){
+                o.surface.z=10;
+                o.tint.a=0;
+            }else if(tag>=15 && tag<=18 && abs(v.color.r*255-86)<.25 && abs(v.color.b*255-106)<.25){
                 // Streets.LaneStrip reuses the pane UV interpolator for the
                 // signed distance to the centreline and junction transition.
                 o.surface=half3((tag==16 || tag==18)?3.6h:-3.6h,tag<17?1:0,1);
@@ -137,8 +142,16 @@ SubShader {
             FollowCutout(i.wp,i.pos.xy);
             half3 n=i.norm*rsqrt(max(dot(i.norm,i.norm),.001));
             #ifdef URBAN_SURFACES
-            if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
+            // Unbatched lawn triangles on surveyed parcels use the same
+            // world-space turf as gardens. Restrict to upward ground faces.
+            if(i.surface.z==0 && n.y>.97 && i.wp.y<.15 && i.kit.z<.5 &&
+               i.tint.g>i.tint.r+.045 && i.tint.r>i.tint.b+.06 && i.tint.g>.45)
+                i.tint.rgb=meadow(_LawnMap,i.wp,i.tint.rgb);
+            if(i.surface.z==10)i.tint.rgb=membraneRoof(i.tint.rgb,i.wp.xz);
+            else if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
             if(i.surface.z>=4.5 && i.surface.z<6.5)i.tint.rgb=facadePatina(i.tint.rgb,i.wp,n,i.owner);
+            if(i.surface.z>=4.5 && i.surface.z<6.5)
+                mineralWall(i.tint.rgb,n,i.wp,i.surface.z<5.5?1:0,1);
             n=pavementNormal(i.wp,n,i.surface.z);
             UNITY_BRANCH if(i.surface.z<1.5h && i.surface.y>0 && _DataLayer<.5 && _TransitPlan<.5)
                 i.tint.rgb=laneWear(i.tint.rgb,i.wp,i.surface.xy);
@@ -155,16 +168,19 @@ SubShader {
                 half luma=dot(tex.rgb,half3(.299,.587,.114));
                 i.tint.rgb=lerp(tex.rgb,i.tint.rgb*(1.32h*luma),coat*.82h);
                 polish=tex.a;
+                #ifdef URBAN_SURFACES
+                mineralWall(i.tint.rgb,n,i.wp,0,.46*(1-smoothstep(.16,.42,polish)));
+                #endif
                 // Build the tangent basis only for close textured surfaces. Mirrored
                 // UV islands and scaled wings use the derivatives of the final mesh.
                 float viewDist=distance(i.wp,_WorldSpaceCameraPos.xyz);
-                UNITY_BRANCH if(_HasKitDetails>.5 && viewDist<155 && _DataLayer<.5){
+                UNITY_BRANCH if(_HasKitDetails>.5 && viewDist<325 && _DataLayer<.5){
                     half4 surface=UNITY_SAMPLE_TEX2DARRAY(_KitDetails,float3(i.kit.xy,i.kit.z-1));
                     float3 u=cross(ddy(i.wp),n),v=cross(n,ddx(i.wp));
                     float2 dx=ddx(i.kit.xy),dy=ddy(i.kit.xy);
                     float3 t=u*dx.x+v*dy.x,b=u*dx.y+v*dy.y;
                     float norm=rsqrt(max(max(dot(t,t),dot(b,b)),1e-12));
-                    half fade=1-smoothstep(75,155,viewDist);
+                    half fade=1-smoothstep(130,325,viewDist);
                     half2 offset=surface.ra*2-1;
                     n=normalize(n+(t*offset.x+b*offset.y)*norm*.68*fade);
                     kitMetal=fade*surface.b;
@@ -182,19 +198,20 @@ SubShader {
             half grass=saturate((i.tint.g-i.tint.r)*12);
             i.tint.rgb=lerp(i.tint.rgb,meadow(_LawnMap,i.wp,i.tint.rgb),grass);
             #endif
-            half3 bounce=lerp(half3(.38,.344,.313),half3(.594,.702,.812),sky);
-            half contact=lerp(.76h,1,saturate(i.wp.y*.49h+max(0,n.y)*.54h));
+            half3 bounce=lerp(half3(.335,.294,.263),half3(.506,.603,.727),sky);
+            half contact=lerp(.64h,1,saturate(i.wp.y*.345h+max(0,n.y)*.67h));
             half3 key=_Daylight;
             lit=lerp(lit,bounce*contact*lerp(half3(1,1,1),half3(.81,.67,.72),_Dusk)+sun*key,_CoastalLight);
             half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
             #ifdef URBAN_SURFACES
             half id=i.surface.z;
-            half roughness=(id==-1 || (id>=1 && id<=6))?surfaceRoughness(id,i.tint.rgb):0;
+            half roughness=id==10?.82h:(id==-1 || (id>=1 && id<=6))?surfaceRoughness(id,i.tint.rgb):0;
             color+=reflectedSun(i.wp,n,roughness,sun);
             #endif
             // Cool glazing picks up a moving sky band above the neighboring roofline.
             half pane=saturate((i.tint.b-i.tint.r-.07)*7)*saturate((i.tint.g-i.tint.r)*8)
                          *saturate(1-abs(n.y)*3)*saturate((i.wp.y-2)*.23);
+            half3 roomLamp=half3(1,.72,.36);
             if(i.kit.z>.5){
                 half glass=smoothstep(.45h,.9h,polish)*saturate(1-abs(n.y)*3)*(1-kitMetal);
                 pane=max(pane,glass);
@@ -213,7 +230,24 @@ SubShader {
                 if(i.owner>.5){
                     float ownerKey=floor(i.owner+.5)-1;
                     float4 usage=tex2D(_StreetLight,(float2(fmod(ownerKey,_Lots),floor(ownerKey/_Lots))+.5)/_Lots);
-                    if(usage.a>0 && usage.b==0)fraction=windowFraction(usage,i.wp.y);
+                    if(usage.a>0 && usage.b<.17){
+                        fraction=windowFraction(usage,i.wp.y);
+                        // Two adjacent rooms share a household's lamp temperature.
+                        // Only managed homes participate. Preserve civic and vehicle lighting.
+                        float use=floor((round(usage.a*255)-1)/32);
+                        if(use==0 || (use==7 && i.wp.y>=3.55)){
+                            // Residential atlases tag almost every pane as both
+                            // reflective metal and high gloss. The detail-map metal
+                            // channel fades with LOD, so it cannot gate room light.
+                            glass=smoothstep(.49h,.91h,polish)*saturate(1-abs(i.norm.y)*3);
+                            pane=max(pane,glass);
+                            float unitHash=frac(dot(floor(cells*float2(.5,1)),float2(.3487,.618)) + i.owner*.137);
+                            roomLamp=lerp(half3(1,.59,.27),half3(.94,.86,.71),smoothstep(.25,.96,unitHash));
+                            variant=frac(unitHash+.11*frac(variant*7.3));
+                        }
+                        if(usage.b>0 && i.wp.y>round(usage.b*255)*3.15+.18)
+                            color=lerp(color,half3(.25,.27,.28)*(.7+.15*frac(i.wp.y*8))*(1-.8*_Night),glass*.82);
+                    }
                 }
                 half occupied=fraction>0?smoothstep(-.025,.025,fraction-variant):0;
                 i.tint.a=glass*occupied*lerp(.29h,.56h,frac(variant*8.7));
@@ -221,7 +255,7 @@ SubShader {
                 // Fade from view-space cell size as well as distance so zoom and
                 // oblique camera views never pop from a room to a flat pane.
                 float2 footprint=fwidth(cells);
-                half closeness=(1-smoothstep(68.,148.,distance(i.wp,_WorldSpaceCameraPos.xyz)))
+                half closeness=(1-smoothstep(95.,228.,distance(i.wp,_WorldSpaceCameraPos.xyz)))
                                *(1-smoothstep(.028,.11,max(footprint.x,footprint.y)));
                 if(i.owner>.5 && glass>.03h && closeness>0 && _DataLayer<.5){
                     half insideGlow=i.tint.a;
@@ -241,7 +275,7 @@ SubShader {
             }
             half glow=i.tint.a;
             #ifdef URBAN_SURFACES
-            UNITY_BRANCH if(i.surface.z>6.5h)
+            UNITY_BRANCH if(i.surface.z>6.5h && i.surface.z<10)
                 color=urbanPane(color,i.surface,i.wp,n,glow);
             else
             #endif
@@ -284,7 +318,7 @@ SubShader {
                     source=float2(fmod(id,_Lots),floor(id/_Lots))+.5;
                 }
                 float4 light=tex2D(_StreetLight,source/_Lots);
-                if(i.owner>.5 && light.b==0 && light.a>0){
+                if(i.owner>.5 && light.b<.17 && light.a>0){
                     half chance=windowFraction(light,i.wp.y);
                     float use=floor((round(light.a*255)-1)/32);
                     // Shop window spill stays on the hardscape of the lit
@@ -315,6 +349,11 @@ SubShader {
                     }
                     #endif
                     if(chance<=0 && i.kit.z<.5 && abs(n.y)<.8)glow=0;
+                    if(light.b>0 && i.wp.y>round(light.b*255)*3.15+.18){
+                        glow=0;
+                        if(i.kit.z<.5)color=lerp(color,half3(.16,.18,.19)*(1-.78*_Night),pane*.8);
+                    }
+                    light.b=0;
                 }
                 float2 pole=light.rg-.5;
                 float r=min(length(q-pole),length(q+pole)+1-light.a);
@@ -331,7 +370,7 @@ SubShader {
                     color+=half3(.64,.325,.095)*streak*light.b*_CityWeather.z*(_Night+.44*_Dusk);
                 }
             }
-            color+=glow*(_Night+_Dusk*.19)*half3(1,.72,.36)*1.02;
+            color+=glow*i.radiance*(_Night+_Dusk*.19)*roomLamp*1.02;
             if(_Floodlight>0){
                 float strength=saturate(.63+.31*n.y+.12*n.x);
                 half3 gold=half3(1,.52,.107)*strength;
@@ -340,6 +379,11 @@ SubShader {
             #ifdef URBAN_SURFACES
             if(id>=.5 && id<4.5 && n.y>.7)color=rainedStreet(color,i.wp,n,id);
             #endif
+            UNITY_BRANCH if(_Season.w>.01 && i.wp.y>2.7 && n.y>.58 && _DataLayer<.5 && _TransitPlan<.5 && _HousingView<.5){
+                half snowCover=smoothstep(.58,.96,n.y)*_Season.w;
+                half3 frost=half3(.74,.81,.89)*lerp(lit,indirect*half3(.18,.27,.45),_Night);
+                color=lerp(color,frost,snowCover*.78);
+            }
             color=planningLot(coastalGrade(color),i.wp,i.owner);
             return half4(haze(color,i.wp),1);
         }

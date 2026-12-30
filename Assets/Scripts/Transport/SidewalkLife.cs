@@ -13,9 +13,46 @@ namespace Haven
         static readonly Color32[] canopy={C(0xd85739),C(0xdbae45),C(0x2e495d),C(0x227370),C(0x78364d)};
         static bool HashDog(int id)=>Hash((uint)id)%5==0;
         void StreetProps(in StreetActor a,Matrix4x4 frame,int step,float sq){
-            if(propBudget<=0||sq>72*72||a.Position.y<-.3f||Cutaway>=0||a.Bicycle||a.AtEntrance)return;
+            if(propBudget<=0||sq>72*72||a.Position.y<-.3f||Cutaway>=0||a.Stroller||a.Bicycle||a.AtEntrance)return;
             var g=sidewalk;
             var key=Hash((uint)a.Id);
+            if(a.Activity==StreetActivity.Photograph){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                g.Box(0,1.455f,.33f,.172f,.091f,.017f,C(0x202427));
+                g.Box(0,1.455f,.318f,.155f,.074f,.006f,C(0x9bcbd2,92));
+                g.Box(.061f,1.47f,.344f,.028f,.028f,.009f,C(0x38393f));
+                propBudget--;return;
+            }
+            if(a.Activity==StreetActivity.Play){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                float t=Repeat((float)(CitySecond%3600)+a.Id%17,1.6f)/1.6f;
+                float u=PingPong(2*t,1);
+                var ball=new Vector3(.09f,.115f+1.34f*u*(1-u),.22f+.84f*u);
+                g.Blob(ball,Vector3.one*.114f,C(0xffa335),17u);
+                propBudget--;return;
+            }
+            if(a.Activity==StreetActivity.Cashier){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                var paper=C(0xc99d66);
+                g.Box(0,1.036f,.395f,.3f,.25f,.17f,paper);
+                g.Box(0,1.06f,.395f,.305f,.055f,.176f,canopy[key%canopy.Length]);
+                for(int j=-1;j<=1;j+=2)g.Box(.076f*j,1.203f,.395f,.014f,.09f,.016f,paper);
+                g.Box(0,1.248f,.395f,.166f,.014f,.016f,paper);
+                propBudget--;return;
+            }
+            if(a.Activity==StreetActivity.Phone||a.Activity==StreetActivity.Reading){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                if(a.Activity==StreetActivity.Phone){
+                    g.Box(.215f,1.19f,.374f,.086f,.158f,.016f,C(0x192129));
+                    g.Box(.215f,1.193f,.364f,.073f,.135f,.005f,C(0xbce6f3,128));
+                }else{
+                    g.Box(0,1.19f,.394f,.53f,.315f,.018f,C(0xf2ebdc));
+                    g.Box(0,1.29f,.405f,.48f,.04f,.006f,C(0x334552));
+                    for(int j=0;j<5;j++)for(int k=-1;k<=1;k+=2)
+                        g.Box(.125f*k,1.22f-j*.034f,.405f,.21f,.012f,.006f,C(0x77818b));
+                }
+                propBudget--;return;
+            }
             if(a.Collecting&&a.Speed<.2f&&sq<48*48){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 // Rear loader and a wheeled collection bin while stopped.
@@ -23,6 +60,25 @@ namespace Haven
                 g.Box(.328f,.48f,-2.9f,.52f,.76f,.47f,C(0x315c55));
                 g.Box(.328f,.9f,-2.9f,.57f,.09f,.52f,dark);
                 for(int s=-1;s<=1;s+=2)g.Box(.328f+s*.218f,.105f,-3.06f,.09f,.21f,.18f,dark);
+                propBudget--;return;
+            }
+            if(a.Activity==StreetActivity.Eating||a.Activity==StreetActivity.Takeaway||
+               a.Activity==StreetActivity.TakingOrder||a.Activity==StreetActivity.Clearing){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                if(a.Activity==StreetActivity.Eating){
+                    if(sq<42*42){
+                        g.Cylinder(new Vector3(.115f,.824f,.62f),.048f,.128f,C(0xf7f0dc),8);
+                        g.Cylinder(new Vector3(.115f,.89f,.62f),.041f,.004f,C(0x563327),8);
+                        g.Box(.02f,.774f,.61f,.014f,.012f,.196f,C(0xb0bcc2));
+                    }
+                    g.Cylinder(new Vector3(-.14f,.771f,.61f),.135f,.018f,C(0xf4ead4),10);
+                    g.Cylinder(new Vector3(-.14f,.791f,.61f),.098f,.034f,C(key%2==0?0xd49b49:0x659845),8);
+                }else if(a.Activity==StreetActivity.Takeaway){
+                    g.Box(.22f,.94f,.25f,.21f,.29f,.16f,C(0xc59a62));
+                }else{
+                    g.Box(.17f,1.11f,.28f,.17f,.028f,.24f,C(0x263340));
+                    g.Box(.17f,1.131f,.28f,.141f,.006f,.19f,C(0xc1edf1,120));
+                }
                 propBudget--;return;
             }
             if(a.Activity==StreetActivity.Serving){
@@ -56,8 +112,25 @@ namespace Haven
             bool child=a.Style==6;
             bool umbrella=Rain>.17f&&(key%100)<Rain*86;
             bool dog=a.Activity==StreetActivity.WalkingDog;
+            bool backpack=child&&!a.Outing&&a.Phase!=RidePhase.Riding;
+            bool cane=a.Style==7&&key%4==0&&step>=0;
+            bool luggage=!child&&a.Phase!=RidePhase.None&&key%5==0;
             bool caseBag=!child&&!a.Outing&&key%13==1;
-            if(!umbrella&&!dog&&!caseBag)return;
+            if(sq<47*47&&(backpack||Snow>.18f)){
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                if(backpack){
+                    g.Box(0,.882f,-.159f,.277f,.34f,.16f,canopy[key%canopy.Length]);
+                    g.Box(0,.825f,-.251f,.235f,.126f,.044f,C(0x2f3c4d));
+                    g.Box(0,.844f,-.277f,.181f,.022f,.009f,C(0xece595,28));
+                }
+                if(Snow>.18f){
+                    float neck=child?1.045f:1.43f;
+                    g.Cylinder(Vector3.up*neck,child?.128f:.17f,.078f,canopy[(key+1)%canopy.Length],9);
+                    g.Box(.07f,neck-.093f,.134f,.088f,.233f,.041f,canopy[(key+1)%canopy.Length]);
+                }
+                if(--propBudget<=0)return;
+            }
+            if(!umbrella&&!dog&&!caseBag&&!cane&&!luggage)return;
             g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
             var grip=frame.MultiplyPoint3x4(streetLibrary.Grip(a.Style,step));
             var hand=Quaternion.Euler(0,-g.yaw,0)*(grip-a.Position);
@@ -70,6 +143,17 @@ namespace Haven
                 g.Cylinder(top-Vector3.up*.18f,child?.428f:.566f,.161f,cloth,10,.24f);
                 g.Cylinder(top-Vector3.up*.019f,.241f,.065f,cloth,10,.013f);
                 g.Cylinder(top,.018f,.08f,black,5);
+            }else if(luggage){
+                var basePoint=new Vector3(hand.x,.28f,-.46f);
+                g.Beam(hand,basePoint+Vector3.up*.18f,.024f,black);
+                g.Box(basePoint,new Vector3(.29f,.429f,.215f),cloth);
+                for(int j=-1;j<=1;j+=2)
+                    g.Cylinder(new Vector3(hand.x+j*.102f,.009f,-.45f),.043f,.067f,black,6);
+            }else if(cane){
+                var tip=new Vector3(hand.x*1.16f,.018f,.165f+.147f*Sin(step*PI/24));
+                g.Beam(hand,tip,.024f,C(0x865b36));
+                g.Cylinder(tip,.028f,.052f,black,6);
+                g.Box(hand,new Vector3(.035f,.047f,.131f),black);
             }else if(dog){
                 var neck=new Vector3(.53f,.414f,.745f);
                 var fur=key%2==0?C(0xac7447):C(0x5d483e);
@@ -102,9 +186,15 @@ namespace Haven
             if(dir.sqrMagnitude<1||(eye-site).sqrMagnitude>95*95||
                !PlacePerson(PersonAt(c,slot,lot,StreetActivity.Construction,site,dir.normalized)))return;
             var g=sidewalk;g.origin=site;g.yaw=Atan2(dir.x,dir.z)*Rad2Deg;
-            float turn=hour*3600+lot%51;
+            float turn=(float)(CitySecond%3600)+lot%51;
             var vest=C(0xf19d33);var navy=C(0x26394a);
             g.Cylinder(Vector3.up*1.73f,.182f,.108f,vest,8,.13f);
+            if(c.Employer==Kind.Offices){
+                // Architects carry a drawing board on a short inspection.
+                g.Box(new Vector3(0,1.03f,.29f),new Vector3(.49f,.035f,.33f),navy);
+                g.Box(new Vector3(0,1.055f,.29f),new Vector3(.45f,.015f,.29f),C(0xe3edf5));
+                propBudget--;return;
+            }
             var tool=new Vector3(.05f,.89f+.12f*Sin(turn*2.6f),.24f);
             g.Box(tool,new Vector3(.41f,.078f,.08f),navy);
             g.Box(tool-Vector3.up*.23f,new Vector3(.19f,.41f,.158f),vest);

@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Jobs;
@@ -66,7 +67,7 @@ namespace Haven
     }
 
     [Serializable]
-    public struct CityStats
+    public partial struct CityStats
     {
         public int Population, PopulationChange, Jobs, Employed, Happiness, Traffic, LandValue, Pollution;
         public int PowerUsed, PowerCapacity, WaterUsed, WaterCapacity;
@@ -138,6 +139,7 @@ namespace Haven
             State = state?.Copy() ?? new CityState();
             State.Debt = Math.Clamp(State.Debt,0,500000000);
             State.RepayPercent = Math.Clamp(State.RepayPercent,0,10);
+            if(!State.accountStart.known)State.accountStart=CashBasis.At(State);
             world = new World("Haven simulation");
             try
             {
@@ -166,6 +168,8 @@ namespace Haven
                 stats = new NativeArray<CityStats>(1, Allocator.Persistent);
                 InitRail();
                 InitCitizens();
+                gridMarket=new HousingMarket(this);gridMarket.LoadRecent();
+                Book=new HousingBook(this);
                 ImportUtilities();
                 if (state == null)
                 {
@@ -212,7 +216,7 @@ namespace Haven
 
         public void Dispose()
         {
-            if(dayQueued) queuedDay.Ledger.Complete();
+            if(dayQueued) FinishDay();
             dayQueued=false;
             if(venueHandle.IsAllocated)venueHandle.Free();
             DisposeFinances();
@@ -228,6 +232,27 @@ namespace Haven
 
         PopulationWork queuedDay;
         bool dayQueued,parcelPhase;
+        Task<bool> moves;
+        Task accounts;
+        int publishedTiles=-1;
+        Action prepareStreet;
+        internal bool StreamHousing=>Region==null&&living>=100000&&!HousingBook.Proof;
+        // The housing worker owns the idle roster and native map exclusively.
+        // Only publish changed lot values to the renderer after joining it.
+        readonly System.Collections.Generic.List<int> changedHomes=new();
+        int ownershipDelta;
+        internal void ChangeHome(int lot,Tile t){
+            map[lot]=t;
+            if(dayQueued)changedHomes.Add(lot);else Tiles[lot]=t;
+        }
+        void PublishHomes(){
+            foreach(int lot in changedHomes)Tiles[lot]=map[lot];
+            changedHomes.Clear();
+            if(ownershipDelta!=0){
+                var m=Market;m.Owners+=ownershipDelta;m.Renters-=ownershipDelta;
+                Market=m;ownershipDelta=0;
+            }
+        }
         Passengers queuedPassengers;
         int queuedRoutes;
         internal int StreamedCensuses { get; private set; }
@@ -245,35 +270,78 @@ namespace Haven
 
         // Only the passive city view queues work across a render. Inspection,
         // edits, tests and multi-day jumps still publish synchronously.
-        internal void QueueDay(Passengers passengers=null,int routes=0)
+        internal void QueueDay(Passengers passengers=null,int routes=0,Action street=null)
         {
             if(dayQueued) throw new InvalidOperationException("Day already queued");
             EndEventDay();
-            Evaluate(true, true);
-            if(parcelPhase){
-                queuedPassengers=passengers;
-                queuedRoutes=routes;
-                JobHandle.ScheduleBatchedJobs();
-            }else QueueBookings(passengers,routes);
+            queuedPassengers=passengers;queuedRoutes=routes;
+            prepareStreet=street;
+            if(StreamHousing){
+                SettleFire();OpenMarket();
+                dayQueued=true;
+                moves=Task.Run(()=>Homes.MoveWeek(State.Day+1));
+            }else StartCensus(null);
+        }
+
+        void StartCensus(bool? moved){
+            Evaluate(true,true,moved);
+            if(parcelPhase)JobHandle.ScheduleBatchedJobs();
+            else QueueBookings(queuedPassengers,queuedRoutes);
+        }
+
+        void FinishMoves(){
+            bool moved=moves.GetAwaiter().GetResult();
+            moves=null;
+            PublishHomes();
+            dayQueued=false;
+            StartCensus(moved);
         }
 
         // Growth determines the number of resident slots. Only resize the
         // ECS pool after that census completes, between rendered frames.
         void StartRoutines(){
-            queuedDay.Ledger.Complete();
+            queuedDay.Ledger.Complete();MidnightProbe.Mark("census");
             RememberCensus();
             queuedDay=LiveDay(queuedDay.Day,true,false);
             parcelPhase=false;
             StreamedCensuses++;
-            QueueBookings(queuedPassengers,queuedRoutes);
+            QueueBookings(queuedPassengers,queuedRoutes);MidnightProbe.Mark("schedule");
             queuedPassengers=null;
         }
 
         internal bool PollDay(){
             if(!dayQueued)return true;
+            if(moves!=null){
+                if(!moves.IsCompleted)return false;
+                FinishMoves();
+                return false;
+            }
+            if(accounts!=null)return accounts.IsCompleted;
             if(!queuedDay.Ledger.IsCompleted)return false;
-            if(parcelPhase)StartRoutines();
-            return queuedDay.Ledger.IsCompleted;
+            if(parcelPhase){StartRoutines();return false;}
+            if(!StreamHousing)return true;
+            // No job holds the ledger now. Keep the display lists alive
+            // through monthly rent, deeds and the next day's street index.
+            if(publishedTiles<0){
+                FinishPopulation(queuedDay);MidnightProbe.Mark("simulationWait");
+                publishedTiles=0;
+            }
+            // A cold map can fault in tens of MiB. The replay uses cached
+            // meshes until publication, so spread the copy over frames.
+            long until=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency/250;
+            while(publishedTiles<map.Length){
+                int batch=math.min(8192,map.Length-publishedTiles);
+                NativeArray<Tile>.Copy(map,publishedTiles,Tiles,publishedTiles,batch);
+                publishedTiles+=batch;
+                if(publishedTiles<map.Length&&System.Diagnostics.Stopwatch.GetTimestamp()>=until)return false;
+            }
+            BeginPublication(queuedDay.Day,true);
+            publishedTiles=-1;
+            accounts=Task.Run(()=>{
+                Book.Daily(queuedDay.Day,true,true);
+                prepareStreet?.Invoke();
+            });
+            return false;
         }
 
         void QueueBookings(Passengers passengers,int routes){
@@ -286,21 +354,35 @@ namespace Haven
         internal void FinishDay()
         {
             if(!dayQueued) return;
-            if(parcelPhase)StartRoutines();
-            FinishPopulation(queuedDay);
-            dayQueued=false;
-            PublishDay(queuedDay.Day, true);
+            if(moves!=null)FinishMoves();
+            if(accounts!=null){
+                accounts.GetAwaiter().GetResult();accounts=null;
+                MidnightProbe.Mark("accountsWait");
+                PublishHomes();
+                dayQueued=false;
+                Book.PublishDaily(queuedDay.Day);
+                EndPublication(queuedDay.Day,true);
+            }else{
+                if(parcelPhase)StartRoutines();
+                // Input or shutdown during the copy must not settle twice.
+                if(publishedTiles<0)FinishPopulation(queuedDay);
+                publishedTiles=-1;MidnightProbe.Mark("simulationWait");
+                dayQueued=false;
+                PublishDay(queuedDay.Day,true);
+            }
+            prepareStreet=null;queuedPassengers=null;
             if(venueHandle.IsAllocated)PublishVenues();
             else ScheduleEvents(true);
         }
 
-        void Evaluate(bool advance, bool background=false)
+        void Evaluate(bool advance, bool background=false,bool? settled=null)
         {
             if(dayQueued) throw new InvalidOperationException("Complete the active day before editing the city");
             if (!map.IsCreated) throw new ObjectDisposedException(nameof(CitySim));
             // Reconcile moving households in the pending census. A second
             // full population pass would rebook a million schedules twice.
-            bool moved=advance&&Region!=null&&Region.MoveWeek(State.Day+1);
+            if(advance&&!settled.HasValue){SettleFire();OpenMarket();}
+            bool moved=settled??(advance&&Homes.MoveWeek(State.Day+1));MidnightProbe.Mark("moves");
             State.Tax = math.clamp(State.Tax, 0, 20);
             int day = State.Day + (advance ? 1 : 0);
             if (!advance)
@@ -360,7 +442,7 @@ namespace Haven
         {
             var network = new NetworkJob
             {
-                Day=day,
+                Day=day,UtilityTunnels=UtilityTunnels,
                 Map = map, Sites = sites, Networks = networks, Queue = queue, Size = size, Advance = advance, Rates = State.Rates,
                 Active = active, ActivePrefix = prefix, Counters = counts, Stops = stops, Route = route,
                 Roads = roads, Buildings = buildings, Districts = districts,
@@ -374,6 +456,10 @@ namespace Haven
                 for(int j=0;j<counts[4];j++){
                     int id=buildings[j];
                     var t=map[id];
+                    if(Grid.Zoned(t.kind)){
+                        t.protectedSite=Bay.Protected(id)||Architecture.RegionalHome(t,Bay.World);
+                        map[id]=t;
+                    }
                     if(!t.wings.Custom || !t.wings.site.Active){
                         if(t.siteScore.Rated){t.siteScore=default;map[id]=t;}
                         continue;
@@ -391,7 +477,7 @@ namespace Haven
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
-                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates,
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates, Appetite = State.HousingAppetite, Infill = State.charter.Running,
                 Stress = stress, Active = active, ActivePrefix = prefix
             }.ScheduleParallel(parcels, network);
             return new CensusJob
@@ -406,6 +492,12 @@ namespace Haven
         void PublishDay(int day, bool advance)
         {
 
+            BeginPublication(day,advance);
+            Book.Daily(day,advance);MidnightProbe.Mark("book");
+            EndPublication(day,advance);
+        }
+
+        void BeginPublication(int day,bool advance){
             // Sparse towns generally change only hundreds of tiles. Only a
             // refresh or a dense city justifies copying the entire managed snapshot.
             int used = counts[0];
@@ -417,20 +509,29 @@ namespace Haven
                     Tiles[i] = map[i];
                 }
             }
-            else map.CopyTo(Tiles);
+            else if(publishedTiles!=map.Length)map.CopyTo(Tiles);
             if(advance)PreviousDemand=operating.Demand;
             else if(Revision==0)PreviousDemand=stats[0].Demand;
             operating = stats[0];
             Region?.Publish(ref operating,day,advance);
+            MidnightProbe.Mark("copy");
+        }
+
+        void EndPublication(int day,bool advance){
             operating.AverageCommute=operating.CommuteMinutes/Math.Max(1,operating.Students+operating.Employed);
             operating.Scores=CityScores.Measure(operating,Market);
             // Apply a modest productivity adjustment to annual output only, once per snapshot.
             operating.Gdp=operating.Gdp*(450+operating.Scores.Productivity)/500;
+            State.RecordReview(advance,counts[10]!=0);
+            counts[10]=0;
             if (advance)
             {
                 State.Day = day;
+                CloseServices(day);
+                CivicDay();
                 SettleBlocks(day);
                 SettleTreasury(day,operating);
+                CharterDay();
                 MeasureTrial(ref State.schoolTrial);MeasureTrial(ref State.clinicTrial);
                 AccrueDepartment();
                 if (day % 30 == 0)
@@ -447,6 +548,8 @@ namespace Haven
                 }
             }
             operating.PopulationChange = State.PopulationChange;
+            CheckLodging(advance);
+            if(!advance&&State.civic.fireDay>0)CountLosses(ref State.civic);
             Revision++;
         }
 

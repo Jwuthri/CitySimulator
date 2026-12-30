@@ -31,7 +31,7 @@ namespace Haven
                 Vector3 p=rotation*a.at;
                 float turn=angle+a.turn;
                 if(a.kind=="Roof"){
-                    if(!roof||featured>0||a.size<1||Abs(p.x)>2.25f||Abs(p.z)>2.25f||Pick(salt+i,4)!=0)continue;
+                    if(!roof||featured>0||a.size<1||Abs(p.x)>2.25f||Abs(p.z)>2.25f||Pick(salt+i,4)!=0){g.survey?.Reject(a.kind,!roof?"surface":featured>0?"occupied":a.size<1||Abs(p.x)>2.25f||Abs(p.z)>2.25f?"clearance":"density");continue;}
                     float span=Min(Min(1.75f,a.size*.72f),1.54f*(2.94f-Max(Abs(p.x),Abs(p.z))));
                     var o=center+p;
                     g.Box(o+Vector3.up*.24f,V(span,.5f,span*.76f),Steel,turn);
@@ -43,17 +43,17 @@ namespace Haven
                     g.survey?.Placed(a.kind);
                     featured++;continue;
                 }
-                if(!Fine||!keepGlass||roof)continue;
-                if(Max(Abs(p.x),Abs(p.z))<2.5f||Min(Abs(p.x),Abs(p.z))>2.35f)continue;
+                if(!Fine||!keepGlass||roof){g.survey?.Reject(a.kind,!Fine?"detail level":roof?"roof filter":"surface");continue;}
+                if(Max(Abs(p.x),Abs(p.z))<2.5f||Min(Abs(p.x),Abs(p.z))>2.35f){g.survey?.Reject(a.kind,"inside or corner");continue;}
                 var normal=SocketNormal(p,turn);
-                if(door&&normal.z<-.45f&&p.y<3.25f)continue;
+                if(door&&normal.z<-.45f&&p.y<3.25f){g.survey?.Reject(a.kind,"entrance");continue;}
                 p.x=Clamp(p.x,-3.06f,3.06f);p.z=Clamp(p.z,-3.06f,3.06f);
                 var point=center+p;
                 var axis=Vector3.Cross(normal,Vector3.up);
                 float yaw=Atan2(-axis.z,axis.x)*Rad2Deg;
                 float along=Abs(Vector3.Dot(p,axis));
                 float available=2*(2.81f-Min(Abs(p.x),Abs(p.z)));
-                if(available<.9f)continue;
+                if(available<.9f){g.survey?.Reject(a.kind,"width");continue;}
                 var mesh=g;
                 void Detail(float x,float y,float depth,float w,float h,float d,Color32 color){
                     mesh.Box(point+axis*x+Vector3.up*y+normal*depth,V(w,h,d),color,yaw);
@@ -77,6 +77,7 @@ namespace Haven
                     for(int j=0;j<3;j++)Detail(0,.1f-.1f*j,.28f,.65f,.04f,.024f,Lead);
                 }
                 if(g.Count>before)g.survey?.Placed(a.kind);
+                else g.survey?.Reject(a.kind,a.kind=="BrandSign"?"sign clearance":"density");
             }
         }
         static readonly Color32 ClayPot=Geo.C(0xa05f46);

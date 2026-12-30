@@ -87,7 +87,7 @@ namespace Haven
             int n=line.stops.Length;
             if(LotTab(R(x,y,86,34),"Live")){timetableLine=-1;busSettings=false;return;}
             if(LotTab(R(x+88,y,110,34),"Service")){timetableLine=-1;busSettings=true;return;}
-            LotTab(R(x+200,y,106,34),"Timetable",true);
+            if(LotTab(R(x+200,y,106,34),stopReport?"Timetable":"Peak hours",true))stopReport=!stopReport;
             y+=44;
             int stop=Mathf.Clamp(timetableStop,0,n-1);
             if(Button(R(x,y,42,34),"‹"))stop=(stop+n-1)%n;
@@ -95,6 +95,7 @@ namespace Haven
             timetableStop=stop;
             if(PrimaryButton(R(x+48,y,210,34),"Visit stop "+(stop+1)+" of "+n))GoToLot(line.stops[stop],130);
             y+=49;
+            if(stopReport){PeakSheet(x,y,line,stop);return;}
             int board=0,alight=0;
             for(int k=0;k<n;k++){
                 int origin=busIndex*BusNetwork.MaxStops*BusNetwork.MaxStops;

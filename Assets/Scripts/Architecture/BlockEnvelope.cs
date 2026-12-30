@@ -13,13 +13,30 @@ namespace Haven
         [NonSerialized] WingPlan cachedWings;
         [NonSerialized] int blockKey;
         [NonSerialized] bool blockReady;
+        internal Tile Measure(Tile t){
+            var shell=Envelope(t);
+            t.shellPlate=shell==null?0:Max(1,RoundToInt(shell.area));
+            t.garageArea=0;
+            if(shell!=null&&shell.garageRight>shell.garageLeft){
+                // The parking passage removes only the ground storey.
+                float area=0;
+                foreach(var e in shell.walls){
+                    var a=e.a;var b=e.b;
+                    float dx=b.x-a.x;if(Abs(dx)<.00001f)continue;
+                    float l=Clamp01((shell.garageLeft-a.x)/dx),r=Clamp01((shell.garageRight-a.x)/dx);
+                    area+=Abs(r-l)*dx*Lerp(a.y,b.y,(l+r)*.5f);
+                }
+                t.garageArea=Min(t.shellPlate,RoundToInt(Abs(area)));
+            }
+            return t;
+        }
         internal BlockEnvelope Envelope(Tile t){
             if(painted||!Grid.Zoned(t.kind)||t.mapped||!t.rules.Planned||!t.wings.Custom||
                Bay.World==1||Architecture.RegionalHome(t,Bay.World))return null;
-            bool detached=fit.Width>=9.9f&&!t.district.continuous&&t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.design!=5&&t.wings.Tallest<=2;
+            bool detached=t.blockForm==0&&fit.Width>=9.9f&&!t.district.continuous&&t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.design!=5&&t.wings.Tallest<=2;
             if(RectangleShape&&!t.district.Active&&(detached||t.kind==Kind.Industry))return null;
             int key=(int)t.kind+32*t.design+256*t.rules.building+65536*t.rules.parking;
-            key=HashCode.Combine(key,t.retainShell,t.district.setback,t.district.continuous,t.district.Active,t.district.shops);
+            key=HashCode.Combine(key,t.blockForm,t.retainShell,t.district.setback,t.district.continuous,t.district.Active,t.district.shops);
             lock(this){
                 if(blockReady&&key==blockKey&&cachedWings.Same(t.wings))return cachedBlock;
                 var expected=Plan(t).wings;
@@ -55,7 +72,8 @@ namespace Haven
         internal readonly List<Edge> walls=new();
         internal readonly List<Vector2> roof=new(),forecourt=new();
         internal readonly float doorX,doorZ,doorAngle,garageLeft,garageRight;
-        internal readonly bool court,detached;
+        internal readonly bool court,detached,ell;
+        internal readonly float secondDoor;
         internal readonly Vector2 garden;
         internal readonly float gardenRadius;
         internal readonly float area;
@@ -98,8 +116,9 @@ namespace Haven
             float setback=Min(rear-5.65f,(house?Min(3,rear*.14f):.84f)+t.district.setback);
             float ratio=Clamp(t.rules.building*.01f,.15f,.8f);
             bool mill=t.kind==Kind.Industry;
-            court=!mill&&!house&&width>=23&&rear>=23&&ratio>=.42f;
-            bool ell=!court&&!house&&!mill&&width>=17&&rear>=18&&ratio>=.35f;
+            court=!mill&&!house&&width>=23&&rear>=23&&(t.blockForm==3||t.blockForm==0&&ratio>=.42f);
+            ell=!court&&!house&&!mill&&width>=17&&rear>=18&&(t.blockForm==2||t.blockForm==0&&ratio>=.35f);
+            if(t.blockForm==4){doorX=left+width*.25f;secondDoor=left+width*.75f;}
             float band=Clamp(Min(width,rear)*.21f,4.2f,10f);
             float u0=left+band,u1=right-band;
             if(ell){if((parcel.address&1)==0)u1=500;else u0=-500;}

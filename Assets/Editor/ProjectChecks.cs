@@ -92,7 +92,7 @@ namespace Haven
 
         public static void Run()
         {
-            Planting();
+            Planting();Geo.CheckKitPlacement();
             OfficeMarket();
             ServiceCoverage();
             var mesh=new Geo();
@@ -142,7 +142,9 @@ namespace Haven
                 Check(!issues.Exists(p=>p.lot==lot),"unfinished building has no marker");
                 int isolated=Index(9,5);
                 Check(issues.Contains((isolated,BuildingIssue.Staff,sim.Report(isolated).Crew.Vacancies)),"vacancies on an isolated grid");
-                int duration=Catalog.Duration(map[lot]);
+                // Planning approval comes first and takes two to eight days.
+                int duration=map[lot].build,approval=duration-Catalog.Duration(map[lot]);
+                Check(approval>=2&&approval<=8,"planning approval");
                 for(int n=duration;n>0;n--){
                     Check(map[lot].build==n&&map[lot].people==0,"no early residents");
                     sim.Step();

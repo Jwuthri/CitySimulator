@@ -13,7 +13,7 @@ namespace Haven
     }
     internal sealed partial class ParisRegion
     {
-        const int OriginalLedger=0x50534c31,SharedLedger=0x50534c32,MoveLedger=0x50534c33,LedgerVersion=0x50534c34;
+        const int OriginalLedger=0x50534c31,SharedLedger=0x50534c32,MoveLedger=0x50534c33,TrendLedger=0x50534c34,LedgerVersion=0x50534c35;
         internal void CaptureResidents(CityState state){
             if(!residentsReady)return;
             SaveMoves(state);
@@ -40,6 +40,7 @@ namespace Haven
                         w.Write(h.Id);w.Write(h.FirstSlot);w.Write(h.Lead);w.Write(h.Second);
                         w.Write(h.Savings);w.Write(h.Debt);w.Write(h.Arrears);w.Write(h.Mortgage);
                         w.Write(h.Tenure);w.Write(h.Terms);w.Write(h.PriorAssets);w.Write(h.AssetHistory);w.Write(h.FixedMembers);w.Write(h.ExtraUnits);
+                        w.Write(h.Unit);w.Write(h.Loan);w.Write(h.Deposit);w.Write(h.Escrow);w.Write(h.Renewed);w.Write(h.Credit);
                         var trend=h.Trend;
                         w.Write((byte)trend.months);
                         if(trend.months>0){
@@ -68,7 +69,7 @@ namespace Haven
             }
             int version=r.ReadInt32();
             bool legacy=version==OriginalLedger;
-            if(!legacy&&version!=SharedLedger&&version!=MoveLedger&&version!=LedgerVersion)throw new InvalidDataException("Unknown Paris ledger");
+            if(!legacy&&version!=SharedLedger&&version!=MoveLedger&&version!=TrendLedger&&version!=LedgerVersion)throw new InvalidDataException("Unknown Paris ledger");
             nextIdentity=Count(SuburbId-1);
             int population=Count(people.Length+cityCount+50000);
             var oldCommuters=new System.Collections.Generic.Dictionary<int,int>();
@@ -104,8 +105,12 @@ namespace Haven
                         Savings=r.ReadInt32(),Debt=r.ReadInt32(),Arrears=r.ReadInt32(),Mortgage=r.ReadInt32(),
                         Tenure=r.ReadByte(),Terms=r.ReadInt32(),PriorAssets=r.ReadInt32(),AssetHistory=r.ReadByte()};
                     if(version>=MoveLedger)record.FixedMembers=Count(1024);
-                    if(version==LedgerVersion){
+                    if(version>=TrendLedger){
                         record.ExtraUnits=Count(1024);
+                        if(version>=LedgerVersion){
+                            record.Unit=Count(Flat.Room);record.Loan=r.ReadInt32();record.Deposit=r.ReadInt32();
+                            record.Escrow=r.ReadInt32();record.Renewed=r.ReadInt32();record.Credit=r.ReadByte();
+                        }
                         int months=r.ReadByte();
                         if(months>0)record.Trend=new EarningsHistory{months=months,members=r.ReadUInt32(),
                             first=r.ReadInt32(),second=r.ReadInt32(),last=r.ReadInt32(),priorCash=r.ReadInt32(),cash=r.ReadInt32()};

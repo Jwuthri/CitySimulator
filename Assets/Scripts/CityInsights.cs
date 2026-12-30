@@ -91,15 +91,7 @@ namespace Haven
                             }
                         }
                     }else if(layer==Layer.Noise&&t.kind==Kind.Homes){
-                        int roads=0,works=0,railway=0;
-                        for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++){
-                            int x=id%N+dx,z=id/N+dz;
-                            if(!Inside(x,z))continue;
-                            var u=tiles[Index(x,z)];int r=dx*dx+dz*dz;
-                            if(u.kind==Kind.Road)roads=Max(roads,(21+u.traffic)*3/(3+r));
-                            if(u.kind==Kind.Industry&&u.level>0)works=Max(works,240/(3+r));
-                            if(u.metroMask!=0||u.metroStop)railway=Max(railway,120/(3+r));
-                        }
+                        ExposureReading.NoiseAt(tiles,N,id,out int roads,out int works,out int railway);
                         Add(id,Min(100,roads+works+railway),roads+works+railway==0?0:roads>=Max(works,railway)?1:works>=railway?2:3);
                     }
                 }

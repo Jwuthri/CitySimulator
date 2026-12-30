@@ -35,7 +35,7 @@ namespace Haven
                 Notify("Choose a new name to keep both codes");return;
             }
             if(localCodes.Count>=64){Notify("This city already has 64 codes");return;}
-            localCodes.Insert(0,entry);codePage=0;codeTitle="";
+            localCodes.Insert(0,entry);cityEdits++;codePage=0;codeTitle="";
             Notify(entry.title+" saved with this city");
         }
         void CodeShelf(float x,float y){

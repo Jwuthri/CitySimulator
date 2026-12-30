@@ -12,7 +12,20 @@ namespace Haven
     {
         public Vector2Int[] points;
         public int width=2,rail,spacing=4,fixture,opening=-1;
-        public bool shut;
+        public bool shut,easement;
+        // A two metre half-width includes the planting setback. Use the
+        // same swept strip for the draft and restored parcel registry.
+        internal bool Overlaps(CurveParcel site){
+            if(!easement)return Array.Exists(points,q=>site.cells.Contains(Owner(q)));
+            for(int j=1;j<points.Length;j++){
+                var a=World(points[j-1]);var b=World(points[j]);var m=(a+b)*.5f;
+                float x=Abs(a.x-b.x)*.5f+1.98f,z=Abs(a.z-b.z)*.5f+1.98f;
+                if(site.free&&site.Contains(m))return true;
+                for(int k=0;k<site.ring.Length;k++)
+                    if(WalkField.Box(site.Point(k),site.Point((k+1)%site.ring.Length),m.x,m.z,x,z))return true;
+            }
+            return false;
+        }
         [NonSerialized] internal bool open;
         [NonSerialized] internal float length;
         [NonSerialized] internal Vector3[] trace;
@@ -48,13 +61,17 @@ namespace Haven
                     t.metroStop||t.Median!=0||RealRegion.Active&&RealRegion.Current.owners[id]>=0)return "Keep protected sites clear";
                 trace[i]=World(q);
                 if(i>0)length+=4;
+                if(easement&&(t.kind==Kind.Empty||t.parcel.Active)&&ParcelBook.For(map).At(id,out var sites)){
+                    foreach(var s in sites)if(Overlaps(s))return "Keep passage clear of private land";
+                    continue;
+                }
                 if(t.kind==Kind.Empty&&!ParcelBook.For(map).Occupied(id)){
                     if(Curves.InBoulevard(map,id)||Ring.Corner(map,id))return "Keep the road edge clear";
                     continue;
                 }
                 if(t.kind==Kind.Road&&width!=0&&(i==0||i==points.Length-1)){
                     var other=points[i==0?1:i-1];
-                    if(Owner(other)==id||Curves.Curved(t)||t.roundabout)return "End at the nearest straight curb";
+                    if(Owner(other)==id||!easement&&Curves.Curved(t)||t.slip!=0||t.roundabout)return "End at the nearest straight curb";
                     closed|=t.submergedRoad;continue;
                 }
                 var p=At(map,q,out int cell);
@@ -90,7 +107,7 @@ namespace Haven
                 }
                 foreach(var q in path.points){
                     int id=Promenade.Owner(q);
-                    if(map[id].kind==Kind.Empty){map[id].publicPath=true;occupied.Add(id);}
+                    if(map[id].kind==Kind.Empty||map[id].parcel.Active){map[id].publicPath=true;occupied.Add(id);}
                 }
             }
         }

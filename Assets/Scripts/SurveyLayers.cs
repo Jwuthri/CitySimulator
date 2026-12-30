@@ -23,7 +23,7 @@ namespace Haven
         readonly bool[] plainLayer=new bool[(int)Layer.Mobility+1];
         bool LayerExtras=>layer==Layer.Employment||layer==Layer.Education||layer==Layer.Noise||
             layer==Layer.Pollution||layer==Layer.Traffic;
-        bool LayerArt=>LayerExtras&&!plainLayer[(int)layer]&&tool==0&&detail<0&&housingLayer==0&&
+        bool LayerArt=>!WatchOpen&&LayerExtras&&!plainLayer[(int)layer]&&tool==0&&detail<0&&housingLayer==0&&
             (panel==Panel.Layers||panel==Panel.None)&&!hideUI;
         const float ColumnRange=850;
         bool FieldLayer=>layer==Layer.Noise||layer==Layer.Pollution;
@@ -182,7 +182,7 @@ namespace Haven
             return best;
         }
         void ObservationLegend(float x,float y,float width){
-            if(!LayerExtras||housingLayer!=0||detail>=0||panel!=Panel.None&&panel!=Panel.Layers)return;
+            if(WatchOpen||!LayerExtras||housingLayer!=0||detail>=0||panel!=Panel.None&&panel!=Panel.Layers)return;
             string mode=FieldLayer?"Heat field":layer==Layer.Traffic?"Flow":"Columns";
             Card(R(x,y-47,width,43),10);
             bool on=!plainLayer[(int)layer];

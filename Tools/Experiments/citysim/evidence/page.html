@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Forecast evidence · Tidehaven</title>
+  <link rel="icon" href="data:," />
+  <style>
+    /* style */
+    main.frame { max-width: 1080px; padding-bottom: 60px; }
+    h1 { font-size: clamp(26px, 4.5vw, 40px); margin: 22px 0 6px; letter-spacing: -0.03em; }
+    h2 { font-size: 19px; margin: 0 0 4px; }
+    p { line-height: 1.55; max-width: 74ch; }
+    select, input { font: inherit; color: inherit; background: white; border: 1px solid var(--rule); border-radius: 8px; padding: 8px; max-width: 100%; }
+    .box { background: white; border: 1px solid var(--rule); border-radius: 14px; padding: 16px; margin-top: 12px; min-width: 0; }
+    .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+    .cards div { background: white; border: 1px solid var(--rule); border-radius: 14px; padding: 14px; color: var(--muted); }
+    .cards b { display: block; font-size: 27px; color: var(--ink); }
+    .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .bar { display: grid; grid-template-columns: minmax(120px, 230px) 1fr 190px; gap: 10px; align-items: center; padding: 5px 0; }
+    .bar.on span { font-weight: 650; }
+    .track2 { position: relative; height: 16px; }
+    .track2 i { position: absolute; inset: 0 auto 0 0; background: #a9b9c1; border-radius: 0 4px 4px 0; }
+    .bar.on i { background: var(--teal); }
+    .track2 u { position: absolute; top: -5px; bottom: -5px; border-left: 2px dashed var(--ink); }
+    main small { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); font-size: 12px; }
+    .muted { color: var(--muted); }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: white; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover, tbody tr.on { background: var(--mint); }
+    td button { all: unset; cursor: pointer; font-weight: 600; }
+    td button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .still tbody tr { cursor: auto; }
+    .still tbody tr:hover { background: none; }
+    #detail td:first-child { white-space: normal; }
+    #detail { overflow-wrap: anywhere; }
+    .scroll { max-height: 430px; overflow: auto; }
+    svg { display: block; width: 100%; height: auto; }
+    svg text { fill: var(--muted); font-size: 11px; }
+    svg .ink { fill: var(--ink); font-weight: 600; }
+    #tip { position: fixed; pointer-events: none; background: var(--ink); color: white; border-radius: 8px; padding: 7px 10px; font-size: 12px; z-index: 5; max-width: 260px; }
+    @media (max-width: 760px) {
+      .two { grid-template-columns: minmax(0, 1fr); }
+      .cards { grid-template-columns: 1fr 1fr; }
+      .bar { grid-template-columns: 1fr auto; }
+      .bar .track2 { grid-column: 1 / -1; order: 3; }
+      main.frame { padding: 0 14px 40px; }
+      .filters select, .filters input { width: 100%; }
+      code { overflow-wrap: anywhere; }
+      header .frame { flex-wrap: wrap; padding: 8px 14px; }
+    }
+  </style>
+  <header>
+    <div class="frame row">
+      <a class="brand" href="/control"><span>↗</span>Tidehaven <em>/</em> Control center</a>
+      <a href="/full-day">24-hour demand</a><a href="/shifts">Route demand</a>
+    </div>
+  </header>
+  <main class="frame">
+    <h1>How well do the forecasts hold up?</h1>
+    <p id="lead"></p>
+    <div class="cards" id="cards"></div>
+    <div class="filters">
+      <select id="part" aria-label="Routes">
+        <option value="holdout">Unseen routes, opened once</option>
+        <option value="development">Development routes, cross-validated</option>
+        <option value="prospective">September 2026 changes, awaiting counts</option>
+      </select>
+      <select id="kind" aria-label="Type of change">
+        <option value="all">All changes</option>
+        <option value="frequency">Frequency only</option>
+        <option value="stops">Stops moved</option>
+      </select>
+      <select id="model" aria-label="Model"></select>
+    </div>
+    <div id="scores">
+      <section class="box"><h2>Average error by model</h2><div class="muted" id="barnote"></div><div id="bars"></div></section>
+      <section class="box"><h2>Predicted and observed change in taps</h2><div class="muted" id="scatternote"></div><div id="scatter"></div></section>
+    </div>
+    <section class="box"><h2>Routes</h2><div class="muted">Changes are relative to similar routes whose service did not change. Select a route to see its history.</div>
+      <div class="scroll"><table><thead><tr><th>Line</th><th>Change</th><th>When</th><th>Runs a day</th><th>Predicted</th><th>80% range</th><th>Observed</th><th>Error</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+    <section class="box" id="detail" aria-live="polite"></section>
+    <section class="box"><h2>New rail lines</h2><p id="newlead"></p>
+      <div class="scroll"><table class="still"><thead><tr id="newhead"></tr></thead><tbody id="newrows"></tbody></table></div>
+      <p class="muted" id="newnote"></p></section>
+    <section class="box"><h2>What each test has already used</h2><div class="muted" id="ledger"></div>
+      <div class="filters" style="margin-top: 10px"><input id="find" placeholder="Line, operator or study" aria-label="Search the registry" /><select id="status" aria-label="Status"></select></div>
+      <div class="scroll" style="margin-top: 10px"><table><thead><tr><th>Line</th><th>Status</th><th>Study</th><th>Change</th><th>Between</th></tr></thead><tbody id="registry"></tbody></table></div></section>
+    <section class="box"><h2>Method and downloads</h2><div id="method"></div>
+      <div class="buttons"><button id="csv">Routes CSV</button><button id="json">Results JSON</button><button id="regcsv">Registry CSV</button></div></section>
+  </main>
+  <div id="tip" hidden></div>
+  <script type="application/json" id="data"><!-- data --></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const D = JSON.parse($("data").textContent);
+    D.models[D.primary] = "Integrated: " + D.models[D.primary].replace(/^S/, "s");
+    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const pct = (x) => { if (x == null) return "—"; const v = Math.round(100 * (Math.exp(x) - 1)); return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "%"; };
+    const pts = (x) => (x < 0 ? "−" : "") + Math.abs(x).toFixed(1);
+    const month = (m) => new Date(+m.slice(0, 4), +m.slice(4) - 1).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+    const words = (k) => k.replace("_", " ").replace(/^./, (c) => c.toUpperCase());
+    const freq = (r) => r.kind.startsWith("frequency");
+    const H = D.summary.holdout.all, P = H.models[D.primary], G = H.gain;
+    const range = (g) => `${pts(g.interval[0])} to ${pts(g.interval[1])}`;
+    let chosen = null;
+    $("lead").textContent = `On ${H.n} changes no model had seen, the integrated model missed by ${pts(P.mae)} points on average. Assuming no change missed by ${pts(H.models.zero.mae)}. The gain of ${pts(G.zero.mean)} points has a 95% interval of ${range(G.zero)}, so this sample ${G.zero.interval[0] > 0 ? "shows a real gain" : "does not settle whether the gain is real"}.`;
+    $("cards").innerHTML = [
+      [pts(P.mae), "points of error, integrated model"],
+      [pts(H.models.zero.mae), "points of error, no change"],
+      [pts(H.noise), "points of noise on unchanged routes"],
+      [Math.round(100 * H.coverage80) + "%", "of outcomes inside the 80% ranges"],
+    ].map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join("");
+    for (const [k, v] of Object.entries(D.models)) $("model").add(new Option(v, k, k === D.primary, k === D.primary));
+    const tip = (el, text) => {
+      const show = (e) => { const t = $("tip"), b = el.getBoundingClientRect(); t.textContent = text; t.hidden = false; t.style.left = Math.min(innerWidth - 270, (e.clientX ?? b.left) + 14) + "px"; t.style.top = (e.clientY ?? b.top) + 14 + "px"; };
+      el.addEventListener("pointermove", show); el.addEventListener("focus", show);
+      for (const k of ["pointerleave", "blur"]) el.addEventListener(k, () => ($("tip").hidden = true));
+    };
+    const select = () => { const k = $("kind").value; return D.rows[$("part").value].filter((r) => k === "all" || freq(r) === (k === "frequency")); };
+    function bars() {
+      const s = D.summary[$("part").value][$("kind").value], top = 1.08 * Math.max(...Object.values(s.models).map((m) => m.mae), s.noise);
+      $("barnote").textContent = `${s.n} changes. Points are 100 × the log change, close to percentage points for small changes. Dashed line: ${pts(s.noise)} points, the typical error on routes where nothing changed. Right: gain of the integrated model and its 95% interval.`;
+      $("bars").innerHTML = Object.entries(D.models).sort((a, b) => s.models[a[0]].mae - s.models[b[0]].mae).map(([k, name]) => {
+        const g = s.gain[k];
+        return `<div class="bar ${k === D.primary ? "on" : ""}"><span>${esc(name)}</span><div class="track2"><i style="width:${(100 * s.models[k].mae) / top}%"></i><u style="left:${(100 * s.noise) / top}%"></u></div><span><b>${pts(s.models[k].mae)}</b> <small>${g ? `${pts(g.mean)} (${range(g)})` : ""}</small></span></div>`;
+      }).join("");
+    }
+    function scatter(rows, m) {
+      const W = 720, S = 400, L = 54, B = 40, lim = Math.min(1.2, Math.max(0.3, ...rows.flatMap((r) => [Math.abs(r.observed.effect), Math.abs(r.pred[m])])) * 1.08);
+      const x = (v) => L + ((Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim)) * (W - L - 12), y = (v) => S - B - ((Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim)) * (S - B - 10);
+      const ticks = [-0.6931, -0.2877, 0, 0.2231, 0.6931].filter((t) => Math.abs(t) < lim);
+      $("scatternote").textContent = "Each dot is one service change. Dots on the diagonal were predicted exactly.";
+      $("scatter").innerHTML = `<svg viewBox="0 0 ${W} ${S}" role="group" aria-label="Predicted and observed changes">` +
+        ticks.map((t) => `<path d="M${x(t)} 10V${S - B}M${L} ${y(t)}H${W - 12}" stroke="#dce5e8"/><text x="${x(t)}" y="${S - B + 16}" text-anchor="middle">${pct(t)}</text><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${pct(t)}</text>`).join("") +
+        `<path d="M${x(-lim)} ${y(-lim)}L${x(lim)} ${y(lim)}" stroke="#577080" stroke-dasharray="4 4"/><text x="${(W + L) / 2}" y="${S - 6}" text-anchor="middle">Predicted</text><text x="12" y="${S / 2}" transform="rotate(-90 12 ${S / 2})" text-anchor="middle">Observed</text>` +
+        rows.map((r, i) => `<g class="dot2" data-i="${i}" tabindex="0" role="button" aria-label="Line ${esc(r.line)}, predicted ${pct(r.pred[m])}, observed ${pct(r.observed.effect)}"><circle cx="${x(r.pred[m])}" cy="${y(r.observed.effect)}" r="12" fill="transparent"/><circle cx="${x(r.pred[m])}" cy="${y(r.observed.effect)}" r="${r === chosen ? 7 : 4.5}" fill="${r === chosen ? "#142f40" : "#087764"}" fill-opacity=".8" stroke="white" stroke-width="1.5"/></g>`).join("") + "</svg>";
+      document.querySelectorAll(".dot2").forEach((g) => { const r = rows[g.dataset.i]; tip(g, `${pct(r.observed.effect)} observed, ${pct(r.pred[m])} predicted · Line ${r.line}, ${r.operator}`); g.onclick = () => pick(r); g.onkeydown = (e) => e.key === "Enter" && pick(r); });
+    }
+    function render() {
+      const open = $("part").value !== "prospective", m = $("model").value, rows = select(), scored = rows.filter((r) => r.observed);
+      $("scores").hidden = !open;
+      if (open) { bars(); scatter(scored, m); }
+      if (!rows.includes(chosen)) chosen = [...scored].sort((a, b) => Math.abs(b.observed.effect - b.pred[m]) - Math.abs(a.observed.effect - a.pred[m]))[0] ?? rows[0];
+      const tr = [...rows].sort((a, b) => Math.abs(b.pred[m]) - Math.abs(a.pred[m])).map((r) => {
+        const el = document.createElement("tr"), h = r.half?.[80];
+        el.className = r === chosen ? "on" : "";
+        el.innerHTML = `<td><button>${esc(r.line)}</button> <small>${esc(r.operator)}</small></td><td>${words(r.kind)}</td><td>${month(r.between[1])}</td><td>${r.runs.map(Math.round).join(" → ")}</td><td>${pct(r.pred[m])}</td><td>${h && m === D.primary ? `${pct(r.pred[m] - h)} to ${pct(r.pred[m] + h)}` : "—"}</td><td>${r.observed ? pct(r.observed.effect) : open ? "Too few taps or no count" : "Not published"}</td><td>${r.observed ? pts(100 * Math.abs(r.observed.effect - r.pred[m])) : "—"}</td>`;
+        el.onclick = () => pick(r);
+        return el;
+      });
+      $("rows").replaceChildren(...tr);
+      if (chosen) detail(chosen, m); else $("detail").textContent = "No route matches.";
+    }
+    function pick(r) { chosen = r; render(); $("detail").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" }); }
+    function series(values, r, label) {
+      const all = Object.keys(D.rows.prospective[0].service).sort(), t = (m) => +m.slice(0, 4) + (+m.slice(4) - 1) / 12, a = t(all[0]), b = t(all.at(-1)), W = 460, S = 150;
+      const top = 1.15 * Math.max(...Object.values(values)), x = (m) => 44 + ((t(m) - a) / (b - a)) * (W - 60), y = (v) => 122 - (v / top) * 108;
+      const keys = Object.keys(values).sort(), cut = (x(r.between[0]) + x(r.between[1])) / 2, last = keys.at(-1);
+      return `<div class="muted">${label}</div><svg viewBox="0 0 ${W} ${S}"><path d="M44 122H${W - 16}" stroke="#dce5e8"/><path d="M${cut} 8V122" stroke="#142f40" stroke-dasharray="3 3"/><polyline fill="none" stroke="#087764" stroke-width="2" points="${keys.map((m) => x(m) + "," + y(values[m])).join(" ")}"/>${keys.map((m) => `<circle cx="${x(m)}" cy="${y(values[m])}" r="4" fill="#087764" stroke="white" stroke-width="1.5" data-tip="${Math.round(values[m]).toLocaleString("en-US")} · ${month(m)}"/>`).join("")}<text x="44" y="140">${month(all[0])}</text><text x="${W - 16}" y="140" text-anchor="end">${month(all.at(-1))}</text><text class="ink" x="${x(keys[0]) - 6}" y="${y(values[keys[0]]) + 4}" text-anchor="end">${Math.round(values[keys[0]]).toLocaleString("en-US")}</text><text class="ink" x="${x(last)}" y="${y(values[last]) - 9}" text-anchor="end">${Math.round(values[last]).toLocaleString("en-US")}</text></svg>`;
+    }
+    function map(r) {
+      const [a, b] = r.stops, all = [...a, ...b], xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), size = Math.max(Math.max(...xs) - x0, (Math.max(...ys) - y0) * 1.5, 500);
+      const X = (v) => 14 + ((v - x0) / size) * 430, Y = (v) => 300 - ((v - y0) / size) * 430, near = (p, q) => q.some((s) => Math.hypot(p[0] - s[0], p[1] - s[1]) < 220);
+      const dot = (p, c) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5" fill="${c}" stroke="white" stroke-width="1.5"/>`;
+      const gone = a.filter((p) => !near(p, b)), added = b.filter((p) => !near(p, a));
+      const key = (c, t) => `<i style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${c};margin:0 5px 0 0"></i>${t} &nbsp; `;
+      return `<div class="muted">${key("#8a9ba4", "Kept stops")}${key("#257de0", `Added (${added.length})`)}${key("#f47230", `Removed (${gone.length})`)}</div><svg viewBox="0 0 460 314" role="img" aria-label="Stops before and after">${b.filter((p) => near(p, a)).map((p) => dot(p, "#8a9ba4")).join("")}${gone.map((p) => dot(p, "#f47230")).join("")}${added.map((p) => dot(p, "#257de0")).join("")}<path d="M14 306h${(430 * 1000) / size}" stroke="#142f40" stroke-width="2"/><text x="${20 + (430 * 1000) / size}" y="310">1 km</text></svg>`;
+    }
+    function detail(r, m) {
+      const o = r.observed, best = o && Object.keys(D.models).sort((a, b) => Math.abs(o.effect - r.pred[a]) - Math.abs(o.effect - r.pred[b]))[0];
+      $("detail").innerHTML = `<h2>Line ${esc(r.line)} · ${esc(r.operator)}</h2><p>${words(r.kind)} between ${month(r.between[0])} and ${month(r.between[1])}. ${esc(D.models[m])}: ${pct(r.pred[m])}. ${o ? `Observed ${pct(o.effect)} over ${o.pairs} year ${o.pairs > 1 ? "comparisons" : "comparison"}, from about ${Math.round(o.base).toLocaleString("en-US")} weekday taps. Closest model: ${esc(D.models[best]).toLowerCase()}.` : ""}${r.trend != null ? ` Before the change its taps moved ${pct(r.trend)} a year against similar routes.` : ""}</p>
+        <div class="two"><div>${map(r)}</div><div>${series(r.service, r, "Weekday runs, dashed line at the change")}${Object.keys(r.taps).length ? series(r.taps, r, "Weekday taps") : '<div class="muted">Taps are shown for the unseen and September 2026 routes.</div>'}</div></div>
+        <table><thead><tr><th>Model</th><th></th><th>Predicted</th><th>Error</th></tr></thead><tbody>${Object.entries(D.models).map(([k, n]) => `<tr style="cursor:auto"><td>${esc(n)}</td><td></td><td>${pct(r.pred[k])}</td><td>${o ? pts(100 * Math.abs(o.effect - r.pred[k])) : "—"}</td></tr>`).join("")}</tbody></table>`;
+      $("detail").querySelectorAll("[data-tip]").forEach((c) => tip(c, c.dataset.tip));
+    }
+    const statuses = [...new Set(D.registry.map((r) => r.status))];
+    $("status").add(new Option("Every status", ""));
+    statuses.forEach((s) => $("status").add(new Option(words(s), s)));
+    $("ledger").textContent = statuses.map((s) => `${words(s)}: ${D.registry.filter((r) => r.status === s).length}`).join(" · ");
+    function registry() {
+      const q = $("find").value.toLowerCase(), s = $("status").value;
+      const rows = D.registry.filter((r) => (!s || r.status === s) && (!q || [r.line, r.operator, r.study, r.group].join(" ").toLowerCase().includes(q)));
+      $("registry").innerHTML = rows.slice(0, 200).map((r) => `<tr style="cursor:auto"><td>${esc(r.line ?? r.group)} <small>${esc(r.operator)}</small></td><td>${words(r.status)}</td><td>${esc(r.study ?? "")}</td><td>${r.kind ? words(r.kind) : ""}</td><td>${r.source?.startsWith("https://") ? `<a href="${esc(r.source)}">${esc(r.between)}</a>` : esc(r.between ?? r.windows)}</td></tr>`).join("") + (rows.length > 200 ? `<tr><td colspan="5">${rows.length - 200} more. Narrow the search or download the CSV.</td></tr>` : "");
+    }
+    const N = D.openings, names = { direct: "Runs and catchment", blend: "Main: blend", official: "Official projection", runs: "Taps per run", agents: "Agents" };
+    const times = (e) => Math.exp(e).toFixed(2) + "×", whole = (v) => Math.round(v).toLocaleString("en-US"), cols = Object.keys(names), done = N.rows.filter((r) => r.taps);
+    $("newlead").textContent = `On ${done.length} new trams the main forecast was off by a typical factor of ${times(N.error[N.primary])}, against ${times(N.existing[N.primary])} on existing trams. The simpler fit on runs and catchment was off by ${times(N.error.direct)}. Four lines are too few to rank models reliably.`;
+    $("newhead").innerHTML = ["Line", "Counted", "Weekday taps", ...cols.map((k) => names[k]), "80% range of main"].map((t) => `<th>${t}</th>`).join("");
+    $("newrows").innerHTML = N.rows.map((r) => {
+      const cable = r.line.includes("Cable");
+      return `<tr><td>${esc(r.line)}</td><td>${month(r.month)}</td><td><b>${r.taps ? whole(r.taps) : "Not published"}</b></td>${cols.map((k) => `<td>${cable && !["agents", "official"].includes(k) ? "—" : whole(r.pred[k])}</td>`).join("")}<td>${cable ? "—" : `${whole(r.pred[N.primary] * Math.exp(-N.half))} to ${whole(r.pred[N.primary] * Math.exp(N.half))}`}</td></tr>`;
+    }).join("") + `<tr><td>Typical factor</td><td></td><td></td>${cols.map((k) => `<td><b>${times(N.error[k])}</b></td>`).join("")}<td></td></tr>`;
+    $("newnote").textContent = `Forecast ${N.sha.slice(0, 12)}, locked before the counts were read. Taps are ticket validations, not passengers. The cable car has no published counts, and models based on tram runs do not apply to it.`;
+    $("find").oninput = $("status").onchange = registry;
+    const V = D.variants, dev = D.summary.development;
+    $("method").innerHTML = `<p>${esc(D.protocol)}</p><p>The estimator was tested on ${D.placebo.n.toLocaleString("en-US")} route-years with no service change. It should find nothing there, and it misses by ${pts(D.placebo.mae)} points on average (median ${pts(D.placebo.median)}).</p><p>The integrated model multiplies the log change in service by ${D.fits.integrated[0].toFixed(2)}. Where stops moved, it adds ${D.fits.integrated[1].toFixed(2)} times the log change in simulated riders.</p><p>Sampling more likely riders changed little. On development routes with moved stops the error was ${pts(V[1].stops)}, ${pts(V[2].stops)} and ${pts(V[3].stops)} points with one, two and three itineraries, against ${pts(dev.stops.models.integrated.mae)} for the simpler simulator kept here.</p><p class="muted">Forecast ${D.sha.slice(0, 12)}. To replay: <code>python3 -m unittest test_evidence</code></p>`;
+    const save = (name, type, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    const csv = (head, rows) => [head, ...rows].map((r) => r.map((v) => (/[",\n]/.test(v ?? "") ? `"${String(v).replaceAll('"', '""')}"` : (v ?? ""))).join(",")).join("\n");
+    $("csv").onclick = () => save("evidence-routes.csv", "text/csv", csv(["sample", "line", "operator", "group", "kind", "before", "after", "runs_before", "runs_after", ...Object.keys(D.models), "observed_log", "half80", "half95"], Object.entries(D.rows).flatMap(([p, rows]) => rows.map((r) => [p, r.line, r.operator, r.group, r.kind, ...r.between, ...r.runs, ...Object.keys(D.models).map((k) => r.pred[k]), r.observed?.effect, r.half?.[80], r.half?.[95]]))));
+    $("json").onclick = () => save("evidence.json", "application/json", JSON.stringify({ forecast: D.sha, protocol: D.protocol, summary: D.summary, placebo: D.placebo, fits: D.fits, variants: D.variants }, null, 1));
+    const F = ["status", "study", "line", "operator", "group", "kind", "between", "windows", "runs", "source", "note"];
+    $("regcsv").onclick = () => save("evidence-registry.csv", "text/csv", csv(F, D.registry.map((r) => F.map((k) => r[k]))));
+    for (const id of ["part", "kind", "model"]) $(id).onchange = render;
+    render(); registry();
+  </script>
+</html>

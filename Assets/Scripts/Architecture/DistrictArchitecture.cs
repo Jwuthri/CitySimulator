@@ -21,9 +21,12 @@ namespace Haven
                 _=>local};
         }
 
-        void RoofLife(BlockEnvelope block,float y,int style){
-            if(!Fine)return;
+        void RoofLife(BlockEnvelope block,float y,int style,bool autoRoof){
+            bool azure=Bay.AzureStreets&&Bay.World!=1&&autoRoof&&g.buildingKit!=null;
+            if(!Fine&&!azure)return;
             int fitted=0;
+            Vector2 first=default,second=default;
+            int feature=autoRoof?Pick(7531,5):-1;
             foreach(var wall in block.walls){
                 var d=wall.b-wall.a;
                 if(d.magnitude<5)continue;
@@ -31,8 +34,74 @@ namespace Haven
                 var center=(wall.a+wall.b)*.5f+inward*3.1f;
                 if(!block.Inside(center)||block.Clearance(center)<2.6f||
                    Vector2.Distance(center,new Vector2(block.doorX,block.doorZ+2.45f))<4)continue;
+                // Reject duplicate locations on split or opposing wall edges.
+                if(fitted>0&&(center-first).sqrMagnitude<25 || fitted>1&&(center-second).sqrMagnitude<25)continue;
+                if(fitted==0)first=center;else if(fitted==1)second=center;
                 float x=center.x,z=center.y;
-                if(fitted==2)RoofServices(x,y+.03f,z,style);
+                if(azure&&fitted==0&&feature>=2){
+                    // Set back the plant deck and keep the same crown in the distance mesh.
+                    float rise=feature==2?.84f:feature==3?1.48f:2.12f;
+                    B(x,y+.11f,z,3.94f,.22f,2.88f,Lead);
+                    B(x,y+rise*.5f,z,3.42f,rise,2.36f,Steel);
+                    B(x,y+rise,z,3.68f,.16f,2.59f,feature==4?Ivory:Lead);
+                    if(Fine){
+                        for(float dy=.37f;dy<rise-.1f;dy+=.18f)
+                            for(int side=-1;side<=1;side+=2)B(x,y+dy,z+1.19f*side,3.28f,.073f,.09f,Ink);
+                        for(int k=-1;k<=1;k+=2){
+                            B(x+k*.85f,y+rise+.25f,z,1.17f,.38f,1.21f,Stone);
+                            g.Cylinder(V(x+k*.85f,y+rise+.44f,z),.46f,.066f,Ink,12);
+                        }
+                    }
+                    break;
+                }
+                if(!Fine){
+                    // Keep the silhouette of the large monitor or stair enclosure.
+                    if(feature==0)B(x,y+.49f,z,3.44f,.98f,2.43f,Lead);
+                    if(feature==1)B(x,y+1.16f,z,3.18f,2.32f,2.35f,Stone);
+                    break;
+                }
+                if(fitted==0&&feature==0){
+                    // Sloping glazed roof monitor, with a raised curb and ribs.
+                    B(x,y+.19f,z,3.48f,.36f,2.57f,Lead);
+                    B(x,y+.68f,z+1.11f,3.44f,.68f,.21f,Stone);
+                    for(int j=-1;j<=1;j+=2)
+                        g.Tri(V(x+1.69f*j,y+.36f,z-j*1.2f),V(x+1.69f*j,y+.36f,z+j*1.2f),
+                            V(x+1.69f*j,y+1.01f,z+1.2f),Steel);
+                    var a=V(x-1.72f,y+.37f,z-1.22f);
+                    var b=V(x-1.72f,y+1.04f,z+1.22f);
+                    var across=V(3.44f,0,0);
+                    g.Quad(a,b,b+across,a+across,C(0x527789,20));
+                    for(int j=0;j<=5;j++)g.Beam(a+across*(j*.2f),b+across*(j*.2f),.065f,Ivory);
+                }else if(fitted==0&&feature==1){
+                    // Access stair enclosure with a metal door and exhaust slots.
+                    B(x,y+1.13f,z,3.16f,2.26f,2.34f,style==2?C(0x89583d):Stone);
+                    B(x,y+2.31f,z,3.45f,.15f,2.6f,Lead);
+                    B(x-.69f,y+1,z-1.19f,1,2,.09f,Steel);
+                    for(int j=0;j<4;j++)B(x+.71f,y+1.21f+.123f*j,z-1.19f,1,.069f,.08f,Lead);
+                }else if(fitted==0&&feature==4){
+                    // A north-light greenhouse wholly inside the checked roof disc.
+                    var frame=style==2?Lead:Ivory;
+                    var glass=C(0x79a09e,20);
+                    B(x,y+.17f,z,3.32f,.34f,2.48f,Stone);
+                    B(x,y+.97f,z,3.21f,1.26f,2.36f,glass);
+                    for(int side=-1;side<=1;side+=2){
+                        float edge=z+side*1.18f;
+                        B(x,y+1.61f,edge,3.35f,.085f,.09f,frame);
+                        var ridge=V(x-1.62f,y+2.24f,z);
+                        var sill=V(x-1.62f,y+1.61f,edge);
+                        var span=V(3.24f,0,0);
+                        if(side>0)g.Quad(ridge,sill,sill+span,ridge+span,glass);
+                        else g.Quad(sill,ridge,ridge+span,sill+span,glass);
+                        for(int j=0;j<=4;j++){
+                            var v=span*(j*.25f);
+                            g.Beam(sill+v,ridge+v,.058f,frame);
+                            g.Beam(sill+v,sill+v-Vector3.up*1.28f,.065f,frame);
+                        }
+                        float end=x+side*1.62f;
+                        g.Tri(V(end,y+1.61f,z+side*1.18f),V(end,y+2.24f,z),V(end,y+1.61f,z-side*1.18f),glass);
+                    }
+                    B(x,y+2.24f,z,3.36f,.08f,.09f,frame);
+                }else if(fitted==2)RoofServices(x,y+.03f,z,style);
                 else if(fitted==0&&style!=1)Solar(x,y+.1f,z,1);
                 else{
                     B(x,y+.08f,z,3.5f,.14f,3.3f,Paving);
@@ -42,6 +111,13 @@ namespace Haven
                         for(int i=-1;i<=1;i++)B(x+i*1.53f,y+.29f,z+side*1.51f,.067f,.52f,.067f,Lead);
                     }
                     Bench(V(x,y+.15f,z+.75f),0);
+                    if(feature==3){
+                        var oak=C(0x92633e);
+                        for(int j=-1;j<=1;j+=2)for(int k=-1;k<=1;k+=2)
+                            B(x+j*1.11f,y+1.29f,z+k*1.24f,.095f,2.32f,.095f,oak);
+                        for(int j=-1;j<=1;j+=2)B(x+j*1.11f,y+2.46f,z,.14f,.17f,2.86f,oak);
+                        for(int j=-4;j<=4;j++)B(x,y+2.6f,z+j*.31f,2.72f,.13f,.15f,oak);
+                    }
                 }
                 if(++fitted>=3)break;
             }
@@ -88,7 +164,7 @@ namespace Haven
         }
         static Color32 OakTable=>C(0xb98151);
 
-        void ArcadeDetails(BlockEnvelope block,Tile t,int style,float pitch,float height,bool retail,Color32 trim){
+        void ArcadeDetails(BlockEnvelope block,Tile t,int style,float pitch,float height,bool retail,Color32 trim,bool boutique=false){
             int counter=0;
             foreach(var e in block.walls){
                 var delta=e.b-e.a;
@@ -118,6 +194,8 @@ namespace Haven
                 if(door){
                     var p=new Vector2(block.doorX,block.doorZ);
                     Vestibule(p,dir,normal,angle);
+                    if(length>3.4f)AddressPlate(AtHeight(p+normal*.54f,2.64f),
+                        V(dir.x,0,dir.y),V(normal.x,0,normal.y),angle);
                     g.Box(AtHeight(p+normal*.05f,1.26f),V(1.85f,2.5f,.09f),Ink,angle);
                     foreach(int sign in new[]{-1,1}){
                         var q=p+dir*(sign*.96f);
@@ -132,7 +210,7 @@ namespace Haven
                         if(width>=1.64f)Fascia(AtHeight(p+normal*.28f,3.01f),AtHeight(normal,0),TradeName(t),width,.52f);
                     }
                 }
-                if(!retail||length<3.6f)continue;
+                if(boutique||!retail||length<3.6f)continue;
                 for(float x=2;x<length-1.75f;x+=4.5f){
                     var p=e.a+dir*x;
                     if(p.x>block.garageLeft-1.6f&&p.x<block.garageRight+1.6f||Abs(p.x-block.doorX)<2.6f)continue;

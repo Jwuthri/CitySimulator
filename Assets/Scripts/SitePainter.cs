@@ -121,6 +121,151 @@ namespace Haven
             if(draftWings.site.Same(grid))return;
             draftWings.site=grid;DisplayDesign();
         }
+        // Local coordinates face the gate even when the parcel rotates.
+        string plantingPattern;
+        const string PlantKey="Haven.GatePlanting";
+        int GateColumn(){
+            var s=DesignSize;
+            return RoundToInt(7.5f+16*draftWings.Entrance(s.x,s.y).center.x/(s.x-2));
+        }
+        void SaveGarden(){
+            var grid=SiteBase(draftWings);
+            var data=new System.Text.StringBuilder();data.Append((char)('A'+GateColumn()));
+            for(int j=0;j<256;j++){
+                int x=j%16,z=j/16;
+                data.Append((char)('A'+(int)grid.At(x,z)+4*grid.Variety(x,z)));
+            }
+            plantingPattern=data.ToString();
+            if(!diagnostic)PlayerPrefs.SetString(PlantKey,plantingPattern);
+            WingNote("Saved planting relative to the gate");
+        }
+        int StampGarden(bool mirror,bool apply,out int skipped){
+            skipped=0;
+            plantingPattern??=diagnostic?"":PlayerPrefs.GetString(PlantKey,"");
+            if(plantingPattern.Length!=257)return 0;
+            int offset=plantingPattern[0]-'A',gate=GateColumn(),added=0;
+            var before=Design;var grid=SiteBase(draftWings);
+            var previous=plantTool;int variety=plantVariety;
+            for(int j=0;j<256;j++){
+                int mark=plantingPattern[j+1]-'A';
+                if((mark&3)!=1&&(mark&3)!=2)continue;
+                int x=gate+(j%16-offset)*(mirror?-1:1),z=j/16;
+                if((uint)x>=16||grid.At(x,z)!=PlantChoice.Auto||grid[x,z]!=SiteUse.Grass){skipped++;continue;}
+                plantTool=(PlantChoice)(mark&3);plantVariety=mark>>2;
+                PaintCell(ref grid,x,z);
+                bool fit=grid.At(x,z)==plantTool;
+                if(fit)added++;else skipped++;
+                if(!apply&&Event.current.type==EventType.Repaint){
+                    float u=paintDiagram.x+(x+.5f)*paintDiagram.width/16;
+                    float v=paintDiagram.yMax-(z+.5f)*paintDiagram.height/16;
+                    Fill(R(u-3,v-3,6,6),fit?Mint:Rose,3);
+                }
+            }
+            plantTool=previous;plantVariety=variety;
+            if(apply&&added>0){
+                grid.floors=(byte)paintFloors;draftWings.site=grid;
+                RememberDesign(before);DisplayDesign();
+            }
+            return added;
+        }
+        // Search only on request. Keep the winning layout in the normal
+        // editable draft, so undo and cancel use the existing designer history.
+        bool TryDriveway(){
+            var prior=DraftAccess();
+            if(prior==null||prior.front<0||prior.bays.Count==0)return false;
+            var original=Design;
+            var model=Proposal(draft,out int oldCost,out _);
+            var grid=SiteBase(draftWings);
+            int best=prior.usable,loss=int.MaxValue,quote=oldCost,number=-1;
+            WingPlan winner=default;
+            void Test(SiteGrid next){
+                var plan=original.plan;plan.site=next;
+                if(DraftParcel?.FitsPlan(plan)==false)return;
+                draftWings=plan;
+                var lot=DraftAccess();
+                if(lot.fromStreet==null||lot.usable<=prior.usable||lot.usable<best)return;
+                int lost=Max(0,prior.bays.Count-lot.bays.Count);
+                if(lot.usable==best&&lost>=loss)return;
+                var proposed=Proposal(draft,out int cost,out string error);
+                if(error!=null||Catalog.Capacity(proposed)!=Catalog.Capacity(model)||
+                    Catalog.JobCapacity(proposed)!=Catalog.JobCapacity(model))return;
+                best=lot.usable;loss=lost;winner=plan;quote=cost;
+                number=lot.bays.FindIndex(b=>b.Accessible);
+            }
+            try{
+                int lane=Clamp(CeilToInt(4.4f*16/(DesignSize.x-2)),1,16);
+                for(int a=-1;a<=16-lane;a++){
+                    var next=grid;
+                    int clearDepth=0,end=-1;
+                    if(a>=0){
+                        for(int z=0;z<16;z++){
+                            bool clear=true,parking=false;
+                            for(int x=a;x<a+lane;x++){
+                                if(DraftParcel?.Editable(x,z)==false||original.plan.Owner(x,z)>=0||
+                                   grid[x,z]==SiteUse.Building||grid.At(x,z)!=PlantChoice.Auto)clear=false;
+                                parking|=grid[x,z]==SiteUse.Parking;
+                            }
+                            if(!clear)break;
+                            clearDepth=z+1;
+                            if(parking)end=z;
+                        }
+                        if(clearDepth==0)continue;
+                        for(int z=0;z<=end;z++)for(int x=a;x<a+lane;x++)next[x,z]=SiteUse.Paving;
+                    }
+                    if(a<0||end>=0)for(byte angle=0;angle<3;angle++){next.parkingAngle=angle;Test(next);}
+                    if(best>=prior.bays.Count&&loss==0)break;
+                    if(a<0)continue;
+                    // One cross aisle, stopping at the first protected cell.
+                    int band=Clamp(CeilToInt(4.4f*16/(DesignSize.y-2)),1,16);
+                    var approach=grid;
+                    for(int z=0;z+band<=clearDepth;z++){
+                        for(int v=z;v<z+band;v++)for(int x=a;x<a+lane;x++)approach[x,v]=SiteUse.Paving;
+                        foreach(int step in new[]{-1,1}){
+                            var turn=approach;
+                            for(int x=step<0?a-1:a+lane;x>=0&&x<16;x+=step){
+                                bool clear=true,near=false;
+                                for(int v=z;v<z+band;v++){
+                                    if(DraftParcel?.Editable(x,v)==false||original.plan.Owner(x,v)>=0||
+                                        grid[x,v]==SiteUse.Building||grid.At(x,v)!=PlantChoice.Auto)clear=false;
+                                    near|=grid[x,v]==SiteUse.Parking;
+                                    turn[x,v]=SiteUse.Paving;
+                                }
+                                if(!clear)break;
+                                if(!near)continue;
+                                for(byte angle=0;angle<3;angle++){turn.parkingAngle=angle;Test(turn);}
+                                break;
+                            }
+                        }
+                    }
+                }
+            }finally{draftWings=original.plan;previewParking=null;}
+            if(number<0)return false;
+            draftWings=winner;RememberDesign(original);DisplayDesign();pinnedBay=number;
+            WingNote($"Usable {prior.usable} → {best} · {loss} bays lost · Cost {quote-oldCost:+0;-0;0} · Staff, capacity and painted trees kept");
+            return true;
+        }
+        void GardenTools(){
+            float x=W-485,y=H-526;
+            if(!Placing){x=(W-369)*.5f-224;y=H-172;}
+            var access=DraftAccess();
+            if(access!=null&&access.bays.Count>access.usable){
+                LotCard(R(x,y-39,454,39));
+                Txt(R(x+10,y-36,270,31),$"{access.usable} of {access.bays.Count} bays connected · Undo to revert",13,Gold);
+                if(LotTab(R(x+287,y-35,160,31),"Try a driveway")&&!TryDriveway())
+                    WingNote("No clear aisle fits. Move a row or free grass at the curb.");
+            }
+            LotCard(R(x,y,454,42));
+            if(LotTab(R(x+6,y+5,134,32),"Save planting"))SaveGarden();
+            for(int j=0;j<2;j++){
+                var r=R(x+145+153*j,y+5,149,32);
+                string name=j==0?"Stamp":"Mirror";
+                if(r.Contains(mouseUI)){
+                    int count=StampGarden(j==1,false,out int blocked);
+                    name=$"{count} fit · {blocked} skipped";
+                }
+                if(LotTab(r,name)&&StampGarden(j==1,true,out _)==0)WingNote("No open matching grass or no saved planting");
+            }
+        }
         void FillOpen(){
             var before=Design;
             var grid=SiteBase(draftWings);

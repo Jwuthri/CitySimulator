@@ -18,7 +18,7 @@
 
 Zone a street, run a metro line under it, then click someone on the pavement and follow them to work. Their commute, rent, health and friendships come from the same simulation that runs the city, so you can change a service and see what it does to one person's day.
 
-**[Live Paris](docs/LIVE-PARIS.md)** · Open **Cities → Real maps → Live Paris** to follow observed flights, explore reported road incidents and watch simulated cars driven by Paris traffic counts. Return to your city to resume building.
+**[Live cities](docs/LIVE-PARIS.md)** · Choose **Cities → Real maps**, select Paris, San Francisco, New York, London, Tokyo, Barcelona or Dubai, then click the **Live** card. See airport weather, flights, scheduled transit, bike-share stations and estimated street activity. Open the weather card for air, water, service updates and nearby events. Explore mapped canopy, survey-based buildings and neighborhood night lighting. Rewind up to seven days. Coverage varies by city. [Data sources and automatic updates](Assets/Scripts/LiveParis/README.md) include [CityBikes](https://citybik.es/) and OpenStreetMap.
 
 **[New in Fusion 0.20.5](FUSION-0205.md)** · Build bike lanes, follow taxi pickups and shop deliveries, move a family and inspect the metro ramps.
 
@@ -194,3 +194,7 @@ Building heights can be estimates, and the passenger networks are simulated. The
 - Vehicles, people and some buildings adapted from [Mint models](STREET-MODELS.md), CC0
 - Resident head adapted from the [MakeHuman base mesh](ResidentHead.md), CC0
 - Inter typeface under the [SIL Open Font License](Assets/Resources/Inter-License.txt)
+
+### Live district data
+
+Choose **Weather → Streets** in any of the seven Live cities. The [data guide](Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity) covers elevation, road rules, businesses, commuting, street objects, vegetation, night lighting, parking, vehicles, changing buildings and each city’s local sources. The Mac app checks for updates automatically.

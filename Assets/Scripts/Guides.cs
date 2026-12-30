@@ -104,6 +104,7 @@ namespace Haven
 
         void ShowCurve(int size)
         {
+            int firstPoint=StrokeStart,bend=StrokeHandle;
             bool invalid=problem!=null;
             if(guideMode==1 && guideStart==firstPoint && guideBend==bend && guideEnd==hover
                && guideSize==size && guideError==invalid)return;
@@ -122,6 +123,7 @@ namespace Haven
                 if(bend>=0 && hover>=0 && hover!=firstPoint && hover!=bend)
                 {
                     Vector3 a=GuidePoint(firstPoint),c=GuidePoint(bend),b=GuidePoint(hover);
+                    if(diagonal)c=(a+b)*.5f;
                     float length=(c-a).magnitude+(b-c).magnitude;
                     int steps=Clamp(CeilToInt(length/(1.87f*scale)),18,1800);
                     Vector3 last=a,normal=GuideSide((c-a).normalized);
@@ -141,7 +143,7 @@ namespace Haven
                     }
                 }
                 GuideTarget(GuidePoint(firstPoint),4.7f*scale,GuideTeal);
-                if(bend>=0)GuideTarget(GuidePoint(bend),4.15f*scale,GuideSun);
+                if(!diagonal&&bend>=0)GuideTarget(GuidePoint(bend),4.15f*scale,GuideSun);
             }
             if(hover>=0)GuideTarget(GuidePoint(hover),4.7f*scale,
                 !invalid && firstPoint>=0 && bend<0?GuideSun:ink);
@@ -259,11 +261,11 @@ namespace Haven
             }
         }
 
-        bool RoadLeg(List<Vector3> path,int source,int target,bool car,bool ridingBike=false)
+        bool RoadLeg(List<Vector3> path,int source,int target,bool car,bool ridingBike=false,int[] ordered=null)
         {
-            if(buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
+            if(ordered==null&&buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
                 && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path))return true;
-            var cells=DailyRoads(source,target,ridingBike,!car);
+            IReadOnlyList<int> cells=ordered!=null?ordered:DailyRoads(source,target,ridingBike,!car);
             if(cells==null||cells.Count==0)return false;
             if(source==target)
             {
@@ -403,8 +405,13 @@ namespace Haven
         }
 
         readonly List<Vector3> parkingCheck=new List<Vector3>();
+        int VehicleAccess(int lot){
+            int at=AccessStreet(lot);
+            return at>=0&&tiles[lot].kind==Kind.Shops&&tiles[at].design==Catalog.Pedestrian?
+                sim.LoadingPoint(at,out _):at;
+        }
         bool ParkingRoute(Citizen c){
-            int a=AccessStreet(c.Home),b=AccessStreet(c.Daytime);
+            int a=VehicleAccess(c.Home),b=VehicleAccess(c.Daytime);
             if(a<0||b<0)return false;
             if(a==b)return true;
             parkingCheck.Clear();
@@ -511,6 +518,16 @@ namespace Haven
         // Caller owns path. The trip scheduler and the selected resident's
         // ribbon share this geometry without sharing selection or camera state.
         // Board and alight identify the transit portion. -1 means all street.
+        void UseHouseholdDoor(Citizen c,List<Vector3> path,bool returning){
+                if(path.Count>1&&tiles[c.Home].blockForm==4&&SecondDoor(c)&&
+                    ParcelBook.For(tiles).sites.TryGetValue(c.Home,out var lot)&&lot.Envelope(tiles[c.Home]) is BlockEnvelope home){
+                    var alternate=lot.fit.Center+Quaternion.Euler(0,lot.fit.yaw,0)*new Vector3(home.secondDoor,Streets.Surface,home.doorZ-.72f);
+                    int end=returning?path.Count-1:0;
+                    var next=path[returning?end-1:1];
+                    if(Walking().Dry(alternate)&&Walking().Check(alternate,next))path[end]=alternate;
+                }
+        }
+
         bool BuildDailyRoute(Citizen c,bool returning,List<Vector3> path,out int board,out int alight)
         {
             bool ok=BuildDailyRoute(c,returning,path,testLegs);
@@ -528,6 +545,12 @@ namespace Haven
             int first=AccessStreet(from),last=AccessStreet(to);
             bool ok;
             if(c.MotorTrip){
+                first=VehicleAccess(from);last=VehicleAccess(to);
+                if(c.Visit.Emergency){
+                    if(from==c.Home)first=sim.LoadingPoint(first,out _);
+                    if(to==c.Home)last=sim.LoadingPoint(last,out _);
+                }
+                if(first<0||last<0)return false;
                 var origin=c.Travel==TravelMode.Car?traffic?.Parking.Stay(c.Id,!returning):null;
                 if(origin?.Away==true && !origin.Missed)first=origin.lot.front;
                 if(first>=0&&first==last){
@@ -556,10 +579,20 @@ namespace Haven
                 }
                 if(ok)ok=AppendWalk(path,-1,to,street,last,path[path.Count-1],default);
             }
-            if(ok&&path.Count>1)return true;
+            if(ok&&path.Count>1){
+                if(!c.MotorTrip)UseHouseholdDoor(c,path,returning);
+                return true;
+            }
             path.Clear();
             for(int i=0;i<spans.Length;i++)spans[i].board=spans[i].alight=-1;
             return false;
+        }
+
+        bool SchoolRoute(int from,int to,List<Vector3> path){
+            path.Clear();
+            int first=VehicleAccess(from),last=VehicleAccess(to);
+            if(first<0||last<0||first==last)return false;
+            return RoadLeg(path,first,last,true)&&path.Count>=2;
         }
 
         bool ribbonOuting;
@@ -568,7 +601,8 @@ namespace Haven
             person=person.ForTrip(localTime);
             var excursion=person.CurrentOuting(localTime);
             int daytime=excursion.Valid?excursion.Lot:person.Daytime;
-            int source=returning?daytime:person.Home,destination=returning?person.Home:daytime;
+            int origin=person.DepartureLot(excursion);
+            int source=returning?daytime:origin,destination=returning?origin:daytime;
             if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeRevision==sim.Revision&&ribbonOuting==excursion.Valid)return;
             ribbonOuting=excursion.Valid;
             guideMode=0;
@@ -576,7 +610,12 @@ namespace Haven
             routeDistances.Clear();
             if(ribbonOuting){
                 for(int i=0;i<routeLegs.Length;i++)routeLegs[i].board=routeLegs[i].alight=-1;
-                if(!BuildOutingRoute(source,destination,routePoints))return;
+                if(person.SchoolDrive(excursion)){
+                    if(!SchoolRoute(source,destination,routePoints))return;
+                }else if(person.BikeEscort&&person.OnDutyTrip(excursion)){
+                    if(!sim.TryResident(person.Home,person.Companion-1,out var pupil)||
+                       !BuildDailyRoute(pupil,returning,routePoints,routeLegs))return;
+                }else if(!BuildOutingRoute(source,destination,routePoints))return;
             }else if(!BuildDailyRoute(person,returning,routePoints,routeLegs))return;
             for(int i=0;i<routeLegs.Length&&routeLegs[i].board>=0;i++){
                 routeLegs[i].color=NetworkTint(routeLegs[i].ride.network);
@@ -612,7 +651,8 @@ namespace Haven
         {
             traveling=person.Trip(localTime,out int from,out int to,out _)||person.OutingTrip(localTime,out from,out to,out _);
             int at=person.Destination(localTime);
-            bool returning=traveling?to==person.Home:at!=person.Home;
+            int origin=person.DepartureLot(person.CurrentOuting(localTime));
+            bool returning=traveling?to==origin:at!=origin;
             FindCommute(person,returning);
             if(traveling)return traffic.AtTime(person,localTime,FastRouteRevision,out var actor)?actor.Position:SafeDoorstep(from,AccessStreet(from));
             Vector3 p=GuidePoint(at);
@@ -685,7 +725,7 @@ namespace Haven
             else
             {
                 routeId=-1;
-                if(tool!=CurveTool || firstPoint<0 && hover<0)return;
+                if(!diagonal&&tool!=CurveTool || firstPoint<0 && hover<0)return;
                 ShowCurve(size);
             }
             Graphics.DrawMesh(guideRibbon,Matrix4x4.identity,guideInk,0,cam,0,null,ShadowCastingMode.Off,false);

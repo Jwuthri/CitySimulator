@@ -153,14 +153,13 @@ namespace Haven
             return job.Schedule(ready);
         }
 
-        JobHandle ScheduleMood(int buildingCount, JobHandle readers)
+        JobHandle ScheduleMood(int buildingCount, JobHandle readers,bool poll)
         {
             if(buildingCount==0)return readers;
-            // Operations no longer needs the lot index. Store happiness sums
-            // in building order for the final citywide reduction.
+            // Reduce residents while their records are already in cache.
             return new MoodJob {
                 People=residents, Contacts=contacts, Bonds=bonds, Buildings=buildings,
-                Map=map, Sites=sites, Properties=propertyQuotes, Stress=stress, Happiness=employers
+                Map=map, Sites=sites, Properties=propertyQuotes, Stress=stress, Rolls=homeRoll, Poll=poll
             }.Schedule(buildingCount,8,readers);
         }
 
@@ -429,7 +428,8 @@ namespace Haven
         // assigned by the census. Fold stress and happiness into that pass.
         [NativeDisableParallelForRestriction] public NativeArray<Citizen> People;
         [NativeDisableParallelForRestriction,WriteOnly] public NativeArray<int> Stress;
-        [WriteOnly] public NativeArray<int> Happiness;
+        [WriteOnly] public NativeArray<HomeRoll> Rolls;
+        public bool Poll;
         [ReadOnly] public NativeArray<int> Buildings;
         [ReadOnly] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
@@ -440,22 +440,39 @@ namespace Haven
         public void Execute(int j){
             int home=Buildings[j];
             var t=Map[home];
-            if(t.kind!=Kind.Homes)return;
+            if(t.kind!=Kind.Homes){Rolls[j]=default;return;}
+            HomeRoll roll=default;
             // Unfinished or empty zones have no census range.
             int count=t.build>0||t.level==0?0:t.people;
             int start=Sites[home].Start, happiness=0, stress=0;
             for(int slot=0;slot<count;slot++){
                 var c=UpdateResident(start+slot);
                 happiness+=c.Happiness;
+                if(c.ShowBonus>0)roll.listeners++;
+                if(c.IncomeTier==1)roll.low++;
+                else if(c.IncomeTier==2)roll.middle++;
+                else roll.high++;
+                if(Poll){
+                    if(c.HasJob)roll.employed++;
+                    if(c.SeekingWork){
+                        if(c.Commute>45)roll.both++;
+                        else roll.seeking++;
+                    }else if(c.Commute>45)roll.longTrip++;
+                }
                 stress+=math.max(0,60-c.Health)/2+math.max(0,55-c.Leisure)/3;
                 if(c.SeekingWork)stress+=14;
             }
-            Happiness[j]=happiness;
+            roll.happiness=happiness;
+            Rolls[j]=roll;
             Stress[home]=stress/math.max(1,count)+Properties[home].Stress/8;
         }
 
         public Citizen UpdateResident(int i){
             var c=People[i];
+            if(Map.IsCreated){
+                int lot=c.ShowLot;
+                c.ShowBonus=(uint)lot<Map.Length&&Citizen.HasPerformer(Map[lot])?c.Interest():(byte)0;
+            }
             c.SocialMood=Bonus(Contacts[i],Bonds);
             c.Happiness=c.MoodScore;
             People[i]=c;

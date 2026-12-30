@@ -147,6 +147,7 @@ namespace Haven
         void PrepareStreet(int id,int x,int z)
         {
             ref var t=ref map[id];
+            if(t.slip!=0){AddBox(id,Pos(x,z),Vector3.forward,16,16);return;}
             if(Curves.Curved(t)||t.land==Land.Sea||CycleTracks.Active(t))return;
             int links=Streets.Links(map,x,z);
             bool horizontal=links==10;
@@ -253,7 +254,7 @@ namespace Haven
             return Box(u,v,door.center.x,door.yMin-.25f,Min(2.15f,door.width*.35f)+radius,.26f+radius);
         }
 
-        bool FreePiece(Vector3 a,Vector3 b,float radius=Radius,HashSet<int> overhead=null)
+        bool FreePiece(Vector3 a,Vector3 b,float radius=Radius,HashSet<int> overhead=null,bool parkWalk=false)
         {
             float x0=Min(a.x,b.x)-radius,z0=Min(a.z,b.z)-radius;
             float x1=Max(a.x,b.x)+radius,z1=Max(a.z,b.z)+radius;
@@ -280,7 +281,8 @@ namespace Haven
                     if(!tile.parcel.Active&&!tile.mapped&&(tile.kind>=Kind.Homes||tile.lotParent!=0)){
                         var offset=Vector3.zero;var fit=Vector3.one;
                         if(tile.walkEdges!=0)HomeFronts.Bounds(tile.walkEdges,out offset,out fit);
-                        if(Box(a,b,x*Size+offset.x,z*Size+offset.z,Size*.5f*fit.x+Radius,Size*.5f*fit.z+Radius))return false;
+                        if(Box(a,b,x*Size+offset.x,z*Size+offset.z,Size*.5f*fit.x+Radius,Size*.5f*fit.z+Radius)&&
+                            (!parkWalk||!ParkFloor(id,a)||!ParkFloor(id,b)))return false;
                     }
                     if(!tile.mapped&&!prepared[id]){
                         prepared[id]=true;

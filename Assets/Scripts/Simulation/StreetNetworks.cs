@@ -14,7 +14,7 @@ namespace Haven
         public int Parent, Trips, Flow, WorkDistance, Traffic;
         public int Rank, RouteBase, SchoolId, ClinicAddress, ParkId, Start, Basis, BaseMood;
         public RoadQueues Queues;
-        public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level;
+        public static int Fingerprint(Tile t) => (t.kind == Kind.Homes ? t.people * 8 : 0) + t.level + t.condition.closed*104729;
     }
 
     internal partial struct Network
@@ -76,7 +76,10 @@ namespace Haven
                     Tile t = Map[i];
                     if (t.build <= 0 || t.kind == Kind.Homes && Sites[i].Group == 0) continue;
                     t.build--;
-                    if (t.build == 0) rebuild = true;
+                    if (t.build == 0){
+                        rebuild=true;
+                        if(Catalog.Civic(t)||t.kind==Kind.Waste)Counters[10]=1;
+                    }
                     Map[i] = t;
                 }
             }
@@ -177,7 +180,7 @@ namespace Haven
             {
                 int p = Queue[head];
                 Site road = Sites[p];
-                if (road.Depth == 2) continue;
+                if (road.Depth == 2 || Map[p].slip!=0) continue;
                 for (int d = 0; d < 4; d++)
                 {
                     int n = Adjacent(p, d);
@@ -470,6 +473,7 @@ namespace Haven
                 Networks[g] = net;
             }
 
+            BalanceTunnels();
             for (int j = 0; j < Counters[0]; j++)
             {
                 int i = Active[j];

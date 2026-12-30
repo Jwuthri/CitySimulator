@@ -14,7 +14,7 @@ namespace Haven
         float[] frameHistory,ordered;
         Color32[] bars;
         Texture2D chart;
-        int historyCount,historyHead,framesInWindow;
+        int historyCount,historyHead,framesInWindow,sampleWarmup;
         float nextReadout,windowSeconds,peakFrameMs;
         int longFrames;
         string peakText;
@@ -31,36 +31,38 @@ namespace Haven
                 name="Frame time history",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp
             };
             historyCount=historyHead=framesInWindow=0;
+            sampleWarmup=panel==Panel.GraphicsOptions?6:1;
             simulationStart=simulationBusy=windowSeconds=nextReadout=0;
             simulationText="Waiting for midnight";
             peakFrameMs=0;longFrames=0;
         }
 
         void SamplePerformance(){
-            if(!diagnostic&&Input.GetKeyDown(KeyCode.F3)){
+            if(!diagnostic&&panel!=Panel.GraphicsOptions&&Input.GetKeyDown(KeyCode.F3)){
                 if(performanceVisible){performanceVisible=false;return;}
                 StartCounting();
             }
             if(!performanceVisible)return;
+            // Exclude the frame that preceded the panel or a settings change.
+            if(sampleWarmup>0){sampleWarmup--;return;}
             bool timed=FrameTimingManager.IsFeatureEnabled();
             if(timed)FrameTimingManager.CaptureFrameTimings();
             float seconds=Time.unscaledDeltaTime;
             frameHistory[historyHead]=seconds*1000;
-            // The first delta predates opening the panel.
-            if(historyCount>0){
-                peakFrameMs=Max(peakFrameMs,seconds*1000);
-                if(seconds>=.1f)longFrames++;
-            }
+            peakFrameMs=Max(peakFrameMs,seconds*1000);
+            if(seconds>=.1f)longFrames++;
             historyHead=(historyHead+1)%HistorySize;
             historyCount=Min(HistorySize,historyCount+1);
             windowSeconds+=seconds;framesInWindow++;
-            if(Time.unscaledTime<nextReadout)return;
+            if(Time.unscaledTime<nextReadout||panel==Panel.GraphicsOptions&&historyCount<12)return;
             nextReadout=Time.unscaledTime+.4f;
             Array.Copy(frameHistory,ordered,historyCount);Array.Sort(ordered,0,historyCount);
             float p95=ordered[CeilToInt(historyCount*.95f)-1];
             fpsText=RoundToInt(framesInWindow/Max(.0001f,windowSeconds))+" FPS";
             peakText=Millis(peakFrameMs)+"  ·  "+longFrames+" ≥100 ms";
-            frameText=Millis(1000*windowSeconds/framesInWindow)+"   ·   P95  "+Millis(p95);
+            float total=0;
+            for(int i=0;i<historyCount;i++)total+=ordered[i];
+            frameText=Millis(total/historyCount)+"   ·   P95  "+Millis(p95);
             framesInWindow=0;windowSeconds=0;
             bool ok=timed&&FrameTimingManager.GetLatestTimings(1,frameTiming)>0;
             cpuText=ok?Millis(frameTiming[0].cpuMainThreadFrameTime):"—";

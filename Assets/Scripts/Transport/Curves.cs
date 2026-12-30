@@ -40,7 +40,7 @@ namespace Haven
             public readonly Vector3 a,c,b;
             public Arc(int start,int control,int end)
             {
-                a=GridPoint(start); c=GridPoint(control); b=GridPoint(end);
+                a=GridPoint(start); b=GridPoint(end); c=control==start?(a+b)*.5f:GridPoint(control); // repeated start encodes a straight chord
             }
             public Arc(in Tile tile):this(tile.curveA,tile.curveC,tile.curveB) { }
             public Vector3 Point(float t)
@@ -182,7 +182,7 @@ namespace Haven
             clearLots.Clear();
             error=null;
             if((uint)start>=Count || (uint)control>=Count || (uint)end>=Count ||
-               start==control || start==end || control==end)
+               start==end || control==end)
             { error="Choose three different lots"; return false; }
             var arc=new Arc(start,control,end);
             if(!arc.BendFits() || !Trace(arc,start,ids))

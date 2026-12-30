@@ -147,6 +147,7 @@ namespace Haven
                     StreetRoof(t,o,p.width,p.depth,h,wall,frame);
             }
             if(!Fine)return;
+            if(!t.mapped)AddressPlate(V(0,2.56f,front-.385f),Vector3.right,Vector3.back,0);
             // A public walk through the middle always reaches the same entrance.
             float walk=8+front;
             Top(0,.061f,front-walk*.5f,2.42f,walk,Stone);
@@ -193,7 +194,23 @@ namespace Haven
             Panel(o,0,0,head-.045f,1.024f,door*.76f,.045f,Light);
             if(!office&&!home){
                 B(0,head+.45f,front-.16f,4.24f,.61f,.32f,frame);
-                StoreSign(0,head+.45f,front-.329f,restaurant?"CAFE":StreetSigns[Pick(853,StreetSigns.Length)],.092f);
+                string trade=restaurant?"CAFE":StreetSigns[Pick(853,StreetSigns.Length)];
+                StoreSign(0,head+.45f,front-.329f,trade,.092f);
+                if(width>5.4f&&ground==Facade.Auto){
+                    float display=(width+door)*.25f;
+                    bool books=trade=="BOOKS",plant=trade=="FLORA";
+                    for(int side=-1;side<=1;side+=2){
+                        float x=side*display;
+                        B(x,.77f,front-.191f,1.24f,.084f,.28f,frame);
+                        for(int item=-2;item<=2;item++){
+                            float height=.16f+.053f*Pick(520+item+side*7,4);
+                            float center=x+item*.208f;
+                            B(center,.81f+height*.5f,front-.2f,books?.143f:.184f,height,.159f,
+                                books?FasciaPaint[Pick(61+item+side*8,FasciaPaint.Length)]:plant?C(0xb57854):item%2==0?Gold:Ivory);
+                            if(plant)g.Cylinder(V(center,.81f+height,front-.2f),.116f,.22f,C(0x496f41),6,.04f);
+                        }
+                    }
+                }
             }
         }
 
@@ -282,7 +299,20 @@ namespace Haven
             if(!Fine||w<8||d<6)return;
             if(w>=10&&d>=10)RoofServices(x-w*.26f*sign,top+.04f,z+d*.14f,style);
             else Plant(x-w*.26f*sign,top+.04f,z+d*.14f);
-            if(style==2)Top(x,top+.04f,z-d*.28f,w*.77f,d*.24f,Pine);
+            if(Bay.World!=1&&t.style.Key==0&&!t.style.plain&&d>=10&&w>=9&&Pick(871,3)==0){
+                // Paired sawtooth rooflights clear of the service core.
+                float front=z-d*.39f;
+                for(int j=0;j<2;j++){
+                    float low=front+j*d*.117f,high=low+d*.103f;
+                    var span=Vector3.right*w*.64f;
+                    var a=V(x-w*.32f,top+.09f,low);var b=V(a.x,top+.79f,high);
+                    g.Quad(a,b,b+span,a+span,C(0x678393,20));
+                    B(x,top+.42f,high,w*.64f,.78f,.096f,trim);
+                    for(int k=0;k<=4;k++)g.Beam(a+span*(k*.25f),b+span*(k*.25f),.061f,frame);
+                    g.Tri(a,V(a.x,a.y,high),b,trim);
+                    g.Tri(a+span,b+span,V(a.x,a.y,high)+span,trim);
+                }
+            }else if(style==2)Top(x,top+.04f,z-d*.28f,w*.77f,d*.24f,Pine);
             else if(style==0)Solar(x,top+.1f,z-d*.26f,1);
             else for(int j=-1;j<2;j++)Top(x+j*w*.21f,top+.04f,z-d*.27f,w*.16f,d*.14f,Lead);
         }

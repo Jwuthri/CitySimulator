@@ -1,0 +1,205 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+using Process=System.Diagnostics.Process;
+
+namespace Haven
+{
+    // One read-only source for local crowd, transport and atmosphere changes.
+    // The helper publishes complete JSON documents; the player never waits for HTTP.
+    internal sealed class CityPulse : IDisposable
+    {
+        [Serializable] internal sealed class Row {
+            public long at,until;
+            public float value,dust,optical,coarse;
+            public string text,source;
+            public double lat,lon;
+            public int delay,day,train;
+            public bool cancel;
+            [NonSerialized] internal Vector3 point;
+        }
+        [Serializable] internal sealed class Sheet {
+            public long received;
+            public string source;
+            public Row[] rows,adjust;
+            public string[] alerts;
+            public bool partial;
+            internal Row Sample(double clock,int age){
+                int l=0,r=rows.Length;
+                while(l<r){
+                    int mid=(l+r)/2;
+                    if(rows[mid].at<=clock)l=mid+1;else r=mid;
+                }
+                return l>0&&clock-rows[l-1].at<=age?rows[l-1]:null;
+            }
+        }
+        internal readonly LiveAtlas atlas;
+        readonly ParisHistory history;
+        readonly LiveLocation city;
+        readonly string seed;
+        readonly Texture2D texture,relief;
+        Sheet roads,pastRoads,lastRoads;
+        long roadStamp;
+        internal bool district;
+        internal void Terrain(float range){
+            if(atlas?.life==null)return;
+            float scale=.54f*SmoothStep(0,1,InverseLerp(28,185,range));
+            atlas.life.scale=scale;
+            Shader.SetGlobalFloat("_ReliefScale",scale*655.35f);
+        }
+        readonly Dictionary<string,long> modified=new();
+        Process worker;
+        double refresh,read,districtCheck;
+        bool waiting;
+        Sheet atmosphere,level,agenda,live,recorded;
+        long replayStamp;
+        internal Sheet service;
+        internal Row air,water;
+        internal string Datum=>level?.source;
+        internal float roadFactor=1,exposure,stage;
+        internal bool raining;
+        internal bool Loading=>worker!=null&&!worker.HasExited;
+        internal int bulletin,train,show,version;
+        internal readonly List<Row> shows=new();
+        readonly List<(Vector3 point,float gain)> activity=new();
+        long block=long.MinValue;
+        internal CityPulse(LiveAtlas atlas,ParisHistory history,LiveLocation city,string seed){
+            this.history=history;this.city=city;this.atlas=atlas;this.seed=seed;
+            if(atlas==null)return;
+            if(atlas.life!=null){
+                relief=new Texture2D(256,256,TextureFormat.R16,false,true){wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
+                relief.LoadRawTextureData(atlas.life.dem);relief.Apply(false,true);
+                Shader.SetGlobalTexture("_LiveRelief",relief);
+            }
+            texture=new Texture2D(128,128,TextureFormat.R8,false,true){
+                name="VIIRS · neighbourhood light",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
+            texture.LoadRawTextureData(atlas.lights);texture.Apply(false,true);
+            Shader.SetGlobalTexture("_LiveRadiance",texture);
+        }
+        bool SurveyDue(string root){
+            bool Due(string key,int days){
+                string path=Path.Combine(root,key);
+                if(!File.Exists(path))path=Path.Combine(seed,key);
+                return !File.Exists(path)||(DateTime.UtcNow-File.GetLastWriteTimeUtc(path)).TotalDays>=days;
+            }
+            int id=city.id;
+            return Due($"Life{id}.bin",30)||Due($"Season{id}.bin",28)||Due($"Relief{id}.bin",365)
+                ||id==9&&Due("Chiyoda.bin",90)
+                ||id is 5 or 6 or 7 or 8 or 10&&Due($"Profile{id}.bin",id switch {5 or 6=>7,8=>90,_=>30});
+        }
+        void Start(double now){
+            refresh=now+(city.id==11&&string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIDEHAVEN_GTFS_RT_11"))?3600:75);
+            try{
+                if(worker!=null&&!worker.HasExited)return;
+                worker?.Dispose();worker=null;
+                string exe=Path.Combine(Application.dataPath,"Helpers","ParisData");
+                if(Application.isEditor)exe=Path.GetFullPath(Path.Combine(Application.dataPath,"../Build/inputs/ParisUpdater/bin/ParisData"));
+                if(now>=districtCheck){
+                    districtCheck=now+86400;
+                    string root=Path.Combine(history.folder,"District");
+                    if(SurveyDue(root))using(Process.Start(new System.Diagnostics.ProcessStartInfo(exe){
+                        Arguments=$"\"{root}\" \"{seed}\" --district {city.id}",WorkingDirectory=history.folder,
+                        UseShellExecute=false,CreateNoWindow=true})){}
+                }
+                worker=Process.Start(new System.Diagnostics.ProcessStartInfo(exe){
+                    Arguments=$"\"{history.folder}\" \"{seed}\" --pulse {city.id}",WorkingDirectory=history.folder,
+                    UseShellExecute=false,CreateNoWindow=true});
+            }catch(Exception e){Debug.LogWarning("Live Cities · "+e.Message);}
+        }
+        Sheet Parse(string raw){
+            var doc=JsonUtility.FromJson<Sheet>(raw);
+            if(doc?.rows==null||doc.rows.Length>12000||doc.received<=0)throw new InvalidDataException("Invalid observations");
+            foreach(var q in doc.rows)if(q.lat!=0)q.point=city.World(q.lat,q.lon);
+            return doc;
+        }
+        void Load(string key,ref Sheet sheet){
+            try{
+                string path=Path.Combine(history.folder,key+".json");
+                var info=new FileInfo(path);
+                if(!info.Exists||info.Length>4000000)return;
+                long ticks=info.LastWriteTimeUtc.Ticks;
+                if(modified.TryGetValue(key,out var prev)&&prev==ticks)return;
+                modified[key]=ticks;
+                string raw=File.ReadAllText(path);
+                var doc=Parse(raw);
+                if(key=="service"||key=="roadstate")history.Record(key,doc.received,ParisHistory.Pack(raw));
+                if(key=="agenda")block=long.MinValue;
+                sheet=doc;
+            }catch(Exception e){Debug.LogWarning("Live Cities · "+key+" · "+e.Message);}
+        }
+        internal void Tick(ParisFeeds data,ParisWeather weather,bool online){
+            double now=data.now,clock=data.ViewNow;
+            if(online&&now>=refresh)Start(now);
+            bool loading=Loading;
+            if(now>=read||waiting&&!loading){
+                read=now+2;
+                Load("atmosphere",ref atmosphere);Load("level",ref level);
+                if(city.id==10)Load("roadstate",ref roads);
+                Load("agenda",ref agenda);Load("service",ref live);
+            }
+            waiting=loading;
+            if(city.id==10&&atlas?.life!=null){
+                long at=history.Find("roadstate",1200);
+                if(at!=roadStamp){
+                    roadStamp=at;pastRoads=null;
+                    if(at>0)try{pastRoads=Parse(history.Read("roadstate",at));}catch(Exception){history.failed=true;}
+                }
+                var sheet=data.Replay?pastRoads:roads;
+                if(sheet!=null&&(clock-sheet.received>1200||clock<sheet.received))sheet=null;
+                if(sheet!=lastRoads||block!=(long)clock/300){
+                    lastRoads=sheet;atlas.life.congestion.Clear();atlas.life.revision++;
+                    if(sheet!=null)foreach(var q in sheet.rows)
+                        if(q.at<=clock&&clock-q.at<1200)atlas.life.congestion[q.train]=(int)q.value;
+                }
+            }
+            long stamp=history.Find("service",180);
+            if(stamp!=replayStamp){
+                replayStamp=stamp;recorded=null;
+                if(stamp>0)try{recorded=Parse(history.Read("service",stamp));}
+                catch(Exception){history.failed=true;}
+            }
+            service=data.Replay?recorded:live!=null&&now>=live.received&&now-live.received<=180?live:null;
+            air=atmosphere?.Sample(clock,5400);
+            water=level?.Sample(clock,city.id>=9?5400:7200);
+            float haze=air==null?0:Clamp01((air.value-4)/85+air.optical*.32f+air.coarse*.001f);
+            float dust=air==null?0:Clamp01(air.dust/90);
+            stage=water==null?0:.32f*(float)Math.Tanh((water.value-(city.Paris?1.2f:0))*(city.id==8?.35f:city.id==10?2:.9f));
+            Shader.SetGlobalVector("_LiveConditions",new Vector4(haze,dust,stage,texture!=null?1:0));
+            var w=weather.current;
+            raining=w!=null && w.rain>0 && w.snow==0 && w.wind<50;
+            exposure=w==null?0:Clamp01(w.rain*.8f+w.snow*.23f+Max(0,w.wind-25)*.009f);
+            roadFactor=w==null?1:Clamp(1-.14f*w.rain-.15f*w.snow-.07f*weather.wet-.2f*w.mist-.12f*Clamp01((3-w.visibility)/3),.55f,1);
+            if(block==(long)clock/300)return;
+            atlas?.life?.Update(data.local,atlas);
+            block=(long)clock/300;version++;activity.Clear();shows.Clear();show=0;
+            if(agenda==null)return;
+            foreach(var q in agenda.rows){
+                if(clock>q.until+2700||clock<q.at-8*86400)continue;
+                if(clock<=q.until)shows.Add(q);
+                if(q.at-clock>3600)continue;
+                float gain=clock<q.at?1-(float)(q.at-clock)/3600:clock>q.until?1-(float)(clock-q.until)/2700:
+                    .54f+.46f*Clamp01(1-(float)Math.Min(clock-q.at,q.until-clock)/1800);
+                activity.Add((q.point,q.value*gain));
+            }
+        }
+        internal float Demand(Vector3 p){
+            float v=0;
+            foreach(var e in activity){
+                float d=(e.point-p).sqrMagnitude;
+                if(d<160000)v+=e.gain*Exp(-d/23500);
+            }
+            return Min(3,v);
+        }
+        public void Dispose(){
+            worker?.Dispose();
+            Shader.SetGlobalFloat("_ReliefScale",0);
+            Shader.SetGlobalTexture("_LiveRelief",Texture2D.blackTexture);
+            if(relief!=null)UnityEngine.Object.Destroy(relief);
+            Shader.SetGlobalVector("_LiveConditions",Vector4.zero);
+            Shader.SetGlobalTexture("_LiveRadiance",Texture2D.whiteTexture);
+            if(texture!=null)UnityEngine.Object.Destroy(texture);
+        }
+    }
+}

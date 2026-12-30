@@ -87,7 +87,7 @@ namespace Haven
 
         void DrawAssistant(){
             Card(AssistantBox,13);
-            Txt(R(38,203,345,25),"Translate with "+SearchProvider.Labels[provider],16,White,true);
+            Txt(R(38,203,345,25),"Search with "+SearchProvider.Labels[provider],16,White,true);
             if(Sym(R(400,201,28,28),24,"Close AI search")){CloseAssistant();focusSearch=true;return;}
             bool busy=translation!=null;
             var previous=GUI.enabled;
@@ -123,9 +123,9 @@ namespace Haven
                 }
             }
             GUI.enabled=previous;
-            Txt(R(38,418,388,25),busy?"Translating…":assistantStatus??"Sends your question and filter instructions. Fees may apply.",13,assistantStatus!=null&&!busy?Gold:Muted);
+            Txt(R(38,418,388,25),busy?"Searching…":assistantStatus??"Sends your question and filter instructions. Fees may apply.",13,assistantStatus!=null&&!busy?Gold:Muted);
             if(Button(R(38,453,176,34),busy?"Cancel":"Local search")){CloseAssistant();focusSearch=true;return;}
-            if(!busy&&PrimaryButton(R(223,453,201,34),"Translate"))AskProvider();
+            if(!busy&&PrimaryButton(R(223,453,201,34),"Search"))AskProvider();
         }
     }
 }

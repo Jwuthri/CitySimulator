@@ -92,7 +92,7 @@ namespace Haven
             }
 
             // Deep bays and projecting balconies wrap the residential floors.
-            ApartmentsAbove(0,.5f,13.32f,10.56f,baseHeight,pitch,streetFloors,style,direction,wall,trim);
+            ApartmentsAbove(0,.5f,13.32f,10.56f,baseHeight,pitch,streetFloors,style,direction,wall,trim,t);
             bool step=floors>streetFloors;
             float rx=0, rz=.5f, width=13.32f, depth=10.56f;
             if(step)
@@ -116,7 +116,7 @@ namespace Haven
         }
 
         void ApartmentsAbove(float x,float z,float width,float depth,float start,float pitch,int floors,
-            int style,int direction,Color32 wall,Color32 trim)
+            int style,int direction,Color32 wall,Color32 trim,Tile home=default)
         {
             float height=pitch*floors;
             var o=V(x,start,z);
@@ -134,7 +134,8 @@ namespace Haven
                     if(Fine)Trim(o,face,u,height*.5f,r+.08f,.71f,height,.24f,trim);
                     else Panel(o,face,u,height*.5f,r+.11f,.71f,height,trim);
                 }
-                for(int floor=0;floor<floors;floor++)
+                int fitted=face==0?AzureFront(home,new Vector2(x-width*.5f,z-r),Vector2.right,width,start,pitch,floors,wall,trim):0;
+                for(int floor=fitted;floor<floors;floor++)
                 {
                     float h=floor*pitch;
                     int tag=220+floor*7;
@@ -201,9 +202,34 @@ namespace Haven
                 'Y'=>0b101_101_010_010_010, 'N'=>0b101_111_111_111_101,
                 'M'=>0b101_111_111_101_101, 'Z'=>0b111_001_010_100_111,
                 'W'=>0b101_101_111_111_101,
+                '0'=>0b111_101_101_101_111, '1'=>0b010_110_010_010_111,
+                '2'=>0b111_001_111_100_111, '3'=>0b111_001_111_001_111,
+                '4'=>0b101_101_111_001_001, '5'=>0b111_100_111_001_111,
+                '6'=>0b111_100_111_101_111, '7'=>0b111_001_010_010_010,
+                '8'=>0b111_101_111_101_111, '9'=>0b111_101_111_001_111,
+                '·'=>0b000_000_010_000_000,
                 'V'=>0b101_101_101_101_010, 'G'=>0b111_100_101_101_111,
                 _=>0
             };
+
+        // Match CityMarket.AddressLabel, including the one-based row and
+        // column. The style seed is the reversible grid address on ordinary lots.
+        static readonly string[] BlockNumbers=System.Array.ConvertAll(
+            System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Range(1,Grid.N)),n=>n.ToString());
+        void AddressPlate(Vector3 at,Vector3 tangent,Vector3 outward,float bearing){
+            if(Bay.World==1||seed<0||seed>=81920+Grid.Count)return;
+            int pitch=seed<16384?128:seed<81920?256:Grid.N;
+            int id=seed-(pitch==128?0:pitch==256?16384:81920);
+            int x=id%pitch,z=id/pitch;
+            if(Grid.StyleSeed(x,z)!=seed)return;
+            var a=BlockNumbers[x];var b=BlockNumbers[z];
+            const float size=.021f;
+            g.Box(at,V(.74f,.209f,.033f),C(0x193d51),bearing);
+            var front=at+outward*.018f;
+            Lettering(front-tangent*((b.Length+1)*2*size),tangent,outward,a,size);
+            Lettering(front+tangent*((a.Length+1)*2*size),tangent,outward,b,size);
+            Lettering(front+tangent*((a.Length-b.Length)*2*size),tangent,outward,"·",size);
+        }
 
         void StoreSign(float x,float y,float z,string word,float pixel=.13f,int face=0)
         {

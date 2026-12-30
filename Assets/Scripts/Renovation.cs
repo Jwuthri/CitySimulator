@@ -39,6 +39,7 @@ namespace Haven
             return false;
         }
         void BeginRenovation(){
+            if(tiles[selected].condition.daysLeft>0){Notify("Wait for repairs to finish");return;}
             if(tiles[selected].district.historic){Notify("Remove historic protection first");return;}
             if(tiles[selected].garden!=0){Notify("Use the park designer to edit this site");return;}
             if(!CanEdit(selected))return;
@@ -63,6 +64,7 @@ namespace Haven
                 var next=site.SizeTile(placement,selected);
                 next.wings=draftWings;next.turns=draftTurns;
                 if(paintingRow)next.retainShell=keepShell;
+                if(pendingParcel!=null)next=pendingParcel.Measure(next);
                 cost=Catalog.Price(next);
                 error=pendingParcel==null?CheckSite(site):ParcelConflict(tiles,ParcelBook.For(tiles),pendingParcel);
                 if(pendingParcel!=null&&(draftTurns!=0||tiles[selected].kind!=Kind.Empty||
@@ -92,6 +94,7 @@ namespace Haven
             t.mapped=false;
             if(!t.wings.Same(old.wings)&&old.parcel.Active){
                 t.retainShell=keepShell;
+                t=ParcelBook.For(tiles).sites[selected].Measure(t);
                 if(keepShell){
                     var parcel=ParcelBook.For(tiles).sites[selected];
                     if(parcel.Envelope(t)==null)error="Choose redesign to change the walls";
@@ -133,9 +136,9 @@ namespace Haven
                         t.SiteWidth(sideways?90:0),t.SiteDepth(sideways?90:0));
                 }
             }
-            if((old.wings.Custom || old.mapped) && t.kind==Kind.Homes && t.people>Catalog.Capacity(t))
+            if(t.kind==Kind.Homes && t.people>Catalog.Capacity(t))
                 error="Add space for "+old.people+" residents";
-            if(old.wings.Custom && Catalog.FilledJobs(t)>Catalog.JobCapacity(t))
+            if(Catalog.FilledJobs(t)>Catalog.JobCapacity(t))
                 error="Add space for "+Catalog.FilledJobs(t)+" workers";
             if(old.mapped)cost+=basis;
             if(Catalog.Depot(t))error??=YardIssue(t,DraftParcel,true);

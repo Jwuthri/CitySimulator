@@ -19,10 +19,11 @@ namespace Haven
         {
             internal int mode,colour;
             internal string name;
+            internal bool ferry,international;
             internal bool Mainline=>mode>=Tgv;
             internal string Label=>Mainline?name switch{
                 "Nuit"=>"Intercités de nuit","IC"=>"Intercités","Lyria"=>"TGV Lyria",_=>name
-            }:Names[mode]+" "+name;
+            }:ferry?"Ferry "+name:international&&mode==Transilien?"Rail "+name:Names[mode]+" "+name;
             internal bool Regional=>Mainline||mode is Rer or Transilien;
             internal bool TramTrain=>mode==Tram&&name is "T4" or "T11" or "T12" or "T13" or "T14";
             internal int active;
@@ -95,7 +96,7 @@ namespace Haven
             internal Path path;
             internal Line Line=>path.line;
             internal string Destination=>path.destination??path.stops[^1];
-            internal int number,entry,exit;
+            internal int number,entry,exit,delay;
             internal int ParisTime=>scheduled+(path.inbound?RoundToInt(arrival[^1]):0);
             internal string OtherEnd=>path.inbound?path.origin:Destination;
             internal bool VisibleStop(int i)=>!(i==0&&entry>0||i==arrival.Length-1&&exit>0);
@@ -141,11 +142,13 @@ namespace Haven
         readonly DateTime epoch;
         readonly Trip[] trips;
         readonly byte[] raw;
-        readonly List<(int id,double start)> starts=new(18000);
+        readonly List<(int id,double start,int delay)> starts=new(18000);
         double nextHour=double.MinValue,previous=double.MinValue;
         int cursor;
         static string Text(BinaryReader r)=>System.Text.Encoding.UTF8.GetString(r.ReadBytes(r.ReadUInt16()));
-        internal ParisTransit(string source){
+        readonly LiveLocation location;
+        internal ParisTransit(string source,LiveLocation city=null){
+            location=city??LiveLocation.Cities[0];
             // Retain the packed stop-time offsets instead of millions of objects.
             using var file=File.OpenRead(source);
             file.Seek(-4,SeekOrigin.End);
@@ -172,7 +175,7 @@ namespace Haven
             for(int i=0;i<lines.Length;i++){
                 int mode=r.ReadByte();
                 if(mode>=ModeCount||mainline!=(mode>=Tgv))throw new InvalidDataException("Unknown transit mode");
-                lines[i]=new Line{mode=mode,colour=r.ReadInt32(),name=Text(r)};
+                lines[i]=new Line{mode=mode,international=!location.Paris,ferry=!location.Paris&&mode==Rer,colour=r.ReadInt32(),name=Text(r)};
             }
             int paths=r.ReadInt32(),k=0;
             trips=new Trip[r.ReadInt32()];
@@ -200,9 +203,27 @@ namespace Haven
 
         // GTFS measures elapsed time from local noon minus twelve hours, even
         // on the two days when Paris changes clocks.
-        static double Anchor(DateTime day){
+        double Anchor(DateTime day){
             var noon=new DateTimeOffset(day.AddHours(12),TimeSpan.Zero);
-            return noon.ToUnixTimeSeconds()-43200-ParisGeo.Local(noon).Offset.TotalSeconds;
+            return noon.ToUnixTimeSeconds()-43200-location.Local(noon).Offset.TotalSeconds;
+        }
+        CityPulse.Sheet observations;
+        readonly Dictionary<(int date,int number),CityPulse.Row> trains=new();
+        readonly Dictionary<Line,CityPulse.Row> corrections=new();
+        internal void Observe(CityPulse.Sheet doc){
+            if(observations==doc)return;
+            observations=doc;
+            if((doc?.adjust==null||doc.adjust.Length==0)&&trains.Count==0&&corrections.Count==0)return;
+            trains.Clear();corrections.Clear();nextHour=double.MinValue;
+            if(doc?.adjust==null)return;
+            foreach(var q in doc.adjust){
+                if(q.train>0){trains[(q.day,q.train)]=q;continue;}
+                foreach(var line in lines){
+                    if(line.Mainline||line.mode==Bus||line.ferry)continue;
+                    if(string.Equals(line.name,q.text,StringComparison.OrdinalIgnoreCase)
+                       ||string.Equals(line.name,q.text+" line",StringComparison.OrdinalIgnoreCase))corrections[line]=q;
+                }
+            }
         }
         void Reindex(DateTime day,double now){
             active.Clear();starts.Clear();cursor=0;
@@ -222,11 +243,21 @@ namespace Haven
                 int bit=(serviceDate.AddDays(d)-epoch).Days;
                 if(bit<0||bit>=64||anchor>=nextHour)continue;
                 ulong key=1UL<<bit;
+                var runDay=day.AddDays(d);
+                int date=runDay.Year*10000+runDay.Month*100+runDay.Day;
                 for(int i=0;i<trips.Length;i++){
                     ref readonly var t=ref trips[i];
                     if((key&t.days)==0)continue;
-                    double start=anchor+t.start;
-                    if(start<nextHour&&start+t.duration>now)starts.Add((i,start));
+                    CityPulse.Row update=null;
+                    if(!archive){
+                        if(t.path.line.Mainline && trains.Count>0)
+                            trains.TryGetValue((date,BitConverter.ToInt32(raw,t.times-8)),out update);
+                        else if(corrections.Count>0)corrections.TryGetValue(t.path.line,out update);
+                    }
+                    if(update?.cancel==true)continue;
+                    int delay=update?.delay??0;
+                    double start=anchor+t.start+delay;
+                    if(start<nextHour&&start+t.duration>now)starts.Add((i,start,delay));
                 }
             }
             starts.Sort((a,b)=>a.start!=b.start?a.start.CompareTo(b.start):a.id.CompareTo(b.id));
@@ -270,6 +301,7 @@ namespace Haven
                 var item=starts[cursor++];
                 if(item.start+trips[item.id].duration<=now)continue;
                 var v=Begin(item.id,item.start);
+                v.delay=item.delay;v.scheduled+=item.delay;
                 active.Add(v);counts[v.Line.mode]++;v.Line.active++;
             }
             for(int i=active.Count-1;i>=0;i--){
@@ -284,7 +316,7 @@ namespace Haven
             if(ride==null||ride.end<=previous)return null;
             // Rebind the selection to the same trip after the hourly reindex.
             if(ride.start>previous)return null;
-            foreach(var v in active)if(v.path==ride.path&&v.start==ride.start&&v.number==ride.number)return v;
+            foreach(var v in active)if(v.path==ride.path&&v.start-v.delay==ride.start-ride.delay&&v.number==ride.number)return v;
             return null;
         }
         // Sparse services may have no train in the Paris window for hours.

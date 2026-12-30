@@ -75,3 +75,81 @@ The track compiler needs the IDFM rail-trace GeoJSON and timetable from the prev
 * `ParisLinks.bin` is generated alongside `ParisLife.bin` by `paris_life.py`. Keep the pair together. Its little-endian UInt32 header contains magic 0x50475231, node count, address count and alternate edge count. Each alternate edge contains two Int32 node indices. Each address has three UInt16 values for bounding width and depth in sixteenths of a metre and height in decimetres. The checker rejects duplicate or invalid links, mismatched counts and zero-sized buildings.
 
 After a player build, run `bash Tools/mac.sh metropolis -parisWorldQA` to exercise individual road and rail return journeys, service outages, employment conservation, the Vincennes construction tools, demolition, undo and reload.
+
+## Live city layers
+
+See the [Live cities data guide](../../Assets/Scripts/LiveParis/README.md) for sources, attribution, cache layout, coverage and gameplay. The player updates these feeds automatically. The following commands regenerate the installed fallbacks from the project root using the Python environment created by `Tools/Maps/build_updater.sh`.
+
+```sh
+python=Build/inputs/ParisUpdater/env/bin/python
+"$python" Tools/Maps/live_footfall.py
+"$python" Tools/Maps/live_world.py 6 7 8 9 10 11
+"$python" Tools/Maps/world_streets.py
+# With Paris z14 tiles in Build/ParisImport/world or Build/inputs/World
+"$python" Tools/Maps/place_labels.py
+"$python" Tools/Maps/world_counts.py
+for id in 6 7 8 9 10 11
+do
+    TIDEHAVEN_ATLAS=$id "$python" Tools/Maps/suburbs.py
+done
+"$python" -B Tools/check-live-cities.py
+"$python" -B Tools/Maps/check_live_update.py
+```
+
+`live_world.py` reuses ZIP files under `Build/inputs/World`. For a full refresh with new downloads, use the installed Mac helper and a dedicated cache. For example, the following command compiles a new Barcelona edition into the user's Live mode cache. The last good file remains available if a download fails.
+
+```sh
+app="$PWD/Build/Fusion-Master/Tidehaven.app/Contents"
+root="$HOME/Library/Application Support/Harbor Works/Tidehaven/LiveParis/World/10"
+"$app/Helpers/ParisData" "$root" "$app/Resources/Data/StreamingAssets/Regions" --world 10 --refresh-transit
+```
+
+The offline checks validate packed timetable sizes, dates, trip masks, stop offsets, duplicate station keys, route indices, point categories, atlas headers and pedestrian day profiles. In-game checks exercise the selector, feed parsing, 3D street view, regional view, replay and restoration. Use `./Tools/mac.sh play --no-build --foreground -liveParisQA` for Paris or add `-liveMapTest 10` for Barcelona. Give each test a separate log path with `-logFile` to keep the screenshots alongside its log.
+
+## Live city surveys and network updates
+
+The [Live Cities data guide](../../Assets/Scripts/LiveParis/README.md#what-changes-the-city) lists endpoints, usage limits, cache locations and runtime behavior. These two offline jobs prepare fixed geographic editions for all seven maps. Keep their additional GIS dependencies outside the packaged helper.
+
+```sh
+python3.12 -m venv Build/inputs/LiveAtlas/venv
+py=Build/inputs/LiveAtlas/venv/bin/python
+"$py" -m pip install requests certifi pillow numpy scipy rasterio pyarrow
+"$py" Tools/Maps/live_atlas.py
+"$py" Tools/Maps/live_buildings.py
+"$py" Tools/Maps/building_names.py
+python3 -B Tools/check-live-cities.py
+```
+
+The last importer reads primary building names for the same Overture row groups and writes `BuildingNames.tsv`. Search pins use the centers of the buildings’ bounding boxes.
+
+The first job caches processed grids in `Build/inputs/LiveAtlas/atlas<ID>.npz`. Move that derived file out of the cache before requesting a fresh edition. The second job reads STAC metadata and anonymous S3 Parquet ranges by release. Overture rotates its hosted releases. To use a newer one, change `edition` in the importer, confirm the schema and update credits. Both jobs write to `Assets/StreamingAssets/Regions`. The ATL1 files contain 128² little-endian uint16 population values in multiples of three people/km², 128² relative brightness bytes, a uint32 count and three uint16 values per canopy candidate (east and north metres from the southwest corner, height in decimetres). FAC1 uses 31-byte records with format `<fffffBBBII` as read by [LiveAtlas.cs](../../Assets/Scripts/LiveParis/LiveAtlas.cs).
+
+The normal Mac build packages [live_pulse.py](live_pulse.py) and the [Toei station lookup](toei_stations.json) with ParisData. The lookup contains public ODPT Toei station identifiers and latitude/longitude inside the map. The helper accepts `<history folder> <installed Regions folder> --pulse <5–11>`. It checks only the selected city's due feeds and keeps working data separate from the normal map and timetable updater. No build is needed to fetch a new observation.
+
+### District data
+
+[Live cities data guide](../../Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity) covers sources, feature behaviour, gaps and update intervals. In the Mac build, `ParisData <district-cache> <installed-Regions> --district <ID>` checks age and keeps good files after a failed download. This cache is separate from transit, replay and short-lived observations. Use a separate scratch directory when testing. The live helper handles Barcelona reports through `--pulse 10`.
+
+The game reads the installed files immediately and checks for replacements in the background. Run the following from the project root only to prepare **new bundled editions**. The ordinary build creates the Python 3.12 environment. Supplemental datasets use the installed region projections. City IDs run from 5 through 11 in the order Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai.
+
+```sh
+py=Build/inputs/ParisUpdater/env/bin/python
+"$py" -B Tools/Maps/city_survey.py
+"$py" -B Tools/Maps/city_seasons.py
+"$py" -B Tools/Maps/city_profiles.py
+"$py" -B Tools/Maps/city_relief.py
+"$py" -B Tools/Maps/city_relief.py tokyo
+"$py" -B Tools/check-live-district.py
+```
+
+The street importer reuses downloaded Overpass JSON in `Build/inputs/CityLife` and waits between requests. Only the first three commands accept trailing city IDs. Profiles exist for IDs 5, 6, 7, 8 and 10. Local TfL workbooks named MON, TWT, FRI, SAT and SUN in this scratch folder take precedence during manual preparation. Automatic downloads use the player's cache. The bundled `taxi_zones.json` contains representative latitudes and longitudes for TLC polygons transformed from EPSG:2263, clipped to the central survey. The helper has no need for raw trip files.
+
+| Signature | Little-endian layout |
+| --- | --- |
+| LIF2 | Gzip, then five counted groups of road polylines, turns, mapped objects, business locations with a 42-byte weekly bitset, and dated triangulated footprints. LIF1 lacks footprints. |
+| RLF1 | 128² normalized non-residential bytes and 256² unsigned 16-bit centimetre elevations. |
+| SAT1 | Five 128² byte grids for local brightness, then January, April, July and October greenness. |
+| PRF1 | Counted location, identifier, destination and unsigned 16-bit time bins. The local adapter supplies the bin meanings. |
+| CHI1 | Counted meshes, signed centimetre coordinates and unsigned 16-bit triangle indices from PLATEAU. |
+
+Read [DistrictLife.cs](../../Assets/Scripts/LiveParis/DistrictLife.cs) for the loader and road matching, [DistrictMobility.cs](../../Assets/Scripts/LiveParis/DistrictMobility.cs) for demand, and [DistrictArt.cs](../../Assets/Scripts/LiveParis/DistrictArt.cs) for streamed objects. Use `./Tools/mac.sh build` for the single player and `./Tools/mac.sh play --no-build --foreground -liveParisQA -liveMapTest 7` to exercise New York. Change the ID to test the other cities. The log includes a District QA summary.

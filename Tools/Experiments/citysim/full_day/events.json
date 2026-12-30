@@ -1,0 +1,44 @@
+{
+  "openings": {
+    "IDFM:C01238": [
+      "2025-12-15",
+      "Saint-Denis Résistance",
+      "https://www.saintdenis.fr/media/7e371355-4fd2-4313-8905-492326f3df2e/download"
+    ],
+    "IDFM:C01489": [
+      "2025-09-01",
+      "Louveciennes – Les Clos",
+      "https://www.iledefrance-mobilites.fr/actualites/locales/detail/ligne-6216-septembre-2025-versailles"
+    ]
+  },
+  "closures": [
+    [
+      "2024-06-17",
+      "2024-09-01",
+      "Concorde",
+      [
+        "1",
+        "8"
+      ],
+      "https://events.parisinfo.com/adherents/Circulation_avant_les_jeux_fr.pdf"
+    ],
+    [
+      "2024-05-17",
+      "2024-09-21",
+      "Concorde",
+      [
+        "12"
+      ],
+      "https://events.parisinfo.com/adherents/Circulation_avant_les_jeux_fr.pdf"
+    ],
+    [
+      "2024-06-17",
+      "2024-09-01",
+      "Tuileries",
+      [
+        "1"
+      ],
+      "https://events.parisinfo.com/adherents/Circulation_avant_les_jeux_fr.pdf"
+    ]
+  ]
+}

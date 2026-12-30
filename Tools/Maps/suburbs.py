@@ -4,7 +4,9 @@ from PIL import Image, ImageDraw
 from concurrent.futures import ThreadPoolExecutor
 import json, time, math, mapbox_vector_tile
 
-cache=Path("Build/ParisImport/terrain")
+import os
+world=int(os.environ.get('TIDEHAVEN_ATLAS','5'))
+cache=Path("Build/ParisImport/terrain" if world==5 else "Build/inputs/World/terrain")
 cache.mkdir(exist_ok=True,parents=True)
 meta=cache/'planet.json'
 if not meta.exists():
@@ -12,7 +14,7 @@ if not meta.exists():
     r.raise_for_status()
     meta.write_bytes(r.content)
 url=json.loads(meta.read_text())['tiles'][0]
-unit,cx,cy,_=config(5)
+unit,cx,cy,_=config(world)
 
 def fetch(tile):
     z,x,y=tile
@@ -71,8 +73,8 @@ def terrain(z,extent,pixels):
                             elif style in ('motorway','trunk','primary','secondary','tertiary','rail','minor'):
                                 draw.line(xy(line),fill='#3a515b' if style in ('motorway','trunk','primary') else '#2c444e',width=2 if style=='motorway' else 1)
             result.paste(canvas,(ox,oy))
-    result.save(out/f'Paris{z}.png')
+    result.save(out/(f'Paris{z}.png' if world==5 else f'Atlas{world}_{z}.png'))
     print('Saved',z,flush=True)
 
 for z,span,n in [(7,930000,2048),(9,205000,3072),(11,54000,4096)]:
-    terrain(z,span,n)
+    terrain(z,span,n if world==5 else n//2)

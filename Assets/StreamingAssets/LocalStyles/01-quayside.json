@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "id": "quayside",
+  "title": "Quayside brick",
+  "wall": 2, "trim": 3, "roof": 3, "ground": 2, "middle": 3, "top": 1
+}

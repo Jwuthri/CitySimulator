@@ -21,6 +21,9 @@ namespace Haven
             int id=box.Address;
             t=box.SizeTile(t,id);
             int yaw=view.LotFacing(id,t);
+            return SurveyAccessForRow(id,t,street,yaw,parcel);
+        }
+        ParkingLot SurveyAccessForRow(int id,Tile t,int street,int yaw,CurveParcel parcel){
             if(surveyedAccess.TryGetValue(id,out var lot)&&lot.Matches(street,yaw,t,parcel))return lot;
             if(surveyedAccess.Count>=128)surveyedAccess.Clear();
             return surveyedAccess[id]=new ParkingLot(id,t,street,yaw,parcel);
@@ -64,8 +67,7 @@ namespace Haven
             quote.area+=t.parcel.Active?t.parcel.area:box.Area*Size*Size;
             t.level=1;
             quote.initial+=need;
-            var shell=parcel?.Envelope(t);
-            quote.floorArea+=shell!=null?RoundToInt(shell.area*t.wings.Tallest):WingPlan.From(t).Area(t);
+            quote.floorArea+=WingPlan.From(t).Area(t);
             if(t.kind==Kind.Homes){int size=HousingJob.UnitSize(box.Address,t);quote.houses+=(Catalog.Capacity(t)+size-1)/size;}
             quote.workers+=Catalog.JobCapacity(t);
             if(t.district.Active&&PolicyIssue(box.Address,parcel,t,street,parcel?.fit.yaw??0)!=null){
@@ -103,7 +105,8 @@ namespace Haven
             public int zone;
             public DistrictPlan district;
             public byte finish,bands;
-            public int[] palette;
+            public int[] palette,ground;
+            public byte[] forms;
             public int width,depth,model,tier,metresX,metresZ;
             public bool follow,row,paint,adaptive;
         }
@@ -116,7 +119,11 @@ namespace Haven
             }
         void StoreLayout(){
             var preset=CurrentCode();
-            if(reviewingRow)preset.palette=reviewTiles.ConvertAll(t=>t.style.Key).ToArray();
+            if(reviewingRow){
+                preset.palette=reviewTiles.ConvertAll(t=>t.style.Key).ToArray();
+                preset.forms=reviewTiles.ConvertAll(t=>t.blockForm).ToArray();
+                preset.ground=GroundMarks(reviewTiles[rowIndex]);
+            }
             savedLayouts[tool]=preset;
             if(!diagnostic)PlayerPrefs.SetString("Planning.Layout."+tool,JsonUtility.ToJson(preset));
             Notify(Names[tool]+" layout saved");
@@ -144,7 +151,7 @@ namespace Haven
             if(activeCode.Active)policy=activeCode;
             copiedStyle=new BuildingStyle{finish=preset.finish,bands=preset.bands};
             if(!copiedStyle.Valid)copiedStyle=default;
-            rowPalette=preset.palette;
+            rowPalette=preset.palette;savedGround=preset.ground;rowForms=preset.forms;
             if(rowPalette?.Length>0)holdNextRow=true;
             design[tool]=preset.model;tier[tool]=preset.tier;lotSettings[tool]=rule;
             preferredSize[tool]=preset.adaptive?default:new Vector2Int(preset.width,preset.depth);

@@ -20,6 +20,11 @@ namespace Haven
             4088+(float)(radius*(lon-Lon)*Rad), y,4088+(float)(radius*(Mercator(lat)-origin)));
         internal static readonly Vector3 Centre=World(Lat,Lon);
         internal static float Km(Vector3 p)=>new Vector2(p.x-4088,p.z-4088).magnitude*.001f;
+        internal static string LonLat(Vector3 p){
+            double lat=2*Math.Atan(Math.Exp((p.z-4088)/radius+origin))/Rad-90;
+            double lon=(p.x-4088)/(radius*Rad)+Lon;
+            return FormattableString.Invariant($"{lon:F5} {lat:F5}");
+        }
         internal static string Coordinates(Vector3 p){
             double lat=2*Math.Atan(Math.Exp((p.z-4088)/radius+origin))/Rad-90;
             double lon=(p.x-4088)/(radius*Rad)+Lon;
@@ -156,6 +161,7 @@ namespace Haven
     {
         internal const string AirURL="https://api.adsb.lol/v2/point/48.859/2.326/65";
         internal const string BaseURL="https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/";
+        internal const string CycleURL=BaseURL+"chantiers-perturbants/exports/json?select=identifiant,voie,statut,impact_circulation_detail,geo_point_2d,date_debut,date_fin";
         internal const string CityURL=BaseURL+"circulation_evenement/exports/json";
         internal const string RoadURL="https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/Evenementiel-DIR/grt/RRN/content.xml";
         internal static string CountURL(DateTimeOffset end){
@@ -173,6 +179,12 @@ namespace Haven
 #pragma warning disable 0649
         [Serializable] sealed class ArcRow { public string iu_ac,etat_trafic,etat_barre,t_1h; public float q,k; }
         [Serializable] sealed class CityRow { public string id,starttime,endtime,description,type,street,polyline,direction; }
+        [Serializable] sealed class Works { public Work[] rows; }
+        [Serializable] sealed class Work {
+            public string identifiant,voie,statut,impact_circulation_detail,date_debut,date_fin;
+            public Location geo_point_2d;
+        }
+        [Serializable] sealed class Location { public double lon,lat; }
         [Serializable] sealed class Counts { public ArcRow[] rows; }
         [Serializable] sealed class Events { public CityRow[] rows; }
         [Serializable] sealed class Air { public double now; public Aircraft[] ac; }
@@ -219,7 +231,25 @@ namespace Haven
             return result;
         }
 
-        internal static List<ParisFlight> Flights(string raw,double now,out double stamp){
+        internal static List<ParisIncident> CycleWorks(string raw){
+            var results=new List<ParisIncident>();
+            foreach(var w in JsonUtility.FromJson<Works>(Wrap(raw)).rows){
+                var note=w.impact_circulation_detail?.ToLowerInvariant()??"";
+                if(w.geo_point_2d==null||string.IsNullOrEmpty(w.identifiant)||
+                    w.statut is not ("En cours" or "Prolongé")||(!note.Contains("cycl")&&!note.Contains("vélo")))continue;
+                if(!Time(w.date_debut,out var first)||!Time(w.date_fin,out var last))continue;
+                var point=ParisGeo.World(w.geo_point_2d.lat,w.geo_point_2d.lon);
+                // Dates are inclusive civil days. Convert each separately for DST.
+                last=last.AddDays(1);
+                results.Add(new ParisIncident{key="cycle/"+w.identifiant,kind="Cycle works",road=Clean(w.voie),
+                    note=Clean(w.impact_circulation_detail,270),provider="Ville de Paris · Chantiers",
+                    points=new[]{point},position=point,from=first-ParisGeo.Local(first).Offset,until=last-ParisGeo.Local(last).Offset});
+            }
+            return results;
+        }
+
+        internal static List<ParisFlight> Flights(string raw,double now,out double stamp,LiveLocation location=null){
+            location??=LiveLocation.Cities[0];
             // readsb uses a string in the altitude field for surface targets.
             var data=JsonUtility.FromJson<Air>(raw.Replace("\"ground\"","-9999"));
             if(data?.ac==null)throw new InvalidDataException("Aircraft feed format");
@@ -228,11 +258,11 @@ namespace Haven
             var result=new List<ParisFlight>();
             foreach(var f in data.ac){
                 if(string.IsNullOrEmpty(f.hex)||f.t=="TWR"||f.alt_baro<0||f.seen_pos>45||f.gs<15||f.gs>800||
-                    f.lat<47||f.lat>51||f.lon<0||f.lon>5)continue;
+                    Math.Abs(f.lat-location.lat)>1.3||Math.Abs(f.lon-location.lon)>2.2)continue;
                 float feet=f.alt_geom>0?f.alt_geom:f.alt_baro;
                 if(feet<100||feet>65000)continue;
                 float climb=f.geom_rate!=0?f.geom_rate:f.baro_rate;
-                var p=ParisGeo.World(f.lat,f.lon,Max(10,feet*.3048f-40));
+                var p=location.World(f.lat,f.lon,Max(10,feet*.3048f-(location.Paris?40:0)));
                 var v=new Vector3(Sin(f.track*Deg2Rad),0,Cos(f.track*Deg2Rad))*(f.gs*.514444f)+Vector3.up*(climb*.00508f);
                 result.Add(new ParisFlight{key=f.hex,call=Clean(string.IsNullOrWhiteSpace(f.flight)?f.hex.ToUpperInvariant():f.flight,12),
                     type=Clean(f.t,8),position=p,velocity=v,bearing=f.track,knots=f.gs,feet=feet,climb=climb,

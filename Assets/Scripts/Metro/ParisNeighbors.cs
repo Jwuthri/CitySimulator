@@ -78,7 +78,7 @@ namespace Haven
         // use the very same home and workplace keys as their local colleagues.
         int VenueId(int j)=>j<0?-1:places[j].Central?coreStart+(int)(-1-places[j].key):j;
         Outing Ventured(Outing o)=>o.Valid?new Outing(coreStart+o.Lot,o.Start,o.End-o.Start,o.Walk,o.Shopping):default;
-        void Households(int day,bool advance,int demand,ref CityStats stats){
+        void AdvanceRegionalHouseholds(int day,bool advance,int demand,ref CityStats stats){
             int capacity=coreStart+Grid.Count;
             if(!venues.IsCreated||venues.Length<capacity){
                 if(venues.IsCreated)venues.Dispose();

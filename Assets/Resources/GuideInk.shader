@@ -9,13 +9,14 @@ Shader "Haven/GuideInk"
         Cull Off
         CGINCLUDE
         #include "UnityCG.cginc"
+        #include "LiveRelief.cginc"
         struct Input { float4 vertex:POSITION; half4 color:COLOR; };
         struct Data { float4 pos:SV_POSITION; half4 color:COLOR; };
         half _Through;
         Data vert(Input i)
         {
             Data o;
-            o.pos=UnityObjectToClipPos(i.vertex);
+            o.pos=liveClip(mul(unity_ObjectToWorld,i.vertex).xyz);
             o.color=i.color;
             return o;
         }
@@ -26,6 +27,7 @@ Shader "Haven/GuideInk"
         {
             ZTest Greater
             CGPROGRAM
+            #pragma target 3.5
             #pragma vertex vert
             #pragma fragment covered
             ENDCG
@@ -34,6 +36,7 @@ Shader "Haven/GuideInk"
         {
             ZTest LEqual
             CGPROGRAM
+            #pragma target 3.5
             #pragma vertex vert
             #pragma fragment visible
             ENDCG

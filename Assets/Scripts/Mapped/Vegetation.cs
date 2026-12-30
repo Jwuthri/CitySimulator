@@ -150,6 +150,7 @@ namespace Haven
                 g.Box(p+new Vector3(0,.052f,sign*(length-.091f)*.5f),new Vector3(1.45f,.135f,.091f),rim);
             }
             g.Box(p+up*.021f,new Vector3(1.49f,.068f,length-.16f),Soil);
+            PitDetail(g,p+up*.064f,Vector3.forward,seed);
             // Lower mounds share the soil strip with upright foliage.
             for(int i=-1;i<=1;i+=2){
                 var at=p+new Vector3(-i*.195f,.162f,i*length*.171f);

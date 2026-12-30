@@ -32,6 +32,15 @@ namespace Haven
             }else{
                 Yard(C(0xc69c6b));
                 Top(0,.06f,.84f,deck+1,10.8f,ground);
+                if(Fine&&p<20){
+                    // Stepped cut with shoring and spoil around the bucket.
+                    for(int i=0;i<4;i++){
+                        Top(2.7f,.08f+.014f*i,1.18f,4.4f-i*.5f,6.4f-i*.68f,
+                            i==0?C(0xa47d53):i==1?C(0x8b613e):i==2?C(0x694932):C(0x4a392e));
+                    }
+                    for(int j=-2;j<=2;j++)B(4.91f,.39f,1.18f+j*1.4f,.18f,.71f,.19f,Steel);
+                    B(4.91f,.53f,1.18f,.12f,.21f,6.1f,ochre);
+                }
                 if(p>=20){
                     B(0,.21f,.84f,deck,.37f,9.65f,Concrete);
                     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
@@ -198,7 +207,8 @@ namespace Haven
                     Solar(i*3.13f,1.42f,-4.53f,6);
                 }
                 B(0,1.3f,-6.08f,3.16f,2.6f,2.36f,White);
-                B(0,2.61f,-6.08f,3.4f,.26f,2.58f,Teal);return;
+                B(0,2.61f,-6.08f,3.4f,.26f,2.58f,Teal);
+                PowerCabinet(-4.77f,-6.84f);PowerCabinet(4.77f,-6.84f);return;
             }
             B(0,2,3.97f,14,4,6.3f,Steel);
             for(int j=-1;j<=1;j+=2){
@@ -228,7 +238,7 @@ namespace Haven
                 g.Cylinder(p,3.64f,1.78f,Steel,16);
                 g.Cylinder(p+Vector3.up*1.78f,3.59f,.46f,White,16);
                 g.Cylinder(p+Vector3.up*2.24f,3.16f,.08f,i==j?Pool:Teal,16);
-                B(p.x,2.63f,p.z,6.48f,.29f,.46f,Lead);
+                IntakeBridge(p,3.31f,2.32f);
                 g.Cylinder(p+Vector3.up*2.31f,.58f,.76f,Gold,8);
             }
         }

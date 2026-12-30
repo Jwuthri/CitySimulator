@@ -37,7 +37,7 @@ namespace Haven
         }
         void ReadNetwork(){
             using var file=new BinaryReader(new MemoryStream(File.ReadAllBytes(
-                System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","ParisLinks.bin"))));
+                System.IO.Path.Combine(RealRegion.SurveyFolder,"ParisLinks.bin"))));
             if(file.ReadInt32()!=0x50475231||file.ReadInt32()!=streetCount||file.ReadInt32()!=surveyCount)
                 throw new InvalidDataException("Paris street graph does not match this survey");
             cross=new int[2*file.ReadInt32()];

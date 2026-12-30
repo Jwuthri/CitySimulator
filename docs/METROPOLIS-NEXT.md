@@ -1,5 +1,7 @@
 # Tidehaven · What to bring over next
 
+**After Phase 4** · [Open the new Port Azure review](port-azure-next.html) · [Read the Phase 5–8 plan](PORT-AZURE-NEXT.md)
+
 28 December 2026 · Review after the parks, roads, terrain and water update
 
 [Interactive roadmap](metropolis-next.html) · [44 HUD comparisons](metropolis-next.html#hud) · [Model explorer](metropolis-next.html#models) · [Detailed model CSV](metropolis-detail-audit.csv)
@@ -10,7 +12,9 @@
 
 [Phase 3 controls and checks](PORT-AZURE-CONNECTIONS.md) · [Neighborhood and street captures](../Tools/street-review.html#Connections)
 
-Phase 1 includes the signed supply comparison in item 06. Phase 2 covers items 07 through 11 in Port Azure. Phase 3 covers items 12 through 16. The review below records the earlier baseline and the longer roadmap.
+[Phase 4 controls and checks](PORT-AZURE-EXPLORATION.md) · [Player tools, walking and styles](../Tools/street-review.html#Explore)
+
+Phase 1 includes the signed supply comparison in item 06. Phase 2 covers items 07 through 11 in Port Azure. Phase 3 covers items 12 through 16. Phase 4 adds player tools, styles and walking from items 17 and 18 in Port Azure. The review below records the earlier baseline and the longer roadmap.
 
 ## Start with two shops on one street
 

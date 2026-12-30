@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -32,7 +33,7 @@ namespace Haven
                     }
                     if(kid==0||parent==0)continue;
                     tested++;
-                    if(!HouseholdOffer(parent,false,true,out var move,out _))continue;
+                    if(h.Unit>0&&BusyFlat(Flat.Key(Residence(parent),h.Unit-1))||!HouseholdOffer(parent,false,true,out var move,out _))continue;
                     var f=relatives.Member(parent);f.Raise(kid,calendar);relatives.Relatives[parent]=f;
                     var minor=relatives.Member(kid);minor.Parent=parent;relatives.Relatives[kid]=minor;
                     child=kid;return move;
@@ -44,7 +45,7 @@ namespace Haven
             int reachable=0,beds=0;
             for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
                 if(c.Age<23||c.Age>46||c.Work<0||district[c.Work]==0||c.ClinicAddress!=0)continue;
-                if(!sim.TryHousehold(c,out var h)||h.Savings<205*h.Members)continue;
+                if(!sim.TryHousehold(c,out var h)||h.Owner&&h.Members==1||h.Savings<205*h.Members)continue;
                 int dest=district[c.Work]-1;
                 for(int hub=0;hub<areas.Length;hub++){
                     if(!connections.ContainsKey((hub,dest))||hubs[hub].city)continue;
@@ -144,6 +145,8 @@ namespace Haven
                 else Debug.LogError($"Metropolis lost contract {m2.id}, age {worker.Age}, home {m2.home}, trip {m2.trip}, expected {m2.work}, actual {g.Workplace(m2.id)}, tier {worker.ParisTier}, local {worker.Work}, industry {worker.Career.Field}");
             }
             Debug.Log($"Metropolis weekly moves {wallet.ParisLastWeek}, households {wallet.ParisHouseholdMoves}, people {wallet.ParisMovedPeople-before}, at destination {batch}, open jobs kept {kept}/{working}, purchases {wallet.ParisPurchases}, sales {wallet.ParisSales}, full simulation day {timer.ElapsedMilliseconds} ms");
+            // From here on every day must balance to the dollar.
+            HousingBook.Proof=true;
             Check(batch==wallet.ParisMovedPeople-before&&kept==working,"weekly destinations and open jobs");
             Check(wallet.ParisLastWeek>24,"housing market above old cap");
             sim.Refresh();
@@ -185,10 +188,10 @@ namespace Haven
                 Check(deal.Whole,"owner with children can buy across the boundary");
                 if(deal.Whole){
                     g.Person(deal.id,out _,out var old);
-                    var names=new string[deal.Count];var wages=new int[deal.Count];
+                    var names=new string[deal.Count];
                     for(int j=0;j<deal.Count;j++){
                         g.Person(deal.family[j].id,out var p,out _);
-                        names[j]=p.Name;wages[j]=p.Salary;
+                        names[j]=p.Name;
                     }
                     Check(!g.Offer(kidId,false,true,out _,out _),"minor cannot sign the lease");
                     Check(deal.listing.appraisal==old.Price&&deal.sale==(int)((long)deal.oldPrice*97/100)-old.Debt&&
@@ -203,49 +206,179 @@ namespace Haven
                         reduced.listing.ask<deal.listing.ask&&g.Account(firm).sales==prior.sales&&
                         g.Residence(deal.id)==deal.from,"change asking price without closing");
                     Debug.Log($"Metropolis revised ask {deal.listing.ask} to {reduced.listing.ask}");
-                    Check(g.Relocate(deal)&&!g.Relocate(deal),"whole household purchase once");
-                    void FreeholderCheck(){
-                        var ledger=g.Account(firm);
-                        var t=wallet.ParisTrades[wallet.ParisTrades.Length-2];
-                        Check(firm==ParisRegion.Freeholder(deal.to)&&t.seller==firm&&t.buyer==deal.id&&
-                            t.deal.Count==1&&t.deal.At(0).final==t.price&&t.address==deal.to&&t.price==deal.settled.Price&&ledger.sales==prior.sales+1&&
-                            ledger.proceeds==prior.proceeds+t.price-t.fees&&ledger.unitsSold==prior.unitsSold+1+deal.settled.ExtraUnits,
-                            "vacancy title and seller payment");
-                        Debug.Log($"Metropolis freeholder {ParisRegion.Firm(firm)} ask {t.deal.ask}, received {t.price-t.fees}, balance {ledger.proceeds}");
+                    int listings=wallet.ParisListings.Length;
+                    Check(g.Relocate(deal)&&!g.Relocate(deal)&&wallet.ParisListings.Length==listings+1&&
+                        g.Residence(deal.id)==deal.from&&g.Account(firm).sales==prior.sales,"post once without transfer");
+                    int posted=wallet.Day;
+                    sim.Step();yield return null;
+                    int contested=0,counters=0,chosen=-1,solo=0,empty=0,peak=0;
+                    var bidding=new HashSet<int>();
+                    void CountBids(ParisDeal d){
+                        for(int k=0;k<d.Count;k++)Check(bidding.Add(d.At(k).household),"one live offer per household");
                     }
-                    FreeholderCheck();
-                    void Verify(ParisRegion.MoveChoice offer){
-                        for(int j=0;j<deal.Count;j++){
-                            var p=deal.family[j];
-                            Check(g.ShareHome(deal.id,p.id)&&g.Residence(p.id)==offer.to&&g.Workplace(p.id)==p.work&&
-                                g.Person(p.id,out var now,out _)&&now.Name==names[j]&&now.Salary==wages[j],"retained member "+p.id);
+                    foreach(var item in wallet.ParisListings){
+                        CountBids(item.sale);CountBids(item.purchase);
+                        if(item.purchase.seller<0){
+                            if(item.purchase.Count==0)empty++;
+                            if(item.purchase.Count==1)solo++;
+                            peak=Math.Max(peak,item.purchase.Count);
                         }
-                        g.Person(deal.id,out _,out var a);
-                        Check(a.Id==old.Id&&a.Members==old.Members&&a.Owner==offer.Buy&&a.Savings==offer.settled.Savings&&
-                            a.Debt==offer.settled.Debt&&a.Mortgage==offer.settled.Mortgage&&a.Arrears==offer.settled.Arrears&&
-                            a.MonthsLeft==offer.settled.MonthsLeft&&sim.Family(kidId).Parent==deal.id,"family account and parent");
-                        Debug.Log($"Metropolis household {a.Id}, members {a.Members}, jobs {a.Workers}, savings {a.Savings}/{offer.settled.Savings}, loan {a.Debt}, rent lock {a.MonthsLeft}, home {offer.to}");
-                    }
-                    Verify(deal);
-                    void CheckTrade(ParisRegion.MoveChoice sale){
-                        var trade=wallet.ParisTrades[wallet.ParisTrades.Length-1];
-                        var buyer=sale.buyer[0];
-                        Check(trade.seller==sale.id&&trade.buyer==buyer.id&&trade.address==sale.from&&
-                            trade.price==sale.oldPrice&&trade.price-trade.loan-trade.fees==sale.sale&&
-                            g.Residence(buyer.id)==sale.from&&g.Person(buyer.id,out _,out var owner)&&
-                            owner.Owner&&owner.Debt==buyer.settled.Debt&&owner.Savings==buyer.settled.Savings,
-                            "resale funding and buyer ownership");
-                        var d=trade.deal;
-                        Check(d.accepted.buyer==trade.buyer&&d.accepted.final==trade.price&&trade.price>=d.reserve,"accepted offer");
-                        for(int k=0;k<d.Count;k++){
-                            var bid=d.At(k);
-                            Check(bid.final>=bid.opening&&bid.final<=trade.price,"best bid");
-                            for(int j=0;j<k;j++)Check(d.At(j).buyer!=bid.buyer,"unique bidders");
+                        if(item.purchase.Count>=2){
+                            contested++;
+                            if(item.id>0&&item.purchase.Count==5&&item.purchase.At(0).counter>0)chosen=item.id;
                         }
-                        Debug.Log($"Metropolis negotiation {d.Count} offers, ask {d.ask}, opening {d.accepted.opening}, counter {d.accepted.counter}, final {trade.price}");
-                        Debug.Log($"Metropolis resale {trade.seller} to {trade.buyer} price {trade.price}, mortgage paid {trade.loan}, fees {trade.fees}, proceeds {sale.sale}, compared {sale.compared}");
+                        for(int k=0;k<item.purchase.Count;k++)if(item.purchase.At(k).counter>0)counters++;
                     }
-                    CheckTrade(deal);
+                    Debug.Log($"Metropolis demand no bids {empty}, one {solo}, competing {contested}, peak {peak}, unique households {bidding.Count}");
+                    Check(empty>0&&solo>0&&contested>0&&counters>0&&wallet.ParisPurchases==0,"competing company bids before sale");
+                    Debug.Log($"Metropolis live listings {wallet.ParisListings.Length}, contested company homes {contested}, counters {counters}");
+                    Open(Panel.Housing);salesOpen=showListings=true;trackedListing=chosen;showLinked=true;
+                    for(int j=0;j<6;j++)yield return null;
+                    yield return photo("ParisMoveListings");salesOpen=false;Close();
+                    var snapshot=wallet.ParisListings;
+                    File.Delete(temp);WriteSave(temp,SnapshotNow());
+                    Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
+                    Check(wallet.ParisListings.Length==snapshot.Length&&wallet.ParisListings[0].id==deal.id&&
+                        wallet.ParisListings[0].purchase.Count>0&&wallet.ParisListings[0].purchase.At(0).Equals(snapshot[0].purchase.At(0)),"live bid reload");
+                    sim.Step();yield return null;
+                    Check(wallet.ParisPurchases==0&&g.Residence(deal.id)==deal.from,"no early settlement");
+                    sim.Step();yield return null;
+                    int cuts=0,competed=0,outbid=0;
+                    foreach(var item in wallet.ParisListings){
+                        if(item.purchase.ask<item.purchase.initialAsk||item.sale.ask<item.sale.initialAsk)cuts++;
+                    }
+                    int contracts=0,linked=0;
+                    var first=default(ParisListing);
+                    foreach(var item in wallet.ParisListings){
+                        if(item.closingDay==0)continue;
+                        contracts++;
+                        if(item.sale.seller>0&&item.purchase.seller<0)linked++;
+                        if(item.purchase.seller<0&&item.purchase.Count>1&&item.purchase.Count<=5)first=item;
+                        Check(item.closingDay>=wallet.Day+2&&item.closingDay<=wallet.Day+5,"settlement window");
+                        if(item.purchase.seller<0)Check(g.Residence(item.purchase.accepted.buyer)==item.purchase.accepted.origin,
+                            "buyer stays home while financing");
+                    }
+                    // Newcomers may buy from the same company on arrival.
+                    foreach(var deed in sim.Book.deeds)
+                        if(deed.kind==DeedKind.Arrival&&deed.seller==firm&&deed.day>posted){
+                            prior.sales++;prior.proceeds+=(long)deed.price*97/100;
+                        }
+                    var sold=g.Account(firm);
+                    Debug.Log($"Metropolis company {firm} sales {sold.sales}/{prior.sales}, proceeds {sold.proceeds}/{prior.proceeds}, purchases {wallet.ParisPurchases}");
+                    Check(contracts>0&&linked>0&&cuts>0&&wallet.ParisExpiredBids>0&&wallet.ParisPurchases==0&&
+                        sold.sales==prior.sales&&sold.proceeds==prior.proceeds&&g.Residence(deal.id)==deal.from,"accepted before payment");
+                    Debug.Log($"Metropolis financing {contracts}, linked {linked}, expired {wallet.ParisExpiredBids}, cuts {wallet.ParisCuts}");
+                    Open(Panel.Housing);salesOpen=showListings=true;showLinked=true;listingGroup=2;
+                    trackedListing=first.id;trackedAddress=first.to;
+                    for(int j=0;j<5;j++)yield return null;
+                    yield return photo("ParisMoveAgreed");salesOpen=false;listingGroup=0;Close();
+                    File.Delete(temp);WriteSave(temp,SnapshotNow());
+                    Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
+                    Check(first.closingDay>0&&Array.Exists(wallet.ParisListings,l=>l.to==first.to&&l.closingDay==first.closingDay&&
+                        l.purchase.accepted.Equals(first.purchase.accepted)),"agreed terms reload");
+                    var completed=new List<ParisTrade>();
+                    g.SaleRecorded+=completed.Add;
+                    int total=0,linkedSales=0,days=0,unsold=0;
+                    int discounted=0,held=0;
+                    Check(ParisRegion.PriceCut(0,0,8)<ParisRegion.PriceCut(0,0,-8)&&
+                        ParisRegion.PriceCut(3,2,0)==0,"asking prices respond to demand");
+                    var lenders=new ParisLandlord[8];
+                    while(wallet.Day<posted+12){
+                        completed.Clear();
+                        int deeds=sim.Book.deeds.Count;
+                        for(int f=0;f<lenders.Length;f++)lenders[f]=g.Account(-1-f);
+                        var pending=wallet.ParisListings;
+                        var due=new Dictionary<long,ParisDeal>();
+                        var chains=new Dictionary<int,ParisListing>();
+                        var cash=new Dictionary<int,int>();
+                        foreach(var l in pending){
+                            if(l.closingDay!=wallet.Day+1)continue;
+                            if(l.sale.seller>0)due.Add(l.FromFlat,l.sale);
+                            if(l.purchase.seller!=0)due.Add(l.ToFlat,l.purchase);
+                            if(l.sale.seller>0&&l.purchase.seller<0&&g.Person(l.id,out _,out var vendor)){
+                                chains.Add(l.id,l);cash.Add(l.id,vendor.Cash-vendor.Arrears);
+                            }
+                        }
+                        sim.Step();yield return null;
+                        if(completed.Count>0)days++;
+                        total+=completed.Count;
+                        foreach(var t in completed){
+                            var book=t.deal;
+                            long flat=Flat.Key(t.address,t.unit-1);
+                            Check(due.TryGetValue(flat,out var expected)&&expected.accepted.Equals(book.accepted)&&
+                                book.agreedDay+2<=t.day&&t.day<=book.agreedDay+5&&book.accepted.buyer==t.buyer&&
+                                book.accepted.final==t.price&&book.agreedDay<=book.accepted.expires&&t.price>=book.reserve&&
+                                g.FlatOf(t.buyer)==flat&&g.Person(t.buyer,out _,out var buyer)&&buyer.Owner&&
+                                buyer.Debt==t.price-t.down,"funded title "+t.buyer);
+                            due.Remove(flat);
+                            for(int k=0;k<book.Count;k++){
+                                var b=book.At(k);
+                                if(book.agreedDay<=b.expires&&!b.withdrawn)
+                                    Check(b.final<=t.price+book.repairs&&b.final>=b.opening&&b.final<=b.limit,"eligible best price");
+                            }
+                            if(t.seller<0&&t.seller>=-lenders.Length){
+                                lenders[-1-t.seller].sales++;
+                                lenders[-1-t.seller].proceeds+=t.price-t.fees;
+                                if(book.Count>1){
+                                    competed++;
+                                    if(t.buyer!=book.At(0).buyer)outbid++;
+                                }
+                            }else if(t.seller>0&&chains.TryGetValue(t.seller,out var chain)){
+                                linkedSales++;
+                                int net=cash[t.seller]+t.price-t.fees-t.loan-160-45*chain.members-completed.Find(o=>o.buyer==t.seller).down;
+                                Check(g.Residence(t.seller)==chain.to&&g.Person(t.seller,out _,out var moved)&&
+                                    moved.Owner&&moved.Savings==net,"linked household cash "+t.seller);
+                            }
+                        }
+                        foreach(var pair in due){
+                            var offer=pair.Value;
+                            unsold++;
+                            Check(g.FlatOf(offer.accepted.buyer)!=pair.Key||g.Person(offer.accepted.buyer,out _,out var lodger)&&!lodger.Owner,
+                                "no failed transfer "+pair.Key);
+                        }
+                        bidding.Clear();
+                        void ActiveBids(ParisDeal d){
+                            if(d.accepted.buyer!=0){
+                                Check(bidding.Add(d.accepted.household),"exclusive accepted offer");
+                            }else for(int k=0;k<d.Count;k++){
+                                var b=d.At(k);
+                                if(b.expires>=wallet.Day&&!b.withdrawn)
+                                    Check(bidding.Add(b.household),"exclusive across rounds");
+                            }
+                        }
+                        foreach(var l in wallet.ParisListings){
+                            ActiveBids(l.sale);ActiveBids(l.purchase);
+                            Check(l.closingDay>0||wallet.Day-l.opened<12,"listing lifetime");
+                            if(l.start==wallet.Day&&l.opened<l.start&&l.purchase.seller!=0){
+                                if(l.purchase.ask<l.purchase.initialAsk)discounted++;
+                                else held++;
+                            }
+                        }
+                        // Newcomers buy from the same companies on arrival.
+                        for(;deeds<sim.Book.deeds.Count;deeds++){
+                            var deed=sim.Book.deeds[deeds];
+                            if(deed.kind!=DeedKind.Arrival||deed.seller<-lenders.Length||deed.seller>=0)continue;
+                            lenders[-1-deed.seller].sales++;lenders[-1-deed.seller].proceeds+=(long)deed.price*97/100;
+                        }
+                        for(int f=0;f<lenders.Length;f++){
+                            var paid=g.Account(-1-f);
+                            Check(paid.proceeds==lenders[f].proceeds&&paid.sales==lenders[f].sales,"landlord funds exactly once");
+                        }
+                    }
+                    g.SaleRecorded-=completed.Add;
+                    Debug.Log($"Metropolis relistings {discounted} below original ask, {held} held firm, {unsold} untransferred titles");
+                    Check(discounted>0&&held>0&&wallet.ParisWithdrawn>0,"relistings and stale homes");
+                    Check(wallet.ParisComparables!=null&&Array.Exists(wallet.ParisComparables,v=>v!=0),"observed sale premium feedback");
+                    Check(total==wallet.ParisPurchases&&days>=3&&linkedSales>0&&competed>0&&outbid>0,"staggered settlements");
+                    Check(ParisRegion.Comparable(0,80,8)>0&&ParisRegion.Comparable(0,-80,8)<0&&
+                        ParisRegion.Comparable(5,0,0)<5,"local sale evidence and decay");
+                    Debug.Log($"Metropolis settled {total} across {days} days, linked {linkedSales}, competing {competed}, rival wins {outbid}, deals falling through {wallet.ParisFailedClosings}");
+                    for(int j=0;j<deal.Count;j++){
+                        var member=deal.family[j];
+                        Check(g.ShareHome(deal.id,member.id)&&g.Person(member.id,out var now,out _)&&now.Name==names[j],
+                            "family integrity "+member.id);
+                    }
+                    var last=wallet.ParisTrades[wallet.ParisTrades.Length-1];
                     PropertyQuote PriceTest(int free,int inquiries,int sales){
                         var job=new HousingJob{Demand=50,Vacancy=9};
                         var tile=new Tile{kind=Kind.Homes,connected=true,water=true,power=true,level=1,value=55};
@@ -259,28 +392,21 @@ namespace Haven
                     var tight=PriceTest(1,40,3);var loose=PriceTest(30,1,0);
                     Check(tight.Price>tight.Prior&&loose.Price<loose.Prior&&tight.Rent>loose.Rent,"supply and demand appraisal");
                     Debug.Log($"Metropolis controlled pricing {tight.Prior} -> scarce {tight.Price} rent {tight.Rent}, surplus {loose.Price} rent {loose.Rent}");
-                    Open(Panel.Housing);salesOpen=true;saleOffset=0;
-                    for(int j=0;j<10;j++)yield return null;
+                    Open(Panel.Housing);salesOpen=true;showListings=false;saleOffset=0;
+                    for(int j=0;j<6;j++)yield return null;
                     yield return photo("ParisMoveSales");showBids=true;
                     for(int j=0;j<4;j++)yield return null;
-                    yield return photo("ParisMoveBids");saleOffset=1;
+                    yield return photo("ParisMoveBids");saleOffset=Array.FindLastIndex(wallet.ParisTrades,t=>t.seller<0&&t.deal.Count>1);
+                    saleOffset=wallet.ParisTrades.Length-1-saleOffset;
                     for(int j=0;j<4;j++)yield return null;
                     yield return photo("ParisMoveCompany");saleOffset=0;showBids=false;salesOpen=false;Close();
-                    OpenConnection(deal.id,true);
-                    for(int j=0;j<16;j++)yield return null;
-                    yield return photo("ParisMoveTogether");LeaveParisRide();
+                    long home=g.Residence(deal.id);
+                    var savedAccount=g.Account(firm);
                     File.Delete(temp);WriteSave(temp,SnapshotNow());
                     Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
-                    Verify(deal);CheckTrade(deal);FreeholderCheck();
-                    bool found=g.HouseholdOffer(deal.id,true,false,out var back,out var whyBack);
-                    Check(found,"return lease "+whyBack);
-                    if(found){
-                        Check(g.Relocate(back),"sale and rental");
-                        Verify(back);CheckTrade(back);
-                        File.Delete(temp);WriteSave(temp,SnapshotNow());
-                        Begin(false,ReadSave(temp));SetSpeed(0);g=sim.Region;
-                        Verify(back);CheckTrade(back);
-                    }
+                    Check(g.Residence(deal.id)==home&&g.Account(firm).Equals(savedAccount)&&
+                        sim.Family(kidId).Parent==deal.id&&wallet.ParisTrades[wallet.ParisTrades.Length-1].buyer==last.buyer,
+                        "post settlement reload");
                 }
             }finally{File.Delete(temp);}
             Debug.Log("Metropolis finished");

@@ -22,6 +22,13 @@ namespace Haven
         readonly Matrix4x4[] farVehicles=new Matrix4x4[MaxFleet];
         readonly Matrix4x4[] stopTransforms=new Matrix4x4[LineCount*MaxStops],nearStops=new Matrix4x4[LineCount*MaxStops];
         int stopCount;
+        internal float DisplayMinute;
+        const int boardLimit=12;
+        readonly int[] boardLine=new int[LineCount*MaxStops],boardStop=new int[LineCount*MaxStops];
+        readonly int[] boardKeys=new int[boardLimit];
+        int boardCount=-1;
+        internal int ArrivalBoards=>Max(0,boardCount);
+        Mesh timetable;
         readonly Mesh[] guides=new Mesh[LineCount];
         readonly Matrix4x4[] vehicles=new Matrix4x4[MaxFleet];
         // Coach liveries vary per line. Door panels share one mesh across
@@ -166,7 +173,7 @@ namespace Haven
         void RebuildMeshes()
         {
             previewLine=previewTile=-1;
-            stopCount=0;
+            stopCount=0;boardCount=-1;
             Array.Clear(shelterAt,0,shelterAt.Length);
             for(int i=0;i<LineCount;i++)
             {
@@ -195,6 +202,7 @@ namespace Haven
                     builder.yaw=Atan2(p.heading.x,p.heading.z)*Rad2Deg+(measured?.side<0?180:0);
                     bool corner=(p.center-Curves.Center(tiles,id)).sqrMagnitude>55;
                     BusArt.Stop(builder,i,corner);
+                    boardLine[stopCount]=i;boardStop[stopCount]=j;
                     stopTransforms[stopCount++]=Matrix4x4.TRS(p.center,Quaternion.Euler(0,builder.yaw,0),Vector3.one);
                 }
             }
@@ -297,13 +305,35 @@ namespace Haven
             GeometryUtility.CalculateFrustumPlanes(cam,planes);
             // On hardware without instancing each profile needs its own draw.
             float cabinRange=SystemInfo.supportsInstancing&&street.enableInstancing?64:18;
-            int nearby=0;
+            int nearby=0,boards=0;bool refreshBoards=false;
             for(int j=0;j<stopCount;j++){
                 var m=stopTransforms[j];
                 Vector3 center=new Vector3(m.m03,m.m13+1.6f,m.m23);
-                if((center-eye).sqrMagnitude<135*135&&GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*6)))
-                    nearStops[nearby++]=m;
+                float square=(center-eye).sqrMagnitude;
+                if(square>=135*135||!GeometryUtility.TestPlanesAABB(planes,new Bounds(center,Vector3.one*6)))continue;
+                nearStops[nearby++]=m;
+                if(square>55*55||boards>=boardLimit)continue;
+                float wait=NextBusMinutes(boardLine[j],boardStop[j],DisplayMinute);
+                int minutes=wait<0?-1:Min(99,CeilToInt(wait));
+                int key=j*128+minutes+1;
+                refreshBoards|=boardKeys[boards]!=key;
+                boardKeys[boards++]=key;
             }
+            if(refreshBoards||boards!=boardCount){
+                boardCount=boards;
+                if(boards>0){
+                    if(!timetable){timetable=new Mesh{name="Scheduled bus arrivals"};timetable.MarkDynamic();}
+                    builder.Clear();
+                    for(int b=0;b<boards;b++){
+                        var transform=stopTransforms[boardKeys[b]/128];
+                        builder.origin=transform.MultiplyPoint3x4(Vector3.zero);
+                        builder.yaw=Atan2(transform.m02,transform.m22)*Rad2Deg;
+                        BusArt.Countdown(builder,boardKeys[b]%128-1);
+                    }
+                    builder.Write(timetable);
+                }
+            }
+            if(boards>0)Graphics.DrawMesh(timetable,Matrix4x4.identity,street,0,cam,0,null,ShadowCastingMode.Off,false);
             Instances(cam,furnishings,nearStops,nearby);
             int doorCount=0;
             for(int i=0;i<LineCount;i++)
@@ -333,6 +363,7 @@ namespace Haven
                     var rot=Quaternion.LookRotation(forward);
                     var matrix=Matrix4x4.TRS(p,rot,Vector3.one);
                     float distanceSq=(p-eye).sqrMagnitude;
+                    FleetAudit.current?.Add(v,"line "+(i+1),kit,kit<0?"city coach":ImportedFleet.Names[kit],Sqrt(distanceSq),0);
                     if(kit>=0){
                         fleetWheel[count]=CarMotion.State(6,bus.leg*16+bus.t*leg.length,speed<=0);
                         vehicles[count++]=matrix;
@@ -373,6 +404,7 @@ namespace Haven
             foreach(var mesh in distant) Object.Destroy(mesh);
             foreach(var mesh in riders) Object.Destroy(mesh);
             Object.Destroy(furnishings);
+            Object.Destroy(timetable);
             foreach(var mesh in guides) Object.Destroy(mesh);
             Object.Destroy(shelters);
             Object.Destroy(proposal);

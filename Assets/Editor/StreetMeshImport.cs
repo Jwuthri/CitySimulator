@@ -3,7 +3,7 @@ using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
 
-[ScriptedImporter(11,"citymesh")]
+[ScriptedImporter(13,"citymesh")]
 public sealed class StreetMeshImport : ScriptedImporter
 {
     public override void OnImportAsset(AssetImportContext context){
@@ -35,6 +35,7 @@ public sealed class StreetMeshImport : ScriptedImporter
                 rig.Bind(mesh);
                 bounds.Expand(new Vector3(.14f,.1f,.85f));
                 mesh.bounds=bounds;
+                if(lod==0)ResidentWardrobe.Bind(mesh,model-8);
             }
             context.AddObjectToAsset(name,mesh);
             if(lod==0)context.SetMainObject(mesh);

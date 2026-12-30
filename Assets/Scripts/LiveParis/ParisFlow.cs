@@ -11,6 +11,10 @@ namespace Haven
     // along a survey line cutting through buildings in the central grid.
     internal sealed class ParisFlow : IDisposable
     {
+        internal CityPulse pulse;
+        DistrictLife life=>pulse?.atlas?.life;
+        int localVersion=-1;
+        float SpeedFor(int e,float pace)=>life?.Pace(e,sensor[e],pace)??Speed(sensor[e])*pace;
         readonly MappedStreets map;
         readonly JunctionNetwork signals;
         readonly SignalArt lights;
@@ -18,12 +22,14 @@ namespace Haven
         readonly ParisFeeds feeds;
         readonly ParisArc[] sensor;
         readonly Material ink;
+        Mesh scooterMesh;
         readonly Mesh overlay=new(){name="Paris • measured sections"};
         readonly Mesh sparks=new(){name="Paris • distant flows"};
         readonly Geo traces=new();
         readonly Geo dots=new();
         readonly TrafficProximity nearby=new();
-        readonly System.Random rng=new(10391);
+        readonly ApproachLoad inbound=new();
+        System.Random rng=new(10391);
         readonly List<Car> cars=new();
         readonly Stack<Car> pool=new();
         readonly List<(int edge,float weight)> sources=new();
@@ -36,6 +42,10 @@ namespace Haven
         float mass,width;
         internal int matched,queued;
         internal int CarCount=>cars.Count;
+        internal void ResetTime(){
+            foreach(var car in cars)pool.Push(car);
+            cars.Clear();rng=new System.Random(10391);serial=0;revision=-1;arriving=null;
+        }
         internal void Inspect(ParisArc road)=>arriving=road;
         internal float Traveled{get;private set;}
         internal static readonly string[] Levels={"Free flow","Heavy","Saturated","Blocked","Closed"};
@@ -48,6 +58,8 @@ namespace Haven
             internal readonly List<float> meters=new(256);
             internal readonly List<ParisArc> roads=new(256);
             internal int point;
+            internal readonly List<int> edges=new();
+            internal bool scooter;
             internal float pace;
         }
         internal ParisFlow(ParisFeeds data,CitySim sim,Passengers passengers,Material material){
@@ -172,18 +184,41 @@ namespace Haven
         // Expected vehicles on an edge = vehicles/second × crossing time.
         // A cap keeps impossible single-lane densities out of the close view.
         void LocalSources(Vector3 center){
-            sources.Clear();mass=0;anchor=center;
+            life?.parked.Clear();sources.Clear();mass=0;anchor=center;
+            float intensity=1;
+            if(feeds.volumes!=null){
+                float weight=0,total=0;
+                foreach(var site in feeds.volumes.sites){
+                    float d=(site.Position-center).sqrMagnitude;
+                    if(d>550*550)continue;
+                    int rate=site.Rate(feeds.local.Hour);
+                    if(rate<=0)continue;
+                    float w=1/(1+d/22500);
+                    total+=w*Clamp(rate/(site.daily>0?18000f:650f),.25f,2.3f);
+                    weight+=w;
+                }
+                intensity=(.3f+total)/(.3f+weight);
+            }
             int x=RoundToInt(center.x/16),z=RoundToInt(center.z/16);
             for(int b=Max(0,z-25);b<=Min(Grid.N-1,z+25);b++)
             for(int a=Max(0,x-25);a<=Min(Grid.N-1,x+25);a++)
             for(int k=map.streets[Grid.Index(a,b)];k>=0;k=map.spans[k].link){
                 ref var span=ref map.spans[k];
                 if(span.path||(span.origin-center).sqrMagnitude>370*370)continue;
+                if((span.origin-center).sqrMagnitude<192*192)life?.Park(k);
                 for(int e=k*2;e<k*2+2;e++){
-                    if(!map.CanDrive(e))continue;
+                    if(!map.CanDrive(e)||life?.Permitted(e)==false)continue;
                     var road=sensor[e];
+                    float visitors=1+.38f*(pulse?.Demand(span.origin)??0);
+                    if(!feeds.place.Paris){
+                        // Only a road-class and local-time estimate on maps without counters.
+                        int h=feeds.local.Hour;
+                        bool commute=(int)feeds.local.DayOfWeek is >=1 and <=5&&(h is 7 or 8 or 9 or 16 or 17 or 18);
+                        mass+=visitors*intensity*span.length*(life?.Capacity(e)??Clamp(span.half/3,.5f,2))*(life?.Volume(e)??1)*(h<6?.003f:commute?.023f:.012f);
+                        sources.Add((e,mass));continue;
+                    }
                     if(road?.current.Valid!=true||road.Closed||road.current.count==0)continue;
-                    mass+=span.length*Min(.132f,road.current.count/(3600*Max(.5f,Speed(road))));
+                    mass+=visitors*span.length*Min(.132f,road.current.count/(3600*Max(.5f,SpeedFor(e,1))));
                     sources.Add((e,mass));
                 }
             }
@@ -222,21 +257,24 @@ namespace Haven
             Seed(edge,Max(0,at-12));
         }
         void Seed(int e,float start=-1){
+            bool selected=start>=0;
             if(start<0)start=map.spans[e>>1].length*(float)rng.NextDouble();
             var car=pool.Count>0?pool.Pop():new Car();
+            car.edges.Clear();car.scooter=false;
+            int model=life?.Fleet(map.Origin(e),-20000-serial,out car.scooter)??StreetVehicles.PassingModel(-20000-serial);
             car.path.Clear();car.meters.Clear();car.roads.Clear();
             int back=-1;
             float length=0;
-            float initial=Speed(sensor[e]);
+            float initial=SpeedFor(e,pulse?.roadFactor??1);
             for(int n=0;n<110&&length<940;n++){
                 ref var span=ref map.spans[e>>1];
                 int next=-1;
                 float best=-10;
                 for(int j=map.first[e];j>=0;j=map.next[j]){
-                    if((j>>1)==(e>>1)||!map.CanDrive(j)||sensor[j]?.Closed==true)continue;
+                    if((j>>1)==(e>>1)||!map.CanDrive(j)||sensor[j]?.Closed==true||life?.Permitted(j,e)==false)continue;
                     float dot=Vector3.Dot(map.Dir(e),map.Dir(j));
                     if(dot<-.73f||Abs(map.spans[j>>1].y-span.y)>.25f)continue;
-                    float score=dot+(float)rng.NextDouble()*.97f+(sensor[j]?.current.Valid==true?.65f:0);
+                    float score=dot+(life?.Preference(j,model)??0)+(float)rng.NextDouble()*.97f+(sensor[j]?.current.Valid==true?.65f:0);
                     if(score>best){next=j;best=score;}
                 }
                 int steps=Max(1,CeilToInt(span.length/4));
@@ -247,20 +285,21 @@ namespace Haven
                         if(step<.03f)continue;
                         length+=step;
                     }
-                    car.path.Add(point);car.meters.Add(length);car.roads.Add(sensor[e]);
+                    car.path.Add(point);car.meters.Add(length);car.roads.Add(sensor[e]);car.edges.Add(e);
                 }
                 if(next<0)break;
                 back=e;e=next;
             }
             if(length<50){pool.Push(car);return;}
             var actor=new StreetActor{Kind=StreetKind.Driver,Id=-20000-serial,Key=-20000-serial,Home=-1,Slot=-1,Network=-1,
-                Model=rng.Next(100)<90?rng.Next(6):rng.Next(6,8),Speed=initial*.82f};
+                Model=model,Speed=initial*.82f};
             serial++;
             start=Min(length-10,start);
             RoadMotion.Sample(car.path,car.meters,start,out actor.Position,out actor.Forward);
             actor.Tile=MappedStreets.TileAt(actor.Position);
             car.motor.Start(signals,car.path,car.meters,actor,start);
-            if(!car.motor.Enter(nearby,car.path,car.meters)){pool.Push(car);return;}
+            if((!selected&&inbound.Full(car.motor,signals))||!car.motor.Enter(nearby,car.path,car.meters)){pool.Push(car);return;}
+            inbound.Add(car.motor);
             nearby.Add(car.motor.pose,car.motor.speed);
             car.point=0;car.pace=.86f+.25f*(float)rng.NextDouble();
             cars.Add(car);
@@ -275,11 +314,15 @@ namespace Haven
                 }else nearby.Add(m.pose,m.speed);
             }
             int wanted=Min(480,RoundToInt(mass)),tries=0;
+            if(cars.Count<wanted){
+                inbound.Clear();
+                foreach(var c in cars)inbound.Add(c.motor);
+            }
             if(arriving!=null){
                 if(cars.Count<wanted)PopulateSelection(center);
                 arriving=null;
             }
-            while(cars.Count<wanted&&tries++<10)Seed(Choose());
+            while(cars.Count<wanted&&tries++<(dt==0?480:10))Seed(Choose());
             foreach(var c in cars)nearby.Request(c.motor,c.path,c.meters,signals,seconds);
             queued=0;
             foreach(var c in cars){
@@ -287,7 +330,7 @@ namespace Haven
                 while(c.point+1<c.path.Count&&c.meters[c.point]<m.progress)c.point++;
                 var road=c.roads[c.point];
                 float before=m.progress;
-                m.Advance(signals,nearby,c.path,c.meters,dt,seconds,Speed(road)*c.pace,c.meters[^1],tiles);
+                if(dt>0)m.Advance(signals,nearby,c.path,c.meters,dt,seconds,Min(c.scooter?5.5f:55,SpeedFor(c.edges[c.point],c.pace*(pulse?.roadFactor??1))),c.meters[^1],tiles);
                 Traveled+=Max(0,m.progress-before);
                 if(m.speed<.3f)queued++;
             }
@@ -297,11 +340,31 @@ namespace Haven
                 int count=0;
                 foreach(var c in cars){
                     var p=c.motor.pose;
-                    if(p.Model!=slot||p.Forward.sqrMagnitude<.01f)continue;
+                    if(c.scooter||p.Model!=slot||p.Forward.sqrMagnitude<.01f)continue;
                     state[count]=CarMotion.State(slot,c.motor.progress,p.Braking);
                     batch[count++]=Matrix4x4.TRS(p.Position,Quaternion.LookRotation(p.Forward),Vector3.one);
                 }
+                if(life!=null)for(int j=slot;j<life.parked.Count&&count<batch.Length;j+=4){
+                    if(slot>=4)break;
+                    state[count]=CarMotion.State(slot,0,false);
+                    batch[count++]=life.parked[j];
+                }
                 if(count>0)models.Actors(draw,TransitModels.CarDetail+slot,batch,count,state);
+            }
+            int riders=0;
+            foreach(var c in cars)if(c.scooter){
+                var p=c.motor.pose;
+                if(p.Forward.sqrMagnitude<.01f)continue;
+                batch[riders++]=Matrix4x4.TRS(p.Position,Quaternion.LookRotation(p.Forward),Vector3.one);
+            }
+            if(riders>0){
+                if(!scooterMesh){var geo=new Geo();RoadBicycle.Scooter(geo);scooterMesh=geo.Bake();}
+                for(int j=0;j<riders;j++)Graphics.DrawMesh(scooterMesh,batch[j],material,0,cam);
+                for(int j=0;j<riders;j++){
+                    batch[j].m13+=.166f;
+                    state[j]=StreetModels.Dress(new Vector4(0,.86f,.04f,-4),j);
+                }
+                models.Actors(draw,TransitModels.PersonDetail,batch,riders,state);
             }
             lights.Draw(cam,signals,seconds);
         }
@@ -314,7 +377,7 @@ namespace Haven
                 i++;
                 if((center-road.center).sqrMagnitude>(range+1200)*(range+1200))continue;
                 var points=road.points;
-                float speed=Speed(road);
+                float speed=Speed(road)*(pulse?.roadFactor??1);
                 float gap=Max(9,speed*3600/road.current.count);
                 float d=Repeat(seconds*speed+gap*Repeat(i*.618034f,1),gap);
                 for(int j=1;j<points.Length;j++){
@@ -332,12 +395,13 @@ namespace Haven
             Graphics.DrawMesh(sparks,Matrix4x4.identity,ink,0,cam);
         }
         internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float range,float dt,float seconds,bool colors){
-            bool reset=revision!=feeds.revision;
+            bool reset=revision!=feeds.revision||localVersion!=(life?.revision??0);
+            localVersion=life?.revision??0;
             float size=range>5500?8:range>2200?4.8f:range>850?2.75f:range>320?1.65f:.65f;
             if(reset||size!=width)Rebuild(size);
             if(reset){
                 // Drop paths through a newly reported closure before rendering.
-                for(int i=cars.Count-1;i>=0;i--)if(cars[i].roads.Exists(a=>a?.Closed==true)){
+                for(int i=cars.Count-1;i>=0;i--)if(cars[i].roads.Exists(a=>a?.Closed==true)||life?.congestion.Count>0&&cars[i].edges.Exists(e=>life.State(e)==6)){
                     pool.Push(cars[i]);cars.RemoveAt(i);
                 }
                 revision=feeds.revision;
@@ -350,6 +414,7 @@ namespace Haven
             }
         }
         public void Dispose(){
+            if(scooterMesh)UnityEngine.Object.Destroy(scooterMesh);
             lights.Dispose();UnityEngine.Object.Destroy(ink);
             UnityEngine.Object.Destroy(overlay);UnityEngine.Object.Destroy(sparks);
         }

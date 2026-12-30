@@ -1,15 +1,45 @@
-# Live Paris
+# Live cities and Live Paris
 
-Open **Cities → Real maps → Live Paris → Explore online**. On macOS, [LiveParis.command](../Tools/LiveParis.command) opens the existing Tidehaven app straight into this view. It builds the app only if missing. Use `./Tools/mac.sh build` to pick up source changes. The normal Paris card still starts a playable city.
+Open **Cities → Real maps**. Select a city, then click the **Live** card at the lower right of the grid. **Start** opens a normal playable city. Live mode is available for Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai.
+
+## Weather, people and replay
+
+Open **Weather → Streets** for the district survey, shops scheduled open, mapped parking, speed-limit coverage and a shortcut to construction sites. Relief fades near street level. Vehicle movement, parking and street crowds are estimates. [See the seven local sources and update intervals](../Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity).
+
+The **weather card** also opens a local conditions panel. Check modeled PM2.5, water levels, estimated population density and the effect of weather on traffic speed. Light percentages compare nearby areas using satellite imagery. Click a notice to cycle through transit bulletins. Use the arrows to browse station reports and events. Select a location to visit it.
+
+All seven cities use canopy estimates and building attributes matched to the map. Water levels come from gauges in Paris, San Francisco, New York and London and coastal models in Tokyo, Barcelona and Dubai. Scheduled crowds include markets, shows and selected event listings. Transit updates depend on the operator. Dubai uses an archived timetable. See the [full source and accuracy guide](../Assets/Scripts/LiveParis/README.md#what-changes-the-city) for coverage, refresh intervals and optional feeds.
+
+- **Weather** in the upper left shows the local airport report. Click it for the station, observation time, estimated road wetness, pedestrian controls and a shortcut to street level. The sky and precipitation follow the report. Press **N** for a daylight preview.
+- **Pedestrians** appear when you zoom within 360 m of the ground in the central map. Paris uses typical hourly station entries from Île-de-France Mobilités. All seven cities also use mapped hours, work areas and residents. London adds TfL station profiles. The people are simulated.
+- **Replay · 7 d** opens one hour ago, paused. Click or drag across the bar, step 15 minutes, or play at 1×, 10×, 60×, 300×, 900× or 3600×. **Go live** returns to now. The date and clock follow the city, including time changes.
+- Weather history, scheduled service, daylight and simulated street activity can be available on the first visit. White, blue, green and gold bars show locally recorded transit reports, aircraft, bike inventories and road reports. A dash indicates a gap. Leave Live mode open to collect more. Closing the game stops recording. The separate Paris Vélib sample and afternoon boat preview are available outside global replay.
+
+Use **Find a place** (**⌘G** or **Ctrl+G**) to search the seven city centers. Type `sf union square` and press **Return** to jump to the square. **M** switches between the pin on the regional map and the 3D view. Click the coordinates to recenter or **×** to remove the pin. The [place finder](GUIDE.md#search-the-city) uses the bundled map data.
+
+Outside Paris, **Places** lists nearby mapped landmarks, stations and businesses by category. Click a place to visit it. **Transit** uses the local timetable and **Bikes** opens station inventories from [CityBikes](https://citybik.es/). Use **Sources and coverage** for the local operators and dates. London and San Francisco have road bulletins, New York has permitted construction closures, and Tokyo shows regional traffic counters. An empty list never establishes that a street is safe or clear.
+
+## Paris
+
+Select Paris for the full regional network, Seine boats, public catalogues and traffic overlays. On macOS, [LiveParis.command](../Tools/LiveParis.command) opens the existing Tidehaven app straight into this view. It builds the app only if missing. Use `./Tools/mac.sh build` to pick up source changes. The normal Paris card still starts a playable city.
 
 Live Paris is a spectator mode. It keeps a checkpoint of your current city in memory and stops city time, construction and automatic saves. Use **Return to my city** to resume. Save your city before switching if you might quit the game while exploring. Closing the app discards the in-memory checkpoint.
 
+## Automatic updates
+
+Each time you enter Live Paris, the Mac app checks timetables daily, boat schedules, traffic archives, Vélib’ routes and the public catalogue weekly, and pedestrian profiles, streets and buildings every 30 days. Open **Data updates** in the right panel to check progress. Leave a selected activity to let it switch to the new data. Re-enter Live Paris to load a new street survey. The last working copy stays available offline. Large downloads may continue after leaving Live Paris. Ordinary updates require no game build.
+
 ## Explore
+
+For a source-by-source explanation of polling, bundled files, estimates, prerequisites and refresh commands, see the [Live Paris data guide](../Assets/Scripts/LiveParis/README.md).
 
 - **Traffic** lists nearby directed road sections. Select a row to fly to the street, or click a colored lane to inspect its observation date, volume, occupancy, reported traffic class and estimated speed. Switch **Flow off** for an unobstructed view of the cars.
 - **Transit** shows scheduled Métro, RER, bus, tram, Transilien, TGV, TER, Intercités and Eurostar movements. Pick a network, then select a line badge or enter a bus line number. Click a vehicle or a row to follow it.
+- **Vélib** shows station inventory and estimated rides. Select a green mechanical bike or a blue electric bike to follow it. **Stations** shows bike counts and available docks. **Replay** uses recorded changes.
+- **Boats** opens the Seine map. Select a marker or departure to follow the boat in 3D. **Preview at 14:00** lets you explore the afternoon service after the last boat has returned.
 - **Incidents** lists reported crashes, hazards, queues, closures and roadworks. Select a pin or a report to see its source, description and active period. Reports outside the street survey open on the regional map.
 - **Flights** lists airborne aircraft by distance from central Paris. Select one to follow it. The camera adjusts for size and turns with the aircraft. Right-drag for a different angle. The small map shows its ground track. Select the map to return to the region. **CDG**, **ORY** and **LBG** mark Charles de Gaulle, Orly and Le Bourget.
+- **Open data** searches public datasets by French title, theme or provider. **Central Paris** filters for datasets with a result near the centre at import time. Choose a map layer to fetch up to 100 nearby records, then pan and select **Search here** to refresh. Click a pin or list row for details. **All sources** includes entries with a publisher link only.
 - **Sources & accuracy** explains the age and coverage of each layer. The bottom bar reports the time since each successful download. Individual observation times can be older.
 
 | Control | Action |
@@ -18,8 +48,8 @@ Live Paris is a spectator mode. It keeps a checkpoint of your current city in me
 | Wheel or trackpad | Zoom |
 | Right drag or Q / E | Orbit in 3D |
 | M | Toggle the regional map |
-| H | Return to central Paris |
-| N | Switch between Paris sunlight and a daylight preview. Observation times stay the same. |
+| H | Return to the selected city centre |
+| N | Switch between local sunlight and a daylight preview. Observation times stay the same. |
 | F2 | Hide or show the 3D controls |
 | Escape | Show hidden controls, leave the regional map or flight view, then return to your city |
 
@@ -33,31 +63,57 @@ Choose **Tram** or **Transilien** for a regional overview. Click a coloured line
 
 Switch between **City 3D** and **Regional map** with **M**. Following continues on the map outside the 3D survey. Drag the map to pause the camera. **Follow vehicle** resumes tracking, while **Stop following** clears the selection. **Routes** and **Labels** toggle the overlays. For the full bus network, the game draws nearby paths to keep the map legible. Select a line to isolate it.
 
-The Île-de-France Mobilités feed covers **29 December 2026 to 27 January 2027**. It includes 16 Métro lines, RER A–E, 15 tram lines, nine Transilien train lines and 1,956 bus routes across Île-de-France. The importer excludes 116 bus trips without shapes and 412 whose stops could not be reliably matched in order. Duplicate bus numbers across operators can match more than one route. Outside the coverage period, the game uses the latest matching weekday and shows **Archive** and its date.
+The bundled Île-de-France Mobilités feed covers **29 December 2026 to 27 January 2027**. It includes 16 Métro lines, RER A–E, 15 tram lines, nine Transilien train lines and 1,956 bus routes across Île-de-France. The importer excludes 116 bus trips without shapes and 412 whose stops could not be reliably matched in order. Duplicate bus numbers across operators can match more than one route. Outside the coverage period, the game uses the latest matching weekday and shows **Archive** and its date.
 
 ### Trains into and out of Paris
 
 Choose **TGV**, **TER**, **Intercités** or **Eurostar**, then **Arrivals** or **Departures**. **All** shows both directions. Each badge gives the train number. Each row shows the other end of the journey, the Paris station and its scheduled Paris time. Select a train to follow it and see its next scheduled call. All clocks use Paris time, including services to and from London. Between trains the panel shows when the next service is expected to enter the map.
 
-The mainline timetable covers **29 December 2026 through 26 February 2027**. It includes TGV INOUI, Lyria and OUIGO under TGV, regional TER trains, daytime and overnight Intercités, and Eurostar trains using Gare du Nord. It includes journeys that start or end at a Paris terminal. Trains bypassing the city, replacement coaches, ICE and other operators are outside this selection. After the timetable expires the nearest previous matching weekday in the file is labelled **Archive**.
+The bundled mainline timetable covers **29 December 2026 through 26 February 2027**. It includes TGV INOUI, Lyria and OUIGO under TGV, regional TER trains, daytime and overnight Intercités, and Eurostar trains using Gare du Nord. It includes journeys that start or end at a Paris terminal. Trains bypassing the city, replacement coaches, ICE and other operators are outside this selection. After the timetable expires the nearest previous matching weekday in the file is labelled **Archive**.
 
 The map shows up to 65 km along the railway from the Paris terminal. Each train enters or leaves the map at that boundary. The next scheduled stop may lie beyond it. The position estimate allows for slower approaches to the terminals, acceleration, braking and scheduled stops. SNCF routes use Train Nomade rail geometry derived from OpenStreetMap. Some express services share another train’s mapped approach. Eurostar publishes its continental routes, and London services use the same LGV Nord approach within this area. The map cannot identify the exact track, platform or train set. Services running together may overlap.
 
-On this Mac, run `./Tools/LiveParis.command --refresh-transit` from the project folder to download a fresh timetable, update the same app and open Live Paris. Normal launches use the bundled timetable offline.
+On this Mac, run `./Tools/LiveParis.command --refresh-transit` from the project folder to request an immediate timetable refresh. Ordinary launches update automatically when due.
+
+## Boats on the Seine
+
+Select **Batobus**, **Mouches** or **Parisiens** to isolate an operator. The times at the right of the sailing list are departures from the initial pier, in Paris time. The detail card shows progress to the next stop or the return pier. Drag to pause the camera, use **Follow boat** to resume and press **M** to switch views. Boats also appear on the water while you explore Paris in 3D.
+
+- [Batobus](https://www.batobus.com/fr/parcours) follows the nine stops from the Eiffel Tower along the left bank to Jardin des Plantes, then back along the right bank. The [published service window](https://www.batobus.com/fr/informations-pratiques) sets the first and last departures. Intermediate starts are spaced about 25–26 minutes apart. The [Batobus FAQ](https://www.batobus.com/fr/faq) gives a 102-minute loop. Its individual leg times add up to 109 minutes, so the game keeps the first 13-minute leg and scales the rest to fit, including short pauses at the piers.
+- [Bateaux-Mouches](https://www.bateaux-mouches.fr/fr/croisiere/informations) runs sightseeing trips from Port de la Conférence, weekend lunch cruises and evening dinner cruises. Times use the operator’s seasonal frequencies and cruise durations.
+- [Bateaux Parisiens](https://www.bateauxparisiens.com/upload/pdf/1320/4_New%20FR%20Horaires%202026-2027.fr.pdf) follows the published sightseeing departures from Port de la Bourdonnais, including the December holiday exceptions. Beyond the 2 November 2026 to 25 March 2027 table, the app labels the recurring service patterns as seasonal estimates.
+
+Positions are estimates. Routes follow the operators’ itineraries on the game’s mapped river, with modeled lanes, turnarounds and pier approaches. The app has no vessel GPS feed. It cannot confirm cancellations, temporary route changes or unscheduled traffic such as private boats and barges. The afternoon preview starts at 14:00 on the displayed date and advances at normal speed, using the schedules alone. The other data sources keep their own observation times. Select **End preview** or leave Boats to return to the Paris clock.
+
+## Vélib bikes
+
+The public [Vélib’ Métropole GBFS service](https://www.velib-metropole.fr/fr/donnees-open-data-gbfs-du-service-velib-metropole) gives station totals. The game checks the status feed every 62 seconds while Live Paris has focus. **Stations** lists nearby docks and shows mechanical and electric bikes separately. The footer distinguishes the publication time of the network snapshot from the most recent individual station timestamp. These can differ substantially even when bike counts are changing.
+
+**Rides** needs two distinct, recent snapshots. A decrease in bikes with corresponding free space gives an estimated departure. The game skips closed stations, changes between bike types, changed dock capacity and large inventory changes. It rejects old or repeated snapshots and gaps over three minutes. The first minute can show a labelled replay from 29 December 2026. Selecting **Replay** keeps the recorded sample open. Select **Rides** to return to the feed.
+
+The destination is a prediction. The model favours connected stations with free docks and recent returns, along paths with more cycling infrastructure. It accounts for the type of bike and approximate riding distance. A short-lived return and checkout at the same station can cancel out. Maintenance and operator rebalancing can look like rides. Counts cannot identify individual customers, true origin and destination pairs or GPS positions. The game does not subtract its estimates from observed inventory.
+
+The bundled network covers 1,526 stations. All except Île de la Jatte have candidate rides. Its nearest connected link was over 200 m away. Routes begin and end at the nearest usable street segment. The median gap from a dock is 4.6 m. On a selected route, coloured stretches mark mapped bike lanes, tracks and greenways. Pale stretches indicate street, contraflow or shared links. Lane offsets, signal waits and speeds are simulated. The regional map follows rides outside the surveyed 3D area. This is a visualization and cannot supply navigation directions.
 
 ## Traffic from last week
 
 Live Paris uses Paris Open Data for road traffic counts. At 08:42 on Monday in Paris, it uses the previous Monday’s 08:00–09:00 measurements. At 09:00 it switches to the next hour. This follows the Paris clock even when the clocks change or your computer is in another time zone.
 
-**Last week** marks roads with a reading from seven days earlier. **Archive** marks roads using the same weekday and hour from the bundled reference week. This also covers the missing hour after the spring clock change. Select a road to see its observation date and estimated speed. Flights and incident reports keep their own update schedules.
+**Last week** marks roads with a reading from seven days earlier. **Archive** marks roads using the same weekday and hour from the most recent available reference week. This also covers the missing hour after the spring clock change. Select a road to see its observation date and estimated speed. Flights and incident reports keep their own update schedules.
 
 ## Where the data comes from
 
-Live Paris requests public data directly from each provider without an account or key. Requests use a fixed area around Paris. They contain no save data or player location.
+Live Paris requests public data directly from each provider without an account or key. The standard feeds use a fixed area around Paris. Open data queries use your in-game map centre. They contain no save data or device location.
 
 | Layer | Data and timing | Interpretation |
 | --- | --- | --- |
-| [Île-de-France Mobilités GTFS](https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites) | Timetable snapshot bundled with the app. The Paris clock selects active services and calendar exceptions. | Positions follow published shapes. Timing includes previous-day service after midnight. Equal rounded stop times are interpolated. |
+| [Vélib inventory](https://transport.data.gouv.fr/datasets/velib-velos-et-bornes-disponibilite-temps-reel) | Station metadata refreshed weekly. Station status refreshed every 62 seconds. | Trip estimates use the original GBFS feed. If the feed stalls, the [Paris Data mirror](https://opendata.paris.fr/explore/assets/velib-disponibilite-en-temps-reel/) supplies station counts. Its reports never generate rides. |
+| [Paris cycle infrastructure](https://opendata.paris.fr/explore/assets/amenagements-cyclables/) and [OpenStreetMap via Geofabrik](https://download.geofabrik.de/europe/france/ile-de-france.html) | Paris inventory of 9 December 2026 and the Île-de-France extract downloaded on 29 December. | Directed links, bike access, contraflow, tracks, lanes, bridges and junction signals. |
+| [Bike counters](https://opendata.paris.fr/explore/assets/comptage-velo-donnees-compteurs/) and [multimodal counts](https://opendata.paris.fr/explore/assets/comptage-multimodal-comptages/) | 113 sites for the four weeks beginning 23 November 2026. Only cycling counts contribute. | A modest preference for popular routes. These counts include private cycles and never generate Vélib departures. |
+| [Paris roadworks](https://opendata.paris.fr/explore/assets/chantiers-perturbants/) | Active notices mentioning cycling, checked every 30 minutes. | Gold exclamation marks link to the report. The game lowers the chance of estimating new trips nearby because some notices describe temporary changes. |
+| [Hub’Eau at Austerlitz](https://www.hydro.eaufrance.fr/stationhydro/F700000103/fiche) | Every 10 minutes while Boats is open and focused, outside preview. | Gauge height and flow at the displayed observation time. Readings older than two hours are hidden. |
+| [Batobus station countdowns](https://www.batobus.com/fr#traffic) | Checked every 90 seconds during service hours while Boats is open and the app has focus. | Recent matching predictions can adjust the shuttle estimate by up to eight minutes. Missing, closed or unchanged boards fall back to the schedule after at most 165 seconds. |
+| [Île-de-France Mobilités GTFS](https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites) | Timetable snapshot refreshed daily. The Paris clock selects active services and calendar exceptions. | Positions follow published shapes. Timing includes previous-day service after midnight. Equal rounded stop times are interpolated. |
 | [SNCF Voyageurs](https://transport.data.gouv.fr/datasets/horaires-sncf) and [Eurostar](https://transport.data.gouv.fr/datasets/eurostar-gtfs-plan-de-transport-et-temps-reel) | Scheduled Paris arrivals and departures, train numbers and intermediate calls. | Estimates based on published times, without live delays or cancellations. |
 | [Train Nomade](https://trainnomade.fr/donnees/traces-ferroviaires/) and Eurostar | Rail paths near Paris. | Inferred routes and shared approaches. Credits and licences are in the bundled notice. |
 | [Ville de Paris permanent traffic counts](https://opendata.paris.fr/explore/assets/comptages-routiers-permanents/) | Same weekday and hour last week in Paris. Retry every 15 minutes if unavailable. | A detector measures hourly volume and occupancy. The game estimates density, speed, routes and individual vehicle motion. The closest 3D vehicles use the game's mapped street network, traffic signals and following rules. Distant traces use the published section shapes. |
@@ -73,7 +129,9 @@ The offline traffic reference contains 1,656 directed sections for 7–13 Decemb
 
 ## Development
 
-To refresh local public transport, run the [transit importer](../Tools/Maps/live_transit.py) with Python 3.10+, NumPy and Shapely 2, then rebuild the main app. The importer downloads the current IDFM feed, validates coverage and replaces the bundled timetable. To reuse a local feed, add the ZIP path as the first argument.
+The instructions below cover the original editions bundled for offline use. [Automatic refresh and cache recovery](../Assets/Scripts/LiveParis/README.md#automatic-updates-on-mac) are separate.
+
+To replace the installed public transport fallback, run the [transit importer](../Tools/Maps/live_transit.py) with Python 3.10+, NumPy and Shapely 2, then rebuild the main app. The importer downloads the current IDFM feed, validates coverage and replaces the bundled timetable. To reuse a local feed, add the ZIP path as the first argument.
 
 ```sh
 python3 Tools/Maps/live_transit.py
@@ -86,6 +144,10 @@ python3 Tools/Maps/check_live_trains.py
 The second command checks each tram and Transilien trip against the downloaded ZIP, including its route geometry, service dates, stops and times. Pass the same ZIP path to both scripts when using a local feed.
 
 The [mainline importer](../Tools/Maps/live_trains.py) downloads both operators’ GTFS feeds and Train Nomade geometry. Use `--cached` to replay the saved inputs. It collects 60 service days plus the previous day for overnight arrivals. The checker compares the timetable with the original files, including train numbers, service masks, station order, local call times, Paris terminal times and platform distances. A missing corridor fails the import before replacing the bundled database.
+
+Use the [Vélib importer](../Tools/Maps/live_velib.py) with the map dependencies and Python package `osmium` (tested with 4.4.0). Run `python3 Tools/Maps/live_velib.py` to download the inputs and compile candidate paths. Update the four-week counter window in the importer when refreshing the data. `--cached` keeps the local source files and `--routes-only` reuses the cached directed graph. To replace the recorded example, run `python3 Tools/Maps/live_velib.py --record 15` before rebuilding. The recording stores public station totals. Run `python3 Tools/Maps/check_live_velib.py` with the cached inputs to verify the route lengths, facility shares, station locations and every saved count against the raw snapshots. The Live Paris QA checks the network, filtered deltas, both bike models, station selection and duplicate updates.
+
+Run `python3 Tools/Maps/live_seine.py` with NumPy, SciPy and Shapely to rebuild `ParisSeine.json` from the shoreline in `5.city`. The script checks pier distances, measures the gangways, excludes berths beneath bridges and samples hull clearance every two metres before writing the routes. Update the operator calendars in [ParisSeine.cs](../Assets/Scripts/LiveParis/ParisSeine.cs) when new timetables are published. The Live Paris test covers the Boats tab, movement for all three operators, a Batobus stop, end of service and preview mode.
 
 The [importer](../Tools/Maps/live_paris.py) regenerates the reference database from the Paris Data API. Use Python 3.9 or later and a Monday in a complete seven-day window with no clock change. Compressed inputs are cached in `Build/inputs/ParisCounts`.
 

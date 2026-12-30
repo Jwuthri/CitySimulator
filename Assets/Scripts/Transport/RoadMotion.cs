@@ -23,7 +23,7 @@ namespace Haven
 
         // Through routes sample each straight grid cell at its boundary.
         // Exclude imported roads, bends, bridges, side streets and stops.
-        static bool Straight(Tile[] map,StreetActor a,float length,bool yielding=false)
+        static bool Straight(Tile[] map,in StreetActor a,float length,bool yielding=false)
         {
             if(map==null)return false;
             int mask=Abs(a.Forward.z)>.999f?5:Abs(a.Forward.x)>.999f?10:0;
@@ -94,12 +94,24 @@ namespace Haven
             if(lane==0)ResetLane();
         }
 
-        internal static float Nose(StreetActor a)=>a.Heavy||a.Model>=6?2.78f:a.Model==0?2.06f:2.39f;
+        internal static float Nose(in StreetActor a)=>a.Heavy||a.Model>=6?2.78f:a.Model==0?2.06f:2.39f;
+
+        internal bool AtJunction(JunctionNetwork network){
+            float nose=Nose(pose);
+            if(next<stops.Count&&stops[next].distance-progress-nose<=4)return true;
+            if(next==0)return false;
+            var last=stops[next-1];
+            return progress-nose<last.distance+Max(last.groupSpan,2*network.Arms[last.arm].stop);
+        }
 
         internal void Start(JunctionNetwork junctions,List<Vector3> path,List<float> meters,StreetActor a,float d)
         {
-            entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;
             junctions.Collect(path,meters,stops);
+            StartWithStops(a,d);
+        }
+
+        internal void StartWithStops(StreetActor a,float d){
+            entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;
             retreat=stoppedAt=committed=-1;next=0;
             while(next<stops.Count && stops[next].distance<d+Nose(a)-.04f)next++;
         }
@@ -219,12 +231,15 @@ namespace Haven
             return true;
         }
 
+        static float Braking(float rain)=>1.14f*1.82f*(1-.17f*rain);
+        internal bool ClearAmber(float room,float rain)=>speed>.5f&&room<speed*speed/(2*Braking(rain))+.15f;
+
         internal void Advance(JunctionNetwork junctions,TrafficProximity index,List<Vector3> path,List<float> meters,
-            float dt,float seconds,float cruise,float goal,Tile[] map=null,float laneSpace=0)
+            float dt,float seconds,float cruise,float goal,Tile[] map=null,float laneSpace=0,float rain=0)
         {
             if(dt<=0)return;
             const float accel=1.14f;
-            float brake=accel*1.82f;
+            float brake=Braking(rain);
             float horizon=Clamp(speed*speed/(2*brake)+12,22,46);
             float gap=float.PositiveInfinity,leader=0;
             TrafficHold reason=TrafficHold.None;
@@ -266,22 +281,22 @@ namespace Haven
                     // Check for a stationary tail beyond the far crosswalk
                     // before committing. The ordinary braking horizon can end
                     // inside the junction. Gaps already include car spacing.
-                    float exit=room+2*arm.stop+2*Nose(pose)+1;
-                    if(light==Lamp.Green && room<9 && exit>horizon && obstacle.gap>room)
+                    float exit=room+Max(2*arm.stop,mark.groupSpan)+2*Nose(pose)+1.2f;
+                    bool amber=light==Lamp.Amber&&ClearAmber(room,rain);
+                    if((light==Lamp.Green||amber) && room<9 && exit>horizon && obstacle.gap>room)
                         obstacle=index.Ahead(pose,speed,path,meters,progress,exit);
                     // An amber dilemma zone: a car that cannot stop without
                     // emergency braking clears the junction before cross flow.
                     if(room<9 && index.CoachTurning(arm.id)){
                         gap=Max(0,room);reason=TrafficHold.Junction;
-                    }else if(light==Lamp.Amber && speed>.5f && room<speed*speed/(2*brake)+.15f)committed=next;
-                    else if(light!=Lamp.Green){
+                    }else if(light!=Lamp.Green&&!amber){
                         gap=Max(0,room);reason=arm.sign==RoadSign.Lights?TrafficHold.Signal:TrafficHold.Sign;
                     }else if(room<9 && index.Denied(this,out var denial)){
                         gap=Max(0,room);reason=denial;
                     }else if(obstacle.gap>room && obstacle.gap<exit &&
                              (obstacle.pedestrian||obstacle.speed<.8f)){
                         gap=Max(0,room);reason=TrafficHold.Junction;
-                    }
+                    }else if(amber)committed=next;
                 }
             }
             if(obstacle.gap<gap-.01f){
@@ -292,6 +307,16 @@ namespace Haven
             // Allow for reaction time and the braking distance of the leader.
             // Read the next few metres of lane so through traffic also
             // eases into a tight turn before changing heading.
+            // Read direction ahead on the actual route, including while queued.
+            pose.Indicator=0;
+            if(pose.Passing)pose.Indicator=(sbyte)(pose.ReturningToLane?1:-1);
+            else if(path.Count>1&&pose.Kind==StreetKind.Driver){
+                int ahead=Locate(meters,progress+Clamp(6+speed*1.6f,9,19));
+                ahead=Clamp(ahead<0?~ahead:ahead,1,path.Count-1);
+                var turnVector=path[ahead]-path[ahead-1];
+                float cross=pose.Forward.z*turnVector.x-pose.Forward.x*turnVector.z;
+                if(cross*cross>.42f*turnVector.sqrMagnitude)pose.Indicator=(sbyte)(cross>0?1:-1);
+            }
             float wanted=cruise;
             if(pose.Through){
                 int corner=Locate(meters,progress+5.5f);
@@ -300,7 +325,7 @@ namespace Haven
                 wanted*=Lerp(.57f,1,InverseLerp(.28f,.99f,alignment));
             }
             if(reason!=TrafficHold.None){
-                float safe=Sqrt(leader*leader+2*brake*Max(0,gap-.38f*speed));
+                float safe=Sqrt(leader*leader+2*brake*Max(0,gap-(.38f+.27f*rain)*speed));
                 wanted=Min(wanted,safe);
                 if(gap<.10f && leader<.1f)wanted=0;
                 if(wanted<safe-.01f && gap>2.5f&&reason!=TrafficHold.Response)reason=TrafficHold.None;
@@ -331,7 +356,11 @@ namespace Haven
             if(reason==TrafficHold.None&&response>0)reason=pose.Hold;
             pose.Hold=reason;
             pose.Braking=(old>speed+.001f || reason!=TrafficHold.None&&speed<.55f);
-            wait=speed<.15f && reason!=TrafficHold.None?wait+dt:0;
+            // Preserve queue age through reaction time and the first few
+            // centimetres of acceleration. Otherwise two conflicting drivers
+            // can keep giving priority back before either crosses the line.
+            bool launching=wait>0&&next<stops.Count&&stops[next].distance-Nose(pose)-progress<.3f;
+            wait=launching||speed<.15f&&reason!=TrafficHold.None?wait+dt:0;
             // Reuse the raw centerline, preserving the separate steering and lane offsets.
             if(accepted)ApplyPosition(center,heading,path,meters);
             else Position(path,meters);

@@ -75,6 +75,10 @@ namespace Haven
                 if(tiles[i].land==Land.Sea)return "Move the lot away from water";
                 if(tiles[i].land==Land.Ridge)return "Move the lot off the slope";
                 if(tiles[i].kind!=Kind.Empty)return "Clear the entire site first";
+                for(int d=0;d<4;d++){
+                    int other=EarthField.Next(i,d);
+                    if(other>=0&&tiles[other].slip!=0)return "Leave the slip road frontage clear";
+                }
                 if(tiles[i].publicPath)return "Keep the promenade clear";
                 if(Curves.Reserved(tiles,i))return "Leave space for the curved street";
                 if(metro.Overhead(i)||rail.Overhead(i))return "Leave space for the elevated metro";
@@ -148,6 +152,9 @@ namespace Haven
                 return;
             }
             problem=CheckSite(box);
+            TerraceSection pad=default;
+            if(box.Fits&&box.Area==1&&Zoned((Kind)tool)&&earth.grades.ContainsKey(box.Address))
+                problem=brushNext?"Use single placement for a terrace":Terrace(box,Choice(),out pad);
             if(AutoSize&&fitted.Area>0&&problem=="Clear the entire site first"){
                 problem=tiles[hover].kind==Kind.Road?"Move beside the road":
                     $"Occupied · {box.Width*Size} × {box.Depth*Size} m · Choose open land";
@@ -156,7 +163,7 @@ namespace Haven
             var t=Choice();
             if(problem==null&&Catalog.Depot(t)&&buses.DepotGate(box.Address,box.SizeTile(t,box.Address))<0)
                 problem="The depot entrance needs a street buses can enter and leave";
-            price=Catalog.Price(t);
+            price=Catalog.Price(t)+pad.cost;
             if(problem==null && wallet.Money<price)problem="Insufficient funds";
             if(problem==null){
                 ShowReach(box,t);
@@ -194,9 +201,22 @@ namespace Haven
                 int i=box.Cell(n);
                 edit.ids.Add(i);edit.before.Add(tiles[i]);
             }
+            if(earth.grades.TryGetValue(id,out var grade)){
+                string issue=Terrace(box,plan,out var pad);
+                if(issue!=null||amount!=Catalog.Price(plan)+pad.cost||wallet.Money<amount){
+                    Notify(issue??"Review the new terrace cost");return;
+                }
+                edit.foundation=grade;
+                grade.shift=0;
+                earth.Set(grade);
+                view.Regrade(edit.ids);
+            }
             int source=tiles[id].kind==plan.kind&&plan.quality>tiles[id].quality?id:pinnedFacility;
             if(source>=0)sim.TrackQueue(source,id,plan,ServiceGroup(plan,box),(int)(localTime*60));
             box.Place(tiles,id,plan);
+            if(Zoned(plan.kind)&&plan.level==0&&edit.before.TrueForAll(t=>t.kind==Kind.Empty))TrackBlock(edit);
+            if(plan.kind==Kind.Park)RetireLesson(ParkLesson);
+            if(Zoned(plan.kind))RetireLesson(ZoneLesson);
             wallet.Money-=amount;
             Record(edit);ApplyEdit(edit);PlayBuild();
         }
@@ -232,7 +252,7 @@ namespace Haven
                 }
                 box.Place(tiles,id,DistrictPlan.Apply(plan,tiles[id].district,id));
             }
-            if(RowLots||Painting)TrackBlock(edit);
+            if(Zoned(plan.kind))TrackBlock(edit);
             wallet.Money-=price;
             Record(edit);ApplyEdit(edit);PlayBuild();
         }

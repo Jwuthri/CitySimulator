@@ -12,6 +12,7 @@ namespace Haven
         // coach, outfit, boarding doorway and exact transfer time.
         readonly List<Ticket> carTickets=new List<Ticket>(162);
         readonly Matrix4x4[][] riders=new Matrix4x4[8][];
+        readonly Vector4[][] riderPose=new Vector4[8][];
         readonly int[] riderCounts=new int[8];
         internal int VisibleRiders{get;private set;}
 
@@ -50,6 +51,9 @@ namespace Haven
                         var dir=t0<1?(enter<leave?1:-1)*(t0<.34f?inset-door:pose.center-inset):
                             across*((ticket.seat&2)==0?1:-1);
                         if(dir.sqrMagnitude<.01f)dir=along;
+                        var motion=riderPose[style]??=new Vector4[512];
+                        motion[riderCounts[style]]=t0<1?StreetModels.Resident((int)(t0*84)%48,c.Id):
+                            StreetModels.Dress(new Vector4(.065f*Sin(c.Id%31+hour*3600),.052f,.37f,-2),c.Id);
                         seats[riderCounts[style]++]=Matrix4x4.TRS(foot,Quaternion.LookRotation(dir),Vector3.one);
                         VisibleRiders++;
                     }
@@ -58,6 +62,12 @@ namespace Haven
                 for(int style=0;style<8;style++){
                     int count=riderCounts[style];
                     if(count==0)continue;
+                    if(!plan){
+                        streetLibrary.Actors(new RenderParams(ink){camera=camera,shadowCastingMode=ShadowCastingMode.Off,
+                            receiveShadows=false,lightProbeUsage=LightProbeUsage.Off},
+                            TransitModels.PersonDetail+style*StreetPeople.WalkFrames,riders[style],count,riderPose[style]);
+                        riderCounts[style]=0;continue;
+                    }
                     var model=models[TransitModels.Standing+style];
                     if(ink.enableInstancing&&SystemInfo.supportsInstancing)
                         Graphics.RenderMeshInstanced(new RenderParams(ink){camera=camera,

@@ -79,6 +79,7 @@ namespace Haven
         string DevelopmentText(int id,Tile t){
             var growth=sim.NextLevel(id,out int local);
             return growth switch{
+                Growth.Renewal=>StageLabel(t),
                 Growth.Limit=>GrowthReason(id,t),
                 Growth.Age=>"Next growth check in "+(40+25*t.level-t.age)+" days",
                 Growth.Access=>"Restore road and utility connections",
@@ -110,6 +111,7 @@ namespace Haven
             }
             string status=t.build>0&&!NeedsStreet(t)?t.build+" construction days remaining":!t.connected?(t.parcel.Active?"Restore the frontage road":t.kind==Kind.Homes?"Build a street along the property edge":"Connect to a road within two lots"):
                 !t.power?"Local power supply is short":!t.water?"Local water supply is short":zoned&&!t.mapped?DevelopmentText(selected,t):"Connected to local services";
+            if(zoned&&!t.mapped)status=CardReason(selected,t,sim.Report(selected)).title;
             if(zoned&&t.distress>0){
                 bool easing=t.connected&&t.water&&t.power&&t.mood>=22;
                 string cause=t.declineCause==1?"Access":t.declineCause==2?"Power":t.declineCause==3?"Water":"Mood";

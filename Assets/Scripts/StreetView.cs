@@ -37,9 +37,9 @@ namespace Haven
         {
             LeaveResponse();
             ExitDetail();EndHousingLayer();following=false;vessel=-1;
-            id=Footprint.Owner(tiles,id);
+            id=Footprint.Owner(tiles,id);StartDesk(id);
             if(Catalog.ForSale(tiles[id])){Watch(id,focusSite:false);return;}
-            panel=Panel.Inspect;selected=id;signalEditor=junctionFacts=editTurns=editingLinks=false;
+            panel=Panel.Inspect;selected=id;previewSlip=-1;signalEditor=junctionFacts=editTurns=editingLinks=false;
             if(tiles[id].kind==Kind.Parking){parkDeck=tiles[id].decks-1;panel=Panel.Parking;}
             rosterPage=0;rosterJobs=tiles[id].kind!=Kind.Homes;
             hover=anchor=-1;Preview();
@@ -460,6 +460,7 @@ namespace Haven
             if(a.Through){
                 bool unloaded=a.Freight && localTime*60>=a.FreightArrival;
                 if(a.Freight)Row("Cargo",a.FreightCases+" cases  ·  "+(a.FreightCases*5)+" items",Mint);
+                else if(a.FireRun)Row("Fire "+a.orderId,(a.Returning?"Returning":"En route")+"   ·   Route "+a.routeVersion,Gold);
                 else if(a.Urgent)Row("Journey",a.Incident>0?"Crash response":"Emergency call",Gold);
                 else if(a.Collecting)Row("Collected",a.FreightCases+" / "+Transit.Payload+(a.Returning?"   ·   Return":"   ·   Next +"+a.FreightArrival),Mint);
                 else Row("Journey", "Through traffic");
@@ -467,14 +468,19 @@ namespace Haven
                 if(a.Freight)Row(unloaded?"Delivered":"Due at shop",ClockText(a.FreightArrival),Mint);
                 Row("Movement",unloaded?"Unloaded":!subjectVisible?"Out of view":Pace==0?"Paused":a.Speed<.09f?"Stopped":a.Braking?"Braking":"Driving");
                 if(a.Freight||a.Collecting)Row("Route",Location(a.FreightFrom)+" → "+Location(a.FreightTo));
+                else if(a.FireRun)Row("Destination",Location(a.Returning?a.ResponseBase-1:a.callDestination));
                 else Row("Location", (a.Tile%N)+" / "+(a.Tile/N));
                 y+=9;
-                if(unloaded){
+                if(a.FireRun&&!subjectVisible){
+                    Row("Dispatch",wallet.civic.order.id==a.orderId?wallet.civic.order.Stage:"Previous call");
+                }else if(unloaded){
                     if(PrimaryButton(R(x,y,306,36),"Follow next shipment"))WatchFreight(a.FreightFrom);
                 }else if(PrimaryButton(R(x,y,306,36),following?"Stop following":subjectVisible?"Follow vehicle":"Find a driver")){
                     if(following)following=false;else if(subjectVisible)FollowStreet();else StreetTour(StreetKind.Driver);
                 }
-                if(a.Freight){
+                if(a.FireRun){
+                    if(Button(R(x,y+44,306,36),"Incident log"))OpenOrder(a.callDestination);
+                }else if(a.Freight){
                     if(Button(R(x,y+44,147,36),"Factory")){InspectLot(a.FreightFrom);GoToLot(a.FreightFrom);}
                     if(Button(R(x+155,y+44,151,36),"Receiving shop")){InspectLot(a.FreightTo);GoToLot(a.FreightTo);}
                 }else if(Button(R(x,y+44,306,36),"Meet a local driver"))StreetTour(StreetKind.Driver);
@@ -554,7 +560,7 @@ namespace Haven
                 Row("With riders",fleet.Occupied.ToString("N0"));
             }else{
                 Row("Current need",c.Need,c.Need=="Content"?Mint:Gold);
-                Row("Home",Location(c.Home));
+                Row(c.lodging>0?"Temporary home":"Home",Location(c.Overnight));
                 Row(ClockText((int)(localTime*60))+"   Local time",ActivityAt(c),Mint);
             }
             Fill(R(x,y+7,306,1),Line);y+=19;
@@ -573,11 +579,15 @@ namespace Haven
                 "Arrives "+ClockText(c.Trip(localTime,out _,out var boundFor,out _)&&boundFor==c.Home?c.RoadDeparture+c.ReturnTime:c.RoadArrival)+(Pace==0?"   ·   Paused":"");
             if(subjectVisible&&a.Activity!=StreetActivity.None){
                 status=a.ActivityName;
+                if(a.Partner>0&&sim.TryCitizen(a.Partner,out var otherDiner))motion=otherDiner.Name;
+                else if(c.OnDutyTrip(c.CurrentOuting(localTime)))motion=(a.Returning?"Back at ":a.GardenStop?"Leaves ":"Arrives ")+
+                    ClockText(a.Returning?c.CurrentOuting(localTime).Return:a.GardenStop?c.CurrentOuting(localTime).End:c.CurrentOuting(localTime).Start);
+                else
                 motion=c.CurrentOuting(localTime).Valid?"Visit ends "+ClockText(c.CurrentOuting(localTime).End):
                     c.Working((int)(localTime*60))?"Shift ends "+ClockText(c.ShiftStart+480):c.Activity(localTime);
             }else if(subjectVisible&&a.Outing){
                 var plan=c.CurrentOuting(localTime);
-                status=a.Returning?"Walking home":a.Shopping?"Walk to the shops":"Walk to the park";
+                status=a.Returning?"Walking home":a.Shopping?"Walk to the shops":c.Viewing?"Walk to a home viewing":"Walk to the park";
                 motion="Arrives "+ClockText(a.Returning?plan.Return:plan.Start)+(Pace==0?"   ·   Paused":"");
             }else if(subjectVisible && a.Hold!=TrafficHold.None){
                 motion=a.TrafficStatus;
@@ -628,7 +638,17 @@ namespace Haven
             y+=44;
             if(Button(R(x,y,148,36),"Daily routine")){Open(Panel.Person);GoToLot(c.Home,230);}
             if(Button(R(x+158,y,148,36),"Household"))Open(Panel.Family);
-            if(a.Outing){
+            if(a.Partner>0&&sim.TryCitizen(a.Partner,out var partner)){
+                if(Button(R(x,y+43,148,33),"Meet companion")){
+                    if(sim.TryHousehold(partner,out var people)){
+                        for(int k=0;k<people.Members;k++)
+                            if(sim.TryResident(partner.Home,people.FirstSlot+k,out var member)&&member.Id==partner.Id){
+                                ShowPerson(partner.Home,people.FirstSlot+k);break;
+                            }
+                    }
+                }
+                if(Button(R(x+158,y+43,148,33),"Destination"))GoToLot(a.VisitLot);
+            }else if(a.Outing||c.OnDutyTrip(c.CurrentOuting(localTime))){
                 if(Button(R(x,y+43,148,33),"Friends & plans")){Open(Panel.Person);lifeProfile=c.Id;}
                 if(Button(R(x+158,y+43,148,33),"Destination"))GoToLot(c.Destination(localTime));
             }else if(a.Parking!=ParkingPhase.None){

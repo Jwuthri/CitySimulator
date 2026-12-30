@@ -25,7 +25,7 @@ Select **Turns → Individual lane connectors**. Choose an incoming street by it
 
 ![A custom turn through a junction](images/works-LaneConnectors.jpg)
 
-Choose **Create mini roundabout** on a level junction clear of stops and elevated tracks. Vehicles enter a single counterclockwise lane around a planted island and yield to circulating traffic. **Restore original junction** brings back the earlier signals or signs. The roundabout uses the existing 16 m junction. It needs no adjoining property.
+Choose **Mini roundabout** on a level junction clear of stops and elevated tracks. Vehicles enter a single counterclockwise lane around a planted island and yield to circulating traffic. **Restore original junction** brings back the earlier signals or signs. The roundabout uses the existing 16 m junction. It needs no adjoining property.
 
 ![The mini roundabout](images/works-Roundabout.jpg)
 
@@ -38,7 +38,7 @@ Select **Terrain** from **Parks & venues**. Set the brush diameter in lots. Drag
 | Raise and Lower | Change height with a softer edge. Excavation reaches 24 m below city grade. |
 | Level | Match the first height of a stroke. Hold Shift at the start for city grade. |
 | Smooth | Blend neighbouring heights. |
-| Restore | Return to the original ground and construction eligibility. Sculpted lots are reserved for landscaping until restored. |
+| Restore | Return to the original ground and construction eligibility. A dry single plot can also use a [terrace foundation](WATERFRONT.md). |
 | Pour | Add a finite volume at the selected depth. |
 | Spring | Feed the selected lots while their local depth is below 3 m. |
 | Drain | Empty the selected lots and remove incoming water. |

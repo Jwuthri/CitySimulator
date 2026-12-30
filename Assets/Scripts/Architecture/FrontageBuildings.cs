@@ -21,21 +21,97 @@ namespace Haven
             int style=industrial?0:Character(t,seed);
             wall=RenderWall(style,wall,Pick(51,2));
             var trim=industrial?Gold:style==3?C(0x35716b):style==1?Ivory:Frame(t);
+            // Select a coherent treatment per address. The district still
+            // supplies the underlying material and painted finishes take priority.
+            int family=Pick(7521,5);
+            // Retain the city-specific and hand-painted palettes.
+            int accentCourse=Bay.World==1||industrial||t.style.Key!=0||t.style.plain?0:Pick(8164,4);
+            bool automatic=!industrial&&!t.style.plain&&t.style.Automatic;
+            if(automatic){
+                var masonry=family==0?C(0x996047):family==1?C(0xeadbc2):
+                    family==2?C(0x9ba8a2):family==3?C(0x94847a):C(0xddd0ae);
+                wall=Color32.Lerp(wall,masonry,t.district.style==0?.39f:.19f);
+                trim=Color32.Lerp(trim,family==1||family==4?C(0xebe2cd):C(0x394644),.64f);
+            }
             t.style.Colours(ref wall,ref trim);
             float wear=Min(5,t.distress/15)*.078f;
             if(t.style.wall==0)wall=Color32.Lerp(wall,C(0x837867),wear);
             if(t.style.trim==0)trim=Color32.Lerp(trim,C(0x665040),wear);
             var cap=preview?C(0xfffcf1):building?Concrete:t.style.roof==RoofStyle.Garden?Hedge:
                 t.style.roof==RoofStyle.Gravel?C(0xb8ada0):t.style.roof==RoofStyle.Solar?C(0x485563):industrial?C(0x98a3a8):shape.detached||Bay.World==0&&floors<5&&Pick(681,3)==1?C(0xb86348):C(0x676e70);
+            if(automatic&&t.style.roof==RoofStyle.Auto&&!preview&&!building){
+                var metal=family==1?C(0x8d9189):family==2?C(0x526765):
+                    family==3?C(0x655d59):family==4?C(0xb4a798):C(0x7c5140);
+                cap=Color32.Lerp(cap,metal,.62f);
+            }
             var paving=shape.forecourt;
             if(!preview)for(int i=0;i<paving.Count;i+=3)
                 g.Tri(AtHeight(paving[i],.063f),AtHeight(paving[i+1],.063f),AtHeight(paving[i+2],.063f),Paving);
+            // Tag only finished, opaque flat roof faces on detailed blocks.
+            if(g.urbanSurfaces&&!preview&&!building&&t.style.roof!=RoofStyle.Garden)cap.a=19;
             var roof=shape.roof;
+            bool pitched=!preview&&!building&&!shape.court&&(t.style.roof==RoofStyle.Hip||
+                t.style.roof==RoofStyle.Auto&&t.kind==Kind.Homes&&(t.blockForm==4||t.parcel.Width<=11)&&floors<=4);
+            bool terrace=t.kind==Kind.Homes&&(t.blockForm==4||t.parcel.Width<=11);
+            bool hip=false;
+            if(pitched&&roof.Count>0){
+                Vector2 low=roof[0],high=low;
+                foreach(var point in roof){low=Vector2.Min(low,point);high=Vector2.Max(high,point);}
+                var span=high-low;
+                hip=Abs(span.x*span.y-shape.area)<.05f;
+                if(hip){
+                    int homes=t.blockForm==4?2:1;
+                    float w=span.x/homes;
+                    // Keep the wall plate level. Separate ridges step without
+                    // adding floors or changing either household's allocation.
+                    for(int j=0;j<homes;j++){
+                        int rhythm=terrace?(Pick(742,5)+j*2)%5:0;
+                        var tile=C(rhythm==1?0x645956:rhythm==2?0x8c4938:rhythm==3?0x66514a:0xab5c43);
+                        float rise=Min(3.4f,Min(w,span.y)*(.21f+.035f*rhythm));
+                        Hip(low.x+(j+.5f)*w,height+.18f,(low.y+high.y)*.5f,w-.72f,span.y-.72f,rise,tile);
+                    }
+                    if(terrace&&Fine&&!t.style.plain){
+                        float stop=high.y+.5f;
+                        for(int j=0;j<homes;j++){
+                            float door=j==0?shape.doorX:shape.secondDoor;
+                            var accent=Pick(847+j,3)==0?C(0x2e665c):j==0?C(0x404b58):C(0x803e31);
+                            B(door,2.63f,shape.doorZ-.34f,2.23f,.18f,.82f,accent);
+                            B(door+.97f,1.85f,shape.doorZ-.13f,.18f,.26f,.21f,Gold);
+                            float edge=j==0?-t.parcel.Width*.5f+.38f:0;
+                            for(float z=stop+.42f;z<t.parcel.Depth*.5f-.52f;z+=.85f){
+                                int x=Clamp(FloorToInt(8+16*edge/(t.parcel.Width-2)),0,15);
+                                int row=Clamp(FloorToInt(8+16*z/(t.parcel.Depth-2)),0,15);
+                                if(t.wings.site[x,row]!=SiteUse.Grass||t.wings.site.At(x,row)!=PlantChoice.Auto||
+                                    !shape.Plantable(new Vector2(edge,z))||shape.gardenRadius>1.8f&&
+                                    Vector2.Distance(shape.garden,new Vector2(edge,z))<shape.gardenRadius+.4f)continue;
+                                B(edge,.52f,z,.19f,.89f,.85f,Hedge);
+                                B(edge,.57f,z-.38f,.12f,1.04f,.12f,trim);
+                            }
+                        }
+                    }
+                }
+            }
+            // Subdivide each clipped face identically. Shared vertices have identical
+            // eave distances, including across a return and on tapered lots.
+            var meshRoof=g;
+            Vector3 Ridge(Vector2 p)=>AtHeight(p,height+.18f+Min(3.1f,shape.Clearance(p)*.57f));
+            void PitchFace(Vector2 a,Vector2 b,Vector2 c,int depth){
+                if(depth==0){meshRoof.Tri(Ridge(a),Ridge(b),Ridge(c),C(0xac593f));return;}
+                var ab=(a+b)*.5f;var bc=(b+c)*.5f;var ca=(c+a)*.5f;
+                PitchFace(a,ab,ca,depth-1);PitchFace(ab,b,bc,depth-1);
+                PitchFace(ca,bc,c,depth-1);PitchFace(ab,bc,ca,depth-1);
+            }
             for(int i=0;i<roof.Count;i+=3){
-                g.Tri(AtHeight(roof[i],height),AtHeight(roof[i+1],height),AtHeight(roof[i+2],height),cap);
+                if(pitched&&!hip)PitchFace(roof[i],roof[i+1],roof[i+2],2);
+                else if(!hip)g.Tri(AtHeight(roof[i],height),AtHeight(roof[i+1],height),AtHeight(roof[i+2],height),cap);
                 if(!preview&&!building&&shape.garageRight>shape.garageLeft)
                     g.Tri(AtHeight(roof[i],pitch),AtHeight(roof[i+2],pitch),AtHeight(roof[i+1],pitch),Concrete);
             }
+            bool boutique=automatic&&retail&&Bay.AzureStreets&&Bay.World!=1&&!t.mapped&&!t.retainShell&&
+                !t.district.historic&&!preview&&!building&&t.blockForm!=4;
+            int firstHome=retail?Max(1,DistrictPlan.BusinessFloors(t)):1;
+            int curvedFloors=automatic&&!office&&!preview&&!building?
+                AzureCurve(shape,t,firstHome*pitch,pitch,floors-firstHome,wall,trim):0;
             foreach(var e in shape.walls){
                 var v=e.b-e.a;
                 float length=v.magnitude;
@@ -80,18 +156,85 @@ namespace Haven
                     Strip(l0,r0,pitch-.33f,pitch,.03f,Lead);
                     Strip(l0,r0,pitch-.34f,pitch-.25f,.05f,Gold);
                 }
+                if(accentCourse!=0&&e.front&&!pitched&&length>3.5f){
+                    // Raised end piers or a stepped masonry parapet follow each
+                    // frontage, including curved runs split into short chords.
+                    float rise=accentCourse==1?.58f:.34f;
+                    // Close both faces from above and from the courtyard.
+                    float bearing=Atan2(-direction.y,direction.x)*Rad2Deg;
+                    mesh.Box(AtHeight(a+direction*(length*.5f)-normal*.07f,height+(.17f+rise)*.5f),
+                        V(length,rise-.17f,.16f),wall,bearing);
+                    if(Fine){
+                        float angle=Atan2(-direction.y,direction.x)*Rad2Deg;
+                        mesh.Box(AtHeight(a+direction*(length*.5f),height+rise),V(length,.11f,.29f),trim,angle);
+                        if(accentCourse==1&&length>6){
+                            mesh.Box(AtHeight(a+direction*(length*.5f),height+rise+.21f),
+                                V(length*.48f,.42f,.24f),wall,angle);
+                            mesh.Box(AtHeight(a+direction*(length*.5f),height+rise+.45f),
+                                V(length*.49f,.09f,.31f),trim,angle);
+                        }
+                    }
+                }
                 if(Fine&&length>.85f){
+                    // Return the coping over the wall and close its inner face.
+                    // The raised rim casts a narrow shadow on the membrane.
                     var inward=normal*-.16f;
-                    mesh.Quad(AtHeight(a,height+.05f),AtHeight(a+inward,height+.05f),
-                              AtHeight(e.b+inward,height+.05f),AtHeight(e.b,height+.05f),Ivory);
-                    Strip(0,length,height-.09f,height+.05f,0,Stone);
+                    mesh.Quad(AtHeight(a,height+.17f),AtHeight(a+inward,height+.17f),
+                              AtHeight(e.b+inward,height+.17f),AtHeight(e.b,height+.17f),Ivory);
+                    mesh.Quad(AtHeight(e.b+inward,height),AtHeight(e.b+inward,height+.17f),
+                              AtHeight(a+inward,height+.17f),AtHeight(a+inward,height),Lead);
+                    if(length>6 && !e.front && normal.y>.99f && shape.garageRight<=shape.garageLeft){
+                        var drain=a+direction*.23f+normal*.094f;
+                        g.Cylinder(AtHeight(drain,.09f),.071f,height-.09f,Lead,6);
+                        for(int j=1;j<floors;j+=2)
+                            g.Cylinder(AtHeight(drain,j*pitch),.091f,.085f,Steel,6);
+                    }
                 }
                 if(length<.85f)continue;
                 bool street=e.front;
                 int bays=Max(1,RoundToInt(length/(industrial?5.5f:office?2.35f:3.12f)));
+                if(automatic&&length>6){
+                    // Group bays in pairs, slender piers or wider loggias.
+                    float rhythm=family==1?2.33f:family==2?3.96f:family==3?2.68f:3.24f;
+                    bays=Max(2,RoundToInt(length/rhythm));
+                    if(Fine&&street&&family!=2){
+                        float depth=family==1?.30f:.165f;
+                        var lip=normal*depth;
+                        Strip(0,length,height-.43f,height-.32f,depth,trim);
+                        mesh.Quad(AtHeight(a+lip,height-.32f),AtHeight(a,height-.32f),
+                            AtHeight(e.b,height-.32f),AtHeight(e.b+lip,height-.32f),Stone);
+                        if(family==1)Strip(0,length,height-.58f,height-.51f,.12f,trim);
+                    }
+                }
                 float step=length/bays;
-                int stride=Fine?1:Max(1,floors/6);
+                if(Fine&&shape.court&&!street&&length>5&&shape.garageLeft>=shape.garageRight){
+                    // Shallow stone surrounds follow the clipped courtyard wall.
+                    int arches=Max(2,RoundToInt(length/3.2f));
+                    float span=length/arches;
+                    for(int bay=0;bay<arches;bay++){
+                        float mid=(bay+.5f)*span;
+                        Strip(mid-span*.5f,mid-span*.5f+.18f,.07f,pitch-.85f,.16f,Ivory);
+                        for(int part=0;part<8;part++){
+                            float u=PI*part/8,arcEnd=PI*(part+1)/8;
+                            var start=a+direction*(mid+Cos(u)*span*.47f)+normal*.18f;
+                            var end=a+direction*(mid+Cos(arcEnd)*span*.47f)+normal*.18f;
+                            mesh.Beam(AtHeight(start,pitch-.85f+.64f*Sin(u)),AtHeight(end,pitch-.85f+.64f*Sin(arcEnd)),.14f,Ivory);
+                        }
+                    }
+                }
+                int fitted=street&&automatic&&!office?(curvedFloors>0?curvedFloors:
+                    AzureFront(t,a,direction,length,firstHome*pitch,pitch,floors-firstHome,wall,trim,entry:shape.doorX)):0;
+                // The last unpaired storey is a recessed attic. A dark band
+                // ties it to the roof rather than repeating a ground-storey bay.
+                if(fitted>0&&firstHome+fitted+1==floors){
+                    var zinc=family==0?C(0x735d53):family==2?C(0x526762):family==3?C(0x766e64):C(0x515e6d);
+                    Strip(0,length,height-pitch-.17f,height-.32f,.009f,zinc);
+                    Strip(0,length,height-pitch-.17f,height-pitch+.01f,.135f,Stone);
+                    Strip(0,length,height-.47f,height-.31f,.085f,Lead);
+                }
+                int stride=Fine||fitted>0?1:Max(1,floors/6);
                 for(int f=0;f<floors;f+=stride){
+                    if(f>=firstHome&&f<firstHome+fitted)continue;
                     float y=f*pitch;
                     bool shop=retail&&(f==0||f<DistrictPlan.BusinessFloors(t));
                     var treatment=t.style.Floor(f,floors);
@@ -103,20 +246,31 @@ namespace Haven
                     for(int i=0;i<bays;i++){
                         float x=(i+.5f)*step;
                         float half=step*(glass?.45f:industrial?.4f:.294f);
+                        if(automatic&&!glass&&f>0)
+                            half=step*(family==1?.264f:family==2?.38f:family==4?.322f:.29f);
                         bool door=gate&&doorAt>=i*step&&doorAt<(i+1)*step;
                         if(f==0&&x+half>l0&&x-half<r0)continue;
                         float bottom=y+(door?.08f:glass?.32f:industrial?1.7f:.81f);
                         float top=y+pitch*Min(stride,floors-f)-.48f;
                         float l=x-half,r=x+half;
+                        bool display=boutique&&shop&&gate;
+                        if(display)mesh.survey?.Attempt("Display");
+                        if(display&&!Fine)mesh.survey?.Reject("Display","detail level");
                         if(Fine&&gate){
                             // The actual threshold and the bay midpoint often
                             // differ on a bend. Reserve the moving leaves and
                             // both jambs, then glaze the remaining reveal.
                             if(x<doorAt)r=Min(r,doorAt-1.12f);
                             else l=Max(l,doorAt+1.12f);
-                            if(r-l<.53f)continue;
+                            if(r-l<.53f){if(display)mesh.survey?.Reject("Display","entrance");continue;}
                             x=(l+r)*.5f;half=(r-l)*.5f;
                             if(door){bottom=glass?.32f:.81f;door=false;}
+                        }
+                        if(shop&&gate&&!door&&t.condition.closed>0&&(display||i%2==0)){
+                            if(display)mesh.survey?.Reject("Display","shuttered");
+                            Strip(l,r,bottom,top,.065f,Lead);
+                            for(float h=bottom;h<top;h+=.29f)Strip(l,r,h,Min(top,h+.22f),.085f,Steel);
+                            continue;
                         }
                         var pane=door?C(0x213441):Pane(591+i*13+f*29);
                         if(treatment==Facade.Piers)Strip(l-.16f,l-.04f,y+.04f,top+.35f,.04f,trim);
@@ -126,8 +280,44 @@ namespace Haven
                         if(Fine&&mesh.urbanSurfaces&&top>bottom&&r>l&&r-l<5&&top-bottom<3.5f)
                             mesh.Glazing(door?8:7+Pick(3561+i*37+f*137+RoundToInt(a.x*9),16)/32f);
                         if(!Fine)continue;
+                        if(display){
+                            if(r-l<1.18f||l<.105f||r>length-.105f||top-bottom<1.84f){
+                                mesh.survey?.Reject("Display",Abs(x-doorAt)<2?"entrance":"clearance");
+                            }else{
+                                float awningAngle=Atan2(-direction.y,direction.x)*Rad2Deg;
+                                var p=a+direction*x;
+                                var enamel=Color32.Lerp(ShopPaint,trim,.24f);
+                                Strip(l,r,bottom,bottom+.28f,.061f,enamel);
+                                Strip(l,r,top-.43f,top-.38f,.058f,Ink);
+                                for(int j=-1;j<=1;j++){
+                                    float u=x+(half-.03f)*j;
+                                    Strip(u-.029f,u+.029f,bottom,top,.059f,Ink);
+                                }
+                                mesh.Box(AtHeight(p+normal*.25f,top+.1f),V(r-l,.08f,.49f),enamel,awningAngle);
+                                mesh.Box(AtHeight(p+normal*.47f,top-.016f),V(r-l,.17f,.05f),enamel,awningAngle);
+                                mesh.Box(AtHeight(p+normal*.50f,top-.079f),V(r-l,.026f,.026f),Ivory,awningAngle);
+                                mesh.survey?.Placed("Display");
+                                continue;
+                            }
+                        }
                         Strip(x-.035f,x+.035f,bottom,top,.04f,Stone);
                         Strip(l,r,top-.48f,top-.42f,.043f,trim);
+                        if(automatic&&street&&f>0&&f<10&&l>.17f&&r<length-.17f){
+                            // Projecting fins and deep hoods cast real shadows
+                            // within the front setback. Side walls can be shared.
+                            if(family==0||family==3){
+                                var pier=a+direction*(i*step+.092f);
+                                mesh.Box(AtHeight(pier+normal*.085f,y+pitch*.5f),
+                                    V(family==0?.18f:.115f,pitch,.22f),family==0?wall:trim,
+                                    Atan2(-direction.y,direction.x)*Rad2Deg);
+                            }else if(family==2||family==4){
+                                var hood=normal*(family==2?.39f:.235f);
+                                var s=a+direction*(l-.13f);var end=a+direction*(r+.13f);
+                                mesh.Quad(AtHeight(s+hood,top+.12f),AtHeight(s,top+.19f),
+                                    AtHeight(end,top+.19f),AtHeight(end+hood,top+.12f),trim);
+                                Strip(l-.13f,r+.13f,top+.05f,top+.12f,hood.magnitude,trim);
+                            }
+                        }
                         if(!street)continue;
                         if(f<4&&l>.1f&&r<length-.1f&&r-l>.4f){
                             var q0=a+direction*(l-.058f);
@@ -138,6 +328,34 @@ namespace Haven
                             mesh.Quad(AtHeight(q1+lip,bottom),AtHeight(q1+lip,top),AtHeight(q1,top),AtHeight(q1,bottom),Shade(trim,.82f));
                             mesh.Quad(AtHeight(q0+lip,bottom),AtHeight(q0,bottom),AtHeight(q1,bottom),AtHeight(q1+lip,bottom),Stone);
                             Strip(l-.058f,r+.058f,bottom-.09f,bottom,lip.magnitude,trim);
+                        }
+                        if(accentCourse!=0&&f>0&&f<=5&&step>1.95f&&r-l>1&&l>.16f&&r<length-.16f){
+                            if(accentCourse==1&&!glass){
+                                // Segmented brick arch with contrasting keystone.
+                                for(int j=-3;j<=3;j++){
+                                    float lift=.24f-.021f*j*j;
+                                    Strip(x+half*(j-.5f)/3.5f,x+half*(j+.5f)/3.5f,
+                                        top+lift,top+lift+(j==0?.19f:.105f),.083f,j==0?Ivory:trim);
+                                }
+                            }else if(accentCourse==2&&f%2==1){
+                                // Paired sliding timber screens. Keep the view through the centre.
+                                float panel=Min(.44f,half*.46f);
+                                var wood=style==2?C(0x714638):C(0xae7751);
+                                Strip(l,l+panel,bottom,top,.217f,wood);
+                                Strip(r-panel,r,bottom,top,.217f,wood);
+                                for(int j=1;j<5;j++){
+                                    float levelY=Lerp(bottom,top,j*.2f);
+                                    Strip(l,l+panel,levelY,levelY+.038f,.224f,Lead);
+                                    Strip(r-panel,r,levelY,levelY+.038f,.224f,Lead);
+                                }
+                            }else if(accentCourse==3&&i%2==0){
+                                // Folded metal sunshade, returned to the wall.
+                                var lip=normal*.51f;
+                                var p0=a+direction*l;var p1=a+direction*r;
+                                mesh.Quad(AtHeight(p0+lip,top-.13f),AtHeight(p0,top+.13f),
+                                    AtHeight(p1,top+.13f),AtHeight(p1+lip,top-.13f),trim);
+                                Strip(l,r,top-.24f,top-.13f,.51f,style==3?Teal:trim);
+                            }
                         }
                         if(style==3&&f>0){
                             Strip(Max(0,l-.21f),l-.08f,bottom,top,.055f,trim);
@@ -152,7 +370,19 @@ namespace Haven
                         }else if(!office&&!industrial&&f>0&&(i+seed)%3!=0){
                             var c=AtHeight(a+direction*x+normal*.27f,bottom-.17f);
                             mesh.Box(c,new Vector3(half*2+.18f,.11f,.54f),Ivory,angle);
-                            Strip(l,r,bottom-.11f,bottom+.39f,.5f,trim);
+                            if(automatic&&family!=2){
+                                Strip(l,r,bottom-.14f,bottom-.06f,.51f,Lead);
+                                int rails=Max(3,RoundToInt((r-l)/.21f));
+                                for(int k=0;k<=rails;k++){
+                                    float bar=Lerp(l,r,(float)k/rails);
+                                    Strip(bar-.019f,bar+.019f,bottom-.11f,bottom+.41f,.51f,Lead);
+                                }
+                                if(Pick(4201+i+f*53,4)==0&&r-l>1){
+                                    var trough=a+direction*x+normal*.31f;
+                                    mesh.Box(AtHeight(trough,bottom+.02f),V(.83f,.29f,.3f),C(0x975737),angle);
+                                    mesh.Box(AtHeight(trough,bottom+.21f),V(.89f,.19f,.34f),Hedge,angle);
+                                }
+                            }else Strip(l,r,bottom-.11f,bottom+.39f,.5f,trim);
                             Strip(l,r,bottom+.4f,bottom+.45f,.52f,Stone);
                         }
                     }
@@ -187,11 +417,33 @@ namespace Haven
                 B(x,pitch-.41f,z-2.79f,2.03f,.56f,.15f,Blue);
                 if(Fine)StoreSign(x,pitch-.41f,z-2.88f,"P",.086f);
             }
+            if(t.blockForm==4&&!building){
+                float dx2=shape.secondDoor;
+                Top(dx2,.19f,shape.doorZ,1.55f,.52f,Gold);
+                if(!preview){
+                    B(dx2,1.21f,shape.doorZ-.09f,1.82f,2.42f,.22f,trim);
+                    B(dx2,1.14f,shape.doorZ-.24f,1.52f,2.28f,.09f,Steel);
+                    B(dx2,1.53f,shape.doorZ-.31f,1.25f,.97f,.04f,Pane(184));
+                    B(dx2,2.54f,shape.doorZ-.35f,2.12f,.15f,.8f,Lead);
+                }
+            }
             if(preview){
-                Top(shape.doorX,.19f,shape.doorZ,1.55f,.52f,Gold);return;
+                Top(shape.doorX,.19f,shape.doorZ,1.55f,.52f,Gold);
+                float sx=(t.parcel.Width-2)/16,sz=(t.parcel.Depth-2)/16;
+                var grid=t.wings.site;
+                for(int row=0;row<16;row++)for(int col=0;col<16;col++){
+                    float u=(col-7.5f)*sx,v=(row-7.5f)*sz;
+                    if(t.retainShell&&grid[col,row]==SiteUse.Paving)Top(u,.18f,v,sx,sz,Paving);
+                    var tree=grid.At(col,row);
+                    if((tree!=PlantChoice.Tree&&tree!=PlantChoice.Shrub)||!shape.Plantable(new Vector2(u,v)))continue;
+                    float r=Min(sx,sz)*(tree==PlantChoice.Tree?.8f:.52f);
+                    int type=grid.Variety(col,row);
+                    B(u,.27f,v,r,.22f,r,type==3?C(0xda8954):type==2?C(0x9cba59):Hedge);
+                }
+                return;
             }
             if(building)return;
-            if(!t.style.plain)ArcadeDetails(shape,t,style,pitch,height,retail||office,trim);
+            if(!t.style.plain)ArcadeDetails(shape,t,style,pitch,height,retail||office,trim,boutique);
             if(Fine)SharedSpaces(shape,t);
             if(t.style.roof==RoofStyle.Solar){
                 // A clearance disc encloses every corner of the panel, including on concave roofs.
@@ -202,13 +454,15 @@ namespace Haven
                     B(x,height+.06f,z,3,.10f,1.48f,Steel);
                     for(int j=-1;j<=1;j++)B(x+j*.98f,height+.135f,z,.93f,.06f,1.38f,C(0x203d60));
                 }
-            }else if(!industrial&&!t.style.plain)RoofLife(shape,height,style);
-            if(!shape.detached&&!t.style.plain&&t.style.roof!=RoofStyle.Solar){
+            }else if(!pitched&&!industrial&&!t.style.plain)RoofLife(shape,height,style,t.style.roof==RoofStyle.Auto);
+            if(!pitched&&!shape.detached&&!t.style.plain&&t.style.roof!=RoofStyle.Solar){
                 var roofPoint=new Vector2(shape.doorX,shape.doorZ+2.45f);
                 if(shape.Inside(roofPoint)&&shape.Clearance(roofPoint)>1.25f)
                     Plant(roofPoint.x,height+.02f,roofPoint.y);
             }
             SurveyGarden(shape,industrial);
+            if(!industrial&&!t.retainShell&&!t.style.plain&&g.plants!=null)
+                PlantRearSetback(shape,t);
             float dx=(t.parcel.Width-2)/16,dz=(t.parcel.Depth-2)/16;
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 if(t.retainShell&&t.wings.site[x,z]==SiteUse.Paving)
@@ -222,6 +476,35 @@ namespace Haven
                 else Planter(px,.09f,pz,Min(dx,1.3f),Min(dz,1.3f));
             }
         }
+        // Only decorate empty grass in the guaranteed interior of the fitted
+        // parcel. Keep the existing patio, garage aisle and painted cells clear.
+        void PlantRearSetback(BlockEnvelope shape,Tile t){
+            float dx=(t.parcel.Width-2)/16,dz=(t.parcel.Depth-2)/16;
+            if(Min(dx,dz)<.45f)return;
+            var site=t.wings.site;
+            int sx=Max(3,CeilToInt(5.3f/dx)),sz=Max(3,CeilToInt(5.3f/dz));
+            for(int row=14;row>=4;row-=sz)
+            for(int col=1+Pick(558+row,2);col<=14;col+=sx){
+                int key=1031+col+16*row;
+                var q=new Vector2((col-7.5f)*dx,(row-7.5f)*dz);
+                if(q.y<shape.doorZ+2.8f||q.x>shape.garageLeft-1.6f&&q.x<shape.garageRight+1.6f||
+                   shape.gardenRadius>1.8f&&Vector2.Distance(q,shape.garden)<Min(6,shape.gardenRadius)+1.2f||
+                   !shape.Plantable(q))continue;
+                bool clear=true;
+                for(int z=row-1;z<=row+1;z++)for(int x=col-1;x<=col+1;x++)
+                    if(site[x,z]!=SiteUse.Grass||site.At(x,z)!=PlantChoice.Auto)clear=false;
+                if(!clear)continue;
+                float room=Min(shape.Clearance(q),Min(t.parcel.Width*.5f-Abs(q.x),t.parcel.Depth*.5f-Abs(q.y)));
+                if(room<.96f)continue;
+                if(room>=1.75f)Tree(q.x,q.y,Min(room*2.32f,5.4f+Pick(key,4)),key);
+                if(Fine){
+                    var p=AtHeight(q,.04f);
+                    g.plants.Shrub(g,p+V(.32f,.37f,.09f),V(.58f,.4f,.49f),(uint)Hash(seed,key));
+                    MappedArt.Tuft(g,p+V(-.42f,0,.28f),.54f,(uint)Hash(seed,key+91),true);
+                }
+            }
+        }
+
         internal void SurveyParking(SiteGrid site,float width,float depth){
             var patches=new SitePatches(site,width,depth);
             while(patches.Next(SiteUse.Parking,out var pad))MotorCourt(pad,site.parkingAngle);
@@ -236,7 +519,13 @@ namespace Haven
                 }
                 Top(x,.085f,z,r*1.13f,r*.99f,Lawn);
                 if(!shape.court)B(x,.46f,z+r*.69f,r*1.39f,.81f,.18f,Hedge);
-                if(r>3.6f)Tree(x,z,Min(5,r),851,.1f);
+                if(r>3.6f){
+                    Tree(x,z,r*1.33f,851,.1f);
+                    if(Fine&&g.plants!=null){
+                        for(int j=-1;j<=1;j+=2)
+                            g.plants.Shrub(g,V(x+j*r*.36f,.42f,z-r*.28f),V(.66f,.46f,.59f),(uint)Hash(seed,915+j));
+                    }
+                }
                 else Planter(x,.09f,z,1.4f,1.2f);
                 if(Fine&&r>2.6f)Bench(V(x,.09f,z+r*.56f),0);
             }

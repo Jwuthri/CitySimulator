@@ -11,9 +11,10 @@ namespace Haven
         // Bind visitors to the existing day roster. Nothing here creates
         // citizens, new trips, deliveries, stock or additional fares.
         readonly List<Delivery> unloading=new();
+        readonly List<Vector3> courierPoints=new();
         readonly Geo detail=new();
         Mesh shopMotion;
-        internal float Rain;
+        internal float Rain,Snow;
         // Only the door lighting and blinds follow the daylight preview.
         // All trips, visitors and door movement stay on simulation time.
         internal float FrontLightHour=10.5f;
@@ -27,6 +28,45 @@ namespace Haven
             if(repairs.Count>=512)repairs.RemoveAt(0);
             repairs.Add((road,sim.State.Day*24+time+.75f));
         }
+        void ParkingGates(float minute){
+            int budget=frameCost>.026f?3:9;
+            foreach(var lot in Parking.facilities){
+                if(!lot.Public||lot.id==Draft||lot.usable<=0||lot.bays.Count==0||
+                   (eye-lot.center).sqrMagnitude>110*110||!GeometryUtility.TestPlanesAABB(planes,new Bounds(lot.center,new Vector3(lot.width+lot.depth,12,lot.depth+lot.width))))continue;
+                var path=lot.bays[0].drive;
+                if(path==null)continue;
+                // Occupied stalls and reserved approaches both count towards the
+                // live capacity sign. Open just before a vehicle reaches the throat.
+                int used=0;
+                float opening=0;
+                foreach(var stay in lot.stays){
+                    if(stay.Here(minute))used++;
+                    else if(minute>=stay.Approach&&minute<stay.arrival||minute>=stay.departure&&minute<stay.Clear)used++;
+                    float seconds=Min(Abs(minute-stay.Approach),Abs(minute-stay.Clear))*60;
+                    opening=Max(opening,1-SmoothStep(0,1,InverseLerp(3,5,seconds)));
+                    if(minute>=stay.Approach&&minute<stay.arrival||minute>=stay.departure&&minute<stay.Clear)opening=1;
+                }
+                var frame=C(0x293942);
+                var lamp=used>=lot.usable?C(0xe94631,112):C(0x36ec9b,112);
+                detail.origin=lot.center;detail.yaw=lot.yaw;
+                float sx=1.7f-lot.width*.5f,sz=.78f-lot.depth*.5f;
+                detail.Box(sx,2.08f,sz,1.75f,.32f,.1f,frame);
+                for(int j=0;j<5;j++)detail.Box(sx+(j-2)*.32f,2.08f,sz-.06f,.26f,.175f,.03f,
+                    used>=lot.usable||j*lot.usable<5*(lot.usable-used)?lamp:C(0x415361));
+                detail.origin=path.Point(6.48f);
+                detail.Box(-1.86f,.56f,0,.33f,1.12f,.36f,frame);
+                detail.Box(-1.86f,1.14f,0,.27f,.13f,.3f,opening>.8f?C(0x32ebaa,110):C(0xfa5829,112));
+                // Retract horizontally to keep the arm below a low garage ceiling.
+                float length=3.46f*(1-opening);
+                if(length>.05f){
+                    detail.Box(-1.74f+length*.5f,.91f,0,length,.114f,.11f,C(0xfff6dc));
+                    for(float x=.19f;x<length-.09f;x+=.51f)
+                        detail.Box(-1.74f+x,.91f,0,.17f,.118f,.115f,C(0xd4402e));
+                }
+                if(--budget==0)break;
+            }
+        }
+
         void RepairMarkers(Vector3 target){
             float now=sim.State.Day*24+hour;
             int drawn=0;
@@ -45,6 +85,25 @@ namespace Haven
                     detail.Box(p,new Vector3(.31f,.055f,.31f),C(0x343437));
                     detail.Cylinder(p,.143f,.47f,C(0xfe6425),7,.028f);
                     detail.Cylinder(p+Vector3.up*.23f,.094f,.067f,C(0xfff2df),7,.078f);
+                }
+                // A guarded patch curing over the same 45-minute repair window.
+                if((target-center).sqrMagnitude<64*64){
+                    var steel=C(0x39424a);
+                    float cure=Clamp01(1-(end-now)/.75f);
+                    detail.Box(6.19f,.129f,0,.63f,.025f,6.85f,cure<.6f?C(0x302f31):C(0x414348));
+                    for(int side=-1;side<=1;side+=2){
+                        float z=side*3.09f;
+                        for(int foot=-1;foot<=1;foot+=2){
+                            float x=6.17f+foot*.28f;
+                            detail.Box(x,.18f,z,.16f,.09f,.49f,steel);
+                            detail.Box(x,.58f,z,.06f,.82f,.064f,steel);
+                        }
+                        detail.Box(6.17f,.83f,z,.88f,.23f,.065f,C(0xfff0df));
+                        for(int k=-1;k<=1;k++)
+                            detail.Beam(new Vector3(6.10f+k*.28f,.76f,z),new Vector3(6.24f+k*.28f,.90f,z),.09f,C(0xdc421b));
+                        bool flash=Sin((float)(CitySecond%60)*5.76f+side*1.57f)>0;
+                        detail.Cylinder(new Vector3(6.17f,.955f,z),.081f,.13f,flash?C(0xffb233,128):C(0xa64a18),8);
+                    }
                 }
                 drawn++;
             }
@@ -81,26 +140,205 @@ namespace Haven
                 nearest=Min(nearest,(Street.Items[k-1].Position-door).sqrMagnitude);
             return 1-InverseLerp(.7f,3.6f,nearest);
         }
+        // Machinery is assembled into the same dynamic mesh as shutters and freight.
+        // The fitted building plate keeps moving parts inside angled properties.
+        // Street strips have a perimeter but no free-lot triangle cache.
+        static bool WithinSite(CurveParcel plot,Vector3 point){
+            if(plot.ring==null||plot.ring.Length<3)return false;
+            bool inside=false;
+            var a=plot.Point(plot.ring.Length-1);
+            for(int i=0;i<plot.ring.Length;i++){
+                var b=plot.Point(i);
+                if((a.z>point.z)!=(b.z>point.z)&&
+                   point.x<a.x+(b.x-a.x)*(point.z-a.z)/(b.z-a.z))inside=!inside;
+                a=b;
+            }
+            return inside;
+        }
+        bool SitePlant(int lot,in Tile t){
+            int stage=Catalog.Stage(t);
+            if(stage>=3||t.kind<Kind.Homes||t.kind==Kind.Park)return false;
+            bool parcel=t.parcel.Active;
+            var center=parcel?t.parcel.Center:Footprint.At(lot,t).Center;
+            if((center-eye).sqrMagnitude>145*145||
+               !GeometryUtility.TestPlanesAABB(planes,new Bounds(center+Vector3.up*6,Vector3.one*23)))return false;
+            float width=parcel?t.parcel.Width:16,depth=parcel?t.parcel.Depth:16;
+            if(width<5.8f||depth<6)return false;
+            float yaw=HarborView.SiteFacing(sim.Tiles,lot,t);
+            var q=Quaternion.Euler(0,yaw,0);
+            float seconds=(float)(CitySecond%86400);
+            float phase=(hour>=7&&hour<18&&Rain<.8f?seconds:0)*.61f+lot%31;
+            var g=detail;
+            var yellow=C(0xe7a12c);var steel=C(0x465260);var rubber=C(0x222932);var glass=C(0x385564);
+            // The regular grid uses the static excavator in Lot.Site. Its
+            // banksman stands inside the gate, clear of the shovel and hoist.
+            if(!parcel&&Zoned(t.kind)&&!Architecture.CustomModel(t)&&t.walkEdges==0&&
+                hour>=7&&hour<18&&Rain<.8f&&(center-eye).sqrMagnitude<85*85){
+                g.origin=center+q*new Vector3(-1.13f,.085f,-5.48f);
+                g.yaw=yaw+18;
+                SignalCrew(g,phase,stage);
+            }
+            if(stage==0&&parcel){
+                // Mini excavator on the excavated slab. Two linked, fixed-length
+                // arms rotate from the previous joint, including the hydraulic ram.
+                g.origin=center+q*new Vector3(0,.36f,-.95f);g.yaw=yaw;
+                for(int s=-1;s<=1;s+=2){
+                    g.Box(.69f*s,.22f,0,.37f,.42f,2.04f,rubber);
+                    for(int k=-3;k<=3;k++)g.Box(.69f*s,.44f,k*.27f,.4f,.05f,.15f,steel);
+                }
+                g.Cylinder(Vector3.up*.41f,.68f,.24f,steel,10);
+                g.yaw=yaw+27*Sin(phase*.5f);
+                g.Box(0,.81f,-.19f,1.59f,.42f,1.68f,yellow);
+                g.Box(-.37f,1.49f,-.25f,.79f,1.05f,1.02f,glass);
+                g.Box(-.37f,2.06f,-.25f,.89f,.1f,1.12f,yellow);
+                float a=.77f+.31f*Sin(phase),b=1.19f+.28f*Cos(phase);
+                var root=new Vector3(.38f,.96f,.43f);
+                var elbow=root+new Vector3(0,Sin(a),Cos(a))*1.59f;
+                var wrist=elbow+new Vector3(0,-Sin(b),Cos(b))*1.42f;
+                g.Beam(root,elbow,.24f,yellow);g.Beam(elbow,wrist,.19f,yellow);
+                g.Beam(root+Vector3.forward*.45f,Vector3.Lerp(root,elbow,.78f),.072f,steel);
+                g.Beam(elbow+Vector3.up*.17f,Vector3.Lerp(elbow,wrist,.67f),.055f,rubber);
+                g.Box(wrist,.73f*Vector3.right+.37f*Vector3.up+.5f*Vector3.forward,steel);
+                g.Box(wrist+new Vector3(0,-.2f,-.22f),new Vector3(.76f,.08f,.44f),rubber);
+            }else{
+                // Material hoist on the street-facing side, clear of the centre crane.
+                float top=stage==0?3.4f:stage==1?5.1f:11.8f;
+                g.origin=center+q*new Vector3(width*.29f,.13f,-depth*.5f+.83f);g.yaw=yaw;
+                if(parcel&&ParcelBook.For(sim.Tiles).sites.TryGetValue(lot,out var plot)&&
+                   plot.Envelope(t) is BlockEnvelope block){
+                    top=.96f+WingPlan.Pitch(t.kind)*Min(Max(1,t.wings.Tallest),stage==1?1:3);
+                    // The slab can extend past the fitted rectangle on a bend.
+                    // Mount to a real wall and test the outer corners of the cage.
+                    float best=0;
+                    foreach(var wall in block.walls){
+                        var span=wall.b-wall.a;
+                        float length=span.magnitude;
+                        float score=length+(wall.front?100:0);
+                        if(length<2.1f||score<=best)continue;
+                        var tangent=span/length;
+                        var normal=new Vector2(tangent.y,-tangent.x);
+                        var point=(wall.a+wall.b)*.5f+normal*.82f;
+                        if(block.Inside(point))continue;
+                        var at=center+q*new Vector3(point.x,.13f,point.y);
+                        var edge=q*new Vector3(tangent.x,0,tangent.y)*.88f;
+                        var end=at+q*new Vector3(normal.x,0,normal.y)*.58f;
+                        if(!WithinSite(plot,end+edge)||!WithinSite(plot,end-edge)||!WithinSite(plot,end))continue;
+                        best=score;g.origin=at;g.yaw=yaw+Atan2(-tangent.y,tangent.x)*Rad2Deg;
+                    }
+                    if(best==0)return false;
+                }
+                for(int s=-1;s<=1;s+=2)g.Box(.72f*s,top/2,0,.095f,top,.12f,steel);
+                g.Box(0,top,0,1.69f,.21f,.36f,yellow);
+                float y=.2f+(top-1.37f)*SmoothStep(0,1,.5f+.58f*Sin(phase*.43f));
+                g.Box(0,y,0,1.44f,.14f,1.12f,yellow);
+                g.Box(0,y+.38f,0,1.11f,.64f,.86f,C(0xb17d52));
+                for(int s=-1;s<=1;s+=2){
+                    g.Box(.4f*s,y+.38f,0,.055f,.68f,.89f,rubber);
+                    g.Box(.61f*s,(top+y)*.5f,0,.033f,top-y,.033f,steel);
+                }
+            }
+            return true;
+        }
+        void ShopDisplay(int lot,bool office){
+            var g=detail;
+            string trade=Lot.TradeName(sim.Tiles[lot],StyleSeed(lot%N,lot/N));
+            int type=office?1:trade switch{
+                "FLORA"=>4,"BOOKS"=>5,"MARKET" or "DELI" or "BAKERY"=>3,
+                "SALON"=>2,_=>0
+            };
+            var enamel=C(type switch{0=>0x914329,1=>0x203954,2=>0x196955,3=>0x995639,4=>0x445943,_=>0x41415a});
+            var ivory=C(0xffedc3,72);
+            // Projecting double-sided sign, readable along the pavement.
+            g.Box(-1.45f,2.92f,-.46f,.065f,.066f,.89f,C(0x29282a));
+            g.Box(-1.45f,2.55f,-.56f,.112f,.65f,.64f,enamel);
+            if(type==2){
+                for(int i=-2;i<=2;i++)
+                    g.Box(-1.45f,2.55f+i*.085f,-.56f,.13f,.063f,.174f,i%2==0?ivory:C(0xc84a42));
+            }else if(type==0){
+                g.Box(-1.45f,2.51f,-.56f,.13f,.19f,.29f,ivory);
+                g.Box(-1.45f,2.38f,-.56f,.13f,.035f,.41f,ivory);
+                for(int j=-1;j<=1;j++)g.Box(-1.45f,2.7f,-.56f+j*.083f,.13f,.1f,.027f,ivory);
+            }else for(int j=-1;j<=1;j++)g.Box(-1.45f,2.54f,-.56f+j*.13f,.13f,.39f-Abs(j)*.1f,.069f,ivory);
+            if(type<3)return;
+            // Recessed display shelves on the wall outside the sliding door sweep.
+            for(int row=0;row<2;row++){
+                float y=.71f+.37f*row;
+                g.Box(-1.98f,y,-.16f,.94f,.051f,.29f,enamel);
+                for(int j=-2;j<=2;j++){
+                    float x=-1.98f+j*.167f;
+                    float h=.14f+.033f*((lot+j+row)%4);
+                    if(type==4){
+                        g.Cylinder(new Vector3(x,y+.03f,-.17f),.062f,.12f,C(0xb47555),6,.08f);
+                        g.Cylinder(new Vector3(x,y+.15f,-.17f),.088f,h*.7f,C(0x53783e),6,.023f);
+                    }else g.Box(x,y+.03f+h*.5f,-.165f,.14f,h,.166f,
+                        (j+row)%2==0?C(type==3?0xda9a4c:0x586f87):C(type==3?0x98552a:0xb57056));
+                }
+            }
+        }
+        // The central seat shares the two fixed seats' support beam. Its
+        // 1.65 m suspension follows the simulation clock, including pause.
+        bool SwingTime(int lot,Tile t,BlockEnvelope shape,float minute){
+            if(!shape.court||shape.gardenRadius<=4.4f||t.kind!=Kind.Homes||Rain>.26f||
+               t.people<2||hour<7||hour>=20||ExtraPeople+2>extraLimit)return false;
+            var q=Quaternion.Euler(0,t.parcel.yaw,0);
+            var pivot=t.parcel.Center+q*new Vector3(shape.garden.x,2.34f,shape.garden.y-2.88f);
+            if((eye-pivot).sqrMagnitude>77*77||!GeometryUtility.TestPlanesAABB(planes,new Bounds(pivot,Vector3.one*5)))return false;
+            int start=FloorToInt(minute/24)*7;
+            for(int k=0;k<Min(12,t.people);k++){
+                int slot=(start+k)%t.people;
+                if(!sim.TryResident(lot,slot,out var kid)||kid.Age<4||kid.Age>12||!Available(ref kid,lot))continue;
+                var kin=sim.Family(kid.Id);
+                for(int pass=0;pass<2;pass++){
+                    int id=pass==0?kin.Parent:kin.OtherParent;
+                    if(id<=0||!sim.ScheduledById(id,out var adult,out int member)||adult.Home!=lot||
+                       adult.Age<18||!Available(ref adult,lot))continue;
+                    float phase=(float)(CitySecond%3600)*Sqrt(9.81f/1.65f)+kid.Id%17;
+                    float theta=.39f*Sin(phase);
+                    var basePoint=pivot+q*new Vector3(0,-1.65f*Cos(theta),1.65f*Sin(theta));
+                    var rider=PersonAt(kid,slot,lot,StreetActivity.Swing,basePoint-Vector3.up*.42f,q*Vector3.forward);
+                    rider.Partner=adult.Id;rider.GardenSeat=true;
+                    var watch=pivot+q*new Vector3(1.24f,-2.24f,1.72f);
+                    var guardian=PersonAt(adult,member,lot,StreetActivity.WatchingSwing,watch,
+                        q*new Vector3(-.57f,0,-.82f));
+                    if(!PlacePerson(rider))return false;
+                    guardian.Partner=kid.Id;PlacePerson(guardian);
+                    detail.origin=Vector3.zero;detail.yaw=0;
+                    var across=q*Vector3.right*.27f;
+                    for(int side=-1;side<=1;side+=2)
+                        detail.Beam(pivot+across*side,basePoint+across*side,.026f,C(0x425058));
+                    detail.Box(basePoint,new Vector3(.58f,.079f,.32f),C(0xca5733),t.parcel.yaw);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         void Streetside(Camera camera,Vector3 target){
             detail.Clear();
             if(material==null)return;
             var plots=ParcelBook.For(sim.Tiles);
             float minute=hour*60;
-            DrawSiteTrips(target);
-            int added=0;
+            int added=0,machines=frameCost>.026f?2:6,displays=frameCost>.026f?6:18;
             bool Near(int lot)=>lot!=Draft&&plots.sites.ContainsKey(lot)&&
                 (sim.Tiles[lot].parcel.Center-target).sqrMagnitude<145*145&&
                 (sim.Tiles[lot].parcel.Center-eye).sqrMagnitude<205*205;
             int range=9,x0=RoundToInt(target.x/Size),z0=RoundToInt(target.z/Size);
             int left=Max(0,x0-range),right=Min(N-1,x0+range),near=Max(0,z0-range),far=Min(N-1,z0+range);
+            CivicActivity(left,right,near,far,(int)minute);
             int limit=frameCost>.032f?18:48;
             for(int z=near;z<=far&&added<limit;z++)
             for(int x=left;x<=right&&added<limit;x++){
                 int lot=Index(x,z);
                 ref var t=ref sim.Tiles[lot];
-                if(t.build>0)continue;
-                if(!Near(lot))continue;
+                if(t.build>0){
+                    if(machines>0&&lot!=Draft&&t.lotParent==0&&!t.mapped&&SitePlant(lot,t))machines--;
+                    continue;
+                }
+                if(!Near(lot)||t.people==0)continue;
                 if(hour<6||hour>=22)continue;
+                var shape=plots.sites[lot].Envelope(t);
+                if(shape==null)continue;
+                if(SwingTime(lot,t,shape,minute)){added+=2;continue;}
                 int companion=0;
                 for(int seat=0;seat<2;seat++){
                     if(occupancy>=DrawCapacity-1||Street.Count>=DrawCapacity-1)break;
@@ -108,14 +346,9 @@ namespace Haven
                     if(t.level<1||t.people<=seat)continue;
                     slot=(seat+FloorToInt(minute/42)*2)%t.people;
                     if(companion>0){
-                        for(int k=0;k<Min(t.people,18);k++){
-                            if(!sim.TryResident(lot,k,out var other)||other.Id!=companion)continue;
-                            slot=k;break;
-                        }
+                        if(!sim.ScheduledById(companion,out var other,out slot)||other.Home!=lot)continue;
                     }
                     if(!sim.TryResident(lot,slot,out var c)||!Available(ref c,lot)||c.CurrentOuting(hour).Valid)continue;
-                    var shape=plots.sites[lot].Envelope(t);
-                    if(shape==null)continue;
                     var q=Quaternion.Euler(0,t.parcel.yaw,0);
                     var origin=t.parcel.Center;
                     Vector3 World(Vector2 p,float y)=>origin+q*new Vector3(p.x,y,p.y);
@@ -126,7 +359,7 @@ namespace Haven
                     a.Activity=StreetActivity.Garden;
                     if(Rain<.35f&&shape.gardenRadius>2.7f&&(shift>=23||!shape.hasBalcony)){
                         float turn=minute*4+lot+seat*.49f;
-                        float radius=Min(shape.gardenRadius*.77f,4.9f);
+                        float radius=shape.court&&shape.gardenRadius>4.4f&&t.kind==Kind.Homes?1.42f:Min(shape.gardenRadius*.77f,4.9f);
                         a.Position=World(shape.garden+new Vector2(Cos(turn),Sin(turn))*radius,.09f);
                         a.Forward=q*new Vector3(-Sin(turn),0,Cos(turn));
                         a.GardenStop=false;gait=Repeat(turn*radius,150)*5;
@@ -134,7 +367,9 @@ namespace Haven
                         a.Activity=StreetActivity.Balcony;a.Position=World(shape.balcony,shape.balconyHeight);
                         a.Forward=q*new Vector3(shape.balconyNormal.x,0,shape.balconyNormal.y);
                     }else continue;
+                    if(companion>0)a.Partner=Street.Items[Street.Count-1].Id;
                     if(!PlacePerson(a,gait))continue;
+                    if(companion>0)Street.Items[Street.Count-2].Partner=c.Id;
                     added++;
                     if(seat==0&&a.Activity==StreetActivity.Garden){
                         var family=sim.Family(c.Id);
@@ -169,6 +404,10 @@ namespace Haven
                     detail.Box(leaf-sign*.28f,1.08f,-.202f,.045f,.49f,.057f,C(0xd8b879));
                 }
                 if(shop&&blind<.1f&&(eye-door).sqrMagnitude<52*52){
+                    if(displays>0&&t.parcel.Width>6&&Abs(shape.doorX)<t.parcel.Width*.5f-2.4f){
+                        ShopDisplay(lot,Catalog.Office(t));
+                        displays--;
+                    }
                     // A lit menu or shop-hours plaque stays fixed beside the sliding leaves.
                     int trim=shape.hasCafe?0xa15432:lot%3==0?0x47715e:lot%3==1?0x354f6a:0x805145;
                     detail.Box(1.62f,1.46f,-.107f,.423f,.634f,.065f,C(trim));
@@ -185,6 +424,7 @@ namespace Haven
                 }
             }
             RepairMarkers(target);
+            ParkingGates(minute);
             int lo=0,hi=unloading.Count;
             while(lo<hi){
                 int m=(lo+hi)/2;
@@ -210,18 +450,26 @@ namespace Haven
                 bool bay=Parking.LoadingSpace(access,d.Arrival,door,out var van,out var heading);
                 if(!bay){van=road+q*new Vector3(-1.5f,.1f,2.2f);heading=q*Vector3.right;}
                 var rear=bay?van-heading*3.05f+q*Vector3.forward*.86f:van+q*Vector3.forward*1.21f;
-                if(!sim.Geometry.Dry(rear)||!sim.Geometry.Check(rear,door))continue;
+                if(!sim.Geometry.Dry(rear))continue;
+                ParkingPath carry=null;
+                if(!sim.Geometry.Check(rear,door)){
+                    if(!sim.Geometry.Interchange(courierPoints,rear,door,true)||!sim.Geometry.DryWalk(courierPoints))continue;
+                    carry=new ParkingPath();
+                    foreach(var point in courierPoints)carry.Add(point);
+                    if(carry.Length<=0)continue;
+                }
                 int priorCount=Street.Count;
                 Submit(new StreetActor{Id=-84000000-d.Shop,Key=-84000000-d.Shop,Kind=StreetKind.Driver,Model=6,
                     Position=van,Forward=heading,Tile=d.Shop,Home=-1,Slot=-1,Network=-1,
+                    DoorFraction=SmoothStep(0,1,Min(dt,4-dt)/.092f),
                     FreightFrom=d.Factory,FreightTo=d.Shop,FreightArrival=d.Arrival,FreightCases=d.Cases},0,false,true);
                 if(Street.Count==priorCount)continue;
                 float progress=PingPong(dt*4,1);
                 // Keep the walking cycle proportional to the actual setback.
-                float distance=Vector3.Distance(rear,door);
-                var position=Vector3.Lerp(rear,door,progress);
+                float distance=carry?.Length??Vector3.Distance(rear,door);
+                var position=carry?.Point(progress*distance)??Vector3.Lerp(rear,door,progress);
                 bool loaded=Repeat(dt*4,2)<1;
-                var forward=(loaded?door-rear:rear-door).normalized;
+                var forward=(loaded?1:-1)*(carry?.Direction(progress*distance,.4f)??(door-rear).normalized);
                 var courier=PersonAt(receiver,slot,d.Shop,StreetActivity.Receiving,position,forward);
                 courier.GardenStop=false;
                 courier.Speed=distance/15;

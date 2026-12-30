@@ -544,7 +544,10 @@ namespace Haven
                 var line=lines[i];if(line==null)continue;
                 for(int k=0;k<line.fleet;k++){
                     int key=i*BusNetwork.MaxFleet+k;
-                    busMinutes[key]=buses.AdvanceCoach(i,line,k,busMinutes[key],minute-now,minute);
+                    var oldPose=buses.Lines[i].poses[k];
+                    float before=busMinutes[key];
+                    busMinutes[key]=buses.AdvanceCoach(i,line,k,before,minute-now,minute);
+                    if(oldPose.stop>=0)StopDeparture(i,k,oldPose,minute,before);
                 }
             }
             PublishDispatch(minute);

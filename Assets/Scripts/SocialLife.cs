@@ -8,7 +8,7 @@ namespace Haven
         bool BetweenStops(in Citizen c)=>c.Trip(localTime,out _,out _,out _)||c.OutingTrip(localTime,out _,out _,out _);
         bool LeisureVisit(in Citizen c){
             var o=c.CurrentOuting(localTime);
-            return o.Valid&&!o.Shopping;
+            return o.Valid&&!o.Shopping&&!c.OnDutyTrip(o);
         }
         int lifeProfile,familyProfile;
         readonly SocialTie[] lifeTies=new SocialTie[4];
@@ -16,6 +16,11 @@ namespace Haven
 
         // The shortcut looks up an existing, reachable plan before making a
         // time jump. Failed path searches never consume part of the day.
+        void InspectDuty(int index){
+            if(!sim.TryScheduled(index,out var resident,out int slot)||!resident.Duty.Valid)return;
+            ShowPerson(resident.Home,slot);
+            lifeProfile=resident.Id;familyProfile=0;
+        }
         void FindDayOut()
         {
             int n=sim.Stats.Population;
@@ -51,8 +56,8 @@ namespace Haven
             if(!o.Valid||localTime*60>=o.Return)return false;
             bool back=localTime*60>=o.Start;
             float next=Max(localTime,((back?o.End:o.Depart)+.015f)/60f);
-            if(!traffic.AtTime(c,next,FastRouteRevision,out var actor)||!actor.Outing){
-                Notify("No clear walking route to this stop");return false;
+            if(!traffic.AtTime(c,next,FastRouteRevision,out var actor)||(!actor.Outing&&!c.OnDutyTrip(o))){
+                Notify("No clear route to this stop");return false;
             }
             StopTour();roomRequested=false;fastDays=false;localTime=next;
             Meet(actor);FollowStreet();SetSpeed(1);
@@ -63,28 +68,31 @@ namespace Haven
         void DayPlan(float x,float y,Citizen c,Outing o,bool shop)
         {
             float minute=localTime*60f;
+            bool compact=c.Duty.Valid,duty=c.OnDutyTrip(o);
+            float height=compact?46:65,top=compact?1:7,baseY=compact?22:33,button=compact?4:13;
             bool finished=o.Valid&&minute>=o.Return;
             bool there=o.Valid&&minute>=o.Start&&minute<o.End;
             bool active=o.Valid&&!finished&&minute>=o.Depart;
-            Fill(R(x,y,307,65),active?Solid(0x204848):Soft,10);
-            string label=shop?"Shopping":"Leisure";
-            Txt(R(x+12,y+7,176,23),label+(active?there?"   ·   Visiting":"   ·   Walking":finished?"   ·   Done":""),14,active?Mint:White,true);
+            Fill(R(x,y,307,height),active?Solid(0x204848):Soft,10);
+            bool bike=duty&&c.BikeEscort;
+            string label=duty?(c.SiteDuty?"Site shift":c.CarEscort?(o.Start==c.Pickup.Start?"Pickup":"Drop-off"):bike?"School ride":"School walk"):shop?"Shopping":c.Viewing?"Home viewing":"Leisure";
+            Txt(R(x+12,y+top,182,23),label+(active?there?"   ·   Visiting":c.SchoolDrive(o)?"   ·   Driving":bike?"   ·   Cycling":"   ·   Walking":finished?"   ·   Done":""),14,active?Mint:White,true);
             if(!o.Valid){
-                Txt(R(x+12,y+32,273,21),"No "+(shop?"shopping trip":"park visit")+" scheduled today",13,Muted);
+                Txt(R(x+12,y+baseY,273,21),"No "+(shop?"shopping trip":"park visit")+" scheduled today",13,Muted);
                 return;
             }
-            string address=tiles[o.Lot].kind==Kind.Homes?"Mixed use":shop?"Shop":"Park";
-            Txt(R(x+12,y+33,196,22),ClockText(o.Depart)+" – "+ClockText(o.Return)+"   ·   "+address,12,Muted);
-            if(Action(R(x,y,184,65),"Locate "+address+"   ·   "+o.Walk+" min walk each way")){
+            string address=duty?(c.SiteDuty?"Worksite":"School"):!shop&&c.Viewing?"Home for sale":tiles[o.Lot].kind==Kind.Homes?"Mixed use":shop?"Shop":"Park";
+            Txt(R(x+12,y+baseY,196,22),ClockText(o.Depart)+" – "+ClockText(o.Return)+"   ·   "+address,12,Muted);
+            if(Action(R(x,y,184,height),"Locate "+address+"   ·   "+o.Walk+" min each way")){
                 GoToLot(o.Lot,94);return;
             }
             if(finished){
-                if(Button(R(x+195,y+13,100,39),"Locate"))GoToLot(o.Lot,94);
-            }else if(Button(R(x+195,y+13,100,39),there?"Walk back":active?"Join walk":"Follow",!active||!there)){
+                if(Button(R(x+195,y+button,100,39),"Locate"))GoToLot(o.Lot,94);
+            }else if(Button(R(x+195,y+button,100,39),there?(bike||c.SchoolDrive(o)?"Ride back":"Walk back"):active?(bike||c.SchoolDrive(o)?"Join ride":"Join walk"):"Follow",!active||!there)){
                 JoinOuting(c,o);
             }
-            if(R(x+195,y+13,100,39).Contains(mouseUI)&&!finished)
-                tip=active&&!there?"Join this walk":"Advance to "+ClockText(there?o.End:o.Depart)+" and follow on foot";
+            if(R(x+195,y+button,100,39).Contains(mouseUI)&&!finished)
+                tip=active&&!there?"Join this trip":"Advance to "+ClockText(there?o.End:o.Depart)+(c.SchoolDrive(o)?" and follow by car":bike?" and follow by bicycle":" and follow on foot");
         }
 
         bool SocialPerson(int id,out Citizen person){
@@ -117,7 +125,7 @@ namespace Haven
         }
         void FamilySheet(float x,float y,Citizen c)
         {
-            if(sim.Region!=null&&moveProfile==c.Id){ParisMoveOptions(x,y,c.Id);return;}
+            if(moveProfile==c.Id){ParisMoveOptions(x,y,c.Id);return;}
             var family=sim.Family(c.Id);
             int birthday=360-(wallet.Day-c.BirthDay)%360;
             Fill(R(x,y,307,72),Soft,9);
@@ -127,7 +135,7 @@ namespace Haven
             if(sim.Region!=null&&c.Age>=65)next=Money(880+c.IncomeTier*535)+" pension / month";
             Txt(R(x+12,y+36,280,23),next,13,Mint,true);
 
-            if(sim.Region!=null&&c.Age>=18&&Button(R(x+194,y+34,105,30),"Move home"))ParisMoveMenu(c.Id);
+            if(c.Age>=18&&Button(R(x+194,y+34,105,30),"Move home"))ParisMoveMenu(c.Id);
             int row=0,openId=0;
             void Relative(string title,int id){
                 if(id==0)return;
@@ -150,14 +158,14 @@ namespace Haven
                 Txt(R(x+12,y+92,285,61),"No family ties recorded yet.\nNew marriages and children appear here.",13,Muted);
             }
             if(family.Spouse!=0)
-                Txt(R(x,y+279,307,22),"Married on day "+(family.WeddingDay+1)+(sim.Region?.ShareHome(c.Id,family.Spouse)==true?"   ·   Living together":""),13,Gold,true);
+                Txt(R(x,y+279,307,22),"Married on day "+(family.WeddingDay+1)+(sim.Homes.ShareHome(c.Id,family.Spouse)?"   ·   Living together":""),13,Gold,true);
             if(family.Inherited>0){
                 var rect=R(x,y+300,307,23);
                 Txt(rect,"Inherited   "+Money(family.Inherited),13,Mint,true);
                 if(rect.Contains(mouseUI))tip="Latest estate from "+FamilyName(family.Benefactor);
             }
             var history=wallet.Milestones;
-            Txt(R(x,y+328,307,21),"City records   ·   "+history.Retirements.ToString("N0")+" retirements",13,Muted);
+            if(Button(R(x,y+324,307,27),wallet.civic.tracked==c.Id?"Open family chronicle":wallet.civic.album==null?"Follow dynasty":"Replace tracked dynasty")){sim.TrackLine(c);cityEdits++;Gazette(3);return;}
             void Recent(float left,int id,string label){
                 var box=R(left,y+354,149,45);
                 bool here=SocialPerson(id,out var person)&&id!=c.Id;
@@ -189,7 +197,8 @@ namespace Haven
             y+=61;
             if(showFamily){FamilySheet(x,y,c);return;}
             DayPlan(x,y,c,c.Shopping,true);
-            DayPlan(x,y+72,c,c.LeisureTrip,false);
+            DayPlan(x,y+(c.Duty.Valid?50:72),c,c.LeisureTrip,false);
+            if(c.Duty.Valid)DayPlan(x,y+100,c,c.Pickup.Valid&&localTime*60>=c.Duty.Return?c.Pickup:c.Duty,false);
             y+=151;
             int count=sim.Relations(c.Id,lifeTies);
             Txt(R(x,y,160,22),"Relationships   "+count,15,White,true);

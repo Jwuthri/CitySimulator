@@ -28,6 +28,7 @@ namespace Haven
         readonly Vector2Int[] fixedMetres=new Vector2Int[Names.Length];
         bool MetreSize=>Zoned((Kind)tool)&&!AutoSize&&fixedMetres[tool].x>0;
         bool StreetSizing=>AutoSize||MetreSize;
+        const int FollowLimit=24;
         bool straightSurvey;
         void FixMetres(Vector2Int size){
             fixedMetres[tool]=size;
@@ -117,7 +118,7 @@ namespace Haven
                         var p=CurveParcel.Rectangle(curb+along*s,along,back,w,d,Index(street.x,street.y));
                         string issue=p.SurveyShape()??AllocateParcel(p,book);
                         if(issue==null){site=p;break;}
-                        if(!locked&&!one&&d==depth&&w==width&&end-s-w<12){
+                        if(!locked&&!one&&d==depth&&w==width){
                             site=EndWedge(plan,curb+along*s,along,back,w,d,Index(street.x,street.y));
                             if(site!=null)break;
                         }
@@ -143,6 +144,7 @@ namespace Haven
                 if(one)break;
                 Gap(s);previous=w;s+=w;lastEnd=s;
             }
+            if(!one&&lastEnd<end&&frontParcels.Count>=limit)frontageStop=$"{limit} lots · Continue at gold edge";
             Gap(end);
         }
 
@@ -192,7 +194,9 @@ namespace Haven
                     start=Clamp(offset,-8,8);
                     end=Min(end,Dot(to-road*Size,along));
                 }
-                Strip(plan,road,along,back,start,end,FollowRoad?8:128,96);
+                Strip(plan,road,along,back,start,end,FollowRoad?FollowLimit:128,96);
+                if(FollowRoad&&frontageStop==null&&frontCursor.HasValue&&Dot(to-road*Size,along)>end)
+                    frontageStop="End of usable street · Check land and links";
             }
             FinishStrip(plan);
         }

@@ -18,13 +18,14 @@ namespace Haven
         // Keep the neighborhood input before the ledger computes the building
         // average. These derived values are regenerated when a city is loaded.
         public byte LocalMood;
+        internal bool CanCycleToWork; // Derived with the route and refreshed on a new itinerary.
         public sbyte Outlook;
         public int BaseMood => (LocalMood*6+Health*2+Leisure*2)/10;
         public int TravelPenalty => Commute>20?(Commute-20)/3:0;
         internal bool HasJob => Work>=0 || RegionalJob!=0;
         internal bool SeekingWork => Age>=18 && Age<65 && !HasJob;
         public int OpportunityPenalty => SeekingWork?16:Age>=6&&Age<18&&School<0?11:0;
-        public int MoodScore => Unity.Mathematics.math.clamp(BaseMood-OpportunityPenalty-TravelPenalty+Outlook+SocialMood,0,100);
+        public int MoodScore => Unity.Mathematics.math.clamp(BaseMood-OpportunityPenalty-TravelPenalty+Outlook+SocialMood+ShowBonus,0,100);
         internal int Booking, OutMinutes, HomeMinutes;
         public int Outbound => OutMinutes>0 ? OutMinutes : Commute;
         public int ReturnTime => HomeMinutes>0 ? HomeMinutes : Commute;
@@ -81,9 +82,12 @@ namespace Haven
         public string Income => IncomeTier == 1 ? "Low" : IncomeTier == 3 ? "High" : "Middle";
         public string Name => Names.FullName(ParisName>0?ParisName:Id>=CitySim.GuestBase?Id%9000+1:Id);
         public string Stage => Age < 18 ? "Child" : Age < 65 ? "Adult" : "Senior";
+        // Scooters share the cycle network, travel time and mode totals.
+        internal bool Scooter=>Travel==TravelMode.Bicycle&&Age>=18&&Age<55&&Companion==0&&
+            Unity.Mathematics.math.hash(new Unity.Mathematics.uint2((uint)Id,4903u))%7==0;
         public string Mode => Travel == TravelMode.Car ? "Car" : Travel == TravelMode.Bus ? "Bus" :
             Travel == TravelMode.Metro ? "Metro" : Travel == TravelMode.Train ? "Train" :
-            Travel == TravelMode.Bicycle ? "Bicycle" : Travel == TravelMode.Taxi ? "Taxi" : Travel == TravelMode.Walk ? "Walk" : "Home";
+            Travel == TravelMode.Bicycle ? (Scooter?"E-scooter":"Bicycle") : Travel == TravelMode.Taxi ? "Taxi" : Travel == TravelMode.Walk ? "Walk" : "Home";
         public string Occupation
         {
             get
@@ -92,8 +96,8 @@ namespace Haven
                 if (Age < 18) return School >= 0 ? "Student" : "Needs a school";
                 if (Age >= 65) return "Retired";
                 if (RegionalJob!=0) return "Regional commuter";
-                if (Work < 0) return "Seeking work";
-                int type = (int)((uint)Id * 397u % 6);
+                if (Work < 0) return Career.LayoffDay>0?"Laid off · seeking work":"Seeking work";
+                int type = JobVariant;
                 if (Employer == Kind.Clinic) return Specialty==Department.General?"Clinician":Specialty.ToString();
                 if (Employer == Kind.School) return "Teacher";
                 if (Employer == Kind.Park) return "Groundskeeper";
@@ -167,13 +171,15 @@ namespace Haven
             int minute = Minute(hour);
             if(match.Active(minute))return minute<match.leave?match.lot:Home;
             var outing=OutingAt(minute);
-            if(outing.Valid)return minute<outing.End?outing.Lot:Home;
-            return Daytime >= 0 && minute >= StartMinute - Outbound && minute < EndMinute ? Daytime : Home;
+            if(outing.Valid)return minute<outing.End?outing.Lot:DepartureLot(outing);
+            return Daytime >= 0 && minute >= StartMinute - Outbound && minute < EndMinute ? Daytime : Overnight;
         }
 
         public string Activity(float hour)
         {
             int minute = Minute(hour);
+            if(lodging>0&&RegionalJob==0&&Destination(hour)==Overnight&&!Trip(hour,out _,out _,out _)&&!OutingTrip(hour,out _,out _,out _))
+                return minute<evacuatingUntil?"Evacuating after a fire":"In temporary housing";
             if(RegionalJob!=0)return (minute<StartMinute?minute+1440:minute)<EndMinute?"Regional commute and work":"At home";
             if (ClinicAddress>0 && minute>=Visit.Call && minute<EndMinute)
                 return Visit.Status(minute);
@@ -183,16 +189,31 @@ namespace Haven
                 return action+(minute<match.arrive?" to "+match.Venue:" home");
             }
             if (RecoveryDay && ClinicLot<0) return "Recovery day";
+            if(Listening(minute))return minute==ListenEnd-1?"Applauding the performer":"Listening to a street performer";
             var outing=OutingAt(minute);
             if(outing.Valid){
-                if(minute<outing.Start)return outing.Shopping?"Walking to shops":"Walking to park";
-                if(minute<outing.End)return outing.Shopping?"Shopping":"Relaxing at park";
+                if(OnDutyTrip(outing)){
+                    if(SiteDuty)return minute<outing.Start?"Walking to construction site":minute<outing.End?"Working on site":"Returning to employer";
+                    if(CarEscort){
+                        bool pickup=outing.Start==Pickup.Start;
+                        return minute<outing.Start?(pickup?"Driving to school for pickup":"Driving child to school"):
+                            minute<outing.End?(pickup?"School pickup":"School drop-off"):(pickup?"Driving child home":"Returning from school");
+                    }
+                    if(BikeEscort)return minute<outing.Start?"Cycling to school together":minute<outing.End?"School drop-off":"Cycling home from school";
+                    return minute<outing.Start?"Walking child to school":minute<outing.End?"School drop-off":"Walking home from school";
+                }
+                if(ParkPartner!=0&&!outing.Shopping&&outing.Start==LeisureTrip.Start)
+                    return minute<outing.Start?"Walking to the park with family":minute<outing.End?"At the park with family":"Walking home with family";
+                if(minute<outing.Start)return outing.Shopping?"Walking to shops":Viewing?"Walking to a home viewing":"Walking to park";
+                if(minute<outing.End)return outing.Shopping?"Shopping":Viewing?"Viewing a home":"Relaxing at park";
                 return outing.Shopping?"Taking shopping home":"Walking home";
             }
             if (Work == Home && minute >= StartMinute - Outbound && minute < EndMinute + ReturnTime)
                 return minute < StartMinute ? "Walking downstairs" : minute < EndMinute ? "Working downstairs" : "Walking upstairs";
-            if (Trip(hour, out _, out int to, out _))
+            if (Trip(hour, out _, out int to, out _)){
+                if(RidingToSchool)return to==Home?"Riding home with family":"Riding to school with family";
                 return to == Home ? "Heading home" : Work >= 0 ? "Going to work" : School >= 0 ? "Going to school" : ClinicAddress > 0 ? "Going to the clinic" : "Going to the park";
+            }
             if (Destination(hour) != Home)
                 return Work >= 0 ? "At work" : School >= 0 ? "In class" : "At the park";
             if (minute < 330 + Id % 60 || minute >= 1300 + Id % 75) return "Sleeping";

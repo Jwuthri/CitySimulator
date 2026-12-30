@@ -14,9 +14,11 @@ SubShader {
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
         struct v2f { float4 pos:SV_POSITION; float3 wp:TEXCOORD0; float4 screen:TEXCOORD1; SHADOW_COORDS(2) };
+        float _Cinema;
         float4x4 _MirrorVP;
         v2f vert(appdata_base v){
             v2f o;
+            v.vertex.y+=_LiveConditions.z;
             o.pos=UnityObjectToClipPos(v.vertex);
             o.wp=mul(unity_ObjectToWorld,v.vertex).xyz;
             float4 q=mul(_MirrorVP,float4(o.wp,1));
@@ -113,6 +115,14 @@ SubShader {
             float3 light=_Horizon;
             UNITY_BRANCH if(_Reflect>0){
                 float3 reflectColor=tex2D(_Mirror,i.screen.xy/max(i.screen.w,.001)+ripple*float2(.002,.005)).rgb;
+                UNITY_BRANCH if(_Cinema>.5){
+                    float2 uv=i.screen.xy/max(i.screen.w,.001)+ripple*float2(.002,.005);
+                    float2 spread=float2(.0007,.0026)*(1.2-.7*fresnel);
+                    reflectColor=.5*reflectColor+.25*(tex2D(_Mirror,uv+spread).rgb+tex2D(_Mirror,uv-spread).rgb);
+                    float3 n=normalize(float3(ripple.x*.066,1,ripple.y*.062));
+                    float highlight=pow(saturate(dot(reflect(-view,n),_WorldSpaceLightPos0.xyz)),164.);
+                    reflectColor+=highlight*shadow*(1-_Night)*float3(.84,.74,.55);
+                }
                 light=lerp(light,reflectColor,_Reflect);
             }
             col=lerp(col,light,.21+.43*fresnel);

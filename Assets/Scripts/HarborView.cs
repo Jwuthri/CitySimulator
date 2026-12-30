@@ -12,7 +12,7 @@ namespace Haven
     // All permanent street furniture, buildings and landscapes are combined by district.
     public sealed partial class HarborView : IDisposable
     {
-        const int Block=8, Across=N/Block, Chunks=Across*Across;
+        const int Block=4, Across=N/Block, Chunks=Across*Across;
         readonly GameObject root=new GameObject("Bay");
         public readonly Material material=new Material(Resources.Load<Shader>("District")) { enableInstancing=true };
         readonly Material water=new Material(Resources.Load<Shader>("Tidal"));
@@ -55,7 +55,7 @@ namespace Haven
             if(!urbanSurfaces)return material;
             if(!pilotOnly)return low ? material : urbanSurfaces;
             int x=i%Across,z=i/Across;
-            return x>=12 && x<=13 && z>=9 && z<=10 ? urbanSurfaces : material;
+            return x*Block/8>=12 && x*Block/8<=13 && z*Block/8>=9 && z*Block/8<=10 ? urbanSurfaces : material;
         }
 
         public HarborView(Tile[] tiles, Camera camera,bool textured=true,bool detailedSurfaces=true,bool pilotOnly=false)
@@ -65,6 +65,7 @@ namespace Haven
             if(detailedSurfaces){
                 urbanSurfaces=new Material(material);
                 urbanSurfaces.EnableKeyword("URBAN_SURFACES");
+                urbanSurfaces.SetTexture("_LawnMap",Resources.Load<Texture2D>("GardenGrass"));
                 urbanSurfaces.SetTexture("_Asphalt",Resources.Load<Texture2D>("Eastbank/asphalt_02"));
                 urbanSurfaces.SetTexture("_Aggregate",Resources.Load<Texture2D>("Eastbank/asphalt_04"));
                 urbanSurfaces.SetTexture("_Pavers",Resources.Load<Texture2D>("Eastbank/concrete_pavement_02"));
@@ -78,8 +79,8 @@ namespace Haven
             sun=Node("Sun").AddComponent<Light>();
             sun.type=LightType.Directional;
             sun.shadowStrength=.91f;
-            sun.shadowBias=.135f;
-            sun.shadowNormalBias=.26f;
+            sun.shadowBias=.108f;
+            sun.shadowNormalBias=.20f;
             sun.shadows=LightShadows.Soft;
             sun.shadowCustomResolution=4096;
             sun.renderMode=LightRenderMode.ForcePixel;
@@ -226,7 +227,14 @@ namespace Haven
                 first=(byte)((shift.Crew.Night>0?1:0)|(shift.Crew.Day>0?2:0)|(shift.Crew.Evening>0?4:0));
                 last=0;
             }
-            return new Color32(first,last,0,(byte)(1+32*use+lit));
+            // Building-only blue codes 1–40 give the last occupied floor.
+            // Road lamps use 48, 105 and 255. Keep opening hours intact.
+            int cutoff=0;
+            if(t.condition.closed>0&&!Viability.Protected(t)){
+                int full=Max(1,Catalog.PhysicalCapacity(t));
+                cutoff=Clamp(RoundToInt(Architecture.Storeys(t)*(1f-t.condition.closed/(float)full)),1,40);
+            }
+            return new Color32(first,last,(byte)cutoff,(byte)(1+32*use+lit));
         }
 
         internal int FootprintRevision { get; private set; }
@@ -296,12 +304,13 @@ namespace Haven
                     sig^=t.wings.Key ^ t.decks*37651 ^ t.style.Key*71237;
                 }
                 if(t.curveTo>0)unchecked{sig^=t.curveA*73856093^t.curveC*19349663^t.curveB*83492791^int.MinValue;}
+                if(t.slip!=0)sig^=t.slip*853741;
                 if(t.roundabout)sig^=0x18ef1974;
                 sig^=t.walkEdges*7919;
                 if(t.kind==Kind.Empty)sig^=(int)t.groundPlants;
                 sig^=unchecked(t.garden*13579);
                 if(Catalog.Independent(t))sig^=0x1F13175;
-                if(!t.mapped&&Grid.Zoned(t.kind))sig^=Min(5,t.distress/15)*27691;
+                if(!t.mapped&&Grid.Zoned(t.kind))sig^=Geo.Patina(t)*792491^(t.condition.closed>0?32177:0)^Min(5,t.distress/15)*27691^(t.condition.daysLeft>0||HomeWorks.Contains(i)?0x136852:0);
                 if(Catalog.Landfill(t))sig^=(t.refuse*5/Catalog.Storage(t))*71513;
                 if(code==cached[i]&&sig==signatures[i])continue;
                 pending=true;signatures[i]=sig;
@@ -407,7 +416,7 @@ namespace Haven
                         if(o.y+leave*d.y>Max(heights[lot],4)+.4f||!probedParcels.Add(lot))continue;
                         probe.Clear();probe.low=coarse[BlockId(lot)];
                         probe.origin=site.fit.Center;probe.yaw=site.fit.yaw;
-                        Architecture.Draw(probe,map[lot],StyleSeed(lot%N,lot/N),map);
+                        Architecture.Draw(probe,Dressed(map[lot],lot),StyleSeed(lot%N,lot/N),map);
                         if(!probe.Nearest(ray,ref limit))continue;
                         lastSurfaceHit=default;actor=default;ground=lot;stop=Min(stop,limit);
                     }
@@ -480,14 +489,14 @@ namespace Haven
         }
         Tile VisibleDecks(int id,Tile t){
             if(id==cutGarage && t.kind==Kind.Parking)t.decks=(byte)Min(t.decks,cutDeck+1);
-            return t;
+            return Dressed(t,id);
         }
 
         readonly List<PlantBatch.Placement>[] plantingPlans=
             new List<PlantBatch.Placement>[Chunks];
         // Limit extra meshes for repeatedly visited blocks. Each slot owns
         // at most one alternate and the vegetation belonging to that mesh.
-        readonly int[] cacheRing=new int[96],cacheSlot=new int[Chunks];
+        readonly int[] cacheRing=new int[6144/(Block*Block)],cacheSlot=new int[Chunks];
         int nextCacheSlot,alternateTotal;
         readonly int alternateLimit=RegionView.CacheLimit();
         readonly int[] alternateBytes=new int[Chunks];
@@ -537,8 +546,13 @@ namespace Haven
         }
         void DrawStreet(Geo g,int x,int z,int index){
             int start=g.Count;
+            var pack=PackAt(index);
+            if(pack?.Streets!=true||!LocalStyle.Street(map[index]))pack=null;
+            g.streetDress=pack;
             Streets.Draw(g,map,x,z);
+            g.streetDress=null;
             g.MarkRoad(start,index);
+            g.RoadFinish(start,pack);
         }
         bool FinishBlock(double deadline){
             int i=staging,x0=i%Across*Block,z0=i/Across*Block;
@@ -550,7 +564,7 @@ namespace Haven
             while(nextCell<Block*Block){
                 // Prioritize immediate edits and initial population. Limit the
                 // cost of a detail transition even within a single dense block.
-                if(timed && (nextCell&3)==0 && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
+                if(timed && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
                 int cell=nextCell++,x=x0+cell%Block,z=z0+cell/Block;
                 stagedHeights[cell]=-1;blockOutlets[cell]=null;
                 int index=Index(x,z);
@@ -583,6 +597,7 @@ namespace Haven
                     int start=g.Count;g.exteriorTop=0;
                     var model=VisibleDecks(index,t);
                     if(index==paintedLot)model.style=previewStyle;
+                    if(HomeWorks.Contains(index)&&!model.mapped)model.condition.daysLeft=1; // Scaffold.
                     g.outlet=null;Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
                     g.MarkParcel(start,index);
                     stagedHeights[cell]=Max(g.exteriorTop,g.TopSince(start));
@@ -657,14 +672,14 @@ namespace Haven
         }
 
         bool NeedsCoarse(int i,Vector3 eye,out float distance){
-            distance=(eye-Pos(i%Across*Block+4,i/Across*Block+4)).sqrMagnitude;
-            float cutoff=(coarse[i]?495:DetailRadius)*(quality?1:.74f);
+            distance=(eye-Pos(i%Across*Block+Block/2,i/Across*Block+Block/2)).sqrMagnitude;
+            float cutoff=(coarse[i]?495:DetailRadius)*(quality?1:.74f)*SceneDetail.Facades;
             return distance>cutoff*cutoff;
         }
 
         public void Rebuild(bool initial=false)
         {
-            int budget=initial?Chunks:3;
+            int budget=initial?Chunks:192/(Block*Block);
             Vector3 eye=cam.transform.position;
             // During a pan keep existing off-screen meshes usable. Finish
             // their detail transitions once movement stops. Edits never wait.
@@ -686,10 +701,10 @@ namespace Haven
             int left=0,right=Across-1,first=0,last=Across-1;
             if(!initial&&dirtyBlocks==0&&(!pending||travelling)){
                 const int span=Block*Size;
-                left=Max(0,FloorToInt((Min(previousEye.x,eye.x)-DetailRadius)/span));
-                right=Min(right,FloorToInt((Max(previousEye.x,eye.x)+DetailRadius)/span));
-                first=Max(0,FloorToInt((Min(previousEye.z,eye.z)-DetailRadius)/span));
-                last=Min(last,FloorToInt((Max(previousEye.z,eye.z)+DetailRadius)/span));
+                left=Max(0,FloorToInt((Min(previousEye.x,eye.x)-DetailRadius*SceneDetail.Facades)/span));
+                right=Min(right,FloorToInt((Max(previousEye.x,eye.x)+DetailRadius*SceneDetail.Facades)/span));
+                first=Max(0,FloorToInt((Min(previousEye.z,eye.z)-DetailRadius*SceneDetail.Facades)/span));
+                last=Min(last,FloorToInt((Max(previousEye.z,eye.z)+DetailRadius*SceneDetail.Facades)/span));
             }
             // A city block can contain dozens of furnished high-rises.
             // Spread costly remeshing across frames while moving the camera.
@@ -718,7 +733,7 @@ namespace Haven
                 bool change=plants!=null && lod!=levels[i];
                 if(!dirty[i] && low==coarse[i] && !change)continue;
                 if(travelling&&!dirty[i]&&blocks[i]&&
-                    !GeometryUtility.TestPlanesAABB(motionPlanes,new Bounds(Pos(x0+4,z0+4)+Vector3.up*48,new Vector3(184,176,184)))){
+                    !GeometryUtility.TestPlanesAABB(motionPlanes,new Bounds(Pos(x0+Block/2,z0+Block/2)+Vector3.up*48,new Vector3(Block*Size+56,176,Block*Size+56)))){
                     deferred=true;continue;
                 }
                 if(!dirty[i]&&!low&&!coarse[i]&&change&&plantingPlans[i]!=null){
@@ -906,7 +921,7 @@ namespace Haven
             if(coastal)altitude=Lerp(12,region!=null?39:36,elevation);
             float bearing=region!=null ? (Bay.World==9 ? -12:78):42;
             sun.transform.rotation=Quaternion.Euler(altitude,bearing+74*Sin(phaseOfDay),0);
-            Color daylight=Color.Lerp(new Color(1.15f,.555f,.265f),new Color(.866f,.749f,.586f),elevation);
+            Color daylight=Color.Lerp(new Color(1.15f,.555f,.265f),new Color(1.01f,.888f,.741f),elevation);
             daylight=Color.Lerp(daylight,new Color(.52f,.59f,.67f),overcast*.76f);
             Shader.SetGlobalVector("_Daylight",daylight);
             Shader.SetGlobalFloat("_CoastalLight",coastal?1:0);
@@ -937,7 +952,8 @@ namespace Haven
             // At the mapped starting views, even the ground under the landmark
             // can be farther away than a kilometre. Keep its cast shadow.
             float limit=region!=null ? (quality?2950:1500) : (quality?1020:480);
-            QualitySettings.shadowDistance=distance>limit*1.28f?1:Clamp(distance*1.92f,125,limit);
+            limit*=SceneDetail.Shadows;
+            QualitySettings.shadowDistance=distance>limit*1.28f?1:Clamp(distance*1.92f*SceneDetail.Shadows,125*SceneDetail.Shadows,limit);
             // Use a smaller shadow atlas only in motion above street level.
             // Keep the capture stable through wheel events and restore on settle.
             // Hysteresis avoids reallocating both shadow maps repeatedly
@@ -955,7 +971,7 @@ namespace Haven
             if(!inCabin)RunEquipment(seconds);
             for(int i=0;i<turbines.Count;i++)
                 Graphics.DrawMesh(blades,turbines[i]*spin,material,0,cam);
-            float reflection=quality&&!inCabin?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
+            float reflection=SceneDetail.Reflections(quality)&&!inCabin?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
             if(skipProfileMirror||reflection>0&&!WaterInView())reflection=0;
             water.SetFloat("_Reflect",reflection);
             if(reflection<=0){lastMirror=-1;return;}

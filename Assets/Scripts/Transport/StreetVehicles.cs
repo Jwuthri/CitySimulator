@@ -12,6 +12,22 @@ namespace Haven
         };
         public static string Name(int model) => (uint)model<Labels.Length ? Labels[model] : "Vehicle";
 
+        // Stable per-owner rolls keep driving, searching and parked cars alike.
+        // Compact, wagon and crossover make up the everyday fleet. Sports
+        // and luxury cars are uncommon even in the highest income tier.
+        internal static int PrivateModel(int owner,int incomeTier=0){
+            uint roll=Hash((uint)owner+839u)%1000;
+            if(incomeTier==1)return roll<650?0:roll<902?2:roll<997?3:roll<999?5:1;
+            if(incomeTier==3)return roll<226?0:roll<522?2:roll<890?3:roll<970?5:1;
+            return roll<450?0:roll<750?2:roll<974?3:roll<994?5:1;
+        }
+
+        // Background traffic also includes working vehicles and passing cabs.
+        internal static int PassingModel(int id){
+            uint role=Hash((uint)id+21751u)%100;
+            return role<3?6:role<10?7:role<12?4:PrivateModel(id);
+        }
+
         readonly struct Silhouette
         {
             public readonly float width,length,belt,roof,radius,axle,rear,front,backTop,frontTop;
@@ -52,10 +68,7 @@ namespace Haven
         public static void Parked(Geo g,Vector3 center,int direction,Color32 paint)
         {
             if(g.streetLibrary!=null){
-                // Include the electric saloon without parking taxis or freight
-                // vehicles in residential driveways.
-                int type=(paint.r+paint.b)%5;
-                if(type==4)type=5;
+                int type=PrivateModel(RoundToInt(g.origin.x*10)*73856093 ^ RoundToInt(g.origin.z*10)*19349663 ^ direction);
                 g.PlaceStreetModel(type,center,direction<0?180:0);
                 return;
             }

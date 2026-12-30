@@ -120,11 +120,11 @@ def convert(pair):
     with dst.open('wb') as f:
         for (u,v),buf in cells.items():f.write(struct.pack('<iiI',u,v,len(buf)));f.write(buf)
 
-def build():
+def build(background=False):
     from concurrent.futures import ProcessPoolExecutor
     from collections import defaultdict
     files=cells()
-    with ProcessPoolExecutor(6) as pool:
+    with (ThreadPoolExecutor(3) if background else ProcessPoolExecutor(6)) as pool:
         for k,_ in enumerate(pool.map(convert,files)):
             if k%100==0:print('compiled',k,flush=True)
     blocks=defaultdict(bytearray)

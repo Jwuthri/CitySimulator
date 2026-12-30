@@ -12,7 +12,6 @@ namespace Haven
         {
             public MeshFilter person,detail;
             public MeshRenderer actor;
-            public bool talking;
             public Vector2 screen;
             public bool drawn;
         }
@@ -82,13 +81,6 @@ namespace Haven
             }
             streetModels=models;roster=occupants;rosterSize=count;
             revision=version;highlightId=highlight;
-        }
-
-        Mesh IndoorModel(int style,float cycle,bool walking)
-        {
-            int index=walking?TransitModels.PersonDetail+style*TransitModels.WalkFrames+
-                ((int)(Repeat(cycle,1)*TransitModels.WalkFrames)%TransitModels.WalkFrames):TransitModels.Standing+style;
-            return streetModels[index];
         }
 
         void PrepareNeighbors()
@@ -163,11 +155,14 @@ namespace Haven
                 float swayPhase=(seed%883)*.139f;
                 float cycle=n.Stride/(1.29f*StreetPeople.StrideScale(style))+swayPhase;
                 bool talkingNow=n.Partner>0&&!n.Moving;
-                var mesh=talkingNow?ConversationModel(style):IndoorModel(style,cycle,n.Moving);
-                float nod=AnimateTalk(ref slot,n,style,seed,swayPhase);
+                bool near=id==highlightId||VisibleNeighbors<6;
+                float nod=AnimateTalk(n,swayPhase);
                 if(talkingNow&&n.Speaking)
                     AddBubble(view,(id==highlightId?1.18f:.91f)*height*vertical+.058f,half,speechWidth,indoorClock*6.5f+swayPhase);
-                if(slot.person.sharedMesh!=mesh)slot.person.sharedMesh=mesh;
+                var pose=talkingNow?new Vector4(.061f*Sin(indoorClock+swayPhase),
+                    n.Speaking?-.31f-.71f*Clamp01(n.Gesture):.07f,nod,-3):
+                    StreetModels.Stride(n.Moving?(int)(Repeat(cycle,1)*48):-1);
+                ResidentModel(slot.actor,slot.person,style,id,pose,near);
                 int variant=(int)((seed>>8)%8);
                 if(style==6)variant=(seed&128)==0?1:6;
                 if(accessories[variant]==null)accessories[variant]=PersonalItems(variant);

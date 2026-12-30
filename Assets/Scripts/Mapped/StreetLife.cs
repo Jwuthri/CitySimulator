@@ -250,7 +250,9 @@ namespace Haven
             if(high-low<1.6f) return;
             int world=GeometryRegion?.world??5;
             bool formal=high-low<24 || (world==5 && area<9400) || (n<=8 && area<1500);
-            float spacing=Max(formal?9.6f:11.5f,Sqrt(area/940));
+            // Smaller groves along park edges. Keep the formal central lawn
+            // and cap the area cost on the largest parks.
+            float spacing=Max(formal?8.6f:9.65f,Sqrt(area/1090));
             int rows=Clamp(RoundToInt((high-low)/spacing),1,180);
             float pitch=(high-low)/rows;
             var site=lod!=Far ? Planting.Nearby(f) : null;
@@ -302,7 +304,18 @@ namespace Haven
                         float h=formal ? 10.2f+(r>>8)%20*.093f : 7.5f+(r>>8)%67*.103f;
                         h=Min(h,Min(gap,pitch)*.77f+4.1f);
                         int detail=lod==Close && area>46000 && (r&1)==0 ? Mid:lod;
-                        Tree(g,b,h,r,detail);
+                        if(GeometryRegion?.atlas==null)Tree(g,b,h,r,detail);
+                        if(detail==Close&&g.plants!=null&&gap>5&&pitch>4&&site.Covers(b)&&(r&3)!=0){
+                            // Layer low plants near the trunk inside this row's
+                            // available interval, away from path and wall edges.
+                            for(int s=-1;s<=1;s+=2){
+                                var foot=b+along*(s*1.24f);
+                                if(!site.Free(foot)||!site.Free(foot+along*(s*.55f)))continue;
+                                uint key=Hash(r+(uint)(s+13));
+                                g.plants.Shrub(g,foot+Vector3.up*.41f,new Vector3(.63f,.45f,.54f),key);
+                                if((key&3)==0)Tuft(g,foot-along*(s*.47f),.48f,key,true);
+                            }
+                        }
                         if(detail!=Far && gap>8.5f && (r>>6)%5<2)
                         {
                             var center=b+along*(gap*.31f);
@@ -342,6 +355,17 @@ namespace Haven
                 p.y-=.046f;
                 g.Box(p+Vector3.up*.025f,new Vector3(1.49f,.073f,1.12f),C(0x646960),yaw);
                 g.Box(p+Vector3.up*.065f,new Vector3(1.27f,.038f,.91f),C(0x6e5742),yaw);
+                PitDetail(g,p+Vector3.up*.095f,dir,seed);
+                if((seed&3)==0){
+                    for(int k=-2;k<=2;k++){
+                        if(k==0)continue;
+                        g.Box(p+dir*(.226f*k)+Vector3.up*.096f,new Vector3(.059f,.035f,.96f),Iron,yaw);
+                    }
+                }else if(g.plants!=null){
+                    for(int side=-1;side<=1;side+=2)
+                        g.plants.Shrub(g,p+dir*(.41f*side)+Vector3.up*.26f,
+                            new Vector3(.259f,.21f,.264f),Hash(seed+(uint)(side+3)));
+                }
             }
             Tree(g,p,h,seed,lod,true);
         }
@@ -535,8 +559,11 @@ namespace Haven
                             var at=curb+normal*offset;
                             var other=curb-normal*offset;
                             bool first=site.Free(at);
-                            if(first) StreetTree(g,at,dir,height,r,lod);
-                            if((boulevard || !first) && site.Free(other))
+                            if(first && GeometryRegion?.atlas==null) StreetTree(g,at,dir,height,r,lod);
+                            // The walking graph uses FirstTree and TreeSpacing
+                            // for gaps. Fill the opposite side at existing marks.
+                            bool paired=width>=5.5f && (r>>14)%5<3 && site.Covers(other);
+                            if(GeometryRegion?.atlas==null && (boulevard || !first || paired) && site.Free(other))
                                 StreetTree(g,other,dir,height*.954f,Hash(r+2),lod);
                             if(width>5 && length-dist>6 && (r>>9)%4==0)
                             {
@@ -553,9 +580,13 @@ namespace Haven
                                 var bed=curb+normal*(half+1.17f)+dir*Min(6.7f,spacing*.5f);
                                 if(site.Covers(bed) && site.Free(bed) && site.Free(bed-dir) && site.Free(bed+dir)){
                                     float yaw=Atan2(-dir.z,dir.x)*Rad2Deg;
-                                    g.Box(bed+Vector3.up*.19f,new Vector3(2.26f,.46f,.89f),Iron,yaw);
-                                    g.Box(bed+Vector3.up*.42f,new Vector3(2.32f,.068f,.96f),Slate,yaw);
-                                    g.plants?.Row(bed+Vector3.up*.45f,dir*2.17f,.62f,.83f,r);
+                                    bool utility=(r>>16)%5==0;
+                                    if(utility)ServiceBox(g,bed-dir*.72f-Vector3.up*.027f,dir,r);
+                                    var center=utility?bed+dir*.45f:bed;
+                                    float span=utility?1.36f:2.26f;
+                                    g.Box(center+Vector3.up*.19f,new Vector3(span,.46f,.89f),Iron,yaw);
+                                    g.Box(center+Vector3.up*.42f,new Vector3(span+.06f,.068f,.96f),Slate,yaw);
+                                    g.plants?.Row(center+Vector3.up*.45f,dir*(span-.09f),.62f,.83f,r);
                                 }
                             }
                             var pole=curb-normal*(half+.86f)+dir*2.36f;

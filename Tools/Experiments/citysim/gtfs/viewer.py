@@ -210,6 +210,35 @@ def serve(network, port=8765, launch=False):
                 if url.path == "/":
                     body = Path(__file__).with_name("explorer.html").read_bytes()
                     mimetype = "text/html; charset=utf-8"
+                elif url.path == "/evidence":
+                    from ..evidence.report import page
+
+                    body = page().encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/full-day":
+                    from ..full_day.report import page
+                    from ..full_day.study import REFERENCE
+
+                    trial = root / "full_day" / "trial"
+                    body = page(trial if (trial / "forecast.sha256").exists() else REFERENCE).encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/journeys":
+                    from ..journeys.report import page
+                    from ..journeys.study import REFERENCE
+
+                    folder = root / "journeys" / "study"
+                    body = page(folder if (folder / "forecast.sha256").exists() else REFERENCE).encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/shifts":
+                    from ..shifts.report import dashboard
+
+                    body = dashboard(root / "shifts" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
+                elif url.path == "/years":
+                    from ..years.report import dashboard
+
+                    body = dashboard(root / "years" / "study").encode()
+                    mimetype = "text/html; charset=utf-8"
                 elif url.path == "/worklife":
                     from ..worklife.report import dashboard
 

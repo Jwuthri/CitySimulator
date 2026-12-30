@@ -9,6 +9,13 @@ namespace Haven
         internal static readonly string[] Names={"Deceiver","DiSavoia_Coupe","Martian","Optimium","Southpole","Techno","Uranus",
             "Gorilla","Ambulance","Police","GarbageTruck","Schoolbus","Akio"};
         static readonly float[] lengths={3.91f,4.4f,4.47f,4.41f,4.39f,4.42f,3.87f,5.4f,5.36f,4.5f,5.4f,8.4f,8.4f};
+        // Leave two in eight cars in factory paint. Identity survives parking,
+        // zoom and reload. The high bits share an instance channel with brake.
+        internal static int Paint(int id,int fleet){
+            if(!Bay.AzureStreets||(uint)fleet>=7)return 0;
+            int shade=(int)(Geo.Hash((uint)id+65981u)%8);
+            return shade==7?0:shade;
+        }
         internal static float Length(int id)=>lengths[id];
         internal static readonly float[] tireRadius=new float[Count],contactGap=new float[Count];
         internal static Vector4 WheelState(int id,float meters,bool braking,float steering){
@@ -23,10 +30,18 @@ namespace Haven
             if(a.Response==ResponseKind.Fire)return -1;
             if(a.Response==ResponseKind.Police)return 9;
             if(a.Ambulance)return 8;
-            uint k=Geo.Hash((uint)a.Id+27619u);
+            uint k=Geo.Hash((uint)a.CarOwner+27619u);
             if(a.Freight)return (k&1)==0?7:-1;
-            if((k&1)==0||a.Model==1||a.Model==4||a.Model==5||a.Model>=6)return -1;
-            return a.Model==0?((k&2)==0?0:6):1+(int)((k>>3)%5);
+            // Alternate meshes must stay in the chosen class. In particular
+            // the exotic coupe should never replace a wagon or family SUV.
+            return a.Model switch {
+                0 when (k&1)!=0 => (k&2)==0?0:6,
+                1 when k%8==0 => 1,
+                2 when (k&1)!=0 => 3,
+                3 when (k&1)!=0 => k%16==1?2:5,
+                5 when (k&1)!=0 => 4,
+                _ => -1
+            };
         }
 
         // The bus and refuse truck have tyres welded into the body export.
@@ -114,7 +129,8 @@ namespace Haven
             var mesh=geo.Bake();
             mesh.SetUVs(1,tags);
             mesh.name=Names[id]+(low?" distant":" street");
-            mesh.RecalculateTangents();
+            if(id<=7&&!low)CarDoors.Bake(mesh,id,true);
+            else mesh.RecalculateTangents();
             mesh.UploadMeshData(true);
             return mesh;
         }

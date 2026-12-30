@@ -60,7 +60,7 @@ namespace Haven
             if(plan.Count<2||plan.Count>MaxStops)return "Choose between 2 and 24 stops";
             for(int i=0;i<plan.Count;i++){
                 int stop=plan[i];
-                if(!ValidRoad(stop)||tiles[stop].roundabout)return "Stop "+(i+1)+" needs a through street";
+                if(!ValidRoad(stop)||tiles[stop].slip!=0||tiles[stop].roundabout)return "Stop "+(i+1)+" needs a through street";
                 if(plan.IndexOf(stop)!=i)return "Choose a different street for each stop";
                 if(Array.IndexOf(l.stops,stop)>=0)continue;
                 if(tiles[stop].furniture!=0)return "Clear the pavement at stop "+(i+1);

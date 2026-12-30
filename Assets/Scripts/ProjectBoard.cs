@@ -22,6 +22,7 @@ namespace Haven
         }
         void OpenProjects()
         {
+            streetFocus=false;
             IndexProjects();
             watchLot = -1;
             projectPage = 0;
@@ -123,6 +124,9 @@ namespace Haven
                     Fill(R(px-13,py-28,26,26),Ink,13);
                     Icon(37,px,py-14,20,tiles[watchLot].build>0?Gold:Mint);
                 }
+            }
+            if(streetFocus&&revisionId<0&&wallet.rows!=null&&(uint)blockPage<wallet.rows.Length&&wallet.rows[blockPage].lots.Length>0){
+                watchLot=-1;StreetCard();return;
             }
             if(watchLot<0)BlockSheet();
             if(watchLot>=0 && revisionId==watchLot){RevisionSheet(x,y);return;}
@@ -244,7 +248,16 @@ namespace Haven
             if(Button(R(x,y+61,copy?149:307,34),"Inspect lot")){
                 Open(Panel.Inspect);selected=id;Preview();return;
             }
-            if(planned && PrimaryButton(R(x+158,y+61,149,34),"Revise plan")){Revise(id);return;}
+            if(planned){
+                bool resize=sim.WaitingOn(id,out _)==Permit.Size&&t.rules.minFloors>1;
+                if(PrimaryButton(R(x+158,y+61,149,34),resize?"Try fewer floors":"Revise plan")){
+                    Revise(id);
+                    if(resize){
+                        while(revisionRules.minFloors>1&&CitySim.OpeningSize(RevisedPlan(t))>sim.Openings(id))revisionRules.minFloors--;
+                    }
+                    return;
+                }
+            }
             if(planned && LotTab(R(x+189,y-92,118,33),"Copy lot")){CopyLot(t);return;}
             if(!planned && copy && Button(R(x+158,y+61,149,34),"Copy lot")){CopyLot(t);return;}
             DayButtons(x,y+114);

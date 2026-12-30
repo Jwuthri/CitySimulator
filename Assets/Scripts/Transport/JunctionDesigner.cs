@@ -25,7 +25,7 @@ namespace Haven
                     if((tiles[id].protectedLeft&(1<<arm))!=0&&(!TurnRules.Allowed(tiles[id],arm^2,d)||LaneConnections.Available(tiles,id,arm,d)==0))
                         tiles[id].protectedLeft&=(byte)~(1<<arm);
                 }
-                if((old.connections!=tiles[id].connections||old.roundabout!=tiles[id].roundabout||old.protectedLeft!=tiles[id].protectedLeft||old.adaptiveSignal!=tiles[id].adaptiveSignal)&&visited.Add(id)){
+                if((old.slip!=tiles[id].slip||old.connections!=tiles[id].connections||old.roundabout!=tiles[id].roundabout||old.protectedLeft!=tiles[id].protectedLeft||old.adaptiveSignal!=tiles[id].adaptiveSignal)&&visited.Add(id)){
                     edit.ids.Add(id);edit.before.Add(old);
                 }
             }

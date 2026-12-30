@@ -47,7 +47,19 @@ namespace Haven
         void BalconyUse(BlockEnvelope s){
             var n=s.balconyNormal;var d=new Vector2(-n.y,n.x);
             var p=s.balcony+n*.34f;
-            float angle=Atan2(n.x,-n.y)*Rad2Deg,y=s.balconyHeight;
+            float angle=Atan2(-n.x,-n.y)*Rad2Deg,y=s.balconyHeight;
+            // Keep the centre clear for the resident. The chair folds up
+            // against the wall beside the table on narrow street balconies.
+            if(Bay.World!=1&&Pick(9112,3)==0){
+                var table=s.balcony+d*.967f;
+                g.Cylinder(AtHeight(table,y+.012f),.034f,.68f,Ink,6);
+                g.Cylinder(AtHeight(table,y+.692f),.248f,.043f,Deck,10);
+                g.Cylinder(AtHeight(table+d*.09f,y+.735f),.046f,.086f,Ivory,7);
+                var chair=s.balcony+d*1.31f;
+                g.Box(AtHeight(chair,y+.49f),V(.058f,.74f,.34f),Deck,angle);
+                for(int j=-1;j<=1;j+=2)
+                    g.Box(AtHeight(chair+n*(j*.167f),y+.465f),V(.038f,.934f,.037f),Ink,angle);
+            }
             if(Pick(662,3)==0){
                 for(int i=0;i<3;i++){
                     var a=p+d*(-1.06f+i*.395f);

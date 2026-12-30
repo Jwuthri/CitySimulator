@@ -1,6 +1,7 @@
 using UnityEngine;
 using static UnityEngine.Mathf;
 using System.Collections.Generic;
+using Unity.Jobs;
 
 namespace Haven
 {
@@ -22,6 +23,18 @@ namespace Haven
             internal bool selected;
         }
 
+        // A driver writes only its own motion and reads this tick's snapshot,
+        // so the result is the same on any thread and in any order.
+        struct AdvanceJob:IJobParallelFor
+        {
+            internal static Transit city;
+            internal float dt,now,rain;
+            public void Execute(int i){
+                ref var b=ref city.moving[i];
+                b.driver.Advance(city.junctions,city.nearby,b.path,b.meters,dt,now,b.cruise,b.goal,city.sim.Tiles,rain:rain);
+            }
+        }
+
         readonly Body[] moving=new Body[Capacity+ThroughTraffic.Limit+1];
         readonly Other[] others=new Other[Capacity+1];
         readonly TrafficProximity nearby=new TrafficProximity();
@@ -33,6 +46,21 @@ namespace Haven
         internal bool LocalTraffic;
         internal double CitySecond;
         int signalRevision=-1;
+
+        internal bool verifyStops;
+        internal int checkedRoutes;
+        readonly List<StopMark> referenceStops=new();
+        void CheckStops(Journey j){
+            junctions.Collect(j.path,j.meters,referenceStops);
+            var actual=j.drive.stops;
+            if(actual.Count!=referenceStops.Count)throw new System.InvalidOperationException("Stop count changed");
+            for(int k=0;k<actual.Count;k++){
+                var a=actual[k];var b=referenceStops[k];
+                if(a.arm!=b.arm||a.distance!=b.distance||a.left!=b.left)
+                    throw new System.InvalidOperationException("Stop geometry changed");
+            }
+            checkedRoutes++;
+        }
 
         void Stage(Journey j,StreetActor a,float gait,bool priority)
         {
@@ -56,7 +84,10 @@ namespace Haven
                 return;
             }
             if(!m.live||m.stamp!=frame-1){
-                m.Start(junctions,j.path,j.meters,a,a.RouteMeter);
+                if(j.stopNetwork==junctions){
+                    if(verifyStops)CheckStops(j);
+                    m.StartWithStops(a,a.RouteMeter);
+                }else m.Start(junctions,j.path,j.meters,a,a.RouteMeter);
             }
             m.stamp=frame;
             float lag=Max(0,a.RouteMeter-m.progress);
@@ -66,7 +97,7 @@ namespace Haven
                 // when switching between the trip card and the normal view.
                 a.Position=m.pose.Position;a.Forward=m.pose.Forward;
                 a.Speed=m.speed;a.Tile=m.pose.Tile;a.Hold=m.pose.Hold;
-                a.Braking=m.pose.Braking;
+                a.Braking=m.pose.Braking;a.Indicator=m.pose.Indicator;
             }
             m.pose=a;
             float cruise=4.1f;
@@ -83,6 +114,10 @@ namespace Haven
                 lights??=new SignalArt(material);
             }
             return junctions;
+        }
+
+        internal void CountApproaches(ApproachLoad load){
+            for(int i=0;i<bodyCount;i++)load.Add(moving[i].driver);
         }
 
         void TrafficFrame(Camera camera,Vector3 target,int selected,int routes)
@@ -104,8 +139,8 @@ namespace Haven
             foreach(var j in pool)
                 if(j.id!=0 && j.id!=selected && j.SampleCrowd(sim,hour,out var a,out float gait))
                     Stage(j,a,gait,false);
-            StageFreight(selected,target);StageCollection(selected,target);
-            through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street);
+            StageCalls(routes,selected);StageFreight(selected,target);StageCollection(selected,target);
+            through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street,this);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;
                 if(bodyCount>=moving.Length)break;
@@ -124,7 +159,12 @@ namespace Haven
                     if(road.kind==Kind.Road&&!road.mapped)b.cruise*=Catalog.RoadSpeed(road.design)/30f;
                 }
                 float lost=sim.QueueSeconds(tile,hour*60);
-                if(lost>0 && !a.Urgent)b.cruise=Min(b.cruise,16/(3.9f+lost*1.8f));
+                if(!a.Urgent)b.cruise*=1-.16f*Rain;
+                // A forecast describes the approach queue. Once at the bar,
+                // actual spacing and right of way control how fast it clears.
+                // A crash still slows vehicles even inside the intersection.
+                if(lost>0 && !a.Urgent && (!b.driver.AtJunction(junctions)||sim.CrashMinutes(tile,hour*60)>0))
+                    b.cruise=Min(b.cruise,16/(3.9f+lost*1.8f));
             }
             // Subdivide compressed time. Decisions always use a snapshot of
             // ALL approaches, including actors just beyond the view frustum.
@@ -170,12 +210,13 @@ namespace Haven
                 for(int i=0;i<bodyCount;i++){
                     ref var b=ref moving[i];
                     junctions.Waiting(b.driver,now);
-                    nearby.Request(b.driver,b.path,b.meters,junctions,now);
+                    nearby.Request(b.driver,b.path,b.meters,junctions,now,Rain);
                 }
-                for(int i=0;i<bodyCount;i++){
-                    ref var b=ref moving[i];
-                    b.driver.Advance(junctions,nearby,b.path,b.meters,dt,now,b.cruise,b.goal,sim.Tiles);
-                }
+                AdvanceJob.city=this;
+                var advance=new AdvanceJob{dt=dt,now=now,rain=Rain};
+                // The reference sampling counters are not thread safe.
+                if(reuse&&!RoadMotion.VerifySampling)advance.Schedule(bodyCount,8).Complete();
+                else advance.Run(bodyCount);
             }
             Street.Traffic=nearby;
             // Selected actor first so foreground occlusion and picking

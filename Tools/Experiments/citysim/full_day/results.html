@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>24-hour demand · Tidehaven</title>
+  <style>
+    /* style */
+    main.frame {
+      max-width: 1030px;
+      padding-bottom: 56px;
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 42px);
+      margin: 22px 0 6px;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 26px 0 10px;
+    }
+    select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .box,
+    details,
+    .cards div {
+      background: white;
+      border-radius: 14px;
+      padding: 16px;
+      border: 1px solid var(--rule);
+      margin-top: 10px;
+    }
+    .bargrid {
+      display: grid;
+      grid-template-columns: repeat(24, 1fr);
+      gap: 4px;
+      align-items: end;
+      height: 138px;
+    }
+    .bargrid button {
+      border: 0;
+      background: none;
+      display: block;
+      padding: 0;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      min-width: 0;
+    }
+    .bargrid i {
+      display: block;
+      background: #76cabc;
+      border-radius: 4px 4px 0 0;
+      margin-bottom: 5px;
+    }
+    .bargrid button.chosen i,
+    .bargrid button:hover i {
+      background: var(--teal);
+    }
+    #hourly {
+      margin-top: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .cards div:nth-child(2) {
+      background: var(--mint);
+      color: var(--teal);
+    }
+    .cards b {
+      font-size: clamp(18px, 3vw, 30px);
+      display: block;
+    }
+    summary,
+    .titles {
+      display: grid;
+      grid-template-columns: 2fr repeat(3, 1fr);
+      align-items: center;
+      gap: 6px;
+      text-align: right;
+      padding: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .titles,
+    small {
+      color: var(--muted);
+    }
+    summary {
+      cursor: pointer;
+    }
+    summary:hover,
+    details[open] summary {
+      background: #e5f5f0;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary b,
+    .titles b {
+      text-align: left;
+    }
+    details {
+      padding: 0;
+      overflow: hidden;
+      margin-top: 5px;
+    }
+    article {
+      padding: 16px;
+    }
+    .row {
+      flex-wrap: wrap;
+    }
+    p {
+      line-height: 1.6;
+    }
+    @media (max-width: 600px) {
+      main.frame {
+        padding: 0 12px 40px;
+      }
+      .cards {
+        gap: 4px;
+      }
+      .cards div {
+        padding: 9px;
+        font-size: 11px;
+      }
+      .cards b {
+        font-size: 16px;
+      }
+      summary,
+      .titles {
+        font-size: 12px;
+        padding: 10px 7px;
+      }
+      .bargrid {
+        gap: 2px;
+      }
+      .bargrid button {
+        font-size: 9px;
+      }
+      .box {
+        padding: 10px;
+      }
+      header .frame {
+        gap: 10px;
+        padding: 0 12px;
+      }
+      .brand {
+        font-size: 14px;
+      }
+    }
+  </style>
+  <header>
+    <div class="frame row">
+      <a class="brand" href="/control"><span>↗</span>Tidehaven</a
+      ><a href="/journeys">Commutes</a><a href="/shifts">Route demand</a>
+    </div>
+  </header>
+  <main class="frame">
+    <h1>24-hour travel demand</h1>
+    <p id="intro"></p>
+    <section class="box">
+      <div class="row">
+        <b class="grow">Weekday departures · Paris region</b
+        ><select id="kind" aria-label="Trip purpose">
+          <option value="-1">All purposes</option>
+        </select>
+      </div>
+      <div class="bargrid" id="bars"></div>
+      <div id="hourly" aria-live="polite"></div>
+    </section>
+    <h2>How accurate were the forecasts?</h2>
+    <div class="row">
+      <select id="scope" aria-label="Test group">
+        <option value="primary">New ticket groups</option>
+        <option value="verified">Verified opening dates</option>
+        <option value="growth">Persistent stop growth</option>
+        <option value="all">All scored changes</option>
+      </select>
+    </div>
+    <div id="view"></div>
+    <div id="method"></div>
+  </main>
+  <script type="application/json" id="data">
+    <!-- data -->
+  </script>
+  <script>
+    /* code */
+  </script>
+</html>

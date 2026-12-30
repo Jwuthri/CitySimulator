@@ -25,6 +25,10 @@ namespace Haven
                     g.Tri(c,d,peak,C(0x789950));g.Tri(d,a,peak,C(0x72914d));
                     if(key==P.Knoll)Tree(x,z,4.6f,413+i,peak.y);
                 }else if(preview||g.plants!=null)Top(x,.072f,z,4.003f,4.003f,Lawn);
+                if(key==P.First+3||key==P.First+4){
+                    Top(x,.092f,z,3.94f,3.94f,C(0x378887));
+                    GardenDisc(V(x,.098f,z),1.78f,C(key==P.First+3?0xd48856:0xe0b453),Fine?20:8);
+                }
                 if(key>=P.First&&key<=P.First+2||key>=18&&key<=24){
                     Top(x,.095f,z,4,4,C(0x9c9281));
                     if(Fine)for(int col=0;col<4;col++)

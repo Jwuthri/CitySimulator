@@ -36,8 +36,9 @@ namespace Haven
                 int pose=tracked?(a.Hold==TrafficHold.None?(int)(a.RouteMeter*36)%48:-1):(int)(time*6+seed%48)%48;
                 Person(camera,models,p,dir,seed,pose);return;
             }
-            int style=seed%6;
-            var model=seed%3==0?models.Fleet(seed%7):models[style];
+            int style=StreetVehicles.PrivateModel(index+1);
+            int imported=ImportedFleet.Select(new StreetActor{Kind=StreetKind.Driver,Id=index+1,Model=style});
+            var model=imported>=0?models.Fleet(imported):models[style];
             stride.SetVector("_Stride",CarMotion.State(style,tracked?a.RouteMeter:time*7,tracked&&a.Braking));
             var mesh=(camera.transform.position-p).sqrMagnitude<125*125?model.near:model.far;
             Graphics.DrawMesh(mesh,Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one),model.material,0,camera,0,stride);
@@ -105,7 +106,7 @@ namespace Haven
             int id=key>=0?key+1:region.personCount-key;
             float length=b.meters[^1],goal=length*u;
             var a=new StreetActor{Id=id,Key=id,Kind=car?StreetKind.Driver:StreetKind.Walker,
-                Model=key>=0?region.people[key].name%6:6,Speed=length/Max(1,duration),RouteMeter=goal,
+                Model=key>=0?StreetVehicles.PrivateModel(id):6,Speed=length/Max(1,duration),RouteMeter=goal,
                 Response=service==Kind.Fire?ResponseKind.Fire:service==Kind.Police?ResponseKind.Police:
                     service==Kind.Clinic?ResponseKind.Medical:ResponseKind.None,Ambulance=service==Kind.Clinic};
             RoadMotion.Sample(b.path,b.meters,goal,out a.Position,out a.Forward);

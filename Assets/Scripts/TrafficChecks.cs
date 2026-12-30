@@ -59,7 +59,85 @@ namespace Haven
             }finally{RoadMotion.VerifySampling=false;}
         }
 
+        // Play each neighbourhood for 25 cycles. Track stops while drivers
+        // are still in the queue, including those who never reach the bar.
+        public static void CheckRushHour(){
+            Run();
+            var map=Bay.Generate(true);
+            using var sim=new CitySim(map,Grid.N);
+            var net=new JunctionNetwork(map);
+            var index=new TrafficProximity();
+            var street=new StreetIndex();
+            var seen=new HashSet<int>();
+            var nodes=new HashSet<int>();
+            foreach(var arm in net.Arms)nodes.Add(arm.Controller);
+            int crossings=0,late=0;
+            float longest=0;
+            foreach(var center in new[]{Grid.Pos(56,54),Grid.Pos(37,54),Grid.Pos(48,47),Grid.Pos(44,58),
+                Grid.Pos(57,62),Grid.Pos(73,58),Grid.Pos(41,66),Grid.Pos(78,65),Grid.Pos(64,59),
+                Grid.Pos(53,66),Grid.Pos(49,58),Grid.Pos(59,50)}){
+                var flow=new ThroughTraffic(map);
+                float worst=0;int peak=0,passed=0;
+                for(int k=0;k<8000;k++){
+                    float now=28800+k*.1f;
+                    flow.Populate(net,center,8,sim,0,true,street);
+                    index.Clear();int moving=0;
+                    foreach(var t in flow.trips){
+                        var d=t.motion;
+                        if(!d.live||d.entering)continue;
+                        index.Add(d.pose,d.speed);moving++;
+                    }
+                    foreach(var t in flow.trips){
+                        var d=t.motion;
+                        if(!d.live||!d.entering)continue;
+                        if(d.Enter(index,t.points,t.meters))index.Add(d.pose,d.speed);
+                    }
+                    peak=Mathf.Max(peak,moving);
+                    foreach(var t in flow.trips)if(t.motion.live&&!t.motion.entering)
+                        index.Request(t.motion,t.points,t.meters,net,now);
+                    foreach(var t in flow.trips){
+                        var d=t.motion;
+                        if(!d.live||d.entering)continue;
+                        int before=d.next;
+                        float wait=d.wait;
+                        d.Advance(net,index,t.points,t.meters,.1f,now,t.cruise,t.length,map);
+                        if(d.next>before){
+                            seen.Add(net.Arms[d.stops[before].arm].Controller);
+                            passed++;
+                            if(wait>=32)late++;
+                        }
+                        worst=Mathf.Max(worst,d.wait);
+                    }
+                }
+                longest=Mathf.Max(longest,worst);
+                crossings+=passed;
+                Debug.Log($"Traffic rush hour at {center}, peak {peak}, crossings {passed}, longest stop {worst:F1}s");
+                Check(peak>10&&passed>400&&worst<64,"traffic stalled near "+center);
+            }
+            Debug.Log($"Traffic rush hour total {crossings} crossings at {seen.Count}/{nodes.Count} junctions, {late} over a cycle, longest stop {longest:F1}s");
+            Check(seen.SetEquals(nodes)&&late*100<crossings,"rush hour junction coverage and wait distribution");
+        }
+
+        static void CheckFleet(){
+            int previous=0;
+            for(int tier=1;tier<=3;tier++){
+                int premium=0;
+                for(int id=1;id<=10000;id++){
+                    int model=StreetVehicles.PrivateModel(id,tier);
+                    Check(model>=0&&model<=5&&model!=4,"private car assigned a cab or truck");
+                    if(model==1||model==5)premium++;
+                }
+                Check(premium>previous&&premium<1300,"private car distribution by income");
+                previous=premium;
+            }
+            var passing=new int[8];
+            for(int i=1;i<=10000;i++)passing[StreetVehicles.PassingModel(-10000-i)]++;
+            Check(passing[1]+passing[5]<350&&passing[4]>0&&passing[6]>0&&passing[7]>0,"passing fleet mix");
+            Debug.Log("Traffic passing fleet per 10000 by model: "+string.Join(", ",passing));
+        }
+
         public static void Run(){
+            CheckFleet();
             SampleChecks();
             ParkingTurns();
             int i=0;
@@ -84,6 +162,16 @@ namespace Haven
             var driver=new RoadMotion();
             var car=new StreetActor{Kind=StreetKind.Driver,Id=-10001,Model=2,Speed=4.6f,
                 Position=origin,Forward=Vector3.forward};
+            foreach(int side in new[]{-1,0,1}){
+                var bend=new List<Vector3>{origin,origin+Vector3.forward*7,
+                    origin+Vector3.forward*7+(side==0?Vector3.forward:Vector3.right*side)*20};
+                var spans=new List<float>{0,7,27};
+                var probe=new RoadMotion();
+                probe.StartWithStops(car,0);
+                index.Clear();
+                probe.Advance(network,index,bend,spans,.1f,0,4,27,map);
+                Check(probe.pose.Indicator==side,"approach indicator "+side);
+            }
             var truck=car;
             truck.Id=-10002;truck.Model=6;truck.Position+=Vector3.forward*14;
             var oncoming=car;
@@ -323,6 +411,11 @@ namespace Haven
             }
             var turning=Driver(101,true,out var bend,out var curve);
             var straight=Driver(103,false,out var road,out var length);
+            var load=new ApproachLoad();
+            for(int i=0;i<3;i++)load.Add(Driver(400+i,true,out _,out _));
+            Check(load.Full(turning,network)&&!load.Full(straight,network),"busy approach blocked unrelated trips");
+            load.Clear();
+            Check(!load.Full(turning,network),"drained approach did not reopen");
             for(int i=0;i<2;i++){
                 index.Clear();
                 if(i==0)index.Request(turning,bend,curve,network,green);
@@ -330,6 +423,76 @@ namespace Haven
                 if(i==1)index.Request(turning,bend,curve,network,green);
                 Check(index.Denied(turning,out _)&&!index.Denied(straight,out _),"turn gives way regardless of iteration order");
             }
+
+            // When green ends while both drivers are inside their braking
+            // distance, the left turn must still yield to the through car.
+            float amber=green+11.5f;
+            foreach(var m in new[]{turning,straight}){
+                m.progress=m.stops[0].distance-RoadMotion.Nose(m.pose)-1;
+                m.Position(m==turning?bend:road,m==turning?curve:length);
+            }
+            index.Clear();index.Add(turning.pose,turning.speed);index.Add(straight.pose,straight.speed);
+            index.Request(turning,bend,curve,network,amber);
+            index.Request(straight,road,length,network,amber);
+            turning.Advance(network,index,bend,curve,.1f,amber,4,39,map);
+            straight.Advance(network,index,road,length,.1f,amber,4,39,map);
+            Check(turning.committed<0&&straight.committed==0,"amber admitted conflicting movements");
+
+            // A turn that has already missed a cycle must retain priority
+            // while reacting and until the rear clears the oncoming path.
+            var head=Driver(501,true,out var turnPath,out var turnMeters);
+            var other=Driver(502,false,out var throughPath,out var throughMeters);
+            foreach(var m in new[]{head,other}){
+                m.progress=m.stops[0].distance-RoadMotion.Nose(m.pose)-.08f;
+                m.speed=0;m.wait=m==head?35:33;
+                m.Position(m==head?turnPath:throughPath,m==head?turnMeters:throughMeters);
+            }
+            float bar=other.progress+.08f;
+            for(int step=0;step<110;step++){
+                float now=green+step*.1f;
+                index.Clear();index.Add(head.pose,head.speed);index.Add(other.pose,other.speed);
+                index.Request(other,throughPath,throughMeters,network,now);
+                index.Request(head,turnPath,turnMeters,network,now);
+                head.Advance(network,index,turnPath,turnMeters,.1f,now,4,39,map);
+                other.Advance(network,index,throughPath,throughMeters,.1f,now,4,39,map);
+                if(head.progress<17)Check(other.progress<=bar+.01f,"oncoming traffic entered an occupied turn");
+            }
+            Check(head.progress>25&&other.progress>bar+4,"waiting turn and oncoming driver both clear green");
+            Check(!head.AtJunction(network),"forecast delay should resume beyond the junction");
+
+            // The game advances vehicles on worker threads. Queues, turns and
+            // signals must come out exactly as they do in a plain loop.
+            (RoadMotion m,List<Vector3> p,List<float> d)[] Fleet(){
+                var cars=new (RoadMotion,List<Vector3>,List<float>)[12];
+                for(int i=0;i<cars.Length;i++){
+                    var m=Driver(200+i,i%2==0,out var p,out var d);
+                    m.progress=i/2*6.4f;m.Position(p,d);
+                    cars[i]=(m,p,d);
+                }
+                return cars;
+            }
+            var fleets=new[]{Fleet(),Fleet()};
+            int queued=0;
+            for(int step=0;step<600;step++){
+                float now=green+step*.1f;
+                for(int k=0;k<2;k++){
+                    var cars=fleets[k];
+                    index.Clear();
+                    foreach(var c in cars)index.Add(c.m.pose,c.m.speed);
+                    foreach(var c in cars)index.Request(c.m,c.p,c.d,network,now);
+                    void Move(int i)=>cars[i].m.Advance(network,index,cars[i].p,cars[i].d,.1f,now,4,39,map);
+                    if(k==0)for(int i=0;i<cars.Length;i++)Move(i);
+                    else System.Threading.Tasks.Parallel.For(0,cars.Length,Move);
+                }
+                for(int i=0;i<fleets[0].Length;i++){
+                    var one=fleets[0][i].m;var two=fleets[1][i].m;
+                    if(one.pose.Hold!=TrafficHold.None)queued++;
+                    Check(one.progress==two.progress&&one.speed==two.speed&&one.pose.Hold==two.pose.Hold&&
+                        one.pose.Position.Equals(two.pose.Position)&&one.pose.Forward.Equals(two.pose.Forward),
+                        $"threaded vehicle {i} diverged at step {step}");
+                }
+            }
+            Check(queued>0,"threaded vehicles never interacted");
 
             var walk=new WalkSignals();
             var stripe=arm.center-arm.approach*6.26f;
@@ -349,7 +512,7 @@ namespace Haven
             index.Clear();
             for(int i=0;i<95;i++)walk.Advance(pedestrian,path,meters,index,green+16+.1f*i,.1f);
             Check(walk.pose.Position.x>stripe.x+4,"clear crossing on walk phase");
-            Debug.Log("Street checks passed. Bus tail, grade separation, fire engine, turning order, pedestrian signal and crossing.");
+            Debug.Log("Street checks passed. Bus tail, grade separation, fire engine, turning order, threaded vehicles, pedestrian signal and crossing.");
         }
     }
 }

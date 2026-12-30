@@ -637,6 +637,24 @@ namespace Haven
                 int visits=carPark.stays.Count;
                 Debug.Log("QA public parking "+visits+" visits, "+carPark.usable+" bays, upper level "+carPark.stays.FindAll(v=>v.bay.floor>0).Count);
                 if(visitor!=null){
+                    bool steered=false,signalled=false,braked=false;
+                    for(int sample=0;sample<96;sample++){
+                        var testVehicle=visitor.Parked;
+                        visitor.Sample(Mathf.Lerp(visitor.Approach,visitor.arrival,(sample+.5f)/96),true,
+                            visitor.bay.drive.First,ref testVehicle,out _);
+                        steered|=Mathf.Abs(testVehicle.Steering)>.04f;
+                        signalled|=testVehicle.Indicator!=0;
+                        braked|=testVehicle.Braking;
+                    }
+                    Test(steered&&signalled&&braked,"garage turns, signalling and bay braking");
+                    var exitPose=visitor.Parked;
+                    float stepOut=Mathf.Min(visitor.walkIn*.19f,.03f);
+                    visitor.Sample(visitor.arrival+stepOut*.48f,true,visitor.bay.drive.First,ref exitPose,out _);
+                    Test(exitPose.DoorFraction>.95f&&exitPose.Person&&exitPose.Speed==0&&
+                        exitPose.Sill>0&&exitPose.Sill<1&&
+                        Mathf.Abs(Mathf.Abs(visitor.DoorAt(visitor.arrival+stepOut*.48f))-exitPose.DoorFraction)<.01f,"driver steps out at the reserved stall");
+                    visitor.Sample(visitor.arrival+visitor.walkIn*.5f,true,visitor.bay.drive.First,ref exitPose,out _);
+                    Test(exitPose.DoorFraction==0&&exitPose.Speed>0,"door closes before the hospital walk");
                     Test(sim.TryCitizen(visitor.id,out var client) &&
                         traffic.AtTime(client,(visitor.arrival-.001f)/60,FastRouteRevision,out var upstairs) &&
                         Vector3.Distance(upstairs.Position,visitor.bay.position)<.6f && upstairs.Position.y>3 &&

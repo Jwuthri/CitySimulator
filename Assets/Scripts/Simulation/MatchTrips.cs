@@ -32,7 +32,7 @@ namespace Haven
             return c;
         }
         internal bool FreeForMatch(int first,int last){
-            if(Age<18||ClinicAddress!=0||RecoveryDay||first<0||last>=1440)return false;
+            if(Duty.Valid||Age<18||ClinicAddress!=0||RecoveryDay||first<0||last>=1440)return false;
             if(Daytime>=0&&first<EndMinute+ReturnTime+4&&last>StartMinute-Outbound-4)return false;
             var a=Shopping;var b=LeisureTrip;
             return !(a.Valid&&first<a.Return&&last>a.Depart||b.Valid&&first<b.Return&&last>b.Depart);

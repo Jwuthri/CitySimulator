@@ -87,6 +87,56 @@ namespace Haven
 
         // Low-rise generic homes share the interior survey's walls, doorway
         // and driveway. Regional street walls keep their own model dispatch.
+        // The rear strip stops before the hedge and remains clear of
+        // the driveway, front door, rear access easements and corner tree.
+        void BackGarden(Rect body,Tile t){
+            if(HomeFronts.Rear(t)||t.mapped||t.style.plain||Bay.World==1)return;
+            float room=6.81f-body.yMax;
+            if(room<1.26f)return;
+            float x=-2.61f,z=6.77f-room*.5f;
+            int garden=Pick(3073,4);
+            if(garden==0&&room>2.4f){
+                float depth=Min(3.6f,room-.3f);
+                Top(x,.082f,z,5.38f,depth,Ivory);
+                Top(x,.096f,z,4.96f,depth-.41f,C(0x5399a7));
+                Top(x,.102f,z,4.64f,depth-.74f,C(0x347888));
+                for(int side=-1;side<=1;side+=2){
+                    g.Cylinder(V(x+2.41f,.106f,z+side*.24f),.037f,.56f,Steel,6);
+                    B(x+2.23f,.65f,z+side*.24f,.41f,.055f,.056f,Steel);
+                }
+            }else if(garden==1&&room>1.9f){
+                var timber=C(0x966345);
+                B(x,1.01f,z,2.38f,1.93f,1.56f,timber);
+                B(x,2.04f,z,2.63f,.16f,1.79f,Lead);
+                B(x+1.21f,.93f,z,.058f,1.74f,.92f,Deck);
+                for(int i=-3;i<=3;i++)B(x+i*.29f,1,z-.799f,.028f,1.84f,.042f,Deck);
+                B(x+1.26f,.94f,z+.28f,.062f,.05f,.17f,Gold);
+            }else if(garden==2&&room>2.38f){
+                Top(x,.077f,z,4.63f,Min(2.1f,room-.1f),Deck);
+                B(x,.43f,z,.15f,.71f,.15f,Steel);
+                B(x,.804f,z,1.49f,.094f,.84f,Ivory);
+                if(room>2.8f&&Pick(8106,2)==0){
+                    // Slatted shade entirely inside the surveyed rear strip.
+                    var wood=Shade(Deck,1.21f);
+                    for(int i=-1;i<=1;i+=2){
+                        for(int j=-1;j<=1;j+=2)
+                            B(x+i*2.05f,1.32f,z+j*1.07f,.094f,2.52f,.094f,wood);
+                        B(x,2.54f,z+1.07f*i,4.36f,.16f,.115f,wood);
+                    }
+                    for(int i=-5;i<=5;i++)B(x+i*.406f,2.66f,z,.235f,.073f,2.42f,wood);
+                }
+                for(int s=-1;s<=1;s+=2)Bench(V(x+s*1.38f,.08f,z),s);
+            }else{
+                for(int i=0;i<3;i++){
+                    float bx=x+(i-1)*1.58f;
+                    B(bx,.19f,z,1.39f,.31f,.93f,Deck);
+                    B(bx,.35f,z,1.25f,.05f,.79f,C(0x583d30));
+                    for(int k=-1;k<=1;k++)g.Blob(V(bx+.37f*k,.46f,z),V(.2f,.18f,.3f),
+                        i==1?Hedge:Pine,(uint)Hash(seed,3300+i*3+k));
+                }
+            }
+        }
+
         internal void GardenHouse(Tile t){
             var plate=FloorPlan.CompactPlate(t,seed);
             var body=plate.body;
@@ -105,6 +155,7 @@ namespace Haven
             Tree(-5.88f,-5.76f,4.62f+Pick(7,3),17);
             if(Pick(8,4)>0)Tree(6.26f,6.02f,4.71f+Pick(79,3),98);
             if(!Fine)return;
+            BackGarden(body,t);
             var o=V(x,0,z);
             for(int j=-1;j<=1;j+=2){
                 float u=j*(w-1.35f)*.5f;

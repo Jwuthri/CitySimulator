@@ -23,6 +23,7 @@ namespace Haven
             bool linked=wingJourney!=null&&wingJourney.Passage!=null&&wingJourney.Passage.Length>=2;
             bool crossing=linked&&wingPose.Concourse;
             RefreshNeighbors(crossing?-1:CabinView.ShownLevel(tourPlan,tourPose));
+            floorStudio.peopleLibrary=view.streetLibrary;
             floorStudio.SetNeighbors(traffic.IndoorModels,neighbors,crossing?0:neighborCount,
                 neighborHighlight,neighborRevision,!crossing&&neighborMotion);
             if(crossing)
@@ -43,6 +44,7 @@ namespace Haven
         float magnification=1,gait,displayFloor;
         Vector3 previousFeet;
         MeshFilter walker;
+        MeshRenderer walkerSkin;
         Mesh doorLeaves,beacon;
         Transform indicator;
         float entry=-1,open=-1,liftOpen=-1;
@@ -54,7 +56,8 @@ namespace Haven
         {
             doorLeaves=new Mesh{name="Sliding partitions"};doorLeaves.MarkDynamic();
             Part("Doors",doorLeaves);
-            walker=Part("Walking resident",null).GetComponent<MeshFilter>();
+            walkerSkin=Part("Walking resident",null);
+            walker=walkerSkin.GetComponent<MeshFilter>();
             g.Clear();
             for(int j=0;j<32;j++){
                 float a=j*PI/16,b=(j+1)*PI/16;
@@ -76,7 +79,7 @@ namespace Haven
             bool walking=pose.Moving&&pose.Phase!=IndoorPhase.LiftRide;
             float distance=reset?0:Vector3.Distance(pose.Position,previousFeet);
             if(walking)gait=Repeat(gait+distance/(StreetPeople.StrideScale(style)*1.29f),1);
-            walker.sharedMesh=IndoorModel(style,gait,walking);
+            ResidentModel(walkerSkin,walker,style,c.Id,StreetModels.Stride(walking?(int)(gait*48)%48:-1),true);
             var dir=pose.Forward;
             dir.y=0;
             if(dir.sqrMagnitude<.001f)dir=Vector3.back;

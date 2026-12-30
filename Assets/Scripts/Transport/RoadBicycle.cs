@@ -24,6 +24,53 @@ namespace Haven
                 }
             }
         }
+        internal static void Stroller(Geo g){
+            var seat=C(0x305672);
+            g.Box(0,.419f,.018f,.41f,.072f,.408f,seat);
+            g.Box(0,.63f,-.157f,.42f,.48f,.071f,seat);
+            g.Box(0,.248f,.018f,.391f,.137f,.406f,rubber);
+            g.Box(0,.202f,.302f,.376f,.043f,.165f,tyre);
+            for(int s=-1;s<=1;s+=2){
+                float x=s*.221f;
+                for(int k=-1;k<=1;k+=2){
+                    var at=V(x,.094f,k*.238f);
+                    Ring(g,at,.072f,.022f,12,tyre);
+                    Ring(g,at,.041f,.018f,10,metal);
+                    g.Beam(at,V(x,.488f,-k*.161f),.028f,metal);
+                }
+                g.Beam(V(x,.395f,-.108f),V(x,1.059f,-.492f),.03f,metal);
+                g.Box(x,.476f,0,.035f,.134f,.37f,seat);
+            }
+            g.Box(0,1.06f,-.492f,.503f,.036f,.043f,rubber);
+            g.Box(0,.953f,-.134f,.49f,.048f,.247f,seat);
+            g.Box(0,.91f,-.233f,.483f,.112f,.052f,seat);
+        }
+        internal static void Scooter(Geo g){
+            var lime=C(0x93c452);
+            g.Box(0,.114f,0,.174f,.082f,.778f,rubber);
+            g.Box(0,.158f,0,.166f,.014f,.744f,tyre);
+            g.Box(0,.102f,0,.181f,.018f,.74f,lime);
+            for(int s=-1;s<=1;s+=2){
+                var hub=V(0,.124f,s*.477f);
+                Ring(g,hub,.092f,.032f,16,tyre);
+                Ring(g,hub,.052f,.026f,12,metal);
+                g.Beam(hub-Vector3.right*.052f,hub+Vector3.right*.052f,.079f,rubber);
+                for(int j=-1;j<=1;j+=2){
+                    var axle=hub+Vector3.right*(.045f*j);
+                    g.Beam(axle,V(axle.x,.14f,.33f*s),.028f,rubber);
+                    if(s>0)g.Beam(axle,V(0,.33f,.452f),.029f,rubber);
+                }
+                g.Box(.216f*s,1.246f,.344f,.141f,.038f,.043f,tyre);
+            }
+            var stem=V(0,.285f,.458f);
+            g.Beam(V(0,.135f,.312f),stem,.056f,metal);
+            g.Beam(stem,V(0,1.25f,.344f),.048f,lime);
+            g.Beam(V(-.26f,1.246f,.344f),V(.26f,1.246f,.344f),.031f,metal);
+            g.Box(0,1.25f,.34f,.09f,.053f,.099f,rubber);
+            g.Box(0,1.219f,.388f,.069f,.038f,.021f,C(0xfff6d3,196));
+            g.Box(0,.283f,-.47f,.089f,.041f,.18f,tyre);
+            g.Box(0,.283f,-.566f,.062f,.028f,.021f,C(0xe74224,130));
+        }
         internal static void Build(Geo g,int step){
             float phase=step*2*PI/TransitModels.Pedals;
             var bottom=V(0,.32f,-.05f);

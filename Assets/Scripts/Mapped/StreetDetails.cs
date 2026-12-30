@@ -154,6 +154,45 @@ namespace Haven
                 g.Cylinder(top+Vector3.up*.65f,.054f,.088f,Iron,6,.026f);
             }
         }
+        // Occupies one end of a street planter, clear of the walking lane.
+        internal static void ServiceBox(Geo g,Vector3 p,Vector3 along,uint seed){
+            var up=Vector3.up;
+            var face=Vector3.Cross(along,up);
+            float yaw=Atan2(-along.z,along.x)*Rad2Deg;
+            var enamel=(seed&1)==0?C(0x727c73):C(0x556462);
+            g.Box(p+up*.11f,new Vector3(.76f,.22f,.62f),C(0x918f84),yaw);
+            g.Box(p+up*.71f,new Vector3(.69f,1.04f,.53f),enamel,yaw);
+            g.Box(p+up*1.24f,new Vector3(.75f,.075f,.61f),C(0x384444),yaw);
+            var panel=p+face*.278f;
+            g.Box(panel+up*.71f,new Vector3(.59f,.91f,.034f),C(0x95a09a),yaw);
+            for(int i=0;i<4;i++)g.Box(panel+up*(.39f+i*.056f)+face*.02f,
+                new Vector3(.4f,.028f,.04f),Iron,yaw);
+            g.Box(panel+up*.89f+face*.026f,new Vector3(.17f,.14f,.022f),C(0xe4b445),yaw);
+            g.Box(panel+up*.73f+along*.23f+face*.037f,new Vector3(.034f,.16f,.046f),Iron,yaw);
+        }
+
+        // Both planting systems supply the finished soil height and local axis.
+        static void PitDetail(Geo g,Vector3 p,Vector3 along,uint seed){
+            var up=Vector3.up;
+            var cross=Vector3.Cross(along,up);
+            if((seed>>6)%4==1){
+                for(int s=-1;s<=1;s+=2){
+                    var stake=p+along*(s*.31f);
+                    g.Cylinder(stake,.047f,1.61f,C(0x866442),5);
+                    g.Beam(stake+up*1.44f,p+up*1.39f,.057f,Iron);
+                }
+            }
+            for(int j=0;j<7;j++){
+                uint r=Hash(seed+37u*(uint)j);
+                float angle=(r%359)*Deg2Rad;
+                var pos=p+along*(((r>>9)%101-50f)*.0097f)+cross*(((r>>17)%101-50f)*.007f);
+                var d=(along*Cos(angle)+cross*Sin(angle))*(.067f+.006f*(r%7));
+                var w=Vector3.Cross(d,up)*.48f;
+                var c=(r&1)==0?C(0xbb8e4a):C(0x978439);
+                g.Quad(pos-d,pos+w+up*.009f,pos+d+up*.019f,pos-w+up*.013f,c);
+            }
+        }
+
         internal static void ParkSeat(Geo g,Vector3 p,Vector3 along,Vector3 back){
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
             if(g.Prop("prop/Bench",p,yaw+90,.59f,.96f,1.92f))return;

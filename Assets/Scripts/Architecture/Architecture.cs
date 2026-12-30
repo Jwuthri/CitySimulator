@@ -195,7 +195,9 @@ namespace Haven
                     g.Cylinder(V(x,height,-2.6f),3.25f,.4f,stripe,16);
                     g.Cylinder(V(x,height+.41f,-2.6f),2.9f,.12f,power?Steel:Pool,16);
                 }
-                if(Fine)for(int j=0;j<5;j++)B(x,1+j*.25f,-6.5f,5,.11f,.17f,stripe);
+                if(!power&&!large)IntakeBridge(V(x,0,-2.6f),3.04f,3.54f);
+                if(power&&!large)PowerCabinet(x,-6.75f);
+                else if(Fine)for(int j=0;j<5;j++)B(x,1+j*.25f,-6.5f,5,.11f,.17f,stripe);
             }
         }
 
@@ -358,8 +360,16 @@ namespace Haven
         {
             B(x,y+.44f,z,1.75f,.88f,1.26f,Steel);
             if (!Fine) return;
-            Top(x,y+.9f,z,1.28f,.89f,Lead);
-            for (int i=-2;i<=2;i++) Top(x+i*.25f,y+.925f,z,.075f,.87f,Steel);
+            // Twin condenser fans and intake louvers stay within the
+            // original unit footprint, including on narrow custom wings.
+            for(int j=-1;j<=1;j+=2){
+                var hub=V(x+j*.417f,y+.881f,z);
+                g.Cylinder(hub,.359f,.035f,Ink,10);
+                g.Cylinder(hub+Vector3.up*.036f,.088f,.032f,Steel,6);
+                for(int i=-2;i<=2;i++)
+                    Top(hub.x+i*.114f,y+.93f,z,.026f,.67f-.08f*Mathf.Abs(i),Steel);
+            }
+            for(int j=0;j<4;j++)B(x,y+.21f+j*.137f,z-.634f,1.48f,.054f,.026f,Lead);
         }
 
         void Solar(float x, float y, float z, int count)

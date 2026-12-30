@@ -74,7 +74,22 @@ namespace Haven
                 Debug.LogError("Street load failed to show and pick mixed street traffic");
                 Application.Quit(1);yield break;
             }
-            rate=0;
+            // Compare the same paused city with an identical stationary camera.
+            rate=0;cycle=false;clock=14;
+            focus=goal=origin;distance=goalDistance=105;tilt=goalTilt=34;angle=goalAngle=-21;
+            quick=false;view.quality=true;QualitySettings.antiAliasing=4;PlaceCamera();
+            for(int pass=0;pass<2;pass++){
+                cinematic=pass==1;
+                for(int i=0;i<45;i++)yield return null;
+                if((Shader.GetGlobalFloat("_Cinema")>.5f)!=cinematic){
+                    Debug.LogError("Street load failed cinematic switch");Application.Quit(1);yield break;
+                }
+                start=Time.realtimeSinceStartupAsDouble;
+                for(int i=0;i<n;i++){yield return null;frames[i]=Time.unscaledDeltaTime*1000;}
+                fps=n/(Time.realtimeSinceStartupAsDouble-start);
+                Array.Sort(frames);
+                Debug.Log($"Street load stationary {(cinematic?"Cinematic":"High")} {fps:F1} FPS, p95 {frames[227]:F1} ms");
+            }
             yield return new WaitForSecondsRealtime(.25f);
             Debug.Log("Street load finished");
             Application.Quit();

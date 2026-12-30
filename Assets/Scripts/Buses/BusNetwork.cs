@@ -173,7 +173,7 @@ namespace Haven
             if(l.Express)return "Switch to local service to edit stops";
             if(l.surveyed)return "Surveyed route is read-only";
             if(!ValidRoad(tile)) return "Choose a street on land that allows buses";
-            if(tiles[tile].roundabout)return "Place the stop outside the roundabout";
+            if(tiles[tile].slip!=0||tiles[tile].roundabout)return "Place the stop outside the junction";
             if(tiles[tile].furniture!=0)return "Move the individual sidewalk items first";
             if(Array.IndexOf(l.stops,tile)>=0) return "This stop already serves the line";
             if(l.stops.Length>=MaxStops) return "This line has reached 24 stops";
@@ -460,7 +460,8 @@ namespace Haven
             foreach(var yard in yards)if(yard.id==id)return Catalog.DepotSlots(tiles[id])-yard.spare;
             return 0;
         }
-        int DispatchFromYards(int needed,int stop){
+        internal readonly List<(int yard,int line,int first,int count)> yardAssignments=new();
+        int DispatchFromYards(int needed,int stop,int line){
             int supplied=0;
             for(int i=0;i<yards.Count&&supplied<needed;i++){
                 var yard=yards[i];
@@ -468,6 +469,7 @@ namespace Haven
                 if(yard.spare==0||gate!=stop&&!TraceLoop(new[]{gate,stop},2))continue;
                 if(!yardRoutes.ContainsKey(yard.id))yardRoutes[yard.id]=gate==stop?new[]{gate}:cells.ToArray();
                 int take=Min(needed-supplied,yard.spare);
+                yardAssignments.Add((yard.id,line,1+supplied,take));
                 supplied+=take;yards[i]=(yard.id,gate,yard.spare-take);
             }
             return supplied;
@@ -512,7 +514,7 @@ namespace Haven
             if(sim.State.MunicipalFleet){
                 // One contracted coach per route keeps the timetable usable
                 // after a road closure. Further departures need depot space.
-                fleet=1+DispatchFromYards(fleet-1,l.stops[0]);
+                fleet=1+DispatchFromYards(fleet-1,l.stops[0],index);
             }
             l.poses=new BusLine.CoachPose[fleet];
             bool resume=l.signature==signature && l.vehicles?.Length==fleet &&
@@ -548,7 +550,7 @@ namespace Haven
         // cut in two suspends costs and coverage and restarts when reconnected.
         public void Refresh()
         {
-            DepotCapacity=0;yards.Clear();yardRoutes.Clear();
+            DepotCapacity=0;yards.Clear();yardRoutes.Clear();yardAssignments.Clear();
             for(int i=0;i<tiles.Length;i++){
                 tiles[i].busMask=0;
                 if(!Catalog.Depot(tiles[i])||tiles[i].build>0)continue;

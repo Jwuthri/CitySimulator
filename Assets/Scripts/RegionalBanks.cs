@@ -11,7 +11,7 @@ namespace Haven
     {
         void MappedTerrain(RealRegion data)
         {
-            var bank=banks=new RegionalBanks(data,coast,wetCells){earth=earth};
+            var bank=banks=new RegionalBanks(data,coast,wetCells,urbanSurfaces!=null){earth=earth};
             water.EnableKeyword("MAPPED_WATER");
             water.SetTexture("_Coast",coast);
             const int step=128;
@@ -22,7 +22,7 @@ namespace Haven
                 if(!ground)continue;
                 statics.Add(ground);
                 landPatches[new Vector2Int(x/step,z/step)]=ground;
-                Materialize(ground,material,"River district").GetComponent<MeshRenderer>().shadowCastingMode=ShadowCastingMode.Off;
+                Materialize(ground,urbanSurfaces?urbanSurfaces:material,"River district").GetComponent<MeshRenderer>().shadowCastingMode=ShadowCastingMode.Off;
             }
         }
 
@@ -40,7 +40,7 @@ namespace Haven
             readonly Vector3[] corners=new Vector3[4], polygon=new Vector3[5];
             readonly int[] distance=new int[4];
 
-            public RegionalBanks(RealRegion data,Texture2D coast,int[] wet)
+            public RegionalBanks(RealRegion data,Texture2D coast,int[] wet,bool paved)
             {
                 const int w=Width;
                 byte[] source=data.CoastField;
@@ -81,7 +81,10 @@ namespace Haven
                 for(int z=0;z<PaletteSize;z++)for(int x=0;x<PaletteSize;x++)
                 {
                     float noise=PerlinNoise(x*.26f,z*.26f)*.81f+PerlinNoise(x*2.8f,z*2.8f)*.19f;
-                    stone[x+z*PaletteSize]=Color32.Lerp(C(0xa69e96),light,noise);
+                    var baseStone=Color32.Lerp(C(0xa69e96),light,noise);
+                    // Tag the paved field only, leaving quay walls untouched.
+                    if(paved)baseStone.a=4;
+                    stone[x+z*PaletteSize]=baseStone;
                 }
             }
 

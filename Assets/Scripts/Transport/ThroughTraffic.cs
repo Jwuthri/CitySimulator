@@ -5,6 +5,35 @@ using static Haven.Grid;
 
 namespace Haven
 {
+    // Count approaching drivers by stop bar before adding background trips.
+    // Look beyond the first junction so a feeder cannot refill a queue
+    // while its tail is still blocking a different street.
+    internal sealed class ApproachLoad
+    {
+        const float Horizon=280;
+        readonly Dictionary<int,int> inbound=new();
+        internal void Clear()=>inbound.Clear();
+        internal void Add(RoadMotion m){
+            for(int i=m.next;i<m.stops.Count;i++){
+                var mark=m.stops[i];
+                if(mark.distance-m.progress>Horizon)break;
+                inbound.TryGetValue(mark.arm,out int count);
+                inbound[mark.arm]=count+(i==m.next&&m.wait>=12?2:1);
+            }
+        }
+        internal bool Full(RoadMotion m,JunctionNetwork signals){
+            for(int i=m.next;i<m.stops.Count;i++){
+                var mark=m.stops[i];
+                if(mark.distance-m.progress>Horizon)break;
+                if(!inbound.TryGetValue(mark.arm,out int count))continue;
+                int lanes=Max(1,FloorToInt(signals.Arms[mark.arm].halfWidth/3.2f));
+                // Long crossings discharge fewer vehicles per green.
+                if(count>=(mark.groupSpan>0?2:3)*lanes)return true;
+            }
+            return false;
+        }
+    }
+
     // Non-resident journeys use the road graph, not fabricated household
     // members or a second source of demand in the economy. Populate the
     // neighborhood once, then introduce new trips on its outer streets.
@@ -27,10 +56,11 @@ namespace Haven
             }
         }
         internal readonly Trip[] trips=new Trip[Limit];
+        readonly ApproachLoad load=new();
         readonly Tile[] tiles;
         readonly MappedStreets mapped;
         Vector3 seedCenter;
-        int sequence,cursor,seeding,dispatch;
+        int sequence,cursor,seeding,streetCapacity;
         uint hash;
         static readonly int[] Delta={N,1,-N,-1};
         internal ThroughTraffic(Tile[] map){
@@ -40,7 +70,7 @@ namespace Haven
         }
         internal void Reset(){
             foreach(var t in trips)t.motion.live=false;
-            sequence=cursor=seeding=dispatch=0;
+            sequence=cursor=seeding=0;
         }
 
         int RandomInt(int n){
@@ -61,8 +91,14 @@ namespace Haven
             for(int i=0;i<54;i++){
                 int mask=Streets.Links(tiles,cell%N,cell/N);
                 int exits=mask&~(1<<(incoming^2));
-                for(int d=0;d<4;d++)
-                    if((exits&(1<<d))!=0&&(!Catalog.CanDrive(tiles[cell],tiles[cell+Delta[d]],d)||!TurnRules.Allowed(tiles[cell],incoming,d)))exits&=~(1<<d);
+                // Never send a through trip back around a block it just
+                // entered. Small islands can otherwise fill their own exits.
+                for(int d=0;d<4;d++){
+                    if((exits&(1<<d))==0)continue;
+                    int to=cell+Delta[d];
+                    if(!Catalog.CanDrive(tiles[cell],tiles[to],d)||!TurnRules.Allowed(tiles[cell],incoming,d)||
+                       System.Array.IndexOf(routeCells,to,0,count)>=0)exits&=~(1<<d);
+                }
                 if(exits==0)break;
                 int turn=incoming;
                 if((exits&(1<<incoming))==0 || RandomInt(100)<25){
@@ -72,6 +108,20 @@ namespace Haven
                 routeCells[count]=cell;routeTurns[count++]=turn;
                 cell+=Delta[turn];incoming=turn;
                 if(tiles[cell].mapped)break;
+            }
+            // Keep through trips from circling three sides of a junction
+            // to reach an adjacent road. Check both ends of the shortcut.
+            for(int i=count-3;i>=0;i--){
+                if(i+2>=count)continue;
+                int from=routeCells[i],to=routeCells[i+2]+Delta[routeTurns[i+2]];
+                int direct=TurnRules.Heading(to-from),entry=i==0?heading:routeTurns[i-1];
+                if(to-from!=Delta[direct]||direct==(entry^2)||!Curves.Connected(tiles,from,direct)||
+                   !Catalog.CanDrive(tiles[from],tiles[to],direct)||!TurnRules.Allowed(tiles[from],entry,direct))continue;
+                if(i+3<count&&(routeTurns[i+3]==(direct^2)||!TurnRules.Allowed(tiles[to],direct,routeTurns[i+3])))continue;
+                routeTurns[i]=direct;
+                count-=2;
+                System.Array.Copy(routeCells,i+3,routeCells,i+1,count-i-1);
+                System.Array.Copy(routeTurns,i+3,routeTurns,i+1,count-i-1);
             }
             for(int i=0;i<count;i++){
                 cell=routeCells[i];int turn=routeTurns[i];incoming=i==0?heading:routeTurns[i-1];
@@ -111,11 +161,11 @@ namespace Haven
             }
         }
 
-        internal void Populate(JunctionNetwork network,Vector3 target,float hour,CitySim sim,int selected,bool running,StreetIndex street)
+        internal void Populate(JunctionNetwork network,Vector3 target,float hour,CitySim sim,int selected,bool running,StreetIndex street,Transit local=null)
         {
             int population=sim.Stats.Population;
             if(population<30&&sequence==0)return;
-            int active=0,responders=0;
+            int active=0;
             foreach(var t in trips){
                 if(!t.motion.live)continue;
                 if(t.motion.progress>=t.length-.01f ||
@@ -123,15 +173,31 @@ namespace Haven
                     t.motion.live=false;continue;
                 }
                 active++;
-                if(t.motion.pose.Urgent)responders++;
             }
             if(sequence==0||(seedCenter-target).sqrMagnitude>115*115){
                 seedCenter=target;seeding=820;
+                // A waterfront and a dense grid cannot carry the same local
+                // traffic. Budget one passing car per 55 m of usable lane.
+                streetCapacity=Limit;
+                if(mapped==null){
+                    int cx=RoundToInt(target.x/Size),cz=RoundToInt(target.z/Size),lanes=0;
+                    for(int z=cz-11;z<=cz+11;z++)
+                    for(int x=cx-11;x<=cx+11;x++){
+                        if(!Inside(x,z)||(Pos(x,z)-target).sqrMagnitude>183*183)continue;
+                        ref var road=ref tiles[Index(x,z)];
+                        if(road.kind!=Kind.Road||road.design==Catalog.Pedestrian)continue;
+                        lanes+=road.lanes!=0?LaneLayout.Cars(road.lanes):road.design==Catalog.OneWay?1:2;
+                    }
+                    streetCapacity=lanes*Size/55;
+                }
             }
             bool initial=seeding>0;
             if(!initial&&!running)return;
-            int demand=Demand(hour,Clamp01(population/1350f));
-            if(active>=demand)seeding=0;
+            int demand=Min(streetCapacity,Demand(hour,Clamp01(population/1350f)));
+            if(active>=demand){seeding=0;return;}
+            load.Clear();
+            local?.CountApproaches(load);
+            foreach(var t in trips)if(t.motion.live)load.Add(t.motion);
             int tries=initial?75:10;
             int built=0;
             while(active<demand && tries-->0 && built<(initial?7:2)){
@@ -175,35 +241,21 @@ namespace Haven
                     if(!other.motion.live)continue;
                     var diff=other.motion.pose.Position-m.pose.Position;
                     if(other.motion.pose.Passing && diff.sqrMagnitude<90*90){clear=false;break;}
-                    if(diff.sqrMagnitude<49 && Abs(Vector3.Dot(diff,MappedStreets.Right(m.pose.Forward)))<2.6f){clear=false;break;}
+                    // Joining traffic must not continually refill the space
+                    // a queued driver needs to clear the next intersection.
+                    float spacing=other.motion.speed<1?32:15;
+                    if(diff.sqrMagnitude<spacing*spacing && Abs(Vector3.Dot(diff,MappedStreets.Right(m.pose.Forward)))<2.6f){clear=false;break;}
                 }
                 if(!clear)continue;
                 int key=-10000-id;
                 trip.cruise=4.35f*(.85f+RandomInt(33)*.01f);
-                var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=RandomInt(8),
+                var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=StreetVehicles.PassingModel(key),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
                 if(a.Model>=6){trip.cruise*=.61f;a.Speed=trip.cruise*.7f;}
-                // Give local crash responses first choice of a route passing
-                // the incident. Other calls use regional through journeys.
-                if(responders<3){
-                    int incident=0;
-                    for(int j=1;j<trip.points.Count;j++){
-                        int tile=MappedStreets.TileAt(trip.points[j]);
-                        if(sim.CrashMinutes(tile,hour*60)>0){incident=tile;break;}
-                    }
-                    if(incident>0||active>=12+responders*42&&trip.length>160){
-                        a.Response=(ResponseKind)(1+dispatch++%3);
-                        a.Incident=incident;
-                        a.Ambulance=a.Response==ResponseKind.Medical;
-                        a.Model=a.Heavy?6:1;
-                        trip.cruise=a.Heavy?5.35f:6.1f;
-                        a.Speed=trip.cruise*.7f;
-                    }
-                }
                 m.Start(network,trip.points,trip.meters,a,start);
                 // Do not materialize on the wrong side of a stop line.
-                if(m.next>0 && m.stops[m.next-1].distance>start-6){m.live=false;continue;}
-                if(a.Urgent)responders++;
+                if(m.next>0&&m.stops[m.next-1].distance>start-6||load.Full(m,network)){m.live=false;continue;}
+                load.Add(m);
                 active++;
             }
         }

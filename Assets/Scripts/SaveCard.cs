@@ -15,6 +15,7 @@ namespace Haven
             internal string name;
             internal int day,population,money,net,version;
             internal byte[] pixels;
+            internal ReviewHistory history;
         }
         SaveCard DescribeSave(Snapshot data){
             int left=N,right=0,bottom=N,top=0;
@@ -34,7 +35,7 @@ namespace Haven
                 pixels[i++]=c.r;pixels[i++]=c.g;pixels[i++]=c.b;
             }
             var stats=sim.Stats;
-            return new SaveCard{version=data.version,name=city,day=wallet.Day,population=stats.Population,money=wallet.Money,net=stats.Net,pixels=pixels};
+            return new SaveCard{version=data.version,name=city,day=wallet.Day,population=stats.Population,money=wallet.Money,net=stats.Net,pixels=pixels,history=ReviewHistory.Capture(data.state,StreetSnapshot(data.streetReadings))};
         }
         static void StoreCard(string path,SaveCard data){
             try{
@@ -42,6 +43,7 @@ namespace Haven
                 file.Write(File.GetLastWriteTimeUtc(path).Ticks);file.Write(data.name);
                 file.Write(data.day);file.Write(data.population);file.Write(data.money);file.Write(data.net);
                 file.Write(data.pixels);file.Write(data.version);
+                data.history?.Write(file);
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         Texture2D saveThumbnail;
@@ -54,7 +56,7 @@ namespace Haven
                 if(!File.Exists(path)||!File.Exists(path+".preview"))return;
                 slotTime=File.GetLastWriteTimeUtc(path).Ticks;
                 using var r=new BinaryReader(File.OpenRead(path+".preview"));
-                if(r.BaseStream.Length>MapPixels*MapPixels*3+2048||r.ReadInt64()!=slotTime)return;
+                if(r.BaseStream.Length>MaxPreview||r.ReadInt64()!=slotTime)return;
                 var card=new SaveCard{name=r.ReadString(),day=r.ReadInt32(),population=r.ReadInt32(),money=r.ReadInt32(),net=r.ReadInt32()};
                 var rgb=r.ReadBytes(MapPixels*MapPixels*3);
                 if(rgb.Length!=MapPixels*MapPixels*3)return;

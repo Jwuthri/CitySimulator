@@ -1,5 +1,19 @@
 # Tidehaven player guide
 
+Open **G → Charter** to start the [seven-chapter campaign](CITY-CHARTER.md), read resident letters or review family assets. **Shift + G** opens the Gazette.
+
+See [City reviews and local styles](CITY-REVIEWS.md) for annual accounts, branch comparisons, graphics and version 2 packs.
+
+See [Waterfront and street life](WATERFRONT.md) for terraces, merges and exits, bus peaks and live walking.
+
+See [Building renewal and street activity](BUILDING-RENEWAL.md) for repairs, closures, workplaces and civic vehicles across cities.
+
+See [Run services](AZURE-10.md) for network outages, service history, fire dispatch, civic sites and local effects.
+
+See [Port Azure street comparisons](PORT-AZURE-STREETS.md) for the Why tab, tracked addresses, fitted apartments and vehicle colors.
+
+See [Port Azure player tools and walking tour](PORT-AZURE-EXPLORATION.md) for lessons, shortcut changes, audio, local styles and save warnings.
+
 See [Port Azure neighborhood connections](PORT-AZURE-CONNECTIONS.md) for promenades, gate access, park use, storm closures, school places and waste rounds.
 
 See [Port Azure city decisions](PORT-AZURE-DECISIONS.md) for budget trends, zoning codes, road widths, junction timing and bus fares.
@@ -49,6 +63,8 @@ Every map uses a 512 × 512 grid of 16 m lots. On real maps, the renderer draws 
 
 ### Controls
 
+The table uses the default keys. Open **Esc → Settings → Shortcuts, lessons & audio** to remap 28 actions, replay lessons or adjust sound levels. In Port Azure, **Esc → Walking tour** starts a paused street visit, and **Esc → Local styles** previews building finishes.
+
 | Action | Input |
 | --- | --- |
 | Pan | WASD, arrows, drag in Inspect mode or use the minimap |
@@ -82,6 +98,12 @@ Every map uses a 512 × 512 grid of 16 m lots. On real maps, the renderer draws 
 
 ### Search the city
 
+On a real map, press **⌘F** or **Ctrl+F** to find places and named buildings in your current city alongside simulated people and lots. In San Francisco, try `Union Square`, `Salesforce Tower` or `Ferry Building`. Select a place to center the camera and drop a pin. The search uses local map data, so buildings without a recorded name won’t appear by name.
+
+In Inspect mode, click **Find a place** or press **⌘G** (**Ctrl+G**). Try `sf union square`, `Times Square, NYC`, a street name, or coordinates like `37.78793, -122.4075`. Use **↑** and **↓** to choose a result, then press **Return**. Click the coordinates to recenter or **×** to clear the pin. The same search is available in **Cities → Real maps** and Live mode.
+
+**Show** moves the camera in the current real map. **Live** pauses your game and opens the other city for a visit. Click **Return to my city** to resume. Search runs locally across the seven mapped city centers. Street pins mark a representative segment. House numbers and places beyond the map edges aren't covered.
+
 [Search the running map from Python](../Tools/Experiments/README.md#search-the-running-game) with `LiveCity().search("engineers eating at macdo now")`. The map follows the game clock until you clear the filter or leave search mode.
 
 In Inspect mode, click the field below the clock or press **Ctrl+F**. Type part of a first or last name, a full name, a job, a resident ID like `#1`, a building type like `clinic`, or a lot number like `lot 12345`. The names come from the current city's simulated population. Select a row or use **↑** and **↓** followed by **Enter** to open the profile or building and move the camera. **Esc** clears search.
@@ -94,7 +116,7 @@ McDonald's locations are simulated concessions assigned by address to a subset o
 
 #### Optional AI translation
 
-Type a question such as `Which teachers are younger than 35?`, click **AI** beside the search bar or press **Ctrl+Shift+F**, choose a provider with **↑** or **↓** and select **Translate**. The editable search becomes `resident teacher age:0-34`. Check the filter, then click a result. **Local search** closes the provider panel. Typing in ordinary search never calls a model.
+Type a question such as `Which teachers are younger than 35?`, click **AI** beside the search bar or press **Ctrl+Shift+F**, choose a provider with **↑** or **↓** and select **Search**. The editable search becomes `resident teacher age:0-34`. Check the filter, then click a result. **Local search** closes the provider panel. Typing in ordinary search never calls a model.
 
 | Provider | Setup |
 | --- | --- |
@@ -119,7 +141,7 @@ See the [0.18.2 camera measurements](../CAMERA-PERFORMANCE.md) for the tested ro
 
 ### Saves and imports
 
-Fusion uses one manual slot shared across its cities and a separate autosave every three active minutes. Use **Command + S** or **F5** to save, **F9** to load the manual save, or **Esc → Restore autosave** to recover the last automatic save. The usual folder is `~/Library/Application Support/Harbor Works/Tidehaven/`.
+Each save branch has a manual slot and a separate autosave. The main slot is shared across cities. Choose **Esc → Save branches** to keep a separate version before experimenting. Autosave runs every three active minutes when enabled. Use **Command + S** or **F5** to save, **F9** to load the manual save, or **Esc → Restore autosave** to recover the last automatic save. The City tab shows the last completed save and warns about unsaved changes. The usual folder is `~/Library/Application Support/Harbor Works/Tidehaven/`.
 
 | Edition | Manual save | Autosave | How to open in Fusion |
 | --- | --- | --- | --- |

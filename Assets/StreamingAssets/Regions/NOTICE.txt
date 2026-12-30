@@ -115,4 +115,139 @@ Information fournie par Bison Futé (DGITM), Licence Ouverte 2.0
 https://transport.data.gouv.fr/datasets/evenements-routiers-sur-le-reseau-routier-national-non-concede
 https://www.etalab.gouv.fr/licence-ouverte-open-licence/
 
+Vélib’ Métropole · station inventory and inferred journeys
+Station locations, mechanical and electric bike counts and available docks
+© Vélib’ Métropole / Smovengo, accessed 29 December 2026 and at runtime.
+https://www.velib-metropole.fr/fr/donnees-open-data-gbfs-du-service-velib-metropole
+https://transport.data.gouv.fr/datasets/velib-velos-et-bornes-disponibilite-temps-reel
+https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_information.json
+https://velib-metropole-opendata.smovengo.cloud/opendata/Velib_Metropole/station_status.json
+
+ParisVelib.bin and ParisVelibSample.bin are adapted databases, ODbL 1.0.
+Street network © OpenStreetMap contributors via Geofabrik, Île-de-France.
+https://download.geofabrik.de/europe/france/ile-de-france.html
+City of Paris · backup station counts, cycle facilities, counters and work notices, ODbL
+https://opendata.paris.fr/explore/assets/velib-disponibilite-en-temps-reel/
+https://opendata.paris.fr/explore/assets/amenagements-cyclables/
+https://opendata.paris.fr/explore/assets/comptage-velo-compteurs/
+https://opendata.paris.fr/explore/assets/comptage-velo-donnees-compteurs/
+https://opendata.paris.fr/explore/assets/comptage-multimodal-comptages/
+https://opendata.paris.fr/explore/assets/comptage-multimodal-sites-et-trajectoires-de-comptage/
+https://opendata.paris.fr/explore/assets/chantiers-perturbants/
+The source converter is Tools/Maps/live_velib.py. No rider GPS data is used.
+
+Seine boats · estimated routes and scheduled positions
+ParisSeine.json is derived from the Paris shoreline in 5.city, © OpenStreetMap
+contributors via OpenFreeMap, ODbL 1.0. Rebuild with Tools/Maps/live_seine.py.
+Itineraries, service windows, timetable facts and Batobus countdowns from
+https://www.batobus.com/fr
+https://www.batobus.com/fr/parcours
+https://www.batobus.com/fr/informations-pratiques
+https://www.batobus.com/fr/faq
+https://www.bateaux-mouches.fr/fr/croisiere/informations
+https://www.bateauxparisiens.com/fr/questions-reponses.html
+https://www.bateauxparisiens.com/upload/pdf/1320/4_New%20FR%20Horaires%202026-2027.fr.pdf
+Vessel models and movement between stops are illustrative.
+
 Coverage and refresh rates vary. For visualization only.
+
+SEINE GAUGE AND OPEN DATA CATALOGUES
+
+Austerlitz station F700000103, raw river level and discharge
+Hub’Eau / Eaufrance, Service central Vigicrues, Licence Ouverte
+https://www.data.gouv.fr/dataservices/hubeau-hydrometrie
+https://www.hydro.eaufrance.fr/stationhydro/F700000103/fiche
+
+ParisLayers.json contains catalogue metadata compiled by Tools/Maps/live_layers.py.
+Each entry identifies its portal, dataset, publisher and declared licence.
+See https://{host}/explore/dataset/{id}/information/ for the original page.
+Records are fetched on demand and retain their source terms. Portals include
+Paris Data, Île-de-France Mobilités, RATP, SNCF, Région Île-de-France,
+Hauts-de-Seine, Seine-Saint-Denis, Issy-les-Moulineaux, Grand Paris Sud,
+ODRÉ, data.education.gouv.fr and data.economie.gouv.fr.
+
+Live city observations and regional editions
+Weather reports from NOAA / NWS Aviation Weather Center (METAR), https://aviationweather.gov/data/api/
+ADS-B from adsb.lol, Open Database License, https://www.adsb.lol/docs/open-data/api
+Bike inventory and station locations via CityBikes https://citybik.es/ and the
+Bay Wheels, Citi Bike, Santander Cycles, Docomo, Bicing and Careem networks.
+CityBikes terms https://docs.citybik.es/api/tos
+Regional atlas, points of interest, paths and routes © OpenStreetMap contributors
+via OpenFreeMap / OpenMapTiles, ODbL 1.0. https://www.openstreetmap.org/copyright
+Adapted regional databases and network extracts are provided under ODbL 1.0.
+Paris pedestrian activity estimates derived from Île-de-France Mobilités
+validations and station data, Ministère de l’Éducation nationale calendars and
+calendrier.api.gouv.fr holiday dates. See https://data.iledefrance-mobilites.fr/
+and https://data.education.gouv.fr/
+
+Regional transit and roads
+San Francisco Municipal Transportation Agency and BART schedule data.
+San Francisco Municipal Transportation Agency transit data is provided by
+permission of the City and County of San Francisco. https://www.sfmta.com/reports/gtfs-transit-data
+California Highway Patrol public incident reports https://media.chp.ca.gov/sa_xml/sa.xml
+New York MTA subway and Manhattan bus schedules, NYC Ferry schedules and
+NYC Department of Transportation street closure and vehicle count data.
+https://www.mta.info/developers  https://data.cityofnewyork.us/
+Powered by TfL Open Data. London timetables adapted from GB Transit via
+https://github.com/catenarytransit/gtfs-gb-splitter
+Contains public sector information licensed under the Open Government Licence v3.0.
+Department for Transport road traffic statistics https://roadtraffic.dft.gov.uk/
+Contains OS data © Crown copyright and database rights 2026.
+Tokyo Metropolitan Bureau of Transportation timetable data via ODPT.
+Regional volume estimates use the MLIT traffic volume API via JARTIC.
+This service uses the Traffic Volume API. The Ministry of Land, Infrastructure,
+Transport and Tourism does not guarantee the content of this service.
+https://www.jartic-open-traffic.org/
+Barcelona FGC and TRAM published schedules https://dadesobertes.fgc.cat/
+and https://opendata.tram.cat/
+Dubai Roads and Transport Authority via Dubai Pulse and the public GTFS
+conversion at https://gitlab.com/Lach-anonym/dubai-gtfs
+Public data remains subject to its source terms. Schedules and modeled positions
+may differ from real operations. No agency endorses or operates this viewer.
+
+Live Cities · Vegetation, building details and neighbourhood estimates
+Canopy height V2, Brandt et al., Meta and World Resources Institute. Heights
+resampled and converted to inferred crown positions. CC BY 4.0.
+https://datasets.wri.org/datasets/meta-tree-canopy-height
+GHS-POP R2023A, 2025 epoch. Schiavina, Freire, Carioli and MacManus (2023),
+European Commission, Joint Research Centre (JRC). Smoothed density estimate.
+https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php
+NASA EOSDIS GIBS, VIIRS City Lights 2012. Relative brightness, rescaled by map.
+https://www.earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs
+Building attributes adapted from Overture Maps Foundation, buildings release
+2026-12-16.0, including © OpenStreetMap contributors. ODbL 1.0.
+https://docs.overturemaps.org/attribution/  https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Live and historical conditions
+Air and marine modelling by Open-Meteo, using Copernicus Atmosphere Monitoring
+Service (CAMS ENSEMBLE) and E.U. Copernicus Marine Service information. CC BY 4.0.
+Data transformed for visual effects. https://open-meteo.com/
+https://doi.org/10.48670/moi-00017  https://doi.org/10.48670/moi-00016
+NOAA CO-OPS, Hub’Eau / Vigicrues and Environment Agency flood-monitoring API.
+Contains public sector information licensed under the Open Government Licence v3.0.
+https://environment.data.gov.uk/flood-monitoring/doc/reference
+Transit reports where available from SNCF via transport.data.gouv.fr, BART,
+Subway Now (MTA-derived estimates), Transport for London, Toei via ODPT and FGC.
+Includes Toei station centroids from the Public Transportation Open Data Center.
+Event schedules include Ville de Paris, NYC Open Data and MLB game information
+when available. Typical visitor periods and crowd sizes are estimates.
+See Assets/Scripts/LiveParis/README.md for individual links and limitations.
+
+Live Cities district surveys
+Street rules, public furniture, parking, opening hours and dated buildings © OpenStreetMap contributors, ODbL 1.0.
+https://www.openstreetmap.org/copyright · https://overpass-api.de/
+Derived regional extracts are provided in Life5.bin through Life11.bin. See Tools/Maps/city_survey.py.
+Contains modified Copernicus DEM data (GLO-30, distributed through the Registry of Open Data on AWS).
+https://registry.opendata.aws/copernicus-dem/
+European Commission, Joint Research Centre, GHS-BUILT-S R2023A, non-residential component, epoch 2025.
+NASA EOSDIS GIBS imagery, NOAA-20 VIIRS 8-day NDVI and gap-filled BRDF-corrected day/night band radiance.
+https://www.earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs
+City of Paris, Comptage vélo · https://opendata.paris.fr/explore/dataset/comptage-velo-donnees-compteurs/
+SFMTA via DataSF, Parking Meters and Parking Meter Transactions · https://data.sfgov.org/
+NYC Taxi & Limousine Commission, Yellow Taxi Trip Data and Taxi Zones · https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page
+Contains Transport for London data, NUMBAT and Unified API · https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service
+Tokyo Chiyoda LOD2, modified from Project PLATEAU, Ministry of Land, Infrastructure, Transport and Tourism of Japan.
+https://www.mlit.go.jp/plateau/ · https://www.geospatial.jp/ckan/dataset/plateau
+Ajuntament de Barcelona, Open Data BCN, traffic sections and traffic state · https://opendata-ajuntament.barcelona.cat/
+Salik 2025 Annual Report, regular pricing periods · https://ar2025.salik.ae/en/strategic-review/operational-review
+Local behaviour and vehicle placement are Tidehaven estimates. Providers do not endorse the simulation.

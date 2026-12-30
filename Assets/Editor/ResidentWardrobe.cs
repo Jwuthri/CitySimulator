@@ -1,0 +1,70 @@
+using System.Collections.Generic;
+using UnityEngine;
+using static UnityEngine.Mathf;
+
+// Accessory geometry shares head joint 4 and the near model's draw call.
+// Each fit is measured in the source mesh's neutral stance, in metres.
+internal static class ResidentWardrobe
+{
+    static readonly float[] depth={0,-.040f,.020f,.016f,.01f,-.027f,.025f,-.004f};
+    static readonly float[] eyeLevel={.923f,.922f,.922f,.925f,.924f,.922f,.907f,.918f};
+    static readonly float[] lens={.125f,.078f,.134f,.132f,.116f,.099f,.122f,.112f};
+    static readonly float[] radius={.098f,.116f,.115f,.102f,.1f,.128f,.087f,.106f};
+    internal static void Bind(Mesh mesh,int style){
+        var bounds=mesh.bounds;
+        var p=new List<Vector3>();var n=new List<Vector3>();var uv=new List<Vector2>();
+        var t=new List<Vector4>();var bones=new List<Vector4>();var indices=new List<int>();
+        mesh.GetVertices(p);mesh.GetNormals(n);mesh.GetUVs(0,uv);
+        mesh.GetTangents(t);mesh.GetUVs(1,bones);mesh.GetTriangles(indices,0);
+        float h=0;
+        foreach(var q in p)h=Max(h,q.y);
+        float z=depth[style],rx=radius[style],rz=style==6?.113f:.135f;
+        float y=h*(style==6?.942f:.949f);
+        // Code tens select a piece. Units select its finish.
+        void Vertex(Vector3 pt,Vector3 normal,int code){
+            p.Add(pt);n.Add(normal);uv.Add(Vector2.zero);
+            var tangent=Vector3.Cross(Abs(normal.y)>.95f?Vector3.forward:Vector3.up,normal).normalized;
+            t.Add(new Vector4(tangent.x,tangent.y,tangent.z,1));
+            bones.Add(new Vector4(4,4,0,code));
+        }
+        void Tri(int a,int b,int c){indices.Add(a);indices.Add(b);indices.Add(c);}
+        void Oval(Vector3 center,float x,float up,float f,int code,int slices=12,int bands=5){
+            int first=p.Count;
+            for(int j=0;j<=bands;j++){
+                float theta=PI*(j/(float)bands-.5f);
+                for(int i=0;i<slices;i++){
+                    float a=i*2*PI/slices;
+                    var v=new Vector3(Cos(theta)*Sin(a),Sin(theta),Cos(theta)*Cos(a));
+                    Vertex(center+Vector3.Scale(v,new Vector3(x,up,f)),new Vector3(v.x/x,v.y/up,v.z/f).normalized,code);
+                    if(j==0)continue;
+                    int b=first+j*slices+i,c=first+j*slices+(i+1)%slices;
+                    if(j>1)Tri(b-slices,c-slices,b);
+                    if(j<bands)Tri(c-slices,c,b);
+                }
+            }
+        }
+        // Woven cap, curved visor and contrasting piping.
+        Oval(new Vector3(0,y+.019f,z),rx+.007f,.086f,rz,11,16);
+        Oval(new Vector3(0,y,z+.121f),.091f,.009f,.075f,12);
+        Oval(new Vector3(0,y+.102f,z),.016f,.011f,.016f,12,8,3);
+        // Knit hat with rolled cuff and bobble.
+        Oval(new Vector3(0,y+.031f,z),rx+.01f,.109f,rz+.003f,21,14);
+        Oval(new Vector3(0,y,z),rx+.018f,.038f,rz+.011f,22,14);
+        Oval(new Vector3(0,y+.138f,z),.038f,.04f,.039f,22,10,4);
+        // Spectacles follow each original face rather than the head bounds.
+        float eyes=h*eyeLevel[style],front=lens[style];
+        for(int s=-1;s<=1;s+=2){
+            Oval(new Vector3(.042f*s,eyes,front),.039f,.026f,.005f,33,12,4);
+            Oval(new Vector3(.042f*s,eyes,front+.003f),.034f,.021f,.005f,34,12,4);
+            Oval(new Vector3(.079f*s,eyes+.007f,front-.058f),.004f,.005f,.063f,33,8,4);
+        }
+        Oval(new Vector3(0,eyes+.006f,front),.019f,.004f,.004f,33,8,4);
+        // Tied hair and a band, attached at the occiput.
+        Oval(new Vector3(0,y-.009f,z-.107f),.056f,.051f,.072f,45);
+        Oval(new Vector3(0,y+.009f,z-.148f),.048f,.049f,.019f,42,10,4);
+        Oval(new Vector3(0,y+.017f,z-.179f),.067f,.061f,.056f,45);
+        mesh.SetVertices(p);mesh.SetNormals(n);mesh.SetUVs(0,uv);mesh.SetUVs(1,bones);
+        mesh.SetTangents(t);mesh.SetTriangles(indices,0,false);
+        bounds.Encapsulate(new Vector3(0,y+.184f,z));mesh.bounds=bounds;
+    }
+}

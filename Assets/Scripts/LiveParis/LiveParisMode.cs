@@ -29,10 +29,40 @@ namespace Haven
             internal string branch;
             internal int rate,resume;
             internal bool cycle,fast;
+            internal ParisUpdates updates;
+            internal Task<Action> loading;
+            internal string loadingJob,pendingFolder,rejectedJob;
+            internal LiveLocation place;
+            internal bool Paris=>place.Paris;
+            internal ParisHistory history;
+            internal ParisWeather weather;
+            internal CityPulse pulse;
+            internal ParisWalks walks;
+            internal bool conditions,openedNetwork;
+            internal int poiKind;
+            internal Vector3 lastLocation=new(-5000,0,0);
+            internal readonly List<ParisWalks.Place> nearby=new();
+            internal string worldFolder;
+            internal int seek;
             internal ParisFeeds data;
             internal ParisFlow traffic;
             internal ParisSky sky;
             internal ParisTransitView transit;
+            internal ParisLayers layers;
+            internal bool Layers=>tab==7&&layers!=null;
+            internal ParisVelib velib;
+            internal bool Bikes=>tab==6&&velib!=null;
+            internal ParisSeine seine;
+            internal bool Boats=>tab==5&&seine!=null;
+            internal bool riverPreview;
+            internal double previewStart;
+            internal DateTimeOffset DisplayTime {
+                get {
+                    var time=testRailTime??data.local;
+                    if(!Boats||!riverPreview)return time;
+                    return time.AddHours(14+(data.now-previewStart)/3600-time.TimeOfDay.TotalHours);
+                }
+            }
             internal DateTimeOffset? testRailTime;
             internal bool Transit=>tab==4&&transit!=null;
             internal bool map,colors=true,showPins=true,daylight,collapsed,exit,tracking;
@@ -48,56 +78,101 @@ namespace Haven
             internal Vector3 listCenter;
             internal ParisFlight Plane=>flight==null?null:data.planes.Find(p=>p.key==flight);
             internal ParisIncident Report=>incident==null?null:data.reports.Find(p=>p.key==incident);
-            public void Dispose(){data?.Dispose();traffic?.Dispose();sky?.Dispose();transit?.Dispose();}
+            public void Dispose(){walks?.Dispose();pulse?.Dispose();weather?.Dispose();data?.Dispose();traffic?.Dispose();sky?.Dispose();transit?.Dispose();seine?.Dispose();velib?.Dispose();layers?.Dispose();}
         }
         LiveParisSession liveParis;
         bool liveParisQA;
-        IEnumerator LaunchLiveParis(){
+        bool LiveSurveyed(Vector3 point)=>liveParis.Paris?outskirts.Surveyed(point):!ParisWorld.Outside(point);
+        IEnumerator LaunchLiveParis(int world=5,PlaceIndex.Place arrival=null,bool unionSquare=false){
             if(preparing!=0||liveParis!=null)yield break;
-            preparing=5;panel=Panel.New;
-            var source=RealRegion.ReadAsync(5);
-            string path=Path.Combine(Application.streamingAssetsPath,"Regions","ParisCounts.bin");
-            string servicePath=Path.Combine(Application.streamingAssetsPath,"Regions","ParisTransit.bin");
-            string railPath=Path.Combine(Path.GetDirectoryName(servicePath),"ParisMainline.bin");
-            var service=Task.Run(()=>new ParisTransit(servicePath));
-            var mainline=Task.Run(()=>new ParisTransit(railPath));
+            preparing=world;panel=Panel.New;
+            var place=LiveLocation.Cities[world-5];
+            var updates=new ParisUpdates();
+            string folder=updates.seed;
+            if(place.Paris){
+                updates.Start();
+                while(!updates.Ready){yield return null;updates.Poll(0);}
+                foreach(var job in ParisUpdates.Groups)updates.loaded[job]=updates.Folder(job);
+            }else{
+                updates.StartWorld(world);
+                folder=updates.WorldFolder(world);
+            }
+            var paths=updates.loaded;
+            string root=Path.Combine(Application.persistentDataPath,"LiveParis","History",world.ToString());
+            var source=place.Paris?Task.Run(()=>RealRegion.ReadLiveSurvey(paths["map"])):RealRegion.ReadAsync(world,unionSquare);
+            var atlas=Task.Run(async ()=>new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
+            var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"]):null);
+            var bicycles=Task.Run(()=>new ParisVelib(place.Paris?paths["bikes"]:folder,place));
+            var service=Task.Run(()=>new ParisTransit(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
+                Path.Combine(folder,$"World{world}.bin"),place));
+            var mainline=Task.Run(()=>place.Paris?new ParisTransit(Path.Combine(paths["trains"],"ParisMainline.bin")):null);
+            var walks=Task.Run(()=>place.Paris?ParisWalks.Load(paths["footfall"]):null);
+            var pois=Task.Run(()=>place.Paris?null:ParisWalks.Places(folder,world));
             var counters=Task.Run(()=>{
-                var rows=ParisArc.Read(path,out var monday);
+                if(!place.Paris)return new ParisFeeds(new List<ParisArc>(),default,place){volumes=ParisFeeds.Counts.Read(folder,world)};
+                var rows=ParisArc.Read(Path.Combine(paths["counts"],"ParisCounts.bin"),out var monday);
                 return new ParisFeeds(rows,monday);
             });
-            while(!counters.IsCompleted||!source.IsCompleted||!service.IsCompleted||!mainline.IsCompleted)yield return null;
-            var session=new LiveParisSession{branch=branch,rate=rate,resume=resume,cycle=cycle,fast=fastDays};
+            while(!atlas.IsCompleted||!catalog.IsCompleted||!bicycles.IsCompleted||!counters.IsCompleted||!source.IsCompleted||
+                !walks.IsCompleted||!pois.IsCompleted||!service.IsCompleted||!mainline.IsCompleted)yield return null;
+            var session=new LiveParisSession{updates=updates,branch=branch,rate=rate,resume=resume,cycle=cycle,fast=fastDays,
+                place=place,colors=place.Paris,worldFolder=folder};
             try{
                 session.data=counters.GetAwaiter().GetResult();
+                session.history=session.data.history=new ParisHistory(root);
+                session.weather=new ParisWeather(root,place);
+                T Optional<T>(Task<T> task) where T:class{
+                    if(!task.IsFaulted)return task.Result;
+                    Debug.LogWarning("Live "+place.name+" · "+task.Exception.GetBaseException().Message);return null;
+                }
+                session.layers=Optional(catalog);
+                session.velib=Optional(bicycles);
+                if(session.velib!=null)session.velib.history=session.history;
                 var region=source.GetAwaiter().GetResult();
-                if(mainline.IsFaulted)Debug.LogWarning("Live Paris · mainline timetable unavailable · "+mainline.Exception.GetBaseException().Message);
-                if(service.IsFaulted)Debug.LogWarning("Live Paris · timetable unavailable · "+service.Exception.GetBaseException().Message);
-                else session.transit=new ParisTransitView(service.Result,mainline.IsFaulted?null:mainline.Result);
+                region.atlas=Optional(atlas);
+                session.pulse=new CityPulse(region.atlas,session.history,place,updates.seed);
+                var network=Optional(service);
+                if(network!=null){
+                    session.transit=new ParisTransitView(network,Optional(mainline));
+                    if(!place.Paris)session.transit.mode=network.lines[0].mode;
+                }
+                if(place.Paris){
+                    try{session.seine=new ParisSeine(Path.Combine(paths["map"],"ParisSeine.json"));session.seine.ReadCalendar(paths["boats"]);}
+                    catch(Exception e){Debug.LogWarning("Live Paris · Seine service unavailable · "+e.Message);}
+                    foreach(var pair in paths)if(pair.Value!=updates.seed)Debug.Log("Live Paris · loaded "+Path.GetFileName(pair.Value));
+                }
                 FinishMidnight();FinishSave();
                 session.undo=history.ToArray();
                 session.regional=outskirts?.RegionalUndo();
                 session.hours=cityHours;
+                FinishSave();
                 session.previous=SnapshotNow();
+                session.previous.written=lastWritten;session.previous.automatic=lastAutomatic;
+                session.previous.resumeDirty=Unsaved;
                 session.previous.source=RealRegion.Current;
                 session.previous.generated=Bay.Generated;
                 session.previous.tiles=tiles;
-                Begin(true,null,false,5,region);
+                Begin(true,null,false,world,region);
+                session.walks=new ParisWalks{places=Optional(pois),pulse=session.pulse};
+                session.walks.Set(Optional(walks));
                 session.traffic=new ParisFlow(session.data,sim,passengers,view.material);
-                session.sky=new ParisSky(sim.Region);
+                session.sky=new ParisSky(place.Paris?sim.Region:null);
                 liveParis=session;
                 rate=0;cycle=false;hideUI=false;orbit=moving=false;
                 typing=false;query=null;regionShown=false;
                 Shader.SetGlobalFloat("_DataLayer",0);
                 Shader.SetGlobalFloat("_TransitPlan",0);
+                if(region.unionSquare)session.daylight=true;
                 LiveHome();
-                Debug.Log($"Live Paris entered · {session.traffic.matched} matched counter arcs · {session.data.arcs.Count} reference arcs");
+                if(arrival!=null)CenterPlace(arrival);
+                Debug.Log($"Live {place.name} entered · {session.traffic.matched} matched counter arcs · {session.data.arcs.Count} reference arcs");
                 if(liveParisQA)StartCoroutine(LiveParisFlight());
             }catch(Exception ex){
                 Debug.LogException(ex);
                 if(session.previous!=null&&tiles!=session.previous.tiles){
                     liveParis=session;ExitLiveParis();
                 }else{session.Dispose();Close();}
-                Notify("Live Paris could not open. Your city has been kept.");
+                Notify("Live "+place.name+" could not open. Your city has been kept.");
                 if(liveParisQA)Application.Quit(1);
             }finally{preparing=0;}
         }
@@ -113,6 +188,7 @@ namespace Haven
             if(s.regional!=null)outskirts?.RestoreRegionalUndo(s.regional);
             cityHours=s.hours;
             branch=s.branch;rate=s.rate;resume=s.resume;cycle=s.cycle;fastDays=s.fast;
+            RestoreSaveStatus(s.previous);
             previousMouse=Input.mousePosition;
             Notify(city+" resumed");
             Debug.Log("Live Paris returned · "+city);
@@ -123,14 +199,42 @@ namespace Haven
             PlaceCamera();
         }
         void LiveHome(){
+            destination=null;
             var s=liveParis;
-            s.transit?.Clear();
+            if(s.Layers)s.layers.selected=null;
+            s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();
             s.tracking=s.map=s.pan=false;s.incident=s.flight=null;s.road=null;s.page=0;
-            LiveLook(ParisGeo.World(48.858,2.333),3340,15,54);
+            var region=RealRegion.Current;
+            if(region.unionSquare)LiveLook(region.focal,region.distance,region.angle,region.tilt);
+            else LiveLook(s.Paris?ParisGeo.World(48.858,2.333):ParisGeo.Centre,s.Paris?3340:1950,15,54);
         }
         void LiveMap(bool show){
             var s=liveParis;
             s.map=show;s.pan=false;moving=orbit=false;hideUI=false;
+            if(s.Layers){
+                if(show){
+                    atlasCenter=new Vector2(focus.x,focus.z);
+                    atlasScale=.09f;
+                }else{
+                    var at=s.layers.selected?.position??new Vector3(atlasCenter.x,0,atlasCenter.y);
+                    if(LiveSurveyed(at))LiveLook(at,1150,8,61);
+                    else LiveHome();
+                }
+                return;
+            }
+            if(s.Bikes){
+                BikeMap(s,show);
+                return;
+            }
+            if(s.Boats){
+                var vessel=s.seine.selected;
+                if(show){
+                    atlasCenter=vessel==null?new Vector2(4210,3610):new Vector2(vessel.position.x,vessel.position.z);
+                    atlasScale=Min(.15f,(W-GreaterParisWidth-90)/6100f);
+                }else if(vessel!=null)BoatFocus(s,vessel,false);
+                else LiveLook(new Vector3(4430,0,3650),4620,0,58);
+                return;
+            }
             if(s.Transit){
                 var ride=s.transit.selected;
                 if(show){
@@ -142,17 +246,23 @@ namespace Haven
                 }else if(ride!=null)TransitFocus(s,ride,false);
                 else{
                     var p=new Vector3(atlasCenter.x,0,atlasCenter.y);
-                    if(outskirts.Surveyed(p))LiveLook(p,2250,0,63);
+                    if(LiveSurveyed(p))LiveLook(p,2250,0,63);
                     else LiveHome();
                 }
                 return;
             }
+            if(destination!=null&&!s.tracking){
+                var at=destination.point;
+                if(show){atlasCenter=new Vector2(at.x,at.z);atlasScale=.13f;}
+                else CenterPlace(destination);
+                return;
+            }
             if(!show)return;
             atlasCenter=new Vector2(4088,4088);
-            atlasScale=Min(H,W-GreaterParisWidth)/138000f;
+            atlasScale=Min(H,W-GreaterParisWidth)/(s.Paris?138000f:9700f);
             if(s.tracking){
                 s.tracking=false;s.flight=null;
-                LiveLook(ParisGeo.World(48.858,2.333),3340,15,54);
+                LiveLook(s.Paris?ParisGeo.World(48.858,2.333):ParisGeo.Centre,s.Paris?3340:1950,15,54);
             }
         }
         void LiveStreet(ParisArc road,bool jump){
@@ -167,11 +277,11 @@ namespace Haven
         void LiveReport(ParisIncident report){
             var s=liveParis;
             s.tab=1;s.incident=report.key;s.tracking=false;s.road=null;s.flight=null;s.collapsed=false;
-            if(!outskirts.Surveyed(report.position)){
+            if(!LiveSurveyed(report.position)){
                 LiveMap(true);
                 atlasCenter=new Vector2(report.position.x,report.position.z);
                 atlasScale=.043f;
-                LiveLook(ParisGeo.World(48.858,2.333),3340,15,54);
+                LiveLook(s.Paris?ParisGeo.World(48.858,2.333):ParisGeo.Centre,s.Paris?3340:1950,15,54);
                 return;
             }
             LiveMap(false);
@@ -206,7 +316,7 @@ namespace Haven
                 if(Input.GetMouseButtonUp(0)&&s.pan&&!ui&&(s.mouseStart-m).sqrMagnitude<16){
                     var target=atlasCenter+new Vector2(offset.x,-offset.y)/atlasScale;
                     var p=new Vector3(target.x,0,target.y);
-                    if(outskirts.Surveyed(p)){s.transit?.Clear();LiveMap(false);LiveLook(p,1850,0,65);}
+                    if(LiveSurveyed(p)){s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();LiveMap(false);LiveLook(p,1850,0,65);}
                 }
             }else{
                 if(s.pan&&!s.tracking&&(s.mouseStart-m).sqrMagnitude>20){
@@ -215,7 +325,7 @@ namespace Haven
                     goal+=move;focus+=move;
                 }
                 Control(dt,true);
-                if(!s.Transit&&!s.tracking&&s.pan&&Input.GetMouseButtonUp(0)&&!ui&&(s.mouseStart-m).sqrMagnitude<20){
+                if(s.Paris&&!s.Layers&&!s.Bikes&&!s.Boats&&!s.Transit&&!s.tracking&&s.pan&&Input.GetMouseButtonUp(0)&&!ui&&(s.mouseStart-m).sqrMagnitude<20){
                     var p=Ground(m);
                     ParisArc closest=null;float best=Clamp(distance*.013f,9,115);
                     if(distance<=850&&!ParisWorld.Outside(p))closest=s.traffic.LaneAt(p,best);
@@ -237,11 +347,51 @@ namespace Haven
             if(s.exit){ExitLiveParis();return;}
             var data=s.data;
             data.Tick(Application.isFocused||liveParisQA||data.airStamp<=0);
+            if(s.Paris)RefreshLiveData(s);else RefreshWorld(s);
+            if(s.seek!=s.history.seek){
+                if(s.tracking)LiveHome();
+                s.seek=s.history.seek;s.traffic.ResetTime();s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();
+                s.tracking=s.riverPreview=false;s.incident=s.flight=null;s.road=null;
+                if(s.history.Replay&&s.Layers){s.layers.Clear();s.tab=0;}
+            }
+            s.weather.Tick(data.now,data.ViewNow,Application.isFocused||liveParisQA);
+            s.pulse.Tick(data,s.weather,Application.isFocused||liveParisQA);
+            s.traffic.pulse=s.pulse;
+            s.pulse.Terrain(s.map||s.tracking?0:distance);
+            if(s.transit!=null){
+                var observations=s.testRailTime.HasValue?null:s.pulse.service;
+                s.transit.localNetwork.Observe(observations);
+                s.transit.mainline?.Observe(observations);
+            }
+            if(s.seine!=null)s.seine.levelOffset=s.pulse.stage;
+            if(!s.Boats)s.riverPreview=false;
+            if(!s.Paris&&s.transit!=null&&!s.openedNetwork){
+                var network=s.transit.localNetwork;network.Tick(data.local);
+                if(network.counts[s.transit.mode]==0){
+                    for(int m=0;m<5;m++)if(network.counts[m]>0){s.transit.mode=m;break;}
+                }
+                s.openedNetwork=true;
+            }
             if(s.Transit||!s.map&&!s.tracking&&distance<=570)
-                s.transit?.Update(s.testRailTime??data.local,s.map?new Vector3(atlasCenter.x,0,atlasCenter.y):focus,s.Transit);
+                s.transit?.Update(s.DisplayTime,s.map?new Vector3(atlasCenter.x,0,atlasCenter.y):focus,s.Transit);
             if(s.incident!=null&&s.Report==null)s.incident=null;
             float dt=Min(.1f,Time.unscaledDeltaTime);
-            if(!liveParisQA&&s.Transit&&s.transit.busInput){
+            s.velib?.UpdateWorks(data);
+            s.velib?.Tick(data.now,Application.isFocused||liveParisQA,s.Bikes);
+            s.seine?.GaugeTick(data.now,s.Boats&&!data.Replay&&!s.riverPreview&&(liveParisQA||Application.isFocused));
+            s.seine?.Tick(s.DisplayTime,data.now,!data.Replay&&!liveParisQA&&!s.riverPreview&&Application.isFocused&&s.Boats,dt);
+            if(s.Layers)s.layers.feed.Poll(data.now);
+            if(!liveParisQA&&FinderKeys()){s.pan=false;}
+            else if(!liveParisQA&&s.Layers&&s.layers.typing){
+                var layers=s.layers;
+                foreach(char c in Input.inputString){
+                    if(c=='\r'||c=='\n'){layers.typing=false;break;}
+                    if(c=='\b'&&layers.search.Length>0)layers.search=layers.search[..^1];
+                    else if((char.IsLetterOrDigit(c)||c==' '||c=='-')&&layers.search.Length<40)layers.search+=c;
+                    layers.Filter();
+                }
+                if(Input.GetKeyDown(KeyCode.Escape)||Input.GetMouseButtonDown(0))layers.typing=false;
+            }else if(!liveParisQA&&s.Transit&&s.transit.busInput){
                 var transit=s.transit;
                 foreach(char c in Input.inputString){
                     if(c=='\r'||c=='\n'){transit.busInput=false;break;}
@@ -254,6 +404,10 @@ namespace Haven
             }else if(!liveParisQA){
                 if(Input.GetKeyDown(KeyCode.Escape)){
                     if(hideUI)hideUI=false;
+                    else if(s.Layers&&s.layers.selected!=null)s.layers.selected=null;
+                    else if(s.Layers&&s.layers.active!=null)s.layers.Clear();
+                    else if(s.Bikes&&(s.velib.selected!=null||s.velib.station>=0))s.velib.Clear();
+                    else if(s.Boats&&s.seine.selected!=null)s.seine.Clear();
                     else if(s.Transit&&s.transit.selected!=null)s.transit.Clear();
                     else if(s.map||s.tracking)LiveHome();
                     else{ExitLiveParis();return;}
@@ -264,18 +418,21 @@ namespace Haven
                 if(Input.GetKeyDown(KeyCode.F2)&&!s.map)hideUI=!hideUI;
                 LivePan(dt);
             }
+            if(s.Bikes&&s.velib.follow)FollowBike(s,dt);
+            if(s.Boats&&s.seine.follow)FollowBoat(s,dt);
             if(s.Transit&&s.transit.selected!=null){
                 var transit=s.transit;
-                if(s.pan&&(Input.mousePosition-s.mouseStart).sqrMagnitude>20||Input.GetMouseButton(2)||
-                    Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.A)||Input.GetKey(KeyCode.S)||Input.GetKey(KeyCode.D))
+                if(!findingPlace&&(s.pan&&(Input.mousePosition-s.mouseStart).sqrMagnitude>20||Input.GetMouseButton(2)||
+                    Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.A)||Input.GetKey(KeyCode.S)||Input.GetKey(KeyCode.D)))
                     transit.follow=false;
                 if(transit.follow){
                     var pos=transit.selected.position;
-                    if(!s.map&&!outskirts.Surveyed(pos))LiveMap(true);
+                    if(!s.map&&!LiveSurveyed(pos))LiveMap(true);
                     if(s.map)atlasCenter=new Vector2(pos.x,pos.z);
                     else FollowTransit(s,transit.selected,dt);
                 }
             }
+            if(s.map||s.tracking)s.walks.visible=0;
             if(s.map){cam.cullingMask=0;return;}
             if(s.tracking){
                 var plane=s.Plane;
@@ -289,12 +446,12 @@ namespace Haven
                 }else{LiveHome();s.tab=2;}
             }
             cam.cullingMask=s.tracking?1<<ParisSky.Layer:worldMask;
-            double hours=data.local.TimeOfDay.TotalHours;
+            double hours=s.DisplayTime.TimeOfDay.TotalHours;
             localTime=(float)hours;
             // Drive the existing lighting curve from solar elevation in Paris.
             float declination=.4091f*Sin(2*PI*(data.local.DayOfYear-81)/365f);
-            float latitude=48.859f*Deg2Rad;
-            float solar=(float)(hours-data.local.Offset.TotalHours)+2.326f/15;
+            float latitude=(float)s.place.lat*Deg2Rad;
+            float solar=(float)(hours-data.local.Offset.TotalHours)+(float)s.place.lon/15;
             float sun=Sin(latitude)*Sin(declination)+Cos(latitude)*Cos(declination)*Cos((solar-12)*PI/12);
             float night=1-SmoothStep(0,1,InverseLerp(-.13f,.095f,sun));
             float dusk=Clamp01(1-Abs(sun-.052f)*5.7f);
@@ -302,9 +459,14 @@ namespace Haven
             if(s.daylight){clock=12;night=dusk=0;}
             if(!s.tracking){
                 var surface=focus;surface.y=0;
-                outskirts.Stream(cam,surface,distance,view.material);
-                s.traffic.Draw(cam,view.streetLibrary,view.material,surface,distance,dt,
-                    (float)data.local.TimeOfDay.TotalSeconds,!s.Transit&&s.colors);
+                outskirts?.Stream(cam,surface,distance,view.material);
+                float motion=data.Replay?s.history.playing?Min(.25f,dt*s.history.speed):0:dt;
+                s.walks.Draw(cam,view.streetLibrary,view.material,surface,distance,s.DisplayTime,sim.Tiles,s.pulse.exposure);
+                s.traffic.Draw(cam,view.streetLibrary,view.material,surface,distance,motion,
+                    (float)data.local.TimeOfDay.TotalSeconds,!s.Transit&&!s.Boats&&!s.Bikes&&s.colors);
+                s.velib?.Neighbourhood(s.pulse.atlas?.life,s.DisplayTime,surface,distance);
+                s.velib?.Draw(cam,view.streetLibrary,view.material,surface,distance,s.Bikes);
+                s.seine?.Draw(cam,surface,distance,s.Boats);
                 s.transit?.Draw(cam,view.material,surface,distance,s.Transit);
             }
             view.Rebuild();

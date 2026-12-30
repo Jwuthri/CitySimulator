@@ -20,20 +20,31 @@ namespace Haven
     {
         public int[] stops=Array.Empty<int>();
         public int elevated;
+        public int service;
+        public bool mains;
+        internal bool Tunnel => Active && !operated && elevated==0;
+        internal bool Linked => Tunnel && mains;
+        internal int Contract => 45+(Metres+15)/16;
+        internal int Trains(int mode) => !Active?0:operated?track.Fleet:mode switch {
+            1=>Max(1,track.Fleet/2),
+            2=>Clamp(FloorToInt(track.Period/10f),track.Fleet,MetroTrack.MaxTrains),
+            _=>track.Fleet
+        };
+        internal int Interval(int mode)=>Active?Max(2,RoundToInt(track.Period/Trains(mode)*.44f)):0;
         public bool Elevated(int stop)=>(elevated&(1<<stop))!=0;
         [SerializeField] internal float phase;
         [NonSerialized] internal MetroTrack track;
         public bool Broken { get; internal set; }
         public bool Active => track!=null;
         public int Metres => Active ? RoundToInt(track.Length) : 0;
-        public int Fleet => Active ? track.Fleet : 0;
+        public int Fleet => Trains(service);
         // City-scale legs use a 30 km/h cruise and 18 seconds at each stop.
         public int Headway => !Active ? 0 : operated
             ? Max(2,CeilToInt(2*(Metres/500f+.30f*stops.Length)/Fleet))
-            : Max(2,RoundToInt(track.Period / Fleet * .44f));
+            : Interval(service);
         [NonSerialized] internal bool operated;
         [NonSerialized] internal ParisRail.Segment[] alignment;
-        public int Cost => Active && !operated ? 72*Fleet + 16*stops.Length + (Metres+7)/8 : 0;
+        public int Cost => Active && !operated ? 72*Fleet + 16*stops.Length + (Metres+7)/8 + (Linked?Contract:0) : 0;
         public int Riders { get; internal set; }
         [NonSerialized] public int Waiting, Onboard, Boarded, Entering, Exiting;
     }
@@ -73,6 +84,7 @@ namespace Haven
                     if((uint)l.stops[j]>=tiles.Length || Array.IndexOf(l.stops,l.stops[j])!=j)
                     {l=new MetroLine(); break;}
                 if(float.IsNaN(l.phase)||float.IsInfinity(l.phase)) l.phase=0;
+                l.service=Clamp(l.service,0,2);
                 Lines[i]=l;
             }
             if(starter && saved==null && size==N && !RealRegion.Active) Seed();
@@ -170,7 +182,7 @@ namespace Haven
         {
             var saved=new MetroLine[Editable];
             for(int i=0;i<Editable;i++)
-                saved[i]=new MetroLine{stops=(int[])Lines[i].stops.Clone(),elevated=Lines[i].elevated,phase=Lines[i].phase};
+                saved[i]=new MetroLine{stops=(int[])Lines[i].stops.Clone(),elevated=Lines[i].elevated,service=Lines[i].service,mains=Lines[i].mains,phase=Lines[i].phase};
             return saved;
         }
 
@@ -219,6 +231,7 @@ namespace Haven
         {
             checkedLine=-1;
             sim.State.MetroCost=0;
+            sim.UtilityTunnels=default;sim.LocalTunnels=0;
             Array.Clear(sim.MetroHeadways,0,LineCount);
             Array.Clear(sim.MetroAccess,0,sim.MetroAccess.Length);
             for(int id=0;id<tiles.Length;id++){
@@ -247,6 +260,10 @@ namespace Haven
                     l.elevated=l.track.Profile.Mask;
                 }
                 l.track.Profile.Publish(tiles,0);
+                if(index<Editable && l.Tunnel){
+                    sim.LocalTunnels++;
+                    if(l.Linked)sim.UtilityTunnels.Add(new Unity.Mathematics.int3(l.stops[0],l.stops[^1],index));
+                }
                 sim.State.MetroCost+=l.Cost;
                 sim.MetroHeadways[index]=l.Headway;
                 Reach(index);

@@ -177,7 +177,7 @@ namespace Haven
             if(saved!=null&&saved.free)return RestoreShape(saved,map);
             if(saved==null||(uint)saved.address>=Count||(uint)saved.street>=Count||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count||
-               saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||saved.a==saved.b||saved.a==saved.c||saved.c==saved.b||
+               saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||saved.a==saved.b||saved.c==saved.b||
                (saved.side!=1&&saved.side!=-1)||saved.from<0||saved.to>Stations||saved.from>=saved.to||
                saved.depth<1200||saved.depth>9600||saved.ring==null||saved.ring.Length<10||
                saved.ring.Length>82||saved.ring.Length%4!=2)return null;
@@ -217,7 +217,8 @@ namespace Haven
                     if(owner>=0&&map[owner].mapped)return "Clear mapped buildings first";
                 }
                 if(t.mapped)return "Mapped site";
-                if(map[id].publicPath)return "Keep the promenade clear";
+                if(map[id].publicPath)foreach(var path in PublicPaths.For(map).lines)
+                    if(path.Overlaps(p))return "Keep the promenade clear";
                 if(Ring.Corner(map,id))return "Leave room for the roundabout";
                 if(Curves.InBoulevard(map,id,p))return "Leave room for the wide sidewalk";
                 if(t.kind==Kind.Road&&(t.corridor==12||t.corridor==6)&&!Curves.Curved(t)&&!Curves.RoadOverlap(t,id,id,p))continue;
@@ -233,13 +234,35 @@ namespace Haven
         string AllocateParcel(CurveParcel p,ParcelBook book){
             string obstacle=ParcelConflict(tiles,book,p);
             if(obstacle!=null)return obstacle;
-            foreach(var neighbor in frontParcels)if(p.Overlaps(neighbor))return "Overlapping lots";
+            foreach(var neighbor in fittingGap?reviewSites:frontParcels)if(p.Overlaps(neighbor))return "Overlapping lots";
             int best=-1;float score=float.MaxValue;
             foreach(int id in p.cells){
                 if(metro.Overhead(id)||rail.Overhead(id)||tiles[id].metroStop)return "Transit clearance";
-                if(tiles[id].kind!=Kind.Empty||brush.Contains(id))continue;
+                if(tiles[id].kind!=Kind.Empty||(fittingGap?reviewSites.Exists(site=>site.address==id):brush.Contains(id)))continue;
                 float d=(p.frame-Pos(id%N,id/N)).sqrMagnitude;
                 if(d<score){best=id;score=d;}
+            }
+            // Only reassign a tentative address. Never move a purchased title.
+            if(best<0&&!fittingGap&&FollowRoad&&frontParcels.Count==brush.Count){
+                var seen=new HashSet<int>();
+                bool Move(CurveParcel plot){
+                    foreach(int cell in plot.cells){
+                        if(tiles[cell].kind!=Kind.Empty||!seen.Add(cell))continue;
+                        int index=brush.IndexOf(cell);
+                        if(index>=0){
+                            var prior=frontParcels[index];
+                            var old=prior.DistrictModel(tiles,FrontPlan());
+                            if(!Move(prior))continue;
+                            brush[index]=prior.address;
+                            var next=prior.DistrictModel(tiles,FrontPlan());
+                            price+=Catalog.Price(next)-Catalog.Price(old);
+                            frontBays+=ParkingRows.Count(next.wings.site,prior.fit.Width,prior.fit.Depth)-ParkingRows.Count(old.wings.site,prior.fit.Width,prior.fit.Depth);
+                        }
+                        plot.Assign(cell);return true;
+                    }
+                    return false;
+                }
+                if(Move(p))return null;
             }
             if(best<0)return "No free address";
             p.Assign(best);
@@ -262,10 +285,10 @@ namespace Haven
             float requested=run.origin-dir*span*.5f;
             float usable=Min(span,run.Length);
             float edge=joined?run.origin:run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
-            for(int j=0;j<(singleBend?1:8)&&frontParcels.Count<8;j++){
+            for(int j=0;j<(singleBend?1:FollowLimit)&&frontParcels.Count<FollowLimit;j++){
                 span=Span(j);
                 float next=Clamp(edge+dir*span,0,run.Length);
-                if(joined&&(next-run.target)*dir>0)next=run.target;
+                if((joined||MetreSize&&j>0)&&(next-run.target)*dir>0)next=run.target;
                 if(!AutoSize&&Abs(next-edge)+.01f<span){
                     frontageStop=$"Need {span:0.#} m · {Abs(next-edge):0.#} m left on bend";break;
                 }
@@ -296,10 +319,11 @@ namespace Haven
                 int left=RoundToInt(Max(0,(run.target-edge)*dir));
                 unusedStreet+=left;
                 if(left>0){
+                    if(frontParcels.Count>=FollowLimit)frontageStop=$"{FollowLimit} lots · Continue at gold edge";
                     var ring=run.Margin(edge,MetreSize?fixedMetres[tool].y:AutoSize?LotTarget(seed).y*Size:plan.Depth*Size);
                     float area=0;
                     for(int i=0;i<ring.Length;i++)area+=Vector3.Cross(ring[i]-ring[0],ring[(i+1)%ring.Length]-ring[0]).y;
-                    bendGaps.Add((ring,left,Abs(area)*.5f,frontageStop??"End of row"));
+                    bendGaps.Add((ring,left,Abs(area)*.5f,frontageStop??"End of row",run,edge));
                 }
             }
             if(joined)return;

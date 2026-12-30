@@ -76,7 +76,8 @@ namespace Haven
         void CheckRoadSpace(){
             roadConflicts.Clear();
             if((tool!=1&&tool!=CurveTool)||SamplingRoad||PlacingItem||brush.Count==0||problem!=null)return;
-            bool curve=tool==CurveTool;
+            bool curve=tool==CurveTool||diagonal;
+            int firstPoint=StrokeStart,bend=StrokeHandle;
             var spec=Choice();
             if(spec.corridor!=0){
                 problem=LaneLayout.WidthError(spec.lanes,spec.corridor);

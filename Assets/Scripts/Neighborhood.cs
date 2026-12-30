@@ -46,7 +46,7 @@ namespace Haven
             bool leisure=k==Kind.Park;
             int width=leisure?500:440;
             Card(R(x,y,width+32,Catalog.Response(k)?381:leisure?550:500));
-            if(leisure&&Bay.World==0&&Button(R(x+16,y+498,500,36),"Promenades & fences    ›")){StartPath();return;}
+            if(leisure&&Button(R(x+16,y+498,500,36),"Promenades & fences    ›")){StartPath();return;}
             Icon(ToolIcon(tool),x+32,y+29,23,Palette(tool));
             Txt(R(x+54,y+11,208,36),leisure?"Parks & venues":Names[tool],19,White,true);
             if(leisure&&Button(R(x+206,y+12,133,34),"Design park",designGarden)){
@@ -506,7 +506,14 @@ namespace Haven
                 Txt(R(x,y,157,19),"1 / 2 changes",12,Muted);
                 Txt(R(x,y+18,157,24),$"{s.TransferRiders-s.MultiTransferRiders:N0} / {s.MultiTransferRiders:N0}",14,White,true);
                 if(HudLink(R(x+158,y,148,40),"Follow transfer  ›",Mint)){WatchLine(-1,true);return;}
-                if(PrimaryButton(R(x,y+48,306,40),"Meet a resident")){Browse();return;}
+                if(HudLink(R(x,y+40,148,20),$"Drop-offs  {s.SchoolEscorts:N0}",s.SchoolEscorts>0?Mint:Muted)&&s.SchoolEscorts>0){
+                    InspectDuty(s.sampleEscort);return;
+                }
+                if(HudLink(R(x+158,y+40,148,20),$"Site shifts  {s.SiteCommutes:N0}",s.SiteCommutes>0?Mint:Muted)&&s.SiteCommutes>0){
+                    InspectDuty(s.sampleCrew);return;
+                }
+                if(R(x,y+40,306,20).Contains(mouseUI))tip=$"Walk {s.ExtraWalkingLegs:N0} legs · {s.DutyWalkMinutes:N0} min   /   Bike {s.BikeEscorts:N0} · Car {s.CarEscorts:N0} families ({s.DutyDriveMinutes:N0} min)";
+                if(PrimaryButton(R(x,y+60,306,30),"Meet a resident")){Browse();return;}
                 if(Button(R(x,y+94,148,40),"Visit wings"))VisitOccupant();
                 if(Button(R(x+158,y+94,148,40),"Watch parking"))FindParkingArrival();
                 return;

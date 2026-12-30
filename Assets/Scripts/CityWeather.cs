@@ -6,32 +6,73 @@ namespace Haven
 {
     public sealed partial class Mayor
     {
-        static readonly string[] Skies={"Auto","Fair","Overcast","Rain","Clearing"};
-        int skyMode;
+        static readonly string[] Skies={"Auto","Fair","Overcast","Rain","Clearing","Snow"};
+        int skyMode,seasonPreview;
+        static readonly string[] SeasonNames={"Calendar","Spring","Summer","Autumn","Winter"};
+        int VisualDay=>seasonPreview switch{1=>104,2=>194,3=>284,4=>0,_=>wallet.Day};
         void NextSky(){
             skyMode=(skyMode+1)%Skies.Length;
             Notify("Weather  ·  "+Skies[skyMode]);
+        }
+        internal static float Forecast(int key)=>((Geo.Hash(unchecked((uint)(key+Bay.World*739+94)))>>8)&65535)/65535f;
+        internal static Unity.Mathematics.float4 DayForecast(int day){
+            int p=day*4;
+            return new Unity.Mathematics.float4(Forecast(p),Forecast(p+1),Forecast(p+2),Forecast(p+3));
+        }
+        // The HUD calendar has twelve 30-day months. Cache a daily solar offset,
+        // using a milder range for subtropical and Pacific coast cities.
+        internal static float SeasonSun(int day,int world){
+            float amplitude=world==11?.09f:world==1||world==4||world==5||world==8?.32f:.19f;
+            return amplitude*Cos((day%360-170)*PI/180);
         }
         void UpdateSky(){
             // Interpolate seeded six-hour forecasts across midnight and save loads.
             float hour=localTime;
             int day=wallet.Day;
             int period=day*4+FloorToInt(hour/6);
-            float Forecast(int key)=>((Geo.Hash(unchecked((uint)(key+Bay.World*739+94)))>>8)&65535)/65535f;
             float storm=Lerp(Forecast(period),Forecast(period+1),SmoothStep(0,1,Repeat(hour,6)/6));
             float rain=SmoothStep(0,1,InverseLerp(.71f,.93f,storm));
             float cloud=SmoothStep(0,1,InverseLerp(.24f,.8f,storm));
             float wet=Max(rain,.74f*InverseLerp(.76f,.95f,Forecast(period))*(1-Repeat(hour,6)/6));
             if(skyMode>0){
-                rain=skyMode==3?1:0;
+                rain=skyMode==3||skyMode==5?1:0;
                 cloud=skyMode==1?0:skyMode==4?.26f:1;
                 wet=skyMode>=3?1:0;
             }
-            float season=Repeat(day/365f,1);
+            float season=liveParis!=null?(liveParis.DisplayTime.DayOfYear-1)/365f:Repeat(VisualDay/360f,1);
             float autumn=Clamp01(1-Abs(season-.79f)*7);
             float winter=Clamp01(1-Min(season,1-season)*7);
-            view.Weather(rain,cloud,wet,autumn,winter);
-            if(traffic!=null)traffic.Rain=rain;
+            float spring=Clamp01(1-Abs(season-.29f)*6);
+            float summer=Clamp01(1-Abs(season-.54f)*6);
+            float climate=Bay.World==11?.08f:Bay.World==2||Bay.World==6||Bay.World==10?.4f:1;
+            float cold=Bay.World==3||Bay.World==7?1:Bay.World==1||Bay.World==5||Bay.World==4||Bay.World==8?.62f:Bay.World==9?.38f:0;
+            float freeze=skyMode==5?1:skyMode==0?SmoothStep(0,1,InverseLerp(.24f,.66f,winter*cold)) : 0;
+            autumn*=climate;winter*=climate;
+            if(liveParis?.pulse?.atlas?.life is DistrictLife life){
+                float leaf=InverseLerp(.055f,.54f,life.Green(focus,season));
+                summer=Lerp(summer,leaf,.4f);
+                spring*=.68f+.54f*leaf;
+                autumn*=1-.46f*leaf;
+                winter*=1-.48f*leaf;
+            }
+            Shader.SetGlobalVector("_Season",new Vector4(spring*climate,summer,freeze,freeze*wet));
+            float mist=Clamp01(1-Abs(hour-6.4f)/2.15f)*(.28f+.36f*winter+.36f*wet)*(1-rain);
+            Vector4 wind=Vector4.zero;
+            if(liveParis!=null){
+                var weather=liveParis.weather;
+                var report=weather.current;
+                // Do not inherit the player's simulated rain, winter snow or sky override.
+                rain=report?.rain??0;mist=report?.mist??0;cloud=report?.cloud??.22f;
+                freeze=report?.snow??0;wet=report==null?0:weather.wet;
+                if(report!=null){
+                    var drift=report.Drift;
+                    wind=new Vector4(drift.x,drift.y,1,(float)(liveParis.data.ViewNow%3600));
+                }
+                Shader.SetGlobalVector("_Season",new Vector4(spring*climate,summer,freeze,freeze*wet));
+            }
+            Shader.SetGlobalVector("_ParisWind",wind);
+            view.Weather(rain,cloud,wet,autumn,winter,mist,hour);
+            if(traffic!=null){traffic.Rain=rain;traffic.Snow=freeze*rain;}
         }
     }
     public sealed partial class HarborView
@@ -42,11 +83,21 @@ namespace Haven
         readonly System.Collections.Generic.List<int> asphalt=new();
         readonly byte[] condition=new byte[Count*2];
         bool finishDirty;
+        // Average wear of the flats on each lot, and lots behind a scaffold.
+        internal static readonly byte[] HomeWear=new byte[Count];
+        internal static readonly System.Collections.Generic.HashSet<int> HomeWorks=new();
         // Update projected wear without invalidating the district mesh on birthdays.
         void FinishAge(int id,in Tile tile){
             int i=id*2+1;
             byte age=tile.kind>=Kind.Homes&&tile.level>0&&tile.build==0?
-                (byte)Clamp((tile.age/30)*8+Min(110,tile.distress),0,255):(byte)0;
+                (byte)Clamp((tile.kind==Kind.Homes&&!tile.mapped&&HomeWear[id]>0?HomeWear[id]:(tile.age/30)*8)+Min(110,tile.distress),0,255):(byte)0;
+            // Refurbished facades start clean. Vacancy and structural damage
+            // show through even on relatively new lots. Reuse the wear texture.
+            if(tile.build==0&&tile.kind>=Kind.Homes&&Grid.Zoned(tile.kind)){
+                if(tile.condition.repaired&&tile.condition.damage==0)age=(byte)Min(28,(int)age);
+                if(tile.condition.closed>0||tile.condition.damage>0)
+                    age=(byte)Max((int)age,Min(255,80+tile.condition.damage*2+(tile.condition.closed>0?52:0)));
+            }
             if(condition[i]!=age){condition[i]=age;finishDirty=true;}
         }
         Texture2D roadCondition;
@@ -67,10 +118,10 @@ namespace Haven
             roadCondition.LoadRawTextureData(condition);roadCondition.Apply(false);
             Shader.SetGlobalTexture("_RoadWearMap",roadCondition);
         }
-        internal void Weather(float rain,float cloud,float wet,float autumn,float winter){
+        internal void Weather(float rain,float cloud,float wet,float autumn,float winter,float mist,float hour){
             rainfall=rain;overcast=cloud;
             Shader.SetGlobalVector("_CityWeather",new Vector4(rain,cloud,wet,quality?1:0));
-            Shader.SetGlobalVector("_Foliage",new Vector4(autumn,winter,0,0));
+            Shader.SetGlobalVector("_Foliage",new Vector4(autumn,winter,mist,hour));
         }
         void RainCurtain(float distance,bool inside){
             if(rainfall<.04f||inside||distance>340||cam.cullingMask==0)return;

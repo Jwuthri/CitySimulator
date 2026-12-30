@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "id": "daylight",
+  "title": "Daylight terraces",
+  "wall": 6, "trim": 5, "roof": 1, "ground": 3, "middle": 1, "top": 1
+}

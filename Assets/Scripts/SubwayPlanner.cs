@@ -27,7 +27,7 @@ namespace Haven
                 var line=metro.Lines[railIndex];
                 int mask=line.elevated^(1<<metroStation);
                 if(!metro.Fits(line.stops,mask)){Notify(MetroProfile.Obstructed);return;}
-                var edit=new Edit{rail=railIndex,stops=(int[])line.stops.Clone(),elevated=line.elevated};
+                var edit=MetroEdit(line);
                 line.elevated=mask;
                 metro.Refresh();Record(edit);ApplyEdit(edit);
                 PlayBuild();
@@ -42,8 +42,8 @@ namespace Haven
             var stops=metro.Lines[railIndex].stops;
             if(lot<0&&stops.Length==0)return;
             bool remove=Array.IndexOf(stops,lot)>=0;
-            var edit=new Edit{rail=railIndex,stops=(int[])stops.Clone(),elevated=metro.Lines[railIndex].elevated,
-                price=remove||lot<0?0:metro.Price(railIndex,lot)};
+            var edit=MetroEdit(metro.Lines[railIndex]);
+            edit.price=remove||lot<0?0:metro.Price(railIndex,lot);
             string error=null;
             if(lot<0)metro.Clear(railIndex);
             else error=remove?metro.Remove(railIndex,lot):metro.Add(railIndex,lot);
@@ -104,6 +104,8 @@ namespace Haven
             y+=44;
             var route=metro.Lines[railIndex];var s=sim.Stats;
             int n=route.stops.Length;
+            if(serviceSheet&&route.Active){TunnelSheet(x,y,route);return;}
+            serviceSheet=false;
             void Row(string k,string v,Color? c=null){
                 Txt(R(x,y,143,22),k,14,Muted);
                 Txt(R(x+144,y,162,22),v,14,c??White,true,2);
@@ -117,7 +119,10 @@ namespace Haven
             LineOccupancy(x,y,306,network,route.Active);
             y+=89;
             Row("Line cost",Money(route.Cost)+" / mo",Gold);
-            Row("Streets riders",s.LocalMetroRiders.ToString("N0"));
+            if(route.Active){
+                if(Button(R(x,y,306,25),"Train frequency & tunnel utilities"))serviceSheet=true;
+                y+=27;
+            }else Row("Streets riders",s.LocalMetroRiders.ToString("N0"));
             Row("Network fares",wallet.TransitPass?"Free travel":Money(s.MetroRevenue)+" / mo",Mint);
             Row("Network cost",Money(s.MetroExpense)+" / mo",Gold);
             y+=6;

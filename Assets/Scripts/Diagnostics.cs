@@ -30,6 +30,95 @@ namespace Haven
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-serviceDeskQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Azure10/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return ServiceDeskFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-charterQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Charter/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return CharterFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-responseQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Response/"))+"/";
+                Directory.CreateDirectory(dir);
+                yield return ResponseFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-gazetteQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Gazette/"))+"/";
+                Directory.CreateDirectory(dir);
+                rate=0;cycle=false;clock=12;localTime=10.15f;
+                AdvanceCityDay();
+                if(sim.TryScheduled(0,out var founder,out _))sim.TrackLine(founder);
+                wallet.civic.Campaign(1,sim.Stats);
+                var f=wallet.civic;
+                if(f.fireDay!=wallet.Day||f.album==null)Debug.LogError("Gazette missing opening events");
+                focus=goal=Grid.Pos(f.fireLot%Grid.N,f.fireLot/Grid.N)+Vector3.up*4;
+                distance=goalDistance=68;tilt=goalTilt=39;angle=goalAngle=35;PlaceCamera();
+                yield return Photo("Fire");
+                utilitySection=true;Open(Panel.Metro);yield return Photo("Section");Close();
+                if(!trench||trench.vertexCount==0)Debug.LogError("Gazette missing utility section");
+                AdvanceCityDay();
+                noticeEnd=0;view.Rebuild(true);yield return Photo("Damage");
+                if(tiles[f.fireLot].condition.damage==0||wallet.civic.worst==0)Debug.LogError("Gazette fire damage absent");
+                TourMarket();focus=goal;distance=goalDistance;tilt=goalTilt;angle=goalAngle;PlaceCamera();
+                yield return Photo("Market");
+                for(int i=0;i<6;i++){Gazette(i);yield return Photo("Page"+i);}
+                var copy=JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState())).civic;
+                if(copy.tracked!=f.tracked||copy.pledge!=2||copy.paper.Length==0||copy.album.Length==0)
+                    Debug.LogError("Gazette persistence failed");
+                Close();
+                localTime=8.01f;
+                if(FindAudience(true)){
+                    focus=goal;distance=goalDistance;tilt=goalTilt;angle=goalAngle;PlaceCamera();
+                    for(int frame=0;frame<20;frame++)yield return null;
+                    yield return Photo("Performance");
+                    int viewers=0;
+                    for(int j=0;j<traffic.Street.Count;j++){
+                        var actor=traffic.Street.Items[j];
+                        if(actor.Activity==StreetActivity.Listening||actor.Activity==StreetActivity.Applauding)viewers++;
+                    }
+                    Debug.Log($"Gazette audience {viewers} on screen, {sim.Stats.Listeners} planned at {localTime}");
+                    if(viewers==0)Debug.LogError("Gazette missing visible listener");
+                    if(sim.ScheduledById(performanceGuest,out var guest,out _)){
+                        Debug.Log($"Gazette visit {guest.Id} lot {guest.ShowLot} at {guest.Destination(localTime)} start {guest.ShowStart} end {guest.ListenEnd} activity {guest.Activity(localTime)}");
+                        localTime=(guest.ListenEnd-.5f)/60;
+                        yield return Photo("Applause");
+                        bool responded=false;
+                        for(int j=0;j<traffic.Street.Count;j++)
+                            if(traffic.Street.Items[j].Id==guest.Id&&traffic.Street.Items[j].Activity==StreetActivity.Applauding)responded=true;
+                        if(!responded)Debug.LogError("Gazette missing applause");
+                        else Debug.Log($"Gazette applause from listener {guest.Id}");
+                    }else Debug.LogError("Gazette missing guest");
+                }else Debug.LogError("Gazette missing planned listener");
+                noticeEnd=0;
+                int address=f.fireLot;
+                var quote=PriceWork(address,Intervention.Repair);
+                InspectDamage(address);
+                focus=goal;distance=goalDistance;tilt=goalTilt;angle=goalAngle;PlaceCamera();
+                yield return Photo("Repair");
+                Close();
+                int cash=wallet.Money;
+                if(!OrderWork(address,Intervention.Repair)||wallet.Money!=cash-quote.cost)Debug.LogError("Gazette repair order "+quote.error);
+                else{
+                    yield return Photo("Scaffold");
+                    for(int i=0;i<quote.days;i++){
+                        AdvanceCityDay();
+                        if(i%5==0)yield return null;
+                    }
+                    if(tiles[address].condition.damage!=0||!tiles[address].condition.repaired)Debug.LogError("Gazette restoration failed");
+                    Debug.Log($"Gazette repair cost {quote.cost} in {quote.days} days, capacity now {Catalog.Capacity(tiles[address])}");
+                    noticeEnd=0;yield return Photo("Restored");
+                }
+                for(int j=wallet.Day;j<31;j++)AdvanceCityDay();
+                if(wallet.economy.applied!=30)Debug.LogError("Gazette monthly quote not applied");
+                Debug.Log($"Gazette day {wallet.Day} orders {wallet.economy.activeOrders}% and speculation {wallet.economy.activePremium}");
+                Gazette(1);yield return Photo("WardPoll");
+                Gazette(2);yield return Photo("Economy");
+                Debug.Log("Gazette QA finished");
+                Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-directoryQA")>=0){
                 yield return DirectoryFlight(Photo);Application.Quit();yield break;
             }
@@ -73,6 +162,23 @@ namespace Haven
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase15QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Phase15/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return PhaseFourteenFlight(Photo,true);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase14QA")>=0){
+                yield return PhaseFourteenFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase13QA")>=0){
+                yield return PhaseThirteenFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase12QA")>=0){
+                yield return PhaseTwelveFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase11QA")>=0){
+                yield return PhaseElevenFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase10QA")>=0){
                 yield return PhaseTenFlight(Photo);Application.Quit();yield break;
             }
@@ -81,6 +187,15 @@ namespace Haven
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase8QA")>=0){
                 yield return PhaseEightFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-exploreQA")>=0){
+                var suite=ExploreFlight(Photo);
+                while(true){
+                    try{if(!suite.MoveNext())break;}
+                    catch(System.Exception e){Debug.LogException(e);break;}
+                    yield return suite.Current;
+                }
+                Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-connectionsQA")>=0){
                 var suite=ConnectionsFlight(Photo);
@@ -94,6 +209,21 @@ namespace Haven
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-decisionsQA")>=0){
                 yield return PhaseTwoFlight(Photo);Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-annualQA")>=0){
+                var suite=ReviewFlight(Photo);
+                while(true){
+                    try{if(!suite.MoveNext())break;}
+                    catch(System.Exception e){Debug.LogException(e);break;}
+                    yield return suite.Current;
+                }
+                Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-waterfrontQA")>=0){
+                yield return WaterfrontFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-renewalQA")>=0){
+                yield return RenewalFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-surveyQA")>=0){
                 yield return StreetSurveyFlight(Photo);Application.Quit();yield break;
             }
@@ -105,6 +235,10 @@ namespace Haven
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-planningQA")>=0){
                 yield return PlanningFlight(Photo);
+                Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-housingQA")>=0){
+                yield return HousingFlight(Photo);
                 Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metropolisQA")>=0){

@@ -81,6 +81,14 @@ namespace Haven
             }
             g.Box(p+up*(h*.5f),new Vector3(w,h,w*.78f),Metal,yaw);
             var roof=p+up*h;
+            if(lod==Close&&w>6){
+                // Paired intake ducts bridge fan cabinets behind the antenna.
+                float side=(seed&1)==0?1:-1;
+                var duct=roof+z*(side*.225f*w)+up*.67f;
+                g.Box(duct,new Vector3(.32f*w,.48f,.68f),Metal,yaw);
+                for(int band=-1;band<=1;band++)
+                    g.Box(duct+x*(band*.095f*w),new Vector3(.085f,.54f,.74f),Trim,yaw);
+            }
             g.Box(roof,new Vector3(w+.69f,.84f,w*.81f),Trim,yaw);
             if((seed>>3)%3==1 && p.y>60)
             {
@@ -101,6 +109,11 @@ namespace Haven
                     if(lod==Close){
                         g.Cylinder(fan,w*.106f,.26f,Dark,8);
                         g.Cylinder(fan+up*.25f,w*.069f,.13f,Metal,8);
+                        // Hub and guard bars inside the actual fan housing.
+                        g.Cylinder(fan+up*.38f,w*.022f,.06f,Dark,6);
+                        for(int bar=-2;bar<=2;bar++)
+                            g.Box(fan+up*.415f+x*(bar*w*.032f),
+                                new Vector3(.044f,.042f,w*(.196f-.022f*Abs(bar))),Vent,yaw);
                     }else{
                         var u=x*(w*.094f);var v=z*(w*.094f);
                         fan+=up*.025f;

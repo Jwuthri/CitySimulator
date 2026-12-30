@@ -159,7 +159,7 @@ namespace Haven
             if((uint)saved.street>=Count||(uint)saved.address>=Count||
                saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||
                saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
-               (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.a==saved.c||saved.b==saved.c)||
+               (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.b==saved.c)||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
             var p=new CurveParcel{free=true,frontageWidth=saved.frontageWidth,painted=saved.painted,streetLot=saved.streetLot,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
             if(p.SurveyShape()!=null||!p.cells.Contains(saved.address)||
@@ -193,7 +193,7 @@ namespace Haven
             var model=p.DistrictModel(tiles,t);
             if(copiedPaint.Custom&&p.FitsPlan(copiedPaint)&&model.rules.Allows(copiedPaint))
                 model.wings=copiedPaint;
-            return model;
+            return p.Measure(model);
         }
         bool FreeLot=>freeShape&&ChooseType&&(placeDepot||Zoned((Kind)tool)||Catalog.ServiceSite((Kind)tool));
         void ToggleServiceShape(){

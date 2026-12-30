@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidehaven · After Azure 8</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#172f30;font:16px/1.58 system-ui,sans-serif}main,nav{width:min(1220px,93vw);margin:auto}nav{display:flex;gap:20px;flex-wrap:wrap;align-items:center;padding:22px 0;font-size:14px}nav b{margin-right:auto;letter-spacing:1px}a{color:#146761;text-underline-offset:3px}nav a{text-decoration:none;color:inherit}header{background:linear-gradient(90deg,#071f25ef,#061c259e 54%,#0c262525),url(../Build/Neighborhoods/AzureCinema.png) center 48%/cover,#0c2a30;color:#fff;padding:clamp(25px,5vw,74px);border-radius:18px}
+h1,h2,h3,p{margin:0 0 14px}h1,h2,h3{line-height:1.14;letter-spacing:-.035em}h1{font:normal clamp(40px,5.2vw,75px)/1.01 Georgia,serif;letter-spacing:-.04em;max-width:680px;margin:13px 0 20px}header p{max-width:560px;font-size:18px;text-shadow:0 1px 4px #0a2124}small,.tag{font:bold 12px/1.55 system-ui;letter-spacing:.1em;text-transform:uppercase;color:#19665d}header small{color:#8de7ca}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}.grid a{display:block;border-top:4px solid #278270;background:white;text-decoration:none;border-radius:6px;padding:16px;color:inherit}.grid b{display:block;font-size:18px;margin:5px 0}.grid span{font-size:14px;display:block;color:#50625e}.grid a:hover{background:#e0f1e9}.grid a:last-child{border-color:#c08b39}
+section{margin:46px 0;scroll-margin-top:24px}h2{font-size:clamp(25px,3vw,37px);margin:6px 0 14px}h3{font-size:22px;margin:34px 0 12px}summary{cursor:pointer;font-weight:650;font-size:18px;line-height:1.4;padding:18px;list-style:none}summary:before{content:'＋';color:#237967;margin-right:13px}details[open]>summary:before{content:'−'}details{border-bottom:1px solid #d3dad5;background:white;border-radius:6px;margin-top:6px}details[open]>summary{background:#163a3c;color:#fff;border-radius:6px 6px 0 0}details[open]>summary:before{color:#8de7ca}article{padding:12px 28px 22px;overflow:auto}article p,article li{max-width:90ch}article :is(h1,h2){display:none}article>p:first-child{margin-top:12px}article li{margin-bottom:8px}table{width:100%;font-size:14px;border-collapse:collapse;margin:15px 0}td,th{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid #dce3df}th{background:#e4eae6}tbody tr:hover{background:#f1fbf6}.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:18px 0}select,button,input{font:inherit;font-size:15px;background:white;color:#143730;padding:10px 14px;border-radius:8px;border:1px solid #b3c5be;max-width:100%}button,select{cursor:pointer}button{background:#173e3d;color:white}button:hover{background:#146761}#pick{flex:1;min-width:min(100%,230px)}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;background:#102728;border-radius:10px;overflow:hidden}figure img{display:block;width:100%;height:100%;max-height:420px;object-fit:contain}figure a{display:grid;aspect-ratio:1.68;place-items:center}figcaption{padding:10px 15px;color:#c3e6dc;font-size:14px}#note{background:#dfede5;padding:17px 21px;border-radius:8px;margin-top:12px}#note b{margin-right:12px;color:#146759}.data{overflow:auto;max-height:490px;background:white;border-radius:10px}.data table{margin:0;white-space:nowrap}.data th{position:sticky;top:0}#count{margin-left:auto;font-size:14px}.data td:nth-child(2){font-weight:600}.mute,footer{color:#526a66;font-size:14px}.foot{border-top:1px solid #cad7d0;padding:20px 0 44px}a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #db9737;outline-offset:2px}
+@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}article{padding:9px 16px}nav{gap:12px}}@media(max-width:520px){.grid{grid-template-columns:1fr}nav b{width:100%}header p{font-size:16px}#pick{flex-basis:100%;order:-1}summary{font-size:16px}.toolbar{gap:6px}article table{table-layout:fixed;font-size:13px;overflow-wrap:anywhere}article td,article th{padding:8px 5px}article{overflow-wrap:anywhere}}
+</style>
+<nav><b>TIDEHAVEN　/　DESIGN REVIEW</b><a href="#plan">Roadmap</a><a href="#hud">44 HUD views</a><a href="#models">121 models</a><a href="AZURE-AFTER-8.md">Markdown ↗</a></nav>
+<main>
+<header><small>Port Azure　 /　 After Phase 8</small>
+<h1>What changes on<br>one street?</h1>
+<p>Follow an alert to a shop, recognize the homes next door and see whether a change helped. Four proposed phases take that test from the pavement to the skyline.</p></header>
+<div class="grid">
+<a href="#azure9"><small>Azure 9　·　35–38</small><b>Read the street</b><span>One address across the HUD. More variety along a bend.</span></a>
+<a href="#azure10"><small>Azure 10　·　39–42</small><b>Run services</b><span>Trace outages, follow a crew and see a working civic site.</span></a>
+<a href="#azure11"><small>Azure 11　·　43–46</small><b>Manage a busy curb</b><span>Trade a parking space for deliveries and check the bus queue.</span></a>
+<a href="#azure12"><small>Azure 12　·　47–50</small><b>Build above the street</b><span>Test one road crossing, stepped sites and a dense skyline.</span></a>
+</div>
+<section id="plan"><small>01　 /　 Build order</small><h2>Start with the apartment bend</h2>
+<p>Two families accounted for <b>36 of 53 fitted homes</b> in the recorded sample. A citywide score can also stay flat after a local repair. Azure 9 tackles both problems with the same set of addresses.</p>
+<details id="evidence"><summary>What changed since the last review</summary><article><table>
+<thead>
+<tr>
+  <th>Area</th>
+  <th>Evidence</th>
+  <th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Daily HUD</td>
+  <td>Compare <a href="../citystate-metropolis-full-package/citystate-hud/04-demand-drawer.jpg">reference 04</a>, <a href="../citystate-metropolis-full-package/citystate-hud/20-building-summary.jpg">20</a> and <a href="../citystate-metropolis-full-package/citystate-hud/43-land-value-warning.jpg">43</a> with <a href="../Build/Fusion-Master/Demand.png">demand</a>, <a href="../Build/PortAzurePhase5/StreetWhy.png">street cards</a> and <a href="../Build/Azure8/annualRank/ReviewCompare.png">branch comparisons</a>.</td>
+  <td>The reference keeps context close to the action. Tidehaven has more detailed records, split between different screens. Keep one selection and explain the units when moving between them.</td>
+</tr>
+<tr>
+  <td>What counts as a gap</td>
+  <td><a href="../Assets/Scripts/StreetWatch.cs">StreetWatch</a> counts missing services at one address. <a href="../Assets/Scripts/Simulation/Development.cs">Development</a> counts zoned sites missing power <strong>or</strong> water once each. <a href="../Assets/Scripts/MunicipalAccounts.cs">Monthly accounts</a> store that second number.</td>
+  <td>A house missing water, power and fire cover contributes <strong>3</strong> to the street measure and <strong>1</strong> to the city measure. Restoring fire changes only the first. Both answers are useful. Rename and link them.</td>
+</tr>
+<tr>
+  <td>Gameplay</td>
+  <td><a href="BUILDING-RENEWAL.md">Renewal</a>, <a href="GAZETTE.md">the Gazette</a>, <a href="CITY-CHARTER.md">charters</a>, <a href="REAL-ESTATE-SIMULATION.md">deeds and mortgages</a> and <a href="../Build/Phase14/Results.md">paid block trials</a> exist. The four trials reported <strong>0, 5, 6 and 7 occupied homes out of 10</strong> at day 360.</td>
+  <td>Reuse them. Add a street-scale comparison beside the annual score. Avoid promising that all projects pay for themselves.</td>
+</tr>
+<tr>
+  <td>Art</td>
+  <td><a href="model-coverage.csv">The installed bank</a> covers all five archives. <a href="../Build/PortAzurePhase5/SurveyModels.csv">The recorded street survey</a> gives a separate view of which families appeared.</td>
+  <td>Focus on repetitive frontages, shop corners, civic activity and close-up detail. Preserve the original vehicles and architecture that already work.</td>
+</tr>
+<tr>
+  <td>Infrastructure</td>
+  <td><a href="WATERFRONT.md">Single-site terraces, flat merges and stop observations</a> work. <a href="../citystate-metropolis-full-package/tuned-values/RoadTool.txt">The road settings</a> cover grade and height.</td>
+  <td>A bridge with a road underneath requires separate routes, levels and access rules. Test one crossing before designing interchanges.</td>
+</tr>
+</tbody>
+</table>
+</article></details><details id="order"><summary>Delivery order</summary><article><table>
+<thead>
+<tr>
+  <th>Azure phase</th>
+  <th>Player outcome</th>
+  <th>First test</th>
+  <th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td><strong>9 · Read the street</strong></td>
+  <td>Follow one problem across the HUD and recognize each address on a bend</td>
+  <td>Port Azure shop and eight apartments</td>
+  <td>Medium, mostly UI and rendering</td>
+</tr>
+<tr>
+  <td><strong>10 · Run services</strong></td>
+  <td>Trace an outage, compare repairs and see the response at the site</td>
+  <td>Two networks, a clinic and a waste round</td>
+  <td>High, persistent history and dispatch</td>
+</tr>
+<tr>
+  <td><strong>11 · Manage a busy curb</strong></td>
+  <td>Trade parking for loading, improve a delivery and check the effect on bus riders</td>
+  <td>One shop, stop, crossing and bicycle lane</td>
+  <td>High, shared reservations and daily accounts</td>
+</tr>
+<tr>
+  <td><strong>12 · Build above the street</strong></td>
+  <td>Carry a road across an active corridor and see its impact in a dense district</td>
+  <td>One two-level crossing and a raised terrace</td>
+  <td>Prototype first, road topology affects every trip</td>
+</tr>
+</tbody>
+</table>
+<p>The first two workstreams in Azure 9 can proceed independently. Azure 10 needs stable site identity from 35. Azure 11 reuses the journey and event records from 40. Start the feasibility test in 47 early. If it fails, the dense-city art pass and the first three phases can still ship.</p>
+</article></details><details id="azure9" open><summary>Azure 9 · Read the street</summary><article><h3>35 · Keep one address selected through the HUD</h3>
+<p>Start from <a href="../Assets/Scripts/AlertJournal.cs">alert cases</a>, <a href="../Assets/Scripts/StreetCards.cs">the street card</a>, <a href="../Assets/Scripts/CityBar.cs">the tool drawer</a> and <a href="../Assets/Scripts/MapLayers.cs">the map return path</a>. Add a narrow strip above the existing dock while inspecting. Show the address, the most important measured reason, the last observation and one next action. A separate count opens other reasons. An alert, resident letter and news story can point to one address without becoming three new popups. Preserve their different dates, sources and closure rules.</p>
+<p>Show a small cross-section with costs and access changes when a road tool is open. Let the player return to the problem after preview or cancellation. Keep the selected and pinned address, camera, active layer and simulation speed. A demolished site gets an explicit “site replaced” state. A new occupant at the same coordinates must never inherit a success.</p>
+<p><strong>Pass</strong> · Open a fire warning, visit its provider, preview a street edit, cancel and go back. Repeat from a letter, with two pinned addresses, normal and large text. Verify no click passes into the map, no alert steals a drag and Escape backs out one step.</p>
+<h3>36 · Compare a street across save branches</h3>
+<p>Label the <a href="../Assets/Scripts/BranchReview.cs">city table</a> <strong>Sites without power or water</strong> and the local measure <strong>Missing services</strong>. Show counts by service and a denominator. Use a short column heading plus plain-language help where space is tight. Distinguish today, a closed month, a projection and a partial sample. Highlight change in the selected metric without suggesting causality.</p>
+<p>Add a compact optional month-close summary for tracked addresses only. Match origin, rules, calendar, baseline and surviving site identity, including a replacement marker. Carry works paid, occupancy, filled jobs and the service breakdown. Use versioned preview data with size limits and the current read-only browsing path. Explain why a branch lacks comparable records. Older saves start collecting new fields at the next complete close.</p>
+<p><strong>Pass</strong> · Reuse <a href="../Build/PortAzurePhase5/results.md">shop 25136</a> and the <a href="../Build/Azure8/results.md">repair branch</a>. Show the shop's fire deficit separately from its remaining problems. Compare two identical city scores and different local results. Test a sold address, replacement, undo, missing preview, mid-month reload and no earlier baseline.</p>
+<h3>37 · Vary apartments and shops along a bend</h3>
+<p><a href="../Assets/Scripts/Architecture/AzureBays.cs">AzureBays</a> chooses one compatible two-storey part before looping over bays and floors. <a href="../Assets/Scripts/Architecture/FrontageBuildings.cs">The perimeter renderer</a> supplies the backing and corners. Keep both. Select two or three compatible rhythms per frontage where available. Use stable address and span seeds, shared floor lines, coherent trim and a distinct entrance bay. Keep contiguous groups of windows together. Never randomize every window independently.</p>
+<p>Separate style origin from geometry eligibility. <a href="../Assets/Scripts/LocalStyles.cs">Local styles</a> write a finish to the render copy. The automatic frontage path requires an empty style key. A pack can therefore suppress eligible fitted walls. Compare <strong>originals / nearest block / applied / reset</strong> on the very same row. Prefer compatible material changes on the existing geometry. Never override a purchased finish, custom wing or protected site. Make <a href="../Assets/Scripts/FrontageAudit.cs">the survey</a> use the same address-aware preview path as <a href="../Assets/Scripts/HarborView.cs">the renderer</a>.</p>
+<p>For the <strong>20 perimeter shops</strong> in the recorded view, test a separate retail frontage on clear spans. Place display windows, a shop sign and a recessed entrance at the real door. Keep clipped corner wedges, accessible passageways, shuttered vacant shops and original fallbacks. Use the existing <a href="../Assets/Scripts/Architecture/ModuleFittings.cs">fittings</a> only after transforming attachment points and normals into each fitted bay.</p>
+<p><strong>Pass</strong> · Test inner and outer bends, a mixed-use address, an odd top floor, acute shop corner and a player-styled building. On an eight-address fixture with three compatible families, target at least three distinguishable frontage compositions and no adjacent identical full façades. Confirm doors, parking, footprint, access, ownership and cash stay fixed. Check both detail levels and reload.</p>
+<h3>38 · Check the close-up and the skyline together</h3>
+<p>Measure candidate parts, pieces actually emitted, and visible results separately. Split “distance or surface” into detail level, surface incompatibility and roof filtering. Record clearance, door, density and missing part separately. On an eligible fixture show one successful façade detail and planter, plus deliberate rejection at a narrow door. Keep valid empty walls.</p>
+<p>Use <a href="../Assets/Resources/UrbanSurfaces.cginc">the existing room materials</a> and <a href="../Assets/Resources/District.shader">opening-hour lighting</a>. Compare a lit rented home, vacant upper floor, open shop, shuttered bay and night clinic. Verify the glass mask on fitted sections and continuity across distance changes. Add roof equipment clusters, recessed service floors and crown variants only on compatible roofs. Keep silhouettes recognizable from across the district.</p>
+<p><strong>Pass</strong> · Capture 33, 125 and 376 m views by day, rain and night, including an occupied bend and a dense tower district. Repeat from the opposite direction. A staged empty row cannot establish an occupied building's lighting. Record repeated sequences, seams, floating signs, blocked doors and abrupt detail changes.</p>
+</article></details><details id="azure10"><summary>Azure 10 · Run services</summary><article><h3>39 · Trace an outage and test a remedy</h3>
+<p>The supplied <a href="../citystate-metropolis-full-package/tuned-values/UtilityNetwork.txt">utility visualization settings</a> suggest an effective interaction. Select a plant to reveal the network it can reach. In Tidehaven, start from <a href="../Assets/Scripts/Simulation/StreetNetworks.cs">street groups</a>, <a href="../Assets/Scripts/ServicePanel.cs">provider cards</a> and <a href="CITY-CHARTER.md">leased metro mains</a>. Show connected capacity, staffed output where applicable, committed demand, imports, exports and the limiting segment. Animate a brief expansion across reachable streets, or use a static outline with motion disabled. Show shared supply without inventing an exclusive provider for each house.</p>
+<p>From a household, distinguish a severed connection, a rotating shortage, lost imports and a building still under construction. Reuse the planning track's proposed connection quote when available. Add a preview of temporarily losing the largest contributor.</p>
+<p><strong>Pass</strong> · Two street grids share a tunnel lease. End the lease, restore it and sever one approach. Reconcile the balances at both ends. Do not create extra generation, road travel or a phantom connection between nearby tracks.</p>
+<h3>40 · Measure continuity and follow one response</h3>
+<p>Keep a bounded 30-day service history by network and issue, with affected address-days, observed days, longest consecutive outage and recovery date. Count service at the simulation's actual resolution. Retain the original affected addresses when a network splits. Show a separate incident sequence for dispatch, arrival, work and return. Label estimated times and observed events distinctly.</p>
+<p><a href="GAZETTE.md">Gazette dispatch</a> describes fire response estimates independently of rendered vehicle movement. Reuse its existing damage assessment, spread and repairs. Keep dispatch authoritative outside the camera. Give the order and the visible vehicle the same incident ID, route revision and destination where a real route exists. If a road closes, reroute or show the failed response explicitly. Never let a missing visual vehicle cancel a simulated rescue.</p>
+<p><strong>Pass</strong> · Follow the same incident at the curb, across town, at fast speed and after reload. One dispatch consumes one crew assignment. A real blocked road changes the result consistently. A different camera does not.</p>
+<h3>41 · Make civic sites explain their work</h3>
+<table>
+<thead>
+<tr>
+  <th>Place</th>
+  <th>Reuse</th>
+  <th>New visible state</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>Water and power</td>
+  <td>Pump and Gas kits where selected, custom treatment works and other generators</td>
+  <td>Intake, pump bank or turbine activity scaled to actual output. Distinguish reduced production from a closed connection.</td>
+</tr>
+<tr>
+  <td>Hospital, fire and police</td>
+  <td>Hospital and Police kits, original fire engine and station, existing patient and duty records</td>
+  <td>Separate public door, emergency bay and staff entrance. Show a returning vehicle or unavailable crew only where the records support it.</td>
+</tr>
+<tr>
+  <td>Schools, university and depot</td>
+  <td>Public and independent school families, depot, scheduled coaches</td>
+  <td>Tie gates, boarding queues and bus departures to the right shift. Preserve separate student and service access.</td>
+</tr>
+<tr>
+  <td>Landfill and recycling</td>
+  <td>Existing storage, <a href="../Assets/Scripts/Transport/CollectionRoutes.cs">collection rounds</a> and building variants</td>
+  <td>Gate queue, material piles, days until full as a range, and a reroute preview. Explain the estimate when recent deliveries are sparse.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Pass</strong> · Capture idle, busy, interrupted and restored states for each family, with and without the generic kit. Reconcile opening backlog plus new waste against collection and ending backlog. Count storage once. Preserve door and vehicle clearance and avoid showing pickup activity at a closed yard.</p>
+<h3>42 · Explain environmental effects at one address</h3>
+<p><a href="../citystate-metropolis-full-package/how-citystate-metropolis-works.md">The package</a> links traffic, industry and waste to environmental conditions. Tidehaven already has industrial influence, <a href="../Assets/Scripts/CityInsights.cs">noise estimates</a>, <a href="../Assets/Scripts/SurveyLayers.cs">map fields</a> and a separate traffic penalty. Let a player select a home, see ranked local contributors and compare a filter, collection improvement and through-traffic diversion.</p>
+<p>First expose the existing calculation. Run a proposed traffic and backlog contribution in a separate diagnostic calculation before enabling economic effects. Calibrate away double penalties for traffic. Keep units as game indices. Exclude unsupported readings in Live cities.</p>
+<p><strong>Pass</strong> · Compare matched branches with a factory, an idling queue and a missed pickup. The relevant component responds, an unrelated distant block stays stable and graphics settings have no effect. Only enable changes to health or land value after a 360-day comparison against existing saves.</p>
+</article></details><details id="azure11"><summary>Azure 11 · Manage a busy curb</summary><article><h3>43 · Follow a delivery from factory to shelf</h3>
+<p>Use <a href="../Assets/Scripts/Simulation/Freight.cs">the freight manifest</a>, <a href="../Assets/Scripts/Transport/FreightTraffic.cs">vehicle journeys</a> and the shop's trading hours. The player can already watch freight and inspect shortages. Add a compact timeline of opening stock, imported goods, local loads, unloading, customers served, missed demand and closing stock. Link each load to its origin, route and receiving door. Make “late delivery”, “insufficient supply” and “nobody staffed the shop” lead to different actions.</p>
+<p><strong>Pass</strong> · One delivery arrives before opening, one at lunch and one after closing. Reconcile stock in items and truck quantities in cases. Late goods cannot restore a lost sale. Midnight reload, following a vehicle and revisiting a prior time must not duplicate goods or receipts.</p>
+<h3>44 · Reserve curb space by time of day</h3>
+<p>Extend <a href="../Assets/Scripts/Transport/LaneLayout.cs">lane layouts</a>, <a href="../Assets/Scripts/Transport/ParkingBook.cs">parking reservations</a> and the existing loading-point search. On one ordinary block let a player trade two legal parking places for a morning loading zone and restore parking after lunch. Preview lost parking, displaced walks, affected shops, bicycle crossings and a cost. Start with recurring windows on a single side. Keep protected paths, stops, driveways and emergency access clear.</p>
+<p>Assign unloading windows in the simulation. A full bay produces a defined wait or alternate legal location. Show a parked van, unloading movement, a courier crossing the pavement and a receiver from the shop shift when available. Keep taxis, luxury cars and sports cars in the mix.</p>
+<p><strong>Pass</strong> · Two simultaneous trucks compete for one bay. No overlapping reservations. Recalculate arrival, stock and availability from one accepted schedule. Test a closed approach, changed hours, undo before purchase and a save during unloading.</p>
+<h3>45 · Find the weak stop on a bus route</h3>
+<p><a href="../Assets/Scripts/TransitHistory.cs">Line history</a> already retains daily summaries. <a href="../Assets/Scripts/Buses/StopWatch.cs">Stop-hour observations</a> are keyed to today and the route. Keep seven completed days for sampled stops, compacted by hour and route version. Show observed calls, longest gap, waiting events, missed connections where known and the number of days observed. Put a stop strip next to the existing timetable. Selecting a bad hour links to a sampled trip and the service editor.</p>
+<p>Compare an extra coach, a short turn and a different loading window using actual fleet constraints. Show scheduled and observed numbers separately. A person left twice is two events and one person only if identity is known.</p>
+<p><strong>Pass</strong> · Skip an hour, change the route on day four and reload on day six. Show missing observations explicitly, retain old records under the old route and avoid mixing directions. Check fares, passenger totals and dispatch costs.</p>
+<h3>46 · Test a complete street shift</h3>
+<p>Use one trip through the market, bus stop and park to check people and vehicles together. The archives include cars, coaches and service vehicles. They contain no standalone cyclist or person set. Keep <a href="../Assets/Scripts/Transport/RoadBicycle.cs">the bicycle</a> and <a href="../Assets/Scripts/Transport/StreetPeople.cs">resident models</a>. Inspect feet on pedals, hand contact, stopping posture, rider lean, panniers, rain clothing, passenger boarding and delivery handoffs at walking height. Prioritize corrections demonstrated by close captures. Show service liveries only on a matching duty. Check scheduled coaches separately from cars.</p>
+<p><strong>Pass</strong> · Record the busiest minute from the front, side and overhead. A pedestrian, rider, van and bus can complete the sequence without clipping or occupying a reserved crossing. Use the same actor through moving, parked and resumed states. Preserve actor identity across the camera's detail transition.</p>
+</article></details><details id="azure12"><summary>Azure 12 · Build above the street</summary><article><h3>47 · Prove one raised crossing</h3>
+<p>Use <a href="../citystate-metropolis-full-package/tuned-values/RoadTool.txt">the road grade settings</a>, <a href="../citystate-metropolis-full-package/modding-docs/Docs/Content.md">bridge deck categories</a> and Tidehaven's <a href="../Assets/Scripts/Transport/Streets.cs">bridge rendering</a> as references. Prototype a straight two-way road over one live street in Port Azure. Give each edge a level and vertical profile. Keep the existing at-grade route for legacy streets. Make joins explicit, with no turn at the crossing. Carry the level through pathfinding, picking, vehicles, service access and utility continuity.</p>
+<p><strong>Go or stop</strong> · A bus underneath and a truck above can pass at the same instant. A disconnected road remains disconnected even when the decks overlap on the map. Validate clearances against vehicles, rail envelopes, paths and water. If supporting independent levels requires changing every legacy route, keep this as a prototype and ship the art work separately.</p>
+<h3>48 · Design an approach and inspect it in section</h3>
+<p>Add start and end heights, live grade, minimum clearance, a small profile of both approaches and a highlighted conflict point. Price deck, supports, retaining edges, relocation and recurring upkeep using existing accounting. Show the two nearest viable alternatives when available. Use the <a href="../Assets/Scripts/Transport/SlipRoad.cs">flat merge</a> as a separate tool until grade-aware lane paths pass.</p>
+<p><strong>Pass</strong> · Refuse an excessively steep approach, a pier in a public walk, a stop on an unsupported slope and a rail conflict. Test a valid span, reversible purchase, reload, removal and a flood beneath it. Only then try a one-way ramp. A road tunnel is a separate later milestone.</p>
+<h3>49 · Fit a row to raised land</h3>
+<p>Extend <a href="../Assets/Scripts/Terrace.cs">the one-site terrace</a> and <a href="../Assets/Scripts/BlockSurvey.cs">the existing block survey</a> to a short stepped row beside a raised approach. Preserve shared edges, land ownership and door height. Let the player leave a passage or planted bank where an accessible entrance cannot fit. Keep the storm-water balance, private driveways and curb access independently testable.</p>
+<p><strong>Pass</strong> · Reverse the drag on a sloping bend, keep the occupied corner, buy half the row, reload, finish it and run a storm. No floating foundations, accidental driveway across a drop, duplicate earthwork charge or water created by the edit.</p>
+<h3>50 · Make the district read at a distance</h3>
+<p>Test a tower cluster, a school campus, a shop row, mature park, industry, bridge and waterfront together. Use shared roof silhouettes and grouped window lighting at distance. Keep nearer plantings, awnings, loading doors and lamps only where they contribute. Check contact shadows, rain reflections and the brightness transition between roads, rooms and vehicles. Stagger detail swaps and measure batching before changing the renderer.</p>
+<p>Add optional data-only street and bridge finish choices to <a href="../Assets/Scripts/StyleCatalog.cs">the style catalogue</a> once the geometry is compatible. Expose dependencies and preview the nearest eligible site. Use original structures when a collection is missing. Keep a visual choice independent of capacity, routing and utility prices.</p>
+<p><strong>Pass</strong> · Compare the same slow camera approach on Fast and High with a saved route, wet and dry, dusk to night. A skyline never changes family with distance. All shadows, paint and window detail can be switched off without altering the city's results.</p>
+</article></details>
+</section>
+<section id="hud"><small>02　 /　 Interface</small><h2>Compare 44 reference views</h2>
+<p>Choose a topic to compare the supplied reference with a related Tidehaven screen. Open either capture at full size. The builds and camera positions vary.</p>
+<div class="toolbar"><select id="pick" aria-label="HUD reference"></select><button id="prev">← Previous</button><button id="next">Next →</button><a id="link" href="#hud">Link to view</a></div>
+<div class="pair"><figure><figcaption>Citystate Metropolis　 /　 Supplied reference</figcaption><a id="ref" target="_blank" rel="noopener"><img alt="Reference capture"></a></figure>
+<figure><figcaption>Tidehaven　 /　 Recorded player</figcaption><a id="game" target="_blank" rel="noopener"><img alt="Player capture"></a></figure></div>
+<p id="note" aria-live="polite"></p>
+</section>
+<section id="models"><small>03　 /　 3D model audit</small><h2>Installed and seen on the street</h2>
+<p>All 121 sets passed the catalogue check. The recorded Port Azure sample named <b>20 of 39</b> building families and <b>9 of 13</b> vehicle families. No individual placement counts are available in these surveys for the 56 props and 13 fences or paths.</p>
+<div class="toolbar"><input id="filter" type="search" placeholder="Search model names" aria-label="Search model names"><select id="kind" aria-label="Model category"><option value="">All categories</option><option>building</option><option>vehicle</option><option>prop</option><option>fence</option></select>
+<select id="status" aria-label="Sample status"><option value="">All observations</option><option value="yes">Recorded</option><option value="no">Absent in this sample</option><option value="na">No placement data</option></select><span id="count" aria-live="polite"></span></div>
+<div class="data" tabindex="0" aria-label="Scrollable model inventory"><table><thead><tr><th>Type</th><th>Model family</th><th>Archive</th><th>Mesh slots</th><th>Fittings</th><th>Recorded sample</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="mute">The building column uses the primary renderer on each near row. The fleet column counts observations and can repeat actors. Zero only describes this sample. Mesh slots include detail variants and aliases.</p>
+<details id="sample"><summary>What the art numbers mean</summary><article><p>I reran <a href="../Tools/check-city-models.py">the bank verifier</a> against the five local archives, compiled data and existing Garden log. All <strong>121 sets</strong> passed its checks. The bank holds <strong>2,069 mesh slots</strong> including distance variants and aliases, <strong>1,346 attachment records</strong> and <strong>52 texture layers</strong>. These are three different counts. The <a href="azure-after-8.html#models">interactive inventory</a> separates this result from observations.</p>
+<table>
+<thead>
+<tr>
+  <th>Scope</th>
+  <th>Finding</th>
+  <th>Next experiment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+  <td>39 building families</td>
+  <td>20 different primary family names appear in the near rows of the <a href="../Build/PortAzurePhase5/SurveyModels.csv">177-address sample</a>. All four high-rise families are absent from those rows. <a href="../Build/Fusion-Master/TowerRow.png">A separate tower scene</a> exists.</td>
+  <td>Follow a normal zoning and occupancy sequence into a tower block. Log selected family and fallback reason at each level.</td>
+</tr>
+<tr>
+  <td>103 home addresses</td>
+  <td>38 full assemblies, 53 fitted walls including four mixed buildings, 8 site plans and 4 original designs. Two fitted families account for 21 and 15 addresses, <strong>36/53 or 68%</strong>.</td>
+  <td>Check runs of identical neighbours and actual panel combinations. A prominent family can be appropriate in a coherent district.</td>
+</tr>
+<tr>
+  <td>51 shops</td>
+  <td>23 full assemblies, 20 perimeter shells and 8 originals.</td>
+  <td>Start with a clear straight shop bay on a curved parcel and a second bay against a corner.</td>
+</tr>
+<tr>
+  <td>7 service sites</td>
+  <td>Two schools, two clinics and two water sites used assemblies. The power site used its own design.</td>
+  <td><a href="../Assets/Scripts/Architecture/ModuleLots.cs">The selector</a> reserves the gas family for gas and the pump family for specific water designs. Keep treatment plants and other generators distinct.</td>
+</tr>
+<tr>
+  <td>Attachments attempted / installed</td>
+  <td>Signs 494 / 49, roof details 281 / 26, balconies 145 / 20, façades 66 / 0 and flora 52 / 0. All 66 façade markers hit the combined distance or surface check. Flora hit that check 44 times and the inside or corner check eight times.</td>
+  <td>Separate the rejection reasons before adjusting density. These counts describe the attachment path, which the fitted-wall loop currently bypasses. Other systems already place plants, windows and signs.</td>
+</tr>
+<tr>
+  <td>13 vehicle families</td>
+  <td><a href="../Build/PortAzurePhase5/SurveyFleet.csv">The archived fleet sample</a> has 115 original and 33 supplied observations, including seven supplied passenger models, one ambulance and one police car. Actor states can repeat.</td>
+  <td>Check the four unobserved families in ordinary service. Trigger refuse, freight and both coach variants in controlled runs too.</td>
+</tr>
+<tr>
+  <td>56 props and 13 fences or paths</td>
+  <td>The catalogue checks cover all 69. The two street CSVs do not identify individual props or fences.</td>
+  <td>Add placement counts by park, school, courtyard and public path, separating placement, draw eligibility and actual visibility.</td>
+</tr>
+</tbody>
+</table>
+<p>The survey is a <strong>recorded Phase 5 camera sample</strong>, not a current citywide usage rate. I counted each near row once, using its primary renderer name. The camera search precedes occlusion. Repeat on the current player before tuning. Review all-city rollout independently of model frequency.</p>
+</article></details><details id="release"><summary>Release checks</summary><article><ul>
+<li><strong>Pilot and expansion.</strong> Start with Port Azure. Repeat on New Haven, Delta Reach, Crossbay, Eastbank and a generated city. Cover original Paris, San Francisco, New York and London, then the seven mapped cities in <a href="../Build/Azure8/results.md">the 16-city run</a>. Share the HUD where records exist. Use read-only explanations when edits are unavailable. Keep regional and surveyed styles protected. Test Live viewers separately.</li>
+<li><strong>Paris.</strong> Compare the same street, landmark and station before and after. Preserve original regional homes, mapped footprints, roofs, monuments, custom entrances and station geometry. Keep Métro, RER, Transilien and TER distinct. The <a href="../Build/Azure8/metropolisFinal/player.log">recorded rail run</a> has 24 service sections, 302 calls and 308 TER departures. Sections are not line counts. Check the data edition before treating changed totals as regressions. For Live Paris, verify daytime service, overnight gaps and missing feeds independently. Never inject simulated dispatches into real feeds.</li>
+<li><strong>Compatibility.</strong> Version new records. Keep old saves readable and use unknown for unavailable observations. Exercise undo, demolition, branch reload, repeated city changes, paused time and accelerated days. Confirm each payment, shipment and incident only once. Test 1280 × 720 large text and 1600 × 960 with reduced motion on and off.</li>
+<li><strong>Performance.</strong> Establish a fresh baseline in the one Mac app, using the same save, hardware, camera route, weather and clock. For each of three distances, run three warm 300-frame passes. Proposed threshold is at most 10% regression in the median of the three p95 frame times. Record draw calls, memory after repeated camera trips and days per second during a busy commute. <a href="../Build/PortAzurePhase5/results.md">The earlier benchmark</a> covers a paused starter city.</li>
+<li><strong>Evidence.</strong> I inspected the 44 HUD captures, four model sheets, archive manifests, <a href="../citystate-metropolis-full-package/how-citystate-hud-works.html">HUD guide</a>, <a href="../citystate-metropolis-full-package/how-citystate-auto-zoning-works.md">zoning guide</a>, <a href="../citystate-metropolis-full-package/modding-docs/Docs/Content.md">content definitions</a>, technical notes and relevant entries from the <a href="../citystate-metropolis-full-package/decompiled-source/INDEX.md">source index</a> and tuning files. The package contains 349 game scripts and 120 tuning files. I used targeted checks, not a line-by-line review. The prototype and comparisons to other games are background. No new Unity session or reference game run was needed for this review. The proposed features, priorities and acceptance targets are design recommendations.</li>
+</ul>
+</article></details><details id="later"><summary>What can wait</summary><article><p>Keep the existing local music player, shortcuts, exit guard, report cards, city charter, household market and save comparison. Revisit them if the new tests expose a problem. Country rankings need comparable definitions and dated real data. A public asset marketplace, executable plugins, a rendering rewrite and full stacked interchanges each need a separate decision. The next build can deliver value without them.</p>
+<p><strong>First playable milestone</strong> · Use an occupied Port Azure bend and a tracked shop. Open a warning, see the right definition and time period, inspect a different frontage at each address, preview a local finish, order a remedy and compare the same month in both branches. Save and reload. Return to the street with the same camera and pinned pair. This completes the first end-to-end test of Azure 9.</p>
+</article></details>
+</section>
+<footer class="foot">Local design review · Images open from the supplied package and the project's Build folder. <a href="PORT-AZURE-NEXT.md">Previous roadmap</a> · <a href="CITY-REVIEWS.md">Phase 8 guide</a></footer>
+</main>
+<script>
+const hud=[["01 Clean Hud", "../citystate-metropolis-full-package/citystate-hud/01-clean-hud.jpg", "../Build/Fusion-Master/Demand.png", "9", "Keep the centre clear. One narrow strip can carry the selected address and next action."], ["02 Left Bar", "../citystate-metropolis-full-package/citystate-hud/02-left-bar.jpg", "../Build/Fusion-Master/Demand.png", "9", "Keep time controls steady while opening the demand breakdown."], ["03 Demand Tooltip", "../citystate-metropolis-full-package/citystate-hud/03-demand-tooltip.jpg", "../Build/Fusion-Master/SurveySupply.png", "9", "Show whether a demand change comes from available units, jobs or affordability."], ["04 Demand Drawer", "../citystate-metropolis-full-package/citystate-hud/04-demand-drawer.jpg", "../Build/Fusion-Master/SurveySupply.png", "10", "Follow a low utility margin to the affected network and its supply history."], ["05 Right Bar", "../citystate-metropolis-full-package/citystate-hud/05-right-bar.jpg", "../Build/Fusion-Master/AllTools.png", "9", "Retain the existing tool groups and search. Show the previous selection on return."], ["06 Road Designer", "../citystate-metropolis-full-package/citystate-hud/06-road-designer.jpg", "../Build/Fusion-Master/StreetDesigner.png", "12", "Add approach height, clearance and cost to the existing road cross-section."], ["07 Road Tool In City", "../citystate-metropolis-full-package/citystate-hud/07-road-tool-in-city.jpg", "../Build/Fusion-Master/RoadPalette.png", "12", "Point to the first collision on the alignment and offer feasible adjustments."], ["08 Transit Lines", "../citystate-metropolis-full-package/citystate-hud/08-transit-lines.jpg", "../Build/Phase7/WaterfrontPeak.png", "11", "Compare seven completed days at one stop. Separate observations from schedules."], ["09 Zoning", "../citystate-metropolis-full-package/citystate-hud/09-zoning.jpg", "../Build/Phase14/1280-Fourteen87.png", "9", "Keep the current row tools. Preview which façades fit before committing."], ["10 Zoning In City", "../citystate-metropolis-full-package/citystate-hud/10-zoning-in-city.jpg", "../Build/Phase14/1280-Fourteen90.png", "12", "Explain where a bank or raised approach prevents safe door access."], ["11 Services", "../citystate-metropolis-full-package/citystate-hud/11-services.jpg", "../Build/Phase6/RenewalSchool.png", "10", "Tie the visible school gate and queue to seats and staff. The reference capture shares zoning controls."], ["12 Utilities", "../citystate-metropolis-full-package/citystate-hud/12-utilities.jpg", "../Build/Phase6/RenewalPower.png", "10", "Trace a shared network and explain imports. The labelled capture alone cannot establish utility mechanics."], ["13 Parks And Props", "../citystate-metropolis-full-package/citystate-hud/13-parks-and-props.jpg", "../Build/Fusion-Master/GardenDesigner.png", "10", "Show where placed furniture serves a public path and flag obstructions."], ["14 Terrain", "../citystate-metropolis-full-package/citystate-hud/14-terrain.jpg", "../Build/Phase7/WaterfrontPad.png", "12", "Extend one buildable terrace into a stepped row with a common water balance."], ["15 Vegetation", "../citystate-metropolis-full-package/citystate-hud/15-vegetation.jpg", "../Build/Fusion-Master/AtlasPlants5.png", "12", "Check canopy transitions and sight lines beside elevated approaches."], ["16 Map Building Types", "../citystate-metropolis-full-package/citystate-hud/16-map-building-types.jpg", "../Build/PortAzurePhase5/StreetForm.png", "9", "Switch between physical height and the selected measure without losing the lot."], ["17 Map Land Value", "../citystate-metropolis-full-package/citystate-hud/17-map-land-value.jpg", "../Build/Fusion-Master/LayerValue.png", "10", "Link local value to its measured influences and keep growth limits distinct from decline."], ["18 Map Traffic", "../citystate-metropolis-full-package/citystate-hud/18-map-traffic.jpg", "../Build/Fusion-Master/MapTraffic.png", "11", "Connect a delayed delivery or missed bus to the actual stop and affected time window."], ["19 Map Education", "../citystate-metropolis-full-package/citystate-hud/19-map-education.jpg", "../Build/Fusion-Master/SurveySchool.png", "10", "Separate seats, staffing, access and observed attendance for the selected school."], ["20 Building Summary", "../citystate-metropolis-full-package/citystate-hud/20-building-summary.jpg", "../Build/PortAzurePhase5/StreetWhy.png", "9", "Show one primary explanation with an expandable list of contributors."], ["21 Building Stats", "../citystate-metropolis-full-package/citystate-hud/21-building-stats.jpg", "../Build/Fusion-Master/SurveyCards.png", "9", "Carry definitions, time period and sample size into the comparison."], ["22 Building Architecture", "../citystate-metropolis-full-package/citystate-hud/22-building-architecture.jpg", "../Build/Azure8/annualRank/ReviewStyle.png", "9", "Compare compatible finish changes on the very same curved wall."], ["23 Shop Card", "../citystate-metropolis-full-package/citystate-hud/23-shop-card.jpg", "../Build/Phase6/RenewalGoods.png", "11", "Trace a shelf shortage to its shipment, shift or missed selling window."], ["24 Citizen Card", "../citystate-metropolis-full-package/citystate-hud/24-citizen-card.jpg", "../Build/Fusion-Master/HudResident.png", "11", "Open a waiting passenger or a receiver and keep the return link to the stop or shop."], ["25 Citizen Name", "../citystate-metropolis-full-package/citystate-hud/25-citizen-name.jpg", "../Build/Fusion-Master/Resident.png", "11", "Show the current task, journey and destination with its actual recorded status."], ["26 Budget", "../citystate-metropolis-full-package/citystate-hud/26-budget.jpg", "../Build/Fusion-Master/Budget.png", "Keep", "Reuse the separate planning track for cash reconciliation and reserve returns."], ["27 Stats", "../citystate-metropolis-full-package/citystate-hud/27-stats.jpg", "../Build/Fusion-Master/Stats.png", "9", "Let the same address and measurement follow the player from a chart back to the map."], ["28 World Rank", "../citystate-metropolis-full-package/citystate-hud/28-world-rank.jpg", "../Build/Azure8/annualRank/ReviewCompare.png", "Keep", "Keep local branch comparisons. A country ranking needs compatible real-world data."], ["29 City Stars", "../citystate-metropolis-full-package/citystate-hud/29-city-stars.jpg", "../Build/Azure8/annualRank/ReviewYear.png", "Keep", "The next star objective is already on the year card."], ["30 Milestones Empty", "../citystate-metropolis-full-package/citystate-hud/30-milestones-empty.jpg", "../Build/Azure8/annualRank/ReviewFirst.png", "Keep", "Retain the existing charter and milestones. An empty reference panel does not establish missing goals."], ["31 Music Player", "../citystate-metropolis-full-package/citystate-hud/31-music-player.jpg", "../Build/Fusion-Master/ExploreAudio.png", "Keep", "Keep the local player and user-supplied recordings."], ["32 Settings Graphics", "../citystate-metropolis-full-package/citystate-hud/32-settings-graphics.jpg", "../Build/Azure8/annualRank/ReviewGraphics.png", "Keep", "Use pinned frame-time readings to compare the same street before and after."], ["33 Settings Audio", "../citystate-metropolis-full-package/citystate-hud/33-settings-audio.jpg", "../Build/Fusion-Master/ExploreAudio.png", "Keep", "Retain the audio controls and check that important alerts remain readable when muted."], ["34 Save List", "../citystate-metropolis-full-package/citystate-hud/34-save-list.jpg", "../Build/Azure8/annualRank/ReviewRecent.png", "9", "Add a clear indication of which branches can compare tracked sites."], ["35 Mods", "../citystate-metropolis-full-package/citystate-hud/35-mods.jpg", "../Build/Azure8/annualRank/ReviewStyle.png", "12", "Allow optional compatible deck and street finishes with a missing-content fallback."], ["36 Exit Prompt", "../citystate-metropolis-full-package/citystate-hud/36-exit-prompt.jpg", "../Build/Fusion-Master/ExploreGuard.png", "Keep", "Preserve the unsaved-city guard across the new return paths."], ["37 Loading", "../citystate-metropolis-full-package/citystate-hud/37-loading.jpg", "../Build/Azure8/annualRank/ReviewLoading.png", "Keep", "Keep named loading stages. Avoid fabricated progress percentages."], ["38 Main Menu Mod", "../citystate-metropolis-full-package/citystate-hud/38-main-menu-mod.jpg", "../Build/Fusion-Master/ExploreCity.png", "Keep", "Keep local content choices discoverable without introducing a public marketplace."], ["39 Warnings And News", "../citystate-metropolis-full-package/citystate-hud/39-warnings-and-news.jpg", "../Build/Fusion-Master/SurveyNews.png", "9", "Link related warnings by place. Preserve the separate cause and date of each event."], ["40 News Ticker", "../citystate-metropolis-full-package/citystate-hud/40-news-ticker.jpg", "../Build/Gazette/Page0.png", "9", "Open a story in context and return to the same article without disrupting construction."], ["41 Headlines", "../citystate-metropolis-full-package/citystate-hud/41-headlines.jpg", "../Build/Fusion-Master/SurveyHistory.png", "9", "Show why a case is still open even when city totals improve."], ["42 New Year", "../citystate-metropolis-full-package/citystate-hud/42-new-year.jpg", "../Build/Azure8/annualRank/ReviewYear.png", "9", "Add a shortcut to tracked local outcomes from the existing year review."], ["43 Land Value Warning", "../citystate-metropolis-full-package/citystate-hud/43-land-value-warning.jpg", "../Build/PortAzurePhase5/StreetChange.png", "9", "Distinguish lower value, restricted growth and a genuine risk of vacancy."], ["44 Simulation Paused", "../citystate-metropolis-full-package/citystate-hud/44-simulation-paused.jpg", "../Build/Azure8/annualRank/ReviewNotice.png", "Keep", "Keep the paused state visible even while a notice or year reminder is present."]], inventory=[["building", "AI Any SetA", "4", "68", "23", 0], ["building", "AO Any SetA", "4", "68", "27", 1], ["building", "AO Any SetB", "4", "68", "42", 2], ["building", "AR Any SetA", "4", "68", "66", 6], ["building", "AR Any SetB", "4", "68", "60", 6], ["building", "BI Any SetB", "4", "68", "44", 0], ["building", "BI Any SetC", "4", "68", "27", 0], ["building", "BO Any SetA", "4", "68", "25", 0], ["building", "BR Any SetA", "4", "68", "63", 2], ["building", "BR Any SetB", "4", "68", "74", 6], ["building", "Depot SetA", "5", "17", "6", 0], ["building", "Elementary SetA 1", "5", "17", "11", 0], ["building", "Gas SetA", "5", "17", "2", 0], ["building", "HighSchool SetA", "5", "17", "7", 2], ["building", "Hospital SetA", "5", "17", "6", 2], ["building", "LC House SetA", "2", "60", "59", 12], ["building", "LC MidRise SetA", "2", "68", "56", 4], ["building", "LC MidRise SetB", "2", "68", "39", 1], ["building", "LC MidRise SetC", "2", "68", "71", 4], ["building", "Landfill SetA", "1", "17", "0", 0], ["building", "MC HighRise SetA", "3", "68", "49", 0], ["building", "MC HighRise SetB", "3", "68", "80", 0], ["building", "MC House SetA", "3", "30", "47", 9], ["building", "MC MidRise SetA", "3", "68", "46", 8], ["building", "MC MidRise SetB", "3", "68", "32", 1], ["building", "MC MidRise SetC", "3", "68", "32", 16], ["building", "Police SetA", "5", "17", "10", 0], ["building", "PrivateElementary SetA", "5", "34", "16", 0], ["building", "PrivateHighSchool SetA", "5", "34", "21", 0], ["building", "Pump SetA", "5", "17", "0", 2], ["building", "Recycling SetA", "5", "17", "5", 0], ["building", "UC HighRise SetA_Redo", "2", "68", "49", 0], ["building", "UC HighRise SetB", "2", "68", "68", 0], ["building", "UC House SetA", "2", "30", "38", 8], ["building", "UC House SetB", "2", "30", "30", 6], ["building", "UC MidRise SetA", "2", "68", "27", 0], ["building", "UC MidRise SetB", "2", "68", "32", 0], ["building", "UC MidRise SetC", "2", "68", "51", 22], ["building", "University SetA", "5", "17", "5", 0], ["fence", "BeigeOldWall", "1", "1", "0", null], ["fence", "CleanGrillWall", "1", "1", "0", null], ["fence", "GrillNewWall", "1", "1", "0", null], ["fence", "NewWood", "1", "1", "0", null], ["fence", "NewWoodOnBricks", "1", "1", "0", null], ["fence", "Path_150cm", "1", "1", "0", null], ["fence", "Path_300cm", "1", "1", "0", null], ["fence", "Path_Wooden", "1", "1", "0", null], ["fence", "RoundHedge", "1", "1", "0", null], ["fence", "SimplePicket", "1", "1", "0", null], ["fence", "Stone", "1", "1", "0", null], ["fence", "TallHedge", "1", "1", "0", null], ["fence", "Wallard", "1", "1", "0", null], ["prop", "AtlasVaseSmallBall", "1", "1", "0", null], ["prop", "Bac_Short", "1", "1", "0", null], ["prop", "Back_Shrub", "1", "1", "0", null], ["prop", "BambooSquare", "1", "1", "0", null], ["prop", "Bench", "1", "1", "0", null], ["prop", "CementBushCorner", "1", "1", "0", null], ["prop", "CementBushDouble", "1", "1", "0", null], ["prop", "CementBushRect", "1", "1", "0", null], ["prop", "CementBushRound", "1", "1", "0", null], ["prop", "ConcreteBench", "1", "1", "0", null], ["prop", "EuroLight_Prop0", "1", "1", "0", null], ["prop", "Filler_MidA", "1", "1", "0", null], ["prop", "Filler_MidB", "1", "1", "0", null], ["prop", "Filler_MidC", "1", "1", "0", null], ["prop", "Filler_MidD", "1", "1", "0", null], ["prop", "Filler_PlantsA", "1", "1", "0", null], ["prop", "Filler_PlantsB", "1", "1", "0", null], ["prop", "Filler_PlantsC", "1", "1", "0", null], ["prop", "Filler_PlantsD", "1", "1", "0", null], ["prop", "Filler_PlantsE", "1", "1", "0", null], ["prop", "Filler_PlantsF", "1", "1", "0", null], ["prop", "Filler_PlantsG", "1", "1", "0", null], ["prop", "Filler_PlantsH", "1", "1", "0", null], ["prop", "Filler_PlantsI", "1", "1", "0", null], ["prop", "Filler_PlantsJ", "1", "1", "0", null], ["prop", "FlowerBed_Marigold", "1", "1", "0", null], ["prop", "FlowerBed_Meadow", "1", "1", "0", null], ["prop", "FlowerBed_Mixed", "1", "1", "0", null], ["prop", "FlowerBed_Round", "1", "1", "0", null], ["prop", "FlowerBed_Stone", "1", "1", "0", null], ["prop", "Fountain_Chalice", "1", "1", "0", null], ["prop", "Fountain_RoseVase", "1", "1", "0", null], ["prop", "Fountain_Square", "1", "1", "0", null], ["prop", "Fountain_Tiered", "1", "1", "0", null], ["prop", "Fountain_Tropical", "1", "1", "0", null], ["prop", "Fountain_Venus", "1", "1", "0", null], ["prop", "Fountain_Wall", "1", "1", "0", null], ["prop", "Garden Folly Oneironauticus", "1", "1", "0", null], ["prop", "GazeboA", "1", "1", "0", null], ["prop", "Light_Normal", "1", "1", "0", null], ["prop", "LongConcretePotUltra", "1", "1", "0", null], ["prop", "Mausoleum Oneironauticus", "1", "1", "0", null], ["prop", "Obelisk Oneironauticus", "1", "1", "0", null], ["prop", "PergolaC", "1", "1", "0", null], ["prop", "PicnicTable", "1", "1", "0", null], ["prop", "Playground", "1", "1", "0", null], ["prop", "Portal Oneironauticus", "1", "1", "0", null], ["prop", "Pot_Orange", "1", "1", "0", null], ["prop", "PurpleVase", "1", "1", "0", null], ["prop", "RoseVase", "1", "1", "0", null], ["prop", "Rosier_A", "1", "1", "0", null], ["prop", "SmallSlide", "1", "1", "0", null], ["prop", "Sophocles Silas Merlin", "1", "1", "0", null], ["prop", "Stone Circle Oneironauticus", "1", "1", "0", null], ["prop", "Tropical", "1", "1", "0", null], ["prop", "VenusBlendered", "1", "1", "0", null], ["vehicle", "Akio", "1", "3", "0", 0], ["vehicle", "Ambulance", "1", "4", "0", 1], ["vehicle", "Deceiver", "1", "4", "0", 6], ["vehicle", "DiSavoia_Coupe", "1", "4", "0", 3], ["vehicle", "GarbageTruck", "1", "3", "0", 0], ["vehicle", "Gorilla", "1", "4", "0", 0], ["vehicle", "Martian", "1", "4", "0", 3], ["vehicle", "Optimium", "1", "4", "0", 6], ["vehicle", "Police", "1", "4", "0", 1], ["vehicle", "Schoolbus", "1", "2", "0", 0], ["vehicle", "Southpole", "1", "4", "0", 1], ["vehicle", "Techno", "1", "4", "0", 4], ["vehicle", "Uranus", "1", "4", "0", 8]];
+const by=id=>document.getElementById(id), pick=by('pick');
+hud.forEach(([name],i)=>pick.add(new Option(name,i)));
+function show(n){
+ n=(n+hud.length)%hud.length;pick.value=n;
+ const [name,ref,game,phase,comment]=hud[n];
+ for(const [id,src] of [['ref',ref],['game',game]]){
+ const a=by(id),img=a.querySelector('img');a.href=src;img.alt=(id==='ref'?'Reference · ':'Tidehaven · ')+name;img.src=src;
+ }
+ const label=document.createElement('b');label.textContent=phase==='Keep'?'Keep existing approach':'Azure '+phase;
+ by('note').replaceChildren(label,document.createTextNode(' '+comment));by('link').href='#view-'+(n+1);
+}
+function move(n){show(n);history.replaceState(null,'',location.href.split('#')[0]+by('link').hash)}
+by('prev').onclick=()=>move(Number(pick.value)-1);by('next').onclick=()=>move(Number(pick.value)+1);pick.onchange=()=>move(Number(pick.value));
+function jump(){
+ const target=location.hash.slice(1),view=/^view-(\d+)$/.exec(target);
+ if(view&&+view[1]>0&&+view[1]<=44){show(+view[1]-1);by('hud').scrollIntoView()}
+ const panel=by(target);if(panel&&panel.tagName==='DETAILS'){panel.open=true;panel.scrollIntoView()}
+}
+function filter(){
+ const term=by('filter').value.toLowerCase().trim(),kind=by('kind').value,status=by('status').value;
+ const list=inventory.filter(([k,name,,,,qty])=>(!kind||kind===k)&&name.toLowerCase().includes(term)&&(!status||status===(qty===null?'na':qty?'yes':'no')));
+ by('rows').replaceChildren();
+ for(const [k,name,zip,parts,markers,qty] of list){
+ const row=by('rows').insertRow();
+ for(const s of [k,name,zip,parts,markers,qty===null?'No placement data':qty+(k==='building'?(qty===1?' address':' addresses'):(qty===1?' observation':' observations'))])row.insertCell().textContent=s;
+ }
+ by('count').textContent=list.length+' of '+inventory.length+' sets';by('rows').closest('.data').scrollTop=0;
+}
+for(const key of ['filter','kind','status'])by(key).oninput=filter;
+show(19);filter();jump();window.addEventListener('hashchange',jump);
+</script></html>

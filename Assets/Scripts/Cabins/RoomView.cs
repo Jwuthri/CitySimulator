@@ -25,6 +25,7 @@ namespace Haven
                 return false;
             }
             roomStudio??=new CabinView();
+            roomStudio.peopleLibrary=view.streetLibrary;
             roomStudio.ShowRoom(c,localTime,orbitDelta,quick);
             return true;
         }
@@ -38,6 +39,7 @@ namespace Haven
         Scene scene;
         readonly int[] armStart=new int[8];
         MeshRenderer resident,gaze,hand,spoon;
+        MeshFilter roomFigure;
         Mesh roomBody,forearm,cutlery;
         int lightBand=-1;
         float nextRender,deskHeight;
@@ -71,6 +73,7 @@ namespace Haven
                 forearm=new Mesh{name="Working arm"};
                 cutlery=new Mesh{name="Dessert spoon"};
                 resident=Part("Resident",roomBody);
+                roomFigure=resident.GetComponent<MeshFilter>();
                 hand=Part("Hand",forearm);spoon=Part("Spoon",cutlery);
                 gaze=Part("Head",null);
             }
@@ -80,6 +83,15 @@ namespace Haven
             var body=resident.transform;
             body.localPosition=Vector3.zero;
             body.localRotation=Quaternion.identity;body.localScale=Vector3.one;
+            // The sleep and meal takes have dedicated eyelid and utensil
+            // contacts. Other seated scenes use the resident's regular rig.
+            if(scene!=Scene.Sleep&&!Meals){
+                gaze.enabled=hand.enabled=false;
+                return;
+            }
+            resident.sharedMaterial=finish;
+            resident.SetPropertyBlock(null);
+            roomFigure.sharedMesh=roomBody;
             if(scene==Scene.Sleep){
                 g.Clear();
                 StreetPeople.Build(g,k,StreetPeople.Standing);
@@ -136,6 +148,12 @@ namespace Haven
                 return;
             }
             resident.transform.localScale=new Vector3(1,1+.004f*breath,1);
+            if(!Meals){
+                float work=School?.077f*Sin(t*8):.036f*Sin(t*2);
+                float turn=.135f*Sin(t*.72f);
+                ResidentModel(resident,roomFigure,k,selectedId,new Vector4(turn,.096f+.026f*breath,.735f+work,-2),true);
+                return;
+            }
             float bite=Meals?SmoothStep(0,1,Clamp01(.1f-1.55f*Cos(t*1.45f))):0;
             float glance=Sin(.72f*t);
             gaze.transform.localPosition=Vector3.up*Throat(k)*(1+.004f*breath);

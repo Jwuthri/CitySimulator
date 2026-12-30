@@ -66,6 +66,12 @@ namespace Haven
             return true;
         }
 
+        internal bool ScheduledById(int id,out Citizen citizen,out int slot){
+            if(socialIndex.IsCreated&&socialIndex.TryGetValue(id,out int index))
+                return TryScheduled(index,out citizen,out slot);
+            citizen=default;slot=-1;return false;
+        }
+
         public bool TryCitizen(int id, out Citizen citizen)
         {
             citizen = default;
@@ -122,7 +128,7 @@ namespace Haven
             metroCounts = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
             active = new NativeArray<int>(n, Allocator.Persistent);
             prefix = new NativeArray<int>(n + 1, Allocator.Persistent);
-            counts = new NativeArray<int>(10, Allocator.Persistent);
+            counts = new NativeArray<int>(CounterCount, Allocator.Persistent);
             buildings = new NativeArray<int>(n, Allocator.Persistent);
             roads = new NativeArray<int>(n, Allocator.Persistent);
             districts = new NativeArray<int>(n + 1, Allocator.Persistent);
@@ -240,10 +246,8 @@ namespace Haven
             EnsureStaffRoom(buildingCount);
             var finance = PrepareFinances(day, advance, population, out bool initializeHistory);
             var traffic = PrepareRoadFlows(population);
-            if(Region!=null){
-                Region.OpenJobs(ref regionalOffers);
-                if(!advance||day%30==0)MarketPrices();
-            }
+            if(!advance||day%30==0)MarketPrices();
+            if(Region!=null)Region.OpenJobs(ref regionalOffers);
             else if(!regionalOffers.IsCreated)regionalOffers=new NativeArray<int>(0,Allocator.Persistent);
             if(!pickups.IsCreated){
                 pickups=new NativeList<Pickup>(512,Allocator.Persistent);
@@ -262,6 +266,7 @@ namespace Haven
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
                 Clinics = queue, Outreach = State.Outreach,
                 Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
+                Forecast=Mayor.DayForecast(day),Tomorrow=Mayor.Forecast(day*4+4),
                 Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
                 RailAccess = railAccess, Stations = stations, RailEnabled = railEnabled, Stable = stable,
                 HasChanges = hasInterchanges, Nodes = transitNodes, Changes = changes,
@@ -271,6 +276,7 @@ namespace Haven
             // Payroll sees today's absences and closures. Schedule shoppers
             // against those shifts, including the first day after a reload.
             var operations = new OperationsJob {
+                OrderIndex=State.economy.activeOrders,
                 LotIndex=employers, Staff=dailyStaff, Shipments=deliveries, Route=route, Size=size,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,
                 Counters=counts, Sites=sites, Advance=advance, Count=population, Day=day
@@ -290,15 +296,22 @@ namespace Haven
             }.Schedule(outings);
             var readers = JobHandle.CombineDependencies(JobHandle.CombineDependencies(accounts, summary),
                 JobHandle.CombineDependencies(social, flows));
-            var moods = ScheduleMood(buildingCount, readers);
+            var moods = ScheduleMood(buildingCount, readers, advance && State.civic.PollDue(day));
             var ledger = new LedgerJob
             {
                 Map = map, Sites = sites, Results = stats, Counters = counts,
-                Happiness = employers, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches, Day = day,
+                Rolls = homeRoll, Boardings = queue, CarCounts = carCounts, Batches = traffic.Batches, Day = day,
                 Buildings = buildings, Roads = roads, Fares = fares, TransitPass = State.TransitPass,
-                Rates = State.Rates, People = residents, Staff = dailyStaff,
+                Rates = State.Rates, Staff = dailyStaff,
                 Tariffs=State.BusTariffs, LandRate = State.LandRate, BusCost = State.BusCost, MetroCost = State.MetroCost, RailCost = State.RailCost
             }.Schedule(moods);
+            // Both the household ledger and final travel plans must be ready.
+            // Chain this work into the day job so there is no render-thread census scan.
+            if(population>0)ledger=new DutyJob{
+                people=residents,homes=finance.Next,market=finance.Totals,sites=sites,map=map,
+                buildings=buildings,count=buildingCount,size=size,population=population,
+                relatives=families.Relatives,totals=stats
+            }.Schedule(ledger);
             return new PopulationWork { Ledger=ledger, Population=population, Day=day,
                 Advanced=advance, Settle=finance.Settle, InitializeHistory=initializeHistory };
         }
@@ -326,6 +339,7 @@ namespace Haven
             if(refuse.IsCreated)refuse.Dispose();
             if(regionalOffers.IsCreated)regionalOffers.Dispose();
             if(dailyStaff.IsCreated)dailyStaff.Dispose();
+            if(homeRoll.IsCreated)homeRoll.Dispose();
             if(reports.IsCreated)reports.Dispose();
             if(deliveries.IsCreated)deliveries.Dispose();
             DisposeSocial();

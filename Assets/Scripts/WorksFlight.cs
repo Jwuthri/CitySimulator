@@ -98,7 +98,7 @@ namespace Haven
             Check(book.Read(tiles[node],0,2)==18,"add a second pair");
             UndoEdit();Check(book.Read(tiles[node],0,2)==16,"undo lane change");
             InspectLot(node);SetJunction(Junction.AllStop);
-            yield return Press(x0+134,581);
+            yield return Press(x0+220,581);
             Check(tiles[node].roundabout&&tiles[node].junction==0xaa,"roundabout yield rules");
             var network=new JunctionNetwork(tiles);
             var course=new System.Collections.Generic.List<Vector3>();

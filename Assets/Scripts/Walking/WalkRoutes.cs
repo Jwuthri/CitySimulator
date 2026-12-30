@@ -369,6 +369,23 @@ namespace Haven
                     }
                 }
             }
+            // A parked vehicle can stop Approach at the centre of the carriageway.
+            // Resolve the gate from the school side of the pavement instead.
+            if(street&&t.kind==Kind.School&&!t.mapped&&!t.parcel.Active&&map[access].curveTo==0){
+                var road=Curves.Center(map,access)+Vector3.up*Streets.Surface;
+                var inward=target-road;inward.y=0;
+                if(inward.sqrMagnitude>64){
+                    inward.Normalize();
+                    var along=new Vector3(-inward.z,0,inward.x);
+                    // The collision margin reserves the last .44 m of sidewalk.
+                    for(int k=0;k<7;k++){
+                        var pavement=road+inward*7.36f+along*((k%2==0?1:-1)*((k+1)/2)*.92f);
+                        if(!Dry(pavement)||!Free(pavement,pavement))continue;
+                        entry=new Entrance{lot=lot,street=access,revision=revision,point=pavement};
+                        return pavement;
+                    }
+                }
+            }
             var point=Approach(anchor,target);
             if(!Free(point,point))point=Nearest(anchor);
             entry=new Entrance{lot=lot,street=access,revision=revision,point=point};

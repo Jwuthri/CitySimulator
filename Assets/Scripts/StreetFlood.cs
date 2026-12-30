@@ -24,7 +24,7 @@ namespace Haven
         }
         internal bool RoadBed(int id){
             ref var t=ref tiles[id];
-            return Bay.World==0&&t.kind==Kind.Road&&t.land==Land.Plain&&!t.mapped&&!t.metroStop&&t.Median==0;
+            return !Bay.Protected(id)&&t.kind==Kind.Road&&t.land==Land.Plain&&!t.mapped&&!t.metroStop&&t.Median==0;
         }
         internal bool Wettable(int id)=>Open(id)||((uint)id<Count&&RoadBed(id));
         internal bool UpdateRoads(){

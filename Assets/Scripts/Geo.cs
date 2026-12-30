@@ -388,6 +388,9 @@ namespace Haven
         internal DistrictUpload PrepareDistrict(){
             if(urbanSurfaces)return default;
             var lots=layerLots?.Count>0?layerLots:null;
+            // Canopy and live street props are appended after the last mapped
+            // feature. Give them the scenery tag so all vertex streams match.
+            if(lots!=null)while(lots.Count<verts.Count)lots.Add(-1);
             if(verts.Count>65534)return new DistrictUpload(verts,normals,colors,indices,uv:KitUV(),lots:lots);
             if(lots==null)return default;
             if(compact==null||compact.Length<indices.Count){

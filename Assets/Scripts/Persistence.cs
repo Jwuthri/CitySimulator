@@ -41,7 +41,7 @@ namespace Haven
                     mappedWaste.Add(tiles[i].refuse);
                 }
             }
-            var data=new Snapshot{codes=localCodes.ToArray(),tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,subway=metro.Capture(),lines=buses.Capture(),city=city,
+            var data=new Snapshot{stylePack=activePack,codes=localCodes.ToArray(),tiles=new Tile[n],ids=new int[n],state=sim.CaptureState(),railLines=rail.Snapshot(),mixedMap=RealRegion.Active&&RealRegion.Current.mixedUse,unionSquare=RealRegion.Active&&RealRegion.Current.unionSquare,subway=metro.Capture(),lines=buses.Capture(),city=city,
                 focus=focus,angle=angle,tilt=tilt,distance=distance,clock=clock,followSun=cycle,localTime=localTime,world=Bay.World,delta=Bay.Delta,landscape=Bay.Generated?.settings??default};
             data.mappedWaste=mappedWaste?.ToArray();
             for(int i=0,k=0;i<Count;i++)if(Changed(i)){
@@ -80,7 +80,8 @@ namespace Haven
             data.waste=sim.LastWaste;data.parks=SaveParks();data.gardens=Gardens.For(tiles).Capture(tiles);data.paths=PublicPaths.For(tiles).lines;
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
-            data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
+            data.streetReadings=CaptureStreet();
+            data.stopHours=passengers.SaveHours();data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
                 data.version=9;data.parcels=book.Capture();
@@ -100,24 +101,26 @@ namespace Haven
             else File.Move(path+".tmp",path);
             rejectedSaves.TryRemove(path,out _);
         }
-        void Save(bool automatic=false){
+        bool Save(bool automatic=false){
             if(!automatic&&panel==Panel.City)Close();
             try{
                 string path=FileName(automatic);
-                if(saveTask!=null){if(automatic&&!saveTask.IsCompleted)return;FinishSave();}
+                if(saveTask!=null){if(automatic&&!saveTask.IsCompleted)return false;FinishSave();}
                 var data=SnapshotNow();
                 var card=DescribeSave(data);
                 slotPath=null;
                 void Store(){WriteSave(path,data);StoreCard(path,card);}
-                if(automatic)saveTask=Task.Run(Store);
-                else{Store();Notify(city+" saved");}
-            } catch(Exception e){Debug.LogWarning(e.Message);Notify("Could not save the city. Check free space.");}
+                var mark=new CityMark(this);
+                if(automatic){writing=mark;saveTask=Task.Run(Store);}
+                else{Store();Saved(mark,DateTime.Now,false);Notify(city+" saved");}
+                return true;
+            } catch(Exception e){Debug.LogWarning(e.Message);Notify("Could not save the city. Check free space.");return false;}
         }
         void FinishSave(){
             if(saveTask==null)return;
-            try{saveTask.GetAwaiter().GetResult();}
+            try{saveTask.GetAwaiter().GetResult();Saved(writing,DateTime.Now,true);}
             catch(Exception e){Debug.LogWarning(e.Message);Notify("Autosave failed. Check free space.");}
-            finally{saveTask=null;}
+            finally{saveTask=null;writing=default;}
         }
         // Streets and Atlas both wrote version 3. A missing JSON array may
         // deserialize as null or an empty array, even when no lines were built.
@@ -215,7 +218,7 @@ namespace Haven
                 if(t.lotParent!=0)t.lotParent=Lot(t.lotParent-1)+1;
                 if(!t.district.Valid||seen[i] || t.kind>Kind.Offices && !Catalog.Response(t.kind) || t.kind==Kind.Parking && t.lotParent==0 && (t.decks<1||t.decks>8||t.parkingFee>30) || (uint)t.land>2 || (uint)t.design>Catalog.LastDesign(t.kind) ||
                     t.kind==Kind.Offices && !Catalog.Offered(t.kind,t.design) ||
-                    (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>16)throw new InvalidDataException("Invalid parcel");
+                    (uint)t.income>3 || (uint)t.level>5 || (uint)t.build>255)throw new InvalidDataException("Invalid parcel");
                 if(t.curveTo>0){
                     t.curveA=Lot(t.curveA);t.curveB=Lot(t.curveB);t.curveC=Lot(t.curveC);
                 }
@@ -231,7 +234,7 @@ namespace Haven
                 Bay.World=data.world;Bay.Delta=data.delta;
                 RealRegion.Current=null;Bay.Generated=null;
                 if(data.world>=5){
-                    data.source=new RealRegion(data.world,data.version>=4&&data.mixedMap);
+                    data.source=new RealRegion(data.world,data.version>=4&&data.mixedMap,data.unionSquare);
                     all=(Tile[])data.source.template.Clone();
                 }else if(data.landscape.version!=0){
                     data.generated=new GeneratedMap(data.landscape);
@@ -303,6 +306,7 @@ namespace Haven
                     if(!File.Exists(candidate))continue;
                     try{
                         var loaded=ReadSave(candidate);
+                        loaded.written=File.GetLastWriteTime(candidate);loaded.automatic=autosave;
                         if(!backup)rejectedSaves.TryRemove(path,out _);
                         return loaded;
                     }
@@ -320,11 +324,12 @@ namespace Haven
         {
             FinishSave();
             prior??=workshop?"Metro":legacy?"Harbor":null;
+            if(!diagnostic){LoadWithStages(automatic,prior,branch);return;}
             try{
                 var data=ReadSlot(automatic,prior,out bool backup,out bool autosave);
                 Begin(false,data);
                 if(prior!=null)Notify("Imported "+city+(backup?" from backup":autosave?" from autosave":""));
-                else Notify(backup?"Restored the previous backup":city+" loaded");
+                else Notify(unavailablePack?"Local style missing. City originals restored.":backup?"Restored the previous backup":city+" loaded");
             }catch(Exception e){Debug.LogWarning(e.Message);Close();Notify("No compatible city found. Your saves are unchanged.");}
         }
     }

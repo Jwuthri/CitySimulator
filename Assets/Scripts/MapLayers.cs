@@ -11,7 +11,9 @@ namespace Haven
         (Panel from,int lot,Layer overlay,int housing,int service,Layer prior,ProfilePage tab,BuildingStyle draft,bool savedView) beforeMap;
         int issueOrigin=-1;
         void RememberMapOrigin(){
+            watchMap=false;
             returnToCards=ShowingCards;
+            if(returnToCards)RememberCardCamera();
             issueOrigin=openIssues!=null&&panel==Panel.Inspect?selected:-1;
             beforeMap=(panel,selected,layer,housingLayer,detail,priorLayer,profile,draftStyle,compareStyle);
         }
@@ -30,6 +32,7 @@ namespace Haven
                 InspectLot(saved.lot);
                 if(panel==Panel.Inspect){
                     profile=saved.tab;cardsOpen=returnToCards;
+                    if(returnToCards)ResumeCardCamera();
                     if(issueOrigin==selected&&profile==ProfilePage.Summary)RestoreIssue(selected);
                     if(profile==ProfilePage.Architecture){finishLot=selected;draftStyle=saved.draft;compareStyle=saved.savedView;RefreshFinish();}
                     if(saved.service>=0){
@@ -160,16 +163,29 @@ namespace Haven
 
         float savedLayerTilt=40;
         void LayerSheet(){
+            if(returnBlock>0&&layer==Layer.Mobility&&Button(R(388,100,204,36),"Return to block "+returnBlock)){
+                int number=returnBlock;returnBlock=0;
+                DismissLayers();OpenProjects();accountTab=2;
+                blockPage=Mathf.Max(0,System.Array.FindIndex(wallet.rows,r=>r.number==number));
+                return;
+            }
             const float x=22,y=100,w=350;
             ReadLimits();
             Card(R(x,y,w,555));
             Icon(21,x+29,y+30,23,Mint);
-            Txt(R(x+49,y+12,100,36),"Map layers",17,White,true);
+            Txt(R(x+49,y+12,100,36),compactHud?"Map":"Map layers",17,White,true);
             if(Sym(R(x+w-48,y+12,35,35),24,"Hide layers   /   Tab")){DismissLayers();return;}
             Fill(R(x+17,y+57,w-34,1),Line);
             float top=y+66;
-            if(LotTab(R(x+156,y+13,55,34),"City",!extraLayers,"Utilities, traffic and service coverage"))extraLayers=false;
-            if(LotTab(R(x+214,y+13,83,34),"Insights",extraLayers,"Employment, mobility, noise and travel time"))extraLayers=true;
+            bool azure=compactHud;
+            if(azure&&LotTab(R(x+88,y+13,64,34),"Street",WatchOpen,"Watch addresses or view building form")&&!WatchOpen){OpenWatch(-1);return;}
+            if(LotTab(R(x+156,y+13,55,34),"City",!WatchOpen&&!extraLayers,"Utilities, traffic and service coverage")){
+                extraLayers=false;if(WatchOpen){watchMap=false;RefreshMap();}
+            }
+            if(LotTab(R(x+214,y+13,83,34),"Insights",!WatchOpen&&extraLayers,"Employment, mobility, noise and travel time")){
+                extraLayers=true;if(WatchOpen){watchMap=false;RefreshMap();}
+            }
+            if(WatchOpen){StreetSheet(x,top);return;}
             if(extraLayers)InsightSheet(x,top);
             else for(int row=0;row<7;row++){
                 if(row==0||row==2||row==3){
@@ -184,7 +200,7 @@ namespace Haven
                     Icon(LayerIcons[(int)mode],r.x+21,r.center.y,19,on?Mint:White);
                     Txt(R(r.x+40,r.y,114,r.height),Layers[(int)mode],14,on?Mint:White,true);
                     LayerGauge(mode,r);
-                    if(Action(r,mode==Layer.Traffic?"Traffic   /   Shift T":null)&&!on){layer=mode;RefreshMap();}
+                    if(Action(r,mode==Layer.Traffic?"Traffic   /   [Shift T]":null)&&!on){layer=mode;RefreshMap();}
                 }
                 top+=45;
             }
@@ -211,6 +227,7 @@ namespace Haven
         static readonly string[] PercentLabels={"0–19%","20–39%","40–59%","60–79%","80–100%"};
         static readonly string[] CoverageLabels={"Not covered","Covered"};
         void LayerLegend(float bottom){
+            if(WatchOpen&&watchMode!=2){StreetLegend(bottom);return;}
             var colors=LayerScale;
             var labels=layer>=Layer.Employment?InsightLabels:colors==CareScale?CareLabels:colors==ResponseScale?ResponseLabels:layer==Layer.Zones?Uses:layer==Layer.Value?ScoreLabels:colors==ServiceScale?CoverageLabels:PercentLabels;
             float width=layer==Layer.Zones?576:488,x=(W-width)/2,y=bottom-93;
@@ -222,7 +239,7 @@ namespace Haven
                 layerSummary??"Hover over a lot to see its use";
             Txt(R(x+164,y+7,width-213,28),summary,13,Muted,true,2);
             if(Sym(R(x+width-40,y+6,30,29),24,"Clear layer   /   Esc")){
-                layer=Layer.Natural;RefreshMap();return;
+                watchMap=false;layer=Layer.Natural;RefreshMap();return;
             }
             float step=(width-30)/colors.Length;
             for(int i=0;i<colors.Length;i++){

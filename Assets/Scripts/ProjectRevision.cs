@@ -80,7 +80,7 @@ namespace Haven
             if(conversion){
                 t.design=t.kind==Kind.Homes&&t.district.shops>0?4:0;
                 t.level=t.age=t.distress=t.people=t.jobs=t.quality=t.layout=0;
-                t.siteScore=default;t.retainShell=false;t.style=default;t.income=0;t.declineSince=0;t.declineCause=0;
+                t.siteScore=default;t.blockForm=0;t.shellPlate=t.garageArea=0;t.retainShell=false;t.style=default;t.income=0;t.declineSince=0;t.declineCause=0;t.condition=default;
             }
             if(t.level==0){
                 if(conversion||t.rules.bands!=ZoneDemand.Bands(old))t.income=0;
@@ -89,6 +89,8 @@ namespace Haven
                     FitFloors(ref t,t.rules.minFloors);
                 else if(t.rules.maxFloors<t.wings.Tallest)FitFloors(ref t,t.rules.maxFloors);
             }
+            if(t.level==0&&t.parcel.Active&&ParcelBook.For(tiles).sites.TryGetValue(revisionId,out var lot))
+                t=lot.Measure(t);
             return t;
         }
         string RevisionProblem(Tile old,Tile t){
@@ -195,7 +197,14 @@ namespace Haven
                 var live=t;live.level=1;
                 Txt(R(x,y+61,310,23),$"Power {Catalog.PowerLoad(live)}   ·   Water {Catalog.WaterLoad(live)}   ·   {Catalog.Duration(t)} days",13,Pearl);
                 Txt(R(x,y+88,310,24),state==Permit.Size?"Reduce the minimum or divide the lot.":Remedy(state,t.kind),13,Muted);
-                Txt(R(x,y+117,310,23),convert&&error==null?"Street entrance verified · reuse site":old.wings.Custom?"Keep surfaces, planting and entrance.":"Generate a floor plan on this site.",13,Pearl);
+                string comparison=convert&&error==null?"Street entrance verified · reuse site":old.wings.Custom?"Keep surfaces, planting and entrance.":"Generate a floor plan on this site.";
+                if(wallet.rows!=null)foreach(var order in wallet.rows){
+                    if(order.expected==null)continue;
+                    int index=System.Array.IndexOf(order.lots,id);
+                    if(index<0||index>=order.expected.Length||order.fees[index]==-1)continue;
+                    comparison=$"At purchase · {order.expected[index]}   →   Revised · {state}";break;
+                }
+                Txt(R(x,y+117,310,23),comparison,13,Pearl);
             }else{
                 Txt(R(x,y,310,27),$"Legal cap   {old.rules.maxFloors} → {t.rules.maxFloors} floors",16,Mint,true);
                 Txt(R(x,y+35,310,25),$"{old.people} occupants   ·   {old.jobs} staff",14,White);
@@ -208,6 +217,11 @@ namespace Haven
             if(error==null&&PrimaryButton(R(x+127,y+192,181,37),"Apply   "+Money(cost)))ConfirmRevision();
         }
         int capDraft;
+        bool ValueBinds(int id,Tile t){
+            if(t.district.historic||t.level>=t.rules.Levels)return false;
+            sim.DensityInputs(id,t,out _,out int value);
+            return value<=t.level;
+        }
         string GrowthReason(int id,Tile t){
             if(t.district.historic)return "Historic district protection";
             if(t.level>=5)return "Highest development level reached";

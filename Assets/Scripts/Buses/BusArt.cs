@@ -15,7 +15,32 @@ namespace Haven
         // Seven-segment line numbers remain legible when looking down a street.
         static void Number(Geo g,int index,Vector3 center,float width,bool side)
         {
-            int bits=Segments[index];
+            Digit(g,Segments[index],center,width,side);
+        }
+
+        static readonly byte[] clockBits={63,6,91,79,102,109,125,7,127,111};
+        internal static void Countdown(Geo g,int minutes){
+            // Display the departure for the line shown on the pole. A pair
+            // of dashes means service has ended, zero means doors are open.
+            g.Box(-1.202f,2.19f,0,.091f,.48f,1.34f,Board);
+            var ink=minutes==0?Geo.C(0x54fbb6,190):Amber;
+            var hub=new Vector3(-1.261f,2.19f,.413f);
+            var prior=hub+Vector3.up*.147f;
+            for(int i=1;i<=12;i++){
+                float angle=i*(Mathf.PI/6);
+                var next=hub+new Vector3(0,Mathf.Cos(angle),Mathf.Sin(angle))*.147f;
+                g.Beam(prior,next,.024f,ink);prior=next;
+            }
+            g.Beam(hub,hub+Vector3.up*.101f,.028f,ink);
+            g.Beam(hub,hub+new Vector3(0,-.047f,-.065f),.028f,ink);
+            for(int k=0;k<2;k++){
+                int bits=minutes<0?64:clockBits[k==0?minutes/10:minutes%10];
+                Digit(g,bits,new Vector3(-1.26f,2.19f,.077f-.379f*k),.156f,true);
+            }
+        }
+
+        static void Digit(Geo g,int bits,Vector3 center,float width,bool side){
+            if(bits==0)return;
             for(int j=0;j<7;j++)
             {
                 if((bits&(1<<j))==0) continue;
@@ -314,6 +339,11 @@ namespace Haven
             Color32 c=BusNetwork.Color(number);
             float w=compact ? 3.17f : 4.63f;
             g.Box(0,.11f,0,2.04f,.15f,w+.25f,Silver);
+            // Queue markers stay flat beside the glass, clear of the front door.
+            g.Box(-1.28f,.15f,0,.51f,.07f,w-.18f,Silver);
+            for(int slot=0;slot<(compact?3:5);slot++)
+                g.Box(-1.28f,.19f,-w*.36f+slot*.67f,.38f,.012f,.13f,c);
+            g.Box(-1.52f,.19f,0,.055f,.016f,w-.18f,White);
             g.Box(.82f,1.48f,0,.088f,2.36f,w-.29f,C(0x81b4be));
             g.Box(.79f,1.41f,0,.115f,.09f,w-.29f,White);
             for(int j=-1;j<=1;j+=2)

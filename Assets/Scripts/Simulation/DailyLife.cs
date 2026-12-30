@@ -264,9 +264,22 @@ namespace Haven
                             c.Work = -1;
                         }
                     }
-                    else if (c.Work < 0 || c.Age < 18 || c.Age >= 65 || !Hire(c.Work, building.group)) c.Work = -1;
+                    else if (c.Work < 0 || c.Age < 18 || c.Age >= 65 || !Hire(c.Work, building.group)){
+                        if(Advance&&(uint)c.Work<(uint)Map.Length&&c.Age>=18&&c.Age<65&&HiringLimits[c.Work]>0){
+                            var job=Map[c.Work];
+                            if(job.condition.review==Day&&job.power&&job.water&&job.group==building.group&&
+                               Catalog.FilledJobs(job)>=HiringLimits[c.Work]&&Reports.TryGetValue(c.Work,out var firm)){
+                                if(firm.cutDay!=Day){firm.cutDay=Day;firm.redundancies=0;}
+                                firm.redundancies++;
+                                Reports[c.Work]=firm;
+                                c.Career.FormerJob=c.Work+1;c.Career.LayoffDay=Day;c.Career.SearchDay=Day+7;
+                            }
+                        }
+                        c.Work=-1;
+                    }
                     if(c.Work>=0)c.Career.CompanyRaise=Employers[c.Work];
                     else if(c.ParisTrip==0)c.Career.EndContract();
+                    c.lodging=c.evacuatingUntil=0;
                     c.School=-1;
                     // Keep only appointments that require a seat or a new job.
                     // Complement non-applicants so recruitment can bypass them
@@ -318,6 +331,7 @@ namespace Haven
                 int work = Employers[best];
                 if (!Hire(work, group)) continue;
                 c.Work = work;
+                c.Career.LayoffDay=c.Career.FormerJob=0;
                 Closed(work,out int raise);
                 c.Career.CompanyRaise=raise;
                 if(Map[work].kind==Kind.Clinic)Pending[seats++]=i;
@@ -522,6 +536,8 @@ namespace Haven
         [ReadOnly] public NativeArray<int2> Ranges;
         [ReadOnly] public NativeArray<ushort> Route;
         [NativeDisableParallelForRestriction] public NativeArray<Citizen> Output;
+        public float4 Forecast;
+        public float Tomorrow;
         public int Day, Size, Population;
         public bool TransitPass, Advance;
 
@@ -558,6 +574,9 @@ namespace Haven
                     unchanged=false;
                 }
                 if(resident.Person.RecoveryDay!=incoming.RecoveryDay)unchanged=false;
+                // Rain changes the daily choice between driving, taxi and cycling.
+                // Reusing yesterday's mode here made a reload change commute costs.
+                if(resident.Person.CanCycleToWork)unchanged=false;
                 resident.Person.Career=incoming.Career;
                 resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;
@@ -573,7 +592,7 @@ namespace Haven
                 // includes final transit reservations and both outings.
                 // Credit a completed day exactly once, including after load.
                 if(Advance){
-                    int recreation=(incoming.Shopping.Valid?1:0)+(incoming.LeisureTrip.Valid?3:0);
+                    int recreation=(incoming.Shopping.Valid?1:0)+(incoming.LeisureTrip.Valid&&!incoming.Viewing?3:0);
                     resident.Person.Leisure=math.clamp(incoming.Leisure+
                         math.clamp(resident.Person.LeisureGoal+recreation-incoming.Leisure,-3,3),0,100);
                     resident.Person.Happiness=resident.Person.MoodScore;
@@ -608,6 +627,7 @@ namespace Haven
             c.Onward = c.ThirdFrom = c.ThirdTo = 0;
             c.ThirdBoard = c.ThirdAlight = -1;
             c.Travel = TravelMode.Home;
+            c.CanCycleToWork=false;
             c.Commute = 0;
             c.Booking=c.OutMinutes=c.HomeMinutes=0;
             bool carry=c.ClinicAddress>0 && c.Visit.Call<0 && (uint)c.ClinicLot<Map.Length
@@ -640,7 +660,13 @@ namespace Haven
                     bool track=((uint)startRoad<Map.Length&&CycleTracks.Active(Map[startRoad]))||
                                ((uint)endRoad<Map.Length&&CycleTracks.Active(Map[endRoad]));
                     int baseMinutes=c.Commute;
-                    StreetChoice.Choose(ref c,blocks,home.traffic,seed,track);
+                    // Use the saved day, never a player's lighting preview. Sample
+                    // the same six-hour forecast as the sky without per-trip hashing.
+                    int departure=math.clamp(c.StartMinute-baseMinutes,0,1439);
+                    int period=departure/360;
+                    float front=math.lerp(Forecast[period],period==3?Tomorrow:Forecast[period+1],
+                        math.smoothstep(0f,360f,departure%360));
+                    StreetChoice.Choose(ref c,blocks,home.traffic,seed,track,math.smoothstep(.71f,.93f,front));
                     // A one-way detour can make the trip home much longer.
                     // Reuse the departure estimate when either route is uncached.
                     if(c.MotorTrip && startRoad>=0 && endRoad>=0 && startRoad!=endRoad &&
@@ -681,10 +707,18 @@ namespace Haven
             return nearest;
         }
 
+        int StretcherLeg(int a,int b,int walkSteps,int congestion){
+            int row=Sites[b].RouteBase;
+            int steps=row<0?0:Route[row+Sites[a].Rank]>>2;
+            if(steps==0)steps=Journey.Blocks(a,b,Size);
+            return 4+steps*(45+congestion)/100+(walkSteps+2)/3;
+        }
         void PlanCare(ref Citizen c,int traffic)
         {
             c.Visit.Rewind();
             int front=Sites[c.Home].Front;
+            int foot=0;
+            if(c.Visit.Emergency)front=Journey.Loading(front,Sites,Map,Size,out foot);
             int district=Journey.VehicleGroup(front,Sites,Map);
             bool reachable=district!=0&&Journey.VehicleGroup(Sites[c.ClinicLot].Front,Sites,Map)==district;
             // Only unassigned calls can be transferred. Keep the call time
@@ -716,6 +750,12 @@ namespace Haven
             // Dispatch runs from the clinic to the home. The patient then
             // makes the opposite trip, which can be shorter on one-way roads.
             int end=Sites[c.ClinicLot].Front;
+            if(reachable&&foot>0&&c.Visit.Dispatch==Visit.Pending){
+                // Ambulance stops on the vehicle network. Include the stretcher
+                // walk on each leg, without accumulating time on refresh.
+                c.HomeMinutes=StretcherLeg(end,front,foot,traffic);
+                c.Visit.Travel=StretcherLeg(front,end,foot,traffic);return;
+            }
             if(reachable&&c.Travel==TravelMode.Car&&Sites[front].DriveGroup!=0&&
                 Sites[front].RouteBase>=0&&Sites[end].RouteBase>=0){
                 int outward=MedicalMinutes(c.Home,c.ClinicLot,traffic);

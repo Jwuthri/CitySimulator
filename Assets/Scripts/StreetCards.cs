@@ -13,15 +13,20 @@ namespace Haven
         Rect addressRosterKey;
         readonly Vector2[] cardPos=new Vector2[2];
         readonly bool[] placedCard=new bool[2];
-        static readonly string[] addressTabs={"Today","Activity","Access"};
+        static readonly string[] addressTabs={"Today","Activity","Access","Why"};
         bool CardLot(int id)=>(uint)id<Count&&tiles[id].kind>=Kind.Homes&&tiles[id].kind!=Kind.Parking&&tiles[id].lotParent==0&&!Catalog.ForSale(tiles[id]);
         bool ShowingCards=>cardsOpen&&CityBarVisible&&panel==Panel.Inspect&&detail<0&&CardLot(selected);
         void StreetCard(int id){
+            streetPageLot=-1;
+            showPinned=false;
             InspectLot(id);
             cardsOpen=CityBarVisible&&panel==Panel.Inspect&&CardLot(selected);
             openIssues=null;
         }
         void ResetCards(){
+            trail.Clear();sourceRevision=expandedLot=-1;
+            placedDesk=movingDesk=false;serviceTab=deskLot=-1;deskCity=null;trace=null;environment=null;series=null;
+            streetPageLot=traceRevision=-1;
             cardsOpen=returnToCards=placedCard[0]=placedCard[1]=false;
             addressTab=0;dragCard=-1;
         }
@@ -36,14 +41,20 @@ namespace Haven
             cardPos[dragCard]=new Vector2(mouse.x,Screen.height-mouse.y)/scale-dragOffset;
             placedCard[dragCard]=true;
         }
+        bool StackCards=>(Screen.width<=1280||Screen.height<=720||largerText);
         Rect AddressRect(int slot,int lot){
             var p=cam.WorldToScreenPoint(SearchPosition(lot));
             float px=p.x/scale,py=H-p.y/scale;
             bool pair=compareLot>=0&&compareLot!=selected;
+            if(StackCards)pair=false;
             var at=placedCard[slot]?cardPos[slot]:pair?new Vector2(slot==1?22:W-AddressWidth-22,H*.24f):
                 p.z<=0?new Vector2(W-AddressWidth-22,91):
                 new Vector2(px+AddressWidth+54<W?px+35:px-AddressWidth-35,py-48);
-            float low=BarTop-AddressHeight-(layer==Layer.Natural?14:108);
+            if(StackCards&&compareLot>=0&&compareLot!=selected&&!placedCard[slot]){
+                at.x=px>W/2?15:W-AddressWidth-15;
+                at.y=H*.24f;
+            }
+            float low=BarTop-AddressHeight-(layer==Layer.Natural?78:108);
             at.x=Clamp(at.x,15,W-AddressWidth-15);
             at.y=Clamp(at.y,80,low);
             if(placedCard[slot])cardPos[slot]=at;
@@ -64,6 +75,16 @@ namespace Haven
             if(!CardLot(compareLot))compareLot=-1;
             bool pair=compareLot>=0&&compareLot!=selected;
             var main=AddressRect(0,selected);
+            if(StackCards&&pair){
+                int at=showPinned?compareLot:selected;
+                var single=AddressRect(showPinned?1:0,at);
+                single.y=Max(118,single.y);
+                Card(R(single.x,single.y-39,single.width,37),8);
+                if(LotTab(R(single.x+4,single.y-36,159,31),"Selected",!showPinned)){showPinned=false;return;}
+                if(LotTab(R(single.x+169,single.y-36,159,31),"Pinned",showPinned)){showPinned=true;return;}
+                AddressAnchor(single,at,showPinned?Gold:Mint);
+                AddressCard(single,showPinned?1:0,at);return;
+            }
             if(pair){
                 var other=AddressRect(1,compareLot);
                 if(other.Overlaps(main)){
@@ -103,29 +124,72 @@ namespace Haven
             }
             return (line,stop,line<0?0:RoundToInt(Sqrt(best)));
         }
+        string MoreConstraints(int lot,Tile t){
+            var first=sim.NextLevel(lot,out _);
+            if(first==Growth.Eligible)return "Daily eligibility met";
+            var next=sim.NextConstraint(lot,out int demand,first);
+            if(next==Growth.Eligible)return "Other growth checks pass";
+            string Name(Growth gate)=>gate switch{
+                Growth.Age=>"Age",Growth.Access=>"Access",Growth.Reserve=>"Reserves",
+                Growth.Mood=>$"Mood {t.mood}%",Growth.Demand=>$"Demand {demand}%",
+                Growth.Occupancy=>"Occupancy",_=>"Limit"};
+            var last=sim.NextConstraint(lot,out _,next);
+            return "Also   ·   "+Name(next)+(last==Growth.Eligible?"":"   /   "+Name(last));
+        }
+
         (string title,string hint,Layer map) CardReason(int id,Tile t,Operations r){
+            if(Zoned(t.kind)&&!t.mapped&&t.build==0){
+                if(t.level==0){
+                    var wait=sim.WaitingOn(id,out int local);
+                    return (Issue(wait,local,id),Remedy(wait,t.kind),wait==Permit.Power||wait==Permit.Both?Layer.Power:
+                        wait==Permit.Water?Layer.Water:wait==Permit.Road?Layer.Traffic:Layer.Zones);
+                }
+                if(t.distress>0){
+                    bool easing=t.connected&&t.power&&t.water&&t.mood>=22;
+                    string source=!t.connected?"Road":!t.power?"Power":!t.water?"Water":"Mood";
+                    return (easing?"Recovering   ·   "+((t.distress+1)/2)+" good days left":source+"   ·   Decline risk "+t.distress+" / 75",
+                        easing?"Services restored and mood stable":"Check access, utilities and mood",
+                        !t.connected?Layer.Traffic:!t.power?Layer.Power:!t.water?Layer.Water:Layer.Noise);
+                }
+            }
             if(t.build>0)return ($"Opens in {t.build} construction days","Check the construction pipeline",Layer.Zones);
             if(!t.connected)return ("No street access","Connect the entrance to a public street",Layer.Traffic);
             if(!t.power)return ("No power at this address","Check local generation and connections",Layer.Power);
             if(!t.water)return ("No water at this address","Check supply on this network",Layer.Water);
+            var state=t.condition;
+            if(state.daysLeft>0)return (StageLabel(t),"Open during work   ·   No moves",Layer.Zones);
+            if(state.damage>0)return (StageLabel(t),"Unsafe spaces "+state.unsafeSpace+"   ·   Why → Rescue",Layer.Value);
+            if(state.closed>0)return (state.closed+" spaces closed",state.goodDays+" / 30 healthy days   ·   Why → Rescue",Layer.Value);
+            if(state.Warning){
+                bool value=state.valueDays>=state.demandDays;
+                return (value?"Low value   ·   "+state.valueDays+" days":"Weak demand   ·   "+state.demandDays+" days",
+                    "Review at 90 days   ·   Why → Rescue",value?Layer.Value:Layer.Employment);
+            }
+            if(r.Kind==Kind.Shops&&r.Shortfall>0){
+                int front=sim.Frontage(id);
+                if((uint)front<Count&&tiles[front].submergedRoad)
+                    return ("Loading road flooded","Wait for drainage or restore access",Layer.Traffic);
+                if(sim.LoadingPoint(front,out _)<0)
+                    return ("No loading route","Restore a two-way truck connection",Layer.Traffic);
+            }
             if(r.Bankrupt)return ("Business closed","New management on day "+r.ClosedUntil,Layer.Employment);
             if(r.Kind==Kind.Shops&&r.ClosingMinute<=r.OpeningMinute)
                 return ("Shop closed today",r.Crew.Hired>0?"All staff are absent":"Hire staff to open the shop",Layer.Employment);
             if(r.TurnedAway>0)return ($"{r.TurnedAway} pupils without seats","Check teacher cover or add places",Layer.Education);
+            if(t.condition.suspended>0)return ($"{t.condition.suspended} jobs frozen in downturn","Posts reopen as business demand recovers",Layer.Employment);
             if(r.Crew.Vacancies>0)return ($"{r.Crew.Hired} of {r.Crew.Positions} jobs filled",r.ManualHiring?"Review manual hiring in the staff roster":"Check local labor supply and pay",Layer.Employment);
             if(r.Shortfall>0&&r.Kind==Kind.Shops)return ($"{r.Delivered} of {r.Requested} goods supplied","Check sourcing and delivery routes",Layer.Duration);
             if(Zoned(t.kind)&&!t.mapped){
-                switch(sim.NextLevel(id,out int demand)){
-                    case Growth.Mood:return ($"Mood {t.mood}%   /   60% to grow","Check noise and nearby industrial sites",Layer.Noise);
-                    case Growth.Demand:return ($"Demand {demand}%   /   30% to grow","Review competing sites before zoning",Layer.Zones);
-                    case Growth.Occupancy:return ($"Occupancy {100*t.people/Max(1,Catalog.Capacity(t))}%   /   70% to grow","Review jobs and street connections",Layer.Employment);
-                    case Growth.Limit:return (GrowthReason(id,t),"Check nearby sites and zoning limits",Layer.Zones);
-                    case Growth.Age:return ($"Age {t.age} days   /   {40+25*t.level} to grow","Review the next development check",Layer.Zones);
-                    case Growth.Reserve:
-                        sim.SiteSupply(t.group,out int power,out int water);
-                        return power<=0?($"Power reserve {power}   /   needs 1","Add generation to this network",Layer.Power):
-                            ($"Water reserve {water}   /   needs 1","Increase supply on this network",Layer.Water);
+                var gate=sim.NextLevel(id,out int demand);
+                var map=gate switch{
+                    Growth.Mood=>Layer.Noise,Growth.Occupancy=>Layer.Employment,
+                    Growth.Limit when ValueBinds(id,t)=>Layer.Value,_=>Layer.Zones};
+                if(gate==Growth.Reserve){
+                    sim.SiteSupply(t.group,out int spare,out _);map=spare<=0?Layer.Power:Layer.Water;
                 }
+                if(addressTab==3)return (DevelopmentText(id,t),MoreConstraints(id,t),map);
+                return (DevelopmentText(id,t),gate==Growth.Eligible?"Eligible today   ·   Timing may vary":
+                    "Show "+Layers[(int)map]+"   ·   Day "+wallet.Day,map);
             }
             return ("Road, water and power connected","Compare nearby sites on the map",Layer.Value);
         }
@@ -153,7 +217,13 @@ namespace Haven
                 if(slot==1)compareLot=-1;else Close();
                 return;
             }
-            for(int j=0;j<3;j++)if(LotTab(R(x+j*102,y+56,98,30),addressTabs[j],addressTab==j))addressTab=j;
+            if(streetPageLot==lot){
+                if(addressTab==3)RescueCard(x,y,lot,t);
+                else TraceCard(x,y,lot,t,report);
+                return;
+            }
+            int tabWidth=76;
+            for(int j=0;j<addressTabs.Length;j++)if(LotTab(R(x+j*tabWidth,y+56,tabWidth-4,30),addressTabs[j],addressTab==j))addressTab=j;
             void Row(int n,string title,string value,bool warn=false){
                 float top=y+90+n*25;
                 Txt(R(x,top,146,25),title,13,Pearl);
@@ -178,7 +248,19 @@ namespace Haven
                 return true;
             }
             bool home=t.kind==Kind.Homes,shop=report.Kind==Kind.Shops;
-            if(addressTab==0){
+            if(addressTab==3){
+                Row(0,"Day "+wallet.Day+"  ·  Level "+t.level,t.rules.Planned?$"{t.rules.minFloors}–{t.rules.maxFloors} floors":"Standard zoning");
+                if(home){
+                    Row(1,"Residents   /   space",$"{t.people} / {Catalog.Capacity(t)}");
+                    var stress=sim.Property(lot).Stress;
+                    Row(2,"Housing stress",stress.ToString(),stress>0);
+                }else{
+                    Row(1,"Staff   /   posts",$"{report.Crew.Hired} / {report.Crew.Positions}",report.Crew.Vacancies>0);
+                    Row(2,shop?"Goods delivered":"Daily absences",shop?$"{report.Delivered} / {report.Requested}":report.Today.Absent.ToString(),shop&&report.Shortfall>0);
+                }
+                int gaps=StreetGaps(t);
+                Row(3,"Service gaps",gaps+"   ·   "+StageLabel(t),gaps>0||t.distress>0||t.condition.Warning);
+            }else if(addressTab==0){
                 if(RosterRow(!home,home?"Residents":"Staff"))return;
                 Row(1,"Land value",t.value+" / 100");
                 Row(2,"Height",RoundToInt(view.heights[lot])+" m");
@@ -198,7 +280,10 @@ namespace Haven
                     Row(3,shop?"Items supplied":"Daily revenue",shop?$"{report.Delivered} / {report.Requested}":"$"+report.Today.Revenue.ToString("N0"),shop&&report.Shortfall>0);
                 }
             }else{
-                Row(0,"Road",t.connected?"Connected":"No access",!t.connected);
+                int street=sim.Frontage(lot);
+                bool flooded=(uint)street<Count&&tiles[street].submergedRoad;
+                bool lost=t.connected&&sim.LoadingPoint(street,out _)<0;
+                Row(0,"Road",!t.connected?"No street":flooded?"Flooded":lost?"No vehicle route":"Connected",!t.connected||lost||flooded);
                 Row(1,"Power",t.power?"Supplied":"Outage",!t.power);
                 Row(2,"Water",t.water?"Supplied":"Outage",!t.water);
                 var transit=NearbyTransit(lot);
@@ -221,7 +306,23 @@ namespace Haven
             Txt(R(x+7,y+223,278,25),reason.hint,12,Pearl);
             Txt(R(x+282,y+208,16,28),"›",20,Mint,true);
             if(Action(note,"Show "+Layers[(int)reason.map])){CardLayer(reason.map);return;}
-            if(Button(R(x,y+268,87,37),"Locate"))GoToLot(lot,Max(96,view.heights[lot]*3));
+            if(addressTab==3){
+                int at=Watched(lot);
+                bool active=at>=0&&SameSite(streetReadings[at]);
+                if(Button(R(x,y+268,87,37),active?"Tracked":"Track",active)){
+                    if(!active)TrackStreet(lot);else OpenWatch(lot);return;
+                }
+                if(Button(R(x+93,y+268,120,37),"Street map")){OpenWatch(lot);return;}
+                if(Zoned(t.kind)&&!t.mapped){
+                    if(Button(R(x+219,y+268,83,37),"Rescue")){chosenWork=Intervention.Wait;streetPageLot=lot;}
+                }else if(Button(R(x+219,y+268,83,37),"Details")){
+                    if(lot!=selected)InspectLot(lot);cardsOpen=false;profile=ProfilePage.Summary;
+                }
+                return;
+            }
+            if(addressTab==1){
+                if(Button(R(x,y+268,87,37),"Trace")){streetPageLot=lot;traceSlot=traceMode=0;return;}
+            }else if(Button(R(x,y+268,87,37),"Locate"))GoToLot(lot,Max(96,view.heights[lot]*3));
             if(Button(R(x+93,y+268,120,37),"Employment")){CardLayer(Layer.Employment);return;}
             if(Button(R(x+219,y+268,83,37),"Details")){
                 if(lot!=selected)InspectLot(lot);

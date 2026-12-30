@@ -182,7 +182,7 @@ namespace Haven
                     person.transform.SetPositionAndRotation(site.transform.position+new Vector3(x,1.08f,z),
                         Quaternion.Euler(0,leaving?180:0,0));
                     props.SetFloat("_Studio",1);
-                    props.SetVector("_Stride",StreetModels.Stride(f>=1?-1:(now*5+i)%24));
+                    props.SetVector("_Stride",StreetModels.Resident(f>=1?-1:(now*5+i)%24,id*131+i));
                     person.SetPropertyBlock(props);
                 }
                 var prior=RenderTexture.active;

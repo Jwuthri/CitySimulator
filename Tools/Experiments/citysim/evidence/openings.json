@@ -1,0 +1,7 @@
+[
+ {"name": "Tram T9", "group": "A02371", "opened": "2021-04-10", "source": "https://www.iledefrance-mobilites.fr/le-reseau/services-de-mobilite/tram/mise-en-service-du-tram-9/decouvrir-le-t9", "note": "Opened before the first archived timetable (August 2023) and during Covid restrictions."},
+ {"name": "Tram T13", "group": "A02373", "opened": "2022-07-06", "source": "https://www.transilien.com/fr/page-presse/20220706-tramway-t13", "note": "Opened before the first archived timetable (August 2023)."},
+ {"name": "Tram T10", "group": "A02527", "opened": "2023-06-24", "source": "https://www.iledefrance-mobilites.fr/en/actualites/locales/detail/le-tram-t10-sera-lance-le-24-juin-", "note": "Opened one week after the June 2023 timetable used here."},
+ {"name": "Tram T12", "group": "A02708", "opened": "2023-12-10", "source": "https://www.iledefrance-mobilites.fr/en/le-reseau/projets/tram-t12", "note": "Timetables exist on both sides. Best reserved rail test."},
+ {"name": "Cable C1", "group": "A02710", "opened": "2025-12-13", "source": "https://www.iledefrance-mobilites.fr/le-reseau/projets/cablec1/actualites/cable-c1-mis-en-service-13-dec", "note": "Timetables exist on both sides. First urban cable car here, so no comparable development case."}
+]

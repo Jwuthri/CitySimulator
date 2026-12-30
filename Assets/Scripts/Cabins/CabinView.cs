@@ -18,6 +18,7 @@ namespace Haven
                 return false;
             }
             cabin??=new CabinView();
+            cabin.peopleLibrary=view.streetLibrary;
             cabin.Show(cam,sim,passengers,ride,person,localTime*60,orbitDelta,quick);
             return true;
         }
@@ -50,10 +51,23 @@ namespace Haven
         Vector3 lastPoint,heading;
         Color32 livery;
 
+        internal StreetModels peopleLibrary;
+        readonly MaterialPropertyBlock indoorPose=new();
+        // Borrow the same two LODs and joint palette as street rendering.
+        // The property block belongs to this studio, never to the shared material.
+        void ResidentModel(MeshRenderer render,MeshFilter filter,int style,int id,Vector4 motion,bool near){
+            var model=peopleLibrary[8+style];
+            var mesh=near?model.near:model.far;
+            if(filter.sharedMesh!=mesh)filter.sharedMesh=mesh;
+            if(render.sharedMaterial!=model.material)render.sharedMaterial=model.material;
+            indoorPose.SetFloat("_Studio",1);
+            indoorPose.SetVector("_Stride",StreetModels.Dress(motion,id));
+            render.SetPropertyBlock(indoorPose);
+        }
         sealed class SeatActor
         {
             public MeshRenderer body,head;
-            public int style=-1;
+            public MeshFilter filter;
         }
         public CabinView()
         {
@@ -123,18 +137,15 @@ namespace Haven
                 int id=ids[n];
                 var a=actors[n];
                 if(id<=0||n/4==nearRow){
-                    if(a!=null&&a.body.enabled)a.body.enabled=a.head.enabled=false;
+                    if(a!=null)a.body.enabled=false;
                     continue;
                 }
                 int style=styles[n];
-                if(bodies[style]==null)BakePerson(style);
-                if(a==null)a=actors[n]=new SeatActor{body=Part("Seated passenger",bodies[style]),head=Part("Gaze",heads[style]),style=style};
-                if(a.style!=style){
-                    a.style=style;
-                    a.body.GetComponent<MeshFilter>().sharedMesh=bodies[style];
-                    a.head.GetComponent<MeshFilter>().sharedMesh=heads[style];
+                if(a==null){
+                    a=actors[n]=new SeatActor{body=Part("Seated passenger",null)};
+                    a.filter=a.body.GetComponent<MeshFilter>();
                 }
-                a.body.enabled=a.head.enabled=true;
+                a.body.enabled=true;
                 Vector3 seat=places[n];
                 float phase=clock+(id%277)*.521f;
                 float breath=.003f*Sin(phase*1.7f);
@@ -142,8 +153,8 @@ namespace Haven
                 a.body.transform.localScale=new Vector3(1,1+breath,1);
                 float glance=Sin(phase*.63f)*5+Sin(phase*.27f)*11;
                 float yaw=n==selected?-Sign(seat.x)*(turn*.42f+5)+glance*.48f:glance;
-                a.head.transform.localPosition=seat+Vector3.up*(Throat(style)*(1+breath));
-                a.head.transform.localRotation=Quaternion.Euler(3+3*Sin(phase*.83f),yaw,roll*.44f+1.2f*Sin(phase*.5f));
+                ResidentModel(a.body,a.filter,style,id,new Vector4(yaw*Deg2Rad,.04f+breath,.39f,-2),
+                    Abs(n/4-selected/4)<=1);
             }
         }
 

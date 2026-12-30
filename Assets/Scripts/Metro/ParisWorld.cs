@@ -45,7 +45,7 @@ namespace Haven
         internal ParisWorld(CitySim owner){
             source=RealRegion.Current;
             sim=owner;region=owner.Region;
-            path=Path.Combine(Application.streamingAssetsPath,"Regions","ParisWorld.bin");
+            path=Path.Combine(RealRegion.SurveyFolder,"ParisWorld.bin");
             using var file=new BinaryReader(File.OpenRead(path));
             if(file.ReadInt32()!=0x57504d31)throw new InvalidDataException("Paris survey version");
             int n=file.ReadInt32(),start=8+12*n;

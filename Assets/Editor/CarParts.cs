@@ -166,7 +166,9 @@ internal static class CarParts
         opaque.AddRange(glass);
         if(p.Count>65534)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(p);mesh.SetNormals(n);mesh.SetUVs(0,uv);mesh.SetUVs(1,tags);
-        mesh.SetTriangles(opaque,0);mesh.RecalculateTangents();
+        mesh.SetTriangles(opaque,0);
+        if(close&&id<=6)Haven.CarDoors.Bake(mesh,id,false);
+        else mesh.RecalculateTangents();
         // Keep near glass ordering intact. The opaque reduced mesh can
         // use full post-transform cache optimization.
         if(close)mesh.OptimizeReorderVertexBuffer();

@@ -113,7 +113,7 @@ namespace Haven
         bool FollowRoad=>RowLots&&followRoad;
         bool AlignedLot=>SingleLot && Zoned((Kind)tool);
         bool TryBend(){
-            if(!AlignedLot)return false;
+            if(!AlignedLot||earth.grades.ContainsKey(hover))return false;
             bool drag=anchor>=0&&anchor!=hover;
             if(drag&&(!frontPress.HasValue||!StreetSizing))return false;
             int first=drag?anchor:hover;
@@ -189,7 +189,7 @@ namespace Haven
             }
             if(StreetSizing&&frontage.Count>0){StraightFront(plan,false);return;}
             int end=-1;
-            for(int i=0;i<frontage.Count&&brush.Count<8;i++){
+            for(int i=0;i<frontage.Count&&brush.Count<FollowLimit;i++){
                 var sample=frontage[i];
                 Vector3 normal=sample.outward;
                 int w=plan.Width,d=plan.Depth;

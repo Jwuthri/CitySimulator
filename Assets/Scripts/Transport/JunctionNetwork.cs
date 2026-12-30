@@ -104,6 +104,7 @@ namespace Haven
         public float distance;
         public int arm;
         internal bool left;
+        internal float groupSpan;
     }
 
     // Built once per road edit. Two local indices let a camera query the poles
@@ -127,9 +128,11 @@ namespace Haven
         // Keep the physical tile id for buses and road edits. Only the
         // phase clock and right-of-way arbitration belong to the whole box.
         readonly Dictionary<int,int> groups=new();
+        readonly Dictionary<int,Bounds> boxes=new();
         internal int Group(int id)=>groups.TryGetValue(id,out int owner)?owner:0;
         void Join(Tile[] tiles,int id,List<int> queue){
             queue.Clear();queue.Add(id);groups.Add(id,id);
+            var box=new Bounds(Grid.Pos(id%Grid.N,id/Grid.N),Vector3.zero);
             for(int i=0;i<queue.Count;i++){
                 int tile=queue[i],links=Streets.Links(tiles,tile%Grid.N,tile/Grid.N);
                 for(int q=0;q<4;q++){
@@ -137,8 +140,24 @@ namespace Haven
                     int other=Junction.Neighbour(tile,q);
                     if(groups.ContainsKey(other)||!Junction.Node(tiles,other))continue;
                     groups.Add(other,id);queue.Add(other);
+                    box.Encapsulate(Grid.Pos(other%Grid.N,other/Grid.N));
                 }
             }
+            box.Expand(Grid.Size);
+            boxes[id]=box;
+        }
+
+        // On a multi-tile junction a winding movement can be much longer
+        // than the straight crossing. Measure it once when caching a route.
+        float GroupSpan(SignalArm arm,List<Vector3> path,List<float> meters,float distance){
+            if(arm.group==0||!boxes.TryGetValue(arm.group,out var box))return 0;
+            float end=distance+arm.stop;
+            while(end<meters[^1]){
+                var delta=RoadMotion.Point(path,meters,end,out _)-box.center;
+                if(Abs(delta.x)>box.extents.x||Abs(delta.z)>box.extents.z)break;
+                end+=1;
+            }
+            return end-distance;
         }
 
         internal JunctionNetwork(Tile[] tiles)
@@ -240,6 +259,7 @@ namespace Haven
                 if(n<3)continue;
                 Vector3 p=graph.Origin(branches[0].edge);
                 if(Overlap(p))continue;
+                if(RealRegion.Current?.atlas?.life is DistrictLife survey&&survey.Signals>35&&!survey.Junction(p))continue;
 
                 // The most nearly opposing pair defines the through street,
                 // including T junctions, skew streets and one-way outlets.
@@ -352,7 +372,7 @@ namespace Haven
                             RoadMotion.Sample(path,meters,Min(meters[meters.Count-1],distance+14),out _,out var exit);
                             left=Vector3.Cross(arm.approach,exit).y<-.5f;
                         }
-                        Insert(results,new StopMark{arm=i,distance=distance,left=left});
+                        Insert(results,new StopMark{arm=i,distance=distance,left=left,groupSpan=GroupSpan(arm,path,meters,distance)});
                     }
             }
         }

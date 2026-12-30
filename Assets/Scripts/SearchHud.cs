@@ -10,11 +10,15 @@ namespace Haven
         {
             public int id,lot,slot;
             public Vector3 position;
+            public PlaceIndex.Place place;
         }
 
         const int ResultsPerPage=5;
         readonly List<SearchHit> results=new List<SearchHit>();
         readonly List<SearchHit> lotResults=new List<SearchHit>();
+        readonly List<SearchHit> placeResults=new();
+        CityQuery indexedQuery;
+        bool waitingForPlaces;
         readonly List<int> candidates=new List<int>();
         readonly HashSet<int> marked=new HashSet<int>();
         CityQuery query;
@@ -41,17 +45,34 @@ namespace Haven
         void ResetSearch(){
             ClosePhotoKey();
             CloseAssistant();
-            typing=focusSearch=false;searchText="";query=null;results.Clear();lotResults.Clear();candidates.Clear();highlight=0;
+            typing=focusSearch=waitingForPlaces=false;searchText="";query=indexedQuery=null;
+            results.Clear();lotResults.Clear();placeResults.Clear();candidates.Clear();highlight=0;
         }
 
         Vector3 SearchPosition(int lot)=>Footprint.At(lot,tiles[lot]).Center+Vector3.up*(view.heights[lot]+1);
 
+        // Place names stay fixed while residents move and lots change.
+        void RefreshPlaces(){
+            placeResults.Clear();
+            indexedQuery=query;
+            waitingForPlaces=false;
+            if(!RealRegion.Active||!query.SearchLots)return;
+            LoadPlaceIndex();
+            waitingForPlaces=!placeIndex.IsCompleted;
+            if(!placeIndex.IsCompletedSuccessfully)return;
+            foreach(var place in placeIndex.Result.Find(searchText,Bay.World,localOnly:true)){
+                placeResults.Add(new SearchHit{place=place,lot=MappedStreets.TileAt(place.point),position=place.point});
+            }
+        }
+
         void RefreshSearch(bool force=false){
             if(searchedCity!=sim){ResetSearch();searchedCity=sim;}
             if(query==null)return;
+            bool updatePlaces=query!=indexedQuery||waitingForPlaces&&placeIndex.IsCompleted;
+            if(updatePlaces)RefreshPlaces();
             int minute=(int)(localTime*60);
             bool rebuild=force||searchRevision!=sim.Revision;
-            if(!force&&(Time.unscaledTime<nextSearch||!rebuild&&minute==searchMinute))return;
+            if(!updatePlaces&&!force&&(Time.unscaledTime<nextSearch||!rebuild&&minute==searchMinute))return;
             nextSearch=Time.unscaledTime+.35f;
             searchMinute=minute;searchRevision=sim.Revision;
             if(rebuild){
@@ -74,6 +95,7 @@ namespace Haven
                 }
             }
             results.Clear();
+            results.AddRange(placeResults);
             foreach(int i in candidates){
                 if(!sim.TryScheduled(i,out var c,out int slot))continue;
                 bool traveling=c.OutingTrip(localTime,out int from,out int to,out float progress)||
@@ -92,7 +114,10 @@ namespace Haven
         void ChooseSearchHit(int index){
             if(index<0||index>=results.Count)return;
             var hit=results[index];
-            if(hit.id==0){
+            if(hit.place!=null){
+                placeRequest=hit.place;
+                ResetSearch();GUI.FocusControl(null);return;
+            }else if(hit.id==0){
                 InspectLot(hit.lot);GoToLot(hit.lot,125);
             }else{
                 if(!sim.TryCitizen(hit.id,out var c)||!sim.TryResident(c.Home,hit.slot,out var current)||current.Id!=hit.id){
@@ -108,6 +133,7 @@ namespace Haven
 
         bool SearchKeys(){
             if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
+            if(typing&&RealRegion.Active)LoadPlaceIndex();
             if(photoKeyDraft!=null){
                 if(Input.GetKeyDown(KeyCode.Escape))ClosePhotoKey();
                 return true;
@@ -136,7 +162,7 @@ namespace Haven
                     Card(bar,11);
                     Icon(47,bar.x+20,bar.center.y,17,Muted);
                     Txt(R(bar.x+36,bar.y,69,38),"Search",13,White);
-                    if(Action(bar,"Find people and buildings  /  Ctrl F"))typing=focusSearch=true;
+                    if(Action(bar,"Find people, buildings and places  /  Ctrl F"))typing=focusSearch=true;
                     return;
                 }
                 Card(AssistantTab,11);
@@ -170,7 +196,7 @@ namespace Haven
                 Card(bar,11);
                 if(typing)Outline(bar,Gold,6);
                 Icon(47,44,bar.center.y,19,Muted);
-                if(searchText.Length==0)Txt(R(66,bar.y,296,44),assistantOpen?"Ask about the city…":"Name, job, ID or building",14,Muted);
+                if(searchText.Length==0)Txt(R(66,bar.y,296,44),assistantOpen?"Ask about the city…":RealRegion.Active?"Person, job, building or place":"Name, job, ID or building",14,Muted);
                 else Icon(24,354,bar.center.y,17,Muted);
             }
             if(!typing){
@@ -196,18 +222,27 @@ namespace Haven
             if(assistantOpen){DrawAssistant();return;}
             if(!expanded||!draw)return;
             Card(list,13);
-            Txt(R(38,202,200,26),results.Count==1?"1 match":results.Count.ToString("N0")+" matches",14,Mint,true);
-            if(results.Count==0){Txt(R(38,227,325,24),"Try a surname, #1, clinic or engineers at work",13,Muted);return;}
+            Txt(R(38,202,200,26),waitingForPlaces?"Loading places…":results.Count==1?"1 match":results.Count.ToString("N0")+" matches",14,Mint,true);
+            if(results.Count==0){
+                string hint=RealRegion.Active?"Try a landmark, street, building or surname":"Try a surname, #1, clinic or engineers at work";
+                if(RealRegion.Active&&placeIndex?.IsFaulted==true)hint="Couldn’t load map names.";
+                Txt(R(38,227,325,24),hint,13,Muted);return;
+            }
             if(start>0&&Button(R(247,201,53,27),"Prev"))highlight=start-ResultsPerPage;
             if(start+ResultsPerPage<results.Count&&Button(R(305,201,59,27),"Next"))highlight=start+ResultsPerPage;
             for(int j=start;j<Min(start+ResultsPerPage,results.Count);j++){
                 var hit=results[j];
                 var row=R(30,232+(j-start)*49,338,48);
                 if(row.Contains(mouseUI)||highlight==j)Fill(row,Soft,8);
-                string title=LotTitle(hit.lot),detail="Lot "+hit.lot+"   ·   "+tiles[hit.lot].kind;
-                if(hit.id!=0&&sim.TryCitizen(hit.id,out var person)){
+                string title,detail;
+                if(hit.place!=null){
+                    title=hit.place.name;
+                    detail=hit.place.Category+"   ·   "+hit.place.city.name;
+                }else if(hit.id!=0&&sim.TryCitizen(hit.id,out var person)){
                     title=person.Name+"   #"+hit.id;
                     detail=person.Occupation+"   ·   "+ActivityAt(person);
+                }else{
+                    title=LotTitle(hit.lot);detail="Lot "+hit.lot+"   ·   "+tiles[hit.lot].kind;
                 }
                 Txt(R(40,row.y+2,316,23),title,15,White,true);
                 Txt(R(40,row.y+24,316,20),detail,13,Muted);

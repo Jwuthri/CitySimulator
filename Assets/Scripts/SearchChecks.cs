@@ -16,6 +16,16 @@ namespace Haven
             Check(new CityQuery("aya weiss").ExactName(c)&&new CityQuery("WEISS aya").Person(c),"full name");
             Check(new CityQuery("Weiss").Person(c)&&new CityQuery("Aya").Person(c),"first and last names");
             Check(new CityQuery("#1").Person(c)&&!new CityQuery("id 11").Person(c),"exact ID");
+            var index=new PlaceIndex(System.IO.Path.Combine(Application.streamingAssetsPath,"Regions"));
+            foreach(var (text,name) in new[]{("union square","Union Square"),("sf union square","Union Square"),
+                ("Ferry Building","Ferry Building"),("building salesforce tower","Salesforce Tower"),
+                ("Transamerica Pyramid","Transamerica Pyramid"),("city hall","San Francisco City Hall")}){
+                var rows=index.Find(text,6,localOnly:true);
+                Check(rows.Count>0&&rows[0].name==name&&rows.TrueForAll(p=>p.city.id==6),text);
+            }
+            Check(index.Find("Union Square",7,localOnly:true)[0].city.id==7,"New York namesake");
+            Check(index.Find("lot 123",6,localOnly:true).Count==0,"lot filter");
+            Check(index.Find("sf union square",5)[0].kind==7,"cross-city finder");
             Check(new CityQuery("engineers at work").Present(c,10,new Tile[3],2,false),"shift");
             var tiles=new Tile[32];
             int lot=3;

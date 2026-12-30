@@ -469,7 +469,10 @@ namespace Haven
             sim.Step();
             Check(sim.Stats.PowerCapacity == Catalog.Supply(map[power]), "Completed power plant capacity mismatch.");
             for (int i = 0; i < 60 && map[home].level == 0; i++) sim.Step();
-            Check(map[home].build == Catalog.Duration(map[home]), "Construction did not start at the catalog duration.");
+            // The builders wait for planning approval, then take the catalog duration.
+            int approval = System.Array.Find(sim.CaptureState().HousingProjects, p => p.address == -1L-home).start - sim.State.Day;
+            Check(approval >= 2 && approval <= 8 && map[home].build == Catalog.Duration(map[home]) + approval,
+                $"Construction did not start at the catalog duration after {approval} days of planning.");
             int days = map[home].build;
             map[home-n] = default;
             sim.Refresh();

@@ -12,6 +12,9 @@ namespace Haven
         // Preserve the street kit's wall, trim and roof byte. The optional
         // second byte holds three 2-bit floor treatments and the hip override.
         internal byte finish,bands;
+        // Only set on the renderer's copy. Never persisted in a tile or paid finish.
+        [System.NonSerialized] internal byte fromPack;
+        internal bool Automatic=>Key==0||fromPack!=0;
         public int Key=>finish | bands<<8;
         public bool Valid=>wall<=Lot.Masonry.Length && trim<=Lot.Joinery.Length &&
             ((bands&64)==0 || finish<64);

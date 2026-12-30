@@ -80,8 +80,8 @@ namespace Haven
             if(Venue(t))return ServiceScale(t,t.design==4?10:t.design==7?14:7);
             if(Civic(t))return (Posts(t)*Funding(t)+99)/100;
             if(t.level<=0)return 0;
-            if(Mixed(t))return Space(t,Scale(t,5+t.level))*DistrictPlan.BusinessFloors(t);
-            return Business(t.kind)?Capacity(t):0;
+            int posts=Mixed(t)?Space(t,Scale(t,5+t.level))*DistrictPlan.BusinessFloors(t):Business(t.kind)?Capacity(t):0;
+            return posts>0?Unity.Mathematics.math.max(1,posts-t.condition.suspended):0;
         }
         public static int FilledJobs(Tile t)=>Mixed(t)||Civic(t)?t.jobs:Business(t.kind)?t.people:0;
         // Shared halls and open space make each additional tile worth half
@@ -125,7 +125,15 @@ namespace Haven
             return t.design==1?basePrice*55/100:t.design==3?basePrice*185/100:basePrice;
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static int Capacity(Tile t)=>Space(t,Scale(t,BaseCapacity(t)));
+        internal static int PhysicalCapacity(Tile t)=>Space(t,Scale(t,BaseCapacity(t)));
+        public static int Capacity(Tile t){
+            int full=PhysicalCapacity(t);
+            if(t.kind==Kind.Homes&&t.condition.guestBeds>0)
+                full=Unity.Mathematics.math.max(t.people,full-t.condition.guestBeds);
+            int closed=Unity.Mathematics.math.max(t.condition.closed,t.condition.unsafeSpace);
+            if(closed<=0||Viability.Protected(t))return full;
+            return Unity.Mathematics.math.max(1,full-Unity.Mathematics.math.clamp(closed,0,full/2));
+        }
         // Extra floor area adds space on top of the normal development level.
         // A modest redesign keeps the base allocation of the existing lot.
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -134,6 +142,7 @@ namespace Haven
             if(t.rules.Planned&&capacity>0){
                 // One standard floor plate (160 cells) gives catalogue capacity.
                 int units=t.wings.Units;
+                if(t.shellPlate>0&&t.parcel.Active)units=(int)((long)t.wings.Area(t)*256/Unity.Mathematics.math.max(1,t.parcel.Plate));
                 int scaled=capacity*Unity.Mathematics.math.min(1024,96+units)/256;
                 // A tower design on a short lot must also fit its occupied floors.
                 if(Grid.Zoned(t.kind))scaled=Unity.Mathematics.math.min(scaled,(t.parcel.Active?units*t.parcel.Plate/256:units*t.Area)/(t.kind==Kind.Homes?16:12));
@@ -177,10 +186,17 @@ namespace Haven
             int posts=Posts(t);
             return full*(posts+4*Unity.Mathematics.math.min(t.jobs,JobCapacity(t)))/(5*posts);
         }
+        // Rounded cumulative differences telescope over a stroke, including
+        // fractional endpoint cells. Keep the interval after a profile upgrade.
+        internal static int RoadShare(Tile t,int rate){
+            if(t.roadCm<=0)return rate;
+            long start=(long)t.roadStartCm*rate+800;
+            return (int)((start+(long)t.roadCm*rate)/1600-start/1600);
+        }
         public static int FullUpkeep(Tile t)
         {
             if(Independent(t))return 0;
-            if(t.kind==Kind.Road)return t.lanes!=0?LaneLayout.Upkeep(t.lanes)+(t.corridor==20?1:0):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1;
+            if(t.kind==Kind.Road)return RoadShare(t,t.lanes!=0?LaneLayout.Upkeep(t.lanes)+(t.corridor==20?1:0):t.design==4?4:t.design==Avenue||t.design==5||t.design==OneWay?2:1);
             if(Depot(t))return 45+(t.parcel.Active?(t.parcel.area+255)/256:t.Area)*12;
             if(t.kind==Kind.Parking)return t.Area*t.decks*6;
             if(t.garden!=0)return 2+t.gardenCost;
@@ -277,7 +293,7 @@ namespace Haven
             if(k==Kind.Homes)return i==1?"Low":i==2?"Middle":"High";
             return i==1?"Budget":i==2?"Standard":"Premium";
         }
-        public static int Progress(Tile t)=>t.build==0?100:100-100*t.build/Duration(t);
+        public static int Progress(Tile t)=>t.build==0?100:System.Math.Max(0,100-100*t.build/Duration(t));
         // The last construction day always shows finishing, including four-day gardens.
         public static int Stage(Tile t)
         {

@@ -58,7 +58,28 @@ namespace Haven
         }
 
         static Dictionary<string,Kit> library;
-        static Texture2DArray atlas,details;
+        static Texture2DArray atlas,details,pigments;
+        static readonly Dictionary<int,int> maskIndex=new();
+        internal static int Pigment(int slice)=>maskIndex.GetValueOrDefault(slice);
+        static void LoadPigments(string path){
+            if(!File.Exists(path))return;
+            using var file=new BinaryReader(File.OpenRead(path));
+            if(file.ReadInt32()!=0x50494731||file.ReadInt32()!=9||file.ReadInt32()!=512)
+                throw new InvalidDataException("Vehicle material header");
+            pigments=new Texture2DArray(512,512,9,TextureFormat.DXT5,true,false){
+                name="Vehicle body masks",filterMode=FilterMode.Trilinear,anisoLevel=4};
+            byte[] bytes=new byte[512*512];
+            for(int i=0;i<9;i++){
+                maskIndex.Add(file.ReadInt32(),i+1);
+                for(int mip=0;mip<pigments.mipmapCount;mip++){
+                    int edge=Math.Max(4,512>>mip);
+                    if(file.Read(bytes,0,edge*edge)!=edge*edge)throw new EndOfStreamException();
+                    pigments.SetPixelData(bytes,mip,i);
+                }
+            }
+            pigments.Apply(false,true);
+            Shader.SetGlobalTexture("_BodyMasks",pigments);
+        }
         internal static bool Active=>library!=null&&Architecture.StreetKit;
         internal static Kit Find(string name)=>Active&&library.TryGetValue(name,out var kit)?kit:null;
         internal static void Load(){
@@ -90,6 +111,7 @@ namespace Haven
             if(paint.BaseStream.Position!=paint.BaseStream.Length)throw new InvalidDataException("Kit atlas length");
             atlas.Apply(false,true);
             Shader.SetGlobalTexture("_CityKits",atlas);
+            LoadPigments(Path.Combine(root,"pigments.bin"));
             string extra=Path.Combine(root,"fittings.bin");
             Shader.SetGlobalFloat("_HasKitDetails",0);
             if(File.Exists(extra)){
@@ -132,6 +154,16 @@ namespace Haven
             while(kitUv.Count<Count)kitUv.Add(default);
             return kitUv;
         }
+        // Lengthen a list and return its storage, through the same field
+        // layout as Unity's internal NoAllocHelpers.
+        sealed class Fields<T>{internal T[] items;internal int size,version;}
+        static T[] Extend<T>(List<T> list,int more){
+            int need=list.Count+more;
+            if(need>list.Capacity)list.Capacity=Mathf.Max(need,list.Capacity*2);
+            var view=Unity.Collections.LowLevel.Unsafe.UnsafeUtility.As<List<T>,Fields<T>>(ref list);
+            view.size=need;view.version++;
+            return view.items;
+        }
         // Share the district mesh, selection triangles and parcel ownership.
         // Slice zero marks ordinary geometry and needs no atlas lookup.
         internal void KitPart(CityKits.Part part,Vector3 offset,Vector3 size,float turn=0,Color32 paint=default,float cellLimit=0,float eaves=0){
@@ -141,25 +173,43 @@ namespace Haven
             if(paint.Equals(default(Color32)))paint=C(0xffffff);
             float a=turn*Mathf.Deg2Rad,c=Mathf.Cos(a),s=Mathf.Sin(a);
             Vector3 pivot=P(offset);
-            foreach(var vertex in part.vertices){
-                var v=Vector3.Scale(vertex.point,size);
-                if(eaves>0)v.y=Mathf.Min(v.y,eaves);
+            // A furnished tower copies 30,000 vertices in one uninterruptible
+            // call. Combine both rotations and scales once, then fill arrays.
+            var source=part.vertices;int n=source.Length;
+            float c0=c*scale.x,s0=s*scale.x,c1=c*scale.z,s1=s*scale.z;
+            float xx=c0*cosine-s1*sine,xz=s0*cosine+c1*sine,zx=-s1*cosine-c0*sine,zz=c1*cosine-s0*sine;
+            c0=c/scale.x;s0=s/scale.x;c1=c/scale.z;s1=s/scale.z;
+            float nxx=(c0*cosine-s1*sine)/size.x,nxz=(s0*cosine+c1*sine)/size.z,
+                nzx=(-s1*cosine-c0*sine)/size.x,nzz=(c1*cosine-s0*sine)/size.z,nyy=1/(size.y*scale.y);
+            var at=Extend(verts,n);var facing=Extend(normals,n);var tint=Extend(colors,n);var uv=Extend(kitUv,n);
+            for(int i=0,j=start;i<n;i++,j++){
+                ref var vertex=ref source[i];
+                float x=vertex.point.x*size.x,y=vertex.point.y*size.y,z=vertex.point.z*size.z;
+                if(eaves>0&&y>eaves)y=eaves;
                 // Retain six-metre seams. Compress only projecting balconies
                 // and porches when the sidewalk or adjacent wing is close.
                 if(cellLimit>0){
-                    v.x=Projection(v.x,cellLimit);
-                    v.z=Projection(v.z,cellLimit);
+                    if(x>3||x<-3)x=Projection(x,cellLimit);
+                    if(z>3||z<-3)z=Projection(z,cellLimit);
                 }
-                var n=vertex.normal;
-                float x=(v.x*c+v.z*s)*scale.x,z=(v.z*c-v.x*s)*scale.z;
-                verts.Add(pivot+new Vector3(x*cosine+z*sine,v.y*scale.y,z*cosine-x*sine));
-                n.x/=size.x;n.y/=size.y;n.z/=size.z;
-                x=(n.x*c+n.z*s)/scale.x;z=(n.z*c-n.x*s)/scale.z;
-                normals.Add(new Vector3(x*cosine+z*sine,n.y/scale.y,z*cosine-x*sine).normalized);
-                colors.Add(paint);
-                kitUv.Add(new Vector3(vertex.uv.x,vertex.uv.y,part.slice));
+                ref var v=ref at[j];
+                v.x=pivot.x+x*xx+z*xz;v.y=pivot.y+y*scale.y;v.z=pivot.z+x*zx+z*zz;
+                x=vertex.normal.x*nxx+vertex.normal.z*nxz;
+                y=vertex.normal.y*nyy;
+                z=vertex.normal.x*nzx+vertex.normal.z*nzz;
+                float length=(float)Math.Sqrt(x*x+y*y+z*z);
+                length=length>1e-5f?1/length:0;
+                v=ref facing[j];
+                v.x=x*length;v.y=y*length;v.z=z*length;
+                tint[j]=paint;
+                v=ref uv[j];
+                v.x=vertex.uv.x;v.y=vertex.uv.y;v.z=part.slice;
             }
-            if(eaves==0)foreach(int i in part.triangles)indices.Add(start+i);
+            if(eaves==0){
+                var tri=part.triangles;int k=indices.Count;
+                var order=Extend(indices,tri.Length);
+                for(int i=0;i<tri.Length;i++)order[k+i]=start+tri[i];
+            }
             else{
                 // Remove the integral roof above the new deck. Only the last
                 // row of wall triangles needs to terminate at the eaves.
@@ -171,11 +221,61 @@ namespace Haven
                 }
             }
         }
+#if UNITY_EDITOR
+        // Compare the flattened kit transform with separate Unity rotations.
+        public static void CheckKitPlacement(){
+            void Check(bool ok,string test){if(!ok)throw new Exception("Project check failed for "+test);}
+            var points=new[]{new Vector3(-4.2f,0,1),new Vector3(2,5,-3.7f),new Vector3(1,2,3),new Vector3(5,9,0)};
+            var facing=new[]{Vector3.up,Vector3.right,new Vector3(.6f,0,.8f),new Vector3(0,.6f,-.8f)};
+            var order=new[]{0,1,2,1,3,2};
+            var data=new MemoryStream();var file=new BinaryWriter(data);
+            file.Write(points.Length);file.Write(order.Length);
+            for(int i=0;i<points.Length;i++){
+                for(int k=0;k<3;k++)file.Write(points[i][k]);
+                for(int k=0;k<3;k++)file.Write(facing[i][k]);
+                file.Write(i*.25f);file.Write(1-i*.25f);
+            }
+            foreach(int i in order)file.Write(i);
+            data.Position=0;
+            var part=new CityKits.Part(new BinaryReader(data),7);
+            var size=new Vector3(1.4f,.7f,2.1f);var offset=new Vector3(3,1,-2);
+            var g=new Geo();var mesh=new Mesh();
+            try{
+                foreach(float limit in new[]{0f,1.2f}){
+                    g.Clear();g.Box(0,0,0,1,1,1,C(0xffffff));int start=g.Count;
+                    g.origin=new Vector3(40,2,-9);g.yaw=57;g.scale=new Vector3(.8f,1.3f,1.15f);
+                    g.KitPart(part,offset,size,33,default,limit);
+                    g.KitPart(part,offset,size,33,default,limit);
+                    g.Write(mesh);
+                    var v=mesh.vertices;var n=mesh.normals;var tri=mesh.triangles;
+                    var uv=new List<Vector3>();mesh.GetUVs(0,uv);
+                    Check(v.Length==start+2*points.Length&&tri.Length==36+2*order.Length,"kit vertex count");
+                    var turn=Quaternion.Euler(0,33,0);var site=Quaternion.Euler(0,57,0);
+                    float Limit(float x)=>limit==0||Mathf.Abs(x)<=3?x:Mathf.Sign(x)*(3+limit*(Mathf.Abs(x)-3)/(limit+Mathf.Abs(x)-3));
+                    for(int i=0;i<2*points.Length;i++){
+                        var p=Vector3.Scale(points[i&3],size);p.x=Limit(p.x);p.z=Limit(p.z);
+                        p=g.origin+site*Vector3.Scale(offset+turn*p,g.scale);
+                        var q=facing[i&3];q=turn*new Vector3(q.x/size.x,q.y/size.y,q.z/size.z);
+                        q=(site*new Vector3(q.x/g.scale.x,q.y/g.scale.y,q.z/g.scale.z)).normalized;
+                        Check((v[start+i]-p).magnitude<.0001f&&(n[start+i]-q).magnitude<.0001f,"kit placement");
+                        Check(uv[start+i]==new Vector3((i&3)*.25f,1-(i&3)*.25f,7),"kit surface");
+                    }
+                    for(int i=0;i<2*order.Length;i++)
+                        Check(tri[36+i]==start+order[i%6]+i/6*points.Length,"kit triangles");
+                }
+            }finally{UnityEngine.Object.DestroyImmediate(mesh);}
+            Debug.Log("Haven kit placement checks passed.");
+        }
+#endif
         static float Projection(float x,float limit){
             float over=Mathf.Abs(x)-3;
             return over<=0?x:Mathf.Sign(x)*(3+limit*over/(limit+over));
         }
         internal bool Prop(string key,Vector3 center,float angle,float width,float height,float depth){
+            if(streetDress!=null&&streetDress.props!="original@1"){
+                if(key=="prop/Bench")key=streetDress.Seat;
+                if(key=="prop/Light_Normal")key=streetDress.Lamp;
+            }
             var part=CityKits.Find(key)?.Get("0");
             if(part==null)return false;
             var bounds=part.bounds;

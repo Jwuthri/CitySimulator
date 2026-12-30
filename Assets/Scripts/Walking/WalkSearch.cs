@@ -52,7 +52,7 @@ namespace Haven
         {
             if(p.x< -7.5f||p.z< -7.5f||p.x>N*Size-8.5f||p.z>N*Size-8.5f)return false;
             int id=Index(Cell(p.x),Cell(p.z));
-            return (uint)id<map.Length&&(map[id].land!=Land.Sea||map[id].kind==Kind.Road);
+            return (uint)id<map.Length&&map[id].slip==0&&(map[id].land!=Land.Sea||map[id].kind==Kind.Road);
         }
 
         bool ClearLink(Vector3 a,Vector3 b,bool crossing)

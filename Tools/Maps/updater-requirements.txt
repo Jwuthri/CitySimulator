@@ -1,0 +1,9 @@
+-r requirements.txt
+osmium==4.4.0
+beautifulsoup4==4.15.0
+pypdf==7.4.2
+pyinstaller==6.22.3
+gtfs-realtime-bindings==2.0.0
+DracoPy==2.2.0
+pyproj==3.8.0
+rasterio==1.5.2

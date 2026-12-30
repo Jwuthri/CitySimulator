@@ -13,26 +13,37 @@ namespace Haven
         public int Earnings;
         public EarningsHistory Trend;
         public byte AssetHistory;
-        public int NetAssets=>Savings+Equity-Arrears;
+        public int NetAssets=>Savings+Deposit+Escrow+Equity-Arrears;
         public int Mortgage, Principal, Interest, Fees, Burden, Stress;
         internal int Lead, Second;
         public int FixedMembers,ExtraUnits;
         internal byte Tenure;
         public byte Missed, MonthsLeft;
         public int AgreedRent;
+        // Flat number stored plus one, packed loan terms, the lease deposit and
+        // the deposit on a purchase. Both deposits already left Savings.
+        public int Unit,Loan,Deposit,Escrow,Renewed;
+        public byte Credit;
+        // Today's settlement, published for the managed housing book.
+        internal int Down,Paid,Reduced,Cleared,Sold,Payout,Grant,Lender;
+        internal bool FirstHome;
+        internal HousingEvent Event;
+        public int Cash=>Savings+Escrow;
         public bool Owner => Tenure == 1;
         // A displaced family keeps its registration and commute address
         // while in temporary lodging, but no longer holds a permanent lease.
         public bool Homeless => Tenure == 2;
         public bool Insecure => Homeless || Missed > 0;
-        public int DownPayment => Price/10;
-        public int PurchasePayment => Payment(Price-DownPayment);
+        public int DownPayment => Down>0?Down:Price/10;
+        public int PurchasePayment => Haven.Loan.Payment(Price-DownPayment,Loan);
         public int ExtraPayment => Unity.Mathematics.math.min(1000,Debt);
         internal static int Payment(int principal) => (int)(((long)principal*525+99999)/100000);
         public int NetIncome => Income - Tax;
         public int Balance => NetIncome + Aid - Housing - Essentials - Transport;
         public int Equity => Owner ? Price - Debt : 0;
     }
+
+    internal enum HousingEvent : byte { None, Arrived, Foreclosed, Evicted, Restructured, Renewed }
 
     public struct PropertyQuote
     {
@@ -61,6 +72,8 @@ namespace Haven
         public byte Tenure;
         // Compact optional extension. Legacy accounts have no lease lock or missed bills.
         public int Terms,PriorAssets,FixedMembers,ExtraUnits;
+        public int Unit,Loan,Deposit,Escrow,Renewed;
+        public byte Credit;
         public EarningsHistory Trend;
         public byte AssetHistory;
         internal HouseholdRecord(Household h)
@@ -68,6 +81,7 @@ namespace Haven
             Id=h.Id; Home=h.Home; FixedMembers=h.FixedMembers; ExtraUnits=h.ExtraUnits; FirstSlot=h.FirstSlot; Lead=h.Lead; Second=h.Second;
             Savings=h.Savings; Debt=h.Debt; Arrears=h.Arrears; Mortgage=h.Mortgage; Tenure=h.Tenure;
             Trend=h.Trend;
+            Unit=h.Unit;Loan=h.Loan;Deposit=h.Deposit;Escrow=h.Escrow;Renewed=h.Renewed;Credit=h.Credit;
             PriorAssets=h.PriorAssets; AssetHistory=h.AssetHistory;
             Terms=(h.AgreedRent<<8)|(h.MonthsLeft<<4)|h.Missed;
         }
@@ -76,6 +90,7 @@ namespace Haven
             Id=Id, Home=Home, FixedMembers=FixedMembers, ExtraUnits=ExtraUnits, FirstSlot=FirstSlot, Lead=Lead, Second=Second,
             Savings=Savings, Debt=Debt, Arrears=Arrears, Mortgage=Mortgage, Tenure=Tenure,
             PriorAssets=PriorAssets,AssetHistory=AssetHistory,Trend=Trend,
+            Unit=Unit,Loan=Loan,Deposit=Deposit,Escrow=Escrow,Renewed=Renewed,Credit=Credit,
             AgreedRent=Terms>>8, MonthsLeft=(byte)((Terms>>4)&15), Missed=(byte)(Terms&15)
         };
     }

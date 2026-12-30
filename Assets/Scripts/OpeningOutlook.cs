@@ -1,0 +1,82 @@
+using System.Collections.Generic;
+using static Haven.Grid;
+
+namespace Haven {
+    internal partial struct Network {
+        internal void MergeServiceArea(Network n){
+            Generation+=n.Generation;Supply+=n.Supply;PowerLoad+=n.PowerLoad;WaterLoad+=n.WaterLoad;
+            Population+=n.Population;residents+=n.residents;Shops+=n.Shops;Offices+=n.Offices;Industry+=n.Industry;
+            advancedShops+=n.advancedShops;advancedOffices+=n.advancedOffices;advancedIndustry+=n.advancedIndustry;
+        }
+    }
+    public sealed partial class CitySim {
+        internal ZoneDemand RemainingDemand(int group)=>networks[group].openings;
+
+        // Replay a frozen market. Existing construction and older applicants
+        // keep their priority even if a road merges two service areas.
+        internal Network ForecastGrid(HashSet<int> groups,int p,int w){
+            var n=new Network();
+            foreach(int g in groups)if(g!=0)n.MergeServiceArea(networks[g]);
+            n.Generation+=p;n.Supply+=w;
+            for(int j=0;j<BuildingCount;j++){
+                var t=Tiles[BuildingId(j)];
+                if(!groups.Contains(t.group)||t.build==0||t.mapped)continue;
+                n.PowerLoad+=Catalog.PowerLoad(t);n.WaterLoad+=Catalog.WaterLoad(t);
+                if(t.kind==Kind.Power)n.Generation+=Catalog.Supply(t);
+                if(t.kind==Kind.Water)n.Supply+=Catalog.Supply(t);
+            }
+            n.Demand=n.Measure(State.Rates);n.ResetOpenings();
+            for(int pass=0;pass<3;pass++)for(int j=0;j<BuildingCount;j++){
+                int id=BuildingId(j);var t=Tiles[id];
+                if(!groups.Contains(t.group)||!Zoned(t.kind)||t.build==0&&t.level>0)continue;
+                if(pass!=(t.build>0?0:t.age>0?1:2))continue;
+                if(pass==0||n.CanReserve(n.Demand.For(t)))n.openings.Reserve(t,id,pass==0);
+            }
+            return n;
+        }
+    }
+    public sealed partial class Mayor {
+        int committedCount,afterCount,pAfter,wAfter;
+        Permit[] afterPermit;
+        static bool Eligible(Permit p)=>p==Permit.Ready||p==Permit.Review;
+        void ForecastWorks(List<int> order){
+            var o=orderQuote;
+            afterPermit=permitList.ToArray();afterCount=committedCount=0;
+            pAfter=wAfter=0;
+            for(int pass=0;pass<2;pass++){
+                bool proposed=pass==1&&o.error==null;
+                var models=new Dictionary<int,Haven.Network>();
+                foreach(int j in order){
+                    int group=PlanGrid(j);
+                    if(group==0)continue;
+                    bool combine=proposed&&o.groups.Contains(group);
+                    int key=combine?selectedGrid:group;
+                    if(!models.TryGetValue(key,out var n))
+                        n=sim.ForecastGrid(combine?o.groups:new HashSet<int>{group},combine?o.p:0,combine?o.w:0);
+                    var t=reviewTiles[j];t.connected=true;t.level=1;
+                    t.power=n.PowerCoverage==100;t.water=n.WaterCoverage==100;
+                    int demand=n.Demand.For(t);
+                    int room=n.CanReserve(demand)?n.openings.Reserve(t,RowId(j),false):0;
+                    var permit=CitySim.CheckPermit(t,0,n,demand,room);
+                    if(pass==0){if(Eligible(permit))committedCount++;}
+                    else{
+                        afterPermit[j]=permit;
+                        if(Eligible(permit))afterCount++;
+                        if(combine){
+                            if(!models.ContainsKey(key)){pAfter=n.Generation-n.PowerLoad;wAfter=n.Supply-n.WaterLoad;}
+                            pAfter-=Catalog.PowerLoad(t);wAfter-=Catalog.WaterLoad(t);
+                        }
+                    }
+                    models[key]=n;
+                }
+            }
+        }
+        void WorksForecast(float x,float y){
+            Txt(R(x,y,300,23),$"Power {pAfter:+#;-#;0}   ·   Water {wAfter:+#;-#;0}   after build",13,pAfter<0||wAfter<0?ErrorInk:TypeInk,true);
+            Txt(R(x,y+25,300,23),$"Eligible   {likelyStarts} now   /   {committedCount} queued   /   {afterCount} planned",13,AccentInk,true);
+            string reason=afterPermit[rowIndex] switch{
+                Permit.Review=>"2-day review",Permit.Size=>"Too large",Permit.Both=>"No utilities",_=>afterPermit[rowIndex].ToString()};
+            Txt(R(x,y+50,300,23),$"Lot {rowIndex+1} · {reason}   ·   Works {orderQuote.delay} days",13,TypeInk);
+        }
+    }
+}

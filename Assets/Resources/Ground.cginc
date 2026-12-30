@@ -38,7 +38,11 @@ half3 meadow(sampler2D lawn,float3 p,half3 tint){
     // straw at landscape scale so moisture doesn't repeat at lot edges.
     float2 uv=float2(.8*p.z-.6*p.x,.6*p.z+.8*p.x);
     half dry=saturate((tex2Dbias(lawn,float4(uv*.034,0,3)).r-.33h)*6);
-    half3 pigment=lerp(half3(.655,.81,.91),half3(.97,.886,.88),dry);
+    half patch=tex2D(lawn,uv*.079+p.xz*.021).g;
+    dry=saturate(dry*.79h+(patch-.34h)*2.75h);
+    half3 pigment=lerp(half3(.59,.74,.84),half3(1.16,.96,.77),dry);
     half3 local=lerp(half3(.53,.655,.4),tint,.38h);
-    return saturate((grass*1.34h-.119h)*half3(1.68,1.91,2.72)*pigment*local);
+    half3 turf=saturate((grass*1.57h-.197h)*half3(1.68,1.91,2.72)*pigment*local);
+    turf*=lerp(half3(1,1,1),half3(1.17,.94,.81),_Season.y*(1-_CityWeather.z));
+    return lerp(turf,half3(.72,.79,.86),_Season.w*(.62+.35*patch));
 }

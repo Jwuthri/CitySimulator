@@ -28,6 +28,7 @@ namespace Haven
             var e=panel==Panel.Events?sim.EventAt(eventLot):null;
             if(e==null||e.design<5||e.design>8){LeaveVenue();return false;}
             venueStudio??=new CabinView();
+            venueStudio.peopleLibrary=view.streetLibrary;
             if(!frozen&&rate>0)venueTime+=dt;
             venuePan=Clamp(venuePan+insideOrbit,-120,120);
             insideOrbit=0;
@@ -144,7 +145,15 @@ namespace Haven
             a.body.GetComponent<MeshFilter>().sharedMesh=model;
             a.body.transform.localPosition=pos;
             a.body.transform.localRotation=Quaternion.Euler(0,yaw,0);
-            if(walking)return;
+            if(venueDesign!=7){
+                a.head.enabled=false;
+                a.filter??=a.body.GetComponent<MeshFilter>();
+                var motion=walking?StreetModels.Stride(Repeat(t*.34f+n,1)<.62f?(int)(phase*33+2200)%48:-1):
+                    new Vector4(.108f*Sin(phase*.7f),.019f*Sin(phase),.38f,-2);
+                ResidentModel(a.body,a.filter,style,id,motion,n<8);
+                return;
+            }
+            a.body.sharedMaterial=finish;a.body.SetPropertyBlock(null);
             a.head.GetComponent<MeshFilter>().sharedMesh=heads[style];
             a.head.transform.localPosition=pos+Vector3.up*Throat(style);
             float nod=venueDesign==7?19+8*Sin(phase*2):-6+3*Sin(phase);

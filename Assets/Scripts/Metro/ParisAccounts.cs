@@ -14,6 +14,10 @@ namespace Haven
         Dictionary<long,PropertyQuote> quotes=new(),priorQuotes=new();
         Household[] accounts=Array.Empty<Household>(),oldAccounts=Array.Empty<Household>();
         int accountCount;
+        // Households that ended or arrived in the last pass, by address key.
+        internal readonly List<(long key,Household home)> closedAccounts=new();
+        internal readonly List<int> arrivedAccounts=new();
+        readonly ulong[] takenFlats=new ulong[Flat.Room/64];
         internal PropertyQuote Quote(int home)=>quotes.TryGetValue(places[home].key,out var q)?q:default;
         internal bool HouseholdAt(int n,out Household h){
             h=default;
@@ -47,6 +51,8 @@ namespace Haven
             string message;
             if(choice==HousingChoice.Purchase?BuyLease(places[h.Home].key,people[n].identity,ref h,out message):
                CitySim.ApplyTerms(ref h,choice,Quote(h.Home),market,sim.State.HousingAid,out message)){
+                int debt=accounts[people[n].account].Debt;
+                if(choice==HousingChoice.Prepay&&debt>h.Debt)sim.Book.Discharge(h.Loan,debt-h.Debt);
                 accounts[people[n].account]=h;
                 sim.Refresh();
             }
@@ -78,6 +84,9 @@ namespace Haven
             bool settle=advance&&day%30==0;
             var job=new HousingJob{Rates=sim.State.Rates,HousingAid=sim.State.HousingAid,
                 Pass=sim.State.TransitPass,Settle=settle,Restored=restored,Demand=demand};
+            sim.Book.Configure(ref job,day);
+            closedAccounts.Clear();arrivedAccounts.Clear();
+            int consumed=0,previous=accountCount;
             (accounts,oldAccounts)=(oldAccounts,accounts);
             (quotes,priorQuotes)=(priorQuotes,quotes);quotes.Clear();
             if(accounts.Length<population)accounts=new Household[population+4096];
@@ -111,39 +120,53 @@ namespace Haven
                         int width=q.Households<old.Households?oldAccounts[old.Start+q.Households].FixedMembers:0;
                         int at=a.first+first;
                         members=Min(width>0?width:size,a.residents-first);
-                        var h=new Household{Home=j,FirstSlot=first,Members=members,Price=q.Price,Rent=q.Rent,
+                        var h=new Household{Home=j,FirstSlot=first,Members=members,
                             Lead=people[at].identity,Second=members>1?people[at+1].identity:0};
                         bool retained=false;
                         if(q.Households<old.Households){
                             var prev=oldAccounts[old.Start+q.Households];
+                            consumed++;
                             retained=prev.FirstSlot==first&&(prev.Lead==h.Lead||h.Second>0&&h.Second==prev.Second);
                             if(retained)job.Retain(ref h,prev);
+                            else closedAccounts.Add((a.key,prev));
                         }
+                        if(!retained){h.Event=HousingEvent.Arrived;arrivedAccounts.Add(accountCount);}
+                        accounts[accountCount++]=h;q.Households++;
+                    }
+                    for(int k=q.Households;k<old.Households;k++){closedAccounts.Add((a.key,oldAccounts[old.Start+k]));consumed++;}
+                    Flat.Assign(new Span<Household>(accounts,q.Start,q.Households),q.Units,a.key,takenFlats,job.Promised);
+                    for(int k=q.Start;k<accountCount;k++){
+                        ref var h=ref accounts[k];
+                        int at=a.first+h.FirstSlot,members=h.Members;
+                        bool retained=h.Event!=HousingEvent.Arrived;
                         int adults=0,tax=0;
                         uint roster=2166136261u;
                         for(int i=at;i<at+members;i++){
                             roster=unchecked((roster^(uint)people[i].identity)*16777619u);
-                            people[i].account=accountCount;
+                            people[i].account=k;
                             var c=EconomicPerson(i,tile);
                             job.AddMember(c,ref h,ref adults,ref tax);
                         }
                         if(h.Trend.members!=roster)h.Trend=new EarningsHistory{members=roster};
                         HousingJob.FinishBudget(ref h,adults,tax);
-                        int support=job.PriceAccount(tile,adults,ref h,q,retained);
+                        int support=job.PriceAccount(a.key,tile,adults,ref h,q,retained);
                         if(settle)h.Trend.Settle(h.Earnings,h.Savings);
                         if(h.Insecure)market.Insecure++;
                         if(h.Homeless){market.Homeless++;q.Displaced++;}
-                        if(h.AgreedRent>0)market.Negotiated++;
+                        if(h.AgreedRent>0&&h.AgreedRent<q.Rent)market.Negotiated++;
                         if(support>0)market.Assisted++;
                         if(h.Burden>30)market.Burdened++;
                         if(h.Owner)market.Owners++;
                         aid+=support;income+=h.Income;balance+=h.Balance;savings+=h.Savings;
                         equity+=h.Equity;burden+=h.Burden;q.Stress+=h.Stress;
-                        accounts[accountCount++]=h;q.Households++;q.ExtraUnits+=h.ExtraUnits;
+                        q.ExtraUnits+=h.ExtraUnits;
                     }
                     q.Stress/=Max(1,q.Households);quotes[a.key]=q;
                 }
             }
+            if(consumed<previous)foreach(var pair in priorQuotes)
+                if(!quotes.ContainsKey(pair.Key))for(int k=0;k<pair.Value.Households;k++)
+                    closedAccounts.Add((pair.Key,oldAccounts[pair.Value.Start+k]));
             int units=Max(1,market.Units),occupied=Max(1,accountCount);
             market.Households=accountCount;market.Renters=accountCount-market.Owners-market.Homeless;
             market.AveragePrice=(int)(price/units);market.AverageRent=(int)(rents/units);

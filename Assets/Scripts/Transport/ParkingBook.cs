@@ -32,6 +32,20 @@ namespace Haven
         internal float Leave=>departure-walkOut;
         internal float Clear=>departure+driveOut;
         internal float Inside=>arrival+walkIn;
+        static float DoorDuration(float minutes)=>Min(minutes*.19f,.03f);
+        static float Open(float phase)=>SmoothStep(0,1,Min(phase*4,(1-phase)*2.7f));
+        // A car can still be visible when the traveller is outside the
+        // crowd budget. Drive both animations from the bay reservation.
+        internal float DoorAt(float minute){
+            float enter=minute-arrival,leave=departure-minute;
+            if(enter<0)enter+=1440;
+            if(leave<0)leave+=1440;
+            if(enter>=.03f&&leave>=.03f)return 0;
+            float span=DoorDuration(enter<=leave?walkIn:walkOut);
+            if(span<=0||Min(enter,leave)>=span)return 0;
+            var right=new Vector3(bay.forward.z,0,-bay.forward.x);
+            return Sign(Vector3.Dot(Walk.First-bay.position,right))*Open(Min(enter,leave)/span);
+        }
         internal StreetActor Parked=>new StreetActor{Kind=StreetKind.Parked,Id=id,Home=home,Slot=member,
             Key=id,Tile=lot.id,ParkingLot=lot.id,VisitLot=destination.id,Bay=bay.number,Style=style,Model=model,
             Position=bay.position,Forward=bay.forward,Network=-1};
@@ -50,7 +64,7 @@ namespace Haven
             Clamp(RoundToInt(position.z/Grid.Size),0,Grid.N-1));
 
         internal void Sample(float minute,bool arriving,Vector3 curb,ref StreetActor actor,out float gait){
-            actor.Parking=Phase(minute,arriving);
+            actor.DoorFraction=0;actor.Parking=Phase(minute,arriving);
             actor.VisitLot=destination.id;actor.ParkingLot=lot.id;actor.Bay=bay?.number??0;
             if(actor.Parking==ParkingPhase.Searching){
                 gait=0;
@@ -81,6 +95,19 @@ namespace Haven
                 (arriving?(minute-Approach)/minutes:(Clear-minute)/minutes);
             u=Clamp01(u);
             actor.Speed=length/(minutes*60);
+            float pause=0;
+            if(walking&&minutes>0){
+                // Spend up to 1.8 s stepping across the sill. Keep arrival,
+                // work and departure times unchanged, including short stays.
+                pause=DoorDuration(minutes)/minutes;
+                float phase=Clamp01(u/pause);
+                if(phase<1){
+                    actor.DoorFraction=Open(phase);
+                    actor.Sill=1-SmoothStep(0,1,InverseLerp(.19f,.64f,phase));
+                    actor.Speed=0;
+                }else actor.Speed/=1-pause;
+                u=Clamp01((u-pause)/(1-pause));
+            }
             if(!walking){
                 // Brake into the space and ease back out of it.
                 // Cubic displacement has zero velocity at the parked end.
@@ -114,6 +141,39 @@ namespace Haven
                     float reverse=path.Length-d;
                     float direction=Vector3.SignedAngle(bay.forward,-actor.Forward,Vector3.up);
                     actor.Forward=Quaternion.AngleAxis(direction*SmoothStep(0,1,InverseLerp(2.4f,5.6f,reverse)),Vector3.up)*bay.forward;
+                }
+            }
+            if(!walking){
+                // Sample the same aisle path that moves the chassis. Pull-outs use
+                // the forward exit spline, stalls reverse until the nose clears.
+                bool pull=!arriving&&lot.curb;
+                var track=pull?bay.pullOut:path;
+                float at=pull?actor.RouteMeter:d;
+                float sign=arriving||pull?1:-1;
+                Vector3 heading=track.Direction(at,.9f)*sign;
+                Vector3 next=track.Direction(at+sign*2.65f,.9f)*sign;
+                float turn=heading.z*next.x-heading.x*next.z;
+                actor.Steering=Clamp(Atan(turn)*(sign<0&&path.Length-d<4?-1:1),-.48f,.48f);
+                actor.Braking=arriving&&path.Length-d<3.2f;
+                float lane=0;
+                if(arriving&&path.Length-d<6.5f){
+                    var lead=path.Direction(Max(0,path.Length-6),1);
+                    lane=lead.z*bay.forward.x-lead.x*bay.forward.z;
+                }else if(!arriving&&at<4.2f&&pull)lane=turn;
+                else if(Abs(turn)>.24f)lane=turn;
+                actor.Indicator=(sbyte)(Abs(lane)>.08f?Sign(lane):0);
+            }
+            if(walking&&(actor.DoorFraction>0||actor.Sill>0)){
+                var side=actor.Position-bay.position;side.y=0;
+                if(side.sqrMagnitude>.01f){
+                    side.Normalize();
+                    // Pass behind the moving trailing edge, then straighten
+                    // onto the same walk path. Reverse this when boarding.
+                    var seat=bay.position+side*.44f;
+                    actor.Position=Vector3.Lerp(actor.Position,seat,actor.Sill)-
+                        bay.forward*(.34f*Sin(actor.Sill*PI)+.23f*actor.DoorFraction);
+                    actor.Forward=Vector3.Slerp(actor.Forward,
+                        Vector3.Slerp(-side,bay.forward,actor.Sill),Max(actor.DoorFraction,actor.Sill));
                 }
             }
             if(lot.decks>1 && bay.floor>0 && d>=0){
@@ -183,7 +243,7 @@ namespace Haven
                 }
                 if(choice<0){overflow++;book.Queue(this,c);continue;}
                 var visit=new ParkingVisit{lot=this,destination=this,bay=bays[choice],id=c.Id,home=c.Home,
-                    member=book.Member(c),style=StreetActor.Look(c),model=ParkingBook.Model(c.Id),
+                    member=book.Member(c),style=StreetActor.Look(c),model=StreetVehicles.PrivateModel(c.Id,c.IncomeTier),
                     arrival=start-walkIn,departure=end+walkOut,walkIn=walkIn,walkOut=walkOut,driveIn=driveIn,driveOut=driveOut};
                 stays.Add(visit);book.Add(visit);
             }
@@ -217,7 +277,6 @@ namespace Haven
             this.railway=railway;link=walk;
             this.sim=sim;this.facing=facing;this.reachable=reachable;
         }
-        internal static int Model(int id)=>(int)(Geo.Hash((uint)id+839u)%6);
         internal ParkingLot Lot(int tile)=>lots.TryGetValue(tile,out var lot)?lot:null;
         internal ParkingVisit Stay(int id,bool home)=>visits.TryGetValue(home?-id:id,out var v)?v:null;
         internal void Add(ParkingVisit stay){

@@ -11,7 +11,7 @@ namespace Haven
         internal Texture2D Terrain(int level){
             if(!terrain[level]){
                 var t=new Texture2D(2,2,TextureFormat.RGB24,true){wrapMode=TextureWrapMode.Clamp};
-                t.LoadImage(File.ReadAllBytes(System.IO.Path.Combine(Application.streamingAssetsPath,"Regions","Paris"+(7+level*2)+".png")),true);
+                t.LoadImage(File.ReadAllBytes(System.IO.Path.Combine(RealRegion.SurveyFolder,"Paris"+(7+level*2)+".png")),true);
                 terrain[level]=t;
             }
             return terrain[level];
@@ -138,7 +138,7 @@ namespace Haven
                 float span=(i==0?930000:i==1?205000:54000)*atlasScale;
                 if(i>0&&span<600)break;
                 var r=R(center.x-span/2,center.y-span/2,span,span);
-                if(r.Overlaps(R(0,0,W-GreaterParisWidth,H)))GUI.DrawTexture(r,sim.Region.Terrain(i));
+                if(r.Overlaps(R(0,0,W-GreaterParisWidth,H)))GUI.DrawTexture(r,liveParis!=null?liveParis.sky.Terrain(i):sim.Region.Terrain(i));
             }
             float core=8176*atlasScale;
             var bounds=R(center.x-core/2,center.y-core/2,core,core);

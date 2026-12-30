@@ -182,7 +182,8 @@ namespace Haven
             }else{
                 label="Network load";
                 sim.CapacityAt(selected,t.kind,out served,out capacity);
-                summary="This plant supplies "+Catalog.Supply(t).ToString("N0")+" units";
+                summary=t.build>0?"Under construction   ·   No output":!t.connected?"Street connection closed   ·   No output":
+                    "This plant supplies "+Catalog.Supply(t).ToString("N0")+" units";
             }
             if(response && t.jobs==0)summary="Awaiting staff   ·   Check hiring and vacancies";
             if(t.kind==Kind.Waste)PickupReport(selected);

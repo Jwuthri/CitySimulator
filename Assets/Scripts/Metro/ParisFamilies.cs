@@ -159,6 +159,7 @@ namespace Haven
             }
             foreach(var death in relatives.Deaths.AsArray()){
                 var f=relatives.Member(death.x);
+                relatives.Leave(f,Heir(f.Spouse)!=0,Heir(f.FirstChild)!=0,Heir(f.SecondChild)!=0);
                 if(f.Spouse>0){
                     var survivor=relatives.Member(f.Spouse);
                     if(survivor.Spouse==f.Id){survivor.Spouse=0;relatives.Relatives[survivor.Id]=survivor;}

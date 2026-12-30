@@ -15,13 +15,19 @@ namespace Haven
         string BranchStem=>liveControl?"Agent":"Fusion";
         string BranchFile(string name,bool automatic=false)=>Path.Combine(SaveFolder,
             BranchStem+(string.IsNullOrEmpty(name)?"":"--"+name)+(automatic?"-auto":"")+".tide");
+        string NewUnionBranch(){
+            const string stem="SF Google Earth";
+            string key=stem;
+            for(int n=2;HasSlot(BranchFile(key))||HasSlot(BranchFile(key,true));n++)key=stem+" "+n;
+            return key;
+        }
         static bool BranchTitle(string s){
             if(string.IsNullOrWhiteSpace(s)||s.Length>24||s.EndsWith("-auto",StringComparison.OrdinalIgnoreCase))return false;
             foreach(char c in s)if(!char.IsLetterOrDigit(c)&&c!=' '&&c!='-'&&c!='_')return false;
             return true;
         }
         void OpenBranches(){
-            FinishSave();branches.Clear();branches.Add("");
+            FinishSave();compareMode=false;branches.Clear();branches.Add("");
             string prefix=BranchStem+"--";
             try{
                 // A previous copy or an autosave may be all that survived.
@@ -36,7 +42,7 @@ namespace Haven
                 }
             }catch(IOException e){Notify(e.Message);return;}catch(UnauthorizedAccessException e){Notify(e.Message);return;}
             branches.Sort(StringComparer.OrdinalIgnoreCase);
-            branchDraft="";
+            branchDraft="";ReadRecent();
             SelectBranch(Max(0,branches.IndexOf(branch)));
             Open(Panel.Branches);
         }
@@ -55,15 +61,18 @@ namespace Haven
                 FinishSave();
                 var snapshot=SnapshotNow();
                 WriteSave(path,snapshot);StoreCard(path,DescribeSave(snapshot));
-                branch=key;Close();Notify("Now saving to "+key);
+                branch=key;Saved(new CityMark(this),DateTime.Now,false);Close();Notify("Now saving to "+key);
             }catch(Exception e){Debug.LogWarning(e.Message);branchNote="Could not create this save.";}
         }
         void BranchSheet(){
+            if(compareMode){ComparisonSheet();return;}
             float x=W/2-214,y=H/2-302;
+            RecentRow(x,y);
             Card(R(x,y,428,604));x+=25;
             Txt(R(x,y+19,325,38),"Save branches",22,White,true);
             if(Sym(R(x+345,y+20,33,33),24,"Back")){Open(Panel.City);return;}
-            Txt(R(x,y+59,372,26),"Current save    ·    "+(branch==""?"Main city":branch),14,Muted,true);
+            if(HudLink(R(x+230,y+52,147,34),"Compare saves",Mint))OpenComparison();
+            Txt(R(x,y+59,227,26),"Current save    ·    "+(branch==""?"Main city":branch),14,Muted,true);
             if(Button(R(x,y+95,41,35),"‹"))SelectBranch((branchIndex+branches.Count-1)%branches.Count);
             if(Button(R(x+337,y+95,41,35),"›"))SelectBranch((branchIndex+1)%branches.Count);
             string key=branches[branchIndex];
@@ -78,12 +87,16 @@ namespace Haven
             else Txt(R(x,y+150,378,127),HasSlot(file)?File.Exists(file)?"No thumbnail available":"Previous backup available":"No save here yet",16,Muted,true,1);
             int inset=manual&&automatic?157:0;
             if(HasSlot(file)&&Button(R(x+inset,y+292,378-inset,39),branchAuto?"Load autosave":"Load manual save")){
-                try{
-                    FinishSave();
-                    var data=ReadSlot(branchAuto,null,out bool backup,out _,key);
-                    Begin(false,data);branch=key;
-                    Notify("Loaded "+(key==""?"main city":key)+(backup?" from backup":branchAuto?" from autosave":""));return;
-                }catch(Exception e){branchNote="Could not load this save.";Debug.LogWarning(e.Message);}
+                LeaveCity("Load",()=>{
+                    if(!diagnostic){LoadWithStages(branchAuto,null,key);return;}
+                    try{
+                        var data=ReadSlot(branchAuto,null,out bool backup,out _,key);
+                        Begin(false,data);branch=key;
+                        Notify(unavailablePack?"Local style missing. City originals restored.":
+                            "Loaded "+(key==""?"main city":key)+(backup?" from backup":branchAuto?" from autosave":""));
+                    }catch(Exception e){branchNote="Could not load this save.";Debug.LogWarning(e.Message);}
+                });
+                return;
             }
             if(Button(R(x,y+349,184,35),pauseOnLoad?"Load paused":"Load running",pauseOnLoad))pauseOnLoad=!pauseOnLoad;
             if(Button(R(x+194,y+349,184,35),autosaveEnabled?"Autosave every 3 min":"Autosave off",autosaveEnabled)){

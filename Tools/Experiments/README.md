@@ -1,5 +1,15 @@
 # Tidehaven experiment API
 
+See [how well the forecasts hold up](EVIDENCE.md) on unseen route changes ([dashboard](http://127.0.0.1:8765/evidence)).
+
+Explore [24-hour travel demand](http://127.0.0.1:8765/full-day), [verified openings and full-day replay](FULL_DAY.md).
+
+Open [Door to door](http://127.0.0.1:8765/journeys) for simulated home-to-work journeys, [calibration and held-out route results](JOURNEYS.md).
+
+Explore [Route demand](http://127.0.0.1:8765/shifts) for two held-out bus studies, [model assumptions and replay instructions](SHIFTS.md).
+
+Open [City history](http://127.0.0.1:8765/years) for the 2015–2025 reconstruction, extension tests, local rail checks and [methodology](YEARS.md).
+
 Explore [work and travel](http://127.0.0.1:8765/worklife) for the T3b forecast, local household budgets, workplaces, remote work and 2026 income scenarios. See the [results and Python guide](WORKLIFE.md).
 
 Explore [station access and living costs](http://127.0.0.1:8765/access) for the T11 forecast, Line 8 comparison and 2026 price scenarios. See the [data and Python guide](ACCESS.md).

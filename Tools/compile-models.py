@@ -181,8 +181,30 @@ def export_details():
             compress(out,image)
     (OUT/'fittings.tmp').replace(OUT/'fittings.bin')
 
+def export_pigments():
+    # Optional neutral body and independent mask. Keep the original paint
+    # atlas for previews, municipal liveries and cities using fixed colors.
+    keys = [k for k in layers if k.startswith('vehicle/') and
+            'citystate-models/'+k+'/colorMask.png' in entries[k].namelist()]
+    with (OUT/'pigments.tmp').open('wb') as out:
+        out.write(struct.pack('<iii',0x50494731,len(keys),512))
+        for key in keys:
+            def channel(name):
+                return Image.open(io.BytesIO(data(key,name+'.png'))).convert('RGB').resize((512,512),Image.Resampling.LANCZOS)
+            rgb=np.asarray(channel('albedo'),np.float32)
+            rgb*=.64+.36*np.asarray(channel('mask'),np.float32)[:,:,1:2]/255
+            image=Image.fromarray(rgb.clip(0,255).astype('uint8'))
+            image.putalpha(channel('colorMask').getchannel('R'))
+            out.write(struct.pack('<i',layers.index(key)+1))
+            compress(out,image.transpose(Image.Transpose.FLIP_TOP_BOTTOM))
+    (OUT/'pigments.tmp').replace(OUT/'pigments.bin')
+    print('Compiled',len(keys),'vehicle paint masks')
+
 if __name__=='__main__':
     import sys
+    export_pigments()
+    if '--pigments' in sys.argv:
+        sys.exit(0)
     export_details()
     if '--details' in sys.argv:
         sys.exit(0)

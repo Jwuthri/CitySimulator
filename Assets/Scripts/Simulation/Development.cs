@@ -20,8 +20,10 @@ namespace Haven
         [ReadOnly] public NativeArray<int> Stress;
         [ReadOnly] public NativeArray<int> Active, ActivePrefix;
         public int Day;
+        // Percent of normal building starts, from credit, vacancies and policy.
+        public int Appetite;
         public TaxBands Rates;
-        public bool Advance, Moved;
+        public bool Advance, Moved, Infill;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
         {
@@ -94,7 +96,7 @@ namespace Haven
                 jobs=t.kind==Kind.Industry?0:-math.clamp(18-30*net.Jobs/math.max(1,net.Population),0,18),
                 pollution=-s.Pollution/(t.kind==Kind.Industry?10:3),
                 utilities=(t.power?0:-24)+(t.water?0:-26)+(t.connected?0:-18),
-                design=4*t.quality+(t.build==0&&(!Grid.Zoned(t.kind)||t.level>0)?t.siteScore.Mood:0)
+                design=4*t.quality-t.condition.damage/3+(t.build==0&&(!Grid.Zoned(t.kind)||t.level>0)?t.siteScore.Mood:0)
             };
         }
         void Assess(ref Tile t, Site s, Network net, int id)
@@ -117,11 +119,11 @@ namespace Haven
                 // Industry values workforce training and freight access over scenic amenities.
                 value = 54 + school + work + utilities + (t.connected ? 6 : 0) - s.Traffic / 7;
             }
-            value += 5 * t.quality;
+            value += 5 * t.quality+(t.condition.repaired?5:0);
             if(t.build==0 && (!Grid.Zoned(t.kind)||t.level>0)){
                 value+=t.siteScore.Value;
             }
-            t.value = math.clamp(value, 0, 100);
+            t.value = math.clamp(value-t.condition.damage/2, 0, 100);
             t.mood = math.clamp(mood, 0, 100);
             t.potential = Grid.Zoned(t.kind) ? (t.mapped ? t.level : DensityLimit(t, s.Retail, id)) : 0;
         }
@@ -144,6 +146,18 @@ namespace Haven
             valueLimit = math.clamp(1 + (t.value - 31) / 12, 1, 5);
         }
 
+        // Mature frontage attracts builders first. Use only completed network
+        // fields here, since other workers can be updating neighboring tiles.
+        internal static int FrontagePace(int retail,bool park,int traffic,int pollution){
+            return math.clamp(85+math.min(30,retail*3)+(park?10:0)-traffic/5-pollution/4,55,125);
+        }
+        int Starts(in Tile t,int id){
+            if(t.kind!=Kind.Homes)return 100;
+            int pace=Appetite>0?Appetite:100;
+            if(!Infill)return pace;
+            return pace*FrontagePace(Sites[id].Retail,t.park,t.traffic,t.pollution)/100;
+        }
+
         void Develop(ref Parcel p, ref Tile t, Network net,int openings)
         {
             p.Age++;
@@ -155,7 +169,7 @@ namespace Haven
             if (p.Level == 0)
             {
                 p.Distress = 0;
-                if (CitySim.CheckPermit(t, p.Age, net, demand, openings) != Permit.Ready || roll >= demand * 34) return;
+                if (CitySim.CheckPermit(t, p.Age, net, demand, openings) != Permit.Ready || roll >= demand * 34 * Starts(t,p.Id) / 100) return;
                 t.level = p.Level = 1;
                 if(t.kind!=Kind.Homes && t.rules.bands!=0)t.income=t.rules.Tier((uint)p.Id);
                 t.build = Catalog.Duration(t);
@@ -164,6 +178,7 @@ namespace Haven
             }
             else
             {
+                Viability.Advance(ref t,demand);
                 bool distressed = !supplied || t.mood < 22;
                 if(distressed){
                     if(p.Distress==0)t.declineSince=Day;
@@ -171,13 +186,15 @@ namespace Haven
                 }
                 p.Distress = distressed ? p.Distress + 1 : math.max(0, p.Distress - 2);
                 if(p.Distress==0){t.declineCause=0;t.declineSince=0;}
-                if (p.Distress >= 75 && roll < 320)
+                if(t.condition.damage>0)return;
+                if (!Viability.Protected(t)&&p.Distress >= 75 && roll < 320 && t.condition.daysLeft==0)
                 {
+                    t.condition=default;
                     p.Level--;
                     p.Distress = p.Age = 0;
                 }
                 else if (CitySim.GrowthCheck(t,p.Level,p.Age,supplied,room,demand)==Growth.Eligible &&
-                         roll < (demand - 20) * 2)
+                         roll < (demand - 20) * 2 * Starts(t,p.Id) / 100)
                 {
                     p.Level++;
                     p.Age = 0;
@@ -192,6 +209,12 @@ namespace Haven
             if (!t.connected || (!t.power && !t.water)) fulfillment = 0;
             else if (!supplied) fulfillment /= 2;
             int target = (capacity * fulfillment + 50) / 100;
+            // Underletting slows admissions. The economic review alone never
+            // moves an existing tenant out to meet the reduced target.
+            if(t.condition.closed>0)target=math.min(capacity,(Catalog.PhysicalCapacity(t)*fulfillment+50)/100);
+            // A second weak month slows new lettings before any floors close.
+            if(t.condition.Weak>=60&&t.condition.Weak<90&&target>p.Residents)
+                target=math.min(target,math.max(p.Residents,capacity*9/10));
             int pace = math.max(1, capacity / 16);
             p.Residents = math.clamp(p.Residents + math.clamp(target - p.Residents, -pace, pace), 0, capacity);
         }

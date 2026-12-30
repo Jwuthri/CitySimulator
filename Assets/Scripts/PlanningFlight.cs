@@ -20,6 +20,163 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-residentDetailQA")>=0){
+                yield return null;
+                ResidentDetailFlight();
+                yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-streetCharacterQA")>=0){
+                // Exercise generated cities and imported districts in the same
+                // player, without writing saves or changing the benchmark route.
+                for(int world=0;world<=11;world++){
+                    if(world==0)Begin(true,Eastbank());
+                    else if(world<5)Begin(true,null,false,world);
+                    else yield return LaunchRegion(world);
+                    if(Bay.World!=world)throw new InvalidOperationException("Unexpected map "+Bay.World);
+                    Close();SetSpeed(0);
+                    yield return null;
+                    var at=focus;
+                    Debug.Log($"Street character {world} {city}");
+                    yield return DaylightShot("map"+world,at,-27,38,world==11?620:world>=5?305:222,14.75f);
+                }
+                yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-daylightQA")>=0){
+                yield return DaylightShot("lunch",Pos(54,56)+Vector3.up*4,-21,36,137,12.25f);
+                yield return DaylightShot("avenue",Pos(55,55)+Vector3.up*4,32,29,106,15.5f);
+                yield return DaylightShot("park",Pos(51,54)+Vector3.up*4,-32,33,204,9);
+                yield return DaylightShot("street",Pos(54,56)+Vector3.up*4,-21,20,54,14);
+                yield break;
+            }
+            Check(DutyChecks(),"school and family walks, worksite round trip and conflicting bookings");
+            Debug.Log($"Daily duties: {sim.Stats.FamilyOutings} family park visits, {sim.Stats.SchoolEscorts} school escorts ({sim.Stats.BikeEscorts} by bike, {sim.Stats.CarEscorts} by car), {sim.Stats.SiteCommutes} site shifts, {sim.Stats.ExtraWalkingLegs} extra walking legs.");
+            // Exercise complete resident records and the street route cache.
+            hideUI=true;skyMode=1;
+            if(sim.Stats.FamilyOutings>0){
+                bool seenPair=false;
+                int attempts=0;
+                for(int i=0;i<sim.Stats.Population&&attempts<12&&!seenPair;i++){
+                    if(!sim.TryScheduled(i,out var parent,out _)||parent.ParkPartner<=0)continue;
+                    var outing=parent.LeisureTrip;
+                    if(!outing.Valid||!sim.TryCitizen(parent.ParkPartner,out var junior))continue;
+                    attempts++;
+                    localTime=clock=(outing.Start+outing.End)/120f;
+                    Pose(outing.Lot,37,39);
+                    for(int k=0;k<5;k++)yield return null;
+                    bool foundParent=false,foundChild=false;Vector3 adultPoint=default,kidPoint=default;
+                    for(int k=0;k<traffic.Street.Count;k++){
+                        var actor=traffic.Street.Items[k];
+                        if(actor.Id==parent.Id)adultPoint=actor.Position;
+                        if(actor.Id==junior.Id)kidPoint=actor.Position;
+                        foundParent|=actor.Id==parent.Id&&actor.Partner==junior.Id&&actor.Activity==StreetActivity.Supervising;
+                        foundChild|=actor.Id==junior.Id&&actor.Partner==parent.Id&&
+                            (actor.Activity==StreetActivity.Play||actor.Activity==StreetActivity.Hopscotch);
+                    }
+                    seenPair=foundParent&&foundChild;
+                    if(seenPair){
+                        bool together=true;
+                        for(int leg=0;leg<2;leg++){
+                            float hour=(leg==0?outing.Start-.5f*outing.Walk:outing.End+.5f*outing.Walk)/60f;
+                            together&=traffic.AtTime(parent,hour,FastRouteRevision,out var guardianPose)&&
+                                traffic.AtTime(junior,hour,FastRouteRevision,out var juniorPose)&&
+                                guardianPose.Partner==junior.Id&&juniorPose.Partner==parent.Id&&
+                                guardianPose.Stroller==(junior.Age<=4)&&guardianPose.Stroller==juniorPose.Stroller&&
+                                Mathf.Abs(guardianPose.RouteMeter-juniorPose.RouteMeter)<.01f&&
+                                Mathf.Abs(Vector3.Distance(guardianPose.Position,juniorPose.Position)-.818f)<.01f;
+                        }
+                        Check(together,"family stays together walking to the park and home");
+                        focus=goal=(adultPoint+kidPoint)*.5f+Vector3.up*.81f;
+                        // Look in from the open street instead of through the tree canopy.
+                        var axis=kidPoint-adultPoint;
+                        clock=14;
+                        Debug.Log($"Park play lot {outing.Lot}, design {tiles[outing.Lot].design}, adult {adultPoint}, child {kidPoint}");
+                        for(int shot=0;shot<3;shot++){
+                            tilt=goalTilt=shot==2?56:23;
+                            distance=goalDistance=shot==2?5.8f:4.1f;
+                            angle=goalAngle=Mathf.Atan2(axis.x,axis.z)*Mathf.Rad2Deg+(shot==0?14:shot==1?-18:81);
+                            PlaceCamera();view.Rebuild(true);
+                            for(int j=0;j<5;j++)yield return null;
+                            yield return photo(shot==0?"FamilyPark":shot==1?"FamilyPath":"FamilyOverhead");
+                        }
+                    }
+                }
+                Check(seenPair,"family plays together at the booked park");
+            }
+            if(sim.Stats.SchoolEscorts>0&&sim.TryScheduled(sim.Stats.sampleEscort,out var guardian,out _)&&
+               sim.TryResident(guardian.Home,guardian.Companion-1,out var child)){
+                var o=guardian.Duty;
+                localTime=clock=(o.Start-.34f)/60f;
+                bool paired=traffic.AtTime(guardian,localTime,FastRouteRevision,out var a)&&a.Partner==child.Id&&
+                    traffic.AtTime(child,localTime,FastRouteRevision,out var b)&&(guardian.CarEscort?b.Id==guardian.Id:b.Partner==guardian.Id)&&
+                    a.Bicycle==guardian.BikeEscort&&b.Bicycle==guardian.BikeEscort&&
+                    (a.Position-b.Position).sqrMagnitude<(guardian.BikeEscort?6:2);
+                Check(paired,"school partners share a route");
+                localTime=clock=(o.Start+1.5f)/60f;
+                Pose(o.Lot,33,53);
+                for(int k=0;k<10;k++)yield return null;
+                bool seenAdult=false,seenPupil=false;
+                for(int j=0;j<traffic.Street.Count;j++){
+                    var person=traffic.Street.Items[j];
+                    if(person.VisitLot!=o.Lot||!person.GardenStop)continue;
+                    seenAdult|=person.Id==guardian.Id&&person.Partner==child.Id;
+                    seenPupil|=person.Id==child.Id&&person.Partner==guardian.Id;
+                }
+                Check(seenAdult&&seenPupil,"both residents at school gate");
+                yield return photo("SchoolGate");
+            }
+            if(sim.Stats.BikeEscorts>0){
+                bool rideVerified=false;
+                for(int i=0;i<sim.Stats.Population&&!rideVerified;i++){
+                    if(!sim.TryScheduled(i,out var cyclist,out _)||!cyclist.BikeEscort||
+                       !sim.TryResident(cyclist.Home,cyclist.Companion-1,out var teen))continue;
+                    var ride=cyclist.Duty;
+                    float minute=(ride.Start-.33f)/60;
+                    rideVerified=traffic.AtTime(cyclist,minute,FastRouteRevision,out var adultBike)&&adultBike.Bicycle&&
+                        traffic.AtTime(teen,minute,FastRouteRevision,out var pupilBike)&&pupilBike.Bicycle&&
+                        adultBike.Partner==teen.Id&&pupilBike.Partner==cyclist.Id&&
+                        (adultBike.Position-pupilBike.Position).sqrMagnitude<6&&
+                        traffic.AtTime(cyclist,(ride.End+ride.Walk*.5f)/60,FastRouteRevision,out var backBike)&&
+                        backBike.Returning&&backBike.Bicycle;
+                }
+                Check(rideVerified,"paired bicycles outbound and solo return");
+            }
+            if(sim.Stats.CarEscorts>0){
+                int checkedCars=0;
+                for(int i=0;i<sim.Stats.Population&&checkedCars<4;i++){
+                    if(!sim.TryScheduled(i,out var driver,out _)||!driver.CarEscort||
+                       !sim.TryResident(driver.Home,driver.Companion-1,out var passenger))continue;
+                    bool DriverAt(float when,bool aboard,bool back){
+                        if(!traffic.AtTime(driver,when/60,FastRouteRevision,out var vehicle)||vehicle.Kind!=StreetKind.Driver||
+                           vehicle.Returning!=back||vehicle.Load!=(aboard?2:1))return false;
+                        return !aboard||vehicle.Partner==passenger.Id&&traffic.AtTime(passenger,when/60,FastRouteRevision,out var shared)&&
+                            shared.Id==driver.Id&&shared.Model==vehicle.Model;
+                    }
+                    if(DriverAt(driver.Duty.Start-.2f,true,false)&&DriverAt(driver.Duty.End+.2f,false,true)&&
+                        DriverAt(driver.Pickup.Start-.2f,false,false)&&DriverAt(driver.Pickup.End+.2f,true,true))checkedCars++;
+                }
+                Check(checkedCars>0,"school family shares a car on drop-off and pickup");
+            }
+            int restaurants=0;
+            for(int i=0;i<sim.Stats.Population&&restaurants<3;i++){
+                if(!sim.TryScheduled(i,out var diner,out _)||!diner.Shopping.Valid)continue;
+                var booking=diner.Shopping;
+                var shop=tiles[booking.Lot];
+                if(!CityPlaces.DiningLot(booking.Lot,shop)&&!(shop.parcel.Active&&
+                   ParcelBook.For(tiles).sites.TryGetValue(booking.Lot,out var parcel)&&parcel.Envelope(shop)?.hasCafe==true))continue;
+                restaurants++;
+                localTime=clock=(booking.Start+1.5f)/60;
+                Pose(booking.Lot,34,47);
+                for(int k=0;k<9;k++)yield return null;
+                int pairs=0;
+                for(int j=0;j<traffic.Street.Count;j++){
+                    var staff=traffic.Street.Items[j];
+                    if(staff.Activity!=StreetActivity.TakingOrder)continue;
+                    if(sim.TryCitizen(staff.Id,out var employee)&&employee.Working((int)(localTime*60))&&
+                       sim.TryCitizen(staff.Partner,out var customer)&&customer.Destination(localTime)==employee.Work)pairs++;
+                }
+                Debug.Log($"Meal service {booking.Lot} at {localTime:F2}: {pairs} matched orders");
+                if(pairs>0){yield return photo("LunchService");break;}
+            }
             // Sample real addresses at several times without advancing a city day.
             int peakActivity=0,peakPeople=0,observed=0;
             bool tied=true;
@@ -65,6 +222,26 @@ namespace Haven
                 if(visitHour>18)yield return photo("AzureEveningCrowd");
             }
             Check(tied&&observed>0&&peakActivity<=peakPeople,"unique activity roster and destinations");
+            int calendarDay=wallet.Day;
+            seasonPreview=1;UpdateSky();
+            Check(Shader.GetGlobalVector("_Season").x>.94f,"spring growth");
+            seasonPreview=2;UpdateSky();
+            Check(Shader.GetGlobalVector("_Season").y>.94f,"summer growth");
+            clock=13;Pose(Index(54,56),32,108);
+            seasonPreview=3;skyMode=1;
+            for(int j=0;j<6;j++)yield return null;
+            yield return photo("AzureAutumn");
+            bool wasCinema=cinematic;cinematic=true;
+            for(int j=0;j<4;j++)yield return null;
+            Check(Shader.GetGlobalFloat("_Cinema")>.5f,"stationary cinematic lighting");
+            yield return photo("AzureCinema");
+            cinematic=wasCinema;
+            Check(Shader.GetGlobalVector("_Foliage").x>.94f,"autumn foliage");
+            seasonPreview=4;skyMode=5;
+            for(int j=0;j<6;j++)yield return null;
+            yield return photo("AzureSnow");
+            Check(Shader.GetGlobalVector("_Season").w>.99f&&wallet.Day==calendarDay,"snow preview preserves calendar");
+            seasonPreview=0;
             hideUI=false;skyMode=0;clock=10.5f;localTime=7.92f;
             int merged=0;
             foreach(var building in tiles)if(building.lotParent==0&&(building.Area>1||building.parcel.Active&&building.parcel.area>256)&&Zoned(building.kind))merged++;
@@ -102,6 +279,21 @@ namespace Haven
                 }
                 Close();}
             Debug.Log("Port Azure measured addresses "+starterTitles);
+            for(int line=0;line<buses.Lines.Length;line++){
+                var service=buses.Lines[line];
+                if(!service.Active||service.platforms==null||service.platforms.Length==0)continue;
+                var stop=service.platforms[0];
+                var heading=stop.heading;
+                var across=new Vector3(heading.z,0,-heading.x);
+                focus=goal=stop.center+Vector3.up*1.91f;
+                tilt=goalTilt=13;distance=goalDistance=7;
+                angle=goalAngle=Mathf.Atan2(across.x,across.z)*Mathf.Rad2Deg+16;
+                hideUI=true;PlaceCamera();view.Rebuild(true);
+                for(int j=0;j<6;j++)yield return null;
+                Check(buses.ArrivalBoards>0&&Mathf.Abs(buses.DisplayMinute-localTime*60)<.1f,"scheduled arrival signs use city time");
+                Debug.Log($"Bus at line {line} stop zero due in {buses.NextBusMinutes(line,0,buses.DisplayMinute):F2} min");
+                yield return photo("AzureStop");hideUI=false;break;
+            }
             Pose(Index(54,56),42,251);
             yield return photo("Harbor");
             int cash=wallet.Money;
@@ -256,6 +448,50 @@ namespace Haven
             Check(problem==null&&frontParcels.Count>=2&&frontParcels.Exists(p=>p.fit.area!=frontParcels[0].fit.area),"variable measured frontage");
             Pose(Index(43,48),59,232);yield return photo("MixedBend");
             if(busiest.line>=0)yield return CheckLineHistory(photo,busiest.line,Check);
+            // Only the disposable QA city gets a new construction project.
+            int projectLot=-1;
+            for(int i=0;i<sim.Stats.Population&&projectLot<0;i++){
+                if(!sim.TryScheduled(i,out var candidate,out _)||!candidate.SiteProfessional||
+                   candidate.Work<0||candidate.Absent||candidate.ShiftStart>940||candidate.ShiftStart<60)continue;
+                int bestDistance=20;
+                for(int j=0;j<sim.BuildingCount;j++){
+                    int siteId=sim.BuildingId(j);
+                    var building=tiles[siteId];
+                    if((building.kind!=Kind.Shops&&building.kind!=Kind.Homes)||building.build!=0||siteId==candidate.Home||siteId==candidate.Work)continue;
+                    int projectDistance=Math.Abs(siteId%N-candidate.Work%N)+Math.Abs(siteId/N-candidate.Work/N);
+                    if(projectDistance>=bestDistance)continue;
+                    projectLot=siteId;bestDistance=projectDistance;
+                }
+            }
+            Check(projectLot>=0,"Port Azure project near a contractor or architect");
+            if(projectLot>=0){
+                tiles[projectLot].build=3;view.Changed(true);
+                sim.Refresh();
+                bool roundTrip=false;
+                if(sim.Stats.SiteCommutes>0&&sim.TryScheduled(sim.Stats.sampleCrew,out var builder,out _)){
+                    var shift=builder.Duty;
+                    roundTrip=builder.SiteDuty&&tiles[shift.Lot].build>0&&
+                        traffic.AtTime(builder,(shift.Depart+shift.Walk*.5f)/60,FastRouteRevision,out var outbound)&&
+                        traffic.AtTime(builder,(shift.End+shift.Walk*.5f)/60,FastRouteRevision,out var inbound)&&
+                        outbound.Id==builder.Id&&inbound.Id==builder.Id&&!outbound.Returning&&inbound.Returning;
+                    localTime=clock=(shift.Start+10)/60f;hideUI=true;skyMode=1;
+                    Pose(shift.Lot,33,45);
+                    for(int k=0;k<10;k++)yield return null;
+                    yield return photo("SiteShift");
+                    if(tiles[shift.Lot].parcel.Active){
+                        int activeLot=shift.Lot;
+                        var works=tiles[activeLot];
+                        var early=works;early.build=(byte)Catalog.Duration(works);
+                        tiles[activeLot]=early;sim.Refresh();view.Changed(true);
+                        localTime=clock=10.5f;Pose(activeLot,32,32);
+                        for(int k=0;k<9;k++)yield return null;
+                        yield return photo("Earthworks");
+                        tiles[activeLot]=works;sim.Refresh();
+                    }
+                }
+                Check(roundTrip,"Port Azure employer and construction route");
+            }
+            hideUI=false;skyMode=0;
             Begin(false);Close();SetSpeed(0);PickTool(1);design[1]=0;
             anchor=Index(43,58);hover=Index(61,58);Commit();anchor=-1;
             PickTool(2);rowLots=followRoad=paintLots=false;preferredSize[2]=default;

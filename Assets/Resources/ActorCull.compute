@@ -33,9 +33,8 @@ void PlaceActor(uint index){
     }
     float3 delta=p-_ActorEye.xyz;
     float d2=dot(delta,delta)*pose.info.z;
-    float detail=car?136:94;
     float close=car?48:32;
-    uint slot=d2>=detail*detail ? 32+(uint)pose.info.y : model*2+(d2>=close*close?1:0);
+    uint slot=!car && d2>=94*94 ? 32+(uint)pose.info.y : model*2+(d2>=close*close?1:0);
 
     // Inverse of the affine pose, also valid on sloped garage ramps.
     float3 a=pose.world._m00_m10_m20,b=pose.world._m01_m11_m21,c=pose.world._m02_m12_m22;

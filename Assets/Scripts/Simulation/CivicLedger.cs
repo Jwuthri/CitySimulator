@@ -6,6 +6,23 @@ using Unity.Mathematics;
 
 namespace Haven
 {
+    public partial struct CityStats
+    {
+        internal int seekingToday,nearRetail,repairedAddress,damagedBuildings,damagedSpace,worstFire;
+    }
+
+    // Per-address totals. Keep the four commute/job combinations separate
+    // because the ballot clamps each individual score before summation.
+    internal struct HomeRoll
+    {
+        public int low,middle,high,happiness,listeners;
+        public int employed,seeking,longTrip,both;
+        public int Count=>low+middle+high;
+        public int Vote(int local)=>(Count-seeking-longTrip-both)*math.clamp(local,0,100)
+            +seeking*math.clamp(local-18,0,100)+longTrip*math.clamp(local-6,0,100)
+            +both*math.clamp(local-24,0,100);
+    }
+
     // Routines and transfers are final before social and finance processing.
     // Accumulate their totals concurrently with those readers. Boardings reuse
     // the parcel queue after hiring. Bus stops are always indexed by road tile.
@@ -112,10 +129,10 @@ namespace Haven
     {
         public NativeArray<Tile> Map;
         public NativeArray<Site> Sites;
-        [ReadOnly] public NativeArray<int> Buildings, Roads, Counters, Boardings, Happiness;
+        [ReadOnly] public NativeArray<int> Buildings, Roads, Counters, Boardings;
         [ReadOnly] public NativeArray<int> CarCounts, Fares;
         public NativeArray<CityStats> Results;
-        [ReadOnly] public NativeArray<Citizen> People;
+        [ReadOnly] public NativeArray<HomeRoll> Rolls;
         [ReadOnly] public NativeArray<DailyStaff> Staff;
         public TaxBands Rates;
         public int Day, Batches, BusCost, RailCost, MetroCost, LandRate,Tariffs;
@@ -126,11 +143,25 @@ namespace Haven
             var stats = Results[0];
             TaxBands basis=default;
             long monthlyOutput=0;
+            int peakLoss=0;
+            stats.seekingToday=stats.Listeners=stats.nearRetail=stats.repairedAddress=stats.damagedBuildings=stats.damagedSpace=stats.worstFire=0;
             for (int j = 0; j < Counters[4]; j++)
             {
                 int address = Buildings[j];
                 Tile t = Map[address];
+                // Fold charter and damage totals into the existing address walk.
+                if(t.condition.damage>0){
+                    stats.damagedBuildings++;stats.damagedSpace+=t.condition.unsafeSpace;
+                    int score=t.condition.damage+(t.condition.daysLeft==0?100:0);
+                    if(score>peakLoss){peakLoss=score;stats.worstFire=address+1;}
+                }
+                if(t.build==0&&t.level>0){
+                    if(t.condition.repaired)stats.repairedAddress=address+1;
+                    if(t.kind==Kind.Homes&&t.people>0&&t.power&&t.water&&t.connected&&Sites[address].Retail>0)
+                        stats.nearRetail+=t.people;
+                }
                 var staff=Staff[j];
+                stats.seekingToday+=staff.SeekingWork;
                 monthlyOutput+=staff.Payroll+30*staff.OperatingProfit;
                 if(!t.mapped && Catalog.StaffLimited(t))stats.Expenses+=Catalog.Upkeep(t);
                 if (!Grid.Zoned(t.kind)) continue;
@@ -144,10 +175,13 @@ namespace Haven
                 }
                 if (Catalog.Mixed(t)) basis.AddBusiness(t,t.jobs*Catalog.ShopTaxYield(t));
                 if (t.people == 0) continue;
-                int start=Sites[address].Start;
-                for(int k=0;k<t.people;k++)basis[People[start+k].IncomeTier-1]+=yieldPerPerson;
-                stats.Happiness += Happiness[j];
-                t.mood = Happiness[j] / t.people;
+                var roll=Rolls[j];
+                basis.Low+=roll.low*yieldPerPerson;
+                basis.Middle+=roll.middle*yieldPerPerson;
+                basis.High+=roll.high*yieldPerPerson;
+                stats.Happiness += roll.happiness;
+                stats.Listeners+=roll.listeners;
+                t.mood = roll.happiness / t.people;
                 Map[address] = t;
             }
 

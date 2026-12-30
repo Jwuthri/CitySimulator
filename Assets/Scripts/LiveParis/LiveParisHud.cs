@@ -22,26 +22,42 @@ namespace Haven
             float right=W-LiveWidth-16;
             if(s.map)RegionTerrain();
             LivePins(s);
+            PlacePin();
+            PlaceControls();
             var header=R(16,14,W-32,62);
             BlockInput(header);Fill(header,LiveSurface,11);
             Fill(R(34,33,26,25),Solid(0x245456),6);
             Fill(R(42,41,10,10),Mint,6);
-            Txt(R(71,21,143,45),"Live Paris",23,White,true);
+            Txt(R(71,21,131,45),RealRegion.Current.unionSquare?"Union Square":s.history.Replay?s.place.name:s.Paris?"Live Paris":s.place.name,s.Paris?23:s.place.name.Length>10?16:20,White,true);
             Fill(R(204,29,1,32),Line);
-            var displayTime=s.testRailTime??data.local;
-            Txt(R(222,23,105,25),displayTime.ToString("HH:mm:ss"),19,White,true);
-            Txt(R(222,47,165,18),displayTime.ToString("ddd d MMM · ",CultureInfo.InvariantCulture)+(displayTime.Offset.Hours==2?"CEST":"CET"),12,LiveMuted);
-            if(Button(R(376,27,105,36),"City   3D",!s.map)&&s.map){if(s.Transit)LiveMap(false);else LiveHome();}
+            var displayTime=s.DisplayTime;
+            Txt(R(222,23,105,25),displayTime.ToString("HH:mm:ss"),19,s.history.Replay?Gold:White,true);
+            Txt(R(222,47,165,18),displayTime.ToString("ddd d MMM · ",CultureInfo.InvariantCulture)+(s.history.Replay?"REPLAY":displayTime.ToString("zzz")),12,LiveMuted);
+            if(Button(R(376,27,105,36),"City   3D",!s.map)&&s.map){if(destination!=null||s.Transit||s.Boats||s.Bikes||s.Layers)LiveMap(false);else LiveHome();}
             if(Button(R(488,27,149,36),"Regional map   M",s.map))LiveMap(!s.map);
-            if(s.Transit){
+            if(s.Bikes){
+                var bikes=s.velib;
+                if(Button(R(661,27,120,36),bikes.lines?"Routes on":"Routes off",bikes.lines))bikes.lines=!bikes.lines;
+                if(Button(R(788,27,110,36),bikes.markers?"Labels on":"Labels off",bikes.markers))bikes.markers=!bikes.markers;
+            }else if(s.Boats){
+                var boats=s.seine;
+                if(Button(R(661,27,120,36),boats.lines?"Routes on":"Routes off",boats.lines))boats.lines=!boats.lines;
+                if(Button(R(788,27,110,36),boats.markers?"Labels on":"Labels off",boats.markers))boats.markers=!boats.markers;
+            }else if(s.Transit){
                 var transit=s.transit;
                 if(Button(R(661,27,120,36),transit.routes?"Routes on":"Routes off",transit.routes))transit.routes=!transit.routes;
                 if(Button(R(788,27,110,36),transit.markers?"Labels on":"Labels off",transit.markers))transit.markers=!transit.markers;
             }else{
-                if(Button(R(661,27,120,36),s.colors?"Flow on":"Flow off",s.colors))s.colors=!s.colors;
+                if(!s.Paris&&s.place.id is >=6 and <=9)
+                    Txt(R(655,24,132,40),s.place.Provider+"  ·  "+(data.Replay?data.HasEvents?"Recorded":"Gap":data.city.Status(data.now)),12,LiveMuted,true,1);
+                if(s.Paris&&Button(R(661,27,120,36),s.colors?"Flow on":"Flow off",s.colors))s.colors=!s.colors;
                 if(Button(R(788,27,110,36),s.showPins?"Pins on":"Pins off",s.showPins))s.showPins=!s.showPins;
             }
-            if(Button(R(905,27,147,36),s.daylight?"Day preview   N":"Local sun   N",s.daylight))s.daylight=!s.daylight;
+            if(Button(R(905,27,147,36),s.history.Replay?"Return to live":"Replay   ·   7 d",s.history.Replay)){
+                s.history.Seek(s.history.Replay?0:data.now-3600,data.now);
+                s.daylight=false;s.riverPreview=false;
+            }
+            LocalConditions(s);
             if(Button(R(W-337,27,92,36),"Home   H"))LiveHome();
             if(Button(R(W-238,27,201,36),"Return to my city"))s.exit=true;
             if(!s.collapsed)LiveBoard(s,right);
@@ -51,20 +67,26 @@ namespace Haven
             }
             LiveDetail(s);
             var bar=R(16,H-57,W-32,43);BlockInput(bar);Fill(bar,LiveSurface,8);
+            if(s.history.Replay){ReplayBar(s);return;}
             float x=33;
             void Health(string tag,ParisFeed feed,float span){
                 var c=feed.issue!=null?Gold:feed.last>0?Mint:Muted;
                 Fill(R(x,H-40,8,8),c,4);
                 Txt(R(x+15,H-50,span-17,28),tag+"   "+feed.Status(data.now),13,c,true);x+=span;
             }
-            Health("Paris",data.city,205);Health("Bison Futé",data.national,242);Health("ADS-B",data.air,215);
-            Txt(R(x,H-50,505,28),s.Transit?TransitCredit(s.transit.network):data.measured>0?
+            if(s.Paris){Health("Paris",data.city,205);Health("Bison Futé",data.national,242);}
+            else{Health("Weather",s.weather.feed,205);if(s.velib!=null)Health("CityBikes",s.velib.feed,220);}
+            Health("ADS-B",data.air,215);
+            Txt(R(x,H-50,505,28),!s.Paris?s.Transit?s.place.operatorName+"   ·   "+
+                (s.transit.network.archive?"Archive":"Schedule")+"   ·   "+s.transit.network.serviceDate.ToString("d MMM yyyy"):
+                s.place.id==9?"MLIT Traffic API   ·   Estimates   ·   No MLIT endorsement":s.Bikes?"CityBikes   ·   "+s.place.bikes+"   ·   Estimated trips":"Estimated cars and pedestrians   ·   OpenStreetMap":s.Layers?"Open data   ·   "+(s.layers.active?.host??"Public catalogues"):s.Bikes?BikeCredit(s.velib):s.Boats?(s.riverPreview?"Seine   ·   Afternoon preview   ·   Estimated positions":s.seine.CanUseBoard?"Seine   ·   Batobus departure board + schedules":"Seine   ·   Operator schedules   ·   Estimated positions"):
+                s.Transit?TransitCredit(s.transit.network):data.measured>0?
                 $"{data.measured:N0} sections from last week   ·   {data.available-data.measured:N0} from archive":
                 "Traffic archive   ·   Week of "+data.monday.ToString("dd MMM yyyy",CultureInfo.InvariantCulture)+
                 (data.counts.issue!=null?"   ·   "+data.counts.issue:data.counts.Busy?"   ·   Loading last week":""),
                 13,LiveMuted);
             if(Button(R(W-208,H-51,175,31),"Sources & accuracy",s.tab==3)){
-                s.transit?.Clear();s.tab=3;s.collapsed=false;s.page=0;
+                s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();s.layers?.Clear();s.tab=3;s.collapsed=false;s.page=0;
             }
         }
         void LiveBoard(LiveParisSession s,float right){
@@ -72,42 +94,103 @@ namespace Haven
             float top=90,x=right+16;
             var panelRect=R(right,top,LiveWidth,H-161);BlockInput(panelRect);
             Fill(panelRect,LiveSurface,11);Outline(panelRect,Line,11);
-            Txt(R(x,top+11,300,33),s.tab==3?"Data sources":"Paris & Île-de-France",18,White,true);
+            if(!s.Paris){
+                if(Button(R(x,top+10,295,32),s.updates.problem??(s.updates.WorldRunning?"Refreshing local data…":"Sources and coverage"),s.tab==3)){
+                    s.tab=3;s.transit?.Clear();s.velib?.Clear();
+                }
+            }else if(Button(R(x,top+10,173,32),s.updates.Status,s.tab==8)){
+                s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();s.layers?.Clear();
+                s.tab=8;s.page=0;
+            }
+            if(!s.history.Replay&&s.layers!=null&&Button(R(x+178,top+10,117,32),"Open data",s.Layers)){
+                s.transit?.Clear();s.seine?.Clear();s.velib?.Clear();
+                s.tracking=s.pan=false;s.incident=s.flight=null;s.road=null;s.tab=7;s.page=0;
+                if(!s.map)LiveMap(true);
+            }
             if(Sym(R(right+LiveWidth-48,top+10,32,32),24,"Collapse"))s.collapsed=true;
             float y=top+57;
             void Tab(int id,string text,float offset,float width){
                 if(Button(R(x+offset,y,width,36),text,s.tab==id)){
                     if(id!=4)s.transit?.Clear();
+                    s.seine?.Clear();s.velib?.Clear();s.layers?.Clear();
                     s.tab=id;s.page=0;
                     if(id!=2&&s.tracking)LiveHome();
                     if(id!=0)s.road=null;
                     if(id!=1)s.incident=null;
+                    if(s.Boats)LiveMap(true);
+                    if(s.tab==1&&s.place.id==9){LiveMap(true);atlasScale=.018f;}
+                    if(s.Bikes){
+                        var bikes=s.velib;
+                        bikes.manual=false;bikes.showDocks=!s.Paris;bikes.type=0;
+                        bikes.SetReplay(!bikes.Ready);LiveMap(true);
+                    }
                 }
             }
-            Tab(0,"Traffic",0,71);Tab(4,"Transit",76,80);Tab(1,"Incidents",161,98);Tab(2,"Flights",264,78);
+            if(!s.Paris){
+                Tab(0,"Places",0,63);Tab(4,"Transit",66,67);Tab(6,"Bikes",136,55);
+                if(s.place.id is >=6 and <=9)Tab(1,s.place.id==9?"Counts":s.place.id==7?"Works":"Incidents",194,79);
+                Tab(2,"Flights",276,66);
+            }else{
+            Tab(0,"Traffic",0,53);Tab(4,"Transit",56,59);Tab(5,"Boats",118,48);
+            Tab(6,"Vélib",169,45);Tab(1,"Incidents",217,69);Tab(2,"Flights",289,53);
+            }
             y+=49;
+            if(!s.Paris&&s.tab==0){PlacesBoard(s,x,y);return;}
+            if(!s.Paris&&s.tab==3){CitySources(s,x,y);return;}
+            if(s.tab==8){
+                var u=s.updates;
+                Txt(R(x,y,342,29),"Automatic data updates",18,White,true);
+                y+=35;
+                Txt(R(x,y,342,24),"Checked when you open Live Paris",14,LiveMuted);
+                y+=33;
+                float step=Min(63,(H-y-158)/8);
+                for(int i=0;i<ParisUpdates.Groups.Length;i++){
+                    string job=ParisUpdates.Groups[i];
+                    bool running=u.active==job&&u.Running;
+                    Txt(R(x,y,215,23),ParisUpdates.Names[i],15,White,true);
+                    Txt(R(x+218,y,124,23),i<2?"Daily":i>=6?"Every 30 days":"Weekly",13,LiveMuted,false,2);
+                    string info=running?"Downloading and checking…":u.Info(i);
+                    Txt(R(x,y+21,342,22),info,13,info.Contains("failed")?Gold:Mint);
+                    y+=step;
+                }
+                Txt(R(x,y,342,59),"Keep exploring while data downloads.\nIf a source fails, the last usable edition stays.\nReopen Live Paris for new map geometry.",13,LiveMuted);
+                return;
+            }
+            if(s.Layers){LayerBoard(s,x,y);return;}
+            if(s.tab==6){
+                if(s.Bikes)BikeBoard(s,x,y);
+                else Txt(R(x,y,341,57),"Bike network unavailable.",14,LiveMuted);
+                return;
+            }
+            if(s.tab==5){
+                if(s.Boats)SeineBoard(s,x,y);
+                else Txt(R(x,y,341,57),"Seine routes unavailable.",14,LiveMuted);
+                return;
+            }
             if(s.tab==4){
                 if(s.Transit)TransitBoard(s,x,y);
                 else Txt(R(x,y,341,57),"Transit schedule unavailable.",14,LiveMuted);
                 return;
             }
             if(s.tab==3){
-                void Row(string title,string detail,float h=28){
-                    Txt(R(x,y,344,24),title,15,Mint,true);y+=25;
-                    Txt(R(x,y,342,h),detail,13,White);y+=h+12;
+                void Row(string title,string detail,float h=36){
+                    Txt(R(x,y,344,21),title,15,Mint,true);y+=21;
+                    Txt(R(x,y,342,h),detail,13,White);y+=h+2;
                 }
-                Row("Traffic   /   Paris Data · ODbL","Same weekday and hour last week, Paris time.\nMissing counts use the same hour in the archive.\nVehicles and speeds are simulated.",59);
-                if(s.transit!=null)Row("Transit   /   Île-de-France Mobilités","GTFS estimates   ·   Licence Mobilité\n"+TransitDates(s.transit.localNetwork)+"   ·   No live delays.",40);
+                Row("Traffic   /   Paris Data · ODbL","Same Paris hour last week, archive fills gaps.\nVehicles and speeds are simulated.");
+                if(s.transit!=null)Row("Transit   /   Île-de-France Mobilités","GTFS estimates   ·   Licence Mobilité\n"+TransitDates(s.transit.localNetwork)+"   ·   No live delays.");
                 if(s.transit?.mainline!=null)Row("SNCF   /   Eurostar   /   Train Nomade",
-                    TransitDates(s.transit.mainline)+"   ·   Scheduled\n65 km approaches   ·   OSM   ·   ODbL / LO 2.0",40);
-                Row("Paris road events   /   ODbL","Updates every 5 minutes. Reports cover works,\nclosures and restrictions. Pins may coincide.",40);
+                    TransitDates(s.transit.mainline)+"   ·   Scheduled\n65 km approaches   ·   OSM   ·   ODbL / LO 2.0");
+                if(s.seine!=null)Row("Seine   /   Batobus and sightseeing boats","Timetables and Batobus countdowns when fresh.\nEstimated routes and positions. No GPS tracks.");
+                if(s.velib!=null)Row("Vélib’ Métropole   /   Paris Data · ODbL","Station changes every minute. Estimated trips.",20);
+                Row("Paris road events   /   ODbL","Updates every 5 minutes. Reports cover works,\nclosures and restrictions. Pins may coincide.");
                 string edition=data.bulletin==default?"Waiting for bulletin":"Bulletin "+ParisGeo.Local(data.bulletin).ToString("HH:mm");
-                Row("Bison Futé   /   Licence Ouverte 2.0","National roads within 60 km, checked every 3 min.\n"+edition+"   ·   No dispatch data.",40);
-                Row("Aircraft   /   adsb.lol · ODbL","65 NM around Paris. Motion estimated up to 30 s.\nGeneric models. Local daily cap of 480 requests.\nCoverage varies. For visualization only.",60);
-                Row("© OpenStreetMap contributors · ODbL","OpenFreeMap   /   © OpenMapTiles");
+                Row("Bison Futé   /   Licence Ouverte 2.0","National roads within 60 km, checked every 3 min.\n"+edition+"   ·   No dispatch data.");
+                Row("Aircraft   /   adsb.lol · ODbL","65 NM radius. Estimated motion up to 30 s.\nGeneric models. Up to 480 requests a day.");
+                Row("© OpenStreetMap contributors · ODbL","OpenFreeMap   /   © OpenMapTiles",20);
                 if(Button(R(x,y,162,32),"Paris Data"))Application.OpenURL("https://opendata.paris.fr/explore/assets/circulation_evenement/");
                 if(Button(R(x+170,y,172,32),"Aircraft data"))Application.OpenURL("https://www.adsb.lol/docs/open-data/api");
-                y+=39;
+                y+=32;
                 if(Button(R(x,y,162,32),"Bison Futé"))Application.OpenURL("https://transport.data.gouv.fr/datasets/evenements-routiers-sur-le-reseau-routier-national-non-concede");
                 if(Button(R(x+170,y,172,32),"Map credits"))Application.OpenURL("https://www.openstreetmap.org/copyright");
                 return;
@@ -120,17 +203,20 @@ namespace Haven
                 s.listRevision=data.revision;s.listCenter=target;
             }
             int total=s.tab==0?s.listed.Count:s.tab==1?data.reports.Count:data.planes.Count;
-            string title=s.tab switch {0=>"Nearest measured sections",1=>data.reports.Count+" reported road events",_=>data.planes.Count+" airborne within 65 NM"};
-            string sub=s.tab switch {0=>"Hourly counts   ·   Simulated vehicles",1=>"Active only   ·   Crashes and hazards first",_=>"Observed tracks   ·   Estimated positions"};
+            string title=s.tab switch {0=>"Nearest measured sections",1=>data.reports.Count+(s.place.id==9?" traffic counters":s.place.id==7?" permitted work sites":" reported road events"),_=>data.planes.Count+" airborne within 65 NM"};
+            string sub=s.tab switch {0=>"Hourly counts   ·   Simulated vehicles",1=>s.place.id==9?"MLIT   ·   5 min volumes   ·   ~20 min delay":s.place.id==7?"NYC DOT   ·   Work dates, actual hours vary":"Active only   ·   Crashes and hazards first",_=>"Observed tracks   ·   Estimated positions"};
             Txt(R(x,y,342,24),title,16,White,true);Txt(R(x,y+24,342,23),sub,13,LiveMuted);
             y+=58;
             float row=56;
             int take=Max(1,FloorToInt((H-134-y)/row));
             int pages=Max(1,CeilToInt((float)total/take));
             s.page=Clamp(s.page,0,pages-1);
-            if(total==0){
+            if(total==0&&data.Replay){
+                string msg=(s.tab==2?data.HasSky:data.HasEvents)?"No active observations at this time.":"No recording for this time. Live mode records\nwhile open and keeps the last seven days.";
+                Txt(R(x,y+14,340,53),msg,14,LiveMuted);
+            }else if(total==0){
                 Txt(R(x,y+14,340,53),s.tab==2?data.air.last==0?"Waiting for ADS-B observations.":"No recent airborne positions.\nQuiet skies or limited receiver coverage.":
-                    data.city.last+data.national.last==0?"Waiting for road feeds.":"No active reports in the latest sample.",14,LiveMuted);
+                    data.city.last+data.national.last==0?data.city.issue==null?"Waiting for road feeds.":data.place.Provider+"   ·   "+data.city.issue:"No active reports in the latest sample.",14,LiveMuted);
             }
             for(int j=s.page*take;j<Min(total,(s.page+1)*take);j++){
                 var box=R(x-4,y,350,row-3);
@@ -170,21 +256,24 @@ namespace Haven
         }
 
         void LiveDetail(LiveParisSession s){
+            if(s.Layers){LayerDetail(s);return;}
+            if(s.Bikes){BikeDetail(s);return;}
+            if(s.Boats){SeineDetail(s);return;}
             if(s.Transit){TransitDetail(s);return;}
             var plane=s.Plane;var report=s.Report;var road=s.road;
             string title,source,desc,extra;Color32 color;
             if(plane!=null){
                 title=plane.call+"   /   "+plane.type;color=AirBlue;
                 var p=s.data.Locate(plane,out _);
-                double age=s.data.now-plane.timestamp;
+                double age=s.data.ViewNow-plane.timestamp;
                 source="ADS-B   ·   "+ParisFeed.Age(age)+(age>30?"   ·   Frozen":"   ·   Estimated");
                 desc=FlightText(plane)+"   ·   "+RoundToInt(plane.climb).ToString("+#;-#;0")+" ft/min";
-                extra=ParisGeo.Coordinates(p)+"    ·    "+ParisGeo.Km(p).ToString("F1")+" km from centre";
+                extra=s.place.Coordinates(p)+"    ·    "+ParisGeo.Km(p).ToString("F1")+" km from centre";
                 if(s.tracking)FlightInset(plane,p);
             }else if(report!=null){
                 title=report.kind+"   /   "+report.road;color=ReportColor(report);source=report.provider;
-                desc=string.IsNullOrWhiteSpace(report.note)?ParisGeo.Coordinates(report.position):report.note;
-                string Date(DateTimeOffset t)=>ParisGeo.Local(t).ToString("dd MMM yyyy HH:mm",CultureInfo.InvariantCulture);
+                desc=string.IsNullOrWhiteSpace(report.note)?s.place.Coordinates(report.position):report.note;
+                string Date(DateTimeOffset t)=>s.place.Local(t).ToString("dd MMM yyyy HH:mm",CultureInfo.InvariantCulture);
                 extra=Date(report.from)+(report.until==DateTimeOffset.MaxValue?"   ·   End unknown":"   –   "+Date(report.until));
             }else if(road!=null&&road.current.Valid){
                 title=road.name;color=Solid(ParisFlow.Paint[road.Level]);source=RoadTime(s,road)+"   ·   1 h";
@@ -233,15 +322,15 @@ namespace Haven
             float span=Clamp(ParisGeo.Km(pos)*2400,56000,320000);
             float extent=span>205000?930000:205000;
             float z=span/extent;
-            GUI.DrawTextureWithTexCoords(box,sim.Region.Terrain(extent>205000?0:1),R(.5f-z/2,.5f-z/2,z,z));
+            GUI.DrawTextureWithTexCoords(box,liveParis.sky.Terrain(extent>205000?0:1),R(.5f-z/2,.5f-z/2,z,z));
             Vector2 Point(Vector3 p)=>box.center+new Vector2(p.x-4088,4088-p.z)*(box.width/span);
             void Mark(Vector3 p,string name){
                 var at=Point(p);
                 Fill(R(at.x-3,at.y-3,6,6),Mint,3);
                 Txt(R(at.x+6,at.y-10,54,20),name,12,White,true);
             }
-            Mark(ParisGeo.Centre,"Paris");
-            if(span<155000){
+            Mark(ParisGeo.Centre,liveParis.place.name);
+            if(liveParis.Paris&&span<155000){
                 Mark(ParisGeo.World(49.0097,2.5479),"CDG");
                 Mark(ParisGeo.World(48.7262,2.3652),"ORY");
             }
@@ -260,11 +349,16 @@ namespace Haven
 
         void LivePins(LiveParisSession s){
             s.pins.Clear();
+            s.pins.Add(R(365,90,destination==null?178:504,46));
+            if(!s.tracking)s.pins.Add(R(16,90,337,s.conditions?499:46));
+            if(s.Layers){LayerPins(s);return;}
+            if(s.Bikes){BikePins(s);return;}
+            if(s.Boats){SeinePins(s);return;}
             if(s.Transit){TransitPins(s);return;}
             float maxX=s.collapsed?W-10:W-LiveWidth-31;
             Vector2 Project(Vector3 p){
                 if(s.map)return AtlasPoint(new Vector2(p.x,p.z));
-                var q=cam.WorldToScreenPoint(p);
+                var q=cam.WorldToScreenPoint(liveParis?.pulse?.atlas?.life?.Raised(p)??p);
                 return q.z<=0||q.z>cam.farClipPlane?new Vector2(-900,-900):new Vector2(q.x/scale,H-q.y/scale);
             }
             bool InView(Vector2 p)=>p.x>=24&&p.x<maxX-22&&p.y>112&&p.y<H-92;
@@ -279,7 +373,7 @@ namespace Haven
                 if(!Clear(r))return;
                 Fill(r,LiveSurface,5);Txt(r,text,12,color,true,1);
             }
-            if(s.map){
+            if(s.map&&s.Paris){
                 void Airport(double lat,double lon,string text){
                     var p=Project(ParisGeo.World(lat,lon));
                     if(!InView(p))return;
@@ -293,6 +387,16 @@ namespace Haven
                 }
             }
             if(s.showPins&&!s.tracking){
+                int venues=0;
+                foreach(var q in s.pulse.shows){
+                    if(q.at-s.data.ViewNow>3600||venues>=10)break;
+                    var p=Project(q.point);
+                    if(!InView(p))continue;
+                    venues++;
+                    Outline(R(p.x-8,p.y-8,16,16),Gold,8);
+                    Fill(R(p.x-3,p.y-3,6,6),Gold,3);
+                    Label(p,ParisShort(q.text,24),Gold);
+                }
                 foreach(var a in s.data.planes){
                     var p=Project(s.data.Locate(a,out float bearing));
                     if(!InView(p))continue;

@@ -40,6 +40,7 @@ namespace Haven
     internal sealed partial class ParisWorld
     {
         readonly List<Body> passing=new();
+        readonly ApproachLoad inbound=new();
         readonly List<int> approaches=new();
         Vector3 streamCenter;
         int sequence;
@@ -60,7 +61,12 @@ namespace Haven
             float hour=time%86400/3600;
             int demand=ThroughTraffic.Demand(hour,1);
             int attempts=initial?demand*3:advance?6:0;
-            if(attempts>0&&passing.Count<demand)region.signals.Nearby(center,270,approaches);
+            if(attempts>0&&passing.Count<demand){
+                region.signals.Nearby(center,270,approaches);
+                inbound.Clear();
+                foreach(var b in moving)if(b.Car)inbound.Add(b.motor);
+                foreach(var b in passing)inbound.Add(b.motor);
+            }
             for(int j=0;j<attempts&&approaches.Count>0&&passing.Count<demand;j++){
                 var arm=region.signals.Arms[approaches[Roll(approaches.Count)]];
                 if(!initial&&(arm.center-center).sqrMagnitude<160*160)continue;
@@ -69,7 +75,7 @@ namespace Haven
                 if(b.path.Count<2||b.meters[^1]<90){pool.Push(b);continue;}
                 float start=Min(b.meters[^1]*.4f,10+Roll(initial?85:10));
                 int id=-10001-sequence++;
-                int model=Roll(8);
+                int model=StreetVehicles.PassingModel(id);
                 float speed=4.35f*(.85f+Roll(33)*.01f)*(model>=6?.61f:1);
                 var actor=new StreetActor{Id=id,Key=id,Kind=StreetKind.Driver,Model=model,Speed=speed*.7f,RouteMeter=start};
                 RoadMotion.Sample(b.path,b.meters,start,out actor.Position,out actor.Forward);
@@ -78,6 +84,8 @@ namespace Haven
                 if(!clear){pool.Push(b);continue;}
                 b.key=int.MaxValue;b.space=.76f;
                 b.motor.Start(region.signals,b.path,b.meters,actor,start);
+                if(inbound.Full(b.motor,region.signals)){pool.Push(b);continue;}
+                inbound.Add(b.motor);
                 actor.Speed=speed/1.18f;
                 b.previous=actor.RouteMeter=b.meters[^1];b.goal=actor;
                 passing.Add(b);

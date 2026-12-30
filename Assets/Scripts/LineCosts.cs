@@ -87,7 +87,7 @@ namespace Haven
                     Cell(3,row.rides==0?"—":"$"+row.Unit.ToString("N2"));Cell(4,row.peak.ToString());Cell(5,row.missed.ToString());
                 }
                 if(Action(rect,$"{row.minutes:N0} minutes observed · Open line and schedule")){
-                    editLine=-1;busIndex=i;timetableLine=buses.Lines[i].Active?i:-1;timetableStop=0;Preview();
+                    editLine=-1;busIndex=i;timetableLine=buses.Lines[i].Active?i:-1;timetableStop=0;stopReport=true;pickedHour=-1;Preview();
                 }
                 top+=33;
             }

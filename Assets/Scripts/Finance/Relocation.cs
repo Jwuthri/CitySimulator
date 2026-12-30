@@ -20,7 +20,7 @@ namespace Haven
             offer=default;
             if(lot==h.Home || (uint)lot>=(uint)map.Length)return false;
             var tile=map[lot];
-            if(tile.kind!=Kind.Homes || tile.lotParent!=0 || tile.level<=0 || tile.build!=0 ||
+            if(tile.condition.damage>0||tile.kind!=Kind.Homes || tile.lotParent!=0 || tile.level<=0 || tile.build!=0 ||
                 !tile.connected || !tile.power || !tile.water)return false;
             if(tile.group!=map[h.Home].group && h.Workers!=0)return false;
             int capacity=Catalog.Capacity(tile);
@@ -103,6 +103,14 @@ namespace Haven
                 insert--;
             }else accounts.Slice(insert,source-insert).CopyTo(accounts.Slice(insert+1));
 
+            if(h.Owner&&h.Unit>0){
+                // A quick sale. The building's company buys the flat today.
+                int fees=h.Price-h.Price*97/100;
+                Book.Transfer(Flat.Key(-1L-old,h.Unit-1),1+h.ExtraUnits,h.Lead,HousingMarket.Freeholder(-1L-old),
+                    h.Price,default,h.Debt,h.Loan,fees,State.Day,DeedKind.Sale,false);
+            }
+            Book.MovingBill(h.Unit>0?Flat.Key(-1L-old,h.Unit-1):0,h.Lead,offer.Fee,h.Arrears-offer.Arrears);
+            h.Unit=h.Loan=h.Renewed=0;
             h.Trend=default;
             h.Home=lot;h.FirstSlot=offer.InsertSlot;
             h.Savings=offer.Cash;h.Arrears=offer.Arrears;

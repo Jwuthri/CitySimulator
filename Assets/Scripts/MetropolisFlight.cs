@@ -457,6 +457,8 @@ namespace Haven
                     ParcelBook.For(tiles).sites.Count==row.Length,"detached site reload without style");
             }
             Begin(true,null,false,1);SetSpeed(0);
+            Require(Bay.AzureStreets&&ImportedFleet.Paint(7,9)==0&&!Lot.AzureHome(new Tile{kind=Kind.Homes,level=3}),
+                "Paris keeps regional street and paint rules");
             int paris=Array.FindIndex(tiles,t=>Architecture.RegionalHome(t,1));
             Require(paris>=0,"Paris housing");
             if(paris>=0){
@@ -578,6 +580,8 @@ namespace Haven
                 }
             }finally{Destroy(bikes);foreach(var m in frames)Destroy(m);}
             Begin(true,null,false,5);SetSpeed(0);Close();hideUI=false;
+            Require(Bay.AzureStreets&&!Lot.AzureHome(new Tile{kind=Kind.Homes,level=3,mapped=true})&&streetReadings.Count==0,
+                "mapped Paris protected from Port Azure watches and shells");
             int sections=0,stations=0,regulars=0;
             foreach(var route in metro.paris.routes)foreach(var run in route.runs){
                 var line=metro.Lines[run.line];

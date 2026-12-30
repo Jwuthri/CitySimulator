@@ -115,10 +115,11 @@ namespace Haven
             option.checkedAccess=true;
             option.sidewalk=link(option.host,target);
             if(option.sidewalk==null||option.sidewalk.points.Count==0)return false;
+            if(sim.Tiles[target.front].design==Catalog.Pedestrian&&option.sidewalk.Length>160)return false;
             area.RoadTo(option.node,searchRoad);
             if(searchRoad.Count==1){
                 if(area.nodes.Count<2)return false;
-                searchRoad.Add(area.nodes[1].road);searchRoad.Add(target.front);
+                searchRoad.Add(area.nodes[1].road);searchRoad.Add(area.nodes[0].road);
             }
             option.drive=Trace(searchRoad,option.host);
             return true;
@@ -127,6 +128,12 @@ namespace Haven
         Area Explore(ParkingLot target,Dictionary<int,List<ParkingLot>> fronts){
             var area=new Area();
             int root=target.front;
+            // Drivers search from the vehicle end of the pedestrian link.
+            // Keep target.front at the shop for the walking leg.
+            if((uint)root<sim.Tiles.Length&&sim.Tiles[root].design==Catalog.Pedestrian){
+                root=sim.LoadingPoint(root,out _);
+                if(root<0)return area;
+            }
             var nodes=area.nodes;
             nodes.Add((root,-1,true));
             // At a restricted intersection a different approach may open
@@ -214,7 +221,7 @@ namespace Haven
             float incoming=home?c.ReturnTime:c.Outbound,outgoing=home?c.Outbound:c.ReturnTime;
             float start=home?c.RoadDeparture+incoming:c.RoadArrival,end=home?c.RoadArrival-outgoing:c.RoadDeparture;
             var visit=new ParkingVisit{destination=target,id=c.Id,home=c.Home,
-                member=Member(c),style=StreetActor.Look(c),model=Model(c.Id)};
+                member=Member(c),style=StreetActor.Look(c),model=StreetVehicles.PrivateModel(c.Id,c.IncomeTier)};
             foreach(var option in area.options){
                 var host=option.host;
                 // Higher fees deter some drivers even with no closer option.

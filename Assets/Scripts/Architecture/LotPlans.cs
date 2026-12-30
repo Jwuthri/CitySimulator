@@ -21,6 +21,12 @@ namespace Haven
         // Every caller supplies the center of the site and its actual street
         // orientation. District, pick mesh and catalog share the same plan.
         public static void Draw(Geo g,Tile t,int seed,Tile[] streets=null){
+            int first=g.Count;var pivot=g.origin;float bearing=g.yaw;
+            DrawWithPaths(g,t,seed,streets);
+            if(Grid.Zoned(t.kind))g.WeatherWalls(first,Geo.Patina(t));
+            if(t.condition.daysLeft>0&&!Viability.Protected(t))g.RepairDeck(first,pivot,bearing);
+        }
+        static void DrawWithPaths(Geo g,Tile t,int seed,Tile[] streets){
             if(t.walkEdges==0){DrawSite(g,t,seed,streets);return;}
             // Keep the same reserved space in the detailed, distant and
             // picking meshes. Rotate the building inside its remaining site.
@@ -194,7 +200,7 @@ namespace Haven
                 B(x,2,front-.08f,pitch-.45f,4,.18f,police?pane:Steel);
                 B(x,2.7f,front-.21f,pitch-.68f,.72f,.1f,police?accent:pane);
                 Top(x-pitch*.48f,.11f,-depth*.32f,.14f,depth*.24f,C(0xffe69e));
-                if(t.kind==Kind.Fire&&Fine&&Bay.World==0){
+                if(t.kind==Kind.Fire&&Fine&&!t.mapped){
                     // Recessed engine bays and an illuminated dispatch strip.
                     B(x,2.05f,front-.22f,pitch-.51f,4.05f,.16f,C(0x872b24));
                     for(int k=0;k<8;k++)B(x,.36f+k*.46f,front-.324f,pitch-.66f,.415f,.065f,C(0xc64937));

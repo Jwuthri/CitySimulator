@@ -104,7 +104,7 @@ namespace Haven
                 int old=journal.FindLastIndex(e=>e.closed);
                 journal.RemoveAt(old>0?old:MaxCases);
             }
-            quietUntil[(int)issue]=0;
+            quietUntil[(int)issue]=0;cityEdits++;
         }
         void UpdateBulletin(){
             if(midnightPending)return;
@@ -157,7 +157,7 @@ namespace Haven
             Txt(R(x+40,y+3,172,36),IssueTitles[k],14,White,true);
             Txt(R(x+206,y+3,132,36),caption,13,accent,true,2);
             if(Sym(R(x+349,y+4,33,34),24,"Mute this topic for 7 city days")){
-                quietUntil[k]=wallet.Day+7;SelectBulletin();return;
+                quietUntil[k]=wallet.Day+7;cityEdits++;SelectBulletin();return;
             }
             if(!Action(R(x,y,343,43),done?"Review recent outcomes":"Track the affected addresses"))return;
             if(done){Open(Panel.Goals);reportTab=1;showJournal=true;return;}

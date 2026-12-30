@@ -32,7 +32,7 @@ namespace Haven
         public int Resignations, Dismissals, TransfersOut, Recruits;
         public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, Demand, OpeningStock, Delivered, ClosingStock;
         public int Capital, ClosedUntil, Failures;
-        public int WagePremium, LastLayoffs;
+        public int WagePremium, LastLayoffs, cutDay, redundancies;
         public SupplyPolicy Sourcing;
         // One factory case supplies five retail items. A partner is stored
         // as address + 1 so zero also works in saves predating the exchange.
@@ -47,7 +47,8 @@ namespace Haven
         public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
         public bool Bankrupt=>ClosedUntil!=0;
         public int MaintenanceCarry;
-        public int ServiceLimit=>Crew.Output*18/100;
+        public int Damage;
+        public int ServiceLimit=>(int)((long)Crew.Output*18*(100-Damage)/10000);
         public int Instruction=>Crew.Output*Catalog.PupilsPerTeacher/100;
         public int PendingWork=>math.max(0,MaintenanceCarry+Crew.Positions*6-Crew.Output*8/100);
         public int AverageWait=>Today.Starts==0?0:Today.Wait/Today.Starts;
@@ -58,9 +59,13 @@ namespace Haven
     {
         NativeHashMap<int,Operations> reports;
         NativeArray<DailyStaff> dailyStaff;
+        NativeArray<HomeRoll> homeRoll;
         void EnsureStaffRoom(int buildingCount){
             if(dailyStaff.IsCreated && dailyStaff.Length>=buildingCount)return;
             if(dailyStaff.IsCreated)dailyStaff.Dispose();
+            if(homeRoll.IsCreated)homeRoll.Dispose();
+            homeRoll=new NativeArray<HomeRoll>(math.ceilpow2(math.max(256,buildingCount)),
+                Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
             dailyStaff=new NativeArray<DailyStaff>(math.ceilpow2(math.max(256,buildingCount)),
                 Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
         }
@@ -122,7 +127,7 @@ namespace Haven
         public NativeArray<int> LotIndex;
         public NativeArray<DailyStaff> Staff;
         public bool Advance;
-        public int Count,Day,Size;
+        public int Count,Day,Size,OrderIndex;
         public NativeList<Delivery> Shipments;
         [ReadOnly] public NativeArray<ushort> Route;
 
@@ -220,7 +225,8 @@ namespace Haven
                 int capacity=r.Crew.Positions,workers=r.Today.Staff-r.Today.Absent;
                 bool factory=r.Kind==Kind.Industry;
                 int market=math.max(1,factory?net.Industry:r.Kind==Kind.Offices?net.Offices:net.Shops);
-                r.Demand=t.connected?(int)((long)(net.Population+20)*capacity*3/market):0;
+                r.Damage=t.condition.damage;
+                r.Demand=t.connected?(int)((long)(net.Population+20)*capacity*3*(OrderIndex>0?OrderIndex:100)/(market*100L)):0;
                 if(r.Kind==Kind.Offices){
                     // A staffed office sells services directly, without warehouse stock.
                     r.Today.Customers=t.power&&t.water?math.min(r.Demand,r.ServiceLimit):0;

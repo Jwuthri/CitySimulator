@@ -25,14 +25,15 @@ namespace Haven
 
     public sealed partial class Mayor
     {
-        float midnightStart,heldSeconds;
+        float heldSeconds;
         int replayedFrames;
         bool deferUntilReady;
 
         bool ReplayMidnight(float dt){
             if(!midnightPending || !deferUntilReady || !PassiveCity ||
-               !traffic.CanReplay || Editing || vessel>=0 ||
-               Time.realtimeSinceStartup-midnightStart>(sim.Stats.Population>=750000?.85f:.35f))return false;
+               !traffic.CanReplay || Editing || vessel>=0)return false;
+            // A slow market or census must not turn into a blocking wait
+            // just because it has crossed a wall-clock threshold.
             StartDaySample(false);
             bool ready=sim.PollDay();
             EndDaySample(false);

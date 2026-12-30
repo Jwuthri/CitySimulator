@@ -2,6 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c1e1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c1e1e'/%3E%3Cpath d='M2 23h28M6 21V11h6v10m3 0V4h6v17m3 0v-7h4v7M3 27q4-2 7 0t6 0t6 0t7 0' fill='none' stroke='%2398dfc6' stroke-width='1.8'/%3E%3C/svg%3E">
 <title>Tidehaven · Port Azure review</title>
 <style>
 *{box-sizing:border-box}
@@ -13,7 +15,9 @@ header{padding:20px 0 13px;border-bottom:1px solid var(--line)}
 header b{display:flex;gap:11px;align-items:center;font-weight:650;font-size:18px}
 svg{width:29px;stroke:var(--gold);stroke-width:1.8;fill:none}
 small{font-size:11px;font-weight:650;color:var(--gold);text-transform:uppercase;letter-spacing:.17em}
-nav{gap:1px}
+nav{gap:3px;width:100%;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;padding:5px 4px;scrollbar-width:thin}
+nav button{white-space:nowrap}
+.switch{max-width:100%}
 nav,button,select{font:inherit}
 button,select{color:var(--dim);cursor:pointer;border:none;border-radius:7px;padding:9px 13px;background:transparent}
 button:hover{background:#203c39;color:white}
@@ -40,7 +44,7 @@ footer a{color:var(--mint);text-underline-offset:4px}
 </style>
 <main>
   <header>
-    <b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 23h28M6 21V11h6v10m3 0V4h6v17m3 0v-7h4v7M3 27q4-2 7 0t6 0t6 0t7 0"/></svg>Tidehaven <small>Street study</small></b>
+    <b><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 23h28M6 21V11h6v10m3 0V4h6v17m3 0v-7h4v7M3 27q4-2 7 0t6 0t6 0t7 0"/></svg>Tidehaven <small>City review</small></b>
     <nav id="groups" aria-label="Scene groups"></nav>
   </header>
   <section>
@@ -52,11 +56,11 @@ footer a{color:var(--mint);text-underline-offset:4px}
   </section>
   <div class="frame" id="frame">
     <img id="current" alt="">
-    <img id="under" src="../Build/Fusion-Master/ReferenceStreet.png" alt="Original Port Azure buildings and lighting">
+    <img id="under" hidden alt="Original Port Azure buildings and lighting">
     <div id="marker"><b>↔</b></div>
     <div id="left">Original</div><div id="right"></div>
     <input type="range" min="0" max="100" value="38" id="split" aria-label="Reveal the original street on the left">
-    <p id="error" hidden>Capture unavailable. Run the decisions, survey, metropolis, maps and metro replays from Tools/mac.sh.</p>
+    <p id="error" hidden>Capture unavailable. Choose another scene or reload this page.</p>
   </div>
   <footer>
     <span id="hint"></span>
@@ -65,7 +69,20 @@ footer a{color:var(--mint);text-underline-offset:4px}
 </main>
 <script>
 const el=id=>document.getElementById(id)
+const capture=key=>"../Build/Fusion-Master/"+key+".png"
 const sections={
+  "Explore":[
+    ["ExploreWalk","Walk the streets of Port Azure","Walking tour","Start near a street. Move with WASD and look around with a right drag. Esc restores the map and its previous speed."],
+    ["ExploreBrick","Try a new finish on the same block","Quayside brick","Drag the divider to compare the original block and a brick finish. Protected buildings and hand-painted façades keep their own materials.","ExploreOriginal"],
+    ["ExploreOriginal","Browse local architecture styles","Local styles","Preview a style directly on eligible buildings. Select City originals to remove the pack."],
+    ["ExploreCurve","Lay out a curved street","Street lesson","Place a start, bend and end. The lesson retires when the street is built."],
+    ["ExploreBoundary","Trace a public garden","Park lesson","Mark the corners or drag a boundary, then enter the designer to plan paths and entrances."],
+    ["ExploreLessons","Replay a lesson","Guided lessons","Repeat a task on the map, or turn the tips off. Starting another city keeps your preferences."],
+    ["ExploreKeys","Choose your own controls","Shortcuts","Assigning a key in use swaps two commands. Here the curved street and bus keys have traded places."],
+    ["ExploreAudio","Balance city sounds","Audio","Adjust ambience, construction and interface sounds independently. The player appears when local recordings are available."],
+    ["ExploreSaved","Find the latest save","City menu","The city menu shows when the current branch was last saved."],
+    ["ExploreGuard","Keep unsaved changes","Exit warning","Cancel to keep working, save before leaving or explicitly discard changes."]
+  ],
   "Connections":[
     ["ConnectionsPath","Walk from a bus stop through a plaza","Promenade","The path follows paving between the two street gates. Closing either gate sends pedestrians around the block."],
     ["ConnectionsWalk","Set width, railings and bench spacing","Benches and fencing","A 3.4 m path crosses open lots. The iron railing follows one edge, with a bench every 8 m on the other."],
@@ -191,16 +208,17 @@ function show(){
   const growth=key==="CurveDistrict"||key==="CurveConstruction"
   const canCompare=group==="Compare"||growth||Boolean(dayView),on=canCompare&&comparing
   const previous=dayView||(growth?"CurveSale":"ReferenceStreet")
-  const left=dayView?"Daylight":growth?"Before construction":"Original"
+  const style=dayView==="ExploreOriginal"
+  const left=style?"City originals":dayView?"Daylight":growth?"Before construction":"Original"
   el("left").textContent=left
-  el("under").src="../Build/Fusion-Master/"+previous+".png"
-  el("under").alt=dayView?"The same building in daylight":growth?"The same curve before construction":"Original Port Azure buildings and lighting"
-  el("split").setAttribute("aria-label",dayView?"Reveal daylight on the left":growth?"Reveal vacant lots on the left":"Reveal the original street on the left")
+  if(on)el("under").src=capture(previous)
+  el("under").alt=style?"Port Azure with original finishes":dayView?"The same building in daylight":growth?"The same curve before construction":"Original Port Azure buildings and lighting"
+  el("split").setAttribute("aria-label",style?"Reveal original finishes on the left":dayView?"Reveal daylight on the left":growth?"Reveal vacant lots on the left":"Reveal the original street on the left")
   el("heading").textContent=title
   el("description").textContent=dayView?caption:growth&&on?"Compare the same bend before and after development. Only the outer row is zoned in the earlier view.":canCompare&&!on&&!growth?"Turn on Split view to compare this shot with the original street.":caption||"The mapped city keeps its regional architecture, surveyed footprints and transit network."
   el("current").alt=title+" in Tidehaven"
   el("error").hidden=true
-  el("current").src="../Build/Fusion-Master/"+key+".png"
+  el("current").src=capture(key)
   el("full").href=el("current").src
   el("compare").hidden=!canCompare
   el("compare").setAttribute("aria-pressed",String(on))
@@ -208,22 +226,30 @@ function show(){
   for(const id of ["split","marker","left","right","under"])el(id).hidden=!on
   el("hint").textContent=on?"Drag or focus the divider and press ← or →.":"Captured in the Mac player at 1600 × 960."
 }
-function select(key){
+function select(key,scene){
   group=key
   for(const b of el("groups").children)b.setAttribute("aria-pressed",String(b.textContent===key))
   el("scene").replaceChildren(...sections[key].map((s,i)=>new Option(s[2]||s[1],i)))
+  el("scene").selectedIndex=Math.max(0,sections[key].findIndex(row=>row[0]===scene))
   show()
 }
 for(const key of Object.keys(sections)){
   const b=document.createElement("button")
-  b.textContent=key;b.onclick=()=>select(key)
+  b.textContent=key;b.onclick=()=>{location.hash=encodeURIComponent(key)}
   el("groups").append(b)
 }
 el("current").onerror=()=>{el("error").hidden=false}
-el("scene").onchange=show
+el("scene").onchange=()=>{location.hash=encodeURIComponent(group)+"/"+sections[group][el("scene").selectedIndex][0]}
 el("compare").onclick=()=>{comparing=!comparing;show()}
 el("split").oninput=event=>el("frame").style.setProperty("--cut",event.target.value+"%")
-const requested=decodeURIComponent(location.hash.slice(1))
-select(Object.hasOwn(sections,requested)?requested:"Survey")
+function openLink(){
+  const [requested,scene]=location.hash.slice(1).split("/")
+  const groupName=Object.keys(sections).find(name=>encodeURIComponent(name)===requested)
+  select(groupName||"Explore",scene)
+  const tab=el("groups").querySelector('[aria-pressed="true"]')
+  if(tab)el("groups").scrollLeft=Math.max(0,tab.offsetLeft-el("groups").offsetLeft-12)
+}
+addEventListener("hashchange",openLink)
+openLink()
 </script>
 </html>

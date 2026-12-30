@@ -9,6 +9,7 @@ namespace Haven
     {
         public int day,people,workers,jobs,traffic,happy,trips,land,receipts,spending,reserve,cash,debt,service,paid,transfer,sales;
         public long gdp;
+        public int measuredDays,travel,sample,gaps,quality,markers,rules;
         public long Value(int k)=>k switch{
             0=>receipts-spending,1=>people,2=>receipts,3=>spending,4=>land,5=>cash,6=>reserve,7=>debt,8=>gdp,
             9=>workers,10=>jobs,11=>trips,12=>traffic,_=>happy
@@ -42,6 +43,8 @@ namespace Haven
         void CloseMonth(int day,CityStats result,int service){
             // Cash, reserve and debt include any emergency funding. The payment
             // came from the opening debt, before the principal changed.
+            State.previousClose=State.lastClose.known?State.lastClose:State.accountStart;
+            State.lastClose=CashBasis.At(State);
             var month=AccountReading(result,day);
             month.service=service;
             month.spending=result.Expenses+service;
@@ -49,7 +52,13 @@ namespace Haven
             int keep=Math.Min(old?.Length??0,239);
             var next=new CityMonth[keep+1];
             if(keep>0)Array.Copy(old,old.Length-keep,next,0,keep);
+            month.rules=ReviewRules.Version;
+            month.measuredDays=State.ReviewDays;
+            month.markers=State.ReviewEvents;
+            month.travel=result.AverageCommute;month.sample=result.Students+result.Employed;
+            month.gaps=result.Unserved;month.quality=result.Scores.Quality;
             next[keep]=month;
+            State.ReviewDays=State.ReviewEvents=0;
             State.MonthlyAccounts=next;
             State.saleCash=State.SettledOperating=State.ReserveMovement=0;
         }
@@ -136,7 +145,7 @@ namespace Haven
             if(Button(R(b,y+220,149,36),"Save "+Money(save))&&!sim.MoveReserve(save))Notify("Keep $1 in the treasury");
             if(Button(R(b+159,y+220,149,36),"Use "+Money(draw))&&!sim.MoveReserve(-draw))Notify("No reserve available");
             Txt(R(b,y+269,310,22),"Drawn before emergency borrowing.",13,Pearl);
-            Txt(R(b,y+292,310,22),"Transfers leave operating income unchanged.",13,Muted);
+            Txt(R(b,y+292,310,22),"Earns 0.20% monthly on daily balances.",13,Muted);
             Fill(R(b,y+330,308,1),Line);
             Txt(R(b,y+345,308,25),"Annual land tax",17,White,true);
             int step=Button(R(b,y+385,40,34),"−")?-1:Button(R(b+268,y+385,40,34),"+")?1:0;

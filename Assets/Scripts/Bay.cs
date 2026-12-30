@@ -8,6 +8,7 @@ namespace Haven
     {
         internal static GeneratedMap Generated;
         public static int World {get;set;}
+        internal static bool AzureStreets;
         public static bool Protected(int tile){
             if(World==0 || tile<0)return false;
             if(RealRegion.Active)return RealRegion.Current.Protected(tile);

@@ -192,6 +192,10 @@ namespace Haven
                 }
                 float b2=(x-p.x)*(x-p.x)+(z-p.z)*(z-p.z)+p.y*p.y;
                 int lod=TargetLevel(b2,high,detail[i]);
+                if(greenery[i]){
+                    bool visible=SceneDetail.Level(1)>0||b2<Square(680);
+                    if(greenery[i].gameObject.activeSelf!=visible)greenery[i].gameObject.SetActive(visible);
+                }
                 if(detail[i]==lod&&!dirty[i]){
                     ConsiderPrediction(i,x,z,high,lod);
                     continue;

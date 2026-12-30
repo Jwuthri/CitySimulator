@@ -12,7 +12,7 @@ namespace Haven
     {
         public int DepotCapacity { get; private set; }
         internal bool YardAccess(int street){
-            if(!ValidRoad(street)||tiles[street].roundabout)return false;
+            if(!ValidRoad(street)||tiles[street].slip!=0||tiles[street].roundabout)return false;
             for(int dir=0;dir<4;dir++){
                 int other=street+(dir==0?1:dir==1?N:dir==2?-1:-N);
                 if(Abs(street%N-other%N)<=1&&ValidRoad(other)&&TraceLoop(new[]{street,other},2))return true;

@@ -228,7 +228,7 @@ namespace Haven
             new Vector3(2.03f,1.10f,5.32f),new Vector3(2.03f,1.05f,5.32f)
         };
 
-        void DrawBrakes(Camera camera,Vector3 eye)
+        void DrawBrakes(Camera camera,Vector3 eye,float seconds)
         {
             float cityScale=RealRegion.Active ? 1+SmoothStep(0,.24f,InverseLerp(85,460,eye.y)):1;
             for(int i=0;i<count;i++)
@@ -254,7 +254,13 @@ namespace Haven
                 }
                 var pos=a.Position+(Vector3.up*y-a.Forward*z)*scale;
                 var rot=Quaternion.LookRotation(a.Forward)*BrakeTilt;
-                brakes.Add(camera,Matrix4x4.TRS(pos,rot,new Vector3(x,1,1)*scale));
+                if(a.Indicator!=0&&Repeat(seconds*1.43f+(a.Id&7)*.12f,1)<.52f){
+                    var shift=MappedStreets.Right(a.Forward)*(a.Indicator*(x+.105f)*scale);
+                    var size=new Vector3(.54f,.34f,1)*scale;
+                    amber.Add(camera,Matrix4x4.TRS(pos+shift,rot,size));
+                    amber.Add(camera,Matrix4x4.TRS(pos+shift+a.Forward*(2*z*scale),Quaternion.LookRotation(-a.Forward)*BrakeTilt,size));
+                }
+                if(a.Braking)brakes.Add(camera,Matrix4x4.TRS(pos,rot,new Vector3(x,1,1)*scale));
             }
         }
 
@@ -308,7 +314,7 @@ namespace Haven
         {
             var eye=camera.transform.position;
             if(eye.y>Reach+12)return;
-            DrawBrakes(camera,eye);
+            DrawBrakes(camera,eye,seconds);
             DrawBeacons(camera,seconds);
             nearby.Clear();
             if(network!=null)network.Nearby(eye,Reach+20,nearby);

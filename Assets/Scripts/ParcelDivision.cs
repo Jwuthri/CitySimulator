@@ -104,7 +104,7 @@ namespace Haven
             return route.usable<c.plan.district.bays?"Planting blocks required bays":null;
         }
         string ChildPlan(Tile original,Tile draftPlan,CurveParcel parent,bool right,int avoid,out ChildSite child){
-            child=default;
+            child=default;draftPlan.blockForm=0;
             int source=revisionId;
             draftPlan.age=0;draftPlan.retainShell=false;
             draftPlan.siteScore=default;

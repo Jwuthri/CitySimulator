@@ -97,10 +97,11 @@ namespace Haven
             if(error==null){
                 if(PrimaryButton(R(x+680,y+17,196,43),"Start city")){
                     GUI.FocusControl(null);
-                    var map=new GeneratedMap(mapDraft);
-                    Begin(false,new Snapshot{generated=map,landscape=mapDraft,tiles=map.tiles,city=placeName.Trim(),
-                        focus=Pos(map.center%N,map.center/N),distance=1070,angle=-15,tilt=55,clock=10.5f,localTime=7.92f});
-                    rate=0;
+                    LeaveCity("Start",()=>StartCoroutine(StageCity(placeName.Trim(),false,()=>{
+                        var map=new GeneratedMap(mapDraft);
+                        return new Snapshot{generated=map,landscape=mapDraft,tiles=map.tiles,city=placeName.Trim(),
+                            focus=Pos(map.center%N,map.center/N),distance=1070,angle=-15,tilt=55,clock=10.5f,localTime=7.92f};
+                    },done:()=>rate=0)));
                 }
             }else Txt(R(x+680,y+17,196,43),"Start city",14,Muted,true,1);
         }

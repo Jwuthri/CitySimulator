@@ -16,7 +16,7 @@ namespace Haven
         // Place the animated part in the very same local frame as the yard.
         // The block builder captures the transformed socket after placement.
         internal void ProcessYard(Tile t){
-            if(Bay.World!=0||t.mapped||t.build!=0)return;
+            if(t.mapped||t.build!=0)return;
             if(t.kind==Kind.Power&&t.design==5){
                 var basePoint=V(5.3f,.08f,6.36f);
                 g.Cylinder(basePoint,.67f,1.32f,Concrete,12);
@@ -43,6 +43,10 @@ namespace Haven
                     }
                 }
                 B(0,.58f,7.55f,11f,.16f,.16f,Steel);
+                if(Fine){
+                    for(int i=-5;i<=5;i++)B(i*1.1f,.93f,7.56f,.055f,1.73f,.055f,Steel);
+                    B(0,1.76f,7.56f,11.1f,.065f,.065f,C(0xffba46));
+                }
             }
         }
     }
@@ -60,7 +64,7 @@ namespace Haven
             (t.kind==Kind.Power&&t.design==5||t.kind==Kind.Water&&(t.design==0||t.design==3))&&Catalog.Supply(t)>0;
         internal void RunEquipment(float seconds){
             Emitting=Treating=0;
-            if(Bay.World!=0||equipment.Count==0)return;
+            if(equipment.Count==0)return;
             foreach(var pair in equipment){
                 int id=pair.Key;var t=map[id];var (point,offset)=pair.Value;
                 if(!Operating(t)||temporaryLot==id)continue;

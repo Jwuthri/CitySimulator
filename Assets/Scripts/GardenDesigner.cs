@@ -101,6 +101,7 @@ namespace Haven
                 if(gardenEdit<0)gardenTile.build=Catalog.Duration(gardenTile);
                 if(garden.traced)ChargeOutline(garden,gardenTile,cost);
                 else ChargeSite(gardenBox,garden.address,gardenTile,cost);
+                RetireLesson(ParkLesson);
                 Notify(gardenEdit<0?"Park commissioned":"Park layout updated");
             }
             garden=null;priorGarden=null;gardenUndo.Clear();

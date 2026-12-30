@@ -35,6 +35,7 @@ namespace Haven
             if(t.refuse>0&&Zoned(t.kind))Flag(t.refuse.ToString("N0")+" waste waiting");
             if(Catalog.FilledJobs(t)<Catalog.JobCapacity(t))Flag("Vacancies");
             if(t.distress>0)Flag("Decline risk");
+            if(t.condition.Active)Flag(StageLabel(t));
             return a==null?"":a+(b==null?"":"   ·   "+b);
         }
 

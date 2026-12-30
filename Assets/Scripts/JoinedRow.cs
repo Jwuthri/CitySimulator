@@ -53,7 +53,7 @@ namespace Haven {
                 return new Vector3(v.x,0,v.y);
             }
             int side=Vector3.Dot(Vector3.Cross(Vector3.up,Travel(0)),first.outward)<0?-1:1;
-            for(int i=0;i<rowRoads.Count&&frontParcels.Count<8;){
+            for(int i=0;i<rowRoads.Count&&frontParcels.Count<FollowLimit;){
                 int a=rowRoads[i],end=i;var road=tiles[a];
                 while(end+1<rowRoads.Count){
                     var b=tiles[rowRoads[end+1]];
@@ -75,7 +75,7 @@ namespace Haven {
                     var back=new Vector2Int(along.y,-along.x)*side;
                     int start=i==0&&frontPress.HasValue?Clamp(Dot(Mark(frontPress.Value)-Coord(a)*Size,along),-8,8):-8;
                     int stop=(end-i)*Size+(!fork&&last==goalRoad&&frontCursor.HasValue?Clamp(Dot(Mark(frontCursor.Value)-Coord(last)*Size,along),-8,8):8);
-                    Strip(plan,Coord(a),along,back,start,stop,8,96);
+                    Strip(plan,Coord(a),along,back,start,stop,FollowLimit,96);
                 }
                 i=end+1;
             }

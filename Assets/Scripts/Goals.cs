@@ -45,7 +45,7 @@ namespace Haven
             for(int i=0;i<Awards.Length;i++){
                 if((wallet.Awards&(1<<i))!=0||!Achieved(i))continue;
                 wallet.Awards|=1<<i;
-                int granted=wallet.ApplyCash(Awards[i]);
+                int granted=wallet.ApplyCash(Awards[i]);wallet.civicReceipts+=granted;
                 Notify(AwardNames[i]+"    +$"+granted.ToString("N0")+" grant   /   G");
                 return;
             }
@@ -66,7 +66,7 @@ namespace Haven
         int reportTab,scoreIndex,newsRevision=-1,story=-1,newsPage;
         float celebrationEnd;
         Vector3 celebrationSite;
-        static readonly string[] ReportTabs={"Milestones","Headlines","Scores","Census"};
+        static readonly string[] ReportTabs={"Milestones","Headlines","Scores","Census","Year","Gazette"};
         static readonly string[] ScoreNames={"Education","Cost of living","Quality of life","Business conditions","Environment","Infrastructure","Productivity"};
         static readonly int[] ScoreIcons={8,2,9,3,5,1,28};
         static readonly string[] Headlines={
@@ -97,10 +97,15 @@ namespace Haven
         bool CityReport(float x,float y){
             Card(R(x,y,716,610));
             Icon(52,x+34,y+32,25,Gold);
-            Txt(R(x+58,y+12,reportTab==1?247:435,38),reportTab==1?city:city+"   /   City report",20,White,true);
+            Txt(R(x+58,y+12,reportTab==1?247:316,38),reportTab==1?city:city+"   /   City report",20,White,true);
+            if(Button(R(x+382,y+14,118,34),"Charter",reportTab==6))OpenCharter();
             for(int i=0;i<5;i++)Icon(52,x+521+i*27,y+31,22,i<wallet.Stars?Gold:Muted);
             if(Sym(R(x+661,y+13,37,36),24,"Close")){Close();return true;}
-            for(int i=0;i<4;i++)if(LotTab(R(x+22+169*i,y+64,163,36),ReportTabs[i],reportTab==i))reportTab=i;
+            for(int i=0;i<ReportTabs.Length;i++)
+                if(LotTab(R(x+22+112*i,y+64,108,36),ReportTabs[i],reportTab==i)){reportTab=i;reviewBack=0;}
+            if(reportTab==6){CharterSheet(x+24,y+113);return true;}
+            if(reportTab==5){GazetteSheet(x+24,y+113);return true;}
+            if(reportTab==4){AnnualSheet(x+24,y+121);return true;}
             Fill(R(x+351,y+121,1,462),Line);
             x+=24;y+=124;
             if(reportTab==1){News(x,y);return true;}
