@@ -92,7 +92,7 @@ namespace Haven
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
             data.streetReadings=CaptureStreet();
-            data.streetWorksVersion=1;data.stopHours=passengers.SaveHours();data.stopArchive=passengers.CompletedStops();data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mutedAlerts=(int[])quietUntil.Clone();
+            data.streetWorksVersion=1;data.stopHours=passengers.SaveHours();data.stopArchive=passengers.CompletedStops();data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mayor=mayorMemory.Copy();data.mutedAlerts=(int[])quietUntil.Clone();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
                 data.version=9;data.parcels=book.Capture();
