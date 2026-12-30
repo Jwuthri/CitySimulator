@@ -16,7 +16,9 @@ namespace Haven
 
         public static void Run(){
             Economy();
-            Debug.Log("Zone growth checks passed. Neighborhood totals add up, reach follows the streets, and reloads and repeated runs agree.");
+            Demand();
+            Debug.Log("Zone growth checks passed. Neighborhood totals add up, reach follows the streets, demand is split without changing its total, "+
+                "builders prefer the busy neighborhood, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
         }
 
         static int At(int x,int side=-1)=>(Road+side)*n+x;
@@ -54,6 +56,57 @@ namespace Haven
             using var cut=new CitySim(Town(64),n);
             int before=quiet.ReachJobs;quiet=Around(cut,At(112));
             Check(quiet.ReachJobs<before&&quiet.ReachJobs<=quiet.Posts+Around(cut,At(100,1)).Posts&&Around(cut,At(16)).ReachJobs>0,"A cut street still reaches work "+quiet.ReachJobs+" "+before);
+        }
+
+        // The same plots for sale beside the shops and at the far end of the
+        // street. Work is at the high addresses, so map order favors the far end.
+        static void Demand(){
+            var map=Town();
+            for(int k=0;k<14;k++)foreach(int x in new[]{33+k,97+k})
+                if(map[At(x)].kind==Kind.Empty)map[At(x)]=new Tile{kind=Kind.Homes};
+            for(int row=0;row<n;row++)Array.Reverse(map,row*n,n);
+            using var sim=new CitySim(map,n);
+            for(int day=0;day<20;day++)sim.Step();
+            sim.Refresh();
+            int near=sim.ShareAt(At(94),sim.Tiles[At(94)].group).Homes.y,far=sim.ShareAt(At(30),sim.Tiles[At(30)].group).Homes.y;
+            Check(near>far,"Homes near work are wanted more "+near+" "+far);
+            Adds(sim);Agrees(sim);
+            using var loaded=new CitySim((Tile[])sim.Tiles.Clone(),n,JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState())));
+            for(int day=0;day<40;day++){sim.Step();loaded.Step();}
+            Same(sim,loaded,"forty days after a reload");
+            for(int lot=0;lot<n*n;lot++){
+                var a=sim.Tiles[lot];var b=loaded.Tiles[lot];
+                Check(a.level==b.level&&a.build==b.build&&a.people==b.people&&sim.Openings(lot)==loaded.Openings(lot),"Building differs at "+lot+" after a reload");
+            }
+            int busy=0,quiet=0;
+            for(int x=81;x<95;x++)if(sim.Tiles[At(x)].level>0)busy++;
+            for(int x=17;x<31;x++)if(sim.Tiles[At(x)].level>0)quiet++;
+            Debug.Log($"Zone growth near work {busy}, far {quiet}, shares {near} {far}");
+            Check(busy>quiet,"Builders start near work first "+busy+" "+quiet);
+        }
+
+        // Every lot's own figure, summed, is the network's figure times its lots.
+        static void Adds(CitySim sim){
+            var split=new int[4];var whole=new int[4];var lots=new int[4];
+            for(int j=0;j<sim.BuildingCount;j++){
+                int id=sim.BuildingId(j);var t=sim.Tiles[id];
+                if(!Grid.Zoned(t.kind)||t.group==0)continue;
+                int k=t.kind==Kind.Homes?0:t.kind==Kind.Shops?1:t.kind==Kind.Industry?2:3;
+                split[k]+=sim.DemandAt(id,t.group,t);whole[k]+=sim.NetworkAt(t.group).Demand.For(t);lots[k]++;
+            }
+            for(int k=0;k<4;k++)Check(Math.Abs(split[k]-whole[k])<=lots[k],"Demand changed in the split, kind "+k+" "+split[k]+" of "+whole[k]+" over "+lots[k]);
+        }
+        static void Agrees(CitySim sim){
+            int waiting=0;
+            for(int j=0;j<sim.BuildingCount;j++){
+                int id=sim.BuildingId(j);var t=sim.Tiles[id];
+                if(!Grid.Zoned(t.kind)||t.level>0||t.group==0)continue;
+                waiting++;
+                var said=sim.WaitingOn(id,out int demand);
+                Check(demand==sim.DemandAt(id,t.group,t),"The inspector quotes another demand at "+id);
+                Check(sim.Replacement(id,id,t.group,t,out int room)==said&&room==sim.Openings(id),"The forecast admits lots in another order at "+id+" "+room+" "+sim.Openings(id));
+            }
+            Check(waiting>0,"No plot left to compare");
         }
 
         static void Totals(CitySim sim){

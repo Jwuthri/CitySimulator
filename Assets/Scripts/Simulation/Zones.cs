@@ -173,7 +173,7 @@ namespace Haven
         void DisposeZones(){
             if(!zoneOf.IsCreated)return;
             zoneOf.Dispose();zones.Dispose();skim.Dispose();zoneTrips.Dispose();
-            if(economies.IsCreated){economies.Dispose();homeEconomy.Dispose();}
+            if(economies.IsCreated){economies.Dispose();homeEconomy.Dispose();shares.Dispose();}
         }
     }
 }

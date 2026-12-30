@@ -16,6 +16,7 @@ namespace Haven
     {
         public int ReachJobs, ReachOpenings;   // Posts, and the unfilled ones, for people living here.
         public int ReachSeekers, ReachOrders;  // Job seekers, and spending in residents at par, for firms here.
+        public int ReachShops;                 // Shop posts that compete for those orders.
         public int Residents, Homes;           // Homes counts the residents there is room for.
         public int Posts, Openings;
         public int Strength, Spending;         // As in MarketGroup, averaged over grouped residents.
@@ -91,17 +92,18 @@ namespace Haven
                 Economies[z]=e;
             }
             for(int z=0;z<n;z++){
-                long jobs=0,open=0,seekers=0,buyers=0;
+                long jobs=0,open=0,seekers=0,buyers=0,shops=0;
                 for(int k=0;k<n;k++){
                     var other=Economies[k];
                     int go=ZoneEconomy.Reach(Skim[z*n+k]),come=ZoneEconomy.Reach(Skim[k*n+z]);
                     jobs+=(long)go*other.Posts;open+=(long)go*other.Openings;
                     seekers+=(long)come*seeking[k];
                     buyers+=(long)come*other.Residents*other.Spending;
+                    shops+=(long)come*other.Crews.x;
                 }
                 var e=Economies[z];
                 e.ReachJobs=(int)(jobs>>8);e.ReachOpenings=(int)(open>>8);
-                e.ReachSeekers=(int)(seekers>>8);e.ReachOrders=(int)(buyers/25600);
+                e.ReachSeekers=(int)(seekers>>8);e.ReachOrders=(int)(buyers/25600);e.ReachShops=(int)(shops>>8);
                 Economies[z]=e;
             }
         }
@@ -125,9 +127,11 @@ namespace Haven
             network=MidnightProbe.Lap(network,"network");
             var zoning=MidnightProbe.Lap(PlanZones(advance,network),"zones");
             zonesPlanned=true;
-            return MidnightProbe.Lap(new ZoneEconomyJob{Buildings=buildings,Counters=counts,ZoneOf=zoneOf,Map=map,
-                Zones=zones.AsDeferredJobArray(),Skim=skim.AsDeferredJobArray(),Residences=homeEconomy,
-                Markets=markets.AsDeferredJobArray(),Reports=reports,Economies=economies}.Schedule(zoning),"zoneEconomy");
+            return SplitDemand(MidnightProbe.Lap(ScheduleEconomy(zoning),"zoneEconomy"));
         }
+        JobHandle ScheduleEconomy(JobHandle after)=>
+            new ZoneEconomyJob{Buildings=buildings,Counters=counts,ZoneOf=zoneOf,Map=map,
+                Zones=zones.AsDeferredJobArray(),Skim=skim.AsDeferredJobArray(),Residences=homeEconomy,
+                Markets=markets.AsDeferredJobArray(),Reports=reports,Economies=economies}.Schedule(after);
     }
 }

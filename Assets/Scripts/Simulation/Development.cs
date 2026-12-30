@@ -17,7 +17,8 @@ namespace Haven
         [NativeDisableParallelForRestriction] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<Network> Networks;
-        [ReadOnly] public NativeArray<int> Stress;
+        [ReadOnly] public NativeArray<int> Stress, ZoneOf;
+        [ReadOnly] public NativeArray<ZoneDemand> Shares;
         [ReadOnly] public NativeArray<int> Active, ActivePrefix;
         public int Day;
         // Percent of normal building starts, from credit, vacancies and policy.
@@ -43,6 +44,8 @@ namespace Haven
                 if (t.kind == Kind.Road) t.riders = 0;
                 Site site = Sites[p.Id];
                 Network net = Networks[site.Group];
+                // The network's demand as this neighborhood sees it.
+                if(ZoneOf[p.Id]!=0)net.Demand=net.Demand.Scaled(Shares[ZoneOf[p.Id]-1]);
                 Assess(ref t, site, net, p.Id);
                 if(Advance&&t.kind==Kind.Road&&!t.mapped)t.age=math.min(300,t.age+1+math.clamp(t.traffic,0,100)/32);
                 t.jobs = 0; // The employment pass rebooks all retained workers.

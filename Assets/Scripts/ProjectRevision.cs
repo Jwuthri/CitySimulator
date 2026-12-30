@@ -8,10 +8,10 @@ namespace Haven
     {
         internal GroupMarket AddressMarket(int id)=>sites[id].Groups;
         internal void DensityInputs(int id,Tile t,out int local,out int value)=>
-            DevelopmentJob.DensityInputs(t,DevelopmentJob.GrowthActivity(t,sites[id],networks[sites[id].Group]),id,out local,out value);
+            DevelopmentJob.DensityInputs(t,DevelopmentJob.GrowthActivity(t,sites[id],LocalMarket(id)),id,out local,out value);
 
-        // Replay just this network in the same priority and address order as
-        // NetworkJob. Omit the property being replaced, even if it held a place.
+        // Replay just this network in the order the daily pass admits
+        // projects. Omit the property being replaced, even if it held a place.
         internal Permit Replacement(int old,int address,int group,Tile proposal,out int available,
             int other=-1,Tile sibling=default){
             var net=networks[group];
@@ -26,24 +26,21 @@ namespace Haven
             available=0;
             proposal.connected=group!=0;
             proposal.power=net.PowerCoverage==100;proposal.water=net.WaterCoverage==100;
-            int demand=net.Demand.For(proposal);
+            var share=ShareAt(address,group);
+            int demand=net.DemandFor(proposal,share);
             if(group!=0 && net.CanReserve(demand)){
                 net.ResetOpenings();
-                for(int pass=0;pass<3;pass++){
-                    bool inserted=other<0||!net.CanReserve(net.Demand.For(sibling));
-                    for(int j=0;j<BuildingCount;j++){
-                        int id=BuildingId(j);
-                        if(pass==2 && !inserted && other<address && other<=id){
-                            net.openings.Reserve(sibling,other,false);inserted=true;
-                        }
-                        if(pass==(proposal.age>0?1:2)&&id>=address)break;
-                        ref var t=ref Tiles[id];
-                        if(id==old || t.group!=group || !Grid.Zoned(t.kind) || t.build==0&&t.level>0)continue;
-                        if((t.build>0?0:t.age>0?1:2)!=pass)continue;
-                        if(pass==0||net.CanReserve(net.Demand.For(t)))net.openings.Reserve(t,id,pass==0);
-                    }
-                    if(pass==2&&!inserted&&other<address)net.openings.Reserve(sibling,other,false);
-                    if(pass==(proposal.age>0?1:2))break;
+                var queue=Applicants(g=>g==group,old);
+                if(other>=0){
+                    sibling.build=sibling.age=0;
+                    ulong place=ZoneDemand.Rank(sibling,other,ShareAt(other,group));
+                    queue.Insert(~queue.BinarySearch(place),place);
+                }
+                ulong turn=ZoneDemand.Rank(proposal,address,share);
+                foreach(ulong key in queue){
+                    if(key>=turn)break;
+                    int id=(int)(uint)key;
+                    net.Admit(key,id==other?sibling:Tiles[id],ShareAt(id,group),out _);
                 }
                 available=net.openings.Reserve(proposal,address,false);
             }

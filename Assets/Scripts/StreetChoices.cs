@@ -53,7 +53,7 @@ namespace Haven {
             int available=draft?ApplicantRoom(group,id):AvailableApplicants(group);
             var ink=draft?TypeInk:White;var accent=draft?AccentInk:Mint;
             Txt(R(x,y,302,23),(draft&&IncludesWorks?"After works":"Local")+" · "+available+" applicants · estimate",14,accent,true);
-            Txt(R(x,y+24,302,22),"City demand   /   local fit   /   opening size",13,ink);
+            Txt(R(x,y+24,302,22),"Local demand   /   local fit   /   opening size",13,ink);
             var prior=new Dictionary<int,ZoneDemand>();
             if(draft&&!IncludesWorks){
                 var order=new List<int>();
@@ -64,7 +64,7 @@ namespace Haven {
             for(int k=0;k<streetUses.Length;k++){
                 var use=streetUses[k];var t=Alternative(old,use,p);int fits;
                 var market=selectedMarket;
-                var permit=draft&&IncludesWorks&&group>0?PlannedPermit(ref market,t,id,out fits):draft?sim.SurveyPermit(t,Footprint.At(id,t),out _,out _,out fits,new Dictionary<int,ZoneDemand>(prior)):
+                var permit=draft&&IncludesWorks&&group>0?PlannedPermit(ref market,sim.ShareAt(id,group),t,id,out fits):draft?sim.SurveyPermit(t,Footprint.At(id,t),out _,out _,out fits,new Dictionary<int,ZoneDemand>(prior)):
                     sim.Replacement(id,id,group,t,out fits);
                 string issue=draft&&FixedTitle(rowIndex)?"Pinned or painted":UseIssue(id,t,p);
                 int need=CitySim.OpeningSize(t);
@@ -75,7 +75,7 @@ namespace Haven {
                 var box=R(x,top,92,39);
                 string label=Names[(int)use];
                 bool select=draft?PlannerButton(box,label):Button(box,label);
-                int demand=draft&&IncludesWorks&&group>0?market.Demand.For(t):sim.Stats.Demand.For(t);
+                int demand=draft&&IncludesWorks&&group>0?market.DemandFor(t,sim.ShareAt(id,group)):sim.DemandAt(id,group,t);
                 Txt(R(x+101,top,198,22),$"{demand}%   /   {fits}   /   {need}",14,ink,true);
                 string reason=issue??(permit switch{
                     Permit.Both=>"No utilities",Permit.Power=>"No power",Permit.Water=>"No water",

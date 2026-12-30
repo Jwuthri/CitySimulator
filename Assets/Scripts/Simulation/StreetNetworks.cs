@@ -65,7 +65,6 @@ namespace Haven
         {
             UpdateNetworks();
             PriceGroups();
-            AllocateOpenings();
         }
 
         void UpdateNetworks(){

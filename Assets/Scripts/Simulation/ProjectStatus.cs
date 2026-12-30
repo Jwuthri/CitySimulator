@@ -28,7 +28,7 @@ namespace Haven
         public Growth NextLevel(int id,out int demand)=>NextConstraint(id,out demand,Growth.Eligible);
         internal Growth NextConstraint(int id,out int demand,Growth after){
             Tile t=Tiles[id];Network n=networks[t.group];
-            demand=n.Demand.For(t);
+            demand=DemandAt(id,t.group,t);
             return GrowthCheck(t,t.level,t.age,t.connected&&t.power&&t.water,
                 n.Generation>n.PowerLoad&&n.Supply>n.WaterLoad,demand,after);
         }
@@ -50,7 +50,7 @@ namespace Haven
         {
             Tile t = Tiles[id];
             Network district = networks[t.group];
-            demand = district.Demand.For(t);
+            demand = DemandAt(id,t.group,t);
             return CheckPermit(t, t.age, district, demand, Openings(id));
         }
 

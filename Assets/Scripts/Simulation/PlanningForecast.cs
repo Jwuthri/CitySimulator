@@ -55,7 +55,7 @@ namespace Haven
             plan.connected=access.Group!=0;
             plan.power=district.PowerCoverage==100;
             plan.water=district.WaterCoverage==100;
-            demand=plan.connected?district.Demand.For(plan):0;
+            demand=plan.connected?DemandAt(box.Address,access.Group,plan):0;
             openings=0;
             if(plan.connected && district.CanReserve(demand)){
                 var pool=district.openings;
