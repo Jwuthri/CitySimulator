@@ -37,7 +37,7 @@ namespace Haven
                 case Intervention.Repair:
                     if(state.repaired&&state.closed==0&&!state.Warning&&t.distress==0)q.error="Already in good repair";
                     after.condition.repaired=true;after.condition.closed=after.condition.damage=after.condition.unsafeSpace=0;
-                    q.cost=Max(150,basis/3)+state.damage*(3+Min(20,t.Area));q.days=14+state.damage/4;break;
+                    q.cost=Max(150,basis/3)+state.damage*(3+Min(20,t.Area));q.days=Viability.RepairDays(state.damage);break;
                 case Intervention.Reopen:
                     if(state.closed==0)q.error="No closed space";
                     after.condition.closed/=2;
@@ -103,7 +103,7 @@ namespace Haven
             Fill(R(x-3,y+194,308,60),Recess,7);
             bool wait=chosenWork==Intervention.Wait;
             string message=q.error??(wait?StageLabel(t):q.days>0?q.days+" days   ·   Open during work":"Immediate change of use");
-            string hint=!wait&&wallet.RenewalDiscount>0&&q.error==null?$"Charter saving   ·   {wallet.RenewalDiscount}% included":wait&&v.damage>0?"Full repair required to reopen":wait?(v.closed>0?$"Recovery   {v.goodDays} / 30 healthy days":$"Low value {v.valueDays}d   ·   Low demand {v.demandDays}d"):
+            string hint=!wait&&wallet.RenewalDiscount>0&&q.error==null?$"Charter saving   ·   {wallet.RenewalDiscount}% included":wait&&v.damage>0?(t.kind==Kind.Homes?"The owner repairs it if the rent pays for it":"The owner repairs it if the lost sales pay for it"):wait?(v.closed>0?$"Recovery   {v.goodDays} / 30 healthy days":$"Low value {v.valueDays}d   ·   Low demand {v.demandDays}d"):
                 q.error!=null?"No work ordered":q.days>0?"Scaffolds   ·   90 days of relief":"New business hires independently";
             Txt(R(x+6,y+198,296,25),message,13,q.error==null?Mint:Gold,true);
             Txt(R(x+6,y+224,296,23),hint,12,Pearl);

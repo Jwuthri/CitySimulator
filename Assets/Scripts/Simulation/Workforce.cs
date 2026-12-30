@@ -16,6 +16,9 @@ namespace Haven
         public int PayChange, Schedule, Lessons, SearchDay, CompanyRaise;
 
         public bool PlayerContract;
+        // Pay level this adult has reached, 1 to 3. Newcomers take the level of
+        // their first home; from then on it only rises with a promotion.
+        public byte Level;
         public int LayoffDay,FormerJob;
         // Day of the last search that found no post worth the trip, plus one.
         // Negative when nothing was open and others changed jobs afterwards.
@@ -43,6 +46,7 @@ namespace Haven
         {
             if(worker.Age>=6&&worker.Age<18&&worker.School>=0&&worker.ClinicLot<0)
                 SchoolDays=math.min(4320,SchoolDays+1);
+            else if(Level==0&&worker.Age>=18)Level=(byte)worker.IncomeTier;
             bool hired=worker.HasJob;
             Days=((Days<<1)|(hired?1:0))&0x1fffffff;
             Missed=((Missed<<1)|(worker.Absent?1:0))&0x1fffffff;
@@ -79,7 +83,8 @@ namespace Haven
         public int Grade => Career.Practice>=180?2:Qualified?1:0;
         public string GradeName => Grade==2?"Senior":Grade==1?"Trained":"Trainee";
         public int Fatigue => math.clamp(Career.Strain+Commute/2+(100-Health)/2+(Night?15:0),0,100);
-        public int BasePay => IncomeTier==1?2650:IncomeTier==3?7650:4480;
+        public int BasePay => PayOf(IncomeTier);
+        internal static int PayOf(int level)=>level==1?2650:level==3?7650:4480;
         public int TrainingLoss => Grade==2?0:Grade==1?5:15;
         public int PayLoss => PayLossFor(Salary);
         internal int PayLossFor(int salary) => math.clamp((BasePay-salary)*50/BasePay,0,10);

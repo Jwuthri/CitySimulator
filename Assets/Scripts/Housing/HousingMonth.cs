@@ -24,6 +24,10 @@ namespace Haven
         // the works, in percent, that the builder pays to the city.
         public int social,levy;
         public int filed,price;
+        // Floors added to a finished building, or a building for work. The owner
+        // borrows for them, and firms rent the posts.
+        public bool addition;
+        public int posts;
         // Construction starts once the city approves the plans.
         internal bool Planning(int day)=>!finished&&day<start;
     }
@@ -56,7 +60,8 @@ namespace Haven
         internal bool Closed(long flat)=>closedFlats.Contains(flat);
         // Nobody moves into a flat that is shut.
         void Shut(long flat){closedFlats.Add(flat);promised.Add(flat);}
-        void Reopen(long flat){if(closedFlats.Remove(flat))promised.Remove(flat);}
+        // A reopened flat may still be under contract.
+        void Reopen(long flat){if(closedFlats.Remove(flat)){promised.Remove(flat);Market.Unindex();}}
         internal void Hold(){foreach(long flat in closedFlats)promised.Add(flat);}
 
         // Public homes go to those who cannot pay for the market, at a
@@ -310,7 +315,8 @@ namespace Haven
         void Projects(int day){
             bool seen=false;
             foreach(var (address,days) in Market.Sites()){
-                if(buildings.ContainsKey(address)||Pending(address))continue;
+                if(address>=0&&buildings.ContainsKey(address)||Pending(address))continue;
+                buildings.Remove(address); // New homes on a cleared lot.
                 int developer=0;long best=long.MinValue;
                 for(int k=0;k<DeveloperCount;k++){
                     int id=Developers-k;
@@ -318,8 +324,8 @@ namespace Haven
                     if(score>best){best=score;developer=id;}
                 }
                 int units=Max(1,Market.Units(address)),price=Max(60000,Market.QuoteAt(address).Price);
-                int cost=(int)Min(1500000000L,(long)units*price*62/100);
-                int land=(int)Min(400000000L,(long)units*price*14/100);
+                int cost=(int)Min(1500000000L,(long)units*price*Haven.Builders.WorksShare/100);
+                int land=(int)Min(400000000L,(long)units*price*Haven.Builders.LandShare/100);
                 int wait=Market.Permit(address,days,units);
                 var filed=new HousingProject{address=address,developer=developer,units=units,cost=cost,land=land,price=price,
                     filed=day,start=day+wait,done=day+wait+days,plan=wait>0?PlanState.Waiting:PlanState.Settled};
@@ -360,16 +366,37 @@ namespace Haven
                 }
                 projects[i]=p;
             }
-            if(seen)projects.Sort((a,b)=>a.address.CompareTo(b.address));
+            if(seen)projects.Sort((a,b)=>a.address!=b.address?a.address.CompareTo(b.address):a.filed.CompareTo(b.filed));
         }
-        // The builder buys the plot from the company that held it and draws the
-        // loan once the plans pass.
-        void Fund(ref HousingProject p){
+        void Borrow(ref HousingProject p){
             int debt=(int)((p.cost+(long)p.land)*65/100),bank=0;
             for(int b=1;b<Banks;b++)if(Room(b)>Room(bank))bank=b;
             if(Room(bank)<debt)debt=(int)Max(0,Room(bank));
             p.loan=Loan.Pack(bank,Min(1500,FixedRate+150),2,true);p.debt=debt;
             if(debt>0){Lend(p.loan,debt);Org(p.developer).cash+=debt;}
+        }
+        internal long Lendable{get{long sum=0;for(int b=0;b<Banks;b++)sum+=Max(0,Room(b));return sum;}}
+        // Owners pay the builders for the floors that work started on today. New
+        // flats go to whoever holds the building's unsold ones, and firms rent
+        // their space from the company that owns the land.
+        void Commission(int day){
+            foreach(var w in sim.Commissions){
+                long address=-1L-w.Lot;
+                int owner=w.Homes>0?Default(Flat.Key(address,Min(w.First,Flat.Room-1))):HousingMarket.Freeholder(address);
+                var p=new HousingProject{address=address,developer=owner,units=w.Homes,posts=w.Posts,addition=true,
+                    cost=(int)Min(1500000000L,w.Cost),filed=day,start=day,done=day,finished=true};
+                p.paid=p.cost;
+                Borrow(ref p);
+                int builder=BuilderFor(address*Flat.Room);
+                Pay(owner,builder,p.cost);Org(owner).spent+=p.cost;Org(builder).proceeds+=p.cost;
+                projects.Add(p);
+            }
+            if(sim.Commissions.Length>0)sim.Commissioned();
+        }
+        // The builder buys the plot from the company that held it and draws the
+        // loan once the plans pass.
+        void Fund(ref HousingProject p){
+            Borrow(ref p);
             Pay(p.developer,HousingMarket.Freeholder(p.address),p.land);
             // The city charges one percent of the works for a permit, plus what
             // this one asks. Refused plans pay nothing, so refusing earns nothing.
@@ -391,8 +418,7 @@ namespace Haven
         // ponytail: assumes the homes sell at today's price within half a year.
         internal int Margin(HousingProject p,int social,int levy){
             p.social=social;
-            long spend=p.cost+(long)p.land+(long)p.cost*(1+levy-Min(10,Policy.developerAid))/100;
-            spend+=spend*65/100*(FixedRate+150)/20000;
+            long spend=Haven.Builders.Spend(p.cost,p.land,levy,Policy.developerAid,FixedRate);
             return (int)(((long)(p.units-Social(p))*p.price-spend)*100/Max(1,spend));
         }
         // Builders differ, and all of them take less in a rising market.
@@ -455,7 +481,7 @@ namespace Haven
                 State.HousingPresold++;at++;
             }
         }
-        int Builder(long address){foreach(var p in projects)if(p.address==address)return p.developer;return Developers;}
+        int Builder(long address){foreach(var p in projects)if(p.address==address&&!p.addition&&!(p.finished&&address<0))return p.developer;return Developers;}
         // Reserved flats change hands when the building opens. A buyer who can
         // no longer pay loses the deposit. A cancelled flat refunds it.
         void Settle(HousingProject p,int units,int day){
@@ -476,12 +502,18 @@ namespace Haven
                     0,0,s.price-(int)((long)s.price*97/100),day,DeedKind.Presale,false);
             }
         }
-        bool Pending(long address){foreach(var p in projects)if(p.address==address)return true;return false;}
+        bool Pending(long address){foreach(var p in projects)if(p.address==address&&!p.addition&&!(p.finished&&address<0))return true;return false;}
         // Interest, repayments and insolvency.
         void Develop(int day){
             for(int i=projects.Count-1;i>=0;i--){
                 var p=projects[i];
                 ref var org=ref Org(p.developer);
+                if(p.posts>0){
+                    // Firms have paid this rent in their overhead already.
+                    var firm=sim.Report((int)(-1-p.address));
+                    int rent=Catalog.Business(firm.Kind)&&!firm.Bankrupt?p.posts*Operations.Overhead*30:0;
+                    org.cash+=rent;org.rents+=rent;external+=rent;
+                }
                 if(p.debt>0){
                     ref var bank=ref banks[BankOf(p.loan)];
                     int interest=Loan.Interest(p.debt,p.loan);
@@ -505,10 +537,14 @@ namespace Haven
                     if(p.developer!=id)continue;
                     lender=BankOf(p.loan);
                     if(!p.finished){
-                        // Work stops until another developer takes on the site
-                        // together with its loan.
-                        p.developer=Developers-(k+1)%DeveloperCount;p.done+=45;p.failed=true;
-                        Market.Delay(p.address,45);projects[i]=p;continue;
+                        // Work stops until the developer with the most money
+                        // takes on the site together with its loan.
+                        int heir=Developers-(k+1)%DeveloperCount;
+                        for(int o=0;o<DeveloperCount;o++)if(o!=k&&Org(Developers-o).cash>Org(heir).cash)heir=Developers-o;
+                        p.developer=heir;p.failed=true;
+                        // Homes completed today have people in them already.
+                        if(Market.Building(p.address,out _)){p.done+=45;Market.Delay(p.address,45);}
+                        projects[i]=p;continue;
                     }
                     var unsold=new List<long>();
                     Occupancy(p.address,out int units);
@@ -521,11 +557,17 @@ namespace Haven
                     else{bank.loans-=p.debt;bank.reo+=p.debt;}
                     for(int n=0;n<unsold.Count;n++)
                         SetTitle(unsold[n],new Title{owner=Lenders-lender,basis=Part(p.debt,unsold.Count,n),since=day});
-                    buildings[p.address]=(Lenders-lender,buildings[p.address].built);
+                    if(buildings.TryGetValue(p.address,out var home))buildings[p.address]=(Lenders-lender,home.built);
                     projects.RemoveAt(i);
                 }
                 banks[lender].losses-=org.cash;banks[lender].cash+=org.cash;
                 org.cash=3000000;external+=3000000;
+            }
+            // Builders need credit, so a town cannot live without a bank. One
+            // that lost all its capital gets new owners, like a developer.
+            for(int b=0;b<Banks;b++)if(Capital(b)<0){
+                long fresh=3000000-Capital(b);
+                banks[b].cash+=fresh;external+=fresh;
             }
             // The housing office buys homes with the budget the city votes it.
             if(Policy.publicHomes>0){

@@ -6,7 +6,7 @@ namespace Haven
     public sealed partial class CitySim {
         internal DevelopmentJob.MoodParts MoodAt(int home,out int baseScore){
             var t=Tiles[home];var site=sites[home];baseScore=site.BaseMood;
-            DevelopmentJob.LocationValue(t,site,out int park,out int health,out int school,out _,out _);
+            DevelopmentJob.LocationValue(t,site,out int park,out int health,out int school,0,out _);
             return DevelopmentJob.Contributions(t,site,networks[site.Group],State.Rates.For(t),park,health,school);
         }
     }

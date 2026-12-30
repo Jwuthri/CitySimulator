@@ -184,6 +184,7 @@ namespace Haven
                     }
                 }
                 Refresh();
+                ReviewZones();
                 if (state == null) State.MonthStartPopulation = Stats.Population;
             }
             catch
@@ -409,7 +410,7 @@ namespace Haven
                 for(int j=0;j<counts[4];j++){
                     int lot=buildings[j];
                     ref var t=ref Tiles[lot];
-                    if(t.kind==Kind.Empty||t.kind==Kind.Road||t.lotParent!=0)reports.Remove(lot);
+                    if(t.kind==Kind.Empty||t.kind==Kind.Road||t.lotParent!=0)Clear(lot,day);
                 }
                 // Derived once per city edit so Burst jobs and inspector quotes share the limit.
                 for(int i=0;i<Tiles.Length;i++)if(Catalog.StaffLimited(Tiles[i]))
@@ -491,12 +492,16 @@ namespace Haven
                     map[id]=t;
                 }
             }
+            network=PlanGrowth(network,advance,background);
+            land.Clear();
             var growth = new DevelopmentJob
             {
                 Parcels = world.EntityManager.GetComponentTypeHandle<Parcel>(false),
-                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates, Appetite = State.compact.Housing(State.HousingAppetite,day), Infill = State.charter.Running,
-                Stress = stress, Active = active, ActivePrefix = prefix
+                ZoneOf = zoneOf, Shares = shares.AsDeferredJobArray(), Economies = economies.AsDeferredJobArray(),
+                Map = map, Sites = sites, Networks = networks, Day = day, Advance = advance, Moved = moved, Rates = State.Rates,
+                Stress = stress, Active = active, ActivePrefix = prefix, Counters = counts, Land = land.AsParallelWriter()
             }.ScheduleParallel(parcels, network);
+            if(advance)growth=Upgrade(day,growth);
             return new CensusJob
             {
                 Map = map, Networks = networks, Results = stats, Rates = State.Rates, Markets=markets,
@@ -525,6 +530,7 @@ namespace Haven
                     int i = active[k];
                     Tiles[i] = map[i];
                 }
+                foreach(int i in land)Tiles[i]=map[i];
             }
             else if(publishedTiles!=map.Length)map.CopyTo(Tiles);
             if(advance)PreviousDemand=operating.Demand;

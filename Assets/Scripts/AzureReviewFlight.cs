@@ -50,11 +50,11 @@ namespace Haven
             var choice=offers[0];int lot=choice.box.Address;
             var testPlan=finderPlan;testPlan.connected=true;testPlan.power=testPlan.water=true;
             var district=new Haven.Network{Generation=100,Supply=0};
-            var dry=CitySim.CheckPermit(testPlan,0,district,90,100);
+            var dry=CitySim.CheckPermit(testPlan,0,district,90,100,Permit.Ready);
             testPlan.connected=false;
-            Check(dry==Permit.Water&&CitySim.CheckPermit(testPlan,0,district,90,100)==Permit.Road,"same demand separates road from water");
+            Check(dry==Permit.Water&&CitySim.CheckPermit(testPlan,0,district,90,100,Permit.Ready)==Permit.Road,"same demand separates road from water");
             district.Supply=100;testPlan.connected=true;
-            Check(CitySim.CheckPermit(testPlan,0,district,90,100)==Permit.Review,"restored supply clears constraint");
+            Check(CitySim.CheckPermit(testPlan,0,district,90,100,Permit.Ready)==Permit.Review,"restored supply clears constraint");
             StageOffer(choice);yield return shot("Quote");
             Check(reviewingRow&&RowId(0)==lot&&reviewCapacity==choice.capacity&&rowError==null,"single-title quote "+rowError);
             PickTool(0);Check(wallet.Money==cash&&tiles[lot].kind==Kind.Empty,"cancel leaves site and cash intact");

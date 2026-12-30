@@ -17,16 +17,20 @@ namespace Haven
             internal readonly Dictionary<long,int> beds;
             internal int[] interest;
             internal int settlementDay;
+            // Homes let this week: which move, the asking rent and the most the tenant gives.
+            internal readonly Dictionary<long,(int choice,int asking,int most)> leases;
+            // The let home that the last search would have picked, and its offer.
+            internal long wanted;internal int bid;
             internal readonly HashSet<int> trips=new();
             internal readonly Dictionary<(int,int),int> seats=new();
-            internal MoveRound(){used=new();beds=new();}
+            internal MoveRound(){used=new();beds=new();leases=new();}
             // A search made ahead of its turn. It reads today's promises and
             // keeps the homes it compared. Promises only grow, so its result
             // holds for as long as all of those are still free.
             internal readonly List<(Listing home,int size,int units)> seen;
-            internal readonly List<int> viewed;
+            internal readonly List<(int zone,int means)> viewed;
             internal MoveRound(MoveRound today){
-                used=today.used;beds=today.beds;settlementDay=today.settlementDay;seen=new();viewed=new();
+                used=today.used;beds=today.beds;leases=today.leases;settlementDay=today.settlementDay;seen=new();viewed=new();
             }
         }
         struct EarlySearch{internal bool ok;internal MoveChoice offer;internal MoveRound view;}
@@ -176,6 +180,9 @@ namespace Haven
             return true;
         }
 
+        // Rent above 30% of income, or a bill already missed.
+        static bool Strained(in Household h)=>!h.Owner&&!h.Homeless&&(h.Insecure||h.Arrears>0||h.Burden>30);
+
         bool CanHost(int partner,long from,MoveRound round,out long target,out Household host){
             host=default;target=Residence(partner);
             if(target==0||!Serviced(target,out int capacity,out int width))return false;
@@ -188,6 +195,7 @@ namespace Haven
         protected bool FindHome(int id,bool together,bool central,bool whole,bool buy,MoveRound round,
             out MoveChoice result,out string reason,bool voluntary,List<DistrictHomes> resale=null,int salePrice=0,bool manual=false){
             result=default;reason="This resident is unavailable.";
+            if(round!=null)round.wanted=0;
             if(!Person(id,out var c,out var h))return false;
             if(c.Age<18){reason="Residents can move independently at 18.";return false;}
             long from=Residence(id);
@@ -270,7 +278,11 @@ namespace Haven
             int affordable=budget.NetIncome-budget.Essentials-budget.Transport;
             // Aid only pays the part above 30% of income, capped at $450.
             if(sim.State.HousingAid&&budget.NetIncome<5000&&affordable>=budget.NetIncome*3/10)affordable+=450;
-            int best=int.MaxValue,compared=0,neighbourhoods=0;
+            // A tenant already short of money still gains from a cheaper lease,
+            // so the landlord looks at the rent alone, as at a renewal.
+            bool relief=voluntary&&whole&&!buy&&Strained(h);
+            if(relief)affordable=Max(affordable,budget.NetIncome*45/100+(sim.State.HousingAid&&budget.NetIncome<5000?450:0));
+            int best=int.MaxValue,lost=int.MaxValue,compared=0,neighbourhoods=0;
             Span<int> trips=size<=16?stackalloc int[size]:new int[size];
             for(int k=0;k<visits;k++){
                 DistrictHomes area;
@@ -300,7 +312,8 @@ namespace Haven
                         var v=area.homes[(int)((offset+j*7919L)%area.homes.Count)];
                         int units=(size+v.width-1)/v.width;
                         if(v.key==from&&v.unit==h.Unit-1)continue;
-                        if(!Vacant(round,v,size,units))continue;
+                        bool let=!Vacant(round,v,size,units);
+                        if(let&&(buy||round==null||!round.leases.ContainsKey(v.Key)||v.run<units))continue;
                         if(resale==null&&v.owner==HousingBook.Authority&&(buy||!HousingBook.Eligible(h,budget,v.Rent(units,int.MaxValue/2))))continue;
                         if(buy&&resale==null&&v.Price(units)*9L/10>most)continue;
                         var next=budget;
@@ -320,7 +333,8 @@ namespace Haven
                                !CitySim.ApplyTerms(ref next,HousingChoice.Purchase,default,default,false,out _))continue;
                         }else{
                             int aid=sim.State.HousingAid&&next.NetIncome<5000?Clamp(next.Rent-next.NetIncome*3/10,0,450):0;
-                            if(next.NetIncome+aid<next.Essentials+next.Transport+next.Rent)continue;
+                            if(next.NetIncome+aid<next.Essentials+next.Transport+next.Rent&&
+                               (!relief||(next.Rent-aid)*100L>next.NetIncome*45L))continue;
                             next.AgreedRent=next.Rent;next.MonthsLeft=12;
                             // One month up front, as far as savings allow. A
                             // person leaving a shared home finds a guarantor.
@@ -333,9 +347,14 @@ namespace Haven
                         if(voluntary&&!h.Homeless&&(!buy||h.Owner)&&monthly>h.Housing*9/10)continue;
                         int score=HomeScore(v.key,party,whole?size-adults:0,monthly+Flat.Energy(v.Key,next.Renewed,Today)*units,next,id,out int minutes,out bool school)-
                             (resale==null?3*v.quality:0);
+                        if(let){
+                            if(score<lost){lost=score;round.wanted=v.Key;round.bid=Means(budget);}
+                            continue;
+                        }
                         if(seen++==0){
-                            if(round?.interest!=null)round.interest[MarketZone(v.key)]++;
-                            round?.viewed?.Add(MarketZone(v.key));
+                            int means=Means(budget.NetIncome,Flat.Worth(v.rent*units,v.quality));
+                            if(round?.interest!=null)round.interest[MarketZone(v.key)]+=means;
+                            round?.viewed?.Add((MarketZone(v.key),means));
                         }
                         round?.seen?.Add((v,size,units));
                         compared++;
@@ -350,6 +369,7 @@ namespace Haven
                 for(int i=0;i<planned;i++)HoldSeats(holds,party[i].trip,false);
                 if(neighbourhoods>=6)break;
             }
+            if(lost>=best&&round!=null)round.wanted=0;
             if(compared>0){
                 for(int i=0;i<size;i++){
                     party[i].trip=trips[i];

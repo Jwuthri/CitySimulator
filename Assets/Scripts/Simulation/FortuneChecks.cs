@@ -20,6 +20,8 @@ namespace Haven
 
         public static void Verify(){
             Rents(28);Rents(18);
+            Upgrade();
+            Newcomers();
             Mobility();
             Debug.Log("Fortune checks passed");
         }
@@ -79,7 +81,7 @@ namespace Haven
         static void Rents(int firms){
             using var draft=Town(firms,out var homes);
             for(int d=0;d<60;d++)draft.Step();
-            var share=new double[2,3];var rents=new double[2,2];var low=new int[2,3];string town="";
+            var share=new double[2,3];var rents=new double[2,2];var low=new int[2,3];string town="";var strained=new int[2];var relieved=new int[2];
             for(int run=0;run<2;run++){
                 var save=Copy(draft);
                 for(int i=0;i<save.Properties.Length;i++)if(West(save.Properties[i].Home)){
@@ -96,6 +98,9 @@ namespace Haven
                 var inside=Homes(sim).Where(h=>West(h.Home)).Select(h=>h.Id).ToHashSet();
                 var arrived=new List<int>();var left=new List<int>();
                 var behind=new HashSet<int>();var homeless=new HashSet<int>();
+                // Tenants in the west whose rent passed 30% of income or who missed a bill, and where they stood then.
+                var watch=tenants.Select(h=>h.Id).ToHashSet();
+                var pressed=new Dictionary<int,(int home,int rent,int size)>();var eased=new Dictionary<int,int>();
                 double Asking(bool west)=>homes.Where(l=>West(l)==west).Average(l=>sim.Homes.QuoteAt(-1L-l).Rent);
                 rents[run,0]=Asking(true);
                 for(int d=0;d<days;d++){
@@ -103,10 +108,19 @@ namespace Haven
                     foreach(var h in Homes(sim)){
                         if(h.Arrears>0)behind.Add(h.Id);
                         if(h.Homeless)homeless.Add(h.Id);
+                        if(!h.Owner&&!h.Homeless&&watch.Contains(h.Id)){
+                            if(pressed.TryGetValue(h.Id,out var then)){
+                                if(h.Home!=then.home&&h.Rent<=then.rent*9/10&&!homeless.Contains(h.Id))eased[h.Id]=h.Members;
+                            }
+                            // Follow the rent they pay now while they stay put.
+                            if(West(h.Home)&&(h.Burden>30||h.Arrears>0||h.Missed>0)||pressed.TryGetValue(h.Id,out then)&&then.home==h.Home)
+                                pressed[h.Id]=(h.Home,h.Rent,h.Members);
+                        }
                         if(West(h.Home)?inside.Add(h.Id):inside.Remove(h.Id))(West(h.Home)?arrived:left).Add(h.NetIncome);
                     }
                 }
-                rents[run,1]=Asking(true);
+                rents[run,1]=Asking(true);strained[run]=pressed.Count;relieved[run]=eased.Count;
+                Debug.Log($"{name}: {pressed.Count} tenants came under strain, {eased.Count} of them left for a rent at least a tenth lower, {eased.Values.Count(m=>m==1)} living alone");
                 Audit(draft,sim);
                 var end=Homes(sim).ToDictionary(h=>h.Id);
                 Debug.Log($"{name}: west asking {rents[run,0]:F0} to {rents[run,1]:F0}, east {Asking(false):F0}; {arrived.Count} moved in on {Mean(arrived):F0} net, {left.Count} moved out on {Mean(left):F0}; {sim.State.HousingEvictions} evictions");
@@ -126,10 +140,79 @@ namespace Haven
             }
             Debug.Log($"{town}: among the low third the rent rise added {low[0,0]-low[1,0]} behind on bills, {low[0,1]-low[1,1]} without a home, {low[0,2]-low[1,2]} moves to a cheaper rent");
             Check(rents[0,1]>rents[0,0]*1.3,"rents below the market did not catch up");
+            Check(strained[0]>strained[1],"rising rents did not put more tenants under strain");
+            Check(relieved[0]>0,"no strained tenant found a cheaper home");
             Check(share[0,0]>share[1,0]+3&&share[0,0]>share[0,2]*2,"rising rents did not weigh most on low incomes");
         }
 
-        static readonly string[] causes={"jobs","pay tier of the home","experience","company raises","age and trade"};
+        // Two equal neighborhoods without parks, schools or clinics. The west gets them.
+        static void Upgrade(){
+            using var plain=Town(28,out var homes);
+            var map=(Tile[])plain.Tiles.Clone();
+            for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Park||map[i].kind==Kind.School||map[i].kind==Kind.Clinic)map[i]=new Tile{};
+            using var draft=new CitySim(map,n,Copy(plain));
+            for(int d=0;d<60;d++)draft.Step();
+            var better=(Tile[])draft.Tiles.Clone();
+            for(int i=0;i<better.Length;i++)if(West(i)&&better[i].kind==0&&plain.Tiles[i].kind!=0)better[i]=plain.Tiles[i];
+            using var sim=new CitySim(better,n,Copy(draft));
+            double Asking(bool west)=>homes.Where(l=>West(l)==west).Average(l=>sim.Homes.QuoteAt(-1L-l).Rent);
+            var first=new[]{Asking(false),Asking(true)};
+            var home=Homes(sim).ToDictionary(h=>h.Id,h=>h.Home);
+            var poor=new HashSet<int>(Homes(sim).Where(h=>!h.Owner&&!h.Homeless).OrderBy(h=>h.NetIncome).ThenBy(h=>h.Id).Take(home.Count/3).Select(h=>h.Id));
+            var start=home.Where(h=>poor.Contains(h.Key)).ToDictionary(h=>h.Key,h=>h.Value);
+            var net=new[]{new List<int>(),new List<int>()};var gone=new[]{new HashSet<int>(),new HashSet<int>()};
+            int leases=0,raised=0;double most=0;
+            for(int d=0;d<days;d++){
+                sim.Step();
+                foreach(var h in Homes(sim)){
+                    bool moved=!home.TryGetValue(h.Id,out int was)||was!=h.Home;
+                    if(moved&&(was==0||West(was)!=West(h.Home)))net[West(h.Home)?1:0].Add(h.NetIncome);
+                    if(moved&&h.Tenure==0&&h.MonthsLeft==12&&sim.State.Day%30!=0){
+                        int asking=Flat.Worth(sim.Homes.QuoteAt(-1L-h.Home).Rent*(1+h.ExtraUnits),Flat.Quality(Flat.Key(-1L-h.Home,h.Unit-1),h.Renewed,sim.State.Day));
+                        leases++;most=Math.Max(most,h.Rent/(double)asking);
+                        if(h.Rent>asking){raised++;Check(h.Rent*100L<=h.NetIncome*45L,"an offer above what the tenant can pay");}
+                    }
+                    home[h.Id]=h.Home;
+                    if(start.TryGetValue(h.Id,out int s)&&(h.Homeless||h.Home!=s))gone[West(s)?1:0].Add(h.Id);
+                }
+            }
+            var last=new[]{Asking(false),Asking(true)};
+            int Poor(bool west)=>start.Count(h=>West(h.Value)==west);
+            Debug.Log($"Upgrade: west rent {first[1]:F0} to {last[1]:F0}, east {first[0]:F0} to {last[0]:F0}; {net[1].Count} moved west on {Mean(net[1]):F0} net, {net[0].Count} east on {Mean(net[0]):F0}; "+
+                $"of {Poor(true)} low incomes in the west {gone[1].Count} left, of {Poor(false)} in the east {gone[0].Count}; pressure {sim.State.ParisPressure.Max()} at most");
+            Debug.Log($"Upgrade: {raised} of {leases} new leases went above the asking rent, at most {most:F2} of it");
+            Check(raised>0&&most<=1.11,"contested homes did not go to a higher offer");
+            Check(last[1]/first[1]>last[0]/first[0],"the better neighborhood did not get dearer than the other");
+            Check(gone[1].Count*Poor(false)>gone[0].Count*Poor(true),"low incomes did not leave the better neighborhood more often");
+        }
+
+        // The west asks three times the rent. Every tenth resident dies of old
+        // age overnight, and a newcomer takes the place.
+        static void Newcomers(){
+            using var draft=Town(28,out var homes);
+            draft.Step();
+            var save=Copy(draft);var map=(Tile[])draft.Tiles.Clone();
+            foreach(int l in homes)if(l%n%4==0)map[l].rules.bands=1;
+            for(int i=0;i<save.Properties.Length;i++)if(West(save.Properties[i].Home)){
+                ref var p=ref save.Properties[i];p.Anchor*=3;p.Prior=p.Price=p.Anchor;p.Rent*=3;
+            }
+            for(int i=0;i<save.Citizens.Length;i+=10)save.Citizens[i].BirthDay=save.Day-100*360;
+            var known=save.Citizens.Select(c=>c.Id).ToHashSet();
+            using var sim=new CitySim(map,n,save);
+            var rent=homes.ToDictionary(l=>l,l=>sim.Property(l).Rent);
+            sim.Step();
+            var low=new int[2];var all=new int[2];int set=0;
+            for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                if(c.Age<18||known.Contains(c.Id))continue;
+                if(map[c.Home].rules.bands==1){set++;Check(c.IncomeTier==1,"a newcomer ignored the pay level set for the home");continue;}
+                int side=West(c.Home)?1:0;all[side]++;if(c.IncomeTier==1)low[side]++;
+                Check(c.IncomeTier==3||EmploymentJob.Carries(c.IncomeTier,HousingJob.UnitSize(c.Home,map[c.Home]),rent[c.Home]),"a newcomer cannot carry the rent");
+            }
+            Debug.Log($"Newcomers: {low[1]} of {all[1]} on low pay at three times the rent, {low[0]} of {all[0]} at the usual rent, {set} where the player set low pay");
+            Check(set>0&&all[1]>0&&low[1]==0&&low[0]>0,"dear homes did not draw better-paid newcomers");
+        }
+
+        static readonly string[] causes={"jobs","promotions","experience","company raises","age and trade"};
         // What moved one resident's pay, one change at a time.
         static int[] Causes(Citizen a,Citizen b){
             var by=new int[5];
@@ -148,8 +231,12 @@ namespace Haven
             using var draft=Town(14,out _);
             for(int d=0;d<30;d++)draft.Step();
             var before=Families(draft);
-            (int up,int down,string digest) Run(bool open){
+            var past=before.Values.SelectMany(f=>f.people).ToDictionary(c=>c.Id);
+            bool Graduate(Citizen c)=>c.Age>=18&&c.Age<30;
+            (int up,int down,int raised,int schooled,int unschooled,string digest) Run(bool open){
                 var map=(Tile[])draft.Tiles.Clone();var save=Copy(draft);
+                // Half of the young adults, by number, went to school for twelve years.
+                for(int i=0;i<save.Citizens.Length;i++)if(save.Citizens[i].Id%2==1&&Graduate(past[save.Citizens[i].Id]))save.Citizens[i].Career.SchoolDays=4320;
                 if(open)save.Businesses=save.Businesses.Concat(Plots().Skip(14).Take(14).Select(l=>Open(map,l))).ToArray();
                 using var sim=new CitySim(map,n,save);
                 for(int d=0;d<days;d++)sim.Step();
@@ -166,15 +253,27 @@ namespace Haven
                     why[change>0?0:1,Array.IndexOf(by,change>0?by.Max():by.Min())]++;
                 }
                 var workers=after.Values.SelectMany(f=>f.people).Where(c=>c.HasJob).ToList();
-                int schooled=workers.Count(c=>{var plain=c;plain.Career.Practice-=c.Career.SchoolCredit;return plain.Salary<c.Salary;});
+                int raised=0,lost=0;var graduates=new int[2];
+                foreach(var c in workers)if(past.TryGetValue(c.Id,out var was)&&was.HasJob){
+                    if(c.IncomeTier<was.IncomeTier)lost++;
+                    if(c.IncomeTier<=was.IncomeTier)continue;
+                    raised++;if(Graduate(was))graduates[was.Id%2]++;
+                }
+                Check(lost==0,lost+" workers lost pay level by moving home");
+                // Every raise is on some firm's payroll.
+                long wages=workers.Where(c=>c.Work>=0).Sum(c=>(long)c.Salary);
+                long payroll=workers.Where(c=>c.Work>=0).Select(c=>c.Work).Distinct().Sum(l=>(long)sim.Report(l).Payroll);
+                Check(wages==payroll,$"workers earn {wages} but firms pay {payroll}");
                 string Reasons(int k)=>string.Join(", ",causes.Select((c,i)=>why[k,i]+" "+c));
                 Debug.Log($"Mobility {sim.Stats.Jobs} jobs, {sim.Stats.seekingToday} jobless (from {draft.Stats.seekingToday}): of {same} households with the same members, {up} up ({Reasons(0)}), {down} down ({Reasons(1)}); "+
-                    $"{workers.Count(c=>c.Career.SchoolCredit>0)} of {workers.Count} workers hold school credit, {schooled} are paid more for it");
-                return(up,down,Digest(sim));
+$"{raised} of {workers.Count} workers promoted, {graduates[1]} young adults with full schooling and {graduates[0]} without");
+                return(up,down,raised,graduates[1],graduates[0],Digest(sim));
             }
             var few=Run(false);var many=Run(true);var again=Run(true);
             Check(many.digest==again.digest,"the same start gave another result");
             Check(few.up>0&&few.down>0,"nobody moved up or down");
+            Check(few.raised>0&&many.raised>0,"nobody was promoted");
+            Check(many.schooled>many.unschooled,"schooling did not help young adults up");
             Check(many.up>few.up,"more jobs in reach did not lift more households");
         }
     }

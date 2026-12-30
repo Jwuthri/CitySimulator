@@ -108,6 +108,7 @@ namespace Haven
             Check(book.MaxPrice(aided,int.MaxValue)>book.MaxPrice(unaided,int.MaxValue),"first purchase help");
             city.State.HousingRules=default;
             Check(HousingMarket.MarketSignal(100,3,40,4,0)>HousingMarket.MarketSignal(100,30,40,4,0),"extra supply cools prices");
+            Check(HousingMarket.Means(4500,1000)==5&&HousingMarket.Means(2300,1000)==2&&HousingMarket.Means(90000,1000)==10,"viewers count by what they can pay");
             UnityEngine.Debug.Log($"Housing credit checks passed. Buyer limit {before} at 4.8%, {dear} at 7.5%.");
         }
 
@@ -176,9 +177,12 @@ namespace Haven
             using var draft=new CitySim(map,Size,new CityState{Day=5,Citizens=people});
             var save=Copy(draft);
             int owner=-1,tenant=-1;
+            // The town has far more homes than households. A dear one can wait
+            // a year for its buyer, so the bank gets the cheapest.
+            int Price(int i)=>draft.Homes.QuoteAt(Flat.Address(draft.Homes.FlatOf(save.Accounts[i].Lead))).Price;
             for(int i=0;i<save.Accounts.Length;i++){
-                if(save.Accounts[i].Tenure==1&&owner<0&&save.Accounts[i].Debt>0&&
-                   draft.Book.Holdings(save.Accounts[i].Lead).Count==0)owner=i;
+                if(save.Accounts[i].Tenure==1&&save.Accounts[i].Debt>0&&
+                   draft.Book.Holdings(save.Accounts[i].Lead).Count==0&&(owner<0||Price(i)<Price(owner)))owner=i;
                 if(save.Accounts[i].Tenure==0&&tenant<0)tenant=i;
             }
             Check(owner>=0&&tenant>=0,"one owner and one tenant");

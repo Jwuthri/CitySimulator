@@ -81,13 +81,13 @@ namespace Haven
             return growth switch{
                 Growth.Renewal=>StageLabel(t),
                 Growth.Limit=>GrowthReason(id,t),
-                Growth.Age=>"Next growth check in "+(40+25*t.level-t.age)+" days",
                 Growth.Access=>"Restore road and utility connections",
                 Growth.Reserve=>"Add spare power or water capacity",
                 Growth.Mood=>"Mood "+t.mood+"%   ·   Needs 60%",
                 Growth.Demand=>"Local demand "+local+"%   ·   Needs 30%",
                 Growth.Occupancy=>"Needs 70% occupancy to grow",
-                _=>"Eligible for the daily growth check"
+                Growth.Return=>$"Another level would earn {Max(0,sim.UpgradeFor(id,local).Return)}% of its cost",
+                _=>$"Another level would earn {sim.UpgradeFor(id,local).Return}% of its cost"
             };
         }
         void SummaryBody(float x,float y,Tile t){
@@ -113,8 +113,8 @@ namespace Haven
                 !t.power?"Local power supply is short":!t.water?"Local water supply is short":zoned&&!t.mapped?DevelopmentText(selected,t):"Connected to local services";
             if(zoned&&!t.mapped)status=CardReason(selected,t,sim.Report(selected)).title;
             if(zoned&&t.distress>0){
-                bool easing=t.connected&&t.water&&t.power&&t.mood>=22;
-                string cause=t.declineCause==1?"Access":t.declineCause==2?"Power":t.declineCause==3?"Water":"Mood";
+                bool easing=t.connected&&t.water&&t.power&&t.mood>=22&&t.declineCause!=Viability.NoTenant;
+                string cause=t.declineCause==1?"Access":t.declineCause==2?"Power":t.declineCause==3?"Water":t.declineCause==Viability.NoTenant?"No tenant":"Mood";
                 status=easing?$"Recovering   ·   {(t.distress+1)/2} good days to clear":$"{cause}   ·   {Max(1,wallet.Day-t.declineSince+1)} days   ·   Risk {t.distress}/75";
                 if(R(x,y+228,306,32).Contains(mouseUI))tip="Reconnect utilities and keep mood at 22 or higher to lower risk by 2 per day.";
             }

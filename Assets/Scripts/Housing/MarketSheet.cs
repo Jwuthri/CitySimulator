@@ -584,11 +584,12 @@ namespace Haven
             }
             Txt(R(x,y+6,306,22),$"{wallet.HousingRenovated:N0} renovated  ·  {wallet.HousingPresold:N0} sold off plan  ·  {wallet.HousingBankruptcies:N0} failed",13,Mint);
             y+=32;
-            if(book.projects.Count==0){Txt(R(x,y,306,24),"No homes under construction.",13,Muted);return;}
+            var works=book.projects.FindAll(p=>!p.addition);
+            if(works.Count==0){Txt(R(x,y,306,24),"No homes under construction.",13,Muted);return;}
             const int rows=5;
-            Pager(x,y+190,book.projects.Count,rows);
-            for(int i=0;i<rows&&marketRow*rows+i<book.projects.Count;i++){
-                var p=book.projects[marketRow*rows+i];
+            Pager(x,y+190,works.Count,rows);
+            for(int i=0;i<rows&&marketRow*rows+i<works.Count;i++){
+                var p=works[marketRow*rows+i];
                 var r=R(x,y+i*37,306,35);ListRow(r);
                 Txt(R(x+6,r.y+1,200,18),ParisShort(sim.Homes.AddressLabel(p.address),28),13,White,true);
                 Txt(R(x+206,r.y+1,94,18),p.units+(p.units==1?" home":" homes"),12,Pearl,false,2);

@@ -133,7 +133,7 @@ namespace Haven
                 Coast=v.waterfront?9:0,WorkDistance=v.jobs,Traffic=100*flow/(115+flow)};
             t.park=s.Park>0;t.health=s.Clinic>0;t.education=s.School>0;
             t.traffic=s.Traffic;t.pollution=s.Pollution;
-            t.value=Clamp(DevelopmentJob.LocationValue(t,s,out _,out _,out _,out _,out _)+5*t.quality+t.siteScore.Value,0,100);
+            t.value=Clamp(DevelopmentJob.LocationValue(t,s,out _,out _,out _,DevelopmentJob.NearWork(s),out _)+5*t.quality+t.siteScore.Value,0,100);
             return s;
         }
     }

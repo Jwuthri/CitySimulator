@@ -264,7 +264,7 @@ namespace Haven {
                     var entry=entries[changePage];
                     string status=entry.permit switch{
                         Permit.Both=>"Power + water",Permit.Size=>"Too large",Permit.Demand=>"Low demand",
-                        Permit.Road=>"No road",Permit.Review=>"In review",_=>entry.permit.ToString()};
+                        Permit.Road=>"No road",Permit.Review=>"In review",_=>Short(entry.permit)};
                     then=$"Lot {k+1}  ·  Day {entry.age}  ·  {status}  ·  Capacity {entry.capacity}";
                     if(entries.Length>1&&Button(R(x+322,y+343,58,32),$"{changePage+1}/{entries.Length} ›"))
                         changePage=(changePage+1)%entries.Length;

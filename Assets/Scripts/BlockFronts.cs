@@ -161,7 +161,7 @@ namespace Haven {
         int issuePage,issueGroup,reviewUpkeep;
         readonly List<int> matchingTitles=new();
         int TitleState(int i)=>i==rowProblem?2:QuotePermit(i) switch{
-            Permit.Ready or Permit.Review=>0,Permit.Demand or Permit.Size=>1,_=>2};
+            Permit.Ready or Permit.Review=>0,var p=>NoMarket(p)?1:2};
         int blockTab;
         bool foldBlock;
         bool BlockInspector(float x,float y){

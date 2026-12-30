@@ -10,12 +10,13 @@ namespace Haven
     public struct OperatingTotals
     {
         public int Days, Cases, Starts, Wait, Critical, Late, Absent, Staff, Attendance, Graduates, Customers;
+        public int Missed; // Orders this firm had to turn away.
         public long Profit, Revenue, ShiftOutput, ShiftCapacity;
         public void Add(OperatingTotals day){
             ShiftOutput+=day.ShiftOutput;ShiftCapacity+=day.ShiftCapacity;
             Days+=day.Days;Cases+=day.Cases;Starts+=day.Starts;Wait+=day.Wait;Critical+=day.Critical;
             Late+=day.Late;Absent+=day.Absent;Staff+=day.Staff;Attendance+=day.Attendance;
-            Graduates+=day.Graduates;Customers+=day.Customers;Profit+=day.Profit;Revenue+=day.Revenue;
+            Graduates+=day.Graduates;Customers+=day.Customers;Missed+=day.Missed;Profit+=day.Profit;Revenue+=day.Revenue;
         }
     }
 
@@ -32,6 +33,10 @@ namespace Haven
         public int Resignations, Dismissals, TransfersOut, Recruits;
         public int Payroll, Qualified, Fatigue, Enrollment, TurnedAway, Demand, OpeningStock, Delivered, ClosingStock;
         public int Capital, ClosedUntil, Failures;
+        // The last failure, and whether the one before it was in the same year
+        // and on as many floors.
+        public int FailedDay, FailedLevel;
+        public bool FailedAgain;
         public int WagePremium, LastLayoffs, cutDay, redundancies;
         public SupplyPolicy Sourcing;
         // One factory case supplies five retail items. A partner is stored
@@ -47,7 +52,9 @@ namespace Haven
         // Retail receipts include the shop margin over local/import costs.
         // At six sales per post this leaves $192–216 for payroll and overhead.
         internal const int RetailBasket=46;
-        public int DailyCosts=>Payroll/30+Crew.Positions*12;
+        // Space, power and insurance for one post, each day.
+        internal const int Overhead=12;
+        public int DailyCosts=>Payroll/30+Crew.Positions*Overhead;
         public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
         public bool Bankrupt=>ClosedUntil!=0;
         public int MaintenanceCarry;
@@ -73,7 +80,7 @@ namespace Haven
             dailyStaff=new NativeArray<DailyStaff>(math.ceilpow2(math.max(256,buildingCount)),
                 Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
         }
-        public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)?r:default;
+        public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)&&!r.Cleared?r:default;
         // A new raise, or any click on the pay buttons, puts pay under player control.
         public bool SetBusinessTerms(int lot,SupplyPolicy policy,int premium,bool pay=false){
             if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||premium<0||premium>30||premium%5!=0||
@@ -114,11 +121,14 @@ namespace Haven
         void SaveReports(CityState snapshot){
             var result=new System.Collections.Generic.List<Operations>();
             for(int j=0;j<counts[4];j++){
-                var r=Report(buildings[j]);
-                if(r.Kind==Kind.Empty)continue;
+                if(!reports.TryGetValue(buildings[j],out var r)||r.Kind==Kind.Empty)continue;
                 r.Held=Tiles[r.Lot].condition.suspended;
                 result.Add(r);
             }
+            // Bulldozed land remembers its failures as well.
+            using var lots=reports.GetKeyArray(Allocator.Temp);
+            lots.Sort();
+            foreach(int lot in lots)if(reports[lot].Cleared&&Tiles[lot].kind==Kind.Empty&&reports[lot].Failed(State.Day))result.Add(reports[lot]);
             snapshot.Businesses=result.ToArray();
         }
     }
@@ -143,7 +153,8 @@ namespace Haven
         [ReadOnly] public NativeArray<Citizen> People;
         [ReadOnly] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Network> Networks;
-        [ReadOnly] public NativeArray<int> Buildings,Counters;
+        [ReadOnly] public NativeArray<int> Buildings;
+        public NativeArray<int> Counters;
         [ReadOnly] public NativeArray<Site> Sites;
         public NativeArray<int> LotIndex;
         public NativeArray<DailyStaff> Staff;
@@ -215,9 +226,9 @@ namespace Haven
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j];var t=Map[lot];
                 Kind kind=Catalog.Mixed(t)?Kind.Shops:t.kind;
-                if(kind<Kind.Shops || t.build>0 || Grid.Zoned(t.kind)&&t.level==0){Reports.Remove(lot);continue;}
+                if(kind<Kind.Shops || t.build>0 || Grid.Zoned(t.kind)&&t.level==0){Operations.Clear(Reports,lot,kind,Day);continue;}
                 Reports.TryGetValue(lot,out var r);
-                if(r.Kind!=kind)r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700};
+                if(r.Kind!=kind||r.Cleared)r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700}.After(r);
                 if(Advance && r.Today.Days!=0){
                     if(r.Kind==Kind.Park || r.Kind==Kind.Power || r.Kind==Kind.Water)r.MaintenanceCarry=r.PendingWork;
                     r.Yesterday=r.Today;r.Month.Add(r.Today);r.Year.Add(r.Today);
@@ -228,6 +239,8 @@ namespace Haven
                         r.Capital=(int)math.clamp((long)r.Capital+r.Today.Profit,-1000000000L,1000000000L);
                         if(r.Capital<0 && !r.Bankrupt){
                             r.ClosedUntil=Day+14;r.Failures++;r.OpeningStock=0;
+                            r.FailedAgain=t.level<=r.FailedLevel&&Day-r.FailedDay<Operations.Memory;
+                            r.FailedDay=Day;r.FailedLevel=t.level;
                             r.LastLayoffs=r.Crew.Hired;
                         }
                         if(r.Bankrupt && r.ClosedUntil<=Day){
@@ -237,6 +250,9 @@ namespace Haven
                         }
                     }
                 }
+                // Premises on offer tomorrow need the daily look at every lot,
+                // which a city of surveyed buildings can skip.
+                if(r.Bankrupt&&r.ClosedUntil<=Day+1)Counters[8]=0;
                 var current=Staff[j];
                 r.Crew=current.Crew;
                 r.firstShift=(byte)current.firstShift;r.lastShift=(byte)current.lastShift;
@@ -262,6 +278,7 @@ namespace Haven
                 if(r.Kind==Kind.Offices){
                     // A staffed office sells services directly, without warehouse stock.
                     r.Today.Customers=t.power&&t.water?math.min(r.Demand,r.ServiceLimit):0;
+                    r.Today.Missed=r.Demand-r.Today.Customers;
                     r.Today.Revenue=r.Today.Customers*36;
                     r.Today.Profit=r.Today.Revenue-r.DailyCosts;
                     current.OperatingProfit=r.Today.Profit;
@@ -386,7 +403,7 @@ namespace Haven
             int priority=factory?r.LocalCases:0;
             int sold=math.min(math.min(stock,r.ServiceLimit),math.max(priority,r.Demand));
             if(!factory && r.FreightHead!=0)FreightLedger.Stock(r,Shipments,1440,out sold);
-            r.Today.Customers=sold;r.ClosingStock=stock-sold;
+            r.Today.Customers=sold;r.ClosingStock=stock-sold;r.Today.Missed=math.max(0,r.Demand-sold);
             r.Today.Revenue=priority*50+(sold-priority)*(factory?52:Operations.RetailBasket);
             r.Today.Profit=r.Today.Revenue-r.GoodsBill-r.DailyCosts;
             if(!factory&&Map[r.Lot].power&&Map[r.Lot].water&&r.ClosingMinute>r.OpeningMinute)Shelves[r.Lot]=Operations.Flaws(r);

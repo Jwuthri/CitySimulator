@@ -227,7 +227,7 @@ namespace Haven
             DailyLife(day);RestorePosts();
             AdvanceRegionalHouseholds(day,advance,stats.ResidentialDemand,ref stats);
             // Same municipal share as the inherited regional tax base.
-            int support=AidShare(market.AidPaid);
+            int support=AidShare(market.AidPaid)+AidShare(market.Benefits);
             stats.Policies+=support;maintenance+=support;
             stats.CommuteMinutes+=outboundMinutes;
             stats.RegionalCommuters=inbound+outbound+outer;

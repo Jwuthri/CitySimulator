@@ -128,12 +128,14 @@ namespace Haven
                 Txt(R(b+201,y+offset,136,24),(amount>0?"+":"")+Money(amount),14,amount>0?Mint:amount<0?Rose:White,true,2);
             }
             Row(119,"Taxes incl. land",s.Taxes.Total+s.LandTax);
-            Row(146,"Transit fares",s.BusRevenue+s.MetroRevenue+s.RailRevenue);
-            Row(173,"Networks & services",-(s.Expenses-s.Policies-state.DebtService));
-            Row(200,"Policies & housing aid",-s.Policies);
-            Row(227,"Before debt / mo",s.Net+state.DebtService);
-            Row(254,"Loan interest",-state.Interest);
-            Row(281,"Principal repayment",-state.Principal);
+            Row(143,"Transit fares",s.BusRevenue+s.MetroRevenue+s.RailRevenue);
+            Row(167,"Networks & services",-(s.Expenses-s.Policies-state.DebtService));
+            int benefits=sim.Market.Benefits+(sim.Region!=null?ParisRegion.AidShare(sim.Region.market.Benefits):0);
+            Row(191,"Policies & housing aid",benefits-s.Policies);
+            Row(215,"Unemployment benefits",-benefits);
+            Row(239,"Before debt / mo",s.Net+state.DebtService);
+            Row(263,"Loan interest",-state.Interest);
+            Row(287,"Principal repayment",-state.Principal);
             Fill(R(b,y+314,337,1),Line);
             if(DesignButton(R(b,y+319,159,28),"Trends & reserves","Review receipts, costs and savings"))showAccounts=true;
             if(DesignButton(R(b+164,y+319,173,28),"Departments","Set service budgets"))showDepartments=true;

@@ -19,10 +19,6 @@ namespace Haven
         public string HousingTitles;
         // A save can fall between a deed and the daily posting to the treasury.
         public long HousingDue;
-        // Flats held back from newcomers, and whether that list is up to date
-        // with the listings. It is refreshed only when somebody asks for a flat.
-        public long[] HousingPromised;
-        public bool HousingPromisesCurrent;
         public long[] HousingCredits;
         public HousingOrg[] HousingOrgs;
         public int HousingFounded,HousingClosedAccounts,HousingInherited;
@@ -168,14 +164,8 @@ namespace Haven
         }
 
         // ---- Census events ---------------------------------------------
-        long[] heldFlats;
-        bool heldCurrent;
         internal void Configure(ref HousingJob job,int day){
             job.Day=day;job.FixedRate=FixedRate;job.EvictAfter=EvictAfter;job.RentCap=Policy.rentCap;
-            if(sim.opening&&sim.resumed&&heldFlats!=null){
-                if(heldCurrent)Market.Promise();
-                promised.Clear();foreach(long flat in heldFlats)promised.Add(flat);
-            }else heldFlats=null;
             job.Promised=promised;
         }
 
@@ -206,6 +196,7 @@ namespace Haven
                 if(day%30==0)SettleMonth(day);
                 Works(day);
                 Projects(day);
+                Commission(day);
                 if(day%7==0)Presell(day);
                 if(!background)PayTreasury();
             }
@@ -423,8 +414,6 @@ namespace Haven
             }
             state.HousingTitles=Convert.ToBase64String(output.GetBuffer(),0,(int)output.Length);
             state.HousingDue=owed;
-            using(var held=promised.ToNativeArray(Allocator.Temp)){state.HousingPromised=held.ToArray();Array.Sort(state.HousingPromised);}
-            state.HousingPromisesCurrent=Market.PromisesCurrent;
             state.HousingCredits=new long[credits.Count*2];
             for(int i=0;i<credits.Count;i++){
                 state.HousingCredits[2*i]=credits[i].owner;
@@ -438,7 +427,6 @@ namespace Haven
         }
         void Load(){
             owed=State.HousingDue;State.HousingDue=0;
-            heldFlats=State.HousingPromised;heldCurrent=State.HousingPromisesCurrent;State.HousingPromised=null;
             if(State.HousingCredits is long[] pending){
                 if((pending.Length&1)!=0)throw new InvalidDataException("Incomplete owner credit");
                 for(int i=0;i<pending.Length;i+=2){

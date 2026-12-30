@@ -64,10 +64,13 @@ namespace Haven
             Check(sim.SetHiring(good,true)&&sim.SetHiring(poor,true),"shop setup");
             int a=sim.Report(good).Demand,b=sim.Report(poor).Demand;
             Check(Math.Abs(a-b)<=1,"twin shops started apart");
-            for(int i=0;i<70;i++)sim.Step();
+            // Its large team ruins the good shop after eight weeks.
+            for(int i=0;i<49;i++)sim.Step();
             var state=Copy(sim);
             for(int i=0;i<state.Businesses.Length;i++){state.Businesses[i].Appeal=0;state.Businesses[i].Today=default;}
             using var even=new CitySim(Map(sim),n,state);
+            // Loading keeps the day's sales. Count them again.
+            even.Refresh();
             var best=sim.Report(good);var worst=sim.Report(poor);
             int total=best.Demand+worst.Demand,before=even.Report(good).Demand+even.Report(poor).Demand;
             Debug.Log($"Economy shops  {best.Demand} orders at the good shop, {worst.Demand} at the poor one, {total} together, {before} without preferences");
@@ -97,6 +100,8 @@ namespace Haven
             var totals=new Dictionary<(int,Kind),(int with,int without,int shops)>();
             for(int i=0;i<state.Businesses.Length;i++){state.Businesses[i].Appeal=0;state.Businesses[i].Today=default;}
             using(var even=new CitySim(Map(sim),Grid.N,state)){
+                // Loading keeps the day's sales. Count them again.
+                even.Refresh();
                 int liked=0,shunned=0;
                 for(int i=0;i<Grid.Count;i++){
                     var r=sim.Report(i);

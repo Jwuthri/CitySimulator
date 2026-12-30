@@ -55,15 +55,16 @@ namespace Haven
             plan.connected=access.Group!=0;
             plan.power=district.PowerCoverage==100;
             plan.water=district.WaterCoverage==100;
-            demand=plan.connected?district.Demand.For(plan):0;
+            demand=plan.connected?DemandAt(box.Address,access.Group,plan):0;
             openings=0;
-            if(plan.connected && district.CanReserve(demand)){
+            var offer=Offer(box.Address,plan,access.Group,district,demand);
+            if(offer==Permit.Ready && plan.connected && district.CanReserve(demand)){
                 var pool=district.openings;
                 if(row!=null && row.TryGetValue(access.Group,out var remaining))pool=remaining;
                 openings=pool.Reserve(plan,box.Address,false);
                 if(row!=null)row[access.Group]=pool;
             }
-            return CheckPermit(plan,0,district,demand,openings);
+            return CheckPermit(plan,0,district,demand,openings,offer);
         }
 
         internal int SiteCustomers(int group)=>group<=0?0:networks[group].Population;

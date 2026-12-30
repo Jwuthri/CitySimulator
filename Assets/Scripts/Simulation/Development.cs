@@ -17,13 +17,15 @@ namespace Haven
         [NativeDisableParallelForRestriction] public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
         [ReadOnly] public NativeArray<Network> Networks;
-        [ReadOnly] public NativeArray<int> Stress;
-        [ReadOnly] public NativeArray<int> Active, ActivePrefix;
+        [ReadOnly] public NativeArray<int> Stress, ZoneOf;
+        [ReadOnly] public NativeArray<ZoneDemand> Shares;
+        [ReadOnly] public NativeArray<ZoneEconomy> Economies;
+        [ReadOnly] public NativeArray<int> Active, ActivePrefix, Counters;
+        // Empty lots that changed today.
+        public NativeList<int>.ParallelWriter Land;
         public int Day;
-        // Percent of normal building starts, from credit, vacancies and policy.
-        public int Appetite;
         public TaxBands Rates;
-        public bool Advance, Moved, Infill;
+        public bool Advance, Moved;
 
         public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
         {
@@ -31,7 +33,9 @@ namespace Haven
             // Parcel entities are created in map order and never migrate archetypes.
             // Skip vacant chunks and jump directly to the occupied cells on daily ticks.
             int first = parcels[0].Id;
-            bool sparse = Advance && parcels[chunk.Count - 1].Id == first + chunk.Count - 1;
+            // Empty land only changes with its neighbors.
+            bool land = Counters[11] != 0;
+            bool sparse = Advance && !land && parcels[chunk.Count - 1].Id == first + chunk.Count - 1;
             int begin = sparse ? ActivePrefix[first] : 0;
             int end = sparse ? ActivePrefix[first + chunk.Count] : chunk.Count;
             for (int ordinal = begin; ordinal < end; ordinal++)
@@ -39,16 +43,31 @@ namespace Haven
                 int i = sparse ? Active[ordinal] - first : ordinal;
                 Parcel p = parcels[i];
                 Tile t = Map[p.Id];
-                if (t.lotParent != 0 || Advance && t.kind == Kind.Empty) continue;
+                if (t.lotParent != 0 || Advance && !land && t.kind == Kind.Empty) continue;
                 if (t.kind == Kind.Road) t.riders = 0;
                 Site site = Sites[p.Id];
                 Network net = Networks[site.Group];
+                // The network's demand as this neighborhood sees it.
+                var demand=net.Demand;
+                var share=ZoneOf[p.Id]==0?ZoneDemand.Even:Shares[ZoneOf[p.Id]-1];
+                net.Demand=demand.Scaled(share);
+                var before=t;
                 Assess(ref t, site, net, p.Id);
+                if(Advance&&t.kind==Kind.Empty){
+                    if(t.pollution!=before.pollution||t.value!=before.value||t.mood!=before.mood||t.park!=before.park||
+                        t.health!=before.health||t.education!=before.education||t.power!=before.power||t.water!=before.water){
+                        Map[p.Id]=t;Land.AddNoResize(p.Id);
+                    }
+                    continue;
+                }
+                net.Demand=demand.Scaled(share.Within(t));
                 if(Advance&&t.kind==Kind.Road&&!t.mapped)t.age=math.min(300,t.age+1+math.clamp(t.traffic,0,100)/32);
                 t.jobs = 0; // The employment pass rebooks all retained workers.
 
                 if (Grid.Zoned(t.kind))
                 {
+                    // The builders started or finished a level after the last review.
+                    if(Advance&&t.level>p.Level){p.Level=t.level;p.Age=t.age;}
                     // The housing office can clear a site after its plans fail.
                     if (!Advance || Moved && t.kind==Kind.Homes && p.Residents!=t.people || t.level==0 && p.Level>0)
                     {
@@ -60,7 +79,7 @@ namespace Haven
                             math.clamp(t.people, 0, t.mapped ? math.max(Catalog.Capacity(t), t.people) : Catalog.Capacity(t)) : 0;
                     }
                     else if (t.mapped && p.Level > 0) p.Age = t.age + 1;
-                    else if (t.build == 0) Develop(ref p, ref t, net, site.Openings);
+                    else if (t.build == 0) Develop(ref p, ref t, net);
 
                     t.level = p.Level;
                     t.age = p.Age;
@@ -77,11 +96,13 @@ namespace Haven
             }
         }
 
-        internal static int LocationValue(Tile t,Site s,out int park,out int health,out int school,out int work,out int utilities){
+        // Without a neighborhood to measure, the nearest workplace stands in for
+        // the jobs within reach.
+        internal static int NearWork(Site s)=>math.max(0,10-s.WorkDistance/2);
+        internal static int LocationValue(Tile t,Site s,out int park,out int health,out int school,int work,out int utilities){
             park = t.park ? 6 + s.Park / 8 : 0;
             health = t.health ? 4 + s.Clinic / 15 : 0;
             school = t.education ? 4 + s.School / 15 : 0;
-            work = math.max(0, 10 - s.WorkDistance / 2);
             utilities = (t.power ? 5 : 0) + (t.water ? 4 : 0);
             return 22 + math.min(15, s.Retail / 8) + (t.connected ? 6 : 0) + park + health + school + work + s.Coast + utilities
                         - s.Pollution / 2 - s.Traffic / 6;
@@ -114,7 +135,8 @@ namespace Haven
             // Under a shortage each neighborhood experiences deterministic rotating outages.
             net.UtilitiesAt(id,Day,out t.power,out t.water);
 
-            int value=LocationValue(t,s,out int park,out int health,out int school,out int work,out int utilities);
+            int work=ZoneOf[id]==0?NearWork(s):Economies[ZoneOf[id]-1].WorkValue;
+            int value=LocationValue(t,s,out int park,out int health,out int school,work,out int utilities);
             int mood=Contributions(t,s,net,Rates.For(t),park,health,school).Total;
             if (t.kind == Kind.Industry)
             {
@@ -140,7 +162,7 @@ namespace Haven
         }
 
         static int DensityLimit(Tile t,int retail,int id){
-            if(t.district.historic&&t.level>0)return t.level;
+            if(t.level>0&&Viability.Protected(t))return t.level;
             DensityInputs(t,retail,id,out int activity,out int value);
             return math.min(t.rules.Levels,math.max(t.level,math.min(activity,value)));
         }
@@ -162,53 +184,39 @@ namespace Haven
         internal static int FrontagePace(int retail,bool park,int traffic,int pollution){
             return math.clamp(85+math.min(30,retail*3)+(park?10:0)-traffic/5-pollution/4,55,125);
         }
-        int Starts(in Tile t,int id){
-            if(t.kind!=Kind.Homes)return 100;
-            int pace=Appetite>0?Appetite:100;
-            if(!Infill)return pace;
-            return pace*FrontagePace(Sites[id].Retail,t.park,t.traffic,t.pollution)/100;
-        }
-
-        void Develop(ref Parcel p, ref Tile t, Network net,int openings)
+        void Develop(ref Parcel p, ref Tile t, Network net)
         {
             p.Age++;
             int demand = net.Demand.For(t);
             bool supplied = t.connected && t.power && t.water;
-            bool room = net.Generation > net.PowerLoad && net.Supply > net.WaterLoad;
             // Independent by tile and date, invariant to worker count and chunk order.
             uint roll = math.hash(new uint2((uint)p.Id, (uint)Day)) % 10000;
             if (p.Level == 0)
             {
+                // Builders bid for bare lots after this review.
                 p.Distress = 0;
-                if (CitySim.CheckPermit(t, p.Age, net, demand, openings) != Permit.Ready || roll >= demand * 34 * Starts(t,p.Id) / 100) return;
-                t.level = p.Level = 1;
-                if(t.kind!=Kind.Homes && t.rules.bands!=0)t.income=t.rules.Tier((uint)p.Id);
-                t.build = Catalog.Duration(t);
-                p.Age = 0;
                 return;
             }
             else
             {
                 Viability.Advance(ref t,demand);
-                bool distressed = !supplied || t.mood < 22;
+                bool vacant = t.declineCause==Viability.NoTenant;
+                bool distressed = !supplied || t.mood < 22 || vacant;
                 if(distressed){
                     if(p.Distress==0)t.declineSince=Day;
-                    t.declineCause=(byte)(!t.connected?1:!t.power?2:!t.water?3:4);
+                    if(!vacant)t.declineCause=(byte)(!t.connected?1:!t.power?2:!t.water?3:4);
                 }
                 p.Distress = distressed ? p.Distress + 1 : math.max(0, p.Distress - 2);
                 if(p.Distress==0){t.declineCause=0;t.declineSince=0;}
                 if(t.condition.damage>0)return;
                 if (!Viability.Protected(t)&&p.Distress >= 75 && roll < 320 && t.condition.daysLeft==0)
                 {
-                    t.condition=default;
                     p.Level--;
                     p.Distress = p.Age = 0;
-                }
-                else if (CitySim.GrowthCheck(t,p.Level,p.Age,supplied,room,demand)==Growth.Eligible &&
-                         roll < (demand - 20) * 2 * Starts(t,p.Id) / 100)
-                {
-                    p.Level++;
-                    p.Age = 0;
+                    t.condition=default;
+                    if(p.Level==0)t.declineCause=0;
+                    // No crew works here, but the next review still waits a month.
+                    else{p.Age=Catalog.Duration(t);t.condition.relief=30;}
                 }
             }
 

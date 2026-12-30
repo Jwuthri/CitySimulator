@@ -97,6 +97,11 @@ namespace Haven
                 case Permit.Both: return "Needs power and water";
                 case Permit.Demand: return $"Local demand is {demand}%";
                 case Permit.Size: return MarketLine(tiles[id].kind,CitySim.OpeningSize(tiles[id]),sim.Openings(id));
+                case Permit.Staff: return "Too few workers in reach";
+                case Permit.Customers: return "Too few customers in reach";
+                case Permit.Costs: return $"Would not cover its costs   ·   {demand}% demand";
+                case Permit.Failures: return "Two businesses failed here this year";
+                case Permit.Credit: return "Banks cannot lend enough to build";
                 case Permit.Review: return tiles[id].age<0?"Plans rejected   ·   "+DaysLeft(CitySim.ReviewDays-tiles[id].age):"Newly zoned";
                 default: return $"Ready   ·   {demand}% local demand";
             }
@@ -111,8 +116,13 @@ namespace Haven
                 case Permit.Both: return "Connect both utilities to these streets.";
                 case Permit.Demand: return k==Kind.Homes?"Add jobs nearby or reduce taxes.":"Add nearby homes or reduce taxes.";
                 case Permit.Size: return "Lower minimum floors or split the lot.";
+                case Permit.Staff: return "Add homes nearby or a faster way to get here.";
+                case Permit.Customers: return "Add homes nearby. Other shops serve these residents.";
+                case Permit.Costs: return k==Kind.Homes?"Raise demand with jobs nearby or lower taxes.":"Needs more workers and customers nearby.";
+                case Permit.Failures: return "Wait a year or zone it for another use.";
+                case Permit.Credit: return "Banks lend again as their borrowers repay.";
                 case Permit.Review: return "Builders can apply once the wait ends.";
-                default: return "A developer can start on any new day.";
+                default: return "Building starts when a crew is free.";
             }
         }
         void PermitSummary(int id){

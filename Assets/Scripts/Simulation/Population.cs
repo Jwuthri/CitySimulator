@@ -15,6 +15,7 @@ namespace Haven
 
         EntityQuery people;
         NativeList<Pickup> pickups;
+        NativeList<int> land; // Empty lots that changed today.
         NativeArray<long> refuse;
         internal Pickup[] Dispatch { get; private set; }=Array.Empty<Pickup>();
         internal WasteDay LastWaste;
@@ -147,6 +148,7 @@ namespace Haven
             metroCounts = new NativeArray<int>(MetroNetwork.LineCount, Allocator.Persistent);
             active = new NativeArray<int>(n, Allocator.Persistent);
             prefix = new NativeArray<int>(n + 1, Allocator.Persistent);
+            land = new NativeList<int>(n, Allocator.Persistent);
             counts = new NativeArray<int>(CounterCount, Allocator.Persistent);
             buildings = new NativeArray<int>(n, Allocator.Persistent);
             roads = new NativeArray<int>(n, Allocator.Persistent);
@@ -278,7 +280,10 @@ namespace Haven
         {
             // A quiet day skips the parcels, so loading ends here as well.
             if (advance) { opening = false; savedTraffic = null; }
-            if (!advance) BuildInterchanges();
+            // Growth has planned today's zones and trips already, unless no
+            // lot could change or a fire refresh kept the routes it had.
+            bool zoned=zonesPlanned;zonesPlanned=false;
+            if (!advance&&!zoned) BuildInterchanges();
             int population = stats[0].Population;
             EnsureRoom(population);
             // Snapshot census values and reserve both finance buffers before
@@ -295,10 +300,10 @@ namespace Haven
                 refuse=new NativeArray<long>(4,Allocator.Persistent);
             }
             MidnightProbe.Mark("parcels");
-            var zoning=MidnightProbe.Lap(PlanZones(advance),"zones");
+            var zoning=zoned?default:MidnightProbe.Lap(PlanZones(advance),"zones");
             var matching = ScheduleHiring(new EmploymentJob
             {
-                Offers=regionalOffers,
+                Offers=regionalOffers,Quotes=propertyQuotes,
                 Pickups=pickups,Waste=refuse,Families=families, Reports=reports, Map = map, Old = residents, Plans = plans, OldCount = living, Sites = sites, Pending = pendingAssignments,
                 Employers = employers, ClinicQueue=clinicQueue, HiringLimits = queue, Networks = networks, Day = day, Size = size, Population = population,
                 Buildings = buildings, Counters = counts, Route = route, Stable = stable, Roads = roads, Advance = advance, Outreach = State.Outreach,
@@ -387,6 +392,7 @@ namespace Haven
             PublishLabor();
             State.HospitalDeaths+=counts[9];
             State.Milestones=families.Totals[0];
+            if(counts[8]==0)stableParcels=false;
             living = work.Population;
             State.NextCitizen = counts[2];
             State.BusFares = stats[0].BusRevenue;
@@ -420,6 +426,7 @@ namespace Haven
             if (residents.IsCreated) residents.Dispose();
             if (active.IsCreated) active.Dispose();
             if (prefix.IsCreated) prefix.Dispose();
+            if (land.IsCreated) land.Dispose();
             if (counts.IsCreated) counts.Dispose();
             if (buildings.IsCreated) buildings.Dispose();
             if (roads.IsCreated) roads.Dispose();

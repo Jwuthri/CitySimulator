@@ -212,6 +212,18 @@ namespace Haven
             h=new Household{Tenure=2,Income=2200,Housing=200,Members=2};
             HousingJob.SettleAccount(ref h,q.Rent,false);
             Check(!h.Homeless && h.Savings==400 && h.MonthsLeft==6,"return to permanent housing");
+            // The asking rent is 1600. At 45% of income they save for two months.
+            var back=new Household{Tenure=2,Income=1800,Essentials=900,Housing=200,Members=2};
+            HousingJob.SettleAccount(ref back,q.Rent,false);
+            Check(back.Homeless && back.Savings==700,"no home before the first month is saved");
+            HousingJob.SettleAccount(ref back,q.Rent,false);
+            Check(!back.Homeless && back.AgreedRent==810 && back.Savings==590,"return at a rent they can carry");
+            var sitting=back;sitting.Deposit=810;
+            new HousingJob().Renew(ref back,810,q.Rent);new HousingJob().Renew(ref sitting,810,q.Rent);
+            Check(back.Rent==810 && sitting.Rent==1205,"renewal after lodging");
+            back=new Household{Tenure=2,Income=1800,Essentials=1200,Housing=200,Members=2,Savings=5000};
+            HousingJob.SettleAccount(ref back,q.Rent,false);
+            Check(back.Homeless,"no home below 40% of the asking rent");
             q.RentGrowth=10;
             Check(q.Gentrifying && !Choose(HousingChoice.AskFive),"rising rent and active lease");
             h.MonthsLeft=0; h.AgreedRent=0;
@@ -275,6 +287,10 @@ namespace Haven
         // after its growth would measure a different one, and tomorrow's trips
         // and land values start from it.
         byte[] savedTraffic;
+        // The morning and evening queues that drivers expected on each road,
+        // then the traffic, land value and mood of each lot, and whether the
+        // streets are due for a new measurement. Null in older saves.
+        byte[] savedForecast;
 
         // Loading evaluates the saved day twice, before and after transit is
         // connected. Both keep the saved prices, jobs and traffic. Any later
@@ -312,7 +328,35 @@ namespace Haven
                     next++;
                 }
             }
+            int lots = 0;
+            for (int i = 0; i < map.Length; i++) if (map[i].lotParent == 0) lots++;
+            savedForecast = saved != null && saved.Length == 3 * next + 3 * lots + 1 ? saved[next..] : null;
             return all;
+        }
+
+        // After the streets are measured and before anyone plans a trip.
+        void KeepForecast()
+        {
+            if (savedTraffic == null || savedForecast == null) return;
+            int next = 0;
+            for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road)
+            {
+                var s = sites[i];
+                s.Queues.ExpectedAM = savedForecast[next++]; s.Queues.ExpectedPM = savedForecast[next++];
+                sites[i] = s;
+            }
+            for (int i = 0; i < map.Length; i++) if (map[i].lotParent == 0)
+            {
+                var t = map[i];
+                int traffic = savedForecast[next++], value = savedForecast[next++], mood = savedForecast[next++];
+                // KeepTraffic has the traffic on the roads themselves.
+                if (t.kind == Kind.Road) traffic = t.traffic;
+                if (t.traffic == traffic && t.value == value && t.mood == mood) continue;
+                t.traffic = traffic; t.value = value; t.mood = mood; map[i] = t;
+            }
+            // Tonight's changes reach the streets when they would have.
+            counts[3] = savedForecast[next] & 1;
+            stableParcels = (savedForecast[next] & 2) != 0;
         }
 
         void KeepTraffic()
@@ -326,6 +370,15 @@ namespace Haven
         {
             var roads = new System.Collections.Generic.List<byte>();
             for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) roads.Add((byte)math.clamp(map[i].traffic, 0, 100));
+            for (int i = 0; i < map.Length; i++) if (map[i].kind == Kind.Road) { roads.Add(sites[i].Queues.ExpectedAM); roads.Add(sites[i].Queues.ExpectedPM); }
+            for (int i = 0; i < map.Length; i++) if (map[i].lotParent == 0)
+            {
+                var t = map[i];
+                roads.Add((byte)math.clamp(t.traffic, 0, 100)); roads.Add((byte)t.value); roads.Add((byte)t.mood);
+            }
+            bool due = counts[3] != 0;
+            for (int j = 0; j < counts[4] && !due; j++) due = sites[buildings[j]].Basis != Site.Fingerprint(map[buildings[j]]);
+            roads.Add((byte)((due ? 1 : 0) | (stableParcels ? 2 : 0)));
             return System.Convert.ToBase64String(roads.ToArray());
         }
 
@@ -337,8 +390,12 @@ namespace Haven
             bool restored = first && State.Properties != null;
             initializeHistory = first && !restored;
             restored = opening && !advance;
+            if (restored) KeepForecast();
             if (first) InitFinances(capacity);
             else EnsureBudgets(capacity);
+            // Flats under contract follow from the listings alone, whether or not
+            // anyone looked at the market. Read them before the accounts turn over.
+            Homes.Promise();
             var old = households;
             households = priorHouseholds;
             priorHouseholds = old;
@@ -361,6 +418,7 @@ namespace Haven
         void PublishFinances(int day, bool settle, bool initializeHistory)
         {
             KeepTraffic();
+            RestoreDay();
             var result = stats[0];
             Market = marketTotals[0];
             ledgerCount = Market.Households;
@@ -370,9 +428,10 @@ namespace Haven
                 history[0]=Market;
             }
             else if (initializeHistory || day==0) history[0]=Market;
-            result.Policies += Market.AidPaid;
-            result.Expenses += Market.AidPaid;
-            result.Net -= Market.AidPaid;
+            int support = Market.AidPaid + Market.Benefits;
+            result.Policies += support;
+            result.Expenses += support;
+            result.Net -= support;
             stats[0]=result;
         }
 

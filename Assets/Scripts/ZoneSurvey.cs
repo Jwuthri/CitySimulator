@@ -91,12 +91,20 @@ namespace Haven
             if(problem==null&&permit!=Permit.Review&&!t.parcel.Active)
                 ShadeSite(box,Solid(0xffb846,102));
         }
+        static bool NoMarket(Permit p)=>p==Permit.Demand||p==Permit.Size||p>=Permit.Staff;
+        static string Short(Permit p)=>p switch{Permit.Staff=>"Few workers",Permit.Customers=>"Few customers",
+            Permit.Costs=>"Does not pay",Permit.Failures=>"Failed before",Permit.Credit=>"No credit",_=>p.ToString()};
         static string PermitHint(Permit state)=>state switch{
             Permit.Road=>"No street on this site",
             Permit.Both=>"Needs spare power and water",
             Permit.Power=>"Needs spare power",
             Permit.Water=>"Needs spare water",
             Permit.Demand=>"Local demand below "+CitySim.DemandFloor+"%",
+            Permit.Staff=>"Too few workers in reach",
+            Permit.Customers=>"Too few customers in reach",
+            Permit.Costs=>"Would not cover its costs",
+            Permit.Failures=>"Two businesses failed here this year",
+            Permit.Credit=>"Banks cannot lend enough to build",
             _=>CitySim.ReviewDays+"-day review before sale"
         };
 

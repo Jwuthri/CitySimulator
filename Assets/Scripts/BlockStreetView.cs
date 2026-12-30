@@ -81,7 +81,7 @@ namespace Haven {
             if((Catalog.Business(t.kind)||Catalog.Mixed(t))&&!vacant&&t.build==0)
                 WorkplaceCard(x,y+235,id,t,row.number);
             var offer=vacant?SmallerListings(row,id):default;
-            string status=t.build>0?"Building   ·   "+DaysLeft(t.build):vacant?sim.WaitingOn(id,out _)==Permit.Size?"For sale   ·   Too large":"For sale   ·   "+sim.WaitingOn(id,out _):
+            string status=t.build>0?"Building   ·   "+DaysLeft(t.build):vacant?sim.WaitingOn(id,out _)==Permit.Size?"For sale   ·   Too large":"For sale   ·   "+Short(sim.WaitingOn(id,out _)):
                 StreetOccupancy(t);
             Txt(R(x,y+88,305,26),status,16,Mint,true);
             Txt(R(x,y+116,307,26),offer.total>0?$"Smaller plans fit {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Remedy(sim.WaitingOn(id,out _),t.kind):Location(id),13,Pearl);

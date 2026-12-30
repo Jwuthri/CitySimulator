@@ -45,7 +45,7 @@ namespace Haven
         {
             public MarketReport Report;
             public int Prior, Start, Arrived;
-            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid;
+            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid, Benefits;
         }
 
         // Accounts that end today go to closed. Their homes, loans and
@@ -201,7 +201,7 @@ namespace Haven
                 if(h.Insecure)bill.Report.Insecure++;
                 if(h.Homeless){bill.Report.Homeless++;q.Displaced++;}
                 if(h.AgreedRent>0&&h.AgreedRent<q.Rent*(1+h.ExtraUnits))bill.Report.Negotiated++;
-                bill.Aid+=aid;
+                bill.Aid+=aid;bill.Benefits+=h.Benefit;
                 if(aid>0) bill.Report.Assisted++;
                 if(h.Burden>30)bill.Report.Burdened++;
                 if(h.Owner)bill.Report.Owners++;
@@ -240,7 +240,7 @@ namespace Haven
                     report.Burdened+=b.Report.Burdened;report.Assisted+=b.Report.Assisted;report.Insecure+=b.Report.Insecure;
                     report.Homeless+=b.Report.Homeless;report.GentrifyingLots+=b.Report.GentrifyingLots;report.Negotiated+=b.Report.Negotiated;
                     sum.Price+=b.Price;sum.Before+=b.Before;sum.Rent+=b.Rent;sum.Gross+=b.Gross;sum.Balance+=b.Balance;
-                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;
+                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;sum.Benefits+=b.Benefits;
                     for(int u=b.Start;b.Arrived>0;u++)
                         if(Rule.Next[u].Event==HousingEvent.Arrived){Arrived.Add(u);b.Arrived--;}
                 }
@@ -257,6 +257,7 @@ namespace Haven
                 report.AverageBurden=(int)(sum.Burden/occupied);
                 report.AidCost=(int)((sum.Aid+249)/250);
                 report.AidPaid=Rule.HousingAid?report.AidCost:0;
+                report.Benefits=(int)((sum.Benefits+249)/250);
                 Totals[0]=report;
             }
         }
@@ -322,8 +323,13 @@ namespace Haven
 
         // A landlord trades part of an increase for a reliable tenant. The
         // rent cap, when the city sets one, binds sitting tenants only.
-        void Renew(ref Household h,int old,int asking){
+        internal void Renew(ref Household h,int old,int asking){
             int rent=asking;
+            // Without a deposit, as after lodging, the rent stays within the budget.
+            if(h.Deposit==0){
+                int carried=Carried(h,asking,HousingAid);
+                if(carried>0)rent=carried;
+            }
             if(rent>old&&RentCap>0)rent=math.min(rent,old+(int)((long)old*RentCap/100));
             if(rent>old&&h.Arrears==0&&rent*100L>h.NetIncome*45L)rent=(rent+old)/2;
             h.AgreedRent=h.Rent=rent;h.MonthsLeft=12;
@@ -361,14 +367,20 @@ namespace Haven
             Appraise(home,tile,form,ref q,site.WorkDistance,site.Coast,bus,RailAccess[home]);
         }
 
-        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail)
+        internal static int HomeArea(int home,Tile tile)
         {
             uint seed=math.hash(new uint2((uint)home,37591));
             int grade=tile.income==0?2:tile.income;
             int area=tile.design==1?117:tile.design==3?90:tile.design==4?68:
                 tile.design==0&&tile.level<=1?102:73;
+            return area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
+        }
+
+        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail)
+        {
+            int grade=tile.income==0?2:tile.income;
             bool keep=Restored && q.Anchor>0 && q.Form==form;
-            if(!keep||q.Area==0)q.Area=area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
+            if(!keep||q.Area==0)q.Area=HomeArea(home,tile);
             if(keep){
                 if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
                 q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
@@ -463,6 +475,12 @@ namespace Haven
             if(adults==0)h.Income+=1650;
             h.Tax=tax/200; // Includes the existing five-point non-city levy.
             h.Essentials+=390+math.max(0,h.NetIncome-3000)*28/100;
+            // Wages and pensions are taxed. A home with neither gets enough for
+            // food, typical bills and travel. Rent is up to savings and housing aid.
+            if(adults>0&&tax==0){
+                h.Benefit=math.max(0,h.Essentials+h.Transport-h.Income);
+                h.Income+=h.Benefit;
+            }
             return adults;
         }
 
@@ -523,7 +541,8 @@ namespace Haven
                 math.max(0,h.Housing-unpaid));
             if(h.Homeless)
             {
-                if(!CanLease(h,asking,assistance))return false;
+                asking=Carried(h,asking,assistance);
+                if(asking==0||!CanLease(h,asking,assistance))return false;
                 h.Tenure=0;
                 h.Savings-=asking;h.Paid+=asking;
                 h.AgreedRent=h.Rent=asking;
@@ -567,6 +586,17 @@ namespace Haven
                 return true;
             }
             return false;
+        }
+
+        // Nobody else can rent a flat while its former tenants are registered there,
+        // so a lower rent beats none. If the asking rent is too much, the landlord
+        // takes what their budget carries, down to the 40% that public homes ask.
+        static int Carried(in Household h,int asking,bool assistance){
+            int room=h.NetIncome-h.Essentials-h.Transport;
+            if(assistance&&h.NetIncome<5000&&room>=h.NetIncome*3/10)room+=450;
+            if(room>=asking)return asking;
+            int rent=math.min(room,(int)(h.NetIncome*45L/100));
+            return rent*5L<asking*2L?0:rent;
         }
 
         internal static bool CanLease(Household h,int rent,bool assistance)

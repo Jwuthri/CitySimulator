@@ -45,32 +45,6 @@ namespace Haven
         }
     }
 
-    internal partial struct NetworkJob
-    {
-        // Resolve competition in stable map order before parallel permit rolls.
-        // Work underway takes precedence, then existing lots, then new listings.
-        void AllocateOpenings(){
-            for(int j=0;j<Counters[5];j++){
-                int g=Districts[j];
-                var n=Networks[g];n.ResetOpenings();Networks[g]=n;
-            }
-            for(int pass=0;pass<3;pass++)for(int j=0;j<Counters[4];j++){
-                int id=Buildings[j];
-                var t=Map[id];
-                if(!Grid.Zoned(t.kind) || t.build==0 && t.level>0)continue;
-                int priority=t.build>0?0:t.age>0?1:2;
-                if(priority!=pass)continue;
-                var site=Sites[id];
-                if(site.Group==0)continue;
-                var net=Networks[site.Group];
-                if(pass!=0 && !net.CanReserve(net.Demand.For(t)))continue;
-                site.Openings=net.openings.Reserve(t,id,pass==0);
-                Sites[id]=site;
-                Networks[site.Group]=net;
-            }
-        }
-    }
-
     public sealed partial class CitySim
     {
         internal static int OpeningSize(Tile t){

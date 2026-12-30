@@ -265,7 +265,7 @@ namespace Haven
                 Txt(R(x,y+25,307,22),$"{h.Members} in household   ·   {h.Workers} working   ·   Monthly",13,Muted);
                 y+=55;
                 Pair("Take-home pay","Balance",Money(h.NetIncome),Money(h.Balance),h.Balance<0?Rose:Mint);
-                Row("Gross income",Money(h.Income));Row("Income tax",Money(-h.Tax));
+                Row(h.Benefit>0?"Benefits":"Gross income",Money(h.Income));Row("Income tax",Money(-h.Tax));
                 Row(h.Owner?"Mortgage + upkeep":h.Homeless?"Temporary lodging":"Rent",Money(-h.Housing));
                 Row("Living expenses",Money(-h.Essentials));
                 Row("Transport",Money(-h.Transport));Row("Rent assistance",Money(h.Aid),h.Aid>0?Mint:Muted);

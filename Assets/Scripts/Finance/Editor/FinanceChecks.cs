@@ -57,6 +57,40 @@ namespace Haven
             Debug.Log("Move checks passed. Vacancy, offer validation, displacement, owner sale, jobs, neighbors and save replay.");
         }
 
+        // A town without a single job. Its homes live on benefits and pensions.
+        static void Benefits()
+        {
+            const int n=32;
+            var map=new Tile[n*n];var people=new List<CitizenRecord>();
+            for(int x=1;x<30;x++)map[x+n*10].kind=Kind.Road;
+            for(int x=4;x<28;x++){
+                map[x+n*11]=new Tile{kind=Kind.Homes,design=2,level=1,people=4};
+                for(int k=0;k<4;k++)people.Add(new CitizenRecord{Home=x+n*11,Id=people.Count+1,Work=-1,Health=90,Leisure=82,
+                    BirthDay=-(x%6==0?70:k==3?9:32)*360});
+            }
+            using var city=new CitySim(map,n,new CityState{Citizens=people.ToArray(),Day=3,Money=1000000});
+            for(int day=0;day<2;day++){
+                long paid=0;int alone=0,retired=0;var seen=new HashSet<int>();var basics=new Dictionary<int,int>();
+                foreach(var p in people)if(city.TryCitizen(p.Id,out var c)&&city.TryHousehold(c,out var h)){
+                    basics.TryGetValue(h.Id,out int sum);basics[h.Id]=sum+(c.Age<18?365:570);
+                }
+                foreach(var p in people){
+                    if(!city.TryCitizen(p.Id,out var c)||!city.TryHousehold(c,out var h)||!seen.Add(h.Id))continue;
+                    paid+=h.Benefit;
+                    if(c.Age>=65){retired++;Check(h.Benefit==0,"Benefits beside a pension");continue;}
+                    // The energy bill of a worse flat is not covered.
+                    Check(h.NetIncome>=390+basics[h.Id]+h.Transport,"Benefits below basics and travel");
+                    if(h.Members==1)alone++;
+                }
+                Check(alone>0&&retired>0&&city.Market.Benefits==(paid+249)/250&&city.Stats.Policies==city.Market.Benefits&&
+                    city.Stats.Net==city.Stats.Income-city.Stats.Expenses,
+                    $"City pays {city.Stats.Policies} in benefits, homes receive {paid}, {alone} alone and {retired} retired");
+                int money=city.State.Money,left=city.State.BalanceRemainder;
+                city.Step();
+                Check((city.State.Money-money)*30+city.State.BalanceRemainder-left==city.Stats.Net,"Treasury paid another sum");
+            }
+        }
+
         [MenuItem("Tidehaven/Verify housing market")]
         public static void Run()
         {
@@ -71,6 +105,7 @@ namespace Haven
             TreasuryChecks();
             CheckMoving();
             CitySim.CheckHousingTerms();
+            Benefits();
             const int n=32;
             int At(int x,int y)=>x+n*y;
             var map=new Tile[n*n];

@@ -30,8 +30,8 @@ namespace Haven
         // buy, sell and move at the same time.
         void IndexListings(){
             var list=sim.State.ParisListings;
-            if(indexed==list)return;
-            pendingHomes.Clear();indexed=list;
+            if(indexed==list&&!unindexed)return;
+            pendingHomes.Clear();indexed=list;unindexed=false;
             Book.promised.Clear();Book.Hold();
             if(list!=null)foreach(var a in list){
                 if(a.from!=0&&a.fromUnit>0)pendingHomes.Add(a.FromFlat);
@@ -43,7 +43,8 @@ namespace Haven
             }
         }
         internal void Promise()=>IndexListings();
-        internal bool PromisesCurrent=>indexed==sim.State.ParisListings;
+        bool unindexed;
+        internal void Unindex()=>unindexed=true;
         internal bool BusyFlat(long flat){IndexListings();return pendingHomes.Contains(flat);}
         internal static ParisDeal Unpriced(ParisDeal d){d.accepted=default;d.offers=null;d.agreedDay=0;return d;}
         ParisListing Post(MoveChoice m,int day,bool manual){

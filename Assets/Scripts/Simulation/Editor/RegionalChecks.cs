@@ -185,7 +185,8 @@ namespace Haven
                 "Player streets did not respect municipal connections.");
             int supply = sim.State.InheritedPower;
             for (int day = 0; day < 100; day++) sim.Step();
-            Check(tiles[a+n].people == 82 && tiles[a+n].level == 4, "Surveyed housing was overwritten.");
+            // A family from the new house next door may take a spare flat.
+            Check(tiles[a+n].people >= 82 && tiles[a+n].level == 4, "Surveyed housing was overwritten.");
             Check(sim.State.InheritedPower == supply && tiles[a-1-n].people > 0, "Infill did not use the inherited reserve.");
         }
 

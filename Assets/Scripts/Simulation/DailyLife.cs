@@ -50,7 +50,7 @@ namespace Haven
         // A utility district may contain several separate road networks.
         // A nonzero vehicle group guarantees a way out and a way back.
         internal static int HouseholdTier(in Citizen c,in Tile home){
-            return c.ParisTier>0?c.ParisTier:home.income>0?home.income:home.rules.Tier(math.hash(new uint2((uint)c.Id,293u))>>4);
+            return c.Career.Level>0?c.Career.Level:c.ParisTier>0?c.ParisTier:home.income>0?home.income:home.rules.Tier(math.hash(new uint2((uint)c.Id,293u))>>4);
         }
         internal static int VehicleGroup(int front,NativeArray<Site> sites,NativeArray<Tile> map)
         {
@@ -141,6 +141,7 @@ namespace Haven
     internal partial struct EmploymentJob : IJob
     {
         [ReadOnly] public NativeArray<Citizen> Old;
+        [ReadOnly] public NativeArray<PropertyQuote> Quotes;
         public FamilyBook Families;
         public NativeHashMap<int,Operations> Reports;
         bool Closed(int lot)=>Closed(lot,out _,out _);
@@ -150,7 +151,7 @@ namespace Haven
             if(!Catalog.Business(r.Kind))return false;
             if((Catalog.Mixed(Map[lot])?Kind.Shops:Map[lot].kind)!=r.Kind)return false;
             appeal=r.Appeal;
-            if(r.Bankrupt)return r.ClosedUntil>Day;
+            if(r.Bankrupt)return r.ClosedUntil>Day&&!r.Cleared;
             premium=r.WagePremium;
             return Advance && r.Capital+r.Today.Profit<0;
         }
@@ -537,13 +538,27 @@ namespace Haven
             bool born=Advance && Families.Birth(id,home,slot,Day,start,OldCount,Old,tile);
             uint seed = math.hash(new uint2((uint)id, 5423u));
             int ageDays = born ? 0 : (int)(seed % (78 * 360));
+            var career=new Career();
+            // Mixed homes draw from the pay levels that can carry the rent.
+            // A level the player has set stays, and so does the highest one allowed.
+            if(!born&&ageDays>=18*360&&tile.income==0){
+                var rules=tile.rules;
+                if(rules.bands==0)rules.bands=7;
+                int slots=HousingJob.UnitSize(home,tile);
+                for(int level=1;level<3;level++)
+                    if(rules.bands>>level!=0&&!Carries(level,slots,Quotes[home].Rent))rules.bands&=(byte)~(1<<level-1);
+                career.Level=(byte)rules.Tier(math.hash(new uint2((uint)id,293u))>>4);
+            }
             return new Citizen
             {
                 Id = id, Home = home, Work = -1, School = -1, Park = -1,
                 BirthDay = Day - ageDays, Age = ageDays / 360,
-                Health = 70 + (int)((seed >> 16) % 20), Leisure = 56 + (int)((seed >> 21) % 30)
+                Health = 70 + (int)((seed >> 16) % 20), Leisure = 56 + (int)((seed >> 21) % 30), Career = career
             };
         }
+
+        // Three in five members work. Rent may take 45% of their pay, as at a renewal.
+        internal static bool Carries(int level,int slots,int rent)=>rent*100L<=27L*Citizen.PayOf(level)*slots;
     }
 
     [BurstCompile(CompileSynchronously = true)]
@@ -610,6 +625,8 @@ namespace Haven
                 resident.Person.Memory=incoming.Memory;
                 if(Advance)resident.Person.Memory.EndDay();
                 if(resident.Person.Memory.Affected||Reviews(incoming.Id))unchanged=false;
+                // A promotion changes the pay, so the day is planned again.
+                if(incoming.Career.Level!=0&&resident.Person.IncomeTier!=incoming.Career.Level)unchanged=false;
                 resident.Person.Career=incoming.Career;
                 resident.Person.School = incoming.School;
                 resident.Person.Work = incoming.Work;
