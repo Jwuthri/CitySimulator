@@ -123,6 +123,41 @@ namespace Haven
             }
             Check(explained,"commute reason");
             yield return photo("CommuteReason");
+            // The same weeks bring company decisions and moves to better jobs.
+            var decided=new Vector2Int(-1,0);var mover=new Vector2Int(-1,0);
+            for(int day=0;day<120&&(decided.x<0||mover.x<0);day++){
+                if(day>0){sim.Step();passengers.Plan(FastRouteRevision);}
+                decided.x=mover.x=-1;
+                for(int i=0;i<sim.BuildingCount&&decided.x<0;i++){
+                    var r=sim.Report(sim.BuildingId(i));
+                    if(r.Move==FirmMove.Raised&&sim.State.Day-r.MoveDay<30)decided=new Vector2Int(r.Lot,0);
+                }
+                for(int i=0;i<sim.Stats.Population&&mover.x<0;i++)
+                    if(sim.TryScheduled(i,out var c,out _)&&c.LastMove!="")mover=new Vector2Int(c.Work,c.Id);
+            }
+            Check(decided.x>=0,"company decision");
+            Check(mover.x>=0,"move to a better job");
+            Debug.Log("Company decision: "+sim.Report(decided.x).Decision);
+            InspectLot(decided.x);OpenReports();reportPeriod=4;
+            yield return photo("CompanyDecision");
+            InspectLot(mover.x);ListOccupants(true);employeeId=mover.y;workTab=0;
+            yield return photo("JobMove");
+            // Sample notes. No model runs and nothing reaches a provider.
+            mayorMemory=new MayorMemory();
+            mayorMemory.Begin("Reduce traffic",wallet.Day-8);
+            var figures=FiguresNow();figures.day-=8;figures.traffic+=9;figures.net+=400;
+            mayorMemory.Record("Line 2 · 4 min (was 8 min)",figures,MayorMemory.Settle);
+            mayorMemory.Finish("Complete","Watch line 2 for a week, then lower fares if riders keep rising.","Line 2 was crowded.",wallet.Day-8);
+            path=Path.Combine(Application.temporaryCachePath,Guid.NewGuid()+".tide");
+            try{
+                WriteSave(path,SnapshotNow());
+                RestoreMayorMemory(ReadSave(path).mayor);
+            }finally{File.Delete(path);}
+            Check(mayorNotes&&mayorMemory.LastMove.day==wallet.Day-8,"mayor memory save");
+            // The desk needs the player's own launcher, except on its audit page.
+            Close();mayorOpen=true;auditPage="MayorDesk";
+            yield return photo("MayorDesk");
+            mayorOpen=false;
             Debug.Log("City life flight finished");
         }
     }
