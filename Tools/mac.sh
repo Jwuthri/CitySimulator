@@ -221,6 +221,12 @@ case "${1:-build}" in
         grep '^Housing ' "$log"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Housing failed|^Layout ' "$log" | grep -v 'Layout page'; then exit 1; fi
         grep -q '^Housing finished' "$log" ;;
+    developers)
+        log="$PWD/Build/Fusion-Master/developers-player.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -developerQA "${@:2}"
+        grep '^Developers ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Developers failed|^Layout ' "$log" | grep -v 'Layout page'; then exit 1; fi
+        grep -q '^Developers finished' "$log" ;;
     metropolis)
         shift
         log="$PWD/Build/Fusion-Master/metropolis.log"
@@ -316,6 +322,6 @@ case "${1:-build}" in
         fi
         open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|developers|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

@@ -212,6 +212,8 @@ namespace Haven
             // Most offers are rejected. Only a successful whole-household
             // move needs to retain the itinerary after the search.
             Span<MemberTrip> party=size<=16?stackalloc MemberTrip[size]:new MemberTrip[size];
+            // The building comes down, so any home the family can pay will do.
+            bool leaving=whole&&!h.Homeless&&Book.Leaving(from);
             int adults=0,earners=0,tax=0,workers=0;
             var budget=new Household{Members=size};
             var job=new HousingJob{Rates=sim.State.Rates,Pass=sim.State.TransitPass};
@@ -246,7 +248,7 @@ namespace Haven
             if(available<0||available>int.MaxValue){reason="Savings and sale proceeds do not cover the move.";return false;}
             var choice=new MoveChoice{id=id,partner=partner,from=from,work=Workplace(id),share=share,arrears=arrears,
                 fee=fee,sale=proceeds,revision=Edition,oldPrice=sells?h.Price:0,oldDebt=sells?h.Debt:0,oldLoan=h.Loan,
-                fromUnit=h.Unit,motive=!whole?MoveMotive.LeavingHome:Motive(h,c,adults),
+                fromUnit=h.Unit,motive=!whole?MoveMotive.LeavingHome:leaving?MoveMotive.Displaced:Motive(h,c,adults),
                 paid=whole?Min(arrears,(int)available):0};
             budget.Credit=h.Credit;budget.Lead=whole?h.Lead:id;budget.Id=whole?h.Id:id;
             budget.FirstHome=!h.Owner;
@@ -280,7 +282,7 @@ namespace Haven
             if(sim.State.HousingAid&&budget.NetIncome<5000&&affordable>=budget.NetIncome*3/10)affordable+=450;
             // A tenant already short of money still gains from a cheaper lease,
             // so the landlord looks at the rent alone, as at a renewal.
-            bool relief=voluntary&&whole&&!buy&&Strained(h);
+            bool relief=voluntary&&whole&&!buy&&(leaving||Strained(h));
             if(relief)affordable=Max(affordable,budget.NetIncome*45/100+(sim.State.HousingAid&&budget.NetIncome<5000?450:0));
             int best=int.MaxValue,lost=int.MaxValue,compared=0,neighbourhoods=0;
             Span<int> trips=size<=16?stackalloc int[size]:new int[size];
@@ -314,7 +316,7 @@ namespace Haven
                         if(v.key==from&&v.unit==h.Unit-1)continue;
                         bool let=!Vacant(round,v,size,units);
                         if(let&&(buy||round==null||!round.leases.ContainsKey(v.Key)||v.run<units))continue;
-                        if(resale==null&&v.owner==HousingBook.Authority&&(buy||!HousingBook.Eligible(h,budget,v.Rent(units,int.MaxValue/2))))continue;
+                        if(resale==null&&v.owner==HousingBook.Authority&&(buy||!leaving&&!HousingBook.Eligible(h,budget,v.Rent(units,int.MaxValue/2))))continue;
                         if(buy&&resale==null&&v.Price(units)*9L/10>most)continue;
                         var next=budget;
                         next.ExtraUnits=units-1;
@@ -344,7 +346,7 @@ namespace Haven
                         // Voluntary transfers must save at least ten percent
                         // in monthly housing costs or secure a first purchase.
                         int monthly=buy?next.Mortgage+next.Price/720:next.Rent;
-                        if(voluntary&&!h.Homeless&&(!buy||h.Owner)&&monthly>h.Housing*9/10)continue;
+                        if(voluntary&&!h.Homeless&&!leaving&&(!buy||h.Owner)&&monthly>h.Housing*9/10)continue;
                         int score=HomeScore(v.key,party,whole?size-adults:0,monthly+Flat.Energy(v.Key,next.Renewed,Today)*units,next,id,out int minutes,out bool school)-
                             (resale==null?3*v.quality:0);
                         if(let){

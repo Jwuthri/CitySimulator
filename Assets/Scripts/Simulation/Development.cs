@@ -223,6 +223,7 @@ namespace Haven
             if (t.rules.Planned && t.level!=p.Level)t.rules.SetHeight(ref t.wings,p.Level);
             if (t.kind != Kind.Homes) return;
             t.level = p.Level;
+            if (t.condition.notice > 0) return;
             int capacity = Catalog.Capacity(t);
             int fulfillment = math.clamp(t.mood + 25 - Stress[p.Id], 0, 100);
             if (!t.connected || (!t.power && !t.water)) fulfillment = 0;

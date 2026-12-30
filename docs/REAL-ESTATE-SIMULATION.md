@@ -46,10 +46,12 @@ marked **done** once it exists in the simulation and a check has passed.
 | `HousingBook.cs` | Titles, deeds, transfers, audit, save format |
 | `HousingBank.cs` | Banks, credit rules, rates, treasury |
 | `HousingMonth.cs` | Rent, repairs, estates, developers, investors, charts |
+| `Developers.cs` | Strategies, land purchases, proposals and held sites |
 | `CityMarket.cs` | The market for a street grid city |
 | `MarketSheet.cs` | Search, records, charts, banks, owners, policy, maps |
 | `HousingChecks.cs` | Editor checks |
 | `HousingFlight.cs` | Player check with screenshots |
+| `DeveloperChecks.cs`, `DeveloperFlight.cs` | The same for the developers |
 
 `Assets/Scripts/Metro/ParisListings.cs`, `ParisNegotiations.cs` and
 `ParisHousingSearch.cs` hold the shared listing, bidding and search code. Their
@@ -87,6 +89,40 @@ names predate the other cities.
 - **What the street shows**: worn homes look soiled. A building with a third of
   its flats under repair gets a scaffold.
 
+## How developers buy land and propose projects
+
+- **Strategy**: each company builds one kind of building and prefers one kind of
+  neighborhood. Quayside builds luxury condos in expensive areas. Arcade Urban
+  builds shops with homes above in busy areas. Foundry & Co. builds offices in
+  business areas. Orchard Homes builds affordable apartments in low-income areas.
+  Skyline Partners builds high-rises next to other tall buildings. Keystone Living
+  builds row houses in built-up areas. A company also gets the homes that the
+  player zones for its kind of building more often than the others.
+- **Search**: once a week each free company looks at a sample of buildings and of
+  open land next to a road. It keeps the site with the best profit and fit. A
+  company holds one site at a time.
+- **Price**: every owner in a building has a price. A family that owns its flat
+  asks 25% above the market, and one in six refuses at any price. The company
+  works out what the site is worth after the works, the fees and its profit, and
+  offers part of the difference. When two companies want a site, the higher offer
+  wins. The sellers are paid that day. Owners who sell stay as tenants.
+- **Never for sale**: protected, historic and mapped buildings, landmarks, sites
+  with a district plan, public homes, and any layout that the player edited.
+- **Proposal**: a week later the company files a proposal in Housing > Permits.
+  At most three wait at once, and each expires after 45 days. An expired or
+  refused proposal changes nothing on the map.
+- **Terms**: the player can ask for public homes, a payment and fewer floors. The
+  company accepts its own offer, or any terms that leave the profit it needs.
+- **Approval**: each household gets three months of rent and looks for a home
+  every week. Work starts on the morning after the last one leaves. If a
+  household is still there after 180 days, the project ends and it stays.
+- **After a refusal**: the company comes back later with a lower building. After
+  three failed proposals it sells the site to another company, or gives it up. A
+  building becomes an ordinary rental again. Bankrupt companies lose their sites
+  to the richest other company.
+- **Offices**: a finished office building is sold to an investment fund for a
+  year of rent at the yield the fund requires, or let by the company.
+
 ## Results, 29 December 2026
 
 Run `./Tools/mac.sh test`, `./Tools/mac.sh housing` and
@@ -116,10 +152,12 @@ A simulated day, with the daily audit on:
 
 - A family in a temporary flat still starts its daily trips from its own door.
   The flat, the rent and the dates are real, but the walk is not.
-- Permits cover homes only. Shops, offices and industry start without one.
+- Shops, offices and industry that the player zones start without a permit.
 - Refusals slow down builders on the street grid. In the Paris suburbs, builders
   apply for every lot the player zones, whatever the building pace.
-- A permit cannot limit the height of a building. Use the lot rules for that.
+- The permit for a plot that the player zoned cannot limit the height. Use the lot
+  rules for that. Proposals from developers can be made lower.
+- Developers do not buy land in cities imported from real maps.
 - Only resident investors buy off plan.
 - A bidder walks to a second viewing when the flat is within walking distance in
   a street grid city or central Paris. Other viewings are only counted.

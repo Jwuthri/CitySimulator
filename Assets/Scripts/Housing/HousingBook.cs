@@ -174,7 +174,7 @@ namespace Haven
         internal void PublishDaily(int day,bool advance){
             if(advance)PayTreasury();
             if(settledReport.HasValue)sim.Retotal(settledReport.Value,day);
-            settledReport=null;
+            settledReport=null;Print(day);
             if(!advance||day%7==0)Look(day);
         }
         internal void Daily(int day,bool advance,bool background=false){
@@ -197,11 +197,13 @@ namespace Haven
                 Works(day);
                 Projects(day);
                 Commission(day);
+                Hunt(day);
                 if(day%7==0)Presell(day);
                 if(!background)PayTreasury();
             }
             // A lot that was cleared takes its unanswered plans with it.
-            else if(whole)projects.RemoveAll(p=>p.plan!=PlanState.Settled&&Market.Units(p.address)==0&&!Market.Building(p.address,out _));
+            else if(whole)projects.RemoveAll(p=>p.stage==SiteStage.None&&p.plan!=PlanState.Settled&&Market.Units(p.address)==0&&!Market.Building(p.address,out _));
+            Keep();
             if(whole)Post();passed.Clear();
             if(Proof&&!opening&&whole)Prove(before,"Day "+day);
             if(background){
@@ -209,6 +211,7 @@ namespace Haven
                 dirty=false;
                 return;
             }
+            Print(day);
             if(dirty){Market.Retotal(day);dirty=false;}
             if(!advance||day%7==0)Look(day);
         }

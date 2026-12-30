@@ -116,7 +116,7 @@ namespace Haven
         // three would sell this year, and any who is behind on bills.
         bool BuyOwn(int id,Household h,MoveRound round,int day,System.Collections.Generic.List<ParisListing> active){
             long key=Residence(id),flat=Flat.Key(key,h.Unit-1);
-            if(h.Unit==0||h.Homeless||h.Arrears>0||!Person(id,out var c,out _)||c.Age<18||round.used.Contains(flat)||BusyFlat(flat))return false;
+            if(h.Unit==0||h.Homeless||h.Arrears>0||Book.Kept(key)||!Person(id,out var c,out _)||c.Age<18||round.used.Contains(flat)||BusyFlat(flat))return false;
             int owner=Book.Landlord(flat);
             bool pressed=owner>0&&Person(owner,out _,out var landlord)&&landlord.Arrears>0;
             if(!pressed&&Geo.Hash(Flat.Hash(flat)^(uint)(day/360))%3!=0)return false;
@@ -132,7 +132,7 @@ namespace Haven
         internal bool BuyLease(long key,int id,ref Household h,out string message){
             var d=DirectDeal(id,h);
             if(d.accepted.final==0){message="The landlord declined your offer";return false;}
-            if(h.Owner||h.Homeless||h.Arrears>0||BusyFlat(Flat.Key(key,h.Unit-1))){
+            if(h.Owner||h.Homeless||h.Arrears>0||Book.Kept(key)||BusyFlat(Flat.Key(key,h.Unit-1))){
                 message="Home unavailable or already in negotiation";return false;
             }
             var pending=new ParisListing{from=key,to=key,fromUnit=h.Unit,toUnit=h.Unit,id=id,lease=true,manual=true,
