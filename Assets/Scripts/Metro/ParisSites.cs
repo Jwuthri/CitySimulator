@@ -10,9 +10,13 @@ namespace Haven
     [Serializable] public struct ParisSite
     {
         public int x,z,hub,day;
+        // The day the work ends, and the day a refused plot may be used again.
+        // Both are zero for homes that opened at once in an older save.
+        public int ready,empty;
         public Tile building;
         public Vector2Int Cell=>new Vector2Int(x,z);
         public int Residents=>building.kind==Kind.Homes?Catalog.Capacity(building):0;
+        internal bool Rising(int today)=>empty>0||ready>0&&ready>=today;
         public int Jobs=>Catalog.JobCapacity(building);
     }
 
@@ -49,9 +53,20 @@ namespace Haven
             }
             return id;
         }
-        void RestoreSites(){
+        // The simulation answers permits and finishes homes by itself.
+        ParisSite[] shown;
+        int shownDay;
+        bool rising;
+        void SyncSites(){
+            var now=sim.State.ParisSites;int today=sim.State.Day;
+            if(shown==now&&(!rising||shownDay==today))return;
+            shown=now;shownDay=today;rising=false;
             sites.Clear();
-            foreach(var s in sim.State.ParisSites??Array.Empty<ParisSite>())sites[s.Cell]=s;
+            foreach(var s in now??Array.Empty<ParisSite>()){sites[s.Cell]=s;rising|=s.Rising(today);}
+            RebuildSites();
+        }
+        void RestoreSites(){
+            shown=null;rising=true;shownDay=-1;SyncSites();
             removed=new HashSet<int>(sim.State.ClearedParisBuildings??Array.Empty<int>());
             var g=new Geo();
             g.Box(0,.26f,0,15.6f,.15f,15.6f,C(0x75dabe));marker=g.Bake();
@@ -86,6 +101,7 @@ namespace Haven
             return clearing&&!found?"Choose a building to clear":null;
         }
         internal void Plan(Vector2Int start,Vector2Int end,Tile choice,bool erase){
+            SyncSites();
             preview.Clear();demolish.Clear();Reason=null;Cost=0;Cursor=end;
             proposal=choice;clearing=erase;Previewing=true;revision=sim.Revision;
             var span=end-start;
@@ -109,6 +125,7 @@ namespace Haven
         }
         internal bool Apply(){
             if(!Previewing||Reason!=null||revision!=sim.Revision||Cost>sim.State.Money)return false;
+            SyncSites();
             history.Push((sim.State.ParisSites,sim.State.ClearedParisBuildings,Cost));
             sim.State.Money-=Cost;
             if(demolish.Count>0){
@@ -123,7 +140,9 @@ namespace Haven
                 else{
                     var t=proposal;
                     t.level=Max(1,t.level);
-                    sites[pos]=new ParisSite{x=pos.x,z=pos.y,day=sim.State.Day,hub=region.FrontHub(Point(pos),Closest(Point(pos))),building=t};
+                    // Builders file their plans tomorrow. Other lots open at once.
+                    int ready=t.kind==Kind.Homes?sim.State.Day+1+Catalog.Duration(t):0;
+                    sites[pos]=new ParisSite{x=pos.x,z=pos.y,day=sim.State.Day,ready=ready,hub=region.FrontHub(Point(pos),Closest(Point(pos))),building=t};
                 }
             }
             var saved=new ParisSite[sites.Count];sites.Values.CopyTo(saved,0);sim.State.ParisSites=saved;
@@ -134,7 +153,11 @@ namespace Haven
             if(history.Count==0)return false;
             var before=history.Pop();
             sim.State.ApplyCash(before.cost);
-            sim.State.ParisSites=before.buildings;sim.State.ClearedParisBuildings=before.cleared;
+            // Undo the edit itself. Lots that stay keep their permits and progress.
+            SyncSites();
+            var kept=(ParisSite[])before.buildings?.Clone();
+            for(int i=0;i<(kept?.Length??0);i++)if(sites.TryGetValue(kept[i].Cell,out var now))kept[i]=now;
+            sim.State.ParisSites=kept;sim.State.ClearedParisBuildings=before.cleared;
             foreach(var c in resident){c.version++;c.lod=0;}
             DisposeSites();RestoreSites();sim.Refresh();
             return true;
@@ -154,11 +177,14 @@ namespace Haven
             }else{
                 g.Box(0,.004f,0,15.96f,.23f,15.96f,C(0xbab5a8));
                 g.origin=Vector3.up*.13f;
+                if(site.empty>0){g.Box(0,.1f,0,15,.05f,15,C(0x8b9a68));return g.Bake();}
+                t.build=Max(0,site.ready-sim.State.Day);
                 Architecture.Draw(g,t,(int)(Hash((uint)(site.x*7919+site.z))%200000)+1);
             }
             return g.Bake();
         }
         void DrawSites(Camera cam,Material mat,Vector3 center){
+            SyncSites();
             foreach(var kv in sites){
                 var p=Point(kv.Key);
                 if((p-center).sqrMagnitude>3200*3200)continue;

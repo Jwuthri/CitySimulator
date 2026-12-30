@@ -69,6 +69,12 @@ namespace Haven
             }
         }
         static readonly Kind[] providerTypes={Kind.Power,Kind.Water,Kind.Clinic,Kind.School,Kind.Police,Kind.Fire,Kind.Waste,Kind.Park};
+        string SiteStatus(long key){
+            if(sim.Book.PlanAt(key)>=0)return "Plans waiting";
+            if(sim.Homes.Building(key,out int days))return $"Building, {days} days left";
+            foreach(var s in wallet.ParisSites)if(ParisRegion.SiteKey(s.Cell)==key&&s.empty>0)return $"Plans refused, {Max(1,s.empty-wallet.Day)} days left";
+            return "Opens tomorrow";
+        }
         void SuburbCard(){
             var g=sim.Region;
             if(inspectVersion!=g.version){InspectSuburb(default,focus,true);return;}
@@ -82,8 +88,12 @@ namespace Haven
             if(Button(R(x+296,y,36,30),"×")){inspectArea=inspectPlace=-1;return;}
             y+=37;
             string title=inspectPlace<0?"Station district":a.kind+"   ·   "+(!a.connected?"No street access":
-                !a.powered?"No power":!a.wet?"No water":a.homes>0?a.residents+" / "+a.homes+" residents":a.filled+" / "+a.posts+" staff");
-            Txt(R(x,y,330,23),title,14,Mint,true);y+=31;
+                !a.powered?"No power":!a.wet?"No water":a.rising?SiteStatus(a.key):a.homes>0?a.residents+" / "+a.homes+" residents":a.filled+" / "+a.posts+" staff");
+            Txt(R(x,y,330,23),title,14,Mint,true);
+            if(inspectPlace>=0&&a.rising&&sim.Book.PlanAt(a.key)>=0&&PrimaryButton(R(x+222,y-3,110,28),"Review plans")){
+                long site=a.key;Open(Panel.Housing);OpenPlan(site);return;
+            }
+            y+=31;
             void Pair(string first,string second){
                 Txt(R(x,y,168,24),first,14,Pearl);Txt(R(x+165,y,170,24),second,14,Pearl);y+=25;
             }

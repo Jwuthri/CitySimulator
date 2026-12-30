@@ -49,8 +49,62 @@ namespace Haven
         internal override IEnumerable<(long address,int days)> Sites(){
             foreach(var site in base.Sites())yield return site;
             for(int j=surveyCount;j<coreStart;j++)
-                if(places[j].built&&places[j].kind==Kind.Homes)yield return (places[j].key,0);
+                if(places[j].built&&places[j].kind==Kind.Homes&&places[j].homes>0)yield return (places[j].key,Left(j));
         }
+        // ---- Building permits ------------------------------------------
+        // Days of work that remain on a player's lot.
+        int Left(int j)=>j<0||!places[j].built||places[j].homes==0?0:Max(0,sim.State.ParisSites[places[j].source].ready-calendar);
+        internal override bool Building(long address,out int days){
+            if(address<0)return base.Building(address,out days);
+            days=Left(AddressIndex(address));return days>0;
+        }
+        internal override int Permit(long address,int days,int units){
+            if(address<0)return base.Permit(address,days,units);
+            int j=AddressIndex(address);
+            if(j<0||days<Catalog.Duration(sim.State.ParisSites[places[j].source].building))return 0;
+            int wait=Review(units,(uint)PriceSeed(address));
+            Delay(address,wait);
+            return wait;
+        }
+        internal override void Delay(long address,int days){
+            if(address<0){base.Delay(address,days);return;}
+            Change(address,(ref ParisSite s)=>s.ready+=days);
+        }
+        internal override void Vacate(long address,int days){
+            if(address<0){base.Vacate(address,days);return;}
+            Change(address,(ref ParisSite s)=>{s.ready=0;s.empty=calendar+days;});
+        }
+        delegate void SiteEdit(ref ParisSite site);
+        // Copy on write, because a save may still read the old list. Moving a
+        // date leaves every address in place, so the layout can stay.
+        void Change(long address,SiteEdit edit){
+            int j=AddressIndex(address);
+            if(j<0||!places[j].built)return;
+            var old=sim.State.ParisSites;var next=(ParisSite[])old.Clone();
+            ref var site=ref next[places[j].source];
+            edit(ref site);
+            sim.State.ParisSites=next;
+            if(old==previousSites&&site.empty==0)previousSites=next;
+        }
+        // Finished homes open, and builders come back to refused plots.
+        void OpenSites(int day){
+            var list=sim.State.ParisSites;
+            for(int i=0;i<(list?.Length??0);i++){
+                if(list[i].empty==0||day<list[i].empty)continue;
+                if(list==sim.State.ParisSites)list=(ParisSite[])list.Clone();
+                list[i].empty=0;list[i].ready=day+Catalog.Duration(list[i].building);
+            }
+            sim.State.ParisSites=list;
+            foreach(int j in siteIndex.Values)
+                if(places[j].rising&&!list[places[j].source].Rising(day)){layoutReady=false;break;}
+            Layout(day);
+        }
+        internal override (bool school,bool clinic,int traffic) Nearby(long address){
+            if(address<0)return base.Nearby(address);
+            int j=AddressIndex(address);
+            return j<0?default:(access[j-surveyCount].school>0,access[j-surveyCount].clinic>0,areas[places[j].hub].traffic);
+        }
+        internal override MarketReport LocalMarket(long address)=>address<0?sim.Market:market;
         internal override int Edition=>version;
         internal override bool Ready=>residentsReady;
         internal override int Zones=>hubs.Length+1;

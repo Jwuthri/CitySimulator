@@ -80,6 +80,9 @@ namespace Haven
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisMovesQA")>=0){
                 yield return ParisMoveFlight(photo);yield break;
             }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisPermitQA")>=0){
+                yield return ParisPermitFlight(photo);yield break;
+            }
             Debug.Log($"Metropolis census {g.population} population, {g.employed} workers, {g.positions} jobs, {g.drivers} drivers, {g.walkers} walkers, {g.pupils} pupils, {g.inbound} inbound, {g.outbound} outbound, {g.outer} outer, {g.receipts} tax, {g.maintenance} costs");
             Debug.Log($"Metropolis household accounts {g.market.Households}, owners {g.market.Owners}, renters {g.market.Renters}, monthly income {g.market.AverageIncome}, bonds {g.BondCount}");
             Check(g.market.Households>100000&&g.market.Owners>0&&g.market.Renters>0&&g.BondCount>100000,"regional finances and social ties");
@@ -347,6 +350,10 @@ namespace Haven
                 int homes=g.hubs[near].homes;
                 if(g.StreetAt(ParisWorld.Point(cell),near,80)<0)continue;
                 if(!outskirts.Apply())continue;
+                // This pass is about residents, so skip the permit and the work.
+                var opened=(ParisSite[])wallet.ParisSites.Clone();
+                for(int k=0;k<opened.Length;k++)opened[k].ready=0;
+                wallet.ParisSites=opened;sim.Refresh();
                 built=outskirts.SiteCount==2;testCell=cell;
                 var address=g.places[g.SitePlace(cell)];
                 Check(address.Open&&address.residents>0,"utility connection and initial move-in");
