@@ -147,27 +147,45 @@ namespace Haven
         // city publishes exactly the same figures.
         internal MarketReport RecountCore()=>Recount(sim.Market,0,CoreHouseholds);
         internal virtual void Retotal(int day)=>sim.Retotal(RecountCore(),day);
+        struct Tally {
+            internal int owners,insecure,homeless,burdened,assisted,negotiated;
+            internal long gross,balance,savings,equity,burden,support;
+        }
+        // Accounts are only read here, so ranges of them are counted side by
+        // side. This can run on a background thread, where no job can start.
         protected MarketReport Recount(MarketReport m,int from,int to){
-            m.Owners=m.Insecure=m.Homeless=m.Burdened=m.Assisted=m.Negotiated=0;
-            long gross=0,balance=0,savings=0,equity=0,burden=0,support=0;
+            var sum=new Tally();
             var job=new HousingJob{HousingAid=sim.State.HousingAid};
-            for(int i=from;i<to;i++){
-                var h=At(i);
-                int aid=job.Reassess(ref h);
-                if(h.Insecure)m.Insecure++;
-                if(h.Homeless)m.Homeless++;
-                if(h.AgreedRent>0&&h.AgreedRent<QuoteAt(AddressOf(i)).Rent*(1+h.ExtraUnits))m.Negotiated++;
-                if(aid>0)m.Assisted++;
-                if(h.Burden>30)m.Burdened++;
-                if(h.Owner)m.Owners++;
-                support+=aid;gross+=h.Income;balance+=h.Balance;savings+=h.Savings;equity+=h.Equity;burden+=h.Burden;
-            }
+            const int Block=4096;
+            var gate=new object();
+            System.Threading.Tasks.Parallel.For(0,(to-from+Block-1)/Block,()=>new Tally(),(block,_,t)=>{
+                int first=from+block*Block,last=Min(to,first+Block);
+                for(int i=first;i<last;i++){
+                    var h=At(i);
+                    int aid=job.Reassess(ref h);
+                    if(h.Insecure)t.insecure++;
+                    if(h.Homeless)t.homeless++;
+                    if(h.AgreedRent>0&&h.AgreedRent<QuoteAt(AddressOf(i)).Rent*(1+h.ExtraUnits))t.negotiated++;
+                    if(aid>0)t.assisted++;
+                    if(h.Burden>30)t.burdened++;
+                    if(h.Owner)t.owners++;
+                    t.support+=aid;t.gross+=h.Income;t.balance+=h.Balance;t.savings+=h.Savings;t.equity+=h.Equity;t.burden+=h.Burden;
+                }
+                return t;
+            },t=>{lock(gate){
+                sum.owners+=t.owners;sum.insecure+=t.insecure;sum.homeless+=t.homeless;
+                sum.burdened+=t.burdened;sum.assisted+=t.assisted;sum.negotiated+=t.negotiated;
+                sum.gross+=t.gross;sum.balance+=t.balance;sum.savings+=t.savings;
+                sum.equity+=t.equity;sum.burden+=t.burden;sum.support+=t.support;
+            }});
+            m.Owners=sum.owners;m.Insecure=sum.insecure;m.Homeless=sum.homeless;
+            m.Burdened=sum.burdened;m.Assisted=sum.assisted;m.Negotiated=sum.negotiated;
             int occupied=Max(1,to-from);
             m.Renters=to-from-m.Owners-m.Homeless;
-            m.AverageIncome=(int)(gross/occupied);m.AverageSavings=(int)(savings/occupied);
-            m.AverageBalance=(int)(balance/occupied);m.AverageEquity=(int)(equity/Max(1,m.Owners));
-            m.AverageBurden=(int)(burden/occupied);
-            m.AidCost=(int)((support+249)/250);m.AidPaid=job.HousingAid?m.AidCost:0;
+            m.AverageIncome=(int)(sum.gross/occupied);m.AverageSavings=(int)(sum.savings/occupied);
+            m.AverageBalance=(int)(sum.balance/occupied);m.AverageEquity=(int)(sum.equity/Max(1,m.Owners));
+            m.AverageBurden=(int)(sum.burden/occupied);
+            m.AidCost=(int)((sum.support+249)/250);m.AidPaid=job.HousingAid?m.AidCost:0;
             return m;
         }
         internal virtual void Counted(int i,int owners){
