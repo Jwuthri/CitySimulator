@@ -68,6 +68,7 @@ namespace Haven
                     var sites=new List<int>();twin.Branches(f.Lot,sites);
                     Check(sites.Count==f.Sites&&sites.Select(id=>twin.Business(id).Name).Distinct().Count()==1,"A chain shares its name");
                 }
+                Trouble(twin,firms.First(f=>f.Sites>1).Lot);
                 Debug.Log($"Firm checks passed. {failed.Count} firms failed, {replaced} replaced after {wait/Math.Max(1,replaced)} days on average, {trades} by another trade. {chains} chains of {firms.Count} firms, the largest has {largest} addresses. {clock.Elapsed.TotalSeconds:F0} s.");
             }finally{twin?.Dispose();}
         }
@@ -76,9 +77,10 @@ namespace Haven
         static void Replay(CitySim twin,Dictionary<int,(string name,int day)> failed,ref int replaced,ref int trades,ref long wait){
             var trade=new Dictionary<int,string>();
             var other=Load(twin);
-            try{for(int day=201;day<=720;day++){
+            try{for(int day=200;day<720;day++){
                 var cash=Reports(twin).ToDictionary(r=>r.Lot,r=>r);
                 twin.Step();other.Step();
+                Check(twin.State.Day==day,"The town is on day "+twin.State.Day);
                 if(day%60==20)Same(twin,other,"Two runs differ");
                 if(day==310||day==517)Reload(twin);
                 foreach(var r in Reports(twin)){
@@ -105,11 +107,28 @@ namespace Haven
         // A reloaded town has the same books, and three weeks later the same
         // firms and branches.
         static void Reload(CitySim town){
-            using var one=Load(town);using var two=Load(one);
+            using var one=Load(town);
             Same(town,one,"A reload changes a firm");
+            for(int day=0;day<9;day++)one.Step();
+            using var two=Load(one);
             for(int day=0;day<21;day++){one.Step();two.Step();}
             string List(CitySim sim)=>string.Join("\n",Reports(sim).Select(r=>r.Lot+" "+sim.Business(r.Lot).Name+" "+r.Opened+" "+r.Lease+" "+r.ClosedUntil));
             Check(List(one)==List(two),"The firms differ three weeks after a reload");
+        }
+
+        // A chain short of cash gives up the address that loses most per post.
+        static void Trouble(CitySim town,int lot){
+            var sites=new List<int>();town.Branches(lot,sites);
+            int weak=sites[sites.Count-1],poor=sites[0];
+            using var sim=Load(town,s=>{
+                for(int i=0;i<s.Businesses.Length;i++){
+                    ref var r=ref s.Businesses[i];
+                    if(!sites.Contains(r.Lot))continue;
+                    r.LossWeeks=3;r.Weekly=-(r.Lot==weak?90:10)*Math.Max(1,r.Crew.Positions);r.Capital=r.Lot==poor?1:5000;
+                }
+            });
+            sim.Retreat(sites,sim.State.Day);
+            Check(sites.All(id=>sim.Report(id).Bankrupt==(id==weak))&&sim.Report(poor).Capital==5001&&sim.Report(weak).Capital==0,"The chain kept its weakest branch");
         }
 
         static void Names(){

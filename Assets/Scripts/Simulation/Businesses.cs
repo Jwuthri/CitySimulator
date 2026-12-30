@@ -324,7 +324,7 @@ namespace Haven
 
         // When one address is about to run dry, the chain closes its weakest one
         // and moves what cash that has to the one in need.
-        void Retreat(List<int> sites,int day){
+        internal void Retreat(List<int> sites,int day){
             int weakest=-1,poorest=-1;long low=long.MaxValue,cash=long.MaxValue;bool trouble=false;
             foreach(int id in sites){
                 var r=reports[id];
