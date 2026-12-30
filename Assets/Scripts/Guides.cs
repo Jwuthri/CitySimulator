@@ -327,7 +327,7 @@ namespace Haven
         static string LineCode(int net)=>net>=Passengers.M&&net<Passengers.S?MetroNetwork.Name(net-Passengers.M):(net<Passengers.M?"Bus ":net<Passengers.R?"S":"R")+ServiceId.Line(net);
         static Color32 NetworkTint(int net)=>net<0?GuideTeal:net<Passengers.M?BusNetwork.Color(net):
             net<Passengers.S?MetroNetwork.Color(net-Passengers.M):RailNetwork.Color(net-Passengers.S);
-        static string CommuteService(Citizen c)
+        internal static string CommuteService(Citizen c)
         {
             if(c.LegCount==0)return c.Mode;
             string lines=LineCode(c.ServiceAt(0));

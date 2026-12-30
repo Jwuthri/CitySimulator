@@ -95,15 +95,8 @@ namespace Haven
                 tip=active&&!there?"Join this trip":"Advance to "+ClockText(there?o.End:o.Depart)+(c.SchoolDrive(o)?" and follow by car":bike?" and follow by bicycle":" and follow on foot");
         }
 
-        bool SocialPerson(int id,out Citizen person){
-            if(sim.Region!=null&&!sim.CoreIndex(id,out _)){
-                int n=sim.Region.PersonById(id);
-                if(n>=0){person=sim.Region.Occupant(n);return true;}
-            }
-            return sim.TryCitizen(id,out person);
-        }
-        string FamilyName(int id)=>SocialPerson(id,out var c)?c.Name:
-            id<ParisRegion.SuburbId?Haven.Names.FullName(id):sim.Region?.FormerName(id)??"Former resident";
+        bool SocialPerson(int id,out Citizen person)=>sim.Anyone(id,out person);
+        string FamilyName(int id)=>sim.NameOf(id);
         void OpenConnection(int id,bool family){
             if(sim.Region!=null&&!sim.CoreIndex(id,out _)){
                 int n=sim.Region.PersonById(id);
