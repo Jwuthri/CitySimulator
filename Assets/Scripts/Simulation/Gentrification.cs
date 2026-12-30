@@ -180,13 +180,14 @@ namespace Haven
             var sum=new (long families,long members,long workers,long earned,long idle)[zones];
             var jobs=new int[zones,3];var houses=new long[zones];var units=new long[zones];var rents=new long[zones];
             long allRent=0,allUnits=0;
-            for(int i=0;i<homes.Households;i++){
-                var h=homes.At(i);
-                ref var s=ref sum[homes.MarketZone(homes.AddressOf(i))];
-                s.families++;s.members+=h.Members;s.workers+=h.Workers;s.earned+=h.Earnings;if(h.Workers==0)s.idle++;
-            }
             foreach(long key in homes.Addresses(0)){
                 var q=homes.QuoteAt(key);int z=homes.MarketZone(key);
+                ref var s=ref sum[z];
+                homes.Range(key,out int first,out int count);
+                for(int i=first;i<first+count;i++){
+                    var h=homes.At(i);
+                    s.families++;s.members+=h.Members;s.workers+=h.Workers;s.earned+=h.Earnings;if(h.Workers==0)s.idle++;
+                }
                 units[z]+=q.Units;rents[z]+=(long)q.Rent*q.Units;allRent+=(long)q.Rent*q.Units;allUnits+=q.Units;
                 if(q.Form/8==1)houses[z]+=q.Units;
             }
