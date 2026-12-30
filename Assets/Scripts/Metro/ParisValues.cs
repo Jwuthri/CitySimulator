@@ -95,14 +95,13 @@ namespace Haven
             }
             // One multi-source search on the street graph. Stop at the
             // furthest distance that changes an appraisal.
-            if(++epoch==int.MaxValue){Array.Clear(mark,0,mark.Length);epoch=1;}
-            heapSize=0;
+            var q=NewSearch();
             for(int j=surveyCount;j<coreStart;j++){
                 ref var a=ref places[j];
                 if(!a.Open)continue;
                 if(a.posts>0){
                     float distance=Door(j);
-                    if(mark[a.node]!=epoch||distance<cost[a.node])QueueNode(a.node,-1,distance,-1);
+                    if(mark[a.node]!=q.epoch||distance<cost[a.node])QueueNode(q,a.node,-1,distance,-1);
                 }
                 if(a.kind==Kind.Offices)continue;
                 var t=Building(j);
@@ -113,10 +112,10 @@ namespace Haven
                     Spread(a.point,a.hub,a.kind,Catalog.Reach(t,outreach),100);
                 if(a.kind==Kind.Road&&t.busMask!=0)Spread(a.point,a.hub,Kind.Road,5,1);
             }
-            while(heapSize>0)Expand(PopNode(),-1,24*Grid.Size,true);
+            while(q.size>0)Expand(q,PopNode(q),-1,24*Grid.Size,true);
             for(int j=surveyCount;j<coreStart;j++){
                 ref var a=ref places[j];
-                if(a.kind==Kind.Homes)access[j-surveyCount].jobs=a.connected&&mark[a.node]==epoch?
+                if(a.kind==Kind.Homes)access[j-surveyCount].jobs=a.connected&&mark[a.node]==q.epoch?
                     Min(50,(int)((cost[a.node]+Door(j))/Grid.Size)):50;
             }
             locationDirty=false;

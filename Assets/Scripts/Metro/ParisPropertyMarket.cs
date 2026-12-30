@@ -72,16 +72,33 @@ namespace Haven
             buyers.Clear();
             if(nearbyBuyers.Length!=Zones)nearbyBuyers=new List<int>[Zones];
             foreach(var pool in nearbyBuyers)pool?.Clear();
-            void Consider(in Household h,long address){
-                if(h.Owner||h.Homeless||h.Arrears>0||h.Savings<2350||h.NetIncome<=h.Essentials+h.Transport)return;
-                if(h.Lead<=0)return;
-                buyers.Add(h.Lead);
-                (nearbyBuyers[MarketZone(address)]??=new List<int>()).Add(h.Lead);
-            }
-            var core=Core;
-            for(int i=0;i<core.Length;i++)Consider(core[i],-1L-core[i].Home);
-            for(int i=core.Length;i<Households;i++)Consider(At(i),AddressOf(i));
+            bool Qualified(in Household h)=>!h.Owner&&!h.Homeless&&h.Arrears<=0&&h.Savings>=2350&&
+                h.NetIncome>h.Essentials+h.Transport&&h.Lead>0;
+            var rows=Scan(Qualified);
+            var leads=new int[rows.Count];var zones=new int[rows.Count];
+            System.Threading.Tasks.Parallel.For(0,rows.Count,i=>{
+                leads[i]=At(rows[i]).Lead;zones[i]=MarketZone(AddressOf(rows[i]));
+            });
+            buyers.AddRange(leads);
+            for(int i=0;i<leads.Length;i++)(nearbyBuyers[zones[i]]??=new List<int>()).Add(leads[i]);
             buyerVersion=Edition;
+        }
+        delegate bool Test(in Household h);
+        // Accounts that pass a test, in ledger order. Every core reads a part.
+        // The test may only read.
+        List<int> Scan(Test test){
+            const int block=16384;
+            int all=Households;
+            var found=new List<int>[(all+block-1)/block];
+            System.Threading.Tasks.Parallel.For(0,found.Length,b=>{
+                var list=new List<int>();var core=Core;
+                for(int k=b*block,end=Min(all,k+block);k<end;k++)
+                    if(k<core.Length?test(core[k]):test(At(k)))list.Add(k);
+                found[b]=list;
+            });
+            var result=new List<int>();
+            foreach(var list in found)result.AddRange(list);
+            return result;
         }
         void HoldParty(MoveChoice m,MoveRound round,bool add){
             if(m.from==m.to)return;

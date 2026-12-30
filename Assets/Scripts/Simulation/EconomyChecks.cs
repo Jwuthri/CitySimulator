@@ -67,7 +67,7 @@ namespace Haven
             // Its large team ruins the good shop after eight weeks.
             for(int i=0;i<49;i++)sim.Step();
             var state=Copy(sim);
-            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
+            for(int i=0;i<state.Businesses.Length;i++){state.Businesses[i].Appeal=0;state.Businesses[i].Today=default;}
             using var even=new CitySim(Map(sim),n,state);
             // Loading keeps the day's sales. Count them again.
             even.Refresh();
@@ -98,7 +98,7 @@ namespace Haven
             // Same people and shops, without anyone's preferences.
             var state=Copy(sim);
             var totals=new Dictionary<(int,Kind),(int with,int without,int shops)>();
-            for(int i=0;i<state.Businesses.Length;i++)state.Businesses[i].Appeal=0;
+            for(int i=0;i<state.Businesses.Length;i++){state.Businesses[i].Appeal=0;state.Businesses[i].Today=default;}
             using(var even=new CitySim(Map(sim),Grid.N,state)){
                 // Loading keeps the day's sales. Count them again.
                 even.Refresh();

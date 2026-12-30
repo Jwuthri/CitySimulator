@@ -248,10 +248,10 @@ namespace Haven
             int lot=(int)(-key-1);
             var house=new House{key=key,lot=lot};
             Range(key,out int first,out int count);
+            int start=sim.RosterStart(lot);
             for(int k=first;k<first+count;k++){
                 var h=sim.AccountAt(k);
-                var u=new Dwelling{account=h};house.units.Add(u);
-                for(int m=h.FirstSlot;m<h.FirstSlot+h.Members;m++)if(sim.TryResident(lot,m,out var c))u.members.Add(c);
+                house.units.Add(new Dwelling(sim,start+h.FirstSlot,h.Members){account=h});
             }
             return house;
         }

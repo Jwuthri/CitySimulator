@@ -12,17 +12,33 @@ namespace Haven
         // on every segment until this household accepts or rejects the home.
         internal sealed class MoveRound {
             // Flats and households that are committed today, by flat.
-            internal readonly HashSet<long> used=new();
+            internal readonly HashSet<long> used;
             // Beds promised at each address before anyone has moved.
-            internal readonly Dictionary<long,int> beds=new();
+            internal readonly Dictionary<long,int> beds;
             internal int[] interest;
             internal int settlementDay;
             internal readonly HashSet<int> trips=new();
             internal readonly Dictionary<(int,int),int> seats=new();
+            internal MoveRound(){used=new();beds=new();}
+            // A search made ahead of its turn. It reads today's promises and
+            // keeps the homes it compared. Promises only grow, so its result
+            // holds for as long as all of those are still free.
+            internal readonly List<(Listing home,int size,int units)> seen;
+            internal readonly List<int> viewed;
+            internal MoveRound(MoveRound today){
+                used=today.used;beds=today.beds;settlementDay=today.settlementDay;seen=new();viewed=new();
+            }
+        }
+        struct EarlySearch{internal bool ok;internal MoveChoice offer;internal MoveRound view;}
+        bool Vacant(MoveRound round,Listing v,int size,int units)=>BedsLeft(round,v)>=size&&Open(round,v,units);
+        bool StillTrue(MoveRound view,MoveRound round,HashSet<long> changed){
+            if(changed.Count>0)foreach(var (home,size,units) in view.seen)
+                if(changed.Contains(home.key)&&!Vacant(round,home,size,units))return false;
+            return true;
         }
         // Every vacant flat has its own key, landlord and price.
         readonly Dictionary<long,Listing> forRent=new();
-        protected struct Listing {
+        internal struct Listing {
             internal long key;
             internal int unit,run,beds,width,price,rent,quality,owner;
             // A home under contract has an agreed price and an appraisal.
@@ -54,18 +70,29 @@ namespace Haven
             bucket.largest=0;bucket.cheapest=bucket.minimumRent=int.MaxValue;bucket.homes.Clear();
             return bucket;
         }
-        readonly bool[] taken=new bool[Flat.Room];
         readonly int[] owners=new int[Flat.Room];
-        protected void ListHomes(){
-            if(listingVersion==Edition)return;
-            innerHomes.Clear();outerHomes.Clear();forRent.Clear();
-            Array.Clear(vacancies,0,vacancies.Length);Array.Clear(leased,0,leased.Length);
-            if(supply==null||supply.Length!=Zones){supply=new int[Zones];stock=new int[supply.Length];}
-            else{Array.Clear(supply,0,supply.Length);Array.Clear(stock,0,stock.Length);}
-            var districts=rentalIndex;
-            districts.Clear();
-            void Add(long key,int group){
-                if(!Serviced(key,out int free,out int width))return;
+        // One share of the city's homes. The shares are surveyed side by side
+        // and joined in address order, as if one pass had read them all.
+        sealed class HomeShare {
+            internal readonly bool[] taken=new bool[Flat.Room];
+            internal readonly int[] vacancies=new int[HousingBook.OrgCount],leased=new int[HousingBook.OrgCount];
+            internal int[] supply=Array.Empty<int>(),stock;
+            internal readonly List<(int zone,int group,int beds,Listing home)> homes=new();
+            internal void Clear(int zones){
+                homes.Clear();
+                Array.Clear(vacancies,0,vacancies.Length);Array.Clear(leased,0,leased.Length);
+                if(supply.Length!=zones){supply=new int[zones];stock=new int[zones];}
+                else{Array.Clear(supply,0,zones);Array.Clear(stock,0,zones);}
+            }
+        }
+        readonly List<HomeShare> surveys=new();
+        readonly List<(long key,int group)> homeKeys=new();
+        void SurveyHomes(HomeShare s,int from,int to){
+            s.Clear(Zones);
+            var taken=s.taken;
+            for(int i=from;i<to;i++){
+                var (key,group)=homeKeys[i];
+                if(!Serviced(key,out int free,out int width))continue;
                 var q=QuoteAt(key);
                 int units=Min(q.Units,Flat.Room);
                 Array.Clear(taken,0,units);
@@ -73,51 +100,68 @@ namespace Haven
                     for(int u=Max(0,h.Unit-1);u<Min(units,h.Unit+h.ExtraUnits);u++)taken[u]=true;
                     if(h.Tenure!=0||h.Unit==0)return;
                     int landlord=Book.Landlord(Flat.Key(key,h.Unit-1));
-                    if(landlord<0)leased[-1-landlord]+=1+h.ExtraUnits;
+                    if(landlord<0)s.leased[-1-landlord]+=1+h.ExtraUnits;
                 }
                 if(key<0&&!Plain)foreach(ref readonly var h in sim.Ledger.Slice(q.Start,q.Households))Occupy(h);
                 else for(int k=q.Start;k<q.Start+q.Households;k++)Occupy(At(k));
                 int zone=MarketZone(key);
-                stock[zone]+=q.Units;
+                s.stock[zone]+=q.Units;
                 // A large family can lease adjacent vacant units together.
                 // Never count the spare beds on an occupied lease.
                 int available=Max(0,q.Units-q.Households-q.ExtraUnits);
-                supply[zone]+=Min(available,Max(0,free));
+                s.supply[zone]+=Min(available,Max(0,free));
                 int beds=Min(free,width*available);
                 bool open=beds>0&&q.Rent>0&&q.Price>0;
-                DistrictHomes area=null;
                 int run=0,next=0;
                 for(int u=units-1;u>=0;u--){
+                    if(taken[u]){run=0;continue;}
                     long flat=Flat.Key(key,u);
-                    if(taken[u]||Book.Closed(flat)){run=0;continue;}
+                    if(Book.Closed(flat)){run=0;continue;}
                     int owner=Book.Landlord(flat);
-                    if(owner<0)vacancies[-1-owner]++;
+                    if(owner<0)s.vacancies[-1-owner]++;
                     // Neighbouring flats combine only under the same owner.
                     run=owner==next?run+1:1;next=owner;
-                    if(!open)continue;
-                    if(area==null){
-                        // Road groups are scoped to their market zone.
-                        var bucket=(zone,group);
-                        if(!districts.TryGetValue(bucket,out area)){
-                            districts.Add(bucket,area=NextRentalBucket());
-                            (key<0?innerHomes:outerHomes).Add(area);
-                        }
-                        area.largest=Max(area.largest,beds);
+                    if(open)s.homes.Add((zone,group,beds,new Listing{key=key,unit=u,run=run,owner=owner,beds=Min(beds,width*run),
+                        width=width,rent=q.Rent,price=q.Price,quality=Flat.Quality(flat,Book.RenovatedDay(flat),Today)}));
+                }
+            }
+        }
+        protected void ListHomes(){
+            if(listingVersion==Edition)return;
+            innerHomes.Clear();outerHomes.Clear();forRent.Clear();
+            Array.Clear(vacancies,0,vacancies.Length);Array.Clear(leased,0,leased.Length);
+            if(supply==null||supply.Length!=Zones){supply=new int[Zones];stock=new int[supply.Length];}
+            else{Array.Clear(supply,0,supply.Length);Array.Clear(stock,0,stock.Length);}
+            var districts=rentalIndex;
+            districts.Clear();homeKeys.Clear();
+            for(int i=0;i<sim.BuildingCount;i++){
+                int lot=sim.BuildingId(i);
+                if(sim.Tiles[lot].kind==Kind.Homes)homeKeys.Add((-1L-lot,sim.Tiles[lot].group));
+            }
+            ListOutside((key,group)=>homeKeys.Add((key,group)));
+            int shares=Clamp(homeKeys.Count/64,1,32);
+            while(surveys.Count<shares)surveys.Add(new HomeShare());
+            System.Threading.Tasks.Parallel.For(0,shares,i=>SurveyHomes(surveys[i],
+                (int)((long)homeKeys.Count*i/shares),(int)((long)homeKeys.Count*(i+1)/shares)));
+            for(int n=0;n<shares;n++){
+                var s=surveys[n];
+                for(int i=0;i<vacancies.Length;i++){vacancies[i]+=s.vacancies[i];leased[i]+=s.leased[i];}
+                for(int i=0;i<supply.Length;i++){supply[i]+=s.supply[i];stock[i]+=s.stock[i];}
+                foreach(var (zone,group,beds,home) in s.homes){
+                    // Road groups are scoped to their market zone.
+                    var bucket=(zone,home.key<0?group:int.MinValue);
+                    if(!districts.TryGetValue(bucket,out var area)){
+                        districts.Add(bucket,area=NextRentalBucket());
+                        (home.key<0?innerHomes:outerHomes).Add(area);
                     }
-                    var home=forRent[flat]=new Listing{key=key,unit=u,run=run,owner=owner,beds=Min(beds,width*run),
-                        width=width,rent=q.Rent,price=q.Price,quality=Flat.Quality(flat,Book.RenovatedDay(flat),Today)};
+                    area.largest=Max(area.largest,beds);
+                    forRent[home.Key]=home;
                     area.homes.Add(home);area.cheapest=Min(area.cheapest,home.Price(1));
                     // A single unit at the lowest social rent is a lower
                     // bound for every household, including larger families.
                     area.minimumRent=Min(area.minimumRent,home.Rent(1,0));
                 }
             }
-            for(int i=0;i<sim.BuildingCount;i++){
-                int lot=sim.BuildingId(i);
-                if(sim.Tiles[lot].kind==Kind.Homes)Add(-1L-lot,sim.Tiles[lot].group);
-            }
-            districts.Clear();
-            ListOutside(Add);
             listingVersion=Edition;
         }
         static int BedsLeft(MoveRound round,Listing v)=>
@@ -255,7 +299,8 @@ namespace Haven
                     for(int j=0;j<Min(area.homes.Count,32)&&seen<4;j++){
                         var v=area.homes[(int)((offset+j*7919L)%area.homes.Count)];
                         int units=(size+v.width-1)/v.width;
-                        if(BedsLeft(round,v)<size||v.key==from&&v.unit==h.Unit-1||!Open(holds==round?round:null,v,units))continue;
+                        if(v.key==from&&v.unit==h.Unit-1)continue;
+                        if(!Vacant(round,v,size,units))continue;
                         if(resale==null&&v.owner==HousingBook.Authority&&(buy||!HousingBook.Eligible(h,budget,v.Rent(units,int.MaxValue/2))))continue;
                         if(buy&&resale==null&&v.Price(units)*9L/10>most)continue;
                         var next=budget;
@@ -288,7 +333,11 @@ namespace Haven
                         if(voluntary&&!h.Homeless&&(!buy||h.Owner)&&monthly>h.Housing*9/10)continue;
                         int score=HomeScore(v.key,party,whole?size-adults:0,monthly+Flat.Energy(v.Key,next.Renewed,Today)*units,next,id,out int minutes,out bool school)-
                             (resale==null?3*v.quality:0);
-                        if(seen++==0&&round?.interest!=null)round.interest[MarketZone(v.key)]++;
+                        if(seen++==0){
+                            if(round?.interest!=null)round.interest[MarketZone(v.key)]++;
+                            round?.viewed?.Add(MarketZone(v.key));
+                        }
+                        round?.seen?.Add((v,size,units));
                         compared++;
                         if(score>=best)continue;
                         best=score;
