@@ -80,6 +80,8 @@ namespace Haven
                 {
                     int i = Buildings[j];
                     Tile t = Map[i];
+                    // Notice last night's moves today, as a reload does.
+                    if (Sites[i].Basis != Site.Fingerprint(t)) rebuild = true;
                     if (t.build <= 0 || t.kind == Kind.Homes && Sites[i].Group == 0) continue;
                     t.build--;
                     if (t.build == 0){
