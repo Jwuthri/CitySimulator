@@ -45,7 +45,7 @@ namespace Haven
         {
             public MarketReport Report;
             public int Prior, Start, Arrived;
-            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid;
+            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid, Benefits;
         }
 
         // Accounts that end today go to closed. Their homes, loans and
@@ -201,7 +201,7 @@ namespace Haven
                 if(h.Insecure)bill.Report.Insecure++;
                 if(h.Homeless){bill.Report.Homeless++;q.Displaced++;}
                 if(h.AgreedRent>0&&h.AgreedRent<q.Rent*(1+h.ExtraUnits))bill.Report.Negotiated++;
-                bill.Aid+=aid;
+                bill.Aid+=aid;bill.Benefits+=h.Benefit;
                 if(aid>0) bill.Report.Assisted++;
                 if(h.Burden>30)bill.Report.Burdened++;
                 if(h.Owner)bill.Report.Owners++;
@@ -240,7 +240,7 @@ namespace Haven
                     report.Burdened+=b.Report.Burdened;report.Assisted+=b.Report.Assisted;report.Insecure+=b.Report.Insecure;
                     report.Homeless+=b.Report.Homeless;report.GentrifyingLots+=b.Report.GentrifyingLots;report.Negotiated+=b.Report.Negotiated;
                     sum.Price+=b.Price;sum.Before+=b.Before;sum.Rent+=b.Rent;sum.Gross+=b.Gross;sum.Balance+=b.Balance;
-                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;
+                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;sum.Benefits+=b.Benefits;
                     for(int u=b.Start;b.Arrived>0;u++)
                         if(Rule.Next[u].Event==HousingEvent.Arrived){Arrived.Add(u);b.Arrived--;}
                 }
@@ -257,6 +257,7 @@ namespace Haven
                 report.AverageBurden=(int)(sum.Burden/occupied);
                 report.AidCost=(int)((sum.Aid+249)/250);
                 report.AidPaid=Rule.HousingAid?report.AidCost:0;
+                report.Benefits=(int)((sum.Benefits+249)/250);
                 Totals[0]=report;
             }
         }
@@ -469,6 +470,12 @@ namespace Haven
             if(adults==0)h.Income+=1650;
             h.Tax=tax/200; // Includes the existing five-point non-city levy.
             h.Essentials+=390+math.max(0,h.NetIncome-3000)*28/100;
+            // Wages and pensions are taxed. A home with neither gets enough for
+            // food, typical bills and travel. Rent is up to savings and housing aid.
+            if(adults>0&&tax==0){
+                h.Benefit=math.max(0,h.Essentials+h.Transport-h.Income);
+                h.Income+=h.Benefit;
+            }
             return adults;
         }
 

@@ -65,13 +65,14 @@ namespace Haven
             Check(city.Report(school).Enrollment==34 && map[school].jobs==2,"School enrollment");
             city.SetHiring(home+2*n,true);
             city.SetHiring(school+2*n,true);
-            int overhead=city.Stats.Expenses-Catalog.Upkeep(map[school]);
+            int Spending()=>city.Stats.Expenses-city.Market.Benefits;
+            int overhead=Spending()-Catalog.Upkeep(map[school]);
             map[school].serviceCut=90;
             city.Refresh();
             var r=city.Report(school);
             Check(r.Crew.Positions==1 && r.Crew.Hired==1 && r.Enrollment==Catalog.PupilsPerTeacher &&
                 r.TurnedAway==34-r.Enrollment,"Teacher limit and waiting pupils");
-            Check(city.Stats.Expenses==overhead+Catalog.Upkeep(map[school]),"Staff cost after hiring");
+            Check(Spending()==overhead+Catalog.Upkeep(map[school]),"Staff cost after hiring");
             city.SetHiring(school,true);
             map[school].serviceCut=0;
             city.Refresh();
@@ -79,7 +80,7 @@ namespace Haven
                 Catalog.Upkeep(map[school])<Catalog.FullUpkeep(map[school]),"Vacancies do not teach or draw wages");
             map[school].serviceCut=100;
             city.Refresh();
-            Check(!map[home].education && map[school].jobs==0 && city.Stats.Expenses==overhead,"Closed school");
+            Check(!map[home].education && map[school].jobs==0 && Spending()==overhead,"Closed school");
             map[school].serviceCut=0;
             city.Refresh();
             city.SetHiring(school,false);

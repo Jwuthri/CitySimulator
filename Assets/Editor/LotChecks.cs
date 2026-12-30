@@ -135,14 +135,14 @@ namespace Haven
             Check(building.Count==1 && waiting.Count==0 && building[0]==id,"one site, one project");
             map[Index(5,12)].design=4;
             sim.Refresh();
-            Check(sim.Stats.Expenses==53+135+95+Catalog.Upkeep(map[id]),"arterial maintenance after replacement");
+            Check(sim.Stats.Expenses-sim.Market.Benefits==53+135+95+Catalog.Upkeep(map[id]),"arterial maintenance after replacement");
             map[Index(5,12)].design=0;
             sim.Refresh();
             Check(map[id].connected && sim.Frontage(id)/N==12,"frontage across five rows");
             Check(!map[near].health,"no coverage while building");
             sim.Step();
             Check(map[near].health && !map[far].health,"even-width radial center");
-            Check(sim.Stats.Expenses==50+135+95+Catalog.Upkeep(map[id]),"single operating budget");
+            Check(sim.Stats.Expenses-sim.Market.Benefits==50+135+95+Catalog.Upkeep(map[id]),"single operating budget");
             Check(sim.Stats.Homes==Catalog.Capacity(map[zone.Address])+20,"no duplicate capacity");
             map[id].quality=1;sim.Refresh();
             Check(map[far].health,"service upgrade");

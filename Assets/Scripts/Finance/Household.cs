@@ -8,6 +8,7 @@ namespace Haven
     {
         public int Id, Home, FirstSlot, Members, Workers;
         public int Income, Tax, Housing, Essentials, Transport, Aid;
+        public int Benefit; // Already part of Income.
         public int Savings, Debt, Arrears, Price, Rent;
         public int PriorAssets;
         public int Earnings;
@@ -60,7 +61,7 @@ namespace Haven
         public int Units, Households, Owners, Renters, Burdened, Assisted;
         public int Insecure, Homeless, GentrifyingLots, Negotiated;
         public int AveragePrice, AverageRent, AverageIncome, AverageSavings, AverageEquity;
-        public int AverageBalance, AverageBurden, AidCost, AidPaid, Change;
+        public int AverageBalance, AverageBurden, AidCost, AidPaid, Change, Benefits;
     }
 
     // Snapshots store capital and the pricing anchors, not the transient

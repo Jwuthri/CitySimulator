@@ -416,9 +416,10 @@ namespace Haven
                 history[0]=Market;
             }
             else if (initializeHistory || day==0) history[0]=Market;
-            result.Policies += Market.AidPaid;
-            result.Expenses += Market.AidPaid;
-            result.Net -= Market.AidPaid;
+            int support = Market.AidPaid + Market.Benefits;
+            result.Policies += support;
+            result.Expenses += support;
+            result.Net -= support;
             stats[0]=result;
         }
 
