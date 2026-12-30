@@ -25,7 +25,7 @@ namespace Haven
                 Lonely();
             }finally{HousingBook.Proof=false;town?.Dispose();}
             Debug.Log("New building checks passed. An empty town grows at its old pace, builders start what the inspector calls ready, money and loans add up, "+
-                "cleared lots remember their failures, broke banks stop new work until they have new owners, owners repair burnt homes when the rent pays for it, shops need staff, and a reload changes nothing.");
+                "cleared lots remember their failures, broke banks stop new work until they have new owners, owners repair burnt homes and shops when the rent or the lost sales pay for it, shops need staff, and a reload changes nothing.");
         }
 
         // Five streets of bare lots with power and water.
@@ -193,6 +193,40 @@ namespace Haven
                 Check(sim.Tiles[lot].condition.repaired&&(sim.State.evacuees??Array.Empty<Evacuation>()).All(e=>e.home!=lot),"The families did not return");
                 Debug.Log($"Owner repair from day {start} to {done} after {first}% damage, {away} people away");
             }
+            // So does the busiest shop, once its books show what the fire costs.
+            int shop=Enumerable.Range(0,n*n).Where(i=>town.Tiles[i].kind==Kind.Shops&&town.Tiles[i].build==0&&!town.Report(i).Bankrupt)
+                .OrderByDescending(i=>town.Report(i).Demand).First();
+            using(var sim=Load(town,(tiles,save)=>{
+                tiles[shop].condition.fireCall=save.Day;
+                save.civic=new CivicLife{fireDay=save.Day,fireLot=shop,engine=-1,hydrant=true};
+            })){
+                int fire=sim.State.Day,start=0,done=0,first=0;
+                UpgradeCase plan=default;
+                for(int day=1;day<=90&&done==0;day++){
+                    sim.Step();
+                    var t=sim.Tiles[shop];
+                    if(day==1){first=t.condition.damage;Check(first>0&&t.condition.unsafeSpace>0,"The shop did not burn");}
+                    if(start==0&&t.condition.daysLeft>0){
+                        start=day;
+                        Check(sim.Book.projects.Count(p=>p.address==-1L-shop&&p.addition&&p.units==0&&p.posts==0)==1,"Nobody borrowed for the shop");
+                    }
+                    if(start==0){
+                        var r=sim.Report(shop);plan=sim.RepairFor(shop,r);
+                        // The same shop with a tenth of the orders has staff to spare.
+                        foreach(int month in new[]{0,1}){
+                            var b=month==0?r.Month:r.LastMonth;
+                            b.Profit-=b.Revenue*9/10;b.Revenue/=10;b.Customers/=10;b.Missed/=10;
+                            if(month==0)r.Month=b;else r.LastMonth=b;
+                        }
+                        Check(!sim.RepairFor(shop,r).Pays,"A repair pays for a shop with hardly any orders");
+                    }
+                    if(start>0&&t.condition.damage==0)done=day;
+                }
+                Debug.Log($"Owner repair of a shop from day {start} to {done} after {first}% damage, {plan.Income} a year for {plan.Cost}");
+                Check(start>=UpgradeJob.RepairQuotes+2&&done==start+Viability.RepairDays(first),$"The shop was repaired from day {start} to {done}");
+                sim.Step();
+                Check(sim.Report(shop).Damage==0&&sim.Report(shop).ServiceLimit>0,"The shop stayed weak");
+            }
             // The city's order comes first, and the owner pays nothing.
             using(var sim=Burnt()){
                 sim.Step();
@@ -233,9 +267,17 @@ namespace Haven
             map[9*n+3].kind=Kind.Power;map[9*n+4].kind=Kind.Water;
             for(int x=20;x<26;x++)map[7*n+x]=new Tile{kind=x%2==0?Kind.Shops:Kind.Offices,level=3};
             int lot=7*n+30;map[lot]=new Tile{kind=Kind.Shops};map[lot+1]=new Tile{kind=Kind.Offices};
-            using var sim=new CitySim(map,n,new CityState{Money=1000000});
+            // One of the open offices burns on the first day. Nobody works there,
+            // so its books never show a loss that a repair would end.
+            int burnt=7*n+21,judged=0;
+            map[burnt].condition.fireCall=1;
+            using var sim=new CitySim(map,n,new CityState{Day=1,Money=1000000,civic=new CivicLife{fireDay=1,fireLot=burnt,engine=-1,hydrant=true}});
             for(int day=0;day<60;day++){
                 sim.Step();
+                var c=sim.Tiles[burnt].condition;
+                Check(c.damage>0&&c.daysLeft==0,"The owner repaired an idle office on day "+day);
+                if(UpgradeCase.SinceFire(sim.Report(burnt),1,sim.State.Day+1,out _)){judged++;Check(!sim.RepairFor(burnt,sim.Report(burnt)).Pays,"The repair of an idle office pays");}
+                if(day==59)Check(judged>=20,"The office had books for only "+judged+" days");
                 foreach(int at in new[]{lot,lot+1}){
                     Check(sim.Tiles[at].level==0,"A firm opened without staff on day "+day);
                     var said=sim.WaitingOn(at,out _);

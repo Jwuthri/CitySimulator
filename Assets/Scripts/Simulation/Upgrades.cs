@@ -33,9 +33,8 @@ namespace Haven
             var plan=new UpgradeCase();
             if(t.kind==Kind.Homes){
                 // ponytail: a shophouse is judged on its homes alone.
-                int Units(Tile b)=>(Catalog.PhysicalCapacity(b)+HousingJob.UnitSize(lot,b)-1)/HousingJob.UnitSize(lot,b);
-                plan.First=Units(t);
-                long units=plan.Homes=math.max(0,Units(next)-plan.First);
+                plan.First=(int)Units(lot,t);
+                long units=plan.Homes=math.max(0,(int)Units(lot,next)-plan.First);
                 metres=units*HousingJob.HomeArea(lot,next);
                 // A quarter of the rent goes on running the building. Below par
                 // demand the new homes stand partly empty.
@@ -65,20 +64,57 @@ namespace Haven
             plan.Income=income;plan.Cost=Yearly(plan.Works,rate);
             return plan;
         }
+        static long Units(int lot,Tile t){
+            int size=HousingJob.UnitSize(lot,t);
+            return (Catalog.PhysicalCapacity(t)+size-1)/size;
+        }
+        // Rebuilding the burnt share of a building costs what a floor does.
+        internal static long RepairWorks(int lot,Tile t){
+            long metres=t.kind==Kind.Homes?Units(lot,t)*HousingJob.HomeArea(lot,t):(long)Catalog.PhysicalCapacity(t)*PostArea;
+            return metres*FloorCost(t.level)*t.condition.damage/100;
+        }
         // Nobody may live in a burnt building, so all of its rent depends on the
         // repair. Families who kept their lease come back. The other homes let
-        // like new ones. Rebuilding the burnt share costs what a floor does.
+        // like new ones.
         internal static UpgradeCase Repair(int lot,Tile t,in PropertyQuote q,int demand,int rate){
-            int size=HousingJob.UnitSize(lot,t);
-            long units=(Catalog.PhysicalCapacity(t)+size-1)/size,let=math.min(units,q.Households+q.ExtraUnits);
-            var plan=new UpgradeCase{Works=units*HousingJob.HomeArea(lot,t)*FloorCost(t.level)*t.condition.damage/100,
+            long units=Units(lot,t),let=math.min(units,q.Households+q.ExtraUnits);
+            var plan=new UpgradeCase{Works=RepairWorks(lot,t),
                 Income=q.Rent*9L*(let*100+(units-let)*math.clamp(50+demand,0,100))/100};
             plan.Cost=Yearly(plan.Works,rate);
             return plan;
         }
+
+        // A burnt firm stays open with fewer posts and weaker shifts. The gain is
+        // its average day since the fire with both restored.
+        internal static UpgradeCase Repair(int lot,Tile t,in Operations firm,in ZoneEconomy zone,int rate,int day){
+            var plan=new UpgradeCase{Works=RepairWorks(lot,t)};
+            plan.Cost=Yearly(plan.Works,rate);
+            if(!SinceFire(firm,t.condition.fireCall,day,out var books)||firm.Bankrupt||books.Customers==0||books.Staff==0||
+               firm.Crew.Hired==0||firm.Kind!=Kind.Offices&&firm.Delivered==0)return plan;
+            var whole=t;whole.condition.damage=whole.condition.unsafeSpace=0;
+            int held=t.condition.suspended,posts=Catalog.JobCapacity(t),lost=Catalog.JobCapacity(whole)-posts;
+            double days=books.Days,sold=books.Customers/days;
+            // Orders follow a firm's posts, as in Network.SalesWeight.
+            double orders=(books.Customers+books.Missed)/days*(posts+lost+held)/(posts+held);
+            int hired=zone.Staffed(lost,firm.Crew.Vacancies+held);
+            // Full-strength sales, as in Operations.ServiceLimit.
+            double limit=books.ShiftOutput/days*(1+hired*days/books.Staff)*18/100;
+            double margin=books.Revenue/(double)books.Customers-(firm.Kind==Kind.Offices?0:firm.GoodsBill/(double)firm.Delivered);
+            double gain=(math.min(orders,limit)-sold)*margin-hired*(firm.Payroll/30.0/firm.Crew.Hired)-lost*Operations.Overhead;
+            // A firm that would still lose money cannot pay with all of it.
+            plan.Income=(long)(360*math.max(0,math.min(gain,gain+books.Profit/days)));
+            return plan;
+        }
+        // A week or more of accounts, all from after the fire. This month's book
+        // ends the day before yesterday, and last month's ends before that.
+        internal static bool SinceFire(in Operations firm,int fire,int day,out OperatingTotals books){
+            int burnt=day-fire-2,open=firm.Month.Days;
+            books=open>=UpgradeJob.RepairQuotes?firm.Month:firm.LastMonth;
+            return books.Days>=UpgradeJob.RepairQuotes&&(open>=UpgradeJob.RepairQuotes?open:open+books.Days)<=burnt;
+        }
     }
 
-    // Bare lots, burnt homes and owners who would gain from another level bid for
+    // Bare lots, burnt buildings and owners who would gain from another level bid for
     // the city's builders. The best returns go first, until every crew has work or the
     // banks have lent what they can.
     [BurstCompile(CompileSynchronously=true)]
@@ -130,10 +166,9 @@ namespace Haven
                 if(t.build>0){if(t.build<=Catalog.Duration(t))busy++;continue;}
                 if(t.condition.daysLeft>0||t.level>1&&t.age<Catalog.Duration(t)){busy++;adding++;continue;}
                 if(t.condition.damage>0){
-                    // ponytail: homes only. A burnt firm stays open at reduced
-                    // strength and its books cannot tell yet what a repair earns.
-                    if(t.kind!=Kind.Homes||!t.connected||!t.power||!t.water||Day-t.condition.fireCall<RepairQuotes)continue;
-                    var fix=UpgradeCase.Repair(lot,t,Quotes[lot],Demand(lot,t),Rate);
+                    if(!t.connected||!t.power||!t.water||Day-t.condition.fireCall<RepairQuotes)continue;
+                    var fix=t.kind==Kind.Homes?UpgradeCase.Repair(lot,t,Quotes[lot],Demand(lot,t),Rate):
+                        UpgradeCase.Repair(lot,t,firm,ZoneOf[lot]==0?default:Economies[ZoneOf[lot]-1],Rate,Day);
                     if(fix.Pays)bids.Add((ulong)(10000-fix.Return)<<32|(uint)lot);
                     continue;
                 }
@@ -190,7 +225,7 @@ namespace Haven
 
         Commission Price(int lot,Tile t){
             // The company that owns the land pays. No new homes or posts come of it.
-            if(t.condition.damage>0)return new Commission{Lot=lot,Cost=UpgradeCase.Repair(lot,t,Quotes[lot],0,Rate).Works};
+            if(t.condition.damage>0)return new Commission{Lot=lot,Cost=UpgradeCase.RepairWorks(lot,t)};
             if(t.level>0){
                 // Cost, homes and posts do not depend on the books or demand.
                 var plan=UpgradeCase.Of(lot,t,Quotes[lot],default,default,0,Rate,Day);
@@ -233,6 +268,8 @@ namespace Haven
             Day=day,Rate=Book.FixedRate,Appetite=State.compact.Housing(State.HousingAppetite,day)}.Schedule(after),"upgrades");
         }
 
+        // The owner's case tomorrow morning for a burnt firm.
+        internal UpgradeCase RepairFor(int id,in Operations firm)=>UpgradeCase.Repair(id,Tiles[id],firm,zoneOf[id]==0?default:economies[zoneOf[id]-1],Book.FixedRate,State.Day+1);
         internal UpgradeCase UpgradeFor(int id,int demand){
             reports.TryGetValue(id,out var firm);
             return UpgradeCase.Of(id,Tiles[id],propertyQuotes.IsCreated?propertyQuotes[id]:default,firm,zoneOf[id]==0?default:economies[zoneOf[id]-1],demand,Book.FixedRate,State.Day);
