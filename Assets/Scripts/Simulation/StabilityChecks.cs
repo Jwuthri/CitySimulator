@@ -76,7 +76,9 @@ namespace Haven
                 Check(jobless<=25&&posts<=35&&homes<=20&&homeless<=20,"The town is out of balance. "+now);
                 if(day<=360){rent=m.AverageRent;continue;}
                 // The first year is the building boom. After it, both towns settle.
-                Check(posts<=15&&jobless<=20,"Jobs and workers drift apart. "+now);
+                // Homes still go up until about day 510. A small change in the loan rate
+                // decides whether two or three crews build them, which moves that by a month.
+                Check((posts<=15||day<540)&&jobless<=20,"Jobs and workers drift apart. "+now);
                 Check(m.AverageRent*100L>=rent*75L&&m.AverageRent*100L<=rent*125L,$"Rents run away from {rent}. "+now);
             }
             return sim.State.Money+" "+sim.Book.Worth()+" "+sim.Homes.Digest();
