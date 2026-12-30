@@ -81,13 +81,13 @@ namespace Haven
             return growth switch{
                 Growth.Renewal=>StageLabel(t),
                 Growth.Limit=>GrowthReason(id,t),
-                Growth.Age=>"Next growth check in "+(40+25*t.level-t.age)+" days",
                 Growth.Access=>"Restore road and utility connections",
                 Growth.Reserve=>"Add spare power or water capacity",
                 Growth.Mood=>"Mood "+t.mood+"%   ·   Needs 60%",
                 Growth.Demand=>"Local demand "+local+"%   ·   Needs 30%",
                 Growth.Occupancy=>"Needs 70% occupancy to grow",
-                _=>"Eligible for the daily growth check"
+                Growth.Return=>$"Another level would earn {Max(0,sim.UpgradeFor(id,local).Return)}% of its cost",
+                _=>$"Another level would earn {sim.UpgradeFor(id,local).Return}% of its cost"
             };
         }
         void SummaryBody(float x,float y,Tile t){

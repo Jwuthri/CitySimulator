@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using Unity.Jobs.LowLevel.Unsafe;
 using UnityEngine;
@@ -18,8 +19,11 @@ namespace Haven
             Economy();
             Demand();
             Transit();
+            Upgrades();
+            PassOn();
+            Reloads();
             Debug.Log("Zone growth checks passed. Neighborhood totals add up, reach follows the streets, demand is split without changing its total, "+
-                "builders prefer the busy neighborhood, a transit line raises land value and demand while it runs, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
+                "builders prefer the busy neighborhood, a transit line raises land value, demand and the return on new floors while it runs, builders take the works that pay best and leave protected buildings alone, full neighborhoods pass their demand on, inspectors and forecasts agree with the daily pass, and reloads and repeated runs agree.");
         }
 
         static int At(int x,int side=-1)=>(Road+side)*n+x;
@@ -90,17 +94,17 @@ namespace Haven
         // from work. One gets a metro line, then loses it again.
         static void Transit(){
             const int side=ZoneTripChecks.N,row=(ZoneTripChecks.Street-1)*side,home=row+12;
-            void Plots(Tile[] t){for(int x=26;x<34;x++)if(t[row+x].kind==Kind.Empty)t[row+x]=new Tile{kind=Kind.Homes};}
+            void Plots(Tile[] t){for(int x=26;x<34;x++)if(t[row+x].kind==Kind.Empty)t[row+x]=new Tile{kind=Kind.Homes};t[home].level=2;t[home].people=20;}
             using var plain=ZoneTripChecks.Corridor(false,Plots);
             using var served=ZoneTripChecks.Corridor(false,Plots);
-            (int value,int reach,int wanted) Look(CitySim sim){
+            (int value,int reach,int wanted,int gain) Look(CitySim sim){
                 sim.Refresh();
-                return (sim.Tiles[home].value,sim.EconomyAt(sim.ZoneFor(home)).ReachJobs,sim.ShareAt(home,sim.Tiles[home].group).Homes.y);
+                return (sim.Tiles[home].value,sim.EconomyAt(sim.ZoneFor(home)).ReachJobs,sim.ShareAt(home,sim.Tiles[home].group).Homes.y,sim.UpgradeFor(home,60).Return);
             }
             var before=Look(plain);
             using var metro=ZoneTripChecks.Line(served);
             var after=Look(served);
-            Check(after.reach>before.reach&&after.value>before.value&&after.wanted>before.wanted,"A new line leaves the homes it serves unchanged "+before+" "+after);
+            Check(after.reach>before.reach&&after.value>before.value&&after.wanted>before.wanted&&after.gain>before.gain,"A new line leaves the homes it serves unchanged "+before+" "+after);
             foreach(int stop in (int[])metro.Lines[0].stops.Clone())Check(metro.Remove(0,stop)==null,"The line cannot be closed");
             var closed=Look(served);
             Check(closed==before,"Closing the line does not undo its effect "+before+" "+closed);
@@ -110,16 +114,92 @@ namespace Haven
             Check(left<whole,"A cut street keeps the value of the jobs beyond it "+left+" "+whole);
         }
 
+        // Save every evening and live the next day twice.
+        static void Reloads(){
+            using var sim=new CitySim(Bay.Generate(true),Grid.N);
+            while(sim.State.Day<50)sim.Step();
+            string Books(CitySim c){var s=c.CaptureState();return s.Money+string.Join("",s.Businesses.Select(r=>JsonUtility.ToJson(r)))+string.Join("",s.Citizens.Select(r=>JsonUtility.ToJson(r)));}
+            for(int k=0;k<12;k++){
+                using var loaded=new CitySim((Tile[])sim.Tiles.Clone(),Grid.N,JsonUtility.FromJson<CityState>(JsonUtility.ToJson(sim.CaptureState())));
+                sim.Step();loaded.Step();
+                Check(Books(sim)==Books(loaded),$"Day {sim.State.Day} differs after a reload");
+            }
+        }
+        static int Levels(CitySim sim,int from,int to){int sum=0;for(int x=from;x<to;x++)sum+=sim.Tiles[At(x)].level;return sum;}
+
+        // The same busy town with cheap and with dear credit. Two of its homes
+        // are protected.
+        static void Upgrades(){
+            CitySim Build(int rate){
+                var map=Town();
+                for(int x=16;x<30;x++)map[At(x)].level=map[At(x)].kind==Kind.Homes?1:2;
+                for(int x=16;x<24;x++)map[At(x)].people=8;
+                for(int x=32;x<40;x+=2)map[At(x,1)]=new Tile{kind=x<36?Kind.School:Kind.Clinic};
+                map[At(21)].protectedSite=true;map[At(22)].district.historic=true;
+                return new CitySim(map,n,new CityState{Money=1000000,HousingRate=rate});
+            }
+            using var cheap=Build(300);using var dear=Build(800);
+            CitySim loaded=null;
+            try{
+                for(int day=0;day<60;day++){
+                    if(day==25)loaded=new CitySim((Tile[])cheap.Tiles.Clone(),n,JsonUtility.FromJson<CityState>(JsonUtility.ToJson(cheap.CaptureState())));
+                    loaded?.Step();
+                    foreach(var sim in new[]{cheap,dear}){
+                        var old=new (int level,int gain)[n*n];int best=0;
+                        for(int lot=0;lot<n*n;lot++){
+                            if(!Grid.Zoned(sim.Tiles[lot].kind)||sim.Tiles[lot].level==0)continue;
+                            bool ready=sim.NextLevel(lot,out int demand)==Growth.Eligible;
+                            old[lot]=(sim.Tiles[lot].level,sim.UpgradeFor(lot,demand).Return);
+                            if(ready)best=Math.Max(best,old[lot].gain);
+                        }
+                        sim.Step();
+                        int done=0,first=0,least=9999;
+                        for(int lot=0;lot<n*n;lot++)if(old[lot].level>0&&sim.Tiles[lot].level>old[lot].level){
+                            done++;first=Math.Max(first,old[lot].gain);least=Math.Min(least,old[lot].gain);
+                        }
+                        // Demand moves a little overnight.
+                        if(done>0)Check(least>=95&&first>=best-10,$"Builders chose works that return {least} to {first}, not {best}");
+                        Check(done<=UpgradeJob.Crews(sim.Stats.Population,170),"More works than builders "+done);
+                    }
+                }
+                for(int lot=0;lot<n*n;lot++)Check(loaded.Tiles[lot].level==cheap.Tiles[lot].level&&loaded.Tiles[lot].people==cheap.Tiles[lot].people,"Works differ at "+lot+" after a reload");
+            }finally{loaded?.Dispose();}
+            int lent=Levels(cheap,16,24),spared=Levels(dear,16,24);
+            Debug.Log($"Zone growth upgrades cheap {lent} dear {spared}, firms {Levels(cheap,24,30)} {Levels(dear,24,30)}");
+            Check(lent>spared&&spared==8,"Homes grew although the rent cannot repay dear credit "+lent+" "+spared);
+            Check(cheap.Tiles[At(21)].level==1&&cheap.Tiles[At(22)].level==1,"A protected building grew");
+        }
+
+        // Homes near work are wanted most, but nothing can be built there. The
+        // plots at the far end get the demand they cannot use.
+        static void PassOn(){
+            CitySim Build(bool room){
+                var map=Town();
+                for(int x=97;x<111;x++)if(map[At(x)].kind==Kind.Empty)map[At(x)]=new Tile{kind=Kind.Homes};
+                if(room)for(int x=33;x<47;x++)map[At(x)]=new Tile{kind=Kind.Homes};
+                return new CitySim(map,n);
+            }
+            using var full=Build(false);using var open=Build(true);
+            foreach(var sim in new[]{full,open}){sim.Refresh();sim.Refresh();Adds(sim);}
+            int far=At(105),near=At(16);
+            int Want(CitySim sim)=>sim.DemandAt(far,sim.Tiles[far].group,sim.Tiles[far]);
+            int whole=full.NetworkAt(full.Tiles[far].group).Demand.For(full.Tiles[far]);
+            Check(full.ShareAt(near,full.Tiles[near].group).Homes.y>full.ShareAt(far,full.Tiles[far].group).Homes.y,"Work no longer attracts homes");
+            Check(Want(full)>=whole&&Want(full)>Want(open),"A full neighborhood keeps demand it cannot use "+Want(full)+" "+Want(open)+" of "+whole);
+        }
+
         // Every lot's own figure, summed, is the network's figure times its lots.
         static void Adds(CitySim sim){
-            var split=new int[4];var whole=new int[4];var lots=new int[4];
+            var split=new int[4];var whole=new int[4];var lots=new int[4];var able=new int[4];
             for(int j=0;j<sim.BuildingCount;j++){
                 int id=sim.BuildingId(j);var t=sim.Tiles[id];
                 if(!Grid.Zoned(t.kind)||t.group==0)continue;
                 int k=t.kind==Kind.Homes?0:t.kind==Kind.Shops?1:t.kind==Kind.Industry?2:3;
                 split[k]+=sim.DemandAt(id,t.group,t);whole[k]+=sim.NetworkAt(t.group).Demand.For(t);lots[k]++;
+                if(!ZoneDemand.Full(t))able[k]++;
             }
-            for(int k=0;k<4;k++)Check(Math.Abs(split[k]-whole[k])<=lots[k],"Demand changed in the split, kind "+k+" "+split[k]+" of "+whole[k]+" over "+lots[k]);
+            // Where nobody can build, what the full buildings cannot use stays unused.
+            for(int k=0;k<4;k++)if(able[k]>0)Check(Math.Abs(split[k]-whole[k])<=lots[k],"Demand changed in the split, kind "+k+" "+split[k]+" of "+whole[k]+" over "+lots[k]);
         }
         static void Agrees(CitySim sim){
             int waiting=0;

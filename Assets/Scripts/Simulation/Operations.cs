@@ -46,7 +46,9 @@ namespace Haven
         // Retail receipts include the shop margin over local/import costs.
         // At six sales per post this leaves $192–216 for payroll and overhead.
         internal const int RetailBasket=46;
-        public int DailyCosts=>Payroll/30+Crew.Positions*12;
+        // Space, power and insurance for one post, each day.
+        internal const int Overhead=12;
+        public int DailyCosts=>Payroll/30+Crew.Positions*Overhead;
         public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
         public bool Bankrupt=>ClosedUntil!=0;
         public int MaintenanceCarry;

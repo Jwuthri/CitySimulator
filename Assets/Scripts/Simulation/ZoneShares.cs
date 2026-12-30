@@ -19,6 +19,12 @@ namespace Haven
             Industry=Part(new int3(Industry,0),new int3(share.Industry,0)).xy
         };
 
+        // A building at its permitted height cannot use more than the network's
+        // own demand. The rest goes to the zones that can still build.
+        internal static bool Full(Tile t)=>t.level>0&&(t.build>0||t.level>=t.potential);
+        internal ZoneDemand Within(Tile t)=>!Full(t)?this:new ZoneDemand{Homes=math.min(Homes,Par),
+            Shops=math.min(Shops,Par),Offices=math.min(Offices,Par),Industry=math.min(Industry,Par)};
+
         // Homes by income, then basic and advanced shops, offices and industry.
         internal const int Segments=9;
         internal int this[int k]{
@@ -47,7 +53,7 @@ namespace Haven
     {
         // The one demand figure of a lot. Permits, openings, height limits,
         // upgrades, lettings, forecasts and the inspector all ask here.
-        internal int DemandFor(Tile t,ZoneDemand share)=>Demand.Scaled(share).For(t);
+        internal int DemandFor(Tile t,ZoneDemand share)=>Demand.Scaled(share.Within(t)).For(t);
 
         // Work underway keeps its place. Others need demand and utilities.
         internal bool Admit(ulong rank,Tile t,ZoneDemand share,out int room){
@@ -83,11 +89,15 @@ namespace Haven
             // Lots in sixths, so that a lot open to two or three groups counts
             // the same here as in the average that ZoneDemand.For returns.
             var lots=new NativeArray<int>(n*ZoneDemand.Segments,Allocator.Temp);
+            var full=new NativeArray<int>(n*ZoneDemand.Segments,Allocator.Temp);
             for(int j=0;j<Counters[4];j++){
                 int lot=Buildings[j],zone=ZoneOf[lot]-1;
                 if(zone<0||!Grid.Zoned(Map[lot].kind))continue;
                 int mask=ZoneDemand.Segment(Map[lot]),part=6/math.countbits(mask);
-                for(int k=0;k<ZoneDemand.Segments;k++)if((mask>>k&1)!=0)lots[zone*ZoneDemand.Segments+k]+=part;
+                for(int k=0;k<ZoneDemand.Segments;k++)if((mask>>k&1)!=0){
+                    lots[zone*ZoneDemand.Segments+k]+=part;
+                    if(ZoneDemand.Full(Map[lot]))full[zone*ZoneDemand.Segments+k]+=part;
+                }
             }
             var order=new NativeArray<ulong>(n,Allocator.Temp);
             for(int z=0;z<n;z++)order[z]=(ulong)Zones[z].Group<<32|(uint)z;
@@ -99,11 +109,12 @@ namespace Haven
                 var demand=Networks[group].Demand;
                 var profit=MeanProfit(order,from,to);
                 for(int k=0;k<ZoneDemand.Segments;k++){
-                    double weight=0,sum=0;
+                    double weight=0,sum=0,built=0;
                     for(int i=from;i<to;i++){
                         int z=(int)(uint)order[i];
                         score[z]=Score(Economies[z],k,profit);
                         weight+=lots[z*ZoneDemand.Segments+k];
+                        built+=full[z*ZoneDemand.Segments+k];
                         sum+=(double)score[z]*lots[z*ZoneDemand.Segments+k];
                     }
                     // Nobody builds this yet. Compare the zones themselves.
@@ -114,8 +125,10 @@ namespace Haven
                         int z=(int)(uint)order[i];
                         score[z]=mean<=0?1:(float)math.clamp(score[z]/mean,.5,2);
                     }
-                    // Whatever a zone cannot take above full demand goes to the
-                    // others, so that the network keeps its total.
+                    // Whatever a zone cannot take, above full demand or because its
+                    // buildings are full, goes to the others in the order of their
+                    // score, so that the network keeps its total.
+                    bool pass=built<weight;
                     double scale=1;
                     if(demand[k]>0){
                         double low=0,high=2;
@@ -124,7 +137,9 @@ namespace Haven
                             double total=0;
                             for(int i=from;i<to;i++){
                                 int z=(int)(uint)order[i];
-                                total+=math.min(100,demand[k]*score[z]*scale)*(open?1:lots[z*ZoneDemand.Segments+k]);
+                                double want=math.min(100,demand[k]*score[z]*scale);
+                                int stuck=pass&&!open?full[z*ZoneDemand.Segments+k]:0;
+                                total+=want*(open?1:lots[z*ZoneDemand.Segments+k]-stuck)+math.min(demand[k],want)*stuck;
                             }
                             if(total<(demand[k]-1e-6)*weight)low=scale;else high=scale;
                         }

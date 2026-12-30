@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Haven
 {
     // The simulation and the construction inspector use the same permit conditions.
-    public enum Growth { Eligible, Limit, Age, Access, Reserve, Mood, Demand, Occupancy, Renewal }
+    public enum Growth { Eligible, Limit, Access, Reserve, Mood, Demand, Occupancy, Return, Renewal }
     public enum Permit { Ready, Road, Both, Power, Water, Demand, Review, Size }
     public enum BuildingIssue { Road, Both, Power, Water, School, Clinic, Parking, Jobs, Staff, Waste, Police, Fire }
 
@@ -14,23 +14,23 @@ namespace Haven
 
         // The simulation starts at the first check. Inspectors may ask for
         // subsequent failures without reimplementing the thresholds.
-        internal static Growth GrowthCheck(Tile t,int level,int age,bool supplied,bool room,int demand,Growth after=Growth.Eligible){
+        internal static Growth GrowthCheck(Tile t,int level,bool supplied,bool room,int demand,bool pays,Growth after=Growth.Eligible){
             if(after==Growth.Eligible&&t.condition.Active)return Growth.Renewal;
             if(after<Growth.Limit&&level>=t.potential)return Growth.Limit;
-            if(after<Growth.Age&&age<40+25*level)return Growth.Age;
             if(after<Growth.Access&&!supplied)return Growth.Access;
             if(after<Growth.Reserve&&!room)return Growth.Reserve;
             if(after<Growth.Mood&&t.mood<60)return Growth.Mood;
             if(after<Growth.Demand&&demand<30)return Growth.Demand;
             if(after<Growth.Occupancy&&t.people*10<7*Catalog.Capacity(t))return Growth.Occupancy;
+            if(after<Growth.Return&&!pays)return Growth.Return;
             return Growth.Eligible;
         }
         public Growth NextLevel(int id,out int demand)=>NextConstraint(id,out demand,Growth.Eligible);
         internal Growth NextConstraint(int id,out int demand,Growth after){
             Tile t=Tiles[id];Network n=networks[t.group];
             demand=DemandAt(id,t.group,t);
-            return GrowthCheck(t,t.level,t.age,t.connected&&t.power&&t.water,
-                n.Generation>n.PowerLoad&&n.Supply>n.WaterLoad,demand,after);
+            return GrowthCheck(t,t.level,t.connected&&t.power&&t.water,
+                n.Generation>n.PowerLoad&&n.Supply>n.WaterLoad,demand,UpgradeFor(id,demand).Pays,after);
         }
 
         internal static Permit CheckPermit(Tile lot, int age, Network district, int demand, int openings)

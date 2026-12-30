@@ -126,11 +126,11 @@ namespace Haven
         }
         string MoreConstraints(int lot,Tile t){
             var first=sim.NextLevel(lot,out _);
-            if(first==Growth.Eligible)return "Daily eligibility met";
+            if(first==Growth.Eligible)return "Waiting for builders";
             var next=sim.NextConstraint(lot,out int demand,first);
             if(next==Growth.Eligible)return "Other growth checks pass";
             string Name(Growth gate)=>gate switch{
-                Growth.Age=>"Age",Growth.Access=>"Access",Growth.Reserve=>"Reserves",
+                Growth.Return=>"Return",Growth.Access=>"Access",Growth.Reserve=>"Reserves",
                 Growth.Mood=>$"Mood {t.mood}%",Growth.Demand=>$"Demand {demand}%",
                 Growth.Occupancy=>"Occupancy",_=>"Limit"};
             var last=sim.NextConstraint(lot,out _,next);
@@ -189,7 +189,7 @@ namespace Haven
                     sim.SiteSupply(t.group,out int spare,out _);map=spare<=0?Layer.Power:Layer.Water;
                 }
                 if(addressTab==3)return (DevelopmentText(id,t),MoreConstraints(id,t),map);
-                return (DevelopmentText(id,t),gate==Growth.Eligible?"Eligible today   ·   Timing may vary":
+                return (DevelopmentText(id,t),gate==Growth.Eligible?"Builders take the best returns first":
                     "Show "+Layers[(int)map]+"   ·   Day "+wallet.Day,map);
             }
             return ("Road, water and power connected","Compare nearby sites on the map",Layer.Value);

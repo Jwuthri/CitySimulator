@@ -46,13 +46,18 @@ namespace Haven
                 Site site = Sites[p.Id];
                 Network net = Networks[site.Group];
                 // The network's demand as this neighborhood sees it.
-                if(ZoneOf[p.Id]!=0)net.Demand=net.Demand.Scaled(Shares[ZoneOf[p.Id]-1]);
+                var demand=net.Demand;
+                var share=ZoneOf[p.Id]==0?ZoneDemand.Even:Shares[ZoneOf[p.Id]-1];
+                net.Demand=demand.Scaled(share);
                 Assess(ref t, site, net, p.Id);
+                net.Demand=demand.Scaled(share.Within(t));
                 if(Advance&&t.kind==Kind.Road&&!t.mapped)t.age=math.min(300,t.age+1+math.clamp(t.traffic,0,100)/32);
                 t.jobs = 0; // The employment pass rebooks all retained workers.
 
                 if (Grid.Zoned(t.kind))
                 {
+                    // The builders finished another level after the last review.
+                    if(Advance&&p.Level>0&&t.level>p.Level){p.Level=t.level;p.Age=t.age;}
                     // The housing office can clear a site after its plans fail.
                     if (!Advance || Moved && t.kind==Kind.Homes && p.Residents!=t.people || t.level==0 && p.Level>0)
                     {
@@ -147,7 +152,7 @@ namespace Haven
         }
 
         static int DensityLimit(Tile t,int retail,int id){
-            if(t.district.historic&&t.level>0)return t.level;
+            if(t.level>0&&Viability.Protected(t))return t.level;
             DensityInputs(t,retail,id,out int activity,out int value);
             return math.min(t.rules.Levels,math.max(t.level,math.min(activity,value)));
         }
@@ -181,7 +186,6 @@ namespace Haven
             p.Age++;
             int demand = net.Demand.For(t);
             bool supplied = t.connected && t.power && t.water;
-            bool room = net.Generation > net.PowerLoad && net.Supply > net.WaterLoad;
             // Independent by tile and date, invariant to worker count and chunk order.
             uint roll = math.hash(new uint2((uint)p.Id, (uint)Day)) % 10000;
             if (p.Level == 0)
@@ -210,12 +214,6 @@ namespace Haven
                     t.condition=default;
                     p.Level--;
                     p.Distress = p.Age = 0;
-                }
-                else if (CitySim.GrowthCheck(t,p.Level,p.Age,supplied,room,demand)==Growth.Eligible &&
-                         roll < (demand - 20) * 2 * Starts(t,p.Id) / 100)
-                {
-                    p.Level++;
-                    p.Age = 0;
                 }
             }
 

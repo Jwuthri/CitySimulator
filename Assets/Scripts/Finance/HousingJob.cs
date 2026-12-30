@@ -361,13 +361,19 @@ namespace Haven
             Appraise(home,tile,form,ref q,site.WorkDistance,site.Coast,bus,RailAccess[home]);
         }
 
-        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail)
+        internal static int HomeArea(int home,Tile tile)
         {
             uint seed=math.hash(new uint2((uint)home,37591));
             int grade=tile.income==0?2:tile.income;
             int area=tile.design==1?117:tile.design==3?90:tile.design==4?68:
                 tile.design==0&&tile.level<=1?102:73;
-            q.Area=area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
+            return area+(int)(seed%17)-8+(grade-2)*(tile.design==1?25:15);
+        }
+
+        internal void Appraise(int home,Tile tile,int form,ref PropertyQuote q,int workDistance,int coast,bool bus,ulong rail)
+        {
+            int grade=tile.income==0?2:tile.income;
+            q.Area=HomeArea(home,tile);
             if(Restored && q.Anchor>0 && q.Form==form){
                 if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
                 q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);

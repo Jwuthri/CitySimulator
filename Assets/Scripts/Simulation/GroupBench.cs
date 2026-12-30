@@ -74,10 +74,25 @@ namespace Haven
 
         static void Report(CitySim sim){
             var s=sim.Stats;
+            Returns(sim);
             Debug.Log($"Group bench economy day={sim.State.Day} pop={s.Population} adults={s.Adults} employed={s.Employed} jobless={s.seekingToday} jobs={s.Jobs} car={s.Drivers} bus={s.BusRiders} metro={s.MetroRiders} walk={s.Walkers} bike={s.Cyclists} commute={s.AverageCommute} traffic={s.Traffic} groups={s.Groups.Count} spending={s.Groups.Spending} income={sim.Market.AverageIncome} rent={sim.Market.AverageRent} burden={sim.Market.AverageBurden} net={s.Net} zones={sim.ZoneCount}");
             sim.AuditGrowth();
             Debug.Log($"Group bench digest day={sim.State.Day} moves={sim.State.ParisMoveCount} {sim.Homes.Digest()}");
             Commutes(sim);
+        }
+
+        // What another level would earn, for lots whose permit allows one.
+        static void Returns(CitySim sim){
+            var all=new SortedDictionary<string,List<double>>();
+            for(int i=0;i<sim.BuildingCount;i++){
+                int id=sim.BuildingId(i);var t=sim.Tiles[id];
+                if(!Grid.Zoned(t.kind)||t.level==0||t.level>=t.rules.Levels||Viability.Protected(t))continue;
+                void Add(string key){if(!all.TryGetValue(key,out var list))all[key]=list=new();list.Add(sim.UpgradeFor(id,sim.DemandAt(id,t.group,t)).Return);}
+                Add($"{t.kind}{t.level}");
+                if(t.level<t.potential)Add($"able-{t.kind}{t.level}");
+            }
+            Debug.Log("Group bench returns "+string.Join(" ",all.Select(p=>{p.Value.Sort();
+                return FormattableString.Invariant($"{p.Key}={At(p.Value,.1):F0}/{At(p.Value,.5):F0}/{At(p.Value,.9):F0}x{p.Value.Count}");})));
         }
 
         // Residents' own planned minutes next to the zone table for the same trips.
