@@ -64,6 +64,8 @@ namespace Haven
             yield return photo("TalkSetup");
             int back=talkVia;string home=customBase;
             talkVia=(int)SearchBackend.Claude+1;yield return photo("TalkSetupClaude");
+            talkVia=(int)SearchBackend.Ollama+1;yield return photo("TalkSetupOllama");
+            talkVia=(int)SearchBackend.Codex+1;yield return photo("TalkSetupCli");
             talkVia=(int)SearchBackend.Compatible+1;customBase="http://127.0.0.1:9/v1";yield return photo("TalkSetupCustom");
             talkSetup=false;
             yield return Type("How is your home?");yield return Send();

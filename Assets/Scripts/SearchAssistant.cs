@@ -91,13 +91,13 @@ namespace Haven
         void ProviderFields(int which,float x,float y,float width){
             var backend=(SearchBackend)which;
             if(backend>=SearchBackend.Codex){
-                Txt(R(x,y+4,width-8,29),"Uses the CLI’s current login and default model.",14,White);
-                Txt(R(x,y+34,width-8,29),"Sign in from Terminal. No key needed here.",14,Muted);
+                Txt(R(x,y+4,width-8,29),"Uses the CLI’s own login and model.",14,White);
+                Txt(R(x,y+34,width-8,29),"Sign in from Terminal. No key needed.",14,Muted);
                 return;
             }
             models[which]=AssistantInput(which,x,y,width,"Model",models[which]);
             if(backend==SearchBackend.Ollama){
-                Txt(R(x,y+39,width-8,26),"Use a model from ollama list on localhost:11434.",14,Muted);return;
+                Txt(R(x,y+39,width-8,26),"Pick a model that ollama list shows.",14,Muted);return;
             }
             if(backend==SearchBackend.Compatible){
                 string next=AssistantInput(which,x,y+36,width,"Base URL",customBase);
@@ -108,7 +108,7 @@ namespace Haven
             string env=SearchProvider.Keys[which];
             bool entered=!string.IsNullOrWhiteSpace(sessionKeys[which]);
             bool found=!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(env));
-            Txt(R(x,y+70,width,29),entered?"Key entered for this session only":found?"Using "+env:"Paste a session key or set "+env,13,entered||found?Mint:Muted);
+            Txt(R(x,y+70,width,29),entered?"Key entered for this session only":found?"Using "+env:"Paste a key or set "+env,13,entered||found?Mint:Muted);
         }
 
         void SelectProvider(int index){
