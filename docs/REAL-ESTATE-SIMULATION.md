@@ -99,8 +99,10 @@ names predate the other cities.
   builds row houses in built-up areas. A company also gets the homes that the
   player zones for its kind of building more often than the others.
 - **Search**: once a week each free company looks at a sample of buildings and of
-  open land next to a road. It keeps the site with the best profit and fit. A
-  company holds one site at a time.
+  open land next to a road. It keeps the site with the best profit and fit. Open
+  land usually pays best, so about one week in three a company tries old buildings
+  first. It buys one with tenants only if the city has at least four empty homes
+  for each household. A company holds one site at a time.
 - **Price**: every owner in a building has a price. A family that owns its flat
   asks 25% above the market, and one in six refuses at any price. The company
   works out what the site is worth after the works, the fees and its profit, and
