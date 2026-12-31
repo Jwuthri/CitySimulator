@@ -129,7 +129,7 @@ namespace Haven
         static Color StateTint(FirmState s)=>s switch{FirmState.Struggling or FirmState.ToLet=>Rose,FirmState.Steady=>Pearl,_=>Mint};
         // The share now, and where it stood one or two months ago.
         static string ShareText(in Operations r)=>OfOrders(r.Share)+(r.ShareBefore==0?"":", was "+OfOrders(r.ShareBefore));
-        static Color ShareTint(in Operations r)=>r.ShareBefore==0||r.Share==r.ShareBefore?White:r.Share>r.ShareBefore?Mint:Rose;
+        static Color ShareTint(in Operations r)=>r.ShareBefore==0||OfOrders(r.Share)==OfOrders(r.ShareBefore)?White:r.Share>r.ShareBefore?Mint:Rose;
 
         void BusinessPage(float x,float y){
             var r=sim.Report(firmLot);
