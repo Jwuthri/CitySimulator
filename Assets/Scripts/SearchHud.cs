@@ -28,7 +28,7 @@ namespace Haven
         string searchText="";
         bool typing,focusSearch;
         GUIStyle searchStyle;
-        bool SearchAvailable=>!hideUI&&!frozen&&!InsideView&&!Designing&&tourPlan==null&&tool==0&&
+        bool SearchAvailable=>rewind==null&&!returning&&!hideUI&&!frozen&&!InsideView&&!Designing&&tourPlan==null&&tool==0&&
             (panel==Panel.None||panel==Panel.Person||panel==Panel.Inspect||panel==Panel.People||panel==Panel.Parking);
         const string SearchShortcutKey="HUD.ShowSearch";
         bool showSearch;

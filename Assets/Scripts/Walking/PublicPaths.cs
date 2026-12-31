@@ -93,6 +93,7 @@ namespace Haven
     {
         static readonly ConditionalWeakTable<Tile[],PublicPaths> all=new();
         internal static PublicPaths For(Tile[] map)=>all.GetValue(map,_=>new PublicPaths());
+        internal static void Share(Tile[] map,Tile[] past)=>all.Add(past,For(map));
         internal Promenade[] lines=Array.Empty<Promenade>();
         internal readonly HashSet<int> occupied=new();
         readonly HashSet<(Vector2Int,Vector2Int)> segments=new();

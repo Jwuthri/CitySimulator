@@ -112,8 +112,9 @@ namespace Haven
                     design[5]=d;preferredSize[5]=default;PickTool(5);return;
                 }
             }
-            if(Button(R(x,y+544,170,34),"City statistics"))Open(Panel.Census);
-            if(Button(R(x+179,y+544,171,34),"City goals"))Open(Panel.Goals);
+            if(Button(R(x,y+544,114,34),"City statistics"))Open(Panel.Census);
+            if(Button(R(x+118,y+544,114,34),"City goals"))Open(Panel.Goals);
+            if(Button(R(x+236,y+544,114,34),"City history"))OpenHistory();
         }
     }
 }

@@ -84,7 +84,7 @@ namespace Haven
             Has("Name: "+c.Name);Has("Age: "+c.Age);Has("Right now: "+c.Activity(10)+", 10:00 on day "+sim.State.Day);
             Has(", "+c.Health+" of 100");Has(", "+c.Happiness+" of 100");Has("Neighborhood: "+sim.NeighborhoodName(sim.NeighborhoodOf(c.Home)));
             if(c.Age>=65)Has("a pension of "+Money(880+c.IncomeTier*535));
-            else if(c.HasJob)Has(c.Occupation+" at "+Mayor.SearchTitle(c.Work,sim.Tiles[c.Work])+", paid "+Money(c.Salary)+" a month");
+            else if(c.HasJob)Has(c.Occupation+" at "+(sim.Business(c.Work) is {Name:not null} firm?firm.Name+" ("+firm.Trade.ToLowerInvariant()+")":Mayor.SearchTitle(c.Work,sim.Tiles[c.Work]))+", paid "+Money(c.Salary)+" a month");
             else if(c.Age>=18)Has("no job, looking for one");
             else if(c.Age>=6)Has(c.School>=0?"goes to school":"has no school place");
             if(c.Commute>0)Has(c.Outbound+(c.Outbound==1?" minute out":" minutes out"));

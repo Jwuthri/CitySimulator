@@ -131,6 +131,7 @@ namespace Haven
             snapshot.Markets=markets.AsArray().ToArray();
             Region?.CaptureResidents(snapshot);
             snapshot.CommuteDelays=SaveDelays();
+            snapshot.MapLog=Past.Pack();
             return snapshot;
         }
 

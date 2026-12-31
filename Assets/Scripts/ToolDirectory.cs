@@ -72,6 +72,7 @@ namespace Haven
         };
         static readonly DirectoryItem[] directoryExtras={
             new("City Hall","Regional compact, ward votes and climate","",m=>m.OpenHall(),"campaign transit festivals climate district"),
+            new("City history","Rewind the map and neighborhoods","",m=>m.OpenHistory(),"past timeline rewind years neighborhood story"),
             new("City charter","Seven-chapter campaign","",m=>m.OpenCharter(),"goals mayor"),
             new("Resident letters","Service requests and follow-up","",m=>m.OpenCharter(1),"complaints newspaper"),
             new("Family assets","Household wealth and inheritance","",m=>m.OpenCharter(2),"generations dynasty"),

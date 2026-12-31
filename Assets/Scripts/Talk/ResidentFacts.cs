@@ -17,7 +17,7 @@ namespace Haven
     internal sealed class ResidentFacts
     {
         internal int id,day,age,zone,pay,pension,score;
-        internal string name,temper,doing,clock,job,workplace,home,landlord,commute,change,area,areaChange,party;
+        internal string name,temper,doing,clock,job,workplace,trade,home,landlord,commute,change,area,areaChange,party;
         internal Citizen person;
         internal Household house;
         internal bool housed,works,parent,suburb;
@@ -59,7 +59,9 @@ namespace Haven
             f.zone=market.MarketZone(address);f.area=sim.Region!=null?market.AddressLabel(address):sim.NeighborhoodName(f.zone);
             f.marketRent=quote.Rent*(1+h.ExtraUnits);
             f.job=c.Occupation;f.pay=c.Salary;
-            f.workplace=c.HasJob?Title(sim,market.Workplace(id)):null;
+            long work=c.HasJob?market.Workplace(id):0;
+            var firm=work<0?sim.Business((int)(-1-work)):default;
+            f.workplace=firm.Name??Title(sim,work);f.trade=firm.Trade?.ToLowerInvariant();
             if(c.Age>=65)f.pension=880+c.IncomeTier*535;
             if(f.housed&&!h.Owner&&!h.Homeless&&h.Unit>0){
                 int owner=sim.Book.Landlord(Flat.Key(address,h.Unit-1));
@@ -188,7 +190,7 @@ namespace Haven
             if(age<6)Line("Days","at home, too young for school");
             else if(Minor)Line("School",c.School>=0?"goes to school":"has no school place");
             else if(age>=65)Line("Work","retired, with a pension of "+Money(pension)+" a month");
-            else if(works)Line("Work",job+(workplace==null?"":" at "+workplace)+", paid "+Money(pay)+" a month before tax");
+            else if(works)Line("Work",job+(workplace==null?"":" at "+workplace+(trade==null?"":" ("+trade+")"))+", paid "+Money(pay)+" a month before tax");
             else Line("Work","no job, looking for one"+(c.Career.LayoffDay>0?", laid off on day "+c.Career.LayoffDay:""));
             if(housed&&h.Homeless)Line("Home","none, lost the last home and lives in temporary lodging");
             else if(!KnowsMoney)Line("Home",(housed?h.Owner?"the family owns ":"the family rents ":"lives in ")+home);

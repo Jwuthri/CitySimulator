@@ -13,7 +13,8 @@ namespace Haven
         readonly Material finish=new Material(Resources.Load<Shader>("AtlasGeometry"));
         readonly Material streetFinish;
         Material FinishFor(int lod)=>lod==1 && streetFinish ? streetFinish : finish;
-        readonly Tile[] tiles;
+        Tile[] tiles;
+        internal void Show(Tile[] map)=>tiles=map;
         readonly RealRegion source;
         readonly PlantBatch mainPlants;
         readonly Geo geometry=new Geo();
