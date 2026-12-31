@@ -18,6 +18,9 @@ namespace Haven
         public int ReviewDay, ReviewCapital, ShortWeeks, LossWeeks, FullWeeks;
         public FirmMove Move;
         public int MoveDay, MoveSize, MoveWeeks, MoveHired;
+        // A firm keeps the cash for sixty days of its costs. Owners take out the
+        // rest over a few weeks.
+        internal int Drawings=>(int)(math.max(0,Capital-60L*DailyCosts)/4);
         // Closed posts, filled in for saves only. A real city's save leaves
         // out the tiles of its surveyed shops and offices.
         public int Held;
@@ -67,6 +70,10 @@ namespace Haven
     public sealed partial class CitySim
     {
         internal const int ReviewEvery=7;
+        // Landlords ask for this part, in percent, of what the average firm in
+        // the trade and neighborhood earns before rent, so a firm that sells less
+        // than its rivals loses money. A lease moves a sixth of the way a month.
+        const int RentShare=70,RentPace=6;
         // Rebuilt by every census: a shop's flaws, or -1 when nobody can shop
         // there, and the spending of the households that prefer it.
         NativeArray<int> shelves,patrons;
@@ -114,11 +121,26 @@ namespace Haven
             // in a hundred open. Beyond that, layoffs only cut spending.
             var spare=new Dictionary<int,int>();
             var orders=new long[Homes.Zones*3];
+            // Rents follow the last full month, once a month.
+            bool leases=day%30<ReviewEvery;
+            var trade=new (long earned,long floor)[Homes.Zones*3];
+            // Orders filled and received by the factories and offices of an area.
+            var filled=new Dictionary<int,(long sold,long asked)>();
             for(int i=0;i<BuildingCount;i++){
                 if(budget.Due()){yield return default;budget.Restart();}
                 int id=BuildingId(i),group=map[id].group;
                 var r=Report(id);
-                if(Catalog.Business(r.Kind))orders[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)]+=r.Demand;
+                if(Catalog.Business(r.Kind)){
+                    int sector=ZoneEconomy.Sector(r.Kind),k=NeighborhoodOf(id)*3+sector;
+                    orders[k]+=r.Demand;
+                    if(!r.Bankrupt&&r.LastMonth.Days>=20){
+                        trade[k].earned+=r.LastMonth.Profit/r.LastMonth.Days+r.Rent;trade[k].floor+=Floor(id);
+                        if(sector>0){
+                            filled.TryGetValue(group*3+sector,out var f);
+                            filled[group*3+sector]=(f.sold+r.LastMonth.Customers,f.asked+r.LastMonth.Customers+r.LastMonth.Missed);
+                        }
+                    }
+                }
                 spare.TryGetValue(group,out int open);
                 if(Catalog.Business(r.Kind)&&!r.Bankrupt&&!r.ManualHiring)open+=r.Crew.Vacancies*100-r.Crew.Positions;
                 spare[group]=open-dailyStaff[i].SeekingWork*200;
@@ -145,11 +167,26 @@ namespace Haven
                     // while the favorites are sold out.
                     int target=Math.Clamp((int)(200*fair/(1+fair))-100,-20,30);
                     // Close to break-even a shop discounts to keep its
-                    // customers. The margin is a tenth of the week's wages.
-                    if(steady&&earned*300<r.Payroll*(long)ReviewEvery)target=Math.Max(0,target);
+                    // customers. The margin is a tenth of the week's wages,
+                    // before rent, which is due from its rivals as well.
+                    if(steady&&(earned+r.Rent*(long)ReviewEvery)*300<r.Payroll*(long)ReviewEvery)target=Math.Max(0,target);
                     int gap=target-r.Appeal;
                     r.Appeal+=gap/4+Math.Sign(gap%4);
                 }
+                // Clients drift from a firm that turns orders away to one that fills them.
+                else if(r.Kind!=Kind.Shops&&r.LastMonth.Days>=20&&filled.TryGetValue(map[id].group*3+ZoneEconomy.Sector(r.Kind),out var all)&&all.sold>0){
+                    long asked=r.LastMonth.Customers+r.LastMonth.Missed;
+                    double fair=asked==0?1:r.LastMonth.Customers*(double)all.asked/(asked*(double)all.sold);
+                    int gap=Math.Clamp((int)(200*fair/(1+fair))-100,-20,30)-r.Appeal;
+                    r.Appeal+=gap/4+Math.Sign(gap%4);
+                }
+                if(leases&&r.LastMonth.Days>=20){
+                    var m=trade[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)];
+                    int asking=m.floor==0?0:(int)(Math.Max(0,m.earned)*RentShare*Floor(id)/(m.floor*100));
+                    // Nobody signs for a higher rent after a month of losses.
+                    if(asking<r.Rent||r.LastMonth.Profit>0)r.Rent+=(asking-r.Rent)/RentPace;
+                }
+                r.Capital-=r.Drawings;
                 r.ReviewDay=day;r.ReviewCapital=r.Capital;
                 r.Weekly=steady?(int)Math.Clamp(earned,int.MinValue,int.MaxValue):0;
                 r.Share=(int)(r.Demand*100000L/Math.Max(1,orders[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)]));
@@ -176,6 +213,7 @@ namespace Haven
             while(chains.MoveNext())yield return default;
         }
 
+        int Floor(int id)=>Catalog.JobCapacity(map[id])+map[id].condition.suspended;
         // A bigger shop is expected to draw more, but not in proportion.
         long Pull(int id)=>(long)Math.Round(100*Math.Sqrt(Catalog.JobCapacity(map[id])+map[id].condition.suspended));
 

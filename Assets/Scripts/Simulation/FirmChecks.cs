@@ -36,7 +36,7 @@ namespace Haven
         }
 
         public static void Run(){
-            Names();Rival();
+            Names();Rival();Port();
             var clock=System.Diagnostics.Stopwatch.StartNew();
             using var town=new CitySim(NewBuildingChecks.Plots(),n,new CityState{Money=50000000});
             CitySim twin=null;
@@ -99,7 +99,11 @@ namespace Haven
                     if(!r.Branch||r.Opened!=day)continue;
                     // The branch opened with cash that came from the chain.
                     var payer=Reports(twin).FirstOrDefault(p=>p.SameFirm(r)&&p.Recall(0)==(day,FirmEvent.OpenedBranch,0));
-                    Check(payer.Lot!=r.Lot&&payer.Home!=0&&cash[payer.Lot].Capital+cash[payer.Lot].Today.Profit-payer.Capital==r.Capital,"The chain paid for its branch");
+                    Check(payer.Lot!=r.Lot&&payer.Home!=0,"The chain paid for its branch");
+                    // Owners took their share that morning if it was a review day.
+                    var was=cash[payer.Lot];was.Rent=payer.Rent;
+                    if(day%CitySim.ReviewEvery==0)was.Capital-=was.Drawings;
+                    Check(was.Capital+was.Today.Profit-payer.Capital==r.Capital,"The chain paid "+(was.Capital+was.Today.Profit-payer.Capital)+" for a branch with "+r.Capital);
                 }
             }}finally{other.Dispose();}
         }
@@ -129,6 +133,35 @@ namespace Haven
             });
             sim.Retreat(sites,sim.State.Day);
             Check(sites.All(id=>sim.Report(id).Bankrupt==(id==weak))&&sim.Report(poor).Capital==5001&&sim.Report(weak).Capital==0,"The chain kept its weakest branch");
+        }
+
+        // Port Azure left alone for two years, as a player finds it. Rivals must
+        // press each other hard enough to see, and not close whole streets.
+        static void Port(){
+            using var sim=new CitySim(Bay.Generate(true),Grid.N,null);
+            var closed=new Dictionary<int,int>();
+            var shut=new HashSet<int>();
+            int quarter=0,chains=0,most=0;
+            for(int day=1;day<=720;day++){
+                sim.Step();
+                foreach(var r in Reports(sim)){
+                    if(!r.Bankrupt)shut.Remove(r.Lot);
+                    else if(shut.Add(r.Lot)){closed[r.Lot]=closed.TryGetValue(r.Lot,out int before)?before+1:1;quarter++;}
+                }
+                if(day%90!=0)continue;
+                Check(quarter*20<=Reports(sim).Count(),quarter+" closures in Port Azure in the quarter to day "+day);
+                most=Math.Max(most,quarter);quarter=0;
+                chains=Math.Max(chains,sim.Firms().Count(f=>f.Sites>1));
+            }
+            var open=Reports(sim).Where(r=>!r.Bankrupt).ToList();
+            string Shown(int share)=>(share/1000f).ToString(share<10000?"0.0":"0");
+            int moved=open.Count(r=>r.ShareBefore>0&&Shown(r.Share)!=Shown(r.ShareBefore)),trouble=open.Count(r=>r.Losing);
+            string found=$"Port Azure closed {closed.Values.Sum()} firms at {closed.Count} addresses, at most {most} a quarter. {chains} chains, {trouble} of {open.Count} firms in trouble, {moved} market shares moved";
+            Check(closed.Count>=5&&closed.Values.Max()<=2,"Closures sit at a few addresses. "+found);
+            Check(chains>0&&trouble>=3&&moved>=10,"Nobody competes. "+found);
+            foreach(var r in open.Where(r=>r.Kind==Kind.Shops&&FirmNames.Large(sim.Tiles[r.Lot],r.Crew.Positions)))
+                Check(r.Since<0,sim.Business(r.Lot).Trade+" with "+r.Crew.Hired+" staff");
+            Debug.Log("Firm "+found);
         }
 
         static void Names(){

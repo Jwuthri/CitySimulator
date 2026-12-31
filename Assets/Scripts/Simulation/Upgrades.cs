@@ -257,11 +257,14 @@ namespace Haven
         // Two weeks after a failure the premises are offered to a new firm. It
         // wants the demand an expansion needs, and staff and customers within
         // reach. Where two firms in a year have failed, nobody takes as many
-        // floors again. Meanwhile the building stands empty and declines.
+        // floors again. Where the last one could not fill half of its posts, the
+        // next waits until it would. Meanwhile the building stands empty and declines.
         void Relet(int lot,ref Tile t,ref Operations firm){
+            int posts=Catalog.JobCapacity(t);
             bool taken=(!firm.Barred(t.level,Day)||Viability.Protected(t))&&
                 t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&
-                Economies[ZoneOf[lot]-1].CanRelet(firm.Kind,Catalog.JobCapacity(t),Demand(lot,t));
+                (firm.LastLayoffs*2>=posts||Economies[ZoneOf[lot]-1].Staffed(posts,0)*2>=posts)&&
+                Economies[ZoneOf[lot]-1].CanRelet(firm.Kind,posts,Demand(lot,t));
             if(taken){
                 if(t.declineCause!=Viability.NoTenant)return;
                 t.declineCause=0;

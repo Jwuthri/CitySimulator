@@ -9,8 +9,15 @@ namespace Haven
     {
         // Above every seed that an address can give.
         internal const int Fresh=1<<20;
+        // Above every seed of a small firm. Large shops have trades of their own,
+        // and start on a negative day so their brand says so.
+        const int Store=0x50000000;
+        internal const int StorePosts=30;
         internal static int Brand(int home,int since)=>since==0?Grid.StyleSeed(home%Grid.N,home/Grid.N):
+            since<0?Store+(int)(math.hash(new int3(home,since,6151))&0x0fffffff):
             Fresh+(int)(math.hash(new int3(home,since,6151))&0x3fffffff);
+        // Surveyed cities know who really trades in their large shops.
+        internal static bool Large(Tile t,int posts)=>posts>=StorePosts&&!t.mapped&&Premises(t)==0;
 
         // Short enough for a 2 m fascia with the longest trade below.
         static readonly string[] shops=("Luna Olive Otter Pearl Nova Rosa Finch Tilda Maple Coral Ember Fern Hazel Iris Juno Lark Mila Nori Opal Piper Quinn Robin Sage Wren "+
@@ -19,6 +26,8 @@ namespace Haven
             "Pharmacy","Grocer","Butcher","Hardware","Bikes","Toys","Shoes","Optician","Records","Wines","Fabrics","Barber","Pets","Cheese","Seafood","Kitchen"};
         static readonly string[] retail={"Café","Food market","Bookshop","Bakery","Deli","Florist","Coffee bar","Bento bar","Pizzeria","Pasta bar","Tea room","Hair salon",
             "Pharmacy","Grocery","Butcher","Hardware store","Bike shop","Toy shop","Shoe shop","Optician","Record shop","Wine shop","Fabric shop","Barber","Pet shop","Cheese shop","Fishmonger","Restaurant"};
+        static readonly (string sign,string trade)[] stores={("Foods","Supermarket"),("Stores","Department store"),("Home","Homeware store"),("Interiors","Furniture store"),
+            ("Fashion","Clothing store"),("Electric","Electronics store"),("Sports","Sports store"),("Hardware","Hardware store"),("Garden","Garden center"),("Hall","Food hall")};
         internal static readonly string[] Houses={"Alder","Ashby","Aspen","Beacon","Birch","Bramble","Briar","Cedar","Clover","Copper","Dover","Elm",
             "Fairview","Garnet","Glen","Harbor","Hawthorn","Heron","Juniper","Kestrel","Larch","Laurel","Linden","Marlow",
             "Meridian","Mill","Myrtle","Northgate","Orchard","Quarry","Ridge","Rowan","Sterling","Tamarind","Thistle","Willow"};
@@ -41,13 +50,13 @@ namespace Haven
         internal static bool Counted=>shops.Length==ShopWords&&Houses.Length==HouseWords;
 
         static int Pick(int brand,int salt,int count)=>Lot.Hash(brand,salt)%count;
-        static int Stall(int brand)=>brand<Fresh?Pick(brand,853,12):Pick(brand,853,signs.Length);
+        static int Stall(int brand)=>Pick(brand,853,brand<Fresh?12:brand<Store?signs.Length:stores.Length);
         static (string sign,string trade) Plant(Tile t,int brand){
             var kinds=works[t.design is >0 and <=5?t.design-1:Pick(brand,2203,3)];
             return kinds[Pick(brand,2207,kinds.Length)];
         }
-        internal static string Shop(int brand)=>shops[Word(brand)]+" "+signs[Stall(brand)];
-        internal static string Sign(int brand)=>signs[Stall(brand)];
+        internal static string Shop(int brand)=>shops[Word(brand)]+" "+Sign(brand);
+        internal static string Sign(int brand)=>brand<Store?signs[Stall(brand)]:stores[Stall(brand)].sign;
         internal static string Works(Tile t,int brand)=>Houses[Pick(brand,1871,Houses.Length)]+" "+Plant(t,brand).sign;
 
         // A chain only opens branches in the kind of building it knows.
@@ -70,7 +79,7 @@ namespace Haven
             t.brand=brand;
             if(brand==0)brand=Grid.StyleSeed(lot%Grid.N,lot/Grid.N);
             if(CityPlaces.DiningLot(lot,t))return "Restaurant";
-            return Premises(t) switch{1=>offices[Pick(brand,2239,offices.Length)].trade,2=>Plant(t,brand).trade,3=>"Hotel",_=>retail[Stall(brand)]};
+            return Premises(t) switch{1=>offices[Pick(brand,2239,offices.Length)].trade,2=>Plant(t,brand).trade,3=>"Hotel",_=>brand<Store?retail[Stall(brand)]:stores[Stall(brand)].trade};
         }
         internal static string Owner(int brand)=>Names.FullName(1+Lot.Hash(brand,2251)%200000);
     }

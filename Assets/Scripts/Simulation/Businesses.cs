@@ -83,13 +83,15 @@ namespace Haven
         // Somebody opens here, with a new name or as a branch. A branch brings
         // its cash from the shop that signed for it. If that shop can no longer
         // pay, a newcomer takes the premises.
-        void Found(ref Operations r){
-            // The first firm at an address is named by it.
+        void Found(ref Operations r,Tile t){
+            // The first firm at an address is named by it, unless the place
+            // needs a trade that can fill it.
             r.Home=r.Lot+1;r.Opened=Day;r.Since=0;
+            bool large=FirmNames.Large(t,Catalog.JobCapacity(t));
             // A newcomer never takes the name that just left.
-            for(int k=0;k<8&&r.Former!=0;k++){
-                r.Since=Day*8+k;
-                if(!FirmNames.Alike(r.Brand,r.Former))break;
+            for(int k=0;k<8&&(large||r.Former!=0);k++){
+                r.Since=large?-(Day*8+k+1):Day*8+k;
+                if(r.Former==0||!FirmNames.Alike(r.Brand,r.Former))break;
             }
             int payer=r.Lease-1;r.Lease=0;
             if(payer>=0&&payer!=r.Lot&&Reports.TryGetValue(payer,out var parent)&&parent.Kind==r.Kind&&
@@ -316,7 +318,7 @@ namespace Haven
                     if(budget.Due()){yield return 0;budget.Restart();}
                     var r=reports[payer];
                     if(r.Kind!=kind||r.Bankrupt||r.Expanded==day||r.Capital<cost*(long)BranchReserve/100+math.max(0,r.DailyCosts*30L)||
-                        FirmNames.Premises(map[payer])!=FirmNames.Premises(t)||
+                        FirmNames.Premises(map[payer])!=FirmNames.Premises(t)||r.Since<0!=FirmNames.Large(t,Catalog.JobCapacity(t))||
                         math.abs(payer%size-id%size)+math.abs(payer/size-id/size)>BranchReach||signed.Contains(r.Chain)||
                         chains.TryGetValue(r.Chain,out var sites)&&sites.Count>=MostSites)continue;
                     // The best week per post goes first. The list is in address order.

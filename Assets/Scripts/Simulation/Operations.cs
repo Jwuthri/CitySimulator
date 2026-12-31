@@ -54,7 +54,9 @@ namespace Haven
         internal const int RetailBasket=46;
         // Space, power and insurance for one post, each day.
         internal const int Overhead=12;
-        public int DailyCosts=>Payroll/30+Crew.Positions*Overhead;
+        public int DailyCosts=>Payroll/30+Crew.Positions*Overhead+Rent;
+        // On top of the overhead, each day. Closed posts still pay it.
+        public int Rent;
         public int GoodsBill=>Kind==Kind.Industry?Delivered*19:LocalCases*50+Imported*14;
         public bool Bankrupt=>ClosedUntil!=0;
         public int MaintenanceCarry;
@@ -240,7 +242,7 @@ namespace Haven
                 Reports.TryGetValue(lot,out var r);
                 if(r.Kind!=kind||r.Cleared){
                     r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700}.After(r);
-                    if(Catalog.Business(kind))Found(ref r);
+                    if(Catalog.Business(kind))Found(ref r,t);
                 }
                 if(Advance && r.Today.Days!=0){
                     if(r.Kind==Kind.Park || r.Kind==Kind.Power || r.Kind==Kind.Water)r.MaintenanceCarry=r.PendingWork;
@@ -259,7 +261,7 @@ namespace Haven
                             // A different firm, with its own books and terms.
                             r=new Operations{Kind=kind,Lot=lot,Capital=math.max(1,Catalog.JobCapacity(t))*1700,
                                 LastLayoffs=r.LastLayoffs,cutDay=r.cutDay,redundancies=r.redundancies}.After(r);
-                            Found(ref r);
+                            Found(ref r,t);
                         }
                     }
                 }

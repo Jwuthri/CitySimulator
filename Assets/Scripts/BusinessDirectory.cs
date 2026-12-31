@@ -165,6 +165,7 @@ namespace Haven
                 Pair("Here since",f.Age<0?"Before records":"Day "+r.Opened+"   ·   "+f.Age+(f.Age==1?" day":" days"));
                 Pair("Team",r.Crew.Hired+" / "+r.Crew.Positions,r.Crew.Vacancies*5>r.Crew.Positions?Gold:White);
                 Pair("Cash",Money(r.Capital),r.Capital<0?Rose:White);
+                Pair("Rent",r.Rent==0?"—":Money(r.Rent*30)+" a month");
                 Pair("Sales last month",r.LastMonth.Days==0?"—":Money((int)Min(r.LastMonth.Revenue,int.MaxValue)));
                 Pair("Profit last month",r.LastMonth.Days==0?"—":Money((int)Clamp(r.LastMonth.Profit,-2e9f,2e9f)),r.LastMonth.Profit<0?Rose:Mint);
                 Head(firmPlace+"   ·   "+(r.Kind==Kind.Shops?"shoppers":r.Kind==Kind.Offices?"clients":"factory orders"));
