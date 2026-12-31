@@ -56,6 +56,7 @@ namespace Haven
                 }
             }
             switch(key){
+                case 70:Circle(13,12,8.5f);Line(13,7,13,12,16.5f,14);Line(1.5f,8,4.5f,12,8,8.5f);break;
                 case 64:
                     for(int j=0;j<S/2;j++)for(int i=0;i<S;i++){
                         float dx=i+.5f-S/2,dy=S/2-j-.5f;

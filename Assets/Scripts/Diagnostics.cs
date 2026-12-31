@@ -295,6 +295,11 @@ namespace Haven
                 yield return DeveloperFlight(Photo);
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-historyQA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../history"))+"/";Directory.CreateDirectory(dir);
+                yield return HistoryFlight(Photo);
+                Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-metropolisQA")>=0){
                 yield return MetropolisFlight(Photo);
                 Application.Quit();yield break;

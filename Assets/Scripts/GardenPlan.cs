@@ -192,6 +192,7 @@ namespace Haven
     {
         static readonly ConditionalWeakTable<Tile[],Gardens> books=new();
         internal static Gardens For(Tile[] map)=>books.GetValue(map,_=>new Gardens());
+        internal static void Share(Tile[] map,Tile[] past)=>books.Add(past,For(map));
         readonly Dictionary<int,GardenPlan> plans=new();
         int version;
         internal bool ActiveOn(Tile[] map){

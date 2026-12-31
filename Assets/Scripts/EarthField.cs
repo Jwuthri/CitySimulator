@@ -27,6 +27,7 @@ namespace Haven
     {
         static readonly ConditionalWeakTable<Tile[],EarthField> fields=new();
         internal static EarthField For(Tile[] map)=>fields.GetValue(map,t=>new EarthField(t));
+        internal static void Share(Tile[] map,Tile[] past)=>fields.Add(past,For(map));
         readonly Tile[] tiles;
         internal readonly Dictionary<int,Grade> grades=new();
         internal readonly Dictionary<int,Pool> pools=new();
