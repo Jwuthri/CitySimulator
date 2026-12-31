@@ -263,9 +263,9 @@ namespace Haven
         bool CanMove(int families)=>families==0||sim.Market.Units-sim.Market.Households-closedFlats.Count>=families*4;
 
         // ---- The weekly search -------------------------------------------
-        // ponytail: a few hundred lots a week, drawn by the date. Look at them all
-        // if companies ever run out of sites.
-        const int Sample=192;
+        // ponytail: some lots a week, drawn by the date. Look at them all if
+        // companies ever run out of sites. About one old building in thirty pays.
+        const int Buildings=768,OpenLots=3840;
         void Hunt(int day){
             var zones=sim.NeighborhoodsNow;
             if(day%7!=3||zones.Length==0||sim.Region!=null||!sim.LandForSale)return;
@@ -281,19 +281,19 @@ namespace Haven
                 int zone=sim.NeighborhoodOf(lot);
                 foreach(int id in companies){
                     int fit=Fit(id,zone,areas);
-                    // Open land is nearly always the better deal. One week in three
-                    // a company goes for old buildings first.
-                    int taste=!cells&&Geo.Hash((uint)day*131u^(uint)id)%3==0?20:1;
+                    // Open land is nearly always the better deal. Every other week, on
+                    // average, a company goes for old buildings first.
+                    int taste=!cells&&Geo.Hash((uint)day*131u^(uint)id)%2==0?20:1;
                     if(fit>=70&&Bid(id,lot,ask,cells,held,out var plan,out long gain))offers.Add((id,gain*fit/100*fit*taste,plan));
                 }
             }
             uint draw=Geo.Hash((uint)day^0x1a4du);
-            for(int n=0,count=sim.BuildingCount;n<Min(Sample,count);n++){
+            for(int n=0,count=sim.BuildingCount;n<Min(Buildings,count);n++){
                 int lot=sim.BuildingId((int)((draw+n*7919L)%count));
                 if(!Ask(lot,out long price,out int families,out int flats,out long moving))continue;
                 Look(lot,price,false,new HousingProject{families=families,flats=flats,moving=(int)moving},free[..buyers],zones);
             }
-            for(int n=0;n<Min(Sample*20,sim.Tiles.Length);n++){
+            for(int n=0;n<Min(OpenLots,sim.Tiles.Length);n++){
                 // Open land next to a road.
                 int lot=(int)((draw+n*104729L)%sim.Tiles.Length);
                 if(!sim.OpenLand(lot)||sim.Frontage(lot)<0||Shunned(lot)||!sim.Fronts(lot))continue;

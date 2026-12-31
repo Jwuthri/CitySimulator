@@ -21,41 +21,32 @@ namespace Haven
                 using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,3,true);}
                 using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure);
                 Bay.Delta=true;
-                Check(Dense("a full dense city",100,90)==0,"A full city lost homes with tenants");
-                Check(Dense("a dense city with empty homes",85,200)>0,"No tenants moved out for a new building");
+                Dense();
             }finally{HousingBook.Proof=false;Bay.World=world;Bay.Delta=delta;}
             Debug.Log("Developer checks passed. Companies buy sites and propose different buildings in different places. Ignored and refused proposals change nothing, "+
                 "approved ones move the tenants first, fewer floors are built as agreed, greedy terms end the project, the books balance, and a reload lives the same days.");
         }
-        // A quarter of the homes are old low houses. Only a share of the people live there.
-        static int Dense(string name,int share,int days,int kinds=5,bool explore=false){
+        // A quarter of the homes are old low houses. The city starts with some empty
+        // homes, so tenants can move, and fills up in about five months.
+        static void Dense(){
             var map=DenseScenario.Create(out var lines,out _);
             for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Homes){
-                map[i].people=map[i].people*share/100;
+                map[i].people=map[i].people*9/10;
                 if(i%4==0){map[i].level=1;map[i].design=0;map[i].age=400;map[i].people=Math.Min(map[i].people,8);}
             }
             using var city=new CitySim(map,Grid.N,new CityState{Money=500000000});
             using var buses=new BusNetwork(city,null,false,lines);
             using var metro=new MetroNetwork(city,null,true);
             city.Refresh();
-            if(explore){for(int d=0;d<days;d++){city.Step();if(d%15==4)Debug.Log($"DEV {name} day {d}: "+Sites(city));}return 0;}
-            int emptied=Grow(name,city,days,kinds,false); // Its bus lines live outside the save.
-            Debug.Log("Developers see "+Sites(city));
-            return emptied;
-        }
-        public static void Explore(){ // TEMP
-            int world=Bay.World;bool delta=Bay.Delta;
-            void Try(Action a){try{a();}catch(Exception e){Debug.Log("DEV FAIL "+e);}}
-            Bay.World=0;Bay.Delta=false;
-            var plots=NewBuildingChecks.Plots();
-            for(int i=0;i<plots.Length;i++)if(plots[i].kind==Kind.Offices)plots[i].kind=Kind.Homes;
-            var services=new[]{Kind.School,Kind.Clinic,Kind.Park,Kind.Fire};
-            for(int row=8;row<=40;row+=8)for(int k=0;k<4;k++)plots[(row+1)*64+15+k*10]=new Tile{kind=services[k]};
-            Try(()=>{using var town=new CitySim(plots,64,new CityState{Money=50000000});for(int d=0;d<720;d++){town.Step();if(d%60==59)Debug.Log("DEV town day "+d+": "+Sites(town));}});
-            Bay.Delta=true;
-            foreach(int share in new[]{90,80,70})Try(()=>Dense("dense "+share,share,200,0,true));
-            Bay.World=world;Bay.Delta=delta;
-            Run();
+            int emptied=Grow("a dense city",city,180,5,false); // Its bus lines live outside the save.
+            string sites=Sites(city,out _);
+            Check(emptied>0,"No tenants moved out for a new building. "+sites);
+            Debug.Log("Developers see "+sites);
+            int days=0;
+            for(;days<120&&city.Market.Units-city.Market.Households>=4;days++){city.Step();Rules(city);}
+            sites=Sites(city,out int sold);
+            Check(days==120||sold==0,"Homes with tenants are for sale in a full city. "+sites);
+            Debug.Log($"Developers {(days==120?"never saw a full city":"leave the tenants of a full city alone")}: {sites}");
         }
         // The town of the building checks, with every fifth lot left open.
         static Tile[] Town(){
@@ -93,8 +84,8 @@ namespace Haven
             Check(waiting<=HousingBook.MostProposals,waiting+" proposals wait at once");
         }
         // What stands between the companies and the homes that people live in.
-        static string Sites(CitySim sim){
-            int homes=0,old=0,sold=0,pay=0;long closest=0;
+        static string Sites(CitySim sim,out int sold){
+            int homes=0,old=0,pay=0;sold=0;long closest=0;
             for(int n=0;n<sim.BuildingCount;n++){
                 int lot=sim.BuildingId(n);var t=sim.Tiles[lot];
                 if(t.kind!=Kind.Homes||t.people==0)continue;

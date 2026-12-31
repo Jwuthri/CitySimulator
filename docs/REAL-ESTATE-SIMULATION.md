@@ -100,7 +100,7 @@ names predate the other cities.
   player zones for its kind of building more often than the others.
 - **Search**: once a week each free company looks at a sample of buildings and of
   open land next to a road. It keeps the site with the best profit and fit. Open
-  land usually pays best, so about one week in three a company tries old buildings
+  land usually pays best, so about every other week a company tries old buildings
   first. It buys one with tenants only if the city has at least four empty homes
   for each household. A company holds one site at a time.
 - **Price**: every owner in a building has a price. A family that owns its flat
