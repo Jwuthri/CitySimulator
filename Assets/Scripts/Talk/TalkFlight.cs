@@ -11,6 +11,7 @@ namespace Haven
     {
         IEnumerator TalkFlight(Func<string,IEnumerator> photo){
             void Check(bool ok,string what){if(!ok)Debug.LogError("Talk failed "+what);}
+            while(W==0)yield return null; // The first frame of the HUD measures the window.
             float left=W-351;
             IEnumerator Meet(int id,string name){
                 Close();SetSpeed(0);noticeEnd=0;
