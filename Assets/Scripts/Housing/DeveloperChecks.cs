@@ -40,6 +40,8 @@ namespace Haven
             using var buses=new BusNetwork(city,null,false,lines);
             using var metro=new MetroNetwork(city,null,true);
             city.Refresh();
+            // No open land is for sale here, so every site has tenants.
+            city.State.DeveloperShun=Enumerable.Range(0,map.Length).Where(i=>city.OpenLand(i)&&city.Frontage(i)>=0).SelectMany(i=>new[]{i,int.MaxValue}).ToArray();
             int emptied=Grow("a dense city",city,180,5,false); // Its bus lines live outside the save.
             string sites=Sites(city,out _);
             Check(emptied>0,"No tenants moved out for a new building. "+sites);
@@ -151,6 +153,7 @@ namespace Haven
             Check(seen.Count>=kinds,$"Only {seen.Count} kinds of proposal in {name}");
             Check(seen.Values.Select(p=>(p.kind,p.design)).Distinct().Count()==seen.Count,"Two companies build the same");
             Check(!reload||followed>=30,"No reload in "+name);
+            Check(stay*4>=left*3,$"Only {stay} of {left} households that made way found another home in {name}");
             return emptied;
         }
         static void Same(CitySim a,CitySim b,string name){

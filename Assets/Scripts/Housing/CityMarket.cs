@@ -21,6 +21,10 @@ namespace Haven
         internal HousingMarket Homes=>Region!=null?Region:gridMarket;
         internal int LedgerCount=>ledgerCount;
         internal int Size=>size;
+        // Free beds that the building can keep filled. Where people are leaving,
+        // whoever moves in today is gone tomorrow.
+        internal int Room(int lot)=>
+            DevelopmentJob.Keeps(Tiles[lot],sites[lot].BaseMood+UnrestAt(lot),stress[lot])-Tiles[lot].people;
         // The building's average follows, as a reload would count it.
         internal void SetAccount(int i,Household h){
             households[i]=h;
@@ -246,7 +250,7 @@ namespace Haven
             ref var t=ref sim.Tiles[lot];
             beds=width=0;
             if(t.condition.damage>0||t.kind!=Kind.Homes||t.lotParent!=0||!t.connected||!t.water||!t.power||t.level<=0||t.build!=0)return false;
-            beds=Catalog.Capacity(t)-t.people;width=HousingJob.UnitSize(lot,t);
+            beds=sim.Room(lot);width=HousingJob.UnitSize(lot,t);
             return true;
         }
         protected virtual void ListOutside(Action<long,int> add){}

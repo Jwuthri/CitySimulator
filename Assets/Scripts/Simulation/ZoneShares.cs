@@ -171,9 +171,9 @@ namespace Haven
         static float Score(ZoneEconomy e,int k,float3 profit){
             if(k<3){
                 // Work within reach, open posts above all, then how well homes
-                // here already let, then who can afford to live here.
+                // here let or would let, then who can afford to live here.
                 float jobs=100+e.ReachJobs+8f*e.ReachOpenings;
-                float let=1-math.min(.6f,2f*e.VacantHomes/(e.Homes+50f));
+                float let=1-math.min(.6f,math.max(2f*e.VacantHomes/(e.Homes+50f),e.Idle/10000f));
                 return jobs*let*(k==0?150-e.Strength:k==2?50+e.Strength:100);
             }
             int sector=k<5?0:k<7?2:1;

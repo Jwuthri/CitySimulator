@@ -23,9 +23,8 @@ namespace Haven
             if(tile.condition.damage>0||tile.kind!=Kind.Homes || tile.lotParent!=0 || tile.level<=0 || tile.build!=0 ||
                 !tile.connected || !tile.power || !tile.water)return false;
             if(tile.group!=map[h.Home].group && h.Workers!=0)return false;
-            int capacity=Catalog.Capacity(tile);
             var q=propertyQuotes[lot];
-            if(q.Rent<=0 || q.Households+q.ExtraUnits>=q.Units || capacity-tile.people<h.Members)return false;
+            if(q.Rent<=0 || q.Households+q.ExtraUnits>=q.Units || Room(lot)<h.Members)return false;
             int width=HousingJob.UnitSize(lot,tile);
             if(h.Members>width)return false;
             int tail=tile.people%width;

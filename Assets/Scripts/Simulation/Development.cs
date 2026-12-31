@@ -185,6 +185,17 @@ namespace Haven
         internal static int FrontagePace(int retail,bool park,int traffic,int pollution){
             return math.clamp(85+math.min(30,retail*3)+(park?10:0)-traffic/5-pollution/4,55,125);
         }
+        // How many people stay in a building. Above this the latest arrivals leave town.
+        internal static int Keeps(Tile t,int calm,int stress)
+        {
+            int capacity = Catalog.Capacity(t);
+            int fulfillment = math.clamp(calm + 25 - stress, 0, 100);
+            if (!t.connected || (!t.power && !t.water)) fulfillment = 0;
+            else if (!t.power || !t.water) fulfillment /= 2;
+            // Underletting slows admissions. The economic review alone never
+            // moves an existing tenant out to meet the reduced target.
+            return t.condition.closed>0?math.min(capacity,(Catalog.PhysicalCapacity(t)*fulfillment+50)/100):(capacity*fulfillment+50)/100;
+        }
         void Develop(ref Parcel p, ref Tile t, Network net)
         {
             p.Age++;
@@ -228,16 +239,11 @@ namespace Haven
             t.level = p.Level;
             if (t.condition.notice > 0) return;
             int capacity = Catalog.Capacity(t);
-            int fulfillment = math.clamp(calm + 25 - Stress[p.Id], 0, 100);
-            if (!t.connected || (!t.power && !t.water)) fulfillment = 0;
-            else if (!supplied) fulfillment /= 2;
-            int target = (capacity * fulfillment + 50) / 100;
-            // Underletting slows admissions. The economic review alone never
-            // moves an existing tenant out to meet the reduced target.
-            if(t.condition.closed>0)target=math.min(capacity,(Catalog.PhysicalCapacity(t)*fulfillment+50)/100);
+            int target = Keeps(t, calm, Stress[p.Id]);
             // A second weak month slows new lettings before any floors close.
             if(t.condition.Weak>=60&&t.condition.Weak<90&&target>p.Residents)
                 target=math.min(target,math.max(p.Residents,capacity*9/10));
+            if(target>p.Residents&&ZoneOf[p.Id]!=0&&roll<Economies[ZoneOf[p.Id]-1].Idle)target=p.Residents;
             int pace = math.max(1, capacity / 16);
             p.Residents = math.clamp(p.Residents + math.clamp(target - p.Residents, -pace, pace), 0, capacity);
         }
