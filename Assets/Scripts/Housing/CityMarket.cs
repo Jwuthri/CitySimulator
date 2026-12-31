@@ -21,7 +21,16 @@ namespace Haven
         internal HousingMarket Homes=>Region!=null?Region:gridMarket;
         internal int LedgerCount=>ledgerCount;
         internal int Size=>size;
-        internal void SetAccount(int i,Household h)=>households[i]=h;
+        // The building's average follows, as a reload would count it.
+        internal void SetAccount(int i,Household h){
+            households[i]=h;
+            var q=propertyQuotes[h.Home];
+            int sum=0,old=q.Stress;
+            for(int k=q.Start;k<q.Start+q.Households;k++)sum+=households[k].Stress;
+            q.Stress=sum/Max(1,q.Households);
+            propertyQuotes[h.Home]=q;
+            stress[h.Home]+=q.Stress/8-old/8;
+        }
         internal void CountOwners(int owners){
             if(dayQueued){ownershipDelta+=owners;return;}
             var m=Market;m.Owners+=owners;m.Renters-=owners;Market=m;
