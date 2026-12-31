@@ -18,11 +18,15 @@ namespace Haven
             HousingBook.Proof=true;
             try{
                 Bay.World=0;Bay.Delta=false;
-                using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,CitySim.NoSales?0:3,!CitySim.NoSales);if(CitySim.NoSales)return;}
-                using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))try{Answers(azure);}catch(InvalidOperationException e){Debug.Log("DEV FAIL "+e);} // TEMP
-
+                using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,3,true);}
+                using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure);
                 Bay.Delta=true;
                 var map=DenseScenario.Create(out var lines,out _);
+                // An old quarter of low houses, and some homes to let elsewhere.
+                for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Homes){
+                    map[i].people=map[i].people*9/10;
+                    if(i%4==0){map[i].level=1;map[i].design=0;map[i].age=400;map[i].people=Math.Min(map[i].people,8);}
+                }
                 using var city=new CitySim(map,Grid.N,new CityState{Money=500000000});
                 using var buses=new BusNetwork(city,null,false,lines);
                 using var metro=new MetroNetwork(city,null,true);
@@ -61,39 +65,34 @@ namespace Haven
                 Check(held.Add(Lot(p)),"Two companies hold lot "+Lot(p));
                 Check(!Viability.Protected(t)&&!t.district.Active&&(p.was==Kind.Empty||sim.Replaceable(Lot(p))||t.kind!=p.was),"Lot "+Lot(p)+" is not for sale");
                 Check(p.was!=Kind.Empty||t.kind==Kind.Empty||t.kind==Kind.Homes,"Open land changed before an approval");
-                if(Waiting(p))waiting++;
+                if(!Waiting(p))continue;
+                waiting++;
+                Check(t.kind==p.was&&t.build==0,"An open proposal changed lot "+Lot(p));
             }
             Check(waiting<=HousingBook.MostProposals,waiting+" proposals wait at once");
-        }
-        static void Explain(CitySim sim){
-            for(int i=0;i<sim.Homes.Households;i++){
-                var h=sim.Homes.At(i);
-                if(h.Unit==0||!h.Owner)continue;
-                long a=sim.Homes.AddressOf(i),flat=Flat.Key(a,h.Unit-1);
-                for(int k=0;k<=h.ExtraUnits;k++)if(sim.Book.titles.TryGetValue(flat+k,out var t)){
-                    Debug.Log($"DEV second title lot {-1-a} unit {h.Unit}+{h.ExtraUnits} of {sim.Homes.QuoteAt(a).Units}, household {h.Lead}, title owner {t.owner} since {t.since}, debt {t.debt}, kept {sim.Book.Kept(a)}");
-                    foreach(var p in sim.Book.projects)if(p.address==a)Debug.Log("DEV project "+Line(sim,p)+" "+JsonUtility.ToJson(p));
-                    for(int d=sim.Book.LastDeed(flat+k);d>=0;d=sim.Book.deeds[d].prior){var x=sim.Book.deeds[d];Debug.Log($"DEV deed day {x.day} {x.kind} {x.seller}>{x.buyer} {x.price}");}
-                }
-            }
         }
         // Lives a while, answers most proposals and reloads on the way.
         static int Grow(string name,CitySim sim,int days,int kinds,bool reload){
             var seen=new Dictionary<int,HousingProject>();var filed=new HashSet<(long,int)>();
-            CitySim twin=null;int reloads=0,followed=0,emptied=0;
+            var tenants=new Dictionary<long,List<int>>();CitySim twin=null;int reloads=0,followed=0,emptied=0,left=0,stay=0;
             var clock=System.Diagnostics.Stopwatch.StartNew();
             try{
                 for(int d=0;d<days;d++){
                     if(reload&&twin==null&&reloads<1&&sim.Book.projects.Exists(p=>p.stage is SiteStage.Proposed or SiteStage.Clearing)&&sim.State.Day%5==0){twin=Load(sim);reloads++;}
-                    try{sim.Step();}catch{Explain(sim);throw;}Rules(sim); // TEMP
+                    sim.Step();Rules(sim);if(sim.Size==Grid.N&&d%25==5)Debug.Log("DEV "+sim.Book.Survey()); // TEMP
                     if(twin!=null){
                         twin.Step();followed++;
                         Same(sim,twin,name);
                         if(followed==30){twin.Dispose();twin=null;}
                     }
                     foreach(var p in sim.Book.projects.ToArray()){
-                        if(p.stage==SiteStage.None&&p.start==sim.State.Day&&p.was==Kind.Homes&&!p.finished){
+                        if(p.stage==SiteStage.None&&p.start==sim.State.Day&&tenants.Remove(p.address,out var leads)){
                             Check(sim.Tiles[Lot(p)].people==0&&sim.Tiles[Lot(p)].build>0,"Tenants live on the new building site "+Lot(p));emptied++;
+                            foreach(int lead in leads){
+                                int at=sim.Homes.Locate(lead);left++;
+                                Check(at<0||sim.Homes.AddressOf(at)!=p.address,"A tenant still lives in a demolished building");
+                                if(at>=0)stay++;
+                            }
                         }
                         if(!Waiting(p))continue;
                         if(filed.Add((p.address,p.filed)))Debug.Log("Developers in "+name+": "+Line(sim,p));
@@ -102,6 +101,7 @@ namespace Haven
                         uint order=p.families>0?2:Geo.Hash((uint)p.address)%4;
                         if(order==0||sim.State.Day-p.filed!=10)continue;
                         Check(sim.Book.Decide(p.address,order!=1,p.offerSocial,p.offerLevy),"No answer accepted");
+                        if(p.was==Kind.Homes&&p.families>0)tenants[p.address]=Tenants(sim,p.address);
                         twin?.Book.Decide(p.address,order!=1,p.offerSocial,p.offerLevy);
                     }
                 }
@@ -109,7 +109,7 @@ namespace Haven
             var past=Enumerable.Range(0,HousingBook.DeveloperCount).Select(k=>sim.Book.RecordOf(HousingBook.Developers-k)).ToArray();
             Debug.Log($"Developers in {name} after {sim.State.Day} days: {sim.Stats.Population} residents, {past.Sum(r=>r.bought)} sites bought, {past.Sum(r=>r.outbid)} lost to a higher offer, "+
                 $"{past.Sum(r=>r.sold)} sold on, {past.Sum(r=>r.proposed)} proposals by {seen.Count} companies, {past.Sum(r=>r.finished)} finished, {past.Sum(r=>r.late)} late, {past.Sum(r=>r.failed)} failed, "+
-                $"{sim.State.HousingBankruptcies} bankruptcies, {emptied} buildings emptied for a new one, {clock.Elapsed.TotalSeconds:F0} s");
+                $"{sim.State.HousingBankruptcies} bankruptcies, {emptied} buildings emptied for a new one ({stay} of {left} households found another home in the city), {clock.Elapsed.TotalSeconds:F0} s");
             Check(seen.Count>=kinds,$"Only {seen.Count} kinds of proposal in {name}");
             Check(seen.Values.Select(p=>(p.kind,p.design)).Distinct().Count()==seen.Count,"Two companies build the same");
             Check(!reload||followed>=30,"No reload in "+name);
@@ -141,8 +141,12 @@ namespace Haven
         }
         static void Every(CitySim sim,HousingProject p){
             Debug.Log("Developers answer: "+Line(sim,p));
-            void Try(Action a){try{a();}catch(InvalidOperationException e){Debug.Log("DEV FAIL "+e);}} // TEMP
-            Try(()=>Ignored(sim,p));Try(()=>Refused(sim,p));Try(()=>Greedy(sim,p));Try(()=>Approved(sim,p,false));Try(()=>Approved(sim,p,true));
+            Ignored(sim,p);Refused(sim,p);Greedy(sim,p);Approved(sim,p,false);Approved(sim,p,true);
+        }
+        static List<int> Tenants(CitySim sim,long address){
+            var leads=new List<int>();
+            for(int i=0;i<sim.Homes.Households;i++)if(sim.Homes.AddressOf(i)==address)leads.Add(sim.Homes.At(i).Lead);
+            return leads;
         }
         static void Unchanged(CitySim city,Tile before,HousingProject p,string answer){
             var t=city.Tiles[Lot(p)];
@@ -192,8 +196,7 @@ namespace Haven
                 else if(city.Book.Accepts(p,social,levy+HousingBook.LevyStep))levy+=HousingBook.LevyStep;
                 else{Debug.Log("Developers have no room to negotiate on lot "+lot);return;}
             }
-            var tenants=new List<int>();
-            if(p.was==Kind.Homes)for(int i=0;i<city.Homes.Households;i++)if(city.Homes.AddressOf(i)==p.address)tenants.Add(city.Homes.At(i).Lead);
+            var tenants=p.was==Kind.Homes?Tenants(city,p.address):new List<int>();
             int approved=city.State.HousingApproved,done=city.Book.RecordOf(p.developer).finished,failed=city.Book.RecordOf(p.developer).failed;
             city.Book.Decide(p.address,true,social,levy,level);
             int start=0,end=0;

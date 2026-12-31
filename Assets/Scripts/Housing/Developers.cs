@@ -261,6 +261,19 @@ namespace Haven
         // Tenants of a full city have nowhere to go, so no company tries.
         bool CanMove(int families)=>families==0||sim.Market.Units-sim.Market.Households-closedFlats.Count>=families*4;
 
+        internal string Survey(){ // TEMP
+            int homes=0,can=0,old=0,ask=0,pay=0,low=0;long best=0,open=0;
+            for(int n=0;n<sim.BuildingCount;n++){
+                int lot=sim.BuildingId(n);ref var t=ref sim.Tiles[lot];
+                if(t.kind!=Kind.Homes||t.people==0)continue;
+                homes++;if(t.level==1)low++;if(!sim.Replaceable(lot))continue;can++;if(t.age<90)continue;old++;
+                if(!Ask(lot,out long price,out int families,out int flats,out long moving))continue;ask++;
+                bool any=false;
+                for(int k=0;k<DeveloperCount;k++)if(Bid(Developers-k,lot,price,false,new HousingProject{families=families,flats=flats,moving=(int)moving},out _,out long gain)){any=true;best=Max(best,gain);}
+                if(any)pay++;
+            }
+            return $"day {State.Day}: {homes} occupied homes, {low} at level 1, {can} replaceable, {old} old, {ask} for sale, {pay} pay, best {best:N0}. Homes {sim.Market.Units}, households {sim.Market.Households}, closed {closedFlats.Count}";
+        }
         // ---- The weekly search -------------------------------------------
         // ponytail: a few hundred lots a week, drawn by the date. Look at them all
         // if companies ever run out of sites.
@@ -280,7 +293,10 @@ namespace Haven
                 int zone=sim.NeighborhoodOf(lot);
                 foreach(int id in companies){
                     int fit=Fit(id,zone,areas);
-                    if(fit>=70&&Bid(id,lot,ask,cells,held,out var plan,out long gain))offers.Add((id,gain*fit/100*fit,plan));
+                    // Open land is nearly always the better deal. One week in three
+                    // a company goes for old buildings first.
+                    int taste=!cells&&Geo.Hash((uint)day*131u^(uint)id)%3==0?20:1;
+                    if(fit>=70&&Bid(id,lot,ask,cells,held,out var plan,out long gain))offers.Add((id,gain*fit/100*fit*taste,plan));
                 }
             }
             uint draw=Geo.Hash((uint)day^0x1a4du);
@@ -562,8 +578,7 @@ namespace Haven
         // Land that the player's own networks cross. Set by the game, empty in checks.
         internal Func<int,bool> Blocked;
         // Imported cities stand on real parcels that no company may touch.
-        internal static bool NoSales=Array.IndexOf(Environment.GetCommandLineArgs(),"-noSales")>=0; // TEMP
-        internal bool LandForSale=>!NoSales&&(size!=Grid.N||!RealRegion.Active);
+        internal bool LandForSale=>size!=Grid.N||!RealRegion.Active;
         internal bool Fronts(int lot)=>sites[lot].Group!=0&&sites[lot].Depth==1;
         internal bool OpenLand(int i){
             ref var t=ref Tiles[i];
