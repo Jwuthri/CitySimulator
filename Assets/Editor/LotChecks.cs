@@ -31,13 +31,14 @@ namespace Haven
             town[home-6].kind=Kind.Power;town[home-5].kind=Kind.Water;
             town[home+n*3].kind=Kind.Park;town[home+n*3+1].kind=Kind.School;
             using var sim=new CitySim(town,n);
-            int peak=0,seen=0;
+            int peak=0,seen=0;var met=new HashSet<int>();
             for(int day=0;day<720;day++){
                 sim.Step();
                 var h=town[home];
                 Check(h.level<=3 && h.potential<=3 && h.wings.Tallest<=3 && Architecture.Storeys(h)<=3,"three-storey limit");
                 peak=Math.Max(peak,h.level);
-                for(int j=0;j<h.people;j++)if(sim.TryResident(home,j,out var c))seen|=1<<(c.IncomeTier-1);
+                // Who moves in counts. A promotion at work can come later.
+                for(int j=0;j<h.people;j++)if(sim.TryResident(home,j,out var c)&&met.Add(c.Id))seen|=1<<(c.IncomeTier-1);
             }
             Check(peak==3 && seen==5,$"growth and income mix (level {peak}, mask {seen})");
             Debug.Log("Haven lot planning checks passed. 720 days, high-rise capped at three, income mask and save verified.");
