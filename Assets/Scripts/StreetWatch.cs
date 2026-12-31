@@ -14,6 +14,7 @@ namespace Haven
         sealed class StreetReading
         {
             public int id,day,value,residents,jobs,gaps,workDay=-1;
+            public int firstResident,firstIncome,firstHousing,firstPupils,firstWorkers;
             public Kind use;
             public bool removed;
             public string work;
@@ -42,7 +43,7 @@ namespace Haven
             return streetReadings.ConvertAll(r=>r.Copy()).ToArray();
         }
         void RestoreStreet(StreetReading[] saved){
-            renewalSites.Clear();renewalPage=0;streetReadings.Clear();watchMap=formSchool=showPinned=false;watchMode=watchIndex=watchMetric=0;
+            schoolFocus=-1;renewalSites.Clear();renewalPage=0;streetReadings.Clear();watchMap=formSchool=showPinned=false;watchMode=watchIndex=watchMetric=0;
             if(saved==null)return;
             foreach(var r in saved){
                 if(r==null||(uint)r.id>=Count||r.day<0||r.day>wallet.Day||Watched(r.id)>=0)continue;
@@ -69,12 +70,16 @@ namespace Haven
         static int StreetGaps(Tile t)=>GapCount(MissingServices(t));
         static int ReadMetric(Tile t,int mode)=>mode switch{
             1=>t.kind==Kind.Homes?t.people:0,2=>Catalog.FilledJobs(t),3=>StreetGaps(t),_=>t.value};
-        void TrackStreet(int lot){
+        void TrackStreet(int lot,int slot=0){
             int index=Watched(lot);
             if(index<0&&streetReadings.Count>=WatchLimit){Notify("Eight addresses saved. Remove one in Street first.");return;}
             var t=tiles[lot];
             var r=new StreetReading{id=lot,use=t.kind,day=wallet.Day,value=t.value,residents=ReadMetric(t,1),
                 jobs=Catalog.FilledJobs(t),gaps=StreetGaps(t)};
+            if(t.kind==Kind.Homes&&sim.TryResident(lot,slot,out var c)&&sim.TryHousehold(c,out var h)){
+                r.firstResident=c.Id;r.firstIncome=h.NetIncome;r.firstHousing=h.Housing;r.firstWorkers=h.Workers;
+                for(int i=0;i<h.Members;i++)if(sim.TryResident(lot,h.FirstSlot+i,out var m)&&m.School>=0)r.firstPupils++;
+            }
             StartReading(r);
             if(index<0){watchIndex=streetReadings.Count;streetReadings.Add(r);}
             else{watchIndex=index;streetReadings[index]=r;}

@@ -13,7 +13,8 @@ DARK = 0x303c41
 GLASS = (0x465760, 0x4d5f66, 0x53636a, 0x43525a, 0x596970)
 LIT = 0xb4aa8f
 
-def build(g, street_view=False):
+def build(g, fronts=()):
+    street_view="post" in fronts
     cuts = []
 
     def box(x0, x1, yfront, depth, z0, z1, color):
@@ -220,6 +221,9 @@ def build(g, street_view=False):
     # Apple Union Square. Tall sliding glass doors, a steel perimeter and a
     # two-level interior suggested through the reflective glass.
     x0,x1,y,top=27.08,60.85,61.33,13.30
+    if 'apple' in fronts:
+        cuts.append((x0-.04,x1+.04,y-.10,y+3.8,.22,top+.20))
+        return cuts
     # The sliding glass wall is almost frameless. Set the quieter interior
     # surfaces behind it so the entrance reads as a deep, open room.
     box(x0,x1,y+2.45,.22,.08,top,0x74726b)

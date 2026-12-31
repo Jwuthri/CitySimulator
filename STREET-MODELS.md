@@ -96,6 +96,18 @@ The project includes converted geometry and texture maps. To regenerate them, do
 | 87 | [street-sweeper-truck](https://mint.gg/free-3d-models/street-sweeper-truck) | 2.2 2.58 4.8 |
 | 88 | [cargo-bike](https://mint.gg/free-3d-models/cargo-bike) | 0.74 1.1 2.31 |
 
+## Close-up faces
+
+The close-up renderer samples one shared 1536 × 1024 texture, `PortraitDetail.png`. It contains twelve original generated adult material references. The mesh importer uses `Complexion.Mouth` to align the expression shapes in millimetres. The shader matches the reference to both pupils and the lip seam, balances it against the resident's cheek colour and moves the gaze on the simulation clock. Younger characters retain the original eye treatment. The near meshes of eligible hairstyles carry up to 104 tapered locks attached to the underlying joints. Hats and helmets skip these additions.
+
+When changing the cast, update the mouth distances and hairstyle selection in `Complexion.cs` alongside the eye fits. The detail flight records `Skin.png` and `Profile.png` and checks the atlas dimensions. The street load flight measures a moving camera, two paused views and a stationary Cinematic view with the simulation running. Compare the same map, resolution and test phase across runs.
+
+The 56 resident and work outfits share the same material and rig paths in neighborhoods, stations, indoor views and character previews. The near mesh has local subdivision and smoothed normals across the original head texture seams. The third UV channel stores lid, smile, speech and brow deltas in metres. The far mesh skips that channel. Eyes use a fitted animated material on the face surface. Two models with baked spectacles retain their original glasses. The original face shapes, hair and body textures remain the source of identity.
+
+After rebaking a character, run `python3 Tools/portrait-bake.py` from the project root with original GLBs under `Build/StreetModels/Source`. The tool reads the local mesh, projects the original high-resolution albedo onto a 256 × 256 head map and regenerates `ResidentEyes.cs`. Its dependencies are NumPy, SciPy, Numba and Pillow. The player only needs the baked assets. The neutral reference sheets in `Build/LivingStreets` use one pixel per millimetre. Recheck the eye fit table against those sheets if replacing a model.
+
+Use `./Tools/mac.sh motion` for the import assertions. Run the player with `-havenQA -planningQA -residentDetailQA` to inspect the four-person portraits and moving group poses. Check the eye line, jaw silhouette, brows, helmet clearances and glasses in addition to the automated material checks.
+
 ## Scope and verification
 
 The original eight resident meshes occupy slots 8–15. Slots 37–76 add forty civilian outfits and 77–84 add job and activity outfits. Slots 85–88 hold the scooter, motorcycle, sweeper and cargo bicycle. The building atlas retains its original slots. The civilian mesh and dye selection use the resident ID across the sidewalk, cabin, platform and profile. Work and exercise poses may switch the whole mesh for the duration of an activity. The underlying eight style categories still drive distant proxies.
@@ -110,6 +122,8 @@ The source GLBs are static. The citymesh importer fits a 21-joint body rig to ea
 
 Each rig bakes 48 walking frames and 24 cycling frames into a 64 × 72 half-float joint palette shared by both mesh levels. The last texel in each row tracks the hand for carried items. The route advances the cycle once per 1.25 metres scaled by the resident's stride. The motion data is shared between color and shadow passes. Standing and distant street proxies, specialized indoor scenes and the platform cutaway retain their separate poses.
 
+The close mesh refines the silhouette of cuffs, shoulders and shoes during import. Sole contact points stay fixed. Child and senior walk cycles add upper-body movement in the vertex shader, outside paired, seated and cyclist poses. The resident detail flight includes Cuffs.png and Shoes.png.
+
 CarParts.cs separates wheel faces from the body at import. Near vehicles use the original wheels rotating about measured axles. Tinted windows blend over simplified seats and dashboard panels. Glass is drawn last within the car mesh, so overlapping vehicles can show sorting artifacts. The skyline reflection is approximate. The detailed traffic models use running, brake and headlight emission. At dusk and night, up to 128 nearby vehicles share an additive batch for road illumination. These beams are flat projections without dynamic shadows. Parked cars keep their lights off. Moving cars use the detailed mesh within approximately 48 metres. Walkers use the detailed mesh within approximately 32 metres. Beyond those distances the lighter car mesh drops the cabin and rotating wheels, and the lighter pedestrian mesh uses the same skeleton. Cars keep the reduced mesh of the same textured model at longer distances, including in the indirect renderer. Pedestrians switch to simple proxies beyond roughly 94 metres. The indirect renderer staggers detail changes slightly per actor. Model selection uses the same lot seed and rotation for drawing and picking.
 
 Run `./Tools/mac.sh motion` to check both mesh levels, joint transforms, ankle travel, wheel groups and light masks. Run the built player with `-batchmode -havenDense -havenRender -havenStreetLoad` for a full-resolution rush-hour check. Add `-cpuActors` to exercise the fallback path.
@@ -121,6 +135,16 @@ mkdir -p Build/StreetLife
 ./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -havenQA -havenStreetLoad -logFile "$PWD/Build/StreetLife/azure.log"
 ./Tools/mac.sh play --no-build --foreground -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -havenDense -havenStreetLoad -logFile "$PWD/Build/StreetLife/eastbank.log"
 ```
+
+For moving drivers, the road pose tracks pitch, roll and vertical travel from steering, acceleration, wear and axle position. Near the camera, the fractional part of the instance brake and paint value stores three five-bit suspension offsets. The shader decodes them before shading. The cabin and fitted passengers move with the body. The wheel pivots keep the original road contact and the simulation keeps its original lane reservations.
+
+## Street view and sound
+
+In Graphics, **Depth of field** offers Off, Street and Macro. It focuses on the orbit target, or five metres ahead on foot. It disengages in Fast mode and during camera movement. **Exposure** offers Neutral, −0.3 and +0.3 stops. Defaults preserve the original focus and exposure. Both settings use local graphics preferences and support Revert.
+
+Cinematic uses six short screen-space steps for nearby reflections when stationary with sufficient frame budget. Surface orientation, height, weather and colour estimate wet ground, water and glazing. Off-screen objects and hidden surfaces cannot contribute. Overlays bypass this effect. The outer lighting filter reuses depth samples and shortens its reach under load.
+
+Seven shared stereo-panned ambient loops cover street traffic, construction, cafés, rain, conversation, parks and rail joints. The mix updates every 120 ms while sound is enabled. Conversation is synthetic and wordless. The park and train channels follow nearby park tiles and rendered metro coaches in playable cities. Live spectator sessions skip the parked city's park and train data.
 
 After building on macOS, run the following from the project root to load both mesh levels and textures, capture in-game views and check residential picking. This uses a GPU render texture and requires graphics support.
 

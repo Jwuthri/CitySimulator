@@ -14,7 +14,7 @@ namespace Haven
             const string script=@"on run argv
                 try
                     activate
-                    set chosen to choose file with prompt ""Choose a photo of the front of the building"" of type {""public.jpeg"", ""public.png"", ""public.heic""}
+                    set chosen to choose file with prompt ""Choose a facade or storefront image"" of type {""public.jpeg"", ""public.png"", ""public.heic""}
                 on error number -128
                     return
                 end try
@@ -135,7 +135,7 @@ namespace Haven
             if(count==0){r=pixels[0].r;g=pixels[0].g;b=pixels[0].b;count=1;}
             int rows=Repeats(y,f.height-f.minHeight,PhotoFacade.MaxRows);
             int columns=Repeats(x,PhotoFacade.Width(f,face),PhotoFacade.MaxColumns);
-            return new PhotoFacade{tile=f.tile,seed=f.seed,face=face,relief=true,roof=1,
+            return new PhotoFacade{generated=f.generated,tile=f.tile,seed=f.seed,face=face,relief=true,roof=1,
                 wall=(r/count<<16)|(g/count<<8)|(b/count),
                 rows=rows,columns=columns,openings=Openings(pixels,rows,columns),
                 jpeg=Convert.ToBase64String(image.EncodeToJPG(91))};

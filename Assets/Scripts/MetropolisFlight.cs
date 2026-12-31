@@ -130,7 +130,9 @@ namespace Haven
             Require(panel==Panel.Housing&&housingLayer==2,"housing overlay restored");
             InspectLot(sample);profile=ProfilePage.Summary;
             Pose(sample,-29,23,48,5);
-            yield return Press(W-102,73);
+            // Generated lots expose Style and Studio side by side. This
+            // point falls inside Style and the wider Architecture tab.
+            yield return Press(W-373+220,73);
             Require(Styling,"architecture tab");
             int old=tiles[sample].style.Key;
             int cash=wallet.Money,people=tiles[sample].people;

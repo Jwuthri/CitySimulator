@@ -11,6 +11,7 @@ namespace Haven
         // same native array the route index and the inspector use for this day.
         internal void ReservePassengers(ReservationJob job)
         {
+            job.serviceDay=State.Day;
             job.people=residents;
             job.riders=pendingAssignments;
             job.sites=sites;
@@ -44,7 +45,7 @@ namespace Haven
     {
         internal int fleet,seats,stops,visits,first,words,offset,elevated;
         internal int times,firstRun,runCount;
-        internal int riderWeight;
+        internal int riderWeight,revision;
 
         // Allocate the fractional last representative across successive departures.
         // For weight 5 and 162 seats the first five runs carry 32,32,33,32,33.
@@ -97,7 +98,7 @@ namespace Haven
     [BurstCompile(CompileSynchronously=true)]
     internal partial struct ReservationJob : IJob
     {
-        public int count,size;
+        public int count,size,tariffs,serviceDay;
         public bool regional;
         public NativeArray<Citizen> people;
         [ReadOnly] public NativeArray<int> riders;
@@ -225,18 +226,19 @@ namespace Haven
             int rows=line.runCount-(from>to?line.fleet:0);
             if(rows>0)
                 trip.outward=FirstOffer(line,from,from>to?to+line.visits:to,rows,false,
-                    c.StartMinute-trip.last-calls[line.first+to].dwell*.45f);
+                    c.RoadArrival-trip.last-calls[line.first+to].dwell*.45f);
             rows=line.runCount-(to>from?line.fleet:0);
             if(rows>0)
                 trip.home=FirstOffer(line,to,to>from?from+line.visits:from,rows,true,
-                    c.EndMinute+(trip.last+.25f));
+                    c.RoadDeparture+(trip.last+.25f));
             return trip;
         }
 
         Ticket Book(in Citizen c,int member,int network,RunInfo line,int from,int to,bool back,float first,float last,float anchor,bool connection=false,int offer=int.MinValue)
         {
-            var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,from=from,to=to};
+            var t=new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,from=from,to=to,serviceDay=serviceDay,revision=line.revision,failure=1};
             if((uint)from>=line.stops||(uint)to>=line.stops||from==to||line.fleet<=0||line.visits<=0)return t;
+            t.failure=2;
             int key=((network*Width+from)*Width+to)*2+(back?1:0);
             var full=soldOut[key];
             if(from>to){
@@ -269,7 +271,7 @@ namespace Haven
                 // Jump across [x,y) only after Reserve rejected every run for
                 // this exact stop pair. Never cache a timing or transfer miss.
                 if(run>=full.x&&run<full.y){
-                    refused=true;
+                    refused=true;t.failure=3;
                     run=back?full.y-1:full.x;
                     continue;
                 }
@@ -287,7 +289,7 @@ namespace Haven
                 if(arrival<door+a.dwell)continue;
                 int seat=Reserve(line,run,from,to,!connection);
                 if(seat<0){
-                    refused=true;
+                    refused=true;t.failure=3;
                     if(run==full.y)full.y++;
                     else if(run+1==full.x)full.x--;
                     else full=new int2(run,run+1);
@@ -295,7 +297,7 @@ namespace Haven
                     continue;
                 }
                 float spread=(seat%5)*.018f;
-                t.run=run;t.seat=seat;t.vehicle=(line.fleet-run%line.fleet)%line.fleet;
+                t.failure=0;t.run=run;t.seat=seat;t.vehicle=(line.fleet-run%line.fleet)%line.fleet;
                 t.doors=door;t.arrive=arrival;
                 t.enter=door+a.dwell*(.46f+spread);
                 t.aboard=door+a.dwell*(.82f+spread);
@@ -345,7 +347,8 @@ namespace Haven
             tickets.Resize(root+n,NativeArrayOptions.UninitializedMemory);
             // In both directions visit the far end first. Work backwards
             // from the shift for arrivals, forwards from the bell for returns.
-            float anchor=back?c.EndMinute:c.StartMinute;
+            float anchor=back?c.RoadDeparture:c.RoadArrival;
+            bool rolled=false;
             float after=last;
             bool valid=true;
             ulong used=0;
@@ -371,6 +374,18 @@ namespace Haven
                     back?after:before,back?before:after,anchor,true):
                     new Ticket{id=c.Id,member=member,home=c.Home,seat=-1,back=back,network=network,
                         from=back?to:from,to=back?from:to};
+                // A late connection can use the first departure of the next
+                // service day. The recurring timetable owns one physical seat
+                // per segment, including those early trips. Claim it only when
+                // the ENTIRE chain works, never on a partial offer.
+                if(valid&&back&&leg>0&&c.Employer==Kind.Clinic&&!rolled&&anchor>=1320&&t.seat<0){
+                    float earliest=math.max(0,anchor+after-1440);
+                    var morning=Book(c,member,network,line,to,from,true,earliest,before,0,true);
+                    if(morning.seat>=0&&morning.clear+1440-c.RoadDeparture<=180){
+                        rolled=true;t=morning;
+                    }
+                }
+                if(rolled)t.serviceDay=serviceDay+1;
                 t.leg=(byte)leg;
                 t.more=leg+1<n;
                 tickets[root+leg]=t;
@@ -386,19 +401,80 @@ namespace Haven
                 var previous=tickets[i-1];
                 var next=tickets[i];
                 float walk=next.queue-next.start;
-                previous.finish=next.start=previous.clear;
-                next.queue=next.start+walk;
+                previous.finish=previous.clear;
+                bool overnight=next.serviceDay!=previous.serviceDay;
+                next.start=previous.clear-(overnight?1440:0);
+                next.queue=overnight?math.max(0,next.queue):next.start+walk;
                 valid=next.queue<=next.doors-.2f;
                 tickets[i-1]=previous;
                 tickets[i]=next;
             }
-            for(int i=root;i<root+n;i++){
-                var t=tickets[i];
-                if(valid)Claim(t);
-                else {t.seat=-1;tickets[i]=t;}
+            if(!valid)for(int i=root;i<root+n;i++){
+                var t=tickets[i];t.seat=-1;if(t.failure==0)t.failure=4;tickets[i]=t;
             }
             if(!valid)return 0;
-            return back?(int)tickets[root+n-1].finish-c.EndMinute:c.StartMinute-(int)tickets[root].start;
+            return back?(int)tickets[root+n-1].finish+(rolled?1440:0)-c.RoadDeparture:c.RoadArrival-(int)tickets[root].start;
+        }
+
+        // Defer the claim so a failed connection can be retried without
+        // dropping any working direction. Services are distinct on a trip.
+        // Reverse journeys use the complementary segments of each vehicle.
+        void Offer(ref Citizen c,int member,int network,int ordinal,bool prepared){
+            if(c.Transfer){
+                float first=Access(c.Home,c.Board),last=Access(c.Daytime,c.AlightAt(c.LegCount-1));
+                c.OutMinutes=Connect(c,member,false,first,last);
+                c.HomeMinutes=Connect(c,member,true,first,last);
+            }else{
+                var line=services[network];
+                TripSearch trip;
+                if(prepared)trip=searches[ordinal];
+                else{
+                    trip=new TripSearch{first=Access(c.Home,c.Board),last=Access(c.Daytime,c.Alight),
+                        outward=int.MinValue,home=int.MinValue};
+                    Stops(line,c.Board,c.Alight,out trip.from,out trip.to);
+                }
+                var outward=Book(c,member,network,line,trip.from,trip.to,false,trip.first,trip.last,c.RoadArrival,true,trip.outward);
+                var home=Book(c,member,network,line,trip.to,trip.from,true,trip.last,trip.first,c.RoadDeparture,true,trip.home);
+                c.OutMinutes=outward.seat>=0?c.RoadArrival-(int)outward.start:0;
+                c.HomeMinutes=home.seat>=0?(int)home.finish-c.RoadDeparture:0;
+                tickets.Add(outward);tickets.Add(home);
+            }
+        }
+
+        // Same platforms and fare, different train or bus. Only swap if
+        // every leg works both ways under the actual seat inventory.
+        void Divert(ref Citizen c,int member,int ordinal){
+            int legs=c.LegCount,root=c.Booking-1,end=tickets.Length;
+            int blocked=failedLeg==0?Passengers.Service(c):failedLeg-1;
+            int k=0;
+            while(k<legs&&c.ServiceAt(k)!=blocked)k++;
+            if(k==legs)return;
+            bool oldRefused=refused,oldPacked=packed;
+            float oldWait=waited;byte oldFailed=failedLeg;
+            for(int alt=0;alt<services.Length;alt++){
+                var line=services[alt];
+                if(line.fleet<=0||ServiceId.Mode(alt)!=ServiceId.Mode(blocked)||
+                   (alt>=Passengers.S)!=(blocked>=Passengers.S)||ServiceId.ParisService(alt)!=ServiceId.ParisService(blocked)||
+                   TicketPrice.For(alt,tariffs)!=TicketPrice.For(blocked,tariffs)||
+                   alt==c.ServiceAt(0)||alt==c.ServiceAt(1)||alt==c.ServiceAt(2))continue;
+                Stops(line,c.BoardAt(k),c.AlightAt(k),out int from,out int to);
+                if(from<0||to<0||from==to)continue;
+                var choice=c;
+                if(k==0){
+                    choice.Line=ServiceId.Line(alt);choice.RailFrom=(byte)from;choice.RailTo=(byte)to;
+                }else if(k==1){
+                    choice.Connection=(byte)(alt+1);choice.SecondFrom=(byte)from;choice.SecondTo=(byte)to;
+                }else{
+                    choice.Onward=(byte)(alt+1);choice.ThirdFrom=(byte)from;choice.ThirdTo=(byte)to;
+                }
+                refused=packed=false;waited=0;failedLeg=0;
+                Offer(ref choice,member,Passengers.Service(choice),ordinal,false);
+                bool works=choice.OutMinutes>0&&choice.HomeMinutes>0;
+                if(works)for(int j=0;j<legs*2;j++)tickets[root+j]=tickets[end+j];
+                tickets.Resize(end,NativeArrayOptions.UninitializedMemory);
+                if(works){c=choice;return;}
+            }
+            refused=oldRefused;packed=oldPacked;waited=oldWait;failedLeg=oldFailed;
         }
 
         public void Execute()
@@ -418,25 +494,9 @@ namespace Haven
                 refused=packed=false;waited=0;failedLeg=0;
                 int member=index-sites[c.Home].Start;
                 c.Booking=tickets.Length+1;
-                if(c.Transfer){
-                    float first=Access(c.Home,c.Board),last=Access(c.Daytime,c.AlightAt(c.LegCount-1));
-                    c.OutMinutes=Connect(c,member,false,first,last);
-                    c.HomeMinutes=Connect(c,member,true,first,last);
-                }else{
-                    var line=services[network];
-                    TripSearch trip;
-                    if(prepared)trip=searches[ordinal];
-                    else{
-                        trip=new TripSearch{first=Access(c.Home,c.Board),last=Access(c.Daytime,c.Alight),
-                            outward=int.MinValue,home=int.MinValue};
-                        Stops(line,c.Board,c.Alight,out trip.from,out trip.to);
-                    }
-                    var outward=Book(c,member,network,line,trip.from,trip.to,false,trip.first,trip.last,c.StartMinute,false,trip.outward);
-                    var home=Book(c,member,network,line,trip.to,trip.from,true,trip.last,trip.first,c.EndMinute,false,trip.home);
-                    c.OutMinutes=outward.seat>=0?c.StartMinute-(int)outward.start:0;
-                    c.HomeMinutes=home.seat>=0?(int)home.finish-c.EndMinute:0;
-                    tickets.Add(outward);tickets.Add(home);
-                }
+                Offer(ref c,member,network,ordinal,prepared);
+                if(c.OutMinutes==0||c.HomeMinutes==0)Divert(ref c,member,ordinal);
+                for(int j=c.Booking-1;j<tickets.Length;j++)if(tickets[j].seat>=0)Claim(tickets[j]);
                 Remember(ref c);
             }
         }

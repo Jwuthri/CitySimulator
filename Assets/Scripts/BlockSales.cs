@@ -14,6 +14,8 @@ namespace Haven {
         public BlockBudget budget;
         public CashBasis basis;
         public DeferredTitle[] deferred;
+        public int[] lastOffers;
+        public string stageNotice;
         public int parentBlock,paidFrontage;
         public bool replacement;
         public BlockFamilies families;
@@ -138,7 +140,7 @@ namespace Haven {
             // separately, without a second land recovery or upfront charge.
             if(!undo&&edit.retired!=null&&edit.saleNumber==0&&edit.block>0&&
                 (edit.divided>=0||edit.ids.Exists(id=>removed.Contains(id)&&Catalog.ForSale(tiles[id])))){
-                var next=new Edit{ids=edit.ids};
+                var next=new Edit{ids=edit.divided>=0?edit.ids:edit.ids.FindAll(removed.Contains)};
                 TrackBlock(next);
                 if(next.saleNumber!=0){
                     edit.saleNumber=next.saleNumber;
@@ -160,13 +162,13 @@ namespace Haven {
             r.construction=wallet.editSpend+edit.price;
             var order=new System.Collections.Generic.List<int>();
             for(int i=0;i<ids.Count;i++)order.Add(i);
-            order.Sort((a,b)=>ids[a].CompareTo(ids[b]));
-            surveyMarkets.Clear();
+            order.Sort((a,b)=>DraftRank(tiles[ids[a]],ids[a]).CompareTo(DraftRank(tiles[ids[b]],ids[b])));
+            drafts.Clear();
             foreach(int i in order){
                 var t=tiles[ids[i]];
                 int index=-1;
                 if(proposal)for(int j=0;j<reviewTiles.Count;j++)if(RowId(j)==ids[i]){index=j;break;}
-                r.expected[i]=index>=0?QuotePermit(index):sim.SurveyPermit(t,Footprint.At(ids[i],t),out _,out _,out _,surveyMarkets);
+                r.expected[i]=index>=0?QuotePermit(index):DraftPermit(t,Footprint.At(ids[i],t),out _,out _,out _);
                 r.changes[i]=new ListingChange{title=i,permit=r.expected[i],capacity=CitySim.OpeningSize(t)};
                 if(r.expected[i]==Permit.Ready||r.expected[i]==Permit.Review)r.starts++;
             }
@@ -184,10 +186,11 @@ namespace Haven {
                     r.paidFrontage=frontageEdit.price;frontageEdit.block=r.number;
                 }
                 r.deferred=DeferredLots();
+                if(r.deferred!=null)ReadOffers(ref r);
                 var estimate=EstimateStage(works.active?4:stageChoice);
                 int basis=works.active?4:estimate.unavailable?0:stageChoice;
                 if(estimate.unavailable)estimate=EstimateStage(0);
-                r.budget=new BlockBudget{known=true,scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
+                r.budget=new BlockBudget{known=true,school=schoolQuote,scenario=basis,quoted=estimate.capital,monthly=estimate.monthly,
                     plannedStarts=QuoteStarts,supplied=servedTitles,places=servedPlaces,upkeep=reviewUpkeep,housing=wallet.HousingRevenue-wallet.HousingSpending};
             }
             edit.saleNumber=r.number;
@@ -209,19 +212,29 @@ namespace Haven {
             if(rows==null||rows.Length==0)return;
             if(showCash){CashSheet(rows[Mathf.Clamp(blockPage,0,rows.Length-1)].basis,true);return;}
             float x=24,y=110;
-            Card(R(x,y,418,456));x+=17;y+=14;
+            Card(R(x,y,418,HasStage(rows[Mathf.Clamp(blockPage,0,rows.Length-1)])?510:456));x+=17;y+=14;
             blockPage=Mathf.Clamp(blockPage,0,rows.Length-1);
             if(Button(R(x+296,y,38,31),"‹")&&blockPage>0)blockPage--;
             if(Button(R(x+340,y,38,31),"›")&&blockPage+1<rows.Length)blockPage++;
             var r=rows[blockPage];int age=wallet.Day-r.day;
             Txt(R(x,y,212,32),$"Block {r.number}  ·  {(r.uses==null?r.kind.ToString():"Mixed")}  ·  Day {age}",15,White,true);
             if(Button(R(x+215,y,75,31),"Street")){streetFocus=true;return;}
-            for(int tab=0;tab<4;tab++)
-                if(Button(R(x+tab*96,y+34,93,29),tab==0?"Sales":tab==1?"Ledger":tab==3?"All stages":"People",tab==accountTab))accountTab=tab;
-            if(HasStage(r)&&Button(R(x,y+448,380,35),"Review "+r.deferred.Length+" deferred lots  ›")){ResumeStage(r);return;}
+            int tabs=r.budget.school.site>0?5:4;
+            if(accountTab>=tabs)accountTab=0;
+            float step=384f/tabs;
+            for(int tab=0;tab<tabs;tab++)
+                if(Button(R(x+tab*step,y+34,step-3,29),tab==0?"Sales":tab==1?"Ledger":tab==3?"Stages":tab==4?"School":"People",tab==accountTab))accountTab=tab;
+            if(HasStage(r)){
+                bool changed=!string.IsNullOrEmpty(r.stageNotice);
+                if(changed&&Button(R(x+343,y+448,37,35),"×"))DismissOffers(blockPage);
+                if(Button(R(x,y+448,changed?338:380,35),changed?r.stageNotice:"Review "+r.deferred.Length+" deferred lots  ›")){
+                    if(ResumeStage(r))DismissOffers(blockPage);
+                    return;
+                }
+            }
             if(accountTab==3){StreetTotals(x,y,r);return;}
             if(accountTab!=0){AccountPage(x,y,r);return;}
-            Txt(R(x,y+64,380,24),$"{r.lots.Length} lots  ·  Forecast {r.starts} starts / {r.forecast} capacity  ·  {Money(r.cost)} paid",14,Pearl);
+            Txt(R(x,y+64,380,24),$"{r.lots.Length} lots  ·  {r.starts} eligible at sale / {r.forecast} capacity  ·  {Money(r.cost)} paid",14,Pearl);
             Txt(R(x,y+90,380,23),"Day          Sold       Building       In use      People / jobs",13,Muted);
             void LineAt(string label,BlockReading b,int top){
                 Txt(R(x,y+top,65,24),label,14,White,true);

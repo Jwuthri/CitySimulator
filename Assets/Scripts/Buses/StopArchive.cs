@@ -113,7 +113,7 @@ namespace Haven
             if(sample.person>0&&sim.TryResident(sample.home,sample.member,out var c)&&c.Id==sample.person){
                 if(LotTab(R(x,y+328,143,36),"Rider D"+worst,false)){ShowPerson(sample.home,sample.member);return;}
             }else Txt(R(x,y+328,139,36),"No matched rider",13,Muted);
-            if(LotTab(R(x+145,y+328,140,36),"Edit service",false)){timetableLine=-1;busSettings=true;}
+            if(LotTab(R(x+145,y+328,140,36),"Compare trials",false)){OpenLineLab(busIndex,stop);return;}
         }
     }
 }

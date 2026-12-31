@@ -10,12 +10,14 @@ namespace Haven
     internal sealed class RoadMotion
     {
         internal readonly List<StopMark> stops=new List<StopMark>(8);
-        internal float progress, speed, wait;
+        internal float progress, speed, wait,inspectAfter;
+        internal int checkedVersion=-1;
         internal int stamp, committed=-1, next;
         internal StreetActor pose;
         internal bool live,entering;
         internal int blocker,request=-1;
         float response,lane,offset;
+        Vector3 springRate;
         int passingId,stoppedAt,retreat=-1;
         internal void ResetLane(){
             lane=offset=0;passingId=0;pose.Passing=pose.ReturningToLane=false;
@@ -112,7 +114,8 @@ namespace Haven
         }
 
         internal void StartWithStops(StreetActor a,float d){
-            entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;
+            springRate=default;
+            checkedVersion=-1;entering=live=true;progress=d;speed=a.Speed;wait=response=0;pose=a;blocker=0;ResetLane();request=-1;
             retreat=stoppedAt=committed=-1;next=0;
             while(next<stops.Count && stops[next].distance<d+Nose(a)-.04f)next++;
         }
@@ -391,9 +394,26 @@ namespace Haven
             if(pose.Kind==StreetKind.Driver&&dt>0){
                 float acceleration=Clamp((speed-old)/dt,-4,3);
                 float lateral=Clamp(pose.Steering*speed*speed/2.64f,-5,5);
-                float blend=dt/(.13f+dt);
-                pose.Pitch+=(-acceleration*.216f-pose.Pitch)*blend;
-                pose.Roll+=(lateral*.31f-pose.Roll)*blend;
+                // Critically damped response, solved directly so accelerated
+                // time cannot destabilise a spring. Sample both axles in
+                // world space. Road wear increases displacement, never speed.
+                float rough=.0025f;
+                if(map!=null&&(uint)pose.Tile<map.Length&&map[pose.Tile].kind==Kind.Road)
+                    rough+=HarborView.Wear(map[pose.Tile])*.000115f;
+                var p=pose.Position;
+                float span=heavy?1.83f:1.34f;
+                float Bed(Vector3 at)=>Sin(at.x*1.88f+at.z*1.53f)+.39f*Sin(at.z*4.38f-at.x*3.16f);
+                float amp=rough*Clamp01(speed*.36f);
+                float front=amp*Bed(p+span*pose.Forward),rear=amp*Bed(p-span*pose.Forward);
+                var goalPose=new Vector3(-acceleration*.216f+(rear-front)*Rad2Deg/(span*2),
+                                         lateral*.31f,(front+rear)*.5f);
+                float w=heavy?9:13;
+                var error=new Vector3(pose.Pitch,pose.Roll,pose.Heave)-goalPose;
+                var step=(springRate+w*error)*dt;
+                float decay=Exp(-w*dt);
+                springRate=(springRate-w*step)*decay;
+                var settled=goalPose+(error+step)*decay;
+                pose.Pitch=settled.x;pose.Roll=settled.y;pose.Heave=settled.z;
             }
         }
     }

@@ -130,6 +130,120 @@ namespace Haven {
             foreach(var bend in heldBends)area+=RoundToInt(bend.area);
             return area;
         }
+        // Recess the garden behind the original front edge. The frontage
+        // and the inscribed building rectangle keep their original dimensions.
+        bool YardFits(int i,CurveParcel garden){
+            if(garden==null||bankPoints.Exists(q=>garden.Contains(Promenade.World(q)))||heldFace!=null&&!heldFace.Allows(garden,tiles)||FixedTitle(i)||reviewTiles[i].kind!=Kind.Homes||
+               ParcelConflict(tiles,ParcelBook.For(tiles),garden)!=null||
+               reviewSites.Exists(s=>s!=reviewSites[i]&&garden.Overlaps(s))||
+               skipped.Exists(s=>s.site!=null&&garden.Overlaps(s.site))||
+               garden.cells.Exists(c=>metro.Overhead(c)||rail.Overhead(c)||tiles[c].metroStop))return false;
+            var t=reviewTiles[i];t.parcel=garden.fit;
+            return BoundaryIssue(garden,t)==null;
+        }
+        int[] yardAreas;
+        CurveParcel TryGarden(int index,int side){
+            if(FixedTitle(index))return null;
+            for(int width=8;width>=4;width-=2){
+                var garden=reviewSites[index].WithYard(tiles,width,side,1);
+                if(YardFits(index,garden))return garden;
+            }
+            return null;
+        }
+        bool YardEdit(int gapIndex=-1,bool share=false,int side=0){
+            if(gridReview||paired||crossing!=null)return false;
+            var changes=new List<(int index,CurveParcel site)>();
+            int i=rowIndex;
+            if(gapIndex<0){
+                var old=reviewSites[i];CurveParcel garden=null;
+                if(old.yardOrigin!=null){
+                    garden=old.yardOrigin.WithYard(tiles,old.yardWidth,old.yardSide,(byte)((old.yardPlant+1)%3));
+                    if(garden==null)return false;
+                }else{
+                    garden=TryGarden(i,side);
+                    if(garden==null)return false;
+                }
+                changes.Add((i,garden));
+            }else{
+                var gap=heldGaps[gapIndex];var delta=gap.b-gap.a;
+                int span=RoundToInt(delta.magnitude);
+                if(span<2||span>32||share&&span<4)return false;
+                for(int step=0;step<reviewSites.Count;step++){
+                    i=(rowIndex+step)%reviewSites.Count;
+                    var old=reviewSites[i];if(!old.RectangleShape)continue;
+                    int sign=old.ring[1]==gap.a*100?1:old.ring[0]==gap.b*100?-1:0;
+                    if(sign==0||Vector2.Dot(old.ring[1]-old.ring[0],delta)<=0||
+                       Vector2.Dot(old.ring[2]-old.ring[1],gap.depth)<=0)continue;
+                    int width=share?(sign>0?span/2:span-span/2):span;
+                    var garden=old.WithYard(tiles,width,sign,1);
+                    if(!YardFits(i,garden)||changes.Exists(c=>garden.Overlaps(c.site)))continue;
+                    changes.Add((i,garden));if(!share||changes.Count==2)break;
+                }
+                if(changes.Count!=(share?2:1))return false;
+            }
+            RememberStreet();
+            if(gapIndex>=0)heldGaps.RemoveAt(gapIndex);
+            foreach(var (index,site) in changes){
+                var t=reviewTiles[index];t.parcel=site.fit;reviewSites[index]=site;reviewTiles[index]=t;
+            }
+            rowIndex=changes[0].index;ReviewQuote();
+            if(rowError!=null){undoStreet();return false;}
+            return true;
+        }
+        bool JoinGarden(int index)=>YardEdit(index);
+        bool PaintYard(int point){
+            var old=reviewSites[rowIndex];
+            var p=old.yardOrigin.WithYard(tiles,old.yardWidth,old.yardSide,old.yardPlant);
+            if(p==null||p.gardenPoints.Length!=old.gardenPoints.Length)return false;
+            p.yardMarks=new byte[p.gardenPoints.Length];
+            for(int i=0;i<p.yardMarks.Length;i++)p.yardMarks[i]=old.YardAt(i);
+            p.yardMarks[point]=(byte)((old.YardAt(point)+1)%3);
+            RememberStreet();reviewSites[rowIndex]=p;
+            ReviewQuote();return true;
+        }
+        int fillStart,fillEnd;
+        (int total,int titles,int streets,int protectedArea,int open)? fillArea;
+        // Classify centres on a one-metre grid. Two overlapping gap annotations
+        // can describe one piece of ground, so adding their areas is unsafe.
+        (int total,int titles,int streets,int protectedArea,int open) MeasureFill(){
+            if(fillArea.HasValue)return fillArea.Value;
+            var lo=Vector2Int.Min(Coord(fillStart),Coord(fillEnd));
+            var hi=Vector2Int.Max(Coord(fillStart),Coord(fillEnd));
+            int total=0,land=0,roads=0,blocked=0;
+            var cells=new HashSet<int>();var book=ParcelBook.For(tiles);
+            for(int z=lo.y;z<=hi.y;z++)for(int x=lo.x;x<=hi.x;x++)cells.Add(Index(x,z));
+            foreach(var p in reviewSites)foreach(int cell in p.cells)cells.Add(cell);
+            var owned=new HashSet<int>();
+            void Cover(CurveParcel p){
+                var ring=System.Array.ConvertAll(p.ring,q=>new Vector3(q.x*.01f,0,q.y*.01f));
+                foreach(int cell in p.cells){
+                    var middle=Pos(cell%N,cell/N);
+                    for(int i=0;i<256;i++){
+                        var q=middle+new Vector3(i%16-7.5f,0,i/16-7.5f);
+                        if(InWedge(ring,q,0))owned.Add(cell*256+i);
+                    }
+                }
+            }
+            foreach(var p in reviewSites)Cover(p);
+            var titleCells=owned;owned=new HashSet<int>();
+            var visited=new HashSet<int>();
+            foreach(int cell in cells)if(book.At(cell,out var sites))foreach(var site in sites)if(visited.Add(site.address))Cover(site);
+            foreach(int cell in cells){
+                var t=tiles[cell];int x=cell%N,z=cell/N;
+                bool inside=heldFace!=null?heldFace.land.Contains(cell):x>=lo.x&&x<=hi.x&&z>=lo.y&&z<=hi.y;
+                bool unavailable=t.land!=Land.Plain||t.kind!=Kind.Empty&&t.kind!=Kind.Road&&!t.parcel.Active||Bay.Protected(cell);
+                for(int i=0;i<256;i++){
+                    int key=cell*256+i;
+                    if(titleCells.Contains(key)){land++;total++;continue;}
+                    if(!inside)continue;
+                    total++;
+                    if(unavailable||owned.Contains(key))blocked++;
+                    else if(t.kind==Kind.Road)roads++;
+                }
+            }
+            fillArea=(total,land,roads,blocked,total-land-roads-blocked);
+            return fillArea.Value;
+        }
         void LandSheet(float x,float y){
             int land=TitleArea(),gap=GapLand(out int reserved);
             int total=(paired?surveyLand:land+passageArea)+gap;
@@ -137,16 +251,66 @@ namespace Haven {
                 Txt(R(x,y+k*32,175,26),label,14,TypeInk);
                 Txt(R(x+165,y+k*32,132,26),$"{metres:N0} m²",15,AccentInk,true,2);
             }
+            if(reviewFill&&!gridReview&&fillStart>=0&&fillEnd>=0&&!paired&&crossing==null){
+                var area=MeasureFill();
+                Amount(0,"Fill · 1 m samples",area.total);
+                Amount(1,"Private titles",area.titles);Amount(2,"Road reserve",area.streets);
+                Amount(3,"Existing / protected",area.protectedArea);Amount(4,"Open ground",area.open);
+            }else{
             Amount(0,"Surveyed incl. gaps",total);
             Amount(1,"Private titles",land);Amount(2,"Public passage",passageArea);
             Amount(3,"Protected gaps",reserved);
             Amount(4,"Unused (estimate)",Max(0,total-land-passageArea-reserved));
+            }
             if(crossing!=null)Txt(R(x,y+168,300,28),$"{crossing.Breadth} m walk · {passageArea} m² reserved · {Money(crossing.Price)}",14,TypeInk);
+            if(!gridReview&&!paired&&crossing==null&&reviewTiles[rowIndex].kind==Kind.Homes){
+                var yard=reviewSites[rowIndex];
+                if(yard.gardenPoints!=null){
+                    for(int i=0;i<yard.gardenPoints.Length;i++){
+                        var v=Project(yard.gardenPoints[i]);
+                        if(v.x<24||v.x>x-30||v.y<100||v.y>H-98)continue;
+                        byte mark=yard.YardAt(i);
+                        var dot=R(v.x-7,v.y-7,14,14);
+                        Fill(dot,mark==1?Mint:mark==2?Gold:Ink,7);Outline(dot,White,7);
+                        if(Action(dot,"Change planting · Tree / shrub / lawn")){PaintYard(i);return;}
+                    }
+                }
+                if(yard.yardOrigin!=null){
+                    if(PlannerButton(R(x,y+165,300,32),$"Lot {rowIndex+1}  +{yard.fit.area-yard.yardOrigin.fit.area} m²  ·  {yard.gardenPoints.Length} planting spots  ›"))YardEdit();
+                }else if(FixedTitle(rowIndex))Txt(R(x,y+165,300,32),"Fixed boundary · keep ground open",14,SecondaryInk);
+                else{
+                    if(yardAreas==null){
+                        yardAreas=new int[3];
+                        for(int side=-1;side<=1;side++){
+                            var garden=TryGarden(rowIndex,side);
+                            if(garden!=null)yardAreas[side+1]=garden.fit.area-yard.fit.area;
+                        }
+                    }
+                    int available=(yardAreas[0]>0?1:0)+(yardAreas[1]>0?1:0)+(yardAreas[2]>0?1:0);
+                    if(available==0)Txt(R(x,y+165,300,32),"No clear yard edge · keep ground open",14,SecondaryInk);
+                    int at=0;
+                    for(int k=0;k<3;k++){
+                        if(yardAreas[k]==0)continue;
+                        string edge=k==0?"Left":k==1?"Rear":"Right";
+                        float width=303f/available;
+                        if(PlannerButton(R(x+at++*width,y+165,width-3,32),$"{edge} +{yardAreas[k]} m²")){
+                            if(!YardEdit(side:k-1))Notify("Ground changed · review boundary");
+                            return;
+                        }
+                    }
+                }
+            }
             if(heldGaps.Count>0){
                 int i=heldGaps.Count-1;
                 Txt(R(x,y+204,300,24),$"{(heldGaps[i].a-heldGaps[i].b).magnitude:0} m · {heldGaps[i].reason}",14,TypeInk,true);
-                if(PlannerButton(R(x,y+237,300,33),"Fit a narrow title")){seamUnlocked=true;FitGap(i);}
-                if(!paired&&PlannerButton(R(x,y+276,300,33),"Spread across unlocked widths")){
+                if(PlannerButton(R(x,y+237,143,33),"Fit a title")){seamUnlocked=true;FitGap(i);return;}
+                if(PlannerButton(R(x+150,y+237,150,33),"Attach garden")){
+                    if(!JoinGarden(i))Notify("Need a clear strip beside an unlocked home");return;
+                }
+                if(!paired&&PlannerButton(R(x+150,y+276,150,33),"Split garden")){
+                    if(!YardEdit(i,true))Notify("Need two unlocked homes");return;
+                }
+                if(!paired&&PlannerButton(R(x,y+276,143,33),"Spread width")){
                     seamUnlocked=true;if(!SpreadGap(i))Notify("Keep two unpainted neighbors clear");
                 }
             }
@@ -218,6 +382,8 @@ namespace Haven {
             }else if(blockTab==2)SupplySheet(x,y);
             else if(blockTab==5)LandSheet(x,y);
             else if(blockTab==8)FitSheet(x,y);
+            else if(blockTab==9)MixSheet(x,y);
+            else if(blockTab==10)SchoolSheet(x,y);
             else if(blockTab==6)StageSheet(x,y);
             else if(blockTab==7)CompareUses(x,y,RowId(rowIndex),reviewTiles[rowIndex],reviewSites[rowIndex],true);
             else if(blockTab==4)WorksSheet(x,y);

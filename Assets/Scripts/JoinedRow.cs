@@ -45,6 +45,13 @@ namespace Haven {
             }
             if(!mixed||id!=goalRoad)return false;
             bool fork=goalRoad!=rowTarget[0].road;
+            // Survey the straight section first in either drag direction.
+            // Otherwise the curve can take the corner address before the row.
+            var press=frontPress;var cursor=frontCursor;var lastFront=rowTarget[0];
+            if(!fork&&Curves.Curved(tiles[first.road])&&!Curves.Curved(tiles[goalRoad])){
+                rowRoads.Reverse();(first,lastFront)=(lastFront,first);
+                goalRoad=lastFront.road;(press,cursor)=(cursor,press);
+            }
             var original=frontage.ToArray();
             StartStrip();singleBend=false;
             Vector3 Travel(int i){
@@ -65,7 +72,7 @@ namespace Haven {
                 if(Curves.Curved(road)){
                     int dir=end>i?(tiles[last].curveFrom>road.curveFrom?1:-1):Vector3.Dot(Curves.RowTangent(road,road.curveFrom),forward)>0?1:-1;
                     float from=i==0?first.u:dir>0?road.curveFrom:road.curveTo;
-                    float to=!fork&&last==goalRoad?rowTarget[0].u:dir>0?tiles[last].curveTo:tiles[last].curveFrom;
+                    float to=!fork&&last==goalRoad?lastFront.u:dir>0?tiles[last].curveTo:tiles[last].curveFrom;
                     frontage.Clear();
                     frontage.Add(new Curves.Front(default,Vector3.Cross(Vector3.up,Curves.RowTangent(road,from))*side*dir,a,from));
                     frontage.Add(new Curves.Front(default,default,last,to));
@@ -73,8 +80,8 @@ namespace Haven {
                 }else{
                     var along=Mark(forward);
                     var back=new Vector2Int(along.y,-along.x)*side;
-                    int start=i==0&&frontPress.HasValue?Clamp(Dot(Mark(frontPress.Value)-Coord(a)*Size,along),-8,8):-8;
-                    int stop=(end-i)*Size+(!fork&&last==goalRoad&&frontCursor.HasValue?Clamp(Dot(Mark(frontCursor.Value)-Coord(last)*Size,along),-8,8):8);
+                    int start=i==0&&press.HasValue?Clamp(Dot(Mark(press.Value)-Coord(a)*Size,along),-8,8):-8;
+                    int stop=(end-i)*Size+(!fork&&last==goalRoad&&cursor.HasValue?Clamp(Dot(Mark(cursor.Value)-Coord(last)*Size,along),-8,8):8);
                     Strip(plan,Coord(a),along,back,start,stop,FollowLimit,96);
                 }
                 i=end+1;

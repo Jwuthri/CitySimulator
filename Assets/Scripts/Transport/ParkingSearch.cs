@@ -125,7 +125,7 @@ namespace Haven
             return true;
         }
 
-        Area Explore(ParkingLot target,Dictionary<int,List<ParkingLot>> fronts){
+        Area Explore(ParkingLot target,Dictionary<int,List<ParkingLot>> fronts,Dictionary<int,ParkingLot> temporary=null){
             var area=new Area();
             int root=target.front;
             // Drivers search from the vehicle end of the pedestrian link.
@@ -169,7 +169,10 @@ namespace Haven
                     if(target.addressOnly||at==root||railway!=null&&railway.BlocksCurb(at))continue;
                     int direction=Streets.CurbDirection(sim.Tiles,at);
                     if(direction<0)continue;
-                    if(!lots.TryGetValue(at,out var curb))lots[at]=curb=new ParkingLot(at,direction);
+                    if(!lots.TryGetValue(at,out var curb)){
+                        var pool=temporary??lots;
+                        if(!pool.TryGetValue(at,out curb))pool[at]=curb=new ParkingLot(at,direction);
+                    }
                     Offer(curb);
                 }
                 begin=limit;
@@ -216,7 +219,7 @@ namespace Haven
             return true;
         }
 
-        void Search(Area area,ParkingLot target,Citizen c){
+        ParkingVisit Search(Area area,ParkingLot target,Citizen c,Dictionary<ParkingBay,ParkingBay> planned=null,int first=-1,int second=-1){
             bool home=target.id==c.Home;
             float incoming=home?c.ReturnTime:c.Outbound,outgoing=home?c.Outbound:c.ReturnTime;
             float start=home?c.RoadDeparture+incoming:c.RoadArrival,end=home?c.RoadArrival-outgoing:c.RoadDeparture;
@@ -224,6 +227,7 @@ namespace Haven
                 member=Member(c),style=StreetActor.Look(c),model=StreetVehicles.PrivateModel(c.Id,c.IncomeTier)};
             foreach(var option in area.options){
                 var host=option.host;
+                if(host.curb&&(host.id==first||host.id==second))continue;
                 // Higher fees deter some drivers even with no closer option.
                 if(host.Public && host.fee>3+Geo.Hash((uint)c.Id+719u)%28)continue;
                 foreach(var bay in host.bays){
@@ -244,35 +248,69 @@ namespace Haven
                     visit.walkIn=walk*enter;visit.walkOut=walk*leave;
                     visit.driveIn=drive*enter;visit.driveOut=drive*leave;
                     visit.arrival=start-visit.walkIn;visit.departure=end+visit.walkOut;
+                    if(planned!=null){
+                        if(!planned.TryGetValue(bay,out var shadow))planned[bay]=shadow=new ParkingBay();
+                        if(!Available(shadow,approach,clear))continue;
+                        shadow.calendar.Add(visit);
+                        return visit;
+                    }
                     visit.remoteWalk=new ParkingPath();
                     foreach(var p in bay.toStreet.points)visit.remoteWalk.Add(p);
                     foreach(var p in option.sidewalk.points)visit.remoteWalk.Add(p);
                     foreach(var p in target.fromStreet.points)visit.remoteWalk.Add(p);
                     host.stays.Add(visit);target.searches.Add(visit);Add(visit);
-                    return;
+                    return visit;
                 }
             }
+            if(planned!=null)return null;
             // Count only requests still unmet after checking curb and public spaces.
             missedByAddress.TryGetValue(target.id,out int missed);
             missedByAddress[target.id]=missed+1;
             if(!home)missedDrivers.Add(c.Id);
-            if(target.addressOnly||area.circuit==null)return;
+            if(target.addressOnly||area.circuit==null)return null;
             visit.lot=target;visit.search=area.circuit;
             visit.arrival=start;visit.departure=end;
             visit.cruising=Min(incoming*.425f,visit.search.Length/219+.1f);
             target.searches.Add(visit);Add(visit);
+            return visit;
         }
 
-        void FindAlternatives(){
-            if(requests.Count==0)return;
+        Dictionary<int,List<ParkingLot>> OpenFronts(){
             var fronts=new Dictionary<int,List<ParkingLot>>();
-            var areas=new Dictionary<int,Area>();
+
             foreach(var lot in lots.Values){
                 if(!lot.open)continue;
                 if(!fronts.TryGetValue(lot.front,out var sites))fronts.Add(lot.front,sites=new List<ParkingLot>());
                 sites.Add(lot);
             }
             foreach(var sites in fronts.Values)sites.Sort((a,b)=>a.id.CompareTo(b.id));
+            return fronts;
+        }
+
+        internal (int moved,int lost,float prior,float next) PreviewLoading(int first,int second,int from,int to){
+            var moved=new List<ParkingVisit>();
+            foreach(var v in visits.Values)
+                if(!v.Missed&&v.lot.curb&&(v.lot.id==first||v.lot.id==second)&&CurbWindow.Overlaps(v.Approach,v.Clear,from,to))moved.Add(v);
+            if(moved.Count==0)return default;
+            moved.Sort((a,b)=>a.Approach!=b.Approach?a.Approach.CompareTo(b.Approach):a.id.CompareTo(b.id));
+            var fronts=OpenFronts();
+            var temporary=new Dictionary<int,ParkingLot>();
+            var planned=new Dictionary<ParkingBay,ParkingBay>();
+            float prior=0,next=0;int lost=0;
+            foreach(var v in moved){
+                var target=v.destination;
+                if(!sim.TravelerAt(v.home,v.member,out var c)||c.Id!=v.id){lost++;continue;}
+                var alternate=Search(Explore(target,fronts,temporary),target,c,planned,first,second);
+                if(alternate==null){lost++;continue;}
+                prior+=v.walkIn+v.walkOut;next+=alternate.walkIn+alternate.walkOut;
+            }
+            return (moved.Count,lost,prior,next);
+        }
+
+        void FindAlternatives(){
+            if(requests.Count==0)return;
+            var fronts=OpenFronts();
+            var areas=new Dictionary<int,Area>();
             requests.Sort((a,b)=>{
                 int ta=a.person.Home==a.lot.id?a.person.RoadDeparture+a.person.ReturnTime:a.person.RoadArrival;
                 int tb=b.person.Home==b.lot.id?b.person.RoadDeparture+b.person.ReturnTime:b.person.RoadArrival;

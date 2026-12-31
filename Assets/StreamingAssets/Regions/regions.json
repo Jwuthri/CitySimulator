@@ -141,6 +141,26 @@
         -0.1076
       ],
       "maxHeight": 310.0
+    },
+    {
+      "name": "Amsterdam",
+      "buildingGroups": 916,
+      "city": 12,
+      "buildings": 90425,
+      "roadLines": 15584,
+      "railLines": 1699,
+      "parks": 12816,
+      "footpaths": 13088,
+      "occupiedLots": 41920,
+      "roadLots": 68569,
+      "roadLabels": 2531,
+      "residents": 78466,
+      "bytes": 23070654,
+      "center": [
+        52.3728,
+        4.8936
+      ],
+      "maxHeight": 140.0
     }
   ]
 }

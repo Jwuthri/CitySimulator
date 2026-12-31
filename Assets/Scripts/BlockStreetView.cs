@@ -29,25 +29,75 @@ namespace Haven {
             Fill(label,Ink,6);
             Txt(label,(lot.fromStreet==null?"Blocked":"Door")+"   ·   "+lot.usable+"/"+lot.bays.Count+" bays",13,White,true,1);
         }
-        // Size-blocked titles consumed no openings in the daily allocation.
-        // Share what remains across smaller alternatives in address order.
+        // Replay every affected district. A smaller opening can outrank a
+        // different listing, including one outside this purchase.
+        int displaced;
         (int total,int fit,Tile plan) SmallerListings(BlockSale row,int selectedId,List<(int id,Tile plan)> batch=null,HashSet<int> exclude=null){
             int total=0,fit=0;Tile plan=default;
-            var left=new Dictionary<int,ZoneDemand>();
-            var ids=(int[])row.lots.Clone();System.Array.Sort(ids);
-            foreach(int id in ids){
-                if((uint)id>=Count||!Catalog.ForSale(tiles[id])||tiles[id].kind!=row.Use(System.Array.IndexOf(row.lots,id))||
-                    row.fees[System.Array.IndexOf(row.lots,id)]==-1||sim.WaitingOn(id,out _)!=Permit.Size)continue;
-                total++;
-                var t=tiles[id];
+            var eligible=new HashSet<int>();var groups=new HashSet<int>();
+            displaced=0;
+            for(int i=0;i<row.lots.Length;i++){
+                int id=row.lots[i];
+                if((uint)id>=Count||row.fees[i]==-1||!Catalog.ForSale(tiles[id])||tiles[id].kind!=row.Use(i)||
+                    (batch==null||!listingUses.ContainsKey(id))&&sim.WaitingOn(id,out _)!=Permit.Size)continue;
+                total++;var t=tiles[id];
                 if(exclude?.Contains(id)==true||!CanEdit(id)||!t.rules.Planned||t.district.historic||t.mapped||t.build>0)continue;
-                ParcelBook.For(tiles).sites.TryGetValue(id,out var p);
-                if(!left.TryGetValue(t.group,out var pool))pool=sim.RemainingDemand(t.group);
-                var probe=pool;int room=probe.Reserve(t,id,false);
-                if(!SmallerPlan(id,t,p,room,out var next,out _))continue;
-                pool.Reserve(next,id,false);
-                left[t.group]=pool;fit++;batch?.Add((id,next));
-                if(id==selectedId)plan=next;
+                eligible.Add(id);groups.Add(t.group);
+            }
+            foreach(int group in groups){
+                var round=sim.StartRound(group);
+                var alternatives=new Dictionary<int,Tile>();
+                var keys=new List<ulong>(round.queue);
+                if(batch!=null)for(int j=0;j<keys.Count;j++){
+                    int id=(int)(uint)keys[j];
+                    if(!eligible.Contains(id)||!listingUses.TryGetValue(id,out var use))continue;
+                    ParcelBook.For(tiles).sites.TryGetValue(id,out var site);
+                    var proposal=Alternative(tiles[id],use,site);
+                    proposal.age=0;
+                    string issue=UseIssue(id,proposal,site);
+                    if(issue==null){
+                        int road=site?.street??sim.Frontage(id);
+                        var access=SurveyAccessForRow(id,proposal,road,site?.fit.yaw??view.LotFacing(id,proposal),site);
+                        if(access.fromStreet==null)issue="No entrance walk";
+                        else if(access.usable<proposal.district.bays)issue="Too few usable bays";
+                    }
+                    if(issue!=null){listingErrors[id]=issue;eligible.Remove(id);continue;}
+                    alternatives[id]=proposal;keys[j]=sim.Priority(id,proposal,group);
+                }
+                keys.Sort();
+                foreach(ulong key in keys){
+                    int id=(int)(uint)key;bool switching=alternatives.TryGetValue(id,out var t);if(!switching)t=tiles[id];var share=sim.ShareAt(id,group);
+                    int demand=round.net.DemandFor(t,share);
+                    var bid=sim.Offer(id,t,group,round.net,demand);
+                    round.net.Admit(key,t,share,bid,out int room);
+                    if(switching){
+                        var cause=CitySim.CheckPermit(t,t.age,round.net,demand,room,bid);
+                        // An oversized offer reserves nothing. Try the legal minimum
+                        // in this same position before the next applicant is served.
+                        if(cause==Permit.Size){
+                            ParcelBook.For(tiles).sites.TryGetValue(id,out var site);
+                            if(SmallerPlan(id,t,site,room,out var small,out _)&&sim.Priority(id,small,group)==key){
+                                var retry=sim.Offer(id,small,group,round.net,demand);
+                                round.net.Admit(key,small,share,retry,out room);
+                                cause=CitySim.CheckPermit(small,small.age,round.net,demand,room,retry);t=small;
+                            }
+                        }
+                        if(Eligible(cause)){fit++;batch.Add((id,t));}
+                        else listingErrors[id]=cause+" · "+room+" places open";
+                        continue;
+                    }
+                    if(room>=CitySim.OpeningSize(t))continue;
+                    if(!eligible.Contains(id)){
+                        if(t.build==0&&Eligible(sim.WaitingOn(id,out _)))displaced++;
+                        continue;
+                    }
+                    ParcelBook.For(tiles).sites.TryGetValue(id,out var p);
+                    if(!SmallerPlan(id,t,p,room,out var next,out _))continue;
+                    var offer=sim.Offer(id,next,group,round.net,round.net.DemandFor(next,share));
+                    if(!round.net.Admit(key,next,share,offer,out int open)||open<CitySim.OpeningSize(next))continue;
+                    fit++;batch?.Add((id,next));
+                    if(id==selectedId)plan=next;
+                }
             }
             return(total,fit,plan);
         }
@@ -80,11 +130,13 @@ namespace Haven {
             }
             if((Catalog.Business(t.kind)||Catalog.Mixed(t))&&!vacant&&t.build==0)
                 WorkplaceCard(x,y+235,id,t,row.number);
+            if(t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.people>0&&t.build==0)FamilyOnStreet(x,y+240,id);
             var offer=vacant?SmallerListings(row,id):default;
             string status=t.build>0?"Building   ·   "+DaysLeft(t.build):vacant?sim.WaitingOn(id,out _)==Permit.Size?"For sale   ·   Too large":"For sale   ·   "+Short(sim.WaitingOn(id,out _)):
                 StreetOccupancy(t);
             Txt(R(x,y+88,305,26),status,16,Mint,true);
-            Txt(R(x,y+116,307,26),offer.total>0?$"Smaller plans fit {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Remedy(sim.WaitingOn(id,out _),t.kind):Location(id),13,Pearl);
+            Txt(R(x,y+116,307,26),offer.total>0?$"Smaller plans fit {offer.fit} of {offer.total}"+(offer.total==1?" lot":" lots"):vacant?Advice(id,sim.WaitingOn(id,out var demand),demand):
+                t.build>0?Catalog.Phase(t):$"Next floor · {sim.NextLevel(id,out int local)} · {local}% demand",13,Pearl);
             if(Button(R(x,y+152,117,34),"Find door"))GoToLot(id,142);
             if(Button(R(x+125,y+152,180,34),offer.plan.rules.Planned?"Review smaller":vacant?"Revise listing":"Inspect lot")){
                 if(vacant){Revise(id);if(offer.plan.rules.Planned)revisionRules=offer.plan.rules;}
@@ -93,6 +145,48 @@ namespace Haven {
             if(vacant){
                 if(Button(R(x,y+193,305,31),"Review waiting lots"))ReviewStreet(blockPage);
             }else Txt(R(x,y+193,304,22),"[  ]   Previous / next lot",13,Muted);
+        }
+        int SchoolMember(int id){
+            for(int i=0;i<tiles[id].people;i++)if(sim.TryResident(id,i,out var member)&&member.Age>=6&&member.Age<18)return i;
+            return -1;
+        }
+        int schoolFocus=-1;
+        void FamilyOnStreet(float x,float y,int id){
+            int index=Watched(id);
+            var first=index>=0?streetReadings[index]:null;
+            bool tracked=first!=null&&SameSite(first)&&first.firstResident>0;
+            bool moved=tracked&&(!sim.TryCitizen(first.firstResident,out var previous)||previous.Home!=id);
+            if(!(tracked&&!moved?sim.TryCitizen(first.firstResident,out var c):sim.TryResident(id,0,out c))||
+                !sim.TryHousehold(c,out var h))return;
+            int pupilSlot=SchoolMember(id);
+            bool showPupil=schoolFocus==id&&pupilSlot>=0;
+            if(showPupil&&sim.TryResident(id,pupilSlot,out var child)&&sim.TryHousehold(child,out var family)){
+                if(c.Id!=child.Id)tracked=moved=false;
+                c=child;h=family;
+            }
+            int pupils=0,attending=0,school=-1,children=0,slot=h.FirstSlot;
+            for(int i=0;i<h.Members;i++){
+                if(!sim.TryResident(id,h.FirstSlot+i,out var member))continue;
+                if(member.Age>=6&&member.Age<18)children++;
+                if(member.School>=0){pupils++;school=member.School;if(member.ClinicLot<0)attending++;slot=h.FirstSlot+i;}
+                else if(school<0&&member.Work>=0)slot=h.FirstSlot+i;
+            }
+            int reachable=school>=0?school:sim.Provider(id,Kind.School);
+            Card(R(x-15,y-8,338,257));
+            Txt(R(x,y,206,26),c.Name+"  ·  "+h.Members+" at home",15,White,true);
+            if(pupilSlot>=0&&Button(R(x+212,y,94,26),showPupil?"Back":"School age"))schoolFocus=showPupil?-1:id;
+            if(school>=0&&sim.TryResident(id,slot,out var walker)&&walker.Daytime==school&&walker.Travel==TravelMode.Walk)
+                FootTrace(id,school);
+            Txt(R(x,y+30,306,24),$"Pay {Money(h.NetIncome)}   ·   Housing {Money(h.Housing)}/mo",14,Pearl);
+            Txt(R(x,y+57,306,24),$"{h.Workers} working · {pupils}/{children} enrolled · {attending} in class",13,Pearl);
+            Txt(R(x,y+84,306,24),reachable<0?"No school in reach":$"{Location(reachable)} · {sim.Report(reachable).Instruction} effective seats",13,Mint);
+            Txt(R(x,y+112,306,24),moved?"Original resident moved or left":tracked?
+                $"Since day {first.day} · Workers {h.Workers-first.firstWorkers:+0;-0;0} · Pupils {pupils-first.firstPupils:+0;-0;0}":"Track this household from today",13,Gold);
+            if(tracked&&!moved)Txt(R(x,y+138,306,24),$"Pay change {Money(h.NetIncome-first.firstIncome)} · Housing {Money(h.Housing-first.firstHousing)}",13,Muted);
+            if(Button(R(x,y+167,148,32),"Household")){streetFocus=false;OpenAccount(id,h.FirstSlot);return;}
+            if(Button(R(x+156,y+167,148,32),"Daily journey")){streetFocus=false;ShowPerson(id,slot);return;}
+            if(Button(R(x,y+206,148,32),index>=0?"Reset baseline":"Track family"))TrackStreet(id,showPupil?pupilSlot:ResolveSlot(c,h));
+            if(reachable>=0&&Button(R(x+156,y+206,148,32),"School")){streetFocus=false;InspectLot(reachable);}
         }
         void ShowAllStages(){
             var outlines=new HashSet<int>();

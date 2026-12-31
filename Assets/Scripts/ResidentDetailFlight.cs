@@ -54,6 +54,68 @@ namespace Haven
             }
             try{
                 var library=view.streetLibrary;
+                for(int sample=0;sample<2;sample++){
+                    Shader.SetGlobalFloat("_StreetSeconds",sample==0?1.32f:1.0f);
+                    int[] cast=sample==0?new[]{49,58,37,67}:new[]{8,38,69,77};
+                    for(int k=0;k<cast.Length;k++){
+                        var actor=library[cast[k]];
+                        if(!actor.material.HasProperty("_Portrait")||!actor.material.GetTexture("_Portrait")||
+                           !actor.near.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord2))
+                            throw new InvalidOperationException("Missing portrait "+cast[k]);
+                        float h=actor.far.bounds.max.y-.05f;
+                        Place(actor,StreetModels.Dress(new Vector4(.085f,-.48f,.08f,-3),17+k+sample*6),
+                            new Vector3((k-1.5f)*.48f,-.895f*h,0),167+9*k);
+                    }
+                    Capture("Faces"+sample,.491f);
+                }
+                // The front view cannot catch projection across cheeks, hair
+                // edges or the profile of a helmet. Include a side view too.
+                foreach(float yaw in new[]{180f,125f}){
+                    for(int k=0;k<4;k++){
+                        int id=k==0?8:k==1?38:k==2?69:77;
+                        var actor=library[id];
+                        var fit=actor.material.GetVector("_FaceFit");
+                        var detail=actor.material.GetTexture("_Complexion");
+                        if(!detail||detail.width!=1536||detail.height!=1024||
+                            actor.material.GetVector("_SkinFit").x!=Complexion.Mouth(id))
+                            throw new InvalidOperationException("Facial detail atlas "+id);
+                        Place(actor,StreetModels.Dress(new Vector4(0,0,0,-3),23),
+                            new Vector3((k-1.5f)*.277f,-fit.y-ResidentEyes.Fit(id).z*.001f+.023f,0),yaw);
+                    }
+                    Capture(yaw==180?"Skin":"Profile",.298f);
+                }
+                // Inspect all head materials at portrait distance. A detached
+                // missing eye is easy to miss in full-length cast captures.
+                for(int group=0;group<14;group++){
+                    for(int k=0;k<4;k++){
+                        int index=group*4+k;
+                        int id=index<8?8+index:37+index-8;
+                        var actor=library[id];
+                        var fit=actor.material.GetVector("_FaceFit");
+                        var eyes=ResidentEyes.Fit(id);
+                        if(!actor.material.GetTexture("_Portrait")||fit.y<=0||eyes.x<=eyes.y)
+                            throw new InvalidOperationException("Portrait fit "+id);
+                        Place(actor,StreetModels.Dress(new Vector4(0,0,0,-3),23),
+                            new Vector3((k-1.5f)*.39f,-fit.y-eyes.z*.001f+.035f,0),180);
+                    }
+                    Shader.SetGlobalFloat("_StreetSeconds",1.0f);
+                    Capture("Portrait"+group,.409f);
+                }
+                for(int k=0;k<4;k++){
+                    var actor=library[52];
+                    Place(actor,StreetModels.Dress(new Vector4((k*12+.5f)/72,0,1,0),22),
+                        new Vector3((k-1.5f)*.84f,-.87f,0),138);
+                }
+                Capture("Cane",1.04f);
+                foreach(bool shoes in new[]{false,true}){
+                    for(int k=0;k<3;k++){
+                        var actor=library[k==0?14:k==1?52:69];
+                        float y=shoes?.14f:actor.material.GetFloat("_Height")*.49f;
+                        Place(actor,StreetModels.Dress(new Vector4(.132f,0,1,0),21+k),
+                            new Vector3((k-1)*.57f,-y,0),135+15*k);
+                    }
+                    Capture(shoes?"Shoes":"Cuffs",.47f);
+                }
                 for(int j=0;j<3;j++){
                     float frame=(j*13+.5f)/72;
                     Place(library[49],StreetModels.Dress(new Vector4(frame,1,1,6),22),new Vector3(1.292f,-.87f,0),180);

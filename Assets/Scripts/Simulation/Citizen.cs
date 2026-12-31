@@ -166,6 +166,7 @@ namespace Haven
                 progress = (minute - RoadArrival + Outbound) / Outbound;
                 return true;
             }
+            if(Employer==Kind.Clinic&&UsesTransit&&minute<RoadDeparture&&RoadDeparture+ReturnTime>1440)minute+=1440;
             if (minute < RoadDeparture || minute >= RoadDeparture + ReturnTime) return false;
             from = Daytime;
             progress = (minute - RoadDeparture) / ReturnTime;

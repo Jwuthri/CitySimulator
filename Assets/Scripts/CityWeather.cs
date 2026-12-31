@@ -103,8 +103,15 @@ namespace Haven
         void FinishAge(int id,in Tile tile){
             if(tile.kind==Kind.Road)return;
             int i=id*4+1;
-            byte age=tile.kind>=Kind.Homes&&tile.level>0&&tile.build==0?
-                (byte)Clamp((tile.kind==Kind.Homes&&!tile.mapped&&HomeWear[id]>0?HomeWear[id]:(tile.age/30)*8)+Min(110,tile.distress),0,255):(byte)0;
+            byte age=0;
+            if(tile.kind>=Kind.Homes&&tile.level>0&&tile.build==0){
+                int exposure=Clamp((tile.age/30)*8,0,255);
+                // A serviced apartment can still have a weathered exterior.
+                // Renovation of the whole building resets both contributions below.
+                if(tile.kind==Kind.Homes&&!tile.mapped&&HomeWear[id]>0)
+                    exposure=Max((int)HomeWear[id],exposure*2/3);
+                age=(byte)Clamp(exposure+Min(110,tile.distress),0,255);
+            }
             // Refurbished facades start clean. Vacancy and structural damage
             // show through even on relatively new lots. Reuse the wear texture.
             if(tile.build==0&&tile.kind>=Kind.Homes&&Grid.Zoned(tile.kind)){
@@ -139,7 +146,7 @@ namespace Haven
             Shader.SetGlobalTexture("_RoadWearMap",roadCondition);
         }
         internal void Weather(float rain,float cloud,float wet,float autumn,float winter,float mist,float hour){
-            rainfall=rain;overcast=cloud;
+            rainfall=rain;overcast=cloud;wetness=wet;
             Shader.SetGlobalVector("_CityWeather",new Vector4(rain,cloud,wet,quality?1:0));
             Shader.SetGlobalVector("_Foliage",new Vector4(autumn,winter,mist,hour));
         }

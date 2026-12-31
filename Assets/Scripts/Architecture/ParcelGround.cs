@@ -35,6 +35,16 @@ namespace Haven
                 float w=survey?.13f:preview?.41f:vacant?.26f:.15f;
                 g.Box(middle+inward*w*.5f+Vector3.up*(preview?.44f:.075f),
                     new Vector3(w,preview?.16f:.13f,dir.magnitude),preview||vacant?stripe:Stone,angle);
+                // Retaining masonry follows only the rear of a levelled bend.
+                // No front edge, garage mouth or shared side receives a barrier.
+                if(!p.free&&i>last&&i<n-1&&t.benchCut!=0&&!t.wings.site.HasParking&&
+                   (block==null||block.garageRight<=block.garageLeft)&&Bay.World!=1&&
+                   !t.mapped&&!t.retainShell&&!t.district.historic&&dir.magnitude>.29f){
+                    float h=.16f+Min(1.35f,Abs(t.benchCut)*.01f);
+                    var mid=middle+inward*.23f;
+                    g.Box(mid+Vector3.up*(h*.5f),V(.34f,h,dir.magnitude-.13f),preview?Gold:Stone,angle);
+                    g.Box(mid+Vector3.up*h,V(.4f,.09f,dir.magnitude-.11f),preview?Gold:Ivory,angle);
+                }
                 if(preview)continue;
                 bool end=i==last||i==n-1;
                 if(vacant&&(p.free||end||i==0||i==last+1||i%3==0)){
@@ -49,7 +59,16 @@ namespace Haven
             }
             // Plant leftover garden pockets without crossing a boundary or
             // entering the fitted building and parking court.
-            if(block==null && p.free && !preview && !vacant && t.build==0 && t.kind!=Kind.Industry){
+            if(!clearing&&p.gardenPoints!=null){
+                for(int i=0;i<p.gardenPoints.Length;i++){
+                    var point=p.gardenPoints[i];byte mark=p.YardAt(i);
+                    if(mark==0)continue;
+                    if(preview)g.Cylinder(point+Vector3.up*.36f,1.1f,.03f,C(0x7bd795));
+                    else if(mark==1)Tree(point.x,point.z,4.1f,i+1);
+                    else g.Cylinder(point+Vector3.up*.35f,.79f,.72f,C(0x5b8744));
+                }
+            }
+            if(p.yardOrigin==null&&block==null && p.free && !preview && !vacant && t.build==0 && t.kind!=Kind.Industry){
                 var local=Quaternion.Euler(0,-p.fit.yaw,0);
                 foreach(int cell in p.cells){
                     var point=Grid.Pos(cell%Grid.N,cell/Grid.N);
@@ -84,34 +103,16 @@ namespace Haven
             }
         }
 
-        internal void ParcelBuilding(Tile t,float width,float depth,CurveParcel parcel){
+        internal void ParcelBuilding(Tile t,float width,float depth,CurveParcel parcel,Tile[] streets=null){
             if(Catalog.ForSale(t)){
                 var origin=g.origin;
                 if(parcel?.painted==true)g.origin+=Quaternion.Euler(0,g.yaw,0)*Vector3.right*parcel.FrontX;
                 SaleBoard(depth,SaleColour(t.kind));g.origin=origin;return;
             }
-            if(parcel?.Envelope(t) is BlockEnvelope block){BlockBuilding(block,t,false);return;}
-            if(t.build==0||Catalog.Stage(t)>=3){Designed(t,width,depth,parcel);if(Catalog.Depot(t))YardMarkings(t);return;}
-            // Keep the foundation and the rising structure on the eventual
-            // floor plate, including the inset on the inside of the bend.
-            if(parcel?.painted==true){
-                var areas=new SitePatches(t.wings.site,width,depth);
-                while(areas.Next(SiteUse.Building,out var pad))Top(pad.center.x,.04f,pad.center.y,pad.width,pad.height,Concrete);
-            }else Top(0,.04f,0,width-.2f,depth-.2f,C(0xb99c7a));
-            int stage=Catalog.Stage(t);
-            for(int i=0;i<t.wings.Count;i++){
-                var wing=t.wings[i];var r=wing.Rect(width,depth);
-                int floors=Min(wing.floors,stage==0?0:stage==1?1:3);
-                float pitch=WingPlan.Pitch(t.kind);
-                for(int j=0;j<=floors;j++)
-                    B(r.center.x,.21f+j*pitch,r.center.y,r.width,.26f,r.height,Concrete);
-                int bays=Max(1,CeilToInt(r.width/5));
-                float h=.9f+floors*pitch;
-                for(int j=0;j<=bays;j++)for(int s=-1;s<=1;s+=2)
-                    B(Lerp(r.xMin+.16f,r.xMax-.16f,j/(float)bays),h*.5f,r.center.y+s*(r.height*.5f-.16f),
-                        .25f,h,.25f,Steel);
-                B(r.center.x,h-.48f,r.yMin-.12f,r.width,.4f,.17f,Gold);
-            }
+            if(t.build>0){BuildingSite(t,width,depth,parcel,streets);return;}
+            if(parcel?.Envelope(t) is BlockEnvelope block){BlockBuilding(block,t,false,parcel,streets);return;}
+            Designed(t,width,depth,parcel);
+            if(Catalog.Depot(t))YardMarkings(t);
         }
     }
 }

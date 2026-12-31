@@ -9,6 +9,8 @@ namespace Haven
     {
         internal static void CheckCompact(){
             void Require(bool ok,string step){if(!ok)throw new InvalidOperationException("Compact "+step);}
+            Require(CitySim.PopulationCapacity(1000000)>=1051000&&CitySim.PopulationCapacity(1048577)<1200000&&
+                CitySim.PopulationCapacity(0,512)==512,"resident and ledger growth");
             var underpass=new RaisedSpan{axis=0,radius=6,height=13,start=2,end=2,tunnel=true};
             var savedSpan=JsonUtility.FromJson<RaisedSpan>(JsonUtility.ToJson(underpass));
             Require(savedSpan.tunnel&&savedSpan.Elevation(0)==-6.5f&&savedSpan.Elevation(6)==0&&
@@ -57,6 +59,16 @@ namespace Haven
             Require(city.compact.Schedule(city,400,1,1),"repeat ballot");
             city.Day+=7;city.compact.Close(city,stats);
             Require(city.compact.passed==1&&city.compact.yes<5000,"opposition");
+            c.integrity=20;
+            c.Poll(city.civic,stats);
+            Require(c.Seats==12&&c.Opposition(0)!=0&&c.Ayes<=6&&c.VoteLeases(city,400)&&c.ordinanceUntil==0,"assembly opposition");
+            city.Day+=30;c.integrity=100;
+            Require(c.VoteLeases(city,400)&&c.Grant(city.Day+30)==5&&c.Grant(city.Day+31)==0&&!c.VoteLeases(city,400),"binding ordinance");
+            stats.TrainRiders=50;c.recurring=true;c.festivalInterval=30;c.holiday=city.Day-26;
+            city.Day++;c.Close(city,stats);
+            Require(c.holiday==city.Day+3,"repeat invitations");
+            city.Day=180;c.Close(city,stats);
+            Require(c.railCredit==40&&c.fees==135&&(c.medals&5)==5,"rail credit and awards");
             var m=new CommuteMemory{FailedLeg=3};
             m.EndDay();
             Require(m.Detour==3&&m.FailedLeg==0,"transfer memory");
@@ -100,9 +112,19 @@ namespace Haven
                     Debug.Log($"Compact day {d} chapter {c.chapter} guests {c.lastGuests} yes {c.yes} fees {c.fees} savings {c.avoided} cash {wallet.Money}");
                     if(!CheckRideSeats())throw new InvalidOperationException("Compact seat audit");
                 }
+                if(d==90||d==94){
+                    int displaced=0;
+                    foreach(var stay in wallet.evacuees??Array.Empty<Evacuation>())
+                        if(stay.until>0){
+                            if(!stay.shelter||stay.host<0)throw new InvalidOperationException("Missing climate shelter");
+                            displaced+=stay.members;
+                        }
+                    if(c.displaced==0||displaced!=(d==90?c.displaced:0))throw new InvalidOperationException("Shelter roster drift");
+                    Debug.Log($"Compact shelters day {d} residents {displaced}");
+                }
                 if(d==90){
                     OpenHall();
-                    for(hallTab=0;hallTab<HallTabs.Length;hallTab++){
+                    for(hallTab=0;hallTab<8;hallTab++){
                         var shot=Picture("hall-"+hallTab);while(shot.MoveNext())yield return shot.Current;
                     }
                     Close();

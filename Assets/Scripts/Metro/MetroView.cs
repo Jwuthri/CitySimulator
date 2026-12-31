@@ -258,7 +258,7 @@ namespace Haven
                     if((position-cam.transform.position).sqrMagnitude<420*420)doorSet.Add(position,tangent,doors);
                     var rotation=Quaternion.LookRotation(j*direction<0?-tangent:tangent);
                     var pose=Matrix4x4.TRS(position,rotation,Vector3.one);
-                    RollingStock.Add(new StreetActor{Kind=StreetKind.Train,Line=index,Key=k,Position=position,Forward=tangent});
+                    RollingStock.Add(new StreetActor{Kind=StreetKind.Train,Line=index,Key=k,Position=position,Forward=tangent,DoorFraction=doors});
                     if(j!=0||ends==0)surfaceView.Lamps(cam,ink,position,tangent,j*direction>=0);
                     if(j==0 && ends>0)trailers[bodies++]=pose;
                     else engines[heads++]=pose;

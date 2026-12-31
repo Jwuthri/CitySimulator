@@ -44,6 +44,32 @@ namespace Haven
                 CaptureFrame(img);img.Apply();
                 File.WriteAllBytes(dir+name+".png",img.EncodeToPNG());Destroy(img);
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-constructionQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
+                yield return ConstructionFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-studioQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
+                yield return StudioFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure16QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Azure16/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return AzureMarketFlight(Photo,dir);
+                Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure15QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Azure15/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return AzureNeighbourhoodFlight(Photo,dir);
+                Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure14QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Azure14/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return AzureBendFlight(Photo,dir);
+                Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-azure13QA")>=0){
                 dir=Path.GetFullPath(Path.Combine(dir,"../Azure13/"+Screen.width))+"/";
                 Directory.CreateDirectory(dir);
@@ -188,6 +214,25 @@ namespace Haven
                 Debug.Log("QA HUD finished");
                 Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-block21QA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/"+Screen.width+"/";
+                Directory.CreateDirectory(dir);
+                var args21=System.Environment.GetCommandLineArgs();
+                if(System.Array.IndexOf(args21,"-yearsOnly")<0&&System.Array.IndexOf(args21,"-schoolOnly")<0){
+                    yield return BlockTrial(Photo,dir);Application.Quit();yield break;
+                }
+                yield return StreetTrial(Photo,dir,true);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase20QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Phase20/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return StreetTrial(Photo,dir,true);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase19QA")>=0){
+                dir=Path.GetFullPath(Path.Combine(dir,"../Phase19/"+Screen.width))+"/";
+                Directory.CreateDirectory(dir);
+                yield return StreetTrial(Photo,dir);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-phase18QA")>=0){
                 dir=Path.GetFullPath(Path.Combine(dir,"../Phase18/"+Screen.width))+"/";
                 Directory.CreateDirectory(dir);
@@ -269,6 +314,10 @@ namespace Haven
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-renewalQA")>=0){
                 yield return RenewalFlight(Photo);Application.Quit();yield break;
+            }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-pavementQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
+                yield return PavementFlight(Photo);Application.Quit();yield break;
             }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-surveyQA")>=0){
                 yield return StreetSurveyFlight(Photo);Application.Quit();yield break;
@@ -544,7 +593,8 @@ namespace Haven
             Open(Panel.Census);
             yield return Photo("Stats");Close();
             Open(Panel.New);mappedPicker=false;citySelection=7;yield return Photo("Cities");mappedPicker=true;citySelection=12;Close();
-            PickTool(2);
+            PickTool(2);zoneAdvanced=true;rowLots=paintLots=followRoad=false;
+            yield return null;
             yield return Press(ShelfX+175,ShelfY+75);
             yield return Press(ShelfX+412,ShelfY+202);
             if(design[2]!=2||tier[2]!=3)Debug.LogError("Design picker failed");
@@ -875,6 +925,7 @@ namespace Haven
             yield return Press(W/2+270,H/2+105);
             if(citySelection!=7)Debug.LogError("Eastbank selection failed");
             yield return Press(W/2+252,H/2+245);
+            while(loadStage!=null||preparing!=0)yield return null;
             rate=0;
             if(city!=DenseName||sim.Stats.Population!=100000)Debug.LogError("Eastbank startup failed");
             yield return Photo("Eastbank");
@@ -929,10 +980,14 @@ namespace Haven
             Close();Open(Panel.New);
             yield return Press(W/2+234,H/2-251);
             yield return Press(W/2+214,H/2+184);
-            if(citySelection!=15)Debug.LogError("Crossbay selection failed");
+            if(citySelection!=15||mappedPicker)Debug.LogError("Crossbay selection failed");
             yield return Press(W/2+252,H/2+245);
+            // Following a walker advances the test city past its saved clock.
+            // Exercise the discard button on the test save's confirmation sheet.
+            if(leaveAction!=null&&leaveLabel=="Start")yield return Press(W/2-32,H/2+72);
+            while(loadStage!=null||preparing!=0)yield return null;
             SetSpeed(0);noticeEnd=0;
-            if(city!="Crossbay"||sim.Stats.MultiTransferRiders==0)Debug.LogError($"Crossbay startup failed, {sim.Stats.Population} people, {sim.Stats.TransferRiders} transfers, {sim.Stats.MultiTransferRiders} double");
+            if(city!="Crossbay"||sim.Stats.MultiTransferRiders==0)Debug.LogError($"Crossbay startup failed, city={city} confirmation={leaveAction!=null}, {sim.Stats.Population} people, {sim.Stats.TransferRiders} transfers, {sim.Stats.MultiTransferRiders} double");
             else{
                 Debug.Log($"QA Crossbay {sim.Stats.Population} residents, {sim.Stats.MultiTransferRiders} double transfers");
                 yield return Photo("Crossbay");

@@ -72,6 +72,23 @@ namespace Haven
                     Check(valueDay==wallet.Day&&offers.Count<=8&&offers.TrueForAll(o=>CheckSite(o.box)==null)&&
                         (address<0||deskCity==sim)&&decisions.Count==0,name+" Azure13 survey, baseline and clean journal");
                     finderKind=0;valueMode=0;
+                    if(Array.IndexOf(Environment.GetCommandLineArgs(),"-azure15Rollout")>=0){
+                        int money=wallet.Money;
+                        bool reports=true;
+                        for(int tab=0;tab<4;tab++){
+                            Neighbourhood(-1,tab);UpdateDesk();
+                            reports&=!frozen&&panel==Panel.Neighbourhood&&reportCity==sim;
+                            if(tab==0&&deskAddress>=0)reports&=trading.report.Lot==deskAddress;
+                            if(tab==1)reports&=zones.Count>0&&zones[0].lot==-1;
+                            if(tab==1&&deskAddress>=0&&Array.IndexOf(Environment.GetCommandLineArgs(),"-azure16Rollout")>=0){
+                                OpenNightDesk(deskAddress);reports&=careView==3;
+                                Debug.Log("Azure16 shared clinic view "+name);
+                            }
+                            if(tab==2&&deskAddress>=0)reports&=liveDoors!=null;
+                        }
+                        Check(reports&&wallet.Money==money&&decisions.Count==0,name+" Azure15 all four reports");
+                        Close();
+                    }
                     Debug.Log($"Renewal city {name} · {sim.BuildingCount} sites · {protectedCount} mapped or regional");
                     yield return null;
                 }

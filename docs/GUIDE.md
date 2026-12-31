@@ -566,7 +566,15 @@ You can also put a single fixture in `~/Library/Application Support/Harbor Works
 
 In any of the seven **Real maps** city centers, press **0** for Inspect. Zoom in and tilt down toward the streets. **X** or **Settings → Street names** toggles labels. Click a road to see its mapped name. The building inspector shows a nearby named street. The offline survey has gaps and does not include house numbers.
 
-Click an ordinary mapped building and open **Photo to 3D**. Choose a method based on what you want to see from the street.
+### Architecture studio
+
+Press **0** for Inspect, click a completed building such as **Rowan Works** in Port Azure, then choose **Details → Studio**. If the inspector is already open, click **Studio** directly. The wall selector at the top cycles through the front, right, rear and left of a generated building. Surveyed buildings use numbered walls because the footprint can have many sides.
+
+**Apply before changing walls or tools.** The top selector opens a different wall and discards an uncommitted preview. In contrast, **Next wall** moves the photo you are currently fitting. Reopen Studio to add another elevation. The newest wall design sets the shared roof.
+
+#### Photo
+
+Choose a method based on what you want to see from the street.
 
 | Method | When to use it | What you need |
 | --- | --- | --- |
@@ -578,9 +586,25 @@ Click an ordinary mapped building and open **Photo to 3D**. Choose a method base
 2. The first preview runs locally. In **Local photo**, adjust **Floors**, **Bays** and the roof. For irregular windows, try **Flat windows**.
 3. For an AI design, select **Luna** or **Sol**. If needed, choose **Set up OpenAI**, enter an API key and click **Use session key**. The key is shared with AI search for this session. The game also recognizes `OPENAI_API_KEY` in its environment.
 4. Only **Generate with Luna** or **Generate with Sol** sends a request. OpenAI receives the fitted image and wall dimensions, including which roof shapes fit. API charges apply. The model describes a layout and Tidehaven builds the geometry. Switch tabs to compare available previews for free. Changing the crop or wall clears those previews. **Compare current** shows the existing building.
-5. Choose **Apply building**, then save your city. **Cancel** discards the preview. Use **⌘Z** to undo an edit or reopen **Photo to 3D → Restore original**.
+5. Choose **Apply building**, then save your city. **Cancel** discards the preview. Use **⌘Z** to undo an edit or reopen **Studio → Photo → Restore original** to clear all edits to the building.
 
-Applied buildings reopen offline. The city save contains the fitted image and any applied design, so people who receive the save can see the crop. Each city supports up to 256 edits at once. The mapped footprint and height stay fixed. Other walls and the roof are estimates. The edit affects the clicked building part and leaves residents, jobs and floor plans alone. Protected landmarks and the separate Greater Paris suburbs keep their existing models.
+#### Describe
+
+Try “4 floors, 5 bays, red brick with arched windows and curved balconies”. Click **Offline → Preview building** for local keyword-based generation. Try Haussmann, Art Deco, modern Japanese, timber, limestone, shops, awnings, or a hex wall color such as `#c89b78`. For a free-form brief, select Luna or Sol and click **Generate**. That sends the description and wall dimensions to OpenAI and uses API credits. **All free walls** repeats the design on elevations without individual edits. **This wall** limits it to the selected side.
+
+#### Shop
+
+Choose Logo, Sign, Shopfront or Ad, then **Choose image**. Adjust the crop and choose **Apply artwork**. Each wall has one artwork slot, separate from its facade. Use an opaque background. Logos use a square frame, signs a wide fascia, shopfronts the ground floor, and ads a wide panel higher up.
+
+#### Area
+
+Select Haussmann, Art Deco or Modern Japanese and a radius of 32, 64 or 128 metres. Check the count before applying. The preview shows the selected building if eligible. The change covers nearby homes, shops, offices and industry, plus the selected building. Protected sites and individually edited buildings keep their designs. **⌘Z** undoes the batch together.
+
+#### Rooms and saves
+
+Select **Add room** on a photo or design and zoom in. The game furnishes one suitable window on the edited wall, with an animated occupant when viewed up close. On a photo this requires inset windows. Reduce floors or bays if the detected openings are too small. This street view leaves the simulation floor plan, jobs and residents unchanged.
+
+The city save includes the fitted images and applied plans. People who receive the save can see the crops and any saved descriptions. A city supports up to 256 image layers. Applied designs reopen offline. Mapped edits keep the surveyed footprint and height. Generated buildings receive a new shell fitted to their lot and model bounds, so setbacks, irregular wings and roof equipment can change. This tool remodels existing buildings. Protected landmarks, construction sites, parks and the separate Greater Paris suburbs keep their existing models.
 
 ### Spring in Paris
 

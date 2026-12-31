@@ -84,7 +84,8 @@ namespace Haven
                 case StreetActivity.LockingBike:return GripPose(new Vector3(.126f,.74f+.12f*a.PickupProgress,.445f));
                 case StreetActivity.Serving:return GripPose(new Vector3(.202f,1.01f,.305f));
                 case StreetActivity.TakingOrder:case StreetActivity.Clearing:return GripPose(new Vector3(.171f,1.103f,.277f),false);
-                case StreetActivity.Phone:return GripPose(new Vector3(.211f,1.19f,.369f),false);
+                case StreetActivity.Phone:return GripPose(PhoneGrip(a.Id,seconds),false);
+                case StreetActivity.Watch:return GripPose(WatchGrip(a.Id,seconds),false);
                 case StreetActivity.Photograph:return GripPose(new Vector3(.081f,1.455f,.329f));
                 case StreetActivity.Reading:return GripPose(new Vector3(.24f,1.142f,.382f));
                 case StreetActivity.Sweeping:{

@@ -5,7 +5,7 @@ using static UnityEngine.Mathf;
 namespace Haven
 {
     [Serializable]
-    public struct CityMonth
+    public partial struct CityMonth
     {
         public int day,people,workers,jobs,traffic,happy,trips,land,receipts,spending,reserve,cash,debt,service,paid,transfer,sales;
         public long gdp;
@@ -18,6 +18,7 @@ namespace Haven
 
     public sealed partial class CityState
     {
+        public int flowDays;
         public int Reserve,LandRate,SettledOperating,ReserveMovement;
         public CityMonth[] MonthlyAccounts;
     }
@@ -54,6 +55,9 @@ namespace Haven
             if(keep>0)Array.Copy(old,old.Length-keep,next,0,keep);
             month.rules=ReviewRules.Version;
             month.measuredDays=State.ReviewDays;
+            month.earnedRates=State.earnedRates;month.spentRates=State.spentRates;
+            month.flowsKnown=State.flowDays==30;
+            State.earnedRates=State.spentRates=State.flowDays=0;
             month.markers=State.ReviewEvents;
             month.travel=result.AverageCommute;month.sample=result.Students+result.Employed;
             month.gaps=result.Unserved;month.quality=result.Scores.Quality;
@@ -75,7 +79,8 @@ namespace Haven
             float x=Max(CityBarVisible?0:264,(W-1080)/2),y=Max(CityBarVisible?62:130,(H-594)*.43f);
             Card(R(x,y,1080,594));
             if(Button(R(x+21,y+17,137,34),"‹   City budget")){showAccounts=false;return;}
-            Txt(R(x+178,y+12,240,42),"Monthly trends",21,White,true);
+            Txt(R(x+169,y+12,142,42),"Monthly trends",17,White,true);
+            if(Button(R(x+307,y+17,112,34),"Decisions")){Neighbourhood(-1,3);return;}
             if(DesignButton(R(x+750,y+16,196,35),"Departments","See service budgets")){showAccounts=false;showDepartments=true;return;}
             if(Sym(R(x+1025,y+14,36,36),24,"Close")){Close();return;}
             var series=wallet.MonthlyAccounts??Array.Empty<CityMonth>();

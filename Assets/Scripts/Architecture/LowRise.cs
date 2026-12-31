@@ -53,7 +53,7 @@ namespace Haven
                     float fraction=i>=edges*2?.50f:i>=edges?.72f:.28f;
                     if(Pick(947+part,2)==0)fraction=1-fraction;
                     var p=edge.a+d*fraction+inward*(radius+.64f);
-                    if(!shape.Inside(p)||shape.Clearance(p)<radius+.33f)continue;
+                    if(!shape.RoofSpace(p,radius+.33f))continue;
                     bool clear=true;
                     for(int j=0;j<count;j++){
                         var q=used[j];

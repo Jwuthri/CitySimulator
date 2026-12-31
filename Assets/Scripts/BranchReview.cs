@@ -138,7 +138,8 @@ namespace Haven
         void RankBranches(){
             compareDay=(wallet.Day/30-compareBack)*30;comparePage=0;comparison.Clear();
             comparison.Add(new BranchReading{history=ReviewHistory.Capture(wallet,StreetSnapshot(streetReadings)),title="Current city",index=-1});
-            comparison.AddRange(recentSaves);
+            foreach(var saved in recentSaves)
+                if(branches[saved.index]!=branch)comparison.Add(saved);
             foreach(var s in comparison){
                 s.problem=s.history==null?"No preview history":s.history.Problem(wallet.ReviewOrigin,compareDay,out s.month);
                 if(s.history==null||s.history.Problem(wallet.ReviewOrigin,compareDay-30,out s.previous)!=null)s.previous=default;
@@ -168,8 +169,9 @@ namespace Haven
             if(compareBack>0&&Button(R(x+665,y+17,40,35),"›")){compareBack--;RankBranches();}
             if(Button(R(x+739,y+17,149,35),"Back to saves")){compareMode=false;return;}
             string root=wallet.ReviewOrigin;
-            Txt(R(x,y+59,880,26),$"Origin  {root[..Min(root.Length,8)]}    /    360-day calendar    /    Rules {ReviewRules.Version}    /    Newest save per branch    /    Sort by column",14,Muted);
-            Txt(R(x,y+103,200,30),"Rank   /   Branch",14,Pearl,true);
+            int compatible=comparison.FindAll(s=>s.rank>0).Count;
+            Txt(R(x,y+59,880,26),$"Origin  {root[..Min(root.Length,8)]}    /    360-day calendar    /    Rules {ReviewRules.Version}    /    {compatible} comparable    /    Newest per branch",14,Muted);
+            Txt(R(x,y+103,200,30),compatible<2?"Local trend":"Rank   /   Branch",14,Pearl,true);
             for(int i=0;i<5;i++)if(HudTab(R(x+211+i*135,y+98,132,35),columns[i],compareSort==i)){
                 compareSort=i;RankBranches();
             }
@@ -177,7 +179,7 @@ namespace Haven
                 int k=comparePage*5+j;if(k>=comparison.Count)break;
                 var s=comparison[k];float top=y+140+j*64;
                 Fill(R(x,top,886,59),s.index<0?Selected:Recess,8);
-                Txt(R(x+8,top+5,201,25),(s.rank>0?s.rank+"   ":"")+s.title,14,White,true);
+                Txt(R(x+8,top+5,201,25),(compatible>1&&s.rank>0?s.rank+"   ":"")+s.title,14,White,true);
                 Txt(R(x+9,top+30,203,23),(s.index<0?"Live":s.auto?"Auto":"Manual")+(s.problem==null?$"   ·   Sample {s.month.sample:N0}":""),12,Muted);
                 if(s.problem!=null){Txt(R(x+232,top,623,58),s.problem,14,Gold,true);continue;}
                 for(int i=0;i<5;i++){

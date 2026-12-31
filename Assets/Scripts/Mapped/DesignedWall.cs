@@ -8,7 +8,7 @@ namespace Haven
     {
         // A plan only describes the selected elevation. PhotoBuilding supplies
         // the rest of the shell, including the footprint, cap and courtyards.
-        static void DesignedWall(Geo g,FacadePlan plan,Vector3 origin,Vector3 edge,float height,int lod){
+        static void DesignedWall(Geo g,FacadePlan plan,Vector3 origin,Vector3 edge,float height,int lod,Rect room){
             float width=edge.magnitude;
             var along=edge/width;
             var front=Right(along);
@@ -74,7 +74,7 @@ namespace Haven
                     if(kind=="arch")return;
                 }
                 if(!oval){
-                    Face(x,y,w,ledge-y,.06f,color);
+                    if(!StudioRooms.Match(room,x,y))Face(x,y,w,ledge-y,.06f,color);
                     Box(x,y,bar,ledge-y,.17f,.17f,trim);
                     Box(x+w-bar,y,bar,ledge-y,.17f,.17f,trim);
                     if(!arch)Box(x,y+h-bar,w,bar,.17f,.17f,trim);
@@ -92,7 +92,29 @@ namespace Haven
                     Box(cx+bar*.5f,y+h*.32f,bar*.48f,h*.13f,.15f,.05f,trim);
                 }
             }
-            Face(0,0,width,height,0,wall);
+            void Clipped(float x,float y,float w,float h,float d,Color32 tint){
+                if(room.width<=0||!room.Overlaps(new Rect(x,y,w,h))){Face(x,y,w,h,d,tint);return;}
+                if(y<room.y)Face(x,y,w,room.y-y,d,tint);
+                if(y+h>room.yMax)Face(x,room.yMax,w,y+h-room.yMax,d,tint);
+                float a=Max(y,room.y),b=Min(y+h,room.yMax);
+                if(x<room.x)Face(x,a,room.x-x,b-a,d,tint);
+                if(x+w>room.xMax)Face(room.xMax,a,x+w-room.xMax,b-a,d,tint);
+            }
+            Clipped(0,0,width,height,0,wall);
+            if(lod==Close&&!string.IsNullOrEmpty(plan.material)&&plan.material!="plaster"){
+                bool timber=plan.material=="wood",brick=plan.material=="brick";
+                var joint=Color32.Lerp(wall,brick?trim:metal,brick?.43f:.31f);
+                float coursing=brick?.124f:plan.material=="stone"?.48f:1.35f;
+                float gap=brick?.012f:.023f;
+                if(!timber)for(int j=1;j<=128&&j*coursing<height-gap;j++)
+                    Clipped(0,j*coursing,width,gap,.009f,joint);
+                if(!brick){
+                    float pitch=timber?.21f:plan.material=="stone"?1.68f:2.7f;
+                    for(int i=1;i<=96&&i*pitch<width-gap;i++)
+                        Clipped(i*pitch,0,gap,height,.011f,joint);
+                }
+            }
+            if(room.width>0)Furnish(g,origin,along,room);
             foreach(var p in plan.parts){
                 float cell=width*(p.right-p.left)/1000f/p.count;
                 float y=height*p.bottom/1000f,h=height*(p.top-p.bottom)/1000f;
@@ -104,7 +126,7 @@ namespace Haven
                         case "band":case "pier":
                             if(lod!=Far)Box(x,y,w,h,.19f,.19f,trim);
                             break;
-                        case "panel":Face(x,y,w,h,.018f,reveal);break;
+                        case "panel":Clipped(x,y,w,h,.018f,reveal);break;
                         case "awning":
                             if(lod!=Far)g.Quad(P(x,y,.78f),P(x,y+h,.07f),P(x+w,y+h,.07f),P(x+w,y,.78f),metal);
                             break;

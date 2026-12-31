@@ -26,7 +26,7 @@ namespace Haven {
             }
             return number;
         }
-        struct StreetSum { public int root,first,count,lots,occupied,land,front,shared,sales,optional,jobs,residents;
+        struct StreetSum { public int root,first,count,lots,occupied,land,front,shared,sales,optional,jobs,residents,households,occupiedMetres;
             public int paid=>land+front+shared;
         }
         StreetSum Summarize(int number){
@@ -36,6 +36,13 @@ namespace Haven {
                 s.first=Math.Min(s.first,b.day);s.count++;s.land+=b.cost+b.budget.direct;
                 s.front+=b.paidFrontage;s.shared+=b.budget.shared;s.sales+=b.now.receipts;
                 s.lots+=b.lots.Length-b.now.missing;s.occupied+=b.now.occupied;s.jobs+=b.now.jobs;s.residents+=b.now.residents;
+                for(int k=0;k<b.lots.Length;k++){
+                    int id=b.lots[k];
+                    if(b.fees[k]==-1||(uint)id>=tiles.Length||tiles[id].kind!=b.Use(k))continue;
+                    var t=tiles[id];if(t.build>0||t.people+t.jobs==0)continue;
+                    if(t.kind==Kind.Homes)s.households+=sim.Property(id).Households;
+                    if(ParcelBook.For(tiles).sites.TryGetValue(id,out var site))s.occupiedMetres+=site.FrontMetres;
+                }
                 if(HasStage(b))foreach(var d in b.deferred)s.optional+=Catalog.Price(d.plan);
             }
             return s;
@@ -60,8 +67,8 @@ namespace Haven {
                 Txt(R(x+181,y+76+i*22,197,25),value,15,Mint,true,2);
             }
             Pair(0,"Street age",$"{wallet.Day-s.first} days   ·   {s.count} stages");
-            Pair(1,"Occupied lots",$"{s.occupied} / {s.lots}");
-            Pair(2,"Residents / staff",$"{s.residents} / {s.jobs}");
+            Pair(1,"Occupied lots / frontage",$"{s.occupied} of {s.lots} · {s.occupiedMetres} m");
+            Pair(2,"Households / people / staff",$"{s.households} / {s.residents} / {s.jobs}");
             Pair(3,"Paid frontage",s.front>0?Money(s.front):"Unlinked");
             Pair(4,"Lots and changes",Money(s.land));
             Pair(5,"Linked works",Money(s.shared));

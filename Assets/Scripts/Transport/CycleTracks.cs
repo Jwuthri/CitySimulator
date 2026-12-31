@@ -7,7 +7,7 @@ namespace Haven
     public static class CycleTracks
     {
         internal const float Offset=4.89f;
-        internal static readonly Color32 Green=C(0x128875),White=C(0xe4ffea);
+        internal static readonly Color32 Green=C(0x387d70),White=C(0xe4ffea);
         internal static bool Active(in Tile t)=>t.kind==Kind.Road && t.design==5 && !t.mapped && t.Median==0 && t.land!=Land.Sea;
 
         static void Strip(Geo g,float left,float right,float near,float far,float y,Color32 color)

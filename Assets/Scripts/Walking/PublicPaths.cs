@@ -112,6 +112,15 @@ namespace Haven
                 }
             }
         }
+        internal bool Entrance(int street,int neighbour){
+            foreach(var path in lines){
+                if(path.width==0||path.trace==null)continue;
+                var q=path.points;
+                if(Promenade.Owner(q[0])==street&&Promenade.Owner(q[1])==neighbour||
+                   Promenade.Owner(q[^1])==street&&Promenade.Owner(q[^2])==neighbour)return true;
+            }
+            return false;
+        }
         internal bool PublicSegment(Vector3 a,Vector3 b){
             if(segments.Count==0||(a-b).sqrMagnitude>16.1f)return false;
             var u=Promenade.Snap(a);var v=Promenade.Snap(b);
@@ -144,11 +153,23 @@ namespace Haven
         readonly PublicPaths publicPaths;
         // Splice a public crossing into an outbound, inbound or ordinary foot
         // leg. A closed entrance removes the whole crossing from consideration.
+        // Short access legs may need to turn at the edge of a block.
+        // Validate both pieces with the same wall and water checks as a direct walk.
+        bool Approach(Vector3 a,Vector3 b,out Vector3 elbow,ref float length){
+            elbow=a;
+            if(length<=.001f||Free(a,b))return true;
+            for(int i=0;i<2;i++){
+                var p=i==0?new Vector3(a.x,a.y,b.z):new Vector3(b.x,b.y,a.z);
+                if(!Free(a,p)||!Free(p,b))continue;
+                length=Vector3.Distance(a,p)+Vector3.Distance(p,b);elbow=p;return true;
+            }
+            return false;
+        }
         internal bool Shortcut(List<Vector3> path,int first,int last,Vector3 start,Vector3 end,List<Vector3> target){
             if(publicPaths.lines.Length==0)return false;
             float best=0;Vector3 prev=start;
             for(int k=first+1;k<=last;k++){var p=k==last?end:path[k];best+=Vector3.Distance(prev,p);prev=p;}
-            Promenade picked=null;bool reverse=false;
+            Promenade picked=null;bool reverse=false;Vector3 entry=start,exit=end;
             foreach(var link in publicPaths.lines){
                 if(!link.open||link.trace==null||link.length>best+.25f)continue;
                 var a=link.trace[0];var b=link.trace[^1];
@@ -158,19 +179,22 @@ namespace Haven
                 float total=approach+link.length+departure;
                 // An exact endpoint already passed the promenade survey. There
                 // is no approach segment to test against a nearby parcel.
-                if(Max(approach,departure)>64||total>best+.25f||
-                    approach>.001f&&!Free(start,a)||departure>.001f&&!Free(b,end))continue;
+                if(Max(approach,departure)>128||total>best+.25f||
+                    !Approach(start,a,out var incoming,ref approach)||!Approach(end,b,out var outgoing,ref departure))continue;
+                total=approach+link.length+departure;
+                if(total>best+.25f)continue;
                 bool legal=true;
                 for(int i=1;i<link.trace.Length;i++)if(publicPaths.Crosses(link.trace[i-1],link.trace[i])){legal=false;break;}
                 if(!legal)continue;
-                best=total;picked=link;reverse=backwards;
+                best=total;picked=link;reverse=backwards;entry=incoming;exit=outgoing;
             }
             if(picked==null)return false;
-            target.Add(start);
+            target.Add(start);if(entry!=start)target.Add(entry);
             for(int i=0;i<picked.trace.Length;i++){
                 var p=picked.trace[reverse?picked.trace.Length-1-i:i];
                 if((p-target[^1]).sqrMagnitude>.001f)target.Add(p);
             }
+            if(exit!=end)target.Add(exit);
             if((end-target[^1]).sqrMagnitude>.001f)target.Add(end);
             return true;
         }

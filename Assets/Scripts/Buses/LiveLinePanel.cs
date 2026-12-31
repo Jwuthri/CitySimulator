@@ -242,6 +242,7 @@ namespace Haven
             Row(197,wallet.TransitPass?"City pass":l.ticket==1?"Free line":"Fares   ·   $"+TicketPrice.For(busIndex,wallet.BusTariffs),fares,White);
             Row(224,"Net",fares-l.Cost,fares<l.Cost?Rose:Mint);
             if(!l.Active)Row(251,"Network cost",sim.Stats.BusExpense,Gold);
+            else if(Button(R(x,y+248,306,32),"Compare service trials   ›")){OpenLineLab(busIndex,0);return;}
             if(l.stops.Length==0||l.surveyed)return;
             if(l.Active&&Button(R(x,y+282,178,40),l.Express?"Edit express fare":"Edit stops & fare")){DraftRoute();return;}
             if(!l.Active&&HudLink(R(x,y+282,146,40),"View first stop",Mint)){GoToLot(l.stops[0],145);goalTilt=60;}

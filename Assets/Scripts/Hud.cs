@@ -187,6 +187,11 @@ namespace Haven
             DrawMayorHud();
             hudMs+=ProfileElapsed(start);
         }
+        // Text boxes that the HUD draws outside search. Add new ones here, or
+        // the filter below drops their key presses.
+        bool FieldTyping=>MarketTyping||writingBrief||showCodes||panel==Panel.Branches;
+        bool HudEvent(Event e)=>ZoneGesture(e)||findingPlace||dockMenu==MoreMenu||panel==Panel.Generate||FieldTyping||
+            e.type==EventType.Repaint||e.type==EventType.MouseDown&&e.button==0;
         void DrawMayorHud(){
             if(loadStage!=null){LoadingSheet();return;}
             if(reviewActive){DrawReview();return;}
@@ -197,8 +202,9 @@ namespace Haven
             // must see the published day before inspecting or changing it.
             if(midnightPending && (evt.type==EventType.MouseDown || !PassiveCity))FinishMidnight();
             if(!findingPlace&&leaveAction==null&&!onFoot&&liveParis==null&&dockMenu!=MoreMenu&&MayorDeskInput(evt))return;
-            if(!findingPlace&&dockMenu!=MoreMenu&&panel!=Panel.Generate&&!MarketTyping&&evt.type!=EventType.Repaint&&!(evt.type==EventType.MouseDown&&evt.button==0)
-                &&!(diagnostic&&(hudTestClick.HasValue||testDirectoryKey!=null)&&evt.type==EventType.Layout)){
+            // Captured zoning gestures must receive the release even when
+            // the pointer moves away from a button or over the dock.
+            if(!HudEvent(evt)&&!(diagnostic&&(hudTestClick.HasValue||testDirectoryKey!=null)&&evt.type==EventType.Layout)){
                 if(typing&&SearchAvailable){
                     GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
                     DrawSearch();
@@ -295,7 +301,10 @@ namespace Haven
                 if(venueActive)VenueBar();
                 else if(tourPlan!=null)FloorSheet();
                 else if(panel!=Panel.None&&!drawer)Sidebar();
-                if(!drawer&&FreeLot)CornerHandles();
+                if(!drawer&&!reviewingRow){
+                    if(FreeLot)CornerHandles();
+                    if(ZoneCompact)SurveyHover();
+                }
                 if(!drawer&&ChooseType&&panel!=Panel.Layers){Picker();CompareCandidate();}
                 if(!drawer&&(tool==1||tool==CurveTool)&&panel==Panel.None)RoadPicker();
                 if(!drawer&&Catalog.Response((Kind)tool)&&panel==Panel.None)CoverageCard();
@@ -866,6 +875,8 @@ namespace Haven
         }
 
         void Sidebar(){
+            if(panel==Panel.LineLab){LineLabSheet();return;}
+            if(panel==Panel.Neighbourhood){NeighbourhoodSheet();return;}
             if(panel==Panel.Events){EventSheet();return;}
             if(panel==Panel.Overview){OverviewSheet();return;}
             if(!railExpanded&&(panel==Panel.Metro||panel==Panel.Rail)){RailStrip();return;}
@@ -999,7 +1010,10 @@ namespace Haven
                 if(Catalog.Mixed(t)&&t.build==0&&t.level>0)Row("Retail jobs",t.jobs+" / "+Catalog.JobCapacity(t),Gold);
                 else if(t.kind==Kind.Homes&&t.level>0&&t.build==0)Row("Value per home",Money(sim.Property(selected).Price),Gold);
                 else if(Catalog.Civic(t))Row("Monthly upkeep","$"+Catalog.Upkeep(t));
-                else if(t.kind==Kind.Road&&!t.mapped)Row("Street",Catalog.RoadSpeed(t.design)+" km/h  ·  "+Catalog.RoadFlow(t.design)+"% flow  ·  "+(100-HarborView.Wear(t))+"% surface",Mint);
+                else if(t.kind==Kind.Road&&!t.mapped){
+                    Row("Speed limit",Catalog.RoadSpeed(t.design)+" km/h",Mint);
+                    Row("Flow / surface",Catalog.RoadFlow(t.design)+"%  /  "+(100-HarborView.Wear(t))+"%",Mint);
+                }
                 else Row("Land value",t.value+" / 100");
                 if(Catalog.Civic(t)&&t.build==0){
                     Row("Staff hired",t.jobs+" / "+Catalog.JobCapacity(t),Mint);
@@ -1167,7 +1181,7 @@ namespace Haven
                 if(citySettings){SettingsRows(x,y,width);return;}
                 if(PrimaryButton(R(x,y,width,44),"Resume "+city))Close();
                 float half=width/2-5,right=x+half+10;
-                if(Button(R(x,y+58,half,42),branch==""?"Save city":"Save "+branch))Save();
+                if(Button(R(x,y+58,half,42),branch==""?"Save city":"Save "+branch))RequestCitySave();
                 if(Button(R(right,y+58,half,42),"Save branches"))OpenBranches();
                 if(Button(R(x,y+104,half,42),"Load save"))Open(Panel.Load);
                 if(Button(R(right,y+104,half,42),"Restore autosave"))Open(Panel.Restore);

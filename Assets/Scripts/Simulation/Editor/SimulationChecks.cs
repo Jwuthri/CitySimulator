@@ -570,12 +570,16 @@ namespace Haven
             var initial = sim.Stats;
             Check(initial.Population > 0 && initial.Jobs > 0, "Starter city was not populated.");
             Check(initial.Unserved == 0 && initial.Disconnected == 0, "Starter city has a broken connection.");
+            int originalBenefits=sim.Market.Benefits;
             sim.State.Filters = sim.State.Outreach = sim.State.TransitPass = true;
             sim.Refresh();
             var funded = sim.Stats;
             Check(funded.Traffic < initial.Traffic && funded.Pollution < initial.Pollution, "Transit and filter policies had no effect.");
             Check(funded.HealthCoverage >= initial.HealthCoverage && funded.EducationCoverage >= initial.EducationCoverage, "Outreach reduced coverage.");
-            Check(funded.Expenses == initial.Expenses + funded.TransitCost + funded.FilterCost + funded.OutreachCost, "Policy budget mismatch.");
+            // Free rides can reduce the travel shortfall used to calculate support.
+            int supportChange=sim.Market.Benefits-originalBenefits;
+            Check(funded.Expenses == initial.Expenses + funded.TransitCost + funded.FilterCost + funded.OutreachCost + supportChange &&
+                funded.Net==funded.Income-funded.Expenses,"Policy budget mismatch.");
             sim.State.Filters = sim.State.Outreach = sim.State.TransitPass = false;
             sim.Refresh();
             var timer = System.Diagnostics.Stopwatch.StartNew();

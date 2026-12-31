@@ -61,6 +61,20 @@ namespace Haven
             }
             actor=default;return false;
         }
+        readonly System.Collections.Generic.List<Vector3> tracedWalk=new();
+        string FootTrace(int home,int lot){
+            tracedWalk.Clear();
+            if(!AppendWalk(tracedWalk,home,lot,AccessStreet(home),AccessStreet(lot),default,default))return "No through walk";
+            float metres=0;bool passage=false;
+            for(int i=1;i<tracedWalk.Count;i++){
+                var a=tracedWalk[i-1];var b=tracedWalk[i];
+                metres+=Vector3.Distance(a,b);
+                DesignLine(Project(a),Project(b),4,Mint);
+                foreach(var path in Ways.lines)if(path.open&&path.trace!=null&&path.trace.Length>1&&
+                    (a==path.trace[0]&&b==path.trace[1]||b==path.trace[0]&&a==path.trace[1]))passage=true;
+            }
+            return $"From {Location(home)} · {RoundToInt(metres)} m"+(passage?" via passage":" on foot");
+        }
         void TraceCard(float x,float y,int lot,Tile t,Operations report,bool workplace=false){
             for(int i=0;i<4;i++)if(LotTab(R(x+i*76,y+56,73,30),traceTabs[i],traceMode==i)){
                 traceMode=i;traceSlot=0;receivingShop=-1;
@@ -96,8 +110,9 @@ namespace Haven
                         bool late=report.Kind==Kind.Shops&&d.Arrival>=report.ClosingMinute;
                         float minute=localTime*60;
                         bool blocked=d.Bay>0&&t.serviceCurb==d.Bay&&bay!=d.Bay-1;
-                        Text(3,blocked?"Reserved curb unavailable":d.Bay>0?
-                            (minute<d.Departure?"Reserved":minute<d.Unload?"En route":minute<d.Arrival?"Unloading":"Handoff due "+ClockText(d.Arrival))+
+                        Text(3,minute>=d.Arrival?$"Stocked {ClockText(d.Arrival)} · {d.Items} items"+(d.Bay>0?" via "+Location(d.Bay-1):" at door"):
+                            blocked?"Reserved curb unavailable":d.Bay>0?
+                            (minute<d.Departure?"Reserved":minute<d.Unload?"En route":"Unloading")+
                             $" · {Location(d.Bay-1)} · {d.Items} items":late?"After closing   ·   Next day stock":next<0?"Last delivery today":d.OnRoad(localTime*60)?"Truck en route":"Scheduled consignment",late||blocked);
                         if(next>=0&&Button(R(x,y+203,144,37),"Follow freight")){WatchFreight(lot);return;}
                     }else{
@@ -141,17 +156,17 @@ namespace Haven
                                 var points=stay.Walk.points;
                                 for(int j=1;j<points.Count;j++)DesignLine(Project(points[j-1]),Project(points[j]),4,Mint);
                             }
-                            Text(3,missed?"No walk to door":missing?"No matching stay":
+                            Text(3,missed?"No walk to door":missing||stay.Walk==null?"No matching stay":
                                 $"Bay {stay.bay.number}   ·   {Fee(stay.lot.fee)}   ·   {RoundToInt(stay.Walk.Length)} m to door");
                         }else{
                         Text(2,trip);
-                        Text(3,c.Transfer?LineCode(c.ServiceAt(0))+" → "+LineCode(c.ServiceAt(1))+(c.LegCount==3?" → "+LineCode(c.ServiceAt(2)):""):
+                        Text(3,c.Travel==TravelMode.Walk&&!c.Absent&&c.Daytime==lot?FootTrace(c.Home,lot):c.Transfer?LineCode(c.ServiceAt(0))+" → "+LineCode(c.ServiceAt(1))+(c.LegCount==3?" → "+LineCode(c.ServiceAt(2)):""):
                             c.UsesTransit?"Service   "+LineCode(c.ServiceAt(0)):"Today   ·   One worker’s schedule");
                         }
                     }else{
                         Text(2,pupil?"Classes   "+ClockText(c.StartMinute)+" – "+ClockText(c.EndMinute):
                             "Visit   "+ClockText(c.Shopping.Start)+" – "+ClockText(c.Shopping.End));
-                        Text(3,"Home   ·   "+Location(c.Home));
+                        Text(3,!pupil||c.Travel==TravelMode.Walk?FootTrace(c.Home,lot):"Home   ·   "+Location(c.Home));
                     }
                     if(Button(R(x,y+203,144,37),"View person")){
                         traceReturn=workplace?lot:-1;traceCitizen=c.Id;

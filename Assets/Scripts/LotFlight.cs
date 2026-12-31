@@ -673,6 +673,12 @@ namespace Haven
                     Test(tiles[garage].decks==3 && tiles[garage].parkingFee==2 && wallet.Money==prior,"garage save and no repeat charges");
                     carPark=traffic.Parking.Lot(garage);
                     var ride=carPark.stays.Find(v=>v.bay.floor==2 && !v.HomeStay && v.Clear<1440 && v.Leave>v.Inside);
+                    // Overnight reservations use the same two ramps, in
+                    // reverse commute order. They can occupy the top deck
+                    // all day and leave no room for a daytime appointment.
+                    ride??=carPark.stays.Find(v=>v.bay.floor==2&&v.HomeStay&&v.Approach>=0&&v.Inside<1440&&v.Leave>=0&&v.Clear<1440);
+                    if(ride==null)foreach(var v in carPark.stays)
+                        Debug.Log($"Garage stay {v.id} deck {v.bay.floor} home {v.HomeStay} approach {v.Approach} inside {v.Inside} leave {v.Leave} clear {v.Clear}");
                     Test(ride!=null,"third floor visit");
                     if(ride!=null && sim.TryCitizen(ride.id,out var motorist)){
                         var phases=new[]{ParkingPhase.Entering,ParkingPhase.ToDoor,ParkingPhase.ToCar,ParkingPhase.Leaving};
@@ -694,7 +700,7 @@ namespace Haven
                             }
                             Test(lower&&upper,shots[n]+" crosses both levels");
                             localTime=at;
-                            Test(StartFollowing(motorist,n>=2),"watch "+shots[n]);
+                            Test(StartFollowing(motorist,(n>=2)!=ride.HomeStay),"watch "+shots[n]);
                             rate=0;yield return null;yield return null;FollowStreet();Settle();
                             Test(subject.Id==ride.id && subject.Parking==phases[n],shots[n]+" tracking");
                             yield return Photo(shots[n]);

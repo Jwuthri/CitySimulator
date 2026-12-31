@@ -22,8 +22,10 @@ namespace Haven
             StreetActivity.Swing=>"On the swing",StreetActivity.WatchingSwing=>"Watching the swing",
             StreetActivity.Friends=>"Meeting a friend",StreetActivity.Couple=>"Out together",
             StreetActivity.Photograph=>"Taking a photo",StreetActivity.Stretch=>"Warming up",
+            StreetActivity.Stroll=>"Walking near home",StreetActivity.BreakWalk=>"Walking on a work break",
             StreetActivity.FamilyWalk=>Stroller?(Style==6?"In a stroller":"Pushing a stroller"):"Family walk",StreetActivity.Hopscotch=>"Playing hopscotch",StreetActivity.Play=>"Playing catch",StreetActivity.Supervising=>"Watching a child",
             StreetActivity.Cashier=>"Handing over a purchase",StreetActivity.Checkout=>"Collecting a purchase",
+            StreetActivity.Greeting=>"Greeting a friend",StreetActivity.Watch=>"Checking the time",
             StreetActivity.Phone=>"Checking phone",StreetActivity.Reading=>"Reading the paper",
             StreetActivity.Break=>"Work break",StreetActivity.Balcony=>"On the balcony",
             StreetActivity.Garden=>"In the courtyard",StreetActivity.Receiving=>"Unloading stock",
@@ -33,10 +35,20 @@ namespace Haven
             StreetActivity.WalkingDog=>"Walking the dog",_=>"On foot"
         };
         public bool Patrol,FireRun,RearOpen;
-        public void FamilyOffset(){
-            // Preserve the pedestrian clearance radius for both members.
-            var axis=Stroller?Forward:new Vector3(Forward.z,0,-Forward.x);
-            Position+=axis*(Style==6?.409f:-.409f);
+        public void FamilyOffset(WalkField field=null){
+            // Both partners choose the same formation. Fall into single file
+            // at a tight entrance, then shorten the offset if necessary.
+            Vector3 right=new Vector3(Forward.z,0,-Forward.x);
+            float step=Style==6?.409f:-.409f;
+            if(field==null){Position+=(Stroller?Forward:right)*step;return;}
+            for(int i=0;i<4;i++){
+                var shift=(i==0&&!Stroller?right:Forward)*step;
+                if(field.Check(Position,Position+shift)&&field.Check(Position,Position-shift)&&
+                    field.Dry(Position+shift)&&field.Dry(Position-shift)){
+                    Position+=shift;return;
+                }
+                if(i>0||Stroller)step*=.5f;
+            }
         }
         public bool Stroller,Scooter,Bicycle,Taxi,Ambulance,Outing,Shopping,Returning,GardenSeat,GardenStop;
         public ResponseKind Response;
@@ -55,7 +67,7 @@ namespace Haven
         public int Network,VehicleIndex,SeatNumber;
         public RidePhase Phase;
         public ParkingPhase Parking;
-        public float DoorFraction,Sill,Pitch,Roll,PickupProgress;
+        public float DoorFraction,Sill,Pitch,Roll,Heave,PickupProgress;
         public bool RearDoor,Boot;
         public byte Special;
         public readonly bool CargoCycle=>Bicycle&&!Scooter&&Style<6&&Activity==StreetActivity.None&&Geo.Hash((uint)Id+347)%8==0;
@@ -65,7 +77,7 @@ namespace Haven
         public float Lean,Speed,RouteMeter,Grade,Steering;
         public TrafficHold Hold;
         internal sbyte Indicator;
-        public bool Braking,Passing,ReturningToLane;
+        public bool Braking,Passing,ReturningToLane,Diverted;
         public readonly bool Through=>Kind==StreetKind.Driver && Id< -10000;
         public string TrafficStatus=>Hold switch {
             TrafficHold.Marshal=>"Waiting for traffic control",
@@ -75,7 +87,7 @@ namespace Haven
             TrafficHold.Queue=>"Traffic ahead",
             TrafficHold.Sign=>"Giving way",
             TrafficHold.Junction=>"Junction blocked",
-            _=>ReturningToLane?"Merging back":Passing?"Overtaking":"Road clear"
+            _=>ReturningToLane?"Merging back":Passing?"Overtaking":Diverted?"Taking a detour":"Road clear"
         };
         public Vector3 Position, Forward;
         public readonly bool Person=>Kind==StreetKind.Walker || Kind==StreetKind.Passenger;

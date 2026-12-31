@@ -151,6 +151,18 @@ namespace Haven
             }
             g.Box(p+up*.021f,new Vector3(1.49f,.068f,length-.16f),Soil);
             PitDetail(g,p+up*.064f,Vector3.forward,seed);
+            // One perennial cultivar per pit, in uneven drifts around the trunk.
+            uint mix=Hash(seed+41843);
+            if(g.plants!=null&&(mix&3)!=0){
+                for(int n=0;n<9;n++){
+                    uint v=Hash(mix+(uint)n);
+                    float side=(n%2==0?-1:1)*(.43f+(v%13)*.011f);
+                    var crown=p+new Vector3(side,.056f,length*((n-4)*.098f+.002f*((v>>4)%12)));
+                    float h=.216f+((v>>8)%12)*.019f;
+                    if(n%4==1)Tuft(g,crown,h+.115f,(mix&~127u)|(v&127),true);
+                    else g.plants.Grass(g,crown,h,v);
+                }
+            }
             // Lower mounds share the soil strip with upright foliage.
             for(int i=-1;i<=1;i+=2){
                 var at=p+new Vector3(-i*.195f,.162f,i*length*.171f);

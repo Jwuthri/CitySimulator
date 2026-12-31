@@ -17,6 +17,25 @@ half liveLights(float3 p){
 float4 _CityWeather, _Foliage, _Season;
 float4 _ShopLights[6],_ShopNormals[6];
 int _ShopCount;
+int _TrafficLightCount;
+float4 _TrafficLightPositions[4],_TrafficLightAxes[4];
+half3 headlampSpill(float3 p,half3 n){
+    half flux=0;
+    UNITY_BRANCH if(_TrafficLightCount>0 && p.y<3.6 && _DataLayer+_TransitPlan+_HousingView<.5){
+        [loop]for(int k=0;k<_TrafficLightCount;k++){
+            float3 d=p-_TrafficLightPositions[k].xyz;
+            float2 axis=_TrafficLightAxes[k].xy;
+            float z=dot(d.xz,axis);
+            float x=abs(dot(d.xz,float2(axis.y,-axis.x)));
+            half side=saturate(1-abs(x-_TrafficLightAxes[k].z)/(.54+max(0,z)*.236));
+            half vertical=1-smoothstep(.18,.98+max(0,z)*.076,d.y);
+            half spread=smoothstep(0,.83,z)*(1-smoothstep(2,12,z));
+            half facing=saturate(-dot(n,d)*rsqrt(.1+dot(d,d)));
+            flux+=side*vertical*spread*(.11+.72*facing)*_TrafficLightPositions[k].w;
+        }
+    }
+    return half3(.95,.93,.85)*saturate(flux)*saturate(_Night+.68*_Dusk+.32*_CityWeather.x);
+}
 half3 shopBounce(float3 p,half3 n){
     half3 flux=0;
     UNITY_BRANCH if(_ShopCount>0 && _Night+_Dusk>.01 && _DataLayer+_TransitPlan+_HousingView<.5){
@@ -73,7 +92,14 @@ float3 haze(float3 col, float3 p)
     }
     half fog=1-exp(-d*(.29+d*.47)-weather*low*min(.55,max(0.,range-32.)*.0011)-groundMist);
     half scatter=back*back*(1-_Night)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
-    half3 air=_Horizon+half3(.31,.15,.035)*scatter*(1-fog);
+    // Match the sky gradient on elevated sight lines. Keep the last
+    // fraction of the fog range opaque at the camera clipping plane.
+    half above=sqrt(saturate(ray.y/max(.01,range)));
+    half3 zenith=lerp(half3(.185,.422,.705),half3(.28,.37,.61),_Dusk);
+    zenith=lerp(zenith,half3(.027,.048,.124),_Night);
+    half3 skyAir=lerp(_Horizon,zenith,saturate(above*1.12)*(1-_CityWeather.y));
+    half3 air=skyAir+half3(.277,.154,.062)*scatter*(1-.52*fog);
+    fog*=1-.18*smoothstep(.04,.25,above)*(1-smoothstep(2.15,3.4,d))*(1-weather*.53);
     half aerosol=(1-exp(-max(0.,range-65.)*.00052*(_LiveConditions.x+.45*_LiveConditions.y)))*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
     col=lerp(col,lerp(air,half3(.82,.62,.42)*(1-.78*_Night),_LiveConditions.y),aerosol);
     return lerp(col,air,fog*(_DataLayer>.5?.38:1));

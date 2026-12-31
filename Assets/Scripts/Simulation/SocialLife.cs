@@ -120,7 +120,7 @@ namespace Haven
             }
             if(!contacts.IsCreated||contacts.Length<population){
                 if(contacts.IsCreated){contacts.Dispose();socialIndex.Dispose();}
-                int room=math.ceilpow2(math.max(256,population));
+                int room=PopulationCapacity(population);
                 contacts=new NativeArray<int4>(room,Allocator.Persistent);
                 socialIndex=new SocialIndex(room);
             }

@@ -16,7 +16,7 @@ namespace Haven
         }
         // Walk one edge, never across to a parallel segment or around an intersection.
         // Each Bezier interval belongs to one graph tile. Deleted intervals break the trace.
-        public static void Frontage(Tile[] map,int start,int end,List<Front> points,Vector3? press=null,Vector3? cursor=null){
+        public static void Frontage(Tile[] map,int start,int end,List<Front> points,Vector3? press=null,Vector3? cursor=null,bool exact=false){
             points.Clear();
             if((uint)start>=Count||(uint)end>=Count)return;
             var at=press??GridPoint(start);var target=cursor??GridPoint(end);var drag=target-at;
@@ -50,6 +50,7 @@ namespace Haven
                 var normal=Side(Axes[axis])*side;
                 int step=dir<0?axis+2:axis;
                 int count=Min(60,RoundToInt(Abs(Vector3.Dot(drag,Axes[axis]))/Size)+1);
+                if(exact)count=Clamp(CeilToInt((Vector3.Dot(target-GridPoint(first),Axes[axis])*Sign(dir)+Size*.5f)/Size),1,60);
                 for(int j=0,id=first;j<count;j++){
                     var t=map[id];
                     if(t.mapped||t.land!=Land.Plain||Curved(t))break;
@@ -98,6 +99,19 @@ namespace Haven
                 id=next;
             }
             if(points.Count>nearest+1)points.RemoveRange(nearest+1,points.Count-nearest-1);
+            if(exact&&nearest>0){
+                // Refine the coarse road walk at the actual release point.
+                var lastPoint=points[nearest];
+                var tile=map[lastPoint.road];
+                float u=lastPoint.u;
+                for(int k=0;k<4;k++){
+                    var tangent=curve.Derivative(u);
+                    u=Clamp(u+Vector3.Dot(target-curve.Point(u),tangent)/Max(1,tangent.sqrMagnitude),
+                        tile.curveFrom,tile.curveTo);
+                }
+                var normal=Side(curve.Tangent(u))*side;
+                points[nearest]=new Front(curve.Point(u)+normal*PropertyOffset(tile.corridor),normal,lastPoint.road,u);
+            }
         }
     }
 
@@ -115,6 +129,7 @@ namespace Haven
         bool TryBend(){
             if(!AlignedLot||earth.grades.ContainsKey(hover))return false;
             bool drag=anchor>=0&&anchor!=hover;
+            if(DotStroke)drag=(frontCursor.Value-frontPress.Value).sqrMagnitude>=64;
             if(drag&&(!frontPress.HasValue||!StreetSizing))return false;
             int first=drag?anchor:hover;
             if(tiles[first].kind>=Kind.Homes&&!tiles[first].parcel.Active)return false;
@@ -122,14 +137,15 @@ namespace Haven
             Curves.Frontage(tiles,first,first,frontage,press,press);
             if(frontage.Count==0)return false;
             if(!Curves.Curved(tiles[frontage[0].road])){
-                if(!StreetSizing||tiles[first].kind==Kind.Road)return false;
+                if(!StreetSizing||tiles[first].kind==Kind.Road&&!DotStroke)return false;
                 if(tiles[first].parcel.Active&&(!press.HasValue||ParcelBook.For(tiles).sites.TryGetValue(first,out var own)&&(!own.free||own.Contains(press.Value))))return false;
                 if(drag&&Abs(Vector3.Dot((frontCursor??press.Value)-press.Value,Vector3.Cross(Vector3.up,frontage[0].outward)))<
                     (tool==(int)Kind.Homes?8:12))return false;
                 StraightFront(Choice(),true);return true;
             }
-            if(drag||tiles[first].kind>=Kind.Homes)return false;
-            var point=frontCursor??Pos(hover%N,hover/N);
+            if(drag&&!DotStroke||tiles[first].kind>=Kind.Homes)return false;
+            if(drag)Curves.Frontage(tiles,first,hover,frontage,press,frontCursor,true);
+            var point=drag?press.Value:frontCursor??Pos(hover%N,hover/N);
             if((frontage[0].edge-point).sqrMagnitude>24*24)return false;
             singleBend=true;studyingFront=false;frontageStop=null;
             frontParcels.Clear();frontArea=frontBays=0;
@@ -154,7 +170,7 @@ namespace Haven
             var point=Ground(mouse);
             // Quantize hover at a metre to avoid rebuilding the city overlay
             // for sub-pixel camera drift. Freeze the press throughout the drag.
-            var mark=new Vector3(Round(point.x),0,Round(point.z));
+            var mark=SurveyPointer(UIPosition(mouse),point,anchor<0||Input.GetMouseButtonDown(0));
             bool moved=!frontCursor.HasValue||frontCursor.Value!=mark;
             frontCursor=mark;
             if(anchor<0||Input.GetMouseButtonDown(0))frontPress=mark;
@@ -169,7 +185,7 @@ namespace Haven
         }
         void PreviewFront(Tile plan){
             frontLots.Clear();frontageStop=null;frontParcels.Clear();frontArea=frontBays=0;
-            Curves.Frontage(tiles,anchor>=0?anchor:hover,hover,frontage,anchor>=0?frontPress:frontCursor,frontCursor);
+            Curves.Frontage(tiles,anchor>=0?anchor:hover,hover,frontage,anchor>=0?frontPress:frontCursor,frontCursor,DotStroke);
             plan=FrontPlan();
             studyingFront=FollowRoad&&StudyKey;
             if(studyingFront){

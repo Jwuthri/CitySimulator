@@ -53,20 +53,26 @@ namespace Haven
                 }
                 if(day%Quarter!=0)continue;
                 var s=sim.Stats;var m=sim.Market;
-                int firms=0,burnt=0;long units=0;
+                int firms=0,burnt=0;long units=0,vacant=0,excess=0;
                 for(int lot=0;lot<n*n;lot++){
                     var t=sim.Tiles[lot];
                     if(t.level==0||t.build>0)continue;
                     if(Catalog.Business(t.kind))firms++;
                     if(t.kind!=Kind.Homes)continue;
-                    units+=sim.Property(lot).Units;
+                    // A family can retain a unit after capacity falls. Surplus
+                    // households on one lot cannot occupy vacancies on another.
+                    var q=sim.Property(lot);
+                    units+=q.Units;
+                    int available=q.Units-q.Households-q.ExtraUnits;
+                    vacant+=Math.Max(0,available);
+                    excess+=Math.Max(0,-available);
                     if(t.condition.damage>0)burnt++;
                 }
                 double Share(long part,long whole)=>100.0*part/Math.Max(1,whole);
                 double jobless=Share(s.seekingToday,s.Employed+s.seekingToday),posts=Share(s.Jobs-s.Employed,s.Jobs),
-                    homes=Share(units-m.Households+m.Homeless,units),failed=Share(failures,firms),homeless=Share(m.Homeless,m.Households);
+                    homes=Share(vacant,units),failed=Share(failures,firms),homeless=Share(m.Homeless,m.Households);
                 long capital=Enumerable.Range(0,HousingBook.Banks).Min(b=>sim.Book.Capital(b));
-                string now=FormattableString.Invariant($"{town}, day {day}: {s.Population} people, {jobless:F1}% jobless, {posts:F1}% of posts and {homes:F1}% of homes empty, {homeless:F1}% homeless, {failures} of {firms} firms failed, rent {m.AverageRent}, weakest bank {capital}, {burnt} burnt homes");
+                string now=FormattableString.Invariant($"{town}, day {day}: {s.Population} people, {jobless:F1}% jobless, {posts:F1}% of posts and {homes:F1}% of homes empty, {excess} units over capacity, {homeless:F1}% homeless, {failures} of {firms} firms failed, rent {m.AverageRent}, weakest bank {capital}, {burnt} burnt homes");
                 if(report&&day%360==0)Debug.Log("Stability "+now);
                 failures=0;peak=Math.Max(peak,s.Population);
                 Check(capital>0,"A bank has lost its capital. "+now);

@@ -11,6 +11,7 @@ Shader "Haven/Tire mist" {
    #include "UnityCG.cginc"
    struct app {float4 vertex:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID};
    struct vary {float4 pos:SV_POSITION;float3 mist:TEXCOORD0;};
+   float _StreetSeconds;
    half _DataLayer,_TransitPlan,_HousingView,_Night;
    vary vert(app v){
        UNITY_SETUP_INSTANCE_ID(v);
@@ -26,6 +27,9 @@ Shader "Haven/Tire mist" {
        half a=saturate(1-i.mist.x*i.mist.x);
        half t=i.mist.y;
        a*=a*i.mist.z*saturate(t*9)*(1-t)*(1-saturate(_DataLayer+_TransitPlan+_HousingView));
+       float2 parcel=floor(float2(i.mist.x*21,t*32-_StreetSeconds*21));
+       half dew=frac(52.982*frac(dot(parcel,float2(.06711,.005837))));
+       a*=.53+.56*dew+step(.92,dew)*.88;
        return half4(half3(.72,.81,.84)*(1-.74*_Night),a*.46);
    }
    ENDCG

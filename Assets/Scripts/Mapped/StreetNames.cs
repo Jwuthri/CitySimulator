@@ -129,7 +129,7 @@ namespace Haven
             signCount=0;
             if(!RealRegion.Active||!showStreetNames||tool!=0||layer!=Layer.Natural||
                (panel!=Panel.None&&panel!=Panel.Inspect)||typing||dockMenu>=0||demandPinned||
-               profile==ProfilePage.Architecture||distance>1150||tilt<24)return;
+               profile==ProfilePage.Architecture||profile==ProfilePage.Studio||distance>1150||tilt<24)return;
             var map=RealRegion.Current;
             float right=panel==Panel.Inspect?W-390:W-24;
             float bottom=H-(CityBarVisible?84:145);

@@ -56,7 +56,12 @@ namespace Haven
                 Trim(o,0,0,pitch-.33f,.20f,w,.64f,.47f,canvas);
                 if(Fine&&w>3.1f){
                     string title=TradeName(t);
-                    StoreSign(x,pitch-.33f,z-.443f,title,Min(.098f,w/(title.Length*4+2)));
+                    ShopTitle(V(x,pitch-.33f,z-.457f),title,w-.38f,.403f,Light,true);
+                    Trim(o,0,0,pitch-.064f,.277f,w,.058f,.463f,Shade(canvas,.74f));
+                    Trim(o,0,0,pitch-.603f,.264f,w,.036f,.442f,C(0xcaaf79));
+                    float side=(width-door)*.5f-.24f;
+                    if(side>.774f&&t.condition.closed==0)for(int j=-1;j<=1;j+=2)
+                        DisplayStock(x+j*(width+door)*.25f,z-.307f,.46f,side-.043f,title,j);
                 }
                 if(Pick(268,3)==0){
                     Trim(o,0,0,pitch-.75f,.53f,w,.14f,.99f,Ink);

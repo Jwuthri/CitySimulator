@@ -59,7 +59,8 @@ namespace Haven
             var model=peopleLibrary.Citizen(style,id);
             var mesh=near?model.near:model.far;
             if(filter.sharedMesh!=mesh)filter.sharedMesh=mesh;
-            if(render.sharedMaterial!=model.material)render.sharedMaterial=model.material;
+            var skin=model.ForDetail(near);
+            if(render.sharedMaterial!=skin)render.sharedMaterial=skin;
             indoorPose.SetFloat("_Studio",1);
             indoorPose.SetVector("_Stride",StreetModels.Dress(motion,id));
             render.SetPropertyBlock(indoorPose);
@@ -251,6 +252,7 @@ namespace Haven
             foreach(var mesh in bets)if(mesh!=null)Object.Destroy(mesh);
             DisposeFurniture();
             DisposeStorey();
+            foreach(var mesh in adjacent)if(mesh)Object.Destroy(mesh);
             Object.Destroy(root);Object.Destroy(finish);
             Object.Destroy(shell);Object.Destroy(tunnel);
             foreach(var mesh in heads)if(mesh!=null)Object.Destroy(mesh);

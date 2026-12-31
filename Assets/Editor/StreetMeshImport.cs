@@ -4,7 +4,7 @@ using UnityEditor.AssetImporters;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
-[ScriptedImporter(21,"citymesh")]
+[ScriptedImporter(29,"citymesh")]
 public sealed class StreetMeshImport : ScriptedImporter
 {
     public override void OnImportAsset(AssetImportContext context){
@@ -67,7 +67,9 @@ public sealed class StreetMeshImport : ScriptedImporter
                 rig.Bind(mesh);
                 bounds.Expand(new Vector3(.14f,.1f,.85f));
                 mesh.bounds=bounds;
-                if(lod==0)ResidentWardrobe.Bind(mesh,model<16?model-8:(model-37)%8,model>=37);
+                if(lod==0)ResidentPortrait.Build(mesh,model,rig.faceFit);
+                if(lod==0)ResidentWardrobe.Bind(mesh,model<16?model-8:(model-37)%8,model>=37,rig.faceFit,model>=77);
+                if(lod==0)ResidentPortrait.Expressions(mesh,model,rig.faceFit);
             }
             context.AddObjectToAsset(name,mesh);
             if(lod==0)context.SetMainObject(mesh);
@@ -78,11 +80,20 @@ public sealed class StreetMeshImport : ScriptedImporter
 class StreetTextureImport : AssetPostprocessor
 {
     void OnPreprocessTexture(){
+        if(assetPath=="Assets/Resources/PortraitDetail.png"){
+            var atlas=(TextureImporter)assetImporter;
+            atlas.npotScale=TextureImporterNPOTScale.None;
+            atlas.sRGBTexture=true;atlas.mipmapEnabled=true;
+            atlas.textureCompression=TextureImporterCompression.Uncompressed;
+            atlas.wrapMode=TextureWrapMode.Clamp;
+            return;
+        }
         if(!assetPath.StartsWith("Assets/Resources/StreetModels/"))return;
         var t=(TextureImporter)assetImporter;
-        t.sRGBTexture=assetPath.EndsWith("Color.jpg");
+        bool head=assetPath.EndsWith("Head.png");
+        t.sRGBTexture=head||assetPath.EndsWith("Color.jpg");
         t.mipmapEnabled=true;t.maxTextureSize=2048;t.anisoLevel=4;
         t.wrapMode=TextureWrapMode.Clamp;
-        t.textureCompression=TextureImporterCompression.CompressedHQ;
+        t.textureCompression=head?TextureImporterCompression.Uncompressed:TextureImporterCompression.CompressedHQ;
     }
 }

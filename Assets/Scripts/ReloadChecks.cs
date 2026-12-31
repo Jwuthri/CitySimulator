@@ -11,7 +11,49 @@ namespace Haven
     // A loaded city must live exactly the days of the one that kept running.
     public sealed partial class Mayor
     {
+        static void CheckSaveTables(){
+            // Fill every public field, including future additions. A field
+            // missing from the compact mapping must fail the legacy comparison.
+            int sequence=0;
+            object Sample(Type type){
+                if(type.IsEnum)return Enum.ToObject(type,1);
+                if(type==typeof(bool))return true;
+                if(type==typeof(long))return long.MinValue+(++sequence);
+                if(type==typeof(uint))return uint.MaxValue-(uint)(++sequence);
+                if(type.IsPrimitive)return Convert.ChangeType(++sequence,type);
+                object item=Activator.CreateInstance(type);
+                foreach(var field in type.GetFields(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Instance))
+                    if(!field.IsNotSerialized)field.SetValue(item,Sample(field.FieldType));
+                return item;
+            }
+            var state=new CityState{Citizens=new CitizenRecord[SaveBatch+1],Accounts=new HouseholdRecord[2],
+                Bonds=new[]{new SocialBond{A=1,B=2,Partner=true}},Families=new[]{new FamilyMember{Id=2,Parent=3}}};
+            state.Citizens[SaveBatch-1].Id=12;state.Citizens[SaveBatch].Trips=long.MaxValue;
+            state.Citizens[0]=(CitizenRecord)Sample(typeof(CitizenRecord));
+            state.Accounts[0]=(HouseholdRecord)Sample(typeof(HouseholdRecord));
+            state.Families[0]=(FamilyMember)Sample(typeof(FamilyMember));
+            state.Bonds[0]=(SocialBond)Sample(typeof(SocialBond));
+            state.Accounts[1].Arrears=321;
+            var file=new Snapshot{state=state,city="New\nCity \"Citizens\":[]"};
+            var writer=new StringWriter();
+            WriteSnapshot(writer,file,true);
+            string json=writer.ToString();
+            string expected=JsonUtility.ToJson(file);
+            if(JsonUtility.ToJson(ReadSnapshot(new StringReader(json)))!=expected||
+                JsonUtility.ToJson(JsonUtility.FromJson<Snapshot>(json))!=expected)
+                throw new InvalidDataException("Batched save differs from legacy JSON");
+            using var packed=new MemoryStream();
+            LargeCitySave.Write(packed,file);
+            packed.Position=0;
+            if(JsonUtility.ToJson(LargeCitySave.Read(packed))!=expected||JsonUtility.ToJson(file)!=expected)
+                throw new InvalidDataException("Compact save changed a record");
+            packed.SetLength(packed.Length-1);packed.Position=0;
+            try{LargeCitySave.Read(packed);throw new InvalidOperationException("Truncated city accepted");}
+            catch(InvalidDataException){}
+            Debug.Log("Save table checks passed");
+        }
         public static void VerifyReload(){
+            CheckSaveTables();
             var region=RealRegion.Current;var generated=Bay.Generated;bool delta=Bay.Delta;int world=Bay.World;
             try{
                 Bay.Generated=null;Bay.Delta=false;Bay.World=0;RealRegion.Current=null;
@@ -27,7 +69,8 @@ namespace Haven
         static void Reload(string name,Tile[] map,BusLine[] lines,int days,int replay){
             void Check(bool valid,string text){if(!valid)throw new InvalidOperationException("Reload check failed in "+name+". "+text);}
             using var city=new CitySim(map,N);
-            var buses=new BusNetwork(city,null,false,lines);var metro=new MetroNetwork(city,null,!RealRegion.Active);
+            using var buses=new BusNetwork(city,null,false,lines);
+            using var metro=new MetroNetwork(city,null,!RealRegion.Active);
             // A failed job is only logged, so listen for it.
             string failure=null;
             Application.LogCallback listen=(text,_,type)=>{if(type==LogType.Exception||type==LogType.Error)failure??=text;};
@@ -37,6 +80,9 @@ namespace Haven
             for(int d=0;d<days;d++)city.Step();
             var file=Reopen(city,buses,metro);
             using var loaded=Resume(file);
+            using var loadedBus=new BusNetwork(loaded,null,false,file.lines);
+            using var loadedMetro=new MetroNetwork(loaded,null,false,file.subway);
+            loaded.Refresh();
             string Digest(CitySim c)=>c.Homes.Digest();
             void Same(string when){string a=Digest(city),b=Digest(loaded);Check(a==b,when+" differs after a reload\n"+a+"\n"+b);}
             void Prices(){for(int i=0;i<Count;i++){
@@ -61,7 +107,11 @@ namespace Haven
             Debug.Log($"Reload checks passed for {name}. {city.Stats.Population:N0} residents replay {replay} days after day {days}.");
             if(RealRegion.Active)return;
             // A real change next door still reaches the appraisal at once.
-            using var edited=Resume(Reopen(city,buses,metro));
+            var editFile=Reopen(city,buses,metro);
+            using var edited=Resume(editFile);
+            using var editedBus=new BusNetwork(edited,null,false,editFile.lines);
+            using var editedMetro=new MetroNetwork(edited,null,false,editFile.subway);
+            edited.Refresh();
             int homes=0;
             for(int i=0;i<Count;i++)if(edited.Tiles[i].kind==Kind.Park&&edited.Tiles[i].lotParent==0)edited.Tiles[i]=default;
             edited.Refresh();
@@ -71,10 +121,7 @@ namespace Haven
         }
         static CitySim Resume(Snapshot file){
             if(file.source!=null)RealRegion.Current=file.source;
-            var sim=new CitySim(file.tiles,N,file.state);
-            new BusNetwork(sim,null,false,file.lines);new MetroNetwork(sim,null,false,file.subway);
-            sim.Refresh();
-            return sim;
+            return new CitySim(file.tiles,N,file.state);
         }
         // Through a real save file, with the parts of the map that the game stores.
         static Snapshot Reopen(CitySim sim,BusNetwork buses,MetroNetwork metro){

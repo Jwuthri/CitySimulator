@@ -27,6 +27,7 @@ namespace Haven
         internal int BrushCount{get;private set;}
         void LocalConditions(Vector3 target){
             streetQuality=Budget(streetQuality,frameCost,ref detailRecovery);
+            if(streetLibrary!=null)streetLibrary.streetBudget=streetQuality;
             float seconds=hour*3600;
             Shader.SetGlobalVector(streetAir,new Vector4(seconds,streetQuality,Rain,Snow));
             bool near=Cutaway<0&&eye.y<165&&sim.Tiles.Length==Count;

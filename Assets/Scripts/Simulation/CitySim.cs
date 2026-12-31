@@ -324,7 +324,7 @@ namespace Haven
         }
 
         internal bool PollDay(){
-            if(!dayQueued)return true;
+            if(!dayQueued||lodgingPass!=null)return true;
             if(moves!=null){
                 if(!moves.IsCompleted)return false;
                 FinishMoves();
@@ -344,7 +344,9 @@ namespace Haven
             // meshes until publication, so spread the copy over frames.
             long until=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency/250;
             while(publishedTiles<map.Length){
-                int batch=math.min(8192,map.Length-publishedTiles);
+                // Check the deadline every few hundred KiB even on a
+                // cold map. A single 8192-lot copy could fault for a frame.
+                int batch=math.min(1024,map.Length-publishedTiles);
                 NativeArray<Tile>.Copy(map,publishedTiles,Tiles,publishedTiles,batch);
                 publishedTiles+=batch;
                 if(publishedTiles<map.Length&&System.Diagnostics.Stopwatch.GetTimestamp()>=until)return false;
@@ -365,17 +367,30 @@ namespace Haven
             JobHandle.ScheduleBatchedJobs();
         }
 
-        internal void FinishDay()
+        System.Collections.Generic.IEnumerator<int> lodgingPass;
+        internal bool FinishDay(bool slice=false)
         {
-            if(!dayQueued) return;
+            if(!dayQueued)return true;
             if(moves!=null)FinishMoves();
-            if(accounts!=null){
-                accounts.GetAwaiter().GetResult();accounts=null;
-                MidnightProbe.Mark("accountsWait");
-                PublishHomes();
-                dayQueued=false;
-                Book.PublishDaily(queuedDay.Day,queuedDay.Advanced);
-                EndPublication(queuedDay.Day,queuedDay.Advanced);
+            if(lodgingPass!=null||accounts!=null){
+                if(lodgingPass==null){
+                    accounts.GetAwaiter().GetResult();accounts=null;
+                    MidnightProbe.Mark("accountsWait");
+                    PublishHomes();
+                    dayQueued=false;
+                    Book.PublishDaily(queuedDay.Day,queuedDay.Advanced);
+                    SettlePublication(queuedDay.Day,queuedDay.Advanced);
+                    if(State.evacuees?.Length>0){
+                        lodgingPass=LodgingPass(queuedDay.Advanced);
+                        dayQueued=true;
+                    }
+                }
+                if(lodgingPass!=null){
+                    while(lodgingPass.MoveNext())if(slice)return false;
+                    lodgingPass.Dispose();lodgingPass=null;
+                    dayQueued=false;
+                }
+                ClosePublication(queuedDay.Day,queuedDay.Advanced);
             }else{
                 if(parcelPhase)StartRoutines();
                 // Input or shutdown during the copy must not settle twice.
@@ -387,6 +402,7 @@ namespace Haven
             prepareStreet=null;queuedPassengers=null;
             if(venueHandle.IsAllocated)PublishVenues();
             else ScheduleEvents(queuedDay.Advanced);
+            return true;
         }
 
         void Evaluate(bool advance, bool background=false,bool? settled=null)
@@ -518,7 +534,9 @@ namespace Haven
 
             BeginPublication(day,advance);
             Book.Daily(day,advance);MidnightProbe.Mark("book");
-            EndPublication(day,advance);
+            SettlePublication(day,advance);
+            CheckLodging(advance);
+            ClosePublication(day,advance);
         }
 
         void BeginPublication(int day,bool advance){
@@ -542,11 +560,12 @@ namespace Haven
             MidnightProbe.Mark("copy");
         }
 
-        void EndPublication(int day,bool advance){
+        void SettlePublication(int day,bool advance){
             operating.AverageCommute=operating.CommuteMinutes/Math.Max(1,operating.Students+operating.Employed);
             operating.Scores=CityScores.Measure(operating,Market);
             // Apply a modest productivity adjustment to annual output only, once per snapshot.
             operating.Gdp=operating.Gdp*(450+operating.Scores.Productivity)/500;
+            PublishCare(day,advance);
             State.RecordReview(advance,counts[10]!=0);
             counts[10]=0;
             if(!advance)PublishFirms(day);
@@ -555,7 +574,9 @@ namespace Haven
                 State.Day = day;
                 PublishFirms(day);NotePatrons(day);
                 CloseServices(day);
+                int priorEvents=State.compact.disasters;
                 State.compact.Close(State,operating);
+                if(State.compact.disasters>priorEvents)OpenClimateShelters();
                 CivicDay();
                 SettleBlocks(day);
                 SettleTreasury(day,operating);
@@ -577,7 +598,9 @@ namespace Haven
             }
             operating.PopulationChange = State.PopulationChange;
             MidnightProbe.Mark("services");
-            CheckLodging(advance);
+        }
+
+        void ClosePublication(int day,bool advance){
             MidnightProbe.Mark("lodging");
             if(!advance&&State.civic.fireDay>0)CountLosses(ref State.civic);
             PublishCleaning(day,advance);MidnightProbe.Mark("close");

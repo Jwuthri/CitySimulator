@@ -33,6 +33,9 @@ namespace Haven
             var lot = new Lot(g, seed, level, tile.design, tile.income, tile.brand);
             if(tile.build>0){lot.Site(tile);return;}
             if(Catalog.Mixed(tile)){lot.MixedUse(tile);return;}
+            if(tile.kind==Kind.Water&&tile.design==3&&StreetKit&&!tile.mapped&&!tile.retainShell&&!tile.district.historic){
+                lot.TreatmentWorks(tile);return;
+            }
             if((tile.kind==Kind.Power||tile.kind==Kind.Water)&&lot.UtilityModules(tile))return;
             if(tile.kind==Kind.Park&&tile.design>=9){lot.PublicSquare();return;}
             if((tile.kind==Kind.Power||tile.kind==Kind.Water)&&tile.design>=4){
@@ -303,6 +306,8 @@ namespace Haven
             var o = V(x,y,z);
             float half = (ridgeAlongX ? d : w) * .5f;
             float run = (ridgeAlongX ? w : d) * .5f;
+            if(g.assemblingFacade)g.RecordRoof(o+Local(face,-half,0,run),o+Local(face,half,0,run),
+                o+Local(face,half,0,-run),o+Local(face,-half,0,-run),o+Local(face,0,rise,run),o+Local(face,0,rise,-run));
             for (int end=0; end<2; end++)
             {
                 int f = face + 2*end;

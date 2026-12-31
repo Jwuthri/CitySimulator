@@ -10,6 +10,11 @@ namespace Haven
         int payDraft,shiftDraft,candidatePage,candidateId,candidateRevision=-1;
         readonly List<Citizen> applicants=new List<Citizen>();
 
+        bool HireCandidate(Citizen person){
+            if(!sim.Recruit(selected,person.Id,person.Work))return false;
+            choosing=hiring=false;employeeId=person.Id;workTab=staffFilter=0;
+            StaffChanged();return true;
+        }
         void StaffChanged(){
             view.Changed();
             RefreshMap();
@@ -96,13 +101,19 @@ namespace Haven
                 Pair(238,"Open positions",sim.LocalVacancies(selected,report).ToString());
                 Fill(R(x,y+286,306,1),Line);
                 Txt(R(x,y+311,306,25),transfers?"This leaves their current position.":"This fills one open position.",14,transfers?Gold:Mint);
-                Txt(R(x,y+340,306,25),"Adjust pay and hours after hiring.",13,Muted);
+                if(report.Kind==Kind.School){
+                    int seats=Catalog.PupilsPerTeacher;
+                    int gain=Min(report.TurnedAway,seats);
+                    bool teacher=transfers&&tiles[person.Work].kind==Kind.School;
+                    int risk=teacher?Max(0,sim.Report(person.Work).Enrollment-Max(0,tiles[person.Work].jobs-1)*seats):0;
+                    Txt(R(x,y+339,306,25),$"Here   ·   +{seats} seats, up to {gain} waiting pupils",13,Mint);
+                    if(teacher)Txt(R(x,y+367,306,25),$"Former school   ·   {risk} pupils at risk",14,risk>0?Gold:White,true);
+                    else if(transfers)Txt(R(x,y+367,306,25),person.Employer+"   ·   loses one worker",14,Gold);
+                    Txt(R(x,y+394,306,23),"Estimates before reassignment or rehiring",12,Muted);
+                }else Txt(R(x,y+340,306,25),"Adjust pay and hours after hiring.",13,Muted);
                 if(Button(R(x,y+444,146,38),"‹  Candidates"))candidateId=0;
                 if(PrimaryButton(R(x+154,y+444,152,38),transfers?"Transfer":"Hire")){
-                    if(sim.Recruit(selected,person.Id,person.Work)){
-                        choosing=hiring=false;employeeId=person.Id;workTab=staffFilter=0;
-                        StaffChanged();
-                    }
+                    HireCandidate(person);
                     candidateId=0;candidateRevision=-1;
                 }
                 return;

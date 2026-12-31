@@ -91,6 +91,15 @@ namespace Haven
                     Vector3 Corner(int k)=>center+new Vector3(k==1||k==2?7:-7,0,k%4>1?7:-7);
                     for(int j=0;j<4;j++)Draw(Corner(j),Corner((j+1)%4),pad.reason==null?Mint:Gold);
                 }
+            }else if(streetTask==1&&tiles[selected].spanRoot>0){
+                int root=tiles[selected].spanRoot-1;
+                if((uint)root>=Count)return;
+                bool valid=RampPlan(root,tiles[root].raised,rampLots)==null;
+                foreach(int id in rampLots){
+                    var center=Pos(id%N,id/N)+Vector3.up*.4f;
+                    Vector3 Corner(int k)=>center+new Vector3(k==1||k==2?7:-7,0,k>1?7:-7);
+                    for(int j=0;j<4;j++)Draw(Corner(j),Corner((j+1)%4),valid?Mint:Gold);
+                }
             }else if(streetTask==1&&tiles[selected].spanRoot==0&&spanDraft.Fits(selected)){
                 var p=spanDraft;
                 string issue=SpanIssue(selected,p,out int conflict);
@@ -160,6 +169,14 @@ namespace Haven
             int cost=remove||link?0:tiles[selected].loadingMate>0?35:CurbWindow.Price;
             if(cost>wallet.Money){Notify("Insufficient funds");return;}
             var edit=new Edit{street=true,price=cost};
+            if(!link){
+                edit.priorSample=wallet.receivingSample;
+                if(!remove){
+                    LoadingImpact(mate,side);
+                    if(sampledLoad.minutes>0)wallet.receivingSample=sampledLoad;
+                }else if(wallet.receivingSample.bay==selected||wallet.receivingSample.bay==mate)
+                    wallet.receivingSample=default;
+            }
             if(shop>=0){
                 edit.ids.Add(shop);edit.before.Add(tiles[shop]);
                 tiles[shop].serviceCurb=selected+1;
@@ -172,6 +189,47 @@ namespace Haven
             }
             wallet.Money-=cost;Record(edit);ApplyEdit(edit);streetTask=-1;
             Notify(remove?"Parking restored":"Loading hours applied");
+        }
+        (CitySim world,int revision,int road,int mate,int side,int start,int end,int tick) impactKey;
+        string parkingImpact,truckImpact,nextImpact;
+        bool parkingLoss;
+        FreightSample sampledLoad;
+        void LoadingImpact(int mate,int dir){
+            var key=(sim,sim.Revision,selected,mate,dir,curbStart,curbEnd,FloorToInt(localTime*60));
+            if(key==impactKey)return;
+            impactKey=key;sampledLoad=default;
+            int from=curbStart*60,to=curbEnd*60;
+            var p=traffic.Parking.PreviewLoading(selected,mate,from,to);
+            parkingLoss=p.lost>0;
+            parkingImpact=p.moved==0?"No current stays displaced":$"{p.moved} displaced   ·   {p.lost} unplaced"+
+                (p.moved>p.lost?$"   ·   Walk {p.prior:0.#} → {p.next:0.#} min":"");
+            int free=0,count=0;
+            truckImpact="No matching loads on today’s manifest";
+            nextImpact="4 min per truck   ·   Early trucks wait at source";
+            // Replay in the manifest's allocation order, with a private
+            // two-space calendar. Never rewrite today's completed sales.
+            for(int i=0;i<sim.DeliveryCount&&count<2;i++){
+                var d=sim.DeliveryAt(i);
+                int at=sim.ReceivingPoint(d.Shop,out _);
+                if(at!=selected&&at!=mate||!CurbWindow.Serves(at,dir,d.Shop,N))continue;
+                int source=AccessStreet(d.Factory);
+                var path=source<0?null:DailyRoads(source,at);
+                bool blocked=path==null||path.Count==0;
+                float seconds=0;
+                if(path!=null)foreach(int cell in path){
+                    if(tiles[cell].submergedRoad||traffic.Conditions.Avoid(cell)){blocked=true;break;}
+                    seconds+=5+sim.QueueSeconds(cell,d.Departure+seconds/60);
+                }
+                int travel=Clamp(CeilToInt(seconds/60),1,180);
+                if(!blocked&&count==0)sampledLoad=new FreightSample{factory=d.Factory,shop=d.Shop,bay=at,
+                    mate=at==selected?mate:selected,minutes=travel,day=wallet.Day+(localTime*60>=d.Departure-d.Wait?1:0)};
+                int eta=d.Departure-d.Wait+travel;
+                int shelf=FreightLedger.Appointment(eta,free,from,to,out bool booked);
+                string result=blocked?"Route blocked   ·   Check alternate access":
+                    $"{ClockText(eta)} ETA   ·   "+(booked?$"Shelf {ClockText(shelf)}   ·   {shelf-4-eta} min hold":$"Ordinary access {ClockText(shelf)}");
+                if(count++==0)truckImpact=(sampledLoad.day>wallet.Day?"Next day   ":"Est.   ")+result;else nextImpact="Next   "+result;
+                if(booked&&!blocked)free=shelf;
+            }
         }
         void CurbSheet(float x,float y){
             var problem=CurbQuote(selected,out int mate,out int dir);
@@ -190,19 +248,19 @@ namespace Haven
                     }
                     Txt(R(left+52,y+109,102,33),(i==0?curbStart:curbEnd).ToString("00")+":00",18,White,true,1);
                 }
-                int moved=traffic.Parking.Displaced(selected,mate,curbStart*60,curbEnd*60,out float walk);
+                LoadingImpact(mate,dir);
                 int shops=0;
                 for(int i=0;i<sim.BuildingCount;i++){
                     int lot=sim.BuildingId(i);if(tiles[lot].kind!=Kind.Shops)continue;
                     int at=sim.Frontage(lot);
                     if((at==selected||at==mate)&&CurbWindow.Serves(at,dir,lot,N))shops++;
                 }
-                Txt(R(x,y+161,434,29),$"2 parking spaces    ·    {shops} receiving shops",15,White,true);
-                Txt(R(x,y+192,434,29),$"{moved} displaced stays   ·   {walk:0.0} min of existing walks",14,Pearl);
+                Txt(R(x,y+161,434,29),$"2 spaces    ·    {shops} "+(shops==1?"shop":"shops")+"    ·    4 min per load",15,White,true);
+                Txt(R(x,y+192,434,29),parkingImpact,14,parkingLoss?Gold:Pearl);
                 bool cycle=LaneLayout.BikeFor(tiles[selected],dir)||LaneLayout.BikeFor(tiles[mate],dir);
                 Txt(R(x,y+222,434,29),cycle?"Bike crossing   ·   Keep the cycle lane clear":"No cycle crossing on the loading side",14,cycle?Gold:Pearl);
-                Txt(R(x,y+253,434,29),"One truck at a time   ·   4 min per load",14,Pearl);
-                Txt(R(x,y+282,434,29),"Early trucks wait at source. Other hours use normal access.",13,Muted);
+                Txt(R(x,y+253,434,29),truckImpact,14,Pearl);
+                Txt(R(x,y+282,434,29),nextImpact,14,Pearl);
                 if(PrimaryButton(R(x,y+327,254,36),installed?"Change hours    $35":"Reserve curb    $"+CurbWindow.Price))ApplyCurb(false);
             }
             if(installed&&Button(R(x+265,y+327,169,36),"Restore parking"))ApplyCurb(true);

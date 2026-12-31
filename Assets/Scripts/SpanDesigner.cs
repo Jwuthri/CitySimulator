@@ -50,8 +50,57 @@ namespace Haven
             }
             int a=root-p.radius*p.Step,b=root+p.radius*p.Step;
             if(sim.VehicleGroup(a)==0||sim.VehicleGroup(a)!=sim.VehicleGroup(b)||sim.StreetGrid(a)!=sim.StreetGrid(b))
-                return "Prototype needs a connected surface detour";
+                return "Connect the two ends with a surface detour";
             return null;
+        }
+        // Build the four approaches as normal roads in one undoable edit.
+        // Leave a straight portal on each side of the grade separation.
+        int rampSpacing=3,rampSide;
+        string RampPlan(int root,RaisedSpan p,List<int> plan){
+            plan.Clear();
+            if(!p.Fits(root)||!tiles[root].raised.Active)return "Build the crossing first";
+            int sideStep=p.axis==0?1:N,run=p.radius+1;
+            for(int side=-1;side<=1;side+=2){
+                if(rampSide!=0&&rampSide!=side)continue;
+                int width=side*rampSpacing;
+                for(int end=-1;end<=1;end+=2){
+                    for(int j=0;j<=run+rampSpacing;j++){
+                        int along=Min(run,j),across=j<=run?width:width-side*(j-run);
+                        int id=root+end*along*p.Step+across*sideStep;
+                        if((uint)id>=Count||Journey.Blocks(root,id,N)!=along+Abs(across))return "Approach outside city";
+                        ref var t=ref tiles[id];
+                        bool join=j==0||j==run+rampSpacing;
+                        if(t.mapped||t.spanRoot!=0||t.land!=Land.Plain||t.submergedRoad||Bay.Protected(id)||
+                            t.district.historic||t.retainShell||t.publicPath||t.walkEdges!=0||t.furniture!=0||
+                            t.loadingMate!=0||t.metroMask!=0||t.metroStop||t.busMask!=0||rail.BlocksCurb(id)||
+                            metro.Overhead(id)||rail.Overhead(id)||earth.pools.ContainsKey(id)||earth.grades.ContainsKey(id)||
+                            Abs(earth.Bed(id))>.05f||Curves.Reserved(tiles,id)||ParcelBook.For(tiles).Occupied(id)||
+                            RealRegion.Active&&RealRegion.Current.owners[id]>=0)return "Protected approach at "+Location(id);
+                        if(join){
+                            if(t.kind!=Kind.Road||t.design!=0||t.noTurns!=0||t.build>0||t.roundabout||t.slip!=0||Curves.Curved(t))
+                                return "Need a two-way street at "+Location(id);
+                        }else{
+                            if(t.kind!=Kind.Empty||t.lotParent!=0)return "Clear approach at "+Location(id);
+                            plan.Add(id);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+        readonly List<int> rampLots=new();
+        bool BuildRamps(int root,RaisedSpan p){
+            string issue=RampPlan(root,p,rampLots);
+            int cost=rampLots.Count*CitySim.Price(Kind.Road);
+            if(issue!=null||wallet.Money<cost){Notify(issue??"Insufficient funds");return false;}
+            var edit=new Edit{price=cost,street=true};
+            foreach(int id in rampLots){
+                edit.ids.Add(id);edit.before.Add(tiles[id]);
+                tiles[id].kind=Kind.Road;tiles[id].level=1;
+            }
+            wallet.Money-=cost;Record(edit);ApplyEdit(edit);streetTask=-1;
+            Notify("Interchange open   ·   Surface approaches can be edited separately");
+            return true;
         }
         void CommitSpan(int root,RaisedSpan p,bool remove){
             if(remove)p=tiles[root].raised;
@@ -130,8 +179,16 @@ namespace Haven
                 spanDraft.start=(byte)Stepper(2,$"Start   {p.start*.5f:0.0} m",p.start,0,4);
                 spanDraft.end=(byte)Stepper(3,$"End   {p.end*.5f:0.0} m",p.end,0,4);
             }else{
-                Txt(R(x,y+185,435,27),"Surface buses and utilities keep their own alignment.",14,Pearl);
-                Txt(R(x,y+215,435,27),"Portal access requires the at-grade detour to remain open.",13,Pearl);
+                Txt(R(x,y+181,210,30),"Interchange   /   "+rampSpacing+" lots",14,Pearl);
+                if(Button(R(x+202,y+181,34,29),"−"))rampSpacing=Max(2,rampSpacing-1);
+                if(Button(R(x+241,y+181,34,29),"+"))rampSpacing=Min(5,rampSpacing+1);
+                for(int side=-1;side<=1;side++){
+                    string label=side==0?"Both sides":p.axis==0?(side<0?"West":"East"):(side<0?"South":"North");
+                    if(LotTab(R(x+146*(side+1),y+216,141,30),label,rampSide==side))rampSide=side;
+                }
+                string blocked=RampPlan(root,p,rampLots);
+                if(blocked!=null)Txt(R(x,y+284,435,29),blocked,14,Gold);
+                else if(Button(R(x,y+282,435,33),$"Connect {rampLots.Count} road lots   ·   ${rampLots.Count*CitySim.Price(Kind.Road)}"))BuildRamps(root,p);
             }
             Txt(R(x,y+254,438,26),p.tunnel?$"Bore ${p.DeckCost}   ·   Lining ${p.PierCost}   ·   Portals ${p.Walls}":$"Deck ${p.DeckCost}   ·   Piers ${p.PierCost}   ·   Retaining ${p.Walls}",14,Pearl);
             int found=0;

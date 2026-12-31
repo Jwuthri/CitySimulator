@@ -4,7 +4,8 @@ using UnityEngine.Rendering;
 
 namespace Haven
 {
-    // Each model has a single material and two shared meshes. Animation lives
+    // Each model has two shared meshes. Only the close resident material
+    // consumes the optional facial weights. Animation lives
     // in a shared palette. Per-instance data selects one pose or wheel rotation.
     internal sealed class StreetModels : IDisposable
     {
@@ -13,7 +14,8 @@ namespace Haven
         static bool Person(int index)=>index is >=8 and <16 or >=CastStart and <CastEnd;
         internal sealed class Model
         {
-            internal readonly Material material;
+            internal readonly Material material,bodyMaterial;
+            internal Material ForDetail(bool close)=>close||bodyMaterial==null?material:bodyMaterial;
             internal readonly Mesh near,far;
             internal readonly Texture2D skeleton;
             internal Model(int index,CityKits.Kit kit){
@@ -74,6 +76,9 @@ namespace Haven
                     material.SetInt("_Src",(int)BlendMode.SrcAlpha);
                     material.SetInt("_Dst",(int)BlendMode.OneMinusSrcAlpha);
                 }else if(Person(index)){
+                    int style=index<16?index-8:index<77?(index-CastStart)%8:0;
+                    material.SetFloat("_GaitAge",style==6?-1:style==7?1:0);
+                    material.SetFloat("_Cane",index==52?1:0);
                     // Bind-space palm centre and elbow width, normalized by height.
                     material.SetVector("_ArmFit",index switch{
                         39=>new Vector4(.11f,.458f,.049f,.114f),
@@ -83,7 +88,7 @@ namespace Haven
                         51 or 83=>new Vector4(.177f,.46f,.015f,.15f),
                         _=>new Vector4(.14f,.47f,.01f,.14f)
                     });
-                    material.EnableKeyword("HAVEN_RIG");
+                    material.EnableKeyword(near.HasVertexAttribute(VertexAttribute.TexCoord2)?"HAVEN_FACE":"HAVEN_RIG");
                     // Hem, cuff, trouser cuff and outfit number in bind height.
                     material.SetVector("_Garment",index switch{
                         8=>new Vector4(.477f,.48f,.073f,0),
@@ -94,25 +99,55 @@ namespace Haven
                         13=>new Vector4(.529f,.59f,.081f,5),
                         14=>new Vector4(.433f,.464f,.074f,6),
                         15=>new Vector4(.508f,.495f,.073f,7),
-                        41 or 49 or 58 or 82 or 83=>new Vector4(.485f,.701f,.225f,8),
-                        69 or 70 or 71 or 72 or 73 or 74 or 75=>new Vector4(.384f,.474f,.073f,8),
+                        // Coat hems, rolled cuffs and shorts use the actual
+                        // silhouette of each scan. Never dye the bare leg.
+                        39=>new Vector4(.294f,.501f,.092f,8),
+                        41 or 49 or 57 or 58=>new Vector4(.455f,.696f,.085f,8),
+                        42=>new Vector4(.467f,.79f,.081f,8),
+                        47=>new Vector4(.395f,.495f,.088f,8),
+                        51 or 67=>new Vector4(.47f,.698f,.287f,8),
+                        54 or 56=>new Vector4(.511f,.589f,.088f,8),
+                        55=>new Vector4(.268f,.49f,.138f,8),
+                        60=>new Vector4(.459f,.481f,.273f,8),
+                        69=>new Vector4(.42f,.475f,.128f,8),
+                        70 or 71=>new Vector4(.285f,.462f,.146f,8),
+                        72=>new Vector4(.261f,.486f,.105f,8),
+                        73=>new Vector4(.31f,.488f,.094f,8),
+                        74 or 75=>new Vector4(.334f,.478f,.19f,8),
+                        76=>new Vector4(.422f,.475f,.103f,8),
                         >=77=>new Vector4(.45f,.51f,.08f,9),
                         _=>new Vector4(.466f,.484f,.078f,8)
                     });
+                    // x is outerwear length, y is front fastening type,
+                    // z is knit density, w preserves the source glove finish.
+                    material.SetVector("_Tailoring",new Vector4(
+                        index is 39 or 47 or 55 or >=69 and <=75?1:0,
+                        index is 37 or 50 or 53 or 65 or 69 or 73?1:
+                        index is 8 or 41 or 45 or 56 or 67?2:0,
+                        index is 10 or 13 or 14 or 15 or 44 or 63 or 64 or 66 or 76?1:0,
+                        index is 69 or 72 or 74?1:0));
                     skeleton=Resources.LoadAll<Texture2D>(path)[0];
                     if(!skeleton)throw new InvalidOperationException("Missing skeleton "+path);
                     material.SetTexture("_Bones",skeleton);
+                    material.SetTexture("_Portrait",Resources.Load<Texture2D>(path+"Head"));
+                    material.SetVector("_Eyes",ResidentEyes.Fit(index));
+                    Complexion.Bind(material,index);
+                    material.SetVector("_FaceFit",new Vector4(skeleton.GetPixel(63,0).a,skeleton.GetPixel(63,1).a,
+                        skeleton.GetPixel(63,2).a,skeleton.GetPixel(63,3).a));
+                    bodyMaterial=new Material(material){name=path+" Body"};
+                    bodyMaterial.DisableKeyword("HAVEN_FACE");
+                    bodyMaterial.EnableKeyword("HAVEN_RIG");
                 }
             }
             internal void Draw(RenderParams draw,Matrix4x4[] transforms,int count,bool close,MaterialPropertyBlock props=null){
                 if(count==0)return;
                 var mesh=close?near:far;
-                draw.material=material;
+                draw.material=ForDetail(close);
                 draw.matProps=props;
                 if(SystemInfo.supportsInstancing)
                     Graphics.RenderMeshInstanced(draw,mesh,0,transforms,count);
                 else for(int i=0;i<count;i++)
-                    Graphics.DrawMesh(mesh,transforms[i],material,0,draw.camera,0,props);
+                    Graphics.DrawMesh(mesh,transforms[i],draw.material,0,draw.camera,0,props);
             }
         }
 
@@ -136,9 +171,10 @@ namespace Haven
         void BatchVehicles(RenderParams draw,Model model,Matrix4x4[] cars,int count,Vector4[] motion){
             var eye=draw.camera.transform.position;
             int close=0,far=0;
+            float range=reflecting?18:Mathf.Lerp(45,70,streetBudget);
             for(int j=0;j<count;j++){
                 var m=cars[j];
-                if(motion[j].w>=2||(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude<70*70){
+                if(motion[j].w>=2||(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude<range*range){
                     closeState[close]=motion[j];closeBatch[close++]=m;
                 }else{
                     farState[far]=motion[j];farBatch[far++]=m;
@@ -151,7 +187,16 @@ namespace Haven
         readonly Matrix4x4[] closeBatch=new Matrix4x4[1023],farBatch=new Matrix4x4[1023];
 
         readonly Vector4[] closeState=new Vector4[1023],farState=new Vector4[1023];
+        // Property blocks remember the array length from the first upload.
+        // Give each size its own block, so a two-person group does not upload
+        // a full 1,023-pose buffer on every draw and reflection.
+        static readonly int actorMotion=Shader.PropertyToID("_ActorMotion");
         readonly MaterialPropertyBlock motionBlock=new MaterialPropertyBlock();
+        readonly MaterialPropertyBlock[] motionPools={new(),new(),new(),new()};
+        readonly Vector4[][] upload={new Vector4[8],new Vector4[32],new Vector4[128]};
+        internal float streetBudget=1;
+        internal bool reflecting;
+        internal int SubmittedVectors,SubmittedActors;
         // Both CPU batches and GPU culling compare squared camera distances.
         internal static float DistanceFactor=>Bay.World>0 ? .40f : 1f;
         // 12 bits, exactly representable even on seated and turning poses.
@@ -192,16 +237,21 @@ namespace Haven
         // Split the regular eight batches only for close actors. A single
         // scratch list serves every style, no per-frame allocations or sort.
         readonly int[] first=new int[14], next=new int[1023];
+        readonly bool[] portrait=new bool[1023];
         void Residents(RenderParams draw,int style,Matrix4x4[] transforms,int count,Vector4[] motion){
             Array.Fill(first,-1);
             var eye=draw.camera.transform.position;
             float factor=DistanceFactor;
+            // Preserve identities and animation at every detail switch.
+            // Reflected faces only occupy a few pixels in the 640 px mirror.
+            float reach=reflecting?7:Mathf.Lerp(13,32,streetBudget)*Mathf.Min(1,SceneDetail.Crowds);
             for(int j=count-1;j>=0;j--){
                 float w=motion[j].w;
                 int code=Mathf.RoundToInt((w-Mathf.Round(w))*16384)-1;
                 var m=transforms[j];
                 float d=(new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude*factor;
                 int group=code<0||d>=94*94?0:code<4096?code%6:6+code-4096;
+                portrait[j]=d<reach*reach;
                 next[j]=first[group];first[group]=j;
             }
             for(int group=0;group<first.Length;group++){
@@ -209,7 +259,7 @@ namespace Haven
                 int near=0,far=0;
                 for(int j=first[group];j>=0;j=next[j]){
                     var m=transforms[j];
-                    if((new Vector3(m.m03,m.m13,m.m23)-eye).sqrMagnitude*factor<32*32){
+                    if(portrait[j]){
                         closeState[near]=motion[j];closeBatch[near++]=m;
                     }else{
                         farState[far]=motion[j];farBatch[far++]=m;
@@ -231,7 +281,7 @@ namespace Haven
             }
             var model=this[index];
             var eye=draw.camera.transform.position;
-            float range=pose<0?48:32;
+            float range=reflecting?14:pose<0?48:32;
             int close=0,far=0;
             for(int j=0;j<count;j++){
                 var m=transforms[j];
@@ -255,18 +305,26 @@ namespace Haven
         void DrawAnimated(RenderParams draw,Model model,Matrix4x4[] batch,Vector4[] state,int count,bool close){
             if(count==0)return;
             if(SystemInfo.supportsInstancing){
-                motionBlock.SetVectorArray("_ActorMotion",state);
-                model.Draw(draw,batch,count,close,motionBlock);
+                int size=count<=8?0:count<=32?1:count<=128?2:3;
+                var block=motionPools[size];
+                var stream=state;
+                if(size<3){stream=upload[size];Array.Copy(state,stream,count);}
+                block.SetVectorArray(actorMotion,stream);
+                SubmittedVectors+=stream.Length;SubmittedActors+=count;
+                model.Draw(draw,batch,count,close,block);
             }else for(int i=0;i<count;i++){
                 motionBlock.SetVector("_ActorMotion",state[i]);
-                Graphics.DrawMesh(close?model.near:model.far,batch[i],model.material,0,draw.camera,0,motionBlock);
+                Graphics.DrawMesh(close?model.near:model.far,batch[i],model.ForDetail(close),0,draw.camera,0,motionBlock);
             }
         }
 
         internal void Follow(Material source,bool on){
             foreach(var model in models){
                 if(model==null)continue;
-                var target=model.material;
+                Set(model.material);
+                if(model.bodyMaterial)Set(model.bodyMaterial);
+            }
+            void Set(Material target){
                 if(on){
                     target.EnableKeyword("HAVEN_FOLLOW");
                     target.SetVector("_FollowRay",source.GetVector("_FollowRay"));
@@ -275,7 +333,10 @@ namespace Haven
             }
         }
         public void Dispose(){
-            foreach(var model in models)if(model!=null)UnityEngine.Object.Destroy(model.material);
+            foreach(var model in models)if(model!=null){
+                UnityEngine.Object.Destroy(model.material);
+                if(model.bodyMaterial)UnityEngine.Object.Destroy(model.bodyMaterial);
+            }
             foreach(var model in extra)if(model!=null){
                 UnityEngine.Object.Destroy(model.near);
                 UnityEngine.Object.Destroy(model.far);

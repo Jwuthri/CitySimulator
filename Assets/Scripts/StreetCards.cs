@@ -148,7 +148,7 @@ namespace Haven
             if(Zoned(t.kind)&&!t.mapped&&t.build==0){
                 if(t.level==0){
                     var wait=sim.WaitingOn(id,out int local);
-                    return (Issue(wait,local,id),Remedy(wait,t.kind),wait==Permit.Power||wait==Permit.Both?Layer.Power:
+                    return (Issue(wait,local,id),Advice(id,wait,local),wait==Permit.Power||wait==Permit.Both?Layer.Power:
                         wait==Permit.Water?Layer.Water:wait==Permit.Road?Layer.Traffic:Layer.Zones);
                 }
                 if(t.distress>0){
@@ -346,6 +346,10 @@ namespace Haven
             if(addressTab==0&&decisions.Exists(d=>d.lot==lot&&d.retired<0)){
                 if(Button(R(x+93,y+268,120,37),"Follow-up")){
                     decisionIndex=decisions.FindIndex(d=>d.lot==lot&&d.retired<0);Gazette(6);return;
+                }
+            }else if(addressTab==1&&(t.kind==Kind.Homes||t.kind==Kind.Clinic||t.kind==Kind.Shops)){
+                if(Button(R(x+93,y+268,120,37),t.kind==Kind.Clinic?"Catchment":t.kind==Kind.Homes?"Residents":"Shift report")){
+                    Neighbourhood(id:lot,tab:t.kind==Kind.Clinic?1:t.kind==Kind.Homes?2:0);return;
                 }
             }else if(Button(R(x+93,y+268,120,37),"Employment")){CardLayer(Layer.Employment);return;}
             if(Button(R(x+219,y+268,83,37),"Details")){

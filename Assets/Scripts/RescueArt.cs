@@ -18,7 +18,7 @@ namespace Haven
             if(tile.parcel.Active&&ParcelBook.For(map).sites.TryGetValue(home,out var site)){
                 probe.origin=site.fit.Center;probe.yaw=site.fit.yaw;
             }
-            Architecture.Draw(probe,Dressed(tile,home),Grid.StyleSeed(home%Grid.N,home/Grid.N),map);
+            if(!DrawStudio(probe,home))Architecture.Draw(probe,Dressed(tile,home),Grid.StyleSeed(home%Grid.N,home/Grid.N),map);
             var ray=new Ray(origin,inward);
             float depth=40;
             ladderAnchor=probe.Nearest(ray,ref depth)?ray.GetPoint(depth-.22f):fallback;

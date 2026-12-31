@@ -121,7 +121,7 @@ namespace Haven {
             try{
                 int depth=RoundToInt(Vector3.Distance(gap.points[0],gap.points[^1]));
                 for(int d=depth;d>=12;d--){
-                    var p=gap.run.Slice(tiles,gap.edge,gap.run.target,d*100);
+                    var p=gap.run.Slice(tiles,gap.edge,reviewFill?Mathf.Min(gap.run.Length,gap.edge+gap.length):gap.run.target,d*100);
                     if(p==null){failure??="Bend too tight";continue;}
                     string error=AllocateParcel(p,ParcelBook.For(tiles));
                     if(error!=null){failure??=error;continue;}

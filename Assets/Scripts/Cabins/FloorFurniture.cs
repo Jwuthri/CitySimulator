@@ -8,6 +8,8 @@ namespace Haven
     {
         // All occupied furniture bands stop short of the through route to
         // the target. Depth is measured from the outside face of the wall.
+        bool CafeBay(FloorRoom room,IndoorUse use)=>plan.Dining&&use==IndoorUse.Retail&&
+            room.Bounds.height>=3.75f&&room.Bounds.width>=2.54f;
         void Furnish(FloorRoom room,IndoorUse use,bool chosen)
         {
             var b=room.Bounds;
@@ -92,7 +94,19 @@ namespace Haven
                     case IndoorUse.Library:
                     case IndoorUse.Storage:
                         bool library=use==IndoorUse.Library;
-                        Shelves(x,rear-.211f,library,detail);
+                        if(j==0&&level==0&&CafeBay(room,use)){
+                            float at=rear-.512f;
+                            Table(x,at,.81f,.711f,.736f,Oak);
+                            for(int s=-1;s<=1;s+=2){
+                                float seat=x+s*.645f;
+                                Slab(seat,.358f,at,.405f,.079f,.435f,.045f,fabric);
+                                Slab(seat+s*.198f,.419f,at,.053f,.426f,.432f,.024f,Walnut);
+                                g.Box(seat,.19f,at,.087f,.357f,.094f,Steel);
+                                g.Cylinder(new Vector3(x+s*.211f,.741f,at),.148f,.022f,White,14);
+                                g.Cylinder(new Vector3(x+s*.211f,.765f,at),.102f,.026f,Fired,12);
+                                Cup(x+s*.162f,.741f,at+.241f,Sea);
+                            }
+                        }else Shelves(x,rear-.211f,library,detail);
                         if(use==IndoorUse.Storage)Crates(x,front+.36f,side);
                         else Counter(x,front+.319f,use==IndoorUse.Retail,fabric,detail);
                         break;
@@ -228,7 +242,7 @@ namespace Haven
                     .021f,Prints[k]);
                 // A tucked-in chair sits under the worktop, keeping both
                 // the entrance and the route to the resident's spot free.
-                float at=z-.221f;
+                float at=z-(windowStudio?.657f:.221f);
                 g.Cylinder(new Vector3(x,.051f,at),.16f,.046f,Ink,9);
                 g.Box(x,.246f,at,.057f,.354f,.057f,Steel);
                 Slab(x,.399f,at,.407f,.075f,.32f,.04f,school?Gold:Denim);

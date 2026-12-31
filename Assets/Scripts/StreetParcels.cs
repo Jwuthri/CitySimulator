@@ -14,7 +14,7 @@ namespace Haven
 
         // Survey the actual offset edge. Distance on the inside can be
         // considerably shorter than distance along the road centreline.
-        internal sealed class FrontRun
+        internal sealed partial class FrontRun
         {
             readonly Tile parent;
             readonly Arc arc;
@@ -26,7 +26,12 @@ namespace Haven
             internal readonly float origin,target;
             internal float Length=>length[length.Count-1];
             Vector3 Edge(float u)=>arc.Point(u)+Side(arc.Tangent(u))*(side*PropertyOffset(parent.corridor));
-            internal Vector3[] Margin(float from,float depth){
+            internal float ParameterAt(float d)=>Station(d)/(float)Stations;
+            internal Vector3 PointAt(float d)=>Edge(ParameterAt(d));
+            internal void MarkRun(HashSet<int> visited){foreach(int id in road)visited.Add(id);}
+            internal Vector3 NormalAt(float d)=>Side(arc.Tangent(ParameterAt(d)))*side;
+            internal Vector3[] Margin(float from,float depth)=>Margin(from,depth,target);
+            internal Vector3[] Margin(float from,float depth,float target){
                 int n=CeilToInt(Abs(target-from)/3)+1;
                 var ring=new Vector3[2*n];
                 for(int i=0;i<n;i++){
@@ -98,14 +103,16 @@ namespace Haven
                 return result;
             }
             internal CurveParcel Slice(Tile[] map,float left,float right,int depth){
-                int lo=Station(Min(left,right)),hi=Station(Max(left,right));
+                return SliceStations(map,Station(Min(left,right)),Station(Max(left,right)),Abs(right-left),depth);
+            }
+            CurveParcel SliceStations(Tile[] map,int lo,int hi,float metres,int depth){
                 float mid=(lo+hi)*.5f/Stations;
                 int street=-1;
                 foreach(int id in road)if(map[id].curveFrom<=mid&&map[id].curveTo>=mid){street=id;break;}
                 if(street<0||lo>=hi)return null;
                 var p=new CurveParcel{a=parent.curveA,c=parent.curveC,b=parent.curveB,
                     frontageWidth=parent.corridor,side=side,from=lo,to=hi,street=street,depth=depth};
-                return Survey(p,2*CeilToInt(Abs(right-left)/5))?p:null;
+                return Survey(p,2*CeilToInt(metres/5))?p:null;
             }
         }
 
@@ -182,8 +189,24 @@ namespace Haven
 
         // Recompute and compare the centimetre survey before attaching it.
         // A demolished road is legal. A substituted frontage is not.
-        internal static CurveParcel Restore(CurveParcel saved,Tile[] map){
-            if(saved!=null&&saved.free)return RestoreShape(saved,map);
+        internal static CurveParcel Restore(CurveParcel saved,Tile[] map,WingPlan? draft=null){
+            if(saved!=null&&saved.yardWidth!=0){
+                if(saved.yardBase==null||saved.ring==null)return null;
+                var original=new CurveParcel{address=saved.address,street=saved.street,free=saved.free,painted=saved.painted,
+                    compactDrive=saved.compactDrive,frontageWidth=saved.frontageWidth,streetLot=saved.yardStreet,
+                    a=saved.a,b=saved.b,c=saved.c,side=saved.side,from=saved.from,to=saved.to,
+                    depth=saved.free?0:saved.depth-(saved.yardSide==0?saved.yardWidth*100:0),ring=saved.yardBase};
+                if(!saved.free&&saved.yardSide!=0){
+                    if(saved.yardSide<0)original.from=saved.yardStation;else original.to=saved.yardStation;
+                }
+                var yard=Restore(original,map,draft)?.WithYard(map,saved.yardWidth,saved.yardSide,saved.yardPlant);
+                if(yard!=null&&saved.yardMarks is {Length:>0}){
+                    if(saved.yardMarks.Length!=yard.gardenPoints.Length||System.Array.Exists(saved.yardMarks,m=>m>2))return null;
+                    yard.yardMarks=saved.yardMarks;
+                }
+                return yard!=null&&yard.SameQuote(saved)?yard:null;
+            }
+            if(saved!=null&&saved.free)return RestoreShape(saved,map,draft);
             if(saved==null||(uint)saved.address>=Count||(uint)saved.street>=Count||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count||
                saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||saved.a==saved.b||saved.c==saved.b||
@@ -216,10 +239,10 @@ namespace Haven
     {
         readonly List<CurveParcel> frontParcels=new(8),quotedParcels=new(8);
         int frontArea,frontBays;
-        static string ParcelConflict(Tile[] map,ParcelBook book,CurveParcel p,HashSet<int> restoring=null,CurveParcel replacing=null){
+        static string ParcelConflict(Tile[] map,ParcelBook book,CurveParcel p,HashSet<int> restoring=null,CurveParcel replacing=null,bool allowCut=false){
             foreach(int id in p.cells){
                 ref var t=ref map[id];
-                if(t.land!=Land.Plain)return t.land==Land.Sea?"Waterfront":"Hillside";
+                if(t.land!=Land.Plain&&!(allowCut&&!p.free&&BendGrade(map,id)))return t.land==Land.Sea?"Waterfront":"Hillside";
                 if(Bay.Protected(id))return "Protected landmark";
                 if(RealRegion.Active){
                     int owner=RealRegion.Current.owners[id];
@@ -241,7 +264,7 @@ namespace Haven
         }
 
         string AllocateParcel(CurveParcel p,ParcelBook book){
-            string obstacle=ParcelConflict(tiles,book,p);
+            string obstacle=ParcelConflict(tiles,book,p,allowCut:FollowRoad&&!singleBend||fittingGap);
             if(obstacle!=null)return obstacle;
             if(addingLots&&ReservedGround(p))return "Already in the plan";
             foreach(var neighbor in fittingGap?reviewSites:frontParcels)if(p.Overlaps(neighbor))return "Overlapping lots";
@@ -282,8 +305,11 @@ namespace Haven
         void PreviewParcels(Tile plan,bool joined=false){
             var book=ParcelBook.For(tiles);
             int sign=anchor<0||hover>=anchor?1:-1;
-            var run=new Curves.FrontRun(tiles,frontage[0],frontage[frontage.Count-1],sign);
-            int seed=frontage[0].road;
+            // Exact two-dot spans are ordered by survey station, independent of drag direction.
+            var firstFront=frontage[0];var lastFront=frontage[^1];
+            if(DotStroke&&!joined&&!singleBend&&firstFront.u>lastFront.u)(firstFront,lastFront)=(lastFront,firstFront);
+            var run=new Curves.FrontRun(tiles,firstFront,lastFront,sign);
+            int seed=firstFront.road;
             float Span(int j){
                 if(MetreSize)return fixedMetres[tool].x;
                 if(!AutoSize)return plan.Width*Size;
@@ -297,11 +323,17 @@ namespace Haven
             int dir=run.direction;
             float requested=run.origin-dir*span*.5f;
             float usable=Min(span,run.Length);
-            float edge=joined?run.origin:run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
+            bool dots=DotStroke&&Abs(run.target-run.origin)>=11;
+            float edge=joined||dots?run.origin:run.Snap(book,Clamp(requested,dir>0?0:usable,dir>0?run.Length-usable:run.Length));
             for(int j=0;j<(singleBend?1:FollowLimit)&&frontParcels.Count<FollowLimit;j++){
                 span=Span(j);
+                if(dots){
+                    float left=Abs(run.target-edge);
+                    if(left<11)break;
+                    if(singleBend||AutoSize&&left<span+11)span=Min(left,96);
+                }
                 float next=Clamp(edge+dir*span,0,run.Length);
-                if((joined||MetreSize&&j>0)&&(next-run.target)*dir>0)next=run.target;
+                if((joined||dots||MetreSize&&j>0)&&(next-run.target)*dir>0)next=run.target;
                 if(!AutoSize&&Abs(next-edge)+.01f<span){
                     frontageStop=$"Need {span:0.#} m · {Abs(next-edge):0.#} m left on bend";break;
                 }
@@ -341,6 +373,11 @@ namespace Haven
                 }
             }
             if(joined)return;
+            if(earth.grades.Count>0&&frontParcels.Count>0){
+                var graded=new HashSet<int>();
+                foreach(var parcel in frontParcels)foreach(int cell in parcel.cells)
+                    if(earth.grades.TryGetValue(cell,out var grade)&&graded.Add(cell))price+=BendPrice(grade);
+            }
             if(brush.Count==0)problem=frontageStop??"Try a longer street";
             else if(price>wallet.Money)problem="Insufficient funds";
             else view.ShowPlan(default,plan,pinInk,parcels:frontParcels);

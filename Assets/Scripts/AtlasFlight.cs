@@ -205,6 +205,7 @@ namespace Haven
                 Debug.Log("Atlas finished");Application.Quit();yield break;
             }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-photoQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
                 yield return PhotoFlight(Shot);
                 Debug.Log("Atlas finished");Application.Quit();yield break;
             }
@@ -235,7 +236,7 @@ namespace Haven
             if(panel!=Panel.New)Open(Panel.New);
             mappedPicker=true;citySelection=12;
             yield return Shot("RealCities");
-            int[] sequence={9,10,11,5,6,7,8};
+            int[] sequence={9,10,11,5,6,7,8,12};
             foreach(int id in sequence){
                 float start=Time.realtimeSinceStartup;
                 if(id==9){

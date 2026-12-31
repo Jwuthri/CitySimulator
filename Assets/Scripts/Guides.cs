@@ -163,7 +163,7 @@ namespace Haven
         // reuse the same search but drive on the other side of the street.
         struct RoadPair
         {
-            public int a,b,revision,window;
+            public int a,b,revision,window,restrictions;
             public List<int> cells;
         }
         readonly RoadPair[] dailyRoads=new RoadPair[1024],walkRoads=new RoadPair[256],cycleRoads=new RoadPair[256];
@@ -186,7 +186,8 @@ namespace Haven
             // Stagger rechecks so a queue does not divert the entire city at once.
             // Existing journeys own their geometry until their next trip.
             int window=bike||walk?0:FloorToInt((localTime*3600+key%30)/30);
-            if(pair.revision==FastRouteRevision && pair.a==a && pair.b==b&&pair.window==window)return pair.cells;
+            int restrictions=bike||walk?0:traffic?.Conditions.Restrictions??0;
+            if(pair.restrictions==restrictions&&pair.revision==FastRouteRevision && pair.a==a && pair.b==b&&pair.window==window)return pair.cells;
             roadScratch.Clear();
             roadScratch.Add(a);
             if(a!=b && !rail.RoadPath(a,b,roadScratch,bike,walk,traffic?.Conditions)){
@@ -203,7 +204,7 @@ namespace Haven
             }
             // Keep memory bounded even on very long coastal detours.
             if(roadScratch.Count>512)return roadScratch;
-            pair.a=a;pair.b=b;pair.revision=FastRouteRevision;pair.window=window;
+            pair.restrictions=restrictions;pair.a=a;pair.b=b;pair.revision=FastRouteRevision;pair.window=window;
             pair.cells??=new List<int>(64);
             pair.cells.Clear();
             pair.cells.AddRange(roadScratch);
@@ -268,10 +269,10 @@ namespace Haven
             }
         }
 
-        bool RoadLeg(List<Vector3> path,int source,int target,bool car,bool ridingBike=false,int[] ordered=null)
+        bool RoadLeg(List<Vector3> path,int source,int target,bool car,bool ridingBike=false,IReadOnlyList<int> ordered=null)
         {
             if(ordered==null&&buses.measured!=null && source!=target && (uint)source<Count && (uint)target<Count
-                && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path))return true;
+                && tiles[source].mapped && tiles[target].mapped && buses.MeasuredJourney(source,target,!car,path,car&&!ridingBike?traffic?.Conditions:null))return true;
             IReadOnlyList<int> cells=ordered!=null?ordered:DailyRoads(source,target,ridingBike,!car);
             if(ordered==null&&car&&!ridingBike&&view!=null&&view.spans.Count!=0&&cells!=null&&cells.Count>11){
                 cells=new List<int>(cells);
@@ -599,7 +600,14 @@ namespace Haven
                 if(ok)ok=AppendWalk(path,-1,to,street,last,path[path.Count-1],default);
             }
             if(ok&&path.Count>1){
-                if(!c.MotorTrip)UseHouseholdDoor(c,path,returning);
+                if(!c.MotorTrip){
+                    UseHouseholdDoor(c,path,returning);
+                    // Separate addresses on a mapped block may share the
+                    // same entrance. A pair of coincident door points is
+                    // not a drawable journey. Try the pedestrian network.
+                    if(c.Travel==TravelMode.Walk&&!HasStride(path))
+                        return BuildOutingRoute(from,to,path)&&HasStride(path);
+                }
                 return true;
             }
             path.Clear();
@@ -615,6 +623,7 @@ namespace Haven
         }
 
         bool ribbonOuting;
+        int ribbonRestrictions,ribbonDiversions;
         void FindCommute(Citizen person,bool returning)
         {
             person=person.ForTrip(localTime);
@@ -622,12 +631,18 @@ namespace Haven
             int daytime=excursion.Valid?excursion.Lot:person.Daytime;
             int origin=person.DepartureLot(excursion);
             int source=returning?daytime:origin,destination=returning?origin:daytime;
-            if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeRevision==sim.Revision&&ribbonOuting==excursion.Valid)return;
+            int revision=traffic?.Conditions.Restrictions??0,diverted=traffic?.Diversions??0;
+            if(routeId==person.Id&&routeFrom==source&&routeTo==destination&&routeRevision==sim.Revision&&
+               ribbonOuting==excursion.Valid&&revision==ribbonRestrictions&&diverted==ribbonDiversions)return;
+            ribbonRestrictions=revision;ribbonDiversions=diverted;
             ribbonOuting=excursion.Valid;
             guideMode=0;
             routeId=person.Id;routeFrom=source;routeTo=destination;routeRevision=sim.Revision;
             routeDistances.Clear();
-            if(ribbonOuting){
+            if(traffic!=null&&traffic.DiversionPath(person,returning,excursion,routePoints)){
+                for(int i=0;i<routeLegs.Length;i++)routeLegs[i].board=routeLegs[i].alight=-1;
+                if(!excursion.Valid&&person.Travel==TravelMode.Car)ParkingRibbon(person,returning,routePoints);
+            }else if(ribbonOuting){
                 for(int i=0;i<routeLegs.Length;i++)routeLegs[i].board=routeLegs[i].alight=-1;
                 if(person.SchoolDrive(excursion)){
                     if(!SchoolRoute(source,destination,routePoints))return;

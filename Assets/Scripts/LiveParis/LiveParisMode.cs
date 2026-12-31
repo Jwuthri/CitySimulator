@@ -94,15 +94,17 @@ namespace Haven
                 while(!updates.Ready){yield return null;updates.Poll(0);}
                 foreach(var job in ParisUpdates.Groups)updates.loaded[job]=updates.Folder(job);
             }else{
-                updates.StartWorld(world);
-                folder=updates.WorldFolder(world);
+                if(world!=12){
+                    updates.StartWorld(world);
+                    folder=updates.WorldFolder(world);
+                }
             }
             var paths=updates.loaded;
             string root=Path.Combine(Application.persistentDataPath,"LiveParis","History",world.ToString());
             var source=place.Paris?Task.Run(()=>RealRegion.ReadLiveSurvey(paths["map"],updates.seed)):RealRegion.ReadAsync(world,unionSquare);
-            var atlas=Task.Run(async ()=>new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
+            var atlas=Task.Run(async ()=>world==12?null:new LiveAtlas(updates.seed,await source.ConfigureAwait(false),root));
             var catalog=Task.Run(()=>place.Paris?new ParisLayers(paths["layers"]):null);
-            var bicycles=Task.Run(()=>new ParisVelib(place.Paris?paths["bikes"]:folder,place));
+            var bicycles=Task.Run(()=>world==12?null:new ParisVelib(place.Paris?paths["bikes"]:folder,place));
             // Build the first timetable window on the loader threads. The
             // first approach to street scale must not index every GTFS trip.
             ParisTransit ReadService(string path){
@@ -110,7 +112,7 @@ namespace Haven
                 timetable.Tick(place.Local(DateTimeOffset.UtcNow));
                 return timetable;
             }
-            var service=Task.Run(()=>ReadService(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
+            var service=Task.Run(()=>world==12?null:ReadService(place.Paris?Path.Combine(paths["transit"],"ParisTransit.bin"):
                 Path.Combine(folder,$"World{world}.bin")));
             var mainline=Task.Run(()=>place.Paris?ReadService(Path.Combine(paths["trains"],"ParisMainline.bin")):null);
             var walks=Task.Run(()=>place.Paris?ParisWalks.Load(paths["footfall"]):null);
@@ -489,7 +491,7 @@ namespace Haven
             MidnightProbe.Mark("transit");
             view.Rebuild();
             MidnightProbe.Mark("rebuild");
-            UpdateSky();view.Render(distance,night,dusk,dt,clock,s.tracking);
+            UpdateSky();StreetRooms(s.tracking);view.Render(distance,night,dusk,dt,clock,s.tracking);
             // The street renderer sets a short fog-based far plane. A plane
             // can be 12 km above the map even with the camera right behind it.
             if(s.tracking){

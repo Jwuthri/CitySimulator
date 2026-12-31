@@ -38,7 +38,7 @@ namespace Haven
             traceWater=t.kind==Kind.Water||t.kind!=Kind.Power&&t.power&&!t.water;
             trendIssue=traceWater?2:1;
             if(t.kind==Kind.Water||t.kind==Kind.Power)serviceTab=0;
-            else if(Catalog.ServiceSite(t.kind)||Catalog.Depot(t))serviceTab=2;
+            else if(t.kind!=Kind.School&&(Catalog.ServiceSite(t.kind)||Catalog.Depot(t)))serviceTab=2;
         }
         bool CloseDesk(){
             if(!HasServiceDesk||serviceTab<0||expandedLot==selected)return false;

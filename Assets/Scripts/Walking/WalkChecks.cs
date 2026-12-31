@@ -284,7 +284,7 @@ namespace Haven
                     if(!clear||!actor.Outing||actor.Kind!=StreetKind.Walker||actor.Id!=c.Id||
                         actor.Shopping!=visit.Shopping||actor.Returning!=(k==1)||
                         actor.Parking!=ParkingPhase.None||!WalkingSegmentClear(actor.Position,actor.Position)){
-                        if(++violations<=3)Debug.LogError($"Outing walk failed {city} resident {c.Id} to {to}");
+                        if(++violations<=3)Debug.LogError($"Outing walk failed {city} resident {c.Id} to {to} path={clear} kind={actor.Kind} outing={actor.Outing} shop={actor.Shopping}/{visit.Shopping} back={actor.Returning}/{k==1} parking={actor.Parking} clear={WalkingSegmentClear(actor.Position,actor.Position)} at={actor.Position}");
                     }
                     if(visit.Shopping)shops++;else parks++;
                 }

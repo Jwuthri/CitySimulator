@@ -49,13 +49,12 @@ namespace Haven
                     Panel(o,0,x-side*1.8f,1.45f,.105f,1.47f,2.72f,C(0x283e4b));
                     Panel(o,0,x-side*1.8f,1.75f,.12f,1.24f,1.72f,C(0x4f7e87,134));
                     Panel(o,0,x+side*.9f,.98f,.11f,3.3f,.13f,Light);
-                    for(int j=0;j<4;j++)
-                    {
-                        float height=.29f+.11f*Pick(j+side*10,4);
-                        Panel(o,0,x+side*(j*.79f-.26f),1.05f+height*.5f,.12f,.56f,height,Accents[Pick(158+j+side*4,8)]);
-                    }
+                    string trade=side==-1?(Pick(427,2)==0?"CAFE":"DELI"):(Pick(436,2)==0?"BOOKS":"BREAD");
+                    DisplayStock(x+side*.87f,front-.257f,1.05f,2.94f,trade,side);
                     B(x,3.69f,front-.11f,5.63f,.99f,.27f,canvas);
-                    StoreSign(x,3.71f,front-.27f,side==-1?(Pick(427,2)==0?"CAFE":"DELI"):(Pick(436,2)==0?"BOOKS":"BREAD"));
+                    B(x,4.126f,front-.173f,5.68f,.069f,.337f,Shade(canvas,.66f));
+                    B(x,3.277f,front-.154f,5.61f,.032f,.281f,C(0xd9b77c));
+                    ShopTitle(V(x,3.71f,front-.27f),trade,4.82f,.513f,Light,style!=1);
                     if(side==-1 || style==1)Awning(x,3.19f,front,5.42f,canvas);
                     else
                     {

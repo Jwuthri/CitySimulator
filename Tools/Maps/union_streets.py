@@ -37,12 +37,12 @@ def post_lamp(g,p,u,v):
         turn(x,5.25,5.33,.04,.01)
 
 
-def build(g):
+def build(g, *, stockton=False, geary=False):
     cuts=[]
     rng=random.Random(1612)
     metal=0x334449
     paint=0xe6e1cf
-    def street(side,lo,hi,inner,near,far,outer,base,grade):
+    def street(side,lo,hi,inner,near,far,outer,base,grade,corner=False):
         vertical=side in 'WE'
         sign=1 if side in 'NE' else -1
         def p(u,v,z=0):
@@ -97,9 +97,11 @@ def build(g):
         for v in (near+2.9,far-2.9):
             if side=='E' and v<near+3:continue
             for u in range(lo+5,hi-7,7):strip(u,u+3,v-.065,v+.065,.04,paint)
-        for u in (lo+.72,hi-3.9):
+        crossings=(hi-3.9,) if corner else (lo+.72,hi-3.9)
+        for u in crossings:
             for i in range(int(far-near)):
                 strip(u,u+3.2,near+i+.06,near+i+.60,.05,paint)
+        if corner:return
         # Fluted green street lights with globe luminaires, brass collars and
         # transverse arms. Keep the central storefront sightlines open.
         lamps=(-57,-38,-16,16,37,57) if side=='N' else range(lo+7,hi-4,23)
@@ -144,4 +146,10 @@ def build(g):
     street('S',-62,63,42,43.70,57.48,62.55,-.043,.004)
     street('W',-42,42,62,64,78.7,83.45,-.156,.0235)
     street('E',-42,42,62,65,76.4,82.17,.38,.0097)
+    # Carry the sidewalk around both Geary corners so scanned traffic and
+    # rough street triangles don't project in front of the new storefronts.
+    if stockton:
+        street('E',-90,-63,64.5,65.2,76.4,82.17,.18,-.005,corner=True)
+    if geary:
+        street('S',-111,-82,43,43.7,57.48,62.55,-.043,.004,corner=True)
     return cuts

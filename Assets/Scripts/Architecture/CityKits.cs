@@ -34,9 +34,11 @@ namespace Haven
             internal readonly string kind;
             internal readonly Vector3 at;
             internal readonly float turn,size;
-            internal Socket(BinaryReader reader){
+            internal readonly SocketSupport support;
+            internal Socket(BinaryReader reader,Part mesh){
                 kind=reader.ReadString();at=new Vector3(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
                 turn=reader.ReadSingle();size=reader.ReadSingle();
+                support=mesh==null?default:new SocketSupport(mesh,at,turn,size,kind);
             }
         }
         internal sealed class Kit
@@ -124,7 +126,7 @@ namespace Haven
                     int n=read.ReadInt32();
                     if(n<1||n>512||!all.TryGetValue(key,out var kit))throw new InvalidDataException("Kit socket list");
                     var list=new Socket[n];
-                    for(int i=0;i<n;i++)list[i]=new Socket(read);
+                    for(int i=0;i<n;i++)list[i]=new Socket(read,kit.Get(slot));
                     kit.sockets.Add(slot,list);total+=n;
                 }
                 details=new Texture2DArray(512,512,layers,TextureFormat.DXT5,true,true){
@@ -268,7 +270,7 @@ namespace Haven
             Debug.Log("Haven kit placement checks passed.");
         }
 #endif
-        static float Projection(float x,float limit){
+        internal static float Projection(float x,float limit){
             float over=Mathf.Abs(x)-3;
             return over<=0?x:Mathf.Sign(x)*(3+limit*over/(limit+over));
         }

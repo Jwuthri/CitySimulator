@@ -656,7 +656,7 @@ namespace Haven
                 var plan=c.CurrentOuting(localTime);
                 status=a.Returning?"Walking home":a.Shopping?"Walk to the shops":c.Viewing?"Walk to a home viewing":"Walk to the park";
                 motion="Arrives "+ClockText(a.Returning?plan.Return:plan.Start)+(Pace==0?"   ·   Paused":"");
-            }else if(subjectVisible && a.Hold!=TrafficHold.None){
+            }else if(subjectVisible && (a.Hold!=TrafficHold.None||a.Diverted)){
                 motion=a.TrafficStatus;
             }else if(subjectVisible && a.AtEntrance){
                 status=a.Person?"At the entrance":"At the curb";

@@ -81,15 +81,18 @@ namespace Haven
                 // Use the player’s separate vegetation batch. Tree crowns
                 // can overhang the sidewalk, but the structure must fit.
                 var planting=new PlantBatch();
-                for(int x=87;x<=98;x++){
-                    for(int row=0;row<3;row++){
+                CheckStreetShapes(check,planting);
+                for(int row=0;row<4;row++){
+                    int first=row==3?75:87;
+                    for(int x=first;x<first+12;x++){
                         // The ridge north of the apartments rises above the
                         // test lots. Place the cottages on the flat south side.
-                        int z=row==2?53:59+row*6;
+                        int z=row==2?53:row==1?65:59;
                         // Keep the camera side of this isolated test street open.
                         for(int dz=2;dz<=4;dz++)tiles[Index(x,z-dz)]=default;
                         tiles[Index(x,z-1)]=new Tile{kind=Kind.Road,level=1};
-                        var tile=row==0?new Tile{kind=Kind.Offices,design=2,level=4+x%2}:
+                        var tile=row==3?new Tile{kind=Kind.Shops,design=1,level=1+x%4}:
+                            row==0?new Tile{kind=Kind.Offices,design=2,level=4+x%2}:
                             row==1?new Tile{kind=Kind.Homes,design=2,level=4}:
                             new Tile{kind=Kind.Homes,design=1,level=x%2==0?3:1};
                         tiles[Index(x,z)]=tile;
@@ -105,14 +108,71 @@ namespace Haven
                     }
                 }
                 sim.Refresh();view.Changed(true);
+                yield return Shot("Market",80.99f,58.71f,-13,16,16.4f,11.5f);
+                yield return Shot("Promenade",82.6f,58.42f,56,12,43,16);
+                yield return Shot("Cafe",76.64f,58.64f,-7,12,14.5f,10.8f);
+                yield return Shot("Counter",76.98f,58.75f,13,8,11.8f,11);
                 yield return Shot("Cottages",92,53,24,21,31,10);
                 yield return Shot("Flats",93,65,32,18,46,10.6f);
                 yield return Shot("Towers",93,59,-19,27,125,12);
                 yield return Shot("Lobby",93,59,15,14,27,10.2f);
                 yield return Shot("Twilight",93,59,-29,27,148,18.9f);
                 yield return Shot("Skyline",93,60,30,31,358,12);
+                yield return Shot("Hill",103,67,39,21,157,15.4f);
+                yield return Shot("Pavement",92,64,62,9,23,10.3f);
+                yield return Shot("Villa",87.8f,53,-32,16,35,15.8f);
+                yield return Shot("Attics",94,65,-23,36,66,15.8f);
+                // Same camera, sun, parcels and seed. Age only this test row.
+                for(int x=87;x<=98;x++){
+                    int id=Index(x,65);
+                    var building=tiles[id];building.age=900;tiles[id]=building;
+                }
+                view.Changed(true);
+                yield return Shot("Weathered",93,65,32,18,46,10.6f);
+                yield return Shot("OldAttics",94,65,-23,36,66,15.8f);
+                // Compare empty homes above with a powered, occupied street.
+                // These diagnostic residents only exist in the isolated flight.
+                for(int x=87;x<=98;x++)foreach(int z in new[]{53,65}){
+                    int id=Index(x,z);
+                    var t=tiles[id];t.people=Catalog.Capacity(t);t.power=t.water=true;tiles[id]=t;
+                }
+                view.Changed(true);
+                yield return Shot("Evening",93,65,31,15,56,19.6f);
+                yield return Shot("BlueHour",92,53,22,17,41,18.3f);
             }
             Debug.Log("Planning finished");
+        }
+
+        // Exercise more than the photographed street. Reuse the same mesh
+        // so the checks never keep a district's worth of geometry alive.
+        static void CheckStreetShapes(Action<bool,string> check,PlantBatch planting){
+            var geo=new Geo{plants=planting};
+            var mesh=new Mesh();
+            int checks=0,failed=0;
+            try{
+                for(int n=0;n<32;n++)for(int group=0;group<6;group++){
+                    int x=25+n,z=36+group;
+                    int seed=StyleSeed(x,z);
+                    var t=new Tile{
+                        kind=group<3?Kind.Homes:group<5?Kind.Shops:Kind.Offices,
+                        design=group==2||group==5?2:1,
+                        level=group switch{0=>1,1=>3,2=>4,3=>1,4=>3,_=>5}
+                    };
+                    var survey=FloorPlan.CompactPlate(t,seed);
+                    for(int pass=0;pass<2;pass++){
+                        geo.Clear();planting.Reset();geo.low=pass==1;geo.urbanSurfaces=pass==0;
+                        geo.origin=Pos(x,z);
+                        Architecture.Draw(geo,t,seed);
+                        geo.Write(mesh);
+                        var b=mesh.bounds;b.center-=Pos(x,z);
+                        checks++;
+                        if(b.min.x>=-8.1f&&b.max.x<=8.1f&&b.min.z>=-8.1f&&b.max.z<=8.1f&&
+                           b.max.y>=survey.floors*survey.pitch-.35f)continue;
+                        if(++failed<5)Debug.Log("Envelope mismatch "+group+" / "+seed+" / "+pass+" "+b);
+                    }
+                }
+            }finally{Destroy(mesh);}
+            check(failed==0,checks+" street envelopes at near/far detail, "+failed+" mismatches");
         }
     }
 }

@@ -21,7 +21,9 @@ namespace Haven
             internal int index,neighbor,edge,metres;
             internal CurveParcel original,adjacent;
             internal Tile plan,other;
-            internal Vector3 start,axis;
+            internal Vector3 start,axis,node;
+            internal Vector2Int target;
+            internal Knot knot,twin;
             internal System.Action previous;
             internal string issue;
         }
@@ -35,7 +37,14 @@ namespace Haven
             for(int k=0;k<p.Last;k++)width+=Vector3.Distance(p.Point(k),p.Point(k+1));
             return RoundToInt(width);
         }
-        static int StreetDepth(CurveParcel p)=>p.free?p.RearMetres:RoundToInt(p.depth*.01f);
+        static int StreetDepth(CurveParcel p){
+            if(!p.free)return RoundToInt(p.depth*.01f);
+            if(p.RectangleShape)return p.RearMetres;
+            var back=Quaternion.Euler(0,p.fit.yaw,0)*Vector3.forward;
+            float deepest=0;
+            for(int i=2;i<p.ring.Length;i++)deepest=Max(deepest,Vector3.Dot(p.Point(i)-p.Point(0),back));
+            return RoundToInt(deepest);
+        }
         int AdjacentParcel(int i,int edge){
             if(edge==2)return -1;
             var p=reviewSites[i];
@@ -101,7 +110,9 @@ namespace Haven
         }
 
         void UpdateParcelDrag(Vector3 at){
-            var d=parcelDrag;int i=d.index,j=d.neighbor;
+            var d=parcelDrag;
+            if(d.edge<0){MoveNode(at);return;}
+            int i=d.index,j=d.neighbor;
             int m=RoundToInt(Vector3.Dot(at-d.start,d.axis));
             if(m==d.metres)return;
             d.metres=m;d.issue=null;
@@ -128,11 +139,12 @@ namespace Haven
             }
         }
         void OnApplicationFocus(bool focused){
+            if(!focused)ClearParcelTool();
             if(!focused&&zoneSliding)FinishZoneSlider(true);else if(!focused&&parcelDrag!=null)EndParcelDrag(true);
         }
 
         bool GripArea(float right,Vector2 pt)=>pt.x>14&&pt.x<right-14&&pt.y>93&&pt.y<H-94&&
-            (ZoneCompact?!DockBounds.Contains(pt):!(walkShop&&R(22,100,295,145).Contains(pt)));
+            !PlanObstructed(R(pt.x-16,pt.y-16,32,32));
         int GripHit(float right,out int index){
             index=rowIndex;
             if(!GripArea(right,mouseUI))return -1;
@@ -174,10 +186,17 @@ namespace Haven
                 return;
             }
             if(!ShowGrips||e.type!=EventType.MouseDown||e.button!=0)return;
-            int edge=GripHit(right,out int i);if(edge<0)return;
+            int edge=GripHit(right,out int i);
+            if(ZoneCompact&&GripArea(right,mouseUI)&&!OverArrow(edge,i)&&PickNode(mouseUI,Pointer(),out var dot,true)){
+                e.Use();StartNode(dot,Pointer());return;
+            }
+            if(edge<0)return;
             e.Use();
             StartBoundary(i,edge,Pointer());
         }
+        bool OverArrow(int edge,int index)=>edge>=0&&index==rowIndex&&
+            (Project(ParcelGrip(index,edge,out _))-mouseUI).sqrMagnitude<11*11;
+
         void StartBoundary(int i,int edge,Vector3 start){
             int j=AdjacentParcel(i,edge);
             if(j>=0&&!CanResize(j)){Notify("The adjacent lot is fixed");return;}
@@ -193,6 +212,22 @@ namespace Haven
             var d=parcelDrag;
             int hot=GripHit(right,out int hovered);
             if(d!=null){hovered=rowIndex;hot=d.edge;}
+            if(ZoneCompact){
+                if(d!=null&&d.edge<0){
+                    var target=d.metres==0?d.node:FrontageStudy.Position(d.target);
+                    if(d.issue!=null&&d.axis==Vector3.zero){
+                        int n=d.original.ring.Length,at=d.knot.index;
+                        DesignLine(Project(d.original.Point((at+n-1)%n)),Project(target),2,Rose);
+                        DesignLine(Project(target),Project(d.original.Point((at+(d.knot.insert?0:1))%n)),2,Rose);
+                    }
+                    NodeHalo(target,d.issue==null?Mint:Rose);
+                    return;
+                }
+                if(d==null&&GripArea(right,mouseUI)&&!OverArrow(hot,hovered)&&
+                    PickNode(mouseUI,Ground(new Vector3(mouseUI.x*scale,Screen.height-mouseUI.y*scale,0)),out var dot,true)){
+                    NodeHalo(dot.point,Mint);hot=-1;
+                }
+            }
             void Draw(int i,int edge){
                 var center=ParcelGrip(i,edge,out var axis);
                 var pt=Project(center);

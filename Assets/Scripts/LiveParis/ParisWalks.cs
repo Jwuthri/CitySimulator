@@ -43,8 +43,9 @@ namespace Haven
         }
         readonly List<Walker> routes=new();
         readonly MappedStreets map=MappedStreets.For(RealRegion.Current);
-        readonly Matrix4x4[] batch=new Matrix4x4[512];
-        readonly Vector4[] motion=new Vector4[512];
+        const int MaxWalkers=960;
+        readonly Matrix4x4[] batch=new Matrix4x4[MaxWalkers];
+        readonly Vector4[] motion=new Vector4[MaxWalkers];
         readonly List<Station> hubs=new();
         [Serializable] internal sealed class Place {
             public string name;
@@ -64,7 +65,7 @@ namespace Haven
         internal bool enabled=true;
         Vector3 origin;
         long bucket=-1;
-        int intensity=-1;
+        int intensity=-1,crowdLevel=-1;
         internal void Set(Profiles p){profiles=p;bucket=-1;}
         bool Walkable(int j)=>!map.spans[j].underpass&&(map.spans[j].path||map.spans[j].sidewalk);
         void Route(int start,System.Random rng){
@@ -89,6 +90,7 @@ namespace Haven
             if(w.length>14)routes.Add(w);
         }
         void Populate(Vector3 center,DateTimeOffset t,Tile[] tiles,float rain){
+            crowdLevel=SceneDetail.Level(4);
             version=pulse.version;routes.Clear();hubs.Clear();nearest=null;entries=0;
             origin=center;bucket=t.ToUnixTimeSeconds()/3600;intensity=RoundToInt(rain*3);
             int h=profiles?.Hour(t)??(t.Hour+((int)t.DayOfWeek is 0 or 6?48:0));
@@ -138,16 +140,21 @@ namespace Haven
                         float warmth=climate.warm*Clamp01(.55f+climate.Heat(p)*.09f);
                         density*=1+warmth*(climate.HasTree(p)||climate.Cover(p)==10?.55f:-.35f);
                     }
-                    float expected=Min(.21f,density)*(1-.33f*rain)*span.length;
+                    // More through traffic on active daytime frontages. Keep
+                    // the overnight baseline and weather response intact.
+                    float frontage=Clamp01((activity-1)*.35f+density*3.5f);
+                    float flow=1+day*(.12f+.43f*frontage);
+                    float expected=Min(.29f,density*flow*SceneDetail.Crowds)*(1-.33f*rain)*span.length;
                     var rng=new System.Random(unchecked(j*7919+1013));
                     for(int n=FloorToInt(expected+(float)rng.NextDouble());n>0;n--)Route(2*j+rng.Next(2),rng);
                 }
             }
             routes.Sort((a,b)=>(map.Origin(a.edges[0])-center).sqrMagnitude.CompareTo((map.Origin(b.edges[0])-center).sqrMagnitude));
-            if(routes.Count>512)routes.RemoveRange(512,routes.Count-512);
+            int limit=crowdLevel==2?MaxWalkers:crowdLevel==0?384:736;
+            if(routes.Count>limit)routes.RemoveRange(limit,routes.Count-limit);
         }
         readonly Mesh[] umbrellas=new Mesh[4];
-        readonly Matrix4x4[] rainBatch=new Matrix4x4[512];
+        readonly Matrix4x4[] rainBatch=new Matrix4x4[MaxWalkers];
         static Mesh Umbrella(int shade){
             var g=new Geo();
             int hue=shade switch{0=>0x283858,1=>0xb74242,2=>0x167b81,_=>0xe3ae4b};
@@ -168,7 +175,7 @@ namespace Haven
             DateTimeOffset t,Tile[] tiles,float rain){
             visible=0;
             if(!enabled||distance>360||ParisWorld.Outside(center))return;
-            if(version!=pulse.version||bucket!=t.ToUnixTimeSeconds()/3600||intensity!=RoundToInt(rain*3)||(center-origin).sqrMagnitude>46*46)Populate(center,t,tiles,rain);
+            if(crowdLevel!=SceneDetail.Level(4)||version!=pulse.version||bucket!=t.ToUnixTimeSeconds()/3600||intensity!=RoundToInt(rain*3)||(center-origin).sqrMagnitude>46*46)Populate(center,t,tiles,rain);
             var draw=new RenderParams(material){camera=cam,lightProbeUsage=LightProbeUsage.Off,
                 motionVectorMode=MotionVectorGenerationMode.ForceNoMotion,shadowCastingMode=ShadowCastingMode.On,receiveShadows=true};
             double time=t.ToUnixTimeMilliseconds()*.001;

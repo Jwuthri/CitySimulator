@@ -10,7 +10,8 @@ namespace Haven
     {
         readonly Dictionary<Vector2Int,Mesh> landPatches=new();
         readonly HashSet<Vector2Int> changedPatches=new();
-        readonly List<Vector3> patchBuffer=new();
+        readonly List<Vector3> patchBuffer=new(), patchNormals=new();
+        readonly List<Color32> patchSoil=new();
         EarthField earth;
         RegionalBanks banks;
         Texture2D cuts;
@@ -54,7 +55,23 @@ namespace Haven
                     v.y=EarthField.Natural(v.x/16,v.z/16)+earth.Vertex(RoundToInt(v.x/8),RoundToInt(v.z/8))-.035f;
                     patchBuffer[n]=v;
                 }
-                mesh.SetVertices(patchBuffer);mesh.RecalculateBounds();mesh.RecalculateNormals();
+                // Match ScenarioTerrain across the edited patch and its neighbours.
+                float Sample(int i,int j)=>EarthField.Natural(i*.5f,j*.5f)+earth.Vertex(i,j);
+                const int stride=TerrainSteps+1;
+                patchNormals.Clear();patchSoil.Clear();
+                for(int n=0;n<patchBuffer.Count;n++){
+                    var v=patchBuffer[n];
+                    int i=RoundToInt(v.x/8),j=RoundToInt(v.z/8);
+                    float left=n%stride==0?Sample(i-1,j):patchBuffer[n-1].y+.035f;
+                    float right=n%stride==TerrainSteps?Sample(i+1,j):patchBuffer[n+1].y+.035f;
+                    float south=n<stride?Sample(i,j-1):patchBuffer[n-stride].y+.035f;
+                    float north=n+stride>=patchBuffer.Count?Sample(i,j+1):patchBuffer[n+stride].y+.035f;
+                    var normal=LandscapeDetail.Normal(left,right,south,north);
+                    patchNormals.Add(normal);
+                    patchSoil.Add(LandscapeDetail.Soil(i*.5f,j*.5f,Bay.Shore(i*.5f,j*.5f),v.y+.035f,normal));
+                }
+                mesh.SetVertices(patchBuffer);mesh.SetNormals(patchNormals);mesh.SetColors(patchSoil);
+                mesh.RecalculateBounds();
             }
         }
         HashSet<int> submerged=new(),flooded=new();

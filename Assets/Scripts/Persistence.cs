@@ -94,7 +94,7 @@ namespace Haven
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;
             data.streetReadings=CaptureStreet();
             data.values=SaveValues();data.decisions=CopyDecisions();
-            data.streetWorksVersion=1;data.stopHours=passengers.SaveHours();data.stopArchive=passengers.CompletedStops();data.transitDays=CaptureLineDays();data.alerts=CaptureAlerts();data.mayor=mayorMemory.Copy();data.mutedAlerts=(int[])quietUntil.Clone();
+            data.streetWorksVersion=1;data.stopHours=passengers.SaveHours();data.stopArchive=passengers.CompletedStops();data.transitDays=CaptureLineDays();data.trials=trials.ToArray();data.alerts=CaptureAlerts();data.mayor=mayorMemory.Copy();data.mutedAlerts=(int[])quietUntil.Clone();
             var book=ParcelBook.For(tiles);
             if(book.sites.Count>0){
                 data.version=9;data.parcels=book.Capture();
@@ -105,15 +105,116 @@ namespace Haven
         // Never rotate a known unreadable primary over the copy we recovered.
         // WriteSave can run on the autosave worker.
         readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> rejectedSaves=new();
+        // Keep a single gzip JSON document. Whitespace tells the reader where
+        // to split the largest arrays without expanding the entire roster at
+        // once. Older readers can still deserialize the file as one Snapshot.
+        [Serializable] sealed class SaveRows<T> { public T[] items; }
+        const int SaveBatch=4096;
+        const string RowPrefix="{\"items\":[";
+        static void WriteRows<T>(TextWriter writer,T[] source){
+            var batch=new SaveRows<T>();
+            for(int offset=0;offset<source.Length;offset+=SaveBatch){
+                int count=Math.Min(SaveBatch,source.Length-offset);
+                if(batch.items?.Length!=count)batch.items=new T[count];
+                Array.Copy(source,offset,batch.items,0,count);
+                string json=JsonUtility.ToJson(batch);
+                if(!json.StartsWith(RowPrefix,StringComparison.Ordinal)||!json.EndsWith("]}",StringComparison.Ordinal))
+                    throw new InvalidDataException("Unexpected save row layout");
+                if(offset!=0)writer.Write(',');
+                writer.WriteLine(json.Substring(RowPrefix.Length,json.Length-RowPrefix.Length-2));
+            }
+        }
+        static void WriteSnapshot(TextWriter writer,Snapshot data,bool forceTables=false){
+            var city=data.state;
+            if(city?.Citizens==null||(!forceTables&&city.Citizens.Length<100000)){writer.Write(JsonUtility.ToJson(data));return;}
+            var shell=city.Copy();
+            shell.Citizens=Array.Empty<CitizenRecord>();shell.Accounts=Array.Empty<HouseholdRecord>();
+            shell.Bonds=Array.Empty<SocialBond>();shell.Families=Array.Empty<FamilyMember>();
+            string json;
+            try{data.state=shell;json=JsonUtility.ToJson(data);}
+            finally{data.state=city;}
+            var fields=new System.Collections.Generic.SortedDictionary<int,Action>();
+            void Field<T>(string name,T[] records){
+                if(records==null||records.Length==0)return;
+                string key="\""+name+"\":[]";
+                int index=json.IndexOf(key,StringComparison.Ordinal);
+                if(index<0||index!=json.LastIndexOf(key,StringComparison.Ordinal))
+                    throw new InvalidDataException("Missing or ambiguous table "+name);
+                fields.Add(index+key.Length-1,()=>WriteRows(writer,records));
+            }
+            Field(nameof(city.Citizens),city.Citizens);Field(nameof(city.Accounts),city.Accounts);
+            Field(nameof(city.Bonds),city.Bonds);Field(nameof(city.Families),city.Families);
+            writer.WriteLine("\t\t");
+            int cursor=0;
+            foreach(var field in fields){
+                writer.WriteLine(json.Substring(cursor,field.Key-cursor));
+                field.Value();
+                cursor=field.Key;
+            }
+            writer.Write(json.Substring(cursor));
+        }
+        static T[] ReadRows<T>(TextReader reader){
+            var blocks=new System.Collections.Generic.List<T[]>();
+            int count=0;
+            while(reader.Peek()!=']'){
+                string line=reader.ReadLine()??throw new EndOfStreamException();
+                if(count!=0){
+                    if(!line.StartsWith(",",StringComparison.Ordinal))throw new InvalidDataException("Missing row separator");
+                    line=line.Substring(1);
+                }
+                var rows=JsonUtility.FromJson<SaveRows<T>>(RowPrefix+line+"]}").items;
+                if(rows==null||rows.Length==0||rows.Length>SaveBatch)throw new InvalidDataException("Invalid save table");
+                blocks.Add(rows);count=checked(count+rows.Length);
+            }
+            var result=new T[count];
+            int cursor=0;
+            foreach(var block in blocks){block.CopyTo(result,cursor);cursor+=block.Length;}
+            return result;
+        }
+        static Snapshot ReadSnapshot(TextReader reader){
+            if(reader.Peek()!='\t')return JsonUtility.FromJson<Snapshot>(reader.ReadToEnd());
+            string marker=reader.ReadLine();
+            if(marker!="\t\t")return JsonUtility.FromJson<Snapshot>(marker+reader.ReadToEnd());
+            var shell=new System.Text.StringBuilder();
+            CitizenRecord[] people=null;HouseholdRecord[] homes=null;SocialBond[] bonds=null;FamilyMember[] families=null;
+            string line;
+            while((line=reader.ReadLine())!=null){
+                shell.Append(line);
+                if(line.EndsWith("\"Citizens\":[",StringComparison.Ordinal))people=ReadRows<CitizenRecord>(reader);
+                else if(line.EndsWith("\"Accounts\":[",StringComparison.Ordinal))homes=ReadRows<HouseholdRecord>(reader);
+                else if(line.EndsWith("\"Bonds\":[",StringComparison.Ordinal))bonds=ReadRows<SocialBond>(reader);
+                else if(line.EndsWith("\"Families\":[",StringComparison.Ordinal))families=ReadRows<FamilyMember>(reader);
+                else if(!line.EndsWith("}",StringComparison.Ordinal)||reader.Peek()!=-1)throw new InvalidDataException("Incomplete save");
+            }
+            var data=JsonUtility.FromJson<Snapshot>(shell.ToString());
+            if(data?.state==null||people==null)throw new InvalidDataException("Missing saved population");
+            data.state.Citizens=people;
+            if(homes!=null)data.state.Accounts=homes;
+            if(bonds!=null)data.state.Bonds=bonds;
+            if(families!=null)data.state.Families=families;
+            return data;
+        }
         void WriteSave(string path,Snapshot data){
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            using(var file=File.Create(path+".tmp"))
-            using(var zip=new GZipStream(file,System.IO.Compression.CompressionLevel.Fastest))
-            using(var writer=new StreamWriter(zip))writer.Write(JsonUtility.ToJson(data));
+            using(var file=File.Create(path+".tmp")){
+                if(data.state?.Citizens?.Length>=100000)LargeCitySave.Write(file,data);
+                else{
+                    using var zip=new GZipStream(file,System.IO.Compression.CompressionLevel.Fastest);
+                    using var writer=new StreamWriter(zip,new System.Text.UTF8Encoding(false),65536);
+                    WriteSnapshot(writer,data);
+                }
+            }
             if(File.Exists(path))File.Replace(path+".tmp",path,rejectedSaves.ContainsKey(path)?null:path+".bak");
             else File.Move(path+".tmp",path);
             rejectedSaves.TryRemove(path,out _);
         }
+        void RequestCitySave(){
+            if(saveTask!=null&&!saveTask.IsCompleted){Notify("Save in progress");return;}
+            if(!diagnostic&&panel==Panel.City)Close();
+            if(CanStreamSnapshot)manualRequested=true;
+            else Save(false,!diagnostic);
+        }
+
         bool Save(bool automatic=false,bool allowReplay=false){
             if(!automatic&&panel==Panel.City)Close();
             try{
@@ -137,7 +238,11 @@ namespace Haven
                     }
                     saveTask=WriteAfterCapture(saveCapture);
                 }
-                else if(automatic){writing=mark;saveTask=Task.Run(Store);}
+                else if(automatic||allowReplay&&data.state?.Citizens?.Length>=100000){
+                    // An open inspector needs a synchronous snapshot, but the
+                    // disk write is independent. Save-and-exit still waits.
+                    writing=mark;writingManual=!automatic;saveTask=Task.Run(Store);
+                }
                 else{Store();Saved(mark,DateTime.Now,false);Notify(city+" saved");}
                 return true;
             } catch(Exception e){Debug.LogWarning(e.Message);Notify("Could not save the city. Check free space.");return false;}
@@ -181,11 +286,17 @@ namespace Haven
         static Snapshot ReadSave(string path)
         {
             Snapshot data;
-            string json;
-            using(var file=File.OpenRead(path))
-            using(var zip=new GZipStream(file,CompressionMode.Decompress))
-            using(var reader=new StreamReader(zip))json=reader.ReadToEnd();
-            data=JsonUtility.FromJson<Snapshot>(json);
+            using(var file=File.OpenRead(path)){
+                int first=file.ReadByte();file.Position=0;
+                if(first=='T'){
+                    try{data=LargeCitySave.Read(file);}
+                    catch(AggregateException e){throw new InvalidDataException("Invalid large city save",e.GetBaseException());}
+                }else{
+                    using var zip=new GZipStream(file,CompressionMode.Decompress);
+                    using var reader=new StreamReader(zip,System.Text.Encoding.UTF8,true,65536);
+                    data=ReadSnapshot(reader);
+                }
+            }
             if(data?.state==null||data.tiles==null||data.tiles.Length>Count)throw new InvalidDataException();
             int side=SavedSide(data,path);
             bool legacy=data.version==1;

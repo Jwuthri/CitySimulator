@@ -13,6 +13,11 @@ namespace Haven
             if(t.kind!=Kind.Homes||Catalog.Mixed(t)||floors>2||!AutomaticLowRise(t)||
                w<7.3f||d<6.3f||apron<1.28f||margin<.36f||t.style.Key!=0&&!t.style.Automatic)return false;
             float x=body.center.x,z=body.center.y,f=body.yMin,h=pitch*floors;
+            int plan=Pick(6043,8);
+            if(plan==0||plan==2||plan==3||plan==5){
+                GardenVilla(body,floors,pitch,apron,plan);
+                return true;
+            }
             int type=Pick(3201,5);
             bool hip=type==2||type==4;
             bool pair=w>=13&&type!=1&&type!=3;

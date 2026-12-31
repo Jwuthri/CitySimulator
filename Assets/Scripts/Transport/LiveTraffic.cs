@@ -42,6 +42,7 @@ namespace Haven
         internal readonly TrafficMonitor Conditions=new();
         internal RailNetwork Routing;
         void UpdateConditions(int routes){
+            Conditions.Works(workWindows,sim.Tiles,sim.State.Day*24+hour);
             int second=(int)CitySecond;
             if(!Conditions.Begin(sim,routes,second))return;
             if(LocalTraffic&&junctions!=null&&signalRevision==routes&&CitySecond-lastSecond>=0&&CitySecond-lastSecond<=2)
@@ -98,6 +99,7 @@ namespace Haven
                     m.StartWithStops(a,a.RouteMeter);
                 }else m.Start(junctions,j.path,j.meters,a,a.RouteMeter);
             }
+            if(Conditions.Restricted&&m.stamp==frame-1&&!a.Ambulance)j.ReviewRoad(this,a.TaxiEmpty);
             m.stamp=frame;
             float lag=Max(0,a.RouteMeter-m.progress);
             if(m.progress<=a.RouteMeter||m.pose.Hold!=TrafficHold.None){
@@ -109,7 +111,8 @@ namespace Haven
                 a.Braking=m.pose.Braking;a.Indicator=m.pose.Indicator;
             }
             if(a.Taxi&&(lag>.53f||a.Speed>.2f))a.DoorFraction=0;
-            a.Roll=m.pose.Roll;a.Pitch=m.pose.Pitch;
+            a.Roll=m.pose.Roll;a.Pitch=m.pose.Pitch;a.Heave=m.pose.Heave;
+            a.Diverted=m.pose.Diverted;
             m.pose=a;
             float cruise=4.1f;
             if(a.Ambulance)cruise*=1.45f;
@@ -143,6 +146,7 @@ namespace Haven
             }
             lastSecond=CitySecond;
             frame++;bodyCount=otherCount=0;
+            inspectBudget=streetQuality<.7f?5:12;routeBudget=1;
             if(selected>0 && sim.Traveler(selected,out var person)){
                 if(active.TryGetValue(selected,out var cached)&&cached.Sample(sim,hour,out var current,out float walk))
                     Stage(cached,current,walk,true);
@@ -156,6 +160,7 @@ namespace Haven
             through.Populate(junctions,target,hour,sim,selected,elapsed>0,Street,this);
             foreach(var t in through.trips){
                 if(!t.motion.live)continue;
+                if(t.cells.Count==0&&Divert(t.motion,t.points,t.meters,t.points.Count-1))t.length=t.meters[^1];
                 if(bodyCount>=moving.Length)break;
                 moving[bodyCount++]=new Body{driver=t.motion,path=t.points,meters=t.meters,cruise=t.cruise,
                     goal=t.length,selected=t.motion.pose.Id==selected};

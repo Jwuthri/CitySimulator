@@ -138,6 +138,7 @@ namespace Haven
             State.BalanceRemainder=(int)(balance%30);
             int settled=State.ApplyCash((int)(balance/30));
             State.SettledOperating+=settled;
+            State.earnedRates+=result.Income;State.spentRates+=result.Expenses;State.flowDays++;
             State.paidOperations+=settled;
             State.accruedTax+=(long)result.Taxes.Total+result.LandTax;
             bool closing=day%30==0;

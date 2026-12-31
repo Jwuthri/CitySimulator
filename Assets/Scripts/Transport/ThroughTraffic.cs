@@ -185,6 +185,7 @@ namespace Haven
             if((incoming^2)==trip.exit||!TurnRules.Allowed(tiles[cells[^1]],incoming,trip.exit))return false;
             for(int i=start+1;i<alternate.Count;i++)if(tiles[alternate[i]].mapped)return false;
             if(Cost(alternate,start,conditions)+10>=Cost(cells,start,conditions))return false;
+            m.pose.Diverted=true;
             cells.Clear();cells.AddRange(alternate);
             SampleGrid(trip);
             net.Collect(trip.points,trip.meters,m.stops);

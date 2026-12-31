@@ -57,18 +57,54 @@ namespace Haven
         sealed class Truck
         {
             internal int shipment=-1;
+            internal Delivery manifest;
             internal readonly ThroughTraffic.Trip trip=new ThroughTraffic.Trip();
         }
         readonly Truck[] trucks=new Truck[TruckCount];
         int freightVersion=-1,freightCursor;
         float freightMinute=-1;
+        // Share the last live pose with the curb renderer. A route ends on
+        // the carriageway, several metres from the centre of a loading bay.
+        readonly Dictionary<int,(StreetActor pose,int until)> approaches=new();
+        readonly List<int> clearApproaches=new();
+        float DockVan(in Delivery d,float elapsed,ref Vector3 position,ref Vector3 forward){
+            if(!approaches.TryGetValue(d.TruckId,out var join)||join.until!=d.Unload+4)return elapsed;
+            var from=join.pose;
+            Vector3 delta=position-from.Position;
+            float length=delta.magnitude;
+            if(length<.15f)return elapsed;
+            float duration=Clamp(length/2.35f,1.5f,30);
+            float time=elapsed*60/duration;
+            if(Vector3.Dot(from.Forward,forward)<-.4f)forward=-forward;
+            if(time<1){
+                float t=SmoothStep(0,1,time),u=1-t;
+                var first=from.Position+from.Forward*Min(3,length*.33f);
+                var last=position-forward*Min(3,length*.33f);
+                var tangent=u*u*(first-from.Position)+2*t*u*(last-first)+t*t*(position-last);
+                position=u*u*u*from.Position+3*t*u*u*first+3*t*t*u*last+t*t*t*position;
+                if(tangent.sqrMagnitude>.001f)forward=tangent.normalized;
+            }
+            return elapsed-duration/60;
+        }
 
 
         void ResetFreight(float minute)
         {
-            if(freightVersion!=sim.Revision || minute<freightMinute-.001f || minute>freightMinute+.05f){
+            bool jump=minute<freightMinute-.001f||minute>freightMinute+.05f;
+            if(freightVersion!=sim.Revision||jump){
                 freightVersion=sim.Revision;
-                for(int j=0;j<trucks.Length;j++)if(trucks[j]!=null)trucks[j].shipment=-1;
+                approaches.Clear();
+                foreach(var truck in trucks){
+                    if(truck==null||truck.shipment<0)continue;
+                    if(!jump&&truck.shipment<sim.DeliveryCount){
+                        var d=sim.DeliveryAt(truck.shipment);var prior=truck.manifest;
+                        // Keep the live driver and let Divert replace only the
+                        // path ahead after a closure on this same consignment.
+                        if(d.Factory==prior.Factory&&d.Shop==prior.Shop&&d.Departure==prior.Departure&&
+                           d.Cases==prior.Cases&&d.Bay==prior.Bay&&d.Arrival==prior.Arrival)continue;
+                    }
+                    truck.shipment=-1;
+                }
             }
             freightMinute=minute;
         }
@@ -80,7 +116,7 @@ namespace Haven
             truck.shipment=-1;
             var d=sim.DeliveryAt(index);
             trip.points.Clear();trip.meters.Clear();
-            if(d.Bay>0&&sim.Tiles[d.Shop].serviceCurb==d.Bay&&ReservedFreightRoute!=null){
+            if(d.Bay>0&&ReservedFreightRoute!=null){
                 if(sim.ReceivingPoint(d.Shop,out _)!=d.Bay-1||!ReservedFreightRoute(d.Factory,d.Bay-1,trip.points))return null;
             }else if(!FreightRoute(d.Factory,d.Shop,trip.points))return null;
             trip.length=0;trip.meters.Add(0);
@@ -95,7 +131,7 @@ namespace Haven
             float position=trip.length*InverseLerp(d.Departure,d.Unload,minute);
             trip.motion.Start(junctions,trip.points,trip.meters,a,position);
             trip.motion.Position(trip.points,trip.meters);
-            truck.shipment=index;
+            truck.manifest=d;truck.shipment=index;
             return truck;
         }
 
@@ -119,6 +155,11 @@ namespace Haven
             if(FreightRoute==null)return;
             float minute=hour*60;
             ResetFreight(minute);
+            if(approaches.Count>0){
+                clearApproaches.Clear();
+                foreach(var pair in approaches)if(pair.Value.until<=minute)clearApproaches.Add(pair.Key);
+                foreach(int key in clearApproaches)approaches.Remove(key);
+            }
             int count=sim.DeliveryCount;
             if(count==0)return;
             int free=-1;
@@ -126,7 +167,10 @@ namespace Haven
                 var truck=trucks[j];
                 if(truck!=null && truck.shipment>=0){
                     var a=truck.trip.motion.pose;
-                    if(!sim.DeliveryAt(truck.shipment).OnRoad(minute) ||
+                    var load=truck.manifest;
+                    if(load.Bay>0&&minute>=load.Unload&&minute-load.Unload<=.05f)
+                        approaches[load.TruckId]=(a,load.Unload+4);
+                    if(!load.OnRoad(minute) ||
                         a.Id!=selected && (a.Position-target).sqrMagnitude>550*550)truck.shipment=-1;
                 }
                 if(truck==null||truck.shipment<0)free=j;
@@ -157,6 +201,7 @@ namespace Haven
                 if(truck==null||truck.shipment<0)continue;
                 var d=sim.DeliveryAt(truck.shipment);
                 var trip=truck.trip;
+                if(Divert(trip.motion,trip.points,trip.meters,trip.points.Count-1))trip.length=trip.meters[^1];
                 float targetDistance=trip.length*InverseLerp(d.Departure,d.Unload,minute);
                 float scheduled=trip.length/(60*(d.Unload-d.Departure));
                 float catchup=Max(0,targetDistance-trip.motion.progress)*.48f;

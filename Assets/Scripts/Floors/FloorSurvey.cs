@@ -95,7 +95,7 @@ namespace Haven
             int level=Architecture.InteriorModelLevel(t);
             float sy=t.lotWidth!=0&&t.design!=0&&!Mixed?1+.095f*Max(0,t.level-1):1;
             if(!Architecture.Civic(t) && Kind!=K.Industry && !(Kind==K.Homes&&level<=2) && Architecture.CanFinish(t)){
-                var kit=new Haven.Lot(null,seed,level,design,income).Plate(Kind==K.Homes);
+                var kit=new Haven.Lot(null,seed,level,design,income).Plate(t);
                 Plate(kit.width,kit.depth,0,kit.z,kit.floors,kit.pitch*sy);
             }else if(Mixed){
                 int floors=level*2+Pick(462,2)+1;
@@ -107,6 +107,14 @@ namespace Haven
                     bool west=Bay.World==2;
                     int salt=west?335:422;
                     Plate(west?13.35f:14.98f,10.4f,0,.72f,(west?2:3)+Max(Pick(salt,2),Pick(salt+1,2)),2.98f*sy);
+                }else if(level<=2&&Architecture.CanFinish(t)&&!Architecture.CustomModel(t)&&!t.district.historic&&!t.retainShell){
+                    // Vary the garden setback independently of the depth. Keep
+                    // the door centred on the path and the east drive clear.
+                    int form=Pick(13741,5);
+                    float w=7.89f+form*.527f+.096f*Pick(13742,3);
+                    float d=10.43f-form*.659f+.155f*Pick(13743,4);
+                    float front=Min(-4.89f+.346f*Pick(13744,7),5.96f-d);
+                    Plate(w,d,-.58f,front+d*.5f,level,3.04f*sy);
                 }else if(level<=2)Plate(level==2?10.5f:8.6f+.55f*Pick(51,4),7.8f+.5f*Pick(52,4),
                     -.58f,.67f+Pick(53,3)*.26f,level,3.04f*sy);
                 else{

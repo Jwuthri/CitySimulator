@@ -41,6 +41,12 @@ namespace Haven
                 built=Math.Min(cells,(int)Math.Round(cells*lot.block.area/Math.Max(1,(int)parcel.fit.area)));
                 if(lot.block.GardenTree)trees++;
             }
+            if(parcel?.gardenPoints!=null){
+                for(int i=0;i<parcel.gardenPoints.Length;i++){
+                    if(parcel.YardAt(i)==1)trees++;
+                    if(parcel.YardAt(i)==2)shrubs++;
+                }
+            }
             cells=Math.Max(1,cells);
             coverage=(byte)(100*built/cells);
             // Full layout credit at 25–70% coverage. One tree per ten

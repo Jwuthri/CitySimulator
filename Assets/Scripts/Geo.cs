@@ -320,6 +320,9 @@ namespace Haven
             if(up>.95f){
                 switch(rgb){
                     case 0x56606a:return 1;
+                    // Cycle lane resin and markings also pick up aggregate
+                    // and rain. Preserve their pigment under the wet film.
+                    case 0x387d70:case 0xe4ffea:
                     case 0xf5f3de:case 0xf7d18b:return 2;
                     case 0xcac5b5:case 0xd9ceba:return 3;
                     case 0xeee2c9:return 4;

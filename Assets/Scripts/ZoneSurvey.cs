@@ -13,7 +13,6 @@ namespace Haven
             internal Permit firstBlock;
         }
         ZoneQuote quote;
-        readonly System.Collections.Generic.Dictionary<int,ZoneDemand> surveyMarkets=new();
         // A survey can repeat as the pointer moves along the same frontage.
         readonly System.Collections.Generic.Dictionary<int,ParkingLot> surveyedAccess=new();
 
@@ -29,10 +28,11 @@ namespace Haven
             return surveyedAccess[id]=new ParkingLot(id,t,street,yaw,parcel);
         }
         readonly System.Collections.Generic.List<(Footprint box,CurveParcel parcel)> surveyOrder=new();
+        readonly System.Collections.Generic.List<(ulong key,Tile t,Footprint box,CurveParcel parcel)> pendingSurvey=new();
         void SurveyZoning(){
             if(guideMode==3)guideMode=0;
             surveyOrder.Clear();
-            surveyMarkets.Clear();
+            drafts.Clear();
             quote=new ZoneQuote{lo=100,street=-1};
             if(districtBrush||!Zoned((Kind)tool)||hover<0||brush.Count==0||Editing)return;
             var plan=FollowRoad?FrontPlan():Choice();
@@ -49,12 +49,17 @@ namespace Haven
             }
             if(problem==null)view.SurveyPlants(surveyOrder);
             // Match the permit queue even when dragging backwards or around bends.
-            surveyOrder.Sort((a,b)=>a.box.Address.CompareTo(b.box.Address));
-            foreach(var (box,parcel) in surveyOrder)
-                QuoteSite(parcel!=null?FreePlan(parcel,plan):box.SizeTile(plan,box.Address),box,parcel);
+            pendingSurvey.Clear();
+            foreach(var (box,parcel) in surveyOrder){
+                var t=parcel!=null?FreePlan(parcel,plan):box.SizeTile(plan,box.Address);
+                t.level=0;
+                pendingSurvey.Add((sim.Priority(box.Address,t,sim.DraftGroup(t,box,out _)),t,box,parcel));
+            }
+            pendingSurvey.Sort((a,b)=>a.key.CompareTo(b.key));
+            foreach(var item in pendingSurvey)QuoteSite(item.t,item.box,item.parcel);
         }
         void QuoteSite(Tile t,Footprint box,CurveParcel parcel=null){
-            var permit=sim.SurveyPermit(t,box,out int demand,out int street,out int available,surveyMarkets);
+            var permit=DraftPermit(t,box,out int demand,out int street,out int available);
             int need=CitySim.OpeningSize(t);
             if(quote.sites==0 || permit==Permit.Size && quote.firstBlock==Permit.Ready){
                 quote.need=need;quote.available=available;
@@ -204,7 +209,7 @@ namespace Haven
                     int loading=sim.LoadingPoint(q.street,out int steps);
                     detail=loading<0?"No loading point · supplies blocked":$"{cap} jobs   ·   Loading {Location(loading)}   ·   {steps*Size} m walk";
                 }
-                status=q.review<q.sites?$"{q.review}/{q.sites} ready   ·   "+PermitHint(q.firstBlock):PermitHint(q.firstBlock);
+                status=q.review<q.sites?$"{q.review}/{q.sites} in review   ·   "+PermitHint(q.firstBlock):PermitHint(q.firstBlock);
                 if(q.firstBlock==Permit.Size)
                     status=(q.sites>1?$"{q.review}/{q.sites} fit   ·   ":"")+MarketLine(kind,q.need,q.available);
                 else if(q.sites==1&&q.review==1)status=MarketLine(kind,q.need,q.available)+$"   ·   {CitySim.ReviewDays}-day review";

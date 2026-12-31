@@ -158,7 +158,7 @@ namespace Haven
                         int count=stays?.Length??0;
                         Heading("Temporary housing",$"{wallet.displacedPeople} away from home   ·   {wallet.displacedPeople-wallet.sheltered} in vacant homes   ·   {wallet.sheltered} in shelters");
                         reliefOffset=Clamp(reliefOffset,0,Max(0,count-1));
-                        if(count==0)Txt(R(x,y+113,654,28),"No households currently displaced by fire.",15,Mint);
+                        if(count==0)Txt(R(x,y+113,654,28),"No households currently displaced.",15,Mint);
                         for(int i=0;i<4&&i+reliefOffset<count;i++){
                             var stay=stays[i+reliefOffset];float top=y+78+i*69;
                             Fill(R(x,top,663,63),Soft,8);
@@ -166,7 +166,9 @@ namespace Haven
                             Txt(R(x+11,top+4,414,25),name+"   ·   "+stay.members+" displaced   ·   Day "+stay.day,15,White,true);
                             Txt(R(x+11,top+30,428,24),Location(stay.home)+"   →   "+(stay.shelter?"Shelter   ":"Temporary home   ")+Location(stay.host),14,Pearl);
                             if(Button(R(x+433,top+12,99,36),"Visit")){Close();GoToLot(stay.host,45);return;}
-                            if(Button(R(x+538,top+12,114,36),"Repairs")){InspectDamage(stay.home);return;}
+                            if(stay.until>0){
+                                if(Button(R(x+538,top+12,114,36),"Weather")){OpenHall();hallTab=5;return;}
+                            }else if(Button(R(x+538,top+12,114,36),"Repairs")){InspectDamage(stay.home);return;}
                         }
                         if(Link(0,"Dispatch"))reliefPage=false;
                         if(reliefOffset>0&&Link(1,"Previous"))reliefOffset=Max(0,reliefOffset-4);
@@ -194,7 +196,7 @@ namespace Haven
                         var e=calls[0];Row(2,"Last ambulance",Location(e.home));
                         Row(3,"Call to scheduled arrival",(e.arrival-e.call)+" min");
                     }
-                    Row(4,"Fire damage",v.damagedBuildings+(v.damagedBuildings==1?" building":" buildings")+"   ·   "+(v.damagedSpace+wallet.displacedPeople)+" spaces closed");
+                    Row(4,"Fire damage",v.damagedBuildings+(v.damagedBuildings==1?" building":" buildings")+"   ·   "+v.damagedSpace+" spaces closed");
                     if(wallet.displacedPeople>0){
                         if(Button(R(x,y+294,659,32),$"Temporary housing    ·    {wallet.displacedPeople} displaced    ·    {wallet.sheltered} in shelters    ›")){
                             reliefPage=true;reliefOffset=0;

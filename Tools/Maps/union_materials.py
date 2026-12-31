@@ -262,20 +262,31 @@ def shop_material(side,lo,hi,base,image,opposite,ppm,glass):
         color=photo*.57+np.array([138,128,113])*.43
     return color.astype('u1')
 
-def materials(g,name,source,ppm,post=None):
+def materials(g,name,source,ppm,fronts=None):
     """Keep LUNA's entrance assemblies and replace generic upper grids.
     Select only front elevations. The returns of deep courts are separate.
     """
     sides={'Post Street':'N','Stockton Street':'E','Powell and Geary':'WS'}[name]
     trim=Geometry()
-    if post is not None:
-        from post.facades import build
-        with np.load(post) as survey:
-            yield from build(trim,survey)
+    fronts=fronts or {}
+    for street,(module,path) in fronts.items():
+        with np.load(path,allow_pickle=False) as survey:
+            print("Applying Street View",street,survey.files,flush=True)
+            yield from module.build(trim,survey)
+            if street=='powell':
+                from post.returns import courts
+                yield from courts(trim,survey)
+    if 'stockton' in fronts:
+        # This tower stands behind the shop podium, above the Street View sightline.
+        tower=next(p for p in PANELS if p[0]=='E' and p[4]>16)
+        yield elevation(tower,source['E'],ppm,trim)
+        yield from trim.bake(name+' • architectural trim')
+        return
     tri=np.array(g.points)[np.array(g.faces)]
     colors=np.array(g.colors)
     remove=np.zeros(len(tri),bool)
     for side in sides:
+        if side=='W' and 'powell' in fronts or side=='S' and 'geary' in fronts:continue
         u,d,z=along(side,tri)
         x,depth,low,high=u.mean(1),d.mean(1),z.min(1),z.max(1)
         alongwall=np.ptp(u,axis=1)
@@ -285,7 +296,7 @@ def materials(g,name,source,ppm,post=None):
         if side=='N':panels.append(('N',27.08,60.85,61.33,13.3,0))
         for panel in panels:
             _,lo,hi,plane,base,top=panel[:6]
-            if post is not None and side=='N' and top:continue
+            if side=='N' and ('post' if top else 'apple') in fronts:continue
             inside=(x>=lo-.001)&(x<=hi+.001)&(abs(depth-plane)<3.9)
             if top:
                 # Backing slabs spanning a whole storey, and the hotel
@@ -305,7 +316,7 @@ def materials(g,name,source,ppm,post=None):
             yield textured(f'{side} displays {lo:g}',faces,np.arange(len(faces)).reshape(-1,3),
                            coords.clip(0,1),pixels)
             remove|=glass
-    if 'W' in sides:
+    if 'W' in sides and 'powell' not in fronts:
         # The same hotel masonry turns into the two light courts.
         for y,sign in ((-26.4,1),(-15.7,-1),(.1,1),(10.2,-1)):
             y0=y+sign*.34

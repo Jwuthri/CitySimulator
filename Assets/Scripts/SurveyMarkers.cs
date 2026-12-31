@@ -23,8 +23,20 @@ namespace Haven
     {
         static readonly Color32 curbInk=Geo.C(0xb7edff,253),titleInk=Geo.C(0xf9fcff,255);
         static readonly Color32 surveyBase=Geo.C(0x101925,189);
-        readonly Dictionary<Vector2Int,Vector3> surveyPins=new();
-        readonly List<(Vector3 point,Color32 color,float radius,bool stake)> surveyMarks=new();
+        readonly Dictionary<Vector2Int,int> surveyPins=new();
+        // Each visible dot keeps its owner, so picking and drawing share the
+        // exact same samples, even at a shared edge or a change of zoom.
+        struct SurveyNode {
+            internal Vector3 point;
+            internal Vector3? covered;
+            internal Color32 color;
+            internal float radius;
+            internal bool stake,curb,corner;
+            internal int site,segment;
+        }
+        const int StrokeNode=-2,StreetNode=-1,GridNode=-3;
+        readonly List<SurveyNode> surveyMarks=new();
+        int markingSite;
         float pinRadius,pinSpacing;
         int markStep,surveyHeading,surveyPitch;
         bool fineSurvey;
@@ -53,7 +65,7 @@ namespace Haven
             pinSpacing=markStep*.72f;
             int x=center%N,z=center/N;
             surveyCenter=Pos(x,z);
-            if(FreeLot&&!reviewingRow&&fineSurvey&&hover>=0){
+            if(FreeLot&&!ZoneCompact&&!reviewingRow&&fineSurvey&&hover>=0){
                 var extent=ZoneStep*7;
                 for(int i=-6;i<=6;i++){
                     var a=surveyCenter+Vector3.right*(i*ZoneStep);
@@ -64,6 +76,7 @@ namespace Haven
             }
             // Subdivide the actual surveyed perimeter, including both arcs of a
             // curved property. The small planning grid never crosses a roof.
+            markingSite=StrokeNode;
             if(!reviewingRow&&hover>=0){
                 int active=0;
                 if(surveyOrder.Count>1){
@@ -88,13 +101,20 @@ namespace Haven
             }
             if(HasBatch)for(int j=0;j<reviewSites.Count;j++){
                 int i=(rowIndex+j)%reviewSites.Count;
+                markingSite=i;
                 PlotMarks(reviewSites[i],gridReview?reviewBoxes[i]:default,reviewingRow&&j==0,
                     i==rowProblem||reviewingRow&&j==0&&parcelDrag?.issue!=null);
             }
             parcelMarks=surveyMarks.Count;
+            markingSite=StreetNode;
             if(size<=49){
                 int span=Clamp(CeilToInt(distance*.82f/Size),6,19);
                 Boundaries(x-span,z-span,x+span,z+span,NearbyEdge,true);
+            }
+            if(ZoneCompact&&FreeLot&&!reviewingRow&&fineSurvey&&hover>=0){
+                markingSite=GridNode;
+                for(int dz=-5;dz<=5;dz++)for(int dx=-5;dx<=5;dx++)
+                    SurveyPin(surveyCenter+new Vector3(dx*ZoneStep,0,dz*ZoneStep),Geo.C(0xebffff,138),false);
             }
             foreach(var m in surveyMarks)
                 guideArt.SurveyMark(m.point,Vector3.right*m.radius,Vector3.forward*m.radius,m.color,false);
@@ -118,14 +138,14 @@ namespace Haven
                 return;
             }
             if(p.free){
-                for(int i=0;i<p.ring.Length;i++)MarkSide(p.Point(i),p.Point((i+1)%p.ring.Length),i==0,active,invalid);
+                for(int i=0;i<p.ring.Length;i++)MarkSide(p.Point(i),p.Point((i+1)%p.ring.Length),i==0,active,invalid,i);
                 return;
             }
             int last=p.Last,end=p.ring.Length-1;
             MarkArc(p,0,last,true,active,invalid);
             MarkArc(p,last+1,end,false,active,invalid);
-            MarkSide(p.Point(last),p.Point(last+1),false,active,invalid);
-            MarkSide(p.Point(end),p.Point(0),false,active,invalid);
+            MarkSide(p.Point(last),p.Point(last+1),false,active,invalid,last);
+            MarkSide(p.Point(end),p.Point(0),false,active,invalid,end);
         }
 
         void MarkArc(CurveParcel p,int start,int end,bool curb,bool active,bool invalid){
@@ -138,7 +158,7 @@ namespace Haven
                 var ink=EdgeLine(a,b,curb,active,invalid);
                 float segment=Vector3.Distance(a,b);
                 while(k<steps&&k*length/steps<offset+segment){
-                    SurveyPin(Vector3.Lerp(a,b,(k*length/steps-offset)/segment),ink,active);k++;
+                    SurveyPin(Vector3.Lerp(a,b,(k*length/steps-offset)/segment),ink,active,segment:i,corner:k==0,curb:curb);k++;
                 }
                 offset+=segment;
             }
@@ -153,22 +173,34 @@ namespace Haven
             GuideBand(a,b,n,n,-width,width,ink);
             return ink;
         }
-        void MarkSide(Vector3 a,Vector3 b,bool curb,bool active,bool invalid){
+        void MarkSide(Vector3 a,Vector3 b,bool curb,bool active,bool invalid,int segment=0){
             var ink=EdgeLine(a,b,curb,active,invalid);
             int steps=Max(1,RoundToInt(Vector3.Distance(a,b)/markStep));
-            for(int i=0;i<steps;i++)SurveyPin(Vector3.Lerp(a,b,i/(float)steps),ink,active);
+            for(int i=0;i<steps;i++)SurveyPin(Vector3.Lerp(a,b,i/(float)steps),ink,active,segment:segment,corner:i==0,curb:curb||i==0&&segment==1);
         }
-        void SurveyPin(Vector3 point,Color32 ink,bool active,bool nearby=false){
+        void SurveyPin(Vector3 point,Color32 ink,bool active,bool nearby=false,int segment=0,bool corner=false,bool curb=false){
             point.y=.52f;
             var key=Vector2Int.FloorToInt(new Vector2(point.x,point.z)/pinSpacing);
             for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
-                if(surveyPins.TryGetValue(key+new Vector2Int(x,z),out var other)&&
-                    (point-other).sqrMagnitude<pinSpacing*pinSpacing)return;
-            surveyPins[key]=point;
+                if(surveyPins.TryGetValue(key+new Vector2Int(x,z),out int index)){
+                    var other=surveyMarks[index];
+                    float gap=(point-other.point).sqrMagnitude;
+                    if(gap>=pinSpacing*pinSpacing)continue;
+                    // Keep the closest stationary snap target under a moving
+                    // stake. Otherwise approaching a dot can erase the target.
+                    if(other.site==StrokeNode&&markingSite!=StrokeNode&&
+                       (!other.covered.HasValue||gap<(other.covered.Value-other.point).sqrMagnitude)){
+                        other.covered=point;other.curb=curb;
+                        surveyMarks[index]=other;
+                    }
+                    return;
+                }
+            surveyPins[key]=surveyMarks.Count;
             bool post=active&&guideSize<36;
             if(post)activeStakes++;
             if(nearby)streetMarks++;
-            surveyMarks.Add((point,ink,pinRadius*(active?1.24f:nearby?.94f:1.03f),post));
+            surveyMarks.Add(new SurveyNode{point=point,color=ink,stake=post,site=markingSite,segment=segment,
+                corner=corner,curb=curb,radius=pinRadius*(markingSite==GridNode?.59f:active?1.24f:nearby?.94f:1.03f)});
         }
 
         void NearbyEdge(Vector3 a,Vector3 b,string label){
@@ -184,7 +216,7 @@ namespace Haven
             for(int i=0;i<=steps;i++){
                 var point=Vector3.Lerp(a,b,i/(float)steps);
                 if((point-surveyCenter).sqrMagnitude>range*range)continue;
-                SurveyPin(point,property?titleInk:curbInk,false,true);
+                SurveyPin(point,property?titleInk:curbInk,false,true,curb:!property);
             }
         }
     }

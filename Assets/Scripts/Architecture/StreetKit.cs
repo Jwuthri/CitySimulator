@@ -51,9 +51,38 @@ namespace Haven
 
     internal readonly partial struct Lot
     {
-        // Match the existing floor survey, including its design salts. No two
-        // draw passes may independently choose a tower height or street wall.
-        internal StreetPlate Plate(bool homes){
+        // The same envelope drives the floor survey, the street mesh and the
+        // skyline. Finishes, damage, ownership and the camera never resize it.
+        internal StreetPlate Plate(Tile t){
+            bool homes=t.kind==Kind.Homes;
+            var baseline=StandardPlate(homes);
+            if(t.mapped||t.retainShell||t.district.historic||Architecture.CustomModel(t)||
+               Catalog.Mixed(t)||t.design==3&&!homes)return baseline;
+            int form=Pick(13741,5);
+            float width,depth,front,height;
+            if(homes){
+                // Narrow, deep walk-ups and broad blocks with shallow plans.
+                width=9.67f+.97f*form+Pick(13742,4)*.107f;
+                depth=11.61f-.49f*form+Pick(13743,4)*.13f;
+                front=-5.68f+Pick(13744,6)*.236f;
+                height=2.89f+Pick(13745,5)*.086f;
+            }else if(level<=2){
+                width=8.44f+1.28f*form+Pick(13742,4)*.13f;
+                depth=10.56f-.58f*form+Pick(13743,5)*.145f;
+                front=-4.31f+Pick(13744,6)*.304f;
+                height=(level==1?3.58f:3.49f)+Pick(13745,5)*(level==1?.279f:.131f);
+            }else{
+                width=9.94f+.966f*form+Pick(13742,3)*.092f;
+                depth=11.95f-.668f*form+Pick(13743,4)*.147f;
+                front=-5.99f+Pick(13744,6)*.244f;
+                height=(level==3?3.02f:3.21f)+Pick(13745,5)*.117f;
+            }
+            // Reserve the rear clearance for ledges, balconies and corner arcs.
+            front=Min(front,(homes?6.31f:7.18f)-depth);
+            return new StreetPlate(width,depth,front+depth*.5f,baseline.floors,height);
+        }
+
+        StreetPlate StandardPlate(bool homes){
             if(homes){
                 int floors=(level==3?3+Pick(17,2):level==4?5+Pick(17,3):9+Pick(17,5))+(design==3?2:0);
                 return new StreetPlate(11.3f+Pick(18,3)*.54f,10.25f+Pick(19,3)*.58f,.45f,floors,2.9f);
@@ -94,14 +123,15 @@ namespace Haven
         internal void StreetBlock(Tile t,bool restaurant,int sides){
             bool home=t.kind==Kind.Homes;
             bool office=!home&&(Catalog.Office(t)||level>=4);
-            var p=Plate(home);
+            var p=Plate(t);
             var wall=Skin(t);var frame=Frame(t);
             if(!home&&p.floors>=7)TowerColours(t,ref wall,ref frame);
             float front=p.z-p.depth*.5f,h=p.floors*p.pitch;
             Yard(Paving);
             Top(0,.045f,p.z,p.width+.57f,p.depth+.62f,C(0x817e73));
             var o=V(0,0,p.z);
-            if(CityElevation(t,p,home,office,restaurant)){
+            bool composed=CityElevation(t,p,home,office,restaurant);
+            if(composed){
                 // The entrance is built into the street-facing podium.
             }else if(Modules(t,0,p.z,p.width,p.depth,p.floors,p.pitch,true)){
                 // Keep the path to the simulated street door in the same place.
@@ -120,7 +150,7 @@ namespace Haven
                     if(f!=0&&t.style.ground!=Facade.Auto)
                         StyledFloor(t.style.ground,o,f,r,-span*.5f,span*.5f,0,p.pitch,f*71,frame);
                     else if(f!=0)StreetBays(t,o,f,r,span,0,0,p.pitch,office,false,wall,frame,true);
-                    else StreetEntry(front,span,p.pitch,home,office,restaurant,frame,t.style.ground);
+                    else StreetEntry(front,span,p.pitch,home,office,restaurant,frame,t.style.ground,t.condition.closed>0);
                     if(Fine){
                         Trim(o,f,0,p.pitch-.065f,r+.085f,span+.16f,.18f,.23f,Shade(wall,.91f));
                         Panel(o,f,0,.20f,r+.04f,span,.28f,Dark);
@@ -148,11 +178,17 @@ namespace Haven
                     StreetRoof(t,o,p.width,p.depth,h,wall,frame);
             }
             if(!Fine)return;
-            if(!t.mapped)AddressPlate(V(0,2.56f,front-.385f),Vector3.right,Vector3.back,0);
+            if(!t.mapped){
+                if(composed&&!home&&!office)AddressPlate(V(p.width*.5f-.19f,1.68f,front-.559f),Vector3.right,Vector3.back,0);
+                else AddressPlate(V(0,2.56f,front-.385f),Vector3.right,Vector3.back,0);
+            }
             // A public walk through the middle always reaches the same entrance.
             float walk=8+front;
-            Top(0,.061f,front-walk*.5f,2.42f,walk,Stone);
-            if(walk>2.1f){
+            if(composed)Threshold(front,walk,office);
+            else Top(0,.061f,front-walk*.5f,2.42f,walk,Stone);
+            if(composed&&BuildingNames.Retail(t)&&!home&&!office&&t.condition.closed==0&&walk>3.52f){
+                ShopApron(front,p.width,restaurant);
+            }else if(walk>2.1f){
                 int sign=Pick(831,2)==0?-1:1;
                 float side=sign*(p.width*.5f-1.1f),z=front-walk*.60f;
                 B(side,.31f,z,1.68f,.53f,.79f,Concrete);
@@ -162,7 +198,11 @@ namespace Haven
                 else if(walk>2.8f)Bench(V(-side,.06f,z),0);
             }
         }
-        void StreetEntry(float front,float width,float pitch,bool home,bool office,bool restaurant,Color32 frame,Facade ground){
+        void StreetEntry(float front,float width,float pitch,bool home,bool office,bool restaurant,Color32 frame,Facade ground,bool shut=false){
+            if(!home&&!office&&ground==Facade.Auto&&Fine){
+                RetailFront(front,width,pitch,restaurant?"CAFE":BuildingNames.TradeWord(seed),shut);
+                return;
+            }
             var o=V(0,0,front);
             float door=office?2.58f:1.96f,head=Min(pitch-.49f,2.66f);
             Panel(o,0,0,head*.5f,.056f,door+.42f,head,Dark);
@@ -179,15 +219,6 @@ namespace Haven
                 for(int b=-1;b<=1;b++)Panel(o,0,u+b*w*.305f,(sill+head)*.5f,.074f,.073f,head-sill,Ink);
                 Trim(o,0,side*(door*.5f+.11f),head*.5f,.22f,.25f,head,.46f,Stone);
                 Trim(o,0,side*(width*.5f-.18f),pitch*.5f,.105f,.35f,pitch,.25f,Stone);
-                if(!home&&!office){
-                    // A sloping canvas with a narrow valance over a glazed display.
-                    var a=o+Local(0,u-w*.51f,head-.29f,1.03f);
-                    var b=a+V(0,.38f,.97f);var span=Vector3.right*w*1.02f;
-                    g.Quad(a,b,b+span,a+span,frame);
-                    Panel(o,0,u,head-.37f,1.035f,w*1.02f,.18f,frame);
-                    for(int j=-3;j<=3;j++)Panel(o,0,u+w*j*.139f,head-.37f,1.04f,.095f,.18f,Ivory);
-                    Panel(o,0,u,.69f,.068f,w,.058f,Gold);
-                }
             }
             if(!Fine)return;
             Panel(o,0,0,head*.5f,.1f,.085f,head-.11f,Steel);
@@ -196,22 +227,7 @@ namespace Haven
             if(!office&&!home){
                 B(0,head+.45f,front-.16f,4.24f,.61f,.32f,frame);
                 string trade=restaurant?"CAFE":BuildingNames.TradeWord(seed);
-                StoreSign(0,head+.45f,front-.329f,trade,.092f);
-                if(width>5.4f&&ground==Facade.Auto){
-                    float display=(width+door)*.25f;
-                    bool books=trade=="BOOKS",plant=trade=="FLORA";
-                    for(int side=-1;side<=1;side+=2){
-                        float x=side*display;
-                        B(x,.77f,front-.191f,1.24f,.084f,.28f,frame);
-                        for(int item=-2;item<=2;item++){
-                            float height=.16f+.053f*Pick(520+item+side*7,4);
-                            float center=x+item*.208f;
-                            B(center,.81f+height*.5f,front-.2f,books?.143f:.184f,height,.159f,
-                                books?FasciaPaint[Pick(61+item+side*8,FasciaPaint.Length)]:plant?C(0xb57854):item%2==0?Gold:Ivory);
-                            if(plant)g.Cylinder(V(center,.81f+height,front-.2f),.116f,.22f,C(0x496f41),6,.04f);
-                        }
-                    }
-                }
+                ShopTitle(V(0,head+.45f,front-.34f),trade,3.81f,.417f,Light,true);
             }
         }
 

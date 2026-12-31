@@ -32,7 +32,7 @@ namespace Haven
                 if(d.magnitude<5)continue;
                 var inward=new Vector2(-d.y,d.x).normalized;
                 var center=(wall.a+wall.b)*.5f+inward*3.1f;
-                if(!block.Inside(center)||block.Clearance(center)<2.6f||
+                if(!block.RoofSpace(center,2.6f)||
                    Vector2.Distance(center,new Vector2(block.doorX,block.doorZ+2.45f))<4)continue;
                 // Reject duplicate locations on split or opposing wall edges.
                 if(fitted>0&&(center-first).sqrMagnitude<25 || fitted>1&&(center-second).sqrMagnitude<25)continue;

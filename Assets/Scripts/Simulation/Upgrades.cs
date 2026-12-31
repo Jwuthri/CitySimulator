@@ -129,6 +129,7 @@ namespace Haven
         public NativeArray<Tile> Map;
         [ReadOnly] public NativeArray<Site> Sites;
         public NativeList<Commission> Started;
+        public NativeList<BidWait> Waiting;
         public Builders Builders;
         // Percent of the usual work that lenders will back.
         public int Rate,Appetite,Day;
@@ -187,12 +188,22 @@ namespace Haven
             int free=Crews(math.max(Region,Local(residents)),Appetite)-busy,floors=Crews(Local(residents),Appetite)-adding;
             long credit=Builders.Credit;
             Started.Clear();
-            for(int j=0;j<bids.Length&&free>0;j++){
+            Waiting.Clear();
+            int lastRepair=-1;
+            for(int j=0;j<bids.Length;j++){
                 int lot=(int)(uint)bids[j];
                 var t=Map[lot];
+                if(free<=0){
+                    if(t.level==0)Waiting.Add(new BidWait{lot=lot,day=Day,repair=lastRepair});
+                    continue;
+                }
                 var work=Price(lot,t);
                 long loan=Builders.Loan(work.Cost);
-                if(t.level>0&&floors<=0||credit<(t.kind==Kind.Homes&&t.level==0?1:loan))continue;
+                if(t.level>0&&floors<=0||credit<(t.kind==Kind.Homes&&t.level==0?1:loan)){
+                    if(t.level==0)Waiting.Add(new BidWait{lot=lot,day=Day,credit=true});
+                    continue;
+                }
+                lastRepair=t.condition.damage>0?lot:-1;
                 credit-=loan;free--;if(t.level>0)floors--;
                 if(t.condition.damage>0){
                     t.condition.work=1;t.condition.daysLeft=Viability.RepairDays(t.condition.damage);
@@ -260,11 +271,24 @@ namespace Haven
         }
     }
 
+    internal struct BidWait { internal int lot,day,repair;internal bool credit; }
+
     public sealed partial class CitySim
     {
+        NativeList<BidWait> bidWaits;
+        internal string LastBid(int id){
+            if(bidWaits.IsCreated)for(int i=0;i<bidWaits.Length;i++){
+                var w=bidWaits[i];
+                if(w.lot!=id)continue;
+                string cause=w.credit?"Credit allocated":w.repair>=0?"Last crew took a repair":"All crews assigned";
+                return $"Day {w.day} · {cause}";
+            }
+            return null;
+        }
         JobHandle Upgrade(int day,JobHandle after){
             if(!commissions.IsCreated)commissions=new NativeList<Commission>(64,Allocator.Persistent);
-            return MidnightProbe.Lap(new UpgradeJob{Sites=sites,Started=commissions,Builders=Trade,Infill=State.charter.Running,
+            if(!bidWaits.IsCreated)bidWaits=new NativeList<BidWait>(64,Allocator.Persistent);
+            return MidnightProbe.Lap(new UpgradeJob{Waiting=bidWaits,Sites=sites,Started=commissions,Builders=Trade,Infill=State.charter.Running,
             Buildings=buildings,Counters=counts,ZoneOf=zoneOf,
             Networks=networks,Shares=shares.AsDeferredJobArray(),Economies=economies.AsDeferredJobArray(),Quotes=propertyQuotes,Reports=reports,Map=map,
             Day=day,Rate=Book.FixedRate,Appetite=State.compact.Housing(State.HousingAppetite,day)}.Schedule(after),"upgrades");

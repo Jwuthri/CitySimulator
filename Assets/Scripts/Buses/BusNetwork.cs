@@ -15,6 +15,7 @@ namespace Haven
         // Keep the paid local stops when running a limited-stop loop.
         public int[] localStops;
         public int coach; // 0 city coach, 1 campus shuttle, 2 school bus
+        public bool extraCoach;
         public int frequency; // 0 automatic, 1 frequent, 2 reduced
         public bool Express => localStops!=null && localStops.Length>=4;
         public bool Active => route != null && route.Length > 0;
@@ -72,7 +73,7 @@ namespace Haven
 
         internal BusLine Snapshot()
         {
-            var copy=new BusLine { ticket=ticket,surveyed=surveyed, stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency, coach=coach };
+            var copy=new BusLine { extraCoach=extraCoach,ticket=ticket,surveyed=surveyed, stops=(int[])stops.Clone(), localStops=(int[])localStops?.Clone(), frequency=frequency, coach=coach };
             if(!Active) return copy;
             copy.date=date;
             copy.signature=signature;
@@ -240,7 +241,7 @@ namespace Haven
                     l.stops=l.localStops;l.localStops=null;
                 }
             }
-            l.frequency=frequency;
+            l.frequency=frequency;l.extraCoach=false;
             Refresh();
             return null;
         }
@@ -511,7 +512,7 @@ namespace Haven
             }
 
             l.Metres=RoundToInt(length);
-            int fleet=FleetTarget(length,l.frequency);
+            int fleet=Min(MaxFleet,FleetTarget(length,l.frequency)+(l.extraCoach?1:0));
             l.Requested=fleet;
             if(sim.State.MunicipalFleet){
                 // One contracted coach per route keeps the timetable usable

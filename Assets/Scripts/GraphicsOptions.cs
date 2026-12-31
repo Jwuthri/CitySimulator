@@ -16,6 +16,8 @@ namespace Haven
         internal static float Facades=>Range(2);
         internal static bool Reflections(bool high)=>Level(3)==2||Level(3)==1&&high;
         internal static float Crowds=>Range(4);
+        internal static int Lens=>Level(5);
+        internal static float Exposure=>Level(6) switch{1=>-.29f,2=>.29f,_=>0};
     }
 
     public sealed partial class HarborView
@@ -30,7 +32,20 @@ namespace Haven
         Vector3 sampleFocus;
         float sampleAngle,sampleTilt,sampleDistance;
         string baselineTime,streetIssue;
-        static readonly string[] detailNames={"Shadow reach","Tree detail","Façade distance","Water reflections","Moving crowds"};
+        static readonly string[] detailNames={"Shadow reach","Tree detail","Façade distance","Water reflections","Moving crowds","Depth of field","Exposure"};
+        static readonly string[] lensNames={"Off","Street","Macro"},exposures={"Neutral","−0.3","+0.3"};
+        // Use the current orbit target as the focal plane. Foot-level views
+        // use a pedestrian distance instead of the orbit camera's radius.
+        void SetLens(bool steady){
+            float focusDepth=onFoot?5:Max(2,Vector3.Dot(focus-cam.transform.position,cam.transform.forward));
+            float slope=2*Tan(cam.fieldOfView*Deg2Rad*.5f);
+            float budget=traffic?.StreetQuality??1;
+            Shader.SetGlobalVector("_Lens",new Vector4(focusDepth,steady&&!quick?SceneDetail.Lens:0,
+                SceneDetail.Exposure,budget));
+            Shader.SetGlobalVector("_FrustumScale",new Vector4(cam.aspect*slope,slope,Grid.SeaLevel,SceneDetail.Level(3)==0?0:1));
+            var up=cam.transform.InverseTransformDirection(Vector3.up);
+            Shader.SetGlobalVector("_CityVertical",new Vector4(up.x,up.y,up.z,cam.transform.position.y));
+        }
         static readonly string[] ranges={"Short","Normal","Long"},mirrors={"Off","Auto","On"};
         void OpenGraphics(){
             previousGraphics=SceneDetail.value;
@@ -59,14 +74,15 @@ namespace Haven
         void GraphicsSheet(){
             float x=W-469,y=(H-558)/2;
             Card(R(x,y,446,558),18);x+=21;
-            Txt(R(x,y+14,342,36),"Graphics   /   "+(quick?"Fast":"High"),21,White,true);
+            Txt(R(x,y+14,342,36),"Graphics   /   "+(quick?"Fast":cinematic?"Cinematic":"High"),21,White,true);
             if(Sym(R(x+368,y+14,36,36),24,"Revert and close")){FinishGraphics(false);return;}
             Txt(R(x,y+57,398,24),"The city is paused. Changes affect rendering only.",14,Muted);
-            for(int i=0;i<5;i++){
-                float top=y+93+i*46;
-                Txt(R(x,top,161,36),detailNames[i],14,Pearl,true);
+            for(int i=0;i<detailNames.Length;i++){
+                float top=y+79+i*36;
+                var choices=i==3?mirrors:i==5?lensNames:i==6?exposures:ranges;
+                Txt(R(x,top,161,32),detailNames[i],14,Pearl,true);
                 for(int j=0;j<3;j++)
-                    if(LotTab(R(x+162+j*81,top,78,34),(i==3?mirrors:ranges)[j],SceneDetail.Level(i)==j))
+                    if(LotTab(R(x+162+j*81,top,78,31),choices[j],SceneDetail.Level(i)==j))
                         SetGraphics((SceneDetail.value&~(3<<(2*i)))|(j<<(2*i)));
             }
             Fill(R(x,y+333,404,1),Line);

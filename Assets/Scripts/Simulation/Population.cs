@@ -210,12 +210,17 @@ namespace Haven
 
         // Grow small pools geometrically. At city scale allow migration room
         // without doubling every citizen buffer on a single extra arrival.
+        // Keep the roster, accounts and social scratch space on the same
+        // growth schedule. In Eastbank the first year's growth crosses
+        // 2^20, previously triggering three reallocations at one midnight.
+        internal static int PopulationCapacity(int needed,int minimum=256) =>
+            needed<=131072?math.ceilpow2(math.max(minimum,needed)):
+                (needed+needed/16+32767)&~32767;
         void EnsureRoom(int needed)
         {
             int current = residents.IsCreated ? residents.Length : 0;
             if (current != 0 && current >= needed) return;
-            int capacity = needed <= 131072 ? math.ceilpow2(math.max(512, needed))
-                : (needed + needed / 32 + 32767) & ~32767;
+            int capacity = PopulationCapacity(needed,512);
             var em = world.EntityManager;
             em.CreateEntity(em.CreateArchetype(ComponentType.ReadWrite<Resident>()), capacity - current);
             // Initialize in place. Staging a second full Resident array just
@@ -316,7 +321,7 @@ namespace Haven
                 Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,
                 Rescue=State.civic.rescue,
-                Clinics = queue, ClinicQueue=clinicQueue, Outreach = State.Outreach,
+                Clinics = queue, ClinicQueue=clinicQueue, Outreach = State.Outreach, CarePlan=State.clinicOrder,
                 Sites = sites, Stops = stops, Metro = metroAccess, MetroHeadways = metroHeadways,
                 Forecast=Mayor.DayForecast(day,State.compact),Tomorrow=State.compact.Weather(day*4+4,Mayor.Forecast(day*4+4)),
                 Route = route, Day = day, Size = size, TransitPass = State.TransitPass,
@@ -325,11 +330,12 @@ namespace Haven
                 Access = walkLinks.AsArray(), Ranges = walkRanges
             }.ScheduleParallel(people, matching);
             routines=MidnightProbe.Lap(routines,"routines");
-            var care = new CareJob { Map = map, People = residents, Count = population }.Schedule(routines);
+            var care = new CareJob { Map = map, People = residents, Count = population, Day=day, Plan=State.clinicOrder }.Schedule(routines);
             care=MidnightProbe.Lap(care,"care");
             // Payroll sees today's absences and closures. Schedule shoppers
             // against those shifts, including the first day after a reload.
             var operations = new OperationsJob {
+                ReceivingSample=State.receivingSample,
                 OrderIndex=State.compact.Orders(State.economy.activeOrders,day),
                 LotIndex=employers, Staff=dailyStaff, Shelves=shelves, Patrons=patrons, Shipments=deliveries, News=firmNews, Route=route, Size=size,
                 Reports=reports, People=residents, Map=map, Networks=networks, Buildings=buildings,

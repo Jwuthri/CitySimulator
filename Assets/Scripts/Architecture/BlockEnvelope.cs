@@ -31,7 +31,8 @@ namespace Haven
             return t;
         }
         internal BlockEnvelope Envelope(Tile t){
-            if(painted||!Grid.Zoned(t.kind)||t.mapped||!t.rules.Planned||!t.wings.Custom||
+            if(yardOrigin!=null)return yardOrigin.Envelope(t);
+            if(sideGarden||painted||!Grid.Zoned(t.kind)||t.mapped||!t.rules.Planned||!t.wings.Custom||
                Bay.World==1||Architecture.RegionalHome(t,Bay.World))return null;
             bool detached=t.blockForm==0&&fit.Width>=9.9f&&!t.district.continuous&&t.kind==Kind.Homes&&!Catalog.Mixed(t)&&t.design!=5&&t.wings.Tallest<=2;
             if(RectangleShape&&!t.district.Active&&(detached||t.kind==Kind.Industry))return null;
@@ -86,6 +87,20 @@ namespace Haven
         internal readonly bool hasCafe,hasBalcony;
         internal readonly float balconyHeight;
         internal bool Valid=>walls.Count>=3&&area>12&&doorZ<float.MaxValue;
+        internal bool RoofSpace(Vector2 point,float radius)=>Inside(point)&&Clearance(point)>=radius;
+        // Compare the clipped roof triangles with the exterior and courtyard
+        // loops independently. A missing plate or bridged void changes the sum.
+        internal bool RoofSupported(){
+            double skin=0,plate=0;
+            foreach(var e in walls)skin+=Cross(e.a,e.b);
+            for(int i=0;i<roof.Count;i+=3){
+                var a=roof[i];var b=roof[i+1];var c=roof[i+2];
+                var center=(a+b+c)/3;
+                if(!Inside(center)&&Clearance(center)>.002f)return false;
+                plate+=Abs(Cross(b-a,c-a));
+            }
+            return roof.Count>0&&System.Math.Abs(plate-System.Math.Abs(skin))<.15;
+        }
         static float Cross(Vector2 a,Vector2 b)=>a.x*b.y-a.y*b.x;
         static Vector2Int Key(Vector2 p)=>Vector2Int.RoundToInt(p*1000);
         internal BlockEnvelope(CurveParcel parcel,Tile t,bool house){
@@ -114,6 +129,9 @@ namespace Haven
                 garageRight=Max(garageRight,pad.xMax+.25f);
             }
             float setback=Min(rear-5.65f,(house?Min(3,rear*.14f):.84f)+t.district.setback);
+            if(!t.retainShell&&!t.district.Active&&t.blockForm==0&&!t.mapped&&
+               (house||t.kind==Kind.Shops)&&rear>13&&Bay.World==0)
+                setback+=.24f*((parcel.FrontSeed/11)%5);
             float ratio=Clamp(t.rules.building*.01f,.15f,.8f);
             bool mill=t.kind==Kind.Industry;
             court=!mill&&!house&&width>=23&&rear>=23&&(t.blockForm==3||t.blockForm==0&&ratio>=.42f);

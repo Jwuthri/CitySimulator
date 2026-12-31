@@ -110,13 +110,14 @@ namespace Haven {
                     float span=narrow?12+4*((reviewSites.Count-initial)%3):width;
                     float next=Min(s+span,distanceToEnd);
                     if(distanceToEnd-next<12)next=distanceToEnd;
+                    float plotDepth=narrow?Max(12,depth-3*((reviewSites.Count-initial)%3)):depth;
                     CurveParcel p;
                     if(arc){
-                        p=run.Slice(tiles,run.target-direction*(distanceToEnd-s),run.target-direction*(distanceToEnd-next),RoundToInt(depth*100));
+                        p=run.Slice(tiles,run.target-direction*(distanceToEnd-s),run.target-direction*(distanceToEnd-next),RoundToInt(plotDepth*100));
                         if(p==null||AllocateParcel(p,book)!=null){s+=2;continue;}
                     }else{
                         var a=origin+axis*s;var b=origin+axis*next;
-                        p=new CurveParcel{free=true,ring=new[]{Cm(a),Cm(b),Cm(b+inward*depth),Cm(a+inward*depth)}};
+                        p=new CurveParcel{free=true,ring=new[]{Cm(a),Cm(b),Cm(b+inward*plotDepth),Cm(a+inward*plotDepth)}};
                         if(!EndFits(p,rowBase)||Curves.Curved(tiles[p.street])||
                             Abs(Vector3.Dot(Curves.Center(tiles,p.street)-at,inward))>.2f){s+=2;continue;}
                     }

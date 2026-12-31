@@ -46,6 +46,7 @@ namespace Haven
             foliage.SetTexture("_Grass",grass);
             turf=new Material(material);
             turf.EnableKeyword("GARDEN_TURF");
+            turf.SetFloat("_TerrainRelief",1);
             turf.SetTexture("_LawnMap",grass);
         }
 

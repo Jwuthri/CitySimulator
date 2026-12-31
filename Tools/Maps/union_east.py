@@ -1,7 +1,7 @@
 """Stockton Street west-facing elevations fitted to the Union Square scan."""
 import math
 
-def build(g):
+def build(g, fronts=()):
     cuts=[]
     def box(y0,y1,x,depth,z0,z1,c):
         if y1>y0 and z1>z0:
@@ -106,6 +106,15 @@ def build(g):
         for y in (y0,y1-.12):
             box(y,y+.12,x-.01,3,base,top-.65,stone)
         cut(y0,y1,x,top,base+.90)
+
+    if 'stockton' in fronts:
+        from union_materials import PANELS
+        cut(-90.,-63.25,81.75,28.2,.05)
+        cut(-24.05,-19.25,81.85,13.40,.05)
+        for side,lo,hi,plane,base,top,*_ in PANELS:
+            if side=='E':
+                cut(lo,hi,plane,top,base+.9 if base>16 else .05)
+        return cuts
 
     # Neiman Marcus at the Geary corner. Red granite checkerboard and
     # full-height glazed rotunda, with bronze glazing bars.

@@ -103,6 +103,7 @@ namespace Haven
                 ||id is 5 or 6 or 7 or 8 or 10&&Due($"Profile{id}.bin",id switch {5 or 6=>7,8=>90,_=>30});
         }
         void Start(double now){
+            if(city.id==12){refresh=double.PositiveInfinity;return;}
             refresh=now+(city.id==11&&string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TIDEHAVEN_GTFS_RT_11"))?3600:75);
             try{
                 if(worker!=null&&!worker.HasExited)return;
