@@ -19,7 +19,7 @@ namespace Haven
             Debug.Log($"Businesses day {wallet.Day}: {firms.Count} firms, {firms.Count(f=>f.Sites>1)} chains, {closed.Length} closures on record, {firms.Count(f=>f.Losing)} in trouble");
             for(int list=0;list<FirmLists.Length;list++){
                 OpenBusinesses(list);yield return photo("Businesses"+list);
-                Check(panel==Panel.Businesses&&firmList==list,"list "+list);
+                Check(panel==BusinessesPanel&&firmList==list,"list "+list);
             }
             OpenBusinesses();yield return null;yield return null;
             Check(firmLines.Count>0,"no businesses listed");
@@ -50,7 +50,7 @@ namespace Haven
             if(shop>=0){
                 InspectLot(shop);OpenReports();yield return photo("BusinessBooks");
                 yield return Press(W-373+100,100+31);
-                Check(panel==Panel.Businesses&&firmLot==shop,"open the business from its books");
+                Check(panel==BusinessesPanel&&firmLot==shop,"open the business from its books");
                 // The workplace card belongs to a sold block, so sell one for the picture.
                 var rows=wallet.rows;
                 wallet.rows=new[]{new BlockSale{number=1,kind=tiles[shop].kind,lots=new[]{shop},fees=new[]{0}}};

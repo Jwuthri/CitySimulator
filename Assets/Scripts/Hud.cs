@@ -876,7 +876,7 @@ namespace Haven
             if((panel==Panel.Inspect||panel==Panel.Parking)&&selected>=0&&tiles[selected].kind==Kind.Parking){ParkManager(x,y);return;}
             if(panel==Panel.Parking){ParkingSheet(x,y);return;}
             if(panel==Panel.Operations){OperationsPanel(x,y);return;}
-            if(panel==Panel.Businesses){BusinessPanel(x,y);return;}
+            if(panel==BusinessesPanel){BusinessPanel(x,y);return;}
             if(panel==Panel.Care){CarePanel(x,y);return;}
             if(panel==Panel.Occupants){OccupantPanel(x,y);return;}
             if(panel==Panel.Metro){RailSheet(x,y);return;}

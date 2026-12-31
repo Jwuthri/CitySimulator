@@ -8,6 +8,8 @@ namespace Haven
     // each of them.
     public sealed partial class Mayor
     {
+        // Outside the shared list, where other panels are being added.
+        const Panel BusinessesPanel=(Panel)200;
         struct FirmLine { internal int lot; internal string name,about,value; internal Color tint; }
         static readonly string[] FirmLists={"Largest","Top profit","Growing","In trouble","New","Closed"};
         const int FirmRows=8,FirmsListed=48;
@@ -19,14 +21,14 @@ namespace Haven
         string firmPlace,firmOwner,firmFormer;
 
         void OpenBusinesses(int list=0){
-            if(panel!=Panel.Businesses)Open(Panel.Businesses);
+            if(panel!=BusinessesPanel)Open(BusinessesPanel);
             firmList=list;firmPage=0;firmLot=-1;
         }
         // The page keeps the building selected, so its other panels are one click away.
         void ShowBusiness(int lot){
             InspectLot(lot);
             if(selected<0||!Catalog.Business(sim.Report(selected).Kind))return;
-            firmLot=selected;panel=Panel.Businesses;
+            firmLot=selected;panel=BusinessesPanel;
         }
         static float Fit(string s,float width,float most)=>Clamp(width/(Max(1,s.Length)*.56f),11,most);
         static string OfOrders(int share)=>(share/1000f).ToString(share<10000?"0.0":"0")+"%";

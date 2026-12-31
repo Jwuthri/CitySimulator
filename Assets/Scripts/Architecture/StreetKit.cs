@@ -195,7 +195,7 @@ namespace Haven
             Panel(o,0,0,head-.045f,1.024f,door*.76f,.045f,Light);
             if(!office&&!home){
                 B(0,head+.45f,front-.16f,4.24f,.61f,.32f,frame);
-                string trade=restaurant?"CAFE":BuildingNames.TradeWord(brand);
+                string trade=restaurant?"CAFE":BuildingNames.TradeWord(seed);
                 StoreSign(0,head+.45f,front-.329f,trade,.092f);
                 if(width>5.4f&&ground==Facade.Auto){
                     float display=(width+door)*.25f;
