@@ -105,6 +105,32 @@ quality and at 1 million were not measured, because the Mac was never quiet enou
 **Old saves.** Copies of six existing saves opened in the app and ran 30
 more days without errors.
 
+## Neighborhoods that change
+
+Every month each neighborhood gets a stage: declining, stable, up and coming,
+gentrifying or affluent. The stage compares a year of rents with a year of pay,
+and must hold for three months before it changes. Households that leave because
+of the rent are counted by where they went: another neighborhood, no home, or
+out of the city.
+
+Families with money to spare move to better places. Landlords in dear
+neighborhoods pick tenants who earn four times the rent. In the test town the
+people who move to the improved side now earn more than those who move to the
+other side, $8,552 against $8,268 a month. Before it was $7,368 against $8,772.
+
+When anger is high, residents march. The player can answer:
+
+| Answer | What it does | Test town, one year |
+|---|---|---|
+| None | The crowd follows the rents | 40 households priced out, rent $902 |
+| Freeze rents | No increase and no new homes there for a year | 40 priced out, rent $765 |
+| Buy homes | Tenants at risk stay at a social rent | 23 priced out, $5.4m |
+| Help with rent | The city pays more of the rent, nobody is evicted | 1 priced out, $0.5m |
+| Refuse | Half more people march for six months, then nobody for a year | 40 priced out, lowest mood |
+
+A freeze helps rents and mood, but not the tenants already in trouble when it
+starts. The code is in `Gentrification.cs` and `NeighborhoodSheet.cs`.
+
 ## Checks
 
 `./Tools/mac.sh test` runs them all. `./Tools/mac.sh bench 1000000 90` runs a
@@ -118,6 +144,7 @@ stress city.
 | Affordability, moves and careers over two years | `FortuneChecks`, `FinanceChecks` |
 | Growth follows jobs, transit and credit | `ZoneGrowthChecks` |
 | New buildings, loans, repairs and failed lots | `NewBuildingChecks` |
+| An improved neighborhood gentrifies, people protest and each answer changes the year | `GentrificationChecks` |
 | Two towns stay stable for five years | `StabilityChecks` |
 
 Most of these also save, reload and replay, and must end with the same city. The
@@ -129,8 +156,6 @@ housing book throws an error if a dollar appears or disappears.
   million. Only the decisions are grouped.
 - **Homelessness.** About 3,400 households at 250,000 after two years. Between 5%
   and 17% of families who get a home again lose it within a year.
-- **Improved neighborhoods.** Rents rise and poorer tenants leave, but the people
-  moving in still earn less than those moving to the other neighborhood.
 - **Burnt buildings with a failed business** stay burnt until a new tenant or the
   player acts. There was 1 at 250,000 after two years.
 - **Loading a save** can show slightly different household and market totals on

@@ -91,7 +91,7 @@ namespace Haven
             (quotes,priorQuotes)=(priorQuotes,quotes);quotes.Clear();
             if(accounts.Length<population)accounts=new Household[population+4096];
             accountCount=0;
-            long income=0,balance=0,price=0,prior=0,rents=0,aid=0,benefits=0,savings=0,equity=0,burden=0;
+            long income=0,balance=0,price=0,prior=0,rents=0,aid=0,benefits=0,savings=0,equity=0,burden=0,granted=0;
             market=default;
             PrepareValues();
             foreach(var d in areas){
@@ -106,6 +106,7 @@ namespace Haven
                     priorQuotes.TryGetValue(a.key,out var old);
                     var q=old;
                     q.MarketPressure=Pressure(a.key);
+                    int zone=MarketZone(a.key);q.Frozen=sim.Frozen(zone,day);q.Support=sim.Supported(zone,day);
                     int form=tile.design*8+tile.income;
                     if(!advance||settle||q.Anchor<=0||q.Form!=form){
                         var site=LocalValue(j,ref tile);
@@ -160,7 +161,7 @@ namespace Haven
                         if(support>0)market.Assisted++;
                         if(h.Burden>30)market.Burdened++;
                         if(h.Owner)market.Owners++;
-                        aid+=support;benefits+=h.Benefit;income+=h.Income;balance+=h.Balance;savings+=h.Savings;
+                        aid+=support;granted+=h.Aid;benefits+=h.Benefit;income+=h.Income;balance+=h.Balance;savings+=h.Savings;
                         equity+=h.Equity;burden+=h.Burden;q.Stress+=h.Stress;
                         q.ExtraUnits+=h.ExtraUnits;
                     }
@@ -177,7 +178,7 @@ namespace Haven
             market.AverageIncome=(int)(income/occupied);market.AverageBalance=(int)(balance/occupied);
             market.AverageSavings=(int)(savings/occupied);market.AverageEquity=(int)(equity/Max(1,market.Owners));
             market.AverageBurden=(int)(burden/occupied);
-            market.AidCost=(int)((aid+249)/250);market.AidPaid=job.HousingAid?market.AidCost:0;
+            market.AidCost=(int)((aid+249)/250);market.AidPaid=(int)((granted+249)/250);
             market.Benefits=(int)((benefits+249)/250);
             if(settle)Array.Copy(prices,0,prices,1,prices.Length-1);
             if(settle||prices[0].Households==0||day==0)prices[0]=market;

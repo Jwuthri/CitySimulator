@@ -129,7 +129,7 @@ namespace Haven
             int day=State.Day;
             ref var v=ref State.civic;
             RecordLine(ref v);
-            PublishCuts();
+            PublishCuts();PublishPress();
             if(v.fireDay>0||v.damagedBuildings>0)CountLosses(ref v);
             v.monthlyAudience+=operating.Listeners;
             if(v.tracked>0&&day-v.showMemory>=30&&ChroniclePerson(v.tracked,out var fan)&&fan.ShowBonus>0){
@@ -170,7 +170,7 @@ namespace Haven
                     if(roll.Count==0)continue;
                     int home=lots[i],q=(home%size>=v.centerX?1:0)+(home/size>=v.centerZ?2:0);
                     ref var t=ref Tiles[home];
-                    int local=(operating.Happiness+t.mood)/2+(t.park?3:-3)-penalties[q]-t.condition.damage/4-(t.power&&t.water?0:15);
+                    int local=(operating.Happiness+t.mood)/2+(t.park?3:-3)-penalties[q]-UnrestAt(home)-t.condition.damage/4-(t.power&&t.water?0:15);
                     jobless+=roll.seeking+roll.both;
                     workers+=roll.employed+roll.seeking+roll.both;
                     pop[q]+=roll.Count;

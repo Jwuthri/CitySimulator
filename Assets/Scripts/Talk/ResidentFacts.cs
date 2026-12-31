@@ -17,6 +17,7 @@ namespace Haven
     internal sealed class ResidentFacts
     {
         internal int id,day,age,zone,pay,pension,score;
+        NeighborhoodStory story;
         internal string name,temper,doing,clock,job,workplace,trade,home,landlord,commute,change,area,areaChange,party;
         internal Citizen person;
         internal Household house;
@@ -106,6 +107,7 @@ namespace Haven
             if(!t.health)missing.Add("a clinic");
             if(!t.park)missing.Add("a park");
             if(!t.education)missing.Add("a school");
+            story=sim.StoryIn(zone);
             var past=sim.NeighborhoodHistory(zone);
             if(past.Count>0){
                 var now=past[^1];people=now.people;areaRent=now.rent;
@@ -216,6 +218,10 @@ namespace Haven
             Line("Friends",friends.Count>0?People(friends):"no regular contacts");
             Line("Neighborhood",area+(people>0?", "+Of(people,"resident")+(Minor?"":", average rent "+Money(areaRent)):""));
             Line("Neighborhood change",areaChange);
+            if(!Minor){
+                Line("Neighborhood character",story.identity==null?null:story.identity+(story.stage==null?"":". "+story.stage));
+                Line("Rent protest near home",story.demand==null?null:Of(story.protesters,"resident marches","residents march")+", they say: "+story.demand+(story.answer>ProtestAnswer.None?". "+CitySim.AnswerText(story.answer):""));
+            }
             Line("Missing near home",missing.Count>0?string.Join(", ",missing):"nothing, there is a park, a clinic and a school");
             // The suburbs are not measured street by street.
             if(!suburb)Line("Air near home",place.pollution>22?"dirty":"fine");

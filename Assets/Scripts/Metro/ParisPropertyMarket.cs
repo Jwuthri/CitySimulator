@@ -26,6 +26,10 @@ namespace Haven
             return heat!=null&&(uint)zone<heat.Length?heat[zone]:0;
         }
 
+        // Points of land value that make a move up worth the trouble.
+        const int Better=8;
+        // Suburbs have no survey of land value. They count as average.
+        static int PlaceValue(Tile t)=>t.value>0?t.value:50;
         int HomeScore(long key,ReadOnlySpan<MemberTrip> party,int children,int monthly,Household next,int id,
             out int minutes,out bool school){
             var home=DoorOf(key);
@@ -59,6 +63,8 @@ namespace Haven
             }
             return monthly+family+Max(0,burden-30)*35+timeWeight*(total+longest/2)
                 +Min(50,Max(0,jobs))*(workers==0?14:4)
+                // Each point of land value is worth a seventh of a percent of income.
+                +(int)((100-PlaceValue(tile))*(long)Max(0,next.NetIncome)/700)
                 +(children>0&&!school?550+children*150:0)+(tile.park?0:90)+tile.pollution*3;
         }
 

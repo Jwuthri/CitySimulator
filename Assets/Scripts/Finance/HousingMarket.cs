@@ -461,6 +461,7 @@ namespace Haven
         void DisposeFinances()
         {
             Book?.Dispose();
+            if (unrest.IsCreated) unrest.Dispose();
             if (propertyQuotes.IsCreated) propertyQuotes.Dispose();
             if (marketTotals.IsCreated) marketTotals.Dispose();
             if (priorHouseholds.IsCreated) priorHouseholds.Dispose();

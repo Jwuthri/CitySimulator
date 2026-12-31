@@ -79,6 +79,7 @@ namespace Haven
                 var src=from.With(m.id);
                 Dwelling dst;
                 if(m.Whole){
+                    if(Strained(src.account)&&MarketZone(m.from)!=MarketZone(m.to))sim.Displaced(MarketZone(m.from),moved:1);
                     // The deed, loan and lease belong to the dwelling. Replace
                     // them once and keep the members in their original order.
                     from.units.Remove(src);
@@ -128,7 +129,7 @@ namespace Haven
             }
             // Slots depend only on the final roster, so number each house once.
             foreach(var h in edits.Values)h.Renumber();
-            PublishTrades();
+            PublishTrades();sim.PostDisplaced(moveDay);
             foreach(var h in edits.Values)if(h.key<0)core.Add(h);else WriteOutside(h);
             if(core.Count>0)sim.Rehouse(core);
             Moved();
@@ -159,7 +160,7 @@ namespace Haven
                 if(view.wanted==0)return;
                 var lease=round.leases[view.wanted];
                 var won=choices[lease.choice];
-                int rent=Min(lease.most,Min(lease.asking*11/10,view.bid));
+                int rent=Min(lease.most,Min(sim.Frozen(MarketZone(Flat.Address(view.wanted)),day)?lease.asking:lease.asking*11/10,view.bid));
                 if(rent>won.rent){won.rent=won.settled.Rent=won.settled.AgreedRent=rent;choices[lease.choice]=won;}
             }
             // Addresses with new promises since the current batch of searches.

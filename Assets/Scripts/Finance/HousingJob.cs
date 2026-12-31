@@ -45,7 +45,7 @@ namespace Haven
         {
             public MarketReport Report;
             public int Prior, Start, Arrived;
-            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid, Benefits;
+            public long Price, Before, Rent, Gross, Balance, Savings, Equity, Burden, Aid, Granted, Benefits;
         }
 
         // Accounts that end today go to closed. Their homes, loans and
@@ -201,7 +201,7 @@ namespace Haven
                 if(h.Insecure)bill.Report.Insecure++;
                 if(h.Homeless){bill.Report.Homeless++;q.Displaced++;}
                 if(h.AgreedRent>0&&h.AgreedRent<q.Rent*(1+h.ExtraUnits))bill.Report.Negotiated++;
-                bill.Aid+=aid;bill.Benefits+=h.Benefit;
+                bill.Aid+=aid;bill.Granted+=h.Aid;bill.Benefits+=h.Benefit;
                 if(aid>0) bill.Report.Assisted++;
                 if(h.Burden>30)bill.Report.Burdened++;
                 if(h.Owner)bill.Report.Owners++;
@@ -240,7 +240,7 @@ namespace Haven
                     report.Burdened+=b.Report.Burdened;report.Assisted+=b.Report.Assisted;report.Insecure+=b.Report.Insecure;
                     report.Homeless+=b.Report.Homeless;report.GentrifyingLots+=b.Report.GentrifyingLots;report.Negotiated+=b.Report.Negotiated;
                     sum.Price+=b.Price;sum.Before+=b.Before;sum.Rent+=b.Rent;sum.Gross+=b.Gross;sum.Balance+=b.Balance;
-                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;sum.Benefits+=b.Benefits;
+                    sum.Savings+=b.Savings;sum.Equity+=b.Equity;sum.Burden+=b.Burden;sum.Aid+=b.Aid;sum.Granted+=b.Granted;sum.Benefits+=b.Benefits;
                     for(int u=b.Start;b.Arrived>0;u++)
                         if(Rule.Next[u].Event==HousingEvent.Arrived){Arrived.Add(u);b.Arrived--;}
                 }
@@ -256,7 +256,7 @@ namespace Haven
                 report.AverageEquity=(int)(sum.Equity/math.max(1,report.Owners));
                 report.AverageBurden=(int)(sum.Burden/occupied);
                 report.AidCost=(int)((sum.Aid+249)/250);
-                report.AidPaid=Rule.HousingAid?report.AidCost:0;
+                report.AidPaid=(int)((sum.Granted+249)/250);
                 report.Benefits=(int)((sum.Benefits+249)/250);
                 Totals[0]=report;
             }
@@ -277,7 +277,7 @@ namespace Haven
             h.AgreedRent=account.AgreedRent;
             h.MonthsLeft=account.MonthsLeft;
             h.Unit=account.Unit;h.Loan=account.Loan;h.Renewed=account.Renewed;h.Credit=account.Credit;
-            h.Deposit=account.Deposit;h.Escrow=account.Escrow;
+            h.Deposit=account.Deposit;h.Escrow=account.Escrow;h.Secure=account.Secure;
             h.PriorAssets=Settle?account.NetAssets:account.PriorAssets;
             h.AssetHistory=Settle?(byte)1:account.AssetHistory;
         }
@@ -290,6 +290,7 @@ namespace Haven
             h.Price=q.Price=Flat.Worth(q.Price*width,quality);
             h.Rent=q.Rent=Flat.Worth(q.Rent*width,quality);
             if(h.Unit>0)h.Essentials+=(Flat.Energy(Flat.Key(address,h.Unit-1),h.Renewed,Day)-Flat.TypicalEnergy)*width;
+            h.Support=q.Support;
             if(!retained)MoveIn(tile,adults,ref h);
             else if(h.Tenure==0&&h.AgreedRent==0){
                 // Tenants in old saves receive contracts ending in different months.
@@ -310,7 +311,7 @@ namespace Haven
                 if(!changed&&LeaseWard!=0&&address<0)changed=TryWardLease(ref h,q.Rent);
                 h.Credit=(byte)(h.Event==HousingEvent.Foreclosed||h.Event==HousingEvent.Evicted?20:
                     h.Missed>0?math.max(20,h.Credit-12):math.min(99,h.Credit+1));
-                if(h.Tenure==0&&h.AgreedRent==0){Renew(ref h,owner?q.Rent:rent,q.Rent);changed=true;}
+                if(h.Tenure==0&&h.AgreedRent==0){Renew(ref h,owner?q.Rent:rent,q.Frozen&&!owner?math.min(rent,q.Rent):q.Rent);changed=true;}
                 if(h.Owner&&h.Missed==3&&h.Debt>0&&!Loan.Restructured(h.Loan))changed|=Restructure(ref h);
                 if(changed)aid=HousingCosts(ref h);
             }
@@ -331,7 +332,7 @@ namespace Haven
                 if(carried>0)rent=carried;
             }
             if(rent>old&&RentCap>0)rent=math.min(rent,old+(int)((long)old*RentCap/100));
-            if(rent>old&&h.Arrears==0&&rent*100L>h.NetIncome*45L)rent=(rent+old)/2;
+            if(rent>old&&!h.Support&&h.Arrears==0&&rent*100L>h.NetIncome*45L)rent=(rent+old)/2;
             h.AgreedRent=h.Rent=rent;h.MonthsLeft=12;
             if(h.Event==HousingEvent.None)h.Event=HousingEvent.Renewed;
         }
@@ -423,7 +424,8 @@ namespace Haven
             // Gross yield compresses for high-end properties. Higher vacancies
             // temper rents independently of the slower adjustment to sale prices.
             int yield=math.clamp(53+(2-grade)*4+(Demand-50)/10+(9-Vacancy)/4+q.MarketPressure/4+credit/50,36,68);
-            q.Rent=math.max(360,((q.Price*yield/12000+2)/5)*5);
+            int held=q.Frozen&&q.Rent>0?q.Rent:int.MaxValue;
+            q.Rent=math.min(held,math.max(360,((q.Price*yield/12000+2)/5)*5));
             if(q.OpeningRent<=0)q.OpeningRent=q.Rent;
             q.RentGrowth=PercentChange(q.Rent,q.OpeningRent);
         }
@@ -518,7 +520,9 @@ namespace Haven
             }
             else h.Housing=h.Homeless?100*h.Members:h.Rent;
             int aid=!h.Owner && h.NetIncome<5000 ? math.clamp(h.Rent-h.NetIncome*3/10,0,450) : 0;
-            if(HousingAid&&!h.Homeless)h.Aid=aid;
+            // After a protest the city also covers what food and travel leave unpaid.
+            if(h.Support&&!h.Owner)aid=math.clamp(math.max(h.Rent-h.NetIncome*3/10,h.Rent+h.Essentials+h.Transport-h.NetIncome),0,math.min(900,h.Rent));
+            if((HousingAid||h.Support)&&!h.Homeless)h.Aid=aid;
             h.Burden=math.min(999,(h.Housing-h.Aid)*100/math.max(1,h.NetIncome));
             return h.Homeless?0:aid;
         }
@@ -549,7 +553,9 @@ namespace Haven
                 h.MonthsLeft=6;
                 return true;
             }
-            h.Missed=unpaid>0?(byte)(h.Missed+1):(byte)0;
+            // Nobody loses a home that the city protects.
+            bool safe=!h.Owner&&(h.Support||h.Secure);
+            h.Missed=unpaid>0?safe?(byte)1:(byte)(h.Missed+1):(byte)0;
             if(h.Missed>=limit)
             {
                 if(h.Owner)

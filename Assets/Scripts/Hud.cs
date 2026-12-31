@@ -305,7 +305,7 @@ namespace Haven
                 }
                 if(bar&&!InteriorBar&&!drawer&&!profileNoPins){
                     long start=tokyoProfiling?System.Diagnostics.Stopwatch.GetTimestamp():0;
-                    ProblemPins();
+                    ProblemPins();ProtestPins();
                     if(tokyoProfiling)pinsMs+=ProfileElapsed(start);
                 }
                 if(residentTab>=0)ParisProfile();

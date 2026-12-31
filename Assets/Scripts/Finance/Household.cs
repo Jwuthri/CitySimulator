@@ -29,6 +29,8 @@ namespace Haven
         internal int Down,Paid,Reduced,Cleared,Sold,Payout,Grant,Lender;
         internal bool FirstHome;
         internal HousingEvent Event;
+        internal bool Support; // The city pays more of the rent in this neighborhood.
+        internal bool Secure;  // The city bought this home so that its tenants can stay.
         public int Cash=>Savings+Escrow;
         public bool Owner => Tenure == 1;
         // A displaced family keeps its registration and commute address
@@ -52,6 +54,7 @@ namespace Haven
         public int Price, Rent, Change, Units, ExtraUnits, Households, Area, Stress;
         internal int Start, Anchor, Baseline, Prior, Form;
         public int OpeningRent, RentGrowth, Displaced;
+        internal bool Frozen, Support; // The city's answer to a rent protest.
         public bool Gentrifying => RentGrowth >= 10 && OpeningRent>0 && Form%8<=2;
     }
 
@@ -84,7 +87,7 @@ namespace Haven
             Trend=h.Trend;
             Unit=h.Unit;Loan=h.Loan;Deposit=h.Deposit;Escrow=h.Escrow;Renewed=h.Renewed;Credit=h.Credit;
             PriorAssets=h.PriorAssets; AssetHistory=h.AssetHistory;
-            Terms=(h.AgreedRent<<8)|(h.MonthsLeft<<4)|h.Missed;
+            Terms=(h.Secure?1<<30:0)|(h.AgreedRent<<8)|(h.MonthsLeft<<4)|h.Missed;
         }
 
         internal Household Restore() => new Household {
@@ -92,7 +95,7 @@ namespace Haven
             Savings=Savings, Debt=Debt, Arrears=Arrears, Mortgage=Mortgage, Tenure=Tenure,
             PriorAssets=PriorAssets,AssetHistory=AssetHistory,Trend=Trend,
             Unit=Unit,Loan=Loan,Deposit=Deposit,Escrow=Escrow,Renewed=Renewed,Credit=Credit,
-            AgreedRent=Terms>>8, MonthsLeft=(byte)((Terms>>4)&15), Missed=(byte)(Terms&15)
+            Secure=(Terms>>30&1)!=0, AgreedRent=Terms>>8&0x3fffff, MonthsLeft=(byte)((Terms>>4)&15), Missed=(byte)(Terms&15)
         };
     }
 

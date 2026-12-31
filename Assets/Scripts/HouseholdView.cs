@@ -296,7 +296,10 @@ namespace Haven
                 if(t.kind!=Kind.Homes||t.build>0||t.level<1){Row("Property","Unavailable");return;}
                 var q=sim.Property(propertyId);
                 Txt(R(x,y,306,29),ProjectName(t),17,White,true);
-                Txt(R(x,y+28,306,23),"Lot "+Location(propertyId)+"   ·   "+q.Area+" m² per home",13,Muted);
+                Txt(R(x,y+28,176,23),"Lot "+Location(propertyId)+"   ·   "+q.Area+" m²",13,Muted);
+                int zone=sim.NeighborhoodOf(propertyId);
+                Txt(R(x+166,y+28,140,23),ParisShort(sim.NeighborhoodName(zone),17)+"  ›",13,Mint,true,2);
+                if(zone>0&&Action(R(x+166,y+28,140,23),"See how this neighborhood changes")){OpenPlace(zone);return;}
                 y+=60;
                 Pair("Estimated price","Monthly rent",Money(q.Price),Money(q.Rent));
                 Row("Price change",DeltaPrice(q.Change));
