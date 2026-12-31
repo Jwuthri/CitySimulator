@@ -18,7 +18,7 @@ namespace Haven
 
         void EndPhoto(bool restore=true){
             if(photoPart==null)return;
-            EndBrief();ClosePhotoKey();
+            bidPreview=-1;EndBrief();ClosePhotoKey();stagedWalls.Clear();craftMode=cityMode=false;pickedPart=-1;
             ClearDesigns();photoMethod=PhotoMethod.Local;
             if(restore){
                 savedPhotos.TryGetValue(photoPart,out var prior);
@@ -142,6 +142,8 @@ namespace Haven
             if(Sym(R(x+299,y+7,38,33),24,"Close")){Close();return;}
             x+=22;
             if(StudioBar(x,y))return;
+            if(cityMode||tiles[part.tile].district.historic){CityStudio(x,y);return;}
+            if(craftMode&&SelectedPhoto?.plan!=null){CraftPanel(x,y);return;}
             if(studioTool==StudioTool.Text){TextStudio(x,y,saved);return;}
             if(studioTool==StudioTool.Area){AreaStudio(x,y);return;}
             bool shop=studioTool==StudioTool.Shop;
@@ -200,7 +202,7 @@ namespace Haven
                 draft.openings=image?PhotoImport.Openings(image.GetPixels32(),rows,cols):null;
                 if(image)Destroy(image);
             }
-            if(Button(R(x,y+387,148,33),"Next wall  ›"))NextPhotoWall();
+            if(Button(R(x,y+387,148,33),"Keep + next wall")){StepWall();return;}
             if(Button(R(x+156,y+387,150,33),draft.relief?"Inset windows":"Flat windows",draft.relief)){
                 draft.relief=!draft.relief;if(!draft.relief)draft.rooms=false;changed=true;
             }

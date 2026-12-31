@@ -9,7 +9,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         enum StudioTool { Photo, Text, Shop, Area }
-        static readonly string[] studioNames={"Photo","Describe","Shop","Area"};
+        static readonly string[] studioNames={"Photo","Describe","Shop","Area","City"};
         static readonly string[] shopTypes={"Logo","Sign","Shopfront","Ad"};
         static readonly string[] faceNames={"Front","Right","Rear","Left"};
         StudioTool studioTool;
@@ -49,13 +49,14 @@ namespace Haven
             GUIUtility.keyboardControl=0;
         }
         void StudioSwitch(StudioTool tool){
-            EndBrief();ClosePhotoKey();ClearDesigns();
+            bidPreview=-1;craftMode=cityMode=false;pickedPart=-1;EndBrief();ClosePhotoKey();ClearDesigns();
             studioTool=tool;photoMethod=PhotoMethod.Local;
             if(photoSource)Destroy(photoSource);
             photoSource=null;choosingPhoto=null;draggingCorner=-1;
             photoCompare=false;photoDraft=null;
             savedPhotos.TryGetValue(photoPart,out var prior);
-            if(photoPart.photo!=null)view.DisplayPhoto(photoPart,prior);
+            prior=WithStaged(prior);
+            if(photoPart.photo!=null||prior!=null)view.DisplayPhoto(photoPart,prior);
             var layer=prior?.Find(studioFace,tool==StudioTool.Shop);
             if(tool==StudioTool.Area){AreaPreview();return;}
             if(tool==StudioTool.Text){
@@ -82,12 +83,14 @@ namespace Haven
         bool StudioBar(float x,float y){
             int n=PhotoFacade.Faces(photoPart);
             var title=photoPart.generated?faceNames[studioFace]:"Wall "+(studioFace+1)+"/"+n;
-            if(LotTab(R(x+166,y+8,101,29),title+"  ›",false,"Switch wall. Apply first to keep a preview.")){
-                do{studioFace=(studioFace+1)%n;}while(PhotoFacade.Width(photoPart,studioFace)<=.1f);
-                StudioSwitch(studioTool);FramePhoto();return true;
+            if(LotTab(R(x+166,y+8,101,29),title+"  ›",false,"Keep this elevation in the draft and move to the next wall.")){
+                StepWall();return true;
             }
             Fill(R(x,y+43,306,32),Recess,7);
-            for(int i=0;i<4;i++)if(LotTab(R(x+2+i*76,y+45,74,28),studioNames[i],(int)studioTool==i)){
+            for(int i=0;i<5;i++)if(LotTab(R(x+1+i*61,y+45,60,28),studioNames[i],cityMode?i==4:(int)studioTool==i)){
+                EndBidPreview();
+                if(i==4){EndBrief();cityMode=!cityMode;return true;}
+                cityMode=false;
                 if((int)studioTool!=i)StudioSwitch((StudioTool)i);
                 return true;
             }
@@ -102,9 +105,9 @@ namespace Haven
             }
         }
         string RoomNote(PhotoFacade draft){
-            if(!draft.rooms)return "Apply before switching walls to keep edits.";
+            if(!draft.rooms)return "Switch walls to build a multi-photo draft.";
             float h=photoPart.height-photoPart.minHeight;
-            if(draft.roof==2)h-=Min(3.4f,h*.2f);
+            h=draft.Eave(h);
             return StudioRooms.Window(draft,PhotoFacade.Width(photoPart,draft.face),h).width>0?
                 "Zoom in to see the furnished room.":"No suitable window. Try fewer floors or bays.";
         }
@@ -163,6 +166,7 @@ namespace Haven
                 }
                 if(Button(R(x,y+464,148,34),photoCompare?"Show preview":"Compare current")){photoCompare=!photoCompare;PreviewPhoto();}
             }
+            if(model?.plan!=null&&Button(R(x,y+499,306,29),"Edit details  ›")){craftMode=true;pickedPart=-1;EndBrief();}
             if(saved&&Button(R(x+154,y+464,152,34),"Restore original")){CommitPhoto(photoPart,null);return;}
             if(Button(R(x,y+533,101,35),"Cancel"))ResetProfile();
             else if(model!=null&&PrimaryButton(R(x+109,y+533,197,35),"Apply building"))CommitPhoto(photoPart,model);

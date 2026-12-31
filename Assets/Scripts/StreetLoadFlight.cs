@@ -95,6 +95,8 @@ namespace Haven
             rate=1;clock=localTime;
             for(int i=0;i<45;i++)yield return null;
             start=Time.realtimeSinceStartupAsDouble;
+            var library=view.streetLibrary;
+            long vectors=library.SubmittedVectors,actors=library.SubmittedActors,draws=library.AnimatedDraws;
             int activeCinema=0;
             for(int i=0;i<n;i++){
                 yield return null;
@@ -104,6 +106,12 @@ namespace Haven
             fps=n/(Time.realtimeSinceStartupAsDouble-start);
             Array.Sort(frames);
             Debug.Log($"Street load live Cinematic {fps:F1} FPS, p95 {frames[227]:F1} ms, enabled {activeCinema}/{n}");
+            long uploaded=library.SubmittedVectors-vectors,instances=library.SubmittedActors-actors;
+            long full=(library.AnimatedDraws-draws)*1023;
+            Debug.Log($"Cinematic pose payload {instances} instances, {uploaded} vectors versus {full} at full batch capacity");
+            if(uploaded<instances||uploaded>full){
+                Debug.LogError("Street load failed pose buffer coverage");Application.Quit(1);yield break;
+            }
             if(activeCinema<n*.95f){Debug.LogError("Street load failed live cinematic switch");Application.Quit(1);yield break;}
             yield return new WaitForSecondsRealtime(.25f);
             Debug.Log("Street load finished");

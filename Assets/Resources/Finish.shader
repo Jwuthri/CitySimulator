@@ -11,9 +11,9 @@ SubShader {
     sampler2D _MainTex;
     UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     float4 _MainTex_TexelSize;
-    float4 _Lens,_FrustumScale,_CityVertical,_CityWeather,_Season;
+    float4 _Lens,_FrustumScale,_CityVertical,_CityWeather,_Season,_LiveConditions;
     float _PlumeCount,_StreetMirrorWeight;
-    float4 _Plumes[6];
+    float4 _Plumes[6],_StreetSun;
     float _FogBase, _FogScale;
     float _Cinema, _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
     float z(float2 uv) { return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture,uv)); }
@@ -87,6 +87,10 @@ SubShader {
         float2 px=abs(_MainTex_TexelSize.xy);
         // At street distance keep contact shading local to the silhouette.
         float scale=min(clamp(1150/max(1,d),2.5,14.0),lerp(5,14,smoothstep(4,40,d)));
+        // At map scale a pedestrian or lamp can be only a few pixels wide.
+        // Keep the first depth pair adjacent so the sparse ring cannot stamp
+        // detached copies of those silhouettes onto the pavement.
+        if(_LiveConditions.w>.5)scale=min(scale,lerp(5.,2.,smoothstep(5.,32.,d)));
         float rad=max(.1,d*scale*px.y*.66);
         float ao=0;
         half natural=(1-saturate(_DataLayer+_TransitPlan+_HousingView))*(1-_Night);
@@ -97,6 +101,7 @@ SubShader {
         bool compact=distant||_Lens.w<.78;
         bool reuse=diffuse&&_AO>.001;
         half3 bounce=0, halo=0;
+        half3 localPair=0;
         float2 flip=float2(1,1);
         #if UNITY_UV_STARTS_AT_TOP
         if (_MainTex_TexelSize.y<0) flip.y=-1;
@@ -115,6 +120,7 @@ SubShader {
                     half3 cb=tex2D(_MainTex,uv-off*flip).rgb;
                     float2 delta=(d-float2(a1,a2))/rad;
                     half2 w=saturate(delta)*saturate(1-abs(delta)*.2);
+                    if(k==0)localPair=(ca+cb)*.5;
                     bounce+=ca*w.x+cb*w.y;
                     half3 lum=half3(.25,.64,.11);
                     halo+=ca*smoothstep(.72,1.,dot(ca,lum))+cb*smoothstep(.72,1.,dot(cb,lum));
@@ -134,6 +140,7 @@ SubShader {
                     half3 cb=tex2D(_MainTex,uv-off*flip).rgb;
                     float2 delta=(d-float2(a1,a2))/rad;
                     half2 w=saturate(delta)*saturate(1-abs(delta)*.2);
+                    if(k==1)localPair=(ca+cb)*.5;
                     bounce+=ca*w.x+cb*w.y;
                     half3 lum=half3(.25,.64,.11);
                     halo+=ca*smoothstep(.72,1.,dot(ca,lum))+cb*smoothstep(.72,1.,dot(cb,lum));
@@ -177,6 +184,21 @@ SubShader {
             }
         }
         col+=natural*(1-saturate(col))*(bounce*.026+halo*.012);
+        // Skip the whole kernel outside a small cone around the low sun.
+        // Only sky gaps contribute, with little scatter on nearby subjects.
+        UNITY_BRANCH if(_StreetSun.z>.001&&natural>.02&&d>6&&d<1800){
+            float2 toSun=_StreetSun.xy-duv;
+            half cone=saturate(1-length(toSun*float2(_StreetSun.w,1))*1.58);
+            half density=cone*cone*_StreetSun.z*natural*(1-saturate(_CityWeather.y));
+            UNITY_BRANCH if(density>.012){
+                half shafts=0;
+                [unroll]for(int s=1;s<=4;s++){
+                    float2 tap=duv+toSun*(s*.048);
+                    shafts+=smoothstep(280,1100,z(saturate(tap)))*step(max(abs(tap.x-.5),abs(tap.y-.5)),.499);
+                }
+                col+=half3(1,.798,.526)*(density*shafts*.038*smoothstep(6,52,d))*transmission;
+            }
+        }
         float2 p=uv-.5;
         UNITY_BRANCH if(_Night>0){
             half3 bloom=0;
@@ -185,8 +207,9 @@ SubShader {
                     bloom+=glowSample(uv,px,j*2.4,1.515+j*1.26);
                 bloom*=2;
             }else{
-                [unroll] for(int j=0;j<16;j++)
-                    bloom+=glowSample(uv,px,j*2.4,1.2+j*.63);
+                [unroll] for(int j=0;j<12;j++)
+                    bloom+=glowSample(uv,px,j*2.4,1.2+j*.85);
+                bloom*=1.333333;
             }
             col+=bloom*(_Night*.061)*(1.-.43*ignition);
         }
@@ -195,11 +218,14 @@ SubShader {
         // Keep the colour transform out of the analytical overlays.
         // Recover fine relief with a bounded, luminance-only local contrast pass.
         UNITY_BRANCH if(natural>.01 && d<lerp(220.,1050.,_Lens.w)){
-            half3 blur=(tex2D(_MainTex,uv+px).rgb+tex2D(_MainTex,uv-px).rgb+
+            // Reuse the inner colour pair for the broad, distant image.
+            // Near portraits retain all four diagonal detail taps.
+            half3 blur=localPair;
+            UNITY_BRANCH if(!reuse||!compact)blur=(tex2D(_MainTex,uv+px).rgb+tex2D(_MainTex,uv-px).rgb+
                         tex2D(_MainTex,uv+float2(px.x,-px.y)).rgb+
                         tex2D(_MainTex,uv+float2(-px.x,px.y)).rgb)*.25;
             half edge=dot(source-blur,half3(.25,.64,.11));
-            col+=natural*(clamp(edge,-.065h,.065h)*.32h*transmission+
+            col+=natural*(clamp(edge,-.065h,.065h)*(compact&&reuse?.185h:.32h)*transmission+
                           smoothstep(.69h,1.h,blur)*.018h);
         }
         half scene=1-saturate(_DataLayer+_TransitPlan+_HousingView);

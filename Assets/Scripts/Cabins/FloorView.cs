@@ -24,6 +24,7 @@ namespace Haven
             bool crossing=linked&&wingPose.Concourse;
             RefreshNeighbors(crossing?-1:CabinView.ShownLevel(tourPlan,tourPose));
             floorStudio.peopleLibrary=view.streetLibrary;
+            floorStudio.eyeLevel=eyeTour&&!occupied&&!crossing;
             floorStudio.SetNeighbors(traffic.IndoorModels,neighbors,crossing?0:neighborCount,
                 neighborHighlight,neighborRevision,!crossing&&neighborMotion);
             if(crossing)
@@ -87,7 +88,10 @@ namespace Haven
             indicator.localPosition=feet+Vector3.up*.017f;
         }
 
-        float visitBlend,visitZoom;
+        internal bool eyeLevel;
+        bool lastEye;
+        float visitBlend,visitZoom,lookAround;
+        Quaternion eyeRotation;
         Vector3 visitAnchor;
 
         internal void ShowFloor(FloorPlan model,IndoorPose pose,int destination,int room,bool lift,Citizen c,
@@ -102,7 +106,7 @@ namespace Haven
             int selected=occupied&&pose.Floor==floor&&pose.ActiveRoom>=0?pose.ActiveRoom:destination==floor?room:-1;
             bool nextLevel=floor!=level;
             bool sameLayout=nextLevel&&floor>0&&level>0&&level<model.Floors-1&&floor<model.Floors-1;
-            bool changing=plan!=model||chosenRoom!=selected||(nextLevel&&!sameLayout)||usingLift!=lift||platform!=linked;
+            bool changing=eyeLevel!=lastEye||plan!=model||chosenRoom!=selected||(nextLevel&&!sameLayout)||usingLift!=lift||platform!=linked;
             platform=linked;
             level=floor;
             if(changing){
@@ -142,7 +146,7 @@ namespace Haven
             bool animate=tracking||before!=visitBlend||neighborsChanged||changing||reset||nextLevel||walkingLast!=pose.Moving||occupied!=hasWalker||previousFeet!=pose.Position||
                 pose.Forward!=lastHeading||Abs(entry-pose.EntryOpen)>.001f||Abs(open-pose.RoomOpen)>.001f||
                 Abs(liftOpen-pose.DoorOpen)>.001f||Abs(displayFloor-rideHeight)>.002f;
-            if(!animate&&orbit==0&&zoom==0&&!resize&&Abs(hour-lastHour)<.045f&&film.IsCreated())return;
+            if(!eyeLevel&&!lastEye&&!animate&&orbit==0&&zoom==0&&!resize&&Abs(hour-lastHour)<.045f&&film.IsCreated())return;
             selectedId=c.Id;hasWalker=occupied;lastHour=hour;
             Vector3 feet=pose.Position-Vector3.up*(level*plan.Pitch);
             feet.y+=.043f;
@@ -158,6 +162,19 @@ namespace Haven
             UpdateDoors(pose);
             Ambient(hour,feet,occupied);
             PrepareFloorLens(resize,w,h,quick);
+            if(eyeLevel){
+                var dir=Vector3.ProjectOnPlane(pose.Forward,Vector3.up);
+                if(dir.sqrMagnitude<.001f)dir=Vector3.forward;
+                if(!lastEye)lookAround=0;
+                lookAround+=orbit;
+                var desired=Quaternion.Euler(pose.Phase==IndoorPhase.Stairs?13:6,lookAround+Atan2(dir.x,dir.z)*Rad2Deg,0);
+                eyeRotation=lastEye?Quaternion.Slerp(eyeRotation,desired,1-Exp(-Time.unscaledDeltaTime*8)):desired;
+                lens.orthographic=false;lens.fieldOfView=72;
+                lastEye=true;
+                RenderSection(feet+Vector3.up*Min(plan.Pitch-.3f,1.56f),eyeRotation,4);
+                return;
+            }
+            lastEye=false;
             float tilt=Lerp(51,39,Clamp01((magnification-1)*.57f));
             // Look into the shaft when the cab passes below the cut plane.
             if(pose.Phase==IndoorPhase.LiftRide)
@@ -208,7 +225,7 @@ namespace Haven
         void RenderSection(Vector3 target,Quaternion rotation,float half)
         {
             lens.orthographicSize=half;
-            Vector3 eye=target+rotation*new Vector3(.222f*half*lens.aspect,.021f*half,-150);
+            Vector3 eye=eyeLevel?target:target+rotation*new Vector3(.222f*half*lens.aspect,.021f*half,-150);
             lens.transform.SetLocalPositionAndRotation(eye,rotation);
             DrawNeighbors(eye,rotation,half);
             lens.nearClipPlane=.1f;lens.farClipPlane=368;

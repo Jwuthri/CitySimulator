@@ -21,14 +21,39 @@ namespace Haven
         internal static int2 PayLadder(Kind kind)=>
             kind==Kind.Shops||kind==Kind.Industry?new int2(60,30):new int2(80,45);
 
+        NativeArray<int> promotionStaff;
+        NativeArray<long> promotionBest;
+
+        [BurstCompile(CompileSynchronously=true)]
+        struct ResetPromotions:IJobParallelFor
+        {
+            [WriteOnly] public NativeArray<int> Staff;
+            [WriteOnly] public NativeArray<long> Best;
+            public void Execute(int i){Staff[i]=0;Best[i]=0;}
+        }
+
         // Each week a firm may fill one middle and one high post from its own
         // staff. The post must be free and the firm must earn the extra pay.
-        void Promote(bool downturn){
-            if(downturn||living==0)return;
-            using var staff=new NativeArray<int>(map.Length*2,Allocator.TempJob);
-            using var best=new NativeArray<long>(map.Length*2,Allocator.TempJob);
-            new CareerJob{People=residents,Staff=staff,Best=best}.Schedule(living,4096).Complete();
+        System.Collections.Generic.IEnumerator<JobHandle> Promote(bool streamed){
+            // The map size is fixed for the lifetime of this city. Reuse the
+            // two ranks per lot, clearing both on workers before the scan.
+            if(!promotionStaff.IsCreated)
+                promotionStaff=new NativeArray<int>(map.Length*2,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            if(!promotionBest.IsCreated)
+                promotionBest=new NativeArray<long>(map.Length*2,Allocator.Persistent,NativeArrayOptions.UninitializedMemory);
+            var staff=promotionStaff;
+            var best=promotionBest;
+            var reset=new ResetPromotions{Staff=staff,Best=best}.Schedule(staff.Length,4096);
+            var scan=new CareerJob{People=residents,Staff=staff,Best=best}.Schedule(living,4096,reset);
+            try{
+                if(streamed){
+                    JobHandle.ScheduleBatchedJobs();
+                    yield return scan;
+                }
+            }finally{scan.Complete();}
+            var budget=new ReviewBudget(streamed);
             for(int i=0;i<BuildingCount;i++){
+                if(budget.Due()){yield return default;budget.Restart();}
                 int id=BuildingId(i);
                 if(best[id*2]==0&&best[id*2+1]==0||!reports.TryGetValue(id,out var r)||r.Bankrupt||r.ManualTerms)continue;
                 var ladder=PayLadder(r.Kind);

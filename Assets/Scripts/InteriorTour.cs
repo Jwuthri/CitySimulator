@@ -37,9 +37,14 @@ namespace Haven
             return c.Id>0?p.Assigned(c,family):p;
         }
 
+        bool eyeTour;
+        void StartEyeTour(){
+            if(tourPlan==null||tourHasPerson)return;
+            eyeTour=true;SampleTour(0);tourRunning=true;
+        }
         void StopTour()
         {
-            tourPlan=queuedWing=null;wingJourney=null;wingPose=default;wingsLeft=0;tourRunning=false;
+            eyeTour=false;tourPlan=queuedWing=null;wingJourney=null;wingPose=default;wingsLeft=0;tourRunning=false;
             if(floorActive)UpdateFloor(false);
             floorActive=false;floorZoom=0;neighborList=false;parisRoom=-1;
         }
@@ -73,7 +78,10 @@ namespace Haven
         void VisitRoom(FloorPlan p,int floor,int room,bool lift)
         {
             queuedWing=null;wingsLeft=0;
-            if(!tourHasPerson){PlayRoute(WingJourney.Street(p,true,lift,floor,room),false);return;}
+            if(!tourHasPerson){
+                PlayRoute(eyeTour&&tourProgress>=1?WingJourney.Between(tourPlan,tourFloor,tourRoom,p,floor,room,lift):
+                    WingJourney.Street(p,true,lift,floor,room),eyeTour);return;
+            }
             if(tourProgress<1){
                 queuedWing=p;queuedFloor=floor;queuedRoom=room;queuedLift=lift;tourRunning=true;
                 return;
@@ -240,6 +248,10 @@ namespace Haven
             if(ParisIndoor?!StillInRoom():tourHasPerson?(panel!=Panel.Person||personId!=tourOwner||!sim.TryCitizen(tourOwner,out _)):
                  (panel!=Panel.Inspect||selected!=tourPlan.Lot)){
                 StopTour();return false;
+            }
+            if(eyeTour&&(Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.S))){
+                tourRunning=false;
+                SampleTour(tourProgress+(Input.GetKey(KeyCode.W)?1:-1)*dt/Max(1.2f,wingJourney.Duration));
             }
             if(tourRunning&&(!TourJourney||Pace>0)){
                 float seconds=Clamp(wingJourney.Duration,1.2f,36);

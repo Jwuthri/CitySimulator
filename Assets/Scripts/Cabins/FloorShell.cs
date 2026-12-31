@@ -15,6 +15,18 @@ namespace Haven
             // Low, detached model plinth and a drafting surface under the cut.
             g.Box(0,-10,0,540,.1f,540,C(0x102433,255));
             if(plan.Surveyed!=null){SurveyStorey();g.Write(shell);return;}
+            if(eyeLevel){
+                // Restore the ceiling and fittings omitted by the cutaway.
+                float ceiling=Max(2.43f,plan.Pitch-.16f);
+                float end=plan.Lift?plan.Stairs.yMin:b.yMax;
+                g.Box(b.center.x,ceiling,(b.yMin+end)*.5f,b.width,.11f,end-b.yMin,Plaster);
+                int rows=Clamp(CeilToInt((end-b.yMin)/3.8f),1,24),cols=Clamp(CeilToInt(b.width/4.4f),1,20);
+                for(int j=0;j<rows;j++)for(int i=0;i<cols;i++){
+                    float x=b.xMin+(i+.5f)*b.width/cols,z=Lerp(b.yMin,end,(j+.5f)/rows);
+                    g.Box(x,ceiling-.073f,z,1.14f,.048f,.49f,Steel);
+                    g.Box(x,ceiling-.104f,z,1.06f,.028f,.41f,C(0xfff3d4,201));
+                }
+            }
             float rear=plan.Lift?plan.Stairs.yMin:b.yMax;
             Plate(b.xMin,b.xMax,b.yMin,rear);
             if(plan.Lift){
@@ -69,6 +81,7 @@ namespace Haven
         }
         void WallX(float x,float z,float width,float h)
         {
+            if(eyeLevel)h=plan.Pitch;
             g.Box(x,h*.5f,z,width,h,.142f,Plaster);
             g.Box(x,.097f,z,width,.164f,.173f,Walnut);
             g.Box(x,h,z,width+.009f,.069f,.166f,Cut);
@@ -81,6 +94,13 @@ namespace Haven
             int bays=Clamp(RoundToInt(w/2.7f),1,9);
             for(int j=0;j<bays;j++){
                 float span=w/bays,center=lo+(j+.5f)*span;
+                if(eyeLevel){
+                    g.Box(x,1.65f,center,.074f,1.27f,span-.04f,Pane);
+                    g.Box(x,1.66f,center,.13f,1.31f,.058f,Cloud);
+                    g.Box(x,1.66f,lo+j*span,.174f,1.32f,.144f,Cut);
+                    g.Box(x,2.24f,center,.145f,.12f,span,Cut);
+                    g.Box(x,2.3f+(plan.Pitch-2.3f)/2,center,.135f,Max(.02f,plan.Pitch-2.3f),span,Plaster);
+                }
                 g.Box(x,.86f,center,.068f,.433f,span-.113f,Pane);
                 g.Box(x,.939f,center,.079f,.101f,span-.102f,C(0xc1e2e3));
                 g.Box(x,.85f,center,.11f,.45f,.031f,Cloud);
@@ -94,6 +114,11 @@ namespace Haven
             float edge=(r.Bounds.height-FloorPlan.RoomDoorWidth)*.5f;
             for(int s=-1;s<=1;s+=2){
                 float dz=z+s*(.56f+edge*.5f);
+                if(eyeLevel){
+                    g.Box(x,(plan.Pitch+.94f)*.5f,dz,.149f,plan.Pitch-.94f,edge,Plaster);
+                    g.Box(x,1.7f,z+s*.608f,.217f,.86f,.096f,Walnut);
+                    g.Box(x,2.13f+(plan.Pitch-2.13f)*.5f,z+s*.28f,.16f,plan.Pitch-2.13f,.56f,Plaster);
+                }
                 g.Box(x,.47f,dz,.149f,.94f,edge,Plaster);
                 g.Box(x,.13f,dz,.167f,.236f,edge,Steel);
                 g.Box(x,.946f,dz,.17f,.058f,edge,Cut);
@@ -110,6 +135,10 @@ namespace Haven
             float x=r.Door.x,z=r.Door.z;
             for(int s=-1;s<=1;s+=2){
                 float dz=z+s*(.282f+.569f*opening);
+                if(eyeLevel){
+                    g.Box(x,1.66f,dz,.065f,.95f,.55f,Oak);
+                    g.Box(x,1.68f,dz,.08f,.65f,.386f,Pane);
+                }
                 g.Box(x,.585f,dz,.062f,1.148f,.552f,Oak);
                 g.Box(x,.82f,dz,.071f,.455f,.392f,Pane);
                 g.Box(x,.596f,dz,.076f,.041f,.425f,Maple);

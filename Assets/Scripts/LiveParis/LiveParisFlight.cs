@@ -15,7 +15,7 @@ namespace Haven
             int i=Array.IndexOf(args,"-liveMapTest");
             // The street capture needs a fully loaded map. Avoid coupling this
             // rendering test to the menu's 45 second interaction deadline.
-            if(Array.IndexOf(args,"-mappedWalkQA")>=0){
+            if(Array.IndexOf(args,"-mappedWalkQA")>=0||Array.IndexOf(args,"-parisReliefQA")>=0){
                 int world=i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int requested)&&requested is >=5 and <=11?requested:5;
                 yield return LaunchLiveParis(world);
                 yield break;
@@ -266,6 +266,34 @@ namespace Haven
             var s=liveParis;var data=s.data;
             void Check(bool ok,string msg){
                 if(!ok){Debug.LogError("Live Paris QA failed · "+msg);Application.Quit(1);}
+            }
+            if(s.Paris&&Array.IndexOf(Environment.GetCommandLineArgs(),"-parisReliefQA")>=0){
+                yield return null;
+                LiveHome();s.tab=0;s.collapsed=true;s.walks.enabled=true;hideUI=true;
+                // Pause at the most recent 09:15 local time for repeatable street traffic.
+                s.history.Seek(Math.Floor(data.now-(data.local.TimeOfDay.TotalSeconds+86400-33300)%86400),data.now);
+                yield return null;yield return null;
+                IEnumerator Inspect(string label,Vector3 at,float range,float yaw,float pitch){
+                    s.pulse.Terrain(range);
+                    LiveLook(at,range,yaw,pitch);
+                    yield return LiveShot("relief-"+label);
+                    var ground=s.pulse.atlas.life;
+                    float rise=ground.Height(at)*ground.scale;
+                    Debug.Log($"Relief QA {label} · {s.DisplayTime:O} · eye {cam.transform.position:F3} · rise {rise:F3} · wet {s.weather.wet:F2} · walkers {s.walks.visible}");
+                    Check(range<=28?rise==0:rise>.01f,"terrain height "+label);
+                    Check(!quick&&Shader.GetGlobalFloat("_AO")>0,"contact shading "+label);
+                }
+                var crossing=new Vector3(4151,0,5733);
+                yield return Inspect("haussmann",crossing,98,277,14);
+                yield return Inspect("crossing",crossing,80,263,23);
+                yield return Inspect("boulevard",crossing,103,98,17);
+                s.daylight=true;
+                var tower=RealRegion.Current.focal;tower.y=0;
+                yield return Inspect("eiffel",tower+Vector3.up*18,116,36,12);
+                yield return Inspect("pier",tower+Quaternion.Euler(0,36,0)*new Vector3(45,19,-45),78,3,15);
+                yield return Inspect("street",crossing+Vector3.up*1.5f,25,277,10);
+                Debug.Log("Paris relief checks finished");
+                Application.Quit();yield break;
             }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-mappedWalkQA")>=0){
                 yield return null;
@@ -688,6 +716,10 @@ namespace Haven
             hudTestClick=new Vector2(W-143,45);
             yield return null;
             yield return null;
+            if(s.playable){
+                Check(ParisPlaying,"return to Paris game");
+                ReturnFromParis();yield return null;yield return null;
+            }
             Check(liveParis==null&&city==prior&&wallet.Day==day&&wallet.Money==money&&
                 history.Count==s.undo.Length&&tiles==s.previous.tiles&&branch==s.branch,"restore");
             Debug.Log("Live Paris QA finished");

@@ -28,12 +28,12 @@ namespace Haven
         YardForecast yard;
         bool DepotDesk=>panel==Panel.Parking&&(uint)selected<Count&&Catalog.Depot(tiles[selected]);
         bool HasServiceDesk=>CityBarVisible&&!InsideView&&!Designing&&(StreetInspector||DepotDesk)&&
-            liveParis==null;
+            !LiveViewer;
         void StartDesk(int id){
             placedDesk=movingDesk=false;
             loadIndex=0;deskLot=id;deskRevision=-1;deskCity=sim;trace=null;series=null;environment=null;
             serviceTab=-1;lossPreview=oneAddress=false;scenario=contributorPage=0;traceStart=Time.unscaledTime;
-            if((uint)id>=Count||liveParis!=null)return;
+            if((uint)id>=Count||LiveViewer)return;
             var t=tiles[id];
             traceWater=t.kind==Kind.Water||t.kind!=Kind.Power&&t.power&&!t.water;
             trendIssue=traceWater?2:1;

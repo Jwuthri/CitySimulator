@@ -24,7 +24,7 @@ namespace Haven
             var old=RenderTexture.active;
             var props=new MaterialPropertyBlock();
             var display=new List<GameObject>();
-            void Place(StreetModels.Model model,Vector4 state,Vector3 pos,float yaw,float scale=1){
+            void Place(StreetModels.Model model,Vector4 state,Vector3 pos,float yaw,float scale=1,bool knit=false){
                 var fixture=new GameObject(model.near.name){layer=29};
                 display.Add(fixture);fixture.transform.SetParent(set.transform,false);
                 fixture.transform.localPosition=pos+Vector3.forward*20;
@@ -33,7 +33,7 @@ namespace Haven
                 var renderer=fixture.AddComponent<MeshRenderer>();
                 fixture.AddComponent<MeshFilter>().sharedMesh=model.near;
                 renderer.sharedMaterial=model.material;
-                props.SetFloat("_Studio",1);props.SetVector("_Stride",state);
+                props.SetFloat("_Studio",knit?2:1);props.SetVector("_Stride",state);
                 renderer.SetPropertyBlock(props);
             }
             void Capture(string name,float size){
@@ -54,6 +54,68 @@ namespace Haven
             }
             try{
                 var library=view.streetLibrary;
+                foreach(string property in new[]{"_Garment","_Tailoring","_ArmFit","_FaceFit","_Eyes","_SkinFit","_GaitAge","_Cane"}){
+                    for(int i=8;i<StreetModels.CastEnd;i++){
+                        if(i>=16&&i<StreetModels.CastStart)continue;
+                        var m=library[i];
+                        bool scalar=property=="_GaitAge"||property=="_Cane";
+                        if(!m.material.HasProperty(property)||!m.bodyMaterial.HasProperty(property)||
+                           (scalar?m.material.GetFloat(property)!=m.bodyMaterial.GetFloat(property):
+                            m.material.GetVector(property)!=m.bodyMaterial.GetVector(property)))
+                            throw new InvalidOperationException("LOD mismatch "+i+" "+property);
+                    }
+                }
+                Debug.Log("Detail matched materials across 56 resident rigs");
+                // Last batch contains the nearest person. Ranking must be
+                // global and must reset when the camera moves away.
+                var sampleCounts=new int[TransitModels.Count];
+                var sampleMatrices=new Matrix4x4[TransitModels.Count][];
+                for(int i=0;i<8;i++){
+                    int slot=TransitModels.Riders+i;
+                    sampleCounts[slot]=4;
+                    var row=sampleMatrices[slot]=new Matrix4x4[4];
+                    for(int j=0;j<4;j++)row[j]=Matrix4x4.Translate(Vector3.forward*(32-i*4-j)*.42f);
+                }
+                float originalBudget=library.streetBudget;
+                foreach(float level in new[]{1f,.48f}){
+                    library.streetBudget=level;
+                    library.RankPortraits(Vector3.zero,sampleMatrices,sampleCounts,null);
+                    int limit=level==1?20:12;
+                    for(int j=0;j<32;j++)if(library.Featured(j/4,j%4)!=(j>=32-limit))
+                        throw new InvalidOperationException("Portrait rank "+j);
+                    Debug.Log("Portrait budget "+library.PortraitCount+" of 32, nearest first");
+                }
+                library.streetBudget=originalBudget;
+                library.RankPortraits(Vector3.back*30,sampleMatrices,sampleCounts,null);
+                if(library.PortraitCount!=0)throw new InvalidOperationException("Stale portraits");
+                if(Transit.PassOffset(Vector3.forward,Vector3.forward,Vector3.back,1.3f,1.2f)<=0||
+                   Transit.PassOffset(Vector3.forward*.4f,Vector3.forward,Vector3.forward,1.5f,.65f)>=0||
+                   Transit.PassOffset(Vector3.forward+Vector3.up*3,Vector3.forward,Vector3.back,1,1)!=0||
+                   Transit.PassOffset(Vector3.forward,Vector3.forward,Vector3.forward,1,1)!=0||
+                   Transit.PickupRank(2.25f,4)!=2||Transit.PickupRank(1.98f,4)!=1||
+                   Transit.PickupRank(.75f,4)!=0)
+                    throw new InvalidOperationException("Passing or pickup queue spacing");
+                Debug.Log("Passing and pickup queue checks passed");
+                for(int phase=0;phase<3;phase++){
+                    float u=phase*.5f;
+                    for(int pair=0;pair<2;pair++)for(int k=0;k<2;k++){
+                        int side=k*2-1;
+                        var a=new StreetActor{Id=17+k,Partner=18-k,PickupProgress=u,
+                            Activity=pair==0?StreetActivity.Handshake:StreetActivity.Embrace};
+                        Vector4 gesture=Transit.Interaction(a,1.2,default);
+                        Place(library[k==0?49:37],StreetModels.Dress(gesture,a.Id),
+                            new Vector3((pair-.5f)*1.74f+side*(.57f-.161f*u),-.91f,0),-side*90);
+                    }
+                    Capture("Greetings"+phase,1.071f);
+                }
+                int[] winter={8,37,50,63};
+                for(int k=0;k<4;k++){
+                    var actor=library[winter[k]];
+                    float h=actor.far.bounds.max.y-.05f;
+                    Place(actor,StreetModels.Dress(new Vector4(.085f,-.47f,.08f,-3),34+k),
+                        new Vector3((k-1.5f)*.51f,-.846f*h,0),137+21*k,1,true);
+                }
+                Capture("Knitwear",.553f);
                 for(int sample=0;sample<2;sample++){
                     Shader.SetGlobalFloat("_StreetSeconds",sample==0?1.32f:1.0f);
                     int[] cast=sample==0?new[]{49,58,37,67}:new[]{8,38,69,77};
@@ -107,6 +169,26 @@ namespace Haven
                         new Vector3((k-1.5f)*.84f,-.87f,0),138);
                 }
                 Capture("Cane",1.04f);
+                for(int k=0;k<4;k++){
+                    int model=k==0?39:k==1?70:k==2?72:74;
+                    var actor=library[model];
+                    if(actor.material.GetVector("_Tailoring").x!=1||
+                       actor.bodyMaterial.GetVector("_Garment")!=actor.material.GetVector("_Garment"))
+                        throw new InvalidOperationException("Garment mismatch "+model);
+                    Place(actor,StreetModels.Resident(7+k*9,model),new Vector3((k-1.5f)*.799f,-.89f,0),142+16*k);
+                }
+                Capture("Outerwear",1.016f);
+                for(int k=0;k<3;k++){
+                    float t=.5f*k;
+                    Place(library[37],StreetModels.Dress(new Vector4(.15f,.052f,t,-10),31),
+                        new Vector3(-1.19f,-.83f,0),115);
+                    Place(library[49],StreetModels.Dress(new Vector4(.09f,.113f,t*.7f-.35f,-9),4),
+                        new Vector3(-.42f,-.83f,0),146);
+                    Place(library[69],StreetModels.Dress(new Vector4(.14f,t,.15f*t,-11),17),
+                        new Vector3(.386f,-.83f,0),144);
+                    Place(library[8],StreetModels.Resident(7+k*11,20),new Vector3(1.161f,-.83f,0),192);
+                    Capture("StreetPoses"+k,1.017f);
+                }
                 foreach(bool shoes in new[]{false,true}){
                     for(int k=0;k<3;k++){
                         var actor=library[k==0?14:k==1?52:69];
@@ -203,6 +285,8 @@ namespace Haven
                 }
                 Capture("TwoWheels",3.27f);
                 Debug.Log("Detail finished");
+            }catch(Exception problem){
+                Debug.LogException(problem);Application.Quit(1);
             }finally{
                 lens.targetTexture=null;RenderTexture.active=old;
                 Destroy(set);Destroy(shot);target.Release();Destroy(target);

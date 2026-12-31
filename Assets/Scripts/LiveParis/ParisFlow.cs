@@ -67,7 +67,6 @@ namespace Haven
             signals=passengers.RoadSignals;
             lights=new SignalArt(material);
             ink=new Material(Resources.Load<Shader>("GuideInk"));
-            ink.SetFloat("_Through",.27f);
             sensor=new ParisArc[map.spans.Length*2];
             var scores=new float[sensor.Length];
             Array.Fill(scores,float.PositiveInfinity);
@@ -404,10 +403,27 @@ namespace Haven
             dots.Write(sparks);
             Graphics.DrawMesh(sparks,Matrix4x4.identity,ink,0,cam);
         }
+        void DrawFlow(Camera cam,float range){
+            // In street views let trees and buildings occlude the road markings.
+            // Retain the through-building guide when zooming out to the map.
+            ink.SetFloat("_Through",.27f*InverseLerp(180,320,range));
+            Graphics.DrawMesh(overlay,Matrix4x4.identity,ink,0,cam);
+        }
+        // Only the measured lines belong over the playable streets. The game
+        // already dispatches its own cars, signals and pedestrians.
+        internal void DrawCounters(Camera cam,float range){
+            float size=CounterWidth(range);
+            if(revision!=feeds.revision||size!=width){
+                Rebuild(size);
+                revision=feeds.revision;
+            }
+            DrawFlow(cam,range);
+        }
+        static float CounterWidth(float range)=>range>5500?8:range>2200?4.8f:range>850?2.75f:range>320?1.65f:.65f;
         internal void Draw(Camera cam,StreetModels models,Material material,Vector3 center,float range,float dt,float seconds,bool colors){
             bool reset=revision!=feeds.revision||localVersion!=(life?.revision??0);
             localVersion=life?.revision??0;
-            float size=range>5500?8:range>2200?4.8f:range>850?2.75f:range>320?1.65f:.65f;
+            float size=CounterWidth(range);
             if(reset||size!=width)Rebuild(size);
             if(reset){
                 // Drop paths through a newly reported closure before rendering.
@@ -416,7 +432,7 @@ namespace Haven
                 }
                 revision=feeds.revision;
             }
-            if(colors)Graphics.DrawMesh(overlay,Matrix4x4.identity,ink,0,cam);
+            if(colors)DrawFlow(cam,range);
             if(range<=850&&!ParisWorld.Outside(center))Local(cam,models,material,center,dt,seconds,reset);
             else{
                 if(reset)anchor=new Vector3(-50000,0,0);

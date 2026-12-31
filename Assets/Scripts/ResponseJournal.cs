@@ -12,9 +12,14 @@ namespace Haven {
         public ResponseRecord[] responses;
     }
     public sealed partial class CitySim {
-        internal void Dispatched(List<Citizen> pending){
+        internal void Dispatched(List<Citizen> pending,List<int> emergencies=null){
             pending.Clear();
-            for(int i=0;i<living;i++){
+            // The visit scan already collected emergency units in roster
+            // order. Other revisions still need the full scan.
+            if(Stats.Population<living)emergencies=null;
+            int count=emergencies?.Count??living;
+            for(int j=0;j<count;j++){
+                int i=emergencies==null?j:emergencies[j];
                 var v=residents[i].Visit;
                 if(v.Emergency&&v.Unit>0&&v.Dispatch<Visit.Pending)pending.Add(residents[i]);
             }
@@ -27,8 +32,16 @@ namespace Haven {
         int dispatchRevision=-1,historyIndex;
         const int ResponseLimit=32;
         readonly Citizen[] dispatchedCalls=new Citizen[ResponseLimit];
-        void RecordResponses(){
-            if(RealRegion.Active)return;
+        readonly List<Vector3> responsePath=new();
+        ResponseRecord[] responseBatch;
+        int responseCount,responseLeft;
+        void RecordResponses()=>RouteResponses(localTime,double.PositiveInfinity);
+        bool RouteResponses(float hour,double until){
+            if(RealRegion.Active)return true;
+            if(responseBatch==null)PrepareResponses(hour);
+            return FinishResponses(until);
+        }
+        void PrepareResponses(float hour){
             if(dispatchCity!=sim||dispatchRevision!=sim.Revision){
                 sim.Dispatched(pendingCalls);
                 dispatchCity=sim;dispatchRevision=sim.Revision;
@@ -40,7 +53,7 @@ namespace Haven {
             var previous=wallet.responses??Array.Empty<ResponseRecord>();
             while(pendingCalls.Count>0){
                 var c=pendingCalls[^1];var v=c.Visit;
-                if(v.Dispatch>localTime*60)break;
+                if(v.Dispatch>hour*60)break;
                 pendingCalls.RemoveAt(pendingCalls.Count-1);
                 bool seen=false;
                 for(int j=0;j<Math.Min(added,ResponseLimit);j++){
@@ -53,16 +66,25 @@ namespace Haven {
                 dispatchedCalls[added++%ResponseLimit]=c;
             }
             if(added==0)return;
-            int fresh=Math.Min(added,ResponseLimit);
-            var next=new ResponseRecord[Math.Min(ResponseLimit,previous.Length+fresh)];
-            Array.Copy(previous,0,next,fresh,next.Length-fresh);
-            for(int j=fresh-1;j>=0;j--){
-                var c=dispatchedCalls[(added-1-j)%ResponseLimit];var v=c.Visit;
+            responseCount=added;
+            responseLeft=Math.Min(added,ResponseLimit);
+            responseBatch=new ResponseRecord[Math.Min(ResponseLimit,previous.Length+responseLeft)];
+            Array.Copy(previous,0,responseBatch,responseLeft,responseBatch.Length-responseLeft);
+        }
+        // Keep the old journal intact until every route in the new one is
+        // ready. Inspection can drain the remaining work synchronously.
+        bool FinishResponses(double until){
+            if(responseBatch==null)return true;
+            int day=wallet.Day*1440;
+            while(responseLeft>0){
+                if(Time.realtimeSinceStartupAsDouble>=until)return false;
+                int j=--responseLeft;
+                var c=dispatchedCalls[(responseCount-1-j)%ResponseLimit];var v=c.Visit;
                 int front=sim.Frontage(c.Home),stop=sim.LoadingPoint(front,out _);
-                var record=next[j]=new ResponseRecord{resident=c.Id,clinic=c.ClinicLot,home=c.Home,call=day+v.Call,
+                var record=responseBatch[j]=new ResponseRecord{resident=c.Id,clinic=c.ClinicLot,home=c.Home,call=day+v.Call,
                     dispatch=day+v.Dispatch,arrival=day+v.Arrival,unit=v.Unit,stop=stop,
                     door=tiles[c.Home].blockForm==4?(SecondDoor(c)?2:1):0};
-                var path=new List<Vector3>();
+                var path=responsePath;path.Clear();
                 if(RoadLeg(path,sim.Frontage(c.ClinicLot),stop,true))record.approach=path.ToArray();
                 path.Clear();
                 if(AppendWalk(path,-1,c.Home,stop,front,Curves.Center(tiles,stop),default)){
@@ -71,7 +93,9 @@ namespace Haven {
                     record.walk=path.ToArray();
                 }
             }
-            wallet.responses=next;
+            wallet.responses=responseBatch;
+            responseBatch=null;
+            return true;
         }
         void ResponseHistory(int resident){
             if(wallet.responses==null)return;

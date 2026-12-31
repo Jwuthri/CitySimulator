@@ -133,6 +133,8 @@ namespace Haven
                 AzureCurve(shape,t,firstHome*pitch,pitch,floors-firstHome,wall,trim):0;
             bool measured=title!=null&&!title.free&&automatic&&!preview&&!t.retainShell&&
                 !t.district.historic&&!t.mapped&&Bay.World!=1;
+            bool neighbourhood=StreetRenovation(t)&&!industrial&&!preview;
+            int renovation=Pick(9731,7);
             var seam=measured?new BendSides(title,streets):default;
             foreach(var e in shape.walls){
                 var v=e.b-e.a;
@@ -428,6 +430,15 @@ namespace Haven
                                 continue;
                             }
                         }
+                        // One vertical stack per frontage. The bay replaces
+                        // projecting rails and screens within the same setback.
+                        if(neighbourhood&&street&&e.front&&!office&&!shop&&!door&&!glass&&
+                           f>0&&f<5&&r-l>=1.26f&&l>.31f&&r<length-.31f&&
+                           (i+seed)%3==0&&renovation<=2&&curvedFloors==0&&
+                           (!shape.hasBalcony||Vector2.Distance(shape.balcony,a+direction*x)>half+1.67f)){
+                            BowWindow(a+direction*x,direction,normal,bottom,top,half,trim,pane,renovation);
+                            continue;
+                        }
                         Strip(x-.035f,x+.035f,bottom,top,.04f,Stone);
                         Strip(l,r,top-.48f,top-.42f,.043f,trim);
                         if(automatic&&street&&f>0&&f<10&&l>.17f&&r<length-.17f){
@@ -594,7 +605,7 @@ namespace Haven
                     B(x,height+.06f,z,3,.10f,1.48f,Steel);
                     for(int j=-1;j<=1;j++)B(x+j*.98f,height+.135f,z,.93f,.06f,1.38f,C(0x203d60));
                 }
-            }else if(!loft&&!pitched&&!industrial&&!t.style.plain)RoofLife(shape,height,style,t.style.roof==RoofStyle.Auto);
+            }else if(!loft&&!pitched&&!industrial&&!t.style.plain)RoofLife(shape,height,style,t.style.roof==RoofStyle.Auto,neighbourhood&&renovation==4);
             if(!loft&&!flatBlock&&!pitched&&!shape.detached&&!t.style.plain&&t.style.roof!=RoofStyle.Solar){
                 var roofPoint=new Vector2(shape.doorX,shape.doorZ+2.45f);
                 if(shape.Inside(roofPoint)&&shape.Clearance(roofPoint)>1.25f)

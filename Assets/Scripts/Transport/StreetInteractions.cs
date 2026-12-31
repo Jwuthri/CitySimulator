@@ -47,6 +47,14 @@ namespace Haven
 
         internal static Vector4 Interaction(in StreetActor a,double seconds,Vector4 motion){
             switch(a.Activity){
+                case StreetActivity.Handshake:{
+                    float u=a.PickupProgress;
+                    float beat=PairClock(a.Id,a.Partner,seconds);
+                    return GripPose(Vector3.Lerp(new Vector3(.22f,.91f,.113f),
+                        new Vector3(.014f,1.098f+.037f*Sin(beat*8.4f),.41f),u),false);
+                }
+                case StreetActivity.Embrace:
+                    return new Vector4(a.Id<a.Partner?1:-1,a.PickupProgress,0,-12);
                 case StreetActivity.Friends:case StreetActivity.Couple:case StreetActivity.Conversation:
                     if(a.Partner>0)Conversation(a.Id,a.Partner,seconds,ref motion);
                     break;

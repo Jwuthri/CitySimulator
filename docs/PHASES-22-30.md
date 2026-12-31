@@ -66,7 +66,7 @@ At 100,000 residents and above, saves use the THB1 format. City metadata stays i
 
 Use **F5**, **⌘S** or the Save button. In an idle city the game can keep drawing the last street scene while it captures residents in the background. An open inspector can require the capture to finish on the main thread. Switching cities or saving on exit waits for the write to finish.
 
-At midnight the game can also redraw the scene while it updates street trips and assigns displaced households in small groups. Starting an edit or inspecting a resident can still require the simulation to finish first.
+At midnight the game can redraw the scene while it updates street trips, reviews firms, ranks candidates for promotion and assigns displaced households. Camera movement with WASD, Q/E and the arrow keys can continue during this work. Starting an edit or inspecting a resident can still require the simulation to finish first.
 
 ## Checks
 
@@ -80,6 +80,16 @@ Use the single installed player. The full release script runs the editor tests a
 ```
 
 The compact script writes test logs, screenshots and assembly digests under `Build/Phase30`. It also accepts `campaign`, `live`, `saves` and `year` individually. The optional decade test starts with 1,000,000 residents. Population and employment can change.
+
+### Isolated decade on Mac
+
+Run `caffeinate -s python3 Tools/isolated-decade.py` directly from the project, outside a Unity job slot. This command waits for both shared slots and the project editor to become available. It runs the economy replay check, builds the Mac player and measures the full decade sequentially. Other launches through `Tools/mac.sh` wait for the benchmark to finish. The runner checks for other Unity editors and Tidehaven players every two seconds. It rejects overlapping processes or a change in the player signature or managed assembly. The temporary sleep assertion applies on AC power.
+
+For an unattended run, use `caffeinate -s python3 Tools/isolated-decade.py --offscreen`. This uses the same Mac app with `-batchmode -havenRender`. It verifies Metal initialization and explicit 1600 × 960 camera rendering. It does not exercise window presentation, HUD interaction or keyboard input. Keep these timings separate from windowed results. To repeat a known signed build without running the editor or rebuilding, add `--installed` followed by the full managed assembly SHA-256 from a previous run.
+
+The results directory under `Build/IsolatedDecade` contains the run log, launch and final digests, process samples, city audits and frame timings. Use `python3 Tools/decade-report.py <path-to-decade.log> --progress` to follow an active test. The `queue` column measures the initial work to start a night. The `review` column includes the time between frames while a weekly review is in progress. The `slowGC` column counts intervals of at least 100 ms in which the managed collection counter increased. This timing alone cannot establish the cause of a pause.
+
+### Reading the checks
 
 The lodging check places families from 180 damaged buildings in a fresh city. It compares each household and every reserved bed with the original search, then repeats the comparison after repairs.
 

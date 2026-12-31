@@ -18,11 +18,17 @@ namespace Haven
 
     public sealed partial class Mayor
     {
-        // This is a spectator session. The normal city is held as a full
+        // The previous city is held as a full
         // in-memory checkpoint, including tile-keyed editors and save branch.
         sealed class LiveParisSession : IDisposable
         {
             internal Snapshot previous;
+            internal bool playable,playing,resumeGame,browse;
+            internal double gameHours;
+            internal float gameLight;
+            internal ParisPower power;
+            internal bool counters=true;
+            internal Layer pinLayer;
             internal Edit[] undo;
             internal (ParisSite[],int[],int)[] regional;
             internal double hours;
@@ -78,10 +84,12 @@ namespace Haven
             internal Vector3 listCenter;
             internal ParisFlight Plane=>flight==null?null:data.planes.Find(p=>p.key==flight);
             internal ParisIncident Report=>incident==null?null:data.reports.Find(p=>p.key==incident);
-            public void Dispose(){walks?.Dispose();pulse?.Dispose();weather?.Dispose();data?.Dispose();traffic?.Dispose();sky?.Dispose();transit?.Dispose();seine?.Dispose();velib?.Dispose();layers?.Dispose();}
+            public void Dispose(){power?.Dispose();walks?.Dispose();pulse?.Dispose();weather?.Dispose();data?.Dispose();traffic?.Dispose();sky?.Dispose();transit?.Dispose();seine?.Dispose();velib?.Dispose();layers?.Dispose();}
         }
         LiveParisSession liveParis;
         bool liveParisQA;
+        bool ParisPlaying=>liveParis?.playing==true;
+        bool LiveViewer=>liveParis!=null&&!liveParis.playing;
         bool LiveSurveyed(Vector3 point)=>liveParis.Paris?outskirts.Surveyed(point):!ParisWorld.Outside(point);
         IEnumerator LaunchLiveParis(int world=5,PlaceIndex.Place arrival=null,bool unionSquare=false){
             if(preparing!=0||liveParis!=null)yield break;
@@ -176,7 +184,18 @@ namespace Haven
                 LiveHome();
                 if(arrival!=null)CenterPlace(arrival);
                 Debug.Log($"Live {place.name} entered · {session.traffic.matched} matched counter arcs · {session.data.arcs.Count} reference arcs");
-                if(liveParisQA)StartCoroutine(LiveParisFlight());
+                if(place.Paris){
+                    session.playable=true;
+                    session.power=new ParisPower();
+                    branch=UnusedBranch("Live Paris");
+                    session.playing=true;
+                    Home();LiveLook(goal,goalDistance,goalAngle,goalTilt);
+                    if(arrival!=null)CenterPlace(arrival);
+                    if(liveParisQA){
+                        if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parisGameQA")>=0)StartCoroutine(ParisGameFlight());
+                        else{BrowseParis(session);StartCoroutine(LiveParisFlight());}
+                    }
+                }else if(liveParisQA)StartCoroutine(LiveParisFlight());
             }catch(Exception ex){
                 Debug.LogException(ex);
                 if(session.previous!=null&&tiles!=session.previous.tiles){
@@ -353,9 +372,7 @@ namespace Haven
             }
             if(!Input.GetMouseButton(0))s.pan=false;
         }
-        void UpdateLiveParis(){
-            var s=liveParis;
-            if(s.exit){ExitLiveParis();return;}
+        void TickLiveFeeds(LiveParisSession s){
             var data=s.data;
             data.Tick(Application.isFocused||liveParisQA||data.airStamp<=0);
             if(s.Paris)RefreshLiveData(s);else RefreshWorld(s);
@@ -368,7 +385,12 @@ namespace Haven
             s.weather.Tick(data.now,data.ViewNow,Application.isFocused||liveParisQA);
             s.pulse.Tick(data,s.weather,Application.isFocused||liveParisQA);
             s.traffic.pulse=s.pulse;
-            s.pulse.Terrain(s.map||s.tracking?0:distance);
+            s.pulse.Terrain(s.playing||s.map||s.tracking?0:distance);
+            if(s.playing){
+                bool foreground=Application.isFocused||liveParisQA;
+                s.power.Tick(data.now,foreground);
+                s.seine?.GaugeTick(data.now,foreground);
+            }
             if(s.transit!=null){
                 var observations=s.testRailTime.HasValue?null:s.pulse.service;
                 s.transit.localNetwork.Observe(observations);
@@ -383,15 +405,26 @@ namespace Haven
                 }
                 s.openedNetwork=true;
             }
-            if(s.Transit||!s.map&&!s.tracking&&distance<=570)
+            if(s.playing?panel==Panel.Metro:s.Transit||!s.map&&!s.tracking&&distance<=570)
                 s.transit?.Update(s.DisplayTime,s.map?new Vector3(atlasCenter.x,0,atlasCenter.y):focus,s.Transit);
             if(s.incident!=null&&s.Report==null)s.incident=null;
             float dt=Min(.1f,Time.unscaledDeltaTime);
             s.velib?.UpdateWorks(data);
             s.velib?.Tick(data.now,Application.isFocused||liveParisQA,s.Bikes);
-            s.seine?.GaugeTick(data.now,s.Boats&&!data.Replay&&!s.riverPreview&&(liveParisQA||Application.isFocused));
+            if(!s.playing)s.seine?.GaugeTick(data.now,s.Boats&&!data.Replay&&!s.riverPreview&&(liveParisQA||Application.isFocused));
             s.seine?.Tick(s.DisplayTime,data.now,!data.Replay&&!liveParisQA&&!s.riverPreview&&Application.isFocused&&s.Boats,dt);
-            if(s.Layers)s.layers.feed.Poll(data.now);
+            if(s.playing&&s.layers?.active!=null){
+                if(panel!=Panel.Layers||WatchOpen||layer!=s.pinLayer)s.layers.Clear();
+                else s.layers.feed.Poll(data.now);
+            }else if(s.Layers)s.layers.feed.Poll(data.now);
+        }
+        void UpdateLiveParis(){
+            var s=liveParis;
+            if(s.exit){ExitLiveParis();return;}
+            if(s.resumeGame){ResumeParis(s);return;}
+            TickLiveFeeds(s);
+            var data=s.data;
+            float dt=Min(.1f,Time.unscaledDeltaTime);
             if(!liveParisQA&&FinderKeys()){s.pan=false;}
             else if(!liveParisQA&&s.Layers&&s.layers.typing){
                 var layers=s.layers;
@@ -421,7 +454,7 @@ namespace Haven
                     else if(s.Boats&&s.seine.selected!=null)s.seine.Clear();
                     else if(s.Transit&&s.transit.selected!=null)s.transit.Clear();
                     else if(s.map||s.tracking)LiveHome();
-                    else{ExitLiveParis();return;}
+                    else{if(s.playable)ResumeParis(s);else ExitLiveParis();return;}
                 }
                 if(Input.GetKeyDown(KeyCode.H))LiveHome();
                 if(Input.GetKeyDown(KeyCode.M))LiveMap(!s.map);

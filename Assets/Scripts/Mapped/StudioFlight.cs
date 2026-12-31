@@ -61,7 +61,7 @@ namespace Haven
             yield return Press(W-145,650);
             Check(f.photo.Find(0)?.jpeg!=null&&f.photo.Find(1)?.plan!=null,"independent walls");
             yield return Press(W-78,73);
-            yield return Press(W-158,160);
+            yield return Press(W-198,160);
             Check(studioTool==StudioTool.Shop,"shop tab");
             SetPhotoSource(TestFacade());
             yield return Press(W-145,650);
@@ -76,7 +76,7 @@ namespace Haven
             Check(f?.photo?.Find(0)?.jpeg!=null&&f.photo.Find(1)?.plan?.Valid()==true&&
                 f.photo.Find(1,true)?.graphic==2&&f.photo.Find(0).slice!=f.photo.Find(1,true).slice,"reload");
             Check(tiles[id].people==people&&tiles[id].jobs==jobs,"simulation");
-            InspectLot(id);yield return Press(W-78,73);yield return Press(W-85,160);
+            InspectLot(id);yield return Press(W-78,73);yield return Press(W-136,160);
             Check(studioTool==StudioTool.Area,"area tab");
             areaRadius=8;AreaPreview();
             int count=areaTargets.Count;

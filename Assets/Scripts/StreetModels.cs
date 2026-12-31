@@ -101,7 +101,7 @@ namespace Haven
                         15=>new Vector4(.508f,.495f,.073f,7),
                         // Coat hems, rolled cuffs and shorts use the actual
                         // silhouette of each scan. Never dye the bare leg.
-                        39=>new Vector4(.294f,.501f,.092f,8),
+                        39=>new Vector4(.262f,.501f,.092f,8),
                         41 or 49 or 57 or 58=>new Vector4(.455f,.696f,.085f,8),
                         42=>new Vector4(.467f,.79f,.081f,8),
                         47=>new Vector4(.395f,.495f,.088f,8),
@@ -112,9 +112,10 @@ namespace Haven
                         69=>new Vector4(.42f,.475f,.128f,8),
                         70 or 71=>new Vector4(.285f,.462f,.146f,8),
                         72=>new Vector4(.261f,.486f,.105f,8),
-                        73=>new Vector4(.31f,.488f,.094f,8),
-                        74 or 75=>new Vector4(.334f,.478f,.19f,8),
-                        76=>new Vector4(.422f,.475f,.103f,8),
+                        73=>new Vector4(.407f,.488f,.094f,8),
+                        74=>new Vector4(.334f,.496f,.19f,8),
+                        75=>new Vector4(.27f,.429f,.162f,8),
+                        76=>new Vector4(.422f,.475f,.086f,8),
                         >=77=>new Vector4(.45f,.51f,.08f,9),
                         _=>new Vector4(.466f,.484f,.078f,8)
                     });
@@ -196,7 +197,7 @@ namespace Haven
         readonly Vector4[][] upload={new Vector4[8],new Vector4[32],new Vector4[128]};
         internal float streetBudget=1;
         internal bool reflecting;
-        internal int SubmittedVectors,SubmittedActors;
+        internal long SubmittedVectors,SubmittedActors,AnimatedDraws;
         // Both CPU batches and GPU culling compare squared camera distances.
         internal static float DistanceFactor=>Bay.World>0 ? .40f : 1f;
         // 12 bits, exactly representable even on seated and turning poses.
@@ -237,10 +238,46 @@ namespace Haven
         // Split the regular eight batches only for close actors. A single
         // scratch list serves every style, no per-frame allocations or sort.
         readonly int[] first=new int[14], next=new int[1023];
+        // The close walkers, drivers and cyclists remain in CPU batches even
+        // with indirect traffic enabled. Select across styles before issuing
+        // draws, so a later group can displace an earlier, more distant actor.
+        readonly float[] focusDistance=new float[20];
+        readonly int[] focusKey=new int[20];
+        Vector4[][] focusStreams;
+        internal int PortraitCount{get;private set;}
+        internal int PortraitLimit{get;private set;}
+        internal void RankPortraits(Vector3 eye,Matrix4x4[][] transforms,int[] counts,Vector4[][] streams){
+            focusStreams=streams;
+            PortraitCount=0;
+            PortraitLimit=Mathf.Clamp(Mathf.RoundToInt(4+16*streetBudget),12,20);
+            float last=16*16;
+            for(int style=0;style<8;style++){
+                int slot=TransitModels.Riders+style;
+                for(int j=0;j<counts[slot];j++){
+                    ref var m=ref transforms[slot][j];
+                    float x=m.m03-eye.x,y=m.m13+1.24f-eye.y,z=m.m23-eye.z;
+                    float sq=x*x+y*y+z*z;
+                    if(sq>=last)continue;
+                    int at=Mathf.Min(PortraitCount,PortraitLimit-1);
+                    while(at>0&&sq<focusDistance[at-1]){
+                        focusDistance[at]=focusDistance[at-1];focusKey[at]=focusKey[at-1];at--;
+                    }
+                    focusDistance[at]=sq;focusKey[at]=(style<<16)|j;
+                    if(PortraitCount<PortraitLimit)PortraitCount++;
+                    if(PortraitCount==PortraitLimit)last=focusDistance[PortraitCount-1];
+                }
+            }
+        }
+        internal bool Featured(int style,int j){
+            int key=(style<<16)|j;
+            for(int k=0;k<PortraitCount;k++)if(focusKey[k]==key)return true;
+            return false;
+        }
         readonly bool[] portrait=new bool[1023];
         void Residents(RenderParams draw,int style,Matrix4x4[] transforms,int count,Vector4[] motion){
             Array.Fill(first,-1);
             var eye=draw.camera.transform.position;
+            bool focus=!reflecting&&focusStreams!=null&&ReferenceEquals(motion,focusStreams[style]);
             float factor=DistanceFactor;
             // Preserve identities and animation at every detail switch.
             // Reflected faces only occupy a few pixels in the 640 px mirror.
@@ -260,7 +297,10 @@ namespace Haven
                 for(int j=first[group];j>=0;j=next[j]){
                     var m=transforms[j];
                     if(portrait[j]){
-                        closeState[near]=motion[j];closeBatch[near++]=m;
+                        closeState[near]=motion[j];
+                        // The integer tag leaves all 12 outfit bits intact.
+                        if(focus&&Featured(style,j))closeState[near].w+=32;
+                        closeBatch[near++]=m;
                     }else{
                         farState[far]=motion[j];farBatch[far++]=m;
                     }
@@ -310,7 +350,7 @@ namespace Haven
                 var stream=state;
                 if(size<3){stream=upload[size];Array.Copy(state,stream,count);}
                 block.SetVectorArray(actorMotion,stream);
-                SubmittedVectors+=stream.Length;SubmittedActors+=count;
+                SubmittedVectors+=stream.Length;SubmittedActors+=count;AnimatedDraws++;
                 model.Draw(draw,batch,count,close,block);
             }else for(int i=0;i<count;i++){
                 motionBlock.SetVector("_ActorMotion",state[i]);

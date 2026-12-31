@@ -33,11 +33,16 @@ namespace Haven
             float travel=Max(.093f,basis.position.y*.037f);
             float budget=traffic?.StreetQuality??1;
             float cadence=(traffic!=null&&distance<53?.067f:.18f)*Lerp(1.85f,1,budget);
+            // Panning can exceed the old position threshold every frame.
+            // Cap wet-road captures, but invalidate immediately on cuts.
+            float moved=(basis.position-pavementEye).sqrMagnitude;
+            float turn=Quaternion.Angle(basis.rotation,pavementTurn);
+            bool cut=moved>Max(4,travel*travel*49)||turn>12;
+            bool due=Time.unscaledTime-pavementTime>Lerp(.048f,.022f,budget);
             // Keep rolling traffic current but give the primary view priority.
             // Translation and rotation always invalidate stale projections.
             if(!pavement.IsCreated()||pavementTime<0||Time.unscaledTime-pavementTime>cadence||
-               (basis.position-pavementEye).sqrMagnitude>travel*travel||
-               Quaternion.Angle(basis.rotation,pavementTurn)>cam.fieldOfView*.048f||
+               cut||due&&(moved>travel*travel||turn>cam.fieldOfView*.048f)||
                Abs(pavementNight-night)>.009f||cam.aspect!=pavementAspect||cam.fieldOfView!=pavementFov){
                 Shader.SetGlobalTexture(StreetImage,Texture2D.blackTexture);
                 mirror.CopyFrom(cam);

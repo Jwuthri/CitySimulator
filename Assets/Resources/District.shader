@@ -176,7 +176,12 @@ SubShader {
             #endif
             half polish=0,kitMetal=0;
             UNITY_BRANCH if(i.kit.z<-.5){
-                i.tint.rgb*=UNITY_SAMPLE_TEX2DARRAY(_Facades,float3(i.kit.xy,-i.kit.z-1)).rgb;
+                bool relief=i.kit.z < -256.5;
+                half3 photo=UNITY_SAMPLE_TEX2DARRAY(_Facades,float3(i.kit.xy,-i.kit.z-(relief?257:1))).rgb;
+                // Lift baked shadows under the original balconies. The new
+                // geometry receives its own directional light and shadows.
+                if(relief) photo=lerp(half3(.96,.86,.71),sqrt(max(photo,0))*1.19h,.79h);
+                i.tint.rgb*=photo;
             }else if(i.kit.z>.5){
                 half4 tex=UNITY_SAMPLE_TEX2DARRAY(_CityKits,float3(i.kit.xy,i.kit.z-1));
                 // White means original art. Preserve polished glass and the
@@ -473,6 +478,27 @@ SubShader {
         }
         ENDCG
     }
-    UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
+    Pass {
+        Name "SHADOWCASTER"
+        Tags { "LightMode"="ShadowCaster" }
+        CGPROGRAM
+        #pragma target 3.5
+        #pragma vertex vert
+        #pragma fragment frag
+        #pragma multi_compile_shadowcaster
+        #pragma multi_compile_instancing
+        #include "UnityCG.cginc"
+        #include "LiveRelief.cginc"
+        struct output { V2F_SHADOW_CASTER; };
+        output vert(appdata_base v){
+            UNITY_SETUP_INSTANCE_ID(v);
+            liveCaster(v.vertex);
+            output o;
+            TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+            return o;
+        }
+        float4 frag(output i):SV_Target { SHADOW_CASTER_FRAGMENT(i) }
+        ENDCG
+    }
 }
 }

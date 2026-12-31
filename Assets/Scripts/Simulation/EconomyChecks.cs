@@ -11,6 +11,21 @@ namespace Haven
     public sealed partial class CitySim
     {
         internal int RoadTrips(int road)=>sites[road].Trips;
+
+        // Exercise the large city's review queue on this smaller fixture.
+        // Both inspection during a scan and normal frame polling must settle
+        // exactly the same payroll as a synchronous day.
+        internal void CheckQueuedReview(bool inspect){
+            EndEventDay();
+            QueueStreamedDay();
+            if(!inspect){
+                while(weeklyReview!=null){
+                    PollDay();
+                    System.Threading.Thread.Yield();
+                }
+            }
+            FinishDay();
+        }
     }
     // Job seekers, shoppers and firms that weigh their choices.
     public static class EconomyChecks
@@ -119,7 +134,7 @@ namespace Haven
             Reload(sim);
         }
 
-        // Run to a review day, over three company reviews, from one save. The
+        // Include the next eight-week market review from one save. The
         // first copy loses its tile state like a surveyed shop in a real city.
         static void Reload(CitySim sim){
             var state=Copy(sim);var held=Map(sim);int closed=0;
@@ -128,11 +143,14 @@ namespace Haven
             using var loaded=new CitySim(held,Grid.N,state);
             using var queued=new CitySim(Map(sim),Grid.N,Copy(sim));
             int threads=JobsUtility.JobWorkerCount;
-            for(int d=0;d<17;d++){
+            int reviewDay=(sim.State.Day/56+1)*56;
+            while(sim.State.Day<reviewDay){
                 sim.Step();
                 try{JobsUtility.JobWorkerCount=0;loaded.Step();}
                 finally{JobsUtility.JobWorkerCount=threads;}
-                queued.QueueDay();queued.FinishDay();
+                if(sim.State.Day%CitySim.ReviewEvery==0)
+                    queued.CheckQueuedReview(sim.State.Day%14==0&&sim.State.Day!=reviewDay);
+                else{queued.QueueDay();queued.FinishDay();}
                 string expected=Accounts(sim);
                 Check(expected==Accounts(loaded),$"day {sim.State.Day} differs after a reload on one thread");
                 Check(expected==Accounts(queued),$"day {sim.State.Day} differs in the background");
@@ -240,8 +258,33 @@ namespace Haven
             Debug.Log("Economy old save loaded, the player's raise kept");
         }
 
+        static void Competition(){
+            var firm=new Operations{ShareBefore=100,Share=70,Weekly=10};
+            firm.LastMonth.Days=30;firm.LastMonth.Profit=500;
+            Check(!firm.LosingMarket,"profitable shop lost share");
+            firm.Weekly=-100;firm.LossWeeks=2;
+            Check(!firm.LosingMarket,"investment mistaken for an operating loss");
+            firm.LastMonth.Profit=-500;firm.LossWeeks=1;
+            Check(!firm.LosingMarket,"single bad week forced an exit");
+            firm.LossWeeks=2;
+            Check(firm.LosingMarket,"persistent losses never trigger an exit");
+            firm.Share=101;
+            Check(!firm.LosingMarket,"recovering share ignored");
+
+            var zone=new ZoneEconomy{ReachJobs=300,ReachSeekers=20,ReachOrders=500,ReachShops=100};
+            zone.Crews.x=100;zone.Profit.x=200;
+            Check(zone.CanRelet(Kind.Shops,20,0),"viable replacement required new floors");
+            Check(!zone.CanRelet(Kind.Industry,20,0),"borrowed another trade's profit");
+            zone.ReachSeekers=19;
+            Check(!zone.CanRelet(Kind.Shops,20,0),"replacement without enough applicants");
+            Check(zone.CanRelet(Kind.Shops,20,30),"normal demand path blocked");
+            zone.ReachSeekers=20;zone.ReachOrders=0;
+            Check(!zone.CanRelet(Kind.Shops,20,0),"shop without customers");
+            Debug.Log("Competition and replacement checks passed");
+        }
+
         public static void Verify(){
-            Jobs();Shops();Pay();Losses();Roads();OldSave();Port();
+            Competition();Jobs();Shops();Pay();Losses();Roads();OldSave();Port();
             Debug.Log("Economy checks passed");
         }
     }

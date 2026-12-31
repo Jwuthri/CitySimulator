@@ -108,7 +108,7 @@ namespace Haven
                             for(int l=-1;l<=1;l+=2)Panel(o,0,at,y+l*.37f,r+.15f,.233f,.64f,C(0x28382f));
                         }
                     }
-                    if(k==0&&Pick(4012+j,3)!=0){
+                    if(!g.assemblingFacade&&k==0&&Pick(4012+j,3)!=0){
                         Trim(o,0,u,.764f,r+.234f,width-.06f,.24f,.375f,C(0x70513c));
                         for(int l=0;l<6;l++){
                             float a=(l/5f-.5f)*(width-.21f);
@@ -116,7 +116,7 @@ namespace Haven
                         }
                     }
                 }
-                if(Fine){
+                if(Fine&&!g.assemblingFacade){
                     float available=apron-outBy;
                     float bed=Min(.99f,available-.12f);
                     if(bed>.36f){

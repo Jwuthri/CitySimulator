@@ -14,7 +14,7 @@ namespace Haven
         public int potential; // local development limit, given current amenities and nearby businesses
         public int people; // residents or filled jobs
         public int age, distress; // days at this level and accumulated days of serious service failure
-        public byte declineCause;
+        public byte declineCause,studioTrade;
         public int declineSince;
         public Viability condition;
         [System.NonSerialized] internal bool protectedSite;

@@ -51,6 +51,10 @@ namespace Haven
         internal long Chain=>(long)Since<<32|(uint)Home;
         internal bool SameFirm(in Operations other)=>Home!=0&&Home==other.Home&&Since==other.Since;
         internal bool Losing=>LossWeeks>=2||Weekly<0&&Capital<-8L*Weekly;
+        // A smaller market share can still pay the bills. Weekly capital
+        // also includes investments, so corroborate it with operating results.
+        internal bool LosingMarket=>ShareBefore>0&&Share<ShareBefore&&
+            Weekly<0&&LossWeeks>=2&&LastMonth.Days>=20&&LastMonth.Profit<0;
 
         internal void Remember(FirmEvent what,int day,int size=0){
             Older=new int4(Past.w,Older.xyz);
@@ -215,39 +219,42 @@ namespace Haven
             }else CivicLife.Add(ref State.civic.paper,day,about.Name+" opens",place+"   ·   Formerly "+FirmNames.Name(story,Tiles[story],news.Former),story);
         }
 
-        // Every eight weeks the owners who earn far less than their rivals next
-        // door, and still lose customers to them, close and take their cash
-        // along. Few do so at once, and nobody does in a downturn, while many
-        // premises already stand empty or while the player runs the team.
-        void GiveUp(int day){
+        int competitiveExits,competitiveLayoffs;
+        // Every eight weeks owners with persistent losses in a profitable
+        // market may leave. Keep the vacancy cap and player protections.
+        IEnumerator<int> GiveUp(int day,ReviewBudget budget){
             var trade=new (long week,long posts,int firms)[Homes.Zones*3];
             var weak=new List<(long rate,int lot)>();
             int firms=0,shut=0;
             int Market(int id,in Operations r)=>NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind);
             for(int i=0;i<BuildingCount;i++){
+                if(budget.Due()){yield return 0;budget.Restart();}
                 int id=BuildingId(i);
                 if(!reports.TryGetValue(id,out var r)||!Catalog.Business(r.Kind)||r.Cleared)continue;
                 if(r.Bankrupt){shut++;continue;}
                 firms++;
-                ref var m=ref trade[Market(id,r)];
-                m.week+=r.Weekly;m.posts+=r.Crew.Positions;m.firms++;
+                int k=Market(id,r);
+                trade[k].week+=r.Weekly;trade[k].posts+=r.Crew.Positions;trade[k].firms++;
             }
             int most=firms/GiveUpShare;
-            if(shut*25>firms||most==0)return;
+            if(shut*25>firms||most==0)yield break;
             for(int i=0;i<BuildingCount;i++){
+                if(budget.Due()){yield return 0;budget.Restart();}
                 int id=BuildingId(i);
                 if(!reports.TryGetValue(id,out var r)||!Catalog.Business(r.Kind)||r.Cleared||r.Bankrupt||r.ManualTerms||r.ManualHiring||
                     day-r.Opened<Operations.Memory/2||r.Failures>0&&day-r.FailedDay<Operations.Memory||
-                    r.ShareBefore==0||r.Share>=r.ShareBefore||r.LastMonth.Days<20)continue;
+                    !r.LosingMarket)continue;
                 var m=trade[Market(id,r)];
                 int posts=math.max(1,r.Crew.Positions);
-                if(m.firms<4||m.week<=0||r.Weekly*m.posts*10>=m.week*posts*7)continue;
+                if(m.firms<4||m.week<=0)continue;
                 // Profit per post, in thousandths of the local average.
                 weak.Add(((long)(r.Weekly*1000.0*m.posts/((double)m.week*posts)),id));
             }
             weak.Sort();
             for(int i=0;i<weak.Count&&i<most;i++){
+                if(budget.Due()){yield return 0;budget.Restart();}
                 int id=weak[i].lot;var r=reports[id];
+                competitiveExits++;competitiveLayoffs+=r.Crew.Hired;
                 r.Remember(FirmEvent.GaveUp,day,r.Crew.Hired);
                 r.Fail(day,map[id].level);
                 r.Capital=0;
@@ -256,11 +263,12 @@ namespace Haven
         }
 
         // Once a week, after firms have reviewed their own books.
-        void ReviewChains(int day){
+        IEnumerator<int> ReviewChains(int day,ReviewBudget budget){
             var chains=new Dictionary<long,List<int>>();
             var vacant=new List<int>();var rich=new List<int>();
             var signed=new HashSet<long>();
             for(int i=0;i<BuildingCount;i++){
+                if(budget.Due()){yield return 0;budget.Restart();}
                 int id=BuildingId(i);
                 var t=map[id];
                 bool known=reports.TryGetValue(id,out var r);
@@ -287,6 +295,7 @@ namespace Haven
             // The first address still trades unless it failed or was cleared.
             var order=new List<long>(chains.Keys);order.Sort();
             foreach(long chain in order){
+                if(budget.Due()){yield return 0;budget.Restart();}
                 var sites=chains[chain];
                 int first=(int)(uint)chain-1;
                 if(reports.TryGetValue(first,out var home)&&home.Chain==chain&&!home.Bankrupt)sites.Add(first);
@@ -304,6 +313,7 @@ namespace Haven
                 int cost=math.max(1,Catalog.JobCapacity(t))*1700,best=-1;long most=0;
                 string left=t.build>0?null:FirmNames.Name(id,t,site.Brand);
                 foreach(int payer in rich){
+                    if(budget.Due()){yield return 0;budget.Restart();}
                     var r=reports[payer];
                     if(r.Kind!=kind||r.Bankrupt||r.Expanded==day||r.Capital<cost*(long)BranchReserve/100+math.max(0,r.DailyCosts*30L)||
                         FirmNames.Premises(map[payer])!=FirmNames.Premises(t)||

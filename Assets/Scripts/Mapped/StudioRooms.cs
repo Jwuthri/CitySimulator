@@ -99,7 +99,7 @@ namespace Haven
                 var main=f.photo.BaseWall();
                 if(main==null)continue;
                 float h=f.height-f.minHeight;
-                if(main.roof==2)h-=Min(3.4f,h*.2f);
+                h=main.Eave(h);
                 foreach(var side in f.photo.Layers()){
                     if(!side.rooms||side.graphic!=0)continue;
                     PhotoFacade.Facing(f,side.face,out var mid,out var front);
