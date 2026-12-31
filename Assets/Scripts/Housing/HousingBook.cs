@@ -290,8 +290,9 @@ namespace Haven
                 int kept=Min(h.Deposit,h.Arrears);
                 if(kept>0){Credit(Landlord(flat),kept);external+=kept;}
                 // Nobody here died, and the building stands. They gave up on the rent.
+                // Newcomers who leave before a full month were never priced out.
                 bool gone(int id)=>id==0||!heirs.ContainsKey(id)&&!Market.HasResident(id);
-                if(HousingMarket.Strained(h)&&!h.Homeless&&Market.Units(address)>0&&gone(h.Lead)&&gone(h.Second))
+                if(HousingMarket.Strained(h)&&!h.Homeless&&h.Trend.months>1&&Market.Units(address)>0&&gone(h.Lead)&&gone(h.Second))
                     sim.Displaced(Market.MarketZone(address),left:1);
                 return;
             }

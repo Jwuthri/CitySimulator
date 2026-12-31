@@ -245,7 +245,7 @@ namespace Haven
             float top=talkLength<=box.height?0:box.height-talkLength+talkScroll;
             for(int i=0;i<talkLines.Count;i++){
                 var line=talkLines[i];
-                if(NewDay(i)){Txt(R(0,top,box.width,20),line.day==wallet.Day?"Today":"Day "+line.day,12,Muted,false,1);top+=22;}
+                if(NewDay(i)){if(top>-20&&top<box.height)Txt(R(0,top,box.width,20),line.day==wallet.Day?"Today":"Day "+line.day,12,Muted,false,1);top+=22;}
                 float h=talkHeights[i];
                 if(top+h>0&&top<box.height){
                     float left=line.mayor?box.width-width-24:0;
