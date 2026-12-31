@@ -224,7 +224,7 @@ namespace Haven
             Check(free.firstCut>0&&free.firstCut<own.broke&&free.broke>own.broke,"no cuts before bankruptcy");
             Check(free.laidOff>0&&free.most<=7,"mass layoff or none at all");
             Check(lowest<0&&lowest>=CitySim.LowestPay,"a fully staffed firm kept base pay as it lost money");
-            for(int pay=CitySim.LowestPay;pay<=CitySim.HighestPay;pay+=5){
+            for(int pay=CitySim.LowestPay;pay<=30;pay+=5){
                 int offer=JobChoice.Pack(Grid.Count-1,Kind.Shops,pay);
                 Check(JobChoice.Lot(offer)==Grid.Count-1&&JobChoice.Trade(offer)==Kind.Shops&&JobChoice.Raise(offer)==pay,"a job offer lost its terms");
             }

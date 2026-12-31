@@ -317,8 +317,8 @@ namespace Haven
                 foreach(int payer in rich){
                     if(budget.Due()){yield return 0;budget.Restart();}
                     var r=reports[payer];
-                    if(r.Kind!=kind||r.Bankrupt||r.Expanded==day||r.Capital<cost*(long)BranchReserve/100+math.max(0,r.DailyCosts*30L)||
-                        FirmNames.Premises(map[payer])!=FirmNames.Premises(t)||r.Since<0!=FirmNames.Large(t,Catalog.JobCapacity(t))||
+                    if(r.Kind!=kind||r.Since<0!=FirmNames.Large(t,Catalog.JobCapacity(t))||r.Bankrupt||r.Expanded==day||r.Capital<cost*(long)BranchReserve/100+math.max(0,r.DailyCosts*30L)||
+                        FirmNames.Premises(map[payer])!=FirmNames.Premises(t)||
                         math.abs(payer%size-id%size)+math.abs(payer/size-id/size)>BranchReach||signed.Contains(r.Chain)||
                         chains.TryGetValue(r.Chain,out var sites)&&sites.Count>=MostSites)continue;
                     // The best week per post goes first. The list is in address order.

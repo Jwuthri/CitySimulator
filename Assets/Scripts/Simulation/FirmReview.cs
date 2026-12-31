@@ -76,7 +76,7 @@ namespace Haven
         const int RentShare=70,RentPace=6;
         // Company pay in percent around base. A firm goes below base only to stop
         // its losses. Staff who find better pay leave, and then it has to raise.
-        internal const int LowestPay=-20,HighestPay=30;
+        internal const int LowestPay=-20;
         // Rebuilt by every census: a shop's flaws, or -1 when nobody can shop
         // there, and the spending of the households that prefer it.
         NativeArray<int> shelves,patrons;
@@ -241,7 +241,7 @@ namespace Haven
             // any post held earlier.
             if((r.ManualHiring||r.Move==FirmMove.None)&&held>0&&!downturn)Hold(id,0,day,false);
 
-            if(vacant&&r.ShortWeeks>=3&&!r.ManualTerms&&r.WagePremium<HighestPay){
+            if(vacant&&r.ShortWeeks>=3&&!r.ManualTerms&&r.WagePremium<30){
                 // Afford the raise twice over from the week's profit. A firm
                 // losing money on empty posts may spend its reserves instead.
                 long bill=r.Payroll*5L*ReviewEvery/3000;

@@ -36,7 +36,7 @@ namespace Haven
         }
 
         public static void Run(){
-            Names();Rival();Port();
+            Names();Rival();
             var clock=System.Diagnostics.Stopwatch.StartNew();
             using var town=new CitySim(NewBuildingChecks.Plots(),n,new CityState{Money=50000000});
             CitySim twin=null;
@@ -69,6 +69,7 @@ namespace Haven
                     Check(sites.Count==f.Sites&&sites.Select(id=>twin.Business(id).Name).Distinct().Count()==1,"A chain shares its name");
                 }
                 Trouble(twin,firms.First(f=>f.Sites>1).Lot);
+                Port();
                 Debug.Log($"Firm checks passed. {failed.Count} firms failed, {replaced} replaced after {wait/Math.Max(1,replaced)} days on average, {trades} by another trade. {chains} chains of {firms.Count} firms, the largest has {largest} addresses. {clock.Elapsed.TotalSeconds:F0} s.");
             }finally{twin?.Dispose();}
         }
