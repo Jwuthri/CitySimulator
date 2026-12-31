@@ -136,7 +136,8 @@ namespace Haven
             var promises=f.memory.promises;
             if(promises?.Length>0){
                 var p=promises[^1];
-                return Join("On day "+p.day+" you told me: “"+ResidentFacts.Clean(p.text,TalkPromise.Most)+"”",Outcome((Worry)p.worry,p.level,true)??"I have not forgotten.");
+                string said=ResidentFacts.Clean(p.text,TalkPromise.Most);
+                return Join("On day "+p.day+" you told me: “"+said+(said.EndsWith(".")||said.EndsWith("!")||said.EndsWith("?")?"”":"”."),Outcome((Worry)p.worry,p.level,true)??"I have not forgotten.");
             }
             var told=(Worry)f.memory.worry;
             if(told==Worry.None)return null;
@@ -192,7 +193,7 @@ namespace Haven
                 case Topic.Work:
                     if(f.age>=65)return "I’m retired. The pension is "+ResidentFacts.Money(f.pension)+" a month. "+(h.Balance<0?"It doesn’t cover the month.":Tone(f,"I love having the time!","It’s enough.","It’s quiet. I like that.","I’m busy doing nothing.","I hope it stays that way.","It leaves me time for people."));
                     if(!f.works)return issue??"I don’t have a job right now.";
-                    return "I’m "+Article(f.job)+(f.workplace==null?"":" at "+f.workplace)+". It pays "+ResidentFacts.Money(f.pay)+" a month. "+
+                    return "I’m "+Article(f.job)+(f.workplace==null?"":" at "+Place(f.workplace))+". It pays "+ResidentFacts.Money(f.pay)+" a month. "+
                         (f.pay<2700?Tone(f,"The people are great, the pay less so.","It’s not enough.","I don’t dare to ask for more.","They pay me in experience.","I can’t afford to lose it.","I like the people there."):
                             Tone(f,"I enjoy it!","It’s a good job.","It suits me.","It could be worse.","I hope it lasts.","I work with good people."));
                 case Topic.Commute:
@@ -236,6 +237,11 @@ namespace Haven
                 Topic.News=>"The grown-ups read the news.",
                 _=>Join(f.score>=65?"I’m good!":"I’m okay.",issue)};
             return small?Regex.Match(answer,@"^.*?[.!?](?= |$)").Value:answer;
+        }
+        // "the school", but "Juno Tea" and a named school keep their names.
+        static string Place(string name){
+            foreach(Kind k in Enum.GetValues(typeof(Kind)))if(Mayor.KindName(k)==name)return "the "+name.ToLowerInvariant();
+            return name;
         }
         static string Article(string job){
             string s=job.ToLowerInvariant();
