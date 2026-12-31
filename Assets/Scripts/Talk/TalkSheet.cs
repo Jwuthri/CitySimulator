@@ -235,7 +235,8 @@ namespace Haven
             const float width=238,gap=8;
             for(int i=talkHeights.Count;i<talkLines.Count;i++){
                 talkLabel.text=talkLines[i].text;
-                talkHeights.Add(Ceil(talkStyle.CalcHeight(talkLabel,width))+14);
+                // Scaled letters come out a little wider than measured, which can add a line.
+                talkHeights.Add(Ceil(talkStyle.CalcHeight(talkLabel,width-10))+14);
             }
             talkLength=0;
             for(int i=0;i<talkLines.Count;i++)talkLength+=talkHeights[i]+gap+(NewDay(i)?22:0);
