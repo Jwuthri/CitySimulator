@@ -8,8 +8,9 @@ namespace Haven
     // each of them.
     public sealed partial class Mayor
     {
-        // Outside the shared list, where other panels are being added.
-        const Panel BusinessesPanel=(Panel)200;
+        // Outside the shared list, where other panels are being added. Everything
+        // from Panel.New up is a dialog that stops the city, so this goes below it.
+        const Panel BusinessesPanel=(Panel)(-1);
         struct FirmLine { internal int lot; internal string name,about,value; internal Color tint; }
         static readonly string[] FirmLists={"Largest","Top profit","Growing","In trouble","New","Closed"};
         const int FirmRows=8,FirmsListed=48;

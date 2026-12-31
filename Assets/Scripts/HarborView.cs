@@ -923,7 +923,7 @@ namespace Haven
             return Matrix4x4.Frustum(-x*near,x*near,bottom*near,top*near,near,mirror.farClipPlane);
         }
 
-        bool regionShown,motionShadows,mirrorSimplified;
+        bool regionShown,motionShadows,highShadows;
         static float Evening(float hour,float peak,float span){
             float difference=Abs(hour-peak);
             return SmoothStep(1,0,Min(difference,24-difference)/span);
@@ -988,8 +988,14 @@ namespace Haven
             Shader.SetGlobalFloat("_MovingHigh",movingHigh?1:0);
             int resolution=quality&&!movingHigh?4096:2048;
             if(sun.shadowCustomResolution!=resolution)sun.shadowCustomResolution=resolution;
-            int cascades=movingHigh?2:4;
+            // From above, the two nearest cascades hold only air. Draw the
+            // other two, split at the same depth.
+            float lowest=Min(PI*.5f,Asin(Clamp(-cam.transform.forward.y,-1,1))+cam.fieldOfView*Deg2Rad*.5f);
+            float ground=lowest<=0?0:cam.transform.position.y*Cos(cam.fieldOfView*Deg2Rad*.5f)/Sin(lowest)/QualitySettings.shadowDistance;
+            highShadows=ground>=(highShadows?.34f:.36f);
+            int cascades=movingHigh||highShadows?2:4;
             if(QualitySettings.shadowCascades!=cascades)QualitySettings.shadowCascades=cascades;
+            QualitySettings.shadowCascade2Split=highShadows?.65f:1f/3;
             fairPhase=(fairPhase+seconds*6.6f)%360;fair.Animate(material,cam,fairPhase);
             phase=(phase+seconds*44)%360;
             Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
@@ -1007,7 +1013,7 @@ namespace Haven
             float shift=(mirrorEye-cameraTransform.position).sqrMagnitude;
             float turn=Quaternion.Angle(mirrorRotation,cameraTransform.rotation);
             bool still=shift<.000001f && turn<.01f;
-            if(lastMirror>=0 && (movingHigh||!mirrorSimplified) && shift<travel*travel && turn<cam.fieldOfView*(movingHigh?.05f:.035f)
+            if(lastMirror>=0 && shift<travel*travel && turn<cam.fieldOfView*(movingHigh?.05f:.035f)
                &&mirrorFov==cam.fieldOfView&&mirrorAspect==cam.aspect
                &&Abs(mirrorNight-night)<.005f&&Abs(mirrorDusk-dusk)<.005f
                &&Time.unscaledTime-lastMirror<(still?.12f:movingHigh?1f/16:1f/24))return;
@@ -1036,19 +1042,18 @@ namespace Haven
             water.SetMatrix("_MirrorVP",mirror.projectionMatrix*cam.worldToCameraMatrix);
             mirror.projectionMatrix=mirror.CalculateObliqueMatrix(new Vector4(normal.x,normal.y,normal.z,-Vector3.Dot(point,normal)));
             bool previous=GL.invertCulling;
-            // The rippled 800px reflection does not need a second set of
-            // cascades during a pan. Always restore the main light, including
-            // on render errors. Refresh the full reflection on settling.
+            // The rippled 800px reflection does not need shadows, which would
+            // draw the city several more times. Always restore the main light,
+            // including on render errors.
             var shadows=sun.shadows;
             try{
-                if(movingHigh)sun.shadows=LightShadows.None;
+                sun.shadows=LightShadows.None;
                 GL.invertCulling=!previous;
                 mirror.Render();
-                mirrorSimplified=movingHigh;
                 MirrorPasses++;
             }finally{
                 GL.invertCulling=previous;
-                if(movingHigh)sun.shadows=shadows;
+                sun.shadows=shadows;
             }
         }
         public void Dispose()
