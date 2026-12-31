@@ -75,7 +75,7 @@ internal sealed class ResidentRig
         }
         for(int i=0;i<Bones;i++)joint[i]*=h;
         foreach(var p in points){
-            if(p.y>.045f*h || scan==52&&p.x>.137f*h)continue;
+            if(p.y>.045f*h || scan==52&&p.x>.137f*h || Umbrella(p/h))continue;
             bool left=Side(p/h)<0;
             soles[left?0:1].Add(p-joint[left?11:19]);
         }
@@ -91,17 +91,31 @@ internal sealed class ResidentRig
             // the scanner and the bag on the original side of asymmetric poses.
             float wrist=scan switch{
                 37=>.117f, 39=>.115f, 42=>.098f, 49 or 67=>.119f, 58=>.123f, 59=>.115f,
-                51 or 83=>.135f, 79=>.13f, 81=>.14f, 82=>.106f, _=>style==4?.129f:.11f};
+                51 or 83=>.135f, 79=>.13f, 81=>.14f, 82=>.106f,
+                55=>.137f, 69 or 72 or 73=>.134f,70 or 71=>.1215f,74=>.131f,75=>.141f,
+                _=>style==4?.129f:.11f};
             float pit=scan switch{39=>.088f,59=>.083f,81=>.103f,58=>.084f,_=>.093f};
             edge=Lerp(wrist,pit,InverseLerp(.525f,scan==81||scan==67?.635f:scan==49?.714f:scan==58?.65f:.666f,p.y));
         }
+        if(scan==39){
+            // The visible hand lies against the front of the cardigan.
+            float wrist=.116f-.026f*SmoothStep(0,1,InverseLerp(.014f,.062f,p.z));
+            edge=Lerp(wrist,edge,InverseLerp(.46f,.623f,p.y));
+        }
         return edge;
     }
+    float WristFloor=>scan switch{
+        39=>.403f, 59 or 67 or 51=>.362f,69=>.364f,75=>.336f, _=>scan>=37?.39f:.398f};
+    // Scan 74 has a closed umbrella in the negative-X hand. It occupies
+    // its own thin column outside both footwear and the coat's side seam.
+    bool Umbrella(Vector3 p)=>scan==74 && p.y<.485f&&
+        (p.y<.331f?p.x<-.119f:p.x<-.126f&&p.z>.021f);
     int Region(Vector3 p){
         int side=Side(p);
         if(scan==52 && p.x>.137f && p.y<.422f)return 2;
+        if(Umbrella(p))return -2;
         if(style==5 && p.x>.078f && p.y>.255f && p.y<.449f)return 2;
-        if(p.y>(scan==39?.443f:scan==59||scan==67||scan==51?.362f:scan>=37?.39f:.398f) && p.y<.85f && Abs(p.x)>SleeveEdge(p) && !Pocket(side))return 2*side;
+        if(p.y>WristFloor && p.y<.85f && Abs(p.x)>SleeveEdge(p) && !Pocket(side))return 2*side;
         return side;
     }
 
@@ -121,7 +135,7 @@ internal sealed class ResidentRig
             if(i!=a)continue;
             var p=v/h;
             float offset=Abs(p.x)-SleeveEdge(p);
-            float floor=scan==39?.443f:scan==59||scan==67||scan==51?.362f:.39f;
+            float floor=WristFloor;
             bool fixedPoint=p.y<floor-.012f||p.y>.735f||Pocket(Side(p))||
                 scan==52&&p.y<.495f||scan==74&&p.y<.48f;
             confidence[i]=fixedPoint?(Abs(Region(p))==2?1:-1):Clamp(Min(offset,p.y-floor+.004f)/.024f,-1,1);
@@ -150,6 +164,9 @@ internal sealed class ResidentRig
             return new Vector4(lo,w==0?lo:hi,w,0);
         }
         if(scan==52 && region==2 && y<.57f)return Blend(16,15,.53f,.032f);
+        // Use the triangle's side of the split here. Testing the position
+        // again would attach both copies of the raincoat seam to the hand.
+        if(scan==74 && region==-2&&y<.53f)return Blend(8,7,.522f,.024f);
         if(style==5 && region==2 && y<.45f)return new Vector4(16,16,0,0);
         if(scan>=37&&y>.58f&&y<.84f&&!Pocket(side)){
             // Do not assign the same triangle to the moving elbow and the
@@ -181,6 +198,22 @@ internal sealed class ResidentRig
             if(y<.81f)return Blend(b+1,b,.759f,.05f);
             return Blend(b,2,.83f,.021f);
         }
+        // Joined garment panels span two thighs. A hard left/right cut
+        // here opens a skirt down the centre and lifts half of a coat.
+        // Taper back to a single leg on the inside of each lower hem.
+        float hem=scan switch{
+            39=>.236f,55=>.12f,60=>.201f,70=>.243f,71=>.303f,72=>.234f,
+            74=>.338f,75=>.278f,76=>.086f,_=>1f};
+        if(y>=hem&&y<.49f){
+            float span=SmoothStep(0,1,InverseLerp(hem,hem+.032f,y));
+            if(x<.025f||x>.108f||Abs(p.z)>.064f)span=1;
+            if(y>.401f){
+                float pull=SmoothStep(0,1,InverseLerp(.401f,.49f,y));
+                return new Vector4(p.x<0?9:17,0,Max(pull,1-SmoothStep(0,1,x/.10f)),0);
+            }
+            float across=SmoothStep(0,1,InverseLerp(-.154f,.154f,p.x));
+            return new Vector4(9,17,Lerp(p.x<0?0:1,across,span),0);
+        }
         // Keep the shoe rigid across the instep. Blend through the ball
         // of the foot across the entire shoe, including its upper.
         if(y<.17f){
@@ -191,7 +224,12 @@ internal sealed class ResidentRig
             }
             return Blend(b+6,b+5,.079f,.023f);
         }
-        if(y<.376f)return Blend(b+5,b+4,.274f,.057f);
+        if(y<.376f){
+            // Ease the calf into the thigh underneath a knee-length coat.
+            // Otherwise the very first row of hem vertices jumps at the knee.
+            if(hem>.22f&&hem<.30f)return Blend(b+5,b+4,hem-.031f,.031f);
+            return Blend(b+5,b+4,.274f,.057f);
+        }
         if(y<.55f){
             var w=Blend(b+4,0,.477f,.071f);
             // Prevent a welded trouser crotch from stretching between thighs.
@@ -365,7 +403,7 @@ internal sealed class ResidentRig
         for(int side=-1;side<=1;side+=2){
             int b=side<0?5:13;
             float drive=side*Cos(a-.23f);
-            float swing=Pocket(side)?0:style==5?.37f:style==7?.72f:1;
+            float swing=Pocket(side)?0:scan==74&&side<0?.24f:scan==39?.43f:style==5?.37f:style==7?.72f:1;
             Rotate(b,2,Quaternion.Euler(0,2*c*swing,0));
             Rotate(b+1,b,Quaternion.Euler(19*drive*swing,0,side*2*swing));
             Rotate(b+2,b+1,Quaternion.Euler((-10+6*drive)*swing,0,0));

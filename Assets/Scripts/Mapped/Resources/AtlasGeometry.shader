@@ -70,6 +70,7 @@ Shader "Haven/AtlasGeometry"
                 o.tag=float3(frac(uv*.5)*2,floor(uv*.5),payload>=104 ? 0:code);
                 // Plain paint uses 0. Tags 2 and 3 carry photo UV and slice
                 // in the existing RGB stream for masonry and inset glazing.
+                if(payload==1)o.tag.z=28;
                 if(payload==2 || payload==3) o.tag.z=payload+24;
                 o.tint=half4(v.color.rgb,payload>=104 ? v.color.a:0);
                 TRANSFER_SHADOW(o)
@@ -439,9 +440,10 @@ Shader "Haven/AtlasGeometry"
                 half3 paint=i.tint.rgb;
                 half glow=i.tint.a;
                 half glazing=0;
-                if(code==26 || code==27){
+                if(code==26 || code==27 || code==28){
                     float3 uv=float3(i.tint.rg,round(i.tint.b*255));
                     paint=UNITY_SAMPLE_TEX2DARRAY(_Facades,uv).rgb;
+                    if(code==28)paint=lerp(half3(.96,.86,.71),sqrt(max(paint,0))*1.19h,.79h);
                     glazing=code==27?.66h:0;
                     glow=glazing*(.11+.78*step(.56,salt(floor(i.wp.xz*.26)+floor(i.wp.y*.33))));
                 }
@@ -539,6 +541,6 @@ Shader "Haven/AtlasGeometry"
             }
             ENDCG
         }
-        UsePass "Legacy Shaders/VertexLit/SHADOWCASTER"
+        UsePass "Haven/District/SHADOWCASTER"
     }
 }

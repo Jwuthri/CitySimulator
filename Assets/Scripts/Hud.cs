@@ -201,7 +201,7 @@ namespace Haven
             // Passive re-paints use yesterday's managed snapshot. Any click
             // must see the published day before inspecting or changing it.
             if(midnightPending && (evt.type==EventType.MouseDown || !PassiveCity))FinishMidnight();
-            if(!findingPlace&&leaveAction==null&&!onFoot&&liveParis==null&&dockMenu!=MoreMenu&&MayorDeskInput(evt))return;
+            if(!findingPlace&&leaveAction==null&&!onFoot&&!LiveViewer&&dockMenu!=MoreMenu&&MayorDeskInput(evt))return;
             // Captured zoning gestures must receive the release even when
             // the pointer moves away from a button or over the dock.
             if(!HudEvent(evt)&&!(diagnostic&&(hudTestClick.HasValue||testDirectoryKey!=null)&&evt.type==EventType.Layout)){
@@ -237,7 +237,7 @@ namespace Haven
                 if(original!=null)Event.current=original;
                 return;
             }
-            if(liveParis!=null){
+            if(LiveViewer){
                 LiveParisHud();
                 GUI.matrix=Matrix4x4.identity;
                 if(original!=null)Event.current=original;
@@ -367,6 +367,7 @@ namespace Haven
                     DrawLesson();
                     if(PassiveCity&&anchor<0&&firstPoint<0&&!moving&&!orbit&&!hideUI&&!performanceVisible)ReviewNotice();
                 }
+                if(ParisPlaying&&!drawer&&!InteriorBar&&!Designing)ParisGameBar(liveParis);
                 if(tip!=null){
                     label.font=bold;label.fontSize=largerText?15:13;
                     measuredLabel.text=tip;
@@ -1119,7 +1120,7 @@ namespace Haven
             }
             if(Setting(1,"Weather",Skies[skyMode]))NextSky();
             if(Setting(2,"Lighting",cycle?"Sun follows clock":"Fixed")){cycle=!cycle;if(cycle)clock=localTime;}
-            if(liveParis==null)SunControl(x+width+48,y+28);
+            if(!LiveViewer)SunControl(x+width+48,y+28);
             if(Setting(3,"Detail",quick?"Fast":cinematic?"Cinematic":"High")){
                 bool fast=cinematic;cinematic=!quick&&!cinematic;quick=fast;view.quality=!quick;QualitySettings.antiAliasing=quick?2:4;
             }
@@ -1145,7 +1146,7 @@ namespace Haven
                 if(!diagnostic)PlayerPrefs.SetInt("HUD.LargeText",largerText?1:0);
             }
             if(RealRegion.Active&&Setting(10,"Street names",State(showStreetNames)))ToggleStreetNames();
-            if(liveParis==null){
+            if(!LiveViewer){
                 if(Button(R(x,y+381,125,38),"Graphics"))OpenGraphics();
                 if(PrimaryButton(R(x+130,y+381,width-130,38),"Shortcuts, lessons & audio"))OpenPreferences();
             }
@@ -1158,8 +1159,8 @@ namespace Haven
             bool menu=panel==Panel.City,help=panel==Panel.Help;
             if(panel==Panel.Sources){Sources();return;}
             if(panel==Panel.New){CityPicker();return;}
-            bool legacy=menu&&HasLegacy,workshop=menu&&HasWorkshop;
-            bool prior=menu&&(HasPrevious("Urban")||HasPrevious("Atlas"));
+            bool legacy=menu&&!ParisPlaying&&HasLegacy,workshop=menu&&!ParisPlaying&&HasWorkshop;
+            bool prior=menu&&!ParisPlaying&&(HasPrevious("Urban")||HasPrevious("Atlas"));
             bool showCard=(panel==Panel.Load||panel==Panel.Restore)&&slot!=null&&slotPath==FileName(panel==Panel.Restore);
             float width=help?555:429,height=help?641:menu?CityMenuHeight:showCard?388:238;
             float x=(W-width)/2,y=(H-height)/2;
@@ -1182,11 +1183,18 @@ namespace Haven
                 if(PrimaryButton(R(x,y,width,44),"Resume "+city))Close();
                 float half=width/2-5,right=x+half+10;
                 if(Button(R(x,y+58,half,42),branch==""?"Save city":"Save "+branch))RequestCitySave();
-                if(Button(R(right,y+58,half,42),"Save branches"))OpenBranches();
-                if(Button(R(x,y+104,half,42),"Load save"))Open(Panel.Load);
-                if(Button(R(right,y+104,half,42),"Restore autosave"))Open(Panel.Restore);
+                if(ParisPlaying){
+                    if(Button(R(right,y+58,half,42),"Return to my city"))ReturnFromParis();
+                }else if(Button(R(right,y+58,half,42),"Save branches"))OpenBranches();
+                if(ParisPlaying)Txt(R(x,y+104,width,42),"Return before loading a save or changing maps.",14,Muted,false,1);
+                else{
+                    if(Button(R(x,y+104,half,42),"Load save"))Open(Panel.Load);
+                    if(Button(R(right,y+104,half,42),"Restore autosave"))Open(Panel.Restore);
+                }
                 Fill(R(x,y+151,width,1),Line);
-                if(Button(R(x,y+158,half,42),"New city & maps"))Open(Panel.New);
+                if(ParisPlaying){
+                    if(Button(R(x,y+158,half,42),"Paris feeds")){PickTool(0);liveParis.browse=true;}
+                }else if(Button(R(x,y+158,half,42),"New city & maps"))Open(Panel.New);
                 if(Button(R(right,y+158,half,42),"City goals"))Open(Panel.Goals);
                 if(Button(R(x,y+204,half,42),"How to play"))Open(Panel.Help);
                 if(HudLink(R(right,y+204,half,42),"Quit game",Rose)){

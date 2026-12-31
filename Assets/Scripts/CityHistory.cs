@@ -35,7 +35,7 @@ namespace Haven
         void OpenHistory(){OpenHistory(-1);}
         void OpenHistory(int zone){
             if(rewind!=null)return;
-            if(InsideView||onFoot||Designing||RegionActive||liveParis!=null||preparing!=0||tourPlan!=null){Notify("Return to the city map to open its history");return;}
+            if(InsideView||onFoot||Designing||RegionActive||LiveViewer||preparing!=0||tourPlan!=null){Notify("Return to the city map to open its history");return;}
             FinishMidnight();
             if(sim.Past.Opening>=wallet.Day){Notify("City history starts today. Come back once some time has passed.");return;}
             CloseTalk();Close();

@@ -114,7 +114,7 @@ namespace Haven
             return photos.ToArray();
         }
         void LoadPhotos(PhotoFacade[] photos){
-            savedPhotos.Clear();
+            savedPhotos.Clear();streetSource=null;areaStyle=0;
             if(photos==null)return;
             // Last applied layer is first in the save.
             for(int i=photos.Length-1;i>=0;i--){
@@ -131,7 +131,7 @@ namespace Haven
         }
         PhotoFacade Composite(PhotoFacade edit){
             savedPhotos.TryGetValue(photoPart,out var prior);
-            return PhotoFacade.Merge(prior,edit);
+            return PhotoFacade.Merge(WithStaged(prior),edit);
         }
         void RemoveArtwork(){
             var prior=savedPhotos[photoPart];
@@ -144,12 +144,18 @@ namespace Haven
             }
             CommitPhoto(photoPart,next,replace:true);
         }
-        void CommitPhoto(MapFeature f,PhotoFacade model,bool undo=false,bool replace=false){
+        void CommitPhoto(MapFeature f,PhotoFacade model,bool undo=false,bool replace=false,int grant=0){
+            if(!undo&&tiles[f.tile].district.historic){Notify("Listed building · review protection in City");return;}
             if(!undo&&!replace&&model!=null)model=Composite(model);
+            if(!undo&&model!=null)foreach(var layer in model.Layers())if(layer.completed==0)layer.completed=wallet.Day+1;
             if(!view.DisplayPhoto(f,model)){Notify("Could not apply this photo");return;}
             savedPhotos.TryGetValue(f,out var previous);
-            if(!undo)Record(new Edit{photoPart=f,oldPhoto=previous});
+            if(!undo){
+                if(grant>0){wallet.ApplyCash(-grant);wallet.editSpend+=grant;ReviewBid(f.tile,true);}
+                Record(new Edit{photoPart=f,oldPhoto=previous,price=grant});
+            }
             if(model==null)savedPhotos.Remove(f);else savedPhotos[f]=model;
+            SetTrade(f,model);
             ResetProfile();
             Notify(undo?"Building appearance restored":model==null?"Original building restored":"Architecture applied");
         }

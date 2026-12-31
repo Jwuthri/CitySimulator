@@ -1,8 +1,8 @@
 # Live cities data guide
 
-Open **Cities → Real maps**, choose a map, then click its **Live** card. The paused city returns when you select **Return to my city**. See the [player guide](../../../docs/LIVE-PARIS.md) and [distribution notice](../../StreamingAssets/Regions/NOTICE.txt).
+Open **Cities → Real maps**, choose a map, then click its **Live** card. Paris opens in the game. **My city** returns to the previous city. **All feeds** opens the activity browser. Other cities use **Return to my city**. See the [player guide](../../../docs/LIVE-PARIS.md) and [distribution notice](../../StreamingAssets/Regions/NOTICE.txt).
 
-All seven maps use the same spectator clock, weather, ADS-B, walking, timetable, bike inventory and replay code. The public feeds differ. All times shown in the viewer are local to the selected city. The game uses fixed offsets in Tokyo and Dubai, European changes in Paris, Barcelona and London, and US changes in New York and San Francisco. The estimates are for visualization. Use operator information for travel.
+The feed browsers use the same local clock, weather, ADS-B, walking, timetable, bike inventory and replay code. The public feeds differ. All times shown in the viewer are local to the selected city. The game uses fixed offsets in Tokyo and Dubai, European changes in Paris, Barcelona and London, and US changes in New York and San Francisco. The estimates are for visualization. Use operator information for travel.
 
 ## What changes the city
 
@@ -431,4 +431,6 @@ mkdir -p Build/LiveParis/layers
   -liveParisQA -logFile "$PWD/Build/LiveParis/layers/player.log"
 ```
 
-Look for `Live Paris QA finished` and review the log and screenshots in that directory. The test exercises the update panel, the activity tabs, the gauge conversion, catalogue search, aircraft motion, Paris time changes, fallback data and return to the previous city. Provider outages can skip online samples. Verify the actual counts in the log before declaring a live feed healthy. If a panel is missing, look for a missing or incompatible region file. If the map is empty, check the query centre, report date, licensing, response size and HTTP status. If trains show **Archive**, refresh the timetables.
+Add `-parisGameQA` to the Paris test to exercise the game toolbar, utility section, metro interior, feeds and city restoration. Look for `Paris game QA finished · passed`.
+
+For the browser test look for `Live Paris QA finished` and review the log and screenshots in that directory. The test exercises the update panel, the activity tabs, the gauge conversion, catalogue search, aircraft motion, Paris time changes, fallback data and return to the previous city. Provider outages can skip online samples. Verify the actual counts in the log before declaring a live feed healthy. If a panel is missing, look for a missing or incompatible region file. If the map is empty, check the query centre, report date, licensing, response size and HTTP status. If trains show **Archive**, refresh the timetables.

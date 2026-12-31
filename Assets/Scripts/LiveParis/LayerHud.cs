@@ -110,9 +110,9 @@ namespace Haven
         }
         static Color32 PlaceTint(ParisLayers.Place place)=>place.ports==0?AirBlue:place.available>0?Mint:Rose;
         void LayerPins(LiveParisSession s){
-            if(!s.showPins)return;
+            if(!s.playing&&!s.showPins)return;
             var l=s.layers;
-            float right=s.collapsed?W-18:W-LiveWidth-35;
+            float right=!s.playing&&s.collapsed?W-18:W-LiveWidth-35;
             for(int i=-1;i<l.places.Count;i++){
                 var item=i<0?l.selected:l.places[i];
                 if(item==null||i>=0&&item==l.selected)continue;
@@ -133,7 +133,15 @@ namespace Haven
                 Fill(box,Ink,radius);
                 Fill(R(box.x+2,box.y+2,box.width-4,box.height-4),i<0?Gold:PlaceTint(item),radius-2);
                 if(box.Contains(mouseUI))tip=item.title+" · "+item.summary;
-                if(Action(box)){PickPlace(s,item);return;}
+                if(s.playing){
+                    if(layer==Layer.Pollution){
+                        var tint=StationRating(item) switch{"Low"=>Mint,"Medium"=>Gold,"High"=>Rose,_=>Muted};
+                        Fill(R(box.x+2,box.y+2,box.width-4,box.height-4),tint,radius-2);
+                    }
+                    if(Action(box,item.title+" · "+PinReading(item))){
+                        l.selected=item;goal=item.position;goalDistance=450;goalTilt=62;return;
+                    }
+                }else if(Action(box)){PickPlace(s,item);return;}
             }
         }
 

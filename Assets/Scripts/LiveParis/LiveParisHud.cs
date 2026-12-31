@@ -59,7 +59,9 @@ namespace Haven
             }
             LocalConditions(s);
             if(Button(R(W-337,27,92,36),"Home   H"))LiveHome();
-            if(Button(R(W-238,27,201,36),"Return to my city"))s.exit=true;
+            if(Button(R(W-238,27,201,36),s.playable?"Back to game":"Return to my city")){
+                if(s.playable)s.resumeGame=true;else s.exit=true;
+            }
             if(!s.collapsed)LiveBoard(s,right);
             else{
                 var r=R(W-189,90,171,40);BlockInput(r);

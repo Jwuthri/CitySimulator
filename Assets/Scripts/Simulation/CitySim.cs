@@ -223,6 +223,8 @@ namespace Haven
             if(venueHandle.IsAllocated)venueHandle.Free();
             DisposeFinances();
             DisposeRail();
+            if(promotionStaff.IsCreated)promotionStaff.Dispose();
+            if(promotionBest.IsCreated)promotionBest.Dispose();
             DisposeCitizens();
             if(markets.IsCreated)markets.Dispose();
             if(previousMarkets.IsCreated)previousMarkets.Dispose();
@@ -238,6 +240,7 @@ namespace Haven
         bool dayQueued,parcelPhase;
         Task<bool> moves;
         Task accounts;
+        System.Collections.Generic.IEnumerator<JobHandle> weeklyReview;
         int publishedTiles=-1;
         Action prepareStreet;
         internal bool StreamHousing=>Region==null&&living>=100000&&!HousingBook.Proof;
@@ -280,11 +283,26 @@ namespace Haven
             EndEventDay();
             queuedPassengers=passengers;queuedRoutes=routes;
             prepareStreet=street;
-            if(StreamHousing){
-                SettleFire();OpenMarket();ReviewFirms();
-                dayQueued=true;
-                moves=Task.Run(()=>Homes.MoveWeek(State.Day+1));
-            }else StartCensus(null);
+            if(StreamHousing)QueueStreamedDay();
+            else StartCensus(null);
+        }
+
+        void QueueStreamedDay(){
+            SettleFire();OpenMarket();
+            dayQueued=true;
+            if((State.Day+1)%ReviewEvery==0)weeklyReview=WeeklyReview(true);
+            StartMoves(false);
+        }
+
+        void StartMoves(bool join){
+            if(weeklyReview!=null){
+                while(weeklyReview.MoveNext())if(!join)return;
+                weeklyReview.Dispose();weeklyReview=null;
+                MidnightProbe.Mark("review");
+            }
+            // Moves read the new pay grades. No housing worker may touch
+            // residents while the weekly promotion scan still owns them.
+            moves=Task.Run(()=>Homes.MoveWeek(State.Day+1));
         }
 
         // Fire damage updates the native map in place. No parcel was edited,
@@ -325,6 +343,10 @@ namespace Haven
 
         internal bool PollDay(){
             if(!dayQueued||lodgingPass!=null)return true;
+            if(weeklyReview!=null){
+                if(weeklyReview.Current.IsCompleted)StartMoves(false);
+                return false;
+            }
             if(moves!=null){
                 if(!moves.IsCompleted)return false;
                 FinishMoves();
@@ -371,6 +393,7 @@ namespace Haven
         internal bool FinishDay(bool slice=false)
         {
             if(!dayQueued)return true;
+            if(weeklyReview!=null)StartMoves(true);
             if(moves!=null)FinishMoves();
             if(lodgingPass!=null||accounts!=null){
                 if(lodgingPass==null){

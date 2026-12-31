@@ -107,7 +107,7 @@ namespace Haven
             }
             if(stage==3||rafters)return;
             if(stage==0){
-                Earthworks(w,d,progress,w>=12&&d>=13&&t.walkEdges==0&&(parcel==null||parcel.RectangleShape));
+                Earthworks(w,d,main,progress,w>=12&&d>=13&&t.walkEdges==0&&(parcel==null||parcel.RectangleShape));
                 return;
             }
             // A staging bay and a clear spot from which to signal the operator.
@@ -159,9 +159,22 @@ namespace Haven
                 float deck=raised*pitch;
                 float angle=Atan2(socket.y,-socket.x)*Rad2Deg;
                 TowerCrane(socket,deck,clad*pitch,reach,angle,signal,pickup,landing);
-            }else if(stage==2&&block==null&&main.yMin+d/2>2.3f&&!t.wings.Custom){
-                // A short telescopic boom fits the entrance apron of a cottage.
-                g.PlaceMachine(new SiteMachine(g,V(2.34f,.085f,-d*.5f+1.33f),0,-raised*pitch,seed,signal));
+            }else if(stage==2&&block==null&&!t.wings.Custom&&!multi){
+                // Reserve the full track diagonal and rotating tail, not just
+                // the bearing. Prefer a side drive clear of the front porch.
+                float right=w*.5f-main.xMax,left=w*.5f+main.xMin;
+                float apron=main.yMin+d*.5f;
+                float z=Clamp(main.yMin+1.24f,2.2f-d*.5f,d*.5f-2.2f);
+                Vector3 pad;
+                float turn;
+                if(right>=4.05f){
+                    pad=V(main.xMax+2.03f,.093f,z);turn=-50;
+                }else if(left>=4.05f){
+                    pad=V(main.xMin-2.03f,.093f,z);turn=102;
+                }else if(apron>=4.25f&&w>=9){
+                    pad=V(Min(w*.5f-2.1f,3.51f),.093f,-d*.5f+2.04f);turn=0;
+                }else return;
+                g.PlaceMachine(new SiteMachine(g,pad,turn,-raised*pitch,seed,signal));
             }
         }
 

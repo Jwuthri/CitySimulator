@@ -6,6 +6,21 @@ Properties {
     _Render ("Wall detail", 2D)="gray"{}
     _Kind ("Vehicle, resident, building", Float)=0
     _Height ("Height", Float)=1
+    // Serialized per-model properties survive Material copies for the
+    // reduced mesh, cabin, emergency and station renderers.
+    [HideInInspector] _Garment ("Garment cut", Vector)=(.466,.484,.078,8)
+    [HideInInspector] _Tailoring ("Clothing detail", Vector)=(0,0,0,0)
+    [HideInInspector] _ArmFit ("Arm fit", Vector)=(.14,.47,.01,.14)
+    [HideInInspector] _FaceFit ("Head fit", Vector)=(0,0,0,1)
+    [HideInInspector] _Eyes ("Eyes", Vector)=(0,0,0,0)
+    [HideInInspector] _SkinFit ("Skin fit", Vector)=(1,0,0,0)
+    [HideInInspector] _Cheek ("Cheek tone", Vector)=(1,1,1,1)
+    [HideInInspector] _Features ("Portrait landmarks", Vector)=(0,1,0,1)
+    [HideInInspector] _GaitAge ("Age group", Float)=0
+    [HideInInspector] _Cane ("Walking stick", Float)=0
+    [HideInInspector] _DoorPivot ("Door hinges", Vector)=(0,0,0,0)
+    [HideInInspector] _Boot ("Tailgate hinge", Vector)=(0,0,0,0)
+    [HideInInspector] _Windscreen ("Glass bounds", Vector)=(0,0,0,0)
     _HalfTrack ("Front axle half width", Float)=0.8
     _KitLayer ("Fleet atlas", Float)=0
     _BodyLayer ("Body pigment", Float)=0
@@ -58,6 +73,7 @@ SubShader {
     #endif
     float4 _Tailoring;
     float4 _DoorPivot, _Garment, _Windscreen, _Boot, _ArmFit, _FaceFit, _Eyes;
+    float4 _SkinFit;
     float _StreetSeconds, _GaitAge, _Cane;
     float _Height, _Kind, _Studio, _Delivery, _KitLayer, _HalfTrack;
     UNITY_DECLARE_TEX2DARRAY(_CityKits);
@@ -146,6 +162,8 @@ SubShader {
         #ifdef HAVEN_RIG
         // The integral channel identifies a pose. Transit packs a stable
         // resident palette in the fractional part for both batching paths.
+        bool featured=state.w>16||_Studio>.5;
+        if(state.w>16)state.w-=32;
         float mode=round(state.w);
         float identity=round((state.w-mode)*16384);
         float code=max(0,identity-1);
@@ -160,14 +178,24 @@ SubShader {
                 (piece==2&&headwear==2)||(piece==3&&(headwear==3||headwear==6))||
                 (piece==4&&headwear==4);
             if(_Garment.w==7 && piece!=3)active=false;
+            if(piece==6)active=_Studio>1.5||(_Studio<.5&&identity>0&&
+                (_Season.z>.26+frac(code*.276)*.53||headwear==5&&_Tailoring.x>.5));
             if(mode==5)active=piece==5;else if(piece==5)active=false;
             if(!active)v.vertex.xyz=float3(0,.92*_Height,0);
             else if(piece==3&&_Garment.w<8){
                 v.vertex.x*=.89;
                 v.vertex.y+=_Garment.w==6?.022:.011;
+            }else if(piece==6){
+                // Collapse unused pieces before skinning. Keep the two raised
+                // folds clear of the jaw as the wearer turns.
+                v.vertex.z+=.003*sin(_StreetSeconds*2.4+code)*saturate(v.vertex.z*12);
             }else if(piece<3&&_Garment.w<8)v.vertex.y=.955*_Height+(v.vertex.y-.955*_Height)*.83;
         }
-        state.w=mode;
+        bool steering=mode==-9;
+        bool boarding=mode==-10;
+        bool railing=mode==-11;
+        float sit=boarding?saturate(state.z):1;
+        state.w=steering||boarding?-2:railing?-3:mode;
         // Keep the stick rigid, folding the lower shaft into the handle
         // when the resident needs both hands to ride or drive.
         bool caneHand=_Cane>.5 && part.x==16;
@@ -204,6 +232,17 @@ SubShader {
         UNITY_BRANCH if(dot(toEye,toEye)<1024 && identity>0){
             float pulse=_StreetSeconds*(1.34+frac(code*.787)*.78)+code;
             #ifdef HAVEN_FACE
+            if(featured && part.w==0 && torso>.79){
+                // Small jaw movement and an asymmetric brow response in
+                // conversation. Measurements and fit stay in bind space.
+                float3 q=(v.vertex.xyz-_FaceFit.xyz)*1000;
+                float front=smoothstep(-90,-29,q.z)*(1-smoothstep(38,75,abs(q.x)));
+                float jaw=smoothstep(_SkinFit.x*.5,_SkinFit.x+6,_Eyes.z-q.y);
+                float voice=state.w==-3&&!railing?saturate(-state.y*2):0;
+                float vowel=.51+.31*sin(pulse*6.2)+.18*sin(pulse*10.1);
+                float brow=(1-smoothstep(6,23,abs(q.y-_Eyes.z-16)))*smoothstep(-20,23,q.x);
+                v.vertex.y+=front*voice*(brow*.0023*sin(pulse*1.72)-jaw*vowel*.0046);
+            }
             if(torso>.78 && part.w==0 && abs(v.texcoord2.w)<.01){
                 float blink=1-smoothstep(.004,.022,abs(frac(_StreetSeconds*.241+fmod(code,16)*.179)-.5));
                 float talk=state.w==-3&&state.y<-.26?saturate(-state.y)*(.5+.5*sin(_StreetSeconds*18.5+code)):0;
@@ -242,7 +281,23 @@ SubShader {
         // The interaction batches carry a local grip target in metres. -6
         // mirrors it across both palms, -7 drives only the right arm, and
         // -8 puts the second grip farther down a moving broom handle.
-        UNITY_BRANCH if(state.w<=-6){
+        UNITY_BRANCH if(state.w==-12){
+            // Move into the embrace over planted feet. A slight offset to
+            // the wearer's right leaves room for the other person's cheek.
+            float u=saturate(state.y);
+            float h=v.vertex.y/max(1,_Height);
+            float side=v.vertex.x<0?-1:1;
+            float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
+            if(weights.x>.001){
+                float3 hand=lerp(float3(side*.23,.88,.143),
+                    float3(side*.216,1.232+state.x*.092,.31),u);
+                reachHand(v,weights,side,hand);
+            }
+            float lean=smoothstep(.05,.81,h)*u;
+            v.vertex.z+=.284*lean;
+            v.vertex.x+=.105*smoothstep(.70,.92,h)*u;
+            v.vertex.y-=.045*lean;
+        }else if(state.w<=-6){
             float2 w=lerp(sleeve(part.x),sleeve(part.y),part.z);
             float side=v.vertex.x<0?-1:1;
             float3 grip=state.xyz;
@@ -266,9 +321,16 @@ SubShader {
             state.w=-3;
         }
         UNITY_BRANCH if(state.w==-2 || state.w==-3 || state.w==-5){
-            float gesture=state.w==-2?state.z:state.y;
+            float gesture=steering||railing?0:boarding?.31*sit:state.w==-2?state.z:state.y;
             float2 weights=lerp(sleeve(part.x),sleeve(part.y),part.z);
             float side=v.vertex.x<0?-1:1;
+            if(steering&&weights.x>.001){
+                float sn,cs;
+                sincos(state.z*1.64,sn,cs);
+                reachHand(v,weights,side,float3(side*.171*cs,1.196-side*.166*sn,.381+.033*side*sn));
+            }
+            if(railing&&weights.x>.001)
+                reachHand(v,weights*state.y,side,float3(side*.193,.923,.337));
             if(gesture<0&&side<0)gesture=0;
             if(state.w==-2&&side>0)gesture=min(gesture,.68);
             UNITY_BRANCH if(weights.x>0 && abs(gesture)>.001){
@@ -290,8 +352,10 @@ SubShader {
             float knee=.267*height,hip=.506*height;
             float y=v.vertex.y;
             float thigh=saturate((y-knee)/(hip-knee));
-            float body=smoothstep(hip-.05*height,hip,y);
-            float leg=1-smoothstep(knee-.04*height,knee+.025*height,y);
+            // A low hand may overlap the thigh in bind height. Keep arm
+            // vertices in the upper body frame through the entire sit.
+            float body=max(sleeveMask,smoothstep(hip-.064*height,hip+.03*height,y));
+            float leg=(1-body)*(1-smoothstep(knee-.05*height,knee+.043*height,y));
             float fold=1-body-leg;
             float z=v.vertex.z;
             float lean=(carSeat?.24:state.y)*body;
@@ -302,8 +366,18 @@ SubShader {
             v.tangent.xz=mul(seatedTurn,v.tangent.xz);
             z=v.vertex.z+lean*(y-hip);
             y-=lean*v.vertex.z;
-            v.vertex.y=leg*(y+.46-knee)+fold*(.472-.62*z)+body*(y+.48-hip);
-            v.vertex.z=z*(1-.65*fold)+(1-thigh)*(hip-knee);
+            // Rotate the front of the trousers upwards. A negative Z
+            // coefficient would invert the winding and cull the entire lap.
+            v.vertex.y=leg*(y+.46-knee)+fold*(.472+.89*z)+body*(y+.48-hip);
+            v.vertex.z=z*(1-.78*fold)+(1-body)*(1-thigh)*(hip-knee);
+            float bend=fold*(carSeat?state.x:sit);
+            float2x2 kneeTurn=float2x2(1-bend,bend,-bend,1-bend);
+            v.normal.yz=mul(kneeTurn,v.normal.yz);
+            v.tangent.yz=mul(kneeTurn,v.tangent.yz);
+            if(boarding){
+                v.vertex.xyz=lerp(start,v.vertex.xyz,sit);
+                v.vertex.z+=.114*body*sit*(1-sit)*4;
+            }
             if(carSeat){
                 v.vertex.y-=.092*body;
                 start.z+=state.z*max(0,start.y-hip);
@@ -394,6 +468,15 @@ SubShader {
                 v.vertex.x+=upper*stride*(_GaitAge<0?.012:.019);
                 if(_GaitAge>0)v.vertex.z+=.094*max(0,v.vertex.y-.48*_Height);
             }
+            if(featured&&state.w==0&&state.x<.667&&!caneHand){
+                // Counter-rotate the upper body with the loaded foot. Keep
+                // the planted sole and knee positions exactly as baked.
+                float roll=sin(state.x*9.424778+.35)*(.024+.037*frac(code*.331));
+                float twist=roll*smoothstep(.49,.71,torso)*(1-.64*smoothstep(.78,.91,torso));
+                v.vertex.xz+=twist*float2(v.vertex.z,-v.vertex.x);
+                v.normal.xz+=twist*float2(v.normal.z,-v.normal.x);
+                v.tangent.xz+=twist*float2(v.tangent.z,-v.tangent.x);
+            }
             if(state.w==5){
                 // Clear the bodywork on powered scooters, whose footrests sit
                 // outboard of the crank line on the pedal rig.
@@ -418,7 +501,7 @@ SubShader {
         }
         if(identity>0&&state.w>-6&&state.w!=-2&&state.w!=-5&&state.w!=3&&state.w!=4&&state.w<6&&state.x<.667)
             v.vertex.y*=1+(floor(code/1024)-1.5)*.022;
-        action=float2(dye,cloth);return;
+        action=float2(dye+(featured?32:0),cloth);return;
         #else
         // Suppress rigid delivery racks and refrigeration fittings only.
         if(_Response>0 && part.x<0 && v.vertex.y>2.13)v.vertex.xyz=float3(0,1,0);
@@ -625,6 +708,8 @@ SubShader {
             #else
             half3 base=tex2D(_BaseMap,i.uv).rgb;
             #ifdef HAVEN_RIG
+            bool featured=i.proxy.x>=32;
+            if(featured)i.proxy.x-=32;
             float3 head=(i.bindPos-_FaceFit.xyz)*1000;
             half oil=0;
             float eyeRange=_Studio>.5?0:distance(_WorldSpaceCameraPos.xyz,i.wp);
@@ -781,6 +866,20 @@ SubShader {
             half3 color=base*lit;
             #ifdef HAVEN_RIG
             #ifdef HAVEN_FACE
+            UNITY_BRANCH if(i.proxy.z>33.5&&i.proxy.z<34.5&&eyeRange<12){
+                // A tinted lens picks up a soft sky gradient across its dome.
+                half sheen=smoothstep(-.2,.54,n.y+.18*view.y);
+                color+=half3(.083,.122,.156)*(.16+.84*sheen)*(1-.76*night);
+                packed.b=.21;
+            }
+            UNITY_BRANCH if(i.proxy.z>60 && eyeRange<15){
+                float2 wool=float2(i.bindPos.x+i.bindPos.z*.64,i.bindPos.y);
+                float yarn=wool.y*354+3*sin(wool.x*30);
+                half ridge=(1-smoothstep(.7,3.1,fwidth(yarn)))*sin(yarn);
+                color=(color+.051*lit)*(.94+.083*ridge+.08*sin(yarn*.21));
+                color+=.095*pow(1-saturate(dot(n,view)),3)*(1-night);
+                packed.b=.92;
+            }
             UNITY_BRANCH if(eyeRange<23 && i.proxy.z<.5){
                 float3 f=(i.bindPos-_FaceFit.xyz)/max(.75,_FaceFit.w);
                 half skinZone=smoothstep(-.112,-.066,f.y)*smoothstep(-.088,-.025,f.z);
@@ -800,6 +899,19 @@ SubShader {
                 half film=pow(saturate(dot(reflect(-view,n),sunDir)),14)*light;
                 color+=oil*(1-night)*(.056h*film+.017h*saturate(n.y));
                 color=groom(color,base,head,n,view,sunDir,light,night,eyeRange);
+                UNITY_BRANCH if(featured&&eyeRange<10&&mask>.001){
+                    // A narrow tear line under the iris, warm cheeks and
+                    // cool fill from above. Obey glasses and the blink clock.
+                    float nearWeight=mask*(1-smoothstep(4,10,eyeRange));
+                    float xx=min(abs(head.x-_Eyes.x),abs(head.x-_Eyes.y));
+                    float yy=head.y-_Eyes.z;
+                    half open=smoothstep(.004,.022,abs(frac(_StreetSeconds*.241+max(0,i.proxy.x-1)*.179)-.5));
+                    float edge=yy+3.9-.018*xx*xx;
+                    half lid=(1-smoothstep(6,11,xx))*(1-smoothstep(.26,.79+fwidth(yy),abs(edge)));
+                    half cheeks=(1-smoothstep(9,28,abs(yy+24)))*(1-smoothstep(9,26,xx));
+                    color+=nearWeight*(1-.86*night)*(lid*step(1,_Eyes.w)*open*.066+
+                        oil*(cheeks*base*half3(.081,-.019,-.021)+.022*half3(.76,.86,1)*saturate(n.y)));
+                }
                 half textile=saturate(abs(i.proxy.y))*(1-skinArea)*
                     (1-smoothstep(.77,.853,i.bindPos.y/_Height));
                 half velvet=pow(1-saturate(dot(n,view)),3);
@@ -833,6 +945,18 @@ SubShader {
                 half crease=detail*(.088*seam+.042*rib-pleats+fasten*trim);
                 half rain=_Studio>.5?0:_CityWeather.z*(1-_Season.z)*smoothstep(.48,.97,n.y);
                 color*=1+textile*(.068*visible*thread-crease-.13*rain);
+                UNITY_BRANCH if(featured&&textile>.1&&eyeRange<12){
+                    // Field jackets get topstitched pocket flaps. Vary
+                    // the fabric by outfit without tinting exposed skin.
+                    float2 pocket=float2(abs(x-.104)-.049,abs(i.bindPos.y-_Height*.692)-.022);
+                    float pocketEdge=max(pocket.x,pocket.y);
+                    half flap=(1-smoothstep(.001,.003+footprint,abs(pocketEdge)))*
+                        fasten*step(.5,_Tailoring.y);
+                    half denim=step(i.proxy.y,0)*(1-smoothstep(.001,.004+footprint,abs(x-.108)));
+                    half glint=pow(1-saturate(dot(view,n)),4)*smoothstep(.25,.9,n.y);
+                    color*=1-textile*detail*(.19*flap+.121*denim);
+                    color+=textile*rain*glint*.19*(1-night);
+                }
                 packed.b=lerp(packed.b,.66+.19*_Tailoring.z-.27*rain,textile*.62);
                 // Contact shading at the cuffs and the welt of each shoe.
                 // Evaluate in rest space so details follow the animated mesh.
@@ -993,6 +1117,7 @@ SubShader {
         output vert(appdata_full v){
             UNITY_SETUP_INSTANCE_ID(v);
             float2 ignored;pose(v,ignored);
+            liveCaster(v.vertex);
             output o;
             TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
             return o;

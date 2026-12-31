@@ -99,6 +99,9 @@ namespace Haven
         void FloorSheet()
         {
             if(residentTab<0&&NeighborSheet())return;
+            if(!tourHasPerson&&!ParisIndoor&&Button(R(23,68,206,38),eyeTour?"Return to floor plan":"Walk inside")){
+                if(eyeTour)eyeTour=false;else StartEyeTour();
+            }
             var plan=tourPlan;
             float x=W-373,y=FloorTop,u=x+21;
             bool browse=!TourJourney;
@@ -150,18 +153,18 @@ namespace Haven
                 IndoorPhase.Entrance=>"Entrance",IndoorPhase.Corridor=>"Hallway",IndoorPhase.Lobby=>"Lobby",_=>"Landing"
             };
             string where=linked?"B1":(wings?"Wing "+(plan.WingIndex+1)+"   ·   ":"")+"Floor "+(tourPose.Floor+1);
-            Txt(R(u,y+405,310,25),tourHasPerson?phase+"   ·   "+where:"Select a floor or a room to explore",14,Muted);
+            Txt(R(u,y+405,310,25),tourHasPerson||eyeTour?phase+"   ·   "+where:"Select a floor or a room to explore",14,Muted);
             bool vertical=j.Passage==null?Max(0,j.StartFloor)!=Max(0,j.EndFloor):Max(j.StartFloor,j.EndFloor)>0;
             if(linked){
                 string destination=j.EndRoom<0?"Street exit":"Floor "+(j.EndFloor+1);
                 Txt(R(u,y+443,309,37),"Next   ·   Wing "+(j.EndPlan.WingIndex+1)+"   ·   "+destination,15,Gold,true);
-            }else if(vertical&&tourHasPerson){
+            }else if(vertical&&(tourHasPerson||eyeTour)){
                 if(plan.Stairs.width>0){
                     if(Button(R(u,y+443,149,37),"Stairs",!tourLift)&&tourLift)ChangeVertical(false);
                 }else Txt(R(u,y+443,149,37),"Lift access",15,Muted,true);
                 if(Button(R(u+160,y+443,149,37),"Elevator",tourLift)&&!tourLift)ChangeVertical(true);
-            }else Txt(R(u,y+443,310,37),tourHasPerson?"Level access":"Building cutaway",15,White,true);
-            if(tourHasPerson){
+            }else Txt(R(u,y+443,310,37),eyeTour?"W / S to walk   ·   Right-drag to look":tourHasPerson?"Level access":"Building cutaway",15,White,true);
+            if(tourHasPerson||eyeTour){
                 Rect seek=R(u,y+490,309,24);
                 Fill(R(u,y+500,309,5),Soft,3);
                 Fill(R(u,y+500,309*tourProgress,5),Gold,3);

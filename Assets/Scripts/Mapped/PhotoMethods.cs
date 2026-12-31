@@ -94,12 +94,13 @@ namespace Haven
             PreviewPhoto();FramePhoto();
         }
 
-        void RequestDesign(){
+        void RequestDesign(string change=null){
             if(photoMethod==PhotoMethod.Local||photoRequest!=null||photoDraft==null||choosingPhoto!=null||diagnostic)return;
             string key=PhotoKey();
             if(string.IsNullOrWhiteSpace(key))return;
+            var previous=change==null?null:SelectedPhoto;
             var body=PhotoDesign.Body(photoMethod,photoDraft.jpeg,PhotoFacade.Width(photoPart,photoDraft.face),
-                photoPart.height-photoPart.minHeight,PhotoFacade.CanPitch(photoPart),photoDraft.brief);
+                photoPart.height-photoPart.minHeight,PhotoFacade.CanPitch(photoPart),photoDraft.brief,previous?.plan,change);
             photoCancel=new CancellationTokenSource();
             photoRequest=PhotoDesign.Generate(body,key,photoCancel.Token);
             photoStatus=null;
@@ -111,10 +112,21 @@ namespace Haven
             StopDesign();
             try{
                 var plan=result.GetAwaiter().GetResult();
-                var model=photoDraft.Copy();
+                var previous=SelectedPhoto;
+                var model=(previous??photoDraft).Copy();
                 model.method=photoMethod;
                 model.plan=plan;
-                model.roof=plan.roof=="flat"?0:plan.roof=="hip"&&PhotoFacade.CanPitch(photoPart)?2:1;
+                model.mansard=plan.roof=="mansard";
+                model.roof=plan.roof=="flat"?0:(plan.roof=="hip"||model.mansard)&&PhotoFacade.CanPitch(photoPart)?2:1;
+                model.ornate=plan.ornament||plan.shutterColor==null&&plan.material=="stone"&&
+                    Array.Exists(plan.parts,p=>p.kind=="balcony"||p.kind=="curved_balcony");
+                model.shutters=Max(0,FacadePlan.Color(plan.shutterColor));
+                if(previous!=null){
+                    model.retexture=true;
+                    if(previous.plan.wall!=plan.wall||previous.plan.material!=plan.material)model.plainFinish=true;
+                }
+                if(model.Hybrid)model.sample=FindSwatch(model);
+                pickedPart=-1;
                 if(!view.DisplayPhoto(photoPart,Composite(model)))throw new InvalidDataException("Cannot preview this design.");
                 photoResults[(int)photoMethod]=model;
                 photoCompare=false;
@@ -172,9 +184,10 @@ namespace Haven
                 if(PrimaryButton(R(x,y+423,306,36),"Set up OpenAI"))EditPhotoKey();
             }else if(ready){
                 RoomSwitch(x,y+423,SelectedPhoto);
+                if(PrimaryButton(R(x+156,y+423,150,32),"Edit details  ›")){craftMode=true;pickedPart=-1;}
             }else if(PrimaryButton(R(x,y+423,306,36),"Generate with "+label))RequestDesign();
-            if(Button(R(x,y+470,148,32),"Next wall  ›"))NextPhotoWall();
-            if(SelectedPhoto!=null)Txt(R(x,y+505,306,24),RoomNote(SelectedPhoto),13,Pearl);
+            if(!pending&&Button(R(x,y+470,148,32),ready?"Keep + next wall":"Next wall  ›")){if(ready)StepWall();else NextPhotoWall();return;}
+            if(SelectedPhoto!=null)Txt(R(x,y+505,306,24),stagedWalls.Count>0?$"{stagedWalls.Count} other wall(s) ready to apply":RoomNote(SelectedPhoto),13,Pearl);
             if(saved){
                 if(Button(R(x+156,y+470,150,32),"Restore original")){CommitPhoto(photoPart,null);return;}
             }else if(connected&&!pending){

@@ -23,6 +23,7 @@ namespace Haven
             [NonSerialized] public GeneratedMap generated;
             public int[] finishes;
             public PhotoFacade[] photos;
+            public BidDecision[] designVotes;
             public CurveParcel[] parcels;
             public byte[] floorStyles;
             public LineDay[] transitDays;
@@ -163,6 +164,7 @@ namespace Haven
             if(saveCapture!=null){JoinCapture();return;}
             StartDaySample(false);
             sim.FinishDay();traffic.CompleteStreetIndex();MidnightProbe.Mark("sim");
+            FinishResponses(double.PositiveInfinity);
             midnightPending=false;
             if(incidentPending){
                 incidentPending=false;
@@ -435,6 +437,7 @@ namespace Haven
             view=new HarborView(tiles,cam,!originalPlants,detailedSurfaces,pilotOnly){quality=!quick,staffReports=sim,
                 localStyle=activePack==null?null:catalog[PackIndex]};
             pathMode=false;waypoints.Clear();LoadParks(data?.parks);
+            studioBids.Clear();if(data?.designVotes!=null)studioBids.AddRange(data.designVotes);
             LoadPhotos(data?.photos);
             yield return "Connecting roads and transit";
             var routes=data?.lines;
@@ -560,7 +563,8 @@ namespace Haven
                 BeginMeshStudy(false);return;
             }
             if(placeRequest!=null){VisitRequestedPlace();return;}
-            if(liveParis!=null){UpdateLiveParis();return;}
+            if(LiveViewer){UpdateLiveParis();return;}
+            if(ParisPlaying&&liveParis.exit){ExitLiveParis();return;}
             if(UpdateHistory())return;
             if(tokyoProfiling)profileUpdate=System.Diagnostics.Stopwatch.GetTimestamp();
             SamplePerformance();
@@ -568,6 +572,10 @@ namespace Haven
             float dt=paceTest?TestStep:fixedTrafficProbe?1f/60:marketCaptureStep>0?marketCaptureStep:Min(Time.unscaledDeltaTime,.1f);
             if(ReplayMidnight(dt))return;
             ShowCityDay();FinishMidnight();
+            if(ParisPlaying){
+                if(liveParis.browse){BrowseParis(liveParis);return;}
+                TickLiveFeeds(liveParis);
+            }
             RecordResponses();MidnightProbe.Mark("responses");
             UpdateMayorDesk();
             TickWater(dt);
@@ -699,6 +707,7 @@ namespace Haven
             MidnightProbe.Mark("traffic");
             if(tokyoProfiling)trafficMs=(System.Diagnostics.Stopwatch.GetTimestamp()-trafficStart)*1000.0/System.Diagnostics.Stopwatch.Frequency;
             DrawLayerArt();
+            if(ParisPlaying&&ParisCounters)liveParis.traffic.DrawCounters(cam,distance);
             fireVisible=false;plumeCount=0;
             SeasonView();
             finish.SetFloat("_PlumeCount",plumeCount);
@@ -763,8 +772,7 @@ namespace Haven
         }
 
         void PrepareMorning(){
-            traffic.PrepareVisits();
-            sim.Dispatched(pendingCalls);
+            traffic.PrepareVisits(pendingCalls);
             dispatchCity=sim;dispatchRevision=sim.Revision+1;
         }
 
@@ -800,7 +808,7 @@ namespace Haven
         }
 
         void PublishCityDay(){
-            CloseTrials();UpdateDecisions();RecordStreetClose();
+            CloseTrials();UpdateDecisions();RecordStreetClose();AgeStudios();
             PrepareParks(true);
             MidnightProbe.Mark("parks");passengers.Plan(FastRouteRevision);MidnightProbe.Mark("seats");
             dayUnseen=true;
@@ -950,6 +958,7 @@ namespace Haven
             if(!mod&&Pressed(KeyCode.V))Open(Panel.Buses);
             if(!mod&&Pressed(KeyCode.U)){
                 if(shifted){
+                    if(ParisPlaying&&!utilitySection){ParisConduits();return;}
                     utilitySection=!utilitySection;
                     if(panel!=Panel.Metro)Open(Panel.Metro);
                     Notify(utilitySection?"Utility section   ·   Water blue / Power amber":"Metro only");
@@ -992,6 +1001,10 @@ namespace Haven
         }
         void LightMode(){cycle=false;clock=clock>=8&&clock<16?17.5f:clock>=16&&clock<19?22:10.5f;}
         void Open(Panel p){
+            if(ParisPlaying&&p is Panel.New or Panel.Load or Panel.Restore or Panel.Legacy or Panel.Workshop or Panel.ImportStreets or Panel.ImportAtlas or Panel.Generate or Panel.Branches){
+                Open(Panel.City);citySettings=false;
+                Notify("Return to your city before switching maps or saves");return;
+            }
             showCash=previousMonth=false;
             if(p==Panel.City)citySettings=false;
             showCodes=false;
@@ -1371,6 +1384,7 @@ namespace Haven
                 void Add(int x,int z){
                     int i=Index(x,z);var t=tiles[i];
                     bool valid=tool==10?t.kind!=Kind.Empty:(t.land==Land.Plain||k==Kind.Road&&t.land==Land.Sea)&&t.kind==Kind.Empty;
+                    if(valid&&tool==10&&tiles[Footprint.Owner(tiles,i)].district.historic){valid=false;problem="Remove historic protection first";}
                     if(valid&&(Bay.Protected(i)||t.publicPath||tool!=10&&ParcelBook.For(tiles).Occupied(i)))valid=false;
                     if(RealRegion.Active){
                         if(t.mapped&&t.kind==Kind.Road)valid=false;
@@ -1508,7 +1522,13 @@ namespace Haven
             if(edit.rescueDay>=0&&wallet.Day!=edit.rescueDay){Notify("Work has already started");return;}
             history.RemoveAt(history.Count-1);cityEdits++;
             if(edit.oldDistrict!=null){RestoreDistrict(edit.oldDistrict);return;}
-            if(edit.photoPart!=null){CommitPhoto(edit.photoPart,edit.oldPhoto,true);return;}
+            if(edit.photoPart!=null){
+                if(edit.price>0){
+                    wallet.ApplyCash(edit.price);wallet.editSpend-=edit.price;
+                    studioBids.RemoveAll(b=>b.lot==edit.photoPart.tile&&b.approved);
+                }
+                CommitPhoto(edit.photoPart,edit.oldPhoto,true);return;
+            }
             if(edit.pathsBefore!=null){
                 SetPaths(edit.pathsBefore);
                 if(edit.ids.Count==0){wallet.ApplyCash(edit.price);Notify("Public paths restored");return;}

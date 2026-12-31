@@ -129,59 +129,54 @@ namespace Haven
                 var offset=Vector3.right*(s*.13f);
                 g.Beam(at+offset,hook+offset,.043f,Cable);
             }
-            g.Box(hook,V(.42f,.54f,.38f),Yellow);
-            g.Box(hook,V(.43f,.124f,.395f),Cable);
-            g.Box(hook+V(0,-.36f,0),V(.11f,.23f,.09f),Cable);
-            g.Box(hook+V(.08f,-.45f,0),V(.23f,.082f,.09f),Cable);
+            g.Box(hook,V(.36f,.42f,.28f),Yellow);
+            if(!g.low){
+                for(int side=-1;side<=1;side+=2){
+                    var p=hook+V(0,0,side*.154f);
+                    Tube(g,p,p+V(0,0,side*.043f),.115f,.115f,Cable,8);
+                    Tube(g,p,p+V(0,0,side*.06f),.047f,.047f,Steel,7);
+                }
+                g.Beam(hook+V(0,-.17f,0),hook+V(-.071f,-.34f,0),.078f,Cable);
+                g.Beam(hook+V(-.071f,-.34f,0),hook+V(-.02f,-.433f,0),.072f,Cable);
+                g.Beam(hook+V(-.02f,-.433f,0),hook+V(.076f,-.42f,0),.074f,Cable);
+                g.Beam(hook+V(.076f,-.42f,0),hook+V(.116f,-.34f,0),.053f,Cable);
+            }else g.Box(hook+V(0,-.30f,0),V(.12f,.26f,.11f),Cable);
             return hook;
         }
         static void Slings(Geo g){
-            for(int s=-1;s<=1;s+=2)
-                g.Beam(V(0,-.43f,0),V(s*.74f,-1.17f,0),.047f,Cable);
+            for(int s=-1;s<=1;s+=2){
+                if(g.low)g.Beam(V(0,-.43f,0),V(s*.74f,-1.17f,0),.047f,Cable);
+                else for(int j=-1;j<=1;j+=2)
+                    g.Beam(V(0,-.43f,0),V(s*.74f,-1.11f,j*.43f),.033f,Cable);
+            }
         }
         static void Pallet(Geo g){
-            var hook=Vector3.zero;
-            g.Box(hook+V(0,-1.33f,0),V(2.16f,.32f,.84f),C(0xc78443));
-            if(g.low)return;
-            for(int j=0;j<3;j++)g.Box(hook+V(0,-1.16f-j*.16f,0),V(2.22f,.13f,.88f),C(0xe5b77c));
-            for(int s=-1;s<=1;s+=2)g.Box(hook+V(s*.74f,-1.33f,0),V(.075f,.54f,.91f),Cable);
+            if(g.low){g.Box(0,-1.34f,0,2.2f,.52f,.88f,C(0xc78443));return;}
+            for(int i=-1;i<=1;i++){
+                g.Box(.74f*i,-1.55f,0,.134f,.1f,.9f,C(0x965931));
+                g.Box(0,-1.45f,i*.3f,2.22f,.094f,.275f,C(0xd59c58));
+            }
+            for(int j=0;j<3;j++)
+                g.Box(0,-1.15f-j*.103f,0,2.19f,.096f,.84f,j==1?C(0xb57b41):C(0xe8ba83));
+            for(int s=-1;s<=1;s+=2){
+                g.Box(s*.74f,-1.091f,0,.069f,.023f,.882f,Cable);
+                for(int j=-1;j<=1;j+=2)g.Box(s*.74f,-1.30f,j*.436f,.069f,.41f,.025f,Cable);
+            }
         }
 
         void Crawler(Geo g,float time,float deck){
             if(deck>0)g.yaw+=90;
-            for(int s=-1;s<=1;s+=2){
-                g.Box(s*.78f,.3f,0,.46f,.55f,2.67f,Cable);
-                g.Box(s*.79f,.3f,0,.48f,.3f,2.35f,Steel);
-                if(!g.low)for(int j=-4;j<=4;j++){
-                    g.Box(.78f*s,.58f,j*.29f,.49f,.075f,.18f,Steel);
-                    g.Box(1.04f*s,.3f,j*.25f,.065f,.16f,.154f,Cable);
-                }
-            }
-            g.Cylinder(V(0,.55f,0),.79f,.3f,Steel,10);
+            // Tracks stay aligned with the undercarriage as the house slews.
+            TrackSet(g,deck>0);
+            g.Cylinder(V(0,.61f,0),.78f,.19f,Cable,g.low?8:16);
+            g.Cylinder(V(0,.79f,0),.71f,.15f,Steel,g.low?8:16);
             float cycle=Repeat(time,9);
             float swing=Ease(cycle,2.8f,4.7f)-Ease(cycle,5.85f,7.55f);
             g.yaw+=deck>0?-116+Sin(time*.84f)*12:Lerp(-10,hauler?79:38,swing);
-            g.Box(0,1.08f,-.27f,1.94f,.59f,2.16f,Yellow);
-            g.Box(0,1.45f,-.96f,1.86f,.4f,.69f,Amber);
-            g.Box(-.49f,1.89f,-.01f,.92f,1.17f,1.29f,Glass);
-            g.Box(-.49f,2.5f,-.01f,1.02f,.14f,1.42f,Yellow);
-            if(!g.low){
-                for(int s=-1;s<=1;s+=2){
-                    g.Box(-.49f,1.93f,.59f*s,.96f,1.16f,.081f,Yellow);
-                    g.Box(.69f*s,1.17f,-1.36f,.37f,.12f,.05f,Red);
-                }
-                g.Box(-.49f,1.93f,.64f,.81f,.97f,.058f,Glass);
-                for(int j=-3;j<=3;j++)g.Box(j*.12f,1.45f,-1.32f,.055f,.24f,.084f,Steel);
-            }
+            UpperHouse(g,deck>0);
             var root=V(.37f,1.29f,.4f);
             if(deck>0){
-                var tip=V(.37f,deck+5.35f,4.26f+Sin(time*.87f)*.59f);
-                g.Beam(root,tip,.28f,Steel);
-                g.Beam(root,Vector3.Lerp(root,tip,.59f),.46f,Yellow);
-                g.Beam(root+V(0,-.21f,.67f),Vector3.Lerp(root,tip,.5f),.18f,Cable);
-                g.Box(tip,V(.55f,.49f,.59f),Yellow);
-                g.origin=g.WorldPoint(Hook(g,tip,2.4f+.66f*Sin(time*1.38f)));
-                Slings(g);Pallet(g);
+                MobileBoom(g,root,deck,time);
                 return;
             }
             Dig(g,root,cycle);

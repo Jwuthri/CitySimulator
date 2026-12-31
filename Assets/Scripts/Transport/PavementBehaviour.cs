@@ -61,15 +61,40 @@ namespace Haven
             float scan=.54f*Sin((float)(CitySecond%3600)*1.68f+walker.Id%29);
             return Lerp(scan,Clamp(look,-.82f,.82f),best);
         }
+        // Cache only nearby visible walkers. Work stays bounded even at
+        // a packed station and never reads the population from a render job.
+        readonly (int id,Vector3 pos,Vector3 dir,float speed)[] neighbours=new (int,Vector3,Vector3,float)[80];
+        int neighbourCount;
+        internal static float PassOffset(Vector3 delta,Vector3 forward,Vector3 dir,float speed,float otherSpeed){
+            if(Abs(delta.y)>.84f||delta.sqrMagnitude>3.8f*3.8f)return 0;
+            float along=Vector3.Dot(delta,forward);
+            if(along<-.88f)return 0;
+            float closing=speed-otherSpeed*Vector3.Dot(dir,forward);
+            if(closing<.075f)return 0;
+            var side=new Vector3(forward.z,0,-forward.x);
+            float lead=Clamp(along/closing,0,1.12f);
+            float cross=Vector3.Dot(delta+dir*(lead*otherSpeed),side);
+            float range=Clamp(closing*1.19f+.78f,1.18f,3.75f);
+            float anticipation=SmoothStep(0,1,InverseLerp(range,.29f,along))*
+                SmoothStep(0,1,InverseLerp(-.88f,-.08f,along));
+            // Face-to-face walkers each keep right. Faster walkers pass
+            // stationary people or slower neighbours on the empty side.
+            bool meeting=Vector3.Dot(dir,forward)<-.46f&&otherSpeed>.1f;
+            float sign=Abs(cross)>.20f?-Sign(cross):meeting?1:-1;
+            return sign*anticipation*Clamp01((.96f-Abs(cross))*1.56f)*(meeting?.427f:.76f);
+        }
         void PreparePedestrians(){
             greetingBudget=RoundToInt(32*streetQuality);
             avoidanceLeft=RoundToInt(46*streetQuality);
             float nearest=80*80;
             sirenNear=false;
-            carCount=0;
+            carCount=neighbourCount=0;
             // Reuse the submitted emergency vehicles from the last tick.
             for(int j=0;j<Street.Count;j++){
                 ref var a=ref Street.Items[j];
+                if(a.Kind==StreetKind.Walker&&!a.Bicycle&&!a.GardenSeat&&neighbourCount<neighbours.Length&&
+                   (a.Position-eye).sqrMagnitude<48*48)
+                    neighbours[neighbourCount++]=(a.Id,a.Position-a.PassingShift,a.Forward,Max(0,a.Speed));
                 if(a.Kind!=StreetKind.Driver)continue;
                 float d=(a.Position-eye).sqrMagnitude;
                 if(d<64*64&&a.Speed>.75f&&carCount<passingCars.Length)
@@ -90,15 +115,21 @@ namespace Haven
         // arrival time, doorway and road crossing reservations intact.
         void PassingSpace(ref StreetActor a){
             if(avoidanceLeft<=0||a.GardenSeat||a.GardenStop||a.Bicycle||a.Stroller||a.Partner!=0||
-               a.Phase!=RidePhase.None||a.Activity!=StreetActivity.None||a.Hold!=TrafficHold.None||
+               (a.Phase!=RidePhase.None&&a.Phase!=RidePhase.LastWalk&&a.Phase!=RidePhase.ToStop)||a.Activity!=StreetActivity.None||a.Hold!=TrafficHold.None||
                a.AtEntrance||a.Speed<.12f||a.Parking!=ParkingPhase.None||a.Position.y<0)return;
             --avoidanceLeft;
             var forward=a.Forward;
             var right=new Vector3(forward.z,0,-forward.x);
             Vector3 ahead=a.Position+forward*.68f;
-            bool other=!LocalTraffic&&Blocked(ahead,false,true,false);
-            float amount=other?.39f:0;
-            if(!other&&Rain>.3f){
+            float amount=0;
+            for(int k=0;k<neighbourCount;k++){
+                ref var b=ref neighbours[k];
+                if(a.Id==b.id)continue;
+                float passing=PassOffset(b.pos-a.Position,forward,b.dir,a.Speed,b.speed);
+                if(Abs(passing)>Abs(amount))amount=passing;
+            }
+            if(Abs(amount)<.021f&&!LocalTraffic&&Blocked(ahead,false,true,false))amount=.39f;
+            if(Abs(amount)<.021f&&Rain>.3f){
                 // The same low drainage basins are projected onto paving.
                 float x=Repeat(ahead.x,6)-3,z=Repeat(ahead.z,6)-3;
                 float edge=1-SmoothStep(0,1,InverseLerp(.24f,1.35f,x*x+z*z));
@@ -107,7 +138,10 @@ namespace Haven
             if(Abs(amount)<.021f)return;
             var p=a.Position+right*amount;
             if(!Blocked(p,false,true,false)&&sim.Geometry.Dry(p)&&sim.Geometry.Check(a.Position,p)&&
-               sim.Geometry.Check(p,ahead))a.Position=p;
+               sim.Geometry.Check(p,ahead)){
+                a.PassingShift=p-a.Position;
+                a.Position=p;
+            }
         }
         // Both members walk the same clear length and pause to face each other.
         // The inner arms meet only when the available path fits both bodies.

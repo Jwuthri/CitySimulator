@@ -72,6 +72,11 @@ Building uses, resident identities, capacities and journeys are simulated.
 
 LIVE PARIS
 
+Île-de-France electricity demand and net interregional exchanges (MW)
+come from RTE éCO2mix via ODRÉ, Licence Ouverte v2.0 (Etalab).
+The game displays the observation time and queries the series hourly.
+https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/
+
 ParisCounts.bin is a separate machine-readable derivative of the Ville de
 Paris permanent road counts, 7–13 December 2026. Retrieved in December
 2026 and distributed under the Open Database License (ODbL) 1.0. The

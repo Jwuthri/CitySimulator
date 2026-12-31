@@ -48,6 +48,10 @@ namespace Haven
                 dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
                 yield return ConstructionFlight(Photo);Application.Quit();yield break;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-atelierQA")>=0){
+                dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
+                yield return AtelierFlight(Photo);Application.Quit();yield break;
+            }
             if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-studioQA")>=0){
                 dir=Path.GetDirectoryName(Application.consoleLogPath)+"/";
                 yield return StudioFlight(Photo);Application.Quit();yield break;

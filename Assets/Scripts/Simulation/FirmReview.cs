@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Unity.Collections;
+using Unity.Jobs;
 using Unity.Mathematics;
+using Stopwatch=System.Diagnostics.Stopwatch;
 
 namespace Haven
 {
@@ -53,7 +55,11 @@ namespace Haven
             // Routine purchases follow floor space. Only the discretionary
             // half shifts between sellers with income and store preference.
             // Both the district total and each firm's share use this weight.
-            int preference=OrderWeight(t)*(100+appeal);
+            // Discretionary purchases shift between existing sellers. A terrace
+            // attracts diners only while the shop has working utilities.
+            int frontage=t.power&&t.water&&t.connected&&t.studioTrade>0&&t.studioTrade<=3?
+                (t.studioTrade==1?8:t.studioTrade==2?12:10):0;
+            int preference=OrderWeight(t)*(100+appeal+frontage);
             return (int)((long)(posts+t.condition.suspended)*(10000+preference)/200);
         }
     }
@@ -79,8 +85,29 @@ namespace Haven
         // Companies decide once a week from finished days only, before the next
         // census opens. The map, payroll and hiring then all see one decision.
         void ReviewFirms(){
+            if((State.Day+1)%ReviewEvery!=0)return;
+            using var review=WeeklyReview(false);
+            while(review.MoveNext()){}
+        }
+
+        struct ReviewBudget
+        {
+            readonly bool streamed;
+            int checkedCount;
+            long deadline;
+            public ReviewBudget(bool streamed){
+                this.streamed=streamed;checkedCount=0;deadline=0;Restart();
+            }
+            public void Restart()=>deadline=Stopwatch.GetTimestamp()+Stopwatch.Frequency/500;
+            public bool Due()=>streamed&&(checkedCount++&127)==0&&Stopwatch.GetTimestamp()>=deadline;
+            public bool Expired=>streamed&&Stopwatch.GetTimestamp()>=deadline;
+        }
+
+        // A default handle yields to rendering between batches of firms. A
+        // real handle lets PollDay wait for the roster scan without blocking.
+        IEnumerator<JobHandle> WeeklyReview(bool streamed){
             int day=State.Day+1;
-            if(day%ReviewEvery!=0)return;
+            var budget=new ReviewBudget(streamed);
             var areas=new Dictionary<int,(long spent,long size)>();
             // Posts each district can close before its job seekers run short
             // of openings. Keep two vacancies for each of them, and one post
@@ -88,6 +115,7 @@ namespace Haven
             var spare=new Dictionary<int,int>();
             var orders=new long[Homes.Zones*3];
             for(int i=0;i<BuildingCount;i++){
+                if(budget.Due()){yield return default;budget.Restart();}
                 int id=BuildingId(i),group=map[id].group;
                 var r=Report(id);
                 if(Catalog.Business(r.Kind))orders[NeighborhoodOf(id)*3+ZoneEconomy.Sector(r.Kind)]+=r.Demand;
@@ -103,6 +131,7 @@ namespace Haven
             // Start elsewhere each week, so the same firms don't always go first.
             int start=BuildingCount==0?0:(int)(math.hash(new int2(day,911))%(uint)BuildingCount);
             for(int i=0;i<BuildingCount;i++){
+                if(budget.Due()){yield return default;budget.Restart();}
                 int id=BuildingId((i+start)%BuildingCount);
                 if(!Catalog.Business(map[id].kind)&&!Catalog.Mixed(map[id]))continue;
                 if(!reports.TryGetValue(id,out var r)||!Catalog.Business(r.Kind)||r.Bankrupt||
@@ -133,9 +162,18 @@ namespace Haven
                 else r.ShortWeeks=r.LossWeeks=r.FullWeeks=0;
                 reports[id]=r;
             }
-            Promote(downturn);
-            if(day%56==0&&!downturn)GiveUp(day);
-            ReviewChains(day);
+            if(!downturn&&living>0){
+                using var promotions=Promote(streamed);
+                while(promotions.MoveNext())yield return promotions.Current;
+                budget.Restart();
+            }
+            if(day%56==0&&!downturn){
+                using var exits=GiveUp(day,budget);
+                while(exits.MoveNext())yield return default;
+            }
+            if(budget.Expired){yield return default;budget.Restart();}
+            using var chains=ReviewChains(day,budget);
+            while(chains.MoveNext())yield return default;
         }
 
         // A bigger shop is expected to draw more, but not in proportion.

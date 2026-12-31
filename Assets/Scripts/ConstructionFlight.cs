@@ -54,6 +54,48 @@ namespace Haven
                     }
                 }finally{Destroy(image);}
             }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-machineryQA")>=0){
+                // Use a real street lot and fixed phases to compare both ends
+                // of the boom stroke and verify clearance from the hoarding.
+                var joint=new Vector3(.37f,1.4f,.32f);
+                foreach(float deck in new[]{3.04f,4.16f,6.08f,7.25f}){
+                    for(int tick=0;tick<180;tick++){
+                        var tip=SiteMachine.MobileTip(joint,deck,tick*.05f);
+                        var cross=Vector3.Lerp(joint,tip,(deck+1.12f-joint.y)/(tip.y-joint.y));
+                        if(new Vector2(cross.x,cross.z).magnitude+.34f>2.03f)
+                            throw new InvalidOperationException("Crane crosses railing at "+deck);
+                    }
+                }
+                var at=Pos(49,59);
+                start=54-SiteMachine.Offset(StyleSeed(49,59));
+                tiles[id].build=0;tiles[office].build=0;tiles[house].build=7;
+                view.siteSeconds=start+2.3f;
+                yield return Shot("Dig",at,1,21,62,26);
+                yield return Shot("Excavator",at+Vector3.forward*.38f,1.5f,13.2f,56,22);
+                yield return Clip(93,.12f,1.02f);
+                view.siteSeconds=start+5.2f;
+                yield return Shot("Tipper",at,1.67f,15,24,22);
+                yield return Clip(117,4.07f,1.02f);
+                view.siteSeconds=start+2.8f;
+                yield return Shot("Overhead",at,1.4f,15,147,29);
+                tiles[house].build=3;
+                view.siteSeconds=start+1.4f;
+                yield return Shot("Cottage",at,3,29,41,27);
+                var crane=at+new Vector3(3.86f,0,-3.03f);
+                yield return Shot("Mobile",crane,4.9f,22,-28,20);
+                yield return Clip(108,1.4f,1);
+                yield return Shot("Crawler",crane+Vector3.right*1.42f,1.79f,11,-20,22);
+                yield return Clip(54,5.9f,1);
+                yield return Shot("Apron",at,3,27,-55,32);
+                tiles[house].build=0;
+                int villa=Index(46,59);
+                tiles[villa]=new Tile{kind=Kind.Homes,level=1,income=3,design=1,build=3};
+                CheckSiteProgress(tiles[villa]);
+                view.siteSeconds=54-SiteMachine.Offset(StyleSeed(46,59))+1.8f;
+                yield return Shot("TwoStoreys",Pos(46,59),8,36,-32,19);
+                Debug.Log("Construction machinery review finished");
+                yield break;
+            }
             foreach(int left in new[]{14,11,10,8,7,6,5,4,3,2,1,0}){
                 tiles[id].build=left;
                 view.siteSeconds=start+(left==14?4.8f:left==5?6.7f:14-left);
@@ -113,6 +155,7 @@ namespace Haven
             try{
                 for(int lod=0;lod<2;lod++){
                     float last=0;
+                    int peak=0;
                     var animated=new Geo{low=lod!=0};
                     for(t.build=Catalog.Duration(t);t.build>=0;t.build--){
                         geo.Clear();geo.machine=null;geo.low=lod!=0;
@@ -140,6 +183,7 @@ namespace Haven
                                 animated.Clear();
                                 geo.machine.Value.Draw(animated,54+sample-SiteMachine.Offset(724));
                                 animated.Write(mesh);
+                                peak=Math.Max(peak,mesh.vertexCount);
                                 if(mesh.vertexCount==0||!float.IsFinite(mesh.bounds.size.sqrMagnitude))
                                     throw new InvalidOperationException("Construction machinery "+t.kind);
                             }
@@ -148,6 +192,7 @@ namespace Haven
                         if(mesh.vertexCount!=geo.Count||!float.IsFinite(mesh.bounds.size.sqrMagnitude))
                             throw new InvalidOperationException("Construction mesh "+t.kind);
                     }
+                    Debug.Log($"Construction {t.kind} detail {lod} peak moving mesh {peak} vertices");
                 }
             }finally{Destroy(mesh);}
             Debug.Log("Construction checked all days at both detail levels for "+t.kind+" design "+t.design);

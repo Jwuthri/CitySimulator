@@ -29,6 +29,28 @@ namespace Haven
         int replayedFrames;
         bool deferUntilReady;
 
+        // The plain camera controls only read the cached scene. A pan or turn
+        // must not join a whole night's jobs. Keep shortcuts and clicks on
+        // the normal input path, including Command-S and simultaneous keys.
+        static bool CameraKey(KeyCode key)=>key==KeyCode.W||key==KeyCode.A||key==KeyCode.S||
+            key==KeyCode.D||key==KeyCode.Q||key==KeyCode.E||key==KeyCode.LeftShift||
+            key==KeyCode.LeftArrow||key==KeyCode.RightArrow||key==KeyCode.UpArrow||key==KeyCode.DownArrow;
+        bool NeedsPublishedInput(){
+            if(anchor>=0||Input.GetMouseButtonUp(0)||Input.GetMouseButtonUp(1)||Input.GetMouseButtonUp(2))return true;
+            if(!Input.anyKeyDown)return false;
+            if(onFoot||findingPlace||FieldTyping||mayorEditing||leaveAction!=null||
+                Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.RightCommand)||
+                Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))return true;
+            bool camera=false;
+            foreach(KeyCode key in replayKeys){
+                if(!Input.GetKeyDown(key))continue;
+                if(!CameraKey(key))return true;
+                camera=true;
+            }
+            return !camera;
+        }
+        static readonly KeyCode[] replayKeys=(KeyCode[])System.Enum.GetValues(typeof(KeyCode));
+
         bool ReplayMidnight(float dt){
             if(!midnightPending || !deferUntilReady || !PassiveCity ||
                !traffic.CanReplay || Editing || vessel>=0)return false;
@@ -43,8 +65,10 @@ namespace Haven
                 // A busy publication can spend the frame budget on services
                 // alone. Leave seat publication and street setup for the next
                 // frame in that case, even if there are no displaced families.
-                ready=sim.FinishDay(true)&&Time.realtimeSinceStartupAsDouble-started<.004&&
-                    !traffic.WaitForStreetIndex(FastRouteRevision);
+                double until=started+.004;
+                ready=sim.FinishDay(true)&&Time.realtimeSinceStartupAsDouble<until&&
+                    RouteResponses(incidentPending?localTime:(float)nextMorning,until)&&
+                    Time.realtimeSinceStartupAsDouble<until&&!traffic.WaitForStreetIndex(FastRouteRevision);
             }
             EndDaySample(false);
             double joined=MidnightProbe.Active?Time.realtimeSinceStartupAsDouble:0;
@@ -52,8 +76,7 @@ namespace Haven
             // A press can start editing or inspecting. Always finish before
             // dispatching input that needs resident or seat data.
             if(!diagnostic){
-                if(Input.anyKeyDown || Input.GetMouseButtonUp(0) || Input.GetMouseButtonUp(1) ||
-                   Input.GetMouseButtonUp(2) || anchor>=0)return false;
+                if(NeedsPublishedInput())return false;
                 Control(dt,true);
             }
             float sun=Cos((clock-12.5f)*PI/12);

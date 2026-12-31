@@ -17,7 +17,7 @@ namespace Haven
         GUIStyle placeStyle;
         bool PlaceButtonVisible=>SearchAvailable&&!SearchExpanded&&panel==Panel.None&&dockMenu<0&&
             !demandPinned&&!showCodes&&!mayorEditing&&!reviewingRow;
-        Rect PlaceButton=>liveParis!=null?R(365,90,178,46):
+        Rect PlaceButton=>LiveViewer?R(365,90,178,46):
             R((CityBarVisible?18:30+ClockWidth)+(showSearch?114:0),CityBarVisible?16:88,178,38);
 
         void LoadPlaceIndex(){
@@ -40,7 +40,7 @@ namespace Haven
                 return true;
             }
             if(hideUI||preparing!=0)return false;
-            if(liveParis==null&&!PlaceButtonVisible&&panel!=Panel.New)return false;
+            if(!LiveViewer&&!PlaceButtonVisible&&panel!=Panel.New)return false;
             if(Input.GetKeyDown(KeyCode.G)&&(Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.RightCommand)||
                Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))){
                 OpenFinder();return true;
@@ -54,9 +54,13 @@ namespace Haven
         // Change worlds from Update, never in the middle of an IMGUI pass.
         void VisitRequestedPlace(){
             var p=placeRequest;placeRequest=null;
+            if(liveParis?.playable==true&&liveParis.place!=p.city){
+                if(LiveViewer)ResumeParis(liveParis);
+                Notify("Return to your city before changing maps");return;
+            }
             if(liveParis!=null&&liveParis.place!=p.city)ExitLiveParis();
             if(RealRegion.Active&&Bay.World==p.city.id){
-                if(liveParis==null){PickTool(0);vessel=-1;trackedCitizen=0;}
+                if(!LiveViewer){PickTool(0);vessel=-1;trackedCitizen=0;}
                 else{LiveHome();liveParis.tab=0;}
                 CenterPlace(p);
             }else StartCoroutine(LaunchLiveParis(p.city.id,p));

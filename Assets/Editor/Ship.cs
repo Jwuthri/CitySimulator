@@ -7,6 +7,13 @@ using UnityEditor.SceneManagement;
 using Haven;
 public static class Ship
 {
+    public static void VerifyEconomy(){
+        Bay.World=0;Bay.Delta=false;
+        BusinessChecks.Verify();
+        ZoneGrowthChecks.Run();
+        EconomyChecks.Verify();
+    }
+
     [MenuItem("Tidehaven/Verify all")]
     public static void Verify(){
         Bay.World=0;Bay.Delta=false;

@@ -69,7 +69,7 @@ namespace Haven
                 else if(empty)ListOccupants(true);else OpenReports();
             }
         }
-        bool StreetTools=>panel==Panel.Inspect&&detail<0&&(uint)selected<Count&&tiles[selected].kind==Kind.Road&&liveParis==null&&!InsideView;
+        bool StreetTools=>panel==Panel.Inspect&&detail<0&&(uint)selected<Count&&tiles[selected].kind==Kind.Road&&!LiveViewer&&!InsideView;
         void OpenStreetTask(int id,int tab){
             InspectLot(id);GoToLot(id,110);ResetStreetTask();streetTask=tab;
         }

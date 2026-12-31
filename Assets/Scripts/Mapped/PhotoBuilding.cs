@@ -12,6 +12,11 @@ namespace Haven
         public int tile,seed,face,rows,columns,wall,roof;
         public bool relief,rooms,wrap,generated,districtStyle;
         public int graphic;
+        public bool ornate,mansard,plainFinish,retexture;
+        public int shutters,wear,completed,shop;
+        public Rect sample;
+        internal bool Hybrid=>plan!=null&&!plainFinish&&!string.IsNullOrEmpty(jpeg);
+        internal float Eave(float h)=>roof==2?h-Min(3.4f,h*(mansard?.225f:.2f)):h;
         public string brief;
         // The published model is immutable. Saves flatten the layers so that
         // Unity never needs to serialize a recursive object graph.
@@ -132,7 +137,7 @@ namespace Haven
             center/=n;
             float bottom=Max(0,f.minHeight);
             float top=f.height;
-            float eave=photo.roof==2?top-Min(3.4f,(top-bottom)*.2f):top;
+            float eave=bottom+photo.Eave(top-bottom);
             var design=photo.plan;
             var wall=Surface(design!=null?FacadePlan.Color(design.wall):photo.wall,London);
             var cap=Surface(design!=null?FacadePlan.Color(design.roofColor):photo.roof==2?0x465866:0x908982,photo.roof==2?Zinc:Gravel);
@@ -151,12 +156,14 @@ namespace Haven
                         else if(f.generated)side=StudioPlans.Neutral(f,j,photo);
                     }
                     var origin=At(a,bottom);
-                    if(side?.plan!=null)DesignedWall(g,side.plan,origin,b-a,eave-bottom,lod,lod==Close&&side.face==j?StudioRooms.Window(side,width,eave-bottom):default);
+                    if(side?.plan!=null)DesignedWall(g,side,origin,b-a,eave-bottom,lod,lod==Close&&side.face==j?StudioRooms.Window(side,width,eave-bottom):default);
                     else if(side!=null)PhotoWall(g,side,origin,b-a,eave-bottom,lod);
                     else Patch(g,origin,u,v,At(b,bottom),wall);
                     var sign=layers.Find(j,true);
                     if(sign!=null)ShopGraphic(g,sign,origin,b-a,eave-bottom);
-                    if(photo.roof==2){
+                    if(photo.roof==2&&photo.mansard){
+                        Mansard(g,u,v,At(center,eave),top-eave,lod,j);
+                    }else if(photo.roof==2){
                         var upper=At(center+(a-center)*.36f,top);
                         var other=At(center+(b-center)*.36f,top);
                         g.Quad(u,upper,other,v,cap);
