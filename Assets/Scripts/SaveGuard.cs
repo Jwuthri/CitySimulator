@@ -44,6 +44,11 @@ namespace Haven
         }
         bool WantsQuit(){
             if(allowQuit||diagnostic||liveControl||sim==null)return true;
+            if(liveParis?.playable==true){
+                if(LiveViewer)ResumeParis(liveParis);
+                FinishMidnight();FinishSave();
+                if(Unsaved){hideUI=false;LeaveCity("Quit",QuitGame);return false;}
+            }
             if(liveParis!=null)ExitLiveParis();
             LeaveHistory();
             FinishSave();
@@ -52,7 +57,14 @@ namespace Haven
             LeaveCity("Quit",QuitGame);
             return false;
         }
-        void QuitGame(){allowQuit=true;Application.Quit();}
+        void QuitGame(){
+            if(ParisPlaying&&liveParis.previous.resumeDirty){
+                ExitLiveParis();
+                LeaveCity("Quit",QuitGame);
+                return;
+            }
+            allowQuit=true;Application.Quit();
+        }
         void DecideLeave(bool save){
             if(save){
                 if(onFoot)EndWalk();

@@ -24,6 +24,10 @@ namespace Haven
         }
         public string wall,trim,glass,metal,roofColor,roof,material;
         public Part[] parts;
+        // Optional in older city saves and recorded model responses.
+        public bool ornament;
+        public string shutterColor;
+        internal FacadePlan Clone()=>JsonUtility.FromJson<FacadePlan>(JsonUtility.ToJson(this));
         internal static int Color(string value)=>value?.Length==6 &&
             int.TryParse(value,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out var c)?c:-1;
 
@@ -32,7 +36,7 @@ namespace Haven
         internal bool Valid(){
             if(parts==null||parts.Length<1||parts.Length>80||
                Color(wall)<0||Color(trim)<0||Color(glass)<0||Color(metal)<0||Color(roofColor)<0||
-               (roof!="hip"&&roof!="flat"&&roof!="cornice"))return false;
+               (roof!="hip"&&roof!="flat"&&roof!="cornice"&&roof!="mansard"))return false;
             int total=0;
             bool opening=false;
             foreach(var p in parts){
@@ -55,11 +59,12 @@ namespace Haven
     {
         const string Schema=@"{
             ""type"":""object"",""additionalProperties"":false,
-            ""required"":[""wall"",""trim"",""glass"",""metal"",""roofColor"",""roof"",""material"",""parts""],
+            ""required"":[""wall"",""trim"",""glass"",""metal"",""roofColor"",""roof"",""material"",""parts"",""ornament"",""shutterColor""],
             ""properties"":{
                 ""wall"":{""type"":""string""},""trim"":{""type"":""string""},""glass"":{""type"":""string""},
                 ""metal"":{""type"":""string""},""roofColor"":{""type"":""string""},
-                ""roof"":{""type"":""string"",""enum"":[""flat"",""cornice"",""hip""]},
+                ""ornament"":{""type"":""boolean""},""shutterColor"":{""type"":""string""},
+                ""roof"":{""type"":""string"",""enum"":[""flat"",""cornice"",""hip"",""mansard""]},
                 ""material"":{""type"":""string"",""enum"":[""brick"",""stone"",""wood"",""concrete"",""plaster""]},
                 ""parts"":{""type"":""array"",""items"":{
                     ""type"":""object"",""additionalProperties"":false,
@@ -78,7 +83,7 @@ namespace Haven
         [Serializable] sealed class Item { public string type=null; public Content[] content=null; }
         [Serializable] sealed class Content { public string type=null,text=null; }
 
-        internal static string Body(PhotoMethod method,string jpeg,float width,float height,bool hip,string description=null){
+        internal static string Body(PhotoMethod method,string jpeg,float width,float height,bool hip,string description=null,FacadePlan existing=null,string revision=null){
             if(method!=PhotoMethod.Luna&&method!=PhotoMethod.Sol)throw new ArgumentException(nameof(method));
             bool sol=method==PhotoMethod.Sol;
             string model=sol?"gpt-6.2-sol":"gpt-6-luna";
@@ -89,9 +94,12 @@ namespace Haven
                 "Describe each visible part in normalized integer bounds from 0 to 1000 with origin at the BOTTOM LEFT. Top exceeds bottom. Right exceeds left. Use count 1 for one shape. "+
                 "For identical repeated bays on one floor use count 2 to 24 with bounds covering the entire row, allowing a gap of 30 percent of each bay. Include at least one window or door. "+
                 "Bands are projecting trim, piers are vertical trim, panels are solid accent areas and arches are curved trim. Balconies include rails, so draw the windows behind them separately. "+
-                "Match the main wall material and use six hex digits per color without #. Choose "+(hip?"flat, cornice or hip roof. ":"flat or cornice roof. ")+
+                "Match the main wall material and use six hex digits per color without #. Choose "+(hip?"flat, cornice, mansard or hip roof. ":"flat or cornice roof. ")+
                 (sol?"Capture individual arches, balconies, awnings and masonry accents. Use up to 80 parts. ":"Focus on the silhouette, main openings and balconies. Group repeated details in up to 32 parts. ")+
                 "Maximum 192 shapes after expanding repeats.";
+            brief+=" Set ornament for sculpted stone and ornamental iron. shutterColor is empty if absent, otherwise six hex digits.";
+            if(existing!=null)brief+=" Return the complete revised plan. Keep all parts, positions and finishes unchanged unless requested. "+
+                "Use the following current plan as the basis for the edit. "+JsonUtility.ToJson(existing)+" Requested revision: "+revision;
             var text=JsonUtility.ToJson(new TextInput{text=brief});
             var image=string.IsNullOrEmpty(jpeg)?"":","+JsonUtility.ToJson(new ImageInput{image_url="data:image/jpeg;base64,"+jpeg});
             return "{\"model\":\""+model+"\",\"store\":false,\"max_output_tokens\":"+(sol?"8192":"4096")+

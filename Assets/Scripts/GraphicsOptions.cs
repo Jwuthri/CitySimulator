@@ -36,10 +36,38 @@ namespace Haven
         static readonly string[] lensNames={"Off","Street","Macro"},exposures={"Neutral","−0.3","+0.3"};
         // Use the current orbit target as the focal plane. Foot-level views
         // use a pedestrian distance instead of the orbit camera's radius.
+        float subjectDepth=5,focusTarget=5,focusSampleAt;
+        static readonly int sunShafts=Shader.PropertyToID("_StreetSun");
         void SetLens(bool steady){
             float focusDepth=onFoot?5:Max(2,Vector3.Dot(focus-cam.transform.position,cam.transform.forward));
             float slope=2*Tan(cam.fieldOfView*Deg2Rad*.5f);
             float budget=traffic?.StreetQuality??1;
+            // Sample the visible street index, never the entire population.
+            // Reuse the orbit target outside the first-person camera.
+            if(steady&&onFoot&&cinematic&&!quick&&SceneDetail.Lens>0&&traffic!=null){
+                if(Time.unscaledTime>=focusSampleAt){
+                    var ray=new Ray(cam.transform.position,cam.transform.forward);
+                    focusTarget=traffic.Street.Pick(ray,out var actor,out float range)&&
+                        (actor.Person||actor.Vehicle)&&range<14?
+                        Clamp(Vector3.Dot(actor.Center-ray.origin,ray.direction),1.1f,14):5;
+                    focusSampleAt=Time.unscaledTime+.104f;
+                }
+                subjectDepth=Lerp(subjectDepth,focusTarget,1-Exp(-8*Time.unscaledDeltaTime));
+                focusDepth=subjectDepth;
+            }else{focusSampleAt=0;subjectDepth=5;}
+            // Project the actual sun once. Reject high, obscured and
+            // behind-camera light before processing the depth buffer.
+            var shaft=Vector4.zero;
+            if(steady&&cinematic&&!quick&&budget>.75f&&!cam.orthographic){
+                Vector3 sun=Shader.GetGlobalVector("_HarborSun");
+                var light=cam.transform.InverseTransformDirection(sun);
+                if(light.z>.52f&&sun.y>.01f&&sun.y<.58f){
+                    float gain=SmoothStep(0,1,InverseLerp(.01f,.12f,sun.y))*InverseLerp(.58f,.18f,sun.y);
+                    shaft=new Vector4(.5f+light.x/(cam.aspect*slope*light.z),.5f+light.y/(slope*light.z),
+                        gain*InverseLerp(.75f,.95f,budget),cam.aspect);
+                }
+            }
+            Shader.SetGlobalVector(sunShafts,shaft);
             Shader.SetGlobalVector("_Lens",new Vector4(focusDepth,steady&&!quick?SceneDetail.Lens:0,
                 SceneDetail.Exposure,budget));
             Shader.SetGlobalVector("_FrustumScale",new Vector4(cam.aspect*slope,slope,Grid.SeaLevel,SceneDetail.Level(3)==0?0:1));

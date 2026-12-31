@@ -39,6 +39,13 @@ namespace Haven
         // Workers for half of these posts, if every workplace in reach filled the
         // same part of its own, and for a shop also the customers.
         internal bool Supports(Kind trade,int posts)=>Manned(posts)&&(trade!=Kind.Shops||Visited(posts));
+        // Reusing existing floors need not justify adding new ones. Require
+        // evidence of a viable local trade and enough job seekers to staff it.
+        internal bool CanRelet(Kind trade,int posts,int demand){
+            int k=Sector(trade);
+            return Supports(trade,posts)&&(demand>=30||
+                (ReachSeekers>=posts&&Crews[k]>0&&Profit[k]>0));
+        }
         internal bool Manned(int posts)=>2L*(ReachJobs-ReachOpenings+ReachSeekers)>=(long)ReachJobs+posts;
         internal bool Visited(int posts)=>(long)OrdersEach*ReachOrders>=SalesPerPost*(ReachShops+posts/2L);
         // The part of these posts, in percent, that would find a worker and, in

@@ -89,6 +89,7 @@ namespace Haven
             }
             if(planting.Count>0)data.planting=planting.ToArray();
             data.photos=CapturePhotos();
+            if(studioBids.Count>0)data.designVotes=studioBids.ToArray();
             data.waste=sim.LastWaste;data.streetDirt=sim.Cleaning.Save();data.parks=SaveParks();data.gardens=Gardens.For(tiles).Capture(tiles);data.paths=PublicPaths.For(tiles).lines;
             data.lanePlans=LaneConnections.For(tiles).Capture(tiles);
             data.grades=earth.CaptureGrades();data.runoff=earth.CapturePools();data.runoffMeter=earth.Meter;data.waterPhase=waterClock;

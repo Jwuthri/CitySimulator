@@ -48,7 +48,7 @@ namespace Haven
             if(s.Contains("pink"))color="deab9b";
             var hex=Regex.Match(s,"#[a-f0-9]{6}");
             if(hex.Success)color=hex.Value.Substring(1);
-            bool hip=(paris||s.Contains("hip")||s.Contains("pitched"))&&PhotoFacade.CanPitch(f)&&!s.Contains("flat");
+            bool hip=(paris||s.Contains("mansard")||s.Contains("hip")||s.Contains("pitched"))&&PhotoFacade.CanPitch(f)&&!s.Contains("flat");
             var plan=new FacadePlan{wall=color,
                 material=s.Contains("brick")?"brick":japan||s.Contains("wood")||s.Contains("timber")?"wood":
                     paris||s.Contains("stone")?"stone":s.Contains("concrete")?"concrete":"plaster",
@@ -88,7 +88,7 @@ namespace Haven
             }
             if(paris||deco)Add("band",0,942,1000,958);
             plan.parts=parts.ToArray();
-            return new PhotoFacade{face=side,tile=f.tile,seed=f.seed,generated=f.generated,wrap=true,plan=plan,
+            return new PhotoFacade{face=side,tile=f.tile,seed=f.seed,generated=f.generated,wrap=true,plan=plan,ornate=paris,mansard=paris||s.Contains("mansard"),
                 wall=FacadePlan.Color(color),rows=floors,columns=bays,rooms=rooms,brief=text,
                 roof=hip?2:plan.roof=="flat"?0:1};
         }

@@ -640,7 +640,15 @@ namespace Haven
         bool indexing;
         int preparedRevision=-1,preparedRoutes;
         internal bool WaitForStreetIndex(int routes){
-            if(indexing)return !streetIndex.IsCompleted;
+            if(indexing){
+                if(!streetIndex.IsCompleted)return true;
+                // Finalize parking, collections and frontage schedules while
+                // the cached draw lists still cover the previous evening.
+                IndexDay(routes);
+                MidnightProbe.Mark("streetReady");
+                return true;
+            }
+            if(revision==sim.Revision&&network==routes)return false;
             if(!sim.StreamHousing||sim.Events.Count!=0)return false;
             passengers?.Plan(routes);
             var scan=sim.ScheduleStreetTrips(ref periodMasks,true,out periodWords);
@@ -885,16 +893,20 @@ namespace Haven
             float fit=a.Model switch{1=>.774f,3=>.945f,_=>.861f};
             bool rightHand=Bay.World==4||Bay.World==8||Bay.World==9;
             float driver=rightHand?.39f:-.39f;
-            void Place(int style,int id,float x,float size,float yaw){
+            void Place(int style,int id,float x,float size,float yaw,bool driving=false){
                 int index=TransitModels.Riders+style;
                 if(cabinBudget<=0||counts[index]>=DrawCapacity-8)return;
                 var seat=car*Matrix4x4.TRS(new Vector3(x,.026f,.022f),Quaternion.identity,Vector3.one*size);
-                Extra(index,seat,StreetModels.Dress(new Vector4(yaw,.125f,.89f,-2),id));
+                // The driver follows the actual front wheel steering angle.
+                // Riders have their own resting hand pose.
+                var pose=driving?new Vector4(yaw*.64f,.113f,yaw,-9):
+                    new Vector4(.061f*Sin(id%31+(float)(CitySecond%3600)*.81f),.074f,.26f,-2);
+                Extra(index,seat,StreetModels.Dress(pose,id));
                 cabinBudget--;
             }
             int key=a.Taxi?a.TaxiNumber+91321:a.Id;
             int look=a.Taxi||a.Id<=0?(int)(Geo.Hash((uint)key)%6):Clamp(a.Style,0,7);
-            Place(look,key,driver,fit,Clamp(a.Steering,-.21f,.21f));
+            Place(look,key,driver,fit,Clamp(a.Steering,-.37f,.37f),true);
             if(a.Taxi&&!a.TaxiEmpty&&a.DoorFraction==0&&a.Id>0)Place(Clamp(a.Style,0,7),a.Id,-driver,fit,0);
             else if(a.Activity==StreetActivity.Escort&&a.Load==2&&a.Partner>0)
                 Place(6,a.Partner,-driver,fit*.89f,0);
@@ -939,7 +951,7 @@ namespace Haven
             if(platform && a.Network!=Cutaway)return;
             // Use ordinary traffic spacing while drivers search or manoeuvre.
             // A stationary car always remains visible in its assigned stall.
-            if(walk&&!platform&&!priority&&sq<44*44&&occupancy>0){
+            if(walk&&!platform&&!priority&&sq<44*44&&(occupancy>0||neighbourCount>0)){
                 PassingSpace(ref a);pos=a.Position;
             }
             if(a.Kind!=StreetKind.Parked && Blocked(pos,!walk,entering))return;
@@ -948,7 +960,7 @@ namespace Haven
             if(walk)gait/=StreetPeople.StrideScale(a.Style);
             float detailSq=sq*StreetModels.DistanceFactor/(walk?SceneDetail.Crowds*SceneDetail.Crowds:1);
             if(walk&&!platform&&!a.Bicycle&&a.Style!=6&&a.Id>0&&propBudget>0&&sq<54*54&&detailSq<60*60&&
-               !a.AtEntrance&&Rain<.17f&&(a.Phase==RidePhase.Waiting&&a.Activity==StreetActivity.None||a.Activity==StreetActivity.ClinicQueue||
+               !a.AtEntrance&&Rain<.17f&&(a.Phase==RidePhase.Waiting&&a.Activity==StreetActivity.None||a.Activity==StreetActivity.ClinicQueue||a.Activity==StreetActivity.FoodQueue||
                a.Activity==StreetActivity.Park&&a.GardenStop&&!a.GardenSeat)){
                 uint habit=Geo.Hash((uint)a.Id)%7;
                 if(a.Speed<.05f){
@@ -1077,6 +1089,12 @@ namespace Haven
                 if(detailSq<42*42){
                     motion=a.Activity==StreetActivity.Coffee?GripPose(Drink(Sip(a.Id))+Vector3.up*.06f,false):
                         Interaction(a,CitySecond,motion);
+                }
+                if(a.Activity==StreetActivity.Balcony&&a.Style!=6&&detailSq<35*35){
+                    // The railing is .36 m out from the resident's anchor.
+                    // Look down the street and periodically rest both hands.
+                    float rest=SmoothStep(0,1,InverseLerp(-.37f,.36f,Sin(phase*.41f)));
+                    motion=new Vector4(.31f*Sin(phase*.67f),rest,.15f*rest,-11);
                 }
                 // Send the pose through the instanced rig on the CPU fallback too.
                 if(!platform)model=TransitModels.PersonDetail+a.Style*StreetPeople.WalkFrames;
@@ -1253,6 +1271,7 @@ namespace Haven
             PublishBrushes();
             ShowProps(camera);
             SubmitActors(camera);
+            streetLibrary?.RankPortraits(eye,instances,counts,extraMotion);
             DrawMetroRiders(camera);
             DrawBeams(camera);
             boats.Tick(dt,camera);
@@ -1308,6 +1327,7 @@ namespace Haven
         }
         internal void Replay(Camera camera){
             if(ActorGpuActive)actorDispatch.Render(this,camera,false);
+            streetLibrary?.RankPortraits(eye,instances,counts,extraMotion);
             DrawMetroRiders(camera);
             DrawBeams(camera);DrawContacts(camera);
             // During asynchronous day rollover reuse the submitted geometry

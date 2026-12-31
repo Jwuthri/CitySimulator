@@ -1,7 +1,7 @@
 #ifndef HAVEN_COMPLEXION
 #define HAVEN_COMPLEXION
 sampler2D _Complexion;
-float4 _Features,_Cheek,_SkinFit;
+float4 _Features,_Cheek;
 
 // All coordinates are in millimetres in the unposed head. Scale the two axes
 // independently so both pupils and the moving lip seam line up on every rig.

@@ -81,9 +81,9 @@ namespace Haven
                 Fill(R(x+570,y+241,9,9),Mint,5);
                 var liveName=union?"Live Union Square":"Live "+Regions[region];
                 Txt(R(x+587,y+229,141,32),liveName,liveName.Length>13?14:18,White,true);
-                Txt(R(x+570,y+265,152,22),"Weather · Flights",14,Mint);
-                Txt(R(x+570,y+287,152,22),region==7?"Recorded history":"Transit · Bikes · 7 d",14,Mint);
-                Txt(R(x+567,y+324,151,40),"Explore online  ›",14,White,true,1);
+                Txt(R(x+570,y+265,152,22),region==0?"Métro · Air · Traffic":"Weather · Flights",14,Mint);
+                Txt(R(x+570,y+287,152,22),region==0?"Water · Power":region==7?"Recorded history":"Transit · Bikes · 7 d",14,Mint);
+                Txt(R(x+567,y+324,151,40),region==0?"Play Live Paris  ›":"Explore online  ›",14,White,true,1);
                 if(Action(liveCard,"Explore "+liveName)){
                     StartCoroutine(LaunchLiveParis(region+5,unionSquare:union));return;
                 }

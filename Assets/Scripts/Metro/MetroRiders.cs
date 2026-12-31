@@ -52,9 +52,23 @@ namespace Haven
                             across*((ticket.seat&2)==0?1:-1);
                         if(dir.sqrMagnitude<.01f)dir=along;
                         var motion=riderPose[style]??=new Vector4[512];
-                        motion[riderCounts[style]]=t0<1?StreetModels.Resident((int)(t0*84)%48,c.Id):
-                            StreetModels.Dress(new Vector4(.065f*Sin(c.Id%31+hour*3600),.052f,.37f,-2),c.Id);
-                        seats[riderCounts[style]++]=Matrix4x4.TRS(foot,Quaternion.LookRotation(dir),Vector3.one);
+                        // Use the same ticket clock in reverse before exit.
+                        // Turn into the seat before folding the knees. Keep
+                        // passenger counts and the door schedule unchanged.
+                        float elapsed=Min(enter,leave);
+                        float sit=SmoothStep(0,1,InverseLerp(.049f,.061f,elapsed));
+                        float look=.124f*Sin(c.Id%31+hour*3600*.83f);
+                        var facing=Quaternion.LookRotation(dir);
+                        if(t0<1&&elapsed>.036f){
+                            var seatFacing=across*((ticket.seat&2)==0?1:-1);
+                            if(seatFacing.sqrMagnitude>.01f)
+                                facing=Quaternion.Slerp(facing,Quaternion.LookRotation(seatFacing),
+                                    SmoothStep(0,1,InverseLerp(.036f,.055f,elapsed)));
+                        }
+                        int frame=(int)((enter<leave?t0:1-t0)*84)%48;
+                        motion[riderCounts[style]]=elapsed<.049f?StreetModels.Resident(frame,c.Id):
+                            StreetModels.Dress(new Vector4(look,.052f,sit,-10),c.Id);
+                        seats[riderCounts[style]++]=Matrix4x4.TRS(foot,facing,Vector3.one);
                         VisibleRiders++;
                     }
                 }

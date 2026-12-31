@@ -2,6 +2,8 @@
 
 Open **Cities → Real maps**. Select a city, then click the **Live** card at the lower right of the grid. **Start** opens a normal playable city. Live mode is available for Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai.
 
+**Play Live Paris** opens the city with the regular game controls. Press **Space** to start the simulation. The top bar uses Paris local time for public data. The game clock controls residents, trains, construction and budgets. Open **All feeds** for the activities and replay controls below. **Back to game** resumes the same Paris session.
+
 ## Weather, people and replay
 
 Open **Weather → Streets** for the district survey, shops scheduled open, mapped parking, speed-limit coverage and a shortcut to construction sites. Relief fades near street level. Vehicle movement, parking and street crowds are estimates. [See the seven local sources and update intervals](../Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity).
@@ -25,7 +27,19 @@ Outside Paris, **Places** lists nearby mapped landmarks, stations and businesses
 
 Select Paris for the full regional network, Seine boats, public catalogues and traffic overlays. On macOS, [LiveParis.command](../Tools/LiveParis.command) opens the existing Tidehaven app straight into this view. It builds the app only if missing. Use `./Tools/mac.sh build` to pick up source changes. The normal Paris card still starts a playable city.
 
-Live Paris is a spectator mode. It keeps a checkpoint of your current city in memory and stops city time, construction and automatic saves. Use **Return to my city** to resume. Save your city before switching if you might quit the game while exploring. Closing the app discards the in-memory checkpoint.
+Use the shortcuts on the Paris bar or the usual **Maps** menu (**Tab**) and **Métro** (**U**).
+
+| View | Public data in the game | Game controls |
+| --- | --- | --- |
+| Métro | The selected line shows the estimated next stop of the nearest scheduled service. Archived schedules are dated. | Choose a line with a local run. **Ride inside** jumps to a booked passenger on the next occupied train. **Watch boarding** follows a rider from the platform. |
+| Pollution | The Paris PM2.5 estimate in µg/m³ comes from CAMS via Open-Meteo. | The coloured field shows simulated exposure at buildings. |
+| Water | Hub’Eau reports the Seine level in metres and discharge in m³/s at Austerlitz. | Check simulated supply by lot and open the underground section to see pipes. |
+| Power | [RTE éCO2mix via ODRÉ](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) reports Île-de-France demand and net exchanges in MW. The game checks hourly and hides readings older than three hours. | Check simulated coverage and capacity. **Shift U** shows local cables in amber and water mains in blue at street scale. |
+| Traffic | Counter lines use last week’s matching hour and an archived fallback. | Toggle the lines to compare with the game’s congestion and traffic arrows. |
+
+Choose **Station air ratings**, **Fountains** or **EV chargers** in the matching view to place public records directly on the game map. Select a pin to inspect the site. **Search here** requests up to 100 records near the camera. The Île-de-France Mobilités survey classifies station particles as low (mint), medium (gold) or high (red). Grey includes open-air stations and missing ratings. These are published assessments. Charger counts cover the listed connectors in the response.
+
+Paris starts paused. Your previous city stays in memory. Paris saves and autosaves use a separate **Live Paris** branch. **My city** returns to the paused city and offers to save Paris if you made changes. Return before changing maps or loading another save. A saved branch loads as a regular game. Open the Live card to start a fresh session with public feeds.
 
 ## Automatic updates
 

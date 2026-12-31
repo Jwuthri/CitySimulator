@@ -9,12 +9,15 @@ namespace Haven
         public StreetKind Kind;
         public StreetActivity Activity;
         public int Partner;
+        internal Vector3 PassingShift;
         public string ActivityName=>Activity==StreetActivity.Construction&&!GardenStop?(Returning?"Returning from site":"Walking to site"):Activity switch {
             StreetActivity.Escort=>Kind==StreetKind.Driver?(Returning?(Partner>0?"Driving child home":"Returning from drop-off"):Partner>0?"Driving to school":"School pickup"):GardenStop?"School drop-off":Returning?"Returning from school":Bicycle?"Cycling to school together":"Walking child to school",
             StreetActivity.LockingBike=>"At the bike rack",StreetActivity.Validate=>"Validating transit pass",StreetActivity.Coffee=>"Coffee break",StreetActivity.Pupil=>Bicycle?"Cycling with family":"Walking with family",StreetActivity.Ordering=>"Ordering food",StreetActivity.Eating=>"Eating at a café",
             StreetActivity.Paying=>"Paying the bill",StreetActivity.TakingOrder=>"Taking an order",
             StreetActivity.Clearing=>"Settling the bill",StreetActivity.Takeaway=>"Collecting a meal",
             StreetActivity.Serving=>"Serving a meal",StreetActivity.ClinicQueue=>"Waiting for check-in",
+            StreetActivity.Handshake=>"Shaking hands",StreetActivity.Embrace=>"Sharing a hug",
+            StreetActivity.FoodQueue=>"Waiting for takeaway",
             StreetActivity.Shopping=>"Browsing shops", StreetActivity.Cafe=>"At a café",
             StreetActivity.Evacuating=>"Evacuating",StreetActivity.Sheltering=>"Arriving at temporary housing",
             StreetActivity.Listening=>"Listening to performer", StreetActivity.Applauding=>"Applauding",

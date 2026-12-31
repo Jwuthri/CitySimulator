@@ -73,11 +73,46 @@ namespace Haven
             var result=SelectedPhoto;
             if(result==null){Debug.LogWarning("Studio preview unavailable. "+photoStatus);yield break;}
             Debug.Log($"Studio Sol preview on {LotTitle(selected)}, {result.plan.parts.Length} parts, {result.plan.material}, {result.plan.roof}");
+            if(Array.IndexOf(args,"-studioMansard")>=0&&PhotoFacade.CanPitch(photoPart)){
+                result.mansard=true;result.roof=2;RefreshCraft();
+            }
             if(!capture)yield break;
             File.WriteAllText(Path.Combine(folder,"ReferencePlan.json"),JsonUtility.ToJson(result.plan,true));
             for(int j=0;j<25;j++)yield return null;
             yield return new WaitForEndOfFrame();
-            if(SelectedPhoto==result)Shot("ReferenceSol");
+            if(SelectedPhoto!=result)yield break;
+            Shot("ReferenceSol");
+            if(Array.IndexOf(args,"-studioStreetAngle")<0)yield break;
+            float savedLight=clock;
+            bool controls=hideUI;
+            var originalFocus=goal;
+            var heading=goalAngle;
+            float initialDistance=goalDistance;
+            Debug.Log($"Studio viewing angle {heading}, distance {initialDistance}");
+            try{
+                hideUI=true;
+                goalAngle=angle=heading-3;goalTilt=tilt=13;
+                goalDistance=distance=initialDistance*.835f;
+                focus=goal=originalFocus;PlaceCamera();
+                for(int pass=0;pass<3;pass++){
+                    clock=pass==0?15.8f:pass==1?18.25f:savedLight;
+                    for(int j=0;j<14;j++)yield return null;
+                    yield return new WaitForEndOfFrame();
+                    if(SelectedPhoto!=result)yield break;
+                    Shot(pass==0?"StreetAngle":pass==1?"Evening":"Morning");
+                }
+            }finally{
+                clock=savedLight;hideUI=controls;
+                if(SelectedPhoto==result){
+                    // Leave the preview on the sunlit side without advancing the simulation.
+                    if(Array.IndexOf(args,"-studioAfternoon")>=0)clock=15.8f;
+                    goalAngle=heading;goalTilt=12;goalDistance=initialDistance;
+                    goal=originalFocus+Quaternion.Euler(0,goalAngle,0)*Vector3.right*3.1f;
+                }
+            }
+            for(int j=0;j<65&&SelectedPhoto==result;j++)yield return null;
+            yield return new WaitForEndOfFrame();
+            if(SelectedPhoto==result)Shot("Studio");
         }
     }
 }

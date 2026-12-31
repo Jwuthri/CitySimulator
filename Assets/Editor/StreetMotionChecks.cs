@@ -160,6 +160,24 @@ public static class StreetMotionChecks
                 var labels=new List<Vector4>();
                 part.GetUVs(1,labels);
                 Require(labels.Count==part.vertexCount,path+" missing animation stream");
+                if(i==74){
+                    var points=part.vertices;
+                    int umbrella=0;
+                    for(int k=0;k<points.Length;k++){
+                        if(points[k].y>.47f||points[k].x>-.207f)continue;
+                        umbrella++;
+                        Require(labels[k].x==8&&labels[k].z==0,path+" detached umbrella "+points[k]);
+                    }
+                    Require(umbrella>4,path+" umbrella missing");
+                }
+                if(i==70||i==72){
+                    int panels=0;
+                    for(int k=0;k<labels.Count;k++){
+                        var w=labels[k];
+                        if(w.x==9&&w.y==17&&w.z>.12f&&w.z<.88f)panels++;
+                    }
+                    Require(panels>5,path+" missing shared coat panel");
+                }
                 if(i>=85){
                     if(i==87)Require(labels.Exists(v=>v.x==-1&&v.y>0&&v.z==2)&&
                         labels.Exists(v=>v.x==-1&&v.y<0&&v.z==2),path+" twin brush shafts");

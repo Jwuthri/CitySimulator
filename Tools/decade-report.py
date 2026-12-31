@@ -51,7 +51,7 @@ for line in args.log.read_text(errors="replace").splitlines():
             raise SystemExit(f"Inconsistent reservation counts at day {day}")
         seats = None
         audits[day] = dict(approval=int(parts[5]), memoryMiB=int(parts[7]))
-    if not line.startswith(("Night day=", "Care day=", "Economy day=", "Finances day=")):
+    if not line.startswith(("Night day=", "Care day=", "Economy day=", "Finances day=", "Competition day=")):
         continue
     values = dict(re.findall(r"(\w+)=(-?\d+(?:\.\d+)?)", line))
     day = int(values.pop("day"))
@@ -92,6 +92,8 @@ print(f"{slow} intervals at least 100 ms out of {intervals}, "
       f"{sum(int(v['over'])>0 for v in daily.values())} affected nights, worst {worst:.1f} ms")
 fields = "day pop employed positions jobless frozen orders cash reserve debt income rent price savings equity households burdened homeless tickets missed routine urgent critical overdue oldestMin approval memoryMiB".split()
 rows = []
+if any("exits" in samples.get(day, {}) for day in audits):
+    fields.extend(["exits", "displaced"])
 for day, audit in audits.items():
     row = dict(day=day, **daily[day])
     snapshot = samples.get(day, {})
@@ -109,19 +111,29 @@ if not args.progress:
         writer.writeheader()
         writer.writerows(rows)
     timings = ["day","pop","jobs","total","frames","peak","over","peakFrame","peakPoll","peakReplay",
-               "pollMax","replayMax","traffic","lodging","streetWait"]
+               "pollMax","replayMax","traffic","lodging","streetWait","queue","review",
+               "peakGC","slowGC","streetReady","responses"]
     with args.log.with_suffix(".timings.csv").open("w", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=timings, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(dict(day=day, **values) for day,values in daily.items())
 print(f"{end} days, {len(rows)} audits, {sum(int(d['missed']) for d in daily.values()) / max(1,sum(int(d['tickets']) for d in daily.values())):.2%} missed legs")
-for field in ("pop", "jobs", "total", "peak", "moves", "accountsWait", "lodging", "pollMax", "replayMax", "traffic"):
+if "slowGC" in daily[1]:
+    print("Slow intervals with a GC collection", sum(int(d["slowGC"]) for d in daily.values()))
+    print("Streamed weekly reviews", sum("review" in d for d in daily.values()))
+for field in ("pop", "jobs", "total", "peak", "queue", "moves", "accountsWait", "lodging", "pollMax", "replayMax", "traffic"):
     values = [(float(d[field]), day) for day, d in daily.items() if field in d]
     if not values:
         continue
     ranked = sorted(values)
     print(f"{field}: min {ranked[0]}, median {ranked[len(ranked)//2][0]}, p95 {ranked[math.ceil(len(ranked)*.95)-1][0]}, max {ranked[-1]}, last {values[-1][0]}")
 if rows:
+    # All changes on review dates, including ordinary hiring and separations.
+    # The competition counters in the audit CSV isolate the actual exits.
+    reviews = [(int(daily[d]["jobs"])-int(daily[d-1]["jobs"]), d) for d in range(56, end+1, 56)]
+    if reviews:
+        delta, day = min(reviews)
+        print(f"{len(reviews)} eight-week dates, net employment change {sum(v for v, _ in reviews):+}, lowest {delta:+} on day {day}")
     print("Max overdue at audit", max(int(r["overdue"]) for r in rows), "peak allocated MiB", max(r["memoryMiB"] for r in rows))
     print(rows[-1])
 if summary:

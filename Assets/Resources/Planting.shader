@@ -130,13 +130,16 @@ SubShader {
  Pass {
   Tags {"LightMode"="ShadowCaster"}
   CGPROGRAM
+  #pragma target 3.5
   #pragma vertex vert
   #pragma fragment frag
   #pragma multi_compile_shadowcaster
+  #include "LiveRelief.cginc"
   struct vary {V2F_SHADOW_CASTER; float3 uv:TEXCOORD1; float2 xz:TEXCOORD2;};
   vary vert(app v){
       vary o; v.vertex=wind(v); o.uv=v.uv;
       o.xz=mul(unity_ObjectToWorld,v.vertex).xz;
+      liveCaster(v.vertex);
       TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
       return o;
   }

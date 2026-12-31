@@ -49,6 +49,63 @@ namespace Haven
                 Debug.Log($"Pavement {name} at {street}, {people} people, {traffic.Promenades} strolling, {visible} in frame, {traffic.ExtraPeople} activities, {view.StreetCaptures-capture} reflection updates");
                 capture=view.StreetCaptures;
             }
+            if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-streetCinemaQA")>=0){
+                cinematic=true;quick=false;
+                yield return StreetShot("CinemaLunch",12.35f,1,84,8,27);
+                // Use a real, occupied pavement, then move to the eye level
+                // of a nearby stationary visitor for the second sample.
+                IEnumerator Sample(string label){
+                    const int frames=240;
+                    var times=new float[frames];
+                    for(int j=0;j<36;j++)yield return null;
+                    int enabled=0,peakPortraits=0;
+                    var start=Time.realtimeSinceStartupAsDouble;
+                    for(int j=0;j<frames;j++){
+                        yield return null;
+                        times[j]=Time.unscaledDeltaTime*1000;
+                        var library=view.streetLibrary;
+                        peakPortraits=Mathf.Max(peakPortraits,library.PortraitCount);
+                        if(library.PortraitCount>library.PortraitLimit)
+                            Debug.LogError("Pavement failed portrait budget");
+                        if(Shader.GetGlobalFloat("_Cinema")>.5f)enabled++;
+                    }
+                    double fps=frames/(Time.realtimeSinceStartupAsDouble-start);
+                    System.Array.Sort(times);
+                    Debug.Log($"Pavement cinema {label} {fps:F1} FPS, p95 {times[227]:F1} ms, portraits {peakPortraits}, active {enabled}/{frames}");
+                    if(enabled<228||label=="Portrait"&&peakPortraits==0)Debug.LogError("Pavement failed cinema "+label);
+                }
+                yield return Sample("Lunch");
+                float nearest=float.MaxValue;
+                // RoofClearance derives the clearance margin from the active
+                // lens distance. Evaluate candidates with the close lens.
+                distance=goalDistance=2.7f;
+                Vector3 close=default,look=default;
+                for(int k=0;k<traffic.Street.Count;k++){
+                    var person= traffic.Street.Items[k];
+                    if(!person.Person||person.GardenSeat||person.Id<=0||person.Style==6||person.Bicycle||
+                       person.Position.y<-.1f||person.Position.y>.65f)continue;
+                    float sq=(person.Position-focus).sqrMagnitude+(person.GardenStop?0:80);
+                    Vector3 face=person.Position+Vector3.up*1.48f;
+                    for(int viewIndex=-2;viewIndex<=2;viewIndex++){
+                        var front=Quaternion.Euler(0,viewIndex*35,0)*person.Forward;
+                        var cameraAt=face+front*distance+Vector3.up*.39f;
+                        float rise=Mathf.Max(0,RoofClearance(cameraAt)-cameraAt.y);
+                        float score=sq+rise*rise*120+4*viewIndex*viewIndex;
+                        if(score>=nearest||rise>2.5f)continue;
+                        nearest=score;close=face;look=-front;
+                    }
+                }
+                if(nearest<float.MaxValue){
+                    focus=goal=close;tilt=goalTilt=8;
+                    angle=goalAngle=Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg;
+                    PlaceCamera();yield return Sample("Portrait");
+                    yield return photo("PavementPortrait");
+                }else Debug.LogError("Pavement failed portrait subject");
+                yield return StreetShot("CinemaRain",17.5f,3,81,6,25);
+                yield return Sample("Rain");
+                Debug.Log("Pavement cinema finished");
+                yield break;
+            }
             yield return StreetShot("Morning",7.92f,1,84,9,26);
             traffic.SkipPromenades=true;
             yield return StreetShot("Before",12.35f,1,84,8,27);

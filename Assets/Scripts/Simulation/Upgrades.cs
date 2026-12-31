@@ -256,8 +256,8 @@ namespace Haven
         // floors again. Meanwhile the building stands empty and declines.
         void Relet(int lot,ref Tile t,ref Operations firm){
             bool taken=(!firm.Barred(t.level,Day)||Viability.Protected(t))&&
-                t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&Demand(lot,t)>=30&&
-                Economies[ZoneOf[lot]-1].Supports(firm.Kind,Catalog.JobCapacity(t));
+                t.connected&&t.power&&t.water&&ZoneOf[lot]!=0&&
+                Economies[ZoneOf[lot]-1].CanRelet(firm.Kind,Catalog.JobCapacity(t),Demand(lot,t));
             if(taken){
                 if(t.declineCause!=Viability.NoTenant)return;
                 t.declineCause=0;

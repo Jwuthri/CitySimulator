@@ -8,7 +8,7 @@ namespace Haven
 {
     internal enum StreetActivity : byte {
         None, Escort, Pupil, Ordering, Eating, Paying, TakingOrder, Clearing, Takeaway, Serving, ClinicQueue, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
-        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike, Watch, Greeting, Stroll, BreakWalk
+        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike, Watch, Greeting, Stroll, BreakWalk, FoodQueue, Handshake, Embrace
     }
 
     public sealed partial class Transit
@@ -20,6 +20,7 @@ namespace Haven
             internal ushort start,end;
             internal StreetActivity activity;
             internal byte seat;
+            internal ushort collect;
         }
         readonly List<Appointment> visits=new();
         readonly Dictionary<int,int> firstVisit=new(),firstListener=new();
@@ -40,14 +41,24 @@ namespace Haven
         // Seat bookings depend on the visit interval, independent of who is
         // visible. An early departure never moves the other diner across the table.
         readonly List<(int lot,int start,int index)> tables=new();
+        internal static float PickupRank(float remaining,int duration){
+            float ahead=Max(0,Ceil(remaining)-1);
+            return Min(duration-1,ahead+1-SmoothStep(0,1,Clamp01((Ceil(remaining)-remaining)/.017f)));
+        }
         void AssignTables(){
             tables.Sort((a,b)=>a.lot!=b.lot?a.lot.CompareTo(b.lot):a.start!=b.start?a.start.CompareTo(b.start):a.index.CompareTo(b.index));
-            int prior=-1,left=0,right=0;
+            int prior=-1,left=0,right=0,nextPickup=0;
             foreach(var request in tables){
-                if(request.lot!=prior){prior=request.lot;left=right=0;}
+                if(request.lot!=prior){prior=request.lot;left=right=nextPickup=0;}
                 var visit=visits[request.index];
                 if(left<=visit.start){left=visit.end;visit.seat=1;}
                 else if(right<=visit.start){right=visit.end;visit.seat=2;}
+                else{
+                    // Two seats are occupied. Reserve a minute at the takeaway
+                    // counter only if it fits entirely within the booked visit.
+                    int finish=Max(nextPickup+1,visit.start+1);
+                    if(finish<=visit.end){visit.collect=(ushort)finish;nextPickup=finish;}
+                }
                 visits[request.index]=visit;
             }
         }
@@ -55,8 +66,9 @@ namespace Haven
         int preparedVisits=-1;
         // Called with exclusive access to the finished roster. Parking,
         // garden routing and event admission still finalize on the main thread.
-        internal void PrepareVisits(){
+        internal void PrepareVisits(List<Citizen> calls){
             CollectVisits();
+            sim.Dispatched(calls,emergencyVisits);
             preparedVisits=sim.Revision+1;
         }
         void CollectVisits(){
@@ -213,7 +225,20 @@ namespace Haven
                 var one=PersonAt(c,slot,lot,role,first,direction);
                 var two=PersonAt(friend,member,lot,role,second,-direction);
                 one.Partner=friend.Id;two.Partner=c.Id;
-                Promenade(ref one,ref two,out float stroll);
+                float stroll=0;
+                var visit=c.LeisureTrip;var other=friend.LeisureTrip;
+                float after=(hour*60-Max(visit.Start,other.Start))*60;
+                // Anchor the greeting to the later arrival, never to visibility.
+                // Keep the underlying foot positions apart for path reservations.
+                if(visit.Valid&&other.Valid&&visit.Lot==lot&&other.Lot==lot&&after>=0&&after<3.2f&&
+                   !Blocked(first,false,true,false)&&!Blocked(second,false,true,false)){
+                    one.Activity=two.Activity=role==StreetActivity.Couple?StreetActivity.Embrace:StreetActivity.Handshake;
+                    float u=SmoothStep(0,1,Clamp01(Min(after,3.2f-after)/.68f));
+                    one.PickupProgress=two.PickupProgress=u;
+                    one.Position+=direction*(.161f*u);
+                    two.Position-=direction*(.161f*u);
+                    if(Blocked(one.Position,false,true,false)||Blocked(two.Position,false,true,false))continue;
+                }else Promenade(ref one,ref two,out stroll);
                 if(!PlacePerson(one,stroll))return false;
                 int index=Street.Count-1;
                 if(!PlacePerson(two,stroll)){Street.Items[index].Partner=0;Street.Items[index].Activity=StreetActivity.Park;}
@@ -374,6 +399,26 @@ namespace Haven
                         continue;
                     }
                     if(role==StreetActivity.School&&c.Companion<0&&(minute<v.start+3||c.RidingToSchool&&minute>=v.end-3))continue;
+                    if(role==StreetActivity.Shopping&&v.collect>0&&minute<v.collect&&
+                       (shell?.hasCafe==true||CityPlaces.DiningLot(lot,t))&&
+                       Rain<.51f&&Shutter(t,sim.Report(lot),hour)<.15f){
+                        // At each service boundary everyone takes one step.
+                        // No index depends on culling or the camera position.
+                        float untilPickup=v.collect-minute;
+                        if(untilPickup>4)continue;
+                        float rank=PickupRank(untilPickup,v.collect-v.start);
+                        var head=entry-along*1.35f+outward*(.56f-pavementInset);
+                        var place=head-along*rank*.99f;
+                        if(geometry.Dry(place)&&geometry.Check(entry,head)&&geometry.Check(head,place)){
+                            var patron=PersonAt(c,slot,lot,untilPickup<.33f?StreetActivity.Takeaway:StreetActivity.FoodQueue,
+                                place,Vector3.Lerp(-outward,along,Clamp01(rank)).normalized);
+                            if(rank>0&&Repeat(untilPickup,1)>.983f){
+                                patron.GardenStop=false;patron.Speed=1;
+                            }
+                            if(PlacePerson(patron,(4-rank)*6.4f))shown++;
+                        }
+                        continue;
+                    }
                     if(role==StreetActivity.Shopping&&v.seat!=0&&Rain<.34f&&
                        (shell?.hasCafe==true||CityPlaces.DiningLot(lot,t))&&Shutter(t,sim.Report(lot),hour)<.15f){
                         bool terrace=shell?.hasCafe==true;
@@ -409,7 +454,7 @@ namespace Haven
                     }
                     // A short collection at the shop door at the end of a real visit.
                     // Leave the central entrance and the dining stations free.
-                    if(role==StreetActivity.Shopping&&v.seat==0&&v.end-minute<3&&Rain<.35f&&
+                    if(role==StreetActivity.Shopping&&v.seat==0&&(v.collect==0||!(shell?.hasCafe==true||CityPlaces.DiningLot(lot,t)))&&v.end-minute<3&&Rain<.35f&&
                        servers==0&&shown<7&&station==0&&ExtraPeople+2<=extraLimit&&
                        (eye-entry).sqrMagnitude<55*55&&shell?.hasCafe!=true&&!CityPlaces.DiningLot(lot,t)&&
                        Shutter(t,sim.Report(lot),hour)<.15f&&OnDuty(lot,out var clerk,out int clerkSlot)){

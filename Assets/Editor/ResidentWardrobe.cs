@@ -10,7 +10,8 @@ internal static class ResidentWardrobe
     static readonly float[] eyeLevel={.923f,.922f,.922f,.925f,.924f,.922f,.907f,.918f};
     static readonly float[] lens={.125f,.078f,.134f,.132f,.116f,.099f,.122f,.112f};
     static readonly float[] radius={.098f,.116f,.115f,.102f,.1f,.128f,.087f,.106f};
-    internal static void Bind(Mesh mesh,int style,bool scan,Vector4 face,bool uniform){
+    internal static void Bind(Mesh mesh,int style,bool scan,Vector4 face,int model){
+        bool uniform=model>=77;
         var bounds=mesh.bounds;
         var p=new List<Vector3>();var n=new List<Vector3>();var uv=new List<Vector2>();
         var t=new List<Vector4>();var bones=new List<Vector4>();var indices=new List<int>();
@@ -72,6 +73,36 @@ internal static class ResidentWardrobe
                 capWidth=Max(capWidth,Abs(v.x));
             Oval(new Vector3(0,crown+.023f,middle),capWidth+.012f,.105f,shell-.003f,21,16,6);
             Oval(new Vector3(0,crown,middle),capWidth+.016f,.028f,shell+.003f,22,16,5);
+        }
+        // A continuous folded cowl follows the chest and neck instead of
+        // swinging with the head. Derive its centre from the actual neck.
+        if(!uniform && model is not (11 or 12 or 13 or 14 or 39 or 41 or 42 or 49 or 51 or 52 or 54 or 55 or 56 or 57 or 58 or 60 or 67 or 69 or 70 or 71 or 72 or 74 or 76)){
+            float front=-1,backNeck=1;
+            foreach(var q in p){
+                if(Abs(q.y-h*.82f)>h*.022f||Abs(q.x)>.064f)continue;
+                front=Max(front,q.z);backNeck=Min(backNeck,q.z);
+            }
+            if(front>backNeck){
+                float centre=(front+backNeck)*.5f;
+                float depthFit=Clamp((front-backNeck)*.5f+.028f,.086f,.142f);
+                const int steps=28,folds=12;
+                int start=p.Count;
+                for(int i=0;i<steps;i++){
+                    float a=i*2*PI/steps,sa=Sin(a),ca=Cos(a);
+                    for(int j=0;j<folds;j++){
+                        float b=j*2*PI/folds,cb=Cos(b),sb=Sin(b);
+                        float ridge=.004f*Sin(5*b+sa*2)+.003f*Sin(3*a+sb);
+                        float drop=.032f*Max(0,ca)+.012f*sa;
+                        float extent=.028f*cb+ridge-.013f*sb;
+                        var pt=new Vector3(sa*(.115f+extent),h*.832f+.055f*sb-drop,
+                            centre+ca*(depthFit+extent+.029f*Max(0,ca)));
+                        Vertex(pt,new Vector3(sa*cb,sb*.65f,ca*cb).normalized,61);
+                        bones[^1]=new Vector4(2,3,InverseLerp(h*.77f,h*.87f,pt.y)*.7f,61);
+                        int k=start+i*folds,l=start+(i+1)%steps*folds,next=(j+1)%folds;
+                        Tri(k+j,l+j,k+next);Tri(k+next,l+j,l+next);
+                    }
+                }
+            }
         }
         if(!scan){
         // Woven cap, curved visor and contrasting piping.

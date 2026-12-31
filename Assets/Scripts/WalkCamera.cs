@@ -201,7 +201,21 @@ namespace Haven
             MoveFeet(Quaternion.Euler(0,walkYaw,0)*input.normalized*(speed*Min(dt,.1f)));
             SetWalkEye();
         }
+        int VisitNearby(){
+            var look=Quaternion.Euler(0,walkYaw,0)*Vector3.forward;
+            for(int i=1;i<=8;i++){
+                int id=MappedStreets.TileAt(foot+look*(i*2.4f));
+                if((uint)id>=Count)continue;
+                id=Footprint.Owner(tiles,id);
+                if(ValidBuilding(id))return id;
+            }
+            return -1;
+        }
         void WalkHud(){
+            int address=VisitNearby();
+            if(address>=0&&Button(R((W-320)/2,H-147,320,37),"Enter   ·   "+LotTitle(address))){
+                EndWalk();InspectLot(address);OpenPlan();StartEyeTour();return;
+            }
             float x=(W-832)/2,y=H-99;
             Card(R(x,y,832,77),16);
             Txt(R(x+19,y+8,295,30),$"Walk   /   {walkMetres:N0} m",17,White,true);

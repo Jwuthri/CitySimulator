@@ -36,11 +36,14 @@ namespace Haven
             // Negative kit slices carry facade UVs in generated city blocks.
             for(int i=start;i<Count;i++){
                 var c=colors[i];
-                if(c.a==2||c.a==3){
+                if(c.a>=1&&c.a<=3){
                     kitUv??=new List<Vector3>();
                     while(kitUv.Count<i)kitUv.Add(default);
-                    kitUv.Add(new Vector3(c.r/255f,c.g/255f,-1-c.b));
+                    kitUv.Add(new Vector3(c.r/255f,c.g/255f,(c.a==1?-257:-1)-c.b));
                     colors[i]=c.a==3?C(0xacaeaf):C(0xffffff);
+                }else if(urbanSurfaces&&c.a>=8&&c.a<=11){
+                    // Preserve generated window UVs for the occupancy shader.
+                    continue;
                 }else if(c.a>0&&c.a<100){
                     c.a=0;colors[i]=c;
                 }

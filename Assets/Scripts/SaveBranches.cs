@@ -15,8 +15,8 @@ namespace Haven
         string BranchStem=>liveControl?"Agent":"Fusion";
         string BranchFile(string name,bool automatic=false)=>Path.Combine(SaveFolder,
             BranchStem+(string.IsNullOrEmpty(name)?"":"--"+name)+(automatic?"-auto":"")+".tide");
-        string NewUnionBranch(){
-            const string stem="SF Google Earth";
+        string NewUnionBranch()=>UnusedBranch("SF Google Earth");
+        string UnusedBranch(string stem){
             string key=stem;
             for(int n=2;HasSlot(BranchFile(key))||HasSlot(BranchFile(key,true));n++)key=stem+" "+n;
             return key;

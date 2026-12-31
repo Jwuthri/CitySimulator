@@ -275,6 +275,23 @@ namespace Haven
                 g.Box(-1.45f,2.38f,-.56f,.13f,.035f,.41f,ivory);
                 for(int j=-1;j<=1;j++)g.Box(-1.45f,2.7f,-.56f+j*.083f,.13f,.1f,.027f,ivory);
             }else for(int j=-1;j<=1;j++)g.Box(-1.45f,2.54f,-.56f+j*.13f,.13f,.39f-Abs(j)*.1f,.069f,ivory);
+            // The existing market rotates sites weekly. Bring the stalls
+            // to wider parcel shops on the last two days of each week.
+            if(!office&&type==3&&sim.State.Day%7>=5&&hour>=8&&hour<18&&Rain<.45f&&
+               Lot.StreetRenovation(sim.Tiles[lot])&&sim.Tiles[lot].people>0&&
+               sim.Tiles[lot].parcel.Width>8){
+                for(int s=-1;s<=1;s+=2)g.Box(-2+s*.66f,1.21f,-.68f,.052f,2.37f,.052f,enamel);
+                for(int j=-3;j<=3;j++)
+                    g.Box(-2+j*.22f,2.38f,-.57f,.221f,.122f,.98f,(j&1)==0?ivory:enamel);
+                g.Box(-2,.53f,-.54f,1.46f,.86f,.59f,C(0x885738));
+                for(int j=-1;j<=1;j++){
+                    g.Box(-2+j*.47f,1,-.54f,.45f,.125f,.55f,C(0xc1945c));
+                    for(int k=-1;k<=1;k++)
+                        g.Cylinder(new Vector3(-2+j*.47f+k*.124f,1.05f,-.56f),.068f,.14f,
+                            C(j==0?0xda5839:j==1?0x7d9a49:0xffb440),6,.047f);
+                }
+                return;
+            }
             if(type<3)return;
             // Recessed display shelves on the wall outside the sliding door sweep.
             for(int row=0;row<2;row++){
@@ -473,8 +490,19 @@ namespace Haven
                 bool lit=shop&&blind<.99f;
                 if(lit&&lampsOn)ShopLight(door,Quaternion.Euler(0,detail.yaw,0)*Vector3.back,
                     (1-blind)*(.62f+.38f*open),shape.hasCafe);
+                bool fitted=Lot.StreetRenovation(t)&&(eye-door).sqrMagnitude<46*46;
                 for(int sign=-1;sign<=1;sign+=2){
                     float leaf=sign*(.4f+.59f*open);
+                    if(fitted){
+                        float slide=sign*(.412f+.767f*open);
+                        var casing=C(shop?0x233439:lot%2==0?0x405349:0x62493c);
+                        detail.Box(slide,1.115f,-.175f,.817f,1.994f,.062f,casing);
+                        detail.Box(slide,1.405f,-.216f,.674f,1.2f,.031f,C(lit?0x946f49:0x364958,(byte)(lit?104:0)));
+                        detail.Box(slide,.461f,-.216f,.674f,.477f,.033f,C(shop?0x344653:0x493a30));
+                        if(!shop)detail.Box(slide,1.407f,-.244f,.031f,1.205f,.032f,casing);
+                        detail.Box(slide-sign*.316f,1.08f,-.27f,.036f,.458f,.055f,C(shop?0xb4c0c0:0xd8b879));
+                        continue;
+                    }
                     detail.Box(leaf,1.19f,-.123f,.792f,2.32f,.047f,C(0x294252));
                     detail.Box(leaf,1.36f,-.16f,.69f,1.74f,.04f,C(lit?0x946f49:0x354857,(byte)(lit?104:0)));
                     detail.Box(leaf-sign*.28f,1.08f,-.202f,.045f,.49f,.057f,C(0xd8b879));

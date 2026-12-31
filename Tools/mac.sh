@@ -6,14 +6,31 @@ version="$(awk '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.tx
 editor="${UNITY_EDITOR:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/MacOS/Unity}"
 app="Build/Fusion-Master/Tidehaven.app"
 player="$app/Contents/MacOS/Tidehaven"
+# The isolated benchmark owns the installed app, including foreground QA
+# launches. Wait only while its runner is alive. A stopped run cannot leave
+# a permanent gate. The runner invokes this script directly for each step.
+wait_for_benchmark() {
+    local gate="$PWD/Build/.tidehaven-exclusive.lock" owner said=
+    while [[ -f "$gate" ]]; do
+        read -r owner <"$gate" || break
+        [[ "$owner" =~ ^[0-9]+$ && "$owner" != "$PPID" ]] || break
+        kill -0 "$owner" 2>/dev/null || break
+        if [[ -z "$said" ]]; then
+            echo "Waiting for the isolated Tidehaven benchmark..." >&2
+            said=1
+        fi
+        sleep 3
+    done
+}
+wait_for_benchmark
 # These commands share the Unity project, updater staging area and build logs.
 # shlock also detects a stale PID after a terminated build.
 case "${1:-build}" in
-    build|test|scale|bench|motion|shaders)
+    build|test|economy|scale|bench|motion|shaders)
         lock="$PWD/Build/.tidehaven-editor.lock"
         if ! /usr/bin/shlock -p "$$" -f "$lock"; then
             echo "Waiting for the active Tidehaven build or editor test..." >&2
-            until /usr/bin/shlock -p "$$" -f "$lock"; do sleep 2; done
+            until /usr/bin/shlock -p "$$" -f "$lock"; do sleep 2; wait_for_benchmark; done
         fi
         trap 'rm -f "$lock"' EXIT ;;
 esac
@@ -34,6 +51,9 @@ build_player() {
     # Install the local data helper before the final ad-hoc signature.
     mkdir -p "$app/Contents/Helpers"
     install -m 755 Build/inputs/ParisUpdater/bin/ParisData "$app/Contents/Helpers/ParisData"
+    # Finder can add metadata to generated bundles under synced Documents.
+    # Remove only the attribute rejected by codesign, only in this player.
+    /usr/bin/xattr -dr com.apple.FinderInfo "$app"
     codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$app"
     codesign --verify "$app"
     # Unity can update the contents without changing the bundle's modification time.
@@ -61,6 +81,9 @@ case "${1:-build}" in
     test)
         run_editor checks Ship.Verify
         grep 'Haven ECS\|checks passed' Build/checks.log ;;
+    economy)
+        run_editor economy Ship.VerifyEconomy
+        grep -F 'Economy reload identical' Build/economy.log ;;
     motion)
         run_editor motion StreetMotionChecks.Verify
         grep -F 'Motion checks passed' Build/motion.log ;;
@@ -334,6 +357,6 @@ case "${1:-build}" in
         fi
         open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|businesses|history|talk|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|economy|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|businesses|history|talk|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

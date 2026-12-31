@@ -95,6 +95,7 @@ namespace Haven
         }
 
         internal void AuditGrowth(){
+            Debug.Log($"Competition day={State.Day} exits={competitiveExits} displaced={competitiveLayoffs}");
             int homes=0,lowMood=0,pressure=0,unserved=0,closed=0,open=0,loss=0;
             long stressSum=0,moodSum=0;
             var groups=new[]{Kind.Shops,Kind.Industry,Kind.Offices};
@@ -416,25 +417,28 @@ namespace Haven
                     }
                     int begin=wallet.Day,visible=replayedFrames;
                     double since=Time.realtimeSinceStartupAsDouble,peak=0;
-                    int slow=0,intervalIndex=0,peakFrame=0;
+                    int slow=0,intervalIndex=0,peakFrame=0,peakGC=0,slowGC=0;
                     double peakPoll=0,peakReplay=0;
                     MidnightProbe.Begin();
                     localTime=23;rate=3;TickClock(1f/64,true);rate=0;
                     do{
                         MidnightProbe.lastPoll=MidnightProbe.lastReplay=0;
+                        int collections=GC.CollectionCount(0);
                         double a=Time.realtimeSinceStartupAsDouble;
                         yield return null;
                         double ms=(Time.realtimeSinceStartupAsDouble-a)*1000;
+                        int collected=GC.CollectionCount(0)-collections;
                         intervalIndex++;
                         if(ms>peak){
                             peak=ms;peakFrame=intervalIndex;
+                            peakGC=collected;
                             peakPoll=MidnightProbe.lastPoll;peakReplay=MidnightProbe.lastReplay;
                         }
                         samplesMs.Add(ms);
-                        if(ms>=100)slow++;
+                        if(ms>=100){slow++;if(collected>0)slowGC++;}
                     }while(midnightPending);
                     MidnightProbe.Mark("draw");
-                    string trace=MidnightProbe.End()+$" peakFrame={peakFrame} peakPoll={peakPoll:F1} peakReplay={peakReplay:F1}";
+                    string trace=MidnightProbe.End()+$" peakFrame={peakFrame} peakPoll={peakPoll:F1} peakReplay={peakReplay:F1} peakGC={peakGC} slowGC={slowGC}";
                     double duration=(Time.realtimeSinceStartupAsDouble-since)*1000;
                     elapsed+=duration;max=Math.Max(max,peak);over+=slow;
                     Debug.Log($"Night day={wallet.Day} peak={peak:F1} over={slow} frames={replayedFrames-visible} total={duration:F1} pop={sim.Stats.Population} jobs={sim.Stats.Employed} cash={wallet.Money} tickets={passengers.Count} missed={passengers.Unassigned}"+trace);

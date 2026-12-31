@@ -48,7 +48,7 @@ namespace Haven
                     gains[3]=Mathf.Max(0,traffic.Rain-traffic.Snow)*Mathf.InverseLerp(245,45,distance);
                     // In Live Paris the loaded city is a checkpoint, not the
                     // neighbourhood under the spectator camera.
-                    if(liveParis==null&&sim!=null){
+                    if(!LiveViewer&&sim!=null){
                         int x=Mathf.RoundToInt(eye.x/Grid.Size),z=Mathf.RoundToInt(eye.z/Grid.Size);
                         float birds=Mathf.Clamp01(Mathf.Min(clock-5,21-clock))*
                             (1-Mathf.Clamp01(traffic.Rain+traffic.Snow));
