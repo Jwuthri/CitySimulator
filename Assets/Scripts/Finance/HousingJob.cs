@@ -290,7 +290,7 @@ namespace Haven
             h.Price=q.Price=Flat.Worth(q.Price*width,quality);
             h.Rent=q.Rent=Flat.Worth(q.Rent*width,quality);
             if(h.Unit>0)h.Essentials+=(Flat.Energy(Flat.Key(address,h.Unit-1),h.Renewed,Day)-Flat.TypicalEnergy)*width;
-            h.Support=q.Support;
+            h.Support=q.Support;h.Frozen=q.Frozen&&!h.Owner;
             if(!retained)MoveIn(tile,adults,ref h);
             else if(h.Tenure==0&&h.AgreedRent==0){
                 // Tenants in old saves receive contracts ending in different months.
@@ -311,7 +311,7 @@ namespace Haven
                 if(!changed&&LeaseWard!=0&&address<0)changed=TryWardLease(ref h,q.Rent);
                 h.Credit=(byte)(h.Event==HousingEvent.Foreclosed||h.Event==HousingEvent.Evicted?20:
                     h.Missed>0?math.max(20,h.Credit-12):math.min(99,h.Credit+1));
-                if(h.Tenure==0&&h.AgreedRent==0){Renew(ref h,owner?q.Rent:rent,q.Frozen&&!owner?math.min(rent,q.Rent):q.Rent);changed=true;}
+                if(h.Tenure==0&&h.AgreedRent==0){Renew(ref h,owner?q.Rent:rent,q.Rent);changed=true;}
                 if(h.Owner&&h.Missed==3&&h.Debt>0&&!Loan.Restructured(h.Loan))changed|=Restructure(ref h);
                 if(changed)aid=HousingCosts(ref h);
             }
@@ -333,6 +333,7 @@ namespace Haven
             }
             if(rent>old&&RentCap>0)rent=math.min(rent,old+(int)((long)old*RentCap/100));
             if(rent>old&&!h.Support&&h.Arrears==0&&rent*100L>h.NetIncome*45L)rent=(rent+old)/2;
+            if(rent>old&&h.Frozen)rent=old;
             h.AgreedRent=h.Rent=rent;h.MonthsLeft=12;
             if(h.Event==HousingEvent.None)h.Event=HousingEvent.Renewed;
         }

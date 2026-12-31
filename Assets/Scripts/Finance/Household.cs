@@ -29,6 +29,7 @@ namespace Haven
         internal int Down,Paid,Reduced,Cleared,Sold,Payout,Grant,Lender;
         internal bool FirstHome;
         internal HousingEvent Event;
+        internal bool Frozen;  // Rents may not rise in this neighborhood.
         internal bool Support; // The city pays more of the rent in this neighborhood.
         internal bool Secure;  // The city bought this home so that its tenants can stay.
         public int Cash=>Savings+Escrow;
