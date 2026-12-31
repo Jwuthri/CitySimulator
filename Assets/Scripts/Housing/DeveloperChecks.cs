@@ -19,7 +19,8 @@ namespace Haven
             try{
                 Bay.World=0;Bay.Delta=false;
                 using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,3,true);}
-                using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure);
+                using(var town=new CitySim(Town(),64,new CityState{Money=50000000}))Answers(town,"open land for homes",p=>p.was==Kind.Empty&&p.units>0);
+                using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure,"a site with a building",p=>p.was!=Kind.Empty&&p.top>1);
                 Bay.Delta=true;
                 Dense();
             }finally{HousingBook.Proof=false;Bay.World=world;Bay.Delta=delta;}
@@ -164,16 +165,13 @@ namespace Haven
         }
 
         // The same proposal gets every possible answer, each in its own copy of the city.
-        static void Answers(CitySim sim){
-            bool used=false,open=false;
-            for(int d=0;d<400&&!(used&&open);d++){
+        static void Answers(CitySim sim,string site,Predicate<HousingProject> wanted){
+            for(int d=0;d<400;d++){
                 sim.Step();Rules(sim);
-                foreach(var p in sim.Book.projects.ToArray())if(Waiting(p)&&p.filed==sim.State.Day){
-                    if(p.was!=Kind.Empty&&!used){used=true;Every(sim,p);}
-                    else if(p.was==Kind.Empty&&p.top>1&&p.units>0&&!open){open=true;Every(sim,p);}
-                }
+                int i=sim.Book.projects.FindIndex(p=>Waiting(p)&&p.filed==sim.State.Day&&wanted(p));
+                if(i>=0){Every(sim,sim.Book.projects[i]);return;}
             }
-            Check(used,"Nobody wanted to replace a building");Check(open,"Nobody wanted open land");
+            Check(false,"Nobody wanted "+site);
         }
         static void Every(CitySim sim,HousingProject p){
             Debug.Log("Developers answer: "+Line(sim,p));
