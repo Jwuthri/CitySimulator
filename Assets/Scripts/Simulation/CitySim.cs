@@ -183,7 +183,7 @@ namespace Haven
                         if (t.age == 0) t.age = (int)(math.hash(new uint2((uint)i, 47u)) % 180);
                     }
                 }
-                Refresh();
+                OpenPast();Refresh();
                 ReviewZones();
                 if (state == null) State.MonthStartPopulation = Stats.Population;
             }
@@ -268,7 +268,7 @@ namespace Haven
             if(dayQueued)throw new InvalidOperationException("Complete the active day before restyling");
             var parcel=map[id];
             parcel.style=style;map[id]=parcel;
-            Tiles[id].style=style;
+            Tiles[id].style=style;Past.Note(Tiles,id,State.Day);
         }
         public void Step(){if(State.Insolvent)return;EndEventDay();Evaluate(true);}
 
@@ -577,7 +577,8 @@ namespace Haven
             CheckLodging(advance);
             MidnightProbe.Mark("lodging");
             if(!advance&&State.civic.fireDay>0)CountLosses(ref State.civic);
-            PublishCleaning(day,advance);
+            PublishCleaning(day,advance);MidnightProbe.Mark("close");
+            RecordMap(advance);MidnightProbe.Mark("history");
             Revision++;
         }
 

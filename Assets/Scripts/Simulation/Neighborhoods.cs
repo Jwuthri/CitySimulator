@@ -49,6 +49,38 @@ namespace Haven
             foreach(var p in State.Neighborhoods??Array.Empty<NeighborhoodPoint>())if(p.zone==zone)list.Add(p);
             return list;
         }
+        internal struct Milestone{internal int day;internal string title,detail;}
+        // What a neighborhood's own records say happened. began is the first
+        // record of the city. Homes already there by then have no known start.
+        internal static List<Milestone> Milestones(List<NeighborhoodPoint> h,int began){
+            var list=new List<Milestone>();
+            void Add(int day,string title,string detail)=>list.Add(new Milestone{day=day,title=title,detail=detail});
+            const int year=360,few=20;
+            int homes=h.FindIndex(p=>p.homes>0),peak=0,rise=-1,fall=-1,gain=0,loss=0;
+            if(homes>=0&&h[homes].day>began)Add(h[homes].day,"First homes",h[homes].homes.ToString("N0")+(h[homes].homes==1?" home":" homes"));
+            for(int i=0,then=0;i<h.Count;i++){
+                if(h[i].people>h[peak].people)peak=i;
+                while(then+1<i&&h[then+1].day<=h[i].day-year)then++;
+                // A neighborhood with no earlier record started from nobody.
+                bool full=h[then].day<=h[i].day-year;
+                if(!full&&h[0].day==began)continue;
+                int change=h[i].people-(full?h[then].people:0);
+                if(change>gain){gain=change;rise=i;}
+                if(change<loss){loss=change;fall=i;}
+            }
+            if(rise>=0&&gain>=few)Add(h[rise].day,"Fastest growth","+"+gain.ToString("N0")+" people in a year");
+            // A peak needs a way down. The latest record alone is not one.
+            if(h.Count>0&&h[peak].people-h[^1].people>=Math.Max(few,h[peak].people/20))Add(h[peak].day,"Most people",h[peak].people.ToString("N0")+" people");
+            if(fall>=0&&-loss>=few&&-loss*20>=h[peak].people)Add(h[fall].day,"Sharpest decline","−"+(-loss).ToString("N0")+" people in a year");
+            list.Sort((a,b)=>a.day!=b.day?a.day.CompareTo(b.day):string.CompareOrdinal(a.title,b.title));
+            return list;
+        }
+        // The close in force on a day, or false before the first one.
+        internal static bool At(List<NeighborhoodPoint> h,int day,out NeighborhoodPoint point){
+            point=default;bool any=false;
+            foreach(var p in h){if(p.day>day)break;point=p;any=true;}
+            return any;
+        }
         static int First(NeighborhoodPoint[] log,int day){
             int low=0,high=log.Length;
             while(low<high){int mid=(low+high)/2;if(log[mid].day<day)low=mid+1;else high=mid;}

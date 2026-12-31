@@ -100,7 +100,7 @@ namespace Haven
         void PlaceTrend(float x,float y){
             var h=placeHistory;
             Txt(R(x,y,150,19),"Rent",12,Gold,true);Txt(R(x+38,y,150,19),"Income",12,Mint,true);
-            Txt(R(x+150,y,156,19),"since day "+(h[0].day+1),12,Muted,false,2);
+            if(HudLink(R(x+196,y-3,110,23),"See history  ›",Mint)){OpenHistory(marketOwner);return;}
             var box=R(x,y+21,306,70);Fill(box,Soft,7);
             float Part(int i,bool rent)=>rent?h[i].rent*100f/Max(1,h[0].rent):h[i].income*100f/Max(1,h[0].income);
             float low=98,high=102;

@@ -27,7 +27,7 @@ namespace Haven
         readonly int[] cached=new int[Count];
         readonly List<Mesh> statics=new List<Mesh>();
         readonly Geo scratch=new Geo();
-        readonly Tile[] map;
+        Tile[] map;
         public readonly float[] heights=new float[Count];
         Texture2D coast;
         public readonly Texture2D overlay=new Texture2D(N,N,TextureFormat.RGBA32,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
@@ -245,17 +245,20 @@ namespace Haven
             lastMirror=-1;
         }
 
-        public void Changed(bool all=false,CitySim daily=null)
+        public void Changed(bool all=false,CitySim daily=null,IReadOnlyList<int> lots=null)
         {
             FootprintRevision++;
             if(all)for(int i=0;i<Chunks;i++)InvalidateBlock(i);
             bool roads=all,energy=all,gardens=all,roomLights=false;
             // Edits scan all parcels to detect demolition. A daily update can
             // only change an existing structure, including construction sites.
-            int n=daily==null?Count:daily.BuildingCount;
-            if(daily==null)spans.Clear();
+            // Rewinding names the lots itself.
+            int n=lots!=null?lots.Count:daily==null?Count:daily.BuildingCount;
+            bool edit=daily==null&&lots==null;
+            if(edit)spans.Clear();
             for(int active=0;active<n;active++){
-                int i=daily==null?active:daily.BuildingId(active);
+                int i=lots!=null?lots[active]:daily==null?active:daily.BuildingId(active);
+                if(lots!=null)spans.Remove(i);
                 ref var t=ref map[i];
                 if(daily==null&&t.raised.Active&&t.spanRoot==i+1)spans.Add(i);
                 FinishAge(i,t);
@@ -318,14 +321,14 @@ namespace Haven
                 if(code==cached[i]&&sig==signatures[i])continue;
                 pending=true;signatures[i]=sig;
                 int x=i%N,z=i/N;
-                InvalidateBlock(x/Block+z/Block*Across,daily==null);
+                InvalidateBlock(x/Block+z/Block*Across,edit);
                 if(t.kind==Kind.Road||cached[i]/16==(int)Kind.Road){
                     roads=true;
                     for(int j=Max(0,z-2);j<=Min(N-1,z+2);j+=1)
                         for(int k=Max(0,x-2);k<=Min(N-1,x+2);k++){
                             int root=Footprint.Owner(map,Index(k,j));
-                            InvalidateBlock(k/Block+j/Block*Across);
-                            InvalidateBlock(BlockId(root));
+                            InvalidateBlock(k/Block+j/Block*Across,lots==null);
+                            InvalidateBlock(BlockId(root),lots==null);
                         }
                 }
                 if(t.kind==Kind.Power||cached[i]/16==(int)Kind.Power)energy=true;
@@ -334,7 +337,7 @@ namespace Haven
             }
             if(gardens&&region==null){
                 fair.Update(map);
-                for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)InvalidateBlock((i%N)/Block+(i/N)/Block*Across,daily==null);
+                for(int i=0;i<Count;i++)if(map[i].kind==Kind.Park)InvalidateBlock((i%N)/Block+(i/N)/Block*Across,edit);
             }
             if(roads){
                 for(int i=0;i<Count;i++){
@@ -367,7 +370,7 @@ namespace Haven
                     int x=i%N,z=i/N;
                     if(map[i].mapped)continue;
                     if(map[i].kind==Kind.Road && map[i].land==Land.Sea)
-                        InvalidateBlock(x/Block+z/Block*Across,daily==null);
+                        InvalidateBlock(x/Block+z/Block*Across,edit);
                     if(map[i].kind==Kind.Power&&!map[i].parcel.Active&&map[i].lotParent==0&&map[i].build==0&&(map[i].design==0||map[i].design==2)){
                         int yaw=LotFacing(i,map[i]);
                         var rot=Quaternion.Euler(0,yaw,0);

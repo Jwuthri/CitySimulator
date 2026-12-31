@@ -45,6 +45,7 @@ namespace Haven
         bool WantsQuit(){
             if(allowQuit||diagnostic||liveControl||sim==null)return true;
             if(liveParis!=null)ExitLiveParis();
+            LeaveHistory();
             FinishSave();
             if(!Unsaved)return true;
             hideUI=false;

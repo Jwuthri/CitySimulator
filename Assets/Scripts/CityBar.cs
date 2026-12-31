@@ -18,6 +18,7 @@ namespace Haven
         float MetricsStart=>460;
         float MetricWidth=>(RightStart-MetricsStart-64)/3;
         Rect MetricKey(int index)=>R(MetricsStart+MetricWidth*index,BarTop+3,MetricWidth,BarHeight-6);
+        Rect HistoryKey=>R(MetricKey(1).xMax-23,BarTop+4,22,48);
         Rect RateKey(int index)=>R(62+32*index,BarTop+9,31,38);
         Rect FastKey=>R(193,BarTop+7,49,42);
         Rect ProjectKey=>R(RightStart-63,BarTop+3,60,50);
@@ -348,6 +349,8 @@ namespace Haven
             Metric(1,city==UnionCityName?"SF - Google Earth":city,timeText,Pearl);
             Metric(2,fundText,netText,s.Net>=0?Mint:Rose);
             if(Action(MetricKey(0),"City scores   [C]     ·     Star goals   [G]"))Open(Panel.Census);
+            Icon(70,HistoryKey.center.x,HistoryKey.center.y,16,HistoryKey.Contains(mouseUI)?Mint:Pearl);
+            if(Action(HistoryKey,"City history   ·   Rewind the map")){OpenHistory();return;}
             if(Action(MetricKey(1),MetricKey(1).Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
             if(Action(MetricKey(2),"Treasury, taxes and loans   [T]"))Open(Panel.Budget);
             if(!midnightPending){IndexProjects();UpdateBulletin();}

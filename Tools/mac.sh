@@ -226,6 +226,13 @@ case "${1:-build}" in
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -neighborhoodsQA "${@:2}"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Neighborhoods failed' "$log"; then exit 1; fi
         grep '^Neighborhoods finished' "$log" ;;
+    history)
+        mkdir -p "$PWD/Build/history"
+        log="$PWD/Build/history/player.log"
+        "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -historyQA -auditLayout
+        grep '^History ' "$log"
+        if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|History failed|^Layout ' "$log" | grep -v 'Layout page'; then exit 1; fi
+        grep -q '^History finished' "$log" ;;
     talk)
         log="$PWD/Build/Fusion-Master/talk.log"
         "$player" -screen-fullscreen 0 -screen-width 1600 -screen-height 960 -logFile "$log" -havenQA -talkQA -auditLayout "${@:2}"
@@ -326,6 +333,6 @@ case "${1:-build}" in
         fi
         open -n "$app" "$@" ;;
     *)
-        echo "Usage: $0 {test|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|neighborhoods|talk|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
+        echo "Usage: $0 {test|scale|motion|build|shaders|wings|street|plants|flow|junction|lots|works|survey|explore|connections|decisions|garden|planning|metropolis|housing|neighborhoods|history|talk|life|metro|smoke|maps|camera|crowd|skyline|stats|250k|500k|1000k|stress|events|calendar|days|dense|play}" >&2
         exit 2 ;;
 esac

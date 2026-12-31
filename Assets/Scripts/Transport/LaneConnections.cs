@@ -20,6 +20,7 @@ namespace Haven
     {
         static readonly ConditionalWeakTable<Tile[],LaneConnections> cities=new();
         internal static LaneConnections For(Tile[] map)=>cities.GetValue(map,_=>new LaneConnections());
+        internal static void Share(Tile[] map,Tile[] past)=>cities.Add(past,For(map));
         readonly List<LanePlan> plans=new(){null};
         internal static bool JunctionPath(in Tile t)=>t.connections!=0||t.roundabout||t.slip!=0;
         internal static int Ports(in Tile arm,int heading){
