@@ -26,10 +26,10 @@ namespace Haven
         // Percent of its cost that the building earns.
         internal Permit Ask(Tile t,int demand,in ZoneEconomy zone,in Network net,in Operations past,out int earns){
             if(t.kind==Kind.Homes){
-                // Homes sell at the local price. Below par demand part of them
-                // stays unsold, and the housing office takes its share.
+                // Homes sell at the local price. Those without residents stay
+                // unsold, and the housing office takes its share.
                 const long Price=1000000;
-                earns=(int)(Price*math.min(100,50+demand)*(100-Social)/100/Spend(Price*WorksShare/100,Price*LandShare/100,0,Aid,Rate));
+                earns=(int)(Price*zone.Let(demand)*(100-Social)/100/Spend(Price*WorksShare/100,Price*LandShare/100,0,Aid,Rate));
                 return earns<100?Permit.Costs:Credit<=0?Permit.Credit:Permit.Ready;
             }
             earns=0;

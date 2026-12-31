@@ -36,9 +36,8 @@ namespace Haven
                 plan.First=(int)Units(lot,t);
                 long units=plan.Homes=math.max(0,(int)Units(lot,next)-plan.First);
                 metres=units*HousingJob.HomeArea(lot,next);
-                // A quarter of the rent goes on running the building. Below par
-                // demand the new homes stand partly empty.
-                income=units*q.Rent*9*math.min(100,50+demand)/100;
+                // A quarter of the rent goes on running the building.
+                income=units*q.Rent*9*zone.Let(demand)/100;
             }else{
                 long posts=plan.Posts=math.max(0,Catalog.JobCapacity(next)-Catalog.JobCapacity(t));
                 int days=firm.LastMonth.Days+firm.Month.Days;

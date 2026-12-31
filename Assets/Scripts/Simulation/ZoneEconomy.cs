@@ -23,6 +23,7 @@ namespace Haven
         public int Wages;                      // Monthly pay per resident.
         public int3 Crews, Profit;             // Private posts and daily profit in shops, industry and offices.
         public int WorkValue;                  // Reachable jobs per resident, 0 to 10, as land value counts them.
+        public int Idle;                       // See NoWork.
         public int VacantHomes=>math.max(0,Homes-Residents);
 
         // What a post, person or purchase is worth this many minutes away, in
@@ -61,6 +62,15 @@ namespace Haven
         // opening in reach, and the firm's own, had the same chance.
         internal int Staffed(int posts,int vacant)=>
             (int)math.clamp((long)ReachSeekers*(vacant+posts)/math.max(1,ReachOpenings+posts)-vacant,0,posts);
+        // The chance, in 10,000, that a home here stays empty for want of work. It
+        // rises once every post in reach is taken. Nobody new comes when 5% of the
+        // workers have none, beyond the few that the outside market employs.
+        internal static int NoWork(in ZoneEconomy e,int residents)=>(int)math.clamp(
+            200000L*(e.ReachSeekers-e.ReachOpenings)/math.max(1,e.ReachJobs-e.ReachOpenings+e.ReachSeekers)
+            -200000L*Network.OutsideJobs/math.max(1,Network.Workers(residents)),0,10000);
+        // Percent of new homes that find residents. Below par demand, or where
+        // few people move in, the others stand empty.
+        internal int Let(int demand)=>50+math.min(demand,50-Idle/200);
         internal static int Sector(Kind kind)=>kind==Kind.Industry?1:kind==Kind.Offices?2:0;
     }
 
@@ -151,6 +161,7 @@ namespace Haven
                 e.ReachJobs=(int)(jobs>>8);e.ReachOpenings=(int)(open>>8);
                 e.ReachSeekers=(int)(seekers>>8);e.ReachOrders=(int)(buyers/25600);e.ReachShops=(int)(shops>>8);
                 e.WorkValue=ZoneEconomy.Work(e.ReachJobs,residents[Zones[z].Group]);
+                e.Idle=ZoneEconomy.NoWork(e,residents[Zones[z].Group]);
                 Economies[z]=e;
             }
         }

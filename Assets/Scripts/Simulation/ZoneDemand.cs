@@ -54,7 +54,9 @@ namespace Haven
             int change=math.max(0,20-rate)-math.max(0,rate-20)*5/2;
             return math.clamp((int)math.min(100f,pressure)+change,0,100);
         }
-        const float WorkforceShare=.6f,OutsideJobs=48;
+        const float WorkforceShare=.6f;
+        internal const int OutsideJobs=48;
+        internal static int Workers(int residents)=>(int)(residents*WorkforceShare);
         const float RetailRatio=.26f,OfficeRatio=.14f,IndustryRatio=.38f;
         const float OutsideRetail=20,OutsideOffices=16,OutsideIndustry=38;
         // Aggregate the model's demand before taxes, response curves or
