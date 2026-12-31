@@ -220,6 +220,8 @@ namespace Haven
             ref var t=ref sim.Tiles[lot];
             long address=-1L-lot;
             if(!sim.Replaceable(lot)||t.age<90||Shunned(lot))return false;
+            // The owners decide together. One building in six is not for sale at any price.
+            if(t.kind==Kind.Homes&&Geo.Hash((uint)lot^0x5e11u)%6==0)return false;
             foreach(var p in projects)if(p.address==address&&(!p.addition||p.units>0))return false;
             if(t.kind!=Kind.Homes){
                 // Working premises are not for sale. Closed and half-empty ones are.
@@ -240,11 +242,10 @@ namespace Haven
                 var h=i<0?default:Market.At(i);
                 if(i<0)empty++;else{width+=h.ExtraUnits;families++;moving+=(long)MovingMonths*h.Rent;}
                 if(h.Owner){
-                    if(Geo.Hash((uint)h.Lead^0x5e11u)%6==0)return false; // Will not leave at any price.
                     value=h.Price*125L/100;debt=h.Debt;
                 }else{
                     owner=Landlord(flat);
-                    if(owner==Authority||IsDeveloper(owner)||owner>0&&Geo.Hash((uint)owner^0x5e11u)%10==0)return false;
+                    if(owner==Authority||IsDeveloper(owner))return false;
                     // Joined flats keep their own titles and loans.
                     for(int k=0;k<width;k++){
                         titles.TryGetValue(flat+k,out var title);

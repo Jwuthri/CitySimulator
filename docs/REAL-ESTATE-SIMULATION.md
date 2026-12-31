@@ -104,7 +104,8 @@ names predate the other cities.
   first. It buys one with tenants only if the city has at least four empty homes
   for each household. A company holds one site at a time.
 - **Price**: every owner in a building has a price. A family that owns its flat
-  asks 25% above the market, and one in six refuses at any price. The company
+  asks 25% above the market. The owners of a building decide together, and one
+  building in six is not for sale at any price. The company
   works out what the site is worth after the works, the fees and its profit, and
   offers part of the difference. When two companies want a site, the higher offer
   wins. The sellers are paid that day. Owners who sell stay as tenants.

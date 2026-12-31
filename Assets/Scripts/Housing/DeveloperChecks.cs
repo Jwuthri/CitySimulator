@@ -21,20 +21,41 @@ namespace Haven
                 using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,3,true);}
                 using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure);
                 Bay.Delta=true;
-                var map=DenseScenario.Create(out var lines,out _);
-                // An old quarter of low houses, and some homes to let elsewhere.
-                for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Homes){
-                    map[i].people=map[i].people*9/10;
-                    if(i%4==0){map[i].level=1;map[i].design=0;map[i].age=400;map[i].people=Math.Min(map[i].people,8);}
-                }
-                using var city=new CitySim(map,Grid.N,new CityState{Money=500000000});
-                using var buses=new BusNetwork(city,null,false,lines);
-                using var metro=new MetroNetwork(city,null,true);
-                city.Refresh();
-                if(Grow("a dense city",city,200,5,false)==0)Check(false,"No tenants moved out for a new building. "+Sites(city)); // Its bus lines live outside the save.
+                Check(Dense("a full dense city",100,90)==0,"A full city lost homes with tenants");
+                Check(Dense("a dense city with empty homes",85,200)>0,"No tenants moved out for a new building");
             }finally{HousingBook.Proof=false;Bay.World=world;Bay.Delta=delta;}
             Debug.Log("Developer checks passed. Companies buy sites and propose different buildings in different places. Ignored and refused proposals change nothing, "+
                 "approved ones move the tenants first, fewer floors are built as agreed, greedy terms end the project, the books balance, and a reload lives the same days.");
+        }
+        // A quarter of the homes are old low houses. Only a share of the people live there.
+        static int Dense(string name,int share,int days,int kinds=5,bool explore=false){
+            var map=DenseScenario.Create(out var lines,out _);
+            for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Homes){
+                map[i].people=map[i].people*share/100;
+                if(i%4==0){map[i].level=1;map[i].design=0;map[i].age=400;map[i].people=Math.Min(map[i].people,8);}
+            }
+            using var city=new CitySim(map,Grid.N,new CityState{Money=500000000});
+            using var buses=new BusNetwork(city,null,false,lines);
+            using var metro=new MetroNetwork(city,null,true);
+            city.Refresh();
+            if(explore){for(int d=0;d<days;d++){city.Step();if(d%15==4)Debug.Log($"DEV {name} day {d}: "+Sites(city));}return 0;}
+            int emptied=Grow(name,city,days,kinds,false); // Its bus lines live outside the save.
+            Debug.Log("Developers see "+Sites(city));
+            return emptied;
+        }
+        public static void Explore(){ // TEMP
+            int world=Bay.World;bool delta=Bay.Delta;
+            void Try(Action a){try{a();}catch(Exception e){Debug.Log("DEV FAIL "+e);}}
+            Bay.World=0;Bay.Delta=false;
+            var plots=NewBuildingChecks.Plots();
+            for(int i=0;i<plots.Length;i++)if(plots[i].kind==Kind.Offices)plots[i].kind=Kind.Homes;
+            var services=new[]{Kind.School,Kind.Clinic,Kind.Park,Kind.Fire};
+            for(int row=8;row<=40;row+=8)for(int k=0;k<4;k++)plots[(row+1)*64+15+k*10]=new Tile{kind=services[k]};
+            Try(()=>{using var town=new CitySim(plots,64,new CityState{Money=50000000});for(int d=0;d<720;d++){town.Step();if(d%60==59)Debug.Log("DEV town day "+d+": "+Sites(town));}});
+            Bay.Delta=true;
+            foreach(int share in new[]{90,80,70})Try(()=>Dense("dense "+share,share,200,0,true));
+            Bay.World=world;Bay.Delta=delta;
+            Run();
         }
         // The town of the building checks, with every fifth lot left open.
         static Tile[] Town(){
@@ -73,7 +94,7 @@ namespace Haven
         }
         // What stands between the companies and the homes that people live in.
         static string Sites(CitySim sim){
-            int homes=0,old=0,sold=0,pay=0;
+            int homes=0,old=0,sold=0,pay=0;long closest=0;
             for(int n=0;n<sim.BuildingCount;n++){
                 int lot=sim.BuildingId(n);var t=sim.Tiles[lot];
                 if(t.kind!=Kind.Homes||t.people==0)continue;
@@ -82,9 +103,13 @@ namespace Haven
                 old++;
                 if(!sim.Book.Ask(lot,out long price,out int families,out int flats,out long moving))continue;
                 sold++;
-                if(Enumerable.Range(0,HousingBook.DeveloperCount).Any(k=>sim.Book.Bid(HousingBook.Developers-k,lot,price,false,new HousingProject{families=families,flats=flats,moving=(int)moving},out _,out _)))pay++;
+                long most=-1;
+                for(int k=0;k<HousingBook.DeveloperCount;k++)
+                    if(sim.Book.Bid(HousingBook.Developers-k,lot,0,false,new HousingProject{families=families,flats=flats,moving=(int)moving},out _,out long worth))most=Math.Max(most,worth);
+                if(most>=price)pay++;
+                closest=Math.Max(closest,most*100/Math.Max(1,price));
             }
-            return $"Of {homes} buildings with tenants {old} are old enough, {sold} are for sale and {pay} pay. {sim.Market.Units} homes, {sim.Market.Households} households";
+            return $"{homes} buildings with tenants, {old} old enough, {sold} for sale, {pay} worth the price. The best site is worth {closest}% of its price. {sim.Market.Units} homes, {sim.Market.Households} households";
         }
         // Lives a while, answers most proposals and reloads on the way.
         static int Grow(string name,CitySim sim,int days,int kinds,bool reload){
@@ -110,7 +135,10 @@ namespace Haven
                             }
                         }
                         if(!Waiting(p))continue;
-                        if(filed.Add((p.address,p.filed)))Debug.Log("Developers in "+name+": "+Line(sim,p));
+                        if(filed.Add((p.address,p.filed))){
+                            Debug.Log("Developers in "+name+": "+Line(sim,p));
+                            Check(p.families==0||sim.Market.Units-sim.Market.Households>=p.families,"A company plans on occupied homes in a full city");
+                        }
                         seen[p.developer]=p;
                         // One in four gets no answer, one in four a refusal.
                         uint order=p.families>0?2:Geo.Hash((uint)p.address)%4;
