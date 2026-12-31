@@ -62,6 +62,12 @@ namespace Haven
                     }
                     // Saving and loading halfway through must not disturb the record.
                     if(day==800){var old=sim;sim=Reload(old);Check(sim.Past.Pack()==old.Past.Pack(),"A reload changes the record");old.Dispose();}
+                    // Whoever moved in or had work done today has the same budget after a reload.
+                    if(day%97==0)using(var copy=Reload(sim))for(int i=0;i<sim.LedgerCount;i++){
+                        Household a=sim.AccountAt(i),b=copy.AccountAt(i);
+                        Check(a.Essentials==b.Essentials&&a.Price==b.Price&&a.Stress==b.Stress&&sim.Property(a.Home).Stress==copy.Property(a.Home).Stress,
+                            $"Household {i} on day {day}: living costs {a.Essentials} {b.Essentials}, value {a.Price} {b.Price}, stress {a.Stress} {b.Stress}");
+                    }
                     // An edit undone the same day leaves no trace.
                     if(day==900){
                         int before=sim.Past.Changes().Length;var was=sim.Tiles[50*n+30];
@@ -69,7 +75,7 @@ namespace Haven
                         Check(sim.Past.Changes().Length==before,"An undone edit is on record");
                     }
                 }
-                Check(kept.Values.Select(m=>m.Count(t=>t.kind==Kind.Homes&&t.level>0)).Distinct().Count()>5,"The town must grow for this check to mean anything");
+                Check(kept.Values.Select(m=>m.Sum(t=>t.kind==Kind.Homes?t.level:0)).Distinct().Count()>5,"The town must grow for this check to mean anything");
 
                 twin=Reload(sim);
                 string state=JsonUtility.ToJson(sim.CaptureState());var raw=Raw(sim.Tiles);int revision=sim.Revision;

@@ -322,7 +322,6 @@ namespace Haven
             var h=Market.At(i);
             if(h.Unit==0)return;
             long address=Market.AddressOf(i),flat=Flat.Key(address,h.Unit-1);
-            h.Renewed=RenovatedDay(flat);
             if(h.Owner){
                 int seller=Landlord(flat);
                 titles.TryGetValue(flat,out var old);
@@ -341,6 +340,7 @@ namespace Haven
                     h.AgreedRent=h.Deposit=h.Housing=h.Rent;h.MonthsLeft=12;external+=h.Deposit;
                 }
             }
+            Renovated(ref h,flat,RenovatedDay(flat),day);
             Touch(i,h);
         }
 

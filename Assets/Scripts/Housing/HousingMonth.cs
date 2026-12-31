@@ -291,9 +291,17 @@ namespace Haven
                 for(int k=first;k<first+count;k++){
                     var h=Market.At(k);
                     if(h.Unit-1!=Flat.Unit(w.flat))continue;
-                    h.Renewed=day;Market.Set(k,h);break;
+                    Renovated(ref h,w.flat,day,day);Touch(k,h);break;
                 }
             }
+        }
+        // Heating and value follow the last renovation at once, so that a
+        // reload on the same day works out the same budget.
+        void Renovated(ref Household h,long flat,int since,int day){
+            int width=1+h.ExtraUnits;
+            h.Essentials+=(Flat.Energy(flat,since,day)-Flat.Energy(flat,h.Renewed,day))*width;
+            h.Price=Flat.Worth(Market.QuoteAt(Flat.Address(flat)).Price*width,Flat.Quality(flat,since,day));
+            h.Renewed=since;
         }
 
         // ---- Estates ---------------------------------------------------

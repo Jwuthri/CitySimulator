@@ -4,7 +4,7 @@ The main Fusion game draws textured trees, shrubs, hedges and lawns across Port 
 
 | Plant | Close | Medium | Distant |
 | --- | ---: | ---: | ---: |
-| Tree | 460 triangles | 114 | 12 |
+| Tree | about 750 triangles | 114 | 12 |
 | Shrub | 10 triangles | 6 | 4 |
 | Grass tuft | 10 triangles | 4 | 0 |
 
