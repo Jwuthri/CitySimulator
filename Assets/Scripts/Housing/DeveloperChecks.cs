@@ -45,8 +45,9 @@ namespace Haven
             int days=0;
             for(;days<120&&city.Market.Units-city.Market.Households>=4;days++){city.Step();Rules(city);}
             sites=Sites(city,out int sold);
-            Check(days==120||sold==0,"Homes with tenants are for sale in a full city. "+sites);
-            Debug.Log($"Developers {(days==120?"never saw a full city":"leave the tenants of a full city alone")}: {sites}");
+            Check(days<120,"Developers never saw a full city: "+sites);
+            Check(sold==0,"Homes with tenants are for sale in a full city. "+sites);
+            Debug.Log($"Developers leave the tenants of a full city alone: {sites}");
         }
         // The town of the building checks, with every fifth lot left open.
         static Tile[] Town(){
@@ -124,6 +125,7 @@ namespace Haven
                                 Check(at<0||sim.Homes.AddressOf(at)!=p.address,"A tenant still lives in a demolished building");
                                 if(at>=0)stay++;
                             }
+                            Debug.Log($"Developers in {name}: work began on lot {Lot(p)} on day {sim.State.Day}, after {leads.Count} households moved out");
                         }
                         if(!Waiting(p))continue;
                         if(filed.Add((p.address,p.filed))){
