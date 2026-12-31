@@ -61,7 +61,7 @@ namespace Haven
             Check(story.demand!=null&&story.protesters==first.size&&story.identity.Length>10,"The story of a place");
             Debug.Log($"Gentrification day {first.start}: {first.size} march in {story.name}, {story.stage}, {story.demand}, {story.displaced} displaced");
 
-            var results=new Dictionary<ProtestAnswer,(int rent,int gone,int size,long spent,int mood)>();
+            var results=new Dictionary<ProtestAnswer,(int rent,int gone,int size,long spent,int mood,int people)>();
             foreach(ProtestAnswer answer in Enum.GetValues(typeof(ProtestAnswer))){
                 using var sim=new CitySim((Tile[])town.Tiles.Clone(),n,Copy(town));
                 sim.State.Money=Math.Max(sim.State.Money,50000000);
@@ -78,9 +78,9 @@ namespace Haven
                     if(d==120&&copy!=null)using(copy)Check(Print(copy)==Print(sim),"A reload replays to another city");
                 }
                 Check(sim.Neighborhood(zone,out var now),"The neighborhood is still there");
-                results[answer]=(now.rent,sim.DisplacedFrom(zone,100000).Total-gone,crowd/360,sim.State.HousingSpending-aid+help*250/30,mood);
+                results[answer]=(now.rent,sim.DisplacedFrom(zone,100000).Total-gone,crowd/360,sim.State.HousingSpending-aid+help*250/30,mood,now.people);
                 var r=results[answer];
-                Debug.Log($"Gentrification {answer}: rent {now.rent}, pay {now.income}, {r.gone} displaced, {r.size} marching on average, ${r.spent:N0} spent, mood {r.mood/360f:F1}, {sim.DisplacedFrom(zone,390).evicted} evicted, {sim.State.Protests.First(p=>p.zone==zone).homes} homes bought");
+                Debug.Log($"Gentrification {answer}: rent {now.rent}, pay {now.income}, {now.people} people, {r.gone} displaced, {r.size} marching on average, ${r.spent:N0} spent, mood {r.mood/360f:F1}, {sim.DisplacedFrom(zone,390).evicted} evicted, {sim.State.Protests.First(p=>p.zone==zone).homes} homes bought");
             }
             alone.Neighborhood(zone,out var same);
             Debug.Log($"Gentrification: {came.Count} came on {came.Average():F0}, {left.Count} left on {left.Average():F0}; left alone rent {same.rent}, pay {same.income}");
@@ -93,6 +93,7 @@ namespace Haven
             Check(results[ProtestAnswer.Homes].spent>none.spent&&results[ProtestAnswer.Support].spent>=none.spent,"Homes and support cost nothing");
             Check(results[ProtestAnswer.Support].gone<none.gone&&results[ProtestAnswer.Homes].gone<none.gone,"Homes and support keep nobody");
             Check(results[ProtestAnswer.Refuse].size>none.size&&results[ProtestAnswer.Refuse].mood<none.mood,"A refusal has no price");
+            Check(results[ProtestAnswer.Refuse].people*10>=results[ProtestAnswer.Freeze].people*9,"A protest empties homes");
             Debug.Log("Gentrification checks passed.");
         }
         static int Lot(CitySim sim,int zone){for(int i=0;i<sim.BuildingCount;i++)if(sim.NeighborhoodOf(sim.BuildingId(i))==zone)return sim.BuildingId(i);return -1;}

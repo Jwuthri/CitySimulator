@@ -190,6 +190,8 @@ namespace Haven
             p.Age++;
             int demand = net.Demand.For(t);
             bool supplied = t.connected && t.power && t.water;
+            // A protest costs mood, but those who march are staying.
+            int calm = t.mood + Unrest[p.Id];
             // Independent by tile and date, invariant to worker count and chunk order.
             uint roll = math.hash(new uint2((uint)p.Id, (uint)Day)) % 10000;
             if (p.Level == 0)
@@ -202,7 +204,7 @@ namespace Haven
             {
                 Viability.Advance(ref t,demand);
                 bool vacant = t.declineCause==Viability.NoTenant;
-                bool distressed = !supplied || t.mood < 22 || vacant;
+                bool distressed = !supplied || calm < 22 || vacant;
                 if(distressed){
                     if(p.Distress==0)t.declineSince=Day;
                     if(!vacant)t.declineCause=(byte)(!t.connected?1:!t.power?2:!t.water?3:4);
@@ -225,7 +227,7 @@ namespace Haven
             if (t.kind != Kind.Homes) return;
             t.level = p.Level;
             int capacity = Catalog.Capacity(t);
-            int fulfillment = math.clamp(t.mood + 25 - Stress[p.Id], 0, 100);
+            int fulfillment = math.clamp(calm + 25 - Stress[p.Id], 0, 100);
             if (!t.connected || (!t.power && !t.water)) fulfillment = 0;
             else if (!supplied) fulfillment /= 2;
             int target = (capacity * fulfillment + 50) / 100;

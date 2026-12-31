@@ -73,21 +73,23 @@ namespace Haven
             Txt(R(x,y,186,26),ParisShort(sim.NeighborhoodName(zone),21),17,White,true);
             Txt(R(x+176,y,130,26),CitySim.StageName(life.stage),14,StageColor(life.stage),true,2);
             if(R(x+176,y,130,26).Contains(mouseUI))tip=life.since>0?"Since day "+(life.since+1):"Judged once people have settled here for six months";
-            Txt(R(x,y+27,306,38),CitySim.IdentityText(life.identity),13,Pearl);
-            y+=66;
+            // The people on one line, their work and rents on the next.
+            var who=CitySim.IdentityText(life.identity);int cut=who.IndexOf(", ");
+            Txt(R(x,y+24,306,36),cut<0?who:who[..(cut+1)]+"\n"+who[(cut+2)..],13,Pearl);
+            y+=62;
             if(life.was>0&&wallet.Day-life.changed<720){
                 Txt(R(x,y,306,19),"Changed on day "+(life.changed+1),12,Gold,true);
                 if(R(x,y,306,19).Contains(mouseUI))tip="Before: "+CitySim.IdentityText(life.was);
             }else Txt(R(x,y,306,19),$"{now.people:N0} people   ·   {now.homes:N0} homes   ·   {100*now.owners/Max(1,now.households)}% own",12,Muted);
-            y+=24;
+            y+=22;
             MarketPair(x,y,"Average rent","Average income",Money(now.rent),Money(now.income));
-            y+=70;
-            PlaceTrend(x,y);y+=98;
+            y+=67;
+            PlaceTrend(x,y);y+=95;
             string rise=life.rise==0?"Level":Abs(life.rise)+(life.rise>0?" points faster":" points slower");
             MarketStat(x,y,"Rents against pay, a year",rise,life.rise>4?Rose:life.rise<0?Mint:White);
             MarketStat(x,y+24,"Priced out in a year",$"{placeGone.Total:N0} households",placeGone.Total>0?Rose:White);
             Txt(R(x,y+47,306,20),$"{placeGone.moved:N0} moved elsewhere   ·   {placeGone.evicted:N0} lost the home   ·   {placeGone.left:N0} left the city",12,Muted);
-            y+=74;
+            y+=69;
             if(sim.ProtestIn(zone,out var march))MarchCard(x,y,zone,march);
             else{
                 string rule=life.freeze>wallet.Day?$"Rents are frozen until day {life.freeze+1}. No new homes start.":
@@ -118,7 +120,7 @@ namespace Haven
                 tip=$"Day {h[i].day+1}   ·   Rent {Money(h[i].rent)}   ·   Income {Money(h[i].income)}";
         }
         void MarchCard(float x,float y,int zone,in Protest march){
-            Fill(R(x,y,306,march.answer==ProtestAnswer.None?186:78),Soft,10);
+            Fill(R(x,y,306,march.answer==ProtestAnswer.None?180:78),Soft,10);
             Icon(19,x+20,y+22,20,Rose);
             Txt(R(x+38,y+5,190,21),$"{march.size:N0} people march",15,White,true);
             Txt(R(x+38,y+25,262,20),$"“{CitySim.DemandText(march.demand)}”   ·   since day {march.start+1}",12,Pearl);
@@ -204,7 +206,7 @@ namespace Haven
             }
             Stage();
             yield return photo("NeighborhoodProtest");
-            float top=174+66+24+70+98+74+50;
+            float top=174+62+22+67+95+69+50;
             yield return Press(W-351+8+70,top+24);
             Expect(sim.Pending(zone)==ProtestAnswer.Freeze,"choose a rent freeze");
             yield return photo("NeighborhoodAnswer");

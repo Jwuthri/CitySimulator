@@ -112,7 +112,7 @@ namespace Haven
     {
         const int SearchPage=1,SalesPage=2,TrendsPage=3,BanksPage=4,OwnersPage=5,BuildersPage=6,PlansPage=7,PolicyPage=8,MapsPage=9,
             FlatPage=10,BuildingPage=11,OwnerPage=12,PlanPage=13;
-        const float PageRow=49;
+        const float PageRow=45;
         static readonly (string name,string detail)[] marketPages={
             ("Market","Average prices, rents and hardship"),("Homes","Search every home for sale or rent"),
             ("Sales","Live bids and completed sales"),("Trends","Prices, supply, credit and districts"),
@@ -191,15 +191,15 @@ namespace Haven
         bool MarketHeader(float x,float y){
             int page=MarketPage;
             if(marketTrail.Count>0){if(Button(R(x+121,y-60,68,34),"‹ Back")){MarketBack();return true;}}
-            else if(Button(R(x+111,y-60,82,34),(marketMenu?"Close":MenuRow(page)<marketPages.Length?marketPages[MenuRow(page)].name:"Market")+"  ›",marketMenu))marketMenu=!marketMenu;
+            else if(Button(R(x+111,y-60,page==PlacesPage&&!marketMenu?138:82,34),(marketMenu?"Close":MenuRow(page)<marketPages.Length?marketPages[MenuRow(page)].name:"Market")+"  ›",marketMenu))marketMenu=!marketMenu;
             if(!marketMenu)return false;
             for(int i=0;i<marketPages.Length;i++){
-                var r=R(x,y+i*PageRow,306,46);
+                var r=R(x,y+i*PageRow,306,PageRow-3);
                 ListRow(r,MenuPage(i)==page);
-                Txt(R(x+12,r.y+3,280,22),marketPages[i].name,15,White,true);
-                Txt(R(x+12,r.y+24,280,19),marketPages[i].detail,12,Muted);
+                Txt(R(x+12,r.y+1,280,22),marketPages[i].name,15,White,true);
+                Txt(R(x+12,r.y+21,280,19),marketPages[i].detail,12,Muted);
                 int open=i==PlansPage?WaitingPlans():0;
-                if(open>0)Txt(R(x+180,r.y,114,46),open.ToString("N0")+" waiting",13,Gold,true,2);
+                if(open>0)Txt(R(x+180,r.y,114,r.height),open.ToString("N0")+" waiting",13,Gold,true,2);
                 if(Action(r)){ShowMarket(MenuPage(i));return true;}
             }
             return true;
