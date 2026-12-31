@@ -21,6 +21,7 @@ namespace Haven
                 using(var town=new CitySim(Town(),64,new CityState{Money=50000000})){Grow("a growing town",town,540,3,true);}
                 using(var town=new CitySim(Town(),64,new CityState{Money=50000000}))Answers(town,"open land for homes",p=>p.was==Kind.Empty&&p.units>0);
                 using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Answers(azure,"a site with a building",p=>p.was!=Kind.Empty&&p.top>1);
+                using(var azure=new CitySim(Bay.Generate(true),Grid.N,null))Unanswered(azure);
                 Bay.Delta=true;
                 Dense();
             }finally{HousingBook.Proof=false;Bay.World=world;Bay.Delta=delta;}
@@ -164,6 +165,20 @@ namespace Haven
             }
         }
 
+        // The city players start in. Old buildings must not take all the interest from open land.
+        static void Unanswered(CitySim sim){
+            int[] open=new int[2],built=new int[2];int top=0; // Every proposal, and those for homes.
+            for(int d=0;d<400;d++){
+                sim.Step();
+                foreach(var p in sim.Book.projects){
+                    if(!Waiting(p)||p.filed!=sim.State.Day)continue;
+                    var count=p.was==Kind.Empty?open:built;count[0]++;if(p.units>0)count[1]++;
+                    if(p.was==Kind.Empty&&p.units>0)top=Math.Max(top,p.top);
+                }
+            }
+            Debug.Log($"Developers in Port Azure, 400 days without an answer: {open[0]} proposals on open land, {open[1]} for homes of at most level {top}. {built[0]} on a site with a building, {built[1]} for homes");
+            Check(open[1]>0,"Nobody wants open land for homes in Port Azure");
+        }
         // The same proposal gets every possible answer, each in its own copy of the city.
         static void Answers(CitySim sim,string site,Predicate<HousingProject> wanted){
             for(int d=0;d<400;d++){
