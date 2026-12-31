@@ -534,6 +534,7 @@ Shader "Haven/AtlasGeometry"
                 if((code==22 || (code>=17 && code<=20)) && n.y>.7)color=rainedStreet(color,i.wp,n,code==22?3:1);
                 #endif
                 color=planningLot(coastalGrade(color),i.wp,i.lot);
+            if(_TrafficLightCount>0)color+=headlampSpill(i.wp,n)*(.12+min(color,.46));
                 return half4(haze(color,i.wp),1);
             }
             ENDCG

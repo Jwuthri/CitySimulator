@@ -63,6 +63,21 @@ namespace Haven
                 PlaceCamera();
                 for(int j=0;j<55;j++)yield return end;
                 if(scenario==0)yield return MixedCommute();
+                else{
+                    // Select a real moving commuter in this morning's roster.
+                    // A fixed Paris block need not have a driver or walker.
+                    var needed=scenario==1?StreetKind.Walker:StreetKind.Driver;
+                    for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
+                        if(c.UsesTransit||c.Commute<3||c.StartMinute<420||c.StartMinute>630||
+                            c.MotorTrip!=(scenario==2))continue;
+                        float time=(c.StartMinute-.55f*c.Outbound)/60f;
+                        if(!traffic.AtTime(c,time,FastRouteRevision,out var a)||a.Kind!=needed||
+                            a.Bicycle||a.AtEntrance||a.Parking!=ParkingPhase.None||a.Speed<=.1f)continue;
+                        localTime=time;focus=a.Position;distance=118;PlaceCamera();
+                        for(int j=0;j<5;j++)yield return end;
+                        break;
+                    }
+                }
                 var index=traffic.Street;
                 var center=focus;
                 int best=-1;

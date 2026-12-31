@@ -148,7 +148,7 @@ namespace Haven
                 block.SetVector(followRay,Vector4.zero);
                 block.SetVectorArray("_RescueRows",rows);
                 if(uniform==2&&!bearer)bearer=FreeHands(model.near);
-                Graphics.DrawMesh(uniform==2?bearer:model.near,world,model.material,0,cam,0,block);
+                Graphics.DrawMesh(uniform==2?bearer:model.near,world,model.ForDetail(uniform!=2),0,cam,0,block);
             }
         }
 

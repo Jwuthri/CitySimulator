@@ -3,48 +3,14 @@
 Run with MODEL set to the local study directory and five local page asset
 manifests as arguments. No requests or consumer credentials are needed.
 """
-import json,sys,os
-from urllib.parse import parse_qs,urlparse
-import numpy as np
-from PIL import Image
-from scipy.ndimage import map_coordinates
+import os, sys
 from pathlib import Path
+import numpy as np
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from post.survey import camera, wall, panorama as read_view
 
 def panorama(ids,scale=1):
-    layer=np.zeros((4096*scale,8192*scale,3),'u1')
-    for idx in ids:
-        for a in json.load(open(sys.argv[idx+1]))['assets']:
-            q=parse_qs(urlparse(a['url']).query)
-            x,y=[int(q[k][0])*512 for k in ('x','y')]
-            with Image.open(a["path"]) as tile:
-                if tile.size!=(512,512):continue
-                layer[y:y+512,x:x+512]=np.asarray(tile.convert('RGB'))
-    return layer
-
-def camera(img,u0,f,cx,cy):
-    scale=len(img)//4096
-    def project(u,v):
-        x=(u-cx)/f
-        h=(cy-v)/f
-        s=8192/(2*np.pi)
-        i=(u0+s*np.arctan(x))%8192
-        j=2048-s*np.arctan2(h,np.hypot(1,x))
-        return np.stack([map_coordinates(img[:,:,c],(j*scale-.5,i*scale-.5),order=1,mode='grid-wrap') for c in range(3)],axis=-1)
-    return project
-
-
-def wall(cam,w,h,corners):
-    # Intersect normalized elevation coordinates with the perspective plane.
-    A=[]
-    for (u,v),(x,y) in zip(((0,0),(1,0),(0,1),(1,1)),corners):
-        A.extend([[u,v,1,0,0,0,-x*u,-x*v],[0,0,0,u,v,1,-y*u,-y*v]])
-    mat=np.append(np.linalg.solve(A,np.ravel(corners)),1).reshape(3,3)
-    strips=[]
-    for y in range(0,h,128):
-        v,u=np.mgrid[y:min(y+128,h),:w]
-        x,y,d=mat@np.array([(u.ravel()+.5)/w,(v.ravel()+.5)/h,np.ones(u.size)])
-        strips.append(cam((x/d).reshape(u.shape),(y/d).reshape(u.shape)))
-    return np.concatenate(strips)
+    return read_view([sys.argv[i+1] for i in ids],scale)
 
 # Local camera coordinates in each gnomonic projection, top left first.
 # 355 Post (street and high angle), Saks, east of 340 Post, 355 Post detail.

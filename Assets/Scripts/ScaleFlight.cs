@@ -16,17 +16,29 @@ namespace Haven
             if(Stages){work.Complete();Mark(part);}
             return work;
         }
-        static double prior;
+        static double prior,slowestPoll,slowestReplay;
+        internal static double lastPoll,lastReplay;
+        internal static void Frame(double start,double pollEnd){
+            if(!Active)return;
+            lastPoll=(pollEnd-start)*1000;
+            lastReplay=(Time.realtimeSinceStartupAsDouble-pollEnd)*1000;
+            slowestPoll=Math.Max(slowestPoll,lastPoll);
+            slowestReplay=Math.Max(slowestReplay,lastReplay);
+        }
         static readonly System.Text.StringBuilder parts=new System.Text.StringBuilder();
         internal static void Begin(){
-            parts.Clear();Active=true;prior=Time.realtimeSinceStartupAsDouble;
+            parts.Clear();Active=true;slowestPoll=slowestReplay=0;prior=Time.realtimeSinceStartupAsDouble;
         }
         internal static void Mark(string part){
             if(!Active)return;
             double now=Time.realtimeSinceStartupAsDouble;
             parts.Append($" {part}={(now-prior)*1000:F1}");prior=now;
         }
-        internal static string End(){Active=false;return parts.ToString();}
+        internal static string End(){
+            Active=false;
+            if(slowestPoll>0)parts.Append($" pollMax={slowestPoll:F1} replayMax={slowestReplay:F1}");
+            return parts.ToString();
+        }
     }
 
     public sealed partial class CitySim
@@ -65,14 +77,15 @@ namespace Haven
                 }
                 State.evacuees=before;
                 clock.Restart();
-                CheckLodging(true);
+                int batches=1;
+                using(var sliced=LodgingPass(true))while(sliced.MoveNext())batches++;
                 long fast=clock.ElapsedMilliseconds;
                 if(expected.Length!=State.evacuees.Length)throw new InvalidOperationException("Missing evacuees");
                 for(int i=0;i<expected.Length;i++)
                     if(!expected[i].Equals(State.evacuees[i]))throw new InvalidOperationException("Different host at "+i);
                 for(int i=0;i<Tiles.Length;i++)
                     if(Tiles[i].condition.guestBeds!=held[i])throw new InvalidOperationException("Guest bed count at "+i);
-                Debug.Log($"Lodging pass={pass} displaced={State.displacedPeople} families={expected.Length} sheltered={State.sheltered} referenceMs={plain} indexedMs={fast}");
+                Debug.Log($"Lodging pass={pass} displaced={State.displacedPeople} families={expected.Length} sheltered={State.sheltered} referenceMs={plain} indexedMs={fast} batches={batches}");
                 // Some buildings are repaired. The rest can take the beds
                 // their former neighbors release during the very same pass.
                 if(pass==0)foreach(var stay in expected)if((stay.home&1)==0){
@@ -141,6 +154,18 @@ namespace Haven
             foreach(var pair in backlog)if(pair.Value>worstSize){worst=pair.Key;worstSize=pair.Value;}
             Debug.Log($"Care day={State.Day} routine={routine} urgent={urgent} critical={critical} overdue={overdue} oldestMin={maxWait} unstaffed={unstaffed} clinics={backlog.Count} worst={worst} size={worstSize} staff={(worst>=0?Tiles[worst].jobs:0)}");
             Debug.Log($"Finances day={State.Day} treasury={State.Money} reserve={State.Reserve} debt={State.Debt} rent={Market.AverageRent} price={Market.AveragePrice} income={Market.AverageIncome} savings={Market.AverageSavings} equity={Market.AverageEquity} burdened={Market.Burdened} households={Market.Households} homeless={Market.Homeless}");
+            if(State.Day%30==0){
+                int rent=0,arrears=0,insufficient=0,deposit=0,unplaced=0;
+                foreach(ref readonly var h in Ledger){
+                    if(!h.Homeless)continue;
+                    rent++;
+                    if(h.Unit<=0)unplaced++;
+                    else if(h.Arrears>0)arrears++;
+                    else if(5L*(h.NetIncome-h.Essentials-h.Transport)<2L*h.Rent)insufficient++;
+                    else deposit++;
+                }
+                Debug.Log($"Lease audit day={State.Day} temporary={rent} noUnit={unplaced} arrears={arrears} lowBudget={insufficient} other={deposit}");
+            }
             var market=Stats.Groups;
             Debug.Log($"Market day={State.Day} groups={market.Count} residents={market.People} low={market.Residents.x} middle={market.Residents.y} high={market.Residents.z} spending={market.Spending}%");
             Debug.Log($"Hiring day={State.Day} suspended={suspended} profitable={viable} highAppeal={popular} lowAppeal={unpopular}");
@@ -391,18 +416,25 @@ namespace Haven
                     }
                     int begin=wallet.Day,visible=replayedFrames;
                     double since=Time.realtimeSinceStartupAsDouble,peak=0;
-                    int slow=0;
+                    int slow=0,intervalIndex=0,peakFrame=0;
+                    double peakPoll=0,peakReplay=0;
                     MidnightProbe.Begin();
                     localTime=23;rate=3;TickClock(1f/64,true);rate=0;
                     do{
+                        MidnightProbe.lastPoll=MidnightProbe.lastReplay=0;
                         double a=Time.realtimeSinceStartupAsDouble;
                         yield return null;
                         double ms=(Time.realtimeSinceStartupAsDouble-a)*1000;
-                        peak=Math.Max(ms,peak);samplesMs.Add(ms);
+                        intervalIndex++;
+                        if(ms>peak){
+                            peak=ms;peakFrame=intervalIndex;
+                            peakPoll=MidnightProbe.lastPoll;peakReplay=MidnightProbe.lastReplay;
+                        }
+                        samplesMs.Add(ms);
                         if(ms>=100)slow++;
                     }while(midnightPending);
                     MidnightProbe.Mark("draw");
-                    string trace=MidnightProbe.End();
+                    string trace=MidnightProbe.End()+$" peakFrame={peakFrame} peakPoll={peakPoll:F1} peakReplay={peakReplay:F1}";
                     double duration=(Time.realtimeSinceStartupAsDouble-since)*1000;
                     elapsed+=duration;max=Math.Max(max,peak);over+=slow;
                     Debug.Log($"Night day={wallet.Day} peak={peak:F1} over={slow} frames={replayedFrames-visible} total={duration:F1} pop={sim.Stats.Population} jobs={sim.Stats.Employed} cash={wallet.Money} tickets={passengers.Count} missed={passengers.Unassigned}"+trace);

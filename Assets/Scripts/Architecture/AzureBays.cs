@@ -87,6 +87,8 @@ namespace Haven
                 // A three-bay walk-up reads as one run plus the stair
                 // stack. Longer façades can carry a third repeated treatment.
                 int role=portal?2:Max(count,spans)<=3?0:group%2;
+                if(chord&&Max(count,spans)>1&&!portal&&(bay==0||bay==spans-1))
+                    role=1+Pick(8129+bay,3);
                 if(!Panel(t,role,out var name,out var slot,out var kit))return 0;
                 var near=kit.Get(slot);var far=kit.Get(slot,true);
                 var part=g.low?far:near;
@@ -96,6 +98,22 @@ namespace Haven
                 float reveal=.04f+recess*depth;
                 lip=Max(lip,reveal);
                 var size=V(depth,2*pitch/6.12f,(step-.05f)/6.05f);
+                if(chord){
+                    // The stair stack is continuous even where the wall turns.
+                    float height=rows*2*pitch;
+                    float outstand=portal?.34f:.16f+.055f*Pick(8244,3);
+                    float angleBay=Atan2(-tangent.y,tangent.x)*Rad2Deg;
+                    var mid=AtHeight(center+normal*(outstand*.5f),start+height*.5f);
+                    for(int side=-1;side<=1;side+=2){
+                        var jamb=mid+AtHeight(tangent*(side*(step*.5f-.12f)),0);
+                        g.Box(jamb,V(.19f,height,outstand),portal?Stone:trim,angleBay);
+                    }
+                    if(Fine){
+                        var lintel=AtHeight(center+normal*(outstand*.5f),start+height-.11f);
+                        g.Box(lintel,V(step-.11f,.19f,outstand+.19f),Stone,angleBay);
+                        g.Box(lintel-Vector3.up*.15f,V(step-.14f,.075f,outstand+.12f),Lead,angleBay);
+                    }
+                }
                 g.buildingKit??=name;
                 g.survey?.sequence.Add(name+"/"+slot+(portal?"*":""));
                 for(int row=0;row<rows;row++){

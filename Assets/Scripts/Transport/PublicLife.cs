@@ -8,7 +8,7 @@ namespace Haven
 {
     internal enum StreetActivity : byte {
         None, Escort, Pupil, Ordering, Eating, Paying, TakingOrder, Clearing, Takeaway, Serving, ClinicQueue, Shopping, Cafe, Park, School, Break, Balcony, Garden, Receiving, Sanitation,
-        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike
+        Construction, Sweeping, Visiting, Running, Conversation, WalkingDog, Phone, Reading, Checkout, Cashier, FamilyWalk, Play, Hopscotch, Supervising, Listening, Applauding, Evacuating, Sheltering, Swing, WatchingSwing, Friends, Couple, Photograph, Stretch, Coffee, Validate, LockingBike, Watch, Greeting, Stroll, BreakWalk
     }
 
     public sealed partial class Transit
@@ -243,6 +243,7 @@ namespace Haven
                 int shown=0,inspected=0,servers=0,station=0,handoffs=0,breakPartner=-1,breakPose=-1;
                 bool ready=false,curbUsed=false,bikeHere=false;
                 Vector3 entry=default,along=default,outward=default;
+                float pavementInset=0;
                 BlockEnvelope shell=null;
                 while(cursor!=0&&shown<8&&SpaceForPerson&&inspected++<96){
                     var v=visits[cursor-1];cursor=v.previous;
@@ -260,7 +261,7 @@ namespace Haven
                     if(role==StreetActivity.Break){
                         float elapsed=minute-v.start;
                         bool lunch=elapsed>=192&&elapsed<275;
-                        if(Repeat(elapsed+v.person*7,120)>(lunch?38:9)||Rain>.48f)continue;
+                        if(Repeat(elapsed+v.person*7,120)>(lunch?47:12)||Rain>.48f)continue;
                     }
                     if(role==StreetActivity.School&&minute>v.start+10&&minute<v.end-10&&
                         (minute<720||minute>=770))continue;
@@ -279,6 +280,10 @@ namespace Haven
                         outward=Curves.Center(sim.Tiles,street)-entry;outward.y=0;
                         if(outward.sqrMagnitude<.16f)break;
                         if(t.kind==Kind.School&&outward.sqrMagnitude<6.65f*6.65f)break;
+                        // Keep stationary groups on the pavement when the
+                        // service doorway is placed inside a reserved bay.
+                        if(!sim.Tiles[street].mapped&&sim.Tiles[street].loadingMate!=0)
+                            pavementInset=Max(0,7.4f-outward.magnitude);
                         outward.Normalize();
                         along=new Vector3(-outward.z,0,outward.x);
                         if(t.parcel.Active&&plots.sites.TryGetValue(lot,out var p))shell=p.Envelope(t);
@@ -441,6 +446,7 @@ namespace Haven
                     // Stagger pairs along the frontage without changing places every frame.
                     float stagger=(Geo.Hash((uint)c.Id)%97)/97f;
                     var pos=entry+along*(offset+.21f*(stagger-.5f))+outward*(.22f+.69f*stagger);
+                    if(role==StreetActivity.Break)pos-=outward*pavementInset;
                     var facing=station%2==0?along*side:-along*side;
                     facing=(facing+outward*(.48f-stagger)).normalized;
                     if(role==StreetActivity.Park&&station%2==0&&c.Age>=18&&c.ParkPartner==0&&

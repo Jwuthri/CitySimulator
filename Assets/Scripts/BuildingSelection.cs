@@ -187,7 +187,7 @@ namespace Haven
             else{
                 probe.origin=Footprint.At(lot,map[lot]).Center;
                 probe.yaw=LotFacing(lot,map[lot]);
-                Architecture.Draw(probe,map[lot],StyleSeed(x,z),map);
+                if(!DrawStudio(probe,lot))Architecture.Draw(probe,map[lot],StyleSeed(x,z),map);
             }
         }
         SurfaceHit SelectionFor(int lot)

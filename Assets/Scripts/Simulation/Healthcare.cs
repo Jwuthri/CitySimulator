@@ -76,7 +76,8 @@ namespace Haven
     {
         public NativeArray<Citizen> People;
         [ReadOnly] public NativeArray<Tile> Map;
-        public int Count;
+        public int Count,Day;
+        public CareOrder Plan;
         struct Event : IComparable<Event>
         {
             public int Lot, Minute, Id, Index;
@@ -190,6 +191,9 @@ namespace Haven
                     if(shift!=now/480){
                         shift=now/480;
                         staff.Clear();
+                        // A temporary locum uses one real room and the same admission queue.
+                        if(Plan.Active(Day)&&!Plan.Referral&&Plan.source==lot+1&&Plan.shift==shift&&t.power&&t.water&&t.connected)
+                            staff.Add(new Clinician{Id=-1,Pace=100,Specialty=Department.General});
                         if(teams.TryGetFirstValue(3*lot+shift,out int who,out var it)){
                             do{
                                 var person=People[who];

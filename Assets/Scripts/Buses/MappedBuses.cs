@@ -81,14 +81,14 @@ namespace Haven
         Candidate[] pending;
         struct TripPlan
         {
-            internal int source,target,version;
+            internal int source,target,version,restrictions;
             internal bool walk;
             internal float start,finish;
             internal List<int> route;
         }
         readonly TripPlan[] journeys=new TripPlan[1024];
         int streetVersion;
-        bool PlanMapped(int a,int b,bool walk,List<int> route,out float start,out float finish)
+        bool PlanMapped(int a,int b,bool walk,List<int> route,out float start,out float finish,TrafficMonitor streets=null)
         {
             Vector3 source=Curves.Center(tiles,a),target=Curves.Center(tiles,b);
             Vector3 heading=(target-source).normalized;
@@ -110,6 +110,14 @@ namespace Haven
                 parentEdges[edge]=previous;
                 ref var s=ref measured.spans[edge>>1];
                 cost+=s.length*(walk&&!s.path&&!s.sidewalk?1.17f:1);
+                if(!walk&&streets!=null&&streets.Restricted&&previous>=0&&(edge>>1)!=(goal>>1)){
+                    // Imported edges may span several simulation cells.
+                    int samples=Clamp(CeilToInt(s.length/8),1,64);
+                    for(int j=0;j<samples;j++){
+                        if(!streets.Avoid(MappedStreets.TileAt(s.origin+s.dir*(s.length*(j+.5f)/samples))))continue;
+                        cost+=2000;break;
+                    }
+                }
                 if(previous>=0)cost+=(1-Vector3.Dot(measured.Dir(previous),measured.Dir(edge)))*(walk?1.4f:5);
                 float score=cost+1.25f*(target-measured.Origin(edge^1)).magnitude;
                 int i=++count;
@@ -145,15 +153,17 @@ namespace Haven
             return false;
         }
 
-        internal bool MeasuredJourney(int source,int target,bool walk,List<Vector3> path)
+        internal bool MeasuredJourney(int source,int target,bool walk,List<Vector3> path,TrafficMonitor streets=null)
         {
             int slot=(int)(Geo.Hash(unchecked((uint)source*2654435761u^(uint)target^(walk?0x80000000u:0)))&1023);
             ref var plan=ref journeys[slot];
-            if(plan.route==null||plan.version!=streetVersion||plan.source!=source||plan.target!=target||plan.walk!=walk)
+            int restrictions=walk?0:streets?.Restrictions??0;
+            if(plan.restrictions!=restrictions||plan.route==null||plan.version!=streetVersion||plan.source!=source||plan.target!=target||plan.walk!=walk)
             {
                 plan.route??=new List<int>(48);
                 plan.route.Clear();plan.source=source;plan.target=target;plan.walk=walk;plan.version=streetVersion;
-                PlanMapped(source,target,walk,plan.route,out plan.start,out plan.finish);
+                plan.restrictions=restrictions;
+                PlanMapped(source,target,walk,plan.route,out plan.start,out plan.finish,streets);
             }
             var route=plan.route;
             if(route.Count==0)return false;

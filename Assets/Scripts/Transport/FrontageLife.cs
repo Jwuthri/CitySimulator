@@ -52,6 +52,7 @@ namespace Haven
             }
             float end=sim.State.Day*24+time+.75f;
             workWindows[road]=end;repairs.Add((road,end));
+            Conditions.Works(workWindows,sim.Tiles,sim.State.Day*24+time);
         }
         void ParkingGates(float minute){
             int budget=frameCost>.026f?3:9;
@@ -191,19 +192,18 @@ namespace Haven
             var center=parcel?t.parcel.Center:Footprint.At(lot,t).Center;
             if((center-eye).sqrMagnitude>145*145||
                !GeometryUtility.TestPlanesAABB(planes,new Bounds(center+Vector3.up*6,Vector3.one*23)))return false;
-            float width=parcel?t.parcel.Width:16,depth=parcel?t.parcel.Depth:16;
+            int yaw=HarborView.SiteFacing(sim.Tiles,lot,t);
+            float width=t.SiteWidth(yaw),depth=t.SiteDepth(yaw);
             if(width<5.8f||depth<6)return false;
-            float yaw=HarborView.SiteFacing(sim.Tiles,lot,t);
             var q=Quaternion.Euler(0,yaw,0);
             float seconds=(float)(CitySecond%86400);
             float phase=(hour>=7&&hour<18&&Rain<.8f?seconds:0)*.61f+lot%31;
             var g=detail;
-            var yellow=C(0xe7a12c);var steel=C(0x465260);var rubber=C(0x222932);var glass=C(0x385564);
-            // The regular grid uses the static excavator in Lot.Site. Its
-            // banksman stands inside the gate, clear of the shovel and hoist.
+            // The district owns the tracked plant and the climbing crane.
+            // Keep the banksman at the entrance and the mixer off the slab.
             if(!parcel&&Zoned(t.kind)&&!Architecture.CustomModel(t)&&t.walkEdges==0&&
                 hour>=7&&hour<18&&Rain<.8f&&(center-eye).sqrMagnitude<85*85){
-                g.origin=center+q*new Vector3(-1.13f,.085f,-5.48f);
+                g.origin=center+q*new Vector3(-1.13f,.085f,-depth*.5f+.88f);
                 g.yaw=yaw+18;
                 SignalCrew(g,phase,stage);
             }
@@ -214,35 +214,15 @@ namespace Haven
                     g.origin=pos;g.yaw=yaw+27;Mixer(g,phase);
                 }
             }
-            if(stage==0&&parcel){
-                // Mini excavator on the excavated slab. Two linked, fixed-length
-                // arms rotate from the previous joint, including the hydraulic ram.
-                g.origin=center+q*new Vector3(0,.36f,-.95f);g.yaw=yaw;
-                for(int s=-1;s<=1;s+=2){
-                    g.Box(.69f*s,.22f,0,.37f,.42f,2.04f,rubber);
-                    for(int k=-3;k<=3;k++)g.Box(.69f*s,.44f,k*.27f,.4f,.05f,.15f,steel);
-                }
-                g.Cylinder(Vector3.up*.41f,.68f,.24f,steel,10);
-                g.yaw=yaw+27*Sin(phase*.5f);
-                g.Box(0,.81f,-.19f,1.59f,.42f,1.68f,yellow);
-                g.Box(-.37f,1.49f,-.25f,.79f,1.05f,1.02f,glass);
-                g.Box(-.37f,2.06f,-.25f,.89f,.1f,1.12f,yellow);
-                float a=.77f+.31f*Sin(phase),b=1.19f+.28f*Cos(phase);
-                var root=new Vector3(.38f,.96f,.43f);
-                var elbow=root+new Vector3(0,Sin(a),Cos(a))*1.59f;
-                var wrist=elbow+new Vector3(0,-Sin(b),Cos(b))*1.42f;
-                g.Beam(root,elbow,.24f,yellow);g.Beam(elbow,wrist,.19f,yellow);
-                g.Beam(root+Vector3.forward*.45f,Vector3.Lerp(root,elbow,.78f),.072f,steel);
-                g.Beam(elbow+Vector3.up*.17f,Vector3.Lerp(elbow,wrist,.67f),.055f,rubber);
-                g.Box(wrist,.73f*Vector3.right+.37f*Vector3.up+.5f*Vector3.forward,steel);
-                g.Box(wrist+new Vector3(0,-.2f,-.22f),new Vector3(.76f,.08f,.44f),rubber);
-            }else{
-                // Material hoist on the street-facing side, clear of the centre crane.
-                float top=stage==0?3.4f:stage==1?5.1f:11.8f;
+            if(stage!=2||!parcel&&!Architecture.CustomModel(t)&&Architecture.ModelLevel(t)<=2)return true;
+            var yellow=C(0xe7a12c);var steel=C(0x465260);var rubber=C(0x222932);
+            {
+                // Material hoist along the street-facing edge.
+                float top=Min(11.8f,Max(1,Architecture.Storeys(t))*3.15f);
                 g.origin=center+q*new Vector3(width*.29f,.13f,-depth*.5f+.83f);g.yaw=yaw;
                 if(parcel&&ParcelBook.For(sim.Tiles).sites.TryGetValue(lot,out var plot)&&
                    plot.Envelope(t) is BlockEnvelope block){
-                    top=.96f+WingPlan.Pitch(t.kind)*Min(Max(1,t.wings.Tallest),stage==1?1:3);
+                    top=.96f+WingPlan.Pitch(t.kind)*Min(Max(1,t.wings.Tallest),3);
                     // The slab can extend past the fitted rectangle on a bend.
                     // Mount to a real wall and test the outer corners of the cage.
                     float best=0;
@@ -349,6 +329,47 @@ namespace Haven
             return false;
         }
 
+        // Set out the rug only while a park visitor is scheduled here. The
+        // outer lawn of corner 3 stays outside both the ring and the cross paths.
+        void ParkPicnic(int lot,Tile t,float minute){
+            if(!firstVisit.TryGetValue(lot,out int cursor))return;
+            int visitor=-1;
+            for(int i=0;cursor!=0&&i<60;i++){
+                var v=visits[cursor-1];cursor=v.previous;
+                if(v.activity!=StreetActivity.Park||minute<v.start||minute>=v.end)continue;
+                visitor=v.person;break;
+            }
+            if(visitor<0)return;
+            int seed=StyleSeed(lot%N,lot/N);
+            float yaw=HarborView.SiteFacing(sim.Tiles,lot,t)-90*((Lot.Hash(seed,631)+3)&3);
+            detail.origin=Footprint.At(lot,t).Center+Quaternion.Euler(0,yaw,0)*new Vector3(4.23f,.095f,-6.88f);
+            detail.yaw=yaw+((seed&7)-3)*2;
+            var checkedCloth=C((visitor&1)==0?0x995149:0x416c79);
+            var linen=C(0xe1d3b1);
+            detail.Box(0,0,0,1.93f,.021f,1.26f,checkedCloth);
+            for(int j=-1;j<=1;j+=2){
+                detail.Box(.82f*j,.015f,0,.07f,.012f,1.26f,linen);
+                detail.Box(0,.023f,.5f*j,1.92f,.009f,.035f,linen);
+            }
+            // Wicker hamper, straps, flask and an open paperback.
+            var cane=C(0xb47a42);var hide=C(0x634231);
+            detail.Box(.62f,.159f,-.21f,.43f,.28f,.31f,cane);
+            detail.Box(.62f,.319f,-.21f,.46f,.044f,.34f,linen);
+            for(int j=-1;j<=1;j+=2){
+                detail.Box(.62f+j*.134f,.184f,-.21f,.042f,.339f,.35f,hide);
+                detail.Box(.62f+j*.09f,.399f,-.21f,.028f,.12f,.031f,hide);
+                detail.Box(-.53f+j*.092f,.042f,.19f,.176f,.052f,.262f,linen,-6*j);
+            }
+            detail.Box(.62f,.46f,-.21f,.21f,.032f,.032f,hide);
+            detail.Cylinder(new Vector3(.24f,.012f,-.32f),.061f,.324f,C(0x355854),7);
+            detail.Cylinder(new Vector3(.24f,.336f,-.32f),.054f,.057f,linen,7);
+            detail.Cylinder(new Vector3(.43f,.013f,.21f),.134f,.038f,linen,8);
+            for(int j=0;j<3;j++)
+                detail.Cylinder(new Vector3(.35f+.071f*j,.05f,.18f+.062f*(j&1)),.046f,.072f,
+                    C(j==1?0xa5422e:0xe79227),6,.039f);
+            detail.origin=Vector3.zero;detail.yaw=0;
+        }
+
         void Streetside(Camera camera,Vector3 target){
             detail.Clear();
             if(material==null)return;
@@ -370,6 +391,10 @@ namespace Haven
                     if(machines>0&&lot!=Draft&&t.lotParent==0&&!t.mapped&&SitePlant(lot,t))machines--;
                     continue;
                 }
+                if(t.kind==Kind.Park&&t.design==1&&t.walkEdges==0&&!t.mapped&&!t.parcel.Active&&
+                   !t.gardenShut&&t.lotParent==0&&lot!=Draft&&Rain<.18f&&Snow<.1f&&hour>=9&&hour<19&&
+                   (Pos(x,z)-eye).sqrMagnitude<58*58&&!Architecture.CustomModel(t))
+                    ParkPicnic(lot,t,minute);
                 if(t.kind==Kind.Shops&&t.design==4&&t.lotParent==0&&lot!=Draft&&displays>0&&
                    (Pos(x,z)-eye).sqrMagnitude<56*56&&GeometryUtility.TestPlanesAABB(planes,new Bounds(Pos(x,z),Vector3.one*27))){
                     int street=Access!=null?Access(lot):sim.Frontage(lot);
@@ -515,13 +540,15 @@ namespace Haven
                 }
                 var q=Quaternion.LookRotation(inward);
                 if(!bay){van=road+q*new Vector3(-1.5f,.1f,2.2f);heading=q*Vector3.right;}
+                float stopped=d.Bay>0?DockVan(d,dt,ref van,ref heading):dt;
                 int priorCount=Street.Count;
                 Submit(new StreetActor{Id=d.TruckId,Key=d.TruckId,Kind=StreetKind.Driver,Model=6,
                     Position=van,Forward=heading,Tile=d.Shop,Home=-1,Slot=-1,Network=-1,
-                    DoorFraction=SmoothStep(0,1,Min(dt,4-dt)/.092f),
+                    DoorFraction=SmoothStep(0,1,Min(stopped,4-dt)/.092f),
                     FreightFrom=d.Factory,FreightTo=d.Shop,FreightArrival=d.Arrival,FreightCases=d.Cases},0,false,d.Bay==0);
                 if(Street.Count==priorCount)continue;
-                if(!SpaceForPerson)continue;
+                if(!SpaceForPerson||stopped<0)continue;
+                dt=stopped;
                 var rear=bay?van-heading*3.05f+q*Vector3.forward*1.13f:van+q*Vector3.forward*1.21f;
                 if(!sim.Geometry.Dry(rear))continue;
                 ParkingPath carry=null;

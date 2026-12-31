@@ -31,6 +31,61 @@ namespace Haven {
             return list.ToArray();
         }
         bool HasStage(BlockSale row)=>row.deferred?.Length>0&&!Array.Exists(wallet.rows,b=>b.parentBlock==row.number&&!b.replacement);
+        void DismissOffers(int page){
+            var rows=(BlockSale[])wallet.rows.Clone();
+            rows[page].stageNotice=null;wallet.rows=rows;
+        }
+        // Preserve the observed cause per title. Old saves have no baseline,
+        // so their first observation never generates an alert.
+        bool ReadOffers(ref BlockSale row){
+            var entries=row.deferred;
+            var next=new int[entries.Length];
+            var order=new List<int>();
+            for(int i=0;i<entries.Length;i++){
+                var d=entries[i];
+                if((uint)d.id>=Count||tiles[d.id].kind!=Kind.Empty||
+                   (d.grid?CheckSite(Footprint.At(d.id,d.plan))!=null:
+                    d.shape==null||Curves.Restore(d.shape,tiles,d.plan.wings) is not CurveParcel shape||
+                    tiles[shape.street].kind!=Kind.Road||ParcelConflict(tiles,ParcelBook.For(tiles),shape)!=null)){
+                    next[i]=-1;continue;
+                }
+                order.Add(i);
+            }
+            order.Sort((a,b)=>DraftRank(entries[a].plan,entries[a].id).CompareTo(DraftRank(entries[b].plan,entries[b].id)));
+            drafts.Clear();
+            foreach(int i in order){
+                var d=entries[i];
+                next[i]=(int)DraftPermit(d.plan,Footprint.At(d.id,d.plan),out _,out _,out _);
+            }
+            return ObserveOffers(ref row,next);
+        }
+        bool ObserveOffers(ref BlockSale row,int[] next){
+            var entries=row.deferred;var prior=row.lastOffers;
+            row.lastOffers=next;
+            if(prior==null||prior.Length!=entries.Length)return false;
+            string message=null;int count=0;
+            for(int i=0;i<next.Length;i++){
+                if(prior[i]==next[i])continue;
+                bool recovery=next[i]>=0&&Eligible((Permit)next[i])&&(prior[i]<0||!Eligible((Permit)prior[i]));
+                if(!recovery&&next[i]>=0&&prior[i]>=0)continue;
+                string old=prior[i]<0?"Land":Short((Permit)prior[i]);
+                string current=next[i]<0?"Land changed":Short((Permit)next[i]);
+                message??=$"{old} → {current} · {Money(Catalog.Price(entries[i].plan))}";
+                count++;
+            }
+            if(message==null){
+                for(int i=0;i<next.Length;i++)if(prior[i]!=next[i]){row.stageNotice=null;break;}
+                return false;
+            }
+            row.stageNotice=message+(count>1?$"  +{count-1}":"")+"  ›";return true;
+        }
+        void CheckDeferred(){
+            if(wallet.rows==null||!Array.Exists(wallet.rows,HasStage))return;
+            var rows=(BlockSale[])wallet.rows.Clone();
+            for(int i=0;i<rows.Length;i++)if(HasStage(rows[i])&&ReadOffers(ref rows[i]))
+                Notify($"Projects · Block {rows[i].number}   {rows[i].stageNotice}");
+            wallet.rows=rows;
+        }
         bool ResumeStage(BlockSale row){
             if(!HasStage(row))return false;
             var lots=new List<CurveParcel>();var boxes=new List<Footprint>();var plans=new List<Tile>();var kept=new List<DeferredTitle>();
@@ -46,7 +101,7 @@ namespace Haven {
                     if(issue!=null){stageConflicts.Add(Location(id)+" · "+issue);continue;}
                     boxes.Add(box);
                 }else{
-                    var p=Curves.Restore(entry.shape,tiles);
+                    var p=Curves.Restore(entry.shape,tiles,t.wings);
                     if(p==null){stageConflicts.Add(Location(id)+" · Frontage changed");continue;}
                     string issue=ParcelConflict(tiles,ParcelBook.For(tiles),p);
                     if(lots.Exists(q=>p.Overlaps(q)))issue="Draft boundaries overlap";
@@ -59,7 +114,7 @@ namespace Haven {
             if(plans.Count==0){Notify("Draft kept  ·  "+blocked);return false;}
             PickTool((int)plans[0].kind);
             gridReview=lots.Count==0;reviewFollow=followRoad=!gridReview;
-            paintLots=reviewFill=false;rowLots=holdNextRow=true;
+            heldFace=null;paintLots=reviewFill=false;rowLots=holdNextRow=true;
             rowBase=plans[0];rowBase.parcel=default;
             resetSites.Clear();resetSites.AddRange(lots);resetBoxes.Clear();resetBoxes.AddRange(boxes);
             initialGaps.Clear();bendGaps.Clear();rowStop=null;
@@ -80,6 +135,85 @@ namespace Haven {
             FitFloors(ref t,t.rules.minFloors);reviewTiles[rowIndex]=t;ReviewQuote();
             if(rowError!=null){undoStreet();Notify("This shape needs its existing floors");}
         }
+        // Use the same snapshots as the street undo tool. Only substitutions,
+        // height reductions and deferrals are allowed while comparing.
+        Action originalMix,otherMix;
+        string mixReceipt;
+        bool alternative;
+        int mixRevision;
+        readonly string[] mixLines=new string[2];
+        Action SaveMix(){
+            var previous=undoStreet;RememberStreet();
+            var restore=undoStreet;undoStreet=previous;
+            return restore;
+        }
+        string MixStamp(){
+            var value=new System.Text.StringBuilder(rowError);
+            value.Append('|').Append(rowBill).Append('|').Append(reviewDoors).Append('|').Append(usableBays);
+            for(int i=0;i<reviewTiles.Count;i++)value.Append('|').Append(RowId(i)).Append('=').Append((int)QuotePermit(i));
+            return value.ToString();
+        }
+        string MixLine(){
+            int ready=0,pending=0,homes=0,jobs=0;
+            string reason=null;
+            for(int i=0;i<reviewTiles.Count;i++){
+                var plan=reviewTiles[i];plan.level=1;
+                if(plan.kind==Kind.Homes)homes+=Catalog.Capacity(plan);
+                jobs+=Catalog.JobCapacity(plan);
+                var p=QuotePermit(i);
+                if(p==Permit.Ready)ready++;else if(p==Permit.Review)pending++;else reason??=Short(p);
+            }
+            int blocked=reviewTiles.Count-ready-pending;
+            return $"{ready} eligible   {pending} review   {blocked} blocked   {skipped.Count} later\n"+
+                $"{homes} residents   {jobs} jobs   ·   {Money(EstimateStage(0).capital)}\n"+
+                (rowError??($"{reviewDoors} doors   {usableBays} bays   ·   "+(reason??"Clear")));
+        }
+        void BeginMix(){
+            originalMix=otherMix=SaveMix();alternative=true;RefreshMix();
+        }
+        void RefreshMix(){
+            blockTab=9;
+            if(alternative)otherMix=SaveMix();
+            // Replay both queues with fresh funds and applicant competition.
+            for(int i=0;i<2;i++){
+                bool useB=(i==1)==alternative;
+                (useB?otherMix:originalMix)();
+                mixLines[useB?1:0]=MixLine();
+            }
+            mixRevision=sim.Revision;mixReceipt=MixStamp();
+        }
+        void SwitchMix(){
+            if(alternative)otherMix=SaveMix();
+            alternative=!alternative;(alternative?otherMix:originalMix)();RefreshMix();
+        }
+        void MixSheet(float x,float y){
+            if(mixRevision!=sim.Revision)RefreshMix();
+            for(int i=0;i<2;i++){
+                float top=y+98*i;
+                bool active=alternative==(i==1);
+                if(PlannerButton(R(x,top,300,28),i==0?"A   ·   Original":"B   ·   Alternative",active)&&!active){SwitchMix();return;}
+                Txt(R(x+4,top+29,296,66),mixLines[i],13,active?AccentInk:TypeInk);
+            }
+            if(PlannerButton(R(x,y+200,42,30),"‹")){rowIndex=(rowIndex+reviewTiles.Count-1)%reviewTiles.Count;ReviewQuote();}
+            if(PlannerButton(R(x+258,y+200,42,30),"›")){rowIndex=(rowIndex+1)%reviewTiles.Count;ReviewQuote();}
+            Txt(R(x+45,y+200,210,30),$"Lot {rowIndex+1}  ·  {reviewTiles[rowIndex].kind}  ·  {QuotePermit(rowIndex)}",13,TypeInk,true,1);
+            if(alternative){
+                for(int i=0;i<streetUses.Length;i++){
+                    var use=streetUses[i];
+                    if(PlannerButton(R(x+i*75,y+236,73,31),Names[(int)use],reviewTiles[rowIndex].kind==use)){
+                        ChangeDraftUse(use);RefreshMix();return;
+                    }
+                }
+                if(PlannerButton(R(x,y+272,97,30),"Lower")){LowerStage();RefreshMix();return;}
+                if(PlannerButton(R(x+101,y+272,97,30),"Defer")){SkipLot();RefreshMix();return;}
+                if(PlannerButton(R(x+202,y+272,98,30),"Reset B")){originalMix();RefreshMix();return;}
+            }else Txt(R(x,y+240,300,40),"Select B to change this plan.",14,SecondaryInk);
+            if(PlannerButton(R(x,y+315,143,33),"Keep "+(alternative?"B":"A")+"  ·  Stage"))blockTab=6;
+            if(PlannerButton(R(x+149,y+315,151,33),"School costs")){QuoteSchool();blockTab=10;}
+        }
+        void OpenStage(){
+            zoneAdvanced=true;blockTab=6;works.pick=0;foldBlock=false;ReviewQuote();
+        }
         void StageSheet(float x,float y){
             int count=reviewSites.Count;
             Txt(R(x,y,300,24),resumedFrom==0?"Build in stages":"Continuing block "+resumedFrom,17,TypeInk,true);
@@ -91,19 +225,20 @@ namespace Haven {
                 if(QuotePermit(i)==Permit.Ready)ready++;
                 if(QuotePermit(i)==Permit.Review)review++;
             }
-            Txt(R(x,y+30,300,24),$"{ready} ready  ·  {review} under review  ·  {count-ready-review} blocked",14,AccentInk,true);
+            Txt(R(x,y+30,300,24),$"{ready} eligible  ·  {review} in review  ·  {count-ready-review} blocked",14,AccentInk,true);
             Txt(R(x,y+56,300,24),$"{skipped.Count} deferred  {Money(later)}   ·   Paid {Money(paid)}",13,TypeInk);
             Txt(R(x,y+83,300,24),$"Walk {Money(crossing?.Price??0)}   ·   Works {Money(works.active?orderQuote.price:0)}",14,TypeInk,true);
             if(PlannerButton(R(x,y+116,48,33),"‹")){rowIndex=(rowIndex+count-1)%count;ReviewQuote();}
             if(PlannerButton(R(x+252,y+116,48,33),"›")){rowIndex=(rowIndex+1)%count;ReviewQuote();}
             Txt(R(x+48,y+116,204,33),$"{rowIndex+1}  {Names[(int)reviewTiles[rowIndex].kind]}  ·  {QuotePermit(rowIndex)}",14,TypeInk,true,1);
             var t=reviewTiles[rowIndex];
-            Txt(R(x,y+154,300,24),rowDetail,13,TypeInk);
-            Txt(R(x,y+181,300,24),$"{Catalog.AllowedTiers(t)} · {CitySim.OpeningSize(t)} need / {selectedRoom} open",14,TypeInk);
+            Txt(R(x,y+154,300,24),!IncludesWorks&&(QuotePermit(rowIndex)==Permit.Costs||QuotePermit(rowIndex)==Permit.Credit)?rowStatus:rowDetail,13,TypeInk);
+            Txt(R(x,y+181,300,24),!IncludesWorks&&(QuotePermit(rowIndex)==Permit.Costs||QuotePermit(rowIndex)==Permit.Credit)?marketLine:$"{Catalog.AllowedTiers(t)} · {CitySim.OpeningSize(t)} need / {selectedRoom} open",14,TypeInk);
             if(PlannerButton(R(x,y+213,148,33),"Defer lot"))SkipLot();
             if(PlannerButton(R(x+153,y+213,147,33),QuotePermit(rowIndex)==Permit.Size?"Try smaller":"Lower minimum")){if(QuotePermit(rowIndex)==Permit.Size)blockTab=8;else LowerStage();}
-            if(PlannerButton(R(x,y+251,148,33),"Stage options"))blockTab=8;
-            if(PlannerButton(R(x+153,y+251,147,33),"Undo")&&undoStreet!=null)undoStreet();
+            if(PlannerButton(R(x,y+251,112,33),"Stage options"))blockTab=8;
+            if(PlannerButton(R(x+117,y+251,112,33),"Two plans")){BeginMix();return;}
+            if(PlannerButton(R(x+234,y+251,66,33),"Undo")&&undoStreet!=null)undoStreet();
             if(PlannerButton(R(x,y+291,146,33),"Compare uses"))blockTab=7;
             if(PlannerButton(R(x+153,y+291,147,33),streetStudy?(showFuture?"Painted plan":"Full build-out"):"First openings")){
                 if(streetStudy&&!showFuture)showFuture=true;

@@ -82,7 +82,7 @@ Seven real city centers are built from OpenStreetMap data and work offline. Each
 
 <sub>New York is the seventh. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
-Press **X** to toggle street names. Select a mapped building and choose **Photo to 3D** to [fit a facade offline with Local photo or generate a design with Luna or Sol](docs/GUIDE.md#street-names-and-photo-buildings). Preview it on the street before applying it.
+Press **X** to toggle street names. Select a building and open **Details → Studio** to [fit a photo, describe a facade, add a storefront or restyle a neighborhood](docs/GUIDE.md#architecture-studio). The offline tools work without an API key. Luna and Sol require OpenAI access.
 
 In **Real maps → Paris**, press **U → Greater Paris / Regional map** to explore the [Paris rail network](docs/PARIS-RAIL.md). Use **Visit in 3D** to build in the suburbs, or **Follow in 3D** on a passenger itinerary to ride across the city boundary. Press **Y** to edit Atlas Rail.
 

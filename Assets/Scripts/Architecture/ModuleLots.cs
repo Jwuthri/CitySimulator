@@ -37,7 +37,7 @@ namespace Haven
             }
             if(t.kind==Kind.Clinic)return "Hospital SetA";
             if(t.kind==Kind.Power)return t.design==5?"Gas SetA":null;
-            if(t.kind==Kind.Water)return t.design==0||t.design==1||t.design==3?"Pump SetA":null;
+            if(t.kind==Kind.Water)return t.design==0||t.design==1?"Pump SetA":null;
             if(Pick(1180,4)==0)return null;
             if(t.kind==Kind.Homes){
                 int tier=income==0?Pick(1181,3):Clamp(income-1,0,2);
@@ -144,7 +144,7 @@ namespace Haven
                         eaves:house&&replaceRoof?eaves:0);
                     if(!replaceRoof||!top)
                         if(kit.sockets.TryGetValue(slot,out var sockets))
-                            Attach(sockets,center,angle,top||house&&!replaceRoof,!windows,entrance,t,2491+i*41+k*73+j*37);
+                            Attach(sockets,center,angle,top,house,replaceRoof,!windows,entrance,t,2491+i*41+k*73+j*37,mask,entry*6*nx/w-center.x);
                 }
             }
             g.origin=savedOrigin;g.scale=savedScale;
@@ -211,6 +211,17 @@ namespace Haven
             if(rear!=null)g.KitPart(rear,offset,Vector3.one*scale,angle);
         }
 
+        // Keep the treatment basins and intake bridges distinct from a well.
+        // Leave a rear strip for the operating aerators in the site's own frame.
+        internal void TreatmentWorks(Tile t){
+            Yard(Paving);
+            var origin=g.origin;var scale=g.scale;
+            g.origin=g.WorldPoint(V(0,.025f,-1.33f));
+            g.scale=Vector3.Scale(scale,V(.82f,1,.82f));
+            Waterworks(true);
+            g.origin=origin;g.scale=scale;
+            ProcessYard(t);
+        }
         internal bool UtilityModules(Tile t){
             if(KitName(t,1)==null)return false;
             Yard(Concrete);

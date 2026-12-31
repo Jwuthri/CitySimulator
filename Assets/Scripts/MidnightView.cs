@@ -34,10 +34,21 @@ namespace Haven
                !traffic.CanReplay || Editing || vessel>=0)return false;
             // A slow market or census must not turn into a blocking wait
             // just because it has crossed a wall-clock threshold.
+            double started=Time.realtimeSinceStartupAsDouble;
             StartDaySample(false);
             bool ready=saveCapture!=null?saveCapture.IsCompleted:sim.PollDay();
+            if(ready&&saveCapture==null&&sim.StreamHousing){
+                // FinishDay is idempotent. The next replay polls the index,
+                // and any input that ends replay joins it before inspection.
+                // A busy publication can spend the frame budget on services
+                // alone. Leave seat publication and street setup for the next
+                // frame in that case, even if there are no displaced families.
+                ready=sim.FinishDay(true)&&Time.realtimeSinceStartupAsDouble-started<.004&&
+                    !traffic.WaitForStreetIndex(FastRouteRevision);
+            }
             EndDaySample(false);
-            if(ready)return false;
+            double joined=MidnightProbe.Active?Time.realtimeSinceStartupAsDouble:0;
+            if(ready){MidnightProbe.Frame(started,joined);return false;}
             // A press can start editing or inspecting. Always finish before
             // dispatching input that needs resident or seat data.
             if(!diagnostic){
@@ -52,6 +63,7 @@ namespace Haven
             traffic.Replay(cam);
             DrawEvents();
             view.Render(distance,night,dusk,0,clock);
+            MidnightProbe.Frame(started,joined);
             replayedFrames++;
             // Preserve elapsed time up to the same 100ms catch-up cap
             // as a single long frame. Never skip a calendar boundary.

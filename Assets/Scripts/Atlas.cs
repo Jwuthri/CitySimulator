@@ -7,12 +7,12 @@ namespace Haven
     {
         static readonly string[] CityNames={"Port Azure","Paris","San Francisco","New York","London","New Haven","Delta Reach",DenseName};
         static readonly string[] Sights={"Harbor fairground","Eiffel Tower","Golden Gate Bridge","Statue of Liberty","Elizabeth Tower","Open coastline","River deltas","100,000 residents"};
-        static readonly string[] Regions={"Paris","San Francisco","New York","London","Tokyo","Barcelona","Dubai"};
-        static readonly string[] Places={"Champ de Mars","Financial District","Midtown","Westminster","Marunouchi","Eixample","Downtown"};
-        static readonly int[] Footprints={84381,53705,62811,81375,129819,116171,28288};
-        readonly Texture2D[] atlas=new Texture2D[15];
+        static readonly string[] Regions={"Paris","San Francisco","New York","London","Tokyo","Barcelona","Dubai","Amsterdam"};
+        static readonly string[] Places={"Champ de Mars","Financial District","Midtown","Westminster","Marunouchi","Eixample","Downtown","Dam Square"};
+        static readonly int[] Footprints={84381,53705,62811,81375,129819,116171,28288,90425};
+        readonly Texture2D[] atlas=new Texture2D[16];
         bool IsLandmark(int i)=>Bay.World!=0&&Bay.Protected(i);
-        string LandmarkName=>RealRegion.Active?(Bay.World==5?"Eiffel Tower":Bay.World==10?"Sagrada Família":Bay.World==11?"Burj Khalifa":"Elizabeth Tower"):Sights[Bay.World];
+        string LandmarkName=>RealRegion.Active?(Bay.World==5?"Eiffel Tower":Bay.World==10?"Sagrada Família":Bay.World==12?"Dam Square":Bay.World==11?"Burj Khalifa":"Elizabeth Tower"):Sights[Bay.World];
         Texture2D Thumbnail(int id){
             if(atlas[id])return atlas[id];
             if(id>=8){
@@ -71,7 +71,8 @@ namespace Haven
             if(mappedPicker){
                 Entry(12,0,y+32);Entry(13,1,y+32);Entry(14,2,y+32);Entry(10,3,y+32);
                 Entry(8,0,y+223);Entry(11,1,y+223);Entry(9,2,y+223);
-                if(Button(R(x,y+191,730,29),UnionCityName+"     ·     Union Square reconstruction     ·     Separate save",citySelection==UnionCity))citySelection=UnionCity;
+                if(Button(R(x,y+191,533,29),UnionCityName+"     ·     Union Square reconstruction     ·     Separate save",citySelection==UnionCity))citySelection=UnionCity;
+                if(Button(R(x+539,y+191,191,29),"Amsterdam   ·   Dam",citySelection==15))citySelection=15;
                 bool union=citySelection==UnionCity;
                 int region=union?1:citySelection-8;
                 var liveCard=R(x+555,y+223,175,156);
@@ -81,7 +82,7 @@ namespace Haven
                 var liveName=union?"Live Union Square":"Live "+Regions[region];
                 Txt(R(x+587,y+229,141,32),liveName,liveName.Length>13?14:18,White,true);
                 Txt(R(x+570,y+265,152,22),"Weather · Flights",14,Mint);
-                Txt(R(x+570,y+287,152,22),"Transit · Bikes · 7 d",14,Mint);
+                Txt(R(x+570,y+287,152,22),region==7?"Recorded history":"Transit · Bikes · 7 d",14,Mint);
                 Txt(R(x+567,y+324,151,40),"Explore online  ›",14,White,true,1);
                 if(Action(liveCard,"Explore "+liveName)){
                     StartCoroutine(LaunchLiveParis(region+5,unionSquare:union));return;
@@ -105,12 +106,12 @@ namespace Haven
             Fill(R(x,y,729,1),Line);
             Txt(R(x,y+24,401,38),citySelection==UnionCity?(System.IO.File.Exists(StudyPath())?"Separate save   ·   Shift + B for local mesh review":"Starting creates a new save branch."):mappedPicker?"Live mode pauses your city. Starting a city replaces it.":"Starting a city replaces your unsaved progress.",14,Muted);
             if(Button(R(x+399,y+21,92,42),"Cancel"))Close();
-            string label=citySelection==UnionCity?"Union Square":citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
+            string label=citySelection==UnionCity?"Union Square":!mappedPicker&&citySelection==15?"Crossbay":mappedPicker?Regions[citySelection-8]:CityNames[citySelection];
             if(PrimaryButton(R(x+504,y+21,225,42),"Start "+label)){
                 int id=citySelection;
                 LeaveCity("Start",()=>{
                     if(id==UnionCity)StartCoroutine(LaunchRegion(6,true));
-                    else if(id>=8&&id<15)StartCoroutine(LaunchRegion(id-3));
+                    else if(mappedPicker&&id>=8&&id<=15)StartCoroutine(LaunchRegion(id-3));
                     else StartCoroutine(StageCity(label,id<=4,()=>id==15?Crossbay():id==7?Eastbank(eastbankPopulation):null,id==6,id>0&&id<5?id:0));
                 });
             }

@@ -12,7 +12,8 @@ namespace Haven
         struct LineDay
         {
             public int routeKey,rate,priorMinute,minutes,priorBoarded,observed;
-            public long costMinutes;
+            public long costMinutes,fareMinutes;
+            public int fareRate;public bool fareKnown;
             internal void Accrue(int now,int riders,int monthly){
                 // Following a journey can revisit an earlier time today.
                 // Keep the latest observation so replaying those minutes
@@ -20,7 +21,7 @@ namespace Haven
                 if(now<priorMinute)return;
                 if(rate>0&&now>priorMinute){
                     int dt=now-priorMinute;
-                    costMinutes+=(long)dt*rate;minutes+=dt;
+                    costMinutes+=(long)dt*rate;fareMinutes+=(long)dt*fareRate;minutes+=dt;
                     observed+=Max(0,riders-priorBoarded);
                 }
                 priorMinute=now;priorBoarded=riders;rate=monthly;
@@ -79,6 +80,7 @@ namespace Haven
                 if(key!=0){
                     r.routeKey=key;
                     r.Accrue(minute,s.boarded,buses.Lines[line].Cost);
+                    r.fareRate=wallet.TransitPass?0:sim.FareRiders(line)*TicketPrice.For(line,wallet.BusTariffs);r.fareKnown=true;
                 }
                 r.samples++;
                 r.boarded=Max(r.boarded,s.boarded);

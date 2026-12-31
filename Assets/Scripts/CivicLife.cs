@@ -76,11 +76,11 @@ namespace Haven
             next[0]=new CityStory{day=day,title=title,body=body,location=lot+1};
             items=next;
         }
-        internal void Election(int day,CityStats s){
+        internal void Election(int day,CityStats s,int rival=-1){
             bool kept=pledge>0&&Metric(party,s)>=target;
             lastVote=Clamp(approval+(pledge==0?0:kept?8:-10),0,100);
             terms++;lost=lastVote<=50;
-            if(lost)party=(party+1)%3;
+            if(lost)party=rival<0?(party+1)%3:rival;
             else wins++;
             Add(ref paper,day,Party(party)+(lost?" takes city hall":" wins another term"),
                 $"Incumbent vote {lastVote}%   ·   "+(pledge==0?"No pledge":kept?"Promise kept":"Promise missed"));
@@ -205,7 +205,8 @@ namespace Haven
                     $"{jobless:N0} seeking work   ·   Average home ${Market.AveragePrice:N0}   ·   Approval {v.approval}%");
                 }
                 v.priorPrice=Market.AveragePrice;v.births=State.Milestones.Births;v.estates=State.Milestones.Estates;v.evictions=State.HousingEvictions;
-                if(day>=v.due&&living>0)v.Election(day,operating);
+                State.compact.Poll(v,operating);
+                if(day>=v.due&&living>0)v.Election(day,operating,State.compact.Seats>0?State.compact.Opposition(v.party):-1);
             }
             if(BuildingCount>0&&v.FireDue(day,living)){
                 for(int j=0;j<Min(128,BuildingCount);j++){

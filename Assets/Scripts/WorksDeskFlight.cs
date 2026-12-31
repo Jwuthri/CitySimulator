@@ -208,6 +208,19 @@ namespace Haven
                 var path=new List<Vector3>();
                 Check(RoadLeg(path,a,b,true)&&path.Exists(v=>v.y>6),"vehicle climbs deck");
                 Check(sim.StreetGrid(a)!=sim.StreetGrid(root)&&sim.VehicleGroup(a)!=sim.VehicleGroup(root),"isolated utilities and traffic");
+                rampSpacing=3;rampSide=0;
+                int cash=wallet.Money;
+                var conflict=root+3+N;
+                tiles[conflict].publicPath=true;
+                Check(RampPlan(root,p,rampLots)!=null&&wallet.Money==cash,"ramp path protected");
+                tiles[conflict].publicPath=false;
+                string rampProblem=RampPlan(root,p,rampLots);
+                Check(rampProblem==null&&rampLots.Count==36,"interchange plan "+rampProblem);
+                if(rampProblem==null&&BuildRamps(root,p)){
+                    Check(sim.VehicleGroup(a)==sim.VehicleGroup(root)&&wallet.Money==cash-36*CitySim.Price(Kind.Road),"interchange routes");
+                    UndoEdit();
+                    Check(tiles[conflict].kind==Kind.Empty&&tiles[root].raised.Active&&wallet.Money==cash,"interchange undo");
+                }
                 StreetActor actor=default;
                 Check(view.PickSurface(new Ray(Pos(root%N,root/N+1)+Vector3.up*50,Vector3.down),root+N,ref actor,float.PositiveInfinity)==root,"deck pick");
                 Close();Aim(root,77,13,36);hideUI=true;

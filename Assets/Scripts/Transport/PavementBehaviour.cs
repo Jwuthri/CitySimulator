@@ -6,18 +6,75 @@ namespace Haven
 {
     public sealed partial class Transit
     {
-        int avoidanceLeft;
+        int avoidanceLeft,greetingBudget;
+        readonly SocialTie[] greetingTies=new SocialTie[4];
+        void PassingGreeting(ref StreetActor a,ref Vector4 pose){
+            if(greetingBudget<=0||a.Id<=0||a.Kind!=StreetKind.Walker||a.Activity!=StreetActivity.None||
+               a.Outing||a.Phase!=RidePhase.None||a.Stroller||a.Partner!=0||pose.w!=0||a.AtEntrance||a.Hold!=TrafficHold.None)return;
+            greetingBudget--;
+            int count=sim.Relations(a.Id,greetingTies);
+            for(int k=0;k<count;k++){
+                var tie=greetingTies[k];
+                if(tie.Score<30&&!tie.Partner||!visibleLastFrame.TryGetValue(tie.Other,out var peer)||
+                   peer.kind!=StreetKind.Walker)continue;
+                var delta=peer.position-a.Position;
+                if(Abs(delta.y)>.52f||delta.sqrMagnitude>5.2f*5.2f||delta.sqrMagnitude<.64f||
+                   Vector3.Dot(a.Forward,delta)<0||!sim.Geometry.Check(a.Position,peer.position))continue;
+                float turn=Atan2(delta.x*a.Forward.z-delta.z*a.Forward.x,Vector3.Dot(delta,a.Forward));
+                float weight=SmoothStep(0,1,InverseLerp(5.2f,3.5f,delta.magnitude))*
+                             SmoothStep(0,1,InverseLerp(.8f,1.55f,delta.magnitude));
+                pose=new Vector4(pose.x,Clamp(turn,-.83f,.83f)*weight,Max(.01f,weight),11);
+                a.Partner=tie.Other;a.Activity=StreetActivity.Greeting;
+                return;
+            }
+        }
+        static Vector3 WatchGrip(int id,double seconds){
+            float t=Repeat((float)(seconds%3600)+id%37,19);
+            float u=SmoothStep(0,1,Clamp01(Min(t,3.3f-t)*2));
+            return Vector3.Lerp(new Vector3(.235f,.81f,.105f),new Vector3(.115f,1.285f,.317f),u);
+        }
+        static Vector3 PhoneGrip(int id,double seconds){
+            float t=(float)(seconds%3600)+id%19;
+            float u=SmoothStep(0,1,Clamp01(Min(Repeat(t,10)-6,9-Repeat(t,10))));
+            return new Vector3(.205f+.013f*Sin(2*t),1.19f+.073f*u+.012f*Sin(t),.367f-.042f*u);
+        }
         Vector3 sirenPoint;
         bool sirenNear;
+        readonly (Vector3 at,Vector3 velocity)[] passingCars=new (Vector3,Vector3)[48];
+        int carCount;
+        float CrossingGlance(in StreetActor walker){
+            float best=0,look=0;
+            for(int i=0;i<carCount;i++){
+                var car=passingCars[i];
+                var offset=car.at-walker.Position;
+                if(Abs(offset.y)>1.7f||offset.sqrMagnitude>24*24||Vector3.Dot(offset,walker.Forward)<-1)continue;
+                float speed2=car.velocity.sqrMagnitude;
+                float time=-Vector3.Dot(offset,car.velocity)/Max(1,speed2);
+                if(time<-.12f||time>3.8f)continue;
+                float miss=(offset+time*car.velocity).sqrMagnitude;
+                float priority=Clamp01((81-miss)/66)*Clamp01((3.8f-time)*.63f)*Clamp01((time+.12f)*3);
+                if(priority<=best)continue;
+                best=priority;
+                look=Atan2(offset.x*walker.Forward.z-offset.z*walker.Forward.x,Vector3.Dot(offset,walker.Forward));
+            }
+            // Check the opposite approach during gaps in traffic.
+            float scan=.54f*Sin((float)(CitySecond%3600)*1.68f+walker.Id%29);
+            return Lerp(scan,Clamp(look,-.82f,.82f),best);
+        }
         void PreparePedestrians(){
+            greetingBudget=RoundToInt(32*streetQuality);
             avoidanceLeft=RoundToInt(46*streetQuality);
             float nearest=80*80;
             sirenNear=false;
+            carCount=0;
             // Reuse the submitted emergency vehicles from the last tick.
             for(int j=0;j<Street.Count;j++){
                 ref var a=ref Street.Items[j];
-                if(!a.Urgent||a.Kind!=StreetKind.Driver)continue;
+                if(a.Kind!=StreetKind.Driver)continue;
                 float d=(a.Position-eye).sqrMagnitude;
+                if(d<64*64&&a.Speed>.75f&&carCount<passingCars.Length)
+                    passingCars[carCount++]=(a.Position,a.Forward*a.Speed);
+                if(!a.Urgent)continue;
                 if(d>=nearest)continue;
                 nearest=d;sirenPoint=a.Position;sirenNear=true;
             }
@@ -95,7 +152,7 @@ namespace Haven
                     var delta=sirenPoint-a.Position;
                     turn=Clamp(Atan2(delta.x*a.Forward.z-delta.z*a.Forward.x,Vector3.Dot(delta,a.Forward)),-.87f,.87f);
                 }else if(a.Hold==TrafficHold.Crossing||a.Hold==TrafficHold.Signal){
-                    turn=.59f*Sin((float)(CitySecond%3600)*2.18f+a.Id%29);
+                    turn=CrossingGlance(a);
                 }
                 if(Umbrella(a)&&propBudget>0)pose=new Vector4(cycle<0?-1:pose.x,turn,1,8);
                 else if(Abs(turn)>.001f)pose=cycle<0?new Vector4(turn,0,.056f,-3):new Vector4(pose.x,turn,1,10);

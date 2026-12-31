@@ -10,7 +10,46 @@ namespace Haven
     {
         internal const int Size=512,MaxRows=48,MaxColumns=32,Capacity=256;
         public int tile,seed,face,rows,columns,wall,roof;
-        public bool relief;
+        public bool relief,rooms,wrap,generated,districtStyle;
+        public int graphic;
+        public string brief;
+        // The published model is immutable. Saves flatten the layers so that
+        // Unity never needs to serialize a recursive object graph.
+        [NonSerialized] internal PhotoFacade[] others;
+        internal PhotoFacade Single(){
+            var item=Copy();item.others=null;return item;
+        }
+        internal System.Collections.Generic.IEnumerable<PhotoFacade> Layers(){
+            yield return this;
+            if(others!=null)foreach(var item in others)yield return item;
+        }
+        internal PhotoFacade Find(int side,bool sign=false){
+            if(face==side&&(graphic!=0)==sign)return this;
+            if(others!=null)foreach(var item in others)
+                if(item.face==side&&(item.graphic!=0)==sign)return item;
+            return null;
+        }
+        internal PhotoFacade Wrapped(){
+            if(graphic==0&&wrap)return this;
+            if(others!=null)foreach(var item in others)if(item.graphic==0&&item.wrap)return item;
+            return null;
+        }
+        internal PhotoFacade BaseWall(){
+            if(graphic==0)return this;
+            if(others!=null)foreach(var item in others)if(item.graphic==0)return item;
+            return null;
+        }
+        internal static PhotoFacade Merge(PhotoFacade prior,PhotoFacade edit){
+            var next=edit.Single();
+            if(prior==null)return next;
+            var rest=new System.Collections.Generic.List<PhotoFacade>();
+            foreach(var item in prior.Layers()){
+                if(item.face==edit.face&&(item.graphic!=0)==(edit.graphic!=0))continue;
+                rest.Add(item.Single());
+            }
+            next.others=rest.ToArray();
+            return next;
+        }
         public byte[] openings;
         public string jpeg;
         public PhotoMethod method;
@@ -64,15 +103,29 @@ namespace Haven
         }
         internal bool Valid(MapFeature f)=>tile==f.tile&&seed==f.seed&&f.type==1&&
             (uint)face<Faces(f)&&Width(f,face)>.1f&&rows>=1&&rows<=MaxRows&&columns>=1&&columns<=MaxColumns&&
-            (uint)roof<=2&&(roof!=2||CanPitch(f))&&jpeg!=null&&jpeg.Length>0&&jpeg.Length<1024*1024&&
-            (method==PhotoMethod.Local||((method==PhotoMethod.Luna||method==PhotoMethod.Sol)&&plan?.Valid()==true));
+            generated==f.generated&&(uint)graphic<=4&&(uint)roof<=2&&(roof!=2||CanPitch(f))&&
+            (string.IsNullOrEmpty(jpeg)?graphic==0&&plan?.Valid()==true:jpeg.Length<1024*1024)&&
+            (method==PhotoMethod.Local?plan==null||plan.Valid():((method==PhotoMethod.Luna||method==PhotoMethod.Sol)&&plan?.Valid()==true));
     }
 
     public static partial class MappedArt
     {
+        // A standalone shop sign leaves the existing building and all its
+        // detailing intact, even before a player has designed any wall.
+        internal static void ShopOnly(Geo g,MapFeature f,PhotoFacade layers){
+            int n=PhotoFacade.Faces(f);
+            bool flip=PhotoFacade.Area(f,0,n)<0;
+            foreach(var layer in layers.Layers()){
+                int j=layer.face,next=(j+1)%n;
+                var a=f.points[flip?next:j];var b=f.points[flip?j:next];
+                ShopGraphic(g,layer,At(a,f.minHeight),b-a,f.height-f.minHeight);
+            }
+        }
+
         // Keep the survey's exact cap, courtyards, bottom and total height.
         // The same faces are generated for rendering, ray tests and selection.
-        static void PhotoBuilding(Geo g,MapFeature f,PhotoFacade photo,int lod){
+        internal static void PhotoBuilding(Geo g,MapFeature f,PhotoFacade layers,int lod){
+            var photo=layers.BaseWall()??layers;
             int n=PhotoFacade.Faces(f);
             Vector3 center=default;
             for(int i=0;i<n;i++)center+=f.points[i];
@@ -80,7 +133,7 @@ namespace Haven
             float bottom=Max(0,f.minHeight);
             float top=f.height;
             float eave=photo.roof==2?top-Min(3.4f,(top-bottom)*.2f):top;
-            var design=photo.method==PhotoMethod.Local?null:photo.plan;
+            var design=photo.plan;
             var wall=Surface(design!=null?FacadePlan.Color(design.wall):photo.wall,London);
             var cap=Surface(design!=null?FacadePlan.Color(design.roofColor):photo.roof==2?0x465866:0x908982,photo.roof==2?Zinc:Gravel);
             for(int k=0;k<f.rings.Length;k++){
@@ -92,9 +145,17 @@ namespace Haven
                     float width=(b-a).magnitude;
                     if(width<.01f)continue;
                     var u=At(a,eave);var v=At(b,eave);
-                    if(j==photo.face&&design!=null)DesignedWall(g,design,At(a,bottom),b-a,eave-bottom,lod);
-                    else if(j==photo.face)PhotoWall(g,photo,At(a,bottom),b-a,eave-bottom,lod);
-                    else Patch(g,At(a,bottom),u,v,At(b,bottom),wall);
+                    var side=layers.Find(j);
+                    if(side==null&&k==0&&width>1.4f){
+                        if(layers.Wrapped() is PhotoFacade wrapped)side=wrapped;
+                        else if(f.generated)side=StudioPlans.Neutral(f,j,photo);
+                    }
+                    var origin=At(a,bottom);
+                    if(side?.plan!=null)DesignedWall(g,side.plan,origin,b-a,eave-bottom,lod,lod==Close&&side.face==j?StudioRooms.Window(side,width,eave-bottom):default);
+                    else if(side!=null)PhotoWall(g,side,origin,b-a,eave-bottom,lod);
+                    else Patch(g,origin,u,v,At(b,bottom),wall);
+                    var sign=layers.Find(j,true);
+                    if(sign!=null)ShopGraphic(g,sign,origin,b-a,eave-bottom);
                     if(photo.roof==2){
                         var upper=At(center+(a-center)*.36f,top);
                         var other=At(center+(b-center)*.36f,top);
@@ -125,6 +186,7 @@ namespace Haven
             }
             float bay=edge.magnitude/photo.columns,story=height/photo.rows;
             if(!photo.relief||lod==Far||bay<.65f||story<1){Patch(0,0,1,1);return;}
+            var room=lod==Close?StudioRooms.Window(photo,edge.magnitude,height):default;
             float recess=Min(.22f,bay*.1f);
             var inset=-outwards*recess;
             var lining=Color32.Lerp(C(photo.wall),Dark,.35f);
@@ -144,7 +206,8 @@ namespace Haven
                     Patch(x,head,x1,top);
                     Patch(x,sill,left,head);
                     Patch(right,sill,x1,head);
-                    Patch(left,sill,right,head,-recess);
+                    if(StudioRooms.Match(room,left*edge.magnitude,sill*height))Furnish(g,origin,edge.normalized,room);
+                    else Patch(left,sill,right,head,-recess);
                     var a=P(left,sill);var b=P(left,head);var c=P(right,head);var d=P(right,sill);
                     g.Quad(a,b,b+inset,a+inset,lining);
                     g.Quad(b,c,c+inset,b+inset,lining);

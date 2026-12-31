@@ -187,7 +187,7 @@ namespace Haven
                 catch(Exception e){u.problem="Refresh rejected";Debug.LogWarning(e.Message);}
                 s.loading=null;
             }
-            if(!u.FinishedWorld())return;
+            if(s.place.id==12||!u.FinishedWorld())return;
             int id=s.place.id;
             string folder=u.WorldFolder(id);
             if(folder==s.worldFolder)return;

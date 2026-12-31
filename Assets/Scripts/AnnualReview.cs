@@ -142,7 +142,8 @@ namespace Haven
                 Txt(R(x,y+338,665,24),"GDP is an annual rate at month close. Cash flows sum posted amounts.",14,Pearl);
             }
             Txt(R(x,y+380,662,30),NextStar(),16,Gold,true);
-            if(Button(R(x,y+424,202,39),"Monthly trends")){Open(Panel.Budget);showAccounts=true;}
+            if(Button(R(x,y+424,104,39),"Trends")){Open(Panel.Budget);showAccounts=true;}
+            if(Button(R(x+108,y+424,96,39),wallet.careMedalYear>0&&wallet.careMedalYear==end/360?"Care ✓":"Decisions")){Neighbourhood(-1,3);return;}
             if(Button(R(x+209,y+424,214,39),$"Saved streets   ·   {streetReadings.Count}"))OpenWatch(streetReadings.Count==0?-1:streetReadings[0].id);
             if(PrimaryButton(R(x+434,y+424,232,39),"Compare saves")){OpenBranches();OpenComparison();}
         }

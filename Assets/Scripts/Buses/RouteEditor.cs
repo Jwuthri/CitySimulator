@@ -79,7 +79,7 @@ namespace Haven
                     length+=Segment(j,k<plan.Count&&offsets[k]==j?k++:-1).length;
                 path.AddRange(cells);
             }
-            needed=FleetTarget(length,l.frequency);metres=RoundToInt(length);
+            needed=Min(MaxFleet,FleetTarget(length,l.frequency)+(l.extraCoach?1:0));metres=RoundToInt(length);
             return charge>sim.State.Money?"Insufficient funds":null;
         }
     }

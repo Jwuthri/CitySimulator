@@ -64,7 +64,7 @@ namespace Haven
             for(uint seed=0;seed<64;seed++){
                 var blocked=new PavementProps(seed,0,false,E);
                 var free=new PavementProps(seed,0,false,0);
-                if(blocked.hydrant||blocked.planter||free.bench&&free.planter||free.lamp&&free.hydrant)
+                if(blocked.verge||blocked.fitting!=0||blocked.hydrant||blocked.planter||free.bench&&free.planter||free.lamp&&free.hydrant)
                     throw new System.Exception("Street furniture overlaps the driveway or another prop");
             }
             var g=new Geo();
@@ -105,7 +105,11 @@ namespace Haven
             if(!Grid.Inside(x,z)||map[Grid.Index(x,z)].slip!=0)return 0;
             bool Access(int u,int v){
                 if(!Grid.Inside(u,v))return false;
-                int i=Footprint.Owner(map,Grid.Index(u,v));
+                int cell=Grid.Index(u,v);
+                // Reserve the curb only where a walking route actually ends.
+                // Keep bays and furniture clear of the public entrance.
+                if(map[cell].publicPath&&PublicPaths.For(map).Entrance(Grid.Index(x,z),cell))return true;
+                int i=Footprint.Owner(map,cell);
                 return map[i].kind==Kind.Parking || map[i].wings.site.HasParking || map[i].walkEdges!=0;
             }
             return (Access(x,z+1)?N:0)|(Access(x+1,z)?E:0)|(Access(x,z-1)?S:0)|(Access(x-1,z)?W:0);
@@ -451,8 +455,12 @@ namespace Haven
         // test. Selection includes low-detail props before their mesh is visible.
         internal readonly struct PavementProps
         {
-            public readonly bool bed,bench,lamp,planter,hydrant;
+            public readonly bool bed,bench,lamp,planter,hydrant,verge;
+            public readonly int fitting;
             public readonly float offset;
+            // Place secondary furniture toward a property line, opposite
+            // the tree bed. Leave the centre clear for doors and paths.
+            public float FittingZ=>offset<0?6.61f:-6.61f;
             public readonly uint key;
             internal PavementProps(uint seed,int s,bool horizontal,int drives,byte edge=0)
             {
@@ -460,6 +468,8 @@ namespace Haven
                 offset=(key&1)==0?3.8f:-3.8f;
                 int bit=horizontal?(s==0?S:N):(s==0?E:W);
                 bool clear=(drives&bit)==0;
+                verge=clear;
+                fitting=clear&&(edge==0||edge==Trees)&&(key>>17)%10<6?1+(int)((key>>21)%5):0;
                 if(edge>=Benches){
                     bed=hydrant=false;
                     bench=clear&&edge==Benches;
@@ -507,6 +517,7 @@ namespace Haven
                     MappedArt.TreeBed(g,new Vector3(6.85f,.073f,offset),4.3f+(k%19)*.119f,4.57f,k>>1);
                 }
                 if(g.low) continue;
+                PavementDetail(g,props);
                 // Recessed slots are batched with the existing curb geometry.
                 // No raised mesh for pedestrians or cycles to collide with.
                 if((k&3)==1){

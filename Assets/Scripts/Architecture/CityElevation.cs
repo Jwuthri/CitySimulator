@@ -11,12 +11,16 @@ namespace Haven
         bool CityElevation(Tile t,StreetPlate p,bool home,bool office,bool restaurant){
             if(!t.style.Automatic||t.style.plain||t.style.roof!=RoofStyle.Auto||
                t.district.historic||t.retainShell||t.mapped||t.finish!=0||t.build!=0)return false;
+            // Keep local infill while allowing the four tower families to appear
+            // on the same ordinary homes that the growth simulation upgrades.
+            if(home&&p.floors>=9&&Bay.World!=1&&KitName(t,p.floors)?.Contains("HighRise")==true)return false;
             int variant=Pick(4336,6);
             if(variant==5)return false; // retain occasional period infill
             bool glass=office&&(variant==0||variant==2||variant==4);
             bool clinker=!glass&&(variant==1||variant==4);
+            bool fins=office&&variant==0&&Pick(8043,2)!=0;
             bool ribbon=variant==2||variant==3;
-            var frame=variant==0?C(0x9b7756):variant==2?C(0x989f9c):C(0x343d40);
+            var frame=fins?C(0xc5bca4):variant==0?C(0x9b7756):variant==2?C(0x989f9c):C(0x343d40);
             var stone=FinishPaint(variant==1?0xc3ac8b:variant==2?0xbfc4c0:0xdacfb9,22);
             var wall=glass?C(variant==0?0x374950:variant==4?0x263e47:0x4a6164):
                 clinker?FinishPaint(variant==1?0x944f38:0x69413a,25):stone;
@@ -25,7 +29,7 @@ namespace Haven
             float w=p.width,d=p.depth,z=p.z,h=p.pitch,top=h*p.floors,front=z-d*.5f;
             var o=V(0,0,z);
             B(0,h*.5f,z,w,h,d,home?wall:C(0x4d4b45));
-            StreetEntry(front,w,h,home,office,restaurant,home||office?frame:ShopPaint,Facade.Auto);
+            StreetEntry(front,w,h,home,office,restaurant,home||office?frame:ShopPaint,Facade.Auto,t.condition.closed>0);
             for(int f=1;f<4;f++){
                 float span=f==2?w:d,r=(f==2?d:w)*.5f;
                 int bays=Max(2,RoundToInt(span/3.5f));
@@ -58,16 +62,29 @@ namespace Haven
                     }
                 }
             }
-            int recess=p.floors<4||variant==4?0:Min(p.floors/3,1+Pick(4337,4));
+            if(office&&p.floors>=7&&(variant==2||variant==4)){
+                CornerTower(p,variant==2);
+                return true;
+            }
+            bool attic=home&&p.floors>=3&&p.floors<=8&&(variant==0||variant==1&&Pick(6384,2)==0);
+            int recess=attic?1:p.floors<4||variant==4?0:Min(p.floors/3,1+Pick(4337,4));
+            // Set some shafts back behind a low street wall. Keep lift plant
+            // on the last deck and vary the two retreat axes independently.
+            int podium=office&&p.floors>=8&&Pick(13823,3)!=0?2+Pick(13824,3):0;
             int split=p.floors-recess;
-            float inset=variant==2?1.33f:.95f;
-            float shift=(Pick(4338,3)-1)*inset*.8f;
-            for(int part=0;part<(recess>0?2:1);part++){
-                int first=part==0?1:split,last=part==0?split:p.floors;
-                if(first==last)continue;
-                bool crown=part==1;
-                var center=V(crown?shift:0,0,z+(crown?.49f:0));
-                float width=w-(crown?inset*2:0),depth=d-(crown?2.05f:0);
+            float inset=Min((w-7.6f)*.5f,.63f+Pick(13821,6)*.31f);
+            float back=Min((d-7.5f)*.5f,.69f+Pick(13822,5)*.28f);
+            float shift=(Pick(4338,3)-1)*Max(0,inset-.4f);
+            float roofX=0,roofZ=z,roofW=w,roofD=d;
+            for(int part=0;part<3;part++){
+                int first=part==0?1:part==1?Max(1,podium):split;
+                int last=part==0?podium:part==1?split:p.floors;
+                if(first>=last)continue;
+                bool crown=part==2;
+                float step=crown?1:part==1&&podium>0?(recess==0?1:.51f):0;
+                var center=V(shift*step,0,z+Max(0,back-.44f)*step);
+                float width=w-2*inset*step,depth=d-2*back*step;
+                roofX=center.x;roofZ=center.z;roofW=width;roofD=depth;
                 float start=first*h,end=last*h;
                 var face=crown&&!glass?C(0x514e47):wall;
                 B(center.x,(start+end)*.5f,center.z,width,end-start,depth,face);
@@ -81,6 +98,12 @@ namespace Haven
                         for(int j=0;j<=count;j++){
                             float u=(j-count*.5f)*dx;
                             bool broad=j==0||j==count||variant==0&&j%3==0;
+                            if(fins&&!crown){
+                                // A full-height brise-soleil terminates above the parapet.
+                                float extra=j==0||j==count?.52f:1.19f;
+                                Trim(center,f,u,(start+end+extra)*.5f,r+.276f,.225f,end-start+extra,.67f,pier);
+                                continue;
+                            }
                             float size=glass?(broad?.19f:.066f):broad?.37f:.25f;
                             if(Fine||broad)Trim(center,f,u,(start+end)*.5f,r+.124f,size,end-start,
                                 broad?.32f:.21f,pier);
@@ -88,7 +111,7 @@ namespace Haven
                     }
                     for(int floor=first;floor<last;floor++){
                         float y=floor*h;
-                        bool band=ribbon||floor==first||floor%5==0&&glass;
+                        bool band=ribbon||floor==first||floor%5==0&&glass&&!fins;
                         if(band)Trim(center,f,0,y+.117f,r+.165f,span+.35f,ribbon?.34f:.215f,.37f,glass?frame:slab);
                         if(!Fine){
                             Panel(center,f,0,y+h*.52f,r+.052f,span-.68f,h*(glass?.77f:.56f),Glass);
@@ -96,7 +119,10 @@ namespace Haven
                         }
                         for(int j=0;j<count;j++){
                             float u=(j-(count-1)*.5f)*dx;
-                            bool terrace=balcony&&(j==(variant%2==0?0:count-1)||ribbon&&j==1);
+                            int stack=Pick(13831+f,3);
+                            int endBay=variant%2==0?0:count-1;
+                            if(stack==1&&floor%2==0)endBay=count-1-endBay;
+                            bool terrace=balcony&&(j==endBay||ribbon&&j==1||stack==2&&j==count-1-endBay);
                             float bottom=terrace?.22f:glass?.38f:.75f;
                             float window=dx*(glass?.91f:ribbon||terrace?.82f:.657f);
                             float opening=h-bottom-(glass?.32f:.43f);
@@ -115,6 +141,10 @@ namespace Haven
                         }
                     }
                 }
+                if(attic){
+                    AtticStorey(p,frame);
+                    return true;
+                }
                 B(center.x,end+.043f,center.z,width+.52f,.24f,depth+.51f,glass?frame:slab);
                 B(center.x,end+.213f,center.z,width+.128f,.14f,depth+.13f,Ballast(Lead));
                 if(last<p.floors){
@@ -127,8 +157,6 @@ namespace Haven
             }
             if(p.floors==1)B(0,top+.156f,z,w+.132f,.162f,d+.132f,Ballast(Lead));
             float roofY=top+(p.floors==1?.237f:.283f);
-            float roofX=recess>0?shift:0,roofZ=z+(recess>0?.49f:0);
-            float roofW=w-(recess>0?inset*2:0),roofD=d-(recess>0?2.05f:0);
             var deck=V(roofX,0,roofZ);
             for(int f=0;f<4;f++){
                 float span=f%2==0?roofW:roofD,r=(f%2==0?roofD:roofW)*.5f;

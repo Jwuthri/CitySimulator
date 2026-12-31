@@ -152,7 +152,10 @@ namespace Haven
             }
             if(GeometryRegion?.atlas?.life?.removed.Contains(f)==true)return;
             var photo=f.photo;
-            if(photo!=null){PhotoBuilding(g,f,photo,lod);return;}
+            if(photo!=null){
+                if(photo.BaseWall()!=null){PhotoBuilding(g,f,photo,lod);return;}
+                ShopOnly(g,f,photo);
+            }
             if(world==6 && GeometryRegion?.unionSquare==true && (f.points[0]-UnionCenter).sqrMagnitude<320*320 && UnionBuilding(g,f,lod))return;
             Vector3[] p=f.points;
             int[] rings=f.rings;

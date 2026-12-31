@@ -7,7 +7,7 @@ namespace Haven {
     public sealed partial class Mayor {
         readonly HashSet<int> pinnedLots=new();
         int passageArea;
-        bool FixedTitle(int i)=>pinnedLots.Contains(RowId(i))||drawnSites.Contains(RowId(i))||reviewTiles[i].blockForm==4;
+        bool FixedTitle(int i)=>reviewSites[i]?.yardOrigin!=null||pinnedLots.Contains(RowId(i))||drawnSites.Contains(RowId(i))||reviewTiles[i].blockForm==4;
 
         // Intersect a rear seam with the near sidewalk of the original quadratic.
         // Reject folds and intersections behind the seam. Never extrapolate the bend.

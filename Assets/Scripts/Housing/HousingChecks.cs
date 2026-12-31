@@ -8,6 +8,13 @@ namespace Haven
 {
     public sealed partial class CitySim
     {
+        // Focused editor run for the neighbourhood reports, independent of the player HUD flight.
+        public static void CheckNeighbourhood(){
+            CheckHousingBook();
+            CheckHousingCities();
+            TalkChecks.Run();
+            UnityEngine.Debug.Log("Neighbourhood checks passed");
+        }
         public static void CheckHousingBook(){
             HousingBook.Proof=true;
             try{HousingBook.Verify();}
@@ -198,6 +205,11 @@ namespace Haven
             var book=city.Book;
             int id=save.Accounts[owner].Lead;
             long flat=city.Homes.FlatOf(id);
+            int lot=city.Homes.At(city.Homes.Locate(id)).Home;
+            var opening=city.ReadDoors(lot);
+            int tracked=Array.FindIndex(opening,r=>r.person==id);
+            Check(tracked>=0&&opening[tracked].owns&&opening[tracked].debt==flood&&
+                opening[tracked].loan==save.Accounts[owner].Loan,"borrower in block report");
             for(int i=0;i<26;i++)city.Step();
             long rents=0;foreach(var o in book.orgs)rents+=o.rents;
             Check(rents>0,"landlords collect rent");
@@ -223,6 +235,18 @@ namespace Haven
                 log.Append($" d{city.State.Day}:{held} held,{let} let,{ads} ads at {ask},{bids} bids;");
             }
             Check(resold,$"the bank sells the home again. Average savings {city.Market.AverageSavings}, income {city.Market.AverageIncome}, jobs {city.Stats.Jobs} for {city.Stats.Population}, units {city.Market.Units}/{city.Market.Households}, moves {city.State.ParisMoveCount}."+log);
+            var sold=city.ReadDoors(lot);
+            var moved=city.ReadDoors(lot,opening)[tracked];
+            using(var replay=new CitySim((Tile[])city.Tiles.Clone(),Size,Copy(city))){
+                var restored=replay.ReadDoors(lot);
+                Check(restored.Length==sold.Length&&city.Book.Owner(flat)==replay.Book.Owner(flat),"same title and units after resale");
+                foreach(var unit in sold){
+                    int k=Array.FindIndex(restored,r=>r.unit==unit.unit&&r.person==unit.person);
+                    Check(k>=0&&restored[k].owner==unit.owner&&restored[k].debt==unit.debt&&
+                        restored[k].loan==unit.loan&&restored[k].cash==unit.cash,"resale balances after reload");
+                }
+                Check(replay.ReadDoors(lot,opening)[tracked].Equals(moved),"foreclosure follow-up survives resale");
+            }
             UnityEngine.Debug.Log($"Housing month checks passed. Rent collected {rents}, foreclosures {foreclosed}.");
         }
 
@@ -252,7 +276,21 @@ namespace Haven
             Check(late>0&&broke>0&&loans>2,"tenants and borrowers");
             using var city=new CitySim((Tile[])draft.Tiles.Clone(),Size,save);
             var book=city.Book;
+            int home=city.Homes.At(city.Homes.Locate(broke)).Home;
+            var before=city.ReadDoors(home);
+            int tenant=Array.FindIndex(before,h=>h.person==broke);
+            Check(tenant>=0&&!before[tenant].owns,"tenant identified before notice");
+            int vacant=-1;
+            for(int i=0;i<map.Length;i++)if(map[i].kind==Kind.Homes&&city.Property(i).Units>city.Property(i).Households){
+                vacant=i;break;
+            }
+            Check(vacant>=0,"vacant unit available");
+            var empty=city.ReadDoors(vacant);
+            Check(Array.Exists(empty,r=>r.person==0),"vacant flat kept separate from households");
             for(int i=0;i<100;i++)city.Step();
+            var moved=city.ReadDoors(home,before)[tenant];
+            Check(!moved.unknown&&moved.person==broke&&city.ReadDoors(vacant,empty).Length==empty.Length,
+                "same tenant and vacancy tracked through eviction");
             int at=city.Homes.Locate(late);
             Check(at>=0&&city.Homes.At(at).Arrears==0,"late rent is repaid from later income");
             Check(city.State.HousingEvictions>0,"eviction after notice");

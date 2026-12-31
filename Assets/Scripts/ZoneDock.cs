@@ -11,14 +11,14 @@ namespace Haven
         const float DockWidth=522;
         float DockX=>W-DockWidth-16;
         float DockY=>H-(CityBarVisible?69:135)-226;
-        Rect DockBounds=>R(DockX-4,DockY-83,DockWidth+8,313);
+        Rect DockBounds=>R(DockX-4,DockY-109,DockWidth+8,339);
         int zoneSlider,sliderOrigin;
         bool zoneSliding=>zoneSlider!=0;
         System.Action preSliderUndo;
         Vector2Int priorSize,priorFixed;
         LotRules priorRules;
         static readonly string[] dockModes={"Multi","Single","Fill","Draw"};
-        static readonly string[] dockHints={"Drag along a street to make a row","Click beside a street for one lot","Drag across a block to fill it","Click corners, starting along the street"};
+        static readonly string[] dockHints={"Drag from a curb dot along the street to divide a row","Click beside a street for one lot","Click inside or drag to fill it","Click two curb dots, then each corner. Click the first dot to close. Alt releases snapping"};
         static readonly int[] modeGlyph={55,56,58,57};
         static readonly int[] brushGlyph={35,62,42,24,5,63};
         static readonly string[] brushName={"Building","Paving","Parking","Erase","Trees","Shrubs"};
@@ -122,10 +122,10 @@ namespace Haven
             Fill(track,JadeDark,13);Outline(track,Rim,13);
             float pos=start+span*InverseLerp(min,max,value);
             Fill(R(track.x+2,track.y+2,pos-track.x+1,22),SeaGlass,11);
-            var thumb=R(pos-21,track.y,42,26);
+            var thumb=id==1?R(Clamp(pos-36,track.x,track.xMax-72),track.y,72,26):R(pos-21,track.y,42,26);
             Fill(thumb,zoneSlider==id||hot?Brass:Solid(0x416e63),13);
             Outline(thumb,zoneSlider==id||hot?White:Brass,13);
-            Txt(thumb,value+unit,13,zoneSlider==id||hot?JadeDark:White,true,1);
+            Txt(thumb,id==1?(rule.minFloors==value?$"Exact {value}":$"{rule.minFloors} – {value}"):value+unit,13,zoneSlider==id||hot?JadeDark:White,true,1);
             if(!editable)return;
             if(hot&&e.type==EventType.MouseDown&&e.button==0){
                 sliderOrigin=value;zoneSlider=id;preSliderUndo=undoStreet;
@@ -191,13 +191,28 @@ namespace Haven
             LandWheel(new Vector2(x+229,y-39));
             if(Designing)return;
             string summary=held||count>0?count+(count==1?" lot":" lots"):Names[tool];
-            Txt(R(x+282,y-58,100,26),summary,16,White,true);
+            if(reviewingRow){
+                var stage=R(x+276,y-56,99,24);
+                Fill(stage,SeaGlass,9);
+                Txt(stage,"Stage  ›",14,White,true,1);
+                int ready=0,inReview=0;
+                for(int i=0;i<count;i++){
+                    var permit=QuotePermit(i);
+                    if(permit==Permit.Ready)ready++;
+                    if(permit==Permit.Review)inReview++;
+                }
+                var counts=R(x+4,y-104,DockWidth-8,38);
+                JadePanel(counts,15);
+                Txt(counts,$"{ready} eligible     ·     {inReview} in review     ·     {count-ready-inReview} blocked     ·     {skipped.Count} deferred",14,White,true,1);
+                if(Action(stage,"Review eligible lots and defer the rest")){OpenStage();return;}
+            }else Txt(R(x+282,y-58,100,26),summary,16,White,true);
             Txt(R(x+377,y-58,84,26),count>0?Money(cash):"",16,Brass,true,2);
             string note=parcelDrag?.issue??(held?rowError:null)??(!reviewingRow&&hover>=0?problem:null);
             int mode=FreeLot?3:Painting?2:SingleLot?1:0;
             string guide=reviewingRow?p!=null?$"Lot {rowIndex+1}    {size.x} × {size.y} m    {p.fit.area} m²":$"Lot {rowIndex+1}    {size.x} × {size.y} m":
-                FreeLot&&corners.Count>0?corners.Count+" points · click first to close":mode==0?"Drag along a street":mode==1?"Click beside a street":mode==2?"Drag across a block":"Click each corner";
+                FreeLot&&corners.Count>0?corners.Count<2?"Pick second curb dot":corners.Count<4?"Add a corner":"Click first dot to close":mode==0?"Drag along curb dots":mode==1?"Drag from a curb dot":mode==2?"Drag across a block":"Pick first curb dot";
             if(queuedBrush>=0&&!reviewingRow)guide=brushName[queuedBrush]+" · draw a lot";
+            if(reviewingRow)guide=$"Lot {rowIndex+1}  ·  "+(QuotePermit(rowIndex)==Permit.Review?"Under review":Short(QuotePermit(rowIndex)));
             Txt(R(x+282,y-34,180,24),note??guide,12,note!=null?Rose:JadeLight,true);
             if(DockButton(R(x+470,top,36,36),48,"More zoning tools")){
                 if(addingLots)ResumeBatch();

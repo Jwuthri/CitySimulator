@@ -29,12 +29,13 @@ namespace Haven
         internal StreetActor pose;
         internal int Count=>marks.Count;
 
-        internal void Clear(){marks.Clear();stamp=-1;pose=default;}
+        WalkField clearance;
+        internal void Clear(){marks.Clear();stamp=-1;pose=default;clearance=null;}
 
         // Work backwards so inserting a pair of curb points never invalidates
         // an earlier walking leg. Ride segments and station interiors stay put.
         internal void Route(JunctionNetwork net,WalkField field,List<Vector3> path,RideSpan[] rides,int legs){
-            Clear();
+            Clear();clearance=field;
             for(int leg=legs;leg>=0;leg--){
                 int first=leg==0?0:rides[leg-1].alight;
                 int last=leg==legs?path.Count-1:rides[leg].board;
@@ -163,7 +164,7 @@ namespace Haven
             pose.Speed=dt>0?(progress-before)/dt:0;
             pose.Position=position;pose.Forward=heading;
             if(pose.Activity==StreetActivity.FamilyWalk)
-                pose.FamilyOffset();
+                pose.FamilyOffset(clearance);
             if(pose.Bicycle&&pose.Speed>.5f){
                 float reach=Clamp(pose.Speed*.38f,.65f,2.5f);
                 RoadMotion.Sample(path,meters,Max(0,progress-reach),out _,out var behind);

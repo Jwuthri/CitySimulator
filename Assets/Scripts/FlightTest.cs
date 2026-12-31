@@ -243,6 +243,8 @@ namespace Haven
                     angle=-25+28*Mathf.Cos(theta);distance=355+265*Mathf.Sin(theta*2);
                     localTime=2+3*j;
                     PlaceCamera();yield return null;
+                    // Do not skip over a fire refresh while scrubbing hours.
+                    while(midnightPending)yield return null;
                 }
                 double tickStart=Time.realtimeSinceStartupAsDouble;
                 rate=3;

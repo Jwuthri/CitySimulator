@@ -36,6 +36,10 @@ namespace Haven
                 if(!BuildDailyRoute(c,true,path,out board,out alight))continue;
                 seenBack|=mode;
                 bool Good(bool back){
+                    bool Issue(string reason){
+                        Debug.Log($"Route sample {city} id={c.Id} return={back} start={c.StartMinute} end={c.EndMinute} outbound={c.Outbound} homeward={c.ReturnTime} issue={reason}");
+                        return false;
+                    }
                     float duration=back?c.ReturnTime:c.Outbound;
                     float at=(back?c.RoadDeparture:departure)+.36f*duration;
                     float later=at+duration*.2f;
@@ -53,26 +57,26 @@ namespace Haven
                         for(int step=0;step<96;step++){
                             float probe=first+duration*((step+.5f)/96f);
                             if(!traffic.AtTime(c,probe/60,FastRouteRevision,out var test)||
-                               test.Id!=c.Id||test.Slot!=member)return false;
+                               test.Id!=c.Id||test.Slot!=member)return Issue("actor identity");
                             if(test.AtEntrance && (test.Speed!=0||test.ResumeMinute<probe-.002f||
-                                test.ResumeMinute>first+duration+.002f))return false;
+                                test.ResumeMinute>first+duration+.002f))return Issue("entrance timing");
                             if(!movingPair&&step>0&&previous.Speed>.01f&&test.Speed>.01f&&
                                (test.Position-previous.Position).sqrMagnitude>=.0025f){
                                 at=probe-duration/96f;later=probe;movingPair=true;
                             }
                             previous=test;
                         }
-                        if(!movingPair)return false;
+                        if(!movingPair)return Issue("no moving pair");
                     }
-                    if(!traffic.AtTime(c,at/60,FastRouteRevision,out var a)||a.Id!=c.Id||a.Slot!=member)return false;
-                    if(transit&&(a.Phase!=RidePhase.Riding||a.SeatNumber!=t.seat+1||a.VehicleIndex!=t.vehicle))return false;
+                    if(!traffic.AtTime(c,at/60,FastRouteRevision,out var a)||a.Id!=c.Id||a.Slot!=member)return Issue("departure identity");
+                    if(transit&&(a.Phase!=RidePhase.Riding||a.SeatNumber!=t.seat+1||a.VehicleIndex!=t.vehicle))return Issue("seat identity");
                     if(!traffic.AtTime(c,later/60,FastRouteRevision,out var b)||b.Id!=a.Id||
-                       (a.Position-b.Position).sqrMagnitude<.0025f)return false;
+                       (a.Position-b.Position).sqrMagnitude<.0025f)return Issue("no displacement");
                     float prev=localTime;
                     localTime=at/60;
                     Vector3 locator=PersonPosition(c,out var moving);
                     localTime=prev;
-                    return moving&&(a.Position-locator).sqrMagnitude<.003f;
+                    return moving&&(a.Position-locator).sqrMagnitude<.003f||Issue($"locator {a.Position} vs {locator}, moving {moving}");
                 }
                 if(!Good(false)||!Good(true))Debug.LogError($"Scheduled actor failed {city} {c.Id} {CommuteService(c)}");
                 else Debug.Log($"QA routine {city} {CommuteService(c)} resident {c.Id} out and back with matching locator");

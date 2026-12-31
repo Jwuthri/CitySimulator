@@ -20,6 +20,12 @@ namespace Haven
                 PlaceCamera();view.Rebuild(true);noticeEnd=0;
             }
             Close();SetSpeed(0);cycle=false;clock=10.5f;localTime=7.92f;
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-parcelToolsQA")>=0){
+                yield return ParcelToolsFlight(photo,Check);yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-surveyDotsQA")>=0){
+                yield return SurveyDotFlight(photo,Check);yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-zoneDockQA")>=0){
                 yield return ZoneDockFlight(photo,Check);yield break;
             }

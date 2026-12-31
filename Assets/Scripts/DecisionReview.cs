@@ -10,10 +10,13 @@ namespace Haven
     {
         [Serializable] struct DecisionPoint
         {
-            public int date,gaps,used,space;
+            public int date,gaps,used,space,starts;
+            public long receipts;
+            public bool observed;
             public bool waiting;
             public string permit,crew;
             internal DecisionPoint(int day,Tile t){
+                starts=0;receipts=0;observed=false;
                 date=day+1;gaps=MissingServices(t);permit=crew=null;
                 waiting=Catalog.ForSale(t)||t.build>0;
                 used=waiting?0:t.kind==Kind.Homes?t.people:Catalog.FilledJobs(t);
@@ -29,6 +32,8 @@ namespace Haven
             public int provider; // address plus one, zero for a decision without a station
             public string question;
             public DecisionPoint start,opened,week,month;
+            public DoorReading[] doors,results;
+            public int closedDay;
             internal Decision Copy()=>(Decision)MemberwiseClone();
         }
         readonly List<Decision> decisions=new();
@@ -122,6 +127,7 @@ namespace Haven
                     baseline=i>=0&&SameSite(streetReadings[i])?streetReadings[i].baseline:0,
                     question=project?"Will this permit open and fill?":edit.rescueDay>=0?"Will occupied space recover?":
                         edit.street?"Will street access improve?":"Will service gaps fall?",
+                    doors=edit.rescueDay>=0&&start.kind==Kind.Homes&&j>=0?sim.ReadDoors(id):null,
                     start=new DecisionPoint(wallet.Day,start)});
             }
             if(decisions.Count>256)decisions.RemoveRange(256,decisions.Count-256);
@@ -129,6 +135,10 @@ namespace Haven
         DecisionPoint ObserveDecision(int lot){
             var t=tiles[lot];
             var point=new DecisionPoint(wallet.Day,t);
+            if(!point.waiting&&(t.kind==Kind.Shops||t.kind==Kind.Clinic)){
+                var daily=sim.Report(lot).Today;
+                point.starts=daily.Starts;point.receipts=daily.Revenue;point.observed=true;
+            }
             if(Catalog.ForSale(t)){
                 var permit=sim.WaitingOn(lot,out int local);
                 point.permit=permit==Permit.Review?"Permit in review":permit==Permit.Ready?"Permit ready":Issue(permit,local,lot);
@@ -142,6 +152,7 @@ namespace Haven
         void UpdateDecisions(){
             int day=wallet.Day;
             foreach(var d in decisions){
+                ReadResidents(d,day);
                 if(d.retired>=0)continue;
                 var t=tiles[d.lot];
                 if(t.kind!=d.use||t.lotParent!=0){d.retired=day;continue;}

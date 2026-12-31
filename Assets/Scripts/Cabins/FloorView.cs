@@ -33,7 +33,7 @@ namespace Haven
             return true;
         }
         void DrawFloor(){if(Event.current.type==EventType.Repaint)floorStudio?.Draw();}
-        void DisposeFloor(){floorStudio?.Dispose();floorStudio=null;}
+        void DisposeFloor(){ClearStreetRoom();floorStudio?.Dispose();floorStudio=null;}
     }
 
     internal sealed partial class CabinView

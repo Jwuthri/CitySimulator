@@ -134,7 +134,7 @@ namespace Haven
                 if(slot<Proxies){
                     var model=source.streetLibrary[slot/2];
                     meshes[slot]=(slot&1)==0?model.near:model.far;
-                    materials[slot]=model.material;
+                    materials[slot]=model.ForDetail((slot&1)==0);
                 }else{
                     materials[slot]=proxy;
                 }
@@ -203,6 +203,11 @@ namespace Haven
                     Cull(source,camera,upload);
                     view=nextView;projection=nextProjection;
                 }
+                DrawVisible(camera);
+            }
+            // Reuse the primary view's indirect arguments. Re-culling into
+            // the same buffers would change the pending main camera draw.
+            public void DrawVisible(Camera camera){
                 var draw=new RenderParams(proxy){camera=camera,
                     shadowCastingMode=ShadowCastingMode.On,receiveShadows=true,lightProbeUsage=LightProbeUsage.Off,
                     motionVectorMode=MotionVectorGenerationMode.ForceNoMotion};

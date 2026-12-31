@@ -96,7 +96,8 @@ SubShader {
       // and grass opaque and respect the existing canopy shadow.
       half leafMask=(i.uv.z>.5 && i.uv.z<1.5) || i.uv.z>3.5 ? 1 : 0;
       half through=saturate(-alignment)*visibility*leafMask;
-      half deciduous=leafMask*step(i.uv.z,3.5);
+      // Evergreen sprays use the same leaf texture at UV layer 1.25.
+      half deciduous=leafMask*step(i.uv.z,1.12);
       half3 amber=half3(1.72,.89,.56)*base.g;
       base=lerp(base,amber,_Foliage.x*deciduous*.84);
 
@@ -112,7 +113,16 @@ SubShader {
       light+=_Daylight*half3(.98,.93,.43)*through*translucency*(1+rim*.52);
       light+=leafMask*(half3(.123,.125,.078)+sun*half3(.115,.082,.025));
       light+=_Cinema*leafMask*(1-sun)*saturate(-i.n.y+.26)*half3(.082,.068,.036);
+      // A waxy sheen on wet blades, strongest along grazing edges.
+      half3 viewDir=normalize(_WorldSpaceCameraPos.xyz-i.wp);
+      half wet=saturate(_CityWeather.z)*(leafMask+.48*step(1.5,i.uv.z)*step(i.uv.z,2.5));
+      half edgeLight=1-saturate(abs(dot(i.n,viewDir)));
+      half sheen=saturate(dot(reflect(-viewDir,i.n),_HarborSun));
+      half sky=saturate(.44+.56*i.n.y);
+      base*=1-.17*wet;
       base*=lerp(light,half3(.121,.187,.269),_Night);
+      base+=wet*(1-_Night)*sky*(half3(.04,.057,.074)*edgeLight*edgeLight+
+                         .28*_Daylight*visibility*pow(sheen,24));
       return half4(haze(planningLot(base,i.wp,-1),i.wp),1);
   }
   ENDCG

@@ -90,6 +90,21 @@ namespace Haven
                 Array.Sort(frames);
                 Debug.Log($"Street load stationary {(cinematic?"Cinematic":"High")} {fps:F1} FPS, p95 {frames[227]:F1} ms");
             }
+            // Same camera with rush hour running. Exercise scheduling,
+            // pedestrians and lights while the Cinematic pass is active.
+            rate=1;clock=localTime;
+            for(int i=0;i<45;i++)yield return null;
+            start=Time.realtimeSinceStartupAsDouble;
+            int activeCinema=0;
+            for(int i=0;i<n;i++){
+                yield return null;
+                frames[i]=Time.unscaledDeltaTime*1000;
+                if(Shader.GetGlobalFloat("_Cinema")>.5f)activeCinema++;
+            }
+            fps=n/(Time.realtimeSinceStartupAsDouble-start);
+            Array.Sort(frames);
+            Debug.Log($"Street load live Cinematic {fps:F1} FPS, p95 {frames[227]:F1} ms, enabled {activeCinema}/{n}");
+            if(activeCinema<n*.95f){Debug.LogError("Street load failed live cinematic switch");Application.Quit(1);yield break;}
             yield return new WaitForSecondsRealtime(.25f);
             Debug.Log("Street load finished");
             Application.Quit();

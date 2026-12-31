@@ -6,15 +6,20 @@ namespace Haven
         const string SoundKey="Audio.Enabled";
         AudioSource ambience, feedback;
         AudioClip surf,build,click;
-        // Four reusable, camera-relative beds. No source per vehicle or resident.
-        readonly AudioSource[] streetBeds=new AudioSource[4];
-        readonly float[] gains=new float[4],pans=new float[4];
+        // Reusable, camera-relative beds. No source per vehicle or resident.
+        const int BedCount=7;
+        readonly AudioSource[] streetBeds=new AudioSource[BedCount];
+        readonly float[] gains=new float[BedCount],pans=new float[BedCount];
         float nextMix;
+        void AddSound(int channel,Vector3 offset,Vector3 right,float gain){
+            gains[channel]+=gain;
+            pans[channel]+=gain*Mathf.Clamp(Vector3.Dot(right,offset)/Mathf.Sqrt(64+offset.sqrMagnitude),-.86f,.86f);
+        }
         void MixStreets(){
             if(quiet)return;
             if(Time.unscaledTime>=nextMix){
                 nextMix=Time.unscaledTime+.12f;
-                for(int i=0;i<4;i++)gains[i]=pans[i]=0;
+                for(int i=0;i<BedCount;i++)gains[i]=pans[i]=0;
                 if(traffic!=null&&cam&&cam.cullingMask!=0&&distance<245){
                     var visible=traffic.Street;
                     var eye=cam.transform.position;
@@ -24,7 +29,9 @@ namespace Haven
                         int channel=person.Kind==StreetKind.Driver||onFoot&&person.Kind==StreetKind.Bus?0:
                             person.Activity==StreetActivity.Construction&&person.GardenStop?1:
                             person.Activity==StreetActivity.Eating||person.Activity==StreetActivity.Serving||
-                            person.Activity==StreetActivity.Clearing?2:-1;
+                            person.Activity==StreetActivity.Clearing?2:
+                            person.Activity==StreetActivity.Conversation||person.Activity==StreetActivity.Ordering||
+                            person.Activity==StreetActivity.TakingOrder||person.Activity==StreetActivity.Checkout?4:-1;
                         if(channel<0)continue;
                         var delta=person.Position-eye;
                         float d2=delta.sqrMagnitude;
@@ -35,14 +42,36 @@ namespace Haven
                             if(channel==0&&Pace==0)continue;
                             weight*=Mathf.Clamp01(1-d2/4900)*(person.Kind==StreetKind.Bus?2.2f:1.4f);
                         }
-                        gains[channel]+=weight;
-                        pans[channel]+=weight*Mathf.Clamp(Vector3.Dot(right,delta)/42,-.85f,.85f);
+                        if(channel==4)weight*=Mathf.Clamp01(1-d2/1024)*.54f;
+                        AddSound(channel,delta,right,weight);
                     }
-                    gains[3]=(traffic.Rain-traffic.Snow)*Mathf.InverseLerp(245,45,distance);
+                    gains[3]=Mathf.Max(0,traffic.Rain-traffic.Snow)*Mathf.InverseLerp(245,45,distance);
+                    // In Live Paris the loaded city is a checkpoint, not the
+                    // neighbourhood under the spectator camera.
+                    if(liveParis==null&&sim!=null){
+                        int x=Mathf.RoundToInt(eye.x/Grid.Size),z=Mathf.RoundToInt(eye.z/Grid.Size);
+                        float birds=Mathf.Clamp01(Mathf.Min(clock-5,21-clock))*
+                            (1-Mathf.Clamp01(traffic.Rain+traffic.Snow));
+                        if(birds>0)for(int u=x-3;u<=x+3;u++)for(int v=z-3;v<=z+3;v++){
+                            if(Grid.At(tiles,u,v)!=Kind.Park)continue;
+                            var delta=Grid.Pos(u,v)-eye;
+                            AddSound(5,delta,right,.48f*birds*Mathf.Clamp01(1-delta.sqrMagnitude/2704));
+                        }
+                        if(metro!=null&&Pace!=0){
+                            var trains=metro.RollingStock;
+                            for(int j=0;j<trains.Count;j++){
+                                ref var coach=ref trains.Items[j];
+                                var delta=coach.Position-eye;
+                                if(delta.sqrMagnitude>10000)continue;
+                                float near=Mathf.Clamp01(1-delta.sqrMagnitude/10000);
+                                AddSound(6,delta,right,.47f*near*near*(1-Mathf.Clamp01(coach.DoorFraction)));
+                            }
+                        }
+                    }
                 }
             }
             float blend=1-Mathf.Exp(-5*Time.unscaledDeltaTime);
-            for(int i=0;i<4;i++){
+            for(int i=0;i<BedCount;i++){
                 var source=streetBeds[i];
                 float target=Mathf.Min(1,gains[i])*levels[0]*.00145f;
                 source.volume=Mathf.Lerp(source.volume,target,blend);
@@ -97,6 +126,41 @@ namespace Haven
             Bed(3,Clip("Pavement rain",96000,p=>{
                 shower=.56f*shower+.44f*Noise();
                 return (.29f*shower+.04f*Noise())*Mathf.Clamp01(120*Mathf.Min(p,1-p));
+            }));
+            // Overlapping breath and vowel resonances with independent
+            // envelopes. No spoken words or per-actor sources.
+            float hush=0;
+            Bed(4,Clip("Conversation",144000,p=>{
+                hush=.74f*hush+.26f*Noise();
+                float t=p*6;
+                float Voice(float start,float rate,float pitch){
+                    float a=(t-start)*rate;
+                    if(a<0||a>=1)return 0;
+                    float amp=Mathf.Sin(a*Mathf.PI)*(.55f+.45f*Mathf.Sin(a*27+2*Mathf.Sin(a*13)));
+                    float phase=t*pitch+1.7f*Mathf.Sin(a*15);
+                    return amp*(.18f*hush+.072f*Mathf.Sin(phase)+.045f*Mathf.Sin(3*phase)+.027f*Mathf.Sin(7*phase));
+                }
+                return Voice(.11f,.47f,783)+Voice(1.89f,.73f,1115)+Voice(3.06f,.49f,809)+Voice(4.44f,.69f,1202);
+            }));
+            float breeze=0;
+            Bed(5,Clip("Park canopy",192000,p=>{
+                float t=8*p;
+                float Chirp(float start,float duration,float frequency){
+                    float a=(t-start)/duration;
+                    if(a<0||a>=1)return 0;
+                    float env=Mathf.Sin(Mathf.PI*a);
+                    return env*env*.092f*Mathf.Sin(frequency*duration*(a+.17f*a*a)+6*Mathf.Sin(8*a));
+                }
+                breeze=.89f*breeze+.11f*Noise();
+                return .21f*breeze*Mathf.Sin(p*Mathf.PI)+Chirp(.64f,.14f,12450)+Chirp(.85f,.096f,14300)+
+                    Chirp(3.28f,.17f,10900)+Chirp(5.88f,.19f,12900)+Chirp(6.13f,.12f,12100);
+            }));
+            float rail=0;
+            Bed(6,Clip("Rail joints",96000,p=>{
+                rail=.936f*rail+.064f*Noise();
+                float t=Mathf.Repeat(7*p,1);
+                float joint=Mathf.Exp(-23*t)+Mathf.Exp(-21*Mathf.Abs(t-.26f));
+                return (.62f*rail+joint*(.2f*Noise()+.23f*Mathf.Sin(239*t)))*Mathf.Clamp01(180*Mathf.Min(p,1-p));
             }));
             SetSound(!diagnostic&&PlayerPrefs.GetInt(SoundKey,0)!=0);
             ambience.clip=surf;ambience.loop=true;ambience.volume=.08f;ambience.Play();

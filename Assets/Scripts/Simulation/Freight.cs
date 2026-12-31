@@ -16,6 +16,16 @@ namespace Haven
         public bool OnRoad(float minute)=>minute>=Departure && minute<Unload;
     }
 
+    // A measured approach is scoped to one supplier and one receiving pair.
+    // Store the observed travel time, never camera-dependent traffic objects.
+    [System.Serializable] public struct FreightSample
+    {
+        public int factory,shop,bay,mate,minutes,day;
+        internal bool Matches(int source,int destination,int at,int date)=>
+            minutes>0&&minutes<=180&&day==date&&source==factory&&destination==shop&&at>=0&&at==bay;
+    }
+    public sealed partial class CityState { public FreightSample receivingSample; }
+
     public sealed partial class CitySim
     {
         NativeList<Delivery> deliveries;
@@ -58,6 +68,12 @@ namespace Haven
         internal static int DemandAt(int demand,int minute,int open,int close)=>
             close<=open?0:(int)((long)demand*math.clamp(minute-open,0,close-open)/(close-open));
 
+        internal static int Appointment(int requested,int free,int opens,int closes,out bool booked){
+            int dock=math.max(requested,math.max(free,opens));
+            booked=requested<closes&&dock+4<=closes;
+            return booked?dock+4:math.max(requested,closes);
+        }
+
         internal static void Send(ref Operations shop,ref DailyStaff plant,int factory,int cases,
             NativeList<Delivery> shipments,int day,int blocks,int delay,int bay=-1,int opens=0,int closes=0,int free=0)
         {
@@ -71,9 +87,8 @@ namespace Haven
                 int requested=math.max(prior,start+duration);
                 // Hold at the factory. A slot occupies both marked spaces until
                 // the handoff. Outside the window use ordinary receiving access.
-                int dock=math.max(requested,math.max(free,opens));
-                bool booked=bay>=0&&requested<closes&&dock+4<=closes;
-                int end=booked?dock+4:bay>=0?math.max(requested,closes):requested;
+                bool booked=false;
+                int end=bay>=0?Appointment(requested,free,opens,closes,out booked):requested;
                 if(booked)free=end;
                 var d=new Delivery{Factory=factory,Shop=shop.Lot,Cases=load,Departure=end-duration-(booked?4:0),
                     Serial=shipments.Length,Bay=booked?bay+1:0,Wait=end-requested-(booked?4:0),

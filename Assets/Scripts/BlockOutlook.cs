@@ -4,14 +4,79 @@ using static Haven.Grid;
 using static UnityEngine.Mathf;
 namespace Haven {
     public sealed partial class CitySim { internal int MonthlyRoadCost=>counts[7]; }
+    [System.Serializable] public struct SchoolEstimate {
+        public int site,seats,payroll,balance,price,lost;
+        public string action;
+    }
     public sealed partial class Mayor {
+        SchoolEstimate schoolQuote;
+        readonly SchoolEstimate[] schoolOptions=new SchoolEstimate[4];
+        int schoolReach,schoolQueue,schoolRevision;
+        void QuoteSchool(){
+            int id=-1;schoolReach=0;schoolRevision=sim.Revision;
+            schoolQuote=default;System.Array.Clear(schoolOptions,0,4);
+            for(int j=0;j<sim.BuildingCount;j++){
+                int at=sim.BuildingId(j);var t=tiles[at];
+                if(t.kind!=Kind.School||t.build>0||Catalog.Independent(t)||!t.power||!t.water||t.group==0)continue;
+                int reach=0;
+                for(int i=0;i<reviewTiles.Count;i++)
+                    if(reviewTiles[i].kind==Kind.Homes&&PlanGrid(i)==t.group&&
+                        Journey.ServiceDistance(RowId(i),at,t,N,wallet.Outreach)!=int.MaxValue)reach++;
+                if(reach>schoolReach){schoolReach=reach;id=at;}
+            }
+            if(id<0)return;
+            var school=tiles[id];var report=sim.Report(id);var stage=EstimateStage(0);
+            schoolQueue=sim.QueueReach(id,school,id,school.group,720).reachable;
+            for(int i=0;i<4;i++){
+                var t=school;int price=0,lost=0,delta=0,payroll=report.Payroll;
+                if(i==3){
+                    if(t.quality>=3||!CanEdit(id))continue;
+                    t.quality++;price=UpgradeCost(t);
+                }else if(i>0){
+                    if(t.jobs>=Catalog.JobCapacity(t)||!CanEdit(id))continue;
+                    sim.Candidates(id,i==2,teachers);
+                    var worker=teachers.Find(c=>i==1?c.Work<0:c.Work>=0&&tiles[c.Work].kind==Kind.School&&c.Work!=id);
+                    if(worker.Id<=0)continue;
+                    if(i==2){
+                        var donor=tiles[worker.Work];delta-=Catalog.Upkeep(donor);donor.jobs--;
+                        delta+=Catalog.Upkeep(donor);
+                        lost=Max(0,sim.Report(worker.Work).Enrollment-donor.jobs*Catalog.PupilsPerTeacher);
+                    }
+                    t.jobs++;payroll+=sim.Offer(id,worker).Salary;
+                }
+                delta+=Catalog.Upkeep(t)-Catalog.Upkeep(school);
+                schoolOptions[i]=new SchoolEstimate{site=id+1,seats=t.jobs*Catalog.PupilsPerTeacher,
+                    action=i==0?"Current":i==1?"Hire":i==2?"Transfer":"Expand",price=price,lost=lost,
+                    payroll=payroll,balance=sim.Stats.Net-stage.monthly-delta};
+            }
+            schoolQuote=schoolOptions[0];
+        }
+        void SchoolSheet(float x,float y){
+            if(schoolRevision!=sim.Revision)QuoteSchool();
+            Txt(R(x,y,300,28),"School costs   ·   Plan "+(alternative?"B":"A"),17,TypeInk,true);
+            if(schoolQuote.site==0)Txt(R(x,y+40,300,44),"No public school reaches these homes.",14,SecondaryInk);
+            else{
+                int id=schoolQuote.site-1;
+                Txt(R(x,y+29,300,25),$"{Location(id)}   ·   {schoolReach} lots in reach   ·   {schoolQueue} waiting",13,SecondaryInk);
+                for(int i=0;i<4;i++){
+                    var q=schoolOptions[i];float top=y+59+i*52;
+                    string action=i==1?"Hire":i==2?"Transfer":"Expand";
+                    if(q.site==0){Txt(R(x,top,300,35),action+" unavailable",14,SecondaryInk);continue;}
+                    if(PlannerButton(R(x,top,300,28),$"{q.action}  ·  {q.seats} seats  ·  {Money(q.price)} once",schoolQuote.action==q.action))schoolQuote=q;
+                    Txt(R(x,top+28,300,22),$"City net {Signed(q.balance)}/mo   ·   {q.lost} displaced",13,SecondaryInk);
+                }
+                Txt(R(x,y+268,300,23),$"School payroll  {Money(schoolQuote.payroll)}/mo",14,TypeInk,true);
+                Txt(R(x,y+291,300,22),"After debt. Staffing and works sold separately.",12,SecondaryInk);
+            }
+            if(PlannerButton(R(x,y+318,300,32),"Return to plans"))blockTab=9;
+        }
         sealed class BlockNetwork {
             internal int power,water,queuedP,queuedW,newP,newW,usedP,usedW,count,places,first=-1;
             internal int plant=-1,pump=-1;
         }
         readonly Dictionary<int,BlockNetwork> blockNetworks=new();
         int selectedGrid,servedTitles,servedPlaces,stageChoice,stageMonths=3,staffGap;
-        int PlanGrid(int i)=>ServiceGroup(reviewTiles[i],Footprint.At(RowId(i),reviewTiles[i]));
+        int PlanGrid(int i)=>DraftGroup(reviewTiles[i],RowId(i));
         void MeasureBlock(List<int> order){
             blockNetworks.Clear();servedTitles=servedPlaces=staffGap=0;
             if(order.Count==0)return;

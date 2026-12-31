@@ -15,6 +15,8 @@ namespace Haven
     internal struct Ticket
     {
         public int id,member,home,network,vehicle,seat,from,to,run;
+        public int serviceDay,revision;
+        public byte failure; // 1 route unavailable, 2 outside hours, 3 capacity, 4 connection
         public byte leg,queuePlace;
         public bool back,more;
         public bool second => leg>0;
@@ -125,7 +127,7 @@ namespace Haven
         {
             c=c.ForTrip(minute/60);
             if(!Lookup(tickets,c,back,out t,0))return false;
-            while(t.more&&minute>=t.clear){
+            while(t.more&&(minute>=t.clear||back&&minute<c.RoadDeparture&&t.start>=c.RoadDeparture)){
                 int next=t.leg+1;
                 if(!Lookup(tickets,c,back,out t,next))return false;
             }
@@ -367,7 +369,7 @@ namespace Haven
         bool scheduled;
         internal int OverlappedPlans { get; private set; }
 
-        ReservationJob Reservations()=>new ReservationJob{services=services,regional=RealRegion.Active,scanAll=SerialReservations,
+        ReservationJob Reservations()=>new ReservationJob{serviceDay=sim.State.Day,tariffs=sim.State.BusTariffs,services=services,regional=RealRegion.Active,scanAll=SerialReservations,
             soldOut=soldOut.AsArray(),calls=calls.AsArray(),runArrivals=runArrivals.AsArray(),
             occupied=seats.AsArray(),tickets=booked,searches=searches.AsArray()};
 
@@ -402,7 +404,7 @@ namespace Haven
             var job=Reservations();
             var index=IndexReservations();
             nextPlan=buses.ScheduleFlows(busFlow,services,job.runArrivals,map,sites,ledger);
-            job.people=residents;job.riders=riders;job.sites=sites;job.size=size;job.count=population;
+            job.people=residents;job.riders=riders;job.sites=sites;job.size=size;job.count=population;job.serviceDay=sim.State.Day+1;
             nextPlan=job.ScheduleSearch(nextPlan);
             nextPlan=job.Schedule(nextPlan);
             nextPlan=sim.ScheduleVenues(job,map,nextPlan);
@@ -448,6 +450,9 @@ namespace Haven
                     NativeArray<float>.Copy(l.runArrivals,0,runArrivals.AsArray(),line.times,entries);
                     size+=line.words*reserved;
                 }else size+=line.words*line.visits*(2*l.fleet+CeilToInt(1440/l.Interval)+2);
+                int signature=i+1;
+                foreach(int platform in l.stops)signature=unchecked(signature*31+platform);
+                line.revision=unchecked((i<M?buses.Lines[i].signature:signature)*31+line.fleet);
                 services[i]=line;fleet+=line.fleet;
                 for(int j=0;j<line.visits;j++)
                     calls.Add(new TimetableEntry{stop=j<line.stops?l.stops[j]:-1,arrival=l.arrival[j],dwell=l.dwell[j]});

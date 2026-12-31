@@ -129,10 +129,15 @@ namespace Haven
                 r.Held=Tiles[r.Lot].condition.suspended;
                 result.Add(r);
             }
-            // Bulldozed land remembers its failures as well.
-            using var lots=reports.GetKeyArray(Allocator.Temp);
+            // Background saves run on a managed worker without a Unity
+            // Temp scope. Sort only the sparse set of retained failures.
+            var lots=new System.Collections.Generic.List<int>();
+            foreach(var entry in reports){
+                if(entry.Value.Cleared&&Tiles[entry.Key].kind==Kind.Empty&&entry.Value.Failed(State.Day))
+                    lots.Add(entry.Key);
+            }
             lots.Sort();
-            foreach(int lot in lots)if(reports[lot].Cleared&&Tiles[lot].kind==Kind.Empty&&reports[lot].Failed(State.Day))result.Add(reports[lot]);
+            foreach(int lot in lots)result.Add(reports[lot]);
             snapshot.Businesses=result.ToArray();
         }
     }
@@ -165,6 +170,7 @@ namespace Haven
         public NativeArray<int> Shelves,Patrons;
         public bool Advance;
         public int Count,Day,Size,OrderIndex;
+        public FreightSample ReceivingSample;
         public NativeList<Delivery> Shipments;
         [ReadOnly] public NativeArray<ushort> Route;
 
@@ -381,6 +387,9 @@ namespace Haven
                             opens=road.loadingStart*60;closes=road.loadingEnd*60;
                             dockTimes.TryGetValue(key,out free);
                         }
+                    }
+                    if(ReceivingSample.Matches(factory,lot,bay,Day)&&Map[bay].loadingMate==ReceivingSample.mate+1){
+                        blocks=0;delay=ReceivingSample.minutes;
                     }
                     FreightLedger.Send(ref r,ref supplier,factory,shipped,Shipments,Day,blocks,delay+walk,bay,opens,closes,free);
                     if(bay>=0)dockTimes[key]=Shipments[r.FreightHead-1].Arrival;

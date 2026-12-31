@@ -31,7 +31,7 @@ namespace Haven
             if(!h.Homeless||LeaseWard==0||MapSide<=0||h.Unit<=0||asking<2)return false;
             int ward=(h.Home%MapSide>=CenterX?1:0)+(h.Home/MapSide>=CenterZ?2:0);
             int shared=asking*2/3;
-            if(ward+1!=LeaseWard||!CanLease(h,shared,HousingAid))return false;
+            if((LeaseWard!=5&&ward+1!=LeaseWard)||!CanLease(h,shared,HousingAid))return false;
             h.Savings-=shared;h.Paid+=shared;
             h.AgreedRent=h.Rent=shared;h.MonthsLeft=12;h.Tenure=0;
             return true;
@@ -297,6 +297,7 @@ namespace Haven
             }
             if(h.Credit==0)h.Credit=(byte)(58+math.hash(new uint2((uint)h.Id,337u))%28);
             if(h.Tenure==0)h.Rent=h.AgreedRent;
+            SupportRent(ref h,q.Rent);
             int aid=HousingCosts(ref h);
             if(Settle && retained)
             {
@@ -311,6 +312,7 @@ namespace Haven
                 h.Credit=(byte)(h.Event==HousingEvent.Foreclosed||h.Event==HousingEvent.Evicted?20:
                     h.Missed>0?math.max(20,h.Credit-12):math.min(99,h.Credit+1));
                 if(h.Tenure==0&&h.AgreedRent==0){Renew(ref h,owner?q.Rent:rent,q.Rent);changed=true;}
+                if(h.Missed==1&&TryHardshipLease(ref h,q.Rent))changed=true;
                 if(h.Owner&&h.Missed==3&&h.Debt>0&&!Loan.Restructured(h.Loan))changed|=Restructure(ref h);
                 if(changed)aid=HousingCosts(ref h);
             }
@@ -476,7 +478,7 @@ namespace Haven
             h.Tax=tax/200; // Includes the existing five-point non-city levy.
             h.Essentials+=390+math.max(0,h.NetIncome-3000)*28/100;
             // Wages and pensions are taxed. A home with neither gets enough for
-            // food, typical bills and travel. Rent is up to savings and housing aid.
+            // food, typical bills and travel. Rent is assessed after flat assignment.
             if(adults>0&&tax==0){
                 h.Benefit=math.max(0,h.Essentials+h.Transport-h.Income);
                 h.Income+=h.Benefit;
@@ -505,6 +507,18 @@ namespace Haven
             h.Savings=h.NetIncome*(9+(int)((seed>>16)%57))/10;
         }
 
+        // A household on basic support could cover food but never save for
+        // a lease: even temporary lodging pushed it further into arrears.
+        // Budget a capped rent allowance through the existing benefits ledger.
+        // Use the flat's quote so eviction and renewal cannot change eligibility.
+        internal static void SupportRent(ref Household h,int asking){
+            if(h.Workers!=0||h.Tax!=0||h.Owner||h.Unit<=0||asking<=0)return;
+            int minimum=(int)((2L*asking+4)/5);
+            int budget=math.max(minimum,100*h.Members)+100;
+            int grant=math.clamp(budget-(h.NetIncome-h.Essentials-h.Transport),0,900);
+            h.Benefit+=grant;h.Income+=grant;
+        }
+
         int HousingCosts(ref Household h)
         {
             h.Aid=h.Principal=h.Interest=h.Fees=0;
@@ -521,6 +535,19 @@ namespace Haven
             if(HousingAid&&!h.Homeless)h.Aid=aid;
             h.Burden=math.min(999,(h.Housing-h.Aid)*100/math.max(1,h.NetIncome));
             return h.Homeless?0:aid;
+        }
+
+        // After the first unpaid bill, offer a six-month reduction if
+        // the next six payments can clear the balance. This month's receipt,
+        // arrears and deposit are already booked and must not change.
+        internal static bool TryHardshipLease(ref Household h,int asking){
+            if(h.Owner||h.Homeless||h.Missed!=1||h.Arrears<=0||h.Unit<=0||asking<=0)return false;
+            int room=h.NetIncome-h.Essentials-h.Transport-(h.Arrears+5)/6;
+            int offer=math.min(room,(int)(h.NetIncome*45L/100));
+            if(offer>=h.Rent||5L*offer<2L*asking)return false;
+            h.Rent=h.AgreedRent=offer;
+            h.MonthsLeft=6;
+            return true;
         }
 
         internal static bool SettleAccount(ref Household h,int asking,bool assistance,int limit=3)

@@ -20,6 +20,7 @@ namespace Haven
         readonly Mesh[] blocks=new Mesh[Chunks], alternate=new Mesh[Chunks];
         readonly MeshFilter[] filters=new MeshFilter[Chunks];
         readonly int[] signatures=new int[Count];
+        const int TerrainSteps=64;
         const int FieldSize=(N+64)*2+1, WaterStride=N+66;
         readonly int[] wetCells=new int[WaterStride*WaterStride];
         readonly RegionView region;
@@ -147,35 +148,35 @@ namespace Haven
             const int dim=FieldSize;
             var depths=new byte[dim*dim];
             var shore=new float[dim*dim];
+            var elevations=new float[dim*dim];
             System.Threading.Tasks.Parallel.For(0,dim,j=>{
                 for(int i=0;i<dim;i++){
                     int p=i+dim*j;
                     float s=Bay.Shore(i/2f-32,j/2f-32);
+                    elevations[p]=Bay.Height(i/2f-32,j/2f-32,s);
                     shore[p]=s;depths[p]=(byte)(255*Clamp01((2.31f-s)/11));
                 }
             });
             coast.SetPixelData(depths,0);coast.Apply(false,true);water.SetTexture("_Coast",coast);
-            const int steps=64,stride=steps+1;
+            const int steps=TerrainSteps,stride=steps+1;
             Vector3[] verts=new Vector3[stride*stride];
             Color32[] colors=new Color32[verts.Length];
+            var normals=new Vector3[verts.Length];
             int[] tris=new int[steps*steps*6];
             for(int z=-32;z<N+32;z+=32)for(int x=-32;x<N+32;x+=32){
                 int count=0;
                 for(int j=0;j<=steps;j++)for(int i=0;i<=steps;i++){
                     int a=(x+32)*2+i,b=(z+32)*2+j;
                     float u=a/2f-32,v=b/2f-32;
-                    float s=shore[a+b*dim],y=Bay.Height(u,v,s);
+                    int index=a+b*dim;
+                    float s=shore[index],y=elevations[index];
                     int h=i+stride*j;
                     verts[h]=new Vector3(u*16,y-.035f,v*16);
                     if(verts[h].y<=SeaLevel)wetCells[a/2+1+(b/2+1)*WaterStride]=1;
-                    if(s>-.65f){
-                        float noise=PerlinNoise(u*.13f,v*.13f)*.81f+.19f*PerlinNoise(u*1.4f,v*1.4f);
-                        Color32 lawn=Color32.Lerp(C(Bay.Delta?0x539963:0x609e57),C(Bay.Delta?0xabcc7c:0xb3c76a),Clamp01(noise*1.5f-.25f));
-                        Color32 rock=Color32.Lerp(C(0x6a827a),C(0xb6ae93),noise);
-                        var c=Color32.Lerp(lawn,rock,Clamp01((y-35-35*noise)*.025f));
-                        c=Color32.Lerp(c,C(0xf3f3e8),Clamp01((y-130+noise*20)*.024f));
-                        colors[h]=Color32.Lerp(C(0xc1ae8b),c,Clamp01((s-.56f)*1.8f));
-                    } else colors[h]=C(0xa39276);
+                    var normal=LandscapeDetail.Normal(a>0?elevations[index-1]:y,a<dim-1?elevations[index+1]:y,
+                        b>0?elevations[index-dim]:y,b<dim-1?elevations[index+dim]:y);
+                    normals[h]=normal;
+                    colors[h]=LandscapeDetail.Soil(u,v,s,y,normal);
                     if(i==0||j==0)continue;
                     int p=h-stride-1,q=h-1,d=h-stride;
                     if(verts[p].y<-2 && verts[q].y<-2 && y<-2 && verts[d].y<-2)continue;
@@ -186,7 +187,7 @@ namespace Haven
                     var ground=new Mesh{name="Coastline"};statics.Add(ground);
                     ground.vertices=verts;ground.colors32=colors;
                     ground.SetTriangles(tris,0,count,0);
-                    ground.RecalculateNormals();
+                    ground.normals=normals;
                     var mr=Materialize(ground,turf?turf:material,"Meadow").GetComponent<MeshRenderer>();
                     mr.shadowCastingMode=ShadowCastingMode.Off;
                     if(x>=0&&z>=0&&x<N&&z<N)landPatches[new Vector2Int(x/32,z/32)]=ground;
@@ -429,7 +430,7 @@ namespace Haven
                         if(o.y+leave*d.y>Max(heights[lot],4)+.4f||!probedParcels.Add(lot))continue;
                         probe.Clear();probe.low=coarse[BlockId(lot)];
                         probe.origin=site.fit.Center;probe.yaw=site.fit.yaw;
-                        Architecture.Draw(probe,Dressed(map[lot],lot),StyleSeed(lot%N,lot/N),map);
+                        if(!DrawStudio(probe,lot))Architecture.Draw(probe,Dressed(map[lot],lot),StyleSeed(lot%N,lot/N),map);
                         if(!probe.Nearest(ray,ref limit))continue;
                         lastSurfaceHit=default;actor=default;ground=lot;stop=Min(stop,limit);
                     }
@@ -451,7 +452,7 @@ namespace Haven
                             int seed=StyleSeed(id%N,id/N);
                             probe.origin=Footprint.At(id,tile).Center;
                             probe.yaw=LotFacing(id,tile);
-                            Architecture.Draw(probe,VisibleDecks(id,tile),seed,map);
+                            if(!DrawStudio(probe,id))Architecture.Draw(probe,VisibleDecks(id,tile),seed,map);
                             if(!low&&Architecture.HasDrivewayCar(tile,seed)){
                                 var q=Quaternion.Euler(0,probe.yaw,0);
                                 probe.parked=new StreetActor{Kind=StreetKind.Parked,Forward=q*Vector3.forward,
@@ -548,7 +549,7 @@ namespace Haven
 
         void StartBlock(int i,bool low,byte lod){
             staging=i;stagingObsolete=false;nextCell=nextSurface=0;stagedLod=lod;
-            Geo g=scratch;g.Clear();g.low=low;
+            Geo g=scratch;g.Clear();g.low=low;g.animateSite=true;
             stagedModels.Clear();
             if(!low){g.streetLibrary=streetLibrary;g.placements=stagedModels;}
             g.urbanSurfaces=!low && urbanSurfaces && BlockMaterial(i,low)==urbanSurfaces;
@@ -579,7 +580,7 @@ namespace Haven
                 // cost of a detail transition even within a single dense block.
                 if(timed && nextCell!=0 && Time.realtimeSinceStartupAsDouble>=deadline)return false;
                 int cell=nextCell++,x=x0+cell%Block,z=z0+cell/Block;
-                stagedHeights[cell]=-1;blockOutlets[cell]=null;
+                stagedHeights[cell]=-1;blockOutlets[cell]=null;stagedMachines[cell]=null;
                 int index=Index(x,z);
                 ref var t=ref map[index];
                 if(t.mapped || temporaryLot>=0 && temporarySite.Contains(index)&&(draftGarden==null||draftGarden.Includes(index)))continue;
@@ -612,7 +613,8 @@ namespace Haven
                     var model=VisibleDecks(index,t);
                     if(index==paintedLot)model.style=previewStyle;
                     if(HomeWorks.Contains(index)&&!model.mapped)model.condition.daysLeft=1; // Scaffold.
-                    g.outlet=null;Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
+                    g.machine=null;g.outlet=null;if(!DrawStudio(g,index))Architecture.Draw(g,model,StyleSeed(x,z),map);blockOutlets[cell]=g.outlet;
+                    stagedMachines[cell]=g.machine;
                     if(t.benchCut!=0&&!t.mapped&&!t.retainShell&&!t.wings.Custom&&!Architecture.RegionalHome(t,Bay.World)){
                         g.origin=Pos(x,z);g.yaw=LotFacing(index,t);
                         float edge=Min(1.6f,Abs(t.benchCut)*.01f);
@@ -645,8 +647,10 @@ namespace Haven
             }
             staging=-1;
             for(int j=0;j<nextCell;j++){
-                if(stagedHeights[j]<0)continue;
                 int index=Index(x0+j%Block,z0+j/Block);
+                if(stagedMachines[j] is SiteMachine rig)machines[index]=rig;
+                else if(machines.Count!=0)machines.Remove(index);
+                if(stagedHeights[j]<0)continue;
                 heights[index]=stagedHeights[j];
                 if(blockOutlets[j].HasValue){
                     int facing=LotFacing(index,map[index]);
@@ -799,25 +803,17 @@ namespace Haven
             bool coast=land==Land.Sea;
             if(coast && Bay.Shore(x,z)<.18f)return;
             uint seed=Hash((uint)(StyleSeed(x,z)+823));
-            float n=PerlinNoise(x*.109f+13,z*.109f+36);
-            int trees=coast?3:land==Land.Ridge?3:n>.61f?5:n>.48f?2:((seed&3)==0?1:0);
-            if(!coast&&Bay.Generated!=null)trees=Bay.Generated.Trees(x,z);
-            if(g.low && trees>2)trees=2;
-            for(int j=0;j<trees;j++){
+            int trees=LandscapeDetail.Stand(x,z,land,seed);
+            int visible=g.low?Min(2,trees):trees;
+            for(int j=0;j<visible;j++){
                 uint s=Hash(seed+(uint)j*17);
-                // A jittered ring keeps adjacent crowns separate. The first
-                // pair is opposite so sparse distant groves retain their span.
-                float a=(seed%360)*Deg2Rad+(j%2)*PI+(j/2)*1.32f;
-                float r=trees==1?.266f:j==4?.046f:.245f+(s%105)*.001f;
-                float u=r*Cos(a),v=r*Sin(a);
-                if(overrides!=0){
-                    int slot=FloorToInt(4*u+2)+4*FloorToInt(4*v+2);
-                    if(((overrides>>(slot*2))&3)!=0)continue;
-                }
+                var offset=LandscapeDetail.Offset(trees,j,seed,s);
+                float u=offset.x,v=offset.y;
+                if(overrides!=0&&LandscapeDetail.Overridden(overrides,u,v))continue;
                 float shore=Bay.Shore(x+u,z+v);
                 if(shore<.47f)continue;
                 float h=Bay.Height(x+u,z+v,shore)+earth.Offset(x+u,z+v);
-                if(h>94 || (h>40 && s%3==0))continue;
+                if(LandscapeDetail.AboveTreeLine(h,s))continue;
                 var p=new Vector3(16*u,h-.072f,16*v);
                 if(coast){
                     if(shore<.76f || (s&3)==1)continue;
@@ -928,7 +924,7 @@ namespace Haven
             float difference=Abs(hour-peak);
             return SmoothStep(1,0,Min(difference,24-difference)/span);
         }
-        public void Render(float distance,float night,float dusk,float seconds,float hour,bool inCabin=false)
+        public void Render(float distance,float night,float dusk,float seconds,float hour,bool inCabin=false,Transit streetTraffic=null)
         {
             long streamStart=profileStream?System.Diagnostics.Stopwatch.GetTimestamp():0;
             region?.Render(cam,distance,quality,!regionShown);
@@ -941,10 +937,10 @@ namespace Haven
             // path also keeps the night fill continuous across midnight.
             float phaseOfDay=(hour-12.5f)*(PI/12);
             float elevation=Clamp01((Cos(phaseOfDay)-.18f)/.82f);
-            if(coastal)altitude=Lerp(12,region!=null?39:36,elevation);
+            if(coastal)altitude=Lerp(9.5f,region!=null?42:47,elevation);
             float bearing=region!=null ? (Bay.World==9 ? -12:78):42;
             sun.transform.rotation=Quaternion.Euler(altitude,bearing+74*Sin(phaseOfDay),0);
-            Color daylight=Color.Lerp(new Color(1.15f,.555f,.265f),new Color(1.01f,.888f,.741f),elevation);
+            Color daylight=Color.Lerp(new Color(1.21f,.616f,.314f),new Color(.944f,.863f,.748f),elevation);
             daylight=Color.Lerp(daylight,new Color(.52f,.59f,.67f),overcast*.76f);
             float direct=Shader.GetGlobalVector("_LiveClouds").w;
             if(direct>=1)daylight*=Lerp(.77f,1.08f,direct-1);
@@ -955,13 +951,13 @@ namespace Haven
             Shader.SetGlobalVector("_CivicUse",new Vector4(.26f+.24f*Evening(hour,16,7),
                 .16f+.21f*Evening(hour,15,5),.61f,.34f));
             Color haze=Color.Lerp(Color.Lerp(new Color(.832f,.888f,.942f),new Color(1,.7f,.51f),dusk),new Color(.09f,.16f,.27f),night);
-            if(coastal)haze=Color.Lerp(Color.Lerp(new Color(.797f,.864f,.89f),new Color(.987f,.738f,.58f),dusk),new Color(.072f,.12f,.203f),night);
+            if(coastal)haze=Color.Lerp(Color.Lerp(new Color(.716f,.807f,.901f),new Color(.987f,.738f,.58f),dusk),new Color(.072f,.12f,.203f),night);
             Shader.SetGlobalVector("_HarborSun",-sun.transform.forward);
             haze=Color.Lerp(haze,Color.Lerp(new Color(.58f,.64f,.71f),new Color(.105f,.123f,.153f),night),overcast*.9f);
             Shader.SetGlobalVector("_Horizon",haze);
             Shader.SetGlobalFloat("_Night",night);Shader.SetGlobalFloat("_Dusk",dusk);
             float fogStart=distance*(region!=null ? .94f:.79f);
-            float fogRange=region!=null ? 585+distance*.76f:420+distance*.54f;
+            float fogRange=region!=null ? 585+distance*.76f:553+distance*.52f;
             fogRange*=1-.41f*rainfall;
             RainCurtain(distance,inCabin);
             float streetRange=1-SmoothStep(0,1,InverseLerp(9,91,distance));
@@ -974,6 +970,7 @@ namespace Haven
             Shader.SetGlobalFloat("_AO",quality?1:0);
             cam.backgroundColor=haze;
             DrawStreetModels();
+            DrawRooms(seconds);
             // At the mapped starting views, even the ground under the landmark
             // can be farther away than a kilometre. Keep its cast shadow.
             float limit=region!=null ? (quality?2950:1500) : (quality?1020:480);
@@ -999,9 +996,10 @@ namespace Haven
             fairPhase=(fairPhase+seconds*6.6f)%360;fair.Animate(material,cam,fairPhase);
             phase=(phase+seconds*44)%360;
             Matrix4x4 spin=Matrix4x4.Rotate(Quaternion.AngleAxis(phase,Vector3.forward));
-            if(!inCabin)RunEquipment(seconds);
+            if(!inCabin){RunEquipment(seconds);DrawSiteMachines(seconds);}
             for(int i=0;i<turbines.Count;i++)
                 Graphics.DrawMesh(blades,turbines[i]*spin,material,0,cam);
+            ReflectPaving(distance,night,inCabin,streetTraffic);
             float reflection=SceneDetail.Reflections(quality)&&!inCabin?(region!=null?SmoothStep(1,0,InverseLerp(545,770,distance)):distance<1350?1:0):0;
             if(skipProfileMirror||reflection>0&&!WaterInView())reflection=0;
             water.SetFloat("_Reflect",reflection);
@@ -1061,6 +1059,7 @@ namespace Haven
             if(RenderSettings.skybox==sky)RenderSettings.skybox=null;
             Object.Destroy(sky);
             streetDispatch?.Dispose();
+            if(facades)Object.Destroy(facades);
             streetLibrary.Dispose();
             DisposePlanting();
             DisposeSelection();region?.Dispose();fair.Dispose();
@@ -1074,6 +1073,7 @@ namespace Haven
             Object.Destroy(material);Object.Destroy(water);
             Object.Destroy(shower);Object.Destroy(drops);Object.Destroy(roadCondition);
             Object.Destroy(streets);Object.Destroy(coast);Object.Destroy(overlay);
+            ReleaseStreetMirror();
             reflections.Release();Object.Destroy(reflections);
         }
     }

@@ -171,7 +171,7 @@ namespace Haven
                 return;
             }
             if(t.busMask!=0||t.metroStop||t.Median!=0)return;
-            int drives=Streets.Driveways(map,x,z);
+            int drives=Streets.Driveways(map,x,z)|Pavement.Blocked(t,links);
             if(t.design==Catalog.Pedestrian){
                 int right=horizontal?2:1;
                 if((drives&(1<<right))==0)Put(6.75f,0,.82f,3);
@@ -188,6 +188,7 @@ namespace Haven
             for(int s=0;s<2;s++){
                 var props=new Streets.PavementProps(seed,s,horizontal,drives,t.layout);
                 float sign=s==0?1:-1,zPos=props.offset*sign;
+                if(props.fitting!=0)Put(6.78f*sign,props.FittingZ*sign,.455f,.92f);
                 if(props.bed)Put(6.85f*sign,zPos,.9f,2.36f);
                 if(props.bench)Put(6.64f*sign,-zPos,.35f,.96f);
                 else if(props.planter)Put(6.64f*sign,-zPos,.49f,1.16f);
@@ -196,25 +197,24 @@ namespace Haven
             }
         }
 
-        // Match HarborView.Wild's full-detail ring even when the camera
+        // Match HarborView.Wild's full-detail tree positions even when the camera
         // is far away. Only trunks and solid shrubs block a pedestrian.
         // Terrain noise and the shoreline are sampled once per visited cell.
         void PrepareGrove(int id,int x,int z,Land land)
         {
             if(Bay.Protected(id)||map[id].publicPath)return;
             uint seed=Geo.Hash((uint)(StyleSeed(x,z)+823));
-            float n=PerlinNoise(x*.109f+13,z*.109f+36);
-            int trees=land==Land.Ridge?3:n>.61f?5:n>.48f?2:(seed&3)==0?1:0;
+            int trees=LandscapeDetail.Stand(x,z,land,seed);
             if(trees==0||Curves.Reserved(map,id))return;
             for(int j=0;j<trees;j++){
                 uint s=Geo.Hash(seed+(uint)j*17);
-                float angle=(seed%360)*Deg2Rad+(j%2)*PI+(j/2)*1.32f;
-                float r=trees==1?.266f:j==4?.046f:.245f+(s%105)*.001f;
-                float u=r*Cos(angle),v=r*Sin(angle);
+                var offset=LandscapeDetail.Offset(trees,j,seed,s);
+                float u=offset.x,v=offset.y;
+                if(LandscapeDetail.Overridden(map[id].groundPlants,u,v))continue;
                 float shore=Bay.Shore(x+u,z+v);
                 if(shore<.47f)continue;
                 float h=Bay.Height(x+u,z+v,shore);
-                if(h>94||h>40&&s%3==0)continue;
+                if(LandscapeDetail.AboveTreeLine(h,s))continue;
                 float height=(land!=Land.Ridge&&shore<2.4f?4.25f:5.4f)+(s%310)*.02f;
                 float trunk=Radius+.06f+height*.037f;
                 var p=Pos(x,z)+new Vector3(Size*u,h-.072f-Min(h,.9f),Size*v);

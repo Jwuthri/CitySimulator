@@ -1,12 +1,19 @@
 from pathlib import Path
+import argparse
 import re
+parser=argparse.ArgumentParser()
+parser.add_argument('--editor-logs',type=Path,help='Directory containing test, scale and build output from this run')
+args=parser.parse_args()
 def find(p,text):
     m=re.search(p,text)
     if not m: raise ValueError(p)
     return m.groups()
 out=Path('Build/Fusion-Master')
 wing,lot,play,atlas,dense=[(out/(p+'.log')).read_text() for p in ('wings','lot','player','atlas','dense')]
-checks,scale,build=[Path('Build/'+p+'.log').read_text() for p in ('checks','scale','unity')]
+if args.editor_logs:
+    checks,scale,build=[(args.editor_logs/(p+'.log')).read_text() for p in ('test','scale','build')]
+else:
+    checks,scale,build=[Path('Build/'+p+'.log').read_text() for p in ('checks','scale','unity')]
 for text,term in [(wing,'QA wing flight finished'),(lot,'QA lot flight finished'),(play,'QA finished'),(atlas,'Atlas finished'),(dense,'Dense flight finished')]:
     assert term in text and not re.search('Exception:|ERROR:|failed|unsupported|violations [1-9]|[1-9][0-9]* unassigned',text)
 assert 'Haven scale checks passed' in scale and 'Six-wing checks passed' in checks and 'Crossbay checks passed' in checks and 'Build Finished, Result: Success' in build
@@ -47,13 +54,33 @@ over,p99=find(r'QA flyover \(8x sim\) fps ([0-9.]+), p99 frame ms ([0-9.]+)',pla
 maps=re.findall(r'Atlas flight (.*?) (\d+x) ([0-9.]+) fps p95 ([0-9.]+) ms, max ([0-9.]+) ms',atlas)
 stress=re.findall(r'Dense flight (High|Fast) (\d+x) 1600x960, ([0-9,]+) people, (\d+) days, ([0-9.]+) FPS, p95 ([0-9.]+) ms, p99 ([0-9.]+) ms, worst ([0-9.]+) ms',dense)
 ticks=re.findall(r'Haven scale (\d+) to (\d+) residents, .*?Step median ([0-9.]+) ms, p95 ([0-9.]+) ms. Road refresh median ([0-9.]+) ms. State copy median ([0-9.]+) ms.',scale)
-assert len(stress)==3 and len(ticks)==3 and len(maps)==7
+assert len(stress)==3 and len(ticks)==3 and len(maps)==8
+def completed(name,marker):
+    log=(out/(name+'.log')).read_text()
+    if marker not in log or re.search(r'Native Crash Reporting|Exception:|ERROR:|failed|unsupported|[1-9][0-9]* unassigned',log):
+        raise ValueError("Incomplete or failing test in "+name+".log")
+    return log
+events=completed('events','Venue calendar finished')
+calendar=completed('calendar','Calendar finished')
+midnight=completed('stress','Stress finished')
+crowd_log=completed('crowd','Street load finished')
+camera=completed('camera','Camera finished')
+million=completed('1000k','Scale finished')
+days,legs=find(r'Calendar matched (\d+) days and (\d+) passenger legs',calendar)
+nights,venue_legs,paid=find(r'Venue calendar matched (\d+) nights, (\d+) passenger legs, (\d+) admissions',events)
+transitions,=find(r'Stress midnight (\d+) days',midnight)
+frame95,peak=find(r'Stress worst frame per transition median [\d.]+ p95 ([\d.]+) max ([\d.]+) ms',midnight)
+camera_rows=re.findall(r'Camera (.*?) pass (\d+) 1600x960 ([\d.]+) FPS, p95 ([\d.]+) ms, p99 ([\d.]+) ms, max ([\d.]+) ms',camera)
+street_fps,visible_peak=find(r'Street load 1600x960, ([\d.]+) FPS, .*?peak visible (\d+)',crowd_log)
+large_fps,large95,large99,large_peak=find(r'Scale camera 1000000 Fast 1600x960 ([\d.]+) FPS, p95 ([\d.]+) ms, p99 ([\d.]+) ms, max ([\d.]+) ms',million)
+interval,slow,total=find(r'Scale overnight 1000000 .*?max interval ([\d.]+) ms, (\d+)/(\d+) over 100 ms',million)
+assert len(camera_rows)>=4
 def table(data):return '\n'.join('| '+' | '.join(row)+' |' for row in data)
 test,=find(r'QA (wing flight finished, .*)',wing)
 device,=find(r'Initializing Metal device caps: ([^\n]+)',wing)
-info=f'''# Tidehaven Fusion 0.18.0 playtest
+info=f'''# Tidehaven Mac release checks
 
-This release ran on {device} with Metal at 1600 × 960 in a window. Unity 6000.3.24f1 targeted 90 FPS. Other work on the machine can affect these measurements. These short samples describe these specific views. Results vary with hardware, view, time speed and population.
+This release ran on {device} with Metal at 1600 × 960 in a window. Unity 6000.3.24f1 used the frame settings in each test. Other work on the machine can affect these measurements. These short samples describe these specific views. Results vary with hardware, view, time speed and population.
 
 ## Following a person
 
@@ -109,6 +136,19 @@ These measurements use repeated observations of on-screen travellers at a fixed 
 
 Each run sampled 360 frames after warm-up. Fast graphics here also used accelerated days. Day changes update households, schedules and transport bookings, and can produce visible stalls. Leave fast days off for smoother tracking.
 
+## Traffic and midnight
+
+The calendar replay matched {days} days and {int(legs):,} passenger legs. The venue test matched {nights} nights, {int(venue_legs):,} passenger legs and {int(paid):,} admissions. Across {transitions} midnight transitions the slowest frame per transition reached {frame95} ms at p95 and {peak} ms at worst.
+
+The street crowd test reached {visible_peak} visible travellers and averaged {street_fps} FPS.
+
+| Camera | Pass | Mean FPS | Frame p95 (ms) | Frame p99 (ms) | Longest (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+{table(camera_rows)}
+| Eastbank at one million, Fast | 1 | {large_fps} | {large95} | {large99} | {large_peak} |
+
+At one million starting residents the three-midnight test recorded {slow} of {total} intervals over 100 ms. Its longest interval was {interval} ms.
+
 ## Real-map flights
 
 | City | Speed | Mean FPS | Frame p95 (ms) | Longest (ms) |
@@ -135,7 +175,7 @@ The walking tests sampled {parts:,} path segments against the simulated obstacle
 
 ## Reproduce
 
-Run `./Tools/mac.sh` with each of `test`, `build`, `wings`, `flow`, `junction`, `plants`, `street`, `lots`, `smoke`, `maps`, `dense` and `scale` from the Unity project directory. Player checks run in their own save directory. The release folder contains the logs and screenshots.
+Run `./Tools/check-fusion.sh` from the Unity project directory. Player checks run in their own save directory. The release folder contains the logs and screenshots.
 '''
-Path('PERFORMANCE.md').write_text(info)
+(out/'release-results.md').write_text(info)
 print(test,', measured',w,'FPS across wings.',parts,'segments.',len(maps),'maps.',stress)

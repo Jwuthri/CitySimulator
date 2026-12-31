@@ -242,6 +242,9 @@ namespace Haven
             if(problem==null)view.ShowPlan(default,plan,pinInk,row:brush);
         }
         void BuildRow(){
+            if(FollowRoad&&earth.grades.Count>0&&frontParcels.Exists(p=>!p.free&&p.cells.Exists(earth.grades.ContainsKey))){
+                HoldRow();return;
+            }
             var plan=FollowRoad?FrontPlan():Choice();plan.level=0;
             var edit=new Edit{price=price};
             if((FollowRoad||singleBend||FreeLot)&&frontParcels.Count>0)BuyParcels(plan,edit);

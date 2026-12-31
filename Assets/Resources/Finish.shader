@@ -11,11 +11,58 @@ SubShader {
     sampler2D _MainTex;
     UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     float4 _MainTex_TexelSize;
-    float _PlumeCount;
+    float4 _Lens,_FrustumScale,_CityVertical,_CityWeather,_Season;
+    float _PlumeCount,_StreetMirrorWeight;
     float4 _Plumes[6];
     float _FogBase, _FogScale;
     float _Cinema, _Night, _AO, _MovingHigh, _DataLayer, _TransitPlan, _HousingView, _StreetExposure;
     float z(float2 uv) { return LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture,uv)); }
+    // Reuse the opaque depth and colour buffers. Follow the reflected ray
+    // only on wet low surfaces and dark cool glazing in the near streets.
+    half3 traceStreet(float2 uv,float2 depthUV,float2 flip,float d,half3 source){
+        float2 extent=_FrustumScale.xy;
+        #if UNITY_UV_STARTS_AT_TOP
+        extent.y=-extent.y;
+        #endif
+        float3 eye=float3((depthUV-.5)*extent,1)*d;
+        float3 n=cross(ddx(eye),ddy(eye));
+        n*=rsqrt(max(dot(n,n),1.e-15));
+        half slope=abs(dot(n,_CityVertical.xyz));
+        float height=dot(eye,_CityVertical.xyz)+_CityVertical.w;
+        // StreetMirror already covers the low wet pavement. Avoid double
+        // reflections and skip the ray march where its planar pass is live.
+        half wet=_CityWeather.z*(1-_Season.z)*smoothstep(.94,1.,slope)*
+            (1-smoothstep(.35,3.,abs(height)))*(1-saturate(_StreetMirrorWeight));
+        half glass=(1-smoothstep(.03,.14,slope))*smoothstep(.017,.095,source.b-source.r)
+                    *(1-smoothstep(.24,.48,source.g));
+        half water=_FrustumScale.w*step(.99,slope)*(1-smoothstep(.08,.45,abs(height-_FrustumScale.z)))*smoothstep(.04,.16,source.b-source.r);
+        half amount=max(max(.128*wet,.15*glass),.19*water)*(1-smoothstep(43.,79.,d));
+        half3 reflected=0;
+        UNITY_BRANCH if(amount>.012){
+            float3 dir=reflect(normalize(eye),n);
+            float last=0,lastGap=-.45;
+            [unroll]for(int k=0;k<6;k++){
+                float travel=.45+k*(.63+k*.42);
+                float3 at=eye+dir*travel;
+                float2 q=at.xy/(max(at.z,.01)*extent)+.5;
+                if(at.z<.2||any(q<=0)||any(q>=1))break;
+                float gap=at.z-z(q);
+                if(gap>=0){
+                    // Refine the crossing and reject depth discontinuities.
+                    float3 hit=eye+dir*lerp(last,travel,saturate(-lastGap/max(.001,gap-lastGap)));
+                    float2 v=hit.xy/(max(.01,hit.z)*extent)+.5;
+                    half valid=1-smoothstep(.22,1.35,abs(hit.z-z(v)));
+                    float2 border=min(v,1-v);
+                    valid*=saturate(min(border.x,border.y)*13);
+                    half3 c=tex2Dlod(_MainTex,float4(uv+(v-depthUV)*flip,0,0)).rgb;
+                    reflected=(c-source)*amount*valid*(.54+.46*saturate(1-abs(dot(n,dir))));
+                    break;
+                }
+                last=travel;lastGap=gap;
+            }
+        }
+        return reflected;
+    }
     float occ(float d,float a,float b,float rad)
     {
         float2 delta=d-float2(a,b);
@@ -30,7 +77,8 @@ SubShader {
     }
     half4 frag(v2f_img i):SV_Target{
         float2 uv=i.uv;
-        half3 col=tex2D(_MainTex,uv).rgb;
+        half3 source=tex2D(_MainTex,uv).rgb;
+        half3 col=source;
         float2 duv=uv;
         #if UNITY_UV_STARTS_AT_TOP
         if (_MainTex_TexelSize.y<0) duv.y=1-duv.y;
@@ -41,29 +89,66 @@ SubShader {
         float scale=min(clamp(1150/max(1,d),2.5,14.0),lerp(5,14,smoothstep(4,40,d)));
         float rad=max(.1,d*scale*px.y*.66);
         float ao=0;
+        half natural=(1-saturate(_DataLayer+_TransitPlan+_HousingView))*(1-_Night);
+        // Reuse the depths on the outer AO ring for distant bounce. Close
+        // streets keep the independent spiral and fine contact kernel.
+        bool distant=d>lerp(46.,90.,smoothstep(.56,.89,_Lens.w));
+        bool diffuse=_Cinema>.5 && natural>.01 && d<lerp(290.,650.,_Lens.w);
+        bool compact=distant||_Lens.w<.78;
+        bool reuse=diffuse&&_AO>.001;
+        half3 bounce=0, halo=0;
+        float2 flip=float2(1,1);
+        #if UNITY_UV_STARTS_AT_TOP
+        if (_MainTex_TexelSize.y<0) flip.y=-1;
+        #endif
+        UNITY_BRANCH if(d<2600 && _AO>.001){
         // While moving above street level, use three directions
         // across the same radius. Keep the filter's total weight unchanged.
-        UNITY_BRANCH if(_MovingHigh>.5){
+        UNITY_BRANCH if(_MovingHigh>.5 || compact){
             [unroll] for(int k=0;k<3;k++){
                 float a=k*1.04719755;
                 float2 off=float2(cos(a),sin(a))*px*scale*(.505+.34*k);
-                ao+=occ(d,z(duv+off),z(duv-off),rad);
+                float a1=z(duv+off),a2=z(duv-off);
+                ao+=occ(d,a1,a2,rad);
+                UNITY_BRANCH if(reuse){
+                    half3 ca=tex2D(_MainTex,uv+off*flip).rgb;
+                    half3 cb=tex2D(_MainTex,uv-off*flip).rgb;
+                    float2 delta=(d-float2(a1,a2))/rad;
+                    half2 w=saturate(delta)*saturate(1-abs(delta)*.2);
+                    bounce+=ca*w.x+cb*w.y;
+                    half3 lum=half3(.25,.64,.11);
+                    halo+=ca*smoothstep(.72,1.,dot(ca,lum))+cb*smoothstep(.72,1.,dot(cb,lum));
+                }
             }
             ao*=2;
         }else{
             [unroll] for(int k=0;k<4;k++){
                 float a=k*.78539816;
                 float2 off=float2(cos(a),sin(a))*px*scale*(.48+.238*k);
-                ao+=occ(d,z(duv+off),z(duv-off),rad);
+                float a1=z(duv+off),a2=z(duv-off);
+                ao+=occ(d,a1,a2,rad);
+                // Share the three outer sample pairs with contact lighting.
+                // Four depth pairs and six colour taps replace two spirals.
+                UNITY_BRANCH if(reuse && k>0){
+                    half3 ca=tex2D(_MainTex,uv+off*flip).rgb;
+                    half3 cb=tex2D(_MainTex,uv-off*flip).rgb;
+                    float2 delta=(d-float2(a1,a2))/rad;
+                    half2 w=saturate(delta)*saturate(1-abs(delta)*.2);
+                    bounce+=ca*w.x+cb*w.y;
+                    half3 lum=half3(.25,.64,.11);
+                    halo+=ca*smoothstep(.72,1.,dot(ca,lum))+cb*smoothstep(.72,1.,dot(cb,lum));
+                }
             }
             ao*=1.5;
         }
+        }
         // A second, tighter radius grounds feet, kerbs and roof fittings
         // without spreading the broad occlusion across distant silhouettes.
-        half natural=(1-saturate(_DataLayer+_TransitPlan+_HousingView))*(1-_Night);
         float2 axis=px*max(1.35,scale*.28);
         float tight=max(.065,rad*.42);
-        float micro=occ(d,z(duv+float2(axis.x,0)),z(duv-float2(axis.x,0)),tight)
+        float micro=0;
+        UNITY_BRANCH if(d<128*_Lens.w && natural>.01 && _AO>.001)
+            micro=occ(d,z(duv+float2(axis.x,0)),z(duv-float2(axis.x,0)),tight)
                    +occ(d,z(duv+float2(0,axis.y)),z(duv-float2(0,axis.y)),tight);
         // The opaque depth behind the fire still contains leaf silhouettes.
         // Avoid projecting their contact shadows onto the luminous gas.
@@ -81,12 +166,7 @@ SubShader {
         half transmission=exp(-air*(.29+air*.47));
         col*=1-transmission*(1-ignition)*min(.47,(ao*(.078+.036*natural)+micro*.104*natural)*_AO);
         // Depth-limited colour bleed and soft highlight diffusion at rest.
-        UNITY_BRANCH if(_Cinema>.5 && natural>.01 && d<650){
-            half3 bounce=0, halo=0;
-            float2 flip=float2(1,1);
-            #if UNITY_UV_STARTS_AT_TOP
-            if (_MainTex_TexelSize.y<0) flip.y=-1;
-            #endif
+        UNITY_BRANCH if(diffuse && !reuse){
             // Six spiral taps keep the same ring extent and total energy.
             [unroll] for(int j=0;j<6;j++){
                 float2 v=float2(cos(j*2.4),sin(j*2.4))*px*scale*(.53+j*.32);
@@ -95,12 +175,12 @@ SubShader {
                 bounce+=c*saturate(delta/rad)*saturate(1-abs(delta)/(rad*5));
                 halo+=c*smoothstep(.72,1.,dot(c,half3(.25,.64,.11)));
             }
-            col+=natural*(1-saturate(col))*(bounce*.026+halo*.012);
         }
+        col+=natural*(1-saturate(col))*(bounce*.026+halo*.012);
         float2 p=uv-.5;
         UNITY_BRANCH if(_Night>0){
             half3 bloom=0;
-            UNITY_BRANCH if(_MovingHigh>.5){
+            UNITY_BRANCH if(_MovingHigh>.5 || distant || _Lens.w<.8){
                 [unroll] for(int j=0;j<8;j++)
                     bloom+=glowSample(uv,px,j*2.4,1.515+j*1.26);
                 bloom*=2;
@@ -114,15 +194,36 @@ SubShader {
         // Preserve planning palette values and keep night lights emissive.
         // Keep the colour transform out of the analytical overlays.
         // Recover fine relief with a bounded, luminance-only local contrast pass.
-        UNITY_BRANCH if(natural>.01){
+        UNITY_BRANCH if(natural>.01 && d<lerp(220.,1050.,_Lens.w)){
             half3 blur=(tex2D(_MainTex,uv+px).rgb+tex2D(_MainTex,uv-px).rgb+
                         tex2D(_MainTex,uv+float2(px.x,-px.y)).rgb+
                         tex2D(_MainTex,uv+float2(-px.x,px.y)).rgb)*.25;
-            half3 source=tex2D(_MainTex,uv).rgb;
             half edge=dot(source-blur,half3(.25,.64,.11));
             col+=natural*(clamp(edge,-.065h,.065h)*.32h*transmission+
                           smoothstep(.69h,1.h,blur)*.018h);
         }
+        half scene=1-saturate(_DataLayer+_TransitPlan+_HousingView);
+        UNITY_BRANCH if(_Cinema>.5 && _Lens.w>.72 && scene>.9 && _CityVertical.w<39)
+            col+=traceStreet(uv,duv,flip,d,source);
+        // Blur relative to the orbit plane. Reject foreground taps to
+        // keep rooflines and faces out of the background circle of confusion.
+        UNITY_BRANCH if(_Lens.y>.5 && scene>.9){
+            float blurSize=saturate((abs(1-_Lens.x/max(.1,d))-.085)*1.31);
+            float radius=blurSize*(_Lens.y>1.5?5.7:2.6)*_Lens.w;
+            UNITY_BRANCH if(radius>.45){
+                half3 soft=source;
+                half weight=1;
+                [unroll] for(int j=0;j<8;j++){
+                    if(j>=4 && (_Lens.w<.73||radius<1.75))break;
+                    float2 v=float2(cos(j*2.4),sin(j*2.4))*px*radius*sqrt(.14+((j*5)%8)*.12);
+                    half accept=smoothstep(.8,.97,z(duv+v*flip)/max(.1,d));
+                    soft+=tex2D(_MainTex,uv+v).rgb*accept;
+                    weight+=accept;
+                }
+                col+=(soft/weight-source)*smoothstep(.42,1.54,radius);
+            }
+        }
+        col*=exp2(_Lens.z*scene);
         half y=dot(col,half3(.25,.64,.11));
         col=lerp(y.xxx,col,1.04h-.216h*natural);
         col=(col-.43h)*1.04h+.43h;

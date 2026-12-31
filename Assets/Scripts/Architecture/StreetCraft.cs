@@ -6,6 +6,54 @@ namespace Haven
 {
     internal readonly partial struct Lot
     {
+        // The local frame comes from the actual parcel edge or kit socket.
+        // Use the existing near mesh and keep the 42 cm deep aisle clear.
+        static void BalconyKit(Geo mesh,Vector3 deck,Vector3 side,Vector3 front,float width,int key){
+            float yaw=Atan2(-side.z,side.x)*Rad2Deg;
+            Vector3 P(float x,float y,float depth=.19f)=>deck+side*x+Vector3.up*y+front*depth;
+            void Bar(float x,float y,float z,float w,float h,float d,Color32 paint)=>
+                mesh.Box(P(x,y,z),V(w,h,d),paint,yaw);
+            var steel=C(0x353a40);var linen=C(0xe8dfc9);
+            int choice=(int)(Geo.Hash((uint)key)%5);
+            if(choice==0&&width>=1.53f){
+                // A compact city bike parked parallel to the rail.
+                var blue=C(0x2d7f86);
+                for(int end=-1;end<=1;end+=2){
+                    var center=P(end*.465f,.272f);
+                    Vector3 prev=center+side*.257f;
+                    for(int k=1;k<=10;k++){
+                        float a=k*PI*.2f;
+                        Vector3 v=center+.257f*(side*Cos(a)+Vector3.up*Sin(a));
+                        mesh.Beam(prev,v,.034f,steel);
+                        if(k%3==0)mesh.Beam(v,center,.009f,Lead);
+                        prev=v;
+                    }
+                }
+                var rear=P(-.465f,.272f);var crank=P(-.05f,.232f);
+                var saddle=P(-.188f,.697f);var fork=P(.344f,.635f);
+                mesh.Beam(rear,crank,.031f,blue);mesh.Beam(rear,saddle,.029f,blue);
+                mesh.Beam(crank,saddle,.037f,blue);mesh.Beam(saddle,fork,.038f,blue);
+                mesh.Beam(crank,fork,.042f,blue);mesh.Beam(P(.465f,.272f),P(.288f,.827f),.035f,steel);
+                Bar(.288f,.827f,.19f,.049f,.046f,.3f,steel);
+                Bar(-.19f,.725f,.19f,.193f,.062f,.106f,steel);
+            }else if(choice<=2){
+                float half=Min(.67f,width*.42f);
+                for(int j=-1;j<=1;j+=2)Bar(j*half,.49f,.22f,.025f,.98f,.025f,Lead);
+                Bar(0,.962f,.22f,half*2,.024f,.026f,Lead);
+                for(int i=-1;i<=1;i++){
+                    float h=.44f+.049f*((key+i+6)&3);
+                    var paint=i==0?linen:i<0?C(0x42769b):C(0xb2543c);
+                    Bar(i*half*.62f,.95f-h*.5f,.236f,half*.55f,h,.05f,paint);
+                    Bar(i*half*.62f,.99f-h,.265f,half*.55f,.023f,.014f,linen);
+                }
+            }else{
+                Bar(.27f,.341f,.199f,.382f,.682f,.312f,steel);
+                Bar(.27f,.713f,.199f,.415f,.055f,.345f,Deck);
+                mesh.Cylinder(P(.27f,.742f),.071f,.119f,linen,7);
+                Bar(-.25f,.218f,.196f,.35f,.436f,.29f,C(0x99674c));
+                MappedArt.Tuft(mesh,P(-.25f,.43f),.5f,(uint)key,true);
+            }
+        }
         // Local dimensions stay inside the clearance circle reserved on the roof.
         void RoofServices(float x,float y,float z,int style){
             if(style==1||style==2){

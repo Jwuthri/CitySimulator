@@ -134,16 +134,16 @@ namespace Haven
                 k+=2;
             }
         }
-        void Spray(Vector3 root,Vector3 tip,Vector3 side,Vector3 normal,Color32 tint){
-            Quad(root-side,root+side,tip+side,tip-side,normal,Color32.Lerp(tint,C(0x293b31),.59f),tint);
+        void Spray(Vector3 root,Vector3 tip,Vector3 side,Vector3 normal,Color32 tint,bool evergreen=false){
+            Quad(root-side,root+side,tip+side,tip-side,normal,Color32.Lerp(tint,C(0x293b31),.59f),tint,leaf:evergreen?1.25f:1);
         }
         public void Tree(Vector3 p,float h,uint seed,PlantingSite site){
             capture?.Add(new Placement{p=p,size=Vector3.up*h,seed=seed,site=site});
             int roll=(int)((seed>>8)%100);
             bool street=site==PlantingSite.Avenue;
-            bool fir=!street&&roll<9;
-            bool weeping=!street&&roll>=14&&roll<23;
-            bool spreading=roll>=53&&roll<66;
+            bool fir=!street&&roll<(site==PlantingSite.Ridge?75:site==PlantingSite.Woodland?19:9);
+            bool weeping=!fir&&!street&&roll>=14&&roll<23;
+            bool spreading=!fir&&roll>=53&&roll<66;
             bool narrow=roll>=79 && roll<(street?96:90);
             // Stable growth and asymmetry across every foliage LOD. Preserve
             // street trunk clearance and the placement used by the simulation.
@@ -161,17 +161,28 @@ namespace Haven
             if(fir)tint=C(0x629b91);
             if(weeping)tint=Color32.Lerp(tint,C(0xaec173),.69f);
             if(spreading)tint=Color32.Lerp(tint,C(0x6da485),.53f);
-            if(roll>=96)tint=C(0xd99058);
+            if(roll>=96)tint=C(0xc47d52);
+            if(!fir&&roll>=66&&roll<79)tint=Color32.Lerp(tint,C(0xb2c7bd),.66f);
+            if(street&&roll<13)tint=C(0x739287);
             if(Lod==2){
                 Wood(p,leader,h*.032f,h*.009f,3);
                 for(int i=0;i<3;i++){
                     var side=Dir(phase+i*PI/3)*w*1.21f;
-                    Spray(fork-up*h*.069f,p+up*h*1.055f+bend,side,up,tint);
+                    Spray(fork-up*h*.069f,p+up*h*1.055f+bend,side,up,tint,fir);
                 }
             }else{
                 bool near=Lod==0;
                 var knee=Vector3.Lerp(p,fork,.41f)-bend*.11f;
-                Wood(p,knee,h*.037f,h*.025f,near?7:4);
+                if(near&&(street||site==PlantingSite.Garden)){
+                    // A buttressed root collar with the tips disappearing into the soil.
+                    var collar=Vector3.Lerp(p,knee,.26f);
+                    Wood(p,collar,h*.049f,h*.03f,7);
+                    Wood(collar,knee,h*.03f,h*.025f,7);
+                    for(int j=0;j<5;j++){
+                        var root=Dir(phase+j*1.257f)*Min(.65f,h*(.067f+.01f*((seed>>(j*3))&3)));
+                        Wood(collar,p+root-up*.022f,h*.017f,h*.004f,4);
+                    }
+                }else Wood(p,knee,h*.037f,h*.025f,near?7:4);
                 Wood(knee,fork,h*.025f,h*.019f,near?7:4);
                 Wood(fork,leader,h*.02f,h*.005f,near?5:3);
                 // Preserve the tree footprint while filling gaps between the boughs.
@@ -192,7 +203,16 @@ namespace Haven
                     }else Wood(basePoint,end,h*.011f,h*.002f,3);
                     // Bake inner-canopy occlusion and sun-exposed tips into the
                     // existing color stream. Each branch keeps its tint at both LODs.
-                    var tone=Color32.Lerp(C(0x41543a),tint,.61f+.25f*t+((s>>13)%15)*.01f);
+                    var tone=Color32.Lerp(C(0x354936),tint,.51f+.35f*t+((s>>13)%15)*.012f);
+                    // Small, drooping clusters break the large regular fans at
+                    // eye height. Keep the lower edge above a walker's head.
+                    if(near&&!fir&&j<9&&(street||site==PlantingSite.Garden)){
+                        float drop=Min(end.y-p.y-(street?2.08f:.54f),span*(weeping?.83f:.32f));
+                        var tip=end+radial*(span*.23f)-up*Max(0,drop);
+                        Wood(end,tip,h*.003f,h*.0009f,3);
+                        Spray(end,tip,tangent*span*.24f,(radial+up*.3f).normalized,tone);
+                        Spray(end,tip+tangent*span*.38f,radial*span*.21f,(tangent+up*.6f).normalized,tint);
+                    }
                     float size=near?.65f:.88f;
                     int first=(int)(s%31)*7;
                     for(int i=0;i<(near?7:4);i++){
@@ -214,14 +234,30 @@ namespace Haven
                         // The same seed supplies both levels of detail.
                         float vigor=((s>>(i*3))&7)/7f;
                         var shoot=Color32.Lerp(tone,C(0xd7df95),vigor*(.08f+.18f*t));
-                        Spray(root,target,side*span*size*(.72f+.29f*vigor),
-                            (outward+up*(.38f+.44f*vigor)).normalized,shoot);
+                        var wing=side*span*size*(.72f+.29f*vigor);
+                        var normal=(outward+up*(.38f+.44f*vigor)).normalized;
+                        if(street){
+                            // Clip the lowest fringe above the sidewalk, including
+                            // the vertical component of the twisted leaf card.
+                            float floor=p.y+2.06f+Abs(wing.y);
+                            root.y=Max(root.y,floor);target.y=Max(target.y,floor);
+                        }
+                        if(near&&(street||site==PlantingSite.Garden)&&span>1.24f&&i%2==0){
+                            // A shorter inner shoot and two finer forked tips
+                            // keep individual leaf sizes down on large trees.
+                            var delta=target-root;
+                            var branch=root+delta*.33f;
+                            Spray(root,root+delta*.68f,wing*.66f,normal,tone,fir);
+                            Spray(branch,target-wing*.39f,wing*.57f,normal,shoot,fir);
+                            Spray(branch,root+delta*(.77f+.17f*vigor)+wing*.46f,wing*.52f,
+                                (normal+side*.34f).normalized,tone,fir);
+                        }else Spray(root,target,wing,normal,shoot,fir);
                     }
                 }
                 for(int j=0;j<(near?7:4);j++){
                     var d=Dir(phase+j*2.39996f);
                     Spray(leader-up*h*.09f,p+bend+up*h*1.026f+d*w*.43f,
-                        Vector3.Cross(d,up)*w*.454f,(d+up*1.4f).normalized,tint);
+                        Vector3.Cross(d,up)*w*.454f,(d+up*1.4f).normalized,tint,fir);
                 }
             }
         }

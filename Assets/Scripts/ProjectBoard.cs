@@ -23,6 +23,10 @@ namespace Haven
         void OpenProjects()
         {
             listingOrder=0;streetFocus=false;
+            if(wallet.rows!=null){
+                int changed=System.Array.FindIndex(wallet.rows,r=>!string.IsNullOrEmpty(r.stageNotice)&&HasStage(r));
+                if(changed>=0)blockPage=changed;
+            }
             IndexProjects();
             watchLot = -1;
             projectPage = 0;
@@ -99,13 +103,15 @@ namespace Haven
                 case Permit.Size: return MarketLine(tiles[id].kind,CitySim.OpeningSize(tiles[id]),sim.Openings(id));
                 case Permit.Staff: return "Too few workers in reach";
                 case Permit.Customers: return "Too few customers in reach";
-                case Permit.Costs: return $"Would not cover its costs   ·   {demand}% demand";
+                case Permit.Costs: case Permit.Credit: return sim.BidDetails(id,tiles[id],tiles[id].group,demand).line;
                 case Permit.Failures: return "Two businesses failed here this year";
-                case Permit.Credit: return "Banks cannot lend enough to build";
+
                 case Permit.Review: return tiles[id].age<0?"Plans rejected   ·   "+DaysLeft(CitySim.ReviewDays-tiles[id].age):"Newly zoned";
-                default: return $"Ready   ·   {demand}% local demand";
+                default: return sim.LastBid(id)??$"Eligible to bid   ·   {demand}% demand";
             }
         }
+        string Advice(int id,Permit cause,int demand)=>cause==Permit.Costs||cause==Permit.Credit?
+            sim.BidDetails(id,tiles[id],tiles[id].group,demand).hint:Remedy(cause,tiles[id].kind);
         static string Remedy(Permit p,Kind k)
         {
             switch(p)
@@ -118,11 +124,11 @@ namespace Haven
                 case Permit.Size: return "Lower minimum floors or split the lot.";
                 case Permit.Staff: return "Add homes nearby or a faster way to get here.";
                 case Permit.Customers: return "Add homes nearby. Other shops serve these residents.";
-                case Permit.Costs: return k==Kind.Homes?"Raise demand with jobs nearby or lower taxes.":"Needs more workers and customers nearby.";
+                case Permit.Costs: return k==Kind.Homes?"Check demand, aid and affordable share.":"Needs more workers and customers nearby.";
                 case Permit.Failures: return "Wait a year or zone it for another use.";
                 case Permit.Credit: return "Banks lend again as their borrowers repay.";
                 case Permit.Review: return "Builders can apply once the wait ends.";
-                default: return "Building starts when a crew is free.";
+                default: return "Bids compete for crews and credit.";
             }
         }
         void PermitSummary(int id){
@@ -136,7 +142,7 @@ namespace Haven
             Txt(R(x,y+26,300,21),"FOR SALE   ·   DAY "+wallet.Day,12,Gold,true);
             Txt(R(x,y+55,300,23),"Can it open?",13,Mint,true);
             Txt(R(x,y+77,302,25),Issue(permit,local,id),14,White,true);
-            Txt(R(x,y+101,302,24),Remedy(permit,t.kind),12,Pearl);
+            Txt(R(x,y+101,302,24),Advice(id,permit,local),12,Pearl);
             Fill(R(x,y+133,301,1),Line);
             Txt(R(x,y+139,300,23),"Who would move in?",13,Mint,true);
             Txt(R(x,y+161,300,25),Catalog.AllowedTiers(t)+"   ·   "+local+"% local demand",14,White,true);
@@ -255,7 +261,7 @@ namespace Haven
             if(planned){
                 var permit=sim.WaitingOn(id,out int demand);
                 Txt(R(x,y+36,307,24),Issue(permit,demand,id),15,permit==Permit.Ready?Mint:Gold,true);
-                Txt(R(x,y+61,307,24),Remedy(permit,t.kind),13,White);
+                Txt(R(x,y+61,307,24),Advice(id,permit,demand),13,White);
             }else{
                 int progress=Catalog.Progress(t);
                 Txt(R(x,y+38,210,24),Catalog.Phase(t),14,color,true);

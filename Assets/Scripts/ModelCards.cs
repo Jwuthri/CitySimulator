@@ -60,14 +60,17 @@ namespace Haven
         }
 
         static int SampleSeed(Kind k,int design)=>k==Kind.Homes ? 55+57*128 : k==Kind.Shops && design==1 ? 53+55*128 : 3+57*128;
-        void Pose(Tile tile,int seed,int turns,int yaw)
+        void Pose(Tile tile,int seed,int turns,int yaw,Tile[] map=null)
         {
             geo.Clear();
             float w=tile.SiteWidth(0),d=tile.SiteDepth(0);
             geo.Box(0,-.42f,0,w-.02f,.83f,d-.02f,Geo.C(0x91a095));
             geo.Box(0,-.82f,0,w-.61f,.26f,d-.61f,Geo.C(0x506977));
             geo.yaw=yaw;
-            Architecture.Draw(geo,tile,seed);
+            if(map!=null&&tile.parcel.Active&&ParcelBook.For(map).sites.TryGetValue(tile.parcel.address,out var outline)){
+                var lot=new Lot(geo,seed,Architecture.ModelLevel(tile),tile.design,tile.income);
+                lot.ParcelBuilding(tile,tile.parcel.Width,tile.parcel.Depth,outline,map);
+            }else Architecture.Draw(geo,tile,seed);
             if(tile.build==0 && !tile.parcel.Active && tile.kind==Kind.Power && (tile.design==0 || tile.design==2))
             {
                 geo.origin=Quaternion.Euler(0,yaw,0)*Architecture.RotorHub(tile,yaw);
@@ -186,12 +189,14 @@ namespace Haven
         // only on a change of design, construction day or camera angle.
         RenderTexture study;
         internal string StudyKit{get;private set;}
+        internal string StudyReason{get;private set;}
         int lastStudy=-1;
-        public Texture Study(Tile t,int turns,int seed=-1,int yaw=0)
+        public Texture Study(Tile t,int turns,int seed=-1,int yaw=0,Tile[] map=null)
         {
             if(seed<0)seed=SampleSeed(t.kind,t.design);
             int key=HashCode.Combine(t.kind,t.design,t.income,t.level,t.build,turns,yaw,
                 HashCode.Combine(t.SiteWidth(0),t.SiteDepth(0),t.layout,t.quality,seed,t.wings.Key,t.style.Key,t.parcel.Active));
+            key=HashCode.Combine(key,map,t.parcel.address,t.blockForm,CityKits.Active,t.retainShell,t.mapped,Bay.World);
             if(study==null)
                 study=new RenderTexture(Width*2,Height*2,24,RenderTextureFormat.ARGB32) {
                     name="Construction preview",useMipMap=true,autoGenerateMips=true,
@@ -199,8 +204,15 @@ namespace Haven
                 };
             if(lastStudy==key&&study.IsCreated())return study;
             if(!study.IsCreated())study.Create();
-            Pose(t,seed,turns,yaw);
+            Pose(t,seed,turns,yaw,map);
             StudyKit=geo.buildingKit;
+            StudyReason=StudyKit!=null?(t.parcel.Active?"Fitted to street":"Module assembly"):
+                t.mapped||Architecture.RegionalHome(t,Bay.World)||Bay.World==1&&t.parcel.Active?"Regional architecture":
+                t.retainShell||t.district.historic?"Protected shell":
+                !Architecture.StreetKit?"Original style selected":!CityKits.Active?"Kit pack unavailable":
+                t.build>0?"Under construction":Catalog.ForSale(t)?"Awaiting permit":
+                t.wings.Custom?"Site-specific plan":Catalog.Mixed(t)?"Mixed-use design":
+                Catalog.ServiceSite(t.kind)?"Purpose-built service":"Local design mix";
             Render(study);
             lastStudy=key;
             return study;

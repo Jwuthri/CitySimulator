@@ -265,6 +265,7 @@ half3 urbanPane(half3 base,half3 st,float3 p,half3 n,inout half glow){
 
 sampler2D _RoadWearMap;
 Texture2D<float4> _RoomAtlas;
+#include "RoomProjection.cginc"
 float4 _RoomArea,_StreetAir,_SweepPose;
 int _SweepCount;
 half4 localRoom(float owner){
@@ -290,7 +291,13 @@ half4 roomLife(half3 color,half glow,float3 p,half3 n,float owner,float2 uv,half
     half edge=min(uv.x,1-uv.x);
     half cover=mask*saturate(11*min(edge,min(uv.y,1-uv.y))-.41);
     half home=use==1||use==4?1:0;
-    half curtain=home*(1-smoothstep(.06,.13,edge-.12*seed-.13*(1-active)));
+    half shadeDraw=1-smoothstep(.06,.13,edge-.12*seed-.13*(1-active));
+    UNITY_BRANCH if(home>.5 && d2<1600 && glass>.02){
+        half draw=smoothstep(.24,.81,_Night)*(.12+.11*seed)+.085*(1-active);
+        half drift=.012*sin(_StreetAir.x*1.81+seed*29.+uv.y*3.)*active*(1-_CityWeather.x);
+        shadeDraw=1-smoothstep(.024,.061,edge-draw-drift);
+    }
+    half curtain=home*shadeDraw;
     half2 panel=abs(q-half2(.54,.51));
     half screen=1-smoothstep(.10,.14,max(panel.x*.59,panel.y));
     half desk=1-smoothstep(.016,.033,abs(q.y-.349));
@@ -307,7 +314,13 @@ half4 roomLife(half3 color,half glow,float3 p,half3 n,float owner,float2 uv,half
     color=lerp(color*(1-.64*figure),half3(.33,.28,.247)*(1-.81*_Night),curtain*cover*.76);
     glow*=saturate(1-.86*figure-.74*curtain*cover-.52*office*desk*cover);
     glow*=1-mask*home*(1-active);
-    return half4(color,glow);
+    half4 scene=roomProjection(color,glow,p,n,owner,glass,curtain,usage.g);
+    UNITY_BRANCH if(curtain*cover>.02 && d2<1600){
+        half pleat=.86+.105*cos(edge*117+seed*9+.47*uv.y);
+        half3 fabric=lerp(half3(.32,.277,.229),half3(.48,.264,.117)*active+.036,_Night);
+        scene.rgb=lerp(scene.rgb,pleat*fabric,curtain*cover*.71);
+    }
+    return scene;
 }
 float _SweepSeconds;
 // Relief in wall space keeps the material scale independent of lot size.
@@ -345,12 +358,16 @@ void mineralWall(inout half3 paint,inout half3 n,float3 p,half brick,half amount
     }
 }
 
+half facadeWear(float owner){
+    float id=floor(owner+.5)-1;
+    return tex2D(_RoadWearMap,(float2(fmod(id,_Lots),floor(id/_Lots))+.5)/_Lots).g;
+}
+
 half3 facadePatina(half3 color,float3 p,half3 n,float owner){
     float3 ray=_WorldSpaceCameraPos.xyz-p;
     half nearFade=1-smoothstep(14400.,108900.,dot(ray,ray));
     UNITY_BRANCH if(owner>.5 && nearFade>0 && abs(n.y)<.25 && _DataLayer<.5){
-        float id=floor(owner+.5)-1;
-        half age=tex2D(_RoadWearMap,(float2(fmod(id,_Lots),floor(id/_Lots))+.5)/_Lots).g;
+        half age=facadeWear(owner);
         UNITY_BRANCH if(dot(ray,ray)<11500){
             half4 street=localRoom(owner);
             if(street.r>.5){
@@ -360,12 +377,29 @@ half3 facadePatina(half3 color,float3 p,half3 n,float owner){
             }
         }
         float2 uv=float2(dot(p.xz,float2(-n.z,n.x)),p.y);
+        // Break the capillary front at the scale of individual stones.
+        // Fast vertical drainage and the slow damp band use different scans.
+        float2 phase=frac(owner*float2(.28713,.75057));
+        uv+=phase*float2(9.1,0);
+        half2 grit=tex2D(_Aggregate,uv*float2(.52,.74)+phase).rg;
         half streak=tex2D(_Aggregate,uv*float2(.34,.048)).g;
-        half splash=(1-smoothstep(.03,1.9,p.y))*(.22+_CityWeather.z*.26);
+        half film=tex2D(_Concrete,uv*float2(1.23,.062)+phase).g;
+        half wet=saturate(_CityWeather.z);
+        half waterline=.15+.41*age+.29*wet+.7*(grit.g-.38)+.41*(streak-.37);
+        half rise=p.y-waterline;
+        half splash=(1-smoothstep(-.22,.64,rise))*(.19+.24*wet+.14*age);
+        half salt=(1-smoothstep(.009,.12,abs(rise-.068)))*smoothstep(.32,.64,grit.r);
+        half channel=smoothstep(.46,.69,film+.26*(grit.g-.41))*
+                     smoothstep(.29,.55,streak+.09*wet);
+        color*=1-nearFade*channel*(.095+.37*age+.12*wet)*half3(.84,.91,1);
+        // Mineral bloom breaks up long soot tracks on exposed upper floors.
+        half bloom=smoothstep(.54h,.728h,grit.r+.27h*(film-.36h));
+        color+=nearFade*age*bloom*(1-wet)*half3(.117,.104,.082);
+        color=lerp(color,half3(.77,.725,.631),salt*nearFade*age*.52);
         half exposure=saturate(.46h+.43h*n.x-.19h*n.z);
         half chalk=age*exposure*nearFade*smoothstep(2,14,p.y);
         color=lerp(color,dot(color,half3(.299,.587,.114)).xxx+.046h,chalk*.28h);
-        color*=1-nearFade*(splash+age*(.07+.34*smoothstep(.32,.58,streak)));
+        color*=1-nearFade*(splash+age*(.023+.206*smoothstep(.38,.65,streak)));
         UNITY_BRANCH if(age>.10h && p.y<6.5 && dot(ray,ray)<14400.){
             // Weathering wraps the footprint in metres. Overhangs and shaded
             // north-facing masonry stay damp longer. No extra texture per lot.
@@ -390,6 +424,10 @@ half3 facadePatina(half3 color,float3 p,half3 n,float owner){
     }
     return color;
 }
+// Share the facade sampler. Mask the guard band before the UV can wrap.
+UNITY_DECLARE_TEX2D_NOSAMPLER(_StreetMirror);
+float4x4 _StreetMirrorVP;
+half _StreetMirrorWeight;
 half3 rainedStreet(half3 color,float3 p,half3 n,half id){
     float3 eye=_WorldSpaceCameraPos.xyz-p;
     float d2=dot(eye,eye);
@@ -435,13 +473,37 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
                 color*=1-weight*(.24*(1-smoothstep(.278,.303,patch))+.23*(1-smoothstep(.007,.022,abs(patch-.28))));
             }
         }
+        // Flush inspection covers, bolts and damp rims in the walking
+        // surface. Derivative filtering keeps the ribs stable when zooming.
+        UNITY_BRANCH if(id>=1.5 && id<3.5 && d2<2025){
+            float2 streetCell=floor((p.xz+4.)/8.);
+            float serial=frac(dot(streetCell,float2(.1531,.3763)));
+            float2 delta=p.xz-streetCell*8.-(frac(serial*float2(13.49,27.83))-.5)*5.2;
+            float radius=length(delta);
+            float edgeAA=clamp(fwidth(radius),.003,.058);
+            if(radius<.44 && serial>.37){
+                half cover=1-smoothstep(.325-edgeAA,.325+edgeAA,radius);
+                half rim=1-smoothstep(.008,.016+edgeAA,abs(radius-.277));
+                float2 ribs=abs(frac(float2(delta.x+delta.y,delta.x-delta.y)*17)-.5);
+                half hatch=(1-smoothstep(.07,.22,min(ribs.x,ribs.y)))*(1-smoothstep(.01,.035,edgeAA));
+                float2 bolt=abs(delta)-.166;
+                half pin=1-smoothstep(.009,.017+edgeAA,length(bolt));
+                half iron=.61+.115*hatch-.31*rim-.32*pin;
+                half shade=1-smoothstep(.309,.436,radius);
+                half visibility=1-smoothstep(676.,2025.,d2);
+                color*=1-shade*(.22+.22*_CityWeather.z)*visibility;
+                color=lerp(color,color*iron+half3(.036,.042,.045)*(1-.85*_Night),cover*visibility);
+            }
+        }
         // Wind deposits leaves in loose pockets, thinning toward the road.
         UNITY_BRANCH if(_Foliage.x>.14 && d2<1764 && id>=1.5){
             float2 uv=p.xz*2.24;
             float seed=frac(dot(floor(uv),float2(.5777,.31731)));
             float bank=frac(dot(floor(p.xz*.34),float2(.2761,.5711)));
             float2 q=frac(uv)-.22-.55*frac(seed*float2(31.03,49.37));
-            q.x+=q.y*(seed-.5)*2.8;
+            float flutter=sin(_Time.y*(1.12+seed)+seed*53.);
+            q.x+=q.y*(seed-.5)*2.8+.063*flutter*step(.7,seed)*(1-_CityWeather.z);
+            q.y+=.026*flutter*step(.8,seed);
             half blade=1-smoothstep(.007,.019,dot(q*q,float2(1,3.6)));
             half drift=step(1-.38*_Foliage.x*bank,seed)*blade*(1-smoothstep(400.,1764.,d2));
             color=lerp(color,half3(.46,.183,.044)*(.46+bank)*(1-.84*_Night),drift);
@@ -452,10 +514,13 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
             // Puddles retreat to low spots as the existing ground wetness
             // dries. The visible edge moves without scrolling the pavement.
             half pool=smoothstep(.61-.33*wet,.73-.33*wet,pattern)*smoothstep(.21,.92,wet);
-            if(id>=1.5 && d2<2116){
-                float2 hollow=frac(p.xz/6.)*6.-3.;
-                pool=max(pool,(1-smoothstep(.23,1.28,dot(hollow,hollow)+.37*pattern))*wet);
-            }
+            // Shallow irregular depressions, fixed in world space.
+            half2 grain=tex2D(_Concrete,p.xz*.34).rg;
+            half2 flow=tex2D(_Aggregate,p.zx*.043+grain*.071).rg;
+            half low=dot(flow,half2(.67,.33))+.21*(grain.r-.43);
+            // Keep dry aggregate and paving joints visible even in heavy rain.
+            pool=saturate(.36*pool+.76*smoothstep(.68-.21*wet,.755-.21*wet,low)*wet);
+            if(id>=1.5)pool*=.69;
             // A single expanding rain ring per cell. No particle emitters or extra passes.
             UNITY_BRANCH if(_Season.z<.25 && _CityWeather.x>.08 && _CityWeather.w>.5 && d2<900 && pool>.025){
                 float2 cell=p.xz*2.6;
@@ -471,15 +536,30 @@ half3 rainedStreet(half3 color,float3 p,half3 n,half id){
             half rim=1-saturate(sight.y);
             half3 reflection=streetReflection(ray,p.y,.027);
             reflection=lerp(reflection,_Horizon,.34+.29*ray.y)*(1-.65*_Night);
-            // Warm reflected window bands break up wet asphalt after dusk.
-            if(_Night>.01 && pool>.04 && d2<1600){
+            half local=0;
+            UNITY_BRANCH if(_StreetMirrorWeight>.001 && d2<16900 && abs(p.y-.068)<.45){
+                float4 projected=mul(_StreetMirrorVP,float4(p.x,.068,p.z,1));
+                float2 uv=projected.xy*(.5/max(.01,projected.w))+.5;
+                float2 edge=min(uv,1-uv);
+                local=_StreetMirrorWeight*smoothstep(.012,.088,min(edge.x,edge.y))*
+                      (1-smoothstep(4356.,16900.,d2))*(1-smoothstep(.09,.45,abs(p.y-.068)));
+                half rough=lerp(.013,.0022,pool);
+                uv+=(grain-.46)*float2(.62,1.35)*rough;
+                float2 blur=float2(.0008,rough*.61);
+                half3 image=UNITY_SAMPLE_TEX2D_SAMPLER(_StreetMirror,_Facades,uv).rgb*.50;
+                image+=UNITY_SAMPLE_TEX2D_SAMPLER(_StreetMirror,_Facades,uv+blur).rgb*.25;
+                image+=UNITY_SAMPLE_TEX2D_SAMPLER(_StreetMirror,_Facades,uv-blur).rgb*.25;
+                reflection=lerp(reflection,image,local);
+            }
+            // Use the distant profile outside the close-range reflection.
+            if(_Night>.01 && pool>.04 && d2<1600 && local<.99){
                 float2 projected=p.xz+ray.xz*min(9.,2.8/max(.25,ray.y));
                 half2 bar=abs(frac(projected*float2(.36,.29))-.5);
                 half streak=1-smoothstep(.08,.27,min(bar.x,bar.y)+.14*(pattern-.4));
-                reflection+=half3(.48,.29,.13)*_Night*streak*pool*rim;
+                reflection+=half3(.48,.29,.13)*_Night*streak*pool*rim*(1-local);
             }
             half highlight=pow(saturate(dot(ray,_HarborSun)),92)*(1-_Night)*(1-_CityWeather.y);
-            half weight=wet*(.037+.23*pool+.24*rim*rim);
+            half weight=wet*(.029+.169*pool+(.08+.12*pool)*rim*rim+local*pool*(.058+.145*rim*rim));
             color=lerp(color*(1-.28*wet),reflection,weight)+highlight*weight;
         }
     }

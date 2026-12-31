@@ -7,7 +7,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         // Keep the existing detail sheet, including the service budget and floor shortcuts.
-        enum ProfilePage { Facts, Summary, Architecture }
+        enum ProfilePage { Facts, Summary, Architecture, Studio }
         ProfilePage profile;
         BuildingStyle draftStyle,copiedStyle;
         byte draftFinish{get=>draftStyle.finish;set=>draftStyle.finish=value;}
@@ -32,7 +32,7 @@ namespace Haven
             finishLot=-1;compareStyle=false;draftStyle=default;
         }
         void RefreshFinish(){
-            if(photoPart!=null&&(panel!=Panel.Inspect||profile!=ProfilePage.Architecture||detail>=0||selected!=photoPart.tile))EndPhoto();
+            if(photoPart!=null&&(panel!=Panel.Inspect||(profile!=ProfilePage.Architecture&&profile!=ProfilePage.Studio)||detail>=0||selected!=photoPart.tile))EndPhoto();
             if(Editing)return;
             if(!Styling||compareStyle||tiles[selected].style.Key==draftStyle.Key){view.ClearDraft();return;}
             view.ShowStyle(selected,draftStyle);
@@ -167,7 +167,7 @@ namespace Haven
             LotCard(R(x,y,351,148));
             Fill(R(x+12,y+11,133,126),Recess,8);
             if(Event.current.type==EventType.Repaint){
-                var picture=cards.Study(t,finishTurns,StyleSeed(selected%N,selected/N));
+                var picture=cards.Study(t,finishTurns,StyleSeed(selected%N,selected/N),map:tiles);
                 GUI.DrawTexture(R(x+16,y+14,125,120),picture,ScaleMode.ScaleToFit,true);
             }
             string kit=cards.StudyKit;
@@ -175,7 +175,8 @@ namespace Haven
             Txt(R(x+159,y+38,187,24),kit??(t.wings.Custom?"Custom wings":"Custom geometry"),14,White,true);
             string info=(t.style.bands&63)!=0?(t.style.roof!=RoofStyle.Auto?"Roof and windows":"Custom window layout"):
                 t.style.roof!=RoofStyle.Auto?"Custom roof profile":kit!=null?"Wall and trim finishes":"Original architecture";
-            Txt(R(x+159,y+65,184,22),info,13,Pearl);
+            Txt(R(x+159,y+63,184,18),cards.StudyReason??info,12,Pearl);
+            if((t.style.bands&63)!=0||t.style.roof!=RoofStyle.Auto)Txt(R(x+159,y+80,184,17),info,11,Muted);
             if(Sym(R(x+158,y+99,42,32),26,"Turn left"))finishTurns=(finishTurns+7)%8;
             if(Sym(R(x+207,y+99,42,32),36,"Turn right"))finishTurns=(finishTurns+1)%8;
             if(LotTab(R(x+256,y+99,80,32),"Front"))finishTurns=0;
@@ -183,7 +184,7 @@ namespace Haven
 
         bool ProfileSheet(float x,float y){
             if(selected<0||tiles[selected].kind<Kind.Homes)return false;
-            var part=photoPart??view.SurveyBuilding(selected);
+            var part=photoPart??view.StudioPart(selected);
             if(!CityBarVisible){
                 if(part==null&&(!CanStyle(tiles[selected]) || !CanEdit(selected)))return false;
                 if(profile!=ProfilePage.Facts)y+=46;
@@ -205,11 +206,18 @@ namespace Haven
                 Preview();
                 RefreshFinish();
             }
-            Tab(ProfilePage.Summary,"Summary",6,103);
-            Tab(ProfilePage.Facts,"Facts",113,86);
-            Tab(ProfilePage.Architecture,part!=null?"Photo to 3D":"Architecture",203,142);
+            if(part?.generated==true&&CanStyle(t)&&CanEdit(selected)){
+                Tab(ProfilePage.Summary,"Summary",6,94);
+                Tab(ProfilePage.Facts,"Facts",103,64);
+                Tab(ProfilePage.Architecture,"Style",170,69);
+                Tab(ProfilePage.Studio,"Studio",242,103);
+            }else{
+                Tab(ProfilePage.Summary,"Summary",6,103);
+                Tab(ProfilePage.Facts,"Facts",113,86);
+                Tab(part!=null?ProfilePage.Studio:ProfilePage.Architecture,part!=null?"Studio":"Architecture",203,142);
+            }
             if(profile==ProfilePage.Facts)return false;
-            if(profile==ProfilePage.Architecture&&part!=null){PhotoSheet(x,y,part);return true;}
+            if(profile==ProfilePage.Studio&&part!=null){PhotoSheet(x,y,part);return true;}
             bool summary=profile==ProfilePage.Summary;
             LotCard(R(x,y,351,summary?548:Styling?477:230));
             if(Styling){

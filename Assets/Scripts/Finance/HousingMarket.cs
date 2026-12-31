@@ -224,12 +224,29 @@ namespace Haven
             back=new Household{Tenure=2,Income=1800,Essentials=1200,Housing=200,Members=2,Savings=5000};
             HousingJob.SettleAccount(ref back,q.Rent,false);
             Check(back.Homeless,"no home below 40% of the asking rent");
+            var supported=new Household{Tenure=2,Unit=1,Income=1100,Essentials=1100,Housing=200,Members=2,Arrears=120};
+            HousingJob.SupportRent(ref supported,1600);
+            Check(supported.Benefit==740&&supported.Income==1840,"housing support charged as benefits");
+            HousingJob.SettleAccount(ref supported,1600,false);
+            Check(supported.Homeless&&supported.Arrears==0&&supported.Savings==420,"arrears before lease");
+            HousingJob.SettleAccount(ref supported,1600,false);
+            Check(!supported.Homeless&&supported.AgreedRent==740&&supported.Savings==220,"supported household enters real lease");
             q.RentGrowth=10;
             Check(q.Gentrifying && !Choose(HousingChoice.AskFive),"rising rent and active lease");
             h.MonthsLeft=0; h.AgreedRent=0;
             Check(Choose(HousingChoice.AskFive) && h.MonthsLeft==1 && h.AgreedRent==0,"landlord resists discounts");
             market.Units=125; h.MonthsLeft=0;
             Check(Choose(HousingChoice.AskFive) && h.AgreedRent==1520,"vacancy lever");
+            var atRisk=new Household{Unit=1,Members=1,Income=2000,Essentials=1000,Housing=1300,
+                AgreedRent=1300,Rent=1300,Deposit=1300,MonthsLeft=9};
+            HousingJob.SettleAccount(ref atRisk,1300,false);
+            Check(HousingJob.TryHardshipLease(ref atRisk,1300)&&atRisk.Arrears==300&&atRisk.Paid==1000&&
+                atRisk.Deposit==1300&&atRisk.AgreedRent==900&&atRisk.Missed==1,"first missed bill");
+            atRisk.Housing=atRisk.Rent;
+            for(int k=0;k<3;k++)HousingJob.SettleAccount(ref atRisk,1300,false);
+            Check(!atRisk.Insecure&&atRisk.Arrears==0&&atRisk.Savings==0,"lease repays arrears");
+            atRisk.Missed=1;atRisk.Arrears=6000;
+            Check(!HousingJob.TryHardshipLease(ref atRisk,1300),"unsustainable lease rejected");
             UnityEngine.Debug.Log("Housing terms checks passed. Leases, purchases, missed bills, foreclosure and rehousing.");
         }
 #endif
@@ -237,7 +254,7 @@ namespace Haven
         void EnsureBudgets(int wanted)
         {
             if (households.IsCreated && households.Length >= wanted) return;
-            int n = math.ceilpow2(math.max(256, wanted));
+            int n = PopulationCapacity(wanted);
             // Room for one household per person, of which about half is used.
             // Clearing it would make the system hold the unused part too.
             var next = new NativeArray<Household>(n, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
@@ -406,7 +423,7 @@ namespace Haven
                 Next=households, Properties=propertyQuotes,
                 Count=counts[4], PreviousCount=ledgerCount, Rates=State.Rates, HousingAid=State.HousingAid,
                 Pass=State.TransitPass, Tariffs=State.BusTariffs, Settle=settle, Edit=!advance, Restored=restored,
-                LeaseWard=State.compact.Active&&State.compact.funded>=day&&day>0?State.compact.ward+1:0,
+                LeaseWard=State.compact.Grant(day),
                 MapSide=size,CenterX=State.civic.centerX,CenterZ=State.civic.centerZ,
                 Premium=State.economy.activePremium,Demand=result.ResidentialDemand,
                 Vacancy=100 * math.max(0,result.Homes - result.Population) / math.max(1,result.Homes)

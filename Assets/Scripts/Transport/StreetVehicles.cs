@@ -67,6 +67,7 @@ namespace Haven
         // with single-face lamps and hubs instead of the moving car's full trim.
         public static void Parked(Geo g,Vector3 center,int direction,Color32 paint)
         {
+            if(g.assemblingFacade)return;
             if(g.streetLibrary!=null){
                 int type=PrivateModel(RoundToInt(g.origin.x*10)*73856093 ^ RoundToInt(g.origin.z*10)*19349663 ^ direction);
                 g.PlaceStreetModel(type,center,direction<0?180:0);

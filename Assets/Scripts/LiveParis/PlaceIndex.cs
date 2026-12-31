@@ -26,7 +26,7 @@ namespace Haven
         }
 
         readonly List<Place> entries=new();
-        static readonly string[] codes={"","sf","nyc","","","bcn",""};
+        static readonly string[] codes={"","sf","nyc","","","bcn","","ams"};
         internal PlaceIndex(string folder){
             foreach(var city in LiveLocation.Cities){
                 if(city.Paris)continue;

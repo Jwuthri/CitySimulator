@@ -36,12 +36,7 @@ namespace Haven
 
     public sealed partial class CitySim
     {
-        // A new lot is evaluated at age zero. Existing connections and reserve
-        // describe this snapshot, before the proposed tenants move in.
-        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front)=>
-            SurveyPermit(plan,box,out demand,out front,out _,null);
-        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front,out int openings,
-            System.Collections.Generic.Dictionary<int,ZoneDemand> row){
+        internal int DraftGroup(Tile plan,Footprint box,out int front){
             var access=plan.parcel.Active?sites[plan.parcel.street]:SiteAccess(box);
             if(!plan.parcel.Active&&box.Area==1&&Tiles[box.Address].land==Land.Ridge&&
                 EarthField.For(Tiles).grades.ContainsKey(box.Address)){
@@ -51,18 +46,28 @@ namespace Haven
             if(plan.kind==Kind.Homes&&!plan.parcel.Active&&!plan.mapped&&access.Depth!=1)
                 access=new Site{Front=-1};
             front=plan.parcel.Active?plan.parcel.street:access.Front;
-            var district=networks[access.Group];
-            plan.connected=access.Group!=0;
+            return access.Group;
+        }
+
+        // A new lot is evaluated at age zero. Existing connections and reserve
+        // describe this snapshot, before the proposed tenants move in.
+        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front)=>
+            SurveyPermit(plan,box,out demand,out front,out _,null);
+        internal Permit SurveyPermit(Tile plan,Footprint box,out int demand,out int front,out int openings,
+            System.Collections.Generic.Dictionary<int,ZoneDemand> row){
+            int group=DraftGroup(plan,box,out front);
+            var district=networks[group];
+            plan.connected=group!=0;
             plan.power=district.PowerCoverage==100;
             plan.water=district.WaterCoverage==100;
-            demand=plan.connected?DemandAt(box.Address,access.Group,plan):0;
+            demand=plan.connected?DemandAt(box.Address,group,plan):0;
             openings=0;
-            var offer=Offer(box.Address,plan,access.Group,district,demand);
+            var offer=Offer(box.Address,plan,group,district,demand);
             if(offer==Permit.Ready && plan.connected && district.CanReserve(demand)){
                 var pool=district.openings;
-                if(row!=null && row.TryGetValue(access.Group,out var remaining))pool=remaining;
+                if(row!=null && row.TryGetValue(group,out var remaining))pool=remaining;
                 openings=pool.Reserve(plan,box.Address,false);
-                if(row!=null)row[access.Group]=pool;
+                if(row!=null)row[group]=pool;
             }
             return CheckPermit(plan,0,district,demand,openings,offer);
         }

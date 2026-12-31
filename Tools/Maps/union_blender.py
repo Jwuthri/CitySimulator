@@ -104,12 +104,18 @@ elif phase=='finish':
                       ('Powell and Geary',union_west_south),('Plaza gardens',union_park),
                       ('Terrace café',union_cafe),('Streets and sidewalks',union_streets)]:
         g=Geometry()
-        post=root/'post-street.npz' if part==union_post and (root/'post-street.npz').is_file() else None
-        cuts.extend(part.build(g,street_view=True) if post else part.build(g))
         if part in (union_post,union_east,union_west_south):
-            repairs.extend(project_materials(g,name,source,ppm,post))
+            from post.survey import load_fronts
+            fronts=load_fronts(root,name)
+            cuts.extend(part.build(g,fronts=fronts))
+            repairs.extend(project_materials(g,name,source,ppm,fronts))
+        elif part==union_streets:
+            cuts.extend(part.build(g,stockton=(root/'stockton-street.npz').is_file(),
+                                   geary=(root/'geary-street.npz').is_file()))
+        else:
+            cuts.extend(part.build(g))
         if part==union_streets:repairs.extend(road_materials(g))
-        repairs.extend(g.bake(name))
+        if g.faces:repairs.extend(g.bake(name))
     items.extend(repairs)
     del g
     assert all(len(box)==6 and np.all(np.array(box[::2])<box[1::2]) for box in cuts)
@@ -198,7 +204,7 @@ elif phase=='finish':
     assert pos==len(clean) and removed==194
     print('Original crown triangles replaced',removed,'new faces',len(repair.data.loop_triangles))
     setup()
-    bpy.context.scene['processing']='LUNA • Earth textures on fitted elevations • palms and gardens • terrace café • Dewey Monument • source UVs retained elsewhere'
+    bpy.context.scene['processing']='LUNA • Google Earth and available Street View elevations • palms and gardens • terrace café • Dewey Monument • source UVs retained elsewhere'
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'UnionSquare-LUNA.blend'),compress=True)
     os.replace(root/'square.tmp',root/'square.usq')
     print('Exported',len(items),'tiles',pos,'positions',tris,'triangles')

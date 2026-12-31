@@ -35,7 +35,7 @@ namespace Haven
         public float Height=>Floors*Pitch;
         public float Riser=>Pitch/(2*Steps);
         public bool Lift=>Floors>1;
-        public bool Home,Mixed,Mapped,Schematic;
+        public bool Home,Mixed,Mapped,Schematic,Dining;
         public K Kind;
         public Rect Bounds,Lobby,Hall,Landing,Stairs,Elevator;
         public Rect[] Wings;
@@ -58,7 +58,7 @@ namespace Haven
         public static FloorPlan Create(Citizen c,int lot,Tile tile,int yaw,float height,bool home,int household=0,Tile[] map=null)
         {
             var p=new FloorPlan{
-                Lot=lot,Kind=tile.kind,design=tile.design,Mixed=Catalog.Mixed(tile),retailLevels=DistrictPlan.BusinessFloors(tile),
+                Lot=lot,Kind=tile.kind,design=tile.design,Dining=CityPlaces.DiningLot(lot,tile),Mixed=Catalog.Mixed(tile),retailLevels=DistrictPlan.BusinessFloors(tile),
                 Mapped=tile.mapped,Home=home,Yaw=yaw,zoneLevel=tile.level,income=tile.income,
                 seed=Grid.StyleSeed(lot%Grid.N,lot/Grid.N)
             };

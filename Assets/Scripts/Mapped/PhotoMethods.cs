@@ -88,7 +88,8 @@ namespace Haven
 
         void NextPhotoWall(){
             int n=PhotoFacade.Faces(photoPart);
-            do{photoDraft.face=(photoDraft.face+1)%n;}while(PhotoFacade.Width(photoPart,photoDraft.face)<=.1f);
+            do{studioFace=(studioFace+1)%n;}while(PhotoFacade.Width(photoPart,studioFace)<=.1f);
+            photoDraft.face=studioFace;photoMethod=PhotoMethod.Local;
             ClearDesigns();photoCompare=false;
             PreviewPhoto();FramePhoto();
         }
@@ -98,7 +99,7 @@ namespace Haven
             string key=PhotoKey();
             if(string.IsNullOrWhiteSpace(key))return;
             var body=PhotoDesign.Body(photoMethod,photoDraft.jpeg,PhotoFacade.Width(photoPart,photoDraft.face),
-                photoPart.height-photoPart.minHeight,PhotoFacade.CanPitch(photoPart));
+                photoPart.height-photoPart.minHeight,PhotoFacade.CanPitch(photoPart),photoDraft.brief);
             photoCancel=new CancellationTokenSource();
             photoRequest=PhotoDesign.Generate(body,key,photoCancel.Token);
             photoStatus=null;
@@ -114,7 +115,7 @@ namespace Haven
                 model.method=photoMethod;
                 model.plan=plan;
                 model.roof=plan.roof=="flat"?0:plan.roof=="hip"&&PhotoFacade.CanPitch(photoPart)?2:1;
-                if(!view.DisplayPhoto(photoPart,model))throw new InvalidDataException("Cannot preview this design.");
+                if(!view.DisplayPhoto(photoPart,Composite(model)))throw new InvalidDataException("Cannot preview this design.");
                 photoResults[(int)photoMethod]=model;
                 photoCompare=false;
             }catch(OperationCanceledException){photoStatus="Timed out. Try Local or retry.";}
@@ -143,12 +144,13 @@ namespace Haven
             if(PrimaryButton(R(x,y+404,306,41),choosingPhoto!=null?"Choosing photo…":"Choose photo")&&choosingPhoto==null)
                 choosingPhoto=Task.Run(PhotoImport.Choose);
             Txt(R(x,y+451,306,22),"JPG, PNG or HEIC",12,Muted,false,1);
+            if(savedPhotos.ContainsKey(photoPart)&&Button(R(x,y+500,306,34),"Restore original building"))CommitPhoto(photoPart,null);
         }
 
         void PhotoTabs(float x,float y){
             Fill(R(x,y+81,306,33),Recess,7);
             void Tab(int index,PhotoMethod method){
-                if(LotTab(R(x+3+index*101,y+84,98,27),PhotoLabel(method),photoMethod==method))SelectMethod(method);
+                if(LotTab(R(x+3+index*101,y+84,98,27),studioTool==StudioTool.Text&&method==PhotoMethod.Local?"Offline":PhotoLabel(method),photoMethod==method))SelectMethod(method);
             }
             Tab(0,PhotoMethod.Luna);Tab(1,PhotoMethod.Sol);Tab(2,PhotoMethod.Local);
         }
@@ -169,14 +171,15 @@ namespace Haven
             }else if(!connected&&!ready){
                 if(PrimaryButton(R(x,y+423,306,36),"Set up OpenAI"))EditPhotoKey();
             }else if(ready){
-                if(Button(R(x,y+423,306,36),"Face building"))FramePhoto();
+                RoomSwitch(x,y+423,SelectedPhoto);
             }else if(PrimaryButton(R(x,y+423,306,36),"Generate with "+label))RequestDesign();
             if(Button(R(x,y+470,148,32),"Next wall  ›"))NextPhotoWall();
+            if(SelectedPhoto!=null)Txt(R(x,y+505,306,24),RoomNote(SelectedPhoto),13,Pearl);
             if(saved){
                 if(Button(R(x+156,y+470,150,32),"Restore original")){CommitPhoto(photoPart,null);return;}
             }else if(connected&&!pending){
                 if(Button(R(x+156,y+470,150,32),"OpenAI key"))EditPhotoKey();
-            }else Txt(R(x+156,y+470,150,32),RoundToInt(photoPart.height)+" m   ·   Mapped",13,Muted,true,1);
+            }else Txt(R(x+156,y+470,150,32),RoundToInt(photoPart.height)+" m   ·   "+(photoPart.generated?"Local":"Mapped"),13,Muted,true,1);
             if(Button(R(x,y+533,101,35),"Cancel"))ResetProfile();
             else if(SelectedPhoto!=null){
                 if(PrimaryButton(R(x+109,y+533,197,35),"Apply building"))CommitPhoto(photoPart,SelectedPhoto);

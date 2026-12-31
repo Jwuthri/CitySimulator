@@ -18,7 +18,7 @@ namespace Haven
             Txt(R(307,96,34,32),s.conditions?"−":"+",20,Mint,true,1);
             if(Action(R(16,90,337,46),"Weather and pedestrians")){s.conditions=!s.conditions;return;}
             if(!s.conditions)return;
-            PulseCard(s);
+            if(s.place.id!=12)PulseCard(s);
             string age=w==null?"Neutral sky until a report is available":
                 w.station+"   ·   "+s.place.Local(DateTimeOffset.FromUnixTimeSeconds(w.at)).ToString("d MMM HH:mm",CultureInfo.InvariantCulture)+
                 "   ·   "+ParisFeed.Age(s.data.ViewNow-w.at);
@@ -131,14 +131,14 @@ namespace Haven
                 Txt(R(x,y,342,22),title,15,Mint,true);
                 Txt(R(x,y+24,342,39),detail,13,White);y+=69;
             }
-            Row(s.place.operatorName,n==null?"Timetable unavailable":TransitDates(n)+"\n"+(n.archive?"Archived weekday":"Scheduled")+" · Estimated positions");
+            if(s.place.id!=12)Row(s.place.operatorName,n==null?"Timetable unavailable":TransitDates(n)+"\n"+(n.archive?"Archived weekday":"Scheduled")+" · Estimated positions");
             Row("Streets and people   /   OpenStreetMap","Road width, mapped places and local hour.\nEstimated crowds and vehicle density.");
-            Row("Bike share   /   CityBikes","Station inventory every 90 seconds.\nEstimated rides on mapped connections.");
+            if(s.place.bikes!=null)Row("Bike share   /   CityBikes","Station inventory every 90 seconds.\nEstimated rides on mapped connections.");
             Row("Airspace   /   adsb.lol","ADS-B observations within 65 NM.\nMotion estimated up to 30 seconds.");
             Row("Weather   /   NOAA Aviation Weather Center",s.place.stations+"   ·   Every 10 min\nLatest available airport reports");
             Row(s.place.id==9?"MLIT Traffic API   ·   Indicative only":"Road notices",s.place.id>9?"No verified public incident feed connected.":
                 s.place.Provider+"   ·   Every "+s.place.Interval/60+" min");
-            if(Button(R(x,y,161,33),"CityBikes"))Application.OpenURL("https://citybik.es/");
+            if(s.place.bikes!=null&&Button(R(x,y,161,33),"CityBikes"))Application.OpenURL("https://citybik.es/");
             if(Button(R(x+167,y,175,33),"Map credits"))Application.OpenURL("https://www.openstreetmap.org/copyright");
         }
         static readonly string[] PlaceKinds={"Rail","Bus","Shops","Dining","Work","Culture","Health","Parks"};

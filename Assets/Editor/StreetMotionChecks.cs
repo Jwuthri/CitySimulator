@@ -59,6 +59,44 @@ public static class StreetMotionChecks
         Debug.Log($"Rider {mesh.name} maximum hand to grip axis distance {worst*1000:F1} mm");
         Require(worst<.045f,mesh.name+" rider lost grip");
     }
+    static void CheckHead(int index,string path,Mesh[] pair){
+        var fit=Haven.ResidentEyes.Fit(index);
+        var skin=Resources.Load<Texture2D>(path+"Head");
+        Require(skin&&skin.width==256&&skin.height==256,path+" head material");
+        Require(fit.x>fit.y&&fit.x-fit.y>=48&&fit.x-fit.y<95,path+" eye spacing");
+        var near=pair[0].vertexCount>pair[1].vertexCount?pair[0]:pair[1];
+        var far=near==pair[0]?pair[1]:pair[0];
+        var deltas=new List<Vector4>();
+        near.GetUVs(2,deltas);
+        Require(deltas.Count==near.vertexCount,path+" missing facial shapes");
+        bool lids=false;
+        foreach(var delta in deltas){
+            Require(delta.sqrMagnitude<.00005f,path+" excessive facial displacement");
+            lids|=delta.x<-.0001f;
+        }
+        Require(lids||fit.w==0,path+" empty blink target");
+        Require(!far.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord2),path+" far rig carries face data");
+    }
+    static void CheckCane(Mesh part,Texture2D clip){
+        var v=part.vertices;
+        var weights=new List<Vector4>();part.GetUVs(1,weights);
+        var shaft=new List<Vector3>();
+        for(int k=0;k<v.Length;k++){
+            if(v[k].x<=.244f||v[k].y>=.65f)continue;
+            Require(weights[k].x==16&&weights[k].z==0,part.name+" cane split at "+v[k]);
+            shaft.Add(v[k]);
+        }
+        Require(shaft.Count>20,part.name+" cane shaft");
+        int planted=0;
+        for(int f=0;f<48;f++){
+            Vector4 row=clip.GetPixel(16*3+1,f);
+            float y=float.PositiveInfinity;
+            foreach(var p in shaft)y=Min(y,p.x*row.x+p.y*row.y+p.z*row.z+row.w);
+            Require(y>-.004f&&y<.066f,part.name+" cane clearance "+y+" frame "+f);
+            if(y<.012f)planted++;
+        }
+        Require(planted>=20&&planted<=34,part.name+" cane stance "+planted);
+    }
     public static void Verify(){
         for(int i=0;i<16;i++){
             string path="StreetModels/"+i.ToString("D2");
@@ -96,6 +134,7 @@ public static class StreetMotionChecks
                 Require(Abs(turn.x+1)<.0001f && Abs(turn.y)<.0001f && turn.z==1,path+" wheel travel");
                 continue;
             }
+            CheckHead(i,path,meshes);
             var rig=Resources.LoadAll<Texture2D>(path)[0];
             Require(rig.width==64&&rig.height==72,path+" joint palette");
             foreach(var mesh in meshes)CheckContact(mesh,rig);
@@ -131,8 +170,10 @@ public static class StreetMotionChecks
                 }
             }
             if(i>=85)continue;
+            CheckHead(i,path,pair);
             var poses=Resources.LoadAll<Texture2D>(path);
             Require(poses.Length==1&&poses[0].width==64&&poses[0].height==72,path+" pose table");
+            if(i==52)foreach(var part in pair)CheckCane(part,poses[0]);
             for(int frame=0;frame<72;frame++)for(int bone=0;bone<21;bone++){
                 var matrix=Matrix4x4.identity;
                 for(int r=0;r<3;r++)matrix.SetRow(r,poses[0].GetPixel(bone*3+r,frame));

@@ -30,16 +30,87 @@ namespace Haven
         public int address,street,a,c,b,side,from,to,depth;
         public byte frontageWidth;
         // Keep the generated parking layout stable when reopening older titles.
-        public bool compactDrive;
+        public bool compactDrive,sideGarden;
+        // Save the original survey independently. The yard owns land but
+        // must never change the plate, its local coordinates or its driveway.
+        public Vector2Int[] yardBase;
+        public int yardWidth,yardSide,yardStation;
+        public bool yardStreet;
+        public byte yardPlant;
+        public byte[] yardMarks;
+        internal byte YardAt(int index)=>yardMarks is {Length:>0}?yardMarks[index]:yardPlant;
+        [NonSerialized] internal CurveParcel yardOrigin;
+        [NonSerialized] internal Vector3[] gardenPoints;
+
+        internal CurveParcel WithYard(Tile[] map,int width,int side,byte plant){
+            if(width<2||width>32||side< -1||side>1||yardOrigin!=null||sideGarden||plant>2)return null;
+            CurveParcel p;
+            if(!free){
+                // A side garden can extend the surveyed arc, but may never
+                // change which street owns the original front door.
+                p=Curves.ResizeBend(map,this,side==0?2:side<0?0:1,side<0?-width:width);
+                if(p==null||p.street!=street)return null;
+                if(side!=0)p.yardStation=side<0?from:to;
+            }else{
+                int start=side>0?1:ring.Length-1;
+                if(side==0){
+                    float best=0;
+                    var rear=Quaternion.Euler(0,fit.yaw,0)*Vector3.forward;
+                    for(int j=2;j<ring.Length-1;j++){
+                        float depth=Vector3.Dot((Point(j)+Point(j+1))*.5f-Portal,rear);
+                        if(depth>best&&Vector3.Distance(Point(j),Point(j+1))>4){best=depth;start=j;}
+                    }
+                    if(best==0)return null;
+                }
+                var a=ring[start];var b=ring[(start+1)%ring.Length];
+                if((b-a).sqrMagnitude<400*400)return null;
+                Vector2 dir=((Vector2)(b-a)).normalized;
+                Vector2 outward=new Vector2(dir.y,-dir.x)*winding;
+                var inset=Vector2Int.RoundToInt(dir*120);
+                var offset=Vector2Int.RoundToInt(outward*(width*100));
+                var outline=new List<Vector2Int>(ring);
+                outline.InsertRange(start+1,new[]{a+inset,a+inset+offset,b-inset+offset,b-inset});
+                p=new CurveParcel{free=true,compactDrive=compactDrive,ring=outline.ToArray(),street=street,a=this.a,b=this.b,c=c,frontageWidth=frontageWidth};
+                if(p.SurveyShape()!=null)return null;
+                // The brush and its planting still use the original inset.
+                p.painted=painted;p.rows=rows;p.core=core;
+            }
+            if(p.fit.area<=fit.area||!p.cells.Contains(address))return null;
+            p.yardOrigin=this;p.yardBase=ring;p.yardStreet=streetLot;p.yardWidth=width;p.yardSide=side;
+            p.sideGarden=side!=0;p.yardPlant=plant;
+            var area=p.fit.area;p.fit=fit;p.frame=frame;p.fit.area=area;p.Assign(address);
+            var points=new List<Vector3>();
+            var outer=System.Array.ConvertAll(p.ring,q=>new Vector3(q.x*.01f,0,q.y*.01f));
+            var inner=System.Array.ConvertAll(ring,q=>new Vector3(q.x*.01f,0,q.y*.01f));
+            foreach(int id in p.cells){
+                var middle=Pos(id%N,id/N);
+                for(int x=-6;x<=6;x+=4)for(int z=-6;z<=6;z+=4){
+                    var q=middle+new Vector3(x,0,z);
+                    if(Mayor.InWedge(outer,q,1.2f)&&!Mayor.InWedge(inner,q,0)&&!NearEdge(q,1.2f))points.Add(q);
+                }
+            }
+            p.gardenPoints=points.ToArray();
+            return p;
+        }
         public Vector2Int[] ring;
         [NonSerialized] internal ParcelFit fit;
         [NonSerialized] internal readonly List<int> cells=new();
         internal int Last=>free?1:ring.Length/2-1;
         internal Vector3 Point(int i)=>new(ring[i].x*.01f,0,ring[i].y*.01f);
-        internal Vector3 Portal=>free?(Point(0)+Point(1))*.5f:Point(Last/2);
+        internal Vector3 Portal=>yardOrigin!=null?yardOrigin.Portal:free?(Point(0)+Point(1))*.5f:Point(Last/2);
+        internal int FrontSeed{
+            get{
+                var v=Portal;
+                return (int)(Geo.Hash(unchecked((uint)(Mathf.RoundToInt(v.x*10)*73856093^Mathf.RoundToInt(v.z*10)*19349663)))&0x7fffffff);
+            }
+        }
         internal bool Parent(in Tile t)=>Curves.Curved(t)&&t.curveA==a&&t.curveC==c&&t.curveB==b;
         internal bool SameQuote(CurveParcel p){
-            if(free!=p.free||compactDrive!=p.compactDrive||address!=p.address||street!=p.street||a!=p.a||b!=p.b||c!=p.c||side!=p.side||
+            // Unity serializes an unset array as empty, including on old titles.
+            int marks=yardMarks?.Length??0;
+            if(marks!=(p.yardMarks?.Length??0))return false;
+            for(int i=0;i<marks;i++)if(yardMarks[i]!=p.yardMarks[i])return false;
+            if(yardWidth!=p.yardWidth||yardSide!=p.yardSide||yardPlant!=p.yardPlant||free!=p.free||sideGarden!=p.sideGarden||compactDrive!=p.compactDrive||address!=p.address||street!=p.street||a!=p.a||b!=p.b||c!=p.c||side!=p.side||
                from!=p.from||to!=p.to||depth!=p.depth||ring.Length!=p.ring.Length)return false;
             for(int i=0;i<ring.Length;i++)if(ring[i]!=p.ring[i])return false;
             return true;

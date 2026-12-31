@@ -43,6 +43,9 @@ namespace Haven
 
     public sealed partial class CitySim
     {
+        internal JobHandle ScheduleTaxis(TaxiDesk desk,NativeArray<ulong> masks,int words,JobHandle scan){
+            return new TaxiPlanJob{people=residents,masks=masks,words=words,fares=desk.fares,clock=desk.clock}.Schedule(scan);
+        }
         internal void DispatchTaxis(TaxiDesk desk,NativeArray<ulong> masks,int words){
             if(words==0){
                 desk.fares.Clear();

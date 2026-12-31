@@ -11,10 +11,17 @@ namespace Haven
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-placeQA")>=0){
                 yield return PlaceFlight();yield break;
             }
-            Open(Panel.New);mappedPicker=true;citySelection=8;
             var args=Environment.GetCommandLineArgs();
             int i=Array.IndexOf(args,"-liveMapTest");
-            if(i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int id)&&id is >=6 and <=11)citySelection=id+3;
+            // The street capture needs a fully loaded map. Avoid coupling this
+            // rendering test to the menu's 45 second interaction deadline.
+            if(Array.IndexOf(args,"-mappedWalkQA")>=0){
+                int world=i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int requested)&&requested is >=5 and <=11?requested:5;
+                yield return LaunchLiveParis(world);
+                yield break;
+            }
+            Open(Panel.New);mappedPicker=true;citySelection=8;
+            if(i>=0&&i+1<args.Length&&int.TryParse(args[i+1],out int id)&&id is >=6 and <=12)citySelection=id+3;
             yield return LiveShot("picker");
             hudTestClick=new Vector2((W-784)/2+667,(H-583)/2+423);
             float until=Time.realtimeSinceStartup+45;
@@ -39,7 +46,7 @@ namespace Haven
                suggestions[0].city.id!=6||suggestions[0].kind!=7){Fail("ranking or typing · "+placeText);yield break;}
             var index=placeIndex.Result;
             foreach(var (input,id) in new[]{("Union Square, S.F.",6),("nyc times square",7),("paris eiffel tower",5),
-                ("london big ben",8),("tokyo tower",9),("bcn sagrada familia",10),("Dubai Burj Khalifa",11),
+                ("london big ben",8),("tokyo tower",9),("bcn sagrada familia",10),("Dubai Burj Khalifa",11),("ams rijksmuseum",12),
                 ("37.78793, -122.4075",6),("sf market street",6)}){
                 var rows=index.Find(input,5);
                 if(rows.Count==0||rows[0].city.id!=id){Fail(input);yield break;}
@@ -259,6 +266,41 @@ namespace Haven
             var s=liveParis;var data=s.data;
             void Check(bool ok,string msg){
                 if(!ok){Debug.LogError("Live Paris QA failed · "+msg);Application.Quit(1);}
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-mappedWalkQA")>=0){
+                yield return null;
+                var district=s.pulse.atlas.life;
+                s.history.Seek(data.now-(data.local.TimeOfDay.TotalSeconds+43200)%86400,data.now);
+                LiveHome();s.tab=0;s.collapsed=true;s.walks.enabled=true;
+                int kind=s.Paris?31:1;
+                var cafe=district.Visit(kind,district.Count(kind)/2);
+                if(cafe!=null)StreetLook(district,cafe);
+                else LiveLook(focus,102,33,50);
+                int prefs=SceneDetail.value;
+                for(int mode=0;mode<3;mode++){
+                    SceneDetail.value=(prefs&~(3<<8))|(mode<<8);
+                    yield return LiveShot("crowd-"+mode);
+                    int n=s.walks.visible;
+                    Debug.Log($"Mapped walkers {s.place.name} level {mode} visible {n}");
+                    Check(n>0&&n<=(mode==0?384:mode==1?736:960),"walker count");
+                }
+                SceneDetail.value=prefs;
+                Debug.Log("Mapped walk finished");
+                Application.Quit();yield break;
+            }
+            if(s.place.id==12){
+                string amsterdamPrevious=s.previous.city;
+                Check(RealRegion.Current.world==12&&RealRegion.Current.buildingCount>=80000,"Amsterdam map");
+                float amsterdamDeadline=Time.realtimeSinceStartup+25;
+                while(s.weather.readings.Count==0&&Time.realtimeSinceStartup<amsterdamDeadline)yield return null;
+                yield return LiveShot("amsterdam");
+                Check(s.place.Local(new DateTimeOffset(2026,7,1,0,0,0,TimeSpan.Zero)).Offset.Hours==2,"Amsterdam summer time");
+                Debug.Log($"Amsterdam weather observations={s.weather.readings.Count} aircraft={data.planes.Count}");
+                Check(s.walks.places?.Length>0,"Amsterdam local places");
+                s.tab=0;s.conditions=true;LiveMap(true);
+                yield return LiveShot("amsterdam-weather");
+                ExitLiveParis();Check(city==amsterdamPrevious,"Amsterdam return");
+                Debug.Log("World QA passed · Amsterdam");Application.Quit();yield break;
             }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-placeQA")>=0){
                 yield return LiveShot("place-pin");

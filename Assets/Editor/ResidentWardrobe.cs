@@ -10,7 +10,7 @@ internal static class ResidentWardrobe
     static readonly float[] eyeLevel={.923f,.922f,.922f,.925f,.924f,.922f,.907f,.918f};
     static readonly float[] lens={.125f,.078f,.134f,.132f,.116f,.099f,.122f,.112f};
     static readonly float[] radius={.098f,.116f,.115f,.102f,.1f,.128f,.087f,.106f};
-    internal static void Bind(Mesh mesh,int style,bool helmetOnly){
+    internal static void Bind(Mesh mesh,int style,bool scan,Vector4 face,bool uniform){
         var bounds=mesh.bounds;
         var p=new List<Vector3>();var n=new List<Vector3>();var uv=new List<Vector2>();
         var t=new List<Vector4>();var bones=new List<Vector4>();var indices=new List<int>();
@@ -53,7 +53,27 @@ internal static class ResidentWardrobe
         float shell=Clamp((fore-back)*.5f+.018f,.13f,.171f);
         Oval(new Vector3(0,h*.947f,middle),.141f,.142f,shell,56,14,7);
         Oval(new Vector3(0,h*.924f,middle+.067f),.136f,.067f,shell*.73f,57,14,6);
-        if(!helmetOnly){
+        if(scan&&!uniform&&Abs(face.x)<.017f&&face.z>.066f){
+            // A narrow acetate frame with temples reaching the ears. Fit
+            // the bridge to each scan rather than its hair or hat bounds.
+            float scale=face.w,eyes=face.y+.032f*scale;
+            float front=face.z-.004f;
+            for(int s=-1;s<=1;s+=2){
+                float x=face.x+s*.037f*scale;
+                Oval(new Vector3(x,eyes,front),.036f*scale,.022f*scale,.003f,33,16,4);
+                Oval(new Vector3(x,eyes,front+.003f),.032f*scale,.0185f*scale,.002f,34,16,4);
+                Oval(new Vector3(face.x+s*.073f*scale,eyes+.006f,front-.052f),.003f,.003f,.055f,33,8,4);
+            }
+            Oval(new Vector3(face.x,eyes+.004f,front),.018f,.003f,.004f,33,8,4);
+            // Folded knit beanie. Outer band follows the measured scalp.
+            float crown=h*.946f;
+            float capWidth=.079f*scale;
+            foreach(var v in p)if(v.y>crown&&v.y<=h&&v.z<fore&&Abs(v.x)<.113f)
+                capWidth=Max(capWidth,Abs(v.x));
+            Oval(new Vector3(0,crown+.023f,middle),capWidth+.012f,.105f,shell-.003f,21,16,6);
+            Oval(new Vector3(0,crown,middle),capWidth+.016f,.028f,shell+.003f,22,16,5);
+        }
+        if(!scan){
         // Woven cap, curved visor and contrasting piping.
         Oval(new Vector3(0,y+.019f,z),rx+.007f,.086f,rz,11,16);
         Oval(new Vector3(0,y,z+.121f),.091f,.009f,.075f,12);

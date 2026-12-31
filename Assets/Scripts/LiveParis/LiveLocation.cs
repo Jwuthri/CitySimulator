@@ -24,7 +24,8 @@ namespace Haven
             new(8,"London",51.5102,-.1076,0,"EGLC,EGLL,EGKB","santander-cycles","TfL · GB Transit"),
             new(9,"Tokyo",35.6811,139.7561,9,"RJTT,RJAA,RJTY","docomo-cycle-tokyo","Toei · ODPT"),
             new(10,"Barcelona",41.3939,2.1648,1,"LEBL,LELL,LEGE","bicing","FGC · TRAM"),
-            new(11,"Dubai",25.198,55.273,4,"OMDB,OMDW,OMSJ","dubai-careem-bike","RTA · Dubai Pulse")
+            new(11,"Dubai",25.198,55.273,4,"OMDB,OMDW,OMSJ","dubai-careem-bike","RTA · Dubai Pulse"),
+            new(12,"Amsterdam",52.3728,4.8936,1,"EHAM,EHRD",null,"Weather and aviation")
         };
         LiveLocation(int id,string name,double lat,double lon,int offset,string metar,string bikes,string op){
             this.id=id;this.name=name;this.lat=lat;this.lon=lon;this.offset=offset;
@@ -32,7 +33,7 @@ namespace Haven
         }
         internal string Air=>FormattableString.Invariant($"https://api.adsb.lol/v2/point/{lat}/{lon}/65");
         internal DateTimeOffset Local(DateTimeOffset utc){
-            if(Paris||id==10)return ParisGeo.Local(utc);
+            if(Paris||id==10||id==12)return ParisGeo.Local(utc);
             int zone=offset;
             if(id==8)zone=ParisGeo.Local(utc).Offset.Hours-1;
             if(id is 6 or 7){
@@ -61,7 +62,7 @@ namespace Haven
             _=>null};
         internal int Interval=>id switch{7=>3600,9=>300,5=>300,_=>180};
         internal int Expiry=>id switch{5=>1200,7=>7200,9=>900,_=>600};
-        internal string Provider=>id switch{6=>"CHP",7=>"NYC DOT",8=>"TfL",9=>"MLIT / JARTIC",_=>"Paris"};
+        internal string Provider=>id switch{6=>"CHP",7=>"NYC DOT",8=>"TfL",9=>"MLIT / JARTIC",12=>"Amsterdam",_=>"Paris"};
         string TrafficUrl(){
             var t=Local(DateTimeOffset.UtcNow).AddMinutes(-20);
             string clock=t.AddMinutes(-t.Minute%5).ToString("yyyyMMddHHmm",CultureInfo.InvariantCulture);

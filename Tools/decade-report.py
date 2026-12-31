@@ -10,6 +10,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("log", type=Path)
 parser.add_argument("--days", type=int, default=3650)
 parser.add_argument("--progress", action="store_true", help="Allow an unfinished log for monitoring")
+parser.add_argument("--require-saves", action="store_true", help="Check both post-run reloads and the restored clock")
 args = parser.parse_args()
 daily, audits, samples = {}, {}, {}
 summary = ""
@@ -17,6 +18,8 @@ finished = False
 opening = 0
 seats = None
 metal_errors = 0
+reloads = []
+restored_day = None
 for line in args.log.read_text(errors="replace").splitlines():
     # Some native Metal diagnostics leave this prefix on the next Unity line.
     line = line.removeprefix("(null)")
@@ -30,6 +33,10 @@ for line in args.log.read_text(errors="replace").splitlines():
         summary = line
     if line.startswith("Scale finished"):
         finished = True
+    if line.startswith("Scale reload "):
+        reloads.append({k:int(v) for k,v in re.findall(r"(\w+)=(\d+)", line)})
+    if line.startswith("Scale saves passed day="):
+        restored_day = int(line.split("=")[1])
     checked = re.match(r"QA .* checked (\d+) seat reservations without overlap, (\d+) unassigned", line)
     if checked:
         seats = tuple(map(int, checked.groups()))
@@ -67,6 +74,22 @@ required = sorted(set(range(30, args.days+1, 30)) | {args.days})
 if not args.progress and (end != args.days or not finished or
                          sorted(audits) != required or f" days {args.days} " not in summary):
     raise SystemExit(f"Incomplete run at day {end}, {len(audits)} audits")
+if args.require_saves and not args.progress:
+    if [r.get("day") for r in reloads] != [end, end+1] or restored_day != end+2:
+        raise SystemExit("Expected autosave, manual save and a day of play after reload")
+    for key, source in (("pop", "pop"), ("workers", "jobs"), ("tickets", "tickets")):
+        if reloads[0].get(key) != int(daily[end][source]):
+            raise SystemExit(f"Autosave {key} differs from day {end}")
+    print(f"Reloaded days {end} and {end+1}, verified restored day {restored_day}")
+intervals = sum(int(v["frames"])+1 for v in daily.values())
+slow = sum(int(v["over"]) for v in daily.values())
+worst = max(float(v["peak"]) for v in daily.values())
+if summary:
+    measured = re.search(r"intervals (\d+) .* max ([\d.]+) over100 (\d+)", summary)
+    if not measured or (int(measured[1]),float(measured[2]),int(measured[3])) != (intervals,worst,slow):
+        raise SystemExit("Nightly frame counts or peak do not match the run summary")
+print(f"{slow} intervals at least 100 ms out of {intervals}, "
+      f"{sum(int(v['over'])>0 for v in daily.values())} affected nights, worst {worst:.1f} ms")
 fields = "day pop employed positions jobless frozen orders cash reserve debt income rent price savings equity households burdened homeless tickets missed routine urgent critical overdue oldestMin approval memoryMiB".split()
 rows = []
 for day, audit in audits.items():
@@ -85,8 +108,14 @@ if not args.progress:
         writer = csv.DictWriter(output, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+    timings = ["day","pop","jobs","total","frames","peak","over","peakFrame","peakPoll","peakReplay",
+               "pollMax","replayMax","traffic","lodging","streetWait"]
+    with args.log.with_suffix(".timings.csv").open("w", newline="") as output:
+        writer = csv.DictWriter(output, fieldnames=timings, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(dict(day=day, **values) for day,values in daily.items())
 print(f"{end} days, {len(rows)} audits, {sum(int(d['missed']) for d in daily.values()) / max(1,sum(int(d['tickets']) for d in daily.values())):.2%} missed legs")
-for field in ("pop", "jobs", "total", "peak", "moves", "accountsWait", "lodging"):
+for field in ("pop", "jobs", "total", "peak", "moves", "accountsWait", "lodging", "pollMax", "replayMax", "traffic"):
     values = [(float(d[field]), day) for day, d in daily.items() if field in d]
     if not values:
         continue

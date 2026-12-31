@@ -99,6 +99,25 @@ namespace Haven
             // The local street grid is rotated 9.2 degrees relative to north.
             static Vector3 Block(float x,float y,float z)=>
                 new(-1.65f+.98714f*x-.15988f*y,z,.83f+.15988f*x+.98714f*y);
+            // Repeating a street key or pressing its button again follows the block.
+            internal static readonly int[][] Streets={
+                new[]{6,11,12},new[]{7,13,14},new[]{8,15,16,21},new[]{9,18,20,17,19}
+            };
+            internal int Street {
+                get {
+                    for(int i=0;i<Streets.Length;i++)
+                        if(Array.IndexOf(Streets[i],viewIndex)>=0)return 6+i;
+                    return viewIndex;
+                }
+            }
+            internal void Select(int id){
+                changes=false;
+                if(id>=6 && id<=9){
+                    var stops=Streets[id-6];
+                    int next=(Array.IndexOf(stops,viewIndex)+1)%stops.Length;
+                    Preset(stops[next]);
+                }else Preset(id);
+            }
             internal void Preset(int id){
                 viewIndex=id;
                 (target,range,yaw,pitch)=id switch {
@@ -112,6 +131,17 @@ namespace Haven
                     8=>(Block(-4,-63,6),33f,193f,-4f),
                     9=>(Block(83,19,6),26f,65f,-4f),
                     10=>(Block(42,26,7),29f,13f,9f),
+                    11=>(Block(44,62,6.3f),26f,-17f,-2f),
+                    12=>(Block(-38,62,6.5f),25f,-4f,-2f),
+                    13=>(Block(-83,-21,6),24f,-108f,-3f),
+                    14=>(Block(-83,24,6),24f,-96f,-3f),
+                    15=>(Block(40,-62,5),19f,164f,-3f),
+                    16=>(Block(-44,-62,5),19f,179f,-3f),
+                    17=>(Block(82,-33,6),26f,72f,-3f),
+                    18=>(Block(82,31,6),24f,89f,-3f),
+                    19=>(Block(82,-71,4.6f),17f,78f,-3f),
+                    20=>(Block(82,-16,6),24f,80f,-3f),
+                    21=>(Block(-95,-62,4),13.5f,166f,-3f),
                     _=>(new Vector3(0,6,0),211f,9f,52f)
                 };
             }
@@ -145,6 +175,8 @@ namespace Haven
                 meshStudy.Load(path);
                 hideUI=false;cam.enabled=false;
                 Debug.Log($"Union mesh ready · {meshStudy.tiles.Count} tiles · {meshStudy.triangleCount} triangles");
+                if(!capture && Array.IndexOf(Environment.GetCommandLineArgs(),"-streetTour")>=0)
+                    meshStudy.Preset(8);
                 if(capture){meshStudy.cut=.5f;StartCoroutine(CaptureStudy());}
             }catch(Exception error){
                 Debug.LogException(error);EndMeshStudy();
@@ -166,8 +198,8 @@ namespace Haven
             if(Input.GetKeyDown(KeyCode.M))s.changes=!s.changes;
             if(Input.GetKeyDown(KeyCode.Space)){s.changes=false;s.cut=s.cut>=.5f?0:1;}
             if(Input.GetKeyDown(KeyCode.Tab)){s.changes=false;s.cut=.5f;}
-            for(int i=0;i<9;i++)if(Input.GetKeyDown(KeyCode.Alpha1+i))s.Preset(i);
-            if(Input.GetKeyDown(KeyCode.Alpha0))s.Preset(9);
+            for(int i=0;i<9;i++)if(Input.GetKeyDown(KeyCode.Alpha1+i))s.Select(i);
+            if(Input.GetKeyDown(KeyCode.Alpha0))s.Select(9);
             if(Input.GetKeyDown(KeyCode.T))s.Preset(10);
             var m=Input.mousePosition;
             float width=Screen.width,height=Screen.height;
@@ -205,7 +237,13 @@ namespace Haven
                 Txt(R(36,20,282,31),"Union Square",21,White,true);
                 Txt(R(36,48,282,22),s.viewIndex switch {
                     5=>"Dewey Monument",6=>"Post Street",7=>"Powell Street",8=>"Geary Street",
-                    9=>"Stockton Street",10=>"Northeast palm grove",_=>"San Francisco   /   3D mesh comparison"},13,Mint);
+                    9=>"Stockton Street",10=>"Northeast palm grove",
+                    11=>"Post   /   Apple Union Square",12=>"Post   /   Powell corner",
+                    13=>"Powell   /   Hotel entrance",14=>"Powell   /   North wing",
+                    15=>"Geary   /   East wing",16=>"Geary   /   Powell corner",
+                    17=>"Stockton   /   South shops",18=>"Stockton   /   Post corner",
+                    19=>"Stockton   /   Geary corner",20=>"Stockton   /   Maiden Lane",
+                    21=>"Geary   /   West of Powell",_=>"San Francisco   /   3D mesh comparison"},13,Mint);
                 Card(R(mid-256,15,512,61),13);
                 void Mode(int i,string title,float cut){
                     if(Button(R(mid-246+i*126,24,120,42),title,!s.changes&&(i==1?both:s.cut==cut))){
@@ -226,22 +264,28 @@ namespace Haven
                 Card(R(mid-430,H-64,860,50),12);
                 if(!s.changes){
                     void View(int i,int view,string name){
-                        if(Button(R(mid-424+142*i,H-59,138,40),name,s.viewIndex==view))s.Preset(view);
+                        bool selected=s.Street==view;
+                        if(selected && view>=6 && view<=9){
+                            var stops=MeshStudy.Streets[view-6];
+                            name+=$"  {Array.IndexOf(stops,s.viewIndex)+1}/{stops.Length} ›";
+                        }
+                        if(Button(R(mid-424+142*i,H-59,138,40),name,selected))s.Select(view);
                     }
                     View(0,0,"1   Square");View(1,6,"7   Post");View(2,7,"8   Powell");
                     View(3,8,"9   Geary");View(4,9,"0   Stockton");View(5,10,"T   Palms");
                 }else
                 Txt(R(mid-340,H-60,680,42),"Gray   Unchanged       •       Mint   5 cm       •       Amber   30 cm or rebuilt",14,White,true,1);
             }
-            Fill(R(15,H-43,249,28),Solid(0x12212a,215),7);
-            Txt(R(25,H-43,235,28),"Google Earth  ·  Imagery © Google",13,White,true);
+            float creditY=s.hidden||W>1550?H-43:H-99;
+            Fill(R(15,creditY,324,28),Solid(0x12212a,215),7);
+            Txt(R(25,creditY,308,28),"Google Earth & Street View  ·  Imagery © Google",13,White,true);
             GUI.matrix=Matrix4x4.identity;
         }
         IEnumerator CaptureStudy(){
             var s=meshStudy;
             yield return LiveShot("comparison");
             s.hidden=true;
-            for(int i=0;i<=10;i++){
+            for(int i=0;i<=21;i++){
                 s.Preset(i);
                 s.cut=1;yield return LiveShot("raw-"+i);
                 s.cut=0;yield return LiveShot("clean-"+i);

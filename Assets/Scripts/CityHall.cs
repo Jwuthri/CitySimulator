@@ -9,14 +9,16 @@ namespace Haven
     [Serializable]
     internal sealed class CompactRules
     {
-        public int employmentPercent=65,daysBetweenEvents=90;
-        internal bool Valid=>employmentPercent>=40&&employmentPercent<=95&&daysBetweenEvents>=30&&daysBetweenEvents<=180;
+        public int employmentPercent=65,daysBetweenEvents=90,festivalDays=360,firstHazard=1;
+        internal bool Valid=>employmentPercent>=40&&employmentPercent<=95&&daysBetweenEvents>=30&&daysBetweenEvents<=180&&
+            festivalDays>=30&&festivalDays<=720&&firstHazard>=1&&firstHazard<=4;
         internal static CompactRules Read(string path,out string message){
             message="Standard rules";
             if(!File.Exists(path))return new CompactRules();
             try{
                 if(new FileInfo(path).Length<=4096){
-                    var rules=JsonUtility.FromJson<CompactRules>(File.ReadAllText(path));
+                    var rules=new CompactRules();
+                    JsonUtility.FromJsonOverwrite(File.ReadAllText(path),rules);
                     if(rules!=null&&rules.Valid){message="Local scenario";return rules;}
                 }
             }catch(Exception e) when(e is IOException||e is UnauthorizedAccessException||e is ArgumentException){}
@@ -43,7 +45,7 @@ namespace Haven
             var v=wallet.civic;
             int day=wallet.Day,n=s.Population;
             for(int i=0;i<HallTabs.Length;i++)
-                if(LotTab(R(x+22+112*i,y+64,108,36),HallTabs[i],hallTab==i))hallTab=i;
+                if(LotTab(R(x+22+112*i,y+64,108,36),HallTabs[i],hallTab==i||hallTab==6&&i==4||hallTab==7&&i==0))hallTab=i;
             x+=26;y+=120;
             void Heading(string title,string sub){
                 Txt(R(x,y,664,34),title,23,White,true);
@@ -70,7 +72,7 @@ namespace Haven
             if(!p.Active&&hallTab!=1){
                 Heading("The regional compact","A five-chapter campaign for your current city. Your city charter stays in effect.");
                 Metric(0,"Employment goal",$"{compactRules.employmentPercent}% of adults for 30 days");
-                Metric(1,"Severe weather",$"Every {compactRules.daysBetweenEvents} days");
+                Metric(1,"Severe weather",$"{RegionalCompact.Hazards[compactRules.firstHazard]} first   /   every {compactRules.daysBetweenEvents} days");
                 Metric(2,"Regional partners","Bayport and Highfield");
                 Metric(3,"Scenario",compactSource);
                 Metric(4,"Treasury",$"${wallet.Money:N0}",true);
@@ -78,6 +80,7 @@ namespace Haven
                      "Trade, festivals and public spending are optional. Save first to keep a separate starting point.");
                 if(Action(0,"Sign compact")){
                     p=RegionalCompact.Begin(day,compactRules.employmentPercent,compactRules.daysBetweenEvents);
+                    p.hazard=compactRules.firstHazard;p.festivalInterval=compactRules.festivalDays;
                     cityEdits++;hallTab=0;
                 }
                 if(Action(1,"Review transit"))hallTab=1;
@@ -96,7 +99,7 @@ namespace Haven
                     Note("Completed chapters stay on your city record.", "Each objective counts from the start of its chapter. Open the Gazette for decisions.");
                     if(Action(0,"Next objective"))hallTab=p.chapter switch{0=>3,1=>2,2=>4,3=>5,_=>1};
                     if(Action(1,"Gazette"))reportTab=5;
-                    if(Action(2,"City report"))reportTab=0;
+                    if(Action(2,"Awards"))hallTab=7;
                     break;
                 case 1:
                     int line=-1,missed=0;
@@ -125,7 +128,10 @@ namespace Haven
                         "Track a family in the charter to follow their work, housing and inheritance.");
                     if(Action(0,$"Invite   ${p.Price(n,0):N0}"))Schedule(0);
                     if(Action(1,"Family assets"))OpenCharter(2);
-                    if(Action(2,"Resident letters"))OpenCharter(1);
+                    if(Action(2,$"Repeat every {Math.Max(30,p.festivalInterval)} days",p.recurring)){
+                        p.recurring=!p.recurring;cityEdits++;
+                        Notify(p.recurring?"Send invitations once to begin the series":"Future repeats canceled");
+                    }
                     break;
                 case 3:
                     Heading("Regional exchange","Choose one infrastructure agreement. Orders and housing demand adjust every 30 days.");
@@ -135,7 +141,7 @@ namespace Haven
                     Metric(3,"Order and housing adjustments",$"+{p.exports}   /   {p.migration:+0;-0;0} points");
                     Metric(4,"Next agreement",RegionalCompact.Partners[p.partner],true);
                     Note($"Monthly fees at today's population     Bayport ${175*p.Scale(n):N0}     Highfield ${90*p.Scale(n):N0}",
-                        "Bayport has higher export capacity. Stronger job markets attract housing demand.");
+                        $"Rail passengers earned a ${p.railCredit:N0} fee discount at the last settlement.");
                     for(int i=0;i<3;i++)if(Action(i,RegionalCompact.Partners[i],i==p.partner)){p.partner=i;cityEdits++;}
                     break;
                 case 4:
@@ -152,13 +158,47 @@ namespace Haven
                         "Other wards resist. Contract integrity below 50 risks a citywide scandal.");
                     if(Action(0,"Call vote in 7 days"))Schedule(1);
                     if(Action(1,$"Audit   ${p.Price(n,2):N0}"))Schedule(2);
+                    if(Action(2,"Assembly"))hallTab=6;
+                    break;
+                case 6:
+                    Heading("City assembly",p.Seats==0?"The first ward poll will allocate seats.":
+                        p.Bloc(v.party)==p.Seats?$"{CivicLife.Party(v.party)} holds all {p.Seats} seats":
+                        $"{CivicLife.Party(v.party)} governs    /    {CivicLife.Party(p.Opposition(v.party))} leads the opposition");
+                    for(int i=0;i<3;i++){
+                        Metric(i,CivicLife.Party(i),p.Bloc(i)==0?"No seats":$"{p.Bloc(i)} seats   /   "+(i==2||p.integrity>=(i==0?90:70)?"Yes":"No"));
+                        for(int j=0;j<p.Bloc(i);j++)
+                            Fill(R(x+164+j*12,y+103+i*44,9,12),i==0?Gold:i==1?Mint:White);
+                    }
+                    Metric(3,"Citywide lease ordinance",$"{p.Ayes} of {p.Seats} in favor   /   ${4*p.Price(n,1):N0}");
+                    Metric(4,"All wards",p.ordinanceUntil>=day&&p.ordinanceUntil>0?$"Covered through day {p.ordinanceUntil}":p.rollCall>day?$"Next vote on day {p.rollCall}":"30 days on passage",true);
+                    Note($"Contract integrity {p.integrity}%    /    Green Alliance needs 70, Civic Union needs 90.",
+                        "A majority extends shared lease access to every ward. Each populated ward elects three seats.");
+                    if(Action(0,"Hold roll call")){
+                        if(p.VoteLeases(wallet,n)){
+                            cityEdits++;Notify(p.ordinanceUntil>day?"Citywide leases funded":"Motion defeated");
+                        }else Notify("Check seats, treasury and voting dates");
+                    }
+                    if(Action(1,"Ward vote"))hallTab=4;
                     if(Action(2,"Gazette"))reportTab=5;
+                    break;
+                case 7:
+                    Heading("Regional awards","Awards stay with this city. Earn them in any chapter.");
+                    Metric(0,"Rail partners",(p.medals&1)!=0?"Earned":"Earn trade and a rail discount");
+                    Metric(1,"Park tradition",(p.medals&2)!=0?"Earned":"Host three festivals");
+                    Metric(2,"A home in every ward",(p.medals&4)!=0?"Earned":"Pass both lease votes");
+                    Metric(3,"Storm watch",(p.medals&8)!=0?"Earned":"Prepare for event 4+ at 80 integrity");
+                    Metric(4,"Charter partner",p.chapter==5?"Earned":$"{p.chapter} of 5 chapters",true);
+                    Note("Open Council and choose Assembly to hold a citywide lease vote.",
+                        "Audit contracts to restore integrity before the next event.");
+                    if(Action(0,"Campaign"))hallTab=0;
+                    if(Action(1,"Council"))hallTab=4;
+                    if(Action(2,"Climate"))hallTab=5;
                     break;
                 case 5:
                     Heading("Emergency planning",$"Next warning    /    {RegionalCompact.Hazards[p.hazard]} on day {p.eventDay}");
                     Metric(0,"Emergency readiness",p.protectedUntil>day?$"Through day {p.protectedUntil}":"Unprepared",true);
                     Metric(1,"Last event",$"${p.loss:N0} repairs   /   ${p.avoided:N0} saved");
-                    Metric(2,"Estimated people displaced",p.displaced.ToString("N0"));
+                    Metric(2,"People evacuated last event",p.displaced.ToString("N0"));
                     Metric(3,"Recovery",p.recovery>day?$"{p.impact} point loss through day {p.recovery}":"No disruptions");
                     Metric(4,"Events and drills",$"{p.disasters} events   /   {p.drills} drills");
                     Note($"A drill funds shelter readiness for {p.term} days and shortens recovery to three days.",

@@ -68,11 +68,25 @@ namespace Haven
                 g.Box(0,1.248f,.395f,.166f,.014f,.016f,paper);
                 propBudget--;return;
             }
+            if(a.Activity==StreetActivity.Watch){
+                if(sq>42*42)return;
+                g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
+                var wrist=WatchGrip(a.Id,CitySecond)+new Vector3(.027f,-.036f,-.041f);
+                g.Box(wrist,new Vector3(.063f,.025f,.054f),C(0x2f251e));
+                g.Cylinder(wrist+Vector3.up*.012f,.022f,.008f,C(0xbfc9cd),10);
+                g.Cylinder(wrist+Vector3.up*.021f,.018f,.003f,C(0x163549),10);
+                propBudget--;return;
+            }
             if(a.Activity==StreetActivity.Phone||a.Activity==StreetActivity.Reading){
                 g.origin=a.Position;g.yaw=Atan2(a.Forward.x,a.Forward.z)*Rad2Deg;
                 if(a.Activity==StreetActivity.Phone){
-                    g.Box(.215f,1.19f,.374f,.086f,.158f,.016f,C(0x192129));
-                    g.Box(.215f,1.193f,.364f,.073f,.135f,.005f,C(0xbce6f3,128));
+                    var phone=PhoneGrip(a.Id,CitySecond);
+                    g.Box(phone,new Vector3(.086f,.158f,.016f),C(0x192129));
+                    g.Box(phone+new Vector3(0,.003f,-.01f),new Vector3(.073f,.135f,.005f),C(0xbce6f3,128));
+                    for(int row=0;row<3;row++){
+                        float y=Repeat(.042f*(row+1)+(float)(CitySecond%60)*.018f,.117f)-.055f;
+                        g.Box(phone+new Vector3((row%2==0?-1:1)*.008f,y,-.014f),new Vector3(.046f,.018f,.003f),C(row%2==0?0x187968:0x37689c));
+                    }
                 }else{
                     g.Box(0,1.19f,.394f,.53f,.315f,.018f,C(0xf2ebdc));
                     g.Box(0,1.29f,.405f,.48f,.04f,.006f,C(0x334552));

@@ -41,7 +41,7 @@ namespace Haven
             var model=imported>=0?models.Fleet(imported):models[style];
             stride.SetVector("_Stride",CarMotion.State(style,tracked?a.RouteMeter:time*7,tracked&&a.Braking));
             var mesh=(camera.transform.position-p).sqrMagnitude<125*125?model.near:model.far;
-            Graphics.DrawMesh(mesh,Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one),model.material,0,camera,0,stride);
+            Graphics.DrawMesh(mesh,Matrix4x4.TRS(p,Quaternion.LookRotation(dir),Vector3.one),model.ForDetail(mesh==model.near),0,camera,0,stride);
         }
         sealed class Body
         {
@@ -214,7 +214,7 @@ namespace Haven
                     var model=imported>=0?models.Fleet(imported):models[a.Model];
                     stride.SetVector("_Stride",CarMotion.State(a.Model,a.RouteMeter,a.Braking));
                     var body=(cam.transform.position-a.Position).sqrMagnitude<125*125?model.near:model.far;
-                    Graphics.DrawMesh(body,Matrix4x4.TRS(a.Position,Quaternion.LookRotation(a.Forward),Vector3.one),model.material,0,cam,0,stride);
+                    Graphics.DrawMesh(body,Matrix4x4.TRS(a.Position,Quaternion.LookRotation(a.Forward),Vector3.one),model.ForDetail(body==model.near),0,cam,0,stride);
                     if(a.Urgent)lamps.Beacon(a);
                 }else if(b.key<0){
                     int mesh=a.Ambulance?TransitModels.Ambulance:a.Response==ResponseKind.Police?

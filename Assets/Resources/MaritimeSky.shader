@@ -39,26 +39,38 @@ SubShader {
             half3 glow=lerp(half3(1,.94,.82),half3(1,.65,.27),_Dusk)*(1-_Night);
             sky+=glow*(_LiveClouds.w>0 ? .14+.86*(_LiveClouds.w-1) : 1)*(.21*pow(alignment,13)+.37*pow(alignment,240)+.72*smoothstep(.99990,.99995,alignment));
             UNITY_BRANCH if((_AO>.5 || _LiveClouds.w>0) && h>.025){
-                float2 p=dir.xz/(h+.045)*float2(.96,1.51)+_Time.y*float2(.004,.002);
+                // Parallax on the low bank, slower high cirrus. Work only
+                // on uncovered sky pixels using the existing cloud field.
+                float2 ray=dir.xz/(h+.045)*float2(.96,1.51);
+                float2 p=ray+_Time.y*float2(.004,.002);
                 float2 drift=_LiveDrift.xy*(1+min(1,_LiveDrift.z/70)*.23)*.00029;
-                if(_LiveClouds.w>0)p=dir.xz/(h+.045)*float2(.96,1.51)-drift*_LiveDrift.w;
+                if(_LiveClouds.w>0)p=ray-drift*_LiveDrift.w;
+                p+=_WorldSpaceCameraPos.xz*float2(.00079,.00122);
                 float a=vapor(p);
                 float b=vapor(p*3.27+float2(2.14,3.61));
-                float cover=smoothstep(.46,.73,a*.65+b*.35)*smoothstep(.025,.17,h);
+                float high=vapor(ray*float2(1.4,5.3)+(p-ray)*.32);
+                float fold=vapor(p*9.1+float2(b,-a)*.72);
+                float body=a*.58+b*.29+fold*.13;
+                float cover=smoothstep(.47,.72,body+_CityWeather.y*.18)*smoothstep(.025,.17,h);
+                float veil=.29*smoothstep(.61,.9,high)*smoothstep(.045,.19,h);
                 if(_LiveClouds.w>0){
-                    float high=vapor(p*float2(1.4,5.3)+drift*_LiveDrift.w*.71);
                     float3 layers=smoothstep(.87,1.15,float3(.68*a+.32*b,b,high)+_LiveClouds.xyz);
-                    cover=(1-(1-layers.x)*(1-.8*layers.y)*(1-.48*layers.z))*smoothstep(.025,.17,h);
+                    cover=(1-(1-layers.x)*(1-.8*layers.y))*smoothstep(.025,.17,h);
+                    veil=.48*layers.z*smoothstep(.025,.17,h);
                 }
                 half3 cloud=lerp(half3(.98,.99,1),half3(.99,.69,.58),_Dusk);
                 cloud=lerp(cloud,half3(.16,.20,.30),_Night);
-                // Backlit rims and a cool, denser base reuse both cloud octaves.
+                sky=lerp(sky,cloud,veil);
+                // The sun-facing edge and thick base have different temperatures.
                 half edge=1-abs(cover*2-1);
-                cloud*=lerp(half3(.76,.81,.88),half3(1,1,1),saturate(b+edge*.4));
-                sky=lerp(sky,cloud,cover*.83)+glow*(edge*.11*alignment*alignment);
+                half density=saturate(body*1.55-.49);
+                cloud*=lerp(half3(.65,.71,.82),half3(1,.995,.99),
+                            saturate(.31+.46*b+.28*fold+edge*.38-.35*density));
+                sky=lerp(sky,cloud,cover*.89)+glow*(edge*.16*alignment*alignment);
             }
             half cloud=_CityWeather.y;
-            sky=lerp(sky,_Horizon*(.96-.27*h+.045*vapor(dir.xz*5+_Time.y*.013)),cloud*(_LiveClouds.w>0?.52:.91));
+            UNITY_BRANCH if(cloud>.001)
+                sky=lerp(sky,_Horizon*(.96-.27*h+.045*vapor(dir.xz*5+_Time.y*.013)),cloud*(_LiveClouds.w>0?.52:.74));
             sky+=half3(.112,.054,.018)*_Night*pow(1-h,6);
             return half4(sky,1);
         }

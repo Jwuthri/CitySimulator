@@ -40,5 +40,27 @@ void builtFinish(inout half3 paint, inout half3 n,float3 wp,half kind){
         half grit=tex2D(_Aggregate,p*1.3).g-.5;
         paint*=1+grit*.14;
     }
-    if(abs(n.y)<.23)paint*=lerp(.665,1,smoothstep(.33,1.53,wp.y));
+    if(abs(n.y)<.23)paint*=lerp(.867,1,smoothstep(.33,1.53,wp.y));
+}
+
+// Weather a roof in the direction of the fall line. Horizontal ballast
+// retains irregular pools, slate collects lichen on the cooler face.
+half3 roofWeather(half3 paint,float3 p,half3 n,float owner){
+    float3 ray=p-_WorldSpaceCameraPos.xyz;
+    half fade=1-smoothstep(16384.,146689.,dot(ray,ray));
+    UNITY_BRANCH if(fade>0 && owner>.5 && n.y>.11 && p.y>1.5 && _DataLayer<.5 && _TransitPlan<.5){
+        half age=facadeWear(owner);
+        float2 axis=n.xz/max(.001,length(n.xz));
+        float2 roof=n.y>.97?p.xz:float2(dot(p.xz,float2(-axis.y,axis.x)),p.y*.43);
+        float2 offset=frac(float2(.197,.357)*owner);
+        half dust=tex2D(_Aggregate,roof*.143+offset).r;
+        half2 fleck=tex2D(_Concrete,roof*.73-offset).rg;
+        half shade=saturate(.47-.41*n.x+.29*n.z);
+        half moss=smoothstep(.49,.681,dust+.53*(fleck.g-.43)+.18*shade);
+        half weather=saturate(age*.93+.068)*fade*(1-.85*_Season.w);
+        paint*=1-weather*(.218+.61*(dust-.48))-.107*_CityWeather.z*fade;
+        paint=lerp(paint,half3(.246,.267,.154),weather*moss*(.15+.61*shade));
+        paint+=half3(.158,.138,.115)*smoothstep(.51,.69,fleck.r)*weather*(1-moss);
+    }
+    return paint;
 }

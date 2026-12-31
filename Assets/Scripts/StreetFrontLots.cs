@@ -1,4 +1,5 @@
 using UnityEngine;
+using System.Collections.Generic;
 using static UnityEngine.Mathf;
 using static Haven.Grid;
 
@@ -19,7 +20,13 @@ namespace Haven
         internal bool RectangleShape=>free&&ring.Length==4&&
             (ring[0].x==ring[1].x&&ring[1].y==ring[2].y&&ring[2].x==ring[3].x&&ring[3].y==ring[0].y||
              ring[0].y==ring[1].y&&ring[1].x==ring[2].x&&ring[2].y==ring[3].y&&ring[3].x==ring[0].x);
-        internal int FrontMetres=>RoundToInt(Vector3.Distance(Point(0),Point(1)));
+        internal int FrontMetres{
+            get{
+                float length=0;
+                for(int i=0;i<Last;i++)length+=Vector3.Distance(Point(i),Point(i+1));
+                return RoundToInt(length);
+            }
+        }
         internal int RearMetres=>RoundToInt(Vector3.Distance(Point(0),Point(3)));
     }
 
@@ -98,7 +105,7 @@ namespace Haven
         // A station is a distance in metres along the selected pavement.
         // Lots may share address cells. The polygon, not the cell, owns the land.
         void Strip(Tile plan,Vector2Int road,Vector2Int along,Vector2Int back,int start,int end,
-            int limit,int maxDepth,bool one=false,Vector2Int exact=default){
+            int limit,int maxDepth,bool one=false,Vector2Int exact=default,int dragDepth=0,bool meet=false){
             int half=tiles[Index(road.x,road.y)].RoadWidth/2;
             Vector2Int curb=road*Size+back*half;
             var book=ParcelBook.For(tiles);
@@ -116,6 +123,7 @@ namespace Haven
             for(int s=start;s+minimum<=end&&frontParcels.Count<limit;){
                 int seed=Index(road.x,road.y)+s*71;
                 var desired=exact.x>0?exact:StreetSize(one?Index(road.x,road.y):seed);
+                if(dragDepth>0)desired.y=dragDepth;
                 int width=desired.x;
                 if(!locked){
                     if(SmallPlots){
@@ -134,7 +142,7 @@ namespace Haven
                 }
                 if(width>end-s){frontageStop=$"Need {width} m · {end-s} m left";break;}
                 CurveParcel site=null;
-                int depth=Min(maxDepth,desired.y);
+                int depth=meet&&!locked?maxDepth:Min(maxDepth,desired.y);
                 if(locked&&depth!=desired.y){frontageStop="Not enough depth";break;}
                 // Shrink automatically around shallow blocks and obstacles.
                 // An exact request must always buy its entire quoted size.
@@ -146,6 +154,11 @@ namespace Haven
                     while(d>=12){
                         var p=CurveParcel.Rectangle(curb+along*s,along,back,w,d,Index(street.x,street.y));
                         string issue=p.SurveyShape()??AllocateParcel(p,book);
+                        if(issue==null&&Painting){
+                            p.compactDrive=SmallPlots;
+                            var m=p.DistrictModel(tiles,plan);
+                            if(new ParkingLot(p.address,m,p.street,p.fit.yaw,p,entranceOnly:true).fromStreet==null)issue="No usable entrance";
+                        }
                         if(issue==null){site=p;break;}
                         if(!locked&&!one&&d==depth&&w==width){
                             site=EndWedge(plan,curb+along*s,along,back,w,d,Index(street.x,street.y));
@@ -164,6 +177,7 @@ namespace Haven
                     firstObstacle??=frontageStop;
                     s+=Max(1,16-((s+8)%16+16)%16);continue;
                 }
+                if(Painting&&fillFace!=null&&!fillFace.Allows(site,tiles)){s+=w;continue;}
                 frontageStop=null;
                 site.compactDrive=SmallPlots;
                 site.frontageWidth=tiles[site.street].corridor;
@@ -190,7 +204,10 @@ namespace Haven
             var from=frontPress.HasValue?Mark(frontPress.Value):Coord(first)*Size;
             var to=frontCursor.HasValue?Mark(frontCursor.Value):Coord(hover)*Size;
             int offset=Dot(from-road*Size,along);
-            if(single||frontage.Count==1){
+            int travel=Dot(to-from,along);
+            bool dotRow=DotStroke&&!single&&Abs(travel)>=12;
+            if(dotRow&&travel<0){along=-along;offset=-offset;}
+            if(single||frontage.Count==1&&!dotRow){
                 var size=StreetSize(f.road);
                 int minWidth=plan.kind==Kind.Homes?8:12;
                 bool drag=single&&frontPress.HasValue&&anchor>=0&&Abs(Dot(to-from,along))>=minWidth;
@@ -198,6 +215,7 @@ namespace Haven
                 if(drag){
                     start=Min(offset,Dot(to-road*Size,along));
                     size=new Vector2Int(Abs(Dot(to-from,along)),Max(Dot(from-road*Size,back),Dot(to-road*Size,back))-tiles[f.road].RoadWidth/2);
+                    if(DotStroke&&size.y<12)size.y=StreetSize(f.road).y;
                     if(size.y<12||size.x>96||size.y>96){problem=$"Frontage {minWidth}–96 m  ·  Depth 12–96 m";return;}
                 }else{
                     // Snap the nearest edge to the end of an existing frontage.
@@ -227,23 +245,148 @@ namespace Haven
                     start=Clamp(offset,-8,8);
                     end=Min(end,Dot(to-road*Size,along));
                 }
-                Strip(plan,road,along,back,start,end,FollowRoad?FollowLimit:128,96);
+                int depth=dotRow?Dot(to-road*Size,back)-tiles[f.road].RoadWidth/2:0;
+                Strip(plan,road,along,back,start,end,FollowRoad?FollowLimit:128,96,dragDepth:depth>=12?Min(96,depth):0);
                 if(FollowRoad&&frontageStop==null&&frontCursor.HasValue&&Dot(to-road*Size,along)>end)
                     frontageStop="End of usable street · Check land and links";
             }
             FinishStrip(plan);
         }
 
-        // Visit each contiguous street side once. Reserve the opposite side
-        // of a shallow block for the return street.
+        // Walk each continuous offset curb once in station order. Select by
+        // the land behind it so dragging from either corner buys the same lots.
+        bool FillCurbs(Tile plan,Vector2Int lo,Vector2Int hi){
+            var seen=new System.Collections.Generic.HashSet<int>();
+            var book=ParcelBook.For(tiles);
+            bool started=false;
+            bool InsideBox(Vector3 p)=>fillFace!=null||p.x>=lo.x*Size-8.01f&&p.x<=hi.x*Size+8.01f&&
+                p.z>=lo.y*Size-8.01f&&p.z<=hi.y*Size+8.01f;
+            for(int z=Max(0,lo.y-1);z<=Min(N-1,hi.y+1);z++)
+            for(int x=Max(0,lo.x-1);x<=Min(N-1,hi.x+1);x++){
+                int id=Index(x,z);var road=tiles[id];
+                if(!Curves.Curved(road)||road.kind!=Kind.Road||road.mapped||road.land!=Land.Plain||road.curveTo<=road.curveFrom||!seen.Add(id))continue;
+                for(int side=-1;side<=1;side+=2){
+                    var normal=Vector3.Cross(Vector3.up,Curves.RowTangent(road,road.curveFrom))*side;
+                    var f=new Curves.Front(default,normal,id,road.curveFrom);
+                    var run=new Curves.FrontRun(tiles,f,new Curves.Front(default,normal,id,road.curveTo),1);
+                    run.MarkRun(seen);
+                    bool Selected(float s){
+                        if(fillFace==null)return InsideBox(run.PointAt(s)+run.NormalAt(s)*2);
+                        for(int offset=2;offset<=22;offset+=2){
+                            var q=run.PointAt(s)+run.NormalAt(s)*offset;
+                            var cell=new Vector2Int(RoundToInt(q.x/Size),RoundToInt(q.z/Size));
+                            if(!Inside(cell.x,cell.y))return false;
+                            if(tiles[Index(cell.x,cell.y)].kind!=Kind.Road)return fillFace.Has(cell);
+                        }
+                        return false;
+                    }
+                    float s=0;
+                    while(s<run.Length){
+                        if(!Selected(s)){s+=1;continue;}
+                        float end=s;
+                        while(end<run.Length&&Selected(end))end=Min(end+1,run.Length);
+                        if(!started){StartStrip();started=true;}
+                        while(end-s>=1){
+                            if(frontParcels.Count>=128){frontageStop="128 sites per stroke";return true;}
+                            var size=StreetSize(id+RoundToInt(s)*71);
+                            float width=end-s<size.x+12?end-s:size.x;
+                            int depth=Min(96,size.y);
+                            // Leave the opposite bank its share of a shallow block.
+                            var mid=run.PointAt(s+width*.5f);
+                            var dir=run.NormalAt(s+width*.5f);
+                            for(int m=12;m<=depth*2+8;m+=2){
+                                var v=mid+dir*m;int u=RoundToInt(v.x/Size),j=RoundToInt(v.z/Size);
+                                if(!Inside(u,j)||!InsideBox(v))break;
+                                if(tiles[Index(u,j)].kind==Kind.Road){depth=Min(depth,m/2);break;}
+                            }
+                            CurveParcel site=null;
+                            string issue="Narrow remainder";
+                            for(float w=width;w>=11&&site==null;w-=4)
+                            for(int d=depth;d>=12;d-=2){
+                                var p=run.Slice(tiles,s,s+w,d*100);
+                                if(p==null){issue="Bend too tight";continue;}
+                                bool fits=true;
+                                for(int i=0;i<p.ring.Length;i++)if(!InsideBox(p.Point(i))){fits=false;break;}
+                                if(!fits){issue="Extend selection";continue;}
+                                issue=AllocateParcel(p,book);if(issue!=null)continue;
+                                if(fillFace!=null&&!fillFace.Allows(p,tiles)){issue="Outside block";continue;}
+                                p.compactDrive=SmallPlots;
+                                var t=p.DistrictModel(tiles,plan);
+                                if(!t.wings.Valid()||new ParkingLot(p.address,t,p.street,p.fit.yaw,p,entranceOnly:true).fromStreet==null){
+                                    issue="No usable entrance";continue;
+                                }
+                                site=p;width=w;break;
+                            }
+                            if(site==null){
+                                float gap=width<12?width:Min(8,end-s);
+                                if(end-s-gap<11)gap=end-s;
+                                var outline=run.Margin(s,Max(1,depth),s+gap);
+                                bendGaps.Add((outline,RoundToInt(gap),gap*depth,issue,run,s));
+                                unusedStreet+=RoundToInt(gap);frontageStop=issue;s+=gap;continue;
+                            }
+                            var model=site.DistrictModel(tiles,plan);
+                            frontParcels.Add(site);brush.Add(site.address);frontArea+=site.fit.area;
+                            CheckPolicy(site,model);
+                            frontBays+=ParkingRows.Count(model.wings.site,site.fit.Width,site.fit.Depth);
+                            price+=Catalog.Price(model);s+=width;
+                        }
+                        s=end;
+                    }
+                }
+            }
+            return started;
+        }
+
+        // Four neighbours keep the two banks of a diagonal separate. Deck
+        // ownership (spanRoot) is independent of the ground-level road.
+        sealed class StreetFace {
+            internal readonly HashSet<int> land=new();
+            internal Vector2Int lo,hi;
+            internal bool Has(Vector2Int p)=>Inside(p.x,p.y)&&land.Contains(Index(p.x,p.y));
+            internal bool Has(Vector3 v)=>Has(new Vector2Int(RoundToInt(v.x/Size),RoundToInt(v.z/Size)));
+            internal bool Allows(CurveParcel p,Tile[] map){
+                if(!Has(p.fit.Center))return false;
+                // IndexCells includes every intersecting tile. Boundary road
+                // cells are checked against the actual curb by the survey.
+                foreach(int id in p.cells)if(!land.Contains(id)&&map[id].kind!=Kind.Road)return false;
+                return true;
+            }
+        }
+        StreetFace fillFace,heldFace;
+        StreetFace TraceFace(int seed,out string issue){
+            issue="Click inside a block";
+            if((uint)seed>=Count||tiles[seed].kind==Kind.Road)return null;
+            var face=new StreetFace{lo=Coord(seed),hi=Coord(seed)};
+            var queue=new Queue<int>();queue.Enqueue(seed);face.land.Add(seed);
+            while(queue.Count>0){
+                int cell=queue.Dequeue();var v=Coord(cell);
+                face.lo=Vector2Int.Min(face.lo,v);face.hi=Vector2Int.Max(face.hi,v);
+                if(v.x==0||v.y==0||v.x==N-1||v.y==N-1||face.land.Count>1024){
+                    issue="Open or large · drag area";return null;
+                }
+                void Visit(int id){
+                    if(tiles[id].kind!=Kind.Road&&face.land.Add(id))queue.Enqueue(id);
+                }
+                Visit(cell+1);Visit(cell-1);Visit(cell+N);Visit(cell-N);
+            }
+            issue=null;return face;
+        }
+
         bool FillStreet(Tile plan){
             int first=anchor>=0?anchor:hover;
             var lo=Vector2Int.Min(Coord(first),Coord(hover));
             var hi=Vector2Int.Max(Coord(first),Coord(hover));
-            bool In(Vector2Int p)=>p.x>=lo.x&&p.x<=hi.x&&p.y>=lo.y&&p.y<=hi.y;
-            bool found=false;
+            fillFace=null;
+            if(anchor>=0&&first==hover){
+                fillFace=TraceFace(first,out var issue);
+                if(fillFace==null){problem=issue;return true;}
+                lo=fillFace.lo;hi=fillFace.hi;
+            }
+            bool In(Vector2Int p)=>fillFace!=null?fillFace.Has(p):p.x>=lo.x&&p.x<=hi.x&&p.y>=lo.y&&p.y<=hi.y;
+            bool found=FillCurbs(plan,lo,hi);
             for(int z=lo.y;z<=hi.y;z++)for(int x=lo.x;x<=hi.x;x++){
                 var cell=new Vector2Int(x,z);
+                if(!In(cell))continue;
                 if(tiles[Index(x,z)].kind!=Kind.Empty&&!tiles[Index(x,z)].parcel.Active)continue;
                 for(int k=0;k<4;k++){
                     var back=k==0?Vector2Int.up:k==1?Vector2Int.down:k==2?Vector2Int.right:Vector2Int.left;
@@ -257,12 +400,20 @@ namespace Haven
                     while(Open(cell+along*span))span++;
                     while(depth<6&&In(cell+back*depth)&&!RoadAt(cell+back*depth))depth++;
                     int cap=depth*Size;
-                    if(depth>1&&RoadAt(cell+back*depth))cap/=2;
-                    Strip(plan,road,along,back,-8,span*Size-8,128,cap);
+                    var opposite=cell+back*depth;
+                    bool meet=fillFace!=null&&depth>1&&RoadAt(opposite);
+                    if(meet){
+                        // Share the actual curb-to-curb clearance, including
+                        // differing street widths and an odd metre at the seam.
+                        int clear=(depth+1)*Size-(tiles[Index(road.x,road.y)].RoadWidth+tiles[Index(opposite.x,opposite.y)].RoadWidth)/2;
+                        cap=(clear+(k%2==0?1:0))/2;
+                    }else if(depth>1&&RoadAt(opposite))cap/=2;
+                    Strip(plan,road,along,back,-8,span*Size-8,128,cap,meet:meet);
                     if(frontParcels.Count>=128){frontageStop="128 sites per stroke";FinishStrip(plan);return true;}
                 }
             }
             if(found)FinishStrip(plan);
+            else if(fillFace!=null){problem="No clear frontage";return true;}
             return found;
         }
     }

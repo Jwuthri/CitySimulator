@@ -6,6 +6,7 @@ using static Haven.Grid;
 namespace Haven {
     [Serializable] public struct BlockBudget {
         public bool known;
+        public SchoolEstimate school;
         public int plannedStarts,supplied,places,upkeep,scenario,quoted,monthly,shared,sharedMonthly,direct;
         public long housing;
         public long HousingNet(CityState city)=>known?city.HousingRevenue-city.HousingSpending-housing:0;
@@ -94,6 +95,24 @@ namespace Haven {
             void LineAt(int line,string label,string value){
                 Txt(R(x,y+76+line*30,230,27),label,14,Pearl);
                 Txt(R(x+218,y+76+line*30,160,27),value,15,Mint,true,2);
+            }
+            if(accountTab==4){
+                var q=b.school;int id=q.site-1;
+                if((uint)id>=Count||tiles[id].kind!=Kind.School){LineAt(0,"School no longer present","");return;}
+                var report=sim.Report(id);
+                LineAt(0,"School estimate · "+q.action,Location(id));
+                LineAt(1,"Staffed seats · plan / now",$"{q.seats} / {tiles[id].jobs*Catalog.PupilsPerTeacher}");
+                LineAt(2,"Payroll · plan / now",Money(q.payroll)+" / "+Money(report.Payroll));
+                LineAt(3,"School attendance today",report.Today.Attendance.ToString());
+                LineAt(4,"Block pupils · day "+f.sampled,$"{f.attending} / {f.children}");
+                LineAt(5,"City net / mo · forecast",Money(q.balance));
+                if(wallet.MonthlyAccounts is {Length:>0}){
+                    var m=wallet.MonthlyAccounts[^1];LineAt(6,"Last month after debt",AnnualMoney(m.paid-m.service));
+                }
+                LineAt(7,"City cash · day of purchase",Money(r.opening));
+                LineAt(8,"City cash · now",Money(wallet.Money));
+                if(Button(R(x,y+385,380,34),"Reconcile city cash"))showCash=true;
+                return;
             }
             if(accountTab==1){
                 if(!b.known){Txt(R(x,y+100,360,28),"No saved row forecast",15,Pearl);return;}

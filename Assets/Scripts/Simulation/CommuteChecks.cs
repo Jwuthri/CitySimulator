@@ -22,6 +22,7 @@ namespace Haven
 
         public static void Run()
         {
+            ParallelService();
             SlowBus();
             Overload();
             Debug.Log("Commute checks passed. Slow bus, overload, recovery, reload and old saves.");
@@ -45,6 +46,33 @@ namespace Haven
             sim.StopOrder[start]=0;sim.StopOrder[end]=1;
             sim.Refresh();
             return sim;
+        }
+
+        static void ParallelService(){
+            int Trial(bool premium){
+                using var sim=Town(0);
+                sim.FundEmployers();
+                int a=Array.FindIndex(sim.Tiles,t=>t.busMask!=0),b=Array.FindLastIndex(sim.Tiles,t=>t.busMask!=0);
+                using var services=new NativeArray<RunInfo>(Passengers.Services,Allocator.TempJob);
+                using var calls=new NativeArray<TimetableEntry>(4,Allocator.TempJob);
+                using var occupied=new NativeArray<ulong>(2048,Allocator.TempJob);
+                using var tickets=new NativeList<Ticket>(1024,Allocator.TempJob);
+                for(int j=0;j<2;j++){
+                    services.AsSpan()[j]=new RunInfo{fleet=1,seats=j==0?0:60,first=2*j,offset=j*1024,stops=2,visits=2,words=1,period=12,interval=12,loop=true};
+                    calls.AsSpan()[2*j]=new TimetableEntry{stop=a,dwell=.5f};
+                    calls.AsSpan()[2*j+1]=new TimetableEntry{stop=b,arrival=6,dwell=.5f};
+                }
+                sim.ReservePassengers(new ReservationJob{services=services,calls=calls,occupied=occupied,tickets=tickets,tariffs=premium?2<<3:0});
+                int rerouted=0;
+                for(int i=0;i<tickets.Length;i+=2){
+                    var t=tickets[i];var r=tickets[i+1];
+                    if(t.network!=1)continue;
+                    Check(t.seat>=0&&r.seat>=0&&r.network==1&&r.id==t.id&&r.back&&!t.back,"incomplete replacement");
+                    rerouted++;
+                }
+                return rerouted;
+            }
+            Check(Trial(false)>30&&Trial(true)==0,"equal-fare parallel service");
         }
 
         static void SlowBus()

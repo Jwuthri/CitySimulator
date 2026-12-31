@@ -322,7 +322,6 @@ namespace Haven
         }
         static float Square(float v)=>v*v;
         public void Dispose(){
-            if(facades)Object.Destroy(facades);
             StopWatching();
             DropCopy();
             foreach(var job in workers)if(job!=null)job.cancelled=true;

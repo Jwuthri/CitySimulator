@@ -39,12 +39,12 @@ namespace Haven
             HomeFronts.Pave(g,t);
             g.yaw=heading;
         }
-        static void DrawSite(Geo g,Tile t,int seed,Tile[] streets){
+        internal static void DrawSite(Geo g,Tile t,int seed,Tile[] streets){
             int yaw=RoundToInt(g.yaw);
             bool sideways=yaw%180!=0;
             float w=(sideways?t.Depth:t.Width)*16,d=(sideways?t.Width:t.Depth)*16;
             // Offices share the existing commercial kit, including its tower variant.
-            if(t.kind==Kind.Offices && !t.parcel.Active && !Catalog.ForSale(t)){
+            if(t.kind==Kind.Offices && !t.parcel.Active && t.build==0 && !Catalog.ForSale(t)){
                 t.kind=Kind.Shops;
                 if(t.design==0)t.design=2;
             }
@@ -56,13 +56,16 @@ namespace Haven
                 CurveParcel parcel=null;
                 if(streets!=null&&ParcelBook.For(streets).sites.TryGetValue(t.parcel.address,out parcel))
                     site.ParcelGround(parcel,t);
-                site.ParcelBuilding(t,t.parcel.Width,t.parcel.Depth,parcel);
+                site.ParcelBuilding(t,t.parcel.Width,t.parcel.Depth,parcel,streets);
                 return;
             }
             if(Catalog.ForSale(t)){site.ForSale(t.kind,w,d);return;}
+            if(t.build>0&&(Grid.Zoned(t.kind)||Civic(t)||Catalog.Response(t.kind))){
+                site.BuildingSite(t,w,d,null,streets);
+                return;
+            }
             if(Catalog.Response(t.kind)){
-                if(Catalog.Stage(t)<3)site.Workyard(t,w,d);
-                else site.Station(t,w,d);
+                site.Station(t,w,d);
                 return;
             }
             if(t.garden>0&&streets!=null&&Gardens.For(streets).Get(t.garden) is GardenPlan park&&(t.build==0||park.traced)){
@@ -306,7 +309,8 @@ namespace Haven
             bool industrial=t.kind==Kind.Industry;
             bool commercial=t.kind==Kind.Shops || Catalog.Mixed(t);
             int storeys=Architecture.Storeys(t);
-            float pitch=industrial?5.2f+Max(0,t.level-1)*.64f:3.22f;
+            var court=new CourtPlan(t,width,depth);
+            float pitch=court.pitch;
             Color32 band=medical?C(0x157f80):school?C(0xb65237):industrial?C(0xd48d48):
                 commercial?CurtainWalls[Pick(565,CurtainWalls.Length)]:income==3?Pine:accent;
             Color32 wall=medical?White:school?C(0xffe5ba):industrial?Steel:commercial?Ivory:plaster;
@@ -320,19 +324,16 @@ namespace Haven
             }
             t.style.Colours(ref wall,ref band);
             B(0,-.24f,0,width-.04f,.55f,depth-.04f,Paving);
-            float span=width-3,run=depth-4,back=depth*.5f-1.45f;
-            float bar=t.layout==0?run*.88f:run*(t.layout==1?.51f:.44f);
-            float front=back-bar,mid=back-bar*.5f;
-            float side=span*(t.layout==1?.38f:.27f);
-            float entry=t.layout==1?side*.5f:0;
-            int wings=t.layout==0?0:t.layout==1?1:2;
+            float span=court.main.width,bar=court.main.height,front=court.main.yMin,mid=court.main.center.y;
+            float side=court.side,entry=t.layout==1?side*.5f:0;
+            int wings=court.wings;
             float opening=span-side*wings;
             // Court and entrance share one axis, including a mirrored,
             // rotated or one-tile-wide plan. Keep every canopy in the site.
             float door=Min(5.7f,Min(span*.32f,opening-.95f));
             for(int i=0;i<wings;i++){
-                float x=(i==0?-1:1)*(span-side)*.5f;
-                Wing(t,x,front-(run-bar)*.5f,side,run-bar,Max(1,storeys-1),pitch,
+                var wing=court.Return(i);
+                Wing(t,wing.center.x,wing.center.y,side,wing.height,Max(1,storeys-1),pitch,
                     wall,band,false,0,side,0);
             }
             Wing(t,0,mid,span,bar,storeys,pitch,wall,band,true,entry,opening,door);

@@ -126,7 +126,9 @@ namespace Haven
                     }
                 }
             }
-            if(!s.Paris){
+            if(s.place.id==12){
+                Tab(0,"Places",0,161);Tab(2,"Flights",167,165);
+            }else if(!s.Paris){
                 Tab(0,"Places",0,63);Tab(4,"Transit",66,67);Tab(6,"Bikes",136,55);
                 if(s.place.id is >=6 and <=9)Tab(1,s.place.id==9?"Counts":s.place.id==7?"Works":"Incidents",194,79);
                 Tab(2,"Flights",276,66);

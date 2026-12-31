@@ -139,11 +139,25 @@ namespace Haven
                        (actor.Position-pose.center).sqrMagnitude<.001f;
             bool end=phase==RidePhase.Alighting;
             Vector3 platform=passengers.Platform(t,end);
+            if(!end&&t.network<Passengers.M&&t.queuePlace%13>0){
+                var coach=passengers.Pose(t,t.aboard);
+                var advance=coach.forward*Mathf.Clamp(Vector3.Dot(coach.door-platform,coach.forward),-.66f,.66f);
+                if(sim.Geometry.Dry(platform+advance)&&sim.Geometry.Check(platform,platform+advance))
+                    platform+=advance*Mathf.SmoothStep(0,1,Mathf.InverseLerp(Mathf.Max(t.queue,t.doors),t.enter,minute));
+            }
             if(phase==RidePhase.Waiting)return (actor.Position-platform).sqrMagnitude<.04f;
             var stopped=passengers.Pose(t,end?t.exit:t.aboard);
-            var exit=t.network<Passengers.M?pose.door-pose.forward*4.49f:pose.door;
+            var exit=t.network<Passengers.M?BusArt.Exit(pose):pose.door;
             var expected=end?Vector3.Lerp(exit,platform,(minute-t.exit)/(t.clear-t.exit)):
                 Vector3.Lerp(platform,pose.door,(minute-t.enter)/(t.aboard-t.enter));
+            if(!end&&t.network<Passengers.M){
+                // A bus rider follows the kerb and then turns through the door.
+                Vector3 turn=platform+stopped.forward*Vector3.Dot(stopped.door-platform,stopped.forward);
+                float along=Vector3.Distance(turn,platform),across=Vector3.Distance(turn,stopped.door);
+                float d=(along+across)*Mathf.InverseLerp(t.enter,t.aboard,minute);
+                expected=d<along?Vector3.Lerp(platform,turn,d/along):
+                    Vector3.Lerp(turn,stopped.door,(d-along)/Mathf.Max(.00001f,across));
+            }
             return (pose.door-stopped.door).sqrMagnitude<.001f&&(actor.Position-expected).sqrMagnitude<.001f;
         }
 

@@ -41,6 +41,11 @@ namespace Haven {
                 if(issue!=null){reason=issue;continue;}
                 var lot=new ParkingLot(id,t,road,yaw,site);
                 if(lot.fromStreet==null||lot.usable<minimum){reason="Keep the entrance and parking";continue;}
+                // A smaller company still needs a viable bid, even if it fits.
+                if(Catalog.ForSale(old)&&tiles[id].kind==old.kind){
+                    var check=sim.Replacement(id,id,old.group,t,out _);
+                    if(!Eligible(check)){reason=Remedy(check,t.kind);continue;}
+                }
                 offer=t;reason=null;return true;
             }
             return false;

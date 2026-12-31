@@ -38,8 +38,15 @@ internal sealed class ResidentRig
             return p.x< Lerp(.009f+p.z,.0f,InverseLerp(.285f,.44f,p.y))?-1:1;
         return p.x < (style==1?.023f:style==2?.018f:0)?-1:1;
     }
+    // Measure in the neutral scan before adding headwear or animating.
+    // Column 63 stores hand XYZ. Its unused alpha stores the face fit.
+    internal readonly Vector4 faceFit;
     public ResidentRig(int index,Vector3[] points,float height,int source){
         scan=source;
+        Vector3 tip=new Vector3(0,0,-1);
+        foreach(var pt in points)
+            if(pt.y>.86f*height&&pt.y<.936f*height&&Abs(pt.x)<.052f&&pt.z>tip.z)tip=pt;
+        faceFit=new Vector4(tip.x,tip.y,tip.z,Clamp(height/1.76f,.88f,1.07f));
         style=index-8;h=height;
         var hip=new Vector3(0,.516f,hipDepth[style]);
         joint[0]=hip; joint[1]=hip+Vector3.up*.095f;
@@ -68,15 +75,13 @@ internal sealed class ResidentRig
         }
         for(int i=0;i<Bones;i++)joint[i]*=h;
         foreach(var p in points){
-            if(p.y>.045f*h)continue;
+            if(p.y>.045f*h || scan==52&&p.x>.137f*h)continue;
             bool left=Side(p/h)<0;
             soles[left?0:1].Add(p-joint[left?11:19]);
         }
     }
     // Two adjacent joints per vertex. Smooth envelopes at cloth seams.
-    int Region(Vector3 p){
-        int side=Side(p);
-        if(style==5 && p.x>.078f && p.y>.255f && p.y<.449f)return 2;
+    float SleeveEdge(Vector3 p){
         float edge=style==4?.135f:style==5?.094f:style==7?.122f:
             style==1?.105f:style==2?.111f:style==3?.108f:.113f;
         // Sleeves turn inwards from the elbows to the shoulders.
@@ -90,8 +95,50 @@ internal sealed class ResidentRig
             float pit=scan switch{39=>.088f,59=>.083f,81=>.103f,58=>.084f,_=>.093f};
             edge=Lerp(wrist,pit,InverseLerp(.525f,scan==81||scan==67?.635f:scan==49?.714f:scan==58?.65f:.666f,p.y));
         }
-        if(p.y>(scan==39?.443f:scan==59||scan==67||scan==51?.362f:scan>=37?.39f:.398f) && p.y<.85f && Abs(p.x)>edge && !Pocket(side))return 2*side;
+        return edge;
+    }
+    int Region(Vector3 p){
+        int side=Side(p);
+        if(scan==52 && p.x>.137f && p.y<.422f)return 2;
+        if(style==5 && p.x>.078f && p.y>.255f && p.y<.449f)return 2;
+        if(p.y>(scan==39?.443f:scan==59||scan==67||scan==51?.362f:scan>=37?.39f:.398f) && p.y<.85f && Abs(p.x)>SleeveEdge(p) && !Pocket(side))return 2*side;
         return side;
+    }
+
+    // Smooth the arm assignment along the surface, not across the air gap
+    // between sleeve and coat. UV islands at the same position share a vote.
+    float[] SleeveField(List<Vector3> points,int[] triangles){
+        var ids=new Dictionary<Vector3,int>();
+        var id=new int[points.Count];
+        var confidence=new float[id.Length];
+        var next=new float[id.Length];
+        var count=new int[id.Length];
+        var pinned=new bool[id.Length];
+        for(int i=0;i<id.Length;i++){
+            var v=points[i];
+            if(!ids.TryGetValue(v,out int a))ids.Add(v,a=i);
+            id[i]=a;
+            if(i!=a)continue;
+            var p=v/h;
+            float offset=Abs(p.x)-SleeveEdge(p);
+            float floor=scan==39?.443f:scan==59||scan==67||scan==51?.362f:.39f;
+            bool fixedPoint=p.y<floor-.012f||p.y>.735f||Pocket(Side(p))||
+                scan==52&&p.y<.495f||scan==74&&p.y<.48f;
+            confidence[i]=fixedPoint?(Abs(Region(p))==2?1:-1):Clamp(Min(offset,p.y-floor+.004f)/.024f,-1,1);
+            pinned[i]=fixedPoint||Abs(confidence[i])>=.995f;
+        }
+        for(int pass=0;pass<6;pass++){
+            System.Array.Clear(next,0,next.Length);
+            for(int j=0;j<triangles.Length;j+=3){
+                int a=id[triangles[j]],b=id[triangles[j+1]],c=id[triangles[j+2]];
+                next[a]+=confidence[b]+confidence[c];next[b]+=confidence[a]+confidence[c];next[c]+=confidence[b]+confidence[a];
+                if(pass==0){count[a]+=2;count[b]+=2;count[c]+=2;}
+            }
+            for(int i=0;i<count.Length;i++)if(count[i]>0&&!pinned[i])
+                confidence[i]=Lerp(confidence[i],next[i]/count[i],.72f);
+        }
+        for(int i=0;i<id.Length;i++)confidence[i]=confidence[id[i]];
+        return confidence;
     }
     Vector4 Weights(Vector3 p,int region){
         p/=h;
@@ -102,8 +149,9 @@ internal sealed class ResidentRig
             if(w==1)return new Vector4(hi,hi,0,0);
             return new Vector4(lo,w==0?lo:hi,w,0);
         }
+        if(scan==52 && region==2 && y<.57f)return Blend(16,15,.53f,.032f);
         if(style==5 && region==2 && y<.45f)return new Vector4(16,16,0,0);
-        if(scan>=37&&y>.58f&&y<.786f&&!Pocket(side)){
+        if(scan>=37&&y>.58f&&y<.84f&&!Pocket(side)){
             // Do not assign the same triangle to the moving elbow and the
             // stationary torso. Rejoin the two shells at the shoulder.
             // Stop the cut where the sleeve and torso become one surface.
@@ -112,7 +160,10 @@ internal sealed class ResidentRig
             float join=scan switch{49=>.685f,58=>.665f,67=>.672f,37=>.675f,_=>.716f};
             float w=SmoothStep(0,1,InverseLerp(.64f,join,y));
             float shoulder=SmoothStep(0,1,InverseLerp(.074f,.121f,x));
-            if(y>=join)return new Vector4(2,b+1,shoulder,0);
+            if(y>=join){
+                float clavicle=SmoothStep(0,1,InverseLerp(.77f,.84f,y));
+                return new Vector4(2,b+1,shoulder*(1-clavicle),0);
+            }
             if(Abs(region)!=2)return new Vector4(2,b+1,shoulder*w,0);
             if(y>.64f)return new Vector4(2,b+1,Lerp(1,shoulder,w),0);
             return Blend(b+2,b+1,.6125f,.0275f);
@@ -164,12 +215,18 @@ internal sealed class ResidentRig
         var tri=mesh.triangles;
         var weights=new List<Vector4>(v.Count);
         var split=new Dictionary<(int,int),int>();
+        var sleeves=scan>=37?SleeveField(v,tri):null;
         foreach(var p in v)weights.Add(Weights(p,Region(p/h)));
         for(int j=0;j<tri.Length;j+=3){
             var center=(v[tri[j]]+v[tri[j+1]]+v[tri[j+2]])/(3*h);
             float seam=scan>=37?.76f:.62f;
             if(center.y>seam || scan<37&&(style==4||style==7))continue;
             int region=Region(center);
+            if(sleeves!=null&&center.y>.347f&&center.y<.736f&&!Pocket(Side(center))&&
+               !(scan==52&&center.y<.495f)&&!(scan==74&&center.y<.48f)){
+                float vote=sleeves[tri[j]]+sleeves[tri[j+1]]+sleeves[tri[j+2]];
+                region=Side(center)*(vote>0?2:1);
+            }
             for(int k=0;k<3;k++){
                 int old=tri[j+k];
                 var p=v[old];
@@ -206,18 +263,37 @@ internal sealed class ResidentRig
                 float Part(float bone)=>bone>=6&&bone<=8||bone>=14&&bone<=16?1:0;
                 return Lerp(Part(w.x),Part(w.y),w.z);
             }
+            // Round the cut before sealing each side. Match duplicate
+            // vertices along the same seam, keeping the forearm independent.
+            var sum=new Vector3[v.Count];var degree=new int[v.Count];
+            for(int pass=0;pass<3;pass++){
+                System.Array.Clear(sum,0,sum.Length);
+                foreach(var (a,b) in open.Values){
+                    sum[vertex[a]]+=v[b];sum[vertex[b]]+=v[a];
+                    if(pass==0){degree[vertex[a]]++;degree[vertex[b]]++;}
+                }
+                for(int k=0;k<v.Count;k++){
+                    int q=vertex[k];
+                    if(degree[q]!=2||Abs(v[k].x)<.058f*h||v[k].y<.402f*h||v[k].y>.714f*h)continue;
+                    if(scan==52&&v[k].y<h*.52f)continue;
+                    v[k]+=Vector3.ClampMagnitude((sum[q]*.5f-v[k])*.54f,.005f);
+                }
+            }
             foreach(var (a,b) in open.Values){
                 var mid=(v[a]+v[b])/(2*h);
                 if(mid.y<.355f||mid.y>.78f||Abs(mid.x)<.056f)continue;
                 float side=Sign(mid.x);
-                bool sleeve=Arm(weights[a])+Arm(weights[b])>1;
-                // Close each side against its own centreline. Follow both
-                // ends of the edge so a flexing wrist cannot stretch to the elbow.
-                float x=sleeve?(scan==39||scan==59?.117f:armWidth[style]):.085f;
+                // Roll the hidden fabric inward. Both triangles meeting at
+                // a corner must use exactly the same pivot and skin weights.
                 int Lining(int i){
                     int idx=v.Count;
-                    v.Add(new Vector3(side*x*h,v[i].y,0));
-                    uv.Add(uv[i]);tan.Add(tan[i]);n.Add(n[i]);weights.Add(weights[i]);
+                    float arm=Arm(weights[i]);
+                    float width=scan==39||scan==59?.117f:scan==52?.16f:armWidth[style];
+                    float x=Lerp(.084f,width,arm);
+                    var interior=new Vector3(side*x*h,v[i].y,0);
+                    v.Add(interior);
+                    var inward=Vector3.right*(side*(1-2*arm));
+                    uv.Add(uv[i]);tan.Add(tan[i]);n.Add((n[i]*.27f+inward).normalized);weights.Add(weights[i]);
                     return idx;
                 }
                 int innerA=Lining(a),innerB=Lining(b);
@@ -294,6 +370,19 @@ internal sealed class ResidentRig
             Rotate(b+1,b,Quaternion.Euler(19*drive*swing,0,side*2*swing));
             Rotate(b+2,b+1,Quaternion.Euler((-10+6*drive)*swing,0,0));
             Rotate(b+3,b+2,Quaternion.Euler(-3*drive*swing,0,0));
+            if(scan==52 && side>0){
+                // Plant the stick with the opposite foot, then recover it.
+                // Use a rigid transform about its tip and solve the arm
+                // backwards from the resulting wrist position.
+                float time=Repeat(phase+.5f,1),sweep=Clamp01((time-.48f)/.52f);
+                float travel=(.24f-time+SmoothStep(0,1,sweep))*1.25f*pace;
+                Vector3 tip=h*new Vector3(.16f,0,.042f);
+                Vector3 target=tip+new Vector3(.006f*s,.005f+.043f*Sin(PI*sweep),travel);
+                var rock=Quaternion.AngleAxis(Atan2(-travel*.69f,h*.47f)*Rad2Deg,Vector3.right);
+                skin[16]=Matrix4x4.TRS(target-rock*tip,rock,Vector3.one);
+                Bend(14,skin[13].MultiplyPoint3x4(joint[14]),skin[16].MultiplyPoint3x4(joint[16]),
+                     new Vector3(.26f,0,-1));
+            }
             float t=Repeat(phase+(side<0?.5f:0),1);
             float u=Clamp01((t-.54f)/.46f);
             // Stance travels backwards at precisely the route speed. On
@@ -377,7 +466,7 @@ internal sealed class ResidentRig
             var hand=grips[style]*h;
             var weights=Weights(hand,Region(hand/h));
             var grip=Vector3.Lerp(skin[(int)weights.x].MultiplyPoint3x4(hand),skin[(int)weights.y].MultiplyPoint3x4(hand),weights.z);
-            pixels[f*64+63]=new Color(grip.x,grip.y,grip.z,1);
+            pixels[f*64+63]=new Color(grip.x,grip.y,grip.z,f<4?faceFit[f]:1);
         }
         tex.SetPixels(pixels);tex.Apply(false,false);return tex;
     }

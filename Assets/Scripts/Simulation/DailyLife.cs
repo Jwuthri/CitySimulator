@@ -16,7 +16,9 @@ namespace Haven
         // Elapsed minutes of one trip. Residents and the zone travel times
         // share these. Regional means a mapped city, where a block is shorter
         // on foot. Walk counts the blocks to the first stop and from the last.
-        internal static int OnFoot(int blocks,bool regional)=>regional?(blocks+3)/4:blocks*3;
+        // A mapped lot spans 16 m. Allow about 48 m/min on foot plus
+        // one minute for building approaches and crossing waits.
+        internal static int OnFoot(int blocks,bool regional)=>regional?(blocks==0?0:1+(blocks+2)/3):blocks*3;
         internal static int Ride(int blocks)=>2+(blocks*4+4)/5;
         internal static int Drive(int blocks,int traffic)=>4+blocks*(45+traffic)/100;
         internal static int Bus(int walk,int blocks,int wait,bool regional)=>
@@ -564,6 +566,7 @@ namespace Haven
     [BurstCompile(CompileSynchronously = true)]
     internal struct RoutineJob : IJobChunk
     {
+        public CareOrder CarePlan;
         public ComponentTypeHandle<Resident> Residents;
         [ReadOnly] public NativeArray<Citizen> Plans;
         [ReadOnly] public NativeArray<Site> Sites;
@@ -705,7 +708,16 @@ namespace Haven
                     int waiting=ClinicQueue[c.ClinicLot];
                     bool ward=priority==Acuity.Critical||priority==Acuity.Urgent&&((draw>>25)%3)==0;
                     int threshold=ward?1:math.max(2,Map[c.ClinicLot].jobs);
-                    if(waiting>=threshold){
+                    // Route only new calls, never a booked patient or an ambulance in flight.
+                    int dest=CarePlan.destination-1;
+                    if(CarePlan.Active(Day)&&CarePlan.source==c.ClinicAddress&&(uint)dest<Map.Length&&
+                        Map[dest].kind==Kind.Clinic&&Map[dest].build==0&&Map[dest].power&&Map[dest].water&&
+                        Map[dest].jobs>0&&Map[dest].group==home.group&&ClinicQueue[dest]==0&&
+                        Journey.Blocks(c.Home,dest,Size)<=2*Catalog.Reach(Map[dest],Outreach)&&
+                        Journey.VehicleGroup(site.Front,Sites,Map)!=0&&
+                        Journey.VehicleGroup(site.Front,Sites,Map)==Journey.VehicleGroup(Sites[dest].Front,Sites,Map)){
+                        c.ClinicAddress=dest+1;
+                    }else if(waiting>=threshold){
                         int district=Journey.VehicleGroup(site.Front,Sites,Map);
                         if(district!=0){
                             int alternate=ReachableClinic(c.Home,district,waiting,ward);
@@ -886,8 +898,9 @@ namespace Haven
                 Minutes=onFoot,Cost=30*blocks+Taste(taste,0)/2});
             int drive=0;
             if(blocks>4){
-                bool overnight=c.Employer==Kind.Clinic && (c.StartMinute==0 || c.EndMinute==1440);
-                if(!overnight)OfferTransit(ref trips,c,destination,seed,blocks,regional,taste,ref transfer);
+                // ReservationJob uses the same civil-day boundaries as walking
+                // and driving for the recurring midnight clinic handover.
+                OfferTransit(ref trips,c,destination,seed,blocks,regional,taste,ref transfer);
                 drive=OfferStreet(ref trips,c,destination,seed,blocks,traffic,taste);
             }
             // Nothing else reaches this address.

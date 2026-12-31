@@ -6,7 +6,7 @@ namespace Haven
     public sealed partial class Mayor
     {
         int charterPage,assetPage;
-        static readonly string[] CharterTabs={"Campaign","Resident letters","Family assets"};
+        static readonly string[] CharterTabs={"Campaign","Resident letters","Family assets","Care goal"};
         static readonly string[] ChapterActions={"Plan a block","Visit construction","Read the letter","Open the ballot","Renew a building","Open metro","Review budget"};
         void OpenCharter(int page=0){
             if(panel!=Panel.Goals)Open(Panel.Goals);
@@ -24,8 +24,11 @@ namespace Haven
         }
 
         void CharterSheet(float x,float y){
-            for(int j=0;j<3;j++)
-                if(LotTab(R(x+j*224,y,218,34),CharterTabs[j],charterPage==j)){charterPage=j;assetPage=0;}
+            for(int j=0;j<CharterTabs.Length;j++)
+                if(LotTab(R(x+j*168,y,163,34),CharterTabs[j],charterPage==j)){
+                    if(j==3){Neighbourhood(-1,1);return;}
+                    charterPage=j;assetPage=0;
+                }
             y+=47;
             if(charterPage==1){LetterSheet(x,y);return;}
             if(charterPage==2){FamilyBalances(x,y);return;}

@@ -45,7 +45,23 @@ namespace Haven
             return alerts[index%alerts.Count];
         }
         internal Junction Alert(int tile)=>history.TryGetValue(tile,out var j)&&j.issue!=Issue.None?j:null;
-        internal int Cost(int tile)=>Max(forecast[tile],live[tile]);
+        // Changes to the set of restricted streets invalidate motor routes,
+        // without flushing walking, cycling or railway paths.
+        readonly HashSet<int> incidents=new(),works=new(),nextWorks=new(),nextIncidents=new();
+        internal int Restrictions{get;private set;}
+        internal bool Restricted=>works.Count+incidents.Count>0;
+        internal bool Avoid(int tile)=>works.Contains(tile)||incidents.Contains(tile);
+        internal void Works(Dictionary<int,float> windows,Tile[] map,float now){
+            if(windows.Count==0&&works.Count==0)return;
+            nextWorks.Clear();
+            foreach(var pair in windows){
+                int id=pair.Key;
+                if(now>=pair.Value-.75f&&now<pair.Value&&map[id].kind==Kind.Road&&map[id].age<=1)nextWorks.Add(id);
+            }
+            if(works.SetEquals(nextWorks))return;
+            works.Clear();works.UnionWith(nextWorks);Restrictions++;
+        }
+        internal int Cost(int tile)=>Restricted&&Avoid(tile)?1200:Max(forecast[tile],live[tile]);
         internal bool Busy(int tile)=>Cost(tile)>=12;
         Junction Get(int tile){
             if(!history.TryGetValue(tile,out var j))history[tile]=j=new Junction{id=tile};
@@ -53,6 +69,7 @@ namespace Haven
         }
         internal void Forecast(int tile,int pressure,bool crash,bool bothPeaks){
             // Route search units are tenths of a normal city tile.
+            if(crash)nextIncidents.Add(tile);
             forecast[tile]=(byte)(crash?70:Clamp((pressure-45)/2,0,26));
             if(bothPeaks)Get(tile).recurring=true;
         }
@@ -70,7 +87,11 @@ namespace Haven
             if(lastForecast!=second/60){
                 lastForecast=second/60;
                 foreach(var j in history.Values)j.recurring=false;
+                nextIncidents.Clear();
                 sim.ReadTraffic(this,second/60f);
+                if(!incidents.SetEquals(nextIncidents)){
+                    incidents.Clear();incidents.UnionWith(nextIncidents);Restrictions++;
+                }
             }
             return true;
         }

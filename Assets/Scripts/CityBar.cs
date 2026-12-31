@@ -335,8 +335,10 @@ namespace Haven
                     menuBegan=Time.unscaledTime;
                 }
             }
+            var cityMenu=MetricKey(1);
+            cityMenu.xMax=HistoryKey.xMin;
             void Metric(int i,string main,string sub,Color ink){
-                var r=MetricKey(i);
+                var r=i==1?cityMenu:MetricKey(i);
                 Fill(R(r.x-1,y+10,1,36),Line);
                 Highlight(r,false);
                 Txt(R(r.x,i==0?y+10:y+5,r.width,25),main,main.Length>12?14:17,White,true,1);
@@ -351,7 +353,7 @@ namespace Haven
             if(Action(MetricKey(0),"City scores   [C]     ·     Star goals   [G]"))Open(Panel.Census);
             Icon(70,HistoryKey.center.x,HistoryKey.center.y,16,HistoryKey.Contains(mouseUI)?Mint:Pearl);
             if(Action(HistoryKey,"City history   ·   Rewind the map")){OpenHistory();return;}
-            if(Action(MetricKey(1),MetricKey(1).Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
+            if(Action(cityMenu,cityMenu.Contains(mouseUI)?$"{2026+wallet.Day/360}   ·   Day length and city menu   [Esc]":null))Open(Panel.City);
             if(Action(MetricKey(2),"Treasury, taxes and loans   [T]"))Open(Panel.Budget);
             if(!midnightPending){IndexProjects();UpdateBulletin();}
             if(dockMenu<0&&!demandPinned&&!InteriorBar)Bulletin();

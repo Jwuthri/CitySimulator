@@ -171,9 +171,9 @@ namespace Haven
                     bool car=model<8;
                     if(car&&nearest>211*211)continue;
                     int first=model*2+(nearest>(car?51*51:95*95)?1:0);
-                    draw.material=view.streetLibrary[model].material;
                     draw.worldBounds=bounds[model];
                     for(int slot=first;slot<model*2+2;slot++){
+                        draw.material=view.streetLibrary[model].ForDetail((slot&1)==0);
                         draw.matProps=props[slot];
                         Graphics.RenderMeshIndirect(draw,meshes[slot],args,1,slot);
                     }

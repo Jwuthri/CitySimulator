@@ -87,6 +87,10 @@ namespace Haven
     {
         NativeList<Commission> commissions;
         internal NativeArray<Commission> Commissions=>commissions.IsCreated?commissions.AsArray():default;
+        internal bool RecentFailure(int id,out Operations past)=>reports.TryGetValue(id,out past)&&past.Failed(State.Day);
+        internal void RestoreFailure(Operations past){
+            if(Tiles[past.Lot].kind==past.Kind&&past.Failed(State.Day))reports[past.Lot]=past;
+        }
         internal void Commissioned()=>commissions.Clear();
 
         Builders Trade=>new Builders{Rate=State.HousingRate>0?State.HousingRate:Loan.Legacy,
@@ -95,6 +99,27 @@ namespace Haven
             reports.TryGetValue(lot,out var past);
             int zone=ZoneNear(lot,group);
             return Trade.Ask(plan,demand,zone<0||zone>=economies.Length?default:economies[zone],net,past,out _);
+        }
+        // Keep the same integer rounding as the allocator, including the demand ceiling.
+        internal (string line,string hint,string inputs) BidDetails(int id,Tile t,int group,int demand){
+            var b=Trade;var n=networks[group];
+            reports.TryGetValue(id,out var past);
+            int z=ZoneNear(id,group);
+            var market=z<0||z>=economies.Length?default:economies[z];
+            var state=b.Ask(t,demand,market,n,past,out int coverage);
+            if(state!=Permit.Costs&&state!=Permit.Credit&&state!=Permit.Ready)
+                return ("Cost not assessed",state.ToString(),"");
+            string line=$"{coverage}% of cost · "+(state==Permit.Credit?"needs credit":$"{demand}% demand");
+            string rate=$"{b.Rate/100f:0.##}% rate";
+            if(t.kind!=Kind.Homes){
+                bool outside=n.Outside(t.kind)&&!(past.Kind==t.kind&&past.Failed(b.Day));
+                return (line,state==Permit.Credit?"Wait for bank funds":outside?"Outside orders":t.kind==Kind.Shops?"Local staff and shoppers":"Local workforce",rate);
+            }
+            int minimum=0;
+            while(minimum<=50&&b.Ask(t,minimum,market,n,past,out _)==Permit.Costs)minimum++;
+            return (line,minimum>50?"Demand alone cannot cover costs":
+                state==Permit.Credit?"Costs covered · wait for bank funds":$"Break-even at {minimum}% demand",
+                $"{b.Social}% affordable · {b.Aid}% aid · {rate}");
         }
         Permit OfferFor(int lot,Tile plan,int group,in Network net)=>
             plan.build>0?Permit.Ready:Offer(lot,plan,group,net,net.DemandFor(plan,ShareAt(lot,group)));

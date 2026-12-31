@@ -75,6 +75,19 @@ namespace Haven
             if(hi.x-lo.x>14400||hi.y-lo.y>14400)return "Keep the site within 144 m on each axis";
             if(!Triangulate())return "Move a corner away from the adjacent edge";
 
+            if(sideGarden){
+                if(streetLot||painted||ring.Length!=6)return "Invalid garden";
+                var frontSpan=ring[1]-ring[0];var gardenDepth=ring[5]-ring[0];
+                var strip=ring[3]-ring[2];
+                if(frontSpan.x*frontSpan.y!=0||gardenDepth.x*gardenDepth.y!=0||Vector2.Dot(frontSpan,gardenDepth)!=0||
+                   Vector2.Dot(strip,frontSpan)<=0||Vector2.Dot(strip,gardenDepth)!=0||strip.magnitude>3200||
+                   ring[4]!=ring[1]+gardenDepth+strip||ring[2]!=ring[1]+Vector2Int.RoundToInt(((Vector2)gardenDepth).normalized*100)||
+                   frontSpan.magnitude<800||gardenDepth.magnitude<1200||frontSpan.magnitude>9600||gardenDepth.magnitude>9600)return "Invalid garden boundary";
+                frame=(Point(1)+Point(5))*.5f;
+                fit=new ParcelFit{street=street,span=(ushort)(RoundToInt(frontSpan.magnitude)-200),run=(ushort)(RoundToInt(gardenDepth.magnitude)-200),
+                    yaw=(short)RoundToInt(Atan2(gardenDepth.x,gardenDepth.y)*Rad2Deg),area=(ushort)RoundToInt((float)survey.Area())};
+                return IndexCells((lo.x+800)/1600,(hi.x+800)/1600,(lo.y+800)/1600,(hi.y+800)/1600)?null:"No usable ground";
+            }
             if(streetLot){
                 if(!RectangleShape||FrontMetres<8||RearMetres<12||FrontMetres>96||RearMetres>96||
                     System.Array.Exists(ring,v=>v.x%100!=0||v.y%100!=0))return "Invalid street parcel";
@@ -155,13 +168,13 @@ namespace Haven
             return best<float.MaxValue;
         }
 
-        static CurveParcel RestoreShape(CurveParcel saved,Tile[] map){
+        static CurveParcel RestoreShape(CurveParcel saved,Tile[] map,WingPlan? draft){
             if((uint)saved.street>=Count||(uint)saved.address>=Count||
                saved.frontageWidth!=0&&saved.frontageWidth!=6&&saved.frontageWidth!=12&&saved.frontageWidth!=20||
                saved.from!=0||saved.to!=0||saved.side!=0||saved.depth!=0||
                (saved.a==saved.b ? saved.a!=0||saved.c!=0 : saved.b==saved.c)||
                (uint)saved.a>=Count||(uint)saved.b>=Count||(uint)saved.c>=Count)return null;
-            var p=new CurveParcel{free=true,frontageWidth=saved.frontageWidth,painted=saved.painted,streetLot=saved.streetLot,compactDrive=saved.compactDrive,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
+            var p=new CurveParcel{free=true,frontageWidth=saved.frontageWidth,painted=saved.painted,streetLot=saved.streetLot,compactDrive=saved.compactDrive,sideGarden=saved.sideGarden,ring=saved.ring,street=saved.street,a=saved.a,b=saved.b,c=saved.c};
             if(p.SurveyShape()!=null||!p.cells.Contains(saved.address)||
                (p.Portal-GridPoint(p.street)).sqrMagnitude>42*42)return null;
             var road=map[p.street];
@@ -172,7 +185,7 @@ namespace Haven
             }
             if(p.painted&&(p.streetLot||!p.PrepareBrush()))return null;
             p.Assign(saved.address);
-            if(!p.FitsPlan(map[saved.address].wings))return null;
+            if(!p.FitsPlan(draft??map[saved.address].wings))return null;
             return p;
         }
     }
@@ -209,6 +222,9 @@ namespace Haven
             snapName=null;
             if(corners.Count>0&&Vector3.Distance(p,Position(corners[0]))<=Clamp(distance*.023f,2,6))return corners[0];
             if(Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt))return Cm(p);
+            if(ZoneCompact&&snappedNode.HasValue&&snappedNode.Value.point==p){
+                snapName=snappedNode.Value.curb?"Curb":"Dot";return Cm(p);
+            }
             if(SnapBoundary(p,out var target))return target;
             float Snap(float x){
                 float edge=Zoned((Kind)tool)?Round(x/ZoneStep)*ZoneStep:Round((x+8)/16)*16-8;

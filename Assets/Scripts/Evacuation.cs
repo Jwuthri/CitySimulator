@@ -6,7 +6,7 @@ namespace Haven
 {
     [Serializable] public struct Evacuation
     {
-        public int home,household,host,lead,members,day,minute,beds,slot;
+        public int home,household,host,lead,members,day,minute,beds,slot,until;
         public bool shelter;
     }
     public sealed partial class CityState
@@ -31,6 +31,8 @@ namespace Haven
                 LodgingAvailable(lot,1,out int beds);
                 // A release can make an earlier address eligible again.
                 if(beds>freeBeds[lot]&&hostOrigin>=0)Array.Clear(firstDistance,0,firstDistance.Length);
+                vacancyBands[Min(vacancyBands.Length-1,freeBeds[lot])]--;
+                vacancyBands[Min(vacancyBands.Length-1,beds)]++;
                 freeBeds[lot]=beds;
             }
         }
@@ -88,11 +90,12 @@ namespace Haven
         bool lodgingPrepared;
         int[] freeBeds,firstHost,nextHost;
         int hostOrigin;
-        readonly int[] firstDistance=new int[16];
+        readonly int[] firstDistance=new int[16],vacancyBands=new int[16];
         readonly List<int> hosts=new(),refuges=new();
         void PrepareLodging(){
             freeBeds??=new int[Tiles.Length];
             hosts.Clear();refuges.Clear();
+            Array.Clear(vacancyBands,0,vacancyBands.Length);
             hostOrigin=-1;
             firstHost??=new int[4*size];
             for(int j=0;j<BuildingCount;j++){
@@ -104,6 +107,7 @@ namespace Haven
                     LodgingAvailable(id,1,out int beds);
                     if(beds==0&&t.condition.guestBeds==0)continue;
                     hosts.Add(id);freeBeds[id]=beds;
+                    vacancyBands[Min(vacancyBands.Length-1,beds)]++;
                 }
             }
             if(nextHost==null||nextHost.Length<hosts.Count)nextHost=new int[hosts.Count];
@@ -123,6 +127,11 @@ namespace Haven
         }
 
         int NearestHost(int home,int members){
+            // In an older city there may be many addresses with guests,
+            // but none can fit another whole family. Skip ranking them.
+            int band=Min(vacancyBands.Length-1,members);
+            while(band<vacancyBands.Length&&vacancyBands[band]==0)band++;
+            if(band==vacancyBands.Length)return -1;
             if(hostOrigin!=home){
                 // Distances are integers below 4 * map width. Build one
                 // chain per distance in reverse to keep building-order ties.
@@ -153,6 +162,8 @@ namespace Haven
             var q=Property(home);
             if(q.Households==0)return;
             var list=new List<Evacuation>(State.evacuees??Array.Empty<Evacuation>());
+            // A fire supersedes a precautionary shelter order at this address.
+            list.RemoveAll(s=>s.home==home&&s.until>0);
             int people=0,refuge=FindLodging(home);
             for(int k=0;k<q.Households;k++){
                 var h=households[q.Start+k];
@@ -168,36 +179,92 @@ namespace Haven
                 $"{people} residents   ·   {q.Households} households need temporary housing",home);
         }
 
+        // Evacuate whole households without terminating a lease or using
+        // a private bed already reserved for a fire victim.
+        void OpenClimateShelters(){
+            ref var p=ref State.compact;
+            int target=p.displaced;
+            p.displaced=0;
+            if(target==0||BuildingCount==0)return;
+            var stays=new List<Evacuation>(State.evacuees??Array.Empty<Evacuation>());
+            int start=(int)(State.Day*7919L%BuildingCount);
+            for(int j=0;j<BuildingCount&&p.displaced<target;j++){
+                int home=BuildingId((start+j)%BuildingCount);
+                ref var t=ref Tiles[home];
+                if(t.kind!=Kind.Homes||t.people==0||t.condition.damage>0||t.condition.guestBeds>0)continue;
+                var q=Property(home);
+                for(int k=0;k<q.Households&&p.displaced<target;k++){
+                    var h=households[q.Start+k];
+                    stays.Add(new Evacuation{day=State.Day,until=p.recovery,home=home,host=-1,shelter=true,
+                        household=h.Id,slot=h.FirstSlot,members=h.Members});
+                    p.displaced+=h.Members;
+                }
+            }
+            State.evacuees=stays.ToArray();
+            CivicLife.Add(ref State.civic.paper,State.Day,"Emergency shelter register",
+                $"{p.displaced:N0} residents assigned to temporary shelters through day {p.recovery}.");
+        }
+
         // Recheck the current roster after repairs, moves, edits and reloads.
         // Assign whole households, never duplicate residents or transfer deeds.
         void CheckLodging(bool morning,bool reference=false){
+            if(State.evacuees==null||State.evacuees.Length==0)return;
+            using var pass=LodgingPass(morning,reference);
+            while(pass.MoveNext()){}
+        }
+
+        // Preserve reservation order across frames. A batch boundary is
+        // always between households, never between releasing and booking beds.
+        IEnumerator<int> LodgingPass(bool morning,bool reference=false){
             var prior=State.evacuees;
-            if(prior==null||prior.Length==0)return;
             var next=new List<Evacuation>(prior.Length);
+            int checkedHomes=0;
+            long budget=System.Diagnostics.Stopwatch.Frequency/333;
+            long deadline=System.Diagnostics.Stopwatch.GetTimestamp()+budget;
             int people=0,sheltered=0,back=0,address=-1;
             int rankedHome=-1,refuge=-1;
             foreach(var previous in prior){
+                if((++checkedHomes&63)==0&&System.Diagnostics.Stopwatch.GetTimestamp()>=deadline){
+                    yield return checkedHomes-1;
+                    deadline=System.Diagnostics.Stopwatch.GetTimestamp()+budget;
+                }
                 var s=previous;
                 var q=Property(s.home);
                 Household h=default;bool found=false;
-                for(int j=0;j<q.Households;j++){
+                // Verify the previous household slot before scanning a block.
+                if(!reference&&s.slot>=0&&s.slot<Tiles[s.home].people){
+                    int lo=q.Start,hi=lo+q.Households;
+                    while(lo<hi){
+                        int mid=(lo+hi)/2;
+                        h=households[mid];
+                        if(h.FirstSlot<s.slot)lo=mid+1;
+                        else if(h.FirstSlot>s.slot)hi=mid;
+                        else{found=h.Id==s.household;break;}
+                    }
+                }
+                for(int j=0;!found&&j<q.Households;j++){
                     h=households[q.Start+j];
                     if(h.Id==s.household){found=true;break;}
                 }
-                bool unsafeHome=found&&Tiles[s.home].condition.damage>0;
+                bool climate=s.until>0&&State.Day<=s.until;
+                bool unsafeHome=found&&(climate||Tiles[s.home].condition.damage>0);
                 if(!s.shelter)ReserveBeds(s.host,-s.beds);
                 if(!unsafeHome){
                     if(found){
                         back+=h.Members;address=s.home;
                         for(int k=0;k<h.Members;k++)
                             if(State.civic.tracked==residents[sites[s.home].Start+h.FirstSlot+k].Id)
-                                CivicLife.Add(ref State.civic.album,State.Day,State.civic.name+" returned home","Fire repairs completed",s.home);
+                                CivicLife.Add(ref State.civic.album,State.Day,State.civic.name+" returned home",s.until>0?"Shelter order lifted":"Fire repairs completed",s.home);
                     }
                     continue;
                 }
                 s.slot=h.FirstSlot;s.members=h.Members;
                 s.lead=residents[sites[s.home].Start+s.slot].Id;
-                if(!s.shelter&&LodgingAvailable(s.host,s.members,out int beds)){
+                if(climate){
+                    if(!lodgingPrepared)PrepareLodging();
+                    if(rankedHome!=s.home){refuge=NearestRefuge(s.home);rankedHome=s.home;}
+                    s.host=refuge>=0?refuge:Frontage(s.home);
+                }else if(!s.shelter&&LodgingAvailable(s.host,s.members,out int beds)){
                     s.beds=beds;ReserveBeds(s.host,beds);
                 }else if(!s.shelter||morning||s.host<0||Tiles[s.host].kind==Kind.Empty||
                     Tiles[s.host].kind!=Kind.Road&&(!Tiles[s.host].power||!Tiles[s.host].water)){
@@ -249,7 +316,9 @@ namespace Haven
         // shift or on the road go straight to their placement when free.
         void DrawEvacuations(UnityEngine.Vector3 target){
             var stays=sim.State.evacuees;
-            if(stays==null||sim.State.civic.fireDay!=sim.State.Day)return;
+            var compact=sim.State.compact;
+            if(stays==null||sim.State.civic.fireDay!=sim.State.Day&&
+                (!compact.Active||compact.eventDay-compact.term!=sim.State.Day||hour>=.27f))return;
             float now=hour*60;
             foreach(var s in stays){
                 float elapsed=now-s.minute;

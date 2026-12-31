@@ -195,6 +195,31 @@ namespace Haven
 
         internal static void ParkSeat(Geo g,Vector3 p,Vector3 along,Vector3 back){
             float yaw=Atan2(-along.z,along.x)*Rad2Deg;
+            if(!g.low){
+                var world=g.WorldPoint(p);
+                uint key=Hash((uint)(RoundToInt(world.x*9)*173+RoundToInt(world.z*9)*317));
+                if(key%7<2){
+                    // A canvas tote at the foot of the bench. Keep both
+                    // the seat and the through path clear of the handles.
+                    var u=along*((key&8)==0?1:-1);
+                    var up=Vector3.up;
+                    var bag=p+u*.523f-back*.208f;
+                    var canvas=C((key&4)==0?0xc9ab78:0x6c7666);
+                    g.Box(bag+up*.149f,new Vector3(.332f,.297f,.153f),canvas,yaw);
+                    g.Box(bag+up*.301f,new Vector3(.302f,.012f,.126f),C(0x403933),yaw);
+                    g.Box(bag+up*.061f,new Vector3(.338f,.094f,.162f),C(0x57402e),yaw);
+                    for(int s=-1;s<=1;s+=2){
+                        var pin=bag+back*(s*.074f);
+                        var loop=pin+up*.415f;
+                        g.Beam(pin-u*.103f+up*.24f,loop-u*.05f,.021f,canvas);
+                        g.Beam(loop-u*.05f,loop+u*.05f,.021f,canvas);
+                        g.Beam(loop+u*.05f,pin+u*.103f+up*.24f,.021f,canvas);
+                    }
+                    var cup=bag-u*.293f;
+                    g.Cylinder(cup,.046f,.147f,C(0xede3cd),7,.061f);
+                    g.Cylinder(cup+up*.147f,.066f,.018f,Iron,7);
+                }
+            }
             if(g.Prop("prop/Bench",p,yaw+90,.59f,.96f,1.92f))return;
             var seat=p+Vector3.up*.49f;
             for(int i=-1;i<=1;i++){

@@ -7,7 +7,7 @@ surfaces behind the stone and glazing assemblies.
 import math
 
 
-def build(g):
+def build(g, fronts=()):
     cuts = []
     stone = 0xc4b299
     pale = 0xd8c7aa
@@ -46,6 +46,8 @@ def build(g):
             cuts.append((plane-3.65, plane+.70, lo, hi, -1.7, top+.18))
         else:
             cuts.append((lo, hi, plane-3.65, plane+.70, -1.7, top+.18))
+        if ('powell' if side=='W' else 'geary') in fronts:
+            return p,box,face,text
         # Closed backing joins both jambs and the original building mass.
         box((lo+hi)/2, (top-1.8)/2, -2.10, hi-lo, top+1.8, 3.10, stone)
         return p, box, face, text
@@ -166,6 +168,7 @@ def build(g):
 
     def hotel(lo, hi, plane, top, entrance=False, recessed=False):
         p, box, face, text = facade('W',plane,lo,hi,top)
+        if 'powell' in fronts:return
         length=hi-lo
         base=6.2
         # Rusticated base with a deep glazed arcade.
@@ -256,6 +259,7 @@ def build(g):
         x0,x1=-99.35,-83.25
         a,b=sorted((y-sign*1.55,y+sign*.65))
         cuts.append((x0,x1,a,b,-1.7,53.15))
+        if 'powell' in fronts:return
         def p(x,z,d): return (x,y+sign*d,z)
         def box(x,z,d,w,h,depth,col):
             g.box(x,y+sign*d,z,w,depth,h,col)
@@ -298,7 +302,7 @@ def build(g):
             g.quad((ca[0],ca[1],ca[2]+.08),(da[0],da[1],da[2]+.08),
                    (db[0],db[1],db[2]+.08),(cb[0],cb[1],cb[2]+.08),0xcac0ae)
             g.quad(da,db,(db[0],db[1],db[2]+.08),(da[0],da[1],da[2]+.08),0x918a7c)
-        if court:
+        if court and "powell" not in fronts:
             # Unbranded recessed service/shop entrance in the light court.
             u=(lo+hi)/2
             g.box(plane+.12,u,2.70,.35,2.55,4.75,0x655a48)
@@ -349,6 +353,7 @@ def build(g):
 
     def macys_stone(lo, hi, plane, top):
         p, box, face, text=facade('S',plane,lo,hi,top)
+        if 'geary' in fronts:return
         # This wing is a pale, regular masonry grid with deeply set sash.
         box((lo+hi)/2,(top-1.8)/2,-2.1,hi-lo,top+1.8,3.1,0xb7b5ad)
         shop_base(p,box,face,text,lo,hi,modern=True)
@@ -391,6 +396,7 @@ def build(g):
 
     def macys_glass(lo,hi,plane,top,sign=False):
         p,box,face,text=facade('S',plane,lo,hi,top)
+        if 'geary' in fronts:return
         box((lo+hi)/2,(top-1.8)/2,-2.1,hi-lo,top+1.8,3.1,0x666c70)
         shop_base(p,box,face,text,lo,hi,modern=True)
         # Curtain wall with metal spandrels and a fine grid of glazing bars.
@@ -421,6 +427,7 @@ def build(g):
 
     def historic_shop(lo,hi,plane,top):
         p,box,face,text=facade('S',plane,lo,hi,top)
+        if 'geary' in fronts:return
         shop_base(p,box,face,text,lo,hi)
         rows=max(2,round((top-8.1)/3.9))
         pitch=(top-8.1)/rows
@@ -496,5 +503,5 @@ def build(g):
         g.box(x,-64.35,17.35,.24,3.2,34.7,0x65727a)
         for floor in range(7):
             g.box(x,-64.27,6.47+floor*4.14,.31,3.25,.18,0x8a9290)
-    portal('S',-65.55,-7.5,9.1,"MACY'S")
+    if 'geary' not in fronts:portal('S',-65.55,-7.5,9.1,"MACY'S")
     return cuts

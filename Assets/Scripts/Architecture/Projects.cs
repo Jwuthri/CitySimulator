@@ -10,76 +10,13 @@ namespace Haven
         {
             int p=Catalog.Progress(t);
             var ochre=C(0xc59156); var ground=C(0xb98451);var hazard=C(0xffba37);
-            bool tall=Catalog.Mixed(t)||level>2||t.kind==Kind.Power||t.kind==Kind.Water||t.kind==Kind.Clinic||t.kind==Kind.School;
-            float deck=tall?11:8.7f;
-            int stories=Catalog.Mixed(t)?ApartmentFloors+1:!tall?1:t.kind==Kind.Shops&&level==4?7:level==4?5:3;
-            if(t.rules.Planned)stories=t.wings.Tallest;
-            bool outdoor=t.kind==Kind.Park||t.kind==Kind.Power||t.kind==Kind.Water;
-            if(outdoor&&p>=20) OutdoorSite(t);
-            else if(Catalog.Stage(t)==3)
-            {
-                t.build=0;
-                // Show the commissioned shell under the scaffold during inspection.
-                if(Architecture.CanFinish(t))Architecture.Draw(g,t,seed);
-                else Architecture.DrawModel(g,t,seed);
-                // A scaffold faces the street until the inspection is finished.
-                for(int j=0;j<=stories;j++){
-                    float y=.5f+j*2.8f;
-                    B(0,y,-6.01f,12.6f,.16f,.87f,ochre);
-                    B(0,y+.88f,-6.45f,12.6f,.07f,.095f,hazard);
-                }
-                for(int j=-3;j<=3;j++)B(2.04f*j,1.42f*stories+.79f,-6.49f,.12f,2.8f*stories+1.6f,.12f,Steel);
-            }else{
+            // Grid parks and utilities use their own equipment and foundations.
+            if(p>=20)OutdoorSite(t);
+            else{
                 Yard(C(0xc69c6b));
-                Top(0,.06f,.84f,deck+1,10.8f,ground);
-                if(Fine&&p<20){
-                    // Stepped cut with shoring and spoil around the bucket.
-                    for(int i=0;i<4;i++){
-                        Top(2.7f,.08f+.014f*i,1.18f,4.4f-i*.5f,6.4f-i*.68f,
-                            i==0?C(0xa47d53):i==1?C(0x8b613e):i==2?C(0x694932):C(0x4a392e));
-                    }
-                    for(int j=-2;j<=2;j++)B(4.91f,.39f,1.18f+j*1.4f,.18f,.71f,.19f,Steel);
-                    B(4.91f,.53f,1.18f,.12f,.21f,6.1f,ochre);
-                }
-                if(p>=20){
-                    B(0,.21f,.84f,deck,.37f,9.65f,Concrete);
-                    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
-                        B(i*(deck*.5f-.3f),.62f,.84f+j*4.45f,.65f,.63f,.65f,Stone);
-                }else{
-                    for(int j=0;j<4;j++)g.Blob(V(-4.65f,0,j*2.24f-2.61f),V(1.7f,1.17f,1.42f),ochre,(uint)(seed+j));
-                    B(.54f,.56f,-.42f,2.4f,.95f,3.3f,hazard);
-                    B(.52f,1.37f,-1.16f,1.92f,1.31f,1.56f,Ink);
-                    B(.52f,2.04f,-1.16f,1.97f,.2f,1.61f,hazard);
-                    for(int j=-1;j<=1;j+=2)B(.54f+j*1.27f,.46f,-.42f,.48f,.84f,3.3f,Lead);
-                    g.Beam(V(.82f,1,.84f),V(.8f,3.54f,2.4f),.42f,hazard);
-                    g.Beam(V(.8f,3.54f,2.4f),V(.9f,1.11f,4.22f),.31f,hazard);
-                    B(.9f,.78f,4.22f,1.84f,.91f,1.04f,Steel);
-                }
-                if(p>=40){
-                    int staged=Clamp(1+(p-40)*stories/34,1,stories);
-                    for(int j=0;j<staged;j++){
-                        float y=.38f+j*2.91f;
-                        for(int m=-1;m<=1;m++)for(int n=-1;n<=1;n++)
-                            B(m*(deck*.5f-.3f),y+1.46f,.84f+n*4.45f,.29f,2.92f,.29f,Steel);
-                        B(0,y+2.9f,.84f,deck,.26f,9.74f,Stone);
-                        if(j<staged-1||p>65)B(0,y+1.4f,4.63f,deck-.8f,2.63f,1.68f,plaster);
-                        if(j<staged-1)B(0,y+1.45f,-3.49f,deck-.52f,2.64f,.17f,Glass);
-                        for(int m=-1;m<=1;m+=2)g.Beam(V(m*(deck*.5f-.3f),y,-3.61f),V(m*(deck*.5f-.3f),y+2.89f,.84f),.14f,Red);
-                    }
-                }
-                if(tall&&p>=20){
-                    float top=stories*3+5.85f;
-                    B(-6.61f,top*.5f,2,1,top,1,hazard);
-                    for(int i=1;i<top-1;i+=2){
-                        B(-6.6f,i,2,1.05f,.36f,1.05f,Ink);
-                        if(Fine)g.Beam(V(-7.18f,i,1.43f),V(-6.09f,i+2,1.43f),.12f,White);
-                    }
-                    B(-2.29f,top-2.8f,2,11.1f,.57f,.86f,hazard);
-                    B(-6.61f,top-3.48f,2,1.63f,1.26f,1.57f,Steel);
-                    g.Beam(V(-6.6f,top,2),V(2.9f,top-2.48f,2),.09f,Lead);
-                    B(2.8f,top-4.6f,2,.089f,3.43f,.089f,Lead);
-                    B(2.8f,top-6.14f,2,.38f,.61f,.52f,Red);
-                }
+                Top(0,.06f,.84f,12,10.8f,ground);
+                for(int j=0;j<4;j++)g.Blob(V(-4.65f,0,j*2.24f-2.61f),V(1.7f,1.17f,1.42f),ochre,(uint)(seed+j));
+                g.PlaceMachine(new SiteMachine(g,V(0,.07f,-1),0,0,seed));
             }
             for(int i=-1;i<=1;i+=2){
                 B(5.02f*i,.74f,-7.73f,5.66f,1.44f,.12f,Teal);

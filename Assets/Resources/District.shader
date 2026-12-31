@@ -1,5 +1,7 @@
 Shader "Haven/District" {
 Properties {
+    [HideInInspector] _TerrainRelief ("Terrain", Float)=0
+    _Facades ("Studio photos", 2DArray)=""{}
     _LawnMap ("Lawn", 2D)="white"{}
     _Asphalt ("Weathered asphalt", 2D)="white"{}
     _Aggregate ("Asphalt grain", 2D)="white"{}
@@ -22,6 +24,7 @@ SubShader {
         #include "AutoLight.cginc"
         #include "Harbor.cginc"
         #include "Ground.cginc"
+        UNITY_DECLARE_TEX2DARRAY(_Facades);
         #include "StreetReflection.cginc"
         #pragma multi_compile_local_fragment __ GARDEN_TURF
         #pragma multi_compile_local __ URBAN_SURFACES
@@ -35,6 +38,7 @@ SubShader {
         UNITY_DECLARE_TEX2DARRAY_NOSAMPLER(_KitDetails);
         half _HasKitDetails;
         sampler2D _LawnMap;
+        half _TerrainRelief;
         sampler2D _StreetLight;
         half4 _WindowUse, _CivicUse;
         // The fourth value is the displayed hour, synchronized with the city
@@ -150,12 +154,19 @@ SubShader {
             if(i.surface.z==0 && n.y>.97 && i.wp.y<.15 && i.kit.z<.5 &&
                i.tint.g>i.tint.r+.045 && i.tint.r>i.tint.b+.06 && i.tint.g>.45)
                 i.tint.rgb=meadow(_LawnMap,i.wp,i.tint.rgb);
-            if(i.surface.z>=11)builtFinish(i.tint.rgb,n,i.wp,i.surface.z);
+            if(i.surface.z>=11){
+                // Use the geometric normal for runoff. Mortar bevels would
+                // otherwise shift the projected texture between courses.
+                if(i.surface.z!=14)i.tint.rgb=facadePatina(i.tint.rgb,i.wp,n,i.owner);
+                builtFinish(i.tint.rgb,n,i.wp,i.surface.z);
+            }
             else if(i.surface.z==10)i.tint.rgb=membraneRoof(i.tint.rgb,i.wp.xz);
             else if(i.surface.z>=-1)i.tint.rgb=urbanFinish(i.tint.rgb,i.wp,n,i.surface.z);
             if(i.surface.z>=4.5 && i.surface.z<6.5)i.tint.rgb=facadePatina(i.tint.rgb,i.wp,n,i.owner);
             if(i.surface.z>=4.5 && i.surface.z<6.5)
                 mineralWall(i.tint.rgb,n,i.wp,i.surface.z<5.5?1:0,1);
+            if(i.surface.z==10||i.surface.z==14||i.surface.z==-1)
+                i.tint.rgb=roofWeather(i.tint.rgb,i.wp,n,i.owner);
             n=pavementNormal(i.wp,n,i.surface.z);
             UNITY_BRANCH if(i.surface.z<1.5h && i.surface.y>0 && _DataLayer<.5 && _TransitPlan<.5)
                 i.tint.rgb=laneWear(i.tint.rgb,i.wp,i.surface.xy);
@@ -164,7 +175,9 @@ SubShader {
             n=grassNormal(i.wp,n);
             #endif
             half polish=0,kitMetal=0;
-            UNITY_BRANCH if(i.kit.z>.5){
+            UNITY_BRANCH if(i.kit.z<-.5){
+                i.tint.rgb*=UNITY_SAMPLE_TEX2DARRAY(_Facades,float3(i.kit.xy,-i.kit.z-1)).rgb;
+            }else if(i.kit.z>.5){
                 half4 tex=UNITY_SAMPLE_TEX2DARRAY(_CityKits,float3(i.kit.xy,i.kit.z-1));
                 // White means original art. Preserve polished glass and the
                 // texture's light and dark details when repainting masonry.
@@ -200,13 +213,42 @@ SubShader {
             half3 lit=indirect * lerp(1,half3(.81,.67,.72),_Dusk) + direct;
             #ifdef GARDEN_TURF
             half grass=saturate((i.tint.g-i.tint.r)*12);
-            i.tint.rgb=lerp(i.tint.rgb,meadow(_LawnMap,i.wp,i.tint.rgb),grass);
+            half3 sward=meadow(_LawnMap,i.wp,i.tint.rgb);
+            if(_TerrainRelief>.5){
+                // Rotate and stagger the existing scan at landscape scale.
+                // Slope exposes sediment, while low wet hollows stay green.
+                float2 q=float2(.84*i.wp.x-.54*i.wp.z,.54*i.wp.x+.84*i.wp.z);
+                half2 grain=tex2D(_LawnMap,q*.0113).rg;
+                half2 detail=tex2D(_LawnMap,q*.134+float2(.72,.17)).rg;
+                half patch=clamp((grain.g-.372)*3.5,-.5,.5);
+                half bank=saturate((i.tint.r-i.tint.g)*14)*(1-smoothstep(.08,1.,i.wp.y));
+                half cliff=smoothstep(.13,.37,1-n.y+.13*patch);
+                half exposed=max(bank,cliff);
+                half3 blades=sward*(half3(.887,.976,1.075)+patch*half3(.35,.24,.09));
+                half3 stone=i.tint.rgb*(.78+detail.g*.42+patch*.29);
+                stone*=1-.18*_CityWeather.z;
+                blades*=1-.095*_CityWeather.z;
+                i.tint.rgb=lerp(blades,stone,exposed);
+            }else i.tint.rgb=lerp(i.tint.rgb,sward,grass);
             #endif
-            half3 bounce=lerp(half3(.335,.294,.263),half3(.506,.603,.727),sky);
-            half contact=lerp(.64h,1,saturate(i.wp.y*.345h+max(0,n.y)*.67h));
+            // Warm reflected ground light, cool open sky. A sheltered
+            // elevation receives less sky than the top of the same wall.
+            half shelter=1-smoothstep(.15,7.2,i.wp.y);
+            half vertical=1-saturate(abs(n.y));
+            half overcast=saturate(_CityWeather.y);
+            half3 bounce=lerp(half3(.318,.271,.231),half3(.472,.575,.737),sky);
+            bounce=lerp(bounce,half3(.537,.588,.642),overcast*.48);
+            bounce+=half3(.078,.039,.012)*vertical*shelter;
+            half contact=1-.37*shelter*vertical-.19*saturate(-n.y);
+            contact*=1-.055*shelter*max(0,n.y);
             half3 key=_Daylight;
             lit=lerp(lit,bounce*contact*lerp(half3(1,1,1),half3(.81,.67,.72),_Dusk)+sun*key,_CoastalLight);
-            half3 color=i.tint.rgb*lerp(lit,indirect*half3(.21,.33,.54)+sun*half3(.13,.14,.19),_Night);
+            half twilight=_Dusk*_Night;
+            half3 moon=indirect*half3(.415,.515,.679)+sun*half3(.103,.12,.167);
+            // A low horizon keeps a cool diffuse fill after direct sunlight
+            // leaves the walls. The shaded face retains its warm ground bounce.
+            moon+=twilight*half3(.203,.125,.079)*(.65+.35*n.y);
+            half3 color=i.tint.rgb*lerp(lit,moon,_Night);
             #ifdef URBAN_SURFACES
             half id=i.surface.z;
             half roughness=id==10?.62h:(id==-1 || (id>=1 && id<=6))?surfaceRoughness(id,i.tint.rgb):0;
@@ -373,26 +415,43 @@ SubShader {
                     light.b=0;
                 }
                 float2 pole=light.rg-.5;
-                float r=min(length(q-pole),length(q+pole)+1-light.a);
-                float pavement=light.b*saturate(1-i.wp.y*.18)*(.075+.88*(1-smoothstep(.03,.41,r)));
-                color+=pavement*half3(.64,.36,.105)*(_Night+.24*_Dusk);
+                // A downward cone, measured in metres from the lamp head.
+                // Keep the reflected pool inside the sampled road tile.
+                float2 offset=light.a>.99 && dot(q,pole)<0?q+pole:q-pole;
+                float3 toLamp=float3(-offset.x*16,5.1-i.wp.y,-offset.y*16);
+                float d2=dot(toLamp,toLamp);
+                half cosine=saturate(dot(n,toLamp)*rsqrt(max(.05,d2)));
+                half down=saturate(toLamp.y*.24);
+                half fade=1-smoothstep(.397,.502,max(abs(q.x),abs(q.y)));
+                half spread=1-smoothstep(.045,.57,length(offset));
+                half pavement=light.b*fade*down*spread*(.18+.82*cosine)*min(1.,30./max(1.,d2));
+                half tone=frac(dot(floor(source/5.),float2(.137,.871)));
+                half3 lampTint=lerp(half3(.718,.421,.17),half3(.594,.551,.43),smoothstep(.35,.78,tone));
+                // A pool of light must retain pavement texture. Dark asphalt
+                // scatters less light than concrete or stone.
+                half3 albedo=lerp(.164h,i.tint.rgb,.67h);
+                color+=pavement*lampTint*albedo*(_Night+.31*_Dusk);
                 // Stretch each real lamp toward the eye on rain-soaked pavement.
                 UNITY_BRANCH if(_CityWeather.z>.05 && light.b>0 && i.wp.y<.35 && n.y>.7 && _DataLayer<.5){
                     float2 eyeDelta=_WorldSpaceCameraPos.xz-i.wp.xz;
                     float2 heading=eyeDelta*rsqrt(max(.01,dot(eyeDelta,eyeDelta)));
-                    float2 rel=q-pole;
+                    float2 rel=offset;
                     float along=dot(rel,heading);
                     float across=abs(dot(rel,float2(-heading.y,heading.x))+.037*n.x);
                     half streak=(1-smoothstep(.007,.085,across))*(1-smoothstep(.02,.53,abs(along-.16)));
-                    color+=half3(.64,.325,.095)*streak*light.b*_CityWeather.z*(_Night+.44*_Dusk);
+                    color+=lampTint*streak*light.b*_CityWeather.z*(_Night+.44*_Dusk);
                 }
             }
             #ifdef URBAN_SURFACES
             if(i.surface.z>=7 && i.surface.z<8.5){roomUV=i.surface.xy;roomMask=1;}
+            if(pane>.1 && roomMask<.03 && interiorOwner(i.owner)){
+                roomUV=frac(float2(dot(i.wp.xz,float2(-n.z,n.x))/2.55,i.wp.y/3.15));
+                roomMask=pane;
+            }
             UNITY_BRANCH if(roomMask>.03 && i.owner>.5)
                 {half4 activity=roomLife(color,glow,i.wp,n,i.owner,roomUV,roomMask);color=activity.rgb;glow=activity.a;}
             #endif
-            color+=glow*i.radiance*(_Night+_Dusk*.19)*roomLamp*1.02;
+            color+=glow*i.radiance*(_Night+_Dusk*.19)*roomLamp*1.38;
             if(_Floodlight>0){
                 float strength=saturate(.63+.31*n.y+.12*n.x);
                 half3 gold=half3(1,.52,.107)*strength;
@@ -407,6 +466,7 @@ SubShader {
                 color=lerp(color,frost,snowCover*.78);
             }
             color=planningLot(coastalGrade(color),i.wp,i.owner);
+            if(_TrafficLightCount>0)color+=headlampSpill(i.wp,n)*(.12+min(color,.46));
             if(i.wp.y<5.7 && _ShopCount>0)
                 color+=shopBounce(i.wp,n)*(.16+min(color,.48))*(1+.48*_CityWeather.z);
             return half4(haze(color,i.wp),1);

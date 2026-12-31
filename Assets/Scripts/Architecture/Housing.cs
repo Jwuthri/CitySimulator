@@ -145,6 +145,7 @@ namespace Haven
             float inset=Mathf.Min(.48f,Mathf.Min(hw,hd)/(2*Mathf.Max(hw,hd)));
             var r=Vector3.Lerp((a+b)*.5f,(c+e)*.5f,inset)+Vector3.up*rise;
             var s=Vector3.Lerp((c+e)*.5f,(a+b)*.5f,inset)+Vector3.up*rise;
+            if(g.assemblingFacade)g.RecordRoof(a,b,c,e,r,s);
             var surface=tile;
             if(g.urbanSurfaces&&surface.a!=23)surface.a=12;
             var shade=Shade(surface,.76f);

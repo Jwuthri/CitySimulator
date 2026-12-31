@@ -19,7 +19,7 @@ namespace Haven
         readonly List<SearchHit> placeResults=new();
         CityQuery indexedQuery;
         bool waitingForPlaces;
-        readonly List<int> candidates=new List<int>();
+        readonly List<int> residentCandidates=new List<int>();
         readonly HashSet<int> marked=new HashSet<int>();
         CityQuery query;
         CitySim searchedCity;
@@ -49,7 +49,7 @@ namespace Haven
             ClosePhotoKey();
             CloseAssistant();
             typing=focusSearch=waitingForPlaces=false;searchText="";query=indexedQuery=null;
-            results.Clear();lotResults.Clear();placeResults.Clear();candidates.Clear();highlight=0;
+            results.Clear();lotResults.Clear();placeResults.Clear();residentCandidates.Clear();highlight=0;
         }
 
         Vector3 SearchPosition(int lot)=>Footprint.At(lot,tiles[lot]).Center+Vector3.up*(view.heights[lot]+1);
@@ -79,12 +79,12 @@ namespace Haven
             nextSearch=Time.unscaledTime+.35f;
             searchMinute=minute;searchRevision=sim.Revision;
             if(rebuild){
-                candidates.Clear();
+                residentCandidates.Clear();
                 if(query.SearchPeople){
                     for(int i=0;sim.TryScheduled(i,out var c,out _);i++){
                         if(!query.Person(c))continue;
-                        if(query.ExactName(c))candidates.Insert(0,i);
-                        else candidates.Add(i);
+                        if(query.ExactName(c))residentCandidates.Insert(0,i);
+                        else residentCandidates.Add(i);
                     }
                 }
                 lotResults.Clear();
@@ -99,14 +99,14 @@ namespace Haven
             }
             results.Clear();
             results.AddRange(placeResults);
-            foreach(int i in candidates){
+            foreach(int i in residentCandidates){
                 if(!sim.TryScheduled(i,out var c,out int slot))continue;
                 bool traveling=c.OutingTrip(localTime,out int from,out int to,out float progress)||
                     c.Trip(localTime,out from,out to,out progress);
                 int lot=c.Destination(localTime);
                 if(!query.Present(c,localTime,tiles,lot,traveling))continue;
                 var position=traveling?Vector3.Lerp(SearchPosition(from),SearchPosition(to),progress):SearchPosition(lot);
-                if(traveling&&candidates.Count<=8&&traffic.AtTime(c,localTime,FastRouteRevision,out var actor))
+                if(traveling&&residentCandidates.Count<=8&&traffic.AtTime(c,localTime,FastRouteRevision,out var actor))
                     position=actor.Position;
                 results.Add(new SearchHit{id=c.Id,slot=slot,lot=lot,position=position});
             }
@@ -136,6 +136,10 @@ namespace Haven
 
         bool SearchKeys(){
             if(!SearchAvailable){if(typing||query!=null)ResetSearch();return false;}
+            if(writingBrief){
+                if(Input.GetKeyDown(KeyCode.Escape))EndBrief();
+                return true;
+            }
             if(typing&&RealRegion.Active)LoadPlaceIndex();
             if(photoKeyDraft!=null){
                 if(Input.GetKeyDown(KeyCode.Escape))ClosePhotoKey();
@@ -153,6 +157,7 @@ namespace Haven
         }
 
         void DrawSearch(){
+            if(writingBrief)return;
             if(photoKeyDraft!=null){DrawPhotoKey();return;}
             var e=Event.current;
             if(!showSearch&&!SearchExpanded)return;

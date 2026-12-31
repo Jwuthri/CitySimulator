@@ -22,6 +22,7 @@ namespace Haven
 
         void NextStroke(){
             if(!reviewingRow||!CanExtend)return;
+            ClearParcelTool();
             addingLots=true;reviewingRow=false;anchor=hover=-1;
             frontCursor=frontPress=null;frontParcels.Clear();Preview();
         }
@@ -33,7 +34,10 @@ namespace Haven
                 foreach(var site in frontParcels){
                     batchSites.Add(site);batchModels.Add(site.DistrictModel(tiles,plan));
                 }
-            }else if(FreeLot&&corners.Count>0||studyingFront)return;
+            }else if(FreeLot&&corners.Count>0){
+                view.ShowPlan(default,reviewTiles[0],pinInk,parcels:batchSites,models:batchModels,study:outline);
+                return;
+            }else if(studyingFront)return;
             else if(brush.Count>0)problem="Choose a street edge";
             view.ShowPlan(default,reviewTiles[0],pinInk,parcels:batchSites,models:batchModels,buildings:streetStudy);
         }
@@ -71,7 +75,7 @@ namespace Haven
         }
         void ZoneMode(int mode){
             if(reviewingRow&&!CanExtend)return;
-            corners.Clear();anchor=hover=-1;frontCursor=frontPress=null;brushNext=false;
+            corners.Clear();anchor=hover=-1;frontCursor=frontPress=null;snappedNode=null;dotPress=brushNext=false;
             if(!lotSettings[tool].Planned)lotSettings[tool]=LotRules.Preset(1);
             rowLots=followRoad=mode==0;paintLots=mode==2;freeShape=mode==3;
             if(reviewingRow)NextStroke();else Preview();
@@ -95,6 +99,7 @@ namespace Haven
         void BatchMap(){
             var e=Event.current;
             badgePoints.Clear();
+            if(ParcelToolbar())return;
             if(zoneSlider==0)ParcelPointer(W);
             if(parcelDrag!=null&&e.type==EventType.Used)batchAll=false;
             if(e.type==EventType.MouseDown&&e.button==0&&GripArea(W,mouseUI)&&!OverHud(Input.mousePosition)){
@@ -106,13 +111,30 @@ namespace Haven
                     rowIndex=i;batchAll=false;ReviewQuote();e.Use();return;
                 }
                 if(CanExtend&&id>=0){
+                    var start=SurveyPointer(mouseUI,point,true);
                     NextStroke();
                     anchor=hover=id;clickPosition=mouse;dragged=false;lastHover=-2;
-                    frontPress=frontCursor=new Vector3(Round(point.x),0,Round(point.z));Preview();
+                    frontPress=frontCursor=start;Preview();
                     e.Use();return;
                 }
             }
             if(e.type!=EventType.Repaint)return;
+            if(reviewingRow&&!streetStudy){
+                var p=reviewSites[rowIndex];var t=reviewTiles[rowIndex];t.level=1;
+                int id=RowId(rowIndex),road=p?.street??sim.SiteFront(Footprint.At(id,t));
+                if(road>=0){
+                    var lot=SurveyAccessForRow(id,t,road,p?.fit.yaw??view.LotFacing(id,t),p);
+                    var path=lot.fromStreet?.points;
+                    if(path!=null)for(int i=1;i<path.Count;i++)if(GripArea(W,Project(path[i])))DesignLine(Project(path[i-1]),Project(path[i]),3,Mint);
+                    var door=Project(lot.entrance);
+                    if(GripArea(W,door))Fill(R(door.x-5,door.y-5,10,10),path==null?Rose:Gold,5);
+                    var q=Quaternion.Euler(0,lot.yaw,0);
+                    foreach(var bay in lot.bays){
+                        var b=Project(lot.center+q*new Vector3(bay.local.x,.2f,bay.local.y));
+                        if(GripArea(W,b))Fill(R(b.x-2,b.y-2,4,4),bay.Accessible?Mint:Rose,2);
+                    }
+                }
+            }
             ParcelGrips(W);
         }
 
