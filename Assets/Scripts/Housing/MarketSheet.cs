@@ -576,21 +576,21 @@ namespace Haven
             for(int k=0;k<HousingBook.DeveloperCount;k++){
                 int id=HousingBook.Developers-k,sites=0;
                 foreach(var p in book.projects)if(p.developer==id&&!p.finished)sites++;
-                var r=R(x,y,306,37);ListRow(r);
+                var r=R(x,y,306,35);ListRow(r);
                 var plan=HousingBook.StrategyOf(id);var past=book.RecordOf(id);
                 Txt(R(x+6,y+1,176,19),HousingBook.Name(id),13,White,true);
                 Txt(R(x+170,y+1,130,19),$"{sites} {(sites==1?"site":"sites")}  ·  {Millions(book.Org(id).cash)}",12,book.Org(id).cash<0?Rose:Muted,false,2);
                 Txt(R(x+6,y+18,170,17),plan.Builds,11,Muted);
                 Txt(R(x+160,y+18,140,17),$"{past.finished:N0} done, {past.late:N0} late, {past.failed:N0} failed",11,past.failed>0?Rose:Muted,false,2);
                 if(Action(r,"Prefers "+plan.Seeks+$". Bought {past.bought:N0} sites, outbid {past.outbid:N0} times")){OpenOwner(id);return;}
-                y+=38;
+                y+=36;
             }
             Txt(R(x,y+6,306,22),$"{wallet.HousingRenovated:N0} renovated  ·  {wallet.HousingPresold:N0} sold off plan  ·  {wallet.HousingBankruptcies:N0} failed",13,Mint);
             y+=32;
             var works=book.projects.FindAll(p=>!p.addition);
             if(works.Count==0){Txt(R(x,y,306,24),"No building sites.",13,Muted);return;}
             const int rows=4;
-            Pager(x,y+152,works.Count,rows);
+            Pager(x,y+150,works.Count,rows);
             for(int i=0;i<rows&&marketRow*rows+i<works.Count;i++){
                 var p=works[marketRow*rows+i];
                 var r=R(x,y+i*37,306,35);ListRow(r);
@@ -718,8 +718,9 @@ namespace Haven
             MarketPair(x,y,p.units>0?"New homes":"New jobs",p.units>0?"Price of each":"Size",p.units>0?p.units.ToString("N0"):jobs.ToString("N0"),
                 p.units>0?Money(p.price):(jobs*UpgradeCase.PostArea).ToString("N0")+" m²",Gold);y+=67;
             void Row(string label,string value,Color? c=null){MarketStat(x,y,label,value,c);y+=21;}
-            Row("Replaces",p.was==Kind.Empty?"Open land":ParisShort(Catalog.Choice(p.was,tiles[(int)(-1-p.address)].design),22));
-            int staff=Catalog.Business(p.was)?tiles[(int)(-1-p.address)].people:0;
+            var old=tiles[(int)(-1-p.address)];
+            Row("Replaces",p.was==Kind.Empty?"Open land":ParisShort(old.design>0?Catalog.Choice(old.kind,old.design):RealRegion.Title(null,old),22));
+            int staff=Catalog.Business(p.was)?old.people:0;
             Row(staff>0?"Workers who lose jobs":"Households that move",staff+p.families==0?"None":(staff+p.families).ToString("N0"),staff+p.families>0?Rose:White);
             Row("Height",Storeys(p)+" floors"+(p.units>0&&jobs>0?$", {jobs:N0} jobs":""));
             Row("Building cost",Millions(p.cost));

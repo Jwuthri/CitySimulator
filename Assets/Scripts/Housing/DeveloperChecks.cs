@@ -31,7 +31,7 @@ namespace Haven
                 using var buses=new BusNetwork(city,null,false,lines);
                 using var metro=new MetroNetwork(city,null,true);
                 city.Refresh();
-                Check(Grow("a dense city",city,200,5,false)>0,"No tenants moved out for a new building"); // Its bus lines live outside the save.
+                if(Grow("a dense city",city,200,5,false)==0)Check(false,"No tenants moved out for a new building. "+Sites(city)); // Its bus lines live outside the save.
             }finally{HousingBook.Proof=false;Bay.World=world;Bay.Delta=delta;}
             Debug.Log("Developer checks passed. Companies buy sites and propose different buildings in different places. Ignored and refused proposals change nothing, "+
                 "approved ones move the tenants first, fewer floors are built as agreed, greedy terms end the project, the books balance, and a reload lives the same days.");
@@ -71,6 +71,21 @@ namespace Haven
             }
             Check(waiting<=HousingBook.MostProposals,waiting+" proposals wait at once");
         }
+        // What stands between the companies and the homes that people live in.
+        static string Sites(CitySim sim){
+            int homes=0,old=0,sold=0,pay=0;
+            for(int n=0;n<sim.BuildingCount;n++){
+                int lot=sim.BuildingId(n);var t=sim.Tiles[lot];
+                if(t.kind!=Kind.Homes||t.people==0)continue;
+                homes++;
+                if(!sim.Replaceable(lot)||t.age<90)continue;
+                old++;
+                if(!sim.Book.Ask(lot,out long price,out int families,out int flats,out long moving))continue;
+                sold++;
+                if(Enumerable.Range(0,HousingBook.DeveloperCount).Any(k=>sim.Book.Bid(HousingBook.Developers-k,lot,price,false,new HousingProject{families=families,flats=flats,moving=(int)moving},out _,out _)))pay++;
+            }
+            return $"Of {homes} buildings with tenants {old} are old enough, {sold} are for sale and {pay} pay. {sim.Market.Units} homes, {sim.Market.Households} households";
+        }
         // Lives a while, answers most proposals and reloads on the way.
         static int Grow(string name,CitySim sim,int days,int kinds,bool reload){
             var seen=new Dictionary<int,HousingProject>();var filed=new HashSet<(long,int)>();
@@ -79,7 +94,7 @@ namespace Haven
             try{
                 for(int d=0;d<days;d++){
                     if(reload&&twin==null&&reloads<1&&sim.Book.projects.Exists(p=>p.stage is SiteStage.Proposed or SiteStage.Clearing)&&sim.State.Day%5==0){twin=Load(sim);reloads++;}
-                    sim.Step();Rules(sim);if(sim.Size==Grid.N&&d%25==5)Debug.Log("DEV "+sim.Book.Survey()); // TEMP
+                    sim.Step();Rules(sim);
                     if(twin!=null){
                         twin.Step();followed++;
                         Same(sim,twin,name);

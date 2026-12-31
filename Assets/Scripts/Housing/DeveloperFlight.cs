@@ -39,7 +39,8 @@ namespace Haven
             yield return Look(first.address,150);
             OpenPlan(first.address);yield return photo("DeveloperProposal");
             // One floor less, then approve with the real buttons.
-            const float terms=174-4+24+23+67+21*5+5+22;
+            // The page starts with the address, 30 points high.
+            const float terms=174+30-4+24+23+67+21*5+5+22;
             if(first.top>1){
                 yield return Press(W-351+164,terms+14);
                 Check(planLevel==first.top-1,"fewer floors");

@@ -147,7 +147,7 @@ namespace Haven
         // ---- Offers for land ---------------------------------------------
         // The best plan a company has for a site, and what it would pay. The price
         // is for the site, or for each cell of open land.
-        bool Bid(int id,int lot,long ask,bool cells,in HousingProject held,out HousingProject best,out long gain){
+        internal bool Bid(int id,int lot,long ask,bool cells,in HousingProject held,out HousingProject best,out long gain){
             var s=StrategyOf(id);
             var t=sim.Tiles[lot];
             best=default;gain=-1;
@@ -261,19 +261,6 @@ namespace Haven
         // Tenants of a full city have nowhere to go, so no company tries.
         bool CanMove(int families)=>families==0||sim.Market.Units-sim.Market.Households-closedFlats.Count>=families*4;
 
-        internal string Survey(){ // TEMP
-            int homes=0,can=0,old=0,ask=0,pay=0,low=0;long best=0,open=0;
-            for(int n=0;n<sim.BuildingCount;n++){
-                int lot=sim.BuildingId(n);ref var t=ref sim.Tiles[lot];
-                if(t.kind!=Kind.Homes||t.people==0)continue;
-                homes++;if(t.level==1)low++;if(!sim.Replaceable(lot))continue;can++;if(t.age<90)continue;old++;
-                if(!Ask(lot,out long price,out int families,out int flats,out long moving))continue;ask++;
-                bool any=false;
-                for(int k=0;k<DeveloperCount;k++)if(Bid(Developers-k,lot,price,false,new HousingProject{families=families,flats=flats,moving=(int)moving},out _,out long gain)){any=true;best=Max(best,gain);}
-                if(any)pay++;
-            }
-            return $"day {State.Day}: {homes} occupied homes, {low} at level 1, {can} replaceable, {old} old, {ask} for sale, {pay} pay, best {best:N0}. Homes {sim.Market.Units}, households {sim.Market.Households}, closed {closedFlats.Count}";
-        }
         // ---- The weekly search -------------------------------------------
         // ponytail: a few hundred lots a week, drawn by the date. Look at them all
         // if companies ever run out of sites.
