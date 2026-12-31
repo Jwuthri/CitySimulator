@@ -397,7 +397,7 @@ namespace Haven
             int families=0;
             for(int i=0;i<Market.Households;i++){
                 long address=Market.AddressOf(i);
-                if(Market.MarketZone(address)!=zone)continue;
+                if(Market.MarketZone(address)!=zone||Kept(address))continue;
                 var h=Market.At(i);families++;
                 if(h.Owner||h.Homeless||h.Unit==0||h.ExtraUnits>0||h.Burden<=25&&h.Arrears==0)continue;
                 long flat=Flat.Key(address,h.Unit-1);

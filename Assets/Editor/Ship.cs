@@ -26,6 +26,7 @@ public static class Ship
         NeighborhoodChecks.Run();
         FirmChecks.Run();
         GentrificationChecks.Run();
+        DeveloperChecks.Run();
         HistoryChecks.Run();
         TalkChecks.Run();
         CitySim.CheckHousingBook();

@@ -117,7 +117,7 @@ namespace Haven
             ("Market","Average prices, rents and hardship"),("Homes","Search every home for sale or rent"),
             ("Sales","Live bids and completed sales"),("Trends","Prices, supply, credit and districts"),
             ("Banks","Lending, capital and foreclosures"),("Owners","Landlords, funds and public homes"),
-            ("Builders","Developers and building sites"),("Permits","Approve or refuse new homes"),("Policy","Taxes, tenant rules and grants"),
+            ("Builders","Developers and building sites"),("Permits","Plans and proposals to answer"),("Policy","Taxes, tenant rules and grants"),
             ("Maps","Color the city by housing data"),("Neighborhoods","How each one changes, and its protests")};
         // The last entries come after the pages for one flat, owner or plan.
         static int MenuPage(int row)=>row<=MapsPage?row:row+PlacesPage-MapsPage-1;
@@ -581,26 +581,29 @@ namespace Haven
             for(int k=0;k<HousingBook.DeveloperCount;k++){
                 int id=HousingBook.Developers-k,sites=0;
                 foreach(var p in book.projects)if(p.developer==id&&!p.finished)sites++;
-                var r=R(x,y,306,28);ListRow(r);
-                Txt(R(x+6,y,176,28),HousingBook.Name(id),13,White,true);
-                Txt(R(x+170,y,130,28),$"{sites} sites  ·  {Millions(book.Org(id).cash)}",12,book.Org(id).cash<0?Rose:Muted,false,2);
-                if(Action(r)){OpenOwner(id);return;}
-                y+=29;
+                var r=R(x,y,306,35);ListRow(r);
+                var plan=HousingBook.StrategyOf(id);var past=book.RecordOf(id);
+                Txt(R(x+6,y+1,176,19),HousingBook.Name(id),13,White,true);
+                Txt(R(x+170,y+1,130,19),$"{sites} {(sites==1?"site":"sites")}  ·  {Millions(book.Org(id).cash)}",12,book.Org(id).cash<0?Rose:Muted,false,2);
+                Txt(R(x+6,y+18,170,17),plan.Builds,11,Muted);
+                Txt(R(x+160,y+18,140,17),$"{past.finished:N0} done, {past.late:N0} late, {past.failed:N0} failed",11,past.failed>0?Rose:Muted,false,2);
+                if(Action(r,"Prefers "+plan.Seeks+$". Bought {past.bought:N0} sites, outbid {past.outbid:N0} times")){OpenOwner(id);return;}
+                y+=36;
             }
             Txt(R(x,y+6,306,22),$"{wallet.HousingRenovated:N0} renovated  ·  {wallet.HousingPresold:N0} sold off plan  ·  {wallet.HousingBankruptcies:N0} failed",13,Mint);
             y+=32;
             var works=book.projects.FindAll(p=>!p.addition);
-            if(works.Count==0){Txt(R(x,y,306,24),"No homes under construction.",13,Muted);return;}
-            const int rows=5;
-            Pager(x,y+190,works.Count,rows);
+            if(works.Count==0){Txt(R(x,y,306,24),"No building sites.",13,Muted);return;}
+            const int rows=4;
+            Pager(x,y+150,works.Count,rows);
             for(int i=0;i<rows&&marketRow*rows+i<works.Count;i++){
                 var p=works[marketRow*rows+i];
                 var r=R(x,y+i*37,306,35);ListRow(r);
                 Txt(R(x+6,r.y+1,200,18),ParisShort(sim.Homes.AddressLabel(p.address),28),13,White,true);
-                Txt(R(x+206,r.y+1,94,18),p.units+(p.units==1?" home":" homes"),12,Pearl,false,2);
+                Txt(R(x+206,r.y+1,94,18),p.units>0?HomeCount(p.units):p.posts+" jobs",12,Pearl,false,2);
                 int done=p.finished?100:Clamp((int)(100L*p.paid/Max(1,p.cost)),0,99);
                 Txt(R(x+6,r.y+17,200,16),ParisShort(HousingBook.Name(p.developer),24)+(p.failed?"  ·  Rescued":""),11,Muted);
-                Txt(R(x+186,r.y+17,114,16),p.finished?"Selling":p.Planning(wallet.Day)?$"Planning, {p.start-wallet.Day}d":done+"% of "+Millions(p.cost),11,p.finished?Mint:Gold,false,2);
+                Txt(R(x+186,r.y+17,114,16),p.stage!=SiteStage.None?SiteStatus(p):p.finished?"Selling":p.Planning(wallet.Day)?$"Planning, {p.start-wallet.Day}d":done+"% of "+Millions(p.cost),11,p.finished?Mint:Gold,false,2);
                 if(Action(r,p.debt>0?Millions(p.debt)+" loan from "+HousingBook.Name(HousingBook.Lenders-Max(0,Loan.Bank(p.loan)))+", land "+Millions(p.land):p.plan!=PlanState.Settled?"Review the plans":"No loan left")){
                     LocateHome(p.address);if(p.plan!=PlanState.Settled)OpenPlan(p.address);
                     return;
@@ -609,16 +612,18 @@ namespace Haven
         }
 
         // ---- Permits ---------------------------------------------------
-        int planSocial,planLevy;
+        int planSocial,planLevy,planLevel;
+        string SiteStatus(HousingProject p)=>p.stage switch{
+            SiteStage.Land=>"Owns the site",SiteStage.Proposed=>PlanStatus(p),SiteStage.Clearing=>"Tenants leaving",_=>"Starts tomorrow"};
         int WaitingPlans(){int n=0;foreach(var p in sim.Book.projects)if(p.plan==PlanState.Waiting)n++;return n;}
         void OpenPlan(long address){
             int i=sim.Book.PlanAt(address);
             if(i<0)return;
-            planSocial=sim.Book.projects[i].social;planLevy=sim.Book.projects[i].levy;
+            planSocial=sim.Book.projects[i].social;planLevy=sim.Book.projects[i].levy;planLevel=sim.Book.projects[i].level;
             Drill(PlanPage,address,0);
         }
         string PlanStatus(HousingProject p)=>p.plan==PlanState.Approved?"Approved":p.plan==PlanState.Refused?"Refused":
-            sim.Book.Held(p)?$"On hold, {p.filed+HousingBook.HoldDays-wallet.Day}d":$"Passes in {Max(1,p.start-wallet.Day)}d";
+            p.stage!=SiteStage.None?$"Expires in {Max(1,p.start-wallet.Day)}d":sim.Book.Held(p)?$"On hold, {p.filed+HousingBook.HoldDays-wallet.Day}d":$"Passes in {Max(1,p.start-wallet.Day)}d";
         static string HomeCount(int n)=>n.ToString("N0")+(n==1?" home":" homes");
         void PlansSheet(float x,float y){
             var book=sim.Book;ref var policy=ref book.Policy;
@@ -638,21 +643,22 @@ namespace Haven
             y+=68;
             Txt(R(x,y,306,22),$"{wallet.HousingApproved:N0} approved  ·  {wallet.HousingRefused:N0} refused  ·  {wallet.HousingWithdrawn:N0} withdrawn",13,Mint);
             y+=30;
-            if(plans.Count==0){Txt(R(x,y,306,48),"No plans to review. Zone land for homes\nand builders will apply.",13,Muted);return;}
+            if(plans.Count==0){Txt(R(x,y,306,48),"No plans to review. Zone land for homes,\nor wait for a developer to propose a site.",13,Muted);return;}
             const int rows=6;
             for(int i=0;i<rows&&marketRow*rows+i<plans.Count;i++){
                 var p=plans[marketRow*rows+i];
                 var r=R(x,y+i*43,306,41);ListRow(r);
                 Txt(R(x+8,r.y+2,190,20),ParisShort(sim.Homes.AddressLabel(p.address),26),13,White,true);
-                Txt(R(x+198,r.y+2,100,20),HomeCount(p.units),13,Pearl,true,2);
-                Txt(R(x+8,r.y+21,180,18),ParisShort(HousingBook.Name(p.developer),25),12,Muted);
+                Txt(R(x+198,r.y+2,100,20),p.units>0?HomeCount(p.units):p.posts+" jobs",13,Pearl,true,2);
+                Txt(R(x+8,r.y+21,180,18),ParisShort(p.stage!=SiteStage.None?HousingBook.StrategyOf(p.developer).Builds:HousingBook.Name(p.developer),25),12,p.stage!=SiteStage.None?Mint:Muted);
                 Txt(R(x+178,r.y+21,120,18),PlanStatus(p),12,p.plan==PlanState.Approved?Mint:p.plan==PlanState.Refused?Rose:Gold,true,2);
-                if(Action(r,"Review these plans")){OpenPlan(p.address);LocateHome(p.address);return;}
+                if(Action(r,p.stage!=SiteStage.None?"Review this proposal. Nothing changes without your approval":"Review these plans")){OpenPlan(p.address);LocateHome(p.address);return;}
             }
             y+=rows*43+6;
             Pager(x,y,plans.Count,rows);
-            if(WaitingPlans()>0&&Button(R(x,y+40,306,32),"Approve all waiting plans"))
-                foreach(var p in plans)if(p.plan==PlanState.Waiting)book.Decide(p.address,true);
+            // Proposals can cost people their home, so each needs its own answer.
+            if(plans.Exists(p=>p.plan==PlanState.Waiting&&p.stage==SiteStage.None)&&Button(R(x,y+40,306,32),"Approve all waiting plans"))
+                foreach(var p in plans)if(p.plan==PlanState.Waiting&&p.stage==SiteStage.None)book.Decide(p.address,true);
         }
         void PlanSheet(float x,float y){
             var book=sim.Book;int at=book.PlanAt(marketFlat);
@@ -660,6 +666,7 @@ namespace Haven
             y+=30;
             if(at<0){Txt(R(x,y,306,24),"This plan has been settled.",14,Muted);return;}
             var p=book.projects[at];
+            if(p.stage!=SiteStage.None){ProposalSheet(x,y,p);return;}
             var near=sim.Homes.Nearby(p.address);
             if(MarketLink(x,y,"Builder",HousingBook.Name(p.developer),"See the finances of this company")){OpenOwner(p.developer);return;}
             y+=30;
@@ -703,9 +710,65 @@ namespace Haven
             if(no.Contains(mouseUI))tip=$"The plot stays empty for {HousingBook.RefusedDays} days";
             if(Button(no,"Refuse"))book.Decide(p.address,false);
         }
+        // A company wants to build on a site that it owns.
+        void ProposalSheet(float x,float y,HousingProject filed){
+            var book=sim.Book;var plan=HousingBook.StrategyOf(filed.developer);
+            if(planLevel<1||planLevel>filed.top)planLevel=filed.level;
+            var p=book.Lower(filed,planLevel);
+            y-=4;
+            if(MarketLink(x,y,"Company",HousingBook.Name(p.developer),"See the finances of this company")){OpenOwner(p.developer);return;}
+            y+=24;
+            Txt(R(x,y,306,20),plan.Builds,14,Mint,true);y+=23;
+            int jobs=book.Jobs(p);
+            MarketPair(x,y,p.units>0?"New homes":"New jobs",p.units>0?"Price of each":"Size",p.units>0?p.units.ToString("N0"):jobs.ToString("N0"),
+                p.units>0?Money(p.price):(jobs*UpgradeCase.PostArea).ToString("N0")+" m²",Gold);y+=67;
+            void Row(string label,string value,Color? c=null){MarketStat(x,y,label,value,c);y+=21;}
+            var old=tiles[(int)(-1-p.address)];
+            Row("Replaces",p.was==Kind.Empty?"Open land":ParisShort(old.design>0?Catalog.Choice(old.kind,old.design):RealRegion.Title(null,old),22));
+            int staff=Catalog.Business(p.was)?old.people:0;
+            Row(staff>0?"Workers who lose jobs":"Households that move",staff+p.families==0?"None":(staff+p.families).ToString("N0"),staff+p.families>0?Rose:White);
+            Row("Height",Storeys(p)+" floors"+(p.units>0&&jobs>0?$", {jobs:N0} jobs":""));
+            Row("Building cost",Millions(p.cost));
+            Row("City tax a month",Money(book.TaxOf(p)),Mint);
+            y+=5;
+            Txt(R(x,y,306,21),"Your terms",13,Muted,true);y+=22;
+            bool Term(string name,ref int value,int least,int step,int most,string show,string effect){
+                int old=value;
+                Txt(R(x,y,150,29),name,13,Pearl);
+                if(R(x,y,150,29).Contains(mouseUI))tip=effect;
+                if(value>least&&Button(R(x+150,y,29,28),"−"))value=Max(least,value-step);
+                Txt(R(x+179,y,98,28),show,13,value==0?Muted:Mint,true,1);
+                if(value<most&&Button(R(x+277,y,29,28),"+"))value=Min(most,value+step);
+                y+=31;return value!=old;
+            }
+            var plain=p;plain.social=0;int rule=book.Social(plain);
+            planSocial=Clamp(planSocial,rule,p.units);
+            if(Term("Floors",ref planLevel,1,1,filed.top,Storeys(p)+" floors","Fewer floors mean fewer homes and less profit"))planSocial=book.Lower(filed,planLevel).offerSocial;
+            if(p.units>0)Term("Homes for the public",ref planSocial,rule,1,p.units,planSocial==0?"None":planSocial+" of "+p.units,
+                p.offerSocial>0?$"The company offers {p.offerSocial}. The housing office gets them for free":"The housing office gets these homes for free");
+            Term("Payment to the city",ref planLevy,0,HousingBook.LevyStep,HousingBook.MostLevy,planLevy==0?"None":Millions((long)p.cost*planLevy/100),
+                p.offerLevy>0?$"The company offers {Millions((long)p.cost*p.offerLevy/100)}":"A one-time share of the building cost");
+            bool agrees=book.Accepts(p,planSocial>rule?planSocial:0,planLevy);
+            Row("Company’s profit",book.Margin(p,planSocial,planLevy)+"%",agrees?Mint:Rose);
+            Txt(R(x,y,306,20),agrees?"The company accepts these terms.":$"The company needs {book.Hurdle(p.address)}% and would walk away.",13,agrees?Muted:Rose);
+            y+=22;
+            bool yes=p.plan==PlanState.Approved;
+            Txt(R(x,y,306,21),p.plan==PlanState.Waiting?$"Expires in {Max(1,p.start-wallet.Day)} days. Nothing changes until you approve.":
+                !yes?"Refused. The site stays as it is.":!book.Accepts(p,p.social,p.levy)?"Approved. The company will walk away.":
+                p.families>0?"Approved. The tenants look for homes first.":"Approved. Work starts soon.",13,p.plan==PlanState.Waiting?Gold:yes?Mint:Rose,true);
+            y+=26;
+            if(PrimaryButton(R(x,y,149,36),"Approve"))book.Decide(p.address,true,planSocial>rule?planSocial:0,planLevy,planLevel);
+            var no=R(x+157,y,149,36);
+            if(no.Contains(mouseUI))tip="The company keeps the site and may return with a lower building";
+            if(Button(no,"Refuse"))book.Decide(p.address,false);
+        }
+        int Storeys(in HousingProject p)=>Architecture.Storeys(sim.Book.PlanTile(p));
         // Small plans pass quietly. Large or held ones get a notice.
         void PlanNotice(){
             int homes=0,count=0;long first=0;
+            foreach(var p in sim.Book.projects)if(p.stage==SiteStage.Proposed&&p.plan==PlanState.Waiting&&p.filed==wallet.Day){
+                Notify(HousingBook.Name(p.developer)+" proposes "+sim.Book.Pitch(p).ToLowerInvariant()+"   ·   Housing / Permits");return;
+            }
             foreach(var p in sim.Book.projects){
                 if(p.plan!=PlanState.Waiting||p.filed!=wallet.Day||p.units<HousingBook.LargePlan&&!sim.Book.Held(p))continue;
                 if(count++==0)first=p.address;

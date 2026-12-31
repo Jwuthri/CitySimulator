@@ -270,14 +270,14 @@ namespace Haven
             parcel.style=style;map[id]=parcel;
             Tiles[id].style=style;Past.Note(Tiles,id,State.Day);
         }
-        public void Step(){if(State.Insolvent)return;EndEventDay();Evaluate(true);}
+        public void Step(){if(State.Insolvent)return;EndEventDay();BreakGround();Evaluate(true);}
 
         // Only the passive city view queues work across a render. Inspection,
         // edits, tests and multi-day jumps still publish synchronously.
         internal void QueueDay(Passengers passengers=null,int routes=0,Action street=null)
         {
             if(dayQueued) throw new InvalidOperationException("Day already queued");
-            EndEventDay();
+            EndEventDay();BreakGround();
             queuedPassengers=passengers;queuedRoutes=routes;
             prepareStreet=street;
             if(StreamHousing){

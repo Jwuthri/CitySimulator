@@ -399,7 +399,7 @@ namespace Haven
             LeaveParisRide();outskirts?.Dispose();outskirts=null;
             passengers?.Dispose();passengers=null;rail?.Dispose();rail=null;cards?.Dispose();metro?.Dispose();buses?.Dispose();traffic?.Dispose();view?.Dispose();sim?.Dispose();
             destination=null;findingPlace=false;
-            charterPage=assetPage=0;sim=next;sim.LastWaste=data?.waste;sim.Cleaning.Restore(data?.streetDirt);centersDirty=true;
+            charterPage=assetPage=0;sim=next;sim.Blocked=EarthReserved;sim.LastWaste=data?.waste;sim.Cleaning.Restore(data?.streetDirt);centersDirty=true;
             earth=EarthField.For(tiles);earth.reserved=EarthReserved;waterClock=Clamp(data?.waterPhase??0,0,.16f);StopSculpting();
             groundTool=PlantChoice.Auto;paintingGround=false;groundStroke.Clear();tracingPark=outlineDrag=false;
             designGarden=false;garden=priorGarden=copiedGarden=null;gardenUndo.Clear();

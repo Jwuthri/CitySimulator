@@ -79,7 +79,7 @@ namespace Haven
                 var src=from.With(m.id);
                 Dwelling dst;
                 if(m.Whole){
-                    if(Strained(src.account)&&MarketZone(m.from)!=MarketZone(m.to))sim.Displaced(MarketZone(m.from),moved:1);
+                    if((Strained(src.account)||Book.Leaving(m.from))&&MarketZone(m.from)!=MarketZone(m.to))sim.Displaced(MarketZone(m.from),moved:1);
                     // The deed, loan and lease belong to the dwelling. Replace
                     // them once and keep the members in their original order.
                     from.units.Remove(src);
@@ -183,7 +183,7 @@ namespace Haven
                 }else{
                     // A tenant moves to save a tenth, and gives up no more of that.
                     if(whole&&Person(id,out _,out var was))round.leases[offer.ToFlat]=(choices.Count,offer.rent,
-                        Min(Means(offer.settled),was.Homeless?int.MaxValue:was.Housing*9/10));
+                        Min(Means(offer.settled),was.Homeless||Book.Leaving(-1L-was.Home)?int.MaxValue:was.Housing*9/10));
                     choices.Add(offer);
                 }
                 return true;
@@ -213,7 +213,7 @@ namespace Haven
             // Stagger routine housing searches by household, independently
             // of family events. Displaced households can search every week.
             uint week=Geo.Hash((uint)(day/7)^0x5e11u);
-            bool Routine(in Household h)=>h.Homeless||h.Members>=2&&Geo.Hash((uint)h.Id)%156==day/7%156;
+            bool Routine(in Household h)=>h.Homeless||Book.Leaving(-1L-h.Home)||h.Members>=2&&Geo.Hash((uint)h.Id)%156==day/7%156;
             // Rent above 30% of income, or a missed bill, sends any tenant
             // looking for a cheaper lease. Once a year, as leases run out, or
             // once a month for those who may soon lose their home.

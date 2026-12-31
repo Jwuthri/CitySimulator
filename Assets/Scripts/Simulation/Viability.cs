@@ -10,6 +10,7 @@ namespace Haven
         public int fireCall,damage,unsafeSpace,suspended,review,guestBeds;
         public int valueDays, demandDays, goodDays, closed, relief, daysLeft;
         public byte work;
+        public byte notice; // A developer holds the building and lets nobody else move in.
         public bool repaired;
         internal int Weak=>math.max(valueDays,demandDays);
         internal bool Warning=>Weak>=30;

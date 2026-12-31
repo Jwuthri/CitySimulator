@@ -64,7 +64,7 @@ namespace Haven
             plan.Income=income;plan.Cost=Yearly(plan.Works,rate);
             return plan;
         }
-        static long Units(int lot,Tile t){
+        internal static long Units(int lot,Tile t){
             int size=HousingJob.UnitSize(lot,t);
             return (Catalog.PhysicalCapacity(t)+size-1)/size;
         }
@@ -158,10 +158,12 @@ namespace Haven
                 Operations firm=default;
                 if(Catalog.Business(t.kind)||Catalog.Mixed(t)){
                     Reports.TryGetValue(lot,out firm);
-                    if(firm.Bankrupt&&firm.ClosedUntil<=Day)Relet(lot,ref t,ref firm);
+                    if(firm.Bankrupt&&firm.ClosedUntil<=Day&&t.condition.notice==0)Relet(lot,ref t,ref firm);
                 }
                 if(t.mapped)continue;
                 if(t.kind==Kind.Homes)residents+=t.people;
+                // A company holds this site for another project.
+                if(t.condition.notice>0&&t.build==0)continue;
                 // A crew stays until its last job is finished.
                 // Plans under review keep nobody busy.
                 if(t.build>0){if(t.build<=Catalog.Duration(t))busy++;continue;}
