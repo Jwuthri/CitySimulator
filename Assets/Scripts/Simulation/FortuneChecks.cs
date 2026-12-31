@@ -142,7 +142,10 @@ namespace Haven
             Check(rents[0,1]>rents[0,0]*1.3,"rents below the market did not catch up");
             Check(strained[0]>strained[1],"rising rents did not put more tenants under strain");
             Check(relieved[0]>0,"no strained tenant found a cheaper home");
-            Check(share[0,0]>share[1,0]+3&&share[0,0]>share[0,2]*2,"rising rents did not weigh most on low incomes");
+            // What the rise itself added, next to the same town with rents held.
+            double poorer=share[0,0]-share[1,0],richer=share[0,2]-share[1,2];
+            Debug.Log($"{town}: the rent rise took {poorer:F2} more points of income from the low third, {richer:F2} from the high third");
+            Check(poorer>3&&poorer>richer*2,"rising rents did not weigh most on low incomes");
         }
 
         // Two equal neighborhoods without parks, schools or clinics. The west gets them.
