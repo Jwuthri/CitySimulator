@@ -248,10 +248,11 @@ namespace Haven
             var rows=Scan((in Household h)=>!h.Owner&&Geo.Hash((uint)h.Lead^week)%1000<6||Searches(h));
             // The highest offer chooses first, so it wins any home that others want
             // too. Whoever could pay 10% above the average rent is equal, and
-            // equal offers keep ledger order.
+            // equal offers keep ledger order. Tenants who make way for a new
+            // building choose before everyone, as the company promised.
             int top=sim.Market.AverageRent*11/10;
             var offers=new int[rows.Count];
-            for(int i=0;i<offers.Length;i++)offers[i]=-Min(top,Means(At(rows[i])));
+            for(int i=0;i<offers.Length;i++){var h=At(rows[i]);offers[i]=Book.Leaving(-1L-h.Home)?int.MinValue:-Min(top,Means(h));}
             rows=Enumerable.Range(0,offers.Length).OrderBy(i=>offers[i]).Select(i=>rows[i]).ToList();
             // Search in batches on every core, then decide in that order.
             // Riders in Paris compete for seats, so they search one by one.
