@@ -85,7 +85,7 @@ namespace Haven
         public Operations Report(int lot)=>reports.TryGetValue(lot,out var r)&&!r.Cleared?r:default;
         // A new raise, or any click on the pay buttons, puts pay under player control.
         public bool SetBusinessTerms(int lot,SupplyPolicy policy,int premium,bool pay=false){
-            if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||premium<0||premium>30||premium%5!=0||
+            if(!reports.TryGetValue(lot,out var r)||r.Bankrupt||premium<LowestPay||premium>HighestPay||premium%5!=0||
                 (byte)policy>(byte)SupplyPolicy.Imports || !Catalog.Business(r.Kind) ||
                 r.Kind!=Kind.Shops&&policy!=SupplyPolicy.Automatic)return false;
             if(pay||premium!=r.WagePremium)r.ManualTerms=true;

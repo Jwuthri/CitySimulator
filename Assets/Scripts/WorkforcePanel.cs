@@ -77,10 +77,10 @@ namespace Haven
             if(!report.Bankrupt){
                 Pair(228,"Profit today","$"+report.Today.Profit.ToString("N0"),report.Today.Profit<0?Rose:Mint);
                 int raise=report.WagePremium;
-                Pair(263,report.ManualTerms?"Company raise · yours":"Company raise · auto","+"+raise+"%");
-                if(Button(R(x,y+297,62,33),"−5%")){Terms(report.Sourcing,Max(0,raise-5),true);return;}
+                Pair(263,report.ManualTerms?"Company pay · yours":"Company pay · auto",(raise<0?"−"+-raise:"+"+raise)+"%");
+                if(Button(R(x,y+297,62,33),"−5%")){Terms(report.Sourcing,Max(CitySim.LowestPay,raise-5),true);return;}
                 if(Button(R(x+68,y+297,88,33),"Base pay")){Terms(report.Sourcing,0,true);return;}
-                if(Button(R(x+162,y+297,62,33),"+5%")){Terms(report.Sourcing,Min(30,raise+5),true);return;}
+                if(Button(R(x+162,y+297,62,33),"+5%")){Terms(report.Sourcing,Min(CitySim.HighestPay,raise+5),true);return;}
                 if(Button(R(x+230,y+297,76,33),"Auto",!report.ManualTerms)&&report.ManualTerms){sim.SetAutomaticPay(selected);view.Changed();return;}
                 Pair(341,"Monthly payroll","$"+report.Payroll.ToString("N0"));
                 bool loss=report.Capital+report.Today.Profit<0;

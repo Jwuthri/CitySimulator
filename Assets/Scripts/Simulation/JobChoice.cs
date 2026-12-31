@@ -14,11 +14,11 @@ namespace Haven
         const int SteadyMonth=0x1fffffff;
 
         // Vacancies carry their trade and raise, so a sample costs no tile or
-        // report lookup. Lots fit 20 bits, raises come in seven steps of 5%.
-        internal static int Pack(int lot,Kind kind,int raise)=>lot|raise/5<<20|(int)kind<<23;
+        // report lookup. Lots fit 20 bits, raises come in steps of 5%.
+        internal static int Pack(int lot,Kind kind,int raise)=>lot|(raise-CitySim.LowestPay)/5<<20|(int)kind<<24;
         internal static int Lot(int offer)=>offer&0xfffff;
-        internal static int Raise(int offer)=>(offer>>20&7)*5;
-        internal static Kind Trade(int offer)=>(Kind)(offer>>23);
+        internal static int Raise(int offer)=>(offer>>20&15)*5+CitySim.LowestPay;
+        internal static Kind Trade(int offer)=>(Kind)(offer>>24);
 
         // Percent on top of base pay, by the same rules as Citizen.Salary.
         // A new trade restarts training, so an experienced worker loses pay.

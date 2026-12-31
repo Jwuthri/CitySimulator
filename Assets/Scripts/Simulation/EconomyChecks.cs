@@ -198,6 +198,7 @@ namespace Haven
         // Without them a layoff just cuts the town's spending.
         static void Losses(){
             int office=home+3,rival=home+4;
+            int lowest=0;
             (int broke,int firstCut,int most,int laidOff) Run(bool manual,bool openings){
                 var team=Staff((office,60),(rival,4));
                 using var sim=openings?Town(team,(office,Kind.Offices,4),(rival,Kind.Shops,5)):
@@ -210,6 +211,7 @@ namespace Haven
                     sim.Step();
                     var r=sim.Report(office);
                     if(r.Failures>0)return (d,cut,most,gone);
+                    lowest=Math.Min(lowest,r.WagePremium);
                     if(cut==0&&(r.WagePremium<10||r.Move==FirmMove.Trimmed))cut=d;
                     if(r.cutDay!=seen){seen=r.cutDay;gone+=r.redundancies;most=Math.Max(most,r.redundancies);}
                     if(manual)Check(r.WagePremium==10&&sim.Tiles[office].condition.suspended==0,"review overwrote the player");
@@ -221,6 +223,11 @@ namespace Haven
                 $"{free.laidOff} laid off and at most {free.most} a day, {alone.laidOff} in a town without other jobs");
             Check(free.firstCut>0&&free.firstCut<own.broke&&free.broke>own.broke,"no cuts before bankruptcy");
             Check(free.laidOff>0&&free.most<=7,"mass layoff or none at all");
+            Check(lowest<0&&lowest>=CitySim.LowestPay,"a fully staffed firm kept base pay as it lost money");
+            for(int pay=CitySim.LowestPay;pay<=CitySim.HighestPay;pay+=5){
+                int offer=JobChoice.Pack(Grid.Count-1,Kind.Shops,pay);
+                Check(JobChoice.Lot(offer)==Grid.Count-1&&JobChoice.Trade(offer)==Kind.Shops&&JobChoice.Raise(offer)==pay,"a job offer lost its terms");
+            }
             Check(alone.firstCut>0&&alone.laidOff==0,"laid people off with no jobs to go to");
         }
 

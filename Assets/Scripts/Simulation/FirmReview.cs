@@ -74,6 +74,9 @@ namespace Haven
         // the trade and neighborhood earns before rent, so a firm that sells less
         // than its rivals loses money. A lease moves a sixth of the way a month.
         const int RentShare=70,RentPace=6;
+        // Company pay in percent around base. A firm goes below base only to stop
+        // its losses. Staff who find better pay leave, and then it has to raise.
+        internal const int LowestPay=-20,HighestPay=30;
         // Rebuilt by every census: a shop's flaws, or -1 when nobody can shop
         // there, and the spending of the households that prefer it.
         NativeArray<int> shelves,patrons;
@@ -238,7 +241,7 @@ namespace Haven
             // any post held earlier.
             if((r.ManualHiring||r.Move==FirmMove.None)&&held>0&&!downturn)Hold(id,0,day,false);
 
-            if(vacant&&r.ShortWeeks>=3&&!r.ManualTerms&&r.WagePremium<30){
+            if(vacant&&r.ShortWeeks>=3&&!r.ManualTerms&&r.WagePremium<HighestPay){
                 // Afford the raise twice over from the week's profit. A firm
                 // losing money on empty posts may spend its reserves instead.
                 long bill=r.Payroll*5L*ReviewEvery/3000;
@@ -253,8 +256,10 @@ namespace Haven
                     return;
                 }
             }
-            // Lower pay saves nothing when empty posts cause the loss.
-            if(losing&&!r.ManualTerms&&r.WagePremium>0&&crew.Hired>0&&!(busy&&vacant&&reserves)){
+            // Lower pay saves nothing when empty posts cause the loss. Factories
+            // draw few applicants as it is, so they never go below base pay.
+            if(losing&&!r.ManualTerms&&crew.Hired>0&&
+                r.WagePremium>(r.Kind!=Kind.Industry&&crew.Vacancies==0?LowestPay:0)&&!(busy&&vacant&&reserves)){
                 r.WagePremium-=5;
                 Record(ref r,FirmMove.Lowered,day,5,r.LossWeeks);
                 if(!urgent)return;
