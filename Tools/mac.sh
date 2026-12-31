@@ -227,8 +227,6 @@ case "${1:-build}" in
         grep '^Developers ' "$log"
         if grep -E 'Native Crash Reporting|Exception:|ERROR:|Shader error|Developers failed|^Layout ' "$log" | grep -v 'Layout page'; then exit 1; fi
         grep -q '^Developers finished' "$log" ;;
-                Application.Quit();yield break;
-            }
     history)
         mkdir -p "$PWD/Build/history"
         log="$PWD/Build/history/player.log"
