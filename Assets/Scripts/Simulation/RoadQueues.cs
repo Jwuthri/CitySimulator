@@ -92,6 +92,11 @@ namespace Haven
 
         internal int CrashMinutes(int tile,float minute) => (int)math.ceil(RoadQueues.Remaining(CrashStart(tile),minute));
 
+        internal int BusRoadLoad(int tile,float minute){
+            var q=sites[tile].Queues;
+            return math.min(100,RoadQueues.At(minute,q.Morning,q.Evening)+RoadQueues.Delay(q.CrashStart,minute));
+        }
+
         internal int Congestion(int tile, float minute,bool accidents=true)
         {
             if ((uint)tile >= Tiles.Length || Tiles[tile].kind != Kind.Road || !sites.IsCreated) return 0;

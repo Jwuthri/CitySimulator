@@ -1,4 +1,4 @@
-"""python -m citysim.streets build | calibrate | accuracy | compare"""
+"""python -m citysim.streets build | calibrate | accuracy | forecast | compare"""
 
 import argparse
 from pathlib import Path
@@ -29,7 +29,14 @@ def main():
     audit = commands.add_parser("accuracy", help="Replay Paris road counts and export the dashboard")
     audit.add_argument("--workers", type=int, choices=range(1, 7), default=2)
     audit.add_argument("--output", type=Path, default=HOME / "accuracy")
+    forecast = commands.add_parser("forecast", help="Fit network demand and replay later Paris mornings")
+    forecast.add_argument("--offline", action="store_true")
     args = parser.parse_args()
+    if args.command == "forecast":
+        from .calibration.network_fit import run as forecast_traffic
+
+        forecast_traffic(args.offline)
+        return
     if args.command == "accuracy":
         from .calibration.accuracy import export, run
 

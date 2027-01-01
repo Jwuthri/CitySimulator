@@ -12,7 +12,8 @@ namespace Haven
             // IDFM counts validations by boarding line, including interchanges.
             // Known passengers fill the anonymous estimate first. A transfer
             // surge above that estimate must still appear in the street counts.
-            internal int Boardings(int h)=>Max(board[h],transfers[h]);
+            internal int[] actual;
+            internal int Boardings(int h)=>actual!=null?actual[h]:Max(board[h],transfers[h]);
         }
         internal LineDay[] surface;
         internal int busTransfers,tramTransfers,timedWalks,busHour,tramHour,surfaceMisses;
@@ -33,6 +34,7 @@ namespace Haven
             longWeekend=(type==2||type==3)&&(calendar.Holiday(date.AddDays(-1))||
                 calendar.Holiday(date.AddDays(-2))||calendar.Holiday(date.AddDays(2)));
             surfaceHour=roadHour=-1;
+            Catchments();busSnapshot=-1;busQueues.Clear();
             surface=new LineDay[data.lines.Length];
             foreach(var w in today)if(Parc(w)){
                 // Split projected departures by the observed station lifts.
@@ -42,13 +44,26 @@ namespace Haven
             for(int i=0;i<surface.Length;i++){
                 var l=data.lines[i];var d=surface[i]=new LineDay();
                 var requested=new float[24];
+                float scale=longWeekend&&season.scale.TryGetValue(l.group,out float factor)?factor:1;
+                if((type==2||type==3)&&fleet.lookup.TryGetValue(l.group,out var group))scale*=group.saturday;
+                bool replacement=historical&&today.Exists(w=>w.section>0&&w.row.line=="M3")&&
+                    (l.name=="76"||l.name=="102"||l.name=="351");
+                bool detour=false;
+                foreach(var work in construction){
+                    for(int j=0;j<l.xy.Length&&!detour;j+=2)
+                        for(int a=0;a<work.xy.Length;a+=2)
+                            if(Abs(l.xy[j]-work.xy[a])+Abs(l.xy[j+1]-work.xy[a+1])<85){detour=true;break;}
+                    if(detour)break;
+                }
                 for(int h=0;h<24;h++){
                     int k=24*type+h;
-                    d.runs[h]=l.runs[k];requested[h]=l.@base[k]*(longWeekend?l.bridge:1);
+                    d.runs[h]=l.runs[k];requested[h]=l.@base[k]*(longWeekend?l.bridge:1)*scale*(1+.08f*stress[h]);
+                    if(replacement&&d.runs[h]>0)requested[h]*=1.08f;
                     foreach(var w in today)if(w.Loss&&w.During(h*60+30)&&
                         (string.IsNullOrEmpty(w.row.line)||w.row.line==l.name))
                         d.runs[h]=FloorToInt(d.runs[h]*(w.row.kind=="strike"?.35f:.68f));
                 }
+                ScheduleBuses(l,d);
                 if(l.extra>0)foreach(var w in today)if(Parc(w)){
                     // Preserve the daily lift. The shape within the day is estimated.
                     float total=0;
@@ -61,13 +76,17 @@ namespace Haven
                     sum+=requested[h];
                     int wanted=RoundToInt(sum)-prior;
                     prior+=wanted;
-                    int capacity=FloorToInt(d.runs[h]*l.Seats/Share(l));
+                    int capacity=FloorToInt(d.runs[h]*l.Seats/Share(l)*(detour&&!l.tram?.94f:1));
                     d.board[h]=Min(wanted,capacity);
                     d.refused[h]=wanted-d.board[h];
                 }
             }
         }
         internal void ResetConnections(){
+            busSnapshot=-1;
+            foreach(var p in fleet.patterns)foreach(var t in p.trips){
+                System.Array.Clear(t.enter,0,p.Count);System.Array.Clear(t.leave,0,p.Count);System.Array.Clear(t.reserved,0,p.Count);
+            }
             taken.Clear();busTransfers=tramTransfers=timedWalks=0;
             if(surface!=null)foreach(var d in surface)System.Array.Clear(d.transfers,0,24);
             surfaceHour=-1;
@@ -81,6 +100,11 @@ namespace Haven
             foreach(int k in links){
                 int i=data.links[k+2];var l=data.lines[i];var d=surface[i];
                 float ready=minute+data.links[k+4]/60f;
+                if(fleet.routes.ContainsKey(l.group)){
+                    left-=ReserveBus(i,from,to,minute,ready,left);
+                    if(left==0)break;
+                    continue;
+                }
                 int h=FloorToInt(ready/60);
                 if(h>=24)continue;
                 int runs=d.runs[h]/2;

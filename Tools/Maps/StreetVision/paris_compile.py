@@ -155,7 +155,7 @@ def compile_site(site, prediction):
     if image is None or min(image.shape[:2])<48:
         raise ValueError('image')
     width=site['width']
-    if width>50 or site['h']>35:
+    if width>50 or (site['h']>35 and not site.get('lower_only')):
         raise ValueError('outside_survey_envelope')
     if width/max(len(r['centres']) for r in plan['floors']) < 1.05:
         raise ValueError('crowded_bays')
@@ -209,17 +209,50 @@ def compile_candidate(pair):
     ar=site['arr']
     ident=(site['source_map'],site['building'],site['piece'])
     try:
-        r=compile_site(site,prediction)
+        cached=site.get('prior_fit')
+        if cached is not None:
+            if digest(site.get('path',B/'walls'/(k+'.jpg')))!=prediction['sha256']:
+                raise ValueError('Changed input '+k)
+            r=json.loads(cached)
+        else:
+            r=compile_site(site,prediction)
         wall=(r['seed'],r['vertices'],round(r['startX'],2),round(r['startZ'],2),r['edge'])
-        payload=json.dumps(r,separators=(',',':'),ensure_ascii=False,allow_nan=False)
+        payload=cached or json.dumps(r,separators=(',',':'),ensure_ascii=False,allow_nan=False)
         return k,ar,ident,wall,payload,bool(r['address']),bool(r['places'])
     except (ValueError,KeyError,IndexError,cv2.error) as ex:
         return k,ar,ident,None,str(ex)[:90],False,False
 
 
-def compile_all(dest, until=None, workers=1):
+def matching_fits(reuse,predictions):
+    """Reuse validated raw fits within the same survey, before height and shop joins."""
+    if not reuse:return {}
+    folder,inputs=reuse
+    direct=folder/'direct'
+    meta=json.loads((direct/'coverage.json').read_text())
+    if (not json.loads((folder/'validation.json').read_text())['ok']
+        or digest(direct/PACKAGE)!=meta['sha256'][PACKAGE]):
+        raise ValueError('Unverified fit cache')
+    for name in ('inventory_paris.jsonl','inventory_world.jsonl'):
+        if not (B/name).samefile(inputs/name) or (B/name).stat().st_mtime>(direct/PACKAGE).stat().st_mtime:
+            raise ValueError('Changed inventory '+name)
+    prev={r['key']:r for r in jsonlines(inputs/'luna/predictions.jsonl')}
+    matches={}
+    with (direct/PACKAGE).open() as stream:
+        for line in stream:
+            key=json.loads(line)['key']
+            if key in prev and prev[key]==predictions.get(key):
+                matches[key]=line.rstrip('\n')
+    print(len(matches),'identical predictions matched to validated fits',flush=True)
+    return matches
+
+
+def compile_all(dest, until=None, workers=1, reuse=None):
     begin=time.time()
     predictions={r['key']:r for r in jsonlines(L/'predictions.jsonl')}
+    cached=matching_fits(reuse,predictions)
+    lower=set()
+    if (B/'photos.jsonl').exists():
+        lower={v['key'] for v in jsonlines(B/'photos.jsonl') if v.get('extent')=='lower'}
     stats=defaultdict(Counter)
     buildings=defaultdict(set)
     accepted=defaultdict(set)
@@ -233,6 +266,10 @@ def compile_all(dest, until=None, workers=1):
         buildings[ar].add((s['source_map'],s['building'],s['piece']))
         stats[ar]['edges']+=1
         if s['key'] in predictions:
+            if s['key'] in lower:
+                s=dict(s,lower_only=True)
+            if s['key'] in cached:
+                s=dict(s,prior_fit=cached[s['key']])
             inputs.append((s,predictions[s['key']]))
     # Collect in inventory order regardless of which CPU finishes first.
     pool=get_context('spawn').Pool(workers) if workers>1 else None
@@ -268,9 +305,10 @@ def compile_all(dest, until=None, workers=1):
         stats[ar]['parts']=len(buildings[ar])
         stats[ar]['enhanced_parts']=len(accepted[ar])
     totals=sum(stats.values(),Counter())
-    totals.update(parts=len(set().union(*buildings.values())),enhanced_parts=len(set().union(*accepted.values())))
+    totals['parts']=len(set().union(*buildings.values()))
+    totals['enhanced_parts']=len(set().union(*accepted.values()))
     summary=dict(arrondissements=dict(sorted(stats.items())),totals=totals,
-                 seconds=round(time.time()-begin,2),sha256={p.name:digest(p) for p in [target,idx]})
+                 reused=len(cached),seconds=round(time.time()-begin,2),sha256={p.name:digest(p) for p in [target,idx]})
     (dest/'coverage.json').write_text(json.dumps(summary,indent=2))
     print(summary['totals'],summary['seconds'],flush=True)
 
@@ -279,6 +317,8 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--limit',type=int)
+    p.add_argument('--reuse',nargs=2,type=Path,metavar=('VERIFIED_STAGE','SOURCE_SURVEY'),
+                   help='Reuse matching raw fits from an unchanged compiler and inventory')
     p.add_argument("--workers",type=int,choices=range(1,13),default=1)
     args=p.parse_args()
-    compile_all(args.output,args.limit,args.workers)
+    compile_all(args.output,args.limit,args.workers,args.reuse)

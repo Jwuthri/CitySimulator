@@ -75,7 +75,7 @@ namespace Haven
         internal sealed class Window
         {
             internal Row row;
-            internal float start,end;
+            internal float start,end,section;
             internal int nine,ten;
             internal bool Stadium=>row.kind is "football" or "stadium";
             internal bool Loss=>row.kind is "strike" or "disruption";
@@ -184,6 +184,11 @@ namespace Haven
         ParisAgenda prior;
         internal ParisMobility(CitySim city,DateTime? startDate=null){
             this.city=city;
+            var args=Environment.GetCommandLineArgs();
+            int replay=Array.IndexOf(args,"-parisHistoryDay");
+            if(!startDate.HasValue&&replay>=0&&replay+1<args.Length&&DateTime.TryParseExact(args[replay+1],"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var selected)){
+                startDate=selected;historical=true;
+            }
             epoch=(startDate??ParisGeo.Local(DateTimeOffset.UtcNow).Date).Date.AddDays(-city.State.Day);
         }
         internal void Read(ParisAgenda agenda){
@@ -221,6 +226,7 @@ namespace Haven
                 if(scenario.end+scenario.Tail<=offset)scenario=null;
                 else today.Add(new Window{row=scenario.row,start=scenario.start-offset,end=scenario.end-offset});
             }
+            SeasonDay();
             PlanSurface();
             return true;
         }
@@ -255,8 +261,9 @@ namespace Haven
             if(minute/3!=now/3)version++;
             minute=now;reports=rev;active=wide=peak=0;
             pressure.Clear();closed.Clear();hotspots.Clear();ApplyDiversions(now);
-            int h=Clamp(now/60,0,23);SurfaceHour(h);MeasureRoads(h);
+            int h=Clamp(now/60,0,23);SurfaceHour(h);BusSnapshot(now);MeasureRoads(h);WorkTraffic(now);
             foreach(var w in today){
+                if(w.section>0)continue;
                 float wave=w.Wave(m);
                 if(wave<=0)continue;
                 active++;
@@ -304,12 +311,12 @@ namespace Haven
                 target[tile]=load;peak=Max(peak,load);
             }
         }
-        internal int Road(int tile)=>closed.Contains(tile)?100:wide+(pressure.TryGetValue(tile,out var n)?n:0)
+        internal int Road(int tile)=>closed.Contains(tile)?100:wide+BusQueue(tile)+(pressure.TryGetValue(tile,out var n)?n:0)
             +(pickupTraffic.TryGetValue(tile,out var taxi)?taxi:0);
         internal float Footfall(Vector3 p){
             float value=wide*.0005f+WalkingDiversions(p)+SurfaceFoot(p);
             foreach(var h in hotspots)value+=h.gain*.003f*Clamp01(1-(p-h.point).sqrMagnitude/160000);
-            return value;
+            return value*(1-.32f*stress[Clamp(minute/60,0,23)]);
         }
         internal int Cars(Vector3 p){
             float score=wide;
@@ -319,7 +326,7 @@ namespace Haven
         internal int Headway(int slot,string code,int usual){
             if(usual==0)return 0;
             foreach(var w in today)
-                if(w.Loss&&(string.IsNullOrEmpty(w.row.line)||w.Serves(code))&&(w.During(510)||w.During(1050)))
+                if(w.section==0&&w.Loss&&(string.IsNullOrEmpty(w.row.line)||w.Serves(code))&&(w.During(510)||w.During(1050)))
                     return Min(90,usual*(w.row.kind=="strike"?4:2));
             // Mode choice compares half-headways. Price the expected extra
             // wait here without changing the actual operating frequency.

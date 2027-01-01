@@ -143,9 +143,14 @@ def make(folder, out, baseline, old=None):
     if old:
         print('Frozen views:', freeze(folder, path, old))
         return
-    new = photo_keys(folder)-photo_keys(baseline)
+    prior = {r['key'] for r in jsonlines(baseline/PACKAGE) if r.get('basis')=='inferred'}
+    new = photo_keys(folder) & prior
+    for route in (folder,folder/'shops'):
+        if (route/'poses.json').is_file():
+            new.difference_update(p['site'] for p in json.loads((route/'poses.json').read_text()))
     images = {r['key']: r for r in jsonlines(B/'photos.jsonl')
-              if r['key'] in new and r.get('status') == 'ok' and 'matrix' in r and 'source' in r}
+              if r['key'] in new and r.get('status') == 'ok' and 'matrix' in r and 'source' in r
+              and r.get('plan')!='hd_recovery'}
     choices = defaultdict(list)
     for s in inventory():
         k = s['key']

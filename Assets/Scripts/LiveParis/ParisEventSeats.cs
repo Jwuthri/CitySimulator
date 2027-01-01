@@ -12,6 +12,7 @@ namespace Haven
             float wave=w.Wave(minute);
             if(wave<=0)return 0;
             bool serves=w.Serves(code);
+            if(w.section>0)return serves&&w.During(minute)&&(stop-w.row.point).sqrMagnitude<=w.section*w.section?-capacity:0;
             if(w.Loss){
                 if(!string.IsNullOrEmpty(w.row.line)&&!serves)return 0;
                 if(w.During(minute)&&w.row.kind=="strike"&&(run&1)==0)return -capacity;

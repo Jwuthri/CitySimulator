@@ -238,7 +238,7 @@ namespace Haven
                 var last=stops[next-1];
                 var arm=junctions.Arms[last.arm];
                 if(!index.CoachTurning(arm.id)||progress-last.distance>arm.stop||
-                   Vector3.Dot(arm.approach,pose.Forward)<.85f||!index.FacingStoppedCoach(pose))return false;
+                   Vector3.Dot(arm.approach,pose.Forward)<.5f||!index.FacingStoppedCoach(pose))return false;
                 retreat=next-1;
             }
             var bar=stops[retreat];

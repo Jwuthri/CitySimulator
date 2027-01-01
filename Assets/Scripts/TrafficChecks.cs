@@ -275,6 +275,40 @@ namespace Haven
             Debug.Log("Traffic adaptive timing, progression, live detour, lane choice and queue monitoring passed");
         }
 
+        // A vehicle and the person on foot it waits for must both get through.
+        // Each used to stop just inside the other's clearance, for good.
+        static void CheckStandoff(Tile[] map,JunctionNetwork network,List<Vector3> path,List<float> meters,StreetActor car){
+            var index=new TrafficProximity();
+            foreach(bool coach in new[]{false,true})
+            foreach(var (x,heading) in new[]{(.1f,Vector3.back),(1.43f,Vector3.back),(-3f,new Vector3(.84f,0,-.54f)),
+                (3f,new Vector3(-.6f,0,-.8f)),(3f,Vector3.left)}){
+                string where=$"{(coach?"coach":"car")} and walker from {x} heading {heading}";
+                var start=path[0]+new Vector3(x,0,coach?13:9);
+                var route=new List<Vector3>{start,start+heading.normalized*24};
+                var lengths=new List<float>{0,24};
+                var walk=new WalkSignals();
+                var person=new StreetActor{Id=39,Kind=StreetKind.Walker,Position=start,Forward=heading.normalized,Speed=1.2f};
+                walk.Stage(person,1);person.RouteMeter=24;
+                var driver=new RoadMotion();driver.Start(network,path,meters,car,0);
+                var bus=new StreetActor{Kind=StreetKind.Bus,Key=3,Position=path[0],Forward=car.Forward};
+                float speed=4;
+                for(int k=0;k<700;k++){
+                    index.Clear();index.Add(walk.pose,walk.pose.Speed);
+                    if(coach)index.Add(bus,speed);else index.Add(driver.pose,driver.speed);
+                    walk.Advance(person,route,lengths,index,k*.1f,.1f);
+                    if(coach){
+                        var next=bus;next.Position+=bus.Forward*.4f;
+                        speed=index.Closing(bus,next,0,out _)?0:4;
+                        if(speed>0)bus=next;
+                    }else driver.Advance(network,index,path,meters,.1f,0,4.6f,200,map);
+                    var d=walk.pose.Position-(coach?bus:driver.pose).Position;
+                    Check(Mathf.Max(Mathf.Abs(d.z)-(coach?5.25f:2.29f),Mathf.Abs(d.x)-(coach?1.3f:.97f))>.1f,"clearance, "+where);
+                }
+                Check(walk.pose.RouteMeter>23.9f,"stuck walker, "+where);
+                Check((coach?bus.Position.z-path[0].z:driver.progress)>60,"stuck driver, "+where);
+            }
+        }
+
         public static void Run(){
             CheckNetworkTraffic();
             CheckFleet();
@@ -342,6 +376,8 @@ namespace Haven
             }
             Check(left&&merged&&!driver.pose.Passing&&driver.pose.Position.x==origin.x&&
                 driver.pose.Position.z>truck.Position.z+7,"complete pass and return");
+
+            CheckStandoff(map,network,path,meters,car);
 
             // Test steering and braking in addition to the gap query.
             var fire=truck;fire.Response=ResponseKind.Fire;fire.Position=origin-Vector3.forward*16;

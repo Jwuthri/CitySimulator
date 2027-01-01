@@ -36,7 +36,7 @@ def apply(path, model, w):
     area = path.with_name("areas.npy")
     cfg = json.loads(path.read_text())
     if (
-        cfg.get("version") not in (1, 2)
+        cfg.get("version") not in (1, 2, 3)
         or cfg["paths"] != model.meta
         or cfg["seed"] != SEED
         or cfg["areas_hash"] != digest(area)
@@ -59,7 +59,7 @@ def apply(path, model, w):
     ):
         raise ValueError("Invalid calibration parameters")
     d = model.d
-    if cfg["version"] == 2:
+    if cfg["version"] >= 2:
         from .local import extend
 
         file = path.with_name("balanced.npz" if cfg.get("balanced") else "journeys.npz")
@@ -72,9 +72,38 @@ def apply(path, model, w):
         raise ValueError("Local journeys require a version 2 profile")
     n = len(d.depart)
     bg, d.depart = background(d, params)
+    if cfg["version"] == 3:
+        bg, d.depart = resample(path, cfg, bg, d.depart)
     d.row = np.r_[bg, d.row[n:]]
     distances = np.r_[0.0, np.cumsum(model.roads.metres[d.path], dtype="f8")]
     d.km = np.diff(distances[d.ptr])[d.row] / 1000
     model.capacity = params["capacity"]
     model.reference = retime(w.p.graph, w.ix[0], factors, region)
     model.profile = cfg
+
+
+def resample(path, cfg, rows, times):
+    """Only resample complete background journeys. Never include passenger probes."""
+    name = cfg["assignment"]
+    if name not in ("spatial", "history"):
+        raise ValueError("Unknown traffic assignment")
+    src = path.parent / "forecast" / (name + ".npz")
+    if digest(src) != cfg["assignment_hash"]:
+        raise ValueError("Traffic assignment changed")
+    with np.load(src) as archive:
+        ix = archive["ix"]
+        ids = archive["ids"]
+        start = archive["depart"]
+    if (
+        ix.ndim != 1
+        or not len(ix)
+        or ix.dtype.kind != "i"
+        or ix.min() < 0
+        or ix.max() >= len(rows)
+        or not np.array_equal(ids, rows[ix])
+        or start.shape != ids.shape
+        or start.dtype != times.dtype
+        or np.any(abs(start.astype(float) - times[ix]) > 150)
+    ):
+        raise ValueError("Traffic assignment does not match the source journeys")
+    return rows[ix], start

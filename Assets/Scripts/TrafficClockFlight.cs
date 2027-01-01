@@ -29,51 +29,6 @@ namespace Haven
 
     public sealed partial class Mayor
     {
-        sealed class ClockPhases:IDisposable
-        {
-            readonly UnityEngine.LowLevel.PlayerLoopSystem original;
-            readonly string path;
-            readonly (string name, double time, double ms, int frame, int gc)[] slow=new (string,double,double,int,int)[32768];
-            int count;
-            double last;
-            string phase;
-            public ClockPhases(string folder){
-                path=Path.Combine(folder,"phases.csv");
-                original=UnityEngine.LowLevel.PlayerLoop.GetCurrentPlayerLoop();
-                var root=Wrap(original);
-                UnityEngine.LowLevel.PlayerLoop.SetPlayerLoop(root);
-            }
-            UnityEngine.LowLevel.PlayerLoopSystem Wrap(UnityEngine.LowLevel.PlayerLoopSystem part){
-                var children=part.subSystemList;
-                if(children==null||children.Length==0)return part;
-                var expanded=new System.Collections.Generic.List<UnityEngine.LowLevel.PlayerLoopSystem>();
-                foreach(var child in children){
-                    var name=child.type?.Name??"unknown";
-                    expanded.Add(new UnityEngine.LowLevel.PlayerLoopSystem{type=typeof(ClockPhases),updateDelegate=()=>Tick(name)});
-                    expanded.Add(Wrap(child));
-                }
-                var label="after_"+part.type?.Name;
-                expanded.Add(new UnityEngine.LowLevel.PlayerLoopSystem{type=typeof(ClockPhases),updateDelegate=()=>Tick(label)});
-                part.subSystemList=expanded.ToArray();
-                return part;
-            }
-            void Tick(string current){
-                double now=Time.realtimeSinceStartupAsDouble;
-                double ms=(now-last)*1000;
-                if(last>0&&ms>.8&&count<slow.Length)slow[count++]=(phase,now,ms,Time.frameCount,GC.CollectionCount(0));
-                last=now;phase=current;
-            }
-            public void Dispose(){
-                UnityEngine.LowLevel.PlayerLoop.SetPlayerLoop(original);
-                using var f=new StreamWriter(path);
-                f.WriteLine("phase,uptime_s,ms,frame,collections");
-                for(int i=0;i<count;i++){
-                    var v=slow[i];
-                    f.WriteLine(FormattableString.Invariant($"{v.name},{v.time:F7},{v.ms:F5},{v.frame},{v.gc}"));
-                }
-            }
-        }
-
         // Input cadence is independent of actual frame throughput. Compare at
         // the same 1/30 s boundaries including all camera transitions.
         IEnumerator TrafficClockFlight(bool paris){
@@ -83,11 +38,16 @@ namespace Haven
             if(hz!=0&&hz!=30&&hz!=60&&hz!=120)throw new ArgumentException("Expected 0, 30, 60 or 120");
             bool realtime=Array.IndexOf(args,"-realTrafficClock")>=0;
             if(realtime&&CityRendering.AuditPassengers)throw new ArgumentException("Audit requires fixed inputs");
+            // Use a longer street pass to include AppKit's initial window save,
+            // even when variations in loading time shift the camera changes.
             int streetArg=Array.IndexOf(args,"-streetSeconds");
-            int streetSeconds=streetArg<0?6:int.Parse(args[streetArg+1]);
+            int streetSeconds=6;
             bool streetOnly=Array.IndexOf(args,"-streetOnly")>=0;
-            if(streetSeconds<1||streetSeconds>180||!realtime&&(streetOnly||streetArg>=0))
-                throw new ArgumentException("Street timing options require -realTrafficClock and 1–180 seconds");
+            if(!realtime&&(streetOnly||streetArg>=0))
+                throw new ArgumentException("Street timing options require -realTrafficClock");
+            if(streetArg>=0&&(streetArg+1>=args.Length||!int.TryParse(args[streetArg+1],out streetSeconds)||
+                             streetSeconds<1||streetSeconds>180))
+                throw new ArgumentException("Expected -streetSeconds between 1 and 180");
             int group=realtime?1:hz==0?2:hz/30;
             string folder=Path.GetDirectoryName(Application.consoleLogPath);
             paceFrames=false;Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;
@@ -117,7 +77,6 @@ namespace Haven
             if(trace)trace.Prepare(times.Length);
             var hud=trace?new double[times.Length]:null;
             var gc=trace?new int[times.Length]:null;
-            using var phases=Array.IndexOf(args,"-clockPhases")<0?null:new ClockPhases(folder);
             foreach(string scene in new[]{"city","traffic","street"}){
                 if(streetOnly&&scene!="street")continue;
                 int duration=(scene=="street"?streetSeconds:6)*1000;
@@ -150,7 +109,8 @@ namespace Haven
                         if(sample<0)continue;
                         int i=frames++;
                         double now=Time.realtimeSinceStartupAsDouble;
-                        uptime[i]=now;times[i]=1000*(now-last);last=now;sum+=times[i];
+                        uptime[i]=now;
+                        times[i]=1000*(now-last);last=now;sum+=times[i];
                         intervals[i]=Time.unscaledDeltaTime*1000;
                         cpu[i]=ProfileElapsed(profileUpdate);cars[i]=trafficMs;
                         if(trace){

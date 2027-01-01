@@ -64,7 +64,7 @@ namespace Haven
         void WalkStep(int i,float now,float dt,bool continued){
             ref var b=ref others[i];var j=b.journey;
             j.walk.Advance(b.goal,j.path,j.meters,nearby,now,dt,continued,rainStreets);
-            b.actor=j.walk.pose;b.gait=b.actor.RouteMeter*6.4f;
+            b.actor=j.walk.pose;b.gait=j.walk.Gait;
         }
 
         // A driver writes only its own motion and reads this tick's snapshot,
@@ -135,7 +135,7 @@ namespace Haven
                 j.walk.Stage(a,frame);
                 if(Conditions.HasFlood&&rainStreets!=null&&a.Phase==RidePhase.None)ReviewWalk(j);
                 others[otherCount++]=new Other{journey=j,goal=a,actor=j.walk.pose,
-                    gait=j.walk.pose.RouteMeter*6.4f,selected=priority};
+                    gait=j.walk.Gait,selected=priority};
                 return;
             }
             // Timetable sampling remains authoritative for transit, parking

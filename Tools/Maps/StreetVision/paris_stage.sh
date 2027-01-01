@@ -11,7 +11,11 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
 out="$F/$1"
 if [[ ${2:-} == stage ]]; then
     mkdir "$out"
-    "$P" "$S/paris_compile.py" --workers 7 --output "$out/direct"
+    if [[ -n "${PARIS_REUSE_STAGE:-}" && -n "${PARIS_REUSE_INPUTS:-}" ]]; then
+        "$P" "$S/paris_compile.py" --workers 7 --output "$out/direct" --reuse "$PARIS_REUSE_STAGE" "$PARIS_REUSE_INPUTS"
+    else
+        "$P" "$S/paris_compile.py" --workers 7 --output "$out/direct"
+    fi
     "$P" "$S/paris_release.py" "$out/direct" "$out"
     set -- "$1" validate
 fi

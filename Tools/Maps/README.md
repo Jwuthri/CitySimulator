@@ -1,6 +1,6 @@
 # Offline region importer
 
-The Mac player contains the compiled data. These steps are for rebuilding the extracts. Run them from the Atlas project root with Python 3.12.
+The Mac player contains the compiled data. These steps are for rebuilding the extracts. Run them from the Tidehaven project root with Python 3.12. See the [external data reference](../../docs/EXTERNAL-DATA.md) for the source and update path of each file, including the difference between an installed extract, a cached update and a live request.
 
 ```sh
 python3 -m venv Build/py
@@ -71,6 +71,12 @@ All integers are little endian. Line IDs index the route array in `ParisRail.jso
 | Leg | 16-bit train index, 8-bit origin and destination call ordinals |
 
 The game allocates passengers and seats at runtime. The file contains feasible itineraries. It contains no individual passenger identities or recorded ridership.
+
+### Paris crime statistics
+
+[paris_crime.py](paris_crime.py) reads the SSMSI municipal CSV archive, departmental CSV and Paris arrondissement GeoJSON. It checks pinned source hashes, the reporting units and departmental totals, then triangulates arrondissement boundaries for the [crime map](../../Assets/Scripts/LiveParis/README.md#paris-crime-map). The installed extract holds 2024 and 2025 counts. The game generates fictional alerts separately.
+
+Run `Build/py/bin/python Tools/Maps/paris_crime.py --fetch --check` to populate `Build/inputs/ParisCrime/` and compare with `ParisCrime.json`. Omit `--fetch` for an offline comparison. Omitting `--check` writes the extract. A new reporting year requires reviewing the pinned release, hashes, boundaries and complete series before regenerating and rebuilding.
 
 ## Continuous Paris street view
 
@@ -153,7 +159,7 @@ Read the [player and source guide](../../Assets/Scripts/LiveParis/README.md#stre
 - [detail_ground.py](detail_ground.py) writes gzip ENV1 with a little-endian YYYYMMDD integer, 512 × 512 class bytes and 256 × 256 relative thermal bytes. Subtract 128 and divide by 8 to recover °C relative to the scene median. Rows run south to north.
 - [live_pulse.py](live_pulse.py) handles the smaller rolling JSON files. [city_survey.py](city_survey.py) manages the five heavier binaries per city, per-source retry stamps, coverage checks and atomic replacement.
 
-Run `Build/inputs/ParisUpdater/env/bin/python -B Tools/check-live-district.py` after building the Mac player to test all seven seed sets offline. For a visual pass launch `./Tools/mac.sh play --no-build --foreground -liveParisQA -streetLifeQA -liveMapTest 5` and repeat for IDs 6 through 11.
+Run `Build/inputs/ParisUpdater/env/bin/python -B Tools/check-live-district.py` after building the Mac player to test all seven district seed sets and Amsterdam’s city, places and drainage files offline. For a visual pass launch `./Tools/mac.sh play --no-build --foreground -liveParisQA -streetLifeQA -liveMapTest 5` and repeat for IDs 6 through 11.
 
 ### District data
 
@@ -244,3 +250,21 @@ python3 Tools/compare-paris-replays.py "$out"
 ```
 
 The player samples a full day twice at five-minute intervals with and without [PSG–Lorient](https://www.psg.fr/matchs/football-masculin/20252026/paris-vs-lorient-2026-05-02). It uses representative timetables and fixed lighting. The comparison script requires the original run and checks identical observations before scoring. Weighted absolute percentage error is the sum of absolute residuals divided by the sum of measured counts, expressed as a percentage. Occupancy uses mean absolute error in percentage points. The original occupancy inputs are reconstructed from the four April Saturdays and checked against the archived profile when available.
+
+#### Paris season calibration
+
+Run the following after the mobility import. The fetch step needs the updater Python environment and only fills missing exports in `Build/inputs/ParisSeason`. Preserve dated snapshots since both Paris and IDFM rotate public data.
+
+```sh
+Build/inputs/ParisUpdater/env/bin/python Tools/fetch-paris-season.py
+python3 Tools/Maps/paris_season.py
+python3 Tools/check-paris-season.py
+```
+
+The player loads `ParisSeason.json`. For the paired replay use the same Lorient launch above with `out=Build/ParisEvents/LorientSeason`. Run `python3 Tools/check-paris-replay.py "$out"`, then `python3 Tools/check-paris-season.py "$out"` to compare against LorientCalibrated on the exact same segment-hours. Use `-parisHistoryDay 2026-05-02` on an ordinary playable Paris launch for a dated start. With Calendar enabled, this date includes the home game. In the paired QA run, calendar feeds stay disabled and only the game toggles between passes. Scheduled works stay in both.
+
+- [PSG 2025–26](https://www.psg.fr/en/mens-football/fixtures/season/2025-26) and [2026–27](https://www.psg.fr/en/mens-football/fixtures/season/2026-27) provide kickoff, opponent and reported attendance. The [Nantes reschedule](https://www.psg.fr/content/programmation-de-la-26e-journee-de-ligue-1-2025-2026-paris-saint-germain-fc-nantes) lacks enough uncontaminated comparison dates. The neutral final is excluded. The road fit has 22 training games and three tests (2 May, 10 May, 12 December). At least two non-game controls from the same weekday within two weeks are required per segment and hour. The estimator scales by attendance, gives additional weight to repeat opponents or similar kickoffs on the same weekday and shrinks the median effect toward zero. The player blends 35% of this estimate with 65% of the local April model. Excess pressure spills over one adjacent road cell. This approximates intersection queues without reconstructing historical signal phases.
+- In `audit.json`, flow is weighted absolute percentage error and occupancy is mean absolute error in percentage points. Pairs compare the local weekday control with the season estimate alone. These are offline tests of the road component. The date-specific player also includes demand, weather, pickup traffic and construction. Fixtures ending late use only observations before midnight. This is retrospective because attendance and later control dates are available.
+- [IDFM](https://prim.iledefrance-mobilites.fr/fr/jeux-de-donnees/validations-reseau-surface-nombre-validations-par-jour-2eme-trimestre) operator, network and line codes are recorded in `bus-audit.json`. Group identifiers join to the existing service inventories. For long weekends use a bounded blend with typical Saturdays, requiring five later non-match observations and a median above 45% of the spring reference before using later data. Missing codes do not establish cancellations. The three tests exclude day-specific validations. Quarter-level hourly profiles may still contain those days.
+- [Open-Meteo historical weather](https://open-meteo.com/en/docs/historical-weather-api) supplies Paris hourly precipitation, temperature and wind. [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml) supplies LFPO visibility in Q2, converted from miles to kilometres. Missing visibility contributes no penalty. Outside the archive, use the corresponding month's mean hourly conditions. Effects on walking, bus demand, commuter bicycle cost, passing vehicle speed and road pressure are bounded assumptions.
+- [Paris circulation notices](https://opendata.paris.fr/explore/dataset/circulation_evenement/) supply known construction points and start/end times. This snapshot omits expired notices that the city had already removed. Bus detours use proximity to stops and an estimated daily capacity penalty. The [RATP weekend bulletin](https://www.bonjour-ratp.fr/actualites/articles/bulletin-travaux-2-mai/) and [May Day notice](https://www.bonjour-ratp.fr/actualites/articles/iv-travaux-1ermai-2026/) supply selected restrictions. Service loss uses line and approximate catchment, preserving existing reservations. The M3 replacement demand is a proxy on nearby services. This is not a complete historical vehicle or closure archive.

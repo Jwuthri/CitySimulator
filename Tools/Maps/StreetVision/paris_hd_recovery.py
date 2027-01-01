@@ -50,12 +50,20 @@ def full_successes():
     }
 
 
-def candidates(release):
+def candidates(release, excluded_trials=()):
     path = release / "ParisBuildings.sqlite"
     db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     inferred = {r[0] for r in db.execute("SELECT key FROM walls WHERE basis='inferred'")}
     db.close()
     inferred -= full_successes()
+    # The same frozen key/sid was already screened in those trials, including
+    # any that failed the image tests. Never enqueue it again as "new" evidence.
+    excluded = {
+        (r["prior"]["key"], r["prior"]["sid"])
+        for trial in excluded_trials for r in rows(trial / "candidates.jsonl")
+    }
+    prior_keys = {r["key"] for trial in excluded_trials for r in rows(trial / "photos.jsonl")}
+    inferred -= prior_keys
     catalog = json.loads((DIR / "letter-catalog.json").read_text())["items"]
     hd = {p.stem for p in (DIR / "hd").glob("*.jpg")}
     known = {}
@@ -71,7 +79,7 @@ def candidates(release):
     selected = {}
     for r in rows(DIR / "photos.jsonl"):
         k, sid = r["key"], r["sid"]
-        if k not in inferred or sid not in hd or sid not in catalog or "matrix" not in r:
+        if k not in inferred or (k, sid) in excluded or sid not in hd or sid not in catalog or "matrix" not in r:
             continue
         p = pred.get(k)
         if r["status"] == "ok":
@@ -233,6 +241,66 @@ def recover(row):
     return ref, (record, data.tobytes())
 
 
+def upper_structure(strip, height):
+    """Reject detail from foliage, sky and oblique neighbours with no coherent upper window grid."""
+    ppm = (strip.shape[0] - 1) / 24.92
+    width = strip.shape[1] / ppm
+    top, foot = round((25 - min(25, height)) * ppm), round((25 - 3.7) * ppm)
+    patch = cv2.resize(strip[top:foot], None, fx=20 / ppm, fy=20 / ppm, interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+    lines = cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD).detect(gray)[0]
+    if lines is None:
+        return False, {}
+    x, y, u, v = lines.reshape(-1, 4).T
+    dx, dy = abs(u - x), abs(v - y)
+    length = np.hypot(dx, dy)
+    vertical = (dy > 16) & (dx < .13 * dy)
+    horizontal = (dx > 13) & (dy < .13 * dx)
+    long = length > 13
+    aligned = vertical | horizontal
+    proportion = float(np.sum(length[aligned]) / max(1, np.sum(length[long])))
+    # Architectural structure should be present on both sides and not be
+    # confined to a roof edge or a single, isolated vertical strip.
+    bins = np.clip((4 * (x + u) * .5 / gray.shape[1]).astype(int), 0, 3)
+    xcols = np.bincount(bins[vertical], minlength=4)
+    row = np.minimum(1, ((y + v) / gray.shape[0]).astype(int))
+    bands = np.bincount(row[aligned], minlength=2)
+    nv, nh = int(vertical.sum()), int(horizontal.sum())
+    ok = (proportion >= .72 and nv >= max(7, .70 * width) and nh >= max(6, .5 * width)
+          and np.count_nonzero(xcols) >= 3 and min(bands) >= 4)
+    return bool(ok), dict(alignment=round(proportion, 4), vertical=nv, horizontal=nh,
+                           vertical_columns=xcols.tolist(), aligned_halves=bands.tolist())
+
+
+def finalize(out):
+    """Publish only projections with distributed architectural evidence."""
+    measured = list(rows(out / "measurements.jsonl"))
+    done = full_successes()
+    accepted, details = [], []
+    for r in measured:
+        k = r["key"]
+        data = (out / "walls" / (k + ".jpg")).read_bytes()
+        if sha(data) != r["sha256"]:
+            raise ValueError("Changed HD wall " + k)
+        strip = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        ok, structure = upper_structure(strip, r["estimate"])
+        result = "already_observed" if k in done else "ok" if ok else "ambiguous_structure"
+        details.append(dict(key=k, result=result, **structure))
+        if result == "ok":
+            r["quality"].update(structure)
+            accepted.append(r)
+    summary = dict(
+        measurements=len(measured), geometry=Counter(d["result"] for d in details),
+        qa=Counter(r["result"] for r in rows(out / "qa.jsonl")),
+        ready=len(accepted), reasons=Counter(r["prior_reason"] for r in accepted),
+        cameras=len({r["sid"] for r in accepted}), projections=Counter(r["projection"] for r in accepted),
+    )
+    for name, records in (("geometry", details), ("photos", accepted)):
+        atomic(out / (name + ".jsonl"), "".join(compact(r) + "\n" for r in records).encode())
+    atomic(out / "report.json", (json.dumps(summary, indent=2) + "\n").encode())
+    print(compact(summary))
+
+
 def main(args):
     cv2.setNumThreads(1)
     out = args.out
@@ -240,15 +308,18 @@ def main(args):
         (out / sub).mkdir(exist_ok=True, parents=True)
     if (out / "photos.jsonl").exists():
         raise FileExistsError("Completed trial already exists. Choose an empty --out directory.")
+    if (out / "measurements.jsonl").exists():
+        finalize(out)
+        return
     for name in ("inventory_paris.jsonl", "inventory_world.jsonl", "attributes.jsonl", "context.jsonl", "hd"):
         if not (out / name).exists():
             (out / name).symlink_to(DIR / name)
     frozen = out / "candidates.jsonl"
     if not frozen.exists():
-        atomic(frozen, "".join(compact(r) + "\n" for r in candidates(args.release)).encode())
+        atomic(frozen, "".join(compact(r) + "\n" for r in candidates(args.release, args.exclude_trial)).encode())
     records = list(rows(frozen))
     print("HD candidates", len(records), Counter(r["reason"] for r in records), flush=True)
-    counts, reasons = Counter(), Counter()
+    counts = Counter()
     accepted = []
     with ThreadPoolExecutor(args.workers) as pool, (out / "qa.jsonl").open("w") as audit:
         for index, (quality, result) in enumerate(pool.map(recover, records), 1):
@@ -260,19 +331,15 @@ def main(args):
                 accepted.append(row)
             if index % 100 == 0:
                 print(index, counts, flush=True)
-    done = full_successes()
-    final = [r for r in accepted if r["key"] not in done]
-    reasons.update(r["prior_reason"] for r in final)
-    summary = dict(candidates=len(records), qa=counts, removed_new_successes=len(accepted)-len(final),
-                   ready=len(final), reasons=reasons, cameras=len({r["sid"] for r in final}))
-    atomic(out / "photos.jsonl", "".join(compact(r) + "\n" for r in final).encode())
-    atomic(out / "report.json", (json.dumps(summary, indent=2) + "\n").encode())
-    print(compact(summary))
+    atomic(out / "measurements.jsonl", "".join(compact(r) + "\n" for r in accepted).encode())
+    finalize(out)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, default=DEFAULT)
     ap.add_argument("--release", type=Path, default=RELEASE)
+    ap.add_argument("--exclude-trial", type=Path, action="append", default=[],
+                    help="Omit all previous accepted keys and screened camera/wall pairs. Repeatable.")
     ap.add_argument("--workers", type=int, default=2)
     main(ap.parse_args())

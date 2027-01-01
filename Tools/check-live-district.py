@@ -1,12 +1,27 @@
 """Offline checks for installed district files, feed validation and refresh."""
-import gzip,struct,sys,unittest,tempfile,os
+import gzip,json,struct,sys,unittest,tempfile,os
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parent/'Maps'))
 import city_survey as survey,city_profiles,live_pulse
 from regions import out,regions
 
+# CityPulse.Start skips district jobs for Amsterdam. Check its installed layers separately.
+DISTRICT_CITIES = range(5, 12)
+
 class DistrictTest(unittest.TestCase):
+    def test_amsterdam(self):
+        self.assertEqual(set(regions), set(DISTRICT_CITIES) | {12})
+        with (out/'12.city').open('rb') as f:
+            self.assertEqual(struct.unpack('<4sI', f.read(8)), (b'THA1', 12))
+        with gzip.open(out/'Drainage12.bin') as f:
+            magic, city, count = struct.unpack('<4sII', f.read(12))
+            self.assertEqual((magic, city), (b'DRN1', 12))
+            self.assertGreater(count, 0)
+        places = json.loads((out/'Places12.json').read_bytes())['places']
+        self.assertTrue(places)
+        self.assertTrue(all(p['kind'] in range(8) and p['name'] for p in places))
+
     def test_time(self):
         def opened(mask,d,h):return bool(mask[(48*d+h)//8]&(1<<(h%8)))
         m=survey.schedule('Mo-Fr 09:30-13:00,14:00-18:00; We off; Sa 20:00-02:00')
@@ -19,7 +34,7 @@ class DistrictTest(unittest.TestCase):
         self.assertEqual(survey.schedule('24/7'),bytes([255])*42)
         self.assertIsNone(survey.schedule('PH 08:00-10:00'))
     def test_street_detail(self):
-        for i in regions:
+        for i in DISTRICT_CITIES:
             with self.subTest(city=i):
                 for file,expected in [('Access',{42,43,44,45,46,49}),('Fronts',{41}),('Locale',{i+45}),('Runways',{48})]:
                     with gzip.open(out/f'{file}{i}.bin') as f:
@@ -40,7 +55,7 @@ class DistrictTest(unittest.TestCase):
                 self.assertEqual(len(rows),1)
                 self.assertEqual(rows[0]['current'],1)
     def test_installed(self):
-        for i in regions:
+        for i in DISTRICT_CITIES:
             with self.subTest(city=i):
                 self.assertEqual(city_profiles.project(i,*regions[i][1:3]),(4088,4088))
                 r=(out/f'Relief{i}.bin').read_bytes()
@@ -130,7 +145,7 @@ class DistrictTest(unittest.TestCase):
             self.assertEqual(fetch.call_count,1)
     def test_almanac(self):
         import street_almanac
-        for city in regions:
+        for city in DISTRICT_CITIES:
             rows=[struct.unpack_from('<BffffiiH',r) for r in street_almanac.calendar(city,2026)]
             self.assertTrue(any(r[0]==20 and r[5]==20260101 for r in rows))
             if city==11:self.assertTrue(any(r[0]==21 and r[5]<=20261229<=r[6] for r in rows))

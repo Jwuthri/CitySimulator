@@ -566,6 +566,7 @@ namespace Haven
     [BurstCompile(CompileSynchronously = true)]
     internal struct RoutineJob : IJobChunk
     {
+        public int CycleWeatherCost;
         public CareOrder CarePlan;
         public ComponentTypeHandle<Resident> Residents;
         [ReadOnly] public NativeArray<Citizen> Plans;
@@ -948,7 +949,7 @@ namespace Haven
             if(cycles){
                 int ride=Journey.Ride(blocks);
                 trips.Offer(new TripOption{Code=CommuteMemory.Bike,Mode=TravelMode.Bicycle,Minutes=ride,
-                    Cost=60+11*ride+Taste(taste,2)});
+                    Cost=60+11*ride+Taste(taste,2)+CycleWeatherCost});
             }
             bool taxi=c.Age>=13 && (c.Age<18 || draw%1000>=1000-(c.StartMinute<390||c.EndMinute>=1260?160:c.IncomeTier>=2?85:35));
             int pickup=taxi?2+(int)((draw>>12)%4)+traffic/35:0;

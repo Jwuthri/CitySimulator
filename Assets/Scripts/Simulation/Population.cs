@@ -372,6 +372,7 @@ namespace Haven
             matching=MidnightProbe.Lap(matching,"employment");
             var routines = new RoutineJob
             {
+                CycleWeatherCost=mobility?.CycleCost??0,
                 Residents = world.EntityManager.GetComponentTypeHandle<Resident>(false),
                 Delays=delays,Headways=serviceHeadways,RepriceServices=serviceCostChanged,RepriceRoads=roadCostChanged,
                 Map = map, Plans = plans, Output = residents, Population = population, Advance = advance,

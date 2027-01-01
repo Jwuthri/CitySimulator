@@ -77,7 +77,7 @@ namespace Haven
                 float start=Min(b.meters[^1]*.4f,10+Roll(initial?85:10));
                 int id=-10001-sequence++;
                 int model=sim.mobility?.PassingVehicle(id)??StreetVehicles.PassingModel(id);
-                float speed=4.35f*(.85f+Roll(33)*.01f)*(model>=6?.61f:1);
+                float speed=(sim.mobility?.TravelSpeed??1)*4.35f*(.85f+Roll(33)*.01f)*(model>=6?.61f:1);
                 var actor=new StreetActor{Id=id,Key=id,Kind=StreetKind.Driver,Model=model,Speed=speed*.7f,RouteMeter=start};
                 RoadMotion.Sample(b.path,b.meters,start,out actor.Position,out actor.Forward);
                 bool clear=true;

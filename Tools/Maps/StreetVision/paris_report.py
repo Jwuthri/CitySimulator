@@ -43,7 +43,7 @@ def report(folder):
     validation=read(folder/'validation.json')
     assert validation['ok'] and not validation['errors']
     c=read(folder/'coverage.json')['totals']
-    assert c['edges']==c['compiled']+c['inferred']+c['retained']
+    assert c['edges']==c['compiled']+c.get('partial',0)+c['inferred']+c['retained']
     assert len(validation['arrondissements'])==20
     for name in ('stage','capture'):
         subprocess.run(['shasum','-a','256','-c',name+'.sha256'],cwd=folder,check=True,stdout=subprocess.DEVNULL)
@@ -53,7 +53,10 @@ def report(folder):
     checks=[]
     names=set()
     frames=[]
-    for path in (folder,folder/'shops'):
+    expanded=(B/'combined.json').exists()
+    routes=[folder,folder/'shops']
+    if expanded:routes.append(folder/'growth')
+    for path in routes:
         pose=read(path/'poses.json')
         assert len(pose)==40 and len({r['arr'] for r in pose})==20
         names.update(r['site'] for r in pose)
@@ -69,7 +72,7 @@ def report(folder):
                 assert check['capture']==digest(path/tag/f'game-{k}.png')
                 checks.append(check)
         frames.append(read(path/'frames.json'))
-    assert len(names)==40 and frames[0]['sha256']==frames[1]['sha256']
+    assert len(names)==20*len(routes) and all(f['sha256']==frames[0]['sha256'] for f in frames)
     assert frames[0]['sha256']==digest(APP/'Contents/Resources/Data/Managed/Assembly-CSharp.dll')
     with sqlite3.connect((folder/'ParisBuildings.sqlite').as_uri()+'?mode=ro',uri=True) as db:
         assert db.execute('PRAGMA quick_check').fetchone()[0]=='ok'
@@ -82,16 +85,20 @@ def report(folder):
         named=labelled("l.kind='building'")
         addressed=labelled("l.kind='address' AND l.status='inside'")
     signs=read(folder/'sign-conflicts.json')['totals']
-    photos=read(B/'photo-report.json')
-    hd=read(B/'letters-audit.json')
-    work=usage()
+    if expanded:
+        from paris_expansion_report import data
+        expansion,work=data(folder)
+    else:
+        photos=read(B/'photo-report.json')
+        hd=read(B/'letters-audit.json')
+        work=usage()
     out=folder/'report.md'
     lines=[]
     def write(t=''):
         lines.append(t)
     write('# Paris street survey')
     write()
-    write('[Original cameras](compare.html) · [Storefront cameras](shops/compare.html) · [Search the city](finder.html) · [Database](ParisBuildings.sqlite)')
+    write(('[New coverage](growth/compare.html) · ' if expanded else '')+'[Original cameras](compare.html) · [Storefront cameras](shops/compare.html) · [Search the city](finder.html) · [Database](ParisBuildings.sqlite)')
     write()
     write('## Coverage')
     write()
@@ -99,10 +106,23 @@ def report(folder):
     write()
     write('| Wall treatment | Count | Share |')
     write('|---|---:|---:|')
-    for title,key in [('Photo-based geometry','compiled'),('Inferred geometry','inferred'),('Existing rendering retained','retained')]:
+    for title,key in [('Photo-based geometry','compiled'),('Lower floors photographed','partial'),('Inferred geometry','inferred'),('Existing rendering retained','retained')]:
+        if key not in c:continue
         write(f"| {title} | {c[key]:,} | {c[key]/c['edges']:.1%} |")
     write()
-    write(f"Photo-based walls use fitted observations. {c['floor_count_adapted']:,} had their storey count reconciled to the building envelope. Inferred walls use nearby architectural patterns, map data and local building attributes. The separate material and storefront pass contributed observations to {c['additional_survey']:,} walls and can overlap either treatment.")
+    write(f"Photo-based walls use fitted observations. {c['floor_count_adapted']:,} had their storey count reconciled to the building envelope. Inferred walls use nearby architectural patterns, map data and local building attributes. The separate material and storefront pass surveyed {c['additional_survey']:,} walls and can overlap these treatments.")
+    if expanded:
+        write()
+        prev=expansion['previous']['photo']
+        write(f"The previous release used photo-based layouts on {prev:,} walls ({prev/c['edges']:.1%}). The current survey added {c['compiled']-prev:,}, preserving the earlier layouts. Another {c['partial']:,} walls use visible lower floors with a total of {c['observed_lower_rows']:,} measured upper rows. Their higher floors and roofs are inferred. {expansion['retail_pass'].get('inferred',0):,} walls with inferred geometry also received a separate photo review for materials or shops.")
+        write()
+        write('## Coverage by arrondissement')
+        write()
+        write('| District | Eligible walls | Previous layouts | Current layouts | Current share | Lower floors | Inferred | Existing |')
+        write('|---:|---:|---:|---:|---:|---:|---:|---:|')
+        earlier=read(B/'baseline/coverage.json')['arrondissements']
+        for n,r in read(folder/'coverage.json')['arrondissements'].items():
+            write(f"| {n} | {r['edges']:,} | {earlier[n]['compiled']:,} | {r['compiled']:,} | {r['compiled']/r['edges']:.1%} | {r.get('partial',0):,} | {r['inferred']:,} | {r['retained']:,} |")
     write()
     write(f"{addressed:,} building records have an address point inside the footprint. {named:,} have a mapped building name. Multiple names and addresses may refer to a single parcel. Coordinates mark the wall midpoint.")
     write()
@@ -116,7 +136,10 @@ def report(folder):
     write()
     write(f"All {len(checks)//2} camera pairs passed the game replay checks across {len(names)} targets. The largest pose differences were {max(q['deg'] for q in checks):.4f}° and {max(q['metres'] for q in checks):.4f} m between requested and logged game transforms. GPS alignment, transcription and visual accuracy are separate questions.")
     write()
-    write('The original route preserves the initial camera positions. The second route samples one additional shop per district from eligible photo-based walls that already had a legible sign. It cannot establish the percentage of shops found. The middle image in the viewer can switch to the earlier survey on the original route. Performance uses the original procedural baseline.')
+    write('The original route preserves the initial camera positions. The second route samples one additional shop per district from eligible photo-based walls that already had a legible sign. It cannot establish the percentage of shops found. Both use the original procedural baseline for timing.')
+    if expanded:
+        write()
+        write('The new coverage route compares the previous survey with the current one using the same player and different survey packages. It samples newly photographed walls and favors clear camera angles. These examples illustrate changes, and do not estimate how often the survey is accurate.')
     write()
     write('Uncapped stationary street views on the same signed build, with simulation paused. 120 frames per oblique view, 20 views per route. Background load can vary. These figures do not predict interactive driving performance.')
     write()
@@ -124,13 +147,26 @@ def report(folder):
     write()
     write('| Route | Original FPS | Updated FPS | Change | Original p95 ms | Updated p95 ms |')
     write('|---|---:|---:|---:|---:|---:|')
-    for label,f in zip(['Original cameras','Storefront cameras'],frames):
+    for label,f in zip(['Original cameras','Storefront cameras','New coverage vs previous survey'],frames):
         t=f['total']
         write(f"| {label} | {t['before']['fps']:.1f} | {t['after']['fps']:.1f} | {t['fps_pct']:+.1f}% | {t['before']['p95_ms']:.2f} | {t['after']['p95_ms']:.2f} |")
     write()
     write('## Processing')
     write()
-    write(f"Of {photos['planned']:,} candidates, {photos['counts']['ready']:,} passed projection and image screening. The geometry pass also included the 16 pilot walls. The HD pass produced {hd['ready']:,} close-ups. The collection cap left {hd['coverage']['unattempted']:,} eligible close-ups unattempted. {hd['errors']} request timed out.")
+    if expanded:
+        m=expansion['collection']
+        write(f"The original camera search covered {m['initial_candidates']:,} walls. {m['initial_screened']:,} passed projection and image screening. The expanded search has tried {m['candidate_walls']:,} unique walls, with {m['screened_walls']:,} passing at least one image screen, including lower-floor views. The 16 pilot walls are separate.")
+        write()
+        write(f"The HD cache holds {m['hd_bytes']/1e9:.1f} GB. The queues yielded {m['hd_ready']:,} shop close-ups, including alternate views. The previous 12 GB limit applied to shop images. An independent Luna pass flagged {m.get('review_hidden',0):,} obstructed or blurred crops and {m.get('review_split',0):,} with competing wall planes. These are counts of views. A different angle could still qualify the same wall.")
+        write()
+        write(f"Camera replay reproduced {m['replayed']:,} new standard-resolution crops byte for byte. This verifies the projection against the source image. GPS, building outlines, interpretation and fitted detail can still differ from the real street.")
+        write()
+        write('[Camera and coverage counts](expansion.json) · [Codex usage by queue](codex-usage.json) · [New coverage timings](growth/frames.json)')
+        write()
+        if work['incomplete'] or any(q['queue_left'] for q in work['pools'].values()):
+            write(f"At cutoff the logs contained {work['incomplete']:,} incomplete jobs and {sum(q['queue_left'] for q in work['pools'].values()):,} unsubmitted inputs across the queues. Only completed model results were eligible.")
+    else:
+        write(f"Of {photos['planned']:,} candidates, {photos['counts']['ready']:,} passed projection and image screening. The geometry pass also included the 16 pilot walls. The HD pass produced {hd['ready']:,} close-ups. {hd['coverage']['unattempted']:,} eligible close-ups remained unattempted, with {hd['errors']} recorded errors.")
     write()
     write(f"GPT-6 Luna through ChatGPT-authenticated Codex ran {work['jobs']:,} completed jobs, with a peak of {work['peak']} concurrent jobs. The logs show {work['tokens']['input_tokens']:,} input tokens, including {work['tokens']['cached_input_tokens']:,} cached tokens, and {work['tokens']['output_tokens']:,} output tokens. No metered OpenAI API requests for the citywide pass. No hand-edited façade or shop values.")
     write()

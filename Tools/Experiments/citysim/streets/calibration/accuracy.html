@@ -212,6 +212,21 @@
   </header>
   <main>
     <h1>Paris traffic accuracy</h1>
+    <div id="modes" class="row" hidden>
+      <label
+        >Demand model &nbsp;<select id="mode">
+          <option value="spatial">Withheld streets</option>
+          <option value="history">With local history</option>
+          <option value="previous">Previous replay</option>
+        </select></label
+      >
+      <label
+        >Evaluation &nbsp;<select id="period">
+          <option value="original">Nov 24 and Dec 1</option>
+          <option value="later">Dec 8 and 15 · additional dates</option>
+        </select></label
+      >
+    </div>
     <p id="about"></p>
     <div class="cards" id="cards"></div>
     <div class="pair">
@@ -227,6 +242,7 @@
         <div class="scroll"><table id="groups"></table></div>
         <p id="gains"></p>
         <p id="ranges"></p>
+        <p id="reference"></p>
       </section>
     </div>
     <section>
@@ -268,7 +284,7 @@
       <summary>Demand assumptions and training results</summary>
       <p id="method"></p>
       <div class="scroll"><table id="trials"></table></div>
-      <p>
+      <p id="old-method">
         Ranges resample 2 km grid cells 10,000 times, keeping all observations in each cell together. These
         ranges describe sensitivity to location, not uncertainty on new dates. Candidate shares are relative
         to the commuter population. The score combines count errors, congestion probability error and
@@ -298,265 +314,310 @@
   <script>
     "use strict";
     const $ = (id) => document.getElementById(id),
-      d = JSON.parse($("data").textContent),
-      num = (x) => Math.round(x).toLocaleString("en-US"),
-      pct = (x) => (x == null ? "—" : (x * 100).toFixed(1) + "%"),
-      signed = (x) => (x > 0 ? "+" : "") + num(x),
-      sum = (a, f) => a.reduce((n, x) => n + f(x), 0);
-    const esc = (x) => String(x).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    const table = (id, head, rows) =>
-      ($(id).innerHTML =
-        "<thead><tr>" +
-        head.map((h) => "<th>" + h + "</th>").join("") +
-        "</tr></thead><tbody>" +
-        rows.map((r) => "<tr>" + r.map((x) => "<td>" + x + "</td>").join("") + "</tr>").join("") +
-        "</tbody>");
-    const sites = d.sites.map((s, i) => {
-      const avg = (f) => sum(s.rows, f) / s.rows.length;
-      const error = (k) => avg((x) => Math.abs(x.observed - x[k]));
-      const city = s.department === "75",
-        ring = city && /^(PI|PE) /.test(s.label);
-      return {
-        ...s,
-        i,
-        city,
-        ring,
-        obs: avg((x) => x.observed),
-        base: avg((x) => x.baseline),
-        now: avg((x) => x.local),
-        error: error("local"),
-        gain: error("baseline") - error("local"),
-      };
-    });
-    const city = sites.filter((s) => s.city),
-      rows = city.flatMap((s) => s.rows);
-    $("about").textContent =
-      city.length +
-      " Paris counters · " +
-      num(rows.length) +
-      " sensor hours · " +
-      Array.from(new Set(rows.map((x) => x.day)))
-        .sort()
-        .join(" and ") +
-      ". The same reserved sites were reviewed previously. This is a retrospective comparison.";
-    function card(label, b, a, fmt) {
-      return (
-        "<article>" +
-        label +
-        "<strong class='" +
-        (a > b ? "bad" : a < b ? "good" : "") +
-        "'>" +
-        fmt(a) +
-        "</strong><small>Baseline " +
-        fmt(b) +
-        "</small></article>"
-      );
-    }
-    $("cards").innerHTML =
-      ["paris", "suburbs"]
-        .map((k) =>
-          card(
-            k === "paris" ? "Paris count error" : "Suburban count error",
-            d[k].baseline.wape,
-            d[k].local.wape,
-            pct,
-          ),
-        )
-        .join("") +
-      card("Zero-flow counters", d.baseline.silent, d.local.silent, num) +
-      card("Congestion Brier score", d.baseline.brier, d.local.brier, (x) => x.toFixed(5));
-    const hours = [6, 7, 8, 9, 10].map((h) => rows.filter((x) => x.start === h));
-    const lines = ["observed", "baseline", "local"].map((k) =>
-      hours.map((rs) => sum(rs, (x) => x[k]) / rs.length),
-    );
-    const max = Math.ceil(Math.max(...lines.flat()) / 200) * 200,
-      colors = ["#132f42", "#a65c33", "#008877"];
-    let svg =
-      '<svg viewBox="0 0 480 212" role="img" aria-label="Average Paris volumes for observed, baseline and local trips">';
-    for (let i = 0; i <= 4; i++) {
-      let y = 160 - 35 * i;
-      svg +=
-        '<path stroke="#dee9eb" d="M46 ' +
-        y +
-        'H460"/><text x="39" y="' +
-        (y + 4) +
-        '" text-anchor="end">' +
-        num((i * max) / 4) +
-        "</text>";
-    }
-    hours.forEach(
-      (rs, i) =>
-        (svg += '<text x="' + (60 + 95 * i) + '" y="181" text-anchor="middle">' + (6 + i) + ":00</text>"),
-    );
-    lines.forEach((a, j) => {
-      let pts = a.map((v, i) => [60 + i * 95, 160 - (140 * v) / max]);
-      svg +=
-        '<g fill="' +
-        colors[j] +
-        '"><polyline fill="none" stroke="' +
-        colors[j] +
-        '" stroke-width="3" points="' +
-        pts.join(" ") +
-        '"/>' +
-        pts
-          .map(
-            ([x, y], i) =>
-              '<circle cx="' + x + '" cy="' + y + '" r="4"><title>' + num(a[i]) + "</title></circle>",
+      report = JSON.parse($("data").textContent);
+    const modes = $("modes"),
+      mode = $("mode"),
+      period = $("period");
+    if (!report.views) modes.style.display = "none";
+    else modes.hidden = false;
+    function show() {
+      period.disabled = mode.value === "previous";
+      if (period.disabled) period.value = "original";
+      const d = report.views
+          ? period.disabled
+            ? report.previous
+            : report.views[mode.value + "-" + period.value]
+          : report,
+        num = (x) => Math.round(x).toLocaleString("en-US"),
+        pct = (x) => (x == null ? "—" : (x * 100).toFixed(1) + "%"),
+        signed = (x) => (x > 0 ? "+" : "") + num(x),
+        sum = (a, f) => a.reduce((n, x) => n + f(x), 0);
+      const esc = (x) => String(x).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const table = (id, head, rows) =>
+        ($(id).innerHTML =
+          "<thead><tr>" +
+          head.map((h) => "<th>" + h + "</th>").join("") +
+          "</tr></thead><tbody>" +
+          rows.map((r) => "<tr>" + r.map((x) => "<td>" + x + "</td>").join("") + "</tr>").join("") +
+          "</tbody>");
+      const sites = d.sites.map((s, i) => {
+        const avg = (f) => sum(s.rows, f) / s.rows.length;
+        const error = (k) => avg((x) => Math.abs(x.observed - x[k]));
+        const city = s.department === "75",
+          ring = city && /^(PI|PE) /.test(s.label);
+        return {
+          ...s,
+          i,
+          city,
+          ring,
+          obs: avg((x) => x.observed),
+          base: avg((x) => x.baseline),
+          now: avg((x) => x.local),
+          error: error("local"),
+          gain: error("baseline") - error("local"),
+        };
+      });
+      const city = sites.filter((s) => s.city),
+        rows = city.flatMap((s) => s.rows);
+      $("about").textContent =
+        city.length +
+        " Paris counters · " +
+        num(rows.length) +
+        " sensor hours · " +
+        Array.from(new Set(rows.map((x) => x.day)))
+          .sort()
+          .join(" and ") +
+        (d.mode
+          ? " · " +
+            num(d.vehicles) +
+            " simulated vehicle trips. " +
+            (d.mode === "history"
+              ? "Earlier readings on these Paris streets inform demand."
+              : "No counts from the reserved streets were used to fit demand.") +
+            " Baseline is the previous simulation. Suburban observations stay fixed." +
+            (d.omitted ? " " + d.omitted + " unmatched readings omitted." : "")
+          : ". The same reserved sites were reviewed previously. This is a retrospective comparison.");
+      function card(label, b, a, fmt) {
+        return (
+          "<article>" +
+          label +
+          "<strong class='" +
+          (a > b ? "bad" : a < b ? "good" : "") +
+          "'>" +
+          fmt(a) +
+          "</strong><small>Baseline " +
+          fmt(b) +
+          "</small></article>"
+        );
+      }
+      $("cards").innerHTML =
+        ["paris", "suburbs"]
+          .map((k) =>
+            card(
+              k === "paris" ? "Paris count error" : "Suburban count error",
+              d[k].baseline.wape,
+              d[k].local.wape,
+              pct,
+            ),
           )
           .join("") +
-        '<text x="' +
-        (54 + j * 145) +
-        '" y="208">● ' +
-        ["Observed", "Baseline", "Replay"][j] +
-        "</text></g>";
-    });
-    $("chart").innerHTML = svg + "</svg>";
-    $("means").textContent =
-      "Average hourly count · " +
-      num(d.paris.local.observed) +
-      " observed, " +
-      num(d.paris.baseline.predicted) +
-      " baseline, " +
-      num(d.paris.local.predicted) +
-      " replay.";
-
-    const diff = (x) =>
-      '<span class="' +
-      (x > 0 ? "bad" : x < 0 ? "good" : "") +
-      '">' +
-      (x > 0 ? "+" : "") +
-      x.toFixed(1) +
-      "</span>";
-    table(
-      "groups",
-      ["Area", "Baseline", "Replay", "Δ points"],
-      [
-        ["Périphérique", (s) => s.ring],
-        ["Other Paris streets", (s) => s.city && !s.ring],
-        ["Suburbs", (s) => !s.city],
-      ].map(([label, f]) => {
-        let rs = sites.filter(f).flatMap((s) => s.rows),
-          error = (k) => sum(rs, (x) => Math.abs(x[k] - x.observed)) / sum(rs, (x) => x.observed),
-          b = error("baseline"),
-          a = error("local");
-        return [label, pct(b), pct(a), diff(100 * (a - b))];
-      }),
-    );
-    $("gains").textContent =
-      city.filter((s) => s.gain > 0).length +
-      " Paris counters improved, " +
-      city.filter((s) => s.gain < 0).length +
-      " worsened and " +
-      city.filter((s) => !s.gain).length +
-      " were unchanged. Lower is better for all four measures.";
-    $("ranges").textContent =
-      "Estimated reduction in error, in percentage points (95% range) · " +
-      Object.entries(d.intervals)
-        .filter(([, v]) => v)
-        .map(([k, v]) => k + " " + v.points.map((x) => x.toFixed(1)).join(" to "))
-        .join(" · ") +
-      ". Negative values indicate worsening.";
-    let filtered = [];
-    function render() {
-      const q = $("search").value.toLowerCase(),
-        key = $("sort").value;
-      filtered = sites.filter(
-        (s) =>
-          ({
-            city: s.city,
-            ring: s.ring,
-            other: s.city && !s.ring,
-            outer: !s.city,
-            silent: s.city && !s.base && s.obs,
-            remain: s.city && !s.now && s.obs,
-            worse: s.city && s.gain < 0,
-          })[$("filter").value] && (s.label + " " + s.street + " " + s.id).toLowerCase().includes(q),
+        card("Zero-flow counters", d.baseline.silent, d.local.silent, num) +
+        card("Congestion Brier score", d.baseline.brier, d.queue_brier ?? d.local.brier, (x) => x.toFixed(5));
+      const hours = [6, 7, 8, 9, 10].map((h) => rows.filter((x) => x.start === h));
+      const lines = ["observed", "baseline", "local"].map((k) =>
+        hours.map((rs) => sum(rs, (x) => x[k]) / rs.length),
       );
-      const score = (s) => ({ error: s.error, gain: s.gain, loss: -s.gain, volume: s.obs })[key];
-      filtered.sort((a, b) => score(b) - score(a));
-      $("found").textContent = filtered.length + " counters";
+      const max = Math.ceil(Math.max(...lines.flat()) / 200) * 200,
+        colors = ["#132f42", "#a65c33", "#008877"];
+      let svg =
+        '<svg viewBox="0 0 480 212" role="img" aria-label="Average Paris volumes for observed, baseline and local trips">';
+      for (let i = 0; i <= 4; i++) {
+        let y = 160 - 35 * i;
+        svg +=
+          '<path stroke="#dee9eb" d="M46 ' +
+          y +
+          'H460"/><text x="39" y="' +
+          (y + 4) +
+          '" text-anchor="end">' +
+          num((i * max) / 4) +
+          "</text>";
+      }
+      hours.forEach(
+        (rs, i) =>
+          (svg += '<text x="' + (60 + 95 * i) + '" y="181" text-anchor="middle">' + (6 + i) + ":00</text>"),
+      );
+      lines.forEach((a, j) => {
+        let pts = a.map((v, i) => [60 + i * 95, 160 - (140 * v) / max]);
+        svg +=
+          '<g fill="' +
+          colors[j] +
+          '"><polyline fill="none" stroke="' +
+          colors[j] +
+          '" stroke-width="3" points="' +
+          pts.join(" ") +
+          '"/>' +
+          pts
+            .map(
+              ([x, y], i) =>
+                '<circle cx="' + x + '" cy="' + y + '" r="4"><title>' + num(a[i]) + "</title></circle>",
+            )
+            .join("") +
+          '<text x="' +
+          (54 + j * 145) +
+          '" y="208">● ' +
+          ["Observed", "Baseline", "Replay"][j] +
+          "</text></g>";
+      });
+      $("chart").innerHTML = svg + "</svg>";
+      $("means").textContent =
+        "Average hourly count · " +
+        num(d.paris.local.observed) +
+        " observed, " +
+        num(d.paris.baseline.predicted) +
+        " baseline, " +
+        num(d.paris.local.predicted) +
+        " replay.";
+
+      const diff = (x) =>
+        '<span class="' +
+        (x > 0 ? "bad" : x < 0 ? "good" : "") +
+        '">' +
+        (x > 0 ? "+" : "") +
+        x.toFixed(1) +
+        "</span>";
       table(
-        "list",
-        ["Street", "ID", "Observed", "Baseline", "Replay", "Mean abs. error", "Δ error"],
-        filtered.map((s) => [
-          '<button data-id="' + s.i + '">' + esc(s.label) + "</button>",
-          esc(s.id),
-          num(s.obs),
-          num(s.base),
-          num(s.now),
-          num(s.error),
-          diff(-s.gain),
+        "groups",
+        ["Area", "Baseline", "Replay", "Δ points"],
+        [
+          ["Périphérique", (s) => s.ring],
+          ["Other Paris streets", (s) => s.city && !s.ring],
+          ["Suburbs", (s) => !s.city],
+        ].map(([label, f]) => {
+          let rs = sites.filter(f).flatMap((s) => s.rows),
+            error = (k) => sum(rs, (x) => Math.abs(x[k] - x.observed)) / sum(rs, (x) => x.observed),
+            b = error("baseline"),
+            a = error("local");
+          return [label, pct(b), pct(a), diff(100 * (a - b))];
+        }),
+      );
+      $("gains").textContent =
+        city.filter((s) => s.gain > 0).length +
+        " Paris counters improved, " +
+        city.filter((s) => s.gain < 0).length +
+        " worsened and " +
+        city.filter((s) => !s.gain).length +
+        " were unchanged. Lower is better for all four measures.";
+      $("ranges").textContent =
+        "Estimated reduction in error, in percentage points (95% range) · " +
+        Object.entries(d.intervals)
+          .filter(([, v]) => v)
+          .map(([k, v]) => k + " " + v.points.map((x) => x.toFixed(1)).join(" to "))
+          .join(" · ") +
+        ". Negative values indicate worsening.";
+      $("reference").textContent = !d.mode
+        ? ""
+        : d.mean
+          ? "Simple forecast using each counter’s earlier hourly mean · " +
+            pct(d.mean.wape) +
+            " error over " +
+            num(d.mean.n) +
+            " observations."
+          : "Direct estimate from similar roads before routing · " + pct(d.prior.wape) + " error.";
+      let filtered = [];
+      function render() {
+        const q = $("search").value.toLowerCase(),
+          key = $("sort").value;
+        filtered = sites.filter(
+          (s) =>
+            ({
+              city: s.city,
+              ring: s.ring,
+              other: s.city && !s.ring,
+              outer: !s.city,
+              silent: s.city && !s.base && s.obs,
+              remain: s.city && !s.now && s.obs,
+              worse: s.city && s.gain < 0,
+            })[$("filter").value] && (s.label + " " + s.street + " " + s.id).toLowerCase().includes(q),
+        );
+        const score = (s) => ({ error: s.error, gain: s.gain, loss: -s.gain, volume: s.obs })[key];
+        filtered.sort((a, b) => score(b) - score(a));
+        $("found").textContent = filtered.length + " counters";
+        table(
+          "list",
+          ["Street", "ID", "Observed", "Baseline", "Replay", "Mean abs. error", "Δ error"],
+          filtered.map((s) => [
+            '<button data-id="' + s.i + '">' + esc(s.label) + "</button>",
+            esc(s.id),
+            num(s.obs),
+            num(s.base),
+            num(s.now),
+            num(s.error),
+            diff(-s.gain),
+          ]),
+        );
+      }
+      $("search").value = "";
+      $("filter").value = "city";
+      $("controls").oninput = render;
+      render();
+      $("list").onclick = (e) => {
+        if (!e.target.dataset.id) return;
+        const s = sites[e.target.dataset.id];
+        $("title").textContent = s.label + " · " + s.id;
+        $("match").textContent =
+          (s.street || "Unnamed road") +
+          " · " +
+          s.gap +
+          " m match distance · " +
+          (s.connected === null
+            ? "Connectivity unknown for this additional site."
+            : (s.connected ? "In" : "Outside") +
+              " main driving network · " +
+              num(s.routes) +
+              " original commuter groups cross this link over the full morning.");
+        $("way").href = "https://www.openstreetmap.org/way/" + s.way;
+        table(
+          "history",
+          ["Date / survey", "Time", "Observed", "Baseline", "Replay", "Bias"],
+          s.rows
+            .slice()
+            .sort((a, b) => String(a.day).localeCompare(String(b.day)) || a.start - b.start)
+            .map((x) => [
+              esc(x.day),
+              x.start + "–" + x.end,
+              num(x.observed),
+              num(x.baseline),
+              num(x.local),
+              signed(x.local - x.observed),
+            ]),
+        );
+        $("detail").showModal();
+      };
+      $("close").onclick = () => $("detail").close();
+      $("download").onclick = () => {
+        const csv = [
+          ["site", "edge", "day", "start", "end", "observed", "baseline", "replay"],
+          ...filtered.flatMap((s) =>
+            s.rows.map((x) => [s.id, s.edge, x.day, x.start, x.end, x.observed, x.baseline, x.local]),
+          ),
+        ]
+          .map((r) => r.join(","))
+          .join("\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        a.download = d.mode ? d.mode + "-" + d.period + ".csv" : "traffic-readings.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      $("old-method").hidden = !!d.mode;
+      $("trials").hidden = !!d.mode;
+      if (d.mode) {
+        $("method").textContent =
+          "Both replays use complete routes and count vehicles after they leave the queue. The new model resamples those routes to match demand estimates from similar roads. With local history enabled, earlier readings replace those estimates where available in Paris. The Brier score measures error in the congestion probabilities fitted to each simulation’s queues and flows. Lower values are better. The comparison uses identical dates and locations for both models. The 95% ranges resample 2 km blocks 10,000 times. The original dates have been examined previously. The additional dates test the same morning assumptions on later observations.";
+        return;
+      }
+      $("method").textContent =
+        "The baseline adds copies of commuter routes. The replay can also draw from " +
+        num(d.pool[1]) +
+        " simulated weekday routes and " +
+        num(d.pool[2]) +
+        " synthetic service routes between mapped facilities. Training uses separate roads and earlier dates in Paris. The same simulated morning is compared with both dates. Zero-flow counters recorded vehicles but the simulation predicted none in any tested hour. The Brier score measures the mean squared error of congestion probabilities.";
+      table(
+        "trials",
+        ["Trial", "Copies", "Diary", "Service", "Paris", "Suburbs", "95th percentile", "Score"],
+        d.trials.map((t, i) => [
+          i + (t.balanced ? " · rerouted" : "") + (d.best === i ? " ✓" : ""),
+          pct(t.params.extra),
+          pct(t.params.diary || 0),
+          pct(t.params.service || 0),
+          pct(t.city),
+          pct(t.suburbs),
+          t.p95.toFixed(1) + " min",
+          t.score.toFixed(4),
         ]),
       );
     }
-    $("controls").oninput = render;
-    render();
-    $("list").onclick = (e) => {
-      if (!e.target.dataset.id) return;
-      const s = sites[e.target.dataset.id];
-      $("title").textContent = s.label + " · " + s.id;
-      $("match").textContent =
-        (s.street || "Unnamed road") +
-        " · " +
-        s.gap +
-        " m match distance · " +
-        (s.connected ? "In" : "Outside") +
-        " main driving network · " +
-        num(s.routes) +
-        " original commuter groups cross this link over the full morning.";
-      $("way").href = "https://www.openstreetmap.org/way/" + s.way;
-      table(
-        "history",
-        ["Date / survey", "Time", "Observed", "Baseline", "Replay", "Bias"],
-        s.rows
-          .slice()
-          .sort((a, b) => String(a.day).localeCompare(String(b.day)) || a.start - b.start)
-          .map((x) => [
-            esc(x.day),
-            x.start + "–" + x.end,
-            num(x.observed),
-            num(x.baseline),
-            num(x.local),
-            signed(x.local - x.observed),
-          ]),
-      );
-      $("detail").showModal();
-    };
-    $("close").onclick = () => $("detail").close();
-    $("download").onclick = () => {
-      const csv = [
-        ["site", "edge", "day", "start", "end", "observed", "baseline", "replay"],
-        ...filtered.flatMap((s) =>
-          s.rows.map((x) => [s.id, s.edge, x.day, x.start, x.end, x.observed, x.baseline, x.local]),
-        ),
-      ]
-        .map((r) => r.join(","))
-        .join("\n");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-      a.download = "traffic-readings.csv";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
-    $("method").textContent =
-      "The baseline adds copies of commuter routes. The replay can also draw from " +
-      num(d.pool[1]) +
-      " simulated weekday routes and " +
-      num(d.pool[2]) +
-      " synthetic service routes between mapped facilities. Training uses separate roads and earlier dates in Paris. The same simulated morning is compared with both dates. Zero-flow counters recorded vehicles but the simulation predicted none in any tested hour. The Brier score measures the mean squared error of congestion probabilities.";
-    table(
-      "trials",
-      ["Trial", "Copies", "Diary", "Service", "Paris", "Suburbs", "95th percentile", "Score"],
-      d.trials.map((t, i) => [
-        i + (t.balanced ? " · rerouted" : "") + (d.best === i ? " ✓" : ""),
-        pct(t.params.extra),
-        pct(t.params.diary || 0),
-        pct(t.params.service || 0),
-        pct(t.city),
-        pct(t.suburbs),
-        t.p95.toFixed(1) + " min",
-        t.score.toFixed(4),
-      ]),
-    );
+    mode.onchange = period.onchange = show;
+    show();
   </script>
 </html>

@@ -23,8 +23,10 @@ namespace Haven
         readonly List<Crossing> marks=new List<Crossing>();
         readonly List<int> nearby=new List<int>();
         int stamp=-1,next;
-        float progress,lastGoal;
+        float progress,lastGoal,detour;
         bool crossing,initial;
+        Vector3 aside;
+        internal float Gait=>(pose.RouteMeter+detour)*6.4f;
         internal bool Active=>marks.Count!=0||pose.Hold==TrafficHold.Crossing;
         internal StreetActor pose;
         internal int Count=>marks.Count;
@@ -105,7 +107,7 @@ namespace Haven
 
         internal void Stage(StreetActor goal,int frame){
             if(stamp!=frame-1||goal.RouteMeter<lastGoal-.1f){
-                progress=goal.RouteMeter;next=0;crossing=false;initial=true;
+                progress=goal.RouteMeter;next=0;crossing=false;initial=true;aside=default;detour=0;
                 while(next<marks.Count&&marks[next].end<=progress)next++;
                 if(next<marks.Count&&progress>marks[next].start)crossing=true;
                 pose=goal;
@@ -156,9 +158,9 @@ namespace Haven
             // The route is immutable during this frame's substeps. The last
             // accepted pose is exactly the start of the next clearance test.
             var position=pose.Position;var heading=pose.Forward;
-            if(!sameFrame||RoadMotion.ReferenceSampling||RoadMotion.VerifySampling){
+            if(!sameFrame||aside!=default||RoadMotion.ReferenceSampling||RoadMotion.VerifySampling){
                 RoadMotion.Sample(path,meters,before,out var p,out var f);
-                if(sameFrame&&RoadMotion.VerifySampling){
+                if(sameFrame&&aside==default&&RoadMotion.VerifySampling){
                     RoadMotion.WalkChecks++;
                     if(!p.Equals(position)||!f.Equals(heading))
                         throw new System.InvalidOperationException("Pedestrian pose mismatch");
@@ -172,17 +174,28 @@ namespace Haven
                     reason=TrafficHold.Crossing;target=before;
                 }else if(here>.01f)target=Lerp(before,target,Lerp(.86f,.35f,InverseLerp(.01f,.12f,here)));
             }
-            if(target>before){
+            if(target>before||aside!=default){
                 RoadMotion.Sample(path,meters,target,out var there,out var forward);
-                if(index.FootClearance(position,there,dt)){
-                    progress=target;position=there;heading=forward;
+                var here=position+aside;
+                // A driver waiting for this walker can't clear the way.
+                // Go round a stopped vehicle, or both stay put for good.
+                var want=index.Sidestep(here,there,forward,aside!=default);
+                var shift=Vector3.MoveTowards(aside,want,Max(pace,goal.Speed)*dt);
+                bool round=want!=default&&(want-shift).sqrMagnitude>.06f;
+                var at=(round?position:there)+shift;
+                if(index.FootClearance(here,at,dt)){
+                    if(!round){progress=target;position=there;heading=forward;}
+                    else if((at-here).sqrMagnitude>.000001f){
+                        heading=(at-here).normalized;detour+=(at-here).magnitude;
+                    }
+                    aside=shift;
                 }else reason=TrafficHold.Crossing;
             }
             if(crossing&&progress>=marks[next].end){next++;crossing=false;}
             pose=goal;pose.Hold=reason;pose.RouteMeter=progress;
             if(progress>.01f&&progress<meters[meters.Count-1]-.02f)pose.ResumeMinute=0;
             pose.Speed=dt>0?(progress-before)/dt:0;
-            pose.Position=position;pose.Forward=heading;
+            pose.Position=position+aside;pose.Forward=heading;
             if(pose.Activity==StreetActivity.FamilyWalk)
                 pose.FamilyOffset(clearance);
             if(pose.Bicycle&&pose.Speed>.5f){
@@ -201,13 +214,39 @@ namespace Haven
         // Mid-block crossings, parking manoeuvres and a stationary queue
         // still matter when no signal is present. Allow stepping away from
         // a vehicle which has already encroached on the pedestrian.
+        // ponytail: one pass, so two touching bodies can still clip a shoulder.
+        internal Vector3 Sidestep(Vector3 from,Vector3 to,Vector3 heading,bool rounding){
+            var start=to;
+            int cx=FloorToInt(to.x/Cell),cz=FloorToInt(to.z/Cell);
+            for(int z=cz-1;z<=cz+1;z++)
+            for(int x=cx-1;x<=cx+1;x++)
+            for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
+                ref readonly var e=ref entries[k];
+                if(e.x!=x||e.z!=z||!Parked(e)||Abs(e.p.y-to.y)>1.6f)continue;
+                // Just outside the gap at which a driver holds for a walker.
+                var right=MappedStreets.Right(e.f);
+                float along=Vector3.Dot(to-e.p,e.f),side=Vector3.Dot(to-e.p,right);
+                float length=e.half+.52f,width=e.width+.52f;
+                if(Abs(along)>=length||Abs(side)>=width)continue;
+                // Passengers stepping off a coach walk straight out.
+                var back=from-e.p;
+                float fore=Vector3.Dot(back,e.f),flank=Vector3.Dot(back,right);
+                if(!rounding&&Max(Abs(along)-e.half,Abs(side)-e.width)>Max(Abs(fore)-e.half,Abs(flank)-e.width))continue;
+                // Stay on the side already taken, so nobody cuts through.
+                if(Abs(Vector3.Dot(heading,e.f))>.7f)to+=right*((flank<0?-width:width)-side);
+                else to+=e.f*((fore<0?-length:length)-along);
+            }
+            return to-start;
+        }
+        static bool Parked(in Entry e)=>!e.walker&&e.speed<.05f;
+
         internal bool FootClearance(Vector3 from,Vector3 to,float dt){
             int cx=FloorToInt(to.x/Cell),cz=FloorToInt(to.z/Cell);
             for(int z=cz-1;z<=cz+1;z++)
             for(int x=cx-1;x<=cx+1;x++)
             for(int k=heads[Bucket(x,z)];k!=0;k=entries[k].next){
                 ref readonly var e=ref entries[k];
-                if(e.x!=x||e.z!=z||e.walker||Abs(e.p.y-to.y)>1.6f)continue;
+                if(e.x!=x||e.z!=z||e.walker||dt>0&&Parked(e)||Abs(e.p.y-to.y)>1.6f)continue;
                 var d=to-e.p;
                 if(d.sqrMagnitude>81)continue;
                 // Both endpoints use the same spatial candidates and lateral gap.

@@ -3,6 +3,8 @@
 Run paris_photo_evening.py pass1 --collect. Later passes can specify additional
 --source-plan paths. The scan coordinator supplies signs/photos-finished after
 each pass. Each sign journal and its leases belong to that pass only.
+A visibleN pass reuses cached originals offline unless --secondary is set.
+Secondary workers give the first two surveys priority on the shared rate gate.
 """
 
 import argparse
@@ -17,7 +19,7 @@ import cv2
 import paris_photo_letters as worker
 from draw import digest
 from paris_photo_index import DIR
-from paris_photo_report import atomic
+from paris_photo_report import atomic, records
 
 E = DIR / "evening"
 PRIMARY = E / "primary-hd-sids.json"
@@ -42,12 +44,14 @@ def primary_ids():
 
 
 class Extensions(worker.SharedLimit):
-    def __init__(self, folder, primary):
+    def __init__(self, folder, primary, secondary=False):
         super().__init__(120, END)
         self.primary = primary
         self.folder = folder
         self.owners = {}
         self.offset = 0
+        self.secondary = secondary
+        self.earliest = 0
 
     def rate(self):
         # All extensions together stay below 0.5/s until the root queue
@@ -69,6 +73,49 @@ class Extensions(worker.SharedLimit):
                     gate.flush()
                     return
             time.sleep(min(2.0, seconds))
+
+    def optional_rate(self, now):
+        # Re-evaluate spare capacity before every secondary reservation. While
+        # the initial queue is live, keep most of the 0.5/s for pass1. Allow
+        # a larger share once its 1.5/s is released and pass1 catches up.
+        phase = E / "pass1"
+        done = (phase / "letters-finished").exists()
+        if not (phase / "letters-plan.json").exists():
+            return 0.0
+        backlog = 0 if done else json.loads((phase / "letters-plan.json").read_text())["remaining_requests"]
+        if not (DIR / "letters-finished").exists():
+            if backlog >= 450:
+                return 0.0
+            return 0.10 if backlog >= 80 else 0.24
+        if done:
+            return 2.0
+        margin = 1.70 - (backlog + 25) / max(self.end - now, 1.0)
+        return max(0.0, min(0.85 if backlog >= 80 else 1.45, margin))
+
+    def may_submit(self):
+        if not self.secondary:
+            return True
+        now = time.time()
+        if now < self.earliest:
+            return False
+        speed = self.optional_rate(now)
+        if speed <= 0 or worker.pause_epoch() > now:
+            self.earliest = now + 5
+            return False
+        # All optional processes share this throttle in addition to the
+        # common start gate. Missing a slot never reserves a camera or bytes.
+        with (E / "letter-optional-next").open("a+") as fp:
+            fcntl.flock(fp, fcntl.LOCK_EX)
+            fp.seek(0)
+            self.earliest = float(fp.read().strip() or 0)
+            if self.earliest > now:
+                return False
+            self.earliest = now + 1 / speed
+            fp.seek(0)
+            fp.truncate()
+            fp.write(str(self.earliest))
+            fp.flush()
+            return True
 
     def read_claims(self, log):
         log.seek(self.offset)
@@ -96,6 +143,7 @@ class Extensions(worker.SharedLimit):
 
     def complete(self, c, processed, charged):
         """Wait for originals in progress elsewhere to become reusable cache hits."""
+        resolved = {}
         for sid, hits in c.choices.items():
             if not any(h["key"] not in processed for h in hits):
                 continue
@@ -107,7 +155,12 @@ class Extensions(worker.SharedLimit):
                 if not (DIR / "letters-finished").exists():
                     return False
             elif sid in self.owners:
-                if not (E / self.owners[sid] / "letters-finished").exists():
+                owner = E / self.owners[sid]
+                if owner not in resolved:
+                    resolved[owner] = {
+                        r["sid"] for r in records(owner / "letter-requests.jsonl") if r["event"] == "finish"
+                    }
+                if sid not in resolved[owner] and not (owner / "letters-finished").exists():
                     return False
             else:
                 return False
@@ -124,6 +177,9 @@ class CachedOnly:
 
     def reserved(self):
         return self.ids
+
+    def may_submit(self):
+        return False
 
     def claim(self, sid):
         raise RuntimeError("Unexpected cache-only reservation " + sid)
@@ -145,15 +201,21 @@ class CachedOnly:
 
 def run(args):
     if re.fullmatch(r"visible[0-9]+", args.name):
-        worker.CACHE_ONLY = True
+        worker.CACHE_ONLY = not args.secondary
     elif not re.fullmatch(r"pass[0-9]+", args.name):
         raise ValueError("Expected a numbered pass")
+    if args.cache_only:
+        worker.CACHE_ONLY = True
     run = E / args.name
     if not run.is_dir():
         raise ValueError("Initialize the photo pass first")
     lease = (run / "letters.lock").open("a")
     fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    plans = args.source_plan or [DIR / "extra_sphere/schedule.jsonl", E / "pin0.jsonl"]
+    plans = args.source_plan or (
+        [E / "cached_next.jsonl"]
+        if args.name == "pass2"
+        else [DIR / "extra_sphere/schedule.jsonl", E / "pin0.jsonl"]
+    )
     if not all(p.is_file() for p in plans):
         raise FileNotFoundError("Missing camera plans")
     if not (run / "hd").exists():
@@ -174,12 +236,17 @@ def run(args):
     primary = None if worker.CACHE_ONLY else primary_ids()
     worker.configure_pass(run, plans, END)
     candidates = worker.Candidates()
-    worker.collect(candidates, CachedOnly(candidates) if worker.CACHE_ONLY else Extensions(run, primary))
+    worker.collect(
+        candidates, CachedOnly(candidates) if worker.CACHE_ONLY else Extensions(run, primary, args.secondary)
+    )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name")
+    dispatch = parser.add_mutually_exclusive_group()
+    dispatch.add_argument("--secondary", action="store_true")
+    dispatch.add_argument("--cache-only", action="store_true")
     parser.add_argument("--source-plan", action="append", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--collect", action="store_true")

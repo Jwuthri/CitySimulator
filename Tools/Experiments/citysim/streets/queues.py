@@ -52,6 +52,7 @@ def load(
     active,
     crossings=None,
     peak_wait=None,
+    trace=None,
 ):
     """One event per representative per approach. Integer arrival buckets,
     continuous headways. Stable FIFO for ties. No upstream spillback."""
@@ -98,6 +99,14 @@ def load(
                 cross = green(cross, p, cycle)
             if i < active:
                 tail[e] = cross
+                if trace is not None:
+                    # Reserve one slot per monitored link on each route.
+                    lookup, cursor, visits, clock = trace
+                    if lookup[e] >= 0:
+                        j = cursor[i]
+                        visits[j] = lookup[e]
+                        clock[j] = int(cross)
+                        cursor[i] += 1
                 if peak_wait is not None and 6 * 3600 <= t < 10 * 3600:
                     peak_wait[e] += (np.ceil(cross) - t) * weight
                 # A physical counter records passage, including a possible
@@ -126,7 +135,18 @@ def load(
 
 
 def assign(
-    r, data, ids, depart, weight, cycle=80, active=None, *, crossings=None, capacity=1.0, peak_wait=None
+    r,
+    data,
+    ids,
+    depart,
+    weight,
+    cycle=80,
+    active=None,
+    *,
+    crossings=None,
+    capacity=1.0,
+    peak_wait=None,
+    trace=None,
 ):
     if weight <= 0 or cycle < 30 or not 0 < capacity <= 2:
         raise ValueError("Check vehicle weight and signal cycle")
@@ -153,4 +173,5 @@ def assign(
         len(ids) if active is None else active,
         crossings,
         peak_wait,
+        trace,
     )

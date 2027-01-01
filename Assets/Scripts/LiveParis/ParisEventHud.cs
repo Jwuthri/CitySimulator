@@ -100,7 +100,7 @@ namespace Haven
             if(R(x,y+302,327,29).Contains(mouseUI))tip=note;
             var counts=R(x,y+332,327,21);
             Txt(counts,$"Boardings / h    Bus {p.busHour:N0}    Tram {p.tramHour:N0}",12,Muted);
-            if(counts.Contains(mouseUI))tip=$"Modelled across Paris services · {p.surfaceMisses:N0} over capacity this hour · {p.busTransfers:N0} bus and {p.tramTransfers:N0} tram transfers planned today";
+            if(counts.Contains(mouseUI))tip=$"{p.busAboard:N0} aboard {p.busVehicles:N0} buses · {p.busLeft:N0} missed boardings today · {p.busTransfers:N0} rail to bus transfers";
             void Preview(CityPulse.Row row){
                 p.TryNow(row,localTime*60);
                 LiveLook(p.scenario.Gateway(localTime*60),row.area?2650:250,6,57);

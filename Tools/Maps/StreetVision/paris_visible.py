@@ -34,7 +34,7 @@ def remeasure(item):
     stats=visibility(frame,mask,dict(s,estimate=height))
     if stats['bottom']<.96:
         return 'base_cut_off'
-    full=stats['coverage']>=.93 and stats['upper']>=.77
+    full=stats['coverage']>=.93 and stats['upper']>=.77 and not r.get('lower_only')
     if not full:
         visible=np.flatnonzero(mask[::-1].mean(1)<.94)
         reach=(visible[0] if len(visible) else len(mask))*25/len(mask)

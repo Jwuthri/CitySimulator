@@ -84,7 +84,7 @@ namespace Haven
             }else foreach(var item in p.Calendar)
                 if(item.kind=="football"&&item.text.Contains("Auxerre")){game=item;break;}
             if(game.at>0){
-                p=sim.mobility=new ParisMobility(sim,ParisGeo.Local(System.DateTimeOffset.FromUnixTimeSeconds(game.at)).Date);
+                p=sim.mobility=new ParisMobility(sim,ParisGeo.Local(System.DateTimeOffset.FromUnixTimeSeconds(game.at)).Date){historical=replay!=null};
                 p.off=true;
             }
             int start=game.at>0?(int)ParisGeo.Local(System.DateTimeOffset.FromUnixTimeSeconds(game.at)).TimeOfDay.TotalMinutes:1245;

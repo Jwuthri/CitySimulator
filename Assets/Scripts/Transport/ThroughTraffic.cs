@@ -343,7 +343,7 @@ namespace Haven
                 }
                 if(!clear)continue;
                 int key=-10000-id;
-                trip.cruise=4.35f*(.85f+RandomInt(33)*.01f);
+                trip.cruise=(sim.mobility?.TravelSpeed??1)*4.35f*(.85f+RandomInt(33)*.01f);
                 var a=new StreetActor{Id=key,Key=key,Home=-1,Slot=-1,Kind=StreetKind.Driver,Model=sim.mobility?.PassingVehicle(key)??StreetVehicles.PassingModel(key),
                     Position=m.pose.Position,Forward=m.pose.Forward,Tile=m.pose.Tile,Speed=trip.cruise*.7f,Network=-1};
                 // Retain the lane reservation, headway and signals of the

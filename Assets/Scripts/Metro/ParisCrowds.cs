@@ -151,6 +151,7 @@ namespace Haven
                     }
                 }
             }
+            sim.mobility.DispatchSurface();
             foreach(int i in receiving){
                 var totals=transferTotals[i];
                 for(int k=1;k<totals.Length;k++)totals[k]+=totals[k-1];
@@ -195,8 +196,8 @@ namespace Haven
             foreach(var row in diversions)row?.Clear();
             minute=-1;
         }
-        internal void Divert(Vector3 at,int start,int road,int walk){
-            DailyPickups+=road;DailyWalks+=walk;
+        internal void Divert(Vector3 at,int start,int road,int walk,bool fromBus=false){
+            if(!fromBus){DailyPickups+=road;DailyWalks+=walk;}
             for(int m=start;m<Min(1440,start+10);m++)
                 (diversions[m]??=new List<(Vector3,int,int)>()).Add((at,road,walk));
         }

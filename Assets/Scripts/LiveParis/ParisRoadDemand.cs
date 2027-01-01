@@ -44,13 +44,20 @@ namespace Haven
                 float relativePeak=peak/Max(4,site.busy*1.35f+baseline*.007f);
                 squared+=Min(1,relativePeak*relativePeak);sites++;
                 foreach(var w in today)if(Parc(w)){
-                    int relative=h-FloorToInt(w.start/60)+3;
+                    int relative=h-RoundToInt(w.start/60)+3;
                     if((uint)relative>=6)continue;
-                    site.flow=Max(0,site.flow+site.delta[relative]);
-                    site.busy=Clamp(site.busy+site.deltaK[relative],0,100);
+                    float flow=site.delta[relative],occupation=site.deltaK[relative];
+                    int dayKey=date.Year*10000+date.Month*100+date.Day;
+                    if(season.response.TryGetValue((site.id,dayKey),out var estimate)||
+                       season.response.TryGetValue((site.id,0),out estimate)){
+                        flow=Lerp(flow,estimate.q[relative],.35f);
+                        occupation=Lerp(occupation,estimate.k[relative],.35f);
+                    }
+                    site.flow=Max(0,site.flow+RoundToInt(flow));
+                    site.busy=Clamp(site.busy+occupation,0,100);
                 }
                 // Do not add neighbouring counters repeatedly on shared road cells.
-                float busy=site.busy*1.35f+site.flow*.007f;
+                float busy=(site.busy*1.35f+site.flow*.007f)/TravelSpeed;
                 int u=RoundToInt(site.x/16f),v=RoundToInt(site.z/16f);
                 for(int z=Max(0,v-7);z<=Min(Grid.N-1,v+7);z++)
                 for(int x=Max(0,u-7);x<=Min(Grid.N-1,u+7);x++){
@@ -60,6 +67,7 @@ namespace Haven
                     if(n>SensorPressure(cell))measuredRoads[cell]=Min(52,n);
                 }
             }
+            Spillback();
             parcPeak=sites==0?1:Sqrt(squared/sites);
         }
         internal int PassingDemand(int original)=>RoundToInt(original*Lerp(1,intensity,.65f));

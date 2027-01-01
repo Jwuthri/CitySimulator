@@ -8,8 +8,6 @@ import collections
 import concurrent.futures as cf
 import datetime
 import fcntl
-import json
-import os
 import shutil
 import time
 from pathlib import Path
@@ -27,6 +25,7 @@ class Storage(photo.Limit):
     marker=B/'pano-retry-until'
 
     def wait(self):
+        if self.offline:raise RuntimeError('Uncached camera requested during offline run')
         while True:
             try:
                 remaining=float(self.marker.read_text())-time.time()
@@ -85,8 +84,7 @@ def generate(run,plans,skip):
             for site in group['sites']:
                 k=site['key']
                 if k in done or k in owned or (k,sid) in used:continue
-                if site['width']>50 or site['h']>35:continue
-                if k in owned:raise ValueError('Duplicate wall')
+                if site['width']>50 or (site['h']>35 and not site.get('lower_only')):continue
                 owned.add(k)
                 g=cameras.setdefault(sid,dict(source=src,sites=[]))
                 g['sites'].append(site)
@@ -95,7 +93,8 @@ def generate(run,plans,skip):
         cached=(B/src['path']).exists()
         full=any(s.get('proposed_full',True) for s in group['sites'])
         unseen=any(s.get('novel',s['first']) for s in group['sites'])
-        return (not cached,not full,not unseen,-len(group['sites']),min(s['score'] for s in group['sites']))
+        priority=min(s.get('priority',0) for s in group['sites'])
+        return (not cached,priority,not full,not unseen,-len(group['sites']),min(s['score'] for s in group['sites']))
     result=sorted(cameras.values(),key=priority)
     print('plan',run,len(owned),'walls',len(result),'cameras',sum((B/g['source']['path']).exists() for g in result),'cached')
     return result
@@ -103,13 +102,14 @@ def generate(run,plans,skip):
 
 def run(args):
     archive=setup(args.name)
-    lease=(B/'photos.lock').open('a')
+    lease=((archive if args.cached_only else B)/'photos.lock').open('a')
     fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
     photo.WALLS=archive/'walls'
     cv2.setNumThreads(1)
     until=datetime.datetime.fromisoformat(args.until)
     if until.tzinfo is None or until.timestamp()>END:raise ValueError('Window')
     limit=Storage(args.rpm,until.timestamp())
+    limit.offline=args.cached_only
     groups=generate(archive,args.plan,args.skip)
     recent=collections.deque(maxlen=25)
     counts=collections.Counter()
@@ -119,6 +119,9 @@ def run(args):
         cached=(B/group['source']['path']).exists()
         records=photo.compute(group,limit)
         for rec,site in zip(records,group['sites']):
+            if site.get('lower_only'):
+                if not 7.5<=site['estimate']<=25:raise ValueError('Invalid lower extent')
+                rec.update(extent='lower',observed=site['estimate'],lower_only=True)
             for key in ('estimate','survey_height','clear_rays','proposed_full','novel'):
                 if key in site:rec[key]=site[key]
         return records,cached
@@ -157,6 +160,7 @@ if __name__=='__main__':
     p.add_argument('name')
     p.add_argument('plan',nargs='+',type=Path)
     p.add_argument('--skip',type=Path,action='append',default=[])
+    p.add_argument('--cached-only',action='store_true')
     p.add_argument('--until',default='2027-01-01T16:42:00-08:00')
     p.add_argument('--rpm',type=int,choices=range(1,541),default=420)
     p.add_argument('--workers',type=int,choices=range(1,17),default=16)

@@ -18,7 +18,7 @@
 
 Zone a street, run a metro line under it, then click someone on the pavement and follow them to work. Their commute, rent, health and friendships come from the same simulation that runs the city, so you can change a service and see what it does to one person's day.
 
-**[Live cities](docs/LIVE-PARIS.md)** · Choose **Cities → Real maps**, select Paris, San Francisco, New York, London, Tokyo, Barcelona or Dubai, then click the **Live** card. See airport weather, flights, scheduled transit, bike-share stations and estimated street activity. Open the weather card for air, water, service updates and nearby events. Explore mapped canopy, survey-based buildings and neighborhood night lighting. Rewind up to seven days. Coverage varies by city. [Data sources and automatic updates](Assets/Scripts/LiveParis/README.md) include [CityBikes](https://citybik.es/) and OpenStreetMap.
+**[Live cities](docs/LIVE-PARIS.md)** · Choose **Cities → Real maps**, select a city and open its **Live** card. Paris opens as a playable city. Use **All feeds** to explore observations and replay, or **Crime** beside **Events** to compare recorded counts and see simulated alerts. [External data](#external-data) explains what the app downloads, what works offline and which results the game simulates.
 
 **[New in Fusion 0.20.5](FUSION-0205.md)** · Build bike lanes, follow taxi pickups and shop deliveries, move a family and inspect the metro ramps.
 
@@ -55,7 +55,7 @@ There is more to manage once the city grows:
 
 ## Cities
 
-Seven real city centers are built from OpenStreetMap data and work offline. Each covers about 8 × 8 km.
+Eight real city centers built from OpenStreetMap data work offline. Each covers about 8 × 8 km. Paris, San Francisco, New York, London, Tokyo, Barcelona and Dubai have detailed Live layers. Amsterdam has a smaller set of feeds for weather, aviation and recorded history. The Union Square reconstruction shares San Francisco’s feeds.
 
 <table>
 <tr>
@@ -80,7 +80,7 @@ Seven real city centers are built from OpenStreetMap data and work offline. Each
 </tr>
 </table>
 
-<sub>New York is the seventh. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
+<sub>New York and Amsterdam are also available. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</sub>
 
 Press **X** to toggle street names. Select a building and open **Details → Studio** to [fit a photo, describe a facade, add a storefront or restyle a neighborhood](docs/GUIDE.md#architecture-studio). The offline tools work without an API key. Luna and Sol require OpenAI access.
 
@@ -155,7 +155,7 @@ The simulation runs on Unity Entities with Burst jobs over a 512 × 512 grid of 
 | [`Assets/Scripts/Simulation`](Assets/Scripts/Simulation) | Population, jobs, health, finances and events |
 | [`Assets/Scripts/Transport`](Assets/Scripts/Transport) | Streets, traffic, parking and seat reservations |
 | [`Assets/Scripts/Architecture`](Assets/Scripts/Architecture) | Procedural buildings and street details |
-| [`Assets/StreamingAssets/Regions`](Assets/StreamingAssets/Regions) | Offline data for the seven real cities |
+| [`Assets/StreamingAssets/Regions`](Assets/StreamingAssets/Regions) | Bundled maps, timetables, surveys and reference data for eight cities |
 | [`Tools/Maps`](Tools/Maps/README.md) | Importer that compiles those regions |
 | [`Tools/Experiments`](Tools/Experiments/README.md) | Python API for headless policy and transit experiments |
 | [`Atlas`](Atlas) | The earlier Atlas edition, kept as its own project |
@@ -168,7 +168,7 @@ Run these from the project root. `check-fusion.sh` makes its own build. The play
 | --- | --- |
 | `./Tools/mac.sh test` | Simulation rules, in the editor |
 | `./Tools/mac.sh smoke` | Original cities, editing, passengers and saves |
-| `./Tools/mac.sh maps` | The seven real cities |
+| `./Tools/mac.sh maps` | The eight real cities |
 | `./Tools/mac.sh maps -photoQA` | Street labels, photo building preview, undo and save round trip |
 | `./Tools/mac.sh lots` | Building design, parking and construction |
 | `./Tools/mac.sh planning -zoningQA` | Zoning on bends, night markers, building previews, purchase and undo |
@@ -191,11 +191,32 @@ Run `./Tools/mac.sh help` to list every target. Set `UNITY_EDITOR` if Unity is i
 - Rendering: [street materials](EASTBANK-SURFACES.md), [vegetation](VEGETATION.md) and [street models](STREET-MODELS.md)
 - Paris research: [transit](Tools/Experiments/TRANSIT.md), [passengers](Tools/Experiments/PASSENGERS.md), [traffic](Tools/Experiments/TRAFFIC.md) and [commuter learning](Tools/Experiments/LEARNING.md)
 
+## External data
+
+The [external data reference](docs/EXTERNAL-DATA.md) lists the providers, input formats, files, refresh intervals and fallback rules for each city. The [Live data guide](Assets/Scripts/LiveParis/README.md) gives endpoint and layer details. For a concrete example, a bus in Paris can follow a published timetable, carry simulated riders and pass a road counter showing last week’s traffic.
+
+| Data type | Examples | How it reaches the game |
+| --- | --- | --- |
+| **Static** | Installed maps, playable Paris rail and commuter model, crime statistics, utility infrastructure, drainage, photo-derived façades | [Import scripts](Tools/Maps/README.md) convert source files into [bundled assets](Assets/StreamingAssets/Regions). The installed copy changes with a new build. |
+| **Periodically refreshed** | Viewer timetables, bike networks, traffic archives, Live Paris map, district surveys, public data catalogue | The bundled Mac helper checks for due updates and writes local replacements. The app can use the installed edition offline. [Update schedule](docs/EXTERNAL-DATA.md#background-updates) |
+| **Dynamic** | Aircraft, airport weather, road notices, bike inventories, rain gauges, regional power and service alerts | Unity requests observations directly. The helper also retrieves forecasts, calendars and transit reports. [Polling and expiry](docs/EXTERNAL-DATA.md#runtime-feeds) vary by source. |
+| **On demand** | Paris **Open data** pins | Searching the catalogue is local. Selecting a layer or requesting another page sends a spatial query to its publisher. [Catalogue and queries](docs/EXTERNAL-DATA.md#on-demand-and-optional-inputs) |
+| **Simulated** | Individual journeys, passenger loads, flood depths and the crime alert feed | Game rules use the inputs above. Changing every frame does not make a value a live observation. |
+
+### Reading the Paris layers
+
+- **Traffic** requests the same weekday and hour seven days ago. Missing sections fall back to an archived week. Active road notices are a separate feed.
+- The **Métro** viewer and **All feeds → Transit** use refreshed operator schedules. The playable railway, passenger demand and commuter network have their own [installed data](docs/EXTERNAL-DATA.md#playable-paris).
+- **Crime → Recorded** compares official 2024 and 2025 figures for eight categories across all 20 arrondissements. **Simulated alerts** creates district-level reports on the game clock. The app has no live police dispatch feed.
+- **Replay** can use up to seven days of locally recorded observations. Coverage depends on what the player received. A first visit can have gaps.
+
+The Mac app includes the updater. Normal use requires no Python installation. See [storage and troubleshooting](docs/EXTERNAL-DATA.md#storage-and-recovery) for cache paths, update logs and offline behavior.
+
 ## Map data and credits
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Vector tiles from [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://openmaptiles.org/). The adapted map databases are distributed separately from the game under the [Open Data Commons Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See the [data notice](Assets/StreamingAssets/Regions/NOTICE.txt) and [source release, coordinates and record counts](Assets/StreamingAssets/Regions/regions.json).
 
-Building heights can be estimates, and the passenger networks are simulated. They do not provide real schedules or directions. In the game, open **Cities → Real maps → Map sources** for the same credits.
+Some building heights are estimates. Published schedules inform the transit views, while the game estimates movement and occupancy. Use the operators’ own services for travel planning. Open **Cities → Real maps → Map sources** for map credits.
 
 - Vehicles, people and some buildings adapted from [Mint models](STREET-MODELS.md), CC0
 - Resident head adapted from the [MakeHuman base mesh](ResidentHead.md), CC0
@@ -203,8 +224,8 @@ Building heights can be estimates, and the passenger networks are simulated. The
 
 ### Live district data
 
-Choose **Weather → Streets** in any of the seven Live cities. The [data guide](Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity) covers elevation, road rules, businesses, commuting, street objects, vegetation, night lighting, parking, vehicles, changing buildings and each city’s local sources. The Mac app checks for updates automatically.
+Choose **Weather → Streets** in any of the seven cities with district surveys. The [data guide](Assets/Scripts/LiveParis/README.md#district-surveys-and-local-activity) covers elevation, road rules, businesses, commuting, street objects, vegetation, night lighting, parking, vehicles, changing buildings and each city’s local sources. The Mac app checks for updates automatically.
 
-Open **Weather → Streets → Street life → Street detail** in any of the seven live cities. Visit shops, parking and local survey sites, explore indoor routes by floor, and inspect surface heat and coastal conditions. The [street detail guide](Assets/Scripts/LiveParis/README.md#street-detail) covers all ten layers, measured and estimated values, city coverage, automatic updates and usage terms.
+Open **Weather → Streets → Street life → Street detail** in any of the seven cities with district surveys. Visit shops, parking and local survey sites, explore indoor routes by floor, and inspect surface heat and coastal conditions. The [street detail guide](Assets/Scripts/LiveParis/README.md#street-detail) covers all ten layers, measured and estimated values, city coverage, automatic updates and usage terms.
 
 Select **Weather → Streets → Street life** to visit a café, station or school. Look for outdoor tables at noon, crowds after train arrivals, delivery scooters, sweepers and seasonal birds. Road materials, signs, crossings and street trees appear as you zoom in. These scenes combine mapped objects, schedules and estimated activity. Cloud and sunlight data refresh in the background. Reopen a city to load refreshed surveys. The [street life guide](Assets/Scripts/LiveParis/README.md#street-life) covers sources, coverage, local clocks and offline behavior.

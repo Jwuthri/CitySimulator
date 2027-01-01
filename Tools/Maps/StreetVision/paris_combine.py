@@ -93,7 +93,7 @@ class Survey:
     def geometry(self,s):
         k=s['key']
         row=self.geo[k]
-        return compile_candidate((dict(s,path=self.root/'walls'/(k+'.jpg')),row))[3] is not None
+        return compile_candidate((dict(s,path=self.root/'walls'/(k+'.jpg'),lower_only=self.lower(k)),row))[3] is not None
 
 
 @lru_cache(maxsize=256)

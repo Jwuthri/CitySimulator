@@ -40,7 +40,8 @@ namespace Haven
                 float gap=Separation(next,b,b.p);
                 if(entering){
                     if(gap>=.35f)continue;
-                }else if(gap>=.16f||gap>=Separation(prior,b,b.p)-.0001f){
+                // Something standing still cannot close the last few centimetres.
+                }else if(gap>=(b.speed==0&&!b.walker?.05f:.16f)||gap>=Separation(prior,b,b.p)-.0001f){
                     if(dt==0||b.speed==0)continue;
                     var at=b.p+b.f*(dt*b.speed);
                     gap=Separation(next,b,at);

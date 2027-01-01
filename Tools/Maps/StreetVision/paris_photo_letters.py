@@ -102,7 +102,7 @@ class SharedLimit(Limit):
 
 def catalog():
     """Pin original picture URL, sensor dimensions and size estimate from the offline catalog."""
-    if CACHE_ONLY:
+    if ACTIVE.name.startswith("visible"):
         items = {}
         # Only camera metadata. Shop bounds and poses must come exclusively
         # from the current survey's own sign and photo journals.
@@ -285,7 +285,7 @@ class Candidates:
             if p["sha256"] != row["sha256"] or p["source"]["licence"] != "etalab-2.0":
                 raise ValueError("Changed wall " + key)
             sid = p["sid"]
-            if CACHE_ONLY and sid not in self.items:
+            if ACTIVE.name.startswith("visible") and sid not in self.items:
                 continue
             item = self.items[sid]
             if p["source"]["hd"] != item["url"]:
@@ -575,6 +575,8 @@ def collect(c, extension=None):
                         reason = "exhausted"
                     break
                 else:
+                    if extension and not extension.may_submit():
+                        break
                     area = min((a for a, g in choices.items() if g), key=lambda a: (district[a], a))
                     _, sid, hits = choices[area].pop()
                     online = True
@@ -629,7 +631,7 @@ def collect(c, extension=None):
                 last = now
             if reason and not pending:
                 break
-            time.sleep(0.15 if pending else 2.0)
+            time.sleep(0.15 if pending or (extension and any(choices.values())) else 2.0)
     if reason in ("exhausted", "deadline"):
         atomic(DONE, status)
 
